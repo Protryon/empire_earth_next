@@ -1423,8 +1423,7 @@ pub(crate) fn sb_icon_rect(icon: i64) -> usize {
 pub(crate) fn sb_set_rect(icon: i64, left: f32, top: f32, right: f32, bottom: f32) {
     // SAFETY: as above
     unsafe {
-        (*ee_screens_icon_bitmap(icon)).mRectangle =
-            ee_base::math::types::GeRectangle { bottom, left, right, top };
+        (*ee_screens_icon_bitmap(icon)).mRectangle = ee_base::math::types::GeRectangle { bottom, left, right, top };
     }
 }
 /// The icon's `mBitmap`.
