@@ -1762,7 +1762,8 @@ private:
 // items and selection walk are the Rust ListArea (rust/crates/ee_won_gui/src/listobj.rs); this is the type the lobby
 // holds and the base of MultiListArea, TreeArea and PopupMenu, with what the configs and paints read (the font, the
 // colours, the selection colours, the sort function, the item tool tip). The items stay C++ data.
-class ListArea : public ScrollArea {
+// ListArea's mTextColor and mRust (the Rust list, untyped) are the record EeWonListAreaRec (records.rs)
+class ListArea : public ScrollArea, public EeWonListAreaRec {
 public:
     ListArea(); // at 0x006fa570 in the original
     virtual ~ListArea();
@@ -1823,12 +1824,11 @@ public:
     ListSortType GetSortType() const { return static_cast<ListSortType>(const_cast<ListArea*>(this)->Call(EeWonListCall::SortType)); }
     SmartPtr<ListAreaToolTip> mItemToolTip; // made on the first item tip
     SmartPtr<Font> mFont;
-    int mTextColor;
     SelectionColor mSelColor;
     SortFunc mSortFunc;
-    EeWonList* mRust;
+    EeWonList* RustList() const { return static_cast<EeWonList*>(this->mRust); }
 private:
-    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->mRust,c,a,b,cc); }
+    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->RustList(),c,a,b,cc); }
 };
 
 

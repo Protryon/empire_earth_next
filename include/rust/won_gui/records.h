@@ -27,6 +27,9 @@ constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
 /// ListItem's).
 constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
 
+/// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_LIST_AREA_AT = 120;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -70,6 +73,13 @@ struct EeWonMenuItemRec {
 /// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
 struct EeWonCompListItemRec {
   bool mIsSizable;
+};
+
+/// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
+/// Rust list (an `EeWonList*`, untyped here so the record's header needs no FFI header; ListArea's forwards cast it).
+struct EeWonListAreaRec {
+  int32_t mTextColor;
+  void *mRust;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

@@ -174,11 +174,10 @@ struct EeWonLeafAt {
   size_t image;
   /// `MenuItem::mSubMenu` (a SmartPtr)
   size_t sub_menu;
-  /// `ListArea::mFont`, `mTextColor` (an int), `mSelColor` (an `EeWonSelColor`), `mRust`, `ScrollArea::mPane`
+  /// `ListArea::mFont`, `mSelColor` (an `EeWonSelColor`), `ScrollArea::mPane` (its text colour and Rust list
+  /// are its record, records.rs)
   size_t list_font;
-  size_t list_text_color;
   size_t list_sel;
-  size_t list_rust;
   size_t list_pane;
   /// `Font::mRust`
   size_t font_rust;

@@ -108,6 +108,23 @@ pub fn comp_list_item(item: isize) -> *mut EeWonCompListItemRec {
     (item as usize).wrapping_add(EE_WON_COMP_LIST_ITEM_AT) as *mut EeWonCompListItemRec
 }
 
+/// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
+pub const EE_WON_LIST_AREA_AT: usize = 120;
+
+/// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
+/// Rust list (an `EeWonList*`, untyped here so the record's header needs no FFI header; ListArea's forwards cast it).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeWonListAreaRec {
+    pub mTextColor: i32,
+    pub mRust: *mut std::ffi::c_void,
+}
+
+/// The record of the game's list `list` (a `ListArea*`).
+pub fn list_area(list: isize) -> *mut EeWonListAreaRec {
+    (list as usize).wrapping_add(EE_WON_LIST_AREA_AT) as *mut EeWonListAreaRec
+}
+
 /// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
 pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
     (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec

@@ -392,7 +392,7 @@ int ListItem::Compare(const ListItem* other,ListArea*) const { return this<other
 
 // Creates an empty, unsorted list box with the ListArea font, 2-pixel padding and focus (the Rust list holds the
 // default flags: highlighted icons, full-row select, partial lines shown)
-ListArea::ListArea()
+ListArea::ListArea() : EeWonListAreaRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_list_new(this, ee_won_gui_list_game), this,
                          ee_won_gui_list_game, EeWonGuiCtor::ListArea, 0);
@@ -401,7 +401,7 @@ ListArea::ListArea()
 ListArea::~ListArea()
 {
     ee_won_gui_list_game(this, Op::TipEnd, 0, 0, 0, 0);
-    ee_won_list_free(this->mRust);
+    ee_won_list_free(this->RustList());
 }
 
 // Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
@@ -438,7 +438,7 @@ namespace WONAPI {
 // border, no dynamic column, no width cap and auto grow off; the original reserved room for 11000 items)
 MultiListArea::MultiListArea(int columns)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns);
 }
 // Destroys the list: the Rust list gives its columns' viewports back (the ListArea base then its rows)
@@ -490,7 +490,7 @@ TreeItem::~TreeItem() { ee_won_tnode_free(this->mNode); }
 // Creates an empty tree with an open root row, list flags 0x30 off and 0x200 on, and tree flags 3 (the Rust tree)
 TreeArea::TreeArea()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0);
 }
 // Destroys the tree: the Rust tree gives its root back (and so every row's)
@@ -504,7 +504,7 @@ namespace WONAPI {
 // no submenu, the timer at 0 and mouse mode)
 PopupMenu::PopupMenu()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
 }
 // Destroys the menu: the Rust menu gives the submenu's item and the submenu back

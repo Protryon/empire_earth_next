@@ -192,8 +192,10 @@ pub(crate) fn area_op(
     }
     let leaf = crate::leafpaint::leaf_at()?;
     match op {
-        Op::CtorTextColor => int(leaf.list_text_color, 0x8000000e),
-        Op::CtorMenuTextColor => int(leaf.list_text_color, 0x8000000c),
+        // SAFETY: as above: the list's record
+        Op::CtorTextColor => unsafe { (*crate::records::list_area(me)).mTextColor = 0x8000000eu32 as i32 },
+        // SAFETY: as above
+        Op::CtorMenuTextColor => unsafe { (*crate::records::list_area(me)).mTextColor = 0x8000000cu32 as i32 },
         // SAFETY: as above
         Op::CtorFontNamed => unsafe { set_font(m(leaf.list_font), named_font("ListArea")?) },
         // SAFETY: as above

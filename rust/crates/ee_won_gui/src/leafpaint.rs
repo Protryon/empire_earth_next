@@ -200,11 +200,10 @@ pub struct EeWonLeafAt {
     pub image: usize,
     /// `MenuItem::mSubMenu` (a SmartPtr)
     pub sub_menu: usize,
-    /// `ListArea::mFont`, `mTextColor` (an int), `mSelColor` (an `EeWonSelColor`), `mRust`, `ScrollArea::mPane`
+    /// `ListArea::mFont`, `mSelColor` (an `EeWonSelColor`), `ScrollArea::mPane` (its text colour and Rust list
+    /// are its record, records.rs)
     pub list_font: usize,
-    pub list_text_color: usize,
     pub list_sel: usize,
-    pub list_rust: usize,
     pub list_pane: usize,
     /// `Font::mRust`
     pub font_rust: usize,
@@ -378,7 +377,13 @@ impl EeWonLeaf {
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
         // SAFETY: as above
         let list = |c: crate::listobj::EeWonListCall| unsafe {
-            crate::listobj::ee_won_list_call(word(a, at.list_rust) as *const crate::listobj::EeWonList, c, 0, 0, 0)
+            crate::listobj::ee_won_list_call(
+                (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
+                c,
+                0,
+                0,
+                0,
+            )
         };
         let sel = || {
             // SAFETY: as above; `b` the record the op fills
@@ -408,9 +413,7 @@ impl EeWonLeaf {
             ItemColor => (unsafe { (*crate::records::text_list_item(me)).mColor }) as isize,
             ItemTakeListColor => {
                 // SAFETY: as above (`GetTextColor()` answers `mTextColor`)
-                unsafe {
-                    (*crate::records::text_list_item(me)).mColor = *((a as usize + at.list_text_color) as *const i32)
-                };
+                unsafe { (*crate::records::text_list_item(me)).mColor = (*crate::records::list_area(a)).mTextColor };
                 0
             }
             // SAFETY: as above
@@ -530,7 +533,7 @@ impl EeWonLeaf {
                 // SAFETY: the game's live list `a` and its Rust list at the registered offset
                 let w = unsafe {
                     crate::listobj::ee_won_list_call(
-                        word(a, at.list_rust) as *const crate::listobj::EeWonList,
+                        (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
                         crate::listobj::EeWonListCall::PaintWidth,
                         0,
                         0,

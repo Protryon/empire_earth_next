@@ -388,13 +388,14 @@ static_assert(offsetof(ListItem, mSelected) == EE_WON_LIST_ITEM_AT, "records.rs'
 // (R6 WON GUI round 40)
 static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText),
     offsetof(TextListItem, mFont), offsetof(TextListItem, mImage), offsetof(MenuItem, mSubMenu),
-    offsetof(ListArea, mFont), offsetof(ListArea, mTextColor), offsetof(ListArea, mSelColor), offsetof(ListArea, mRust),
+    offsetof(ListArea, mFont), offsetof(ListArea, mSelColor),
     offsetof(ListArea, mPane), offsetof(Font, mRust), offsetof(ComponentListItem, mComponent),
     offsetof(Background, mImage), offsetof(Background, mComponent)};
 // the items' records (records.rs), read and set in place in the game
 static_assert(offsetof(TextListItem, mColor) == EE_WON_TEXT_LIST_ITEM_AT, "records.rs's EeWonTextListItemRec");
 static_assert(offsetof(MenuItem, mMenuId) == EE_WON_MENU_ITEM_AT, "records.rs's EeWonMenuItemRec");
 static_assert(offsetof(ComponentListItem, mIsSizable) == EE_WON_COMP_LIST_ITEM_AT, "records.rs's EeWonCompListItemRec");
+static_assert(offsetof(ListArea, mTextColor) == EE_WON_LIST_AREA_AT, "records.rs's EeWonListAreaRec");
 // Background's record EeWonBackgroundRec (records.rs), read in place in the game
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
