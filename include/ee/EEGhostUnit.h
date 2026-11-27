@@ -53,8 +53,5 @@ public:
 
 // 0x563240: cleared by EEGhostUnit::Create once the new ghosts are in the world (provisional name)
 extern bool gGhostUnitsChanged;
-// 0x20ed25 (cdecl; EEUCBuilding.cpp's range): the wall piece kind for slot inIndex of a gate/wall ghost; sets *outFlag
-// for the piece that gets frame 0xb (provisional name)
-long EEGetWallPiecePart(long inIndex, bool* outFlag);
 
 #endif

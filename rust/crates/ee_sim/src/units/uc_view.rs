@@ -506,6 +506,41 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             unsafe { (*links_mut(&cls()?)).mAIScript = std::ptr::null_mut() };
             0
         }
+        // the constructor's tables (the unit is the class's db row; a negative index is past the end: NULL)
+        EE_UNITS_UC_SET_IMPROVEMENTS => {
+            // SAFETY: the row the constructor was handed
+            let index = unsafe { (*row(unit)).mUpgradeTableIndex } as usize;
+            let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::Upgrades, index);
+            // SAFETY: the class under construction's member
+            unsafe { (*links_mut(&cls()?)).mImprovements = p.cast() };
+            0
+        }
+        EE_UNITS_UC_SET_CLASS_BEHAVIOR => {
+            // SAFETY: as above
+            let index = unsafe { (*row(unit)).mBehavior } as usize;
+            let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index);
+            // SAFETY: as above
+            unsafe { (*links_mut(&cls()?)).mBehavior = p.cast() };
+            0
+        }
+        EE_UNITS_UC_SET_TURRET_ANGLE => {
+            let angles: *mut f32 = world_field!(u()?.complex(), mTurretAngles);
+            // SAFETY: the unit's turret angle b (one per turret part)
+            unsafe { *angles.add(b as usize) = f[0] };
+            0
+        }
+        EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
+            let effect = world_field!(links(&cls()?), mRippleEffect) as usize;
+            let at =
+                (effect + layout().graphic_effect_fields as usize) as *const ee_data::tables::EeDataGraphicEffectFields;
+            // SAFETY: the class's live ripple effect's record
+            let r = unsafe { &*at };
+            if op == EE_UNITS_UC_RIPPLE_TIME1 {
+                ulong(r.mTime1)
+            } else {
+                long(r.mTime2)
+            }
+        }
         EE_UNITS_UC_CLEAR_RELATED => {
             // SAFETY: the class's related slot b (below 6)
             unsafe { *(*links_mut(&cls()?)).related_slot(b as usize) = std::ptr::null_mut() };
