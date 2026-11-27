@@ -157,7 +157,7 @@ fn hud_reads_over_the_views() {
     let queue: Vec<c_long> = vec![101, 0, 202, 0];
     let mut citizen = Box::<FakeUnit>::default();
     citizen.rts.mObjectKind.mValue = 2;
-    citizen.rts.mTileNode = 1 as *mut _;
+    citizen.rts.mTileNode = std::ptr::dangling_mut();
     citizen.rts.mPlayer = addr(&*me) as *mut _;
     citizen.class = addr(&*citizen_class);
     citizen.stats = addr(&*stats);
