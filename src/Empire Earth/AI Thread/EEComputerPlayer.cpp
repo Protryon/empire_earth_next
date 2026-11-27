@@ -214,8 +214,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_ENGINE_SEES_ALL: return EECPEngineSeesAll(thePlayer) ? 1 : 0;
     case EE_CP_PLAYER_ENGINE_FILLS_GARRISON: return EECPEngineFillsGarrison(thePlayer) ? 1 : 0;
-    case EE_CP_PLAYER_SET_SELF: thePlayer->mComputerPlayer = thePlayer;
-        return 0;
     case EE_CP_PLAYER_BEHAVIORS:
         return (int64_t)(uintptr_t)gCPBehaviors;
     case EE_CP_PLAYER_AI_LEVEL:

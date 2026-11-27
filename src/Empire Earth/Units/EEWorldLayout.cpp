@@ -64,7 +64,7 @@ void EEWorldLayoutRegister()
     if (BaseOffset<EEUnit, RTSUnit>() != 0 || BaseOffset<EEComplexUnit, RTSUnit>() != 0
         || BaseOffset<EEPlayer, RTSPlayer>() != 0 || BaseOffset<EEMap, RTSMap>() != 0
         || BaseOffset<EETile, RTSTile>() != 0 || BaseOffset<EETUnitList, RTSTUnitList>() != 0
-        || BaseOffset<EESelectedGroup, EEGroup>() != 0)
+        || BaseOffset<EESelectedGroup, EEGroup>() != 0 || BaseOffset<EEComputerPlayer, EEPlayer>() != 0)
         Fail("a first base is not at offset 0");
     // the player's four record bases where Rust's EePlayerHead has them (the records pilot, player/tech round 5)
     if (!ee_units_player_head_check(BaseOffset<EEPlayer, EeUnitsRtsPlayerFields>(), BaseOffset<EEPlayer, EeUnitsPlayerSaved>(),

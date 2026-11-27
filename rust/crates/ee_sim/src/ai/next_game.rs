@@ -133,8 +133,6 @@ pub const EE_AI_NEXT_HOST_IS_HUMAN: i32 = 55;
 pub const EE_AI_NEXT_HOST_FORMAT_F2: i32 = 57;
 /// the complex unit `a`'s `DistanceSquaredToUnit(b)` (the float's bits)
 pub const EE_AI_NEXT_HOST_DISTANCE2: i32 = 58;
-/// the player `a`'s `mComputerPlayer` (0: none)
-pub const EE_AI_NEXT_HOST_COMPUTER: i32 = 59;
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;

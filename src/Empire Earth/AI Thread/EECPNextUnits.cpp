@@ -185,8 +185,6 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return (int64_t)(uintptr_t)EEGatherGoalCast(((EEComplexUnit*)(uintptr_t)a)->GetGoalState());
     case EE_AI_UNITS_HOST_GATHER_RESOURCE:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(reinterpret_cast<EEUGRust*>((uintptr_t)a)->GetGatherResource());
-    case EE_AI_UNITS_HOST_ACTIVE_GROUP:
-        return (int64_t)(uintptr_t)me->mActiveGroup;
     case EE_AI_UNITS_HOST_GROUP_CLEAR: me->mActiveGroup->Clear();
         return 0;
     case EE_AI_UNITS_HOST_SELECT_ADD:

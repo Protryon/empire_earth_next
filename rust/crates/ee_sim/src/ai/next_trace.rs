@@ -651,7 +651,7 @@ pub extern "C" fn ee_ai_trace_profile(player: c_ulong, time: c_ulong, microsecon
 
 /// The computer player of a player (`mComputerPlayer`; 0: none)
 fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
-    host(EE_AI_NEXT_HOST_COMPUTER, std::ptr::null_mut(), p.handle() as i64, 0, 0) as usize as *mut c_void
+    p.computer_player_handle() as usize as *mut c_void
 }
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
