@@ -174,35 +174,7 @@ pub enum EeWonLeafOp {
 }
 
 /// The host: `me` the C++ object, `op`, two arguments.
-/// The offset of ListItem's members ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's head).
-pub const EE_WON_LIST_ITEM_AT: usize = 16;
-
-/// ListItem's members, in their C++ order (`mSelected` .. `mHeight`), read and written in place in the game (R6 WON
-/// GUI round 38; TextListItem.cpp asserts the layout). A driver's world answers the ops instead.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeWonListItemRec {
-    /// `mSelected` (a `bool`).
-    pub selected: u8,
-    /// `mSelectable` (a `bool`).
-    pub selectable: u8,
-    /// `mTop`.
-    pub top: i32,
-    /// `mWidth`.
-    pub width: i32,
-    /// `mHeight`.
-    pub height: i32,
-}
-const _: () = assert!(
-    std::mem::offset_of!(EeWonListItemRec, top) == 4
-        && std::mem::offset_of!(EeWonListItemRec, width) == 8
-        && std::mem::offset_of!(EeWonListItemRec, height) == 12
-);
-
-/// The members of the game's list item `item` (a `ListItem*`).
-pub fn item_rec(item: isize) -> *mut EeWonListItemRec {
-    (item as usize).wrapping_add(EE_WON_LIST_ITEM_AT) as *mut EeWonListItemRec
-}
+use crate::records::list_item as item_rec;
 
 /// The offset of `ImageButton::mImages` (five `SmartPtr<Image>`, each the image's pointer, then `mStretch`) in the
 /// C++ object (Button.cpp registers it; 0 in a driver's world).
@@ -370,11 +342,11 @@ impl EeWonLeaf {
             BtnWidth => crate::compmem::bounds(me).width as isize,
             BtnHeight => crate::compmem::bounds(me).height as isize,
             // SAFETY: the game's live list item (the Item ops' `t`)
-            ItemWidthAt => (unsafe { std::ptr::addr_of_mut!((*item).width) }) as isize,
+            ItemWidthAt => (unsafe { std::ptr::addr_of_mut!((*item).mWidth) }) as isize,
             // SAFETY: as above
-            ItemHeightAt => (unsafe { std::ptr::addr_of_mut!((*item).height) }) as isize,
+            ItemHeightAt => (unsafe { std::ptr::addr_of_mut!((*item).mHeight) }) as isize,
             // SAFETY: as above
-            _ => isize::from(unsafe { (*item).selected } != 0),
+            _ => isize::from(unsafe { (*item).mSelected }),
         })
     }
     /// A text list item's and a menu item's reads and the list's (`a` the `ListArea*`) in the game (R6 WON GUI round
@@ -558,7 +530,7 @@ impl EeWonLeaf {
             }
             CompItemBaseSetPos => {
                 // SAFETY: the item's own members (ListItem::SetPos sets the top alone)
-                unsafe { (*item_rec(me)).top = b as i32 };
+                unsafe { (*item_rec(me)).mTop = b as i32 };
                 0
             }
             CompItemSetPos => {

@@ -383,7 +383,7 @@ extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_
 
 namespace WONAPI {
 // Creates an unselected, selectable list item with zero position and size
-ListItem::ListItem() : mSelected(false), mSelectable(true), mTop(0), mWidth(0), mHeight(0) {}
+ListItem::ListItem() : EeWonListItemRec{false, true, 0, 0, 0} {}
 // Draws nothing
 void ListItem::Paint(Graphics&,ListArea*) {}
 // Orders two items by their addresses (true when this one comes first in memory)

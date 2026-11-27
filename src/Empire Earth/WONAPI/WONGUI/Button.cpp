@@ -380,13 +380,10 @@ void CenterLayout::Center(Component* parent, Component* child, bool horz, bool v
 // (rust/crates/ee_won_gui/src/leafpaint.rs); this is their host, one statement per op (the menu items' host passes
 // the others here).
 typedef EeWonLeafOp Lo;
-// ListItem's members as leafpaint.rs's EeWonListItemRec, read and set in place in the game (R6 WON GUI round 38:
-// the item ops' field cases went; gamewin.rs item_op)
+// ListItem's record EeWonListItemRec (records.rs), read and set in place in the game
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(ListItem, mSelected) == EE_WON_LIST_ITEM_AT && offsetof(ListItem, mSelectable) == EE_WON_LIST_ITEM_AT + 1 &&
-              offsetof(ListItem, mTop) == EE_WON_LIST_ITEM_AT + 4 && offsetof(ListItem, mWidth) == EE_WON_LIST_ITEM_AT + 8 &&
-              offsetof(ListItem, mHeight) == EE_WON_LIST_ITEM_AT + 12, "leafpaint.rs's EeWonListItemRec");
+static_assert(offsetof(ListItem, mSelected) == EE_WON_LIST_ITEM_AT, "records.rs's EeWonListItemRec");
 // where leafpaint.rs reads the text items', menu items', component items', backgrounds' and lists' members in the game
 // (R6 WON GUI round 40)
 static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText), offsetof(TextListItem, mColor),

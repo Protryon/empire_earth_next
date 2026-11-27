@@ -193,6 +193,7 @@
 #include "rust/won_gui/platloop.h"
 #include "rust/won_gui/platwin.h"
 #include "rust/won_gui/platwm.h"
+#include "rust/won_gui/records.h"
 #include "rust/won_gui/rootobj.h"
 #include "rust/won_gui/rowobj.h"
 #include "rust/won_gui/scrollerobj.h"

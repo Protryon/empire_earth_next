@@ -264,9 +264,9 @@ fn item_text(item: isize) -> *mut *mut EeWonGstr {
     (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut EeWonGstr
 }
 
-fn item_rec(item: isize) -> &'static mut ee_won_gui::leafpaint::EeWonListItemRec {
+fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
     // SAFETY: a live game list item (the hosts' argument)
-    unsafe { &mut *ee_won_gui::leafpaint::item_rec(item) }
+    unsafe { &mut *ee_won_gui::records::list_item(item) }
 }
 
 // ---- the C++ statics of the compound cases
@@ -481,29 +481,29 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             unsafe { *((a as usize + EE_WON_TEXT_ITEM_COLOR_AT) as *mut std::ffi::c_long) = b as std::ffi::c_long };
             0
         }
-        Op::ItemGetHeight => item_rec(a).height as isize,
-        Op::ItemGetTop => item_rec(a).top as isize,
-        Op::ItemGetWidth => item_rec(a).width as isize,
-        Op::ItemGetSelected => item_rec(a).selected as isize,
-        Op::ItemGetSelectable => item_rec(a).selectable as isize,
+        Op::ItemGetHeight => item_rec(a).mHeight as isize,
+        Op::ItemGetTop => item_rec(a).mTop as isize,
+        Op::ItemGetWidth => item_rec(a).mWidth as isize,
+        Op::ItemGetSelected => isize::from(item_rec(a).mSelected),
+        Op::ItemGetSelectable => isize::from(item_rec(a).mSelectable),
         Op::ItemSetHeight => {
-            item_rec(a).height = b as i32;
+            item_rec(a).mHeight = b as i32;
             0
         }
         Op::ItemSetTop => {
-            item_rec(a).top = b as i32;
+            item_rec(a).mTop = b as i32;
             0
         }
         Op::ItemSetWidth => {
-            item_rec(a).width = b as i32;
+            item_rec(a).mWidth = b as i32;
             0
         }
         Op::ItemSetSelected => {
-            item_rec(a).selected = u8::from(b != 0);
+            item_rec(a).mSelected = b != 0;
             0
         }
         Op::ItemSetSelectable => {
-            item_rec(a).selectable = u8::from(b != 0);
+            item_rec(a).mSelectable = b != 0;
             0
         }
         _ => return None,

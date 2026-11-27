@@ -74,6 +74,7 @@ pub mod platimg;
 pub mod platloop;
 pub mod platwin;
 pub mod platwm;
+pub mod records;
 pub mod registry;
 pub mod rootobj;
 pub mod rowobj;

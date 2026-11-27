@@ -1022,33 +1022,33 @@ fn child_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
 
 /// A list item's members (`a` a `ListItem*`) read and set in place (leafpaint.rs's record; R6 WON GUI round 38).
 fn item_op(op: Op, a: isize, b: isize) -> Option<isize> {
-    let i = crate::leafpaint::item_rec(a);
+    let i = crate::records::list_item(a);
     // SAFETY: the game's live list item (the ops' contract); no reference outlives the statement
     unsafe {
         Some(match op {
-            Op::ItemTop => (*i).top as isize,
+            Op::ItemTop => (*i).mTop as isize,
             Op::ItemSetTop => {
-                (*i).top = b as i32;
+                (*i).mTop = b as i32;
                 0
             }
-            Op::ItemHeight => (*i).height as isize,
+            Op::ItemHeight => (*i).mHeight as isize,
             Op::ItemSetHeight => {
-                (*i).height = b as i32;
+                (*i).mHeight = b as i32;
                 0
             }
-            Op::ItemWidth => (*i).width as isize,
+            Op::ItemWidth => (*i).mWidth as isize,
             Op::ItemSetWidth => {
-                (*i).width = b as i32;
+                (*i).mWidth = b as i32;
                 0
             }
-            Op::ItemSelected => isize::from((*i).selected != 0),
+            Op::ItemSelected => isize::from((*i).mSelected),
             Op::ItemSetSelected => {
-                (*i).selected = u8::from(b != 0);
+                (*i).mSelected = b != 0;
                 0
             }
-            Op::ItemSelectable => isize::from((*i).selectable != 0),
+            Op::ItemSelectable => isize::from((*i).mSelectable),
             Op::ItemSetSelectable => {
-                (*i).selectable = u8::from(b != 0);
+                (*i).mSelectable = b != 0;
                 0
             }
             _ => return None,

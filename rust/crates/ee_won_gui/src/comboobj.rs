@@ -244,7 +244,7 @@ impl EeWonComboBox {
         }
         if op == Op::ComboItemWidth {
             // SAFETY: the game's live list item (the op's contract)
-            return Some(unsafe { (*crate::leafpaint::item_rec(a)).width } as isize);
+            return Some(unsafe { (*crate::records::list_item(a)).mWidth } as isize);
         }
         let area = self.part(PART_LIST_AREA);
         if matches!(op, Op::ComboListMetric | Op::ComboSetScroller) {

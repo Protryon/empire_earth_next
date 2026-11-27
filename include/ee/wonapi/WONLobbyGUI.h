@@ -17,6 +17,7 @@
 #include "ee/wonapi/WONAPICore.h"
 #include "ee/wonapi/WONEventTypes.h"
 #include "platform/PlatTime.h" // PlatSleep (WindowManager::GetNextEvent)
+#include "rust/won_gui/records.h" // the classes' plain members (R6 WON GUI round 42)
 #include "rust/won_gui/barobj.h"
 #include "rust/won_gui/browserobj.h" // BrowserComponent
 #include "rust/won_gui/tipobj.h" // ListAreaToolTip
@@ -981,7 +982,8 @@ public:
 
 // one item of a list (0x18 bytes: TextListItem's members start at +0x18; vtable 0x84dba4, 14 slots; the inline
 // bodies are the COMDATs EELobbyConnectDialog.cpp keeps, 0x290bb4..0x290bc4)
-class ListItem : public RefCount {
+// ListItem's members (mSelected, mSelectable, mTop, mWidth, mHeight) are the record EeWonListItemRec (records.rs)
+class ListItem : public RefCount, public EeWonListItemRec {
 protected:
     virtual ~ListItem() {} // protected inline destructor
 public:
@@ -999,11 +1001,6 @@ public:
     virtual void MouseDrag(ListArea*, int, int);
     virtual void MouseDown(ListArea*, int, int, int);
     virtual void MouseUp(ListArea*, int, int, int);
-    bool mSelected;                         // +08
-    bool mSelectable;                       // +09
-    int mTop;                               // +0c
-    int mWidth;                             // +10
-    int mHeight;                            // +14
 };
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base

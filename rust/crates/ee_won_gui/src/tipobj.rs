@@ -186,7 +186,7 @@ impl EeWonTip {
         let kc = |x: isize, k: K, p: isize, q: isize| unsafe {
             crate::compobj::ee_won_comp_call(x as *mut c_void, crate::compobj::host(), k, p, q, 0)
         };
-        let rec = crate::leafpaint::item_rec(item);
+        let rec = crate::records::list_item(item);
         // SAFETY: the tip's live item (the Item ops are asked with one)
         Some(unsafe {
             match o {
@@ -204,9 +204,9 @@ impl EeWonTip {
                     }
                     0
                 }
-                ItemTop => (*rec).top as isize,
-                ItemWidth => (*rec).width as isize,
-                ItemHeight => (*rec).height as isize,
+                ItemTop => (*rec).mTop as isize,
+                ItemWidth => (*rec).mWidth as isize,
+                ItemHeight => (*rec).mHeight as isize,
                 ListWidth => crate::compmem::bounds(list).width as isize,
                 Width => crate::compmem::bounds(me).width as isize,
                 Height => crate::compmem::bounds(me).height as isize,
