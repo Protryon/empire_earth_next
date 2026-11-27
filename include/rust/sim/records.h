@@ -8,6 +8,233 @@
 #include <stddef.h>
 #include "rust/data/records.h"
 
+/// `EEUnitClass::ActionChanged`
+constexpr static const size_t EE_UNITS_BODY_ACTION_CHANGED = 0;
+
+/// `EEUnitClass::AddToRegion`
+constexpr static const size_t EE_UNITS_BODY_ADD_TO_REGION = 1;
+
+/// `EEUnitClass::AddToTile`
+constexpr static const size_t EE_UNITS_BODY_ADD_TO_TILE = 2;
+
+/// `EEUnitClass::AdjustPath`
+constexpr static const size_t EE_UNITS_BODY_ADJUST_PATH = 3;
+
+/// `EEUnitClass::BadlyHurt`
+constexpr static const size_t EE_UNITS_BODY_BADLY_HURT = 4;
+
+/// `EEUnitClass::CallParatroopPlane`
+constexpr static const size_t EE_UNITS_BODY_CALL_PARATROOP_PLANE = 5;
+
+/// `EEUnitClass::CanAttackMove`
+constexpr static const size_t EE_UNITS_BODY_CAN_ATTACK_MOVE = 6;
+
+/// `EEUnitClass::CargoAdded`
+constexpr static const size_t EE_UNITS_BODY_CARGO_ADDED = 7;
+
+/// `EEUnitClass::CargoRemoved`
+constexpr static const size_t EE_UNITS_BODY_CARGO_REMOVED = 8;
+
+/// `EEUnitClass::CargoUnloaded`
+constexpr static const size_t EE_UNITS_BODY_CARGO_UNLOADED = 9;
+
+/// `EEUnitClass::CheckGroundImpact`
+constexpr static const size_t EE_UNITS_BODY_CHECK_GROUND_IMPACT = 10;
+
+/// `EEUnitClass::CheckWaterImpact`
+constexpr static const size_t EE_UNITS_BODY_CHECK_WATER_IMPACT = 11;
+
+/// `EEUnitClass::CreateUnit`
+constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT = 12;
+
+/// `EEUnitClass::CreateUnitAt`
+constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT_AT = 13;
+
+/// `EEUnitClass::FliesOver`
+constexpr static const size_t EE_UNITS_BODY_FLIES_OVER = 14;
+
+/// `EEUnitClass::GateReplaced`
+constexpr static const size_t EE_UNITS_BODY_GATE_REPLACED = 15;
+
+/// `EEUnitClass::GetSoundParameters`
+constexpr static const size_t EE_UNITS_BODY_GET_SOUND_PARAMETERS = 16;
+
+/// `EEUnitClass::GetUnloadFailedTextID`
+constexpr static const size_t EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID = 17;
+
+/// `EEUnitClass::GroundLocation`
+constexpr static const size_t EE_UNITS_BODY_GROUND_LOCATION = 18;
+
+/// `EEUnitClass::HasSunk`
+constexpr static const size_t EE_UNITS_BODY_HAS_SUNK = 19;
+
+/// `EEUnitClass::IsBuilding`
+constexpr static const size_t EE_UNITS_BODY_IS_BUILDING = 20;
+
+/// `EEUnitClass::IsLandBuilding`
+constexpr static const size_t EE_UNITS_BODY_IS_LAND_BUILDING = 21;
+
+/// `EEUnitClass::IsPartLeftOut`
+constexpr static const size_t EE_UNITS_BODY_IS_PART_LEFT_OUT = 22;
+
+/// `EEUnitClass::IsPickable`
+constexpr static const size_t EE_UNITS_BODY_IS_PICKABLE = 23;
+
+/// `EEUnitClass::IsSelectable`
+constexpr static const size_t EE_UNITS_BODY_IS_SELECTABLE = 24;
+
+/// `EEUnitClass::LaunchProjectile`
+constexpr static const size_t EE_UNITS_BODY_LAUNCH_PROJECTILE = 25;
+
+/// `EEUnitClass::LoadMedia`
+constexpr static const size_t EE_UNITS_BODY_LOAD_MEDIA = 26;
+
+/// `EEUnitClass::LocationToTile`
+constexpr static const size_t EE_UNITS_BODY_LOCATION_TO_TILE = 27;
+
+/// `EEUnitClass::RemoveFromRegion`
+constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_REGION = 28;
+
+/// `EEUnitClass::RemoveFromTile`
+constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_TILE = 29;
+
+/// `EEUnitClass::SimpleUnitCreated`
+constexpr static const size_t EE_UNITS_BODY_SIMPLE_UNIT_CREATED = 30;
+
+/// `EEUnitClass::UnitCreated`
+constexpr static const size_t EE_UNITS_BODY_UNIT_CREATED = 31;
+
+/// `EEUnitClass::UnloadAt`
+constexpr static const size_t EE_UNITS_BODY_UNLOAD_AT = 32;
+
+/// `EEUnitClass::UnloadMedia`
+constexpr static const size_t EE_UNITS_BODY_UNLOAD_MEDIA = 33;
+
+/// `EEUnitClass::Update`
+constexpr static const size_t EE_UNITS_BODY_UPDATE = 34;
+
+/// `EEUnitClass::UpdateEffects`
+constexpr static const size_t EE_UNITS_BODY_UPDATE_EFFECTS = 35;
+
+/// `EEUnitClass::Virtual70`
+constexpr static const size_t EE_UNITS_BODY_VIRTUAL70 = 36;
+
+/// The number of dispatched virtuals.
+constexpr static const size_t EE_UNITS_BODY_COUNT = 37;
+
+/// The goal classes (`EEUG*`).
+constexpr static const uint32_t EE_GOAL_KIND_LOCATION = 1;
+
+constexpr static const uint32_t EE_GOAL_KIND_ATTACK_UNIT = 2;
+
+constexpr static const uint32_t EE_GOAL_KIND_ATTACK_GROUND = 4;
+
+constexpr static const uint32_t EE_GOAL_KIND_BUILD_REPAIR = 8;
+
+constexpr static const uint32_t EE_GOAL_KIND_GATHER = 16;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_CONTAINER = 32;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_TRANSPORT = 64;
+
+constexpr static const uint32_t EE_GOAL_KIND_UNLOAD_TRANSPORT = 128;
+
+constexpr static const uint32_t EE_GOAL_KIND_PATROL = 256;
+
+constexpr static const uint32_t EE_GOAL_KIND_EXPLORE = 512;
+
+constexpr static const uint32_t EE_GOAL_KIND_CAST_CALAMITY = 1024;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_GARRISON = 2048;
+
+constexpr static const uint32_t EE_GOAL_KIND_HEAL_UNIT = 4096;
+
+/// The unit classes (`EEUC*`).
+constexpr static const uint64_t EE_CLASS_KIND_AMBIENT = 1;
+
+constexpr static const uint64_t EE_CLASS_KIND_RESOURCE = 2;
+
+constexpr static const uint64_t EE_CLASS_KIND_BUILDING = 4;
+
+constexpr static const uint64_t EE_CLASS_KIND_LANDABLE = 8;
+
+constexpr static const uint64_t EE_CLASS_KIND_AIRPLANE = 16;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL = 32;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND = 64;
+
+constexpr static const uint64_t EE_CLASS_KIND_BASIC_CITIZEN = 128;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_CITIZEN = 256;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_CITIZEN = 512;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER = 1024;
+
+constexpr static const uint64_t EE_CLASS_KIND_PROJECTILE = 2048;
+
+constexpr static const uint64_t EE_CLASS_KIND_BOMB = 4096;
+
+constexpr static const uint64_t EE_CLASS_KIND_MISSILE = 8192;
+
+constexpr static const uint64_t EE_CLASS_KIND_TORPEDO = 16384;
+
+constexpr static const uint64_t EE_CLASS_KIND_BASIC_PRIEST = 32768;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_PRIEST = 65536;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_PRIEST = 131072;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_PRIEST = 262144;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_BUILDING = 524288;
+
+constexpr static const uint64_t EE_CLASS_KIND_MINING_BUILDING = 1048576;
+
+constexpr static const uint64_t EE_CLASS_KIND_GATE = 2097152;
+
+constexpr static const uint64_t EE_CLASS_KIND_BUILDING_PRIEST = 4194304;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACE_BUILDING = 8388608;
+
+constexpr static const uint64_t EE_CLASS_KIND_SUBMERGED_NAVAL = 16777216;
+
+constexpr static const uint64_t EE_CLASS_KIND_SEA_ANIMAL = 33554432;
+
+constexpr static const uint64_t EE_CLASS_KIND_AIR_ANIMAL = 67108864;
+
+constexpr static const uint64_t EE_CLASS_KIND_TRANSPORT = 134217728;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_TRANSPORT = 268435456;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_TRANSPORT = 536870912;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_TRANSPORT = 1073741824;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACE_TRANSPORT = 2147483648;
+
+constexpr static const uint64_t EE_CLASS_KIND_FORTRESS = 4294967296;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_MILITARY_HERO = 8589934592;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACESHIP = 17179869184;
+
+constexpr static const uint64_t EE_CLASS_KIND_PLANET_SPACESHIP = 34359738368;
+
+/// The unit object classes (`EEUnit`, `EEComplexUnit`).
+constexpr static const uint32_t EE_OBJECT_KIND_UNIT = 1;
+
+constexpr static const uint32_t EE_OBJECT_KIND_COMPLEX_UNIT = 2;
+
+/// `RTSUnit::mObjectKind`'s values: an `RTSUnit` alone (only while its base part is built or destroyed), an
+/// `EEUnit`, an `EEComplexUnit`.
+constexpr static const uint8_t EE_OBJECT_RTS_UNIT = 0;
+
+constexpr static const uint8_t EE_OBJECT_UNIT = 1;
+
+constexpr static const uint8_t EE_OBJECT_COMPLEX_UNIT = 2;
+
 /// The host calls (`EeCalamityCall::op`). Each names what the C++ does and what it answers.
 enum class EeCalamityOp : int32_t {
   /// The contagion helper `index`'s `Update(x)` (if it exists).
