@@ -178,6 +178,8 @@ pub(crate) enum Rec {
     SelectedGroup = 16,
     Ghost = 17,
     SciForm = 18,
+    /// `EEUIShellControl`'s slots, from its `UIControl*`
+    ShellSlots = 19,
 }
 
 extern "C" {
@@ -1367,4 +1369,29 @@ pub(crate) fn pt_unit_on_tile(p: usize) -> bool {
 /// `mUnit->mComplexUnit`.
 pub(crate) fn pt_unit_complex_field(p: usize) -> usize {
     mg_unit_complex(pt_unit(p))
+}
+
+// ---- the shell control's slots (its record `EeScreensShellSlots`, from the `UIControl*` the calls hand over)
+// (LLE/UI round 4, fork D)
+
+use crate::screens::hud_fields::EeScreensShellSlots as SlotsF;
+
+/// `mSlots[slot]` (0 past the four).
+pub(crate) fn shell_slot(control: usize, slot: u32) -> usize {
+    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.get(slot as usize).map_or(0, |&p| p as usize))
+}
+pub(crate) fn shell_clear_slot(control: usize, slot: u32) {
+    sf_slot_set(control, slot, 0)
+}
+/// `mSlots[slot] = value` (nothing past the four).
+pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
+    with_rec!(control, ShellSlots, SlotsF, |r| {
+        if let Some(p) = r.mSlots.get_mut(slot as usize) {
+            *p = value as *mut core::ffi::c_void;
+        }
+    })
+}
+/// The slots' address.
+pub(crate) fn sf_slots(control: usize) -> usize {
+    with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
 }

@@ -869,8 +869,8 @@ shims! {
     fn texture_dereference(texture: usize) = ee_screenscpp_texture_dereference;
     fn bitmap_at_button(bitmap: usize, control: usize) = ee_screenscpp_bitmap_at_button;
     fn shell_draw_bitmap(control: usize, bitmap: usize) = ee_screenscpp_shell_draw_bitmap;
-    fn shell_slot(control: usize, slot: u32) -> usize = ee_screenscpp_shell_slot;
-    fn shell_clear_slot(control: usize, slot: u32) = ee_screenscpp_shell_clear_slot;
+    fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
+    fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
     fn text_delete(text: usize) = ee_screenscpp_text_delete;
     fn control_width(control: usize) -> f32 = ee_screenscpp_control_width;
     fn control_height(control: usize) -> f32 = ee_screenscpp_control_height;
@@ -2982,8 +2982,8 @@ shims! {
     fn civc_civ_unchanged(civ: usize) -> bool = civ_direct::civc_civ_unchanged;
     // EEUIShell.cpp's factories and bars (shell_factories.rs, UI lane round 12)
     fn sf_shell_op(control: usize, op: u32, a: i64, b: i64, f: EeScreensShimF32Out) -> i64 = ee_screenscpp_sf_shell_op;
-    fn sf_slot_set(control: usize, slot: u32, value: usize) = ee_screenscpp_sf_slot_set;
-    fn sf_slots(control: usize) -> usize = ee_screenscpp_sf_slots;
+    fn sf_slot_set(control: usize, slot: u32, value: usize) = uit_direct::sf_slot_set;
+    fn sf_slots(control: usize) -> usize = uit_direct::sf_slots;
     fn sf_bitmap_new() -> usize = ee_screenscpp_sf_bitmap_new;
     fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_screenscpp_sf_normal_bitmap;
     fn sf_sound(id: u32) -> usize = ee_screenscpp_sf_sound;

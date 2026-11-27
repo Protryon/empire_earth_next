@@ -66,6 +66,14 @@ pub struct EeScreensMiniMapFields {
     pub mFlareBlink: bool,
 }
 
+/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
+/// and sounds), untyped; NULL until set.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EeScreensShellSlots {
+    pub mSlots: [*mut c_void; 4],
+}
+
 /// `EEUISCIFormManager`'s flags (ee/EEUISCIFormManager.h).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

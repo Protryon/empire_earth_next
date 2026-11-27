@@ -290,17 +290,17 @@ public:
 
 // a plain control (UIControl, its pure virtuals EEUIRustControl's: nothing, 0): the paint areas, the icon bar. Its
 // slots hold the C++ objects a kind's host cases need (the icon bar's bitmaps and sounds); EEUIRustControl's class
-// ops are Rust's (the icon bar's: icon_bar_ops.rs over EEUIShell.cpp's shims)
-class EEUIShellControl : public EEUIShellOf<EEUIRustControl, EEUIShellControl> {
+// ops are Rust's (the icon bar's: icon_bar_ops.rs over EEUIShell.cpp's shims). The slots (mSlots) are the Rust
+// record EeScreensShellSlots (hud_fields.rs)
+class EEUIShellControl : public EEUIShellOf<EEUIRustControl, EEUIShellControl>, public EeScreensShellSlots {
 public:
     EEUIShellControl(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
                      const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inRectangle, inForm, inIndex, inBorderThickness)
+        : EEUIShellOf(inId, inRectangle, inForm, inIndex, inBorderThickness), EeScreensShellSlots()
     {
         this->Make(inKind, static_cast<EEUIRustControl*>(this), inArgs);
     }
     virtual ~EEUIShellControl() { this->Free(); }   // the kind's release still reaches the slots and RustOp
-    void* mSlots[4] = {};
     const GE2DPoint& MouseLocation() const { return this->GetMouseLocation(); }
     void Capture() { this->CaptureMouse(); }
 };
