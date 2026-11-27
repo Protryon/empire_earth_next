@@ -58,11 +58,9 @@ EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
 // and EECloakingUtilities.cpp 0x23d2f9 (provisional name)
 bool EEIsLandTerrain(long inTerrainType) { return inTerrainType != kTerrainDeepWater && inTerrainType != kTerrainShallowWater && inTerrainType != kTerrainCliff && inTerrainType != kTerrainSpace; }
 
-// dm_body.rs's scratch values: the saved game's file and the bool read last (Load's locals)
+// dm_body.rs's scratch value: the saved game's file (Load's local; the values read are dm_body.rs's cells, read into
+// by address: inA)
 static FSFile* sDmFile;
-static bool sDmFlag;
-static unsigned long sDmValue;
-static long sDmCoordinate;
 
 template <class T> static T* EEDmObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
@@ -79,10 +77,9 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     RTSTileUnitNode* theNode = EEDmObject<RTSTileUnitNode>(inA);
     switch (inOp) {
     case EE_UNITS_DM_SET_FILE: sDmFile = EEDmObject<FSFile>(inA); return 0;
-    case EE_UNITS_DM_READ_ULONG: return sDmFile->Read(sDmValue);
-    case EE_UNITS_DM_READ_LONG: return sDmFile->Read(sDmCoordinate);
-    case EE_UNITS_DM_READ_BOOL: return sDmFile->Read(sDmFlag);
-    case EE_UNITS_DM_FLAG: return sDmFlag;
+    case EE_UNITS_DM_READ_ULONG: return sDmFile->Read(*EEDmObject<unsigned long>(inA));
+    case EE_UNITS_DM_READ_LONG: return sDmFile->Read(*EEDmObject<long>(inA));
+    case EE_UNITS_DM_READ_BOOL: return sDmFile->Read(*EEDmObject<bool>(inA));
     case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)theManager.NewDoppelganger(inB != 0);
     case EE_UNITS_DM_LOAD: theDoppelganger->Load((unsigned long)inB, (unsigned long)inC, *sDmFile); return 0;
     case EE_UNITS_DM_RESTORABLE: ee_gamecpp_state_restorable_push(static_cast<FSRestorable*>(theDoppelganger)); return 0;
@@ -109,8 +106,6 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_DG_UNLOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->UnloadMedia(); return 0;
     case EE_UNITS_DM_DG_REFERENCE: theUnit->Reference(); return 0;
     case EE_UNITS_DM_DG_DEREFERENCE: theUnit->Dereference(); return 0;
-    case EE_UNITS_DM_DG_VALUE: return sDmValue;
-    case EE_UNITS_DM_DG_COORDINATE: return sDmCoordinate;
     case EE_UNITS_DM_DG_SAVED_PLAYER: return (int32_t)USavedID(theDoppelganger->mPlayer);
     case EE_UNITS_DM_DG_SAVED_UNIT: return (uint64_t)(uintptr_t)static_cast<EEUnit*>(::gWorld.GetUnit(USavedID(theDoppelganger->mUnit)));
     case EE_UNITS_DM_DG_WRITE_BOOL: return sDmFile->Write((bool)(inB != 0));
