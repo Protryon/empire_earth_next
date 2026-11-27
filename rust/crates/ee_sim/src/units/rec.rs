@@ -3,6 +3,11 @@
 //! C++ classes derive from (world unit_fields.rs, unit_class_fields.rs, stats_fields.rs). A handle is the unit's
 //! `RTSUnit*` (the first base of every unit object); each answer keeps the C++ statement's conversion.
 
+// the game hosts use it; the unit tests' hosts answer from their own tables
+#![cfg_attr(test, allow(dead_code))]
+// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
 use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;

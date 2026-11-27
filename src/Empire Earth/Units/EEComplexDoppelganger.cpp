@@ -77,8 +77,7 @@ static EEComplexUnitAttacker EEDopAttacker(const int64_t* inValues)
 
 template <class T> static uint64_t EEDopHandle(T* inObject) { return (uint64_t)(uintptr_t)inObject; }
 
-// dop_file.rs's scratch values: the loaded model id, the contacts being restored (the originals' locals)
-static long sDopModelID;
+// dop_file.rs's scratch values: the contacts being restored (the originals' locals; the loaded model id is a Rust cell)
 static EeUnitsFinishLoadIn sDopMaxima;   // FinishLoad's maxima (dop_more.rs)
 static std::vector<std::pair<std::pair<EEComplexUnit*, unsigned long>, std::vector<unsigned long> > > sDopContacts;
 
@@ -156,8 +155,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     // dop_file.rs's
     case EE_UNITS_DOP_BASE_LOAD: return theDop->EEDoppelganger::Load((unsigned long)inB, (unsigned long)inC, *theFile);
     case EE_UNITS_DOP_LOAD_TRANSFORMATION: theDop->mTransformation.Load(*theFile); return 0;
-    case EE_UNITS_DOP_READ_MODEL_ID: return theFile->Read(sDopModelID);
-    case EE_UNITS_DOP_SET_MODEL_FROM_ID: theDop->mModel = reinterpret_cast<EEModel*>(sDopModelID); return 0;
+    case EE_UNITS_DOP_READ_MODEL_ID: return theFile->Read(*EEDopObject<long>((uint64_t)inB));
     // (the fields' reads, writes and copies: Rust over the record, dop_file.rs)
     case EE_UNITS_DOP_BASE_SAVE: return theDop->EEDoppelganger::Save((unsigned long)inB, (unsigned long)inC, *theFile);
     case EE_UNITS_DOP_SAVE_TRANSFORMATION: theDop->mTransformation.Save(*theFile); return 0;
@@ -173,8 +171,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_SET_POSITION: theDop->mTransformation.SetPosition(GE3DPoint(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC)), UBitsFloat((uint32_t)((int64_t)inA)))); return 0;
     case EE_UNITS_DOP_LOAD_MEDIA: theDop->mModel->LoadMedia(); return 0;
     case EE_UNITS_DOP_BASE_INITIALIZE_COPY: theDop->EEDoppelganger::Initialize(EEDopObject<EEDoppelganger>(inA), EEDopObject<EEPlayer>((uint64_t)inB), EEDopObject<RTSTile>((uint64_t)inC)); return 0;
-    case EE_UNITS_DOP_FIELDS: return (int64_t)EEDopHandle(static_cast<EeUnitsComplexDopFields*>(theDop));
-    case EE_UNITS_DOP_OTHER_FIELDS: return (int64_t)EEDopHandle(static_cast<EeUnitsComplexDopFields*>(dynamic_cast<EEComplexDoppelganger*>(EEDopObject<EEDoppelganger>(inA))));
     case EE_UNITS_DOP_COPY_TRANSFORMATION: theDop->mTransformation = dynamic_cast<EEComplexDoppelganger*>(EEDopObject<EEDoppelganger>(inA))->mTransformation; return 0;
     case EE_UNITS_DOP_CONTACTS_TAKE: sDopContacts.clear(); sDopContacts.swap(sLoadedContacts); return 0;
     case EE_UNITS_DOP_CONTACTS_COUNT: return (int64_t)sDopContacts.size();

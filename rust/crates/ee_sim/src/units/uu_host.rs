@@ -516,6 +516,8 @@ impl uu_world_ops::UuOps for Ops {
     fn world_f(&mut self, which: i32, a: u64, b: u64, f: f32) -> f32 {
         world_f(which, a, b, f)
     }
+    // `c_long` is 64 bits off Windows: the cast is needed there
+    #[allow(clippy::unnecessary_cast)]
     fn spot(&mut self, which: i32, unit: u64, x: i32, y: i32, out: &mut [f32; 6]) -> i32 {
         use crate::units::rec;
         // SAFETY: the objects are live ones the C++ gave; six floats (the hit points and the complex unit: the

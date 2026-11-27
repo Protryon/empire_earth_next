@@ -540,6 +540,8 @@ impl PatrolGroupHost for Ffi {
         let which = if flag { EE_UNITS_PG_SELECT_FLAG } else { EE_UNITS_PG_SELECT };
         unsafe { ee_units_pg_host_unit(which, unit, player) != 0 }
     }
+    // `c_ulong` is 64 bits off Windows: the cast is needed there
+    #[allow(clippy::unnecessary_cast)]
     fn unit_id(&mut self, unit: u64) -> u32 {
         // the unit's record (units round 15)
         unsafe { (*crate::units::rec::rts(unit)).mUnitID as u32 }

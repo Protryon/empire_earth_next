@@ -2074,7 +2074,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
 
 /// The answer of `ee_units_dop_host`'s statement `op` (EEComplexDoppelganger.cpp; dop_repair.rs's, dop_file.rs's,
 /// dop_load.rs's and dop_more.rs's statements) when it is a plain record read or store or one Rust call (None: the
-/// game's host answers it). `fields` asks the host for a doppelganger's record (`EE_UNITS_DOP_FIELDS`).
+/// game's host answers it). `fields` is a doppelganger's record (`EeUnitsComplexDopFields::of`).
 ///
 /// # Safety
 /// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.

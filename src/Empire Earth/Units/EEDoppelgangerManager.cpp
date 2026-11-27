@@ -23,6 +23,13 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EECombatGoals.h"
 
+// obj_fields.rs reads a doppelganger's record one pointer past it (after the vtable pointer); the complex one's
+// EEDoppelganger is its first base and its own record follows it
+static const bool sDopFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsDopFields*>(reinterpret_cast<EEDoppelganger*>(0x1000))) == 0x1000 + sizeof(void*)
+    && reinterpret_cast<uintptr_t>(static_cast<EEDoppelganger*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000
+    && reinterpret_cast<uintptr_t>(static_cast<EeUnitsComplexDopFields*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000 + ((sizeof(void*) + sizeof(EeUnitsDopFields) + alignof(EeUnitsComplexDopFields) - 1) / alignof(EeUnitsComplexDopFields)) * alignof(EeUnitsComplexDopFields))
+    || (ESVerify(__FILE__, __LINE__, "the doppelganger's record follows its vtable pointer"), false);
+
 // Creates the manager with empty simple and complex doppelganger pools
 EEDoppelgangerManager::EEDoppelgangerManager()
 {
@@ -51,11 +58,9 @@ EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
 // and EECloakingUtilities.cpp 0x23d2f9 (provisional name)
 bool EEIsLandTerrain(long inTerrainType) { return inTerrainType != kTerrainDeepWater && inTerrainType != kTerrainShallowWater && inTerrainType != kTerrainCliff && inTerrainType != kTerrainSpace; }
 
-// dm_body.rs's scratch values: the saved game's file and the bool read last (Load's locals)
+// dm_body.rs's scratch value: the saved game's file (Load's local; the values read are dm_body.rs's cells, read into
+// by address: inA)
 static FSFile* sDmFile;
-static bool sDmFlag;
-static unsigned long sDmValue;
-static long sDmCoordinate;
 
 template <class T> static T* EEDmObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
@@ -72,10 +77,9 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     RTSTileUnitNode* theNode = EEDmObject<RTSTileUnitNode>(inA);
     switch (inOp) {
     case EE_UNITS_DM_SET_FILE: sDmFile = EEDmObject<FSFile>(inA); return 0;
-    case EE_UNITS_DM_READ_ULONG: return sDmFile->Read(sDmValue);
-    case EE_UNITS_DM_READ_LONG: return sDmFile->Read(sDmCoordinate);
-    case EE_UNITS_DM_READ_BOOL: return sDmFile->Read(sDmFlag);
-    case EE_UNITS_DM_FLAG: return sDmFlag;
+    case EE_UNITS_DM_READ_ULONG: return sDmFile->Read(*EEDmObject<unsigned long>(inA));
+    case EE_UNITS_DM_READ_LONG: return sDmFile->Read(*EEDmObject<long>(inA));
+    case EE_UNITS_DM_READ_BOOL: return sDmFile->Read(*EEDmObject<bool>(inA));
     case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)theManager.NewDoppelganger(inB != 0);
     case EE_UNITS_DM_LOAD: theDoppelganger->Load((unsigned long)inB, (unsigned long)inC, *sDmFile); return 0;
     case EE_UNITS_DM_RESTORABLE: ee_gamecpp_state_restorable_push(static_cast<FSRestorable*>(theDoppelganger)); return 0;
@@ -86,12 +90,8 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_POOL_DELETE: theManager.mPool.Delete(theDoppelganger); return 0;
     case EE_UNITS_DM_NUM_DOPPELGANGERS: return (int64_t)theTile->GetNumDoppelgangers();
     case EE_UNITS_DM_DOPPELGANGER_AT: return (uint64_t)(uintptr_t)theTile->mDoppelgangers[(size_t)inB];
-    case EE_UNITS_DM_DOPPELGANGER_PLAYER: return (uint64_t)(uintptr_t)theDoppelganger->mPlayer;
-    case EE_UNITS_DM_DOPPELGANGER_UNIT: return (uint64_t)(uintptr_t)theDoppelganger->mUnit;
-    case EE_UNITS_DM_DOPPELGANGER_TILE_SIZE: return theDoppelganger->mUnit->mUnitClass->mTileSize;
     case EE_UNITS_DM_TILE_ADD: theTile->AddDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
     case EE_UNITS_DM_TILE_REMOVE: theTile->RemoveDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
-    case EE_UNITS_DM_DOPPELGANGER_FACING: return theDoppelganger->mUnit->mComplexUnit->mFacing;
     case EE_UNITS_DM_IS_LAND_BUILDING: return theUnit->mUnitClass->IsLandBuilding();
     case EE_UNITS_DM_IS_FOUNDATION: return theUnit->mComplexUnit->IsFoundation();
     case EE_UNITS_DM_INITIALIZE: theDoppelganger->Initialize(EEDmObject<EEUnit>((uint64_t)inB), EEDmObject<EEPlayer>((uint64_t)inC), EEDmObject<EEUnit>((uint64_t)inB)->mTile); return 0;
@@ -99,28 +99,17 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_IS_WONDER: return EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode() != NULL && EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode()->mData->mKind == 4;
     case EE_UNITS_DM_IS_SEEN_BY: return EECombatIsSeenBy(EEDmObject<EEComplexUnit>(inA), EEDmObject<EEPlayer>((uint64_t)inB), true);
     case EE_UNITS_DM_COMPLEX_OF: return (uint64_t)(uintptr_t)theDoppelganger->GetComplexDoppelganger();
-    case EE_UNITS_DM_COMPLEX_TILE: return inB == 0 ? EEDmObject<EEComplexDoppelganger>(inA)->mTileX : EEDmObject<EEComplexDoppelganger>(inA)->mTileY;
     case EE_UNITS_DM_MINIMAP_REMOVE: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, false); return 0;
     case EE_UNITS_DM_MINIMAP_REMOVE_WALL: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, true); return 0;
-    case EE_UNITS_DM_DOPPELGANGER_TILE: return (uint64_t)(uintptr_t)theDoppelganger->GetTile();
-    case EE_UNITS_DM_DOPPELGANGER_GET_PLAYER: return (uint64_t)(uintptr_t)theDoppelganger->GetPlayer();
-    case EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE: return theDoppelganger->mUnit->mUnitClass->mUnitType;
     // EEDoppelganger's (dm_dop.rs)
-    case EE_UNITS_DM_DG_SET_UNIT: theDoppelganger->mUnit = EEDmObject<EEUnit>((uint64_t)inB); return 0;
-    case EE_UNITS_DM_DG_SET_PLAYER: theDoppelganger->mPlayer = EEDmObject<EEPlayer>((uint64_t)inB); return 0;
-    case EE_UNITS_DM_DG_SET_TILE: theDoppelganger->mTile = EEDmObject<RTSTile>((uint64_t)inB); return 0;
     case EE_UNITS_DM_DG_LOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->LoadMedia(); return 0;
     case EE_UNITS_DM_DG_UNLOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->UnloadMedia(); return 0;
     case EE_UNITS_DM_DG_REFERENCE: theUnit->Reference(); return 0;
     case EE_UNITS_DM_DG_DEREFERENCE: theUnit->Dereference(); return 0;
-    case EE_UNITS_DM_DG_VALUE: return sDmValue;
-    case EE_UNITS_DM_DG_COORDINATE: return sDmCoordinate;
     case EE_UNITS_DM_DG_SAVED_PLAYER: return (int32_t)USavedID(theDoppelganger->mPlayer);
     case EE_UNITS_DM_DG_SAVED_UNIT: return (uint64_t)(uintptr_t)static_cast<EEUnit*>(::gWorld.GetUnit(USavedID(theDoppelganger->mUnit)));
-    case EE_UNITS_DM_DG_IS_VALID: return theDoppelganger->GetIsValid();
     case EE_UNITS_DM_DG_WRITE_BOOL: return sDmFile->Write((bool)(inB != 0));
     case EE_UNITS_DM_DG_WRITE_ULONG: return sDmFile->Write((unsigned long)inB);
-    case EE_UNITS_DM_DG_UNIT_ID: return theDoppelganger->mUnit->mUnitID;
     case EE_UNITS_DM_DG_POOL_DUMP: theManager.mPool.DumpStats(false); return 0;
     case EE_UNITS_DM_DG_POOL_RELEASE: theManager.mPool.Release(); return 0;
     case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: theManager.mComplexPool.DumpStats(false); return 0;

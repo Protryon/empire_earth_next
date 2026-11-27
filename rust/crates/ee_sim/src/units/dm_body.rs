@@ -556,10 +556,33 @@ pub(crate) mod game {
     /// the game's host (dm_dop.rs's too)
     pub(crate) struct Game;
 
+    thread_local! {
+        /// the values the saved game's reads read last (units round 15: were EEDoppelgangerManager.cpp's statics
+        /// sDmValue, sDmCoordinate, sDmFlag; the C++ reads into them by address)
+        static VALUE: std::cell::Cell<std::os::raw::c_ulong> = const { std::cell::Cell::new(0) };
+        static COORDINATE: std::cell::Cell<std::os::raw::c_long> = const { std::cell::Cell::new(0) };
+        /// a byte: the C++ `Read(bool&)` stores the file's byte as it is
+        static FLAG: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    }
+
     impl DmHost for Game {
         fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;
+            }
+            use crate::units::dm_dop::{EE_UNITS_DM_DG_COORDINATE, EE_UNITS_DM_DG_VALUE};
+            let read = |op: i32, at: usize| {
+                // SAFETY: the saved game's open file reads into the cell
+                unsafe { ee_units_dm_host(op, at as u64, b, c) }
+            };
+            match op {
+                EE_UNITS_DM_READ_ULONG => return read(op, VALUE.with(|v| v.as_ptr() as usize)),
+                EE_UNITS_DM_READ_LONG => return read(op, COORDINATE.with(|v| v.as_ptr() as usize)),
+                EE_UNITS_DM_READ_BOOL => return read(op, FLAG.with(|v| v.as_ptr() as usize)),
+                EE_UNITS_DM_FLAG => return i64::from(FLAG.get() != 0),
+                EE_UNITS_DM_DG_VALUE => return VALUE.get() as i64,
+                EE_UNITS_DM_DG_COORDINATE => return COORDINATE.get() as i64,
+                _ => {}
             }
             // SAFETY: the manager's objects, live for the body (the C++ member's caller holds them)
             unsafe { ee_units_dm_host(op, a, b, c) }

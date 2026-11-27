@@ -104,10 +104,7 @@ pub const EE_UNITS_DOP_CONTACTS_UNIT: i32 = 343;
 pub const EE_UNITS_DOP_CONTACTS_ADD: i32 = 344;
 
 // the game's statements under the fields' reads, writes and copies (units round 11: those are Rust over the record)
-/// the doppelganger's `EeUnitsComplexDopFields` base
-pub const EE_UNITS_DOP_FIELDS: i32 = 10000;
-/// `dynamic_cast<EEComplexDoppelganger*>(a)`'s `EeUnitsComplexDopFields` base
-pub const EE_UNITS_DOP_OTHER_FIELDS: i32 = 10001;
+// (the doppelganger's records: `EeUnitsComplexDopFields::of`, units round 15)
 /// `mTransformation = dynamic_cast<EEComplexDoppelganger*>(a)->mTransformation`
 pub const EE_UNITS_DOP_COPY_TRANSFORMATION: i32 = 10002;
 
@@ -392,12 +389,17 @@ mod game {
         }
     }
 
+    thread_local! {
+        /// the model id `Load` read (a C++ `long`, a media index the repair turns into the model)
+        static MODEL_ID: std::cell::Cell<c_long> = const { std::cell::Cell::new(0) };
+    }
+
     /// The game's host: the fields' reads, writes and copies on the doppelganger's record here, the rest the C++'s.
     struct Game;
 
     impl DopHost for Game {
         fn dop(&mut self, op: i32, dop: u64, a: u64, b: i64, c: i64) -> i64 {
-            let record = || World.dop(EE_UNITS_DOP_FIELDS, dop, 0, 0, 0) as usize as *mut EeUnitsComplexDopFields;
+            let record = || EeUnitsComplexDopFields::of(dop);
             let file = || CppFile(a as usize as *mut c_void);
             // SAFETY (the three blocks): the body runs inside the live doppelganger's member; `a` is its open file or
             // the other live complex doppelganger, as the C++ members were handed them
@@ -408,9 +410,16 @@ mod game {
                     World.dop(EE_UNITS_DOP_COPY_TRANSFORMATION, dop, a, 0, 0)
                 }
                 EE_UNITS_DOP_COPY_FIELD => {
-                    let other =
-                        World.dop(EE_UNITS_DOP_OTHER_FIELDS, dop, a, 0, 0) as usize as *const EeUnitsComplexDopFields;
+                    // the other complex doppelganger's record (`dynamic_cast<EEComplexDoppelganger*>(a)`)
+                    let other = EeUnitsComplexDopFields::of(a) as *const EeUnitsComplexDopFields;
                     unsafe { copy_field(&mut *record(), &*other, b) };
+                    0
+                }
+                // the loaded model id (a cell: was the C++ `sDopModelID`; units round 15)
+                EE_UNITS_DOP_READ_MODEL_ID => World.dop(op, dop, a, MODEL_ID.with(|m| m.as_ptr() as usize as i64), c),
+                EE_UNITS_DOP_SET_MODEL_FROM_ID => {
+                    // SAFETY: the live doppelganger's record
+                    unsafe { (*record()).mModel = MODEL_ID.get() as usize as *mut _ };
                     0
                 }
                 _ => World.dop(op, dop, a, b, c),
