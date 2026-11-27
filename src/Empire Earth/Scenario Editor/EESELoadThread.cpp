@@ -1,8 +1,8 @@
 // C:\EEX\Empire Earth\Scenario Editor\EESELoadThread.cpp (__FILE__ 0x4c2f70, the ctor's ESVERIFYs). The scenario
 // editor's loading thread: 0x172125..0x172b0f (ctor, the inline EESEAChangeLoadText members it is the first user of,
 // dtor, the handlers, Main, HandleMessage, the posting wrappers). After EESEInstructions.cpp (..0x172125), before the
-// next unit's globals chain 0x172b0f. Unit flags: the exe module set. The bodies (and the text actions' of
-// EESEIAExport.cpp) are Rust's (ee_game screens editor_selt.rs); this unit is their single statements.
+// next unit's globals chain 0x172b0f. Unit flags: the exe module set. The bodies (and the text actions'
+// answers below) are Rust's (ee_game screens editor_selt.rs); this unit is their single statements.
 #include <windows.h>
 #include <string>
 
@@ -29,8 +29,10 @@
 #include "ee/EESEARust.h"
 
 
-void EESEImportTextAnswer(UIForm* inInfo);   // the questions' answers (EESEIAExport.cpp)
-void EESEExportTextAnswer(UIForm* inFile);
+// the questions' answers (the callbacks DisplayQuestion takes; were EESEIAExport.cpp's, 0x16ff5f..0x1705a2): the export
+// of the spec, the import of the info (ee_screens editor_selt.rs)
+static void EESEExportTextAnswer(UIForm* inFile) { ee_screens_seia_answer(inFile, false); }
+static void EESEImportTextAnswer(UIForm* inInfo) { ee_screens_seia_answer(inInfo, true); }
 
 namespace {
 

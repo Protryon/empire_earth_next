@@ -22,3 +22,13 @@ EECampaignFormManager::EECampaignFormManager()
     this->mFirstScenario = "";
     this->mChecksum = 0;
 }
+
+// (was EECampaign.cpp, 0x28befc..0x28d82d: a campaign, the archive "Campaigns\<name><gCampaignExtension>" with seven
+// tags and the scenario list, plus the scenario files and their media; its other members are Rust's)
+// Creates an empty campaign in the game's data directory, with no required civilization or background image
+EECampaign::EECampaign()
+{
+    this->mDirectory = (const char*)(gStartupDirectory + "data\\");
+    this->mRequiredCiv = "";
+    this->mBackgroundImage = "";
+}

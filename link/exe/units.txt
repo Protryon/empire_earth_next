@@ -27,9 +27,7 @@ ddcc6 dde43 Empire Earth/Formations/EEFormation.cpp
 10a9b0 10aa88 Empire Earth/Graphics Thread/EEMouse.cpp
 10aa88 111d3d Empire Earth/Graphics Thread/EERenderObject.cpp
 111dae 11251f Empire Earth/Graphics Thread/EEROGroundShadows.cpp
-11251f 114296 Empire Earth/Graphics Thread/EEROTerrain.cpp
 114296 118741 Empire Earth/Graphics Thread/EEROUnits.cpp
-118741 118aa2 Empire Earth/Graphics Thread/EEROUserInterface.cpp
 118aa2 11a1cc Empire Earth/Graphics Thread/EEUnitPicker.cpp
 11a1cc 11ab55 RTS Engine/Graphics/RTSGraphics.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
@@ -67,7 +65,6 @@ ddcc6 dde43 Empire Earth/Formations/EEFormation.cpp
 16100f 161825 RTS Engine/Physics/RTSPhysics.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 16ff5f Empire Earth/Scenario Editor/EESEEvents.cpp
-16ff5f 1705a2 Empire Earth/Scenario Editor/EESEIAExport.cpp
 1705a2 172125 Empire Earth/Scenario Editor/EESEInstructions.cpp
 172125 172b0f Empire Earth/Scenario Editor/EESELoadThread.cpp
 173218 17acf6 Empire Earth/Scenario Editor/EESERBUnitTypes.cpp
@@ -109,7 +106,6 @@ ddcc6 dde43 Empire Earth/Formations/EEFormation.cpp
 27adb0 27b911 Empire Earth/Civilization Builder/EEAEManager.cpp
 27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp
 283b2e 28befc Empire Earth/Random Map/EERandomMap.cpp
-28befc 28d82d Empire Earth/Campaign/EECampaign.cpp
 28f0cb 28f39a Empire Earth/Campaign/EECampaignFormManager.cpp
 28f39a 290578 Empire Earth/Campaign/EECampaignProgress.cpp
 29a43d 29ce06 Empire Earth/WONAPI/WONLobby/GameCode/EmpireEarth/EELobbyResource.cpp
