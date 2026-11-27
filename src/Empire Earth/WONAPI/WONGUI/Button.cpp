@@ -20,6 +20,7 @@
 #include "rust/won_gui/guihost.h"
 #include "ee/wonapi/WONLobbyImageButton.h"
 #include "rust/won_gui/leafpaint.h"
+#include "rust/won_gui/itemobj.h"
 #include "rust/won_gui/guidraw.h"
 #include "rust/won_gui/msbtnobj.h"
 #include "ee/wonapi/WONGUIDraw.h"
@@ -400,6 +401,7 @@ static_assert(offsetof(ListArea, mTextColor) == EE_WON_LIST_AREA_AT, "records.rs
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sTextItemAt = (ee_won_leaf_members_register(&kTextItemAt), true);
+extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b);
 extern "C" intptr_t ee_won_guicpp_textitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
 {
     TextListItem* t = (TextListItem*)inMe;
@@ -482,6 +484,8 @@ extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intp
     default: return 0;
     }
 }
+// the item hosts itemobj.rs's paths for the game's items send their draws and component virtuals to
+[[maybe_unused]] static const bool sItemHosts = (ee_won_item_hosts_register(ee_won_guicpp_textitem_call, ee_won_guicpp_compitem_call), true);
 namespace WONAPI {
 // Takes the item's size from its component, when it has one
 void ComponentListItem::CalcDimensions(ListArea*) { ee_won_leaf_call(static_cast<ListItem*>(this), ee_won_guicpp_compitem_call, EeWonLeafCall::ComponentItemMeasure, 0, 0); }

@@ -661,6 +661,9 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
         Op::ChildHold | Op::CtCursorHold | Op::RootImageHold => return rf(a, true),
         Op::ChildRelease | Op::CtCursorRelease | Op::RootImageRelease => return rf(a, false),
         Op::ItemHold | Op::LayHold => return rf(a, true),
+        // the rows' own hosts' item calls (a multi row's cells' SetPos, a tree row's item's SetPos and Contains) and
+        // the lists' (R6 WON GUI round 43: by the item's kind, itemobj.rs)
+        Op::ItemSetPos | Op::ItemSetPosXY | Op::ItemContains => return crate::itemobj::game_op(comp, op, a, b, c, 0),
         Op::ItemRelease | Op::LayRelease => return rf(a, false),
         Op::EventType
         | Op::EventComponent

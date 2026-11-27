@@ -162,6 +162,8 @@ enum class EeWonLeafCall : uint32_t {
   ComponentItemPaint,
 };
 
+using EeWonLeafHostFn = ptrdiff_t(*)(void *me, EeWonLeafOp op, ptrdiff_t a, ptrdiff_t b);
+
 /// Where the game's text list items, menu items, component list items, backgrounds and lists keep the members the
 /// measures and paints read (offsets in a `TextListItem`, a `MenuItem`, a `ComponentListItem`, a `Background`, a
 /// `ListArea` and a `Font`; Button.cpp registers them; R6 WON GUI round 40).
@@ -187,8 +189,6 @@ struct EeWonLeafAt {
   size_t bg_image;
   size_t bg_component;
 };
-
-using EeWonLeafHostFn = ptrdiff_t(*)(void *me, EeWonLeafOp op, ptrdiff_t a, ptrdiff_t b);
 
 extern "C" {
 
