@@ -4533,12 +4533,6 @@ constexpr static const int32_t EE_UNITS_DOP_CONTACTS_UNIT = 343;
 /// the scratch contacts' entry `b`'s unit's `AddContact((EEComplexUnit*)a)`
 constexpr static const int32_t EE_UNITS_DOP_CONTACTS_ADD = 344;
 
-/// the doppelganger's `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_FIELDS = 10000;
-
-/// `dynamic_cast<EEComplexDoppelganger*>(a)`'s `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_OTHER_FIELDS = 10001;
-
 /// `mTransformation = dynamic_cast<EEComplexDoppelganger*>(a)->mTransformation`
 constexpr static const int32_t EE_UNITS_DOP_COPY_TRANSFORMATION = 10002;
 
@@ -17908,6 +17902,18 @@ struct EeUnitsComplexDopFields {
   /// the unit's model frame
   unsigned long mFrame;
   bool mIsFoundation;
+};
+
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
+/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
+/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+struct EeUnitsDopFields {
+  /// the tile it stands on
+  class RTSTile *mTile;
+  /// referenced; its id between Load and RepairPointers
+  class EEUnit *mUnit;
+  /// the player who sees it; its index between Load and RepairPointers
+  class EEPlayer *mPlayer;
 };
 
 /// EEUnitUpdate.cpp's `EEUpdateContext` (units round 12: this record, rust/cbindgen.toml's rename): the class, the

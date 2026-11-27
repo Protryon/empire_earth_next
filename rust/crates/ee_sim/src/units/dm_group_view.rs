@@ -38,9 +38,56 @@ fn set_hit_points(unit: u64, value: i64) {
     unsafe { crate::units::eu_body::game::ee_units_eu_body(w, p(unit), value, 0, 0) };
 }
 
+/// The doppelganger `a`'s record statements (units round 15: `EeUnitsDopFields`) and its unit's record reads.
+fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
+    use crate::units::dm_body::*;
+    use crate::units::dm_dop::*;
+    use crate::units::obj_fields::EeUnitsDopFields;
+    use crate::units::rec;
+    use std::ptr::addr_of;
+    let d = EeUnitsDopFields::of(a);
+    // SAFETY: the manager's live doppelganger `a` and its live (referenced) unit
+    unsafe {
+        let unit = || (*d).mUnit as usize as u64;
+        Some(match op {
+            EE_UNITS_DM_DOPPELGANGER_PLAYER => (*d).mPlayer as usize as i64,
+            EE_UNITS_DM_DOPPELGANGER_UNIT => unit() as i64,
+            // `GetTile()` (no class overrides it)
+            EE_UNITS_DM_DOPPELGANGER_TILE => (*d).mTile as usize as i64,
+            EE_UNITS_DM_COMPLEX_TILE => {
+                let r = crate::units::obj_fields::EeUnitsComplexDopFields::of(a);
+                (if b == 0 { (*r).mTileX } else { (*r).mTileY }) as i64
+            }
+            EE_UNITS_DM_DG_SET_UNIT => {
+                (*d).mUnit = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DG_SET_PLAYER => {
+                (*d).mPlayer = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DG_SET_TILE => {
+                (*d).mTile = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
+            EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
+            EE_UNITS_DM_DOPPELGANGER_FACING => (*rec::complex(rec::complex_unit(unit()))).mFacing as i64,
+            EE_UNITS_DM_DG_UNIT_ID => (*rec::rts(unit())).mUnitID as i64,
+            EE_UNITS_DM_DG_IS_VALID => rec::flag(addr_of!((*rec::rts(unit())).mIsValid)),
+            // `GetPlayer()`: the unit's owner
+            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => (*rec::rts(unit())).mPlayer as usize as i64,
+            _ => return None,
+        })
+    }
+}
+
 /// `ee_units_dm_host`'s statement `op` (`a` a tile, a unit, a player or a tile node; `b`, `c` values).
 pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
+    if let Some(v) = dop_plain(op, a, b) {
+        return Some(v);
+    }
     // SAFETY: the manager's bodies run inside the C++ caller's hold of the world; the handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
