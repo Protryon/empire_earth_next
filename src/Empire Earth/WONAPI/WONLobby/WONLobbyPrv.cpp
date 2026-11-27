@@ -1167,8 +1167,6 @@ void LobbyEnterInternetScreen(bool joinDefault) { if(gLobbyData.get()!=NULL) gLo
 }
 
 namespace WONAPI {
-// Host: advertises our game on the current network
-void LobbyNetAdvertiseGame() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::AdvertiseGame, 0, 0); }
 // Clears every player's ready flag in our game
 void LobbyResetReadyFlags()
 {
@@ -1218,12 +1216,6 @@ LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStaging
 // (SDK LobbyStaging::IAmCaptain)
 // Returns whether we host the current game
 bool LobbyIAmCaptain() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmCaptain)!=0:false; }
-// (SDK LobbyStaging::IsBehindFirewall)
-// Returns whether the firewall test found us behind a firewall
-bool LobbyIsBehindFirewall() { return ee_won_lobbyprv_get(EeWonLobbyPrvField::BehindFirewall) != 0; }
-// (SDK LobbyStaging::IsFirewallTestDone)
-// Returns whether the firewall test has finished
-bool LobbyIsFirewallTestDone() { return ee_won_lobbyprv_get(EeWonLobbyPrvField::FirewallTestDone) != 0; }
 }
 
 namespace WONAPI {

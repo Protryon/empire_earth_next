@@ -667,8 +667,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::RunOpWithStatusMode: LobbyRunOpWithStatus(static_cast<AsyncOp*>(static_cast<RefCount*>(inA)), aTitle, aDetails, (int)inD, 500); return 0;
     case EeWonLobbyOp::OpIsKilled: return static_cast<AsyncOp*>(static_cast<RefCount*>(inA))->IsKilled();
     case EeWonLobbyOp::PlaySound: LobbyPlaySound(gLobbyResources[inC].mSound.get()); return 0; // a resource row
-    case EeWonLobbyOp::FirewallTestDone: return LobbyIsFirewallTestDone();
-    case EeWonLobbyOp::BehindFirewall: return LobbyIsBehindFirewall();
     case EeWonLobbyOp::GameScreenType: return LobbyGetGameScreenType();
     // the statements of the cases lobbyops.rs answers (R6 WONLobby round 29: the join op, the logout, leaving a game,
     // the game's progress and details, the join without a ping)

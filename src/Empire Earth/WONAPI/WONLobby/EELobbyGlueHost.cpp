@@ -666,7 +666,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(GetMyLobbyClient()->GetName());
         return 0;
-    case Op::BehindFirewall: return LobbyIsBehindFirewall() ? 1 : 0;
     case Op::CommExists: return gCommunications != NULL;
     case Op::CommDelete: delete gCommunications;
         return 0;

@@ -457,6 +457,16 @@ impl EeWonEeGame {
             if let Some(r) = crate::modelobj::eegame_op(op, self.game as isize, a, b) {
                 return r;
             }
+            // the network entry points (R6 WON lobby and network round 41)
+            use crate::netdisp::{game_call, EeWonNetDispCall as NC};
+            let r = match op {
+                Op::MyPlayer => game_call(NC::MyPlayer, 0, 0),
+                Op::AdvertiseGame => game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+                _ => None,
+            };
+            if let Some(r) = r {
+                return r;
+            }
         }
         // the compound cases' statements (R6 WON round 34), while the network core is bound
         if ee_won_net::cppnet::bound() {

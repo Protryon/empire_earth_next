@@ -873,6 +873,7 @@ impl EeWonEeGlue {
         if self.game.load(Ordering::Relaxed) {
             match op {
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
+                Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
                 Op::ConfigPort => {
                     return crate::lobbyconf::num_of(a, crate::lobbyconf::EeWonLobbyConfNum::FileTransferPort)
                 }

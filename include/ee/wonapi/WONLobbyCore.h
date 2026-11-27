@@ -36,7 +36,6 @@ GUIString GetWONStatusString(WONStatus inStatus);
 IPAddr LobbyGetPublicAddress();
 bool LobbyOnLoginScreen();
 bool LobbyOnLanScreen();
-bool LobbyIsFirewallTestDone();
 void LobbyRunOpWithStatus(AsyncOp* inOp, const GUIString& inTitle, const GUIString& inStatus, int inStatusMode, unsigned long inTimeout);
 int LobbyGetNumPingsToDo();
 void LobbyJoinGame(LobbyGame* inGame);

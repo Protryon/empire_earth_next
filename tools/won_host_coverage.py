@@ -160,6 +160,8 @@ CHECKS = [
     dict(enum="EeWonEeGameOp", header="won_lobby/eegame.h",
          hosts=[LOBBY / "EELobbyGameHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "eegame_op"),
+               # the network entry points over the game's NetHost (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "eegame.rs", "op"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
                (RS / "ee_won_lobby" / "src" / "eesplit.rs", "game_op")], allowed={}),
     # the saved game transfer's calls out (R6 WONLobby round 28: its network ops netops.rs's in the game)

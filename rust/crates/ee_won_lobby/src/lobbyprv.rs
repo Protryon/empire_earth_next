@@ -351,6 +351,12 @@ fn set(f: EeWonLobbyPrvField, v: i64) {
     ee_won_lobbyprv_set(f, v);
 }
 
+/// `LobbyIsBehindFirewall()` (`behind`) or `LobbyIsFirewallTestDone()`: 0 or 1 (the hosts' answers in the game).
+pub(crate) fn firewall_flag(behind: bool) -> isize {
+    use EeWonLobbyPrvField as F;
+    (ee_won_lobbyprv_get(if behind { F::BehindFirewall } else { F::FirewallTestDone }) != 0) as isize
+}
+
 /// A member's value (without a lobby: `WS_None` for the version status, else 0).
 #[no_mangle]
 pub extern "C" fn ee_won_lobbyprv_get(f: EeWonLobbyPrvField) -> i64 {
