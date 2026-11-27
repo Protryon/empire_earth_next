@@ -346,30 +346,39 @@ unsafe impl Sync for EeUnitsComplexUnitFields {}
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
 /// the tag of a class's last declaration).
+#[repr(C)]
 pub struct EeCxxUnitClass {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxComplexUnit {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitClassUpgrade {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxOrbital {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxWheel {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxActiveGroup {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitAction {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitGoal {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxRtsUnit {
     _opaque: [u8; 0],
 }
@@ -381,15 +390,19 @@ pub struct EeCxxRtsUnitLink {
 pub struct EeCxxRtsTile {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnit {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxHerd {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitBehavior {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxSoundInstance {
     _opaque: [u8; 0],
 }
