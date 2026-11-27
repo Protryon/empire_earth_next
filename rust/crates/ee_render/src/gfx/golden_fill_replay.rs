@@ -63,12 +63,8 @@ pub(crate) struct FUnit {
     pub(crate) turret_angles: usize,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FGoal {
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -154,8 +150,6 @@ pub(crate) fn register_layout() {
             complex_cargo: offset_of!(FUnit, cargo) as u64,
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
-            goal_kind: offset_of!(FGoal, kind) as u64,
-            goal_id: offset_of!(FGoal, id) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
             player_color: offset_of!(FPlayer, color) as u64,
             player_first_unit: offset_of!(FPlayer, first) as u64,
@@ -601,7 +595,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                w.goals.push(Box::new(FGoal { kind: c.goal as u8, id: 0 }));
+                w.goals.push(Box::new(FGoal { kind: c.goal as u8, ..Default::default() }));
                 u.active_goal = addr(&**w.goals.last().unwrap());
             }
             if c.command >= 0 {

@@ -682,9 +682,8 @@ struct EeWorldLayout {
   uint64_t complex_build_queue;
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
-  /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-  uint64_t goal_kind;
-  uint64_t goal_id;
+  /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+  /// `goal_kind_at`)
   uint64_t action_type;
   /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
   uint64_t player_color;

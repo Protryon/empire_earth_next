@@ -50,7 +50,7 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i64::from(unsafe { std::ptr::read((b as usize + layout().goal_kind as usize) as *const u8) })
+            i64::from(unsafe { crate::units::goal_obj::goal_kind_at(b as usize) })
         }
         EE_UNITS_CLS_MV_RESOURCE_IS_WOOD => i64::from(o()?.resource_type() == RESOURCE_WOOD),
         EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC => i64::from(air_traffic(&u()?)? != 0),

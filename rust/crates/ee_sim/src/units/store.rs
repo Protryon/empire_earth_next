@@ -379,9 +379,9 @@ fn refresh_pointers(r: &mut EeUnitRecord, layout: &EeWorldLayout) {
                 r.goal_kind = -1;
                 r.goal_id = 0;
             } else {
-                r.goal_kind = i32::from(std::ptr::read_volatile((goal + layout.goal_kind as usize) as *const u8));
-                r.goal_id =
-                    std::ptr::read_volatile((goal + layout.goal_id as usize) as *const std::os::raw::c_ulong) as u32;
+                let base = goal as *const crate::units::goal_obj::EeUnitsGoalBase;
+                r.goal_kind = i32::from(std::ptr::read_volatile(std::ptr::addr_of!((*base).kind)));
+                r.goal_id = std::ptr::read_volatile(std::ptr::addr_of!((*base).id)) as u32;
             }
             let command = pointer_at(object, layout.complex_command);
             r.command = if command == 0 {
@@ -1286,14 +1286,7 @@ mod tests {
             mIsMelee: true,
             ..Default::default()
         };
-        let mut goal = [0u64; 4];
-        // the goal's kind byte at 5, its id at 16
-        let goal_bytes = goal.as_mut_ptr().cast::<u8>();
-        // SAFETY: inside the 32 bytes
-        unsafe {
-            goal_bytes.add(5).write(11);
-            goal_bytes.add(16).cast::<std::os::raw::c_ulong>().write_unaligned(0x1234);
-        }
+        let goal = crate::units::goal_obj::EeUnitsGoalBase { kind: 11, id: 0x1234, ..Default::default() };
         let action: u32 = 5000;
         let mut object = [0usize; 8];
         let base = object.as_ptr() as usize;
@@ -1315,8 +1308,6 @@ mod tests {
             complex_goal_state: 5 * w,
             complex_herd: 6 * w,
             unit_class_fields: 0,
-            goal_kind: 5,
-            goal_id: 16,
             action_type: 0,
             unit_stats: 7 * w,
             ..Default::default()

@@ -56,12 +56,8 @@ struct FakePlayer {
     fields: EeUnitsPlayerFields,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FakeGoal {
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FakeGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -97,8 +93,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_command: offset_of!(FakeUnit, command) as u64,
         action_type: 0,
         complex_location: offset_of!(FakeUnit, location) as u64,
-        goal_kind: offset_of!(FakeGoal, kind) as u64,
-        goal_id: offset_of!(FakeGoal, id) as u64,
         player_first_unit: offset_of!(FakePlayer, first_unit) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
@@ -302,7 +296,7 @@ fn hud_reads_over_the_views() {
 
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target
-    let goal = Box::new(FakeGoal { kind: 7, id: 3 });
+    let goal = Box::new(FakeGoal { kind: 7, id: 3, ..Default::default() });
     let mut container = Box::<FakeUnit>::default();
     container.rts.mObjectKind.mValue = 2;
     container.location[0][3] = 4.0;

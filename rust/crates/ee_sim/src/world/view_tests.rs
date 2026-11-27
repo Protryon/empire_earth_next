@@ -51,14 +51,8 @@ struct FakeStats {
     fields: EeUnitsUnitClassUpgradeFields,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FakeGoal {
-    vptr: usize,
-    pad: [u8; 5],
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FakeGoal = crate::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 struct FakePlayer {
@@ -165,8 +159,6 @@ fn fake_layout() -> EeWorldLayout {
         complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
-        goal_kind: offset_of!(FakeGoal, kind) as u64,
-        goal_id: offset_of!(FakeGoal, id) as u64,
         action_type: 0,
         player_color: offset_of!(FakePlayer, color) as u64,
         player_first_unit: offset_of!(FakePlayer, first_unit) as u64,

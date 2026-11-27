@@ -743,10 +743,9 @@ fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
         return None;
     }
-    let l = layout();
+    use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal is live while it points to it
-    let (kind, id): (u8, c_ulong) = unsafe { (member(goal, l.goal_kind), member(goal, l.goal_id)) };
-    Some((kind, id as u32))
+    Some(unsafe { (goal_kind_at(goal), goal_id_at(goal) as u32) })
 }
 
 /// A unit class (`EEUnitClass`).

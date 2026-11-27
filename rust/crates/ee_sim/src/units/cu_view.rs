@@ -195,7 +195,7 @@ impl U {
         // SAFETY: the caller's contract: the goal is live while the unit points to it
         unsafe {
             let goal = (*self.cx()).mGoalState as u64;
-            (goal != 0).then(|| *at::<u8>(goal, self.1.goal_kind))
+            (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
         }
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
@@ -1522,7 +1522,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 0
             }
             EE_UNITS_UH_GOAL_STATE => h((*id().cx()).mGoalState),
-            EE_UNITS_UH_GOAL_KIND => i64::from(*at::<u8>(b, l.goal_kind)),
+            EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UH_HAS_TILE_NODE => i64::from(word(b, l.unit_tile_node()) != 0),
             EE_UNITS_UH_STATS_CREATION_SOUND => {
                 h((*at::<EeUnitsUnitClassUpgradeLinks>((*o.uf()).mStats as u64, l.stats_links)).mCreationSound)
@@ -1975,7 +1975,7 @@ pub(crate) unsafe fn cond_host_view(
                 );
                 i64::from(r != 0)
             }
-            EE_UNITS_UAI_GOAL_KIND => i64::from(*at::<u8>(b, l.goal_kind)),
+            EE_UNITS_UAI_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UAI_GOAL_B1C => i64::from(
                 *(addr_of!((*(b as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c) as *const u8) != 0,
             ),
@@ -2150,7 +2150,7 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_GOAL_COUNT => goals::queue_len(unit, b as usize)? as i64,
             EE_UNITS_DOP_GOAL_AT => goal_at(unit, b, c as usize)? as i64,
             EE_UNITS_DOP_FIRST_QUEUE_BACK => goal_at(unit, 0, goals::queue_len(unit, 0)?.wrapping_sub(1))? as i64,
-            EE_UNITS_DOP_GOAL_KIND => i64::from(*at::<u8>(a, l.goal_kind)),
+            EE_UNITS_DOP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             EE_UNITS_DOP_CARGO_COUNT => u.cargo_len() as i64,
             EE_UNITS_DOP_CARGO_ID => i64::from(u.cargo(b as u64) as u32),
             EE_UNITS_DOP_COMMAND_TYPE | EE_UNITS_DOP_COMMAND_KIND => u.command_type(),

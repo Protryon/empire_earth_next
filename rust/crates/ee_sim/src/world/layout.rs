@@ -62,9 +62,8 @@ pub struct EeWorldLayout {
     pub build_entry_stride: u64,
     pub build_entry_technology: u64,
     // ---- behind the members
-    /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-    pub goal_kind: u64,
-    pub goal_id: u64,
+    /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+    /// `goal_kind_at`)
     pub action_type: u64,
     // ---- RTSPlayer / EEPlayer
     /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
@@ -333,12 +332,8 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
         fill(&mut l.stats_unit_class, l.stats_links, offset_of!(S, mUnitClass));
         fill(&mut l.stats_button, l.stats_links, offset_of!(S, mButton));
     }
-    // a goal is its Rust object (goal_obj.rs: the C++ EEUnitGoal is EeUnitsGoalBase, asserted in EEUGRust.cpp); a build
-    // queue entry the record EeUnitsProductionEntry (units round 11)
-    use crate::units::goal_obj::EeUnitsGoalBase;
+    // a build queue entry is the record EeUnitsProductionEntry (units round 11)
     use crate::world::unit_fields::EeUnitsProductionEntry;
-    fill(&mut l.goal_kind, 0, offset_of!(EeUnitsGoalBase, kind));
-    fill(&mut l.goal_id, 0, offset_of!(EeUnitsGoalBase, id));
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());
     fill(&mut l.build_entry_technology, 0, offset_of!(EeUnitsProductionEntry, mTechnology));
     fill(&mut l.build_entry_flag, 0, offset_of!(EeUnitsProductionEntry, mFlag));
