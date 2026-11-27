@@ -655,8 +655,45 @@ Not run (lane check set): missile (no combat shot changed), the other capture pr
 the harness tours, the POSIX builds. Case check (scratchpad u13_casecheck.py, origin/rust -> tip): 247 cases
 deleted, 63 named by no Rust arm; none of them is referenced any more outside its constant.
 
+## Round 15 (branch `rust-units15`, from round 14's tip 11c54f57d with batch 31, then batch 32, 2026-11-27)
+
+The data records pass (scratchpad census/PLAN.md): phase 1 (the field-only host cases and bridges on record members)
+in the lane's own files, then records bottom-up. The census credits the units' classes with cases in game core's
+files too (EESEARust, EEScenarioCapture, EEGameOps, EERenderObject, EESMEffect, EEUnitPicker's gamecpp ops); those
+are game core's phase 1 and were left alone, but for the calamity class's, which its record's move needed.
+
+| Commit | What | |
+|---|---|---|
+| 98112fea5 (A) | EEUnitClass.cpp's ten field cases on records (goal flags and path attempts, improvements and behaviour tables, turret angle, ripple times, the air kind's home facing and behaviour flag) in Rust | |
+| 306791dbc (A) | EEUnitClassPeople/Transports/Air/Buildings.cpp folded into EEUnitClass.cpp and Rust, 13 one-call shims gone | 4 files |
+| 2b07a0471 (A) | EEUnitClassImprovement.cpp folded into EEUnitClassUpgrade.cpp | 1 file |
+| 3a7f48d20 (B) | RTSUnit's mTileNode, mNext, mPrevious, mTile, mPlayer, mObjectKind (now the Rust `RTSUnitObjectKind`), mInUnitStore in `EeUnitsRtsUnitFields`; six layout entries gone (layout.rs `rts_members!` offset methods); the five `ee_rtsucpp_*_slot` shims gone | |
+| 8b1e9ccfa (B) | the goal_kind and goal_id layout entries gone (goal_obj.rs `goal_kind_at`, `goal_id_at` over `EeUnitsGoalBase`) | |
+| d85b66afd (lead) | phase 1 in EEFOFindNewTargetNearOldTarget.cpp (31 cases), EEComplexUnit.cpp, EEUnitAI.cpp, EEHerd.cpp, EEPPatrolGroup.cpp over units/rec.rs (a unit's records by its handle) | |
+| 24381c7fc (lead) | EECalamityClass's seven pointer members in `EeCalamityClassFields`; seventeen Kl ops and cases gone from EEGameOps.cpp | |
+| bb8bd5024 (lead) | EEGhostUnit's `sGhostTransform` in Rust (ghost_scratch_view.rs, the offset asserted in EEGhostUnit.cpp) | |
+| 3516f0908, d8df38c5e (C) | the doppelganger's mTile, mUnit, mPlayer a Rust record (`EeUnitsDopFields`, start-up offset check `sDopFieldsChecked`); 13 dm host field cases, the record-pointer ops and the manager's scratch statics in Rust | |
+| c5e0c2f9d, 119451c9f (D) | 118 one-statement inline members of the unit headers inlined at their one host case or deleted (EEUnit.h -103); 61 one-call host cases answered by their Rust call (upd_calls.rs and the views) | |
+| c26dc0c2e | origin/rust 9d7c720d7 (batch 32) merged: cbindgen.toml union, PORT_LEARNINGS both sides, calamity_objects.rs (theirs' ops over our record), view_tests.rs | |
+
+Measures (port_metrics): the round's own work 11c54f57d -> c26dc0c2e^1: cpp_lines -670, files -5, code -359, shim
+-329, logic -30, layout -8. Against origin/rust 9d7c720d7 (batch 32; round 14 not in it yet): **cpp_lines -1,598**
+(74,869 -> 73,271), **compiled files 199 -> 187**, **logic -301** (11,296 -> 10,995), classes -2, extern_c -4,
+rust_hdrs 0, unsafe +126, layout -4, Rust lines +2,142.
+
+Targets: the RTSUnit and EEUnitGoal layout entries are gone; files: 5 lane .cpp files deleted this round (12 against
+origin/rust); C++ lines and logic: met against origin/rust (-1,598, -301), not by the round's own commits (-670, -30):
+most of the round moved fields and shims, not logic.
+
 ## What is left (behaviour)
 
+- **Round 15's measure**: the phase-1 cases credited to the units' classes in game core's files; the "(rust-derived)"
+  layout entries (unit_class, the complex_* pointers, the class and stats links) as record reads; the record-pointer
+  ops `O::UnRts`, `DcWorldUnit` and `ee_rtsucpp_unit_fields` once the base offset is static (game headers 5's
+  `record_head!`); EEComplexUnit's math members into its record once the math-type renames land (batch 33);
+  EEUnitClassUpgrade.cpp (its members' callers are other lanes'); EEGhostUnit's `sGhostPoints` and `sGhostText`;
+  about 60 host cases that are one Rust call but need context Rust lacks (EECombatGoals' query context, EEUGRust's
+  statics, the air traffic); the census's EEUnitPicker and calamity functor cases.
 - **Round 14's measure**: EEUnitClass.cpp keeps `MELEE_RETARGET` (a C++ functor), `EEUnitClassNameLess` (it needs
   `gResource`), the vectors handed to C++ callees (`sUcChain`, `sUcLine`, `sUcTiles9`, `sUcbUnits`, `sUcbTiles`: each
   goes when its callee is Rust's), `sUcpPower`, `EESortUnique` and `gViewport`/`gOrthographicView` (IN_VIEW); the

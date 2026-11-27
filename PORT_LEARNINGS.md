@@ -42613,3 +42613,30 @@ line views (docs/progress/ui-cluster.md "Round 15", pass 2's "What is left"); in
 virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind deleted C++ (ee_uconfig_*, the GEPoint
 paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
 shims are chains over the game's forms and controls.
+
+## The units' lane, round 15: the data records pass (RTSUnit's members, the goal offsets, the calamity class's pointers, the doppelganger's record; phase 1 over units/rec.rs; branch rust-units15, 2026-11-27)
+
+- **Phase 1 is a view before the host, not a rewrite of the bodies**: each host's Rust funnel (the `Game` impl's
+  `sr`, `ub`, `lf`, `world`, `world_f`, `spot`; cu_view, cond_host_view) answers the record ops first and falls back
+  to the C++ host; the constants stay, so the bodies' unit tests, whose mock hosts answer by op, are unchanged.
+  units/rec.rs gives a unit's records by its handle (rts, unit, complex, class, stats); a `bool` member is read as its
+  byte (`bool_byte`) and each answer keeps the C++ statement's cast (`(uint64_t)(int64_t)` of a `long`, a bool's 0/1).
+- **A record that takes over C++ pointer members**: opaque `EeCxx*` types renamed `class X` in cbindgen.toml (and
+  excluded), `#[repr(C)]` on them or `improper_ctypes` warns; `Default` can no longer be derived (raw pointers), so
+  a zeroed manual `Default`, and `Send`/`Sync` by hand. Before moving members, check no code copies the record
+  wholesale (RTSUnit's object kind and links must not travel with a copy); the C++ member initialisers become the
+  Rust constructor's stores.
+- **Read-modify-write FFI over a record keeps new members**: `ee_calamity_class_fill` copies the whole record in,
+  fills the numbers and writes it back, so the pointers appended to it survive; a body that built a fresh record
+  would have cleared them.
+- **The doppelganger record worked the second time** with the field order and names kept, the C++ math member left
+  a C++ member, every Rust offset derived from the record sizes and a C++ start-up check (`sDopFieldsChecked`)
+  behind it; round 14's crash cause stays unknown.
+- **A member right after a record** (the ghost's `mTransformation`) can be reached from Rust as the record's end
+  when C++ static_asserts `offsetof(X, member) == sizeof(void*) + sizeof(Record)`; the scratch copy then lives in a
+  Rust thread-local and the C++ static goes.
+- **One inline member, one caller**: 118 one-statement inline members of the unit headers had exactly one caller,
+  a host case; inlining them there (fork D's build/u15d/inline.py) shrank EEUnit.h by 103 lines with no behaviour
+  change. Skip an argument used twice that is not pure, a dangling `else` and a void call used as an expression.
+- **Two builds in one worktree race** (a background build still running when a second started): the second failed
+  on the language string table check; rerun alone.
