@@ -161,7 +161,7 @@ extern "C" int64_t ee_units_uca_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCA_ATC_SLOT_AIRPORT: return EEObj(ee_units_atc_slot_airport(theAtc, (unsigned long)inB));
     case EE_UNITS_UCA_SET_STATS_FLIGHT_TIME: theUnit->SetFlightTime(theUnit->GetStats()->mFlightTime); return 0;
     case EE_UNITS_UCA_SET_AMMUNITION: theUnit->SetAmmunition(theClass->mAmmunition); return 0;
-    case EE_UNITS_UCA_NEXT_WAYPOINT: return theUnit->GetNextWaypointPoint(p);
+    case EE_UNITS_UCA_NEXT_WAYPOINT: return (long)ee_units_waypoints_start(theUnit->mWaypoints.mList, &p.mX, NULL);
     case EE_UNITS_UCA_HEIGHT_AT: f[0] = theClass->GetHeightAt(theUnit, GE3DPoint(f[0], f[1], f[2])); return 0;
     case EE_UNITS_UCA_ATC_QUEUE_LANDING: return (int64_t)ee_units_atc_queue_request(theAtc, theUnit->mHomeBase, theUnit, 1);
     case EE_UNITS_UCA_ATTACK_GROUND_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(EEUGRust::NewAttackGround(p, theGoal->GetB1C())), 0, (int32_t)0); return 0;
@@ -171,7 +171,7 @@ extern "C" int64_t ee_units_uca_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCA_HIT_DISTANCE: f[0] = EECombatHitDistanceSquared(theUnit, theSimple, -10000.0f, -10000.0f); return 0;
     case EE_UNITS_UCA_DESTINATION: theGoal->GetDestination(theUnit, p); return 0;
     case EE_UNITS_UCA_AIRPLANE_MODEL: return theClass->mPhysicsModel != NULL && theClass->mPhysicsModel->IsAirplane();
-    case EE_UNITS_UCA_COMPUTE_ROLL: theUnit->SetF220(theClass->mPhysicsModel->ComputeRoll(theUnit, f[0])); return 0;
+    case EE_UNITS_UCA_COMPUTE_ROLL: theUnit->SetF220(ee_units_pm_compute_roll((int32_t)theClass->mPhysicsModel->mKind, theUnit, f[0])); return 0;
     case EE_UNITS_UCA_ANGULAR_VELOCITY: p = GE3DPoint(theUnit->mAngularVelocity.GetYaw(), theUnit->mAngularVelocity.GetPitch(), theUnit->mAngularVelocity.GetRoll()); return 0;
     case EE_UNITS_UCA_SET_ANGULAR_VELOCITY: theUnit->mAngularVelocity = GEOrientation(f[0], f[1], f[2]); return 0;
     case EE_UNITS_UCA_ATC_ADD_WEIGHT: ee_units_atc_add_cargo_weight(theUnit->GetPlayer()->mAirTraffic[theUnit->GetUnitClass()->mAirTrafficType - 1], theUnit); return 0;

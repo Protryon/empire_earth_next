@@ -168,7 +168,7 @@ extern "C" void ee_screenscpp_sbt_text_string(uintptr_t inRec, int64_t inId)
 extern "C" uintptr_t ee_screenscpp_sbt_button_object_of(uintptr_t inRec)
 { return (uintptr_t)EEButtonObject::Get(SBRB(inRec)->mButton); }
 extern "C" uintptr_t ee_screenscpp_sbt_object_hot_key(uintptr_t inObject)
-{ return (uintptr_t)reinterpret_cast<EEButtonObject*>(inObject)->GetHotKey(); }
+{ return (uintptr_t)(UIHotKey*)ee_gamecpp_db_hot_key(reinterpret_cast<EEButtonObject*>(inObject)->mHotKeyIndex); }
 extern "C" uintptr_t ee_screenscpp_sbt_node_hot_key(uintptr_t inNode) { return (uintptr_t)(UIHotKey*)ee_gamecpp_tech_node_hot_key(SBN(inNode)); }
 extern "C" void ee_screenscpp_sbt_hot_key_name(uintptr_t inRec, uintptr_t inHotKey)
 { reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(SBR(inRec)->mText); }

@@ -18,6 +18,7 @@
 #include "lle/GERhombus.h"
 #include "lle/UResourceFile.h"
 #include "lle/UIControl.h"
+#include "rust/render/ge.h"
 
 // The Rust font table's calls out (EeUiOp, obj.rs; ee_ui fonttableobj.rs): a the file, manager, name or font
 static UWideString sFace;
@@ -34,7 +35,7 @@ EE_UI_CASE(font_name)
     return (intptr_t)theCopy;
 }
 EE_UI_VOID(font_name_delete) { delete reinterpret_cast<UString*>(a); }
-EE_UI_CASE(font_compare) { return theFont->CompareFont(theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
+EE_UI_CASE(font_compare) { return ee_ge_font_compare(theFont->mRust, &theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
 EE_UI_VOID(font_reference) { theFont->Reference(); }
 EE_UI_CASE(font_create) { return (intptr_t) new GEFont(*reinterpret_cast<const UString*>(a), (unsigned long)d, (unsigned long)b, (unsigned long)c); }
 EE_UI_VOID(font_release) { theFont->Dereference(); }

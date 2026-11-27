@@ -31,16 +31,10 @@ public:
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
     // a unit swap (EEPhysics): every effect on inOld moves to inNew
     void ReplaceUnit(EEUnit* inOld, EEUnit* inNew) { ee_gfx_manager_replace_unit(this->mRust, U(inOld), U(inNew)); }
-    void Update() { ee_gfx_manager_update(this->mRust); }        // EEPhysics::Tick, every tick
-    void ClearEffects() { ee_gfx_manager_clear(this->mRust); }
-    // the terrain changed in the tile area (EESEAPaintElevation): the farms rebuilt
-    void ElevationChanged(long inLeft, long inTop, long inRight, long inBottom)
-        { ee_gfx_manager_elevation_changed(this->mRust, inLeft, inTop, inRight, inBottom); }
     EEEffect* GetEffect(EEEffectHandle inHandle)   // 0 if none
         { return reinterpret_cast<EEEffect*>(ee_gfx_manager_find(this->mRust, inHandle.mValue)); }
     long DestroyEffect(EEEffectHandle inHandle) { ee_gfx_manager_destroy(this->mRust, inHandle.mValue); return 0; }
     unsigned long Count() const { return ee_gfx_manager_count(this->mRust, false); }
-    unsigned long DestroyedCount() const { return ee_gfx_manager_count(this->mRust, true); }
 
     // The entry points (each returns 10 for a kind it does not make or one without the living units it needs, else
     // the set-up's result; outHandle, when given, gets the new effect's handle): on a unit (inKeepsUnit: the light
@@ -51,11 +45,6 @@ public:
     // from a unit to a point (muzzle blast, projectile, citizen beam, tracer beam, confirmation, pulse cannon ball)
     long CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex) { return ee_gamecpp_fw_unit_to_point(this->mRust, inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle), inGoalIndex); }
     long CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
-    // the water ripple and the battlefield decal at a transformation
-    long CreateTransformationEffect(const GETransformation& inTransformation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_transformation(this->mRust, reinterpret_cast<const EeGeTransformation*>(&inTransformation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
-    // a particle, particle emitter or multi-effect along a line
-    // an earthquake, 3D projectile or marching line between two points (other kinds: nothing, 0)
-    long CreateEffectBetween(const GE3DPoint& inFrom, const GE3DPoint& inTo, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_between(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inFrom), reinterpret_cast<const EeGe3DPoint*>(&inTo), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
     // rain or snow over a set of tiles (other kinds: nothing, 0). The entry points' arguments: gamecpp fx_world.rs
     // (EEEffectHost.cpp)
     long CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }

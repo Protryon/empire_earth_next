@@ -87,6 +87,9 @@
 #include "rust/sim/scenario.h"
 #include "rust/sim/units.h"
 #include "rust/render/ge.h"
+#include "rust/render/gfx.h"
+#include "rust/sim/astar.h"
+#include "rust/sim/cp.h"
 
 // Unit-local declarations of functions and globals no header declares yet (provisional names)
 extern bool gLocalPlayerOut;                // 0x4e6099 (ee/EEMessage.h)
@@ -561,7 +564,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
         break;
-    case O::InfluenceAddUnit: ((EEInfluenceTable*)p)->AddUnit((EEUnit*)a[0], (long)a[1], (long)a[2]);
+    case O::InfluenceAddUnit: ee_cp_influence_unit(((EEInfluenceTable*)p)->mTable, true, (uint64_t)(uintptr_t)((EEUnit*)a[0]), (int32_t)((long)a[1]), (int32_t)((long)a[2]));
         break;
     case O::MiniMapDelete: delete gMiniMap;
         break;
@@ -596,7 +599,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PathRequestPending: gPathManager.RequestPendingPaths((EEMap*)a[0]);
         break;
-    case O::EffClearEffects: ((EEEffectManager*)p)->ClearEffects();
+    case O::EffClearEffects: ee_gfx_manager_clear(((EEEffectManager*)p)->mRust);
         break;
     case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
         break;
@@ -646,7 +649,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::ClientFastSelect: (static_cast<EEClient*>(gCommunications))->mFastSelectionID = static_cast<EEClient*>(gCommunications)->mFastSelection[(unsigned char)a[0]];
         break;
-    case O::ContinentRestoreRegions: EERestoreContinentRegions();
+    case O::ContinentRestoreRegions: ee_astar_cm_restore_loaded(&gContinentManager.mRecord);
         break;
     case O::ContinentBuildRegions: gContinentManager.BuildRegions((EEMap*)a[0]);
         break;
@@ -706,9 +709,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::DumpTerrain: EETerrainTable::DumpAllLoadedMedia(FILE_SPEC);
         break;
-    case O::DumpTextures: gTextureManager->DumpAllLoadedMedia(FILE_SPEC);
+    case O::DumpTextures: ee_ge_texman_dump(gTextureManager->mRust, &FILE_SPEC);
         break;
-    case O::DumpModels: gModelManager->DumpAllLoadedMedia(FILE_SPEC);
+    case O::DumpModels: ee_ge_modman_dump(gModelManager->mRust, &FILE_SPEC);
         break;
     case O::DumpLeakedUnits: EEDumpLeakedUnits(FILE_SPEC);
         break;

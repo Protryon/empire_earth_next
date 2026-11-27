@@ -29,7 +29,6 @@ public:
     GETexture* GetStageTexture(unsigned long inStage) const { return (GETexture*)this->GetStage()->mTexture; }
     unsigned long GetWidth() const { return this->GetSurface()->GetWidth(); }
     bool HasChanged() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::HasChanged) != 0; }
-    long Promote() { return ee_ge_tex_promote(this->mRust); }
     void ValidateChanges() { ee_ge_tex_set(this->mRust, EeGeTexVal::HasChanged, 0); }
 
     unsigned long GetFrame() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::Frame); }
@@ -54,7 +53,6 @@ public:
     void SetStageMinFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MinFilterMode, inMode); }
     // (a texture pack's texture keeps MIP filtering where none is asked for: texobj_tex.rs)
     void SetStageMipFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MipFilterMode, inMode); }
-    void SetStageMipMapBias(float inBias, unsigned long inStage) { ee_ge_tex_set_stage_bias(this->mRust, inBias); }
     void SetStageTextureAddressingMode(unsigned long inMode, unsigned long inStage)
     {
         ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::TextureAddressingMode, inMode);

@@ -37,6 +37,7 @@
 #include "rust/sim/units.h"
 #include "rust/base/util.h"
 #include "rust/game/rts.h"
+#include "rust/sim/cp.h"
 
 // Creates a simple unit of inClass for inPlayer at tile (inX, inY)
 EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer)
@@ -108,7 +109,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_POST_424: ee_screens_ui_post_icon_bar_once(gUserInterface); return 0;
     // eu_body.rs's
     case EE_UNITS_EU_ADD_OFF_MAP: theUnit->mPlayer->AddOffMapUnit(theUnit); return 0;
-    case EE_UNITS_EU_REMOVE_OFF_MAP: theUnit->mPlayer->RemoveOffMapUnit(theUnit); return 0;
+    case EE_UNITS_EU_REMOVE_OFF_MAP: ee_units_off_map(theUnit->mPlayer->mLists, 1, (int64_t)(uintptr_t)(void*)static_cast<RTSUnit*>(theUnit), 0, 0, 0); return 0;
     case EE_UNITS_EU_IS_FOUNDATION: return theUnit->IsFoundation();
     case EE_UNITS_EU_MINIMAP_MOVE: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, theUnit->mTileX, theUnit->mTileY, (long)inB, (long)inC); return 0;
     case EE_UNITS_EU_SIGHT_MOVED: theUnit->SightMoved(theUnit->mTileX, theUnit->mTileY, (long)inB, (long)inC); return 0;
@@ -118,7 +119,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_UPDATE_HIDDEN: theUnit->UpdateHidden(); return 0;
     case EE_UNITS_EU_ADD_TO_TILE: theUnit->mUnitClass->AddToTile(theUnit); return 0;
     case EE_UNITS_EU_ADD_TO_REGION: theUnit->mUnitClass->AddToRegion(theUnit); return 0;
-    case EE_UNITS_EU_INFLUENCE_ADD: gWorld.mInfluenceTable->AddUnit(theUnit, (long)inB, (long)inC); return 0;
+    case EE_UNITS_EU_INFLUENCE_ADD: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, true, (uint64_t)(uintptr_t)theUnit, (int32_t)((long)inB), (int32_t)((long)inC)); return 0;
     case EE_UNITS_EU_ACTIVATE_COMPLEX: gWorld.ActivateUnit(theComplex); return 0;
     case EE_UNITS_EU_RESORT: gWorld.ResortUnit(theUnit); return 0;
     case EE_UNITS_EU_SIGHT_OFF_HERE: theUnit->SightOff(theUnit->mTileX, theUnit->mTileY); return 0;

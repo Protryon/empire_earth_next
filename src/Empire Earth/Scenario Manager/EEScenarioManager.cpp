@@ -37,6 +37,7 @@
 #include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/scenario.h"
+#include "rust/render/ge.h"
 
 bool gScenarioSimDialogs = false;
 
@@ -168,7 +169,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_FORM_CURSOR_LOCK: return gUIManager->GetMainGameForm()->mIsCursorLocked = inA != 0;
     case EE_SCENARIO_ROUND_MOUSE_POINTER: return gMouse->mPointer = (long)inA;
-    case EE_SCENARIO_ROUND_MOUSE_CENTER: gMouse->SetPosition(GE2DPoint((float)(gGameWindow->GetWidth() / 2), (float)(gGameWindow->GetHeight() / 2))); return 0;
+    case EE_SCENARIO_ROUND_MOUSE_CENTER: gMouse->SetPosition(GE2DPoint((float)(ee_ge_win_size(gGameWindow->mRust, false) / 2), (float)(ee_ge_win_size(gGameWindow->mRust, true) / 2))); return 0;
     case EE_SCENARIO_ROUND_MESSAGE_VOICED: return theManager->mMessages[(size_t)inA].mSound.GetLength() > 0;
     case EE_SCENARIO_ROUND_POST_DIALOG: gUserInterface->PostDialogMessage(theManager->mMessages[(size_t)inA]);
         return 0;

@@ -25,6 +25,7 @@
 #include "GERustText.h"
 #include <mbstring.h>
 #include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 
 // Compiler-generated for this unit (names in analysis/lle/names.txt):
 
@@ -159,7 +160,7 @@ intptr_t GEFontBitmap::Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t 
     case EeGeFbOp::TextOps:
         return (intptr_t)GERustTextOps();
     case EeGeFbOp::FontSetBitmap:
-        ((GEFont*)inObj)->SetFontBitmap((GEFontBitmap*)inOwner);
+        ee_ge_font_set_bitmap(((GEFont*)inObj)->mRust, (GEFontBitmap*)inOwner);
         return 0;
     case EeGeFbOp::RasterScreen:
         return (intptr_t)((GERasterizer*)inObj)->GetScreen((unsigned long)a);
@@ -167,7 +168,7 @@ intptr_t GEFontBitmap::Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t 
         ((GERasterizer*)inObj)->GetBlending(theLongs[0], theLongs[1], (unsigned long)b);
         return 0;
     case EeGeFbOp::RasterSetBlending:
-        ((GERasterizer*)inObj)->SetBlending(theLongs[0], theLongs[1], (unsigned long)b);
+        ee_dx7r_set_blending(((GERasterizer*)inObj)->mDX7, theLongs[0], theLongs[1], (unsigned long)b);
         return 0;
     case EeGeFbOp::BmpNew:
         return (intptr_t)new GEBitmap;
@@ -177,11 +178,11 @@ intptr_t GEFontBitmap::Host(void* inOwner, EeGeFbOp inOp, void* inObj, intptr_t 
     case EeGeFbOp::TexSurface:
         return (intptr_t)((GETexture*)inObj)->GetSurface();
     case EeGeFbOp::SurfTextUnlock:
-        return ((GESurface*)inObj)->TextUnlock();
+        return (long)ee_dx7sf_text_lock(((GESurface*)inObj)->mDX7, false);
     case EeGeFbOp::SurfLock:
-        return ((GESurface*)inObj)->Lock();
+        return (long)ee_dx7sf_lock(((GESurface*)inObj)->mDX7);
     case EeGeFbOp::SurfUnlock:
-        return ((GESurface*)inObj)->Unlock();
+        return (long)ee_dx7sf_unlock(((GESurface*)inObj)->mDX7);
     case EeGeFbOp::SurfWidth: return (intptr_t)((GESurface*)inObj)->GetWidth();
     case EeGeFbOp::SurfHeight: return (intptr_t)((GESurface*)inObj)->GetHeight();
     case EeGeFbOp::SurfBytesPerRow: return (intptr_t)((GESurface*)inObj)->GetBytesPerRow();

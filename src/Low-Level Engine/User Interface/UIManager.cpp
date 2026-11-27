@@ -31,6 +31,8 @@
 #include "rust/ui/eventobj.h"
 #include "rust/ui/hotkeyobj.h"
 #include "rust/ui/managerobj.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 
 // The Rust manager's calls out (EeUiOp, obj.rs): a is the form, event, bitmap, texture, lock, sound instance or
 // other object the op names; rectangles and points travel in f. The cases of more than one call are Rust's (ee_ui
@@ -52,9 +54,9 @@ extern "C" float ee_uicpp_window_origin_x(uintptr_t inW)
 extern "C" float ee_uicpp_window_origin_y(uintptr_t inW)
 { return reinterpret_cast<GEWindow*>(inW)->GetClientOrigin().GetY(); }
 extern "C" uint32_t ee_uicpp_window_width(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetWidth(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, false); }
 extern "C" uint32_t ee_uicpp_window_height(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetHeight(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, true); }
 extern "C" void ee_uicpp_mgr_blending(uintptr_t inM, unsigned long* inSource, unsigned long* inDestination)
 { MGR(inM)->GetRasterizer()->GetBlending(*inSource, *inDestination, MGR(inM)->GetScreen()); }
 extern "C" void ee_uicpp_key_copy(uintptr_t inKey)
@@ -83,7 +85,7 @@ extern "C" void ee_uicpp_texture_stage_mag(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMagFilterMode(inMode, -1); }
 extern "C" void ee_uicpp_texture_stage_mip(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMipFilterMode(inMode, -1); }
-extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { TEX(inT)->SetStageMipMapBias(inBias, -1); }
+extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { ee_ge_tex_set_stage_bias(TEX(inT)->mRust, inBias); }
 extern "C" void ee_uicpp_texture_stage_address(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageTextureAddressingMode(inMode, -1); }
 extern "C" uint32_t ee_uicpp_texture_width(uintptr_t inT) { return (uint32_t)TEX(inT)->GetWidth(); }
@@ -182,7 +184,7 @@ EE_UI_VOID(mgr_hot_key_poll) { sHotKeyPressedPoll.Poll(); }
 EE_UI_VOID(mgr_hot_keys_delete) { ee_ui_hotkey_delete_all(ee_ui_hotkey_host); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
-EE_UI_VOID(mgr_set_blending) { static_cast<UIManager*>(inObj)->GetRasterizer()->SetBlending((unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
+EE_UI_VOID(mgr_set_blending) { ee_dx7r_set_blending(static_cast<UIManager*>(inObj)->GetRasterizer()->mDX7, (unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
 EE_UI_VOID(mgr_texture_release) { reinterpret_cast<GETexture*>(a)->Dereference(); }
 EE_UI_VOID(mgr_bitmap_release) { reinterpret_cast<GEBitmap*>(a)->Dereference(); }
 EE_UI_VOID(mgr_lock_delete) { TSScheduler::DestroyCriticalSection(reinterpret_cast<TSCriticalSection*>(a)); }

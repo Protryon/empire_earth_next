@@ -175,7 +175,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_BASE_REPAIR: return thePlayer->EEPlayer::RepairPointers((unsigned long)v[0], (unsigned long)v[1]);
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theComplex, (long)v[0]) ? 1 : 0;
-    case EE_CP_PLAYER_ADD_STRANDED: thePlayer->AddStrandedUnit(theUnit);
+    case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
     case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
         return 0;

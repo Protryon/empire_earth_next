@@ -47,6 +47,7 @@
 #include "rust/game/screens.h"
 #include "rust/sim/app.h"
 #include "rust/sim/units.h"
+#include "rust/render/gfx.h"
 
 // ------------------------------------------------------------------------------------------------ the classes' parts
 // The editor kinds' C++ (ee/EEARust.h): the load text's post from the load thread (the trigger tab's object
@@ -145,7 +146,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_STORE_MOUSE_TILE:
         EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_ELEVATION_PAINT), EE_SCREENS_SKOP_PAINT_STORE_TILE);
         return 0;
-    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_ELEVATION_CHANGED: gWorld.mEffectManager->ElevationChanged(i[0], i[1], i[2], i[3]); return 0;
+    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_ELEVATION_CHANGED: ee_gfx_manager_elevation_changed(gWorld.mEffectManager->mRust, (long)(i[0]), (long)(i[1]), (long)(i[2]), (long)(i[3])); return 0;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_POST: gUserInterface->PostAction(static_cast<EEAction*>(p)); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_REFERENCE: static_cast<EEAction*>(p)->Reference(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEREFERENCE: static_cast<EEAction*>(p)->Dereference(); break;
@@ -201,7 +202,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         EESEPUnit(i[0])->mComplexUnit->GetUnitClass()->LevelGround(&gWorld.mMap->mTerrainMesh, i[1], i[2], &f[0]);
         break;
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE: new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, i[0]); break;
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED_COUNT: return gUIManager->GetScenarioEditorForm()->GetSelectedUnitCount();
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED_COUNT: return (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(gUIManager->GetScenarioEditorForm())->mRust, -1);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED:
         return (intptr_t)(EEUnit*)gUIManager->GetScenarioEditorForm()->GetSelectedUnit((unsigned long)(intptr_t)q);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_FIRST_SELECTED: return (intptr_t)gUIManager->GetScenarioEditorForm()->GetFirstSelectedUnit();
@@ -404,7 +405,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: static_cast<EEPlayer*>(p)->UnloadUnitClassMedia(i[0]); return 0;
     case EE_SCREENS_SEAX_CLASS_LAND_BUILDING: return static_cast<EEUnitClass*>(p)->IsLandBuilding();
     case EE_SCREENS_SEAX_UNIT_SET_BUILT: static_cast<EEUnit*>(p)->GetComplexUnit()->SetBuilt(1, 0, 1); return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_ANIMATION: static_cast<EEUnit*>(p)->GetComplexUnit()->SetAnimation(i[0], -1, 0); return 0;
+    case EE_SCREENS_SEAX_UNIT_SET_ANIMATION: ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, static_cast<EEUnit*>(p)->GetComplexUnit(), (long)(i[0]), (long)(-1), 0); return 0;
     case EE_SCREENS_SEAX_UNIT_POWERED: return static_cast<EEUnit*>(p)->mStats->mPower > 0;
     case EE_SCREENS_SEAX_UNIT_SET_POWER: static_cast<EEUnit*>(p)->GetComplexUnit()->SetPower(static_cast<EEUnit*>(p)->mStats->mPower); return 0;
     case EE_SCREENS_SEAX_PLAYER_ADD_PENDING: static_cast<EEPlayer*>(p)->AddPendingUnits(0, 1); return 0;

@@ -67,6 +67,7 @@ extern bool gSightUpdatesEnabled;           // 0x4c76ec (set before the tested s
 #include "rust/game/screens.h"
 #include "rust/sim/ai.h"
 #include "rust/sim/units.h"
+#include "rust/render/ge.h"
 
 static const float kGameViewLeft = 0.0f, kGameViewRight = 1600.0f;  // the game view below the top bar (.rdata
 static const float kGameViewTop = 35.0f, kGameViewBottom = 1085.0f; // 0x44ba2c..0x44ba38: separate words)
@@ -83,7 +84,7 @@ extern "C" void ee_screenscpp_ug_restart_units() { ee_gamecpp_world_sight_all(&g
 extern "C" void ee_screenscpp_ug_resize_game(uintptr_t inUi, bool inA, bool inB)
 { UG_UI(inUi)->ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, inA, inB); }
 extern "C" void ee_screenscpp_ug_resize_menu(uintptr_t inUi, bool inA, bool inB)
-{ UG_UI(inUi)->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), inA, inB); }
+{ UG_UI(inUi)->ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), inA, inB); }
 extern "C" void ee_screenscpp_ug_physics_post(uint64_t inMessage)
 { gPhysics->mThread->Post((unsigned long)inMessage, NULL, NULL, true); }
 extern "C" void ee_screenscpp_ug_music() { gMusicManager->Start(); }
@@ -140,7 +141,7 @@ extern "C" void ee_screenscpp_uim_status_value(uintptr_t inForm, uint64_t inCont
 extern "C" void ee_screenscpp_uim_resize_game(uintptr_t inUi)
 { UIM(inUi)->ResizeGameScreen(gGameWindowWidth, gGameWindowHeight, true, true); }
 extern "C" void ee_screenscpp_uim_resize_menu(uintptr_t inUi)
-{ UIM(inUi)->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false); }
+{ UIM(inUi)->ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), true, false); }
 extern "C" void ee_screenscpp_uim_screen_active() { gWorld.mGameScreenActive = true; }
 extern "C" void ee_screenscpp_uim_post_load_game() { gDataPreLoading->PostLoadGame(false, false); }
 extern "C" bool ee_screenscpp_uim_has_manager() { return gUIManager != NULL; }
@@ -206,7 +207,7 @@ extern "C" void ee_screenscpp_ui_set_music_volume(float inVolume) { gConductor->
 extern "C" void ee_screenscpp_ui_set_master_volume(float inVolume) { gSoundManager->SetMasterVolume(inVolume); }
 extern "C" void ee_screenscpp_ui_mute(bool inMuted) { SPIMSetMuted(inMuted); }   // port: "Mute in Background"
 extern "C" void ee_screenscpp_ui_center_mouse()
-{ gMouse->SetPosition(GE2DPoint((float)(gGameWindow->GetWidth() >> 1), (float)(gGameWindow->GetHeight() >> 1))); }
+{ gMouse->SetPosition(GE2DPoint((float)(ee_ge_win_size(gGameWindow->mRust, false) >> 1), (float)(ee_ge_win_size(gGameWindow->mRust, true) >> 1))); }
 extern "C" void ee_screenscpp_ui_pointer_post(int64_t inMessage) { gMousePointer->mThread->Post(inMessage, NULL, NULL, true); }
 extern "C" bool ee_screenscpp_ui_pointer_shown() { return gMousePointer->mIsShown; }
 extern "C" bool ee_screenscpp_ui_mute_in_background() { return gGamePreferences.mSettings.mMuteInBackground; }   // port
@@ -224,8 +225,8 @@ extern "C" void ee_screenscpp_gfx_post_pause() { ee_rts_graphics_post_pause(stat
 extern "C" bool ee_screenscpp_gfx_paused() { return gGraphics->mIsPaused; }
 extern "C" void ee_screenscpp_sleep(uint32_t inMilliseconds) { PlatSleep(inMilliseconds); }
 extern "C" bool ee_screenscpp_pointer_shown() { return gMousePointer->mIsShown; }
-extern "C" uint32_t ee_screenscpp_game_window_width() { return (uint32_t)gGameWindow->GetWidth(); }
-extern "C" uint32_t ee_screenscpp_game_window_height() { return (uint32_t)gGameWindow->GetHeight(); }
+extern "C" uint32_t ee_screenscpp_game_window_width() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, false); }
+extern "C" uint32_t ee_screenscpp_game_window_height() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, true); }
 extern "C" void ee_screenscpp_pointer_post(uint32_t inMessage)
 { gMousePointer->mThread->Post(inMessage, NULL, NULL, true); }
 extern "C" void ee_screenscpp_pointer_post_surface(uint32_t inMessage)
@@ -245,7 +246,7 @@ extern "C" void ee_screenscpp_rasterizer_select(int32_t inIndex) { gRasterizer =
 extern "C" void ee_screenscpp_gfx_post_set_rasterizer(int32_t inScreen)
 { gGraphics->PostSetRasterizer(gRasterizer, inScreen); }
 extern "C" void ee_screenscpp_manager_change_rasterizer() { gUIManager->ChangeRasterizer(gRasterizer); }
-extern "C" uint32_t ee_screenscpp_menu_width() { return (uint32_t)EEMenuWidth(); }
+extern "C" uint32_t ee_screenscpp_menu_width() { return (uint32_t)ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight); }
 extern "C" uint32_t ee_screenscpp_menu_height() { return (uint32_t)EEMenuHeight(); }
 extern "C" void ee_screenscpp_manager_lock_for_copy() { gUIManager->LockUIForCopyData(); }
 extern "C" void ee_screenscpp_manager_unlock_for_copy() { gUIManager->UnlockUIForCopyData(); }

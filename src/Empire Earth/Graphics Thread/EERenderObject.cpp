@@ -44,6 +44,8 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 
 // the 3D lines (0x529050) and a name (0x529030): one guard byte (0x529048) (provisional names)
 std::vector<EERenderLine> gU529050;
@@ -362,9 +364,9 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoLightDirection: gU4E9198.SetDirection(GEVector(f[0], f[1], f[2]));
         break;
-    case O::RoRastAddLight: gRasterizer->AddLight(gU4E9198, gScreenIndex, gU4E9190);
+    case O::RoRastAddLight: (long)ee_dx7r_add_light(gRasterizer->mDX7, &gU4E9198, gScreenIndex, &gU4E9190);
         break;
-    case O::RoRastUpdateLight: gRasterizer->UpdateLight(gU4E9190, gU4E9198, gScreenIndex);
+    case O::RoRastUpdateLight: (long)ee_dx7r_update_light(gRasterizer->mDX7, gU4E9190, &gU4E9198, gScreenIndex);
         break;
     // the textures, the text and the screen line the raster table makes
     case O::RoLoadTexture: return RO_P64(gTextureManager->LoadTexture(UString((const char*)a[0]), *(const GETextureDescription*)a[1]));
@@ -392,7 +394,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoGeLineEnd: RO_GELINE->SetEndPoint(GE2DPoint(f[0], f[1]));
         break;
-    case O::RoGeLineOpacity: RO_GELINE->SetOpacityPerVertex(f[0], f[1]);
+    case O::RoGeLineOpacity: ee_ge_prim_set_opacities(RO_GELINE->mRust, 2, f[0], f[1], 0.0f, 0.0f);
         break;
     case O::RoGeLineDraw: return gRasterizer->Draw(RO_GELINE, 1, gScreenIndex);
     // RFIL's world key (TEST ONLY)
@@ -414,9 +416,9 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // round 11, lane A: the raster table and the opacity host (gamecpp ro_raster.rs)
     case O::RrModelDraw: return (int32_t)gRasterizer->Draw((GEModel*)p, gScreenIndex, f[0], gOrthographicView);
     case O::RrCreateModel: return RO_P64(gModelManager->CreateModel((uint32_t)a[0], (uint32_t)a[1], 1, 0, 1, (uint32_t)a[2], UString((const char*)a[3]), (uint32_t)a[4]));
-    case O::RrCreateSubModel: return RO_P64(gModelManager->CreateSubModel((uint32_t)a[0], (uint32_t)a[1], 1, 0, 1, 0, 0, 0, (GEModel*)a[2]));
+    case O::RrCreateSubModel: return RO_P64((GEModel*)ee_ge_modman_create_sub(gModelManager->mRust, (unsigned long)((uint32_t)a[0]), (unsigned long)((uint32_t)a[1]), 1, 0, 1, 0, 0, 0, (GEModel*)a[2]));
     case O::RrDrawSky: return (int32_t)gRasterizer->DrawSky((GEModel*)p, gScreenIndex, 1.0f, a[0] != 0);
-    case O::RrTexture32: return gRasterizer->GetScreen(gScreenIndex)->Get32BitTextureSupport();
+    case O::RrTexture32: return ee_dx7sc_flag(gRasterizer->GetScreen(gScreenIndex)->mDX7, 6);
     case O::RrScreen: return (uint32_t)gScreenIndex;
     case O::RrObjects: return RO_P64(GERasterizer::RustObjects(gRasterizer, (void**)a[0]));
     case O::RrOpacityOwn: return Fn23CEE2((EEComplexUnit*)p, a[0] != 0, *(float*)a[1]);

@@ -54,6 +54,7 @@ extern "C" int32_t ee_screenscpp_group_epoch_title(int32_t inEpoch) { return (lo
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
 #define MG(x) reinterpret_cast<EEUIFMGMainGroup*>(x)
 #define MGU(x) reinterpret_cast<EEUnit*>(x)
 #define MGC(x) reinterpret_cast<EEComplexUnit*>(x)
@@ -145,7 +146,7 @@ extern "C" void ee_screenscpp_mg_box_refresh(uintptr_t inGroup, uintptr_t inUnit
 { MG(inGroup)->mStatusBox->Refresh(MGU(inUnit)); }
 extern "C" void ee_screenscpp_mg_box_hide(uintptr_t inGroup) { MG(inGroup)->mStatusBox->HideBackgrounds(); }
 extern "C" void ee_screenscpp_mg_box_queued(uintptr_t inGroup, uintptr_t inUnit)
-{ MG(inGroup)->mStatusBox->UpdateQueuedCounts(MGU(inUnit)->GetComplexUnit(), MGU(inUnit)->GetComplexUnit()->GetPlayer()->GetResearchedImprovement(MGU(inUnit)->GetComplexUnit()->GetClass()->GetUnitType())); }
+{ MG(inGroup)->mStatusBox->UpdateQueuedCounts(MGU(inUnit)->GetComplexUnit(), (long)ee_units_queued_op(MGU(inUnit)->GetComplexUnit()->GetPlayer()->mQueued, 2, (unsigned long)(MGU(inUnit)->GetComplexUnit()->GetClass()->GetUnitType()), 0)); }
 extern "C" void ee_screenscpp_mg_box_bind(uintptr_t inGroup, uint32_t inSlot, uint32_t inControl)
 { MG(inGroup)->mStatusBox->*kMGBoxSlots[inSlot] = MG(inGroup)->mOwner->GetControl(inControl); }
 extern "C" void ee_screenscpp_mg_box_pair(uintptr_t inGroup, uint32_t inIndex)
@@ -155,9 +156,9 @@ extern "C" void ee_screenscpp_mg_icon_bar_update(uintptr_t inControl)
 extern "C" bool ee_screenscpp_mg_unit_behavior_is(uintptr_t inUnit, int64_t inBehavior)
 { return MGU(inUnit)->GetComplexUnit()->GetBehavior() == EEUnitBehavior::Get(inBehavior); }
 extern "C" bool ee_screenscpp_mg_object_has_hot_key(uint32_t inIndex)
-{ return EEButtonObject::Get(inIndex)->GetHotKey() != NULL; }
+{ return (UIHotKey*)ee_gamecpp_db_hot_key(EEButtonObject::Get(inIndex)->mHotKeyIndex) != NULL; }
 extern "C" uintptr_t ee_screenscpp_mg_object_hot_key(uint32_t inIndex)
-{ return (uintptr_t)EEButtonObject::Get(inIndex)->GetHotKey(); }
+{ return (uintptr_t)(UIHotKey*)ee_gamecpp_db_hot_key(EEButtonObject::Get(inIndex)->mHotKeyIndex); }
 extern "C" void ee_screenscpp_mg_minutes_seconds(uint32_t inTime, unsigned long* inMinutes, unsigned long* inSeconds)
 { ee_physics_minutes_and_seconds(gPhysics, inMinutes, inSeconds, (unsigned long)(inTime)); }
 extern "C" void ee_screenscpp_mg_timer_text(uintptr_t inGroup, uint32_t inControl, EeScreensShimText inText)

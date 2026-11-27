@@ -28,6 +28,7 @@
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EECPASGFlags.h"
 #include "ee/EEEffectManager.h"
+#include "rust/game/gamecpp.h"
 
 // Constructs the storm's "Storm-Data" key at startup and destroys it at exit (wrapper, constructor, registrar,
 // destructor)
@@ -91,7 +92,7 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DsEffectRelease: ((EEE3DRust*)p)->Release();
         break;
-    case O::DsEffectBounds: S->mStorm->GetBounds(S->mArea);
+    case O::DsEffectBounds: ee_gamecpp_fx_storm_bounds(S->mStorm->mRecord, reinterpret_cast<EeGameCppTileBounds*>(&S->mArea));
         break;
     case O::DsEffectHandle: return ((EEE3DRust*)p)->GetHandle().mValue;
     case O::DsSustain: S->mStorm->mRecord->storm.sustained = a[0] != 0;

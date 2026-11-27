@@ -169,8 +169,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 long EETechTreeNode::GetCost(long inResource, long inUnitClass, float inScale)
 { return ee_gamecpp_tech_obj_cost(this, inResource, inUnitClass, inScale); }
 
-void EETechTreeNode::LoadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, true); }
-void EETechTreeNode::UnloadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, false); }
 void EETechTreeNode::SetButton(unsigned long inButton) { ee_gamecpp_tech_node_set_button(this, inButton); }
 long EETechTreeNode::GetUnitClass(unsigned long inIndex) { return ee_gamecpp_tech_obj_unit_class(this, inIndex); }
 

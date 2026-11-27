@@ -36,6 +36,7 @@
 #include "rust/render/gfx.h"
 #include "rust/sim/combat.h"
 #include "rust/sim/units.h"
+#include "rust/render/dx7.h"
 
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
@@ -277,13 +278,13 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MmSetPixelsPerRow: MM->mPixelsPerRow = (long)a[0];
         break;
-    case O::MmUnitLock: MM->mUnitSurface->Lock();
+    case O::MmUnitLock: (long)ee_dx7sf_lock(MM->mUnitSurface->mDX7);
         break;
-    case O::MmUnitUnlock: MM->mUnitSurface->Unlock();
+    case O::MmUnitUnlock: (long)ee_dx7sf_unlock(MM->mUnitSurface->mDX7);
         break;
     case O::MmUnitMemory: return P64(MM->mUnitSurface->GetMemoryAddress());
     case O::MmUnitBytesPerRow: return MM->mUnitSurface->GetBytesPerRow();
-    case O::MmUnitCopyToWorld: MM->mUnitSurface->CopyTo(MM->mWorldTexture->GetSurface(), *(GERectangle*)a[0], *(GERectangle*)a[0], false);
+    case O::MmUnitCopyToWorld: (long)ee_dx7sf_copy_to(MM->mUnitSurface->mDX7, MM->mWorldTexture->GetSurface(), reinterpret_cast<const float*>((GERectangle*)a[0]), reinterpret_cast<const float*>((GERectangle*)a[0]), false);
         break;
     case O::MmUnitClear: MM->mUnitSurface->Clear(*(GEColor*)a[0], 1.0f);
         break;
@@ -291,9 +292,9 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MmTerrainLeave: MM->mTerrainCriticalSection->Leave();
         break;
-    case O::MmTerrainLock: MM->mTerrainTexture->GetSurface()->Lock();
+    case O::MmTerrainLock: (long)ee_dx7sf_lock(MM->mTerrainTexture->GetSurface()->mDX7);
         break;
-    case O::MmTerrainUnlock: MM->mTerrainTexture->GetSurface()->Unlock();
+    case O::MmTerrainUnlock: (long)ee_dx7sf_unlock(MM->mTerrainTexture->GetSurface()->mDX7);
         break;
     case O::MmTerrainMemory: return P64(MM->mTerrainTexture->GetSurface()->GetMemoryAddress());
     case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();

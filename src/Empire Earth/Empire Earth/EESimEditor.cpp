@@ -68,6 +68,7 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/units.h"
+#include "rust/render/ge.h"
 
 // the alignments the condition and effect types gave their labels (EESETSEffect.cpp, the types' host)
 extern std::map<const void*, unsigned long> gSeetAlignments;
@@ -229,7 +230,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LabelGeText: return P64(static_cast<UITextLabel*>(CTL)->GetGEText());
     case O::LabelLineCount: return static_cast<UITextLabel*>(CTL)->GetLineCount();
     case O::TextFgColor: return P64(&((GEText*)p)->GetFgColor());
-    case O::TextIsTransparent: return ((GEText*)p)->GetIsTransparent();
+    case O::TextIsTransparent: return ee_ge_text_transparent(static_cast<const GEText*>(((GEText*)p))->mRust);
     case O::TextFont: return P64(((GEText*)p)->GetFont());
     case O::FontHeight: return ((GEFont*)p)->GetHeight();
     case O::BitmapGeBitmap: return P64(static_cast<UIBitmap*>(CTL)->GetBitmap());
@@ -369,9 +370,9 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmObjectAt: return P64(SM->mObjects[a[0]]);
     case O::SmAreaCount: return SM->mAreas.size();
     case O::SmAreaAt: return P64(SM->mAreas[a[0]]);
-    case O::SmTimedCount: return SM->GetNumTimedEffects();
-    case O::SmTimedEffect: return SM->GetTimedEntry((unsigned long)a[0]).mEffectIndex;
-    case O::SmTimedTime: return SM->GetTimedEntry((unsigned long)a[0]).mTime;
+    case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);
+    case O::SmTimedEffect: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mEffectIndex;
+    case O::SmTimedTime: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mTime;
     case O::SmNextTriggerId: return SM->mNextTriggerID;
     case O::SmNextConditionId: return SM->mNextConditionID;
     case O::SmNextEffectId: return SM->mNextEffectID;
@@ -398,7 +399,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmClearImportErrors: SM->mImportErrors.clear();
         break;
     case O::SmImportErrorCount: return SM->mImportErrors.size();
-    case O::SmAddTimedEffect: SM->AddTimedEffect((long)a[0], (unsigned long)a[1], false);
+    case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
         break;
     case O::SmAddPendingCopy: ee_scenario_en_round(SM, EE_SCENARIO_MN_ADD_PENDING, (EESMEffect*)a[0], 0, 0);
         break;

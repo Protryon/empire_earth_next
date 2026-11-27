@@ -47,6 +47,8 @@
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
 #include "rust/sim/scenario.h"
+#include "rust/render/gfx.h"
+#include "rust/sim/tech.h"
 
 
 // chain at 0x551c28 (wrapper)
@@ -293,9 +295,9 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnitChecksum: return static_cast<EEUnit*>((RTSUnit*)p)->GetChecksum((unsigned long)a[0]);
     case O::UnitDump: static_cast<EEUnit*>((RTSUnit*)p)->OutOfSynchDump(FP(0), (unsigned long)a[1]);
         break;
-    case O::ContagionSwapUnit: gWorld.GetContagionManager()->SwapUnit((EEUnit*)a[0], (EEUnit*)a[1]);
+    case O::ContagionSwapUnit: ee_contagion_manager_swap_unit(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)((EEUnit*)a[0]), (uint64_t)(uintptr_t)((EEUnit*)a[1]));
         break;
-    case O::ContagionDump: gWorld.GetContagionManager()->DumpOutOfSynch(FP(0));
+    case O::ContagionDump: ee_contagion_manager_dump(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)(FP(0)));
         break;
     case O::MapDump: gWorld.mMap->DumpOutOfSynch(FP(0));
         break;
@@ -323,8 +325,8 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlayerSlot: return PL->mSlot;
     case O::PlayerGetSlot: return PL->GetSlot();
     case O::PlayerActiveGroup: return P64(PL->mActiveGroup);
-    case O::PlayerRunningGroups: return PL->GetNumRunningGroups();
-    case O::PlayerRunningGroup: return P64(PL->GetRunningGroup((unsigned long)a[0]));
+    case O::PlayerRunningGroups: return ee_units_player_groups_len(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING);
+    case O::PlayerRunningGroup: return P64(static_cast<EEGroup*>(ee_units_player_groups_at(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, (unsigned long)a[0])));
     case O::PlayerAirTraffic: return P64(PL->mAirTraffic[a[0]]);
     // the groups
     case O::SelectedCount: return ((EESelectedGroup*)p)->GetNumUnits();
@@ -346,7 +348,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::AreaEffectsTick: ee_screens_aem_tick((uintptr_t)&gAEManager, f[0]);
         break;
-    case O::EffectManagerUpdate: gWorld.mEffectManager->Update();
+    case O::EffectManagerUpdate: ee_gfx_manager_update(gWorld.mEffectManager->mRust);
         break;
     case O::EffectReplaceUnit: gWorld.mEffectManager->ReplaceUnit((EEUnit*)a[0], (EEUnit*)a[1]);
         break;

@@ -31,6 +31,7 @@
 #include "rust/game/screens.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 
 
 void EESEImportTextAnswer(UIForm* inInfo);   // the questions' answers (EESEIAExport.cpp)
@@ -125,9 +126,9 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA: ee_units_player_rest(P(p), EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA, 0, 0, 0);
         return 0;
-    case EE_SCREENS_SELTX_TECH_LOAD_MEDIA: P(p)->mTechnologies->Get((unsigned long)a[0])->LoadMedia(P(p));
+    case EE_SCREENS_SELTX_TECH_LOAD_MEDIA: ee_gamecpp_tech_obj_media(P(p)->mTechnologies->Get((unsigned long)a[0]), P(p), true);
         return 0;
-    case EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA: P(p)->mTechnologies->Get((unsigned long)a[0])->UnloadMedia(P(p));
+    case EE_SCREENS_SELTX_TECH_UNLOAD_MEDIA: ee_gamecpp_tech_obj_media(P(p)->mTechnologies->Get((unsigned long)a[0]), P(p), false);
         return 0;
     case EE_SCREENS_SELTX_TERRAIN: return H(EETerrainTable::Get((unsigned long)a[0]));
     case EE_SCREENS_SELTX_MAP_EXISTS: return gWorld.mMap != NULL;

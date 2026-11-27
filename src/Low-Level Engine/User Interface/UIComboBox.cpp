@@ -31,6 +31,7 @@
 #include "lle/UIEditBox.h"
 #include "lle/UILBString.h"
 #include "lle/UIComboBox.h"
+#include "rust/render/ge.h"
 
 // the one-statement shims of the host's moved queries and actions and of the constructor (ee_ui lle_combo.rs)
 #define COMBO(x) reinterpret_cast<UIComboBox*>(x)
@@ -73,7 +74,7 @@ extern "C" void ee_uicpp_text_copy_fg(uintptr_t inTo, uintptr_t inFrom)
 extern "C" void ee_uicpp_text_copy_bg(uintptr_t inTo, uintptr_t inFrom)
 { TEXT(inTo)->SetBgColor(TEXT(inFrom)->GetBgColor()); }
 extern "C" void ee_uicpp_text_copy_transparent(uintptr_t inTo, uintptr_t inFrom)
-{ TEXT(inTo)->SetIsTransparent(TEXT(inFrom)->GetIsTransparent()); }
+{ TEXT(inTo)->SetIsTransparent(ee_ge_text_transparent(static_cast<const GEText*>(TEXT(inFrom))->mRust)); }
 extern "C" void ee_uicpp_combo_process_down(uintptr_t inCombo) { COMBO(inCombo)->ProcessDown(); }
 extern "C" void ee_uicpp_combo_process_up(uintptr_t inCombo) { COMBO(inCombo)->ProcessUp(); }
 extern "C" uintptr_t ee_uicpp_form_scaled_manager_bitmap(uintptr_t inForm, uint32_t inIndex, float inLeft, float inTop, float inRight, float inBottom)
@@ -118,7 +119,7 @@ EE_UI_CASE(combo_q_line) { return (intptr_t)(const char*)CB_LIST->GetData((unsig
 EE_UI_CASE(combo_q_line_height) { return CB_LIST->GetLineHeight(); }
 EE_UI_CASE(combo_q_list_border) { return CB_LIST->GetBorderThickness(); }
 EE_UI_CASE(combo_q_list_scroll_bar_captured) { return CB_LIST->GetScrollBarCaptured(); }
-EE_UI_CASE(combo_q_window_height) { return CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->GetHeight(); }
+EE_UI_CASE(combo_q_window_height) { return ee_ge_win_size(CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->mRust, true); }
 EE_UI_CASE(combo_q_edit_text) { return (intptr_t)CB_EDIT->GetText(0); }
 EE_UI_CASE(combo_q_tabbing_on) { return CB->GetForm()->GetTabbingOn(); }
 EE_UI_CASE(combo_q_tab_stop) { return CB->GetForm()->GetTabStop(); }

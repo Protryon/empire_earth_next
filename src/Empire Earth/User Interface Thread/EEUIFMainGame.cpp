@@ -395,7 +395,7 @@ extern "C" void ee_screenscpp_mf_calamity_set(uintptr_t inRec, int32_t inCalamit
 extern "C" void ee_screenscpp_mf_calamity_set_caster(uintptr_t inRec)
 { static_cast<EEACalamity*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mCalamity)->SetCasterID(static_cast<EEUnit*>(R(inRec)->mCaster)->mUnitID); }
 extern "C" int64_t ee_screenscpp_mf_calamity_target_kind(uintptr_t inRec)
-{ return (int64_t)static_cast<EECalamityClass*>(R(inRec)->mCalamity)->GetTargetKind(); }
+{ return (int64_t)(long)ee_calamity_class_target_kind((int32_t)static_cast<EECalamityClass*>(R(inRec)->mCalamity)->mClassEnum); }
 extern "C" void ee_screenscpp_mouse_shift_off() { gMouse->mShiftMode = false; }
 extern "C" void ee_screenscpp_mouse_set_pointer(int32_t inPointer) { gMouse->mPointer = (long)inPointer; }
 extern "C" void ee_screenscpp_mouse_set_bounds(float inLeft, float inTop, float inRight, float inBottom)

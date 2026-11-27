@@ -16,10 +16,6 @@ public:
     // Parses a chat line: "goto x y" and "find [player] id" move the camera; otherwise strips a trailing number as
     // the parameter and looks the rest up as a cheat code
     void ParseCheatCode(const UWideString& inText, long& outCode, long& outParameter) { ee_gamecpp_cheats_parse(this->mRust, (const char*)inText, &outCode, &outParameter); }
-    // Runs a cheat code for a player (when cheats are enabled): resources, reveal/explore, epochs, instant build,
-    // research, healing, power, refuel, win/lose, kill units, or the code list
-    // 0x12aef8 (EEMCheatCode::Execute; provisional name)
-    void ApplyCheatCode(long inCode, long inPlayerID, long inParameter) { ee_gamecpp_cheats_apply(this->mRust, inCode, inPlayerID, inParameter); }
     // Creates the cheat code table from the string resources
     EECheatCodes() { this->mRust = ee_gamecpp_cheats_new(); }
     // port: the original's table (map<UWideString, long> mCodes at +0x04, map<long, bool> mIsSinglePlayerOnly at

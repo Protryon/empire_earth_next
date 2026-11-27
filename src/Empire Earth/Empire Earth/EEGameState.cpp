@@ -43,10 +43,6 @@
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 extern long gDefaultTerrain;                // EETerrainTable.cpp
 
-bool EEGameState::Create(EEGameOptions& inOptions, UWideString& outErrorMessage)
-{
-    return ee_gamecpp_state_create(this, &inOptions, &outErrorMessage);
-}
 
 // Returns the colour of a player colour index (the default colour past the table's end)
 GEColor EEGetPlayerColor(unsigned long inIndex)

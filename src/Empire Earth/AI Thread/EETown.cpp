@@ -24,6 +24,7 @@
 #include "ee/EEPPatrolGroup.h"
 #include "ee/EETown.h"
 #include "rust/sim/cp.h"
+#include "rust/sim/units.h"
 
 
 // a tile as one word (x high, y low; ee_sim::cp town_world.rs unpack)
@@ -45,7 +46,7 @@ extern "C" int64_t ee_cp_town_host(void* inTown, int32_t inOp, uint64_t inA, uin
     case EE_CP_TOWN_AREA_TILE: return EETownPack(theUnit->FindAreaTile(true, 1));
     case EE_CP_TOWN_SET_PATROL_GROUP: me->mPatrolGroup = reinterpret_cast<EEPPatrolGroup*>((uintptr_t)inA);
         return 0;
-    case EE_CP_TOWN_ADD_PATROL_GROUP: me->mPlayer->AddPatrolGroup(me->mPatrolGroup);
+    case EE_CP_TOWN_ADD_PATROL_GROUP: ee_units_lists_add(me->mPlayer->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)me->mPatrolGroup);
         return 0;
     case EE_CP_TOWN_PATROL_GROUP: return (int64_t)(uintptr_t)me->mPatrolGroup;
     case EE_CP_TOWN_HUMAN_OWNER: return theUnit->mPlayer->mHumanPlayer != NULL ? 1 : 0;

@@ -43,6 +43,8 @@
 #include "ee/EESaveGameFiles.h"
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
+#include "rust/render/gfx.h"
 
 // the constants the Rust passes (ee_game gamecpp calamity.rs `k`, `cap`)
 static_assert(kActionAttackEnemyUnit == 2001 && kActionCalamityPreCast == 2030 && kActionSpecialLocation == 2032 && kActionIdle == 5000 && kActionOpen == 15000 && kMovementAir == 1 && kMovementSea == 4 && kUnitTypeCapitol == 0x29 && kUnitCategoryGate == 0x19 && kGoalCastCalamity == 11 && kTechConscriptionSpell == 1920 && kEffect2DLightning == 0x8 && kEffect3DDisease == 0x23 && kEffect3DTracerBeam == 0x40 && kCalamityStartSound == 2, "gamecpp calamity.rs");
@@ -118,7 +120,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CxOutermostCarrier: return P64((EEComplexUnit*)ee_units_cu_outermost_carrier(CX));
     case O::CxWaypointCount: return (int64_t)CX->mWaypoints.size();
     case O::CxNextWaypoint: return CX->NextWaypoint();
-    case O::CxGetPathStart: return CX->GetPathStart(PT(0), *(float*)a[1]);
+    case O::CxGetPathStart: return (long)ee_units_waypoints_start(CX->mWaypoints.mList, &(PT(0)).mX, (float*)a[1]);
     case O::CxDropPath: ee_units_waypoints_drop((uint64_t)(uintptr_t)CX);
         break;
     case O::CxSet2DPosition: CX->Set2DPosition(*(const U2DPoint<float>*)a[0]);
@@ -177,7 +179,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcActionChanged: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, UC, (EEComplexUnit*)a[0], 0, 0, 0, 0.0f);
         break;
     case O::UcIsLandBuilding: return UC->IsLandBuilding();
-    case O::UcGroundLocation: UC->GroundLocation(PT(0));
+    case O::UcGroundLocation: ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, UC, NULL, 0, 0, 0, &(PT(0)).mX);
         break;
     case O::UcCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (long)a[2], a[3] != 0, (EEUnit*)a[4]));
     case O::UcPlayCreationEffect: UC->PlayCreationEffect((EEComplexUnit*)a[0]);
@@ -198,7 +200,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlDeselect: PL->DeselectUnit((EEUnit*)a[0]);
         break;
-    case O::PlOffMapInfo: return P64(PL->GetOffMapInfo((EEComplexUnit*)a[0]));
+    case O::PlOffMapInfo: return P64((EEWUnitsOffMapInfo*)ee_units_off_map_info(PL->mLists, (int64_t)(uintptr_t)(void*)((EEComplexUnit*)a[0])));
     case O::OffMapSetReason: ((EEWUnitsOffMapInfo*)p)->mReason = (long)a[0];
         break;
     // the world, the map, the physics
@@ -227,7 +229,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::EffBetweenUnits: return gWorld.mEffectManager->CreateEffectBetweenUnits(UN, (EEUnit*)a[0], (EEGraphicEffect*)a[1], HANDLE(2));
     case O::EffAt: return gWorld.mEffectManager->CreateEffect(UN, PT(0), (EEGraphicEffect*)a[1], HANDLE(2), a[3]);
     case O::EffPlaced: return gWorld.mEffectManager->CreatePlacedEffect(PT(0), (EEGraphicEffect*)a[1], HANDLE(2));
-    case O::EffBetween: return gWorld.mEffectManager->CreateEffectBetween(PT(0), PT(1), (EEGraphicEffect*)a[2], HANDLE(3));
+    case O::EffBetween: return ee_gamecpp_fw_between(gWorld.mEffectManager->mRust, reinterpret_cast<const EeGe3DPoint*>(&(PT(0))), reinterpret_cast<const EeGe3DPoint*>(&(PT(1))), (EEGraphicEffect*)a[2], reinterpret_cast<uint32_t*>((HANDLE(3))));
     case O::EffDestroy: return gWorld.mEffectManager->DestroyEffect(EEEffectHandle{(uint32_t)a[0]});
     case O::EffectKind: return ((EEGraphicEffect*)p)->mKind;
     case O::SoPlayNode: return P64(gSoundManager->PlayAndReturnReferencedNode(((EESoundObject*)p)->GetSampleID(), f[0], f[1], f[2], ((EESoundObject*)p)->GetLooping(), NULL));
@@ -440,7 +442,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::KlCanCastAt: return KL->CanCastAt((EEComplexUnit*)a[0], *(GE3DPoint*)a[1], (unsigned long)a[2], (unsigned long)a[3], a[4] != 0, (EEUnit*)a[5]);
     case O::EffectManagerPresent: return gWorld.mEffectManager != NULL;
     case O::EffCount: return (int64_t)gWorld.mEffectManager->Count();
-    case O::EffDestroyedCount: return (int64_t)gWorld.mEffectManager->DestroyedCount();
+    case O::EffDestroyedCount: return (int64_t)(unsigned long)ee_gfx_manager_count(static_cast<const EEEffectManager*>(gWorld.mEffectManager)->mRust, true);
     case O::HelperUpdate: EEContagionHelperUpdate((EEContagionHelper*)p, f[0]);
         break;
     default: return EEWorldOp(inOp, p, a, f);   // the world bodies' (EEWorld.cpp)

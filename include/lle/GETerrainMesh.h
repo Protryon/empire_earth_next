@@ -53,7 +53,6 @@ public:
     float GetMeshZ(float inX, float inY) const { return ee_ge_tm_mesh_z(this->mRust, inX, inY); }
     unsigned long GetNumVisibleTiles() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::NumVisibleTiles); }
     unsigned long GetNumVisibleTileRows() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::VisibleTileRows); }
-    GETextureSet* GetRegisteredTextureSet(unsigned long inID) const { return (GETextureSet*)ee_ge_tm_texture_set(this->mRust, inID); }
     const GE3DPlane& GetRightPlane() const { return *reinterpret_cast<const GE3DPlane*>(ee_ge_tm_plane(this->mRust, 3)); }
     void GetTerrainVisibleBottomLeftIndices(unsigned long& outX, unsigned long& outY) const
         { ee_ge_tm_get_pair(this->mRust, EeGeTmVal::BottomLeftX, EeGeTmVal::BottomLeftY, &outX, &outY); }

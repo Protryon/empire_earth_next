@@ -27,16 +27,16 @@ intptr_t DX7RasterizerHost(void* inOwner, EeDx7RastOp inOp, void* inObj, intptr_
                                        (b & 1) != 0, (b & 2) != 0);
     case EeDx7RastOp::ScreenDelete: delete static_cast<GEScreen*>(inObj); return 0;
     case EeDx7RastOp::ScreenDirectDraw: return (intptr_t)(GXDirectDraw*)*static_cast<GEScreen*>(inObj);
-    case EeDx7RastOp::ScreenIsFullScreen: return static_cast<GEScreen*>(inObj)->GetIsFullScreen();
+    case EeDx7RastOp::ScreenIsFullScreen: return ee_dx7sc_flag(static_cast<const GEScreen*>(static_cast<GEScreen*>(inObj))->mDX7, 1);
     case EeDx7RastOp::ScreenCurrentMode: *reinterpret_cast<GEVideoMode*>(a) = static_cast<GEScreen*>(inObj)->GetCurrentMode(); return 0;
-    case EeDx7RastOp::ScreenModeCount: return (intptr_t)static_cast<GEScreen*>(inObj)->GetModeCount();
+    case EeDx7RastOp::ScreenModeCount: return (intptr_t)ee_dx7sc_mode_count(static_cast<const GEScreen*>(static_cast<GEScreen*>(inObj))->mDX7);
     case EeDx7RastOp::ScreenMode: *reinterpret_cast<GEVideoMode*>(b) = static_cast<GEScreen*>(inObj)->GetMode((unsigned long)a); return 0;
     case EeDx7RastOp::ScreenCreateSurface:
         return static_cast<GEScreen*>(inObj)->CreateSurface(*reinterpret_cast<GESurfaceDescription*>(a), reinterpret_cast<GESurface**>(b));
     case EeDx7RastOp::ScreenSetTextureManager: static_cast<GEScreen*>(inObj)->SetTextureManager(reinterpret_cast<GETextureManager*>(a)); return 0;
     case EeDx7RastOp::ManagerSetScreen: static_cast<GETextureManager*>(inObj)->SetScreen(reinterpret_cast<GEScreen*>(a)); return 0;
     case EeDx7RastOp::SurfaceAttached: return (intptr_t)static_cast<GESurface*>(inObj)->GetAttachedSurface(0);
-    case EeDx7RastOp::SurfaceAttach: return static_cast<GESurface*>(inObj)->AttachSurface(reinterpret_cast<GESurface*>(a));
+    case EeDx7RastOp::SurfaceAttach: return (long)ee_dx7sf_attach(static_cast<GESurface*>(inObj)->mDX7, reinterpret_cast<GESurface*>(a));
     case EeDx7RastOp::SurfaceReference: static_cast<GESurface*>(inObj)->Reference(); return 0;
     case EeDx7RastOp::SurfaceDereference: static_cast<GESurface*>(inObj)->Dereference(); return 0;
     case EeDx7RastOp::SurfaceGx: return (intptr_t)(GXSurface*)*static_cast<GESurface*>(inObj);
@@ -47,7 +47,7 @@ intptr_t DX7RasterizerHost(void* inOwner, EeDx7RastOp inOp, void* inObj, intptr_
     case EeDx7RastOp::TextureHasChanged: return static_cast<GETexture*>(inObj)->HasChanged();
     case EeDx7RastOp::TextureReference: static_cast<GETexture*>(inObj)->Reference(); return 0;
     case EeDx7RastOp::TextureDereference: static_cast<GETexture*>(inObj)->Dereference(); return 0;
-    case EeDx7RastOp::TexturePromote: static_cast<GETexture*>(inObj)->Promote(); return 0;
+    case EeDx7RastOp::TexturePromote: ee_ge_tex_promote(static_cast<GETexture*>(inObj)->mRust); return 0;
     case EeDx7RastOp::TextureStage: return (intptr_t)static_cast<GETexture*>(inObj)->GetStage();
     case EeDx7RastOp::TextureStageSurface:
         return (intptr_t)(GXSurface*)*static_cast<GETexture*>(inObj)->GetStageTexture(0)->GetFrameSurface();
@@ -77,6 +77,8 @@ extern "C" void ee_dx7cpp_record_native_error(long inError) { ESRecordNativeErro
 
 // --- GEScreen and GESurface (DX7Screen, DX7Surface): whole in Rust (ee_dx7 scrobj.rs, surfobj.rs); the calls they make on C++ objects ------
 #include "platform/PlatSim.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 static_assert(offsetof(GERectangle, mBottom) == 0 && offsetof(GERectangle, mLeft) == 4 && offsetof(GERectangle, mRight) == 8 &&
               offsetof(GERectangle, mTop) == 12 && sizeof(GEColor) == 12, "ee_dx7/src/surfobj.rs ge_rect");
 

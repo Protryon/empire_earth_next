@@ -26,7 +26,7 @@ public:
     unsigned long GetSliderStyle() const { return (unsigned long)this->Call(EeUiSliderCall::Style); }
     virtual bool GetTabable() const { return false; }
     void SetCurrentRangeValue(long inValue) { this->Call(EeUiSliderCall::SetCurrentRangeValue, inValue); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { this->CallAt(EeUiSliderCall::SetLocation, inLocation); }
+    virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_slider_call(static_cast<const UISlider*>(this)->mRust, EeUiSliderCall::SetLocation, 0, 0, UIF4(inLocation)); }
     void SetPageSize(unsigned long inPageSize) { this->Call(EeUiSliderCall::SetPageSize, inPageSize); }
     void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiSliderCall::SetRange, inMin, inMax); }
     virtual long UpdateKeyboard() { return kErrorOK; }
@@ -37,14 +37,13 @@ public:
     void IncrementByPageSize() { this->Call(EeUiSliderCall::IncrementByPageSize); }
     virtual long MouseLButtonDown() { return (long)this->Call(EeUiSliderCall::MouseLButtonDown); }
     virtual long MouseLButtonUp() { return (long)this->Call(EeUiSliderCall::MouseLButtonUp); }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)this->CallAt(EeUiSliderCall::MouseMove, inLocation); }
+    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)(intptr_t)ee_ui_slider_call(static_cast<const UISlider*>(this)->mRust, EeUiSliderCall::MouseMove, 0, 0, UIF4(inLocation)); }
     virtual long MouseRButtonDown() { return kErrorOK; }
     virtual long MouseRButtonUp() { return kErrorOK; }
     virtual void TabbedFrom() {}
     virtual void TabbedTo() {}
 
     intptr_t Call(EeUiSliderCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_slider_call(this->mRust, c, a, b, f); }
-    intptr_t CallAt(EeUiSliderCall c, const GE2DPoint& p) const { return ee_ui_slider_call(this->mRust, c, 0, 0, UIF4(p)); }
     EeUiSlider* mRust;                      // the state (sliderobj.rs)
 };
 

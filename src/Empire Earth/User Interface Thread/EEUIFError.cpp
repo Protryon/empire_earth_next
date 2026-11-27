@@ -18,6 +18,7 @@
 #include "ee/EEUIBGenericBackground.h"
 #include "ee/EEUIShell.h"
 #include "ee/EEScreensShims.h"
+#include "rust/render/ge.h"
 // the layout's registers (the UI thread's; the box's Display inputs are dialog_inputs_ffi.rs')
 
 // A new box (7 controls, 1 group, no id; its constructor ee_screens dialog.rs construct) shown as inKind
@@ -59,8 +60,8 @@ extern "C" void ee_screenscpp_dlg_button_text_color(uintptr_t inButton)
 { DLG_BUTTON(inButton)->GetGEText()->SetFgColor(kMessageTextColor); }
 extern "C" void ee_screenscpp_dlg_button_text_transparent(uintptr_t inButton)
 { DLG_BUTTON(inButton)->GetGEText()->SetIsTransparent(true); }
-extern "C" float ee_screenscpp_dlg_window_width() { return (float)gGameWindow->GetWidth(); }
-extern "C" float ee_screenscpp_dlg_window_height() { return (float)gGameWindow->GetHeight(); }
+extern "C" float ee_screenscpp_dlg_window_width() { return (float)ee_ge_win_size(gGameWindow->mRust, false); }
+extern "C" float ee_screenscpp_dlg_window_height() { return (float)ee_ge_win_size(gGameWindow->mRust, true); }
 extern "C" void ee_screenscpp_dlg_layout_reset() { EEScratch<UILayoutUtility>(kScratchDialogLayout) = UILayoutUtility(); }
 extern "C" void ee_screenscpp_dlg_layout_left(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetLeft(4, inV); }
 extern "C" void ee_screenscpp_dlg_layout_right(float inV) { EEScratch<UILayoutUtility>(kScratchDialogLayout).SetRight(4, inV); }
@@ -92,7 +93,7 @@ extern "C" uintptr_t ee_screenscpp_dlg_new_background(uintptr_t inDialog)
 { return (uintptr_t) new EEUIBGenericBackground(0, "textures\\EEGenericBack_Gold", GETextureDescription{1, 0, DLG_BOX(inDialog)->GetManager()->GetUITextureBitDepth(), 0, false, false, true, true}, EEScratch<UILayoutUtility>(kScratchDialogLayout), DLG_BOX(inDialog), 0, GEColor(EEScratch<float[9]>(kScratchDialogFloats)[4], EEScratch<float[9]>(kScratchDialogFloats)[5], EEScratch<float[9]>(kScratchDialogFloats)[6]), true, 1.0f, 1.0f, 1.0f, 3); }
 extern "C" void ee_screenscpp_dlg_delete(uintptr_t inControl) { delete DLG_CTL(inControl); }
 extern "C" void ee_screenscpp_dlg_scale_background(uintptr_t inBackground)
-{ reinterpret_cast<EEUIBGenericBackground*>(inBackground)->SetScale((float)gGameWindow->GetWidth() * (1.0f / 1024.0f), (float)gGameWindow->GetHeight() * (1.0f / 768.0f)); }
+{ reinterpret_cast<EEUIBGenericBackground*>(inBackground)->SetScale((float)ee_ge_win_size(gGameWindow->mRust, false) * (1.0f / 1024.0f), (float)ee_ge_win_size(gGameWindow->mRust, true) * (1.0f / 768.0f)); }
 extern "C" bool ee_screenscpp_dlg_pressed(uintptr_t inButton)
 { return EEUIShell::Op(DLG_CTL(inButton), EE_SCREENS_SKOP_DIALOG_PRESSED) != 0; }
 extern "C" uintptr_t ee_screenscpp_dlg_pressed_callback(uintptr_t inButton)

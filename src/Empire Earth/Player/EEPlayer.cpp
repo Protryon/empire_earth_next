@@ -701,7 +701,7 @@ static int32_t EEPlayerTickOperation(void* inContext, int32_t inOp, uint32_t inI
         io->i = (int64_t)theHerd->mNextUpdateTime;
         io->b = theHerd->mIsActive ? 1 : 0;
         return 0;
-    case EE_UNITS_PLAYER_TICK_HERD_UPDATE: theHerd->Update((unsigned long)io->i);
+    case EE_UNITS_PLAYER_TICK_HERD_UPDATE: ee_cp_herd_update(static_cast<void*>(theHerd), theHerd, (unsigned long)io->i);
         return 0;
     case EE_UNITS_PLAYER_TICK_HERD_STATE:
         return (int32_t)theHerd->mState;
@@ -951,7 +951,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS: return gUnitSetManager.Contains((long)inB, (long)inC);
     case EE_UNITS_PLAYER_BODY_WAYPOINTS: return (int64_t)theComplex->mWaypoints.size();
     case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return theComplex->NextWaypoint();
-    case EE_UNITS_PLAYER_BODY_PATH_START: return theComplex->GetPathStart(*EEPlayerPtr<GE3DPoint>(inB), *EEPlayerPtr<float>(inC));
+    case EE_UNITS_PLAYER_BODY_PATH_START: return (long)ee_units_waypoints_start(theComplex->mWaypoints.mList, &(*EEPlayerPtr<GE3DPoint>(inB)).mX, &(*EEPlayerPtr<float>(inC)));
     case EE_UNITS_PLAYER_BODY_MOVE_TO: theComplex->SetTransformation(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB)), true);
         return 0;
     case EE_UNITS_PLAYER_BODY_SORT_TILES: std::sort(EEPlayerPtr<std::vector<EETileCoordinate> >(inA)->begin(), EEPlayerPtr<std::vector<EETileCoordinate> >(inA)->end(), EETileDistanceLess((long)inB, (long)inC));
@@ -1386,16 +1386,12 @@ EETown* EEPlayer::GetTown(unsigned long inIndex) const
 void EEPlayer::ApplyImprovement(long inUnitType, long inImprovement, bool inFlag)
 { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
 
-EEWUnitsOffMapInfo* EEPlayer::GetOffMapInfo(EEComplexUnit* inUnit)
-{ return ee_units_off_map_info(this->mLists, (int64_t)(uintptr_t)(void*)inUnit); }
 
 void EEPlayer::UnselectAllUnits() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0f); }
 
 EEPPatrolGroup* EEPlayer::GetPatrolGroup(unsigned long inID)
 { return reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_PATROL_GROUP, inID, 0, 0, 0.0f))); }
 
-void EEPlayer::AddPatrolGroup(EEPPatrolGroup* inGroup)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inGroup); }
 
 long EEPlayer::CountQueuedImprovements(unsigned long inUnitType, long inArg) const
 { return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)inUnitType, inArg, 0, 0, 0, 0.0f, NULL); }
@@ -1418,17 +1414,6 @@ void EEPlayer::PulseSight(bool inByID, float inSight, long inID)
 unsigned long EEPlayer::GetTeamIndex()
 { return (unsigned long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_TEAM_INDEX, 0, 0, 0, 0.0f); }
 
-void EEPlayer::EraseQueuedImprovements(unsigned long inUnitType)
-{ ee_units_queued_op(this->mQueued, 0, inUnitType, 0); }
-
-void EEPlayer::MoveQueuedImprovements(unsigned long inFrom, unsigned long inTo)
-{ ee_units_queued_op(this->mQueued, 1, inFrom, inTo); }
-
-long EEPlayer::GetResearchedImprovement(unsigned long inUnitType)
-{ return (long)ee_units_queued_op(this->mQueued, 2, inUnitType, 0); }
-
-float EEPlayer::GetImprovementProgress(unsigned long inUnitType)
-{ return ee_units_queued_timer(this->mQueued, inUnitType); }
 
 void EEPlayer::AssignHerds() { ee_units_player_areas(EEPlayerRefs(this), 5, NULL); }
 void EEPlayer::AssignTowns() { ee_units_player_areas(EEPlayerRefs(this), 4, NULL); }
@@ -1445,8 +1430,6 @@ void EEPlayer::AddSightSharer(EEPlayer* inPlayer)
 void EEPlayer::RemoveSightSharer(EEPlayer* inPlayer)
 { ee_units_player_diplomacy(EEPlayerRefs(this), 2, inPlayer, 0, false); }
 
-void EEPlayer::AddStrandedUnit(EEUnit* inUnit)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)inUnit); }
 
 void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)
 {
@@ -1454,8 +1437,6 @@ void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)
         ee_units_lists_add(this->mLists, EE_UNITS_LISTS_SITES, (uint64_t)(uintptr_t)(void*)inUnit);
 }
 
-void EEPlayer::RemoveOffMapUnit(RTSUnit* inUnit)
-{ ee_units_off_map(this->mLists, 1, (int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0); }
 
 void EEPlayer::SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap)
 { ee_units_player_diplomacy(EEPlayerRefs(this), 0, inOther, (unsigned long)inStance, inMap != NULL); }
@@ -1466,8 +1447,6 @@ void EEPlayer::RefreshTerrainVisibility()
 void EEPlayer::SetSharedLOS(bool inFlag, EEMap* inArg)
 { ee_units_player_diplomacy(EEPlayerRefs(this), 3, NULL, 0, inFlag); }
 
-bool EEPlayer::HasLoadedUnitID(unsigned long inUnitID)
-{ return ee_units_lists_has(this->mLists, EE_UNITS_LISTS_LOADED_IDS, inUnitID); }
 
 long EEPlayer::GetCitizenPassability()
 { return (long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY, 0, 0, 0, 0.0f); }
@@ -1481,8 +1460,6 @@ long EEPlayer::GetImprovementLevel(unsigned long inUnitType, long inImprovement)
 bool EEPlayer::IsImprovementMaxed(unsigned long inUnitType, long inImprovement)
 { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_IS_IMPROVEMENT_MAXED, NULL, (int32_t)inUnitType, inImprovement, 0, 0, 0, 0.0f, NULL) != 0; }
 
-void EEPlayer::AddLoadedMedia(EEMedia* inMedia)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)inMedia); }
 
 long EEPlayer::GetWonderTime(long inIndex) const
 { return (long)ee_units_player_rest(const_cast<EEPlayer*>(this), EE_UNITS_PLAYER_REST_WONDER_TIME, 0, inIndex, 0); }
@@ -1500,18 +1477,6 @@ void EEPlayer::SetColor(const GEColor& inColor)
     ee_units_player_set_color(reinterpret_cast<float(*)[3]>(&this->mColor), reinterpret_cast<float(*)[3]>(&this->mShadeColor), reinterpret_cast<const float(*)[3]>(&inColor));
 }
 
-
-unsigned long EEPlayer::GetNumRunningGroups()
-{ return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING); }
-
-EEGroup* EEPlayer::GetRunningGroup(unsigned long inIndex)
-{ return static_cast<EEGroup*>(ee_units_player_groups_at(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, inIndex)); }
-
-unsigned long EEPlayer::GetNumPendingGroups()
-{ return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING); }
-
-void EEPlayer::AddPendingGroup(EEGroup* inGroup)
-{ ee_units_player_groups_push(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, inGroup); }
 
 
 bool EESaveIsPrimitive(int32_t inOp)

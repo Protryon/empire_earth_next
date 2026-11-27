@@ -19,9 +19,7 @@ public:
     ~GEWindow() { ee_ge_win_destroy(this->mRust); }   // destroys the platform window only in full-screen mode
     // the screen position of the client area
     const GE2DPoint& GetClientOrigin() { return *reinterpret_cast<const GE2DPoint*>(ee_ge_win_origin(this->mRust)); }
-    unsigned long GetHeight() const { return ee_ge_win_size(this->mRust, true); }
     PlatWindow* GetOSRepresentation() const { return static_cast<PlatWindow*>(ee_ge_win_os(this->mRust)); }
-    unsigned long GetWidth() const { return ee_ge_win_size(this->mRust, false); }
     // the client area (the platform sizes it)
     void Resize(unsigned long inWidth, unsigned long inHeight) { ee_ge_win_resize(this->mRust, inWidth, inHeight); }
 

@@ -103,6 +103,7 @@ void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
 #include "rust/game/game_log.h"
 #include "rust/sim/app.h"
 #include "rust/sim/units.h"
+#include "rust/sim/netmsg.h"
 long EELoadSavedGameFile(const UString& inFileName, bool inFlag1, bool inFlag2, UString inDirectory, bool inArg);
 
 extern long& gAutoSaveCount;                 // 0x5308b8 (the auto-save count LoadOrSave passes on; provisional name)
@@ -327,7 +328,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PatrolGroupSelect: ee_units_pg_select(CX->mPatrolGroup, (EEPlayer*)a[0], true);
         break;
-    case O::CheatApply: gCheatCodes->ApplyCheatCode((long)a[0], (unsigned long)a[1], (long)a[2]);
+    case O::CheatApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)((unsigned long)a[1]), (long)a[2]);
         break;
     case O::WCanBuyCivilization: return ((EEWorld*)p)->mGameOptions.CanBuyCivilization();
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
@@ -406,7 +407,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PlaceUnit: EEPlaceUnit(CX, (EEUnitClass*)a[0], (EEPlayer*)a[1], U2DPoint<long>((long)a[2], (long)a[3]), true);
         break;
     case O::CanPlace: return EECanPlace(PL, (long)a[0], (GE3DPoint*)a[1], (long)a[2], (long)a[3], 0, 0);
-    case O::EffSetLocalTo: ((EEEffect*)p)->SetLocalTo((long)a[0]);
+    case O::EffSetLocalTo: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)a[0]);
         break;
     case O::SoundObjectPlay: ((EESoundObject*)p)->Play();
         break;
@@ -597,7 +598,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::LcBytesNew: return P64(new unsigned char[a[0]]);
     case O::LcMrRecord: return P64(MCMR->mRecord);
     case O::LcMrFastId: return P64(&MCMR->mFastSelectionID);
-    case O::LcMrHeaderSlots: MCMR->GetHeaderSlots((EeNetMsgSlot*)a[0]);
+    case O::LcMrHeaderSlots: ee_netmsg_header_slots(&static_cast<NEMessage*>(MCMR)->mType, (EeNetMsgSlot*)a[0]);
         break;
     case O::LcMrSetString: MCMR->mString = *(const UWideString*)a[0];
         break;

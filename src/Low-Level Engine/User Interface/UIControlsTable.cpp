@@ -35,6 +35,7 @@
 #include "lle/UITLScrolling.h"
 #include "lle/UIStatusBar.h"
 #include "lle/UIFontTable.h"
+#include "rust/render/ge.h"
 
 // the one-statement shims of the moved host cases, CreateBitmap and SetupStringArray (ee_ui lle_table.rs)
 #define FORM(x) reinterpret_cast<UIForm*>(x)
@@ -84,14 +85,14 @@ extern "C" void ee_uicpp_bitmap_stretch(uintptr_t inB, uintptr_t inRect, uintptr
 // needs one; rectangles and colours travel in f
 #define TM reinterpret_cast<UIManager*>(d)
 #define TF reinterpret_cast<UIForm*>(a)
-EE_UI_CASE(tbl_window_width) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetWidth(); }
-EE_UI_CASE(tbl_window_height) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetHeight(); }
+EE_UI_CASE(tbl_window_width) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, false); }
+EE_UI_CASE(tbl_window_height) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, true); }
 EE_UI_CASE(tbl_form_by_id) { return (intptr_t)TM->GetFormByID((unsigned long)a); }
 EE_UI_CASE(tbl_form_exclusive) { return TF->GetUseExclusiveCoords(); }
 EE_UI_CASE(tbl_form_designed_height) { return TF->GetDesignedHeight(); }
 EE_UI_CASE(tbl_form_gdi) { return TF->GetUseGDIForText(); }
 EE_UI_CASE(tbl_font_height) { return reinterpret_cast<GEFont*>(a)->GetHeight(); }
-EE_UI_CASE(tbl_font_has_bitmap) { return reinterpret_cast<GEFont*>(a)->GetFontBitmap() != NULL; }
+EE_UI_CASE(tbl_font_has_bitmap) { return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(reinterpret_cast<GEFont*>(a))->mRust)) != NULL; }
 EE_UI_CASE(tbl_string_length) { return reinterpret_cast<const UWideString*>(a)->GetLength(); }
 EE_UI_VOID(tbl_file_open) { reinterpret_cast<FSFileSpec*>(a)->Open(kFileAccessRead); }
 EE_UI_VOID(tbl_file_close) { reinterpret_cast<FSFileSpec*>(a)->Close(); }

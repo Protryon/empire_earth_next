@@ -36,6 +36,7 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/tech_tree.h"
 #include "rust/sim/tech.h"
+#include "rust/render/ge.h"
 
 
 
@@ -394,7 +395,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_DIPLO_TEXTURE: SepxBitmap(i)->SetTexture(SepxTexture(p), SepxScreen(p));
         return 0;
     case EE_SCREENS_SEPX_DIPLO_COORDS: ee_screens_bitmap_uvs(SepxBitmap(i)->GetRust(), f[0], f[2], f[1], f[3]); return 0;
-    case EE_SCREENS_SEPX_DIPLO_SCALE: SepxBitmap(i)->SetXYScale(f[0], f[0]);
+    case EE_SCREENS_SEPX_DIPLO_SCALE: ee_ge_bmp_set_xy_scale(SepxBitmap(i)->mRust, f[0], f[0]);
         return 0;
     case EE_SCREENS_SEPX_DIPLO_RELEASE: SepxBitmap(i)->Dereference();
         return 0;

@@ -257,7 +257,7 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_UE_CREATE: gWorld.mEffectManager->CreateUnitEffect(EEQueryComplex(inObject), EEQueryContextOf(inContext)->mEffect, NULL, false, 0, 0); return 0;
     case EE_COMBAT_W_TAKE_HIT: EEQueryUnit(inObject)->TakeHit(EEQueryComplex(inOther), (long)(*ioArgs)[0], EEQueryComplex(inOther)->mPlayer->GetPlayerID(), 1); return 0;
     case EE_COMBAT_W_UNIT_DAMAGED: EEQueryUnit(inObject)->mUnitClass->UnitDamaged(EEQueryUnit(inObject)->GetComplexUnit(), EEQueryComplex(inOther), (long)(*ioArgs)[0]); return 0;
-    case EE_COMBAT_W_PATH_START_AT: EEQueryComplex(inObject)->GetPathStart(*EEObjectOf<GE3DPoint>((*ioArgs)[0]), *EEObjectOf<float>((*ioArgs)[1])); return 0;
+    case EE_COMBAT_W_PATH_START_AT: (long)ee_units_waypoints_start(EEQueryComplex(inObject)->mWaypoints.mList, &(*EEObjectOf<GE3DPoint>((*ioArgs)[0])).mX, &(*EEObjectOf<float>((*ioArgs)[1]))); return 0;
     case EE_COMBAT_W_NEW_TARGET_NEAR_OLD: EEFindNewTargetNearOld(EEQueryComplex(inObject), EEQueryComplex(inOther)); return 0;
     case EE_COMBAT_W_FOOTPRINT: ee_units_uu_unit_tiles(0, (uint64_t)(uintptr_t)(EEQueryUnit(inObject)), &EEQueryContextOf(inContext)->mFootprint); return EEQueryContextOf(inContext)->mFootprint.size();
     case EE_COMBAT_W_FOOTPRINT_X: return EEQueryContextOf(inContext)->mFootprint[(size_t)(*ioArgs)[0]].mX;

@@ -64,6 +64,7 @@
 #include "ee/EEGameState.h"   // gGameState
 #include "rust/game/cp_engine.h"
 #include "rust/ui/lle_table.h"
+#include "rust/render/ge.h"
 
 // Creates the game's UI manager: registers the control and form event factories (the game settings one
 // twice), loads the UI database and finds the main game form
@@ -229,9 +230,9 @@ extern "C" uintptr_t ee_screenscpp_um_new_generic_background(uintptr_t inManager
 extern "C" uint32_t ee_screenscpp_ct_form_id(uintptr_t inTable) { return (uint32_t)UMCT(inTable).GetFormID(); }
 extern "C" uint32_t ee_screenscpp_ct_type(uintptr_t inTable) { return (uint32_t)UMCT(inTable).GetControlType(); }
 extern "C" uint32_t ee_screenscpp_um_window_width(uintptr_t inManager)
-{ return (uint32_t)UMG(inManager)->GetRasterizer()->GetWindow(UMG(inManager)->GetScreen())->GetWidth(); }
+{ return (uint32_t)ee_ge_win_size(UMG(inManager)->GetRasterizer()->GetWindow(UMG(inManager)->GetScreen())->mRust, false); }
 extern "C" uint32_t ee_screenscpp_um_window_height(uintptr_t inManager)
-{ return (uint32_t)UMG(inManager)->GetRasterizer()->GetWindow(UMG(inManager)->GetScreen())->GetHeight(); }
+{ return (uint32_t)ee_ge_win_size(UMG(inManager)->GetRasterizer()->GetWindow(UMG(inManager)->GetScreen())->mRust, true); }
 extern "C" bool ee_screenscpp_form_exclusive_coords(uintptr_t inForm) { return UMF(inForm)->GetUseExclusiveCoords(); }
 extern "C" void ee_screenscpp_um_parent_set(float inLeft, float inTop, float inRight, float inBottom)
 { EEScratch<GERectangle>(kScratchUMParent) = GERectangle(inLeft, inTop, inRight, inBottom); }

@@ -48,10 +48,6 @@ public:
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
     // (provisional name)
     static EEButtonObject* Get(unsigned long inIndex);
-    // 0x26918d (at the end of EEUIFMGMainGroup.cpp, called out of line: defined there): the hot key mL24, 0 out of range
-    // Provisional name
-    // Returns the button's hot key, or NULL (an inline COMDAT the original emitted in EEUIFMGMainGroup.cpp)
-    UIHotKey* GetHotKey() { return (UIHotKey*)ee_gamecpp_db_hot_key(this->mHotKeyIndex); }
     // inline: EEUIBSavedGroup::SetUnit copies them through the FP stack (fld/fstp; provisional names)
     GETexture* GetTexture() const { return this->mTexture; }
     float GetCellU() const { return this->mCellU; }

@@ -19,6 +19,7 @@
 #include "lle/Input System.h"
 #include "lle/UIControl.h"
 #include "lle/UIEntityGroup.h"
+#include "rust/render/ge.h"
 
 
 // the record's rectangles are read as GERectangle (bottom, left, right, top)
@@ -57,7 +58,7 @@ EE_UI_VOID(ctl_tabbed_to) { ctl->TabbedTo(); }
 EE_UI_VOID(ctl_draw_copied_bg) { ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex()); }
 EE_UI_CASE(ctl_virt_draw_border) { return ctl->DrawBorder(UIObjHost::Rect(f), (unsigned long)a); }
 EE_UI_CASE(ctl_virt_mouse_down) { return ctl->MouseLButtonDown(); }
-EE_UI_VOID(ctl_bg_rhombus_opacity) { ctl->BgRhombus()->GetOpacityPerVertex(f[0], f[0], f[0], f[0]); }
+EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERhombus*>(ctl->BgRhombus())->mRust, &(f[0]), &(f[0]), &(f[0]), &(f[0])); }
 #undef theForm
 #undef ctl
 

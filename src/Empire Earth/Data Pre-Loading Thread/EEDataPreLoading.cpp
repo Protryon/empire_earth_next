@@ -78,7 +78,7 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::LoadType: return gWorld.mLobbyOptions.mLoadType;
     case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
-    case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
+    case O::GameStateCreate: return ee_gamecpp_state_create(&gGameState, (EEGameOptions*)a[0], (UWideString*)a[1]);
     case O::GameStateReset: ee_gamecpp_state_reset(&gGameState);
         break;
     case O::ReleaseScene: gGraphics->PostReleaseScene();

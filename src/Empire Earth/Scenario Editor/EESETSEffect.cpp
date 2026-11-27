@@ -37,6 +37,7 @@
 #include "rust/game/tech_tree.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/tech.h"
+#include "rust/game/screens.h"
 
 
 // The screen is whole in Rust (ee_screens editor_subscreens.rs) with its seven effect types (editor_effects.rs): the
@@ -112,7 +113,7 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     int32_t k = i[1];
     switch (inOp) {
     case EE_SCREENS_SEET_OP_SET_RECT: c.At(a, k)->SetRectangle(GERectangle(GE2DPoint(f[0], f[1]), GE2DPoint(f[2], f[3]))); return 0;
-    case EE_SCREENS_SEET_OP_EVENT_PUSH: EESEEPushControl(static_cast<EESEERust*>(static_cast<UIEvent*>(p[1])), c.At(a, k)); return 0;
+    case EE_SCREENS_SEET_OP_EVENT_PUSH: ee_screens_see_push_control((static_cast<EESEERust*>(static_cast<UIEvent*>(p[1])))->mEvent, static_cast<void*>(c.At(a, k))); return 0;
     case EE_SCREENS_SEET_OP_EVENT_PROCESS: static_cast<UIEvent*>(p[1])->ProcessEvent(gUIManager->GetScenarioEditorForm(), c.At(a, k)); return 0;
     case EE_SCREENS_SEET_OP_CHECK: c.At<UIRadioButton>(EE_SCREENS_SEET_A_RADIO, k)->Check(); return 0;
     case EE_SCREENS_SEET_OP_PLAYER: return (int32_t)EEUIShell::Op(c.At(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SELECTED_PLAYER);

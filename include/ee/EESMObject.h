@@ -20,8 +20,6 @@ public:
     // Finds a free spot for a new unit of the type that meets the object's area and nearness filters (random tries for
     // 'not in/near' filters, then one retry without them); returns whether one was found (ee_scenario placement.rs over
     // the area's record; entry.rs adds the simulation capture's SMFP record)
-    // 0x1c6d4f, actual ret12/AL/float output
-    bool FindPlacement(unsigned long inUnitType, GE2DPoint& outLocation, bool inTryRandom) { return ee_scenario_en_find_placement(this, inUnitType, &outLocation.mX, &outLocation.mY, inTryRandom); }
     EESMObject();
     // Destroys the object (members only)
     // +0x00 (??_G 0x1c6019; the body 0x1c6035)

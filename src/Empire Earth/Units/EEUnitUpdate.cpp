@@ -156,7 +156,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_ACT_RELEASE_UNIT: EEUpdateClass(inContext)->ReleaseUnit(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_GATE_SOUND: return EEObj(EESoundObject::Get(kSoundGate));
     case EE_UNITS_UPD_X_PLAY_SOUND: EEObjectOf<EESoundObject>(inA)->Play(EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2]); break;
-    case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return EEUpdateUnit(inContext)->GetNextWaypointPoint(*EEObjectOf<GE3DPoint>(inA));
+    case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return (long)ee_units_waypoints_start(EEUpdateUnit(inContext)->mWaypoints.mList, &(*EEObjectOf<GE3DPoint>(inA)).mX, NULL);
     case EE_UNITS_UPD_X_SET_HEIGHT_AT: EEUpdateUnit(inContext)->SetHeight(EEUpdateClass(inContext)->GetHeightAt(EEUpdateUnit(inContext), *EEObjectOf<GE3DPoint>(inA))); break;
     case EE_UNITS_ACT_RETURN_TO_AIRPORT: EEUpdateClass(inContext)->AirAnimalReturnToAirport(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL: ee_units_uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;

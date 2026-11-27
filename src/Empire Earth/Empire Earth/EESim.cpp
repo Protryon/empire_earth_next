@@ -190,7 +190,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ClassCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (unsigned long)a[2], false, (EEComplexUnit*)a[3]));
     case O::ClassLaunchProjectile: UC->LaunchProjectile((EEComplexUnit*)a[0], GE3DPoint(f[0], f[1], f[2]));
         break;
-    case O::ClassStep: UC->mPhysicsModel->Step0((EEComplexUnit*)a[0]);
+    case O::ClassStep: ee_units_pm_step0((int32_t)UC->mPhysicsModel->mKind, (EEComplexUnit*)a[0]);
         break;
     case O::ClassWaterImpact: return UC->CheckWaterImpact((EEComplexUnit*)a[0]);
     case O::ClassGroundImpact: return UC->CheckGroundImpact((EEComplexUnit*)a[0]);

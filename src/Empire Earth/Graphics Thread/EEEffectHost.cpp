@@ -51,6 +51,8 @@
 #include "rust/game/preload_media.h"
 #include "rust/sim/units.h"
 #include "rust/render/gfx.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 
 // The effects' meshes built in Rust (rust/crates/ee_render/src/gfx mesh.rs: the farm's, the volcano's) are stored
 // into a model's vertex and polygon arrays. Each record says which values its builder set; only those are stored
@@ -241,16 +243,16 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the volcano's image and model
     case O::FxCreateSurface: return gRasterizer->GetScreen(gScreenIndex)->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
-    case O::FxFindTexture: return gTextureManager->GetTexturePath()->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
         break;
     case O::FxFileSpecDelete: delete (FSFileSpec*)p;
         break;
-    case O::FxSurfaceLock: ((GESurface*)p)->Lock();
+    case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
         break;
     case O::FxSurfaceMemory: return P64(((GESurface*)p)->GetMemoryAddress());
     case O::FxSurfaceBytesPerRow: return ((GESurface*)p)->GetBytesPerRow();
-    case O::FxSurfaceUnlock: ((GESurface*)p)->Unlock();
+    case O::FxSurfaceUnlock: (long)ee_dx7sf_unlock(((GESurface*)p)->mDX7);
         break;
     case O::FxSurfaceDereference: ((GESurface*)p)->Dereference();
         break;
@@ -267,13 +269,13 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxStoreMesh: EEStoreMesh((GEModel*)p, (const EeGfxMeshVertex*)a[0], (size_t)a[1], (const EeGfxMeshTriangle*)a[2], (size_t)a[3]);
         break;
-    case O::FxModelComputeNormals: ((GEModel*)p)->ComputeModelNormals();
+    case O::FxModelComputeNormals: ee_ge_mod_compute_normals(((GEModel*)p)->mRust);
         break;
-    case O::FxModelComputeBounds: ((GEModel*)p)->ComputeBoundingVolumes();
+    case O::FxModelComputeBounds: ee_ge_mod_compute_bounding_volumes(((GEModel*)p)->mRust);
         break;
     case O::FxModelSetPostTransform: ((GEModel*)p)->SetGraphicsPostModelTransform(*(GETransformation*)a[0]);
         break;
-    case O::FxModelPrepare: ((GEModel*)p)->PrepareTransforms();
+    case O::FxModelPrepare: ee_ge_mod_prepare_transforms(((GEModel*)p)->mRust);
         break;
     case O::FxModelCenter: FXPT(0) = ((GEModel*)p)->GetCenterPoint();
         break;

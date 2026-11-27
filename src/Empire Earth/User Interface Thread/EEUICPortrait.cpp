@@ -28,6 +28,7 @@
 #include "ee/EEStringIDs.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/tech_tree.h"
+#include "rust/sim/units.h"
 // Creates the selected-unit portrait with its research (green) and improvement (yellow) progress bars over a
 // red background, and a level text
 
@@ -65,7 +66,7 @@ extern "C" void ee_screenscpp_pt_set_show_level(uintptr_t inP, bool inV) { PT(in
 extern "C" uintptr_t ee_screenscpp_pt_unit_complex(uintptr_t inP)
 { return (uintptr_t)PT(inP)->mUnit->GetComplexUnit(); }
 extern "C" int64_t ee_screenscpp_pt_researched(uintptr_t inUnit)
-{ return PT_CU(inUnit)->GetPlayer()->GetResearchedImprovement(PT_CU(inUnit)->GetUnitClass()->GetUnitType()); }
+{ return (long)ee_units_queued_op(PT_CU(inUnit)->GetPlayer()->mQueued, 2, (unsigned long)(PT_CU(inUnit)->GetUnitClass()->GetUnitType()), 0); }
 extern "C" uintptr_t ee_screenscpp_pt_node(int64_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetTechTree()->Get((long)inId); }
 extern "C" bool ee_screenscpp_pt_node_makes_unit(uintptr_t inNode) { return PT_N(inNode)->mData->mMakesUnit; }
@@ -81,7 +82,7 @@ extern "C" int64_t ee_screenscpp_pt_improvement_time(int64_t inKind)
 extern "C" int64_t ee_screenscpp_pt_improvement_time2(int64_t inKind)
 { return gWorldTable.GetLongValue2(EEWorldImprovementTime((long)inKind)); }
 extern "C" float ee_screenscpp_pt_progress(uintptr_t inUnit)
-{ return PT_CU(inUnit)->GetPlayer()->GetImprovementProgress(PT_CU(inUnit)->GetUnitClass()->GetUnitType()); }
+{ return ee_units_queued_timer(PT_CU(inUnit)->GetPlayer()->mQueued, (unsigned long)(PT_CU(inUnit)->GetUnitClass()->GetUnitType())); }
 extern "C" int64_t ee_screenscpp_pt_total_cost(uintptr_t inUnit)
 { return PT_CU(inUnit)->GetStats()->mImprovement.mTotalCost; }
 extern "C" int64_t ee_screenscpp_pt_points_max() { return gWorldTable.GetLongValue(kWorldUnitImprovementPointsMax); }
@@ -102,7 +103,7 @@ extern "C" void ee_screenscpp_pt_name_unit_class(uintptr_t inNode)
 extern "C" void ee_screenscpp_pt_name_node(uintptr_t inNode)
 { gResource->GetString(PT_N(inNode)->mData->mNameID, EEScratch<UWideString>(kScratchPTName)); }
 extern "C" void ee_screenscpp_pt_name_improvement(uintptr_t inP)
-{ PT(inP)->mUnit->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), PT(inP)->mUnit->GetPlayer()->GetResearchedImprovement(PT(inP)->mUnit->GetUnitClass()->GetUnitType())); }
+{ PT(inP)->mUnit->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), (long)ee_units_queued_op(PT(inP)->mUnit->GetPlayer()->mQueued, 2, (unsigned long)(PT(inP)->mUnit->GetUnitClass()->GetUnitType()), 0)); }
 extern "C" void ee_screenscpp_pt_help_print() { sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat), (const char*)EEScratch<UWideString>(kScratchPTName)); }
 extern "C" bool ee_screenscpp_pt_unit_hp_positive(uintptr_t inP) { return PT(inP)->mUnit->mHitPoints > 0; }
 extern "C" bool ee_screenscpp_pt_unit_on_tile(uintptr_t inP) { return PT(inP)->mUnit->mTileNode != NULL; }

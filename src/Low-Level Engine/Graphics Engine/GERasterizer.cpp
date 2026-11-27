@@ -23,6 +23,7 @@
 #include "lle/GEModel.h"
 #include "lle/GEPhysicalModel.h"
 #include "platform/PlatFont.h"
+#include "rust/render/ge.h"
 
 static_assert(sizeof(EeGeRastFog) == 0x20 && sizeof(GEColor) == sizeof(EeGeRastColor), "fog");
 
@@ -58,7 +59,7 @@ struct GERasterizerHost {
         case EeGeRastOp::ModelBoundingRadius: return GEFloatBits(static_cast<GEModel*>(inObj)->GetBoundingRadius((unsigned long)a));
         case EeGeRastOp::ModelGraphicsRadius: return GEFloatBits(static_cast<GEModel*>(inObj)->GetGraphicsBoundingRadius());
         case EeGeRastOp::ModelGraphicsBox: *reinterpret_cast<GEBoundingBox*>(a) = static_cast<GEModel*>(inObj)->GetGraphicsBoundingBox(); return 0;
-        case EeGeRastOp::ModelSetClip: static_cast<GEModel*>(inObj)->SetClipToPlane((unsigned long)a, b != 0); return 0;
+        case EeGeRastOp::ModelSetClip: ee_ge_mod_set_clip(static_cast<GEModel*>(inObj)->mRust, (unsigned long)a, b != 0); return 0;
         case EeGeRastOp::ModelInternalTransform:
             *reinterpret_cast<GETransformation*>(b) = static_cast<GEModel*>(inObj)->GetInternalTransform((unsigned long)a);
             return 0;

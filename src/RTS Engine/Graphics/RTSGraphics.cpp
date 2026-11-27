@@ -17,6 +17,7 @@
 #include "ee/EEMouse.h"
 #include "platform/PlatSim.h"
 #include "rust/game/rts.h"
+#include "rust/render/dx7.h"
 
 // The thread: its passes are Rust; the Sleep(1) between them stays here. Win32 Sleep, not PlatSleep: the test
 // harness's time shim caps the frame rate at the Sleep import by the caller's return address (inside
@@ -57,7 +58,7 @@ void** ee_rtsgcpp_lobby_frame_slot(RTSGraphics* inGraphics) { return reinterpret
 const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
 void ee_rtsgcpp_handle_message(RTSGraphics* inGraphics, unsigned long inMessage, void* inFirst, void* inSecond) { inGraphics->HandleMessage(inMessage, inFirst, inSecond); }
 void ee_rtsgcpp_render(RTSGraphics* inGraphics, bool inDrawMouse, bool inShowScene) { inGraphics->Render(inDrawMouse, inShowScene); }
-long RTSGraphics::RestoreSurfaces() { return this->mRasterizer->GetScreen(this->mScreen)->RestoreAllSurfaces(); }
+long RTSGraphics::RestoreSurfaces() { return (long)ee_dx7sc_restore_all(this->mRasterizer->GetScreen(this->mScreen)->mDX7); }
 long ee_rtsgcpp_restore_surfaces(RTSGraphics* inGraphics) { return inGraphics->RestoreSurfaces(); }
 void ee_rtsgcpp_frame_starting(RTSGraphics* inGraphics) { inGraphics->FrameStarting(); }
 void ee_rtsgcpp_scene_starting(RTSGraphics* inGraphics) { inGraphics->SceneStarting(); }
@@ -91,26 +92,26 @@ void ee_rtsgcpp_raster_clear_rect(GERasterizer* inRasterizer, float inRight, flo
 long ee_rtsgcpp_raster_begin(GERasterizer* inRasterizer, GESurface* inSurface, unsigned long inScreen) { return inRasterizer->BeginScene(inSurface, inScreen); }
 long ee_rtsgcpp_raster_end(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->EndScene(inScreen); }
 long ee_rtsgcpp_raster_show(GERasterizer* inRasterizer, unsigned long inScreen) { return inRasterizer->ShowScene(inScreen); }
-void ee_rtsgcpp_raster_alpha_ref_zero(GERasterizer* inRasterizer, unsigned long inScreen) { inRasterizer->SetAlphaTestingRefValue(0.0f, inScreen); }
+void ee_rtsgcpp_raster_alpha_ref_zero(GERasterizer* inRasterizer, unsigned long inScreen) { ee_dx7r_set_float(inRasterizer->mDX7, false, 0.0f, inScreen); }
 long ee_rtsgcpp_raster_create_surface(GERasterizer* inRasterizer, unsigned long inScreen, GESurfaceDescription* inDescription, GESurface** outSurface) { return inRasterizer->GetScreen(inScreen)->CreateSurface(*inDescription, outSurface); }
 GESurface* ee_rtsgcpp_surf_attached(GESurface* inSurface, unsigned long inIndex) { return inSurface->GetAttachedSurface(inIndex); }
 unsigned long ee_rtsgcpp_surf_attached_count(GESurface* inSurface) { return inSurface->GetAttachedSurfaceCount(); }
 unsigned long ee_rtsgcpp_surf_type(GESurface* inSurface) { return inSurface->GetType(); }
-void ee_rtsgcpp_surf_text_unlock(GESurface* inSurface) { inSurface->TextUnlock(); }
+void ee_rtsgcpp_surf_text_unlock(GESurface* inSurface) { (long)ee_dx7sf_text_lock(inSurface->mDX7, false); }
 unsigned long ee_rtsgcpp_surf_width(GESurface* inSurface) { return inSurface->GetWidth(); }
 unsigned long ee_rtsgcpp_surf_height(GESurface* inSurface) { return inSurface->GetHeight(); }
 unsigned long ee_rtsgcpp_surf_pixel_width(GESurface* inSurface) { return inSurface->GetPixelWidth(); }
 unsigned long ee_rtsgcpp_surf_pixel_height(GESurface* inSurface) { return inSurface->GetPixelHeight(); }
-float ee_rtsgcpp_surf_render_scale(GESurface* inSurface) { return inSurface->GetRenderScale(); }
+float ee_rtsgcpp_surf_render_scale(GESurface* inSurface) { return ee_dx7sf_render_scale(static_cast<const GESurface*>(inSurface)->mDX7); }
 unsigned long ee_rtsgcpp_surf_pixel_format(GESurface* inSurface) { return inSurface->GetPixelFormat(); }
 unsigned long ee_rtsgcpp_surf_pixel_depth(GESurface* inSurface) { return inSurface->GetPixelDepth(); }
 void ee_rtsgcpp_surf_set_logical_size(GESurface* inSurface, unsigned long inWidth, unsigned long inHeight) { inSurface->SetLogicalSize(inWidth, inHeight); }
-long ee_rtsgcpp_surf_lock(GESurface* inSurface) { return inSurface->Lock(); }
-void ee_rtsgcpp_surf_unlock(GESurface* inSurface) { inSurface->Unlock(); }
+long ee_rtsgcpp_surf_lock(GESurface* inSurface) { return (long)ee_dx7sf_lock(inSurface->mDX7); }
+void ee_rtsgcpp_surf_unlock(GESurface* inSurface) { (long)ee_dx7sf_unlock(inSurface->mDX7); }
 unsigned char* ee_rtsgcpp_surf_memory(GESurface* inSurface) { return inSurface->GetMemoryAddress(); }
 unsigned long ee_rtsgcpp_surf_bytes_per_row(GESurface* inSurface) { return inSurface->GetBytesPerRow(); }
 void ee_rtsgcpp_surf_dereference(GESurface* inSurface) { inSurface->Dereference(); }
-long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return inFrom->CopyTo(inTo, *reinterpret_cast<GERectangle*>(inSource), *reinterpret_cast<GERectangle*>(inDestination), false); }
+long ee_rtsgcpp_surf_copy(GESurface* inFrom, GESurface* inTo, float* inSource, float* inDestination) { return (long)ee_dx7sf_copy_to(inFrom->mDX7, inTo, reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inSource))), reinterpret_cast<const float*>(&(*reinterpret_cast<GERectangle*>(inDestination))), false); }
 void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSurfaceSize(*outWidth, *outHeight); }
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
 bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }

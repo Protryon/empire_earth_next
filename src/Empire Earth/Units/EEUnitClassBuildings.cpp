@@ -202,7 +202,7 @@ extern "C" int64_t ee_units_ucb_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCB_TARGET_BUILDING:
         return EEUcbObject<EEUnit>(inA)->mUnitClass->IsLandBuilding() && EEUcbObject<EEUnit>(inA)->mHitPoints > 0 && ee_units_uu_targetable(0, EEObj(EEUcbObject<EEUnit>(inA)->GetUnitClass()), 0);
     case EE_UNITS_UCB_SORT_UNIQUE: EESortUnique(*EEUcbObject<std::vector<U2DPoint<long> > >(inA), std::less<U2DPoint<long> >(), std::equal_to<U2DPoint<long> >()); return 0;
-    case EE_UNITS_UCB_NEXT_WAYPOINT: return theUnit->GetNextWaypointPoint(*reinterpret_cast<GE3DPoint*>(f));
+    case EE_UNITS_UCB_NEXT_WAYPOINT: return (long)ee_units_waypoints_start(theUnit->mWaypoints.mList, &(*reinterpret_cast<GE3DPoint*>(f)).mX, NULL);
     case EE_UNITS_UCB_LOCATION_YAW: theUnit->mPhysicalModel.GetLocation().ConvertToOrientation(*reinterpret_cast<GEOrientation*>(f)); return 0;
     case EE_UNITS_UCB_HUMAN_OF: return theOther->GetPlayer()->IsHuman();
     case EE_UNITS_UCB_QUEUE_SHIFT_MODE: return theUnit->mGoalQueues[(size_t)inB].GetUnit()->mPlayer->mShiftMode;

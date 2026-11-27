@@ -35,6 +35,7 @@ static GERectangle sSideCell(30.0f, 0.0f, 48.0f, 20.0f);           // 0x564528 (
 // Open, the map's LoadBackground): each one call, no logic
 #include "ee/EEScreensShims.h"
 #include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 #define GB(x) reinterpret_cast<EEUIBGenericBackground*>(x)
 #define GBB(x) reinterpret_cast<GEBitmap*>(x)
 #define MB(x) reinterpret_cast<EEUIBMapBackground*>(x)
@@ -60,14 +61,14 @@ extern "C" void ee_screenscpp_gb_coordinates_load(uintptr_t inBitmap)
 extern "C" void ee_screenscpp_gb_coordinates_set(uintptr_t inBitmap, uint32_t inA, uint32_t inB, uint32_t inC, uint32_t inD)
 { GBB(inBitmap)->SetTextureCoordinates(EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inA], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inB], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inC], EEScratch<GETextureCoordinate[4]>(kScratchGBCoordinates)[inD]); }
 extern "C" void ee_screenscpp_gb_swap_scale(uintptr_t inBitmap)
-{ GBB(inBitmap)->SetXYScale(GBB(inBitmap)->GetYScale(), GBB(inBitmap)->GetXScale()); }
+{ ee_ge_bmp_set_xy_scale(GBB(inBitmap)->mRust, GBB(inBitmap)->GetYScale(), GBB(inBitmap)->GetXScale()); }
 extern "C" void ee_screenscpp_gb_bitmap_at(uintptr_t inBitmap, float inX, float inY)
 { GBB(inBitmap)->SetLocation(GE2DPoint(inX, inY)); }
 extern "C" int64_t ee_screenscpp_gb_draw(uintptr_t inBg, uintptr_t inBitmap, uint32_t inScreen)
 { return GB(inBg)->GetForm()->GetManager()->GetRasterizer()->Draw(GBB(inBitmap), inScreen); }
 extern "C" void ee_screenscpp_gb_base_open(uintptr_t inBg) { GB(inBg)->UIBackground::Open(); }
-extern "C" float ee_screenscpp_gb_window_width() { return (float)gGameWindow->GetWidth(); }
-extern "C" float ee_screenscpp_gb_window_height() { return (float)gGameWindow->GetHeight(); }
+extern "C" float ee_screenscpp_gb_window_width() { return (float)ee_ge_win_size(gGameWindow->mRust, false); }
+extern "C" float ee_screenscpp_gb_window_height() { return (float)ee_ge_win_size(gGameWindow->mRust, true); }
 extern "C" float ee_screenscpp_gb_designed_width(uintptr_t inBg)
 { return (float)GB(inBg)->GetForm()->GetDesignedWidth(); }
 extern "C" float ee_screenscpp_gb_designed_height(uintptr_t inBg)
@@ -129,7 +130,7 @@ extern "C" void ee_screenscpp_mb_source(float inLeft, float inTop, float inRight
 { EEScratch<GERectangle>(kScratchMBSource) = GERectangle(inLeft, inTop, inRight, inBottom); }
 extern "C" void ee_screenscpp_mb_destination(float inWidth, float inHeight)
 { EEScratch<GERectangle>(kScratchMBDestination) = GERectangle(0.0f, 0.0f, inWidth, inHeight); }
-extern "C" int64_t ee_screenscpp_mb_copy() { return EEScratch<GESurface*>(kScratchMBImage)->CopyTo(EEScratch<GESurface*>(kScratchMBCell), EEScratch<GERectangle>(kScratchMBSource), EEScratch<GERectangle>(kScratchMBDestination), false); }
+extern "C" int64_t ee_screenscpp_mb_copy() { return (long)ee_dx7sf_copy_to(EEScratch<GESurface*>(kScratchMBImage)->mDX7, EEScratch<GESurface*>(kScratchMBCell), reinterpret_cast<const float*>(&(EEScratch<GERectangle>(kScratchMBSource))), reinterpret_cast<const float*>(&(EEScratch<GERectangle>(kScratchMBDestination))), false); }
 extern "C" uintptr_t ee_screenscpp_mb_make_texture(uintptr_t inScreen)
 { return (uintptr_t)reinterpret_cast<GEScreen*>(inScreen)->GetTextureManager()->MakeTexture(EEScratch<GESurface*>(kScratchMBCell)); }
 extern "C" void ee_screenscpp_mb_cell_texture_set(uintptr_t inBg, uintptr_t inTexture, uint32_t inColumn, uint32_t inRow)

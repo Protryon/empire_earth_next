@@ -91,9 +91,6 @@ public:
     void* NewEntry(unsigned long inList) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_NEW, inList, 0, 0, NULL); }
     bool DeleteEntry(unsigned long inList, unsigned long inIndex) { return ee_scenario_en_list(this, EE_SCENARIO_LS_DELETE, inList, inIndex, 0, NULL) != 0; }
     void* DuplicateEntry(unsigned long inList, unsigned long inIndex) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_DUPLICATE, inList, inIndex, 0, NULL); }
-    // Schedules an effect (by index) to run at the given scenario time, keeping the timed effects sorted by time
-    // 0x1b005b (EESMTrigger 0x1c9c84)
-    void AddTimedEffect(long inEffect, unsigned long inTime, bool inIsInCinematic) { ee_scenario_timed_add(this->mTimedEffects, inEffect, inTime, inIsInCinematic); }
     // 0x1b260a: a scenario player choice (0 nature, 1/3 humans, 2/4 computers, 5/6 random, 7.. player n - 6) as one
     // player (the result, -1 if none) and the candidate list (provisional name)
     // 0x1b322d (mID)
@@ -102,9 +99,6 @@ public:
     EESMEffect* FindEffectByID(long inID) { return (EESMEffect*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_EFFECTS, inID, 0, NULL); }
     // 0x1b32a8 (mL64)
     EESMObject* FindObjectByID(long inID) { return (EESMObject*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_OBJECTS, inID, 0, NULL); }
-    // the editor's name lists ("[id]" prefixes while mShowDebugIDs; provisional names)
-    unsigned long GetNumTimedEffects() { return (unsigned long)ee_scenario_timed_count(this->mTimedEffects); }
-    EeScenarioTimedEntry GetTimedEntry(unsigned long inIndex) { return ee_scenario_timed_at(this->mTimedEffects, inIndex); }
     // inline (COMDATs 0x17da08 / 0x188edd / 0x18ef8a, emitted by the editor's area / object / trigger screens;
     // GetCondition's shape; provisional names)
     EESMArea* GetArea(unsigned long inIndex) { return EESMAt(this->mAreas, inIndex); }

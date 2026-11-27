@@ -27,8 +27,6 @@ class EEGameState : public TSLockable {
 public:
     EEGameState();                          // 0x14013d (members, then Init)
     virtual ~EEGameState();                 // 0x1401da (Clear, then the members; ??_G 0x140ccf)
-    // 0x1306f2: builds the game from inOptions; false with outError set when it fails (EEDataPreLoading::LoadGame)
-    bool Create(EEGameOptions& inOptions, UWideString& outError);
     // 0x14aa24: deletes the old one (virtual dtor), then stores (EEPWorldHelper::Restore; provisional name)
     void SetScenarioManager(EEScenarioManager* inManager);
     // the loader unit's (Persistent/EEGameStateLoader.cpp 0x14a9ac..0x14aa24; provisional names)

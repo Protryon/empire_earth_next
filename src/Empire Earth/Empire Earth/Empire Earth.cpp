@@ -293,10 +293,6 @@ unsigned long EEMenuHeight()
     return gGameWindowHeight > 768 ? 768 : gGameWindowHeight;
 }
 
-unsigned long EEMenuWidth()
-{
-    return ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight);   // (gamecpp posix_main.rs)
-}
 
 #include "lle/Graphics Engine.h"
 
@@ -405,6 +401,8 @@ void EEReportLeakingUnits();
 #include "rust/game/rts.h"
 #include "rust/game/screens.h"
 #include "rust/ui/bgtableobj.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 
 int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
@@ -452,9 +450,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::NewModelManager: gModelManager = new GEModelManager(gDataPath);
         break;
-    case O::TexturesSetPath: gTextureManager->SetTexturePath(gDataPath);
+    case O::TexturesSetPath: ee_ge_texman_set_path(gTextureManager->mRust, gDataPath);
         break;
-    case O::ModelsSetPath: gModelManager->SetModelPath(gDataPath);
+    case O::ModelsSetPath: ee_ge_modman_set_path(gModelManager->mRust, gDataPath);
         break;
     case O::SoundSetPath: gSoundManager->SetPath(gDataPath);
         break;
@@ -477,8 +475,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PrefReverbEnabled: return SETTINGS.mReverbEnabled;
     case O::WindowResize: gGameWindow->Resize((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::WindowWidth: return gGameWindow->GetWidth();
-    case O::WindowHeight: return gGameWindow->GetHeight();
+    case O::WindowWidth: return ee_ge_win_size(gGameWindow->mRust, false);
+    case O::WindowHeight: return ee_ge_win_size(gGameWindow->mRust, true);
     case O::WindowClientOrigin: *(GE2DPoint*)a[0] = gGameWindow->GetClientOrigin();
         break;
     case O::WindowRaise: PlatWindowRaise(gGameWindow->GetOSRepresentation());
@@ -497,7 +495,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GameWindowHeight: return gGameWindowHeight;
     case O::SetGameWindowFallback: gGameWindowWidth = 800, gGameWindowHeight = 600, SETTINGS.mGameBitDepth = 16;
         break;
-    case O::MenuWidth: return EEMenuWidth();
+    case O::MenuWidth: return ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight);
     case O::MenuHeight: return EEMenuHeight();
     case O::RectRoundToNearest: ((GERectangle*)a[0])->RoundToNearest();
         break;
@@ -539,11 +537,11 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RastSetAmbientColor: gRasterizer->SetAmbientColor(GEColor(f[0], f[1], f[2]), (unsigned long)a[0]);
         break;
-    case O::RastSetAmbientIntensity: gRasterizer->SetAmbientIntensity(f[0], (unsigned long)a[0]);
+    case O::RastSetAmbientIntensity: ee_dx7r_set_float(gRasterizer->mDX7, true, f[0], (unsigned long)a[0]);
         break;
     case O::RastSetColorKeying: gRasterizer->SetColorKeying((long)a[0], (unsigned long)a[1]);
         break;
-    case O::RastSetCullingCW: gRasterizer->SetCulling(kCullCW);
+    case O::RastSetCullingCW: ee_dx7r_set_culling(gRasterizer->mDX7, (unsigned long)(kCullCW));
         break;
     case O::RastSetLighting: gRasterizer->SetLighting((long)a[0], (unsigned long)a[1]);
         break;
@@ -565,27 +563,27 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RastSetAlphaCompareGreater: gRasterizer->SetAlphaTestingCompareState(kCompareGreater, (unsigned long)a[0]);
         break;
-    case O::RastSetAlphaRef: gRasterizer->SetAlphaTestingRefValue(f[0], (unsigned long)a[0]);
+    case O::RastSetAlphaRef: ee_dx7r_set_float(gRasterizer->mDX7, false, f[0], (unsigned long)a[0]);
         break;
     case O::RastSetVSyncPref: gRasterizer->SetWaitForVSync(SETTINGS.mWaitForVSync, (unsigned long)a[0]);
         break;
-    case O::RastSetWaterRipple: gRasterizer->SetWaterRippleEffect(f[0], f[1], f[2]);
+    case O::RastSetWaterRipple: ee_ge_rast_ripple_values(gRasterizer->mRust, f[0], f[1], f[2]);
         break;
-    case O::ScreenModeCount: return gRasterizer->GetScreen((unsigned long)a[0])->GetModeCount();
+    case O::ScreenModeCount: return ee_dx7sc_mode_count(static_cast<const GEScreen*>(gRasterizer->GetScreen((unsigned long)a[0]))->mDX7);
     case O::ScreenCurrentMode: *(GEVideoMode*)a[1] = gRasterizer->GetScreen((unsigned long)a[0])->GetCurrentMode();
         break;
     case O::ScreenMode: *(GEVideoMode*)a[2] = gRasterizer->GetScreen((unsigned long)a[0])->GetMode((unsigned long)a[1]);
         break;
-    case O::ScreenSetMode: gRasterizer->GetScreen((unsigned long)a[0])->SetMode((unsigned long)a[1]);
+    case O::ScreenSetMode: (long)ee_dx7sc_set_mode(gRasterizer->GetScreen((unsigned long)a[0])->mDX7, (unsigned long)a[1]);
         break;
     case O::ScreenCapture: return gRasterizer->GetScreen(SCREEN_ID)->Capture(gGameWindow, SETTINGS.GetFullScreen());
     case O::ScreenReleaseWindow: gRasterizer->GetScreen(SCREEN_ID)->Release(gGameWindow);
         break;
-    case O::ScreenCurrentModeIndex: return gRasterizer->GetScreen(SCREEN_ID)->GetCurrentModeIndex();
+    case O::ScreenCurrentModeIndex: return ee_dx7sc_current_mode_index(static_cast<const GEScreen*>(gRasterizer->GetScreen(SCREEN_ID))->mDX7);
     case O::ScreenDesktopRect: *(GERectangle*)a[0] = gRasterizer->GetScreen(SCREEN_ID)->GetDesktopRectangle();
         break;
-    case O::Screen32BitDevice: return gRasterizer->GetScreen(SCREEN_ID)->Get32BitDeviceSupport();
-    case O::Screen32BitTexture: return gRasterizer->GetScreen(SCREEN_ID)->Get32BitTextureSupport();
+    case O::Screen32BitDevice: return ee_dx7sc_flag(gRasterizer->GetScreen(SCREEN_ID)->mDX7, 5);
+    case O::Screen32BitTexture: return ee_dx7sc_flag(gRasterizer->GetScreen(SCREEN_ID)->mDX7, 6);
     case O::DebugVideoModeActive: ESDebugOut("!::EESetVideoMode: Requested video mode is already active.\n");
         break;
     case O::DebugVideoModeChanged: ESDebugOut("!::EESetVideoMode: Video mode changed to %ldx%ldx%ld at %ldHz.\n", ((GEVideoMode*)a[0])->mWidth, ((GEVideoMode*)a[0])->mHeight, ((GEVideoMode*)a[0])->mBitCount, ((GEVideoMode*)a[0])->mRefreshRate);
@@ -917,7 +915,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteMouse: delete std::exchange(gMouse, nullptr);
         break;
-    case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)gGameWindow->GetWidth(), (float)gGameWindow->GetHeight()));
+    case O::MouseSetWindowBounds: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
         break;
     case O::MouseSetPositionXY: gMouse->SetPosition(GE2DPoint(f[0], f[1]));
         break;
@@ -988,7 +986,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RunInstanceMutex: return EECreateInstanceMutex();
     // round 12, fork D (gamecpp window_pump.rs)
-    case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? gGameWindow->GetWidth() : gGameWindow->GetHeight();
+    case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? ee_ge_win_size(gGameWindow->mRust, false) : ee_ge_win_size(gGameWindow->mRust, true);
     case O::C12DebugText: ESDebugOut("%s", (const char*)a[0]);
         break;
     case O::C12WonNetCffdd: ((EEWonNet*)p)->FnCFFDD(0);

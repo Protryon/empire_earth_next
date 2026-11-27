@@ -27,6 +27,7 @@
 #include "lle/UIEMouseWheelScroll.h"
 #include "rust/ui/form_state.h"
 #include "rust/ui/managerobj.h"
+#include "rust/render/ge.h"
 
 // (the original's unreferenced key string, kUIFormKey, whose init chain 0x10070706 was its only user, is gone)
 
@@ -191,8 +192,8 @@ EE_UI_CASE(form_table_create_control) { return (intptr_t)theTable->CreateControl
 EE_UI_VOID(form_table_create_event) { theTable->CreateControlEvent(theForm); }
 EE_UI_VOID(form_table_relayout) { theTable->RelayoutControl(reinterpret_cast<UIControl*>(b), theForm->GetManager()); }
 EE_UI_CASE(form_surfaces) { return theForm->GetManager()->GetNumberOfSurfaces(); }
-EE_UI_CASE(form_window_width) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetWidth(); }
-EE_UI_CASE(form_window_height) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetHeight(); }
+EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
+EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_manager_process_events) { theForm->GetManager()->ProcessAllEventsForForm(theForm); }
 EE_UI_VOID(form_manager_add_dirty) { theForm->GetManager()->AddDirtyRectangle(UIFormRect(f), theForm); }
 EE_UI_VOID(form_music_stop) { theForm->GetManager()->StopMusic(); }

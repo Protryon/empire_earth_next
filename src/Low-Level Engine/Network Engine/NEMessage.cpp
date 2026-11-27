@@ -14,6 +14,7 @@
 #include "lle/UWideString.h"
 #include "lle/UReferenceCounter.h"
 #include "lle/NEMessage.h"
+#include "rust/sim/netmsg.h"
 
 static_assert(sizeof(NEMRecordValue) == sizeof(int64_t), "a sender's value is one long long");
 
@@ -38,7 +39,7 @@ void ee_nemcpp_set_type(NEMRecord* inRecord, unsigned char inType) { inRecord->S
 unsigned char** ee_nemcpp_record_slot(NEMRecord* inRecord) { return &inRecord->mRecord; }
 unsigned char* ee_nemcpp_bytes_new(size_t inSize) { return new unsigned char[inSize]; }
 void ee_nemcpp_bytes_delete(unsigned char* inBytes) { delete[] inBytes; }
-void ee_nemcpp_header_slots(NEMRecord* inRecord, EeNetMsgSlot* outSlots) { inRecord->GetHeaderSlots(outSlots); }
+void ee_nemcpp_header_slots(NEMRecord* inRecord, EeNetMsgSlot* outSlots) { ee_netmsg_header_slots(&static_cast<NEMessage*>(inRecord)->mType, outSlots); }
 void ee_nemcpp_string_set(NEMRecord* inRecord, uint32_t inOrdinal, const char* inText) { inRecord->mStrings[inOrdinal] = inText; }
 const char* ee_nemcpp_string_chars(NEMRecord* inRecord, uint32_t inOrdinal) { return inRecord->mStrings[inOrdinal]; }
 const UWideString* ee_nemcpp_string_at(const NEMRecord* inRecord, uint32_t inOrdinal) { return &inRecord->mStrings[inOrdinal]; }

@@ -29,6 +29,7 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEScreensShims.h"
 #include "rust/game/screens.h"
+#include "rust/render/ge.h"
 
 static GEColor kStatusColor1(0.0f, 0.0f, 1.0f);
 static GEColor kStatusColor2(1.0f, 1.0f, 0.0f);
@@ -163,7 +164,7 @@ extern "C" void ee_screenscpp_sb_bitmap_set_texture(int64_t inIcon, uintptr_t in
 extern "C" void ee_screenscpp_sb_bitmap_set_coordinates(int64_t inIcon, float inU0, float inV0, float inU1, float inV1)
 { static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->SetTextureCoordinates(GETextureCoordinate(inU0, inV0), GETextureCoordinate(inU1, inV0), GETextureCoordinate(inU1, inV1), GETextureCoordinate(inU0, inV1)); }
 extern "C" void ee_screenscpp_sb_bitmap_scale(int64_t inIcon, float inX, float inY)
-{ static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->SetXYScale(inX, inY); }
+{ ee_ge_bmp_set_xy_scale(static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->mRust, inX, inY); }
 extern "C" void ee_screenscpp_sb_icons_set_loaded(bool inLoaded) { sIconsLoaded = inLoaded; }
 extern "C" uintptr_t ee_screenscpp_sb_bitmap(int64_t inIcon)
 { return (uintptr_t)static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap); }

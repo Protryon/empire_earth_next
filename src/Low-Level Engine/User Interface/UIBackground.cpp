@@ -24,6 +24,7 @@
 #include "lle/GERhombus.h"
 #include "lle/UIControl.h"
 #include "lle/UITiledBackground.h"
+#include "rust/render/ge.h"
 
 static_assert(sizeof(GETextureDescription) == sizeof(EeUiTextureDescription), "ee_ui bgobj.rs");
 static_assert(sizeof(GERectangle) == sizeof(EeUiRect), "ee_ui bgobj.rs");
@@ -41,7 +42,7 @@ struct UIF8 {
 #define s (m->GetScreen())
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
 EE_UI_VOID(bg_add) { theForm->AddBackground(static_cast<UIBackground*>(r)); }
-EE_UI_CASE(bg_window) { return a ? m->GetRasterizer()->GetWindow(s)->GetHeight() : m->GetRasterizer()->GetWindow(s)->GetWidth(); }
+EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
 EE_UI_CASE(bg_exclusive) { return theForm->GetUseExclusiveCoords(); }
 EE_UI_CASE(bg_form_current) { return theForm == m->GetCurrentForm(); }
 EE_UI_VOID(bg_lock) { a ? theForm->LockDrawBackground() : theForm->UnlockDrawBackground(); }

@@ -186,8 +186,6 @@ public:
     // advanced (TCST, TEST ONLY)
     long GetCost(long inResource, long inUnitClass, float inScale);
     // +0x14 0x1cf882, +0x1c 0x1cfcc9: the unit class and its buttons, and the media its research event uses
-    void LoadMedia(EEPlayer* inPlayer);
-    void UnloadMedia(EEPlayer* inPlayer);
     // +0x18 0x1cfa53 (inUnit: the researching unit): fires its event; 2 when already researched (repeatable kind 3
     // excepted), 9 when not possible; counts down a research delay (TNRS, TEST ONLY)
     long ResearchNode(EEComplexUnit* inUnit) { return this->Walk(EeTechNodeOp::Research, 0, false, inUnit); }
@@ -419,14 +417,10 @@ public:
     void LoadUnitClassButtons(long inUnitClass);            // 0x167c5a (the hurricane's Virtual28)
     void UnloadUnitClassButtons(long inUnitClass);          // 0x16b5f9 (the hurricane's Virtual34)
     void ApplyImprovement(long inUnitType, long inImprovement, bool inFlag);  // 0x16b65a (ret 0xc; arg 3 read as a byte)
-    // 0x1655f6: inUnit's entry in the player's +0x7c0 vector, 0 if none (the teleport sets its +0x14 to 4)
-    // (provisional name)
-    EEWUnitsOffMapInfo* GetOffMapInfo(EEComplexUnit* inUnit);  // (the lists' record of inUnit, 0 none)
     // selection by the EEM* messages (EEMessage.cpp Executes; provisional names)
     void IncrementEpic() { this->mTechnologies->Walk(EeTechTreeOp::AdvanceEpoch); }
     void UnselectAllUnits();
     EEPPatrolGroup* GetPatrolGroup(unsigned long inID);   // 0x16519e (mPatrolGroups's group with that id; EEUGPatrol::RepairPointers)
-    void AddPatrolGroup(EEPPatrolGroup* inGroup);   // 0x16279f: referenced, pushed into mPatrolGroups (provisional name)
     long CountQueuedImprovements(unsigned long inUnitType, long inArg) const;  // 0x164f4a (EEMRemoveImprovement; const: the const vector reads and the dead const-operator[] lea; provisional name)
     void RemoveQueuedImprovement(long inUnitType, long inImprovement, bool inFlag);  // 0x16870e (EEMRemoveImprovement)
     void SetHackUnitClass(long inUnitClass) { this->mHackUnitClass = inUnitClass; }  // 0x16ae52 (EEMLoadUnitData; provisional name)
@@ -445,13 +439,6 @@ public:
     unsigned long GetTeamIndex();           // 0x165561 (the index of the team holding this player, 0 if none; provisional name)
     // +0x3c 0x16a4b5 (ret 0x10): one unit's type, whether it is a unit (not 0xdf) and complex, then its Save
     virtual long SaveUnit(RTSUnit* inUnit, unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    void EraseQueuedImprovements(unsigned long inUnitType);  // 0x163f36 (mQueuedImprovements's entry erased; 0x12ba6d)
-    void MoveQueuedImprovements(unsigned long inFrom, unsigned long inTo);  // 0x16419b (mQueuedImprovements's entry moved)
-    // inline (out-of-line COMDATs after their first users in EEUICPortrait.cpp: 0x258cb8 / 0x2594e8): the improvement
-    // being researched for inUnitType (0x10: none) and its progress (0.0 when absent; read as a float by 0x2594e8:
-    // mQueuedImprovements's first is really a float) (provisional names)
-    long GetResearchedImprovement(unsigned long inUnitType);
-    float GetImprovementProgress(unsigned long inUnitType);
     void RestartTowns();                    // 0x1680e4 (each town's UpdateNearWater; EEWorld::StartGame)
     void AssignHerds();                     // 0x164453 (player 0, after RegisterHerds; provisional name)
     void AssignTowns();                     // 0x16451a (the other players, after RegisterTowns; provisional name)
@@ -477,18 +464,15 @@ public:
     void AddSightSharer(EEPlayer* inPlayer);  // 0x1627b9 (pushes inPlayer into mSightSharers between two walks of the units)
     void RemoveSightSharer(EEPlayer* inPlayer);  // 0x1684ab (the mirror: inPlayer out of mSightSharers; RemoveWonderPower, 0x16ab41)
     void AddOffMapUnit(RTSUnit* inUnit);    // 0x162dab (a new EEWUnitsOffMapInfo for inUnit into mUnitsOffMap)
-    void AddStrandedUnit(EEUnit* inUnit);   // 0x163043 (into mStrandedUnits once, referenced)
     void AddConstructionSite(EEComplexUnit* inUnit);
     void AddSharedSight(EETile* inTile, long inX, long inY);  // 0x168120 (AddOwnSight, then the allies sharing the line of sight)
     void AddOwnSight(EETile* inTile, long inX, long inY);  // 0x16820e (counts this player in at the tile)
     void AddOwnSightAt(const EETileLocation& inLocation);
-    void RemoveOffMapUnit(RTSUnit* inUnit);  // 0x168e30 (its EEWUnitsOffMapInfo out of mUnitsOffMap, deleted)
     void SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap);  // 0x16ab41 (the diplomatic stance towards inOther; EEWorld::SetDiplomaticStance; provisional name)
     void RefreshTerrainVisibility();        // 0x16aec0 (EEWorld::RestartUnits on player 0; provisional name)
     void SetCivilizationPoints(long inEpoch) { this->mCivilization.SetPointsAndMax(inEpoch); }  // 0x16ab2f (mCivilization.SetEpoch)
     void SetEpoch(long inEpoch) { this->mTechnologies->SetEpoch(inEpoch); }            // 0x16addc (the tech tree's SetEpoch)
     void SetSharedLOS(bool inFlag, EEMap* inArg); // 0x16ae5f (ret 8; sets mSharedLOS around the units' slots +0x24/+0x0c)
-    bool HasLoadedUnitID(unsigned long inUnitID);   // 0x16bbf8 (mLoadedUnitIDs has it)
     void NoticeForeignUnit(EEUnit* inUnit);  // 0x16442b (mCombatState = 1 for a unit of a player other than 0)
     long GetCitizenPassability();           // 0x1650a3 (flags 1/2/4/8 from unit class 0x20's upgrade +0x160)
     EEAIArea* GetNearestArea(const EETileCoordinate& inTile, bool inSameContinent);  // 0x164781 (ret 8; EECPResourceManager::FindResourceTarget takes its slot +0x18) (provisional name)
@@ -497,7 +481,6 @@ public:
     // 0x164fac: whether the improvement is at its maximum level (the class's mImprovements->mMaxLevel against
     // GetImprovementLevel; EEUIBUpgrade; provisional name)
     bool IsImprovementMaxed(unsigned long inUnitType, long inImprovement);
-    void AddLoadedMedia(EEMedia* inMedia);  // 0x162740 (pushes into mLoadedMedia unless 0; provisional name)
     long GetWonderTime(long inIndex) const;  // 0x165644 (mWonders's unit inIndex's mCloaked; provisional name)
     unsigned long GetNumWonderUnits() const;   // 0x16565f: mWonders->GetSize() (provisional name)
     // per unit class (mUnitClassUpgrades[inUnitClass] when inUnitClass < EEUnitClassCount(); provisional names)
@@ -557,10 +540,6 @@ public:
     // pushes itself) are a Rust object (ee_units group_obj.rs EeUnitsPlayerGroups; made by the constructors, freed by
     // the destructor); the C++ reads them through these
     EeUnitsPlayerGroups* mGroupLists;
-    unsigned long GetNumRunningGroups();
-    EEGroup* GetRunningGroup(unsigned long inIndex);
-    unsigned long GetNumPendingGroups();
-    void AddPendingGroup(EEGroup* inGroup);
     std::vector<EEUnitClassUpgrade*> mUnitClassUpgrades; // +0x884 (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders
                                             // 0x163db9.. index it
     EEPPlayerEventList mEvents;             // +0x918 (RTTI EEPPlayerEventList, ctor 0x16e5b9; provisional name)

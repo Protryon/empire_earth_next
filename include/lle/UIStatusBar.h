@@ -26,11 +26,11 @@ public:
     GEText* GetGEText() { return reinterpret_cast<GEText*>(this->Call(EeUiStatusBarCall::Text)); }
     virtual bool GetTabable() const { return false; }
     void SetCurrentRangeValue(long inValue) { this->Call(EeUiStatusBarCall::SetCurrentRangeValue, inValue); }
-    void SetFocusedTextColor(const GEColor& inColor) { this->CallF(EeUiStatusBarCall::SetFocusedTextColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue()); }
-    virtual void SetLocation(const GE2DPoint& inLocation) { this->CallF(EeUiStatusBarCall::SetLocation, inLocation.GetX(), inLocation.GetY()); }
+    void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
+    virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetLocation, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f)); }
     void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiStatusBarCall::SetRange, inMin, inMax); }
-    void SetStatusBarOpacity(float inOpacity) { this->CallF(EeUiStatusBarCall::SetStatusBarOpacity, inOpacity); }
-    void SetStatusBarColor(const GEColor& inColor) { this->CallF(EeUiStatusBarCall::SetStatusBarColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue()); }
+    void SetStatusBarOpacity(float inOpacity) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarOpacity, 0, 0, UIF4(inOpacity, 0.0f, 0.0f)); }
+    void SetStatusBarColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
     void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiStatusBarCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
     virtual long UpdateKeyboard() { return kErrorOK; }
     virtual long MouseLButtonDown() { return kErrorOK; }
@@ -44,7 +44,6 @@ public:
     GERhombus mStatusRhombus;               // the bar
     GERhombus mCopiedStatusRhombus;         // the bar as of the last CopyData (inset by the border)
     intptr_t Call(EeUiStatusBarCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_status_bar_call(this->mRust, c, a, b, f); }
-    intptr_t CallF(EeUiStatusBarCall c, float f0, float f1 = 0.0f, float f2 = 0.0f) const { return ee_ui_status_bar_call(this->mRust, c, 0, 0, UIF4(f0, f1, f2)); }
     EeUiStatusBar* mRust;                   // the state (statusobj.rs)
 };
 

@@ -63,6 +63,7 @@
 #include "rust/game/screens.h"
 #include "rust/game/rts.h"
 #include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -307,7 +308,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
     case O::DcApplyImprovement: B_PL->ApplyImprovement((long)a[0], (unsigned long)a[1], false);
         break;
-    case O::DcEraseQueued: B_PL->EraseQueuedImprovements((long)a[0]);
+    case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)((long)a[0]), 0);
         break;
     case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
         break;
@@ -320,7 +321,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the app profile's cheat sweep (TEST ONLY)
     case O::DcParse: gCheatCodes->ParseCheatCode(UWideString((const char*)a[0]), *(long*)a[1], *(long*)a[2]);
         break;
-    case O::DcApply: gCheatCodes->ApplyCheatCode((long)a[0], (long)a[1], (long)a[2]);
+    case O::DcApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)a[1], (long)a[2]);
         break;
     case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
     case O::DvPurchased: return P64(&B_CV->mPurchasedUpgrades);

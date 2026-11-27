@@ -52,6 +52,7 @@ static GEColor sFlareColor(1.0f, 0.0f, 0.0f);
 // ---- the one-statement shims of ee_screens mini_map_calls.rs (UI lane round 8): each one call, no logic
 #include "ee/EEScreensShims.h"
 #include "rust/game/gamecpp.h"
+#include "rust/render/ge.h"
 #define MM(x) reinterpret_cast<EEUIMiniMap*>(x)
 static GEBitmap** const kMMBitmaps[3] = {&EEScratch<GEBitmap*>(kScratchMapBitmap), &EEScratch<GEBitmap*>(kScratchWorldBitmap), &EEScratch<GEBitmap*>(kScratchFlareBitmap)};
 static const GEColor* const kMMFlareColors[2] = {&sFlareColor, &EEScratch<GEColor>(kScratchFlareBlinkColor)};
@@ -88,8 +89,8 @@ extern "C" bool ee_screenscpp_mm_flare_on() { return gMiniMap->mB12185; }
 extern "C" void ee_screenscpp_mm_update_world_texture() { ee_gamecpp_minimap_update_world_texture(gMiniMap); }
 extern "C" float ee_screenscpp_mm_corner_x(uint32_t inCorner) { return (gMiniMap->*kMMCorners[inCorner]).GetX(); }
 extern "C" float ee_screenscpp_mm_corner_y(uint32_t inCorner) { return (gMiniMap->*kMMCorners[inCorner]).GetY(); }
-extern "C" uint32_t ee_screenscpp_mm_window_width() { return (uint32_t)gGameWindow->GetWidth(); }
-extern "C" uint32_t ee_screenscpp_mm_window_height() { return (uint32_t)gGameWindow->GetHeight(); }
+extern "C" uint32_t ee_screenscpp_mm_window_width() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, false); }
+extern "C" uint32_t ee_screenscpp_mm_window_height() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, true); }
 extern "C" float ee_screenscpp_mm_flare_point_x() { return gMiniMap->mU1216C.GetX(); }
 extern "C" float ee_screenscpp_mm_flare_point_y() { return gMiniMap->mU1216C.GetY(); }
 extern "C" float ee_screenscpp_mm_map_to_pixel(uint32_t inRow, uint32_t inColumn)
@@ -108,7 +109,7 @@ extern "C" bool ee_screenscpp_mm_free_camera() { return gFreeCamera; }
 extern "C" void ee_screenscpp_mm_bitmap_at_origin(uint32_t inBitmap, uintptr_t inMap)
 { (*kMMBitmaps[inBitmap])->SetLocation(MM(inMap)->mOrigin); }
 extern "C" void ee_screenscpp_mm_bitmap_scale(uint32_t inBitmap, float inX, float inY)
-{ (*kMMBitmaps[inBitmap])->SetXYScale(inX, inY); }
+{ ee_ge_bmp_set_xy_scale((*kMMBitmaps[inBitmap])->mRust, inX, inY); }
 extern "C" void ee_screenscpp_mm_flare_color(bool inBlink) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetColor(*kMMFlareColors[inBlink]); }
 extern "C" void ee_screenscpp_mm_redraw_all() { gUIManager->RedrawAll(); }
 extern "C" void ee_screenscpp_mm_flare_at(float inX, float inY) { EEScratch<GEBitmap*>(kScratchFlareBitmap)->SetLocation(GE2DPoint(inX, inY)); }

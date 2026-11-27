@@ -20,6 +20,7 @@
 #include "ee/EEMouse.h"
 #include "ee/EEGraphics.h"
 #include "rust/game/rts.h"
+#include "rust/render/dx7.h"
 // the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
 // them, so the port has neither
 
@@ -28,7 +29,7 @@
 EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
                        long inThreadPriority)
     : RTSGraphics(inRasterizer, inScreen, inMouse, inUIManager,
-                  inRasterizer->GetScreen(inScreen)->GetIsFullScreen(), inThreadPriority)
+                  ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority)
 {
     ee_gamecpp_gfx_construct(this);
 }
@@ -126,7 +127,7 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::RtWorldLine: *(GE3DLine*)a[0] = gWorld.mLine;
         break;
-    case O::RtCopyTo: gRasterizer->GetRenderTarget((unsigned long)a[0])->CopyTo(CAPTURE->mSurface, *(GERectangle*)a[1], *(GERectangle*)a[2], false);
+    case O::RtCopyTo: (long)ee_dx7sf_copy_to(gRasterizer->GetRenderTarget((unsigned long)a[0])->mDX7, CAPTURE->mSurface, reinterpret_cast<const float*>((GERectangle*)a[1]), reinterpret_cast<const float*>((GERectangle*)a[2]), false);
         break;
     default: return EECore9OpA(inOp, p, a, f);
     }

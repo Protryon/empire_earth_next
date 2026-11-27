@@ -35,14 +35,11 @@ public:
     GETextureManager(FSPath* inTexturePath) { this->mRust = ee_ge_texman_new(&GETextureManager::Host, this, inTexturePath); }
     // removes every unreferenced texture, releases the path and the lock
     ~GETextureManager() { ee_ge_texman_free(this->mRust); }
-    // Prints every loaded texture file and its reference count to a dump file
-    void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_ge_texman_dump(this->mRust, &inFile); }
     // the sum of the cached textures' GetAllocatedSize()
     unsigned long GetMemoryFootprint() { return ee_ge_texman_footprint(this->mRust); }
     unsigned long GetTextureCount() { return ee_ge_texman_count(this->mRust); }
     // port: the cache's textures in name order (the store gate)
     GETexture* GetTextureAt(unsigned long inIndex) { return (GETexture*)ee_ge_texman_at(this->mRust, inIndex); }
-    FSPath* GetTexturePath() { return (FSPath*)ee_ge_texman_path(this->mRust); }
     GETexture* LoadTexture(const UString& inName, const GETextureDescription& inDescription)
     {
         return (GETexture*)ee_ge_texman_load(this->mRust, inName, (const EeGeTextureDescription*)&inDescription);
@@ -56,20 +53,12 @@ public:
         { return ee_ge_texman_reload(this->mRust, inName, (const EeGeTextureDescription*)&inDescription); }
     // Removes and releases every texture nobody else references; returns 5 if any are still in use
     long RemoveAllTextures() { return ee_ge_texman_remove_all(this->mRust); }
-    // Removes and releases one texture if nobody else references it; 5 if still in use, 3 if not managed here
-    long RemoveTexture(GETexture* inTexture) { return ee_ge_texman_remove(this->mRust, inTexture); }
     void SetScreen(GEScreen* inScreen) { ee_ge_texman_set_screen(this->mRust, inScreen); }
-    // Replaces the texture search path, moving the reference
-    void SetTexturePath(FSPath* inTexturePath) { ee_ge_texman_set_path(this->mRust, inTexturePath); }
-    // Sets the MIP filter mode of every cached texture that uses MIP filtering
-    void UpdateMIPFilterMode(unsigned long inMode) { ee_ge_texman_update_mip_filter(this->mRust, inMode); }
     // the pack's name of a "textures\..." file ("textures\x" -> "textures-4x\x"; false for a name outside
     // "textures\" or with no pack directory, for a picture read as data and while the pack is off), and the logical
     // shift and extra MIP drop of its files: for pictures loaded around the texture manager (RTSMouse's pointers)
     static bool GetTexturePackName(const UString& inName, UString& outName) { return ee_ge_texpack_name(inName, &outName); }
     static long GetTexturePackLogicalShift() { return ee_ge_texpack_logical_shift(); }
-    // Marks the texture as promoted; always succeeds
-    long PromoteTexture(GETexture* inTexture) { return ee_ge_texman_promote(this->mRust, inTexture); }
     // the calls the Rust object makes on other objects (GETexture.cpp)
     static intptr_t Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 

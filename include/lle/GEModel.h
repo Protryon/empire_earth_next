@@ -52,25 +52,15 @@ public:
     const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return this->GetFrameTagPoints()[inFrame][inIndex]; }
     unsigned long GetTagPointCount() const { return this->Val(EeGeModVal::TagPointCount); }
     GE3DPoint* GetTagPointList() const { return (GE3DPoint*)this->Ptr(EeGeModPtr::TagPoints); }
-    void SetClipToPlane(unsigned long inPlane, bool inClip) { ee_ge_mod_set_clip(this->mRust, inPlane, inClip); }
     void SetGraphicsPostModelTransform(const GETransformation& inTransform)
         { ee_ge_mod_set_transform(this->mRust, EeGeModXf::Post, 0, (const EeGeTransformation*)&inTransform); }
-    void SetGraphicsScale(float inScale) { ee_ge_mod_set_graphics_scale(this->mRust, inScale); }
 
     // vtable 0x10097adc: slot 0 the deleting dtor, slot 1 Load (0x1001c3b4, 'GEModel Load.cpp': the .cem reader,
     // retired under D9; GEModelManager::LoadModel stores a glTF's model with ee_ge_mod_store_loaded)
-    void ComputeBoundingVolumes() { ee_ge_mod_compute_bounding_volumes(this->mRust); }
-    // (ComputeLODReduction 0x1001ce5b, 'GEModel LOD.cpp', and the vertex cache optimiser of 'GEModel Caching.cpp'
-    // (ComputeOptimalDataOrdering 0x10017523, ComputeVertexCacheEfficiency 0x10017580,
-    // ComputeMemoryLocalityEfficiency 0x100173ba) had no caller in the game, the tools or the data path: deleted)
-    void ComputeModelNormals() { ee_ge_mod_compute_normals(this->mRust); }
     // Hides UReferenceCounter::Dereference: GEPhysicalModel calls this one, GEModelManager calls the base explicitly
     // (0x10004370) when it drops its own reference.
     // Releases a reference; when only the manager's (and one caller's) reference is left, removes it from the manager
     void Dereference() { ee_ge_mod_dereference(this->mRust); }
-    void PrepareTransforms() { ee_ge_mod_prepare_transforms(this->mRust); }
-    // (Save 0x1001e4e8 and SaveData 0x1001eb5a wrote .cem files: retired under D9)
-    void SetGraphicsCurrentFrame(unsigned long inFrame) { ee_ge_mod_set_current_frame(this->mRust, inFrame); }
     void SetTexture(GETexture* inTexture, unsigned long inIndex) { ee_ge_mod_set_texture(this->mRust, inTexture, inIndex); }
     unsigned long SizeOf() { return ee_ge_mod_size_of(this->mRust); }
     bool Verify() const { return ee_ge_mod_verify(this->mRust); }
@@ -82,9 +72,6 @@ public:
         { this->mRust = ee_ge_mod_new_with_counts(&GEModel::Host, this, inArgs.counts, &inName, inArgs.flags, inManager); }
     // frees the vertex, polygon and tag point arrays (shared frames once), releases the materials and sub-models
     virtual ~GEModel() { ee_ge_mod_destroy(this->mRust); }
-    // (SetParentModel, RemoveModelScale 0x1001fc00, ComputeBoundingBoxes 0x1001f544 and AllocateInternalData
-    // 0x1001f080 are the Rust object's)
-    void SetSubModel(GEModel* inModel, unsigned long inIndex) { ee_ge_mod_set_sub_model(this->mRust, inModel, inIndex); }
     // what the friends read (the store gate's digest), as accessors
     unsigned long GetVertexCount() const { return this->Val(EeGeModVal::VertexCount); }
     unsigned long GetSharedFrameCount() const { return this->Val(EeGeModVal::SharedFrameCount); }

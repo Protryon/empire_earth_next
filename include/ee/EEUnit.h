@@ -354,9 +354,6 @@ public:
     bool GetEffect(long inKind, EEGraphicEffect*& outEffect);
     // the volcano moving a unit off its tiles (provisional names; types inferred)
     long NextWaypoint();   // 0x1fbdd1 (0: the unit has more waypoints to try)
-    long GetPathStart(GE3DPoint& outLocation, float& outLength);
-    // 0x1fa229 (EEUCSpaceBuilding::HasArrived: where the unit is going; 7 when it has no path: long) (provisional name)
-    long GetNextWaypointPoint(GE3DPoint& outLocation);
     // 0x1f9c9b (ret 0x20): up to inTries points around inTarget away from this unit until inScreen accepts one
     // (EECPAttackSubGroupUnit::Flee's flee) (provisional name)
     bool IsOnOtherContinentThan(EEComplexUnit* inUnit);
@@ -379,7 +376,6 @@ public:
     bool CanDelete();                       // 0x1f9e2d (EEMKillUnit: the unit may be deleted; provisional name)
     // EEUGAttackGround.cpp's callees (provisional names; types inferred)
     bool CanReachTile(long inX, long inY);  // 0x1ff18a (can the unit act on that tile)
-    void SetAnimation(long inPart, long inFrame, bool inIsAnimationPaused);
     // inline setters (`if (m != v) m = v`; EEUGAttackGround::Step)
     void SetCurrentPhysicsAction(unsigned long inValue) { if (this->mCurrentPhysicsAction != inValue) this->mCurrentPhysicsAction = inValue; }
     void SetRottingAwayTime(long inValue) { if (this->mRottingAwayTime != inValue) this->mRottingAwayTime = inValue; }
@@ -656,7 +652,6 @@ public:
     void LoadClassMedia();  // 0x2354ae (EEPlayer::LoadAllClassMedia, per class with loaded media; provisional name)
     void UnloadClassMedia();  // 0x2382fd (EEPlayer::UnloadAllClassMedia, per mSoundLoadedClasses class; provisional name)
     virtual ~EEUnitClass();  // +0x00 0x2305ee (dereferences the effects and classes)
-    void GroundLocation(GE3DPoint& ioLocation);  // +0x04 (the time warp's return, flag 4)
     // +0x08 (base 0x2907a3: empty): the tile under inLocation along the camera line (EEUCNavalCitizen 0x218490)
     void LocationToTile(const GE3DPoint& inLocation, long& outX, long& outY);
     void CargoRemoved(EEComplexUnit* inUnit, EEComplexUnit* inCargo);  // +0x14 (EEUCFortress 0x2101da: ret 8, the cargo)

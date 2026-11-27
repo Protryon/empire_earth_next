@@ -52,7 +52,6 @@ public:
     // +0x10 (0xadceb: mCost)
     virtual long GetCost() { return this->mCost; }
     // +0x14: what the class is cast at (EE_CALAMITY_TARGET_*: 1 nothing, 2 a location, 3 a unit; its base's)
-    long GetTargetKind() { return (long)ee_calamity_class_target_kind((int32_t)this->mClassEnum); }
     // +0x18: a unit class's (0xb712a): the id of the unit under the mouse, -1 if none; -1 for the others (0xadcef)
     virtual long GetDefaultTarget(GE3DPoint&, unsigned long, unsigned long, bool) { return ee_gamecpp_calamity_class_default_target(this); }
     // +0x1c (0xadcf5: mUnitSet)

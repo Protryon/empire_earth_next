@@ -28,14 +28,9 @@ public:
     GESurface(GXSurface* inSurface, const GESurfaceDescription& inDescription, GEScreen* inParentScreen);
     operator GXSurface*() { return static_cast<GXSurface*>(ee_dx7sf_gx(this->mDX7)); }
 
-    long AttachSurface(GESurface* inSurface) { return ee_dx7sf_attach(this->mDX7, inSurface); }
     long Clear(GEColor& inColor, float inAlpha) { return ee_dx7sf_clear(this->mDX7, NULL, reinterpret_cast<const float*>(&inColor), inAlpha); }
     long Clear(GERectangle& inRectangle, GEColor& inColor, float inAlpha)
         { return ee_dx7sf_clear(this->mDX7, reinterpret_cast<const float*>(&inRectangle), reinterpret_cast<const float*>(&inColor), inAlpha); }
-    long CopyTo(GESurface* inTarget, GERectangle& inSource, GERectangle& inDestination, bool inTransparent)
-        { return ee_dx7sf_copy_to(this->mDX7, inTarget, reinterpret_cast<const float*>(&inSource), reinterpret_cast<const float*>(&inDestination), inTransparent); }
-    long CopyWithFilter(GESurface* inTarget, GERectangle& inSource, GERectangle& inDestination)
-        { return ee_dx7sf_copy_with_filter(this->mDX7, inTarget, reinterpret_cast<const float*>(&inSource), reinterpret_cast<const float*>(&inDestination)); }
     long Flip(bool inWait) { return ee_dx7sf_flip(this->mDX7, inWait); }
     unsigned long GetAllocatedSize() { return ee_dx7sf_allocated_size(this->mDX7); }
     GESurface* GetAttachedSurface(unsigned long inIndex) { return static_cast<GESurface*>(ee_dx7sf_attached(this->mDX7, inIndex)); }
@@ -52,13 +47,6 @@ public:
     const GESurfaceDescription& GetSurfaceDescription() const { return *reinterpret_cast<const GESurfaceDescription*>(ee_dx7sf_description(this->mDX7)); }
     unsigned long GetType() const { return this->GetSurfaceDescription().mType; }
     unsigned long GetWidth() const { return ee_dx7sf_logical_size(this->mDX7, this->mLogicalWidth, this->mLogicalShift, false); }
-    long Lock() { return ee_dx7sf_lock(this->mDX7); }
-    void SetTransparencyColor(GEColor& inColor) { ee_dx7sf_set_transparency_color(this->mDX7, reinterpret_cast<const float*>(&inColor)); }
-    long TextUnlock() { return ee_dx7sf_text_lock(this->mDX7, false); }
-    long Unlock() { return ee_dx7sf_unlock(this->mDX7); }
-    // port: the pixels the GPU copy of a scaled back buffer holds per logical pixel (the render scale: the GX
-    // renderer draws the game's logical pixels into a larger texture); 1 for every other surface
-    float GetRenderScale() const { return ee_dx7sf_render_scale(this->mDX7); }
 
     // Image files (inType: GEImageFileType): Rust (ee_openformats surface_file.rs), GETexture.cpp forwards
     long Load(FSFileSpec& inFile, unsigned char inType);

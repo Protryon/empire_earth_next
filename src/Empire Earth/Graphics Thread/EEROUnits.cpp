@@ -31,6 +31,7 @@
 #include "ee/EEROTerrain.h"
 #include "ee/EEROUserInterface.h"
 #include <utility>
+#include "rust/render/ge.h"
 
 extern bool& gInterpolateFrames;             // 0x5308cf (the frames are interpolated; provisional name)
 extern long& gModelDetail;                   // 0x530898 (0: full opacity, 1: half, else opaque; provisional name)
@@ -83,8 +84,8 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RuCollisionSpheres: return gWorld.mShowCollisionSpheres;
     case O::RuInterpolateFrames: return gInterpolateFrames;
     case O::RuModelDetail: return gModelDetail;
-    case O::RuWindowWidth: return gGameWindow->GetWidth();
-    case O::RuWindowHeight: return gGameWindow->GetHeight();
+    case O::RuWindowWidth: return ee_ge_win_size(gGameWindow->mRust, false);
+    case O::RuWindowHeight: return ee_ge_win_size(gGameWindow->mRust, true);
     case O::RuBarNew: sBars[a[0]] = new GERhombus;
         break;
     case O::RuBarPresent: return sBars[a[0]] != NULL;

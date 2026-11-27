@@ -49,6 +49,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ee/EETerrainColorTable.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 
 // The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)
 // against their sources' static_asserts)
@@ -146,7 +148,7 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DtTexDereference: ((GETexture*)p)->Dereference();
         break;
-    case O::DtMeshTextureSet: return P64(((GETerrainMesh*)p)->GetRegisteredTextureSet((unsigned long)a[0]));
+    case O::DtMeshTextureSet: return P64((GETextureSet*)ee_ge_tm_texture_set(static_cast<const GETerrainMesh*>(((GETerrainMesh*)p))->mRust, (unsigned long)a[0]));
     case O::DtSetTexture: ((GETextureSet*)p)->SetTexture((unsigned long)a[0], (unsigned long)a[1], (GETexture*)a[2]);
         break;
     case O::DtClassButton: return P64(((EEUnitClass*)p)->mButton);
@@ -199,7 +201,7 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DbtBitmapCoordinates: BMP->SetTextureCoordinates(GETextureCoordinate(f[0], f[1]), GETextureCoordinate(f[2], f[1]), GETextureCoordinate(f[0], f[3]), GETextureCoordinate(f[2], f[3]));
         break;
-    case O::DbtBitmapScale: BMP->SetXYScale(f[0], f[1]);
+    case O::DbtBitmapScale: ee_ge_bmp_set_xy_scale(BMP->mRust, f[0], f[1]);
         break;
     case O::DbtHotKey: return P64(UIHotKey::GetHotKey((unsigned long)a[0]));
     // (EECore10OpB4) the animals' C++ calls and members (gamecpp db_media.rs; p the animal or the medium): one statement each
@@ -234,11 +236,11 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DcCreateSurface: return gRasterizer->GetScreen(gScreenIndex)->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
     case O::DcVerify: ESVERIFY_AT(a[0] != 0, a[1]);
         break;
-    case O::DcFindFile: return gTextureManager->GetTexturePath()->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::DcFindFile: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::DcSurfaceLoad: return SURF->Load(*(FSFileSpec*)a[0], kImageFilePNG);
-    case O::DcLock: SURF->Lock();
+    case O::DcLock: (long)ee_dx7sf_lock(SURF->mDX7);
         break;
-    case O::DcUnlock: SURF->Unlock();
+    case O::DcUnlock: (long)ee_dx7sf_unlock(SURF->mDX7);
         break;
     case O::DcDereference: SURF->Dereference();
         break;

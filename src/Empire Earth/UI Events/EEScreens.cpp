@@ -114,6 +114,7 @@ extern float gCameraMaxZoom;   // port: EECameraControl.cpp (the farther zoom-ou
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
+#include "rust/render/ge.h"
 
 // 0x562fd8 (EEUserInterface.cpp keeps the WON password in it): stored in EEGlobals.cpp (ee/EEGlobalStorage.h),
 // constructed here, where its definition was
@@ -794,7 +795,7 @@ extern "C" void ee_screenscpp_texture_mag_filter(uintptr_t inTexture, uint32_t i
 extern "C" void ee_screenscpp_texture_mip_point(uintptr_t inTexture)
 { reinterpret_cast<GETexture*>(inTexture)->SetStageMipFilterMode(kMipFilterPoint, -1); }
 extern "C" void ee_screenscpp_texture_mip_bias(uintptr_t inTexture, float inBias)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageMipMapBias(inBias, -1); }
+{ ee_ge_tex_set_stage_bias(reinterpret_cast<GETexture*>(inTexture)->mRust, inBias); }
 extern "C" void ee_screenscpp_texture_clamp(uintptr_t inTexture)
 { reinterpret_cast<GETexture*>(inTexture)->SetStageTextureAddressingMode(kAddressingClamp, -1); }
 extern "C" uintptr_t ee_screenscpp_bitmap_new() { return (uintptr_t)new GEBitmap; }
@@ -1117,9 +1118,9 @@ extern "C" uint32_t ee_screenscpp_pgs_level(uint32_t inIndex)
 extern "C" void ee_screenscpp_pgs_graph_add_series(uintptr_t inForm, uintptr_t inPairs, uint32_t inCount, uint32_t inSeries, uint32_t inRecord)
 { static_cast<UIGraph*>(F(inForm)->GetControl(kPostGameLineGraph))->AddGraphSeries(reinterpret_cast<long*>(inPairs), inCount, inSeries, GEColor(ee_screenscpp_pr_red(inRecord), ee_screenscpp_pr_green(inRecord), ee_screenscpp_pr_blue(inRecord))); }
 extern "C" uint32_t ee_screenscpp_pgs_window_width(uintptr_t inForm)
-{ return (uint32_t)F(inForm)->GetManager()->GetRasterizer()->GetWindow(F(inForm)->GetManager()->GetScreen())->GetWidth(); }
+{ return (uint32_t)ee_ge_win_size(F(inForm)->GetManager()->GetRasterizer()->GetWindow(F(inForm)->GetManager()->GetScreen())->mRust, false); }
 extern "C" uint32_t ee_screenscpp_pgs_window_height(uintptr_t inForm)
-{ return (uint32_t)F(inForm)->GetManager()->GetRasterizer()->GetWindow(F(inForm)->GetManager()->GetScreen())->GetHeight(); }
+{ return (uint32_t)ee_ge_win_size(F(inForm)->GetManager()->GetRasterizer()->GetWindow(F(inForm)->GetManager()->GetScreen())->mRust, true); }
 
 // ---- the original dispatcher chain's cases (screens_calls.rs; each one statement)
 #define MGF(inForm) static_cast<EEUIFMainGame*>(F(inForm))
@@ -1359,7 +1360,7 @@ extern "C" void ee_screenscpp_tt_cs_progress_new() { EEScratch<EECampaignProgres
 // the campaign progress of the user "default" (0x5d2ae0 gCampaignDefaultUser)
 extern "C" int64_t ee_screenscpp_tt_cs_progress_load()
 { return (int64_t)EEScratch<EECampaignProgress*>(kScratchTextProgress)->Load(UWideString("default"), EECampaignFormManager::Get()->mCampaignName, EECampaignFormManager::Get()->GetChecksum(), false); }
-extern "C" void ee_screenscpp_tt_cs_progress_completed() { EEScratch<EECampaignProgress*>(kScratchTextProgress)->GetCompletedScenarios(EEScratch<std::vector<UWideString>>(kScratchTextList)); }
+extern "C" void ee_screenscpp_tt_cs_progress_completed() { ee_campaign_progress_completed(EEScratch<EECampaignProgress*>(kScratchTextProgress)->mRust, &(EEScratch<std::vector<UWideString>>(kScratchTextList))); }
 extern "C" void ee_screenscpp_tt_cs_progress_delete() { delete EEScratch<EECampaignProgress*>(kScratchTextProgress); }
 extern "C" void ee_screenscpp_tt_cs_progress_format()
 { gResource->GetString(IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED, EEScratch<UWideString>(kScratchTextFormat)); }
@@ -1375,7 +1376,7 @@ extern "C" void ee_screenscpp_tt_engine_ai_name(uintptr_t inAi, void* inOut)
 
 // ---- the original ee_screenscpp_call's own cases (screens_calls.rs root; each one statement)
 extern "C" void ee_screenscpp_rc_resize_menu()
-{ gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false); }
+{ gUserInterface->ResizeGameScreen(ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight), EEMenuHeight(), true, false); }
 extern "C" void ee_screenscpp_rc_srand_time() { srand(TMGetTime()); }
 extern "C" uint32_t ee_screenscpp_rc_rand() { return (uint32_t)rand(); }
 extern "C" void ee_screenscpp_rc_ui_music_volume(float inVolume) { gUIManager->SetMusicVolume(inVolume); }
@@ -1383,7 +1384,7 @@ extern "C" void ee_screenscpp_rc_music_start() { gMusicManager->Start(); }
 extern "C" void ee_screenscpp_rc_music_stop() { gMusicManager->Stop(); }
 extern "C" void ee_screenscpp_rc_mouse_sensitivity(float inValue) { gMouse->SetSensitivity(inValue); }
 extern "C" void ee_screenscpp_rc_apply_port() { EEApplyPortSettings(gGamePreferences.GetSettings()); }
-extern "C" void ee_screenscpp_rc_mip_filter(uint32_t inMode) { gTextureManager->UpdateMIPFilterMode(inMode); }
+extern "C" void ee_screenscpp_rc_mip_filter(uint32_t inMode) { ee_ge_texman_update_mip_filter(gTextureManager->mRust, (unsigned long)(inMode)); }
 extern "C" void ee_screenscpp_rc_texture_resolution(int32_t inValue) { ee_gamecpp_prefs_texture_resolution((long)(inValue)); }
 extern "C" void ee_screenscpp_rc_ambient(bool inEnabled) { gAmbientSoundManager.SetEnabled(inEnabled); }
 extern "C" uint32_t ee_screenscpp_rc_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }

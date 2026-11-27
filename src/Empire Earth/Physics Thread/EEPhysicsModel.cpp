@@ -162,7 +162,7 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
 
 extern "C" void ee_units_pm_host_path_start(uint64_t inObject, float* outPoint, float* outLength)
 {
-    PMUnit(inObject)->GetPathStart(*reinterpret_cast<GE3DPoint*>(outPoint), *outLength);
+    (long)ee_units_waypoints_start(PMUnit(inObject)->mWaypoints.mList, &(*reinterpret_cast<GE3DPoint*>(outPoint)).mX, &(*outLength));
 }
 
 
@@ -197,7 +197,7 @@ extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float 
 
 extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, int32_t inB, uint8_t inPaused)
 {
-    PMUnit(inObject)->SetAnimation(inA, inB, inPaused != 0);
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, PMUnit(inObject), (long)(inA), (long)(inB), inPaused != 0);
 }
 
 extern "C" void ee_units_pm_host_set_blocking_unit(uint64_t inObject, uint64_t inBlocker)
@@ -381,6 +381,4 @@ extern "C" uint32_t ee_units_pm_host_blocking_id(uint64_t inObject)
 
 // out of line from ee/EEPhysicsModel.h (its Rust function headers stay out of it)
 void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)this->mKind, inUnit); }
-void EEPhysicsModel::Step0(EEComplexUnit* inUnit) { ee_units_pm_step0((int32_t)this->mKind, inUnit); }
-float EEPhysicsModel::ComputeRoll(EEComplexUnit* inUnit, float inValue) { return ee_units_pm_compute_roll((int32_t)this->mKind, inUnit, inValue); }
 

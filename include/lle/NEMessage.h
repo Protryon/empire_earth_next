@@ -52,8 +52,6 @@ public:
     // New (round 6): registers a builder for the types inFirst..inLast (the original wrote sConstructors[256])
     static void RegisterBuilder(unsigned char inFirst, unsigned char inLast, NEMessage* (*inBuilder)(unsigned char*))
         { ee_netmsg_register_builder(inFirst, inLast, reinterpret_cast<void* (*)(uint8_t*)>(inBuilder)); }
-    // New (port): the header as the codec's first four slots
-    void GetHeaderSlots(EeNetMsgSlot* outSlots) { ee_netmsg_header_slots(&this->mType, outSlots); }
 
     virtual ~NEMessage() {}
 

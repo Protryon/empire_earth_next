@@ -12,6 +12,7 @@
 
 #include "ee/RTSMouse.h"
 #include "ee/RTSMousePointer.h"
+#include "rust/render/dx7.h"
 
 // The shims mouse_pointer.rs calls (PointerCpp)
 extern "C" {
@@ -26,7 +27,7 @@ RTSMouse* ee_rtsmpcpp_mouse(RTSMousePointer* inPointer) { return inPointer->mMou
 void ee_rtsmpcpp_set_mouse(RTSMousePointer* inPointer, RTSMouse* inMouse) { inPointer->mMouse = inMouse; }
 const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
 void ee_rtsmpcpp_mouse_position(RTSMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
-bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return inSurface->GetParentScreen()->GetIsFullScreen(); }
+bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return ee_dx7sc_flag(static_cast<const GEScreen*>(inSurface->GetParentScreen())->mDX7, 1); }
 void ee_rtsmpcpp_client_origin(RTSMousePointer* inPointer, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inPointer->mWindow->GetClientOrigin(); }
 void ee_rtsmpcpp_mouse_restore_at(RTSMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
 void ee_rtsmpcpp_mouse_save_at(RTSMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }

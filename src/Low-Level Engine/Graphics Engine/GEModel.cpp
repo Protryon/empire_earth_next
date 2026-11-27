@@ -81,7 +81,7 @@ intptr_t GEModel::Host(void*, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t 
         ((GEModel*)inObj)->UReferenceCounter::Dereference();
         return 0;
     case EeGeModOp::ManagerRemove:
-        ((GEModelManager*)inObj)->RemoveModel((GEModel*)a);
+        ee_ge_modman_remove(((GEModelManager*)inObj)->mRust, (GEModel*)a);
         return 0;
     case EeGeModOp::StrNew:
         return (intptr_t)new UString;
@@ -166,7 +166,7 @@ intptr_t GEModelManager::Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr
     case EeGeManOp::ModelNew: return (intptr_t)new GEModel(*(const EeGeModelCreate*)a, UString((const char*)b), (GEModelManager*)inOwner);
     case EeGeManOp::ModelNewSub: return (intptr_t)new GEModel(*(const EeGeModelCreate*)a, *(const UString*)b, (GEModelManager*)inOwner);
     case EeGeManOp::ModelName: return (intptr_t)&((GEModel*)inObj)->GetName();
-    case EeGeManOp::ModelSetSub: ((GEModel*)inObj)->SetSubModel((GEModel*)a, (unsigned long)b); return 0;
+    case EeGeManOp::ModelSetSub: ee_ge_mod_set_sub_model(((GEModel*)inObj)->mRust, (GEModel*)a, (unsigned long)b); return 0;
     case EeGeManOp::ModelFindFile:
         return ee_of_find_model(&GEOpenFormatsHost, inObj, (const char*)a, (const EeGeSharedFrames*)b, (EeGeCemModel**)c);
     case EeGeManOp::ModelNewEmpty:

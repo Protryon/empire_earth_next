@@ -17,6 +17,7 @@
 // ---- the one-statement shims of ee_screens status_bar_calls.rs (UI lane round 8: the constructor's layout, the
 // destructor, CopyData, DrawPolygons, DrawTextA): each one call, no logic
 #include "ee/EEScreensShims.h"
+#include "rust/render/ge.h"
 #define SBA(x) reinterpret_cast<EEUIFMGStatusBar*>(x)
 #define SBAR(x) (*reinterpret_cast<const GERectangle*>(x))
 #define SBAF(x) reinterpret_cast<UIForm*>(x)
@@ -43,7 +44,7 @@ extern "C" float ee_screenscpp_sba_bar_bottom(uintptr_t inBar) { return static_c
 extern "C" uintptr_t ee_screenscpp_sba_closest_font(uint32_t inHeight)
 { return (uintptr_t)UIFontTable::CreateClosestFont(1, (unsigned long)inHeight); }
 extern "C" bool ee_screenscpp_sba_font_has_bitmap(uintptr_t inFont)
-{ return reinterpret_cast<GEFont*>(inFont)->GetFontBitmap() != NULL; }
+{ return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(reinterpret_cast<GEFont*>(inFont))->mRust)) != NULL; }
 extern "C" bool ee_screenscpp_sba_form_gdi(uintptr_t inForm) { return SBAF(inForm)->GetUseGDIForText(); }
 extern "C" void ee_screenscpp_sba_font_bitmap_new(uintptr_t inFont, uintptr_t inForm)
 { (new GEFontBitmap(SBAF(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), SBAF(inForm)->GetManager()->GetScreen()))->Dereference(); }

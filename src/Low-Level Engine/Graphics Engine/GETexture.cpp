@@ -38,6 +38,8 @@
 #include "lle/FSPath.h"
 #include "GEOpenFormats.h"   // the data path's host for ee_of_find_texture (a texture's PNG frames)
 #include "lle/GETextureSet.h"
+#include "rust/render/dx7.h"
+#include "rust/render/ge.h"
 // the Rust mirrors (texobj_tex.rs), field for field
 static_assert(sizeof(EeGeTexCoord) == sizeof(GETextureCoordinate), "GETextureCoordinate");
 static_assert(offsetof(EeGeTexCoord, v) == offsetof(GETextureCoordinate, mV), "GETextureCoordinate");
@@ -62,9 +64,9 @@ intptr_t GETexture::Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a,
         ((GESurface*)inObj)->SetLogicalShift((unsigned long)a);
         return 0;
     case EeGeTexOp::SurfLock:
-        return ((GESurface*)inObj)->Lock();
+        return (long)ee_dx7sf_lock(((GESurface*)inObj)->mDX7);
     case EeGeTexOp::SurfUnlock:
-        return ((GESurface*)inObj)->Unlock();
+        return (long)ee_dx7sf_unlock(((GESurface*)inObj)->mDX7);
     case EeGeTexOp::SurfMemory:
         return (intptr_t)((GESurface*)inObj)->GetMemoryAddress();
     case EeGeTexOp::SurfBytesPerRow:
@@ -81,9 +83,9 @@ intptr_t GETexture::Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a,
     case EeGeTexOp::SurfHeight:
         return (intptr_t)((GESurface*)inObj)->GetHeight();
     case EeGeTexOp::SurfCopyWithFilter:   // b: the source and destination (EeGeTexCopy)
-        return ((GESurface*)inObj)->CopyWithFilter((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1]);
+        return (long)ee_dx7sf_copy_with_filter(((GESurface*)inObj)->mDX7, (GESurface*)a, reinterpret_cast<const float*>(&(((GERectangle*)b)[0])), reinterpret_cast<const float*>(&(((GERectangle*)b)[1])));
     case EeGeTexOp::SurfCopyTo:
-        return ((GESurface*)inObj)->CopyTo((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1], c != 0);
+        return (long)ee_dx7sf_copy_to(((GESurface*)inObj)->mDX7, (GESurface*)a, reinterpret_cast<const float*>(&(((GERectangle*)b)[0])), reinterpret_cast<const float*>(&(((GERectangle*)b)[1])), c != 0);
     case EeGeTexOp::ScreenCreateSurface:
         return ((GEScreen*)inObj)->CreateSurface(*(GESurfaceDescription*)a, (GESurface**)b);
     case EeGeTexOp::FileInfo:
@@ -103,9 +105,9 @@ intptr_t GETexture::Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a,
         ((GETexture*)inObj)->UReferenceCounter::Dereference();
         return 0;
     case EeGeTexOp::ManagerRemove:
-        return ((GETextureManager*)inObj)->RemoveTexture((GETexture*)a);
+        return ee_ge_texman_remove(((GETextureManager*)inObj)->mRust, (GETexture*)a);
     case EeGeTexOp::ManagerPromote:
-        return ((GETextureManager*)inObj)->PromoteTexture((GETexture*)a);
+        return ee_ge_texman_promote(((GETextureManager*)inObj)->mRust, (GETexture*)a);
     case EeGeTexOp::RasterCreate:
         return ((GERasterizer*)a)->CreateTextureHandle(((GETexture*)inObj));
     case EeGeTexOp::RasterDestroy:
@@ -180,8 +182,8 @@ static intptr_t GESurfaceHost(EeOfSurfOp inOp, void* inObj, intptr_t a, intptr_t
     case EeOfSurfOp::PixelWidth: return (intptr_t)((GESurface*)inObj)->GetPixelWidth();
     case EeOfSurfOp::PixelHeight: return (intptr_t)((GESurface*)inObj)->GetPixelHeight();
     case EeOfSurfOp::NoAlpha: return ((GESurface*)inObj)->GetSurfaceDescription().mNoAlpha;
-    case EeOfSurfOp::Lock: return ((GESurface*)inObj)->Lock();
-    case EeOfSurfOp::Unlock: return ((GESurface*)inObj)->Unlock();
+    case EeOfSurfOp::Lock: return (long)ee_dx7sf_lock(((GESurface*)inObj)->mDX7);
+    case EeOfSurfOp::Unlock: return (long)ee_dx7sf_unlock(((GESurface*)inObj)->mDX7);
     case EeOfSurfOp::FileIsOpen: return ((FSFileSpec*)inObj)->GetIsOpen();
     case EeOfSurfOp::FileAccess: return (intptr_t)((FSFileSpec*)inObj)->GetFileAccess();
     case EeOfSurfOp::FileOpen: return ((FSFileSpec*)inObj)->Open((unsigned long)a);

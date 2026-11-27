@@ -38,9 +38,7 @@ public:
     // windowed), activates Direct3D on them and forces every render state to its default
     long ActivateScreen(unsigned long inScreen, GETextureManager* inManager, GEWindow* inWindow,
                         unsigned long inBackBuffers, bool inZBuffer, unsigned long inZBufferFormat)
-        { return ee_dx7r_activate_screen(this->mDX7, inScreen, inManager, inWindow, inWindow->GetWidth(), inWindow->GetHeight(), inBackBuffers, inZBuffer, inZBufferFormat); }
-    // Takes a free light slot (of 8), sets the light into it and enables it; returns 7 when all slots are in use
-    long AddLight(GELight& inLight, unsigned long inScreen, unsigned long& outIndex) { return ee_dx7r_add_light(this->mDX7, &inLight, inScreen, &outIndex); }
+        { return ee_dx7r_activate_screen(this->mDX7, inScreen, inManager, inWindow, ee_ge_win_size(inWindow->mRust, false), ee_ge_win_size(inWindow->mRust, true), inBackBuffers, inZBuffer, inZBufferFormat); }
     // Sets the render target and begins the scene, waiting while the device is still drawing; 9 when the surface is lost
     long BeginScene(GESurface* inTarget, unsigned long inScreen) { return ee_dx7r_begin_scene(this->mDX7, inTarget, inScreen); }
     // Fills a rectangle of the render target with a colour (Clear) or of the Z-buffer with a depth (ClearZBuffer),
@@ -71,8 +69,8 @@ public:
     // a text clipped to a rectangle: with the font's bitmap font when it has one, else as the one above
     long Draw(GEText* inText, const GERectangle& inRectangle, GESurface* inTarget)
     {
-        return inText->GetFont()->GetFontBitmap() != NULL
-                   ? inText->GetFont()->GetFontBitmap()->Draw(inText, inRectangle, this, 0)
+        return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(inText->GetFont())->mRust)) != NULL
+                   ? (static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(inText->GetFont())->mRust)))->Draw(inText, inRectangle, this, 0)
                    : ee_dx7r_draw_text_clipped(inText, reinterpret_cast<const float(*)[4]>(&inRectangle), *inTarget);
     }
     // the visible terrain texture by texture, unclipped then clipped polygons (space maps draw materials 1..8 first);
@@ -95,21 +93,15 @@ public:
         { return this->Draw(inModel, inScreen, inOpacity, inOrthographic), kErrorOK; }
     // Ends the scene, waiting while the device is still drawing; 9 when the surface is lost
     long EndScene(unsigned long inScreen) { return ee_dx7r_end_scene(this->mDX7, inScreen); }
-    long GetTotalVideoMemory(unsigned long inScreen, unsigned long& outBytes) { return ee_dx7r_video_memory(this->mDX7, inScreen, true, &outBytes); }
     // The render state setters (0x1000b22b..0x1000c910): each sends the state when it changes and records it in the
     // screen's state (GetScreenState); the fog type, projection mode and v-sync only record it
     void SetAlphaTesting(unsigned long inState, unsigned long inScreen) { ee_dx7r_set(this->mDX7, EeDx7RastSet::AlphaTesting, inState, inScreen); }
     void SetAlphaTestingCompareState(unsigned long inState, unsigned long inScreen)
         { ee_dx7r_set(this->mDX7, EeDx7RastSet::AlphaTestingCompareState, inState, inScreen); }
-    void SetAlphaTestingRefValue(float inValue, unsigned long inScreen) { ee_dx7r_set_float(this->mDX7, false, inValue, inScreen); }
     void SetAmbientColor(const GEColor& inColor, unsigned long inScreen)
         { ee_dx7r_set_color(this->mDX7, EeDx7RastColor::Ambient, reinterpret_cast<const EeGeRastColor*>(&inColor), inScreen); }
-    void SetAmbientIntensity(float inIntensity, unsigned long inScreen) { ee_dx7r_set_float(this->mDX7, true, inIntensity, inScreen); }
     void SetAntiAliasing(unsigned long inState, unsigned long inScreen) { ee_dx7r_set(this->mDX7, EeDx7RastSet::AntiAliasing, inState, inScreen); }
-    void SetBlending(unsigned long inSource, unsigned long inDestination, unsigned long inScreen)
-        { ee_dx7r_set_blending(this->mDX7, inSource, inDestination, inScreen); }
     void SetColorKeying(unsigned long inState, unsigned long inScreen) { ee_dx7r_set(this->mDX7, EeDx7RastSet::ColorKeying, inState, inScreen); }
-    void SetCulling(unsigned long inState) { ee_dx7r_set_culling(this->mDX7, inState); }
     void SetDisplayNoTextureMode(bool inState, unsigned long inScreen) {}
     void SetDisplayOverdrawMode(bool inState, unsigned long inScreen) {}
     void SetDithering(unsigned long inState, unsigned long inScreen) { ee_dx7r_set(this->mDX7, EeDx7RastSet::Dithering, inState, inScreen); }
@@ -133,24 +125,21 @@ public:
     // Shows the frame (flip full screen, blit to the window's client area windowed); every 12 frames updates the frame,
     // polygon and texture-change statistics
     long ShowScene(unsigned long inScreen) { return ee_dx7r_show_scene(this->mDX7, inScreen); }
-    // sends a light (point or directional, colour, attenuation, range) to its slot; 9 when the slot is not in use
-    long UpdateLight(unsigned long inIndex, GELight& inLight, unsigned long inScreen) { return ee_dx7r_update_light(this->mDX7, inIndex, &inLight, inScreen); }
 
     long Activate() { return (long)ee_ge_rast_activate(this->mRust); }
     long Draw(GELine* inLine, unsigned long inScreen) { return this->Draw(inLine, 1, inScreen); }
     long Draw(GEPoint* inPoint, unsigned long inScreen) { return this->Draw(inPoint, 1, inScreen); }
     const GEColor& GetAmbientColor() const { return *reinterpret_cast<const GEColor*>(ee_ge_rast_color(this->mRust, false)); }
-    float GetAmbientIntensity() const { return ee_ge_rast_ambient_intensity(this->mRust); }
     void GetBlending(unsigned long& outSource, unsigned long& outDestination, unsigned long inScreen) const
     {
-        outSource = this->GetScreenState(inScreen)->blend_source;
-        outDestination = this->GetScreenState(inScreen)->blend_destination;
+        outSource = ee_ge_rast_screen(this->mRust, inScreen)->blend_source;
+        outDestination = ee_ge_rast_screen(this->mRust, inScreen)->blend_destination;
     }
-    void GetFogAttributes(GERFogAttributes& outAttributes, unsigned long inScreen) const { outAttributes = this->GetScreenState(inScreen)->fog; }
-    float GetFramesPerSecond(unsigned long inScreen) const { return this->GetScreenState(inScreen)->frames_per_second; }
+    void GetFogAttributes(GERFogAttributes& outAttributes, unsigned long inScreen) const { outAttributes = ee_ge_rast_screen(this->mRust, inScreen)->fog; }
+    float GetFramesPerSecond(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->frames_per_second; }
     bool GetIsActivated() const { return ee_ge_rast_get(this->mRust, EeGeRastVal::IsActivated) != 0; }
-    bool GetIsScreenActivated(unsigned long inScreen) const { return this->GetScreenState(inScreen)->is_screen_activated; }
-    unsigned long GetLighting(unsigned long inScreen) const { return this->GetScreenState(inScreen)->lighting; }
+    bool GetIsScreenActivated(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->is_screen_activated; }
+    unsigned long GetLighting(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->lighting; }
     const UString& GetName() const { return *reinterpret_cast<const UString*>(ee_ge_rast_get(this->mRust, EeGeRastVal::Name)); }
     // a model's on-screen width in pixels (its scaled bounding diameter projected through the viewport); a placed
     // model's, from its location, frame and scale
@@ -159,30 +148,26 @@ public:
         { return ee_ge_rast_pixel_size(this->mRust, inModel, GERust(*inViewport), GERust(inTransformation), inScale, inOrthographic); }
     float GetPixelSize(const GEPhysicalModel& inModel, GEViewport& inViewport, bool inOrthographic)
         { return ee_ge_rast_placed_pixel_size(this->mRust, &inModel, GERust(inViewport), inOrthographic); }
-    GESurface* GetPrimarySurface(unsigned long inScreen) const { return static_cast<GESurface*>(this->GetScreenState(inScreen)->primary_surface); }
+    GESurface* GetPrimarySurface(unsigned long inScreen) const { return static_cast<GESurface*>(ee_ge_rast_screen(this->mRust, inScreen)->primary_surface); }
     static GERasterizer* GetRasterizer(unsigned long inIndex) { return static_cast<GERasterizer*>(ee_ge_rast_list(3, NULL, inIndex)); }
     static unsigned long GetRasterizerCount() { return (unsigned long)(uintptr_t)ee_ge_rast_list(2, NULL, 0); }
-    GESurface* GetRenderTarget(unsigned long inScreen) const { return static_cast<GESurface*>(this->GetScreenState(inScreen)->render_target); }
-    GEScreen* GetScreen(unsigned long inScreen) const { return static_cast<GEScreen*>(this->GetScreenState(inScreen)->screen); }
+    GESurface* GetRenderTarget(unsigned long inScreen) const { return static_cast<GESurface*>(ee_ge_rast_screen(this->mRust, inScreen)->render_target); }
+    GEScreen* GetScreen(unsigned long inScreen) const { return static_cast<GEScreen*>(ee_ge_rast_screen(this->mRust, inScreen)->screen); }
     unsigned long GetScreenCount() const { return (unsigned long)ee_ge_rast_get(this->mRust, EeGeRastVal::ScreenCount); }
     unsigned long GetScreenID() const { return (unsigned long)ee_ge_rast_get(this->mRust, EeGeRastVal::ScreenId); }
-    GESurface* GetSecondarySurface(unsigned long inScreen) const { return static_cast<GESurface*>(this->GetScreenState(inScreen)->secondary_surface); }
+    GESurface* GetSecondarySurface(unsigned long inScreen) const { return static_cast<GESurface*>(ee_ge_rast_screen(this->mRust, inScreen)->secondary_surface); }
     GETextureManager* GetTextureManager(unsigned long inScreen) const { return this->GetScreen(inScreen)->GetTextureManager(); }
-    GEViewport& GetViewport(unsigned long inScreen) const { return *reinterpret_cast<GEViewport*>(&this->GetScreenState(inScreen)->viewport); }
-    GEWindow* GetWindow(unsigned long inScreen) const { return static_cast<GEWindow*>(this->GetScreenState(inScreen)->window); }
-    unsigned long GetZBuffer(unsigned long inScreen) const { return this->GetScreenState(inScreen)->z_buffer; }
-    unsigned long GetZCompare(unsigned long inScreen) const { return this->GetScreenState(inScreen)->z_compare; }
+    GEViewport& GetViewport(unsigned long inScreen) const { return *reinterpret_cast<GEViewport*>(&ee_ge_rast_screen(this->mRust, inScreen)->viewport); }
+    GEWindow* GetWindow(unsigned long inScreen) const { return static_cast<GEWindow*>(ee_ge_rast_screen(this->mRust, inScreen)->window); }
+    unsigned long GetZBuffer(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->z_buffer; }
+    unsigned long GetZCompare(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen)->z_compare; }
     void SetScreenID(unsigned long inID) { ee_ge_rast_set(this->mRust, EeGeRastVal::ScreenId, (intptr_t)inID); }
-    void SetWaterRippleEffect(float inWaterRipple0, float inWaterRipple1, float inWaterRipple2)
-        { ee_ge_rast_ripple_values(this->mRust, inWaterRipple0, inWaterRipple1, inWaterRipple2); }
     // the DX7 rasterizer of the given name (inTnL: its T&L flavour); the game has one (DX7TnLRasterizer). Without inTnL,
     // a rasterizer with no device (tools/eemodel/storegate: model and texture loads, no draws)
     GERasterizer(const UString& inName, bool inTnL);
     explicit GERasterizer(const UString& inName);
     // destroys the DX7 records (the 2D draw list forgetting them first), then the debug font and text and the drawing lock
     ~GERasterizer() { ee_dx7r_destroy_all(this, this->mRust, this->mDX7); }   // slot 0x114
-    // The plug-in's access to the base's state (the census of R4.3's twelfth part: no member is read directly)
-    EeGeRastScreen* GetScreenState(unsigned long inScreen) const { return ee_ge_rast_screen(this->mRust, inScreen); }
     // The original's eight pure slots after the dtor (vtable 0x10097954 ends at 0x138; DX7HRDisplay.dll's exports
     // ?ActivateRasterizer@DX7Rasterizer@@MAEJXZ, ...). Activate calls ActivateRasterizer and keys mIsActivated on its
     // keseOK result: it enumerates the DirectDraw devices into screens and makes this the active rasterizer. Textures
