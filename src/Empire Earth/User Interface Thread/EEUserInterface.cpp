@@ -312,7 +312,6 @@ extern "C" int64_t ee_screenscpp_upx_cost_differs(uintptr_t inCall, int64_t inA,
 extern "C" void ee_screenscpp_upx_cost_set(uintptr_t inCall, int64_t inA, int64_t inB) { static_cast<UITextLabel*>(UPX_BUTTON->mCostLabel)->SetText(*static_cast<UWideString*>(UPX_CALL.mOut)); }
 extern "C" void ee_screenscpp_upx_dirty(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->SetDirty(true); }
 extern "C" void ee_screenscpp_upx_border_thickness(uintptr_t inCall, int64_t inA, int64_t inB) { UPX_BUTTON->SetBorderThickness((unsigned long)inA); }
-extern "C" void ee_screenscpp_upx_bar_set_pressed(uintptr_t inCall, int64_t inA, int64_t inB) { static_cast<EEUIFMGStatusBar*>(UPX_BUTTON)->mPressed = inA != 0; }
 extern "C" int64_t ee_screenscpp_upx_bar_base_l_down(uintptr_t inCall) { return UPX_BUTTON->UIButton::MouseLButtonDown(); }
 extern "C" int64_t ee_screenscpp_upx_bar_base_l_up(uintptr_t inCall) { return UPX_BUTTON->UIButton::MouseLButtonUp(); }
 extern "C" int64_t ee_screenscpp_upx_bar_base_r_down(uintptr_t inCall) { return UPX_BUTTON->EEUIBUpgrade::MouseRButtonDown(); }
@@ -325,18 +324,6 @@ extern "C" int64_t ee_screenscpp_upx_bar_base_r_down(uintptr_t inCall) { return 
 #define UPC(inCall) (*reinterpret_cast<EEUIBUpgradeCall*>(inCall))
 #define UPB(inCall) static_cast<EEUIBUpgrade*>(UPC(inCall).mButton)
 static const unsigned long kUpSounds[] = {kSoundButton2, kSoundButton1};
-extern "C" int64_t ee_screenscpp_up_attribute(uintptr_t inCall) { return (int64_t)UPB(inCall)->mAttribute; }
-extern "C" void ee_screenscpp_up_set_attribute(uintptr_t inCall, int64_t inValue)
-{ UPB(inCall)->mAttribute = (long)inValue; }
-extern "C" int64_t ee_screenscpp_up_level(uintptr_t inCall) { return (int64_t)UPB(inCall)->mLevel; }
-extern "C" void ee_screenscpp_up_set_level(uintptr_t inCall, int64_t inValue) { UPB(inCall)->mLevel = (long)inValue; }
-extern "C" int64_t ee_screenscpp_up_last_message(uintptr_t inCall)
-{ return (int64_t)(long)UPB(inCall)->mLastMessageTime; }
-extern "C" void ee_screenscpp_up_set_last_message(uintptr_t inCall, int64_t inValue)
-{ UPB(inCall)->mLastMessageTime = (unsigned long)(long)inValue; }
-extern "C" bool ee_screenscpp_up_editor(uintptr_t inCall) { return UPB(inCall)->mScenarioEditor; }
-extern "C" bool ee_screenscpp_up_disabled(uintptr_t inCall) { return UPB(inCall)->mDisabled; }
-extern "C" void ee_screenscpp_up_set_disabled(uintptr_t inCall, bool inValue) { UPB(inCall)->mDisabled = inValue; }
 extern "C" uintptr_t ee_screenscpp_up_editor_complex(uintptr_t inCall)
 { return (uintptr_t)static_cast<EEUnit*>(static_cast<EEUIFScenarioEditor*>(UPB(inCall)->GetForm())->GetFirstSelectedUnit()->GetComplexUnit()); }
 extern "C" float ee_screenscpp_up_step(uintptr_t inCall, uintptr_t inUnit)
@@ -361,10 +348,6 @@ extern "C" void ee_screenscpp_up_help_label_set(uintptr_t inLabel, uintptr_t inC
 extern "C" void ee_screenscpp_up_bg_opacity(uintptr_t inCall, float inOpacity) { UPB(inCall)->SetBgOpacity(inOpacity); }
 extern "C" void ee_screenscpp_up_border_opacity(uintptr_t inCall, float inOpacity)
 { UPB(inCall)->SetBorderOpacity(inOpacity); }
-extern "C" bool ee_screenscpp_up_bar_enabled(uintptr_t inCall)
-{ return static_cast<EEUIFMGStatusBar*>(UPB(inCall))->mEnabled; }
-extern "C" bool ee_screenscpp_up_bar_pressed(uintptr_t inCall)
-{ return static_cast<EEUIFMGStatusBar*>(UPB(inCall))->mPressed; }
 extern "C" bool ee_screenscpp_up_has_capture(uintptr_t inCall) { return UPB(inCall)->GetHasMouseCapture(); }
 extern "C" bool ee_screenscpp_up_inside_form_mouse(uintptr_t inCall)
 { return UPB(inCall)->GetRectangle().Contains(UPB(inCall)->GetForm()->GetMouseLocation()); }
@@ -378,22 +361,12 @@ extern "C" void ee_screenscpp_up_icon_set_location(uintptr_t inCall, float inX, 
 { static_cast<UIBitmap*>(static_cast<EEUIFMGStatusBar*>(UPB(inCall))->mIcon)->SetLocation(GE2DPoint(inX, inY)); }
 // the constructor's body and the draw, dirty, mouse and press overrides: hud_bodies.rs over these (UI lane round 12)
 #define UPBB(b) ((EEUIBUpgrade*)(b))
-extern "C" void ee_screenscpp_upb_set_num_queued(uintptr_t inButton, int64_t inValue)
-{ UPBB(inButton)->mNumQueued = (long)inValue; }
-extern "C" void ee_screenscpp_upb_set_level(uintptr_t inButton, int64_t inValue)
-{ UPBB(inButton)->mLevel = (long)inValue; }
-extern "C" void ee_screenscpp_upb_set_last_message(uintptr_t inButton, uint64_t inValue)
-{ UPBB(inButton)->mLastMessageTime = (unsigned long)inValue; }
-extern "C" void ee_screenscpp_upb_set_cost_label(uintptr_t inButton, uintptr_t inLabel)
-{ UPBB(inButton)->mCostLabel = (UITextLabel*)inLabel; }
 extern "C" void ee_screenscpp_upb_bg_opacity(uintptr_t inButton, float inOpacity)
 { UPBB(inButton)->SetBgOpacity(inOpacity); }
 extern "C" void ee_screenscpp_upb_border_opacity(uintptr_t inButton, float inOpacity)
 { UPBB(inButton)->SetBorderOpacity(inOpacity); }
 extern "C" void ee_screenscpp_upb_border_thickness(uintptr_t inButton, uint32_t inThickness)
 { UPBB(inButton)->SetBorderThickness(inThickness); }
-extern "C" void ee_screenscpp_upb_set_disabled(uintptr_t inButton, bool inValue)
-{ UPBB(inButton)->mDisabled = inValue; }
 extern "C" bool ee_screenscpp_upb_disabled(uintptr_t inButton) { return UPBB(inButton)->GetDisabled(); }
 extern "C" void ee_screenscpp_upb_base_button_down(uintptr_t inButton) { EEUIBUpgrade::BaseButtonDown(UPBB(inButton)); }
 extern "C" int64_t ee_screenscpp_upb_base_copy_data(uintptr_t inButton)
@@ -1702,18 +1675,8 @@ extern "C" bool ee_screenscpp_status_box_bar4(void* inCall) { return static_cast
 static const GEColor* const kSBBarColors[3] = {&kStatusColor3, &kStatusColor1, &kStatusColor2};
 static const char* const kSBTextureNames[4] = {"", "textures\\unit improvements_01", "textures\\unit improvements_02",
                                                "textures\\unit upgrades_03"};
-extern "C" int64_t ee_screenscpp_sb_upgrade_queued(uintptr_t inCall, int64_t inCtl)
-{ return static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mNumQueued; }
 extern "C" void ee_screenscpp_sb_control_set_dirty(uintptr_t inCall, int64_t inCtl)
 { SBX(inCall, inCtl)->SetDirty(true); }
-extern "C" void ee_screenscpp_sb_upgrade_set_queued(uintptr_t inCall, int64_t inCtl, int64_t inCount)
-{ static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mNumQueued = (long)inCount; }
-extern "C" int64_t ee_screenscpp_sb_upgrade_attribute(uintptr_t inCall, int64_t inCtl)
-{ return static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mAttribute; }
-extern "C" void ee_screenscpp_sb_upgrade_set_attribute(uintptr_t inCall, int64_t inCtl, int64_t inValue)
-{ static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mAttribute = (long)inValue; }
-extern "C" void ee_screenscpp_sb_upgrade_cost_label_clear(uintptr_t inCall, int64_t inCtl)
-{ static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mCostLabel = NULL; }
 extern "C" void ee_screenscpp_sb_upgrade_cost_label(uintptr_t inCall, int64_t inCtl, int64_t inLabel)
 { static_cast<EEUIBUpgrade*>(SBX(inCall, inCtl))->mCostLabel = static_cast<UITextLabel*>(SBX(inCall, inLabel)); }
 extern "C" void ee_screenscpp_sb_upgrade_update_cost(uintptr_t inCall, int64_t inCtl)
@@ -1746,8 +1709,6 @@ extern "C" void ee_screenscpp_sb_bar_value(uintptr_t inCall, int64_t inCtl, int6
 { static_cast<UIStatusBar*>(SBBAR(inCall, inCtl)->mBar)->SetCurrentRangeValue((long)inValue); }
 extern "C" void ee_screenscpp_sb_bar_color(uintptr_t inCall, int64_t inCtl, uint32_t inColor)
 { static_cast<UIStatusBar*>(SBBAR(inCall, inCtl)->mBar)->SetStatusBarColor(*kSBBarColors[inColor]); }
-extern "C" void ee_screenscpp_sb_bar_enabled(uintptr_t inCall, int64_t inCtl, bool inEnabled)
-{ SBBAR(inCall, inCtl)->mEnabled = inEnabled; }
 extern "C" void ee_screenscpp_sb_stretch(uintptr_t inCall, int64_t inIcon, int64_t inRectangle, int64_t inCtl)
 { static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->ComputeStretchedCoordsAndScale(static_cast<EEUIFMGAttribute*>(SBX(inCall, inRectangle))->GetIconRectangle(), static_cast<EEUIFMGAttribute*>(SBX(inCall, inRectangle))->GetIconRectangle(), static_cast<const GERectangle&>(ee_screens_icon_bitmap(inIcon)->mRectangle), SBX(inCall, inCtl)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_sb_button_set_normal(uintptr_t inCall, int64_t inCtl, int64_t inIcon)

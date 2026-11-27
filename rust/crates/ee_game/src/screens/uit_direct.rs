@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_ulong;
+use core::ffi::{c_long, c_ulong};
 
 use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::direct::{self, Cpp, Kind};
@@ -312,4 +312,123 @@ pub(crate) fn um_in_editor(manager: usize) -> bool {
 }
 pub(crate) fn um_clear_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm = core::ptr::null_mut())
+}
+
+// ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
+// the status box's control (`SBX(call, ctl)`); the status bar's (an improvement button: its first base)
+
+use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScreensUpgradeCallObjects as UpCall};
+use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxF;
+
+/// The call record's button (`UPB(call)`: `EEUIBUpgradeCall::mButton`; the pointers are the record's first base).
+fn up_button(call: usize) -> usize {
+    // SAFETY: the shim's contract: a live EEUIBUpgradeCall
+    unsafe { (*(call as *const UpCall)).mButton as usize }
+}
+
+/// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
+/// record, at offset 0), 0 for none (the C++ would have crashed).
+fn box_control(call: usize, ctl: i64) -> usize {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
+    unsafe {
+        let b = (*(call as *const BoxCall)).mBox as *const BoxF;
+        if b.is_null() {
+            0
+        } else {
+            (*b).control(ctl) as usize
+        }
+    }
+}
+
+pub(crate) fn up_attribute(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute as i64)
+}
+pub(crate) fn up_set_attribute(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute = value as c_long)
+}
+pub(crate) fn up_level(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel as i64)
+}
+pub(crate) fn up_set_level(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel = value as c_long)
+}
+/// `(int64_t)(long)mLastMessageTime`.
+pub(crate) fn up_last_message(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime as c_long as i64)
+}
+/// `mLastMessageTime = (unsigned long)(long)value`.
+pub(crate) fn up_set_last_message(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime = value as c_long as c_ulong)
+}
+pub(crate) fn up_editor(call: usize) -> bool {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mScenarioEditor)
+}
+pub(crate) fn up_disabled(call: usize) -> bool {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled)
+}
+pub(crate) fn up_set_disabled(call: usize, value: bool) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled = value)
+}
+pub(crate) fn up_bar_enabled(call: usize) -> bool {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mEnabled)
+}
+pub(crate) fn up_bar_pressed(call: usize) -> bool {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed)
+}
+/// The upgrade op's `mPressed = a != 0` (`b` unread).
+pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed = a != 0)
+}
+
+pub(crate) fn upb_set_num_queued(button: usize, value: i64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mNumQueued = value as c_long)
+}
+pub(crate) fn upb_set_level(button: usize, value: i64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mLevel = value as c_long)
+}
+pub(crate) fn upb_set_last_message(button: usize, value: u64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mLastMessageTime = value as c_ulong)
+}
+pub(crate) fn upb_set_cost_label(button: usize, label: usize) {
+    with_rec!(button, Upgrade, UpF, |r| r.mCostLabel = label as *mut core::ffi::c_void)
+}
+pub(crate) fn upb_set_disabled(button: usize, value: bool) {
+    with_rec!(button, Upgrade, UpF, |r| r.mDisabled = value)
+}
+
+pub(crate) fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 {
+    match box_control(call, ctl) {
+        0 => 0,
+        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued as i64),
+    }
+}
+pub(crate) fn sb_upgrade_set_queued(call: usize, ctl: i64, count: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued = count as c_long),
+    }
+}
+pub(crate) fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 {
+    match box_control(call, ctl) {
+        0 => 0,
+        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute as i64),
+    }
+}
+pub(crate) fn sb_upgrade_set_attribute(call: usize, ctl: i64, value: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute = value as c_long),
+    }
+}
+pub(crate) fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mCostLabel = core::ptr::null_mut()),
+    }
+}
+pub(crate) fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled),
+    }
 }
