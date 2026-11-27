@@ -178,9 +178,9 @@ CHECKS = [
          rust=[(RS / "ee_won_lobby" / "src" / "logicsplit.rs", "dlg_op"),
                # the status op's run (R6 WON lobby and network round 40)
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "dlg_op")], allowed={}),
-    # the lobby's network entry points (R6 WON round 32: netdisp.rs; LobbyStagingSupport.cpp's host)
+    # the lobby's network entry points (R6 WON round 32: netdisp.rs; LobbyStagingSupport.cpp's host, WONLobbyPrv.cpp's since round 41)
     dict(enum="EeWonNetDispOp", header="won_lobby/netdisp.h",
-         hosts=[LOBBY / "LobbyStagingSupport.cpp"], rust=[], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
     dict(enum="EeWonRunOp", header="won_lobby/lobbyrun.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
