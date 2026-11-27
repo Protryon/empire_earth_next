@@ -1222,3 +1222,35 @@ pub(crate) fn mm_map_height() -> i32 {
 pub(crate) fn mm_map_size() -> i32 {
     map_field!(mSize)
 }
+
+// ---- the call record's wall and gate placements (`R(rec)->mWall`, `R(rec)->mGate`: the Rust records), handed to
+// placement_ffi.rs' members (LLE/UI round 4, fork D)
+
+#[cfg(not(test))]
+use crate::screens::placement_ffi as placement;
+
+#[cfg(not(test))]
+pub(crate) fn mf_wall_cancel(rec: usize) {
+    // SAFETY: the shim's contract: the call record's live wall placement
+    unsafe { placement::ee_screens_wall_cancel(with_call(rec, |c| c.mWall.cast())) }
+}
+#[cfg(not(test))]
+pub(crate) fn mf_gate_cancel(rec: usize) {
+    // SAFETY: as above, its gate placement
+    unsafe { placement::ee_screens_gate_cancel(with_call(rec, |c| c.mGate.cast())) }
+}
+#[cfg(not(test))]
+pub(crate) fn mf_wall_build(rec: usize) {
+    // SAFETY: as above
+    unsafe { placement::ee_screens_wall_build(with_call(rec, |c| c.mWall.cast())) }
+}
+#[cfg(not(test))]
+pub(crate) fn mf_gate_build(rec: usize, x: f32, y: f32, direction: i32) {
+    // SAFETY: as above
+    unsafe { placement::ee_screens_gate_build(with_call(rec, |c| c.mGate.cast()), x, y, direction) }
+}
+#[cfg(not(test))]
+pub(crate) fn md_gate_clear(rec: usize) {
+    // SAFETY: as above
+    unsafe { placement::ee_screens_gate_clear_ghosts(with_call(rec, |c| c.mGate.cast())) }
+}

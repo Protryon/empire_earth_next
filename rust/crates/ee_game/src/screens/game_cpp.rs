@@ -713,8 +713,8 @@ shims! {
     // EEUIFMainGame.cpp's (main_form_calls.rs)
     fn mf_set_ui_state(rec: usize, state: i32) = ee_screenscpp_mf_set_ui_state;
     fn mf_has_wall(rec: usize) -> bool = uit_direct::mf_has_wall;
-    fn mf_wall_cancel(rec: usize) = ee_screenscpp_mf_wall_cancel;
-    fn mf_gate_cancel(rec: usize) = ee_screenscpp_mf_gate_cancel;
+    fn mf_wall_cancel(rec: usize) = uit_direct::mf_wall_cancel;
+    fn mf_gate_cancel(rec: usize) = uit_direct::mf_gate_cancel;
     fn mouse_left_just_pressed() -> bool = ee_screenscpp_mouse_left_just_pressed;
     fn mouse_left_down() -> bool = ee_screenscpp_mouse_left_down;
     fn mouse_left_just_unpressed() -> bool = ee_screenscpp_mouse_left_just_unpressed;
@@ -757,8 +757,8 @@ shims! {
     fn end_cinematic_event_new() -> usize = ee_screenscpp_end_cinematic_event_new;
     fn mf_start_selection(rec: usize) = ee_screenscpp_mf_start_selection;
     fn mf_start_command(rec: usize) = ee_screenscpp_mf_start_command;
-    fn mf_wall_build(rec: usize) = ee_screenscpp_mf_wall_build;
-    fn mf_gate_build(rec: usize, x: f32, y: f32, direction: i32) = ee_screenscpp_mf_gate_build;
+    fn mf_wall_build(rec: usize) = uit_direct::mf_wall_build;
+    fn mf_gate_build(rec: usize, x: f32, y: f32, direction: i32) = uit_direct::mf_gate_build;
     fn mf_gate_create_ghost(rec: usize) = ee_screenscpp_mf_gate_create_ghost;
     fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) = ee_screenscpp_gate_preview;
     fn mf_wall_update(rec: usize) = ee_screenscpp_mf_wall_update;
@@ -2037,7 +2037,7 @@ shims! {
     fn md_in_game_view(rec: usize, x: f32, y: f32) -> bool = ee_screenscpp_md_in_game_view;
     fn md_entity_enabled(rec: usize, group: i64) -> bool = ee_screenscpp_md_entity_enabled;
     fn md_set_entity_group(rec: usize, group: i64) = ee_screenscpp_md_set_entity_group;
-    fn md_gate_clear(rec: usize) = ee_screenscpp_md_gate_clear;
+    fn md_gate_clear(rec: usize) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
     fn sh_files_clear() = ee_screenscpp_sh_files_clear;
     fn sh_files_list(path: usize, pattern: usize) = ee_screenscpp_sh_files_list;
