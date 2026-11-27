@@ -374,7 +374,8 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
-                h(O::CpSetReplaceOnLoad, hp(O::EgComputer, pl, &[]), &[1]);
+                // SAFETY: the player's live computer player
+                unsafe { (*super::records::cp_fields(hp(O::EgComputer, pl, &[]))).mReplaceOnLoad = true };
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
@@ -420,7 +421,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             color += 1;
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
-            let seed = h(O::UiRandomSeed, 0, &[]);
+            let seed = super::records::user_interface().mRandomSeed as i64;
             let choice =
                 h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
             h(O::CpEngineSet, computer, &[choice]);
@@ -536,7 +537,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
             i += 1;
         }
-        tail(st).mRandomSeed = h(O::UiRandomSeed, 0, &[]) as c_long;
+        tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as c_long;
         let mut place = Ge3DPoint::default();
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         h(O::CreateRandomMap, opt, &[pa(l.players.0), local_index as i64, seed as i64, pa(map), ptr(&mut place)]);
@@ -556,7 +557,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
         // random
         let random = Owned::new(O::RandomNew, O::RandomDelete);
-        h(O::RandomSetSeed, random.0, &[h(O::UiRandomSeed, 0, &[])]);
+        h(O::RandomSetSeed, random.0, &[super::records::user_interface().mRandomSeed as i64]);
         opts(mine).mEpochStart = h(O::RandomGenerate, random.0, &[0, opts(opt).mEpochEnd as i64]) as c_long;
     }
     if opts(opt).mRevealMap {

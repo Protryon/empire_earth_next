@@ -712,7 +712,7 @@ pub fn step(w: &[String]) -> Step {
             out.push(format!("  export '{}'", ht(O::SmExportFileName, m, 0)));
         }),
         "seed" => Box::new(|out: &mut Vec<String>| {
-            out.push(format!("  seed {}", gc::h(gc::O::UiRandomSeed, 0, &[]) as c_long))
+            out.push(format!("  seed {}", gc::records::user_interface().mRandomSeed as i64 as c_long))
         }),
         "erefresh" => Box::new(|_: &mut Vec<String>| x::trigger_sub_slot(2, EE_SCREENS_SETS_SCREEN_REFRESH)),
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),

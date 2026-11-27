@@ -259,6 +259,12 @@ pub fn ui_manager<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUiManage
     unsafe { &mut *crate::screens::ui_objects::manager().expect("gUIManager") }
 }
 
+/// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
+pub fn user_interface<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUserInterfaceFields {
+    // SAFETY: the live UI object's record
+    unsafe { &mut *crate::screens::ui_objects::ui().expect("gUserInterface") }
+}
+
 /// `gGamePreferences`' settings (`GetSettings()`: EEScreens.cpp's cast).
 pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
     // SAFETY: the preferences live for the process

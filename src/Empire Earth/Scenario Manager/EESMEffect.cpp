@@ -96,13 +96,12 @@ struct EESMEffectRun : EESMHostContext, EeScenarioRunState {
     std::vector<long> mNodeIDs;
     std::vector<long> mCalamities;
     // the single statements' objects (world_compose.rs): the group's searches, the group's and a unit's new goal,
-    // the unit a kill holds, the facing's transformation and point, a gate's part, the town patrol's town, group and
+    // the unit a kill holds, the facing's transformation and point, the town patrol's town, group and
     // target, the calamity's tile walk, the weather's tiles
     EEComplexUnit* mFound[2] = {NULL, NULL};
     EEUGRust* mGroupGoal = NULL;
     EEUGRust* mUnitGoal = NULL;
     EEUnit* mHeld = NULL;
-    EEComplexUnit* mPart = NULL;
     EETown* mTown = NULL;
     EEPPatrolGroup* mPatrol = NULL;
     EEComplexUnit* mPatrolTarget = NULL;
@@ -390,11 +389,9 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GROUP_ADD_COMPLEX: inRun->mGroup->AddMember(SMEComplex(a[0]), true);
         return 0;
     case EE_SCENARIO_WX_GATE_SECOND:
-        return SMEPtr(inRun->mPart = EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetSecondPart(SMEComplex(a[0])));
+        return SMEPtr(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetSecondPart(SMEComplex(a[0])));
     case EE_SCENARIO_WX_GATE_FOURTH:
-        return SMEPtr(inRun->mPart = EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetFourthPart(SMEComplex(a[0])));
-    case EE_SCENARIO_WX_PART_LOCKED: return inRun->mPart->mIsLocked;
-    case EE_SCENARIO_WX_PART_SET_LOCKED: return inRun->mPart->mIsLocked = a[0] != 0;
+        return SMEPtr(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetFourthPart(SMEComplex(a[0])));
     case EE_SCENARIO_WX_TOWN_FIND: return SMEPtr(inRun->mTown = SMEComplex(a[0])->FindNearestTown());
     case EE_SCENARIO_WX_TOWN_PATROL: return SMEPtr(inRun->mPatrol = inRun->mTown->mPatrolGroup);
     case EE_SCENARIO_WX_PATROL_NEAREST:
@@ -433,10 +430,9 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_NODE_MARK: inRun->mSeen.push_back(inRun->mNode->mUnit);
         return 0;
-    case EE_SCENARIO_WX_GFX_GET: return SMEPtr(inRun->mGraphic = EEGraphicEffect::Get((unsigned long)a[0]));
+    case EE_SCENARIO_WX_GFX_GET: return SMEPtr(static_cast<EeDataGraphicEffectFields*>(inRun->mGraphic = EEGraphicEffect::Get((unsigned long)a[0])));
     case EE_SCENARIO_WX_GFX_LOAD: inRun->mGraphic->Load(false);
         return 0;
-    case EE_SCENARIO_WX_GFX_KIND: return inRun->mGraphic->mKind;
     case EE_SCENARIO_WX_TILES_CLEAR: inRun->mTiles.clear();
         return 0;
     case EE_SCENARIO_WX_TILES_PUSH: inRun->mTiles.push_back(U2DPoint<long>((long)a[0], (long)a[1]));

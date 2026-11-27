@@ -42,6 +42,8 @@ pub const EE_SCENARIO_ROUND_LETTERBOX: u32 = 13;
 pub const EE_SCENARIO_ROUND_EXIT_CINEMATIC: u32 = 14;
 /// `mMessages[a].mIsCinematic` (1/0).
 pub const EE_SCENARIO_ROUND_MESSAGE_CINEMATIC: u32 = 15;
+/// `&mMessages[a]`: the message's record (`EeScenarioMessageFields`, its only base: the same address).
+pub const EE_SCENARIO_ROUND_MESSAGE_AT: u32 = 95;
 /// Dialog message a shown and erased: the one-shot sounds stopped for a voiced one, posted to the interface, the
 /// camera moved to its unit (when it exists and the scroll speed is not negative).
 pub const EE_SCENARIO_ROUND_SHOW_MESSAGE: u32 = 16;

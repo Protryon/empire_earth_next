@@ -139,7 +139,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::DataPathFindFile: return gDataPath->FindFile(UString(WSTR(0)), *(FSFileSpec**)a[1]);
     case O::UiSetLoadingText: gUserInterface->SetLoadingText((long)a[0]);
         break;
-    case O::UiRandomSeed: return gUserInterface->mRandomSeed;
     case O::FileSpecNew: return P64(new FSFileSpec);
     case O::FileSpecSetVolumeStartup: ((FSFileSpec*)p)->SetVolume(gStartupVolume);
         break;
@@ -160,8 +159,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::LoaderLoad: return ((EEGameStateLoader*)p)->Load(*(FSFileSpec*)a[0]);
     // the players
     case O::PlSetNameFromSlot: PL->mName = ((EEGameOptionsPlayer*)a[0])->mName;
-        break;
-    case O::CpSetReplaceOnLoad: ((EEComputerPlayer*)p)->mReplaceOnLoad = a[0] != 0;
         break;
     case O::NewWorldPlayer: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(UWideString("World"), 0)));
     case O::NewHumanPlayerNamed: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(SLOT->mName, (unsigned long)a[0])));

@@ -59,6 +59,9 @@ fn scenario_camera(op: u32, a: i64) -> i64 {
         EE_SCENARIO_CAMERA_MODE => return unsafe { (*fields()).mMode } as i64,
         EE_SCENARIO_CAMERA_ZOOM => return zoom().to_bits() as i64,
         EE_SCENARIO_CAMERA_SET_ZOOM => set_zoom(f32::from_bits(a as u32)),
+        EE_SCENARIO_CAMERA_KEYS => return keys().len() as i64,
+        // SAFETY: as above
+        EE_SCENARIO_CAMERA_PATH_INDEX => return unsafe { (*fields()).mPathIndex } as i64,
         _ => {}
     }
     0
@@ -377,12 +380,6 @@ static KEYS: std::sync::Mutex<Vec<crate::app::camera::EeAppCameraKey>> = std::sy
 
 pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::EeAppCameraKey>> {
     KEYS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The camera's key count (`mKeys.size()`: the scenario capture's SMCK).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_camera_key_count() -> usize {
-    keys().len()
 }
 
 #[cfg(test)]
