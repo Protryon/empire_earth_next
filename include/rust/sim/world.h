@@ -637,6 +637,9 @@ struct EeWorldLayout {
   /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
   uint64_t rts_map_fields;
   uint64_t map_fields;
+  /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
+  uint64_t rts_world_fields;
+  uint64_t world_fields;
   /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
   uint64_t unit_object_kind;
   /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
@@ -682,28 +685,8 @@ struct EeWorldLayout {
   /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
   /// player's Rust lists: `player_lists`)
   uint64_t player_pending_units;
-  /// `mPlayers` (17 pointers), `mMap`, `mNumPlayers` (an `unsigned long`), `EEWorld::mCurrentPlayer` (a `long`)
-  uint64_t world_players;
-  uint64_t world_map;
-  uint64_t world_num_players;
-  uint64_t world_current_player;
-  /// `RTSWorld::mGameSpeed` (a float), `mPopulationLimit` (a `long`); `EEWorld::mNumberOfWondersToWin` (an
-  /// `unsigned long`), `mGameOptions` (its address: an `EEGameOptions`)
-  uint64_t world_game_speed;
-  uint64_t world_population_limit;
-  uint64_t world_wonders_to_win;
+  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
   uint64_t world_game_options;
-  /// `EEWorld`'s flags (bools): `mVictoryEnabled`, `mGameScreenActive`, `mLoadingSavedGame`, `mCheatsEnabled`,
-  /// `mInCinematic`, `mUserPaused`, `mUsingCarbon`
-  uint64_t world_victory_enabled;
-  uint64_t world_game_screen_active;
-  uint64_t world_loading_saved_game;
-  uint64_t world_cheats_enabled;
-  uint64_t world_in_cinematic;
-  uint64_t world_user_paused;
-  uint64_t world_using_carbon;
-  /// `EEWorld::mTeamsLocked` (a bool)
-  uint64_t world_teams_locked;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;

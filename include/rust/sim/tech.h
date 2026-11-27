@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/data/ffi.h"
+#include "rust/sim/world.h"
 
 /// `kAreaEffectHealing` (ee/EEAreaEffectKindIDs.h).
 constexpr static const long EE_AREA_EFFECT_HEALING = 1;
@@ -2027,6 +2028,21 @@ struct EeAreaEffectTemplateFields {
   float mColorRed;
   float mColorGreen;
   float mColorBlue;
+};
+
+/// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
+/// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
+struct EeCalamityLinks {
+  /// referenced (`GetTargetUnit`)
+  class EEUnit *mTargetUnit;
+  /// referenced (EEEffectManager::CreateEffect's unit)
+  class EEUnit *mCasterUnit;
+  class EECalamityClass *mClass;
+  /// `SetSound`/`StopSound`
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mSecondarySound;
+  /// the effect manager's handle (`kNoEffectHandle` when reset)
+  EEEffectHandle mEffectHandle;
 };
 
 /// The bits of the four prerequisites (`kPrerequisitePrerequisite1..4`).

@@ -60,6 +60,7 @@
 #include "rust/sim/game_ids.h"
 #include "rust/sim/message_ids.h"
 #include "rust/sim/netmsg.h"
+#include "rust/sim/records.h"
 #include "rust/sim/rmap.h"
 #include "rust/sim/rmap_ids.h"
 #include "rust/sim/save_versions.h"
