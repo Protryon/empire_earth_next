@@ -106,10 +106,7 @@ void EEUnitClassUpgrade::SetMaxVelocity(float inValue) { ee_units_upgrade_set_ma
 void EEUnitClassUpgrade::SetRange(float inValue) { ee_units_upgrade_set_range(this, this->mUnitClass, this->mUnitClass->mProjectileClass, inValue); }  // New (R5b.4, round 28): ee_units improve.rs
 
 // out of line from ee/EEUnitClassImprovement.h (its Rust function headers stay out of it)
-
-EEUnitClassImprovement::EEUnitClassImprovement()
-{ ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_RESET, this->mLevels, &this->mTotalCost, NULL, &EEImprovementHost, 0, 0); }
-
+EEUnitClassImprovement::EEUnitClassImprovement() { ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_RESET, this->mLevels, &this->mTotalCost, NULL, &EEImprovementHost, 0, 0); }
 long EEUnitClassImprovement::GetCost(long inImprovement) { return ee_units_improve_cost((int32_t)inImprovement); }
 
 // out of line from ee/EEUnit.h (its Rust function headers stay out of it)
@@ -122,48 +119,19 @@ uint64_t EEUnitClassUpgrade::Media(int32_t inOp, long inArg, EEPlayer* inPlayer,
     return ee_units_upgrade_media(&theMedia, inOp, inArg, inValue);
 }
 
-void EEUnitClassUpgrade::Init()
-{ ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, (uint64_t)(uintptr_t)this, 0, 0, NULL); }
-
-EESoundObject* EEUnitClassUpgrade::GetSelectionSound(long inIndex)
-{ return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, inIndex, NULL, NULL)); }
-
-EESoundObject* EEUnitClassUpgrade::GetAcknowledgeSound(long inIndex)
-{ return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND, inIndex, NULL, NULL)); }
-
-void EEUnitClassUpgrade::LoadButtons(EEPlayer* inPlayer)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, 0, inPlayer, NULL); }
-
-void EEUnitClassUpgrade::LoadMedia(EEPlayer* inPlayer, long inMediaFlags)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, inMediaFlags, inPlayer, NULL); }
-
-void EEUnitClassUpgrade::UnloadButtons(EEPlayer* inPlayer)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS, 0, inPlayer, NULL); }
-
-long EEUnitClassUpgrade::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{ return ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_UPGRADE_LOAD, this->mImprovement.mLevels, &this->mImprovement.mTotalCost, EEImprovementContext{&this->mImprovement, this->mUnitClass, this, &inFile}, &EEImprovementHost, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-
-void EEUnitClassUpgrade::UnloadMedia(EEPlayer* inPlayer)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, inPlayer, NULL); }
-
-long EEUnitClassUpgrade::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{ return ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_UPGRADE_SAVE, this->mImprovement.mLevels, &this->mImprovement.mTotalCost, EEImprovementContext{&this->mImprovement, this->mUnitClass, this, &outFile}, &EEImprovementHost, 0, 0); }
-
-void EEUnitClassUpgrade::SetAcknowledgeSound(EESoundObject* inSound, long inIndex)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + inIndex, NULL, inSound); }
-
-void EEUnitClassUpgrade::SetCreationSound(EESoundObject* inSound)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_CREATION, NULL, inSound); }
-
-void EEUnitClassUpgrade::SetDeathSound(EESoundObject* inSound)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_DEATH, NULL, inSound); }
-
-void EEUnitClassUpgrade::SetModel(EEModel* inModel)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, inModel); }
-
-void EEUnitClassUpgrade::SetButton(EEButtonObject* inButton)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_BUTTON, NULL, inButton); }
-
-void EEUnitClassUpgrade::SetSelectionSound(EESoundObject* inSound, long inIndex)
-{ this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_SELECTION + inIndex, NULL, inSound); }
+void EEUnitClassUpgrade::Init() { ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, (uint64_t)(uintptr_t)this, 0, 0, NULL); }
+EESoundObject* EEUnitClassUpgrade::GetSelectionSound(long inIndex) { return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, inIndex, NULL, NULL)); }
+EESoundObject* EEUnitClassUpgrade::GetAcknowledgeSound(long inIndex) { return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND, inIndex, NULL, NULL)); }
+void EEUnitClassUpgrade::LoadButtons(EEPlayer* inPlayer) { this->Media(EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, 0, inPlayer, NULL); }
+void EEUnitClassUpgrade::LoadMedia(EEPlayer* inPlayer, long inMediaFlags) { this->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, inMediaFlags, inPlayer, NULL); }
+void EEUnitClassUpgrade::UnloadButtons(EEPlayer* inPlayer) { this->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS, 0, inPlayer, NULL); }
+long EEUnitClassUpgrade::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_UPGRADE_LOAD, this->mImprovement.mLevels, &this->mImprovement.mTotalCost, EEImprovementContext{&this->mImprovement, this->mUnitClass, this, &inFile}, &EEImprovementHost, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
+void EEUnitClassUpgrade::UnloadMedia(EEPlayer* inPlayer) { this->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, inPlayer, NULL); }
+long EEUnitClassUpgrade::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_UPGRADE_SAVE, this->mImprovement.mLevels, &this->mImprovement.mTotalCost, EEImprovementContext{&this->mImprovement, this->mUnitClass, this, &outFile}, &EEImprovementHost, 0, 0); }
+void EEUnitClassUpgrade::SetAcknowledgeSound(EESoundObject* inSound, long inIndex) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_ACKNOWLEDGE + inIndex, NULL, inSound); }
+void EEUnitClassUpgrade::SetCreationSound(EESoundObject* inSound) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_CREATION, NULL, inSound); }
+void EEUnitClassUpgrade::SetDeathSound(EESoundObject* inSound) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_DEATH, NULL, inSound); }
+void EEUnitClassUpgrade::SetModel(EEModel* inModel) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_MODEL, NULL, inModel); }
+void EEUnitClassUpgrade::SetButton(EEButtonObject* inButton) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_BUTTON, NULL, inButton); }
+void EEUnitClassUpgrade::SetSelectionSound(EESoundObject* inSound, long inIndex) { this->Media(EE_UNITS_UPGRADE_MEDIA_SET, EE_UNITS_MEDIA_SELECTION + inIndex, NULL, inSound); }
 

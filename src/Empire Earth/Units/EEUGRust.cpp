@@ -359,41 +359,22 @@ extern "C" int64_t ee_units_gt_host(int32_t inOp, uint64_t inA, uint64_t inB, in
 void EEUnitGoal::operator delete(void* inGoal) { ee_units_goal_dealloc(static_cast<EeUnitsGoalBase*>(inGoal)); }
 EEUnitGoal::~EEUnitGoal() { this->Call(EE_UNITS_GOAL_DESTROY); }
 void EEUnitGoal::AddCreatedUnit(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_ADD_CREATED_UNIT, H(inUnit)); }
-
-void EEUnitGoal::GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation)
-{ ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, this->Base(), H(inUnit), (float(*)[3])&outLocation.mX, true); }
-
+void EEUnitGoal::GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation) { ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, this->Base(), H(inUnit), (float(*)[3])&outLocation.mX, true); }
 bool EEUnitGoal::IsActive(unsigned long* outValue) { return ee_units_goal_is_active(this->Base(), outValue); }
-
-EEUnitGoal* EEUnitGoal::Clone()
-{ return reinterpret_cast<EEUnitGoal*>(static_cast<uintptr_t>(this->Call(EE_UNITS_GOAL_CLONE, 0, this->mB1C))); }
-
+EEUnitGoal* EEUnitGoal::Clone() { return reinterpret_cast<EEUnitGoal*>(static_cast<uintptr_t>(this->Call(EE_UNITS_GOAL_CLONE, 0, this->mB1C))); }
 long EEUnitGoal::GetOutOfSynchChecksum() { return (long)this->Call(EE_UNITS_GOAL_CHECKSUM); }
-
-void EEUnitGoal::GetGoalLocation(GE3DPoint& outLocation)
-{ ee_units_goal_point(EE_UNITS_GOAL_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, true); }
-
+void EEUnitGoal::GetGoalLocation(GE3DPoint& outLocation) { ee_units_goal_point(EE_UNITS_GOAL_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, true); }
 long EEUnitGoal::GetStartAction() { return (long)this->Call(EE_UNITS_GOAL_START_ACTION); }
 void EEUnitGoal::SetOwner(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_SET_OWNER, H(inUnit)); }
 void EEUnitGoal::Step(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_STEP, H(inUnit)); }
 void EEUnitGoal::Abandon(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_ABANDON, H(inUnit)); }
-
-long EEUnitGoal::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion)
-{ return (long)this->Call(EE_UNITS_GOAL_REPAIR, inMajorVersion, inMinorVersion); }
-
+long EEUnitGoal::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)this->Call(EE_UNITS_GOAL_REPAIR, inMajorVersion, inMinorVersion); }
 void EEUnitGoal::Start(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_START, H(inUnit)); }
-
-bool EEUnitGoal::EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent)
-{ return this->Call(EE_UNITS_GOAL_EVALUATE, H(inUnit), inEvent) != 0; }
-
-void EEUnitGoal::ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit)
-{ this->Call3(EE_UNITS_GOAL_REPLACE_UNIT, H(inOld), H(inNew), (int64_t)H(inUnit)); }
-
+bool EEUnitGoal::EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent) { return this->Call(EE_UNITS_GOAL_EVALUATE, H(inUnit), inEvent) != 0; }
+void EEUnitGoal::ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit) { this->Call3(EE_UNITS_GOAL_REPLACE_UNIT, H(inOld), H(inNew), (int64_t)H(inUnit)); }
 bool EEUnitGoal::Suits(EEUnit* inUnit) { return this->Call(EE_UNITS_GOAL_SUITS, H(inUnit)) != 0; }
 void EEUnitGoal::Work(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_WORK, H(inUnit)); }
-
-int64_t EEUnitGoal::Call(int32_t inOperation, uint64_t inA, uint64_t inB, EeUnitsGoalIo* ioArgs) const
-{ return ee_units_goal_call(inOperation, this->Base(), inA, inB, ioArgs); }
+int64_t EEUnitGoal::Call(int32_t inOperation, uint64_t inA, uint64_t inB, EeUnitsGoalIo* ioArgs) const { return ee_units_goal_call(inOperation, this->Base(), inA, inB, ioArgs); }
 
 int64_t EEUnitGoal::Call3(int32_t inOperation, uint64_t inA, uint64_t inB, int64_t inI0, int64_t inI1, int64_t inI2) const
 {
@@ -406,9 +387,7 @@ EEUnitGoal* EEUnitGoal::New(unsigned char inKind, bool inArg, int32_t inOperatio
     return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_io(inKind, inArg, inOperation, inA, inB, ioArgs));
 }
 
-int64_t EEUnitGoal::Field(int32_t inOperation, int inIndex) const
-{ return ee_units_goal_field(inOperation, this->Base(), inIndex); }
-
+int64_t EEUnitGoal::Field(int32_t inOperation, int inIndex) const { return ee_units_goal_field(inOperation, this->Base(), inIndex); }
 EeUnitsLocationGoal EEUnitGoal::Location() const { return ee_units_location_goal_of(H(this)); }
 EeCombatAttackGoal EEUnitGoal::Attack() const { return ee_combat_attack_of(H(this)); }
 
@@ -420,18 +399,12 @@ EEUnitGoal* EEUnitGoal::NewLocation(float inX, float inY, float inZ, bool inArg,
 }
 
 GE3DPoint EEUnitGoal::GetLocation() const { return PointOf(ee_units_location_goal_point(H(this))); }
-
-void EEUnitGoal::SetLocation(const GE3DPoint& inLocation)
-{ ee_units_location_goal_set_point(H(this), inLocation.GetX(), inLocation.GetY(), inLocation.GetZ()); }
-
+void EEUnitGoal::SetLocation(const GE3DPoint& inLocation) { ee_units_location_goal_set_point(H(this), inLocation.GetX(), inLocation.GetY(), inLocation.GetZ()); }
 void EEUnitGoal::SetUseGroupMovement(bool inValue) { ee_units_location_goal_set_group(H(this), 0, inValue); }
 void EEUnitGoal::SetGroupPathState(unsigned char inValue) { ee_units_location_goal_set_group(H(this), 1, inValue); }
 bool EEUnitGoal::FaceYaw(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_FACE_YAW, H(inUnit)) != 0; }
 EEUnitGoal* EEUnitGoal::NewPatrol(bool inArg) { return New(9, inArg, EE_UNITS_GOAL_PATROL_NEW_EMPTY); }
-
-EEUnitGoal* EEUnitGoal::NewPatrol(EEPPatrolGroup* inGroup, EEComplexUnit* inTarget, bool inArg)
-{ return New(9, inArg, EE_UNITS_GOAL_NEW_PATROL, H(inGroup), H(inTarget)); }
-
+EEUnitGoal* EEUnitGoal::NewPatrol(EEPPatrolGroup* inGroup, EEComplexUnit* inTarget, bool inArg) { return New(9, inArg, EE_UNITS_GOAL_NEW_PATROL, H(inGroup), H(inTarget)); }
 EEPPatrolGroup* EEUnitGoal::GetPatrolGroup() { return Of<EEPPatrolGroup>(this->Call(EE_UNITS_GOAL_PATROL_GROUP)); }
 EEComplexUnit* EEUnitGoal::GetPatrolTarget() { return Of<EEComplexUnit>(this->Call(EE_UNITS_GOAL_PATROL_TARGET)); }
 void EEUnitGoal::SetPatrolGroup(EEPPatrolGroup* inGroup) { this->Call(EE_UNITS_GOAL_PATROL_SET_GROUP, H(inGroup)); }
@@ -450,25 +423,13 @@ long EEUnitGoal::GetCalamityType(long* outTileX, long* outTileY, EEUnit** outTar
                                        reinterpret_cast<uint64_t*>(outTarget));
 }
 
-void EEUnitGoal::GetCalamityTargetLocation(GE3DPoint& outLocation)
-{ ee_units_goal_point(EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, false); }
-
+void EEUnitGoal::GetCalamityTargetLocation(GE3DPoint& outLocation) { ee_units_goal_point(EE_UNITS_GOAL_CALAMITY_TARGET_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, false); }
 EEUnitGoal* EEUnitGoal::NewExplore(bool inArg) { return New(10, inArg, EE_UNITS_GOAL_NEW_EXPLORE); }
-
-void EEUnitGoal::GetExploreTileCenter(GE3DPoint& outLocation)
-{ ee_units_goal_explore_center(EE_UNITS_GOAL_EXPLORE_TILE, this->Base(), (float(*)[3])&outLocation.mX); }
-
-EEUnitGoal* EEUnitGoal::NewUnloadTransport(EEComplexUnit* inTransport, long inX, long inY, bool inArg)
-{ return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(8, inArg, EE_UNITS_GOAL_NEW_UNLOAD, H(inTransport), 0, inX, inY, 0)); }
-
+void EEUnitGoal::GetExploreTileCenter(GE3DPoint& outLocation) { ee_units_goal_explore_center(EE_UNITS_GOAL_EXPLORE_TILE, this->Base(), (float(*)[3])&outLocation.mX); }
+EEUnitGoal* EEUnitGoal::NewUnloadTransport(EEComplexUnit* inTransport, long inX, long inY, bool inArg) { return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(8, inArg, EE_UNITS_GOAL_NEW_UNLOAD, H(inTransport), 0, inX, inY, 0)); }
 EEUnitGoal* EEUnitGoal::NewUnloadTransport(bool inArg) { return New(8, inArg, EE_UNITS_GOAL_UNLOAD_NEW_EMPTY); }
-
-EEComplexUnit* EEUnitGoal::GetUnloadTransport(long* outX, long* outY)
-{ return Of<EEComplexUnit>(ee_units_goal_unload_transport(EE_UNITS_GOAL_UNLOAD_FIELDS, this->Base(), outX, outY)); }
-
-void EEUnitGoal::SetUnloadTransport(EEComplexUnit* inTransport)
-{ this->Call(EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, H(inTransport)); }
-
+EEComplexUnit* EEUnitGoal::GetUnloadTransport(long* outX, long* outY) { return Of<EEComplexUnit>(ee_units_goal_unload_transport(EE_UNITS_GOAL_UNLOAD_FIELDS, this->Base(), outX, outY)); }
+void EEUnitGoal::SetUnloadTransport(EEComplexUnit* inTransport) { this->Call(EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, H(inTransport)); }
 bool EEUnitGoal::CanUnloadAtDestination() { return this->Call(EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD) != 0; }
 
 EEUnitGoal* EEUnitGoal::NewAttackGround(const GE3DPoint& inTarget, bool inArg)
@@ -488,50 +449,27 @@ void EEUnitGoal::SetAttacker(EEComplexUnit* inAttacker) { ee_combat_attack_set_f
 void EEUnitGoal::SetAttackTarget(EEUnit* inTarget) { this->Call(EE_COMBAT_GOAL_SET_TARGET, H(inTarget)); }
 void EEUnitGoal::RetargetGatePart(EEComplexUnit*) { this->Call(EE_COMBAT_GOAL_RETARGET_GATE); }
 void EEUnitGoal::SetSidestepCount(unsigned long inCount) { ee_combat_attack_set_field(H(this), 1, (uint32_t)inCount); }
-
-EEUnitGoal* EEUnitGoal::NewHealUnit(EEComplexUnit* inTarget, bool inArg)
-{ return New(15, inArg, EE_COMBAT_GOAL_NEW_HEAL, H(inTarget)); }
-
-EEUnitGoal* EEUnitGoal::NewHealUnit(bool inArg)
-{ return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(15, inArg, EE_COMBAT_GOAL_NEW_HEAL, 0, 0, 2, 0, 0)); }
-
+EEUnitGoal* EEUnitGoal::NewHealUnit(EEComplexUnit* inTarget, bool inArg) { return New(15, inArg, EE_COMBAT_GOAL_NEW_HEAL, H(inTarget)); }
+EEUnitGoal* EEUnitGoal::NewHealUnit(bool inArg) { return reinterpret_cast<EEUnitGoal*>(ee_units_goal_new_call(15, inArg, EE_COMBAT_GOAL_NEW_HEAL, 0, 0, 2, 0, 0)); }
 EEComplexUnit* EEUnitGoal::GetHealTarget() const { return Of<EEComplexUnit>(ee_combat_heal_target(H(this))); }
-
-EEUnitGoal* EEUnitGoal::NewLoad(unsigned char inKind, bool inArg)
-{ return New(inKind, inArg, EE_UNITS_GOAL_LOAD_NEW_EMPTY); }
-
+EEUnitGoal* EEUnitGoal::NewLoad(unsigned char inKind, bool inArg) { return New(inKind, inArg, EE_UNITS_GOAL_LOAD_NEW_EMPTY); }
 EEComplexUnit* EEUnitGoal::GetLoadContainer() { return Of<EEComplexUnit>(this->Call(EE_UNITS_GOAL_LOAD_FIELDS)); }
-
-U2DPoint<long> EEUnitGoal::GetLoadContainerTile()
-{ return U2DPoint<long>((long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 0), (long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 1)); }
-
-U2DPoint<long> EEUnitGoal::GetLoadUnitTile()
-{ return U2DPoint<long>((long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 2), (long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 3)); }
-
+U2DPoint<long> EEUnitGoal::GetLoadContainerTile() { return U2DPoint<long>((long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 0), (long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 1)); }
+U2DPoint<long> EEUnitGoal::GetLoadUnitTile() { return U2DPoint<long>((long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 2), (long)this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 3)); }
 bool EEUnitGoal::IsLoadGarrisonValid() { return this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 4) != 0; }
 unsigned long EEUnitGoal::GetNumLoadUnits() { return (unsigned long)this->Call(EE_UNITS_GOAL_LOAD_UNIT_COUNT); }
 bool EEUnitGoal::HasLoadUnit(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_LOAD_HAS_UNIT, H(inUnit)) != 0; }
 void EEUnitGoal::AddLoadUnit(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_LOAD_ADD_UNIT, H(inUnit)); }
-
-void EEUnitGoal::AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits)
-{ ee_units_goal_add_load_units(this->Base(), &inUnits); }
-
-EEUnitGoal* EEUnitGoal::NewBuildRepair(EEPlayer* inPlayer, EEUnit* inTarget, bool inArg)
-{ return New(4, inArg, EE_UNITS_GOAL_NEW_BUILD, H(inPlayer), H(inTarget)); }
-
+void EEUnitGoal::AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits) { ee_units_goal_add_load_units(this->Base(), &inUnits); }
+EEUnitGoal* EEUnitGoal::NewBuildRepair(EEPlayer* inPlayer, EEUnit* inTarget, bool inArg) { return New(4, inArg, EE_UNITS_GOAL_NEW_BUILD, H(inPlayer), H(inTarget)); }
 EEUnitGoal* EEUnitGoal::NewBuildRepair(bool inArg) { return New(4, inArg, EE_UNITS_GOAL_BUILD_NEW_EMPTY); }
 EEUnit* EEUnitGoal::GetBuildTarget() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_BUILD_FIELDS)); }
 long EEUnitGoal::GetBuildTechTreeID() { return (long)this->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1); }
-
-EEUnitGoal* EEUnitGoal::NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg)
-{ return New(6, inArg, EE_UNITS_GOAL_NEW_GATHER, H(inResource), H(inStorage)); }
-
+EEUnitGoal* EEUnitGoal::NewGather(EEUnit* inResource, EEUnit* inStorage, bool inArg) { return New(6, inArg, EE_UNITS_GOAL_NEW_GATHER, H(inResource), H(inStorage)); }
 EEUnitGoal* EEUnitGoal::NewGather(bool inArg) { return New(6, inArg, EE_UNITS_GOAL_GATHER_NEW_EMPTY); }
 EEUnit* EEUnitGoal::GetGatherResource() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_GATHER_FIELDS)); }
 EEUnit* EEUnitGoal::GetGatherStorage() { return Of<EEUnit>(this->Field(EE_UNITS_GOAL_GATHER_FIELDS, 0)); }
-
-bool EEUnitGoal::FindGatherSpot(EEComplexUnit* inUnit)
-{ return this->Call(EE_UNITS_GOAL_GATHER_FIND_SPOT, H(inUnit)) != 0; }
+bool EEUnitGoal::FindGatherSpot(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_GATHER_FIND_SPOT, H(inUnit)) != 0; }
 
 
 // out of line from ee/EEUnitGoal.h (its Rust function headers stay out of it)

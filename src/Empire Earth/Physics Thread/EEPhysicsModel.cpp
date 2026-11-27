@@ -382,7 +382,5 @@ extern "C" uint32_t ee_units_pm_host_blocking_id(uint64_t inObject)
 // out of line from ee/EEPhysicsModel.h (its Rust function headers stay out of it)
 void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)this->mKind, inUnit); }
 void EEPhysicsModel::Step0(EEComplexUnit* inUnit) { ee_units_pm_step0((int32_t)this->mKind, inUnit); }
-
-float EEPhysicsModel::ComputeRoll(EEComplexUnit* inUnit, float inValue)
-{ return ee_units_pm_compute_roll((int32_t)this->mKind, inUnit, inValue); }
+float EEPhysicsModel::ComputeRoll(EEComplexUnit* inUnit, float inValue) { return ee_units_pm_compute_roll((int32_t)this->mKind, inUnit, inValue); }
 
