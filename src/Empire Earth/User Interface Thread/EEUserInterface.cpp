@@ -135,13 +135,11 @@ static GERectangle sSideCell(30.0f, 0.0f, 48.0f, 20.0f);           // 0x564528 (
 // ---- the one-statement shims of ee_screens backgrounds_calls.rs (UI lane round 8: the frame's fill and pieces,
 // Open, the map's LoadBackground): each one call, no logic
 #define GB(x) reinterpret_cast<EEUIBGenericBackground*>(x)
+static_assert(sizeof(GEColor) == 3 * sizeof(float), "the generic background's mColor: hud_fields.rs [f32; 3]");
 #define GBB(x) reinterpret_cast<GEBitmap*>(x)
 #define MB(x) reinterpret_cast<EEUIBMapBackground*>(x)
 static const GERectangle* const kGBCells[] = {&sEdgeCell, &sFrameCornerCell, &sCornerCell, &sSideCell};
 // LoadBackground's locals
-extern "C" void ee_screenscpp_gb_set_color(uintptr_t inBg, uintptr_t inColor)
-{ GB(inBg)->mColor = *reinterpret_cast<const GEColor*>(inColor); }
-extern "C" uintptr_t ee_screenscpp_gb_color(uintptr_t inBg) { return (uintptr_t)&GB(inBg)->mColor; }
 extern "C" uintptr_t ee_screenscpp_gb_bitmap(uintptr_t inBg) { return (uintptr_t)GB(inBg)->GetBitmap(); }
 extern "C" void ee_screenscpp_gb_stretch(uintptr_t inBitmap, float inT0, float inT1, float inT2, float inT3, float inD0, float inD1, float inD2, float inD3, uint32_t inCell, uint32_t inScreen)
 { GBB(inBitmap)->ComputeStretchedCoordsAndScale(GERectangle(inT0, inT1, inT2, inT3), GERectangle(inD0, inD1, inD2, inD3), *kGBCells[inCell], inScreen); }

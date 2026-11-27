@@ -1395,3 +1395,16 @@ pub(crate) fn sf_slot_set(control: usize, slot: u32, value: usize) {
 pub(crate) fn sf_slots(control: usize) -> usize {
     with_rec!(control, ShellSlots, SlotsF, |r| r.mSlots.as_mut_ptr() as usize)
 }
+
+// ---- the generic background's tint (its record's `mColor`) (LLE/UI round 4, fork D)
+
+/// `mColor = *color` (a `GEColor`: three floats).
+pub(crate) fn gb_set_color(bg: usize, color: usize) {
+    // SAFETY: the shim's contract: a live colour
+    let c = unsafe { *(color as *const [f32; 3]) };
+    with_rec!(bg, Background, BgF, |r| r.mColor = c)
+}
+/// `&mColor`.
+pub(crate) fn gb_color(bg: usize) -> usize {
+    with_rec!(bg, Background, BgF, |r| r.mColor.as_mut_ptr() as usize)
+}

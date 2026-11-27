@@ -127,7 +127,8 @@ pub struct EeScreensStatusButtonObjects {
     pub mBuildQueue: *mut c_void,
 }
 
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags.
+/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
+/// tint.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBackgroundFields {
@@ -137,6 +138,8 @@ pub struct EeScreensBackgroundFields {
     pub mScaleY: f32,
     /// (3 from EEUIFError)
     pub mFrameFlags: c_ulong,
+    /// the tint (a `GEColor`: red, green, blue; the constructor's)
+    pub mColor: [f32; 3],
 }
 
 /// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.

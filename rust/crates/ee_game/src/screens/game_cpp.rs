@@ -1331,12 +1331,12 @@ shims! {
     // EEUIBGenericBackground.cpp's (backgrounds_calls.rs)
     fn gb_set_opacity(bg: usize, opacity: f32) = uit_direct::gb_set_opacity;
     fn gb_set_flags(bg: usize, flags: u32) = uit_direct::gb_set_flags;
-    fn gb_set_color(bg: usize, color: usize) = ee_screenscpp_gb_set_color;
+    fn gb_set_color(bg: usize, color: usize) = uit_direct::gb_set_color;
     fn gb_set_scale_x(bg: usize, scale: f32) = uit_direct::gb_set_scale_x;
     fn gb_set_scale_y(bg: usize, scale: f32) = uit_direct::gb_set_scale_y;
     fn gb_rasterizer(bg: usize) -> usize = uit_direct::gb_rasterizer;
     fn gb_screen(bg: usize) -> u32 = uit_direct::gb_screen;
-    fn gb_color(bg: usize) -> usize = ee_screenscpp_gb_color;
+    fn gb_color(bg: usize) -> usize = uit_direct::gb_color;
     fn gb_opacity(bg: usize) -> f32 = uit_direct::gb_opacity;
     fn gb_bitmap(bg: usize) -> usize = ee_screenscpp_gb_bitmap;
     fn gb_stretch(bitmap: usize, t0: f32, t1: f32, t2: f32, t3: f32, d0: f32, d1: f32, d2: f32, d3: f32, cell: u32, screen: u32) = ee_screenscpp_gb_stretch;
