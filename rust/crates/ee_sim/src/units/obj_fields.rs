@@ -58,7 +58,8 @@ impl EeUnitsComplexDopFields {
     /// `EEDoppelganger` (its vtable pointer and [`EeUnitsDopFields`]; EEDoppelgangerManager.cpp asserts it).
     pub fn of(handle: u64) -> *mut EeUnitsComplexDopFields {
         let at = std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsDopFields>();
-        (handle as usize + at.next_multiple_of(std::mem::align_of::<EeUnitsComplexDopFields>())) as *mut EeUnitsComplexDopFields
+        (handle as usize + at.next_multiple_of(std::mem::align_of::<EeUnitsComplexDopFields>()))
+            as *mut EeUnitsComplexDopFields
     }
 }
 

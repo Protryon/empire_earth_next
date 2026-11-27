@@ -316,7 +316,9 @@ mod game {
             // round 15)
             unsafe {
                 match op {
-                    crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => (*crate::units::rec::stats(a)).mWonderUnitSet as i64,
+                    crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => {
+                        (*crate::units::rec::stats(a)).mWonderUnitSet as i64
+                    }
                     _ => ee_units_lf_host(op, a, b, c, d, f),
                 }
             }
