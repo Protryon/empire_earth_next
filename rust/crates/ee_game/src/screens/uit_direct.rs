@@ -1114,3 +1114,111 @@ pub(crate) fn cu_camera_zoom() -> f32 {
     // SAFETY: the world's camera's record
     unsafe { (*f).mZoom }
 }
+
+// ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
+// the map's size (LLE/UI round 4, fork D). A missing class answers 0 (the C++ would have crashed).
+
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
+
+/// `gUnitClassTable[index]`'s view over `f` (`default` for an empty slot or an index past the table).
+fn with_class_at<R>(index: i64, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
+    let t = token();
+    match usize::try_from(index).ok().and_then(|i| ClassView::by_index(&t, i)) {
+        Some(c) => f(&c),
+        None => default,
+    }
+}
+/// The unit's class's view over `f`.
+fn with_unit_class<R>(unit: usize, default: R, f: impl FnOnce(&ClassView<'_>) -> R) -> R {
+    with_unit(unit, None, |u| u.class().map(|c| f(&c))).unwrap_or(default)
+}
+
+pub(crate) fn uh_class_exists(index: i32) -> bool {
+    with_class_at(index as i64, false, |_| true)
+}
+pub(crate) fn uh_class_enabled(index: i32) -> bool {
+    with_class_at(index as i64, false, |c| world_field!(c.fields(), mIsEnabled))
+}
+pub(crate) fn uh_class_placeable(index: i32) -> bool {
+    with_class_at(index as i64, false, |c| world_field!(c.fields(), mIsPlayerPlaceable))
+}
+pub(crate) fn uh_class_category(index: i32) -> i32 {
+    with_class_at(index as i64, 0, |c| c.category() as i32)
+}
+pub(crate) fn uh_class_type(index: i32) -> i32 {
+    with_class_at(index as i64, 0, |c| c.unit_type() as i32)
+}
+/// `(int64_t)gUnitClassTable[(long)class]->mNameStringID`.
+pub(crate) fn sh_class_name_id(unit_class: i64) -> i64 {
+    with_class_at(unit_class as c_long as i64, 0, |c| world_field!(c.fields(), mNameStringID) as i64)
+}
+pub(crate) fn sh_class_epoch(unit_class: i64) -> i64 {
+    with_class_at(unit_class as c_long as i64, 0, |c| world_field!(c.fields(), mEpoch) as i64)
+}
+/// `(int64_t)mFamily` (an `unsigned long`).
+pub(crate) fn sh_class_family(unit_class: i64) -> i64 {
+    with_class_at(unit_class as c_long as i64, 0, |c| c.family() as i64)
+}
+/// The unit's class turns (`mAngularAcceleration > 0`).
+pub(crate) fn sh_unit_turns(unit: usize) -> bool {
+    with_unit_class(unit, false, |c| world_field!(c.fields(), mAngularAcceleration) > 0.0)
+}
+pub(crate) fn mg_complex_airport(complex: usize) -> bool {
+    with_unit_class(complex, false, |c| c.unit_type() == EEUnitTypeID::kUnitTypeAirport as u64)
+}
+/// The status box call's unit is a gate.
+pub(crate) fn sb_is_gate_fill(call: usize) -> bool {
+    with_unit_class(box_unit(call), false, |c| c.category() == EEUnitCategory::kUnitCategoryGate as u64)
+}
+pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
+    let t = token();
+    // SAFETY: the shim's contract: a live unit class or NULL
+    unsafe { ClassView::of(&t, class as u64) }
+        .is_some_and(|c| c.category() == EEUnitCategory::kUnitCategoryNavalBuilding as u64)
+}
+/// The unit's class's improvement factor of the call's button's attribute (None past the factors or without one).
+fn up_factor(call: usize, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
+    let attribute = usize::try_from(up_attribute(call)).ok()?;
+    with_unit_class(unit, None, |c| {
+        use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks as Links;
+        let at = c.handle() as usize
+            + ee_sim::world::layout::layout().class_links as usize
+            + core::mem::offset_of!(Links, mImprovements);
+        // SAFETY: the live class's links record's pointer member
+        let improvements = unsafe { *(at as *const *const ee_data::tables::EeDataUpgradeFields) };
+        if improvements.is_null() {
+            return None;
+        }
+        // SAFETY: the class's improvements record, live with the class
+        unsafe { (*improvements).mFactors.get(attribute).copied() }
+    })
+}
+/// `mUnitClass->mImprovements->mFactors[UPB(call)->mAttribute].mOffset`.
+pub(crate) fn up_step(call: usize, unit: usize) -> f32 {
+    up_factor(call, unit).map_or(0.0, |f| f.mOffset)
+}
+pub(crate) fn up_cost_factor(call: usize, unit: usize) -> f32 {
+    up_factor(call, unit).map_or(0.0, |f| f.mScale)
+}
+/// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
+pub(crate) fn mf_node_class_exists(rec: usize) -> bool {
+    let node = with_call(rec, |c| c.mNode as usize);
+    let class = node_data!(node, -1, mUnitClass) as i64;
+    with_class_at(class, false, |_| true)
+}
+
+/// `gWorld.mMap`'s RTS record's member `$f` (0 without a map).
+macro_rules! map_field {
+    ($f:ident) => {
+        with_world(0, |w| w.map().map_or(0, |m| world_field!(m.rts(), $f) as i32))
+    };
+}
+pub(crate) fn mm_map_width() -> i32 {
+    map_field!(mL195614)
+}
+pub(crate) fn mm_map_height() -> i32 {
+    map_field!(mL195610)
+}
+pub(crate) fn mm_map_size() -> i32 {
+    map_field!(mSize)
+}

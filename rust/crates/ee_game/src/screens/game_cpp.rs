@@ -999,7 +999,7 @@ shims! {
     fn sb_name_empty(call: usize) -> bool = ee_screenscpp_sb_name_empty;
     fn sb_text_class_name(call: usize) = ee_screenscpp_sb_text_class_name;
     fn sb_text_stats_name(call: usize) = ee_screenscpp_sb_text_stats_name;
-    fn sb_is_gate_fill(call: usize) -> bool = ee_screenscpp_sb_is_gate_fill;
+    fn sb_is_gate_fill(call: usize) -> bool = uit_direct::sb_is_gate_fill;
     fn sb_is_gate(call: usize) -> bool = ee_screenscpp_sb_is_gate;
     fn sb_gate_locked(call: usize) -> bool = uit_direct::sb_gate_locked;
     fn sb_suffix_clear() = ee_screenscpp_sb_suffix_clear;
@@ -1093,7 +1093,7 @@ shims! {
     fn sbt_calamity_cost(calamity: usize) -> i64 = ee_screenscpp_sbt_calamity_cost;
     fn sbt_class(index: i64) -> usize = ee_screenscpp_sbt_class;
     fn sbt_class_is_land_building(class: usize) -> bool = ee_screenscpp_sbt_class_is_land_building;
-    fn sbt_class_naval_building(class: usize) -> bool = ee_screenscpp_sbt_class_naval_building;
+    fn sbt_class_naval_building(class: usize) -> bool = uit_direct::sbt_class_naval_building;
     fn sbt_class_upgrade_named(class: usize) -> bool = ee_screenscpp_sbt_class_upgrade_named;
     fn sbt_class_population(class: usize) -> i64 = ee_screenscpp_sbt_class_population;
     fn sbt_can_produce(rec: usize, count: i64) -> bool = ee_screenscpp_sbt_can_produce;
@@ -1186,7 +1186,7 @@ shims! {
     fn mg_complex_built(complex: usize) -> bool = uit_direct::mg_complex_built;
     fn mg_complex_commandable(complex: usize) -> bool = uit_direct::mg_complex_commandable;
     fn mg_complex_rally(complex: usize) -> bool = ee_screenscpp_mg_complex_rally;
-    fn mg_complex_airport(complex: usize) -> bool = ee_screenscpp_mg_complex_airport;
+    fn mg_complex_airport(complex: usize) -> bool = uit_direct::mg_complex_airport;
     fn mg_research_queued(complex: usize, node: usize) -> bool = ee_screenscpp_mg_research_queued;
     fn mg_current_player() -> usize = ee_screenscpp_mg_current_player;
     fn mg_player_observer(player: usize) -> bool = uit_direct::mg_player_observer;
@@ -1319,9 +1319,9 @@ shims! {
     fn mm_left_down(map: usize) -> bool = ee_screenscpp_mm_left_down;
     fn mm_pointer() -> i64 = uit_direct::mm_pointer;
     fn mm_form_ui_state_clear(map: usize) = ee_screenscpp_mm_form_ui_state_clear;
-    fn mm_map_width() -> i32 = ee_screenscpp_mm_map_width;
-    fn mm_map_height() -> i32 = ee_screenscpp_mm_map_height;
-    fn mm_map_size() -> i32 = ee_screenscpp_mm_map_size;
+    fn mm_map_width() -> i32 = uit_direct::mm_map_width;
+    fn mm_map_height() -> i32 = uit_direct::mm_map_height;
+    fn mm_map_size() -> i32 = uit_direct::mm_map_size;
     fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 = ee_screenscpp_mm_update_map_to_pixel;
     fn mm_world_coordinates(extent: f32) = ee_screenscpp_mm_world_coordinates;
     fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_mm_set_bounds;
@@ -1983,7 +1983,7 @@ shims! {
     fn mf_gate_terminate(rec: usize) = ee_screenscpp_mf_gate_terminate;
     fn mf_node_load(rec: usize, technology: i64) = ee_screenscpp_mf_node_load;
     fn mf_has_node(rec: usize) -> bool = uit_direct::mf_has_node;
-    fn mf_node_class_exists(rec: usize) -> bool = ee_screenscpp_mf_node_class_exists;
+    fn mf_node_class_exists(rec: usize) -> bool = uit_direct::mf_node_class_exists;
     fn mf_can_produce(rec: usize, technology: i64) -> i64 = ee_screenscpp_mf_can_produce;
     fn mf_play_sound(sound: i64) = ee_screenscpp_mf_play_sound;
     fn mf_chat_log_error(rec: usize) = ee_screenscpp_mf_chat_log_error;
@@ -2079,9 +2079,9 @@ shims! {
     fn sh_tree_epoch_reached(tree: usize, technology: i64) -> bool = ee_screenscpp_sh_tree_epoch_reached;
     fn sh_tree_obsoleted(tree: usize, technology: i64) -> i64 = ee_screenscpp_sh_tree_obsoleted;
     fn sh_tree_mark_player(tree: usize) = ee_screenscpp_sh_tree_mark_player;
-    fn sh_class_name_id(unit_class: i64) -> i64 = ee_screenscpp_sh_class_name_id;
-    fn sh_class_epoch(unit_class: i64) -> i64 = ee_screenscpp_sh_class_epoch;
-    fn sh_class_family(unit_class: i64) -> i64 = ee_screenscpp_sh_class_family;
+    fn sh_class_name_id(unit_class: i64) -> i64 = uit_direct::sh_class_name_id;
+    fn sh_class_epoch(unit_class: i64) -> i64 = uit_direct::sh_class_epoch;
+    fn sh_class_family(unit_class: i64) -> i64 = uit_direct::sh_class_family;
     fn sh_list_insert(control: usize, text: usize, index: i64) = ee_screenscpp_sh_list_insert;
     fn sh_list_data(control: usize, index: i64, out: EeScreensShimOut) = ee_screenscpp_sh_list_data;
     fn sh_unit_name_id(unit: usize) -> i64 = uit_direct::sh_unit_name_id;
@@ -2096,7 +2096,7 @@ shims! {
     fn sh_editor_selected_count(control: usize) -> u32 = ee_screenscpp_sh_editor_selected_count;
     fn sh_editor_selected(control: usize, index: u32) -> usize = ee_screenscpp_sh_editor_selected;
     fn sh_unit_has_complex(unit: usize) -> bool = uit_direct::sh_unit_has_complex;
-    fn sh_unit_turns(unit: usize) -> bool = ee_screenscpp_sh_unit_turns;
+    fn sh_unit_turns(unit: usize) -> bool = uit_direct::sh_unit_turns;
     fn sh_tr_from_unit(unit: usize) = ee_screenscpp_sh_tr_from_unit;
     fn sh_tr_to_unit(unit: usize) = ee_screenscpp_sh_tr_to_unit;
     fn sh_key_load(which: u32) -> i64 = ee_screenscpp_sh_key_load;
@@ -2168,8 +2168,8 @@ shims! {
     fn up_disabled(call: usize) -> bool = uit_direct::up_disabled;
     fn up_set_disabled(call: usize, value: bool) = uit_direct::up_set_disabled;
     fn up_editor_complex(call: usize) -> usize = ee_screenscpp_up_editor_complex;
-    fn up_step(call: usize, unit: usize) -> f32 = ee_screenscpp_up_step;
-    fn up_cost_factor(call: usize, unit: usize) -> f32 = ee_screenscpp_up_cost_factor;
+    fn up_step(call: usize, unit: usize) -> f32 = uit_direct::up_step;
+    fn up_cost_factor(call: usize, unit: usize) -> f32 = uit_direct::up_cost_factor;
     fn up_unit_type(unit: usize) -> i64 = ee_screenscpp_up_unit_type;
     fn up_class_exists(unit_type: i64) -> bool = ee_screenscpp_up_class_exists;
     fn up_class_technology(unit_type: i64) -> i64 = ee_screenscpp_up_class_technology;
@@ -2189,9 +2189,9 @@ shims! {
     fn up_icon_top(call: usize) -> f32 = ee_screenscpp_up_icon_top;
     fn up_icon_set_location(call: usize, x: f32, y: f32) = ee_screenscpp_up_icon_set_location;
     // EEUIFMainGame.cpp's unit hack (unit_hack_calls.rs)
-    fn uh_class_exists(index: i32) -> bool = ee_screenscpp_uh_class_exists;
-    fn uh_class_enabled(index: i32) -> bool = ee_screenscpp_uh_class_enabled;
-    fn uh_class_placeable(index: i32) -> bool = ee_screenscpp_uh_class_placeable;
+    fn uh_class_exists(index: i32) -> bool = uit_direct::uh_class_exists;
+    fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
+    fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
     fn uh_class_name(index: i32, name: EeScreensShimOut) = ee_screenscpp_uh_class_name;
     fn uh_combo_append(form: usize, line: EeScreensShimText) = ee_screenscpp_uh_combo_append;
     fn uh_combo_trigger(form: usize) -> usize = ee_screenscpp_uh_combo_trigger;
@@ -2252,8 +2252,8 @@ shims! {
     fn su_click_execute(ctl: usize, x: f32, y: f32) = ee_screenscpp_su_click_execute;
     fn su_left_down(ctl: usize) -> i64 = ee_screenscpp_su_left_down;
     fn uh_class_count() -> i32 = ee_screenscpp_uh_class_count;
-    fn uh_class_category(index: i32) -> i32 = ee_screenscpp_uh_class_category;
-    fn uh_class_type(index: i32) -> i32 = ee_screenscpp_uh_class_type;
+    fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
+    fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
     fn uh_combo_clear(form: usize) = ee_screenscpp_uh_combo_clear;
     fn uh_tile(x: f32, y: f32) -> bool = ee_screenscpp_uh_tile;
     fn uh_player_skipped(player: i32) -> bool = ee_screenscpp_uh_player_skipped;
