@@ -974,12 +974,6 @@ void ee_won_asyncop_kill(const EeWonAsyncOp *o, bool finish);
 /// `o` is valid.
 void ee_won_asyncop_complete(const EeWonAsyncOp *o);
 
-/// `AsyncOp`'s start run async.
-///
-/// # Safety
-/// `o` is valid.
-void ee_won_asyncop_start_run_async(const EeWonAsyncOp *o);
-
 /// `AsyncOp`'s run as timer.
 ///
 /// # Safety
@@ -1093,10 +1087,6 @@ bool ee_won_thread_is_stopped(const EeWonThread *t);
 
 /// # Safety
 /// `t` is valid.
-void ee_won_thread_set_stopped(const EeWonThread *t, bool stopped);
-
-/// # Safety
-/// `t` is valid.
 bool ee_won_thread_is_running(const EeWonThread *t);
 
 /// # Safety
@@ -1169,10 +1159,6 @@ void ee_won_timer_thread_purge(const EeWonTimerThread *t);
 /// `t` is valid.
 uint32_t ee_won_timer_thread_wait_time(const EeWonTimerThread *t);
 
-/// # Safety
-/// `t` is valid.
-size_t ee_won_timer_thread_len(const EeWonTimerThread *t);
-
 EeWonOpContainer *ee_won_container_new(const EeWonCoreHooks *core);
 
 /// # Safety
@@ -1190,14 +1176,6 @@ void ee_won_container_purge(const EeWonOpContainer *c);
 /// # Safety
 /// `c` is valid.
 void ee_won_container_pump(const EeWonOpContainer *c, uint32_t wait, int32_t max_ops);
-
-/// # Safety
-/// `c` is valid.
-size_t ee_won_container_len(const EeWonOpContainer *c);
-
-/// # Safety
-/// `c` is valid.
-void *ee_won_container_current(const EeWonOpContainer *c);
 
 }  // extern "C"
 

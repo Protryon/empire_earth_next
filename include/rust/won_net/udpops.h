@@ -126,12 +126,6 @@ void *ee_won_udprecvop_verifier(const EeWonUdpRecvOp *r);
 /// `r` is live.
 void *ee_won_udprecvop_verifier_context(const EeWonUdpRecvOp *r);
 
-/// `QueueRecv`.
-///
-/// # Safety
-/// `r` is live.
-void ee_won_udprecvop_queue_recv(const EeWonUdpRecvOp *r);
-
 /// `RecvCallback`: a datagram from `from` (`data` null for none).
 ///
 /// # Safety
@@ -152,17 +146,6 @@ void ee_won_udprecvop_cleanup(const EeWonUdpRecvOp *r);
 /// # Safety
 /// `r` is live.
 void ee_won_udprecvop_run(const EeWonUdpRecvOp *r);
-
-/// RoutingGetUserStatusOp's constructor's settings (2c6630; R6 WON round 33): the server address, the manager, the
-/// retransmits and the message time-out, in the original's order.
-///
-/// # Safety
-/// `r` is live; `addr` a live address.
-void ee_won_udpsendrecvop_setup(const EeWonUdpSendRecvOp *r,
-                                const EeWonIpAddr *addr,
-                                void *manager,
-                                int32_t retransmits,
-                                uint32_t timeout);
 
 /// A request op's object.
 ///
@@ -280,12 +263,6 @@ void ee_won_udpsendrecvop_set_timeout(const EeWonUdpSendRecvOp *r, uint32_t t);
 /// # Safety
 /// `r` is live.
 uint32_t ee_won_udpsendrecvop_timeout(const EeWonUdpSendRecvOp *r);
-
-/// `SendRequest`.
-///
-/// # Safety
-/// `r` is live.
-void ee_won_udpsendrecvop_send_request(const EeWonUdpSendRecvOp *r);
 
 /// `RunHook`.
 ///

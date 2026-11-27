@@ -180,7 +180,6 @@
 #include "rust/won_net/multiping.h"
 #include "rust/won_net/ops.h"
 #include "rust/won_net/patch.h"
-#include "rust/won_net/path.h"
 #include "rust/won_net/peerauth.h"
 #include "rust/won_net/peerobj.h"
 #include "rust/won_net/peerop.h"

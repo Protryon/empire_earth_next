@@ -6,7 +6,6 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_net/ffi.h"
 #include "rust/won_net/udpops.h"
 
 /// The op's map (ids as the C++ `unsigned long`s they are: 64-bit on LP64 systems, sent as their low 32 bits).
@@ -49,22 +48,6 @@ void ee_won_userstatus_put(EeWonUserStatus *s, uint64_t id, uint8_t status);
 /// # Safety
 /// As [`ee_won_userstatus_add`]; `sink` takes `context`.
 void ee_won_userstatus_each(const EeWonUserStatus *s, EeWonUserStatusSink sink, void *context);
-
-/// The request datagram to `sink`.
-///
-/// # Safety
-/// As [`ee_won_userstatus_add`]; `sink` takes `context`.
-void ee_won_userstatus_request(const EeWonUserStatus *s, EeWonByteSink sink, void *context);
-
-/// `CheckResponse`: the message (`len` bytes) read from `pos`; returns the status, `out_pos` the position after.
-///
-/// # Safety
-/// As [`ee_won_userstatus_add`]; `data` holds `len` bytes; `out_pos` is writable.
-int32_t ee_won_userstatus_reply(EeWonUserStatus *s,
-                                const uint8_t *data,
-                                size_t len,
-                                size_t pos,
-                                size_t *out_pos);
 
 /// `RoutingGetUserStatusOp(addr, manager)`'s body (2c6630; the C++ class went in R6 WON lobby and network round 36):
 /// a new, empty map, 3 retransmits, a 1 s reply wait. The op is `new UDPManagerSendRecvOp(body, addr, manager)`; its

@@ -130,11 +130,6 @@ impl EeWonThread {
         self.running.load(Ordering::SeqCst)
     }
 
-    /// `ThreadFunc`'s loops after a stop: `mStopped=false` (WONSound's thread restarts its loop).
-    pub fn set_stopped(&self, stopped: bool) {
-        self.stopped.store(stopped, Ordering::SeqCst)
-    }
-
     pub fn set_auto_delete(&self, on: bool) {
         self.auto_delete.store(on, Ordering::SeqCst)
     }
@@ -261,14 +256,6 @@ pub unsafe extern "C" fn ee_won_thread_mark_stopped(t: *const EeWonThread) -> bo
 pub unsafe extern "C" fn ee_won_thread_is_stopped(t: *const EeWonThread) -> bool {
     // SAFETY: the caller's contract
     unsafe { (*t).is_stopped() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_thread_set_stopped(t: *const EeWonThread, stopped: bool) {
-    // SAFETY: the caller's contract
-    unsafe { (*t).set_stopped(stopped) }
 }
 
 /// # Safety
@@ -606,14 +593,6 @@ pub unsafe extern "C" fn ee_won_timer_thread_wait_time(t: *const EeWonTimerThrea
     unsafe { (*t).wait_time() }
 }
 
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_timer_thread_len(t: *const EeWonTimerThread) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*t).len() }
-}
-
 // ---- AsyncOpContainer
 
 /// The C++ steps the container takes on an op (`AsyncOp*`): references, its status, its run and its completion.
@@ -825,22 +804,6 @@ pub unsafe extern "C" fn ee_won_container_purge(c: *const EeWonOpContainer) {
 pub unsafe extern "C" fn ee_won_container_pump(c: *const EeWonOpContainer, wait: u32, max_ops: i32) {
     // SAFETY: the caller's contract
     unsafe { (*c).pump(wait, max_ops) }
-}
-
-/// # Safety
-/// `c` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_len(c: *const EeWonOpContainer) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*c).len() }
-}
-
-/// # Safety
-/// `c` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_container_current(c: *const EeWonOpContainer) -> *mut c_void {
-    // SAFETY: the caller's contract
-    unsafe { (*c).current() as *mut c_void }
 }
 
 #[cfg(test)]

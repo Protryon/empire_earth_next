@@ -7,7 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/won_net/ffi.h"
-#include "rust/won_net/hostop.h"
 
 /// `mGroupId` (u16)
 constexpr static const int32_t EE_WON_RTF_GROUP_ID = 0;
@@ -322,15 +321,6 @@ size_t ee_won_routeop_ids(const EeWonRouteOp *op, uint16_t *out, size_t capacity
 /// `op` is a live op; `ids` holds `count` entries.
 void ee_won_routeop_set_ids(EeWonRouteOp *op, const uint16_t *ids, size_t count);
 
-/// `SendRequest`: the message into `sink` (not called when the op sends nothing); returns 0 for nothing sent, 1
-/// sent, 3 sent and the op waits for its reply (`AddOp`).
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-int32_t ee_won_routeop_request(EeWonRouteOp *op,
-                               EeWonByteSink sink,
-                               void *context);
-
 /// `HandleReply(message, msg)`, the reader at `pos` of `data` (`length` bytes); `pending`: the op's status is
 /// pending.
 ///
@@ -351,14 +341,6 @@ void ee_won_routeop_reply(EeWonRouteOp *op,
 bool ee_won_routeop_parse_group_list(EeWonRouteOp *op,
                                      const uint8_t *data,
                                      size_t length);
-
-/// A group list request op's (`RustServerOp::NewGroupListReq`, reqlast.rs) checked replies read again into this
-/// connection-less group list op (`RouteGroupListOf`).
-///
-/// # Safety
-/// `op` is a live op; `host` is a live host op.
-void ee_won_routeop_read_group_list_of(EeWonRouteOp *op,
-                                       const EeWonHostOp *host);
 
 /// The op's records of one container, each into `sink` in the container's order: `EE_WON_RTR_CLIENT` (the client
 /// map), `EE_WON_RTR_MEMBER` (the member map; each member with a client is followed by its

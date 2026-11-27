@@ -28,13 +28,6 @@ void ee_won_api_set_file_directory(const uint8_t *dir,
 /// `sink` is valid with `context`.
 void ee_won_api_file_directory(EeWonByteSink sink, void *context);
 
-/// `HTTPGetOp`'s constructors' proxy file read (`dir`: `WONAPICore::GetDefaultFileDirectory()`, `len` bytes).
-///
-/// # Safety
-/// `dir` holds `len` bytes.
-void ee_won_http_proxy_read(const uint8_t *dir,
-                            size_t len);
-
 }  // extern "C"
 
 #endif  // EE_RUST_WON_NET_HOSTNATIVE_H

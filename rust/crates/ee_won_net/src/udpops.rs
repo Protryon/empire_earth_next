@@ -698,14 +698,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_verifier(r: *const EeWonUdpRecvOp) -> 
 pub unsafe extern "C" fn ee_won_udprecvop_verifier_context(r: *const EeWonUdpRecvOp) -> *mut c_void {
     obj!(r).verifier().1 as *mut c_void
 }
-/// `QueueRecv`.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udprecvop_queue_recv(r: *const EeWonUdpRecvOp) {
-    obj!(r).queue_recv()
-}
 /// `RecvCallback`: a datagram from `from` (`data` null for none).
 ///
 /// # Safety
@@ -743,25 +735,6 @@ pub unsafe extern "C" fn ee_won_udprecvop_run(r: *const EeWonUdpRecvOp) {
     obj!(r).run()
 }
 
-/// RoutingGetUserStatusOp's constructor's settings (2c6630; R6 WON round 33): the server address, the manager, the
-/// retransmits and the message time-out, in the original's order.
-///
-/// # Safety
-/// `r` is live; `addr` a live address.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_setup(
-    r: *const EeWonUdpSendRecvOp,
-    addr: *const EeWonIpAddr,
-    manager: *mut c_void,
-    retransmits: i32,
-    timeout: u32,
-) {
-    // SAFETY: the caller's value
-    obj!(r).set_address(unsafe { &*addr });
-    obj!(r).set_manager(manager as usize);
-    obj!(r).set_retry_limit(retransmits);
-    obj!(r).set_timeout(timeout);
-}
 /// A request op's object.
 ///
 /// # Safety
@@ -933,14 +906,6 @@ pub unsafe extern "C" fn ee_won_udpsendrecvop_set_timeout(r: *const EeWonUdpSend
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_udpsendrecvop_timeout(r: *const EeWonUdpSendRecvOp) -> u32 {
     obj!(r).timeout()
-}
-/// `SendRequest`.
-///
-/// # Safety
-/// `r` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_udpsendrecvop_send_request(r: *const EeWonUdpSendRecvOp) {
-    obj!(r).send_request()
 }
 /// `RunHook`.
 ///

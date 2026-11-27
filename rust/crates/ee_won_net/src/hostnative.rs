@@ -400,16 +400,6 @@ pub(crate) fn answer(file: &OpFile, code: i32, n: [i64; 2], data: &[u8]) -> Opti
     }
 }
 
-/// `HTTPGetOp`'s constructors' proxy file read (`dir`: `WONAPICore::GetDefaultFileDirectory()`, `len` bytes).
-///
-/// # Safety
-/// `dir` holds `len` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_proxy_read(dir: *const u8, len: usize) {
-    // SAFETY: the caller's bytes
-    read_proxy_file(unsafe { crate::ffi::bytes(dir, len) });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
