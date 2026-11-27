@@ -574,7 +574,7 @@ shims! {
     fn options_from_lobby_copy() = ee_screenscpp_options_from_lobby_copy;
     // EEUserInterface.cpp's (ui_calls.rs)
     fn gfx_post_pause() = ee_screenscpp_gfx_post_pause;
-    fn gfx_paused() -> bool = ee_screenscpp_gfx_paused;
+    fn gfx_paused() -> bool = uit_direct::gfx_paused;
     fn sleep(milliseconds: u32) = ee_screenscpp_sleep;
     fn pointer_shown() -> bool = ee_screenscpp_pointer_shown;
     fn game_window_width() -> u32 = ee_screenscpp_game_window_width;
@@ -823,8 +823,8 @@ shims! {
     fn mf_calamity_set(rec: usize, calamity: i32) = ee_screenscpp_mf_calamity_set;
     fn mf_calamity_set_caster(rec: usize) = ee_screenscpp_mf_calamity_set_caster;
     fn mf_calamity_target_kind(rec: usize) -> i64 = ee_screenscpp_mf_calamity_target_kind;
-    fn mouse_shift_off() = ee_screenscpp_mouse_shift_off;
-    fn mouse_set_pointer(pointer: i32) = ee_screenscpp_mouse_set_pointer;
+    fn mouse_shift_off() = uit_direct::mouse_shift_off;
+    fn mouse_set_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_mouse_set_bounds;
     fn server_unpause(server: usize) = ee_screenscpp_server_unpause;
     fn graphics() -> usize = ee_screenscpp_graphics;
@@ -1312,10 +1312,10 @@ shims! {
     fn mm_border(map: usize) -> u32 = ee_screenscpp_mm_border;
     fn mm_tile_exists(x: i64, y: i64) -> bool = ee_screenscpp_mm_tile_exists;
     fn mm_send_flare(x: i64, y: i64) = ee_screenscpp_mm_send_flare;
-    fn mm_pointer_clear() = ee_screenscpp_mm_pointer_clear;
+    fn mm_pointer_clear() = uit_direct::mm_pointer_clear;
     fn mm_has_capture(map: usize) -> bool = ee_screenscpp_mm_has_capture;
     fn mm_left_down(map: usize) -> bool = ee_screenscpp_mm_left_down;
-    fn mm_pointer() -> i64 = ee_screenscpp_mm_pointer;
+    fn mm_pointer() -> i64 = uit_direct::mm_pointer;
     fn mm_form_ui_state_clear(map: usize) = ee_screenscpp_mm_form_ui_state_clear;
     fn mm_map_width() -> i32 = ee_screenscpp_mm_map_width;
     fn mm_map_height() -> i32 = ee_screenscpp_mm_map_height;
@@ -2777,7 +2777,7 @@ shims! {
     fn uim_main_form() -> usize = ee_screenscpp_uim_main_form;
     fn uim_main_rust(main: usize, which: u32, a: i64) = ee_screenscpp_uim_main_rust;
     fn uim_gfx_post_pause() -> bool = ee_screenscpp_uim_gfx_post_pause;
-    fn uim_gfx_paused() -> bool = ee_screenscpp_uim_gfx_paused;
+    fn uim_gfx_paused() -> bool = uit_direct::uim_gfx_paused;
     fn uim_gfx_post_resume() = ee_screenscpp_uim_gfx_post_resume;
     fn uim_reset_gfx_values() = ee_screens_reset_graphics_values;
     fn uim_capture_event(capture: usize) -> bool = ee_screenscpp_uim_capture_event;
@@ -2822,7 +2822,7 @@ shims! {
     fn ug_save_error() = ee_screenscpp_ug_save_error;
     fn ug_max_players() = ee_screenscpp_ug_max_players;
     fn ug_collect_computers() = ee_screenscpp_ug_collect_computers;
-    fn ug_timer_running() -> bool = ee_screenscpp_ug_timer_running;
+    fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_state_clear() = ee_screenscpp_ug_state_clear;
     fn ug_stop_sounds() = ee_gamecpp_startup_stop_sounds;
     fn ug_options_defaults() = ee_screenscpp_ug_options_defaults;
@@ -2844,7 +2844,7 @@ shims! {
     fn ug_create_editor() = ee_screenscpp_ug_create_editor;
     fn ug_load_scendefault() -> i64 = ee_screenscpp_ug_load_scendefault;
     fn ug_stop_one_shots() = ee_screenscpp_ug_stop_one_shots;
-    fn ug_graphics_paused() -> bool = ee_screenscpp_ug_graphics_paused;
+    fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
     fn ug_can_buy_civ() -> bool = ee_screenscpp_ug_can_buy_civ;
     fn ug_custom_civs() -> bool = ee_screenscpp_ug_custom_civs;
     fn ug_civ_edit() -> core::ffi::c_long = ee_screens_cb_edit_civilization;

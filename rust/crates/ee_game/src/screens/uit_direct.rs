@@ -547,3 +547,79 @@ pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
         !(*b).mCA8.is_null() && !(*b).mCAC.is_null()
     }
 }
+
+// ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
+// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
+
+use crate::rts::graphics::EeRtsGraphicsFields;
+use crate::rts::mouse::EeRtsMouseFields;
+use crate::rts::physics::EeRtsPhysicsFields;
+
+/// cbindgen:ignore
+mod rts_sys {
+    use super::{EeRtsGraphicsFields, EeRtsMouseFields, EeRtsPhysicsFields};
+    extern "C" {
+        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut EeRtsGraphicsFields;
+        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut EeRtsMouseFields;
+        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
+    }
+}
+use rts_sys::{ee_rtsgcpp_fields, ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
+
+/// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
+fn graphics_paused() -> bool {
+    // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
+    unsafe {
+        let g = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as usize;
+        let f = ee_rtsgcpp_fields(g);
+        core::ptr::read_volatile(core::ptr::addr_of!((*f).mIsPaused) as *const u8) != 0
+    }
+}
+
+/// `gMouse`'s record `f` over `e`.
+fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
+    // SAFETY: the game's mouse (alive while the UI runs); its record
+    unsafe {
+        let m = *core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as usize;
+        e(&mut *ee_rtsmcpp_fields(m))
+    }
+}
+
+pub(crate) fn ug_graphics_paused() -> bool {
+    graphics_paused()
+}
+pub(crate) fn uim_gfx_paused() -> bool {
+    graphics_paused()
+}
+pub(crate) fn gfx_paused() -> bool {
+    graphics_paused()
+}
+/// ResumeGraphics' poll (ui_objects_ffi.rs).
+pub(crate) fn ui_graphics_paused() -> bool {
+    graphics_paused()
+}
+/// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
+pub(crate) fn cur_set_pointer(kind: i32) {
+    with_mouse(|m| m.mPointer = kind as c_long)
+}
+pub(crate) fn mouse_shift_off() {
+    with_mouse(|m| m.mShiftMode = false)
+}
+pub(crate) fn mouse_set_pointer(pointer: i32) {
+    with_mouse(|m| m.mPointer = pointer as c_long)
+}
+pub(crate) fn mm_pointer_clear() {
+    with_mouse(|m| m.mPointer = 0)
+}
+pub(crate) fn mm_pointer() -> i64 {
+    with_mouse(|m| m.mPointer as i64)
+}
+/// `gPhysics->mTimerRunning` (volatile: the simulation thread writes it).
+pub(crate) fn ug_timer_running() -> bool {
+    // SAFETY: the game's physics object; its record's member
+    unsafe {
+        let p = *core::ptr::addr_of!(crate::gamecpp::globals::gPhysics) as usize;
+        let f = ee_rtsphyscpp_fields(p);
+        core::ptr::read_volatile(core::ptr::addr_of!((*f).mTimerRunning) as *const u8) != 0
+    }
+}
