@@ -2434,7 +2434,6 @@ extern "C" void ee_screenscpp_mouse_update() { gMouse->Update(); }
 extern "C" void ee_screenscpp_mouse_input_lock_leave() { gMouse->mInputLock->Leave(); }
 extern "C" bool ee_screenscpp_lobby_shown() { return EELobbyIsShown(); }
 extern "C" void ee_screenscpp_manager_update_ui() { gUIManager->UpdateUI(gMouse->mPosition); }
-extern "C" void ee_screenscpp_actions_process() { ee_screens_actions_process(); }
 extern "C" void ee_screenscpp_ui_resume_graphics(uintptr_t inUi)
 { reinterpret_cast<EEUserInterface*>(inUi)->ResumeGraphics(); }
 extern "C" void ee_screenscpp_continents_clear() { gContinentManager.Clear(gWorld.mMap); }
@@ -2489,7 +2488,6 @@ extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 extern "C" void ee_screenscpp_music_pause() { gMusicManager->Pause(); }
 extern "C" void ee_screenscpp_ambient_stop_sounds() { gAmbientSoundManager.StopSounds(); }
 extern "C" void ee_screenscpp_ambient_pause() { gAmbientSoundManager.Pause(); }
-extern "C" void ee_screenscpp_chat_log_clear() { ee_screens_chat_log_clear(); }
 extern "C" void ee_screenscpp_civ_builder_button_blinking(bool inBlinking)
 { EESetCivBuilderButtonBlinking(inBlinking); }
 extern "C" void ee_screenscpp_event_process(uintptr_t inEvent, uintptr_t inEntity)

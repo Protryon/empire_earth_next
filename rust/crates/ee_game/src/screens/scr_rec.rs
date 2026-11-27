@@ -311,3 +311,10 @@ pub(crate) fn sci_file_null(m: usize) {
 pub(crate) fn sci_sound_null(m: usize) {
     with_rec!(m, SciForm, SciF, |r| r.mSound = core::ptr::null_mut())
 }
+
+// ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
+
+/// `(uint64_t)ee_units_uu_lead_unit_id(player)`.
+pub(crate) fn lead_unit_id(player: u64) -> u64 {
+    ee_sim::units::uu_ffi::ee_units_uu_lead_unit_id(player) as u64
+}

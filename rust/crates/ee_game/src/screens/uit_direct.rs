@@ -1450,3 +1450,14 @@ pub(crate) fn cur_t_targetable(ctx: usize) -> bool {
     let class = with_unit(target, 0, |u| u.class().map_or(0, |c| c.handle()));
     ee_sim::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
 }
+
+// ---- the actions' and the chat log's Rust functions, called directly (LLE/UI round 4, fork D)
+
+#[cfg(not(test))]
+pub(crate) fn actions_process() {
+    crate::screens::actions_ffi::ee_screens_actions_process()
+}
+#[cfg(not(test))]
+pub(crate) fn chat_log_clear() {
+    crate::screens::chat_log_ffi::ee_screens_chat_log_clear()
+}

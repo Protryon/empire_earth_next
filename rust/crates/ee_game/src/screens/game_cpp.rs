@@ -491,7 +491,7 @@ shims! {
     fn preferences_save() -> bool = ee_screenscpp_preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = ee_screenscpp_send_save_to_all;
     fn current_player() -> usize = ee_screenscpp_current_player;
-    fn lead_unit_id(player: u64) -> u64 = ee_screenscpp_lead_unit_id;
+    fn lead_unit_id(player: u64) -> u64 = scr_rec::lead_unit_id;
     fn world_unit(id: u64) -> usize = ee_screenscpp_world_unit;
     fn camera_follow(unit: usize, follow: bool) = ee_screenscpp_camera_follow;
     fn main_group_selected_unit() -> usize = ee_screenscpp_main_group_selected_unit;
@@ -624,7 +624,7 @@ shims! {
     fn mouse_input_lock_leave() = ee_screenscpp_mouse_input_lock_leave;
     fn lobby_shown() -> bool = ee_screenscpp_lobby_shown;
     fn manager_update_ui() = ee_screenscpp_manager_update_ui;
-    fn actions_process() = ee_screenscpp_actions_process;
+    fn actions_process() = uit_direct::actions_process;
     fn ui_resume_graphics(ui: usize) = ee_screenscpp_ui_resume_graphics;
     fn continents_clear() = ee_screenscpp_continents_clear;
     fn continents_build_regions() = ee_screenscpp_continents_build_regions;
@@ -672,7 +672,7 @@ shims! {
     fn music_pause() = ee_screenscpp_music_pause;
     fn ambient_stop_sounds() = ee_screenscpp_ambient_stop_sounds;
     fn ambient_pause() = ee_screenscpp_ambient_pause;
-    fn chat_log_clear() = ee_screenscpp_chat_log_clear;
+    fn chat_log_clear() = uit_direct::chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = ee_screenscpp_civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
     fn player_civilization_locked() = uit_direct::player_civilization_locked;
