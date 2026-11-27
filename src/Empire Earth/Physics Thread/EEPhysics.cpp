@@ -303,18 +303,12 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::SetGameOverFlag: gB529065 = true;
         break;
     // a player
-    case O::PlayerObserver: return PL->mObserverMode;
-    case O::PlayerGameResult: return PL->mGameResult;
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(0, 1);
         break;
     case O::PlayerUnitsSwapped: PL->UnitsSwapped(((EEPhysics*)a[0])->mUnitSwaps);
         break;
-    case O::PlayerCivChosen: return PL->mCivilizationChosen;
-    case O::PlayerShiftMode: return PL->mShiftMode;
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
     case O::PlayerSavedGroupLast: return PL->mSavedGroups.GetLastValue((unsigned long)a[0]);
-    case O::PlayerId: return PL->mPlayerID;
-    case O::PlayerSlot: return PL->mSlot;
     case O::PlayerGetSlot: return PL->GetSlot();
     case O::PlayerActiveGroup: return P64(PL->mActiveGroup);
     case O::PlayerRunningGroups: return PL->GetNumRunningGroups();

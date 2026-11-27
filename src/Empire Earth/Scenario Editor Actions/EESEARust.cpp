@@ -308,7 +308,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: static_cast<EEGameOptions*>(p)->GetMapDimensions(sSeaxLong[0], sSeaxLong[1]); return 0;
     case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
     case EE_SCREENS_SEAX_PLAYER: return (intptr_t)gWorld.mPlayers[i[0]];
-    case EE_SCREENS_SEAX_PLAYER_OBSERVER: return static_cast<EEPlayer*>(p)->mObserverMode != false;
     case EE_SCREENS_SEAX_PLAYER_HUMAN: return dynamic_cast<EEHumanPlayer*>(static_cast<EEPlayer*>(p)) != NULL;
     case EE_SCREENS_SEAX_PLAYERS_CLEAR: sSeaxPlayers.clear(); return 0;
     case EE_SCREENS_SEAX_PLAYERS_PUSH: sSeaxPlayers.push_back(gWorld.mPlayers[i[0]]); return 0;
@@ -345,8 +344,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         return 0;
     case EE_SCREENS_SEAX_UNIT_BY_ID:
         return (intptr_t)gWorld.GetUnit((unsigned long)(uint32_t)i[0]);
-    case EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID:
-        return (int32_t)static_cast<RTSUnit*>(p)->mPlayer->mPlayerID;
     case EE_SCREENS_SEAX_ELEVATION_SELECTION:
         static_cast<UIComboBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_MAP_ELEVATION_FILE))->GetCurrentSelection(sSeaxSelection);
         return 0;

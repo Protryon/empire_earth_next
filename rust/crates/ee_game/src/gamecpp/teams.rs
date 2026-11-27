@@ -21,7 +21,9 @@ unsafe extern "C" fn present(_: *mut c_void, player: u32) -> bool {
 }
 
 unsafe extern "C" fn observer(_: *mut c_void, player: u32) -> bool {
-    h(O::C12PlayerObserver, h(O::EwPlayerAt, 0, &[i64::from(player)]) as P, &[]) != 0
+    let p = h(O::EwPlayerAt, 0, &[i64::from(player)]) as u64;
+    // SAFETY: the world's live player `player`
+    unsafe { (*ee_sim::world::player_fields::rts_of(p)).mObserverMode }
 }
 
 unsafe extern "C" fn enemy(_: *mut c_void, player: u32, other: u32) -> bool {

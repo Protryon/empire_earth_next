@@ -354,8 +354,6 @@ pub enum EeSimDriverSed {
     CivDeferredAt,
     EditorCivilization,
     PlayerCivilization,
-    PlayerCivilizationChosen,
-    PlayerCivilizationLocked,
     CivSave,
     CivLoad,
     CivApply,

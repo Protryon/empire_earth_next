@@ -102,10 +102,6 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_CP_SUM: return (int64_t)EECPOutOfSynchChecksum();
     case EE_SCENARIO_CAP_FIRST_UNIT: return P(static_cast<EEUnit*>(gWorld.mUnits.mFirst));
     case EE_SCENARIO_CAP_NEXT_UNIT: return P(static_cast<EEUnit*>(SU(inP)->mTileNode->mNext));
-    case EE_SCENARIO_CAP_PLAYER_RESULT: return (int64_t)SP(inP)->mGameResult;
-    case EE_SCENARIO_CAP_PLAYER_SEES_ALL: return SP(inP)->mSeesAll;
-    case EE_SCENARIO_CAP_PLAYER_OBSERVER: return SP(inP)->mObserverMode;
-    case EE_SCENARIO_CAP_PLAYER_ENEMY: return (int64_t)SP(inP)->mEnemies[(size_t)inA];
     case EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS: return (int64_t)SP(inP)->GetNumPendingGroups();
     case EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS: return (int64_t)SP(inP)->GetNumRunningGroups();
     case EE_SCENARIO_CAP_PLAYER_PATROL_GROUPS: return (int64_t)ee_units_lists_len(SP(inP)->mLists, EE_UNITS_LISTS_PATROLS);
@@ -115,13 +111,7 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_COMPUTER_LAND: return (int64_t)SCP(inP)->mFavoriteLandType;
     case EE_SCENARIO_CAP_COMPUTER_SEA: return (int64_t)SCP(inP)->mFavoriteSeaType;
     case EE_SCENARIO_CAP_COMPUTER_AIR: return (int64_t)SCP(inP)->mFavoriteAirType;
-    case EE_SCENARIO_CAP_PLAYER_RESOURCE: return (int64_t)SP(inP)->mResourceCaps[(size_t)inA];
-    case EE_SCENARIO_CAP_PLAYER_SHARE_BONUS: return (int64_t)SP(inP)->mShareBonus;
     case EE_SCENARIO_CAP_COMPUTER_DIFFICULTY: return (int64_t)SCP(inP)->mDifficulty;
-    case EE_SCENARIO_CAP_PLAYER_VARIABLE: return (int64_t)SP(inP)->mScenarioVariables[(size_t)inA];
-    case EE_SCENARIO_CAP_PLAYER_TRIBUTE: return (int64_t)SP(inP)->mTributes[(size_t)inA];
-    case EE_SCENARIO_CAP_PLAYER_MINING_LIMIT: return (int64_t)SP(inP)->mMiningLimit;
-    case EE_SCENARIO_CAP_PLAYER_ID: return (int64_t)SP(inP)->mPlayerID;
     case EE_SCENARIO_CAP_UNIT: return P(gWorld.GetUnit((unsigned long)inA));
     case EE_SCENARIO_CAP_UNIT_PLAYER: return P(SU(inP)->mPlayer);
     case EE_SCENARIO_CAP_UNIT_HIT_POINTS: return (int64_t)SU(inP)->GetHitPoints();

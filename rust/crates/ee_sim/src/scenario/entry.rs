@@ -442,6 +442,16 @@ mod game {
         unsafe { f(ctx, op, args) }
     }
 
+    /// A plan's write (player.rs `EE_SCENARIO_WRITE_*`): the player record's members written in place, the rest the
+    /// C++'s.
+    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+        if crate::scenario::player::write_in_place(op, player, b, c) {
+            return;
+        }
+        // SAFETY: the host table's contract
+        unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
+    }
+
     /// A host read: the tech tree's are Rust's (tech_native.rs), the rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a) {
@@ -457,7 +467,7 @@ mod game {
             ctx,
             read,
             players: sys::ee_scenariocpp_host_players,
-            write: sys::ee_scenariocpp_host_write,
+            write,
             tiles: sys::ee_scenariocpp_host_tiles,
             world,
             object: sys::ee_scenariocpp_host_object,

@@ -249,8 +249,12 @@ pub fn editor_up() -> bool {
 /// once).
 pub fn prepare_human(human_out: bool) {
     let human = gc::h(gc::O::C11NmCurrent, 0, &[]) as usize;
-    h(O::PlayerSetCivilizationChosen, human, &[1]);
-    h(O::PlayerSetCivilizationLocked, human, &[1]);
+    let saved = ee_sim::world::player_fields::saved_of(human as u64);
+    // SAFETY: the world's live current player, before the game runs
+    unsafe {
+        (*saved).mCivilizationChosen = true;
+        (*saved).mCivilizationLocked = true;
+    }
     if !human_out {
         return;
     }

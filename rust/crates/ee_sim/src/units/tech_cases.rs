@@ -244,9 +244,16 @@ pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
 /// The people's host's statement `op` (EEUnitClassPeople.cpp `ee_units_ucp_host`), then the class host's.
 pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::ucp_people::{
-        EE_UNITS_UCP_NODE_KIND, EE_UNITS_UCP_NODE_MAKES_UNIT, EE_UNITS_UCP_RESEARCH, EE_UNITS_UCP_RESEARCH_NODE,
+        EE_UNITS_UCP_AREA_CONVERSION, EE_UNITS_UCP_NODE_KIND, EE_UNITS_UCP_NODE_MAKES_UNIT, EE_UNITS_UCP_RESEARCH,
+        EE_UNITS_UCP_RESEARCH_NODE,
     };
     Some(match op {
+        // the unit's player's mAreaConversion (its record read in place)
+        EE_UNITS_UCP_AREA_CONVERSION => {
+            let p = crate::world::player_fields::fields_of(unit_player(unit)? as u64);
+            // SAFETY: the live unit's live player, inside the C++ member that handed the unit over
+            i64::from(unsafe { (*p).mAreaConversion })
+        }
         EE_UNITS_UCP_RESEARCH => {
             research(tree(unit_player(unit)?), b, unit as usize);
             0

@@ -599,8 +599,10 @@ pub extern "C" fn ee_gamecpp_map_host_local_sees(player: *mut c_void, io: *mut E
     let sees = local == pl
         || (flag
             && h(O::MpPlAlliedWith, local, &[pa(pl)]) != 0
-            && h(O::MpPlSharedLos, local, &[]) != 0
-            && h(O::MpPlSharedLos, pl, &[]) != 0);
+            // SAFETY: the two live players of the world (the host's call)
+            && unsafe { (*ee_sim::world::player_fields::saved_of(local as u64)).mSharedLOS }
+            // SAFETY: as above
+            && unsafe { (*ee_sim::world::player_fields::saved_of(pl as u64)).mSharedLOS });
     // SAFETY: as above
     unsafe { (*io).flag = sees };
 }

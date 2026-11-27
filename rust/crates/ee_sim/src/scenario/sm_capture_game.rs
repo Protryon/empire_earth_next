@@ -22,8 +22,34 @@ extern "C" {
 
 struct Game;
 
+/// The player reads (`p` a live `EEPlayer`, `a` an index the C++ did not bound) answered from its records in place;
+/// None for another read.
+fn player_read(op: u32, p: u64, a: i64) -> Option<i64> {
+    use crate::world::player_fields::{fields_of, rts_of, saved_of};
+    let (rts, saved, fields) = (rts_of(p), saved_of(p), fields_of(p));
+    // SAFETY: the hook's live player (an earlier read answered it), on the simulation thread
+    unsafe {
+        Some(match op {
+            sm_capture::EE_SCENARIO_CAP_PLAYER_RESULT => (*saved).mGameResult as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_SEES_ALL => i64::from((*rts).mSeesAll),
+            sm_capture::EE_SCENARIO_CAP_PLAYER_OBSERVER => i64::from((*rts).mObserverMode),
+            sm_capture::EE_SCENARIO_CAP_PLAYER_ENEMY => (*saved).mEnemies[a as usize] as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_RESOURCE => (*saved).mResourceCaps[a as usize] as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_SHARE_BONUS => (*fields).mShareBonus as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_VARIABLE => (*saved).mScenarioVariables[a as usize] as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_TRIBUTE => (*saved).mTributes[a as usize] as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_MINING_LIMIT => (*fields).mMiningLimit as i64,
+            sm_capture::EE_SCENARIO_CAP_PLAYER_ID => (*rts).mPlayerID as i64,
+            _ => return None,
+        })
+    }
+}
+
 impl CaptureWorld for Game {
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
+        if let Some(v) = player_read(op, p, a) {
+            return v;
+        }
         // SAFETY: the reads take the addresses the earlier reads answered (live objects for the hook's call)
         unsafe { ee_scenariocpp_capture(op, p as usize as *const c_void, a, b) }
     }

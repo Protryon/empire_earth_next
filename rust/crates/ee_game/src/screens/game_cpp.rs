@@ -223,6 +223,8 @@ macro_rules! shim_call {
 #[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
+use crate::screens::player_direct;
+#[cfg(not(test))]
 use crate::screens::tech_direct;
 
 macro_rules! shims {
@@ -670,8 +672,8 @@ shims! {
     fn ambient_pause() = ee_screenscpp_ambient_pause;
     fn chat_log_clear() = ee_screenscpp_chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = ee_screenscpp_civ_builder_button_blinking;
-    fn player_civilization_chosen() = ee_screenscpp_player_civilization_chosen;
-    fn player_civilization_locked() = ee_screenscpp_player_civilization_locked;
+    fn player_civilization_chosen() = player_direct::player_civilization_chosen;
+    fn player_civilization_locked() = player_direct::player_civilization_locked;
     fn event_process(event: usize, entity: usize) = ee_screenscpp_event_process;
     fn quick_save_set_load(action: usize) = ee_screenscpp_quick_save_set_load;
     fn chat_entry_new() -> usize = ee_screens_chat_entry_blank;
@@ -1185,11 +1187,11 @@ shims! {
     fn mg_complex_airport(complex: usize) -> bool = ee_screenscpp_mg_complex_airport;
     fn mg_research_queued(complex: usize, node: usize) -> bool = ee_screenscpp_mg_research_queued;
     fn mg_current_player() -> usize = ee_screenscpp_mg_current_player;
-    fn mg_player_observer(player: usize) -> bool = ee_screenscpp_mg_player_observer;
+    fn mg_player_observer(player: usize) -> bool = player_direct::mg_player_observer;
     fn mg_player_human(player: usize) -> bool = ee_screenscpp_mg_player_human;
     fn mg_player_fanaticism(player: usize) -> bool = ee_screenscpp_mg_player_fanaticism;
     fn mg_player_jit(player: usize) -> bool = ee_screenscpp_mg_player_jit;
-    fn mg_player_jit_on(player: usize) -> bool = ee_screenscpp_mg_player_jit_on;
+    fn mg_player_jit_on(player: usize) -> bool = player_direct::mg_player_jit_on;
     fn mg_player_node(player: usize, technology: i64) -> usize = tech_direct::mg_player_node;
     fn mg_button_object(index: u32) -> usize = ee_screenscpp_mg_button_object;
     fn mg_object_position(object: usize) -> i64 = ee_screenscpp_mg_object_position;
@@ -2681,7 +2683,7 @@ shims! {
     fn civf_civ_buy(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_buy;
     fn civf_civ_set_points(ctx: usize) = ee_screenscpp_civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
-    fn civf_purchased(ctx: usize) -> bool = ee_screenscpp_civf_purchased;
+    fn civf_purchased(ctx: usize) -> bool = player_direct::civf_purchased;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
     fn civf_scenario_game() -> bool = civ_direct::civf_scenario_game;
     fn civf_in_scenario_editor() -> bool = ee_screenscpp_civf_in_scenario_editor;

@@ -126,8 +126,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_STATE_OF = 45;
 constexpr static const int32_t EE_AI_NEXT_HOST_DEBUG_OUT = 47;
 
 /// the player's `mPlayerID`
-constexpr static const int32_t EE_AI_NEXT_HOST_PLAYER_ID = 49;
-
 /// `mDangerZones.size()`
 constexpr static const int32_t EE_AI_NEXT_HOST_DANGER_COUNT = 25;
 
@@ -614,10 +612,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GROUP_CLEAR = 146;
 constexpr static const int32_t EE_AI_UNITS_HOST_EXEC_RUN = 147;
 
 /// the player's `mSlot`; `mSlot = a`; `gWorld.GetPlayerBySlot(a) == me`
-constexpr static const int32_t EE_AI_UNITS_HOST_SLOT = 148;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_SET_SLOT = 149;
-
 constexpr static const int32_t EE_AI_UNITS_HOST_SLOT_IS_ME = 150;
 
 /// the player's `mTechnologies->Get(a)`; `CanAfford(a, 0x20, 1)`

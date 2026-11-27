@@ -354,7 +354,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::GhostDelete: delete (EEGhostUnit*)p;
         break;
-    case O::C12PlayerObserver: return ((EEPlayer*)p)->mObserverMode;
     case O::C12PlayerEnemy: return ((EEPlayer*)p)->mEnemies[a[0]] != 0;
     case O::WWriteLock: W->mLock->WriteLock();
         break;

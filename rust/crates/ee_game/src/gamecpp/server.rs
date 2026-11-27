@@ -9,6 +9,7 @@
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_sim::netmsg::session::*;
+use ee_sim::world::player_fields;
 
 use super::session_objs::{
     ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert, EeGamecppClientTail,
@@ -569,11 +570,20 @@ fn world(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_WORLD_PLAYER => h(O::SsWorldPlayer, f, &[v[1]]),
         EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => h(O::SsWorldPlayerBySlot, f, &[v[1]]),
         EE_NETMSG_SESS_WORLD_IS_HUMAN => h(O::SsPlIsHuman, pl, &[]),
-        EE_NETMSG_SESS_WORLD_SLOT => h(O::SsPlSlot, pl, &[]),
+        // SAFETY (the three player records): the session's live player, on the thread that runs the session
+        EE_NETMSG_SESS_WORLD_SLOT => i64::from(unsafe { (*player_fields::rts_of(pl as u64)).mSlot }),
         EE_NETMSG_SESS_WORLD_HAS_HUMAN => h(O::SsPlHasHuman, pl, &[]),
         EE_NETMSG_SESS_WORLD_ID => h(O::SsPlId, pl, &[]),
-        EE_NETMSG_SESS_WORLD_SET_SLOT => h(O::SsPlSetSlot, pl, &[v[2]]),
-        EE_NETMSG_SESS_WORLD_SET_FIREWALL => h(O::SsPlSetFirewall, pl, &[v[2]]),
+        EE_NETMSG_SESS_WORLD_SET_SLOT => {
+            // SAFETY: as above
+            unsafe { (*player_fields::rts_of(pl as u64)).mSlot = v[2] as u8 };
+            0
+        }
+        EE_NETMSG_SESS_WORLD_SET_FIREWALL => {
+            // SAFETY: as above
+            unsafe { (*player_fields::fields_of(pl as u64)).mBehindFirewall = v[2] != 0 };
+            0
+        }
         EE_NETMSG_SESS_WORLD_NAME_FROM_MSG => h(O::SsPlNameFromMsg, pl, &[v[2]]),
         EE_NETMSG_SESS_WORLD_RECONNECT => h(O::SsWorldReconnect, f, &[v[1], v[2]]),
         EE_NETMSG_SESS_WORLD_REMOVE => h(O::SsWorldRemove, f, &[v[1]]),

@@ -106,7 +106,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
     case O::PlayerId: return PL->GetPlayerID();
     case O::PlayerEnemy: return PL->mEnemies[a[0]];
-    case O::PlayerMaxCitizens: return PL->mMaxStartingCitizens;
     case O::StartEpoch: return W->mOptions->mEpochStart;
     case O::RuleMapSizeCount: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::RuleMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
