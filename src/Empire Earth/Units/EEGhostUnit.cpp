@@ -21,6 +21,10 @@
 #include "ee/EEUnitPicker.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEUnitUtilities.h"
+#if defined(__clang__)
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#endif
+
 bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUnit's, before EEGoalQueueContainer's; ee/EEGhostUnit.h)
 
 bool EEIsLandTerrain(long);
@@ -44,10 +48,10 @@ void EEBuildWallGhosts(std::vector<EETileCoordinate>& inTiles, std::vector<long>
 // to its facing quarter with its runways behind it, farm ghosts take their slots
 void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT, NULL, &inLocation, NULL); }  // ghost_body.rs
 
-// ghost_body.rs's scratch values: the fills' position (their thePosition), the preview's position and tile, the gate
-// preview's cursor tile, tiles and turned transformation (the originals' locals)
+// ghost_body.rs's scratch values: the gate preview's tiles (the original's local; its turned transformation is
+// ghost_scratch_view.rs's, which reads mTransformation right after the record)
+static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(void*) + sizeof(EeUnitsGhostFields), "the transformation follows the record");
 static std::vector<U2DPoint<long> > sGhostPoints;
-static GETransformation sGhostTransform(false);
 static UString sGhostText;
 
 // The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
@@ -96,9 +100,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR: sGhostPoints.clear(); return 0;
     case EE_UNITS_GHOST_GATE_TILES: ee_units_ucn_wall_gate_tiles((int32_t)(long)inB, (int32_t)(long)inC, (int32_t)(long)inA, EEObj(&sGhostPoints)); return 0;
     case EE_UNITS_GHOST_SCRATCH_POINT: return inC == 0 ? sGhostPoints[(size_t)inB].GetX() : sGhostPoints[(size_t)inB].mY;
-    case EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET: sGhostTransform = theGhost->mTransformation; return 0;
-    case EE_UNITS_GHOST_TURN_GATE_PART: theGhost->SetAnimation(ee_units_ucn_turn_gate_part(GERust(sGhostTransform), (int32_t)(long)inB, (int32_t)(long)inC)); return 0;
-    case EE_UNITS_GHOST_SCRATCH_TRANSFORM_SET: theGhost->mTransformation = sGhostTransform; return 0;
     case EE_UNITS_GHOST_MESH_Z: return UFloatBits(theMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
     case EE_UNITS_GHOST_SET_POSITION_XYZ: theGhost->mTransformation.SetPosition(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC)), UBitsFloat((uint32_t)((int64_t)inA))); return 0;
     // ghost_make.rs's

@@ -16,6 +16,8 @@ use crate::units::ghost_body::game::ee_units_ghost_host;
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
+use crate::units::obj_fields::EeUnitsGhostFields;
+use ee_base::math::types::GeTransformation;
 
 thread_local! {
     /// the fill square's position (`GE3DPoint(theGhost->mTransformation)`)
@@ -30,6 +32,13 @@ thread_local! {
     /// the load's and save's file (an `FSFile*`) and the value read
     static FILE: Cell<u64> = const { Cell::new(0) };
     static VALUE: Cell<c_ulong> = const { Cell::new(0) };
+    /// the gate part's turned copy of the ghost's transformation (units round 15: was `sGhostTransform`)
+    static TRANSFORM: Cell<GeTransformation> = Cell::new(GeTransformation::default());
+}
+
+/// The ghost's `mTransformation`: the member after its record (EEGhostUnit.cpp asserts the offset).
+fn transform(ghost: u64) -> *mut GeTransformation {
+    (ghost as usize + std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
 }
 
 fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -62,6 +71,33 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_SCRATCH_XY => XY.get()[b as usize] as i64,
         EE_UNITS_GHOST_WALL_PIECE_PART => host(op, ghost, addr(&PIECE), b, c),
         EE_UNITS_GHOST_PIECE_FLAG => i64::from(PIECE.get()),
+        EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {
+            // SAFETY: the live ghost's member
+            TRANSFORM.set(unsafe { *transform(ghost) });
+            0
+        }
+        EE_UNITS_GHOST_TURN_GATE_PART => {
+            let mut t = TRANSFORM.get();
+            // SAFETY: a local transformation
+            let animation = unsafe { crate::units::ucn_noted::ee_units_ucn_turn_gate_part(&mut t, b as i32, c as i32) };
+            TRANSFORM.set(t);
+            // SAFETY: `SetAnimation` on the live ghost
+            unsafe {
+                crate::units::ghost_more::game::ee_units_ghost_more(
+                    EE_UNITS_GHOST_M_DO_SET_ANIMATION,
+                    ghost as usize as *mut c_void,
+                    std::ptr::null_mut(),
+                    animation as i64,
+                    0,
+                )
+            };
+            0
+        }
+        EE_UNITS_GHOST_SCRATCH_TRANSFORM_SET => {
+            // SAFETY: as above
+            unsafe { *transform(ghost) = TRANSFORM.get() };
+            0
+        }
         EE_UNITS_GHOST_M_SET_FILE => {
             FILE.set(a);
             0
