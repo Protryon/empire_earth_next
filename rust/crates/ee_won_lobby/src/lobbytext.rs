@@ -599,6 +599,8 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Op
     match op {
         P::EventItem => Some(ev(a)?.item),
         P::EventButton => Some(ev(a)?.button as isize),
+        // SAFETY: the game's live menu item `a` (the event's), its record (ee_won_gui records.rs)
+        P::ItemMenuId => Some(unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId } as isize),
         _ => None,
     }
 }
