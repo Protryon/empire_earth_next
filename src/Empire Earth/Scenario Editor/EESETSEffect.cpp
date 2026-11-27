@@ -233,9 +233,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_MAX: return gCPBehaviors[i[0]].mFloatSliderMax;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE: return gCPBehaviors[i[0]].mFloatSliderScale;
     case EE_SCREENS_SEETX_UNIT_TYPE_CLASS: *theOut = gUnitClassTable[EEUnitClass::GetUnitTypes()[(size_t)i[0]]]; return 0;
-    case EE_SCREENS_SEETX_CLASS_SELECTABLE: return static_cast<EEUnitClass*>(p[0])->mIsScenarioSelectable == true;
-    case EE_SCREENS_SEETX_CLASS_TYPE: return (int32_t)static_cast<EEUnitClass*>(p[0])->mUnitType;
-    case EE_SCREENS_SEETX_CLASS_DOMAINS: return (int32_t)static_cast<EEUnitClass*>(p[0])->mDomains;
     case EE_SCREENS_SEETX_TECHS_CLEAR: sSeetTechs.clear(); return 0;
     case EE_SCREENS_SEETX_TECHS_NODE_IDS: gTechTree.GetNodeIDs(sSeetTechs); return 0;
     case EE_SCREENS_SEETX_EPOCH_COUNT: return (int32_t)EEEpochCount();
@@ -247,9 +244,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_TECHS_ERASE: sSeetTechs.erase(sSeetTechs.begin() + i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_SORT: std::sort(sSeetTechs.begin(), sSeetTechs.end(), SeetTechNameLess()); return 0;
     case EE_SCREENS_SEETX_TECH_NODE: *theOut = gTechTree.Get(i[0]); return 0;
-    case EE_SCREENS_SEETX_NODE_UNIT_CLASS: return (int32_t)static_cast<EETechTreeNode*>(p[0])->mData->mUnitClass;
-    case EE_SCREENS_SEETX_NODE_NAME_ID: return (int32_t)static_cast<EETechTreeNode*>(p[0])->mData->mNameID;
-    case EE_SCREENS_SEETX_NODE_ID: return (int32_t)static_cast<EETechTreeNode*>(p[0])->mData->mID;
     case EE_SCREENS_SEETX_CLASS_EXISTS: return gUnitClassTable[i[0]] != NULL;
     case EE_SCREENS_SEETX_CLASS_NAME_ID: return (int32_t)gUnitClassTable[i[0]]->mNameStringID;
     case EE_SCREENS_SEETX_TRIGGER_CALL: gUIManager->GetScenarioEditorForm()->TriggerCall((uint32_t)i[0]); return 0;

@@ -22,6 +22,11 @@ const FP_PRECISION53: c_ulong = 0x10000;
 fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
     use ee_base::util::fp;
     match op {
+        // the class p1's name string and unit type (its record)
+        // SAFETY: the statement's live class
+        EE_SCREENS_SELTX_CLASS_NAME_ID => unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mNameStringID as i64 },
+        // SAFETY: as above
+        EE_SCREENS_SELTX_CLASS_TYPE => unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mUnitType as i64 },
         EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
             fp::ee_util_fp_set_precision(FP_PRECISION53);

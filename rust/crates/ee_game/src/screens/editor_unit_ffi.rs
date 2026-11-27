@@ -18,6 +18,31 @@ mod sys {
 
 struct Host;
 
+/// A statement that only reads a member of a Rust record (were `ee_screenscpp_seunx` cases): the class p1's
+/// placeable flags, the tech node p1's data's kind and id, the unit p1's id; None for the C++'s.
+///
+/// # Safety
+/// p1 is the live object the statement names.
+unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
+    use crate::gamecpp::records::{uc_fields, un_rts};
+    use crate::screens::editor_seunx::*;
+    // SAFETY: (every read) the live object's record, as the C++ statements read it
+    unsafe {
+        let node = || {
+            let data = *((p[1] + ee_sim::world::layout::layout().node_data as usize) as *const usize);
+            &*(data as *const ee_sim::tech::nodes::EeTechNodeDataFields)
+        };
+        Some(match op {
+            EE_SCREENS_SEUNX_GAIA_PLACEABLE => (*uc_fields(p[1])).mIsGaiaPlaceable as i32,
+            EE_SCREENS_SEUNX_PLAYER_PLACEABLE => (*uc_fields(p[1])).mIsPlayerPlaceable as i32,
+            EE_SCREENS_SEUNX_NODE_KIND => node().mKind as i32,
+            EE_SCREENS_SEUNX_NODE_ID => node().mID as i32,
+            EE_SCREENS_SEUNX_UNIT_ID => (*un_rts(p[1])).mUnitID as i32,
+            _ => return None,
+        })
+    }
+}
+
 /// The placement action's calls (`ee_screens_sew_*`, editor_whole_ffi.rs) for the composed ops.
 fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
     use crate::screens::editor_seunx::SewCall;
@@ -56,6 +81,9 @@ impl SeplHost for Host {
                     // the statement sequences composed in Rust (editor_seunx.rs) over the C++'s single statements
                     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
                         if let Some(r) = crate::screens::editor_seunx::ge_op(op, p, f) {
+                            return r;
+                        }
+                        if let Some(r) = record(op, p) {
                             return r;
                         }
                         let p = p.map(|v| v as *mut c_void);

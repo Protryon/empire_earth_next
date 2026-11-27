@@ -67,11 +67,9 @@ extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETRX_NAME: return EESEWrite(p[2], i[3], t->mName);
     case EE_SCREENS_SETRX_TEXT: return EESEWrite(p[2], i[3], t->mText);
     case EE_SCREENS_SETRX_CONDITION: *theOut = t->GetCondition((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETRX_CONDITION_NOT: return static_cast<EESMTConditionWrapper*>(p[0])->mIsNot;
     case EE_SCREENS_SETRX_CONDITION_VALUE: return (int32_t) static_cast<EESMTConditionWrapper*>(p[0])->mValue;
     case EE_SCREENS_SETRX_CONDITION_OPERATOR: return (int32_t) static_cast<EESMTConditionWrapper*>(p[0])->mOperator;
     case EE_SCREENS_SETRX_EFFECT: *theOut = t->GetEffect((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETRX_EFFECT_DELAY: return (int32_t) static_cast<EESMTEffectWrapper*>(p[0])->mDelay;
     case EE_SCREENS_SETRX_EFFECT_INDEX: return (int32_t) static_cast<EESMTEffectWrapper*>(p[0])->mEffectIndex;
     case EE_SCREENS_SETRX_EFFECT_OPERATOR: return (int32_t) static_cast<EESMTEffectWrapper*>(p[0])->mOperator;
     case EE_SCREENS_SETRX_SET_CONDITION_OPERATOR: t->SetConditionOperator((unsigned long)i[0], (long)i[1]); return 0;
@@ -88,10 +86,6 @@ extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETRX_TRIGGER_TAB: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerTab(); return 0;
     case EE_SCREENS_SETRX_RADIO_CHECK: static_cast<UIRadioButton*>(p[0])->Check(); return 0;
     case EE_SCREENS_SETRX_COMBO_LABEL_TEXT: static_cast<UITextLabel*>(static_cast<UIComboBox*>(p[0])->GetTextLabel())->SetText(SetrBytes(p[1], i[0])); return 0;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_ON: return t->mIsOn;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_DURATION: return (int32_t)t->mConditionDuration;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_LOOPING: return t->mIsLooping;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CINEMATIC: return t->mIsInCinematic;
     case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS: return (int32_t)t->GetConditionCount();
     case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS: return (int32_t)t->GetEffectCount();
     case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON: t->SetIsOn(i[0] != 0); return 0;
