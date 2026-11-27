@@ -110,6 +110,12 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | RequestSaveNew, ChunksBuild, the fixed EEMRecord constructions | ee_game gamecpp mrecord.rs, persist_save.rs build_chunks | |
 | **Rounds 1-2** (branches `rust-leaves1`, `rust-leaves2`) | | |
 | EECPPlaceCapture, EEAIArea, EEColorTable, EECPBehaviorTable, EEUnitBehavior, EEDatabase, EEUnitSet(Manager), EEGameVariant, EETeam, EEHumanPlayer, EECDKeyStrings; EESimCapture, EEAIAStarCapture, EEAIContinentCapture, EEWorldViewCheck, EEVoting, EECPCombatManager, EEStartingResources, EEUCUpgradeTable, EEAIUnitTargetingTable, EECPEngine | PORT_LEARNINGS "The game's leaves, round 1" / "round 2" | |
+| **Round 18** (branch `rust-core18`; the data records pass: three forks, one at a time after the disk alert) | | |
+| phase 1: about 330 field-only host cases on members already in records (EESimEditor 47, EESEARust 26, EESERBUnitTypes 22, EESETSObject's SeobField/SeobFlag whole, EESim 30, the graphics, map, physics, message, preload and random map hosts 86, EEWorld/EEGameOps/EEPWorldHelper 26) | the Rust callers read the records: gamecpp `records.rs` (un, cx, uc_links, stats, ghost, physics, ...), editor `record()` answers, ee_sim `entry::element_record` | the chain-end assert names UnGetComplex (EETechTree.cpp) |
+| RTSWorld's and EEWorld's plain members; RTSWorld.cpp's nine member shims; the world layout's 15 member offsets; EEWorld.cpp's 41 member and raw setter cases | ee_sim `records.rs` EeRtsWorldFields (first base), EeWorldFields (second base) -> rust/sim/records.h; layout `rts_world_fields`, `world_fields`; gamecpp records.rs world, world_rts, g_player | the game options, voting, camera control and GE members stay C++ |
+| EEGameState's plain members (gamecpp state.rs' EeGameStateTail mirror) and EEWorld.cpp's 19 game state cases | ee_sim `records.rs` EeGameStateFields (second base) | StTail is its cast |
+| EEServer's and EEClient's plain tails (session_objs.rs mirrors + static_asserts), EEEnvironmentManager's numbers (11 cases), EECalamity's pointer members and effect handle (11 cases) | ee_sim `records.rs` EeServerFields, EeClientFields, EeEnvironmentFields; ee_sim tech `calamity_record.rs` EeCalamityLinks | one cast case each (C11SvTail, C11ClTail, DeFields, CalLinks) |
+| second pass: 73 host cases reading the new records (editor world options, save helper, camera, flags, network load state, statistics, scenario) | the records through the layout (gamecpp records.rs g_world, g_rts, g_fields) | |
 
 ## Left, and why
 
@@ -200,7 +206,15 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 17's "Left" (PORT_LEARNINGS "The game core lane, round 17"): the scenario round's camera cases that read the
+Round 18's "Left" (PORT_LEARNINGS "The game core lane, round 18"): the GE-typed members (EEWorld's directions and
+transformation, EECalamity's rectangle and points, EEEnvironmentManager's colours, EEGameState's map centre, EEMiniMap's
+corners and transformations) wait for the records headers' math-type renames (game headers lane); the record casts
+themselves (WOptions, StTail, the C11 tails, CalLinks, CalFields, DeFields) go when Rust reaches the records by layout
+or a static offset check; EEMiniMap's tail; the WON, units and player/tech lanes' cases on the new records
+(EELobbyGlueHost's load state, EEComplexUnit/EEUnit/EEGroup clearing and selection flags, EEPlayer's local selection);
+EECalamity's EffectGeneration vector; EE_SCENARIO_CAP_WEATHER (ee_sim has no route to the weather record).
+
+Older: Round 17's "Left" (PORT_LEARNINGS "The game core lane, round 17"): the scenario round's camera cases that read the
 manager's key (the key record in Rust first); EECampaignProgress's wrappers and the campaign constructors (callers in
 other lanes' files); EEFormation's vector-resizing Arrange and Place wrappers; EESMEffect.cpp's statements on C++
 objects (goals, groups, calamities, sounds, UI); EEGameOps' method cases (units, classes, calamities: their bodies
