@@ -448,7 +448,6 @@ extern "C" void ee_screenscpp_options_write_unlock() { gWorld.mLobbyOptions.mLoc
 extern "C" void ee_screenscpp_options_read_lock() { gWorld.mLobbyOptions.mLock->ReadLock(); }
 extern "C" void ee_screenscpp_options_read_unlock() { gWorld.mLobbyOptions.mLock->ReadUnlock(); }
 extern "C" void ee_screenscpp_options_set_defaults() { gWorld.mLobbyOptions.SetDefaults(); }
-extern "C" void ee_screenscpp_options_set_load_type(int32_t inLoadType) { gWorld.mLobbyOptions.mLoadType = inLoadType; }
 extern "C" void ee_screenscpp_options_campaign_difficulty()
 { gWorld.mLobbyOptions.mDifficulty = EECampaignFormManager::Get()->mDifficultyLevel; }
 extern "C" void ee_screenscpp_options_campaign_name()
@@ -463,8 +462,6 @@ extern "C" void ee_screenscpp_load_scenario_name_from_intro()
 { gLoadScenarioName = EEScreensScenario().GetFile().GetIndexedSubstring(0, EEScreensScenario().GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_options_map_type_from_intro()
 { gWorld.mLobbyOptions.SetMapType((const char*)EEScreensScenario().GetFile()); }
-extern "C" void ee_screenscpp_options_set_multiplayer(bool inMultiplayer)
-{ gWorld.mLobbyOptions.mIsMultiplayer = inMultiplayer; }
 extern "C" void ee_screenscpp_delete_communications() { delete gCommunications; }
 extern "C" void ee_screenscpp_new_local_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
@@ -486,7 +483,6 @@ extern "C" void ee_screenscpp_campaign_set_difficulty(int32_t inLevel)
 { EECampaignFormManager::Get()->mDifficultyLevel = inLevel; }
 extern "C" void ee_screenscpp_set_difficulty_level(int32_t inLevel) { gDifficultyLevel = inLevel; }
 extern "C" void ee_screenscpp_set_difficulty_level2(int32_t inLevel) { gDifficultyLevel2 = inLevel; }
-extern "C" void ee_screenscpp_options_set_difficulty(int32_t inLevel) { gWorld.mLobbyOptions.mDifficulty = inLevel; }
 extern "C" uintptr_t ee_screenscpp_remove_player_new(uint8_t inSlot)
 { return (uintptr_t)static_cast<EEAction*>(new EEARemovePlayer(inSlot)); }
 extern "C" void ee_screenscpp_post_action(uintptr_t inAction)
@@ -769,66 +765,15 @@ extern "C" uintptr_t ee_screenscpp_game_options_ptr() { return (uintptr_t)&gWorl
 extern "C" uintptr_t ee_screenscpp_options_player(uintptr_t inOptions, uint32_t inIndex)
 { return (uintptr_t)&GOPT(inOptions)->mPlayers[inIndex]; }
 extern "C" void ee_screenscpp_lobby_boot_new() { EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = new EEGameOptionsPlayer; }
-extern "C" uint64_t ee_screenscpp_lp_kind(uintptr_t inP) { return (uint64_t)GOP(inP)->mType; }
-extern "C" int64_t ee_screenscpp_lp_loaded_type(uintptr_t inP) { return (int64_t)GOP(inP)->mLoadedType; }
-extern "C" float ee_screenscpp_lp_ping(uintptr_t inP) { return GOP(inP)->mPing; }
-extern "C" uint64_t ee_screenscpp_lp_slot(uintptr_t inP) { return (uint64_t)GOP(inP)->mSlot; }
-extern "C" uint64_t ee_screenscpp_lp_color(uintptr_t inP) { return (uint64_t)GOP(inP)->mColor; }
-extern "C" uint64_t ee_screenscpp_lp_team(uintptr_t inP) { return (uint64_t)GOP(inP)->mTeam; }
-extern "C" uint64_t ee_screenscpp_lp_citizens(uintptr_t inP) { return (uint64_t)GOP(inP)->mStartingCitizens; }
-extern "C" uint64_t ee_screenscpp_lp_transfer(uintptr_t inP) { return (uint64_t)GOP(inP)->mTransferID; }
-extern "C" bool ee_screenscpp_lp_is_local(uintptr_t inP) { return GOP(inP)->mIsLocal; }
-extern "C" bool ee_screenscpp_lp_is_ready(uintptr_t inP) { return GOP(inP)->mIsReady; }
-extern "C" bool ee_screenscpp_lp_b36(uintptr_t inP) { return GOP(inP)->mB36; }
-extern "C" uint64_t ee_screenscpp_lp_engine(uintptr_t inP) { return (uint64_t)GOP(inP)->mEngine; }
 extern "C" void ee_screenscpp_lp_name(uintptr_t inP, void* inOut) { EEShimOut(inOut, GOP(inP)->mName); }
-extern "C" void ee_screenscpp_lp_set_kind(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mType = (decltype(GOP(inP)->mType))inV; }
-extern "C" void ee_screenscpp_lp_set_loaded_type(uintptr_t inP, int64_t inV)
-{ GOP(inP)->mLoadedType = (decltype(GOP(inP)->mLoadedType))inV; }
 extern "C" void ee_screenscpp_lp_set_name(uintptr_t inP, EeScreensShimText inName)
 { GOP(inP)->mName = EEShimText(inName); }
-extern "C" void ee_screenscpp_lp_set_ping(uintptr_t inP, float inV) { GOP(inP)->mPing = inV; }
-extern "C" void ee_screenscpp_lp_set_slot(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mSlot = (decltype(GOP(inP)->mSlot))inV; }
-extern "C" void ee_screenscpp_lp_set_color(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mColor = (decltype(GOP(inP)->mColor))inV; }
-extern "C" void ee_screenscpp_lp_set_team(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mTeam = (decltype(GOP(inP)->mTeam))inV; }
-extern "C" void ee_screenscpp_lp_set_citizens(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mStartingCitizens = (decltype(GOP(inP)->mStartingCitizens))inV; }
-extern "C" void ee_screenscpp_lp_set_transfer(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mTransferID = (decltype(GOP(inP)->mTransferID))inV; }
-extern "C" void ee_screenscpp_lp_set_is_local(uintptr_t inP, bool inV) { GOP(inP)->mIsLocal = inV; }
-extern "C" void ee_screenscpp_lp_set_is_ready(uintptr_t inP, bool inV) { GOP(inP)->mIsReady = inV; }
-extern "C" void ee_screenscpp_lp_set_b36(uintptr_t inP, bool inV) { GOP(inP)->mB36 = inV; }
-extern "C" void ee_screenscpp_lp_set_engine(uintptr_t inP, uint64_t inV)
-{ GOP(inP)->mEngine = (decltype(GOP(inP)->mEngine))inV; }
-extern "C" int64_t ee_screenscpp_lo_load_type(uintptr_t inO) { return (int64_t)GOPT(inO)->mLoadType; }
-extern "C" int64_t ee_screenscpp_lo_map_size(uintptr_t inO) { return (int64_t)GOPT(inO)->mMapSize; }
-extern "C" int64_t ee_screenscpp_lo_resources(uintptr_t inO) { return (int64_t)GOPT(inO)->mResources; }
-extern "C" int64_t ee_screenscpp_lo_epoch_start(uintptr_t inO) { return (int64_t)GOPT(inO)->mEpochStart; }
-extern "C" int64_t ee_screenscpp_lo_epoch_end(uintptr_t inO) { return (int64_t)GOPT(inO)->mEpochEnd; }
-extern "C" int64_t ee_screenscpp_lo_unit_limit(uintptr_t inO) { return (int64_t)GOPT(inO)->mUnitLimit; }
-extern "C" int64_t ee_screenscpp_lo_wonders(uintptr_t inO) { return (int64_t)GOPT(inO)->mWondersForVictory; }
-extern "C" int64_t ee_screenscpp_lo_variant(uintptr_t inO) { return (int64_t)GOPT(inO)->mVariant; }
-extern "C" int64_t ee_screenscpp_lo_difficulty(uintptr_t inO) { return (int64_t)GOPT(inO)->mDifficulty; }
-extern "C" int64_t ee_screenscpp_lo_speed(uintptr_t inO) { return (int64_t)GOPT(inO)->mGameSpeed; }
-extern "C" bool ee_screenscpp_lo_multiplayer(uintptr_t inO) { return GOPT(inO)->mIsMultiplayer; }
-extern "C" bool ee_screenscpp_lo_record_games(uintptr_t inO) { return GOPT(inO)->mRecordGames; }
-extern "C" bool ee_screenscpp_lo_custom_civs(uintptr_t inO) { return GOPT(inO)->mAllowCustomCivs; }
-extern "C" bool ee_screenscpp_lo_reveal_map(uintptr_t inO) { return GOPT(inO)->mRevealMap; }
-extern "C" bool ee_screenscpp_lo_lock_teams(uintptr_t inO) { return GOPT(inO)->mLockTeams; }
-extern "C" bool ee_screenscpp_lo_lock_speed(uintptr_t inO) { return GOPT(inO)->mLockSpeed; }
-extern "C" bool ee_screenscpp_lo_cheat_codes(uintptr_t inO) { return GOPT(inO)->mCheatCodes; }
-extern "C" bool ee_screenscpp_lo_victory(uintptr_t inO) { return GOPT(inO)->mVictory; }
 // the lobby options (ee_screens_lobby_set_option, lobby_form_ffi.rs, sets them)
 extern "C" EeAppOptionsFields* ee_screenscpp_lobby_options() { return &gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_send_full_options()
 { gCommunications->ProcessGuaranteedLocalUserInput(EENewFullGameOptions(gWorld.mLobbyOptions), kSlotNone); }
 extern "C" void ee_screenscpp_lobby_boot_delete() { delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
 extern "C" void ee_screenscpp_lobby_boot_clear() { EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = NULL; }
-extern "C" void ee_screenscpp_world_lobby_single() { gWorld.GetLobbyOptions().mIsMultiplayer = false; }
 extern "C" void ee_screenscpp_lobby_player_set_name(uint32_t inSlot, EeScreensShimText inName)
 { gWorld.GetLobbyOptions().mPlayers[inSlot].mName = EEShimText(inName); }
 extern "C" int64_t ee_screenscpp_ll_open_lobby(EeScreensShimText inFile, EeScreensShimText inDirectory)
@@ -1000,8 +945,6 @@ extern "C" void ee_screenscpp_gt_map_type(uintptr_t inOptions, void* inOut)
 { EEShimOut(inOut, UWideString(GOPT(inOptions)->mMapType)); }
 
 // ---- the post-game summary (post_game_calls.rs; each one statement; the records and series: gamecpp stats_history.rs)
-extern "C" uint32_t ee_screenscpp_pgs_level(uint32_t inIndex)
-{ return (uint32_t)EEGetResourceLevel(gWorld.mGameOptions.mResources)->mAmounts[inIndex]; }
 extern "C" void ee_screenscpp_pgs_graph_add_series(uintptr_t inForm, uintptr_t inPairs, uint32_t inCount, uint32_t inSeries, uint32_t inRecord)
 { static_cast<UIGraph*>(F(inForm)->GetControl(kPostGameLineGraph))->AddGraphSeries(reinterpret_cast<long*>(inPairs), inCount, inSeries, GEColor(ee_screenscpp_pr_red(inRecord), ee_screenscpp_pr_green(inRecord), ee_screenscpp_pr_blue(inRecord))); }
 extern "C" uint32_t ee_screenscpp_pgs_window_width(uintptr_t inForm)
@@ -1097,8 +1040,6 @@ extern "C" void ee_screenscpp_sc_send_game_option(int32_t inOption, int32_t inVa
 { gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageGameOptions, {(long)inOption, (long)inValue, UWideString("")}), kSlotNone); }
 extern "C" void ee_screenscpp_sc_send_start_loading(uint8_t inFlag, int32_t inTime)
 { gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)inFlag, (int32_t)inTime}), kSlotNone); }
-extern "C" void ee_screenscpp_sc_game_state_multiplayer(bool inMultiplayer)
-{ gGameState.mGameOptions.mIsMultiplayer = inMultiplayer; }
 
 // ---- the original ee_screenscpp_text's and _put_text's cases (texts_calls.rs; each one statement) and their
 // locals
