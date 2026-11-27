@@ -90,6 +90,8 @@
 #include "rust/won_lobby/eeglue.h"
 #include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
+#include "rust/won_lobby/eeresource.h"
+#include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
 
@@ -98,6 +100,38 @@ extern char gEmptyString[];                 // 0x8e5b98 (pooled ""; as EEWonNet.
 
 typedef EeWonEeGlueCall GL;
 static intptr_t Glue(GL inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_eeglue_call(inCall, a, b, c); }
+
+// ---- EELobbyResource.cpp (merged here in R6 WON lobby and network round 41): the game lobby's text resources, the
+// original's 73 GUIString globals (0x8d0ec8, definition order = table order) as one array of ee_won eeresource.rs's
+// rows; the lobby's code names a string by its global's name through its row (EE_LOBBY_STRING, EELobbyGameCode.h).
+static const size_t kEELobbyStringCount = 73;
+static GUIString sEELobbyStrings[kEELobbyStringCount];
+static GUIString& EELobbyResource_GetString(int inID) { return sEELobbyStrings[inID]; } // the strings by id
+
+// the string of a global's name (its row in ee_won's table); the program stops for a name the table lacks
+GUIString& EELobbyResource_Named(const char* inName)
+{
+    return sEELobbyStrings[ee_won_eeresource_index(inName, kEELobbyStringCount)];
+}
+
+// the loader's and the reset's statements (R6 WON round 34: their loops are eeresource.rs's; a read that throws is
+// kept and the loader rethrows it, never through a Rust frame)
+static intptr_t EELobbyResourceHost(EeWonEeResOp inOp, void* inTable, intptr_t a, intptr_t b, intptr_t c)
+{
+    switch (inOp) {
+    case EeWonEeResOp::Config: return WON_GUARDED(static_cast<ResourceConfigTable*>(inTable)->SafeGetConfig(reinterpret_cast<const char*>(a)));
+    case EeWonEeResOp::Read: return WON_GUARDED_V(sEELobbyStrings[a] = reinterpret_cast<ResourceConfig*>(b)->SafeGetString(reinterpret_cast<const char*>(c)));
+    case EeWonEeResOp::Erase: sEELobbyStrings[a] = GetEmptyGUIStringData(); return 0;
+    }
+    return 0;
+}
+
+// Loads the game options, player options, connect, file dialog, game status and lobby texts (eeresource.rs's rows in
+// order: a section looked up where it changes, as the original's statements did)
+static void EELobbyResource_Load(ResourceConfigTable* inTable)
+{
+    WonRethrow(ee_won_eeresource_load(inTable, kEELobbyStringCount, EELobbyResourceHost));
+}
 
 // ---- the colour button and chooser (EELobbyColorButton.cpp's classes; the Rust objects' shells)
 
@@ -461,7 +495,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ComboClear: reinterpret_cast<ComboBox*>(a)->Clear(true); return 0;
     case Op::ComboAddMapType: reinterpret_cast<ComboBox*>(a)->AddString(GlueText((intptr_t)EeWonEeGlueText::MapType, b)); return 0;
     case Op::LobbyClose: EELobbyClose(); return 0;
-    case Op::ResourceDestroy: EELobbyResource_Destroy(); return 0;
+    case Op::ResourceDestroy: ee_won_eeresource_destroy(kEELobbyStringCount, EELobbyResourceHost); return 0;
     case Op::SetGameInProgress: LobbySetGameInProgress((int)a); return 0;
     case Op::LeaveGame: LobbyLeaveGame(a != 0); return 0;
     case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
@@ -733,7 +767,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::GfxTextWidthHeld: return g->GetFont()->GetStringWidth(GUIString(reinterpret_cast<GUIStringData*>(b)), 0, reinterpret_cast<GUIStringData*>(b)->mLength);
     case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
     case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer); return 0;
-    case Op::ResInit: sEELobbyResources = EELobbyResource_Init(NULL); return 0;
+    case Op::ResInit: sEELobbyResources = new ResourceConfigTable; sEELobbyResources->RegisterGlueResourceFunc(EELobbyResource_Load); return 0;
     case Op::ResAllocGameOptions: sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::GameOptions>); return 0;
     case Op::ResAllocPlayerOptions: sEELobbyResources->AddAllocator("PlayerOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::PlayerOptions>); return 0;
     case Op::ResAllocColorButton: sEELobbyResources->AddAllocator("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>); return 0;

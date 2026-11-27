@@ -100,11 +100,7 @@ void EELobbySetSlotConnected(unsigned char inSlot, bool inConnected);
 void EELobbyCancelConnectDialog();
 WONAPI::LobbyRustDialog* EELobbyGetFileDialog(); // the File kind
 
-// EELobbyResource.cpp
-WONAPI::ResourceConfigTablePtr EELobbyResource_Init(WONAPI::ResourceConfigTable* inCollection);
-WONAPI::GUIString& EELobbyResource_GetString(int inID);
-void EELobbyResource_Destroy();
-// a lobby string by its original global's name (its row in ee_won eeresource.rs)
+// a lobby string by its original global's name (its row in ee_won eeresource.rs; EELobbyGlueHost.cpp's strings)
 WONAPI::GUIString& EELobbyResource_Named(const char* inName);
 #define EE_LOBBY_STRING(name) EELobbyResource_Named(#name)
 
