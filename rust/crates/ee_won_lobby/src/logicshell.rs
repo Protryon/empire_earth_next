@@ -678,18 +678,32 @@ pub(crate) fn dlg_op(logic: *mut c_void, op: crate::dlglogic::EeWonDlgLogicOp, a
     }
 }
 
-/// LanLogic's host case of its peer authentication run, in the game (`logic` the shell; `None`: the host's):
-/// `l->RunTrackedOp(RustServerOpPtr(NewPeerAuthServer((AuthContext*)b, (LobbyLanSocket*)a)).get(), new
-/// ShellCompletion(l, LanPeerAuthDone), 30000)` (the temporary pointer's reference held over the run).
+/// LanLogic's host cases of its network ops, in the game (`logic` the shell, `out` the host; `None`: the host's).
 pub(crate) fn lobby_op(
     logic: *mut c_void,
     op: crate::lobbyhost::EeWonLobbyOp,
     a: *mut c_void,
     b: *mut c_void,
+    out: crate::lobbyops::Out,
 ) -> Option<isize> {
     use crate::lobbyhost::EeWonLobbyOp as L;
     shell_cpp()?;
     match op {
+        // `NewDnsTestOp(mDirectConnectDialog->InputText(1))`, held (the text as LanDirectHostTake gives it)
+        L::LanDirectDnsHeld => {
+            let mut host: Vec<u8> = Vec::new();
+            out(L::LanDirectHostTake, std::ptr::null_mut(), &mut host as *mut Vec<u8> as *mut c_void, 0, 0);
+            Some(net::new_dns_test(&host) as isize)
+        }
+        // `*(IPAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`
+        L::DnsOpAddrAssign => {
+            let v = net::hostop_addr(b, ee_won_net::dnstest::EE_WON_DNSTEST_ADDR);
+            // SAFETY: the caller's live address
+            unsafe { *(a as *mut ee_won_net::ipobj::EeWonIpAddr) = v };
+            Some(0)
+        }
+        // `l->RunTrackedOp(RustServerOpPtr(NewPeerAuthServer((AuthContext*)b, (LobbyLanSocket*)a)).get(), new
+        // ShellCompletion(l, LanPeerAuthDone), 30000)` (the temporary pointer's reference held over the run)
         L::LanRunPeerAuth => {
             let o = net::new_peer_auth_server(b, a);
             net::ref_add(o);

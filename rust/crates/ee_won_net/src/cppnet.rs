@@ -281,6 +281,12 @@ pub fn hostop_set(o: *mut c_void, which: i32, num: i64, bytes: &[u8], obj: *mut 
         unsafe { crate::hostop::ee_won_hostop_set(h, which, num, data, bytes.len(), std::ptr::null(), obj) }
     }
 }
+/// A Rust op's address by number (`RustServerOp::AddrOf`; an invalid address for none or another op).
+pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
+    let Some(h) = cppcore::host_op_of(o) else { return EeWonIpAddr::default() };
+    // SAFETY: the op's live Rust op; the new address is taken back
+    unsafe { *Box::from_raw(crate::hostop::ee_won_hostop_addr(h, which)) }
+}
 /// `HttpSessionAddOp(session, op)`: an HTTP get op on its host's connection.
 pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
     let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);

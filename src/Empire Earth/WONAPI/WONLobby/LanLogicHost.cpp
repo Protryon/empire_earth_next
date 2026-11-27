@@ -196,8 +196,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::ConfigLobbyPortTest: return ee_won_lobbyconf_num(static_cast<EeWonLobbyConf*>(inA), EeWonLobbyConfNum::LobbyPort) + LobbyTestPortOffset();
     case EeWonLobbyOp::LobbyPort: return LobbyGetLobbyPort();
     case EeWonLobbyOp::LanDirectHostTake: Take(inB, std::string(l->mDialog[kLanDirectConnect]->InputText(1))); return 0;
-    case EeWonLobbyOp::LanDirectDnsHeld: return Held(NewDnsTestOp(l->mDialog[kLanDirectConnect]->InputText(1)));
-    case EeWonLobbyOp::DnsOpAddrAssign: ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), static_cast<RustServerOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inB)))->AddrOf(EE_WON_DNSTEST_ADDR).GetValue()); return 0;
     case EeWonLobbyOp::LanGameReadSummary: return LobbyReadGuard([&] { return LanGameReadSummary(ReadBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD), static_cast<LobbyGame*>(inB)); });
     case EeWonLobbyOp::LanClientOptions: {
         LobbyOpenRustPopup(EeWonLobbyPopupKind::Client, (intptr_t)cl, (intptr_t)inB, (int)inC);
