@@ -20,6 +20,7 @@
 #include "rust/won_net/reqops.h"
 #include "rust/won_net/adminop.h"
 #include "rust/won_lobby/staging.h"
+#include "rust/won_lobby/lobbyprv.h"
 
 // ---- LobbyLogic.cpp: RustLogic, the shell (and the base: runs network ops, tracked so they can be killed)
 
@@ -316,7 +317,7 @@ namespace WONAPI {
 static void UserSetTOUNow(LobbyUserInfo* inUser)
 {
     long aSys, aGame;
-    LobbyGetTOUTimes(aSys, aGame);
+    ee_won_lobbyprv_tou_times(&aSys, &aGame);
     LobbyUserSetTOU(inUser, aSys, aGame);
 }
 
@@ -368,7 +369,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::UserTOUNewer: return LobbyIsTOUNewer(LobbyUserTOU(reinterpret_cast<LobbyUserInfo*>(a), 0), LobbyUserTOU(reinterpret_cast<LobbyUserInfo*>(a), 1));
     case O::AuthSetUserNameOf: A(a)->SetUserName(LobbyEvtStr<std::wstring>(E(b), EF::UserName)); return 0;
     case O::AuthSetPasswordOf: A(a)->SetPassword(LobbyEvtStr<std::wstring>(E(b), EF::Password)); return 0;
-    case O::DoCDKeyCheck: return LobbyDoCDKeyCheck();
     case O::CDKeyValid: return LobbyIsCDKeyValid();
     case O::EnterInternet: LobbyEnterInternetScreen(a != 0); return 0;
     default: return 0;
@@ -547,10 +547,6 @@ namespace WONAPI {
 void LobbyNetSendToCaptain(const ByteBuffer*);
 void LobbyNetBroadcastToGame(const ByteBuffer*);
 void LobbyNetSendToClient(LobbyClient*, const ByteBuffer*);
-void LobbyNetKickClient(LobbyClient*, bool);
-void LobbyNetSetGameInProgress(bool);
-void LobbyNetRemoveGameAdvertisement(LobbyGame*);
-void LobbyNetLeaveGame(LobbyGame*);
 }
 using namespace WONAPI;
 
@@ -663,11 +659,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::NetSendToCaptain: LobbyNetSendToCaptain(LobbyHostMessage(inA, inC, inD, aHold)); return 0;
     case EeWonLobbyOp::NetBroadcastToGame: LobbyNetBroadcastToGame(LobbyHostMessage(inA, inC, inD, aHold)); return 0;
     case EeWonLobbyOp::NetSendToClient: LobbyNetSendToClient(clB, LobbyHostMessage(inA, inC, inD, aHold)); return 0;
-    case EeWonLobbyOp::NetKickClient: LobbyNetKickClient(clB, inC != 0); return 0;
-    case EeWonLobbyOp::NetRemoveGameAdvertisement: LobbyNetRemoveGameAdvertisement(g); return 0;
-    case EeWonLobbyOp::NetHostGame: return LobbyNetHostGame(g);
-    case EeWonLobbyOp::NetJoinGame: return LobbyNetJoinGame(g);
-    case EeWonLobbyOp::NetAdvertiseGame: LobbyNetAdvertiseGame(); return 0;
     // the lobby
     case EeWonLobbyOp::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)inC, true); return 0;
     case EeWonLobbyOp::MessageBox: LobbyMessageBox(aTitle, aDetails); return 0;
@@ -695,8 +686,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::StCreateDialogResetAll: st->mDialog[kStagingCreateGame]->LCall(EeWonLobbyDlgCall::Reset, true);
         return 0;
-    case EeWonLobbyOp::NetLogout: LobbyNetLogout();
-        return 0;
     case EeWonLobbyOp::KillPings: LobbyKillPings(0);
         return 0;
     case EeWonLobbyOp::ShowLoginScreen: LobbyShowLoginScreen();
@@ -713,13 +702,9 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::GamePreNetLeave: g->PreNetLeaveGame();
         return 0;
-    case EeWonLobbyOp::NetLeaveGame: LobbyNetLeaveGame(g);
-        return 0;
     case EeWonLobbyOp::GamePostNetLeave: g->PostNetLeaveGame();
         return 0;
     case EeWonLobbyOp::GameSetInProgress: g->SetInProgress(inC != 0);
-        return 0;
-    case EeWonLobbyOp::NetSetGameInProgress: LobbyNetSetGameInProgress(inC != 0);
         return 0;
     case EeWonLobbyOp::LanPingGameNotify: LobbyPingGame(g, true);
         return 0;

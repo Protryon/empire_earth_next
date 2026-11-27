@@ -50,18 +50,10 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
     }
     return 0;
 }
-// Returns the network logic for a game type: LAN for LAN and direct-connect games, routing for Internet
-NetLogic* LobbyGetNetLogic(LobbyGameType type) { return (NetLogic*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::NetLogic, (intptr_t)type, 0); }
-// Returns the network logic for the current game type
-NetLogic* LobbyGetCurNetLogic() { return (NetLogic*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::CurNetLogic, 0, 0); }
-// Makes the game's type current and hosts it on that network; returns whether hosting succeeded
-bool LobbyNetHostGame(LobbyGame* game) { return ee_won_netdisp_call(NetHost, EeWonNetDispCall::HostGame, (intptr_t)game, 0) != 0; }
-// Makes the game's type current and joins it on that network; returns whether joining succeeded
-bool LobbyNetJoinGame(LobbyGame* game) { return ee_won_netdisp_call(NetHost, EeWonNetDispCall::JoinGame, (intptr_t)game, 0) != 0; }
+// the logics' net ops are answered in Rust over the host (lobbyops.rs, R6 WON lobby and network round 41)
+static const bool sNetHostSet = (ee_won_netdisp_set_host(NetHost), true);
 // Returns our own client on the current network, or NULL
 LobbyClient* LobbyGetNetMyClient() { return (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); }
-// Logs out of the Internet lobby or the LAN, whichever screen is showing
-void LobbyNetLogout() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Logout, 0, 0); }
 // Joins a game through the staging logic
 void LobbyJoinGame(LobbyGame* game) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::JoinGame, game); }
 // Hosts a new game through the staging logic
@@ -163,14 +155,6 @@ void LobbyNetSendToCaptain(const ByteBuffer* message) { ee_won_netdisp_call(NetH
 void LobbyNetBroadcastToGame(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::BroadcastToGame, (intptr_t)message, 0); }
 // Sends a message to one client over the current network
 void LobbyNetSendToClient(LobbyClient* client,const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToClient, (intptr_t)client, (intptr_t)message); }
-// Withdraws a game's advertisement on its own network
-void LobbyNetRemoveGameAdvertisement(LobbyGame* game) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::RemoveGameAdvertisement, (intptr_t)game, 0); }
-// Leaves a game on its own network
-void LobbyNetLeaveGame(LobbyGame* game) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::LeaveGame, (intptr_t)game, 0); }
-// Kicks or bans a client over the current network
-void LobbyNetKickClient(LobbyClient* client,bool inBan) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::KickClient, (intptr_t)client, inBan); }
-// Tells the current network whether our game is in progress
-void LobbyNetSetGameInProgress(bool inClose) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SetGameInProgress, inClose, 0); }
 // Suspends the current network logic
 void LobbyNetSuspend() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Suspend, 0, 0); }
 // Resumes the current network logic

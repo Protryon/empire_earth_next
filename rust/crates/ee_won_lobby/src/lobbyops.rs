@@ -35,8 +35,25 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         return None;
     }
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    use crate::netdisp::EeWonNetDispCall as NC;
     match op {
         Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
+        Op::DoCDKeyCheck => return Some(crate::lobbyconf::current().is_some_and(|c| c.cd_key_check) as isize),
+        // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
+        Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
+        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0).map(|r| (r != 0) as isize),
+        Op::NetAdvertiseGame => return crate::netdisp::game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+        Op::NetLogout => return crate::netdisp::game_call(NC::Logout, 0, 0).map(|_| 0),
+        Op::NetLeaveGame => return crate::netdisp::game_call(NC::LeaveGame, a as isize, 0).map(|_| 0),
+        Op::NetRemoveGameAdvertisement => {
+            return crate::netdisp::game_call(NC::RemoveGameAdvertisement, a as isize, 0).map(|_| 0)
+        }
+        Op::NetKickClient => {
+            return crate::netdisp::game_call(NC::KickClient, b as isize, (c != 0) as isize).map(|_| 0)
+        }
+        Op::NetSetGameInProgress => {
+            return crate::netdisp::game_call(NC::SetGameInProgress, (c != 0) as isize, 0).map(|_| 0)
+        }
         Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
         Op::ConfigLobbyPortTest => {
             return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)

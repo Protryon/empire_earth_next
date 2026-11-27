@@ -563,6 +563,10 @@ pub unsafe extern "C" fn ee_won_modelbuf_game_call(
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
     let o = |op: Op, a: isize, b: isize, c: isize| match op {
         Op::ConfigGet => crate::lobbyconf::ee_won_lobbyconf_current() as isize,
+        // `GetLobbyProductId()`
+        Op::ProductId => {
+            crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LanProductId) as u16 as isize
+        }
         Op::ConfigAllowDuplicates => num_of(a, N::AllowDuplicateNames),
         // SAFETY: the contract
         _ => host.map_or(0, |f| unsafe { f(obj, op, a, b, c) }),

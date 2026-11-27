@@ -1555,7 +1555,6 @@ public:
 class LobbyServer;
 LobbyServer* LobbyGetCurrentServer();       // 0x35b6f0; NULL outside a server
 
-unsigned short GetLobbyProductId();        // 0x35b580 (LobbyGame summary wire product id)
 
 // 0x361370 (cdecl): the local client
 LobbyClient* GetMyLobbyClient();

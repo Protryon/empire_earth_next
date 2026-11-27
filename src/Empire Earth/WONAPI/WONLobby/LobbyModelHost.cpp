@@ -141,7 +141,6 @@ static intptr_t BufHost(void* inObj, EeWonModelBufOp inOp, intptr_t a, intptr_t 
     case Op::TextLength: return (intptr_t)(reinterpret_cast<GUIStringData*>(a)->mLength);
     case Op::GameType: return (intptr_t)(g->GetGameType());
     case Op::GameAddressSixByte: memcpy(reinterpret_cast<void*>(a), g->GetAddress().GetSixByte(), 6); return 0;
-    case Op::ProductId: return (intptr_t)(GetLobbyProductId());
     case Op::InProgress: return (g->IsInProgress()) ? 1 : 0;
     case Op::HasPassword: return (g->GetPassword().length() != 0) ? 1 : 0;
     case Op::InviteOnly: return (g->GetInviteOnly()) ? 1 : 0;

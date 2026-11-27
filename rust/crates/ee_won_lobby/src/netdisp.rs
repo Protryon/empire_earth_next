@@ -239,6 +239,28 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
     Disp { op: &op }.call(call, a, b)
 }
 
+/// The game's host (LobbyStagingSupport.cpp's NetHost, given once): the logics' net ops are answered here in the
+/// game (R6 WON lobby and network round 41: lobbyops.rs `game_lobby_op`).
+static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Gives the game's host.
+#[no_mangle]
+pub extern "C" fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
+    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One entry point over the game's host (`None` before the game gave it: the drivers').
+pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<isize> {
+    let h = GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if h == 0 {
+        return None;
+    }
+    // SAFETY: the value stored by ee_won_netdisp_set_host (a function of the host type)
+    let f: EeWonNetDispHostFn = unsafe { std::mem::transmute::<usize, EeWonNetDispHostFn>(h) };
+    // SAFETY: the game's host answers the ops
+    Some(unsafe { ee_won_netdisp_call(f, call, a, b) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

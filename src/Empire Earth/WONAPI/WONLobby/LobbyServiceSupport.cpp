@@ -11,7 +11,6 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyConfig.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
@@ -78,8 +77,6 @@ UDPManager* LobbyGetUDPManager()
 {
     return gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL;
 }
-// Passes out the times of the system and game terms of use; leaves them unchanged without a lobby
-void LobbyGetTOUTimes(long& systemTime,long& gameTime) { ee_won_lobbyprv_tou_times(&systemTime, &gameTime); }
 // Stops the firewall test the lobby runs at login
 void LobbyKillFirewallTest()
 {
@@ -108,11 +105,6 @@ LobbyServer* LobbyGetCurrentServer()
 namespace WONAPI {
 // the SDK's GetEmptyStr (StringUtil.cpp): a shared empty string
 static const std::string& GetEmptyStr() { static const std::string anEmpty; return anEmpty; }
-// Returns the product id the lobby stamps on its game listings, or 0 without a lobby
-unsigned short GetLobbyProductId() { return (unsigned short)ee_won_lobbyprv_get(EeWonLobbyPrvField::LanProductId); }
-// (SDK LobbyMisc::DoCDKeyCheck)
-// Returns whether the lobby configuration asks for a CD key check
-bool LobbyDoCDKeyCheck() { return gLobbyData.get()!=NULL && ee_won_lobbyconf_num(ee_won_lobbyconf_current(), EeWonLobbyConfNum::CdKeyCheck); }
 // (SDK LobbyMisc::IsCDKeyValid)
 // Returns whether the player's CD key is valid
 bool LobbyIsCDKeyValid() { return gLobbyData.get()!=NULL?gLobbyData->mCDKey.IsValid():false; }
