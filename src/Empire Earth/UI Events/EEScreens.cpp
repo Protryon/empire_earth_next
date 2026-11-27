@@ -682,23 +682,7 @@ extern "C" void ee_screenscpp_bar_copy_text_style(uintptr_t inForm, uint32_t inF
 { *static_cast<UIStatusBar*>(F(inForm)->GetControl(inTo))->GetGEText() = *static_cast<UIStatusBar*>(F(inForm)->GetControl(inFrom))->GetGEText(); }
 extern "C" uintptr_t ee_screenscpp_texture_load(EeScreensShimText inName, uintptr_t inDescription)
 { return (uintptr_t)gTextureManager->LoadTexture(EEShimString(inName), *reinterpret_cast<const GETextureDescription*>(inDescription)); }
-extern "C" void ee_screenscpp_texture_alpha_modulate(uintptr_t inTexture)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageAlphaMode(kStageOpModulate, -1); }
-extern "C" void ee_screenscpp_texture_color_modulate(uintptr_t inTexture)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageColorMode(kStageOpModulate, -1); }
-extern "C" void ee_screenscpp_texture_min_filter(uintptr_t inTexture, uint32_t inMode)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageMinFilterMode(inMode, -1); }
-extern "C" void ee_screenscpp_texture_mag_filter(uintptr_t inTexture, uint32_t inMode)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageMagFilterMode(inMode, -1); }
-extern "C" void ee_screenscpp_texture_mip_point(uintptr_t inTexture)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageMipFilterMode(kMipFilterPoint, -1); }
-extern "C" void ee_screenscpp_texture_mip_bias(uintptr_t inTexture, float inBias)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageMipMapBias(inBias, -1); }
-extern "C" void ee_screenscpp_texture_clamp(uintptr_t inTexture)
-{ reinterpret_cast<GETexture*>(inTexture)->SetStageTextureAddressingMode(kAddressingClamp, -1); }
 extern "C" uintptr_t ee_screenscpp_bitmap_new() { return (uintptr_t)new GEBitmap; }
-extern "C" void ee_screenscpp_bitmap_stretch_to_control(uintptr_t inBitmap, uintptr_t inForm, uint32_t inControl, float inWidth, float inHeight, uint32_t inScreen)
-{ reinterpret_cast<GEBitmap*>(inBitmap)->ComputeStretchedCoordsAndScale(F(inForm)->GetControl(inControl)->GetRectangle(), F(inForm)->GetControl(inControl)->GetRectangle(), GERectangle(0.0f, 0.0f, inWidth, inHeight), inScreen); }
 extern "C" uintptr_t ee_screenscpp_ui_bitmap_new(uint32_t inId, uintptr_t inBitmap, uintptr_t inForm, uint32_t inRectangle, uint32_t inIndex)
 { return (uintptr_t)static_cast<UIControl*>(new UIBitmap(inId, reinterpret_cast<GEBitmap*>(inBitmap), F(inForm)->GetControl(inRectangle)->GetRectangle(), F(inForm), inIndex)); }
 extern "C" void ee_screenscpp_bitmap_dereference(uintptr_t inBitmap)
@@ -1256,8 +1240,6 @@ extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
 extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }
 extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
 { return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
-extern "C" void ee_screenscpp_sci_button_blinking(uintptr_t inButton, bool inBlinking)
-{ reinterpret_cast<UIBlinkingButton*>(inButton)->SetIsBlinking(inBlinking); }
 #undef SCI
 
 // ==== EEUIEWonNetArenaGameEvents.cpp ================================================================================

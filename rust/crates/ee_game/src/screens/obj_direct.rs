@@ -1169,3 +1169,274 @@ const MAIN_GAME_TEMP_OBJECT_LIST: c_ulong =
     crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as c_ulong;
 const MAIN_GAME_TEMP_PLAYER_LIST: c_ulong =
     crate::screens::ui_ids::EEMainGameControl::kMainGameTempPlayerList as c_ulong;
+
+// ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
+
+/// The list `list`'s `GetCurrentSelection(*selection)` (a `long`; 0 for another control).
+fn list_current(list: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> c_long {
+    if list.is_null() {
+        return 0;
+    }
+    let l = direct::find(ee_ui::direct::Kind::List, list) as *const ee_ui::listobj::EeUiList;
+    if l.is_null() {
+        return 0;
+    }
+    // SAFETY: a live list box; the out number of the call
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, selection.0) as c_long }
+}
+
+/// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
+pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
+    let f = form(button);
+    let manager = direct::form_call(f, F::Manager, 0, 0) as usize;
+    let r = rect(label);
+    let mut v = [r.bottom, r.left, r.right, r.top];
+    direct::manager_call_f(
+        ui(manager),
+        ee_ui::managerobj::EeUiManagerCall::AddDirtyRectangle,
+        f as isize,
+        0,
+        0,
+        &mut v,
+    );
+}
+/// The label's `SetAlignment(alignment)`.
+pub(crate) fn dlg_message_align(label: usize, alignment: u32) {
+    direct::label_call(ui(label), L::SetAlignment, alignment as c_ulong as isize, 0);
+}
+/// `SBBAR(call, ctl)->mBar->SetRange(0, (unsigned long)(long)value)`.
+pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
+    let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
+    direct::status_call(ui(bar), S::SetRange, 0, value as c_long as c_ulong as isize, &mut [0.0; 4]);
+}
+/// `UICheckBox::GetIsChecked()`.
+fn check_checked(c: usize) -> bool {
+    direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
+}
+pub(crate) fn check_box_checked(c: usize) -> bool {
+    check_checked(c)
+}
+pub(crate) fn sh_check_checked(c: usize) -> bool {
+    check_checked(c)
+}
+pub(crate) fn sh_radio_clear_down_checked(c: usize) {
+    direct::button_call(ui(c), B::RadioSetDownChecked, 0, 0);
+}
+pub(crate) fn sh_radio_clear_up_checked(c: usize) {
+    direct::button_call(ui(c), B::RadioSetUpChecked, 0, 0);
+}
+pub(crate) fn sh_radio_clear_down_unchecked(c: usize) {
+    direct::button_call(ui(c), B::RadioSetDownUnchecked, 0, 0);
+}
+pub(crate) fn sh_radio_clear_up_unchecked(c: usize) {
+    direct::button_call(ui(c), B::RadioSetUpUnchecked, 0, 0);
+}
+/// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
+pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
+    list_current(ui(c), selection) as i64
+}
+/// `GetForm()->GetControlById(id)` as a list: its `GetCurrentSelection(*selection)`.
+pub(crate) fn sh_form_list_selection(
+    c: usize,
+    id: i64,
+    selection: crate::screens::game_cpp::EeScreensShimULongOut,
+) -> i64 {
+    let list = direct::form_call(form(c), F::ControlById, id as c_ulong as isize, 0) as Cpp;
+    list_current(list, selection) as i64
+}
+/// `GetForm()->GetControlById(id)` as a slider.
+fn form_slider(c: usize, id: i64, call: ee_ui::sliderobj::EeUiSliderCall) -> c_long {
+    let s = direct::form_call(form(c), F::ControlById, id as c_ulong as isize, 0) as Cpp;
+    direct::slider_call(s, call, 0, 0).unwrap_or(0) as c_long
+}
+pub(crate) fn sh_slider_max(c: usize, id: i64) -> i64 {
+    form_slider(c, id, ee_ui::sliderobj::EeUiSliderCall::MaxRange) as i64
+}
+pub(crate) fn sh_slider_current(c: usize, id: i64) -> u32 {
+    form_slider(c, id, ee_ui::sliderobj::EeUiSliderCall::CurrentRangeValue) as u32
+}
+/// `UIBlinkingButton::SetIsBlinking(blinking)`.
+pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
+    direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);
+}
+/// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
+pub(crate) fn um_button_control(button: usize) -> usize {
+    button
+}
+/// The edit box's `GetText(0)` (its line's characters).
+pub(crate) fn dlg_edit_text(edit: usize) -> usize {
+    direct::edit_call(ui(edit), ee_ui::editobj::EeUiEditCall::Line, 0, 0).unwrap_or(0) as usize
+}
+/// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
+pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {
+    let line = direct::list_line(ui(c), index as c_ulong as isize).unwrap_or_default();
+    // SAFETY: an out text is a live Vec<u8> for the call
+    unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, line.as_ptr(), line.len()) };
+}
+/// The combo box's `GetListBox()->GetData(line) == *text` (`UWCompare`).
+pub(crate) fn shell_combo_line_is(c: usize, line: u32, text: usize) -> bool {
+    let l = direct::list_line(direct::combo_list(ui(c)), line as c_ulong as isize).unwrap_or_default();
+    // SAFETY: the shim's contract: a live UWideString
+    let t = unsafe { crate::screens::hud_direct::wide_bytes(text as *const CppWide) };
+    !crate::screens::hud_direct::differs(&l, &t)
+}
+
+// ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
+
+use crate::screens::ui_ids::EEMainGameControl as Mg;
+
+pub(crate) fn mf_control(rec: usize, control: u32) -> usize {
+    direct::control(ui(crate::screens::uit_direct::call_form(rec)), control as c_ulong) as usize
+}
+/// The cancel control's `SetTriggerEvent(trigger, event)` (UIControl's non-virtual forwarder).
+fn cancel_trigger(rec: usize, trigger: c_ulong, event: usize) {
+    let c = direct::control(ui(crate::screens::uit_direct::call_form(rec)), Mg::kMainGameCancelUIMode as c_ulong);
+    direct::control_call(c, C::SetTrigger, trigger as isize, event as isize);
+}
+/// `kControlTriggerButtonUp`, `kControlTriggerRightButtonUp` (ui ids.h).
+const TRIGGER_BUTTON_UP: c_ulong = 1008;
+const TRIGGER_RIGHT_BUTTON_UP: c_ulong = 1014;
+pub(crate) fn mf_cancel_button_up(rec: usize, event: usize) {
+    cancel_trigger(rec, TRIGGER_BUTTON_UP, event);
+}
+pub(crate) fn mf_cancel_right_button_up(rec: usize, event: usize) {
+    cancel_trigger(rec, TRIGGER_RIGHT_BUTTON_UP, event);
+}
+/// `CR(ctx)->mForm->GetControl(kMainGameCommandUnits)`.
+pub(crate) fn cur_command_units(ctx: usize) -> usize {
+    // SAFETY: the shim's contract: a live cursor read
+    let f = unsafe { (*(ctx as *const crate::screens::hud_direct::EeScreensCursorRead)).form };
+    direct::control(f, Mg::kMainGameCommandUnits as c_ulong) as usize
+}
+
+// ---- a texture's stage setters (GETexture's inline members over its Rust object; the stage argument unused)
+
+use ee_render::ge::texobj_tex::{
+    ee_ge_tex_get, ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexStageField as Stage, EeGeTexVal,
+};
+
+/// `kStageOpTexture`, `kStageOpModulate`, `kMipFilterPoint`, `kAddressingClamp`, `kAddressingWrap` (gestate.h).
+const STAGE_OP_TEXTURE: c_ulong = 1;
+const STAGE_OP_MODULATE: c_ulong = 2;
+const MIP_FILTER_POINT: c_ulong = 1;
+const ADDRESSING_CLAMP: c_ulong = 0;
+const ADDRESSING_WRAP: c_ulong = 2;
+
+fn texture(t: usize) -> *mut EeGeTexture {
+    // SAFETY: a GETexture* or NULL (the C++ asserts the layout)
+    unsafe { cppobj::counted::<EeGeTexture>(t) }
+}
+
+/// `texture->SetStage<field>(mode, -1)`.
+fn stage(t: usize, field: Stage, mode: c_ulong) {
+    let p = texture(t);
+    if !p.is_null() {
+        // SAFETY: a live texture
+        unsafe { ee_ge_tex_set_stage(p, field, mode) };
+    }
+}
+
+pub(crate) fn texture_alpha_texture(t: usize) {
+    stage(t, Stage::AlphaMode, STAGE_OP_TEXTURE);
+}
+pub(crate) fn texture_color_texture(t: usize) {
+    stage(t, Stage::ColorMode, STAGE_OP_TEXTURE);
+}
+pub(crate) fn texture_alpha_modulate(t: usize) {
+    stage(t, Stage::AlphaMode, STAGE_OP_MODULATE);
+}
+pub(crate) fn texture_color_modulate(t: usize) {
+    stage(t, Stage::ColorMode, STAGE_OP_MODULATE);
+}
+pub(crate) fn texture_min_filter(t: usize, mode: u32) {
+    stage(t, Stage::MinFilterMode, mode as c_ulong);
+}
+pub(crate) fn texture_mag_filter(t: usize, mode: u32) {
+    stage(t, Stage::MagFilterMode, mode as c_ulong);
+}
+pub(crate) fn texture_mip_point(t: usize) {
+    stage(t, Stage::MipFilterMode, MIP_FILTER_POINT);
+}
+pub(crate) fn texture_wrap(t: usize) {
+    stage(t, Stage::TextureAddressingMode, ADDRESSING_WRAP);
+}
+pub(crate) fn texture_clamp(t: usize) {
+    stage(t, Stage::TextureAddressingMode, ADDRESSING_CLAMP);
+}
+/// `texture->SetStageMipMapBias(bias, -1)`.
+pub(crate) fn texture_mip_bias(t: usize, bias: f32) {
+    let p = texture(t);
+    if !p.is_null() {
+        // SAFETY: a live texture
+        unsafe { ee_ge_tex_set_stage_bias(p, bias) };
+    }
+}
+
+/// `texture->GetWidth()` (`height` false) / `GetHeight()`: its surface's logical size (`GESurface::GetWidth`).
+fn texture_size(t: usize, height: bool) -> c_ulong {
+    let p = texture(t);
+    if p.is_null() {
+        return 0;
+    }
+    // SAFETY: a live texture and its live surface
+    unsafe {
+        let surface = ee_ge_tex_get(p, EeGeTexVal::Surface) as usize;
+        if surface == 0 {
+            return 0;
+        }
+        cppobj::surface_logical_size(surface, height)
+    }
+}
+pub(crate) fn sh_texture_width(t: usize) -> f32 {
+    texture_size(t, false) as f32
+}
+pub(crate) fn sh_texture_height(t: usize) -> f32 {
+    texture_size(t, true) as f32
+}
+pub(crate) fn mm_texture_width(t: usize) -> u32 {
+    texture_size(t, false) as u32
+}
+pub(crate) fn mm_texture_height(t: usize) -> u32 {
+    texture_size(t, true) as u32
+}
+pub(crate) fn sbt_texture_width(t: usize) -> f32 {
+    texture_size(t, false) as f32
+}
+pub(crate) fn sbt_texture_height(t: usize) -> f32 {
+    texture_size(t, true) as f32
+}
+/// `SBC(call).mTextures[index]`.
+fn box_texture(call: usize, index: i64) -> usize {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
+    unsafe { (*(call as *const BoxCall)).mTextures.get(index as usize).copied() }.map_or(0, |t| t as usize)
+}
+pub(crate) fn sb_texture_width(call: usize, index: i64) -> u32 {
+    texture_size(box_texture(call, index), false) as u32
+}
+pub(crate) fn sb_texture_height(call: usize, index: i64) -> u32 {
+    texture_size(box_texture(call, index), true) as u32
+}
+
+// ---- more GEText and GEBitmap statements over controls' rectangles
+
+/// `text->SetLocation(SF(control)->GetRectangle().GetTopLeft())`.
+pub(crate) fn sf_text_at_top_left(t: usize, c: usize) {
+    let r = rect(c);
+    text_at(t, r.left, r.top);
+}
+/// `bitmap->ComputeStretchedCoordsAndScale(icon rect, icon rect, *rectangle, bar->GetScreenIndex())`.
+pub(crate) fn sb_bar_stretch(bar: usize, b: usize, rectangle: usize) {
+    let icon = rect(sba!(bar, |r| r.mIcon) as usize);
+    let i = GeRectangle { bottom: icon.bottom, left: icon.left, right: icon.right, top: icon.top };
+    let d = ge_rect(rectangle);
+    let screen = manager_screen(ctl_manager(bar));
+    bitmap_stretch(b, &i, &i, &d, screen);
+}
+/// `bitmap->ComputeStretchedCoordsAndScale(control rect, control rect, GERectangle(0, 0, width, height), screen)`.
+pub(crate) fn bitmap_stretch_to_control(b: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) {
+    let c = direct::control(ui(form), control as c_ulong) as usize;
+    let r = rect(c);
+    let s = GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
+    let d = GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 };
+    bitmap_stretch(b, &s, &s, &d, screen as c_ulong);
+}

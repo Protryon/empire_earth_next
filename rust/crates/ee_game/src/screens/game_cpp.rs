@@ -522,16 +522,16 @@ shims! {
     fn form_ui_bit_depth(form: usize) -> u32 = scr_direct::form_ui_bit_depth;
     fn form_screen(form: usize) -> u32 = scr_direct::form_screen;
     fn texture_load(name: EeScreensShimText, description: usize) -> usize = ee_screenscpp_texture_load;
-    fn texture_alpha_modulate(texture: usize) = ee_screenscpp_texture_alpha_modulate;
-    fn texture_color_modulate(texture: usize) = ee_screenscpp_texture_color_modulate;
-    fn texture_min_filter(texture: usize, mode: u32) = ee_screenscpp_texture_min_filter;
-    fn texture_mag_filter(texture: usize, mode: u32) = ee_screenscpp_texture_mag_filter;
-    fn texture_mip_point(texture: usize) = ee_screenscpp_texture_mip_point;
-    fn texture_mip_bias(texture: usize, bias: f32) = ee_screenscpp_texture_mip_bias;
-    fn texture_clamp(texture: usize) = ee_screenscpp_texture_clamp;
+    fn texture_alpha_modulate(texture: usize) = obj_direct::texture_alpha_modulate;
+    fn texture_color_modulate(texture: usize) = obj_direct::texture_color_modulate;
+    fn texture_min_filter(texture: usize, mode: u32) = obj_direct::texture_min_filter;
+    fn texture_mag_filter(texture: usize, mode: u32) = obj_direct::texture_mag_filter;
+    fn texture_mip_point(texture: usize) = obj_direct::texture_mip_point;
+    fn texture_mip_bias(texture: usize, bias: f32) = obj_direct::texture_mip_bias;
+    fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
     fn bitmap_new() -> usize = ee_screenscpp_bitmap_new;
     fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
-    fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = ee_screenscpp_bitmap_stretch_to_control;
+    fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = obj_direct::bitmap_stretch_to_control;
     fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = ee_screenscpp_ui_bitmap_new;
     fn bitmap_dereference(bitmap: usize) = ee_screenscpp_bitmap_dereference;
     fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = ee_screenscpp_spec_first_file;
@@ -612,7 +612,7 @@ shims! {
     fn select_server_event_new() -> usize = ee_screenscpp_select_server_event_new;
     fn manager_form_set_open_event(form: u32, event: usize) = uit_direct::manager_form_set_open_event;
     fn manager_form_set_close_event(form: u32, event: usize) = uit_direct::manager_form_set_close_event;
-    fn check_box_checked(check: usize) -> bool = ee_screenscpp_check_box_checked;
+    fn check_box_checked(check: usize) -> bool = obj_direct::check_box_checked;
     fn won_password_from_edit(edit: usize) = ee_screenscpp_won_password_from_edit;
     fn won_password_clear() = ee_screenscpp_won_password_clear;
     fn multiplayer_string_from_edit(edit: usize) = ee_screenscpp_multiplayer_string_from_edit;
@@ -785,7 +785,7 @@ shims! {
     fn mf_wall_start_y(rec: usize) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: EeScreensShimULongOut) -> usize = ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: usize) = ee_screenscpp_mf_info_set_text;
-    fn mf_control(rec: usize, control: u32) -> usize = ee_screenscpp_mf_control;
+    fn mf_control(rec: usize, control: u32) -> usize = obj_direct::mf_control;
     fn mf_info_unit_type(rec: usize) -> u32 = uit_direct::mf_info_unit_type;
     fn unit_class_count() -> u32 = ee_screenscpp_unit_class_count;
     fn unit_class_exists(kind: u32) -> bool = ee_screenscpp_unit_class_exists;
@@ -833,8 +833,8 @@ shims! {
     fn server_unpause(server: usize) = ee_screenscpp_server_unpause;
     fn graphics() -> usize = ee_screenscpp_graphics;
     fn gfx_clear_render_objects() = ee_screenscpp_gfx_clear_render_objects;
-    fn mf_cancel_button_up(rec: usize, event: usize) = ee_screenscpp_mf_cancel_button_up;
-    fn mf_cancel_right_button_up(rec: usize, event: usize) = ee_screenscpp_mf_cancel_right_button_up;
+    fn mf_cancel_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_button_up;
+    fn mf_cancel_right_button_up(rec: usize, event: usize) = obj_direct::mf_cancel_right_button_up;
     fn mf_main_group_open(rec: usize) = ee_screenscpp_mf_main_group_open;
     fn mf_main_group_clear_l20(rec: usize) = ee_screenscpp_mf_main_group_clear_l20;
     fn post_graphics_all() = ee_screenscpp_post_graphics_all;
@@ -851,7 +851,7 @@ shims! {
     fn shell_button_set_text(control: usize, text: EeScreensShimText, font: usize) = ee_screenscpp_shell_button_set_text;
     fn shell_combo_append(control: usize, text: EeScreensShimText) = ee_screenscpp_shell_combo_append;
     fn shell_combo_line_count(control: usize) -> u32 = obj_direct::shell_combo_line_count;
-    fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = ee_screenscpp_shell_combo_line_is;
+    fn shell_combo_line_is(control: usize, line: u32, text: usize) -> bool = obj_direct::shell_combo_line_is;
     fn sound_unload_media(sound: usize) = ee_screenscpp_sound_unload_media;
     fn sound_sample_id(sound: usize) -> u32 = ee_screenscpp_sound_sample_id;
     fn selected_first_unit() -> usize = ee_screenscpp_selected_first_unit;
@@ -987,7 +987,7 @@ shims! {
     fn ct_graph_font(graph: usize, table: usize) = ee_screenscpp_ct_graph_font;
     fn ct_graph_font_color(graph: usize, table: usize) = ee_screenscpp_ct_graph_font_color;
     fn ct_new_ping(table: usize, form: usize) -> usize = ee_screenscpp_ct_new_ping;
-    fn um_button_control(button: usize) -> usize = ee_screenscpp_um_button_control;
+    fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
     fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
@@ -1011,7 +1011,7 @@ shims! {
     fn sb_text_civ(call: usize) = ee_screenscpp_sb_text_civ;
     fn sb_bar_control(call: usize, ctl: i64) -> usize = ee_screenscpp_sb_bar_control;
     fn sb_icon_rect(icon: i64) -> usize = uit_direct::sb_icon_rect;
-    fn sb_bar_range(call: usize, ctl: i64, value: i64) = ee_screenscpp_sb_bar_range;
+    fn sb_bar_range(call: usize, ctl: i64, value: i64) = obj_direct::sb_bar_range;
     fn sb_bar_value(call: usize, ctl: i64, value: i64) = obj_direct::sb_bar_value;
     fn sb_bar_color(call: usize, ctl: i64, color: u32) = ee_screenscpp_sb_bar_color;
     fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) = uit_direct::sb_bar_enabled;
@@ -1042,8 +1042,8 @@ shims! {
     fn sb_description(call: usize) -> usize = ee_screenscpp_sb_description;
     fn sb_set_texture(call: usize, index: i64, texture: usize) = uit_direct::sb_set_texture;
     fn sb_set_rect(icon: i64, left: f32, top: f32, right: f32, bottom: f32) = uit_direct::sb_set_rect;
-    fn sb_texture_width(call: usize, index: i64) -> u32 = ee_screenscpp_sb_texture_width;
-    fn sb_texture_height(call: usize, index: i64) -> u32 = ee_screenscpp_sb_texture_height;
+    fn sb_texture_width(call: usize, index: i64) -> u32 = obj_direct::sb_texture_width;
+    fn sb_texture_height(call: usize, index: i64) -> u32 = obj_direct::sb_texture_height;
     fn sb_bitmap_set_texture(icon: i64, call: usize, index: i64) = obj_direct::sb_bitmap_set_texture;
     fn sb_bitmap_set_coordinates(icon: i64, u0: f32, v0: f32, u1: f32, v1: f32) = obj_direct::sb_bitmap_set_coordinates;
     fn sb_bitmap_scale(icon: i64, x: f32, y: f32) = obj_direct::sb_bitmap_scale;
@@ -1054,7 +1054,7 @@ shims! {
     fn sb_set_reload_description(drop: i32) = ee_screenscpp_sb_set_reload_description;
     fn sb_reload(index: i64) -> i64 = ee_screenscpp_sb_reload;
     fn sb_bar_bitmap(bar: usize, bitmap: usize) = ee_screenscpp_sb_bar_bitmap;
-    fn sb_bar_stretch(bar: usize, bitmap: usize, rectangle: usize) = ee_screenscpp_sb_bar_stretch;
+    fn sb_bar_stretch(bar: usize, bitmap: usize, rectangle: usize) = obj_direct::sb_bar_stretch;
     fn sb_bar_dirty(bar: usize) = obj_direct::sb_bar_dirty;
     // EEUIFMGStatusButton.cpp's (status_button_calls.rs)
     fn sbt_unit(index: i64) -> usize = ee_screenscpp_sbt_unit;
@@ -1163,8 +1163,8 @@ shims! {
     fn sbt_load_dither(manager: usize) -> usize = ee_screenscpp_sbt_load_dither;
     fn sbt_dither_new(button: usize) = ee_screenscpp_sbt_dither_new;
     fn sbt_dither_texture(button: usize, texture: usize, manager: usize) = obj_direct::sbt_dither_texture;
-    fn sbt_texture_width(texture: usize) -> f32 = ee_screenscpp_sbt_texture_width;
-    fn sbt_texture_height(texture: usize) -> f32 = ee_screenscpp_sbt_texture_height;
+    fn sbt_texture_width(texture: usize) -> f32 = obj_direct::sbt_texture_width;
+    fn sbt_texture_height(texture: usize) -> f32 = obj_direct::sbt_texture_height;
     fn sbt_dither_stretch(button: usize, rectangle: usize, width: f32, height: f32, manager: usize) = obj_direct::sbt_dither_stretch;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
     fn mg_owner(group: usize) -> usize = ee_screenscpp_mg_owner;
@@ -1269,8 +1269,8 @@ shims! {
     fn mm_map_to_pixel(row: u32, column: u32) -> f32 = ee_screenscpp_mm_map_to_pixel;
     fn mm_pixel_to_map(row: u32, column: u32) -> f32 = ee_screenscpp_mm_pixel_to_map;
     fn mm_flare_texture() -> usize = ee_screenscpp_mm_flare_texture;
-    fn mm_texture_height(texture: usize) -> u32 = ee_screenscpp_mm_texture_height;
-    fn mm_texture_width(texture: usize) -> u32 = ee_screenscpp_mm_texture_width;
+    fn mm_texture_height(texture: usize) -> u32 = obj_direct::mm_texture_height;
+    fn mm_texture_width(texture: usize) -> u32 = obj_direct::mm_texture_width;
     fn mm_flare_location_x() -> f32 = ee_screenscpp_mm_flare_location_x;
     fn mm_flare_location_y() -> f32 = ee_screenscpp_mm_flare_location_y;
     fn mm_flare_width() -> f32 = ee_screenscpp_mm_flare_width;
@@ -1289,7 +1289,7 @@ shims! {
     fn mm_bitmap(bitmap: u32) -> usize = ee_screenscpp_mm_bitmap;
     fn mm_bitmap_dereference(bitmap: u32) = ee_screenscpp_mm_bitmap_dereference;
     fn mm_bitmap_clear(bitmap: u32) = ee_screenscpp_mm_bitmap_clear;
-    fn texture_wrap(texture: usize) = ee_screenscpp_texture_wrap;
+    fn texture_wrap(texture: usize) = obj_direct::texture_wrap;
     fn mm_flare_texture_set(texture: usize) = ee_screenscpp_mm_flare_texture_set;
     fn mm_terrain_enter() = ee_screenscpp_mm_terrain_enter;
     fn mm_terrain_leave() = ee_screenscpp_mm_terrain_leave;
@@ -1635,8 +1635,8 @@ shims! {
     fn cu_set_description() = ee_screenscpp_cu_set_description;
     fn cu_description() -> usize = ee_screenscpp_cu_description;
     fn cu_set_texture(cu: usize, texture: usize) = uit_direct::cu_set_texture;
-    fn texture_alpha_texture(texture: usize) = ee_screenscpp_texture_alpha_texture;
-    fn texture_color_texture(texture: usize) = ee_screenscpp_texture_color_texture;
+    fn texture_alpha_texture(texture: usize) = obj_direct::texture_alpha_texture;
+    fn texture_color_texture(texture: usize) = obj_direct::texture_color_texture;
     fn cu_material_texture(cu: usize) = ee_screenscpp_cu_material_texture;
     fn cu_listener_dereference(cu: usize) = ee_screenscpp_cu_listener_dereference;
     fn cu_model_dereference(cu: usize) = ee_screenscpp_cu_model_dereference;
@@ -2050,11 +2050,11 @@ shims! {
     fn sh_combo_append_text(control: usize) = ee_screenscpp_sh_combo_append_text;
     fn sh_numbered_format(id: i64) = ee_screenscpp_sh_numbered_format;
     fn sh_numbered_print(number: u32) = ee_screenscpp_sh_numbered_print;
-    fn sh_radio_clear_down_checked(control: usize) = ee_screenscpp_sh_radio_clear_down_checked;
-    fn sh_radio_clear_up_checked(control: usize) = ee_screenscpp_sh_radio_clear_up_checked;
-    fn sh_radio_clear_down_unchecked(control: usize) = ee_screenscpp_sh_radio_clear_down_unchecked;
-    fn sh_radio_clear_up_unchecked(control: usize) = ee_screenscpp_sh_radio_clear_up_unchecked;
-    fn sh_form_list_selection(control: usize, id: i64, selection: EeScreensShimULongOut) -> i64 = ee_screenscpp_sh_form_list_selection;
+    fn sh_radio_clear_down_checked(control: usize) = obj_direct::sh_radio_clear_down_checked;
+    fn sh_radio_clear_up_checked(control: usize) = obj_direct::sh_radio_clear_up_checked;
+    fn sh_radio_clear_down_unchecked(control: usize) = obj_direct::sh_radio_clear_down_unchecked;
+    fn sh_radio_clear_up_unchecked(control: usize) = obj_direct::sh_radio_clear_up_unchecked;
+    fn sh_form_list_selection(control: usize, id: i64, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_form_list_selection;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ee_screenscpp_sh_editor_player;
     fn sh_tech_tree_move(a: i32, b: i32, c: i32, flag: bool) = ee_screenscpp_sh_tech_tree_move;
     fn sh_combo_list_selection(control: usize, selection: EeScreensShimULongOut) = obj_direct::sh_combo_list_selection;
@@ -2062,16 +2062,16 @@ shims! {
     fn sh_bitmap_texture_form(bitmap: usize, texture: usize, control: usize) = obj_direct::sh_bitmap_texture_form;
     fn sh_bitmap_texture_global(bitmap: usize, texture: usize) = obj_direct::sh_bitmap_texture_global;
     fn sh_bitmap_coords(bitmap: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sh_bitmap_coords;
-    fn sh_texture_width(texture: usize) -> f32 = ee_screenscpp_sh_texture_width;
-    fn sh_texture_height(texture: usize) -> f32 = ee_screenscpp_sh_texture_height;
+    fn sh_texture_width(texture: usize) -> f32 = obj_direct::sh_texture_width;
+    fn sh_texture_height(texture: usize) -> f32 = obj_direct::sh_texture_height;
     fn sh_has_user_interface() -> bool = ee_screenscpp_sh_has_user_interface;
     fn sh_post_select_tab(tab: u8, page: i32) = ee_screenscpp_sh_post_select_tab;
     fn sh_select_tab(control: usize, tab: u8, page: i32) = ee_screenscpp_sh_select_tab;
-    fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = ee_screenscpp_sh_list_current;
+    fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
     fn sh_is_radio(control: usize) -> bool = ee_screenscpp_sh_is_radio;
     fn sh_radio_checked(control: usize) -> bool = ee_screenscpp_sh_radio_checked;
-    fn sh_check_checked(control: usize) -> bool = ee_screenscpp_sh_check_checked;
+    fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
     fn sh_tech_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_class_name_id;
     fn sh_player_tree(selection: u32) -> usize = ee_screenscpp_sh_player_tree;
@@ -2085,7 +2085,7 @@ shims! {
     fn sh_class_epoch(unit_class: i64) -> i64 = uit_direct::sh_class_epoch;
     fn sh_class_family(unit_class: i64) -> i64 = uit_direct::sh_class_family;
     fn sh_list_insert(control: usize, text: usize, index: i64) = ee_screenscpp_sh_list_insert;
-    fn sh_list_data(control: usize, index: i64, out: EeScreensShimOut) = ee_screenscpp_sh_list_data;
+    fn sh_list_data(control: usize, index: i64, out: EeScreensShimOut) = obj_direct::sh_list_data;
     fn sh_unit_name_id(unit: usize) -> i64 = uit_direct::sh_unit_name_id;
     fn sh_unit_id(unit: usize) -> u32 = ee_screenscpp_sh_unit_id;
     fn sh_ghost_count() -> u32 = ee_screenscpp_sh_ghost_count;
@@ -2116,8 +2116,8 @@ shims! {
     fn sh_left_down(control: usize) -> bool = obj_direct::sh_left_down;
     fn sh_has_capture(control: usize) -> bool = obj_direct::sh_has_capture;
     fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ee_screenscpp_sh_paint_area;
-    fn sh_slider_max(control: usize, id: i64) -> i64 = ee_screenscpp_sh_slider_max;
-    fn sh_slider_current(control: usize, id: i64) -> u32 = ee_screenscpp_sh_slider_current;
+    fn sh_slider_max(control: usize, id: i64) -> i64 = obj_direct::sh_slider_max;
+    fn sh_slider_current(control: usize, id: i64) -> u32 = obj_direct::sh_slider_current;
     fn sh_rasterizer(control: usize) -> usize = obj_direct::sh_rasterizer;
     fn sh_screen_index(control: usize) -> u32 = obj_direct::sh_screen_index;
     fn sh_copied_draw_rectangle(control: usize) -> usize = ee_screenscpp_sh_copied_draw_rectangle;
@@ -2156,7 +2156,7 @@ shims! {
     fn sci_main_form() -> usize = scr_direct::sci_main_form;
     fn sci_main_control(form: usize, control: u32) -> usize = scr_direct::sci_main_control;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
-    fn sci_button_blinking(button: usize, blinking: bool) = ee_screenscpp_sci_button_blinking;
+    fn sci_button_blinking(button: usize, blinking: bool) = obj_direct::sci_button_blinking;
     fn sci_button_shown(button: usize) = obj_direct::sci_button_shown;
     fn sci_button_hidden(button: usize) = obj_direct::sci_button_hidden;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
@@ -2264,7 +2264,7 @@ shims! {
     fn uh_in_view(x: f32, y: f32) -> bool = obj_direct::uh_in_view;
     // EEUIFMainGame.cpp's cursor (cursor_calls.rs)
     fn cur_mouse_over(ctx: usize) -> usize = ee_screenscpp_cur_mouse_over;
-    fn cur_command_units(ctx: usize) -> usize = ee_screenscpp_cur_command_units;
+    fn cur_command_units(ctx: usize) -> usize = obj_direct::cur_command_units;
     fn cur_pick(ctx: usize, flags: u32) = ee_screenscpp_cur_pick;
     fn cur_has_target(ctx: usize) -> bool = uit_direct::cur_has_target;
     fn cur_t_on_tile(ctx: usize) -> bool = uit_direct::cur_t_on_tile;
@@ -2297,9 +2297,9 @@ shims! {
     fn dlg_text_load(ids: u32) = ee_screenscpp_dlg_text_load;
     fn dlg_button_set_text(button: usize) = ee_screenscpp_dlg_button_set_text;
     fn dlg_callback(index: u32) -> usize = ee_screens_dlg_callback;
-    fn dlg_edit_text(edit: usize) -> usize = ee_screenscpp_dlg_edit_text;
+    fn dlg_edit_text(edit: usize) -> usize = obj_direct::dlg_edit_text;
     fn dlg_data() -> usize = ee_screens_dlg_data;
-    fn dlg_message_align(label: usize, alignment: u32) = ee_screenscpp_dlg_message_align;
+    fn dlg_message_align(label: usize, alignment: u32) = obj_direct::dlg_message_align;
     fn dlg_message_text(label: usize) = ee_screenscpp_dlg_message_text;
     fn dlg_rect_side(side: u32) -> f32 = ee_screenscpp_dlg_rect_side;
     fn dlg_set_callback(button: usize, callback: usize, data: usize) = ee_screenscpp_dlg_set_callback;
@@ -3000,7 +3000,7 @@ shims! {
     fn sf_bold_font(font: usize) -> usize = ee_screenscpp_sf_bold_font;
     fn sf_text_new(font: usize) -> usize = ee_screenscpp_sf_text_new;
     fn sf_table_setup_text(table: usize, text: usize) = ee_screenscpp_sf_table_setup_text;
-    fn sf_text_at_top_left(text: usize, control: usize) = ee_screenscpp_sf_text_at_top_left;
+    fn sf_text_at_top_left(text: usize, control: usize) = obj_direct::sf_text_at_top_left;
     fn bars_rhombus_new() -> usize = ee_screenscpp_bars_rhombus_new;
     fn bars_rhombus_free(rhombus: usize) = ee_screenscpp_bars_rhombus_free;
     fn bars_rhombus_color(rhombus: usize, red: f32, green: f32, blue: f32) = ee_screenscpp_bars_rhombus_color;
@@ -3041,7 +3041,7 @@ shims! {
     fn upb_update_help(button: usize) = uit_direct::upb_update_help;
     fn upb_base_copy_data(button: usize) -> i64 = obj_direct::upb_base_copy_data;
     fn upb_cost_label(button: usize) -> usize = uit_direct::upb_cost_label;
-    fn upb_label_dirty_rect(button: usize, label: usize) = ee_screenscpp_upb_label_dirty_rect;
+    fn upb_label_dirty_rect(button: usize, label: usize) = obj_direct::upb_label_dirty_rect;
     fn upb_label_copy_data(label: usize) -> i64 = ee_screenscpp_upb_label_copy_data;
     fn upb_base_draw_text(button: usize) -> i64 = obj_direct::upb_base_draw_text;
     fn upb_label_draw_text(label: usize) -> i64 = ee_screenscpp_upb_label_draw_text;
