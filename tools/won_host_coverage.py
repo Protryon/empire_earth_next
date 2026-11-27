@@ -137,7 +137,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "lobby_op"),
                (RS / "ee_won_lobby" / "src" / "netops.rs", "lobby_op"),
                # the cases whose statements are Rust (R6 WONLobby round 29)
-               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "lobby_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "lobby_op"),
+               # LanLogic's peer authentication run (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "lobby_op")], allowed={}),
     dict(enum="EeWonLogicOp", header="won_lobby/logics.h",
          hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "WONLobbyPrv.cpp"],
          # the cases whose statements are Rust (R6 WON round 32)

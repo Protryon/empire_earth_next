@@ -55,9 +55,6 @@ public:
     RustLogic(EeWonLogicShellKind inKind, Maker inMake);
     virtual ~RustLogic();
     void Kill(); // killed, every tracked op killed, then the kill hook
-    // the op's completion set, the op tracked (so Kill kills it) and run (logicshell.rs's runs are these)
-    void RunTrackedOp(AsyncOp* inOp, ShellCompletion* inCompletion, unsigned long inTimeout);
-    void RunOp(AsyncOp* inOp, CompletionBase<AsyncOpPtr>* inCompletion, unsigned long inTimeout); // untracked
     bool RemoveTrackedOp(AsyncOp* inOp) { return this->mTracker.RemoveOp(inOp); } // whether it was tracked
     void KillHook() { this->V(EeWonLogicShellV::KillHook); }
     void InitComponent(ComponentConfig* inConfig) { WonRethrow(this->V(EeWonLogicShellV::InitComponent, (intptr_t)inConfig)); }

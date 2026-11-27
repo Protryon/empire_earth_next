@@ -25,9 +25,6 @@
 // ---- LobbyLogic.cpp: RustLogic, the shell (and the base: runs network ops, tracked so they can be killed)
 
 namespace WONAPI {
-// Defined in another unit; returns void
-void LobbyRunOp(AsyncOp* inOp, unsigned long inTimeout);
-
 void RustLogic::Kill()
 {
     this->mKilled = true;
@@ -35,21 +32,7 @@ void RustLogic::Kill()
     this->KillHook();
 }
 
-void RustLogic::RunTrackedOp(AsyncOp* inOp, ShellCompletion* inCompletion, unsigned long inTimeout)
-{
-    inOp->SetCompletion(inCompletion);
-    if (inCompletion != NULL)
-        inCompletion->mCheckTracker = true;
-    this->mTracker.AddOp(inOp, 0);
-    LobbyRunOp(inOp, inTimeout);
-}
-void RustLogic::RunOp(AsyncOp* inOp, CompletionBase<AsyncOpPtr>* inCompletion, unsigned long inTimeout)
-{
-    inOp->SetCompletion(inCompletion);
-    LobbyRunOp(inOp, inTimeout);
-}
-
-// The shell's completions and tracker for the Rust that runs the kinds' ops (logicshell.rs EeWonLogicShellCpp)
+// The shell's completions, tracker and slots for the Rust that runs the kinds' ops (logicshell.rs EeWonLogicShellCpp)
 static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32_t inCode, bool inTracked)
 {
     ShellCompletion* aCompletion = new ShellCompletion(static_cast<RustLogic*>(inLogic), inDone, inCode);
@@ -57,7 +40,8 @@ static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32
     return static_cast<RefCount*>(aCompletion);
 }
 static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.GetTrackerObject(); }
-static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker};
+static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
+static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot};
 [[maybe_unused]] static const bool sShellBound = (ee_won_logicshell_bind(&kShellCpp), true);
 
 // ---- RustLogic: the shell of the six logics that are Rust objects (logicshell.rs routes its calls)

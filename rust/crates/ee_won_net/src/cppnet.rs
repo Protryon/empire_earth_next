@@ -218,6 +218,19 @@ pub fn op_run_async(o: *mut c_void, timeout: u32) {
         op.run(1, timeout);
     }
 }
+/// `RustServerOp::NewPeerAuthServer(context, socket)` (`new PeerAuthServerOp(context, socket)`): the Rust op
+/// (peerop.rs), its C++ op, then its auth context and socket set as the constructor set them; no reference yet (null
+/// without the C++ op's maker).
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the context and socket reach only the op's members, as the case passed them
+pub fn new_peer_auth_server(context: *mut c_void, socket: *mut c_void) -> *mut c_void {
+    let op = crate::peerop::ee_won_hostop_peerauth_server();
+    let cpp = cppcore::new_host_op(op);
+    if !cpp.is_null() {
+        // SAFETY: the new C++ op owns `op` (bound natively by its constructor); the caller's live context and socket
+        unsafe { crate::hostbase::host_init(op, crate::hostbase::EeWonHostInit::PeerAuthServer, context, socket, 0) };
+    }
+    cpp
+}
 /// `((RoutingConnection*)conn)->SetOpCompletion(type, completion)`.
 pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_void) {
     let r = cppcore::object_of(conn, EeWonCoreObject::RouteConn) as *const crate::routeconn::EeWonRouteConn;

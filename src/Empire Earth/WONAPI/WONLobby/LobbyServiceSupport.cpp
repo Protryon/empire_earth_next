@@ -26,9 +26,6 @@
 #include "ee/wonapi/WONLobbyEvents.h"
 #include "rust/won_lobby/lobbyprv.h"
 namespace WONAPI {
-// (SDK GetDefaultTimeout)
-// Returns the default timeout for lobby network operations: 60 seconds
-int LobbyGetDefaultTimeout() { return 60000; }
 // Shows an OK/Cancel dialog and returns the button pressed; 100002 (cancel) without a lobby
 int LobbyDoYesNoDialog(const GUIString& title,const GUIString& text,bool sound)
 {
@@ -146,12 +143,5 @@ void LobbyMessageBox(const GUIString& inTitle,const GUIString& inText)
 int LobbyMessageBoxYesNo(const GUIString& inTitle,const GUIString& inText,bool inWarningSound)
 {
     return gLobbyData.get()!=NULL ? (int)gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowYesNo, (intptr_t)&inTitle, (intptr_t)&inText, inWarningSound) : 100002;
-}
-// (SDK LobbyMisc::RunOp) It calls AsyncOp::RunAsync (0x69f6d0), not the timer variant RunAsTimer (0x69f610).
-// Starts the network operation asynchronously, with the default timeout when none is given
-void LobbyRunOp(AsyncOp* inOp,unsigned long inTimeout)
-{
-    if(inTimeout==0) inTimeout=LobbyGetDefaultTimeout();
-    inOp->RunAsync(static_cast<long>(inTimeout));
 }
 }

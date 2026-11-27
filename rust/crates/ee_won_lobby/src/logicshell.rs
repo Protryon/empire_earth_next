@@ -417,13 +417,15 @@ pub unsafe extern "C" fn ee_won_logicshell_done(
 
 /// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): `new
 /// ShellCompletion(logic, done, code)` (its `mCheckTracker` set for a tracked run; no reference taken yet; a
-/// `LobbyCompletionBase`, run on the window thread) and the logic's op tracker (`logic->mTracker`'s Rust object).
+/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object) and a
+/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41).
 #[repr(C)]
 pub struct EeWonLogicShellCpp {
     pub completion: Option<
         unsafe extern "C" fn(logic: *mut c_void, done: EeWonLogicShellDone, code: i32, tracked: bool) -> *mut c_void,
     >,
     pub tracker: Option<unsafe extern "C" fn(logic: *mut c_void) -> *mut EeWonOpTracker>,
+    pub slot: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32) -> *mut c_void>,
 }
 
 static SHELL_CPP: AtomicPtr<EeWonLogicShellCpp> = AtomicPtr::new(std::ptr::null_mut());
@@ -456,6 +458,18 @@ fn tracker(logic: *mut c_void) -> *const EeWonOpTracker {
     // SAFETY: as `completion`
     shell_cpp().and_then(|c| c.tracker).map_or(std::ptr::null(), |f| unsafe { f(logic) })
 }
+
+/// `logic->mSlot[slot].get()` (null unbound).
+fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
+    // SAFETY: as `completion`
+    shell_cpp().and_then(|c| c.slot).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, slot) })
+}
+
+/// InitLogic's slots (WONLobbyLogic.h's kInitAcceptOp, kInitFirewallSocket).
+const INIT_ACCEPT_OP: i32 = 1;
+const INIT_FIREWALL_SOCKET: i32 = 2;
+/// The firewall accept op's timeout (the original's `gLobbyAcceptTimeout`, 20000 ms; nothing changed it).
+const ACCEPT_TIMEOUT: u32 = 20000;
 
 /// `LobbyLogic::RunOp(op, completion, timeout)` (`done` none: a NULL completion) or, `tracked`, `RunTrackedOp`:
 /// the op's completion set, the op tracked, run async (`LobbyRunOp`: a 0 timeout is the lobby's 60 s).
@@ -538,6 +552,20 @@ pub(crate) fn logic_op(logic: *mut c_void, op: crate::logics::EeWonLogicOp, a: i
         O::RunTrackedDirectory => run(D::InitDirectory),
         O::RunTrackedVersion => run(D::InitVersion),
         O::RunTrackedFirewall => run(D::InitFirewall),
+        // InitLogic's accept op: `RunOp(mAcceptOp, new ShellCompletion(aLogic, InitAccept), gLobbyAcceptTimeout)`,
+        // whether `a` is it, whether there is one (and a firewall socket), `mAcceptOp->Kill(true)`
+        O::AcceptOpRun => {
+            run_op(logic, slot(logic, INIT_ACCEPT_OP) as isize, Some((D::InitAccept, 0)), false, ACCEPT_TIMEOUT);
+            0
+        }
+        O::IsAcceptOp => (a as *mut c_void == slot(logic, INIT_ACCEPT_OP)) as isize,
+        O::HasAcceptOp => (!slot(logic, INIT_ACCEPT_OP).is_null()) as isize,
+        O::HasFirewallSocket => (!slot(logic, INIT_FIREWALL_SOCKET).is_null()) as isize,
+        O::AcceptOpKill => {
+            net::op_kill(slot(logic, INIT_ACCEPT_OP), true);
+            0
+        }
+        O::AcceptOpHasSocket => (!net::socketop_socket(slot(logic, INIT_ACCEPT_OP)).is_null()) as isize,
         // `((UDPManagerRecvOp*)a)->GetMsg()`: its data (NULL for none), its length in `*(size_t*)b`
         O::RecvMsg => {
             let bytes = net::buffer_bytes(net::udp_recv_msg(a as *mut c_void));
@@ -587,6 +615,29 @@ pub(crate) fn dlg_op(logic: *mut c_void, op: crate::dlglogic::EeWonDlgLogicOp, a
     match op {
         crate::dlglogic::EeWonDlgLogicOp::RunOp => {
             run_op(logic, a, Some((EeWonLogicShellDone::DlgStatusOp, 0)), false, b as u32);
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+/// LanLogic's host case of its peer authentication run, in the game (`logic` the shell; `None`: the host's):
+/// `l->RunTrackedOp(RustServerOpPtr(NewPeerAuthServer((AuthContext*)b, (LobbyLanSocket*)a)).get(), new
+/// ShellCompletion(l, LanPeerAuthDone), 30000)` (the temporary pointer's reference held over the run).
+pub(crate) fn lobby_op(
+    logic: *mut c_void,
+    op: crate::lobbyhost::EeWonLobbyOp,
+    a: *mut c_void,
+    b: *mut c_void,
+) -> Option<isize> {
+    use crate::lobbyhost::EeWonLobbyOp as L;
+    shell_cpp()?;
+    match op {
+        L::LanRunPeerAuth => {
+            let o = net::new_peer_auth_server(b, a);
+            net::ref_add(o);
+            run_op(logic, o as isize, Some((EeWonLogicShellDone::LanPeerAuthDone, 0)), true, 30000);
+            net::ref_release(o);
             Some(0)
         }
         _ => None,

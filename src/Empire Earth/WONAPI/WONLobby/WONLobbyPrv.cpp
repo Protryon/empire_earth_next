@@ -765,8 +765,6 @@ AuthContext* GetLobbyAuthContext()
 // and every decision, over flow.rs's); this unit keeps the shell (the HTTP session, the firewall test's socket, op
 // and address, the adapter dialog, the advert's link) and the host's ops, each one the original's calls on a C++
 // object (the ops, the server lists, the files, the events).
-// Timeout for the firewall detect and accept operations, in milliseconds.
-unsigned long WONAPI::gLobbyAcceptTimeout = 20000;
 
 namespace WONAPI {
 static ServerContext* InitList(intptr_t inWhich)
@@ -852,17 +850,14 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::TextAppendText: T(a)->append(*T(b)); return 0;
     case O::TextFree: delete T(a); return 0;
     case O::TextStatus: return (intptr_t)new GUIString(LobbyFormatString(gLobbyResources[a].mString, GetWONStatusString((WONStatus)b)));
-    case O::IsAcceptOp: return reinterpret_cast<AsyncOp*>(a) == aLogic->Slot<AsyncOp>(kInitAcceptOp);
     case O::ClearAcceptOp: aLogic->mSlot[kInitAcceptOp] = NULL; return 0;
     case O::AcceptedFromFirewall:
         return static_cast<SocketOp*>(reinterpret_cast<AsyncOp*>(a))->GetAcceptedSocket()->GetDestAddr().GetHost() ==
                aLogic->mAddr.GetHost();
     case O::AcceptOpNewFrom: aLogic->mSlot[kInitAcceptOp] = new SocketOp(EeWonCoreSocketOp::Accept, static_cast<SocketOp*>(reinterpret_cast<AsyncOp*>(a))->GetSocket()); return 0;
     case O::AcceptOpNewFirewall: aLogic->mSlot[kInitAcceptOp] = new SocketOp(EeWonCoreSocketOp::Accept, aLogic->Slot<AsyncSocket>(kInitFirewallSocket)); return 0;
-    case O::AcceptOpRun: aLogic->RunOp(aLogic->Slot<AsyncOp>(kInitAcceptOp), new ShellCompletion(aLogic, EeWonLogicShellDone::InitAccept), gLobbyAcceptTimeout); return 0;
     case O::SetFirewallAddress: aLogic->mAddr = FW(a)->GetCurAddr(); return 0;
     case O::SetPublicAddress: LobbySetPublicAddress(FW(a)->AddrOf(EE_WON_FWOP_PUBLIC_ADDR)); return 0;
-    case O::HasFirewallSocket: return aLogic->mSlot[kInitFirewallSocket].get() != NULL;
     case O::DnsOpNew: return Held(NewDnsTestOp(std::string(reinterpret_cast<const char*>(a), (size_t)b)));
     case O::HttpDocNew: return Held(RustServerOp::NewHttpDocument(std::string(reinterpret_cast<const char*>(b), (size_t)c), (int)a));
     case O::HttpDocSetConfig: R(a)->SetBytes(EE_WON_HTTPDOC_CONFIG, std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
@@ -878,9 +873,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::FirewallBind: return (int)aLogic->Slot<AsyncSocket>(kInitFirewallSocket)->Fn2B0D90(LobbyGetLobbyPort(), 0);
     case O::FirewallListen: return (int)aLogic->Slot<AsyncSocket>(kInitFirewallSocket)->Listen(1000);
     case O::FirewallSocketDrop: aLogic->mSlot[kInitFirewallSocket] = NULL; return 0;
-    case O::HasAcceptOp: return aLogic->mSlot[kInitAcceptOp].get() != NULL;
-    case O::AcceptOpKill: aLogic->Slot<AsyncOp>(kInitAcceptOp)->Kill(true); return 0;
-    case O::AcceptOpHasSocket: return aLogic->Slot<SocketOp>(kInitAcceptOp)->GetSocket() != NULL;
     case O::AcceptOpCloseSocket: aLogic->Slot<SocketOp>(kInitAcceptOp)->GetSocket()->Close(); return 0;
     case O::KillHttp: HttpSessionKillAll(aLogic->Slot<HTTPSession>(kInitSession)); return 0;
     case O::ShowInternet: LobbyShowInternetScreen(); return 0;
