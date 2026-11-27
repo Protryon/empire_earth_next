@@ -659,7 +659,6 @@ extern "C" bool ee_screenscpp_preferences_save() { return gGamePreferences.Save(
 extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
 { dynamic_cast<NESynchronousServer*>(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_current_player() { return (uintptr_t)gWorld.GetCurrentPlayer(); }
-extern "C" uint64_t ee_screenscpp_lead_unit_id(uint64_t inPlayer) { return ee_units_uu_lead_unit_id(inPlayer); }
 extern "C" uintptr_t ee_screenscpp_world_unit(uint64_t inId) { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)gUIManager->GetMainGameForm()->mMainGroup->GetSelectedUnit(); }
@@ -951,7 +950,6 @@ extern "C" void ee_screenscpp_sc_hk_reset_saved() { gWorld.GetCurrentPlayer()->m
 extern "C" void ee_screenscpp_sc_hk_group_button(uintptr_t inForm, uint32_t inControl)
 { EEUIShell::Op(F(inForm)->GetControl(inControl), EE_SCREENS_SKOP_SG_SET_UNIT, (int64_t)gWorld.GetCurrentPlayer()->mSelectedGroup->GetFirstUnit()); }
 extern "C" void ee_screenscpp_sc_cl_unpause() { gWorld.UnpauseGame(); }
-extern "C" void ee_screenscpp_sc_mg_clear_gate_ghosts(uintptr_t inForm) { ee_screens_gate_clear_ghosts(&MGF(inForm)->mBuildGate); }
 extern "C" void ee_screenscpp_sc_mg_set_ui_state(uintptr_t inForm, int32_t inState)
 { MGF(inForm)->SetUIState((long)inState); }
 extern "C" uint32_t ee_screenscpp_sc_mg_show_dialog() { return (uint32_t)gPhysics->PostShowDialogMessage(); }
@@ -1231,15 +1229,9 @@ extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
 
 // ---- the shims (sci_calls.rs), each one statement on the manager (inM) or the main game form
 #define SCI(inM) reinterpret_cast<EEUISCIFormManager*>(inM)
-extern "C" uintptr_t ee_screenscpp_sci_map(uintptr_t inM) { return (uintptr_t)SCI(inM)->mMap; }
-extern "C" uintptr_t ee_screenscpp_sci_file(uintptr_t inM) { return (uintptr_t)SCI(inM)->mFile; }
-extern "C" uintptr_t ee_screenscpp_sci_sound(uintptr_t inM) { return (uintptr_t)SCI(inM)->mSound; }
-extern "C" void ee_screenscpp_sci_delete_map(uintptr_t inM) { delete SCI(inM)->mMap; }
-extern "C" void ee_screenscpp_sci_delete_file(uintptr_t inM) { delete SCI(inM)->mFile; }
-extern "C" void ee_screenscpp_sci_delete_sound(uintptr_t inM) { delete SCI(inM)->mSound; }
-extern "C" void ee_screenscpp_sci_map_null(uintptr_t inM) { SCI(inM)->mMap = NULL; }
-extern "C" void ee_screenscpp_sci_file_null(uintptr_t inM) { SCI(inM)->mFile = NULL; }
-extern "C" void ee_screenscpp_sci_sound_null(uintptr_t inM) { SCI(inM)->mSound = NULL; }
+extern "C" void ee_screenscpp_sci_delete_map(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mMap); }
+extern "C" void ee_screenscpp_sci_delete_file(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mFile); }
+extern "C" void ee_screenscpp_sci_delete_sound(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mSound); }
 extern "C" uintptr_t ee_screenscpp_sci_form_manager(uintptr_t inForm)
 { return (uintptr_t)static_cast<EEUISCIFormManager*>(reinterpret_cast<UIForm*>(inForm)->GetFormManager()); }
 extern "C" uintptr_t ee_screenscpp_sci_new() { return (uintptr_t)new EEUISCIFormManager; }
@@ -1250,21 +1242,21 @@ extern "C" void ee_screenscpp_sci_map_name(uintptr_t inM, void* inOut)
 extern "C" void ee_screenscpp_sci_sound_name(uintptr_t inM, void* inOut)
 { EEShimOut(inOut, SCI(inM)->SoundFileName()); }
 extern "C" void ee_screenscpp_sci_file_name(uintptr_t inM, void* inOut)
-{ EEShimOut(inOut, SCI(inM)->mFile->GetFile()); }
+{ EEShimOut(inOut, static_cast<FSFileSpec*>(SCI(inM)->mFile)->GetFile()); }
 extern "C" int64_t ee_screenscpp_sci_open_map(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", SCI(inM)->mMap); }
+{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mMap)); }
 extern "C" int64_t ee_screenscpp_sci_open_file(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", SCI(inM)->mFile); }
+{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Scenarios\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mFile)); }
 extern "C" int64_t ee_screenscpp_sci_find_file(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)gDataPath->FindFile(EEShimString(inName), SCI(inM)->mFile); }
+{ return (int64_t)gDataPath->FindFile(EEShimString(inName), reinterpret_cast<FSFileSpec*&>(SCI(inM)->mFile)); }
 extern "C" int64_t ee_screenscpp_sci_open_sound(uintptr_t inM, EeScreensShimText inName)
-{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Sounds\\", SCI(inM)->mSound); }
+{ return (int64_t)EEOpenSaveGameFile(EEShimString(inName), "Sounds\\", reinterpret_cast<FSFileSpec*&>(SCI(inM)->mSound)); }
 extern "C" void ee_screenscpp_sci_spec_from_map(uintptr_t inM, uintptr_t inSpec)
-{ *reinterpret_cast<FSFileSpec*>(inSpec) = *SCI(inM)->mMap; }
+{ *reinterpret_cast<FSFileSpec*>(inSpec) = *static_cast<FSFileSpec*>(SCI(inM)->mMap); }
 extern "C" void ee_screenscpp_sci_spec_from_file(uintptr_t inM, uintptr_t inSpec)
-{ *reinterpret_cast<FSFileSpec*>(inSpec) = *SCI(inM)->mFile; }
+{ *reinterpret_cast<FSFileSpec*>(inSpec) = *static_cast<FSFileSpec*>(SCI(inM)->mFile); }
 extern "C" void ee_screenscpp_sci_spec_from_sound(uintptr_t inM, uintptr_t inSpec)
-{ *reinterpret_cast<FSFileSpec*>(inSpec) = *SCI(inM)->mSound; }
+{ *reinterpret_cast<FSFileSpec*>(inSpec) = *static_cast<FSFileSpec*>(SCI(inM)->mSound); }
 extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
 { return SCI(inM)->mMediaStrings.GetSection(3).GetLength() > 0; }
 extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }

@@ -16425,8 +16425,8 @@ struct EeScreensSefmButton {
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
-/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity). The panel groups stay
-/// the class's (the game's other lanes read them typed).
+/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
+/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
 struct EeScreensMainFormObjects {
   /// the background 0x64 (Open)
   void *mUnitInfoBackground;
@@ -16446,6 +16446,10 @@ struct EeScreensMainFormObjects {
   void *mLasso;
   void *mBuild;
   void *mCalamity;
+  /// the wall and gate placements (`EEUIBuildWall`, `EEUIBuildGate`: the records; the constructor sets them,
+  /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
+  EeScreensBuildWallFields mBuildWall;
+  EeScreensBuildGateFields mBuildGate;
 };
 
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
@@ -16559,7 +16563,7 @@ struct EeScreensMiniMapFields {
   bool mFlareBlink;
 };
 
-/// `EEUISCIFormManager`'s flags (ee/EEUISCIFormManager.h).
+/// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 struct EeScreensSciFormFields {
   /// (Clear)
   bool mBA0;
@@ -16571,10 +16575,21 @@ struct EeScreensSciFormFields {
   bool mIsCampaign;
   /// SIE Open sets it, Briefing scrolls to the end and clears it
   bool mScrollBriefingToEnd;
+  /// the open files, `FSFileSpec*` (the C++ casts them at its uses): the map picture (OpenMap), the scenario
+  /// (SetFile, OpenScenario), the sound (OpenSound)
+  void *mMap;
+  void *mFile;
+  void *mSound;
 };
 
-/// `EEUICPortrait`'s members but its unit (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
-/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars and the level shown.
+/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
+/// and sounds), untyped; NULL until set.
+struct EeScreensShellSlots {
+  void *mSlots[4];
+};
+
+/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
+/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 struct EeScreensPortraitFields {
   void *mText;
   void *mPortrait;
@@ -16583,6 +16598,8 @@ struct EeScreensPortraitFields {
   bool mShowFirstBar;
   bool mShowSecondBar;
   bool mShowLevel;
+  /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
+  uint32_t mUnitID;
 };
 
 /// `EEUIFMGAttribute`'s members (ee/EEUIFMGAttribute.h): the level's `GEText*`, the level shown.
@@ -16602,7 +16619,8 @@ struct EeScreensStatusButtonObjects {
   void *mBuildQueue;
 };
 
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags.
+/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
+/// tint.
 struct EeScreensBackgroundFields {
   float mOpacity;
   /// EEUIFError::Open: the game window's width / 1024 and height / 768
@@ -16610,6 +16628,8 @@ struct EeScreensBackgroundFields {
   float mScaleY;
   /// (3 from EEUIFError)
   unsigned long mFrameFlags;
+  /// the tint (a `GEColor`: red, green, blue; the constructor's)
+  float mColor[3];
 };
 
 /// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.

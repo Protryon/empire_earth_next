@@ -43,7 +43,7 @@ public:
         this->mScaleY = inScaleY;
     }
 
-    GEColor mColor;                         // +0x88
+    // (+0x88 mColor, the tint: the record's, three floats as GEColor's)
 };
 
 #endif
