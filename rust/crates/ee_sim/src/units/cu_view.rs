@@ -561,11 +561,15 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             // units round 15 (fork D): the cases that were one call of a Rust body
             EE_UNITS_CU_S_SET_HOLDER_OF => body(EE_UNITS_CU_DO_SET_HOLDER, a, unit as i64, 0, 0),
-            EE_UNITS_CU_CONTAINER_RELEASE => body(EE_UNITS_CU_DO_RELEASE_CARGO, h((*u.cx()).mContainer) as u64, unit as i64, 0, 0),
+            EE_UNITS_CU_CONTAINER_RELEASE => {
+                body(EE_UNITS_CU_DO_RELEASE_CARGO, h((*u.cx()).mContainer) as u64, unit as i64, 0, 0)
+            }
             EE_UNITS_CU_CONTACT_REMOVE_THIS => {
                 body(EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT, word(a, l.contact_node_data), unit as i64, 0, 0)
             }
-            EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0),
+            EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => {
+                body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0)
+            }
             EE_UNITS_CUM_QUEUE_UNCAPTURED => {
                 body(EE_UNITS_CU_DO_QUEUE_RESEARCH, unit, b as c_long as i64, i64::from(c != 0), 0)
             }
@@ -585,7 +589,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     _ => (EE_UNITS_BODY_CARGO_UNLOADED, 0),
                 };
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                    row as usize,
+                    row,
                     (*u.uf()).mUnitClass as *mut _,
                     unit as usize as *mut _,
                     a,
@@ -1248,7 +1252,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
             // units round 15 (fork D): the class's badly-hurt body
             EE_UNITS_EU_BADLY_HURT => {
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT as usize,
+                    crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT,
                     (*u.uf()).mUnitClass as *mut _,
                     std::ptr::null_mut(),
                     unit,
@@ -2039,7 +2043,7 @@ pub(crate) unsafe fn cond_host_view(
             ),
             EE_UNITS_UAI_HAS_SUNK => i64::from(
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK as usize,
+                    crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK,
                     b as usize as *mut _,
                     a as usize as *mut _,
                     0,

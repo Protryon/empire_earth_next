@@ -168,7 +168,15 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
                 EE_UNITS_CU_DO_SET_SQUADRON_GOALS
             };
             // SAFETY: as above
-            unsafe { crate::units::cu_body::game::ee_units_cu_body(what, a as usize as *mut _, b as i64, i64::from(c != 0), 0) };
+            unsafe {
+                crate::units::cu_body::game::ee_units_cu_body(
+                    what,
+                    a as usize as *mut _,
+                    b as i64,
+                    i64::from(c != 0),
+                    0,
+                )
+            };
             0
         }
         EE_UNITS_AG_CLEAR_QUEUE => {

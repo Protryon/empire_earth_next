@@ -72,7 +72,10 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_WALL_PIECE_PART => {
             // SAFETY: the flag's cell (units round 15, fork D: the Rust body without the C++ case)
             let part = unsafe {
-                crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(b as c_long as i32, PIECE.with(|c| c.as_ptr()))
+                crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(
+                    b as c_long as i32,
+                    PIECE.with(|c| c.as_ptr()),
+                )
             };
             i64::from(part)
         }

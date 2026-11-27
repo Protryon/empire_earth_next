@@ -47,7 +47,8 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_SPACE_DOCK_YAW | EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN => {
             use crate::units::uu_cloak::*;
             // SAFETY: the live ghost's record
-            let (x, y, player) = unsafe { ((*g()?).mTileX as i64, (*g()?).mTileY as i64, (*g()?).mPlayer as usize as u64) };
+            let (x, y, player) =
+                unsafe { ((*g()?).mTileX as i64, (*g()?).mTileY as i64, (*g()?).mPlayer as usize as u64) };
             if op == EE_UNITS_GHOST_SPACE_DOCK_YAW {
                 // SAFETY: the world's live map
                 i64::from(unsafe { game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_YAW, 0, 0, x, y) } as u32)
