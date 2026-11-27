@@ -194,9 +194,8 @@ pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
 macro_rules! with_rec {
     ($o:expr, $kind:ident, $t:ty, |$r:ident| $e:expr) => {{
         // SAFETY: the shim's contract: `o` a live object of the kind's class, whose record is at the offset
-        let $r: &mut $t = unsafe {
-            &mut *$crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind)
-        };
+        let $r: &mut $t =
+            unsafe { &mut *$crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind) };
         $e
     }};
 }
