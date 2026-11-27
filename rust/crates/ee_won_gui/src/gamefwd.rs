@@ -17,10 +17,9 @@ use crate::registry::{get, EeWonGuiKind as Kind};
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonAreaAt {
     pub list_sort_func: usize,
+    /// `TextArea::mFont`, `mLinkFont`, `mSelColor` (its colours are its record, records.rs)
     pub text_font: usize,
     pub text_link_font: usize,
-    pub text_text_color: usize,
-    pub text_link_color: usize,
     pub text_sel: usize,
     pub pane_viewport: usize,
     /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is
@@ -123,12 +122,13 @@ pub(crate) fn area_op(
     }
     let at = (*AREA_AT.lock().ok()?)?;
     let m = |off: usize| (me as usize + off) as *mut isize;
-    // SAFETY (the writes below): the game's live area `me` (the host's), each member at its registered offset
-    let int = |off: usize, v: u32| unsafe { *(m(off) as *mut i32) = v as i32 };
+    // SAFETY (the writes below): the game's live area `me` (the host's), each member at its registered offset, its
+    // colours its record (no reference outlives its statement)
+    let rec = || unsafe { &mut *crate::records::text_area(me) };
     if text {
         match op {
-            Op::CtorTextColor => int(at.text_text_color, 0x8000000e),
-            Op::CtorLinkColor => int(at.text_link_color, 0x0000ff),
+            Op::CtorTextColor => rec().mTextColor = 0x8000000eu32 as i32,
+            Op::CtorLinkColor => rec().mLinkColor = 0x0000ff,
             // SAFETY: as above
             Op::CtorFontNamed => unsafe { set_font(m(at.text_font), named_font("TextArea")?) },
             // SAFETY: as above
@@ -168,7 +168,7 @@ pub(crate) fn area_op(
                 // SAFETY: the new text, no one else's
                 let mut g = unsafe { GText::adopt(p) };
                 // SAFETY: as above (the colour an int, the font a SmartPtr's raw pointer)
-                let (color, font) = unsafe { (*(m(at.text_text_color) as *const i32), *m(at.text_font)) };
+                let (color, font) = (rec().mTextColor, unsafe { *m(at.text_font) });
                 // SAFETY: the game's live area and its game host; the text lives for the call
                 unsafe {
                     crate::guictor::ee_won_gui_add_segment(

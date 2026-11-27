@@ -12,10 +12,9 @@
 /// leafpaint.rs's).
 struct EeWonAreaAt {
   size_t list_sort_func;
+  /// `TextArea::mFont`, `mLinkFont`, `mSelColor` (its colours are its record, records.rs)
   size_t text_font;
   size_t text_link_font;
-  size_t text_text_color;
-  size_t text_link_color;
   size_t text_sel;
   size_t pane_viewport;
   /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is

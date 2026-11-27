@@ -30,6 +30,9 @@ constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
 /// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
 constexpr static const size_t EE_WON_LIST_AREA_AT = 120;
 
+/// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_TEXT_AREA_AT = 120;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -80,6 +83,12 @@ struct EeWonCompListItemRec {
 struct EeWonListAreaRec {
   int32_t mTextColor;
   void *mRust;
+};
+
+/// TextArea's plain colours (`class TextArea : public ScrollArea, public EeWonTextAreaRec`).
+struct EeWonTextAreaRec {
+  int32_t mTextColor;
+  int32_t mLinkColor;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

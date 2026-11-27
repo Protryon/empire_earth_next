@@ -103,7 +103,7 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
 namespace WONAPI {
 // Creates an empty text area with word wrap and selection on, the named TextArea/TextAreaLink fonts
 // (the Rust area holds the flags, limits, indent and alignment; the statements are guictor.rs's)
-TextArea::TextArea()
+TextArea::TextArea() : EeWonTextAreaRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_text_new(this, ee_won_gui_text_game), this,
                          ee_won_gui_text_game, EeWonGuiCtor::TextArea, 0);
@@ -568,8 +568,10 @@ static const EeWonSegAt kSegAt = {offsetof(TextSegment, mText), offsetof(TextSeg
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonAreaAt kAreaAt = {offsetof(ListArea, mSortFunc), offsetof(TextArea, mFont), offsetof(TextArea, mLinkFont),
-    offsetof(TextArea, mTextColor), offsetof(TextArea, mLinkColor), offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
+    offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
     offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout)};
+// TextArea's record EeWonTextAreaRec (records.rs), read and set in place in the game
+static_assert(offsetof(TextArea, mTextColor) == EE_WON_TEXT_AREA_AT, "records.rs's EeWonTextAreaRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sAreaAt = (ee_won_area_members_register(&kAreaAt), true);
 

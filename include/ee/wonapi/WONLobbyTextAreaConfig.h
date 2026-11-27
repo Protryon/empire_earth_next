@@ -41,7 +41,8 @@ enum TextFlags {
 };
 // TextArea: a ScrollArea whose virtuals go to the Rust TextArea (ee_won_text_call); the C++ keeps what the lobby
 // and the configs read and set (the fonts, the colours, the selection colours) and the C++ segments' making.
-class TextArea : public ScrollArea {
+// TextArea's mTextColor and mLinkColor are the record EeWonTextAreaRec (records.rs)
+class TextArea : public ScrollArea, public EeWonTextAreaRec {
 public:
     TextArea(); // at 0x007117c0 in the original
     virtual ~TextArea();
@@ -73,7 +74,6 @@ public:
     void SetTextFlags(int flags,bool on) { this->Call(EeWonTextCall::SetTextFlags,flags,on); }
     bool TextFlagSet(int theFlag) { return (this->Call(EeWonTextCall::TextFlags)&theFlag)!=0; }
     SmartPtr<Font> mFont,mLinkFont; // retained
-    int mTextColor,mLinkColor;
     SelectionColor mSelColor;
     // (the link parameter, never read, and the text a copy gathers are gone: gamewin.rs, R6 WON GUI round 40)
     EeWonText* mRust;

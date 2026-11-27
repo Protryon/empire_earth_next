@@ -125,6 +125,22 @@ pub fn list_area(list: isize) -> *mut EeWonListAreaRec {
     (list as usize).wrapping_add(EE_WON_LIST_AREA_AT) as *mut EeWonListAreaRec
 }
 
+/// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
+pub const EE_WON_TEXT_AREA_AT: usize = 120;
+
+/// TextArea's plain colours (`class TextArea : public ScrollArea, public EeWonTextAreaRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonTextAreaRec {
+    pub mTextColor: i32,
+    pub mLinkColor: i32,
+}
+
+/// The record of the game's text area `area` (a `TextArea*`).
+pub fn text_area(area: isize) -> *mut EeWonTextAreaRec {
+    (area as usize).wrapping_add(EE_WON_TEXT_AREA_AT) as *mut EeWonTextAreaRec
+}
+
 /// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
 pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
     (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec
