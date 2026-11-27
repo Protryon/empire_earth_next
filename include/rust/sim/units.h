@@ -19815,8 +19815,6 @@ extern int64_t ee_units_host_calamity_cost(void *class_);
 
 extern void ee_units_host_unit_clear_goals(uint32_t unit);
 
-extern void *ee_units_host_player_selection(void *player);
-
 extern uint8_t ee_units_host_unit_seen_by(uint32_t unit, void *player);
 
 extern uint8_t ee_units_host_unit_can_attack_class(uint32_t unit, uint32_t target);
