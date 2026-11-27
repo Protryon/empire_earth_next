@@ -140,7 +140,9 @@ fn fill_header(name: P, header: P, list: &[P]) {
     }
     h(O::PsHdrOptionsFromWorld, header, &[]);
     // SAFETY: the header's mL4E4, mNumPlayers, mChecksum
-    unsafe { *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = super::records::g_fields().mMaxPlayers as c_ulong };
+    unsafe {
+        *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = super::records::g_fields().mMaxPlayers as c_ulong
+    };
 }
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at

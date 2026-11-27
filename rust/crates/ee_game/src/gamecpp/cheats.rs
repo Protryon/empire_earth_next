@@ -357,6 +357,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn the_host_is_the_cpp() {
-        Host.players();
+        Host.multiplayer();
     }
 }

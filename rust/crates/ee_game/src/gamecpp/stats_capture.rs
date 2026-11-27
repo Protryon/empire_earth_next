@@ -84,7 +84,7 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
     let players = super::records::g_rts().mNumPlayers;
     r.u32(players as u32);
     for i in 0..players {
-        let p = super::records::world_player(super::records::g_world(), i as usize);
+        let p = super::records::g_player(i as usize);
         if p == 0 {
             r.u32(0);
             continue;

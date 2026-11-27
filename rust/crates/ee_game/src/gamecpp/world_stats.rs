@@ -43,7 +43,9 @@ unsafe extern "C" fn cap(_: *mut c_void, slot: u32, resource: u32) -> c_long {
 
 unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_long) {
     // SAFETY: as cap
-    unsafe { (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] = value };
+    unsafe {
+        (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] = value
+    };
 }
 
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game

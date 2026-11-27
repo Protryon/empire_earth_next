@@ -247,8 +247,8 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         );
         h(O::ProcessLocalInput, response as P, &[]);
         if h0(O::IsClient) != 0 {
-            crate::gamecpp::session_objs::client_tail(crate::gamecpp::globals::get!(gCommunications) as usize).mHasLoaded =
-                true;
+            crate::gamecpp::session_objs::client_tail(crate::gamecpp::globals::get!(gCommunications) as usize)
+                .mHasLoaded = true;
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();

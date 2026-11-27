@@ -190,7 +190,8 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     }
     super::records::cal_links(c).mClass = kl as *mut _;
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
-    let player = if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
+    let player =
+        if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
     h(O::KlLoadMedia, class_of(c), &[pa(player), 1]);
 }
 
