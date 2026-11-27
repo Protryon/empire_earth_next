@@ -102,3 +102,10 @@ void EEUnitClassUpgrade::SetMaxVelocity(float inValue) { ee_units_upgrade_set_ma
 // Sets the range and the projectile's launch speed to reach it at 45 degrees (a bomb: its top speed; a Roman
 // Legionnaire aims for its heal range; no projectile: 0)
 void EEUnitClassUpgrade::SetRange(float inValue) { ee_units_upgrade_set_range(this, this->mUnitClass, this->mUnitClass->mProjectileClass, inValue); }  // New (R5b.4, round 28): ee_units improve.rs
+
+// out of line from ee/EEUnitClassImprovement.h (its Rust function headers stay out of it)
+
+EEUnitClassImprovement::EEUnitClassImprovement()
+{ ee_units_improvement(EE_UNITS_IMPROVEMENT_DO_RESET, this->mLevels, &this->mTotalCost, NULL, &EEImprovementHost, 0, 0); }
+
+long EEUnitClassImprovement::GetCost(long inImprovement) { return ee_units_improve_cost((int32_t)inImprovement); }
