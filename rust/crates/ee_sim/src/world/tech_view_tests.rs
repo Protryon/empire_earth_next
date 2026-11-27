@@ -29,15 +29,20 @@ struct FakeTree {
 
 #[repr(C)]
 struct FakePlayer {
-    rts: [u8; 16],
-    tree: usize,
+    head: crate::world::player_fields::EePlayerHead,
     cp: EeCpFields,
+}
+
+/// A fake player whose `mTechnologies` is `tree`.
+fn fake_player(tree: usize, cp: EeCpFields) -> Box<FakePlayer> {
+    let mut head = crate::world::player_fields::EePlayerHead::default();
+    head.objects.mTechnologies = tree as *mut _;
+    Box::new(FakePlayer { head, cp })
 }
 
 fn layout_for(host: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        player_technologies: offset_of!(FakePlayer, tree) as u64,
         cp_fields: offset_of!(FakePlayer, cp) as u64,
         tech_tree_fields: offset_of!(FakeTree, fields) as u64,
         node_fields: offset_of!(FakeNode, fields) as u64,
@@ -112,7 +117,7 @@ fn tree_and_nodes() {
         nodes: [at(&a), at(&b), at(&c)],
     });
     let cp = EeCpFields { mDifficulty: 2, ..Default::default() };
-    let player = Box::new(FakePlayer { rts: [0; 16], tree: &*tree as *const FakeTree as usize, cp });
+    let player = fake_player(&*tree as *const FakeTree as usize, cp);
     let _l = with_test_layout(layout_for(fake_host as *const () as usize));
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();
@@ -140,7 +145,7 @@ fn tree_and_nodes() {
 
 #[test]
 fn no_tree_no_data() {
-    let player = Box::new(FakePlayer { rts: [0; 16], tree: 0, cp: EeCpFields::default() });
+    let player = fake_player(0, EeCpFields::default());
     let _l = with_test_layout(layout_for(0));
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();

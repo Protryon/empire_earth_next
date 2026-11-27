@@ -64,8 +64,7 @@ fn set_contact(u: &UnitView<'_>, f: &[f32; 4]) {
 
 /// `unit->mPlayer->mComputerPlayer`.
 fn computer_player(x: &Ctx<'_>) -> Option<i64> {
-    // SAFETY: the unit's player's pointer member
-    Some(unsafe { word(x.u()?.player()?.handle(), layout().player_computer_player) } as i64)
+    Some(x.u()?.player()?.computer_player_handle() as i64)
 }
 
 fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {

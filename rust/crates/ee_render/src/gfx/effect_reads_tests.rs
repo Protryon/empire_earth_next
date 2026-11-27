@@ -171,7 +171,7 @@ fn world(kind: i32) -> World {
     stats.fields.mScale = 1.5;
     stats.fields.mMaxHitPoints = 80;
     let mut player = Box::new(FPlayer::default());
-    player.rts.mPlayerID = 3;
+    player.head.rts.mPlayerID = 3;
     let command = Box::new(FCommand { kind: 6003 });
     let mut graphic = Box::new(FGobj::default());
     graphic.default_point = Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 };

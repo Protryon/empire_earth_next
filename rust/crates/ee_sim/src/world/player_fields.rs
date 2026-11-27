@@ -9,19 +9,22 @@
 #![allow(non_snake_case)]
 
 use std::collections::BTreeMap;
+use std::mem::offset_of;
 use std::os::raw::{c_long, c_ulong};
 
-/// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle): the Rust
-/// callers that write a player's plain members, or read them outside a view, take these (no host case, no bridge).
+/// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle), through
+/// its head ([`EePlayerHead`]): the Rust callers that write a player's plain members, or read them outside a view,
+/// take these (no host case, no bridge, no registered offset).
 pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
-    (p as usize).wrapping_add(crate::world::layout::layout().rts_player_fields as usize) as *mut EeUnitsRtsPlayerFields
+    (p as usize).wrapping_add(offset_of!(EePlayerHead, rts)) as *mut EeUnitsRtsPlayerFields
 }
 pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
-    (p as usize).wrapping_add(crate::world::layout::layout().player_saved as usize) as *mut EeUnitsPlayerSaved
+    (p as usize).wrapping_add(offset_of!(EePlayerHead, saved)) as *mut EeUnitsPlayerSaved
 }
 pub fn fields_of(p: u64) -> *mut EeUnitsPlayerFields {
-    (p as usize).wrapping_add(crate::world::layout::layout().player_fields as usize) as *mut EeUnitsPlayerFields
+    (p as usize).wrapping_add(offset_of!(EePlayerHead, fields)) as *mut EeUnitsPlayerFields
 }
+pub use crate::units::player_objects::{objects_of, EePlayerHead};
 
 /// `RTSPlayer`'s plain members (ee/EEPlayer.h), in the class's order.
 #[repr(C)]

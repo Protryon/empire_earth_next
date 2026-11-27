@@ -630,10 +630,6 @@ struct EeWorldLayout {
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
   uint64_t stats_fields;
-  /// `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` in `EEPlayer`
-  uint64_t rts_player_fields;
-  uint64_t player_saved;
-  uint64_t player_fields;
   /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
   uint64_t rts_map_fields;
   uint64_t map_fields;
@@ -673,12 +669,10 @@ struct EeWorldLayout {
   uint64_t goal_kind;
   uint64_t goal_id;
   uint64_t action_type;
-  /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
+  /// `mColor` (a `GEColor`: red, green, blue floats). The player's records (its plain members and pointer
+  /// members) are read through `EePlayerHead` (units player_objects.rs), not here (the records pilot, player/tech
+  /// round 5)
   uint64_t player_color;
-  uint64_t player_first_unit;
-  uint64_t player_selected_group;
-  /// `EEPlayer::mComputerPlayer` (an `EEComputerPlayer*`, 0 for a human)
-  uint64_t player_computer_player;
   /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
   /// player's Rust lists: `player_lists`)
   uint64_t player_pending_units;
@@ -727,11 +721,6 @@ struct EeWorldLayout {
   /// `mUnit` (an `EEUnit*`), `mNext`
   uint64_t unit_node_unit;
   uint64_t unit_node_next;
-  /// `mViewedUnit`, `mSelectedViewedUnit` (`RTSUnit*`)
-  uint64_t player_viewed_unit;
-  uint64_t player_selected_viewed_unit;
-  /// `EEPlayer::mTechnologies` (an `EETechTree*`)
-  uint64_t player_technologies;
   /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
   uint64_t tech_tree_fields;
   uint64_t node_fields;
@@ -807,18 +796,6 @@ struct EeWorldLayout {
   uint64_t cp_placement;
   uint64_t placement_town;
   uint64_t placement_rust;
-  /// `EEPlayer::mGroupLists` (an `EeUnitsPlayerGroups*`)
-  uint64_t player_group_lists;
-  /// `EEPlayer::mLists` (an `EeUnitsPlayerLists*`: player_body.rs)
-  uint64_t player_lists;
-  /// `EEPlayer::mActiveGroup`, `mGroups` (20 `EEGroup*`), `mHumanPlayer`, `mHealedUnitSet`, `mAirTraffic` (4
-  /// `EeUnitsAtc*`), `mLastUnit`
-  uint64_t player_active_group;
-  uint64_t player_groups;
-  uint64_t player_human_player;
-  uint64_t player_healed_unit_set;
-  uint64_t player_air_traffic;
-  uint64_t player_last_unit;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)

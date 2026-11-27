@@ -448,9 +448,8 @@ pub extern "C" fn ee_gamecpp_tech_node_cost(
 
 /// The player's `mJITManufacturing`.
 fn player_jit(player: P) -> bool {
-    let at = player + ee_sim::world::layout::layout().player_fields as P;
     // SAFETY: a live player's record
-    unsafe { (*(at as *const ee_sim::world::player_fields::EeUnitsPlayerFields)).mJITManufacturing }
+    unsafe { (*ee_sim::world::player_fields::fields_of(player as u64)).mJITManufacturing }
 }
 
 /// TCST (TEST ONLY: ee_sim tech capture_rec.rs): a node's (`kind` 0) or an epoch's (1) GetCost, recorded while the

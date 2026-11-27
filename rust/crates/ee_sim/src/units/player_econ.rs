@@ -338,7 +338,7 @@ mod game {
         // SAFETY (every block): the caller's contract: a live player and its records
         let p = unsafe { (*refs).player } as u64;
         let l = layout();
-        let computer = !base && unsafe { *((p as usize + l.player_computer_player as usize) as *const usize) } != 0;
+        let computer = !base && unsafe { !(*crate::world::player_fields::objects_of(p)).mComputerPlayer.is_null() };
         let econ =
             |kind: u32| unsafe { ee_units_player_econ(refs, kind, object, a, b, 0, 0, 0, 0.0, std::ptr::null_mut()) };
         unsafe {

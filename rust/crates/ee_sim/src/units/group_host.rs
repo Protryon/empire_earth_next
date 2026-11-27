@@ -273,13 +273,13 @@ fn unit_of(v: &UnitView) -> GroupUnit {
     u
 }
 
-/// A player's group lists (its `mGroupLists`, the layout's offset).
+/// A player's group lists (its `mGroupLists`).
 ///
 /// # Safety
 /// `player` a live player; the borrow ends before any host call.
 unsafe fn lists<'a>(player: u64) -> &'a mut EeUnitsPlayerGroups {
     // SAFETY: the caller's contract: the player's constructor made the lists
-    unsafe { &mut **((player as usize + layout().player_group_lists as usize) as *const *mut EeUnitsPlayerGroups) }
+    unsafe { &mut *(*crate::world::player_fields::objects_of(player)).mGroupLists }
 }
 
 impl GroupHost for GameGroups {
@@ -636,10 +636,7 @@ impl crate::units::selection::UpgradesHost for GameGroups {
 /// `player` is a live player; the borrow ends before any host call.
 unsafe fn player_fields<'a>(player: u64) -> &'a mut crate::world::player_fields::EeUnitsPlayerFields {
     // SAFETY: the caller's contract
-    unsafe {
-        &mut *((player as usize + layout().player_fields as usize)
-            as *mut crate::world::player_fields::EeUnitsPlayerFields)
-    }
+    unsafe { &mut *crate::world::player_fields::fields_of(player) }
 }
 
 /// The player's selection members (`op`, ee_units selection.rs): 0 `UpdateSelection(unit, flag)`, 1

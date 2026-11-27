@@ -66,6 +66,12 @@ void EEWorldLayoutRegister()
         || BaseOffset<EETile, RTSTile>() != 0 || BaseOffset<EETUnitList, RTSTUnitList>() != 0
         || BaseOffset<EESelectedGroup, EEGroup>() != 0)
         Fail("a first base is not at offset 0");
+    // the player's four record bases where Rust's EePlayerHead has them (the records pilot, player/tech round 5)
+    if (!ee_units_player_head_check(BaseOffset<EEPlayer, EeUnitsRtsPlayerFields>(), BaseOffset<EEPlayer, EeUnitsPlayerSaved>(),
+                                    BaseOffset<EEPlayer, EeUnitsPlayerFields>(), BaseOffset<EEPlayer, EeUnitsPlayerObjects>(),
+                                    sizeof(EeUnitsRtsPlayerFields) + sizeof(EeUnitsPlayerSaved) + sizeof(EeUnitsPlayerFields)
+                                        + sizeof(EeUnitsPlayerObjects)))
+        Fail("EEPlayer's record bases are not where EePlayerHead has them");
     // the library's vector: its begin and end are its first two words (MSVC's _Myfirst, _Mylast; libc++'s __begin_,
     // __end_; libstdc++'s _M_start, _M_finish)
     std::vector<EEComplexUnit*> theProbe(2);
@@ -82,9 +88,6 @@ void EEWorldLayoutRegister()
     theLayout.complex_unit_fields = BaseOffset<EEComplexUnit, EeUnitsComplexUnitFields>();
     theLayout.unit_class_fields = BaseOffset<EEUnitClass, EeUnitsUnitClassFields>();
     theLayout.stats_fields = BaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeFields>();
-    theLayout.rts_player_fields = BaseOffset<EEPlayer, EeUnitsRtsPlayerFields>();
-    theLayout.player_saved = BaseOffset<EEPlayer, EeUnitsPlayerSaved>();
-    theLayout.player_fields = BaseOffset<EEPlayer, EeUnitsPlayerFields>();
     theLayout.rts_map_fields = BaseOffset<EEMap, EeUnitsRtsMapFields>();
     theLayout.map_fields = BaseOffset<EEMap, EeUnitsMapFields>();
     theLayout.unit_object_kind = offsetof(RTSUnit, mObjectKind);
@@ -98,9 +101,6 @@ void EEWorldLayoutRegister()
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.player_color = offsetof(EEPlayer, mColor);
-    theLayout.player_first_unit = offsetof(EEPlayer, mFirstUnit);
-    theLayout.player_selected_group = offsetof(EEPlayer, mSelectedGroup);
-    theLayout.player_computer_player = offsetof(EEPlayer, mComputerPlayer);
     theLayout.player_pending_units = offsetof(EEPlayer, mPendingUnits);
     theLayout.world_players = offsetof(EEWorld, mPlayers);
     theLayout.world_map = offsetof(EEWorld, mMap);
@@ -132,9 +132,6 @@ void EEWorldLayoutRegister()
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
     theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
     theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
-    theLayout.player_viewed_unit = offsetof(EEPlayer, mViewedUnit);
-    theLayout.player_selected_viewed_unit = offsetof(EEPlayer, mSelectedViewedUnit);
-    theLayout.player_technologies = offsetof(EEPlayer, mTechnologies);   // lane A round 2 (tech_view.rs)
     theLayout.tech_tree_fields = BaseOffset<EETechTree, EeTechTreeFields>();
     theLayout.node_fields = BaseOffset<EETechTreeNode, EeTechNodeFields>();
     theLayout.node_data = offsetof(EETechTreeNode, mData);
@@ -166,14 +163,6 @@ void EEWorldLayoutRegister()
     theLayout.cp_placement = offsetof(EEComputerPlayer, mPlacement) - BaseOffset<EEComputerPlayer, EEPlayer>();
     theLayout.placement_town = offsetof(EECPPlacement, town);
     theLayout.placement_rust = offsetof(EECPPlacement, rust);
-    theLayout.player_group_lists = offsetof(EEPlayer, mGroupLists);   // the groups lane, round 2 (group_obj.rs)
-    theLayout.player_lists = offsetof(EEPlayer, mLists);   // (player_body.rs)
-    theLayout.player_active_group = offsetof(EEPlayer, mActiveGroup);   // the player/tech lane, round 2 (player_native.rs)
-    theLayout.player_groups = offsetof(EEPlayer, mGroups);
-    theLayout.player_human_player = offsetof(EEPlayer, mHumanPlayer);
-    theLayout.player_healed_unit_set = offsetof(EEPlayer, mHealedUnitSet);
-    theLayout.player_air_traffic = offsetof(EEPlayer, mAirTraffic);
-    theLayout.player_last_unit = offsetof(EEPlayer, mLastUnit);
     theLayout.town_fields = BaseOffset<EETown, EeTownFields>();
     theLayout.player_unit_class_upgrades = offsetof(EEPlayer, mUnitClassUpgrades);   // player/tech round 4 (player_upgrades.rs)
     theLayout.herd_fields = BaseOffset<EEHerd, EeHerdFields>();

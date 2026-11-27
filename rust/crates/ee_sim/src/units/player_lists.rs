@@ -384,11 +384,11 @@ impl PlayerSaveHost for FileHost {
     }
 }
 
-/// Player `p`'s lists (its `mLists`, at the layout's offset).
+/// Player `p`'s lists (its `mLists`).
 #[cfg(not(test))]
 pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
     // SAFETY: a live player's member, made by its constructor (the callers' contract)
-    unsafe { *((p as usize + crate::world::layout::layout().player_lists as usize) as *const *mut EeUnitsPlayerLists) }
+    unsafe { (*crate::world::player_fields::objects_of(p)).mLists }
 }
 
 /// One [`ListOp`] on player `p`'s list `list` (the game's hosts').

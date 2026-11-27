@@ -47,8 +47,8 @@ unsafe fn pointer(object: usize, offset: u64) -> usize {
 impl<'t> PlayerView<'t> {
     /// `mTechnologies` (None: the player has no tree yet)
     pub fn tech_tree(&self) -> Option<TechTreeView<'t>> {
-        // SAFETY: a live player's pointer member
-        let tree = unsafe { pointer(self.handle() as usize, layout().player_technologies) };
+        let tree: *mut crate::tech::nodes::EeCxxTechTree = crate::world_field!(self.objects(), mTechnologies);
+        let tree = tree as usize;
         (tree != 0).then_some(TechTreeView { object: tree, _t: PhantomData })
     }
     /// The computer player's record (`EeCpFields`), when this player object is an `EEComputerPlayer` (the caller

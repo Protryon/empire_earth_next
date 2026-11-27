@@ -346,7 +346,7 @@ fn current_player_saved() -> *mut EeUnitsPlayerSaved {
     if p == 0 {
         core::ptr::null_mut()
     } else {
-        (p + layout().player_saved as usize) as *mut EeUnitsPlayerSaved
+        ee_sim::world::player_fields::saved_of(p as u64)
     }
 }
 
@@ -418,7 +418,7 @@ pub(crate) fn civc_player_saved(player: usize) -> usize {
     if player == 0 {
         0
     } else {
-        player + layout().player_saved as usize
+        ee_sim::world::player_fields::saved_of(player as u64) as usize
     }
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn civc_player_fields(player: usize) -> usize {
     if player == 0 {
         0
     } else {
-        player + layout().player_fields as usize
+        ee_sim::world::player_fields::fields_of(player as u64) as usize
     }
 }
 
