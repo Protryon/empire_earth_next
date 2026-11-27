@@ -18,7 +18,8 @@ class SESMInstanceNode;
 
 // New (port): the plain members are the Rust record EeCalamityFields (ee_tech calamity_record.rs: Reset's numbers,
 // the checksum, Load and Save); the members below stay C++
-class EECalamity : public FSRestorable, public EeCalamityFields {
+// The pointer members and the effect handle are the Rust record EeCalamityLinks (ee_sim calamity_record.rs).
+class EECalamity : public FSRestorable, public EeCalamityFields, public EeCalamityLinks {
 public:
     EECalamity() : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, NULL, NULL, false); }
     EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit) : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, inClass, inCasterUnit, true); }
@@ -51,13 +52,6 @@ public:
     GE3DPoint mShakeLocation;               // +0x20 (saved after the target location; provisional name)
     std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
     U2DPoint<unsigned long> mTilePlaceHolder1;  // +0x3c (Load reads a long into a temporary, Save writes a (long) copy)
-    EEUnit* mTargetUnit;                    // +0x44 (GetTargetUnit 0xad5fc)
-    EEUnit* mCasterUnit;                    // +0x48 (EEEffectManager::CreateEffect's unit; the unit-calamity
-                                            // classes read its +0x18 and +0x2c; provisional name)
-    EECalamityClass* mClass;                // +0x4c (dump: "Class is %d" = mClass->mClassEnum)
-    SESMInstanceNode* mSound;               // +0x50 (SetSound/StopSound)
-    SESMInstanceNode* mSecondarySound;      // +0x54 (EECalamityClass +0x48 picks one of the two by its bool)
-    EEEffectHandle mEffectHandle;           // +0x74 (EEEffectManager handle; reset to kNoEffectHandle)
 
     // the effect generations' save key (FSLoadVector's; the other twenty keys of the original's init chains
     // 0xacb75..0xad0f4 were never read)

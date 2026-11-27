@@ -221,16 +221,11 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::ModelPart0: return P64(((EEModel*)p)->mModels[0]);
     // the calamities
     case O::CalFields: return P64(static_cast<EeCalamityFields*>(CL));
+    case O::CalLinks: return P64(static_cast<EeCalamityLinks*>(CL));
     case O::CalRect: return P64(&CL->mRectangle);
     case O::CalTargetLoc: return P64(&CL->mTargetLocation);
     case O::CalShakeLoc: return P64(&CL->mShakeLocation);
     case O::CalTile: return P64(&CL->mTilePlaceHolder1);
-    case O::CalTarget: return P64(CL->mTargetUnit);
-    case O::CalCaster: return P64(CL->mCasterUnit);
-    case O::CalClass: return P64(CL->mClass);
-    case O::CalEffectHandle: return P64(&CL->mEffectHandle.mValue);
-    case O::CalSound: return P64(CL->mSound);
-    case O::CalSecondary: return P64(CL->mSecondarySound);
     case O::KlFields: return P64(static_cast<EeCalamityClassFields*>(KL));
     case O::KlEffect1: return P64(KL->mGraphicEffect1);
     case O::KlEffect2: return P64(KL->mGraphicEffect2);
@@ -267,16 +262,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     // the calamity objects (calamity_objects.rs)
     case O::CalNew: return P64(new EECalamity(KL, (EEUnit*)a[0]));
     case O::CalDelete: delete CL;
-        break;
-    case O::CalSetTargetRaw: CL->mTargetUnit = (EEUnit*)a[0];
-        break;
-    case O::CalSetCasterRaw: CL->mCasterUnit = (EEUnit*)a[0];
-        break;
-    case O::CalSetSoundRaw: CL->mSound = (SESMInstanceNode*)a[0];
-        break;
-    case O::CalSetSecondaryRaw: CL->mSecondarySound = (SESMInstanceNode*)a[0];
-        break;
-    case O::CalSetClassRaw: CL->mClass = (EECalamityClass*)a[0];
         break;
     case O::CalEffectGenerationZero: *(CL->mEffectGeneration.begin() + a[0]) = 0;
         break;

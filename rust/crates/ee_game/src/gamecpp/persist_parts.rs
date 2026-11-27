@@ -670,7 +670,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     for i in 0..n {
         let calamity = hp(O::PchAt, helper, &[i]);
         let mut error = 0;
-        let class = hp(O::CalClass, calamity, &[]);
+        let class = super::records::cal_links(calamity).mClass as P;
         if class == 0 {
             error = 3;
         }

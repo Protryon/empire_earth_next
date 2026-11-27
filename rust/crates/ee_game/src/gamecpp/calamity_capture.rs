@@ -344,7 +344,7 @@ fn loaded_state(r: &mut Record, k: P) {
         r.i32(h(O::CalEffectGenerationAt, k, &[i]) as i32);
     }
     r.u32(f.mTargetUnitID as u32);
-    let kl = hp(O::CalClass, k, &[]);
+    let kl = super::records::cal_links(k).mClass as P;
     r.i32(if kl != 0 { klass(kl).mClassEnum as i32 } else { -1 });
     for v in [f.mEpicenterFactor, f.mFloatPlaceHolder1, f.mFloatPlaceHolder2, f.mHeight] {
         r.f32(v);
@@ -357,7 +357,8 @@ fn loaded_state(r: &mut Record, k: P) {
     r.f32(f.mDiscreteUpdateTime);
     r.f32(f.mTimeElapsedSinceLastUpdate);
     // SAFETY: the calamity's U2DPoint<unsigned long> and EEEffectHandle members
-    let (tile, handle) = unsafe { (*rec::<[c_ulong; 2]>(O::CalTile, k), *rec::<u32>(O::CalEffectHandle, k)) };
+    let (tile, handle) =
+        unsafe { (*rec::<[c_ulong; 2]>(O::CalTile, k), super::records::cal_links(k).mEffectHandle.mValue) };
     r.u32(tile[0] as u32);
     r.u32(tile[1] as u32);
     r.u32(handle);
@@ -368,10 +369,10 @@ fn loaded_state(r: &mut Record, k: P) {
             | (f.mHasTargetLocation as u32) << 3
             | (f.mHasTargetUnit as u32) << 4,
     );
-    let held = hp(O::CalTarget, k, &[]) != 0
-        || hp(O::CalCaster, k, &[]) != 0
-        || hp(O::CalSound, k, &[]) != 0
-        || hp(O::CalSecondary, k, &[]) != 0;
+    let held = !super::records::cal_links(k).mTargetUnit.is_null()
+        || !super::records::cal_links(k).mCasterUnit.is_null()
+        || !super::records::cal_links(k).mSound.is_null()
+        || !super::records::cal_links(k).mSecondarySound.is_null();
     r.u32(held as u32);
 }
 
@@ -387,7 +388,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulon
     let mut r = Record::default();
     r.u32(0);
     r.u32(index as u32);
-    r.i32(klass(hp(O::CalClass, k, &[])).mClassEnum as i32);
+    r.i32(klass(super::records::cal_links(k).mClass as P).mClassEnum as i32);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(k as *mut c_void) as u32);
     let file = hp(O::MemFileNewDefault, 0, &[]);
     r.i32(h(O::CalSave, k, &[minor, pa(file)]) as i32);
@@ -550,10 +551,11 @@ fn calamity_state(r: &mut Record, k: P) {
             *rec::<Ge3DPoint>(O::CalTargetLoc, k),
             *rec::<Ge3DPoint>(O::CalShakeLoc, k),
             *rec::<[c_ulong; 2]>(O::CalTile, k),
-            *rec::<u32>(O::CalEffectHandle, k),
+            super::records::cal_links(k).mEffectHandle.mValue,
         )
     };
-    let (target, caster) = (hp(O::CalTarget, k, &[]), hp(O::CalCaster, k, &[]));
+    let (target, caster) =
+        (super::records::cal_links(k).mTargetUnit as P, (super::records::cal_links(k).mCasterUnit as P));
     r.f32(f.mTimeAlive);
     r.f32(f.mFloatPlaceHolder1);
     r.f32(f.mFloatPlaceHolder2);
@@ -796,9 +798,12 @@ fn start_state(r: &mut Record, k: P) {
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
         r.f32(v);
     }
-    r.u32((hp(O::CalSound, k, &[]) != 0) as u32 | ((hp(O::CalSecondary, k, &[]) != 0) as u32) << 1);
-    unit_state(r, hp(O::CalTarget, k, &[]));
-    unit_state(r, hp(O::CalCaster, k, &[]));
+    r.u32(
+        (!super::records::cal_links(k).mSound.is_null()) as u32
+            | ((!super::records::cal_links(k).mSecondarySound.is_null()) as u32) << 1,
+    );
+    unit_state(r, super::records::cal_links(k).mTargetUnit as P);
+    unit_state(r, super::records::cal_links(k).mCasterUnit as P);
     let m = hp(O::ContagionRust, 0, &[]) as *const ee_sim::tech::contagion_store::EeContagionManager;
     // SAFETY: the world's live contagion manager
     unsafe {
@@ -866,7 +871,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_start(kl: *mut c_void, k: *mut c_v
 
 /// `EEContagionHelperUpdate`: the helper's update, blocked by immunity as its calamity's class says.
 pub(crate) fn helper_update(helper: *mut ee_sim::tech::contagion_store::EeContagionHelper, elapsed: f32) {
-    let blocked = klass(hp(O::CalClass, helper_calamity(helper), &[])).mIsBlockedByImmunity;
+    let blocked = klass(super::records::cal_links(helper_calamity(helper)).mClass as P).mIsBlockedByImmunity;
     // SAFETY: a live helper and its functor
     unsafe { cs::ee_contagion_helper_update(helper, blocked, elapsed) };
 }
@@ -920,7 +925,7 @@ pub extern "C" fn ee_gamecpp_capture_contagion(helper: *mut c_void, elapsed: f32
     }
     let mut r = Record::default();
     let k = helper_calamity(hl);
-    r.i32(if k != 0 { klass(hp(O::CalClass, k, &[])).mClassEnum as i32 } else { -1 });
+    r.i32(if k != 0 { klass(super::records::cal_links(k).mClass as P).mClassEnum as i32 } else { -1 });
     helper_state(&mut r, hl);
     r.f32(elapsed);
     {

@@ -301,6 +301,13 @@ pub fn world_current_player(w: P) -> P {
     world_player(w, world(w).mCurrentPlayer as usize)
 }
 
+
+/// A calamity's pointer members and effect handle (`EeCalamityLinks`: EEGameOps.cpp's cast).
+pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityLinks {
+    // SAFETY: the caller's live calamity's record, used before the next C++ call
+    unsafe { &mut *super::rec(super::O::CalLinks, c) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

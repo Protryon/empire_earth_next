@@ -42,6 +42,29 @@ pub struct EeCalamityFields {
     pub mHasTargetUnit: bool,
 }
 
+/// `class EECalamityClass` (the calamity's class; C++ only).
+#[repr(C)]
+pub struct EeCxxCalamityClass {
+    _opaque: [u8; 0],
+}
+
+/// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
+/// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeCalamityLinks {
+    /// referenced (`GetTargetUnit`)
+    pub mTargetUnit: *mut crate::world::unit_fields::EeCxxUnit,
+    /// referenced (EEEffectManager::CreateEffect's unit)
+    pub mCasterUnit: *mut crate::world::unit_fields::EeCxxUnit,
+    pub mClass: *mut EeCxxCalamityClass,
+    /// `SetSound`/`StopSound`
+    pub mSound: *mut crate::world::unit_fields::EeCxxSoundInstance,
+    pub mSecondarySound: *mut crate::world::unit_fields::EeCxxSoundInstance,
+    /// the effect manager's handle (`kNoEffectHandle` when reset)
+    pub mEffectHandle: crate::world::unit_fields::EeUnitsEffectHandle,
+}
+
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect
 /// handle).
 pub fn reset(f: &mut EeCalamityFields) {
