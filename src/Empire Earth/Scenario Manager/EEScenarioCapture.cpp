@@ -93,10 +93,6 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE: return (int64_t)SP(inP)->mCivilization.mAvailablePoints;
     case EE_SCENARIO_CAP_PLAYER_CIV_MAX: return (int64_t)SP(inP)->mCivilization.mMaxPoints;
     case EE_SCENARIO_CAP_PLAYER_COMPUTER: return P(SP(inP)->mComputerPlayer);
-    case EE_SCENARIO_CAP_COMPUTER_LAND: return (int64_t)SCP(inP)->mFavoriteLandType;
-    case EE_SCENARIO_CAP_COMPUTER_SEA: return (int64_t)SCP(inP)->mFavoriteSeaType;
-    case EE_SCENARIO_CAP_COMPUTER_AIR: return (int64_t)SCP(inP)->mFavoriteAirType;
-    case EE_SCENARIO_CAP_COMPUTER_DIFFICULTY: return (int64_t)SCP(inP)->mDifficulty;
     case EE_SCENARIO_CAP_UNIT_NAME: return P((const char*)SU(inP)->GetStats()->mName);
     case EE_SCENARIO_CAP_UNIT_CHECKSUM: return (int64_t)SU(inP)->GetChecksum(3);
     case EE_SCENARIO_CAP_GOAL_KIND: return (int64_t)((EEUnitGoal*)inP)->mKind;

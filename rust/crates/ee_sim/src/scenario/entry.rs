@@ -542,6 +542,26 @@ mod game {
         }
     }
 
+    /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the rest the C++'s.
+    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+        use crate::scenario::player::EE_SCENARIO_WRITE_DIFFICULTY;
+        use crate::world::view::{WorldRead, WorldView};
+        if op == EE_SCENARIO_WRITE_DIFFICULTY {
+            // SAFETY: the world's player `player` (`gWorld.mPlayers[player]->mComputerPlayer`, as the C++ wrote it)
+            unsafe {
+                let t = WorldRead::begin();
+                let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
+                let pl = pl.map_or(0, |pl| pl.handle() as usize);
+                let cp = *((pl + crate::world::layout::layout().player_computer_player as usize) as *const usize);
+                let f = (cp + crate::world::layout::layout().cp_fields as usize) as *mut crate::cp::fields::EeCpFields;
+                (*f).mDifficulty = b as c_long as c_ulong;
+            }
+            return;
+        }
+        // SAFETY: the host table's contract, passed through
+        unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
+    }
+
     /// A host read: the tech tree's are Rust's (tech_native.rs), the rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a) {
@@ -557,7 +577,7 @@ mod game {
             ctx,
             read,
             players: sys::ee_scenariocpp_host_players,
-            write: sys::ee_scenariocpp_host_write,
+            write,
             tiles: sys::ee_scenariocpp_host_tiles,
             world,
             object: sys::ee_scenariocpp_host_object,

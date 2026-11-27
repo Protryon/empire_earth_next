@@ -860,6 +860,19 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TRIGGER_FIELDS => record(EE_SCENARIO_EN_TRIGGER_FIELDS, p) as i64,
         EE_SCENARIO_CAP_OBJECT_FIELDS => record(EE_SCENARIO_EN_OBJECT_FIELDS, p) as i64,
         EE_SCENARIO_CAP_EFFECT_FIELDS => record(EE_SCENARIO_EN_EFFECT_FIELDS, p) as i64,
+        // SAFETY (the computer player's reads): the operation's object is an EEComputerPlayer
+        EE_SCENARIO_CAP_COMPUTER_LAND => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteLandType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_SEA => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteSeaType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_AIR => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteAirType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mDifficulty) as i64)
+        }
         EE_SCENARIO_CAP_AREA_ID => area().map_or(0, |r| r.mID as i64),
         EE_SCENARIO_CAP_AREA_SELECT => area().map_or(0, |r| r.mSelectMode as i64),
         EE_SCENARIO_CAP_AREA_ANCHOR_X => area().map_or(0, |r| r.mAnchor.mX as i64),
