@@ -158,7 +158,7 @@ pub(crate) fn manager_form(form: u32) -> usize {
 /// The records' kinds: `ee_screenscpp_rec_offset`'s switch.
 #[derive(Clone, Copy)]
 #[repr(u32)]
-enum Rec {
+pub(crate) enum Rec {
     Background = 0,
     Portrait = 1,
     MiniMap = 2,
@@ -177,6 +177,7 @@ enum Rec {
     DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
+    SciForm = 18,
 }
 
 extern "C" {
@@ -184,7 +185,7 @@ extern "C" {
 }
 
 /// The record `T` of kind `kind` in the C++ object `o` (a pointer to the class `ee_screenscpp_rec_offset` names).
-fn rec<T>(o: usize, kind: Rec) -> *mut T {
+pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
     // SAFETY: a plain C++ function of a constant answer
     (o as isize + unsafe { ee_screenscpp_rec_offset(kind as u32) }) as *mut T
 }
@@ -193,10 +194,12 @@ fn rec<T>(o: usize, kind: Rec) -> *mut T {
 macro_rules! with_rec {
     ($o:expr, $kind:ident, $t:ty, |$r:ident| $e:expr) => {{
         // SAFETY: the shim's contract: `o` a live object of the kind's class, whose record is at the offset
-        let $r: &mut $t = unsafe { &mut *rec::<$t>($o, Rec::$kind) };
+        let $r: &mut $t =
+            unsafe { &mut *$crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind) };
         $e
     }};
 }
+pub(crate) use with_rec;
 
 use crate::screens::hud_fields::{
     EeScreensAttributeFields as AttF, EeScreensBackgroundFields as BgF, EeScreensMiniMapFields as MmF,
@@ -581,7 +584,7 @@ fn graphics_paused() -> bool {
 }
 
 /// `gMouse`'s record `f` over `e`.
-fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
+pub(crate) fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
     // SAFETY: the game's mouse (alive while the UI runs); its record
     unsafe {
         let m = *core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as usize;
@@ -634,13 +637,13 @@ pub(crate) fn ug_timer_running() -> bool {
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 use ee_sim::world_field;
 
-fn token() -> WorldRead {
+pub(crate) fn token() -> WorldRead {
     // SAFETY: the UI thread's calls run where the C++ shims read the same objects
     unsafe { WorldRead::begin() }
 }
 
 /// The unit `unit`'s view handed to `f` (`default` for 0).
-fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
+pub(crate) fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     let t = token();
     // SAFETY: the shims' contract: a live unit or NULL
     match unsafe { UnitView::of(&t, unit as u64) } {
@@ -834,7 +837,7 @@ pub(crate) fn player_civilization_locked() {
 use crate::app::game_options::EeAppOptionsFields;
 
 /// `gWorld.mGameOptions`' record (its base, at the object's start) over `f` (`default` without a world).
-fn with_options<R>(default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+pub(crate) fn with_options<R>(default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
     let t = token();
     match WorldView::global(&t) {
         // SAFETY: the world's options object, whose plain members are its first base
@@ -937,7 +940,7 @@ pub(crate) fn um_form_data_id(data: usize) -> u32 {
 // layout places; the form's record)
 
 /// `gWorld`'s view over `f` (`default` without a world).
-fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+pub(crate) fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> R {
     let t = token();
     WorldView::global(&t).map_or(default, |w| f(&w))
 }
