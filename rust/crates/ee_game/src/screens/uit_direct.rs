@@ -991,3 +991,10 @@ pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
         usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
     })
 }
+/// The player's `mSelectedGroup` (the cursor's, cursor_ffi.rs).
+pub(crate) fn cur_selected_group(player: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
+    let t = token();
+    // SAFETY: the local player, live
+    unsafe { PlayerView::of(&t, player as u64) }
+        .map_or(core::ptr::null_mut(), |p| p.selected_group_handle() as *mut core::ffi::c_void)
+}

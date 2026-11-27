@@ -11,7 +11,6 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_cur_local_player() -> *mut c_void;
-        pub fn ee_screenscpp_cur_selected_group(player: *mut c_void) -> *mut c_void;
         pub fn ee_screenscpp_cur_group_first(group: *mut c_void) -> *mut c_void;
     }
 }
@@ -45,7 +44,7 @@ pub unsafe extern "C" fn ee_screens_update_cursor_kind(form: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         let player = sys::ee_screenscpp_cur_local_player();
-        let group = sys::ee_screenscpp_cur_selected_group(player);
+        let group = crate::screens::uit_direct::cur_selected_group(player);
         let mut read = crate::screens::hud_direct::EeScreensCursorRead::new(
             form,
             player,
