@@ -557,6 +557,20 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_COLLISION_STATE => i64::from((*u.cx()).mCollisionState),
             EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => word(unit, l.unit_tile()) as i64,
+            // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
+            EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
+            EE_UNITS_CU_TURRET_ANGLES_ASSIGN => {
+                (*u.cx()).mTurretAngles = a as usize as *mut f32;
+                0
+            }
+            EE_UNITS_CU_ORBITALS_ASSIGN => {
+                (*u.cx()).mOrbitals = a as usize as *mut _;
+                0
+            }
+            EE_UNITS_CU_WHEELS_ASSIGN => {
+                (*u.cx()).mWheels = a as usize as *mut _;
+                0
+            }
             EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
             EE_UNITS_CU_HAS_GOAL_STATE => i64::from(!(*u.cx()).mGoalState.is_null()),
             EE_UNITS_CU_GOAL_KIND => i64::from(u.goal_kind()?),
@@ -1952,7 +1966,13 @@ pub(crate) unsafe fn cond_host_view(
     let o = U(b, l);
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
+        // units round 15: the behaviour's flags (an EEUnitBehavior: its record is its only base)
+        let behavior = || (*u.cx()).mBehavior as usize as *const ee_data::tables::EeDataUnitBehaviorFields;
         Some(match op {
+            EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
+            EE_UNITS_UAI_CAN_TARGET_ENEMIES => i64::from(flag!(behavior(), mCanTargetEnemies)),
+            EE_UNITS_UAI_CAN_FLEE => i64::from(flag!(behavior(), mCanFlee)),
+            EE_UNITS_UAI_CAN_PURSUE => i64::from(flag!(behavior(), mCanPursuePastInitialContactLOS)),
             EE_UNITS_COND_IN_REACH => {
                 let r = crate::units::u12a_small::game::ee_units_cu_tiny(
                     EE_UNITS_CU_T_DO_IS_IN_REACH,

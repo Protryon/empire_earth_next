@@ -7143,8 +7143,6 @@ constexpr static const int32_t EE_UNITS_PG_KILL_UNIT = 3;
 
 constexpr static const int32_t EE_UNITS_PG_REMOVE_GROUP = 4;
 
-constexpr static const int32_t EE_UNITS_PG_UNIT_ID = 5;
-
 constexpr static const int32_t EE_UNITS_PG_FIND_UNIT = 6;
 
 constexpr static const int32_t EE_UNITS_PG_SELECT = 7;

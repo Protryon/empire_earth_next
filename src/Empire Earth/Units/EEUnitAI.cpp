@@ -98,7 +98,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_COND_SUNK_TOP_Z: ioIo->f = sCondSunkBox.GetTopRightBack().GetZ(); return 0;
     // ---- uai_cond.rs's statements (the compound answers and AttackNearby)
     case EE_UNITS_UAI_GOAL_FORCED_MOVE: return static_cast<EEUGRust*>(CondGoal(inB))->GetIsForcedMove();
-    case EE_UNITS_UAI_RETURNS_TO_CONTACT: return theUnit->mBehavior->mReturnsToInitialContactLocation;
     case EE_UNITS_UAI_FIND_TARGET_NEAR: return EEObj(EEFindTargetNear(theUnit, (long)inC, (long)inD, ioIo->f));
     case EE_UNITS_UAI_FIND_NEARBY_TARGET: return EEObj(EEFindNearbyTarget(theUnit));
     case EE_UNITS_UAI_IS_LAND_BUILDING: return CondSimple(inB)->mUnitClass->IsLandBuilding();
@@ -107,9 +106,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_NEW_ATTACK: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewAttackUnit(theUnit, CondSimple(inB), false, false)));
     case EE_UNITS_UAI_SET_GOAL: theUnit->SetGoal(CondGoal(inB), inC != 0, 0); return 0;
     case EE_UNITS_UAI_NOTICE_FOREIGN: theUnit->mPlayer->NoticeForeignUnit(CondSimple(inB)); return 0;
-    case EE_UNITS_UAI_CAN_TARGET_ENEMIES: return theUnit->mBehavior->mCanTargetEnemies;
-    case EE_UNITS_UAI_CAN_FLEE: return theUnit->mBehavior->mCanFlee;
-    case EE_UNITS_UAI_CAN_PURSUE: return theUnit->mBehavior->mCanPursuePastInitialContactLOS;
     case EE_UNITS_UAI_FIND_DROP: return EEObj(EECombatFindDropLocation(theUnit, NULL, sCondPoint));
     case EE_UNITS_UAI_POINT: CondPoint(ioIo, sCondPoint); return 0;
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;

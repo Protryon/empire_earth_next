@@ -1478,8 +1478,17 @@ pub(crate) mod game {
 
     impl UbHost for Game {
         fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64 {
-            // SAFETY: the body runs inside the C++ function that handed over its live objects
-            unsafe { ee_units_ub_host(op, a, b, c, d, e, f) }
+            use crate::units::rec;
+            // SAFETY: the body runs inside the C++ function that handed over its live objects (the record members
+            // first: units round 15)
+            unsafe {
+                match op {
+                    EE_UNITS_UB_MAX_HIT_POINTS => (*rec::stats(a)).mMaxHitPoints as i64,
+                    EE_UNITS_UB_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
+                    EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
+                    _ => ee_units_ub_host(op, a, b, c, d, e, f),
+                }
+            }
         }
     }
 

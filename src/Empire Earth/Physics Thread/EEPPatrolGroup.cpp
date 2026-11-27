@@ -84,8 +84,6 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
     case EE_UNITS_PG_REMOVE_GROUP:
         theUnit->GetPlayer()->RemovePatrolGroup(PGGroup(inOther));
         return 0;
-    case EE_UNITS_PG_UNIT_ID:
-        return (uint64_t)(uint32_t)theUnit->mUnitID;
     case EE_UNITS_PG_FIND_UNIT:
         return PGObject(EEUnitCast<EEComplexUnit>(::gWorld.GetUnit((long)(int32_t)(uint32_t)inOther)));
     case EE_UNITS_PG_SELECT:
