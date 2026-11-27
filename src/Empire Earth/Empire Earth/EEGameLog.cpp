@@ -209,7 +209,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EmCurrentEpoch: return ((EETechTree*)p)->mCurrentEpoch;
     // the game log (game_log.rs)
     case O::EgIsHuman: return B_PL->IsHuman();
-    case O::EgComputer: return P64(B_PL->mComputerPlayer);
     case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
     case O::EgName: return P64(&B_PL->mName);
     case O::EgCivilizationName: B_TEXT((const char*)B_PL->mCivilization.GetName());

@@ -10,6 +10,7 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
@@ -293,7 +294,7 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
         if other == 0 {
             continue;
         }
-        let computer = hp(O::PlComputerPlayer, other, &[]);
+        let computer = pobj(other).mComputerPlayer as P;
         // SAFETY: as pid
         let observer = unsafe {
             (*super::rec::<ee_sim::world::player_fields::EeUnitsRtsPlayerFields>(O::PlRts, other)).mObserverMode

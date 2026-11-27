@@ -7,6 +7,7 @@
 //! its body as the C++ did; the research loop counts down with the C++'s `long`.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_char, c_long, c_ulong, c_void, CStr, CString};
 
 use ee_base::math::types::Ge3DPoint;
@@ -47,7 +48,7 @@ fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
 
 /// The units of a player's list, each one's next read after the body ran.
 fn each_unit(pl: P, mut body: impl FnMut(P)) {
-    let mut u = hp(O::PlFirstUnit, pl, &[]);
+    let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         body(u);
         u = hp(O::UnNext, u, &[]);

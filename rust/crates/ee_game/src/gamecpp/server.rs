@@ -6,6 +6,7 @@
 //!
 //! Network code: single-player games never run it; only a LAN game (the lead's gates) does.
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_sim::netmsg::session::*;
@@ -572,7 +573,7 @@ fn world(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_WORLD_IS_HUMAN => h(O::SsPlIsHuman, pl, &[]),
         // SAFETY (the three player records): the session's live player, on the thread that runs the session
         EE_NETMSG_SESS_WORLD_SLOT => i64::from(unsafe { (*player_fields::rts_of(pl as u64)).mSlot }),
-        EE_NETMSG_SESS_WORLD_HAS_HUMAN => h(O::SsPlHasHuman, pl, &[]),
+        EE_NETMSG_SESS_WORLD_HAS_HUMAN => (!pobj(pl).mHumanPlayer.is_null()) as i64,
         EE_NETMSG_SESS_WORLD_ID => h(O::SsPlId, pl, &[]),
         EE_NETMSG_SESS_WORLD_SET_SLOT => {
             // SAFETY: as above

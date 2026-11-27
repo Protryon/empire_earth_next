@@ -9,7 +9,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
 
 use super::message::*;
-use super::{h, rec, O, P};
+use super::{h, pobj, rec, O, P};
 use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 
@@ -34,7 +34,6 @@ fn unit_fact(which: i64) -> Option<O> {
 /// A player's fact (`EE_NETMSG_PLAYER_*`).
 fn player_fact(which: i64) -> Option<O> {
     Some(match which {
-        EE_NETMSG_PLAYER_FIRST_UNIT => O::C11NmPlayerFirstUnit,
         EE_NETMSG_PLAYER_TRADE_PRICE => O::C11NmPlayerTradePrice,
         _ => return None,
     })
@@ -124,6 +123,7 @@ fn player_record_fact(which: i64, pl: P, index: i64) -> Option<i64> {
         EE_NETMSG_PLAYER_SLOT => prts(pl).mSlot as i64,
         EE_NETMSG_PLAYER_CHAT_TYPE => psaved(pl).mChatType as i64,
         EE_NETMSG_PLAYER_ENEMY => psaved(pl).mEnemies[i] as i64,
+        EE_NETMSG_PLAYER_FIRST_UNIT => pobj(pl).mFirstUnit as i64,
         EE_NETMSG_PLAYER_SENDS_CHAT => psaved(pl).mSendChatMessage[i] as i64,
         EE_NETMSG_PLAYER_ID => prts(pl).mPlayerID as i64,
         EE_NETMSG_PLAYER_RESOURCE => psaved(pl).mResourceCaps[i] as i64,
@@ -176,7 +176,8 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_SENDER => h(O::C11NmSender, call, &[]),
         EE_NETMSG_OP_PLAYER => h(O::C11NmPlayer, call, &[]),
         EE_NETMSG_OP_CURRENT => h(O::C11NmCurrent, call, &[]),
-        EE_NETMSG_OP_GROUP => h(O::C11NmGroup, call, &[]),
+        // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)
+        EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
         EE_NETMSG_OP_SAVED_GROUP => h(O::C11NmSavedGroup, call, &[]),
         EE_NETMSG_OP_GROUP_COUNT => h(O::C11NmGroupCount, call, &[]),
         EE_NETMSG_OP_GROUP_UNIT => h(O::C11NmGroupUnit, call, &[]),

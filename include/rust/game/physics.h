@@ -148,7 +148,6 @@ enum class EePhysCpp : uint32_t {
   PlayerSavedGroupLast,
   CivBuilderBlink,
   PlayerGetSlot,
-  PlayerActiveGroup,
   PlayerRunningGroups,
   PlayerRunningGroup,
   PlayerAirTraffic,

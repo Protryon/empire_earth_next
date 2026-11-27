@@ -297,7 +297,7 @@ fn dump_players(o: &mut Out) {
             continue;
         }
         let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::h(gc::O::PlFirstUnit, p, &[]) as usize;
+        let mut u = gc::pobj(p).mFirstUnit as usize;
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
             u = gc::h(gc::O::UnNext, u, &[]) as usize;

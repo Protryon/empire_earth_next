@@ -10,6 +10,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void, CStr};
 
 use ee_base::error::checksum::{
@@ -223,7 +224,7 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
     r = if pl == 0 { PF_FAILED } else { h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)]) };
-    let cp = if pl != 0 { hp(O::PphComputerOf, pl, &[]) } else { 0 };
+    let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
@@ -339,7 +340,7 @@ pub extern "C" fn ee_gamecpp_pph_save(
         if r == PF_OK {
             r = h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)]);
         }
-        let cp = hp(O::PphComputerOf, pl, &[]);
+        let cp = pobj(pl).mComputerPlayer as P;
         if r == PF_OK && kind == 1 {
             // port: the computer player's engine (Load: from 0.251)
             r = file.write_u8(h(O::PphCpEngine, cp, &[]) as u8);
@@ -378,8 +379,8 @@ pub extern "C" fn ee_gamecpp_pph_save(
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: P) -> c_long {
-    let computer = hp(O::PphComputerOf, pl, &[]) != 0;
-    let human = h(O::PphHasHuman, pl, &[]) != 0;
+    let computer = pobj(pl).mComputerPlayer as P != 0;
+    let human = !pobj(pl).mHumanPlayer.is_null();
     h(O::PphVerifyPlayerType, 0, &[(computer || human) as i64]);
     if computer && human {
         return 3;
