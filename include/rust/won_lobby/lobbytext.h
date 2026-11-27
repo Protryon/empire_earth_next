@@ -8,11 +8,9 @@
 #include <stddef.h>
 #include "rust/won_gui/guistrobj.h"
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer, then `mColor`.
-constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 32;
-
-/// `offsetof(TextListItem, mColor)` (a C `long`).
-constexpr static const size_t EE_WON_TEXT_ITEM_COLOR_AT = 40;
+/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
+/// record, ee_won_gui records.rs).
+constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
 
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 constexpr static const size_t EE_WON_CHAT_PARSER_AT = 16;

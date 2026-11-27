@@ -192,35 +192,26 @@ pub extern "C" fn ee_won_leaf_imgbtn_register(at: usize) {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonLeafAt {
-    /// `TextListItem::mText` (a GUIString: its text's pointer)
+    /// `TextListItem::mText` (a GUIString: its text's pointer; the items' plain members are their records,
+    /// records.rs)
     pub text: usize,
-    /// `TextListItem::mColor` (a C `long`)
-    pub color: usize,
     /// `TextListItem::mFont`, `mImage` (SmartPtrs: one pointer each)
     pub font: usize,
     pub image: usize,
-    /// `MenuItem::mSubMenu` (a SmartPtr), `mDisabled` (a bool)
+    /// `MenuItem::mSubMenu` (a SmartPtr)
     pub sub_menu: usize,
-    pub disabled: usize,
-    /// `ListArea::mFont`, `mTextColor` (an int), `mSelColor` (an `EeWonSelColor`), `mRust`, `ScrollArea::mPane`
+    /// `ListArea::mFont`, `mSelColor` (an `EeWonSelColor`), `ScrollArea::mPane` (its text colour and Rust list
+    /// are its record, records.rs)
     pub list_font: usize,
-    pub list_text_color: usize,
     pub list_sel: usize,
-    pub list_rust: usize,
     pub list_pane: usize,
     /// `Font::mRust`
     pub font_rust: usize,
-    /// `ComponentListItem::mComponent` (a SmartPtr), `mIsSizable` (a bool)
+    /// `ComponentListItem::mComponent` (a SmartPtr)
     pub comp_item_component: usize,
-    pub comp_item_sizable: usize,
-    /// `Background::mImage`, `mComponent` (SmartPtrs), `mColor`, `mBorderColor` (ints), `mUseOffsets`,
-    /// `mStretchImage` (bools)
+    /// `Background::mImage`, `mComponent` (SmartPtrs; its plain members are its record, records.rs)
     pub bg_image: usize,
     pub bg_component: usize,
-    pub bg_color: usize,
-    pub bg_border_color: usize,
-    pub bg_use_offsets: usize,
-    pub bg_stretch: usize,
 }
 static LEAF_AT: std::sync::Mutex<Option<EeWonLeafAt>> = std::sync::Mutex::new(None);
 
@@ -386,7 +377,13 @@ impl EeWonLeaf {
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
         // SAFETY: as above
         let list = |c: crate::listobj::EeWonListCall| unsafe {
-            crate::listobj::ee_won_list_call(word(a, at.list_rust) as *const crate::listobj::EeWonList, c, 0, 0, 0)
+            crate::listobj::ee_won_list_call(
+                (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
+                c,
+                0,
+                0,
+                0,
+            )
         };
         let sel = || {
             // SAFETY: as above; `b` the record the op fills
@@ -412,14 +409,11 @@ impl EeWonLeaf {
                 }
                 0
             }
-            // SAFETY: as above
-            ItemColor => (unsafe { *(m(at.color) as *const std::ffi::c_long) }) as isize,
+            // SAFETY: as above: the item's record
+            ItemColor => (unsafe { (*crate::records::text_list_item(me)).mColor }) as isize,
             ItemTakeListColor => {
                 // SAFETY: as above (`GetTextColor()` answers `mTextColor`)
-                unsafe {
-                    *(m(at.color) as *mut std::ffi::c_long) =
-                        *((a as usize + at.list_text_color) as *const i32) as std::ffi::c_long
-                };
+                unsafe { (*crate::records::text_list_item(me)).mColor = (*crate::records::list_area(a)).mTextColor };
                 0
             }
             // SAFETY: as above
@@ -444,8 +438,8 @@ impl EeWonLeaf {
             ItemListFlag => isize::from(list(crate::listobj::EeWonListCall::ListFlags) & b != 0),
             ItemListPaintWidth => list(crate::listobj::EeWonListCall::PaintWidth) as i32 as isize,
             ItemListSel | MenuListSel => sel(),
-            // SAFETY: as above
-            MenuDisabled => isize::from(unsafe { *m(at.disabled) } != 0),
+            // SAFETY: as above: the menu item's record
+            MenuDisabled => isize::from(unsafe { (*crate::records::menu_item(me)).mDisabled }),
             // SAFETY: as above
             MenuHasSubMenu => isize::from(unsafe { word(me, at.sub_menu) } != 0),
             _ => {
@@ -499,10 +493,6 @@ impl EeWonLeaf {
         let me = self.me as isize;
         // SAFETY (the reads below): the game's live item or background `me` (the ops' contracts), each member at its
         // registered offset; the component and image its SmartPtrs hold are live
-        let flag = |off: usize| isize::from(unsafe { *((me as usize + off) as *const u8) } != 0);
-        // SAFETY: as above
-        let int = |off: usize| (unsafe { *((me as usize + off) as *const i32) }) as isize;
-        // SAFETY: as above
         let ptr = |off: usize| unsafe { word(me, off) };
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(ptr(at.bg_image)) };
@@ -537,12 +527,13 @@ impl EeWonLeaf {
                 kc(item_comp(), crate::compobj::EeWonCompCall::SetPos, a, b);
                 0
             }
-            CompItemSizable => flag(at.comp_item_sizable),
+            // SAFETY: as above: the item's record
+            CompItemSizable => isize::from(unsafe { (*crate::records::comp_list_item(me)).mIsSizable }),
             CompItemListPaintWidth => {
                 // SAFETY: the game's live list `a` and its Rust list at the registered offset
                 let w = unsafe {
                     crate::listobj::ee_won_list_call(
-                        word(a, at.list_rust) as *const crate::listobj::EeWonList,
+                        (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
                         crate::listobj::EeWonListCall::PaintWidth,
                         0,
                         0,
@@ -560,13 +551,17 @@ impl EeWonLeaf {
                 0
             }
             BgHasImage => isize::from(ptr(at.bg_image) != 0),
-            BgStretch => flag(at.bg_stretch),
-            BgUseOffsets => flag(at.bg_use_offsets),
+            // SAFETY: the game's live background `me` (the Bg ops' contract)
+            BgStretch => isize::from(unsafe { (*crate::records::background(me)).mStretchImage }),
+            // SAFETY: as above
+            BgUseOffsets => isize::from(unsafe { (*crate::records::background(me)).mUseOffsets }),
             BgHasComponent => isize::from(ptr(at.bg_component) != 0),
             BgImageWidth => image().map_or(0, |i| i.width() as u16 as isize),
             BgImageHeight => image().map_or(0, |i| i.height() as u16 as isize),
-            BgColor => int(at.bg_color),
-            BgBorderColor => int(at.bg_border_color),
+            // SAFETY: as above
+            BgColor => (unsafe { (*crate::records::background(me)).mColor }) as isize,
+            // SAFETY: as above
+            BgBorderColor => (unsafe { (*crate::records::background(me)).mBorderColor }) as isize,
             BgCompSetSize => {
                 kc(ptr(at.bg_component), crate::compobj::EeWonCompCall::SetSize, a, b);
                 0

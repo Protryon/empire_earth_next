@@ -11,6 +11,28 @@
 /// count).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
 
+/// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
+constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
+
+/// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
+constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
+
+/// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 32;
+
+/// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
+
+/// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
+/// ListItem's).
+constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
+
+/// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_LIST_AREA_AT = 120;
+
+/// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_TEXT_AREA_AT = 120;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -18,6 +40,55 @@ struct EeWonListItemRec {
   int32_t mTop;
   int32_t mWidth;
   int32_t mHeight;
+};
+
+/// Background's plain members (`class Background : public EeWonBackgroundRec`; the SmartPtrs `mImage` and
+/// `mComponent` stay the class's).
+struct EeWonBackgroundRec {
+  int32_t mColor;
+  int32_t mBorderColor;
+  bool mUseOffsets;
+  bool mStretchImage;
+  bool mWantGrabBG;
+};
+
+/// InputBox's plain members (`class InputBox : public Component, public EeWonInputBoxRec`; its strings, SmartPtrs,
+/// filter, selection colour and backgrounds stay the class's). `mTextColor` was an `unsigned long` (32 bits on
+/// Windows).
+struct EeWonInputBoxRec {
+  bool mUseDisabledColors;
+  uint32_t mTextColor;
+  int32_t mDisabledTextColor;
+};
+
+/// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
+/// C `long` (32 bits on Windows).
+struct EeWonTextListItemRec {
+  int32_t mColor;
+};
+
+/// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
+struct EeWonMenuItemRec {
+  int32_t mMenuId;
+  bool mDisabled;
+};
+
+/// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
+struct EeWonCompListItemRec {
+  bool mIsSizable;
+};
+
+/// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
+/// Rust list (an `EeWonList*`, untyped here so the record's header needs no FFI header; ListArea's forwards cast it).
+struct EeWonListAreaRec {
+  int32_t mTextColor;
+  void *mRust;
+};
+
+/// TextArea's plain colours (`class TextArea : public ScrollArea, public EeWonTextAreaRec`).
+struct EeWonTextAreaRec {
+  int32_t mTextColor;
+  int32_t mLinkColor;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

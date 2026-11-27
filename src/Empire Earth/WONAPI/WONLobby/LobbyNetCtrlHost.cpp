@@ -119,7 +119,7 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT && offsetof(TextListItem, mColor) == EE_WON_TEXT_ITEM_COLOR_AT &&
+static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&
               offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
 #pragma clang diagnostic pop
 static std::string sEELobbyBytes;

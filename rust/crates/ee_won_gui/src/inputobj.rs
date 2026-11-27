@@ -895,14 +895,12 @@ pub struct EeWonInputAt {
     /// `mText`, `mRealText` (GUIStrings: their text's pointer)
     pub text: usize,
     pub real_text: usize,
-    /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mUseDisabledColors` (a bool), `mFont` (a SmartPtr)
+    /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mFont` (a SmartPtr); the plain members are the
+    /// box's record (records.rs)
     pub icon: usize,
     pub filter: usize,
-    pub use_disabled_colors: usize,
     pub font: usize,
-    /// `mTextColor` (a C `unsigned long`), `mDisabledTextColor` (an int), `mSelColor` (an `EeWonSelColor`)
-    pub text_color: usize,
-    pub disabled_text_color: usize,
+    /// `mSelColor` (an `EeWonSelColor`)
     pub sel_color: usize,
     /// `Font::mRust`
     pub font_rust: usize,
@@ -953,6 +951,8 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     let shown = || unsafe { &*((word(at.text) as usize + EE_WON_GSTR_DATA_AT) as *const EeWonGuiStrBuf) };
     // SAFETY: as above: the icon a live image handle or NULL
     let icon = || unsafe { crate::imgobj::image_of(word(at.icon)) };
+    // SAFETY: as above: the box's record (no reference outlives its statement)
+    let rec = || unsafe { &mut *crate::records::input_box(me) };
     Some(match op {
         // SAFETY: as above
         Op::FontHeight => (unsafe { ee_won_plat_font_metric(font(), 0) }) as isize,
@@ -1003,12 +1003,10 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
         Op::InputHasIcon => isize::from(word(at.icon) != 0),
         Op::InputDisabled => isize::from(crate::compmem::is_disabled(me)),
         Op::InputHasFocus => isize::from(crate::compmem::has_focus(me)),
-        // SAFETY: as above
-        Op::InputUseDisabledColors => isize::from(unsafe { *m(at.use_disabled_colors) } != 0),
-        // SAFETY: as above (`(int)mTextColor`)
-        Op::InputTextColor => (unsafe { *(m(at.text_color) as *const std::ffi::c_ulong) }) as i32 as isize,
-        // SAFETY: as above
-        Op::InputDisabledTextColor => (unsafe { *(m(at.disabled_text_color) as *const i32) }) as isize,
+        Op::InputUseDisabledColors => isize::from(rec().mUseDisabledColors),
+        // `(int)mTextColor`
+        Op::InputTextColor => rec().mTextColor as i32 as isize,
+        Op::InputDisabledTextColor => rec().mDisabledTextColor as isize,
         Op::InputSelColor => {
             // SAFETY: as above; `a` the record the op fills
             unsafe {
@@ -1018,18 +1016,15 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
         }
         // the constructor's statements (guictor.rs)
         Op::CtorTextColor => {
-            // SAFETY: as above
-            unsafe { *(m(at.text_color) as *mut std::ffi::c_ulong) = 0x8000000e };
+            rec().mTextColor = 0x8000000e;
             0
         }
         Op::CtorDisabledTextColor => {
-            // SAFETY: as above
-            unsafe { *(m(at.disabled_text_color) as *mut i32) = 0x80000006u32 as i32 };
+            rec().mDisabledTextColor = 0x80000006u32 as i32;
             0
         }
         Op::CtorUseDisabledColors => {
-            // SAFETY: as above
-            unsafe { *m(at.use_disabled_colors) = 1 };
+            rec().mUseDisabledColors = true;
             0
         }
         Op::CtorNoFilter => {

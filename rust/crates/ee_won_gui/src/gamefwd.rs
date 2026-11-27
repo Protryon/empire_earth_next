@@ -17,14 +17,13 @@ use crate::registry::{get, EeWonGuiKind as Kind};
 #[derive(Clone, Copy, Debug)]
 pub struct EeWonAreaAt {
     pub list_sort_func: usize,
+    /// `TextArea::mFont`, `mLinkFont`, `mSelColor` (its colours are its record, records.rs)
     pub text_font: usize,
     pub text_link_font: usize,
-    pub text_text_color: usize,
-    pub text_link_color: usize,
     pub text_sel: usize,
     pub pane_viewport: usize,
-    /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is leafpaint.rs's
-    /// `bg_color` in them), `TabCtrl::mContainerLayout` (a SmartPtr)
+    /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is
+    /// their record's `mColor`, records.rs), `TabCtrl::mContainerLayout` (a SmartPtr)
     pub label_background: usize,
     pub input_disabled_background: usize,
     pub tab_container_layout: usize,
@@ -89,14 +88,13 @@ pub(crate) fn area_op(
     match (which, op) {
         // `mBackground.SetColor(-1)`, `mDisabledBackground.SetColor(0x80000001)`: the Background's colour
         (W::Label, Op::CtorBackgroundNone) | (W::Input, Op::CtorDisabledBackground) => {
-            let leaf = crate::leafpaint::leaf_at()?;
             let (bg, color) = if which == W::Label {
                 (member(me, |at| at.label_background)?, -1)
             } else {
                 (member(me, |at| at.input_disabled_background)?, 0x80000001u32 as i32)
             };
-            // SAFETY: the game's live widget's Background member, its colour at leafpaint.rs's offset
-            unsafe { *((bg + leaf.bg_color) as *mut i32) = color };
+            // SAFETY: the game's live widget's Background member and its record
+            unsafe { (*crate::records::background(bg as isize)).mColor = color };
             return Some(0);
         }
         (W::Input, Op::CtorFontNamed) => return crate::inputobj::game_set_font(me, named_font("InputBox")?),
@@ -124,12 +122,13 @@ pub(crate) fn area_op(
     }
     let at = (*AREA_AT.lock().ok()?)?;
     let m = |off: usize| (me as usize + off) as *mut isize;
-    // SAFETY (the writes below): the game's live area `me` (the host's), each member at its registered offset
-    let int = |off: usize, v: u32| unsafe { *(m(off) as *mut i32) = v as i32 };
+    // SAFETY (the writes below): the game's live area `me` (the host's), each member at its registered offset, its
+    // colours its record (no reference outlives its statement)
+    let rec = || unsafe { &mut *crate::records::text_area(me) };
     if text {
         match op {
-            Op::CtorTextColor => int(at.text_text_color, 0x8000000e),
-            Op::CtorLinkColor => int(at.text_link_color, 0x0000ff),
+            Op::CtorTextColor => rec().mTextColor = 0x8000000eu32 as i32,
+            Op::CtorLinkColor => rec().mLinkColor = 0x0000ff,
             // SAFETY: as above
             Op::CtorFontNamed => unsafe { set_font(m(at.text_font), named_font("TextArea")?) },
             // SAFETY: as above
@@ -169,7 +168,7 @@ pub(crate) fn area_op(
                 // SAFETY: the new text, no one else's
                 let mut g = unsafe { GText::adopt(p) };
                 // SAFETY: as above (the colour an int, the font a SmartPtr's raw pointer)
-                let (color, font) = unsafe { (*(m(at.text_text_color) as *const i32), *m(at.text_font)) };
+                let (color, font) = (rec().mTextColor, unsafe { *m(at.text_font) });
                 // SAFETY: the game's live area and its game host; the text lives for the call
                 unsafe {
                     crate::guictor::ee_won_gui_add_segment(
@@ -193,8 +192,10 @@ pub(crate) fn area_op(
     }
     let leaf = crate::leafpaint::leaf_at()?;
     match op {
-        Op::CtorTextColor => int(leaf.list_text_color, 0x8000000e),
-        Op::CtorMenuTextColor => int(leaf.list_text_color, 0x8000000c),
+        // SAFETY: as above: the list's record
+        Op::CtorTextColor => unsafe { (*crate::records::list_area(me)).mTextColor = 0x8000000eu32 as i32 },
+        // SAFETY: as above
+        Op::CtorMenuTextColor => unsafe { (*crate::records::list_area(me)).mTextColor = 0x8000000cu32 as i32 },
         // SAFETY: as above
         Op::CtorFontNamed => unsafe { set_font(m(leaf.list_font), named_font("ListArea")?) },
         // SAFETY: as above
@@ -323,11 +324,8 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
             // SAFETY: the game's live menu item `a` (the op's contract), its SmartPtr member
             unsafe { *((a as usize + leaf.sub_menu) as *const isize) }
         }
-        Op::MenuItemDisabled => {
-            let leaf = crate::leafpaint::leaf_at()?;
-            // SAFETY: as above, its bool member
-            isize::from(unsafe { *((a as usize + leaf.disabled) as *const u8) } != 0)
-        }
+        // SAFETY: as above, its record
+        Op::MenuItemDisabled => isize::from(unsafe { (*crate::records::menu_item(a)).mDisabled }),
         // a multi-column row's cells (MultiListItem's GetItem and SetItem: the row's calls with no list)
         Op::RowCell => {
             // SAFETY: as above

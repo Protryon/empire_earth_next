@@ -103,7 +103,7 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
 namespace WONAPI {
 // Creates an empty text area with word wrap and selection on, the named TextArea/TextAreaLink fonts
 // (the Rust area holds the flags, limits, indent and alignment; the statements are guictor.rs's)
-TextArea::TextArea()
+TextArea::TextArea() : EeWonTextAreaRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_text_new(this, ee_won_gui_text_game), this,
                          ee_won_gui_text_game, EeWonGuiCtor::TextArea, 0);
@@ -162,15 +162,16 @@ bool InputBox::NumericFilter(InputBox *theInputBox, GUIString &theStr)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mRealText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mUseDisabledColors),
-                                      offsetof(InputBox, mFont), offsetof(InputBox, mTextColor),
-                                      offsetof(InputBox, mDisabledTextColor), offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
+                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mFont),
+                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
+// InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
+static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");
 #pragma clang diagnostic pop
 static_assert(sizeof(SmartPtr<Font>) == sizeof(void*) && sizeof(SelectionColor) == sizeof(EeWonSelColor), "inputobj.rs EeWonInputAt");
 [[maybe_unused]] static const bool sInputAt = (ee_won_input_members_register(&kInputAt), true);
 // Creates an empty input box with the InputBox font, system colours and the I-beam cursor (the Rust box holds the
 // rest: the 500 ms blink, the 100-entry input history, the padding)
-InputBox::InputBox()
+InputBox::InputBox() : EeWonInputBoxRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_input_new(this, ee_won_gui_input_game), this,
                          ee_won_gui_input_game, EeWonGuiCtor::InputBox, 0);
@@ -391,7 +392,7 @@ int ListItem::Compare(const ListItem* other,ListArea*) const { return this<other
 
 // Creates an empty, unsorted list box with the ListArea font, 2-pixel padding and focus (the Rust list holds the
 // default flags: highlighted icons, full-row select, partial lines shown)
-ListArea::ListArea()
+ListArea::ListArea() : EeWonListAreaRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_list_new(this, ee_won_gui_list_game), this,
                          ee_won_gui_list_game, EeWonGuiCtor::ListArea, 0);
@@ -400,7 +401,7 @@ ListArea::ListArea()
 ListArea::~ListArea()
 {
     ee_won_gui_list_game(this, Op::TipEnd, 0, 0, 0, 0);
-    ee_won_list_free(this->mRust);
+    ee_won_list_free(this->RustList());
 }
 
 // Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
@@ -437,7 +438,7 @@ namespace WONAPI {
 // border, no dynamic column, no width cap and auto grow off; the original reserved room for 11000 items)
 MultiListArea::MultiListArea(int columns)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns);
 }
 // Destroys the list: the Rust list gives its columns' viewports back (the ListArea base then its rows)
@@ -489,7 +490,7 @@ TreeItem::~TreeItem() { ee_won_tnode_free(this->mNode); }
 // Creates an empty tree with an open root row, list flags 0x30 off and 0x200 on, and tree flags 3 (the Rust tree)
 TreeArea::TreeArea()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0);
 }
 // Destroys the tree: the Rust tree gives its root back (and so every row's)
@@ -503,7 +504,7 @@ namespace WONAPI {
 // no submenu, the timer at 0 and mouse mode)
 PopupMenu::PopupMenu()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->mRust), this,
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this,
                          ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
 }
 // Destroys the menu: the Rust menu gives the submenu's item and the submenu back
@@ -567,8 +568,10 @@ static const EeWonSegAt kSegAt = {offsetof(TextSegment, mText), offsetof(TextSeg
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonAreaAt kAreaAt = {offsetof(ListArea, mSortFunc), offsetof(TextArea, mFont), offsetof(TextArea, mLinkFont),
-    offsetof(TextArea, mTextColor), offsetof(TextArea, mLinkColor), offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
+    offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
     offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout)};
+// TextArea's record EeWonTextAreaRec (records.rs), read and set in place in the game
+static_assert(offsetof(TextArea, mTextColor) == EE_WON_TEXT_AREA_AT, "records.rs's EeWonTextAreaRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sAreaAt = (ee_won_area_members_register(&kAreaAt), true);
 

@@ -76,14 +76,12 @@ struct EeWonInputAt {
   /// `mText`, `mRealText` (GUIStrings: their text's pointer)
   size_t text;
   size_t real_text;
-  /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mUseDisabledColors` (a bool), `mFont` (a SmartPtr)
+  /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mFont` (a SmartPtr); the plain members are the
+  /// box's record (records.rs)
   size_t icon;
   size_t filter;
-  size_t use_disabled_colors;
   size_t font;
-  /// `mTextColor` (a C `unsigned long`), `mDisabledTextColor` (an int), `mSelColor` (an `EeWonSelColor`)
-  size_t text_color;
-  size_t disabled_text_color;
+  /// `mSelColor` (an `EeWonSelColor`)
   size_t sel_color;
   /// `Font::mRust`
   size_t font_rust;

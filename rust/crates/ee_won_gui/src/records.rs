@@ -25,3 +25,123 @@ pub struct EeWonListItemRec {
 pub fn list_item(item: isize) -> *mut EeWonListItemRec {
     (item as usize).wrapping_add(EE_WON_LIST_ITEM_AT) as *mut EeWonListItemRec
 }
+
+/// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
+pub const EE_WON_BACKGROUND_AT: usize = 0;
+
+/// Background's plain members (`class Background : public EeWonBackgroundRec`; the SmartPtrs `mImage` and
+/// `mComponent` stay the class's).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonBackgroundRec {
+    pub mColor: i32,
+    pub mBorderColor: i32,
+    pub mUseOffsets: bool,
+    pub mStretchImage: bool,
+    pub mWantGrabBG: bool,
+}
+
+/// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
+pub const EE_WON_INPUT_BOX_AT: usize = 72;
+
+/// InputBox's plain members (`class InputBox : public Component, public EeWonInputBoxRec`; its strings, SmartPtrs,
+/// filter, selection colour and backgrounds stay the class's). `mTextColor` was an `unsigned long` (32 bits on
+/// Windows).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonInputBoxRec {
+    pub mUseDisabledColors: bool,
+    pub mTextColor: u32,
+    pub mDisabledTextColor: i32,
+}
+
+/// The record of the game's input box `me` (an `InputBox*`).
+pub fn input_box(me: isize) -> *mut EeWonInputBoxRec {
+    (me as usize).wrapping_add(EE_WON_INPUT_BOX_AT) as *mut EeWonInputBoxRec
+}
+
+/// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+pub const EE_WON_TEXT_LIST_ITEM_AT: usize = 32;
+
+/// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
+/// C `long` (32 bits on Windows).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonTextListItemRec {
+    pub mColor: i32,
+}
+
+/// The record of the game's text list item `item` (a `TextListItem*`).
+pub fn text_list_item(item: isize) -> *mut EeWonTextListItemRec {
+    (item as usize).wrapping_add(EE_WON_TEXT_LIST_ITEM_AT) as *mut EeWonTextListItemRec
+}
+
+/// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+pub const EE_WON_MENU_ITEM_AT: usize = 64;
+
+/// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonMenuItemRec {
+    pub mMenuId: i32,
+    pub mDisabled: bool,
+}
+
+/// The record of the game's menu item `item` (a `MenuItem*`).
+pub fn menu_item(item: isize) -> *mut EeWonMenuItemRec {
+    (item as usize).wrapping_add(EE_WON_MENU_ITEM_AT) as *mut EeWonMenuItemRec
+}
+
+/// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
+/// ListItem's).
+pub const EE_WON_COMP_LIST_ITEM_AT: usize = 32;
+
+/// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonCompListItemRec {
+    pub mIsSizable: bool,
+}
+
+/// The record of the game's component list item `item` (a `ComponentListItem*`).
+pub fn comp_list_item(item: isize) -> *mut EeWonCompListItemRec {
+    (item as usize).wrapping_add(EE_WON_COMP_LIST_ITEM_AT) as *mut EeWonCompListItemRec
+}
+
+/// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
+pub const EE_WON_LIST_AREA_AT: usize = 120;
+
+/// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
+/// Rust list (an `EeWonList*`, untyped here so the record's header needs no FFI header; ListArea's forwards cast it).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeWonListAreaRec {
+    pub mTextColor: i32,
+    pub mRust: *mut std::ffi::c_void,
+}
+
+/// The record of the game's list `list` (a `ListArea*`).
+pub fn list_area(list: isize) -> *mut EeWonListAreaRec {
+    (list as usize).wrapping_add(EE_WON_LIST_AREA_AT) as *mut EeWonListAreaRec
+}
+
+/// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
+pub const EE_WON_TEXT_AREA_AT: usize = 120;
+
+/// TextArea's plain colours (`class TextArea : public ScrollArea, public EeWonTextAreaRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonTextAreaRec {
+    pub mTextColor: i32,
+    pub mLinkColor: i32,
+}
+
+/// The record of the game's text area `area` (a `TextArea*`).
+pub fn text_area(area: isize) -> *mut EeWonTextAreaRec {
+    (area as usize).wrapping_add(EE_WON_TEXT_AREA_AT) as *mut EeWonTextAreaRec
+}
+
+/// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
+pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
+    (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec
+}

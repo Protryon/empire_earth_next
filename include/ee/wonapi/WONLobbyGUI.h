@@ -605,7 +605,8 @@ struct SelectionColor : EeWonSelColor {
 // Constructor 0x2f7fd0 and destructor 0x2f8270 are out of line.
 // InputBox (R6 WON round 22): its text, selection, scroll, cursor, padding, history and paint are the Rust
 // InputBox (rust/crates/ee_won_gui/src/inputobj.rs); this is the type the lobby holds and what its configs set.
-class InputBox : public Component {
+// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs).
+class InputBox : public Component, public EeWonInputBoxRec {
 public:
     void SetFont(Font* f) { this->mFont=f; }
     typedef bool (*InputFilter)(InputBox*,GUIString&);
@@ -643,10 +644,7 @@ public:
     GUIString mRealText; // GetText(): the Rust box's copy
     SmartPtr<Image> mIcon;
     InputFilter mInputFilter;
-    bool mUseDisabledColors;
     SmartPtr<Font> mFont;
-    unsigned long mTextColor;
-    int mDisabledTextColor;
     SelectionColor mSelColor;
     Background mBackground;
     Background mDisabledBackground;
@@ -1621,18 +1619,18 @@ inline SmartPtr<RawImage> ImageTransparent(RawImage* i,DWORD c) { return i==NULL
 inline SmartPtr<NativeImage> MultiImageDecoder::Decode(DisplayContext* c,const char* p) { return WONImageAdopt<NativeImage>(this->Run(EeWonImgDecoderRun::Decode,c,p)); }
 inline SmartPtr<RawImage> MultiImageDecoder::DecodeRaw(const char* p) { return WONImageAdopt<RawImage>(this->Run(EeWonImgDecoderRun::DecodeRaw,NULL,p)); }
 
-class TextListItem : public ListItem {
+// TextListItem's mColor (a long, now 32 bits everywhere) is the record EeWonTextListItemRec (records.rs)
+class TextListItem : public ListItem, public EeWonTextListItemRec {
 public:
-    TextListItem() : mColor(-1) {}
-    TextListItem(const GUIString& text) : mText(text),mColor(-1) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
-    TextListItem(const GUIString& inText, Image* inImage) : mText(inText), mColor(-1), mImage(inImage) {}
-    TextListItem(const GUIString& inText, Font* inFont) : mText(inText), mColor(-1), mFont(inFont) {}
+    TextListItem() : EeWonTextListItemRec{-1} {}
+    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
+    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) {}
+    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) {}
     virtual ~TextListItem() {}              // explicit inline destructor
     virtual void Paint(Graphics&, ListArea*);
     virtual void CalcDimensions(ListArea*);
     virtual int Compare(const ListItem*, ListArea*) const;
     GUIString mText;                        // +18
-    long mColor;                            // +1c
     SmartPtr<Font> mFont;                   // +20
     SmartPtr<Image> mImage;                 // +24
 };
@@ -1667,24 +1665,24 @@ inline ComponentEvent* ComboSelChangedEvent(Component* c, TextListItem* i, bool 
 // MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
 // Constructor and implicit destructor out of line.
 class PopupMenu;
-class MenuItem : public TextListItem {
+// MenuItem's mMenuId and mDisabled are the record EeWonMenuItemRec (records.rs)
+class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
     MenuItem(const GUIString&,ComponentListener*);
     virtual void Paint(Graphics&,ListArea*);     // 0x2fcf10, vtable +0x04
     virtual void CalcDimensions(ListArea*); // 0x2fcee0, vtable +0x08
     SmartPtr<PopupMenu> mSubMenu;            // +28
-    int mMenuId;                            // +2c
-    bool mDisabled; // at +0x30 (written at 0x2fcda4, read at 0x2fd018); +0x31..0x33 padding
     SmartPtr<ComponentListener> mListener; // at +0x34
 };
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
-class ComponentListItem : public ListItem {
+// ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
+class ComponentListItem : public ListItem, public EeWonCompListItemRec {
 protected:
     virtual ~ComponentListItem(); // explicit destructor, at 0x006fdaa0
 public:
     ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
-        :mComponent(component),mIsSizable(sizable) { this->mSelectable=selectable; }
+        :EeWonCompListItemRec{sizable},mComponent(component) { this->mSelectable=selectable; }
     virtual void Paint(Graphics&,ListArea*);     // at 0x006fa510
     virtual void CalcDimensions(ListArea*); // at 0x006fa480
     virtual void SetViewport(ListArea*,Container*); // at 0x006fa4a0
@@ -1697,7 +1695,6 @@ public:
     virtual void MouseDown(ListArea*,int,int,int); // at 0x006fda20
     virtual void MouseUp(ListArea*,int,int,int);   // at 0x006fda50
     SmartPtr<Component> mComponent; //18
-    bool mIsSizable; //1c, natural1d..1f padding
 };
 
 // ScrollArea (R6 WON round 25): its offsets, content, padding, view, scroller (borrowed) and scroll amounts are the
@@ -1765,7 +1762,8 @@ private:
 // items and selection walk are the Rust ListArea (rust/crates/ee_won_gui/src/listobj.rs); this is the type the lobby
 // holds and the base of MultiListArea, TreeArea and PopupMenu, with what the configs and paints read (the font, the
 // colours, the selection colours, the sort function, the item tool tip). The items stay C++ data.
-class ListArea : public ScrollArea {
+// ListArea's mTextColor and mRust (the Rust list, untyped) are the record EeWonListAreaRec (records.rs)
+class ListArea : public ScrollArea, public EeWonListAreaRec {
 public:
     ListArea(); // at 0x006fa570 in the original
     virtual ~ListArea();
@@ -1826,12 +1824,11 @@ public:
     ListSortType GetSortType() const { return static_cast<ListSortType>(const_cast<ListArea*>(this)->Call(EeWonListCall::SortType)); }
     SmartPtr<ListAreaToolTip> mItemToolTip; // made on the first item tip
     SmartPtr<Font> mFont;
-    int mTextColor;
     SelectionColor mSelColor;
     SortFunc mSortFunc;
-    EeWonList* mRust;
+    EeWonList* RustList() const { return static_cast<EeWonList*>(this->mRust); }
 private:
-    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->mRust,c,a,b,cc); }
+    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->RustList(),c,a,b,cc); }
 };
 
 

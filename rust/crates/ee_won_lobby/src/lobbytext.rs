@@ -24,10 +24,9 @@ use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_gui::soundobj::EeWonSoundCall as SC;
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer, then `mColor`.
-pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 32;
-/// `offsetof(TextListItem, mColor)` (a C `long`).
-pub const EE_WON_TEXT_ITEM_COLOR_AT: usize = 40;
+/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
+/// record, ee_won_gui records.rs).
+pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 
@@ -473,12 +472,10 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::TextItemIs => isize::from(read(GRead::Compare, unsafe { *item_text(a) } as isize, b, 0, 0) == 0),
         // SAFETY: a live text row's colour
         // SAFETY: a live text row's colour
-        Op::ItemGetColor => {
-            (unsafe { *((a as usize + EE_WON_TEXT_ITEM_COLOR_AT) as *const std::ffi::c_long) }) as isize
-        }
+        Op::ItemGetColor => (unsafe { (*ee_won_gui::records::text_list_item(a)).mColor }) as isize,
         Op::ItemSetColor => {
             // SAFETY: as above
-            unsafe { *((a as usize + EE_WON_TEXT_ITEM_COLOR_AT) as *mut std::ffi::c_long) = b as std::ffi::c_long };
+            unsafe { (*ee_won_gui::records::text_list_item(a)).mColor = b as i32 };
             0
         }
         Op::ItemGetHeight => item_rec(a).mHeight as isize,
@@ -602,6 +599,8 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Op
     match op {
         P::EventItem => Some(ev(a)?.item),
         P::EventButton => Some(ev(a)?.button as isize),
+        // SAFETY: the game's live menu item `a` (the event's), its record (ee_won_gui records.rs)
+        P::ItemMenuId => Some(unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId } as isize),
         _ => None,
     }
 }
