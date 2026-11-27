@@ -467,8 +467,6 @@ public:
     // a valid address not yet in the list appended; whether it was
     bool AddAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 0, inAddress.GetValue()); } //2ac4b0
     void Clear() { ee_won_ctx_clear(this->mList); } //2ac390: the one-time shuffle re-enabled
-    // a server that failed to the end of the list
-    void NotifyFailed(const IPAddr& inAddress) { ee_won_ctx_ip(this->mList, 1, inAddress.GetValue()); } //2ac980
     // the directory's services' addresses (only those of the name when one is given)
     bool AddAddressesFromDir(const DirList& inDir, const wchar_t* inNameFilter=NULL) //2acab0/332
     { return ee_won_ctx_add_from_dir(this->mList, inDir.get(), inNameFilter, WideLength(inNameFilter), sizeof(wchar_t)); }

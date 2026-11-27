@@ -472,7 +472,12 @@ impl EeWonEeXferSend {
         Some((op.socket_object()?, self.timing.get()?))
     }
     /// A step run as the body of `op`.
-    fn on_op(&self, op: &ee_won_net::sockop::EeWonSocketOp, timing: ee_won_net::ops::OpTiming, step: fn(&Self) -> i64) -> i64 {
+    fn on_op(
+        &self,
+        op: &ee_won_net::sockop::EeWonSocketOp,
+        timing: ee_won_net::ops::OpTiming,
+        step: fn(&Self) -> i64,
+    ) -> i64 {
         self.net.set(op);
         self.timing.set(Some(timing));
         let r = step(self);

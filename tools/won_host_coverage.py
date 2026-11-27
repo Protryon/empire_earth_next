@@ -146,6 +146,8 @@ CHECKS = [
          rust=[(RS / "ee_won_lobby" / "src" / "netlogicops.rs", "logic_op"),
                # the one-call cases answered in Rust (R6 WON round 39)
                (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "prv_op"),
+               # the dir servers' failure note (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "game_only_op"),
                # the ping logic's completions, runs, receive and tracker (R6 WON lobby and network round 40)
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "logic_op")],
          # R6 WON round 40: a ping op's body answers these itself in the game (logics.rs run_hook, elapsed); the

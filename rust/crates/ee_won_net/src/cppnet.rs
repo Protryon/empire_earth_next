@@ -262,7 +262,9 @@ pub fn new_dns_test(host: &[u8]) -> *mut c_void {
 /// `RustServerOp::NewHttpDocument(product, type)` (httpdoc.rs: the library's default file directory), held.
 pub fn new_http_document(doc_type: i32, product: &[u8]) -> *mut c_void {
     // SAFETY: the bytes; no directory
-    held_host_op(unsafe { crate::httpdoc::ee_won_httpdoc_new(doc_type, product.as_ptr(), product.len(), null_mut(), 0) })
+    held_host_op(unsafe {
+        crate::httpdoc::ee_won_httpdoc_new(doc_type, product.as_ptr(), product.len(), null_mut(), 0)
+    })
 }
 /// `RustServerOp::NewHttpGet(url)` (httpget.rs: the web proxy file read), held.
 pub fn new_http_get_url(url: &[u8]) -> *mut c_void {
