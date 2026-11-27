@@ -3,6 +3,7 @@
 //! shared control ops (below 100) are `ee_screenscpp_sepl` (`Scenario Editor/EESERBUnitTypes.cpp`), a control by id
 //! the map tab's `ee_screenscpp_semp` (500..), the mouse and the highlight the elevation tab's `ee_screenscpp_seel`
 //! (900..), the tab's own ops (1000..) and its statements `ee_screenscpp_setnx` (`Scenario Editor/EEUIFSETerrain.cpp`).
+#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
 
