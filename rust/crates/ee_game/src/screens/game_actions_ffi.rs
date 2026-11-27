@@ -67,6 +67,25 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use ee_sim::world_field;
     use std::ffi::{c_long, c_ulong};
 
+    // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
+    match key {
+        EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::gamecpp::records::g_mouse_rts().mIsFrozen as i64),
+        EE_SCREENS_GAH_N_OPT_MULTI => {
+            crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
+            return Some(0);
+        }
+        EE_SCREENS_GAH_N_OPT_NO_CHEATS => {
+            crate::gamecpp::records::lobby_options().mCheatCodes = false;
+            return Some(0);
+        }
+        EE_SCREENS_GAH_E_NO_OWED => {
+            let physics = crate::gamecpp::records::g_physics_rts();
+            // SAFETY: the live physics' record; the member is volatile (the timer thread writes it)
+            unsafe { std::ptr::write_volatile(std::ptr::addr_of_mut!(physics.mTicksOwed), 0) };
+            return Some(0);
+        }
+        _ => {}
+    }
     let l = layout::get()?;
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = unsafe { WorldRead::begin() };

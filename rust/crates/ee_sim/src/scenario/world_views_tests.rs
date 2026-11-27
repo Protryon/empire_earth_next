@@ -207,3 +207,27 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     );
     assert_eq!(rd(EE_SCENARIO_READ_RANDOM, 0, 9), None);
 }
+
+#[test]
+fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answered() {
+    let mut f = fixture();
+    let soldier = addr(&*f.soldier) as i64;
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(0));
+    f.soldier.complex.mIsLocked = true;
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_PART_LOCKED, [soldier, 0, 0, 0, 0, 0]), Some(1));
+    let graphic = ee_data::tables::EeDataGraphicEffectFields { mKind: -7, ..Default::default() };
+    let g = &graphic as *const ee_data::tables::EeDataGraphicEffectFields as i64;
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WX_GFX_KIND, [g, 0, 0, 0, 0, 0]), Some(-7), "mKind sign-extended");
+}
+
+#[test]
+fn the_capture_reads_a_goal_s_kind_from_its_head() {
+    let f = fixture();
+    let _guard = with_test_layout(EeWorldLayout { world_address: addr(&*f.world) as u64, ..fake_layout() });
+    let goal = crate::units::goal_obj::EeUnitsGoalBase { kind: 0x2a, ..Default::default() };
+    let record = |_: u32, _: u64| 0u64;
+    // SAFETY: the fixture's world and the goal live through the call
+    let kind =
+        unsafe { capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, addr(&goal) as u64, 0, &record) };
+    assert_eq!(kind, Some(0x2a));
+}

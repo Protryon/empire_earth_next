@@ -262,8 +262,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
     case EE_SCREENS_SEAX_EVENT_DEREFERENCE: static_cast<UIEvent*>(p)->Dereference(); return 0;
-    case EE_SCREENS_SEAX_QUICK_SAVE_NOT_LOAD: static_cast<EEAQuickSaveLoad*>(static_cast<EEAction*>(p))->mIsLoad = false; return 0;
-    case EE_SCREENS_SEAX_QUICK_SAVE_WRITE: static_cast<EEAQuickSaveLoad*>(static_cast<EEAction*>(p))->mWriteToFile = true; return 0;
+    case EE_SCREENS_SEAX_GA_FIELDS: return (intptr_t) static_cast<EeScreensGaFields*>(static_cast<EEARust*>(static_cast<EEAction*>(p)));
     case EE_SCREENS_SEAX_TECH_FILL: EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]), EE_SCREENS_SKOP_TECH_FILL, i[1], i[2]); return 0;
     case EE_SCREENS_SEAX_PAINT_AREA: gUIManager->GetScenarioEditorForm()->SetPaintArea(GERectangle((long)i[0], (long)i[1], (long)i[2], (long)i[3])); return 0;
     case EE_SCREENS_SEAX_PAUSE_POST: gGraphics->PostPause(); return 0;
@@ -370,8 +369,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_CLOSEST_TILE:
         gWorld.mMap->GetClosestTile(&(sSeaxPoint = GE3DPoint(*reinterpret_cast<GETransformation*>(t))), &sSeaxLong[0], &sSeaxLong[1]);
         return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_TILE_X: static_cast<EEUnit*>(p)->mTileX = sSeaxLong[0]; return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_TILE_Y: static_cast<EEUnit*>(p)->mTileY = sSeaxLong[1]; return 0;
     case EE_SCREENS_SEAX_UNIT_UPDATE_TILE: static_cast<EEUnit*>(p)->UpdateTile(gWorld.mMap); return 0;
     case EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: static_cast<EEPlayer*>(p)->UnloadUnitClassMedia(i[0]); return 0;
     case EE_SCREENS_SEAX_CLASS_LAND_BUILDING: return static_cast<EEUnitClass*>(p)->IsLandBuilding();

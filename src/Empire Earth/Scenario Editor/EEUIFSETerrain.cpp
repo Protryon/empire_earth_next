@@ -64,7 +64,6 @@ EESEUITerrainTypeLB* SetlbTypes(void* inList) { return static_cast<EESEUITerrain
 extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     switch (inOp) {
-    case EE_SCREENS_SETN_OP_COLOR_TYPE: return (int32_t)static_cast<EETerrainTypeTable*>(p[0])->mID;
     case EE_SCREENS_SETN_OP_TYPE_TABLE: *static_cast<void**>(p[0]) = EETerrainTypeTable::Get(i[0]); return 0;
     case EE_SCREENS_SETN_OP_ADD: EESEForm(p)->AddControl(static_cast<UIControl*>(p[0]), (unsigned long)i[0]); return 0;
     case EE_SCREENS_SETN_OP_LINE_TEXTURE: return SetnxTypes(p[0])->GetData((unsigned long)i[0]).mTexture != NULL;
@@ -82,9 +81,6 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_T_SIZE: return (int32_t)sSetnxTerrains.size();
     case EE_SCREENS_SETNX_T_SORT: std::sort(sSetnxTerrains.begin(), sSetnxTerrains.end(), EESETerrainNameLess()); return 0;
     case EE_SCREENS_SETNX_T_AT: EESEOutSlot(p) = sSetnxTerrains[(size_t)i[0]]; return 0;
-    case EE_SCREENS_SETNX_T_ID: return (int32_t)SetnxTerrain(p[1])->mID;
-    case EE_SCREENS_SETNX_T_COLOR_TYPE: return (int32_t)SetnxTerrain(p[1])->mColorType;
-    case EE_SCREENS_SETNX_T_AMBIENTS: return SetnxTerrain(p[1])->mIsAmbientsOnly ? 1 : 0;
     case EE_SCREENS_SETNX_T_CLASS_COUNT: return (int32_t)SetnxTerrain(p[1])->mUnitClasses.size();
     case EE_SCREENS_SETNX_T_PREVIEW: *static_cast<GETexture**>(p[2]) = SetnxTerrain(p[1])->mPreviewTexture; return 0;
     case EE_SCREENS_SETNX_T_CLASS: return (int32_t)SetnxTerrain(p[1])->mUnitClasses[0];

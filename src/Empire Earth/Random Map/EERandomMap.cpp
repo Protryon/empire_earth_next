@@ -54,7 +54,6 @@ static long EERMResourceString(int64_t inSink, unsigned long inID)
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define W ((EERMWorld*)p)
-#define TILE ((EEMapTile*)p)
 #define PL ((EEPlayer*)p)
 #define UC ((EEUnitClass*)p)
 #define TT ((EETerrainTable*)p)
@@ -87,8 +86,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::MeshSetIsWater: W->mMap->mTerrainMesh.SetIsWater((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
         break;
     case O::MeshShorelines: W->mMap->mTerrainMesh.ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
-        break;
-    case O::TileSetHeight: TILE->mHeight = f[0];
         break;
     case O::PlayerCount: return (int64_t)W->mPlayers->size();
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
@@ -148,7 +145,6 @@ extern "C" double ee_rmap_cpp_f(EeRmapCpp inOp, uintptr_t p, const int64_t* a, c
 }
 
 #undef W
-#undef TILE
 #undef PL
 #undef UC
 #undef TT

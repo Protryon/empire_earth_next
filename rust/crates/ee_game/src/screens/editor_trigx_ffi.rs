@@ -91,6 +91,13 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
         let trigger = || {
             &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)
         };
+        let calamity = || {
+            &*crate::gamecpp::rec::<ee_sim::tech::calamity_class::EeCalamityClassFields>(
+                crate::gamecpp::O::KlFields,
+                p[0],
+            )
+        };
+        let graphic = || ee_render::gfx::effect_reads::GraphicEffect(p[0]).fields();
         Some(match op {
             EE_SCREENS_SEETX_CLASS_SELECTABLE => class().mIsScenarioSelectable as i32,
             EE_SCREENS_SEETX_CLASS_TYPE => class().mUnitType as i32,
@@ -104,6 +111,12 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
             DURATION => trigger().mConditionDuration as i32,
             LOOPING => trigger().mIsLooping as i32,
             CINEMATIC => trigger().mIsInCinematic as i32,
+            // a calamity class's and a graphic effect's records (their casts)
+            EE_SCREENS_SEETX_CALAMITY_ID => calamity().mID as i32,
+            EE_SCREENS_SEETX_CALAMITY_NAME => calamity().mNameID as i32,
+            EE_SCREENS_SEETX_GRAPHIC_LISTED => graphic().mIsScenarioListed as i32,
+            EE_SCREENS_SEETX_GRAPHIC_ID => graphic().mID as i32,
+            EE_SCREENS_SEETX_GRAPHIC_NAME => graphic().mNameStringId as i32,
             _ => return None,
         })
     }

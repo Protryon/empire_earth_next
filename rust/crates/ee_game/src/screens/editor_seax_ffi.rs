@@ -61,6 +61,12 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
         let ghost = || &mut *ghost_fields(p);
+        // `sSeaxLong[k]` (LONG_GET's (int32_t))
+        let kept_long = |k: i32| {
+            let n = core::ptr::null_mut();
+            let mut i = [k, 0, 0, 0, 0, 0, 0, 0];
+            sys::ee_screenscpp_seax(EE_SCREENS_SEAX_LONG_GET, n, n, n.cast(), i.as_mut_ptr(), n.cast()) as i32
+        };
         Some(match op {
             IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
@@ -108,6 +114,24 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             EE_SCREENS_SEAX_FACING => (*cx_fields(p)).mFacing as isize,
             EE_SCREENS_SEAX_SET_FACING => {
                 (*cx_fields(p)).mFacing = i0() as c_ulong;
+                0
+            }
+            // the quick save's record (its cast)
+            EE_SCREENS_SEAX_QUICK_SAVE_NOT_LOAD => {
+                (*ga_fields(p)).mIsLoad = false;
+                0
+            }
+            EE_SCREENS_SEAX_QUICK_SAVE_WRITE => {
+                (*ga_fields(p)).mWriteToFile = true;
+                0
+            }
+            // the closest tile's x, y (the statements' kept longs)
+            EE_SCREENS_SEAX_UNIT_SET_TILE_X => {
+                (*un_rts(p)).mTileX = kept_long(0) as c_long;
+                0
+            }
+            EE_SCREENS_SEAX_UNIT_SET_TILE_Y => {
+                (*un_rts(p)).mTileY = kept_long(1) as c_long;
                 0
             }
             _ => return None,

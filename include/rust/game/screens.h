@@ -4482,6 +4482,9 @@ constexpr static const uint32_t EE_SCREENS_SEAX_IDS_COUNT = 3180;
 
 constexpr static const uint32_t EE_SCREENS_SEAX_ID = 3181;
 
+/// The action p's record (`static_cast<EeScreensGaFields*>(EEARust*)`: the quick save's statements write it).
+constexpr static const uint32_t EE_SCREENS_SEAX_GA_FIELDS = 3182;
+
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,
 /// `kUnitTypeCameraObject`; the C++ static_asserts them).
 constexpr static const int32_t EE_SCREENS_SEAX_TYPE_AIRPORT = 66;
@@ -6061,8 +6064,8 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_RELEASE_EVENT = 48;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_DELETE_PANEL = 49;
 
-/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, player,
-/// state; its gate's tile x, y, technology, direction.
+/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
+/// its gate's tile x, y, technology, direction.
 constexpr static const uint32_t EE_SCREENS_SEUNX_SEW_ACTION = 50;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_START = 51;
@@ -6070,8 +6073,6 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_START = 51;
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_END = 52;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_TECH = 53;
-
-constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_PLAYER = 54;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_STATE = 55;
 
@@ -6259,6 +6260,12 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_KEY_DOWN = 133;
 
 /// `new EESEARust(kSEADeleteUnit, NULL, -1, player i1, i0 != 0)`.
 constexpr static const uint32_t EE_SCREENS_SEUNX_DELETE_ACTION = 134;
+
+/// The tab p1's gate's and wall's records into the out slot p0 (`&mBuildGate`, `&mBuildWall`: editor_unit_ffi.rs
+/// answers their members' statements over them).
+constexpr static const uint32_t EE_SCREENS_SEUNX_GATE_FIELDS = 135;
+
+constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_FIELDS = 136;
 
 /// Bitmap p1's Rust object (`EeGeBitmap`); Rust's own statement (`ge_op`): the bitmap p0's
 /// `SetTextureCoordinates((f0, f1), (f2, f1), (f0, f3), (f2, f3))` (the original's corner order).

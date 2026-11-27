@@ -252,7 +252,6 @@ enum class EeRmapCpp : uint32_t {
   MeshVertexNormal,
   MeshSetIsWater,
   MeshShorelines,
-  TileSetHeight,
   PlayerCount,
   /// `(*mGamePlayers)[a0]`
   Player,

@@ -218,12 +218,7 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_TRIGGER: *theOut = gWorld.mScenarioManager->GetTrigger((unsigned long)(uint32_t)i[0]); return 0;
     case EE_SCREENS_SEETX_TRIGGER_NAME: return EESEWrite(p[2], i[3], static_cast<EESMTrigger*>(p[0])->mName);
     case EE_SCREENS_SEETX_CALAMITY: *theOut = EECalamityManager::GetInstance()->GetCalamityClass((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SEETX_CALAMITY_ID: return (int32_t)static_cast<EECalamityClass*>(p[0])->mID;
-    case EE_SCREENS_SEETX_CALAMITY_NAME: return (int32_t)static_cast<EECalamityClass*>(p[0])->mNameID;
     case EE_SCREENS_SEETX_GRAPHIC: *theOut = EEGraphicEffect::Get((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SEETX_GRAPHIC_LISTED: return static_cast<EEGraphicEffect*>(p[0])->mIsScenarioListed == true;
-    case EE_SCREENS_SEETX_GRAPHIC_ID: return (int32_t)static_cast<EEGraphicEffect*>(p[0])->mID;
-    case EE_SCREENS_SEETX_GRAPHIC_NAME: return (int32_t)static_cast<EEGraphicEffect*>(p[0])->mNameStringId;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_SETTABLE: return gCPBehaviors[i[0]].mIsSettable == true ? 1 : 0;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_INT1_MIN: return gCPBehaviors[i[0]].mIntValue1Min;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_INT1_MAX: return gCPBehaviors[i[0]].mIntValue1Max;

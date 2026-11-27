@@ -533,8 +533,28 @@ mod game {
         en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64
     }
 
-    /// A round operation: the world views' answer (world_views.rs round), else the C++ host's.
+    /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
+    /// host's.
     unsafe extern "C" fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
+        use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
+        use crate::scenario::fields::EeScenarioMessageFields;
+        use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_CINEMATIC};
+        if matches!(
+            op,
+            EE_SCENARIO_ROUND_MESSAGE_CINEMATIC | EE_SCENARIO_ROUND_MESSAGE_SCROLL | EE_SCENARIO_ROUND_MESSAGE_UNIT
+        ) {
+            // SAFETY: the manager's message `a` (`mMessages[a]`), live through the read
+            let m = unsafe {
+                &*(sys::ee_scenariocpp_round_op(ctx, EE_SCENARIO_ROUND_MESSAGE_AT, a, 0, 0.0) as usize
+                    as *const EeScenarioMessageFields)
+            };
+            return match op {
+                EE_SCENARIO_ROUND_MESSAGE_CINEMATIC => m.mIsCinematic as i64,
+                EE_SCENARIO_ROUND_MESSAGE_SCROLL => m.mScrollSpeed as i64,
+                // gWorld.GetUnit(mUnitID) != NULL
+                _ => (unit_by_id(m.mUnitID as i64) != 0) as i64,
+            };
+        }
         // SAFETY: the round host's contract, passed through
         unsafe {
             crate::scenario::world_views::round(op, a)

@@ -68,8 +68,6 @@ bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x21
 
 namespace {
 
-EESEARust* SeunAction(void* inAction) { return static_cast<EESEARust*>(static_cast<EEAction*>(inAction)); }
-
 EEUIFScenarioEditor* SeunEditor(void* inControl) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIControl*>(inControl)->GetForm()); }
 
 EESEUnit* SeunTab(void* inTab) { return static_cast<EESEUnit*>(inTab); }
@@ -188,16 +186,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_RELEASE_BITMAP: static_cast<GEBitmap*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_RELEASE_EVENT: static_cast<UIEvent*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_DELETE_PANEL: ee_screens_seup_free(p[1]); return 0;
-    case EE_SCREENS_SEUNX_SEW_ACTION: EESEOutSlot(p) = SeunAction(p[1])->mAction; return 0;
-    case EE_SCREENS_SEUNX_WALL_START: memcpy(f, &SeunTab(p[1])->mBuildWall.mStart, sizeof(GE2DPoint)); return 0;
-    case EE_SCREENS_SEUNX_WALL_END: memcpy(f, &SeunTab(p[1])->mBuildWall.mEnd, sizeof(GE2DPoint)); return 0;
-    case EE_SCREENS_SEUNX_WALL_TECH: return (int32_t)SeunTab(p[1])->mBuildWall.mTechnology;
-    case EE_SCREENS_SEUNX_WALL_PLAYER: return (int32_t)SeunTab(p[1])->mBuildWall.mPlayer;
-    case EE_SCREENS_SEUNX_WALL_STATE: return (int32_t)SeunTab(p[1])->mBuildWall.mState;
-    case EE_SCREENS_SEUNX_GATE_TILE_X: return (int32_t)SeunTab(p[1])->mBuildGate.mTileX;
-    case EE_SCREENS_SEUNX_GATE_TILE_Y: return (int32_t)SeunTab(p[1])->mBuildGate.mTileY;
-    case EE_SCREENS_SEUNX_GATE_TECH: return (int32_t)SeunTab(p[1])->mBuildGate.mTechnology;
-    case EE_SCREENS_SEUNX_GATE_DIRECTION: return (int32_t)SeunTab(p[1])->mBuildGate.mDirection;
     case EE_SCREENS_SEUNX_LOCK_ENTER: gWorld.mGhostUnitsLock->Enter(); return 0;
     case EE_SCREENS_SEUNX_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
     case EE_SCREENS_SEUNX_CLEAR_GHOSTS: gWorld.ClearGhostUnits(); return 0;
@@ -214,7 +202,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         EEGhostUnit::CreateGate(0.0f, static_cast<EEUnitClass*>(SeunTab(p[1])->mBuildGate.mUnitClass), gWorld.GetPlayer(SeunTab(p[1])->mBuildGate.mPlayer));
         return 0;
     case EE_SCREENS_SEUNX_PREVIEW_GATE: EEGhostUnit::PreviewGate(gMouse->mPosition, *static_cast<long*>(p[2])); return 0;
-    case EE_SCREENS_SEUNX_SET_DIRECTION: SeunTab(p[1])->mBuildGate.mDirection = (long)i[0]; return 0;
     case EE_SCREENS_SEUNX_GAME_VIEW: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3])); return 0;
     case EE_SCREENS_SEUNX_CLEAR_B529066: gB529066 = false; return 0;
     case EE_SCREENS_SEUNX_CLEAR_FOLLOWING: gCameraFollowing = false; return 0;
@@ -238,23 +225,12 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         static_cast<UIControl*>(p[2])->GetForm()->GetManager()->AddDirtyRectangle(SeunTab(p[1])->mPanelRectangle,
                                                                                  static_cast<UIControl*>(p[2])->GetForm());
         return 0;
-    case EE_SCREENS_SEUNX_GATE_CANCEL: ee_screens_gate_cancel(&SeunTab(p[1])->mBuildGate); return 0;
-    case EE_SCREENS_SEUNX_WALL_CANCEL: ee_screens_wall_cancel(&SeunTab(p[1])->mBuildWall); return 0;
+    case EE_SCREENS_SEUNX_GATE_FIELDS: EESEOutSlot(p) = &SeunTab(p[1])->mBuildGate; return 0;
+    case EE_SCREENS_SEUNX_WALL_FIELDS: EESEOutSlot(p) = &SeunTab(p[1])->mBuildWall; return 0;
     case EE_SCREENS_SEUNX_PLAYER: EESEOutSlot(p) = gWorld.GetPlayer(i[0]); return 0;
     case EE_SCREENS_SEUNX_TYPE_AT: return (int32_t)(long)EEUIShell::Op(static_cast<UIControl*>(p[1]), EE_SCREENS_SKOP_UL_TYPE_AT, (unsigned long)i[0]);
-    case EE_SCREENS_SEUNX_CLASS_EXISTS: return gUnitClassTable[i[0]] != NULL;
-    case EE_SCREENS_SEUNX_CLASS_TECH: return (int32_t)gUnitClassTable[i[0]]->mTechnology;
     case EE_SCREENS_SEUNX_TREE_NODE: EESEOutSlot(p) = static_cast<EEPlayer*>(p[1])->GetTechTree()->Get(i[0]); return 0;
-    case EE_SCREENS_SEUNX_CLASS: EESEOutSlot(p) = gUnitClassTable[i[0]]; return 0;
-    case EE_SCREENS_SEUNX_PLAYER_ID: return (int32_t)static_cast<EEPlayer*>(p[1])->GetPlayerID();
-    case EE_SCREENS_SEUNX_CLASS_IS_GATE: return static_cast<EEUnitClass*>(p[1])->mCategory == kUnitCategoryGate;
     case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)static_cast<EETechTreeNode*>(p[1])->GetUnitClass(0);
-    case EE_SCREENS_SEUNX_WALL_SET_TECH: SeunTab(p[1])->mBuildWall.mTechnology = i[0]; return 0;
-    case EE_SCREENS_SEUNX_WALL_INITIALIZE: ee_screens_wall_initialize(&SeunTab(p[1])->mBuildWall, (int32_t)i[0]); return 0;
-    case EE_SCREENS_SEUNX_GATE_SET_TECH: SeunTab(p[1])->mBuildGate.mTechnology = i[0]; return 0;
-    case EE_SCREENS_SEUNX_GATE_SET_WALL_TYPE: SeunTab(p[1])->mBuildGate.mWallType = i[0]; return 0;
-    case EE_SCREENS_SEUNX_GATE_SET_CLASS: SeunTab(p[1])->mBuildGate.mUnitClass = static_cast<EEUnitClass*>(p[2]); return 0;
-    case EE_SCREENS_SEUNX_GATE_INITIALIZE: ee_screens_gate_initialize(&SeunTab(p[1])->mBuildGate, (int32_t)i[0]); return 0;
     case EE_SCREENS_SEUNX_POST_402:
         SeunEditor(p[1])->GetLoadThread()->Post402(reinterpret_cast<void*>((long)i[0]), reinterpret_cast<void*>((long)i[1]));
         return 0;
@@ -267,16 +243,10 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_R_PRESSED: return UIManager::GetRMouseButton()->JustPressed();
     case EE_SCREENS_SEUNX_R_RELEASED: return UIManager::GetRMouseButton()->JustUnpressed();
     case EE_SCREENS_SEUNX_PICK_UNIT: EESEOutSlot(p) = gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_IS_GATE: return static_cast<EEUnit*>(p[1])->mUnitClass->mCategory == kUnitCategoryGate;
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
-    case EE_SCREENS_SEUNX_GATE_TECH_OF_UNIT: SeunTab(p[1])->mBuildGate.mTechnology = static_cast<EEUnit*>(p[2])->mUnitClass->mTechnology; return 0;
     case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = static_cast<EEUnit*>(p[2])->GetTechTreeNode()->GetUnitClass(0); return 0;
-    case EE_SCREENS_SEUNX_GATE_CLASS_OF_UNIT: SeunTab(p[1])->mBuildGate.mUnitClass = static_cast<EEUnit*>(p[2])->mUnitClass; return 0;
     case EE_SCREENS_SEUNX_UNIT_KILL: static_cast<EEUnit*>(p[1])->Kill(0, 0, 0); return 0;
-    case EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT:
-        ee_screens_gate_initialize(&SeunTab(p[1])->mBuildGate, (int32_t)static_cast<EEUnit*>(p[2])->mPlayer->mPlayerID);
-        return 0;
     case EE_SCREENS_SEUNX_GATE_UPDATE: EEUIBuildGateUpdate(&SeunTab(p[1])->mBuildGate, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_WALL_UPDATE: EEUIBuildWallUpdate(&SeunTab(p[1])->mBuildWall, GE2DPoint(f[0], f[1])); return 0;
     case EE_SCREENS_SEUNX_KEY_DELETE: gISKeyboard->GetEntity(kKeyDelete, *static_cast<ISEntity**>(p[0])); return 0;
