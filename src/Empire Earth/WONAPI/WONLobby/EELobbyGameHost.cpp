@@ -151,7 +151,6 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::SendToCaptain: LobbySendToCaptain(aWrite->ToByteBuffer(true).get()); return 0;
     case Op::SendToClient: LobbySendToClient(reinterpret_cast<LobbyClient*>(b), aWrite->ToByteBuffer(true).get()); return 0;
     case Op::FreeBuffer: delete aWrite; return 0;
-    case Op::CurrentServer: return (intptr_t)LobbyGetCurrentServer();
     case Op::PlayerSlot: return aPlayer->MGet(LobbyMF::PlayerSlot);
     case Op::PlayerTeam: return aPlayer->M(LobbyMC::PlayerTeam);
     case Op::PlayerDetach: aPlayer->MSet(LobbyMF::PlayerSlotGame, 0); return 0;

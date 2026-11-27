@@ -1552,7 +1552,6 @@ public:
 
 // RTTI shows that GetClient's (0x3aa370) receiver is LobbyServer (declared in WONLobbyModel.h).
 class LobbyServer;
-LobbyServer* LobbyGetCurrentServer();       // 0x35b6f0; NULL outside a server
 
 
 // 0x361370 (cdecl): the local client

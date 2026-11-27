@@ -462,6 +462,8 @@ impl EeWonEeGame {
             let r = match op {
                 Op::MyPlayer => game_call(NC::MyPlayer, 0, 0),
                 Op::AdvertiseGame => game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+                // `LobbyGetCurrentServer()` (LobbyServiceSupport.cpp's until R6 WON lobby and network round 41)
+                Op::CurrentServer => crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0),
                 _ => None,
             };
             if let Some(r) = r {

@@ -193,7 +193,9 @@ CHECKS = [
          hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
     dict(enum="EeWonRunOp", header="won_lobby/lobbyrun.h",
-         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
+         # the pings over the lobby's ping logic (R6 WON lobby and network round 41)
+         rust=[(RS / "ee_won_lobby" / "src" / "lobbyrun.rs", "game_run_op")], allowed={}),
     # the lobby's root screen (R6 WON round 32: rootscreen.rs; its host RootScreen.cpp's, in WONLobbyPrv.cpp since round 41)
     dict(enum="EeWonRootScreenOp", header="won_lobby/rootscreen.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],

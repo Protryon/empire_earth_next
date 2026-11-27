@@ -30,6 +30,7 @@
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/lobbyprv.h"
+#include "rust/won_lobby/statusstr.h"
 #include "rust/won_lobby/netdisp.h"
 #include "rust/won_lobby/cfgval.h"
 #include "rust/won_lobby/lobbyconf.h"
@@ -167,13 +168,13 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::PatchServersNew: p->mPatchServers = new ServerContext; return 0;
     case Op::AuthContextNew: p->mAuthContext = new AuthContext; return 0;
     case Op::AuthSetServers: p->mAuthContext->SetServerContext(p->mAuthServers.get()); return 0;
-    case Op::AccountLogicNew: p->mAccountLogic = new RustLogic(EeWonLogicShellKind::Account, AccountLogicMake); return 0;
-    case Op::DialogLogicNew: p->mDialogLogic = new RustLogic(EeWonLogicShellKind::Dialog, DialogLogicMake); return 0;
-    case Op::InitLogicNew: p->mInitLogic = new RustLogic(EeWonLogicShellKind::Init, InitLogicMake); return 0;
-    case Op::RoutingLogicNew: p->mRoutingLogic = new RustLogic(EeWonLogicShellKind::Routing, RoutingLogicMake); return 0;
-    case Op::StagingLogicNew: p->mStagingLogic = new RustLogic(EeWonLogicShellKind::Staging, StagingLogicMake); return 0;
-    case Op::LanLogicNew: p->mLanLogic = new RustLogic(EeWonLogicShellKind::Lan, LanLogicMake); return 0;
-    case Op::PingLogicNew: p->mPingLogic = new RustLogic(EeWonLogicShellKind::Ping, PingLogicMake); return 0;
+    case Op::AccountLogicNew: return (intptr_t)(p->mAccountLogic = new RustLogic(EeWonLogicShellKind::Account, AccountLogicMake))->mRust;
+    case Op::DialogLogicNew: return (intptr_t)(p->mDialogLogic = new RustLogic(EeWonLogicShellKind::Dialog, DialogLogicMake))->mRust;
+    case Op::InitLogicNew: return (intptr_t)(p->mInitLogic = new RustLogic(EeWonLogicShellKind::Init, InitLogicMake))->mRust;
+    case Op::RoutingLogicNew: return (intptr_t)(p->mRoutingLogic = new RustLogic(EeWonLogicShellKind::Routing, RoutingLogicMake))->mRust;
+    case Op::StagingLogicNew: return (intptr_t)(p->mStagingLogic = new RustLogic(EeWonLogicShellKind::Staging, StagingLogicMake))->mRust;
+    case Op::LanLogicNew: return (intptr_t)(p->mLanLogic = new RustLogic(EeWonLogicShellKind::Lan, LanLogicMake))->mRust;
+    case Op::PingLogicNew: return (intptr_t)(p->mPingLogic = new RustLogic(EeWonLogicShellKind::Ping, PingLogicMake))->mRust;
     case Op::AddAccountLogic: p->mLogicMgr.AddLogic(p->mAccountLogic.get()); return 0;
     case Op::AddDialogLogic: p->mLogicMgr.AddLogic(p->mDialogLogic.get()); return 0;
     case Op::AddStagingLogic: p->mLogicMgr.AddLogic(p->mStagingLogic.get()); return 0;
@@ -687,8 +688,6 @@ static intptr_t RunHost(EeWonRunOp inOp, intptr_t a)
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case Op::MusicStop: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop(); return 0;
     case Op::LogonSoundStop: LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop(); return 0;
-    case Op::PingsToDo: return LobbyGetNumPingsToDo();
-    case Op::KillPings: LobbyKillPings(1); return 0;
     case Op::NetSuspend: LobbyNetSuspend(); return 0;
     case Op::MusicOn: return LobbyGetLobbyMusic() ? 1 : 0;
     case Op::MusicResume: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Resume(); return 0;
@@ -1215,5 +1214,46 @@ void LobbyNetResume() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Resume, 0
 void LobbyNotifyPingChange(LobbyGame* game)
 {
     if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyPingChange, game);
+}
+
+// ---- LobbyServiceSupport.cpp (merged here in R6 WON lobby and network round 41; the forwards the game's Rust
+// layers answer are gone): a WON status's text, the dialog logic's boxes, the lobby's members
+// (GetWONStatusString) the player-facing message for a WON status: a specific text for account, login and server
+// errors, else a generic HTTP, MOTD, routing, GameSpy or general failure text with the status description filled in
+// (the choice is ee_won's statusstr.rs, the original's switch)
+GUIString GetWONStatusString(WONStatus status)
+{
+    EeWonStatusLobbyText aText=ee_won_status_lobby_text((int32_t)status);
+    const GUIString& aString=gLobbyResources[(int)aText.res].mString;
+    return aText.general ? LobbyFormatString(aString,GUIString(WONStatusToString(status))) : aString;
+}
+// Shows an error dialog (the status box, no cancel) describing the given WON status
+void LobbyDoErrorDialog(const GUIString& title,WONStatus status)
+{
+    if(gLobbyData.get()!=NULL) { GUIString aText=GetWONStatusString(status); gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowStatus, (intptr_t)&title, (intptr_t)&aText, false); }
+}
+// Plays the lobby sound unless the lobby is missing or suspended
+void LobbyPlaySound(Sound* sound) { if(gLobbyData.get()!=NULL && !LobbyIsSuspended() && sound!=NULL) sound->Play(); }
+// The lobby's chat command parser, UDP manager (LAN and ping traffic), lobby server list; NULL without a lobby
+ChatCommandParser* LobbyGetChatCommandParser() { return gLobbyData.get()!=NULL?gLobbyData->mChatCommandParser.get():NULL; }
+UDPManager* LobbyGetUDPManager() { return gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL; }
+LobbyServerList* LobbyGetServerList() { return gLobbyData.get()!=NULL?gLobbyData->mRoutingLogic->Slot<LobbyServerList>(kRoutingServerList):NULL; }
+// (SDK LobbyMisc::IsCDKeyValid) whether the player's CD key is valid
+bool LobbyIsCDKeyValid() { return gLobbyData.get()!=NULL?gLobbyData->mCDKey.IsValid():false; }
+// The system and game terms-of-use files' paths, or an empty string without a lobby (SDK LobbyMisc::Get*TOUPath)
+static const std::string& GetEmptyStr() { static const std::string anEmpty; return anEmpty; }
+const std::string& LobbyGetSysTOUPath() { return gLobbyData.get()!=NULL?gLobbyData->mSysTOUPath:GetEmptyStr(); }
+const std::string& LobbyGetGameTOUPath() { return gLobbyData.get()!=NULL?gLobbyData->mGameTOUPath:GetEmptyStr(); }
+// (SDK LobbyDialog::DoDialog) Shows the dialog modally and returns its result; -1 without a lobby
+int LobbyDoDialog(Component* inDialog) { return gLobbyData.get()!=NULL ? (int)gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::DoDialog, (intptr_t)inDialog) : -1; }
+// (SDK LobbyDialog::DoErrorDialog) Shows an error dialog with the given title and text
+void LobbyMessageBox(const GUIString& inTitle,const GUIString& inText)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowError, (intptr_t)&inTitle, (intptr_t)&inText);
+}
+// (SDK LobbyDialog::DoYesNoDialog) Shows a Yes/No dialog and returns the button pressed; 100002 (cancel) without a lobby
+int LobbyMessageBoxYesNo(const GUIString& inTitle,const GUIString& inText,bool inWarningSound)
+{
+    return gLobbyData.get()!=NULL ? (int)gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowYesNo, (intptr_t)&inTitle, (intptr_t)&inText, inWarningSound) : 100002;
 }
 }

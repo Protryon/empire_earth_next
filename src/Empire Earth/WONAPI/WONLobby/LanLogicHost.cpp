@@ -166,7 +166,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_InvalidCommand_String)), static_cast<Component*>(inA));
         return 0;
     case EeWonLobbyOp::ShowLanScreen: LobbyShowLanScreen(); return 0;
-    case EeWonLobbyOp::KillFirewallTest: LobbyKillFirewallTest(); return 0;
     case EeWonLobbyOp::LanNameTake: Take(inB, LanUtf16(LobbyGetLanName())); return 0;
     // the C++ calls of the cases over the members (lanown.rs)
     case EeWonLobbyOp::LanGameDisconnected: LobbyGameDisconnected(true); return 0;
@@ -181,7 +180,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::WbufSink: ee_won_lobby_sink(inB, reinterpret_cast<const uint8_t*>(static_cast<WriteBuffer*>(inA)->data()), static_cast<WriteBuffer*>(inA)->length()); return 0;
     case EeWonLobbyOp::LanPasswordDialog: l->mDialog[kLanPassword]->LCall(EeWonLobbyDlgCall::Reset); return LobbyDoDialog(l->mDialog[kLanPassword].get());
     case EeWonLobbyOp::LanPasswordTake: Take(inB, LanUtf16(l->mDialog[kLanPassword]->InputText(0))); return 0;
-    case EeWonLobbyOp::LanPingGame: LobbyPingGame(g, false); return 0;
     case EeWonLobbyOp::LanDirectAddressAt:
         ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), LobbyGetDirectConnectAddressAt((size_t)inC).GetValue());
         return 0;

@@ -496,11 +496,29 @@ pub(crate) fn route_op(
     a: isize,
     b: isize,
     c: isize,
+    d: isize,
 ) -> Option<isize> {
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyprv::{dlg_call, logic_call, Logic};
+    use crate::logics::EeWonLogicCall as LC;
+    use crate::resource::string_slot as res;
     use crate::routelogic::EeWonRouteLogicOp as R;
     use EeWonLogicShellDone as D;
     shell_cpp()?;
     let p = a as *mut c_void;
+    // the lobby's dialog and ping logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network round
+    // 41; the texts resource rows)
+    match op {
+        R::RunWithStatus => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
+        R::UserCanceledLast => return dlg_call(DC::Field, 0, 0, 0).map(|r| (r != 0) as isize),
+        R::MessageBox => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
+        R::YesNo => return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize),
+        // `LobbyKillPings(NULL)`, `LobbyGetNumPingsToDo()`, `LobbyPingGame(a, false)`
+        R::Lobby if a == 1 => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
+        R::Lobby if a == 6 => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
+        R::PingGame => return logic_call(Logic::Ping, LC::PingGame, a, 0, 0).map(|_| 0),
+        _ => {}
+    }
     match op {
         // `L->RunOp(AO(a), NULL, 0)`
         R::RunOp => run_op(logic, a, None, false, 0),
@@ -535,10 +553,24 @@ pub(crate) fn logic_op(
     a: isize,
     b: isize,
     c: isize,
+    d: isize,
 ) -> Option<isize> {
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyprv::dlg_call;
     use crate::logics::EeWonLogicOp as O;
+    use crate::resource::string_slot as res;
     use EeWonLogicShellDone as D;
     shell_cpp()?;
+    // AccountLogic's boxes and status waits over the lobby's dialog logic (LobbyServiceSupport.cpp's forwards until
+    // R6 WON lobby and network round 41; the texts resource rows)
+    match op {
+        O::YesNoRes => {
+            return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
+        }
+        O::MessageBoxRes => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
+        O::RunWithStatusRes => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
+        _ => {}
+    }
     let p = a as *mut c_void;
     // the logic's bytes at `ptr`, `len` long (none for a null pointer)
     let text = |ptr: isize, len: isize| -> &[u8] {

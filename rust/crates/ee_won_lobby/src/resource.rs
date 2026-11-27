@@ -1183,13 +1183,21 @@ pub unsafe extern "C" fn ee_won_lobbyres_bind(slots: *const std::ffi::c_void, st
 
 /// Resource string `row`'s `GUIStringData*` (0 unbound or out of the table).
 pub fn string_data(row: usize) -> isize {
+    let at = string_slot(row);
+    if at == 0 {
+        return 0;
+    }
+    // SAFETY: a bound slot (the binding's contract): its first word is the string's data pointer
+    unsafe { *(at as *const isize) }
+}
+
+/// Resource `row`'s slot: its `mString`, a `const GUIString*` (0 unbound or out of the table).
+pub fn string_slot(row: usize) -> isize {
     let base = SLOTS.load(std::sync::atomic::Ordering::Relaxed);
     if base == 0 || row >= RESOURCES.len() {
         return 0;
     }
-    let at = base + row * SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed);
-    // SAFETY: a bound slot (the binding's contract): its first word is the string's data pointer
-    unsafe { *(at as *const isize) }
+    (base + row * SLOT_SIZE.load(std::sync::atomic::Ordering::Relaxed)) as isize
 }
 
 /// Resource string `row`'s units (none when unbound).

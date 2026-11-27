@@ -118,7 +118,8 @@ pub enum EeWonLobbyPrvOp {
     AuthContextNew,
     /// `p->mAuthContext->SetServerContext(p->mAuthServers.get())`.
     AuthSetServers,
-    /// `p->mAccountLogic = new AccountLogic`.
+    /// `p->mAccountLogic = new AccountLogic` (this op and the six after it: the game's host answers the new logic's
+    /// `mRust`, which [`logic`] gives the game layers; a driver's 0).
     AccountLogicNew,
     /// `p->mDialogLogic = new DialogLogic`.
     DialogLogicNew,
@@ -316,6 +317,71 @@ struct Vals {
     status: i32,
     run_mode: i32,
     suspended: bool,
+    /// The logics' Rust objects, in [`Logic`]'s order (the game's host answers each `*LogicNew` op with its
+    /// `mRust`; the drivers' 0: none, their hosts answer the logics' calls)
+    logics: [usize; 7],
+}
+
+/// The lobby's logics (WONLobbyPrv's mAccountLogic .. mPingLogic, in the `*LogicNew` ops' order).
+// (every kind is a row of the table, in order, whether or not a game layer reads it yet)
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Logic {
+    Account,
+    Dialog,
+    Init,
+    Routing,
+    Staging,
+    Lan,
+    Ping,
+}
+
+/// Logic `l`'s Rust object (`gLobbyData->mXLogic->mRust`): the game's, while its lobby lives (None otherwise: the
+/// caller leaves the op to its host).
+pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
+    let p = vals().as_ref().map_or(0, |v| v.logics[l as usize]);
+    (p != 0).then_some(p as *mut c_void)
+}
+
+/// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
+pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(Logic::Dialog)?;
+    // SAFETY: the live lobby's dialog logic (the lock is not held over the call)
+    Some(unsafe { crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0) })
+}
+
+/// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
+/// strings (None: the host's).
+pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {
+    let p = logic(Logic::Dialog)?;
+    let (t, d) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    // SAFETY: as `dlg_call`
+    unsafe {
+        crate::dlglogic::ee_won_dlglogic_call(
+            p.cast(),
+            crate::dlglogic::EeWonDlgLogicCall::RunOpWithStatus,
+            op,
+            t,
+            d,
+            mode,
+            timeout,
+        )
+    };
+    Some(0)
+}
+
+/// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
+pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(l)?;
+    // SAFETY: the live lobby's logic of an EeWonLogic kind
+    Some(unsafe { crate::logics::ee_won_logic_call(p.cast(), call, a, b, c) })
+}
+
+/// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
+pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
+    let p = logic(Logic::Routing)?;
+    // SAFETY: the live lobby's routing logic
+    Some(unsafe { crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b) })
 }
 
 impl Vals {
@@ -337,6 +403,7 @@ impl Vals {
             status: 0,
             run_mode: 1,
             suspended: false,
+            logics: [0; 7],
         }
     }
 }
@@ -720,6 +787,12 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
                 let r = on(o);
                 if o == Op::ConfigNew {
                     crate::lobbyconf::ee_won_lobbyconf_set_current(r as *mut crate::lobbyconf::EeWonLobbyConf);
+                }
+                let first = Op::AccountLogicNew as u32;
+                if (first..=Op::PingLogicNew as u32).contains(&(o as u32)) {
+                    if let Some(v) = vals().as_mut() {
+                        v.logics[(o as u32 - first) as usize] = r as usize;
+                    }
                 }
             }
             0

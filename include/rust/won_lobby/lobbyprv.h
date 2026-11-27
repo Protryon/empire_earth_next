@@ -137,7 +137,8 @@ enum class EeWonLobbyPrvOp : uint32_t {
   AuthContextNew,
   /// `p->mAuthContext->SetServerContext(p->mAuthServers.get())`.
   AuthSetServers,
-  /// `p->mAccountLogic = new AccountLogic`.
+  /// `p->mAccountLogic = new AccountLogic` (this op and the six after it: the game's host answers the new logic's
+  /// `mRust`, which [`logic`] gives the game layers; a driver's 0).
   AccountLogicNew,
   /// `p->mDialogLogic = new DialogLogic`.
   DialogLogicNew,

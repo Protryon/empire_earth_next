@@ -111,30 +111,21 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return TX(a).mData->mLength;
     // ---- the lobby
     case O::Killed: return L->mKilled;
-    case O::RunWithStatus:
-        LobbyRunOpWithStatus(AO(a), gLobbyResources[b].mString, gLobbyResources[c].mString, (int)(d & 0xff),
-                             (unsigned long)(d >> 8));
-        return 0;
     case O::LastInputTick: return (intptr_t)GetLobbyWindow()->GetLastInputTick();
     case O::BroadcastLobby: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case O::OnInternetScreen: return LobbyOnInternetScreen();
-    case O::UserCanceledLast: return LobbyUserCanceledLastStatusOp();
     case O::Sound: LobbyPlaySound(gLobbyResources[a].mSound.get()); return 0;
-    case O::MessageBox: LobbyMessageBox(gLobbyResources[a].mString, gLobbyResources[b].mString); return 0;
     case O::ErrorDialog: LobbyDoErrorDialog(gLobbyResources[a].mString, (WONStatus)b); return 0;
-    case O::YesNo: return LobbyDoYesNoDialog(gLobbyResources[a].mString, gLobbyResources[b].mString, true);
     case O::AuthContext: return (intptr_t)GetLobbyAuthContext();
     case O::MyGame: return (intptr_t)GetMyLobbyGame();
     case O::MyClient: return (intptr_t)GetMyLobbyClient();
     case O::Parser: return (intptr_t)LobbyGetChatCommandParser();
     case O::Lobby:
         switch (a) {
-        case 1: LobbyKillPings(NULL); return 0;
         case 2: LobbyGameDisconnected(b != 0); return 0;
         case 3: return LobbyLeaveGame(b != 0);
         case 4: LobbyShowLobbyTab(); return 0;
         case 5: LobbyHostGame(); return 0;
-        case 6: return LobbyGetNumPingsToDo();
         case 7: LobbyLogout(false); return 0;
         case 8: LobbyShowInternetScreen(); return 0;
         }
@@ -143,7 +134,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::ClientLeftGame: LobbyClientLeftGame(C(a)); return 0;
     case O::ClientKicked: LobbyClientKicked(C(a), b != 0); return 0;
     case O::KickClient: LobbyKickClient(C(a), b != 0); return 0;
-    case O::PingGame: LobbyPingGame(GM(a), false); return 0;
     case O::JoinGame: LobbyJoinGame(GM(a)); return 0;
     case O::SetBlocked: LobbySetClientBlocked(C(a), b != 0, 4); return 0;
     case O::SetIgnored: LobbySetClientIgnored(C(a), b != 0, 4); return 0;
@@ -320,8 +310,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::BroadcastLobby: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case O::Exit: LobbyExit((int)a); return 0;
     case O::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case O::YesNoRes: return LobbyDoYesNoDialog(gLobbyResources[a].mString, gLobbyResources[b].mString, true);
-    case O::MessageBoxRes: LobbyMessageBox(gLobbyResources[a].mString, gLobbyResources[b].mString); return 0;
     case O::CreditsLCall: aLogic->mDialog[kAccountCredits]->LCall((EeWonLobbyDlgCall)a); return 0;
     case O::CreditsDo: return LobbyDoDialog(aLogic->mDialog[kAccountCredits].get());
     case O::TouLCall: aLogic->mDialog[kAccountTOU]->LCall((EeWonLobbyDlgCall)a); return 0;
@@ -330,7 +318,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::ShowLostPassword: LobbyShowLostPassword(); return 0;
     case O::ShowLostUsername: LobbyShowLostUsername(); return 0;
     case O::AccountServers: return (intptr_t)LobbyGetAccountServers();
-    case O::RunWithStatusRes: LobbyRunOpWithStatus(reinterpret_cast<AsyncOp*>(a), gLobbyResources[b].mString, gLobbyResources[c].mString, (int)(d & 0xff), (unsigned long)(d >> 8)); return 0;
     case O::GetCertNew: return HeldOp(RustServerOp::NewGetCert(A(a)));
     case O::GetAccountNew: return HeldOp(RustServerOp::NewGetAccount(SC(a), A(b)));
     case O::PasswordEmailNew: return HeldOp(RustServerOp::NewRequest(ee_won_reqop_password_email(reinterpret_cast<const uint8_t*>(a), (size_t)b), SC(c)));
@@ -570,9 +557,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     LobbyClient* cl = static_cast<LobbyClient*>(inA);
     LobbyClient* clB = static_cast<LobbyClient*>(inB);
     ReadBuffer* buf = static_cast<ReadBuffer*>(inB);
-    // a box's or status wait's texts: the title's and the details' resource rows (lobbyhost.rs `lobby_text`)
-    const GUIString& aTitle = gLobbyResources[inC & 0xffff].mString;
-    const GUIString& aDetails = gLobbyResources[(inC >> 16) & 0xffff].mString;
     ByteBufferPtr aHold;
     switch (inOp) {
     // StagingLogic's members
@@ -639,10 +623,7 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::NetSendToClient: LobbyNetSendToClient(clB, LobbyHostMessage(inA, inC, inD, aHold)); return 0;
     // the lobby
     case EeWonLobbyOp::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)inC, true); return 0;
-    case EeWonLobbyOp::MessageBox: LobbyMessageBox(aTitle, aDetails); return 0;
-    case EeWonLobbyOp::YesNo: return LobbyDoYesNoDialog(aTitle, aDetails, true);
     // RunWaitOp is lobbyops.rs's over these and LanTimerAlloc (R6 WON round 36)
-    case EeWonLobbyOp::RunOpWithStatusMode: LobbyRunOpWithStatus(static_cast<AsyncOp*>(static_cast<RefCount*>(inA)), aTitle, aDetails, (int)inD, 500); return 0;
     case EeWonLobbyOp::PlaySound: LobbyPlaySound(gLobbyResources[inC].mSound.get()); return 0; // a resource row
     case EeWonLobbyOp::GameScreenType: return LobbyGetGameScreenType();
     // the statements of the cases lobbyops.rs answers (R6 WONLobby round 29: the join op, the logout, leaving a game,
@@ -655,13 +636,7 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::StJoinOpKillNow: st->Slot<AsyncOp>(kStagingJoinOp)->Kill(true);
         return 0;
-    case EeWonLobbyOp::RunOpWithStatusRows: LobbyRunOpWithStatus(static_cast<AsyncOp*>(static_cast<RefCount*>(inA)), aTitle, aDetails, 1, 0);
-        return 0;
-    case EeWonLobbyOp::MessageBoxRows: LobbyMessageBox(aTitle, aDetails);
-        return 0;
     case EeWonLobbyOp::StCreateDialogResetAll: st->mDialog[kStagingCreateGame]->LCall(EeWonLobbyDlgCall::Reset, true);
-        return 0;
-    case EeWonLobbyOp::KillPings: LobbyKillPings(0);
         return 0;
     case EeWonLobbyOp::ShowLoginScreen: LobbyShowLoginScreen();
         return 0;
@@ -680,10 +655,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::GamePostNetLeave: g->PostNetLeaveGame();
         return 0;
     case EeWonLobbyOp::GameSetInProgress: g->SetInProgress(inC != 0);
-        return 0;
-    case EeWonLobbyOp::LanPingGameNotify: LobbyPingGame(g, true);
-        return 0;
-    case EeWonLobbyOp::QueryGameDetails: LobbyQueryGameDetails(g);
         return 0;
     case EeWonLobbyOp::GameSetShowDetails: g->SetShowDetails(inC != 0);
         return 0;

@@ -154,7 +154,6 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
     case Op::TextAreaLineBreak: anOutput->LineBreak((int)b); return 0;
     case Op::TextAreaReset: anOutput->Reset(b != 0); return 0;
     case Op::InputText: return Dat(anInput->GetText());
-    case Op::CurrentServer: return (intptr_t)LobbyGetCurrentServer();
     case Op::MyClient: return (intptr_t)GetMyLobbyClient();
     case Op::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
@@ -189,7 +188,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
         inCtl->DeliverEvent(QueryServerGroupsEvent(IPAddr::FromValue(ee_won_ipaddr_clone((const EeWonIpAddr*)a))), false);
         return 0;
     case Op::ServerListGet: return (intptr_t)LobbyGetServerList();
-    case Op::ChatGroup: return (intptr_t)LobbyGetChatGroup();
     case Op::ItemSetText: aText->mText = Txt(b); return 0;
     case Op::ItemSetImageRes: aText->mImage = b < 0 ? NULL : ResImage(b); return 0;
     case Op::ItemSetFont: aText->mFont = reinterpret_cast<Font*>(b); return 0;
@@ -372,7 +370,6 @@ intptr_t LobbyNetCtrlHost(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, in
     case Op::FileDialogGet: return (intptr_t)EELobbyGetFileDialog();
     case Op::FileDialogListSaves: reinterpret_cast<LobbyRustDialog*>(a)->LCall(EeWonLobbyDlgCall::FileListFiles, (intptr_t)std::string(EELobbyFn2988E9()).c_str(), (intptr_t)".ees");
         return 0;
-    case Op::DoDialog: return LobbyDoDialog(reinterpret_cast<LobbyRustDialog*>(a));
     case Op::GfxDrawLine: g->DrawLine(Lo(b), Hi(b), Lo(c), Hi(c)); return 0;
     case Op::GfxDrawImage: g->DrawImage(reinterpret_cast<Image*>(b), Lo(c), Hi(c)); return 0;
     case Op::TextCompareNoCase: return Txt(a).CompareNoCase(Txt(b));
@@ -384,8 +381,6 @@ intptr_t LobbyNetCtrlHost(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, in
     case Op::GameCompareAddress:
         return reinterpret_cast<LobbyGame*>(a)->GetAddress().StringCompare(reinterpret_cast<LobbyGame*>(b)->GetAddress());
     case Op::ComboEditText: return Dat(aCombo->mEdit->GetText());
-    case Op::PingsToDo: return LobbyGetNumPingsToDo();
-    case Op::KillPings: LobbyKillPings(1); return 0;
     case Op::DeliverGameAction: inCtl->DeliverEvent(GameActionEvent(7, reinterpret_cast<LobbyGame*>(a)), false); return 0;
     case Op::DeliverJoinGame: inCtl->DeliverEvent(JoinGameEvent(reinterpret_cast<LobbyGame*>(a)), false); return 0;
     case Op::EventX: return anEvent->mEv.x;
