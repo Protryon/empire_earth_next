@@ -43,9 +43,9 @@ pub struct EeScreensMainFormFields {
 }
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
-/// its uses, and its wall and gate placements (LLE/UI round 4): the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
-/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity). The panel groups stay
-/// the class's (the game's other lanes read them typed).
+/// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
+/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
+/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
