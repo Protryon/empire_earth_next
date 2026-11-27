@@ -164,7 +164,7 @@ fn effect_handle<'a>(c: P) -> &'a mut u32 {
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_player(u: P) -> P {
@@ -172,7 +172,7 @@ fn unit_player(u: P) -> P {
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn target(c: P) -> P {
@@ -784,7 +784,7 @@ fn teleport_to(kl: P, caster_unit: P, x: c_long, y: c_long) -> bool {
     let cx = complex(caster_unit);
     let Some(t) = find_placement(kl, cx, x as c_ulong, y as c_ulong) else { return false };
     set_transformation(cx, &t);
-    let group = hp(O::CxActiveGroup, cx, &[]);
+    let group = crate::gamecpp::records::cx(cx).mActiveGroup as P;
     if group != 0 {
         let at = position(&t);
         h(O::GroupTell, group, &[pa(cx), cptr(&at)]);
@@ -1031,7 +1031,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         // tracer beam between them
         if caster_unit != 0 {
             let e = effect(kl, 1);
-            let kind = h(O::EffectKind, e, &[]);
+            let kind = super::calamity_capture::gfx_effect(e).mKind as i64;
             if kind == k::CAL_C_EFFECT_3D_DISEASE {
                 let from = unit_position(caster_unit);
                 let to = unit_position(target_unit);
@@ -1398,7 +1398,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             let u = host_unit(host, call.index);
             capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
             let e = effect(kl, 3);
-            if h(O::EffectKind, e, &[]) == k::CAL_C_EFFECT_2D_LIGHTNING {
+            if super::calamity_capture::gfx_effect(e).mKind as i64 == k::CAL_C_EFFECT_2D_LIGHTNING {
                 eff_unit(u, e, None);
             } else {
                 eff_between_units(storm_unit, u, e, None);
@@ -1490,7 +1490,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         C::Morale => {
             capture(cap::CAL_W_MORALE, 0, 0, 0.0, 0.0);
             let t = target(c);
-            let e = hp(O::UcMoraleEffect, unit_class(t), &[]);
+            let e = crate::gamecpp::records::uc_links(unit_class(t)).mMoraleEffect as P;
             if e != 0 {
                 let mut handle = 0u32;
                 eff_unit(t, e, Some(&mut handle));

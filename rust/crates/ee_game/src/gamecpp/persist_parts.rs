@@ -76,7 +76,7 @@ pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_v
     }
     // SAFETY: the world's long members
     let (current, max) =
-        unsafe { (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers) };
+        (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers);
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as c_ulong;

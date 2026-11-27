@@ -209,7 +209,7 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 fn ask_complex(ask: *mut c_void) -> P {
     // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
     let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    hp(O::UnComplex, unit as P, &[])
+    crate::gamecpp::records::un(unit as P).mComplexUnit as P
 }
 fn complex_fields<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
     // SAFETY: a live complex unit's record

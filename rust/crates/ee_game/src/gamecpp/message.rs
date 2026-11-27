@@ -260,15 +260,15 @@ pub(super) fn player_by_slot(slot: i64) -> P {
 
 pub(super) fn num_players() -> c_ulong {
     // SAFETY: the world's member
-    unsafe { crate::gamecpp::records::world_rts(world()).mNumPlayers }
+    crate::gamecpp::records::world_rts(world()).mNumPlayers
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn new_str() -> Owned {
@@ -553,7 +553,7 @@ pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     h(O::LobbyReadLock, 0, &[]);
     h(O::LobbyReadUnlock, 0, &[]);
     h(O::PhysSetSeed, 0, &[get::<i32>(m, 2) as i64]);
-    h(O::UiSetRandomSeed, 0, &[get::<i32>(m, 2) as i64]);
+    super::world::set_ui_seed(get::<i32>(m, 2) as c_long);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);
@@ -680,7 +680,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_LAG => {
             // SAFETY: the world's member
-            unsafe { crate::gamecpp::records::world(world()).mLagStatus = i[1] as u16 };
+            crate::gamecpp::records::world(world()).mLagStatus = i[1] as u16;
             h(O::UiSetLagStatus, 0, &[i[1] as u16 as i64, i[2] as u8 as i64]);
         }
         EE_NETMSG_WACT_LOAD_PERCENT => {
@@ -694,7 +694,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_COLLISION_FLAGS => {
             // SAFETY: the world's member
-            let flags = unsafe { &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags };
+            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
             *flags = (flags.wrapping_add(1)) % 16;
         }
         EE_NETMSG_WACT_ZOOM => {

@@ -30,7 +30,7 @@ pub extern "C" fn ee_gamecpp_contagion_reference(unit: u64, add: u64) -> i64 {
 /// EE_CONTAGION_WORLD_MARK: the calamity's class flags set on (`set`) or cleared from the unit's complex unit.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_contagion_mark(unit: u64, calamity: u64, set: u64) -> i64 {
-    let cx = hp(O::UnComplex, unit as P, &[]);
+    let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let flags = h(O::CgClassFlags, calamity as P, &[]) as c_ulong;
     if cx != 0 {
         // SAFETY: the complex unit's record
@@ -56,7 +56,7 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
     let cx = unit as P;
     let mut at = Ge3DPoint::default();
     h(O::UnPosition, cx, &[ptr(&mut at)]);
-    if (crate::gamecpp::records::cx(cx).mContainer as usize) != 0 {
+    if !crate::gamecpp::records::cx(cx).mContainer.is_null() {
         return 0;
     }
     let area = near_area(at, radius);
@@ -74,7 +74,7 @@ pub extern "C" fn ee_gamecpp_contagion_near(unit: u64, radius: f32, list: *mut c
 /// EE_CONTAGION_WORLD_IMMUNE: the unit is immune (its effect 3 played on it, CONT's record first).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_contagion_immune(unit: u64) -> i64 {
-    let cx = hp(O::UnComplex, unit as P, &[]);
+    let cx = crate::gamecpp::records::un(unit as P).mComplexUnit as P;
     let mut effect: P = 0;
     if h(O::CxGetEffect, cx, &[3, ptr(&mut effect)]) == 0 {
         return 0;

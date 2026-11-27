@@ -73,9 +73,9 @@ fn effect(r: &mut Record, e: P) {
         return;
     }
     r.i32(ee_render::gfx::geffect_table::ee_gfx_geffect_index_of(e as *const c_void) as i32);
-    r.u32(h(O::GfxEffectDuration, e, &[]) as u32);
+    r.u32(gfx_effect(e).mDuration as u32);
     r.f32(hd(O::GfxEffectSize, e, &[], &[]));
-    r.u32(h(O::GfxEffectTime1, e, &[]) as u32);
+    r.u32(gfx_effect(e).mTime1 as u32);
 }
 
 fn sound(r: &mut Record, s: P) {
@@ -688,7 +688,7 @@ fn living_unit(pl: P, skip: i64) -> P {
     while u != 0 {
         // SAFETY: a live unit's record
         let alive = unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } > 0;
-        if hp(O::UnComplex, u, &[]) != 0 && alive {
+        if !crate::gamecpp::records::un(u).mComplexUnit.is_null() && alive {
             if skip == 0 {
                 return u;
             }
@@ -707,7 +707,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
     let m = hp(O::CalamityManager, 0, &[]);
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
+    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     // SAFETY: the live world's map's record
     let size = unsafe { (*super::map::map_rts(super::records::world_rts(world).mMap as P)).mSize };
     let tile = |u: P| {
@@ -741,7 +741,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
                 for (t, &target) in targets.iter().enumerate() {
                     let (x, y) = (px as c_ulong, py as c_ulong);
                     let at = Ge3DPoint::new(x as c_long as f32 + 0.5, y as c_long as f32 + 0.5, 0.0);
-                    let unit = hp(O::UnComplex, caster, &[]);
+                    let unit = crate::gamecpp::records::un(caster).mComplexUnit as P;
                     let cast = |unit: P, check: bool, target: P| {
                         h(O::KlCanCastAt, kl, &[pa(unit), cptr(&at), x as i64, y as i64, check as i64, pa(target)])
                             as c_long
@@ -771,7 +771,7 @@ fn unit_state(r: &mut Record, u: P) {
     }
     // SAFETY: a live unit's record
     r.i32(unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } as i32);
-    let cx = hp(O::UnComplex, u, &[]);
+    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
     r.u32((cx != 0) as u32);
     if cx == 0 {
         return;
@@ -785,7 +785,7 @@ fn unit_state(r: &mut Record, u: P) {
     r.i32(f.mNegativeMorale as i32);
     r.u32(f.mCloaked as u32);
     r.u32(f.mCalamityFlags as u32);
-    r.u32(h(O::CxFireEffect, cx, &[]) as u32);
+    r.u32(crate::gamecpp::records::cx(cx).mFireEffect.mValue);
     r.u32(f.mNumAreaEffects as u32);
 }
 
@@ -893,7 +893,7 @@ fn helper_state(r: &mut Record, helper: *const ee_sim::tech::contagion_store::Ee
             let u = cs::ee_contagion_helper_unit(helper, false, i) as P;
             r.u32(unit_id(u));
             r.i32((*crate::gamecpp::records::un_fields(u)).mHitPoints as i32);
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             r.u32(if cx != 0 { (*crate::gamecpp::records::cx_fields(cx)).mCalamityFlags as u32 } else { 0xffff_ffff });
         }
     }
@@ -946,7 +946,7 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     let m = hp(O::CalamityManager, 0, &[]);
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
+    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     let first_living = |pl: P| living_unit(pl, 0);
     for row in 0..64 as c_ulong {
         if (row % 8) as c_long != call % 8 {
@@ -996,4 +996,9 @@ mod tests {
         r.f32(1.0);
         assert_eq!(r.0, [1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0x80, 0x3f]);
     }
+}
+
+/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
+pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
+    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
 }

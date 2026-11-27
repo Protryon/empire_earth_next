@@ -358,7 +358,7 @@ fn first_building(player: c_ulong) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
     let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
     while u != 0 {
-        if gc::h(gc::O::UnComplex, u, &[]) != 0
+        if !crate::gamecpp::records::un(u).mComplexUnit.is_null()
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && h(O::UnitIsBuilding, u, &[]) != 0
         {
@@ -437,9 +437,9 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
     {
         use crate::rts::world::WorldCpp;
         let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld) as usize;
-        let mut c = ee_base::shim::ShimFfi;
-        // SAFETY: the game's world object's members
-        unsafe { (*c.map_slot(world), *c.lock_slot(world) as *const ee_base::ts::EeTsLock) }
+        // SAFETY: the game's world object's record (RTSWorld.cpp's cast)
+        let r = unsafe { &*ee_base::shim::ShimFfi.fields(world) };
+        (r.mMap as usize, r.mLock as *const ee_base::ts::EeTsLock)
     }
     #[cfg(test)]
     (0, core::ptr::null())
@@ -611,7 +611,7 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 { gc::h(gc::O::PlFirstUnit, player, &[]) as usize } else { 0 };
     while u != 0 {
-        let c = gc::h(gc::O::UnComplex, u, &[]) as usize;
+        let c = crate::gamecpp::records::un(u).mComplexUnit as usize;
         if c != 0
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()

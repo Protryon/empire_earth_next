@@ -8,6 +8,8 @@
 //! - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
 //!   the camera control and the `GE` math members stay C++ members of the class.
 
+#![allow(non_snake_case)]
+
 use core::ffi::{c_long, c_ulong};
 
 use crate::units::obj_fields::EeCxxPlayer;

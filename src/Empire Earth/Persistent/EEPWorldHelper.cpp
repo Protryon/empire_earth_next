@@ -495,8 +495,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsDebugCorrupt: ESDebugOut("EE load failure: Load game file is corrupt.\n");
         break;
     case O::PsDataPathFind: return gDataPath->FindFile(*(const UString*)a[0], *(FSFileSpec**)a[1]);
-    case O::PsMapL195610: return ((EEMap*)p)->mL195610;
-    case O::PsMapL195614: return ((EEMap*)p)->mL195614;
     case O::PsPphMaxPlayers: return (int64_t)((EEPPlayerHelper*)p)->mMaxPlayers;
     case O::PsPphLocalIndex: return ((EEPPlayerHelper*)p)->GetLocalPlayerIndex(*(long*)a[0]);
     case O::PsPphPlayerCount: return (int64_t)((EEPPlayerHelper*)p)->mPlayers.size();

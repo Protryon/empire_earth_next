@@ -40,7 +40,7 @@ fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: the unit's class record, as uf
-    unsafe { &*crate::gamecpp::records::uc_fields(hp(O::UnClass, u, &[])) }
+    unsafe { &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) }
 }
 
 /// The units of a player's list, each one's next read after the body ran.
@@ -73,7 +73,7 @@ fn c_line(line: &[u8]) -> CString {
 fn kill(pl: P, all: bool) {
     let current = hp(O::WorldCurrentPlayer, 0, &[]);
     each_unit(pl, |u| {
-        let cx = hp(O::UnComplex, u, &[]);
+        let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
         if !all && h(O::DcIsViewed, current, &[pa(u)]) != 0 {
             return;
         }
@@ -147,7 +147,7 @@ fn action(action: CheatAction, player: c_ulong) {
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             if uf(u).mHitPoints > 0 && cx != 0 && cf(cx).mPowerRegenTimer > 0 && cf(cx).mPower != stats(u).mPower {
                 cf(cx).mPower = stats(u).mPower;
             }
@@ -159,7 +159,7 @@ fn action(action: CheatAction, player: c_ulong) {
         }),
         CheatAction::Refuel => each_unit(pl, |u| {
             // living aircraft refuelled; grounded ones commandable again
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             if !(uf(u).mHitPoints > 0) || cx == 0 || !(stats(u).mFlightTime > 0) {
                 return;
             }

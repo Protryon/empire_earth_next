@@ -373,7 +373,7 @@ pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
 pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let time_of_day = {
         // SAFETY: the world's time of day
-        unsafe { crate::gamecpp::records::world(world()).mTimeOfDay }
+        crate::gamecpp::records::world(world()).mTimeOfDay
     };
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
@@ -1026,7 +1026,7 @@ fn tile_has_tree(tile: P) -> bool {
 fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillObject;
     let unit = hp(O::RoDoppelUnit, d, &[]);
-    let class = hp(O::UnClass, unit, &[]);
+    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let scale = crate::gamecpp::records::uc(class).mScale;
     let id = h(O::RoUnitId, unit, &[]) as i32;
     let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
@@ -1093,7 +1093,7 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
 fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillUnit;
     let unit = hp(O::RoDoppelUnit, d, &[]);
-    let class = hp(O::UnClass, unit, &[]);
+    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let scale = hd(O::RoDoppelScale, d, &[], &[]);
     let mut t = GeTransformation::default();
     if h(O::RoDoppelIsComplex, d, &[]) != 0 {
@@ -1374,10 +1374,10 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             let mut node = hp(O::RoTileFirstNode, tile, &[]);
             while node != 0 {
                 let mut unit = hp(O::RoNodeUnit, node, &[]);
-                if hp(O::UnComplex, unit, &[]) != 0 {
-                    unit = hp(O::UnComplex, unit, &[]);
-                    while hp(O::CxPreviousPart, unit, &[]) != 0 {
-                        unit = hp(O::CxPreviousPart, unit, &[]);
+                if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                    unit = crate::gamecpp::records::un(unit).mComplexUnit as P;
+                    while !crate::gamecpp::records::cx(unit).mPreviousPart.is_null() {
+                        unit = crate::gamecpp::records::cx(unit).mPreviousPart as P;
                     }
                 }
                 loop {
@@ -1385,7 +1385,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         && h(O::RoPickerContains, unit, &[]) == 0
                     {
                         if h(O::RoUnitIsTree, unit, &[]) == 0 {
-                            if hp(O::UnComplex, unit, &[]) != 0 {
+                            if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
                                 count += 1.0;
                             }
                             // SAFETY: the pool's count
@@ -1407,7 +1407,11 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             unsafe { *objects += 1 };
                         }
                     }
-                    unit = if hp(O::UnComplex, unit, &[]) != 0 { hp(O::RoUnitNextPart, unit, &[]) } else { 0 };
+                    unit = if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                        hp(O::RoUnitNextPart, unit, &[])
+                    } else {
+                        0
+                    };
                     if unit == 0 {
                         break;
                     }
@@ -1545,7 +1549,7 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
                 key.add(h(O::RoUnitId, unit, &[]) as u32);
                 key.add((crate::gamecpp::records::un(unit).mHitPoints as i64) as u32);
                 key.add((crate::gamecpp::records::un(unit).mResourceAmount as i64) as u32);
-                let complex = hp(O::UnComplex, unit, &[]);
+                let complex = crate::gamecpp::records::un(unit).mComplexUnit as P;
                 if complex != 0 {
                     // SAFETY: the complex unit's physical model's location (sixteen floats)
                     let location = unsafe { *(hp(O::RoComplexLocation, complex, &[]) as *const GeTransformation) };

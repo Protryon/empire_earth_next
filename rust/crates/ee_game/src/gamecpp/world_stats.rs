@@ -49,10 +49,10 @@ unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_
 fn record_flags(w: P) -> u32 {
     if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if unsafe { crate::gamecpp::records::world(w).mLoadingSavedGame } {
+    } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
         EE_UNITS_STATS_LOADING
     } else if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0
-        && !unsafe { crate::gamecpp::records::world(w).mGameScreenActive }
+        && !crate::gamecpp::records::world(w).mGameScreenActive
     {
         EE_UNITS_STATS_EDITOR
     } else {
@@ -119,14 +119,8 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let campaign = h(O::EpWideLength, options + gobj::OPT_CAMPAIGN_NAME, &[]) > 0 && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
-    // SAFETY (each): the world's plain members
-    let (start_time, victory_enabled, teams_locked) = unsafe {
-        (
-            crate::gamecpp::records::world(w).mStartTime,
-            crate::gamecpp::records::world(w).mVictoryEnabled,
-            crate::gamecpp::records::world(w).mTeamsLocked,
-        )
-    };
+    let world = crate::gamecpp::records::world(w);
+    let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
     let tile_count = h(O::WsTiles, w, &[]) as c_long;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {

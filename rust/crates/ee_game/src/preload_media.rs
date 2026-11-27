@@ -323,7 +323,7 @@ pub fn effect_media(effect: P, kind_count: impl Fn(c_long) -> c_long, kind_at: i
     if graphic != 0 {
         return graphic;
     }
-    let kind = h(O::EffectKind, effect, &[]) as c_long;
+    let kind = ee_render::gfx::effect_reads::GraphicEffect(effect as usize).fields().mKind;
     let count = kind_count(kind);
     let pick = h(O::PhysicsRandom, 0, &[0, i64::from(count.wrapping_sub(1))]) as c_long;
     kind_at(kind, pick)

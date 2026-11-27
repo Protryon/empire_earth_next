@@ -96,11 +96,11 @@ fn enemy(pl: P, other: c_ulong) -> c_ulong {
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn unit_player(u: P) -> P {
@@ -719,7 +719,7 @@ pub extern "C" fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
     let m = m as P;
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
+    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     for i in 1..n {
         let pl = crate::gamecpp::records::world_player(world, i as usize);
         // SAFETY: the live player's record
@@ -859,9 +859,9 @@ fn media(kl: P) -> EeCalamityClassMedia {
             continue;
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
-        m.duration[i] = h(O::GfxEffectDuration, e, &[]) as u32;
+        m.duration[i] = super::calamity_capture::gfx_effect(e).mDuration as u32;
         m.size[i] = hd(O::GfxEffectSize, e, &[], &[]);
-        m.time1[i] = h(O::GfxEffectTime1, e, &[]) as u32;
+        m.time1[i] = super::calamity_capture::gfx_effect(e).mTime1 as u32;
     }
     if hp(O::KlSound, kl, &[]) != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
@@ -1245,15 +1245,15 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
     match kind {
         cc::EE_CALAMITY_FUNCTOR_FIRE => {
             // alight: the burning effect once, then burn percent of its maximum hit points as damage unless carried
-            let max_hit_points = h(O::UnMaxHitPointsI32, u, &[]) as i32;
+            let max_hit_points = super::records::stats(crate::gamecpp::records::un(u).mStats as P).mMaxHitPoints as i32;
             let damage = ee_sim::tech::ffi::ee_contagion_fire_burn(functor(fu).mBurn as i32, max_hit_points);
             if cx != 0 {
                 h(O::CxSetIsDeletable, cx, &[0]);
             }
-            if h(O::CxFireEffect, cx, &[]) == 0 {
+            if crate::gamecpp::records::cx(cx).mFireEffect.mValue == 0 {
                 let mut handle = 0u32;
                 h(O::EffUnit, cx, &[pa(hp(O::FnEffect1, fu, &[])), ptr(&mut handle), 0, 0, 0]);
-                h(O::CxSetFireEffect, cx, &[handle as i64]);
+                crate::gamecpp::records::cx(cx).mFireEffect.mValue = handle;
             }
             if cx == 0 || hp(O::CxOutermostCarrier, cx, &[]) == cx {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
@@ -1263,11 +1263,9 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
         }
         cc::EE_CALAMITY_FUNCTOR_LEPROSY | cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
             // the unit class's leprosy or plague effect; the plague keeps the unit from being deleted
-            let e = hp(
-                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { O::UcLeprosyEffect } else { O::UcPlagueEffect },
-                unit_class(u),
-                &[],
-            );
+            let links = crate::gamecpp::records::uc_links(unit_class(u));
+            let e =
+                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect } as P;
             if e != 0 {
                 h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
             }
@@ -1300,8 +1298,8 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
                     return;
                 }
             }
-            let e =
-                hp(if functor(fu).mFlag { O::UcPulseCannonEffect } else { O::UcBattleCryEffect }, unit_class(u), &[]);
+            let links = crate::gamecpp::records::uc_links(unit_class(u));
+            let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect } as P;
             if e != 0 {
                 h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
             }
@@ -1340,7 +1338,7 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
                 return;
             }
             h(O::CxSetIsDeletable, cx, &[ucf(unit_class(u)).mIsDeletable as i64]);
-            let handle = h(O::CxFireEffect, cx, &[]);
+            let handle = crate::gamecpp::records::cx(cx).mFireEffect.mValue as i64;
             if handle == 0 {
                 return;
             }
@@ -1352,7 +1350,7 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
                     h(O::EffDestroy, 0, &[handle]);
                 }
             }
-            h(O::CxSetFireEffect, cx, &[0]);
+            crate::gamecpp::records::cx(cx).mFireEffect.mValue = 0;
         }
         cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
             if cx != 0 {

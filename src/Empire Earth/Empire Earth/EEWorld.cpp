@@ -300,7 +300,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::GhostDelete: delete (EEGhostUnit*)p;
         break;
-    case O::C12PlayerObserver: return ((EEPlayer*)p)->mObserverMode;
     case O::C12PlayerEnemy: return ((EEPlayer*)p)->mEnemies[a[0]] != 0;
     case O::WWriteLock: W->mLock->WriteLock();
         break;
@@ -430,7 +429,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::NewComputerPlayer: return P64(static_cast<EEPlayer*>(new EEComputerPlayer(*(UWideString*)p, (unsigned long)a[0])));
     case O::CpRefreshResourceCenters: ((EEComputerPlayer*)p)->RefreshResourceCenters();
         break;
-    case O::CpReplaceOnLoad: return ((EEComputerPlayer*)p)->mReplaceOnLoad;
     case O::SetDeferComputerRestore: gDeferComputerPlayerRestore = a[0] != 0;
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
@@ -443,8 +441,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::OptionsPlayerNew: return P64(new EEGameOptionsPlayer);
     case O::OptionsPlayerDelete: delete (EEGameOptionsPlayer*)p;
-        break;
-    case O::OptionsPlayerSetType: ((EEGameOptionsPlayer*)p)->mType = (unsigned long)a[0];
         break;
     // the units
     case O::UnNext: return P64(static_cast<EEUnit*>(UN->mNext));
@@ -472,7 +468,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::CxFindContacts: CX->FindContacts();
         break;
-    case O::CxPreviousPart: return P64(CX->mPreviousPart);
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
         break;
     case O::UcAddToTile: UC->AddToTile((EEUnit*)a[0]);
@@ -484,8 +479,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
         break;
     // the map, the managers and the globals
-    case O::MapSize: return ((EEMap*)p)->mSize;
-    case O::MapPlayerCount: return ((EEMap*)p)->mU19561C;
     case O::MapFogSeen: ((EEMap*)p)->FogSeen((EEPlayer*)a[0]);
         break;
     case O::MeshReferenceTile: gWorld.mMap->mTerrainMesh.ReferenceTile((long)a[0], (long)a[1]);
@@ -515,8 +508,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UiPostUpdateBackground: gUserInterface->PostUpdateBackgroundMedia();
         break;
     case O::UiPostPauseInformation: gUserInterface->PostPauseInformation(a[0] != 0);
-        break;
-    case O::UiSetRandomSeed: gUserInterface->mRandomSeed = (long)a[0];
         break;
     case O::DisplayWeatherEffects: return gDisplayWeatherEffects;
     case O::EnvSetEnabled: ((EEEnvironmentManager*)p)->SetEnabled(a[0] != 0);
@@ -597,10 +588,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::AmbientEnable: gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled);
         break;
     case O::AmbientRestart: gAmbientSoundManager.Restart();
-        break;
-    case O::PhysSetGameStarted: gPhysics->mGameStarted = true;
-        break;
-    case O::PhysClearAutoSave: gPhysics->mAutoSaveClock = 0;
         break;
     case O::CampaignProgressNew: return P64(new EECampaignProgress);
     case O::CampaignProgressDelete: delete (EECampaignProgress*)p;

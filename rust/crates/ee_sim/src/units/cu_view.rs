@@ -1498,7 +1498,6 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
 /// # Safety
 /// The world is live.
 unsafe fn current_player() -> Option<u64> {
-    let l = layout();
     // SAFETY: the caller's contract
     unsafe {
         let current = (*world_fields()).mCurrentPlayer;

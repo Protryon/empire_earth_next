@@ -368,7 +368,7 @@ fn settings<'a>() -> &'a crate::app::settings::EeAppSettingsFields {
 /// `gWorld.mWindYaw` (its address: the world's case).
 fn wind_yaw<'a>() -> &'a mut f32 {
     // SAFETY: the world's float member, used before the next C++ call
-    unsafe { &mut crate::gamecpp::records::world(world()).mWindYaw }
+    &mut crate::gamecpp::records::world(world()).mWindYaw
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
@@ -928,7 +928,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     sum = sum.wrapping_add(tick_sum);
     add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
     if flags & 4 != 0 {
-        let map = (crate::gamecpp::records::world_rts(world()).mMap as usize);
+        let map = crate::gamecpp::records::world_rts(world()).mMap as usize;
         add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(map as *mut c_void) as i64);
     }
     if flags & 0x100 != 0 {

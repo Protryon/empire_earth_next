@@ -71,7 +71,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
     case O::EffectDereference: GFX(p)->Dereference();
         break;
     case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
-    case O::EffectKind: return GFX(p)->mKind;
     case O::PhysicsRandom: return gPhysics->GetRandom((long)a[0], (long)a[1]);
     case O::SoundCount: return (int64_t)gSoundObjects.size();
     case O::SoundAt: return (int64_t)(intptr_t)gSoundObjects[(size_t)a[0]];
