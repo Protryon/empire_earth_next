@@ -559,6 +559,42 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => word(unit, l.unit_tile()) as i64,
             // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
+            // units round 15 (fork D): the cases that were one call of a Rust body
+            EE_UNITS_CU_S_SET_HOLDER_OF => body(EE_UNITS_CU_DO_SET_HOLDER, a, unit as i64, 0, 0),
+            EE_UNITS_CU_CONTAINER_RELEASE => body(EE_UNITS_CU_DO_RELEASE_CARGO, h((*u.cx()).mContainer) as u64, unit as i64, 0, 0),
+            EE_UNITS_CU_CONTACT_REMOVE_THIS => {
+                body(EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT, word(a, l.contact_node_data), unit as i64, 0, 0)
+            }
+            EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0),
+            EE_UNITS_CUM_QUEUE_UNCAPTURED => {
+                body(EE_UNITS_CU_DO_QUEUE_RESEARCH, unit, b as c_long as i64, i64::from(c != 0), 0)
+            }
+            EE_UNITS_CU_CREATE_DEATH_UNIT => {
+                crate::units::uc_body::game::ee_units_uc_body(
+                    crate::units::uc_body::EE_UNITS_UC_DO_CREATE_DEATH_UNIT,
+                    (*u.uf()).mUnitClass as *mut _,
+                    unit as usize as *mut _,
+                );
+                0
+            }
+            EE_UNITS_CU_CARGO_ADDED | EE_UNITS_CU_CARGO_REMOVED | EE_UNITS_CU_CARGO_UNLOADED => {
+                use crate::units::cls_dispatch::*;
+                let (row, flag) = match op {
+                    EE_UNITS_CU_CARGO_ADDED => (EE_UNITS_BODY_CARGO_ADDED, i64::from(b != 0)),
+                    EE_UNITS_CU_CARGO_REMOVED => (EE_UNITS_BODY_CARGO_REMOVED, 0),
+                    _ => (EE_UNITS_BODY_CARGO_UNLOADED, 0),
+                };
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    row as usize,
+                    (*u.uf()).mUnitClass as *mut _,
+                    unit as usize as *mut _,
+                    a,
+                    flag,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                0
+            }
             EE_UNITS_CU_TURRET_ANGLES_ASSIGN => {
                 (*u.cx()).mTurretAngles = a as usize as *mut f32;
                 0
@@ -1209,6 +1245,19 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 15 (fork D): the class's badly-hurt body
+            EE_UNITS_EU_BADLY_HURT => {
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_BADLY_HURT as usize,
+                    (*u.uf()).mUnitClass as *mut _,
+                    std::ptr::null_mut(),
+                    unit,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                );
+                0
+            }
             EE_UNITS_EU_COMPLEX => u.complex().0 as i64,
             EE_UNITS_EU_IN_CINEMATIC => i64::from(*at::<u8>(l.world_address, l.world_in_cinematic) != 0),
             EE_UNITS_EU_REGIONS => {
@@ -1580,6 +1629,12 @@ pub(crate) unsafe fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> 
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 15 (fork D): the statements that were one Rust call
+            EE_UNITS_AI_H_DROP_FINISHED_GOALS => {
+                goals::ee_units_unit_drop_finished_goals(unit, false);
+                0
+            }
+            EE_UNITS_AI_H_UPDATE_CAMOUFLAGE => body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, unit, b as c_long as i64, 0, 0),
             EE_UNITS_AI_H_COMMAND_TYPE => u.command_type(),
             EE_UNITS_AI_H_NEXT_TRIGGER_TIME => ulong((*u.cx()).mNextTriggerTime),
             EE_UNITS_AI_H_GOAL_KIND => u.goal_kind().map_or(-1, i64::from),
@@ -1970,6 +2025,29 @@ pub(crate) unsafe fn cond_host_view(
         let behavior = || (*u.cx()).mBehavior as usize as *const ee_data::tables::EeDataUnitBehaviorFields;
         Some(match op {
             EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
+            // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
+            EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
+                crate::units::uc_rest::game::ee_units_uc_rest(
+                    crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO,
+                    b as usize as *mut _,
+                    a as usize as *mut _,
+                    0,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                ) != 0,
+            ),
+            EE_UNITS_UAI_HAS_SUNK => i64::from(
+                crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                    crate::units::cls_dispatch::EE_UNITS_BODY_HAS_SUNK as usize,
+                    b as usize as *mut _,
+                    a as usize as *mut _,
+                    0,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                ) != 0,
+            ),
             EE_UNITS_UAI_CAN_TARGET_ENEMIES => i64::from(flag!(behavior(), mCanTargetEnemies)),
             EE_UNITS_UAI_CAN_FLEE => i64::from(flag!(behavior(), mCanFlee)),
             EE_UNITS_UAI_CAN_PURSUE => i64::from(flag!(behavior(), mCanPursuePastInitialContactLOS)),

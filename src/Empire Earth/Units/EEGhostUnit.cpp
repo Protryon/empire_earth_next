@@ -70,9 +70,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_TILE_TERRAIN: return theMap->GetTile((long)inB, (long)inC)->mTerrainType;
     case EE_UNITS_GHOST_TERRAIN_Z: return UFloatBits(theMap->mTerrainMesh.GetZ((long)inB, (long)inC));
     case EE_UNITS_GHOST_IS_LAND_TERRAIN: return EEIsLandTerrain((long)inB);
-    case EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN: return ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, (uint64_t)(uintptr_t)theGhost->mPlayer, 0, theGhost->mTileX, theGhost->mTileY) != 0;
-    case EE_UNITS_GHOST_DOCK_FACING: return ee_units_ucn_facing(0, (int32_t)theGhost->mTileX, (int32_t)theGhost->mTileY);   // cls_building.rs
-    case EE_UNITS_GHOST_SPACE_DOCK_YAW: return (uint32_t)ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_YAW, 0, 0, theGhost->mTileX, theGhost->mTileY);
     case EE_UNITS_GHOST_SET_YAW: theGhost->mTransformation.SetOrientationYPR(UBitsFloat((uint32_t)(inB)), 0.0f, 0.0f); return 0;
     case EE_UNITS_GHOST_NODE_IN_SET: return theNode->mUnit != NULL && gUnitSetManager.Contains(theNode->mUnit->mUnitClass->GetUnitType(), theGhost->mUnitSet);
     case EE_UNITS_GHOST_TILE_UNBLOCKED:
@@ -89,7 +86,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
     case EE_UNITS_GHOST_GET_MODEL: theGhost->GetModel(); return 0;
     case EE_UNITS_GHOST_AIRPORT_TILE_SIZE: return EEUnitClassOfKind<EE_CLASS_KIND_BUILDING>(gUnitClassTable[kUnitTypeAirport])->GetTileSize();
-    case EE_UNITS_GHOST_FACING_QUARTER: return ee_units_ucn_facing(2, (int32_t)(long)inB, (int32_t)(long)inC);
     case EE_UNITS_GHOST_SET_FARM_SLOT: EEGhostUnit::SetFarmSlotTile(theGhost, (long)inB); return 0;
     case EE_UNITS_GHOST_IS_LAND_BUILDING: return theGhost->mUnitClass->IsLandBuilding();
     case EE_UNITS_GHOST_SET_POSITION: theGhost->mTransformation.SetPosition(*EEGhostObject<GE3DPoint>(inA)); return 0;
@@ -107,7 +103,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_NEW: return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inA)->GetUnitType(), EEGhostObject<EEPlayer>((uint64_t)inB), inC != 0);
     case EE_UNITS_GHOST_ADD: gWorld.AddGhostUnit(theGhost); return 0;
     case EE_UNITS_GHOST_FARM_TYPE: return EEGetFarmType(EEGhostObject<EEPlayer>(inA));
-    case EE_UNITS_GHOST_WALL_PIECE_PART: return ee_units_ucb_wall_piece_part((int32_t)(long)inB, EEGhostObject<bool>(inA));
     case EE_UNITS_GHOST_SET_ANIMATION: theGhost->SetAnimation((long)inB); return 0;
     case EE_UNITS_GHOST_GATE_CLASS: return (uint64_t)(uintptr_t)EEUnitClassOfKind<EE_CLASS_KIND_GATE>(EEGhostObject<EEUnitClass>(inA));
     case EE_UNITS_GHOST_TECH_CLASS: return (uint64_t)(uintptr_t)gUnitClassTable[EEGhostObject<EEPlayer>(inA)->mTechnologies->Get((long)inB)->mData->mUnitClass];

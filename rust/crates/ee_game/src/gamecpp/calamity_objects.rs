@@ -136,7 +136,12 @@ fn effect_handle<'a>(c: P) -> &'a mut u32 {
 }
 
 fn effects(kl: P) -> [P; 4] {
-    [klass(kl).mGraphicEffect1 as P, klass(kl).mGraphicEffect2 as P, klass(kl).mGraphicEffect3 as P, klass(kl).mGraphicEffect4 as P]
+    [
+        klass(kl).mGraphicEffect1 as P,
+        klass(kl).mGraphicEffect2 as P,
+        klass(kl).mGraphicEffect3 as P,
+        klass(kl).mGraphicEffect4 as P,
+    ]
 }
 
 /// The calamity's player: its caster's, nature's without one.
@@ -911,7 +916,8 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
         if i < 4 {
             let e = hp(O::GfxEffectGet, 0, &[id as i64]);
             let k = klass(kl);
-            *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] = e as *mut _;
+            *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
+                e as *mut _;
             if e != 0 {
                 h(O::GfxEffectReference, e, &[]);
             }
@@ -946,7 +952,8 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
         return 0;
     }
     let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
-    let secondary = if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
+    let secondary =
+        if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
     super::calamity_io::class_run(which, kl, c, &run.params, [sound, secondary], elapsed)
 }
 

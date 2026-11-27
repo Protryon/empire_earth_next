@@ -159,6 +159,7 @@ pub mod pm_note;
 mod pm_tests;
 pub mod rally;
 pub(crate) mod rec;
+pub(crate) mod upd_calls;
 pub mod registry;
 pub mod research;
 pub mod rts_player_save;

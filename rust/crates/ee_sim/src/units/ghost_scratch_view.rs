@@ -69,7 +69,13 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_SET_POSITION | EE_UNITS_GHOST_LOCATION_TO_TILE => host(op, ghost, addr(&POSITION), b, c),
         EE_UNITS_GHOST_POINT_TILE_XY => host(op, ghost, a, addr(&TILE) as i64, addr(&XY) as i64),
         EE_UNITS_GHOST_SCRATCH_XY => XY.get()[b as usize] as i64,
-        EE_UNITS_GHOST_WALL_PIECE_PART => host(op, ghost, addr(&PIECE), b, c),
+        EE_UNITS_GHOST_WALL_PIECE_PART => {
+            // SAFETY: the flag's cell (units round 15, fork D: the Rust body without the C++ case)
+            let part = unsafe {
+                crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(b as c_long as i32, PIECE.with(|c| c.as_ptr()))
+            };
+            i64::from(part)
+        }
         EE_UNITS_GHOST_PIECE_FLAG => i64::from(PIECE.get()),
         EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {
             // SAFETY: the live ghost's member

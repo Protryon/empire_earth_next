@@ -100,8 +100,8 @@ mod game {
         unsafe { ee_units_upd_read(ctx, code) }
     }
     extern "C" fn act(ctx: *mut core::ffi::c_void, code: i32, a: i64, b: i64) -> i64 {
-        // SAFETY: as above
-        unsafe { ee_units_upd_act(ctx, code, a, b) }
+        // SAFETY: as above (the one-call operations first: upd_calls.rs)
+        unsafe { crate::units::upd_calls::upd_call(ctx, code, a, b).unwrap_or_else(|| ee_units_upd_act(ctx, code, a, b)) }
     }
 
     pub fn host(context: &mut EeUnitsUpdateContext) -> EeUnitsUpdateHost {

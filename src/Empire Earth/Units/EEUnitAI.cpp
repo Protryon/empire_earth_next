@@ -129,8 +129,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(CondGoal(inB))->GetAttackTarget());
     case EE_UNITS_UAI_CONVERT_ATTACK: return (bool)(static_cast<EEUGRust*>(CondGoal(inB))->Attack().convert != 0);
     case EE_UNITS_UAI_SELECT_TO_RELEASE: return (bool)(ee_units_ucn_select_to_release((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit)));
-    case EE_UNITS_UAI_ERUPT_VOLCANO: return ee_units_uc_rest(EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (((EEUnitClass*)(uintptr_t)inB)), theUnit, 0, 0, 0, NULL) != 0;
-    case EE_UNITS_UAI_HAS_SUNK: return ee_units_uck_dispatch(EE_UNITS_BODY_HAS_SUNK, (((EEUnitClass*)(uintptr_t)inB)), theUnit, 0, 0, 0, NULL) != 0;
     case EE_UNITS_UAI_ENEMIES_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), false));
     case EE_UNITS_UAI_PASSER_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), true));
     case EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH: return ee_units_atc_queue_length(CondTraffic(theUnit), theUnit);
@@ -142,8 +140,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_AI_H_CONDITION: return theUnit->mUnitClass->EvaluateCondition(theUnit, (long)inC);
     case EE_UNITS_AI_H_START_ACTION: theUnit->StartAction((long)inC); return 0;
     case EE_UNITS_AI_H_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
-    case EE_UNITS_AI_H_DROP_FINISHED_GOALS: ee_units_unit_drop_finished_goals((uint64_t)(uintptr_t)theUnit, false); return 0;
-    case EE_UNITS_AI_H_UPDATE_CAMOUFLAGE: ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, theUnit, ((long)inC), 0, 0); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
     case EE_UNITS_SCRIPT_H_NAME: sScriptName.Copy((const char*)std::string((const char*)(uintptr_t)inA, (size_t)inB).c_str(), 0, (unsigned long)inB, 0, true); return 0;
     case EE_UNITS_SCRIPT_H_FIND: return gDataPath->FindFile("Unit AI Scripts\\" + sScriptName + ".tai", *(FSFileSpec**)(uintptr_t)inA);
