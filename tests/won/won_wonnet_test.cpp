@@ -100,7 +100,29 @@ static bool KeyValid()
 }
 #include "ee/EEWonNetHost.inl"
 static int sOpHits[512];   // the host's ops the sequences reached
-static intptr_t WonNetHost(void* inCpp, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d) { sOpHits[(int)inOp & 511]++; return WonNetHostCall((EEWonNet*)inCpp, inOp, a, b, c, d); }
+// the routing connection's cases the game answers in Rust (wonnet.rs game_routing_op; EEWonNetHost.inl's until R6
+// WON lobby and network round 41), kept here as the driver's host
+static intptr_t WonNetRoutingHost(EEWonNet* w, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
+{
+    typedef EeWonNetOp Op;
+    EeWonNetObjects* o = ee_won_wonnet_objects(w->mRust);
+    switch (inOp) {
+    case Op::RoutingKill: Routing(o)->Kill(); return 0;
+    case Op::RoutingSetAuth: Routing(o)->SetAuth(User(o), AUTH_TYPE_PERSISTENT); return 0;
+    case Op::RoutingClearProductName: Routing(o)->ClearProductName(); return 0;
+    case Op::RoutingConnect: Routing(o)->ConnectAsync(*(IPAddr*)a, 15000); return 0;
+    case Op::RoutingMyClientId: return Routing(o)->GetMyClientId();
+    case Op::RoutingIgnoreClient: Routing(o)->IgnoreClient((unsigned short)a, b != 0); return 0;
+    case Op::DataLock: PlatMutexLock(Routing(o)->GetDataLock()); return 0;
+    case Op::DataUnlock: PlatMutexUnlock(Routing(o)->GetDataLock()); return 0;
+    case Op::StartGroupItr: Routing(o)->StartGroupItr(); return 0;
+    case Op::StartMemberItr: return Routing(o)->StartMemberItr((unsigned short)a);
+    case Op::SmartGet: return ee_won_smart_get(Routing(o)->mModel, (EeWonSmartGet)a, (unsigned short)b, 0, (EeWonSmartRecord*)c);
+    case Op::SmartFind: ee_won_smart_find(Routing(o)->mModel, (const wchar_t*)a, (size_t)b, (EeWonSmartRecord*)c, (bool*)d); return 0;
+    default: return WonNetHostCall(w, inOp, a, b, c, d);
+    }
+}
+static intptr_t WonNetHost(void* inCpp, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d) { sOpHits[(int)inOp & 511]++; return WonNetRoutingHost((EEWonNet*)inCpp, inOp, a, b, c, d); }
 }}
 
 // ---- the screens (R6 WON round 32): the deleted C++ (won_wonfront_orig.h) and the forwards to the Rust

@@ -188,6 +188,21 @@ pub fn servconn_set_auth(conn: *mut c_void, context: *mut c_void, auth_type: i32
         unsafe { crate::servconn::ee_won_servconn_set_auth(c, context, auth_type) };
     }
 }
+/// `((ServerConnection*)conn)->ConnectAsync(*address, timeout)` (`address` the C++ `IPAddr*`).
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the address reaches only the peer authentication op's maker
+pub fn servconn_connect_async(conn: *mut c_void, address: *const c_void, timeout: c_long) {
+    let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
+    if !c.is_null() {
+        // SAFETY: the connection's live Rust object
+        unsafe { crate::servconn::ee_won_servconn_connect_async(c, address, timeout) };
+    }
+}
+/// A `SmartRoutingConnection*`'s model and its lock (`mModel`, `GetDataLock()`; none for another object).
+pub fn smart_route(conn: *mut c_void) -> Option<(*mut crate::smartroute::EeWonSmartRoute, *mut c_void)> {
+    let m = cppcore::object_of(conn, EeWonCoreObject::Smart) as *mut crate::smartroute::EeWonSmartRoute;
+    let s = cppcore::socket(conn)?;
+    (!m.is_null()).then(|| (m, s.mutex().cast()))
+}
 /// `((UDPManagerSendRecvOp*)o)->GetDestAddr()` (none for another op).
 pub fn udp_request_address(o: *mut c_void) -> Option<EeWonIpAddr> {
     let r = cppcore::object_of(o, EeWonCoreObject::UdpSendRecv) as *const crate::udpops::EeWonUdpSendRecvOp;

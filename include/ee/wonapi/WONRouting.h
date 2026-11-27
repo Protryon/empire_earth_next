@@ -623,14 +623,6 @@ public:
     virtual void KillHook() { ee_won_servconn_kill_hook(this->mConn); }
     #include EE_WON_DRV(Routing_ServerConnection) // the drivers' members
     virtual void MsgCallback(const ByteBuffer*) {} //MsgCallback2fa500,ret4
-    void SetAuth(AuthContext* inContext, AuthType inType)
-    { ee_won_servconn_set_auth(this->mConn,reinterpret_cast<RefCount*>(inContext),inType); }
-    // the socket closed and an authenticated connect started; the peer authentication op (2abc40, borrowed)
-    AsyncOp* ConnectAsync(const IPAddr& address, unsigned long timeout)
-    {
-        return static_cast<AsyncOp*>(static_cast<RefCount*>(
-            ee_won_servconn_connect_async(this->mConn,static_cast<const void*>(&address),(long)timeout)));
-    }
     // the completion called when a connect finishes (2abdc0)
     void SetConnectCompletion(CompletionBase<AsyncOpPtr>* inCompletion)
     { ee_won_servconn_set_connect_completion(this->mConn,static_cast<RefCount*>(inCompletion)); }
@@ -732,17 +724,6 @@ public:
     virtual void RoutingOpCompleteHook(RoutingOp* inOp)
     { ee_won_smart_routeop_hook(this->mModel, this->GetDataLock(), inOp->mRust, static_cast<RefCount*>(inOp)); }
     #include EE_WON_DRV(Routing_SmartRoutingConnection) // the drivers' members
-    void StartGroupItr() { ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::Start, 1, 0, 0, 0); }
-    bool StartMemberItr(unsigned short inId) { return ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::Start, 2, inId, 0, 0) != 0; }
-    // 2c37d0: the client GetClient(id) finds ignored or not, the ignore list saved
-    void IgnoreClient(unsigned short inClientId, bool inOn) { ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::Ignore, inClientId, inOn, 0, 0); }
-    // a line of chat input: a command, a colon emote or a broadcast; its request sent (ee_won routecpp.rs)
-    bool HandleInput(const std::wstring& inInput, int inGroupIdContext = -1)
-    { return ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::HandleInput, (intptr_t) static_cast<RefCount*>(this), (intptr_t)inInput.data(), (intptr_t)inInput.length(), inGroupIdContext) != 0; }
-    // 2c2fc0, the ignore file's path (provisional name)
-    void SetProductName(const std::string& inPath) { ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::SetPath, (intptr_t)inPath.data(), (intptr_t)inPath.length(), 0, 0); }
-    void ClearProductName() { this->SetProductName(""); }
-    unsigned short GetMyClientId() { return (unsigned short)ee_won_smart_locked(this->GetDataLock(), this->mModel, EeWonSmartLocked::ClientId, 0, 0, 0, 0); } // OnChat 0x4d040c
     EeWonSmartRoute* mModel; // owned
 protected:
     virtual ~SmartRoutingConnection() { ee_won_smart_free(this->mModel); }

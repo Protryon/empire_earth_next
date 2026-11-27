@@ -7,3 +7,12 @@ void ConnectCallback(AsyncOp* inOp) { ee_won_servconn_connect_callback(this->mCo
 WONStatus ConnectBlock(const IPAddr& theAddr,DWORD theTimeout=0xffffffff)
 { return ee_won_servconn_connect_block(this->mConn,static_cast<const void*>(&theAddr),theTimeout); }
 void SetKeepAlivePeriod(DWORD theSeconds) { ee_won_servconn_set_keep_alive_period(this->mConn,theSeconds); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (the game's are wonnet.rs's, over cppnet)
+void SetAuth(AuthContext* inContext, AuthType inType)
+{ ee_won_servconn_set_auth(this->mConn,reinterpret_cast<RefCount*>(inContext),inType); }
+// the socket closed and an authenticated connect started; the peer authentication op (2abc40, borrowed)
+AsyncOp* ConnectAsync(const IPAddr& address, unsigned long timeout)
+{
+    return static_cast<AsyncOp*>(static_cast<RefCount*>(
+        ee_won_servconn_connect_async(this->mConn,static_cast<const void*>(&address),(long)timeout)));
+}
