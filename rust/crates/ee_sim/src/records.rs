@@ -47,6 +47,7 @@ pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
 pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
 pub use crate::units::player_save::EeUnitsPlayerSaveIo;
 pub use crate::units::unit_save::EeUnitsUnitSaveIo;
+pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 // the unit kind bits and the class bodies' rows (ee/EEUnitKind.h's templates and their callers read them)
 pub use crate::units::cls_dispatch::{

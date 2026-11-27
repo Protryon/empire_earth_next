@@ -473,6 +473,9 @@ struct EeUnitsPlayerWonders;
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 struct EeUnitsQueued;
 
+/// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
+struct EeUnitsWaypoints;
+
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
 struct EeUnitsRtsUnitFields {
   /// the unit's tile (-10000: off the map)
@@ -2411,6 +2414,16 @@ struct EeUnitsRtsPlayerFields {
 /// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
 /// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
 using EeUnitsUnitSaveIo = EeUnitsPlayerSaveIo;
+
+/// One waypoint (`EEComplexUnitWaypoint`, 20 bytes).
+struct EeUnitsWaypoint {
+  /// `mLocation`
+  float location[3];
+  /// `mDistance`: the path's length up to this waypoint
+  float distance;
+  /// `mStartDistance`: the path's length up to the waypoint before
+  float start_distance;
+};
 
 /// `EEUnitClass`'s pointer members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in

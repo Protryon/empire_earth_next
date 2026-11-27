@@ -17,6 +17,7 @@
 #include "rust/data/media.h"
 #include "rust/game/gamecpp.h"
 #include "lle/GEColor.h"
+#include "rust/sim/combat.h"
 
 class FSFileSpec;
 class EEUnitClass;

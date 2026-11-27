@@ -11,6 +11,7 @@
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
 #include "rust/sim/app.h"
+#include "rust/sim/units.h"
 
 // the holders' owners from their offsets: the unit classes derive singly (RTSUnit -> EEUnit -> EEComplexUnit), so an
 // offsetof is the member's place in every object of the class

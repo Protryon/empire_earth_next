@@ -814,7 +814,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_ACTION_CHANGED: UbObj<EEUnitClass>(inA)->ActionChanged(UbObj<EEComplexUnit>(inB)); return 0;
     case EE_UNITS_UB_KILL: UbObj<EEComplexUnit>(inA)->Kill((inC & 1) != 0, (inC & 2) != 0, (inC & 4) != 0); return 0;
     case EE_UNITS_UB_STATS_RESET: UbObj<EEPlayer>(inA)->mSavedGroups.Reset((long)inC, 1); return 0;
-    case EE_UNITS_UB_ADD_DEAD_STATISTIC: return EEAddDeadUnitStatistic(UbObj<EEComplexUnit>(inA));
+    case EE_UNITS_UB_ADD_DEAD_STATISTIC: return ee_units_dead_unit_statistic((uint64_t)(uintptr_t)static_cast<RTSUnit*>(UbObj<EEComplexUnit>(inA)));
     case EE_UNITS_UB_UNIT_STATS_LOWER: UUUnit(inA)->GetPlayer()->mSavedGroups.Lower((long)inC, 1); return 0;
     case EE_UNITS_UB_UNIT_STATS_RESET: UUUnit(inA)->GetPlayer()->mSavedGroups.Reset((long)inC, 1); return 0;
     case EE_UNITS_UB_HAS_DAMAGE_EFFECT: return UbObj<EEUnitClass>(inA)->mDamageEffect != NULL;

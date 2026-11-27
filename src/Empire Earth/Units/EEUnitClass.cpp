@@ -637,3 +637,321 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     }
     return 0;
 }
+
+// out of line from ee/EEUnit.h (its Rust function headers stay out of it)
+
+EEUnitClass::EEUnitClass(long inIsComplex, EEUnitClassRecord* inRecord, EEPhysicsModel* inPhysicsModel)
+{ ee_units_uc_class(EE_UNITS_UC_DO_CONSTRUCT, this, inRecord, inIsComplex, inPhysicsModel); }
+
+EEUnitAction* EEUnitClass::FindAction(long inKey)
+{ return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>(this->mAIScript), (int32_t)inKey))); }
+
+void EEUnitClass::UnitRemoved() { ee_units_uc_rest(EE_UNITS_UC_DO_R_UNIT_REMOVED, this, NULL, 0, 0, 0, NULL); }
+
+void EEUnitClass::LoadClassMedia()
+{ ee_units_uc_call(EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, this, NULL, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::UnloadClassMedia()
+{ ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, this, NULL, 0, 0, 0, NULL, NULL); }
+
+EEUnitClass::~EEUnitClass() { ee_units_uc_call(EE_UNITS_UC_DO_DESTROY, this, NULL, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::GroundLocation(GE3DPoint& ioLocation)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, this, NULL, 0, 0, 0, &ioLocation.mX); }
+
+void EEUnitClass::LocationToTile(const GE3DPoint& inLocation, long& outX, long& outY)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, this, NULL, H(&inLocation), (int64_t)H(&outX), (int64_t)H(&outY), NULL); }
+
+void EEUnitClass::CargoRemoved(EEComplexUnit* inUnit, EEComplexUnit* inCargo)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_CARGO_REMOVED, this, inUnit, H(inCargo), 0, 0, NULL); }
+
+void EEUnitClass::CargoAdded(EEComplexUnit* inUnit, EEComplexUnit* inCargo, bool inArg)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_CARGO_ADDED, this, inUnit, H(inCargo), inArg, 0, NULL); }
+
+void EEUnitClass::CargoUnloaded(EEComplexUnit* inUnit, EEComplexUnit* inCargo)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_CARGO_UNLOADED, this, inUnit, H(inCargo), 0, 0, NULL); }
+
+void EEUnitClass::GateReplaced(EEUnit* inGate, EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_GATE_REPLACED, this, NULL, H(inGate), (int64_t)H(inUnit), 0, NULL); }
+
+float EEUnitClass::GetHeightAt(EEComplexUnit* inUnit, const GE3DPoint& inLocation)
+{ return ee_units_ucn_height_at(H(this), H(inUnit), inLocation.mX, inLocation.mY, inLocation.mZ); }
+
+EEUnit* EEUnitClass::CreateUnit(long inX, long inY, long inPlayer, bool inIsFoundation, EEUnit* inCreator)
+{ return (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, this, NULL, H(inCreator), (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)inPlayer * 2 + inIsFoundation, NULL); }
+
+EEUnit* EEUnitClass::CreateUnitAt(GETransformation& inTransformation, long inPlayer, bool inIsFoundation, EEUnit* inCreator)
+{ return (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, this, NULL, H(inCreator), (int64_t)H(&inTransformation), (int64_t)inPlayer * 2 + inIsFoundation, NULL); }
+
+EEUnit* EEUnitClass::CreateUnitAtTile(EEPlayer* inPlayer, long inX, long inY, EEMap* inMap, float inHeading)
+{ return (EEUnit*)ee_units_uc_create_at(this, inPlayer, (float)(unsigned long)inX + 0.5f, (float)(unsigned long)inY + 0.5f, (uint32_t)inX, (uint32_t)inY, inMap, inHeading); }
+
+EEUnit* EEUnitClass::CreateUnitAtPoint(EEPlayer* inPlayer, float inX, float inY, EEMap* inMap, float inHeading)
+{ return (EEUnit*)ee_units_uc_create_at(this, inPlayer, inX, inY, UMFloorUnsigned(inX), UMFloorUnsigned(inY), inMap, inHeading); }
+
+void EEUnitClass::Flee(EEComplexUnit* inUnit) { ee_units_mv_flee(H(this), H(inUnit)); }
+
+void EEUnitClass::GetSurroundingTiles(EEComplexUnit* inUnit, std::vector<EETileCoordinate>& outTiles, long inCorners, bool inAppend)
+{ ee_units_ucn_surrounding_tiles(H(this), H(inUnit), H(&outTiles), (int32_t)inCorners, inAppend); }
+
+bool EEUnitClass::IsLandBuilding()
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, this, NULL, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::IsPartLeftOut(EEComplexUnit* inUnit)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::FliesOver()
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, this, NULL, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::IsPickable()
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PICKABLE, this, NULL, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::IsSelectable(EEUnit* inUnit)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_IS_SELECTABLE, this, NULL, H(inUnit), 0, 0, NULL) != 0; }
+
+void EEUnitClass::ActionChanged(EEComplexUnit* inUnit)
+{ ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, this, inUnit, 0, 0, 0, 0.0f); }
+
+bool EEUnitClass::CanMoveOnTerrain(EEUnit* inUnit, long inTerrainType)
+{ return ee_units_cls_can_move_on_terrain(this, inUnit != NULL ? inUnit->mStats : NULL, (int32_t)inTerrainType) != 0; }
+
+void EEUnitClass::RouteDockWaypoint(EEComplexUnit* inUnit) { ee_units_ucn_route_dock_waypoint(H(this), H(inUnit)); }
+
+bool EEUnitClass::FacesTarget(EEComplexUnit* inUnit, EEUnit* inTarget, bool inUseTolerance)
+{ return ee_units_ucn_faces_target(H(this), H(inUnit), H(inTarget), inUseTolerance); }
+
+void EEUnitClass::LaunchFromTurret(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& inLocation)
+{ ee_units_uc_call(EE_UNITS_UC_DO_LAUNCH_FROM_TURRET, this, inUnit, H(inTarget), 0, 0, (const float(*)[3])&inLocation.mX, NULL); }
+
+void EEUnitClass::FireShot(EEComplexUnit* inUnit) { ee_units_ucn_fire_shot(H(this), H(inUnit)); }
+
+bool EEUnitClass::FacesPoint(EEComplexUnit* inUnit, const GE3DPoint& inLocation, bool inUseTolerance)
+{ return ee_units_ucn_faces_point(H(this), H(inUnit), inLocation.mX, inLocation.mY, inUseTolerance); }
+
+void EEUnitClass::Regenerate(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_REGENERATE, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+bool EEUnitClass::IsDropSite() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_DROP_SITE); }
+bool EEUnitClass::IsCrusader() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_CRUSADER); }
+bool EEUnitClass::IsTransport() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_TRANSPORT); }
+bool EEUnitClass::IsAirBase() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_AIR_BASE); }
+bool EEUnitClass::IsPriest() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_PRIEST); }
+
+void EEUnitClass::AddWaypointAt(EEComplexUnit* inUnit, float inX, float inY, float inZ, bool inSnapToMap)
+{ ee_units_mv_add_waypoint_at(H(inUnit), inX, inY, inZ, inSnapToMap); }
+
+float EEUnitClass::GetElevationFactor(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
+{ return ee_units_uc_rest_f(EE_UNITS_UC_DO_R_ELEVATION_FACTOR, this, inUnit, H(inTarget), 0.0f, 0.0f, 0.0f); }
+
+bool EEUnitClass::CanEnter(EEUnitClass* inClass) { return ee_units_cls_can_enter(this, inClass) != 0; }
+
+void EEUnitClass::ReleaseUnitClasses()
+{ ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL); }
+
+void EEUnitClass::RegisterUnitClass(EEUnitClass* inClass)
+{ ee_units_uc_rest(EE_UNITS_UC_DO_R_REGISTER_CLASS, NULL, NULL, H(inClass), 0, 0, NULL); }
+
+void EEUnitClass::CreateUnitClasses() { ee_units_uc_class(EE_UNITS_UC_DO_CREATE_UNIT_CLASSES, NULL, NULL, 0, NULL); }
+
+long EEUnitClass::GetPassableFlags(EEUnit* inUnit)
+{ return ee_units_cls_passable_flags(this, inUnit != NULL ? inUnit->mStats : NULL); }
+
+bool EEUnitClass::FindTargetNear(EEComplexUnit* inUnit, float inRange, EEUnit** outTarget)
+{ return ee_units_uc_rest(EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, this, inUnit, 0, UFloatBits(inRange), (int64_t)H(outTarget), NULL) != 0; }
+
+long EEUnitClass::GetNumGoalQueues() { return ee_units_cls_num_goal_queues(this); }
+
+void EEUnitClass::GetClassesInSet(unsigned long inSet, std::vector<EEUnitClass*>& outClasses)
+{ ee_units_uc_call(EE_UNITS_UC_DO_CLASSES_IN_SET, NULL, NULL, H(&outClasses), inSet, 0, NULL, NULL); }
+
+void EEUnitClass::RegeneratePower(EEComplexUnit* inUnit) { ee_units_st_power(H(this), H(inUnit)); }
+
+void EEUnitClass::LevelGround(GETerrainMesh* inMesh, unsigned long inX, unsigned long inY, float* outZ)
+{ ee_units_lv_level_ground(H(this), H(inMesh), inX, inY, outZ); }
+
+void EEUnitClass::MoveToTileCentre(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::ReplantFarm(EEComplexUnit* inUnit, EEPlayer* inPlayer)
+{ ee_units_uc_call(EE_UNITS_UC_DO_REPLANT_FARM, this, inUnit, H(inPlayer), 0, 0, NULL, NULL); }
+
+EEUnit* EEUnitClass::FindImpactUnit(EEComplexUnit* inUnit)
+{ return (EEUnit*)(uintptr_t)ee_units_ucn_impact_unit(H(inUnit)); }
+
+void EEUnitClass::CreateRemainsUnit(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_CREATE_REMAINS_UNIT, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::UpdateCamouflageTimer(EEComplexUnit* inUnit) { ee_units_st_camouflage(H(this), H(inUnit)); }
+
+void EEUnitClass::TurnTurrets(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_TURN_TURRETS, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+EEAIContinent* EEUnitClass::GetContainerContinent(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
+{ return (EEAIContinent*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_CONTAINER_CONTINENT, this, inUnit, H(inTarget), 0, 0, NULL); }
+
+void EEUnitClass::LaunchStoredMissile(EEComplexUnit* inUnit)
+{ ee_units_ucs_call(EE_UNITS_UCS_DO_LAUNCH_STORED, this, inUnit, 0, NULL); }
+
+void EEUnitClass::LaunchShot(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& inLocation, EEComplexUnit* inCargo)
+{ ee_units_uc_call(EE_UNITS_UC_DO_LAUNCH_SHOT, this, inUnit, H(inTarget), (int64_t)H(inCargo), 0, (const float(*)[3])&inLocation.mX, NULL); }
+
+void EEUnitClass::FireOnAttackFrame(EEComplexUnit* inUnit, long inArg, long inFrame)
+{ ee_units_uc_call(EE_UNITS_UC_DO_FIRE_ON_ATTACK_FRAME, this, inUnit, 0, inArg, inFrame, NULL, NULL); }
+
+void EEUnitClass::AddToRegion(EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_REGION, this, NULL, H(inUnit), 0, 0, NULL); }
+
+void EEUnitClass::AddToTile(EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_TILE, this, NULL, H(inUnit), 0, 0, NULL); }
+
+bool EEUnitClass::HasArrived(EEComplexUnit* inUnit, float inValue)
+{ return ee_units_ucn_has_arrived(H(this), H(inUnit), inValue); }
+
+void EEUnitClass::BadlyHurt(EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_BADLY_HURT, this, NULL, H(inUnit), 0, 0, NULL); }
+
+void EEUnitClass::UnitDamaged(EEComplexUnit* inUnit, EEComplexUnit* inAttacker, long inDamage)
+{ ee_units_st_unit_damaged(H(this), H(inUnit)); }
+
+void EEUnitClass::RemoveFromRegion(EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, this, NULL, H(inUnit), 0, 0, NULL); }
+
+void EEUnitClass::RemoveFromTile(EEUnit* inUnit)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, this, NULL, H(inUnit), 0, 0, NULL); }
+
+void EEUnitClass::FleeAttacker(EEComplexUnit* inUnit) { ee_units_mv_flee_attacker(H(this), H(inUnit)); }
+
+long EEUnitClass::EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent)
+{ return (long)ee_units_uck_call(EE_UNITS_UCK_DO_EVALUATE_CONDITION, this, inUnit, 0, (int64_t)inEvent, 0, 0.0f); }
+
+void EEUnitClass::LoadButtons(EEPlayer* inPlayer)
+{ ee_units_uc_call(EE_UNITS_UC_DO_LOAD_BUTTONS, this, NULL, H(inPlayer), 0, 0, NULL, NULL); }
+
+void EEUnitClass::LoadMedia(EEPlayer* inPlayer)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_LOAD_MEDIA, this, NULL, H(inPlayer), 0, 0, NULL); }
+
+bool EEUnitClass::LaunchProjectile(EEComplexUnit* inUnit, const GE3DPoint& inLocation)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_LAUNCH_PROJECTILE, this, inUnit, H(&inLocation), 0, 0, NULL) != 0; }
+
+void EEUnitClass::UnloadButtons(EEPlayer* inPlayer)
+{ ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_BUTTONS, this, NULL, H(inPlayer), 0, 0, NULL, NULL); }
+
+void EEUnitClass::UnloadMedia(EEPlayer* inPlayer)
+{ ee_units_uck_dispatch(EE_UNITS_BODY_UNLOAD_MEDIA, this, NULL, H(inPlayer), 0, 0, NULL); }
+
+void EEUnitClass::Update(EEComplexUnit* inUnit)
+{ ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE, this, inUnit, 0, 0, 0, 0.0f); }
+
+long EEUnitClass::Animate(EEComplexUnit* inUnit)
+{ return (long)ee_units_uc_call(EE_UNITS_UC_DO_ANIMATE, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::UnitDied(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_UNIT_DIED, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::FindSafeLocation(EEComplexUnit* inUnit)
+{ ee_units_uc_call(EE_UNITS_UC_DO_FIND_SAFE_LOCATION, this, inUnit, 0, 0, 0, NULL, NULL); }
+
+void EEUnitClass::NextWaypoint(EEComplexUnit* inUnit) { ee_units_mv_next_waypoint(H(this), H(inUnit)); }
+void EEUnitClass::PathToGoal(EEComplexUnit* inUnit) { ee_units_mv_path_to_goal(H(this), H(inUnit)); }
+void EEUnitClass::FindPath(EEComplexUnit* inUnit) { ee_units_mv_find_path(H(this), H(inUnit)); }
+void EEUnitClass::Attacked(EEComplexUnit* inUnit) { ee_units_ucn_attacked(H(this), H(inUnit)); }
+
+bool EEUnitClass::CanUnloadAt(EEComplexUnit* inTransport, long inX, long inY)
+{ return ee_units_ucn_can_unload_at(H(this), H(inTransport), (int32_t)inX, (int32_t)inY); }
+
+bool EEUnitClass::CheckGroundImpact(EEComplexUnit* inUnit)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_GROUND_IMPACT, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::CheckWaterImpact(EEComplexUnit* inUnit)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_WATER_IMPACT, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+void EEUnitClass::FilterLoadable(std::vector<EEComplexUnit*>* ioUnits, EEComplexUnit* inTransport, std::vector<EEComplexUnit*>* outRejected)
+{ ee_units_ucn_filter_loadable(H(this), H(ioUnits), H(inTransport), H(outRejected)); }
+
+bool EEUnitClass::FindBoardingLocation(EEComplexUnit* inUnit, EEComplexUnit* inTransport, GE3DPoint& inLocation, GE3DPoint& outLocation)
+{ return ee_units_ucn_boarding_location(H(this), H(inUnit), H(inTransport), &inLocation.mX, &outLocation.mX); }
+
+void EEUnitClass::FindRendezvousTiles(std::vector<EEComplexUnit*>* inUnits, EEComplexUnit* inTransport, U2DPoint<long>* outTransportTile, U2DPoint<long>* outUnitTile)
+{ ee_units_ucn_rendezvous_tiles(H(this), H(inUnits), H(inTransport), (long(*)[2])outTransportTile, (long(*)[2])outUnitTile); }
+
+void EEUnitClass::FindUnloadTiles(EEComplexUnit* inTransport, U2DPoint<long>* inDestination, U2DPoint<long>* outUnloadTile, U2DPoint<long>* outFirstCargoTile, U2DPoint<long>* outTile)
+{ ee_units_ucn_unload_tiles(H(this), H(inTransport), (const long(*)[2])inDestination, (long(*)[2])outUnloadTile, (long(*)[2])outFirstCargoTile, (long(*)[2])outTile); }
+
+bool EEUnitClass::HasRoom(EEComplexUnit* inUnit, EEComplexUnit* inCargo)
+{ return ee_units_ucn_has_room(H(this), H(inUnit), H(inCargo)); }
+
+bool EEUnitClass::HasSunk(EEComplexUnit* inUnit)
+{ return ee_units_uck_dispatch(EE_UNITS_BODY_HAS_SUNK, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+bool EEUnitClass::SelectUnitToRelease(EEComplexUnit* inUnit)
+{ return ee_units_ucn_select_to_release(H(this), H(inUnit)); }
+
+bool EEUnitClass::AirAnimalReturnToAirport(EEComplexUnit* inUnit)
+{ return ee_units_uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+EEUnit* EEUnitClass::FindNextResource(EEComplexUnit* inUnit, EEUnit* inResource, unsigned long inKind, std::vector<EEUnit*>* ioUnits)
+{ return (EEUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE, this, inUnit, H(inResource), (int64_t)inKind, (int64_t)H(ioUnits), NULL); }
+
+EEUnit* EEUnitClass::FindStorage(EEComplexUnit* inUnit, bool inAnyStorage)
+{ return (EEUnit*)(uintptr_t)ee_units_ucn_find_storage(H(this), H(inUnit), inAnyStorage); }
+
+bool EEUnitClass::HasGatherPoint(EEComplexUnit* inUnit, EEUnit* inResource)
+{ return ee_units_ucn_has_gather_point(H(this), H(inUnit), H(inResource)); }
+
+EEUnit* EEUnitClass::FindResourceOfKind(EEComplexUnit* inUnit, EEUnit* inCenter, EEUnit* inResource, long inRange, unsigned long inKind, std::vector<EEUnit*>* ioUnits, bool inFarms)
+{ return (EEUnit*)(uintptr_t)ee_units_ucn_resource_of_kind(H(this), (uint32_t)this->mCategory, H(inUnit), H(inCenter), H(inResource), (int32_t)inRange, (uint32_t)inKind, H(ioUnits), inFarms); }
+
+EEUnit* EEUnitClass::FindNearestTargetBuilding(EEUnit* inUnit)
+{ return (EEUnit*)(uintptr_t)ee_units_ucn_nearest_target_building(H(this), H(inUnit)); }
+
+bool EEUnitClass::EruptVolcano(EEComplexUnit* inUnit)
+{ return ee_units_uc_rest(EE_UNITS_UC_DO_R_ERUPT_VOLCANO, this, inUnit, 0, 0, 0, NULL) != 0; }
+
+void EEUnitClass::ReleaseUnit(EEComplexUnit* inUnit)
+{ ee_units_ucb_call(EE_UNITS_UCB_DO_RELEASE_UNIT, this, inUnit, 0, 0, 0, NULL); }
+
+void EEUnitClass::UpdateArmed(EEComplexUnit* inUnit)
+{ ee_units_ucb_call(EE_UNITS_UCB_DO_UPDATE_ARMED, this, inUnit, 0, 0, 0, NULL); }
+
+EEComplexUnit* EEUnitClass::GetSecondPart(EEComplexUnit* inGate)
+{ return (EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, this, NULL, H(inGate), 0, 0, NULL); }
+
+EEComplexUnit* EEUnitClass::GetFourthPart(EEComplexUnit* inGate)
+{ return (EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, this, NULL, H(inGate), 0, 0, NULL); }
+
+EEComplexUnit* EEUnitClass::GetPart(EEComplexUnit* inGate, long inIndex)
+{ return (EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(H(this), H(inGate), inIndex); }
+
+bool EEUnitClass::AreEnemiesNear(EEComplexUnit* inUnit) { return ee_units_ucn_gate_near(H(this), H(inUnit), false); }
+bool EEUnitClass::IsPasserNear(EEComplexUnit* inUnit) { return ee_units_ucn_gate_near(H(this), H(inUnit), true); }
+
+unsigned long EEUnitClass::GetNextFlightState(EEComplexUnit* inUnit)
+{ return ee_units_ucn_next_flight_state(H(this), H(inUnit)); }
+
+bool EEUnitClass::IsBombOnTarget(EEComplexUnit* inUnit) { return ee_units_ucn_bomb_on_target(H(this), H(inUnit)); }
+bool EEUnitClass::IsAwayFromGoal(EEComplexUnit* inUnit) { return ee_units_ucn_away_from_goal(H(this), H(inUnit)); }
+
+void EEUnitClass::MissileActionChanged(EEComplexUnit* inUnit)
+{ EECombatShotStep(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION, this, inUnit); }
+
+void EEUnitClass::MissileUpdate(EEComplexUnit* inUnit)
+{ EECombatShotStep(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE, this, inUnit); }
+
+void EEUnitClass::ProjectileActionChanged(EEComplexUnit* inUnit)
+{ EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION, this, inUnit); }
+
+void EEUnitClass::ProjectileUpdate(EEComplexUnit* inUnit)
+{ EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE, this, inUnit); }
+
+void EEUnitClass::TorpedoUpdate(EEComplexUnit* inUnit)
+{ EECombatShotStep(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE, this, inUnit); }
+
+bool EEUnitClass::CanLoad(EEComplexUnit* inTransport, EEComplexUnit* inUnit)
+{ return ee_units_ucn_can_load(H(this), H(inTransport), H(inUnit)); }
+
+bool EEUnitClass::CanUnloadNear(EEComplexUnit* inTransport, EEComplexUnit* inCargo, U2DPoint<long>* ioUnloadTile, U2DPoint<long>* ioFirstCargoTile, U2DPoint<long>* inDestination)
+{ return ee_units_ucn_can_unload_near(H(this), H(inTransport), H(inCargo), (const long(*)[2])ioUnloadTile, (const long(*)[2])ioFirstCargoTile, (const long(*)[2])inDestination); }
+
+EEComplexUnit* EEUnitClass::GetLastLinked(EEComplexUnit* inUnit)
+{ return (EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_LAST_LINKED, this, NULL, H(inUnit), 0, 0, NULL); }
+

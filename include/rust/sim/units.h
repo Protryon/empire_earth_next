@@ -16557,9 +16557,6 @@ struct EeUnitsClsListHandle;
 /// The lists a host operation fills.
 struct EeUnitsCzList;
 
-/// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
-struct EeUnitsWaypoints;
-
 /// `UpdateFanaticismColor`'s function statics: the effect's two colours, the colour, the time last computed
 /// (the original's file static `sU563238`).
 struct FanaticismColors;
@@ -17147,16 +17144,6 @@ struct EeUnitsUuSoundView {
   float camera[3];
   float y_clip;
   float zoom;
-};
-
-/// One waypoint (`EEComplexUnitWaypoint`, 20 bytes).
-struct EeUnitsWaypoint {
-  /// `mLocation`
-  float location[3];
-  /// `mDistance`: the path's length up to this waypoint
-  float distance;
-  /// `mStartDistance`: the path's length up to the waypoint before
-  float start_distance;
 };
 
 /// The host: `(ctx, op, io) -> the answer`.

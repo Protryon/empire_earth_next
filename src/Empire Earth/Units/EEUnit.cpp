@@ -202,3 +202,46 @@ bool EEUnit::IsPassableBy(EEComplexUnit* inUnit)
 {
     return !this->mUnitClass->mBlocksTile || (this->mHitPoints == 0 && this->mUnitClass->mCategory != kUnitCategoryResource) || (this->mUnitClass->mResourceType == kResourceWood && inUnit != NULL && (bool)((inUnit->mStats->mTerrainMask >> 14) & 1));
 }
+
+// out of line from ee/EEUnit.h (its Rust function headers stay out of it)
+EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); }
+void EEUnit::CopyFrom(RTSUnit* inUnit) { ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, this, inUnit, 0, 0); }
+void EEUnit::Describe(UWideString& ioString) { ee_units_eu_describe(this, &ioString, false); }
+void EEUnit::DescribeLong(UWideString& ioString) { ee_units_eu_describe(this, &ioString, true); }
+void EEUnit::Clear() { ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, this, NULL, 0, 0); }
+void EEUnit::LastDereference() { ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, this, NULL, 0, 0); }
+
+void EEUnit::Remove(bool inUnloadInBackground)
+{ ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, this, NULL, inUnloadInBackground, 0); }
+
+bool EEUnit::UpdateHidden() { return ee_units_update_hidden((uint64_t)(uintptr_t)this); }
+
+EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange)
+{ return EEUnpackTile(ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, this, inFlag, inRange, 0)); }
+
+void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther)
+{ ee_units_eu_body(EE_UNITS_EU_DO_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0); }
+
+void EEUnit::LoadMedia(bool inIsFoundation)
+{ ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, this, NULL, inIsFoundation, 0); }
+
+void EEUnit::TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode)
+{ ee_units_eu_take_hit(this, inAttacker, inDamage, (uint32_t)inPlayerNumber, inMode); }
+
+EEUnit::EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
+
+bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount)
+{ return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
+
+void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer)
+{ ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }
+
+void EEUnit::Init(EEUnitClass* inClass, EEPlayer* inPlayer)
+{ ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, this, inClass, 0, (int64_t)(uintptr_t)inPlayer); }
+
+void EEUnit::SetHitPoints(long inHitPoints)
+{ ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, this, inHitPoints, 0, 0); }
+
+void EEUnit::MoveTo(long inX, long inY, bool inUpdateTiles)
+{ ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, this, inX, inY, inUpdateTiles); }
+

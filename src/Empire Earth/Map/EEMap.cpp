@@ -34,6 +34,7 @@
 #include "ee/EEAppCapture.h"
 #include "rust/game/gamecpp.h"
 #include "rust/render/gfx.h"
+#include "rust/sim/combat.h"
 
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)

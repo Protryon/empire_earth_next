@@ -17,6 +17,7 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPlayer.h"            // EESavePrimitive
 #include <string>
+#include "rust/sim/units.h"
 
 // (R5b.4, round 28: the class's and the upgrade's fields are read and written in place, ee_units improve.rs over the
 // records; the step factors are the class's improvement table's, read there)
