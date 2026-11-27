@@ -10,12 +10,40 @@
 /// count).
 pub const EE_WON_LIST_ITEM_AT: usize = 16;
 
-/// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
+/// Which of the game's closed ListItem hierarchy an item is (`ListItem::mKind`, set by each class's constructor): the
+/// game's list hosts answer an item's virtuals by it (itemobj.rs, R6 WON GUI round 43).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EeWonListItemKind {
+    /// `ListItem` itself (the default bodies)
+    #[default]
+    Base = 0,
+    /// `TextListItem`
+    Text,
+    /// `RustRow` (a `ListItem` over a Rust row, rowobj.rs)
+    RustRow,
+    /// `RustTextRow` (a `TextListItem` over a Rust row)
+    RustTextRow,
+    /// `MenuItem` (a `TextListItem`)
+    Menu,
+    /// `ComponentListItem`
+    Component,
+    /// `TreeItem` (treeobj.rs's row)
+    Tree,
+    /// `MultiListItem` (multiobj.rs's row)
+    MultiRow,
+    /// the lobby's `NetworkAdapterListItem` (a `MultiListItem` with the adapter's host, [`EeWonAdapterItemRec`])
+    NetAdapter,
+}
+
+/// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`). `mKind` sits in the padding after
+/// the two flags, so the record's size and its other offsets are the old ones.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWonListItemRec {
     pub mSelected: bool,
     pub mSelectable: bool,
+    pub mKind: EeWonListItemKind,
     pub mTop: i32,
     pub mWidth: i32,
     pub mHeight: i32,
@@ -24,6 +52,27 @@ pub struct EeWonListItemRec {
 /// The record of the game's list item `item` (a `ListItem*`).
 pub fn list_item(item: isize) -> *mut EeWonListItemRec {
     (item as usize).wrapping_add(EE_WON_LIST_ITEM_AT) as *mut EeWonListItemRec
+}
+
+/// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
+/// Compare passes.
+pub const EE_WON_LIST_ITEM_SIZE: usize = 32;
+
+/// The offset of NetworkAdapterListItem's record ([`EeWonAdapterItemRec`]) in the lobby's `NetworkAdapterListItem`
+/// (after MultiListItem's: ListItem's 32 bytes and its Rust row).
+pub const EE_WON_ADAPTER_ITEM_AT: usize = 40;
+
+/// NetworkAdapterListItem's member (`class NetworkAdapterListItem : public MultiListItem, public
+/// EeWonAdapterItemRec`): the adapter's host address (a `long`, 32 bits on Windows; 0 the default adapter).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonAdapterItemRec {
+    pub mHost: i32,
+}
+
+/// The record of the game's adapter row `item` (a `NetworkAdapterListItem*`).
+pub fn adapter_item(item: isize) -> *mut EeWonAdapterItemRec {
+    (item as usize).wrapping_add(EE_WON_ADAPTER_ITEM_AT) as *mut EeWonAdapterItemRec
 }
 
 /// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).

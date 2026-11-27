@@ -37,19 +37,23 @@ using namespace WONAPI;
 // by dlgsplit.rs, in Rust since R6 WON GUI round 40: lobbytext.rs)
 
 // Adapter list row holding the adapter's host address (RTTI in the global namespace, not WONAPI)
-class NetworkAdapterListItem : public MultiListItem {
+// (its Compare, the default adapter row (host 0) first and the others by their column text, is ee_won_gui itemobj.rs's
+// by the item's kind; its mHost a `long`, now 32 bits everywhere, is the record EeWonAdapterItemRec, records.rs)
+class NetworkAdapterListItem : public MultiListItem, public EeWonAdapterItemRec {
 public:
-    NetworkAdapterListItem(long inHost) : mHost(inHost) {}
+    NetworkAdapterListItem(int32_t inHost) : EeWonAdapterItemRec{inHost} { this->mKind=EeWonListItemKind::NetAdapter; }
     virtual int Compare(const ListItem* inOther,ListArea* inList) const;
-    long mHost; // 0x28; 0x2c bytes in all (the inherited column vector is at 0x18)
 };
-// Sorts the default adapter row (host 0) first, the others by their column text
 int NetworkAdapterListItem::Compare(const ListItem* inOther,ListArea* inList) const
 {
-    int anOrder=ee_won_dlg_adapter_order((int32_t)this->mHost,(int32_t)static_cast<const NetworkAdapterListItem*>(inOther)->mHost);
+    int anOrder=ee_won_dlg_adapter_order(this->mHost,static_cast<const NetworkAdapterListItem*>(inOther)->mHost);
     if(anOrder!=2) return anOrder;
     return MultiListItem::Compare(inOther,inList);
 }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(NetworkAdapterListItem, mHost) == EE_WON_ADAPTER_ITEM_AT, "records.rs's EeWonAdapterItemRec");
+#pragma clang diagnostic pop
 
 namespace WONAPI {
 
@@ -204,7 +208,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::AdaptersCount: return (intptr_t)reinterpret_cast<std::vector<LobbyNetAddress>*>(a)->size();
     case Op::AdapterHandle: return (intptr_t)(*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mHandle;
     case Op::AdapterNameLength: return (intptr_t)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mName).length();
-    case Op::AdapterInsertRow: aMulti->InsertItem(new NetworkAdapterListItem((long)b), -1); return 0;
+    case Op::AdapterInsertRow: aMulti->InsertItem(new NetworkAdapterListItem((int32_t)b), -1); return 0;
     case Op::AdapterSetName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(b))[c].mName), NULL); return 0;
     case Op::AdapterSetUnknownName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, LOBBY_STRING(ChooseNetworkAdapterDialog_Unknown_String), NULL); return 0;
     case Op::AdapterSetAddress: aMulti->SetString(aMulti->GetNumItems() - 1, 1, IPAddr((long)b, 0).GetHostString(true), NULL); return 0;

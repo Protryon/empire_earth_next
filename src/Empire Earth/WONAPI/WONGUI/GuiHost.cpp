@@ -384,7 +384,7 @@ extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_
 
 namespace WONAPI {
 // Creates an unselected, selectable list item with zero position and size
-ListItem::ListItem() : EeWonListItemRec{false, true, 0, 0, 0} {}
+ListItem::ListItem() : EeWonListItemRec{false, true, EeWonListItemKind::Base, 0, 0, 0} {}
 // Draws nothing
 void ListItem::Paint(Graphics&,ListArea*) {}
 // Orders two items by their addresses (true when this one comes first in memory)
@@ -454,7 +454,7 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
     return this->SetCell(row,column,item.get());
 }
 // Creates an empty row (the implicit constructor at 0x3fa110); the Rust row holds the cells
-MultiListItem::MultiListItem() { this->mRow=ee_won_mrow_new(this,ee_won_guicpp_mrow_call); }
+MultiListItem::MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,ee_won_guicpp_mrow_call); }
 // Destroys the row (0x00703db0): the Rust row gives its cells back
 MultiListItem::~MultiListItem() { ee_won_mrow_free(this->mRow); }
 
@@ -483,7 +483,7 @@ extern "C" intptr_t ee_won_guicpp_tnode_call(void* /*inComp*/, EeWonGuiOp op, in
 
 namespace WONAPI {
 // Creates a closed row at indent 0 with no parent and no index (the Rust row)
-TreeItem::TreeItem() { this->mNode=ee_won_tnode_new(this,ee_won_guicpp_tnode_call); }
+TreeItem::TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,ee_won_guicpp_tnode_call); }
 // Destroys the row: the Rust row gives its children and its wrapped item back
 TreeItem::~TreeItem() { ee_won_tnode_free(this->mNode); }
 

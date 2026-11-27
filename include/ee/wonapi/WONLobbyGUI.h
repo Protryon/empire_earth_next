@@ -1622,10 +1622,10 @@ inline SmartPtr<RawImage> MultiImageDecoder::DecodeRaw(const char* p) { return W
 // TextListItem's mColor (a long, now 32 bits everywhere) is the record EeWonTextListItemRec (records.rs)
 class TextListItem : public ListItem, public EeWonTextListItemRec {
 public:
-    TextListItem() : EeWonTextListItemRec{-1} {}
-    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
-    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) {}
-    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) {}
+    TextListItem() : EeWonTextListItemRec{-1} { this->mKind=EeWonListItemKind::Text; }
+    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) { this->mKind=EeWonListItemKind::Text; } // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
+    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) { this->mKind=EeWonListItemKind::Text; }
+    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) { this->mKind=EeWonListItemKind::Text; }
     virtual ~TextListItem() {}              // explicit inline destructor
     virtual void Paint(Graphics&, ListArea*);
     virtual void CalcDimensions(ListArea*);
@@ -1639,7 +1639,7 @@ public:
 // ee_won_lobby's rows.rs). The text row keeps TextListItem's members, which the lists and the rows' ops read.
 class RustRow : public ListItem {
 public:
-    explicit RustRow(EeWonRow* r) : mRow(r) {}
+    explicit RustRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustRow; }
     virtual ~RustRow() { ee_won_row_free(this->mRow); }
     virtual void Paint(Graphics& g,ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::Paint,this,l,(intptr_t)&g,0,0); }
     virtual void CalcDimensions(ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::CalcDimensions,this,l,0,0,0); }
@@ -1651,7 +1651,7 @@ public:
 };
 class RustTextRow : public TextListItem {
 public:
-    explicit RustTextRow(EeWonRow* r) : mRow(r) {}
+    explicit RustTextRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustTextRow; }
     virtual ~RustTextRow() { ee_won_row_free(this->mRow); }
     virtual void Paint(Graphics& g,ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::Paint,this,l,(intptr_t)&g,0,0); }
     virtual void CalcDimensions(ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::CalcDimensions,this,l,0,0,0); }
@@ -1682,7 +1682,7 @@ protected:
     virtual ~ComponentListItem(); // explicit destructor, at 0x006fdaa0
 public:
     ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
-        :EeWonCompListItemRec{sizable},mComponent(component) { this->mSelectable=selectable; }
+        :EeWonCompListItemRec{sizable},mComponent(component) { this->mKind=EeWonListItemKind::Component; this->mSelectable=selectable; }
     virtual void Paint(Graphics&,ListArea*);     // at 0x006fa510
     virtual void CalcDimensions(ListArea*); // at 0x006fa480
     virtual void SetViewport(ListArea*,Container*); // at 0x006fa4a0

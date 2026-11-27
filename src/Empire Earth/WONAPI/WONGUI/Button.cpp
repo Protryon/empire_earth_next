@@ -444,7 +444,7 @@ void MenuItem::Paint(Graphics& g,ListArea* area)
 // until R6 WON GUI round 36)
 // Creates an enabled menu item with the given text and listener and menu id 0
 MenuItem::MenuItem(const GUIString& text,ComponentListener* listener)
-    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) {}
+    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) { this->mKind=EeWonListItemKind::Menu; }
 // Adds a text item with a menu id and no listener (this overload is 0x006fd440; the listener overload
 // below is 0x006fd460)
 MenuItem* PopupMenu::AddItem(const GUIString& text,int id)
