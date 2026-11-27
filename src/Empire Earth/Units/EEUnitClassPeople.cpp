@@ -119,7 +119,6 @@ static int64_t EEUcpCanConvertRead(EEComplexUnit* inPriest, EEComplexUnit* inTar
     case EE_UNITS_UCP_CC_CRUSADER: return inPriest->mUnitClass->IsCrusader();
     case EE_UNITS_UCP_CC_ADAPTATION: return gCivPowersManager.HasPower(inPriest->GetPlayer(), kCivPowerAdaptation);
     case EE_UNITS_UCP_CC_SAME_PLAYER: return inTarget->mPlayer == inPriest->mPlayer;
-    case EE_UNITS_UCP_CC_ENEMY: return inPriest->mPlayer->mEnemies[inTarget->mPlayer->GetPlayerID()] != 0;
     case EE_UNITS_UCP_CC_CONVERSION_RATE: ioF[0] = inPriest->mStats->mConversionRate; return 0;
     case EE_UNITS_UCP_CC_TARGET_DISABLED: return inTarget->mIsDisabled;
     case EE_UNITS_UCP_CC_TARGET_PROTECTED: return inTarget->IsProtected();

@@ -70,7 +70,7 @@ pub const EE_UNITS_UAI_HAS_COMPUTER: i32 = 126;
 pub const EE_UNITS_UAI_CP_RESPONSE_RANGE: i32 = 127;
 /// `io.f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue`
 pub const EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: i32 = 128;
-/// `mPlayer->mHumanPlayer != NULL`
+/// `mPlayer->mHumanPlayer != NULL` (the game's host answers it from the record: cu_view.rs)
 pub const EE_UNITS_UAI_HAS_HUMAN: i32 = 129;
 /// `gWorld.mMap->mTerrainMesh.GetIsValidTile(c, d)` (as `unsigned long`s)
 pub const EE_UNITS_UAI_VALID_TILE: i32 = 131;

@@ -6902,9 +6902,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_PLAY_SOUND = 48;
 /// `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
 constexpr static const int32_t EE_UNITS_GROUP_OP_ACK_DELAY = 49;
 
-/// player `a`'s `mViewedUnit = b`
-constexpr static const int32_t EE_UNITS_GROUP_OP_SET_VIEWED_UNIT = 50;
-
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CLASS_COUNT = 51;
 
@@ -10416,7 +10413,7 @@ constexpr static const int32_t EE_UNITS_UAI_CP_RESPONSE_RANGE = 127;
 /// `io.f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue`
 constexpr static const int32_t EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE = 128;
 
-/// `mPlayer->mHumanPlayer != NULL`
+/// `mPlayer->mHumanPlayer != NULL` (the game's host answers it from the record: cu_view.rs)
 constexpr static const int32_t EE_UNITS_UAI_HAS_HUMAN = 129;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsValidTile(c, d)` (as `unsigned long`s)
@@ -16142,7 +16139,7 @@ constexpr static const int32_t EE_UNITS_LF_HEAL_THRESHOLD = 37;
 /// unit `a`'s `mPlayer`
 constexpr static const int32_t EE_UNITS_LF_PLAYER = 38;
 
-/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0`
+/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_LF_ALLIED = 39;
 
 /// `gUnitSetManager.GetSize()`
@@ -16352,7 +16349,7 @@ constexpr static const int32_t EE_UNITS_LF_Z = 28;
 /// unit `a`'s `mPlayer == unit->mPlayer`
 constexpr static const int32_t EE_UNITS_SR_SAME_PLAYER = 1;
 
-/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0`
+/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_SR_ENEMY = 2;
 
 /// complex unit `a`'s `mHitPoints`

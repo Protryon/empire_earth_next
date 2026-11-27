@@ -147,8 +147,6 @@ pub const EE_UNITS_GROUP_OP_LOCAL_SELECTION: i32 = 47;
 pub const EE_UNITS_GROUP_OP_PLAY_SOUND: i32 = 48;
 /// `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
 pub const EE_UNITS_GROUP_OP_ACK_DELAY: i32 = 49;
-/// player `a`'s `mViewedUnit = b`
-pub const EE_UNITS_GROUP_OP_SET_VIEWED_UNIT: i32 = 50;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_GROUP_OP_CLASS_COUNT: i32 = 51;
 /// player `a`'s `GetUpgrade(c)`
@@ -547,7 +545,8 @@ impl crate::units::selection::SelectionHost for GameGroups {
         read(|t| unsafe { crate::world::PlayerView::of(t, player) }.map_or(0, |p| p.viewed_unit_handle()))
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-        self.op(EE_UNITS_GROUP_OP_SET_VIEWED_UNIT, player, unit, 0, 0);
+        // SAFETY: a live player's record, written in place
+        unsafe { (*crate::world::player_fields::objects_of(player)).mViewedUnit = unit as usize as *mut _ };
     }
     fn sees_all(&mut self, player: u64) -> bool {
         // SAFETY: a live player
