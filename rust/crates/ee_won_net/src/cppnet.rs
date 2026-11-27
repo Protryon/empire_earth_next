@@ -307,6 +307,7 @@ pub fn hostop_addr(o: *mut c_void, which: i32) -> EeWonIpAddr {
     unsafe { *Box::from_raw(crate::hostop::ee_won_hostop_addr(h, which)) }
 }
 /// `HttpSessionAddOp(session, op)`: an HTTP get op on its host's connection.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the op reaches only the session's list, as the case passed it
 pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
     let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);
     if !s.is_null() {

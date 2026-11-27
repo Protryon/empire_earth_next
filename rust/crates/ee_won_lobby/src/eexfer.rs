@@ -451,7 +451,7 @@ impl EeWonEeXferSend {
         match self.net_socket() {
             Some((s, _)) => {
                 let mut n = -1;
-                let r = s.send(data, &mut n) as i64;
+                let r = s.send(data, &mut n);
                 if n >= 0 {
                     *sent = n;
                 }
