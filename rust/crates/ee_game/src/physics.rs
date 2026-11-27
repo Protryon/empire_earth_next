@@ -110,10 +110,7 @@ pub enum EePhysCpp {
     LogResponse,
     PauseGame,
     // ---- the world
-    ScenarioResult,
-    SetScenarioResult,
     ScenarioUpdate,
-    ScenarioShowingDialog,
     ScenarioCanShowDialog,
     ScenarioShowDialog,
     ScenarioReplaceUnit,
@@ -1078,6 +1075,14 @@ fn update_units() -> u32 {
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
+/// `gWorld.mScenarioManager`'s record (`EeScenarioManagerFields`: its cast, entry.rs).
+fn scenario<'a>() -> &'a mut ee_sim::scenario::manager::EeScenarioManagerFields {
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
+    let m = crate::gamecpp::records::g_fields().mScenarioManager as u64;
+    // SAFETY: the world's live scenario manager's record, used before the next C++ call
+    unsafe { &mut *(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut _) }
+}
+
 fn tick(p: P) {
     if ee_sim::app::capture::ee_app_capture_active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1139,15 +1144,15 @@ fn tick(p: P) {
     h0(O::AiUpdate);
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
-        result = h0(O::ScenarioResult);
+        result = scenario().mGameResult as i64;
     }
     h0(O::ScenarioUpdate);
-    let mut new_result = if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { h0(O::ScenarioResult) };
+    let mut new_result = if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { scenario().mGameResult as i64 };
     if new_result == 0 {
         if (view(|w| w.in_cinematic()) as i64) == 0 {
             new_result = ee_sim::units::game_over_host::ee_units_check_game_over(world() as u64) as c_long as i64;
             if new_result != 0 {
-                h(O::SetScenarioResult, 0, &[new_result]);
+                scenario().mGameResult = new_result as c_long;
                 end_game(p, new_result == 1);
             }
         }
@@ -1193,7 +1198,7 @@ fn tick(p: P) {
     );
     if !(get!(r, mAutoSaveClock) as c_ulong > settings().mAutoSaveInMilliseconds)
         || (view(|w| w.in_cinematic()) as i64) != 0
-        || h0(O::ScenarioShowingDialog) != 0
+        || scenario().mIsShowingDialog
     {
         return;
     }

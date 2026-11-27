@@ -81,10 +81,10 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
-    let players = h(O::EwNumPlayers, 0, &[]) as c_ulong;
+    let players = super::records::g_rts().mNumPlayers;
     r.u32(players as u32);
     for i in 0..players {
-        let p = hp(O::EwPlayerAt, 0, &[i as i64]);
+        let p = super::records::world_player(super::records::g_world(), i as usize);
         if p == 0 {
             r.u32(0);
             continue;

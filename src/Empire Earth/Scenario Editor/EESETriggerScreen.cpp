@@ -47,7 +47,6 @@ extern "C" int32_t ee_screenscpp_sets(uint32_t inOp, void* const* p, int32_t* i,
 {
     switch (inOp) {
     case EE_SCREENS_SETS_OP_FONT_HEIGHT: return (int32_t)gU531930->GetHeight();
-    case EE_SCREENS_SETS_OP_DEBUG_IDS: return gWorld.mScenarioManager->mShowDebugIDs ? 1 : 0;
     case EE_SCREENS_SETS_OP_REDRAW: gUIManager->RedrawAll(); return 0;
     case EE_SCREENS_SETS_OP_STORING: gB4C3220 = i[0] != 0; return 0;
     }

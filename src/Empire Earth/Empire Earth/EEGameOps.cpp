@@ -186,7 +186,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the world, the map, the physics
     case O::WorldAddr: return P64(&::gWorld);
-    case O::WorldPlayer: return P64(::gWorld.mPlayers[a[0]]);
     case O::WorldCurrentPlayer: return P64(::gWorld.GetCurrentPlayer());
     case O::MapTile: return P64(::gWorld.mMap->GetTile((long)a[0], (long)a[1]));
     case O::TileUnits: return P64(((EEMapTile*)p)->mUnits);

@@ -446,6 +446,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
             Some(bits(*m.get(a[1] as usize)?.get(a[2] as usize)?))
         }
         EE_SCENARIO_WX_TILE_EXISTS => b(tile(a[0], a[1]).is_some()),
+        EE_SCENARIO_WX_ENV_EXISTS => b(!get!(w.fields(), mEnvironmentManager).is_null()),
         EE_SCENARIO_WX_TILE_HEIGHT | EE_SCENARIO_WX_TILE_GET_HEIGHT => Some(bits(tile(a[0], a[1])?.height())),
         EE_SCENARIO_WX_TILE_WATER => {
             let terrain = tile(a[0], a[1])?.terrain_type();
@@ -801,6 +802,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     let area = || unsafe { (record(EE_SCENARIO_EN_AREA_FIELDS, p) as *const EeScenarioAreaFields).as_ref() };
     let at = |v: &[c_ulong]| v.get(a as usize).map_or(0, |&x| x as i64);
     Some(match op {
+        EE_SCENARIO_CAP_MANAGER => get!(w.fields(), mScenarioManager) as i64,
         EE_SCENARIO_CAP_IN_CINEMATIC => w.in_cinematic() as i64,
         EE_SCENARIO_CAP_NUM_PLAYERS => w.num_players() as i64,
         EE_SCENARIO_CAP_PLAYER => w.player(a as usize).map_or(0, |p| p.handle() as i64),

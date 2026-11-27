@@ -206,7 +206,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
     let i = c.i;
     match op {
         EE_NETMSG_OP_SENDER => player_by_slot(h(O::MsgOrigin, m as P, &[])) as i64,
-        EE_NETMSG_OP_PLAYER => h(O::WorldPlayer, 0, &[i[0]]),
+        EE_NETMSG_OP_PLAYER => crate::gamecpp::records::g_player(i[0] as usize) as i64,
         EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
         EE_NETMSG_OP_GROUP => h(O::PlActiveGroup, a as P, &[]),
         EE_NETMSG_OP_SAVED_GROUP => h(O::PlSavedGroupAt, a as P, &[i[0]]),

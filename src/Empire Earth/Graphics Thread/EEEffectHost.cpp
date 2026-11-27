@@ -375,8 +375,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwGlowRows: return (uint32_t)gWorld.GetMap()->mTerrainMesh.GetNumVisibleTileRows();
     // the manager's world, the memory files, the effects' file
     case O::FwManagerRust: return P64(gWorld.mEffectManager != NULL ? gWorld.mEffectManager->mRust : (EeGfxEffectManager*)NULL);
-    case O::FwCurrentPlayerIndex: return (uint32_t)::gWorld.mCurrentPlayer;
-    case O::FwNumPlayers: return (uint32_t)::gWorld.mNumPlayers;
     case O::FwMemoryNew: return P64(static_cast<FSFile*>(new FSMemoryFile));
     case O::FwMemoryRewind: static_cast<FSMemoryFile*>((FSFile*)p)->SetPosition(0, kFileOriginBegin, false);
         break;

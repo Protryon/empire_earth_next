@@ -796,7 +796,7 @@ pub fn sight_capture_sweep() {
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players() as c_ulong;
     for p in 1..n {
-        let player = gc::h(gc::O::WorldPlayer, 0, &[p as i64]) as usize;
+        let player = crate::gamecpp::records::g_player(p as usize);
         if player == 0 {
             continue;
         }
@@ -808,7 +808,7 @@ pub fn sight_capture_sweep() {
         hf(O::MapRemoveSight, player, &[1], &[points[0][0] + 2.0, points[0][1] - 1.0, radius * 0.5]);
     }
     if n > 1 {
-        let last = gc::h(gc::O::WorldPlayer, 0, &[(n - 1) as i64]) as usize;
+        let last = crate::gamecpp::records::g_player((n - 1) as usize);
         gc::h(gc::O::DcExplore, last, &[]);
         h(O::MapFogSeen, last, &[]);
     }

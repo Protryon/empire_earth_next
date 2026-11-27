@@ -222,12 +222,9 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EwStatsSeries: return P64(((EEPlayerStatistics*)p)->mStats);
     case O::EwStatsEndTime: return ((EEPlayerStatistics*)p)->mEndTime;
-    case O::EwNumPlayers: return gWorld.mNumPlayers;
-    case O::EwPlayerAt: return P64(gWorld.mPlayers[a[0]]);
     case O::EwPlayerStatistics: return P64(&B_PL->mSavedGroups);
     case O::EwPhysicsSeed: return gPhysics->mRandom.GetSeed();
     // round 10, lane D: the environment manager (gamecpp weather.rs) and the wonder victory (civilization.rs)
-    case O::DeManager: return P64(gWorld.mEnvironmentManager);
     case O::DeNewStorm: return P64(new EEEMStorm((long)a[0], B_EM));
     case O::DeStormPush: B_EM->mStorms.push_back((EEEMStorm*)a[0]);
         break;
@@ -248,14 +245,11 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DeC24: return P64(&B_EM->mC24);
     case O::DeColorLoad: return ((GEColor*)p)->Load(*(FSFile*)a[0]);
     case O::DeColorSave: return ((GEColor*)p)->Save(*(FSFile*)a[0]);
-    case O::DwNeeded: return gWorld.mNumberOfWondersToWin;
     case O::DwWonderTime: return ((EEPlayer*)p)->GetWonderTime((long)a[0]);
     case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
     case O::DcStrBytes: return P64((const char*)*(UWideString*)p);
     case O::DcMultiplayer: return gCommunications->GetIsMultiplayerSession();
-    case O::DcCheatsEnabled: return gWorld.mCheatsEnabled;
-    case O::DcNumPlayers: return (int64_t)gWorld.mNumPlayers;
     case O::DcChatLog: gUserInterface->AddChatLogEntry(UWideString((const char*)a[0]), 0);
         break;
     case O::DcClosestTile: return gWorld.mMap != NULL && gWorld.mMap->GetClosestTile((GE3DPoint*)a[0], (long*)a[1], (long*)a[2]) != NULL;

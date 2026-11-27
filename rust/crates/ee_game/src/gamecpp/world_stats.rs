@@ -37,11 +37,13 @@ unsafe extern "C" fn set(_: *mut c_void, slot: u32, series: c_long, value: c_lon
 }
 
 unsafe extern "C" fn cap(_: *mut c_void, slot: u32, resource: u32) -> c_long {
-    h(O::WsStatsCap, 0, &[slot as i64, resource as i64]) as c_long
+    // SAFETY: the world's player `slot`'s record
+    unsafe { (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] }
 }
 
 unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_long) {
-    h(O::WsStatsSetCap, 0, &[slot as i64, resource as i64, value as i64]);
+    // SAFETY: as cap
+    unsafe { (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] = value };
 }
 
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
@@ -137,7 +139,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     });
     let default_name = Owned::new(O::StrNew, O::StrFree);
     h(O::StrComputerName, default_name.0, &[]);
-    let count = h(O::WsNumPlayers, w, &[]) as usize;
+    let count = super::records::world_rts(w).mNumPlayers as usize;
     let mut players: Vec<EeAppStatsPlayer> = (0..count)
         .map(|_| EeAppStatsPlayer {
             id: 0,
@@ -153,7 +155,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         h(O::WsPlayer, w, &[i as i64, pa(default_name.0), ptr(player)]);
     }
     let mut stats_world = EeAppStatsWorld {
-        current: h(O::WsCurrent, w, &[]) as c_long,
+        current: super::records::world(w).mCurrentPlayer,
         is_scenario: scenario,
         end_time,
         ..Default::default()

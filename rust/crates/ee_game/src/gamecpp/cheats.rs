@@ -121,7 +121,7 @@ fn research_all(pl: P) {
 
 /// One cheat's work for a player (below the player count).
 fn action(action: CheatAction, player: c_ulong) {
-    let pl = hp(O::WorldPlayer, 0, &[player as i64]);
+    let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
         CheatAction::Explore => {
@@ -217,10 +217,10 @@ impl CheatHost for Host {
         h(O::DcMultiplayer, 0, &[]) != 0
     }
     fn cheats_enabled(&mut self) -> bool {
-        h(O::DcCheatsEnabled, 0, &[]) != 0
+        super::records::g_fields().mCheatsEnabled
     }
     fn players(&mut self) -> c_ulong {
-        h(O::DcNumPlayers, 0, &[]) as c_ulong
+        super::records::g_rts().mNumPlayers
     }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);

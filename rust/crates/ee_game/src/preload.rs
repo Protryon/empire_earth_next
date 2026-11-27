@@ -26,7 +26,6 @@ pub enum EePreloadCpp {
     ThreadPriority,
     SetThreadPriority,
     /// `gWorld.mPlayers[a0]`
-    Player,
     /// `gUnitClassTable[a0]`
     Class,
     SetUnitClassMedia,
@@ -149,7 +148,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(p),
         MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => {
-            let player = h(O::Player, 0, &[parameter1 as isize as i64]) as P;
+            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 let class = h(O::Class, 0, &[parameter2 as isize as i64]) as P;
                 if class != 0 {
@@ -165,7 +164,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             }
         }
         MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => {
-            let player = h(O::Player, 0, &[parameter1 as isize as i64]) as P;
+            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
                     crate::tech_tree::objects::player_tree(player),

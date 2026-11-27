@@ -373,8 +373,8 @@ pub extern "C" fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
     let mut colors = [0u16; 17];
     let players = super::map::num_players() as c_ulong;
     for i in 0..players as usize {
-        units[i] = h(O::MmPackPlayerColor, hp(O::WorldPlayer, 0, &[i as i64]), &[]) as u16;
-        colors[i] = h(O::MmPackShade, hp(O::WorldPlayer, 0, &[i as i64]), &[]) as u16;
+        units[i] = h(O::MmPackPlayerColor, crate::gamecpp::records::g_player(i), &[]) as u16;
+        colors[i] = h(O::MmPackShade, crate::gamecpp::records::g_player(i), &[]) as u16;
     }
     // SAFETY: the mini map's Rust half
     unsafe { ee_app_minimap_recolor(rust(mm as P), units.as_ptr(), colors.as_ptr()) };

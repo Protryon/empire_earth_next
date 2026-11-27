@@ -125,7 +125,7 @@ fn map_tile_at(map: P, i: i64) -> P {
 }
 
 fn player(i: u64) -> P {
-    hp(O::WorldPlayer, 0, &[i as i64])
+    crate::gamecpp::records::g_player(i as usize)
 }
 
 fn unit_id(u: P) -> c_ulong {

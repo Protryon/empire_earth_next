@@ -265,7 +265,6 @@ pub enum EeGameCpp {
     OffMapSetReason,
     // ---- the world, the map, the physics
     WorldAddr,
-    WorldPlayer,
     WorldCurrentPlayer,
     MapTile,
     TileUnits,
@@ -2344,7 +2343,6 @@ pub enum EeGameCpp {
     DsPathAt,
     DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
-    DeManager,
     DeNewStorm,
     DeStormPush,
     DeStormCount,
@@ -2379,8 +2377,6 @@ pub enum EeGameCpp {
     DcSetHitPoints,
     DcEndGame,
     DcMultiplayer,
-    DcCheatsEnabled,
-    DcNumPlayers,
     DcChatLog,
     DcClosestTile,
     DcWorldUnit,
@@ -2403,7 +2399,6 @@ pub enum EeGameCpp {
     DvDeferredPush,
     DvDeferred,
     // EEVCWonder.cpp (civilization.rs)
-    DwNeeded,
     DwWonderTime,
     DwVictoryTime,
     // EECameraControl.cpp (camera_host.rs)
@@ -2434,14 +2429,10 @@ pub enum EeGameCpp {
     UsgSave,
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
     WsTiles,
-    WsNumPlayers,
     WsPlayer,
-    WsCurrent,
     WsBase,
     WsLevel,
     WsStatsSet,
-    WsStatsCap,
-    WsStatsSetCap,
     //
     // ---- round 11, lane A (EECore11OpA's cases)
     FwLayGobjFields,
@@ -2500,8 +2491,6 @@ pub enum EeGameCpp {
     FwAreaEffect,
     FwGlowRows,
     FwManagerRust,
-    FwCurrentPlayerIndex,
-    FwNumPlayers,
     FwMemoryNew,
     FwMemoryRewind,
     FwMemoryDelete,
@@ -2713,9 +2702,7 @@ pub enum EeGameCpp {
     EgTraceOn,
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
-    EwNumPlayers,
     EwPhysicsSeed,
-    EwPlayerAt,
     EwPlayerStatistics,
     EwRecordStatistics,
     EwStatsEndTime,

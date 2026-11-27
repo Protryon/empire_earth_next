@@ -314,6 +314,11 @@ pub fn g_world() -> P {
     layout().world_address as P
 }
 
+/// `gWorld.mPlayers[i]` (0 for an empty slot).
+pub fn g_player(i: usize) -> P {
+    world_player(g_world(), i)
+}
+
 /// `gWorld`'s `RTSWorld` record ([`world_rts`]).
 pub fn g_rts<'a>() -> &'a mut ee_sim::records::EeRtsWorldFields {
     world_rts(g_world())

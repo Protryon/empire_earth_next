@@ -55,7 +55,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::ThreadPriority: return DP->mThread->GetPriority();
     case O::SetThreadPriority: DP->mThread->SetPriority((long)a[0]);
         break;
-    case O::Player: return P64(gWorld.mPlayers[a[0]]);
     case O::Class: return P64(gUnitClassTable[a[0]]);
     case O::SetUnitClassMedia: PL->SetUnitClassMedia((long)a[0], 0x7f);
         break;

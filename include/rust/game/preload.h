@@ -20,7 +20,6 @@ enum class EePreloadCpp : uint32_t {
   ThreadPriority,
   SetThreadPriority,
   /// `gWorld.mPlayers[a0]`
-  Player,
   /// `gUnitClassTable[a0]`
   Class,
   SetUnitClassMedia,

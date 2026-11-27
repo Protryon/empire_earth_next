@@ -910,7 +910,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
         picked: if picked_count == 0 { std::ptr::null() } else { picked },
         picked_count,
-        world_player: h(O::WorldPlayer, 0, &[0]) as u64,
+        world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: h(O::RoMusicFollowsBattle, 0, &[]) != 0,
         collision_spheres: h(O::RoCollisionSphereMode, 0, &[]) != 0,

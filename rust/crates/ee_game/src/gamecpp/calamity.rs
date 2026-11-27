@@ -529,7 +529,7 @@ fn apply_effect(host: P, kl: P, c: P) {
                 helper_add_unit(helper, u);
             }
         } else {
-            let gaia = hp(O::WorldPlayer, 0, &[0]);
+            let gaia = crate::gamecpp::records::g_player(0);
             let player = unit_player(u);
             if player != gaia && enemy(gaia, player_id(player)) != 0 {
                 helper_add_unit(helper, u);
@@ -902,7 +902,7 @@ fn launch_meteor(kl: P, c: P) {
     let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
     let start = Ge3DPoint::new(at.x + offset_x, offset_y + (at.y + 7.0), at.z + 7.0);
     let goal_at = Ge3DPoint::new(start.x, at.y + offset_y, at.z);
-    let gaia = hp(O::WorldPlayer, 0, &[0]);
+    let gaia = crate::gamecpp::records::g_player(0);
     let u = hp(
         O::UcCreateUnit,
         class,
@@ -1266,7 +1266,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                                 std::ptr::null(),
                             );
                         }
-                        if player == hp(O::WorldPlayer, 0, &[0]) {
+                        if player == crate::gamecpp::records::g_player(0) {
                             out.flags |= 32;
                         }
                     }

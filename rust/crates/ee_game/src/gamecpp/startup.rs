@@ -276,7 +276,7 @@ pub extern "C" fn ee_gamecpp_startup_thread_fp() {
 /// and its own computer player) defend it.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
-    let pl = hp(O::WorldPlayer, 0, &[player as i64]);
+    let pl = crate::gamecpp::records::g_player(player as usize);
     if pl == 0 {
         return;
     }
@@ -289,7 +289,7 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
         unsafe { (*crate::gamecpp::records::pl_rts(p)).mPlayerID }
     };
     for i in 1..players {
-        let other = hp(O::WorldPlayer, 0, &[i as i64]);
+        let other = crate::gamecpp::records::g_player(i as usize);
         if other == 0 {
             continue;
         }
