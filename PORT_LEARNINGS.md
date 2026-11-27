@@ -42623,3 +42623,172 @@ profile covers it); saveload matrix PASS; scenario_check 27/27; won_host_coverag
 (won_ping36_test passes too); gates.sh GATES PASS (tour, ai-game [4, 38, 39] classic_lua x2, lan-game); the LAN game
 PASS (host 2950, joiner 2959) and lan_capture_compare against build/w41lanM: the lobby captures identical but the
 input-box caret and the slot's game name (lantest0/lantest1).
+
+## The game core lane, round 17: the world views answer the scenario's, random map's, map's and physics' reads; EECalamityManager.cpp and EESMArea.cpp gone; an effect run's state a Rust record; duplicate host cases to their twins; SendAutoSave from Rust; the record casts as gamecpp records.rs (ee_sim scenario world_views.rs, run_state.rs, event.rs, trigger_members.rs, rmap views.rs; ee_game gamecpp map.rs, records.rs, camera_io.rs, calamity_capture.rs, mrecord.rs, msg_objs.rs; branch rust-core17, 2026-11-26)
+
+The lead and two forks in parallel worktrees, two passes each (A: the Scenario Manager, Campaign, Random Map,
+Calamities, Formations, Map; B: Communications, the Physics Thread, Persistent, Actions, then the Empire Earth
+directory, Database and Data Pre-Loading). The round was finished by a third lead after two stops on usage limits.
+port_metrics: 4a1572766 (round 16) -> 271cf30b3 (first pass + batch 29) is -8,389 C++ lines, of which batch 29 and
+round 16 are most; against batch 31 (origin/rust 38bb1e104, which carries round 16) the round is -1,273 C++ lines
+and -2 compiled files (EECalamityManager.cpp, EESMArea.cpp; code -1,053, shim -993, logic -60; unsafe +200, layout
++5, extern_c +3; Rust +2,539). Against batch 30 it was -1,342: batch 31's own moves took some of the same cases.
+
+- **The world views are the cheap way out of a read case.** Most of the first pass (both forks) was the same move:
+  a host case that only reads a C++ member of the map, a tile, a player, a unit or the scenario's objects becomes a
+  Rust read over the registered world layout (world_views.rs `read`/`event`/`round`, rmap views.rs, gamecpp map.rs
+  `world_map`/`map_tile`). EECalamityManager.cpp and EESMArea.cpp went whole that way; EERandomMap.cpp lost 25
+  cases. Writes of plain fields go the same way (the views' setters); only calls on C++ objects stay.
+- **An object's own scalar state can become a Rust base class.** EESMEffectRun's points and transformations
+  (mPoint ... mCreateTransform) are `EeScenarioRunState` (scenario/run_state.rs), the class's second base right after
+  the host context; a static_assert in EESMEffect.cpp pins the offset Rust uses. The 19 cases that only set or read
+  them went; the C++ statements that still pass them to C++ calls read the record in place through `SMEGe<T>` (the GE
+  classes derive from the record's field types, so no copy). The same shape fits any C++ class whose host cases are
+  mostly its own fields.
+- **Duplicate cases are found mechanically.** Fork B compared every one-statement EeGameCpp case's statement with the
+  file's macros expanded: 113 (second pass) plus the first pass's message, session, save and physics twins were word
+  for word another case's, and their Rust callers now name the twin. Exclusions: ESVERIFY cases (their `__FILE__`
+  differs) and names shared by two Rust enums.
+- **Record casts are address computations.** The seven `static_cast` record reads of EEGameOps.cpp (UnRts, UnFields,
+  CxFields, UcFields, PlRts, PlSaved, PlFields) are gamecpp records.rs over the world layout's offsets (the layout is
+  registered from those same casts). Renaming the chain's first variant broke EETechTree.cpp's chain-end assert
+  (player/tech lane's file), which names it: grep for `EeGameCpp::<first variant>` after reordering the enum.
+- **ee_game -> ee_sim hooks**: the scenario's camera statements go through a hook gamecpp camera_io.rs registers into
+  ee_sim (`world_views::register_camera`, a `OnceLock`: the first registration, at the world camera's creation,
+  stands). It is the pattern round 16 asked for the mini map (still the units lane's).
+- **SendAutoSave from Rust**: the EEMRecord is built by mrecord.rs `new_record` (the name through StrNew/StrAppendC)
+  and sent with ee_net's `ee_net_sv_send_to_all_and_wait`, what NESynchronousServer::SendToAllAndWait called: no new
+  physics host op was needed.
+- **Shims**: EELoadOrSave, EESelectUnitsIDs (the message capture now decodes the selection ids in Rust, msg_objs.rs
+  `selection_ids`), EEChangeUnit, RandomMapInitialize and five dead forwarders (SaveGameToFile, EEFamilyCount,
+  EEDeleteMediaTable, EEParseCommandLine, EEDumpRules) are gone. The random map generator list's five shims are
+  inlines in the cold `ee/EERandomMapGenerators.h`: their callers are WON, UI and screen files.
+- **Includes**: a second per-include trial pass (exe flags, syntax only) found 19 + 7 lines; earlier censuses had
+  taken the rest. Units with `#if` blocks (Empire Earth.cpp, EESim.cpp, EETestFixture.cpp) were left alone: only
+  Windows checks a trim.
+- **Shared lock queue cost**: each fork job waited 40 to 60 minutes on the round's FIFO lock with eight lanes on the
+  machine, which bounded the second pass (A -166 against -300, B -241 against -350). Batch several commits per build.
+- **Merge lessons**: batch 30 carried batch 29's merge resolved on origin with the same intent but a different
+  layout (PlayCreationEffect's place in EEUnitClass.cpp, one-line cases in EEComputerPlayer.cpp): where both sides
+  are equivalent, take origin's form so the next merge does not conflict again. Batch 31 (player/tech 3) moved the
+  tech tree's host cases to Rust while this round sent duplicate cases to twins in EETechTree.cpp: the build caught
+  the two twins it had deleted (TkClassAt -> tech_tree objects.rs `class_at`, TkCurrentPlayer -> the identical
+  WorldCurrentPlayer). A silent one the build could not catch: batch 31's scenario `tech_native` asked the C++ host
+  for WX_EFFECT_TECH, whose case this round had answered in the world views and deleted; the merged closure calls the
+  Rust world host again. After a merge where both sides delete host cases, check every remaining direct call of a
+  C++ host op against the cases left (a deleted case falls to the default's assert only at run time). Case-list
+  conflicts resolve mechanically: ours minus the case groups theirs deleted (scratchpad casemerge.py); watch for a
+  deleted label whose body sat outside the conflict block (batch 31 left one orphaned statement in EESMEffect.cpp).
+- **Behaviour**: none intended; the oracle and every capture are identical. Where the C++ would have dereferenced a
+  NULL pointer, the Rust read answers 0. `__LINE__` values in the trimmed units moved.
+- **Gates**, on the batch-31 tip (5ed20852d; 42890b34d only reformats it): both builds 0/0 (EE-AOC 288 inputs,
+  EE-SIM 289; the test profile 288), headers current, the Rust gate PASS (one run failed on ee_won_net's
+  `dnstest::an_empty_or_bad_host_is_invalid`, which passes alone and on the rerun: a parallel-test flake); the oracle
+  seeds 2-7 identical; captures oracle (598 digests), late (598), scenario (113), calamity (623), placement (4),
+  groups (6), app (38) PASS; the saveload matrix `saveload expect: PASS`; scenario_check 27/27; won_host_coverage
+  PASS; `xbuild.py wontest` PASS (185 drivers, exit 0); `gates.sh` GATES PASS (tour; ai-game time-cap units [4, 36, 37]
+  alive_computers [2, 3] engines classic_lua x 2; lan-game PT host=2832 joiner=2829; the first run's AI game hit the
+  blank main-menu capture flake). The batch-30 tip (73dd8bb5a) passed the same set (gates.sh first time: units
+  [4, 38, 39], lan-game 2814/2821), but for wontest's won_ping36_test (one reply-timeout mismatch under load; it
+  passes alone). Not run (the reduced lane set): space, units, effects, missile, transport captures, plain
+  saveload, sim_editor, eedata, POSIX builds.
+- **Left**: the scenario round's camera cases that read the manager's key (need its key record in Rust);
+  EECampaignProgress's wrappers and the campaign constructors (callers in other lanes' files); EEFormation's Arrange
+  and Place wrappers (they resize vectors); EESMEffect.cpp's statements on C++ objects (goals, groups, calamities,
+  sounds, UI); EEGameOps' method cases (units, classes, calamities: their C++ bodies first); shims whose callers sit
+  in other lanes' files (EEPointUnitOrTile*, EEGetFirstSelectedUnit, EEOrderAtCursor, EEReportLoadFailure, the save
+  file functions used by the UI and campaign); the include trim of the three `#if` units (needs a POSIX check); the
+  generic Rust-callback EEAction/UIEvent class (EESimEditorAction/EESimEditorDone) was not reached; EEPhysics'
+  GetRandom (its callers are the AI Thread's hosts). GetPlayerBySlot went in the first pass.
+
+## The LLE and UI lane, round 2: the toolkit's, the UI thread's and the UI events' units one each, the host chains and ops in Rust over direct.rs, dead LLE members and headers gone, the small headers folded into their includers (ee_ui lle_chains.rs, direct.rs, lle_hosts.rs polls/own/fields; ee_render ge cppobj.rs CppScreen/CppSurface, the objects' direct_op; ee_net net_tcp; ee_audio sound sys.rs; branch rust-lleui2, forks rust-lleui2-a, -b, -c, -d, 2026-11-26)
+
+The brief: -2,000 C++ lines (tools/port_metrics.py's cpp_lines), whole files and classes first, over the LLE
+(src/Low-Level Engine, include/lle) and the game's UI layer (the UI thread, the UI events). **-2,337 C++ lines, -39
+compiled files** against origin/rust 47e9ad712 (batch 29, merged into the round): 88,934 / 269 -> 86,597 / 230
+(-2,336 against batch 30, 126ab1513, merged last: 87,771 / 253 -> 85,435 / 214);
+code -1,048, shim -1,007, logic -41; classes 724 -> 715; extern_c +6, rust_hdrs unchanged (367), unsafe +188 (the
+Rust objects reading the C++ ones in place), layout +1. Against the round's start (a102c738e) the forks' pass 1 measured
+-812 (A) and -909 (B); batch 29 trimmed the same units' includes, so after its merge pass 1 counted -971. Two passes
+with two forks each, then the lead's unit merges.
+
+### What moved
+
+- **The UI toolkit's 20 units one** (fork B, 6cb005e72, bbd4fa7b8): `User Interface.cpp`, each old unit a section
+  under its own comment, one include list (40 headers for 610 include lines); UICheckBox.cpp and UIRadioButton.cpp
+  compiled to nothing. The toolkit's polls, locks, clock, keys, clipboard and a control's own fields are Rust calls
+  (lle_hosts.rs `polls`, `own`, `fields`); in pass 2 (fork B2, a122d23cf) the ~200 host ops that were chains of
+  non-virtual C++ forwarders (`theForm->GetManager()->GetScreen()`) are made in Rust (lle_chains.rs), direct.rs
+  finding each Rust object by its C++ pointer, and the forwarders and members nothing calls any more went.
+- **The LLE's dead code and host cases** (fork A): the members `tools/dead_members.py` lists, dead free functions and
+  headers (GE2DVertex.h, UEncryption.h, the six one-include constant headers, ISDeviceInput.h, GERustText.h, UMFastMath);
+  TCP Protocol.cpp deleted (ee_net_tcp calls ee_base); the host cases whose callee is a Rust forwarder made by the Rust
+  object itself (`direct_op`/`object_op`/`platform_op`, skipped under `cfg(test)` so the fake hosts' goldens stay). In
+  pass 2 (fork A2) an -O0 census of inline members no unit uses, UConfig, FSBasicFile, GEPoint, UGraph.h (to
+  tests/util), FSFile's 18 scalar virtuals as two templates over ReadBytes/WriteBytes, and 16 small headers folded
+  into the one header that includes them (TSEvent/TSReadWriteLock/TSThread into TSScheduler.h, GEVector into
+  GE3DPoint.h, GELight into GERasterizer.h, ...).
+- **The game's UI units** (the lead): the UI thread's 18 original units and the port's two hosts are
+  `EEUserInterface.cpp` (115 headers for 676 include lines); the UI events' two original units are sections of
+  `EEScreens.cpp`. EEFOFindNewTargetNearOldTarget.cpp (the units lane's) and EEScreenEvent.cpp (a leaf) stay apart.
+
+### Lessons
+
+- With a class's logic in Rust, its unit is host shims under a long include list: in the toolkit 610 of 2,100 lines,
+  in the UI thread 676 of 3,700. One unit per directory needs one list. Find it by compiling the merged unit once per
+  include left out (in parallel), then once with every removable one out; reject a warning as well as an error
+  (build/lleui2 inc_trim.py over clang_build.compile_one). Keep a `.inl` that reads the unit's statics where it was;
+  `#undef` each section's macros at its end (sections reuse `C`, `FORM`, `SBN`); identical file statics become one.
+- A lane and a header-trimming batch that touch the same units overlap: batch 29 dropped most of the include lines
+  fork B's merge removed. Merge the batch's include trims before a unit merge, or count the lane against the merged
+  base, not its start.
+- Resolving a merge whose two sides each deleted different members of the same reformatted lines: take the side that
+  reformatted, minus every member the other side deleted against the base; a literal written for the resolution must
+  hold real line breaks (`\n` passed through a shell argument stays two characters: GETerrainMesh.h failed to compile).
+- An op that finds its object through direct.rs needs the object registered before any call out that can reach it: a
+  background's constructor adds itself to its form before `made()` registered it, the form got NULL and EE-SIM
+  faulted on every seed (1a2932dd6). The oracle opens the forms, so it shows; `EE_DIRECT_CHECK` names the op.
+- tools/harness/layout_gen.py kept a member's previous sibling on its path stack: in a class whose first member is a
+  plain field the later ones were named under it (`mMouseSensitivity.mSideScrollSpeed`); classes opening with a vtable,
+  a base or an empty member hid it, until UConfig's empty member went (d568176b3: `del stack[max(depth - 1, 0):]`).
+
+### Behaviour changes
+
+None intended; the oracle traces are identical. Unreachable paths: a direct.rs lookup of an unknown object answers
+0 where the C++ shim would have crashed; the store gate's rasterizer (no DX7 rasterizer, no draws) draws nothing for
+the 2D bitmap, rhombus and line commands instead of calling the DX7 draw on NULL; the hot keys' pressed poll starts at
+its first use instead of at static initialisation (nothing reads it before).
+
+### Gates
+
+On the round's tip aa2e6dade (merged with origin/rust 126ab1513, batch 30), through build/lleui2/chain.sh (logs in
+build/lleui2/gates), and before that the same set on 617ecd086 (merged with batch 29), all PASS but as noted:
+
+- `build.py -j 10 --sim` 0/0 (EE-AOC 255 inputs, EE-SIM 256), the test profile 0/0 (255); the headers current (367);
+  `rust_build.py gate` PASS;
+- the oracle seeds 2-7 identical to a102c738e's (6087, 5300, 6072, 7649, 7842, 6540 lines);
+- the captures `oracle` (598 digests equal) and `late` (598 equal), the lane's two (no app shell change); the saveload
+  matrix `saveload expect: PASS`; scenario_check 27/27; sim_editor PASS (14,448 lines) and `--civbuilder` (4,062: the
+  toolkit's tables serve the editor);
+- won_host_coverage PASS; `xbuild.py wontest`: on 617ecd086 all 185 programs exit 0; on aa2e6dade 183, and two failed
+  under the other lanes' load: won_auth_test (killed at 1,200 s; alone: 117,983 checks, 0 failures) and
+  won_ping36_test (1 then 2 mismatches, different lines each run: a reply's `done` flag, a reference count before a
+  release; alone 0, 0 and 1 mismatches in three runs, so a timing race of the test itself; the round changes no WON
+  code);
+- through slot.py, the test profile, the main checkout's tree: the editor (RESULT PASS editor); `random-game
+  --box-select --orders --seed 7` (BOX SELECT PASS, ORDERS PASS: gather, repair, repair-queued, move; RESULT PASS);
+  `bash tools/gates.sh`: GATES PASS (tour: RENDER CHECK ok, view 85.7% lit, F3 ok; ai-game time-cap PT 12481, units
+  [4, 38, 39], alive [2, 3], classic_lua x 2; lan-game PT 2837/2842).
+- Not run: the POSIX builds (the include lists were found on Windows only: a POSIX compile may need a header back),
+  `gates.sh --legacy`, nettest (fork A2 ran it: the NE goldens 0 differing; ee_session_test does not compile at
+  61544a7d6 either), eedata check/cppgate (no table, rule or text compiler change).
+
+### Left
+
+The toolkit's virtual members (the game's classes override them), the constructors and deletes of C++ objects, the
+C++ strings and string vectors, the file system's and sound manager's calls, `gISKeyboard`/`gISMouse`, the list box's
+line views (docs/progress/ui-cluster.md "Round 15", pass 2's "What is left"); in the LLE the game's one light
+(EERenderObject.cpp, the game core lane's), TMTimer's three users, the store gate's surface reads, the NE's real
+virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind deleted C++ (ee_uconfig_*, the GEPoint
+paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
+shims are chains over the game's forms and controls.
