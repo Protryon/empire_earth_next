@@ -11,6 +11,18 @@
 use std::collections::BTreeMap;
 use std::os::raw::{c_long, c_ulong};
 
+/// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle): the Rust
+/// callers that write a player's plain members, or read them outside a view, take these (no host case, no bridge).
+pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
+    (p as usize).wrapping_add(crate::world::layout::layout().rts_player_fields as usize) as *mut EeUnitsRtsPlayerFields
+}
+pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
+    (p as usize).wrapping_add(crate::world::layout::layout().player_saved as usize) as *mut EeUnitsPlayerSaved
+}
+pub fn fields_of(p: u64) -> *mut EeUnitsPlayerFields {
+    (p as usize).wrapping_add(crate::world::layout::layout().player_fields as usize) as *mut EeUnitsPlayerFields
+}
+
 /// `RTSPlayer`'s plain members (ee/EEPlayer.h), in the class's order.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
