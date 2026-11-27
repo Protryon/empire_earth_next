@@ -6,11 +6,11 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::units::patrol_group as pg;
-use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
+use ee_sim::units::patrol_group as pg;
+use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
 use ee_sim::world::layout::layout;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
@@ -118,7 +118,7 @@ pub fn checksum_text() -> String {
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
-        ld(gc::h(gc::O::DwGameTime, 0, &[])),
+        ld(crate::gamecpp::records::g_physics_saved().mGameTime as i64),
         x8(h(O::DmPhysSeed, 0, &[])),
         x8(checksum),
         count,

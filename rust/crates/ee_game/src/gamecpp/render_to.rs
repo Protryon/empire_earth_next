@@ -171,8 +171,8 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
         let mut transformation = world_transformation();
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
-        let map_width = h(O::RtMapL195610, 0, &[]) as c_long;
-        let map_height = h(O::RtMapL195614, 0, &[]) as c_long;
+        let map_width = (crate::gamecpp::records::world_map_rts().mL195610 as i64) as c_long;
+        let map_height = (crate::gamecpp::records::world_map_rts().mL195614 as i64) as c_long;
         let aspect = map_width as f64 / map_height as f64;
         // SAFETY: as above
         unsafe {

@@ -268,14 +268,14 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             } else {
                 unit_state(
                     true,
-                    h(O::RoUnitHitPointsValue, unit, &[]) as c_long,
-                    h(O::EcTileXRaw, unit, &[]) as c_long,
+                    (crate::gamecpp::records::un(unit).mHitPoints as i64) as c_long,
+                    (crate::gamecpp::records::rts(unit).mTileX as i64) as c_long,
                     h(O::DkTileY, unit, &[]) as c_long,
                 )
             };
         }
         EE_APP_CAMERA_OP_CONTAINER => {
-            if complex != 0 && hp(O::EcContainer, complex, &[]) != 0 {
+            if complex != 0 && (crate::gamecpp::records::cx(complex).mContainer as usize) != 0 {
                 io.id = h(O::EcContainerId, complex, &[]) as u32;
             }
         }
@@ -283,7 +283,10 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             ee_gamecpp_camera_unit_point(unit as *mut c_void, ptr(&mut io.point) as usize as *mut c_void)
         }
         EE_APP_CAMERA_OP_UNIT_LOCATION => {
-            io.flag = complex != 0 && h(O::EcFacesCamera, unit, &[]) == 0;
+            io.flag = complex != 0
+                && (crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mFacesCamera
+                    as i64)
+                    == 0;
             if io.flag {
                 h(O::EcLocation, complex, &[ptr(&mut io.t)]);
             }

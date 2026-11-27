@@ -166,7 +166,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TeMipLevelsToDrop: return gTextureMipLevelsToDrop;
     case O::TeTrilinear: return gTrilinearFilter;
     case O::TeDrawClouds: return gDrawClouds;
-    case O::TeMapSize: return gWorld.mMap->mSize;
     case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     case O::TeGridMode: return ((EEROTerrain*)p)->mGridMode;
     case O::TeDraw3DLine: gRasterizer->Draw3DLine(gU529050[a[0]].mPoints, gU529050[a[0]].mTexture, gU529050[a[0]].mWidth, gScreenIndex, false);

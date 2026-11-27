@@ -43,7 +43,6 @@ enum class EePreloadMediaCpp : uint32_t {
   SoundDelete,
   /// `gSoundObjects.resize(0, NULL)`
   SoundsClear,
-  SoundMediaCount,
   /// the sound's `mName` into the sink a0
   SoundName,
   /// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`
@@ -124,8 +123,6 @@ enum class EePreloadMediaCpp : uint32_t {
   GraphicSetSound,
   /// `(a0 ? mSound2Frames : mSound1Frames)[a1] = -1`
   GraphicNoFrames,
-  /// `mMediaIndex`
-  GraphicMediaIndex,
   /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`
   EffectNew,
   /// `new EEMusicObject((const unsigned char*)a0)`

@@ -174,8 +174,8 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
     // SAFETY: the analyzer's counts, the caller's
     let c = unsafe { &mut *counts };
     count_class(c, &k);
-    let goal = hp(O::EaGoalState, u, &[]);
-    let goal_kind = (goal != 0).then(|| h(O::EaGoalKind, goal, &[]));
+    let goal = crate::gamecpp::records::cx(u).mGoalState as usize;
+    let goal_kind = (goal != 0).then(|| crate::gamecpp::records::goal(goal).kind as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }

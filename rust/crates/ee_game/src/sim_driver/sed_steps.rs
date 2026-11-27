@@ -208,7 +208,7 @@ fn ghost_text() -> String {
             h(O::GhostUnitType, ghost, &[]) as c_long,
             h(O::GhostTileX, ghost, &[]) as c_long,
             h(O::GhostTileY, ghost, &[]) as c_long,
-            if gc::h(gc::O::RoGhostCanPlace, ghost, &[]) != 0 { "+" } else { "-" }
+            if (crate::gamecpp::records::ghost(ghost).mCanPlace as i64) != 0 { "+" } else { "-" }
         );
     }
     gc::h(gc::O::RoGhostUnlock, 0, &[]);

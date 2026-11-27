@@ -42,6 +42,7 @@ use crate::rmap::rmv::{
 use crate::rmap::views;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
+use crate::world::layout::layout;
 
 /// The world's calls (p: the C++ context, `EERMWorld`: the `EEMap`, the game's players and options; or the object a
 /// call names). Each is one statement of `ee_rmap_cpp` (`_f`: a float answer), see `EERandomMap.cpp`.
@@ -57,7 +58,6 @@ pub enum EeRmapCpp {
     MapSetCliffTexture,
     /// `UpdateCliffs(0, mSize, 0, mSize)`
     MapUpdateCliffs,
-    MapSetCharacteristics,
     MapRaisedCorners,
     /// `mTerrainMesh.GetZ` (float)
     MeshZ,
@@ -75,7 +75,6 @@ pub enum EeRmapCpp {
     /// `(*mGamePlayers)[a0]`
     Player,
     // ---- a player (p: an EEPlayer*)
-    PlayerMaxCitizens,
     StartEpoch,
     // ---- the rules, the tables, the classes (p: unused)
     RuleMapSizeCount,
@@ -101,7 +100,6 @@ pub enum EeRmapCpp {
     CliffName,
     // ---- a unit (p: an EEUnit*, an EEComplexUnit* for the Cx ones)
     CxSetBuilt,
-    CxSetPaidFor,
     CxAnimation,
     // ---- the game (p: unused)
     /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
@@ -424,6 +422,11 @@ impl RandomMap {
     }
 }
 
+/// The record at `offset` (the world layout's) in the C++ object `object`.
+fn record<T>(object: usize, offset: u64) -> *mut T {
+    (object + offset as usize) as *mut T
+}
+
 /// The C++ world a try is made in: the context of `ee_rmap_cpp`.
 #[derive(Clone, Copy)]
 pub struct World {
@@ -514,7 +517,12 @@ impl GameHost for PassHost<'_> {
         views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        h(O::PlayerMaxCitizens, self.world.player(player), &[]) as i32
+        let p = self.world.player(player);
+        // SAFETY: the live player's record
+        unsafe {
+            (*record::<crate::world::player_fields::EeUnitsPlayerFields>(p, layout().player_fields))
+                .mMaxStartingCitizens as i32
+        }
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
         let c = views::class(class as i64);
@@ -528,7 +536,14 @@ impl GameHost for PassHost<'_> {
         if complex != 0 {
             h(O::CxSetBuilt, complex, &[1, 0, 0]);
             if !views::unit(complex).paid_for {
-                h(O::CxSetPaidFor, complex, &[]);
+                // SAFETY: the new complex unit's record
+                unsafe {
+                    (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
+                        complex,
+                        layout().complex_unit_fields,
+                    ))
+                    .mIsPaidFor = true
+                };
             }
             return -1;
         }
@@ -1091,7 +1106,11 @@ impl RandomMap {
         progress(0.46);
         self.pass(world, |g, host| g.place_features(host));
         self.pass(world, |g, host| g.place_objects(host));
-        h(O::MapSetCharacteristics, c, &[self.sc.map_characteristics as u32 as i64]);
+        // SAFETY: the world's live map's record (`(unsigned long)` of the 32-bit value)
+        unsafe {
+            (*record::<crate::world::map_fields::EeUnitsMapFields>(world.map, layout().map_fields))
+                .mMapCharacteristics = self.sc.map_characteristics as u32 as i64 as c_ulong
+        };
         true
     }
 

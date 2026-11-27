@@ -84,8 +84,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::EntryOptionsWriteUnlock: gWorld.mLobbyOptions.mLock->WriteUnlock();
         break;
-    case O::EntryOptionsLoadType: gWorld.mLobbyOptions.mLoadType = (long)a[0];
-        break;
     case O::EntryOptionsMapTypeOf: gWorld.mLobbyOptions.mMapType = UWideString((const char*)SPEC->GetFile());
         break;
     case O::EntryNotMultiplayer: gGameStateIsMultiplayer = false;
@@ -101,8 +99,6 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
     case O::EntryServerStopPing: SERVER->StopPing();
         break;
     case O::EntryServerLoadState: SERVER->mLoadState = (long)a[0];
-        break;
-    case O::EntryNotInEditor: gUIManager->mInScenarioEditor = false;
         break;
     // "update_saved_games" (gamecpp saved_games.rs)
     case O::UsgSetDirectory: SPEC->SetDirectory(gStartupDirectory + (const char*)a[0]);

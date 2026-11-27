@@ -11,7 +11,6 @@ use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
 use super::message::*;
 use super::{h, hp, rec, O, P};
 use crate::app::game_options::EeAppOptionsFields;
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
 
@@ -95,8 +94,8 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_TYPE => class().mUnitType as i64,
         EE_NETMSG_UNIT_CATEGORY => class().mCategory as i64,
         EE_NETMSG_UNIT_MAX_HIT_POINTS => {
-            // SAFETY: the unit's upgrade's record (mStats), read before the next C++ call
-            let stats = unsafe { &*rec::<EeUnitsUnitClassUpgradeFields>(O::DcStats, u) };
+            // the unit's upgrade's record (mStats)
+            let stats = super::records::stats(uf(u).mStats as P);
             stats.mMaxHitPoints as i64
         }
         EE_NETMSG_UNIT_CAN_DISBAND => class().mCanDisband as i64,

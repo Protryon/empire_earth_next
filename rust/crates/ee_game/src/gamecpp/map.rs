@@ -580,7 +580,7 @@ pub extern "C" fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
         if terrain != 0 {
             let textures = hp(O::MpNewTextureSet, terrain, &[]);
             h(O::MpRegisterTextureSet, m, &[pa(textures), ptr(&mut id)]);
-            if h(O::MpTerrainIsWater, terrain, &[]) != 0 {
+            if (crate::gamecpp::records::terrain(terrain).mIsWater as i64) != 0 {
                 water_set = id;
             }
             h(O::MpTerrainAttach, terrain, &[pa(textures)]);
@@ -596,14 +596,17 @@ pub extern "C" fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
             continue;
         }
         h(O::MpColorSetClear, set.0, &[]);
-        let (first, last) = (h(O::MpTypeFirstColor, kind, &[]) as c_ulong, h(O::MpTypeLastColor, kind, &[]) as c_long);
+        let (first, last) = (
+            (crate::gamecpp::records::terrain_type(kind).mFirstColor as i64) as c_ulong,
+            (crate::gamecpp::records::terrain_type(kind).mLastColor as i64) as c_long,
+        );
         let mut k = first;
         while (k as c_long) <= last {
             h(O::MpColorSetPush, set.0, &[k as i64]);
             k = k.wrapping_add(1);
         }
         h(O::MpRegisterColorSet, m, &[pa(set.0), ptr(&mut id)]);
-        h(O::MpTypeSetColorSet, kind, &[id as i64]);
+        super::records::terrain_type(kind).mColorSetID = id as c_long;
     }
     let count = h(O::MpColorCount, 0, &[]) as c_ulong;
     for c in 0..count {
@@ -612,9 +615,9 @@ pub extern "C" fn ee_gamecpp_map_register_terrain_sets(map: *mut c_void) {
         }
     }
     let water = hp(O::MpTerrainGet, 0, &[water_set as i64]);
-    let color_set = h(O::MpTypeColorSet, 0, &[h(O::MpTerrainColorType, water, &[])]);
-    let period = h(O::MpTerrainWaterPeriod, water, &[]);
-    let level = -(rts(m).mF1955F4 * hd(O::MpTerrainWaterDepth, water, &[], &[]));
+    let color_set = h(O::MpTypeColorSet, 0, &[(crate::gamecpp::records::terrain(water).mColorType as i64)]);
+    let period = crate::gamecpp::records::terrain(water).mWaterAnimationPeriod as i64;
+    let level = -(rts(m).mF1955F4 * (crate::gamecpp::records::terrain(water).mWaterDepth as f64 as f32));
     hf(O::MpSetWaterState, m, &[water_set as i64, color_set, period], &[level]);
     h(O::MpSetColorTable, m, &[pa(colors.0)]);
 }
@@ -666,7 +669,7 @@ pub extern "C" fn ee_gamecpp_map_save_terrain_type(
 ) -> i32 {
     let m = map as P;
     let t = hp(O::MpTerrainGet, 0, &[h(O::MpTextureSetId, m, &[x as i64, y as i64])]);
-    let kind = if t != 0 { h(O::MpTerrainTypeOf, t, &[]) } else { 0 };
+    let kind = if t != 0 { crate::gamecpp::records::terrain(t).mTerrainType as i64 } else { 0 };
     // SAFETY: the save context's member and the caller's io
     unsafe {
         *terrain = t;
@@ -688,7 +691,12 @@ pub extern "C" fn ee_gamecpp_map_set_terrain_type(map: *mut c_void, x: c_long, y
 pub extern "C" fn ee_gamecpp_map_save_set_default(map: *mut c_void, default: usize, x: c_long, y: c_long) -> i32 {
     let set = h(O::MpTerrainTextureSetOf, default, &[]) as c_long;
     ee_gamecpp_map_set_tile_terrain(map, x, y, set, false);
-    ee_gamecpp_map_set_terrain_type(map, x, y, h(O::MpTerrainTypeOf, default, &[]) as c_long)
+    ee_gamecpp_map_set_terrain_type(
+        map,
+        x,
+        y,
+        (crate::gamecpp::records::terrain(default).mTerrainType as i64) as c_long,
+    )
 }
 
 /// FINISH: fresh region tables, the cliffs over the whole map.
@@ -710,8 +718,8 @@ pub extern "C" fn ee_gamecpp_map_host_terrain(io: *mut EeAppMapIo) {
     let io = unsafe { &mut *io };
     let t = hp(O::MpTerrainGet, 0, &[io.a as i64]);
     io.a = h(O::MpTerrainTextureSetOf, t, &[]) as c_long;
-    io.b = h(O::MpTerrainTypeOf, t, &[]) as c_long;
-    io.c = h(O::MpTerrainColorType, t, &[]) as c_long;
+    io.b = (crate::gamecpp::records::terrain(t).mTerrainType as i64) as c_long;
+    io.c = (crate::gamecpp::records::terrain(t).mColorType as i64) as c_long;
 }
 
 /// CLIFF: a cliff terrain's first and last terrain.

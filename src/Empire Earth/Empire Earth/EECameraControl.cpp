@@ -98,10 +98,7 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkClearB529068: gB529068 = false;
         break;
     // round 11, lane B: the camera's host (gamecpp camera_io.rs)
-    case O::EcTileXRaw: return ((EEUnit*)p)->mTileX;
-    case O::EcContainer: return P64(CX->mContainer);
     case O::EcContainerId: return EEUnitHandleID(CX->mContainer);
-    case O::EcFacesCamera: return ((EEUnit*)p)->mUnitClass->mFacesCamera;
     case O::EcLocation: *(GETransformation*)a[0] = CX->mPhysicalModel.GetLocation();
         break;
     case O::EcIsSeen: return EEIsSeen((EEUnit*)p);

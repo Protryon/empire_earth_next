@@ -29,7 +29,6 @@ pub enum EePreloadCpp {
     Player,
     /// `gUnitClassTable[a0]`
     Class,
-    ClassUnitType,
     SetUnitClassMedia,
     LoadUnitClassButtons,
     UnloadUnitClassMedia,
@@ -39,7 +38,6 @@ pub enum EePreloadCpp {
     DeleteOptions,
     NewError,
     DeleteError,
-    LoadType,
     SetLoadingSavedGame,
     GameStateCreate,
     GameStateReset,
@@ -157,7 +155,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             if player != 0 {
                 let class = h(O::Class, 0, &[parameter2 as isize as i64]) as P;
                 if class != 0 {
-                    let unit_type = h(O::ClassUnitType, class, &[]);
+                    let unit_type = crate::gamecpp::records::uc(class).mUnitType as i64;
                     if message == MESSAGE_LOAD_CLASS {
                         h(O::SetUnitClassMedia, player, &[unit_type]);
                         h(O::LoadUnitClassButtons, player, &[unit_type]);
@@ -204,7 +202,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     if !skip_game_media {
         crate::gamecpp::startup::ee_gamecpp_startup_load_media();
     }
-    let load_type = h0(O::LoadType);
+    let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
         h(O::SetLoadingSavedGame, 0, &[1]);

@@ -152,7 +152,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoOrthographic: return gOrthographicView;
     case O::RoUnitLighting: return gUnitLighting;
     case O::RoHiddenUnitsMode: return gHiddenUnitsMode;
-    case O::RoPhysicsTicks: return gPhysics->mTicksRun;
     case O::RoMusicFollowsBattle: return gMusicFollowsBattle;
     case O::RoMusicIntensity: return gMusicManager->mIntensity;
     case O::RoCollisionSphereMode: return gCollisionSphereMode;
@@ -246,8 +245,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoUnitSidePart: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(RO_CX->mUnitClass)->IsSidePart(RO_CX);
     case O::RoTurretPartCount: return (int64_t)RO_CX->GetModel()->mTurretParts.size();
-    case O::RoOrbitalCount: return RO_CX->mNumOrbitals;
-    case O::RoWheelCount: return RO_CX->mNumWheels;
     case O::RoUnitAreaEffectCount: return (int64_t)RO_CX->mAffectingAreaEffects.mItems.size();
     case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
     case O::RoUnitAreaEffectStrength: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->GetStrength();
@@ -258,11 +255,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoFindWaypoint: return ((EEComplexUnit*)p)->FindWaypointAtTile((long)a[0], (long)a[1], *(const EEComplexUnitWaypoint**)a[2]);
     case O::RoWaypointLocation: *(GE3DPoint*)a[0] = ((const EEComplexUnitWaypoint*)p)->mLocation;
         break;
-    case O::RoClassCategory: return RO_UC->mCategory;
-    case O::RoClassTileSize: return RO_UC->mTileSize;
     case O::RoClassUnitType: return RO_UC->GetUnitType();
-    case O::RoClassFamily: return RO_UC->mFamily;
-    case O::RoClassFacesCamera: return RO_UC->mFacesCamera == true;
     case O::RoScaffoldingModel: return RO_UC->mScaffoldingClass == NULL ? 0 : RO_P64(gWorld.mPlayers[a[0]]->GetUpgrade(RO_UC->mScaffoldingClass->GetUnitType())->mModel);
     case O::RoGroupContains: return ((EEPlayer*)p)->mSelectedGroup->Contains(((EEUnit*)a[0])->GetComplexUnit());
     case O::RoCivilizationUnchanged: return ((EEPlayer*)p)->mCivilization.GetUnchanged();
@@ -298,9 +291,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoGhostUnitsChanged: return gGhostUnitsChanged;
     case O::RoGhostModel: return RO_P64(RO_GH->GetModel());
-    case O::RoGhostFrame: return RO_GH->mFrame;
-    case O::RoGhostAnimation: return RO_GH->mAnimation;
-    case O::RoGhostCanPlace: return RO_GH->mCanPlace;
     case O::RoGhostClass: return RO_P64(RO_GH->mUnitClass);
     case O::RoGhostPlayerColor: *(GEColor*)a[0] = RO_GH->mPlayer->mColor;
         break;
@@ -397,13 +387,8 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoViewedUnitId: return ((EEPlayer*)p)->mViewedUnit != NULL ? ((EEPlayer*)p)->mViewedUnit->GetUnitID() : 0;
     case O::RoSelectedViewedUnitId: return ((EEPlayer*)p)->mSelectedViewedUnit != NULL ? ((EEPlayer*)p)->mSelectedViewedUnit->GetUnitID() : 0;
     case O::RoGroupContainsComplex: return ((EEPlayer*)p)->mSelectedGroup->Contains((EEComplexUnit*)a[0]);
-    case O::RoUnitHitPointsValue: return RO_UN->mHitPoints;
-    case O::RoUnitResourceAmount: return RO_UN->mResourceAmount;
     case O::RoCxFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
-    case O::RoCxNextFrame: return ((EEComplexUnit*)p)->mNextFrame;
-    case O::RoCxAnimation: return ((EEComplexUnit*)p)->mAnimation;
     case O::RoCxCommandType: return ((EEComplexUnit*)p)->mCommand != NULL ? ((EEComplexUnit*)p)->mCommand->mType : 0;
-    case O::RoCxIsBuilt: return ((EEComplexUnit*)p)->mIsBuilt;
     case O::RoPostClearRenderObjects: gGraphics->PostClearRenderObjects();
         break;
     case O::RoPostPushRenderObject: gGraphics->PostPushRenderObject(a[0] == 0 ? gU565360 : a[0] == 1 ? gU56535C : a[0] == 2 ? gU565358 : a[0] == 3 ? gU565354 : a[0] == 4 ? gU565350 : gU56534C);
@@ -441,14 +426,11 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoSpaceTurretHeight: return gSpaceTurretHeight;
     case O::RoSpaceStationHeight: return gSpaceStationHeight;
     case O::RoUnitStatsScale: return RO_UN->mStats->GetScale();
-    case O::RoUnitStatsRange: return RO_UN->mStats->mRange;
     case O::RoUnitPhysicalScale: return RO_CX->mPhysicalModel.GetScale();
-    case O::RoClassScale: return RO_UC->mScale;
     case O::RoClassShadowScale: return RO_UC->GetShadowScale();
     case O::RoClassF170: return RO_UC->GetF170();
     case O::RoDoppelScale: return RO_DG->GetScale();
     case O::RoGhostScale: return RO_GH->GetScale();
-    case O::RoCxAnimationFraction: return ((EEComplexUnit*)p)->mAnimationFraction;
     // round 11, lane A (gamecpp ro_raster.rs)
     case O::RrModelRadius: return RO_UN->GetModel()->mModels[a[0]]->GetBoundingRadius((unsigned long)a[1]);
     case O::RrPhysicalScale: return ((EEComplexUnit*)p)->mPhysicalModel.GetScale();

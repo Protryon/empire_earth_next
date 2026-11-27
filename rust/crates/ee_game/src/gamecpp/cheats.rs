@@ -18,7 +18,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{cptr, h, hp, pa, ptr, rec, Owned, O, P};
+use super::{cptr, h, hp, pa, ptr, Owned, O, P};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
 const CATEGORY_RESOURCE: c_ulong = 1;
@@ -35,8 +35,7 @@ fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
 }
 
 fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the unit's upgrade (mStats), as uf
-    unsafe { &*rec(O::DcStats, u) }
+    crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P)
 }
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
@@ -108,7 +107,7 @@ fn research_all(pl: P) {
                 if h(O::DcCanImprove, pl, &[i as i64, j]) == 0 {
                     continue;
                 }
-                let max = h(O::DcClassMaxLevel, class, &[]) as c_long;
+                let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as c_long;
                 let mut n = max.wrapping_sub(h(O::DcUpgradeLevel, upgrade, &[j]) as c_long).wrapping_add(1);
                 while n != 0 {
                     h(O::DcApplyImprovement, pl, &[i as i64, j]);

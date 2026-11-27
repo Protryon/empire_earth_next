@@ -374,22 +374,24 @@ fn load_main_screen(m: P) {
     if get::<u8>(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
-            if h(O::GfxIsPaused, 0, &[]) == 0 {
+            if (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) == 0 {
                 break;
             }
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {
         super::globals::graphics_post_pause();
-        let mut started = h(O::GfxIsPaused, 0, &[]) != 0;
+        let mut started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
         while !started {
             ee_base::plat_core::time::PlatSleep(1);
-            started = h(O::GfxIsPaused, 0, &[]) != 0;
+            started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
         }
         if *wm::<bool>(O::WGameScreenActive) {
             h(O::UiSwapToMainGame, 0, &[]);
-            h(O::MainFormSetInfoBlinking, 0, &[0]);
-            h(O::MainFormSetButtonBlinking, 0, &[0]);
+            if let Some(f) = super::records::main_form() {
+                f.mInfoBlinking = false;
+                f.mIsButtonBlinking = false;
+            }
             h(O::MainFormSetUiState, 0, &[0x11]);
         } else {
             h(O::UiSwapToScenarioEditor, 0, &[]);
@@ -486,11 +488,13 @@ fn saved_group_select(m: P) {
     let local_slot = prts(current()).mSlot as i64;
     group_with(hp(O::PlActiveGroup, pl, &[]), 4, hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64]));
     if slot == local_slot && *wm::<bool>(O::WExecutingLocalSelection) {
-        h(O::MouseSetPointer, 0, &[0]);
+        super::records::g_mouse_rts().mPointer = 0;
         h(O::GameUiShowCommands, main_group, &[]);
         h(O::MainGroupReset, main_group, &[]);
         h(O::MainFormSetUiState, 0, &[0]);
-        h(O::MainFormSetCursorLocked, 0, &[0]);
+        if let Some(f) = super::records::main_form() {
+            f.mIsCursorLocked = false;
+        }
         let unit = group_unit(selected_group(pl), 0);
         if unit != 0 {
             if get_bool(m, 2) {
@@ -664,7 +668,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_EDICT => {
             h(O::VotingPropose, 0, &[i[1] as u16 as i64]);
-            h(O::PhysClearF84, 0, &[]);
+            super::records::g_physics_saved().mF84 = 0.0;
         }
         EE_NETMSG_WACT_END_CINEMATIC => {
             h(O::ScenarioEndCinematic, 0, &[]);
@@ -1112,7 +1116,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
         EE_NETMSG_PACT_SHIFT_MODE => {
             pfields(pl).mShiftMode = i[1] != 0;
             if pl == current() {
-                h(O::MouseSetShiftMode, 0, &[(i[1] != 0) as i64]);
+                super::records::g_mouse_rts().mShiftMode = i[1] != 0;
             }
         }
         EE_NETMSG_PACT_SEES_ALL => {
@@ -1382,7 +1386,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
         }
         if command == 0xbb {
             h(O::GoalLocation, goal, &[ptr(&mut ground)]);
-            if h(O::EaGoalKind, goal, &[]) == MSG_GOAL_UNLOAD_TRANSPORT {
+            if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = hp(O::GoalAsUnload, goal, &[]);
                 if unload != 0 {
                     let transport = hp(O::UnloadGoalTransport, unload, &[]);

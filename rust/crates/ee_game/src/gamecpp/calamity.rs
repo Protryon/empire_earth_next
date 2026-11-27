@@ -935,8 +935,10 @@ fn launch_meteor(kl: P, c: P) {
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
 /// topped up to the cost first.
 fn cloak_unit(c: P, cx: P) {
-    let goal = hp(O::EaGoalState, cx, &[]);
-    if !(uf(cx).mHitPoints > 0) || (goal != 0 && h(O::EaGoalKind, goal, &[]) == k::CAL_C_GOAL_CAST_CALAMITY) {
+    let goal = crate::gamecpp::records::cx(cx).mGoalState as usize;
+    if !(uf(cx).mHitPoints > 0)
+        || (goal != 0 && (crate::gamecpp::records::goal(goal).kind as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
+    {
         return;
     }
     let cost = h(O::KlCost, hp(O::CalClass, c, &[]), &[]) as c_long;

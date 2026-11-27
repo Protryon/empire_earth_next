@@ -242,7 +242,6 @@ enum class EeRmapCpp : uint32_t {
   MapSetCliffTexture,
   /// `UpdateCliffs(0, mSize, 0, mSize)`
   MapUpdateCliffs,
-  MapSetCharacteristics,
   MapRaisedCorners,
   /// `mTerrainMesh.GetZ` (float)
   MeshZ,
@@ -257,7 +256,6 @@ enum class EeRmapCpp : uint32_t {
   PlayerCount,
   /// `(*mGamePlayers)[a0]`
   Player,
-  PlayerMaxCitizens,
   StartEpoch,
   RuleMapSizeCount,
   RuleMapSizeTiles,
@@ -279,7 +277,6 @@ enum class EeRmapCpp : uint32_t {
   Cliff,
   CliffName,
   CxSetBuilt,
-  CxSetPaidFor,
   CxAnimation,
   /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
   ScriptDirectory,

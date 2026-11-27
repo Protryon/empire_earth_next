@@ -157,7 +157,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoFindGenerator: return EERMFindGenerator(*B_W, *(unsigned long*)a[0]);
     case O::EoFirstGeneratorName: *B_W = EERMGetGeneratorName(0);
         break;
-    case O::EoInScenarioEditor: return gUIManager->mInScenarioEditor;
     case O::EoLobbyOptions: return P64(&gLobbyGameOptions);
     case O::EoDifficultyLevel: return (unsigned long)gDifficultyLevel;
     case O::EoAssign: *B_OPT = *(const EEGameOptions*)a[0];
@@ -196,8 +195,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EaFileReadBytes: return B_FILE->Read((unsigned char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
     case O::EaFileClose: B_FILE->Close();
         break;
-    case O::EaGoalState: return P64(B_CX->mGoalState);
-    case O::EaGoalKind: return ((EEUnitGoal*)p)->mKind;
     case O::EaTownHullContains: return B_PL->GetTown((unsigned long)a[0])->HullContains(U2DPoint<long>((long)a[1], (long)a[2]));
     case O::EaForestAt: return P64(gContinentManager.GetForestAt((EEUnit*)a[0]));
     case O::EaForestKind: return ((EEAIForest*)p)->GetResourceKind();
@@ -205,7 +202,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EmMembers: return P64(&B_MUS->mRandom);
     case O::EmConductorIntensity: B_MUS->mConductor->SetIntensity((unsigned long)a[0], true);
         break;
-    case O::EmCurrentEpoch: return ((EETechTree*)p)->mCurrentEpoch;
     // the game log (game_log.rs)
     case O::EgComputer: return P64(B_PL->mComputerPlayer);
     case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
@@ -218,9 +214,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EgEngineName: B_TEXT(std::string(EECPEngineName(B_AI)).c_str());
         break;
     case O::EgGatherResource: return P64(static_cast<EEUGRust*>((EEUnitGoal*)p)->GetGatherResource());
-    case O::EgLastAttacker: return P64(B_UN->mComplexUnit->mLastAttacker);
-    case O::EgGameTime: return (unsigned long)((EEPhysics*)p)->mGameTime;
-    case O::EgGameOver: return ((EEPhysics*)p)->mGameOver;
     case O::EgTraceOn: gCPTraceOn = true;
         break;
     case O::EgLobbyOptions: return P64(&gWorld.mLobbyOptions);
@@ -268,7 +261,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DwNeeded: return gWorld.mNumberOfWondersToWin;
     case O::DwWonderTime: return ((EEPlayer*)p)->GetWonderTime((long)a[0]);
     case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
-    case O::DwGameTime: return gPhysics->mGameTime;
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
     case O::DcStrBytes: return P64((const char*)*(UWideString*)p);
     case O::DcMultiplayer: return gCommunications->GetIsMultiplayerSession();
@@ -278,7 +270,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DcClosestTile: return gWorld.mMap != NULL && gWorld.mMap->GetClosestTile((GE3DPoint*)a[0], (long*)a[1], (long*)a[2]) != NULL;
     case O::DcWorldUnit: return P64(static_cast<EeUnitsRtsUnitFields*>(gWorld.GetUnit((unsigned long)a[0])));
-    case O::DcStats: return P64(static_cast<EeUnitsUnitClassUpgradeFields*>(B_UN->mStats));
     case O::DcIsViewed: return B_PL->mViewedUnit == (EEUnit*)a[0];
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
@@ -295,7 +286,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcPlayerUpgradeCount: return (int64_t)B_PL->mUnitClassUpgrades.size();
     case O::DcPlayerUpgrade: return P64(B_PL->mUnitClassUpgrades[a[0]]);
     case O::DcCanImprove: return B_PL->CanImprove((long)a[0], (unsigned long)a[1], NULL);
-    case O::DcClassMaxLevel: return ((EEUnitClass*)p)->mImprovements->mMaxLevel;
     case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
     case O::DcApplyImprovement: B_PL->ApplyImprovement((long)a[0], (unsigned long)a[1], false);
         break;

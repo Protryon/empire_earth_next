@@ -255,8 +255,8 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let frame = EeGfxTerrainFrame {
         time_of_day,
-        size: h(O::TeMapSize, 0, &[]) as i32,
-        width: h(O::RtMapL195614, 0, &[]) as i32,
+        size: (crate::gamecpp::records::world_map_rts().mSize as i64) as i32,
+        width: (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32,
         space_map: mesh_is_space(world_mesh()),
         cloud_offset,
         media: te_media(),
@@ -580,7 +580,11 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     }
     let mut f = lists_view();
     f.frame = frame;
-    f.ticks = if h(O::RcPhysicsPresent, 0, &[]) != 0 { h(O::RoPhysicsTicks, 0, &[]) as u32 } else { 0 };
+    f.ticks = if h(O::RcPhysicsPresent, 0, &[]) != 0 {
+        (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
+    } else {
+        0
+    };
     f.sway = sway;
     f.yaw = yaw;
     // SAFETY: gWorld.mTransformation

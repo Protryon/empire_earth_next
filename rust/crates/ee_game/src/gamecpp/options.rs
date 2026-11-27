@@ -226,7 +226,7 @@ pub extern "C" fn ee_gamecpp_options_campaign_map_name(options: *mut c_void, nam
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_options_can_buy_civilization(options: *mut c_void) -> bool {
-    h(O::EoInScenarioEditor, 0, &[]) == 0 && !fields(options as P).mIsScenarioGame
+    (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 && !fields(options as P).mIsScenarioGame
 }
 
 /// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.

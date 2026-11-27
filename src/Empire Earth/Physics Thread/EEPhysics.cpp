@@ -138,9 +138,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::Rec: return P64(static_cast<EeUnitsPhysicsSaved*>(PH));
     case O::SetSpeed: PH->SetSpeed(f[0]);
         break;
-    case O::TimerInterval: return PH->mTimerInterval;
-    case O::TicksPerSecond: return PH->mTicksPerSecond;
-    case O::TimerRunning: return PH->mTimerRunning;
     case O::RandomSeed: return PH->mRandom.GetSeed();
     case O::CreateSaveLock: return TSScheduler::CreateCriticalSection(PH->mSaveGameLock) == keseOK;
     case O::StartMainLoop: PH->mStartThreadMainLoop->Set();
@@ -325,7 +322,6 @@ extern "C" double ee_physcpp_f(EePhysCpp inOp, uintptr_t p, const int64_t* a, co
 {
     typedef EePhysCpp O;
     switch (inOp) {
-    case O::Speed: return PH->mSpeed;
     case O::Random: return PH->mRandom.Generate();
     case O::TimeOfDay: return gWorld.GetTimeOfDay();
     default: ESVERIFY_AT(false, 1);

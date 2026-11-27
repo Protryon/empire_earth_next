@@ -915,13 +915,15 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     }
     ee_gamecpp_world_load_media(w as *mut c_void);
     progress(28);
-    if h(O::EoInScenarioEditor, 0, &[]) == 0 {
+    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 {
         h(O::ScenarioPrepare, 0, &[]);
     }
     h(O::ScenarioApplyPendingEffects, 0, &[]);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
-    if h(O::EoInScenarioEditor, 0, &[]) == 1 && *wm::<bool>(O::WGameScreenActive, w) == true {
+    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 1
+        && *wm::<bool>(O::WGameScreenActive, w) == true
+    {
         ee_gamecpp_world_set_count(
             w as *mut std::ffi::c_void,
             false,
@@ -1475,7 +1477,8 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         let mut u = hp(O::PlFirstUnit, player(world, index), &[]);
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
-            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && hp(O::EcContainer, cx, &[]) != 0) {
+            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && (crate::gamecpp::records::cx(cx).mContainer as usize) != 0)
+            {
                 selected = u;
             }
             u = next_unit(u);

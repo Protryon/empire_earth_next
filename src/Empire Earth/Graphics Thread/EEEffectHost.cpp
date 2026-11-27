@@ -217,7 +217,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxGoalLoadContainer: return P64(((EEUGRust*)p)->GetLoadContainer());
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
-    case O::FxCxActiveGoal: return P64(FXCX->mActiveGoal);
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
     case O::FxCxGetAnimation: return FXCX->GetAnimation();
@@ -304,8 +303,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // the decals
     case O::FxAmbientEffects: return gAmbientEffectsEnabled;
     case O::FxDrawBlood: return gDrawBlood;
-    case O::FxShellHoleEffect: return P64(FXCX->mUnitClass->mShellHoleEffect);
-    case O::FxBloodStainEffect: return P64(FXCX->mUnitClass->mBloodStainEffect);
     // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
     // the layout ee_gfx effect_reads.rs and gobj_media.rs read
     case O::FwLayGobjFields: return FW_BASE(EEGraphicObject, EeDataGraphicObjectFields);
@@ -367,8 +364,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwLoadingSaved: return (bool)gWorld.mLoadingSavedGame;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);
-    case O::FwGameTime: return (int64_t)gPhysics->mGameTime;
-    case O::FwGameOver: return gPhysics->mGameOver;
     case O::FwWind: *(EeGe3DPoint*)a[0] = EeGe3DPoint{gWorld.mWindDirection.mX, gWorld.mWindDirection.mY, gWorld.mWindDirection.mZ};
         break;
     case O::FwScreen: return (uint32_t)(a[0] != 0 ? gGamePreferences.mSettings.GetScreenID() : gScreenIndex);
@@ -405,16 +400,13 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::FxGeffSize: return ((EEGraphicEffect*)p)->mSize;
     case O::FxGeffParam2: return ((EEGraphicEffect*)p)->GetParam2();
     // round 11, lane A (gamecpp fx_world.rs)
     case O::FwTickSeconds: return gPhysics->GetTickSeconds();
     case O::FwTickTime: return gPhysics->GetTickTime();
-    case O::FwPhysicsSpeed: return gPhysics->mSpeed;
     case O::FwWorldSpeed: return gWorld.GetGameSpeed();
     case O::FwGameClock: return gPhysics->GetGameClock();
     case O::FwMeshGetZ: return ((EEMap*)p)->mTerrainMesh.GetZ((int32_t)a[0], (int32_t)a[1]);
-    case O::MpTerrainWaterDepth: return ((EETerrainTable*)p)->mWaterDepth;
     case O::MpViewHalfWidth: return gViewport.GetHalfWidth();
     case O::MpViewXCenter: return gViewport.GetXCenter();
     case O::MpViewYCenter: return gViewport.GetYCenter();
