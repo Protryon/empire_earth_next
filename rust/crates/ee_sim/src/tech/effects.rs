@@ -297,7 +297,7 @@ pub const EE_TECH_UNIT_ON_TILE: u32 = 4;
 /// It is carried (`mPreviousPart`).
 pub const EE_TECH_UNIT_CARRIED: u32 = 8;
 
-/// Which walk of `ApplyEventAttribute` a unit is in (`ee_tech_unit_step`).
+/// Which walk of `ApplyEventAttribute` a unit is in (`unit_step`).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeTechUnitWalk {
@@ -316,7 +316,7 @@ pub struct EeTechUnitStep {
     pub rescaled: bool,
     pub applies: bool,
     pub pad: [u8; 2],
-    /// `ee_tech_rescale`'s amount.
+    /// `rescale`'s amount.
     pub amount: f32,
     /// The amount's C cast (the value written).
     pub value: i32,

@@ -1594,15 +1594,6 @@ pub unsafe extern "C" fn ee_tech_tree_fields_free(t: *mut EeTechTreeFields) {
     }
 }
 
-/// A node's and an epoch's constructor values.
-///
-/// # Safety
-/// `n` is a writable record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_tech_node_fields_init(n: *mut EeTechNodeFields) {
-    *n = node_fields_new();
-}
-
 /// `EETechTreeNode::Load`'s and `EETechTreeEpoch::Load`'s copies from the file's record (`epoch`: the epoch's).
 ///
 /// # Safety

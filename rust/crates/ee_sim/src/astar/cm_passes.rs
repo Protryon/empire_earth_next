@@ -1098,19 +1098,10 @@ fn pass<'t>(t: &'t WorldRead, map: u64, region: c_long) -> Option<Pass<'t>> {
     Some(Pass { map: m, handle: map, size: m.size() as i32, region })
 }
 
-/// `Reset()`.
-///
-/// # Safety
-/// `r` the live record, not in use elsewhere.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_reset_all(r: *mut EeAStarCmRecord) {
-    reset(r);
-}
-
 /// `Shutdown()` of the manager: `Reset`, then the four grids freed.
 ///
 /// # Safety
-/// As `ee_astar_cm_reset_all`.
+/// `r` the live record, not in use elsewhere.
 #[no_mangle]
 pub unsafe extern "C" fn ee_astar_cm_shutdown(r: *mut EeAStarCmRecord) {
     reset(r);

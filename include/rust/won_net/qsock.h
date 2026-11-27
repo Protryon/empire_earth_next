@@ -74,41 +74,17 @@ void ee_won_queuesocket_start_close_timer(const EeWonQueueSocket *q, long timeou
 /// As `ee_won_queuesocket_set_repeat_completion`.
 void ee_won_queuesocket_cancel_close_timer(const EeWonQueueSocket *q);
 
-/// `CloseTimerCallback`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-void ee_won_queuesocket_close_timer_callback(const EeWonQueueSocket *q, void *timer);
-
-/// `OpCallback`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-void ee_won_queuesocket_op_callback(const EeWonQueueSocket *q, void *op);
-
 /// `SetRepeatOp`.
 ///
 /// # Safety
 /// As `ee_won_queuesocket_set_repeat_completion`.
 void ee_won_queuesocket_set_repeat_op(const EeWonQueueSocket *q, void *op);
 
-/// `RunRepeatOp`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-void ee_won_queuesocket_run_repeat_op(const EeWonQueueSocket *q);
-
 /// `QueueOp`.
 ///
 /// # Safety
 /// As `ee_won_queuesocket_set_repeat_completion`.
 void ee_won_queuesocket_queue_op(const EeWonQueueSocket *q, void *op, long timeout);
-
-/// `RunQueueOp`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-void ee_won_queuesocket_run_queue_op(const EeWonQueueSocket *q);
 
 /// `QueueClose`.
 ///

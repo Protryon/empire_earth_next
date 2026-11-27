@@ -5,7 +5,7 @@
 
 use std::ffi::c_void;
 
-use crate::ffi::{bytes, give, EeWonByteSink};
+use crate::ffi::{bytes, give};
 
 /// The block every root maps to.
 pub const ROOT_BLOCK: &[u8] = b"won";
@@ -95,70 +95,6 @@ pub fn root_valid(root: i32) -> bool {
 }
 
 // ---- the C ABI (RegKey.cpp)
-
-/// `config_name`.
-///
-/// # Safety
-/// `name` holds `length` bytes; `sink` receives the result during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_name(name: *const u8, length: usize, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { give(sink, context, &config_name(bytes(name, length))) }
-}
-
-/// `config_block`; `parent` NULL for the root block.
-///
-/// # Safety
-/// `parent` (when not NULL) and `path` hold their lengths' bytes; `sink` as `ee_won_regkey_name`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_block(
-    parent: *const u8,
-    parent_length: usize,
-    path: *const u8,
-    path_length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let parent = if parent.is_null() { ROOT_BLOCK } else { unsafe { bytes(parent, parent_length) } };
-    unsafe { give(sink, context, &config_block(parent, bytes(path, path_length))) }
-}
-
-/// `binary_text`.
-///
-/// # Safety
-/// `data` holds `length` bytes; `sink` as `ee_won_regkey_name`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_binary_text(
-    data: *const u8,
-    length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    unsafe { give(sink, context, &binary_text(bytes(data, length))) }
-}
-
-/// `binary_value`: its code; the sink gets the bytes only for 0.
-///
-/// # Safety
-/// `text` holds `length` bytes; `sink` as `ee_won_regkey_name`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_regkey_binary_value(
-    text: *const u8,
-    length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    let value = binary_value(unsafe { bytes(text, length) });
-    if let Binary::Bytes(b) = &value {
-        unsafe { give(sink, context, b) };
-    }
-    value.code()
-}
-
-/// `root_valid`.
-#[no_mangle]
-pub extern "C" fn ee_won_regkey_root_valid(root: i32) -> bool {
-    root_valid(root)
-}
 
 // ---- RegKey whole (net round 27): the key's block, path and open flag and every method, on ee_plat_core's
 // config.yaml (RegKey.cpp deleted; the C++ class forwards to `EeWonRegKey`)

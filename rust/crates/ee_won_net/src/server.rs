@@ -847,60 +847,6 @@ pub unsafe extern "C" fn ee_won_server_req_run(hooks: *const EeWonServerReqHooks
     run_hook(&mut Hooked(unsafe { &*hooks }))
 }
 
-/// `ServerRequestOp::TryNextServer`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_try_next(hooks: *const EeWonServerReqHooks) -> bool {
-    try_next_server(&mut Hooked(unsafe { &*hooks }))
-}
-
-/// `ServerRequestOp::TryConnect`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_try_connect(hooks: *const EeWonServerReqHooks) -> bool {
-    try_connect(&mut Hooked(unsafe { &*hooks }))
-}
-
-/// `ServerRequestOp::TryPeerToPeerAuth`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_try_peer_auth(hooks: *const EeWonServerReqHooks) -> bool {
-    try_peer_auth(&mut Hooked(unsafe { &*hooks }))
-}
-
-/// `ServerRequestOp::Send`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_send(hooks: *const EeWonServerReqHooks) -> i32 {
-    send(&mut Hooked(unsafe { &*hooks }))
-}
-
-/// `ServerRequestOp::Recv`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_recv(hooks: *const EeWonServerReqHooks) -> i32 {
-    recv(&mut Hooked(unsafe { &*hooks }))
-}
-
-/// `ServerRequestOp::CheckExpiredSession`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_server_req_check_expired(hooks: *const EeWonServerReqHooks) -> bool {
-    check_expired_session(&mut Hooked(unsafe { &*hooks }))
-}
-
 /// `ServerRequestOp::CallbackHook`.
 ///
 /// # Safety

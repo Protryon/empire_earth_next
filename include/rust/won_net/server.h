@@ -93,42 +93,6 @@ extern "C" {
 /// `hooks` points to valid hooks whose member pointers stay valid for the call.
 void ee_won_server_req_run(const EeWonServerReqHooks *hooks);
 
-/// `ServerRequestOp::TryNextServer`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-bool ee_won_server_req_try_next(const EeWonServerReqHooks *hooks);
-
-/// `ServerRequestOp::TryConnect`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-bool ee_won_server_req_try_connect(const EeWonServerReqHooks *hooks);
-
-/// `ServerRequestOp::TryPeerToPeerAuth`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-bool ee_won_server_req_try_peer_auth(const EeWonServerReqHooks *hooks);
-
-/// `ServerRequestOp::Send`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-int32_t ee_won_server_req_send(const EeWonServerReqHooks *hooks);
-
-/// `ServerRequestOp::Recv`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-int32_t ee_won_server_req_recv(const EeWonServerReqHooks *hooks);
-
-/// `ServerRequestOp::CheckExpiredSession`.
-///
-/// # Safety
-/// As [`ee_won_server_req_run`].
-bool ee_won_server_req_check_expired(const EeWonServerReqHooks *hooks);
-
 /// `ServerRequestOp::CallbackHook`.
 ///
 /// # Safety

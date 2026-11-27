@@ -76,7 +76,7 @@ fn now() -> c_ulong {
 }
 
 /// `ISInitialize`: the system keyboard and mouse on the window's events. `names` is NULL (the English names) or one
-/// string per key code (`ee_input_keyboard_key_count`); `keyboard` and `mouse` are the C++ globals, set here and
+/// string per key code; `keyboard` and `mouse` are the C++ globals, set here and
 /// cleared by the shutdown. Always 0 (`kErrorOK`).
 ///
 /// # Safety

@@ -1,7 +1,7 @@
 // lle/UIShims.h (NEW, no original): the argument types of the toolkit's one-statement C++ shims that the moved host
 // cases call (rust/crates/ee_ui/src/lle_cpp.rs; UI lane round 10), and the hosts Rust hands the C++ classes. A shim
-// takes plain numbers, pointers (uintptr_t), a text (EeUiShimText: bytes handed in for the call) and out texts and
-// numbers (an EeUiShimOut is a Rust Vec<u8> that UIShimOut appends to).
+// takes plain numbers, pointers (uintptr_t), a text (EeUiShimText: bytes handed in for the call) and out
+// numbers (pointers to the shim's out values).
 #ifndef LLE_UISHIMS_H
 #define LLE_UISHIMS_H
 
@@ -12,7 +12,6 @@
 #include "lle/UString.h"
 #include "lle/UWideString.h"
 #include "rust/ui/obj.h"
-#include "rust/ui/lle_cpp.h"   // ee_ui_shim_out
 #include "rust/ui/lle_bg_edit.h"   // the hosts (ee_ui_background_host, ee_ui_edit_host; the next four likewise)
 #include "rust/ui/lle_combo.h"
 #include "rust/ui/lle_control.h"

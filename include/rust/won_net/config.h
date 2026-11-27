@@ -83,14 +83,6 @@ void ee_won_config_unget_wide(EeWonConfigLexer *l,
 /// As `ee_won_config_end_of_file`.
 void ee_won_config_skip_whitespace(EeWonConfigLexer *l, EeWonConfigIo *io);
 
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-void ee_won_config_skip_line(EeWonConfigLexer *l, EeWonConfigIo *io);
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-void ee_won_config_skip_block_comment(EeWonConfigLexer *l, EeWonConfigIo *io);
-
 /// `ReadToken` (narrow when `wchar_size` is 0, else wide with `wchar_t` of that size): 0 no token, 1 a token, 2
 /// "Expecting end quote", 3 "Expecting closing '$'", 4 "Define not found: " + the name (given to `name`). The
 /// token as read (the whole token, or the part before an error) goes to `narrow` or `wide` unless the data had

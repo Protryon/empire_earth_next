@@ -193,12 +193,6 @@ void ee_won_smart_clear_commands(EeWonSmartRoute *r);
 /// `r` is a model, `path` holds `len` bytes.
 void ee_won_smart_set_path(EeWonSmartRoute *r, const uint8_t *path, size_t len);
 
-/// The `CloseHook`'s part: this client's id and record forgotten.
-///
-/// # Safety
-/// `r` is a model.
-void ee_won_smart_close(EeWonSmartRoute *r);
-
 /// `SmartRoutingConnection::CloseHook` (R6 WON lobby and network round 36): the model closed under the
 /// connection's lock, then `RoutingConnection::CloseHook` (`route`).
 ///

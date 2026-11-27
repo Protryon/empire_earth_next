@@ -18806,25 +18806,6 @@ extern int64_t ee_units_dop_host(int32_t op, void *unit, uint64_t a, int64_t b, 
 /// `unit` is a live `EEComplexUnit` being loaded, on the simulation thread.
 int64_t ee_units_dop_repair_pointers(void *unit, uint32_t major, uint32_t minor);
 
-/// TEST ONLY: begins a dry run of this thread over the selection's units (`count` ids); its reference, which the
-/// bodies take as the sender's selection.
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null for 0).
-void *ee_units_dry_begin(const uint32_t *ids,
-                         size_t count);
-
-/// TEST ONLY: the length of this thread's dry log so far.
-size_t ee_units_dry_log_len();
-
-/// TEST ONLY: ends the dry run: its log into `out` (room for `ee_units_dry_log_len()` words), the keeps'
-/// disagreements into `mismatches`; the number of words.
-///
-/// # Safety
-/// `out` has room for the log; `mismatches` is valid.
-size_t ee_units_dry_end(uint32_t *out,
-                        uint32_t *mismatches);
-
 /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
 ///
 /// # Safety

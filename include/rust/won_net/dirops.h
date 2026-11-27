@@ -92,12 +92,6 @@ void ee_won_dir_request(const EeWonDirRequest *r,
                         EeWonByteSink sink,
                         void *context);
 
-/// `GetEntityRequest::Pack`'s bytes into `sink` (`multi`: the multi-get's form).
-///
-/// # Safety
-/// `q` and what it points to are valid; `sink` accepts `context`.
-void ee_won_dir_pack_query(const EeWonDirQuery *q, bool multi, EeWonByteSink sink, void *context);
-
 /// `AddServiceOp::SetNetAddrPort`'s two bytes into `sink`.
 ///
 /// # Safety

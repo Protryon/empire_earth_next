@@ -4,10 +4,9 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::ffi::{c_ulong, c_void};
+use std::ffi::c_ulong;
 
 use crate::cp::file::{SaveFile, OK};
-use crate::units::player_save::EeUnitsPlayerSaveFn;
 
 /// The player count's read: (the result, the count; 0 when the read failed).
 pub fn load_count(f: &mut SaveFile) -> (i32, u32) {
@@ -36,65 +35,6 @@ pub fn save(f: &mut SaveFile, players: &[c_ulong]) -> i32 {
         }
     }
     result
-}
-
-/// # Safety
-/// `players` holds `count` values (or is null with 0).
-unsafe fn slice<'a>(players: *mut c_ulong, count: usize) -> &'a mut [c_ulong] {
-    if players.is_null() || count == 0 {
-        &mut []
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts_mut(players, count) }
-    }
-}
-
-/// `Load`'s count: the result; `out` the count (0 when the read failed).
-///
-/// # Safety
-/// `file` and `host` are the saved game's (`EESaveFilePrimitive`); `out` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_team_load_count(file: *mut c_void, host: EeUnitsPlayerSaveFn, out: *mut u32) -> i32 {
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
-    let (r, n) = load_count(&mut f);
-    // SAFETY: as above
-    unsafe { *out = n };
-    r
-}
-
-/// `Load`'s players, into the team's `count` players (sized by the caller).
-///
-/// # Safety
-/// As [`ee_app_team_load_count`]; `players` holds `count` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_team_load_players(
-    file: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-    players: *mut c_ulong,
-    count: usize,
-) -> i32 {
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
-    // SAFETY: as above
-    load_players(&mut f, unsafe { slice(players, count) })
-}
-
-/// `Save`: the count and the players.
-///
-/// # Safety
-/// As [`ee_app_team_load_players`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_app_team_save(
-    file: *mut c_void,
-    host: EeUnitsPlayerSaveFn,
-    players: *const c_ulong,
-    count: usize,
-) -> i32 {
-    // SAFETY: the caller's contract
-    let mut f = unsafe { SaveFile::new(file, host) };
-    // SAFETY: as above (only read)
-    save(&mut f, unsafe { slice(players as *mut c_ulong, count) })
 }
 
 #[cfg(test)]

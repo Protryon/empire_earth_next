@@ -289,7 +289,6 @@ pub struct EeCxxPhysicsModel {
 /// The class's 29 effects and 6 related classes in the constructor's order (the record's: EEUnitClass.cpp's member
 /// pointer tables until units round 11).
 pub const EE_UNIT_CLASS_EFFECTS: usize = 29;
-pub const EE_UNIT_CLASS_RELATED: usize = 6;
 
 impl EeUnitsUnitClassLinks {
     /// Effect `i` of the constructor's order: death, damage, heal, fire trail, trail, muzzle flash, ripple, splash,
@@ -357,19 +356,6 @@ pub fn record_effect(r: &ee_data::tables::DbUnitClass, i: usize) -> i32 {
 /// The record's related unit type `k` ([`EeUnitsUnitClassLinks::related_slot`]'s order).
 pub fn record_related(r: &ee_data::tables::DbUnitClass, k: usize) -> i32 {
     [r.mProjectileType, r.mScaffoldingType, r.mDeathType, r.mDeathSpawnType, r.mPackedType, r.mRemainsType][k]
-}
-
-/// `&class->` effect `i` (the constructor's order; EEUnitClass.cpp's host).
-///
-/// # Safety
-/// `links` is a live class's record; `i` below 29.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_uc_effect_slot(
-    links: *mut EeUnitsUnitClassLinks,
-    i: i32,
-) -> *mut *mut EeCxxGraphicEffect {
-    // SAFETY: the caller's contract
-    unsafe { (*links).effect_slot(i as usize) }
 }
 
 /// `&class->` related class `k`.

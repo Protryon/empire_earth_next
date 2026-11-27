@@ -32,12 +32,6 @@ void ee_won_socket_thread_add(const EeWonSocketThread *t, void *op);
 /// `t` is valid; `op` is a live op.
 void ee_won_socket_thread_remove(const EeWonSocketThread *t, void *op);
 
-/// The pump's work; the time to wait on the thread's signal after it.
-///
-/// # Safety
-/// `t` is valid.
-uint32_t ee_won_socket_thread_pump(const EeWonSocketThread *t, uint32_t wait);
-
 /// `SocketThreadSimple::Pump` (R6 WON round 33): the pump's work, then a wait of the time it gives on the thread's
 /// signal (none for 0).
 ///
@@ -50,17 +44,6 @@ void ee_won_socket_thread_pump_wait(const EeWonSocketThread *t,
 /// # Safety
 /// `t` is valid.
 void ee_won_socket_thread_purge(const EeWonSocketThread *t);
-
-/// # Safety
-/// `t` is valid.
-size_t ee_won_socket_thread_len(const EeWonSocketThread *t);
-
-/// `SocketThread::DoOp` (a static of the C++ class), its calls answered in Rust over the library's `core` table.
-///
-/// # Safety
-/// `core` is the library's static table; `op` is a live op.
-bool ee_won_socket_thread_do_op(const EeWonCoreHooks *core,
-                                void *op);
 
 /// The core's socket thread table (`WONAPICore`'s): the library's own socket thread, [`EeWonApiSocketThread`].
 /// A socket thread set on a core with this table (`ee_won_api_set_socket_thread`) must be one it made.

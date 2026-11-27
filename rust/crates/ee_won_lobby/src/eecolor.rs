@@ -148,7 +148,6 @@ pub type EeWonEeColorHostFn = Option<
 const SWATCH: i32 = 20;
 const PITCH: i32 = 28;
 const MARGIN: i32 = 8;
-pub const CHOOSER_SIZE: i32 = 120;
 
 /// The original `gEELobbyColors` (0x00rrggbb), replaced by the game's player colours at the lobby's set-up.
 static PALETTE: [AtomicU32; 16] = {
@@ -489,20 +488,6 @@ pub unsafe extern "C" fn ee_won_eecolor_call(
 #[no_mangle]
 pub extern "C" fn ee_won_eecolor_palette(i: u32) -> u32 {
     palette(i as usize)
-}
-
-/// Sets the palette from `n` colours (0x00rrggbb; at most 16 are read).
-///
-/// # Safety
-/// `colors` holds `n` values.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_eecolor_set_palette(colors: *const u32, n: u32) {
-    if colors.is_null() {
-        return;
-    }
-    // SAFETY: the contract
-    let colors = unsafe { std::slice::from_raw_parts(colors, (n as usize).min(16)) };
-    set_palette(colors);
 }
 
 /// The calls out of the compositions below: the host's op with `a`..`d`.
