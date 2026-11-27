@@ -476,7 +476,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     EEGameOptions* anOptions = reinterpret_cast<EEGameOptions*>(a);
     EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
-    case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::GameIsHost: return reinterpret_cast<LobbyGame*>(a)->GetIsHost() ? 1 : 0;
     case Op::ItemGame: return ee_won_lobby_rows_ctl_op(EeWonLobbyCtlOp::RowGame, a, 0, 0); // a game list row's (rows.rs)

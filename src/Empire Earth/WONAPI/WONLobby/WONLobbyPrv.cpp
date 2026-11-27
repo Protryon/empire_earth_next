@@ -896,8 +896,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::FirewallSocketDrop: aLogic->mSlot[kInitFirewallSocket] = NULL; return 0;
     case O::AcceptOpCloseSocket: aLogic->Slot<SocketOp>(kInitAcceptOp)->GetSocket()->Close(); return 0;
     case O::ShowInternet: LobbyShowInternetScreen(); return 0;
-    case O::AdapterReset: aLogic->mDialog[kInitAdapter]->LCall(EeWonLobbyDlgCall::Reset); return 0;
-    case O::AdapterDo: return LobbyDoDialog(aLogic->mDialog[kInitAdapter].get());
     case O::SetAdapter: LobbySetNetworkAdapter((unsigned long)(uint32_t)aLogic->mDialog[kInitAdapter]->LCall(EeWonLobbyDlgCall::SelectedAddress)); return 0;
     default: return 0;
     }
