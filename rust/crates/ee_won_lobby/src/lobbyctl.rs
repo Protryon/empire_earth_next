@@ -2172,6 +2172,8 @@ impl EeWonLobbyCtl {
         self.op(Op::ComboShowLanName, self.m(O_USER_NAME), 0, 0);
         let port = self.op(Op::LanBroadcastPort, 0, 0, 0);
         self.op(Op::LabelSetNumber, self.m(O_BROADCAST), port, 0);
+        // diverges from the original (PR #5): the local address too, which an adapter change moves
+        self.op(Op::LabelSetLocalAddress, self.m(O_LOCAL_ADDR), 0, 0);
     }
 
     fn check(&self, member: usize, p: EeWonLobbyCtlPref, notify: bool) {
