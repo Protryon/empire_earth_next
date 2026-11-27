@@ -42562,3 +42562,64 @@ and late PASS (the WON GUI is not in EE-SIM, so no other profile covers it); sav
 27/27; gates.sh GATES PASS (tour, ai-game [4, 36, 37] classic_lua x2, lan-game); the LAN game PASS (host 2808, joiner
 2804) and lan_capture_compare against build/w40lanM: the lobby captures identical but two 15-pixel input-box carets.
 wontest: 185 of 186 drivers exit 0 (151 on c08bf625b, the other 35 on 8cb0ca8a2 after the cfgset driver fix); won_ping36_test shows one mismatch in the ping op's status and references, and rust-wonnet40 (2b7968a65) alone fails it the same way, so it came with the lobby/net round, not this one. The same set passed before the rust-wonnet40 merge on 12b13461d.
+
+## R6 WON GUI, round 42: the data records pass on the WONGUI classes (ee_won_gui records.rs, rust/won_gui/records.h; branch rust-wongui42, 2026-11-27)
+
+The round started from rust-wongui41 (35cb61b42; origin/rust batch 31 already in it). The lead's pilot (ListItem),
+then fork A (Background, InputBox, the list items, ListArea, TextArea).
+
+### Phase 1
+The census on the lane's tip (scratchpad wg42census) found 37 field-only host cases in the lane's classes and none
+on a field already in a Rust record, so phase 1 had nothing to delete.
+
+### What moved
+| Commit | Record (records.rs) | Offset | Gone |
+|---|---|---|---|
+| c8cb803d4 | EeWonListItemRec: mSelected, mSelectable, mTop, mWidth, mHeight | 16 | leafpaint.rs's mirror and the five-field assert |
+| d00976d44 | EeWonBackgroundRec: mColor, mBorderColor, mUseOffsets, mStretchImage, mWantGrabBG | 0 | CcHost BgColor/BgBorder/BgOffsets/BgStretch/BgGrab; four EeWonLeafAt entries |
+| 3f1acfc45 | EeWonInputBoxRec: mUseDisabledColors, mTextColor, mDisabledTextColor | 72 | three EeWonInputAt entries |
+| f2486a7d8 | EeWonTextListItemRec (mColor), EeWonMenuItemRec (mMenuId, mDisabled), EeWonCompListItemRec (mIsSizable) | 32, 64, 32 | three EeWonLeafAt entries, lobbytext.rs's colour offset, LobbyPopupHost ItemMenuId |
+| ecf511d80 | EeWonListAreaRec: mTextColor, mRust (`void*`) | 120 | two EeWonLeafAt entries |
+| 5183f24c7 | EeWonTextAreaRec: mTextColor, mLinkColor | 120 | two EeWonAreaAt entries |
+
+`port_metrics.py 35cb61b42 HEAD`: cpp_lines -8, files 0, logic +3, classes 0, extern_c 0, rust_hdrs +1, unsafe +2.
+
+### How a record goes in
+- records.rs holds only types and constants (non_snake_case: the C++ names); records.h includes nothing but
+  stdint/stddef, so WONLobbyGUI.h includes it without depending on FFI changes. Each record name is listed in
+  cbindgen.toml's `[export] include` (no function uses it).
+- The record is the class's last base; constructors initialise it as an aggregate (`EeWonListItemRec{false, true, 0,
+  0, 0}`); one `offsetof(Class, mFirst) == EE_WON_X_AT` assert per class replaces the field-by-field asserts and the
+  runtime offset registrations.
+- `long`/`unsigned long` members became `int32_t`/`uint32_t` (Windows' width; the POSIX build agrees with Rust now).
+- A raw pointer to a Rust type goes in as `void*` (ListArea's mRust) with a typed accessor, so records.h stays free
+  of FFI headers.
+- A driver's stand-in class must base the same record when the Rust writes the record directly (the compcfg
+  driver's Background).
+
+### Problems met
+- The pilot's Python edits wrote five LF Rust files as CRLF (open() in text mode on Windows): rustfmt rewrote them;
+  8f0134c84 put them back. Use newline='' when editing.
+- Moving a host case's read into Rust must keep an answer for every op won_host_coverage.py sees (ItemMenuId moved
+  into lobbytext.rs popup_op's arms, 1b7ff20e2).
+
+### Not moved
+- ContainerConfig, ComponentConfig, MediaConfig: their cases run on the config object, which the Rust table programs
+  never see, and the cfgtab/cfgbody34/compcfg drivers include the same .inl over logging stand-ins.
+- InputBox's INPUT,9/INPUT,13 setters (the cfgtab/cfgset goldens trace member writes) and mInputFilter (a C++
+  function pointer); ListArea's mSelColor (a class), mSortFunc, mFont; ScrollArea's mPane.
+- Component (already compmem.rs's EeWonCompMembers, asserted; mBounds is the WONRectangle class); Cursor, RootContainer,
+  TabBar and RectangleComponent3D's one-field cases.
+
+### Why not -1,500
+The lane's classes hold few plain fields (census: 99 plain, most in classes whose Rust readers already went through
+offset tables), so the records pass removes asserts and table entries, not code. The round 41 left list (virtual
+calls on C++ list items, C++ constructions) was not started. Fork A ran 3.6 hours under heavy machine load.
+
+### Gates
+On 1cb27530d (logs in build/wongui42): builds `--sim` and `--test-profile windowed-software` 0/0; rust header
+current; rust gate PASS; oracle 2-7 identical; captures oracle and late PASS (the WON GUI is not in EE-SIM: no other
+profile covers it); saveload matrix PASS; scenario_check 27/27; won_host_coverage PASS; wontest 186/186 exit 0
+(won_ping36_test passes too); gates.sh GATES PASS (tour, ai-game [4, 38, 39] classic_lua x2, lan-game); the LAN game
+PASS (host 2950, joiner 2959) and lan_capture_compare against build/w41lanM: the lobby captures identical but the
+input-box caret and the slot's game name (lantest0/lantest1).
