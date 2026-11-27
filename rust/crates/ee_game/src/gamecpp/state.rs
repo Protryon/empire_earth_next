@@ -85,35 +85,8 @@ pub extern "C" fn ee_gamecpp_state_player(i: c_long) -> *mut c_void {
     player(i as usize) as *mut c_void
 }
 
-/// `EEGameState`'s members from `mMap` (+0x4c0) to `mRevealMap` (+0x502), in the class's order.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGameStateTail {
-    pub mMap: usize,
-    pub mScenarioManager: usize,
-    pub mEnvironmentManager: usize,
-    pub mEffectManager: usize,
-    pub mCalamityHelper: usize,
-    pub mZoom: f32,
-    pub mTimeOfDay: f32,
-    pub mGameSpeed: f32,
-    pub mLocalPlayer: c_long,
-    pub mRandomSeed: c_long,
-    pub mMajorVersion: c_long,
-    pub mMinorVersion: c_ulong,
-    pub mNumPlayersMade: c_long,
-    pub mTownIDCounter: c_long,
-    pub mHerdIDCounter: i16,
-    pub mC4FA: i8,
-    pub mB4FB: bool,
-    pub mIsLoadedGame: bool,
-    pub mInScenarioEditor: bool,
-    pub mTeamsLocked: bool,
-    pub mUnitImprovementsAllowed: bool,
-    pub mUsingCarbon: bool,
-    pub mB501: bool,
-    pub mRevealMap: bool,
-}
+/// `EEGameState`'s plain members (its record, ee_sim records.rs).
+pub(crate) use ee_sim::records::EeGameStateFields as EeGameStateTail;
 
 /// `kSlotNone`, `kSlotServer`.
 const ST_SLOT_NONE: u8 = 0xff;
@@ -201,12 +174,12 @@ pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
     t.mGameSpeed = 1.0;
-    t.mMap = 0;
+    t.mMap = core::ptr::null_mut();
     t.mZoom = 1.0;
-    t.mScenarioManager = 0;
-    t.mEnvironmentManager = 0;
-    t.mEffectManager = 0;
-    t.mCalamityHelper = 0;
+    t.mScenarioManager = core::ptr::null_mut();
+    t.mEnvironmentManager = core::ptr::null_mut();
+    t.mEffectManager = core::ptr::null_mut();
+    t.mCalamityHelper = core::ptr::null_mut();
     t.mLocalPlayer = 0;
     t.mRandomSeed = 0;
     t.mMajorVersion = 0;
@@ -234,12 +207,12 @@ pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
 pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
-    t.mMap = 0;
-    t.mScenarioManager = 0;
-    t.mEnvironmentManager = 0;
-    t.mEffectManager = 0;
+    t.mMap = core::ptr::null_mut();
+    t.mScenarioManager = core::ptr::null_mut();
+    t.mEnvironmentManager = core::ptr::null_mut();
+    t.mEffectManager = core::ptr::null_mut();
     lists(|l| l.players.clear());
-    tail(st).mCalamityHelper = 0;
+    tail(st).mCalamityHelper = core::ptr::null_mut();
 }
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
@@ -248,15 +221,15 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
 pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
     h(O::StDeleteMap, st, &[]);
-    tail(st).mMap = 0;
+    tail(st).mMap = core::ptr::null_mut();
     h(O::StDeleteScenario, st, &[]);
-    tail(st).mScenarioManager = 0;
+    tail(st).mScenarioManager = core::ptr::null_mut();
     h(O::StDeleteEffects, st, &[]);
-    tail(st).mEffectManager = 0;
+    tail(st).mEffectManager = core::ptr::null_mut();
     h(O::StDeleteCalamity, st, &[]);
-    tail(st).mCalamityHelper = 0;
+    tail(st).mCalamityHelper = core::ptr::null_mut();
     h(O::StDeleteEnvironment, st, &[]);
-    tail(st).mEnvironmentManager = 0;
+    tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: c_ulong = 0;
     while i < player_count(st) {
@@ -285,7 +258,7 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
     let st = st as P;
-    let old = tail(st).mCalamityHelper;
+    let old = tail(st).mCalamityHelper as P;
     if helper as usize == old {
         return;
     }
@@ -293,7 +266,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
         h(O::CalamityHelperReset, old, &[]);
         h(O::StDeleteCalamity, st, &[]);
     }
-    tail(st).mCalamityHelper = helper as usize;
+    tail(st).mCalamityHelper = helper as *mut _;
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
@@ -301,7 +274,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
 pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
     h(O::StDeleteEnvironment, st, &[]);
-    tail(st).mEnvironmentManager = manager as usize;
+    tail(st).mEnvironmentManager = manager as *mut _;
 }
 
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
@@ -565,7 +538,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         tail(st).mRandomSeed = h(O::UiRandomSeed, 0, &[]) as c_long;
         let mut place = Ge3DPoint::default();
-        let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap);
+        let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         h(O::CreateRandomMap, opt, &[pa(l.players.0), local_index as i64, seed as i64, pa(map), ptr(&mut place)]);
         *center(st) = place;
     }

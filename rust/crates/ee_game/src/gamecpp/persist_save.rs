@@ -788,7 +788,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     let st = state as P;
-    let map = tail(st).mMap;
+    let map = tail(st).mMap as P;
     if map == 0 {
         return;
     }

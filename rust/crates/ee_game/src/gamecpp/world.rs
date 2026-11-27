@@ -116,10 +116,10 @@ fn wf<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
     super::records::world(w)
 }
 
-/// A plain member of the game state.
-fn sm<'a, T>(op: O, st: P) -> &'a mut T {
-    // SAFETY: as wm
-    unsafe { &mut *rec(op, st) }
+/// The game state's record (`EEGameState`'s plain members).
+fn sf<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
+    // SAFETY: the live game state's record (its cast), used before the next C++ call
+    unsafe { &mut *rec(O::StTail, st) }
 }
 
 fn num_players(w: P) -> c_ulong {
@@ -728,7 +728,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     let (w, st) = (w as P, st as P);
     let progress_obj = hp(O::CampaignProgressNew, 0, &[]);
     let mut local: c_ulong = 0;
-    let loaded = *sm::<bool>(O::StIsLoadedGame, st);
+    let loaded = sf(st).mIsLoadedGame;
     let mut moved = false;
     if !locked {
         h(O::WWriteLock, w, &[]);
@@ -738,11 +738,11 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     h(O::WCopyGameOptions, w, &[]);
     h(O::SetSightUpdates, 0, &[0]);
-    set_ui_seed(*sm::<c_long>(O::StRandomSeed, st));
-    h(O::WSetMap, w, &[pa(hp(O::StMap, st, &[]))]);
+    set_ui_seed(sf(st).mRandomSeed);
+    h(O::WSetMap, w, &[pa(sf(st).mMap as P)]);
     h(O::GraphicsReleaseScene, 0, &[]);
-    h(O::WSetEffectManager, w, &[pa(hp(O::StEffectManager, st, &[]))]);
-    if *sm::<bool>(O::StInScenarioEditor, st) == true {
+    h(O::WSetEffectManager, w, &[pa(sf(st).mEffectManager as P)]);
+    if sf(st).mInScenarioEditor == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
     } else {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as c_ulong);
@@ -750,9 +750,9 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     progress(16);
     wf(w).mInCinematic = false;
     wf(w).mSavedGameSpeed = 0.0;
-    wf(w).mMaxPlayers = *sm::<c_long>(O::StNumPlayersMade, st);
-    wf(w).mTownIDCounter = *sm::<c_long>(O::StTownIDCounter, st);
-    wf(w).mHerdIDCounter = *sm::<i16>(O::StHerdIDCounter, st) as u16;
+    wf(w).mMaxPlayers = sf(st).mNumPlayersMade;
+    wf(w).mTownIDCounter = sf(st).mTownIDCounter;
+    wf(w).mHerdIDCounter = sf(st).mHerdIDCounter as u16;
     h(O::SetHerdUnreadValue, 0, &[0]);
     h(O::WCreateInfluenceTable, w, &[pa(map(w))]);
     progress(17);
@@ -765,13 +765,13 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                 continue;
             }
             local = i;
-            if *sm::<c_long>(O::StLocalPlayer, st) != i as c_long {
+            if sf(st).mLocalPlayer != i as c_long {
                 moved = true;
             }
             break;
         }
     } else {
-        local = *sm::<c_long>(O::StLocalPlayer, st) as c_ulong;
+        local = sf(st).mLocalPlayer as c_ulong;
     }
     wf(w).mCurrentPlayer = local as c_long;
     h(O::CommSetPlayerNumber, 0, &[local as i64]);
@@ -784,11 +784,11 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     progress(19);
     h(O::WCreateMiniMap, w, &[pa(st)]);
     progress(20);
-    wf(w).mUsingCarbon = *sm::<bool>(O::StUsingCarbon, st);
+    wf(w).mUsingCarbon = sf(st).mUsingCarbon;
     ee_sim::ai::next_game::trace::ee_ai_new_game(); // the computer players' per-game statics cleared
     ee_gamecpp_world_create_players(w as *mut c_void, st as *mut c_void);
     progress(21);
-    if *sm::<bool>(O::StInScenarioEditor, st) == true {
+    if sf(st).mInScenarioEditor == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, 17);
     } else {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as c_ulong);
@@ -801,17 +801,17 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     start_teams(w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
     wf(w).mVictoryEnabled = state_options(st).mVictory;
-    ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, *sm::<f32>(O::StTimeOfDay, st));
-    hf(O::WSetGameSpeed, w, &[], &[*sm::<f32>(O::StGameSpeed, st)]);
+    ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
+    hf(O::WSetGameSpeed, w, &[], &[sf(st).mGameSpeed]);
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
     h(O::SetLocalPlayerOut, 0, &[observer as i64]);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     h(O::WDeleteScenario, w, &[]);
-    wf(w).mScenarioManager = hp(O::StScenarioManager, st, &[]) as *mut _;
+    wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
     h(O::WDeleteEnvironment, w, &[]);
-    wf(w).mEnvironmentManager = hp(O::StEnvironmentManager, st, &[]) as *mut _;
+    wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
-    wf(w).mUnitImprovementsAllowed = *sm::<bool>(O::StUnitImprovementsAllowed, st);
+    wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
     super::camera_io::clear_unit_b();
     super::camera_io::clear_unit_a();
@@ -838,7 +838,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         super::map::ee_gamecpp_map_set_player_count(map(w) as *mut std::ffi::c_void, num_players(w) as c_ulong);
     }
     h(O::MiniMapSetViewer, 0, &[pa(player(w, current(w) as c_ulong))]);
-    if *sm::<bool>(O::StRevealMap, st) == true {
+    if sf(st).mRevealMap == true {
         let scope = hp(O::SightRevealScopeNew, 0, &[]); // TSGT (TEST ONLY)
         let mut y: c_long = 0;
         while (y as i64) < map_size(map(w)) as i64 {
@@ -883,7 +883,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     if (wf(w).mEnvironmentManager as P) != 0 {
         h(O::EnvFnE123D, wf(w).mEnvironmentManager as P, &[]);
     }
-    h(O::WSetCalamityHelper, w, &[pa(hp(O::StCalamityHelper, st, &[]))]);
+    h(O::WSetCalamityHelper, w, &[pa(sf(st).mCalamityHelper as P)]);
     let calamities = hp(O::WCalamityList, w, &[]);
     if calamities != 0 {
         h(O::CalamitiesRestore, calamities, &[pa(st)]);
@@ -917,7 +917,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     let physics = crate::gamecpp::records::g_physics_saved();
     physics.mGameStarted = true;
     physics.mAutoSaveClock = 0;
-    if *sm::<c_long>(O::StMajorVersion, st) == 0 && *sm::<c_ulong>(O::StMinorVersion, st) <= 0x98 {
+    if sf(st).mMajorVersion == 0 && sf(st).mMinorVersion <= 0x98 {
         for i in 1..num_players(w) {
             h(O::WOptionsPlayerColorFix, w, &[i as i64]);
         }
@@ -943,18 +943,10 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 1 && wf(w).mGameScreenActive == true {
-        ee_gamecpp_world_set_count(
-            w as *mut std::ffi::c_void,
-            false,
-            *sm::<c_long>(O::StNumPlayersMade, st) as c_ulong,
-        );
+        ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as c_ulong);
     }
-    if *sm::<bool>(O::StIsLoadedGame, st) == true {
-        ee_gamecpp_world_notify_loaded(
-            w as *mut c_void,
-            *sm::<c_long>(O::StMajorVersion, st) as c_ulong,
-            *sm::<c_ulong>(O::StMinorVersion, st),
-        );
+    if sf(st).mIsLoadedGame == true {
+        ee_gamecpp_world_notify_loaded(w as *mut c_void, sf(st).mMajorVersion as c_ulong, sf(st).mMinorVersion);
     }
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
@@ -985,9 +977,9 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_void) {
     let (w, st) = (w as P, st as P);
-    let loaded = *sm::<bool>(O::StIsLoadedGame, st);
-    let major = *sm::<c_long>(O::StMajorVersion, st) as i64;
-    let minor = *sm::<c_ulong>(O::StMinorVersion, st) as i64;
+    let loaded = sf(st).mIsLoadedGame;
+    let major = sf(st).mMajorVersion as i64;
+    let minor = sf(st).mMinorVersion as i64;
     let mut i: i64 = 0;
     while (i as usize) < super::state::players_len() {
         let pl = super::state::player(i as usize);
@@ -1007,21 +999,21 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         let mut j: i64 = 0;
         while j < h(O::PlNumPending, pl, &[]) {
             let u = hp(O::PlPendingAt, pl, &[j]);
-            h(O::RtsUpdateTile, u, &[pa(hp(O::StMap, st, &[]))]);
-            if !*sm::<bool>(O::StIsLoadedGame, st) && hp(O::UnTileNode, u, &[]) != 0 {
+            h(O::RtsUpdateTile, u, &[pa(sf(st).mMap as P)]);
+            if !sf(st).mIsLoadedGame && hp(O::UnTileNode, u, &[]) != 0 {
                 h(O::CxMakeAreaEffects, u, &[]);
             }
             rts_add_unit_entry(w, u);
             j += 1;
         }
-        if *sm::<bool>(O::StIsLoadedGame, st) {
+        if sf(st).mIsLoadedGame {
             h(O::PlReleasePending, pl, &[]);
         } else {
             h(O::PlAddPendingUnits, pl, &[0, 1]);
         }
         player_body(pl, pb::EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS);
-        if *sm::<bool>(O::StIsLoadedGame, st) && (prts(pl).mPlayerID as i64) < map_players(hp(O::StMap, st, &[])) {
-            h(O::MapFogSeen, hp(O::StMap, st, &[]), &[pa(pl)]);
+        if sf(st).mIsLoadedGame && (prts(pl).mPlayerID as i64) < map_players(sf(st).mMap as P) {
+            h(O::MapFogSeen, sf(st).mMap as P, &[pa(pl)]);
         }
         h(O::TechApplySaved, tree, &[]);
         let mut k: i64 = 0;
@@ -1066,7 +1058,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
                     i as c_ulong,
                     major as c_ulong,
                     minor as c_ulong,
-                    hp(O::StMap, st, &[]) as *mut c_void,
+                    sf(st).mMap as *mut c_void,
                 );
             }
             i += 1;
@@ -1076,7 +1068,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         unsafe { ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as c_ulong, minor as c_ulong) };
     }
     rts_flush_queued(w);
-    if *sm::<bool>(O::StInScenarioEditor, st) == true {
+    if sf(st).mInScenarioEditor == true {
         ee_gamecpp_world_add_computers(w as *mut c_void, st as *mut c_void);
     }
     let mut i: i64 = 0;

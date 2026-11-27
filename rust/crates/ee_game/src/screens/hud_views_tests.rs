@@ -348,7 +348,7 @@ fn hud_reads_over_the_views() {
     assert_eq!((current_player_index(), unit_id(c), unit_id(0)), (1, 77, 0));
 
     // no current player, no group
-    world.current = 3;
+    world.fields.mCurrentPlayer = 3;
     assert_eq!(main_form(EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(-1));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));

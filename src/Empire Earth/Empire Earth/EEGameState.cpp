@@ -75,7 +75,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::StTail: return P64(&ST->mMap);
+    case O::StTail: return P64(static_cast<EeGameStateFields*>(ST));
     case O::StChecksumReset: ST->mChecksum = ESChecksum(false);
         break;
     case O::StDeleteMap: delete ST->mMap;

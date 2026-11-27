@@ -6,14 +6,19 @@
 //!
 //! - [`EeRtsWorldFields`]: `RTSWorld`'s plain members (its first base, after the vtable pointer);
 //! - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
-//!   the camera control and the `GE` math members stay C++ members of the class.
+//!   the camera control and the `GE` math members stay C++ members of the class;
+//! - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
+//!   centre, the checksum and the file spec stay C++ members.
 
 #![allow(non_snake_case)]
 
 use core::ffi::{c_long, c_ulong};
 
-use crate::units::obj_fields::EeCxxPlayer;
-
+/// `class EEPlayer` (a world's player; C++ only).
+#[repr(C)]
+pub struct EeCxxWorldPlayer {
+    _opaque: [u8; 0],
+}
 /// `class EEMap` (the world's map; C++ only).
 #[repr(C)]
 pub struct EeCxxMap {
@@ -60,7 +65,7 @@ pub struct EeCxxPersistent {
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
     /// the players by index (`mNumPlayers` used; the rest 0)
-    pub mPlayers: [*mut EeCxxPlayer; 17],
+    pub mPlayers: [*mut EeCxxWorldPlayer; 17],
     /// made by the constructor (`CreateReadWriteLock`)
     pub mLock: *mut EeCxxReadWriteLock,
     /// deleted through its vtable by the destructor
@@ -136,6 +141,59 @@ pub struct EeWorldFields {
     pub mLoadingPlayerMedia: bool,
     /// "UsingCarbon"
     pub mUsingCarbon: bool,
+}
+
+/// `class EEPCalamityHelper` (the game state's saved calamities).
+#[repr(C)]
+pub struct EeCxxCalamityHelper {
+    _opaque: [u8; 0],
+}
+
+/// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
+/// original's +0x4c0..+0x503): the made game's objects and the numbers `Init`, `Create` and the loader set.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeGameStateFields {
+    /// `Create`: new EEMap
+    pub mMap: *mut EeCxxMap,
+    pub mScenarioManager: *mut EeCxxScenarioManager,
+    pub mEnvironmentManager: *mut EeCxxEnvironmentManager,
+    pub mEffectManager: *mut EeCxxEffectManager,
+    pub mCalamityHelper: *mut EeCxxCalamityHelper,
+    /// `Init`: 1.0
+    pub mZoom: f32,
+    /// `Init`: 0.35
+    pub mTimeOfDay: f32,
+    /// `Init`: 1.0
+    pub mGameSpeed: f32,
+    pub mLocalPlayer: c_long,
+    pub mRandomSeed: c_long,
+    pub mMajorVersion: c_long,
+    pub mMinorVersion: c_ulong,
+    /// `Init`: 3; `Create`: 0
+    pub mNumPlayersMade: c_long,
+    pub mTownIDCounter: c_long,
+    pub mHerdIDCounter: i16,
+    /// EEPWorldHelper::Restore copies its signed char byte for byte
+    pub mC4FA: i8,
+    pub mB4FB: bool,
+    pub mIsLoadedGame: bool,
+    pub mInScenarioEditor: bool,
+    /// `Init`: true
+    pub mTeamsLocked: bool,
+    /// `Init`: true
+    pub mUnitImprovementsAllowed: bool,
+    pub mUsingCarbon: bool,
+    pub mB501: bool,
+    pub mRevealMap: bool,
+}
+
+impl Default for EeGameStateFields {
+    /// All zero (no objects made).
+    fn default() -> Self {
+        // SAFETY: integers, floats, bools and raw pointers only: all zero bits are valid
+        unsafe { core::mem::zeroed() }
+    }
 }
 
 impl Default for EeRtsWorldFields {
