@@ -44,7 +44,7 @@ extern "C" void ee_screenscpp_pt_help_clear() { *EEScratch<UWideString*>(kScratc
 #define PT_N(n) ((EETechTreeNode*)(n))
 
 extern "C" bool ee_screenscpp_pt_has_unit(uintptr_t inP) { return PT(inP)->mUnit != NULL; }
-extern "C" void ee_screenscpp_pt_button_release(uintptr_t inP) { static_cast<EEButtonObject*>(PT(inP)->mButton)->Release(); }
+extern "C" void ee_screenscpp_pt_button_release(uintptr_t inP) { ee_gamecpp_db_button_release(static_cast<EEButtonObject*>(PT(inP)->mButton)); }
 extern "C" void ee_screenscpp_pt_unit_release(uintptr_t inP) { PT(inP)->mUnit->Dereference(); }
 extern "C" void ee_screenscpp_pt_set_unit(uintptr_t inP, uintptr_t inUnit)
 { PT(inP)->mUnit = reinterpret_cast<EEUnit*>(inUnit); }

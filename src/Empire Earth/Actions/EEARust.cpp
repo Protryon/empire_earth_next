@@ -249,12 +249,12 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_CAM_MOVE_TO:
         GA_CAM.MoveTo(static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, static_cast<EEUnit*>(p)->mComplexUnit, GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.0f, 0.0f, 0.0f);
         return 0;
-    case EE_SCREENS_GAH_CAM_UPDATE: GA_CAM.Update(f[0]); return 0;
+    case EE_SCREENS_GAH_CAM_UPDATE: ee_gamecpp_camera_update(&GA_CAM, f[0]); return 0;
     case GA_K(CAMERA, CAM_ZOOM): f[0] = GA_CAM.mZoom; return 0;
     case GA_K(CAMERA, CAM_SCROLL): GA_CAM.Scroll(f[0], f[1]); return 0;
     case GA_K(CAMERA, CAM_FOLLOWING_OFF): gCameraFollowing = false; return 0;
     // the mini map, the edge scroll
-    case GA_K(MINI_MAP, MM_REFRESH): gMiniMap->Refresh(); return 0;
+    case GA_K(MINI_MAP, MM_REFRESH): ee_gamecpp_minimap_refresh(gMiniMap); return 0;
     case GA_K(MINI_MAP, MM_APPLY): gMiniMapTransformation.Apply(GA_A->mPoint, GA_F2); return 0;
     case GA_K(SCROLL, S_SPEED): f[0] = gGamePreferences.mSettings.GetSideScrollSpeed(); return 0;
     case GA_K(SCROLL, S_EDGES): *reinterpret_cast<GERectangle*>(f) = GA_A->mEdges; return 0;

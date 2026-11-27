@@ -71,7 +71,7 @@ extern "C" float ee_screenscpp_ib_mouse_x(uintptr_t inP) { return IB(inP)->GetMo
 extern "C" bool ee_screenscpp_ib_contains(uintptr_t inP)
 { return IB(inP)->GetRectangle().Contains(IB(inP)->GetMouseLocation()); }
 extern "C" void ee_screenscpp_ib_button_acquire(uintptr_t inButton) { ((EEButtonObject*)inButton)->Acquire(); }
-extern "C" void ee_screenscpp_ib_button_release(uintptr_t inButton) { ((EEButtonObject*)inButton)->Release(); }
+extern "C" void ee_screenscpp_ib_button_release(uintptr_t inButton) { ee_gamecpp_db_button_release(((EEButtonObject*)inButton)); }
 extern "C" void ee_screenscpp_ib_icon_texture(uintptr_t inP, uintptr_t inButton)
 { static_cast<GEBitmap*>(IB(inP)->mSlots[0])->SetTexture(((EEButtonObject*)inButton)->GetTexture(), IB(inP)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_ib_icon_face(uintptr_t inP, uintptr_t inButton, float inLeft, float inTop, float inRight, float inBottom)
@@ -380,12 +380,12 @@ extern "C" uint32_t ee_screenscpp_sh_ghost_count() { return (uint32_t)(unsigned 
 extern "C" void ee_screenscpp_sh_ghosts_enter() { gWorld.mGhostUnitsLock->Enter(); }
 extern "C" void ee_screenscpp_sh_ghosts_leave() { gWorld.mGhostUnitsLock->Leave(); }
 extern "C" bool ee_screenscpp_sh_ghost_turns(uint32_t inIndex)
-{ return gUnitClassTable[static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inIndex))->mUnitClass->mUnitType]->mAngularAcceleration > 0.0f; }
+{ return gUnitClassTable[static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mUnitClass->mUnitType]->mAngularAcceleration > 0.0f; }
 extern "C" void ee_screenscpp_sh_tr_from_ghost(uint32_t inIndex)
-{ EEScratch<GETransformation>(kScratchShTransformation) = static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inIndex))->mTransformation; }
+{ EEScratch<GETransformation>(kScratchShTransformation) = static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mTransformation; }
 extern "C" void ee_screenscpp_sh_tr_orient(float inAngle) { EEScratch<GETransformation>(kScratchShTransformation).SetOrientationYPR(inAngle, 0.0f, 0.0f); }
 extern "C" void ee_screenscpp_sh_tr_to_ghost(uint32_t inIndex)
-{ static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inIndex))->mTransformation = EEScratch<GETransformation>(kScratchShTransformation); }
+{ static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inIndex)))->mTransformation = EEScratch<GETransformation>(kScratchShTransformation); }
 extern "C" uint32_t ee_screenscpp_sh_editor_selected_count(uintptr_t inControl)
 { return (uint32_t)static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm())->GetSelectedUnitCount(); }
 extern "C" uintptr_t ee_screenscpp_sh_editor_selected(uintptr_t inControl, uint32_t inIndex)

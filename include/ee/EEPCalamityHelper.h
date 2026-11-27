@@ -33,8 +33,6 @@ public:
     virtual EEPCalamityHelper& operator=(const EEPCalamityHelper& inOther);
     void ClearCalamities();                 // 0x149860 (deletes mL08; provisional name)
     void ClearContagionManager();           // 0x149880 (deletes mContagionManager; provisional name)
-    // 0x149897 (both, then a new EEContagionManager; EEGameState 0x13181d)
-    void Reset() { ee_gamecpp_pch_reset(this, true, true); }
 
     std::vector<EECalamity*>* mCalamities = nullptr;   // +0x08 (EEWorld::StartGame passes *mL08 to EECalamityManager::Restore when non-zero)
     EEContagionManager* mContagionManager;  // +0x0c (provisional name)

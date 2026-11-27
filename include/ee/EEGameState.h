@@ -29,13 +29,6 @@ public:
     virtual ~EEGameState();                 // 0x1401da (Clear, then the members; ??_G 0x140ccf)
     // 0x1306f2: builds the game from inOptions; false with outError set when it fails (EEDataPreLoading::LoadGame)
     bool Create(EEGameOptions& inOptions, UWideString& outError);
-    // 0x1317eb (+0x4c0..+0x4d0 = 0, the vector at +0x480 cleared)
-    void Reset() { ee_gamecpp_state_reset(this); }
-    // 0x1305fb (the scalars below; the teams and mLoadedPlayers cleared; mChecksum = ESChecksum(false))
-    void Init() { ee_gamecpp_state_init(this); }
-    // The bodies are Rust (ee_game gamecpp state.rs) over the cases below (EEGameStateOp)
-    // 0x1304e4 (deletes +0x4c0..+0x4d0 and zeroes them, clears the vectors)
-    void Clear() { ee_gamecpp_state_clear(this); }
     // 0x14aa24: deletes the old one (virtual dtor), then stores (EEPWorldHelper::Restore; provisional name)
     void SetScenarioManager(EEScenarioManager* inManager);
     // the loader unit's (Persistent/EEGameStateLoader.cpp 0x14a9ac..0x14aa24; provisional names)

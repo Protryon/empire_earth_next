@@ -11,11 +11,10 @@ class GEBoundingBox : public EeGeBoundingBox {   // the Rust record (mBottomLeft
 public:                                          // mHeight (z), mDepth (y); rust/base/math.h)
     GEBoundingBox() : EeGeBoundingBox{{0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}, 0.0f, 0.0f, 0.0f} { this->ComputeDimensions(); }
     GEBoundingBox(const GE3DPoint& inBottomLeftFront, const GE3DPoint& inTopRightBack) : EeGeBoundingBox{}
-        { this->Define(inBottomLeftFront, inTopRightBack); }
+        { ee_ge_bbox_define(this, &inBottomLeftFront, &inTopRightBack); }
     // the two corners, then the extents computed again (ee_ge_bbox_define)
     GEBoundingBox& operator=(const GEBoundingBox& inBox)
         { return *static_cast<GEBoundingBox*>(ee_ge_bbox_define(this, &inBox.mBottomLeftFront, &inBox.mTopRightBack)); }
-    void Define(const GE3DPoint& inBottomLeftFront, const GE3DPoint& inTopRightBack) { ee_ge_bbox_define(this, &inBottomLeftFront, &inTopRightBack); }
     const GE3DPoint& GetBottomLeftFront() const { return GECpp(this->mBottomLeftFront); }
     float GetDepth() const { return this->mDepth; }
     float GetHeight() const { return this->mHeight; }

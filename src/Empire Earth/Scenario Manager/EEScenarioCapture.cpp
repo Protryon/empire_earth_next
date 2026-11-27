@@ -24,6 +24,7 @@
 #include "rust/game/gamecpp.h"   // the camera's keys (camera_io.rs)
 #include "rust/sim/ai.h"
 #include "rust/sim/units.h"
+#include "rust/game/physics.h"
 
 namespace {
 
@@ -99,7 +100,7 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_TIME_OF_DAY_RUNS: return gPhysics->mTimeOfDayRuns;
     case EE_SCENARIO_CAP_WEATHER: return gWorld.mEnvironmentManager != NULL && gWorld.mEnvironmentManager->mIsEnabled;
     case EE_SCENARIO_CAP_LAST_SUM: return (int64_t)gPhysics->mLastOutOfSynchChecksum;
-    case EE_SCENARIO_CAP_SUM: return (int64_t)gPhysics->GetOutOfSynchChecksum(false, (unsigned long)inA);
+    case EE_SCENARIO_CAP_SUM: return (int64_t)ee_physics_out_of_synch_checksum(gPhysics, false, (unsigned long)inA);
     case EE_SCENARIO_CAP_SET_LAST_SUM: return (int64_t)(gPhysics->mLastOutOfSynchChecksum = (unsigned long)inA);
     case EE_SCENARIO_CAP_CP_SUM: return (int64_t)ee_ai_out_of_synch_checksum();
     case EE_SCENARIO_CAP_FIRST_UNIT: return P(static_cast<EEUnit*>(gWorld.mUnits.mFirst));

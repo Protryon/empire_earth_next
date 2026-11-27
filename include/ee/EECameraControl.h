@@ -29,8 +29,6 @@ public:
     // false and zeros; provisional name and argument meanings)
     void MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration, EEUnit* inUnitB,
                   GE3DPoint inLocationB, bool inFlagB, float inZoom, float inTurnYaw, float inTurnPitch);
-    // 0x129a34 (EEMLoadMainScreen passes 1.0; provisional name)
-    void Update(float inElapsedTime);
     // inline (the grab scroll copies it to a temporary before its GetValue call, 0x1d9a5c)
     float GetZoom() const { return this->mZoom; }
     // port: the end offset as the C++ value class (the scenario's camera keys, the test fixture)

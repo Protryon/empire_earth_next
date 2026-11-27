@@ -35,6 +35,7 @@
 #include "rust/game/gamecpp.h"
 #include "rust/render/gfx.h"
 #include "rust/sim/combat.h"
+#include "rust/sim/units.h"
 
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
@@ -265,7 +266,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
     case O::MxTerrainLoadInto: ((EETerrainTable*)p)->Load(((EEMap*)a[0])->mTerrainMesh);
         break;
-    case O::MxPrimitive: return EESavePrimitive(*(FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
+    case O::MxPrimitive: return ee_units_save_primitive((FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::MmTail: return P64(&MM->mL12174);
     case O::MmRust: return P64(MM->mRust);
     case O::MmSetRust: MM->mRust = (EeAppMiniMap*)a[0];
@@ -381,7 +382,6 @@ float EEMap::GetTerrainPitch(const GETransformation& inLocation)
 float EEMap::GetTerrainRoll(const GETransformation& inLocation)
 { return ee_gamecpp_map_terrain_roll(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
 
-unsigned long EEMap::GetTileCount() { return ee_gamecpp_map_tile_count(this); }
 
 void EEMap::RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
 { ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, false); }

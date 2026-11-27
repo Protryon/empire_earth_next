@@ -45,12 +45,6 @@ public:
     // optionally as a percentage of the class or upgrade value; 0 for a NULL unit
     // 0x1c7749; last two slots unused/provisional
     long GetUnitAttribute(unsigned long inAttribute, bool inPercent, EEUnit* inUnit, long inArg4, long inArg5) { return ee_scenario_en_unit_attribute(inAttribute, inPercent, inUnit); }
-    // Rebuilds a dynamic object's units (parent or owners), keeps those passing the state/attribute/selected/visible/area/
-    // near filters, shuffles and caps them; returns whether any pass (visibility uses the selected-by player)
-    // (ee_scenario objeval.rs over the object's list and the world: EESMObjectRead / EESMObjectWrite below; entry.rs adds
-    // the simulation capture's SMOB record)
-    // 0x1c6458 (the object condition: its units exist/are in the area; provisional name)
-    bool Evaluate(bool inIncludeDead) { return ee_scenario_en_object_evaluate(this, inIncludeDead); }
     // Copies the object's unit ids out
     void GetUnits(std::vector<unsigned long>& outUnits) const { outUnits = this->mUnits; }
     // inline const accessor (Save 0x1c85de reads mUnits[i] through the const operator[]: lea; mov [eax]) (provisional

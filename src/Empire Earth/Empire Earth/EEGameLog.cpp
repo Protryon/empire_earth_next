@@ -61,6 +61,8 @@
 #include "ee/EEGameLog.h"
 #include "rust/game/physics.h"
 #include "rust/game/screens.h"
+#include "rust/game/rts.h"
+#include "rust/sim/units.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -142,7 +144,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoWideLoad: return B_W->Load(*(FSFile*)a[0]);
     case O::EoWideSave: return B_W->Save(*(FSFile*)a[0]);
     case O::EoVariantKnown: return gGameVariants[a[0]] != NULL;
-    case O::EoPrimitive: return EESavePrimitive(*B_FILE, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
+    case O::EoPrimitive: return ee_units_save_primitive(&(*B_FILE), (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::EoMapSizes: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::EoMapSizeDefault: return EEGetRules().mGameOptions.mMapSizeDefault;
     case O::EoMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
@@ -289,7 +291,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
         break;
-    case O::DcPlayerKillUnit: B_PL->KillUnit((EEUnit*)a[0], false);
+    case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
         break;
     case O::DcExplore: gWorld.mMap->ExploreUnseen(B_PL);
         break;

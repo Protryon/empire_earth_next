@@ -540,11 +540,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsSetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
-    case O::PsStClear: ST->Clear();
+    case O::PsStClear: ee_gamecpp_state_clear(ST);
         break;
-    case O::PsStReset: ST->Reset();
+    case O::PsStReset: ee_gamecpp_state_reset(ST);
         break;
-    case O::PsStInit: ST->Init();
+    case O::PsStInit: ee_gamecpp_state_init(ST);
         break;
     case O::PsStWriteLock: ST->WriteLock();
         break;

@@ -38,6 +38,7 @@
 #include "ee/EEClient.h"
 #include "ee/EEMap.h"
 #include "ee/EEARust.h"
+#include "rust/render/ge.h"
 
 
 // chain at 0x5482e4 (wrapper)
@@ -142,7 +143,7 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the display devices
     case O::DuPixelFormatA8R8G8B8: return kPixelFormatA8R8G8B8;
-    case O::DuActiveRasterizer: return P64(GERasterizer::GetActiveRasterizer());
+    case O::DuActiveRasterizer: return P64(static_cast<GERasterizer*>(ee_ge_rast_active()));
     case O::DuDevicesClear: gDisplayRasterizers.clear();
         break;
     case O::DuRasterizerCount: return GERasterizer::GetRasterizerCount();

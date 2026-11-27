@@ -14,10 +14,6 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-// New (R5b.4, round 28): the Rust saves' file primitives (ee_units player_save.rs's READ_ULONG .. WRITE_BOOL and the
-// unsigned short's two, shared by the player's, the physics', the map's and the units' hosts; EEPlayer.cpp); -1 for
-// another operation
-int32_t EESavePrimitive(FSFile& inFile, int32_t inOp, EeUnitsPlayerSaveIo* io);
 // the same as a Rust host callback on an FSFile* context (the statistics', events' and queued improvements' saves)
 int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
 bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
@@ -131,7 +127,6 @@ class EESelectedGroup : public EEGroup {
 public:
     EESelectedGroup& CopySelection(EESelectedGroup* inGroup);
     void AddUnit(EEComplexUnit* inUnit, bool inNeedsSort);
-    unsigned short GetContinent();
     EEGroup* GetSavedGroup() const { return static_cast<EEGroup*>(this->mSavedGroup); }
 };
 
@@ -150,8 +145,6 @@ public:
     bool IsReserved(const GE3DPoint& inLocation);  // 0x1efaf0: a mU3C location at (or near) inLocation
     // 0x1ef86c (EEMessage 0xbc48f: a calamity's casters for inTarget; the others attack it)
     void SplitCalamityCasters(EECalamityClass* inCalamity, EETechTreeNode* inNode, EEUnit* inTarget);
-    // the goal and whether it is queued; the group moves together for a location goal asking for it
-    void SetGoal(EEUnitGoal* inGoal, bool inFlag);
     void Plan();  // 0x1edcc0 (after SetGoal)
     // a unit's stat, or the group's when it moves together (EEActiveGroup.cpp)
     float GetMaxVelocity(EEComplexUnit* inUnit);
@@ -206,7 +199,6 @@ public:
     // obsolete (the obsolete event, unloading its unit media unless kept) or the flag cleared
     void SetObsolete(bool inValue, bool inKeepMedia) { this->Walk(EeTechNodeOp::SetObsolete, inValue ? 1 : 0, inKeepMedia); }
     void SetButton(unsigned long inButton);   // swapped into its unit classes
-    UIHotKey* GetHotKey();   // 0x268dc6: mData->mHotKey's
     long GetUnitClass(unsigned long inIndex);   // the default past the end
     unsigned long GetNumUnitClasses() { return ee_tech_node_classes_count(this->mData); }
     int32_t Walk(EeTechNodeOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);   // ee_tech_walk_node
@@ -263,7 +255,6 @@ public:
     void SetEpoch(long inEpoch) { this->Walk(EeTechTreeOp::SetEpoch, inEpoch); }
     void ResetEpochRange(long inStart, long inEnd) { this->Walk(EeTechTreeOp::ResetEpochRange, inStart, inEnd); }   // the current epoch its start, no research
     void SetNodeAvailable(long inID, bool inValue) { this->Walk(EeTechTreeOp::SetNodeAvailable, inID, inValue ? 1 : 0); }   // unless it has a research delay
-    void SetPlayer(EEPlayer* inPlayer);   // and, for a player, its index
     // for the local player's tree, the new epoch's name shown and the main game form's group panel refreshed
     void UpdateInterface(bool inEpochChanged);
     // another tree's epochs, epoch range and player; the copy is not marked loaded
@@ -528,7 +519,6 @@ public:
     // inline (COMDAT 0x131872 in EEGameState.cpp, its first user Create; EEWorld 0x139264 calls the same copy;
     // the 0.6f constant is loaded once, then three fmul st(1))
     void SetColor(const GEColor& inColor);
-    void KillUnit(RTSUnit* inUnit, bool inForce);  // 0x16f6ae (marks inUnit->mB28, pushes it)
     // Layout (no gaps; sizeof 0x468): the ctor 0x16f12e (vectors, the name, the bucket loop of 0x80, two GEColors
     // of 1.0), its Reset 0x16f464 and Load/Save. Names are provisional unless stated.
     // units (0x16f27f/0x16f35e Dereference the elements, KillUnit pushes an RTSUnit*; were vector<long>; the

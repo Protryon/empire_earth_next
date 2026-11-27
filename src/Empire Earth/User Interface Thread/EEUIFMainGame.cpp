@@ -261,13 +261,13 @@ extern "C" void ee_screenscpp_player_add_event(int64_t inX, int64_t inY, int32_t
 { gWorld.GetCurrentPlayer()->mEvents.AddEvent(U2DPoint<long>((long)inX, (long)inY), 2, gWorld.GetCurrentPlayer(), inKind, false); }
 extern "C" uint32_t ee_screenscpp_ghost_count() { return (uint32_t)(unsigned long)ee_app_ghost_count(); }
 extern "C" bool ee_screenscpp_ghost_can_place(uint32_t inGhost)
-{ return static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inGhost))->mCanPlace; }
+{ return static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inGhost)))->mCanPlace; }
 extern "C" uint32_t ee_screenscpp_ghost_type(uint32_t inGhost)
-{ return (uint32_t)static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inGhost))->mUnitClass->mUnitType; }
+{ return (uint32_t)static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inGhost)))->mUnitClass->mUnitType; }
 extern "C" int64_t ee_screenscpp_ghost_tile_x(uint32_t inGhost)
-{ return (int64_t)static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inGhost))->mTileX; }
+{ return (int64_t)static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inGhost)))->mTileX; }
 extern "C" int64_t ee_screenscpp_ghost_tile_y(uint32_t inGhost)
-{ return (int64_t)static_cast<EEGhostUnit*>(gWorld.GetGhostUnit(inGhost))->mTileY; }
+{ return (int64_t)static_cast<EEGhostUnit*>((EEGhostUnit*)ee_app_ghost_at((size_t)(inGhost)))->mTileY; }
 extern "C" void ee_screenscpp_build_set_queued(uintptr_t inRec, bool inQueued)
 { static_cast<EEABuild*>(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuild)->mIsQueued = inQueued; }
 extern "C" void ee_screenscpp_build_at(uintptr_t inRec, float inX, float inY)
@@ -306,7 +306,7 @@ extern "C" void ee_screenscpp_mf_error_lock_leave(uintptr_t inRec) { static_cast
 extern "C" uint32_t ee_screenscpp_mf_current_group(uintptr_t inRec)
 { return (uint32_t)static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mCurrentGroup; }
 extern "C" void ee_screenscpp_mf_group_reset(uintptr_t inRec) { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->Reset(); }
-extern "C" void ee_screenscpp_mf_group_refresh(uintptr_t inRec) { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->Refresh(); }
+extern "C" void ee_screenscpp_mf_group_refresh(uintptr_t inRec) { ee_screens_main_group_member(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup, EE_SCREENS_MGR_DO_REFRESH, NULL, 0); }
 extern "C" bool ee_screenscpp_mf_group_wants_refresh(uintptr_t inRec)
 { return static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->WantsRefresh(); }
 extern "C" uintptr_t ee_screenscpp_mf_pick(uintptr_t inRec)
@@ -409,7 +409,7 @@ extern "C" void ee_screenscpp_mf_cancel_button_up(uintptr_t inRec, uintptr_t inE
 extern "C" void ee_screenscpp_mf_cancel_right_button_up(uintptr_t inRec, uintptr_t inEvent)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->GetControl(kMainGameCancelUIMode)->SetTriggerEvent(kControlTriggerRightButtonUp, reinterpret_cast<UIEvent*>(inEvent)); }
 extern "C" void ee_screenscpp_mf_main_group_open(uintptr_t inRec)
-{ static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->Open(static_cast<EEUIFMainGame*>(R(inRec)->mForm)); }
+{ ee_screens_main_group_member(static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup, EE_SCREENS_MGR_DO_OPEN, NULL, 0); }
 extern "C" void ee_screenscpp_mf_main_group_clear_l20(uintptr_t inRec)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mMainGroup->mL20 = 0; }
 extern "C" void ee_screenscpp_post_graphics_all() { EEPostGraphicsAll(); }

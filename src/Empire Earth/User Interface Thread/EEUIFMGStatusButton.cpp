@@ -169,7 +169,7 @@ extern "C" uintptr_t ee_screenscpp_sbt_button_object_of(uintptr_t inRec)
 { return (uintptr_t)EEButtonObject::Get(SBRB(inRec)->mButton); }
 extern "C" uintptr_t ee_screenscpp_sbt_object_hot_key(uintptr_t inObject)
 { return (uintptr_t)reinterpret_cast<EEButtonObject*>(inObject)->GetHotKey(); }
-extern "C" uintptr_t ee_screenscpp_sbt_node_hot_key(uintptr_t inNode) { return (uintptr_t)SBN(inNode)->GetHotKey(); }
+extern "C" uintptr_t ee_screenscpp_sbt_node_hot_key(uintptr_t inNode) { return (uintptr_t)(UIHotKey*)ee_gamecpp_tech_node_hot_key(SBN(inNode)); }
 extern "C" void ee_screenscpp_sbt_hot_key_name(uintptr_t inRec, uintptr_t inHotKey)
 { reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(SBR(inRec)->mText); }
 extern "C" void ee_screenscpp_sbt_text_upgrade_name(uintptr_t inRec, int64_t inClass)
@@ -190,7 +190,7 @@ extern "C" void ee_screenscpp_sbt_main_group_l1c(int64_t inValue)
 extern "C" void ee_screenscpp_sbt_main_group_reset()
 { gUIManager->GetMainGameForm()->mMainGroup->mReset = true; }
 extern "C" uintptr_t ee_screenscpp_sbt_object(uintptr_t inButton) { return (uintptr_t)static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject); }
-extern "C" void ee_screenscpp_sbt_object_release(uintptr_t inButton) { static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)->Release(); }
+extern "C" void ee_screenscpp_sbt_object_release(uintptr_t inButton) { ee_gamecpp_db_button_release(static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)); }
 extern "C" void ee_screenscpp_sbt_object_clear(uintptr_t inButton) { SBB(inButton)->mButtonObject = NULL; }
 extern "C" void ee_screenscpp_sbt_object_acquire(uintptr_t inButton) { static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)->Acquire(); }
 extern "C" void ee_screenscpp_sbt_set_object(uintptr_t inButton, uint32_t inIndex)

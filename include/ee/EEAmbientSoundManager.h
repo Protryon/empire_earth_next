@@ -22,10 +22,8 @@ class EEComplexUnit;
 // mNumAttackers, mNumFarms, mNumGoats, mNumEagles, mL20, mL24, mL28, mForestType (the first forest's +0x68)), the base.
 class EEAmbientWorldAnalyzer : public EeAppAmbientCounts {
 public:
-    EEAmbientWorldAnalyzer() { this->Clear(); this->mForestType = 0; }
+    EEAmbientWorldAnalyzer() { ee_app_ambient_clear(this); this->mForestType = 0; }
     virtual ~EEAmbientWorldAnalyzer() {}   // inline (its ??_G 0x12735f is an EEAmbientSoundManager.cpp COMDAT)
-    // 0x124ec1 (zeroes the counts)
-    void Clear() { ee_app_ambient_clear(this); }
 };
 // The manager's plain members are EeAppAmbientFields (ee_app ambient.rs: mState 1..4, mFrameCount, mNextUpdateFrame,
 // mUpdateInterval (10), mIsEnabled, mIsPaused), the base; every decision is Rust over EEAmbientSoundManager.cpp's host.

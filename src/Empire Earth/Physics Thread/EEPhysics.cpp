@@ -46,6 +46,7 @@
 #include "rust/game/rts.h"
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
+#include "rust/sim/scenario.h"
 
 
 // chain at 0x551c28 (wrapper)
@@ -269,7 +270,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::ScenarioResult: return gWorld.mScenarioManager->mGameResult;
     case O::SetScenarioResult: gWorld.mScenarioManager->mGameResult = (long)a[0];
         break;
-    case O::ScenarioUpdate: gWorld.mScenarioManager->Update();
+    case O::ScenarioUpdate: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_UPDATE);
         break;
     case O::ScenarioShowingDialog: return gWorld.mScenarioManager->mIsShowingDialog;
     case O::ScenarioCanShowDialog: return gWorld.mScenarioManager && !gScenarioSimDialogs;
@@ -343,13 +344,13 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PathManagerDump: gPathManager.DumpOutOfSynch(FP(0));
         break;
-    case O::AreaEffectsTick: gAEManager.Tick(f[0]);
+    case O::AreaEffectsTick: ee_screens_aem_tick((uintptr_t)&gAEManager, f[0]);
         break;
     case O::EffectManagerUpdate: gWorld.mEffectManager->Update();
         break;
     case O::EffectReplaceUnit: gWorld.mEffectManager->ReplaceUnit((EEUnit*)a[0], (EEUnit*)a[1]);
         break;
-    case O::CalamityUpdate: EECalamityManager::GetInstance()->Update(f[0]);
+    case O::CalamityUpdate: ee_gamecpp_calamity_update_all(EECalamityManager::GetInstance(), f[0]);
         break;
     case O::CalamityDump: EECalamityManager::GetInstance()->DumpOutOfSynch(FP(0));
         break;

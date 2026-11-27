@@ -221,13 +221,13 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPatter
 EEGameState::EEGameState()
     : mChecksum(true)
 {
-    this->Init();
+    ee_gamecpp_state_init(this);
 }
 
 // Destroys the game state, clearing it
 EEGameState::~EEGameState()
 {
-    this->Clear();
+    ee_gamecpp_state_clear(this);
 }
 
 // the game view in 1600 x 1200 layout units -> the window (reloaded at each use: named consts; 0x44217c, 0x4413bc)
@@ -748,7 +748,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::WorldClear: gWorld.Clear();
         break;
-    case O::GameStateClear: gGameState.Clear();
+    case O::GameStateClear: ee_gamecpp_state_clear(&gGameState);
         break;
     case O::SetGameScreenActive: gWorld.mGameScreenActive = a[0] != 0;
         break;
@@ -946,7 +946,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::ContinentsShutdown: EEAIContinentManager::Shutdown();
         break;
-    case O::AeManagerClear: gAEManager.Clear();
+    case O::AeManagerClear: ee_screens_aem_clear((uintptr_t)&gAEManager);
         break;
     case O::CpOnAttackPlayer: EECPUnitsOnAttackPlayer((EEComputerPlayer*)p, (long)a[0], a[1] != 0);
         break;
@@ -1013,7 +1013,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
     case O::RunPreferencesLoad: return gGamePreferences.Load();
-    case O::RunUserInterface: return gUserInterface->Run((void*)&(const UString&)UString((const char*)a[0]));
+    case O::RunUserInterface: return (long)ee_screens_ui_run(gUserInterface);
     case O::RunReleaseDataPath: gDataPath->Dereference();
         break;
     case O::RunReleaseCivilizationPath: gCivilizationDataPath->Dereference();

@@ -35,6 +35,8 @@
 #include "ee/EEScenarioHost.h"
 #include "rust/game/app.h"
 #include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
+#include "rust/sim/scenario.h"
 
 bool gScenarioSimDialogs = false;
 
@@ -63,9 +65,9 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_IN_CINEMATIC: return gWorld.mInCinematic;
     case EE_SCENARIO_ROUND_MOVE_CAMERA: ee_scenario_en_round(theManager, EE_SCENARIO_MN_MOVE_CAMERA, NULL, 0, 0); return 0;
     case EE_SCENARIO_ROUND_TRIGGER_COUNT: return (int64_t)theManager->mTriggers.size();
-    case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: theManager->GetTrigger((unsigned long)inA)->Evaluate(inTime); return 0;
+    case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: ee_scenario_en_trigger_evaluate(theManager->GetTrigger((unsigned long)inA), inTime); return 0;
     case EE_SCENARIO_ROUND_EFFECT_EXISTS: return theManager->mEffects[(unsigned long)inA] != NULL;
-    case EE_SCENARIO_ROUND_EXECUTE: theManager->mEffects[(unsigned long)inA]->Execute(inB != 0); return 0;
+    case EE_SCENARIO_ROUND_EXECUTE: ee_scenario_en_effect_execute(theManager->mEffects[(unsigned long)inA], inB != 0); return 0;
     case EE_SCENARIO_ROUND_CLEAR_CHAT: theManager->mLastChatText.Clear(); return 0;
     case EE_SCENARIO_ROUND_CAPTURE_RECORD: ee_scenario_en_cap_update(theManager, inA != 0);   // TEST ONLY (SMUP)
         return 0;
@@ -145,7 +147,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_CAMERA_SET_CHANGED: ee_app_camera_set_changed(&gWorld.mCameraControl);
         return 0;
-    case EE_SCENARIO_ROUND_CAMERA_UPDATE: gWorld.mCameraControl.Update(0.0f);
+    case EE_SCENARIO_ROUND_CAMERA_UPDATE: ee_gamecpp_camera_update(&gWorld.mCameraControl, 0.0f);
         return 0;
     case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET: gWorld.mCameraControl.GetOffset(gWorld.mCameraControl.mFraction, theManager->mK008.mOffset);
         return 0;
@@ -183,7 +185,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_PENDING_COUNT: return (int64_t)theManager->mPendingEffects.size();
     case EE_SCENARIO_ROUND_PENDING_EXISTS: return theManager->mPendingEffects[(size_t)inA] != NULL;
-    case EE_SCENARIO_ROUND_PENDING_EXECUTE: theManager->mPendingEffects[(size_t)inA]->Execute(0);
+    case EE_SCENARIO_ROUND_PENDING_EXECUTE: ee_scenario_en_effect_execute(theManager->mPendingEffects[(size_t)inA], 0);
         return 0;
     case EE_SCENARIO_ROUND_MEDIA_COUNT: return (int64_t)theManager->mUnitClassMedia.size();
     case EE_SCENARIO_ROUND_MEDIA_UNLOAD:

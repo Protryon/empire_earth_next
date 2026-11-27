@@ -28,10 +28,6 @@ public:
 
     bool CanInfectType(long inCategory, long inUnitType);   // 0xb6c4d: the unit type is in the functor's unit set
     bool CanInfect(EEUnit* inUnit);         // 0xb66f8 (EEContagionManager.cpp) (provisional name)
-    // the discrete updates of the calamity in this helper update (0xb6c7c, 0xb6eae, 0xb6ff2)
-    void Update(float inElapsedTime, EECalamity* inCalamity) { ee_gamecpp_functor_update(this, inElapsedTime, inCalamity); }
-    // once per infected unit and update
-    void Apply(EEUnit* inUnit, float inElapsedTime, EECalamity* inCalamity) { ee_gamecpp_functor_apply(this, inUnit, inElapsedTime, inCalamity); }
 
     EEGraphicEffect* mEffect;               // the fire's burning effect (referenced), the mind control's effect
     EEGraphicEffect* mEffect2;              // the area effect's target effect

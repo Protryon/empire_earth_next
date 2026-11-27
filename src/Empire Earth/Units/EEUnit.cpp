@@ -35,6 +35,8 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
+#include "rust/base/util.h"
+#include "rust/game/rts.h"
 
 // Creates a simple unit of inClass for inPlayer at tile (inX, inY)
 EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer)
@@ -87,7 +89,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_APPLY_MORALE: theComplex->ApplyMorale(sHitAreaDamage, sHitDamage); return 0;
     case EE_UNITS_EU_DAMAGE: return sHitDamage;
     case EE_UNITS_EU_HAS_UNDER_ATTACK: return theComplex->mUnitClass->FindAction(kActionUnderAttack) != NULL;
-    case EE_UNITS_EU_ACTION_CHANGED: theComplex->mUnitClass->ActionChanged(theComplex); return 0;
+    case EE_UNITS_EU_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theComplex->mUnitClass, theComplex, 0, 0, 0, 0.0f); return 0;
     case EE_UNITS_EU_SHOOTS_TRACERS: return theOther->mUnitClass->mShotEffect != NULL && theOther->mUnitClass->mShotEffect->mKind == kEffect3DTracers;
     case EE_UNITS_EU_BADLY_HURT: theUnit->mUnitClass->BadlyHurt(theUnit); return 0;
     case EE_UNITS_EU_DAMAGE_TAKEN: thePlayer->DamageTaken((unsigned long)inB, (long)inC, theUnit); return 0;
@@ -139,7 +141,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_CONTINENT_ID: return gContinentManager.GetContinentID((long)inB, (long)inC);
     case EE_UNITS_EU_CONTINENT_BY_ID: return (uint64_t)(uintptr_t)gContinentManager.GetContinentByID((unsigned short)inB);
     case EE_UNITS_EU_TILE_DISTANCE_SQUARED: return UFloatBits(ee_units_atc_tile_distance_squared(theUnit, theOther));
-    case EE_UNITS_EU_KILL_UNIT: theUnit->mPlayer->KillUnit(theUnit, false); return 0;
+    case EE_UNITS_EU_KILL_UNIT: ee_rts_player_kill_unit(theUnit->mPlayer, static_cast<RTSUnit*>(theUnit), false); return 0;
     default: return 0;
     }
 }
@@ -151,7 +153,7 @@ extern "C" int64_t ee_units_eum_host(int32_t inOp, void* inUnit, uint64_t inA, i
     EEUnit* theUnit = static_cast<EEUnit*>(inUnit);
     switch (inOp) {
     case EE_UNITS_EUM_UNIT_REMOVED: theUnit->mUnitClass->UnitRemoved(); return 0;
-    case EE_UNITS_EUM_SHUTDOWN: return UShutdownInProgress();
+    case EE_UNITS_EUM_SHUTDOWN: return ee_util_shutdown_in_progress();
     case EE_UNITS_EUM_CLEARING: return gWorld.mClearing;
     case EE_UNITS_EUM_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theUnit->mPlayer->mPlayerID, theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;

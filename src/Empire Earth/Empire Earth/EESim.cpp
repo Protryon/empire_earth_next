@@ -70,6 +70,8 @@
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIShell.h"
 #include "platform/PlatSim.h"
+#include "rust/game/physics.h"
+#include "rust/sim/units.h"
 
 // (the per-CT checksum line's fields and the state dump: sim_driver dump.rs, over the Dm cases below; the C
 // library's environment, descriptors and streams, the quit and --rng-trace: sim_driver stdio.rs; the world lock, the
@@ -168,7 +170,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::ComplexPosition: CX->GetPosition(*(GE3DPoint*)a[0]);
         break;
-    case O::ComplexSetGoal: CX->SetGoal((EEUnitGoal*)a[0], false, false);
+    case O::ComplexSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), false, (int32_t)false);
         break;
     case O::IgnoredSave: return P64(new std::deque<EEComplexUnitAttacker>(CX->mIgnoredTargets));
     case O::IgnoredRestore: CX->mIgnoredTargets = *(std::deque<EEComplexUnitAttacker>*)a[0];
@@ -214,7 +216,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmPhysLastOos: return gPhysics->mLastOutOfSynchChecksum;
     case O::DmPhysSetLastOos: gPhysics->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
-    case O::DmPhysOos: return gPhysics->GetOutOfSynchChecksum(false, (unsigned long)a[0]);
+    case O::DmPhysOos: return ee_physics_out_of_synch_checksum(gPhysics, false, (unsigned long)a[0]);
     case O::DmPhysSeed: return (uint32_t)gPhysics->mRandom.GetSeed();
     case O::DmPhysInputs: return gPhysics->mInputMessagesProcessed;
     case O::DmWorldFirstUnit: return P64(static_cast<EEUnit*>(gWorld.mUnits.mFirst));

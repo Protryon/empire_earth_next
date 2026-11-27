@@ -155,7 +155,7 @@ extern "C" int64_t ee_units_uca_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCA_SET_ATTACK_TARGET: theGoal->SetAttackTarget(EEUcaObject<EEUnit>((uint64_t)inB)); return 0;
     case EE_UNITS_UCA_GOAL_B1C: return theGoal->GetB1C();
     case EE_UNITS_UCA_NEW_LOCATION: return EEObj(EEUGRust::NewLocation(f[0], f[1], f[2], inB != 0, true, false, 0.0f, false, false));
-    case EE_UNITS_UCA_SET_GOAL: theUnit->SetGoal(theGoal, 0, 0); return 0;
+    case EE_UNITS_UCA_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)theGoal, 0, (int32_t)0); return 0;
     case EE_UNITS_UCA_GOAL_START_ACTION: return theGoal->GetStartAction();
     case EE_UNITS_UCA_ATC_SLOT_COUNT: return ee_units_atc_slot_count(theAtc);
     case EE_UNITS_UCA_ATC_SLOT_AIRPORT: return EEObj(ee_units_atc_slot_airport(theAtc, (unsigned long)inB));
@@ -164,7 +164,7 @@ extern "C" int64_t ee_units_uca_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCA_NEXT_WAYPOINT: return theUnit->GetNextWaypointPoint(p);
     case EE_UNITS_UCA_HEIGHT_AT: f[0] = theClass->GetHeightAt(theUnit, GE3DPoint(f[0], f[1], f[2])); return 0;
     case EE_UNITS_UCA_ATC_QUEUE_LANDING: return (int64_t)ee_units_atc_queue_request(theAtc, theUnit->mHomeBase, theUnit, 1);
-    case EE_UNITS_UCA_ATTACK_GROUND_GOAL: theUnit->SetGoal(EEUGRust::NewAttackGround(p, theGoal->GetB1C()), 0, 0); return 0;
+    case EE_UNITS_UCA_ATTACK_GROUND_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(EEUGRust::NewAttackGround(p, theGoal->GetB1C())), 0, (int32_t)0); return 0;
     case EE_UNITS_UCA_SET_CONTACT: theUnit->SetInitialContactLocation(p); return 0;
     case EE_UNITS_UCA_CONTACT_DIFFERS: return theUnit->mInitialContactLocation != p;
     case EE_UNITS_UCA_RANGE: f[0] = theUnit->GetStats()->mRange; return 0;

@@ -18,6 +18,7 @@
 #include "ee/EEMedia.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
+#include "rust/game/preload_media.h"
 
 // The C++ side of the Rust music manager: the members, the conductor, the songs, the world and the preferences
 static EEMusicManager* Of(void* inContext) { return static_cast<EEMusicManager*>(inContext); }
@@ -35,7 +36,7 @@ void ee_musiccpp_sleep(uint32_t inMilliseconds) { PlatSleep(inMilliseconds); }
 void* ee_musiccpp_random_song(int32_t inEpoch) { return EEMusicObject::GetRandom(inEpoch); }
 void ee_musiccpp_song_load(void* inSong) { static_cast<EEMusicObject*>(inSong)->LoadScore(); }
 int32_t ee_musiccpp_song_score_id(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->mScoreID; }
-int32_t ee_musiccpp_song_unload(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->UnloadScore(); }
+int32_t ee_musiccpp_song_unload(void* inSong) { return (int32_t)ee_preload_music_unload_score(static_cast<EEMusicObject*>(inSong)); }
 // (ee_musiccpp_song_reverb: ee_game gamecpp music_io.rs)
 float ee_musiccpp_volume(void* inContext) { return Of(inContext)->mConductor->GetVolume(); }
 void ee_musiccpp_set_volume(void* inContext, float inVolume) { Of(inContext)->mConductor->SetVolume(inVolume); }

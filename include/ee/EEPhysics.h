@@ -111,15 +111,8 @@ public:
     virtual void Unlock();                  // +0x28 0x153c4d
 
     // (provisional names)
-    // 0x152909 (the ctor and message 0x509: the counters, the queues)
-    void Init() { ee_physics_init(this); }
     // 0x153836 (Virtual20's; provisional name)
     void ReportStatistics();                // 0x153836 (out of line: the test profile's harness hook)
-    // (provisional names): 0x1520cf the out-of-synch checksum (inDump: also the "OOS <date>.log" dump)
-    // 0x15253e the elapsed game time as text; 0x153430 one queued swap (camera, contagion, scenario, effects);
-    // 0x153ca1 the civ timers; 0x153dff the queued load/save messages; 0x15401e the collision period (returns the
-    // count of gWorld's +0xadc deque); 0x1540fb the day/night and wind
-    unsigned long GetOutOfSynchChecksum(bool inDump, unsigned long inFlags) { return ee_physics_out_of_synch_checksum(this, inDump, inFlags); }
     UWideString GetTimeString();
 
     std::vector<NEMessage*> mLoadSaveRequests;  // +0x06c (queued under mSaveGameLock, referenced; Init dereferences them)

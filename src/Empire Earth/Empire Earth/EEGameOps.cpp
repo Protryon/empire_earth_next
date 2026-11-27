@@ -99,7 +99,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetDisabled: CX->SetDisabled(a[0] != 0, (long)a[1]);
         break;
-    case O::CxStartAction: CX->StartAction((long)a[0]);
+    case O::CxStartAction: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, CX, (long)a[0], 0, 0);
         break;
     case O::CxHalt: ee_units_cu_body(EE_UNITS_CU_DO_HALT, CX, 0, 0, 0);
         break;
@@ -131,7 +131,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetOwner: CX->SetOwner((EEComplexUnit*)a[0]);
         break;
-    case O::CxSetGoal: CX->SetGoal((EEUnitGoal*)a[0], a[1] != 0, (long)a[2]);
+    case O::CxSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), a[1] != 0, (int32_t)((long)a[2]));
         break;
     case O::CxSetVelocity: CX->SetVelocity(f[0]);
         break;
@@ -174,7 +174,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     // the unit classes
     case O::UcFields: return P64(static_cast<EeUnitsUnitClassFields*>(UC));
     case O::UcAt: return P64(gUnitClassTable[a[0]]);
-    case O::UcActionChanged: UC->ActionChanged((EEComplexUnit*)a[0]);
+    case O::UcActionChanged: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, UC, (EEComplexUnit*)a[0], 0, 0, 0, 0.0f);
         break;
     case O::UcIsLandBuilding: return UC->IsLandBuilding();
     case O::UcGroundLocation: UC->GroundLocation(PT(0));

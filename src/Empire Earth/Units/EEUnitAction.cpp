@@ -53,8 +53,8 @@ extern "C" int64_t ee_units_ai_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_AI_H_GOAL_ACTIVE: return (static_cast<EEComplexUnit*>(inUnit))->mGoalState->IsActive(&sAIAction);
     case EE_UNITS_AI_H_GOAL_ACTION: return (int64_t)sAIAction;
     case EE_UNITS_AI_H_CONDITION: return (static_cast<EEComplexUnit*>(inUnit))->mUnitClass->EvaluateCondition((static_cast<EEComplexUnit*>(inUnit)), (long)inB);
-    case EE_UNITS_AI_H_START_ACTION: (static_cast<EEComplexUnit*>(inUnit))->StartAction((long)inB); return 0;
-    case EE_UNITS_AI_H_ACTION_CHANGED: (static_cast<EEComplexUnit*>(inUnit))->GetUnitClass()->ActionChanged((static_cast<EEComplexUnit*>(inUnit))); return 0;
+    case EE_UNITS_AI_H_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, (static_cast<EEComplexUnit*>(inUnit)), (long)inB, 0, 0); return 0;
+    case EE_UNITS_AI_H_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, (static_cast<EEComplexUnit*>(inUnit))->GetUnitClass(), (static_cast<EEComplexUnit*>(inUnit)), 0, 0, 0, 0.0f); return 0;
     case EE_UNITS_AI_H_DROP_FINISHED_GOALS: ee_units_unit_drop_finished_goals((uint64_t)(uintptr_t)(static_cast<EEComplexUnit*>(inUnit)), false); return 0;
     case EE_UNITS_AI_H_UPDATE_CAMOUFLAGE: ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, (static_cast<EEComplexUnit*>(inUnit)), (long)inB, 0, 0); return 0;
     default: return 0;

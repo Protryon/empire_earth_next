@@ -95,7 +95,7 @@ extern "C" void ee_screenscpp_ug_save_error()
 extern "C" void ee_screenscpp_ug_max_players() { gWorld.SetNumPlayers(gWorld.mMaxPlayers); }
 extern "C" void ee_screenscpp_ug_collect_computers() { ee_ai_collect_computer_players(); }
 extern "C" bool ee_screenscpp_ug_timer_running() { return gPhysics->mTimerRunning; }
-extern "C" void ee_screenscpp_ug_state_clear() { gGameState.Clear(); }
+extern "C" void ee_screenscpp_ug_state_clear() { ee_gamecpp_state_clear(&gGameState); }
 extern "C" void ee_screenscpp_ug_options_defaults() { ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions); }
 extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
 { return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().GetLength(); }
@@ -326,7 +326,7 @@ extern "C" void ee_screenscpp_gfx_release_scene() { gGraphics->PostReleaseScene(
 extern "C" void ee_screenscpp_gfx_wait_50a() { ee_gamecpp_gfx_post_50a_and_wait(gGraphics); }
 extern "C" void ee_screenscpp_physics_post_init() { ee_physics_post(gPhysics, 0x509); }
 extern "C" void ee_screenscpp_physics_run_owed_ticks() { ee_physics_run_owed_ticks(gPhysics); }
-extern "C" void ee_screenscpp_physics_init() { gPhysics->Init(); }
+extern "C" void ee_screenscpp_physics_init() { ee_physics_init(gPhysics); }
 extern "C" uintptr_t ee_screenscpp_communications() { return (uintptr_t)gCommunications; }
 extern "C" void ee_screenscpp_new_client() { gCommunications = new EEClient; }
 extern "C" void ee_screenscpp_client_start_threads() { static_cast<EEClient*>(gCommunications)->StartThreads(); }

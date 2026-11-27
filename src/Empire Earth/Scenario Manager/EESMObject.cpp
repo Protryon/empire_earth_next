@@ -56,7 +56,7 @@ int64_t EESMObjectRead(EESMHostContext* inContext, uint32_t inOp, int32_t inA, i
     switch (inOp) {
     case EE_SCENARIO_READ_OBJ_UNIT_COUNT: return (int64_t)inContext->mObject->mUnits.size();
     case EE_SCENARIO_READ_OBJ_UNIT_AT: return (int64_t)(uint32_t)inContext->mObject->GetUnitAt((unsigned long)inA);
-    case EE_SCENARIO_READ_OBJ_EVALUATE: return gWorld.mScenarioManager->GetScenarioObject((unsigned long)inA)->Evaluate(inB != 0);
+    case EE_SCENARIO_READ_OBJ_EVALUATE: return ee_scenario_en_object_evaluate(gWorld.mScenarioManager->GetScenarioObject((unsigned long)inA), inB != 0);
     case EE_SCENARIO_READ_UNIT_CLASS_TYPE: return SMUnit(inA)->mUnitClass->mUnitType;
     case EE_SCENARIO_READ_UNIT_PLAYER: return SMUnit(inA)->mPlayer->GetPlayerID();
     case EE_SCENARIO_READ_UNIT_COMMAND: return SMUnit(inA)->mComplexUnit->GetCommandType();
@@ -127,7 +127,7 @@ extern "C" int64_t ee_scenariocpp_world_object(EESMHostContext* inContext, uint3
     case EE_SCENARIO_WZ_UNIT_SCALE: return EESMBits(inContext->mUnit->GetComplexUnit()->mPhysicalModel.GetScale());
     case EE_SCENARIO_WZ_TILES_CLEAR: sWZTiles.clear();
         return 0;
-    case EE_SCENARIO_WZ_TILES_AREA: gWorld.mScenarioManager->GetArea((unsigned long)a[0])->GetTiles(sWZTiles);
+    case EE_SCENARIO_WZ_TILES_AREA: ee_scenario_en_area_tiles(gWorld.mScenarioManager->GetArea((unsigned long)a[0]), &sWZTiles);
         return 0;
     case EE_SCENARIO_WZ_TILES_NEAR_POINT: ee_units_uu_get_tiles_near_point(SMWzOf<const float[3]>(a[0]), EESMFloat(a[1]), &sWZTiles);
         return 0;

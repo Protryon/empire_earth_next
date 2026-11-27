@@ -333,9 +333,6 @@ public:
     virtual bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
     virtual void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
 
-    void StartAction(long inAction);
-    // the goal at the queue's front (the front kept or dropped with its auto waypoints); ee_units goals.rs set_goal
-    void SetGoal(EEUnitGoal* inGoal, bool inKeepCurrent, long inArg3);
     void UpdateJITManufacturing();
     // 0x1fe7a8 (EESEARotateUnits passes its copy of +0x130 with a new yaw, then 1) (provisional name)
     void SetTransformation(const GETransformation& inTransformation, bool inUpdateTiles);   // the unit moved, then its model's transformation (u12a_small.rs)
@@ -543,8 +540,6 @@ public:
     bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
     bool IsSwimming();                      // 0x156681 (likewise: the model part 2 / 0xd switch) (provisional name)
     void SetNextFrame(long inValue) { if (this->mNextFrame != inValue) this->mNextFrame = inValue; }  // inline (SetAnimation: cmp, lea, store)
-    // 0x1fbc3b (ret 0xc): the waypoint on tile (inX, inY), if any
-    bool FindWaypointAtTile(long inX, long inY, const EEComplexUnitWaypoint*& outWaypoint);
     void PlaceOnGround(const GE3DPoint& inLocation);  // 0x1fc90c (EEPhysicsModel::Move): onto the ground at inLocation
 
     // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
@@ -695,7 +690,6 @@ public:
     bool IsSelectable(EEUnit* inUnit);  // +0x64 (a unit: EEPlayer::SelectUnit 0x16a53b)
     bool CanBeAttacked() { return !this->mIsFlare; }  // +0x68 inline (COMDAT 0x216d81; the Hero unit tests al)
     long GetPopulationCost() { return this->mWeight; }  // +0x6c (mL258)
-    void ActionChanged(EEComplexUnit* inUnit);  // +0x74 (the cloaking calamity calls it on each cloaked unit)
     bool CanMoveOnTerrain(EEUnit* inUnit, long inTerrainType);  // 0x234ad8 (the missile's +0xe4: true = stays) (provisional name)
     void RouteDockWaypoint(EEComplexUnit* inUnit);  // 0x213db5 (the airplane on its carrier after its move: EEPMAirplane::OrientOnCarrier) (provisional name)
     bool FacesTarget(EEComplexUnit* inUnit, EEUnit* inTarget, bool inUseTolerance);  // 0x233a14 (EEUGHealUnit)
@@ -771,7 +765,6 @@ public:
     bool LaunchProjectile(EEComplexUnit* inUnit, const GE3DPoint& inLocation);  // +0xac
     void UnloadButtons(EEPlayer* inPlayer);  // +0xb0
     void UnloadMedia(EEPlayer* inPlayer);  // +0xb4
-    void Update(EEComplexUnit* inUnit);  // +0xb8 (EEUCLandTransport: its wheels)
     long Animate(EEComplexUnit* inUnit);  // +0xc0 0x238ce7 (returns a value: EEUCSpaceship::Update keeps it)
     void UnitDied(EEComplexUnit* inUnit);  // +0xc4 0x233f0e (the unit dies: its death class, effect, sound)
     void FindSafeLocation(EEComplexUnit* inUnit);  // +0xc8 0x234000 (a computer player's unit moves off)

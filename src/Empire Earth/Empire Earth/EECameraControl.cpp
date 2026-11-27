@@ -173,8 +173,6 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     }
 }
 
-// out of line from ee/EECameraControl.h (its Rust function headers stay out of it)
-void EECameraControl::Update(float inElapsedTime) { ee_gamecpp_camera_update(this, inElapsedTime); }
 
 // out of line from ee/EECameraControl.h (its Rust function headers stay out of it)
 

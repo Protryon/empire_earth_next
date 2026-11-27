@@ -86,5 +86,5 @@ int32_t EEImprovementHost(void* inContext, int32_t inOp, uint32_t inIndex, EeUni
     case EE_UNITS_IMPROVEMENT_NAME_LOAD: return c.mUpgrade->mName.Load(*c.mFile);
     case EE_UNITS_IMPROVEMENT_NAME_SAVE: return c.mUpgrade->mName.Save(*c.mFile);
     }
-    return EESavePrimitive(*c.mFile, inOp, io);
+    return ee_units_save_primitive(&(*c.mFile), inOp, io);
 }

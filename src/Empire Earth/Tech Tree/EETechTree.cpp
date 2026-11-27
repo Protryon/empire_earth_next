@@ -138,7 +138,7 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkEventEffect: return P64(EEEvent::GetEventEffect(((EEEvent*)p)->GetEffect((long)a[0])));
     case O::TkButtonAcquire: EEButtonObject::Get(a[0])->Acquire();
         break;
-    case O::TkButtonRelease: EEButtonObject::Get(a[0])->Release();
+    case O::TkButtonRelease: ee_gamecpp_db_button_release(EEButtonObject::Get(a[0]));
         break;
     case O::TkItemLoad: EEMedia::Get(a[0])->LoadMedia();
         break;
@@ -172,7 +172,6 @@ long EETechTreeNode::GetCost(long inResource, long inUnitClass, float inScale)
 void EETechTreeNode::LoadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, true); }
 void EETechTreeNode::UnloadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, false); }
 void EETechTreeNode::SetButton(unsigned long inButton) { ee_gamecpp_tech_node_set_button(this, inButton); }
-UIHotKey* EETechTreeNode::GetHotKey() { return (UIHotKey*)ee_gamecpp_tech_node_hot_key(this); }
 long EETechTreeNode::GetUnitClass(unsigned long inIndex) { return ee_gamecpp_tech_obj_unit_class(this, inIndex); }
 
 void EETechTreeEpoch::LoadMediaOfKind(long inKind)
@@ -193,7 +192,6 @@ long EETechTree::Load(unsigned long inMajorVersion, unsigned long inMinorVersion
 long EETechTree::Save(unsigned long, unsigned long, FSFile& outFile)
 { return ee_gamecpp_tech_tree_save(this, &outFile, false, 0, 0); }
 
-void EETechTree::SetPlayer(EEPlayer* inPlayer) { ee_gamecpp_tech_set_player(this, inPlayer); }
 void EETechTree::UpdateInterface(bool inEpochChanged) { ee_gamecpp_tech_update_interface(this, inEpochChanged); }
 
 EETechTree& EETechTree::operator=(const EETechTree& inOther)

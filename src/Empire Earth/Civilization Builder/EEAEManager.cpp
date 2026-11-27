@@ -126,7 +126,7 @@ extern "C" void ee_screenscpp_aes_set_y(uintptr_t inEffect, float inV) { AES_E(i
 extern "C" uintptr_t ee_screenscpp_aes_world_unit(uint64_t inId)
 { return (uintptr_t)::gWorld.GetUnit((unsigned long)inId); }
 extern "C" void ee_screenscpp_aes_affecting_clear(uintptr_t inUnit) { AES_U(inUnit)->mAffectingAreaEffects.Clear(); }
-extern "C" void ee_screenscpp_aes_clear_effects() { gAEManager.ClearEffects(); }
+extern "C" void ee_screenscpp_aes_clear_effects() { ee_screens_aem_clear_effects((uintptr_t)&gAEManager); }
 extern "C" void ee_screenscpp_aes_add_active(uintptr_t inEffect) { gAEManager.mEffects.Add(AES_E(inEffect)); }
 extern "C" void ee_screenscpp_aes_debug_lost(uint64_t inCount)
 { ESDebugOut("EEAEManager: %lu saved area effects are not the loaded ones\n", (unsigned long)inCount); }
@@ -140,7 +140,7 @@ extern "C" int32_t ee_screenscpp_aes_data_read(uintptr_t inFile)
 { return ((FSFile*)inFile)->Read(reinterpret_cast<unsigned char*>(&EEScratch<EEAreaEffectData>(kScratchAESData)), sizeof(EEScratch<EEAreaEffectData>(kScratchAESData)), EEScratch<unsigned long>(kScratchAESRead)); }
 extern "C" int64_t ee_screenscpp_aes_data_id() { return (int64_t)EEScratch<EEAreaEffectData>(kScratchAESData).mID; }
 extern "C" uintptr_t ee_screenscpp_aes_template_new() { return (uintptr_t) new EEAreaEffectTemplate; }
-extern "C" bool ee_screenscpp_aes_template_init(uintptr_t inT) { return ((EEAreaEffectTemplate*)inT)->Init(EEScratch<EEAreaEffectData>(kScratchAESData)); }
+extern "C" bool ee_screenscpp_aes_template_init(uintptr_t inT) { return ee_screens_aet_init((uintptr_t)((EEAreaEffectTemplate*)inT), (uintptr_t)&(EEScratch<EEAreaEffectData>(kScratchAESData))); }
 extern "C" void ee_screenscpp_aes_template_error()
 { ESDebugOut("Error reading area effect template %s...fix me in EEAEManager.cpp!\n", EEScratch<EEAreaEffectData>(kScratchAESData).mName); }
 extern "C" void ee_screenscpp_aes_templates_push(uintptr_t inManager, uintptr_t inT)

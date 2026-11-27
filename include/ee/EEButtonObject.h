@@ -29,10 +29,7 @@ public:
     virtual long LoadMedia() { return this->Acquire(); }
     // Unloads the button image for a user (media interface): drops a reference
     // +0x08 0xd5d03 (a tail call of Release)
-    virtual long UnloadMedia() { return this->Release(); }
-    // Drops a reference to the button image once any load has finished, releasing its texture with the last one; returns 0
-    // 0xd5bdf (EEPlayer::SwapClassButtonMedia; provisional name): dereference (returns 0)
-    long Release() { return ee_gamecpp_db_button_release(this); }
+    virtual long UnloadMedia() { return ee_gamecpp_db_button_release(this); }
     // Adds a reference to the button image, loading its texture on the first one (later callers wait for that load);
     // returns the load error
     // 0xd5690: reference, loading the texture on the first one

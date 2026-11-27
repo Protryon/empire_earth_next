@@ -27,10 +27,6 @@ public:
     // Writes the condition; returns the first error (ee_scenario save.rs condition_save)
     // +0x14 0x1bb3b6
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_condition_io(this, &outFile, true); }
-    // Returns whether the condition holds: object exists, player attribute/technology/diplomacy for any or all chosen
-    // players, trigger on/fired, elapsed time/hour/difficulty, or the last chat text containing a phrase (ee_scenario
-    // condition.rs over the host's reads; entry.rs adds the simulation capture's SMCE record)
-    bool Evaluate() { return ee_scenario_en_condition_evaluate(this); }
     // Copies every setting of another condition, including its name, texts and ID (ee_scenario entry.rs)
     // 0x1ba9e7 (EEScenarioManager 0x1b14c1; provisional name)
     void Copy(const EESMCondition& inCondition) { ee_scenario_en_condition_copy(this, (void*)&inCondition); }

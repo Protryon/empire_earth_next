@@ -72,12 +72,6 @@ public:
     // round.rs show_dialog)
     // 0x1b481a (no arguments, `ret`; EEPhysics::HandleMessage's message 0x508; provisional name)
     void ShowDialogMessage() { ee_scenario_en_manager(this, EE_SCENARIO_MN_SHOW_DIALOG); }
-    // the cinematic family (provisional names)
-    // Runs a scenario tick (EEPhysics 0x153265): shows queued dialog, advances the clocks (tick / game speed in a
-    // cinematic); while a human plays, every 500 ms evaluates the triggers and runs the due timed effects (ee_scenario
-    // round.rs update)
-    // 0x1b20e6 (EEPhysics 0x153265: the per-tick clock and trigger update)
-    void Update() { ee_scenario_en_manager(this, EE_SCENARIO_MN_UPDATE); }
     // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
     // provisional names)
     // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end

@@ -71,4 +71,3 @@ long EETile::Save(FSFile& outFile, unsigned long inPlayerCount)
 void EETile::SetTerrainType(long inTerrainType, const EETileLocation& inLocation, RTSMap* inMap)
 { ee_gamecpp_tile_set_terrain_type(this, inTerrainType, inLocation.mX, inLocation.mY, inMap); }
 
-void EETile::RemoveDoppelganger(EEDoppelganger* inDoppelganger) { ee_gamecpp_tile_remove_image(this, inDoppelganger); }

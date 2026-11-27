@@ -135,9 +135,9 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::C11CgCure: ee_gamecpp_functor_cure(FNC, (EEUnit*)a[0], (EECalamity*)a[1]);
         break;
-    case O::C11CgApply: FNC->Apply((EEUnit*)a[0], f[0], (EECalamity*)a[1]);
+    case O::C11CgApply: ee_gamecpp_functor_apply(FNC, (EEUnit*)a[0], f[0], (EECalamity*)a[1]);
         break;
-    case O::C11CgFunctorUpdate: FNC->Update(f[0], (EECalamity*)a[0]);
+    case O::C11CgFunctorUpdate: ee_gamecpp_functor_update(FNC, f[0], (EECalamity*)a[0]);
         break;
     case O::C11CgCanInfect: return FNC->CanInfectType(((EEUnit*)a[0])->mUnitClass->GetCategory(), ((EEUnit*)a[0])->mUnitClass->GetUnitType());
     case O::C11CgUnit: return P64(gWorld.GetUnit((unsigned long)a[0]));

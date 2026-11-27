@@ -34,6 +34,7 @@ static GERectangle sSideCell(30.0f, 0.0f, 48.0f, 20.0f);           // 0x564528 (
 // ---- the one-statement shims of ee_screens backgrounds_calls.rs (UI lane round 8: the frame's fill and pieces,
 // Open, the map's LoadBackground): each one call, no logic
 #include "ee/EEScreensShims.h"
+#include "rust/render/ge.h"
 #define GB(x) reinterpret_cast<EEUIBGenericBackground*>(x)
 #define GBB(x) reinterpret_cast<GEBitmap*>(x)
 #define MB(x) reinterpret_cast<EEUIBMapBackground*>(x)
@@ -74,9 +75,9 @@ extern "C" float ee_screenscpp_gb_designed_height(uintptr_t inBg)
 extern "C" void ee_screenscpp_mb_file_clear() { EEScratch<FSFileSpec*>(kScratchMBFile) = NULL; }
 extern "C" void ee_screenscpp_mb_image_clear() { EEScratch<GESurface*>(kScratchMBImage) = NULL; }
 extern "C" uintptr_t ee_screenscpp_mb_secondary_surface()
-{ return (uintptr_t)GERasterizer::GetActiveRasterizer()->GetSecondarySurface(gUIManager->GetScreen()); }
+{ return (uintptr_t)(static_cast<GERasterizer*>(ee_ge_rast_active()))->GetSecondarySurface(gUIManager->GetScreen()); }
 extern "C" uintptr_t ee_screenscpp_mb_screen()
-{ return (uintptr_t)GERasterizer::GetActiveRasterizer()->GetScreen(gUIManager->GetScreen()); }
+{ return (uintptr_t)(static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gUIManager->GetScreen()); }
 extern "C" void ee_screenscpp_mb_desc_reset() { EEScratch<GESurfaceDescription>(kScratchMBDescription) = GESurfaceDescription(); }
 extern "C" void ee_screenscpp_mb_desc_pixel_format(uintptr_t inSurface)
 { EEScratch<GESurfaceDescription>(kScratchMBDescription).mPixelFormat = reinterpret_cast<GESurface*>(inSurface)->GetPixelFormat(); }

@@ -45,16 +45,11 @@ struct EETurretPart {
 class EEOrbital {
 public:
     // inline (EEGraphicObject::CollectParts 0xd76a1 news one: +0x08, the vptr, +0x0c, +0x04) (provisional name)
-    EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; this->Init(inModel); }
+    EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
     // user-declared (EEE3DDisease::Load: the vptr store comes before the field copies, i.e. body assignments)
     EEOrbital(const EEOrbital& inOrbital)
         { this->mModel = inOrbital.mModel; this->mSpeed = inOrbital.mSpeed; this->mAngle = inOrbital.mAngle; }
     virtual ~EEOrbital() {}
-    // 0x208ce6 (ret 4; after EEGraphicObject 0xd76a1 news one inline: vptr, mAngle 0, mModel 0): the model and the
-    // speed from the name's degrees after the prefix, negative for clockwise (provisional name)
-    // Attaches the orbiting part to a model, speed from the name in degrees per second (orbital_cw_<deg>_... clockwise,
-    // orbital_ccw_ counterclockwise)
-    void Init(GEModel* inModel) { ee_gamecpp_ov_orbital_init(this, inModel); }
     void Update();                          // 0x208e28: mAngle += frame time * mSpeed, wrapped to [-pi, pi]
 
     GEModel* mModel;                        // +0x04 (EEE3DDisease::DrawPass5 sets its pre-model transform)

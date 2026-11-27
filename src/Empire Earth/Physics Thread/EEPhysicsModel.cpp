@@ -213,12 +213,12 @@ extern "C" void ee_units_pm_host_clear_goal_queue(uint64_t inObject)
 
 extern "C" void ee_units_pm_host_start_action(uint64_t inObject, int32_t inAction)
 {
-    PMUnit(inObject)->StartAction(inAction);
+    ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, PMUnit(inObject), (long)(inAction), 0, 0);
 }
 
 extern "C" void ee_units_pm_host_action_changed(uint64_t inObject)
 {
-    PMUnit(inObject)->mUnitClass->ActionChanged(PMUnit(inObject));
+    ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, PMUnit(inObject)->mUnitClass, PMUnit(inObject), 0, 0, 0, 0.0f);
 }
 
 extern "C" uint8_t ee_units_pm_host_can_stand_on(uint64_t inObject, int32_t inX, int32_t inY)

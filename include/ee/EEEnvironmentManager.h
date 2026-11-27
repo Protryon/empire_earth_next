@@ -17,9 +17,6 @@ public:
     EEEnvironmentManager();                 // 0x12ed4e (tag 0xc)
     // (ICF-folded into 0xe123d: an empty body)
     void FnE123D() {  }
-    // Turns the weather on or off: off deletes every storm and unloads the rain and snow effects, on loads them
-    // 0x12f1fb (mB58; loads or unloads its effects; provisional name)
-    void SetEnabled(bool inEnabled) { ee_gamecpp_env_set_enabled(this, inEnabled); }
     // Reads the storms, state, wind and timing from a saved game; returns the first read error
     // +0x04 0x12ef75
     virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_env_load(this, &inFile); }
@@ -50,12 +47,10 @@ public:
     unsigned long mL50;                     // +0x50 (not set by the ctor; read/written as unsigned long)
     long mInterval;                         // +0x54 (= 5000)
     bool mIsEnabled;                        // +0x58 (= false)
-    // Advances the storms and the wind, clears a finished state and schedules the next weather step by game speed
-    void Step(unsigned long inTime) { ee_gamecpp_env_step(this, inTime); }
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
     // inline (out-of-line COMDAT 0x15439f at the end of EEPhysics.cpp, its first user UpdateWeather passes mLD0; unsigned: ja)
     // Provisional name
-    void Tick(unsigned long inTime) { if (this->mNextStep <= inTime && this->mIsEnabled == true) this->Step(inTime); }
+    void Tick(unsigned long inTime) { if (this->mNextStep <= inTime && this->mIsEnabled == true) ee_gamecpp_env_step(this, inTime); }
 };
 
 #endif

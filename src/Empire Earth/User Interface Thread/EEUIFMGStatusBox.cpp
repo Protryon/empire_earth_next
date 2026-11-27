@@ -112,11 +112,11 @@ extern "C" bool ee_screenscpp_sb_button_normal_is(uintptr_t inCall, int64_t inCt
 extern "C" bool ee_screenscpp_sb_button_pressed_is(uintptr_t inCall, int64_t inCtl, int64_t inIcon)
 { return static_cast<UIButton*>(SBX(inCall, inCtl))->GetPressedBitmap() == static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap); }
 extern "C" void ee_screenscpp_sb_portrait_set_unit(uintptr_t inCall)
-{ static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C)->SetUnit(static_cast<EEUnit*>(SBC(inCall).mUnit)); }
+{ ee_screens_portrait_set_unit(static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C), static_cast<EEUnit*>(SBC(inCall).mUnit)); }
 extern "C" void ee_screenscpp_sb_portrait_clear(uintptr_t inCall)
-{ static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C)->SetUnit(NULL); }
+{ ee_screens_portrait_set_unit(static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C), NULL); }
 extern "C" void ee_screenscpp_sb_portrait_update(uintptr_t inCall)
-{ static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C)->Update(); }
+{ ee_screens_portrait_update(static_cast<EEUICPortrait*>(static_cast<EEUIFMGStatusBox*>(SBC(inCall).mBox)->mC8C)); }
 extern "C" void ee_screenscpp_sb_verify_armor_count()
 { ESVerify(__FILE__, 367, "this->mArmorAttributeCount <= keeuifmgsbMaxAttributes"); }
 extern "C" void ee_screenscpp_sb_verify_count()

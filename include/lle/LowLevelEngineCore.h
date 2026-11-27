@@ -116,7 +116,6 @@ inline void TMGetTimeOfDay(TMTime& outTime) { ee_time_of_day(&outTime); }
 // (rust/crates/ee_base/src/util system.rs) URegisterShutdown: always kErrorOK; ee_util_shutdown calls every registered
 // function, last first, and with inTerminate ends the platform's services and exits (inForced: exit(0), else abort)
 inline long URegisterShutdown(void (*inFunction)(bool)) { return ee_util_register_shutdown(inFunction); }
-inline bool UShutdownInProgress() { return ee_util_shutdown_in_progress(); }
 
 // ---- Utility math (UM)
 // The FPU control (ee_util fp.rs: 53-bit precision without an x87) and the table trigonometry (ee_render um.rs:

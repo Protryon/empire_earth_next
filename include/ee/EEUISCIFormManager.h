@@ -14,11 +14,9 @@
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
-    EEUISCIFormManager() { this->Clear(); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
+    EEUISCIFormManager() { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
     virtual ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
 
-    // Resets the scenario intro manager: no open files and every flag cleared
-    void Clear() { ee_screens_sci_clear((uintptr_t)this); }
     // Returns the scenario intro form's manager, creating and attaching it on first use
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }
     // Returns the scenario's briefing text

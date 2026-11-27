@@ -37,7 +37,6 @@ public:
     // name)
     static void SetFarmSlotTile(EEGhostUnit* inGhost, long inDirection) { ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, inGhost, NULL, inDirection, 0); }
     static void PreviewGate(const GE2DPoint& inLocation, long& ioDirection) { ee_units_ghost_body(EE_UNITS_GHOST_DO_PREVIEW_GATE, NULL, &inLocation, &ioDirection); }
-    void SetAnimation(long inIndex) { ee_units_ghost_more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, this, NULL, inIndex, 0); }
     // inline in the real header (out-of-line COMDAT 0x10cb62, first emitted elsewhere): the player's model of the
     // class (mPlayer->mU884[type]->mModel); declared out of line here (provisional name)
     EEModel* GetModel();

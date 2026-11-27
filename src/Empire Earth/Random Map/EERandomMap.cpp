@@ -73,7 +73,7 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     switch (inOp) {
     case O::MapHeight: return W->mMap->mL195610;
     case O::MapWidth: return W->mMap->mL195614;
-    case O::MapTileCount: return W->mMap->GetTileCount();
+    case O::MapTileCount: return ee_gamecpp_map_tile_count(W->mMap);
     case O::MapSize: return W->mMap->mSize;
     case O::MapTile: return P64(W->mMap->GetTile((unsigned long)a[0], (unsigned long)a[1]));
     case O::MapIsEdgeTile: return W->mMap->IsEdgeTile((long)a[0], (long)a[1]);

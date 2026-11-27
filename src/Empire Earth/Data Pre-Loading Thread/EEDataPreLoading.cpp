@@ -21,6 +21,7 @@
 #include "ee/EEClient.h"
 #include "ee/EEMessage.h"
 #include "ee/EEDataPreLoading.h"
+#include "rust/game/gamecpp.h"
 
 // The thread's bodies are Rust (ee_game preload.rs, world lane round 1: the loop, the messages, the queue and its two
 // flags, the media loads, the game's load); each C++ call they make is a case of ee_preloadcpp below.
@@ -78,7 +79,7 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
     case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
-    case O::GameStateReset: gGameState.Reset();
+    case O::GameStateReset: ee_gamecpp_state_reset(&gGameState);
         break;
     case O::ReleaseScene: gGraphics->PostReleaseScene();
         break;

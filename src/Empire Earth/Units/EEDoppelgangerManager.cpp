@@ -90,7 +90,7 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_DOPPELGANGER_UNIT: return (uint64_t)(uintptr_t)theDoppelganger->mUnit;
     case EE_UNITS_DM_DOPPELGANGER_TILE_SIZE: return theDoppelganger->mUnit->mUnitClass->mTileSize;
     case EE_UNITS_DM_TILE_ADD: theTile->AddDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
-    case EE_UNITS_DM_TILE_REMOVE: theTile->RemoveDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_TILE_REMOVE: ee_gamecpp_tile_remove_image(theTile, EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
     case EE_UNITS_DM_DOPPELGANGER_FACING: return theDoppelganger->mUnit->mComplexUnit->mFacing;
     case EE_UNITS_DM_IS_LAND_BUILDING: return theUnit->mUnitClass->IsLandBuilding();
     case EE_UNITS_DM_IS_FOUNDATION: return theUnit->mComplexUnit->IsFoundation();
@@ -100,8 +100,8 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_IS_SEEN_BY: return EECombatIsSeenBy(EEDmObject<EEComplexUnit>(inA), EEDmObject<EEPlayer>((uint64_t)inB), true);
     case EE_UNITS_DM_COMPLEX_OF: return (uint64_t)(uintptr_t)theDoppelganger->GetComplexDoppelganger();
     case EE_UNITS_DM_COMPLEX_TILE: return inB == 0 ? EEDmObject<EEComplexDoppelganger>(inA)->mTileX : EEDmObject<EEComplexDoppelganger>(inA)->mTileY;
-    case EE_UNITS_DM_MINIMAP_REMOVE: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, false); return 0;
-    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, true); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, false, false); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, true, false); return 0;
     case EE_UNITS_DM_DOPPELGANGER_TILE: return (uint64_t)(uintptr_t)theDoppelganger->GetTile();
     case EE_UNITS_DM_DOPPELGANGER_GET_PLAYER: return (uint64_t)(uintptr_t)theDoppelganger->GetPlayer();
     case EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE: return theDoppelganger->mUnit->mUnitClass->mUnitType;

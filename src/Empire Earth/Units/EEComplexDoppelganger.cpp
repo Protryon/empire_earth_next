@@ -228,7 +228,7 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
     EEUnit* theUnit = static_cast<EEUnit*>(theContext.mUnit);   // (the unit operations only)
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);   // (the complex operations only)
     if (EESaveIsPrimitive(inOp))
-        return EESavePrimitive(outFile, inOp, io);
+        return ee_units_save_primitive(&outFile, inOp, io);
     switch (inOp) {
     case EE_UNITS_UNIT_SAVE_PART:
         switch (inIndex) {

@@ -24,6 +24,7 @@
 #include "platform/PlatWindow.h"
 #include "GERustText.h"
 #include <mbstring.h>
+#include "rust/render/ge.h"
 
 // Compiler-generated for this unit (names in analysis/lle/names.txt):
 
@@ -47,7 +48,7 @@ extern "C" intptr_t GEVertexHost(void*, EeGeBmpOp inOp, void* inObj, intptr_t a,
 {
     switch (inOp) {
     case EeGeBmpOp::RasterActive:
-        return (intptr_t)GERasterizer::GetActiveRasterizer();
+        return (intptr_t)static_cast<GERasterizer*>(ee_ge_rast_active());
     case EeGeBmpOp::RasterScreenCount:
         return (intptr_t)((GERasterizer*)inObj)->GetScreenCount();
     case EeGeBmpOp::RasterVertexArray:

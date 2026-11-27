@@ -69,7 +69,6 @@ public:
     void Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities) { ee_gamecpp_calamity_restore(this, inMajorVersion, inMinorVersion, &inCalamities); }
     // 0xae966 (the class's Virtual34)
     void UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum) { ee_gamecpp_calamity_class_media(this, inPlayer, inClassEnum, false); }
-    void Update(float inElapsedTime) { ee_gamecpp_calamity_update_all(this, inElapsedTime); }
 
     // the class of inClassEnum (false if there is none; the original's dynamic_cast to the volcano's base)
     bool GetCalamityClass(unsigned long inClassEnum, EECalamityClass*& outClass)
