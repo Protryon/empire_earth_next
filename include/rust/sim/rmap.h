@@ -274,7 +274,6 @@ enum class EeRmapCpp : uint32_t {
   Player,
   PlayerId,
   PlayerEnemy,
-  PlayerMaxCitizens,
   StartEpoch,
   RuleMapSizeCount,
   RuleMapSizeTiles,

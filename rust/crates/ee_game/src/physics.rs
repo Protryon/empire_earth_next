@@ -169,18 +169,12 @@ pub enum EePhysCpp {
     CheckUnitList,
     SetGameOverFlag,
     // ---- a player (p: an EEPlayer*)
-    PlayerObserver,
-    PlayerGameResult,
     PlayerAddPendingUnits,
     /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
     PlayerUnitsSwapped,
-    PlayerCivChosen,
-    PlayerShiftMode,
     PlayerAvailablePoints,
     PlayerSavedGroupLast,
     CivBuilderBlink,
-    PlayerId,
-    PlayerSlot,
     PlayerGetSlot,
     PlayerActiveGroup,
     PlayerRunningGroups,
@@ -269,6 +263,17 @@ mod sys {
 }
 
 type P = usize;
+
+/// Player `p`'s records in place (`p` an `EEPlayer*`): its plain members, read here (no host case)
+fn rts(p: P) -> *mut ee_sim::world::player_fields::EeUnitsRtsPlayerFields {
+    ee_sim::world::player_fields::rts_of(p as u64)
+}
+fn saved(p: P) -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
+    ee_sim::world::player_fields::saved_of(p as u64)
+}
+fn fields(p: P) -> *mut ee_sim::world::player_fields::EeUnitsPlayerFields {
+    ee_sim::world::player_fields::fields_of(p as u64)
+}
 
 fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     let mut ai = [0i64; 6];
@@ -656,18 +661,21 @@ fn end_game(p: P, victory: bool) {
     h0(O::SetGameOverFlag);
     for i in 1..h0(O::NumPlayers) {
         let player = hp(O::Player, 0, &[i]);
-        if !b(O::PlayerObserver, player, &[]) {
+        // SAFETY: a live player of the world, on the physics thread
+        if !unsafe { (*rts(player)).mObserverMode } {
             crate::gamecpp::world::ee_gamecpp_world_remove_player(world() as *mut c_void, victory, i as c_ulong);
             set_game_result(hp(O::Player, 0, &[i]), if victory { 1 } else { 2 });
         }
     }
     if h0(O::CampaignNameLength) > 0
         && h0(O::CampaignChecksum) as c_ulong > 0
-        && h(O::PlayerGameResult, hp(O::CurrentPlayer, 0, &[]), &[]) == 1
+        // SAFETY: the live current player, on the physics thread
+        && unsafe { (*saved(hp(O::CurrentPlayer, 0, &[]))).mGameResult } == 1
     {
         campaign_win();
     }
-    if h(O::PlayerGameResult, hp(O::CurrentPlayer, 0, &[]), &[]) != 0 {
+    // SAFETY: as above
+    if unsafe { (*saved(hp(O::CurrentPlayer, 0, &[]))).mGameResult } != 0 {
         h(O::CivBuilderBlink, 0, &[0]);
         if h0(O::IsMainGameForm) != 0 {
             h0(O::OptionsButtonBlink);
@@ -708,7 +716,8 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
             file,
             &format!(
                 "OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n",
-                h(O::PlayerId, player, &[]) as c_long
+                // SAFETY: a live player of the world, on the physics thread
+                unsafe { (*rts(player)).mPlayerID } as c_long
             ),
         );
         let group = hp(O::PlayerActiveGroup, player, &[]);
@@ -848,7 +857,8 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
                 let count = h(O::SelectedCount, group, &[]) as c_ulong;
                 for j in 0..count {
                     let id = h(O::SelectedUnitId, group, &[j as i64]) as c_ulong;
-                    let player_id = h(O::PlayerId, player, &[]) as c_ulong;
+                    // SAFETY: a live player of the world, on the physics thread
+                    let player_id = unsafe { (*rts(player)).mPlayerID } as c_ulong;
                     sum = sum.wrapping_add(id.wrapping_mul(player_id));
                 }
             }
@@ -1190,7 +1200,9 @@ fn drain_input(p: P) {
             if !dump {
                 let tick = h0(O::CtsInPhysics);
                 let response = hp(O::NewChecksumResponse, 0, &[tick, checksum as i64]);
-                h(O::MsgSetOriginatingSlot, response, &[h(O::PlayerSlot, hp(O::CurrentPlayer, 0, &[]), &[])]);
+                // SAFETY: the live current player, on the physics thread
+                let slot = unsafe { (*rts(hp(O::CurrentPlayer, 0, &[]))).mSlot };
+                h(O::MsgSetOriginatingSlot, response, &[i64::from(slot)]);
                 if h0(O::IsClient) != 0 {
                     h(O::ProcessLocalInput, response, &[SLOT_NONE]);
                 } else {
@@ -1377,8 +1389,10 @@ fn update_civ_timer(p: P) {
     if h0(O::CommsIsServer) != 0 {
         if h0(O::CanBuyCivilization) != 0 {
             if get!(r, mTickWorkCount) == 0
-                && !b(O::PlayerCivChosen, current(), &[])
-                && !b(O::PlayerObserver, current(), &[])
+                // SAFETY: the live current player, on the physics thread
+                && !unsafe { (*saved(current())).mCivilizationChosen }
+                // SAFETY: as above
+                && !unsafe { (*rts(current())).mObserverMode }
             {
                 h(O::CivBuilderBlink, 0, &[1]);
             }
@@ -1404,8 +1418,10 @@ fn update_civ_timer(p: P) {
     } else {
         set!(r, mCivTimerRuns, false);
         if h0(O::CanBuyCivilization) != 0
-            && !b(O::PlayerCivChosen, current(), &[])
-            && !b(O::PlayerObserver, current(), &[])
+            // SAFETY: the live current player, on the physics thread
+            && !unsafe { (*saved(current())).mCivilizationChosen }
+            // SAFETY: as above
+            && !unsafe { (*rts(current())).mObserverMode }
         {
             h(O::CivBuilderBlink, 0, &[1]);
         }
@@ -1454,7 +1470,8 @@ fn check_shift_mode(p: P) {
         return;
     }
     set!(r, mShiftModeClock, get!(r, mShiftModeClock) - 4000.0);
-    if !b(O::PlayerShiftMode, hp(O::CurrentPlayer, 0, &[]), &[]) {
+    // SAFETY: the live current player, on the physics thread
+    if !unsafe { (*fields(hp(O::CurrentPlayer, 0, &[]))).mShiftMode } {
         return;
     }
     if shift_key_up() {

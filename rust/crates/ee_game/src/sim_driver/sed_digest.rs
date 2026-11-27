@@ -846,7 +846,8 @@ pub fn players_digest(out: &mut Vec<String>) {
             t.mStartEpoch,
             t.mEndEpoch,
             caps.join(","),
-            gc::h(gc::O::MpPlSharedLos, q, &[]),
+            // SAFETY: the world's live player `q`
+            i64::from(unsafe { (*ee_sim::world::player_fields::saved_of(q as u64)).mSharedLOS }),
             h(O::PlayerPurchasedUpgrades, q, &[]) as u64,
             format_g(x::hd(O::PlayerAvailablePoints, q, 0))
         );

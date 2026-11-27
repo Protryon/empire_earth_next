@@ -223,8 +223,10 @@ fn dump_players(o: &mut Out) {
         }
         let mut s = format!(
             "P {i} pop={} eog={} epoch={} res=",
-            ld(h(O::DmPlPop, p, &[])),
-            ld(h(O::DmPlEog, p, &[])),
+            // SAFETY: the world's live player `i`
+            ld(unsafe { (*ee_sim::world::player_fields::saved_of(p as u64)).mPopulationCount } as i64),
+            // SAFETY: as above
+            ld(unsafe { (*ee_sim::world::player_fields::saved_of(p as u64)).mEndOfGameCount } as i64),
             ld({
                 let t = crate::tech_tree::objects::player_tree(p as usize);
                 if t != 0 {

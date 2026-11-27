@@ -91,7 +91,6 @@ pub enum EeRmapCpp {
     // ---- a player (p: an EEPlayer*)
     PlayerId,
     PlayerEnemy,
-    PlayerMaxCitizens,
     StartEpoch,
     // ---- the rules, the tables, the classes (p: unused)
     RuleMapSizeCount,
@@ -546,7 +545,9 @@ impl GameHost for PassHost<'_> {
         h(O::ClassAllowsTerrain, c, &[terrain_type as i64]) != 0
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        h(O::PlayerMaxCitizens, self.world.player(player), &[]) as i32
+        let p = crate::world::player_fields::fields_of(self.world.player(player) as u64);
+        // SAFETY: the game's live player, while the map is made on the simulation thread
+        unsafe { (*p).mMaxStartingCitizens as i32 }
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
         let c = h(O::Class, 0, &[class as i64]) as usize;

@@ -1717,7 +1717,6 @@ pub enum EeGameCpp {
     MpPlaceOnGround,
     MpLocalPlayer,
     MpPlAlliedWith,
-    MpPlSharedLos,
     MpAddSharedSight,
     MpRemoveSharedSight,
     MpAddOwnSight,
@@ -2234,11 +2233,8 @@ pub enum EeGameCpp {
     SsWorldPlayer,
     SsWorldPlayerBySlot,
     SsPlIsHuman,
-    SsPlSlot,
     SsPlHasHuman,
     SsPlId,
-    SsPlSetSlot,
-    SsPlSetFirewall,
     SsPlNameFromMsg,
     SsWorldReconnect,
     SsWorldRemove,
@@ -3272,7 +3268,6 @@ pub enum EeGameCpp {
     C12DebugText,
     C12WonNetCffdd,
     C12WonNetCfff2,
-    C12PlayerObserver,
     C12PlayerEnemy,
     //
     // ---- round 13, fork A (EEStartupOp's cases)

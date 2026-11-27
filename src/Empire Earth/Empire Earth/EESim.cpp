@@ -142,10 +142,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
     // the physics and the world
     case O::NumPlayers: return gWorld.GetNumPlayers();
-    case O::PlayerSetCivilizationChosen: PL->mCivilizationChosen = a[0] != 0;
-        break;
-    case O::PlayerSetCivilizationLocked: PL->mCivilizationLocked = a[0] != 0;
-        break;
     case O::PlayerSetStance: PL->SetDiplomaticStance((EEPlayer*)a[0], 0, gWorld.GetMap());
         break;
 
@@ -221,8 +217,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmUnitChecksum: return (uint32_t)UN->GetChecksum((long)a[0]);
     case O::DmComplexChecksum: return (uint32_t)CX->GetChecksum((long)a[0]);
     case O::DmActiveUnitId: return EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0])->mUnitID;
-    case O::DmPlPop: return (long)PL->mPopulationCount;
-    case O::DmPlEog: return (long)PL->mEndOfGameCount;
     case O::DmTownId: return (long)((EETown*)p)->mTownID;
     case O::DmTownUnits: return (long)((EETown*)p)->mNumUnits;
     case O::DmTownPatrol: return P64(((EETown*)p)->mPatrolGroup);

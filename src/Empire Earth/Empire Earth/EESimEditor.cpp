@@ -527,8 +527,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivDeferredAt: return (unsigned long)CV->mDeferredUpgrades[a[0]];
     case O::EditorCivilization: return P64(&ED->mC1A0);
     case O::PlayerCivilization: return P64(&PL->mCivilization);
-    case O::PlayerCivilizationChosen: return PL->mCivilizationChosen;
-    case O::PlayerCivilizationLocked: return PL->mCivilizationLocked;
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::CivLoad:
         return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],

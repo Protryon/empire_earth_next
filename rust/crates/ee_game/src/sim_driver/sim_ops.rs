@@ -33,8 +33,6 @@ pub enum EeSimDriverSim {
     ScreenEventCode,
     // the physics and the world
     NumPlayers,
-    PlayerSetCivilizationChosen,
-    PlayerSetCivilizationLocked,
     PlayerSetStance,
 
     PlayerAddPendingUnits,
@@ -90,8 +88,6 @@ pub enum EeSimDriverSim {
     DmUnitChecksum,
     DmComplexChecksum,
     DmActiveUnitId,
-    DmPlPop,
-    DmPlEog,
     DmTownId,
     DmTownUnits,
     DmTownPatrol,

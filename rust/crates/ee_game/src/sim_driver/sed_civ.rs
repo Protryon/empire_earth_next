@@ -400,8 +400,10 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             if player != 0 {
                 out.push(format!(
                     "  chosen={} locked={} file={}",
-                    h(O::PlayerCivilizationChosen, player, &[]),
-                    h(O::PlayerCivilizationLocked, player, &[]),
+                    // SAFETY: the world's live current player
+                    i64::from(unsafe { (*ee_sim::world::player_fields::saved_of(player as u64)).mCivilizationChosen }),
+                    // SAFETY: as above
+                    i64::from(unsafe { (*ee_sim::world::player_fields::saved_of(player as u64)).mCivilizationLocked }),
                     quoted(&ht(O::PlayerCivilizationFile, player, 0))
                 ));
             }
