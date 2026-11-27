@@ -11,6 +11,9 @@
 /// count).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
 
+/// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
+constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -18,6 +21,16 @@ struct EeWonListItemRec {
   int32_t mTop;
   int32_t mWidth;
   int32_t mHeight;
+};
+
+/// Background's plain members (`class Background : public EeWonBackgroundRec`; the SmartPtrs `mImage` and
+/// `mComponent` stay the class's).
+struct EeWonBackgroundRec {
+  int32_t mColor;
+  int32_t mBorderColor;
+  bool mUseOffsets;
+  bool mStretchImage;
+  bool mWantGrabBG;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

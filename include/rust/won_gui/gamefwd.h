@@ -18,8 +18,8 @@ struct EeWonAreaAt {
   size_t text_link_color;
   size_t text_sel;
   size_t pane_viewport;
-  /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is leafpaint.rs's
-  /// `bg_color` in them), `TabCtrl::mContainerLayout` (a SmartPtr)
+  /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is
+  /// their record's `mColor`, records.rs), `TabCtrl::mContainerLayout` (a SmartPtr)
   size_t label_background;
   size_t input_disabled_background;
   size_t tab_container_layout;

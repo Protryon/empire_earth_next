@@ -23,8 +23,8 @@ pub struct EeWonAreaAt {
     pub text_link_color: usize,
     pub text_sel: usize,
     pub pane_viewport: usize,
-    /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is leafpaint.rs's
-    /// `bg_color` in them), `TabCtrl::mContainerLayout` (a SmartPtr)
+    /// `Label::mBackground`, `InputBox::mDisabledBackground` (Backgrounds: their colour is
+    /// their record's `mColor`, records.rs), `TabCtrl::mContainerLayout` (a SmartPtr)
     pub label_background: usize,
     pub input_disabled_background: usize,
     pub tab_container_layout: usize,
@@ -89,14 +89,13 @@ pub(crate) fn area_op(
     match (which, op) {
         // `mBackground.SetColor(-1)`, `mDisabledBackground.SetColor(0x80000001)`: the Background's colour
         (W::Label, Op::CtorBackgroundNone) | (W::Input, Op::CtorDisabledBackground) => {
-            let leaf = crate::leafpaint::leaf_at()?;
             let (bg, color) = if which == W::Label {
                 (member(me, |at| at.label_background)?, -1)
             } else {
                 (member(me, |at| at.input_disabled_background)?, 0x80000001u32 as i32)
             };
-            // SAFETY: the game's live widget's Background member, its colour at leafpaint.rs's offset
-            unsafe { *((bg + leaf.bg_color) as *mut i32) = color };
+            // SAFETY: the game's live widget's Background member and its record
+            unsafe { (*crate::records::background(bg as isize)).mColor = color };
             return Some(0);
         }
         (W::Input, Op::CtorFontNamed) => return crate::inputobj::game_set_font(me, named_font("InputBox")?),

@@ -213,14 +213,9 @@ pub struct EeWonLeafAt {
     /// `ComponentListItem::mComponent` (a SmartPtr), `mIsSizable` (a bool)
     pub comp_item_component: usize,
     pub comp_item_sizable: usize,
-    /// `Background::mImage`, `mComponent` (SmartPtrs), `mColor`, `mBorderColor` (ints), `mUseOffsets`,
-    /// `mStretchImage` (bools)
+    /// `Background::mImage`, `mComponent` (SmartPtrs; its plain members are its record, records.rs)
     pub bg_image: usize,
     pub bg_component: usize,
-    pub bg_color: usize,
-    pub bg_border_color: usize,
-    pub bg_use_offsets: usize,
-    pub bg_stretch: usize,
 }
 static LEAF_AT: std::sync::Mutex<Option<EeWonLeafAt>> = std::sync::Mutex::new(None);
 
@@ -501,8 +496,6 @@ impl EeWonLeaf {
         // registered offset; the component and image its SmartPtrs hold are live
         let flag = |off: usize| isize::from(unsafe { *((me as usize + off) as *const u8) } != 0);
         // SAFETY: as above
-        let int = |off: usize| (unsafe { *((me as usize + off) as *const i32) }) as isize;
-        // SAFETY: as above
         let ptr = |off: usize| unsafe { word(me, off) };
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(ptr(at.bg_image)) };
@@ -560,13 +553,17 @@ impl EeWonLeaf {
                 0
             }
             BgHasImage => isize::from(ptr(at.bg_image) != 0),
-            BgStretch => flag(at.bg_stretch),
-            BgUseOffsets => flag(at.bg_use_offsets),
+            // SAFETY: the game's live background `me` (the Bg ops' contract)
+            BgStretch => isize::from(unsafe { (*crate::records::background(me)).mStretchImage }),
+            // SAFETY: as above
+            BgUseOffsets => isize::from(unsafe { (*crate::records::background(me)).mUseOffsets }),
             BgHasComponent => isize::from(ptr(at.bg_component) != 0),
             BgImageWidth => image().map_or(0, |i| i.width() as u16 as isize),
             BgImageHeight => image().map_or(0, |i| i.height() as u16 as isize),
-            BgColor => int(at.bg_color),
-            BgBorderColor => int(at.bg_border_color),
+            // SAFETY: as above
+            BgColor => (unsafe { (*crate::records::background(me)).mColor }) as isize,
+            // SAFETY: as above
+            BgBorderColor => (unsafe { (*crate::records::background(me)).mBorderColor }) as isize,
             BgCompSetSize => {
                 kc(ptr(at.bg_component), crate::compobj::EeWonCompCall::SetSize, a, b);
                 0

@@ -25,3 +25,23 @@ pub struct EeWonListItemRec {
 pub fn list_item(item: isize) -> *mut EeWonListItemRec {
     (item as usize).wrapping_add(EE_WON_LIST_ITEM_AT) as *mut EeWonListItemRec
 }
+
+/// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
+pub const EE_WON_BACKGROUND_AT: usize = 0;
+
+/// Background's plain members (`class Background : public EeWonBackgroundRec`; the SmartPtrs `mImage` and
+/// `mComponent` stay the class's).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonBackgroundRec {
+    pub mColor: i32,
+    pub mBorderColor: i32,
+    pub mUseOffsets: bool,
+    pub mStretchImage: bool,
+    pub mWantGrabBG: bool,
+}
+
+/// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
+pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
+    (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec
+}

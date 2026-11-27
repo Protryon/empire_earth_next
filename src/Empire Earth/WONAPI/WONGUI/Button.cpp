@@ -390,9 +390,9 @@ static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText), offsetof(
     offsetof(TextListItem, mFont), offsetof(TextListItem, mImage), offsetof(MenuItem, mSubMenu), offsetof(MenuItem, mDisabled),
     offsetof(ListArea, mFont), offsetof(ListArea, mTextColor), offsetof(ListArea, mSelColor), offsetof(ListArea, mRust),
     offsetof(ListArea, mPane), offsetof(Font, mRust), offsetof(ComponentListItem, mComponent),
-    offsetof(ComponentListItem, mIsSizable), offsetof(Background, mImage), offsetof(Background, mComponent),
-    offsetof(Background, mColor), offsetof(Background, mBorderColor), offsetof(Background, mUseOffsets),
-    offsetof(Background, mStretchImage)};
+    offsetof(ComponentListItem, mIsSizable), offsetof(Background, mImage), offsetof(Background, mComponent)};
+// Background's record EeWonBackgroundRec (records.rs), read in place in the game
+static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sTextItemAt = (ee_won_leaf_members_register(&kTextItemAt), true);
 extern "C" intptr_t ee_won_guicpp_textitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
@@ -545,10 +545,10 @@ void ListItem::MouseUp(ListArea*,int,int,int) {}
 // The constructors over WONLobbyBackground.h's defaults (Init, 0x335cb0, is its member initialisers since R6 WON GUI
 // round 36): the standard colour 13, a background that tiles an image, a fill and border colour, one drawn by a
 // component (the out-of-line bodies keep the SmartPtr members' types incomplete in the header)
-Background::Background() : mColor((int)0x8000000d) {}
-Background::Background(Image* theImage) : mImage(theImage) {}
-Background::Background(int theColor, int theBorderColor) : mColor(theColor), mBorderColor(theBorderColor) {}
-Background::Background(Component* theComponent) : mComponent(theComponent) {}
+Background::Background() : EeWonBackgroundRec{(int)0x8000000d, -1, true, false, false} {}
+Background::Background(Image* theImage) : EeWonBackgroundRec{-1, -1, true, false, false}, mImage(theImage) {}
+Background::Background(int theColor, int theBorderColor) : EeWonBackgroundRec{theColor, theBorderColor, true, false, false} {}
+Background::Background(Component* theComponent) : EeWonBackgroundRec{-1, -1, true, false, false}, mComponent(theComponent) {}
 
 // the background's reads and calls for leafpaint.rs (R6 WON round 34: the paint is Rust's), one statement each
 extern "C" intptr_t ee_won_guicpp_background_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
