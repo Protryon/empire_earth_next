@@ -205,13 +205,13 @@ fn set_transformation(cx: P, t: &GeTransformation) {
 }
 
 fn effect(kl: P, n: u32) -> P {
-    let op = match n {
-        1 => O::KlEffect1,
-        2 => O::KlEffect2,
-        3 => O::KlEffect3,
-        _ => O::KlEffect4,
-    };
-    hp(op, kl, &[])
+    let k = klass(kl);
+    (match n {
+        1 => k.mGraphicEffect1,
+        2 => k.mGraphicEffect2,
+        3 => k.mGraphicEffect3,
+        _ => k.mGraphicEffect4,
+    }) as P
 }
 
 fn random() -> f32 {
@@ -505,7 +505,7 @@ fn apply_effect(host: P, kl: P, c: P) {
     for &u in units.iter().rev() {
         let u = u as P;
         let unit_type = ucf(unit_class(u)).mUnitType as i64;
-        if h(O::UnitSetContains, 0, &[unit_type, h(O::KlUnitSet, kl, &[])]) == 0 {
+        if h(O::UnitSetContains, 0, &[unit_type, klass(kl).mUnitSet as i64]) == 0 {
             continue;
         }
         if leprosy {
@@ -696,8 +696,8 @@ fn warp_effect(kl: P, at: &Ge3DPoint, c: P, departing: bool) {
         *effect_handle(c) = handle;
     }
     // the departure plays the main sound (the secondary one used to play here too, so the main sound was never heard)
-    let main = hp(O::KlSound, kl, &[]);
-    let sound = if departing && main != 0 { main } else { hp(O::KlSecondary, kl, &[]) };
+    let main = klass(kl).mSound as P;
+    let sound = if departing && main != 0 { main } else { klass(kl).mSecondarySound as P };
     let node = play_node(sound, volume(sound), 0.0, 1.0);
     keep_sound(c, node, !departing);
 }
@@ -794,7 +794,7 @@ fn teleport(kl: P, c: P) {
     if caster_unit == 0 || !(uf(caster_unit).mHitPoints > 0) {
         return;
     }
-    let sound = hp(O::KlSecondary, kl, &[]);
+    let sound = klass(kl).mSecondarySound as P;
     let node = play_node(sound, volume(sound), 0.0, 1.0);
     keep_sound(c, node, true);
     let cx = complex(caster_unit);
@@ -930,7 +930,7 @@ fn cloak_unit(c: P, cx: P) {
     if !(uf(cx).mHitPoints > 0) || (goal != 0 && h(O::GoalKind, goal, &[]) == k::CAL_C_GOAL_CAST_CALAMITY) {
         return;
     }
-    let cost = h(O::KlCost, hp(O::CalClass, c, &[]), &[]) as c_long;
+    let cost = klass(hp(O::CalClass, c, &[])).mCost;
     if cf(cx).mPower < cost && cf(cx).mPower != cost {
         cf(cx).mPower = cost;
     }
@@ -1131,7 +1131,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         h(O::CxAreaEffectsAdd, cx, &[pa(area_effect)]);
         h(O::RefDereference, area_effect, &[]);
         *point_at(O::CalTargetLoc, c) = unit_position(cx);
-        let sound = hp(O::KlSound, kl, &[]);
+        let sound = klass(kl).mSound as P;
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
         cf(cx).mCloaked = 1;
@@ -1240,7 +1240,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             } else if enemy(storm_player, player_id(player)) != 0 {
                 out.flags |= 4;
                 let unit_type = ucf(unit_class(u)).mUnitType as i64;
-                if h(O::UnitSetContains, 0, &[unit_type, h(O::KlUnitSet, kl, &[])]) != 0 {
+                if h(O::UnitSetContains, 0, &[unit_type, klass(kl).mUnitSet as i64]) != 0 {
                     out.flags |= 8;
                     if uf(u).mHitPoints > 0 {
                         out.flags |= 16;
@@ -1294,7 +1294,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             h(O::ContagionDestroyVerify, 0, &[call.index as i64, call.value as i64]);
         }
         C::StartHelper => {
-            let functor = hp(O::KlContagionFunctor, kl, &[]);
+            let functor = klass(kl).mFunctor as P;
             let id = h(O::ContagionCreate, functor, &[pa(c), 0]);
             out.ok = hp(O::ContagionHelper, 0, &[id]) != 0;
             out.value = id as i32;
@@ -1461,7 +1461,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             bomb_disable(kl, c);
         }
         C::CreateHelper => {
-            let id = h(O::ContagionCreate, hp(O::KlFunctor, kl, &[]), &[pa(c), 0]);
+            let id = h(O::ContagionCreate, klass(kl).mFunctor as P, &[pa(c), 0]);
             capture(cap::CAL_W_CREATE_HELPER, id, 0, 0.0, 0.0);
             out.value = id as i32;
         }
@@ -1494,7 +1494,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             } else {
                 f.mNegativeMorale = f.mNegativeMorale.wrapping_add(1);
             }
-            let sound = hp(O::KlSecondary, kl, &[]);
+            let sound = klass(kl).mSecondarySound as P;
             if sound != 0 {
                 hf(O::SoPlay, sound, &[], &[volume(sound), 0.0, 1.0]);
             }

@@ -151,13 +151,14 @@ fn functor(r: &mut Record, fu: P) {
 /// The media slots in one order for every class: effects 1-4, the sound and the secondary sound (a class without
 /// a slot: -1), then the functor. `slots`: which of effects 1-4, sound, secondary sound, functor the class has.
 fn media(r: &mut Record, kl: P, slots: [bool; 7]) {
-    let ops = [O::KlEffect1, O::KlEffect2, O::KlEffect3, O::KlEffect4];
-    for (i, op) in ops.iter().enumerate() {
-        effect(r, if slots[i] { hp(*op, kl, &[]) } else { 0 });
+    let k = klass(kl);
+    let effects = [k.mGraphicEffect1, k.mGraphicEffect2, k.mGraphicEffect3, k.mGraphicEffect4];
+    for (i, e) in effects.iter().enumerate() {
+        effect(r, if slots[i] { *e as P } else { 0 });
     }
-    sound(r, if slots[4] { hp(O::KlSound, kl, &[]) } else { 0 });
-    sound(r, if slots[5] { hp(O::KlSecondary, kl, &[]) } else { 0 });
-    functor(r, if slots[6] { hp(O::KlFunctor, kl, &[]) } else { 0 });
+    sound(r, if slots[4] { klass(kl).mSound as P } else { 0 });
+    sound(r, if slots[5] { klass(kl).mSecondarySound as P } else { 0 });
+    functor(r, if slots[6] { klass(kl).mFunctor as P } else { 0 });
 }
 
 const T: bool = true;
@@ -231,7 +232,7 @@ fn class_record(r: &mut Record, kl: P) {
             // the time warp
             media(r, kl, [T, T, T, T, T, T, F]);
             r.i32(p.mPlacementRange as i32);
-            r.i32(if hp(O::KlEffect1, kl, &[]) != 0 { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
+            r.i32(if klass(kl).mGraphicEffect1 as P != 0 { p.mDepartTime as i32 } else { 0 }); // (not set without the first effect)
             r.i32(p.mAwayTime as i32);
         }
         15 => {
@@ -303,9 +304,9 @@ pub extern "C" fn ee_gamecpp_capture_calamity_classes() {
             r.i32(c.mCost as i32);
             r.u32(c.mB24 as u32 | (c.mIsBlockedByImmunity as u32) << 1 | (c.mIsCastByAllSelected as u32) << 2);
             r.i32(cc::ee_calamity_class_target_kind(c.mClassEnum as i32) as i32);
-            r.i32(h(O::KlCost, kl, &[]) as i32);
-            r.u32(h(O::KlUnitSet, kl, &[]) as u32);
-            r.u32((hp(O::KlContagionFunctor, kl, &[]) != 0) as u32);
+            r.i32(klass(kl).mCost as i64 as i32);
+            r.u32(klass(kl).mUnitSet as i64 as u32);
+            r.u32((klass(kl).mFunctor as P != 0) as u32);
             class_record(&mut r, kl);
         }
         r.commit(b"CALI");

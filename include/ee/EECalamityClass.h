@@ -38,7 +38,7 @@ typedef EeCalamityData EECalamityData;
 class EECalamityClass : public EeCalamityClassFields {
 public:
     // 0xadcd9 (every number 0, no effect, sound or functor)
-    EECalamityClass() : EeCalamityClassFields(), mGraphicEffect1(NULL), mGraphicEffect2(NULL), mGraphicEffect3(NULL), mGraphicEffect4(NULL), mSound(NULL), mSecondarySound(NULL), mFunctor(NULL) {  }
+    EECalamityClass() : EeCalamityClassFields() {  }
     // +0x00 (0xadd15): the class's own releases (its media steps)
     virtual ~EECalamityClass() { ee_gamecpp_calamity_class_media_list(this, EE_CALAMITY_MEDIA_DESTROY, NULL, false); }
     // +0x04 (Rust: ee/EECalamityUpdate.h)
@@ -92,16 +92,7 @@ public:
     // the volcano's (0xb4e74; EEUCBuilding calls it): a random location of a map tile between mMinimumRadius and
     // mMaximumRadius around inCenter, at the tile's height
     void GetRandomLocation(const GE3DPoint& inCenter, GE3DPoint& outLocation) { ee_gamecpp_calamity_class_random_location(this, (const float(*)[3])&inCenter.mX, (float(*)[3])&outLocation.mX); }
-
-    // the class's effects (record +0x94..+0xa0), sounds (+0xd4, +0xd8) and contagion functor (owned), each set as
-    // its class's Initialize set it
-    EEGraphicEffect* mGraphicEffect1;
-    EEGraphicEffect* mGraphicEffect2;
-    EEGraphicEffect* mGraphicEffect3;
-    EEGraphicEffect* mGraphicEffect4;
-    EESoundObject* mSound;
-    EESoundObject* mSecondarySound;
-    EEContagionFunctor* mFunctor;
+    // (the class's effects, sounds and contagion functor: EeCalamityClassFields' last members, units round 15)
 };
 
 #endif

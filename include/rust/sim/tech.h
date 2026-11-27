@@ -1220,7 +1220,8 @@ struct EeCalamityIoFfi {
   long (*call)(void *ctx, uint32_t op, void *value);
 };
 
-/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order.
+/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
+/// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 struct EeCalamityClassFields {
   float mLifeTime;
   long mClassEnum;
@@ -1289,6 +1290,15 @@ struct EeCalamityClassFields {
   float mMinimumInterval;
   float mMaximumInterval;
   float mSightBonus;
+  /// the record's effects +0x94..+0xa0
+  class EEGraphicEffect *mGraphicEffect1;
+  class EEGraphicEffect *mGraphicEffect2;
+  class EEGraphicEffect *mGraphicEffect3;
+  class EEGraphicEffect *mGraphicEffect4;
+  /// the record's sounds +0xd4, +0xd8
+  class EESoundObject *mSound;
+  class EESoundObject *mSecondarySound;
+  class EEContagionFunctor *mFunctor;
 };
 
 /// The class's members its update reads (`EECalamityClass` and the subclass's), read before the update.
