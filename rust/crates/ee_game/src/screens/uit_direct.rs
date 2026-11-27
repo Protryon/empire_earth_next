@@ -1333,3 +1333,38 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
     // SAFETY: the form's live gate placement
     with_rec!(form, MainFormObjects, MfO, |r| unsafe { placement::ee_screens_gate_clear_ghosts(&mut r.mBuildGate) })
 }
+
+// ---- the portrait's unit (its record's `mUnitID`: the unit handle's id, resolved through the unit registry)
+// (LLE/UI round 4, fork D)
+
+/// The id of no unit (`EEUnitHandle::kNone`).
+const NO_UNIT: u32 = 0xffff_ffff;
+
+/// The portrait's unit (`mUnit.Get()`: NULL for none or a unit no longer registered).
+fn pt_unit(p: usize) -> usize {
+    let id = with_rec!(p, Portrait, PtF, |r| r.mUnitID);
+    crate::rts::units::ee_rts_unit_resolve(id) as usize
+}
+pub(crate) fn pt_has_unit(p: usize) -> bool {
+    pt_unit(p) != 0
+}
+/// `mUnit = unit` (the unit's id, none for NULL).
+pub(crate) fn pt_set_unit(p: usize, unit: usize) {
+    let id = if unit == 0 { NO_UNIT } else { with_unit(unit, NO_UNIT, |u| u.id()) };
+    with_rec!(p, Portrait, PtF, |r| r.mUnitID = id)
+}
+/// `mButton = mUnit->mStats->mButton`.
+pub(crate) fn pt_button_take(p: usize) {
+    let button = unit_stats_button(pt_unit(p));
+    with_rec!(p, Portrait, PtF, |r| r.mButton = button as *mut core::ffi::c_void)
+}
+pub(crate) fn pt_unit_hp_positive(p: usize) -> bool {
+    with_unit(pt_unit(p), false, |u| u.hit_points() > 0)
+}
+pub(crate) fn pt_unit_on_tile(p: usize) -> bool {
+    with_unit(pt_unit(p), false, |u| u.has_tile_node())
+}
+/// `mUnit->mComplexUnit`.
+pub(crate) fn pt_unit_complex_field(p: usize) -> usize {
+    mg_unit_complex(pt_unit(p))
+}

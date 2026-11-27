@@ -536,29 +536,26 @@ extern "C" void ee_screenscpp_pt_help_clear() { *EEScratch<UWideString*>(kScratc
 // destructor's, DrawTextA's and MouseMove's bodies: portrait_calls.rs over the one-statement shims below (UI lane
 // round 11)
 #define PT(p) ((EEUICPortrait*)(p))
+#define PT_UNIT(p) EEUnitHandleResolved<EEUnit>(PT(p)->mUnitID)   // the portrait's unit (NULL: none or gone)
 #define PT_CU(u) ((EEComplexUnit*)(u))
 #define PT_N(n) ((EETechTreeNode*)(n))
 
-extern "C" bool ee_screenscpp_pt_has_unit(uintptr_t inP) { return PT(inP)->mUnit != NULL; }
 extern "C" void ee_screenscpp_pt_button_release(uintptr_t inP) { static_cast<EEButtonObject*>(PT(inP)->mButton)->Release(); }
-extern "C" void ee_screenscpp_pt_unit_release(uintptr_t inP) { PT(inP)->mUnit->Dereference(); }
-extern "C" void ee_screenscpp_pt_set_unit(uintptr_t inP, uintptr_t inUnit)
-{ PT(inP)->mUnit = reinterpret_cast<EEUnit*>(inUnit); }
-extern "C" void ee_screenscpp_pt_unit_acquire(uintptr_t inP) { PT(inP)->mUnit->Reference(); }
-extern "C" void ee_screenscpp_pt_button_take(uintptr_t inP) { PT(inP)->mButton = static_cast<EEButtonObject*>(PT(inP)->mUnit->mStats->mButton); }
+extern "C" void ee_screenscpp_pt_unit_release(uintptr_t inP) { PT_UNIT(inP)->Dereference(); }
+extern "C" void ee_screenscpp_pt_unit_acquire(uintptr_t inP) { PT_UNIT(inP)->Reference(); }
 extern "C" void ee_screenscpp_pt_button_acquire(uintptr_t inP) { static_cast<EEButtonObject*>(PT(inP)->mButton)->Acquire(); }
 extern "C" void ee_screenscpp_pt_face_texture(uintptr_t inP)
 { static_cast<GEBitmap*>(PT(inP)->mPortrait)->SetTexture(static_cast<EEButtonObject*>(PT(inP)->mButton)->GetTexture(), gScreenIndex); }
 extern "C" void ee_screenscpp_pt_face_bitmap(uintptr_t inP)
 { static_cast<EEButtonObject*>(PT(inP)->mButton)->SetFaceBitmap(static_cast<GEBitmap*>(PT(inP)->mPortrait), PT(inP)->GetRectangle(), gScreenIndex); }
 extern "C" uintptr_t ee_screenscpp_pt_unit_complex(uintptr_t inP)
-{ return (uintptr_t)PT(inP)->mUnit->GetComplexUnit(); }
+{ return (uintptr_t)PT_UNIT(inP)->GetComplexUnit(); }
 extern "C" int64_t ee_screenscpp_pt_researched(uintptr_t inUnit)
 { return PT_CU(inUnit)->GetPlayer()->GetResearchedImprovement(PT_CU(inUnit)->GetUnitClass()->GetUnitType()); }
 extern "C" uintptr_t ee_screenscpp_pt_node(int64_t inId)
 { return (uintptr_t)gWorld.GetCurrentPlayer()->GetTechTree()->Get((long)inId); }
 extern "C" uintptr_t ee_screenscpp_pt_node_upgrade(uintptr_t inP, uintptr_t inNode)
-{ return (uintptr_t)PT(inP)->mUnit->GetPlayer()->mUnitClassUpgrades[PT_N(inNode)->mData->mUnitClass]; }
+{ return (uintptr_t)PT_UNIT(inP)->GetPlayer()->mUnitClassUpgrades[PT_N(inNode)->mData->mUnitClass]; }
 extern "C" int64_t ee_screenscpp_pt_node_build_time(uintptr_t inNode) { return PT_N(inNode)->GetBuildTime(); }
 extern "C" int64_t ee_screenscpp_pt_improvement_level(uintptr_t inUnit, int64_t inKind)
 { return PT_CU(inUnit)->GetStats()->mImprovement.GetLevel((long)inKind); }
@@ -575,7 +572,7 @@ extern "C" void ee_screenscpp_pt_text(uintptr_t inP, EeScreensShimText inText)
 { static_cast<GEText*>(PT(inP)->mText)->SetText(EEShimText(inText)); }
 extern "C" bool ee_screenscpp_pt_contains(uintptr_t inP, float inLeft, float inTop, float inRight, float inBottom)
 { return GERectangle(inLeft, inTop, inRight, inBottom).Contains(PT(inP)->GetMouseLocation()); }
-extern "C" bool ee_screenscpp_pt_unit_building(uintptr_t inP) { return PT(inP)->mUnit->GetUnitClass()->IsBuilding(); }
+extern "C" bool ee_screenscpp_pt_unit_building(uintptr_t inP) { return PT_UNIT(inP)->GetUnitClass()->IsBuilding(); }
 extern "C" void ee_screenscpp_pt_strings_clear() { EEScratch<UWideString>(kScratchPTFormat) = UWideString(); }
 extern "C" void ee_screenscpp_pt_name_clear() { EEScratch<UWideString>(kScratchPTName) = UWideString(); }
 extern "C" void ee_screenscpp_pt_format_research()
@@ -587,12 +584,8 @@ extern "C" void ee_screenscpp_pt_name_unit_class(uintptr_t inNode)
 extern "C" void ee_screenscpp_pt_name_node(uintptr_t inNode)
 { gResource->GetString(PT_N(inNode)->mData->mNameID, EEScratch<UWideString>(kScratchPTName)); }
 extern "C" void ee_screenscpp_pt_name_improvement(uintptr_t inP)
-{ PT(inP)->mUnit->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), PT(inP)->mUnit->GetPlayer()->GetResearchedImprovement(PT(inP)->mUnit->GetUnitClass()->GetUnitType())); }
+{ PT_UNIT(inP)->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), PT_UNIT(inP)->GetPlayer()->GetResearchedImprovement(PT_UNIT(inP)->GetUnitClass()->GetUnitType())); }
 extern "C" void ee_screenscpp_pt_help_print() { sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat), (const char*)EEScratch<UWideString>(kScratchPTName)); }
-extern "C" bool ee_screenscpp_pt_unit_hp_positive(uintptr_t inP) { return PT(inP)->mUnit->mHitPoints > 0; }
-extern "C" bool ee_screenscpp_pt_unit_on_tile(uintptr_t inP) { return PT(inP)->mUnit->mTileNode != NULL; }
-extern "C" uintptr_t ee_screenscpp_pt_unit_complex_field(uintptr_t inP)
-{ return (uintptr_t)(EEComplexUnit*)PT(inP)->mUnit->mComplexUnit; }
 extern "C" void ee_screenscpp_pt_sound()
 { gSoundManager->Play(EESoundObject::Get(kSoundButton1)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL); }
 extern "C" void ee_screenscpp_pt_new_bitmap(uintptr_t inP) { PT(inP)->mPortrait = new GEBitmap; }

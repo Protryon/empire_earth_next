@@ -2539,12 +2539,12 @@ shims! {
     fn civh_camouflage(player: i32) = ee_screenscpp_civh_camouflage;
     fn cbl_tabable(list: usize) -> bool = civ_direct::cbl_tabable;
     // EEUICPortrait.cpp's (portrait_calls.rs)
-    fn pt_has_unit(p: usize) -> bool = ee_screenscpp_pt_has_unit;
+    fn pt_has_unit(p: usize) -> bool = uit_direct::pt_has_unit;
     fn pt_button_release(p: usize) = ee_screenscpp_pt_button_release;
     fn pt_unit_release(p: usize) = ee_screenscpp_pt_unit_release;
-    fn pt_set_unit(p: usize, unit: usize) = ee_screenscpp_pt_set_unit;
+    fn pt_set_unit(p: usize, unit: usize) = uit_direct::pt_set_unit;
     fn pt_unit_acquire(p: usize) = ee_screenscpp_pt_unit_acquire;
-    fn pt_button_take(p: usize) = ee_screenscpp_pt_button_take;
+    fn pt_button_take(p: usize) = uit_direct::pt_button_take;
     fn pt_button_acquire(p: usize) = ee_screenscpp_pt_button_acquire;
     fn pt_face_texture(p: usize) = ee_screenscpp_pt_face_texture;
     fn pt_face_bitmap(p: usize) = ee_screenscpp_pt_face_bitmap;
@@ -2580,9 +2580,9 @@ shims! {
     fn pt_name_node(node: usize) = ee_screenscpp_pt_name_node;
     fn pt_name_improvement(p: usize) = ee_screenscpp_pt_name_improvement;
     fn pt_help_print() = ee_screenscpp_pt_help_print;
-    fn pt_unit_hp_positive(p: usize) -> bool = ee_screenscpp_pt_unit_hp_positive;
-    fn pt_unit_on_tile(p: usize) -> bool = ee_screenscpp_pt_unit_on_tile;
-    fn pt_unit_complex_field(p: usize) -> usize = ee_screenscpp_pt_unit_complex_field;
+    fn pt_unit_hp_positive(p: usize) -> bool = uit_direct::pt_unit_hp_positive;
+    fn pt_unit_on_tile(p: usize) -> bool = uit_direct::pt_unit_on_tile;
+    fn pt_unit_complex_field(p: usize) -> usize = uit_direct::pt_unit_complex_field;
     fn pt_sound() = ee_screenscpp_pt_sound;
     fn pt_new_bitmap(p: usize) = ee_screenscpp_pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = ee_screenscpp_pt_bitmap_location;

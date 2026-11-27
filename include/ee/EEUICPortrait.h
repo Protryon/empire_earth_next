@@ -46,7 +46,8 @@ public:
     virtual long MouseRButtonDown() { return this->MouseLButtonDown(); }  // +0x44 0x258f7d
 
     // (+0x0a8 mFirstBar, +0x0ac mBackground, +0x0b0 mSecondBar: the bars are Rust's, ee_screens hud_draw.rs)
-    EEUnitHandle<EEUnit> mUnit;             // +0x0b4 (referenced; a handle since R5a.4: read on the UI thread and in CopyData)
+    // (+0x0b4 the unit, referenced: the record's mUnitID, its handle's id since R5a.4, read on the UI thread and in
+    // CopyData; resolved by EEUnitHandleResolved)
 };
 
 #endif

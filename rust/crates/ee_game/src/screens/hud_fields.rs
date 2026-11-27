@@ -82,8 +82,8 @@ pub struct EeScreensSciFormFields {
     pub mScrollBriefingToEnd: bool,
 }
 
-/// `EEUICPortrait`'s members but its unit (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
-/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars and the level shown.
+/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
+/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensPortraitFields {
@@ -94,6 +94,8 @@ pub struct EeScreensPortraitFields {
     pub mShowFirstBar: bool,
     pub mShowSecondBar: bool,
     pub mShowLevel: bool,
+    /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
+    pub mUnitID: u32,
 }
 
 /// `EEUIFMGAttribute`'s members (ee/EEUIFMGAttribute.h): the level's `GEText*`, the level shown.
