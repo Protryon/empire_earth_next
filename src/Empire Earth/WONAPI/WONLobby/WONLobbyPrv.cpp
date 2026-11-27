@@ -898,3 +898,54 @@ void* InitLogicMake(RustLogic* inSelf)
     return (inSelf->mSlot[kInitSession] = HttpSessionNew(), ee_won_logic_new(EeWonLogicKind::Init, inSelf, InitHost));
 }
 }
+
+// ---- LobbyPersistentData.cpp (merged here in R6 WON lobby and network round 41): the saved settings' handle (the
+// class and every Lobby* function over it are persistobj.rs's object since R6 WONLobby round 15) and the object's
+// host: the friends (LobbyFriend shells), the resource strings and the click sound (the config's LAN-number switch
+// and the clock are answered in Rust in the game)
+namespace WONAPI {
+static intptr_t PersistHost(void*, EeWonPersistOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    switch (inOp) {
+    case EeWonPersistOp::FriendNew: {
+        LobbyFriend* aFriend = new LobbyFriend(LobbyPersistString(reinterpret_cast<const uint32_t*>(a), (size_t)b),
+                                               (unsigned long)c);
+        aFriend->AddRef();
+        return (intptr_t)aFriend;
+    }
+    case EeWonPersistOp::FriendRef:
+        if (b) reinterpret_cast<LobbyFriend*>(a)->AddRef();
+        else reinterpret_cast<LobbyFriend*>(a)->Release();
+        return 0;
+    case EeWonPersistOp::FriendName: {
+        // the friend's own text (GetName returns a copy sharing it)
+        GUIStringData* aName = (GUIStringData*)reinterpret_cast<LobbyFriend*>(a)->MGet(LobbyMF::FriendName);
+        *reinterpret_cast<size_t*>(b) = aName->mLength;
+        return (intptr_t)aName->mText;
+    }
+    case EeWonPersistOp::ResText: {
+        const GUIString& aText = gLobbyResources[a].mString;
+        *reinterpret_cast<size_t*>(b) = aText.length();
+        return (intptr_t)aText.mData->mText;
+    }
+    // the click sound is used without a null check, as the original did
+    case EeWonPersistOp::MuteClick: LOBBY_SOUND(LobbyGlobal_ButtonClick_Sound)->SetMuted(a != 0); return 0;
+    default: return 0;
+    }
+}
+
+// Creates the lobby's saved settings with default options and a password key bound to this machine (the lobby's
+// function given first: the object answers the game's ops from the start)
+LobbyPersistentData::LobbyPersistentData()
+{
+    int32_t aKey[2] = {0x22fa655f, (int32_t)ee_won_cdkey_machine_id(NULL)}; // two little-endian longs (AppendLong)
+    EeWonPersistHost aHost = {NULL, PersistHost};
+    ee_won_persist_set_lobby(LobbyPersist);
+    this->mRust = ee_won_persist_new(aHost, sizeof(wchar_t), reinterpret_cast<const uint8_t*>(aKey), sizeof(aKey));
+}
+
+EeWonPersist* LobbyPersist()
+{
+    return gLobbyData.get() != NULL && gLobbyData->mPersistentData.get() != NULL ? gLobbyData->mPersistentData->mRust : NULL;
+}
+}
