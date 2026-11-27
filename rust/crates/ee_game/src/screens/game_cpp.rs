@@ -1008,7 +1008,7 @@ shims! {
     fn sb_text_append_suffix(call: usize) = ee_screenscpp_sb_text_append_suffix;
     fn sb_text_civ(call: usize) = ee_screenscpp_sb_text_civ;
     fn sb_bar_control(call: usize, ctl: i64) -> usize = ee_screenscpp_sb_bar_control;
-    fn sb_icon_rect(icon: i64) -> usize = ee_screenscpp_sb_icon_rect;
+    fn sb_icon_rect(icon: i64) -> usize = uit_direct::sb_icon_rect;
     fn sb_bar_range(call: usize, ctl: i64, value: i64) = ee_screenscpp_sb_bar_range;
     fn sb_bar_value(call: usize, ctl: i64, value: i64) = ee_screenscpp_sb_bar_value;
     fn sb_bar_color(call: usize, ctl: i64, color: u32) = ee_screenscpp_sb_bar_color;
@@ -1039,16 +1039,16 @@ shims! {
     fn sb_set_description(call: usize, drop: i32) = ee_screenscpp_sb_set_description;
     fn sb_description(call: usize) -> usize = ee_screenscpp_sb_description;
     fn sb_set_texture(call: usize, index: i64, texture: usize) = uit_direct::sb_set_texture;
-    fn sb_set_rect(icon: i64, left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_sb_set_rect;
+    fn sb_set_rect(icon: i64, left: f32, top: f32, right: f32, bottom: f32) = uit_direct::sb_set_rect;
     fn sb_texture_width(call: usize, index: i64) -> u32 = ee_screenscpp_sb_texture_width;
     fn sb_texture_height(call: usize, index: i64) -> u32 = ee_screenscpp_sb_texture_height;
     fn sb_bitmap_set_texture(icon: i64, call: usize, index: i64) = ee_screenscpp_sb_bitmap_set_texture;
     fn sb_bitmap_set_coordinates(icon: i64, u0: f32, v0: f32, u1: f32, v1: f32) = ee_screenscpp_sb_bitmap_set_coordinates;
     fn sb_bitmap_scale(icon: i64, x: f32, y: f32) = ee_screenscpp_sb_bitmap_scale;
     fn sb_icons_set_loaded(loaded: bool) = ee_screenscpp_sb_icons_set_loaded;
-    fn sb_bitmap(icon: i64) -> usize = ee_screenscpp_sb_bitmap;
+    fn sb_bitmap(icon: i64) -> usize = uit_direct::sb_bitmap;
     fn sb_bitmap_dereference(icon: i64) = ee_screenscpp_sb_bitmap_dereference;
-    fn sb_bitmap_clear(icon: i64) = ee_screenscpp_sb_bitmap_clear;
+    fn sb_bitmap_clear(icon: i64) = uit_direct::sb_bitmap_clear;
     fn sb_set_reload_description(drop: i32) = ee_screenscpp_sb_set_reload_description;
     fn sb_reload(index: i64) -> i64 = ee_screenscpp_sb_reload;
     fn sb_bar_bitmap(bar: usize, bitmap: usize) = ee_screenscpp_sb_bar_bitmap;
@@ -2284,7 +2284,7 @@ shims! {
     fn cur_in_view() -> bool = ee_screenscpp_cur_in_view;
     fn cur_release(ctx: usize) = ee_screenscpp_cur_release;
     fn cur_seen(ctx: usize) -> bool = ee_screenscpp_cur_seen;
-    fn cur_t_targetable(ctx: usize) -> bool = ee_screenscpp_cur_t_targetable;
+    fn cur_t_targetable(ctx: usize) -> bool = uit_direct::cur_t_targetable;
     fn cur_can_heal(ctx: usize) -> bool = ee_screenscpp_cur_can_heal;
     fn cur_sel_air_base(ctx: usize, index: u32) -> bool = ee_screenscpp_cur_sel_air_base;
     fn cur_sel_crusader(ctx: usize, index: u32) -> bool = ee_screenscpp_cur_sel_crusader;
@@ -2586,7 +2586,7 @@ shims! {
     fn pt_sound() = ee_screenscpp_pt_sound;
     fn pt_new_bitmap(p: usize) = ee_screenscpp_pt_new_bitmap;
     fn pt_bitmap_location(p: usize, x: f32, y: f32) = ee_screenscpp_pt_bitmap_location;
-    fn pt_draw_init(p: usize, rect: EeScreensShimF32Out) = ee_screenscpp_pt_draw_init;
+    fn pt_draw_init(p: usize, rect: EeScreensShimF32Out) = uit_direct::pt_draw_init;
     fn pt_new_text(p: usize, height: f32) = ee_screenscpp_pt_new_text;
     fn pt_text_align_right(p: usize) = ee_screenscpp_pt_text_align_right;
     fn pt_text_transparent(p: usize) = ee_screenscpp_pt_text_transparent;

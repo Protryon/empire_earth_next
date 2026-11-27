@@ -589,8 +589,6 @@ extern "C" void ee_screenscpp_pt_sound()
 extern "C" void ee_screenscpp_pt_new_bitmap(uintptr_t inP) { PT(inP)->mPortrait = new GEBitmap; }
 extern "C" void ee_screenscpp_pt_bitmap_location(uintptr_t inP, float inX, float inY)
 { static_cast<GEBitmap*>(PT(inP)->mPortrait)->SetLocation(GE2DPoint(inX, inY)); }
-extern "C" void ee_screenscpp_pt_draw_init(uintptr_t inP, float* inRect)
-{ ee_screens_portrait_draw_init(PT(inP), static_cast<GEBitmap*>(PT(inP)->mPortrait), inRect); }
 extern "C" void ee_screenscpp_pt_new_text(uintptr_t inP, float inHeight)
 { PT(inP)->mText = new GEText(UIFontTable::CreateClosestFont(0x36, inHeight)); }
 extern "C" void ee_screenscpp_pt_text_align_right(uintptr_t inP) { static_cast<GEText*>(PT(inP)->mText)->SetAlignment(kTextAlignRight); }
@@ -881,7 +879,6 @@ extern "C" EEComplexUnit* ee_screenscpp_cur_group_first(EESelectedGroup* inGroup
 extern "C" bool ee_screenscpp_cur_in_view() { return gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(gMouse->mPosition); }
 extern "C" void ee_screenscpp_cur_release(uintptr_t inCtx) { CRT(inCtx)->Dereference(); }
 extern "C" bool ee_screenscpp_cur_seen(uintptr_t inCtx) { return EECombatIsSeenBy(CRT(inCtx), static_cast<EEPlayer*>(CR(inCtx)->mPlayer), true); }
-extern "C" bool ee_screenscpp_cur_t_targetable(uintptr_t inCtx) { return ee_units_uu_targetable(0, (uint64_t)(uintptr_t)CRT(inCtx)->mUnitClass, 0); }
 extern "C" bool ee_screenscpp_cur_can_heal(uintptr_t inCtx) { return EECanHeal(static_cast<EEComplexUnit*>(CR(inCtx)->mFirst), CRT(inCtx)->mComplexUnit); }
 extern "C" bool ee_screenscpp_cur_sel_air_base(uintptr_t inCtx, uint32_t inA) { return CRU(inCtx, inA)->GetUnitClass()->IsAirBase(); }
 extern "C" bool ee_screenscpp_cur_sel_crusader(uintptr_t inCtx, uint32_t inA) { return CRU(inCtx, inA)->mUnitClass->IsCrusader(); }
@@ -1562,8 +1559,6 @@ extern "C" void ee_screenscpp_sb_text_civ(uintptr_t inCall)
 { SBC(inCall).mText = static_cast<EEUnit*>(SBC(inCall).mUnit)->GetPlayer()->mCivilization.mName; }
 extern "C" uintptr_t ee_screenscpp_sb_bar_control(uintptr_t inCall, int64_t inCtl)
 { return (uintptr_t)SBBAR(inCall, inCtl); }
-extern "C" uintptr_t ee_screenscpp_sb_icon_rect(int64_t inIcon)
-{ return (uintptr_t)&ee_screens_icon_bitmap(inIcon)->mRectangle; }
 extern "C" void ee_screenscpp_sb_bar_range(uintptr_t inCall, int64_t inCtl, int64_t inValue)
 { static_cast<UIStatusBar*>(SBBAR(inCall, inCtl)->mBar)->SetRange(0, (unsigned long)(long)inValue); }
 extern "C" void ee_screenscpp_sb_bar_value(uintptr_t inCall, int64_t inCtl, int64_t inValue)
@@ -1615,8 +1610,6 @@ extern "C" uint32_t ee_screenscpp_sb_primary_width()
 extern "C" void ee_screenscpp_sb_set_description(uintptr_t inCall, int32_t inDrop)
 { SBC(inCall).mDescription = GETextureDescription{1, 0, gTexturePixelDepth, inDrop, false, false, true, false}; }
 extern "C" uintptr_t ee_screenscpp_sb_description(uintptr_t inCall) { return (uintptr_t)&SBC(inCall).mDescription; }
-extern "C" void ee_screenscpp_sb_set_rect(int64_t inIcon, float inLeft, float inTop, float inRight, float inBottom)
-{ ee_screens_icon_bitmap(inIcon)->mRectangle = GERectangle(inLeft, inTop, inRight, inBottom); }
 extern "C" uint32_t ee_screenscpp_sb_texture_width(uintptr_t inCall, int64_t inIndex)
 { return (uint32_t)static_cast<GETexture*>(SBC(inCall).mTextures[inIndex])->GetSurface()->GetWidth(); }
 extern "C" uint32_t ee_screenscpp_sb_texture_height(uintptr_t inCall, int64_t inIndex)
@@ -1628,11 +1621,8 @@ extern "C" void ee_screenscpp_sb_bitmap_set_coordinates(int64_t inIcon, float in
 extern "C" void ee_screenscpp_sb_bitmap_scale(int64_t inIcon, float inX, float inY)
 { static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->SetXYScale(inX, inY); }
 extern "C" void ee_screenscpp_sb_icons_set_loaded(bool inLoaded) { sIconsLoaded = inLoaded; }
-extern "C" uintptr_t ee_screenscpp_sb_bitmap(int64_t inIcon)
-{ return (uintptr_t)static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap); }
 extern "C" void ee_screenscpp_sb_bitmap_dereference(int64_t inIcon)
 { static_cast<GEBitmap*>(ee_screens_icon_bitmap(inIcon)->mBitmap)->Dereference(); }
-extern "C" void ee_screenscpp_sb_bitmap_clear(int64_t inIcon) { ee_screens_icon_bitmap(inIcon)->mBitmap = NULL; }
 extern "C" void ee_screenscpp_sb_set_reload_description(int32_t inDrop)
 { EEScratch<GETextureDescription>(kScratchSBReload) = GETextureDescription{1, 0, gTexturePixelDepth, inDrop, false, false, true, false}; }
 extern "C" int64_t ee_screenscpp_sb_reload(int64_t inIndex)
