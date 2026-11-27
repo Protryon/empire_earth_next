@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::c_ulong;
+use core::ffi::{c_long, c_ulong};
 
 use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::direct::{self, Cpp, Kind};
@@ -168,6 +168,15 @@ enum Rec {
     StatusButton = 6,
     StatusButtonObjects = 7,
     UiManager = 8,
+    MainForm = 9,
+    MainFormObjects = 10,
+    Action = 11,
+    CommandUnits = 12,
+    UserInterface = 13,
+    ButtonObject = 14,
+    DialogMessage = 15,
+    SelectedGroup = 16,
+    Ghost = 17,
 }
 
 extern "C" {
@@ -312,4 +321,678 @@ pub(crate) fn um_in_editor(manager: usize) -> bool {
 }
 pub(crate) fn um_clear_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm = core::ptr::null_mut())
+}
+
+// ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
+// the status box's control (`SBX(call, ctl)`); the status bar's (an improvement button: its first base)
+
+use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScreensUpgradeCallObjects as UpCall};
+use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxF;
+
+/// The call record's button (`UPB(call)`: `EEUIBUpgradeCall::mButton`; the pointers are the record's first base).
+fn up_button(call: usize) -> usize {
+    // SAFETY: the shim's contract: a live EEUIBUpgradeCall
+    unsafe { (*(call as *const UpCall)).mButton as usize }
+}
+
+/// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
+/// record, at offset 0), 0 for none (the C++ would have crashed).
+fn box_control(call: usize, ctl: i64) -> usize {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
+    unsafe {
+        let b = (*(call as *const BoxCall)).mBox as *const BoxF;
+        if b.is_null() {
+            0
+        } else {
+            (*b).control(ctl) as usize
+        }
+    }
+}
+
+pub(crate) fn up_attribute(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute as i64)
+}
+pub(crate) fn up_set_attribute(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mAttribute = value as c_long)
+}
+pub(crate) fn up_level(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel as i64)
+}
+pub(crate) fn up_set_level(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLevel = value as c_long)
+}
+/// `(int64_t)(long)mLastMessageTime`.
+pub(crate) fn up_last_message(call: usize) -> i64 {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime as c_long as i64)
+}
+/// `mLastMessageTime = (unsigned long)(long)value`.
+pub(crate) fn up_set_last_message(call: usize, value: i64) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mLastMessageTime = value as c_long as c_ulong)
+}
+pub(crate) fn up_editor(call: usize) -> bool {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mScenarioEditor)
+}
+pub(crate) fn up_disabled(call: usize) -> bool {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled)
+}
+pub(crate) fn up_set_disabled(call: usize, value: bool) {
+    with_rec!(up_button(call), Upgrade, UpF, |r| r.mDisabled = value)
+}
+pub(crate) fn up_bar_enabled(call: usize) -> bool {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mEnabled)
+}
+pub(crate) fn up_bar_pressed(call: usize) -> bool {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed)
+}
+/// The upgrade op's `mPressed = a != 0` (`b` unread).
+pub(crate) fn upx_bar_set_pressed(call: usize, a: i64, _b: i64) {
+    with_rec!(up_button(call), StatusBar, SbaF, |r| r.mPressed = a != 0)
+}
+
+pub(crate) fn upb_set_num_queued(button: usize, value: i64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mNumQueued = value as c_long)
+}
+pub(crate) fn upb_set_level(button: usize, value: i64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mLevel = value as c_long)
+}
+pub(crate) fn upb_set_last_message(button: usize, value: u64) {
+    with_rec!(button, Upgrade, UpF, |r| r.mLastMessageTime = value as c_ulong)
+}
+pub(crate) fn upb_set_cost_label(button: usize, label: usize) {
+    with_rec!(button, Upgrade, UpF, |r| r.mCostLabel = label as *mut core::ffi::c_void)
+}
+pub(crate) fn upb_set_disabled(button: usize, value: bool) {
+    with_rec!(button, Upgrade, UpF, |r| r.mDisabled = value)
+}
+
+pub(crate) fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 {
+    match box_control(call, ctl) {
+        0 => 0,
+        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued as i64),
+    }
+}
+pub(crate) fn sb_upgrade_set_queued(call: usize, ctl: i64, count: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mNumQueued = count as c_long),
+    }
+}
+pub(crate) fn sb_upgrade_attribute(call: usize, ctl: i64) -> i64 {
+    match box_control(call, ctl) {
+        0 => 0,
+        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute as i64),
+    }
+}
+pub(crate) fn sb_upgrade_set_attribute(call: usize, ctl: i64, value: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mAttribute = value as c_long),
+    }
+}
+pub(crate) fn sb_upgrade_cost_label_clear(call: usize, ctl: i64) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, Upgrade, UpF, |r| r.mCostLabel = core::ptr::null_mut()),
+    }
+}
+pub(crate) fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) {
+    match box_control(call, ctl) {
+        0 => {}
+        c => with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled),
+    }
+}
+
+// ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)
+
+use crate::screens::hud_direct::EeScreensFormCallObjects as FormCall;
+
+/// The main game form call record's pointers (`R(rec)`: an `EEUIFMGFormCall`, whose first base they are).
+fn form_call(rec: usize) -> *mut FormCall {
+    rec as *mut FormCall
+}
+
+/// `SBRB(rec)`: the call record's status button.
+fn call_button(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mButton as usize }
+}
+
+pub(crate) fn sbt_is_command(rec: usize) -> bool {
+    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mIsCommand)
+}
+pub(crate) fn sbt_set_draw_icon(rec: usize, draw: bool) {
+    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw)
+}
+pub(crate) fn sbt_set_count(button: usize, count: i64) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as c_long)
+}
+pub(crate) fn sbt_set_command(button: usize, command: bool) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand = command)
+}
+pub(crate) fn sbt_set_technology(button: usize, technology: i64) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mTechnology = technology as c_long)
+}
+pub(crate) fn sbt_set_unit_type(button: usize, kind: u32) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mUnitType = kind as c_ulong)
+}
+
+// ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
+// record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
+
+use crate::screens::game_actions::EeScreensGaFields as GaF;
+use crate::screens::hud_fields::EeScreensCommandUnitsObjects as CuO;
+use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
+use crate::screens::ui_objects::EeScreensUserInterfaceFields as UiF;
+
+/// `R(rec)->mForm`.
+fn call_form(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mForm as usize }
+}
+
+pub(crate) fn mf_current_group(rec: usize) -> u32 {
+    with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
+}
+pub(crate) fn mff_strings_changed(form: usize) {
+    with_rec!(form, MainForm, MfF, |r| r.mStringsChanged = true)
+}
+pub(crate) fn mf_picked_clear(rec: usize) {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mPicked = core::ptr::null_mut() }
+}
+pub(crate) fn mf_caster_clear(rec: usize) {
+    // SAFETY: as above
+    unsafe { (*form_call(rec)).mCaster = core::ptr::null_mut() }
+}
+/// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
+pub(crate) fn mf_build_tech(rec: usize) -> i64 {
+    let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild as usize);
+    with_rec!(build, Action, GaF, |r| r.mTechnology as i64)
+}
+/// The mini map's action's mode (`(long)mode`, kept in the record's `int32_t`).
+pub(crate) fn mm_action_mode(map: usize, mode: i64) {
+    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
+    with_rec!(action, Action, GaF, |r| r.mMode = mode as c_long as i32)
+}
+pub(crate) fn mm_action_modifiers(map: usize, modifiers: u32) {
+    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
+    with_rec!(action, Action, GaF, |r| r.mModifiers = modifiers)
+}
+pub(crate) fn quick_save_set_load(action: usize) {
+    with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
+}
+pub(crate) fn cu_set_listener(cu: usize, listener: usize) {
+    with_rec!(cu, CommandUnits, CuO, |r| r.mListener = listener as *mut core::ffi::c_void)
+}
+pub(crate) fn cu_set_texture(cu: usize, texture: usize) {
+    with_rec!(cu, CommandUnits, CuO, |r| r.mTexture = texture as *mut core::ffi::c_void)
+}
+pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
+    with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)
+}
+/// `SBC(call).mTextures[index] = texture` (an index past the four: nothing).
+pub(crate) fn sb_set_texture(call: usize, index: i64, texture: usize) {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
+    let c = unsafe { &mut *(call as *mut BoxCall) };
+    if let Some(slot) = usize::try_from(index).ok().and_then(|i| c.mTextures.get_mut(i)) {
+        *slot = texture as *mut core::ffi::c_void;
+    }
+}
+/// The status box call's unit (`(int64_t)mUnit`).
+pub(crate) fn status_box_unit(call: *mut core::ffi::c_void) -> i64 {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
+    unsafe { (*(call as *const BoxCall)).mUnit as i64 }
+}
+/// The status box call's box has its third and fourth bars (`mCA8`, `mCAC` bound).
+pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall of a live box (the box is its record)
+    unsafe {
+        let b = (*(call as *const BoxCall)).mBox as *const BoxF;
+        !(*b).mCA8.is_null() && !(*b).mCAC.is_null()
+    }
+}
+
+// ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
+// RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
+
+use crate::rts::graphics::EeRtsGraphicsFields;
+use crate::rts::mouse::EeRtsMouseFields;
+use crate::rts::physics::EeRtsPhysicsFields;
+
+/// cbindgen:ignore
+mod rts_sys {
+    use super::{EeRtsGraphicsFields, EeRtsMouseFields, EeRtsPhysicsFields};
+    extern "C" {
+        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut EeRtsGraphicsFields;
+        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut EeRtsMouseFields;
+        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
+    }
+}
+use rts_sys::{ee_rtsgcpp_fields, ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
+
+/// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
+fn graphics_paused() -> bool {
+    // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
+    unsafe {
+        let g = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as usize;
+        let f = ee_rtsgcpp_fields(g);
+        core::ptr::read_volatile(core::ptr::addr_of!((*f).mIsPaused) as *const u8) != 0
+    }
+}
+
+/// `gMouse`'s record `f` over `e`.
+fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
+    // SAFETY: the game's mouse (alive while the UI runs); its record
+    unsafe {
+        let m = *core::ptr::addr_of!(crate::gamecpp::globals::gMouse) as usize;
+        e(&mut *ee_rtsmcpp_fields(m))
+    }
+}
+
+pub(crate) fn ug_graphics_paused() -> bool {
+    graphics_paused()
+}
+pub(crate) fn uim_gfx_paused() -> bool {
+    graphics_paused()
+}
+pub(crate) fn gfx_paused() -> bool {
+    graphics_paused()
+}
+/// ResumeGraphics' poll (ui_objects_ffi.rs).
+pub(crate) fn ui_graphics_paused() -> bool {
+    graphics_paused()
+}
+/// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
+pub(crate) fn cur_set_pointer(kind: i32) {
+    with_mouse(|m| m.mPointer = kind as c_long)
+}
+pub(crate) fn mouse_shift_off() {
+    with_mouse(|m| m.mShiftMode = false)
+}
+pub(crate) fn mouse_set_pointer(pointer: i32) {
+    with_mouse(|m| m.mPointer = pointer as c_long)
+}
+pub(crate) fn mm_pointer_clear() {
+    with_mouse(|m| m.mPointer = 0)
+}
+pub(crate) fn mm_pointer() -> i64 {
+    with_mouse(|m| m.mPointer as i64)
+}
+/// `gPhysics->mTimerRunning` (volatile: the simulation thread writes it).
+pub(crate) fn ug_timer_running() -> bool {
+    // SAFETY: the game's physics object; its record's member
+    unsafe {
+        let p = *core::ptr::addr_of!(crate::gamecpp::globals::gPhysics) as usize;
+        let f = ee_rtsphyscpp_fields(p);
+        core::ptr::read_volatile(core::ptr::addr_of!((*f).mTimerRunning) as *const u8) != 0
+    }
+}
+
+// ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the
+// ee_sim views of their Rust records; a NULL object answers 0)
+
+use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
+use ee_sim::world_field;
+
+fn token() -> WorldRead {
+    // SAFETY: the UI thread's calls run where the C++ shims read the same objects
+    unsafe { WorldRead::begin() }
+}
+
+/// The unit `unit`'s view handed to `f` (`default` for 0).
+fn with_unit<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
+    let t = token();
+    // SAFETY: the shims' contract: a live unit or NULL
+    match unsafe { UnitView::of(&t, unit as u64) } {
+        Some(u) => f(&u),
+        None => default,
+    }
+}
+
+/// The unit's complex unit's view (`unit->mComplexUnit`) handed to `f`.
+fn with_complex<R>(unit: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
+    let t = token();
+    // SAFETY: as above
+    match unsafe { UnitView::of(&t, unit as u64) }.and_then(|u| u.complex_unit()) {
+        Some(c) => f(&c),
+        None => default,
+    }
+}
+
+/// The class upgrade `up`'s view handed to `f`.
+fn with_stats<R>(up: usize, default: R, f: impl FnOnce(&StatsView<'_>) -> R) -> R {
+    let t = token();
+    // SAFETY: a live class upgrade or NULL
+    match unsafe { StatsView::of(&t, up as u64) } {
+        Some(s) => f(&s),
+        None => default,
+    }
+}
+
+/// The tech node `node`'s view handed to `f`.
+fn with_node<R>(node: usize, default: R, f: impl FnOnce(&NodeView<'_>) -> R) -> R {
+    let t = token();
+    // SAFETY: a live tech node or NULL
+    match unsafe { NodeView::of(&t, node as u64) } {
+        Some(n) => f(&n),
+        None => default,
+    }
+}
+
+/// The tech node's data (`node->mData`) member `$f`.
+macro_rules! node_data {
+    ($node:expr, $default:expr, $f:ident) => {
+        with_node($node, $default, |n| n.data().map_or($default, |d| world_field!(d, $f)))
+    };
+}
+
+/// The call record's picked unit (`R(rec)->mPicked`).
+fn call_picked(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mPicked as usize }
+}
+
+/// The status box call's unit (`SBC(call).mUnit`).
+fn box_unit(call: usize) -> usize {
+    status_box_unit(call as *mut core::ffi::c_void) as usize
+}
+
+pub(crate) fn mg_unit_complex(unit: usize) -> usize {
+    with_unit(unit, 0, |u| u.complex_unit_handle() as usize)
+}
+pub(crate) fn mg_unit_alive(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.hit_points() != 0)
+}
+pub(crate) fn sh_unit_has_complex(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.complex_unit_handle() != 0)
+}
+pub(crate) fn mg_unit_id(unit: usize) -> u32 {
+    with_unit(unit, 0, |u| u.id())
+}
+pub(crate) fn mg_unit_class_type(unit: usize) -> u32 {
+    with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_type() as u32))
+}
+/// `mUnitClass->mCommands[index]` (0 past the nine).
+pub(crate) fn mg_class_command(unit: usize, index: u32) -> u64 {
+    with_unit(unit, 0, |u| {
+        u.class().map_or(0, |c| world_field!(c.fields(), mCommands).get(index as usize).map_or(0, |&v| v as u64))
+    })
+}
+pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
+    with_unit(unit, 0, |u| u.class().map_or(0, |c| world_field!(c.fields(), mNameStringID) as i64))
+}
+pub(crate) fn mf_picked_is_wall(rec: usize) -> bool {
+    with_unit(call_picked(rec), false, |u| u.class().is_some_and(|c| c.wall()))
+}
+pub(crate) fn mf_picked_tile_x(rec: usize) -> i64 {
+    with_unit(call_picked(rec), 0, |u| u.tile_xy().0)
+}
+pub(crate) fn mf_picked_tile_y(rec: usize) -> i64 {
+    with_unit(call_picked(rec), 0, |u| u.tile_xy().1)
+}
+pub(crate) fn mg_complex_built(complex: usize) -> bool {
+    with_unit(complex, false, |u| u.is_built())
+}
+pub(crate) fn mg_complex_commandable(complex: usize) -> bool {
+    with_unit(complex, false, |u| u.commandable())
+}
+/// `(long)mPower`.
+pub(crate) fn sbt_unit_power(unit: usize) -> i64 {
+    with_unit(unit, 0, |u| u.power())
+}
+pub(crate) fn sb_gate_locked(call: usize) -> bool {
+    with_complex(box_unit(call), false, |c| world_field!(c.complex(), mIsLocked))
+}
+/// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
+pub(crate) fn sb_stats_class_armor(call: usize, index: i64) -> i64 {
+    with_unit(box_unit(call), 0, |u| {
+        u.stats().and_then(|s| s.class()).map_or(0, |c| {
+            let armor = world_field!(c.fields(), mArmor);
+            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).map_or(0, |v| v as i64)
+        })
+    })
+}
+/// `mStats->mArmor[index]` of the status box call's unit (0 past the six).
+pub(crate) fn sb_stats_armor(call: usize, index: i64) -> f32 {
+    with_unit(box_unit(call), 0.0, |u| {
+        u.stats().map_or(0.0, |s| {
+            let armor = world_field!(s.fields(), mArmor);
+            usize::try_from(index).ok().and_then(|i| armor.get(i).copied()).unwrap_or(0.0)
+        })
+    })
+}
+pub(crate) fn pt_upgrade_build_scale(up: usize) -> f32 {
+    with_stats(up, 0.0, |s| world_field!(s.fields(), mBuildTimeScale))
+}
+/// The complex unit's `mStats->mButton`.
+pub(crate) fn unit_stats_button(unit: usize) -> usize {
+    with_unit(unit, 0, |u| u.stats().map_or(0, |s| s.button_handle() as usize))
+}
+
+pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
+    node_data!(node, false, mMakesUnit)
+}
+/// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
+pub(crate) fn mf_node_calamity(rec: usize) -> i64 {
+    // SAFETY: the shim's contract: a live call record
+    let node = unsafe { (*form_call(rec)).mNode as usize };
+    node_data!(node, 0, mCalamity) as i64
+}
+pub(crate) fn sbt_node_kind(node: usize) -> i64 {
+    node_data!(node, 0, mKind) as i64
+}
+pub(crate) fn sbt_node_class(node: usize) -> i64 {
+    node_data!(node, 0, mUnitClass) as i64
+}
+pub(crate) fn sbt_node_makes_unit(node: usize) -> i64 {
+    node_data!(node, false, mMakesUnit) as i64
+}
+pub(crate) fn sbt_node_calamity(node: usize) -> i64 {
+    node_data!(node, 0, mCalamity) as i64
+}
+pub(crate) fn sbt_node_name_id(node: usize) -> i64 {
+    node_data!(node, 0, mNameID) as i64
+}
+pub(crate) fn mg_node_object(node: usize) -> usize {
+    with_node(node, 0, |n| world_field!(n.fields(), mButton) as usize)
+}
+pub(crate) fn mg_node_allowed(node: usize) -> bool {
+    with_node(node, false, |n| world_field!(n.fields(), mIsAllowed))
+}
+
+pub(crate) fn mg_player_observer(player: usize) -> bool {
+    let t = token();
+    // SAFETY: a live player or NULL
+    unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.observer())
+}
+pub(crate) fn mg_player_jit_on(player: usize) -> bool {
+    let t = token();
+    // SAFETY: as above
+    unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| world_field!(p.fields(), mJITManufacturing))
+}
+
+/// `gWorld.mPlayers[gWorld.mCurrentPlayer]`'s saved numbers (NULL for none).
+fn current_player_saved() -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
+    let t = token();
+    WorldView::global(&t).and_then(|w| w.current_player()).map_or(core::ptr::null_mut(), |p| p.saved().ptr() as *mut _)
+}
+pub(crate) fn player_civilization_chosen() {
+    let s = current_player_saved();
+    if !s.is_null() {
+        // SAFETY: the current player's record
+        unsafe { (*s).mCivilizationChosen = true }
+    }
+}
+pub(crate) fn player_civilization_locked() {
+    let s = current_player_saved();
+    if !s.is_null() {
+        // SAFETY: as above
+        unsafe { (*s).mCivilizationLocked = true }
+    }
+}
+
+use crate::app::game_options::EeAppOptionsFields;
+
+/// `gWorld.mGameOptions`' record (its base, at the object's start) over `f` (`default` without a world).
+fn with_options<R>(default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    let t = token();
+    match WorldView::global(&t) {
+        // SAFETY: the world's options object, whose plain members are its first base
+        Some(w) => f(unsafe { &mut *(w.game_options_handle() as *mut EeAppOptionsFields) }),
+        None => default,
+    }
+}
+/// `(int64_t)mResources` (an `unsigned long`).
+pub(crate) fn sbt_game_resources() -> i64 {
+    with_options(0, |o| o.mResources as i64)
+}
+pub(crate) fn ug_custom_civs() -> bool {
+    with_options(false, |o| o.mAllowCustomCivs)
+}
+pub(crate) fn world_options_set_load_type(load_type: i32) {
+    with_options((), |o| o.mLoadType = load_type as c_ulong)
+}
+/// `gGameState.mGameOptions.mIsMultiplayer = false` (gGameStateIsMultiplayer is its address).
+pub(crate) fn um_clear_multiplayer() {
+    // SAFETY: the reference global's constant address of gGameState's bool member
+    unsafe { *crate::gamecpp::global_objects::gGameStateIsMultiplayer.0 = 0 }
+}
+pub(crate) fn ui_mute_in_background() -> bool {
+    // SAFETY: gGamePreferences.mSettings' plain members, a static object's
+    unsafe { (*crate::gamecpp::global_objects::settings()).mMuteInBackground }
+}
+
+// ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
+
+use ee_data::tables::EeDataButtonFields as ButtonF;
+use ee_sim::scenario::fields::EeScenarioMessageFields as MsgF;
+use ee_sim::units::group_obj::EeUnitsGroup as GroupF;
+use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
+
+pub(crate) fn mg_object_position(object: usize) -> i64 {
+    with_rec!(object, ButtonObject, ButtonF, |r| r.mPosition as i64)
+}
+pub(crate) fn mg_object_id(object: usize) -> i64 {
+    with_rec!(object, ButtonObject, ButtonF, |r| r.mID as i64)
+}
+
+/// `R(rec)->mMessage` (an `EESMDialogMessage*`).
+fn call_message(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mMessage as usize }
+}
+pub(crate) fn mf_info_unit_type(rec: usize) -> u32 {
+    with_rec!(call_message(rec), DialogMessage, MsgF, |r| r.mUnitType as u32)
+}
+/// `(int64_t)mDuration` (an `unsigned long`).
+pub(crate) fn mf_info_duration(rec: usize) -> i64 {
+    with_rec!(call_message(rec), DialogMessage, MsgF, |r| r.mDuration as i64)
+}
+
+use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
+
+/// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
+pub(crate) fn cur_flags(ctx: usize) -> i32 {
+    // SAFETY: the shim's contract: a live cursor read state
+    let group = unsafe { (*(ctx as *const CursorRead)).group as usize };
+    with_rec!(group, SelectedGroup, GroupF, |r| r.mKindFlags as i32)
+}
+/// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
+pub(crate) fn cur_t_disabled(ctx: usize) -> bool {
+    // SAFETY: as above
+    let target = unsafe { (*(ctx as *const CursorRead)).target as usize };
+    with_complex(target, false, |c| world_field!(c.complex(), mIsDisabled))
+}
+
+/// `gWorld.GetGhostUnit(ghost)`'s record over `f` (`default` past the end: the C++ would have crashed).
+fn with_ghost<R>(ghost: u32, default: R, f: impl FnOnce(&mut GhostF) -> R) -> R {
+    match ee_sim::app::ghosts::at(ghost as usize) {
+        0 => default,
+        g => with_rec!(g, Ghost, GhostF, |r| f(r)),
+    }
+}
+pub(crate) fn ghost_can_place(ghost: u32) -> bool {
+    with_ghost(ghost, false, |g| g.mCanPlace)
+}
+pub(crate) fn ghost_tile_x(ghost: u32) -> i64 {
+    with_ghost(ghost, 0, |g| g.mTileX as i64)
+}
+pub(crate) fn ghost_tile_y(ghost: u32) -> i64 {
+    with_ghost(ghost, 0, |g| g.mTileY as i64)
+}
+pub(crate) fn ghost_type(ghost: u32) -> u32 {
+    let class = with_ghost(ghost, 0, |g| g.mUnitClass as usize);
+    let t = token();
+    // SAFETY: the ghost's class, a live unit class or NULL
+    unsafe { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)
+}
+
+/// `reinterpret_cast<const UIDbDataForms*>(data)->mFormID` (`uint32_t` of the `int32_t`).
+pub(crate) fn um_form_data_id(data: usize) -> u32 {
+    // SAFETY: the shim's contract: a live form record
+    unsafe { (*(data as *const ee_ui::formobj::DbForm)).form_id as u32 }
+}
+
+// ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
+// layout places; the form's record)
+
+/// `gWorld`'s view over `f` (`default` without a world).
+fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+    let t = token();
+    WorldView::global(&t).map_or(default, |w| f(&w))
+}
+
+/// `gWorld.mGameScreenActive = active` (the layout's member of the world object).
+fn set_game_screen_active(active: bool) {
+    let l = ee_sim::world::layout::layout();
+    if l.world_address != 0 {
+        // SAFETY: the world object's bool member
+        unsafe { *((l.world_address + l.world_game_screen_active) as usize as *mut u8) = active as u8 }
+    }
+}
+
+pub(crate) fn loading_saved_game() -> bool {
+    with_world(false, |w| w.loading_saved_game())
+}
+pub(crate) fn game_screen_active() -> bool {
+    with_world(false, |w| w.game_screen_active())
+}
+pub(crate) fn ug_screen_active(active: bool) {
+    set_game_screen_active(active)
+}
+pub(crate) fn uim_screen_active() {
+    set_game_screen_active(true)
+}
+pub(crate) fn mf_user_paused() -> bool {
+    with_world(false, |w| w.user_paused())
+}
+pub(crate) fn mf_using_carbon() -> bool {
+    with_world(false, |w| w.using_carbon())
+}
+/// `(int32_t)gWorld.mNumberOfWondersToWin` (the panel groups' value, panel_groups_ffi.rs).
+pub(crate) fn group_wonders_to_win() -> i32 {
+    with_world(0, |w| w.wonders_to_win() as i32)
+}
+/// The unit's `mPlayer`.
+pub(crate) fn mg_unit_player(unit: usize) -> usize {
+    with_unit(unit, 0, |u| u.player().map_or(0, |p| p.handle() as usize))
+}
+/// `CR(ctx)->mTarget->mTileNode != NULL`.
+pub(crate) fn cur_t_on_tile(ctx: usize) -> bool {
+    // SAFETY: the shim's contract: a live cursor read state
+    let target = unsafe { (*(ctx as *const CursorRead)).target as usize };
+    with_unit(target, false, |u| u.has_tile_node())
+}
+/// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
+pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
+    with_rec!(call_form(rec), MainForm, MfF, |r| {
+        usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
+    })
+}
+/// The player's `mSelectedGroup` (the cursor's, cursor_ffi.rs).
+pub(crate) fn cur_selected_group(player: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
+    let t = token();
+    // SAFETY: the local player, live
+    unsafe { PlayerView::of(&t, player as u64) }
+        .map_or(core::ptr::null_mut(), |p| p.selected_group_handle() as *mut core::ffi::c_void)
 }
