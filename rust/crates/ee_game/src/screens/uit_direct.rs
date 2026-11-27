@@ -168,6 +168,11 @@ enum Rec {
     StatusButton = 6,
     StatusButtonObjects = 7,
     UiManager = 8,
+    MainForm = 9,
+    MainFormObjects = 10,
+    Action = 11,
+    CommandUnits = 12,
+    UserInterface = 13,
 }
 
 extern "C" {
@@ -430,5 +435,115 @@ pub(crate) fn sb_bar_enabled(call: usize, ctl: i64, enabled: bool) {
     match box_control(call, ctl) {
         0 => {}
         c => with_rec!(c, StatusBar, SbaF, |r| r.mEnabled = enabled),
+    }
+}
+
+// ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)
+
+use crate::screens::hud_direct::EeScreensFormCallObjects as FormCall;
+
+/// The main game form call record's pointers (`R(rec)`: an `EEUIFMGFormCall`, whose first base they are).
+fn form_call(rec: usize) -> *mut FormCall {
+    rec as *mut FormCall
+}
+
+/// `SBRB(rec)`: the call record's status button.
+fn call_button(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mButton as usize }
+}
+
+pub(crate) fn sbt_is_command(rec: usize) -> bool {
+    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mIsCommand)
+}
+pub(crate) fn sbt_set_draw_icon(rec: usize, draw: bool) {
+    with_rec!(call_button(rec), StatusButton, SbbF, |r| r.mDrawIcon = draw)
+}
+pub(crate) fn sbt_set_count(button: usize, count: i64) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mCount = count as c_long)
+}
+pub(crate) fn sbt_set_command(button: usize, command: bool) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mIsCommand = command)
+}
+pub(crate) fn sbt_set_technology(button: usize, technology: i64) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mTechnology = technology as c_long)
+}
+pub(crate) fn sbt_set_unit_type(button: usize, kind: u32) {
+    with_rec!(button, StatusButton, SbbF, |r| r.mUnitType = kind as c_ulong)
+}
+
+// ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
+// record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
+
+use crate::screens::game_actions::EeScreensGaFields as GaF;
+use crate::screens::hud_fields::EeScreensCommandUnitsObjects as CuO;
+use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
+use crate::screens::ui_objects::EeScreensUserInterfaceFields as UiF;
+
+/// `R(rec)->mForm`.
+fn call_form(rec: usize) -> usize {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mForm as usize }
+}
+
+pub(crate) fn mf_current_group(rec: usize) -> u32 {
+    with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
+}
+pub(crate) fn mff_strings_changed(form: usize) {
+    with_rec!(form, MainForm, MfF, |r| r.mStringsChanged = true)
+}
+pub(crate) fn mf_picked_clear(rec: usize) {
+    // SAFETY: the shim's contract: a live call record
+    unsafe { (*form_call(rec)).mPicked = core::ptr::null_mut() }
+}
+pub(crate) fn mf_caster_clear(rec: usize) {
+    // SAFETY: as above
+    unsafe { (*form_call(rec)).mCaster = core::ptr::null_mut() }
+}
+/// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
+pub(crate) fn mf_build_tech(rec: usize) -> i64 {
+    let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild as usize);
+    with_rec!(build, Action, GaF, |r| r.mTechnology as i64)
+}
+/// The mini map's action's mode (`(long)mode`, kept in the record's `int32_t`).
+pub(crate) fn mm_action_mode(map: usize, mode: i64) {
+    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
+    with_rec!(action, Action, GaF, |r| r.mMode = mode as c_long as i32)
+}
+pub(crate) fn mm_action_modifiers(map: usize, modifiers: u32) {
+    let action = with_rec!(map, MiniMap, MmF, |r| r.mAction as usize);
+    with_rec!(action, Action, GaF, |r| r.mModifiers = modifiers)
+}
+pub(crate) fn quick_save_set_load(action: usize) {
+    with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
+}
+pub(crate) fn cu_set_listener(cu: usize, listener: usize) {
+    with_rec!(cu, CommandUnits, CuO, |r| r.mListener = listener as *mut core::ffi::c_void)
+}
+pub(crate) fn cu_set_texture(cu: usize, texture: usize) {
+    with_rec!(cu, CommandUnits, CuO, |r| r.mTexture = texture as *mut core::ffi::c_void)
+}
+pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
+    with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)
+}
+/// `SBC(call).mTextures[index] = texture` (an index past the four: nothing).
+pub(crate) fn sb_set_texture(call: usize, index: i64, texture: usize) {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first)
+    let c = unsafe { &mut *(call as *mut BoxCall) };
+    if let Some(slot) = usize::try_from(index).ok().and_then(|i| c.mTextures.get_mut(i)) {
+        *slot = texture as *mut core::ffi::c_void;
+    }
+}
+/// The status box call's unit (`(int64_t)mUnit`).
+pub(crate) fn status_box_unit(call: *mut core::ffi::c_void) -> i64 {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
+    unsafe { (*(call as *const BoxCall)).mUnit as i64 }
+}
+/// The status box call's box has its third and fourth bars (`mCA8`, `mCAC` bound).
+pub(crate) fn status_box_two_bars(call: *mut core::ffi::c_void) -> bool {
+    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall of a live box (the box is its record)
+    unsafe {
+        let b = (*(call as *const BoxCall)).mBox as *const BoxF;
+        !(*b).mCA8.is_null() && !(*b).mCAC.is_null()
     }
 }
