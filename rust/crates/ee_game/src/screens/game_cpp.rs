@@ -2731,7 +2731,7 @@ shims! {
     fn aeh_current_player() -> usize = civ_direct::aeh_current_player;
     fn aeh_set_cloakable_own(t: usize) = ee_screenscpp_aeh_set_cloakable_own;
     fn aeh_minimap_hide(t: usize) = ee_screenscpp_aeh_minimap_hide;
-    fn aeh_owner(effect: usize) -> usize = ee_screenscpp_aeh_owner;
+    fn aeh_owner(effect: usize) -> usize = civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
@@ -2754,8 +2754,8 @@ shims! {
     fn aem_list_count(list: usize) -> usize = ee_screenscpp_aem_list_count;
     fn aem_list_at(list: usize, index: usize) -> usize = ee_screenscpp_aem_list_at;
     fn aem_unit_protected(unit: usize) -> bool = ee_screenscpp_aem_unit_protected;
-    fn aem_effect_radius(effect: usize) -> f32 = ee_screenscpp_aem_effect_radius;
-    fn aem_effect_kind(effect: usize) -> i64 = ee_screenscpp_aem_effect_kind;
+    fn aem_effect_radius(effect: usize) -> f32 = civ_direct::aem_effect_radius;
+    fn aem_effect_kind(effect: usize) -> i64 = civ_direct::aem_effect_kind;
     fn aem_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool = ee_screens_ae_covers;
     fn aem_affecting_add(unit: usize, effect: usize) = ee_screenscpp_aem_affecting_add;
     fn aem_applied_to(effect: usize, unit: usize) = ee_screens_ae_applied_to;
@@ -2856,14 +2856,14 @@ shims! {
     fn aes_affecting_count(unit: usize) -> usize = ee_screenscpp_aes_affecting_count;
     fn aes_affecting_at(unit: usize, index: usize) -> usize = ee_screenscpp_aes_affecting_at;
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    fn aes_effect_x(effect: usize) -> f32 = ee_screenscpp_aes_effect_x;
-    fn aes_effect_y(effect: usize) -> f32 = ee_screenscpp_aes_effect_y;
-    fn aes_set_x(effect: usize, v: f32) = ee_screenscpp_aes_set_x;
-    fn aes_set_y(effect: usize, v: f32) = ee_screenscpp_aes_set_y;
+    fn aes_effect_x(effect: usize) -> f32 = civ_direct::aes_effect_x;
+    fn aes_effect_y(effect: usize) -> f32 = civ_direct::aes_effect_y;
+    fn aes_set_x(effect: usize, v: f32) = civ_direct::aes_set_x;
+    fn aes_set_y(effect: usize, v: f32) = civ_direct::aes_set_y;
     fn aes_world_unit(id: u64) -> usize = ee_screenscpp_aes_world_unit;
     fn aes_affecting_clear(unit: usize) = ee_screenscpp_aes_affecting_clear;
-    fn aes_clear_effects() = ee_screenscpp_aes_clear_effects;
-    fn aes_add_active(effect: usize) = ee_screenscpp_aes_add_active;
+    fn aes_clear_effects() = civ_direct::aes_clear_effects;
+    fn aes_add_active(effect: usize) = civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ee_screenscpp_aes_debug_lost;
     fn aes_after_load(state: usize) = ee_screenscpp_aes_after_load;
     fn aes_file_open(file: usize) = ee_screenscpp_aes_file_open;
@@ -2886,7 +2886,7 @@ shims! {
     fn ael_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool = ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = ee_screens_ae_show_on;
     fn ael_mark_dirty(effect: usize) = ee_screens_ae_mark_dirty;
-    fn ael_set_location(effect: usize, x: f32, y: f32) = ee_screenscpp_ael_set_location;
+    fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = ee_screens_ae_tick;
     fn ael_t_effect(t: usize) -> usize = ee_screenscpp_ael_t_effect;
@@ -2898,12 +2898,12 @@ shims! {
     fn ael_media_unload(media: usize) = ee_screenscpp_ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
     fn ae_fields(effect: usize) -> usize = ee_screenscpp_ae_fields;
-    fn ae_template(effect: usize) -> usize = ee_screenscpp_ae_template;
+    fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
     fn ae_template_fields(t: usize) -> usize = ee_screenscpp_ae_template_fields;
-    fn ae_set_template(effect: usize, t: usize) = ee_screenscpp_ae_set_template;
+    fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
     fn ae_template_reference(t: usize) = ee_screenscpp_ae_template_reference;
     fn ae_template_dereference(t: usize) = ee_screenscpp_ae_template_dereference;
-    fn ae_set_unit(effect: usize, unit: usize) = ee_screenscpp_ae_set_unit;
+    fn ae_set_unit(effect: usize, unit: usize) = civ_direct::ae_set_unit;
     fn ae_unit_reference(unit: usize) = ee_screenscpp_ae_unit_reference;
     fn ae_unit_dereference(unit: usize) = ee_screenscpp_ae_unit_dereference;
     fn ae_morale_bonus() -> i64 = ee_screenscpp_ae_morale_bonus;
@@ -2928,7 +2928,7 @@ shims! {
     fn aem_template_at(manager: usize, index: usize) -> usize = ee_screenscpp_aem_template_at;
     fn aem_templates_clear(manager: usize) = ee_screenscpp_aem_templates_clear;
     fn aem_effect_new(t: usize) -> usize = ee_screenscpp_aem_effect_new;
-    fn aem_set_effect_player(effect: usize, unit: usize) = ee_screenscpp_aem_set_effect_player;
+    fn aem_set_effect_player(effect: usize, unit: usize) = civ_direct::aem_set_effect_player;
     fn ael_list_new() -> usize = ee_screenscpp_ael_list_new;
     fn ael_list_assign(list: usize, other: usize) = ee_screenscpp_ael_list_assign;
     fn ael_list_free(list: usize) = ee_screenscpp_ael_list_free;
@@ -2938,9 +2938,9 @@ shims! {
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_checksum(effect: usize) -> i64 = ee_screenscpp_aec_checksum;
-    fn aec_template_count() -> usize = ee_screenscpp_aec_template_count;
-    fn aec_template_at(index: usize) -> usize = ee_screenscpp_aec_template_at;
+    fn aec_checksum(effect: usize) -> i64 = civ_direct::aec_checksum;
+    fn aec_template_count() -> usize = civ_direct::aec_template_count;
+    fn aec_template_at(index: usize) -> usize = civ_direct::aec_template_at;
     fn aec_effect_index(effect: usize) -> i32 = ee_screenscpp_aec_effect_index;
     fn aec_media_count() -> u64 = ee_screenscpp_aec_media_count;
     fn aec_media_at(index: u64) -> usize = ee_screenscpp_aec_media_at;

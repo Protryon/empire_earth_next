@@ -24,13 +24,16 @@ use ee_audio::sound::managerobj::{
     ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload, EeSoundManager,
 };
 use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_base::math::types::Ge2DPoint;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, ee_unit_sets_for_each, ee_unit_sets_get};
+use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeCxxAreaEffectTemplate};
 use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech::nodes::EeTechNodeFields;
 use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
 use ee_sim::world::layout::layout;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
+use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 use ee_sim::world_field;
 
@@ -585,6 +588,119 @@ pub(crate) fn aes_unit_id(unit: usize) -> u64 {
 /// `unit->GetPlayer()->mPlayerID`.
 pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
     with_unit(unit, 0, |u| u.player().map_or(0, |p| p.id() as i32))
+}
+
+// ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
+
+/// The effect's record (`static_cast<EeAreaEffectFields*>`, the C++ base pointer).
+fn effect_record(effect: usize) -> *mut EeAreaEffectFields {
+    Ffi.ae_fields(effect) as *mut EeAreaEffectFields
+}
+
+/// `effect->mUnit`.
+pub(crate) fn aeh_owner(effect: usize) -> usize {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mUnit as usize }
+}
+
+/// `effect->mTemplate`.
+pub(crate) fn ae_template(effect: usize) -> usize {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mTemplate as usize }
+}
+
+/// `effect->mTemplate = t`.
+pub(crate) fn ae_set_template(effect: usize, t: usize) {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mTemplate = t as *mut EeCxxAreaEffectTemplate };
+}
+
+/// `effect->mUnit = unit`.
+pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mUnit = unit as *mut EeCxxComplexUnit };
+}
+
+/// `effect->mTemplate`'s numbers.
+fn effect_template(effect: usize) -> *const EeAreaEffectTemplateFields {
+    Ffi.ae_template_fields(ae_template(effect)) as *const EeAreaEffectTemplateFields
+}
+
+/// `effect->mTemplate->mRadius`.
+pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
+    // SAFETY: a live effect's template
+    unsafe { (*effect_template(effect)).mRadius }
+}
+
+/// `effect->mTemplate->mKind`.
+pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
+    // SAFETY: a live effect's template
+    unsafe { (*effect_template(effect)).mKind as i64 }
+}
+
+/// `effect->mPlayer = unit->mPlayer->mPlayerID`.
+pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
+    let id = ae_unit_player_id(unit) as c_long;
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mPlayer = id };
+}
+
+/// `effect->mLocation.mX`.
+pub(crate) fn aes_effect_x(effect: usize) -> f32 {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mLocation.x }
+}
+
+/// `effect->mLocation.mY`.
+pub(crate) fn aes_effect_y(effect: usize) -> f32 {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mLocation.y }
+}
+
+/// `effect->mLocation.mX = v`.
+pub(crate) fn aes_set_x(effect: usize, v: f32) {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mLocation.x = v };
+}
+
+/// `effect->mLocation.mY = v`.
+pub(crate) fn aes_set_y(effect: usize, v: f32) {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mLocation.y = v };
+}
+
+/// `effect->mLocation = GE2DPoint(x, y)`.
+pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
+    // SAFETY: the hosts hand live effects
+    unsafe { (*effect_record(effect)).mLocation = Ge2DPoint { x, y } };
+}
+
+/// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
+pub(crate) fn aec_checksum(effect: usize) -> i64 {
+    // SAFETY: the hosts hand live effects
+    let e = unsafe { *effect_record(effect) };
+    let unit_id = if e.mUnit.is_null() { 0 } else { aes_unit_id(e.mUnit as usize) as c_ulong as c_long };
+    ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
+}
+
+/// `gAEManager.ClearEffects()`.
+pub(crate) fn aes_clear_effects() {
+    crate::screens::area_effect_obj::clear_effects(&mut Ffi, Ffi.aem_manager());
+}
+
+/// `gAEManager.mEffects.Add(effect)`.
+pub(crate) fn aes_add_active(effect: usize) {
+    Ffi.aem_effects_add(Ffi.aem_manager(), effect);
+}
+
+/// `gAEManager.mTemplates.size()`.
+pub(crate) fn aec_template_count() -> usize {
+    Ffi.aem_templates_count(Ffi.aem_manager())
+}
+
+/// `gAEManager.mTemplates[index]`.
+pub(crate) fn aec_template_at(index: usize) -> usize {
+    Ffi.aem_template_at(Ffi.aem_manager(), index)
 }
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
