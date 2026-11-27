@@ -28,7 +28,7 @@ constexpr static const float EE_COMBAT_GATHER_REACH = 1.42;
 /// `k447ADC`: 1 / sqrt(6), the elevation thresholds' scale.
 constexpr static const float EE_COMBAT_ELEVATION_SCALE = 0.40824828;
 
-/// The folders, by `ee_combat_capture_fold`'s `which`.
+/// The folders, by `fold`'s `which`.
 constexpr static const uint32_t EE_COMBAT_FOLD_CONDITION = 0;
 
 constexpr static const uint32_t EE_COMBAT_FOLD_HOST_READS = 1;
@@ -2687,12 +2687,6 @@ struct EeCombatLineHost {
 };
 
 extern "C" {
-
-/// TEST ONLY: one call of the folder `which` (`size` bytes at `data`).
-///
-/// # Safety
-/// `data` points to `size` bytes.
-void ee_combat_capture_fold(uint32_t which, const uint8_t *data, size_t size);
 
 /// TEST ONLY: the condition record's call (`EECombatCaptureCondition`: the record's inputs, then its outputs).
 void ee_combat_capture_condition(const EeCombatConditionIn *input,
