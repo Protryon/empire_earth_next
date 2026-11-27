@@ -590,6 +590,9 @@ pub(crate) fn route_op(
         R::MyGame => return crate::lobbyprv::my_game(),
         R::MyClient => return crate::lobbyprv::my_client(),
         R::LobbyServerList => return crate::lobbyprv::server_list(),
+        // `LobbyGetChatCommandParser()`, `LobbyGetUDPManager()`
+        R::Parser => return crate::lobbyprv::chat_parser(),
+        R::UdpManager => return crate::lobbyprv::udp_manager(),
         // the routing logic's dialogs (`DialogDo` a: 1 add friend, 2 admin action, 3 bad user, 4 create room, 5
         // password, 6 room)
         R::DialogDo => {
@@ -688,6 +691,8 @@ pub(crate) fn logic_op(
         }
         // `GetMyLobbyGame()`
         O::MyGame => return crate::lobbyprv::my_game(),
+        // `LobbyGetUDPManager()`
+        O::UdpManager => return crate::lobbyprv::udp_manager(),
         // AccountLogic's credits and terms dialogs (a call `a` on one, its run), InitLogic's adapter dialog
         O::CreditsLCall | O::TouLCall => {
             let slot = if op == O::CreditsLCall { ACCOUNT_CREDITS } else { ACCOUNT_TOU };

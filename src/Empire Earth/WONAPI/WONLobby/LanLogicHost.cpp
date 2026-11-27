@@ -148,7 +148,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::LanSetChatInput:
         LobbyBroadcastEvent(SetChatInputEvent(2, cl->GetName(), (int)inC, false), true);
         return 0;
-    case EeWonLobbyOp::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case EeWonLobbyOp::ParserRoomFlags: return parser->GetRoomFlags();
     case EeWonLobbyOp::ParserTarget: return (intptr_t)parser->GetTarget();
     case EeWonLobbyOp::ParserCommand: return parser->GetCommand();

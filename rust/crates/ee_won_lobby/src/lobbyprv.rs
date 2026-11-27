@@ -320,6 +320,10 @@ struct Vals {
     /// The logics' Rust objects, in [`Logic`]'s order (the game's host answers each `*LogicNew` op with its
     /// `mRust`; the drivers' 0: none, their hosts answer the logics' calls)
     logics: [usize; 7],
+    /// `mChatCommandParser`, `mUDPManager` (the game's host answers their `*New` ops with them; the drivers' 0;
+    /// the manager cleared by the destructor's `UdpClear`)
+    parser: usize,
+    udp: usize,
 }
 
 /// The lobby's logics (WONLobbyPrv's mAccountLogic .. mPingLogic, in the `*LogicNew` ops' order).
@@ -399,6 +403,16 @@ pub(crate) fn staging_slot(slot: i32) -> Option<isize> {
     Some(crate::logicshell::slot(shell, slot) as isize)
 }
 
+/// `LobbyGetChatCommandParser()` (None: no lobby or a driver's, the host's).
+pub(crate) fn chat_parser() -> Option<isize> {
+    vals().as_ref().map(|v| v.parser as isize).filter(|&p| p != 0)
+}
+
+/// `LobbyGetUDPManager()` (None: as [`chat_parser`]; 0 once the lobby's destructor cleared it).
+pub(crate) fn udp_manager() -> Option<isize> {
+    vals().as_ref().filter(|v| v.parser != 0).map(|v| v.udp as isize)
+}
+
 /// `GetMyLobbyGame()`: the game we are in (None: the host's).
 pub(crate) fn my_game() -> Option<isize> {
     staging_slot(0)
@@ -444,6 +458,8 @@ impl Vals {
             run_mode: 1,
             suspended: false,
             logics: [0; 7],
+            parser: 0,
+            udp: 0,
         }
     }
 }
@@ -829,6 +845,11 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
                     crate::lobbyconf::ee_won_lobbyconf_set_current(r as *mut crate::lobbyconf::EeWonLobbyConf);
                 }
                 let first = Op::AccountLogicNew as u32;
+                if o == Op::ChatParserNew || o == Op::UdpNew {
+                    if let Some(v) = vals().as_mut() {
+                        *(if o == Op::UdpNew { &mut v.udp } else { &mut v.parser }) = r as usize;
+                    }
+                }
                 if (first..=Op::PingLogicNew as u32).contains(&(o as u32)) {
                     if let Some(v) = vals().as_mut() {
                         v.logics[(o as u32 - first) as usize] = r as usize;
@@ -843,6 +864,9 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
             if on(Op::UdpIs) != 0 {
                 on(Op::UdpClose);
                 on(Op::UdpClear);
+                if let Some(v) = vals().as_mut() {
+                    v.udp = 0;
+                }
             }
             if on(Op::AuthIs) != 0 {
                 on(Op::AuthKill);

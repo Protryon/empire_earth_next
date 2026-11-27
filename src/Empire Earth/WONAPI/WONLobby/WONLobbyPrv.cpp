@@ -158,8 +158,8 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::GameTouPath: p->mGameTOUPath = WONAPICore::GetDefaultFileDirectory() + "_wongametou_m.txt"; return 0;
     case Op::ConfigNew: p->mConfig = new LobbyConfig; return (intptr_t)p->mConfig->mConf;
     case Op::PersistentDataNew: p->mPersistentData = new LobbyPersistentData; return 0;
-    case Op::ChatParserNew: p->mChatCommandParser = new ChatCommandParser; return 0;
-    case Op::UdpNew: p->mUDPManager = new UDPManager; return 0;
+    case Op::ChatParserNew: return (intptr_t)(p->mChatCommandParser = new ChatCommandParser);
+    case Op::UdpNew: return (intptr_t)(p->mUDPManager = new UDPManager);
     case Op::AccountServersNew: p->mAccountServers = new ServerContext; return 0;
     case Op::AuthServersNew: p->mAuthServers = new ServerContext; return 0;
     case Op::DirServersNew: p->mDirServers = new ServerContext; return 0;
@@ -347,7 +347,7 @@ void LobbyBindUDPPort()
 {
     EeWonLobbyConf* aConfig=ee_won_lobbyconf_current();
     unsigned short aPort=(unsigned short)((aConfig?ee_won_lobbyconf_num(aConfig,EeWonLobbyConfNum::LobbyPort):8888)+LobbyTestPortOffset());
-    UDPManager* aMgr=LobbyGetUDPManager();
+    UDPManager* aMgr=gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL;
     LobbySetLobbyPort(ee_won_udpmanager_bind_lobby(aMgr!=NULL?aMgr->GetManagerObject():NULL,aPort));
 }
 
@@ -1166,9 +1166,6 @@ void LobbyDoErrorDialog(const GUIString& title,WONStatus status)
 }
 // Plays the lobby sound unless the lobby is missing or suspended
 void LobbyPlaySound(Sound* sound) { if(gLobbyData.get()!=NULL && !LobbyIsSuspended() && sound!=NULL) sound->Play(); }
-// The lobby's chat command parser, UDP manager (LAN and ping traffic); NULL without a lobby
-ChatCommandParser* LobbyGetChatCommandParser() { return gLobbyData.get()!=NULL?gLobbyData->mChatCommandParser.get():NULL; }
-UDPManager* LobbyGetUDPManager() { return gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL; }
 // (SDK LobbyMisc::IsCDKeyValid) whether the player's CD key is valid
 bool LobbyIsCDKeyValid() { return gLobbyData.get()!=NULL?gLobbyData->mCDKey.IsValid():false; }
 // The system and game terms-of-use files' paths, or an empty string without a lobby (SDK LobbyMisc::Get*TOUPath)

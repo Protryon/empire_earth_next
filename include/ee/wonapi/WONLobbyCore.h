@@ -23,8 +23,6 @@ Container* GetLobbyRoot();
 void LobbyOpenPopup(Component* inPopup, int inFlags, int inX, int inY);
 void LobbyPlaySound(Sound* inSound);
 void LobbyShowLoginScreen();
-ChatCommandParser* LobbyGetChatCommandParser();
-UDPManager* LobbyGetUDPManager();
 AuthContext* GetLobbyAuthContext();
 const std::string& LobbyGetSysTOUPath();
 const std::string& LobbyGetGameTOUPath();

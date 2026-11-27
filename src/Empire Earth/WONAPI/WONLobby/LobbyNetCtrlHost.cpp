@@ -154,7 +154,6 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
     case Op::TextAreaLineBreak: anOutput->LineBreak((int)b); return 0;
     case Op::TextAreaReset: anOutput->Reset(b != 0); return 0;
     case Op::InputText: return Dat(anInput->GetText());
-    case Op::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
     case Op::ParserNumber: return b == 0 ? aParser->GetPrefix() : b == 1 ? aParser->GetError() : aParser->GetCommand();
     case Op::ParserText: return Held(b == 0 ? aParser->GetTargetName() : aParser->GetText());
