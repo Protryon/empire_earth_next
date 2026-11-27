@@ -60,3 +60,9 @@ extern "C" int64_t ee_units_ai_host(int32_t inOp, void* inUnit, uint64_t inA, in
     default: return 0;
     }
 }
+
+// out of line from ee/EEUnitAction.h (its Rust function headers stay out of it)
+
+void* EEUnitAction::GetScript(const UString& inName)
+{ return reinterpret_cast<void*>(static_cast<uintptr_t>(ee_units_script_get((const uint8_t*)(const char*)inName, inName.GetLength()))); }
+
