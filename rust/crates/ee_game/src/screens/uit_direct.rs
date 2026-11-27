@@ -999,3 +999,118 @@ pub(crate) fn cur_selected_group(player: *mut core::ffi::c_void) -> *mut core::f
     unsafe { PlayerView::of(&t, player as u64) }
         .map_or(core::ptr::null_mut(), |p| p.selected_group_handle() as *mut core::ffi::c_void)
 }
+
+// ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
+// improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
+
+use crate::screens::hud_fields::EeScreensManagerCallObjects as ManagerCall;
+use crate::screens::main_form_fields::EeScreensMainGroupFields as GroupFields;
+
+/// The call record `R(rec)`'s pointers over `f`.
+fn with_call<R>(rec: usize, f: impl FnOnce(&mut FormCall) -> R) -> R {
+    // SAFETY: the shim's contract: a live call record (`EEUIFMGFormCall`, whose first base the pointers are)
+    f(unsafe { &mut *form_call(rec) })
+}
+
+pub(crate) fn mf_has_wall(rec: usize) -> bool {
+    with_call(rec, |c| !c.mWall.is_null())
+}
+pub(crate) fn mf_first_clear(rec: usize) {
+    with_call(rec, |c| c.mFirst = core::ptr::null_mut())
+}
+pub(crate) fn mf_has_first(rec: usize) -> bool {
+    with_call(rec, |c| !c.mFirst.is_null())
+}
+pub(crate) fn mf_unit(rec: usize) -> usize {
+    with_call(rec, |c| c.mUnit as usize)
+}
+pub(crate) fn mf_has_caster(rec: usize) -> bool {
+    with_call(rec, |c| !c.mCaster.is_null())
+}
+pub(crate) fn mf_has_node(rec: usize) -> bool {
+    with_call(rec, |c| !c.mNode.is_null())
+}
+pub(crate) fn mf_has_calamity(rec: usize) -> bool {
+    with_call(rec, |c| !c.mCalamity.is_null())
+}
+pub(crate) fn mf_has_media_old(rec: usize) -> bool {
+    with_call(rec, |c| !c.mOldMedia.is_null())
+}
+pub(crate) fn mf_has_media(rec: usize) -> bool {
+    with_call(rec, |c| !c.mMedia.is_null())
+}
+pub(crate) fn md_has_picked(rec: usize) -> bool {
+    with_call(rec, |c| !c.mPicked.is_null())
+}
+/// `CR(ctx)->mTarget != NULL`.
+pub(crate) fn cur_has_target(ctx: usize) -> bool {
+    // SAFETY: the shim's contract: a live cursor read state
+    unsafe { !(*(ctx as *const CursorRead)).target.is_null() }
+}
+/// `UMCALL(call).mManager` (the pointers are the call record's first base).
+pub(crate) fn um_call_manager(call: usize) -> usize {
+    // SAFETY: the shim's contract: a live EEUIManagerCall
+    unsafe { (*(call as *const ManagerCall)).mManager as usize }
+}
+/// `MG(group)->mMode` (the record is EEUIFMGMainGroup's only base, at its start: the class has no vtable).
+pub(crate) fn mg_mode(group: usize) -> i64 {
+    // SAFETY: the shim's contract: a live main group
+    unsafe { (*(group as *const GroupFields)).mMode as i64 }
+}
+/// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
+pub(crate) fn build_set_queued(rec: usize, queued: bool) {
+    let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild as usize);
+    with_rec!(build, Action, GaF, |r| r.mIsQueued = queued as u8)
+}
+/// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
+pub(crate) fn md_is_caster(rec: usize) -> bool {
+    let first = with_call(rec, |c| c.mFirst as usize);
+    let calamity = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mCalamity as usize);
+    if calamity == 0 {
+        return false;
+    }
+    let caster = with_rec!(calamity, Action, GaF, |r| r.mCasterID);
+    with_unit(first, false, |u| u.id() == caster as u32)
+}
+/// `MFB(form)->mUnitInfoBackground`.
+pub(crate) fn mfb_unit_info(form: usize) -> usize {
+    with_rec!(form, MainFormObjects, MfO, |r| r.mUnitInfoBackground as usize)
+}
+pub(crate) fn upb_cost_label(button: usize) -> usize {
+    with_rec!(button, Upgrade, UpF, |r| r.mCostLabel as usize)
+}
+/// `SBRB(rec)->mButtonObject != NULL`.
+pub(crate) fn sbt_has_object(rec: usize) -> bool {
+    with_rec!(call_button(rec), StatusButtonObjects, SboF, |r| !r.mButtonObject.is_null())
+}
+pub(crate) fn sbt_object(button: usize) -> usize {
+    with_rec!(button, StatusButtonObjects, SboF, |r| r.mButtonObject as usize)
+}
+/// `mF138 = mF134 = value`.
+pub(crate) fn sbt_set_f13x(button: usize, value: f32) {
+    with_rec!(button, StatusButton, SbbF, |r| {
+        r.mF134 = value;
+        r.mF138 = value;
+    })
+}
+/// The four camera lines' flags.
+pub(crate) fn mm_set_lines(map: usize, draw: bool) {
+    with_rec!(map, MiniMap, MmF, |r| {
+        r.mDrawLine0 = draw;
+        r.mDrawLine1 = draw;
+        r.mDrawLine2 = draw;
+        r.mDrawLine3 = draw;
+    })
+}
+pub(crate) fn mm_action(map: usize) -> usize {
+    with_rec!(map, MiniMap, MmF, |r| r.mAction as usize)
+}
+/// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
+pub(crate) fn cu_camera_zoom() -> f32 {
+    let f = crate::gamecpp::camera_io::fields();
+    if f.is_null() {
+        return 0.0;
+    }
+    // SAFETY: the world's camera's record
+    unsafe { (*f).mZoom }
+}

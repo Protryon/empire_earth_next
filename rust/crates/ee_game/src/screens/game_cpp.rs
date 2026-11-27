@@ -712,7 +712,7 @@ shims! {
     fn ime_composition(text: EeScreensShimText, attributes: EeScreensShimText, cursor: u32) = ee_screenscpp_ime_composition;
     // EEUIFMainGame.cpp's (main_form_calls.rs)
     fn mf_set_ui_state(rec: usize, state: i32) = ee_screenscpp_mf_set_ui_state;
-    fn mf_has_wall(rec: usize) -> bool = ee_screenscpp_mf_has_wall;
+    fn mf_has_wall(rec: usize) -> bool = uit_direct::mf_has_wall;
     fn mf_wall_cancel(rec: usize) = ee_screenscpp_mf_wall_cancel;
     fn mf_gate_cancel(rec: usize) = ee_screenscpp_mf_gate_cancel;
     fn mouse_left_just_pressed() -> bool = ee_screenscpp_mouse_left_just_pressed;
@@ -731,9 +731,9 @@ shims! {
     fn picked_owner_hostile(rec: usize) -> bool = ee_screenscpp_picked_owner_hostile;
     fn picked_seen_by_current(rec: usize) -> bool = ee_screenscpp_picked_seen_by_current;
     fn mf_first_from_group(rec: usize) -> bool = ee_screenscpp_mf_first_from_group;
-    fn mf_first_clear(rec: usize) = ee_screenscpp_mf_first_clear;
+    fn mf_first_clear(rec: usize) = uit_direct::mf_first_clear;
     fn mf_first_selected(rec: usize) -> bool = ee_screenscpp_mf_first_selected;
-    fn mf_has_first(rec: usize) -> bool = ee_screenscpp_mf_has_first;
+    fn mf_has_first(rec: usize) -> bool = uit_direct::mf_has_first;
     fn first_distance_squared(rec: usize, x: f32, y: f32, z: f32) -> f32 = ee_screenscpp_first_distance_squared;
     fn first_min_range(rec: usize) -> f32 = ee_screenscpp_first_min_range;
     fn player_add_event(x: i64, y: i64, kind: i32) = ee_screenscpp_player_add_event;
@@ -742,7 +742,7 @@ shims! {
     fn ghost_type(ghost: u32) -> u32 = uit_direct::ghost_type;
     fn ghost_tile_x(ghost: u32) -> i64 = uit_direct::ghost_tile_x;
     fn ghost_tile_y(ghost: u32) -> i64 = uit_direct::ghost_tile_y;
-    fn build_set_queued(rec: usize, queued: bool) = ee_screenscpp_build_set_queued;
+    fn build_set_queued(rec: usize, queued: bool) = uit_direct::build_set_queued;
     fn build_at(rec: usize, x: f32, y: f32) = ee_screenscpp_build_at;
     fn camera_clear_unit_a() = ee_screenscpp_camera_clear_unit_a;
     fn camera_clear_unit_b() = ee_screenscpp_camera_clear_unit_b;
@@ -809,7 +809,7 @@ shims! {
     fn mf_set_middle_unpressed_event(rec: usize) = ee_screenscpp_mf_set_middle_unpressed_event;
     fn mf_add_hot_key(rec: usize, key: u32, modifier1: u32, modifier2: u32, modifier3: u32, event1: usize, event2: usize, event3: usize, event4: usize, id: u32, flag: bool) = ee_screenscpp_mf_add_hot_key;
     fn mf_unit_load(rec: usize, unit: u32) = ee_screenscpp_mf_unit_load;
-    fn mf_unit(rec: usize) -> usize = ee_screenscpp_mf_unit;
+    fn mf_unit(rec: usize) -> usize = uit_direct::mf_unit;
     fn mf_ghost_of_node(rec: usize) = ee_screenscpp_mf_ghost_of_node;
     fn mf_ghost_of_calamity(rec: usize) = ee_screenscpp_mf_ghost_of_calamity;
     fn mf_gate_set_technology(rec: usize, technology: i32) = ee_screenscpp_mf_gate_set_technology;
@@ -821,7 +821,7 @@ shims! {
     fn selected_count() -> u32 = ee_screenscpp_selected_count;
     fn mf_caster_first(rec: usize) = ee_screenscpp_mf_caster_first;
     fn mf_caster_clear(rec: usize) = uit_direct::mf_caster_clear;
-    fn mf_has_caster(rec: usize) -> bool = ee_screenscpp_mf_has_caster;
+    fn mf_has_caster(rec: usize) -> bool = uit_direct::mf_has_caster;
     fn mf_calamity_set(rec: usize, calamity: i32) = ee_screenscpp_mf_calamity_set;
     fn mf_calamity_set_caster(rec: usize) = ee_screenscpp_mf_calamity_set_caster;
     fn mf_calamity_target_kind(rec: usize) -> i64 = ee_screenscpp_mf_calamity_target_kind;
@@ -896,7 +896,7 @@ shims! {
     fn view_right() -> f32 = ee_screenscpp_view_right;
     fn view_bottom() -> f32 = ee_screenscpp_view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
-    fn um_call_manager(call: usize) -> usize = ee_screenscpp_um_call_manager;
+    fn um_call_manager(call: usize) -> usize = uit_direct::um_call_manager;
     fn um_register_game_event(manager: usize) = ee_screenscpp_um_register_game_event;
     fn um_register_wns_event(manager: usize) = ee_screenscpp_um_register_wns_event;
     fn um_register_form_event(manager: usize) = ee_screenscpp_um_register_form_event;
@@ -1111,13 +1111,13 @@ shims! {
     fn sbt_text_node_cost(rec: usize, node: usize) = ee_screenscpp_sbt_text_node_cost;
     fn sbt_text_length(rec: usize) -> i64 = ee_screenscpp_sbt_text_length;
     fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ee_screenscpp_sbt_trade_price;
-    fn sbt_has_object(rec: usize) -> bool = ee_screenscpp_sbt_has_object;
+    fn sbt_has_object(rec: usize) -> bool = uit_direct::sbt_has_object;
     fn sbt_set_draw_icon(rec: usize, draw: bool) = uit_direct::sbt_set_draw_icon;
     fn sbt_object_pressed_icon(rec: usize) = ee_screenscpp_sbt_object_pressed_icon;
     fn sbt_object_face_icon(rec: usize) = ee_screenscpp_sbt_object_face_icon;
     fn sbt_main_group_l1c(value: i64) = ee_screenscpp_sbt_main_group_l1c;
     fn sbt_main_group_reset() = ee_screenscpp_sbt_main_group_reset;
-    fn sbt_object(button: usize) -> usize = ee_screenscpp_sbt_object;
+    fn sbt_object(button: usize) -> usize = uit_direct::sbt_object;
     fn sbt_object_release(button: usize) = ee_screenscpp_sbt_object_release;
     fn sbt_object_clear(button: usize) = uit_direct::sbt_object_clear;
     fn sbt_object_acquire(button: usize) = ee_screenscpp_sbt_object_acquire;
@@ -1151,7 +1151,7 @@ shims! {
     fn sbt_pressed_bitmap(button: usize, manager: usize, table: usize) -> usize = ee_screenscpp_sbt_pressed_bitmap;
     fn sbt_set_pressed_bitmap(button: usize, bitmap: usize) = ee_screenscpp_sbt_set_pressed_bitmap;
     fn sbt_set_normal_bitmap(button: usize, bitmap: usize) = ee_screenscpp_sbt_set_normal_bitmap;
-    fn sbt_set_f13x(button: usize, value: f32) = ee_screenscpp_sbt_set_f13x;
+    fn sbt_set_f13x(button: usize, value: f32) = uit_direct::sbt_set_f13x;
     fn sbt_icon_new(button: usize) = ee_screenscpp_sbt_icon_new;
     fn sbt_left(button: usize) -> f32 = ee_screenscpp_sbt_left;
     fn sbt_top(button: usize) -> f32 = ee_screenscpp_sbt_top;
@@ -1173,7 +1173,7 @@ shims! {
     fn mg_button(group: usize, control: u32) -> usize = ee_screenscpp_mg_button;
     fn mg_control(group: usize, control: u32) -> usize = ee_screenscpp_mg_control;
     fn mg_cancel_hidden(group: usize) -> bool = ee_screenscpp_mg_cancel_hidden;
-    fn mg_mode(group: usize) -> i64 = ee_screenscpp_mg_mode;
+    fn mg_mode(group: usize) -> i64 = uit_direct::mg_mode;
     fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
     fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
     fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
@@ -1242,13 +1242,13 @@ shims! {
     fn mm_rect_top(rect: usize) -> f32 = ee_screenscpp_mm_rect_top;
     fn mm_action_new(map: usize) = ee_screenscpp_mm_action_new;
     fn mm_set_origin(map: usize, x: f32, y: f32) = ee_screenscpp_mm_set_origin;
-    fn mm_set_lines(map: usize, draw: bool) = ee_screenscpp_mm_set_lines;
+    fn mm_set_lines(map: usize, draw: bool) = uit_direct::mm_set_lines;
     fn mm_line_drawn(map: usize, line: u32) -> bool = ee_screenscpp_mm_line_drawn;
     fn mm_set_show_flare(map: usize, show: bool) = uit_direct::mm_set_show_flare;
     fn mm_set_flare_blink(map: usize, blink: bool) = uit_direct::mm_set_flare_blink;
     fn mm_show_flare(map: usize) -> bool = uit_direct::mm_show_flare;
     fn mm_flare_blink(map: usize) -> bool = uit_direct::mm_flare_blink;
-    fn mm_action(map: usize) -> usize = ee_screenscpp_mm_action;
+    fn mm_action(map: usize) -> usize = uit_direct::mm_action;
     fn mm_action_dereference(map: usize) = ee_screenscpp_mm_action_dereference;
     fn mm_origin_x(map: usize) -> f32 = ee_screenscpp_mm_origin_x;
     fn mm_origin_y(map: usize) -> f32 = ee_screenscpp_mm_origin_y;
@@ -1982,7 +1982,7 @@ shims! {
     fn mf_wall_terminate(rec: usize) = ee_screenscpp_mf_wall_terminate;
     fn mf_gate_terminate(rec: usize) = ee_screenscpp_mf_gate_terminate;
     fn mf_node_load(rec: usize, technology: i64) = ee_screenscpp_mf_node_load;
-    fn mf_has_node(rec: usize) -> bool = ee_screenscpp_mf_has_node;
+    fn mf_has_node(rec: usize) -> bool = uit_direct::mf_has_node;
     fn mf_node_class_exists(rec: usize) -> bool = ee_screenscpp_mf_node_class_exists;
     fn mf_can_produce(rec: usize, technology: i64) -> i64 = ee_screenscpp_mf_can_produce;
     fn mf_play_sound(sound: i64) = ee_screenscpp_mf_play_sound;
@@ -1990,7 +1990,7 @@ shims! {
     fn mf_selected_count() -> i64 = ee_screenscpp_mf_selected_count;
     fn mf_node_calamity(rec: usize) -> i64 = uit_direct::mf_node_calamity;
     fn mf_calamity_load(rec: usize, calamity: i64) = ee_screenscpp_mf_calamity_load;
-    fn mf_has_calamity(rec: usize) -> bool = ee_screenscpp_mf_has_calamity;
+    fn mf_has_calamity(rec: usize) -> bool = uit_direct::mf_has_calamity;
     fn mf_calamity_cast(rec: usize) = ee_screenscpp_mf_calamity_cast;
     fn mf_user_paused() -> bool = uit_direct::mf_user_paused;
     fn mf_master_volume() = ee_screenscpp_mf_master_volume;
@@ -2000,11 +2000,11 @@ shims! {
     fn mf_text_epoch_title(rec: usize) = ee_screenscpp_mf_text_epoch_title;
     fn mf_unit_info_background(rec: usize) = ee_screenscpp_mf_unit_info_background;
     fn mf_media_old_load(rec: usize) = ee_screenscpp_mf_media_old_load;
-    fn mf_has_media_old(rec: usize) -> bool = ee_screenscpp_mf_has_media_old;
+    fn mf_has_media_old(rec: usize) -> bool = uit_direct::mf_has_media_old;
     fn mf_player_media_id() -> i64 = ee_screenscpp_mf_player_media_id;
     fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;
     fn mf_media_get(rec: usize, media: i64) = ee_screenscpp_mf_media_get;
-    fn mf_has_media(rec: usize) -> bool = ee_screenscpp_mf_has_media;
+    fn mf_has_media(rec: usize) -> bool = uit_direct::mf_has_media;
     fn mf_bg_texture(rec: usize, background: i64, texture: i64) = ee_screenscpp_mf_bg_texture;
     fn md_captured(rec: usize) -> bool = ee_screenscpp_md_captured;
     fn md_point_reset() = ee_screenscpp_md_point_reset;
@@ -2016,10 +2016,10 @@ shims! {
     fn md_tile_seen(rec: usize) -> bool = ee_screenscpp_md_tile_seen;
     fn md_pick(rec: usize, x: f32, y: f32) -> bool = ee_screenscpp_md_pick;
     fn md_can_be_attacked(rec: usize) -> bool = ee_screenscpp_md_can_be_attacked;
-    fn md_has_picked(rec: usize) -> bool = ee_screenscpp_md_has_picked;
+    fn md_has_picked(rec: usize) -> bool = uit_direct::md_has_picked;
     fn md_in_wonder_set(rec: usize) -> bool = ee_screenscpp_md_in_wonder_set;
     fn md_damage(a: i64, b: i64) -> f32 = ee_screenscpp_md_damage;
-    fn md_is_caster(rec: usize) -> bool = ee_screenscpp_md_is_caster;
+    fn md_is_caster(rec: usize) -> bool = uit_direct::md_is_caster;
     fn md_in_range_set(value: bool) = ee_screenscpp_md_in_range_set;
     fn md_can_convert(rec: usize, unit: i64) -> bool = ee_screenscpp_md_can_convert;
     fn md_in_range() -> bool = ee_screenscpp_md_in_range;
@@ -2264,7 +2264,7 @@ shims! {
     fn cur_mouse_over(ctx: usize) -> usize = ee_screenscpp_cur_mouse_over;
     fn cur_command_units(ctx: usize) -> usize = ee_screenscpp_cur_command_units;
     fn cur_pick(ctx: usize, flags: u32) = ee_screenscpp_cur_pick;
-    fn cur_has_target(ctx: usize) -> bool = ee_screenscpp_cur_has_target;
+    fn cur_has_target(ctx: usize) -> bool = uit_direct::cur_has_target;
     fn cur_t_on_tile(ctx: usize) -> bool = uit_direct::cur_t_on_tile;
     fn cur_t_disabled(ctx: usize) -> bool = uit_direct::cur_t_disabled;
     fn cur_t_protected(ctx: usize) -> bool = ee_screenscpp_cur_t_protected;
@@ -2619,7 +2619,7 @@ shims! {
     fn cu_transform_yaw(yaw: f32) = ee_screenscpp_cu_transform_yaw;
     fn cu_transform_position(x: f32, y: f32, z: f32) = ee_screenscpp_cu_transform_position;
     fn cu_model_frame(ctl: usize) = ee_screenscpp_cu_model_frame;
-    fn cu_camera_zoom() -> f32 = ee_screenscpp_cu_camera_zoom;
+    fn cu_camera_zoom() -> f32 = uit_direct::cu_camera_zoom;
     fn cu_model_scale(ctl: usize, v: f32) = ee_screenscpp_cu_model_scale;
     fn cu_model_transform(ctl: usize) = ee_screenscpp_cu_model_transform;
     fn cu_model_prepare(ctl: usize) = ee_screenscpp_cu_model_prepare;
@@ -3010,7 +3010,7 @@ shims! {
     fn sf_chat_line_new(table: usize, form: usize, opacity_bits: i64) -> usize = ee_screenscpp_sf_chat_line_new;
     // the HUD classes' bodies (hud_bodies.rs, UI lane round 12)
     fn mfb_group_main(form: usize) = ee_screenscpp_mfb_group_main;
-    fn mfb_unit_info(form: usize) -> usize = ee_screenscpp_mfb_unit_info;
+    fn mfb_unit_info(form: usize) -> usize = uit_direct::mfb_unit_info;
     fn mfb_background_visible(background: usize) -> bool = ee_screenscpp_mfb_background_visible;
     fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = ee_screenscpp_mfb_background_contains;
     fn mfb_view_contains(x: f32, y: f32) -> bool = ee_screenscpp_mfb_view_contains;
@@ -3038,7 +3038,7 @@ shims! {
     fn upb_base_button_down(button: usize) = ee_screenscpp_upb_base_button_down;
     fn upb_update_help(button: usize) = uit_direct::upb_update_help;
     fn upb_base_copy_data(button: usize) -> i64 = ee_screenscpp_upb_base_copy_data;
-    fn upb_cost_label(button: usize) -> usize = ee_screenscpp_upb_cost_label;
+    fn upb_cost_label(button: usize) -> usize = uit_direct::upb_cost_label;
     fn upb_label_dirty_rect(button: usize, label: usize) = ee_screenscpp_upb_label_dirty_rect;
     fn upb_label_copy_data(label: usize) -> i64 = ee_screenscpp_upb_label_copy_data;
     fn upb_base_draw_text(button: usize) -> i64 = ee_screenscpp_upb_base_draw_text;
