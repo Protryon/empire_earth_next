@@ -39,6 +39,53 @@ pub enum EeWonRootScreenField {
     RoomSpecFlags,
 }
 
+/// The screen's scalar members as the C++ class holds them (R6 WON lobby and network round 41: RootScreen's
+/// record, `mFields`), read and written here in the game (`ee_won_rootscreen_game_call`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonRootScreenFields {
+    pub is_lan: bool,
+    pub hide_lower_controls: bool,
+    pub is_swat: bool,
+    pub last_join_tab: i32,
+    /// not set by the constructor (the original's left it uninitialized; the C++ record starts zeroed)
+    pub game_tab: i32,
+    pub direct_connect_tab: i32,
+    pub lan_tab: i32,
+    pub lobby_tab: i32,
+    pub room_spec_flags: i32,
+}
+
+impl EeWonRootScreenFields {
+    /// `FieldGet` (`set`: `FieldSet` with `v` first): the member's value.
+    fn field(&mut self, f: u32, set: Option<isize>) -> isize {
+        let b = |m: &mut bool| {
+            if let Some(v) = set {
+                *m = v != 0;
+            }
+            *m as isize
+        };
+        let i = |m: &mut i32| {
+            if let Some(v) = set {
+                *m = v as i32;
+            }
+            *m as isize
+        };
+        match f {
+            0 => b(&mut self.is_lan),
+            1 => b(&mut self.hide_lower_controls),
+            2 => b(&mut self.is_swat),
+            3 => i(&mut self.last_join_tab),
+            4 => i(&mut self.game_tab),
+            5 => i(&mut self.direct_connect_tab),
+            6 => i(&mut self.lan_tab),
+            7 => i(&mut self.lobby_tab),
+            8 => i(&mut self.room_spec_flags),
+            _ => 0,
+        }
+    }
+}
+
 /// The lower bar's held controls (`Part*` ops).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -455,6 +502,31 @@ pub unsafe extern "C" fn ee_won_rootscreen_call(
         // SAFETY: the contract
         Some(f) => unsafe { f(screen, op, a, b, c) },
         None => 0,
+    };
+    Screen { host: &out }.call(call, a, b)
+}
+
+/// As `ee_won_rootscreen_call`, the game's (RootScreen's methods): the scalar members are the record `fields`
+/// (the drivers' hosts still see `FieldGet` / `FieldSet`).
+///
+/// # Safety
+/// As `ee_won_rootscreen_call`; `fields` is the screen's record.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_rootscreen_game_call(
+    screen: *mut c_void,
+    fields: *mut EeWonRootScreenFields,
+    host: EeWonRootScreenHostFn,
+    call: EeWonRootScreenCall,
+    a: isize,
+    b: isize,
+) -> isize {
+    let out = |op: Op, a: isize, b: isize, c: isize| match op {
+        // SAFETY: the screen's record, borrowed for this statement only (a host op may re-enter)
+        Op::FieldGet => unsafe { &mut *fields }.field(a as u32, None),
+        // SAFETY: as above
+        Op::FieldSet => unsafe { &mut *fields }.field(a as u32, Some(b)),
+        // SAFETY: the contract
+        _ => host.map_or(0, |f| unsafe { f(screen, op, a, b, c) }),
     };
     Screen { host: &out }.call(call, a, b)
 }
