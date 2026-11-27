@@ -31,6 +31,7 @@ GitHub.cli`, then `gh auth login`): `fetch_data.py` downloads the releases with 
 ```
 git clone https://github.com/Protryon/empire_earth_next && cd empire_earth_next
 python -I tools/fetch_wgpu.py               # the graphics library, into toolchain/
+python -I tools/fetch_posix.py fonts        # the built-in fonts (Liberation), into toolchain/
 python -I build.py -j 10                    # -> build\clang\exe\EE-AOC.exe (about 2 minutes)
 python -I tools/fetch_data.py               # the media releases into data\ (--without textures-4x: skip the 1.3 GB)
 set EE_DATA_ROOT=%CD%\build\data-root       # cmd; PowerShell: $env:EE_DATA_ROOT = "$PWD\build\data-root"
@@ -103,6 +104,10 @@ Requirements (Windows 10/11):
   Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add
   Microsoft.VisualStudio.Component.Windows11SDK.22621"`
 - Python 3.12 (standard library only) and 7-Zip (`winget install 7zip.7zip`)
+- CMake and Ninja (`winget install Kitware.CMake Ninja-build.Ninja`): `build.py` builds SDL3, the static window
+  layer, from its pinned sources (`tools/xbuild.py sdl3`) the first time it is missing
+- the built-in fonts (Liberation Sans/Serif/Mono 2.1.5, SIL OFL; a sha256-pinned download into `toolchain/fonts`,
+  which PlatFontData.c embeds): `python -I tools/fetch_posix.py fonts`
 - Rust, through rustup (`winget install Rustlang.Rustup`): `rust/rust-toolchain.toml` pins the version and rustup
   installs it on the first build. `build.py` builds the Rust library (`ee_game`, with GX and wgpu inside; about 3
   minutes the first time, `python -I tools/rust_build.py gate` runs its tests).
