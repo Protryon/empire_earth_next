@@ -563,6 +563,65 @@ pub unsafe extern "C" fn ee_screens_sebr_group_highlight(
     brush_group_highlight(unsafe { &mut *group }, x, y, centered);
 }
 
+/// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's
+/// game options, player i0's shared line of sight, its computer player's flags (set to i3 != 0, `SetActive` aside)
+/// and citizen percentage (f0); None for the C++'s.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+    use crate::gamecpp::records::{cp_fields, pl_saved, world_computer, world_options};
+    use crate::screens::editor_players::*;
+    use crate::screens::editor_sepl::*;
+    const OPT_LIMIT: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT as u32;
+    const OPT_WONDERS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_WONDERS as u32;
+    const OPT_VICTORY: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY as u32;
+    const OPT_TEAMS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_TEAMS as u32;
+    const OPT_CHEATS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS as u32;
+    const AI_GET_LAST: u32 = EE_SCREENS_SEPX_AI_GET + 7;
+    const AI_SET_FIRST: u32 = EE_SCREENS_SEPX_AI_SET + 1;
+    const AI_SET_LAST: u32 = EE_SCREENS_SEPX_AI_SET + 7;
+    // SAFETY: (every read and store) the world's live options, player i0 and its computer player, as the C++
+    // statements read them
+    unsafe {
+        let o = || &*world_options();
+        let flag = |k: u32| -> &mut bool {
+            let c = &mut *cp_fields(world_computer(i[0] as usize));
+            match k {
+                0 => &mut c.mActive,
+                1 => &mut c.mIsCheating,
+                2 => &mut c.mCanAttack,
+                3 => &mut c.mCanDefend,
+                4 => &mut c.mCanBuild,
+                5 => &mut c.mCanExplore,
+                6 => &mut c.mIgnoreOthers,
+                _ => &mut c.mCanGather,
+            }
+        };
+        Some(match op {
+            OPT_LIMIT => o().mUnitLimit as i32,
+            OPT_WONDERS => o().mWondersForVictory as i32,
+            OPT_VICTORY => o().mVictory as i32,
+            OPT_TEAMS => o().mLockTeams as i32,
+            OPT_CHEATS => o().mCheatCodes as i32,
+            EE_SCREENS_SEPX_LOS => {
+                let t = ee_sim::world::view::WorldRead::begin();
+                let pl = ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(i[0] as usize));
+                (*pl_saved(pl.map_or(0, |pl| pl.handle() as usize))).mSharedLOS as i32
+            }
+            EE_SCREENS_SEPX_CITIZENS => {
+                f[0] = (*cp_fields(world_computer(i[0] as usize))).mCitizenPercentage;
+                0
+            }
+            EE_SCREENS_SEPX_AI_GET..=AI_GET_LAST => *flag(op - EE_SCREENS_SEPX_AI_GET) as i32,
+            AI_SET_FIRST..=AI_SET_LAST => {
+                let v = flag(op - EE_SCREENS_SEPX_AI_SET);
+                *v = i[3] != 0;
+                *v as i32
+            }
+            _ => return None,
+        })
+    }
+}
+
 /// One of the C++'s statements (`ee_screenscpp_sepx`), or the toolkit's (`_R_`).
 #[cfg(not(test))]
 fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -575,6 +634,9 @@ fn sepx_statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) ->
         }
     }
     if let Some(r) = direct(op, p, i) {
+        return r;
+    }
+    if let Some(r) = record(op, i, f) {
         return r;
     }
     let p = p.map(|v| v as *mut core::ffi::c_void);
