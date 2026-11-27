@@ -165,7 +165,7 @@ pub extern "C" fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_v
         (*f).mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
         (*f).mZoom = super::camera_io::zoom();
         (*f).mGameSpeed = hd(O::PwWorldGameSpeed, w, &[], &[]);
-        (*f).mPopulationLimit = *(hp(O::PwWorldPopulationLimit, w, &[]) as *const c_long) as c_ulong;
+        (*f).mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as c_ulong;
         (*f).mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
         (*f).mC36 = 0;
     }

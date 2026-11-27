@@ -117,8 +117,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::CxAnimation: return CX->GetAnimation();
     case O::ScriptDirectory: EERMText(a[0], gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\");
         break;
-    case O::SetUsingCarbon: gWorld.mUsingCarbon = a[0] != 0;
-        break;
     case O::DebugOut: ESDebugOut("%s", (const char*)a[0]);
         break;
     case O::FindNew: return P64(new EERMFind);

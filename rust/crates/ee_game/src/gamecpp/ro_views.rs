@@ -464,9 +464,9 @@ fn mesh_is_space(mesh: *const EeGeTerrainMesh) -> bool {
 pub extern "C" fn ee_gamecpp_sn_take() {
     // SAFETY: the world's camera (a GETransformation), read under the world's lock
     let camera = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
-    let yaw = hd(O::EcWorldCameraYaw, 0, &[], &[]);
+    let yaw = super::records::g_rts().mCameraYaw;
     let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
-    let cinematic = h(O::RrCinematic, 0, &[]) != 0;
+    let cinematic = super::records::g_fields().mInCinematic;
     let map = super::map::world_map();
     let mesh = if map != 0 { mesh_of(map) } else { std::ptr::null() };
     let mut s = snapshot();

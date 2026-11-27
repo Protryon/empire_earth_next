@@ -292,7 +292,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             }
         }
         EE_APP_CAMERA_OP_FOLLOW_RATE => {
-            io.flag = complex != 0 && !on(O::RrCinematic);
+            io.flag = complex != 0 && !super::records::g_fields().mInCinematic;
             if io.flag {
                 io.x = hd(O::EcVelocity, complex, &[], &[]) * hd(O::FwWorldSpeed, 0, &[], &[]);
             }
@@ -313,15 +313,15 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             io.id = switches(
                 crate::gamecpp::globals::get!(gFreeCamera),
                 on(O::EcFarRearClipping),
-                on(O::RrCinematic),
+                super::records::g_fields().mInCinematic,
                 on(O::RoOrthographic),
-                on(O::EcHasMap),
+                !super::records::g_rts().mMap.is_null(),
             );
         }
         EE_APP_CAMERA_OP_WORLD_TRANSFORMATION => {
             h(O::EcWorldTransformation, 0, &[ptr(&mut io.t)]);
         }
-        EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = hd(O::EcWorldCameraYaw, 0, &[], &[]),
+        EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
         EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_VALID_POINT => io.flag = hf(O::EcValidPoint, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_MESH_Z => io.z = hd(O::MeshZ, 0, &[], &[io.x, io.y]),

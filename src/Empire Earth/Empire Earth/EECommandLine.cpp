@@ -92,13 +92,9 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::EntryServerStartThreads: SERVER->StartThreads();
         break;
-    case O::EntryServerNoLoadResponses: SERVER->mNumLoadResponses = 0;
-        break;
     case O::EntrySetGameStateLoadType: gGameStateLoadType = (long)a[0];
         break;
     case O::EntryServerStopPing: SERVER->StopPing();
-        break;
-    case O::EntryServerLoadState: SERVER->mLoadState = (long)a[0];
         break;
     // "update_saved_games" (gamecpp saved_games.rs)
     case O::UsgSetDirectory: SPEC->SetDirectory(gStartupDirectory + (const char*)a[0]);

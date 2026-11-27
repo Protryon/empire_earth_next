@@ -38,7 +38,6 @@ pub enum EePreloadCpp {
     DeleteOptions,
     NewError,
     DeleteError,
-    SetLoadingSavedGame,
     GameStateCreate,
     GameStateReset,
     ReleaseScene,
@@ -49,7 +48,6 @@ pub enum EePreloadCpp {
     IsMultiplayer,
     IsClient,
     ProcessLocalInput,
-    SetHasLoaded,
     DisplayError,
     // ---- the constructor and destructor (round 12)
     /// `TSScheduler::CreateEvent(<a0: 0 mThreadCreated, 1 mThreadDone, 2 mMessageQueueDone>) == keseOK`
@@ -205,7 +203,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        h(O::SetLoadingSavedGame, 0, &[1]);
+        crate::gamecpp::records::g_fields().mLoadingSavedGame = true;
     }
     let created = h(O::GameStateCreate, 0, &[options, error]) != 0;
     if created {
@@ -226,7 +224,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     }
     h0(O::GameStateReset);
     if saved {
-        h(O::SetLoadingSavedGame, 0, &[0]);
+        crate::gamecpp::records::g_fields().mLoadingSavedGame = false;
     }
     if created {
         if h0(O::IsMultiplayer) == 0 {
@@ -250,7 +248,8 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         );
         h(O::ProcessLocalInput, response as P, &[]);
         if h0(O::IsClient) != 0 {
-            h0(O::SetHasLoaded);
+            crate::gamecpp::session_objs::client_tail(crate::gamecpp::globals::get!(gCommunications) as usize).mHasLoaded =
+                true;
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();

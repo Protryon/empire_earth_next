@@ -280,7 +280,6 @@ enum class EeRmapCpp : uint32_t {
   CxAnimation,
   /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
   ScriptDirectory,
-  SetUsingCarbon,
   /// `ESDebugOut("%s", a0)`
   DebugOut,
   FindNew,

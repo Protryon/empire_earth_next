@@ -72,8 +72,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::NewError: return P64(new UWideString());
     case O::DeleteError: delete (UWideString*)p;
         break;
-    case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
-        break;
     case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
     case O::GameStateReset: gGameState.Reset();
         break;
@@ -90,8 +88,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::IsMultiplayer: return gCommunications->GetIsMultiplayerSession();
     case O::IsClient: return gCommunications->IsClient();
     case O::ProcessLocalInput: gCommunications->ProcessLocalUserInput((NEMessage*)p, kSlotNone);
-        break;
-    case O::SetHasLoaded: (static_cast<EEClient*>(gCommunications))->mHasLoaded = true;
         break;
     case O::DisplayError: gUIManager->DisplayMessage(*(UWideString*)p, true, NULL, EEDataPreLoading::LoadGameErrorDone, true);
         break;

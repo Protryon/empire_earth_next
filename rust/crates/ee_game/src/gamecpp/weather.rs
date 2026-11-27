@@ -482,7 +482,7 @@ pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
 // ---- the environment manager (p: an EEEnvironmentManager*)
 
 /// The manager's numbers (`EeEnvironmentFields`, ee_sim records.rs: its cast).
-fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
+pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     // SAFETY: the live manager's record, used before the next C++ call
     unsafe { &mut *rec(O::DeFields, m) }
 }

@@ -810,7 +810,7 @@ fn start_state(r: &mut Record, k: P) {
         r.u32(cs::ee_contagion_manager_count(m) as u32);
         r.i32(cs::ee_contagion_manager_next_id(m) as i32);
     }
-    let effects = h(O::EffectManagerPresent, 0, &[]) != 0;
+    let effects = !super::records::g_fields().mEffectManager.is_null();
     r.u32(if effects { h(O::EffCount, 0, &[]) as u32 } else { 0 });
     r.u32(if effects { h(O::EffDestroyedCount, 0, &[]) as u32 } else { 0 });
 }

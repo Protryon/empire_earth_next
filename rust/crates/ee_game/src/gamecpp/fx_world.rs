@@ -145,7 +145,7 @@ extern "C" fn unit_damaged(u: u64) {
     h(O::FwUnitDamaged, u as P, &[]);
 }
 extern "C" fn loading_saved_game() -> bool {
-    h(O::FwLoadingSaved, 0, &[]) != 0
+    super::records::g_fields().mLoadingSavedGame
 }
 extern "C" fn regions() -> *mut EeGfxEffectRegions {
     let map = super::map::world_map();

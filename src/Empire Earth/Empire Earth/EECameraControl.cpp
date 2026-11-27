@@ -103,7 +103,6 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::EcIsSeen: return EEIsSeen((EEUnit*)p);
     case O::EcFarRearClipping: return gFarRearClipping;
-    case O::EcHasMap: return gWorld.mMap != NULL;
     case O::EcWorldTransformation: *(GETransformation*)a[0] = gWorld.mTransformation;
         break;
     case O::EcValidTile: return gWorld.GetMap()->mTerrainMesh.GetIsValidTile(UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]));
@@ -136,7 +135,6 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
     case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
     case O::EcVelocity: return CX->GetVelocity();
-    case O::EcWorldCameraYaw: return gWorld.mCameraYaw;
     case O::EcViewportHalfHeight: return gViewport.GetHalfHeight();
     case O::EcViewportCameraX: return gViewport.GetCamera().GetX();
     case O::EcViewportCameraY: return gViewport.GetCamera().GetY();

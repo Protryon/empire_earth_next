@@ -6,10 +6,13 @@ use core::ffi::{c_long, c_ulong, c_void};
 use ee_sim::world::view::{UnitView, WorldRead};
 
 use crate::app::game_options::EeAppOptionsFields;
-use crate::gamecpp::records::{cx_fields, ghost_fields, pl_rts, uc_fields, un_fields, un_rts};
+use crate::gamecpp::records::{cx_fields, g_fields, ghost_fields, pl_rts, uc_fields, un_fields, un_rts};
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
-use crate::screens::editor_whole::{EE_SCREENS_SEW_OP_IN_EDITOR, EE_SCREENS_SEW_OP_MAP_SIZE};
+use crate::screens::editor_whole::{
+    EE_SCREENS_SEW_OP_IN_EDITOR, EE_SCREENS_SEW_OP_MAP_SIZE, EE_SCREENS_SEW_OP_MAX_PLAYERS,
+    EE_SCREENS_SEW_OP_SET_MAX_PLAYERS,
+};
 
 /// cbindgen:ignore
 mod sys {
@@ -48,6 +51,8 @@ pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, 
 unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const IN_EDITOR: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_IN_EDITOR;
     const MAP_SIZE: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAP_SIZE;
+    const MAX_PLAYERS: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAX_PLAYERS;
+    const SET_MAX_PLAYERS: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_SET_MAX_PLAYERS;
     const IS_SELECTED: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_IS_SELECTED;
     const NEXT_PART: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEXT_PART;
     const CONTAINER: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER;
@@ -59,6 +64,11 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
         Some(match op {
             IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
+            MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,
+            SET_MAX_PLAYERS => {
+                g_fields().mMaxPlayers = i0() as c_long;
+                0
+            }
             IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => (*un_rts(p)).mIsEditorSelected as isize,
             NEXT_PART | EE_SCREENS_SEAX_COMPLEX_NEXT => (*cx_fields(p)).mNextPart as isize,
             CONTAINER => (*cx_fields(p)).mContainer as isize,

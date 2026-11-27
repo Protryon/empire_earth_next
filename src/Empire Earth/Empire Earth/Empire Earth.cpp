@@ -743,8 +743,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::GameStateClear: gGameState.Clear();
         break;
-    case O::SetGameScreenActive: gWorld.mGameScreenActive = a[0] != 0;
-        break;
     case O::IsMouseResume: gISMouse->Resume();
         break;
     case O::IsMouseSuspend: gISMouse->Suspend();

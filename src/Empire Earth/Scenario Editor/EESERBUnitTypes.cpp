@@ -108,7 +108,6 @@ extern "C" int32_t ee_screenscpp_sepl(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPL_OP_RADIO_CHECK: static_cast<UIRadioButton*>(SeplControl(p))->Check(); return 0;
     case EE_SCREENS_SEPL_OP_DIPLOMACY: return (int32_t)EEUIShell::Op(SeplControl(p), EE_SCREENS_SKOP_DIPLOMACY_STATE);
     case EE_SCREENS_SEPL_OP_SET_DIPLOMACY: EEUIShell::Op(SeplControl(p), EE_SCREENS_SKOP_DIPLOMACY_SET, i[0]); return 0;
-    case EE_SCREENS_SEPL_OP_MAX_PLAYERS: return (int32_t)gWorld.mMaxPlayers;
     case EE_SCREENS_SEPL_OP_NAME_TO_EDIT: static_cast<UIEditBox*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
     case EE_SCREENS_SEPL_OP_NAME_FROM_EDIT: gWorld.mPlayers[i[0]]->mName = UWideString(static_cast<UIEditBox*>(SeplControl(p))->GetText(0)); return 0;
     case EE_SCREENS_SEPL_OP_NAME_TO_LABEL: static_cast<UITextLabel*>(SeplControl(p))->SetText(gWorld.mPlayers[i[0]]->mName); return 0;
@@ -152,21 +151,8 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
 {
     UIControl* c = static_cast<UIControl*>(p[0]);
     switch (inOp) {
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_POPULATION: return (int32_t)gWorld.mPopulationLimit;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_WONDERS: return (int32_t)gWorld.mNumberOfWondersToWin;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_VICTORY: return gWorld.mVictoryEnabled;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_TEAMS: return gWorld.mTeamsLocked;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_CHEATS: return gWorld.mCheatsEnabled;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_IMPROVEMENTS: return gWorld.mUnitImprovementsAllowed;
-    case EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_CARBON: return gWorld.mUsingCarbon;
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION: gWorld.SetPopulationLimit(i[0]);
         return 0;
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_WONDERS: return (int32_t)(gWorld.mNumberOfWondersToWin = i[0]);
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_VICTORY: return gWorld.mVictoryEnabled = i[0] != 0;
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_TEAMS: return gWorld.mTeamsLocked = i[0] != 0;
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_CHEATS: return gWorld.mCheatsEnabled = i[0] != 0;
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_IMPROVEMENTS: return gWorld.mUnitImprovementsAllowed = i[0] != 0;
-    case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_CARBON: return gWorld.mUsingCarbon = i[0] != 0;
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT: return (int32_t)(gWorld.mGameOptions.mUnitLimit = i[0]);
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_WONDERS: return (int32_t)(gWorld.mGameOptions.mWondersForVictory = i[0]);
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY: return gWorld.mGameOptions.mVictory = i[0] != 0;

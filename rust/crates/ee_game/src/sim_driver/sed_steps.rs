@@ -138,7 +138,7 @@ pub fn two_longs(text: &str) -> Option<(c_long, c_long)> {
 pub fn unit_ref(word: &str) -> c_ulong {
     let Some(rest) = word.strip_prefix('@') else { return strtoul_0(word) as c_ulong };
     let Some((tx, ty)) = two_longs(rest) else { return 0xffff_ffff };
-    if gc::h(gc::O::EcHasMap, 0, &[]) == 0 {
+    if gc::records::g_rts().mMap.is_null() {
         return 0xffff_ffff;
     }
     let tile = h(O::MapTile, 0, &[tx as i64, ty as i64]) as usize;

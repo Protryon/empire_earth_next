@@ -646,7 +646,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     h(O::WorldClear, 0, &[]);
     h(O::GameStateClear, 0, &[]);
     h(O::PhysPostInit, 0, &[]);
-    h(O::SetGameScreenActive, 0, &[0]);
+    crate::gamecpp::records::g_fields().mGameScreenActive = false;
     h(O::WWriteUnlock, w, &[]);
 }
 

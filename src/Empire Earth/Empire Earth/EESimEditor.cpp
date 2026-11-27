@@ -293,14 +293,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::NodeUnitPlayer: return P64(UN->GetPlayer());
     case O::TerrainColorType: return EETerrainTable::Get((long)a[0])->mColorType;
     case O::ViewportRect: return P64(&gViewport.GetViewRectangle());
-    case O::WorldMaxPlayers: return gWorld.mMaxPlayers;
-    case O::WorldPopulationLimit: return gWorld.mPopulationLimit;
-    case O::WorldWondersToWin: return gWorld.mNumberOfWondersToWin;
-    case O::WorldVictoryEnabled: return gWorld.mVictoryEnabled;
-    case O::WorldTeamsLocked: return gWorld.mTeamsLocked;
-    case O::WorldCheatsEnabled: return gWorld.mCheatsEnabled;
-    case O::WorldImprovementsAllowed: return gWorld.mUnitImprovementsAllowed;
-    case O::WorldUsingCarbon: return gWorld.mUsingCarbon;
     case O::OptionsPlayerColor: return gWorld.mGameOptions.mPlayers[a[0]].mColor;
     case O::OptionsPlayerB36: return gWorld.mGameOptions.mPlayers[a[0]].mB36;
     case O::PlayerColor: return P64(&PL->mColor);

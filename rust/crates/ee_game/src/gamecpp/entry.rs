@@ -388,10 +388,10 @@ fn load_game(name: &[u8]) {
         h(O::EntryNotMultiplayer, 0, &[]);
         h(O::EntryNewServer, 0, &[]);
         h(O::EntryServerStartThreads, 0, &[]);
-        h(O::EntryServerNoLoadResponses, 0, &[]);
+        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mNumLoadResponses = 0;
         h(O::EntrySetGameStateLoadType, 0, &[2]);
         h(O::EntryServerStopPing, 0, &[]);
-        h(O::EntryServerLoadState, 0, &[1]);
+        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mLoadState = 1;
         super::records::ui_manager().mInScenarioEditor = false;
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);

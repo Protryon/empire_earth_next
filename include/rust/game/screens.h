@@ -2209,11 +2209,9 @@ constexpr static const uint32_t EE_SCREENS_SEE_OP_MAX_PLAYERS = 28;
 /// The form p's label i0 set to the number i1 (`SetText(unsigned long)`).
 constexpr static const uint32_t EE_SCREENS_SEE_OP_LABEL_NUMBER = 29;
 
-/// `ee_screenscpp_seex`'s statements for the host's last ops (round 6): whether the editor's form exists,
-/// `gWorld.mMaxPlayers` (with `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
+/// `ee_screenscpp_seex`'s statement for the host's last ops (round 6): whether the editor's form exists (with
+/// `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
 constexpr static const uint32_t EE_SCREENS_SEEX_HAS_EDITOR = 4000;
-
-constexpr static const uint32_t EE_SCREENS_SEEX_MAX_PLAYERS = 4001;
 
 /// The terrain tab of the group p told of its list q's change i0 (`EE_SCREENS_SETN_TYPE_CHANGE` or
 /// `EE_SCREENS_SETN_COLOR_CHANGE`; `ee_screens_setn_call`, Rust).

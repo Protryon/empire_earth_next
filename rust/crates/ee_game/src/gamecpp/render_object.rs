@@ -387,7 +387,7 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     let e = env();
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let wind = hd(O::RoEnvironmentWind, 0, &[], &[]);
+    let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
     let grid = std::ptr::addr_of_mut!(super::globals::gU4E9330);
     // SAFETY: gRenderEnvironment, gU4E9330 (no C++ call between the reads and the writes)
     let step = unsafe {

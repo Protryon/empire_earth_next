@@ -139,14 +139,6 @@ pub enum EeSimDriverSed {
     MapGetTile,
     TerrainColorType,
     ViewportRect,
-    WorldMaxPlayers,
-    WorldPopulationLimit,
-    WorldWondersToWin,
-    WorldVictoryEnabled,
-    WorldTeamsLocked,
-    WorldCheatsEnabled,
-    WorldImprovementsAllowed,
-    WorldUsingCarbon,
     OptionsPlayerColor,
     OptionsPlayerB36,
     PlayerName,
@@ -728,7 +720,7 @@ pub fn record(kind: i64, id: Option<c_ulong>) -> usize {
 
 /// The scenario manager.
 pub fn sm() -> usize {
-    gc::h(gc::O::PsWorldScenario, 0, &[]) as usize
+    gc::records::g_fields().mScenarioManager as usize
 }
 
 /// The scenario manager's name list `which` (GetNames).

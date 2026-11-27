@@ -80,7 +80,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     switch (inOp) {
     case O::RrBarDraw: return gRasterizer->Draw(sBars[a[0]], gScreenIndex);
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
-    case O::RuCollisionSpheres: return gWorld.mShowCollisionSpheres;
     case O::RuInterpolateFrames: return gInterpolateFrames;
     case O::RuModelDetail: return gModelDetail;
     case O::RuWindowWidth: return gGameWindow->GetWidth();
