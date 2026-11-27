@@ -304,6 +304,21 @@ pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mu
     tail(st).mEnvironmentManager = manager as usize;
 }
 
+/// Not in the original (PR #4): the campaign archive keeps its scenarios under
+/// `Scenarios\<prefix><name>`, and the map type is the file name the scenario intro form found; a scenario that is
+/// also extracted on disk loses that directory, so the archive's lookup by the bare map type misses. Retried with
+/// `Scenarios\` in front.
+fn find_archived_scenario(opt: P, file: &mut P) {
+    use crate::screens::hud_direct::{wide_assign, wide_bytes, CppWide};
+    let path = Owned::new(O::StrNew, O::StrFree);
+    // SAFETY: the options' map type and the new string are live UWideStrings
+    unsafe {
+        let map = wide_bytes(hp(O::OptMapType, opt, &[]) as *const CppWide);
+        wide_assign(path.0 as *mut CppWide, &[b"Scenarios\\".as_slice(), &map].concat());
+    }
+    h(O::DataPathFindFile, 0, &[pa(path.0), ptr(file)]);
+}
+
 /// The saved game, scenario or campaign scenario of the options loaded (`inOptions.mLoadType` 1, 2, 4).
 fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     crate::screens::ui_objects::ui_set_load_progress(0.1);
@@ -327,6 +342,9 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                     h(O::FileSpecDelete, *file, &[]);
                     *file = 0;
                     h(O::DataPathFindFile, 0, &[pa(hp(O::OptMapType, opt, &[])), ptr(file)]);
+                    if *file == 0 {
+                        find_archived_scenario(opt, file);
+                    }
                 } else {
                     couldnt_open(err, l.campaign_file.0);
                 }
