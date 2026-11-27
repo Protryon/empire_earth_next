@@ -137,13 +137,17 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "persistobj.rs", "lobby_op"),
                (RS / "ee_won_lobby" / "src" / "netops.rs", "lobby_op"),
                # the cases whose statements are Rust (R6 WONLobby round 29)
-               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "lobby_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "lobby_op"),
+               # LanLogic's peer authentication run (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "logicshell.rs", "lobby_op")], allowed={}),
     dict(enum="EeWonLogicOp", header="won_lobby/logics.h",
          hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "WONLobbyPrv.cpp"],
          # the cases whose statements are Rust (R6 WON round 32)
          rust=[(RS / "ee_won_lobby" / "src" / "netlogicops.rs", "logic_op"),
                # the one-call cases answered in Rust (R6 WON round 39)
                (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "prv_op"),
+               # the dir servers' failure note (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "game_only_op"),
                # the ping logic's completions, runs, receive and tracker (R6 WON lobby and network round 40)
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "logic_op")],
          # R6 WON round 40: a ping op's body answers these itself in the game (logics.rs run_hook, elapsed); the
@@ -160,7 +164,11 @@ CHECKS = [
     dict(enum="EeWonEeXferOp", header="won_lobby/eexfer.h",
          hosts=[LOBBY / "EELobbyGameHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "netops.rs", "xfer_op"),
-               (RS / "ee_won_lobby" / "src" / "eesplit.rs", "xfer_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "eesplit.rs", "xfer_op"),
+               # the send op a socket op of eexfer.rs's body (R6 WON lobby and network round 41)
+               (RS / "ee_won_lobby" / "src" / "eexfer.rs", "game_xfer_op")],
+         allowed={v: "R6 WON round 41: the send op's body waits and sends on its own socket op in the game "
+                     "(eexfer.rs SocketBody); the drivers' hosts otherwise" for v in ("WaitForWrite", "Send", "TimeLeft")}),
     dict(enum="EeWonEeGlueOp", header="won_lobby/eeglue.h",
          hosts=[LOBBY / "EELobbyGlueHost.cpp"],
          # the multi-statement cases composed in Rust over one-statement cases (R6 WON round 32)

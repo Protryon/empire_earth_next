@@ -16,15 +16,10 @@ static void HookCleanup(void* inOp) { static_cast<AsyncOp*>(inOp)->CleanupHook()
 static void HookCoreQueue(void* inOp) { WONAPICore::QueueOp(static_cast<AsyncOp*>(inOp)); }
 static void HookTimerAdd(void* inOp,uint32_t inTimeout) { WONAPICore::AddTimerOp(static_cast<AsyncOp*>(inOp),inTimeout); }
 static void HookTimerRemove(void* inOp) { WONAPICore::RemoveTimerOp(static_cast<AsyncOp*>(inOp)); }
-static void HookCompletionAddRef(void* inCompletion)
-{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->AddRef(); }
-static void HookCompletionRelease(void* inCompletion)
-{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Release(); }
 static void HookCompletionCall(void* inCompletion,void* inOp)
 { static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Complete(static_cast<AsyncOp*>(inOp)); }
-static void HookOpAddRef(void* inOp) { static_cast<AsyncOp*>(inOp)->AddRef(); }
-static void HookOpRelease(void* inOp) { static_cast<AsyncOp*>(inOp)->Release(); }
 static void HookOpKill(void* inOp) { static_cast<AsyncOp*>(inOp)->Kill(true); }
+// a completion's and an op's references too (each a RefCount at its own address: single inheritance)
 static void HookRefAdd(void* inObject) { static_cast<RefCount*>(inObject)->AddRef(); }
 static void HookRefRelease(void* inObject) { static_cast<RefCount*>(inObject)->Release(); }
 // a completion whose call is Rust's (ee_won opobj.rs EeWonCompletion): the tracker's and the op base's timers' and
@@ -45,8 +40,8 @@ static bool HookCallback(void* inOp,void* inChild,int32_t inParam)
     return static_cast<AsyncOp*>(inOp)->CallbackHook(static_cast<AsyncOp*>(inChild),inParam);
 }
 static const EeWonAsyncOpHooks kAsyncOpHooks={HookRun,HookCleanup,HookCoreQueue,HookTimerAdd,HookTimerRemove,
-                                             HookCompletionAddRef,HookCompletionRelease,HookCompletionCall,
-                                             HookOpAddRef,HookOpRelease,HookOpKill,HookRefAdd,HookRefRelease,
+                                             HookRefAdd,HookRefRelease,HookCompletionCall,
+                                             HookRefAdd,HookRefRelease,HookOpKill,HookRefAdd,HookRefRelease,
                                              HookNewCompletion,HookCallback};
 const EeWonAsyncOpHooks* AsyncOpHooks() { return &kAsyncOpHooks; }
 

@@ -25,9 +25,6 @@
 // ---- LobbyLogic.cpp: RustLogic, the shell (and the base: runs network ops, tracked so they can be killed)
 
 namespace WONAPI {
-// Defined in another unit; returns void
-void LobbyRunOp(AsyncOp* inOp, unsigned long inTimeout);
-
 void RustLogic::Kill()
 {
     this->mKilled = true;
@@ -35,21 +32,7 @@ void RustLogic::Kill()
     this->KillHook();
 }
 
-void RustLogic::RunTrackedOp(AsyncOp* inOp, ShellCompletion* inCompletion, unsigned long inTimeout)
-{
-    inOp->SetCompletion(inCompletion);
-    if (inCompletion != NULL)
-        inCompletion->mCheckTracker = true;
-    this->mTracker.AddOp(inOp, 0);
-    LobbyRunOp(inOp, inTimeout);
-}
-void RustLogic::RunOp(AsyncOp* inOp, CompletionBase<AsyncOpPtr>* inCompletion, unsigned long inTimeout)
-{
-    inOp->SetCompletion(inCompletion);
-    LobbyRunOp(inOp, inTimeout);
-}
-
-// The shell's completions and tracker for the Rust that runs the kinds' ops (logicshell.rs EeWonLogicShellCpp)
+// The shell's completions, tracker and slots for the Rust that runs the kinds' ops (logicshell.rs EeWonLogicShellCpp)
 static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32_t inCode, bool inTracked)
 {
     ShellCompletion* aCompletion = new ShellCompletion(static_cast<RustLogic*>(inLogic), inDone, inCode);
@@ -57,7 +40,8 @@ static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32
     return static_cast<RefCount*>(aCompletion);
 }
 static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.GetTrackerObject(); }
-static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker};
+static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
+static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot};
 [[maybe_unused]] static const bool sShellBound = (ee_won_logicshell_bind(&kShellCpp), true);
 
 // ---- RustLogic: the shell of the six logics that are Rust objects (logicshell.rs routes its calls)
@@ -471,7 +455,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     typedef EeWonDlgLogicOp Op;
     Component* aComp = reinterpret_cast<Component*>(a);
     Window* aWindow = reinterpret_cast<Window*>(a);
-    AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
     switch (inOp) {
     case Op::FindOkCancel: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), false);
     case Op::FindStatus: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), true);
@@ -479,11 +462,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     case Op::AddRefComponent: aComp->AddRef(); return 0;
     case Op::ReleaseWindow: aWindow->Release(); return 0;
     case Op::AddRefWindow: aWindow->AddRef(); return 0;
-    case Op::ReleaseOp: anOp->Release(); return 0;
-    case Op::AddRefOp: anOp->AddRef(); return 0;
-    case Op::OpKill: anOp->Kill(true); return 0;
-    case Op::OpForceFinishKilled: anOp->ForceFinish(WS_Killed); return 0;
-    case Op::OpGetStatus: return (intptr_t)anOp->GetStatus();
     case Op::EndDialog: GetLobbyWindow()->EndDialog(-1, NULL, aComp); return 0;
     case Op::LobbyRoot: return (intptr_t)static_cast<Component*>(GetLobbyRoot());
     case Op::RootWindow: return (intptr_t)LobbyGetRootWindow();
@@ -675,7 +653,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::YesNo: return LobbyDoYesNoDialog(aTitle, aDetails, true);
     // RunWaitOp is lobbyops.rs's over these and LanTimerAlloc (R6 WON round 36)
     case EeWonLobbyOp::RunOpWithStatusMode: LobbyRunOpWithStatus(static_cast<AsyncOp*>(static_cast<RefCount*>(inA)), aTitle, aDetails, (int)inD, 500); return 0;
-    case EeWonLobbyOp::OpIsKilled: return static_cast<AsyncOp*>(static_cast<RefCount*>(inA))->IsKilled();
     case EeWonLobbyOp::PlaySound: LobbyPlaySound(gLobbyResources[inC].mSound.get()); return 0; // a resource row
     case EeWonLobbyOp::FirewallTestDone: return LobbyIsFirewallTestDone();
     case EeWonLobbyOp::BehindFirewall: return LobbyIsBehindFirewall();

@@ -31,3 +31,13 @@ WONStatus SendTo(const void* inData, int inLength, const IPAddr& inAddress) // o
 WONStatus Recv(void* outData, int inLength, int* outReceived)
 { return ee_won_asyncsocket_recv(this->mSock, outData, inLength, outReceived); }
 void SetDestAddr(const IPAddr& inAddr) { ee_won_asyncsocket_set_dest_addr(this->mSock,inAddr.GetValue()); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+static int TimeLeft(DWORD theTotalTime, DWORD theStartTime)
+{ return static_cast<int>(ee_won_real_time_left(theStartTime, theTotalTime)); }
+// an up network adapter with an IPv4 address neither 0.0.0.0 nor loopback (the original asked wininet)
+static bool HasInternetConnection() { return ee_won_has_internet_connection(); }
+// a new socket of the same type (the virtual Duplicate) with the accepted handle (cppcore.rs n_accept)
+WONStatus Accept(SmartPtr<AsyncSocket>& outSocket) { return ee_won_asyncsocket_accept_to(static_cast<RefCount*>(this), AcceptSink, &outSocket); }
+static void AcceptSink(void* inPtr, void* inSocket) { *static_cast<SmartPtr<AsyncSocket>*>(inPtr) = static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket)); }
+// up to the time until writable or readable (no wait for 0 or a closed socket)
+void WaitForWrite(unsigned long inWaitTime) { ee_won_asyncsocket_wait(this->mSock, PLAT_SOCKET_WAIT_WRITE, static_cast<uint32_t>(inWaitTime)); }

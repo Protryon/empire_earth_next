@@ -735,6 +735,11 @@ impl Host {
             if let Some(r) = crate::netops::lobby_op(op, a, b, c, d) {
                 return r;
             }
+            if let Some(r) =
+                crate::logicshell::lobby_op(self.logic, op, a, b, &|op, a, b, c, d| self.op(op, a, b, c, d))
+            {
+                return r;
+            }
             if let Some(r) = crate::lobbyops::game_lobby_op(op, a, b, c, d, &|op, a, b, c, d| self.op(op, a, b, c, d)) {
                 return r;
             }

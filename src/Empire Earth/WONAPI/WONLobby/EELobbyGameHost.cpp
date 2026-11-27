@@ -5,7 +5,8 @@
 // whose read threw throws ReadBufferException again for the lobby's handler), the slot view's methods, and the host:
 // each op the original's statements on a buffer, a client, a player, the file transfer, the lobby or a global, with
 // no decision. A read op catches the ReadBufferException it threw and answers INTPTR_MIN. The saved game's transfer
-// (EELobbyFileTransfer.cpp: the transfer and its SendFileOp) is ee_won's eexfer.rs; its shells and host are here too.
+// (EELobbyFileTransfer.cpp: the transfer and its SendFileOp) is ee_won's eexfer.rs; its shell and host are here too
+// (SendFileOp is a socket op with eexfer.rs's body since R6 WON lobby and network round 41).
 #include <windows.h>
 #include "platform/PlatFile.h"
 #include <stdio.h>
@@ -23,27 +24,10 @@
 using namespace WONAPI;
 
 
-// ---- the saved game's transfer (ee_won eexfer.rs): the shells, a completion running a callback on the window
+// ---- the saved game's transfer (ee_won eexfer.rs): the shell, a completion running a callback on the window
 // thread (LobbyCompletion's), the host
 
 static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a, intptr_t b, intptr_t c);
-
-// the host's side of a saved game's transfer: sends the file over one client's socket (RTTI SendFileOp > SocketOp,
-// vtable 0x84c408)
-class SendFileOp : public SocketOp {
-public:
-    SendFileOp(const std::string& inPath)
-        : SocketOp(NULL), mRust(ee_won_eexfer_send_new(this, EELobbyTransferHost,
-                                                       reinterpret_cast<const uint8_t*>(inPath.data()), inPath.size()))
-    {
-        this->SetWaitForEvent(1, true);
-    }
-    virtual ~SendFileOp() { ee_won_eexfer_send_free(this->mRust); }
-    virtual void CleanupHook() { ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Cleanup); }
-    virtual WONStatus Start() { return ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Start); }
-    virtual WONStatus Continue() { return ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Continue); }
-    EeWonEeXferSend* mRust;
-};
 
 // LobbyCompletion<EELobbyFileTransfer>: the callback runs on the window thread, the transfer held
 class EELobbyTransferCompletion : public LobbyCompletionBase {
@@ -62,7 +46,6 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
 {
     typedef EeWonEeXferOp Op;
     EELobbyFileTransfer* aTransfer = static_cast<EELobbyFileTransfer*>(inObj);
-    SendFileOp* aSend = static_cast<SendFileOp*>(inObj);
     AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
     QueueSocket* aSocket = static_cast<QueueSocket*>(reinterpret_cast<AsyncSocket*>(a));
     switch (inOp) {
@@ -78,17 +61,12 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
     case Op::Open: return (intptr_t)PlatFOpen(reinterpret_cast<const char*>(a), "rb");
     case Op::Read: return (intptr_t)fread(reinterpret_cast<void*>(b), 1, (size_t)c, reinterpret_cast<FILE*>(a));
     case Op::Close: fclose(reinterpret_cast<FILE*>(a)); return 0;
-    case Op::WaitForWrite: aSend->GetSocket()->WaitForWrite(aSend->TimeLeft()); return 0;
-    case Op::Send:
-        return aSend->GetSocket()->Send(reinterpret_cast<const void*>(a), (unsigned long)b, reinterpret_cast<int*>(c));
-    case Op::TimeLeft: return (intptr_t)aSend->TimeLeft();
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (the sockets, the completions, the
     // receive op and the queued ops)
     case Op::NewQueueSocket: return (intptr_t) static_cast<AsyncSocket*>(new QueueSocket(0));
     case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
     case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
     case Op::SetCloseCompletion: aSocket->SetCloseCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
-    case Op::QueueSendFile: aSocket->QueueOp(new SendFileOp(std::string(reinterpret_cast<const char*>(b), (size_t)c)), -1); return 0;
     case Op::QueueCloseOp: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Close), -1); return 0;
     case Op::NewRecvBytes: return (intptr_t) static_cast<AsyncOp*>(new SocketOp(EeWonCoreSocketOp::RecvBytes));
     case Op::OpSetCompletion: anOp->SetCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
