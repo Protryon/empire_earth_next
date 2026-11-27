@@ -23,8 +23,8 @@ use ee_ui::obj::EeUiOp;
 use ee_audio::sound::managerobj::{
     ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload, EeSoundManager,
 };
-use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_base::math::types::Ge2DPoint;
+use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, ee_unit_sets_for_each, ee_unit_sets_get};
 use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeCxxAreaEffectTemplate};
 use ee_sim::tech::civ::ee_tech_civ_power_record;
