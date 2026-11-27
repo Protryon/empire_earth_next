@@ -344,7 +344,6 @@ extern "C" void* ee_scenariocpp_text_op(EeScenarioTextContext* inContext, uint32
     switch (inOp) {
     case EE_SCENARIO_TEXT_OP_GET: return (void*)(const char*)EESMText(inElement, inSlot);
     case EE_SCENARIO_TEXT_OP_SET: EESMText(inElement, inSlot) = inText; break;
-    case EE_SCENARIO_TEXT_OP_PLAYERS: return (void*)(uintptr_t)gWorld.mNumPlayers;
     case EE_SCENARIO_TEXT_OP_PLAYER_NAME: thePlayer = gWorld.GetPlayer(inValue); return thePlayer != NULL ? (void*)(const char*)thePlayer->mName : NULL;
     case EE_SCENARIO_TEXT_OP_SET_PLAYER_NAME: gWorld.GetPlayer(inValue)->mName = inText; break;
     case EE_SCENARIO_TEXT_OP_WRITE: return fprintf(theFile, "%s", inText) < 0 ? NULL : inContext;

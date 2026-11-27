@@ -104,7 +104,6 @@ pub enum EeRmapCpp {
     // ---- the game (p: unused)
     /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
     ScriptDirectory,
-    SetUsingCarbon,
     /// `ESDebugOut("%s", a0)`
     DebugOut,
     // ---- the script search (p: the EERMFind)
@@ -1062,7 +1061,12 @@ impl RandomMap {
             self.sc.terrain_band_offset =
                 self.random_integers.generate_int(0, self.sc.num_terrain_bands as u32 as i32) as u32 as c_ulong;
         }
-        h(O::SetUsingCarbon, 0, &[(self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS) as i64]);
+        let l = layout();
+        // SAFETY: gWorld's record (`mUsingCarbon = a[0] != 0`)
+        unsafe {
+            (*record::<crate::records::EeWorldFields>(l.world_address as usize, l.world_fields)).mUsingCarbon =
+                self.sc.map_characteristics as u32 & MAP_MARS == MAP_MARS
+        };
         let progress = |value: f32| {
             if let Some(f) = LOAD_PROGRESS.get() {
                 f(value);

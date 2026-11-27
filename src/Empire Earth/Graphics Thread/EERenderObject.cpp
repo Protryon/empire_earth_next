@@ -405,7 +405,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
     case O::RrPhysicalFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
-    case O::RrCinematic: return gWorld.mInCinematic;
     // round 11, lane A: EEOrbital::Init (gamecpp ro_misc.rs)
     case O::OvSetSpeed: ((EEOrbital*)p)->mSpeed = f[0];
         break;
@@ -421,7 +420,6 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::RoEnvironmentWind: return gWorld.mEnvironmentManager->mWind;
     case O::RoZoomLock: return gZoomLock;
     case O::RoSpaceTurretHeight: return gSpaceTurretHeight;
     case O::RoSpaceStationHeight: return gSpaceStationHeight;

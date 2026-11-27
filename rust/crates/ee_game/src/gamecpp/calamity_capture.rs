@@ -810,7 +810,7 @@ fn start_state(r: &mut Record, k: P) {
         r.u32(cs::ee_contagion_manager_count(m) as u32);
         r.i32(cs::ee_contagion_manager_next_id(m) as i32);
     }
-    let effects = h(O::EffectManagerPresent, 0, &[]) != 0;
+    let effects = !super::records::g_fields().mEffectManager.is_null();
     r.u32(if effects { h(O::EffCount, 0, &[]) as u32 } else { 0 });
     r.u32(if effects { h(O::EffDestroyedCount, 0, &[]) as u32 } else { 0 });
 }
@@ -989,6 +989,11 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     }
 }
 
+/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
+pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
+    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,9 +1006,4 @@ mod tests {
         r.f32(1.0);
         assert_eq!(r.0, [1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0x80, 0x3f]);
     }
-}
-
-/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
-pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
-    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
 }

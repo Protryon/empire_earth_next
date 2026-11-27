@@ -246,7 +246,7 @@ fn current() -> P {
 }
 
 fn world_player(i: i64) -> P {
-    hp(O::WorldPlayer, 0, &[i])
+    crate::gamecpp::records::g_player(i as usize)
 }
 
 fn sender(m: P) -> P {

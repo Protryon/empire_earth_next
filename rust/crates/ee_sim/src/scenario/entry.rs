@@ -562,13 +562,41 @@ mod game {
         unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
     }
 
-    /// A host read: the tech tree's are Rust's (tech_native.rs), the rest the C++'s.
+    /// A host read: the tech tree's are Rust's (tech_native.rs), the world's population limit its record's, the
+    /// rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a) {
             return v;
         }
+        if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
+            // SAFETY: the world the scenario runs in, read in place
+            let t = unsafe { crate::world::view::WorldRead::begin() };
+            if let Some(w) = crate::world::view::WorldView::global(&t) {
+                let v: c_long = crate::world_field!(w.rts(), mPlayerPopulationLimit);
+                return v as i64;
+            }
+        }
         // SAFETY: the host table's contract
         unsafe { sys::ee_scenariocpp_host_read(ctx, op, a, b, c, d) }
+    }
+
+    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the C++'s.
+    unsafe extern "C" fn text_op(
+        ctx: *mut c_void,
+        op: u32,
+        slot: u32,
+        value: c_long,
+        element: *mut c_void,
+        text: *const c_char,
+        text2: *const c_char,
+    ) -> *mut c_void {
+        if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
+            // SAFETY: the world the text is written from, read in place
+            let t = unsafe { crate::world::view::WorldRead::begin() };
+            return crate::world::view::WorldView::global(&t).map_or(0, |w| w.num_players()) as usize as *mut c_void;
+        }
+        // SAFETY: the text host's contract, passed through
+        unsafe { sys::ee_scenariocpp_text_op(ctx, op, slot, value, element, text, text2) }
     }
 
     /// The host table over the context `ctx` (it must outlive the calls).
@@ -1268,7 +1296,7 @@ mod game {
             let h = text::EeScenarioTextHost {
                 lists: l,
                 ctx: &mut ctx as *mut EeScenarioTextContext as *mut c_void,
-                op: sys::ee_scenariocpp_text_op,
+                op: text_op,
             };
             // SAFETY: as above
             unsafe {

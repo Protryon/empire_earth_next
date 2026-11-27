@@ -265,7 +265,6 @@ pub enum EeGameCpp {
     OffMapSetReason,
     // ---- the world, the map, the physics
     WorldAddr,
-    WorldPlayer,
     WorldCurrentPlayer,
     MapTile,
     TileUnits,
@@ -347,7 +346,6 @@ pub enum EeGameCpp {
     CampaignProgressNew,
     CampaignRestoreCivilization,
     CivBuilderFree,
-    ClientFastSelect,
     CommCTsProcessed,
     CommIsServer,
     CommNumHumanPlayers,
@@ -446,7 +444,6 @@ pub enum EeGameCpp {
     ScenarioApplyPendingEffects,
     ScenarioEndCinematic,
     ScenarioPrepare,
-    ServerFastSelect,
     ServerIsPaused,
     ServerPause,
     ServerUnpause,
@@ -610,7 +607,6 @@ pub enum EeGameCpp {
     KlStart,
     KlStop,
     KlCanCastAt,
-    EffectManagerPresent,
     EffCount,
     EffDestroyedCount,
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
@@ -908,7 +904,6 @@ pub enum EeGameCpp {
     WorldClear,
     GameStateClear,
     PhysPostInit,
-    SetGameScreenActive,
     WindowRaise,
     IsMouseResume,
     IsKeyboardResume,
@@ -1185,7 +1180,6 @@ pub enum EeGameCpp {
     RoDoppelUnit,
     RoEditorDrawText,
     RoEditorSelectUnits,
-    RoEnvironmentWind,
     RoFindWaypoint,
     RoFogColor,
     RoGeLineDelete,
@@ -1623,7 +1617,6 @@ pub enum EeGameCpp {
     PwhFields,
     PwhScenario,
     PwhSetScenario,
-    PwWorldPopulationLimit,
     PwStSetScenario,
     PwMainFormLoad,
     PwMainFormSave,
@@ -1732,10 +1725,8 @@ pub enum EeGameCpp {
     PsHdrTagsPush,
     PsHdrTagsCount,
     PsHdrTagAt,
-    PsWorldScenario,
     PsHdrMediaFromScenario,
     PsHdrOptionsFromWorld,
-    PsMaxPlayers,
     PsSpecSetDirectory,
     PsSpecsDelete,
     PsSpecsCount,
@@ -1780,7 +1771,6 @@ pub enum EeGameCpp {
     PsShowSplash,
     PsOpenMainGameForm,
     PsWaitRenderNow,
-    PsSetLoadingSavedGame,
     PsStClear,
     PsStReset,
     PsStInit,
@@ -2017,10 +2007,8 @@ pub enum EeGameCpp {
     EntryNotMultiplayer,
     EntryNewServer,
     EntryServerStartThreads,
-    EntryServerNoLoadResponses,
     EntrySetGameStateLoadType,
     EntryServerStopPing,
-    EntryServerLoadState,
     //
     // ---- round 10, lane A (EECore10OpA's cases)
     // EEGraphics.cpp (render_to.rs), EEROUnits.cpp (ro_units.rs), EERenderSnapshot.cpp and EEMouse.cpp (ro_views.rs)
@@ -2064,7 +2052,6 @@ pub enum EeGameCpp {
     RuBarPresent,
     RuBarSetColors,
     RuBarSetRect,
-    RuCollisionSpheres,
     RuInterpolateFrames,
     RuLineColor,
     RuLineCoordinates,
@@ -2252,7 +2239,6 @@ pub enum EeGameCpp {
     //
     // ---- round 10, lane D (EECore10OpD's cases)
     // EEGameUtilities.cpp (utilities.rs)
-    DuLocalPlayer,
     DuPlaySound,
     DuNewChecksum,
     DuWorldChecksum,
@@ -2302,7 +2288,6 @@ pub enum EeGameCpp {
     DuMapHeight,
     DuIsClient,
     DuClientConnected,
-    DuServerLost,
     DuRemoveSelf,
     DuNotifyDisconnect,
     DuServerState,
@@ -2356,7 +2341,6 @@ pub enum EeGameCpp {
     DsPathAt,
     DsCenter,
     // EEEnvironmentManager.cpp (weather.rs)
-    DeManager,
     DeNewStorm,
     DeStormPush,
     DeStormCount,
@@ -2391,8 +2375,6 @@ pub enum EeGameCpp {
     DcSetHitPoints,
     DcEndGame,
     DcMultiplayer,
-    DcCheatsEnabled,
-    DcNumPlayers,
     DcChatLog,
     DcClosestTile,
     DcWorldUnit,
@@ -2415,7 +2397,6 @@ pub enum EeGameCpp {
     DvDeferredPush,
     DvDeferred,
     // EEVCWonder.cpp (civilization.rs)
-    DwNeeded,
     DwWonderTime,
     DwVictoryTime,
     // EECameraControl.cpp (camera_host.rs)
@@ -2446,14 +2427,10 @@ pub enum EeGameCpp {
     UsgSave,
     // EEWorld::RecordStatistics (world_stats.rs; EEWorld.cpp's EECore10OpE3)
     WsTiles,
-    WsNumPlayers,
     WsPlayer,
-    WsCurrent,
     WsBase,
     WsLevel,
     WsStatsSet,
-    WsStatsCap,
-    WsStatsSetCap,
     //
     // ---- round 11, lane A (EECore11OpA's cases)
     FwLayGobjFields,
@@ -2502,7 +2479,6 @@ pub enum EeGameCpp {
     FwMediaLoad,
     FwMediaUnload,
     FwUnitDamaged,
-    FwLoadingSaved,
     FwMapEffectRegions,
     FwViewport,
     FwWind,
@@ -2513,8 +2489,6 @@ pub enum EeGameCpp {
     FwAreaEffect,
     FwGlowRows,
     FwManagerRust,
-    FwCurrentPlayerIndex,
-    FwNumPlayers,
     FwMemoryNew,
     FwMemoryRewind,
     FwMemoryDelete,
@@ -2602,7 +2576,6 @@ pub enum EeGameCpp {
     RrOpacityOwn,
     RrModelCenter,
     RrPhysicalFrame,
-    RrCinematic,
     RrModelRadius,
     RrPhysicalScale,
     RrBarDraw,
@@ -2660,7 +2633,6 @@ pub enum EeGameCpp {
     EcContainerId,
     EcFarRearClipping,
     EcFrontPlane,
-    EcHasMap,
     EcIsSeen,
     EcLeftPlane,
     EcLocation,
@@ -2676,7 +2648,6 @@ pub enum EeGameCpp {
     EcViewportCameraY,
     EcViewportCameraZ,
     EcViewportHalfHeight,
-    EcWorldCameraYaw,
     EcWorldTransformation,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
     EaFileClose,
@@ -2729,9 +2700,7 @@ pub enum EeGameCpp {
     EgTraceOn,
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
-    EwNumPlayers,
     EwPhysicsSeed,
-    EwPlayerAt,
     EwPlayerStatistics,
     EwRecordStatistics,
     EwStatsEndTime,

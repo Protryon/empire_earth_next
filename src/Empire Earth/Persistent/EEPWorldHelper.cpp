@@ -150,7 +150,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwhScenario: return P64(PWH->mScenarioManager);
     case O::PwhSetScenario: PWH->mScenarioManager = (EEScenarioManager*)a[0];
         break;
-    case O::PwWorldPopulationLimit: return P64(&((EEWorld*)p)->mPopulationLimit);
     case O::PwStSetScenario: ((EEGameState*)p)->SetScenarioManager((EEScenarioManager*)a[0]);
         break;
     case O::PwMainFormLoad: return gUIManager->GetMainGameForm()->Load(VERSION, FILE_);
@@ -392,12 +391,10 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsHdrTagsCount: return (int64_t)HDR->mChunkTypes.size();
     case O::PsHdrTagAt: return HDR->mChunkTypes[a[0]];
-    case O::PsWorldScenario: return P64(gWorld.mScenarioManager);
     case O::PsHdrMediaFromScenario: HDR->mMediaStrings = gWorld.mScenarioManager->mMediaStrings;
         break;
     case O::PsHdrOptionsFromWorld: HDR->mGameOptions = gWorld.mGameOptions;
         break;
-    case O::PsMaxPlayers: return gWorld.mMaxPlayers;
     case O::PsSpecSetDirectory: SPEC->SetDirectory(*(const UString*)a[0]);
         break;
     case O::PsSpecsDelete: delete &SPECS;
@@ -464,8 +461,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsOpenMainGameForm: gUserInterface->OpenForm(gUIManager->GetMainGameForm());
         break;
     case O::PsWaitRenderNow: gGraphics->mRenderNow->Wait(kTSWaitInfinite);
-        break;
-    case O::PsSetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
     case O::PsStClear: ST->Clear();
         break;

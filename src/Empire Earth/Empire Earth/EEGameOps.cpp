@@ -186,7 +186,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the world, the map, the physics
     case O::WorldAddr: return P64(&::gWorld);
-    case O::WorldPlayer: return P64(::gWorld.mPlayers[a[0]]);
     case O::WorldCurrentPlayer: return P64(::gWorld.GetCurrentPlayer());
     case O::MapTile: return P64(::gWorld.mMap->GetTile((long)a[0], (long)a[1]));
     case O::TileUnits: return P64(((EEMapTile*)p)->mUnits);
@@ -370,7 +369,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::KlStop: KL->Stop((EECalamity*)a[0]);
         break;
     case O::KlCanCastAt: return KL->CanCastAt((EEComplexUnit*)a[0], *(GE3DPoint*)a[1], (unsigned long)a[2], (unsigned long)a[3], a[4] != 0, (EEUnit*)a[5]);
-    case O::EffectManagerPresent: return gWorld.mEffectManager != NULL;
     case O::EffCount: return (int64_t)gWorld.mEffectManager->Count();
     case O::EffDestroyedCount: return (int64_t)gWorld.mEffectManager->DestroyedCount();
     default: return EEWorldOp(inOp, p, a, f);   // the world bodies' (EEWorld.cpp)

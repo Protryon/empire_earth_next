@@ -182,7 +182,7 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
     if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
         return;
     }
-    let local = hp(O::DuLocalPlayer, 0, &[]);
+    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let owner = hp(O::UnPlayer, u, &[]);
     // SAFETY: the players' records, copied
     let id = unsafe { (*crate::gamecpp::records::pl_rts(owner)).mPlayerID } as usize;

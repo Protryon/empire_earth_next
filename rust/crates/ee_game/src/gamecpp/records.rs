@@ -307,6 +307,28 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
     unsafe { &mut *super::rec(super::O::CalLinks, c) }
 }
 
+// ---- round 18, fork C: `gWorld`'s records (the layout's registered world)
+
+/// `&gWorld` (the world the layout registered).
+pub fn g_world() -> P {
+    layout().world_address as P
+}
+
+/// `gWorld.mPlayers[i]` (0 for an empty slot).
+pub fn g_player(i: usize) -> P {
+    world_player(g_world(), i)
+}
+
+/// `gWorld`'s `RTSWorld` record ([`world_rts`]).
+pub fn g_rts<'a>() -> &'a mut ee_sim::records::EeRtsWorldFields {
+    world_rts(g_world())
+}
+
+/// `gWorld`'s `EEWorld` record ([`world`]).
+pub fn g_fields<'a>() -> &'a mut ee_sim::records::EeWorldFields {
+    world(g_world())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +360,16 @@ mod tests {
             assert_eq!(cp_fields(o) as P, 0x1400);
             assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
         }
+    }
+
+    #[test]
+    fn g_world_is_the_registered_world() {
+        // SAFETY: a plain record (pointers, numbers): all zeroes is valid
+        let mut rts: ee_sim::records::EeRtsWorldFields = unsafe { core::mem::zeroed() };
+        let base = &mut rts as *mut _ as u64;
+        let _l = with_test_layout(EeWorldLayout { world_address: base, ..Default::default() });
+        assert_eq!(g_world(), base as P);
+        g_rts().mNumPlayers = 5;
+        assert_eq!(rts.mNumPlayers, 5);
     }
 }

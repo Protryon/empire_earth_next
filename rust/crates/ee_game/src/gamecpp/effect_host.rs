@@ -713,7 +713,7 @@ fn goal_unit(unit: u32) -> P {
 
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
-    let pl = hp(O::WorldPlayer, 0, &[player as i64]);
+    let pl = crate::gamecpp::records::g_player(player as usize);
     let group = hp(O::FxPlSelectedGroup, pl, &[]);
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record

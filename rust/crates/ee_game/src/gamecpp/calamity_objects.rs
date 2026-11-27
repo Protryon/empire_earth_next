@@ -154,7 +154,7 @@ fn owner(c: P) -> P {
     if cs != 0 {
         unit_player(cs)
     } else {
-        hp(O::WorldPlayer, 0, &[0])
+        crate::gamecpp::records::g_player(0)
     }
 }
 
@@ -190,7 +190,8 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     }
     super::records::cal_links(c).mClass = kl as *mut _;
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
-    let player = if !caster_unit.is_null() { unit_player(caster_unit as P) } else { hp(O::WorldPlayer, 0, &[0]) };
+    let player =
+        if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
     h(O::KlLoadMedia, class_of(c), &[pa(player), 1]);
 }
 
@@ -1565,7 +1566,7 @@ unsafe extern "C" fn cast_call(
         }
         C::EdgeTile => r.ok = h(O::MapIsEdgeTile, 0, &[c.index as i64, c.index2 as i64]) != 0,
         C::TileUnblocked => {
-            let player = if unit != 0 { unit_player(unit) } else { hp(O::WorldPlayer, 0, &[0]) };
+            let player = if unit != 0 { unit_player(unit) } else { crate::gamecpp::records::g_player(0) };
             let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
             r.ok = ee_sim::units::uu_ffi::ee_units_uu_is_tile_unblocked(
                 player as u64,

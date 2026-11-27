@@ -472,7 +472,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             gc::h(gc::O::StrFree, name, &[]);
         }
         "apply" => {
-            let player = gc::h(gc::O::WorldPlayer, 0, &[number(arg(2)) as i64]) as usize;
+            let player = crate::gamecpp::records::g_player(number(arg(2)) as usize);
             let name = hs(O::NarrowNew, 0, &word(arg(3))) as usize;
             out.push(format!("  apply -> {}", h(O::CivApply, player, &[name as i64]) as c_long));
             out.push(civ_digest("applied", h(O::PlayerCivilization, player, &[]) as usize));

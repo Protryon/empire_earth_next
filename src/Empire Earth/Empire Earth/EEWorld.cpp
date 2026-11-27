@@ -546,10 +546,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::ServerUnpause: ((EEServer*)p)->UnpauseGame();
         break;
-    case O::ServerFastSelect: (static_cast<EEServer*>(gCommunications))->mFastSelectionID = static_cast<EEServer*>(gCommunications)->mFastSelection[(unsigned char)a[0]];
-        break;
-    case O::ClientFastSelect: (static_cast<EEClient*>(gCommunications))->mFastSelectionID = static_cast<EEClient*>(gCommunications)->mFastSelection[(unsigned char)a[0]];
-        break;
     case O::ContinentRestoreRegions: EERestoreContinentRegions();
         break;
     case O::ContinentBuildRegions: gContinentManager.BuildRegions((EEMap*)a[0]);
@@ -616,16 +612,11 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     // RecordStatistics' C++ calls and members (gamecpp world_stats.rs; p the world)
     case O::WsTiles: return W->mMap->GetTileCount();
-    case O::WsNumPlayers: return W->mNumPlayers;
     case O::WsPlayer: *(EeAppStatsPlayer*)a[2] = {PL0->GetPlayerID(), PL0->IsHuman(), PlatMbsCmp(reinterpret_cast<const unsigned char*>((const char*)PL0->mName), reinterpret_cast<const unsigned char*>((const char*)*(UWideString*)a[1])) == 0, PL0->mObserverMode, PL0->mDisconnected, PL0->mGameResult, PL0->mSavedGroups.mStats};
         break;
-    case O::WsCurrent: return W->mCurrentPlayer;
     case O::WsBase: return EEStartingResources::sTable[W->mGameOptions.mResources]->mAmounts[a[0]];
     case O::WsLevel: return EEGetResourceLevel(W->mGameOptions.mResources)->mAmounts[a[0]];
     case O::WsStatsSet: gWorld.mPlayers[a[0]]->mSavedGroups.Set((long)a[1], (long)a[2]);
-        break;
-    case O::WsStatsCap: return gWorld.mPlayers[a[0]]->mResourceCaps[a[1]];
-    case O::WsStatsSetCap: gWorld.mPlayers[a[0]]->mResourceCaps[a[1]] = (long)a[2];
         break;
     default: return EEGameStateOp(inOp, p, a, f);   // the game state bodies' (EEGameState.cpp)
     }

@@ -245,6 +245,11 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mUserPaused = i[1] != 0 };
             0
         }
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LAG_CLEAR) => {
+            // SAFETY: the world's record's member
+            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mLagStatus = 0 };
+            0
+        }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {
             let rts =
                 world.player(i[1] as usize)?.rts().ptr() as *mut ee_sim::world::player_fields::EeUnitsRtsPlayerFields;

@@ -145,7 +145,7 @@ extern "C" fn unit_damaged(u: u64) {
     h(O::FwUnitDamaged, u as P, &[]);
 }
 extern "C" fn loading_saved_game() -> bool {
-    h(O::FwLoadingSaved, 0, &[]) != 0
+    super::records::g_fields().mLoadingSavedGame
 }
 extern "C" fn regions() -> *mut EeGfxEffectRegions {
     let map = super::map::world_map();
@@ -321,10 +321,10 @@ pub(crate) extern "C" fn current() -> *mut EeGfxEffectManager {
     hp(O::FwManagerRust, 0, &[]) as *mut EeGfxEffectManager
 }
 extern "C" fn goal_current_player(_: *mut c_void) -> u32 {
-    h(O::FwCurrentPlayerIndex, 0, &[]) as u32
+    super::records::g_fields().mCurrentPlayer as u32
 }
 extern "C" fn goal_player_count(_: *mut c_void) -> u32 {
-    h(O::FwNumPlayers, 0, &[]) as u32
+    super::records::g_rts().mNumPlayers as u32
 }
 extern "C" fn memory_file() -> EeGfxEffectFile {
     file(hp(O::FwMemoryNew, 0, &[]) as *mut c_void)

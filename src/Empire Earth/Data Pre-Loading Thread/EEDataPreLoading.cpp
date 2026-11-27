@@ -18,7 +18,6 @@
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
 #include "ee/EECommunications.h"
-#include "ee/EEClient.h"
 #include "ee/EEDataPreLoading.h"
 
 // The thread's bodies are Rust (ee_game preload.rs, world lane round 1: the loop, the messages, the queue and its two
@@ -55,7 +54,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::ThreadPriority: return DP->mThread->GetPriority();
     case O::SetThreadPriority: DP->mThread->SetPriority((long)a[0]);
         break;
-    case O::Player: return P64(gWorld.mPlayers[a[0]]);
     case O::Class: return P64(gUnitClassTable[a[0]]);
     case O::SetUnitClassMedia: PL->SetUnitClassMedia((long)a[0], 0x7f);
         break;
@@ -71,8 +69,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
         break;
     case O::NewError: return P64(new UWideString());
     case O::DeleteError: delete (UWideString*)p;
-        break;
-    case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
     case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
     case O::GameStateReset: gGameState.Reset();
@@ -90,8 +86,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::IsMultiplayer: return gCommunications->GetIsMultiplayerSession();
     case O::IsClient: return gCommunications->IsClient();
     case O::ProcessLocalInput: gCommunications->ProcessLocalUserInput((NEMessage*)p, kSlotNone);
-        break;
-    case O::SetHasLoaded: (static_cast<EEClient*>(gCommunications))->mHasLoaded = true;
         break;
     case O::DisplayError: gUIManager->DisplayMessage(*(UWideString*)p, true, NULL, EEDataPreLoading::LoadGameErrorDone, true);
         break;

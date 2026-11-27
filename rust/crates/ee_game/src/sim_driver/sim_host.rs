@@ -238,7 +238,7 @@ pub fn physics() -> EeSimDriverPhysics {
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     let editor = h(O::EditorForm, 0, &[]);
-    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && gc::h(gc::O::EcHasMap, 0, &[]) != 0
+    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -787,7 +787,7 @@ fn missile_sweep() {
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
 pub fn sight_capture_sweep() {
-    if !cap::ee_app_capture_active() || gc::h(gc::O::EcHasMap, 0, &[]) == 0 {
+    if !cap::ee_app_capture_active() || gc::records::g_rts().mMap.is_null() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
@@ -796,7 +796,7 @@ pub fn sight_capture_sweep() {
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players() as c_ulong;
     for p in 1..n {
-        let player = gc::h(gc::O::WorldPlayer, 0, &[p as i64]) as usize;
+        let player = crate::gamecpp::records::g_player(p as usize);
         if player == 0 {
             continue;
         }
@@ -808,7 +808,7 @@ pub fn sight_capture_sweep() {
         hf(O::MapRemoveSight, player, &[1], &[points[0][0] + 2.0, points[0][1] - 1.0, radius * 0.5]);
     }
     if n > 1 {
-        let last = gc::h(gc::O::WorldPlayer, 0, &[(n - 1) as i64]) as usize;
+        let last = crate::gamecpp::records::g_player((n - 1) as usize);
         gc::h(gc::O::DcExplore, last, &[]);
         h(O::MapFogSeen, last, &[]);
     }

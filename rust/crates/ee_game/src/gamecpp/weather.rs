@@ -467,7 +467,7 @@ fn capture_storm(s: P, phase: u32, time: c_ulong) {
 /// EE-SIM --app-sweep's storms (TEST ONLY): the weather on, one storm of each kind, each recorded (STRM phase 0).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
-    let m = hp(O::DeManager, 0, &[]);
+    let m = super::records::g_fields().mEnvironmentManager as P;
     if !capture_record::active() || m == 0 {
         return;
     }
@@ -482,7 +482,7 @@ pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
 // ---- the environment manager (p: an EEEnvironmentManager*)
 
 /// The manager's numbers (`EeEnvironmentFields`, ee_sim records.rs: its cast).
-fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
+pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     // SAFETY: the live manager's record, used before the next C++ call
     unsafe { &mut *rec(O::DeFields, m) }
 }

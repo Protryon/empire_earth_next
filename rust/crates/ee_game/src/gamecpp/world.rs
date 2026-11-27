@@ -1509,11 +1509,14 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         h(O::SetCameraFollowing, 0, &[0]);
     }
     prts(old).mSlot = own_slot;
-    let id = prts(pl).mPlayerID as u8 as i64;
+    let id = prts(pl).mPlayerID as u8 as usize;
+    let comms = super::globals::get!(gCommunications) as P;
     if h(O::CommIsServer, 0, &[]) != 0 {
-        h(O::ServerFastSelect, 0, &[id]);
+        let t = super::session_objs::server_tail(comms);
+        t.mFastSelectionID = t.mFastSelection[id];
     } else {
-        h(O::ClientFastSelect, 0, &[id]);
+        let t = super::session_objs::client_tail(comms);
+        t.mFastSelectionID = t.mFastSelection[id];
     }
     if h(O::TbIsHuman, old, &[]) != 0 {
         h(O::HumanSetName, old, &[pa(old_name)]);

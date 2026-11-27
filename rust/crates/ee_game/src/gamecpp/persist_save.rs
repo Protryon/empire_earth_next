@@ -135,12 +135,14 @@ fn fill_header(name: P, header: P, list: &[P]) {
         let tag = h(O::PsPersistentTag, item, &[]);
         h(O::PsHdrTagsPush, header, &[tag]);
     }
-    if h(O::PsWorldScenario, 0, &[]) != 0 {
+    if !super::records::g_fields().mScenarioManager.is_null() {
         h(O::PsHdrMediaFromScenario, header, &[]);
     }
     h(O::PsHdrOptionsFromWorld, header, &[]);
     // SAFETY: the header's mL4E4, mNumPlayers, mChecksum
-    unsafe { *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = h(O::PsMaxPlayers, 0, &[]) as c_ulong };
+    unsafe {
+        *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = super::records::g_fields().mMaxPlayers as c_ulong
+    };
 }
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
@@ -356,12 +358,12 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
 /// LoadIntoGame: a saved game file loaded into a game state, or for a reload into the world, while the saved-game flag
 /// is set; the "save game invalid" message set on failure.
 fn load_into_game(file: P, reload: bool, state: P) -> i64 {
-    h(O::PsSetLoadingSavedGame, 0, &[1]);
+    super::records::g_fields().mLoadingSavedGame = true;
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
         h(O::PsMessageStringVerify, 0, &[PS_KEESL_SAVE_GAME_INVALID]);
     }
-    h(O::PsSetLoadingSavedGame, 0, &[0]);
+    super::records::g_fields().mLoadingSavedGame = false;
     r
 }
 

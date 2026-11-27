@@ -909,31 +909,20 @@ pub fn players_digest(out: &mut Vec<String>) {
         }
         out.push(line);
     }
-    let wv = |k: usize| {
-        const VALUES: [O; 8] = [
-            O::WorldMaxPlayers,
-            O::WorldPopulationLimit,
-            O::WorldWondersToWin,
-            O::WorldVictoryEnabled,
-            O::WorldTeamsLocked,
-            O::WorldCheatsEnabled,
-            O::WorldImprovementsAllowed,
-            O::WorldUsingCarbon,
-        ];
-        h(VALUES[k], 0, &[])
-    };
+    let w = gc::records::g_fields();
+    let rts = gc::records::g_rts();
     let o = world_options();
     out.push(format!(
         "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
          options={},{},{},{},{}",
-        wv(0) as c_long,
-        wv(1) as c_long,
-        wv(2) as c_long,
-        wv(3),
-        wv(4),
-        wv(5),
-        wv(6),
-        wv(7),
+        w.mMaxPlayers,
+        rts.mPopulationLimit,
+        w.mNumberOfWondersToWin as c_long,
+        w.mVictoryEnabled as i64,
+        w.mTeamsLocked as i64,
+        w.mCheatsEnabled as i64,
+        w.mUnitImprovementsAllowed as i64,
+        w.mUsingCarbon as i64,
         o.mUnitLimit as c_long,
         o.mWondersForVictory as c_long,
         o.mVictory as i64,

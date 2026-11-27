@@ -171,7 +171,7 @@ extern "C" fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
 fn facts(unit: P) -> EeGfxPickUnit {
     EeGfxPickUnit {
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
-        gaia: hp(O::UnPlayer, unit, &[]) == hp(O::WorldPlayer, 0, &[0]),
+        gaia: hp(O::UnPlayer, unit, &[]) == crate::gamecpp::records::g_player(0),
         wall: (crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mIsWall as i64) != 0,
         hit_points: (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
         family: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mFamily as i64

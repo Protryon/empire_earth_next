@@ -51,7 +51,7 @@ fn c_string(bytes: &[u8]) -> CString {
 /// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> c_ulong {
-    if player as P == hp(O::DuLocalPlayer, 0, &[]) && !sound.is_null() {
+    if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
         return h(O::DuPlaySound, sound as P, &[]) as c_ulong;
     }
     c_ulong::MAX
@@ -381,7 +381,7 @@ pub extern "C" fn ee_gamecpp_point_unit_or_tile(
 pub extern "C" fn ee_gamecpp_exit_game() {
     if h(O::DuIsClient, 0, &[]) != 0 {
         if h(O::DuClientConnected, 0, &[]) != 0 {
-            if h(O::DuServerLost, 0, &[]) != 0 {
+            if super::session_objs::client_tail(super::globals::get!(gCommunications) as P).mIsServerLost {
                 h(O::DuRemoveSelf, 0, &[]);
             } else {
                 h(O::DuNotifyDisconnect, 0, &[]);

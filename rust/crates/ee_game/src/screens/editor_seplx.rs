@@ -576,6 +576,10 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     const OPT_VICTORY: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY as u32;
     const OPT_TEAMS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_TEAMS as u32;
     const OPT_CHEATS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS as u32;
+    const WORLD_FIRST: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_POPULATION as u32;
+    const WORLD_LAST: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_CARBON as u32;
+    const WORLD_SET_FIRST: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_WONDERS as u32;
+    const WORLD_SET_LAST: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_CARBON as u32;
     const AI_GET_LAST: u32 = EE_SCREENS_SEPX_AI_GET + 7;
     const AI_SET_FIRST: u32 = EE_SCREENS_SEPX_AI_SET + 1;
     const AI_SET_LAST: u32 = EE_SCREENS_SEPX_AI_SET + 7;
@@ -597,6 +601,8 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
             }
         };
         Some(match op {
+            WORLD_FIRST..=WORLD_LAST => world_value((op - EE_SCREENS_SEPX_WORLD_GET) as i32, None),
+            WORLD_SET_FIRST..=WORLD_SET_LAST => world_value((op - EE_SCREENS_SEPX_WORLD_SET) as i32, Some(i[0])),
             OPT_LIMIT => o().mUnitLimit as i32,
             OPT_WONDERS => o().mWondersForVictory as i32,
             OPT_VICTORY => o().mVictory as i32,
@@ -620,6 +626,32 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
             _ => return None,
         })
     }
+}
+
+/// The world's value `w` (`EE_SCREENS_SEPL_WORLD_POPULATION` ..= `_CARBON`), first set to `v` if given (not the
+/// population: `SetPopulationLimit` stays the C++'s): the C++'s int32_t casts and `!= 0`.
+#[cfg_attr(test, allow(dead_code))]
+fn world_value(w: i32, v: Option<i32>) -> i32 {
+    use crate::gamecpp::records::{g_fields, g_rts};
+    let f = g_fields();
+    let flag = match w {
+        EE_SCREENS_SEPL_WORLD_POPULATION => return g_rts().mPopulationLimit as i32,
+        EE_SCREENS_SEPL_WORLD_WONDERS => {
+            if let Some(v) = v {
+                f.mNumberOfWondersToWin = v as c_ulong;
+            }
+            return f.mNumberOfWondersToWin as i32;
+        }
+        EE_SCREENS_SEPL_WORLD_VICTORY => &mut f.mVictoryEnabled,
+        EE_SCREENS_SEPL_WORLD_TEAMS => &mut f.mTeamsLocked,
+        EE_SCREENS_SEPL_WORLD_CHEATS => &mut f.mCheatsEnabled,
+        EE_SCREENS_SEPL_WORLD_IMPROVEMENTS => &mut f.mUnitImprovementsAllowed,
+        _ => &mut f.mUsingCarbon,
+    };
+    if let Some(v) = v {
+        *flag = v != 0;
+    }
+    *flag as i32
 }
 
 /// One of the C++'s statements (`ee_screenscpp_sepx`), or the toolkit's (`_R_`).

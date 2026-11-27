@@ -387,7 +387,7 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     let e = env();
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let wind = hd(O::RoEnvironmentWind, 0, &[], &[]);
+    let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
     let grid = std::ptr::addr_of_mut!(super::globals::gU4E9330);
     // SAFETY: gRenderEnvironment, gU4E9330 (no C++ call between the reads and the writes)
     let step = unsafe {
@@ -910,7 +910,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         map: crate::gamecpp::records::world_rts(world()).mMap as u64,
         picked: if picked_count == 0 { std::ptr::null() } else { picked },
         picked_count,
-        world_player: h(O::WorldPlayer, 0, &[0]) as u64,
+        world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: h(O::RoMusicFollowsBattle, 0, &[]) != 0,
         collision_spheres: h(O::RoCollisionSphereMode, 0, &[]) != 0,
