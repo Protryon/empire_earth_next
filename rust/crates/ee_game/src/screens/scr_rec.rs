@@ -290,3 +290,24 @@ pub(crate) fn sci_clear_scroll(m: usize) {
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
     with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
 }
+
+// ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
+
+pub(crate) fn sci_map(m: usize) -> usize {
+    with_rec!(m, SciForm, SciF, |r| r.mMap as usize)
+}
+pub(crate) fn sci_file(m: usize) -> usize {
+    with_rec!(m, SciForm, SciF, |r| r.mFile as usize)
+}
+pub(crate) fn sci_sound(m: usize) -> usize {
+    with_rec!(m, SciForm, SciF, |r| r.mSound as usize)
+}
+pub(crate) fn sci_map_null(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mMap = core::ptr::null_mut())
+}
+pub(crate) fn sci_file_null(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mFile = core::ptr::null_mut())
+}
+pub(crate) fn sci_sound_null(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mSound = core::ptr::null_mut())
+}

@@ -74,9 +74,9 @@ pub struct EeScreensShellSlots {
     pub mSlots: [*mut c_void; 4],
 }
 
-/// `EEUISCIFormManager`'s flags (ee/EEUISCIFormManager.h).
+/// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {
     /// (Clear)
     pub mBA0: bool,
@@ -88,6 +88,11 @@ pub struct EeScreensSciFormFields {
     pub mIsCampaign: bool,
     /// SIE Open sets it, Briefing scrolls to the end and clears it
     pub mScrollBriefingToEnd: bool,
+    /// the open files, `FSFileSpec*` (the C++ casts them at its uses): the map picture (OpenMap), the scenario
+    /// (SetFile, OpenScenario), the sound (OpenSound)
+    pub mMap: *mut c_void,
+    pub mFile: *mut c_void,
+    pub mSound: *mut c_void,
 }
 
 /// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
