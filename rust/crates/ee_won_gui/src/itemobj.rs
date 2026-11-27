@@ -197,6 +197,16 @@ pub fn set_viewport(item: isize, list: isize, viewport: isize) {
     }
 }
 
+/// `TextListItem::Paint(g, list)` (whatever the item's kind: the lobby's text rows call it as their base's).
+pub fn text_paint(item: isize, g: isize, list: isize) {
+    text_leaf(item).text_item_paint(g, list)
+}
+
+/// `TextListItem::CalcDimensions(list)` (as `text_paint`).
+pub fn text_calc(item: isize, list: isize) {
+    text_leaf(item).text_item_measure(list)
+}
+
 /// `TextListItem::Compare`: the two items' texts without case.
 pub fn text_compare(item: isize, other: isize) -> i32 {
     let x = crate::leafpaint::item_text(item).unwrap_or_default();

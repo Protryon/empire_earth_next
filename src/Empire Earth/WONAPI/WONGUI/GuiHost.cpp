@@ -344,32 +344,13 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     }
     case Op::TipExists: return t->mItemToolTip.get() != NULL ? 1 : 0;
     case Op::TipEndCall: t->mItemToolTip->EndTip(); return 0;
-    case Op::SortItems: std::sort((ListItem**)a, (ListItem**)a + b, ListArea::LineSortPred(t, t->GetSortFunc(), (int)c)); return 0;
-    case Op::LowerBound: return std::lower_bound((ListItem**)a, (ListItem**)a + b, Item(c), ListArea::LineSortPred(t, t->GetSortFunc(), (int)d)) - (ListItem**)a;
-    case Op::Less: return ListArea::LineSortPred(t, t->GetSortFunc(), (int)c)(Item(a), Item(b)) ? 1 : 0;
-    case Op::ItemSetPos: Item(a)->SetPos(0, (int)b); return 0;
-    case Op::ItemContains: return Item(a)->Contains((int)b, (int)c) ? 1 : 0;
-    case Op::ItemCanSelect: return Item(a)->CanSelect(t, (int)b, (int)c) ? 1 : 0;
-    case Op::ItemCalcDimensions: Item(a)->CalcDimensions(t); return 0;
-    case Op::ItemSetViewport: Item(a)->SetViewport(t, (Container*)b); return 0;
-    case Op::ItemPaint: Item(a)->Paint(*(Graphics*)b, t); return 0;
-    case Op::ItemMouseEnter: Item(a)->MouseEnter(t, (int)b, (int)c); return 0;
-    case Op::ItemMouseExit: Item(a)->MouseExit(t); return 0;
-    case Op::ItemMouseMove: Item(a)->MouseMove(t, (int)b, (int)c); return 0;
-    case Op::ItemMouseDrag: Item(a)->MouseDrag(t, (int)b, (int)c); return 0;
-    case Op::ItemMouseDown: Item(a)->MouseDown(t, (int)b, (int)c, (int)d); return 0;
-    case Op::ItemMouseUp: Item(a)->MouseUp(t, (int)b, (int)c, (int)d); return 0;
-    // the multi-column list and its rows (multiobj.rs)
-    case Op::ItemCompare: return Item(a)->Compare(Item(b), t);
-    case Op::CallSortFunc: return ((ListArea::SortFunc)a)(t, Item(b), Item(c));
+    // (the items' virtuals, their compare and the sort are itemobj.rs's by the item's kind in the game: R6 WON GUI
+    // round 43)
     case Op::SetCursor: t->SetCursor(CursorOf(a)); return 0;
     case Op::NewViewport: return (intptr_t)new ScrollAreaViewport(t);
     // the tree list and its rows (treeobj.rs)
     case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
-    case Op::ItemSetPosXY: Item(a)->SetPos((int)b, (int)c); return 0;
     case Op::DeliverTreeOpened: t->DeliverEvent(TreeItemOpenedEvent(t, (TreeItem*)a), false); return 0;
-    // the popup menu (menuobj.rs)
-    case Op::MenuItemOf: return (intptr_t)dynamic_cast<MenuItem*>(Item(a));
     // the constructors' statements (guictor.rs: the list area's, the multi-column list's, the menu's)
     case Op::CtorMenuBackground: static_cast<PopupMenu*>(t)->SetBackground(WONShellNew(EeWonShellKind::MsPopup)); return 0;
     default: return ComponentOp(t, op, a, b);
@@ -385,10 +366,6 @@ extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_
 namespace WONAPI {
 // Creates an unselected, selectable list item with zero position and size
 ListItem::ListItem() : EeWonListItemRec{false, true, EeWonListItemKind::Base, 0, 0, 0} {}
-// Draws nothing
-void ListItem::Paint(Graphics&,ListArea*) {}
-// Orders two items by their addresses (true when this one comes first in memory)
-int ListItem::Compare(const ListItem* other,ListArea*) const { return this<other; }
 
 // Creates an empty, unsorted list box with the ListArea font, 2-pixel padding and focus (the Rust list holds the
 // default flags: highlighted icons, full-row select, partial lines shown)
@@ -414,14 +391,7 @@ void PopupMenu::AddSeperator()
 
 // ---- the multi-column list, its rows and header (multiobj.rs)
 
-// a row's own calls out (its SetPos and its cells' references)
-extern "C" intptr_t ee_won_guicpp_mrow_call(void* /*inComp*/, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
-{
-    switch (op) {
-    case Op::ItemSetPos: Item(a)->SetPos(0, (int)b); return 0;
-    default: return 0;
-    }
-}
+
 
 extern "C" intptr_t ee_won_guicpp_mhead_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
 {
@@ -454,7 +424,7 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
     return this->SetCell(row,column,item.get());
 }
 // Creates an empty row (the implicit constructor at 0x3fa110); the Rust row holds the cells
-MultiListItem::MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,ee_won_guicpp_mrow_call); }
+MultiListItem::MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // (its calls out are gamewin.rs's)
 // Destroys the row (0x00703db0): the Rust row gives its cells back
 MultiListItem::~MultiListItem() { ee_won_mrow_free(this->mRow); }
 
@@ -471,19 +441,11 @@ MultiListHeader::~MultiListHeader() { ee_won_mhead_free(this->mHead); }
 
 // ---- the tree list and its rows (treeobj.rs)
 
-// a row's own calls out (its SetPos, its walks' other rows, its references)
-extern "C" intptr_t ee_won_guicpp_tnode_call(void* /*inComp*/, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    switch (op) {
-    case Op::ItemSetPosXY: Item(a)->SetPos((int)b, (int)c); return 0;
-    case Op::ItemContains: return Item(a)->Contains((int)b, (int)c) ? 1 : 0;
-    default: return 0;
-    }
-}
+
 
 namespace WONAPI {
 // Creates a closed row at indent 0 with no parent and no index (the Rust row)
-TreeItem::TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,ee_won_guicpp_tnode_call); }
+TreeItem::TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,NULL); } // (its calls out are gamewin.rs's)
 // Destroys the row: the Rust row gives its children and its wrapped item back
 TreeItem::~TreeItem() { ee_won_tnode_free(this->mNode); }
 

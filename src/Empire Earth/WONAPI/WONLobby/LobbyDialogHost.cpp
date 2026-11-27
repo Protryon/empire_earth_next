@@ -42,14 +42,7 @@ using namespace WONAPI;
 class NetworkAdapterListItem : public MultiListItem, public EeWonAdapterItemRec {
 public:
     NetworkAdapterListItem(int32_t inHost) : EeWonAdapterItemRec{inHost} { this->mKind=EeWonListItemKind::NetAdapter; }
-    virtual int Compare(const ListItem* inOther,ListArea* inList) const;
 };
-int NetworkAdapterListItem::Compare(const ListItem* inOther,ListArea* inList) const
-{
-    int anOrder=ee_won_dlg_adapter_order(this->mHost,static_cast<const NetworkAdapterListItem*>(inOther)->mHost);
-    if(anOrder!=2) return anOrder;
-    return MultiListItem::Compare(inOther,inList);
-}
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(NetworkAdapterListItem, mHost) == EE_WON_ADAPTER_ITEM_AT, "records.rs's EeWonAdapterItemRec");
