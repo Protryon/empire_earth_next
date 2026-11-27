@@ -15,10 +15,8 @@ class EEPhysicsModel;
 template <class T> class U2DPoint;
 
 // cdecl helpers (provisional names)
-void EECreateCarrierAircraft(EEComplexUnit* inUnit, long inPlayer);  // 0x20b6ff (a carrier's aircraft: the best fighter researched)
 EEComplexUnit* EEConvertUnit(EEComplexUnit* inUnit, long inPlayer, bool inIsConversion);  // 0x24e7da (the unit itself, passed on to EEMakeUnitCopy/EEAddDeadUnitStatistic)
 // EEUCBuilding.cpp's helpers and its callees (cdecl; provisional names)
-long EEGetDockFacing(unsigned long inX, unsigned long inY);  // 0x20ea89 (the side with the most water: a dock's facing)
 long EEGetFacingQuarter(long inX, long inY);  // 0x20ebda (the map quarter 0..3 the tile faces)
 long EEGetUnitFacingQuarter(EEComplexUnit* inUnit); // 0x20ed11 (EEGetFacingQuarter at the unit's tile)
 extern unsigned short gFortressUnloadCost;   // 0x4c8fa4 (100)
@@ -31,8 +29,6 @@ void EEGetDopplerPitch(EEUnit* inUnit, EESoundObject* inSound, float* outVolume,
 // 0x23e530 (cdecl; whether a unit of type inUnitType of inPlayer is blocked on inTile): ee/EEUnitUtilities.h
 // 0x249727 (cdecl): the tiles of the line (inX1, inY1)..(inX2, inY2) into outTiles (provisional name)
 void EEGetTileLine(long inX1, long inY1, long inX2, long inY2, std::vector<U2DPoint<long> >* outTiles, bool inEnds, bool inThin);  // bools: 0x649727 tests them with `cmp byte`
-// the kinds' helpers EEUnitClassKinds.cpp's dispatchers call (provisional names)
-EEComplexUnit* EEGetFirstPart(EEComplexUnit* inUnit);  // a gate's first part (EEUnitClassBuildings.cpp)
 
 // an object's address as the Rust bodies take it (a unit's EEUnit*, which every complex unit's address is; a class)
 inline uint64_t EEObj(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }

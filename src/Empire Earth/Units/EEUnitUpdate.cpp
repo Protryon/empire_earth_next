@@ -74,7 +74,10 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     // kinds 12, 13) and the compound cases' choices too: update_views.rs, upd_split.rs; each statement a case here)
     switch (inCode) {
     case EE_UNITS_UPD_PHYSICS_STEP: EEUpdateClass(inContext)->mPhysicsModel->Step(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_TURRETS: EEUpdateUnit(inContext)->UpdateTurrets(); break;
+    case EE_UNITS_UPD_TURRETS:
+        if (EEUpdateUnit(inContext)->GetModel()->GetNumParts() != 0)
+            EEUpdateUnit(inContext)->mUnitClass->TurnTurrets(EEUpdateUnit(inContext));
+        break;
     case EE_UNITS_UPD_WHEELS: EEUpdateUnit(inContext)->UpdateWheels(); break;
     case EE_UNITS_UPD_ORBITALS: EEUpdateUnit(inContext)->UpdateOrbitals(); break;
     case EE_UNITS_UPD_EFFECTS: EEUpdateClass(inContext)->UpdateEffects(EEUpdateUnit(inContext)); break;
@@ -156,15 +159,15 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return EEUpdateUnit(inContext)->GetNextWaypointPoint(*EEObjectOf<GE3DPoint>(inA));
     case EE_UNITS_UPD_X_SET_HEIGHT_AT: EEUpdateUnit(inContext)->SetHeight(EEUpdateClass(inContext)->GetHeightAt(EEUpdateUnit(inContext), *EEObjectOf<GE3DPoint>(inA))); break;
     case EE_UNITS_ACT_RETURN_TO_AIRPORT: EEUpdateClass(inContext)->AirAnimalReturnToAirport(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL: EEAirAnimalDeathRoll(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_LANDABLE: return EELandableActionOperation((int32_t)inA, EEUpdateClass(inContext), EEUpdateUnit(inContext), inB, &EEUpdateContextOf(inContext)->mAirport);
-    case EE_UNITS_UPD_X_HELICOPTER_PATH: EEHelicopterPathToGoal(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_HELICOPTER_TRANSPORT_PATH: EEHelicopterTransportPathToGoal(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_HELICOPTER_PRIEST_PATH: EEHelicopterPriestPathToGoal(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_AIR_ANIMAL_PATH: EEAirAnimalPathToGoal(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
+    case EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL: ee_units_uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;   // uca_air.rs
+    case EE_UNITS_UPD_X_LANDABLE: return ee_units_uca_call(EE_UNITS_UCA_DO_LANDABLE_OP, EEUpdateClass(inContext), EEUpdateUnit(inContext), EEObj(&EEUpdateContextOf(inContext)->mAirport), (int32_t)inA, inB, NULL);   // uca_air.rs
+    case EE_UNITS_UPD_X_HELICOPTER_PATH: ee_units_uca_call(EE_UNITS_UCA_DO_HELICOPTER_PATH, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
+    case EE_UNITS_UPD_X_HELICOPTER_TRANSPORT_PATH: ee_units_ucx_call(EE_UNITS_UCX_DO_HELICOPTER_PATH, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0); break;   // ucx_transports.rs
+    case EE_UNITS_UPD_X_HELICOPTER_PRIEST_PATH: ee_units_uc_rest(EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;   // uc_rest.rs
+    case EE_UNITS_ACT_AIR_ANIMAL_PATH: ee_units_uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_PATH, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
     case EE_UNITS_ACT_CIRCLE_SIDE: ee_units_cr_circle_side(EEObj(EEUpdateUnit(inContext))); break;   // cls_carrier.rs
-    case EE_UNITS_UPD_X_AIRPLANE_HOLDING: EEAirplaneHoldingPattern(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_SPACESHIP_HOLDING: EEPlanetSpaceshipHoldingPattern(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
+    case EE_UNITS_UPD_X_AIRPLANE_HOLDING: ee_units_cr_holding_pattern(EEObj(EEUpdateClass(inContext)), EEObj(EEUpdateUnit(inContext))); break;   // cls_carrier.rs
+    case EE_UNITS_UPD_X_SPACESHIP_HOLDING: ee_units_uca_call(EE_UNITS_UCA_DO_SPACESHIP_HOLDING, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
     case EE_UNITS_ACT_FLY_OFF_MAP: EEUpdateClass(inContext)->FlyOffMap(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_CLASS_ACTION_CHANGED: EEUpdateClass(inContext)->ActionChanged(EEUpdateUnit(inContext)); break;
     default: break;
