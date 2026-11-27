@@ -120,8 +120,6 @@ pub const EE_CP_PLAYER_EXPLORE_UNSEEN: i32 = 397;
 pub const EE_CP_PLAYER_ENGINE_NAME: i32 = 398;
 pub const EE_CP_PLAYER_ENGINE_SEES_ALL: i32 = 399;
 pub const EE_CP_PLAYER_ENGINE_FILLS_GARRISON: i32 = 430;
-/// `mComputerPlayer = player`
-pub const EE_CP_PLAYER_SET_SELF: i32 = 402;
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 pub const EE_CP_PLAYER_BEHAVIORS: i32 = 403;
 pub const EE_CP_PLAYER_AI_LEVEL: i32 = 404;
@@ -411,7 +409,9 @@ pub unsafe extern "C" fn ee_cp_pl_init(player: u64) {
         pg::ee_cp_lists_new(cp.ctx.fields);
     }
     placement_new(player);
-    cp.q(EE_CP_PLAYER_SET_SELF, 0, 0, &[]);
+    // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
+    // SAFETY: the player being constructed, its `EEPlayer` base made
+    unsafe { (*crate::world::player_fields::objects_of(player)).mComputerPlayer = player as usize as *mut _ };
 }
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the

@@ -176,7 +176,6 @@ pub enum EePhysCpp {
     PlayerSavedGroupLast,
     CivBuilderBlink,
     PlayerGetSlot,
-    PlayerActiveGroup,
     PlayerRunningGroups,
     PlayerRunningGroup,
     PlayerAirTraffic,
@@ -270,6 +269,11 @@ fn rts(p: P) -> *mut ee_sim::world::player_fields::EeUnitsRtsPlayerFields {
 }
 fn saved(p: P) -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
     ee_sim::world::player_fields::saved_of(p as u64)
+}
+/// `mActiveGroup` of a live player
+fn active_group(p: P) -> P {
+    // SAFETY: a live player's record
+    unsafe { (*ee_sim::world::player_fields::objects_of(p as u64)).mActiveGroup as P }
 }
 fn fields(p: P) -> *mut ee_sim::world::player_fields::EeUnitsPlayerFields {
     ee_sim::world::player_fields::fields_of(p as u64)
@@ -720,7 +724,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
                 unsafe { (*rts(player)).mPlayerID } as c_long
             ),
         );
-        let group = hp(O::PlayerActiveGroup, player, &[]);
+        let group = active_group(player);
         if group != 0 {
             put(file, "\n");
             let count = h(O::SelectedCount, group, &[]) as c_ulong;
@@ -852,7 +856,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     for i in 0..h0(O::NumPlayers) {
         let player = hp(O::Player, 0, &[i]);
         if flags & 0x200 != 0 {
-            let group = hp(O::PlayerActiveGroup, player, &[]);
+            let group = active_group(player);
             if group != 0 {
                 let count = h(O::SelectedCount, group, &[]) as c_ulong;
                 for j in 0..count {
@@ -1162,7 +1166,7 @@ fn physics_log(message: P, time: c_long, select: u8) {
     let record = if player != 0 { hp(O::GameCast, message, &[]) } else { 0 };
     if player != 0 {
         let bytes = if record != 0 { h(O::RecordBytes, record, &[]) } else { 0 };
-        let (group, kind) = (h(O::PlayerActiveGroup, player, &[]), h(O::MsgType, message, &[]));
+        let (group, kind) = (active_group(player) as i64, h(O::MsgType, message, &[]));
         // SAFETY: the message's record bytes (or null), the live player and group
         unsafe {
             ee_sim::units::order_log::ee_units_order_log(

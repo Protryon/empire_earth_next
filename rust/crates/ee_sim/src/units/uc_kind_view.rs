@@ -40,7 +40,7 @@ pub(crate) fn kind_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mu
         Kind::Buildings => buildings(x, op, b, f),
         Kind::Ground => ground(x, op, f),
         Kind::Kinds => kinds(x, op).or_else(|| kinds_call(x, op, b, c, f)),
-        Kind::People => people(x, op, f),
+        Kind::People => people(x, op, b, f),
         Kind::Shots => shots(x, op, f),
         Kind::Transports => transports(x, op, f),
     }
@@ -264,7 +264,7 @@ fn kinds(x: &Ctx<'_>, op: i32) -> Option<i64> {
     })
 }
 
-fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
+fn people(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
         EE_UNITS_UCP_WORK_TIMER => long(world_field!(u()?.complex(), mWorkTimer)),
@@ -273,6 +273,11 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_ENEMY_STATE => {
             let other = o()?.player()?.id() as usize;
             u()?.player()?.enemy(other) as i64
+        }
+        // the can-convert read: the priest's player at war with the target's
+        EE_UNITS_UCP_CAN_CONVERT_READ if b == EE_UNITS_UCP_CC_ENEMY => {
+            let other = o()?.player()?.id() as usize;
+            i64::from(u()?.player()?.enemy(other) != 0)
         }
         EE_UNITS_UCP_RESISTANCE => {
             f[0] = world_field!(o()?.stats()?.fields(), mConversionResistance);

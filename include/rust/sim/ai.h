@@ -159,9 +159,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_FORMAT_F2 = 57;
 /// the complex unit `a`'s `DistanceSquaredToUnit(b)` (the float's bits)
 constexpr static const int32_t EE_AI_NEXT_HOST_DISTANCE2 = 58;
 
-/// the player `a`'s `mComputerPlayer` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_COMPUTER = 59;
-
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 constexpr static const int32_t EE_AI_NEXT_HOST_AREAS = 60;
@@ -603,9 +600,7 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_GOAL = 143;
 
 constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_RESOURCE = 144;
 
-/// the player's `mActiveGroup`; its `Clear()`
-constexpr static const int32_t EE_AI_UNITS_HOST_ACTIVE_GROUP = 145;
-
+/// the player's `mActiveGroup`'s `Clear()`
 constexpr static const int32_t EE_AI_UNITS_HOST_GROUP_CLEAR = 146;
 
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)

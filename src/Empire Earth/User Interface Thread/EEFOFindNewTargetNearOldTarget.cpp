@@ -198,7 +198,6 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
 {
     switch (inOp) {
     case EE_UNITS_SR_SAME_PLAYER: return EESrUnit(inA)->mPlayer == EESrComplex(inUnit)->mPlayer;
-    case EE_UNITS_SR_ENEMY: return EESrComplex(inUnit)->mPlayer->mEnemies[EESrUnit(inA)->mPlayer->GetPlayerID()] != 0;
     case EE_UNITS_SR_HIT_POINTS: return EESrComplex(inA)->mHitPoints;
     case EE_UNITS_SR_DISABLED: return EESrComplex(inA)->mIsDisabled;
     case EE_UNITS_SR_PROTECTED: return EESrComplex(inA)->IsProtected();
@@ -418,7 +417,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_LF_REPAIRABLE: return UbObj<EEComplexUnit>(inA)->IsRepairable();
     case EE_UNITS_LF_HEAL_THRESHOLD: (*ioF)[0] = UUUnit(inA)->mUnitClass->GetHealThreshold(); return 0;
     case EE_UNITS_LF_PLAYER: return UUHandle(UUUnit(inA)->mPlayer);
-    case EE_UNITS_LF_ALLIED: return UUUnit(inA)->mPlayer->mEnemies[UUUnit(inB)->mPlayer->GetPlayerID()] == 0;
     case EE_UNITS_LF_SET_COUNT: return (int64_t)gUnitSetManager.GetSize();
     case EE_UNITS_LF_SET_CONTAINS: return gUnitSetManager.Contains(UbObj<EEComplexUnit>(inA)->mUnitClass->mUnitType, (unsigned long)inC);
     case EE_UNITS_LF_SOUND_FRAME0: return (int64_t)UUUnit(inA)->GetModel()->mSound1Frames[0];

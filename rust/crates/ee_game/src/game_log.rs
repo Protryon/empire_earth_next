@@ -13,6 +13,7 @@
 //! and game over are one-statement cases of EEGameLog.cpp's `EECore11OpB` (gamecpp's `Eg` ops; was the C++ host
 //! `ee_game_log_host`, game core lane round 11, lane B).
 
+use crate::gamecpp::pobj;
 use std::os::raw::{c_char, c_long, c_ulong};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::Mutex;
@@ -254,7 +255,7 @@ fn open(l: &mut Log) {
     for i in 1..world.num_players() as usize {
         let Some(p) = world.player(i) else { continue };
         let pl = p.handle() as P;
-        let ai = hp(O::EgComputer, pl, &[]);
+        let ai = pobj(pl).mComputerPlayer as P;
         let kind = if h(O::EgIsHuman, pl, &[]) != 0 {
             "human"
         } else if ai != 0 {

@@ -227,6 +227,14 @@ impl P {
         // SAFETY: the caller's contract
         unsafe { !(*crate::world::player_fields::objects_of(self.0)).mComputerPlayer.is_null() }
     }
+    /// `mHumanPlayer != NULL`
+    ///
+    /// # Safety
+    /// A live player.
+    unsafe fn has_human(self) -> bool {
+        // SAFETY: the caller's contract
+        unsafe { !(*crate::world::player_fields::objects_of(self.0)).mHumanPlayer.is_null() }
+    }
     /// `mEnemies[other's mPlayerID]`
     ///
     /// # Safety
@@ -235,6 +243,16 @@ impl P {
         // SAFETY: the caller's contract
         unsafe { (*self.saved()).mEnemies[(*other.rts()).mPlayerID as usize] }
     }
+}
+
+/// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
+///
+/// # Safety
+/// Both live units with live players.
+pub(crate) unsafe fn units_enemy_state(a: u64, b: u64) -> c_ulong {
+    let l = layout();
+    // SAFETY: the caller's contract
+    unsafe { P(U(a, l).player()).enemy_of(P(U(b, l).player())) }
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`, `kActionUnderAttack`
@@ -1891,6 +1909,7 @@ pub(crate) unsafe fn cond_host_view(
                 }
             }
             EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
+            EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
             EE_UNITS_UAI_HAS_BLOCKING => i64::from(!(*u.cx()).mBlockingUnit.is_null()),
             EE_UNITS_UAI_IS_MELEE => i64::from(flag!(u.class(), mIsMelee)),
             EE_UNITS_UAI_VELOCITY => {

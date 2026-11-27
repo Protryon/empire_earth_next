@@ -18,6 +18,7 @@
     clippy::manual_is_multiple_of
 )]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::Ge3DPoint;
@@ -184,7 +185,7 @@ fn chat_game_line(text: P) {
 
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
-    let group = hp(O::PlActiveGroup, sender(m), &[]);
+    let group = pobj(sender(m)).mActiveGroup as P;
     let formation = hp(O::FormationCreate, 0, &[get::<i32>(m, 1) as i64]);
     h(O::FormationSetB5C, formation, &[get_bool(m, 2) as i64]);
     h(O::SelGroupSetFormation, group, &[pa(formation)]);
@@ -365,7 +366,7 @@ fn saved_group_select(m: P) {
     let local_slot = h(O::PlGetSlot, current(), &[]);
     h(
         O::SelGroupSelectSaved,
-        hp(O::PlActiveGroup, pl, &[]),
+        pobj(pl).mActiveGroup as P,
         &[pa(hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64])), 1],
     );
     if slot == local_slot && *wm::<bool>(O::WExecutingLocalSelection) {
@@ -374,7 +375,7 @@ fn saved_group_select(m: P) {
         h(O::MainGroupReset, main_group, &[]);
         h(O::MainFormSetUiState, 0, &[0]);
         h(O::MainFormSetCursorLocked, 0, &[0]);
-        let unit = hp(O::SelGroupFirstUnit, hp(O::PlSelectedGroup, pl, &[]), &[]);
+        let unit = hp(O::SelGroupFirstUnit, pobj(pl).mSelectedGroup as P, &[]);
         if unit != 0 {
             if get_bool(m, 2) {
                 h(O::UnPosition, unit, &[ptr(&mut location)]);

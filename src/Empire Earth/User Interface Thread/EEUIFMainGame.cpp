@@ -172,7 +172,6 @@ extern "C" bool ee_screenscpp_cur_convert(uintptr_t inCtx, uint32_t inIndex)
 extern "C" bool ee_screenscpp_cur_shielded() { return EEScratch<bool>(kScratchCurShielded); }
 // UpdateCursorKind's reads (cursor_ffi.rs ee_screens_update_cursor_kind) and its result
 extern "C" EEPlayer* ee_screenscpp_cur_local_player() { return gWorld.GetCurrentPlayer(); }
-extern "C" EESelectedGroup* ee_screenscpp_cur_selected_group(EEPlayer* inPlayer) { return inPlayer->mSelectedGroup; }
 extern "C" EEComplexUnit* ee_screenscpp_cur_group_first(EESelectedGroup* inGroup) { return inGroup->GetFirstUnit(); }
 extern "C" void ee_screenscpp_cur_set_pointer(int32_t inKind) { gMouse->mPointer = inKind; }
 // the host's one-call ops (cursor_calls.rs; the host's switch until UI lane round 16)
@@ -239,8 +238,6 @@ extern "C" bool ee_screenscpp_view_contains(float inX, float inY)
 { return gViewport.GetViewRectangle().Contains(GE2DPoint(inX, inY)); }
 extern "C" bool ee_screenscpp_picked_owned_by_current(uintptr_t inRec)
 { return gWorld.GetCurrentPlayer() == static_cast<EEUnit*>(R(inRec)->mPicked)->mPlayer; }
-extern "C" bool ee_screenscpp_picked_owner_hostile(uintptr_t inRec)
-{ return static_cast<EEUnit*>(R(inRec)->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0; }
 extern "C" bool ee_screenscpp_picked_seen_by_current(uintptr_t inRec)
 { return EECombatIsSeenBy(static_cast<EEComplexUnit*>(static_cast<EEUnit*>(R(inRec)->mPicked)), gWorld.GetCurrentPlayer(), true); }
 extern "C" bool ee_screenscpp_mf_first_from_group(uintptr_t inRec)

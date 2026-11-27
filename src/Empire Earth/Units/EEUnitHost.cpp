@@ -125,13 +125,6 @@ extern "C" void ee_units_host_unit_clear_goals(uint32_t inUnit)
     ComplexOf(inUnit)->ClearGoals(0);
 }
 
-// ---- EEMSetAirportCommand's and EEMSetRallyGoal's calls (rally.rs) ----
-
-extern "C" void* ee_units_host_player_selection(void* inPlayer)
-{
-    return static_cast<EEGroup*>(static_cast<EEPlayer*>(inPlayer)->mActiveGroup);
-}
-
 // the reads below are made on the objects
 extern "C" uint8_t ee_units_host_unit_seen_by(uint32_t inUnit, void* inPlayer)
 {

@@ -726,7 +726,7 @@ shims! {
     fn rasterizer_view_contains(x: f32, y: f32) -> bool = ee_screenscpp_rasterizer_view_contains;
     fn view_contains(x: f32, y: f32) -> bool = ee_screenscpp_view_contains;
     fn picked_owned_by_current(rec: usize) -> bool = ee_screenscpp_picked_owned_by_current;
-    fn picked_owner_hostile(rec: usize) -> bool = ee_screenscpp_picked_owner_hostile;
+    fn picked_owner_hostile(rec: usize) -> bool = player_direct::picked_owner_hostile;
     fn picked_seen_by_current(rec: usize) -> bool = ee_screenscpp_picked_seen_by_current;
     fn mf_first_from_group(rec: usize) -> bool = ee_screenscpp_mf_first_from_group;
     fn mf_first_clear(rec: usize) = ee_screenscpp_mf_first_clear;

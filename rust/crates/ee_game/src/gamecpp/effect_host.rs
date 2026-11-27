@@ -9,6 +9,7 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::gamecpp::pobj;
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -615,7 +616,7 @@ pub extern "C" fn ee_gamecpp_fx_set_area_effects(ask: *mut c_void, count: i32) {
 pub extern "C" fn ee_gamecpp_fx_icons_selected(ask: *mut c_void) -> bool {
     let cx = hp(O::UnComplex, head(eff(ask)).unit as P, &[]);
     let kind = class_fields(hp(O::UnClass, cx, &[])).mUnitType;
-    let group = hp(O::PlActiveGroup, hp(O::UnPlayer, cx, &[]), &[]);
+    let group = pobj(hp(O::UnPlayer, cx, &[])).mActiveGroup as P;
     let mut selected = if group != 0 { h(O::FxGroupHasType, group, &[kind as i64]) != 0 } else { false };
     if group != 0
         && (kind == FX_TYPE_TOWN_CENTER || kind == FX_TYPE_CAPITOL)
@@ -714,7 +715,7 @@ fn goal_unit(unit: u32) -> P {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_goal_player(_: *mut c_void, player: u32) -> EeGfxGoalPlayer {
     let pl = hp(O::WorldPlayer, 0, &[player as i64]);
-    let group = hp(O::FxPlSelectedGroup, pl, &[]);
+    let group = pobj(pl).mSelectedGroup as P;
     GOAL_GROUP.store(group, Ordering::Relaxed);
     // SAFETY: the player's record
     let shift_mode = unsafe { (*rec::<EeUnitsPlayerFields>(O::PlFields, pl)).mShiftMode };

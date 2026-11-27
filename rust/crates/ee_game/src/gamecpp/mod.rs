@@ -444,9 +444,7 @@ pub enum EeGameCpp {
     PlCivApplyLevel21,
     PlCivSetName,
     PlColorIsPlayerColor,
-    PlComputerPlayer,
     PlDelete,
-    PlFirstUnit,
     PlIsHuman,
     PlLoadButtons,
     PlLoadFrom,
@@ -908,7 +906,6 @@ pub enum EeGameCpp {
     PhysPost,
     PhysSetSeed,
     PhysSetSlowPlayback,
-    PlActiveGroup,
     PlAddEvent,
     PlAddResource,
     PlAddTribute,
@@ -929,7 +926,6 @@ pub enum EeGameCpp {
     PlSavedGroupAt,
     PlSavedGroupsSet,
     PlSelectedCopyActive,
-    PlSelectedGroup,
     PlSetHackUnitClass,
     PlSetSelectedViewedUnit,
     PlTakeResource,
@@ -1593,7 +1589,6 @@ pub enum EeGameCpp {
     FxTileVisibleTo,
     FxTileSeenBy,
     FxPlIsAlly,
-    FxPlSelectedGroup,
     FxGroupHasType,
     FxGroupUnit,
     FxGroupNumUnits,
@@ -1847,8 +1842,6 @@ pub enum EeGameCpp {
     PphVerifyType3,
     PphPlayerLoad,
     PphPlayerSave,
-    PphComputerOf,
-    PphHasHuman,
     PphVerifyPlayerType,
     PphCpSetEngineNext,
     PphCpEngine,
@@ -1918,11 +1911,8 @@ pub enum EeGameCpp {
     PwNodeNext,
     PwTileSetTerrainType,
     PwNumPlayers,
-    PwPlayerFirstUnit,
     PwPlayerGetUnit,
     PwPlayerSetBucketFirst,
-    PwPlayerSetFirstUnit,
-    PwPlayerSetLastUnit,
     PwUnitNext,
     PwUnitSetPrevious,
     PwUnitSetNext,
@@ -2233,7 +2223,6 @@ pub enum EeGameCpp {
     SsWorldPlayer,
     SsWorldPlayerBySlot,
     SsPlIsHuman,
-    SsPlHasHuman,
     SsPlId,
     SsPlNameFromMsg,
     SsWorldReconnect,
@@ -3129,7 +3118,6 @@ pub enum EeGameCpp {
     EgColorGreen,
     EgColorIndex,
     EgColorRed,
-    EgComputer,
     EgEngineName,
     EgGameOver,
     EgGameTime,
@@ -3157,7 +3145,6 @@ pub enum EeGameCpp {
     C11NmSender,
     C11NmPlayer,
     C11NmCurrent,
-    C11NmGroup,
     C11NmSavedGroup,
     C11NmGroupCount,
     C11NmGroupUnit,
@@ -3179,7 +3166,6 @@ pub enum EeGameCpp {
     C11NmUnitNext,
     C11NmUnitAsComplex,
     C11NmUnitInSet,
-    C11NmPlayerFirstUnit,
     C11NmPlayerTradePrice,
     C11NmWorldNumPlayers,
     C11NmWorldCurrentIndex,
@@ -3319,6 +3305,12 @@ mod sys {
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
+
+/// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
+pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
+    // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
+    unsafe { &mut *ee_sim::world::player_fields::objects_of(pl as u64) }
+}
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
     let mut ai = [0i64; 8];

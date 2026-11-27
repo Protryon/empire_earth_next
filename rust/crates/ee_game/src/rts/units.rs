@@ -40,10 +40,7 @@ ee_base::cpp_shims! {
     fn register(unit: usize) = ee_rtsucpp_register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
-    fn player_fields(player: usize) -> *mut EeUnitsRtsPlayerFields = ee_rtspcpp_player_fields;
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_rtspcpp_buckets;
-    fn first_slot(player: usize) -> *mut usize = ee_rtspcpp_first_slot;
-    fn last_slot(player: usize) -> *mut usize = ee_rtspcpp_last_slot;
     fn pending_size(player: usize) -> usize = ee_rtspcpp_pending_size;
     fn pending_at(player: usize, index: usize) -> usize = ee_rtspcpp_pending_at;
     fn pending_clear(player: usize) = ee_rtspcpp_pending_clear;
@@ -62,6 +59,32 @@ ee_base::cpp_shims! {
     fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
 }
 
+/// The player's records the bodies write in place: its `EeUnitsRtsPlayerFields` base and its `mFirstUnit` and
+/// `mLastUnit` (`EeUnitsPlayerObjects`). The game reaches them through `EePlayerHead` (ee_sim player_objects.rs); the
+/// tests' world answers its own.
+pub trait PlayerRecords {
+    fn player_fields(&mut self, player: usize) -> *mut EeUnitsRtsPlayerFields;
+    fn first_slot(&mut self, player: usize) -> *mut usize;
+    fn last_slot(&mut self, player: usize) -> *mut usize;
+}
+
+#[cfg(not(test))]
+impl PlayerRecords for ee_base::shim::ShimFfi {
+    fn player_fields(&mut self, player: usize) -> *mut EeUnitsRtsPlayerFields {
+        ee_sim::world::player_fields::rts_of(player as u64)
+    }
+    fn first_slot(&mut self, player: usize) -> *mut usize {
+        let o = ee_sim::world::player_fields::objects_of(player as u64);
+        // SAFETY: a place in the live player's record (no read)
+        unsafe { core::ptr::addr_of_mut!((*o).mFirstUnit) }.cast()
+    }
+    fn last_slot(&mut self, player: usize) -> *mut usize {
+        let o = ee_sim::world::player_fields::objects_of(player as u64);
+        // SAFETY: as first_slot
+        unsafe { core::ptr::addr_of_mut!((*o).mLastUnit) }.cast()
+    }
+}
+
 /// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -71,7 +94,7 @@ pub struct EeRtsUnitBucket {
 }
 
 /// The unit's link's two members (`RTSUnitLink`: next, then previous).
-fn link<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut [usize; 2] {
+fn link<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> *mut [usize; 2] {
     // SAFETY: the unit's member
     unsafe { *c.node_slot(unit) as *mut [usize; 2] }
 }
@@ -101,7 +124,13 @@ fn check_on() -> bool {
 
 /// `RTSUnitListFailed`: the broken chain reported on stderr (where, what, the unit and its links, the other unit's or
 /// the chain head's), then the process stops (a test panics with `what`).
-fn list_failed<C: UnitsCpp>(c: &mut C, where_: *const c_char, what: *const c_char, unit: usize, other: usize) {
+fn list_failed<C: UnitsCpp + PlayerRecords>(
+    c: &mut C,
+    where_: *const c_char,
+    what: *const c_char,
+    unit: usize,
+    other: usize,
+) {
     // SAFETY: the callers' literals
     let text = |p: *const c_char| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
     let mut line = format!("EE-UNITLIST FAILED in {}: {}; ", text(where_), text(what));
@@ -143,7 +172,7 @@ fn list_failed<C: UnitsCpp>(c: &mut C, where_: *const c_char, what: *const c_cha
 }
 
 /// A unit (or a chain head) is in a chain: a head always is; a unit has a previous link.
-fn in_chain<C: UnitsCpp>(c: &mut C, unit: usize) -> bool {
+fn in_chain<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) -> bool {
     if c.dummy_head(unit) != 0 {
         return true;
     }
@@ -153,7 +182,7 @@ fn in_chain<C: UnitsCpp>(c: &mut C, unit: usize) -> bool {
 }
 
 /// `RTSCheckNeighbours` (debugging): the unit's neighbours point back at it.
-fn check_neighbours<C: UnitsCpp>(c: &mut C, unit: usize, where_: &core::ffi::CStr) {
+fn check_neighbours<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, where_: &core::ffi::CStr) {
     let l = link(c, unit);
     // SAFETY: a live link
     let (prev, next) = unsafe { ((*l)[PREV], (*l)[NEXT]) };
@@ -191,7 +220,7 @@ fn check_neighbours<C: UnitsCpp>(c: &mut C, unit: usize, where_: &core::ffi::CSt
 ///
 /// # Safety
 /// `head` is null or a live chain head.
-pub unsafe fn check_unit_list<C: UnitsCpp>(c: &mut C, head: usize, where_: *const c_char) {
+pub unsafe fn check_unit_list<C: UnitsCpp + PlayerRecords>(c: &mut C, head: usize, where_: *const c_char) {
     if !check_on() || head == 0 {
         return;
     }
@@ -219,7 +248,7 @@ pub unsafe fn check_unit_list<C: UnitsCpp>(c: &mut C, head: usize, where_: *cons
 }
 
 /// `RTSUnit::Reset`: no id, no node, tile or neighbours, off the map, no owner, flags cleared.
-pub fn reset<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn reset<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     let f = c.unit_fields(unit);
     // SAFETY: the unit's members
     unsafe {
@@ -239,7 +268,7 @@ pub fn reset<C: UnitsCpp>(c: &mut C, unit: usize) {
 }
 
 /// `RTSUnit::RTSUnit`'s body: reset, not valid, the node freed.
-pub fn construct<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn construct<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     reset(c, unit);
     let f = c.unit_fields(unit);
     // SAFETY: the unit's members
@@ -250,7 +279,7 @@ pub fn construct<C: UnitsCpp>(c: &mut C, unit: usize) {
 }
 
 /// `RTSUnit::Initialize`: reset, valid, a new link unless `linked` is 0.
-pub fn initialize<C: UnitsCpp>(c: &mut C, unit: usize, linked: c_long) {
+pub fn initialize<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, linked: c_long) {
     reset(c, unit);
     let f = c.unit_fields(unit);
     // SAFETY: the unit's members
@@ -262,14 +291,14 @@ pub fn initialize<C: UnitsCpp>(c: &mut C, unit: usize, linked: c_long) {
 }
 
 /// `RTSUnit::Clear`: reset, not valid.
-pub fn clear<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn clear<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     reset(c, unit);
     // SAFETY: the unit's member
     unsafe { (*c.unit_fields(unit)).mIsValid = false };
 }
 
 /// `RTSUnit::RemoveFromList`: out of its owner's list.
-pub fn remove_from_list<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn remove_from_list<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     // SAFETY: the units' members
     unsafe {
         let next = *c.next_slot(unit);
@@ -286,7 +315,7 @@ pub fn remove_from_list<C: UnitsCpp>(c: &mut C, unit: usize) {
 }
 
 /// `RTSUnit::InsertAfter`: into its owner's list after `after` (null: alone).
-pub fn insert_after<C: UnitsCpp>(c: &mut C, unit: usize, after: usize) {
+pub fn insert_after<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, after: usize) {
     remove_from_list(c, unit);
     // SAFETY: the units' members
     unsafe {
@@ -303,7 +332,7 @@ pub fn insert_after<C: UnitsCpp>(c: &mut C, unit: usize, after: usize) {
 }
 
 /// `RTSUnit::Link`: into the tile chain after `after` (a unit, or the chain's head: then first).
-pub fn link_after<C: UnitsCpp>(c: &mut C, unit: usize, after: usize) {
+pub fn link_after<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, after: usize) {
     unlink(c, unit);
     let check = check_on();
     if check && !unsafe { (*c.unit_fields(unit)).mIsValid } {
@@ -339,7 +368,7 @@ pub fn link_after<C: UnitsCpp>(c: &mut C, unit: usize, after: usize) {
 }
 
 /// `RTSUnit::Unlink`: out of the tile chain.
-pub fn unlink<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn unlink<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     if check_on() {
         check_neighbours(c, unit, c"RTSUnit::Unlink (before)");
     }
@@ -379,7 +408,7 @@ fn verify(ok: bool, line: c_ulong, expression: &core::ffi::CStr) {
 }
 
 /// `RTSUnit::Invalidate`: out of the owner's list and the tile chain, not valid.
-pub fn invalidate<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn invalidate<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     let f = c.unit_fields(unit);
     verify(unsafe { (*f).mIsValid }, 80, c"this->mIsValid == true");
     remove_from_list(c, unit);
@@ -391,7 +420,7 @@ pub fn invalidate<C: UnitsCpp>(c: &mut C, unit: usize) {
 }
 
 /// `RTSUnit::FreeNode`: out of the registry and the store, the link deleted.
-pub fn free_node<C: UnitsCpp>(c: &mut C, unit: usize) {
+pub fn free_node<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
     let f = c.unit_fields(unit);
     verify(!unsafe { (*f).mIsValid }, 119, c"this->mIsValid == false");
     c.unregister(unit);
@@ -407,7 +436,7 @@ pub fn free_node<C: UnitsCpp>(c: &mut C, unit: usize) {
 
 /// `RTSUnit::UpdateTile`: the map's tile at the unit's tile coordinates (off the map: none; no such tile: off the
 /// map).
-pub fn update_tile<C: UnitsCpp>(c: &mut C, unit: usize, map: usize) {
+pub fn update_tile<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, map: usize) {
     let f = c.unit_fields(unit);
     // SAFETY: the unit's members
     unsafe {
@@ -426,13 +455,13 @@ pub fn update_tile<C: UnitsCpp>(c: &mut C, unit: usize, map: usize) {
 
 // ---- the player
 
-fn bucket<C: UnitsCpp>(c: &mut C, player: usize, index: usize) -> *mut EeRtsUnitBucket {
+fn bucket<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, index: usize) -> *mut EeRtsUnitBucket {
     // SAFETY: the player's 128 buckets
     unsafe { c.buckets(player).add(index & 0x7f) }
 }
 
 /// `RTSPlayer::Reset`: no slot, no units, no ids, flags cleared.
-pub fn player_reset<C: UnitsCpp>(c: &mut C, player: usize) {
+pub fn player_reset<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     let f = c.player_fields(player);
     // SAFETY: the player's members
     unsafe {
@@ -449,7 +478,7 @@ pub fn player_reset<C: UnitsCpp>(c: &mut C, player: usize) {
 }
 
 /// `RTSPlayer::AddPendingUnits`: every pending unit added (a virtual), the list optionally released.
-pub fn add_pending_units<C: UnitsCpp>(c: &mut C, player: usize, keep_id: bool, release: bool) {
+pub fn add_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, keep_id: bool, release: bool) {
     let mut i = 0;
     while i < c.pending_size(player) {
         let u = c.pending_at(player, i);
@@ -462,7 +491,7 @@ pub fn add_pending_units<C: UnitsCpp>(c: &mut C, player: usize, keep_id: bool, r
 }
 
 /// `RTSPlayer::ReleasePendingUnits`: every pending unit dereferenced, the list emptied.
-pub fn release_pending_units<C: UnitsCpp>(c: &mut C, player: usize) {
+pub fn release_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     let mut i = 0;
     while i < c.pending_size(player) {
         let u = c.pending_at(player, i);
@@ -474,7 +503,7 @@ pub fn release_pending_units<C: UnitsCpp>(c: &mut C, player: usize) {
 
 /// `RTSPlayer::AddUnit`: a new id (the player's in the top byte, the next unique one below; its sight placed when
 /// it is linked) unless `keep_id`, then `InsertUnit`.
-pub fn add_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize, keep_id: bool) {
+pub fn add_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usize, keep_id: bool) {
     if !keep_id {
         let f = c.player_fields(player);
         let uf = c.unit_fields(unit);
@@ -492,7 +521,7 @@ pub fn add_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize, keep_id: boo
 
 /// `RTSPlayer::InsertUnit`: the unit referenced, registered, owned and stored, then into the player's list: in
 /// its bucket's chain (after the bucket's first unit), or at the end for a new bucket.
-pub fn insert_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize) {
+pub fn insert_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usize) {
     let f = c.player_fields(player);
     let id = unsafe { (*c.unit_fields(unit)).mUnitID };
     c.unit_reference(unit);
@@ -528,7 +557,7 @@ pub fn insert_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize) {
 /// `RTSPlayer::RemoveKilledUnits`: every killed unit out of the player (its sight removed when linked and the
 /// player keeps a visibility map; the list's ends and its bucket fixed; out of the store; invalidated and
 /// dereferenced), the virtuals around each removal and after all of them.
-pub fn remove_killed_units<C: UnitsCpp>(c: &mut C, player: usize) {
+pub fn remove_killed_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     let f = c.player_fields(player);
     let mut i = 0;
     while i < c.killed_size(player) {
@@ -568,7 +597,7 @@ pub fn remove_killed_units<C: UnitsCpp>(c: &mut C, player: usize) {
 
 /// `RTSPlayer::GetChecksum`: the name's, then ("RTSPlayer-HashChecksum", 0) and ("RTSPlayer", id * 10 + units +
 /// next id).
-pub fn player_checksum<C: UnitsCpp>(c: &mut C, player: usize, checksum: usize) {
+pub fn player_checksum<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, checksum: usize) {
     let f = c.player_fields(player);
     let value =
         unsafe { (*f).mPlayerID.wrapping_mul(10).wrapping_add((*f).mUnitCount).wrapping_add((*f).mNextUniqueID) };
@@ -578,7 +607,7 @@ pub fn player_checksum<C: UnitsCpp>(c: &mut C, player: usize, checksum: usize) {
 }
 
 /// `RTSPlayer::GetPendingUnit`: NULL past the end.
-pub fn pending_unit<C: UnitsCpp>(c: &mut C, player: usize, index: c_ulong) -> usize {
+pub fn pending_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, index: c_ulong) -> usize {
     if (index as usize) < c.pending_size(player) {
         return c.pending_at(player, index as usize);
     }
@@ -586,7 +615,7 @@ pub fn pending_unit<C: UnitsCpp>(c: &mut C, player: usize, index: c_ulong) -> us
 }
 
 /// `RTSPlayer::GetUnit`: by id through its bucket's chain.
-pub fn player_unit<C: UnitsCpp>(c: &mut C, player: usize, id: c_ulong) -> usize {
+pub fn player_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, id: c_ulong) -> usize {
     let b = bucket(c, player, id as usize);
     // SAFETY: the bucket and the units' members
     unsafe {
@@ -603,7 +632,7 @@ pub fn player_unit<C: UnitsCpp>(c: &mut C, player: usize, id: c_ulong) -> usize 
 }
 
 /// `RTSPlayer::KillUnit`: queued for deletion once (or again when forced).
-pub fn kill_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize, force: bool) {
+pub fn kill_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: usize, force: bool) {
     let uf = c.unit_fields(unit);
     if !unsafe { (*uf).mIsQueuedForDelete } || force {
         unsafe { (*uf).mIsQueuedForDelete = true };
@@ -612,7 +641,12 @@ pub fn kill_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize, force: bool
 }
 
 /// `RTSPlayer::RepairPointers`: every unit's.
-pub fn repair_pointers<C: UnitsCpp>(c: &mut C, player: usize, first: c_ulong, second: c_ulong) -> c_long {
+pub fn repair_pointers<C: UnitsCpp + PlayerRecords>(
+    c: &mut C,
+    player: usize,
+    first: c_ulong,
+    second: c_ulong,
+) -> c_long {
     let mut unit = unsafe { *c.first_slot(player) };
     while unit != 0 {
         c.unit_repair_pointers(unit, first, second);
@@ -623,7 +657,13 @@ pub fn repair_pointers<C: UnitsCpp>(c: &mut C, player: usize, first: c_ulong, se
 
 /// `RTSPlayer::SaveUnits`: each bucket's count, then its units: the first, then from the chain's last back to
 /// the second (the original's order); the first error.
-pub fn save_units<C: UnitsCpp>(c: &mut C, player: usize, major: c_ulong, minor: c_ulong, file: usize) -> c_long {
+pub fn save_units<C: UnitsCpp + PlayerRecords>(
+    c: &mut C,
+    player: usize,
+    major: c_ulong,
+    minor: c_ulong,
+    file: usize,
+) -> c_long {
     let mut result: c_long = 0;
     for i in 0..0x80 {
         let b = bucket(c, player, i);
@@ -982,6 +1022,18 @@ mod tests {
         }
     }
 
+    impl PlayerRecords for World {
+        fn player_fields(&mut self, _p: usize) -> *mut EeUnitsRtsPlayerFields {
+            &mut *self.player
+        }
+        fn first_slot(&mut self, _p: usize) -> *mut usize {
+            &mut *self.first
+        }
+        fn last_slot(&mut self, _p: usize) -> *mut usize {
+            &mut *self.last
+        }
+    }
+
     impl UnitsCpp for World {
         fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
             &mut **self.fields.get_mut(&unit).unwrap()
@@ -1059,17 +1111,8 @@ mod tests {
         fn store_insert(&mut self, unit: usize, id: c_ulong, _p: usize) {
             self.note(format!("store_insert({unit}, {id})"));
         }
-        fn player_fields(&mut self, _p: usize) -> *mut EeUnitsRtsPlayerFields {
-            &mut *self.player
-        }
         fn buckets(&mut self, _p: usize) -> *mut EeRtsUnitBucket {
             self.buckets.as_mut_ptr()
-        }
-        fn first_slot(&mut self, _p: usize) -> *mut usize {
-            &mut *self.first
-        }
-        fn last_slot(&mut self, _p: usize) -> *mut usize {
-            &mut *self.last
         }
         fn pending_size(&mut self, _p: usize) -> usize {
             self.pending.len()

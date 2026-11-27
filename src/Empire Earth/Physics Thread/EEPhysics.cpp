@@ -310,7 +310,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
     case O::PlayerSavedGroupLast: return PL->mSavedGroups.GetLastValue((unsigned long)a[0]);
     case O::PlayerGetSlot: return PL->GetSlot();
-    case O::PlayerActiveGroup: return P64(PL->mActiveGroup);
     case O::PlayerRunningGroups: return PL->GetNumRunningGroups();
     case O::PlayerRunningGroup: return P64(PL->GetRunningGroup((unsigned long)a[0]));
     case O::PlayerAirTraffic: return P64(PL->mAirTraffic[a[0]]);

@@ -490,7 +490,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsWorldPlayer: return P64(gWorld.mPlayers[a[0]]);
     case O::SsWorldPlayerBySlot: return P64(gWorld.GetPlayerBySlot((unsigned char)a[0]));
     case O::SsPlIsHuman: return ((EEPlayer*)p)->IsHuman();
-    case O::SsPlHasHuman: return ((EEPlayer*)p)->mHumanPlayer != NULL;
     case O::SsPlId: return (long long)((EEPlayer*)p)->mPlayerID;
     case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>((EEPlayer*)p)->SetName(((EEMRecord*)a[0])->mString);
         break;

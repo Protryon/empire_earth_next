@@ -858,7 +858,7 @@ pub fn players_digest(out: &mut Vec<String>) {
                 h(O::OptionsPlayerB36, 0, &[p as i64 - 1])
             );
         }
-        let c = gc::h(gc::O::PlComputerPlayer, q, &[]) as usize;
+        let c = gc::pobj(q).mComputerPlayer as usize;
         if c != 0 {
             const FLAGS: [O; 8] = [
                 O::ComputerActive,

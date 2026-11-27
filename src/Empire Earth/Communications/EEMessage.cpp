@@ -302,8 +302,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the players
     case O::PlName: return P64(&PL->mName);
     case O::PlGetSlot: return PL->GetSlot();
-    case O::PlActiveGroup: return P64(PL->mActiveGroup);
-    case O::PlSelectedGroup: return P64(PL->mSelectedGroup);
     case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);
     case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
         break;
@@ -529,7 +527,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11NmSender: return P64(gWorld.GetPlayerBySlot(NM_M->GetOriginatingSlot()));
     case O::C11NmPlayer: return P64(gWorld.mPlayers[NM_I[0]]);
     case O::C11NmCurrent: return P64(gWorld.GetCurrentPlayer());
-    case O::C11NmGroup: return P64(static_cast<EEGroup*>(NM_P->mActiveGroup));
     case O::C11NmSavedGroup: return P64(static_cast<EEGroup*>(NM_P->mGroups[NM_I[0]]));
     case O::C11NmGroupCount: return NM_G->GetNumUnits();
     case O::C11NmGroupUnit: return P64(NM_G->GetUnit(NM_I[0]));
@@ -554,7 +551,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11NmUnitNext: return P64(NM_U->mNext);
     case O::C11NmUnitAsComplex: return P64(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(NM_U)));
     case O::C11NmUnitInSet: return gUnitSetManager.GetSet(NM_I[1])->Contains(NM_U->mUnitClass->mUnitType);
-    case O::C11NmPlayerFirstUnit: return P64(NM_P->mFirstUnit);
     case O::C11NmPlayerTradePrice: return EEGetTradePrice(NM_P, (long)NM_I[1], (unsigned char)NM_I[2]);
     case O::C11NmWorldNumPlayers: return gWorld.mNumPlayers;
     case O::C11NmWorldCurrentIndex: return gWorld.mCurrentPlayer;

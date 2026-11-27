@@ -354,7 +354,7 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: c_ulong) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
-    let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
+    let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
     while u != 0 {
         if gc::h(gc::O::UnComplex, u, &[]) != 0
             && gc::h(gc::O::EcHitPoints, u, &[]) as c_long > 0
@@ -407,7 +407,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[]) {
         let p = crate::tech_tree::objects::world_player(i);
-        let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
+        let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
@@ -581,7 +581,7 @@ fn combat_capture_sweep() {
 fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     let (missile, torpedo) = (EEUnitCategory::kUnitCategoryMissile as i64, EEUnitCategory::kUnitCategoryTorpedo as i64);
     let mut all = Vec::new();
-    let mut u = if player != 0 { gc::h(gc::O::PlFirstUnit, player, &[]) as usize } else { 0 };
+    let mut u = if player != 0 { gc::pobj(player).mFirstUnit as usize } else { 0 };
     while u != 0 {
         let c = gc::h(gc::O::UnComplex, u, &[]) as usize;
         if c != 0

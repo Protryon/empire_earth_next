@@ -658,9 +658,6 @@ constexpr static const int32_t EE_CP_PLAYER_ENGINE_SEES_ALL = 399;
 
 constexpr static const int32_t EE_CP_PLAYER_ENGINE_FILLS_GARRISON = 430;
 
-/// `mComputerPlayer = player`
-constexpr static const int32_t EE_CP_PLAYER_SET_SELF = 402;
-
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 constexpr static const int32_t EE_CP_PLAYER_BEHAVIORS = 403;
 

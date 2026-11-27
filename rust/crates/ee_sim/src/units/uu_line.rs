@@ -312,7 +312,11 @@ mod game {
 
     impl LfHost for Game {
         fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
-            // SAFETY: inside the C++ call that handed over its live objects
+            // SAFETY (both): inside the C++ call that handed over its live objects
+            if op == crate::units::uu_fill::EE_UNITS_LF_ALLIED {
+                // unit `a`'s player not at war with unit `b`'s
+                return i64::from(unsafe { crate::units::cu_view::units_enemy_state(a, b) } == 0);
+            }
             unsafe { ee_units_lf_host(op, a, b, c, d, f) }
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {

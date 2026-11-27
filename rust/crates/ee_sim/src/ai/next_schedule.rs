@@ -49,7 +49,7 @@ pub extern "C" fn ee_ai_collect_computer_players() {
 }
 
 fn computer(p: &PlayerView<'_>) -> u64 {
-    host(EE_AI_NEXT_HOST_COMPUTER, std::ptr::null_mut(), p.handle() as i64, 0, 0) as u64
+    p.computer_player_handle()
 }
 
 /// `Update` (the physics tick): the game log's tick, the sim hash, the micro step, then the computer player whose
