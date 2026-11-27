@@ -125,6 +125,17 @@ pub fn new_socket_op(
 ) -> *mut c_void {
     cppcore::new_socket_op(kind, socket, bytes, addr.map_or(std::ptr::null(), |a| a as *const EeWonIpAddr), size)
 }
+/// A socket op of a Rust body's class with no socket and its write wait set (the lobby's `new SendFileOp(path)`:
+/// `SocketOp(NULL)`, `SetWaitForEvent(1, true)`); no reference yet (null before the table is bound: the body is
+/// dropped).
+pub fn new_body_socket_op(body: Box<dyn crate::sockops::SocketBody>) -> *mut c_void {
+    let o = cppcore::new_socket_op(EeWonCoreSocketOp::Close, null_mut(), null_mut(), std::ptr::null(), 0);
+    if let Some(s) = socket_op(o) {
+        s.set_body(body);
+        s.set_wait_for_event(1, true);
+    }
+    o
+}
 /// `socket->QueueOp(op, timeout)`, `socket->QueueClose(timeout)` on a queue socket.
 pub fn queue_op(socket: *mut c_void, op: *mut c_void, timeout: c_long) {
     if let Some(q) = cppcore::queue(socket) {
