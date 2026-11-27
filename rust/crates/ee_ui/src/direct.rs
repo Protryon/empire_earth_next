@@ -321,6 +321,35 @@ sub_call!(
     slider_call, Kind::Slider, EeUiSlider, EeUiSliderCall, ee_ui_slider_call
 );
 
+/// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
+pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
+    let o = find(Kind::Button, control) as *const EeUiButton;
+    if o.is_null() {
+        return None;
+    }
+    // SAFETY: a live button
+    Some(unsafe { ee_ui_button_call(o, call, a, b, f.as_mut_ptr()) })
+}
+
+/// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
+/// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
+/// (lle_chains.rs `virt_bg`'s dispatch: a combo box ignores both, a scroll bar has its own.)
+pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
+    use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as B};
+    if is(Kind::Combo, control) {
+        return;
+    }
+    if is(Kind::ScrollBar, control) {
+        let bar = find(Kind::ScrollBar, control) as *const EeUiScrollBar;
+        let call = if color { B::SetBgColor } else { B::SetBgOpacity };
+        // SAFETY: a live scroll bar
+        unsafe { ee_ui_scroll_bar_call(bar, call, 0, 0, v.as_mut_ptr()) };
+        return;
+    }
+    let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
+    control_call_f(control, call, 0, 0, &mut v);
+}
+
 /// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
 pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = find(Kind::Label, control) as *const EeUiLabel;

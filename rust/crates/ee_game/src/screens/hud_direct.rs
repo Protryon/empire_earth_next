@@ -723,7 +723,7 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
 /// cbindgen:field-names=[mForm, mPlayer, mGroup, mFirst, mTarget]
 #[repr(C)]
 pub struct EeScreensCursorRead {
-    form: *mut c_void,
+    pub(crate) form: *mut c_void,
     player: *mut c_void,
     pub(crate) group: *mut c_void,
     first: *mut c_void,

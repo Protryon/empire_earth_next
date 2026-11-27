@@ -335,14 +335,14 @@ use crate::screens::hud_fields::{EeScreensStatusBoxCallObjects as BoxCall, EeScr
 use crate::screens::main_form_fields::EeScreensStatusBoxFields as BoxF;
 
 /// The call record's button (`UPB(call)`: `EEUIBUpgradeCall::mButton`; the pointers are the record's first base).
-fn up_button(call: usize) -> usize {
+pub(crate) fn up_button(call: usize) -> usize {
     // SAFETY: the shim's contract: a live EEUIBUpgradeCall
     unsafe { (*(call as *const UpCall)).mButton as usize }
 }
 
 /// The status box's control `ctl` (`SBX(call, ctl)`: `GetBoxControl` on the call record's box; the box is its
 /// record, at offset 0), 0 for none (the C++ would have crashed).
-fn box_control(call: usize, ctl: i64) -> usize {
+pub(crate) fn box_control(call: usize, ctl: i64) -> usize {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall (its pointers first) of a live box or NULL
     unsafe {
         let b = (*(call as *const BoxCall)).mBox as *const BoxF;
@@ -457,7 +457,7 @@ fn form_call(rec: usize) -> *mut FormCall {
 }
 
 /// `SBRB(rec)`: the call record's status button.
-fn call_button(rec: usize) -> usize {
+pub(crate) fn call_button(rec: usize) -> usize {
     // SAFETY: the shim's contract: a live call record
     unsafe { (*form_call(rec)).mButton as usize }
 }
@@ -490,7 +490,7 @@ use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreens
 use crate::screens::ui_objects::EeScreensUserInterfaceFields as UiF;
 
 /// `R(rec)->mForm`.
-fn call_form(rec: usize) -> usize {
+pub(crate) fn call_form(rec: usize) -> usize {
     // SAFETY: the shim's contract: a live call record
     unsafe { (*form_call(rec)).mForm as usize }
 }
