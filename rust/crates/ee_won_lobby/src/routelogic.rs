@@ -717,6 +717,11 @@ impl Drop for Held<'_> {
 }
 
 impl EeWonRouteLogic {
+    /// The C++ shell (the lobby's `RustLogic`) this object belongs to.
+    pub(crate) fn shell(&self) -> *mut c_void {
+        self.obj
+    }
+
     pub fn new(obj: *mut c_void, host: EeWonRouteLogicHostFn) -> Self {
         EeWonRouteLogic {
             obj,

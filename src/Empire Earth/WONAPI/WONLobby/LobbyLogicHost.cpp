@@ -41,7 +41,9 @@ static void* ShellCompletionNew(void* inLogic, EeWonLogicShellDone inDone, int32
 }
 static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogic*>(inLogic)->mTracker.GetTrackerObject(); }
 static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
-static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot};
+static void* ShellDialog(void* inLogic, int32_t inSlot, void** outCpp)
+{ LobbyRustDialog* d = static_cast<RustLogic*>(inLogic)->mDialog[inSlot].get(); *outCpp = static_cast<Component*>(d); return d != NULL ? d->mLobbyDlg : NULL; }
+static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot, ShellDialog};
 [[maybe_unused]] static const bool sShellBound = (ee_won_logicshell_bind(&kShellCpp), true);
 
 // ---- RustLogic: the shell of the six logics that are Rust objects (logicshell.rs routes its calls)
@@ -56,8 +58,8 @@ RustLogic::RustLogic(EeWonLogicShellKind inKind, Maker inMake) : mKilled(false),
 // Frees the Rust object first (it gives back what it holds), then the slots
 RustLogic::~RustLogic() { ee_won_logicshell_free(this->mKind, this->mRust); }
 void RustLogic::HandleComponentEvent(ComponentEvent* inEvent) { this->V(EeWonLogicShellV::HandleComponentEvent, (intptr_t)inEvent, inEvent->mEv.kind); }
-// LanLogic's Resume left the current game when the lobby resumes (the others' are their Rust objects')
-void RustLogic::Resume() { if (this->V(EeWonLogicShellV::Resume) != 0) LobbyLeaveGame(0); }
+// LanLogic's Resume leaves the current game when the lobby resumes (logicshell.rs, over the staging logic)
+void RustLogic::Resume() { this->V(EeWonLogicShellV::Resume); }
 intptr_t RustLogic::V(EeWonLogicShellV inVirtual, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     return ee_won_logicshell_virtual(this->mKind, this->mRust, inVirtual, a, b, c, d, this, ShellFindDialog);
@@ -117,9 +119,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::Sound: LobbyPlaySound(gLobbyResources[a].mSound.get()); return 0;
     case O::ErrorDialog: LobbyDoErrorDialog(gLobbyResources[a].mString, (WONStatus)b); return 0;
     case O::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case O::MyGame: return (intptr_t)GetMyLobbyGame();
-    case O::MyClient: return (intptr_t)GetMyLobbyClient();
-    case O::Parser: return (intptr_t)LobbyGetChatCommandParser();
     case O::Lobby:
         switch (a) {
         case 4: LobbyShowLobbyTab(); return 0;
@@ -171,24 +170,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::EventFindServer: return (intptr_t)L->Slot<LobbyServerList>(kRoutingServerList)->FindServer(LobbyEvtAddr(E(a), LobbyEvtField::Address));
     case O::EventAddressIs: return S(b)->GetAddress() == LobbyEvtAddr(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Address);
     case O::GameNameIsEvent: return GM(a)->GetName() == LobbyEvtText(reinterpret_cast<ComponentEvent*>(b), LobbyEvtField::RoomName);
-    case O::DialogDo:
-        switch (a) {
-        case 1: return LobbyDoDialog(L->mDialog[kRoutingAddFriend].get());
-        case 2: return LobbyDoDialog(L->mDialog[kRoutingAdminAction].get());
-        case 3: return LobbyDoDialog(L->mDialog[kRoutingBadUser].get());
-        case 4: return LobbyDoDialog(L->mDialog[kRoutingCreateRoom].get());
-        case 5: return LobbyDoDialog(L->mDialog[kRoutingPassword].get());
-        case 6: return LobbyDoDialog(L->mDialog[kRoutingRoom].get());
-        }
-        return 0;
-    case O::DialogReset:
-        switch (a) {
-        case 1: L->mDialog[kRoutingAddFriend]->LCall(EeWonLobbyDlgCall::Reset); break;
-        case 2: L->mDialog[kRoutingAdminAction]->LCall(EeWonLobbyDlgCall::Reset, (int)b, (intptr_t)C(c)); break;
-        case 4: L->mDialog[kRoutingCreateRoom]->LCall(EeWonLobbyDlgCall::Reset, b != 0); break;
-        case 5: L->mDialog[kRoutingPassword]->LCall(EeWonLobbyDlgCall::Reset); break;
-        }
-        return 0;
     case O::DialogText:
         switch (a) {
         case 1: return (intptr_t) new GUIString(L->mDialog[kRoutingCreateRoom]->InputText(0));
@@ -198,13 +179,7 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         case 5: return (intptr_t) new GUIString(L->mDialog[kRoutingAddFriend]->InputText(0));
         }
         return 0;
-    case O::DialogNum:
-        switch (a) {
-        case 1: return L->mDialog[kRoutingAdminAction]->LCall(EeWonLobbyDlgCall::ApplyToServer) != 0;
-        case 2: return (intptr_t)(unsigned long)L->mDialog[kRoutingAdminAction]->LCall(EeWonLobbyDlgCall::NumSeconds);
-        case 3: return L->mDialog[kRoutingRoom]->GetParent() != NULL;
-        }
-        return 0;
+    case O::DialogNum: return a == 3 && L->mDialog[kRoutingRoom]->GetParent() != NULL; // 1, 2: logicshell.rs's
     case O::RoomDialogEnd: GetLobbyWindow()->EndDialog(-1, NULL, L->mDialog[kRoutingRoom].get()); return 0;
     case O::BadUserSet: L->mDialog[kRoutingBadUser]->LCall(EeWonLobbyDlgCall::SetUserList, (intptr_t)RO(a)->mRust, b != 0); return 0;
     case O::BadUserIds: {
@@ -253,10 +228,8 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_NotCaptain_String)), reinterpret_cast<Component*>(a));
         return 0;
     // ---- the friends' searches, the server and room lists
-    case O::UdpManager: return (intptr_t)LobbyGetUDPManager();
     case O::StatusOpNew: return HeldOp(new UDPManagerSendRecvOp(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a), reinterpret_cast<UDPManager*>(b)));
     case O::AccountServers: return (intptr_t)LobbyGetAccountServers();
-    case O::LobbyServerList: return (intptr_t)LobbyGetServerList();
     case O::RoomDirServers: return Held(SmartPtr<ServerContext>(LobbyGetRoomDirServers()));
     case O::DirOpNew: return HeldOp(RustServerOp::NewGetDir(reinterpret_cast<ServerContext*>(a), std::wstring(reinterpret_cast<const wchar_t*>(b), (size_t)c), 0x04000622, kDirTypes, 2));
     case O::DirEntitiesNew: return (intptr_t) new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST));
@@ -302,10 +275,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::BroadcastLobby: LobbyBroadcastLobbyEvent((int)a, true); return 0;
     case O::Exit: LobbyExit((int)a); return 0;
     case O::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case O::CreditsLCall: aLogic->mDialog[kAccountCredits]->LCall((EeWonLobbyDlgCall)a); return 0;
-    case O::CreditsDo: return LobbyDoDialog(aLogic->mDialog[kAccountCredits].get());
-    case O::TouLCall: aLogic->mDialog[kAccountTOU]->LCall((EeWonLobbyDlgCall)a); return 0;
-    case O::TouDo: return LobbyDoDialog(aLogic->mDialog[kAccountTOU].get());
     case O::ShowCreateAccount: LobbyShowCreateAccount(); return 0;
     case O::ShowLostPassword: LobbyShowLostPassword(); return 0;
     case O::ShowLostUsername: LobbyShowLostUsername(); return 0;
@@ -361,10 +330,8 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
 {
     typedef EeWonLogicOp O;
     switch (inOp) {
-    case O::UdpManager: return (intptr_t)LobbyGetUDPManager();
     case O::EventGame: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Game);
     case O::EventFlag: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Flag);
-    case O::MyGame: return (intptr_t)GetMyLobbyGame();
     case O::GameIsHost: return GM(a)->GetIsHost();
     case O::GameType: return (intptr_t)GM(a)->GetGameType();
     case O::GameInProgress: return GM(a)->IsInProgress();
@@ -553,9 +520,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::StJoinOpNew: st->mSlot[kStagingJoinOp] = new AsyncOp; return 0;
     case EeWonLobbyOp::StSendJoinRequest: st->CallMessage(EeWonStagingCall::SendToCaptain, st->Slot<LobbyGame>(kStagingGame)->GetJoinRequest().get(), NULL); return 0;
     // StCreateDialogRun, StTakeDialogGame and GameNewCopy are lobbyops.rs's over these (R6 WON round 32)
-    case EeWonLobbyOp::StCreateSetType: st->mDialog[kStagingCreateGame]->LCall(EeWonLobbyDlgCall::SetGameType, (int)inC); return 0;
-    case EeWonLobbyOp::StCreateReset: st->mDialog[kStagingCreateGame]->LCall(EeWonLobbyDlgCall::Reset, false); return 0;
-    case EeWonLobbyOp::StCreateDo: return LobbyDoDialog(st->mDialog[kStagingCreateGame].get());
     case EeWonLobbyOp::StDialogGameHeld: return Held(st->mDialog[kStagingCreateGame]->GetGame().get());
     case EeWonLobbyOp::GameSetMyAddress: g->SetAddress(LobbyGetMyAddress((int)inC)); return 0;
     case EeWonLobbyOp::GameCreateHeld: return Held(LobbyGame::CreateGame(static_cast<LobbyGameType>(g->GetGameType())));
@@ -621,8 +585,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::StJoinOpClear: st->mSlot[kStagingJoinOp] = NULL;
         return 0;
     case EeWonLobbyOp::StJoinOpKillNow: st->Slot<AsyncOp>(kStagingJoinOp)->Kill(true);
-        return 0;
-    case EeWonLobbyOp::StCreateDialogResetAll: st->mDialog[kStagingCreateGame]->LCall(EeWonLobbyDlgCall::Reset, true);
         return 0;
     case EeWonLobbyOp::ShowLoginScreen: LobbyShowLoginScreen();
         return 0;

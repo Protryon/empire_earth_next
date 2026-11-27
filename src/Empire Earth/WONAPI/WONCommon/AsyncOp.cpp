@@ -66,6 +66,7 @@ static void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
     EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
     EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
     EE_WON_CORE_OF(Context,ServerContext,GetListObject())
+    EE_WON_CORE_OF(Smart,SmartRoutingConnection,mModel)
 #undef EE_WON_CORE_OF
     default: break;
     }

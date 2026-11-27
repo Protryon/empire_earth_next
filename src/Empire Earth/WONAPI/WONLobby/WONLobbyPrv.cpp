@@ -158,8 +158,8 @@ static intptr_t PrvHost(void* inPrv, EeWonLobbyPrvOp inOp, intptr_t a)
     case Op::GameTouPath: p->mGameTOUPath = WONAPICore::GetDefaultFileDirectory() + "_wongametou_m.txt"; return 0;
     case Op::ConfigNew: p->mConfig = new LobbyConfig; return (intptr_t)p->mConfig->mConf;
     case Op::PersistentDataNew: p->mPersistentData = new LobbyPersistentData; return 0;
-    case Op::ChatParserNew: p->mChatCommandParser = new ChatCommandParser; return 0;
-    case Op::UdpNew: p->mUDPManager = new UDPManager; return 0;
+    case Op::ChatParserNew: return (intptr_t)(p->mChatCommandParser = new ChatCommandParser);
+    case Op::UdpNew: return (intptr_t)(p->mUDPManager = new UDPManager);
     case Op::AccountServersNew: p->mAccountServers = new ServerContext; return 0;
     case Op::AuthServersNew: p->mAuthServers = new ServerContext; return 0;
     case Op::DirServersNew: p->mDirServers = new ServerContext; return 0;
@@ -292,7 +292,7 @@ void LobbyShutdown()
     gLobbyInitError=GetEmptyGUIStringData();
     if(gLobbyData.get()==NULL)
         return;
-    LobbyLogout(false);
+    gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout); // (LobbyLogout(false))
     gLobbyData->Destroy();
     LobbyRemoveEventHooks();
     LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop();
@@ -347,7 +347,7 @@ void LobbyBindUDPPort()
 {
     EeWonLobbyConf* aConfig=ee_won_lobbyconf_current();
     unsigned short aPort=(unsigned short)((aConfig?ee_won_lobbyconf_num(aConfig,EeWonLobbyConfNum::LobbyPort):8888)+LobbyTestPortOffset());
-    UDPManager* aMgr=LobbyGetUDPManager();
+    UDPManager* aMgr=gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL;
     LobbySetLobbyPort(ee_won_udpmanager_bind_lobby(aMgr!=NULL?aMgr->GetManagerObject():NULL,aPort));
 }
 
@@ -896,8 +896,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::FirewallSocketDrop: aLogic->mSlot[kInitFirewallSocket] = NULL; return 0;
     case O::AcceptOpCloseSocket: aLogic->Slot<SocketOp>(kInitAcceptOp)->GetSocket()->Close(); return 0;
     case O::ShowInternet: LobbyShowInternetScreen(); return 0;
-    case O::AdapterReset: aLogic->mDialog[kInitAdapter]->LCall(EeWonLobbyDlgCall::Reset); return 0;
-    case O::AdapterDo: return LobbyDoDialog(aLogic->mDialog[kInitAdapter].get());
     case O::SetAdapter: LobbySetNetworkAdapter((unsigned long)(uint32_t)aLogic->mDialog[kInitAdapter]->LCall(EeWonLobbyDlgCall::SelectedAddress)); return 0;
     default: return 0;
     }
@@ -1016,7 +1014,6 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::BaseEvent: s->Component::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(a)); return 0;
     case RO::EventControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
     case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
-    case RO::MyGame: return (intptr_t)GetMyLobbyGame();
     case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;
     case RO::CrossPromotion: return LobbyGetCrossPromotion() ? 1 : 0;
     case RO::SaveUserPrefs: LobbySaveUserPrefs(false); return 0;
@@ -1091,9 +1088,7 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     case Op::RoutingLogout: gLobbyData->mRoutingLogic->Logout(); return 0;
     case Op::LanLogout: gLobbyData->mLanLogic->Logout(); return 0;
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::AdvertiseGame: logic->AdvertiseGame(reinterpret_cast<LobbyGame*>(b)); return 0;
-    case Op::MyLobbyClient: return (intptr_t)GetMyLobbyClient();
     case Op::ClientPlayer: return (intptr_t)reinterpret_cast<LobbyClient*>(a)->GetPlayer().get();
     case Op::SendToCaptain: logic->SendToCaptain(reinterpret_cast<const ByteBuffer*>(b)); return 0;
     case Op::BroadcastToGame: logic->BroadcastToGame(reinterpret_cast<const ByteBuffer*>(b)); return 0;
@@ -1111,8 +1106,6 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
 static const bool sNetHostSet = (ee_won_netdisp_set_host(NetHost), true);
 // Returns our own client on the current network, or NULL
 LobbyClient* LobbyGetNetMyClient() { return (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); }
-// Logs out through the staging logic; returns false when cancelled or without a lobby
-bool LobbyLogout(bool confirm) { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout, NULL, NULL, confirm)!=0:false; }
 // Sets the port the lobby uses
 void LobbySetLobbyPort(unsigned short port) { ee_won_lobbyprv_set(EeWonLobbyPrvField::LobbyPort, port); }
 // Passes a game room message from a client to the staging logic
@@ -1122,16 +1115,6 @@ void LobbyHandleStagingReadBuffer(ReadBuffer& data,LobbyClient* client) { if(gLo
 }
 
 namespace WONAPI {
-// Leaves the current game; returns false when cancelled or without a lobby
-bool LobbyLeaveGame(bool confirm)
-{
-    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::LeaveGame, NULL, NULL, confirm)!=0:false;
-}
-// Returns our own client in the current game, or NULL
-LobbyClient* GetMyLobbyClient()
-{
-    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyClient>(kStagingMyClient):NULL;
-}
 // Sends a game room message to the host
 void LobbySendToCaptain(const ByteBuffer* message)
 {
@@ -1147,12 +1130,6 @@ void LobbySendToClient(LobbyClient* client,const ByteBuffer* message)
 {
     if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::SendToClient, message, client);
 }
-}
-
-namespace WONAPI {
-// (SDK LobbyStaging::GetGame)
-// Returns the game we are in, or NULL
-LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyGame>(kStagingGame):NULL; }
 }
 
 namespace WONAPI {
@@ -1189,10 +1166,6 @@ void LobbyDoErrorDialog(const GUIString& title,WONStatus status)
 }
 // Plays the lobby sound unless the lobby is missing or suspended
 void LobbyPlaySound(Sound* sound) { if(gLobbyData.get()!=NULL && !LobbyIsSuspended() && sound!=NULL) sound->Play(); }
-// The lobby's chat command parser, UDP manager (LAN and ping traffic), lobby server list; NULL without a lobby
-ChatCommandParser* LobbyGetChatCommandParser() { return gLobbyData.get()!=NULL?gLobbyData->mChatCommandParser.get():NULL; }
-UDPManager* LobbyGetUDPManager() { return gLobbyData.get()!=NULL?gLobbyData->mUDPManager.get():NULL; }
-LobbyServerList* LobbyGetServerList() { return gLobbyData.get()!=NULL?gLobbyData->mRoutingLogic->Slot<LobbyServerList>(kRoutingServerList):NULL; }
 // (SDK LobbyMisc::IsCDKeyValid) whether the player's CD key is valid
 bool LobbyIsCDKeyValid() { return gLobbyData.get()!=NULL?gLobbyData->mCDKey.IsValid():false; }
 // The system and game terms-of-use files' paths, or an empty string without a lobby (SDK LobbyMisc::Get*TOUPath)

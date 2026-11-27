@@ -25,7 +25,7 @@ inline GUIString EELobbyStr(intptr_t inData)
 // (EELobbyPlayerSlot: the game and the slot's number) is gone; a player names its slot by the two (EELobbyPlayer).
 
 // a saved game's transfer between the host and the clients (EELobbyFileTransfer.cpp 0x291463..; 0x68 bytes;
-// vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the
+// vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the host file's name,
 // local and host file's size and checksum, the listening and clients' sockets, the progress time, every method and
 // completion callback); the host is EELobbyGameHost.cpp. The shell keeps what the lobby game hands it as C++ objects.
 class AsyncSocket;
@@ -37,7 +37,6 @@ public:
     virtual ~EELobbyFileTransfer();
 
     EeWonEeXfer* mRust;
-    GUIString mName;                        // +0x30 the host's file name (SetFileInfo)
     IPAddr mHost;                           // +0x3c (SetHost: fetch it from the host)
 };
 

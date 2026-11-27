@@ -380,9 +380,14 @@ pub unsafe extern "C" fn ee_won_logicshell_virtual(
     let r = route(kind, v, a, b, c, d);
     // SAFETY: the contract
     let answer = unsafe { run(rust, r) };
-    // Resume answers only whether the C++ leaves the game (a call's own answer is not that)
+    // Resume answers only whether the C++ leaves the game (a call's own answer is not that): in the game the lobby's
+    // staging logic leaves it here (`LobbyLeaveGame(0)`, LanLogic's) and the answer is 0
     if v == EeWonLogicShellV::Resume {
-        return (r == Route::Answer(1)) as isize;
+        if r != Route::Answer(1) {
+            return 0;
+        }
+        use crate::stagingobj::EeWonStagingCall as SC;
+        return crate::lobbyprv::staging_call(SC::LeaveGame, 0, 0, 0).map_or(1, |_| 0);
     }
     answer
 }
@@ -417,8 +422,9 @@ pub unsafe extern "C" fn ee_won_logicshell_done(
 
 /// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): `new
 /// ShellCompletion(logic, done, code)` (its `mCheckTracker` set for a tracked run; no reference taken yet; a
-/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object) and a
-/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41).
+/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object), a
+/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41) and a dialog slot's
+/// dialog (`logic->mDialog[slot]`: its Rust object, null for none, and its `Component*` into `cpp`; round 41).
 #[repr(C)]
 pub struct EeWonLogicShellCpp {
     pub completion: Option<
@@ -426,6 +432,7 @@ pub struct EeWonLogicShellCpp {
     >,
     pub tracker: Option<unsafe extern "C" fn(logic: *mut c_void) -> *mut EeWonOpTracker>,
     pub slot: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32) -> *mut c_void>,
+    pub dialog: Option<unsafe extern "C" fn(logic: *mut c_void, slot: i32, cpp: *mut *mut c_void) -> *mut c_void>,
 }
 
 static SHELL_CPP: AtomicPtr<EeWonLogicShellCpp> = AtomicPtr::new(std::ptr::null_mut());
@@ -460,10 +467,61 @@ fn tracker(logic: *mut c_void) -> *const EeWonOpTracker {
 }
 
 /// `logic->mSlot[slot].get()` (null unbound).
-fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
+pub(crate) fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
     // SAFETY: as `completion`
     shell_cpp().and_then(|c| c.slot).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, slot) })
 }
+
+/// `logic->mDialog[slot]`: its Rust object and its C++ `Component*` (None unbound or without the dialog).
+fn dialog(logic: *mut c_void, slot: i32) -> Option<(*const crate::lobbydlg::EeWonLobbyDlg, isize)> {
+    let f = shell_cpp()?.dialog?;
+    let mut cpp = std::ptr::null_mut();
+    // SAFETY: as `completion`
+    let d = unsafe { f(logic, slot, &mut cpp) };
+    (!d.is_null()).then_some((d.cast_const().cast(), cpp as isize))
+}
+
+/// `logic->mDialog[slot]->LCall(call, a, b)`.
+fn dlg_lcall(
+    logic: *mut c_void,
+    slot: i32,
+    call: crate::lobbydlg::EeWonLobbyDlgCall,
+    a: isize,
+    b: isize,
+) -> Option<isize> {
+    let (d, _) = dialog(logic, slot)?;
+    // SAFETY: the shell's live dialog
+    Some(unsafe { crate::lobbydlg::ee_won_lobbydlg_call(d, call, a, b, 0) })
+}
+
+/// `LobbyDoDialog(logic->mDialog[slot].get())` (-1 without a lobby).
+fn dlg_do(logic: *mut c_void, slot: i32) -> Option<isize> {
+    let (_, cpp) = dialog(logic, slot)?;
+    let r = crate::lobbyprv::dlg_call(crate::dlglogic::EeWonDlgLogicCall::DoDialog, cpp, 0, 0);
+    Some(r.map_or(-1, |r| r as i32 as isize))
+}
+
+/// `logic->mDialog[slot]->LCall(Reset, a)`, then `LobbyDoDialog` of it.
+fn dlg_reset_do(logic: *mut c_void, slot: i32, a: isize) -> Option<isize> {
+    dlg_lcall(logic, slot, crate::lobbydlg::EeWonLobbyDlgCall::Reset, a, 0)?;
+    dlg_do(logic, slot)
+}
+
+/// The dialog slots (WONLobbyLogic.h's, WONLobbyLan.h's and WONLobbyStaging.h's enums).
+const ROUTING_ADD_FRIEND: i32 = 0;
+const ROUTING_ADMIN_ACTION: i32 = 1;
+const ROUTING_BAD_USER: i32 = 2;
+const ROUTING_CREATE_ROOM: i32 = 3;
+const ROUTING_ROOM: i32 = 4;
+const ROUTING_PASSWORD: i32 = 5;
+const ACCOUNT_CREDITS: i32 = 0;
+const ACCOUNT_TOU: i32 = 1;
+const INIT_ADAPTER: i32 = 0;
+const LAN_DIRECT_CONNECT: i32 = 0;
+const LAN_NAME: i32 = 1;
+const LAN_PORT: i32 = 2;
+const LAN_PASSWORD: i32 = 3;
+const STAGING_CREATE_GAME: i32 = 0;
 
 /// InitLogic's slots (WONLobbyLogic.h's kInitSession, kInitAcceptOp, kInitFirewallSocket).
 const INIT_SESSION: i32 = 0;
@@ -528,6 +586,47 @@ pub(crate) fn route_op(
         R::ClientKicked => return staging_call(SC::HandleKicked, 0, a, (b != 0) as isize).map(|_| 0),
         R::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
         R::JoinGame => return staging_call(SC::JoinGame, a, 0, 0).map(|_| 0),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()`, `LobbyGetServerList()` (the staging and routing logics' slots)
+        R::MyGame => return crate::lobbyprv::my_game(),
+        R::MyClient => return crate::lobbyprv::my_client(),
+        R::LobbyServerList => return crate::lobbyprv::server_list(),
+        // `LobbyGetChatCommandParser()`, `LobbyGetUDPManager()`
+        R::Parser => return crate::lobbyprv::chat_parser(),
+        R::UdpManager => return crate::lobbyprv::udp_manager(),
+        // the routing logic's dialogs (`DialogDo` a: 1 add friend, 2 admin action, 3 bad user, 4 create room, 5
+        // password, 6 room)
+        R::DialogDo => {
+            let slot = match a {
+                1 => ROUTING_ADD_FRIEND,
+                2 => ROUTING_ADMIN_ACTION,
+                3 => ROUTING_BAD_USER,
+                4 => ROUTING_CREATE_ROOM,
+                5 => ROUTING_PASSWORD,
+                6 => ROUTING_ROOM,
+                _ => return Some(0),
+            };
+            return dlg_do(logic, slot);
+        }
+        R::DialogReset => {
+            use crate::lobbydlg::EeWonLobbyDlgCall::Reset;
+            match a {
+                1 => dlg_lcall(logic, ROUTING_ADD_FRIEND, Reset, 0, 0)?,
+                2 => dlg_lcall(logic, ROUTING_ADMIN_ACTION, Reset, b as i32 as isize, c)?,
+                4 => dlg_lcall(logic, ROUTING_CREATE_ROOM, Reset, (b != 0) as isize, 0)?,
+                5 => dlg_lcall(logic, ROUTING_PASSWORD, Reset, 0, 0)?,
+                _ => 0,
+            };
+            return Some(0);
+        }
+        // the admin action dialog's `ApplyToServer` (0 or 1) and `NumSeconds`
+        R::DialogNum if a == 1 => {
+            use crate::lobbydlg::EeWonLobbyDlgCall as LD;
+            return dlg_lcall(logic, ROUTING_ADMIN_ACTION, LD::ApplyToServer, 0, 0).map(|r| (r != 0) as isize);
+        }
+        R::DialogNum if a == 2 => {
+            use crate::lobbydlg::EeWonLobbyDlgCall as LD;
+            return dlg_lcall(logic, ROUTING_ADMIN_ACTION, LD::NumSeconds, 0, 0).map(|r| r as u32 as isize);
+        }
         _ => {}
     }
     match op {
@@ -590,6 +689,23 @@ pub(crate) fn logic_op(
             use crate::stagingobj::EeWonStagingCall as SC;
             return crate::lobbyprv::staging_call(SC::NotifyPingChange, a, 0, 0).map(|_| 0);
         }
+        // `GetMyLobbyGame()`
+        O::MyGame => return crate::lobbyprv::my_game(),
+        // `LobbyGetUDPManager()`
+        O::UdpManager => return crate::lobbyprv::udp_manager(),
+        // AccountLogic's credits and terms dialogs (a call `a` on one, its run), InitLogic's adapter dialog
+        O::CreditsLCall | O::TouLCall => {
+            let slot = if op == O::CreditsLCall { ACCOUNT_CREDITS } else { ACCOUNT_TOU };
+            // SAFETY: the host's contract: `a` is one of the dialog's calls
+            let call = unsafe { std::mem::transmute::<u32, crate::lobbydlg::EeWonLobbyDlgCall>(a as u32) };
+            return dlg_lcall(logic, slot, call, 0, 0).map(|_| 0);
+        }
+        O::CreditsDo => return dlg_do(logic, ACCOUNT_CREDITS),
+        O::TouDo => return dlg_do(logic, ACCOUNT_TOU),
+        O::AdapterReset => {
+            return dlg_lcall(logic, INIT_ADAPTER, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0).map(|_| 0)
+        }
+        O::AdapterDo => return dlg_do(logic, INIT_ADAPTER),
         _ => {}
     }
     let p = a as *mut c_void;
@@ -763,11 +879,31 @@ pub(crate) fn lobby_op(
     op: crate::lobbyhost::EeWonLobbyOp,
     a: *mut c_void,
     b: *mut c_void,
+    c: isize,
     out: crate::lobbyops::Out,
 ) -> Option<isize> {
+    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
     use crate::lobbyhost::EeWonLobbyOp as L;
     shell_cpp()?;
     match op {
+        // the LAN logic's port, name, password and direct connect dialogs
+        L::LanPortSetGamePort => {
+            let port = crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16;
+            dlg_lcall(logic, LAN_PORT, LD::SetGamePort, port as isize, 0).map(|_| 0)
+        }
+        L::LanPortSetPort => dlg_lcall(logic, LAN_PORT, LD::SetPort, c as i32 as u16 as isize, 0).map(|_| 0),
+        L::LanPortReset => dlg_lcall(logic, LAN_PORT, LD::Reset, 0, 0).map(|_| 0),
+        L::LanPortDo => dlg_do(logic, LAN_PORT),
+        L::LanPortDialogPort => dlg_lcall(logic, LAN_PORT, LD::GetPort, 0, 0).map(|r| r as u16 as isize),
+        L::LanNameDialogRun => dlg_reset_do(logic, LAN_NAME, 0),
+        L::LanPasswordDialog => dlg_reset_do(logic, LAN_PASSWORD, 0),
+        L::LanDirectReset => dlg_lcall(logic, LAN_DIRECT_CONNECT, LD::Reset, 0, 0).map(|_| 0),
+        L::LanDirectDo => dlg_do(logic, LAN_DIRECT_CONNECT),
+        // the staging logic's create game dialog
+        L::StCreateSetType => dlg_lcall(logic, STAGING_CREATE_GAME, LD::SetGameType, c as i32 as isize, 0).map(|_| 0),
+        L::StCreateReset => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 0, 0).map(|_| 0),
+        L::StCreateDialogResetAll => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 1, 0).map(|_| 0),
+        L::StCreateDo => dlg_do(logic, STAGING_CREATE_GAME),
         // `NewDnsTestOp(mDirectConnectDialog->InputText(1))`, held (the text as LanDirectHostTake gives it)
         L::LanDirectDnsHeld => {
             let mut host: Vec<u8> = Vec::new();

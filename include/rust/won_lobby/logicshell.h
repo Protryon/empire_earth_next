@@ -96,12 +96,14 @@ using EeWonLogicShellFindFn = ptrdiff_t(*)(void *logic,
 
 /// The shell's C++ (LobbyLogic.cpp binds it at start-up, R6 WON lobby and network round 40): `new
 /// ShellCompletion(logic, done, code)` (its `mCheckTracker` set for a tracked run; no reference taken yet; a
-/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object) and a
-/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41).
+/// `LobbyCompletionBase`, run on the window thread), the logic's op tracker (`logic->mTracker`'s Rust object), a
+/// slot's object (`logic->mSlot[slot].get()`, borrowed; R6 WON lobby and network round 41) and a dialog slot's
+/// dialog (`logic->mDialog[slot]`: its Rust object, null for none, and its `Component*` into `cpp`; round 41).
 struct EeWonLogicShellCpp {
   void *(*completion)(void *logic, EeWonLogicShellDone done, int32_t code, bool tracked);
   EeWonOpTracker *(*tracker)(void *logic);
   void *(*slot)(void *logic, int32_t slot);
+  void *(*dialog)(void *logic, int32_t slot, void **cpp);
 };
 
 /// A route as numbers, for the golden driver (won_shell36_test): the target (0 none, 1 logic, 2 dialog, 3 routing,

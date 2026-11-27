@@ -970,9 +970,95 @@ impl EeWonNet {
         // SAFETY: the host set by `ee_won_wonnet_set_host` (a function of that type)
         let h: unsafe extern "C" fn(*mut c_void, EeWonNetOp, isize, isize, isize, isize) -> isize =
             unsafe { std::mem::transmute(h) };
+        if let Some(r) = self.game_routing_op(op, a, b, c, d) {
+            return r;
+        }
         // SAFETY: the C++ host's ops
         unsafe { h(self.cpp, op, a, b, c, d) }
     }
+
+    /// The routing connection's ops answered in the game over its Rust objects (EEWonNetHost.inl's cases until R6
+    /// WON lobby and network round 41; the driver's host still answers them): None when the network core is not
+    /// bound or the slot holds no smart routing connection.
+    fn game_routing_op(&self, op: EeWonNetOp, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+        use ee_base::plat_sys::thread::imp::{PlatMutexLock, PlatMutexUnlock};
+        use ee_won_net::cppnet;
+        use ee_won_net::smartroute::{ee_won_smart_find, ee_won_smart_get, ee_won_smart_locked, EeWonSmartLocked as L};
+        if !matches!(
+            op,
+            Op::RoutingKill
+                | Op::RoutingSetAuth
+                | Op::RoutingClearProductName
+                | Op::RoutingConnect
+                | Op::RoutingMyClientId
+                | Op::RoutingIgnoreClient
+                | Op::DataLock
+                | Op::DataUnlock
+                | Op::StartGroupItr
+                | Op::StartMemberItr
+                | Op::SmartGet
+                | Op::SmartFind
+        ) || !cppnet::bound()
+        {
+            return None;
+        }
+        // SAFETY: the object's own slots, read between its calls
+        let (routing, user) = unsafe { ((*self.objects()).routing, (*self.objects()).user) };
+        let (model, lock) = cppnet::smart_route(routing)?;
+        // SAFETY: the live connection's model and lock; the arguments as the host's cases passed them
+        let locked =
+            |call: L, a: isize, b: isize, c: isize| unsafe { ee_won_smart_locked(lock, model, call, a, b, c, 0) };
+        match op {
+            // `Routing(o)->Kill()`, `->SetAuth(User(o), AUTH_TYPE_PERSISTENT)`, `->ConnectAsync(*(IPAddr*)a, 15000)`
+            Op::RoutingKill => cppnet::socket_kill(routing),
+            Op::RoutingSetAuth => cppnet::servconn_set_auth(routing, user, 2),
+            Op::RoutingConnect => cppnet::servconn_connect_async(routing, a as *const c_void, 15000),
+            // the smart connection's calls under its lock (ClearProductName: SetProductName(""))
+            Op::RoutingClearProductName => {
+                locked(L::SetPath, c"".as_ptr() as isize, 0, 0);
+            }
+            Op::RoutingMyClientId => return Some(locked(L::ClientId, 0, 0, 0) as u16 as isize),
+            Op::RoutingIgnoreClient => {
+                locked(L::Ignore, a as u16 as isize, (b != 0) as isize, 0);
+            }
+            Op::StartGroupItr => {
+                locked(L::Start, 1, 0, 0);
+            }
+            Op::StartMemberItr => return Some((locked(L::Start, 2, a as u16 as isize, 0) != 0) as isize),
+            // `PlatMutexLock(Routing(o)->GetDataLock())`, the unlock
+            // SAFETY: the connection's live lock
+            Op::DataLock => unsafe { PlatMutexLock(lock.cast()) },
+            // SAFETY: as above
+            Op::DataUnlock => unsafe { PlatMutexUnlock(lock.cast()) },
+            // the model's records (the caller holds the lock)
+            Op::SmartGet => {
+                use EeWonSmartGet as G;
+                const WHICH: [G; 8] = [
+                    G::Client,
+                    G::Group,
+                    G::Member,
+                    G::NextClient,
+                    G::NextGroup,
+                    G::NextMember,
+                    G::LastMember,
+                    G::LastClient,
+                ];
+                let which = *WHICH.get(a as usize)?;
+                // SAFETY: the live model; the caller's record
+                let found = unsafe { ee_won_smart_get(model, which, b as u16, 0, c as *mut EeWonSmartRecord) };
+                return Some(found as isize);
+            }
+            Op::SmartFind => {
+                // SAFETY: the live model; the caller's name, record and flag
+                unsafe {
+                    ee_won_smart_find(model, a as *const c_void, b as usize, c as *mut EeWonSmartRecord, d as *mut bool)
+                };
+            }
+            _ => return None,
+        }
+        Some(0)
+    }
+
     fn op0(&self, op: EeWonNetOp) -> isize {
         self.op(op, 0, 0, 0, 0)
     }

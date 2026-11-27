@@ -525,6 +525,8 @@ pub unsafe extern "C" fn ee_won_rootscreen_game_call(
         Op::FieldGet => unsafe { &mut *fields }.field(a as u32, None),
         // SAFETY: as above
         Op::FieldSet => unsafe { &mut *fields }.field(a as u32, Some(b)),
+        // `GetMyLobbyGame()` (the staging logic's slot; null without a lobby)
+        Op::MyGame => crate::lobbyprv::my_game().unwrap_or(0),
         // SAFETY: the contract
         _ => host.map_or(0, |f| unsafe { f(screen, op, a, b, c) }),
     };

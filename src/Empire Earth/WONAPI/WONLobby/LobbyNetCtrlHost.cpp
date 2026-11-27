@@ -154,8 +154,6 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
     case Op::TextAreaLineBreak: anOutput->LineBreak((int)b); return 0;
     case Op::TextAreaReset: anOutput->Reset(b != 0); return 0;
     case Op::InputText: return Dat(anInput->GetText());
-    case Op::MyClient: return (intptr_t)GetMyLobbyClient();
-    case Op::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
     case Op::ParserNumber: return b == 0 ? aParser->GetPrefix() : b == 1 ? aParser->GetError() : aParser->GetCommand();
     case Op::ParserText: return Held(b == 0 ? aParser->GetTargetName() : aParser->GetText());
@@ -187,7 +185,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     case Op::DeliverQueryGroups:
         inCtl->DeliverEvent(QueryServerGroupsEvent(IPAddr::FromValue(ee_won_ipaddr_clone((const EeWonIpAddr*)a))), false);
         return 0;
-    case Op::ServerListGet: return (intptr_t)LobbyGetServerList();
     case Op::ItemSetText: aText->mText = Txt(b); return 0;
     case Op::ItemSetImageRes: aText->mImage = b < 0 ? NULL : ResImage(b); return 0;
     case Op::ItemSetFont: aText->mFont = reinterpret_cast<Font*>(b); return 0;

@@ -736,7 +736,7 @@ impl Host {
                 return r;
             }
             if let Some(r) =
-                crate::logicshell::lobby_op(self.logic, op, a, b, &|op, a, b, c, d| self.op(op, a, b, c, d))
+                crate::logicshell::lobby_op(self.logic, op, a, b, c, &|op, a, b, c, d| self.op(op, a, b, c, d))
             {
                 return r;
             }

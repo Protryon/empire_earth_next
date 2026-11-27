@@ -281,6 +281,10 @@ using EeWonLobbyPrvHostFn = ptrdiff_t(*)(void *prv, EeWonLobbyPrvOp op, ptrdiff_
 
 extern "C" {
 
+/// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
+/// without a lobby).
+void *ee_won_lobbyprv_staging_slot(int32_t slot);
+
 /// A member's value (without a lobby: `WS_None` for the version status, else 0).
 int64_t ee_won_lobbyprv_get(EeWonLobbyPrvField f);
 
