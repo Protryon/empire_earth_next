@@ -11,13 +11,11 @@
 //!
 //! [`shims!`] makes, from one list, the trait, the FFI implementation ([`Ffi`], absent from a test binary) and the
 //! fake (the same macro as ee_game's `screens/game_cpp.rs`). A shim's arguments are plain numbers, pointers
-//! (`usize`), [`EeUiShimText`] (bytes handed in) and [`EeUiShimOut`] (a text the shim appends to with
-//! `ee_ui_shim_out`).
+//! (`usize`), [`EeUiShimText`] (bytes handed in) and the out numbers (`EeUiShim*Out`).
 
 // the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
 #![cfg_attr(feature = "no_cpp", allow(dead_code))]
 
-use core::ffi::c_void;
 #[allow(unused_imports)]
 use core::ffi::{c_long, c_ulong};
 use core::fmt;
@@ -63,23 +61,6 @@ impl EeUiShimBytes {
 impl fmt::Debug for EeUiShimBytes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "bytes({})", self.len)
-    }
-}
-
-/// A text a shim writes: the `Vec<u8>` the shim's `ee_ui_shim_out` calls append to.
-#[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct EeUiShimOut(pub *mut c_void);
-
-impl EeUiShimOut {
-    pub fn of(out: &mut Vec<u8>) -> Self {
-        EeUiShimOut(out as *mut Vec<u8> as *mut c_void)
-    }
-}
-
-impl fmt::Debug for EeUiShimOut {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("out")
     }
 }
 
@@ -129,19 +110,6 @@ out_types!(
     EeUiShimU8Out: u8
 );
 
-/// Appends `length` bytes at `text` to the shim's out text (`EeUiShimOut`).
-///
-/// # Safety
-/// `out` is an `EeUiShimOut` of a live `Vec<u8>`; `text` holds `length` bytes (or `length` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_shim_out(out: *mut c_void, text: *const u8, length: usize) {
-    if out.is_null() || text.is_null() || length == 0 {
-        return;
-    }
-    // SAFETY: the contract
-    unsafe { (*(out as *mut Vec<u8>)).extend_from_slice(core::slice::from_raw_parts(text, length)) };
-}
-
 /// A shim's argument type (only the fake asks it).
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait ShimArg: Copy + fmt::Debug {
@@ -154,15 +122,6 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeUiShimText, EeUiShimBytes);
-
-impl ShimArg for EeUiShimOut {
-    #[cfg(test)]
-    fn fake(self, name: &'static str, fake: &mut Fake) {
-        let text = fake.texts.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-        // SAFETY: the out text of the call (a live Vec<u8>)
-        unsafe { (*(self.0 as *mut Vec<u8>)).extend_from_slice(&text.unwrap_or_default()) };
-    }
-}
 
 /// A shim's answer type (the fake's answers are i64s).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -185,14 +144,13 @@ impl ShimRet for bool {
     }
 }
 
-/// The recording fake: every call logged as `name(args)`; answers and out texts from per-shim queues (0 and an
-/// empty text once a queue is empty).
+/// The recording fake: every call logged as `name(args)`; answers and out numbers from per-shim queues (0 once a
+/// queue is empty).
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
     pub log: Vec<String>,
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
-    pub texts: std::collections::BTreeMap<&'static str, Vec<Vec<u8>>>,
     pub outs: std::collections::BTreeMap<&'static str, Vec<i64>>,
 }
 
@@ -201,12 +159,6 @@ impl Fake {
     /// The shim `name` answers `values`, one per call.
     pub fn answer(&mut self, name: &'static str, values: &[i64]) -> &mut Self {
         self.answers.entry(name).or_default().extend_from_slice(values);
-        self
-    }
-    /// The shim `name`'s out text is `text` (one per call).
-    #[allow(dead_code)]
-    pub fn text(&mut self, name: &'static str, text: &[u8]) -> &mut Self {
-        self.texts.entry(name).or_default().push(text.to_vec());
         self
     }
     /// The shim `name`'s out number is `value` (one per call).
@@ -287,7 +239,7 @@ impl HostArgs {
 pub(crate) unsafe fn host(
     call: fn(&mut Ffi, &HostArgs) -> Option<isize>,
     tables: &[crate::lle_hosts::Table],
-    obj: *mut c_void,
+    obj: *mut core::ffi::c_void,
     op: EeUiOp,
     a: isize,
     b: isize,
