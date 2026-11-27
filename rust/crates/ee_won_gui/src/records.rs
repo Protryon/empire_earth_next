@@ -60,6 +60,54 @@ pub fn input_box(me: isize) -> *mut EeWonInputBoxRec {
     (me as usize).wrapping_add(EE_WON_INPUT_BOX_AT) as *mut EeWonInputBoxRec
 }
 
+/// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+pub const EE_WON_TEXT_LIST_ITEM_AT: usize = 32;
+
+/// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
+/// C `long` (32 bits on Windows).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonTextListItemRec {
+    pub mColor: i32,
+}
+
+/// The record of the game's text list item `item` (a `TextListItem*`).
+pub fn text_list_item(item: isize) -> *mut EeWonTextListItemRec {
+    (item as usize).wrapping_add(EE_WON_TEXT_LIST_ITEM_AT) as *mut EeWonTextListItemRec
+}
+
+/// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+pub const EE_WON_MENU_ITEM_AT: usize = 64;
+
+/// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonMenuItemRec {
+    pub mMenuId: i32,
+    pub mDisabled: bool,
+}
+
+/// The record of the game's menu item `item` (a `MenuItem*`).
+pub fn menu_item(item: isize) -> *mut EeWonMenuItemRec {
+    (item as usize).wrapping_add(EE_WON_MENU_ITEM_AT) as *mut EeWonMenuItemRec
+}
+
+/// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
+/// ListItem's).
+pub const EE_WON_COMP_LIST_ITEM_AT: usize = 32;
+
+/// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonCompListItemRec {
+    pub mIsSizable: bool,
+}
+
+/// The record of the game's component list item `item` (a `ComponentListItem*`).
+pub fn comp_list_item(item: isize) -> *mut EeWonCompListItemRec {
+    (item as usize).wrapping_add(EE_WON_COMP_LIST_ITEM_AT) as *mut EeWonCompListItemRec
+}
+
 /// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
 pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
     (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec

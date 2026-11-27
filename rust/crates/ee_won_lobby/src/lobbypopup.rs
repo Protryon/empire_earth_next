@@ -275,6 +275,10 @@ impl EeWonLobbyPopup {
             if let Some(r) = crate::lobbytext::popup_op(op, a) {
                 return r;
             }
+            if op == Op::ItemMenuId {
+                // SAFETY: the game's live menu item `a` (the event's), its record
+                return unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId } as isize;
+            }
             if let (Some(res), Some(r)) = (game_string_op(op), string_row(b)) {
                 (op, b) = (res, r as isize);
             }

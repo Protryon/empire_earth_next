@@ -17,6 +17,16 @@ constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
 /// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
 constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
 
+/// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 32;
+
+/// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
+
+/// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
+/// ListItem's).
+constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -43,6 +53,23 @@ struct EeWonInputBoxRec {
   bool mUseDisabledColors;
   uint32_t mTextColor;
   int32_t mDisabledTextColor;
+};
+
+/// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
+/// C `long` (32 bits on Windows).
+struct EeWonTextListItemRec {
+  int32_t mColor;
+};
+
+/// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
+struct EeWonMenuItemRec {
+  int32_t mMenuId;
+  bool mDisabled;
+};
+
+/// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
+struct EeWonCompListItemRec {
+  bool mIsSizable;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

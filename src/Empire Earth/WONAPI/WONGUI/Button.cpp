@@ -386,11 +386,15 @@ typedef EeWonLeafOp Lo;
 static_assert(offsetof(ListItem, mSelected) == EE_WON_LIST_ITEM_AT, "records.rs's EeWonListItemRec");
 // where leafpaint.rs reads the text items', menu items', component items', backgrounds' and lists' members in the game
 // (R6 WON GUI round 40)
-static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText), offsetof(TextListItem, mColor),
-    offsetof(TextListItem, mFont), offsetof(TextListItem, mImage), offsetof(MenuItem, mSubMenu), offsetof(MenuItem, mDisabled),
+static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText),
+    offsetof(TextListItem, mFont), offsetof(TextListItem, mImage), offsetof(MenuItem, mSubMenu),
     offsetof(ListArea, mFont), offsetof(ListArea, mTextColor), offsetof(ListArea, mSelColor), offsetof(ListArea, mRust),
     offsetof(ListArea, mPane), offsetof(Font, mRust), offsetof(ComponentListItem, mComponent),
-    offsetof(ComponentListItem, mIsSizable), offsetof(Background, mImage), offsetof(Background, mComponent)};
+    offsetof(Background, mImage), offsetof(Background, mComponent)};
+// the items' records (records.rs), read and set in place in the game
+static_assert(offsetof(TextListItem, mColor) == EE_WON_TEXT_LIST_ITEM_AT, "records.rs's EeWonTextListItemRec");
+static_assert(offsetof(MenuItem, mMenuId) == EE_WON_MENU_ITEM_AT, "records.rs's EeWonMenuItemRec");
+static_assert(offsetof(ComponentListItem, mIsSizable) == EE_WON_COMP_LIST_ITEM_AT, "records.rs's EeWonCompListItemRec");
 // Background's record EeWonBackgroundRec (records.rs), read in place in the game
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
@@ -439,7 +443,7 @@ void MenuItem::Paint(Graphics& g,ListArea* area)
 // until R6 WON GUI round 36)
 // Creates an enabled menu item with the given text and listener and menu id 0
 MenuItem::MenuItem(const GUIString& text,ComponentListener* listener)
-    :TextListItem(text),mMenuId(0),mDisabled(false),mListener(listener) {}
+    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) {}
 // Adds a text item with a menu id and no listener (this overload is 0x006fd440; the listener overload
 // below is 0x006fd460)
 MenuItem* PopupMenu::AddItem(const GUIString& text,int id)

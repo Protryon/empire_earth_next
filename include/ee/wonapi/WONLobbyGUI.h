@@ -1619,18 +1619,18 @@ inline SmartPtr<RawImage> ImageTransparent(RawImage* i,DWORD c) { return i==NULL
 inline SmartPtr<NativeImage> MultiImageDecoder::Decode(DisplayContext* c,const char* p) { return WONImageAdopt<NativeImage>(this->Run(EeWonImgDecoderRun::Decode,c,p)); }
 inline SmartPtr<RawImage> MultiImageDecoder::DecodeRaw(const char* p) { return WONImageAdopt<RawImage>(this->Run(EeWonImgDecoderRun::DecodeRaw,NULL,p)); }
 
-class TextListItem : public ListItem {
+// TextListItem's mColor (a long, now 32 bits everywhere) is the record EeWonTextListItemRec (records.rs)
+class TextListItem : public ListItem, public EeWonTextListItemRec {
 public:
-    TextListItem() : mColor(-1) {}
-    TextListItem(const GUIString& text) : mText(text),mColor(-1) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
-    TextListItem(const GUIString& inText, Image* inImage) : mText(inText), mColor(-1), mImage(inImage) {}
-    TextListItem(const GUIString& inText, Font* inFont) : mText(inText), mColor(-1), mFont(inFont) {}
+    TextListItem() : EeWonTextListItemRec{-1} {}
+    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
+    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) {}
+    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) {}
     virtual ~TextListItem() {}              // explicit inline destructor
     virtual void Paint(Graphics&, ListArea*);
     virtual void CalcDimensions(ListArea*);
     virtual int Compare(const ListItem*, ListArea*) const;
     GUIString mText;                        // +18
-    long mColor;                            // +1c
     SmartPtr<Font> mFont;                   // +20
     SmartPtr<Image> mImage;                 // +24
 };
@@ -1665,24 +1665,24 @@ inline ComponentEvent* ComboSelChangedEvent(Component* c, TextListItem* i, bool 
 // MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
 // Constructor and implicit destructor out of line.
 class PopupMenu;
-class MenuItem : public TextListItem {
+// MenuItem's mMenuId and mDisabled are the record EeWonMenuItemRec (records.rs)
+class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
     MenuItem(const GUIString&,ComponentListener*);
     virtual void Paint(Graphics&,ListArea*);     // 0x2fcf10, vtable +0x04
     virtual void CalcDimensions(ListArea*); // 0x2fcee0, vtable +0x08
     SmartPtr<PopupMenu> mSubMenu;            // +28
-    int mMenuId;                            // +2c
-    bool mDisabled; // at +0x30 (written at 0x2fcda4, read at 0x2fd018); +0x31..0x33 padding
     SmartPtr<ComponentListener> mListener; // at +0x34
 };
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
-class ComponentListItem : public ListItem {
+// ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
+class ComponentListItem : public ListItem, public EeWonCompListItemRec {
 protected:
     virtual ~ComponentListItem(); // explicit destructor, at 0x006fdaa0
 public:
     ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
-        :mComponent(component),mIsSizable(sizable) { this->mSelectable=selectable; }
+        :EeWonCompListItemRec{sizable},mComponent(component) { this->mSelectable=selectable; }
     virtual void Paint(Graphics&,ListArea*);     // at 0x006fa510
     virtual void CalcDimensions(ListArea*); // at 0x006fa480
     virtual void SetViewport(ListArea*,Container*); // at 0x006fa4a0
@@ -1695,7 +1695,6 @@ public:
     virtual void MouseDown(ListArea*,int,int,int); // at 0x006fda20
     virtual void MouseUp(ListArea*,int,int,int);   // at 0x006fda50
     SmartPtr<Component> mComponent; //18
-    bool mIsSizable; //1c, natural1d..1f padding
 };
 
 // ScrollArea (R6 WON round 25): its offsets, content, padding, view, scroller (borrowed) and scroll amounts are the

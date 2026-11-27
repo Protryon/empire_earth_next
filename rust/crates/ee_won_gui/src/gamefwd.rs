@@ -322,11 +322,8 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
             // SAFETY: the game's live menu item `a` (the op's contract), its SmartPtr member
             unsafe { *((a as usize + leaf.sub_menu) as *const isize) }
         }
-        Op::MenuItemDisabled => {
-            let leaf = crate::leafpaint::leaf_at()?;
-            // SAFETY: as above, its bool member
-            isize::from(unsafe { *((a as usize + leaf.disabled) as *const u8) } != 0)
-        }
+        // SAFETY: as above, its record
+        Op::MenuItemDisabled => isize::from(unsafe { (*crate::records::menu_item(a)).mDisabled }),
         // a multi-column row's cells (MultiListItem's GetItem and SetItem: the row's calls with no list)
         Op::RowCell => {
             // SAFETY: as above
