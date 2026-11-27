@@ -23,6 +23,7 @@
 #include "ee/EEEnvironmentManager.h"
 #include "rust/game/gamecpp.h"   // the camera's keys (camera_io.rs)
 #include "rust/sim/ai.h"
+#include "rust/sim/units.h"
 
 namespace {
 

@@ -156,7 +156,7 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 7: static_cast<EEUGRust*>(theGoal)->GetCalamityTargetLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 8: theGoal->GetGoalLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 9: return EEGoalHasLocation(theGoal) ? 1 : 0;
-    default: outPoint[0] = EELocationGoalYaw(theGoal); return 0;
+    default: outPoint[0] = ee_units_goal_location_yaw_any(theGoal->Base()); return 0;
     }
 }
 

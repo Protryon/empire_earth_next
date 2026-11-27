@@ -171,8 +171,8 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     case EE_UNITS_CLS_CR_SET_SCALE: inUnit->mPhysicalModel.SetScale(io->f); return 0;
     case EE_UNITS_CLS_CR_HAS_LOCATION: return EEGoalHasLocation(theGoal);
     case EE_UNITS_CLS_CR_DECK_GOAL: return EEObj(EEUGRust::NewLocation(&p, false, true, false, 0.0f, false, false));
-    case EE_UNITS_CLS_CR_SET_LOCATION_POINT: EESetLocationGoalPoint(theGoal, p); return 0;
-    case EE_UNITS_CLS_CR_LOCATION_GOAL_POINT: p = EELocationGoalPoint(inUnit->GetGoal()); return 0;
+    case EE_UNITS_CLS_CR_SET_LOCATION_POINT: ee_units_goal_set_location_point_any(theGoal->Base(), p.GetX(), p.GetY(), p.GetZ()); return 0;
+    case EE_UNITS_CLS_CR_LOCATION_GOAL_POINT: p = EEUnitGoal::PointOf(ee_units_goal_location_point_any(inUnit->GetGoal()->Base())); return 0;
     case EE_UNITS_CLS_CR_RANDOM: io->f = gPhysics->mRandom.Generate(); return 0;
     case EE_UNITS_CLS_CR_HEIGHT_AT: io->f = ((EEUnitClass*)(uintptr_t)inB)->GetHeightAt(inUnit, p); return 0;
     // the ground levelling's (cls_level.rs): the mesh and the tile are the handle a

@@ -128,7 +128,7 @@ extern "C" int64_t ee_units_uca_host(int32_t inOp, void* inClass, void* inUnit, 
     switch (inOp) {
     case EE_UNITS_UCA_HAS_LOCATION: return EEGoalHasLocation(theGoal);
     case EE_UNITS_UCA_GOAL_CAST: return EEObj(EERustGoalCast(theGoal, (EEUnitGoalKind)inB));
-    case EE_UNITS_UCA_LOCATION_POINT: p = EELocationGoalPoint(theGoal); return 0;
+    case EE_UNITS_UCA_LOCATION_POINT: p = EEUnitGoal::PointOf(ee_units_goal_location_point_any(theGoal->Base())); return 0;
     case EE_UNITS_UCA_PATROL_TILE_X: return theGoal->GetPatrolTarget()->GetTileX();
     case EE_UNITS_UCA_PATROL_TILE_Y: return theGoal->GetPatrolTarget()->GetTileY();
     case EE_UNITS_UCA_EXPLORE_CENTER: theGoal->GetExploreTileCenter(p); return 0;

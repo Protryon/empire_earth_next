@@ -28,6 +28,7 @@
 #include "ee/EECombatFormulas.h"
 #include "rust/sim/app.h"
 #include "rust/sim/combat.h"
+#include "rust/sim/units.h"
 
 // ---- EEUCBasicCitizen.cpp (until R5b.4 round 32; its class is now a kind of EEUnitClass). The citizens'
 // unit class: gathering (resource and storage searches), building and repairing. 0x20bcf7..0x20d571 (after

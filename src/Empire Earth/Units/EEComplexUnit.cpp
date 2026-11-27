@@ -758,7 +758,7 @@ extern "C" int64_t ee_units_wp_host(int32_t inOp, uint64_t inUnit, uint64_t inAr
     case EE_UNITS_WP_IS_HUMAN: return theUnit->GetPlayer()->IsHuman();
     case EE_UNITS_WP_CLEAR_BOUNDED: theUnit->mBoundedPathTiles.clear(); return 0;
     case EE_UNITS_WP_REGION_SIZE: return gEEAIRegionSize;
-    case EE_UNITS_WP_GOAL_POINT: { GE3DPoint thePoint = EELocationGoalPoint(theGoal); memcpy(ioPoint, &thePoint.mX, 12); return 0; }
+    case EE_UNITS_WP_GOAL_POINT: { GE3DPoint thePoint = EEUnitGoal::PointOf(ee_units_goal_location_point_any(theGoal->Base())); memcpy(ioPoint, &thePoint.mX, 12); return 0; }
     case EE_UNITS_WP_CLOSEST_TILE: {
         GE3DPoint thePoint(ioPoint[0], ioPoint[1], ioPoint[2]);
         long theX = 0, theY = 0;

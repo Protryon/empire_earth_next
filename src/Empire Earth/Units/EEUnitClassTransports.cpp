@@ -15,6 +15,7 @@
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EEUGRust.h"
+#include "rust/sim/units.h"
 
 // ---- EEUCTransport.cpp (until R5b.4 round 32; its class is now a kind of EEUnitClass). The transports' base
 // unit class: 0x21b27a..0x21c9e1 (after EEUCTorpedo.cpp). Unit flags: the exe's module set. Its ctor is out of line in
