@@ -5,11 +5,13 @@
 #ifndef EE_EECLIENT_H
 #define EE_EECLIENT_H
 
+#include "rust/sim/records.h"
 #include "rust/game/app.h"
 #include "rust/game/gamecpp.h"
 class EEGameOptionsPlayer;
 
-class EEClient : public NESynchronousClient {
+// The plain tail (mHasLeftGame .. mWasBooted) is the Rust record EeClientFields (ee_sim records.rs), the second base.
+class EEClient : public NESynchronousClient, public EeClientFields {
 public:
     // Creates the game client: no lobby slot yet, server migration allowed, fast selection reset, its lock created
     EEClient() : NESynchronousClient(GameHost<EEClient>) { ee_gamecpp_client_init(this); }
@@ -54,19 +56,6 @@ public:
     void HandleLobbyInput(NEMessage* inMessage);  // 0xb80ef (HandleMessage's lobby messages; provisional name)
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
-    bool mHasLeftGame;                      // +0xe0 (the ctor clears it; set once the local player has left)
-    unsigned char mUISlotNumber;            // +0xe1 (= 0xff)
-    unsigned char mFastSelection[16];       // +0xe2 the last selection id of each player (indexed by player id)
-    unsigned char mUF2;                     // +0xf2
-    unsigned char mFastSelectionID;         // +0xf3 the local player's
-    bool mIsExecutingSelection;             // +0xf4 (some selection messages execute twice when set)
-    bool mIsMigrating;                      // +0xf5 (= false)
-    bool mAllowServerMigration;             // +0xf6 (= true)
-    bool mIgnoreConnectionTimeout;          // +0xf7
-    bool mIsServerLost;                     // +0xf8
-    bool mHasLoaded;                        // +0xf9
-    bool mServerLostAfterLoading;           // +0xfa
-    bool mWasBooted;                        // +0xfb
 };
 
 // 0xb86cd (cdecl; EEClient.cpp's last function): hands a new command group to ... (the command messages call it after

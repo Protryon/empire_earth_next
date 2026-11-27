@@ -89,38 +89,38 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
         match which {
             EE_NETMSG_SESS_SELF_VOTED => {
                 if set && index < 0 {
-                    t.voted = [false; 256];
+                    t.mVoted = [false; 256];
                     return 0;
                 }
-                rw_bool(&mut t.voted[(index & 0xff) as usize], set, v)
+                rw_bool(&mut t.mVoted[(index & 0xff) as usize], set, v)
             }
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.has_left_game, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.is_migrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.fast_selection_id, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.is_executing_selection, set, v),
-            EE_NETMSG_SESS_SELF_LOAD_STATE => rw_u8(&mut t.load_state, set, v),
-            EE_NETMSG_SESS_SELF_DROPPED_LOADERS => rw_u8(&mut t.num_dropped_loaders, set, v),
-            EE_NETMSG_SESS_SELF_VOTE_EDICT => rw_u16(&mut t.vote_edict, set, v),
-            EE_NETMSG_SESS_SELF_YES_VOTES => rw_u16(&mut t.yes_votes, set, v),
-            EE_NETMSG_SESS_SELF_NO_VOTES => rw_u16(&mut t.no_votes, set, v),
-            EE_NETMSG_SESS_SELF_NUM_VOTES => rw_u8(&mut t.num_votes, set, v),
-            _ => rw_u16(&mut t.lag_mask, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
+            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
+            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
+            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
+            EE_NETMSG_SESS_SELF_LOAD_STATE => rw_u8(&mut t.mLoadState, set, v),
+            EE_NETMSG_SESS_SELF_DROPPED_LOADERS => rw_u8(&mut t.mNumDroppedLoaders, set, v),
+            EE_NETMSG_SESS_SELF_VOTE_EDICT => rw_u16(&mut t.mVoteEdict, set, v),
+            EE_NETMSG_SESS_SELF_YES_VOTES => rw_u16(&mut t.mYesVotes, set, v),
+            EE_NETMSG_SESS_SELF_NO_VOTES => rw_u16(&mut t.mNoVotes, set, v),
+            EE_NETMSG_SESS_SELF_NUM_VOTES => rw_u8(&mut t.mNumVotes, set, v),
+            _ => rw_u16(&mut t.mLagMask, set, v),
         }
     } else {
         // SAFETY: the client's plain tail, no C++ call while used
         let t = unsafe { &mut *super::rec::<EeGamecppClientTail>(O::C11ClTail, comms) };
         match which {
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.has_left_game, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.is_migrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.fast_selection_id, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.is_executing_selection, set, v),
-            EE_NETMSG_SESS_SELF_UI_SLOT => rw_u8(&mut t.ui_slot_number, set, v),
-            EE_NETMSG_SESS_SELF_ALLOW_MIGRATION => rw_bool(&mut t.allow_server_migration, set, v),
-            EE_NETMSG_SESS_SELF_IGNORE_TIMEOUT => rw_bool(&mut t.ignore_connection_timeout, set, v),
-            EE_NETMSG_SESS_SELF_SERVER_LOST => rw_bool(&mut t.is_server_lost, set, v),
-            EE_NETMSG_SESS_SELF_HAS_LOADED => rw_bool(&mut t.has_loaded, set, v),
-            EE_NETMSG_SESS_SELF_LOST_AFTER_LOADING => rw_bool(&mut t.server_lost_after_loading, set, v),
-            _ => rw_bool(&mut t.was_booted, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
+            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
+            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
+            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
+            EE_NETMSG_SESS_SELF_UI_SLOT => rw_u8(&mut t.mUISlotNumber, set, v),
+            EE_NETMSG_SESS_SELF_ALLOW_MIGRATION => rw_bool(&mut t.mAllowServerMigration, set, v),
+            EE_NETMSG_SESS_SELF_IGNORE_TIMEOUT => rw_bool(&mut t.mIgnoreConnectionTimeout, set, v),
+            EE_NETMSG_SESS_SELF_SERVER_LOST => rw_bool(&mut t.mIsServerLost, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LOADED => rw_bool(&mut t.mHasLoaded, set, v),
+            EE_NETMSG_SESS_SELF_LOST_AFTER_LOADING => rw_bool(&mut t.mServerLostAfterLoading, set, v),
+            _ => rw_bool(&mut t.mWasBooted, set, v),
         }
     }
 }

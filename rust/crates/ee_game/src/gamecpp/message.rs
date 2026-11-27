@@ -673,9 +673,9 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         EE_NETMSG_WACT_MIGRATING_OFF => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {
-                client_tail(super::globals::get!(gCommunications) as P).is_migrating = false;
+                client_tail(super::globals::get!(gCommunications) as P).mIsMigrating = false;
             } else if super::net::present() {
-                host_tail().is_migrating = false;
+                host_tail().mIsMigrating = false;
             }
         }
         EE_NETMSG_WACT_LAG => {
@@ -761,7 +761,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::ee_time_get() as i64;
             let message = hp(O::NewStartGameRecord, 0, &[time]);
-            host_tail().load_state = 0;
+            host_tail().mLoadState = 0;
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
@@ -769,7 +769,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             ee_net::net::ffi_server::ee_net_sv_clear_send_to_slot_array(super::net::global().server);
         }
         EE_NETMSG_WACT_LOAD_RESPONSES => {
-            host_tail().num_load_responses = i[1] as u8;
+            host_tail().mNumLoadResponses = i[1] as u8;
         }
         EE_NETMSG_WACT_SEND_TO_SLOT => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(i[2] as u8) as i64;
@@ -795,7 +795,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
                     none,
                 )
             };
-            host_tail().load_state = 2;
+            host_tail().mLoadState = 2;
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
@@ -1190,10 +1190,10 @@ fn fast_selection(server: bool) -> (*mut u8, *mut u8) {
     let comms = super::globals::get!(gCommunications) as P;
     if server {
         let t = server_tail(comms);
-        (&mut t.fast_selection_id, t.fast_selection.as_mut_ptr())
+        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
     } else {
         let t = client_tail(comms);
-        (&mut t.fast_selection_id, t.fast_selection.as_mut_ptr())
+        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
     }
 }
 

@@ -333,7 +333,7 @@ fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).has_left_game
+    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).mHasLeftGame
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,

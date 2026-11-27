@@ -8,7 +8,9 @@
 //! - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
 //!   the camera control and the `GE` math members stay C++ members of the class;
 //! - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
-//!   centre, the checksum and the file spec stay C++ members.
+//!   centre, the checksum and the file spec stay C++ members;
+//! - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
+//! - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector and colours stay C++).
 
 #![allow(non_snake_case)]
 
@@ -186,6 +188,85 @@ pub struct EeGameStateFields {
     pub mUsingCarbon: bool,
     pub mB501: bool,
     pub mRevealMap: bool,
+}
+
+/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
+/// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
+/// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeServerFields {
+    /// `CastVote`: who voted, by index
+    pub mVoted: [bool; 256],
+    pub mVoteEdict: u16,
+    pub mYesVotes: u16,
+    pub mNoVotes: u16,
+    pub mLagMask: u16,
+    /// `CastVote`: the votes so far
+    pub mNumVotes: u8,
+    /// the load responses so far (`EEMStartLoadingResponse`); the lobby's Start clears it
+    pub mNumLoadResponses: u8,
+    /// 2 when all have loaded, 0 at the start; the lobby's Start sets it
+    pub mLoadState: u8,
+    /// `BootPlayer` counts the dropped loaders
+    pub mNumDroppedLoaders: u8,
+    /// the last selection id of each player (indexed by player id)
+    pub mFastSelection: [u8; 16],
+    pub mU348: u8,
+    /// the local player's
+    pub mFastSelectionID: u8,
+    /// some selection messages execute twice when set
+    pub mIsExecutingSelection: bool,
+    pub mIsMigrating: bool,
+    pub mHasLeftGame: bool,
+}
+
+/// `EEClient`'s plain members, in the class's order (ee/EEClient.h; the original's +0xe0..+0xfc; the client's
+/// second base, after `NESynchronousClient`; gamecpp session_objs.rs `client_tail`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeClientFields {
+    /// set once the local player has left
+    pub mHasLeftGame: bool,
+    /// 0xff
+    pub mUISlotNumber: u8,
+    /// the last selection id of each player (indexed by player id)
+    pub mFastSelection: [u8; 16],
+    pub mUF2: u8,
+    /// the local player's
+    pub mFastSelectionID: u8,
+    /// some selection messages execute twice when set
+    pub mIsExecutingSelection: bool,
+    pub mIsMigrating: bool,
+    /// true
+    pub mAllowServerMigration: bool,
+    pub mIgnoreConnectionTimeout: bool,
+    pub mIsServerLost: bool,
+    pub mHasLoaded: bool,
+    pub mServerLostAfterLoading: bool,
+    pub mWasBooted: bool,
+}
+
+/// `EEEnvironmentManager`'s plain members but its colours, in the class's order (ee/EEEnvironmentManager.h; the
+/// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EeEnvironmentFields {
+    pub mState: c_long,
+    pub mWind: f32,
+    pub mWindTarget: f32,
+    pub mWindRate: f32,
+    /// 0.25
+    pub mF40: f32,
+    /// 0.75
+    pub mF44: f32,
+    pub mNextStep: c_ulong,
+    /// 3
+    pub mMaxStorms: c_long,
+    pub mL50: c_ulong,
+    /// 5000
+    pub mInterval: c_long,
+    pub mIsEnabled: bool,
 }
 
 impl Default for EeGameStateFields {

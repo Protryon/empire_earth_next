@@ -285,18 +285,18 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             comms().set(EeNetCommsField::IsMultiplayerSession, 1);
             0
         }
-        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => client().has_left_game as i64,
-        _ if key == EE_SCREENS_GAH_N_FAST_ID => client().fast_selection_id as i64,
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => client().mHasLeftGame as i64,
+        _ if key == EE_SCREENS_GAH_N_FAST_ID => client().mFastSelectionID as i64,
         _ if key == EE_SCREENS_GAH_N_CLIENT_MIGRATING => {
-            client().is_migrating = true;
+            client().mIsMigrating = true;
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_FAST_ID => {
-            server().fast_selection_id = i[1] as u8;
+            server().mFastSelectionID = i[1] as u8;
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_MIGRATING => {
-            server().is_migrating = true;
+            server().mIsMigrating = true;
             0
         }
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)

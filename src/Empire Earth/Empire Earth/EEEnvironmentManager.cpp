@@ -17,7 +17,7 @@
 // Creates the weather manager, disabled, with no storms, calm wind and at most three storms at a time (the wind's
 // limits: ee_game gamecpp weather.rs)
 EEEnvironmentManager::EEEnvironmentManager()
-    : FSPersistent(kPersistentEnvironment), mState(0)
+    : FSPersistent(kPersistentEnvironment)
 {
     ee_gamecpp_env_init(this);
 }

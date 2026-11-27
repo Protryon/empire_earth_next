@@ -481,25 +481,27 @@ pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
 
 // ---- the environment manager (p: an EEEnvironmentManager*)
 
-fn em<'a, T>(op: O, m: P) -> &'a mut T {
-    // SAFETY: the op answers the address of the manager's member of type T
-    unsafe { &mut *rec(op, m) }
+/// The manager's numbers (`EeEnvironmentFields`, ee_sim records.rs: its cast).
+fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
+    // SAFETY: the live manager's record, used before the next C++ call
+    unsafe { &mut *rec(O::DeFields, m) }
 }
 
-/// `EEEnvironmentManager()`'s members (game core lane round 11, lane B): disabled, no storms, a calm wind, a
-/// weather step every 5 s, at most three storms at a time.
+/// `EEEnvironmentManager()`'s members (game core lane round 11, lane B): no state, disabled, no storms, a calm wind,
+/// a weather step every 5 s, at most three storms at a time.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_env_init(manager: *mut c_void) {
     let m = manager as P;
-    *em::<f32>(O::DeWind, m) = 1.25e-06f32;
-    *em::<f32>(O::DeWindTarget, m) = 1.25e-06f32;
-    *em::<f32>(O::DeWindRate, m) = 1.3333333e-06f32;
-    *em::<c_ulong>(O::DeNextStep, m) = 0;
-    *em::<bool>(O::DeEnabled, m) = false;
-    *em::<c_long>(O::DeInterval, m) = 5000;
-    *em::<c_long>(O::DeMaxStorms, m) = 3;
-    *em::<f32>(O::EbEnvF40, m) = 0.25;
-    *em::<f32>(O::EbEnvF44, m) = 0.75;
+    ef(m).mState = 0;
+    ef(m).mWind = 1.25e-06f32;
+    ef(m).mWindTarget = 1.25e-06f32;
+    ef(m).mWindRate = 1.3333333e-06f32;
+    ef(m).mNextStep = 0;
+    ef(m).mIsEnabled = false;
+    ef(m).mInterval = 5000;
+    ef(m).mMaxStorms = 3;
+    ef(m).mF40 = 0.25;
+    ef(m).mF44 = 0.75;
 }
 
 fn storms(m: P) -> i64 {
@@ -544,13 +546,13 @@ pub extern "C" fn ee_gamecpp_env_step(manager: *mut c_void, time: c_ulong) {
     let m = manager as P;
     update_storms(m, time);
     update_wind(m);
-    let state = em::<c_long>(O::DeState, m);
+    let state = &mut ef(m).mState;
     if *state == 2 {
         *state = 0;
     }
-    let interval = *em::<c_long>(O::DeInterval, m);
+    let interval = ef(m).mInterval;
     let next = um::lrintf(hd(O::FwWorldSpeed, 0, &[], &[]) * interval as f32) as c_long;
-    *em::<c_ulong>(O::DeNextStep, m) = (next as c_ulong).wrapping_add(time);
+    ef(m).mNextStep = (next as c_ulong).wrapping_add(time);
 }
 
 /// `UpdateStorms`: each storm stepped, the ones over released and deleted; then a roll for a new storm below the
@@ -567,7 +569,7 @@ fn update_storms(m: P, time: c_ulong) {
         }
         i -= 1;
     }
-    let max = *em::<c_long>(O::DeMaxStorms, m) as c_ulong;
+    let max = ef(m).mMaxStorms as c_ulong;
     if (storms(m) as u64) < max as u64 && hd(O::PhysRandomRange, 0, &[], &[0.0001, 1.0]) <= 0.2 {
         hd(O::C11CgRandom, 0, &[], &[]);
         h(O::GfxEffectGet, 0, &[EFFECT_RAIN]);
@@ -607,16 +609,16 @@ pub fn wind_rate(wind: f32, target: f32) -> f32 {
 
 /// `UpdateWind`: one step toward the target; there, a new random target and its rate.
 fn update_wind(m: P) {
-    let wind = *em::<f32>(O::DeWind, m);
-    let target = *em::<f32>(O::DeWindTarget, m);
+    let wind = ef(m).mWind;
+    let target = ef(m).mWindTarget;
     if wind != target {
-        let rate = *em::<f32>(O::DeWindRate, m);
-        *em::<f32>(O::DeWind, m) = wind_toward(wind, target, rate);
+        let rate = ef(m).mWindRate;
+        ef(m).mWind = wind_toward(wind, target, rate);
     } else {
         let target = hd(O::PhysRandomRange, 0, &[], &[WIND_MINIMUM, WIND_MAXIMUM]);
-        *em::<f32>(O::DeWindTarget, m) = target;
+        ef(m).mWindTarget = target;
         if wind != target {
-            *em::<f32>(O::DeWindRate, m) = wind_rate(wind, target);
+            ef(m).mWindRate = wind_rate(wind, target);
         }
     }
 }
@@ -643,22 +645,22 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
         return r as c_long;
     }
     if {
-        r = f.read_long(em(O::DeState, m));
+        r = f.read_long(&mut ef(m).mState);
         r == 0
     } && {
-        r = f.read_f32(em(O::DeWind, m));
+        r = f.read_f32(&mut ef(m).mWind);
         r == 0
     } && {
-        r = f.read_f32(em(O::DeWindTarget, m));
+        r = f.read_f32(&mut ef(m).mWindTarget);
         r == 0
     } && {
-        r = f.read_f32(em(O::DeWindRate, m));
+        r = f.read_f32(&mut ef(m).mWindRate);
         r == 0
     } && {
-        r = f.read_ulong(em(O::DeNextStep, m));
+        r = f.read_ulong(&mut ef(m).mNextStep);
         r == 0
     } && {
-        r = f.read_long(em(O::DeInterval, m));
+        r = f.read_long(&mut ef(m).mInterval);
         r == 0
     } && {
         r = h(O::DeColorLoad, hp(O::DeC24, m, &[]), &[pa(f.0)]);
@@ -667,7 +669,7 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
         r = h(O::DeColorLoad, hp(O::DeC18, m, &[]), &[pa(f.0)]);
         r == 0
     } {
-        r = f.read_ulong(em(O::DeL50, m));
+        r = f.read_ulong(&mut ef(m).mL50);
     }
     r as c_long
 }
@@ -706,22 +708,22 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
         return r as c_long;
     }
     if {
-        r = f.write_long(*em(O::DeState, m));
+        r = f.write_long(ef(m).mState);
         r == 0
     } && {
-        r = f.write_f32(*em(O::DeWind, m));
+        r = f.write_f32(ef(m).mWind);
         r == 0
     } && {
-        r = f.write_f32(*em(O::DeWindTarget, m));
+        r = f.write_f32(ef(m).mWindTarget);
         r == 0
     } && {
-        r = f.write_f32(*em(O::DeWindRate, m));
+        r = f.write_f32(ef(m).mWindRate);
         r == 0
     } && {
-        r = f.write_ulong(*em(O::DeNextStep, m));
+        r = f.write_ulong(ef(m).mNextStep);
         r == 0
     } && {
-        r = f.write_long(*em(O::DeInterval, m));
+        r = f.write_long(ef(m).mInterval);
         r == 0
     } && {
         r = h(O::DeColorSave, hp(O::DeC24, m, &[]), &[pa(f.0)]);
@@ -730,7 +732,7 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
         r = h(O::DeColorSave, hp(O::DeC18, m, &[]), &[pa(f.0)]);
         r == 0
     } {
-        r = f.write_ulong(*em(O::DeL50, m));
+        r = f.write_ulong(ef(m).mL50);
     }
     r as c_long
 }
@@ -739,7 +741,7 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_env_set_enabled(manager: *mut c_void, enabled: bool) {
     let m = manager as P;
-    let on = em::<bool>(O::DeEnabled, m);
+    let on = &mut ef(m).mIsEnabled;
     if *on == enabled {
         return;
     }
