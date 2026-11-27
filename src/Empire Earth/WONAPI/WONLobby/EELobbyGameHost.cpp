@@ -167,19 +167,11 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::VersionChecksum: return (intptr_t)gBinaryChecksum;
     case Op::StringsEqual: return EELobbyStr(a) == EELobbyStr(b) ? 1 : 0;
     case Op::TransferNew: return (intptr_t) new EELobbyFileTransfer;
-    case Op::TransferSetSavesPath: {
-        GUIString thePath = EELobbyFn2988E9();
-        thePath.append(aTransfer->mName);
-        std::string aPath = thePath;
-        return ee_won_eexfer_call(aTransfer->mRust, EeWonEeXferCall::SetPath, (intptr_t)aPath.data(), aPath.size());
-    }
-    case Op::TransferName: return (intptr_t)aTransfer->mName.mData.get();
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (since round 40 also the transfer's
     // calls: Serve, Size, Checksum, Stop, CloseClients, IsFileHere, Download)
     case Op::PlayerSetSlotGame: aPlayer->MSet(LobbyMF::PlayerSlotGame, (intptr_t)aGame->mEE); return 0;
     case Op::PlayerSetSlotIndex: aPlayer->MSet(LobbyMF::PlayerSlotIndex, (unsigned char)b); return 0;
     case Op::PlayerSetSlot: aPlayer->MSet(LobbyMF::PlayerSlot, (unsigned char)b); return 0;
-    case Op::TransferSetName: aTransfer->mName = EELobbyStr(b); return 0;
     case Op::TransferRust: return (intptr_t)aTransfer->mRust;
     case Op::TransferHostFromGame: aTransfer->mHost = aGame->GetAddress(); return 0;
     case Op::TransferHostSetPort: aTransfer->mHost.SetPort((unsigned short)b); return 0;

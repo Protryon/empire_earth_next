@@ -15,7 +15,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 
+use ee_won_gui::guistrobj::{data_units, gstr_ref, gstr_release, EeWonGstr, EE_WON_GSTR_WCHAR};
 use ee_won_net::status::{WS_FAILED_TO_OPEN_FILE, WS_SUCCESS, WS_TIMED_OUT};
+
+/// The saved games' directory (EELobbyFn2988E9's `sEELobbySavedGames`).
+const SAVED_GAMES: &[u8] = b"data\\Saved Games\\";
 
 /// The host's ops (`obj` the transfer's shell or the send op's).
 #[repr(u32)]
@@ -223,6 +227,15 @@ pub struct EeWonEeXfer {
     size: Cell<u32>,
     checksum: Cell<u32>,
     last_progress: Cell<u32>,
+    /// `mName` (+0x30): the host's file name, one counted reference to its text (null: the empty text; the
+    /// shell's GUIString member until R6 WON lobby and network round 41)
+    name: Cell<*mut EeWonGstr>,
+}
+
+impl Drop for EeWonEeXfer {
+    fn drop(&mut self) {
+        self.set_name(0);
+    }
 }
 
 type Op = EeWonEeXferOp;
@@ -240,7 +253,45 @@ impl EeWonEeXfer {
             size: Cell::new(0),
             checksum: Cell::new(0),
             last_progress: Cell::new(0),
+            name: Cell::new(std::ptr::null_mut()),
         }
+    }
+
+    /// `mName = EELobbyStr(text)` (`text` a lobby text or 0, the empty text).
+    pub(crate) fn set_name(&self, text: isize) {
+        let p = text as *mut EeWonGstr;
+        if !p.is_null() {
+            // SAFETY: a live text (the caller's); the reference this now holds
+            unsafe { gstr_ref(p) };
+        }
+        let old = self.name.replace(p);
+        if !old.is_null() {
+            // SAFETY: the reference this held
+            unsafe { gstr_release(old) };
+        }
+    }
+
+    /// `mName.mData.get()` (borrowed).
+    pub(crate) fn name(&self) -> isize {
+        let p = self.name.get();
+        if p.is_null() {
+            ee_won_gui::guistrobj::ee_won_gstr_empty() as isize
+        } else {
+            p as isize
+        }
+    }
+
+    /// `SetPath(EELobbyFn2988E9() + mName)`: the saved games' directory (EELobbyGlueHost.cpp's sEELobbySavedGames)
+    /// and the file's name, as the game's narrow text.
+    pub(crate) fn set_saves_path(&self) {
+        let mut path = SAVED_GAMES.to_vec();
+        let p = self.name.get();
+        if !p.is_null() {
+            // SAFETY: the text this holds
+            let units = unsafe { data_units(p.cast()) };
+            path.extend(ee_won_gui::guistring::narrow(&units, EE_WON_GSTR_WCHAR as u32));
+        }
+        self.set_path(&path);
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
