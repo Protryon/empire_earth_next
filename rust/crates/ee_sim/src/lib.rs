@@ -24,6 +24,7 @@ pub mod message_ids;
 /// The crate ee_netmsg before the restructure.
 pub mod netmsg;
 /// The crate ee_rmap before the restructure.
+pub mod records;
 pub mod rmap;
 /// The random map's named constants (script tokens, object kinds, map characteristics) for the C++ headers.
 pub mod rmap_ids;

@@ -69,14 +69,14 @@ pub extern "C" fn ee_gamecpp_pph_init(helper: *mut c_void) {
 pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
     for i in 0..17 {
-        let pl = hp(O::WPlayer, w, &[i]);
+        let pl = crate::gamecpp::records::world_player(w, i as usize);
         if pl != 0 {
             h(O::PphPush, helper, &[pa(pl)]);
         }
     }
     // SAFETY: the world's long members
     let (current, max) =
-        unsafe { (*(hp(O::WCurrentPlayer, w, &[]) as *const c_long), *(hp(O::WMaxPlayers, w, &[]) as *const c_long)) };
+        unsafe { (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers) };
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as c_ulong;

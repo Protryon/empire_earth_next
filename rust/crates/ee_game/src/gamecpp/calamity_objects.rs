@@ -719,9 +719,9 @@ pub extern "C" fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
     let m = m as P;
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { *rec::<c_ulong>(O::WNumPlayers, world) };
+    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
     for i in 1..n {
-        let pl = hp(O::WPlayer, world, &[i as i64]);
+        let pl = crate::gamecpp::records::world_player(world, i as usize);
         // SAFETY: the live player's record
         unsafe { (*crate::gamecpp::records::pl_fields(pl)).mEarthquakeShaken = false };
     }

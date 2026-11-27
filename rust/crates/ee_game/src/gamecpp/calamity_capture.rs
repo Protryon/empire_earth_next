@@ -707,8 +707,9 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
     let m = hp(O::CalamityManager, 0, &[]);
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { *rec::<c_ulong>(O::WNumPlayers, world) };
-    let size = h(O::MapSize, hp(O::WMap, world, &[]), &[]) as c_long;
+    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
+    // SAFETY: the live world's map's record
+    let size = unsafe { (*super::map::map_rts(super::records::world_rts(world).mMap as P)).mSize };
     let tile = |u: P| {
         // SAFETY: a live unit's record
         let t = unsafe { *crate::gamecpp::records::un_rts(u) };
@@ -720,8 +721,8 @@ pub extern "C" fn ee_gamecpp_capture_calamity_sweep() {
             continue;
         }
         for p in 1..n {
-            let pl = hp(O::WPlayer, world, &[p as i64]);
-            let other = hp(O::WPlayer, world, &[if p + 1 < n { p + 1 } else { 1 } as i64]);
+            let pl = crate::gamecpp::records::world_player(world, p as usize);
+            let other = crate::gamecpp::records::world_player(world, if p + 1 < n { p + 1 } else { 1 } as usize);
             if pl == 0 || other == 0 {
                 continue;
             }
@@ -945,7 +946,7 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     let m = hp(O::CalamityManager, 0, &[]);
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { *rec::<c_ulong>(O::WNumPlayers, world) };
+    let n = unsafe { crate::gamecpp::records::world_rts(world).mNumPlayers };
     let first_living = |pl: P| living_unit(pl, 0);
     for row in 0..64 as c_ulong {
         if (row % 8) as c_long != call % 8 {
@@ -957,8 +958,8 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
         }
         let kind = cc::ee_calamity_class_target_kind(klass(kl).mClassEnum as i32);
         for p in 2..n {
-            let pl = hp(O::WPlayer, world, &[p as i64]);
-            let other = hp(O::WPlayer, world, &[if p + 1 < n { p + 1 } else { 2 } as i64]);
+            let pl = crate::gamecpp::records::world_player(world, p as usize);
+            let other = crate::gamecpp::records::world_player(world, if p + 1 < n { p + 1 } else { 2 } as usize);
             if pl == 0 || other == 0 {
                 continue;
             }

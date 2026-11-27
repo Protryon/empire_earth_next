@@ -279,6 +279,28 @@ mod sys {
     }
 }
 
+/// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs, at the layout's offset).
+pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {
+    // SAFETY: the live world's record, used before the next C++ call
+    unsafe { &mut *at(w, |l| l.rts_world_fields) }
+}
+
+/// The world's `EEWorld` record.
+pub fn world<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
+    // SAFETY: as world_rts
+    unsafe { &mut *at(w, |l| l.world_fields) }
+}
+
+/// `w->mPlayers[i]` (0 for an empty slot).
+pub fn world_player(w: P, i: usize) -> P {
+    world_rts(w).mPlayers[i] as P
+}
+
+/// `w->GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`.
+pub fn world_current_player(w: P) -> P {
+    world_player(w, world(w).mCurrentPlayer as usize)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

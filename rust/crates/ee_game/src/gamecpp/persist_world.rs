@@ -108,7 +108,7 @@ fn put<T>(object: P, offset: u64, value: T) {
 
 /// `gWorld.mMap` (0: none).
 fn map() -> P {
-    at(super::message::world(), lay().world_map)
+    super::map::world_map()
 }
 
 /// The map's `mSize` (tiles per side).
@@ -162,23 +162,23 @@ pub extern "C" fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_v
     let f = fields(helper);
     // SAFETY: the helper's and the world's members, each read before the next C++ call
     unsafe {
-        (*f).mTimeOfDay = *(hp(O::WTimeOfDay, w, &[]) as *const f32);
+        (*f).mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
         (*f).mZoom = super::camera_io::zoom();
         (*f).mGameSpeed = hd(O::PwWorldGameSpeed, w, &[], &[]);
         (*f).mPopulationLimit = *(hp(O::PwWorldPopulationLimit, w, &[]) as *const c_long) as c_ulong;
-        (*f).mNumberOfWondersToWin = *(hp(O::WWondersToWin, w, &[]) as *const c_ulong);
+        (*f).mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
         (*f).mC36 = 0;
     }
     super::teams::helper_from_world(helper);
     // SAFETY: as above
     unsafe {
-        (*f).mVictoryEnabled = *(hp(O::WVictoryEnabled, w, &[]) as *const bool);
-        (*f).mUnitImprovementsAllowed = *(hp(O::WUnitImprovementsAllowed, w, &[]) as *const bool);
-        (*f).mTeamsLocked = *(hp(O::WTeamsLocked, w, &[]) as *const bool);
-        (*f).mCheatsEnabled = *(hp(O::WCheatsEnabled, w, &[]) as *const bool);
-        (*f).mTownIDCounter = *(hp(O::WTownIDCounter, w, &[]) as *const c_long);
-        (*f).mHerdIDCounter = *(hp(O::WHerdIDCounter, w, &[]) as *const u16);
-        (*f).mUsingCarbon = *(hp(O::WUsingCarbon, w, &[]) as *const bool);
+        (*f).mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
+        (*f).mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
+        (*f).mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
+        (*f).mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
+        (*f).mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
+        (*f).mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
+        (*f).mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
     }
 }
 

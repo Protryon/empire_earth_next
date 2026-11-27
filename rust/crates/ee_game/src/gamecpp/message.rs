@@ -241,12 +241,6 @@ pub(super) fn world() -> P {
     hp(O::WorldAddr, 0, &[])
 }
 
-/// A plain member of the world (`op` answers its address).
-pub(super) fn wm<'a, T>(op: O) -> &'a mut T {
-    // SAFETY: the op answers the address of the world's member of type T
-    unsafe { &mut *rec(op, world()) }
-}
-
 fn current() -> P {
     hp(O::WorldCurrentPlayer, 0, &[])
 }
@@ -266,7 +260,7 @@ pub(super) fn player_by_slot(slot: i64) -> P {
 
 pub(super) fn num_players() -> c_ulong {
     // SAFETY: the world's member
-    unsafe { *rec::<c_ulong>(O::WNumPlayers, world()) }
+    unsafe { crate::gamecpp::records::world_rts(world()).mNumPlayers }
 }
 
 fn complex(u: P) -> P {
@@ -386,7 +380,7 @@ fn load_main_screen(m: P) {
             ee_base::plat_core::time::PlatSleep(1);
             started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
         }
-        if *wm::<bool>(O::WGameScreenActive) {
+        if crate::gamecpp::records::world(world()).mGameScreenActive {
             h(O::UiSwapToMainGame, 0, &[]);
             if let Some(f) = super::records::main_form() {
                 f.mInfoBlinking = false;
@@ -487,7 +481,7 @@ fn saved_group_select(m: P) {
     let slot = h(O::MsgOrigin, m, &[]);
     let local_slot = prts(current()).mSlot as i64;
     group_with(hp(O::PlActiveGroup, pl, &[]), 4, hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64]));
-    if slot == local_slot && *wm::<bool>(O::WExecutingLocalSelection) {
+    if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
         super::records::g_mouse_rts().mPointer = 0;
         h(O::GameUiShowCommands, main_group, &[]);
         h(O::MainGroupReset, main_group, &[]);
@@ -504,7 +498,7 @@ fn saved_group_select(m: P) {
                 super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
                 h(O::SetCameraFollowing, 0, &[0]);
             }
-            if *wm::<bool>(O::WExecutingLocalSelection) {
+            if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
                 h(O::PlayForLocalSelectionSound, pl, &[pa(unit)]);
             }
         }
@@ -686,7 +680,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_LAG => {
             // SAFETY: the world's member
-            unsafe { *rec::<u16>(O::WLagStatus, world()) = i[1] as u16 };
+            unsafe { crate::gamecpp::records::world(world()).mLagStatus = i[1] as u16 };
             h(O::UiSetLagStatus, 0, &[i[1] as u16 as i64, i[2] as u8 as i64]);
         }
         EE_NETMSG_WACT_LOAD_PERCENT => {
@@ -700,7 +694,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_COLLISION_FLAGS => {
             // SAFETY: the world's member
-            let flags = unsafe { &mut *rec::<c_long>(O::WCollisionFlags, world()) };
+            let flags = unsafe { &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags };
             *flags = (flags.wrapping_add(1)) % 16;
         }
         EE_NETMSG_WACT_ZOOM => {
@@ -845,7 +839,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             for k in 0..i[2] {
                 let r = ((i[3] >> (8 * k)) & 0xff) as usize;
                 // wood's name is carbon's on the carbon maps
-                let carbon = *wm::<bool>(O::WUsingCarbon);
+                let carbon = crate::gamecpp::records::world(world()).mUsingCarbon;
                 res(&name, if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
                 // PlatIToA's decimal digits
                 let number = format!("{}\0", i[4 + r - 2] as u32);
@@ -1169,7 +1163,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             h(O::PlRemoveQueuedImprovement, pl, &[i[1], i[2], queued as i64]);
         }
         EE_NETMSG_PACT_UPDATE_HELP => {
-            let index = *wm::<c_long>(O::WCurrentPlayer) as i64;
+            let index = crate::gamecpp::records::world(world()).mCurrentPlayer as i64;
             if prts(world_player(index)).mPlayerID == prts(pl).mPlayerID {
                 h(O::MainFormUpdateHelp, 0, &[]);
             }
@@ -1228,7 +1222,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
             }
         }
         EE_NETMSG_SEL_MARK_LOCAL => {
-            *wm::<bool>(O::WExecutingLocalSelection) = i[1] != 0;
+            crate::gamecpp::records::world(world()).mExecutingLocalSelection = i[1] != 0;
         }
         EE_NETMSG_SEL_CURRENT_ID => return unsafe { *fast_selection(server).0 } as i64,
         EE_NETMSG_SEL_LAST_ID => {

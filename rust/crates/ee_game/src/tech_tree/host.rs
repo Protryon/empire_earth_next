@@ -511,7 +511,7 @@ pub extern "C" fn ee_gamecpp_tech_epoch_get_cost(
 pub extern "C" fn ee_gamecpp_tech_cost_string(node: *mut c_void, unit_class: c_long, scale: f32, out: *mut c_void) {
     let node = node as P;
     // SAFETY: the world's bool member
-    let carbon = unsafe { *(hp(O::WUsingCarbon, hp(O::WorldAddr, 0, &[]), &[]) as *const bool) };
+    let carbon = unsafe { crate::gamecpp::records::world(hp(O::WorldAddr, 0, &[])).mUsingCarbon };
     let mut cost =
         |r: i32, s: f32| ob::ee_gamecpp_tech_obj_cost(node as *mut c_void, r as c_long, unit_class, s) as i32;
     let mut text = cost_string(&mut cost, scale, carbon).into_bytes();

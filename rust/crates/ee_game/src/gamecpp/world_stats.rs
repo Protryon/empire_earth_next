@@ -49,10 +49,10 @@ unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_
 fn record_flags(w: P) -> u32 {
     if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if unsafe { *rec::<bool>(O::WLoadingSavedGame, w) } {
+    } else if unsafe { crate::gamecpp::records::world(w).mLoadingSavedGame } {
         EE_UNITS_STATS_LOADING
     } else if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0
-        && !unsafe { *rec::<bool>(O::WGameScreenActive, w) }
+        && !unsafe { crate::gamecpp::records::world(w).mGameScreenActive }
     {
         EE_UNITS_STATS_EDITOR
     } else {
@@ -62,7 +62,7 @@ fn record_flags(w: P) -> u32 {
 
 /// The record of the player in the world's slot `slot` (`mPlayers[slot]`), `o` its place's scores and flags.
 fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecord {
-    let pl = hp(O::WPlayer, w, &[o.slot as i64]);
+    let pl = crate::gamecpp::records::world_player(w, o.slot as usize);
     let statistics = hp(O::EwPlayerStatistics, pl, &[]);
     // SAFETY: the player's saved numbers and colour, copied; its live series
     let (saved, color, series) = unsafe {
@@ -121,7 +121,11 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     // SAFETY (each): the world's plain members
     let (start_time, victory_enabled, teams_locked) = unsafe {
-        (*rec::<c_long>(O::WStartTime, w), *rec::<bool>(O::WVictoryEnabled, w), *rec::<bool>(O::WTeamsLocked, w))
+        (
+            crate::gamecpp::records::world(w).mStartTime,
+            crate::gamecpp::records::world(w).mVictoryEnabled,
+            crate::gamecpp::records::world(w).mTeamsLocked,
+        )
     };
     let tile_count = h(O::WsTiles, w, &[]) as c_long;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };

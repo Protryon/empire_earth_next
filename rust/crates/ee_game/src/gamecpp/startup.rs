@@ -283,7 +283,7 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     let mut allies = Vec::new();
     let mut enemies = Vec::new();
     // SAFETY: the world's member
-    let players = unsafe { *super::rec::<c_ulong>(O::WNumPlayers, hp(O::WorldAddr, 0, &[])) };
+    let players = unsafe { crate::gamecpp::records::world_rts(hp(O::WorldAddr, 0, &[])).mNumPlayers };
     let pid = |p: P| -> c_ulong {
         // SAFETY: a live player's record
         unsafe { (*crate::gamecpp::records::pl_rts(p)).mPlayerID }

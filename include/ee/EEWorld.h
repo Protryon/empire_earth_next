@@ -40,7 +40,9 @@ class TSCriticalSection;
 class EEGameVariant;
 extern EEDbList<EEGameVariant, EeDataList::GameVariants> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
 
-class EEWorld : public RTSWorld {
+// The plain members (mGhostUnitsLock .. mUsingCarbon but the voting) are the Rust record EeWorldFields (ee_sim
+// records.rs), the second base: C++ reads them by name, Rust typed (the world layout's world_fields offset).
+class EEWorld : public RTSWorld, public EeWorldFields {
 public:
     EEWorld();
     virtual ~EEWorld();                     // +0x00 (??_G 0x137e2c; dtor 0x137e48)
@@ -159,48 +161,9 @@ public:
     // queues, the stepped set; the units' references stay C++ (EEWorld.cpp's EEActiveRefs)
     size_t GetNumUpdateUnits() const { return ee_app_active_list(0, NULL, 0); }
     uint32_t GetUpdateUnitID(size_t inIndex) const { return ee_app_active_at(0, inIndex); }
-    TSCriticalSection* mGhostUnitsLock;     // +0xb18 (CreateCriticalSection in the ctor)
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }  // inline (callers load it before the arguments)
-    EEEffectManager* mEffectManager;        // +0xb1c (0x53185c: what ee/EEEffectManager.h calls gEffectManager)
-    EEInfluenceTable* mInfluenceTable;      // +0xb20
     EEScenarioManager* GetScenarioManager() const { return this->mScenarioManager; }
-    EEScenarioManager* mScenarioManager;    // +0xb24 ("The Scenario Manager"; 120 readers)
-    EEEnvironmentManager* mEnvironmentManager;   // +0xb28
-    FSPersistent* mCalamityHelper;          // +0xb2c (deleted through slot +0x10; its +0xc is the contagion manager)
-    long mUB30[10];                         // +0xb30 (all = 1: one `rep stosd`)
-    long mUB58;                             // +0xb58 (= 2)
     EEVoting mVoting;                       // +0xb5c (provisional name)
-    unsigned short mHerdIDCounter;          // +0xb68 ("HerdIDCounter")
-    long mTownIDCounter;                    // +0xb6c ("TownIDCounter")
-    float mSavedGameSpeed;                  // +0xb70 (= 0)
-    float mTimeOfDay;                       // +0xb74 ("TheTimeOfDay")
-    float mWindYaw;                         // +0xb78 (= 0)
-    long mCollisionDetectionFlags;          // +0xb7c (= 15)
-    long mUB80;                             // +0xb80 (= 0)
-    long mCurrentPlayer;                    // +0xb84 the local player's index
-    unsigned long mNumberOfWondersToWin;    // +0xb88 ("TheNumberOfWondersToWin"; = 1)
-    long mMaxPlayers;                       // +0xb8c (= 3)
-    long mStartTime;                        // +0xb90 (= 0)
-    unsigned short mLagStatus;              // +0xb94 (= 0)
-    bool mVictoryEnabled;                   // +0xb96 ("TheVictoryEnabled"; not set by the ctor)
-    bool mGameScreenActive;                 // +0xb97 (21 readers)
-    bool mLoadingSavedGame;                 // +0xb98 (34 readers)
-    bool mClearing;                         // +0xb99
-    // inline accessor: one more inline expansion in EEUIECESendMessage::ProcessEvent makes VC6 refuse the
-    // _Ptrit::operator+ of UIEditBox::GetText(0) as in the original (0x1d30a0); the GetMainGameForm() accessor
-    // variant does the same, this one is the guess
-    bool mCheatsEnabled;                    // +0xb9a ("TheCheatCodesAllowed"; 0x5318da: the chat line is parsed for cheats)
-    bool mUnitImprovementsAllowed;          // +0xb9b ("TheUnitImprovementsAllowed"; = true)
-    bool mShowCollisionSpheres;             // +0xb9c
-    bool mBB9D;                             // +0xb9d (= true)
-    bool mExecutingLocalSelection;          // +0xb9e
-    bool mTeamsLocked;                      // +0xb9f ("TheTeamsLocked")
-    bool mInCinematic;                      // +0xba0 (0x5318e0; set: the wheel/hot-key zoom skip the camera-mode reset;
-                                            // provisional name)
-    bool mMediaLoaded;                      // +0xba1
-    bool mUserPaused;                       // +0xba2
-    bool mLoadingPlayerMedia;               // +0xba3
-    bool mUsingCarbon;                      // +0xba4 ("UsingCarbon")
 };
 
 extern EEWorld gWorld;

@@ -373,7 +373,7 @@ pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
 pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let time_of_day = {
         // SAFETY: the world's time of day
-        unsafe { *(hp(O::WTimeOfDay, world(), &[]) as *const f32) }
+        unsafe { crate::gamecpp::records::world(world()).mTimeOfDay }
     };
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
@@ -907,7 +907,7 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
         sway_clock: SWAY_CLOCK.load(Relaxed),
         player: h(O::WorldCurrentPlayer, 0, &[]) as u64,
-        map: h(O::WMap, world(), &[]) as u64,
+        map: crate::gamecpp::records::world_rts(world()).mMap as u64,
         picked: if picked_count == 0 { std::ptr::null() } else { picked },
         picked_count,
         world_player: h(O::WorldPlayer, 0, &[0]) as u64,

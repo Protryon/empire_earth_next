@@ -159,7 +159,7 @@ fn the_camera_statements_of_the_rounds_and_the_effects() {
 fn a_player_s_index_is_the_last_slot_holding_it() {
     let mut f = fixture();
     let p = addr(&*f.player) as u64;
-    f.world.players[0] = p as usize;
+    f.world.rts.mPlayers[0] = p as *mut _;
     let _guard = with_test_layout(fake_layout());
     // SAFETY: the fixture lives
     let t = unsafe { WorldRead::begin() };

@@ -34,6 +34,9 @@ pub struct EeWorldLayout {
     /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
     pub rts_map_fields: u64,
     pub map_fields: u64,
+    /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
+    pub rts_world_fields: u64,
+    pub world_fields: u64,
     // ---- RTSUnit
     /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
     pub unit_object_kind: u64,
@@ -85,28 +88,8 @@ pub struct EeWorldLayout {
     /// player's Rust lists: `player_lists`)
     pub player_pending_units: u64,
     // ---- RTSWorld / EEWorld
-    /// `mPlayers` (17 pointers), `mMap`, `mNumPlayers` (an `unsigned long`), `EEWorld::mCurrentPlayer` (a `long`)
-    pub world_players: u64,
-    pub world_map: u64,
-    pub world_num_players: u64,
-    pub world_current_player: u64,
-    /// `RTSWorld::mGameSpeed` (a float), `mPopulationLimit` (a `long`); `EEWorld::mNumberOfWondersToWin` (an
-    /// `unsigned long`), `mGameOptions` (its address: an `EEGameOptions`)
-    pub world_game_speed: u64,
-    pub world_population_limit: u64,
-    pub world_wonders_to_win: u64,
+    /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
     pub world_game_options: u64,
-    /// `EEWorld`'s flags (bools): `mVictoryEnabled`, `mGameScreenActive`, `mLoadingSavedGame`, `mCheatsEnabled`,
-    /// `mInCinematic`, `mUserPaused`, `mUsingCarbon`
-    pub world_victory_enabled: u64,
-    pub world_game_screen_active: u64,
-    pub world_loading_saved_game: u64,
-    pub world_cheats_enabled: u64,
-    pub world_in_cinematic: u64,
-    pub world_user_paused: u64,
-    pub world_using_carbon: u64,
-    /// `EEWorld::mTeamsLocked` (a bool)
-    pub world_teams_locked: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,

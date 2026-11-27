@@ -270,7 +270,9 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_FACT_WORLD_PLAYERS => return super::message::num_players() as i64,
         EE_NETMSG_SESS_FACT_TIME => O::SsTime,
         EE_NETMSG_SESS_FACT_WON => return super::globals::have!(gWonNet) as i64,
-        EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => return *super::message::wm::<bool>(O::WGameScreenActive) as i64,
+        EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
+            return crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
+        }
         EE_NETMSG_SESS_FACT_ENGINE_CHOICES => return crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64,
         EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => {
             // the form looked up first (v2 0) or the current form first

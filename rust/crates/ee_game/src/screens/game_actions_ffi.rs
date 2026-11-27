@@ -241,8 +241,8 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
         _ if key == EE_SCREENS_GAH_N_SET_USER_PAUSED => {
-            // SAFETY: the world's bool member (the layout's offset)
-            unsafe { *((world.handle() as usize + l.world_user_paused as usize) as *mut bool) = i[1] != 0 };
+            // SAFETY: the world's record's bool member
+            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mUserPaused = i[1] != 0 };
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {

@@ -996,9 +996,9 @@ pub unsafe fn round(op: u32, a: i64) -> Option<i64> {
         EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
         EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
         EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
-            let at = w.handle() as usize + crate::world::layout::layout().world_in_cinematic as usize;
-            // SAFETY: the world's bool member (the layout's), written on the simulation thread as the C++ did
-            unsafe { *(at as *mut bool) = a != 0 };
+            let at = w.fields().ptr() as *mut crate::records::EeWorldFields;
+            // SAFETY: the world's record's bool member, written on the simulation thread as the C++ did
+            unsafe { (*at).mInCinematic = a != 0 };
             (a != 0) as i64
         }
         _ => return None,
