@@ -16557,9 +16557,6 @@ struct EeUnitsClsListHandle;
 /// The lists a host operation fills.
 struct EeUnitsCzList;
 
-/// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
-struct EeUnitsGoalQueue;
-
 /// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
 struct EeUnitsWaypoints;
 
@@ -17102,10 +17099,6 @@ struct EeUnitsUnitClassFillIn {
   /// the class's AI script (a script.rs handle; 0: none)
   uint64_t ai_script;
 };
-
-/// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
-/// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
-using EeUnitsUnitSaveIo = EeUnitsPlayerSaveIo;
 
 /// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer in `io`).
 using EeUnitsUnitSaveFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsUnitSaveIo*);

@@ -49,6 +49,7 @@ class EESoundObject;
 #include "rust/sim/records.h"
 #include "rust/sim/cp.h"                 // ee_cp_distance_squared_to_unit (DistanceSquaredToUnit)
 #include "rust/sim/combat.h"             // EE_COMBAT_SHOT_* (the shots' steps)
+#include "rust/sim/units.h"              // its inline bodies (until they move out of line)
 
 // What +0x34 of a unit points to: the owner's RTTI EEUnitClassUpgrade for the unit's class (vtable 0x449ad8, sizeof
 // 0x16c, ctor 0x23b6ae(EEUnitClass*); EEPlayer's Reset news one per gUnitClassTable entry into its vector at +0x884).

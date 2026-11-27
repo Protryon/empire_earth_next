@@ -445,6 +445,9 @@ struct EeTechTreeSaved;
 /// The class's state (`mSlots`, `mMaxCargo`, `mUsedCargo`).
 struct EeUnitsAtc;
 
+/// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
+struct EeUnitsGoalQueue;
+
 /// A patrol group: its reference count (`UReferenceCounter`'s, 1 when made), its points (unit handles; between a
 /// load and `RepairPointers` the saved ids in their place) and its fields. Its handle is the box's address; the C++
 /// holders keep `EEPPatrolGroup*` (ee/EEPPatrolGroup.h: a name for this type).
@@ -2404,6 +2407,10 @@ struct EeUnitsRtsPlayerFields {
   /// an observer (saved)
   bool mObserverMode;
 };
+
+/// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
+/// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
+using EeUnitsUnitSaveIo = EeUnitsPlayerSaveIo;
 
 /// `EEUnitClass`'s pointer members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in

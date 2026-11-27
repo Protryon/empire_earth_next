@@ -39,12 +39,14 @@ pub use crate::world::unit_fields::{
 };
 // types the class headers name in members and declarations (EEPlayer.h: its lists, events, groups, statistics)
 pub use crate::units::atc::EeUnitsAtc;
+pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
 pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
 pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
 pub use crate::units::player_save::EeUnitsPlayerSaveIo;
+pub use crate::units::unit_save::EeUnitsUnitSaveIo;
 pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 // the unit kind bits and the class bodies' rows (ee/EEUnitKind.h's templates and their callers read them)
 pub use crate::units::cls_dispatch::{
