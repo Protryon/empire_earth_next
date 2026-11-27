@@ -67,9 +67,9 @@ extern "C" int64_t ee_units_ag_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     // the compound statements' parts (ag_host.rs)
     case EE_UNITS_AG_QUEUE_ADD_ONLY: theUnit->mGoalQueues[(size_t)inC].Add(theOther);
         return 0;
-    case EE_UNITS_AG_QUEUE_SQUADRON: theUnit->QueueSquadronGoals(theOther, inC != 0);
+    case EE_UNITS_AG_QUEUE_SQUADRON: ee_units_cu_body(EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS, theUnit, (int64_t)(uintptr_t)theOther, (inC != 0), 0);
         return 0;
-    case EE_UNITS_AG_SET_SQUADRON: theUnit->SetSquadronGoals(theOther, inC != 0);
+    case EE_UNITS_AG_SET_SQUADRON: ee_units_cu_body(EE_UNITS_CU_DO_SET_SQUADRON_GOALS, theUnit, (int64_t)(uintptr_t)theOther, (inC != 0), 0);
         return 0;
     case EE_UNITS_AG_CALAMITY_COST: return ((EECalamityClass*)(uintptr_t)inA)->GetCost();
     case EE_UNITS_AG_NODE_HAS_TYPE: return ((EETechTreeNode*)(uintptr_t)inA)->Contains(((EEComplexUnit*)(uintptr_t)inB)->mUnitClass->mUnitType);

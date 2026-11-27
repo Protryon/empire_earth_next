@@ -74,7 +74,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     // (the goals and their queues, the last attacker, the line of sight, the cargo count, the position, the distance
     // to a unit, the initial contact, the tile, the crusader test and the mine's depletion: ee_units cls_host.rs)
     case EE_UNITS_COND_MOVE_FREELY: return theUnit->mBehavior->CanMoveFreely(theUnit);
-    case EE_UNITS_COND_CONDITION_TARGET: return EEObj(static_cast<EEUnit*>(theUnit->GetConditionTarget()));
+    case EE_UNITS_COND_CONDITION_TARGET: return EEObj(static_cast<EEUnit*>((reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_CONDITION_TARGET, theUnit, 0, 0, 0))))));
     case EE_UNITS_COND_CAN_BE_ATTACKED: return ((EEUnitClass*)(uintptr_t)inB)->CanBeAttacked();
     case EE_UNITS_COND_DAMAGE_FACTOR: ioIo->f = EEDamageFactor((long)inC, (long)inD); return 0;
     case EE_UNITS_COND_HIT_DISTANCE: ioIo->f = EECombatHitDistanceSquared(theUnit, CondSimple(inB), -10000.0f, -10000.0f); return 0;
@@ -123,16 +123,16 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
     case EE_UNITS_UAI_CITIZEN_QUEUE_SIZE: return (int64_t)theUnit->mCitizenBuildQueue.size();
-    case EE_UNITS_UAI_POP_BUILD_TARGET: return EEObj(theUnit->PopBuildTarget());
+    case EE_UNITS_UAI_POP_BUILD_TARGET: return EEObj((reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_POP_BUILD_TARGET, theUnit, 0, 0, 0)))));
     case EE_UNITS_UAI_NEW_BUILD_REPAIR: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewBuildRepair(theUnit->GetPlayer(), CondSimple(inB), true)));
     case EE_UNITS_UAI_ATTACK_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEAttackUnitCast(theUnit->GetGoal())));
     case EE_UNITS_UAI_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(CondGoal(inB))->GetAttackTarget());
-    case EE_UNITS_UAI_CONVERT_ATTACK: return static_cast<EEUGRust*>(CondGoal(inB))->IsConvertAttack();
-    case EE_UNITS_UAI_SELECT_TO_RELEASE: return ((EEUnitClass*)(uintptr_t)inB)->SelectUnitToRelease(theUnit);
-    case EE_UNITS_UAI_ERUPT_VOLCANO: return ((EEUnitClass*)(uintptr_t)inB)->EruptVolcano(theUnit);
-    case EE_UNITS_UAI_HAS_SUNK: return ((EEUnitClass*)(uintptr_t)inB)->HasSunk(theUnit);
-    case EE_UNITS_UAI_ENEMIES_NEAR: return ((EEUnitClass*)(uintptr_t)inB)->AreEnemiesNear(theUnit);
-    case EE_UNITS_UAI_PASSER_NEAR: return ((EEUnitClass*)(uintptr_t)inB)->IsPasserNear(theUnit);
+    case EE_UNITS_UAI_CONVERT_ATTACK: return (bool)(static_cast<EEUGRust*>(CondGoal(inB))->Attack().convert != 0);
+    case EE_UNITS_UAI_SELECT_TO_RELEASE: return (bool)(ee_units_ucn_select_to_release((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit)));
+    case EE_UNITS_UAI_ERUPT_VOLCANO: return ee_units_uc_rest(EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (((EEUnitClass*)(uintptr_t)inB)), theUnit, 0, 0, 0, NULL) != 0;
+    case EE_UNITS_UAI_HAS_SUNK: return ee_units_uck_dispatch(EE_UNITS_BODY_HAS_SUNK, (((EEUnitClass*)(uintptr_t)inB)), theUnit, 0, 0, 0, NULL) != 0;
+    case EE_UNITS_UAI_ENEMIES_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), false));
+    case EE_UNITS_UAI_PASSER_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), true));
     case EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH: return ee_units_atc_queue_length(CondTraffic(theUnit), theUnit);
     case EE_UNITS_UAI_FIND_PASSENGER: return EEObj(theUnit->FindPassenger((unsigned long)inC));
     case EE_UNITS_UAI_WORLD_UNIT: return EEObj(::gWorld.GetUnit((unsigned long)inC));
@@ -142,8 +142,8 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_AI_H_CONDITION: return theUnit->mUnitClass->EvaluateCondition(theUnit, (long)inC);
     case EE_UNITS_AI_H_START_ACTION: theUnit->StartAction((long)inC); return 0;
     case EE_UNITS_AI_H_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
-    case EE_UNITS_AI_H_DROP_FINISHED_GOALS: theUnit->DropFinishedGoals(false); return 0;
-    case EE_UNITS_AI_H_UPDATE_CAMOUFLAGE: theUnit->UpdateCamouflage((long)inC); return 0;
+    case EE_UNITS_AI_H_DROP_FINISHED_GOALS: ee_units_unit_drop_finished_goals((uint64_t)(uintptr_t)theUnit, false); return 0;
+    case EE_UNITS_AI_H_UPDATE_CAMOUFLAGE: ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, theUnit, ((long)inC), 0, 0); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
     case EE_UNITS_SCRIPT_H_NAME: sScriptName.Copy((const char*)std::string((const char*)(uintptr_t)inA, (size_t)inB).c_str(), 0, (unsigned long)inB, 0, true); return 0;
     case EE_UNITS_SCRIPT_H_FIND: return gDataPath->FindFile("Unit AI Scripts\\" + sScriptName + ".tai", *(FSFileSpec**)(uintptr_t)inA);
