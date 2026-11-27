@@ -79,7 +79,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
         break;
     case O::SoundsClear: gSoundObjects.resize(0, NULL);
         break;
-    case O::SoundMediaCount: return SO(p)->mMediaCount;
     case O::SoundName: EEPreloadMediaText(a[0], (const char*)SO(p)->mName);
         break;
     case O::SoundLoad: return (int64_t)(SO(p)->mSampleID = gSoundManager->Load(SO(p)->mName, SO(p)->mCategory, SO(p)->mMaxInstances));
@@ -142,7 +141,6 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
         break;
     case O::GraphicNoFrames: (a[0] ? GO(p)->mSound2Frames : GO(p)->mSound1Frames)[a[1]] = -1;
         break;
-    case O::GraphicMediaIndex: return GO(p)->mMediaIndex;
     case O::EffectNew: return (int64_t)(intptr_t)new EEGraphicEffect(*(const EeDataGraphicEffectFields*)a[0], static_cast<EEGraphicObject*>(EEMedia::Get((unsigned long)a[1])));
     case O::MusicNew: return (int64_t)(intptr_t)new EEMusicObject((const unsigned char*)a[0]);
     case O::MusicSeed: gMusicRandom.SetSeed(TMGetTime());

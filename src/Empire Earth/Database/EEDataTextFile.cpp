@@ -147,7 +147,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DtMeshTextureSet: return P64(((GETerrainMesh*)p)->GetRegisteredTextureSet((unsigned long)a[0]));
     case O::DtSetTexture: ((GETextureSet*)p)->SetTexture((unsigned long)a[0], (unsigned long)a[1], (GETexture*)a[2]);
         break;
-    case O::DtClassButton: return P64(((EEUnitClass*)p)->mButton);
     case O::DtCliffNew: return P64(new EECliffTerrainTable);
     case O::DtCliffDelete: delete CLIFF;
         break;

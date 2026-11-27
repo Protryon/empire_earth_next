@@ -4,10 +4,14 @@
 //! `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` (were EEGameOps.cpp's `UnRts`,
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each).
 
+use crate::rts::physics::EeRtsPhysicsFields;
+use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
-use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
+use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::P;
@@ -105,6 +109,174 @@ pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
     let t = unsafe { ee_sim::world::view::WorldRead::begin() };
     ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as P
         as *mut crate::app::game_options::EeAppOptionsFields
+}
+
+// ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++
+// call in between)
+
+/// A unit's `RTSUnit` record ([`un_rts`]).
+pub fn rts<'a>(u: P) -> &'a EeUnitsRtsUnitFields {
+    // SAFETY: the caller's live unit
+    unsafe { &*un_rts(u) }
+}
+
+/// An `EEUnit`'s record ([`un_fields`]).
+pub fn un<'a>(u: P) -> &'a mut EeUnitsUnitFields {
+    // SAFETY: the caller's live unit
+    unsafe { &mut *un_fields(u) }
+}
+
+/// An `EEComplexUnit`'s record ([`cx_fields`]).
+pub fn cx<'a>(c: P) -> &'a mut EeUnitsComplexUnitFields {
+    // SAFETY: the caller's live complex unit
+    unsafe { &mut *cx_fields(c) }
+}
+
+/// A unit class's record ([`uc_fields`]).
+pub fn uc<'a>(c: P) -> &'a EeUnitsUnitClassFields {
+    // SAFETY: the caller's live class
+    unsafe { &*uc_fields(c) }
+}
+
+/// A unit class's pointer members (`EeUnitsUnitClassLinks`).
+pub fn uc_links<'a>(c: P) -> &'a EeUnitsUnitClassLinks {
+    // SAFETY: the caller's live class
+    unsafe { &*at(c, |l| l.class_links) }
+}
+
+/// An `EEUnitClassUpgrade`'s plain record (a unit's `mStats`).
+pub fn stats<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeFields {
+    // SAFETY: the caller's live upgrade
+    unsafe { &*at(s, |l| l.stats_fields) }
+}
+
+/// An `EEUnitClassUpgrade`'s pointer members.
+pub fn stats_links<'a>(s: P) -> &'a EeUnitsUnitClassUpgradeLinks {
+    // SAFETY: the caller's live upgrade
+    unsafe { &*at(s, |l| l.stats_links) }
+}
+
+/// A player's saved numbers ([`pl_saved`]).
+pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
+    // SAFETY: the caller's live player
+    unsafe { &mut *pl_saved(pl) }
+}
+
+/// An `EEGhostUnit`'s record (right after its vtable pointer: EEGhostUnit.cpp checks it).
+pub fn ghost<'a>(g: P) -> &'a EeUnitsGhostFields {
+    // SAFETY: the caller's live ghost
+    unsafe { &*((g + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields) }
+}
+
+/// An `EETown`'s record (`EeTownFields`).
+pub fn town<'a>(t: P) -> &'a EeTownFields {
+    // SAFETY: the caller's live town
+    unsafe { &*at(t, |l| l.town_fields) }
+}
+
+/// The physics' saved block (`static_cast<EeUnitsPhysicsSaved*>(physics)`).
+pub fn physics_saved<'a>(physics: P) -> &'a mut EeUnitsPhysicsSaved {
+    // SAFETY: the caller's live physics
+    unsafe { &mut *at(physics, |l| l.physics_saved) }
+}
+
+/// `gPhysics`' saved block.
+pub fn g_physics_saved<'a>() -> &'a mut EeUnitsPhysicsSaved {
+    physics_saved(super::globals::get!(gPhysics) as P)
+}
+
+/// `gPhysics`' `RTSPhysics` record.
+pub fn g_physics_rts<'a>() -> &'a mut EeRtsPhysicsFields {
+    physics_rts(super::globals::get!(gPhysics) as P)
+}
+
+/// A physics' `RTSPhysics` record.
+pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
+    // SAFETY: the caller's live physics' record (RTSPhysics.cpp's cast)
+    unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
+}
+
+/// `gGraphics`' `RTSGraphics` record.
+pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields {
+    let graphics = super::globals::get!(gGraphics) as P;
+    // SAFETY: the live graphics' record (RTSGraphics.cpp's cast)
+    unsafe { &mut *sys::ee_rtsgcpp_fields(graphics) }
+}
+
+/// `gMouse`'s `RTSMouse` record.
+pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
+    let mouse = super::globals::get!(gMouse) as P;
+    // SAFETY: the live mouse's record (RTSMouse.cpp's cast)
+    unsafe { &mut *sys::ee_rtsmcpp_fields(mouse) }
+}
+
+/// The main game form's record (`gUIManager->GetMainGameForm()`; None without the form or its registered offset).
+pub fn main_form<'a>() -> Option<&'a mut crate::screens::main_form_fields::EeScreensMainFormFields> {
+    let form = ui_manager().mMainGameForm;
+    // SAFETY: the live form's record
+    crate::screens::main_form_fields::record(form).map(|r| unsafe { &mut *r })
+}
+
+/// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
+pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
+    // SAFETY: the world's options live for the process
+    unsafe { &mut *super::rec(super::O::LobbyOptions, 0) }
+}
+
+/// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).
+pub fn terrain_type<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainTypeFields {
+    // SAFETY: the caller's live terrain type
+    unsafe { &mut *(t as *mut ee_data::tables::EeDataTerrainTypeFields) }
+}
+
+/// `gWorld.mMap`'s `RTSMap` record (the world has a map).
+pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFields {
+    // SAFETY: the world's live map
+    unsafe { &mut *super::map::map_rts(super::map::world_map()) }
+}
+
+/// A terrain's record (`EETerrainTable`'s base: its cast, one case).
+pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
+    // SAFETY: the caller's live terrain
+    unsafe { &mut *super::rec(super::O::DtTerrainFields, t) }
+}
+
+/// A goal's head record (a goal object is headed by it).
+pub fn goal<'a>(g: P) -> &'a ee_sim::units::goal_obj::EeUnitsGoalBase {
+    // SAFETY: the caller's live goal
+    unsafe { &*(g as *const ee_sim::units::goal_obj::EeUnitsGoalBase) }
+}
+
+/// A unit class's upgrade table (`mImprovements`: its Rust record).
+pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
+    // SAFETY: the caller's live class's table
+    unsafe { &*uc_links(c).mImprovements }
+}
+
+/// `gUIManager`'s record (the manager is live: the C++ read it through the global).
+pub fn ui_manager<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUiManagerFields {
+    // SAFETY: the live manager's record
+    unsafe { &mut *crate::screens::ui_objects::manager().expect("gUIManager") }
+}
+
+/// `gGamePreferences`' settings (`GetSettings()`: EEScreens.cpp's cast).
+pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
+    // SAFETY: the preferences live for the process
+    unsafe { &mut *sys::ee_screenscpp_settings_fields(false) }
+}
+
+/// cbindgen:ignore
+mod sys {
+    extern "C" {
+        /// `inDefaults ? &EEGamePreferences::sDefaultSettings : &gGamePreferences.GetSettings()` (EEScreens.cpp)
+        pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
+        /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
+        pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
+        /// `static_cast<EeRtsGraphicsFields*>(graphics)` (RTSGraphics.cpp)
+        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut crate::rts::graphics::EeRtsGraphicsFields;
+        /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
+        pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
+    }
 }
 
 #[cfg(test)]

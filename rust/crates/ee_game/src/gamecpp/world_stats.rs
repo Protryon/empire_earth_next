@@ -51,7 +51,9 @@ fn record_flags(w: P) -> u32 {
         EE_UNITS_STATS_SHUTDOWN
     } else if unsafe { *rec::<bool>(O::WLoadingSavedGame, w) } {
         EE_UNITS_STATS_LOADING
-    } else if h(O::EoInScenarioEditor, 0, &[]) != 0 && !unsafe { *rec::<bool>(O::WGameScreenActive, w) } {
+    } else if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0
+        && !unsafe { *rec::<bool>(O::WGameScreenActive, w) }
+    {
         EE_UNITS_STATS_EDITOR
     } else {
         0
@@ -116,7 +118,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let fields = unsafe { *(options as *const EeAppOptionsFields) };
     let campaign = h(O::EpWideLength, options + gobj::OPT_CAMPAIGN_NAME, &[]) > 0 && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
-    let end_time = h(O::DwGameTime, 0, &[]) as c_long;
+    let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     // SAFETY (each): the world's plain members
     let (start_time, victory_enabled, teams_locked) = unsafe {
         (*rec::<c_long>(O::WStartTime, w), *rec::<bool>(O::WVictoryEnabled, w), *rec::<bool>(O::WTeamsLocked, w))
@@ -180,7 +182,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         )
     };
     let mut records: Vec<StatsRecord> = order.iter().take(n).map(|o| record_of(w, o, end_time)).collect();
-    let (time, flags) = (h(O::DwGameTime, 0, &[]) as c_ulong, record_flags(w));
+    let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_ulong, record_flags(w));
     for (record, o) in records.iter_mut().zip(&order) {
         if o.has_play_time {
             record.statistics.set(0x18, o.play_time as c_ulong, time, flags);

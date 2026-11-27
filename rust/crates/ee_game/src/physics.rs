@@ -46,12 +46,7 @@ pub enum EePhysCpp {
     CreateSaveLock,
     /// `mStartThreadMainLoop->Set()`
     StartMainLoop,
-    /// `mSpeed` (float)
-    Speed,
     SetSpeed,
-    TimerInterval,
-    TicksPerSecond,
-    TimerRunning,
     /// `mRandom.Generate()` (float)
     Random,
     RandomSeed,
@@ -654,7 +649,7 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     h(O::SaveLockLeave, p, &[]);
     h(O::SetInputMessages, p, &[0]);
-    hf(O::SetSpeed, p, &[], &[hd(O::Speed, p, &[])]);
+    hf(O::SetSpeed, p, &[], &[crate::gamecpp::records::physics_rts(p).mSpeed]);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -1107,7 +1102,7 @@ fn tick(p: P) {
         || get!(r, mGameOver)
         || crate::gamecpp::camera_io::unit(0) == 0
     {
-        crate::gamecpp::camera_io::update(hd(O::Speed, p, &[]));
+        crate::gamecpp::camera_io::update(crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;
@@ -1191,7 +1186,11 @@ fn tick(p: P) {
     if gc::h(gc::O::CommIsServer, 0, &[]) == 0 || !(settings().mAutoSaveInMilliseconds > 0) {
         return;
     }
-    set!(r, mAutoSaveClock, get!(r, mAutoSaveClock).wrapping_add(h(O::TimerInterval, p, &[]) as c_long));
+    set!(
+        r,
+        mAutoSaveClock,
+        get!(r, mAutoSaveClock).wrapping_add((crate::gamecpp::records::physics_rts(p).mTimerInterval as i64) as c_long)
+    );
     if !(get!(r, mAutoSaveClock) as c_ulong > settings().mAutoSaveInMilliseconds)
         || (view(|w| w.in_cinematic()) as i64) != 0
         || h0(O::ScenarioShowingDialog) != 0
@@ -1236,7 +1235,7 @@ fn physics_log(message: P, time: c_long, select: u8) {
 fn drain_input(p: P) {
     h(O::ServerLockEnter, p, &[]);
     while h(O::ServerQueueSize, p, &[]) > 0 {
-        if get!(rec(p), mTicksToProcess) != 0 && h(O::TimerRunning, p, &[]) != 0 {
+        if get!(rec(p), mTicksToProcess) != 0 && (crate::gamecpp::records::physics_rts(p).mTimerRunning as i64) != 0 {
             break;
         }
         let message = hp(O::ServerQueueFront, p, &[]);
@@ -1413,7 +1412,11 @@ fn process_unit_swaps(p: P) {
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
 fn update_timing(p: P) {
     let r = rec(p);
-    set!(r, mTicksPerGameSecond, h(O::TicksPerSecond, p, &[]) as c_ulong as f32 / view(|w| w.game_speed()));
+    set!(
+        r,
+        mTicksPerGameSecond,
+        (crate::gamecpp::records::physics_rts(p).mTicksPerSecond as i64) as c_ulong as f32 / view(|w| w.game_speed())
+    );
     set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
     set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
     set!(r, mTickTimeMs, lrintf(get!(r, mTickTime)) as c_long);

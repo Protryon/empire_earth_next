@@ -346,7 +346,7 @@ pub extern "C" fn ee_gamecpp_fx_volcano_build(
 ) -> i32 {
     let e = eff(ask);
     let record = head(e).record;
-    let height_scale = hd(O::FxGeffSize, head(e).graphic_effect as P, &[], &[]);
+    let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
     // SAFETY: the effect's record
     let area = unsafe { (*record).volcano.area };
     let sizes = ee_gfx_volcano_sizes(area.right - area.left);
@@ -581,8 +581,8 @@ pub extern "C" fn ee_gamecpp_fx_confirm_goal(ask: *mut c_void, queue: u32, tx: i
         }
         return if h(O::FxGoalForcedMove, goal, &[]) != 0 { EeGfxConfirmGoal::Forced } else { EeGfxConfirmGoal::Move };
     }
-    let active = hp(O::FxCxActiveGoal, cx, &[]);
-    if active != 0 && h(O::EaGoalKind, active, &[]) == FX_GOAL_UNLOAD_TRANSPORT {
+    let active = crate::gamecpp::records::cx(cx).mActiveGoal as usize;
+    if active != 0 && (crate::gamecpp::records::goal(active).kind as i64) == FX_GOAL_UNLOAD_TRANSPORT {
         EeGfxConfirmGoal::Unloading
     } else {
         EeGfxConfirmGoal::Other
@@ -734,7 +734,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_facts(_: *mut c_void, unit: u32) -> EeGfxGo
         unit_type: class.mUnitType as u32,
         air_traffic_type: class.mAirTrafficType as i32,
         on_tile: hp(O::FxUnitTile, cx, &[]) != 0,
-        held: hp(O::EcContainer, cx, &[]) != 0,
+        held: (crate::gamecpp::records::cx(cx).mContainer as usize) != 0,
         queue_count: h(O::CxNumGoalQueues, cx, &[]) as u32,
     }
 }
@@ -749,7 +749,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_count(_: *mut c_void, unit: u32, queue: u32
 pub extern "C" fn ee_gamecpp_fx_goal_step(_: *mut c_void, unit: u32, queue: u32, goal: u32) -> EeGfxGoalStep {
     let g = hp(O::FxQueueGoalAt, goal_unit(unit), &[queue as i64, goal as i64]);
     let mut step = EeGfxGoalStep::default();
-    let kind = h(O::EaGoalKind, g, &[]);
+    let kind = crate::gamecpp::records::goal(g).kind as i64;
     step.kind = kind as u32;
     if kind == FX_GOAL_LOCATION {
         step.auto_waypoint = h(O::FxGoalAutoWaypoint, g, &[]) != 0;
@@ -800,7 +800,7 @@ pub extern "C" fn ee_gamecpp_fx_goal_location(
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool) -> Ge3DPoint {
     let cx = goal_unit(unit);
-    let at = if on_tile { cx } else { hp(O::EcContainer, cx, &[]) };
+    let at = if on_tile { cx } else { crate::gamecpp::records::cx(cx).mContainer as usize };
     position(&cx_location(at))
 }
 
@@ -1003,7 +1003,8 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
     if h(O::FxAmbientEffects, 0, &[]) == 0 {
         return;
     }
-    let geff = hp(O::FxShellHoleEffect, cx as P, &[]);
+    let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx as P).mUnitClass as usize)
+        .mShellHoleEffect as usize;
     if geff != 0 {
         // SAFETY: the caller's point
         unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };
@@ -1018,7 +1019,8 @@ pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     if h(O::FxAmbientEffects, 0, &[]) == 0 || h(O::FxDrawBlood, 0, &[]) == 0 {
         return;
     }
-    let geff = hp(O::FxBloodStainEffect, cx, &[]);
+    let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx).mUnitClass as usize).mBloodStainEffect
+        as usize;
     if geff == 0 {
         return;
     }

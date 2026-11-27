@@ -246,17 +246,17 @@ fn render_states(screen: i64, projection: bool) {
 /// Waits for the graphics thread to pause after asking it to.
 fn pause_graphics() {
     super::globals::graphics_post_pause();
-    let mut started = h(O::GfxIsPaused, 0, &[]) != 0;
+    let mut started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
     while !started {
         ee_base::plat_core::time::PlatSleep(1);
-        started = h(O::GfxIsPaused, 0, &[]) != 0;
+        started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
     }
 }
 
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
     h(O::PhysPost, 0, &[0x402]);
-    while h(O::PhysTimerRunning, 0, &[]) != 0 {
+    while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0 {
         ee_base::plat_core::time::PlatSleep(1);
     }
 }
@@ -391,7 +391,12 @@ pub extern "C" fn ee_gamecpp_startup_graphics() {
     verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
     h(O::NewModelManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gModelManager), 1336);
-    ee_gamecpp_startup_video_mode(640, 480, h(O::PrefGameBitDepth, 0, &[]) as c_ulong, true);
+    ee_gamecpp_startup_video_mode(
+        640,
+        480,
+        (crate::gamecpp::records::settings().mGameBitDepth as i64) as c_ulong,
+        true,
+    );
     h(O::WindowResize, 0, &[640, 480]);
     // kPixelFormatZPrefer16
     let r = h(O::RastActivateScreen, 0, &[0, PIXEL_FORMAT_Z_PREFER_16]);
@@ -786,9 +791,14 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
     super::effect_host::ee_gamecpp_fx_batch_create();
     let r = h(O::ScreenCapture, 0, &[]);
     verify(r == KESE_OK, 2987);
-    ee_gamecpp_startup_video_mode(width, height, h(O::PrefGameBitDepth, 0, &[]) as c_ulong, true);
+    ee_gamecpp_startup_video_mode(
+        width,
+        height,
+        (crate::gamecpp::records::settings().mGameBitDepth as i64) as c_ulong,
+        true,
+    );
     h(O::WindowResize, 0, &[width as i64, height as i64]);
-    let format = if h(O::PrefGameBitDepth, 0, &[]) == 16 { 12 } else { 13 };
+    let format = if (crate::gamecpp::records::settings().mGameBitDepth as i64) == 16 { 12 } else { 13 };
     let r = h(O::RastActivateScreen, 0, &[full_screen as i64, format]);
     verify(r == KESE_OK, 3004);
     if crate::gamecpp::globals::have!(gGraphics) {
@@ -826,6 +836,15 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
     }
 }
 
+/// The settings' `mGameBitDepth`, `mTextureBitDepth`.
+fn game_bit_depth() -> i64 {
+    super::records::settings().mGameBitDepth as i64
+}
+
+fn texture_bit_depth() -> i64 {
+    super::records::settings().mTextureBitDepth as i64
+}
+
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[no_mangle]
@@ -850,16 +869,16 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     }
     let r = h(O::RastActivate, 0, &[]);
     verify(r == KESE_OK, 3402);
-    if h(O::RastScreenCount, 0, &[]) <= h(O::PrefScreenIDRaw, 0, &[]) {
+    if h(O::RastScreenCount, 0, &[]) <= (crate::gamecpp::records::settings().mScreenID as i64) {
         h(O::SetScreenIndexZero, 0, &[]);
     }
     h(O::RastSetScreenID, 0, &[]);
     // (a depth's validity is a C++ case: the test profile's overlay accepts and stores 32 where 16 is, build.py)
     for (depth, valid, support, set16) in [
-        (O::PrefGameBitDepth, O::PrefGameBitDepthValid, O::Screen32BitDevice, O::PrefSetGameBitDepth16),
-        (O::PrefTextureBitDepth, O::PrefTextureBitDepthValid, O::Screen32BitTexture, O::PrefSetTextureBitDepth16),
+        (game_bit_depth as fn() -> i64, O::PrefGameBitDepthValid, O::Screen32BitDevice, O::PrefSetGameBitDepth16),
+        (texture_bit_depth, O::PrefTextureBitDepthValid, O::Screen32BitTexture, O::PrefSetTextureBitDepth16),
     ] {
-        let bits = h(depth, 0, &[]);
+        let bits = depth();
         if h(valid, 0, &[]) == 0 || (bits == 32 && h(support, 0, &[]) == 0) {
             h(set16, 0, &[]);
         }
@@ -872,7 +891,7 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     let (w, hgt, bits) = (
         h(O::GameWindowWidth, 0, &[]) as c_ulong,
         h(O::GameWindowHeight, 0, &[]) as c_ulong,
-        h(O::PrefGameBitDepth, 0, &[]) as c_ulong,
+        (crate::gamecpp::records::settings().mGameBitDepth as i64) as c_ulong,
     );
     let mut index: c_ulong = 0;
     while index < modes {
@@ -931,14 +950,14 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     verify(r == KESE_OK, 0x772);
     let r = h(O::ConductorSetChannelGroups, 0, &[8]);
     verify(r == KESE_OK, 0x775);
-    if h(O::PrefMusicEnabled, 0, &[]) != 0 {
+    if (crate::gamecpp::records::settings().mMusicEnabled as i64) != 0 {
         let r = h(O::ConductorSetState, 0, &[1]);
         verify(r == KESE_OK || r == 2, 0x77a);
     } else {
         let r = h(O::ConductorSetState, 0, &[0]);
         verify(r == KESE_OK, 0x77f);
     }
-    h(O::ConductorSetReverb, 0, &[(h(O::PrefReverbEnabled, 0, &[]) != 0) as i64]);
+    h(O::ConductorSetReverb, 0, &[((crate::gamecpp::records::settings().mReverbEnabled as i64) != 0) as i64]);
     h(O::ConductorSetVolumePref, 0, &[]);
     h(O::ConductorSetIntensity0, 0, &[]);
     // the music is the game's own Data\Music (the original read the original Empire Earth's)
@@ -1110,7 +1129,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     h(O::MouseSetWindowBounds, 0, &[]);
     hf(O::MouseSetPositionXY, 0, &[], &[512.0, 384.0]);
     h(O::MouseSetSensitivityPref, 0, &[]);
-    h(O::MouseSetPointer, 0, &[0]);
+    super::records::g_mouse_rts().mPointer = 0;
     h(O::CreateUnitClasses, 0, &[]);
     crate::tech_tree::objects::tree_walk(
         hp(O::TbGlobalTree, 0, &[]),

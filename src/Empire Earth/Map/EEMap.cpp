@@ -160,10 +160,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpTerrainUnload: EETerrainTable::Get((long)a[0])->Unload(M->mTerrainMesh);
         break;
     case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
-    case O::MpTerrainTypeOf: return ((EETerrainTable*)p)->mTerrainType;
-    case O::MpTerrainColorType: return ((EETerrainTable*)p)->mColorType;
-    case O::MpTerrainIsWater: return ((EETerrainTable*)p)->mIsWater == true;
-    case O::MpTerrainWaterPeriod: return ((EETerrainTable*)p)->mWaterAnimationPeriod;
     case O::MpTerrainAttach: ((EETerrainTable*)p)->AttachTextures((GETextureSet*)a[0]);
         break;
     case O::MpTerrainSetTextureSet: ((EETerrainTable*)p)->mTextureSetID = (unsigned long)a[0];
@@ -172,10 +168,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpRegisterTextureSet: return M->mTerrainMesh.RegisterTextureSet((GETextureSet*)a[0], *(unsigned long*)a[1]);
     case O::MpTypeCount: return EETerrainTypeTable::GetCount();
     case O::MpTypeGet: return P64(EETerrainTypeTable::Get((unsigned long)a[0]));
-    case O::MpTypeFirstColor: return ((EETerrainTypeTable*)p)->mFirstColor;
-    case O::MpTypeLastColor: return ((EETerrainTypeTable*)p)->mLastColor;
-    case O::MpTypeSetColorSet: ((EETerrainTypeTable*)p)->mColorSetID = (unsigned long)a[0];
-        break;
     case O::MpTypeColorSet: return EETerrainTypeTable::Get((long)a[0])->mColorSetID;
     case O::MpColorSetNew: return P64(new std::vector<unsigned long>);
     case O::MpColorSetDelete: delete (std::vector<unsigned long>*)p;

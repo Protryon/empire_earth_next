@@ -23,7 +23,6 @@ enum class EePreloadCpp : uint32_t {
   Player,
   /// `gUnitClassTable[a0]`
   Class,
-  ClassUnitType,
   SetUnitClassMedia,
   LoadUnitClassButtons,
   UnloadUnitClassMedia,
@@ -32,7 +31,6 @@ enum class EePreloadCpp : uint32_t {
   DeleteOptions,
   NewError,
   DeleteError,
-  LoadType,
   SetLoadingSavedGame,
   GameStateCreate,
   GameStateReset,

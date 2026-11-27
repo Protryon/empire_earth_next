@@ -465,9 +465,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::SoundSetPath: gSoundManager->SetPath(gDataPath);
         break;
     case O::PrefScreenID: return SCREEN_ID;
-    case O::PrefScreenIDRaw: return SETTINGS.mScreenID;
-    case O::PrefGameBitDepth: return SETTINGS.mGameBitDepth;
-    case O::PrefTextureBitDepth: return SETTINGS.mTextureBitDepth;
     case O::PrefGameBitDepthValid: return !(SETTINGS.mGameBitDepth != 32 && SETTINGS.mGameBitDepth != 16);
     case O::PrefTextureBitDepthValid: return !(SETTINGS.mTextureBitDepth != 32 && SETTINGS.mTextureBitDepth != 16);
     case O::PrefSetGameBitDepth16: SETTINGS.mGameBitDepth = 16;
@@ -479,8 +476,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PrefSetRasterizerName: SETTINGS.mRasterizerName = gRasterizer->GetName();
         break;
-    case O::PrefMusicEnabled: return SETTINGS.mMusicEnabled;
-    case O::PrefReverbEnabled: return SETTINGS.mReverbEnabled;
     case O::WindowResize: gGameWindow->Resize((unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::WindowHeight: return gGameWindow->GetHeight();
@@ -734,7 +729,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PhysDelete: delete std::exchange(gPhysics, nullptr);
         break;
-    case O::PhysTimerRunning: return gPhysics->mTimerRunning;
     case O::PhysPostInit: gPhysics->PostInit();
         break;
     case O::CommDelete: delete gCommunications;

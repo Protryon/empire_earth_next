@@ -142,10 +142,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
     // the physics and the world
     case O::NumPlayers: return gWorld.GetNumPlayers();
-    case O::PlayerSetCivilizationChosen: PL->mCivilizationChosen = a[0] != 0;
-        break;
-    case O::PlayerSetCivilizationLocked: PL->mCivilizationLocked = a[0] != 0;
-        break;
     case O::PlayerSetStance: PL->SetDiplomaticStance((EEPlayer*)a[0], 0, gWorld.GetMap());
         break;
 
@@ -181,10 +177,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::NewAttackGround: return P64(EEUGRust::NewAttackGround(GE3DPoint(f[0], f[1], f[2]), false));
     case O::CanHeal: EECanHeal(CX, (EEComplexUnit*)a[0]);
         break;
-    case O::UpgradeProjectile: return P64(((EEUnitClassUpgrade*)p)->mUnitClass->mProjectileClass);
     // the unit classes
     case O::ClassCount: return gUnitClassTable.size();
-    case O::ClassProjectile: return P64(UC->mProjectileClass);
     case O::ClassCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (unsigned long)a[2], false, (EEComplexUnit*)a[3]));
     case O::ClassLaunchProjectile: UC->LaunchProjectile((EEComplexUnit*)a[0], GE3DPoint(f[0], f[1], f[2]));
         break;
@@ -198,7 +192,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::MiniMapSnapshot: ee_app_capture_minimap_snapshot(gMiniMap->mRust, gMiniMap->mPixels, gMiniMap->mPixelsPerRow);
         break;
-    case O::RegenerationInterval: return EEGetRules().mCombat.mRegenerationInterval;
     case O::DialogShowing:
         return gScenarioSimDialogs && gWorld.mScenarioManager != NULL && gWorld.mScenarioManager->mIsShowingDialog;
     case O::ShowDialogMessage: gWorld.mScenarioManager->ShowDialogMessage();
@@ -221,10 +214,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmUnitChecksum: return (uint32_t)UN->GetChecksum((long)a[0]);
     case O::DmComplexChecksum: return (uint32_t)CX->GetChecksum((long)a[0]);
     case O::DmActiveUnitId: return EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0])->mUnitID;
-    case O::DmPlPop: return (long)PL->mPopulationCount;
-    case O::DmPlEog: return (long)PL->mEndOfGameCount;
-    case O::DmTownId: return (long)((EETown*)p)->mTownID;
-    case O::DmTownUnits: return (long)((EETown*)p)->mNumUnits;
     case O::DmTownPatrol: return P64(((EETown*)p)->mPatrolGroup);
     case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
@@ -234,7 +223,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::DmPathDump: gPathManager.DumpSim((FILE*)a[0]);
         break;
-    case O::DmUnitTypeRaw: return (long)UN->mUnitClass->mUnitType;
     case O::DmUnitPlayerId: return UN->GetPlayer() ? (long)UN->GetPlayer()->mPlayerID : -1L;
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
     case O::DmCxWpCount: return CX->mWaypoints.size();
@@ -242,7 +230,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCxQueues: return (long)CX->GetNumGoalQueues();
     case O::DmCxQueueSize: return CX->GetQueueGoals((long)a[0]).size();
     case O::DmCxGoal: return P64(CX->GetQueueGoals((long)a[0])[(size_t)a[1]]);
-    case O::DmGoalKind: return (unsigned)((EEUnitGoal*)p)->mKind;
     case O::DmGoalOos: return (uint32_t)((EEUnitGoal*)p)->GetOutOfSynchChecksum();
     case O::DmGoalDump: ((EEUnitGoal*)p)->DumpOutOfSynch((FILE*)a[0]);
         break;
@@ -259,18 +246,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCalOos: return (uint32_t)((EECalamity*)p)->GetOutOfSynchChecksum();
     case O::DmCalTileX: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mX;
     case O::DmCalTileY: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mY;
-    case O::DmCalInt1: return ((EECalamity*)p)->mIntPlaceHolder1;
-    case O::DmCalInt2: return ((EECalamity*)p)->mIntPlaceHolder2;
-    case O::DmCalTargetId: return ((EECalamity*)p)->mTargetUnitID;
-    case O::DmCalOriginId: return ((EECalamity*)p)->mOriginatingUnitID;
     case O::DmCalTargetUnitId: return ((EECalamity*)p)->mTargetUnit != NULL ? (unsigned long)((EECalamity*)p)->mTargetUnit->GetUnitID() : 0UL;
     case O::DmCalCasterId: return ((EECalamity*)p)->mCasterUnit != NULL ? (unsigned long)((EECalamity*)p)->mCasterUnit->GetUnitID() : 0UL;
-    case O::DmCalPlayer: return ((EECalamity*)p)->mPlayerNumber;
-    case O::DmCalBool1: return (int)((EECalamity*)p)->mBoolPlaceHolder1;
-    case O::DmCalBool2: return (int)((EECalamity*)p)->mBoolPlaceHolder2;
-    case O::DmCalInitialized: return (int)((EECalamity*)p)->mInitialized;
-    case O::DmCalHasLocation: return (int)((EECalamity*)p)->mHasTargetLocation;
-    case O::DmCalHasUnit: return (int)((EECalamity*)p)->mHasTargetUnit;
     case O::DmMapRegions: return gWorld.mMap != NULL ? P64(gWorld.mMap->mUnitRegions) : 0;
     default: break;
     }
@@ -299,8 +276,6 @@ extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const in
     case O::ComplexAttack: return CX->mStats->GetAttack();
     case O::ClassAcceleration: return UC->GetAcceleration();
     // the state dump (sim_driver dump.rs)
-    case O::DmPlResource: return PL->mResourceCaps[kResourceFood + a[0]];
-    case O::DmUnitHp: return UN->mHitPoints;
     case O::DmCxLocX: return CX->mPhysicalModel.GetLocation().GetX();
     case O::DmCxLocY: return CX->mPhysicalModel.GetLocation().GetY();
     case O::DmCxLocZ: return CX->mPhysicalModel.GetLocation().GetZ();
@@ -314,13 +289,6 @@ extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const in
     case O::DmCalTargetX: return ((EECalamity*)p)->mTargetLocation.GetX();
     case O::DmCalTargetY: return ((EECalamity*)p)->mTargetLocation.GetY();
     case O::DmCalTargetZ: return ((EECalamity*)p)->mTargetLocation.GetZ();
-    case O::DmCalFloat1: return ((EECalamity*)p)->mFloatPlaceHolder1;
-    case O::DmCalFloat2: return ((EECalamity*)p)->mFloatPlaceHolder2;
-    case O::DmCalHeight: return ((EECalamity*)p)->mHeight;
-    case O::DmCalEpicenter: return ((EECalamity*)p)->mEpicenterFactor;
-    case O::DmCalTimeAlive: return ((EECalamity*)p)->mTimeAlive;
-    case O::DmCalDiscrete: return ((EECalamity*)p)->mDiscreteUpdateTime;
-    case O::DmCalElapsed: return ((EECalamity*)p)->mTimeElapsedSinceLastUpdate;
     default: break;
     }
     return 0.0;

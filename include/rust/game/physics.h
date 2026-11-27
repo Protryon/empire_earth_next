@@ -18,12 +18,7 @@ enum class EePhysCpp : uint32_t {
   CreateSaveLock,
   /// `mStartThreadMainLoop->Set()`
   StartMainLoop,
-  /// `mSpeed` (float)
-  Speed,
   SetSpeed,
-  TimerInterval,
-  TicksPerSecond,
-  TimerRunning,
   /// `mRandom.Generate()` (float)
   Random,
   RandomSeed,

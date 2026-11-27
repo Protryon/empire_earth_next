@@ -214,7 +214,7 @@ fn ghost_text() -> String {
             h(O::GhostUnitType, ghost, &[]) as c_long,
             ghost_at(ghost).mTileX,
             ghost_at(ghost).mTileY,
-            if gc::h(gc::O::RoGhostCanPlace, ghost, &[]) != 0 { "+" } else { "-" }
+            if (ghost_at(ghost).mCanPlace as i64) != 0 { "+" } else { "-" }
         );
     }
     gc::h(gc::O::RoGhostUnlock, 0, &[]);
@@ -395,7 +395,7 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::h(gc::O::RoUnitId, u, &[]) as c_ulong,
-                        super::sim_ops::h(super::sim_ops::EeSimDriverSim::DmUnitTypeRaw, u, &[]) as c_long,
+                        super::dump::unit_type_raw(u) as c_long,
                         gc::h(gc::O::PkUnitTileX, u, &[]) as c_long,
                         gc::h(gc::O::DkTileY, u, &[]) as c_long
                     ));

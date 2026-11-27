@@ -6,8 +6,13 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
+use ee_sim::cp::town::EeTownFields;
+use ee_sim::tech::calamity_record::EeCalamityFields;
+use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
+use ee_sim::world::layout::layout;
+use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 /// cbindgen:ignore
@@ -113,7 +118,7 @@ pub fn checksum_text() -> String {
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
-        ld(gc::h(gc::O::DwGameTime, 0, &[])),
+        ld(crate::gamecpp::records::g_physics_saved().mGameTime as i64),
         x8(h(O::DmPhysSeed, 0, &[])),
         x8(checksum),
         count,
@@ -223,8 +228,8 @@ fn dump_players(o: &mut Out) {
         }
         let mut s = format!(
             "P {i} pop={} eog={} epoch={} res=",
-            ld(h(O::DmPlPop, p, &[])),
-            ld(h(O::DmPlEog, p, &[])),
+            ld(pl_saved(p).mPopulationCount as i64),
+            ld(pl_saved(p).mEndOfGameCount as i64),
             ld({
                 let t = crate::tech_tree::objects::player_tree(p as usize);
                 if t != 0 {
@@ -238,7 +243,7 @@ fn dump_players(o: &mut Out) {
             if r != 0 {
                 s.push(',');
             }
-            s.push_str(&f(O::DmPlResource, p, &[r]));
+            s.push_str(&hexf(pl_saved(p).mResourceCaps[RESOURCE_FOOD + r] as f64));
         }
         s.push('\n');
         // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
@@ -250,8 +255,8 @@ fn dump_players(o: &mut Out) {
             let group = h(O::DmTownPatrol, town, &[]);
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
-                ld(h(O::DmTownId, town, &[])),
-                ld(h(O::DmTownUnits, town, &[])),
+                ld(town_fields(town).mTownID as i64),
+                ld(town_fields(town).mNumUnits as i64),
                 if group != 0 { ld(pg_id(group as usize)) } else { -1 }
             ));
             for v in 0..lu(h(O::DmTownHullCount, town, &[])) {
@@ -317,6 +322,33 @@ fn cx_fields(c: usize) -> *const EeUnitsComplexUnitFields {
     unsafe { gc::records::cx_fields(c) }
 }
 
+/// A player's saved numbers (`static_cast<EeUnitsPlayerSaved*>`).
+fn pl_saved<'a>(p: usize) -> &'a EeUnitsPlayerSaved {
+    // SAFETY: a live player of the world
+    unsafe { &*gc::records::pl_saved(p) }
+}
+
+/// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
+const RESOURCE_FOOD: usize = 2;
+
+/// A town's record (`static_cast<EeTownFields*>`, at the world layout's offset).
+fn town_fields<'a>(town: usize) -> &'a EeTownFields {
+    // SAFETY: a live town of a player's list
+    unsafe { &*((town + layout().town_fields as usize) as *const EeTownFields) }
+}
+
+/// `(long)unit->mUnitClass->mUnitType`
+pub(super) fn unit_type_raw(u: usize) -> i64 {
+    // SAFETY: a live unit of the world and its class
+    unsafe { (*gc::records::uc_fields((*unit_fields(u)).mUnitClass as usize)).mUnitType as i64 }
+}
+
+/// `(unsigned)goal->mKind` (a goal is headed by its base record)
+fn goal_kind(goal: usize) -> u32 {
+    // SAFETY: a live goal of the unit's queues
+    unsafe { u32::from((*(goal as *const EeUnitsGoalBase)).kind) }
+}
+
 /// A unit's id (0: none).
 fn unit_id(u: usize) -> u32 {
     if u == 0 {
@@ -331,9 +363,9 @@ fn dump_unit(o: &mut Out, u: usize) {
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
         lu(gc::h(gc::O::RoUnitId, u, &[])),
-        ld(h(O::DmUnitTypeRaw, u, &[])),
+        ld(unit_type_raw(u)),
         ld(player),
-        f(O::DmUnitHp, u, &[]),
+        hexf(unsafe { (*unit_fields(u)).mHitPoints } as f64),
         ld(gc::h(gc::O::PkUnitTileX, u, &[])),
         ld(gc::h(gc::O::DkTileY, u, &[]))
     );
@@ -389,7 +421,7 @@ fn dump_unit(o: &mut Out, u: usize) {
     for q in 0..i64::from(queues) {
         for g in 0..h(O::DmCxQueueSize, x, &[q]) {
             let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            s.push_str(&format!(" g{q}:k{}:{}", h(O::DmGoalKind, goal, &[]) as u32, x8(h(O::DmGoalOos, goal, &[]))));
+            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(goal), x8(h(O::DmGoalOos, goal, &[]))));
         }
     }
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
@@ -442,6 +474,8 @@ fn dump_calamities(o: &mut Out) {
             continue;
         }
         let b = |op| h(op, k, &[]);
+        // SAFETY: the manager's live calamity (its record's address: EECalamity derives from it)
+        let c = unsafe { *gc::rec::<EeCalamityFields>(gc::O::CalFields, k) };
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
@@ -452,25 +486,25 @@ fn dump_calamities(o: &mut Out) {
             f(O::DmCalTargetZ, k, &[]),
             lu(b(O::DmCalTileX)),
             lu(b(O::DmCalTileY)),
-            ld(b(O::DmCalInt1)),
-            ld(b(O::DmCalInt2)),
-            lu(b(O::DmCalTargetId)),
-            lu(b(O::DmCalOriginId)),
+            ld(c.mIntPlaceHolder1 as i64),
+            ld(c.mIntPlaceHolder2 as i64),
+            lu(c.mTargetUnitID as i64),
+            lu(c.mOriginatingUnitID as i64),
             lu(b(O::DmCalTargetUnitId)),
             lu(b(O::DmCalCasterId)),
-            lu(b(O::DmCalPlayer)),
-            b(O::DmCalBool1) as i32,
-            b(O::DmCalBool2) as i32,
-            b(O::DmCalInitialized) as i32,
-            b(O::DmCalHasLocation) as i32,
-            b(O::DmCalHasUnit) as i32,
-            f(O::DmCalFloat1, k, &[]),
-            f(O::DmCalFloat2, k, &[]),
-            f(O::DmCalHeight, k, &[]),
-            f(O::DmCalEpicenter, k, &[]),
-            f(O::DmCalTimeAlive, k, &[]),
-            f(O::DmCalDiscrete, k, &[]),
-            f(O::DmCalElapsed, k, &[])
+            lu(c.mPlayerNumber as i64),
+            c.mBoolPlaceHolder1 as i32,
+            c.mBoolPlaceHolder2 as i32,
+            c.mInitialized as i32,
+            c.mHasTargetLocation as i32,
+            c.mHasTargetUnit as i32,
+            hexf(c.mFloatPlaceHolder1 as f64),
+            hexf(c.mFloatPlaceHolder2 as f64),
+            hexf(c.mHeight as f64),
+            hexf(c.mEpicenterFactor as f64),
+            hexf(c.mTimeAlive as f64),
+            hexf(c.mDiscreteUpdateTime as f64),
+            hexf(c.mTimeElapsedSinceLastUpdate as f64)
         );
         o.push(&line);
     }

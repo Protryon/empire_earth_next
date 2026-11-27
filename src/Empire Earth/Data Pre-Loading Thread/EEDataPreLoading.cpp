@@ -57,7 +57,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
         break;
     case O::Player: return P64(gWorld.mPlayers[a[0]]);
     case O::Class: return P64(gUnitClassTable[a[0]]);
-    case O::ClassUnitType: return ((EEUnitClass*)p)->mUnitType;
     case O::SetUnitClassMedia: PL->SetUnitClassMedia((long)a[0], 0x7f);
         break;
     case O::LoadUnitClassButtons: PL->LoadUnitClassButtons((long)a[0]);
@@ -73,7 +72,6 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::NewError: return P64(new UWideString());
     case O::DeleteError: delete (UWideString*)p;
         break;
-    case O::LoadType: return gWorld.mLobbyOptions.mLoadType;
     case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
     case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);

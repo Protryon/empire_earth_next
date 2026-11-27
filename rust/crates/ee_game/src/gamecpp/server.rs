@@ -691,12 +691,12 @@ fn start(f: P, v: &[i64; 8]) {
         h(O::SsProtocolStatus, f, &[protocol as i64]);
     } else if v[0] == EE_NETMSG_SESS_START_RESUME {
         super::globals::graphics_post_resume();
-        while h(O::GfxIsPaused, f, &[]) != 0 {
+        while (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0 {
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {
         h(O::SsPhysicsPostStart, f, &[]);
-        while h(O::PhysTimerRunning, f, &[]) == 0 {
+        while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) == 0 {
             ee_base::plat_core::time::PlatSleep(1);
         }
         h(O::SsMainGameUiState0, f, &[]);

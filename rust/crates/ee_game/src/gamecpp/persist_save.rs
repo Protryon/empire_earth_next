@@ -632,7 +632,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     let mut result = false;
     h(O::PsStWriteLock, st, &[]);
     h(O::PsStInit, st, &[]);
-    if h(O::EoInScenarioEditor, 0, &[]) != 0 {
+    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0 {
         tail(st).mInScenarioEditor = true;
     }
     if header_load(header.0, header_file) == PF_OK {

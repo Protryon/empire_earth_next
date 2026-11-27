@@ -52,7 +52,6 @@ pub enum EePreloadMediaCpp {
     SoundDelete,
     /// `gSoundObjects.resize(0, NULL)`
     SoundsClear,
-    SoundMediaCount,
     /// the sound's `mName` into the sink a0
     SoundName,
     /// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`
@@ -134,8 +133,6 @@ pub enum EePreloadMediaCpp {
     GraphicSetSound,
     /// `(a0 ? mSound2Frames : mSound1Frames)[a1] = -1`
     GraphicNoFrames,
-    /// `mMediaIndex`
-    GraphicMediaIndex,
     /// `new EEGraphicEffect(*(EeDataGraphicEffectFields*)a0, EEMedia::Get(a1))`
     EffectNew,
     /// `new EEMusicObject((const unsigned char*)a0)`
@@ -340,7 +337,7 @@ pub fn dump_sounds(file: P) {
     for i in 0..h(O::SoundCount, 0, &[]) {
         let sound = h(O::SoundAt, 0, &[i]) as P;
         if sound != 0 {
-            let count = h(O::SoundMediaCount, sound, &[]) as c_long;
+            let count = sound_use(sound).mMediaCount as i64 as c_long;
             if count > 0 {
                 print(file, &media_count_line(&text(O::SoundName, sound), b"", count));
             }
@@ -541,7 +538,7 @@ pub fn load_graphic_objects(file: P) -> c_long {
                     }
                 }
             }
-            if h(O::GraphicMediaIndex, o, &[]) == 0 {
+            if graphic_fields(o).mMediaIndex as i64 == 0 {
                 h(O::MediaTableDelete, 0, &[i64::from(index)]);
                 h(O::MediaTableSet, 0, &[i64::from(index), 0]);
             }
@@ -630,9 +627,21 @@ pub fn graphic_free(object: P) {
     }
 }
 
+/// A sound's media use (`static_cast<EeDataMediaUse*>`, its cast case).
+fn sound_use<'a>(sound: P) -> &'a EeDataMediaUse {
+    // SAFETY: the caller's live sound's record
+    unsafe { &*(h(O::SoundUse, sound, &[]) as *const EeDataMediaUse) }
+}
+
+/// A graphic object's record (`static_cast<EeDataGraphicObjectFields*>`, its cast case).
+fn graphic_fields<'a>(o: P) -> &'a ee_data::tables::EeDataGraphicObjectFields {
+    // SAFETY: the caller's live object's record
+    unsafe { &*(h(O::GraphicFields, o, &[]) as *const ee_data::tables::EeDataGraphicObjectFields) }
+}
+
 /// `~EESoundObject`: its sample unloaded if loaded.
 pub fn sound_free(sound: P) {
-    if h(O::SoundMediaCount, sound, &[]) as c_ulong != 0 {
+    if sound_use(sound).mMediaCount as i64 as c_ulong != 0 {
         h(O::MediaForceUnload, sound, &[1]);
     }
 }

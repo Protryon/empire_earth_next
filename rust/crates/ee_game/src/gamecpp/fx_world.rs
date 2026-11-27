@@ -166,7 +166,7 @@ fn game_time_bits(game_time: i64) -> u32 {
 }
 
 extern "C" fn tick() -> EeGfxEffectTick {
-    let game_time = h(O::FwGameTime, 0, &[]);
+    let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
     let mut wind = Ge3DPoint::default();
     h(O::FwWind, 0, &[ptr(&mut wind)]);
     EeGfxEffectTick {
@@ -174,11 +174,11 @@ extern "C" fn tick() -> EeGfxEffectTick {
         tick_time: hd(O::FwTickTime, 0, &[], &[]),
         game_time_bits: game_time_bits(game_time),
         free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
-        speed: hd(O::FwPhysicsSpeed, 0, &[], &[]),
+        speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: hd(O::FwWorldSpeed, 0, &[], &[]),
         game_time,
         game_clock: hd(O::FwGameClock, 0, &[], &[]),
-        game_over: h(O::FwGameOver, 0, &[]) != 0,
+        game_over: (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0,
         wind,
     }
 }

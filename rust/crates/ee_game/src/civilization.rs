@@ -366,7 +366,11 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
             }
         }
         let (time, player) = winning_entry(entries, needed);
-        let left = seconds_left(h(O::DwVictoryTime, 0, &[]) as c_long, h(O::DwGameTime, 0, &[]) as c_ulong, time);
+        let left = seconds_left(
+            h(O::DwVictoryTime, 0, &[]) as c_long,
+            (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_ulong,
+            time,
+        );
         (hp(O::WorldPlayer, 0, &[player as i64]), left)
     } else {
         (0, 0)
