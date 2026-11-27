@@ -14,6 +14,9 @@ constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
 /// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
 constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
 
+/// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
+constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
+
 /// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
 struct EeWonListItemRec {
   bool mSelected;
@@ -31,6 +34,15 @@ struct EeWonBackgroundRec {
   bool mUseOffsets;
   bool mStretchImage;
   bool mWantGrabBG;
+};
+
+/// InputBox's plain members (`class InputBox : public Component, public EeWonInputBoxRec`; its strings, SmartPtrs,
+/// filter, selection colour and backgrounds stay the class's). `mTextColor` was an `unsigned long` (32 bits on
+/// Windows).
+struct EeWonInputBoxRec {
+  bool mUseDisabledColors;
+  uint32_t mTextColor;
+  int32_t mDisabledTextColor;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

@@ -605,7 +605,8 @@ struct SelectionColor : EeWonSelColor {
 // Constructor 0x2f7fd0 and destructor 0x2f8270 are out of line.
 // InputBox (R6 WON round 22): its text, selection, scroll, cursor, padding, history and paint are the Rust
 // InputBox (rust/crates/ee_won_gui/src/inputobj.rs); this is the type the lobby holds and what its configs set.
-class InputBox : public Component {
+// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs).
+class InputBox : public Component, public EeWonInputBoxRec {
 public:
     void SetFont(Font* f) { this->mFont=f; }
     typedef bool (*InputFilter)(InputBox*,GUIString&);
@@ -643,10 +644,7 @@ public:
     GUIString mRealText; // GetText(): the Rust box's copy
     SmartPtr<Image> mIcon;
     InputFilter mInputFilter;
-    bool mUseDisabledColors;
     SmartPtr<Font> mFont;
-    unsigned long mTextColor;
-    int mDisabledTextColor;
     SelectionColor mSelColor;
     Background mBackground;
     Background mDisabledBackground;

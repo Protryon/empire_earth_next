@@ -162,15 +162,16 @@ bool InputBox::NumericFilter(InputBox *theInputBox, GUIString &theStr)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mRealText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mUseDisabledColors),
-                                      offsetof(InputBox, mFont), offsetof(InputBox, mTextColor),
-                                      offsetof(InputBox, mDisabledTextColor), offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
+                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mFont),
+                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
+// InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
+static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");
 #pragma clang diagnostic pop
 static_assert(sizeof(SmartPtr<Font>) == sizeof(void*) && sizeof(SelectionColor) == sizeof(EeWonSelColor), "inputobj.rs EeWonInputAt");
 [[maybe_unused]] static const bool sInputAt = (ee_won_input_members_register(&kInputAt), true);
 // Creates an empty input box with the InputBox font, system colours and the I-beam cursor (the Rust box holds the
 // rest: the 500 ms blink, the 100-entry input history, the padding)
-InputBox::InputBox()
+InputBox::InputBox() : EeWonInputBoxRec{}
 {
     ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_input_new(this, ee_won_gui_input_game), this,
                          ee_won_gui_input_game, EeWonGuiCtor::InputBox, 0);

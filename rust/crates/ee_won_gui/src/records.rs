@@ -41,6 +41,25 @@ pub struct EeWonBackgroundRec {
     pub mWantGrabBG: bool,
 }
 
+/// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
+pub const EE_WON_INPUT_BOX_AT: usize = 72;
+
+/// InputBox's plain members (`class InputBox : public Component, public EeWonInputBoxRec`; its strings, SmartPtrs,
+/// filter, selection colour and backgrounds stay the class's). `mTextColor` was an `unsigned long` (32 bits on
+/// Windows).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonInputBoxRec {
+    pub mUseDisabledColors: bool,
+    pub mTextColor: u32,
+    pub mDisabledTextColor: i32,
+}
+
+/// The record of the game's input box `me` (an `InputBox*`).
+pub fn input_box(me: isize) -> *mut EeWonInputBoxRec {
+    (me as usize).wrapping_add(EE_WON_INPUT_BOX_AT) as *mut EeWonInputBoxRec
+}
+
 /// The record of the background `bg` (a `Background*`, the game's or a driver world's: both base it on the record).
 pub fn background(bg: isize) -> *mut EeWonBackgroundRec {
     (bg as usize).wrapping_add(EE_WON_BACKGROUND_AT) as *mut EeWonBackgroundRec
