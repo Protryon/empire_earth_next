@@ -270,11 +270,11 @@ pub(super) fn num_players() -> c_ulong {
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn new_str() -> Owned {
@@ -559,7 +559,7 @@ pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     h(O::LobbyReadLock, 0, &[]);
     h(O::LobbyReadUnlock, 0, &[]);
     h(O::PhysSetSeed, 0, &[get::<i32>(m, 2) as i64]);
-    h(O::UiSetRandomSeed, 0, &[get::<i32>(m, 2) as i64]);
+    super::world::set_ui_seed(get::<i32>(m, 2) as c_long);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);

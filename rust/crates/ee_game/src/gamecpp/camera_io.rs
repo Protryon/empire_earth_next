@@ -250,7 +250,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
     } else {
         0
     };
-    let complex = if unit != 0 { hp(O::UnComplex, unit, &[]) } else { 0 };
+    let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as P } else { 0 };
     match op {
         EE_APP_CAMERA_OP_UNIT => io.id = slot_unit(io.slot),
         EE_APP_CAMERA_OP_SET_UNIT => {
@@ -275,7 +275,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             };
         }
         EE_APP_CAMERA_OP_CONTAINER => {
-            if complex != 0 && (crate::gamecpp::records::cx(complex).mContainer as usize) != 0 {
+            if complex != 0 && !crate::gamecpp::records::cx(complex).mContainer.is_null() {
                 io.id = h(O::EcContainerId, complex, &[]) as u32;
             }
         }

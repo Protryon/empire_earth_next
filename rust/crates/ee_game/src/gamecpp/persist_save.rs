@@ -792,7 +792,12 @@ pub extern "C" fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     if map == 0 {
         return;
     }
-    let mut center = (h(O::PsMapL195610, map, &[]) as c_long + h(O::PsMapL195614, map, &[]) as c_long) as f32 * 0.5;
+    let mut center = {
+        // SAFETY: the live map's record
+        let r = unsafe { &*super::map::map_rts(map) };
+        r.mL195610 + r.mL195614
+    } as f32
+        * 0.5;
     center += 0.5;
     // SAFETY: the state's centre
     unsafe { *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) = Ge3DPoint::new(center, center, 0.0) };

@@ -701,7 +701,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         let pl = player(p);
         let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
         while u != 0 {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let attacker = if cx != 0 { cxf(cx).mLastAttacker as P } else { 0 };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
@@ -713,7 +713,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         let pl = player(p);
         let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
         while u != 0 {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let queues = if cx != 0 { h(O::PwCxGoalQueueCount, cx, &[]) } else { 0 };
             for q in 0..queues {
                 let goals = h(O::FxQueueGoalCount, cx, &[q]);
@@ -740,7 +740,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
 fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     let r = *rts(u);
     io.v[0] = r.mUnitID as i64;
-    let class = hp(O::UnClass, u, &[]);
+    let class = crate::gamecpp::records::un(u).mUnitClass as P;
     // SAFETY: the class's record
     io.v[1] = if class != 0 { unsafe { (*crate::gamecpp::records::uc_fields(class)).mUnitType as i64 } } else { -1 };
     let pl = hp(O::UnPlayer, u, &[]);

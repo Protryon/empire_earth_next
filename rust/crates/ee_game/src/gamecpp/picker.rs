@@ -191,7 +191,7 @@ extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFind
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
-        return h(O::UcIsLandBuilding, hp(O::UnClass, unit, &[]), &[]) != 0;
+        return h(O::UcIsLandBuilding, crate::gamecpp::records::un(unit).mUnitClass as P, &[]) != 0;
     }
     h(O::PkCurrentPlayerAllied, unit, &[]) != 0
 }
@@ -210,8 +210,8 @@ fn outer(unit: P) -> P {
     if carrier == 0 {
         return unit;
     }
-    while hp(O::CxPreviousPart, carrier, &[]) != 0 {
-        carrier = hp(O::CxPreviousPart, carrier, &[]);
+    while !crate::gamecpp::records::cx(carrier).mPreviousPart.is_null() {
+        carrier = crate::gamecpp::records::cx(carrier).mPreviousPart as P;
     }
     carrier
 }
@@ -233,7 +233,7 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
             as u32,
         player: hp(O::UnPlayer, unit, &[]) as *const c_void,
         outer_id: (crate::gamecpp::records::rts(o).mUnitID as i64) as u32,
-        outer_land_building: h(O::UcIsLandBuilding, hp(O::UnClass, o, &[]), &[]) != 0,
+        outer_land_building: h(O::UcIsLandBuilding, crate::gamecpp::records::un(o).mUnitClass as P, &[]) != 0,
     }
 }
 

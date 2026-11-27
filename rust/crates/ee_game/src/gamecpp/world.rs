@@ -154,12 +154,32 @@ fn map(w: P) -> P {
     hp(O::WMap, w, &[])
 }
 
+/// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
+pub(super) fn set_ui_seed(seed: c_long) {
+    if let Some(ui) = crate::screens::ui_objects::ui() {
+        // SAFETY: the live interface's record
+        unsafe { (*ui).mRandomSeed = seed as u32 };
+    }
+}
+
+/// A map's `mSize` (`RTSMap`'s record).
+fn map_size(m: P) -> c_long {
+    // SAFETY: the live map's record
+    unsafe { (*super::map::map_rts(m)).mSize }
+}
+
+/// A map's `mU19561C` (the players its visibility words are for).
+fn map_players(m: P) -> i64 {
+    // SAFETY: as map_size
+    unsafe { (*super::map::map_rts(m)).mU19561C as i64 }
+}
+
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn next_unit(u: P) -> P {
@@ -718,7 +738,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     h(O::WCopyGameOptions, w, &[]);
     h(O::SetSightUpdates, 0, &[0]);
-    h(O::UiSetRandomSeed, 0, &[*sm::<c_long>(O::StRandomSeed, st) as i64]);
+    set_ui_seed(*sm::<c_long>(O::StRandomSeed, st));
     h(O::WSetMap, w, &[pa(hp(O::StMap, st, &[]))]);
     h(O::GraphicsReleaseScene, 0, &[]);
     h(O::WSetEffectManager, w, &[pa(hp(O::StEffectManager, st, &[]))]);
@@ -798,8 +818,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     super::camera_io::reset_path();
     super::camera_io::set_zoom(1.0);
     if moved == true {
-        let width = h(O::MapSize, map(w), &[]) as c_long;
-        let height = h(O::MapSize, map(w), &[]) as c_long;
+        let width = map_size(map(w));
+        let height = map_size(map(w));
         let center = Ge3DPoint::new(width as f32 * 0.5, height as f32 * 0.5, 0.0);
         super::camera_io::set_location(&center, true, true);
     } else {
@@ -814,16 +834,16 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     } else {
         super::utilities::ee_gamecpp_report_load_failure(c"Game initialized.".as_ptr(), false, std::ptr::null_mut());
     }
-    if num_players(w) as i64 != h(O::MapPlayerCount, map(w), &[]) {
+    if num_players(w) as i64 != map_players(map(w)) {
         super::map::ee_gamecpp_map_set_player_count(map(w) as *mut std::ffi::c_void, num_players(w) as c_ulong);
     }
     h(O::MiniMapSetViewer, 0, &[pa(player(w, current(w) as c_ulong))]);
     if *sm::<bool>(O::StRevealMap, st) == true {
         let scope = hp(O::SightRevealScopeNew, 0, &[]); // TSGT (TEST ONLY)
         let mut y: c_long = 0;
-        while (y as i64) < h(O::MapSize, map(w), &[]) {
+        while (y as i64) < map_size(map(w)) as i64 {
             let mut x: c_long = 0;
-            while (x as i64) < h(O::MapSize, map(w), &[]) {
+            while (x as i64) < map_size(map(w)) as i64 {
                 let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
                 if tile == 0 {
                     x += 1;
@@ -894,8 +914,9 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
             h(O::PlRefreshTownGroups, pl, &[]);
         }
     }
-    h(O::PhysSetGameStarted, 0, &[]);
-    h(O::PhysClearAutoSave, 0, &[]);
+    let physics = crate::gamecpp::records::g_physics_saved();
+    physics.mGameStarted = true;
+    physics.mAutoSaveClock = 0;
     if *sm::<c_long>(O::StMajorVersion, st) == 0 && *sm::<c_ulong>(O::StMinorVersion, st) <= 0x98 {
         for i in 1..num_players(w) {
             h(O::WOptionsPlayerColorFix, w, &[i as i64]);
@@ -1001,9 +1022,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             h(O::PlAddPendingUnits, pl, &[0, 1]);
         }
         player_body(pl, pb::EE_UNITS_PLAYER_DO_MAP_RESTRICTIONS);
-        if *sm::<bool>(O::StIsLoadedGame, st)
-            && (prts(pl).mPlayerID as i64) < h(O::MapPlayerCount, hp(O::StMap, st, &[]), &[])
-        {
+        if *sm::<bool>(O::StIsLoadedGame, st) && (prts(pl).mPlayerID as i64) < map_players(hp(O::StMap, st, &[])) {
             h(O::MapFogSeen, hp(O::StMap, st, &[]), &[pa(pl)]);
         }
         h(O::TechApplySaved, tree, &[]);
@@ -1034,7 +1053,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
             let cp = hp(O::EgComputer, super::state::player(i as usize), &[]);
-            defer = cp == 0 || h(O::CpReplaceOnLoad, cp, &[]) == 0;
+            defer = cp == 0 || !unsafe { (*crate::gamecpp::records::cp_fields(cp)).mReplaceOnLoad };
             i += 1;
         }
         h(O::SetDeferComputerRestore, 0, &[defer as i64]);
@@ -1043,7 +1062,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             let pl = super::state::player(i as usize);
             h(O::PlRepairPointers, pl, &[major, minor]);
             let cp = hp(O::EgComputer, pl, &[]);
-            if cp != 0 && h(O::CpReplaceOnLoad, cp, &[]) == 1 {
+            if cp != 0 && unsafe { (*crate::gamecpp::records::cp_fields(cp)).mReplaceOnLoad } {
                 ee_gamecpp_world_replace_player(
                     w as *mut c_void,
                     i as c_ulong,
@@ -1223,7 +1242,7 @@ pub extern "C" fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     while u != 0 {
         let cx = complex(u);
         let skip = cx == 0
-            || hp(O::CxPreviousPart, cx, &[]) != 0
+            || !crate::gamecpp::records::cx(cx).mPreviousPart.is_null()
             || rts(cx).mTileX == -10000
             || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT
             || (ucf(unit_class(u)).mIsInactive && !(uf(cx).mHitPoints <= 0));
@@ -1353,7 +1372,8 @@ pub extern "C" fn ee_gamecpp_world_mark_out(w: *mut c_void, id: c_ulong) {
     if id > 0 {
         h(O::WOptionsPlayerGet, world, &[id as i64 - 1, pa(entry)]);
     }
-    h(O::OptionsPlayerSetType, entry, &[2]);
+    // SAFETY: the new entry (`EEGameOptionsPlayer`: its record at its address)
+    unsafe { (*(entry as *mut crate::app::game_options::EeAppOptionsPlayerFields)).mType = 2 };
     h(O::WOptionsPlayerSet, world, &[(id as c_long).wrapping_sub(1) as i64, pa(entry)]);
     h(O::OptionsPlayerDelete, entry, &[]);
 }
@@ -1477,8 +1497,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         let mut u = hp(O::PlFirstUnit, player(world, index), &[]);
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
-            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && (crate::gamecpp::records::cx(cx).mContainer as usize) != 0)
-            {
+            if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && !crate::gamecpp::records::cx(cx).mContainer.is_null()) {
                 selected = u;
             }
             u = next_unit(u);

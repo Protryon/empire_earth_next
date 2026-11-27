@@ -21,7 +21,7 @@ unsafe extern "C" fn present(_: *mut c_void, player: u32) -> bool {
 }
 
 unsafe extern "C" fn observer(_: *mut c_void, player: u32) -> bool {
-    h(O::C12PlayerObserver, h(O::EwPlayerAt, 0, &[i64::from(player)]) as P, &[]) != 0
+    unsafe { (*super::records::pl_rts(h(O::EwPlayerAt, 0, &[i64::from(player)]) as P)).mObserverMode }
 }
 
 unsafe extern "C" fn enemy(_: *mut c_void, player: u32, other: u32) -> bool {

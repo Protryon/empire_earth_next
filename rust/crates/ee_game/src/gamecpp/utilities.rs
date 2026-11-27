@@ -300,7 +300,7 @@ pub extern "C" fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *m
     } else {
         let graphic = hp(O::GfxEffectGet, 0, &[EFFECT_CLICK_UNIT]);
         if hp(O::UnTileNode, u, &[]) != 0 {
-            h(O::DuCxPosition, hp(O::UnComplex, u, &[]), &[ptr(&mut at)]);
+            h(O::DuCxPosition, crate::gamecpp::records::un(u).mComplexUnit as P, &[ptr(&mut at)]);
         } else {
             h(O::UnPosition, u, &[ptr(&mut at)]);
         }
