@@ -2,11 +2,10 @@
 
 use core::ffi::{c_long, c_ulong, c_void};
 
-use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::world::view::{UnitView, WorldRead};
 
 use crate::app::game_options::EeAppOptionsFields;
-use crate::gamecpp::records::{cx_fields, pl_rts, uc_fields, un_fields, un_rts};
+use crate::gamecpp::records::{cx_fields, ghost_fields, pl_rts, uc_fields, un_fields, un_rts};
 use crate::screens::editor_actions::{EE_SCREENS_SEU_CONTAINER, EE_SCREENS_SEU_IS_SELECTED, EE_SCREENS_SEU_NEXT_PART};
 use crate::screens::editor_seax::*;
 use crate::screens::editor_whole::{EE_SCREENS_SEW_OP_IN_EDITOR, EE_SCREENS_SEW_OP_MAP_SIZE};
@@ -53,7 +52,7 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const CONTAINER: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER;
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
-        let ghost = || &mut *((p + core::mem::size_of::<usize>()) as *mut EeUnitsGhostFields);
+        let ghost = || &mut *ghost_fields(p);
         Some(match op {
             IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
@@ -85,7 +84,9 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             EE_SCREENS_SEAX_GHOST_TYPE => (*uc_fields(ghost().mUnitClass as usize)).mUnitType as isize,
             EE_SCREENS_SEAX_GHOST_TILE_X => ghost().mTileX as i32 as isize,
             EE_SCREENS_SEAX_GHOST_TILE_Y => ghost().mTileY as i32 as isize,
-            EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => (*uc_fields(ghost().mUnitClass as usize)).mTileSize as i32 as isize,
+            EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => {
+                (*uc_fields(ghost().mUnitClass as usize)).mTileSize as i32 as isize
+            }
             EE_SCREENS_SEAX_GHOST_ANIMATION => ghost().mAnimation as i32 as isize,
             EE_SCREENS_SEAX_GHOST_CAN_PLACE => ghost().mCanPlace as isize,
             EE_SCREENS_SEAX_UNIT_COMPLEX => (*un_fields(p)).mComplexUnit as isize,
@@ -154,7 +155,7 @@ mod tests {
             // a ghost: its record after the vtable pointer, its class's tile size
             let mut ghost = vec![0u64; 0x200];
             let gp = ghost.as_mut_ptr() as usize;
-            let g = &mut *((gp + core::mem::size_of::<usize>()) as *mut EeUnitsGhostFields);
+            let g = &mut *ghost_fields(gp);
             g.mTileX = -3;
             g.mCanPlace = true;
             let mut class = vec![0u64; 0x1000];

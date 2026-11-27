@@ -609,10 +609,12 @@ fn the_object_fields_by_kind() {
     let mut fake = Fake::new(&[]);
     {
         let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
-        for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)] {
+        for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)]
+        {
             seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, field, v, 0], &mut [0.0; 4]);
         }
-        let get = |x: &mut Trgx, field| seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, field, 0, 0], &mut [0.0; 4]);
+        let get =
+            |x: &mut Trgx, field| seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, field, 0, 0], &mut [0.0; 4]);
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_DYNAMIC), Some(1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_PERCENT), Some(0));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));

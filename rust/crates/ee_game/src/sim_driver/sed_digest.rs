@@ -9,7 +9,13 @@ use crate::gamecpp as gc;
 use std::ffi::{c_long, c_ulong};
 
 use ee_render::gx::cformat::format_g;
-use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
+use ee_sim::scenario::entry::{
+    element_record, EE_SCENARIO_EN_AREA_FIELDS, EE_SCENARIO_EN_CONDITION_FIELDS, EE_SCENARIO_EN_EFFECT_FIELDS,
+    EE_SCENARIO_EN_MANAGER_FIELDS, EE_SCENARIO_EN_OBJECT_FIELDS, EE_SCENARIO_EN_TRIGGER_FIELDS,
+};
+use ee_sim::scenario::fields::{
+    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
+};
 use ee_sim::scenario::trigger_members::{
     ee_scenario_trigger_member, EE_SCENARIO_TRM_SET, EE_SCENARIO_TRM_SET_OPERATOR,
 };
@@ -171,24 +177,48 @@ pub fn sm_list(count: O, at: O) -> Vec<usize> {
     (0..h(count, m, &[])).map(|i| h(at, m, &[i]) as usize).collect()
 }
 
+/// The scenario element `element`'s record (its base class; `op` an `EE_SCENARIO_EN_*_FIELDS`).
+fn record<T>(op: u32, element: usize) -> &'static mut T {
+    // SAFETY: the element's numbers (its base class) under the world's write lock (a step)
+    unsafe { &mut *(element_record(op, element as u64) as usize as *mut T) }
+}
+
 fn effect_fields(e: usize) -> &'static mut EeScenarioEffectFields {
-    // SAFETY: the effect's numbers (its base class) under the world's write lock (a step)
-    unsafe { &mut *(h(O::EffectFields, e, &[]) as *mut EeScenarioEffectFields) }
+    record(EE_SCENARIO_EN_EFFECT_FIELDS, e)
 }
 
 fn condition_fields(c: usize) -> &'static mut EeScenarioConditionFields {
-    // SAFETY: as effect_fields
-    unsafe { &mut *(h(O::ConditionFields, c, &[]) as *mut EeScenarioConditionFields) }
+    record(EE_SCENARIO_EN_CONDITION_FIELDS, c)
 }
 
 fn object_fields(o: usize) -> &'static mut ee_sim::scenario::fields::EeScenarioObjectFields {
-    // SAFETY: as effect_fields
-    unsafe { &mut *(h(O::ObjectFields, o, &[]) as *mut ee_sim::scenario::fields::EeScenarioObjectFields) }
+    record(EE_SCENARIO_EN_OBJECT_FIELDS, o)
 }
 
 fn trigger_fields(t: usize) -> &'static mut ee_sim::scenario::fields::EeScenarioTriggerFields {
-    // SAFETY: as effect_fields
-    unsafe { &mut *(h(O::TriggerFields, t, &[]) as *mut ee_sim::scenario::fields::EeScenarioTriggerFields) }
+    record(EE_SCENARIO_EN_TRIGGER_FIELDS, t)
+}
+
+fn manager_fields(m: usize) -> &'static mut ee_sim::scenario::manager::EeScenarioManagerFields {
+    record(EE_SCENARIO_EN_MANAGER_FIELDS, m)
+}
+
+/// A trigger's condition entry (`EESMTConditionWrapper`, the record itself).
+fn condition_entry(c: usize) -> EeScenarioTConditionWrapper {
+    // SAFETY: the trigger's live entry
+    unsafe { *(c as *const EeScenarioTConditionWrapper) }
+}
+
+/// A trigger's effect entry (`EESMTEffectWrapper`, the record itself).
+fn effect_entry(e: usize) -> EeScenarioTEffectWrapper {
+    // SAFETY: as condition_entry
+    unsafe { *(e as *const EeScenarioTEffectWrapper) }
+}
+
+/// `gWorld.mGameOptions`.
+pub fn world_options() -> &'static mut crate::app::game_options::EeAppOptionsFields {
+    // SAFETY: the world's options under the world's write lock (a step)
+    unsafe { &mut *gc::records::world_options() }
 }
 
 fn effect_objects(e: usize) -> Vec<c_ulong> {
@@ -202,12 +232,11 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
     for (i, &t) in sm_list(O::SmTriggerCount, O::SmTriggerAt).iter().enumerate() {
         let mut s = format!("  trigger {i} {} id {} c", ht(O::TriggerName, t, 0), num(trigger_fields(t).mID));
         for k in 0..h(O::TriggerConditionCount, t, &[]) {
-            s += &format!(" {}", num(h(O::WrapperValue, h(O::TriggerConditionAt, t, &[k]) as usize, &[]) as c_ulong));
+            s += &format!(" {}", num(condition_entry(h(O::TriggerConditionAt, t, &[k]) as usize).mValue));
         }
         s += " e";
         for k in 0..h(O::TriggerEffectCount, t, &[]) {
-            s +=
-                &format!(" {}", num(h(O::WrapperEffectIndex, h(O::TriggerEffectAt, t, &[k]) as usize, &[]) as c_ulong));
+            s += &format!(" {}", num(effect_entry(h(O::TriggerEffectAt, t, &[k]) as usize).mEffectIndex));
         }
         out.push(s);
     }
@@ -260,7 +289,8 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         ));
     }
     for (i, &a) in sm_list(O::SmAreaCount, O::SmAreaAt).iter().enumerate() {
-        out.push(format!("  area {i} {} id {}", ht(O::AreaName, a, 0), num(h(O::AreaId, a, &[]) as c_ulong)));
+        let id = record::<ee_sim::scenario::area_fields::EeScenarioAreaFields>(EE_SCENARIO_EN_AREA_FIELDS, a).mID;
+        out.push(format!("  area {i} {} id {}", ht(O::AreaName, a, 0), num(id)));
     }
     let mut s = "  timed".to_string();
     for i in 0..h(O::SmTimedCount, m, &[]) {
@@ -271,13 +301,14 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         );
     }
     out.push(s);
+    let mf = manager_fields(m);
     out.push(format!(
         "  next {} {} {} {} {}",
-        num(h(O::SmNextTriggerId, m, &[]) as c_ulong),
-        num(h(O::SmNextConditionId, m, &[]) as c_ulong),
-        num(h(O::SmNextEffectId, m, &[]) as c_ulong),
-        num(h(O::SmNextObjectId, m, &[]) as c_ulong),
-        num(h(O::SmNextAreaId, m, &[]) as c_ulong)
+        num(mf.mNextTriggerID),
+        num(mf.mNextConditionID),
+        num(mf.mNextEffectID),
+        num(mf.mNextObjectID),
+        num(mf.mNextAreaID)
     ));
     const LABELS: [&str; 9] = [
         "triggers",
@@ -291,11 +322,11 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         "user areas",
     ];
     for debug in 0..2 {
-        let old = h(O::SmShowDebugIds, m, &[]);
-        h(O::SmSetShowDebugIds, m, &[debug]);
+        let old = manager_fields(m).mShowDebugIDs;
+        manager_fields(m).mShowDebugIDs = debug != 0;
         // EE_SCENARIO_NAMES_TRIGGERS .. EE_SCENARIO_NAMES_USER_AREAS
         let names: Vec<Vec<String>> = (0..9).map(x::sm_names).collect();
-        h(O::SmSetShowDebugIds, m, &[old]);
+        manager_fields(m).mShowDebugIDs = old;
         for (k, list) in names.iter().enumerate() {
             let mut s = format!("  {}", LABELS[k]);
             for n in list {
@@ -848,7 +879,7 @@ pub fn players_digest(out: &mut Vec<String>) {
             caps.join(","),
             (gc::map::shared_los(q) as i64),
             h(O::PlayerPurchasedUpgrades, q, &[]) as u64,
-            format_g(x::hd(O::PlayerAvailablePoints, q, 0))
+            format_g(crate::civilization::fields(h(O::PlayerCivilization, q, &[]) as usize).mAvailablePoints as f64)
         );
         if p > 0 {
             line += &format!(
@@ -859,23 +890,27 @@ pub fn players_digest(out: &mut Vec<String>) {
         }
         let c = gc::h(gc::O::EgComputer, q, &[]) as usize;
         if c != 0 {
-            const FLAGS: [O; 8] = [
-                O::ComputerActive,
-                O::ComputerIsCheating,
-                O::ComputerCanAttack,
-                O::ComputerCanDefend,
-                O::ComputerCanBuild,
-                O::ComputerCanExplore,
-                O::ComputerIgnoreOthers,
-                O::ComputerCanGather,
-            ];
-            let flags: String = FLAGS.iter().map(|&k| h(k, c, &[]).to_string()).collect();
-            line += &format!(" ai={flags} citizens={}", format_g(x::hd(O::ComputerCitizens, c, 0)));
+            // SAFETY: the computer player's record (`EeCpFields`, at the layout's offset)
+            let cp = unsafe { *gc::records::cp_fields(c) };
+            let flags: String = [
+                cp.mActive,
+                cp.mIsCheating,
+                cp.mCanAttack,
+                cp.mCanDefend,
+                cp.mCanBuild,
+                cp.mCanExplore,
+                cp.mIgnoreOthers,
+                cp.mCanGather,
+            ]
+            .iter()
+            .map(|&k| (k as i64).to_string())
+            .collect();
+            line += &format!(" ai={flags} citizens={}", format_g(cp.mCitizenPercentage as f64));
         }
         out.push(line);
     }
     let wv = |k: usize| {
-        const VALUES: [O; 13] = [
+        const VALUES: [O; 8] = [
             O::WorldMaxPlayers,
             O::WorldPopulationLimit,
             O::WorldWondersToWin,
@@ -884,14 +919,10 @@ pub fn players_digest(out: &mut Vec<String>) {
             O::WorldCheatsEnabled,
             O::WorldImprovementsAllowed,
             O::WorldUsingCarbon,
-            O::OptionsUnitLimit,
-            O::OptionsWondersForVictory,
-            O::OptionsVictory,
-            O::OptionsLockTeams,
-            O::OptionsCheatCodes,
         ];
         h(VALUES[k], 0, &[])
     };
+    let o = world_options();
     out.push(format!(
         "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
          options={},{},{},{},{}",
@@ -903,11 +934,11 @@ pub fn players_digest(out: &mut Vec<String>) {
         wv(5),
         wv(6),
         wv(7),
-        wv(8) as c_long,
-        wv(9) as c_long,
-        wv(10),
-        wv(11),
-        wv(12)
+        o.mUnitLimit as c_long,
+        o.mWondersForVictory as c_long,
+        o.mVictory as i64,
+        o.mLockTeams as i64,
+        o.mCheatCodes as i64
     ));
 }
 
@@ -1040,7 +1071,8 @@ pub fn form_state(out: &mut Vec<String>) {
             units += "null";
         } else {
             units += &(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong).to_string();
-            units += if h(O::UnitIsEditorSelected, u, &[]) != 0 { "" } else { "!" };
+            // SAFETY: the editor's selected unit's record
+            units += if unsafe { (*gc::records::un_rts(u)).mIsEditorSelected } { "" } else { "!" };
         }
     }
     let s = |slot: u32| x::slot(slot);
@@ -1162,25 +1194,19 @@ pub fn trigger_digest(out: &mut Vec<String>) {
     }
     let mut conditions = String::new();
     for i in 0..h(O::TriggerGetConditionCount, t, &[]) {
-        let c = h(O::TriggerGetConditionAt, t, &[i]) as usize;
+        let c = condition_entry(h(O::TriggerGetConditionAt, t, &[i]) as usize);
         conditions += &format!(
             "{}{}{}/{}",
             if i == 0 { "" } else { "," },
-            if h(O::WrapperIsNot, c, &[]) != 0 { "!" } else { "" },
-            h(O::WrapperValue, c, &[]) as c_ulong,
-            h(O::WrapperOperator, c, &[]) as c_long
+            if c.mIsNot { "!" } else { "" },
+            c.mValue,
+            c.mOperator
         );
     }
     let mut effects = String::new();
     for i in 0..h(O::TriggerGetEffectCount, t, &[]) {
-        let e = h(O::TriggerGetEffectAt, t, &[i]) as usize;
-        effects += &format!(
-            "{}{}:{}/{}",
-            if i == 0 { "" } else { "," },
-            h(O::WrapperDelay, e, &[]) as c_ulong,
-            h(O::WrapperEffectIndex, e, &[]) as c_ulong,
-            h(O::WrapperEffectOperator, e, &[]) as c_long
-        );
+        let e = effect_entry(h(O::TriggerGetEffectAt, t, &[i]) as usize);
+        effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
     }
     let f = trigger_fields(t);
     out.push(format!(

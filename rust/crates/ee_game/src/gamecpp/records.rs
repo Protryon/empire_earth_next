@@ -4,6 +4,7 @@
 //! `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` (were EEGameOps.cpp's `UnRts`,
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each).
 
+use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -72,6 +73,40 @@ pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
     at(pl, |l| l.player_fields)
 }
 
+/// An `EEGhostUnit`'s record (its first base, after the vtable pointer: EEGhostUnit.cpp checks the offset).
+///
+/// # Safety
+/// `g` is a live ghost.
+pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
+    (g + core::mem::size_of::<usize>()) as *mut EeUnitsGhostFields
+}
+
+/// A computer player's record (`EeCpFields`, at the layout's offset in `EEComputerPlayer`).
+///
+/// # Safety
+/// `c` is a live computer player.
+pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
+    at(c, |l| l.cp_fields)
+}
+
+/// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
+pub fn world_computer(index: usize) -> P {
+    // SAFETY: a read of the world's player and its pointer member (the C++'s read of them)
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
+        // SAFETY: the live player's pointer member
+        unsafe { *((pl.handle() as P + layout().player_computer_player as usize) as *const P) }
+    })
+}
+
+/// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
+pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
+    // SAFETY: a read of the world's member address (the world lives while it is registered)
+    let t = unsafe { ee_sim::world::view::WorldRead::begin() };
+    ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as P
+        as *mut crate::app::game_options::EeAppOptionsFields
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +122,7 @@ mod tests {
             rts_player_fields: 0x20,
             player_saved: 0x200,
             player_fields: 0x300,
+            cp_fields: 0x400,
             ..Default::default()
         });
         let o: P = 0x1000;
@@ -99,6 +135,8 @@ mod tests {
             assert_eq!(pl_rts(o) as P, 0x1020);
             assert_eq!(pl_saved(o) as P, 0x1200);
             assert_eq!(pl_fields(o) as P, 0x1300);
+            assert_eq!(cp_fields(o) as P, 0x1400);
+            assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
         }
     }
 }
