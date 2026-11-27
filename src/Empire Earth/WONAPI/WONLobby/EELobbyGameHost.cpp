@@ -154,14 +154,10 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::PlayerSlot: return aPlayer->MGet(LobbyMF::PlayerSlot);
     case Op::PlayerTeam: return aPlayer->M(LobbyMC::PlayerTeam);
     case Op::PlayerDetach: aPlayer->MSet(LobbyMF::PlayerSlotGame, 0); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
-    case Op::NotifyStagingChange: LobbyNotifyStagingChange(); return 0;
-    case Op::ResetReadyFlags: LobbyResetReadyFlags(); return 0;
     case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
     case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;
     case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
-    case Op::KickClient: LobbyKickClient(aClient, false); return 0;
     case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
     case Op::HostGame: return EELobbyHostGame() ? 1 : 0;
     case Op::CancelConnectDialog: EELobbyCancelConnectDialog(); return 0;

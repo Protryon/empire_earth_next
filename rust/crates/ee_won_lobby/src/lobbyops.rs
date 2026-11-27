@@ -36,10 +36,11 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
     }
     use crate::dlglogic::EeWonDlgLogicCall as DC;
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    use crate::lobbyprv::{dlg_call, logic_call, run_with_status, Logic as L};
+    use crate::lobbyprv::{dlg_call, logic_call, run_with_status, staging_call, Logic as L};
     use crate::logics::EeWonLogicCall as LC;
     use crate::netdisp::EeWonNetDispCall as NC;
     use crate::resource::string_slot;
+    use crate::stagingobj::EeWonStagingCall as SC;
     match op {
         Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
         Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
@@ -79,6 +80,10 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::LanPingGameNotify => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 1).map(|_| 0),
         Op::QueryGameDetails => return logic_call(L::Ping, LC::PingGame, a as isize, 1, 1).map(|_| 0),
         Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
+        // the staging logic's: a client's leave, a kick from our game, the connection lost
+        Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
+        Op::KickClientFromLobby => return staging_call(SC::KickClient, 0, a as isize, 0).map(|_| 0),
+        Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),
         Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
         Op::ConfigLobbyPortTest => {
             return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)

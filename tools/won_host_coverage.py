@@ -190,7 +190,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "dlg_op")], allowed={}),
     # the lobby's network entry points (R6 WON round 32: netdisp.rs; LobbyStagingSupport.cpp's host, WONLobbyPrv.cpp's since round 41)
     dict(enum="EeWonNetDispOp", header="won_lobby/netdisp.h",
-         hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
+         # whether we host the game, over the staging logic (R6 WON lobby and network round 41)
+         rust=[(RS / "ee_won_lobby" / "src" / "netdisp.rs", "game_op")], allowed={}),
     # running the lobby (R6 WON round 32: lobbyrun.rs; LobbyRunState.cpp's host)
     dict(enum="EeWonRunOp", header="won_lobby/lobbyrun.h",
          hosts=[LOBBY / "WONLobbyPrv.cpp"],

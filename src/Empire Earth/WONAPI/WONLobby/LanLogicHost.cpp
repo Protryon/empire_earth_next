@@ -140,7 +140,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::LanClientChanged:
         LobbyBroadcastEvent(ClientChangedEvent(cl, 8, (int)inC), true);
         return 0;
-    case EeWonLobbyOp::ClientLeftGame: LobbyClientLeftGame(cl); return 0;
     case EeWonLobbyOp::LanSocketStamp: sock->SetLastMessageTime(time(NULL)); return 0;
     case EeWonLobbyOp::LanClientSocket: return (intptr_t)lc->mSocket;
     case EeWonLobbyOp::LanClientSocketSend: static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB))->mSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::SendMsg, NULL, LobbyHostMessage(inA, inC, inD, aHold)), -1); return 0;
@@ -156,7 +155,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::LanSetChatInput:
         LobbyBroadcastEvent(SetChatInputEvent(2, cl->GetName(), (int)inC, false), true);
         return 0;
-    case EeWonLobbyOp::KickClientFromLobby: LobbyKickClient(cl, false); return 0;
     case EeWonLobbyOp::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case EeWonLobbyOp::ParserRoomFlags: return parser->GetRoomFlags();
     case EeWonLobbyOp::ParserTarget: return (intptr_t)parser->GetTarget();
@@ -168,7 +166,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::ShowLanScreen: LobbyShowLanScreen(); return 0;
     case EeWonLobbyOp::LanNameTake: Take(inB, LanUtf16(LobbyGetLanName())); return 0;
     // the C++ calls of the cases over the members (lanown.rs)
-    case EeWonLobbyOp::LanGameDisconnected: LobbyGameDisconnected(true); return 0;
     case EeWonLobbyOp::LanSyncGameList: LobbyBroadcastEvent(SyncGameListEvent(static_cast<LobbyGameList*>(inA)), true); return 0;
     case EeWonLobbyOp::LanGameChanged: LobbyBroadcastEvent(GameChangedEvent(g, (int)inC), true); return 0;
     case EeWonLobbyOp::LanNewSocket: return Held(new LobbyLanSocket);

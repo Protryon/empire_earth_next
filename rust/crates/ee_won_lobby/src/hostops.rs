@@ -23,9 +23,10 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
     }
     use crate::dlglogic::EeWonDlgLogicCall as DC;
     use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
-    use crate::lobbyprv::{dlg_call, logic_call, route_call, Logic};
+    use crate::lobbyprv::{dlg_call, logic_call, route_call, staging_call, Logic};
     use crate::logics::EeWonLogicCall as LC;
     use crate::routelogic::EeWonRouteLogicCall as RC;
+    use crate::stagingobj::EeWonStagingCall as SC;
     match op {
         Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
         Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
@@ -38,6 +39,10 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
         Op::PingsToDo => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
         Op::DoDialog => return dlg_call(DC::DoDialog, a, 0, 0).map(|r| r as i32 as isize),
+        // the staging logic's: whether we host the game, whether we are ready, a kick or ban from our game
+        Op::IAmCaptain => return staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+        Op::IAmReady => return staging_call(SC::IAmReady, 0, 0, 0).map(|r| (r != 0) as isize),
+        Op::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
         Op::ConfigPingCeiling => return Some(num_of(a, N::PingCeiling)),
         Op::ConfigPublic => return Some(num_of(a, N::Public)),
         _ => {}

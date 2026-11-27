@@ -377,6 +377,13 @@ pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize
     Some(unsafe { crate::logics::ee_won_logic_call(p.cast(), call, a, b, c) })
 }
 
+/// `gLobbyData->mStagingLogic->Call(call, a, b, c)` (None: the host's).
+pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(Logic::Staging)?;
+    // SAFETY: the live lobby's staging logic
+    Some(unsafe { crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0) })
+}
+
 /// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
 pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
     let p = logic(Logic::Routing)?;

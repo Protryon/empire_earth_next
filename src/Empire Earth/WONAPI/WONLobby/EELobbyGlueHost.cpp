@@ -496,9 +496,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ComboAddMapType: reinterpret_cast<ComboBox*>(a)->AddString(GlueText((intptr_t)EeWonEeGlueText::MapType, b)); return 0;
     case Op::LobbyClose: EELobbyClose(); return 0;
     case Op::ResourceDestroy: ee_won_eeresource_destroy(kEELobbyStringCount, EELobbyResourceHost); return 0;
-    case Op::SetGameInProgress: LobbySetGameInProgress((int)a); return 0;
-    case Op::LeaveGame: LobbyLeaveGame(a != 0); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
     case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
     case Op::PostSendConnectStatus:
         reinterpret_cast<WindowManager*>(a)->PostEvent(new UserEvent(EELobbySendConnectStatus, (int)b), true);

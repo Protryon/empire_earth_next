@@ -1091,7 +1091,6 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     case Op::RoutingLogout: gLobbyData->mRoutingLogic->Logout(); return 0;
     case Op::LanLogout: gLobbyData->mLanLogic->Logout(); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
     case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::AdvertiseGame: logic->AdvertiseGame(reinterpret_cast<LobbyGame*>(b)); return 0;
     case Op::MyLobbyClient: return (intptr_t)GetMyLobbyClient();
@@ -1112,41 +1111,17 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
 static const bool sNetHostSet = (ee_won_netdisp_set_host(NetHost), true);
 // Returns our own client on the current network, or NULL
 LobbyClient* LobbyGetNetMyClient() { return (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); }
-// Joins a game through the staging logic
-void LobbyJoinGame(LobbyGame* game) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::JoinGame, game); }
-// Hosts a new game through the staging logic
-void LobbyHostGame() { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HostGame); }
 // Logs out through the staging logic; returns false when cancelled or without a lobby
 bool LobbyLogout(bool confirm) { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout, NULL, NULL, confirm)!=0:false; }
 // Sets the port the lobby uses
 void LobbySetLobbyPort(unsigned short port) { ee_won_lobbyprv_set(EeWonLobbyPrvField::LobbyPort, port); }
-// Kicks or bans a client from our game
-void LobbyKickClient(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::KickClient, NULL, client, ban); }
 // Passes a game room message from a client to the staging logic
 void LobbyHandleStagingMessage(const ByteBuffer* data,LobbyClient* client) { if(gLobbyData.get()!=NULL && data!=NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(data->data(), data->length()), client); }
 // Passes a game room message being read from a client to the staging logic
 void LobbyHandleStagingReadBuffer(ReadBuffer& data,LobbyClient* client) { if(gLobbyData.get()!=NULL) StagingHandleMessage(gLobbyData->mStagingLogic.get(), data, client); }
-// Leaves the game after losing the connection, optionally telling the player
-void LobbyGameDisconnected(bool showError) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleDisconnect, NULL, NULL, showError); }
-// Removes a departed client's player from the game
-void LobbyClientLeftGame(LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleClientLeft, NULL, client); }
-// Handles a client's kick or ban from the game
-void LobbyClientKicked(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleKicked, NULL, client, ban); }
-// Enters the Internet lobby screen, optionally joining the default room
-void LobbyEnterInternetScreen(bool joinDefault) { if(gLobbyData.get()!=NULL) gLobbyData->mRoutingLogic->Call(EeWonRouteLogicCall::EnterInternet, joinDefault); }
 }
 
 namespace WONAPI {
-// Clears every player's ready flag in our game
-void LobbyResetReadyFlags()
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::ResetReadyFlags);
-}
-// Marks our game as in progress or not
-void LobbySetGameInProgress(bool inProgress)
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::SetGameInProgress, NULL, NULL, inProgress);
-}
 // Leaves the current game; returns false when cancelled or without a lobby
 bool LobbyLeaveGame(bool confirm)
 {
@@ -1156,11 +1131,6 @@ bool LobbyLeaveGame(bool confirm)
 LobbyClient* GetMyLobbyClient()
 {
     return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyClient>(kStagingMyClient):NULL;
-}
-// Tells the lobby screens that the game room changed
-void LobbyNotifyStagingChange()
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyStagingChange);
 }
 // Sends a game room message to the host
 void LobbySendToCaptain(const ByteBuffer* message)
@@ -1183,21 +1153,12 @@ namespace WONAPI {
 // (SDK LobbyStaging::GetGame)
 // Returns the game we are in, or NULL
 LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyGame>(kStagingGame):NULL; }
-// (SDK LobbyStaging::IAmCaptain)
-// Returns whether we host the current game
-bool LobbyIAmCaptain() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmCaptain)!=0:false; }
 }
 
 namespace WONAPI {
 // (SDK LobbyStaging::GetMyPlayer)
 // Returns our own player in the current game, or NULL
 LobbyPlayer* GetMyLobbyPlayer() { return (LobbyPlayer*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyPlayer, 0, 0); }
-// (SDK LobbyStaging::IAmReady)
-// Returns whether our own player is ready
-bool LobbyIAmReady()
-{
-    return gLobbyData.get()!=NULL ? gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmReady) != 0 : false;
-}
 // (SDK LobbyStagingPrv network dispatch)
 // Sends a message to the host over the current network
 void LobbyNetSendToCaptain(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToCaptain, (intptr_t)message, 0); }
@@ -1209,12 +1170,6 @@ void LobbyNetSendToClient(LobbyClient* client,const ByteBuffer* message) { ee_wo
 void LobbyNetSuspend() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Suspend, 0, 0); }
 // Resumes the current network logic
 void LobbyNetResume() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Resume, 0, 0); }
-// (SDK LobbyStagingPrv::NotifyPingChange)
-// Reports our new ping to the host of a game we are in
-void LobbyNotifyPingChange(LobbyGame* game)
-{
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyPingChange, game);
-}
 
 // ---- LobbyServiceSupport.cpp (merged here in R6 WON lobby and network round 41; the forwards the game's Rust
 // layers answer are gone): a WON status's text, the dialog logic's boxes, the lobby's members

@@ -32,15 +32,11 @@ GUIString GetWONStatusString(WONStatus inStatus);
 IPAddr LobbyGetPublicAddress();
 bool LobbyOnLoginScreen();
 bool LobbyOnLanScreen();
-void LobbyJoinGame(LobbyGame* inGame);
-void LobbyHostGame();
 class ComponentEvent;
 void LobbySendEventTo(ComponentEvent* inEvent, Component* inTarget);
 ChatCommandParser* LobbyGetRoomChatParser(int inRoomSpec);
-void LobbyGameDisconnected(bool inShowError);
 void LobbySetClientBlocked(LobbyClient* inClient, bool inBlocked, unsigned int inRoomSpec);
 void LobbySetClientIgnored(LobbyClient* inClient, bool inIgnored, unsigned int inRoomSpec);
-void LobbyKickClient(LobbyClient* inClient, bool inIsBan);
 int LobbyGetGameScreenType();
 class Window;
 void LobbyDoErrorDialog(const GUIString& inTitle, WONStatus inStatus);
@@ -49,12 +45,9 @@ bool LobbyIsCDKeyValid(); // 0x75b560 (a flag of the lobby's private state)
 bool LobbyIsTOUNewer(long,long); // 0x75b670 (signed compare of the terms-of-use timestamps)
 void LobbyShowLanScreen();
 Window* LobbyGetRootWindow();
-void LobbyEnterInternetScreen(bool inJoinDefaultRoom);
 LobbyClient* LobbyGetNetMyClient();
 IPAddr LobbyGetMyAddress(int inRoomSpec);
 void LobbyHandleStagingMessage(const ByteBuffer* inData, LobbyClient* inClient);
-void LobbyClientLeftGame(LobbyClient* inClient);
-void LobbyClientKicked(LobbyClient* inClient, bool inIsBan);
 void LobbyShowLobbyTab();
 bool LobbyOnInternetScreen();
 bool LobbyIsSuspended(); // the private state's byte at 0x54; false without a lobby

@@ -122,19 +122,11 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::Parser: return (intptr_t)LobbyGetChatCommandParser();
     case O::Lobby:
         switch (a) {
-        case 2: LobbyGameDisconnected(b != 0); return 0;
-        case 3: return LobbyLeaveGame(b != 0);
         case 4: LobbyShowLobbyTab(); return 0;
-        case 5: LobbyHostGame(); return 0;
-        case 7: LobbyLogout(false); return 0;
         case 8: LobbyShowInternetScreen(); return 0;
         }
         return 0;
     case O::HandleStaging: LobbyHandleStagingMessage(RO(a)->GetData().get(), C(b)); return 0;
-    case O::ClientLeftGame: LobbyClientLeftGame(C(a)); return 0;
-    case O::ClientKicked: LobbyClientKicked(C(a), b != 0); return 0;
-    case O::KickClient: LobbyKickClient(C(a), b != 0); return 0;
-    case O::JoinGame: LobbyJoinGame(GM(a)); return 0;
     case O::SetBlocked: LobbySetClientBlocked(C(a), b != 0, 4); return 0;
     case O::SetIgnored: LobbySetClientIgnored(C(a), b != 0, 4); return 0;
     case O::SetLastRoom: LobbySetLastRoom(S(a)->GetName(), G(b)->GetName()); return 0;
@@ -341,7 +333,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::AuthSetUserNameOf: A(a)->SetUserName(LobbyEvtStr<std::wstring>(E(b), EF::UserName)); return 0;
     case O::AuthSetPasswordOf: A(a)->SetPassword(LobbyEvtStr<std::wstring>(E(b), EF::Password)); return 0;
     case O::CDKeyValid: return LobbyIsCDKeyValid();
-    case O::EnterInternet: LobbyEnterInternetScreen(a != 0); return 0;
     default: return 0;
     }
 }
@@ -351,10 +342,6 @@ void* AccountLogicMake(RustLogic* inSelf) { return ee_won_logic_new(EeWonLogicKi
 }
 
 // ---- PingLogic.cpp: game pings over the lobby UDP manager (logics.rs: the queue, ids, retries, bytes); its host
-
-namespace WONAPI {
-void LobbyNotifyPingChange(LobbyGame*); // update game UI/status
-}
 
 // One ping of a game host, retried by PingLogic: the original's PingGameOp (0x98 bytes) is a UDPManagerSendRecvOp
 // with a Rust body since R6 WON lobby and network round 36 (logics.rs EeWonPingOp: the game, the request id, the
@@ -399,7 +386,6 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
     case O::ReadSummary: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { return GM(a)->ReadSummary(r) ? 1 : 0; });
     case O::ReadDetails: return WithReader(b, [a](ReadBuffer& r) -> intptr_t { GM(a)->ReadDetails(r); return 0; });
     case O::BroadcastGameChanged: LobbyBroadcastEvent(GameChangedEvent(GM(a), 2), true); return 0;
-    case O::NotifyPing: LobbyNotifyPingChange(GM(a)); return 0;
     case O::NewPingOp: return HeldOp(new UDPManagerSendRecvOp(ee_won_pingop_body(a, PingLogicHost, (unsigned short)b, (unsigned char)c), GM(a)->GetAddress(), reinterpret_cast<UDPManager*>(d)));
     default: return 0;
     }

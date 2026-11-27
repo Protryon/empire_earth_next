@@ -1165,7 +1165,6 @@ LobbyGame* GetMyLobbyGame();
 void LobbySendToCaptain(const ByteBuffer* inMessage);
 void LobbyBroadcastToGame(const ByteBuffer* inMessage);
 void LobbySendToClient(LobbyClient* inClient, const ByteBuffer* inMessage);
-void LobbyResetReadyFlags();
 
 // a rectangle
 
@@ -1479,10 +1478,7 @@ inline void LobbyGetNetAddresses(std::list<LobbyNetAddress>& outAddresses, bool 
 
 // 0x361390: the local player (NULL when none)
 LobbyPlayer* GetMyLobbyPlayer();
-void LobbySetGameInProgress(bool inFlag);   // 0x3612b0, SDK SetGameInProgress(bool)
 bool LobbyLeaveGame(bool inFlag);
-bool LobbyIAmCaptain();
-void LobbyNotifyStagingChange();
 
 class WindowEventBase : public RefCount {
 public:
@@ -1562,7 +1558,6 @@ LobbyClient* GetMyLobbyClient();
 void LobbyBroadcastLobbyEvent(int inType, bool inFlag);
 // 0x359100 (cdecl): delivers inEvent to the lobby's components
 void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
-void LobbyKickClient(LobbyClient* inClient, bool inFlag);
 
 // 0x361250: default GUI manager (global 0x566270, assigned by WindowManager constructor).
 
