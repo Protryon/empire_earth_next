@@ -26,15 +26,24 @@ struct Host;
 /// # Safety
 /// p1 is the live object the statement names.
 unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::gamecpp::records::{uc_fields, un_rts};
+    use crate::gamecpp::records::{pl_rts, uc_fields, un_rts};
     use crate::screens::editor_seunx::*;
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
+    use ee_sim::world::view::{ClassView, UnitView, WorldRead};
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
         let node = || {
             let data = *((p[1] + ee_sim::world::layout::layout().node_data as usize) as *const usize);
             &*(data as *const ee_sim::tech::nodes::EeTechNodeDataFields)
         };
+        const GATE: core::ffi::c_ulong = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as core::ffi::c_ulong;
+        // `gUnitClassTable[k]` (None for an empty slot)
+        let table = |k: i32| {
+            let t = WorldRead::begin();
+            ClassView::by_index(&t, k as usize).map(|c| c.handle())
+        };
+        // the unit u's `mUnitClass`
+        let class_of = |u: usize| crate::gamecpp::records::un(u).mUnitClass as usize;
         // the tab p1's placement records (its members' addresses, the C++'s out slot)
         let placement = |which: u32| {
             let mut out: usize = 0;
@@ -45,6 +54,31 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
         let gate = || &mut *(placement(EE_SCREENS_SEUNX_GATE_FIELDS) as *mut EeScreensBuildGateFields);
         let wall = || &mut *(placement(EE_SCREENS_SEUNX_WALL_FIELDS) as *mut EeScreensBuildWallFields);
         Some(match op {
+            // the unit class table, a class's and a unit's class's gate category and technology, a player's id
+            EE_SCREENS_SEUNX_CLASS_EXISTS => table(i[0]).is_some() as i32,
+            EE_SCREENS_SEUNX_CLASS_TECH => table(i[0]).map_or(0, |c| (*uc_fields(c as usize)).mTechnology as i32),
+            EE_SCREENS_SEUNX_CLASS => {
+                *(p[0] as *mut usize) = table(i[0]).unwrap_or(0) as usize;
+                0
+            }
+            EE_SCREENS_SEUNX_PLAYER_ID => (*pl_rts(p[1])).mPlayerID as i32,
+            EE_SCREENS_SEUNX_CLASS_IS_GATE => ((*uc_fields(p[1])).mCategory == GATE) as i32,
+            EE_SCREENS_SEUNX_UNIT_IS_GATE => ((*uc_fields(class_of(p[1]))).mCategory == GATE) as i32,
+            // the gate placement from the unit p2: its class's technology, its class, its player's id
+            EE_SCREENS_SEUNX_GATE_TECH_OF_UNIT => {
+                gate().technology = (*uc_fields(class_of(p[2]))).mTechnology as i32;
+                0
+            }
+            EE_SCREENS_SEUNX_GATE_CLASS_OF_UNIT => {
+                gate().unit_class = class_of(p[2]) as *mut c_void;
+                0
+            }
+            EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT => {
+                let t = WorldRead::begin();
+                let id = UnitView::of(&t, p[2] as u64).and_then(|u| u.player()).map_or(0, |pl| pl.id() as i32);
+                crate::screens::placement_ffi::ee_screens_gate_initialize(gate(), id);
+                0
+            }
             // the placement action p1's Rust action (its record's `mAction`) into the out slot p0
             EE_SCREENS_SEUNX_SEW_ACTION => {
                 *(p[0] as *mut usize) = (*crate::screens::editor_seax::ga_fields(p[1])).mAction as usize;

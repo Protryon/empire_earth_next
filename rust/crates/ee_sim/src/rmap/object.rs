@@ -68,8 +68,6 @@ pub enum EeRmapCpp {
     MeshVertexNormal,
     MeshSetIsWater,
     MeshShorelines,
-    // ---- a tile (p: an EEMapTile*)
-    TileSetHeight,
     // ---- the game's players and options (p: the context)
     PlayerCount,
     /// `(*mGamePlayers)[a0]`
@@ -497,7 +495,10 @@ impl GameHost for PassHost<'_> {
     }
     fn set_tile_height(&mut self, x: u32, y: u32, height: f32) {
         let tile = views::tile(self.world.map, x as i64, y as i64);
-        hf(O::TileSetHeight, tile, &[], &[height]);
+        if tile != 0 {
+            // SAFETY: the map's live tile's `mHeight` (the world layout's offset, as TileView reads it)
+            unsafe { *((tile + crate::world::layout::layout().tile_height as usize) as *mut f32) = height };
+        }
     }
     fn unit_class_count(&mut self) -> u32 {
         views::class_count()
