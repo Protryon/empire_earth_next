@@ -877,6 +877,18 @@ impl EeWonEeGlue {
             match op {
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
+                // the staging logic's (LobbySetGameInProgress, LobbyLeaveGame, LobbyIAmCaptain; R6 WON lobby/net 41)
+                Op::SetGameInProgress | Op::LeaveGame | Op::IAmCaptain => {
+                    use crate::stagingobj::EeWonStagingCall as SC;
+                    let (call, x) = match op {
+                        Op::SetGameInProgress => (SC::SetGameInProgress, (a as i32 != 0) as isize),
+                        Op::LeaveGame => (SC::LeaveGame, (a != 0) as isize),
+                        _ => (SC::IAmCaptain, 0),
+                    };
+                    if let Some(r) = crate::lobbyprv::staging_call(call, 0, 0, x) {
+                        return if op == Op::IAmCaptain { (r != 0) as isize } else { 0 };
+                    }
+                }
                 Op::ConfigPort => {
                     return crate::lobbyconf::num_of(a, crate::lobbyconf::EeWonLobbyConfNum::FileTransferPort)
                 }

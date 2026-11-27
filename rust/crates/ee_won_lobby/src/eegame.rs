@@ -458,10 +458,19 @@ impl EeWonEeGame {
                 return r;
             }
             // the network entry points (R6 WON lobby and network round 41)
+            use crate::lobbyprv::staging_call;
             use crate::netdisp::{game_call, EeWonNetDispCall as NC};
+            use crate::stagingobj::EeWonStagingCall as SC;
             let r = match op {
                 Op::MyPlayer => game_call(NC::MyPlayer, 0, 0),
                 Op::AdvertiseGame => game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+                // `LobbyGetCurrentServer()` (LobbyServiceSupport.cpp's until R6 WON lobby and network round 41)
+                Op::CurrentServer => crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0),
+                // the staging logic's (LobbyIAmCaptain, LobbyNotifyStagingChange, LobbyResetReadyFlags, LobbyKickClient)
+                Op::IAmCaptain => staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+                Op::NotifyStagingChange => staging_call(SC::NotifyStagingChange, 0, 0, 0).map(|_| 0),
+                Op::ResetReadyFlags => staging_call(SC::ResetReadyFlags, 0, 0, 0).map(|_| 0),
+                Op::KickClient => staging_call(SC::KickClient, 0, a, 0).map(|_| 0),
                 _ => None,
             };
             if let Some(r) = r {

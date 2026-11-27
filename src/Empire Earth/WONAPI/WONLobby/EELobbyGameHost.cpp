@@ -55,7 +55,6 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
     case Op::GameProgress:
         reinterpret_cast<LobbyGame*>(a)->EE(EeWonEeGameCall::UpdateTransferProgress, (int)b, (int)c);
         return 0;
-    case Op::BytesRead: return (intptr_t) RecvChunkOf(anOp)->GetBytesRead();
     case Op::Bind: return aSocket->Fn2B0D90((unsigned short)b, 0);
     case Op::HostValid: return aTransfer->mHost.IsValid() ? 1 : 0;
     case Op::Open: return (intptr_t)PlatFOpen(reinterpret_cast<const char*>(a), "rb");
@@ -67,8 +66,6 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
     case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
     case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
     case Op::SetCloseCompletion: aSocket->SetCloseCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
-    case Op::QueueCloseOp: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Close), -1); return 0;
-    case Op::NewRecvBytes: return (intptr_t) static_cast<AsyncOp*>(new SocketOp(EeWonCoreSocketOp::RecvBytes));
     case Op::OpSetCompletion: anOp->SetCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
     case Op::OpSetFilePath: static_cast<SocketOp*>(anOp)->SetFilePath(std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
     case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(new EELobbyTransferCompletion(aTransfer, EeWonEeXferCall::OnProgress), 10000); return 0;
@@ -151,18 +148,13 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::SendToCaptain: LobbySendToCaptain(aWrite->ToByteBuffer(true).get()); return 0;
     case Op::SendToClient: LobbySendToClient(reinterpret_cast<LobbyClient*>(b), aWrite->ToByteBuffer(true).get()); return 0;
     case Op::FreeBuffer: delete aWrite; return 0;
-    case Op::CurrentServer: return (intptr_t)LobbyGetCurrentServer();
     case Op::PlayerSlot: return aPlayer->MGet(LobbyMF::PlayerSlot);
     case Op::PlayerTeam: return aPlayer->M(LobbyMC::PlayerTeam);
     case Op::PlayerDetach: aPlayer->MSet(LobbyMF::PlayerSlotGame, 0); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
-    case Op::NotifyStagingChange: LobbyNotifyStagingChange(); return 0;
-    case Op::ResetReadyFlags: LobbyResetReadyFlags(); return 0;
     case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
     case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;
     case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
-    case Op::KickClient: LobbyKickClient(aClient, false); return 0;
     case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
     case Op::HostGame: return EELobbyHostGame() ? 1 : 0;
     case Op::CancelConnectDialog: EELobbyCancelConnectDialog(); return 0;

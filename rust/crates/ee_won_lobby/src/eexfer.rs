@@ -171,6 +171,8 @@ fn host_call(host: EeWonEeXferHostFn, obj: *mut c_void, op: EeWonEeXferOp, a: is
 
 /// The transfer's ops answered in the game (R6 WON lobby and network round 41; `None`: the host's).
 fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, obj: *mut c_void) -> Option<isize> {
+    use ee_won_net::cppcore::EeWonCoreSocketOp as Kind;
+    use std::ptr::null_mut;
     match op {
         // `((QueueSocket*)a)->QueueOp(new SendFileOp(path b, c bytes), -1)`: the send op a socket op of the body's
         // class (its file reads the transfer's host's)
@@ -185,6 +187,16 @@ fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, o
             let o = ee_won_net::cppnet::new_body_socket_op(Box::new(send));
             ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
             Some(0)
+        }
+        // a progress chunk's bytes read; `aSocket->QueueOp(new SocketOp(Close), -1)`; `new SocketOp(RecvBytes)`
+        Op::BytesRead => Some(ee_won_net::cppnet::chunk_bytes_read(a as *mut c_void) as isize),
+        Op::QueueCloseOp => {
+            let o = ee_won_net::cppnet::new_socket_op(Kind::Close, null_mut(), null_mut(), None, 0);
+            ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
+            Some(0)
+        }
+        Op::NewRecvBytes => {
+            Some(ee_won_net::cppnet::new_socket_op(Kind::RecvBytes, null_mut(), null_mut(), None, 0) as isize)
         }
         _ => None,
     }

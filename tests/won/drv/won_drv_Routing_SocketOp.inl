@@ -10,3 +10,5 @@ void SetWaitForEvent(int i,bool inFlag) { ee_won_socketop_set_wait_for_event(thi
 ByteBufferPtr GetMsg() const
 { return static_cast<const ByteBuffer*>(static_cast<RefCount*>(ee_won_socketop_message(this->mSockOp))); }
 IPAddr GetAddr() const { return IPAddr::FromValue(ee_won_socketop_address(this->mSockOp)); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (the game's transfer reads it in Rust)
+unsigned long GetBytesRead() const { return ee_won_socketop_bytes_read(this->mSockOp); }

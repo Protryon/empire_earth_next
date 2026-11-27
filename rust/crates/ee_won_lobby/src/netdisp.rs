@@ -220,6 +220,16 @@ impl Disp<'_> {
     }
 }
 
+/// The ops answered in the game: `LobbyIAmCaptain()` over the game's staging logic (R6 WON lobby and network round
+/// 41; `None`: the host's).
+fn game_op(o: Op) -> Option<isize> {
+    use crate::stagingobj::EeWonStagingCall as SC;
+    match o {
+        Op::IAmCaptain => crate::lobbyprv::staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+        _ => None,
+    }
+}
+
 /// One of the network entry points over the host `host`.
 ///
 /// # Safety
@@ -231,10 +241,14 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
     a: isize,
     b: isize,
 ) -> isize {
-    let op = |o: Op, a: isize, b: isize, c: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(o, a, b, c) },
-        None => 0,
+    let op = |o: Op, a: isize, b: isize, c: isize| {
+        let game = game_op(o);
+        match (game, host) {
+            (Some(r), _) => r,
+            // SAFETY: the contract
+            (None, Some(f)) => unsafe { f(o, a, b, c) },
+            (None, None) => 0,
+        }
     };
     Disp { op: &op }.call(call, a, b)
 }

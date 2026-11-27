@@ -496,11 +496,40 @@ pub(crate) fn route_op(
     a: isize,
     b: isize,
     c: isize,
+    d: isize,
 ) -> Option<isize> {
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyprv::{dlg_call, logic_call, staging_call, Logic};
+    use crate::logics::EeWonLogicCall as LC;
+    use crate::resource::string_slot as res;
     use crate::routelogic::EeWonRouteLogicOp as R;
+    use crate::stagingobj::EeWonStagingCall as SC;
     use EeWonLogicShellDone as D;
     shell_cpp()?;
     let p = a as *mut c_void;
+    // the lobby's dialog and ping logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network round
+    // 41; the texts resource rows)
+    match op {
+        R::RunWithStatus => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
+        R::UserCanceledLast => return dlg_call(DC::Field, 0, 0, 0).map(|r| (r != 0) as isize),
+        R::MessageBox => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
+        R::YesNo => return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize),
+        // `LobbyKillPings(NULL)`, `LobbyGetNumPingsToDo()`, `LobbyPingGame(a, false)`
+        R::Lobby if a == 1 => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
+        R::Lobby if a == 6 => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
+        R::PingGame => return logic_call(Logic::Ping, LC::PingGame, a, 0, 0).map(|_| 0),
+        // the staging logic's: `LobbyGameDisconnected(b)`, `LobbyLeaveGame(b)`, `LobbyHostGame()`, `LobbyLogout(false)`,
+        // a client's leave, kick (ours or the server's) and a game's join
+        R::Lobby if a == 2 => return staging_call(SC::HandleDisconnect, 0, 0, (b != 0) as isize).map(|_| 0),
+        R::Lobby if a == 3 => return staging_call(SC::LeaveGame, 0, 0, (b != 0) as isize).map(|r| (r != 0) as isize),
+        R::Lobby if a == 5 => return staging_call(SC::HostGame, 0, 0, 0).map(|_| 0),
+        R::Lobby if a == 7 => return staging_call(SC::Logout, 0, 0, 0).map(|_| 0),
+        R::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a, 0).map(|_| 0),
+        R::ClientKicked => return staging_call(SC::HandleKicked, 0, a, (b != 0) as isize).map(|_| 0),
+        R::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
+        R::JoinGame => return staging_call(SC::JoinGame, a, 0, 0).map(|_| 0),
+        _ => {}
+    }
     match op {
         // `L->RunOp(AO(a), NULL, 0)`
         R::RunOp => run_op(logic, a, None, false, 0),
@@ -535,10 +564,34 @@ pub(crate) fn logic_op(
     a: isize,
     b: isize,
     c: isize,
+    d: isize,
 ) -> Option<isize> {
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyprv::dlg_call;
     use crate::logics::EeWonLogicOp as O;
+    use crate::resource::string_slot as res;
     use EeWonLogicShellDone as D;
     shell_cpp()?;
+    // AccountLogic's boxes and status waits over the lobby's dialog logic, the screen and ping notes over the routing
+    // and staging logics (LobbyServiceSupport.cpp's forwards until
+    // R6 WON lobby and network round 41; the texts resource rows)
+    match op {
+        O::YesNoRes => {
+            return dlg_call(DC::ShowOkCancel, res(a as usize), res(b as usize), 1).map(|r| r as i32 as isize)
+        }
+        O::MessageBoxRes => return dlg_call(DC::ShowError, res(a as usize), res(b as usize), 0).map(|_| 0),
+        O::RunWithStatusRes => return crate::lobbyprv::run_with_status(a, b, c, d & 0xff, (d >> 8) as u32 as isize),
+        // `LobbyEnterInternetScreen(a != 0)` (AccountLogic's), `LobbyNotifyPingChange(a)` (PingLogic's)
+        O::EnterInternet => {
+            use crate::routelogic::EeWonRouteLogicCall as RC;
+            return crate::lobbyprv::route_call(RC::EnterInternet, (a != 0) as isize, 0).map(|_| 0);
+        }
+        O::NotifyPing => {
+            use crate::stagingobj::EeWonStagingCall as SC;
+            return crate::lobbyprv::staging_call(SC::NotifyPingChange, a, 0, 0).map(|_| 0);
+        }
+        _ => {}
+    }
     let p = a as *mut c_void;
     // the logic's bytes at `ptr`, `len` long (none for a null pointer)
     let text = |ptr: isize, len: isize| -> &[u8] {

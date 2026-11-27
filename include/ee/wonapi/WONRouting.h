@@ -215,7 +215,6 @@ public:
     { return static_cast<const ByteBuffer*>(static_cast<RefCount*>(ee_won_socketop_received(this->mSockOp))); }
     AsyncSocket* GetAcceptedSocket()
     { return static_cast<AsyncSocket*>(static_cast<RefCount*>(ee_won_socketop_accepted(this->mSockOp))); }
-    unsigned long GetBytesRead() const { return ee_won_socketop_bytes_read(this->mSockOp); }
     void SetProgressCompletion(CompletionBase<SmartPtr<AsyncOp> >* completion, long interval)
     { ee_won_socketop_set_progress(this->mSockOp, static_cast<void*>(completion), static_cast<int32_t>(interval)); }
     void SetFilePath(const std::string& theFilePath) // a receive's target file
@@ -223,11 +222,6 @@ public:
 private:
     EeWonSocketOp* mSockOp;
 };
-
-// what a receive's progress completion gets (the original's RecvChunkOp, 0x48 bytes: an AsyncOp with the receiving
-// op at +0x44, its RunHook 2b5370 Finish(0)) is a plain AsyncOp whose subject is the receiving op since R6 WON lobby
-// and network round 36 (ee_won opobj.rs, cppcore.rs n_progress); NULL for an op that is no progress chunk
-inline SocketOp* RecvChunkOf(AsyncOp* inOp) { return static_cast<SocketOp*>(static_cast<AsyncOp*>(inOp->GetSubject())); }
 
 
 // the completion interface (vtable 0x43e4a0: ??_G, pure Complete)

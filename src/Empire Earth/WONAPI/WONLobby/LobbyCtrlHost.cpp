@@ -17,7 +17,6 @@
 #include "rust/won_lobby/rows.h"
 
 namespace WONAPI {
-bool LobbyIAmReady();
 
 // ---- the shell
 
@@ -146,9 +145,7 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameCanReady: return aGame->CanReady() ? 1 : 0;
     case Op::GameMatchesSpec: return aGame->MatchesRoomSpec((int)b) ? 1 : 0;
-    case Op::IAmReady: return LobbyIAmReady() ? 1 : 0;
     case Op::ClientsAt: return (intptr_t)reinterpret_cast<LobbyClientList*>(a)->ClientAt((size_t)b);
-    case Op::KickClient: LobbyKickClient(aClient, b != 0); return 0;
     case Op::DeliverClientAction:
         aCtl->DeliverEvent(ClientActionEvent((int)a, (int)b, reinterpret_cast<LobbyClient*>(c)), false);
         return 0;
@@ -185,7 +182,6 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
     case Op::GameRust: return (intptr_t) aGame->mEE;
     case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
     case Op::EventParam: return LobbyEvtGet(anEvent, LobbyEvtField::Value);
     // EELobbyPlayerOptionsCtrl
     case Op::ComboSetName: aCombo->SetText(EELobbyStr(b)); return 0;

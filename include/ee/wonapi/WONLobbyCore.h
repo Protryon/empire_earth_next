@@ -5,7 +5,6 @@
 namespace WONAPI {
 class Component;
 int LobbyDoDialog(Component* inDialog);
-int LobbyDoYesNoDialog(const GUIString& inTitle, const GUIString& inText, bool inPlaySound); // 0x758ef0 (callers pass true)
 void LobbyExit(int inScreen);
 void LobbyShowCreateAccount();
 void LobbyShowLostPassword();
@@ -23,9 +22,6 @@ class LobbyClient;
 Container* GetLobbyRoot();
 void LobbyOpenPopup(Component* inPopup, int inFlags, int inX, int inY);
 void LobbyPlaySound(Sound* inSound);
-void LobbyPingGame(LobbyGame* inGame, bool inForce);
-void LobbyQueryGameDetails(LobbyGame* inGame);
-void LobbyKillPings(int inUnused);
 void LobbyShowLoginScreen();
 ChatCommandParser* LobbyGetChatCommandParser();
 UDPManager* LobbyGetUDPManager();
@@ -36,32 +32,22 @@ GUIString GetWONStatusString(WONStatus inStatus);
 IPAddr LobbyGetPublicAddress();
 bool LobbyOnLoginScreen();
 bool LobbyOnLanScreen();
-void LobbyRunOpWithStatus(AsyncOp* inOp, const GUIString& inTitle, const GUIString& inStatus, int inStatusMode, unsigned long inTimeout);
-int LobbyGetNumPingsToDo();
-void LobbyJoinGame(LobbyGame* inGame);
-void LobbyHostGame();
 class ComponentEvent;
 void LobbySendEventTo(ComponentEvent* inEvent, Component* inTarget);
 ChatCommandParser* LobbyGetRoomChatParser(int inRoomSpec);
-void LobbyGameDisconnected(bool inShowError);
 void LobbySetClientBlocked(LobbyClient* inClient, bool inBlocked, unsigned int inRoomSpec);
 void LobbySetClientIgnored(LobbyClient* inClient, bool inIgnored, unsigned int inRoomSpec);
-void LobbyKickClient(LobbyClient* inClient, bool inIsBan);
 int LobbyGetGameScreenType();
 class Window;
 void LobbyDoErrorDialog(const GUIString& inTitle, WONStatus inStatus);
 void LobbyDispatchEvent(ComponentEvent* inEvent);
 bool LobbyIsCDKeyValid(); // 0x75b560 (a flag of the lobby's private state)
 bool LobbyIsTOUNewer(long,long); // 0x75b670 (signed compare of the terms-of-use timestamps)
-void LobbyKillFirewallTest();
 void LobbyShowLanScreen();
 Window* LobbyGetRootWindow();
-void LobbyEnterInternetScreen(bool inJoinDefaultRoom);
 LobbyClient* LobbyGetNetMyClient();
 IPAddr LobbyGetMyAddress(int inRoomSpec);
 void LobbyHandleStagingMessage(const ByteBuffer* inData, LobbyClient* inClient);
-void LobbyClientLeftGame(LobbyClient* inClient);
-void LobbyClientKicked(LobbyClient* inClient, bool inIsBan);
 void LobbyShowLobbyTab();
 bool LobbyOnInternetScreen();
 bool LobbyIsSuspended(); // the private state's byte at 0x54; false without a lobby
@@ -78,13 +64,10 @@ void LobbyBindUDPPort(); // sets up the UDP port from the config
 void LobbySetLobbyPort(unsigned short inPort); // 0x761420 (stores the private state's 0xb8; nothing without a lobby)
 void LobbyShowInternetScreen();
 void LobbyRemoveEventHooks(); // 0x759040 (removes the lobby's event and timer hooks)
-bool LobbyUserCanceledLastStatusOp(); // 0x758f50 (the dialog logic's active-state byte)
 bool LobbyLogout(bool);   // 0x761330 (forwards to StagingLogic's Logout)
 
 class LobbyServerList;
-class LobbyGroup;
 LobbyServerList* LobbyGetServerList(); // 0x75b6b0: the routing logic's mServerList (0x54)
-LobbyGroup* LobbyGetChatGroup(); // 0x75b6d0: the routing logic's mChatGroup (0x6c)
 void LobbySetPublicAddress(const IPAddr& inAddress);
 }
 #endif
