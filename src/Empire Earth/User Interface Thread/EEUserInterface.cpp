@@ -331,10 +331,6 @@ extern "C" void ee_screenscpp_ambient_pause() { gAmbientSoundManager.Pause(); }
 extern "C" void ee_screenscpp_chat_log_clear() { ee_screens_chat_log_clear(); }
 extern "C" void ee_screenscpp_civ_builder_button_blinking(bool inBlinking)
 { EESetCivBuilderButtonBlinking(inBlinking); }
-extern "C" void ee_screenscpp_player_civilization_chosen()
-{ gWorld.mPlayers[gWorld.mCurrentPlayer]->mCivilizationChosen = true; }
-extern "C" void ee_screenscpp_player_civilization_locked()
-{ gWorld.mPlayers[gWorld.mCurrentPlayer]->mCivilizationLocked = true; }
 extern "C" void ee_screenscpp_event_process(uintptr_t inEvent, uintptr_t inEntity)
 { reinterpret_cast<UIEvent*>(inEvent)->ProcessEvent(NULL, reinterpret_cast<UIEntity*>(inEntity)); }
 extern "C" void ee_screenscpp_quick_save_set_load(uintptr_t inAction)
