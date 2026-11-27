@@ -20,8 +20,10 @@ impl BoxHost for Host {
     }
     fn view(&mut self, fill: bool) -> EeScreensHudUnit {
         // the host's live call record: its unit, and its box's third and fourth bars (uit_direct.rs)
-        let (unit, two_bars) =
-            (crate::screens::uit_direct::status_box_unit(self.0), crate::screens::uit_direct::status_box_two_bars(self.0));
+        let (unit, two_bars) = (
+            crate::screens::uit_direct::status_box_unit(self.0),
+            crate::screens::uit_direct::status_box_two_bars(self.0),
+        );
         crate::screens::hud_views::status_box_view(unit, two_bars, fill)
     }
 }

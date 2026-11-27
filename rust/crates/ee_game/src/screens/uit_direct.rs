@@ -814,9 +814,7 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]`'s saved numbers (NULL for none).
 fn current_player_saved() -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
     let t = token();
-    WorldView::global(&t)
-        .and_then(|w| w.current_player())
-        .map_or(core::ptr::null_mut(), |p| p.saved().ptr() as *mut _)
+    WorldView::global(&t).and_then(|w| w.current_player()).map_or(core::ptr::null_mut(), |p| p.saved().ptr() as *mut _)
 }
 pub(crate) fn player_civilization_chosen() {
     let s = current_player_saved();
