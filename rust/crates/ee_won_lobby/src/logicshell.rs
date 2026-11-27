@@ -619,6 +619,12 @@ pub(crate) fn logic_op(
             net::context_clear(p);
             0
         }
+        // `mHTTPSession`'s requests killed; the firewall test socket's `Listen(1000)`
+        O::KillHttp => {
+            net::http_session_kill_all(slot(logic, INIT_SESSION));
+            0
+        }
+        O::FirewallListen => net::socket_listen(slot(logic, INIT_FIREWALL_SOCKET), 1000) as isize,
         O::ServerNotifyFailed => {
             net::context_notify_failed(p, b as *mut c_void);
             0
@@ -674,6 +680,24 @@ pub(crate) fn dlg_op(logic: *mut c_void, op: crate::dlglogic::EeWonDlgLogicOp, a
             run_op(logic, a, Some((EeWonLogicShellDone::DlgStatusOp, 0)), false, b as u32);
             Some(0)
         }
+        // the status op's: `ForceFinish(WS_Killed)`, `Release()`, `AddRef()`, `Kill(true)`, `GetStatus()`
+        crate::dlglogic::EeWonDlgLogicOp::OpForceFinishKilled => {
+            net::op_force_finish(a as *mut c_void, ee_won_net::status::WS_KILLED as i32);
+            Some(0)
+        }
+        crate::dlglogic::EeWonDlgLogicOp::ReleaseOp => {
+            net::ref_release(a as *mut c_void);
+            Some(0)
+        }
+        crate::dlglogic::EeWonDlgLogicOp::AddRefOp => {
+            net::ref_add(a as *mut c_void);
+            Some(0)
+        }
+        crate::dlglogic::EeWonDlgLogicOp::OpKill => {
+            net::op_kill(a as *mut c_void, true);
+            Some(0)
+        }
+        crate::dlglogic::EeWonDlgLogicOp::OpGetStatus => Some(net::op_status(a as *mut c_void) as isize),
         _ => None,
     }
 }
@@ -695,6 +719,8 @@ pub(crate) fn lobby_op(
             out(L::LanDirectHostTake, std::ptr::null_mut(), &mut host as *mut Vec<u8> as *mut c_void, 0, 0);
             Some(net::new_dns_test(&host) as isize)
         }
+        // `((AsyncOp*)a)->IsKilled()`
+        L::OpIsKilled => Some(net::op_killed(a) as isize),
         // `*(IPAddr*)a = ((RustServerOp*)b)->AddrOf(EE_WON_DNSTEST_ADDR)`
         L::DnsOpAddrAssign => {
             let v = net::hostop_addr(b, ee_won_net::dnstest::EE_WON_DNSTEST_ADDR);

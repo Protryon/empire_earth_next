@@ -604,7 +604,6 @@ inline void AuthContext::Init()
 inline HTTPSession* HttpSessionNew() { return new WonRustRef(EeWonCoreObject::HttpSession); }
 inline EeWonHttpSession* HttpSessionOf(HTTPSession* inSession)
 { return static_cast<EeWonHttpSession*>(inSession->Get(EeWonCoreObject::HttpSession)); }
-inline void HttpSessionKillAll(HTTPSession* inSession) { ee_won_http_session_kill_all(HttpSessionOf(inSession)); }
 
 // The WON SDK's other classes have no C++ left (ee_won_net): AuthSession (hostauth.rs), the directory parsers and ops
 // (dir.rs, dirlist.rs, reqdir.rs), PeerAuthOp and PeerAuthServerOp (peerop.rs), HTTPCache (httpcache.rs), HTTPGetOp

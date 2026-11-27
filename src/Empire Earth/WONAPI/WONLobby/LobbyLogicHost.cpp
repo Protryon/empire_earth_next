@@ -455,7 +455,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     typedef EeWonDlgLogicOp Op;
     Component* aComp = reinterpret_cast<Component*>(a);
     Window* aWindow = reinterpret_cast<Window*>(a);
-    AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
     switch (inOp) {
     case Op::FindOkCancel: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), false);
     case Op::FindStatus: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), true);
@@ -463,11 +462,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     case Op::AddRefComponent: aComp->AddRef(); return 0;
     case Op::ReleaseWindow: aWindow->Release(); return 0;
     case Op::AddRefWindow: aWindow->AddRef(); return 0;
-    case Op::ReleaseOp: anOp->Release(); return 0;
-    case Op::AddRefOp: anOp->AddRef(); return 0;
-    case Op::OpKill: anOp->Kill(true); return 0;
-    case Op::OpForceFinishKilled: anOp->ForceFinish(WS_Killed); return 0;
-    case Op::OpGetStatus: return (intptr_t)anOp->GetStatus();
     case Op::EndDialog: GetLobbyWindow()->EndDialog(-1, NULL, aComp); return 0;
     case Op::LobbyRoot: return (intptr_t)static_cast<Component*>(GetLobbyRoot());
     case Op::RootWindow: return (intptr_t)LobbyGetRootWindow();
@@ -659,7 +653,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::YesNo: return LobbyDoYesNoDialog(aTitle, aDetails, true);
     // RunWaitOp is lobbyops.rs's over these and LanTimerAlloc (R6 WON round 36)
     case EeWonLobbyOp::RunOpWithStatusMode: LobbyRunOpWithStatus(static_cast<AsyncOp*>(static_cast<RefCount*>(inA)), aTitle, aDetails, (int)inD, 500); return 0;
-    case EeWonLobbyOp::OpIsKilled: return static_cast<AsyncOp*>(static_cast<RefCount*>(inA))->IsKilled();
     case EeWonLobbyOp::PlaySound: LobbyPlaySound(gLobbyResources[inC].mSound.get()); return 0; // a resource row
     case EeWonLobbyOp::FirewallTestDone: return LobbyIsFirewallTestDone();
     case EeWonLobbyOp::BehindFirewall: return LobbyIsBehindFirewall();

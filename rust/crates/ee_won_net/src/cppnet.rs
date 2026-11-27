@@ -42,6 +42,12 @@ pub fn op_kill(o: *mut c_void, finish: bool) {
         op.kill(finish)
     }
 }
+/// `op->ForceFinish(status)`: finished even when finished, unless its completion is pending.
+pub fn op_force_finish(o: *mut c_void, status: i32) {
+    if let Some(op) = cppcore::op(o) {
+        op.force_finish(status as _)
+    }
+}
 /// `op->Finish(status)`.
 pub fn op_finish(o: *mut c_void, status: i32) {
     if let Some(op) = cppcore::op(o) {
@@ -304,6 +310,14 @@ pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
     if !s.is_null() {
         // SAFETY: the session's live Rust object; the caller's op
         unsafe { crate::httpengine::ee_won_http_session_add_op(s.cast(), op) };
+    }
+}
+/// `HttpSessionKillAll(session)`: every connection's requests killed.
+pub fn http_session_kill_all(session: *mut c_void) {
+    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);
+    if !s.is_null() {
+        // SAFETY: the session's live Rust object
+        unsafe { crate::httpengine::ee_won_http_session_kill_all(s.cast()) };
     }
 }
 /// `((ServerContext*)context)->Clear()`: the list emptied, its one-time shuffle re-enabled.
