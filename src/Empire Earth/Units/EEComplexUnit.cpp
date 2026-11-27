@@ -817,3 +817,40 @@ bool EEGetRandomPointAhead(EEComplexUnit* inUnit, GE2DPoint* outPoint) { return 
 
 // Returns the unit type of the player's farms: 0x33a once the robotic farm upgrade is researched, else 0x2a
 long EEGetFarmType(EEPlayer* inPlayer) { return inPlayer->mTechnologies->Get(kTechRoboticFarmUpgrade)->mIsResearched ? 0x33a : 0x2a; }
+
+// out of line from ee/EEUnitVectorItem.h (its Rust function headers stay out of it)
+size_t EEGoalDeque::size() const { return ee_units_gq_len(this->mQueue); }
+EEUnitGoal* EEGoalDeque::operator[](size_t inIndex) const { return Goal(ee_units_gq_get(this->mQueue, inIndex)); }
+void EEGoalDeque::push_back(EEUnitGoal* inGoal) { ee_units_gq_edit(this->mQueue, 0, 0, 0, H(inGoal)); }
+
+EEUnitVectorItem::EEUnitVectorItem(EEComplexUnit* inUnit)
+{ this->mGoals.mQueue = ee_units_gq_new(EEGoalDeque::H(inUnit)); }
+
+EEUnitVectorItem::EEUnitVectorItem(const EEUnitVectorItem& inItem)
+{ this->mGoals.mQueue = ee_units_gq_copy(inItem.mGoals.mQueue); }
+
+EEUnitVectorItem::~EEUnitVectorItem() { ee_units_gq_free(this->mGoals.mQueue); }
+
+EEUnitVectorItem& EEUnitVectorItem::operator=(const EEUnitVectorItem& inItem)
+{
+    ee_units_gq_assign(this->mGoals.mQueue, inItem.mGoals.mQueue);
+    return *this;
+}
+
+void EEUnitVectorItem::Clear() { ee_units_gq_clear(this->mGoals.mQueue); }
+
+EEComplexUnit* EEUnitVectorItem::GetUnit() const
+{ return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_gq_unit(this->mGoals.mQueue))); }
+
+unsigned long EEUnitVectorItem::GetTimeLeft() { return ee_units_gq_timer(this->mGoals.mQueue, 0, 0); }
+void EEUnitVectorItem::AddTime(long inTime) { ee_units_gq_timer(this->mGoals.mQueue, 1, inTime); }
+
+long EEUnitVectorItem::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
+{ return ee_units_gq_load_file(this->mGoals.mQueue, &inFile, inMajorVersion, inMinorVersion); }
+
+long EEUnitVectorItem::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
+{ return ee_units_gq_save_file(this->mGoals.mQueue, &outFile, inMajorVersion, inMinorVersion); }
+
+void EEUnitVectorItem::GoalOp(int32_t inOp, unsigned long inIndex, EEUnitGoal* inGoal)
+{ ee_units_gq_goal_op(this->mGoals.mQueue, inOp, inIndex, EEGoalDeque::H(inGoal)); }
+
