@@ -1,4 +1,5 @@
-// Free lobby functions that forward to the lobby's logic objects (dialogs, pings, routing, CD key, terms of use)
+// Free lobby functions that forward to the lobby's logic objects (dialogs, pings, routing, CD key, terms of use),
+// and a WON status's text (WONStatusString.cpp's until R6 WON lobby and network round 41)
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
 #include <string>
@@ -25,7 +26,17 @@
 #include "ee/wonapi/WONLobbyModel.h"
 #include "ee/wonapi/WONLobbyEvents.h"
 #include "rust/won_lobby/lobbyprv.h"
+#include "rust/won_lobby/statusstr.h"
 namespace WONAPI {
+// (GetWONStatusString) the player-facing message for a WON status: a specific text for account, login and server
+// errors, else a generic HTTP, MOTD, routing, GameSpy or general failure text with the status description filled in
+// (the choice is ee_won's statusstr.rs, the original's switch)
+GUIString GetWONStatusString(WONStatus status)
+{
+    EeWonStatusLobbyText aText=ee_won_status_lobby_text((int32_t)status);
+    const GUIString& aString=gLobbyResources[(int)aText.res].mString;
+    return aText.general ? LobbyFormatString(aString,GUIString(WONStatusToString(status))) : aString;
+}
 // Shows an OK/Cancel dialog and returns the button pressed; 100002 (cancel) without a lobby
 int LobbyDoYesNoDialog(const GUIString& title,const GUIString& text,bool sound)
 {
