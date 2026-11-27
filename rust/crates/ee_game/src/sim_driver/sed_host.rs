@@ -118,7 +118,6 @@ pub enum EeSimDriverSed {
     UnitBuildGate,
     // the actions and messages
     SeaNew,
-    SeaAction,
     PaintNew,
     PaintSetArea,
     PostAction,
@@ -695,7 +694,8 @@ pub fn sea_new(kind: u32, object: usize, a: &[c_long]) -> usize {
 
 /// An EESEARust's Rust action (`mAction`).
 pub fn sea_action(action: usize) -> usize {
-    h(O::SeaAction, action, &[]) as usize
+    // SAFETY: the live action's record
+    unsafe { (*crate::screens::editor_seax::ga_fields(action)).mAction as usize }
 }
 
 /// `gUserInterface->PostAction`.

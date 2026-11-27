@@ -221,7 +221,6 @@ enum class EeSimDriverSed : uint32_t {
   UnitBuildWall,
   UnitBuildGate,
   SeaNew,
-  SeaAction,
   PaintNew,
   PaintSetArea,
   PostAction,
