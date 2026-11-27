@@ -2,6 +2,7 @@
 //! (`ee_screenscpp_seetx` .. `_seinx`), the toolkit's calls (`EE_SCREENS_TRGX_R_*`) answered in Rust through
 //! `ee_ui::direct`, the hosts' entries (an op composed, else `None` for the C++ host's) and the `extern "C"` the
 //! C++ still calls (the place fills, the two sorts' comparisons, `EESETriggerJump`).
+#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_long, c_ulong, c_void};
 

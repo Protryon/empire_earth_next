@@ -1,4 +1,5 @@
 //! The statements' host for `editor_seax.rs`: `ee_screenscpp_seax` (`Scenario Editor Actions/EESEARust.cpp`).
+#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_long, c_ulong, c_void};
 
@@ -50,6 +51,8 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const IS_SELECTED: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_IS_SELECTED;
     const NEXT_PART: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEXT_PART;
     const CONTAINER: u32 = EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER;
+    #[cfg(not(test))]
+    let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
         let ghost = || &mut *ghost_fields(p);
@@ -65,7 +68,6 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             #[cfg(not(test))]
             EE_SCREENS_SEAX_GRAPHICS_PAUSED => {
                 use crate::rts::graphics::GraphicsCpp;
-                let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
                 (*ee_base::shim::ShimFfi.fields(graphics)).mIsPaused as isize
             }
             EE_SCREENS_SEAX_OPTIONS_MAP_SIZE => {

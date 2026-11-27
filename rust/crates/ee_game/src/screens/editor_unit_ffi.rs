@@ -1,6 +1,7 @@
 //! `extern "C"` for the scenario editor's unit tab whole in Rust (`editor_unit.rs`): the object `EESEUnit` holds,
 //! made, called and freed by it. The shared control ops (below 100) are `ee_screenscpp_sepl`
 //! (`Scenario Editor/EESERBUnitTypes.cpp`), the tab's own `ee_screenscpp_seun` (`Scenario Editor/EESEUnit.cpp`).
+#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
 
