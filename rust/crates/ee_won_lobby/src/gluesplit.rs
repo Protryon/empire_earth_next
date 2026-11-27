@@ -10,11 +10,30 @@
 use crate::eeglue::{EeWonEeGlueField as F, EeWonEeGlueOp as Op};
 
 /// The calls out: the host's op with its six arguments.
-pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
+pub type Out<'a> = &'a dyn Fn(Op, isize, isize, isize, isize, isize, isize) -> isize;
+
+/// The game's record layer (ee_game won_glue.rs, R6 WON lobby and network round 41): a leaf op on the options' or a
+/// player's fields (`OptGet*`, `OptSet*`, `PlayerGet*`, `PlayerSet*`, ...) answered on the Rust records the C++
+/// classes derive from, with its first argument (`None`: the host's own case).
+pub type FieldLayer = for<'a> fn(Op, isize, Out<'a>) -> Option<isize>;
+
+static FIELDS: std::sync::OnceLock<FieldLayer> = std::sync::OnceLock::new();
+
+/// Binds the game's record layer (once; the game's host only, the drivers never bind it).
+pub fn set_field_layer(layer: FieldLayer) {
+    let _ = FIELDS.set(layer);
+}
+
+fn field(op: Op, a: isize, out: Out) -> Option<isize> {
+    FIELDS.get().and_then(|f| f(op, a, out))
+}
 
 /// The op `op` with the arguments `v` answered here (`None`: the host's own case).
 pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
-    let o = |op: Op, a: isize, b: isize| out(op, a, b, 0, 0, 0, 0);
+    if let Some(r) = field(op, v[0], out) {
+        return Some(r);
+    }
+    let o = |op: Op, a: isize, b: isize| field(op, a, out).unwrap_or_else(|| out(op, a, b, 0, 0, 0, 0));
     let [a, b, c, ..] = v;
     let r = match op {
         // `GUIString aText = GlueText(b, c); return g->mFont->GetStringWidth(aText, 0, aText.length());`

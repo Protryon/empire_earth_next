@@ -696,6 +696,9 @@ pub enum EeWonEeGlueOp {
     PlayerSetIsReady,
     /// `sEELobbyPlayer.mB36 = a != 0` (the player being made).
     PlayerSetB36,
+    // ---- R6 WON lobby and network round 41: the field ops above answered on the records (ee_game won_glue.rs)
+    /// `static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer)` (the player being made's record).
+    PlayerRecord = 760,
 }
 
 /// The inward calls (`a`.. as documented).

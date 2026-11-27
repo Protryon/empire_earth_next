@@ -182,7 +182,10 @@ CHECKS = [
          # the multi-statement cases composed in Rust over one-statement cases (R6 WON round 32)
          rust=[(RS / "ee_won_lobby" / "src" / "gluesplit.rs", "game_op"),
                # the lobby config's reads from its record (R6 WON lobby and network round 41)
-               (RS / "ee_won_lobby" / "src" / "eeglue.rs", "op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "eeglue.rs", "op"),
+               # the options' and players' plain fields on their records (R6 WON lobby and network round 41)
+               (RS / "ee_game" / "src" / "won_glue.rs", "field"),
+               (RS / "ee_game" / "src" / "won_glue.rs", "set")], allowed={}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
          hosts=[LOBBY / "LobbyLogicHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "logicsplit.rs", "dlg_op"),

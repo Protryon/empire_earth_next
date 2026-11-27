@@ -619,6 +619,8 @@ enum class EeWonEeGlueOp : uint32_t {
   PlayerSetIsReady,
   /// `sEELobbyPlayer.mB36 = a != 0` (the player being made).
   PlayerSetB36,
+  /// `static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer)` (the player being made's record).
+  PlayerRecord = 760,
 };
 
 /// The inward calls (`a`.. as documented).

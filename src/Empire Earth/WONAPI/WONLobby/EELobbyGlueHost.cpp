@@ -88,6 +88,7 @@
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "rust/won_lobby/eecolor.h"
 #include "rust/won_lobby/eeglue.h"
+#include "rust/game/won_glue.h"
 #include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
 #include "rust/won_lobby/eeresource.h"
@@ -522,7 +523,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::OptionMapTypeGenerator: gWorld.mLobbyOptions.mMapType = EERMGetGeneratorName((unsigned long)a); return 0;
     case Op::OptionsEnd: gWorld.mLobbyOptions.mLock->WriteUnlock(); return 0;
     case Op::PlayerNew: sEELobbyPlayer = EEGameOptionsPlayer(); return 0;
-    case Op::PlayerType: return (intptr_t)sEELobbyPlayer.mType;
     case Op::PlayerSetName: sEELobbyPlayer.mName = EELobbyToWideString(EELobbyStr(a)); return 0;
     case Op::PlayerCommit: gWorld.mLobbyOptions.mPlayers[a] = sEELobbyPlayer; return 0;
     case Op::PlayerCopyTo: *reinterpret_cast<EEGameOptionsPlayer*>(a) = sEELobbyPlayer; return 0;
@@ -792,8 +792,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::SaveLoadFile: return aSave->mHeader.LoadFromFile(aSave->mSpec) == keseOK ? 1 : 0;
     case Op::OptionsWriteLock: gWorld.mLobbyOptions.mLock->WriteLock(); return 0;
     case Op::OptionsCopyLobby: gWorld.mLobbyOptions = gLobbyGameOptions; return 0;
-    case Op::OptionsSetMultiplayer: gWorld.mLobbyOptions.mIsMultiplayer = true; return 0;
-    case Op::OptionsClearCheats: gWorld.mLobbyOptions.mCheatCodes = false; return 0;
     case Op::AddressListFill: LobbyGetNetAddresses(sEELobbyAddressList, false); return 0;
     case Op::AddressVectorNew: return (intptr_t)new std::vector<LobbyNetAddress>(sEELobbyAddressList.begin(), sEELobbyAddressList.end());
     case Op::AddressListClear: sEELobbyAddressList.clear(); return 0;
@@ -808,64 +806,19 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::UiPostAction: gUserInterface->PostAction(reinterpret_cast<EEALobbyAction*>(a)); return 0;
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
     case Op::BoxDissolved: LobbyMessageBox(LOBBY_STRING(RoutingLogic_GameDissolvedTitle_String), LOBBY_STRING(RoutingLogic_GameDissolvedDetails_String)); return 0;
-    // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35)
-    case Op::OptGetMapSize: return (long)anOptions->mMapSize;
-    case Op::OptGetResources: return (long)anOptions->mResources;
-    case Op::OptGetEpochStart: return (long)anOptions->mEpochStart;
-    case Op::OptGetEpochEnd: return (long)anOptions->mEpochEnd;
-    case Op::OptGetVariant: return (long)anOptions->mVariant;
-    case Op::OptGetDifficulty: return (long)anOptions->mDifficulty;
-    case Op::OptGetGameSpeed: return (long)anOptions->mGameSpeed;
-    case Op::OptGetUnitLimit: return (long)anOptions->mUnitLimit;
-    case Op::OptGetWondersForVictory: return (long)anOptions->mWondersForVictory;
-    case Op::OptGetRevealMap: return (long)anOptions->mRevealMap;
-    case Op::OptGetAllowCustomCivs: return (long)anOptions->mAllowCustomCivs;
-    case Op::OptGetLockTeams: return (long)anOptions->mLockTeams;
-    case Op::OptGetLockSpeed: return (long)anOptions->mLockSpeed;
-    case Op::OptGetVictory: return (long)anOptions->mVictory;
+    // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35; the plain
+    // fields' ops are ee_game won_glue.rs's on the records since round 41)
     case Op::MapIndexClear: sEELobbyMapIndex = 0; return 0;
     case Op::OptGetMapTypeIndex: EERMFindGenerator(anOptions->mMapType, sEELobbyMapIndex); return (long)sEELobbyMapIndex;
-    case Op::OptSetLoadType: gWorld.mLobbyOptions.mLoadType = (long)a; return 0;
-    case Op::OptSetMapSize: gWorld.mLobbyOptions.mMapSize = (long)a; return 0;
-    case Op::OptSetResources: gWorld.mLobbyOptions.mResources = (long)a; return 0;
-    case Op::OptSetEpochStart: gWorld.mLobbyOptions.mEpochStart = (long)a; return 0;
-    case Op::OptSetEpochEnd: gWorld.mLobbyOptions.mEpochEnd = (long)a; return 0;
-    case Op::OptSetVariant: gWorld.mLobbyOptions.mVariant = (long)a; return 0;
-    case Op::OptSetDifficulty: gWorld.mLobbyOptions.mDifficulty = (long)a; return 0;
-    case Op::OptSetGameSpeed: gWorld.mLobbyOptions.mGameSpeed = (long)a; return 0;
-    case Op::OptSetUnitLimit: gWorld.mLobbyOptions.mUnitLimit = (long)a; return 0;
-    case Op::OptSetWondersForVictory: gWorld.mLobbyOptions.mWondersForVictory = (long)a; return 0;
-    case Op::OptSetRevealMap: gWorld.mLobbyOptions.mRevealMap = a != 0; return 0;
-    case Op::OptSetAllowCustomCivs: gWorld.mLobbyOptions.mAllowCustomCivs = a != 0; return 0;
-    case Op::OptSetLockTeams: gWorld.mLobbyOptions.mLockTeams = a != 0; return 0;
-    case Op::OptSetLockSpeed: gWorld.mLobbyOptions.mLockSpeed = a != 0; return 0;
-    case Op::OptSetVictory: gWorld.mLobbyOptions.mVictory = a != 0; return 0;
     case Op::OptionsPlayerAt: return (intptr_t)&anOptions->mPlayers[b];
-    case Op::PlayerGetType: return (long)aPlayer->mType;
-    case Op::PlayerGetLoadedType: return (long)aPlayer->mLoadedType;
-    case Op::PlayerGetSlot: return (long)aPlayer->mSlot;
-    case Op::PlayerGetColor: return (long)aPlayer->mColor;
-    case Op::PlayerGetTeam: return (long)aPlayer->mTeam;
-    case Op::PlayerGetStartingCitizens: return (long)aPlayer->mStartingCitizens;
-    case Op::PlayerGetIsLocal: return (long)aPlayer->mIsLocal;
-    case Op::PlayerGetIsReady: return (long)aPlayer->mIsReady;
-    case Op::PlayerGetB36: return (long)aPlayer->mB36;
+    case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)
     case Op::PlayerGetNameEmpty: return aPlayer->mName == "" ? 1 : 0;
-    case Op::PlayerSetType: sEELobbyPlayer.mType = (long)a; return 0;
-    case Op::PlayerSetLoadedType: sEELobbyPlayer.mLoadedType = (long)a; return 0;
-    case Op::PlayerSetSlot: sEELobbyPlayer.mSlot = (long)a; return 0;
-    case Op::PlayerSetColor: sEELobbyPlayer.mColor = (long)a; return 0;
-    case Op::PlayerSetTeam: sEELobbyPlayer.mTeam = (long)a; return 0;
-    case Op::PlayerSetStartingCitizens: sEELobbyPlayer.mStartingCitizens = (long)a; return 0;
-    case Op::PlayerSetIsLocal: sEELobbyPlayer.mIsLocal = a != 0; return 0;
-    case Op::PlayerSetIsReady: sEELobbyPlayer.mIsReady = a != 0; return 0;
-    case Op::PlayerSetB36: sEELobbyPlayer.mB36 = a != 0; return 0;
     }
     return 0;
 }
 
 // the host from the start: EELobbyOpen's statements are the Rust's before EELobbyInit sets it again (R6 WONLobby round 29)
-[[maybe_unused]] static const bool sGlueHostSet = (ee_won_eeglue_set_game_host(GlueHost), true);
+[[maybe_unused]] static const bool sGlueHostSet = (ee_app_won_glue_set_game_host(GlueHost), true);
 
 // ---- the entry points (EELobbyInit.cpp's and EELobbyMisc.cpp's; the Rust's)
 
@@ -873,7 +826,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
 // components, resources, epoch and map type options, player colours and the product name
 void EELobbyInit()
 {
-    ee_won_eeglue_set_game_host(GlueHost);
+    ee_app_won_glue_set_game_host(GlueHost);
     Glue(GL::Init);
 }
 void EELobbyShutdown() { Glue(GL::Shutdown); }
