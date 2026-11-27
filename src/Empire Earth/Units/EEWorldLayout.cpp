@@ -91,11 +91,6 @@ void EEWorldLayoutRegister()
     theLayout.player_fields = BaseOffset<EEPlayer, EeUnitsPlayerFields>();
     theLayout.rts_map_fields = BaseOffset<EEMap, EeUnitsRtsMapFields>();
     theLayout.map_fields = BaseOffset<EEMap, EeUnitsMapFields>();
-    theLayout.unit_object_kind = offsetof(RTSUnit, mObjectKind);
-    theLayout.unit_tile_node = offsetof(RTSUnit, mTileNode);
-    theLayout.unit_next = offsetof(RTSUnit, mNext);
-    theLayout.unit_tile = offsetof(RTSUnit, mTile);
-    theLayout.unit_player = offsetof(RTSUnit, mPlayer);
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
     theLayout.complex_cargo = offsetof(EEComplexUnit, mCargo);
     theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
@@ -183,7 +178,6 @@ void EEWorldLayoutRegister()
     theLayout.player_last_unit = offsetof(EEPlayer, mLastUnit);
     theLayout.town_fields = BaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
-    theLayout.unit_in_store = offsetof(RTSUnit, mInUnitStore);
     theLayout.formation_fields = offsetof(EEFormation, mOrientation);
     // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
     static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76

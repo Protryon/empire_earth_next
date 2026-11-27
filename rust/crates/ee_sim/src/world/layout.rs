@@ -34,14 +34,6 @@ pub struct EeWorldLayout {
     /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
     pub rts_map_fields: u64,
     pub map_fields: u64,
-    // ---- RTSUnit
-    /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
-    pub unit_object_kind: u64,
-    /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
-    pub unit_tile_node: u64,
-    pub unit_next: u64,
-    pub unit_tile: u64,
-    pub unit_player: u64,
     // ---- EEUnit
     /// `mUnitClass`, `mComplexUnit`, `mStats`
     pub unit_class: u64,
@@ -70,9 +62,8 @@ pub struct EeWorldLayout {
     pub build_entry_stride: u64,
     pub build_entry_technology: u64,
     // ---- behind the members
-    /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-    pub goal_kind: u64,
-    pub goal_id: u64,
+    /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+    /// `goal_kind_at`)
     pub action_type: u64,
     // ---- RTSPlayer / EEPlayer
     /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
@@ -241,11 +232,38 @@ pub struct EeWorldLayout {
     /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
     pub town_fields: u64,
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
-    /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+    /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
     pub world_units_first: u64,
-    pub unit_in_store: u64,
     /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
     pub formation_fields: u64,
+}
+
+/// `RTSUnit`'s members in a unit object: the record's base plus the member's place in `EeUnitsRtsUnitFields` (units
+/// round 15: the members joined the record, so the C++ registers only its base).
+macro_rules! rts_members {
+    ($($(#[$m:meta])* $name:ident => $member:ident;)*) => {
+        impl EeWorldLayout {
+            $(
+                $(#[$m])*
+                pub fn $name(&self) -> u64 {
+                    self.rts_unit_fields
+                        + std::mem::offset_of!(crate::world::unit_fields::EeUnitsRtsUnitFields, $member) as u64
+                }
+            )*
+        }
+    };
+}
+
+rts_members! {
+    /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
+    unit_object_kind => mObjectKind;
+    /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
+    unit_tile_node => mTileNode;
+    unit_next => mNext;
+    unit_tile => mTile;
+    unit_player => mPlayer;
+    /// `mInUnitStore`
+    unit_in_store => mInUnitStore;
 }
 
 static LAYOUT: OnceLock<EeWorldLayout> = OnceLock::new();
@@ -314,12 +332,8 @@ pub fn derive_record_members(l: &mut EeWorldLayout) {
         fill(&mut l.stats_unit_class, l.stats_links, offset_of!(S, mUnitClass));
         fill(&mut l.stats_button, l.stats_links, offset_of!(S, mButton));
     }
-    // a goal is its Rust object (goal_obj.rs: the C++ EEUnitGoal is EeUnitsGoalBase, asserted in EEUGRust.cpp); a build
-    // queue entry the record EeUnitsProductionEntry (units round 11)
-    use crate::units::goal_obj::EeUnitsGoalBase;
+    // a build queue entry is the record EeUnitsProductionEntry (units round 11)
     use crate::world::unit_fields::EeUnitsProductionEntry;
-    fill(&mut l.goal_kind, 0, offset_of!(EeUnitsGoalBase, kind));
-    fill(&mut l.goal_id, 0, offset_of!(EeUnitsGoalBase, id));
     fill(&mut l.build_entry_stride, 0, std::mem::size_of::<EeUnitsProductionEntry>());
     fill(&mut l.build_entry_technology, 0, offset_of!(EeUnitsProductionEntry, mTechnology));
     fill(&mut l.build_entry_flag, 0, offset_of!(EeUnitsProductionEntry, mFlag));

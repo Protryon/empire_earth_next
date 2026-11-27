@@ -24,8 +24,24 @@ struct EeUnitsPlayerWonders;
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 struct EeUnitsQueued;
 
-/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
+/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
+/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
+struct RTSUnitObjectKind {
+  uint8_t mValue;
+};
+
+/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
+/// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 struct EeUnitsRtsUnitFields {
+  /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
+  struct RTSUnitLink *mTileNode;
+  /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
+  class RTSUnit *mNext;
+  class RTSUnit *mPrevious;
+  /// +0x14 its tile (0: not selectable by the hot keys)
+  class RTSTile *mTile;
+  /// +0x18 its owner
+  class EEPlayer *mPlayer;
   /// the unit's tile (-10000: off the map)
   long mTileX;
   long mTileY;
@@ -39,6 +55,10 @@ struct EeUnitsRtsUnitFields {
   bool mIsNodeFreed;
   /// named by the asserts "this->mIsValid == true"
   bool mIsValid;
+  /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
+  RTSUnitObjectKind mObjectKind;
+  /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+  bool mInUnitStore;
 };
 
 /// `RTSMap`'s plain members (ee/EEMap.h), in the class's order.
@@ -637,13 +657,6 @@ struct EeWorldLayout {
   /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
   uint64_t rts_map_fields;
   uint64_t map_fields;
-  /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
-  uint64_t unit_object_kind;
-  /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
-  uint64_t unit_tile_node;
-  uint64_t unit_next;
-  uint64_t unit_tile;
-  uint64_t unit_player;
   /// `mUnitClass`, `mComplexUnit`, `mStats`
   uint64_t unit_class;
   uint64_t unit_complex_unit;
@@ -669,9 +682,8 @@ struct EeWorldLayout {
   uint64_t complex_build_queue;
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
-  /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-  uint64_t goal_kind;
-  uint64_t goal_id;
+  /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+  /// `goal_kind_at`)
   uint64_t action_type;
   /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
   uint64_t player_color;
@@ -826,9 +838,8 @@ struct EeWorldLayout {
   uint64_t player_last_unit;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
-  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
-  uint64_t unit_in_store;
   /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
   uint64_t formation_fields;
 };

@@ -120,7 +120,7 @@ impl U {
     /// A live unit.
     unsafe fn player(self) -> u64 {
         // SAFETY: the caller's contract
-        unsafe { word(self.0, self.1.unit_player) }
+        unsafe { word(self.0, self.1.unit_player()) }
     }
     /// `mComplexUnit`
     ///
@@ -195,7 +195,7 @@ impl U {
         // SAFETY: the caller's contract: the goal is live while the unit points to it
         unsafe {
             let goal = (*self.cx()).mGoalState as u64;
-            (goal != 0).then(|| *at::<u8>(goal, self.1.goal_kind))
+            (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
         }
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
@@ -556,7 +556,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_CU_COLLISION_STATE => i64::from((*u.cx()).mCollisionState),
-            EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => word(unit, l.unit_tile) as i64,
+            EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => word(unit, l.unit_tile()) as i64,
             EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
             EE_UNITS_CU_HAS_GOAL_STATE => i64::from(!(*u.cx()).mGoalState.is_null()),
             EE_UNITS_CU_GOAL_KIND => i64::from(u.goal_kind()?),
@@ -1206,11 +1206,11 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 }
             }
             EE_UNITS_EU_SET_TILE => {
-                *at::<usize>(unit, l.unit_tile) = map_tile(b, _c) as usize;
+                *at::<usize>(unit, l.unit_tile()) = map_tile(b, _c) as usize;
                 0
             }
             EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, _c) != 0),
-            EE_UNITS_EU_TERRAIN_OF => long(*at::<c_long>(word(o.0, l.unit_tile), l.tile_terrain_type)),
+            EE_UNITS_EU_TERRAIN_OF => long(*at::<c_long>(word(o.0, l.unit_tile()), l.tile_terrain_type)),
             // units round 14: EEComplexUnit::ApplyMorale (the formula's CBMO record as the C++ made it)
             EE_UNITS_EU_APPLY_MORALE => {
                 let cx = u.complex().cx();
@@ -1269,10 +1269,10 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
             EE_UNITS_EU_HAS_BLOOD => i64::from(!(*u.links()).mImpactBloodEffect.is_null()),
             EE_UNITS_EU_HAS_DEATH_EFFECT => i64::from(!(*u.links()).mDeathEffect.is_null()),
             EE_UNITS_EU_DAMAGE_EFFECT => h((*u.links()).mDamageEffect),
-            EE_UNITS_EU_ON_MAP => i64::from(word(o.0, l.unit_tile_node) != 0),
-            EE_UNITS_EU_HAS_TILE_NODE => i64::from(word(unit, l.unit_tile_node) != 0),
+            EE_UNITS_EU_ON_MAP => i64::from(word(o.0, l.unit_tile_node()) != 0),
+            EE_UNITS_EU_HAS_TILE_NODE => i64::from(word(unit, l.unit_tile_node()) != 0),
             EE_UNITS_EU_SHOWS_DAMAGE => {
-                i64::from(word(unit, l.unit_tile_node) == 0 || flag!(u.complex().cx(), mIsBuilt))
+                i64::from(word(unit, l.unit_tile_node()) == 0 || flag!(u.complex().cx(), mIsBuilt))
             }
             EE_UNITS_EU_IS_ENEMY => {
                 let (mine, theirs) = (P(u.player(), l), P(o.player(), l));
@@ -1306,7 +1306,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 (*u.rts()).mTileY = b as c_long;
                 0
             }
-            EE_UNITS_EU_TILE => word(unit, l.unit_tile) as i64,
+            EE_UNITS_EU_TILE => word(unit, l.unit_tile()) as i64,
             EE_UNITS_EU_CONTAINER => h((*U(a, l).cx()).mContainer),
             EE_UNITS_EU_CATEGORY => ulong((*u.class()).mCategory),
             EE_UNITS_EU_UNIT_TYPE => ulong((*u.class()).mUnitType),
@@ -1391,7 +1391,7 @@ pub(crate) unsafe fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64>
         match op {
             EE_UNITS_EUM_GAME_TIME => game_time(),
             EE_UNITS_EUM_AS_UNIT => {
-                if a != 0 && *at::<u8>(a, l.unit_object_kind) >= crate::units::kinds::EE_OBJECT_UNIT {
+                if a != 0 && *at::<u8>(a, l.unit_object_kind()) >= crate::units::kinds::EE_OBJECT_UNIT {
                     a as i64
                 } else {
                     0
@@ -1425,7 +1425,7 @@ pub(crate) unsafe fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64>
             }
             EE_UNITS_EUM_HAS_RESOURCE => i64::from((*u.uf()).mResourceType != CU_VIEW_RESOURCE_NONE),
             EE_UNITS_EUM_SET_PLAYER => {
-                *at::<usize>(unit, l.unit_player) = a as usize;
+                *at::<usize>(unit, l.unit_player()) = a as usize;
                 0
             }
             EE_UNITS_EUM_SET_CLASS => {
@@ -1463,7 +1463,7 @@ pub(crate) unsafe fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64>
                 0
             }
             EE_UNITS_EUM_SET_OBJECT_KIND => {
-                *at::<u8>(unit, l.unit_object_kind) = b as u8;
+                *at::<u8>(unit, l.unit_object_kind()) = b as u8;
                 0
             }
             EE_UNITS_EUM_SET_INVALID => {
@@ -1514,7 +1514,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 if unit == 0 {
                     0
                 } else {
-                    word(unit, l.unit_tile) as i64
+                    word(unit, l.unit_tile()) as i64
                 }
             }
             EE_UNITS_UH_MAX_VELOCITY => {
@@ -1522,8 +1522,8 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 0
             }
             EE_UNITS_UH_GOAL_STATE => h((*id().cx()).mGoalState),
-            EE_UNITS_UH_GOAL_KIND => i64::from(*at::<u8>(b, l.goal_kind)),
-            EE_UNITS_UH_HAS_TILE_NODE => i64::from(word(b, l.unit_tile_node) != 0),
+            EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
+            EE_UNITS_UH_HAS_TILE_NODE => i64::from(word(b, l.unit_tile_node()) != 0),
             EE_UNITS_UH_STATS_CREATION_SOUND => {
                 h((*at::<EeUnitsUnitClassUpgradeLinks>((*o.uf()).mStats as u64, l.stats_links)).mCreationSound)
             }
@@ -1646,7 +1646,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             }
             EE_UNITS_CK_IS_LAND => i64::from(crate::astar::continent_grid::is_land(c as i32)),
             EE_UNITS_CK_FIRST_UNIT => world_word(l.world_units_first) as i64,
-            EE_UNITS_CK_NEXT_UNIT => word(word(a, l.unit_tile_node), 0) as i64,
+            EE_UNITS_CK_NEXT_UNIT => word(word(a, l.unit_tile_node()), 0) as i64,
             EE_UNITS_CK_TILE_X => long((*o.rts()).mTileX),
             EE_UNITS_CK_TILE_Y => long((*o.rts()).mTileY),
             EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
@@ -1681,10 +1681,10 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
             }
             EE_UNITS_US_CHAIN_FIRST => world_word(l.world_units_first) as i64,
             // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
-            EE_UNITS_US_CHAIN_NEXT => word(word(a, l.unit_tile_node), 0) as i64,
+            EE_UNITS_US_CHAIN_NEXT => word(word(a, l.unit_tile_node()), 0) as i64,
             EE_UNITS_US_CHECKSUM => {
                 // the virtual `GetChecksum`: `EEUnit`'s returns 0, `EEComplexUnit`'s is the cu body's
-                if *at::<u8>(a, l.unit_object_kind) >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if *at::<u8>(a, l.unit_object_kind()) >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     i64::from(crate::units::cu_body::game::ee_units_cu_body(
                         EE_UNITS_CU_DO_GET_CHECKSUM,
                         a as usize as _,
@@ -1711,28 +1711,28 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
             }
             EE_UNITS_US_EXIT => std::process::exit(3),
             EE_UNITS_US_F_ON_MAP => {
-                let node = word(a, l.unit_tile_node);
+                let node = word(a, l.unit_tile_node());
                 i64::from(node != 0 && word(node, std::mem::size_of::<usize>() as u64) != 0)
             }
-            EE_UNITS_US_B_IN_STORE => i64::from(*at::<u8>(a, l.unit_in_store) != 0),
+            EE_UNITS_US_B_IN_STORE => i64::from(*at::<u8>(a, l.unit_in_store()) != 0),
             EE_UNITS_US_B_SET_IN_STORE => {
-                *at::<bool>(a, l.unit_in_store) = b != 0;
+                *at::<bool>(a, l.unit_in_store()) = b != 0;
                 0
             }
             EE_UNITS_US_PLAYER => world_player(u64::try_from(b).ok().filter(|&i| i < 17)?) as i64,
             EE_UNITS_US_PLAYER_ID => ulong((*P(a, l).rts()).mPlayerID),
             EE_UNITS_US_PLAYER_RTS => a as i64,
             EE_UNITS_US_FIRST_UNIT => word(a, l.player_first_unit) as i64,
-            EE_UNITS_US_NEXT_UNIT => word(a, l.unit_next) as i64,
+            EE_UNITS_US_NEXT_UNIT => word(a, l.unit_next()) as i64,
             EE_UNITS_US_UNIT_PLAYER => {
-                if *at::<u8>(a, l.unit_object_kind) >= crate::units::kinds::EE_OBJECT_UNIT {
+                if *at::<u8>(a, l.unit_object_kind()) >= crate::units::kinds::EE_OBJECT_UNIT {
                     o.player() as i64
                 } else {
                     0
                 }
             }
             EE_UNITS_US_UNIT_ID => i64::from(low32((*o.rts()).mUnitID)),
-            EE_UNITS_US_F_OBJECT_KIND => i64::from(*at::<u8>(a, l.unit_object_kind)),
+            EE_UNITS_US_F_OBJECT_KIND => i64::from(*at::<u8>(a, l.unit_object_kind())),
             EE_UNITS_US_F_STATS => h((*o.uf()).mStats),
             EE_UNITS_US_F_LOCATION => bits(o.location(match b {
                 0 => 0,
@@ -1975,7 +1975,7 @@ pub(crate) unsafe fn cond_host_view(
                 );
                 i64::from(r != 0)
             }
-            EE_UNITS_UAI_GOAL_KIND => i64::from(*at::<u8>(b, l.goal_kind)),
+            EE_UNITS_UAI_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
             EE_UNITS_UAI_GOAL_B1C => i64::from(
                 *(addr_of!((*(b as usize as *const crate::units::goal_obj::EeUnitsGoalBase)).b1c) as *const u8) != 0,
             ),
@@ -1996,7 +1996,7 @@ pub(crate) unsafe fn cond_host_view(
             }
             EE_UNITS_UAI_CATEGORY => ulong((*u.class()).mCategory),
             EE_UNITS_UAI_AS_COMPLEX => {
-                if b != 0 && *at::<u8>(b, l.unit_object_kind) == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                if b != 0 && *at::<u8>(b, l.unit_object_kind()) == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
                     b as i64
                 } else {
                     0
@@ -2019,7 +2019,7 @@ pub(crate) unsafe fn cond_host_view(
             }
             EE_UNITS_UAI_HERD => h((*u.cx()).mHerd),
             EE_UNITS_UAI_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, a, c as c_long as i64, 0, 0),
-            EE_UNITS_UAI_ON_MAP => i64::from(word(b, l.unit_tile_node) != 0),
+            EE_UNITS_UAI_ON_MAP => i64::from(word(b, l.unit_tile_node()) != 0),
             EE_UNITS_UAI_DISABLED => i64::from(flag!(o.complex().cx(), mIsDisabled)),
             EE_UNITS_UAI_PROTECTED => {
                 let cx = o.complex().cx();
@@ -2150,7 +2150,7 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_GOAL_COUNT => goals::queue_len(unit, b as usize)? as i64,
             EE_UNITS_DOP_GOAL_AT => goal_at(unit, b, c as usize)? as i64,
             EE_UNITS_DOP_FIRST_QUEUE_BACK => goal_at(unit, 0, goals::queue_len(unit, 0)?.wrapping_sub(1))? as i64,
-            EE_UNITS_DOP_GOAL_KIND => i64::from(*at::<u8>(a, l.goal_kind)),
+            EE_UNITS_DOP_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
             EE_UNITS_DOP_CARGO_COUNT => u.cargo_len() as i64,
             EE_UNITS_DOP_CARGO_ID => i64::from(u.cargo(b as u64) as u32),
             EE_UNITS_DOP_COMMAND_TYPE | EE_UNITS_DOP_COMMAND_KIND => u.command_type(),

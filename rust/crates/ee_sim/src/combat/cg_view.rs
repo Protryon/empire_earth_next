@@ -188,7 +188,7 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
             // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
             unsafe {
-                let node = *at(object, crate::world::layout::layout().unit_tile_node as usize);
+                let node = *at(object, crate::world::layout::layout().unit_tile_node() as usize);
                 *at(node as u64, slot) as u64
             }
         }

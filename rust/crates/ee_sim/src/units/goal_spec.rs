@@ -189,7 +189,7 @@ pub unsafe fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
     let l = crate::world::layout::layout();
     // SAFETY: the units resolved are live (the registry's)
     let complex_of = |u: u64| unsafe { member(u, l.unit_complex_unit) };
-    let player_of = |u: u64| unsafe { member(u, l.unit_player) };
+    let player_of = |u: u64| unsafe { member(u, l.unit_player()) };
     match plan(spec, &resolve, &complex_of, &player_of) {
         // SAFETY: the caller's contract
         Some(p) => (unsafe { make(&p) }) as usize as *mut c_void,

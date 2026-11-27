@@ -428,7 +428,7 @@ impl GroupHost for GameGroups {
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         // SAFETY: a live goal's kind byte
-        let kind = unsafe { *((goal as usize + layout().goal_kind as usize) as *const u8) };
+        let kind = unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) };
         kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {

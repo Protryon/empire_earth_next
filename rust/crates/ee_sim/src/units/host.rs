@@ -524,7 +524,7 @@ pub mod game {
         }
         fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
             // SAFETY: a goal the host created and nothing consumed: its `mKind`
-            unsafe { *((goal.as_ptr() as usize + layout().goal_kind as usize) as *const u8) }
+            unsafe { crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize) }
         }
         fn goal_release(&mut self, goal: GoalHandle) {
             // SAFETY: as above; the handle is consumed
@@ -802,7 +802,7 @@ pub mod game {
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
-            HostRef(crate::units::goal_spec::unit_member(unit, layout().unit_player) as usize as *mut c_void)
+            HostRef(crate::units::goal_spec::unit_member(unit, layout().unit_player()) as usize as *mut c_void)
         }
         fn group_split_calamity_casters(
             &mut self,
