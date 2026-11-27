@@ -31,8 +31,7 @@ pub struct EeWorldLayout {
     pub rts_player_fields: u64,
     pub player_saved: u64,
     pub player_fields: u64,
-    /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
-    pub rts_map_fields: u64,
+    /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
     pub map_fields: u64,
     // ---- RTSUnit
     /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
