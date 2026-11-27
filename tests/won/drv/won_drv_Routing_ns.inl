@@ -12,3 +12,7 @@ inline RustServerOp* NewDnsTestOp(const std::string& inHost) { return new RustSe
 inline EeWonUserStatus* UserStatusOf(AsyncOp* inOp)
 { return static_cast<EeWonUserStatus*>(ee_won_udp_body_of(static_cast<RefCount*>(inOp), EE_WON_UDP_BODY_USER_STATUS)); }
 inline void HttpSessionKillAll(HTTPSession* inSession) { ee_won_http_session_kill_all(HttpSessionOf(inSession)); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (the game's transfer reads it in Rust): what a
+// receive's progress completion gets (the original's RecvChunkOp) is a plain AsyncOp whose subject is the receiving
+// op (ee_won opobj.rs, cppcore.rs n_progress); NULL for an op that is no progress chunk
+inline SocketOp* RecvChunkOf(AsyncOp* inOp) { return static_cast<SocketOp*>(static_cast<AsyncOp*>(inOp->GetSubject())); }

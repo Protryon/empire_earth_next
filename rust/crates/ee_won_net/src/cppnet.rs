@@ -96,6 +96,10 @@ pub fn socketop_received(o: *mut c_void) -> *mut c_void {
 pub fn socketop_accepted(o: *mut c_void) -> *mut c_void {
     socket_op(o).map_or(0, |s| s.accepted()) as *mut c_void
 }
+/// `RecvChunkOf(op)->GetBytesRead()`: a progress chunk's receive op's bytes read so far (0 for none).
+pub fn chunk_bytes_read(o: *mut c_void) -> u32 {
+    cppcore::op(o).and_then(|op| socket_op(op.subject())).map_or(0, |s| s.bytes_read())
+}
 /// `GetAddr()`: a datagram's sender, a connect's address (a copy).
 pub fn socketop_address(o: *mut c_void) -> EeWonIpAddr {
     socket_op(o).map_or_else(EeWonIpAddr::default, |s| s.address())
