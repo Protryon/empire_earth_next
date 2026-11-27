@@ -52,6 +52,41 @@
 using namespace WONAPI;
 
 
+// ---- WONLobbyResource.cpp (merged here in R6 WON lobby and network round 41): the lobby's 469 resources, the rows
+// of ee_won's table (resource.rs: each one's section, key and kind in the original's load order, EeWonLobbyRes their
+// names); the original's named globals (0x5663f4..0x566a9c) are one slot per row (LOBBY_STRING(name) etc.)
+LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT];
+
+// Loads every lobby string, image and sound from its section of the resource table (the rows in order: a section is
+// looked up again where it changes, as the original's statements did)
+static void LobbyResource_SafeGlueResources(ResourceConfigTable* theTable)
+{
+    ResourceConfig* aConfig = NULL;
+    EeWonResource aRow;
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT && ee_won_resource_row(i, &aRow); ++i) {
+        LobbyResourceSlot& aSlot = gLobbyResources[i];
+        if (aRow.new_section)
+            aConfig = theTable->SafeGetConfig(aRow.section);
+        switch (aRow.kind) {
+        case EeWonResKind::String: aSlot.mString = aConfig->SafeGetString(aRow.key); break;
+        case EeWonResKind::Image: aSlot.mImage = aConfig->SafeGetImage(aRow.key); break;
+        case EeWonResKind::Sound: aSlot.mSound = aConfig->SafeGetSound(aRow.key); break;
+        }
+    }
+}
+
+// Registers the lobby's resource loader and control ids (lobbyids.rs's rows, in the original's order) on the given
+// (or a new) resource table and returns it
+static ResourceConfigTablePtr LobbyResource_Init(ResourceConfigTable* theTable)
+{
+    ResourceConfigTablePtr aTable = theTable != NULL ? theTable : new ResourceConfigTable;
+    aTable->RegisterGlueResourceFunc(LobbyResource_SafeGlueResources);
+    int anId = 0;
+    for (size_t i = 0; const char* aName = ee_won_lobbyids_control(i, &anId); ++i)
+        aTable->RegisterControlId(aName, anId);
+    return aTable;
+}
+
 // The resource table's factories: a lobby control kind (the one-line subclasses LoginStatusCtrl, CreateAccountCtrl,
 // ... were these shells made with their kinds), a root screen, a dialog class
 template <EeWonLobbyCtlKind K> static Component* CtlFactory() { return new LobbyRustCtrl(K); }
@@ -259,7 +294,13 @@ void LobbyShutdown()
     gLobbyData->Destroy();
     LobbyRemoveEventHooks();
     LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop();
-    LobbyResource_UnloadResources();
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) { // every image and sound released, every string emptied
+        switch (ee_won_lobbyres_kind((EeWonLobbyRes)i)) {
+        case EeWonResKind::String: gLobbyResources[i].mString.erase(); break;
+        case EeWonResKind::Image: gLobbyResources[i].mImage = NULL; break;
+        case EeWonResKind::Sound: gLobbyResources[i].mSound = NULL; break;
+        }
+    }
     gLobbyData=NULL;
 }
 
