@@ -389,7 +389,7 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!(
                         "  unit {} type={} player={i} tile={},{}",
                         gc::h(gc::O::RoUnitId, u, &[]) as c_ulong,
-                        super::sim_ops::h(super::sim_ops::EeSimDriverSim::DmUnitTypeRaw, u, &[]) as c_long,
+                        super::dump::unit_type_raw(u) as c_long,
                         gc::h(gc::O::PkUnitTileX, u, &[]) as c_long,
                         gc::h(gc::O::DkTileY, u, &[]) as c_long
                     ));

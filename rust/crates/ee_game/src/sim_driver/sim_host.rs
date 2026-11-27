@@ -249,8 +249,12 @@ pub fn editor_up() -> bool {
 /// once).
 pub fn prepare_human(human_out: bool) {
     let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
-    h(O::PlayerSetCivilizationChosen, human, &[1]);
-    h(O::PlayerSetCivilizationLocked, human, &[1]);
+    // SAFETY: the world's current player
+    unsafe {
+        let saved = gc::records::pl_saved(human);
+        (*saved).mCivilizationChosen = true;
+        (*saved).mCivilizationLocked = true;
+    }
     if !human_out {
         return;
     }
@@ -548,7 +552,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
             0
         }
         EE_SIM_DRIVER_COMBAT_PROJECTILE => {
-            let projectile = h(O::UpgradeProjectile, a as usize, &[]) as usize;
+            let projectile = class_projectile(upgrade_class(a as usize));
             if projectile == 0 {
                 return 0;
             }
@@ -560,12 +564,32 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
     }
 }
 
+/// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
+fn rules() -> &'static ee_data::rules::Rules {
+    // SAFETY: the game's rules live for the process
+    unsafe { (*(gc::hp(gc::O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules() }
+}
+
+/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
+fn upgrade_class(upgrade: usize) -> usize {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: a live upgrade (a unit's stats)
+    unsafe { (*((upgrade + l.stats_links as usize) as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks)).mUnitClass as usize }
+}
+
+/// A class's projectile class (`EEUnitClass::mProjectileClass`, its links record at the world layout's offset).
+fn class_projectile(class: usize) -> usize {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: a live unit class
+    unsafe { (*((class + l.class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks)).mProjectileClass as usize }
+}
+
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep() {
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         tick_ms: physics_record().mTickTimeMs as i32,
         tick_seconds: physics_record().mTickSeconds,
-        regeneration_interval: h(O::RegenerationInterval, 0, &[]) as i32,
+        regeneration_interval: rules().combat.regeneration_interval as c_long as i32,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
         ctx: std::ptr::null_mut(),
         host: combat_host,
@@ -657,7 +681,7 @@ fn missile_sweep() {
             continue;
         }
         let launcher =
-            table.iter().copied().find(|&other| other != 0 && h(O::ClassProjectile, other, &[]) as usize == class);
+            table.iter().copied().find(|&other| other != 0 && class_projectile(other) == class);
         classes.push(class);
         launchers.push(launcher.unwrap_or(0));
     }
