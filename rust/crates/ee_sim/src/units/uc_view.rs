@@ -531,7 +531,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
             let effect = world_field!(links(&cls()?), mRippleEffect) as usize;
-            let at = (effect + layout().graphic_effect_fields as usize) as *const ee_data::tables::EeDataGraphicEffectFields;
+            let at =
+                (effect + layout().graphic_effect_fields as usize) as *const ee_data::tables::EeDataGraphicEffectFields;
             // SAFETY: the class's live ripple effect's record
             let r = unsafe { &*at };
             if op == EE_UNITS_UC_RIPPLE_TIME1 {
