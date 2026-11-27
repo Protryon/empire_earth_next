@@ -210,7 +210,6 @@ extern "C" int64_t ee_units_ucp_host(int32_t inOp, void* inClass, void* inUnit, 
     case EE_UNITS_UCP_RANDOM: f[0] = gPhysics->mRandom.Generate(); return 0;
     case EE_UNITS_UCP_PROTECTED_OF: return theOther->GetComplexUnit()->IsProtected();
     case EE_UNITS_UCP_CONVERT_UNIT: return EEObj(EEConvertUnit(theOther, theUnit->mPlayer->GetPlayerID(), 1));
-    case EE_UNITS_UCP_AREA_CONVERSION: return theUnit->mPlayer->mAreaConversion == true;
     case EE_UNITS_UCP_UNITS_NEAR: ee_units_uu_units_near((const float(*)[3])f, gWorldTable.GetFloatValue(kWorldAreaConversionRadius), &sUcpUnits); return 0;
     case EE_UNITS_UCP_UNITS_AT: return EEObj(sUcpUnits[(size_t)inB]);
     case EE_UNITS_UCP_TILE_SEEN: return ((EEMapTile*)EEUcpObject<EEUnit>(inA)->mTile)->IsSeenBy(theUnit->GetPlayer()) == true;
