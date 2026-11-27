@@ -889,23 +889,21 @@ pub(crate) fn lobby_op(
         // the LAN logic's port, name, password and direct connect dialogs
         L::LanPortSetGamePort => {
             let port = crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16;
-            return dlg_lcall(logic, LAN_PORT, LD::SetGamePort, port as isize, 0).map(|_| 0);
+            dlg_lcall(logic, LAN_PORT, LD::SetGamePort, port as isize, 0).map(|_| 0)
         }
-        L::LanPortSetPort => return dlg_lcall(logic, LAN_PORT, LD::SetPort, c as i32 as u16 as isize, 0).map(|_| 0),
-        L::LanPortReset => return dlg_lcall(logic, LAN_PORT, LD::Reset, 0, 0).map(|_| 0),
-        L::LanPortDo => return dlg_do(logic, LAN_PORT),
-        L::LanPortDialogPort => return dlg_lcall(logic, LAN_PORT, LD::GetPort, 0, 0).map(|r| r as u16 as isize),
-        L::LanNameDialogRun => return dlg_reset_do(logic, LAN_NAME, 0),
-        L::LanPasswordDialog => return dlg_reset_do(logic, LAN_PASSWORD, 0),
-        L::LanDirectReset => return dlg_lcall(logic, LAN_DIRECT_CONNECT, LD::Reset, 0, 0).map(|_| 0),
-        L::LanDirectDo => return dlg_do(logic, LAN_DIRECT_CONNECT),
+        L::LanPortSetPort => dlg_lcall(logic, LAN_PORT, LD::SetPort, c as i32 as u16 as isize, 0).map(|_| 0),
+        L::LanPortReset => dlg_lcall(logic, LAN_PORT, LD::Reset, 0, 0).map(|_| 0),
+        L::LanPortDo => dlg_do(logic, LAN_PORT),
+        L::LanPortDialogPort => dlg_lcall(logic, LAN_PORT, LD::GetPort, 0, 0).map(|r| r as u16 as isize),
+        L::LanNameDialogRun => dlg_reset_do(logic, LAN_NAME, 0),
+        L::LanPasswordDialog => dlg_reset_do(logic, LAN_PASSWORD, 0),
+        L::LanDirectReset => dlg_lcall(logic, LAN_DIRECT_CONNECT, LD::Reset, 0, 0).map(|_| 0),
+        L::LanDirectDo => dlg_do(logic, LAN_DIRECT_CONNECT),
         // the staging logic's create game dialog
-        L::StCreateSetType => {
-            return dlg_lcall(logic, STAGING_CREATE_GAME, LD::SetGameType, c as i32 as isize, 0).map(|_| 0)
-        }
-        L::StCreateReset => return dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 0, 0).map(|_| 0),
-        L::StCreateDialogResetAll => return dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 1, 0).map(|_| 0),
-        L::StCreateDo => return dlg_do(logic, STAGING_CREATE_GAME),
+        L::StCreateSetType => dlg_lcall(logic, STAGING_CREATE_GAME, LD::SetGameType, c as i32 as isize, 0).map(|_| 0),
+        L::StCreateReset => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 0, 0).map(|_| 0),
+        L::StCreateDialogResetAll => dlg_lcall(logic, STAGING_CREATE_GAME, LD::Reset, 1, 0).map(|_| 0),
+        L::StCreateDo => dlg_do(logic, STAGING_CREATE_GAME),
         // `NewDnsTestOp(mDirectConnectDialog->InputText(1))`, held (the text as LanDirectHostTake gives it)
         L::LanDirectDnsHeld => {
             let mut host: Vec<u8> = Vec::new();
