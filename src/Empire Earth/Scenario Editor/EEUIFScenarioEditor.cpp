@@ -298,8 +298,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_RESOLVED: return EESEOut(i, sSefxUnit);
     case EE_SCREENS_SEFMX_UNIT_ID: return (int32_t)EEUnitHandle<EEUnit>(static_cast<EEUnit*>(p[0])).GetSavedID();
-    case EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED: static_cast<EEUnit*>(p[0])->mIsEditorSelected = i[0] != 0;
-        return 0;
     case EE_SCREENS_SEFMX_UNIT_REFERENCE: static_cast<EEUnit*>(p[0])->Reference();
         return 0;
     case EE_SCREENS_SEFMX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[0])->Dereference();
@@ -322,7 +320,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: gWorld.RebuildActiveUnits();
         return 0;
-    case EE_SCREENS_SEFMX_IN_EDITOR: return gUIManager->mInScenarioEditor == true;
     case EE_SCREENS_SEFMX_CAMERA_MODE: gWorld.mCameraControl.SetMode(i[0]);
         return 0;
     case EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED: gWorld.mCameraControl.SetMode(gGamePreferences.mSettings.mZoomStyle);
@@ -380,8 +377,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_MINIMAP_UPDATE: EEUIMiniMap::Update(gMiniMap);
         return 0;
     case EE_SCREENS_SEFMX_MINIMAP_REDRAW: gMiniMap->Redraw();
-        return 0;
-    case EE_SCREENS_SEFMX_CAMERA_MOVE_OFF: gWorld.mScenarioManager->mIsMovingCamera = false;
         return 0;
     case EE_SCREENS_SEFMX_FORM_OPEN: theForm->UIForm::Open();
         return 0;

@@ -56,9 +56,6 @@ EEUIFScenarioEditor* SexEditor(void* const* p) { return static_cast<EEUIFScenari
 extern "C" int32_t ee_screenscpp_sex(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     switch (inOp) {
-    case EE_SCREENS_SEX_DEBUG_IDS: return gWorld.mScenarioManager->mShowDebugIDs;
-    case EE_SCREENS_SEX_SET_DEBUG_IDS: gWorld.mScenarioManager->mShowDebugIDs = i[0] != 0;
-        return 0;
     case EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));
     case EE_SCREENS_SEX_CENTER_UNIT: static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))->SetUnit(SexEditor(p)->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
         return 0;

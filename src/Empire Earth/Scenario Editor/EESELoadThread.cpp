@@ -143,8 +143,6 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_UNLOAD_CLASS_BUTTONS: P(p)->UnloadUnitClassButtons((long)a[0]);
         return 0;
-    case EE_SCREENS_SELTX_CLASS_NAME_ID: return K(p)->mNameStringID;
-    case EE_SCREENS_SELTX_CLASS_TYPE: return K(p)->mUnitType;
     case EE_SCREENS_SELTX_CLASS_LAND_BUILDING: return K(p)->IsLandBuilding();
     case EE_SCREENS_SELTX_GHOST: EEGhostUnit::Create(T(p)->mEditor->GetMouseLocation(), (long)a[0], P(p),
                             a[1] != 0 ? ee_screens_seun_angle(T(p)->mEditor->GetUnitTab()) : 0.0f, false);

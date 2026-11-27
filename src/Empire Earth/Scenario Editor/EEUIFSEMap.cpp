@@ -74,9 +74,6 @@ extern "C" int32_t ee_screenscpp_sempx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEMPX_RANDOM_DRAW: return (int32_t)static_cast<URandomIntegers*>(p[0])->Generate(0, 1000000);
     case EE_SCREENS_SEMPX_RANDOM_DELETE: delete static_cast<URandomIntegers*>(p[0]);
         return 0;
-    case EE_SCREENS_SEMPX_SEED_SET: gUserInterface->mRandomSeed = i[0];
-        return 0;
-    case EE_SCREENS_SEMPX_SEED: return (int32_t)gUserInterface->mRandomSeed;
     case EE_SCREENS_SEMPX_PROCESS_SELECTION: static_cast<UIControl*>(p[0])->GetTriggerEvent(kControlTriggerSelectionChanged)->ProcessEvent(NULL, static_cast<UIControl*>(p[0]));
         return 0;
     case EE_SCREENS_SEMPX_FILE_ENTRIES: EEUIFileComboEntries(static_cast<UIControl*>(p[0]));

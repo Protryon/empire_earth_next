@@ -2,6 +2,7 @@
 //! (`ee_screenscpp_seetx` .. `_seinx`), the toolkit's calls (`EE_SCREENS_TRGX_R_*`) answered in Rust through
 //! `ee_ui::direct`, the hosts' entries (an op composed, else `None` for the C++ host's) and the `extern "C"` the
 //! C++ still calls (the place fills, the two sorts' comparisons, `EESETriggerJump`).
+#![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_long, c_ulong, c_void};
 
@@ -64,6 +65,50 @@ unsafe fn found(p: [usize; 3], v: usize) -> i32 {
     0
 }
 
+/// A statement that only reads a member of a Rust record (were the statement hosts' cases): a unit class's, a tech
+/// node's data's, a trigger's entries' and values; None for the C++'s.
+///
+/// # Safety
+/// p0 is the live object the statement names.
+unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
+    use crate::gamecpp::records::uc_fields;
+    use crate::screens::editor_trigger::*;
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_TRIGGER_FIELDS};
+    use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper, EeScenarioTriggerFields};
+    use ee_sim::tech::nodes::EeTechNodeDataFields;
+    const ON: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_ON as u32;
+    const DURATION: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_DURATION as u32;
+    const LOOPING: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_LOOPING as u32;
+    const CINEMATIC: u32 = EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CINEMATIC as u32;
+    // SAFETY: (every read) the live object's record, as the C++ statements read it
+    unsafe {
+        let class = || &*uc_fields(p[0]);
+        // the node's `mData` (the record itself)
+        let node = || {
+            let data = *((p[0] + ee_sim::world::layout::layout().node_data as usize) as *const usize);
+            &*(data as *const EeTechNodeDataFields)
+        };
+        let trigger = || {
+            &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)
+        };
+        Some(match op {
+            EE_SCREENS_SEETX_CLASS_SELECTABLE => class().mIsScenarioSelectable as i32,
+            EE_SCREENS_SEETX_CLASS_TYPE => class().mUnitType as i32,
+            EE_SCREENS_SEETX_CLASS_DOMAINS => class().mDomains as i32,
+            EE_SCREENS_SEETX_NODE_UNIT_CLASS => node().mUnitClass as i32,
+            EE_SCREENS_SEETX_NODE_NAME_ID => node().mNameID as i32,
+            EE_SCREENS_SEETX_NODE_ID => node().mID as i32,
+            EE_SCREENS_SETRX_CONDITION_NOT => (*(p[0] as *const EeScenarioTConditionWrapper)).mIsNot as i32,
+            EE_SCREENS_SETRX_EFFECT_DELAY => (*(p[0] as *const EeScenarioTEffectWrapper)).mDelay as i32,
+            ON => trigger().mIsOn as i32,
+            DURATION => trigger().mConditionDuration as i32,
+            LOOPING => trigger().mIsLooping as i32,
+            CINEMATIC => trigger().mIsInCinematic as i32,
+            _ => return None,
+        })
+    }
+}
+
 /// One statement of the family: a toolkit call answered here, else its file's C++ statement host.
 fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     let c = p[0] as Cpp;
@@ -124,6 +169,10 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 Some(t) => out(p, i, t),
                 None => -1,
             },
+            EE_SCREENS_SEOBX_RECORD => {
+                use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_OBJECT_FIELDS};
+                found(p, element_record(EE_SCENARIO_EN_OBJECT_FIELDS, p[0] as u64) as usize)
+            }
             EE_SCREENS_TRGX_R_SLOT => {
                 let s = crate::screens::editor_direct::slot(p[0], i[0] != 0, i[1] as u32, i[2] as u32);
                 found(p, if s.is_null() { 0 } else { *s })
@@ -165,6 +214,9 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 0
             }
             _ => {
+                if let Some(r) = record(op, p) {
+                    return r;
+                }
                 let q = p.map(|v| v as *mut c_void);
                 let host = match op {
                     0..=199 => sys::ee_screenscpp_seetx,
@@ -253,4 +305,32 @@ pub extern "C" fn ee_screens_trgx_unit_type_less(a: c_ulong, b: c_ulong) -> bool
 #[no_mangle]
 pub extern "C" fn ee_screens_trgx_trigger_jump(kind: c_ulong, selection: c_ulong) {
     trgx::trigger_jump(&mut live(), kind, selection);
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    use ee_sim::scenario::fields::{EeScenarioTConditionWrapper, EeScenarioTEffectWrapper};
+    use ee_sim::world::layout::{with_test_layout, EeWorldLayout};
+
+    #[test]
+    fn record_statements_read_the_class_and_the_trigger_entries() {
+        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x10, ..Default::default() });
+        let mut class = vec![0u64; 0x200];
+        let c = class.as_mut_ptr() as usize;
+        let wrapper = EeScenarioTConditionWrapper { mIsNot: true, ..Default::default() };
+        let entry = EeScenarioTEffectWrapper { mDelay: 0xffff_fffe, ..Default::default() };
+        // SAFETY: the block holds the class's record at its test offset; the entries are records themselves
+        unsafe {
+            (*crate::gamecpp::records::uc_fields(c)).mDomains = 0x81;
+            (*crate::gamecpp::records::uc_fields(c)).mIsScenarioSelectable = true;
+            assert_eq!(record(EE_SCREENS_SEETX_CLASS_DOMAINS, [c, 0, 0]), Some(0x81), "an unsigned char");
+            assert_eq!(record(EE_SCREENS_SEETX_CLASS_SELECTABLE, [c, 0, 0]), Some(1));
+            let w = &wrapper as *const EeScenarioTConditionWrapper as usize;
+            assert_eq!(record(EE_SCREENS_SETRX_CONDITION_NOT, [w, 0, 0]), Some(1));
+            let e = &entry as *const EeScenarioTEffectWrapper as usize;
+            assert_eq!(record(EE_SCREENS_SETRX_EFFECT_DELAY, [e, 0, 0]), Some(-2), "(int32_t) of the delay");
+            assert_eq!(record(EE_SCREENS_SEETX_ALIGN, [c, 0, 0]), None);
+        }
+    }
 }

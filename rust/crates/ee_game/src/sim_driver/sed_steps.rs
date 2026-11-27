@@ -157,6 +157,12 @@ pub fn unit_ref(word: &str) -> c_ulong {
     id
 }
 
+/// The ghost `g`'s record (under the ghosts' lock).
+fn ghost_at<'a>(g: usize) -> &'a mut ee_sim::units::obj_fields::EeUnitsGhostFields {
+    // SAFETY: a live ghost of the world's list, under its lock (the callers')
+    unsafe { &mut *gc::records::ghost_fields(g) }
+}
+
 /// The ghosts put on the tile (X, Y) as EEPreviewPlacement puts them under the mouse over the map: each on the tile
 /// (a farm ghost on its slot), at the tile's centre (an even size: its corner) at the mesh's height, FillSquare
 /// deciding whether it can be placed, its tile from its class.
@@ -166,15 +172,15 @@ fn put_ghosts(tx: c_long, ty: c_long) {
     let n = h(O::GhostCount, 0, &[]) as c_ulong;
     for i in 0..n {
         let ghost = h(O::GhostAt, 0, &[i as i64]) as usize;
-        h(O::GhostSetTileX, ghost, &[tx as i64]);
-        h(O::GhostSetTileY, ghost, &[ty as i64]);
+        ghost_at(ghost).mTileX = tx;
+        ghost_at(ghost).mTileY = ty;
         let kind = h(O::GhostUnitType, ghost, &[]) as c_long;
         // kUnitTypeFarm, kUnitTypeRoboticFarm
         if (kind == 0x2a || kind == 0x33a) && h(O::GhostCount, 0, &[]) != 1 {
             h(O::GhostSetFarmSlot, ghost, &[i as i64]);
         }
         let half = if (h(O::GhostTileSize, ghost, &[]) & 1) == 0 { 0.0f32 } else { 0.5f32 };
-        let (gx, gy) = (h(O::GhostTileX, ghost, &[]) as c_long, h(O::GhostTileY, ghost, &[]) as c_long);
+        let (gx, gy) = (ghost_at(ghost).mTileX, ghost_at(ghost).mTileY);
         let px = gx as f32 + half;
         let py = gy as f32 + half;
         let mut pz = 0.0f32;
@@ -189,9 +195,9 @@ fn put_ghosts(tx: c_long, ty: c_long) {
         hf(O::GhostSetPosition, ghost, &[], &[px, py, pz]);
         h(O::GhostFillSquare, ghost, &[]);
         hf(O::GhostLocationToTile, ghost, &[], &[px, py, pz]);
-        let (gx, gy) = (h(O::GhostTileX, ghost, &[]), h(O::GhostTileY, ghost, &[]));
+        let (gx, gy) = (ghost_at(ghost).mTileX as i64, ghost_at(ghost).mTileY as i64);
         if h(O::MapGetTile, 0, &[gx, gy]) == 0 {
-            h(O::GhostSetCanPlace, ghost, &[0]);
+            ghost_at(ghost).mCanPlace = false;
         }
     }
     gc::h(gc::O::RoGhostUnlock, 0, &[]);
@@ -206,8 +212,8 @@ fn ghost_text() -> String {
         s += &format!(
             " {}@{},{}{}",
             h(O::GhostUnitType, ghost, &[]) as c_long,
-            h(O::GhostTileX, ghost, &[]) as c_long,
-            h(O::GhostTileY, ghost, &[]) as c_long,
+            ghost_at(ghost).mTileX,
+            ghost_at(ghost).mTileY,
             if gc::h(gc::O::RoGhostCanPlace, ghost, &[]) != 0 { "+" } else { "-" }
         );
     }
@@ -433,9 +439,9 @@ pub fn step(w: &[String]) -> Step {
                 let ghost = h(O::GhostAt, 0, &[k]) as usize;
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));
                 h(O::GhostSetTransformation, ghost, &[&t as *const GeTransformation as i64]);
-                h(O::GhostSetTileX, ghost, &[l(1) as i64]);
-                h(O::GhostSetTileY, ghost, &[l(2) as i64]);
-                h(O::GhostSetCanPlace, ghost, &[1]);
+                ghost_at(ghost).mTileX = l(1) as c_long;
+                ghost_at(ghost).mTileY = l(2) as c_long;
+                ghost_at(ghost).mCanPlace = true;
             }
             gc::h(gc::O::RoGhostUnlock, 0, &[]);
             // SAFETY: the unit tab's and the action's Rust objects

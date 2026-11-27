@@ -247,11 +247,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_TREE_NODE: EESEOutSlot(p) = static_cast<EEPlayer*>(p[1])->GetTechTree()->Get(i[0]); return 0;
     case EE_SCREENS_SEUNX_CLASS: EESEOutSlot(p) = gUnitClassTable[i[0]]; return 0;
     case EE_SCREENS_SEUNX_PLAYER_ID: return (int32_t)static_cast<EEPlayer*>(p[1])->GetPlayerID();
-    case EE_SCREENS_SEUNX_GAIA_PLACEABLE: return static_cast<EEUnitClass*>(p[1])->mIsGaiaPlaceable;
-    case EE_SCREENS_SEUNX_PLAYER_PLACEABLE: return static_cast<EEUnitClass*>(p[1])->mIsPlayerPlaceable;
     case EE_SCREENS_SEUNX_CLASS_IS_GATE: return static_cast<EEUnitClass*>(p[1])->mCategory == kUnitCategoryGate;
-    case EE_SCREENS_SEUNX_NODE_KIND: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mKind;
-    case EE_SCREENS_SEUNX_NODE_ID: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mID;
     case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)static_cast<EETechTreeNode*>(p[1])->GetUnitClass(0);
     case EE_SCREENS_SEUNX_WALL_SET_TECH: SeunTab(p[1])->mBuildWall.mTechnology = i[0]; return 0;
     case EE_SCREENS_SEUNX_WALL_INITIALIZE: ee_screens_wall_initialize(&SeunTab(p[1])->mBuildWall, (int32_t)i[0]); return 0;
@@ -271,7 +267,6 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_R_PRESSED: return UIManager::GetRMouseButton()->JustPressed();
     case EE_SCREENS_SEUNX_R_RELEASED: return UIManager::GetRMouseButton()->JustUnpressed();
     case EE_SCREENS_SEUNX_PICK_UNIT: EESEOutSlot(p) = gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), 0); return 0;
-    case EE_SCREENS_SEUNX_UNIT_ID: return (int32_t)static_cast<EEUnit*>(p[1])->mUnitID;
     case EE_SCREENS_SEUNX_UNIT_IS_GATE: return static_cast<EEUnit*>(p[1])->mUnitClass->mCategory == kUnitCategoryGate;
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
