@@ -189,6 +189,15 @@ pub fn test_port_offset() -> u16 {
     }
 }
 
+/// The record `conf`'s scalar `which` as a host op's answer (NULL: 0): the game layers answer the hosts' one-line
+/// config reads with it (R6 WON lobby and network round 41: ConfigPort, ConfigLobbyPortTest, ConfigNoPingInProgress,
+/// ConfigAllowJoinWithoutPing, ConfigAllowDuplicates, ConfigPingCeiling, ConfigPublic), so the drivers' scripted
+/// hosts still see the ops.
+pub(crate) fn num_of(conf: isize, which: EeWonLobbyConfNum) -> isize {
+    // SAFETY: the ops' `a` is the lobby's record (or NULL)
+    unsafe { ee_won_lobbyconf_num(conf as *const EeWonLobbyConf, which) as isize }
+}
+
 static CURRENT: AtomicPtr<EeWonLobbyConf> = AtomicPtr::new(std::ptr::null_mut());
 
 /// The running lobby's config (`GetLobbyConfig()`), if any. The lobby runs on the game's thread: no reference is

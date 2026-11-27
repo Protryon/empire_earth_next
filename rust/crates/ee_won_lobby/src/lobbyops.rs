@@ -34,6 +34,15 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
     if !ee_won_net::cppnet::bound() {
         return None;
     }
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    match op {
+        Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
+        Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
+        Op::ConfigLobbyPortTest => {
+            return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)
+        }
+        _ => {}
+    }
     lobby_op(op, a, b, c, d, out)
 }
 

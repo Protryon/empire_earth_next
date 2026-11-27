@@ -19,7 +19,6 @@
 #include "rust/won_net/reqdir.h"
 #include "rust/won_net/reqops.h"
 #include "rust/won_net/adminop.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_lobby/staging.h"
 
 // ---- LobbyLogic.cpp: RustLogic, the shell (and the base: runs network ops, tracked so they can be killed)
@@ -728,8 +727,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
         return 0;
     case EeWonLobbyOp::GameSetShowDetails: g->SetShowDetails(inC != 0);
         return 0;
-    case EeWonLobbyOp::LobbyConfigGet: return (intptr_t)ee_won_lobbyconf_current();
-    case EeWonLobbyOp::ConfigAllowJoinWithoutPing: return ee_won_lobbyconf_num(static_cast<EeWonLobbyConf*>(inA), EeWonLobbyConfNum::AllowJoinGameWithoutPing);
     case EeWonLobbyOp::Exit: LobbyExit((int)inC); return 0;
     case EeWonLobbyOp::Now: return (intptr_t)time(NULL);
     default: return LanLogicHostCall(static_cast<RustLogic*>(inLogic), inOp, inA, inB, inC, inD);
