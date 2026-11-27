@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/math.h"
 #include "rust/data/ffi.h"
 
 /// `kAreaEffectHealing` (ee/EEAreaEffectKindIDs.h).
@@ -1184,8 +1185,7 @@ struct EeCalamityData {
   bool mUnusedClassFlag;
 };
 
-/// An area effect's numbers (`EEAreaEffect` and its kinds' members; its location, template and owner unit are C++
-/// members).
+/// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
 struct EeAreaEffectFields {
   /// The template's kind when the effect was made: the original's class.
   long mKind;
@@ -1197,6 +1197,12 @@ struct EeAreaEffectFields {
   long mCount;
   /// The morale from buildings' recount flag.
   bool mDirty;
+  /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
+  EeGe2DPoint mLocation;
+  /// The template (referenced; `EEE2DMarchingIcons` reads its kind and icon count).
+  class EEAreaEffectTemplate *mTemplate;
+  /// The owner unit (referenced; NULL until `SetUnit`).
+  class EEComplexUnit *mUnit;
 };
 
 /// One of a unit's own effects: its location and, for a morale from buildings, its recount flag and count.
@@ -2044,10 +2050,7 @@ void ee_area_effect_mark_dirty(EeAreaEffectFields *e);
 ///
 /// # Safety
 /// `e` must be valid.
-long ee_area_effect_checksum(const EeAreaEffectFields *e,
-                             float location_x,
-                             float location_y,
-                             long unit_id);
+long ee_area_effect_checksum(const EeAreaEffectFields *e, long unit_id);
 
 /// A new, empty running state (the C++ fills it, then saves and frees it).
 EeAreaEffectRunning *ee_area_effect_running_new();
