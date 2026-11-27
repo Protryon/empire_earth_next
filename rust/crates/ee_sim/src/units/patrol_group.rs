@@ -540,6 +540,7 @@ impl PatrolGroupHost for Ffi {
         let which = if flag { EE_UNITS_PG_SELECT_FLAG } else { EE_UNITS_PG_SELECT };
         unsafe { ee_units_pg_host_unit(which, unit, player) != 0 }
     }
+    #[allow(clippy::unnecessary_cast)] // `unsigned long` is 32-bit here, 64-bit on LP64
     fn unit_id(&mut self, unit: u64) -> u32 {
         let l = crate::world::layout::layout();
         // SAFETY: the live unit's RTSUnit record (`(uint32_t)theUnit->mUnitID`)

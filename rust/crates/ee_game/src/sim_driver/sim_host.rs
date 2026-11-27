@@ -595,7 +595,7 @@ fn combat_capture_sweep() {
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         tick_ms: physics_record().mTickTimeMs as i32,
         tick_seconds: physics_record().mTickSeconds,
-        regeneration_interval: rules().combat.regeneration_interval as c_long as i32,
+        regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
         ctx: std::ptr::null_mut(),
         host: combat_host,
