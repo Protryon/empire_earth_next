@@ -100,7 +100,7 @@ extern "C" void ee_units_host_unit_order_build(uint32_t inUnit, uint32_t inTarge
 
 extern "C" void ee_units_host_unit_drop_gathered(uint32_t inUnit)
 {
-    ComplexOf(inUnit)->SetGatheredResource(NULL);
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, (ComplexOf(inUnit)), (int64_t)(uintptr_t)NULL, 0, 0);
 }
 
 extern "C" void ee_units_host_work_farm(uint32_t inFarm, uint32_t inUnit)

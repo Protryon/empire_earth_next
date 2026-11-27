@@ -159,6 +159,26 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     // SAFETY: as above
     let u = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 15 (fork D): the squadron goals' bodies (a the unit, b the goal)
+        EE_UNITS_AG_QUEUE_SQUADRON | EE_UNITS_AG_SET_SQUADRON => {
+            use crate::units::cu_world::{EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS, EE_UNITS_CU_DO_SET_SQUADRON_GOALS};
+            let what = if op == EE_UNITS_AG_QUEUE_SQUADRON {
+                EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS
+            } else {
+                EE_UNITS_CU_DO_SET_SQUADRON_GOALS
+            };
+            // SAFETY: as above
+            unsafe {
+                crate::units::cu_body::game::ee_units_cu_body(
+                    what,
+                    a as usize as *mut _,
+                    b as i64,
+                    i64::from(c != 0),
+                    0,
+                )
+            };
+            0
+        }
         EE_UNITS_AG_CLEAR_QUEUE => {
             cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, a, c as c_ulong as i64, 0, 0);
             0

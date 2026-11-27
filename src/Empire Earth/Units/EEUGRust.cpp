@@ -196,12 +196,12 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ObjectOf<EEComplexUnit>(inA)->mPlayer->NoticeForeignUnit(ObjectOf<EEUnit>(inB)); return 0;
     // the unload transport's
     case EE_UNITS_GOAL_HOST_X_IS_TRANSPORT: return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass()) != NULL;
-    case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_UNLOAD_AT: return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->CanUnloadAt(ObjectOf<EEComplexUnit>(inA), (long)ioArgs->i[0], (long)ioArgs->i[1]);
+    case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_UNLOAD_AT: return (bool)(ee_units_ucn_can_unload_at((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (int32_t)((long)ioArgs->i[0]), (int32_t)((long)ioArgs->i[1])));
     case EE_UNITS_GOAL_HOST_X_TILE_FREE: return EEIsTileFree(ObjectOf<EEComplexUnit>(inA), (long)ioArgs->i[0], (long)ioArgs->i[1]);
     case EE_UNITS_GOAL_HOST_X_TRANSPORT_UNLOAD_TILES: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindUnloadTiles(ObjectOf<EEComplexUnit>(inA), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1], &TilesAt(ioArgs)[2], &TilesAt(ioArgs)[3]); return 0;
     case EE_UNITS_GOAL_HOST_X_AIRPLANE_UNLOAD_TILES: EEUnitClassOfKind<EE_CLASS_KIND_AIRPLANE>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindUnloadTiles(ObjectOf<EEComplexUnit>(inA), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1], &TilesAt(ioArgs)[2], &TilesAt(ioArgs)[3]); return 0;
-    case EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR: return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->CanUnloadNear(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inA)->GetCargo(0), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1], &TilesAt(ioArgs)[2]);
-    case EE_UNITS_GOAL_HOST_UNLOAD_AT: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->UnloadAt(ObjectOf<EEComplexUnit>(inA), (long)ioArgs->i[0], (long)ioArgs->i[1]); return 0;
+    case EE_UNITS_GOAL_HOST_X_CAN_UNLOAD_NEAR: return (bool)(ee_units_ucn_can_unload_near((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)->GetCargo(0)), (const long(*)[2])(&TilesAt(ioArgs)[0]), (const long(*)[2])(&TilesAt(ioArgs)[1]), (const long(*)[2])(&TilesAt(ioArgs)[2])));
+    case EE_UNITS_GOAL_HOST_UNLOAD_AT: ee_units_uck_dispatch(EE_UNITS_BODY_UNLOAD_AT, (EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (ObjectOf<EEComplexUnit>(inA)), 0, ((long)ioArgs->i[0]), ((long)ioArgs->i[1]), NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_SPACE_UNLOAD_SOUND: return gSpaceUnloadSoundID;
     case EE_UNITS_GOAL_HOST_X_SOUND_GET: return Handle(EESoundObject::Get((long)ioArgs->i[0]));
     case EE_UNITS_GOAL_HOST_X_SOUND_PARAMETERS:
@@ -213,14 +213,14 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     // the load goals' (the unit and class reads give zeros for no unit; the class's are Rust's views)
     case EE_UNITS_GOAL_HOST_X_NO_WAYPOINTS: return ObjectOf<EEComplexUnit>(inA)->mWaypoints.empty();
     case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_LOAD:
-        return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->CanLoad(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB));
+        return (bool)(ee_units_ucn_can_load((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inB))));
     // goal_more.rs's (BOARDING, the rendezvous units, SURROUNDING_TILES, NEXT_RESOURCE, RESOURCE_OF_KIND, MINING_BEAM)
-    case EE_UNITS_GOAL_HOST_X_BOARDING_FIND: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inB)->GetUnitClass())->FindBoardingLocation(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB), thePoint, *reinterpret_cast<GE3DPoint*>(&ioArgs->f[3])); return 0;
+    case EE_UNITS_GOAL_HOST_X_BOARDING_FIND: (bool)(ee_units_ucn_boarding_location((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inB)->GetUnitClass())), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inB)), &thePoint.mX, &(*reinterpret_cast<GE3DPoint*>(&ioArgs->f[3])).mX)); return 0;
     case EE_UNITS_GOAL_HOST_X_UNITS_CLEAR: sGoalUnits.clear(); return 0;
     case EE_UNITS_GOAL_HOST_X_UNITS_PUSH: sGoalUnits.push_back(ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_COMPLEXES_CLEAR: sGoalComplexes.clear(); return 0;
     case EE_UNITS_GOAL_HOST_X_COMPLEXES_PUSH: sGoalComplexes.push_back(ObjectOf<EEComplexUnit>(inB)); return 0;
-    case EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE: return Handle(ObjectOf<EEComplexUnit>(inA)->mUnitClass->FindNextResource(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB), (long)ioArgs->i[0], &sGoalUnits));
+    case EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE: return Handle(((EEUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE, (ObjectOf<EEComplexUnit>(inA)->mUnitClass), (ObjectOf<EEComplexUnit>(inA)), (uint64_t)(uintptr_t)(ObjectOf<EEUnit>(inB)), (int64_t)((long)ioArgs->i[0]), (int64_t)(uint64_t)(uintptr_t)(&sGoalUnits), NULL)));
     case EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND: return Handle(ObjectOf<EEComplexUnit>(inA)->mUnitClass->FindResourceOfKind(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB), ObjectOf<EEUnit>((uint64_t)ioArgs->i[3]), (long)ioArgs->i[0], (unsigned long)ioArgs->i[1], &sGoalUnits, ioArgs->i[2] != 0));
     case EE_UNITS_GOAL_HOST_X_TILES_CLEAR: sGoalTiles.clear(); return 0;
     case EE_UNITS_GOAL_HOST_X_SURROUNDING_FILL: ObjectOf<EEComplexUnit>(inA)->mUnitClass->GetSurroundingTiles(ObjectOf<EEComplexUnit>(inA), sGoalTiles, 1, 0); return 0;
@@ -230,7 +230,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT: ::gWorld.GetEffectManager()->CreateEffect(ObjectOf<EEComplexUnit>(inA), thePoint, EEGraphicEffect::Get(kGraphicEffectSpaceCitizenMiningBeam), &sGoalEffect, 0); return 0;
     case EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT: ObjectOf<EEComplexUnit>(inA)->mFireEffect = sGoalEffect; return 0;
     case EE_UNITS_GOAL_HOST_X_RESET_EFFECT: sGoalEffect = EEEffectHandle(); return 0;
-    case EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindRendezvousTiles(&sGoalComplexes, ObjectOf<EEComplexUnit>(inA), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1]); return 0;
+    case EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS: ee_units_ucn_rendezvous_tiles((uint64_t)(uintptr_t)(EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())), (uint64_t)(uintptr_t)(&sGoalComplexes), (uint64_t)(uintptr_t)(ObjectOf<EEComplexUnit>(inA)), (long(*)[2])(&TilesAt(ioArgs)[0]), (long(*)[2])(&TilesAt(ioArgs)[1])); return 0;
     case EE_UNITS_GOAL_HOST_X_TECH_TREE_GET: return Handle(ObjectOf<EEComplexUnit>(inA)->mPlayer->GetTechTree()->Get((long)ioArgs->i[0]));
     case EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS: return EEEvent::GetEventEffect(EEEvent::Get(ObjectOf<EETechTreeNode>(inA)->mData->mResearchedEvent)->GetEffect(0))->mNewUnitClass;
     case EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE: return ObjectOf<EETechTreeNode>(inA)->GetIsAvailable();
@@ -282,7 +282,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED: return EEIsLineToUnitBlocked(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB), &sGoalBlocker, &sGoalBlockTile[0], &sGoalBlockTile[1]);
     // the gathering's (world.rs: BeginGathering, Work, SearchNavalResource)
     case EE_UNITS_GOAL_HOST_TAKE_HIT: ObjectOf<EEUnit>(inA)->TakeHit(ObjectOf<EEComplexUnit>(inB), UMFloatToLong(ObjectOf<EEComplexUnit>(inB)->mStats->mAttack), 0, 1); return 0;
-    case EE_UNITS_GOAL_HOST_REGROW: ObjectOf<EEUnit>(inA)->RegrowForest(ObjectOf<EEComplexUnit>(inB)); return 0;
+    case EE_UNITS_GOAL_HOST_REGROW: ee_units_eu_more(EE_UNITS_EUM_DO_REGROW_FOREST, (ObjectOf<EEUnit>(inA)), (ObjectOf<EEComplexUnit>(inB)), 0, 0); return 0;
     case EE_UNITS_GOAL_HOST_X_WORK_TIME_FACTOR: ioArgs->f[0] = EEGameVariant::GetGameVariant(::gWorld.mGameOptions.mVariant)->mWorkTimeFactor; return 0;
     case EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: return EEGetRules().Epoch(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;
     // the location goal's
@@ -296,7 +296,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
         return 0;
     case EE_COMBAT_G_STEP: EECombatStep((int32_t)ioArgs->i[0], ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnitGoal>((uint64_t)ioArgs->i[2]), ObjectOf<EEUnit>((uint64_t)ioArgs->i[1])); return 0;
     case EE_COMBAT_G_CLASS_NAME: return ObjectOf<EEComplexUnit>(inA)->mUnitClass != NULL ? (int64_t)(uintptr_t)(const char*)ObjectOf<EEComplexUnit>(inA)->mUnitClass->mName : 0;
-    case EE_COMBAT_G_RELEASE_HEAL_EFFECT: ObjectOf<EEComplexUnit>(inA)->ReleaseHealEffect(); return 0;
+    case EE_COMBAT_G_RELEASE_HEAL_EFFECT: ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT, (ObjectOf<EEComplexUnit>(inA)), NULL, 0); return 0;
     case EE_COMBAT_G_CAN_HEAL: return EECanHeal(ObjectOf<EEUnit>(inA), ObjectOf<EEComplexUnit>((uint64_t)ioArgs->i[0]));
     }
     return 0;

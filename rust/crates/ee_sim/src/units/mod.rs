@@ -222,6 +222,7 @@ pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;
 pub mod unload;
+pub(crate) mod upd_calls;
 pub mod upd_entry;
 pub mod upd_split;
 pub mod update;

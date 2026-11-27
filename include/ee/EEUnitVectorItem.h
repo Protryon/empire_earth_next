@@ -64,8 +64,6 @@ public:
     // 0x205843: inserts a goal at a position (appending past the end), the unit its owner
     void Insert(unsigned long inIndex, EEUnitGoal* inGoal) { this->GoalOp(2, inIndex, inGoal); }
     void Add(EEUnitGoal* inGoal) { this->GoalOp(0, 0, inGoal); }       // 0x1ed61b: appended, the unit its owner
-    void PopBack() { this->GoalOp(3, 0, NULL); }                         // the last goal removed and deleted
-    void PopFront() { this->GoalOp(4, 0, NULL); }                        // the first goal removed and deleted
     EEUnitGoal* GetFront() { return this->mGoals.front(); }             // 0x1f8a26 (EEUICUnitIconBar 0x25ad15)
     EEUnitGoal* GetGoalAt(unsigned long inIndex) { return this->mGoals[inIndex]; }
     // the goals (kind, then data) and the timer from and to the saved game; the first error (ee_units goals.rs)

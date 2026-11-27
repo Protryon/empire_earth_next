@@ -49,7 +49,6 @@ public:
     ~EEUnitGoal() { this->Call(EE_UNITS_GOAL_DESTROY); }
 
     // the original's virtuals (vtable 0x43cc64, by slot), each one call of the kind's body
-    void AddCreatedUnit(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_ADD_CREATED_UNIT, H(inUnit)); }   // +0x04
     void GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation)   // +0x08 (the base: told to the group)
         { ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, this->Base(), H(inUnit), (float(*)[3])&outLocation.mX, true); }
     // +0x0c (the gather goal reports 5000 while not active)
@@ -59,7 +58,6 @@ public:
     long GetOutOfSynchChecksum() { return (long)this->Call(EE_UNITS_GOAL_CHECKSUM); }   // +0x18
     void GetDebugLine(UWideString& ioText);                    // +0x1c
     // +0x24 (kGoalLoadTransport, kGoalLoadGarrison)
-    bool IsLoadGoal() { return this->mKind == 7 || this->mKind == 12; }
     void GetGoalLocation(GE3DPoint& outLocation)               // +0x28
         { ee_units_goal_point(EE_UNITS_GOAL_LOCATION, this->Base(), 0, (float(*)[3])&outLocation.mX, true); }
     long GetStartAction() { return (long)this->Call(EE_UNITS_GOAL_START_ACTION); }            // +0x30
@@ -72,8 +70,6 @@ public:
     void Start(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_START, H(inUnit)); }          // +0x54
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x58
     // +0x5c: the base goal's count, then the kind's (the attack unit's: 0 also clears the sidestep count)
-    void SetPathAttempts(long inValue) { ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, reinterpret_cast<EeUnitsGoalBase*>(this), inValue); }
-    void SetStartTime(long inValue) { this->mStartTime = inValue; }   // +0x60
     bool EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent) { return this->Call(EE_UNITS_GOAL_EVALUATE, H(inUnit), inEvent) != 0; }  // +0x64
     void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit) { this->Call3(EE_UNITS_GOAL_REPLACE_UNIT, H(inOld), H(inNew), (int64_t)H(inUnit)); }  // +0x6c
     bool Suits(EEUnit* inUnit) { return this->Call(EE_UNITS_GOAL_SUITS, H(inUnit)) != 0; }    // +0x70
@@ -145,10 +141,7 @@ public:
     bool GetIsForcedMove() const { return this->Location().forced_move; }
     bool GetIsAutoWaypoint() const { return this->Location().auto_waypoint; }
     void SetUseGroupMovement(bool inValue) { ee_units_location_goal_set_group(H(this), 0, inValue); }
-    unsigned char GetGroupPathState() const { return this->Location().group_path_state; }
-    void SetGroupPathState(unsigned char inValue) { ee_units_location_goal_set_group(H(this), 1, inValue); }
     // whether inUnit faces the goal's yaw (within a degree); if so it is turned to it exactly (EEUGLocation::FaceYaw)
-    bool FaceYaw(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_FACE_YAW, H(inUnit)) != 0; }
 
     // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
     // point to start at, both referenced (EEUGPatrol(inGroup, inTarget, inArg))
@@ -188,7 +181,6 @@ public:
     // the transport (its unload tile when asked); another transport (the reference moved, its range taken); whether
     // the transport can unload at the tile (its class's test, else a free tile)
     EEComplexUnit* GetUnloadTransport(long* outX = NULL, long* outY = NULL) { return Of<EEComplexUnit>(ee_units_goal_unload_transport(EE_UNITS_GOAL_UNLOAD_FIELDS, this->Base(), outX, outY)); }
-    void SetUnloadTransport(EEComplexUnit* inTransport) { this->Call(EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, H(inTransport)); }
     bool CanUnloadAtDestination() { return this->Call(EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD) != 0; }
 
     // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
@@ -207,17 +199,9 @@ public:
         return NewCall(2, inArg3, EE_COMBAT_GOAL_NEW_ATTACK, H(inAttacker), H(inTarget), inIsConvert ? 1 : 0);
     }
     EEUnit* GetAttackTarget() const { return Of<EEUnit>(this->Attack().target); }
-    EEComplexUnit* GetAttacker() const { return Of<EEComplexUnit>(this->Attack().attacker); }
-    void SetAttacker(EEComplexUnit* inAttacker) { ee_combat_attack_set_field(H(this), 0, H(inAttacker)); }
     // the old SetTarget (the reference moved, the tile)
     void SetAttackTarget(EEUnit* inTarget) { this->Call(EE_COMBAT_GOAL_SET_TARGET, H(inTarget)); }
     // a gate target becomes the part EEGetAttackPart gives
-    void RetargetGatePart(EEComplexUnit*) { this->Call(EE_COMBAT_GOAL_RETARGET_GATE); }
-    long GetAttackTileX() const { return this->Attack().tile[0]; }
-    long GetAttackTileY() const { return this->Attack().tile[1]; }
-    bool IsConvertAttack() const { return this->Attack().convert != 0; }
-    unsigned long GetSidestepCount() const { return this->Attack().sidestep; }
-    void SetSidestepCount(unsigned long inCount) { ee_combat_attack_set_field(H(this), 1, (uint32_t)inCount); }
     // a heal (kGoalHealUnit; EEUGHealUnit(inTarget, inArg): the location goal at the healee's position, the healee
     // referenced; the load's EEUGHealUnit(inArg): no healee, at 0, 0, 0), its healee, and the location it was made at
     // (the heal goal derived from EEUGLocation until it moved: EELocationGoalPoint reads it)
@@ -238,7 +222,6 @@ public:
     bool IsLoadGarrisonValid() { return this->Field(EE_UNITS_GOAL_LOAD_FIELDS, 4) != 0; }
     unsigned long GetNumLoadUnits() { return (unsigned long)this->Call(EE_UNITS_GOAL_LOAD_UNIT_COUNT); }
     bool HasLoadUnit(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_LOAD_HAS_UNIT, H(inUnit)) != 0; }
-    void AddLoadUnit(EEComplexUnit* inUnit) { this->Call(EE_UNITS_GOAL_LOAD_ADD_UNIT, H(inUnit)); }
     void AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits) { ee_units_goal_add_load_units(this->Base(), &inUnits); }   // goal_calls.rs
 
     // a build/repair goal (kGoalBuildRepair): the player's goal on the building's first part, referenced
@@ -248,7 +231,6 @@ public:
     // the building (NULL once dropped), its class's type, technology, tech tree node and class as the goal took
     // them; whether units other than the building block its footprint
     EEUnit* GetBuildTarget() { return Of<EEUnit>(this->Call(EE_UNITS_GOAL_BUILD_FIELDS)); }
-    long GetBuildTechTreeID() { return (long)this->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1); }
 
     // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
     // inArg)); or the load's empty goal (EEUGGather(inArg))
@@ -260,7 +242,6 @@ public:
     EEUnit* GetGatherStorage() { return Of<EEUnit>(this->Field(EE_UNITS_GOAL_GATHER_FIELDS, 0)); }
     // a waiting area by the resource (true when found); an unfinished living settlement within twice the
     // gatherer's line of sight (NULL if none)
-    bool FindGatherSpot(EEComplexUnit* inUnit) { return this->Call(EE_UNITS_GOAL_GATHER_FIND_SPOT, H(inUnit)) != 0; }
 
     // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime (saved from minor version 0x9d),
     // mCreationTime (from 0xa4), mID the goal's number (from 0x64), mPathAttempts, mB1C (from 0xf), mB1D (from 0x87)):

@@ -26,6 +26,7 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERulesWorld.h"
 #include "ee/EEUnitBehavior.h"
+#include "rust/sim/cp.h"
 
 extern EEToHitTable gToHitTable;           // 0x5318e8 (Empire Earth.cpp; as EECPAttackSubGroupUnit.cpp declares it)
 
@@ -47,8 +48,8 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_CG_IN_REACH: return EECgObject<EEComplexUnit>((int64_t)inUnit)->IsInReach(EECgObject<EEUnit>((int64_t)inA));
     case EE_UNITS_CG_SEEN: return EECombatIsSeenBy(EECgObject<EEUnit>((int64_t)inA), EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer, inB != 0);
     case EE_UNITS_CG_FACES: return EECgObject<EEComplexUnit>((int64_t)inUnit)->mUnitClass->FacesTarget(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA), inB != 0);
-    case EE_UNITS_CG_DISTANCE_SQUARED: (*ioF)[0] = EECgObject<EEComplexUnit>((int64_t)inUnit)->DistanceSquaredToUnit(EECgObject<EEUnit>((int64_t)inA)); return 0;
-    case EE_UNITS_CG_BORDERING: return EECgObject<EEComplexUnit>((int64_t)inUnit)->IsOnTileBorderingTarget(EECgObject<EEUnit>((int64_t)inA));
+    case EE_UNITS_CG_DISTANCE_SQUARED: (*ioF)[0] = (float)(ee_cp_distance_squared_to_unit((uint64_t)(uintptr_t)static_cast<EEUnit*>((EECgObject<EEComplexUnit>((int64_t)inUnit))), (uint64_t)(uintptr_t)(EECgObject<EEUnit>((int64_t)inA)))); return 0;
+    case EE_UNITS_CG_BORDERING: return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING, (EECgObject<EEComplexUnit>((int64_t)inUnit)), (EECgObject<EEUnit>((int64_t)inA)), 0) != 0;
     case EE_UNITS_CG_GATE_CLOSED: return EECombatIsGateClosed(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
     case EE_UNITS_CG_STILL_REACHABLE: return EECombatIsStillReachable(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
     case EE_UNITS_CG_ENEMY_IN_RANGE: return EEIsEnemyWithinRange(EECgObject<EEComplexUnit>((int64_t)inUnit));
@@ -57,11 +58,11 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_CG_FACES_POINT: return EECgObject<EEComplexUnit>((int64_t)inUnit)->GetUnitClass()->FacesPoint(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA)->GetGroundTarget(), true);
     case EE_UNITS_CG_HEAL_IN_RANGE: return EECombatHealInRange(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA));
     case EE_UNITS_CG_REPAIRABLE: return EECgObject<EEComplexUnit>((int64_t)inA)->IsRepairable();
-    case EE_UNITS_CG_FIND_IMPACT: return EEObj(EECgObject<EEUnitClass>((int64_t)inA)->FindImpactUnit(EECgObject<EEComplexUnit>((int64_t)inUnit)));
+    case EE_UNITS_CG_FIND_IMPACT: return EEObj(((EEUnit*)(uintptr_t)ee_units_ucn_impact_unit((uint64_t)(uintptr_t)(EECgObject<EEComplexUnit>((int64_t)inUnit)))));
     case EE_UNITS_CG_GROUND_IMPACT: return EECgObject<EEUnitClass>((int64_t)inA)->CheckGroundImpact(EECgObject<EEComplexUnit>((int64_t)inUnit));
     case EE_UNITS_CG_WATER_IMPACT: return EECgObject<EEUnitClass>((int64_t)inA)->CheckWaterImpact(EECgObject<EEComplexUnit>((int64_t)inUnit));
     case EE_UNITS_CG_SET_TRANSFORMATION: EECgObject<EEComplexUnit>((int64_t)inUnit)->SetTransformation(*EECgObject<GETransformation>(inB), true); return 0;
-    case EE_UNITS_CG_RETARGET_GATE: EECgObject<EEUGRust>((int64_t)inA)->RetargetGatePart(EECgObject<EEComplexUnit>((int64_t)inUnit)); return 0;
+    case EE_UNITS_CG_RETARGET_GATE: EECgObject<EEUGRust>((int64_t)inA)->Call(EE_COMBAT_GOAL_RETARGET_GATE); return 0;
     case EE_UNITS_CG_ATTACK_FRAME_SET: return (int32_t)EEGetAttackFrameSet(EECgObject<EEComplexUnit>((int64_t)inUnit));
     case EE_UNITS_CG_SOUND_FRAME: return (int32_t)EECgObject<EEComplexUnit>((int64_t)inUnit)->GetModel()->mSound1Frames[inB];
     // FacesPoint's turret part inC of the unit's model (ee_sim combat cg_query.rs faces_point)
@@ -121,7 +122,7 @@ uint32_t EEQueryRead(void* inContext, int32_t inCode, uint64_t inObject, int32_t
     case EE_COMBAT_Q_UNIT_SET: return gUnitSetManager.Contains(EEQueryUnit(inObject)->mUnitClass->GetUnitType(), (unsigned long)inArg);
     case EE_COMBAT_Q_SIDE_PART: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(EEQueryUnit(inObject)->GetUnitClass())->IsSidePart(EEQueryUnit(inObject)->mComplexUnit);
     case EE_COMBAT_Q_PATH_ATTEMPTS: return (uint32_t)EEQueryContextOf(inContext)->mGoal->mPathAttempts;
-    case EE_COMBAT_Q_CAN_REACH_UNIT: return EEQueryContextOf(inContext)->mUnit->CanReachUnit(EEQueryUnit(inObject));
+    case EE_COMBAT_Q_CAN_REACH_UNIT: return ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, (EEQueryContextOf(inContext)->mUnit), (EEQueryUnit(inObject)), 0) != 0;
     case EE_COMBAT_Q_ATTACK_REACHABLE: return ee_units_cgq_attack_reachable_from_zero(EEQueryHandleOf(EEQueryContextOf(inContext)->mUnit), inObject);
     case EE_COMBAT_Q_IGNORED: return EEQueryContextOf(inContext)->mUnit->IsTargetIgnored(EEQueryComplex(inObject), true);
     case EE_COMBAT_Q_SEEN: return EECombatIsSeenBy(EEQueryComplex(inObject), EEQueryContextOf(inContext)->mUnit->GetPlayer(), true);
@@ -215,12 +216,12 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_HELP_SET_GOAL: EEQueryComplex(inObject)->SetGoal(EEQueryContextOf(inContext)->mHelpGoal, 1, 0); return 0;
     case EE_COMBAT_W_HELP_START_ACTION: EEQueryComplex(inObject)->StartAction(EEQueryContextOf(inContext)->mHelpGoal->GetStartAction()); return 0;
     case EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER: EEQueryComplex(inObject)->mLastAttacker->Dereference(); return 0;
-    case EE_COMBAT_W_LAUNCH_STORED_MISSILE: EEQueryContextOf(inContext)->mClass->LaunchStoredMissile(EEQueryComplex(inObject)); return 0;
-    case EE_COMBAT_W_RELOAD: EEQueryComplex(inObject)->SetRandomReloadTimer((long)(*ioArgs)[0]); return 0;
+    case EE_COMBAT_W_LAUNCH_STORED_MISSILE: ee_units_ucs_call(EE_UNITS_UCS_DO_LAUNCH_STORED, (EEQueryContextOf(inContext)->mClass), (EEQueryComplex(inObject)), 0, NULL); return 0;
+    case EE_COMBAT_W_RELOAD: ee_units_cu_body(EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER, (EEQueryComplex(inObject)), ((long)(*ioArgs)[0]), 0, 0); return 0;
     case EE_COMBAT_W_FIND_DROP: return EEQueryHandleOf(EECombatFindDropLocation(EEQueryComplex(inObject), NULL, EEQueryContextOf(inContext)->mPoint));
     case EE_COMBAT_W_LINE_BLOCKED_AT: return EEIsLineToUnitBlocked(EEQueryComplex(inObject), EEQueryUnit(inOther), EEObjectOf<EEUnit*>((*ioArgs)[0]), EEObjectOf<long>((*ioArgs)[1]), EEObjectOf<long>((*ioArgs)[2]));
-    case EE_COMBAT_W_LAUNCH_SHOT: EEQueryContextOf(inContext)->mClass->LaunchShot(EEQueryComplex(inObject), EEQueryUnit(inOther), EEQueryContextOf(inContext)->mPoint, NULL); return 0;
-    case EE_COMBAT_W_LAUNCH_FROM_TURRET: EEQueryContextOf(inContext)->mClass->LaunchFromTurret(EEQueryComplex(inObject), EEQueryUnit(inOther), EEQueryContextOf(inContext)->mPoint); return 0;
+    case EE_COMBAT_W_LAUNCH_SHOT: ee_units_uc_call(EE_UNITS_UC_DO_LAUNCH_SHOT, (EEQueryContextOf(inContext)->mClass), (EEQueryComplex(inObject)), (uint64_t)(uintptr_t)(EEQueryUnit(inOther)), (int64_t)(uint64_t)(uintptr_t)(NULL), 0, (const float(*)[3])&(EEQueryContextOf(inContext)->mPoint).mX, NULL); return 0;
+    case EE_COMBAT_W_LAUNCH_FROM_TURRET: ee_units_uc_call(EE_UNITS_UC_DO_LAUNCH_FROM_TURRET, (EEQueryContextOf(inContext)->mClass), (EEQueryComplex(inObject)), (uint64_t)(uintptr_t)(EEQueryUnit(inOther)), 0, 0, (const float(*)[3])&(EEQueryContextOf(inContext)->mPoint).mX, NULL); return 0;
     case EE_COMBAT_W_SHOT_EFFECT_AT: gWorld.GetEffectManager()->CreateEffect(EEQueryComplex(inObject), EEQueryContextOf(inContext)->mPoint, EEQueryContextOf(inContext)->mClass->mShotEffect, NULL, 0); return 0;
     // damage.rs (R5b.2, tenth round): ApplyHit, ApplyAreaDamage, ComputeDamage
     case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], EEQueryUnit(inOther)->mUnitClass, EEQueryComplex(inObject)->mPlayer->GetPlayerID(), EEQueryUnit(inOther)->mPlayer->GetPlayerID()));

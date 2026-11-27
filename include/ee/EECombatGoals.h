@@ -58,7 +58,6 @@ inline void EECombatCaptureHostRead(uint32_t inFunc, const EEComplexUnit* inUnit
 // EEUGAttackUnit's IsStillReachable and IsGateClosed (inGoal the attack goal; their CBQR records here),
 // EEIsEnemyWithinRange, FacesPoint (inClass `this`), EEUGHealUnit's IsInRange (the healer's heal range)
 // (ee_sim combat cg_query.rs: the marshalling and the CBQR records)
-inline bool EECombatIsInReach(EEComplexUnit* inUnit, EEUnit* inTarget) { return ee_units_cgq_in_reach(EECombatObj(inUnit), EECombatObj(inTarget)); }
 inline bool EECombatIsStillReachable(EEComplexUnit* inUnit, EEUGRust* inGoal)
     { return ee_units_cgq_still_reachable(EECombatObj(inUnit), EECombatObj(inGoal)); }
 inline bool EECombatIsGateClosed(EEComplexUnit* inUnit, EEUGRust* inGoal)
