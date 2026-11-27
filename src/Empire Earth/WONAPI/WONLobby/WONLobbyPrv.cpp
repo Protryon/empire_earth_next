@@ -784,11 +784,6 @@ static GUIString* T(intptr_t a) { return reinterpret_cast<GUIString*>(a); }
 static ServerContext* SC(intptr_t a) { return reinterpret_cast<ServerContext*>(a); }
 static RustServerOp* FW(intptr_t a) { return static_cast<RustServerOp*>(reinterpret_cast<AsyncOp*>(a)); }
 // a new object with one reference the Rust gives back (the original's SmartPtr local)
-static intptr_t Held(AsyncOp* inOp)
-{
-    inOp->AddRef();
-    return (intptr_t)inOp;
-}
 template <class X> static intptr_t Held(const SmartPtr<X>& inPtr)
 {
     if (inPtr.get() != NULL) inPtr->AddRef();
@@ -813,7 +808,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::InitStatusRes: LobbyBroadcastEvent(LoginInitStatusEvent(gLobbyResources[a].mString, gLobbyResources[c].mString, (d & 1) != 0, (int)(d >> 8)), true); return 0;
     case O::InitStatusEmpty: LobbyBroadcastEvent(LoginInitStatusEvent(gLobbyResources[a].mString, gEmptyGUIString, (d & 1) != 0, (int)(d >> 8)), true); return 0;
     case O::InitListGet: return (intptr_t)InitList(a);
-    case O::ServerClear: SC(a)->Clear(); return 0;
     case O::LoadPrefs: LobbyLoadGlobalPrefs(); IPAddr::SetLocalHost(LobbyGetNetworkAdapter(), true); return 0;
     case O::SysTouModifyTime: return (intptr_t)WONFile(LobbyGetSysTOUPath()).GetModifyTime();
     case O::GameTouModifyTime: return (intptr_t)WONFile(LobbyGetGameTOUPath()).GetModifyTime();
@@ -833,16 +827,12 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::PromotionDecode: return Held(Window::GetDefaultWindow()->DecodeImage(R(a)->GetBytes(EE_WON_HTTPGET_LOCAL_PATH).c_str()));
     case O::PromotionBroadcast: LobbyBroadcastEvent(SetCrossPromotionEvent(reinterpret_cast<NativeImage*>(a), aLogic->mText), true); return 0;
     case O::SetPromotionLink: aLogic->mText.assign(reinterpret_cast<const char*>(a), (size_t)b); return 0;
-    case O::HttpGetNew: return Held(RustServerOp::NewHttpGet(std::string(reinterpret_cast<const char*>(a), (size_t)b)));
-    case O::HttpGetSetPromotionCompletion: R(a)->SetCompletion(new ShellCompletion(aLogic, EeWonLogicShellDone::InitPromotionImage)); return 0;
-    case O::SessionAddOp: HttpSessionAddOp(aLogic->Slot<HTTPSession>(kInitSession), R(a)); return 0;
     case O::SaveTOU: return InitSaveTOU(b == HTTPDocOwner_Sys ? LobbyGetSysTOUPath() : LobbyGetGameTOUPath(), R(a)->GetBytes(EE_WON_HTTPDOC_DOCUMENT, b));
     case O::BroadcastDocument: LobbyBroadcastEvent(GotHTTPDocumentEvent(R(a)), true); return 0;
     case O::BroadcastNoPromotion: LobbyBroadcastEvent(SetCrossPromotionEvent(NULL, std::string("")), true); return 0;
     case O::ServerAddFromDir: SC(a)->AddAddressesFromDir(R(b)->GetEntities(EE_WON_REQOP_DIR_LIST, c), NULL); return 0;
     case O::ServerCount: return InitList(a)->GetNumAddresses();
     case O::DirNotifyFailed: LobbyGetDirServers()->NotifyFailed(R(a)->GetCurAddr()); return 0;
-    case O::ServerNotifyFailed: SC(a)->NotifyFailed(R(b)->GetCurAddr()); return 0;
     case O::TextNew: return (intptr_t)(a >= 0 ? new GUIString(gLobbyResources[a].mString) : new GUIString);
     case O::TextAppendRes: T(a)->append(gLobbyResources[b].mString); return 0;
     case O::TextAppendComma: T(a)->append(GUIString(", ")); return 0;
@@ -858,17 +848,9 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::AcceptOpNewFirewall: aLogic->mSlot[kInitAcceptOp] = new SocketOp(EeWonCoreSocketOp::Accept, aLogic->Slot<AsyncSocket>(kInitFirewallSocket)); return 0;
     case O::SetFirewallAddress: aLogic->mAddr = FW(a)->GetCurAddr(); return 0;
     case O::SetPublicAddress: LobbySetPublicAddress(FW(a)->AddrOf(EE_WON_FWOP_PUBLIC_ADDR)); return 0;
-    case O::DnsOpNew: return Held(NewDnsTestOp(std::string(reinterpret_cast<const char*>(a), (size_t)b)));
-    case O::HttpDocNew: return Held(RustServerOp::NewHttpDocument(std::string(reinterpret_cast<const char*>(b), (size_t)c), (int)a));
-    case O::HttpDocSetConfig: R(a)->SetBytes(EE_WON_HTTPDOC_CONFIG, std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
-    case O::HttpDocSetSession: R(a)->Set(EE_WON_HTTPDOC_SESSION, aLogic->Slot<HTTPSession>(kInitSession)); return 0;
     case O::DirServers: return (intptr_t)LobbyGetDirServers();
-    case O::RequestNew: return Held(RustServerOp::NewRequest(reinterpret_cast<EeWonReqOp*>(b), SC(a)));
     case O::FirewallServers: return (intptr_t)LobbyGetFirewallDetectServers();
-    case O::FirewallOpNew: return Held(RustServerOp::NewFirewall(SC(a)));
     case O::FirewallSetListenPort: FW(a)->SetNum(EE_WON_FWOP_LISTEN_PORT, LobbyGetLobbyPort()); return 0;
-    case O::FirewallSetDoListen: FW(a)->SetNum(EE_WON_FWOP_DO_LISTEN, b != 0); return 0;
-    case O::FirewallSetWaitForConnect: FW(a)->SetNum(EE_WON_FWOP_WAIT_FOR_CONNECT, b != 0); return 0;
     case O::FirewallSocketNew: aLogic->mSlot[kInitFirewallSocket] = new AsyncSocket(0); return 0;
     case O::FirewallBind: return (int)aLogic->Slot<AsyncSocket>(kInitFirewallSocket)->Fn2B0D90(LobbyGetLobbyPort(), 0);
     case O::FirewallListen: return (int)aLogic->Slot<AsyncSocket>(kInitFirewallSocket)->Listen(1000);

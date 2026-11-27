@@ -465,7 +465,8 @@ fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
     shell_cpp().and_then(|c| c.slot).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, slot) })
 }
 
-/// InitLogic's slots (WONLobbyLogic.h's kInitAcceptOp, kInitFirewallSocket).
+/// InitLogic's slots (WONLobbyLogic.h's kInitSession, kInitAcceptOp, kInitFirewallSocket).
+const INIT_SESSION: i32 = 0;
 const INIT_ACCEPT_OP: i32 = 1;
 const INIT_FIREWALL_SOCKET: i32 = 2;
 /// The firewall accept op's timeout (the original's `gLobbyAcceptTimeout`, 20000 ms; nothing changed it).
@@ -526,11 +527,27 @@ pub(crate) fn route_op(
 }
 
 /// PingLogic's host cases of its completions, runs, receive and tracker (PingLogic.cpp's until R6 WON lobby and
-/// network round 40) and InitLogic's tracked runs, answered here in the game (`None`: the host's).
-pub(crate) fn logic_op(logic: *mut c_void, op: crate::logics::EeWonLogicOp, a: isize, b: isize) -> Option<isize> {
+/// network round 40) and InitLogic's tracked runs, accept op and network op makers (round 41), answered here in the
+/// game (`None`: the host's).
+pub(crate) fn logic_op(
+    logic: *mut c_void,
+    op: crate::logics::EeWonLogicOp,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> Option<isize> {
     use crate::logics::EeWonLogicOp as O;
     use EeWonLogicShellDone as D;
     shell_cpp()?;
+    let p = a as *mut c_void;
+    // the logic's bytes at `ptr`, `len` long (none for a null pointer)
+    let text = |ptr: isize, len: isize| -> &[u8] {
+        if ptr == 0 || len <= 0 {
+            return &[];
+        }
+        // SAFETY: the Rust logic's own bytes, live over the call
+        unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) }
+    };
     let run = |done: D| {
         run_op(logic, a, Some((done, 0)), true, 0);
         0
@@ -566,6 +583,46 @@ pub(crate) fn logic_op(logic: *mut c_void, op: crate::logics::EeWonLogicOp, a: i
             0
         }
         O::AcceptOpHasSocket => (!net::socketop_socket(slot(logic, INIT_ACCEPT_OP)).is_null()) as isize,
+        // InitLogic's network ops (WONLobbyPrv.cpp's InitHost until R6 WON lobby and network round 41): each made
+        // held, or set, or run on a server list
+        O::DnsOpNew => net::new_dns_test(text(a, b)) as isize,
+        O::HttpDocNew => net::new_http_document(a as i32, text(b, c)) as isize,
+        O::HttpDocSetConfig => {
+            net::hostop_set(p, ee_won_net::httpdoc::EE_WON_HTTPDOC_CONFIG, 0, text(b, c), std::ptr::null_mut());
+            0
+        }
+        O::HttpDocSetSession => {
+            net::hostop_set(p, ee_won_net::httpdoc::EE_WON_HTTPDOC_SESSION, 0, &[], slot(logic, INIT_SESSION));
+            0
+        }
+        O::HttpGetNew => net::new_http_get_url(text(a, b)) as isize,
+        O::HttpGetSetPromotionCompletion => {
+            net::op_set_completion(p, completion(logic, D::InitPromotionImage, 0, false));
+            0
+        }
+        O::SessionAddOp => {
+            net::http_session_add_op(slot(logic, INIT_SESSION), p);
+            0
+        }
+        O::RequestNew => net::new_request(b as *mut ee_won_net::reqop::EeWonReqOp, p) as isize,
+        O::FirewallOpNew => net::new_firewall(p) as isize,
+        O::FirewallSetDoListen | O::FirewallSetWaitForConnect => {
+            let which = if op == O::FirewallSetDoListen {
+                ee_won_net::fwhost::EE_WON_FWOP_DO_LISTEN
+            } else {
+                ee_won_net::fwhost::EE_WON_FWOP_WAIT_FOR_CONNECT
+            };
+            net::hostop_set(p, which, (b != 0) as i64, &[], std::ptr::null_mut());
+            0
+        }
+        O::ServerClear => {
+            net::context_clear(p);
+            0
+        }
+        O::ServerNotifyFailed => {
+            net::context_notify_failed(p, b as *mut c_void);
+            0
+        }
         // `((UDPManagerRecvOp*)a)->GetMsg()`: its data (NULL for none), its length in `*(size_t*)b`
         O::RecvMsg => {
             let bytes = net::buffer_bytes(net::udp_recv_msg(a as *mut c_void));

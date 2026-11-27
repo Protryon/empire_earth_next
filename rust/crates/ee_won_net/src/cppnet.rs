@@ -231,6 +231,72 @@ pub fn new_peer_auth_server(context: *mut c_void, socket: *mut c_void) -> *mut c
     }
     cpp
 }
+/// `new RustServerOp(op)` for a new Rust op, with one reference (null without the C++ op's maker).
+fn held_host_op(op: *mut crate::hostop::EeWonHostOp) -> *mut c_void {
+    let cpp = cppcore::new_host_op(op);
+    cppcore::ref_add(cpp);
+    cpp
+}
+/// `NewDnsTestOp(host)` (dnstest.rs), held.
+pub fn new_dns_test(host: &[u8]) -> *mut c_void {
+    // SAFETY: the bytes
+    held_host_op(unsafe { crate::dnstest::ee_won_dnstest_new(host.as_ptr(), host.len()) })
+}
+/// `RustServerOp::NewHttpDocument(product, type)` (httpdoc.rs: the library's default file directory), held.
+pub fn new_http_document(doc_type: i32, product: &[u8]) -> *mut c_void {
+    // SAFETY: the bytes; no directory
+    held_host_op(unsafe { crate::httpdoc::ee_won_httpdoc_new(doc_type, product.as_ptr(), product.len(), null_mut(), 0) })
+}
+/// `RustServerOp::NewHttpGet(url)` (httpget.rs: the web proxy file read), held.
+pub fn new_http_get_url(url: &[u8]) -> *mut c_void {
+    // SAFETY: the bytes
+    held_host_op(unsafe { crate::httpget::ee_won_httpget_open_url(url.as_ptr(), url.len()) })
+}
+/// `RustServerOp::NewFirewall(context)` (fwhost.rs), held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the context reaches only the op's members, as the case passed it
+pub fn new_firewall(context: *mut c_void) -> *mut c_void {
+    let op = crate::fwhost::ee_won_hostop_firewall();
+    let cpp = held_host_op(op);
+    if !cpp.is_null() {
+        // SAFETY: the new C++ op owns `op`; the caller's live context
+        unsafe { crate::hostbase::host_init(op, crate::hostbase::EeWonHostInit::Firewall, context, null_mut(), 0) };
+    }
+    cpp
+}
+/// `RustServerOp::NewRequest(op, (ServerContext*)context)` (reqhost.rs; it takes `op`), held.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the request op is taken and the context held, as the case passed them
+pub fn new_request(op: *mut crate::reqop::EeWonReqOp, context: *mut c_void) -> *mut c_void {
+    // SAFETY: the caller's new request op (taken) and live context
+    let cpp = unsafe { crate::reqhost::ee_won_hostop_new_request(op, true, context, std::ptr::null(), -1, null_mut()) };
+    cppcore::ref_add(cpp);
+    cpp
+}
+/// A Rust op's setter by number (`RustServerOp::Set`, `SetNum`, `SetBytes`): a number, bytes or an object (the op
+/// takes its own reference).
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the object reaches only the op's member, as the case passed it
+pub fn hostop_set(o: *mut c_void, which: i32, num: i64, bytes: &[u8], obj: *mut c_void) {
+    if let Some(h) = cppcore::host_op_of(o) {
+        let data = if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() };
+        // SAFETY: the op's live Rust op; the bytes; the caller's object or null
+        unsafe { crate::hostop::ee_won_hostop_set(h, which, num, data, bytes.len(), std::ptr::null(), obj) }
+    }
+}
+/// `HttpSessionAddOp(session, op)`: an HTTP get op on its host's connection.
+pub fn http_session_add_op(session: *mut c_void, op: *mut c_void) {
+    let s = cppcore::object_of(session, EeWonCoreObject::HttpSession);
+    if !s.is_null() {
+        // SAFETY: the session's live Rust object; the caller's op
+        unsafe { crate::httpengine::ee_won_http_session_add_op(s.cast(), op) };
+    }
+}
+/// `((ServerContext*)context)->Clear()`: the list emptied, its one-time shuffle re-enabled.
+pub fn context_clear(context: *mut c_void) {
+    let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
+    if !list.is_null() {
+        // SAFETY: the context's live list
+        unsafe { crate::servctx::ee_won_ctx_clear(list) };
+    }
+}
 /// `((RoutingConnection*)conn)->SetOpCompletion(type, completion)`.
 pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_void) {
     let r = cppcore::object_of(conn, EeWonCoreObject::RouteConn) as *const crate::routeconn::EeWonRouteConn;
