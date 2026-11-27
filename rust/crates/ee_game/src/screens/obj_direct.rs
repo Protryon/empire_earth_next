@@ -976,3 +976,196 @@ use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects as CuO, EeScreensShellSlots, EeScreensStatusBoxCallObjects as BoxCall,
     EeScreensStatusButtonObjects as SboF, EeScreensUpgradeCallObjects as UpCall,
 };
+
+// ---- gViewport (a Rust record in Rust's storage: global_objects.rs)
+
+/// `gViewport.GetViewRectangle()`.
+fn view_rect() -> GeRectangle {
+    // SAFETY: the global's storage holds the live GEViewport (its record is `GeViewport`)
+    unsafe {
+        let v = core::ptr::addr_of!(crate::gamecpp::global_objects::gViewport)
+            as *const ee_render::geval::viewport::GeViewport;
+        (*v).view_rectangle
+    }
+}
+
+/// `gViewport.GetViewRectangle().Contains(GE2DPoint(x, y))`.
+fn view_has(x: f32, y: f32) -> bool {
+    let r = view_rect();
+    x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
+}
+
+pub(crate) fn view_contains(x: f32, y: f32) -> bool {
+    view_has(x, y)
+}
+pub(crate) fn uh_in_view(x: f32, y: f32) -> bool {
+    view_has(x, y)
+}
+pub(crate) fn mfb_view_contains(x: f32, y: f32) -> bool {
+    view_has(x, y)
+}
+pub(crate) fn view_left() -> f32 {
+    view_rect().left
+}
+pub(crate) fn view_top() -> f32 {
+    view_rect().top
+}
+pub(crate) fn view_right() -> f32 {
+    view_rect().right
+}
+pub(crate) fn view_bottom() -> f32 {
+    view_rect().bottom
+}
+
+// ---- the game UI manager's forms (`EEUIManager`'s record: ui_objects.rs)
+
+use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
+use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
+
+/// `gUIManager->GetMainGameForm()` (NULL before the manager).
+fn main_form() -> usize {
+    // SAFETY: the registered live manager's record
+    crate::screens::ui_objects::manager().map_or(0, |m| unsafe { (*m).mMainGameForm as usize })
+}
+
+pub(crate) fn mg_main_form() -> usize {
+    main_form()
+}
+pub(crate) fn uim_main_form() -> usize {
+    main_form()
+}
+/// `UMG(manager)->GetMainGameForm()`.
+pub(crate) fn um_main_game_form(manager: usize) -> usize {
+    with_rec!(manager, UiManager, UmF, |r| r.mMainGameForm) as usize
+}
+/// `UMG(manager)->GetScenarioEditorForm()`.
+pub(crate) fn um_editor_form(manager: usize) -> usize {
+    with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm) as usize
+}
+/// `gUIManager->GetMainGameForm()->mHotKeyMode`.
+pub(crate) fn gv_hot_key_mode() -> u32 {
+    let f = main_form();
+    if f == 0 {
+        return 0;
+    }
+    with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
+}
+/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)`.
+pub(crate) fn sb_main_background(id: u32) -> usize {
+    direct::form_call(ui(main_form()), F::BackgroundById, id as c_ulong as isize, 0) as usize
+}
+
+// ---- the main game form's error lock (`mErrorCriticalSection`, a TSCriticalSection: the Rust section itself)
+
+/// The form's error lock entered (`enter`) or left.
+fn error_lock(form: usize, enter: bool) {
+    let s = with_rec!(form, MainFormObjects, MfO, |r| r.mErrorCriticalSection) as *const EeTsSection;
+    if s.is_null() {
+        return;
+    }
+    // SAFETY: the form's live section
+    unsafe {
+        if enter {
+            ee_ts_section_enter(s)
+        } else {
+            ee_ts_section_leave(s)
+        }
+    }
+}
+pub(crate) fn mf_error_lock_enter(rec: usize) {
+    error_lock(crate::screens::uit_direct::call_form(rec), true);
+}
+pub(crate) fn mf_error_lock_leave(rec: usize) {
+    error_lock(crate::screens::uit_direct::call_form(rec), false);
+}
+pub(crate) fn mff_error_enter(form: usize) {
+    error_lock(form, true);
+}
+pub(crate) fn mff_error_leave(form: usize) {
+    error_lock(form, false);
+}
+
+use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
+
+// ---- the shells' and the dialogs' controls (`C(control)`, `DLG_BUTTON(button)`, `SF(control)`)
+
+/// The control's manager (`GetForm()->GetManager()`).
+fn ctl_manager(c: usize) -> usize {
+    direct::form_call(form(c), F::Manager, 0, 0) as usize
+}
+
+pub(crate) fn sh_right_down(c: usize) -> bool {
+    direct::control_call(ui(c), C::RightButtonDown, 0, 0) != 0
+}
+pub(crate) fn sh_left_down(c: usize) -> bool {
+    direct::control_call(ui(c), C::LeftButtonDown, 0, 0) != 0
+}
+pub(crate) fn sh_has_capture(c: usize) -> bool {
+    direct::control_call(ui(c), C::HasMouseCapture, 0, 0) != 0
+}
+/// `GetRasterizer()`: `GetForm()->GetManager()->GetRasterizer()`.
+pub(crate) fn sh_rasterizer(c: usize) -> usize {
+    direct::manager_call(ui(ctl_manager(c)), ee_ui::managerobj::EeUiManagerCall::Rasterizer, 0, 0, 0) as usize
+}
+/// `GetScreenIndex()`: `GetForm()->GetManager()->GetScreen()`.
+pub(crate) fn sh_screen_index(c: usize) -> u32 {
+    manager_screen(ctl_manager(c)) as u32
+}
+/// `SetAlwaysDirty(on)` (the record's member).
+pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
+    ctl(c, (), |r| r.mAlwaysDirty = on);
+}
+/// `UMF(form)->GetUseExclusiveCoords()`.
+pub(crate) fn form_exclusive_coords(form: usize) -> bool {
+    direct::form_call(ui(form), F::UseExclusiveCoords, 0, 0) != 0
+}
+/// The button's `GetGEText()`.
+fn button_text(button: usize) -> usize {
+    direct::button_call(ui(button), B::Text, 0, 0).unwrap_or(0) as usize
+}
+/// `GetGEText()->SetFgColor(kMessageTextColor)` (black).
+pub(crate) fn dlg_button_text_color(button: usize) {
+    text_fg(button_text(button), [0.0, 0.0, 0.0]);
+}
+pub(crate) fn dlg_button_text_transparent(button: usize) {
+    text_transparent(button_text(button));
+}
+
+// ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
+
+/// `list->GetCurrentSelection(*selection)` of the combo box `combo`'s list.
+fn combo_selection(combo: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    let l = direct::find(ee_ui::direct::Kind::List, direct::combo_list(combo)) as *const ee_ui::listobj::EeUiList;
+    if l.is_null() {
+        return 0;
+    }
+    // SAFETY: a live list box; the out number of the call
+    unsafe { ee_ui::listobj::ee_ui_list_current_selection(l, selection.0) as i32 }
+}
+/// The main game form's control `index` (`static_cast<EEUIFMainGame*>(form)->GetControl(index)`).
+fn main_control(form: usize, index: c_ulong) -> Cpp {
+    direct::control(ui(form), index)
+}
+/// `UH_OBJECTS(form)->GetListBox()->GetCurrentSelection(*selection)`.
+pub(crate) fn uh_object_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    combo_selection(main_control(form, MAIN_GAME_TEMP_OBJECT_LIST), selection)
+}
+/// `GetControl(kMainGameTempPlayerList)` as a combo box: its list's selection.
+pub(crate) fn uh_player_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
+    combo_selection(main_control(form, MAIN_GAME_TEMP_PLAYER_LIST), selection)
+}
+/// `static_cast<UIComboBox*>(control)->GetListBox()->GetCurrentSelection(*selection)`.
+pub(crate) fn sh_combo_list_selection(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) {
+    combo_selection(ui(c), selection);
+}
+/// The combo box's `GetListBox()->GetLineCount()`.
+pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
+    let list = direct::combo_list(ui(c));
+    direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n) as c_ulong as u32
+}
+
+/// `kMainGameTempObjectList`, `kMainGameTempPlayerList` (ui_ids.rs).
+const MAIN_GAME_TEMP_OBJECT_LIST: c_ulong =
+    crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as c_ulong;
+const MAIN_GAME_TEMP_PLAYER_LIST: c_ulong =
+    crate::screens::ui_ids::EEMainGameControl::kMainGameTempPlayerList as c_ulong;
