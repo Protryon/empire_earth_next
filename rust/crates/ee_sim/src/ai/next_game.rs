@@ -110,7 +110,6 @@ pub const EE_AI_NEXT_HOST_STATE_OF: i32 = 45;
 /// `ESDebugOut("%s", a)`
 pub const EE_AI_NEXT_HOST_DEBUG_OUT: i32 = 47;
 /// the player's `mPlayerID`
-pub const EE_AI_NEXT_HOST_PLAYER_ID: i32 = 49;
 /// `mDangerZones.size()`
 pub const EE_AI_NEXT_HOST_DANGER_COUNT: i32 = 25;
 /// the zone `a` (x, y, time) into `out` (three i64)
@@ -265,7 +264,9 @@ fn scope_end(saved: *const c_char) {
 }
 
 fn player_id(me: *mut c_void) -> c_ulong {
-    host(EE_AI_NEXT_HOST_PLAYER_ID, me, 0, 0, 0) as c_ulong
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: the host's live computer player (its EEPlayer base at 0)
+    unsafe { PlayerView::of(&t, me as u64) }.map_or(0, |p| crate::world_field!(p.rts(), mPlayerID))
 }
 
 fn class_name(t: c_long) -> Vec<u8> {

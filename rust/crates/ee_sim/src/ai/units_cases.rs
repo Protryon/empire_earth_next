@@ -28,8 +28,6 @@ pub const EE_AI_UNITS_HOST_GROUP_CLEAR: i32 = 146;
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)
 pub const EE_AI_UNITS_HOST_EXEC_RUN: i32 = 147;
 /// the player's `mSlot`; `mSlot = a`; `gWorld.GetPlayerBySlot(a) == me`
-pub const EE_AI_UNITS_HOST_SLOT: i32 = 148;
-pub const EE_AI_UNITS_HOST_SET_SLOT: i32 = 149;
 pub const EE_AI_UNITS_HOST_SLOT_IS_ME: i32 = 150;
 /// the player's `mTechnologies->Get(a)`; `CanAfford(a, 0x20, 1)`
 pub const EE_AI_UNITS_HOST_NODE_OF: i32 = 151;
@@ -260,12 +258,17 @@ fn exec(me: *mut c_void, out: *mut c_void) {
         return;
     }
     let null = std::ptr::null_mut();
-    let slot = cpp(EE_AI_UNITS_HOST_SLOT, me, 0, 0, 0, null);
-    cpp(EE_AI_UNITS_HOST_SET_SLOT, me, BORROWED_SLOT, 0, 0, null);
+    // the computer player's RTSPlayer record (its EEPlayer base at 0)
+    let rts = crate::world::player_fields::rts_of(me as u64);
+    // SAFETY: the host's live computer player, on the simulation thread
+    let slot = unsafe { (*rts).mSlot };
+    // SAFETY: as above
+    unsafe { (*rts).mSlot = BORROWED_SLOT as u8 };
     if m.mode == MODE_BORROWED || cpp(EE_AI_UNITS_HOST_SLOT_IS_ME, me, BORROWED_SLOT, 0, 0, null) != 0 {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, BORROWED_SLOT, 0, out);
     }
-    cpp(EE_AI_UNITS_HOST_SET_SLOT, me, slot, 0, 0, null);
+    // SAFETY: as above
+    unsafe { (*rts).mSlot = slot };
     if m.mode == MODE_SELECTION {
         cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
     }

@@ -194,10 +194,6 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return 0;
     case EE_AI_UNITS_HOST_EXEC_RUN: EECPUnitsExec((unsigned char)a, *(const EeAiUnitsMessage*)outRecord, (unsigned char)b);
         return 0;
-    case EE_AI_UNITS_HOST_SLOT:
-        return me->mSlot;
-    case EE_AI_UNITS_HOST_SET_SLOT: me->mSlot = (unsigned char)a;
-        return 0;
     case EE_AI_UNITS_HOST_SLOT_IS_ME:
         return gWorld.GetPlayerBySlot((unsigned char)a) == me ? 1 : 0;
     case EE_AI_UNITS_HOST_CAN_PRODUCE:

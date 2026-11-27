@@ -186,8 +186,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     case EE_AI_NEXT_HOST_DEBUG_OUT:
         ESDebugOut("%s", (const char*)(uintptr_t)a);
         return 0;
-    case EE_AI_NEXT_HOST_PLAYER_ID:
-        return (int64_t)me->mPlayerID;
     case EE_AI_NEXT_HOST_CITIZEN_QUEUE:
         return (int64_t)((EEComplexUnit*)(uintptr_t)a)->mCitizenBuildQueue.size();
     case EE_AI_NEXT_HOST_IS_HUMAN:
