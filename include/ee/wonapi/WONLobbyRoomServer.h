@@ -4,6 +4,7 @@
 #define EE_WONAPI_WONLOBBYROOMSERVER_H
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyScreens.h"
+#include "rust/won_lobby/rootscreen.h"
 namespace WONAPI {
 class RoomLabelCtrl : public LobbyRustCtrl {
 public:
@@ -47,7 +48,7 @@ public:
     void HandleLeftGame();
     void HandleEnteredScreen();
     void HandleTabCtrlTabSelected(ComponentEvent*);
-    bool mIsLan; // 0x84
+    EeWonRootScreenFields mFields = {}; // the scalar members (the flags, the tab ids): rootscreen.rs's record
     SmartPtr<TabCtrl> mTabCtrl; // 0x88
     GUIString mDefaultTabName; // 0x8c
     SmartPtr<GameBrowserCtrl> mHelpTab; // 0x90
@@ -58,14 +59,6 @@ public:
     SmartPtr<Component> mLowerBanner; // 0xa4
     SmartPtr<RectangleComponent3D> mLowerBannerFrame; // 0xa8
     SmartPtr<Component> mBackButton; // 0xac
-    bool mHideLowerControls; // 0xb0
-    bool mIsSwat; // 0xb1
-    int mLastJoinTab; // 0xb4
-    int mGameTab; // 0xb8, not initialized by the constructor
-    int mDirectConnectTab; // 0xbc
-    int mLanTab; // 0xc0
-    int mLobbyTab; // 0xc4
-    int mRoomSpecFlags; // 0xc8
 };
 }
 

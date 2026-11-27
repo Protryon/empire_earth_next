@@ -155,10 +155,8 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::PlayerSlot: return aPlayer->MGet(LobbyMF::PlayerSlot);
     case Op::PlayerTeam: return aPlayer->M(LobbyMC::PlayerTeam);
     case Op::PlayerDetach: aPlayer->MSet(LobbyMF::PlayerSlotGame, 0); return 0;
-    case Op::MyPlayer: return (intptr_t)GetMyLobbyPlayer();
     case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
     case Op::NotifyStagingChange: LobbyNotifyStagingChange(); return 0;
-    case Op::AdvertiseGame: LobbyNetAdvertiseGame(); return 0;
     case Op::ResetReadyFlags: LobbyResetReadyFlags(); return 0;
     case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
     case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;

@@ -546,6 +546,34 @@ pub unsafe extern "C" fn ee_won_modelbuf_call(
     call(which, a, b, c, &o)
 }
 
+/// As `ee_won_modelbuf_call`, the game's (LobbyModelHost.cpp): the config's ops answered from the lobby's record
+/// (lobbyconf.rs; the drivers' scripted hosts still see them through `ee_won_modelbuf_call`).
+///
+/// # Safety
+/// As `ee_won_modelbuf_call`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_modelbuf_game_call(
+    obj: *mut c_void,
+    host: EeWonModelBufHostFn,
+    which: EeWonModelBufCall,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> isize {
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    let o = |op: Op, a: isize, b: isize, c: isize| match op {
+        Op::ConfigGet => crate::lobbyconf::ee_won_lobbyconf_current() as isize,
+        // `GetLobbyProductId()`
+        Op::ProductId => {
+            crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LanProductId) as u16 as isize
+        }
+        Op::ConfigAllowDuplicates => num_of(a, N::AllowDuplicateNames),
+        // SAFETY: the contract
+        _ => host.map_or(0, |f| unsafe { f(obj, op, a, b, c) }),
+    };
+    call(which, a, b, c, &o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

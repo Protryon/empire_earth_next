@@ -21,6 +21,16 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
     if !ee_won_net::cppnet::bound() {
         return None;
     }
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    match op {
+        Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
+        Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
+        Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
+        Op::MyPlayer => return crate::netdisp::game_call(crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0),
+        Op::ConfigPingCeiling => return Some(num_of(a, N::PingCeiling)),
+        Op::ConfigPublic => return Some(num_of(a, N::Public)),
+        _ => {}
+    }
     ctl_op(op, a, b, c, out)
 }
 

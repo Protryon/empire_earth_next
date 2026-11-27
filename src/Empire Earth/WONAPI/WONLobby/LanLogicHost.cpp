@@ -25,7 +25,6 @@
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
 #include "ee/wonapi/WONLobbyChatCommands.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONLobbyEventTypes.h"
 #include "ee/wonapi/WONBuffer.h"
@@ -167,7 +166,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_InvalidCommand_String)), static_cast<Component*>(inA));
         return 0;
     case EeWonLobbyOp::ShowLanScreen: LobbyShowLanScreen(); return 0;
-    case EeWonLobbyOp::DoCDKeyCheck: return LobbyDoCDKeyCheck();
     case EeWonLobbyOp::KillFirewallTest: LobbyKillFirewallTest(); return 0;
     case EeWonLobbyOp::LanNameTake: Take(inB, LanUtf16(LobbyGetLanName())); return 0;
     // the C++ calls of the cases over the members (lanown.rs)
@@ -193,7 +191,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::LanDirectReset: l->mDialog[kLanDirectConnect]->LCall(EeWonLobbyDlgCall::Reset); return 0;
     case EeWonLobbyOp::LanDirectDo: return LobbyDoDialog(l->mDialog[kLanDirectConnect].get());
     // (the configured port moved by the harness slot's offset, as LobbyBindUDPPort's: TEST ONLY)
-    case EeWonLobbyOp::ConfigLobbyPortTest: return ee_won_lobbyconf_num(static_cast<EeWonLobbyConf*>(inA), EeWonLobbyConfNum::LobbyPort) + LobbyTestPortOffset();
     case EeWonLobbyOp::LobbyPort: return LobbyGetLobbyPort();
     case EeWonLobbyOp::LanDirectHostTake: Take(inB, std::string(l->mDialog[kLanDirectConnect]->InputText(1))); return 0;
     case EeWonLobbyOp::LanGameReadSummary: return LobbyReadGuard([&] { return LanGameReadSummary(ReadBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD), static_cast<LobbyGame*>(inB)); });

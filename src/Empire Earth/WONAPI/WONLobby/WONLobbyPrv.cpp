@@ -30,6 +30,7 @@
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONLobbyGuard.h"
 #include "rust/won_lobby/lobbyprv.h"
+#include "rust/won_lobby/netdisp.h"
 #include "rust/won_lobby/cfgval.h"
 #include "rust/won_lobby/lobbyconf.h"
 #include "ee/wonapi/WONLobbyPersistence.h"
@@ -51,6 +52,41 @@
 #include "rust/won_net/reqops.h"
 using namespace WONAPI;
 
+
+// ---- WONLobbyResource.cpp (merged here in R6 WON lobby and network round 41): the lobby's 469 resources, the rows
+// of ee_won's table (resource.rs: each one's section, key and kind in the original's load order, EeWonLobbyRes their
+// names); the original's named globals (0x5663f4..0x566a9c) are one slot per row (LOBBY_STRING(name) etc.)
+LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT];
+
+// Loads every lobby string, image and sound from its section of the resource table (the rows in order: a section is
+// looked up again where it changes, as the original's statements did)
+static void LobbyResource_SafeGlueResources(ResourceConfigTable* theTable)
+{
+    ResourceConfig* aConfig = NULL;
+    EeWonResource aRow;
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT && ee_won_resource_row(i, &aRow); ++i) {
+        LobbyResourceSlot& aSlot = gLobbyResources[i];
+        if (aRow.new_section)
+            aConfig = theTable->SafeGetConfig(aRow.section);
+        switch (aRow.kind) {
+        case EeWonResKind::String: aSlot.mString = aConfig->SafeGetString(aRow.key); break;
+        case EeWonResKind::Image: aSlot.mImage = aConfig->SafeGetImage(aRow.key); break;
+        case EeWonResKind::Sound: aSlot.mSound = aConfig->SafeGetSound(aRow.key); break;
+        }
+    }
+}
+
+// Registers the lobby's resource loader and control ids (lobbyids.rs's rows, in the original's order) on the given
+// (or a new) resource table and returns it
+static ResourceConfigTablePtr LobbyResource_Init(ResourceConfigTable* theTable)
+{
+    ResourceConfigTablePtr aTable = theTable != NULL ? theTable : new ResourceConfigTable;
+    aTable->RegisterGlueResourceFunc(LobbyResource_SafeGlueResources);
+    int anId = 0;
+    for (size_t i = 0; const char* aName = ee_won_lobbyids_control(i, &anId); ++i)
+        aTable->RegisterControlId(aName, anId);
+    return aTable;
+}
 
 // The resource table's factories: a lobby control kind (the one-line subclasses LoginStatusCtrl, CreateAccountCtrl,
 // ... were these shells made with their kinds), a root screen, a dialog class
@@ -259,7 +295,13 @@ void LobbyShutdown()
     gLobbyData->Destroy();
     LobbyRemoveEventHooks();
     LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop();
-    LobbyResource_UnloadResources();
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) { // every image and sound released, every string emptied
+        switch (ee_won_lobbyres_kind((EeWonLobbyRes)i)) {
+        case EeWonResKind::String: gLobbyResources[i].mString.erase(); break;
+        case EeWonResKind::Image: gLobbyResources[i].mImage = NULL; break;
+        case EeWonResKind::Sound: gLobbyResources[i].mSound = NULL; break;
+        }
+    }
     gLobbyData=NULL;
 }
 
@@ -867,5 +909,311 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
 void* InitLogicMake(RustLogic* inSelf)
 {
     return (inSelf->mSlot[kInitSession] = HttpSessionNew(), ee_won_logic_new(EeWonLogicKind::Init, inSelf, InitHost));
+}
+}
+
+// ---- LobbyPersistentData.cpp (merged here in R6 WON lobby and network round 41): the saved settings' handle (the
+// class and every Lobby* function over it are persistobj.rs's object since R6 WONLobby round 15) and the object's
+// host: the friends (LobbyFriend shells), the resource strings and the click sound (the config's LAN-number switch
+// and the clock are answered in Rust in the game)
+namespace WONAPI {
+static intptr_t PersistHost(void*, EeWonPersistOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    switch (inOp) {
+    case EeWonPersistOp::FriendNew: {
+        LobbyFriend* aFriend = new LobbyFriend(LobbyPersistString(reinterpret_cast<const uint32_t*>(a), (size_t)b),
+                                               (unsigned long)c);
+        aFriend->AddRef();
+        return (intptr_t)aFriend;
+    }
+    case EeWonPersistOp::FriendRef:
+        if (b) reinterpret_cast<LobbyFriend*>(a)->AddRef();
+        else reinterpret_cast<LobbyFriend*>(a)->Release();
+        return 0;
+    case EeWonPersistOp::FriendName: {
+        // the friend's own text (GetName returns a copy sharing it)
+        GUIStringData* aName = (GUIStringData*)reinterpret_cast<LobbyFriend*>(a)->MGet(LobbyMF::FriendName);
+        *reinterpret_cast<size_t*>(b) = aName->mLength;
+        return (intptr_t)aName->mText;
+    }
+    case EeWonPersistOp::ResText: {
+        const GUIString& aText = gLobbyResources[a].mString;
+        *reinterpret_cast<size_t*>(b) = aText.length();
+        return (intptr_t)aText.mData->mText;
+    }
+    // the click sound is used without a null check, as the original did
+    case EeWonPersistOp::MuteClick: LOBBY_SOUND(LobbyGlobal_ButtonClick_Sound)->SetMuted(a != 0); return 0;
+    default: return 0;
+    }
+}
+
+// Creates the lobby's saved settings with default options and a password key bound to this machine (the lobby's
+// function given first: the object answers the game's ops from the start)
+LobbyPersistentData::LobbyPersistentData()
+{
+    int32_t aKey[2] = {0x22fa655f, (int32_t)ee_won_cdkey_machine_id(NULL)}; // two little-endian longs (AppendLong)
+    EeWonPersistHost aHost = {NULL, PersistHost};
+    ee_won_persist_set_lobby(LobbyPersist);
+    this->mRust = ee_won_persist_new(aHost, sizeof(wchar_t), reinterpret_cast<const uint8_t*>(aKey), sizeof(aKey));
+}
+
+EeWonPersist* LobbyPersist()
+{
+    return gLobbyData.get() != NULL && gLobbyData->mPersistentData.get() != NULL ? gLobbyData->mPersistentData->mRust : NULL;
+}
+}
+
+// ---- RootScreen.cpp (merged here in R6 WON lobby and network round 41): the lobby's root screen, the tab control
+// (lobby or LAN and direct connect, game, help, news) and the lower bar. Its bodies are Rust (rootscreen.rs, R6 WON
+// round 32; its scalar members the record mFields since round 41): each method one forward, each statement one case
+// of RootHost.
+namespace WONAPI {
+
+typedef EeWonRootScreenOp RO;
+typedef EeWonRootScreenCall RC;
+
+static const char kRootScreenFile[] = "C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RootScreen.cpp"; // its __FILE__
+// InitComponent's local tab and the SWAT resize's window and rectangles (the original's locals)
+static SmartPtr<Container> sRootTab;
+static WONRectangle sRootWindowRect;
+static WONRectangle sRootClientRect;
+static Window* sRootWindow;
+
+static Component* RootPart(RootScreen* s, intptr_t inPart)
+{
+    switch ((EeWonRootScreenPart)inPart) {
+    case EeWonRootScreenPart::LowerLayoutPoint: return s->mLowerLayoutPoint.get();
+    case EeWonRootScreenPart::LowerDivider: return s->mLowerDivider.get();
+    case EeWonRootScreenPart::SierraLogo: return s->mSierraLogo.get();
+    case EeWonRootScreenPart::LowerBanner: return s->mLowerBanner.get();
+    case EeWonRootScreenPart::LowerBannerFrame: return s->mLowerBannerFrame.get();
+    case EeWonRootScreenPart::BackButton: return s->mBackButton.get();
+    }
+    return NULL;
+}
+
+static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    RootScreen* s = static_cast<RootScreen*>(inScreen);
+    ComponentConfig* aConfig = reinterpret_cast<ComponentConfig*>(a);
+    switch (inOp) {
+    case RO::TabCurId: return s->mTabCtrl->GetCurTabId();
+    case RO::TabEnable: s->mTabCtrl->EnableTab((int)a, b != 0); return 0;
+    case RO::TabSetCur: s->mTabCtrl->SetCurTab((int)a, true); return 0;
+    case RO::TabSetCurByPref: s->mTabCtrl->SetCurTabByName(LobbyGetTabSelect(), true); return 0;
+    case RO::TabIdOfFound: return s->mTabCtrl->GetTabIdForContainer(sRootTab.get());
+    case RO::TabFoundClear: sRootTab = NULL; return 0;
+    case RO::PartExists: return RootPart(s, a) != NULL;
+    case RO::PartSetVisible: RootPart(s, a)->SetVisible(b != 0); return 0;
+    case RO::PartHeight: return RootPart(s, a)->Height();
+    case RO::PartWidth: return RootPart(s, a)->Width();
+    case RO::PartLeft: return RootPart(s, a)->Left();
+    case RO::PartSetPos: RootPart(s, a)->SetPos((int)b, (int)c); return 0;
+    case RO::PartSetSize: RootPart(s, a)->SetSize((int)b, (int)c); return 0;
+    case RO::FrameThickness: return s->mLowerBannerFrame->mThickness;
+    case RO::BaseSizeChanged: s->Container::Virtual08(); return 0;
+    case RO::Height: return s->Height();
+    case RO::Relayout: s->Relayout(); return 0;
+    case RO::BaseEvent: s->Component::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(a)); return 0;
+    case RO::EventControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
+    case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
+    case RO::MyGame: return (intptr_t)GetMyLobbyGame();
+    case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;
+    case RO::CrossPromotion: return LobbyGetCrossPromotion() ? 1 : 0;
+    case RO::SaveUserPrefs: LobbySaveUserPrefs(false); return 0;
+    case RO::HelpReset: s->mHelpTab->ResetBrowser(); return 0;
+    case RO::NewsExists: return s->mNewsTab.get() != NULL;
+    case RO::NewsReset: s->mNewsTab->ResetBrowser(); return 0;
+    case RO::InitType: return reinterpret_cast<ComponentInit*>(a)->mType;
+    case RO::InitConfig: return (intptr_t) static_cast<ComponentConfigInit*>(reinterpret_cast<ComponentInit*>(a))->mConfig;
+    case RO::ConfigHasSwat: return aConfig->Fn386860("SWATUJDEF") != NULL;
+    case RO::FindTabCtrl: SafeGetComponent(aConfig, s->mTabCtrl, "TabCtrl", kRootScreenFile, 79); return 0;
+    case RO::FindLowerLayoutPoint: SafeGetComponent(aConfig, s->mLowerLayoutPoint, "LowerLayoutPoint", kRootScreenFile, 80); return 0;
+    case RO::FindLowerDivider: SafeGetShell(aConfig, s->mLowerDivider, EeWonShellKind::MsSeperator, "LowerDivider", kRootScreenFile, 81); return 0;
+    case RO::FindSierraLogo: SafeGetComponent(aConfig, s->mSierraLogo, "SierraLogo", kRootScreenFile, 82); return 0;
+    case RO::FindLowerBanner: SafeGetComponent(aConfig, s->mLowerBanner, "LowerBanner", kRootScreenFile, 83); return 0;
+    case RO::FindLowerBannerFrame: SafeGetComponent(aConfig, s->mLowerBannerFrame, "LowerBannerFrame", kRootScreenFile, 84); return 0;
+    case RO::FindBackButton: SafeGetComponent(aConfig, s->mBackButton, "BackButton", kRootScreenFile, 85); return 0;
+    case RO::FindHelpTab: SafeGetComponent(aConfig, s->mHelpTab, "HelpTab", kRootScreenFile, 86); return 0;
+    case RO::FindGameTab: SafeGetComponent(aConfig, sRootTab, "GameTab", kRootScreenFile, 89); return 0;
+    case RO::FindNewsTab: SafeGetComponent(aConfig, s->mNewsTab, "NewsTab", kRootScreenFile, 95); return 0;
+    case RO::FindLobbyTab: SafeGetComponent(aConfig, sRootTab, "LobbyTab", kRootScreenFile, 96); return 0;
+    case RO::FindLanTab: SafeGetComponent(aConfig, sRootTab, "LanTab", kRootScreenFile, 101); return 0;
+    case RO::FindDirectConnectTab: SafeGetComponent(aConfig, sRootTab, "DirectConnectTab", kRootScreenFile, 102); return 0;
+    case RO::BroadcastRoomSpec: s->BroadcastEventDown(SetRoomSpecFlagsEvent((int)a)); return 0;
+    case RO::Subscribe: s->SubscribeToBroadcast(1); return 0;
+    case RO::WindowGet: sRootWindow = s->GetRoot(); return 0;
+    case RO::WindowRectGet: sRootWindow->GetRect(sRootWindowRect, false); return 0;
+    case RO::ClientRectGet: sRootWindow->GetRect(sRootClientRect, true); return 0;
+    case RO::WindowHeight: return sRootWindowRect.height;
+    case RO::ClientHeight: return sRootClientRect.height;
+    case RO::WindowSetHeight: sRootWindow->SetPosSize(sRootWindowRect.x, sRootWindowRect.y, sRootWindowRect.width, (int)a); return 0;
+    }
+    return 0;
+}
+
+static intptr_t RootCall(RootScreen* s, EeWonRootScreenCall inCall, intptr_t a = 0, intptr_t b = 0) { return ee_won_rootscreen_game_call(s, &s->mFields, RootHost, inCall, a, b); }
+
+void RootScreen::EnterGameTab(bool enter) { RootCall(this, RC::EnterGameTab, enter); }
+void RootScreen::ShowLobbyTab() { RootCall(this, RC::ShowLobbyTab); }
+void RootScreen::HandleJoinedGame() { RootCall(this, RC::JoinedGame); }
+void RootScreen::HandleLeftGame() { RootCall(this, RC::LeftGame); }
+void RootScreen::Virtual08() { RootCall(this, RC::SizeChanged); }
+void RootScreen::HandleComponentEvent(ComponentEvent* inEvent) { RootCall(this, RC::Event, (intptr_t)inEvent, inEvent->mEv.kind); }
+RootScreen::RootScreen(bool inIsLan) { RootCall(this, RC::Construct, inIsLan); }
+RootScreen::~RootScreen() {}
+bool RootScreen::OnDirectConnectTab() { return RootCall(this, RC::OnDirectConnectTab) != 0; }
+bool RootScreen::OnLanTab() { return RootCall(this, RC::OnLanTab) != 0; }
+void RootScreen::HandleEnteredScreen() { RootCall(this, RC::EnteredScreen); }
+void RootScreen::InitComponent(ComponentInit& inInit) { RootCall(this, RC::InitComponent, (intptr_t)&inInit); }
+void RootScreen::HandleTabCtrlTabSelected(ComponentEvent* inEvent) { RootCall(this, RC::TabSelected, (intptr_t)inEvent); }
+
+}
+
+// ---- LobbyStagingSupport.cpp (merged here in R6 WON lobby and network round 41): the lobby's global staging and
+// network entry points, forwards to the staging logic or the current game type's network logic (LAN or Internet)
+namespace WONAPI {
+// the network entry points' statements (netdisp.rs composes them, R6 WON round 32)
+static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    typedef EeWonNetDispOp Op;
+    NetLogic* logic = reinterpret_cast<NetLogic*>(a);
+    switch (inOp) {
+    case Op::HasData: return gLobbyData.get() != NULL;
+    case Op::LanLogic: return (intptr_t) static_cast<NetLogic*>(gLobbyData->mLanLogic.get());
+    case Op::RoutingLogic: return (intptr_t) static_cast<NetLogic*>(gLobbyData->mRoutingLogic.get());
+    case Op::CurGameType: return (intptr_t)gLobbyData->mCurGameType;
+    case Op::SetCurGameType: gLobbyData->mCurGameType = static_cast<LobbyGameType>(a); return 0;
+    case Op::GameType: return (intptr_t)reinterpret_cast<LobbyGame*>(a)->GetGameType();
+    case Op::HostGame: return logic->HostGame(reinterpret_cast<LobbyGame*>(b)) ? 1 : 0;
+    case Op::JoinGame: return logic->JoinGame(reinterpret_cast<LobbyGame*>(b)) ? 1 : 0;
+    case Op::MyClient: return (intptr_t)logic->GetMyClient();
+    case Op::OnInternetScreen: return LobbyOnInternetScreen() ? 1 : 0;
+    case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
+    case Op::RoutingLogout: gLobbyData->mRoutingLogic->Logout(); return 0;
+    case Op::LanLogout: gLobbyData->mLanLogic->Logout(); return 0;
+    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
+    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
+    case Op::AdvertiseGame: logic->AdvertiseGame(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::MyLobbyClient: return (intptr_t)GetMyLobbyClient();
+    case Op::ClientPlayer: return (intptr_t)reinterpret_cast<LobbyClient*>(a)->GetPlayer().get();
+    case Op::SendToCaptain: logic->SendToCaptain(reinterpret_cast<const ByteBuffer*>(b)); return 0;
+    case Op::BroadcastToGame: logic->BroadcastToGame(reinterpret_cast<const ByteBuffer*>(b)); return 0;
+    case Op::SendToClient: logic->SendToClient(reinterpret_cast<LobbyClient*>(b), reinterpret_cast<const ByteBuffer*>(c)); return 0;
+    case Op::RemoveGameAdvertisement: logic->RemoveGameAdvertisement(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::LeaveGame: logic->LeaveGame(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::KickClient: logic->KickClient(reinterpret_cast<LobbyClient*>(b), c != 0); return 0;
+    case Op::SetGameInProgress: logic->SetGameInProgress(b != 0); return 0;
+    case Op::Suspend: logic->Suspend(); return 0;
+    case Op::Resume: logic->Resume(); return 0;
+    }
+    return 0;
+}
+// the logics' net ops are answered in Rust over the host (lobbyops.rs, R6 WON lobby and network round 41)
+static const bool sNetHostSet = (ee_won_netdisp_set_host(NetHost), true);
+// Returns our own client on the current network, or NULL
+LobbyClient* LobbyGetNetMyClient() { return (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); }
+// Joins a game through the staging logic
+void LobbyJoinGame(LobbyGame* game) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::JoinGame, game); }
+// Hosts a new game through the staging logic
+void LobbyHostGame() { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HostGame); }
+// Logs out through the staging logic; returns false when cancelled or without a lobby
+bool LobbyLogout(bool confirm) { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout, NULL, NULL, confirm)!=0:false; }
+// Sets the port the lobby uses
+void LobbySetLobbyPort(unsigned short port) { ee_won_lobbyprv_set(EeWonLobbyPrvField::LobbyPort, port); }
+// Kicks or bans a client from our game
+void LobbyKickClient(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::KickClient, NULL, client, ban); }
+// Passes a game room message from a client to the staging logic
+void LobbyHandleStagingMessage(const ByteBuffer* data,LobbyClient* client) { if(gLobbyData.get()!=NULL && data!=NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(data->data(), data->length()), client); }
+// Passes a game room message being read from a client to the staging logic
+void LobbyHandleStagingReadBuffer(ReadBuffer& data,LobbyClient* client) { if(gLobbyData.get()!=NULL) StagingHandleMessage(gLobbyData->mStagingLogic.get(), data, client); }
+// Leaves the game after losing the connection, optionally telling the player
+void LobbyGameDisconnected(bool showError) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleDisconnect, NULL, NULL, showError); }
+// Removes a departed client's player from the game
+void LobbyClientLeftGame(LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleClientLeft, NULL, client); }
+// Handles a client's kick or ban from the game
+void LobbyClientKicked(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleKicked, NULL, client, ban); }
+// Enters the Internet lobby screen, optionally joining the default room
+void LobbyEnterInternetScreen(bool joinDefault) { if(gLobbyData.get()!=NULL) gLobbyData->mRoutingLogic->Call(EeWonRouteLogicCall::EnterInternet, joinDefault); }
+}
+
+namespace WONAPI {
+// Clears every player's ready flag in our game
+void LobbyResetReadyFlags()
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::ResetReadyFlags);
+}
+// Marks our game as in progress or not
+void LobbySetGameInProgress(bool inProgress)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::SetGameInProgress, NULL, NULL, inProgress);
+}
+// Leaves the current game; returns false when cancelled or without a lobby
+bool LobbyLeaveGame(bool confirm)
+{
+    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::LeaveGame, NULL, NULL, confirm)!=0:false;
+}
+// Returns our own client in the current game, or NULL
+LobbyClient* GetMyLobbyClient()
+{
+    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyClient>(kStagingMyClient):NULL;
+}
+// Tells the lobby screens that the game room changed
+void LobbyNotifyStagingChange()
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyStagingChange);
+}
+// Sends a game room message to the host
+void LobbySendToCaptain(const ByteBuffer* message)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::SendToCaptain, message, NULL);
+}
+// Host: sends a game room message to everyone in the game
+void LobbyBroadcastToGame(const ByteBuffer* message)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::BroadcastToGame, message, NULL);
+}
+// Host: sends a game room message to one client
+void LobbySendToClient(LobbyClient* client,const ByteBuffer* message)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::SendToClient, message, client);
+}
+}
+
+namespace WONAPI {
+// (SDK LobbyStaging::GetGame)
+// Returns the game we are in, or NULL
+LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyGame>(kStagingGame):NULL; }
+// (SDK LobbyStaging::IAmCaptain)
+// Returns whether we host the current game
+bool LobbyIAmCaptain() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmCaptain)!=0:false; }
+}
+
+namespace WONAPI {
+// (SDK LobbyStaging::GetMyPlayer)
+// Returns our own player in the current game, or NULL
+LobbyPlayer* GetMyLobbyPlayer() { return (LobbyPlayer*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyPlayer, 0, 0); }
+// (SDK LobbyStaging::IAmReady)
+// Returns whether our own player is ready
+bool LobbyIAmReady()
+{
+    return gLobbyData.get()!=NULL ? gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmReady) != 0 : false;
+}
+// (SDK LobbyStagingPrv network dispatch)
+// Sends a message to the host over the current network
+void LobbyNetSendToCaptain(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToCaptain, (intptr_t)message, 0); }
+// Sends a message to everyone in the game over the current network
+void LobbyNetBroadcastToGame(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::BroadcastToGame, (intptr_t)message, 0); }
+// Sends a message to one client over the current network
+void LobbyNetSendToClient(LobbyClient* client,const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToClient, (intptr_t)client, (intptr_t)message); }
+// Suspends the current network logic
+void LobbyNetSuspend() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Suspend, 0, 0); }
+// Resumes the current network logic
+void LobbyNetResume() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Resume, 0, 0); }
+// (SDK LobbyStagingPrv::NotifyPingChange)
+// Reports our new ping to the host of a game we are in
+void LobbyNotifyPingChange(LobbyGame* game)
+{
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyPingChange, game);
 }
 }

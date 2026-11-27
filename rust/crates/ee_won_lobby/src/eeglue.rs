@@ -871,6 +871,14 @@ impl EeWonEeGlue {
         let out =
             |op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize| unsafe { h(op, a, b, c, d, e, f) };
         if self.game.load(Ordering::Relaxed) {
+            match op {
+                Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
+                Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
+                Op::ConfigPort => {
+                    return crate::lobbyconf::num_of(a, crate::lobbyconf::EeWonLobbyConfNum::FileTransferPort)
+                }
+                _ => {}
+            }
             if let Some(r) = crate::gluesplit::game_op(op, [a, b, c, d, e, f], &out) {
                 return r;
             }

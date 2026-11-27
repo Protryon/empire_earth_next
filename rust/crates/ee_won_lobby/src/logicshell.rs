@@ -553,6 +553,8 @@ pub(crate) fn logic_op(
         0
     };
     let r = match op {
+        // `LobbyDoCDKeyCheck()`: the lobby config's flag (R6 WON lobby and network round 41)
+        O::DoCDKeyCheck => crate::lobbyconf::current().is_some_and(|c| c.cd_key_check) as isize,
         // `((UDPManager*)a)->SetDefaultCompletion(new ShellCompletion(logic, PingRecv))`
         O::SetDefaultRecv => {
             net::udp_set_default_completion(a as *mut c_void, completion(logic, D::PingRecv, 0, false));

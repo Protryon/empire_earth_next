@@ -1482,7 +1482,6 @@ LobbyPlayer* GetMyLobbyPlayer();
 void LobbySetGameInProgress(bool inFlag);   // 0x3612b0, SDK SetGameInProgress(bool)
 bool LobbyLeaveGame(bool inFlag);
 bool LobbyIAmCaptain();
-void LobbyNetAdvertiseGame();
 void LobbyNotifyStagingChange();
 
 class WindowEventBase : public RefCount {
@@ -1555,12 +1554,10 @@ public:
 class LobbyServer;
 LobbyServer* LobbyGetCurrentServer();       // 0x35b6f0; NULL outside a server
 
-unsigned short GetLobbyProductId();        // 0x35b580 (LobbyGame summary wire product id)
 
 // 0x361370 (cdecl): the local client
 LobbyClient* GetMyLobbyClient();
 // 0x361b20 (cdecl): EELobbyInterface 0x296d1e passes it as the connection request's flag
-bool LobbyIsBehindFirewall();
 
 // 0x359120 (cdecl): fires a component event of inType
 void LobbyBroadcastLobbyEvent(int inType, bool inFlag);
