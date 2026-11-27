@@ -802,7 +802,7 @@ pub mod game {
         }
         fn unit_player(&mut self, unit: u32) -> HostRef {
             // the unit's mPlayer
-            HostRef(crate::units::goal_spec::unit_member(unit, layout().unit_player) as usize as *mut c_void)
+            HostRef(crate::units::goal_spec::unit_member(unit, layout().unit_player()) as usize as *mut c_void)
         }
         fn group_split_calamity_casters(
             &mut self,

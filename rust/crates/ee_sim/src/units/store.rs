@@ -1302,7 +1302,7 @@ mod tests {
         object[2] = 0x40; // a group
         object[3] = 0; // no container
         object[4] = std::ptr::addr_of!(action) as usize;
-        object[5] = goal.as_ptr() as usize;
+        object[5] = std::ptr::addr_of!(goal) as usize;
         object[6] = 0x80; // a herd
         object[7] = 0x5000; // the stats object
         let w = std::mem::size_of::<usize>() as u64;

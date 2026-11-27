@@ -34,14 +34,6 @@ pub struct EeWorldLayout {
     /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
     pub rts_map_fields: u64,
     pub map_fields: u64,
-    // ---- RTSUnit
-    /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
-    pub unit_object_kind: u64,
-    /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
-    pub unit_tile_node: u64,
-    pub unit_next: u64,
-    pub unit_tile: u64,
-    pub unit_player: u64,
     // ---- EEUnit
     /// `mUnitClass`, `mComplexUnit`, `mStats`
     pub unit_class: u64,
@@ -241,11 +233,38 @@ pub struct EeWorldLayout {
     /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
     pub town_fields: u64,
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
-    /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+    /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
     pub world_units_first: u64,
-    pub unit_in_store: u64,
     /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
     pub formation_fields: u64,
+}
+
+/// `RTSUnit`'s members in a unit object: the record's base plus the member's place in `EeUnitsRtsUnitFields` (units
+/// round 15: the members joined the record, so the C++ registers only its base).
+macro_rules! rts_members {
+    ($($(#[$m:meta])* $name:ident => $member:ident;)*) => {
+        impl EeWorldLayout {
+            $(
+                $(#[$m])*
+                pub fn $name(&self) -> u64 {
+                    self.rts_unit_fields
+                        + std::mem::offset_of!(crate::world::unit_fields::EeUnitsRtsUnitFields, $member) as u64
+                }
+            )*
+        }
+    };
+}
+
+rts_members! {
+    /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
+    unit_object_kind => mObjectKind;
+    /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
+    unit_tile_node => mTileNode;
+    unit_next => mNext;
+    unit_tile => mTile;
+    unit_player => mPlayer;
+    /// `mInUnitStore`
+    unit_in_store => mInUnitStore;
 }
 
 static LAYOUT: OnceLock<EeWorldLayout> = OnceLock::new();

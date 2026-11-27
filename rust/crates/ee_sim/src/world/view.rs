@@ -238,7 +238,7 @@ impl<'t> UnitView<'t> {
         }
         let object = handle as usize;
         // SAFETY: the caller's contract: a live unit, whose kind byte is readable
-        let kind: u8 = unsafe { member(object, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(object, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object, kind, _t: PhantomData })
     }
@@ -257,7 +257,7 @@ impl<'t> UnitView<'t> {
             return None;
         }
         // SAFETY: a live unit's pointer members name live units
-        let kind: u8 = unsafe { member(handle, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(handle, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object: handle, kind, _t: PhantomData })
     }
@@ -335,22 +335,22 @@ impl<'t> UnitView<'t> {
     /// `mNext`: the next unit of its owner's list
     pub fn next(&self) -> Option<UnitView<'t>> {
         // SAFETY: a live unit's pointer member
-        self.other(unsafe { pointer(self.object, self.l().unit_next) })
+        self.other(unsafe { pointer(self.object, self.l().unit_next()) })
     }
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
         // SAFETY: as above
-        TileView::at(unsafe { pointer(self.object, self.l().unit_tile) })
+        TileView::at(unsafe { pointer(self.object, self.l().unit_tile()) })
     }
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
         // SAFETY: as above
-        PlayerView::at(unsafe { pointer(self.object, self.l().unit_player) })
+        PlayerView::at(unsafe { pointer(self.object, self.l().unit_player()) })
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
         // SAFETY: as above
-        unsafe { pointer(self.object, self.l().unit_tile_node) != 0 }
+        unsafe { pointer(self.object, self.l().unit_tile_node()) != 0 }
     }
 
     // -- EEUnit
@@ -1048,7 +1048,7 @@ impl<'t> PlayerView<'t> {
             return None;
         }
         // SAFETY: as above
-        let kind: u8 = unsafe { member(first, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(first, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
         Some(UnitView { object: first, kind, _t: PhantomData })
     }
@@ -1408,7 +1408,7 @@ impl<'t> TileView<'t> {
                 return None;
             }
             // SAFETY: a live node references its unit
-            let kind: u8 = unsafe { member(unit, l.unit_object_kind) };
+            let kind: u8 = unsafe { member(unit, l.unit_object_kind()) };
             Some(UnitView { object: unit, kind, _t: PhantomData })
         })
     }

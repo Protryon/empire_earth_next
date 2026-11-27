@@ -18,11 +18,6 @@ ee_base::cpp_shims! {
     trait UnitsCpp;
     // a unit
     fn unit_fields(unit: usize) -> *mut EeUnitsRtsUnitFields = ee_rtsucpp_unit_fields;
-    fn node_slot(unit: usize) -> *mut usize = ee_rtsucpp_node_slot;
-    fn next_slot(unit: usize) -> *mut usize = ee_rtsucpp_next_slot;
-    fn previous_slot(unit: usize) -> *mut usize = ee_rtsucpp_previous_slot;
-    fn tile_slot(unit: usize) -> *mut usize = ee_rtsucpp_tile_slot;
-    fn player_slot(unit: usize) -> *mut usize = ee_rtsucpp_player_slot;
     fn dummy_head(link: usize) -> usize = ee_rtsucpp_dummy_head;
     fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
     fn link_new() -> usize = ee_rtsucpp_link_new;
@@ -70,10 +65,31 @@ pub struct EeRtsUnitBucket {
     pub count: c_ulong,
 }
 
+/// The unit's record members the lists use (units round 15: `mTileNode`, `mNext`, `mPrevious`, `mTile` and `mPlayer`
+/// are `EeUnitsRtsUnitFields` members), each as its pointer-sized word.
+fn slot<C: UnitsCpp>(c: &mut C, unit: usize, member: usize) -> *mut usize {
+    (c.unit_fields(unit) as usize + member) as *mut usize
+}
+fn node_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
+    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mTileNode))
+}
+fn next_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
+    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mNext))
+}
+fn previous_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
+    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mPrevious))
+}
+fn tile_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
+    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mTile))
+}
+fn player_slot<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut usize {
+    slot(c, unit, core::mem::offset_of!(EeUnitsRtsUnitFields, mPlayer))
+}
+
 /// The unit's link's two members (`RTSUnitLink`: next, then previous).
 fn link<C: UnitsCpp>(c: &mut C, unit: usize) -> *mut [usize; 2] {
     // SAFETY: the unit's member
-    unsafe { *c.node_slot(unit) as *mut [usize; 2] }
+    unsafe { *node_slot(c, unit) as *mut [usize; 2] }
 }
 const NEXT: usize = 0;
 const PREV: usize = 1;
@@ -224,13 +240,13 @@ pub fn reset<C: UnitsCpp>(c: &mut C, unit: usize) {
     // SAFETY: the unit's members
     unsafe {
         (*f).mUnitID = 0xffff_ffff;
-        *c.node_slot(unit) = 0;
-        *c.tile_slot(unit) = 0;
+        *node_slot(c, unit) = 0;
+        *tile_slot(c, unit) = 0;
         (*f).mTileX = OFF_MAP;
         (*f).mTileY = OFF_MAP;
-        *c.next_slot(unit) = 0;
-        *c.previous_slot(unit) = 0;
-        *c.player_slot(unit) = 0;
+        *next_slot(c, unit) = 0;
+        *previous_slot(c, unit) = 0;
+        *player_slot(c, unit) = 0;
         (*f).mIsQueuedForDelete = false;
         (*f).mIsEditorSelected = false;
         (*f).mIsValid = false;
@@ -240,8 +256,13 @@ pub fn reset<C: UnitsCpp>(c: &mut C, unit: usize) {
 
 /// `RTSUnit::RTSUnit`'s body: reset, not valid, the node freed.
 pub fn construct<C: UnitsCpp>(c: &mut C, unit: usize) {
-    reset(c, unit);
     let f = c.unit_fields(unit);
+    // SAFETY: the unit's members (units round 15: the object kind and the store flag were C++ member initializers)
+    unsafe {
+        (*f).mObjectKind.mValue = 0;
+        (*f).mInUnitStore = false;
+    }
+    reset(c, unit);
     // SAFETY: the unit's members
     unsafe {
         (*f).mIsValid = false;
@@ -257,7 +278,7 @@ pub fn initialize<C: UnitsCpp>(c: &mut C, unit: usize, linked: c_long) {
     unsafe {
         (*f).mIsValid = true;
         (*f).mIsNodeFreed = false;
-        *c.node_slot(unit) = if linked == 0 { 0 } else { c.link_new() };
+        *node_slot(c, unit) = if linked == 0 { 0 } else { c.link_new() };
     }
 }
 
@@ -272,16 +293,16 @@ pub fn clear<C: UnitsCpp>(c: &mut C, unit: usize) {
 pub fn remove_from_list<C: UnitsCpp>(c: &mut C, unit: usize) {
     // SAFETY: the units' members
     unsafe {
-        let next = *c.next_slot(unit);
-        let prev = *c.previous_slot(unit);
+        let next = *next_slot(c, unit);
+        let prev = *previous_slot(c, unit);
         if next != 0 {
-            *c.previous_slot(next) = prev;
+            *previous_slot(c, next) = prev;
         }
         if prev != 0 {
-            *c.next_slot(prev) = next;
+            *next_slot(c, prev) = next;
         }
-        *c.next_slot(unit) = 0;
-        *c.previous_slot(unit) = 0;
+        *next_slot(c, unit) = 0;
+        *previous_slot(c, unit) = 0;
     }
 }
 
@@ -291,14 +312,14 @@ pub fn insert_after<C: UnitsCpp>(c: &mut C, unit: usize, after: usize) {
     // SAFETY: the units' members
     unsafe {
         if after != 0 {
-            *c.next_slot(unit) = *c.next_slot(after);
-            *c.next_slot(after) = unit;
-            let next = *c.next_slot(unit);
+            *next_slot(c, unit) = *next_slot(c, after);
+            *next_slot(c, after) = unit;
+            let next = *next_slot(c, unit);
             if next != 0 {
-                *c.previous_slot(next) = unit;
+                *previous_slot(c, next) = unit;
             }
         }
-        *c.previous_slot(unit) = after;
+        *previous_slot(c, unit) = after;
     }
 }
 
@@ -384,7 +405,7 @@ pub fn invalidate<C: UnitsCpp>(c: &mut C, unit: usize) {
     verify(unsafe { (*f).mIsValid }, 80, c"this->mIsValid == true");
     remove_from_list(c, unit);
     // SAFETY: the unit's member
-    if unsafe { *c.node_slot(unit) } != 0 {
+    if unsafe { *node_slot(c, unit) } != 0 {
         unlink(c, unit);
     }
     unsafe { (*f).mIsValid = false };
@@ -397,10 +418,10 @@ pub fn free_node<C: UnitsCpp>(c: &mut C, unit: usize) {
     c.unregister(unit);
     c.store_remove(unit);
     // SAFETY: the unit's member
-    let node = unsafe { *c.node_slot(unit) };
+    let node = unsafe { *node_slot(c, unit) };
     c.link_delete(node);
     unsafe {
-        *c.node_slot(unit) = 0;
+        *node_slot(c, unit) = 0;
         (*f).mIsNodeFreed = true;
     }
 }
@@ -412,14 +433,14 @@ pub fn update_tile<C: UnitsCpp>(c: &mut C, unit: usize, map: usize) {
     // SAFETY: the unit's members
     unsafe {
         if (*f).mTileX == OFF_MAP || (*f).mTileY == OFF_MAP {
-            *c.tile_slot(unit) = 0;
+            *tile_slot(c, unit) = 0;
         } else {
             let tile = c.map_tile(map, (*f).mTileX, (*f).mTileY);
             if tile == 0 {
                 (*f).mTileX = OFF_MAP;
                 (*f).mTileY = OFF_MAP;
             }
-            *c.tile_slot(unit) = tile;
+            *tile_slot(c, unit) = tile;
         }
     }
 }
@@ -483,7 +504,7 @@ pub fn add_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize, keep_id: boo
             (*uf).mUnitID = (*f).mPlayerID.wrapping_mul(0x100_0000).wrapping_add((*f).mNextUniqueID);
             (*f).mNextUniqueID = ((*f).mNextUniqueID + 1) & 0xff_ffff;
         }
-        if unsafe { *c.node_slot(unit) } != 0 {
+        if unsafe { *node_slot(c, unit) } != 0 {
             c.sight_on(unit);
         }
     }
@@ -497,7 +518,7 @@ pub fn insert_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize) {
     let id = unsafe { (*c.unit_fields(unit)).mUnitID };
     c.unit_reference(unit);
     c.register(unit);
-    unsafe { *c.player_slot(unit) = player };
+    unsafe { *player_slot(c, unit) = player };
     c.store_insert(unit, unsafe { (*f).mPlayerID }, player);
     unsafe { (*f).mUnitCount = (*f).mUnitCount.wrapping_add(1) };
     let b = bucket(c, player, id as usize);
@@ -517,7 +538,7 @@ pub fn insert_unit<C: UnitsCpp>(c: &mut C, player: usize, unit: usize) {
             (*b).count = 1;
         } else {
             insert_after(c, unit, (*b).first);
-            if *c.next_slot(unit) == 0 {
+            if *next_slot(c, unit) == 0 {
                 *c.last_slot(player) = unit;
             }
             (*b).count += 1;
@@ -535,21 +556,21 @@ pub fn remove_killed_units<C: UnitsCpp>(c: &mut C, player: usize) {
         let unit = c.killed_at(player, i);
         let id = unsafe { (*c.unit_fields(unit)).mUnitID };
         let b = bucket(c, player, id as usize);
-        if unsafe { *c.node_slot(unit) } != 0 && unsafe { (*f).mSaveVisMap } {
+        if unsafe { *node_slot(c, unit) } != 0 && unsafe { (*f).mSaveVisMap } {
             c.sight_off(unit);
         }
         c.removing_unit(player, unit);
         // SAFETY: the player's members and bucket
         unsafe {
             if *c.first_slot(player) == unit {
-                *c.first_slot(player) = *c.next_slot(unit);
+                *c.first_slot(player) = *next_slot(c, unit);
             }
             if *c.last_slot(player) == unit {
-                *c.last_slot(player) = *c.previous_slot(unit);
+                *c.last_slot(player) = *previous_slot(c, unit);
             }
             (*b).count = (*b).count.wrapping_sub(1);
             if (*b).count != 0 && (*b).first == unit {
-                (*b).first = *c.next_slot(unit);
+                (*b).first = *next_slot(c, unit);
             } else if (*b).count == 0 {
                 (*b).first = 0;
             }
@@ -596,7 +617,7 @@ pub fn player_unit<C: UnitsCpp>(c: &mut C, player: usize, id: c_ulong) -> usize 
             if (*c.unit_fields(unit)).mUnitID == id {
                 return unit;
             }
-            unit = *c.next_slot(unit);
+            unit = *next_slot(c, unit);
         }
     }
     0
@@ -616,7 +637,7 @@ pub fn repair_pointers<C: UnitsCpp>(c: &mut C, player: usize, first: c_ulong, se
     let mut unit = unsafe { *c.first_slot(player) };
     while unit != 0 {
         c.unit_repair_pointers(unit, first, second);
-        unit = unsafe { *c.next_slot(unit) };
+        unit = unsafe { *next_slot(c, unit) };
     }
     0
 }
@@ -636,12 +657,12 @@ pub fn save_units<C: UnitsCpp>(c: &mut C, player: usize, major: c_ulong, minor: 
         if unit != 0 {
             result = c.save_unit(player, unit, major, minor, file);
             for _ in 0..count.wrapping_sub(1) {
-                unit = unsafe { *c.next_slot(unit) };
+                unit = unsafe { *next_slot(c, unit) };
             }
             let mut j: c_ulong = 0;
             while j < count.wrapping_sub(1) && result == 0 {
                 result = c.save_unit(player, unit, major, minor, file);
-                unit = unsafe { *c.previous_slot(unit) };
+                unit = unsafe { *previous_slot(c, unit) };
                 j += 1;
             }
             if result != 0 {
@@ -935,11 +956,6 @@ mod tests {
     #[derive(Default)]
     struct World {
         fields: BTreeMap<usize, Box<EeUnitsRtsUnitFields>>,
-        node: BTreeMap<usize, Box<usize>>,
-        next: BTreeMap<usize, Box<usize>>,
-        prev: BTreeMap<usize, Box<usize>>,
-        tile: BTreeMap<usize, Box<usize>>,
-        owner: BTreeMap<usize, Box<usize>>,
         // boxed: the links' addresses stay put as the vector grows
         #[allow(clippy::vec_box)]
         links: Vec<Box<[usize; 2]>>,
@@ -964,9 +980,6 @@ mod tests {
         fn unit(&mut self, u: usize) {
             let f = EeUnitsRtsUnitFields { mIsValid: true, ..Default::default() };
             self.fields.insert(u, Box::new(f));
-            for m in [&mut self.node, &mut self.next, &mut self.prev, &mut self.tile, &mut self.owner] {
-                m.insert(u, Box::new(0));
-            }
         }
         fn note(&self, s: String) {
             self.log.borrow_mut().push(s);
@@ -976,7 +989,7 @@ mod tests {
             let mut u = *self.first;
             while u != 0 {
                 v.push(u);
-                u = *self.next[&u];
+                u = self.fields[&u].mNext as usize;
             }
             v
         }
@@ -985,21 +998,6 @@ mod tests {
     impl UnitsCpp for World {
         fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
             &mut **self.fields.get_mut(&unit).unwrap()
-        }
-        fn node_slot(&mut self, unit: usize) -> *mut usize {
-            &mut **self.node.get_mut(&unit).unwrap()
-        }
-        fn next_slot(&mut self, unit: usize) -> *mut usize {
-            &mut **self.next.get_mut(&unit).unwrap()
-        }
-        fn previous_slot(&mut self, unit: usize) -> *mut usize {
-            &mut **self.prev.get_mut(&unit).unwrap()
-        }
-        fn tile_slot(&mut self, unit: usize) -> *mut usize {
-            &mut **self.tile.get_mut(&unit).unwrap()
-        }
-        fn player_slot(&mut self, unit: usize) -> *mut usize {
-            &mut **self.owner.get_mut(&unit).unwrap()
         }
         fn dummy_head(&mut self, link: usize) -> usize {
             if self.heads.contains_key(&link) {
@@ -1204,14 +1202,14 @@ mod tests {
         assert!(!w.fields[&0x10].mIsValid);
         free_node(&mut w, 0x10);
         assert!(w.fields[&0x10].mIsNodeFreed);
-        assert_eq!(*w.node[&0x10], 0);
+        assert_eq!(w.fields[&0x10].mTileNode as usize, 0);
         // the tile
         w.fields.get_mut(&0x12).unwrap().mTileX = 4;
         w.fields.get_mut(&0x12).unwrap().mTileY = 5;
         update_tile(&mut w, 0x12, 1);
-        assert_eq!(*w.tile[&0x12], 0x77);
+        assert_eq!(w.fields[&0x12].mTile as usize, 0x77);
         w.fields.get_mut(&0x12).unwrap().mTileX = -3;
         update_tile(&mut w, 0x12, 1);
-        assert_eq!((*w.tile[&0x12], w.fields[&0x12].mTileX), (0, OFF_MAP));
+        assert_eq!((w.fields[&0x12].mTile as usize, w.fields[&0x12].mTileX), (0, OFF_MAP));
     }
 }
