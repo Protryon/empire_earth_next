@@ -391,6 +391,39 @@ pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize,
     Some(unsafe { crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b) })
 }
 
+/// The staging logic's slot `slot` (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; borrowed; None: the host's).
+pub(crate) fn staging_slot(slot: i32) -> Option<isize> {
+    let p = logic(Logic::Staging)?;
+    // SAFETY: the live lobby's staging logic
+    let shell = unsafe { (*p.cast::<crate::stagingobj::EeWonStaging>()).shell() };
+    Some(crate::logicshell::slot(shell, slot) as isize)
+}
+
+/// `GetMyLobbyGame()`: the game we are in (None: the host's).
+pub(crate) fn my_game() -> Option<isize> {
+    staging_slot(0)
+}
+
+/// `GetMyLobbyClient()`: our own client in the current game (None: the host's).
+pub(crate) fn my_client() -> Option<isize> {
+    staging_slot(1)
+}
+
+/// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
+pub(crate) fn server_list() -> Option<isize> {
+    let p = logic(Logic::Routing)?;
+    // SAFETY: the live lobby's routing logic
+    let shell = unsafe { (*p.cast::<crate::routelogic::EeWonRouteLogic>()).shell() };
+    Some(crate::logicshell::slot(shell, 0) as isize)
+}
+
+/// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
+/// without a lobby).
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyprv_staging_slot(slot: i32) -> *mut c_void {
+    staging_slot(slot).unwrap_or(0) as *mut c_void
+}
+
 impl Vals {
     /// The constructor's values (the time, flag and id members cleared, port 8888, `WS_None`).
     fn new(owner: usize) -> Vals {

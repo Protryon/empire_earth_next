@@ -88,6 +88,7 @@
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "rust/won_lobby/eecolor.h"
 #include "rust/won_lobby/eeglue.h"
+#include "rust/won_lobby/lobbyprv.h"
 #include "rust/game/won_glue.h"
 #include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
@@ -193,7 +194,7 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::BaseEvent: reinterpret_cast<Button*>(a)->Button::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(b)); return 0;
     case Op::BaseAddedToParent: aComp->Component::AddedToParent(); return 0;
     case Op::BaseMouseExit: aComp->Component::MouseExit(); return 0;
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
+    case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
@@ -475,7 +476,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     EEGameOptions* anOptions = reinterpret_cast<EEGameOptions*>(a);
     EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
+    case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::GameIsHost: return reinterpret_cast<LobbyGame*>(a)->GetIsHost() ? 1 : 0;
     case Op::ItemGame: return ee_won_lobby_rows_ctl_op(EeWonLobbyCtlOp::RowGame, a, 0, 0); // a game list row's (rows.rs)
@@ -661,7 +662,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::HostMeNew: sEELobbyHostMe = EEGameOptionsPlayer();
         return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
-    case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(GetMyLobbyClient()->GetName());
+    case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
     case Op::CommExists: return gCommunications != NULL;
     case Op::CommDelete: delete gCommunications;
@@ -690,9 +691,9 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::JoinSetGameName: sEELobbyJoinGameName = gEmptyString;
         return 0;
-    case Op::JoinSetAddress: sEELobbyJoinAddress = GetMyLobbyGame()->GetAddress().GetHostString(true).c_str();
+    case Op::JoinSetAddress: sEELobbyJoinAddress = static_cast<LobbyGame*>(ee_won_lobbyprv_staging_slot(0))->GetAddress().GetHostString(true).c_str();
         return 0;
-    case Op::JoinSetName: sEELobbyJoinName = EELobbyToWideString(GetMyLobbyClient()->GetName());
+    case Op::JoinSetName: sEELobbyJoinName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
     case Op::JoinConnect: return static_cast<NESynchronousClient*>(gCommunications)->Connect(sEELobbyJoinAddress, sEELobbyJoinService, sEELobbyJoinGameName) == 0;
     case Op::JoinRequestNew: sEELobbyJoinRequest = new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyJoinName});

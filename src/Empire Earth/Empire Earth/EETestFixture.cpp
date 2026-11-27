@@ -61,6 +61,7 @@
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
+#include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 
 bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
@@ -254,8 +255,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
     case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
     case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;
-    case EeFixtureOp::FxMyGame: return Handle(WONAPI::GetMyLobbyGame());
-    case EeFixtureOp::FxMyClient: return Handle(WONAPI::GetMyLobbyClient());
+    case EeFixtureOp::FxMyGame: return Handle(ee_won_lobbyprv_staging_slot(0));
+    case EeFixtureOp::FxMyClient: return Handle(ee_won_lobbyprv_staging_slot(1));
     case EeFixtureOp::FxGameIsHost: return As<WONAPI::LobbyGame>(c->h)->GetIsHost() ? 1 : 0;
     case EeFixtureOp::FxGameClientCount: return As<WONAPI::LobbyGame>(c->h)->GetClients().get() != NULL ? (int64_t)As<WONAPI::LobbyGame>(c->h)->GetClients()->GetCount() : 0;
     // AreAllReady reads the client list: a just-joined game has none yet (a fixture-only crash at Join Game)

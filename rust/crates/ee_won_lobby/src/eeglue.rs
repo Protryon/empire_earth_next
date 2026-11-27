@@ -892,6 +892,12 @@ impl EeWonEeGlue {
                 Op::ConfigPort => {
                     return crate::lobbyconf::num_of(a, crate::lobbyconf::EeWonLobbyConfNum::FileTransferPort)
                 }
+                // `GetMyLobbyGame()` (the staging logic's slot)
+                Op::MyGame => {
+                    if let Some(r) = crate::lobbyprv::my_game() {
+                        return r;
+                    }
+                }
                 _ => {}
             }
             if let Some(r) = crate::gluesplit::game_op(op, [a, b, c, d, e, f], &out) {

@@ -1155,7 +1155,6 @@ void LobbyDrawFrame(Graphics& inGraphics, int inX, int inY, int inWidth, int inH
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
 // 0x361350: the game the local player is in (NULL when none)
-LobbyGame* GetMyLobbyGame();
 
 // WONAPI's message buffers (provisional names)
 
@@ -1478,7 +1477,6 @@ inline void LobbyGetNetAddresses(std::list<LobbyNetAddress>& outAddresses, bool 
 
 // 0x361390: the local player (NULL when none)
 LobbyPlayer* GetMyLobbyPlayer();
-bool LobbyLeaveGame(bool inFlag);
 
 class WindowEventBase : public RefCount {
 public:
@@ -1551,7 +1549,6 @@ class LobbyServer;
 
 
 // 0x361370 (cdecl): the local client
-LobbyClient* GetMyLobbyClient();
 // 0x361b20 (cdecl): EELobbyInterface 0x296d1e passes it as the connection request's flag
 
 // 0x359120 (cdecl): fires a component event of inType

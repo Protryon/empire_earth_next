@@ -46,6 +46,8 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
         Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
         Op::DoCDKeyCheck => return Some(crate::lobbyconf::current().is_some_and(|c| c.cd_key_check) as isize),
+        // `GetMyLobbyGame()` (the staging logic's slot)
+        Op::LanMyGame => return crate::lobbyprv::my_game(),
         // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
         Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
         Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0).map(|r| (r != 0) as isize),

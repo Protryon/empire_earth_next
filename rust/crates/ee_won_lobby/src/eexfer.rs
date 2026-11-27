@@ -189,6 +189,8 @@ fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, o
             Some(0)
         }
         // a progress chunk's bytes read; `aSocket->QueueOp(new SocketOp(Close), -1)`; `new SocketOp(RecvBytes)`
+        // `GetMyLobbyGame()` (the staging logic's slot)
+        Op::MyGame => crate::lobbyprv::my_game(),
         Op::BytesRead => Some(ee_won_net::cppnet::chunk_bytes_read(a as *mut c_void) as isize),
         Op::QueueCloseOp => {
             let o = ee_won_net::cppnet::new_socket_op(Kind::Close, null_mut(), null_mut(), None, 0);

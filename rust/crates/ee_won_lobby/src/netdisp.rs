@@ -226,6 +226,9 @@ fn game_op(o: Op) -> Option<isize> {
     use crate::stagingobj::EeWonStagingCall as SC;
     match o {
         Op::IAmCaptain => crate::lobbyprv::staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots)
+        Op::MyGame => crate::lobbyprv::my_game(),
+        Op::MyLobbyClient => crate::lobbyprv::my_client(),
         _ => None,
     }
 }

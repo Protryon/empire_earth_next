@@ -39,6 +39,10 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
         Op::PingsToDo => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
         Op::KillPings => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
         Op::DoDialog => return dlg_call(DC::DoDialog, a, 0, 0).map(|r| r as i32 as isize),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots), `LobbyGetServerList()` (the routing's)
+        Op::MyGame => return crate::lobbyprv::my_game(),
+        Op::MyClient => return crate::lobbyprv::my_client(),
+        Op::ServerListGet => return crate::lobbyprv::server_list(),
         // the staging logic's: whether we host the game, whether we are ready, a kick or ban from our game
         Op::IAmCaptain => return staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
         Op::IAmReady => return staging_call(SC::IAmReady, 0, 0, 0).map(|r| (r != 0) as isize),

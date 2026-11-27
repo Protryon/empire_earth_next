@@ -64,10 +64,8 @@ void LobbyBindUDPPort(); // sets up the UDP port from the config
 void LobbySetLobbyPort(unsigned short inPort); // 0x761420 (stores the private state's 0xb8; nothing without a lobby)
 void LobbyShowInternetScreen();
 void LobbyRemoveEventHooks(); // 0x759040 (removes the lobby's event and timer hooks)
-bool LobbyLogout(bool);   // 0x761330 (forwards to StagingLogic's Logout)
 
 class LobbyServerList;
-LobbyServerList* LobbyGetServerList(); // 0x75b6b0: the routing logic's mServerList (0x54)
 void LobbySetPublicAddress(const IPAddr& inAddress);
 }
 #endif

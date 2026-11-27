@@ -56,8 +56,8 @@ RustLogic::RustLogic(EeWonLogicShellKind inKind, Maker inMake) : mKilled(false),
 // Frees the Rust object first (it gives back what it holds), then the slots
 RustLogic::~RustLogic() { ee_won_logicshell_free(this->mKind, this->mRust); }
 void RustLogic::HandleComponentEvent(ComponentEvent* inEvent) { this->V(EeWonLogicShellV::HandleComponentEvent, (intptr_t)inEvent, inEvent->mEv.kind); }
-// LanLogic's Resume left the current game when the lobby resumes (the others' are their Rust objects')
-void RustLogic::Resume() { if (this->V(EeWonLogicShellV::Resume) != 0) LobbyLeaveGame(0); }
+// LanLogic's Resume leaves the current game when the lobby resumes (logicshell.rs, over the staging logic)
+void RustLogic::Resume() { this->V(EeWonLogicShellV::Resume); }
 intptr_t RustLogic::V(EeWonLogicShellV inVirtual, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     return ee_won_logicshell_virtual(this->mKind, this->mRust, inVirtual, a, b, c, d, this, ShellFindDialog);
@@ -117,8 +117,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::Sound: LobbyPlaySound(gLobbyResources[a].mSound.get()); return 0;
     case O::ErrorDialog: LobbyDoErrorDialog(gLobbyResources[a].mString, (WONStatus)b); return 0;
     case O::AuthContext: return (intptr_t)GetLobbyAuthContext();
-    case O::MyGame: return (intptr_t)GetMyLobbyGame();
-    case O::MyClient: return (intptr_t)GetMyLobbyClient();
     case O::Parser: return (intptr_t)LobbyGetChatCommandParser();
     case O::Lobby:
         switch (a) {
@@ -256,7 +254,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     case O::UdpManager: return (intptr_t)LobbyGetUDPManager();
     case O::StatusOpNew: return HeldOp(new UDPManagerSendRecvOp(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a), reinterpret_cast<UDPManager*>(b)));
     case O::AccountServers: return (intptr_t)LobbyGetAccountServers();
-    case O::LobbyServerList: return (intptr_t)LobbyGetServerList();
     case O::RoomDirServers: return Held(SmartPtr<ServerContext>(LobbyGetRoomDirServers()));
     case O::DirOpNew: return HeldOp(RustServerOp::NewGetDir(reinterpret_cast<ServerContext*>(a), std::wstring(reinterpret_cast<const wchar_t*>(b), (size_t)c), 0x04000622, kDirTypes, 2));
     case O::DirEntitiesNew: return (intptr_t) new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST));
@@ -364,7 +361,6 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
     case O::UdpManager: return (intptr_t)LobbyGetUDPManager();
     case O::EventGame: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Game);
     case O::EventFlag: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Flag);
-    case O::MyGame: return (intptr_t)GetMyLobbyGame();
     case O::GameIsHost: return GM(a)->GetIsHost();
     case O::GameType: return (intptr_t)GM(a)->GetGameType();
     case O::GameInProgress: return GM(a)->IsInProgress();

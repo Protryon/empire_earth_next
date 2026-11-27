@@ -51,7 +51,6 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
     switch (inOp) {
     case Op::SavedGameInfo: EELobbyGetSavedGameInfo(reinterpret_cast<const char*>(a), *reinterpret_cast<uint32_t*>(b), *reinterpret_cast<uint32_t*>(c)); return 0;
     case Op::Time: return (intptr_t)(uint32_t)(unsigned long)PlatTimeMilliseconds64();
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameProgress:
         reinterpret_cast<LobbyGame*>(a)->EE(EeWonEeGameCall::UpdateTransferProgress, (int)b, (int)c);
         return 0;

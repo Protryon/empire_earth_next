@@ -142,7 +142,6 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
         return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, LobbyNetCtrlHost.cpp's)
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameCanReady: return aGame->CanReady() ? 1 : 0;
     case Op::GameMatchesSpec: return aGame->MatchesRoomSpec((int)b) ? 1 : 0;
     case Op::ClientsAt: return (intptr_t)reinterpret_cast<LobbyClientList*>(a)->ClientAt((size_t)b);

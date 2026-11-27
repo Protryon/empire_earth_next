@@ -380,9 +380,14 @@ pub unsafe extern "C" fn ee_won_logicshell_virtual(
     let r = route(kind, v, a, b, c, d);
     // SAFETY: the contract
     let answer = unsafe { run(rust, r) };
-    // Resume answers only whether the C++ leaves the game (a call's own answer is not that)
+    // Resume answers only whether the C++ leaves the game (a call's own answer is not that): in the game the lobby's
+    // staging logic leaves it here (`LobbyLeaveGame(0)`, LanLogic's) and the answer is 0
     if v == EeWonLogicShellV::Resume {
-        return (r == Route::Answer(1)) as isize;
+        if r != Route::Answer(1) {
+            return 0;
+        }
+        use crate::stagingobj::EeWonStagingCall as SC;
+        return crate::lobbyprv::staging_call(SC::LeaveGame, 0, 0, 0).map_or(1, |_| 0);
     }
     answer
 }
@@ -460,7 +465,7 @@ fn tracker(logic: *mut c_void) -> *const EeWonOpTracker {
 }
 
 /// `logic->mSlot[slot].get()` (null unbound).
-fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
+pub(crate) fn slot(logic: *mut c_void, slot: i32) -> *mut c_void {
     // SAFETY: as `completion`
     shell_cpp().and_then(|c| c.slot).map_or(std::ptr::null_mut(), |f| unsafe { f(logic, slot) })
 }
@@ -528,6 +533,10 @@ pub(crate) fn route_op(
         R::ClientKicked => return staging_call(SC::HandleKicked, 0, a, (b != 0) as isize).map(|_| 0),
         R::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
         R::JoinGame => return staging_call(SC::JoinGame, a, 0, 0).map(|_| 0),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()`, `LobbyGetServerList()` (the staging and routing logics' slots)
+        R::MyGame => return crate::lobbyprv::my_game(),
+        R::MyClient => return crate::lobbyprv::my_client(),
+        R::LobbyServerList => return crate::lobbyprv::server_list(),
         _ => {}
     }
     match op {
@@ -590,6 +599,8 @@ pub(crate) fn logic_op(
             use crate::stagingobj::EeWonStagingCall as SC;
             return crate::lobbyprv::staging_call(SC::NotifyPingChange, a, 0, 0).map(|_| 0);
         }
+        // `GetMyLobbyGame()`
+        O::MyGame => return crate::lobbyprv::my_game(),
         _ => {}
     }
     let p = a as *mut c_void;

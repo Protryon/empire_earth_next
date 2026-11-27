@@ -122,7 +122,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
         sock->SetClient(static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB)));
         return 0;
     case EeWonLobbyOp::LanSocketLastTime: return sock->GetLastMessageTime();
-    case EeWonLobbyOp::LanMyGame: return (intptr_t)GetMyLobbyGame();
     // LanSubnets is lobbyops.rs's over these (R6 WON round 36)
     case EeWonLobbyOp::LanPeerSubnet: return LanSubnet(sock->GetDestAddr());
     case EeWonLobbyOp::LanLocalSubnet: return LanSubnet(IPAddr::GetLocalAddr());
