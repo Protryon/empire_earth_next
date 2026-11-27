@@ -1085,7 +1085,9 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 }
                 // the drawn facts of a unit on its tile
                 let t = WorldRead::begin();
-                let Some(tile_handle) = (!w.units[i].rts.mTile.is_null()).then_some(w.units[i].rts.mTile as u64) else { continue };
+                let Some(tile_handle) = (!w.units[i].rts.mTile.is_null()).then_some(w.units[i].rts.mTile as u64) else {
+                    continue;
+                };
                 let unit = UnitView::of(&t, h).unwrap();
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = PlayerView::of(&t, current).unwrap();
