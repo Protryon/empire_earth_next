@@ -8126,6 +8126,12 @@ constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_REFERENCE = 4;
 
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_DEREFERENCE = 5;
 
+/// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
+constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
+
+/// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
+constexpr static const size_t EE_UNITS_PLAYER_AIR_TRAFFIC = 4;
+
 /// `gContinentManager.GetContinentID(b, c)`
 constexpr static const int32_t EE_UNITS_PLAYER_BODY_CONTINENT_ID = 200;
 
@@ -18061,6 +18067,34 @@ struct EeUnitsGoalContext {
   void *dump;
 };
 
+/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
+struct EeUnitsPlayerObjects {
+  /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
+  class EEUnit *mFirstUnit;
+  class EEUnit *mLastUnit;
+  /// the private lists (player_lists.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerLists *mLists;
+  /// the running, pending and finished groups (group_obj.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerGroups *mGroupLists;
+  /// the saved (hot-key) groups, indexed by a byte
+  class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
+  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+  class EEComputerPlayer *mComputerPlayer;
+  class EEHumanPlayer *mHumanPlayer;
+  /// the selection the messages act on, the selected group
+  class EESelectedGroup *mActiveGroup;
+  class EESelectedGroup *mSelectedGroup;
+  /// the unit types its healing heals (`ComputeLoadDistance`)
+  class EEUnitSet *mHealedUnitSet;
+  /// the air traffic controls (atc.rs)
+  EeUnitsAtc *mAirTraffic[EE_UNITS_PLAYER_AIR_TRAFFIC];
+  /// its tech tree
+  class EETechTree *mTechnologies;
+  /// the unit the interface views, and the selected one (referenced)
+  class RTSUnit *mViewedUnit;
+  class RTSUnit *mSelectedViewedUnit;
+};
+
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
 /// (the world table's rows, ee/EEWorldConstants.h)
 constexpr static const int64_t WORLD_ELEVATION_ROWS[4] = { 53, 54, 55, 56, };
@@ -20549,6 +20583,14 @@ int32_t ee_units_off_map_file(EeUnitsPlayerLists *l,
                               void *ctx,
                               EeUnitsPlayerSaveFn f,
                               EeUnitsPlayerSaveIo *io);
+
+/// Whether the compiler put `EEPlayer`'s four record bases where [`EePlayerHead`] has them (`EEWorldLayout.cpp`
+/// passes each `BaseOffset<EEPlayer, Record>()` and the records' sizes; it stops the game when false).
+bool ee_units_player_head_check(uint64_t rts,
+                                uint64_t saved,
+                                uint64_t fields,
+                                uint64_t objects,
+                                uint64_t sizes);
 
 /// `RTSPlayer::SetColor(from)`: the color, and its shade at 0.6 of each component (GEColor: red, green, blue).
 ///

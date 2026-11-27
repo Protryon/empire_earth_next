@@ -372,15 +372,21 @@ public:
 // The player lane, round 2: the original's base RTSPlayer (C:\EEX\RTS Engine\Player\RTSPlayer.h, vtable 0x442b5c; its
 // plain members the Rust record EeUnitsRtsPlayerFields, its unit list's bodies ee_game rts units.rs) is folded in:
 // EEPlayer is the only player kind. RTSPlayer names it for the engine's files.
-class EEPlayer : public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields {
+// The player/tech lane, round 5 (the data records pilot): the plain pointer members (mFirstUnit .. mSelectedViewedUnit:
+// the units' ends, the lists, the groups, the computer and human player, the selections, the healed set, the air
+// traffic, the tech tree, the viewed units) are the fourth record EeUnitsPlayerObjects (ee_sim units
+// player_objects.rs; C++ names, types and order); Rust reads all four through its EePlayerHead (EEWorldLayout.cpp
+// checks the bases' places).
+class EEPlayer : public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields, public EeUnitsPlayerObjects {
 public:
     // (EEHumanPlayer's ctors call them; its ??_G calls the dtor): the base player's reset (0x16f464; named: every
     // player but player 0 keeps a visibility map), then all state reset, the tech tree bound to a named player, the
     // wonder and construction-site lists made (ee_units player_body.rs construct); the destructor clears and releases
     // the groups, media, tech tree, air traffic, upgrades, towns, herds, off-map records, patrol groups and lists, then
     // its list's records leave the unit store (ee/EEUnitStore.h)
-    EEPlayer() { ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
+    EEPlayer() : EeUnitsPlayerObjects() { ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
     EEPlayer(const UWideString& inName, unsigned long inPlayerID)   // 0x161da5 (0x16f12e first)
+        : EeUnitsPlayerObjects()   // the pointer members null (value-initialized) before the reset
     {
         ee_rts_player_reset(this);
         this->mName = inName;
@@ -627,8 +633,7 @@ public:
     const GEColor& GetColor() const { return this->mColor; }
     GEColor mColor;                         // +0x438 (1, 1, 1; saved)
     GEColor mShadeColor;                    // +0x444 (1, 1, 1)
-    EEUnit* mFirstUnit;                     // +0x450 its units, linked through EEUnit::mNext
-    EEUnit* mLastUnit;                      // +0x454 (provisional name; the unit-removal code 0x16f27f fixes both ends)
+    // +0x450 mFirstUnit, +0x454 mLastUnit: the record EeUnitsPlayerObjects
     // the record (EeUnitsRtsPlayerFields): mNextUniqueID (+0x458, saved), mPlayerID (+0x45c: the index into another
     // player's mEnemies; saved), mUnitCount (+0x460, saved), mSlot (+0x464, = 0xff; EEWorld::GetPlayerBySlot compares
     // it), mSeesAll (+0x465: toggled by EEMMakeWorldVisible), mSaveVisMap (+0x466: saved; checked when a unit is
@@ -646,12 +651,12 @@ public:
     // never read) and the third selected group (made, never used) are gone. The player/tech lane, round 2: the
     // other containers too (mTowns +0x7cc, mHerds +0x7dc, mMediaWarnings +0x824, mSightSharers +0x834,
     // mPatrolGroups +0x874, mAllies +0x894, mConstructionSites +0x8b4, mWonders +0x8f8: EE_UNITS_LISTS_*)
-    EeUnitsPlayerLists* mLists;
+    // mLists: the record EeUnitsPlayerObjects
     // port (the groups lane, round 2): the running (+0x844: AddPendingUnits copies the pending ones into it), pending
     // (+0x854: the command messages push their new EEActiveGroups) and finished groups (+0x864: EEActiveGroup::Finish
     // pushes itself) are a Rust object (ee_units group_obj.rs EeUnitsPlayerGroups; made by the constructors, freed by
     // the destructor); the C++ reads them through these
-    EeUnitsPlayerGroups* mGroupLists;
+    // mGroupLists: the record EeUnitsPlayerObjects
     unsigned long GetNumRunningGroups() { return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING); }
     EEGroup* GetRunningGroup(unsigned long inIndex) { return static_cast<EEGroup*>(ee_units_player_groups_at(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, inIndex)); }
     unsigned long GetNumPendingGroups() { return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING); }
@@ -659,22 +664,11 @@ public:
     std::vector<EEUnitClassUpgrade*> mUnitClassUpgrades; // +0x884 (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders
                                             // 0x163db9.. index it
     EEPPlayerEventList mEvents;             // +0x918 (RTTI EEPPlayerEventList, ctor 0x16e5b9; provisional name)
-    EEGroup* mGroups[20];                   // +0x954 the saved (hot-key) groups, indexed by a byte (EEMSavedGroupClear
-                                            // 0xc5117); Reset calls each one's slot +0x24
-    EEComputerPlayer* mComputerPlayer;      // +0x9a4 non-zero for a computer player (EEArtificialIntelligence::
-                                            // CollectComputerPlayers 0x2cd0e; EEPPlayerHelper)
-    EEHumanPlayer* mHumanPlayer;            // +0x9a8 dynamic_cast<EEHumanPlayer*>(this) in both EEHumanPlayer ctors
-                                            // (0xa543d, 0xa54fe)
-    EESelectedGroup* mActiveGroup;          // +0x9ac (an EESelectedGroup: Reset 0x165813) (slot +0x18 = count, +0x24, +0x14; provisional name)
+    // +0x954 mGroups[20] (the hot-key groups) .. +0x9d4 mSelectedViewedUnit: the record EeUnitsPlayerObjects (+0x9b4,
+    // the third selected group, made and never used, is gone)
     EESelectedGroup* GetSelectedGroup() const { return this->mSelectedGroup; }
-    EESelectedGroup* mSelectedGroup;        // +0x9b0
-    EEUnitSet* mHealedUnitSet;              // +0x9b8 (ComputeLoadDistance: Contains(unit type) heals those units)
-    struct EeUnitsAtc* mAirTraffic[4];   // +0x9bc (Reset: each EEATCNew(), Rust's state: ee/EEAirTrafficControl.h); indexed by an airport class's mAirTrafficType - 1 (EEMClearAirportCommands 0xbd588)
     // inline: the garrison goal's ComputeUpgrade (0x226c08) loads its argument before `this` (provisional name)
     EETechTree* GetTechTree() const { return this->mTechnologies; }
-    EETechTree* mTechnologies;       // +0x9cc (provisional name; conscription 0xafe3b; Reset: new 0x554 bytes)
-    RTSUnit* mViewedUnit;                   // +0x9d0 (Reset dereferences it)
-    RTSUnit* mSelectedViewedUnit;           // +0x9d4 (a referenced unit: SetSelectedViewedUnit swaps it)
 };
 typedef EEPlayer RTSPlayer;
 
