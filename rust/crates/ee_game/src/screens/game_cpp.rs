@@ -749,7 +749,7 @@ shims! {
     fn hack_place(rec: usize, x: f32, y: f32) = ee_screenscpp_hack_place;
     fn mf_mouse_x(rec: usize) -> f32 = ee_screenscpp_mf_mouse_x;
     fn mf_mouse_y(rec: usize) -> f32 = ee_screenscpp_mf_mouse_y;
-    fn mf_mouse_mode(rec: usize) -> i64 = ee_screenscpp_mf_mouse_mode;
+    fn mf_mouse_mode(rec: usize) -> i64 = uit_direct::mf_mouse_mode;
     fn cinematic_ending() -> bool = ee_screenscpp_cinematic_ending;
     fn post_cinematic_screen_shot() = ee_screenscpp_post_cinematic_screen_shot;
     fn end_cinematic_event_new() -> usize = ee_screenscpp_end_cinematic_event_new;
@@ -928,10 +928,10 @@ shims! {
     fn um_key_just_pressed() -> bool = ee_screenscpp_um_key_just_pressed;
     fn um_current_form(manager: usize) -> usize = uit_direct::um_current_form;
     fn form_keyboard_captured(form: usize) -> bool = uit_direct::form_keyboard_captured;
-    fn loading_saved_game() -> bool = ee_screenscpp_loading_saved_game;
+    fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     fn form_manager(form: usize) -> usize = uit_direct::form_manager;
     fn um_in_editor(manager: usize) -> bool = uit_direct::um_in_editor;
-    fn game_screen_active() -> bool = ee_screenscpp_game_screen_active;
+    fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = ee_screenscpp_um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = ee_screenscpp_um_main_game_form;
     fn um_new_cancel(form: usize) -> usize = ee_screenscpp_um_new_cancel;
@@ -1174,7 +1174,7 @@ shims! {
     fn mg_mode(group: usize) -> i64 = ee_screenscpp_mg_mode;
     fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
     fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
-    fn mg_unit_player(unit: usize) -> usize = ee_screenscpp_mg_unit_player;
+    fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
     fn mg_unit_in_fanatic_set(unit: usize) -> bool = ee_screenscpp_mg_unit_in_fanatic_set;
     fn mg_unit_class_type(unit: usize) -> u32 = uit_direct::mg_unit_class_type;
     fn mg_unit_id(unit: usize) -> u32 = uit_direct::mg_unit_id;
@@ -1990,7 +1990,7 @@ shims! {
     fn mf_calamity_load(rec: usize, calamity: i64) = ee_screenscpp_mf_calamity_load;
     fn mf_has_calamity(rec: usize) -> bool = ee_screenscpp_mf_has_calamity;
     fn mf_calamity_cast(rec: usize) = ee_screenscpp_mf_calamity_cast;
-    fn mf_user_paused() -> bool = ee_screenscpp_mf_user_paused;
+    fn mf_user_paused() -> bool = uit_direct::mf_user_paused;
     fn mf_master_volume() = ee_screenscpp_mf_master_volume;
     fn mf_mouse_position(x: f32, y: f32) = ee_screenscpp_mf_mouse_position;
     fn mf_fill_hack(rec: usize) = ee_screenscpp_mf_fill_hack;
@@ -2000,7 +2000,7 @@ shims! {
     fn mf_media_old_load(rec: usize) = ee_screenscpp_mf_media_old_load;
     fn mf_has_media_old(rec: usize) -> bool = ee_screenscpp_mf_has_media_old;
     fn mf_player_media_id() -> i64 = ee_screenscpp_mf_player_media_id;
-    fn mf_using_carbon() -> bool = ee_screenscpp_mf_using_carbon;
+    fn mf_using_carbon() -> bool = uit_direct::mf_using_carbon;
     fn mf_media_get(rec: usize, media: i64) = ee_screenscpp_mf_media_get;
     fn mf_has_media(rec: usize) -> bool = ee_screenscpp_mf_has_media;
     fn mf_bg_texture(rec: usize, background: i64, texture: i64) = ee_screenscpp_mf_bg_texture;
@@ -2263,7 +2263,7 @@ shims! {
     fn cur_command_units(ctx: usize) -> usize = ee_screenscpp_cur_command_units;
     fn cur_pick(ctx: usize, flags: u32) = ee_screenscpp_cur_pick;
     fn cur_has_target(ctx: usize) -> bool = ee_screenscpp_cur_has_target;
-    fn cur_t_on_tile(ctx: usize) -> bool = ee_screenscpp_cur_t_on_tile;
+    fn cur_t_on_tile(ctx: usize) -> bool = uit_direct::cur_t_on_tile;
     fn cur_t_disabled(ctx: usize) -> bool = uit_direct::cur_t_disabled;
     fn cur_t_protected(ctx: usize) -> bool = ee_screenscpp_cur_t_protected;
     fn cur_t_has_complex(ctx: usize) -> bool = ee_screenscpp_cur_t_has_complex;
@@ -2771,7 +2771,7 @@ shims! {
     fn uim_status_value(form: usize, control: u64, value: i64) = ee_screenscpp_uim_status_value;
     fn uim_resize_game(ui: usize) = ee_screenscpp_uim_resize_game;
     fn uim_resize_menu(ui: usize) = ee_screenscpp_uim_resize_menu;
-    fn uim_screen_active() = ee_screenscpp_uim_screen_active;
+    fn uim_screen_active() = uit_direct::uim_screen_active;
     fn uim_post_load_game() = ee_screenscpp_uim_post_load_game;
     fn uim_has_manager() -> bool = ee_screenscpp_uim_has_manager;
     fn uim_main_form() -> usize = ee_screenscpp_uim_main_form;
@@ -2808,7 +2808,7 @@ shims! {
     fn uim_motd(ui: usize, a: usize, b: usize) = ee_screenscpp_uim_motd;
     fn uim_delete_wstring(text: usize) = ee_screenscpp_uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
-    fn ug_screen_active(active: bool) = ee_screenscpp_ug_screen_active;
+    fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     fn ug_path_reset() = ee_screenscpp_ug_path_reset;
     fn ug_sight_on() = ee_screenscpp_ug_sight_on;
     fn ug_restart_units() = ee_screenscpp_ug_restart_units;

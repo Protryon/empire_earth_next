@@ -934,3 +934,60 @@ pub(crate) fn um_form_data_id(data: usize) -> u32 {
     // SAFETY: the shim's contract: a live form record
     unsafe { (*(data as *const ee_ui::formobj::DbForm)).form_id as u32 }
 }
+
+// ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
+// layout places; the form's record)
+
+/// `gWorld`'s view over `f` (`default` without a world).
+fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+    let t = token();
+    WorldView::global(&t).map_or(default, |w| f(&w))
+}
+
+/// `gWorld.mGameScreenActive = active` (the layout's member of the world object).
+fn set_game_screen_active(active: bool) {
+    let l = ee_sim::world::layout::layout();
+    if l.world_address != 0 {
+        // SAFETY: the world object's bool member
+        unsafe { *((l.world_address + l.world_game_screen_active) as usize as *mut u8) = active as u8 }
+    }
+}
+
+pub(crate) fn loading_saved_game() -> bool {
+    with_world(false, |w| w.loading_saved_game())
+}
+pub(crate) fn game_screen_active() -> bool {
+    with_world(false, |w| w.game_screen_active())
+}
+pub(crate) fn ug_screen_active(active: bool) {
+    set_game_screen_active(active)
+}
+pub(crate) fn uim_screen_active() {
+    set_game_screen_active(true)
+}
+pub(crate) fn mf_user_paused() -> bool {
+    with_world(false, |w| w.user_paused())
+}
+pub(crate) fn mf_using_carbon() -> bool {
+    with_world(false, |w| w.using_carbon())
+}
+/// `(int32_t)gWorld.mNumberOfWondersToWin` (the panel groups' value, panel_groups_ffi.rs).
+pub(crate) fn group_wonders_to_win() -> i32 {
+    with_world(0, |w| w.wonders_to_win() as i32)
+}
+/// The unit's `mPlayer`.
+pub(crate) fn mg_unit_player(unit: usize) -> usize {
+    with_unit(unit, 0, |u| u.player().map_or(0, |p| p.handle() as usize))
+}
+/// `CR(ctx)->mTarget->mTileNode != NULL`.
+pub(crate) fn cur_t_on_tile(ctx: usize) -> bool {
+    // SAFETY: the shim's contract: a live cursor read state
+    let target = unsafe { (*(ctx as *const CursorRead)).target as usize };
+    with_unit(target, false, |u| u.has_tile_node())
+}
+/// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
+pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
+    with_rec!(call_form(rec), MainForm, MfF, |r| {
+        usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
+    })
+}
