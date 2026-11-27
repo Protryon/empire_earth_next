@@ -160,7 +160,7 @@ fn point_at<'a>(op: O, p: P) -> &'a mut Ge3DPoint {
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
     // SAFETY: the calamity's EEEffectHandle (its mValue), as rts
-    unsafe { &mut *rec(O::CalEffectHandle, c) }
+    &mut super::records::cal_links(c).mEffectHandle.mValue
 }
 
 fn complex(u: P) -> P {
@@ -176,11 +176,11 @@ fn unit_class(u: P) -> P {
 }
 
 fn target(c: P) -> P {
-    hp(O::CalTarget, c, &[])
+    super::records::cal_links(c).mTargetUnit as P
 }
 
 fn caster(c: P) -> P {
-    hp(O::CalCaster, c, &[])
+    super::records::cal_links(c).mCasterUnit as P
 }
 
 fn target_location(c: P) -> Ge3DPoint {
@@ -275,7 +275,7 @@ fn keep_sound(c: P, node: P, secondary: bool) {
             node as *mut std::ffi::c_void,
             true,
         );
-        let n = hp(O::CalSecondary, c, &[]);
+        let n = super::records::cal_links(c).mSecondarySound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
@@ -285,7 +285,7 @@ fn keep_sound(c: P, node: P, secondary: bool) {
             node as *mut std::ffi::c_void,
             false,
         );
-        let n = hp(O::CalSound, c, &[]);
+        let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
@@ -941,7 +941,7 @@ fn cloak_unit(c: P, cx: P) {
     {
         return;
     }
-    let cost = h(O::KlCost, hp(O::CalClass, c, &[]), &[]) as c_long;
+    let cost = h(O::KlCost, super::records::cal_links(c).mClass as P, &[]) as c_long;
     if cf(cx).mPower < cost && cf(cx).mPower != cost {
         cf(cx).mPower = cost;
     }

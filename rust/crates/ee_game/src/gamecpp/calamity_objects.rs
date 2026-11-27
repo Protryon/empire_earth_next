@@ -108,15 +108,25 @@ fn unit_player(u: P) -> P {
 }
 
 fn target(c: P) -> P {
-    hp(O::CalTarget, c, &[])
+    super::records::cal_links(c).mTargetUnit as P
 }
 
 fn caster(c: P) -> P {
-    hp(O::CalCaster, c, &[])
+    super::records::cal_links(c).mCasterUnit as P
+}
+
+/// The calamity's sound node member (`mSecondarySound` or `mSound`).
+fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut *mut ee_sim::world::unit_fields::EeCxxSoundInstance {
+    let l = super::records::cal_links(c);
+    if secondary {
+        &mut l.mSecondarySound
+    } else {
+        &mut l.mSound
+    }
 }
 
 fn class_of(c: P) -> P {
-    hp(O::CalClass, c, &[])
+    super::records::cal_links(c).mClass as P
 }
 
 fn target_location(c: P) -> Ge3DPoint {
@@ -131,7 +141,7 @@ fn tile_placeholder<'a>(c: P) -> &'a mut [c_ulong; 2] {
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
     // SAFETY: the calamity's EEEffectHandle
-    unsafe { &mut *rec(O::CalEffectHandle, c) }
+    &mut super::records::cal_links(c).mEffectHandle.mValue
 }
 
 fn effects(kl: P) -> [P; 4] {
@@ -170,15 +180,15 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     with_class: bool,
 ) {
     let c = c as P;
-    h(O::CalSetTargetRaw, c, &[0]);
-    h(O::CalSetCasterRaw, c, &[0]);
-    h(O::CalSetSoundRaw, c, &[0]);
-    h(O::CalSetSecondaryRaw, c, &[0]);
+    super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
+    super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
+    super::records::cal_links(c).mSound = core::ptr::null_mut();
+    super::records::cal_links(c).mSecondarySound = core::ptr::null_mut();
     ee_gamecpp_calamity_reset(c as *mut c_void);
     if !with_class {
         return;
     }
-    h(O::CalSetClassRaw, c, &[kl as i64]);
+    super::records::cal_links(c).mClass = kl as *mut _;
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
     let player = if !caster_unit.is_null() { unit_player(caster_unit as P) } else { hp(O::WorldPlayer, 0, &[0]) };
     h(O::KlLoadMedia, class_of(c), &[pa(player), 1]);
@@ -201,7 +211,7 @@ pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
-    let node = hp(if secondary { O::CalSecondary } else { O::CalSound }, c, &[]);
+    let node = *sound_slot(c, secondary) as P;
     if node != 0 {
         h(O::SoundStop, node, &[0]);
         ee_gamecpp_calamity_release_sound(c as *mut c_void, secondary);
@@ -212,11 +222,11 @@ pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
-    let node = hp(if secondary { O::CalSecondary } else { O::CalSound }, c, &[]);
+    let node = *sound_slot(c, secondary) as P;
     if node != 0 {
         h(O::NodeDereference, node, &[]);
     }
-    h(if secondary { O::CalSetSecondaryRaw } else { O::CalSetSoundRaw }, c, &[0]);
+    *sound_slot(c, secondary) = core::ptr::null_mut();
 }
 
 /// `Reset`: no class, target or caster (both released), the sounds released, the effect generations and handle
@@ -224,14 +234,14 @@ pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: b
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     let c = c as P;
-    h(O::CalSetClassRaw, c, &[0]);
+    super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
         h(O::RefUnitDereference, target(c), &[]);
-        h(O::CalSetTargetRaw, c, &[0]);
+        super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     }
     if caster(c) != 0 {
         h(O::RefUnitDereference, caster(c), &[]);
-        h(O::CalSetCasterRaw, c, &[0]);
+        super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
     for i in 0..6 {
         h(O::CalEffectGenerationZero, c, &[i]);
@@ -305,8 +315,15 @@ pub extern "C" fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, is_target: bool) {
     let (c, u) = (c as P, u as P);
-    let (get, set) = if is_target { (O::CalTarget, O::CalSetTargetRaw) } else { (O::CalCaster, O::CalSetCasterRaw) };
-    let old = hp(get, c, &[]);
+    let slot = |c: P| {
+        let l = super::records::cal_links(c);
+        if is_target {
+            &mut l.mTargetUnit
+        } else {
+            &mut l.mCasterUnit
+        }
+    };
+    let old = *slot(c) as P;
     if old != 0 {
         h(O::RefUnitDereference, old, &[]);
         if is_target {
@@ -315,7 +332,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
             cal(c).mOriginatingUnitID = !0;
         }
     }
-    h(set, c, &[pa(u)]);
+    *slot(c) = u as *mut _;
     if u != 0 {
         h(O::CgUnitReference, u, &[]);
         let id = rts(u).mUnitID;
@@ -335,7 +352,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
 pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_void, secondary: bool) {
     let (c, node) = (c as P, node as P);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, secondary);
-    h(if secondary { O::CalSetSecondaryRaw } else { O::CalSetSoundRaw }, c, &[pa(node)]);
+    *sound_slot(c, secondary) = node as *mut _;
     if node != 0 {
         h(O::NodeReference, node, &[]);
     }
@@ -1014,7 +1031,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
 ) {
     let (c, sound) = (c as P, sound as P);
     let at = target_location(c);
-    let node = hp(if primary { O::CalSound } else { O::CalSecondary }, c, &[]);
+    let node = *sound_slot(c, !primary) as P;
     if node == 0 {
         return;
     }
@@ -1037,7 +1054,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut 
     if mode == cc::EE_CALAMITY_PLAY_NODE {
         let node = hf(O::SoPlayNode, sound, &[], &[hd(O::SoVolume, sound, &[], &[]), 0.0, 1.0]) as P;
         ee_gamecpp_calamity_set_sound(c as *mut c_void, node as *mut c_void, false);
-        let n = hp(O::CalSound, c, &[]);
+        let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
