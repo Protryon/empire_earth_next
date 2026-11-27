@@ -389,9 +389,6 @@ extern "C" void ee_screenscpp_sound_load_media(uintptr_t inSound)
 extern "C" void ee_screenscpp_sound_play(uintptr_t inSound)
 { gSoundManager->Play(reinterpret_cast<EESoundObject*>(inSound)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL); }
 extern "C" uintptr_t ee_screenscpp_sound_hot_key_alarm() { return (uintptr_t)EESoundObject::Get(kSoundHotKeyAlarm); }
-extern "C" uintptr_t ee_screenscpp_game_window() { return (uintptr_t)gGameWindow; }
-extern "C" uintptr_t ee_screenscpp_game_window_os(uintptr_t inWindow)
-{ return (uintptr_t)reinterpret_cast<GEWindow*>(inWindow)->GetOSRepresentation(); }
 extern "C" uint32_t ee_screenscpp_settings_window_mode()
 { return (uint32_t)gGamePreferences.GetSettings().mWindowMode; }
 extern "C" void ee_screenscpp_window_set_fixed_size(uintptr_t inWindow, int32_t inFixed)
@@ -700,8 +697,6 @@ extern "C" void ee_screenscpp_texture_mip_bias(uintptr_t inTexture, float inBias
 extern "C" void ee_screenscpp_texture_clamp(uintptr_t inTexture)
 { reinterpret_cast<GETexture*>(inTexture)->SetStageTextureAddressingMode(kAddressingClamp, -1); }
 extern "C" uintptr_t ee_screenscpp_bitmap_new() { return (uintptr_t)new GEBitmap; }
-extern "C" void ee_screenscpp_bitmap_set_texture(uintptr_t inBitmap, uintptr_t inTexture, uint32_t inScreen)
-{ reinterpret_cast<GEBitmap*>(inBitmap)->SetTexture(reinterpret_cast<GETexture*>(inTexture), inScreen); }
 extern "C" void ee_screenscpp_bitmap_stretch_to_control(uintptr_t inBitmap, uintptr_t inForm, uint32_t inControl, float inWidth, float inHeight, uint32_t inScreen)
 { reinterpret_cast<GEBitmap*>(inBitmap)->ComputeStretchedCoordsAndScale(F(inForm)->GetControl(inControl)->GetRectangle(), F(inForm)->GetControl(inControl)->GetRectangle(), GERectangle(0.0f, 0.0f, inWidth, inHeight), inScreen); }
 extern "C" uintptr_t ee_screenscpp_ui_bitmap_new(uint32_t inId, uintptr_t inBitmap, uintptr_t inForm, uint32_t inRectangle, uint32_t inIndex)
@@ -1264,10 +1259,6 @@ extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
 { return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
 extern "C" void ee_screenscpp_sci_button_blinking(uintptr_t inButton, bool inBlinking)
 { reinterpret_cast<UIBlinkingButton*>(inButton)->SetIsBlinking(inBlinking); }
-extern "C" void ee_screenscpp_sci_button_shown(uintptr_t inButton)
-{ reinterpret_cast<UIBlinkingButton*>(inButton)->SetDisplayMode(kDisplayModeShown); }
-extern "C" void ee_screenscpp_sci_button_hidden(uintptr_t inButton)
-{ reinterpret_cast<UIBlinkingButton*>(inButton)->SetDisplayMode(kDisplayModeHidden); }
 #undef SCI
 
 // ==== EEUIEWonNetArenaGameEvents.cpp ================================================================================

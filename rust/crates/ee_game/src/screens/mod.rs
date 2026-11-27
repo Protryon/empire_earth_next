@@ -374,7 +374,7 @@ pub(crate) mod sgvw;
 pub(crate) mod display_modes;
 pub(crate) mod hud_bodies;
 #[cfg(not(test))]
-mod hud_bodies_ffi;
+pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
 mod hud_more_ffi;
@@ -432,6 +432,7 @@ pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 pub(crate) mod icon_bar_ops;
 pub(crate) mod lobby_calls;
+pub(crate) mod obj_direct;
 pub(crate) mod portrait_calls;
 pub(crate) mod post_game_calls;
 pub(crate) mod sci_calls;

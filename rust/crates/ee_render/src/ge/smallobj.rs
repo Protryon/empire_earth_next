@@ -703,6 +703,23 @@ pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_ch
     }
 }
 
+/// `SetText(UWideString(text))` of a C string (the `UWideString(const char*)` constructor's temporary assigned,
+/// then freed; the extent measured again): the game's Rust callers' `text->SetText(EEShimText(...))`.
+///
+/// # Safety
+/// `p` is live; `text` is NUL-terminated.
+pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char) {
+    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_free, ee_uwstring_init_text};
+    // SAFETY: the caller's contract; `temp` is a fresh record, freed once
+    unsafe {
+        let mut temp = std::mem::zeroed();
+        ee_uwstring_init_text(&mut temp, text);
+        ee_uwstring_assign(cppobj::wstr((*p).text), &temp);
+        ee_uwstring_free(&mut temp);
+        compute_extent(p);
+    }
+}
+
 /// `GetText()`: the C++ `UWideString`.
 ///
 /// # Safety
