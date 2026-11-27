@@ -25,7 +25,6 @@
 
 
 #include "ee/RTSWorld.h"
-#include "ee/EEWorld.h"
 #include "lle/UIListBox.h"
 #include "lle/GEText.h"
 #include "ee/EESEUnit.h"
