@@ -96,11 +96,13 @@ const PUTS: &[u32] = &[
 struct Fake {
     answers: HashMap<u32, i32>,
     seen: Vec<Seen>,
+    /// The object record `EE_SCREENS_SEOBX_RECORD` finds.
+    record: Box<EeScenarioObjectFields>,
 }
 
 impl Fake {
     fn new(answers: &[(u32, i32)]) -> Fake {
-        Fake { answers: answers.iter().copied().collect(), seen: Vec::new() }
+        Fake { answers: answers.iter().copied().collect(), seen: Vec::new(), record: Box::default() }
     }
 
     fn statement(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
@@ -125,6 +127,11 @@ impl Fake {
         }
         self.seen.push(Seen { op, p0: p[0], p1: p[1], i: *i, f: *f, text });
         let answer = self.answers.get(&op).copied();
+        if op == EE_SCREENS_SEOBX_RECORD {
+            // SAFETY: the out word
+            unsafe { *(p[2] as *mut usize) = &mut *self.record as *mut EeScenarioObjectFields as usize };
+            return 0;
+        }
         if FINDS.contains(&op) {
             let v = if answer == Some(0) { 0 } else { 0x1000 + op as usize };
             // SAFETY: the out word
@@ -592,21 +599,29 @@ fn an_object_op_on_a_missing_object_does_nothing() {
 
 #[test]
 fn the_object_fields_by_kind() {
-    for (field, want) in [
-        (EE_SCREENS_SEOB_F_DYNAMIC, EE_SCREENS_SEOBX_SET_FLAG),
-        (EE_SCREENS_SEOB_F_PARENT, EE_SCREENS_SEOBX_SET_PARENT),
-        (EE_SCREENS_SEOB_F_OWNER, EE_SCREENS_SEOBX_SET_FIELD),
-    ] {
-        let (_, fake) =
-            with(&[], |x| seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, field, -1, 0], &mut [0.0; 4]));
-        assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT, want]);
-        assert_eq!(fake.seen[1].i[..2], [field, -1]);
-        assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
-    }
+    // the parent through SetParent; the flags and numbers in the object's record
     let (_, fake) = with(&[], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_PERCENT, 0, 0], &mut [0.0; 4])
+        seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_PARENT, -1, 0], &mut [0.0; 4])
     });
-    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEOBX_FLAG]);
+    assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEOBX_SET_PARENT]);
+    assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
+    assert_eq!(fake.seen[1].p0, handle(EE_SCREENS_SEETX_OBJECT));
+    let mut fake = Fake::new(&[]);
+    {
+        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
+        for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)] {
+            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, field, v, 0], &mut [0.0; 4]);
+        }
+        let get = |x: &mut Trgx, field| seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, field, 0, 0], &mut [0.0; 4]);
+        assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_DYNAMIC), Some(1));
+        assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_PERCENT), Some(0));
+        assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));
+        assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_STATE), Some(7));
+    }
+    assert!(fake.record.mIsDynamic);
+    assert_eq!(fake.record.mOwner, c_ulong::MAX, "a none selection is all ones");
+    assert_eq!(fake.record.mState, 7);
+    assert_eq!(fake.of(EE_SCREENS_SEOBX_RECORD)[0].p0, handle(EE_SCREENS_SEETX_OBJECT));
 }
 
 #[test]

@@ -7042,17 +7042,11 @@ constexpr static const uint32_t EE_SCREENS_SEOBX_TYPES_COUNT = 209;
 
 constexpr static const uint32_t EE_SCREENS_SEOBX_TYPES_AT = 210;
 
-/// The object p0's flag i0 (`SeobFlag`), its number field i0 (`SeobField`), the flag set to i1 != 0, the parent
-/// (`SetParent(i1)`), the number field set to `(unsigned long)(long)i1`.
-constexpr static const uint32_t EE_SCREENS_SEOBX_FLAG = 211;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_FIELD = 212;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_SET_FLAG = 213;
+/// The object p0's record (`EeScenarioObjectFields`, found: answered in Rust by the live adapter), its
+/// `SetParent(i1)`.
+constexpr static const uint32_t EE_SCREENS_SEOBX_RECORD = 211;
 
 constexpr static const uint32_t EE_SCREENS_SEOBX_SET_PARENT = 214;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_SET_FIELD = 215;
 
 /// The object p0's `SetName(the text)`, `SetUnits(p1's i0 ids)`.
 constexpr static const uint32_t EE_SCREENS_SEOBX_SET_NAME = 216;

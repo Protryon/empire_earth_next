@@ -522,8 +522,9 @@ mod game {
         }
     }
 
-    /// The record `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element` (sm_capture_game.rs).
-    pub(crate) fn element_record(op: u32, element: u64) -> u64 {
+    /// The record `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element` (sm_capture_game.rs, the
+    /// editor's object screen).
+    pub fn element_record(op: u32, element: u64) -> u64 {
         en(op, element as usize as *mut c_void, 0, 0) as u64
     }
 

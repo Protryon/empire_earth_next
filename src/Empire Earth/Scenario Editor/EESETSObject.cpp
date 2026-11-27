@@ -47,46 +47,6 @@ namespace {
 
 EEUIFScenarioEditor* SeobEditor(void* inControl) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIControl*>(inControl)->GetForm()); }
 
-// a scenario object's number field (EE_SCREENS_SEOB_F_*; the three flags and the parent aside)
-unsigned long* SeobField(EESMObject* o, int32_t inField)
-{
-    switch (inField) {
-    case EE_SCREENS_SEOB_F_OWNER: return &o->mOwner;
-    case EE_SCREENS_SEOB_F_FAMILY: return &o->mFamily;
-    case EE_SCREENS_SEOB_F_CLASS: return &o->mClass;
-    case EE_SCREENS_SEOB_F_MIN: return &o->mMinCount;
-    case EE_SCREENS_SEOB_F_MAX: return &o->mMaxCount;
-    case EE_SCREENS_SEOB_F_AREA: return &o->mArea;
-    case EE_SCREENS_SEOB_F_NEAR_MODE: return &o->mNearMode;
-    case EE_SCREENS_SEOB_F_NEAR_OBJECT: return &o->mNearObject;
-    case EE_SCREENS_SEOB_F_PARENT: return &o->mParent;
-    case EE_SCREENS_SEOB_F_ATTRIBUTE: return &o->mAttribute;
-    case EE_SCREENS_SEOB_F_ATTRIBUTE_MIN: return &o->mAttributeMin;
-    case EE_SCREENS_SEOB_F_ATTRIBUTE_MAX: return &o->mAttributeMax;
-    case EE_SCREENS_SEOB_F_VISIBLE_BY: return &o->mVisibleByPlayer;
-    case EE_SCREENS_SEOB_F_STATE: return &o->mState;
-    case EE_SCREENS_SEOB_F_SELECTED_BY: return &o->mSelectedByPlayer;
-    case EE_SCREENS_SEOB_F_IN_AREA_CHECK: return &o->mInAreaCheck;
-    case EE_SCREENS_SEOB_F_NEAR_CHECK: return &o->mNearCheck;
-    case EE_SCREENS_SEOB_F_HAS_ATTRIBUTE_CHECK: return &o->mHasAttributeCheck;
-    case EE_SCREENS_SEOB_F_VISIBLE_BY_CHECK: return &o->mVisibleByCheck;
-    case EE_SCREENS_SEOB_F_HAS_STATE_CHECK: return &o->mHasStateCheck;
-    case EE_SCREENS_SEOB_F_SELECTED_BY_CHECK: return &o->mSelectedByCheck;
-    }
-    return NULL;
-}
-
-// a scenario object's flag (editor_trigx.rs seob_flag: which fields are flags)
-bool* SeobFlag(EESMObject* o, int32_t inField)
-{
-    switch (inField) {
-    case EE_SCREENS_SEOB_F_SELECT_ON_MAP: return &o->mIsSelectOnMap;
-    case EE_SCREENS_SEOB_F_DYNAMIC: return &o->mIsDynamic;
-    case EE_SCREENS_SEOB_F_PERCENT: return &o->mIsAttributePercent;
-    }
-    return NULL;
-}
-
 UWideString SeobBytes(const void* inBytes, int32_t inLength)
 {
     return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
@@ -130,13 +90,7 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEOBX_TYPES_SORT: std::sort(sSeobTypes.begin(), sSeobTypes.end(), EESETSOUnitTypeNameLess()); return 0;
     case EE_SCREENS_SEOBX_TYPES_COUNT: return (int32_t)sSeobTypes.size();
     case EE_SCREENS_SEOBX_TYPES_AT: return (int32_t)sSeobTypes[(size_t)i[0]];
-    case EE_SCREENS_SEOBX_FLAG: return *SeobFlag(o, i[0]);
-    case EE_SCREENS_SEOBX_FIELD: return (int32_t)*SeobField(o, i[0]);
-    case EE_SCREENS_SEOBX_SET_FLAG: *SeobFlag(o, i[0]) = i[1] != 0; return 0;
     case EE_SCREENS_SEOBX_SET_PARENT: o->SetParent((long)i[1]); return 0;
-    case EE_SCREENS_SEOBX_SET_FIELD:   // (a none selection is all ones, as the original's unsigned long)
-        *SeobField(o, i[0]) = (unsigned long)(long)i[1];
-        return 0;
     case EE_SCREENS_SEOBX_SET_NAME: o->SetName(SeobBytes(p[1], i[0])); return 0;
     case EE_SCREENS_SEOBX_SET_UNITS:
         o->SetUnits(std::vector<unsigned long>(static_cast<const uint32_t*>(p[1]), static_cast<const uint32_t*>(p[1]) + i[0]));
