@@ -663,12 +663,6 @@ extern "C" uint64_t ee_screenscpp_lead_unit_id(uint64_t inPlayer) { return ee_un
 extern "C" uintptr_t ee_screenscpp_world_unit(uint64_t inId) { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
 { return (uintptr_t)gUIManager->GetMainGameForm()->mMainGroup->GetSelectedUnit(); }
-extern "C" bool ee_screenscpp_unit_has_complex(uintptr_t inUnit)
-{ return reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit != NULL; }
-extern "C" bool ee_screenscpp_unit_has_class(uintptr_t inUnit)
-{ return reinterpret_cast<EEUnit*>(inUnit)->mUnitClass != NULL; }
-extern "C" uint32_t ee_screenscpp_unit_class_command(uintptr_t inUnit, uint32_t inIndex)
-{ return (uint32_t)reinterpret_cast<EEUnit*>(inUnit)->mUnitClass->mCommands[inIndex]; }
 extern "C" uintptr_t ee_screenscpp_formation_new(int32_t inKind) { return (uintptr_t)EEFormation::Create(inKind); }
 extern "C" void ee_screenscpp_send_change_formation(int32_t inKind)
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageChangeFormation, {(long)inKind, true}), kSlotNone); }
@@ -858,11 +852,9 @@ extern "C" int32_t ee_screenscpp_gv_pgs_page()
 { return (int32_t)gGamePreferences.GetSettings().mLastOpenPostGameStatsPage; }
 extern "C" bool ee_screenscpp_gv_pgs_screenshots() { return gGamePreferences.GetSettings().mTakeEndGameScreenshots; }
 extern "C" float ee_screenscpp_gv_grab_scroll_speed() { return gGamePreferences.mSettings.GetGrabScrollSpeed(); }
-extern "C" bool ee_screenscpp_gv_settings_zoom() { return gGamePreferences.mSettings.mZoomEnabled; }
 extern "C" bool ee_screenscpp_gv_zoom_enabled() { return gZoomEnabled; }
 extern "C" int32_t ee_screenscpp_gv_difficulty() { return (int32_t)gDifficultyLevel; }
 extern "C" bool ee_screenscpp_gv_free_camera() { return gFreeCamera; }
-extern "C" bool ee_screenscpp_gv_screen_active() { return gWorld.mGameScreenActive; }
 extern "C" bool ee_screenscpp_gv_saved_main_form() { return gSavedMainGameForm != NULL; }
 extern "C" float ee_screenscpp_gv_max_zoom() { return gCameraMaxZoom; }
 extern "C" int32_t ee_screenscpp_gv_hidden_mode() { return (int32_t)gHiddenUnitsMode; }
@@ -879,7 +871,6 @@ extern "C" bool ee_screenscpp_gv_server_migrating()
 extern "C" bool ee_screenscpp_gv_client_playback()
 { return static_cast<EEClient*>(gCommunications)->IsPlaybackRecordingSession(); }
 extern "C" uint32_t ee_screenscpp_gv_humans() { return (uint32_t)gCommunications->GetNumHumanPlayers(); }
-extern "C" int32_t ee_screenscpp_gv_camera_mode() { return (int32_t)gWorld.mCameraControl.mMode; }
 extern "C" bool ee_screenscpp_gv_lock_speed() { return gWorld.mGameOptions.GetLockSpeed() != false; }
 extern "C" float ee_screenscpp_gv_zoom() { return gWorld.mCameraControl.GetZoom(); }
 extern "C" bool ee_screenscpp_gv_scenario_game() { return gWorld.GetGameOptions().GetIsScenarioGame() == true; }
@@ -963,7 +954,6 @@ extern "C" void ee_screenscpp_sc_cl_unpause() { gWorld.UnpauseGame(); }
 extern "C" void ee_screenscpp_sc_mg_clear_gate_ghosts(uintptr_t inForm) { ee_screens_gate_clear_ghosts(&MGF(inForm)->mBuildGate); }
 extern "C" void ee_screenscpp_sc_mg_set_ui_state(uintptr_t inForm, int32_t inState)
 { MGF(inForm)->SetUIState((long)inState); }
-extern "C" void ee_screenscpp_sc_mg_pointer(int32_t inPointer) { gMouse->mPointer = (long)inPointer; }
 extern "C" uint32_t ee_screenscpp_sc_mg_show_dialog() { return (uint32_t)gPhysics->PostShowDialogMessage(); }
 extern "C" void ee_screenscpp_sc_mg_entity_group(uintptr_t inForm, uint32_t inGroup)
 { MGF(inForm)->SetEntityGroup((long)inGroup); }
@@ -971,16 +961,7 @@ extern "C" void ee_screenscpp_sc_mg_set_hidden_mode(uint32_t inMode) { gHiddenUn
 extern "C" uintptr_t ee_screenscpp_sc_units_first() { return (uintptr_t)(EEUnit*)gWorld.mUnits.mFirst; }
 extern "C" uintptr_t ee_screenscpp_sc_unit_next(uintptr_t inUnit)
 { return (uintptr_t)static_cast<EEUnit*>(reinterpret_cast<EEUnit*>(inUnit)->mTileNode->mNext); }
-extern "C" uintptr_t ee_screenscpp_sc_unit_complex(uintptr_t inUnit)
-{ return (uintptr_t)reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit; }
-extern "C" bool ee_screenscpp_sc_complex_can_be_hidden(uintptr_t inComplex)
-{ return reinterpret_cast<EEComplexUnit*>(inComplex)->mCanBeHidden; }
-extern "C" void ee_screenscpp_sc_complex_mark_moved(uintptr_t inComplex)
-{ reinterpret_cast<EEComplexUnit*>(inComplex)->mHiddenFlags |= kHiddenFlagMoved; }
 extern "C" void ee_screenscpp_sc_mg_set_camera_mode(uint32_t inMode) { gWorld.mCameraControl.SetMode((long)inMode); }
-extern "C" void ee_screenscpp_sc_mg_zoom_style()
-{ gGamePreferences.mSettings.mZoomStyle = gWorld.mCameraControl.mMode; }
-extern "C" void ee_screenscpp_sc_cam_freeze(bool inFrozen) { gMouse->mIsFrozen = inFrozen; }
 extern "C" void ee_screenscpp_sc_mouse_entity_clear() { EEScratch<ISEntity*>(kScratchScreensMouse) = NULL; }
 extern "C" void ee_screenscpp_sc_mouse_entity_load(uint32_t inAxis)
 { gISMouse->GetEntity(kScreensAxes[inAxis & 3], EEScratch<ISEntity*>(kScratchScreensMouse)); }
@@ -996,8 +977,6 @@ extern "C" void ee_screenscpp_sc_cam_reset_zoom() { gWorld.mCameraControl.ResetZ
 extern "C" void ee_screenscpp_sc_cam_changed() { gWorld.mCameraControl.SetChanged(); }
 extern "C" void ee_screenscpp_sc_cam_set_zoom(float inZoom) { gWorld.mCameraControl.SetZoom(inZoom); }
 extern "C" float ee_screenscpp_sc_cam_cos(float inAngle) { return UMCos(inAngle); }
-extern "C" void ee_screenscpp_sc_pgs_set_page(int32_t inPage)
-{ gGamePreferences.mSettings.mLastOpenPostGameStatsPage = (long)inPage; }
 extern "C" void ee_screenscpp_sc_pgs_set_r(uint32_t inIndex, float inValue) { EEScratch<float[4]>(kScratchPgsRectangle)[inIndex & 3] = inValue; }
 extern "C" void ee_screenscpp_sc_pgs_apply_r(uintptr_t inForm, uint32_t inControl)
 { F(inForm)->GetControl(inControl)->SetRectangle(GERectangle(EEScratch<float[4]>(kScratchPgsRectangle)[0], EEScratch<float[4]>(kScratchPgsRectangle)[1], EEScratch<float[4]>(kScratchPgsRectangle)[2], EEScratch<float[4]>(kScratchPgsRectangle)[3])); }
@@ -1252,11 +1231,6 @@ extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
 
 // ---- the shims (sci_calls.rs), each one statement on the manager (inM) or the main game form
 #define SCI(inM) reinterpret_cast<EEUISCIFormManager*>(inM)
-extern "C" void ee_screenscpp_sci_clear_loading(uintptr_t inM) { SCI(inM)->mIsLoadingFromGame = false; }
-extern "C" void ee_screenscpp_sci_clear_in_game(uintptr_t inM) { SCI(inM)->mIsInGame = false; }
-extern "C" void ee_screenscpp_sci_clear_ba0(uintptr_t inM) { SCI(inM)->mBA0 = false; }
-extern "C" void ee_screenscpp_sci_clear_campaign(uintptr_t inM) { SCI(inM)->mIsCampaign = false; }
-extern "C" void ee_screenscpp_sci_clear_scroll(uintptr_t inM) { SCI(inM)->mScrollBriefingToEnd = false; }
 extern "C" uintptr_t ee_screenscpp_sci_map(uintptr_t inM) { return (uintptr_t)SCI(inM)->mMap; }
 extern "C" uintptr_t ee_screenscpp_sci_file(uintptr_t inM) { return (uintptr_t)SCI(inM)->mFile; }
 extern "C" uintptr_t ee_screenscpp_sci_sound(uintptr_t inM) { return (uintptr_t)SCI(inM)->mSound; }
@@ -1296,8 +1270,6 @@ extern "C" bool ee_screenscpp_sci_has_instructions(uintptr_t inM)
 extern "C" bool ee_screenscpp_sci_has_hints(uintptr_t inM) { return SCI(inM)->mMediaStrings.GetSection(0).GetLength() > 0; }
 extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
 { return SCI(inM)->mMediaStrings.GetSection(2).GetLength() > 0; }
-extern "C" void ee_screenscpp_sci_set_info_blinking(uintptr_t inForm, bool inBlinking)
-{ reinterpret_cast<EEUIFMainGame*>(inForm)->mInfoBlinking = inBlinking; }
 extern "C" void ee_screenscpp_sci_button_blinking(uintptr_t inButton, bool inBlinking)
 { reinterpret_cast<UIBlinkingButton*>(inButton)->SetIsBlinking(inBlinking); }
 extern "C" void ee_screenscpp_sci_button_shown(uintptr_t inButton)

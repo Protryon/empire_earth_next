@@ -177,6 +177,7 @@ pub(crate) enum Rec {
     DialogMessage = 15,
     SelectedGroup = 16,
     Ghost = 17,
+    SciForm = 18,
 }
 
 extern "C" {

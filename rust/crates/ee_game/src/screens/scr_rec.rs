@@ -14,8 +14,13 @@
 
 use core::ffi::{c_long, c_ulong};
 
+use ee_sim::world::unit_fields::EeUnitsUnitFields;
+use ee_sim::world_field;
+
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::screens::uit_direct::with_options;
+use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
+use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
+use crate::screens::uit_direct::{with_mouse, with_options, with_rec, with_unit};
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -206,4 +211,82 @@ pub(crate) fn lp_set_is_ready(p: usize, v: bool) {
 }
 pub(crate) fn lp_set_b36(p: usize, v: bool) {
     with_player(p, (), |p| p.mB36 = v)
+}
+
+// ---- the settings, the camera, the mouse
+
+/// gGamePreferences.mSettings' plain members (a static object's base).
+fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
+    // SAFETY: the static preferences' settings record
+    unsafe { &mut *crate::gamecpp::global_objects::settings() }
+}
+
+/// `gWorld.mCameraControl.mMode` (0 before the camera exists).
+fn camera_mode() -> c_long {
+    let f = crate::gamecpp::camera_io::fields();
+    if f.is_null() {
+        return 0;
+    }
+    // SAFETY: the world's camera's record
+    unsafe { (*f).mMode }
+}
+
+pub(crate) fn gv_settings_zoom() -> bool {
+    settings().mZoomEnabled
+}
+/// `mZoomStyle = gWorld.mCameraControl.mMode`.
+pub(crate) fn sc_mg_zoom_style() {
+    settings().mZoomStyle = camera_mode()
+}
+pub(crate) fn sc_pgs_set_page(page: i32) {
+    settings().mLastOpenPostGameStatsPage = page as c_long
+}
+/// `(int32_t)gWorld.mCameraControl.mMode`.
+pub(crate) fn gv_camera_mode() -> i32 {
+    camera_mode() as i32
+}
+pub(crate) fn sc_cam_freeze(frozen: bool) {
+    with_mouse(|m| m.mIsFrozen = frozen)
+}
+
+// ---- the units
+
+pub(crate) fn unit_has_class(unit: usize) -> bool {
+    with_unit(unit, false, |u| u.class().is_some())
+}
+/// `(uint32_t)mUnitClass->mCommands[index]` (0 past the nine).
+pub(crate) fn unit_class_command(unit: usize, index: u32) -> u32 {
+    crate::screens::uit_direct::mg_class_command(unit, index) as u32
+}
+pub(crate) fn sc_complex_can_be_hidden(complex: usize) -> bool {
+    with_unit(complex, false, |c| world_field!(c.complex(), mCanBeHidden))
+}
+/// `mHiddenFlags |= kHiddenFlagMoved` (the complex unit's EEUnit record).
+pub(crate) fn sc_complex_mark_moved(complex: usize) {
+    with_unit(complex, (), |c| {
+        let f = c.fields().ptr() as *mut EeUnitsUnitFields;
+        // SAFETY: the live unit's record (the UI thread writes it as the C++ did)
+        unsafe { (*f).mHiddenFlags |= ee_sim::units::hidden::EE_UNITS_HIDDEN_MOVED }
+    })
+}
+
+// ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
+
+pub(crate) fn sci_clear_loading(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mIsLoadingFromGame = false)
+}
+pub(crate) fn sci_clear_in_game(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mIsInGame = false)
+}
+pub(crate) fn sci_clear_ba0(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mBA0 = false)
+}
+pub(crate) fn sci_clear_campaign(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mIsCampaign = false)
+}
+pub(crate) fn sci_clear_scroll(m: usize) {
+    with_rec!(m, SciForm, SciF, |r| r.mScrollBriefingToEnd = false)
+}
+pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
+    with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
 }
