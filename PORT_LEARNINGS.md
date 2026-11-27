@@ -42295,3 +42295,23 @@ Numbers: docs/progress/units.md ("Round 13"). port_metrics 47e9ad712 (origin/rus
   views first are all in ee_sim units and combat.
 - **Behaviour changes**: none observed (oracle seeds 2-7 identical after each merge; the captures, the saveload
   matrix and the gates as listed in units.md).
+
+## The player/tech lane, round 5: the EEPlayer data records pilot (ee_sim units player_objects.rs, world player_fields.rs, view.rs; EEWorldLayout.cpp; branch rust-playertech5, 2026-11-27)
+
+- **A record base for pointer members.** Pointers to C++ classes in a Rust record are `*mut EeCxxX` opaque types
+  excluded from cbindgen and renamed `class X`: cbindgen then writes `class X *mMember` and no `struct X;`
+  (MSVC mangles a class by the tag of its last declaration, so a stray `struct X;` would change symbols).
+- **Value-initialize the record in the constructors.** `EEPlayer() : EeUnitsPlayerObjects() {...}` nulls the new base
+  before the body runs; the members it replaced were uninitialized until Reset, so nothing changes, and no Rust
+  construct body has to know the record.
+- **A head struct replaces registered offsets.** A polymorphic class with plain-struct bases is laid out as
+  {vtable pointer, base 1, base 2, ...} by both MSVC and Itanium (a POD base's tail padding is never reused), so a
+  Rust `#[repr(C)]` head gives every record's offset; one start-up check of `BaseOffset<Class, Record>()` and the
+  summed sizes catches any drift. 17 layout entries went this way.
+- **Test fakes follow the head.** Fakes that set layout offsets to their own fields embed the head at offset 0
+  instead; tests write `fake.head.objects.mSelectedGroup = 0x77 as *mut _`.
+- **Ops answered by mocks keep their constants.** Where a host trait's golden or mock tests pass fake handles, the
+  C++ case goes but the op stays, answered from the record in the real host; otherwise a direct read would
+  dereference a fake handle in the tests.
+- **Generic setters, not closures.** A closure `|v| v as usize as *mut _` infers one pointer type; assigning typed
+  pointer members of several types needs `fn ptr<T>(v: u64) -> *mut T`.

@@ -143,3 +143,74 @@ scratch and UI shims; the area effects' C++ members; the upgrade vector itself; 
 **Next**: the area effects' location/template/unit into their Rust record (frees most of EEAEManager.cpp); the
 upgrade vector as a Rust record; a registered EEPlayerHost pointer in Rust for the body host's remaining calls; the
 event list's sounds.
+
+## Round 5 (branch rust-playertech5, 2026-11-27): the EEPlayer data records pilot
+
+Main measure (tools/port_metrics.py against rust-playertech4 621b2c090, which holds batch 31): C++ lines -158,
+compiled files +0, logic -28, layout -3, extern_c +2 (the head check and one bridge counted where its declaration
+moved), unsafe +66. Behaviour unchanged (oracle seeds 2-7 identical after every step). Two forks and the lead, one
+fork at a time. The census targets: player host cases 79 -> 8 (the 8 left touch mName, mCivilizationFile,
+mSavedGroups, mColor, mCivilization: C++ objects), player bridges 12 -> 0, the census's 19 player layout entries
+-> 2 (player_color, player_pending_units; round 4's player_unit_class_upgrades, player_name_text,
+player_civ_name_text and player_civilization stay with their non-plain members). The C++ line target (-500) was
+not reached: the pilot's deletions are mostly one-line cases.
+
+- **Phase 1** (fork A): the 42 host cases and 5 bridges on members already in the three player records gone; the
+  Rust callers read PlayerView or write through `rts_of`/`saved_of`/`fields_of` (world player_fields.rs). 26 op
+  constants of host traits whose goldens and mocks pass fake handles stay; the real hosts answer them from the
+  record (scenario player.rs `write_in_place`, sm_capture_game.rs, tech_native.rs, tech_cases.rs, editor_tech.rs).
+  The five screens bridges are ee_game screens player_direct.rs.
+- **EeUnitsPlayerObjects** (lead): EEPlayer's 14 plain pointer members (36 words) are a fourth record base
+  (ee_sim units player_objects.rs), C++ names, types (`class X` through the `EeCxx*` renames) and order; both
+  constructors value-initialize it. mUnitBuckets, mColor/mShadeColor and the containers stay C++.
+- **EePlayerHead** (lead): the vtable pointer and the four bases; Rust reads a player's records at the head's
+  offsets (`objects_of`, `PlayerView::objects()`), and EEWorldLayout.cpp checks the four `BaseOffset<EEPlayer, R>()`
+  and the records' sizes against it at start-up (`ee_units_player_head_check`). 17 player layout entries and their
+  96 Rust uses gone; the test fakes embed the head at offset 0.
+- **Phase 2** (fork B): the 23 host cases and 6 bridges on the moved pointer members gone (AI, ee_game gamecpp
+  `pobj(pl)`, units, ee_rtspcpp_player_fields/first_slot/last_slot as rts units.rs's `PlayerRecords`); EEWorldLayout.cpp
+  also checks `BaseOffset<EEComputerPlayer, EEPlayer>() == 0` (EE_CP_PLAYER_SET_SELF's write relies on it).
+- **The area effects** (fork C): EEAreaEffect's mLocation (the Ge2DPoint mirror, `EeGe2DPoint`), mTemplate and
+  mUnit are EeAreaEffectFields' last members; 17 one-statement EEAEManager.cpp shims and two EEAEManager.h forwards
+  gone. A constructor bug that would have nulled the template and owner after setting them (`ae::init` over the
+  whole record) fixed on the way.
+- **Save/load**: no format change. The moved members are not saved as raw memory; the constructors' value
+  initialization nulls the new record before `ee_rts_player_reset` and the construct body set what they set.
+- The records header: game headers 5's records.h had not landed; the record went to ee_sim::units (sim/units.h,
+  which EEPlayer.h already included), so no function header was added to EEPlayer.h. Its records.rs lists can name
+  EeUnitsPlayerObjects when it lands.
+
+### The records recipe (the EEPlayer pilot; copy it per class)
+
+1. **Phase 1, no layout change.** Regenerate the census (`python -I <scratchpad>/census/census.py`) and take the
+   class's `in_record` host cases and bridges. For each: the Rust caller reads the record (a view: `PlayerView`'s
+   `rts()`/`saved()`/`fields()`/`objects()` with `world_field!`) or writes it in place (`rts_of(p)`, `saved_of(p)`,
+   `fields_of(p)`, `objects_of(p)`: raw pointers, one `// SAFETY:` per deref); delete the C++ case, the op
+   constant and its mock arm. Keep the op constant (and answer it from the record in the real host) only where a
+   host trait's golden or mock tests pass fake handles.
+2. **The pointer members as a record.** A `#[repr(C)]` struct with the class's plain members in their C++ order,
+   names and types: a pointer to a C++ class is `*mut EeCxxX` (an opaque Rust struct; rust/cbindgen.toml excludes
+   it and renames it `class X`, so cbindgen writes `class X *mMember` and no `struct X;`: MSVC's mangling follows
+   the tag); a pointer to a Rust object is that type. Add it to cbindgen's export `include` list when no exported
+   function names it. The C++ class takes it as one more base (after the existing record bases); both constructors
+   value-initialize it in their mem-initializer list (`EeUnitsPlayerObjects()`: null pointers), so no construct
+   body has to. Leave out members of a type another crate owns, members waiting on a rename (math values) and
+   non-plain members (containers, strings, C++ objects held by value).
+3. **The head.** A Rust `#[repr(C)]` head struct: the vtable pointer (if the class is polymorphic and has no
+   polymorphic base), then the record bases in declaration order. Neither ABI reuses a plain C struct base's tail
+   padding, so the bases sit as the head's members do. The C++ checks it once at start-up (EEWorldLayout.cpp:
+   `ee_units_player_head_check(BaseOffset<EEPlayer, R>()..., sum of sizeof(R))`, `Fail` on a mismatch) until the
+   game headers lane's static check replaces it.
+4. **Drop the layout entries.** Every registered offset of a record base or a member now in a record goes
+   (layout.rs, EEWorldLayout.cpp); its Rust uses read the head: views through `Record::at(handle,
+   offset_of!(Head, objects))`, writers through `objects_of(p)` and typed assignments (`(*o).mActiveGroup =
+   ptr(a)`), test fakes embed the head at offset 0 instead of naming offsets (`FakePlayer { head: EePlayerHead,
+   ... }`).
+5. **Phase 2.** The host cases and bridges on the members the new record took (census `in_record` after a
+   regeneration) go as in step 1.
+6. **Save/load.** No format change: the record moves memory, not the saved values; the reset and the construct
+   body still write every moved member (check them against the old member list).
+
+**Next**: the remaining 8 player cases (the name, civilization and statistics objects); EEPlayer's mColor and
+mShadeColor into a record after the math-type renames; the upgrade vector as a Rust record; EEComputerPlayer's
+record through the head (cp_fields).
