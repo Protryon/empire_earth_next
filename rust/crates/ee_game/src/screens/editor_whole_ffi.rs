@@ -329,7 +329,9 @@ impl SeeHost for Host {
         }
         use crate::screens::editor_events as ev;
         if op == ev::EE_SCREENS_SEE_OP_MAX_PLAYERS {
-            return crate::gamecpp::records::g_fields().mMaxPlayers as i32;
+            #[allow(clippy::unnecessary_cast)] // c_long: 32 bits on Windows, 64 on LP64
+            let max = crate::gamecpp::records::g_fields().mMaxPlayers as i32;
+            return max;
         }
         let statement = match op {
             ev::EE_SCREENS_SEE_OP_HAS_EDITOR => ev::EE_SCREENS_SEEX_HAS_EDITOR,

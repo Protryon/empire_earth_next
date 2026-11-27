@@ -989,6 +989,11 @@ pub extern "C" fn ee_gamecpp_capture_cast_calamities(call: c_long) {
     }
 }
 
+/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
+pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
+    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,9 +1006,4 @@ mod tests {
         r.f32(1.0);
         assert_eq!(r.0, [1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0, 0, 0x80, 0x3f]);
     }
-}
-
-/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
-pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
-    ee_render::gfx::effect_reads::GraphicEffect(e).fields()
 }
