@@ -951,7 +951,6 @@ extern "C" void ee_screenscpp_sc_hk_reset_saved() { gWorld.GetCurrentPlayer()->m
 extern "C" void ee_screenscpp_sc_hk_group_button(uintptr_t inForm, uint32_t inControl)
 { EEUIShell::Op(F(inForm)->GetControl(inControl), EE_SCREENS_SKOP_SG_SET_UNIT, (int64_t)gWorld.GetCurrentPlayer()->mSelectedGroup->GetFirstUnit()); }
 extern "C" void ee_screenscpp_sc_cl_unpause() { gWorld.UnpauseGame(); }
-extern "C" void ee_screenscpp_sc_mg_clear_gate_ghosts(uintptr_t inForm) { ee_screens_gate_clear_ghosts(&MGF(inForm)->mBuildGate); }
 extern "C" void ee_screenscpp_sc_mg_set_ui_state(uintptr_t inForm, int32_t inState)
 { MGF(inForm)->SetUIState((long)inState); }
 extern "C" uint32_t ee_screenscpp_sc_mg_show_dialog() { return (uint32_t)gPhysics->PostShowDialogMessage(); }

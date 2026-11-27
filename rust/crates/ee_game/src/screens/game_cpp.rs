@@ -779,8 +779,8 @@ shims! {
     fn mf_picked_clear(rec: usize) = uit_direct::mf_picked_clear;
     fn mf_form_gate_create_ghost(rec: usize) = ee_screenscpp_mf_form_gate_create_ghost;
     fn gate_preview_at_mouse(direction: EeScreensShimLongOut) = ee_screenscpp_gate_preview_at_mouse;
-    fn mf_wall_start_x(rec: usize) -> f32 = ee_screenscpp_mf_wall_start_x;
-    fn mf_wall_start_y(rec: usize) -> f32 = ee_screenscpp_mf_wall_start_y;
+    fn mf_wall_start_x(rec: usize) -> f32 = uit_direct::mf_wall_start_x;
+    fn mf_wall_start_y(rec: usize) -> f32 = uit_direct::mf_wall_start_y;
     fn team_wonder_countdown(team: u32, value: EeScreensShimULongOut) -> usize = ee_screenscpp_team_wonder_countdown;
     fn mf_info_set_text(rec: usize) = ee_screenscpp_mf_info_set_text;
     fn mf_control(rec: usize, control: u32) -> usize = ee_screenscpp_mf_control;
@@ -812,12 +812,12 @@ shims! {
     fn mf_unit(rec: usize) -> usize = uit_direct::mf_unit;
     fn mf_ghost_of_node(rec: usize) = ee_screenscpp_mf_ghost_of_node;
     fn mf_ghost_of_calamity(rec: usize) = ee_screenscpp_mf_ghost_of_calamity;
-    fn mf_gate_set_technology(rec: usize, technology: i32) = ee_screenscpp_mf_gate_set_technology;
+    fn mf_gate_set_technology(rec: usize, technology: i32) = uit_direct::mf_gate_set_technology;
     fn mf_gate_wall_type_from_node(rec: usize) = ee_screenscpp_mf_gate_wall_type_from_node;
-    fn mf_gate_class_from_node(rec: usize) = ee_screenscpp_mf_gate_class_from_node;
-    fn mf_gate_initialize(rec: usize) = ee_screenscpp_mf_gate_initialize;
-    fn mf_wall_set_technology(rec: usize, technology: i32) = ee_screenscpp_mf_wall_set_technology;
-    fn mf_wall_initialize(rec: usize) = ee_screenscpp_mf_wall_initialize;
+    fn mf_gate_class_from_node(rec: usize) = uit_direct::mf_gate_class_from_node;
+    fn mf_gate_initialize(rec: usize) = uit_direct::mf_gate_initialize;
+    fn mf_wall_set_technology(rec: usize, technology: i32) = uit_direct::mf_wall_set_technology;
+    fn mf_wall_initialize(rec: usize) = uit_direct::mf_wall_initialize;
     fn selected_count() -> u32 = ee_screenscpp_selected_count;
     fn mf_caster_first(rec: usize) = ee_screenscpp_mf_caster_first;
     fn mf_caster_clear(rec: usize) = uit_direct::mf_caster_clear;
@@ -1752,7 +1752,7 @@ shims! {
     fn sc_hk_group_button(form: usize, control: u32) = ee_screenscpp_sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = ee_screenscpp_sc_cl_unpause;
-    fn sc_mg_clear_gate_ghosts(form: usize) = ee_screenscpp_sc_mg_clear_gate_ghosts;
+    fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     fn sc_mg_set_ui_state(form: usize, state: i32) = ee_screenscpp_sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
     fn sc_mg_show_dialog() -> u32 = ee_screenscpp_sc_mg_show_dialog;
@@ -1939,10 +1939,10 @@ shims! {
     fn rc_go_request_pause() = ee_screenscpp_rc_go_request_pause;
     fn rc_go_exit() = ee_screenscpp_rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)
-    fn mf_gate_direction(rec: usize) -> i64 = ee_screenscpp_mf_gate_direction;
-    fn mf_set_gate_direction(rec: usize, value: i64) = ee_screenscpp_mf_set_gate_direction;
-    fn mf_wall_state(rec: usize) -> i64 = ee_screenscpp_mf_wall_state;
-    fn mf_set_wall_state(rec: usize, value: i64) = ee_screenscpp_mf_set_wall_state;
+    fn mf_gate_direction(rec: usize) -> i64 = uit_direct::mf_gate_direction;
+    fn mf_set_gate_direction(rec: usize, value: i64) = uit_direct::mf_set_gate_direction;
+    fn mf_wall_state(rec: usize) -> i64 = uit_direct::mf_wall_state;
+    fn mf_set_wall_state(rec: usize, value: i64) = uit_direct::mf_set_wall_state;
     fn mf_tooltip_shadow(rec: usize) -> bool = ee_screenscpp_mf_tooltip_shadow;
     fn mf_set_tooltip_shadow(rec: usize, value: bool) = ee_screenscpp_mf_set_tooltip_shadow;
     fn mf_build_tech(rec: usize) -> i64 = uit_direct::mf_build_tech;
@@ -1979,8 +1979,8 @@ shims! {
     fn mf_create_error_lock(rec: usize) = ee_screenscpp_mf_create_error_lock;
     fn mf_create_group(rec: usize, index: i64) = ee_screenscpp_mf_create_group;
     fn mf_new_unit_hack(rec: usize) = ee_screenscpp_mf_new_unit_hack;
-    fn mf_wall_terminate(rec: usize) = ee_screenscpp_mf_wall_terminate;
-    fn mf_gate_terminate(rec: usize) = ee_screenscpp_mf_gate_terminate;
+    fn mf_wall_terminate(rec: usize) = uit_direct::mf_wall_terminate;
+    fn mf_gate_terminate(rec: usize) = uit_direct::mf_gate_terminate;
     fn mf_node_load(rec: usize, technology: i64) = ee_screenscpp_mf_node_load;
     fn mf_has_node(rec: usize) -> bool = uit_direct::mf_has_node;
     fn mf_node_class_exists(rec: usize) -> bool = uit_direct::mf_node_class_exists;

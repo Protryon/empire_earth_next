@@ -1254,3 +1254,82 @@ pub(crate) fn md_gate_clear(rec: usize) {
     // SAFETY: as above
     unsafe { placement::ee_screens_gate_clear_ghosts(with_call(rec, |c| c.mGate.cast())) }
 }
+
+// ---- the main game form's wall and gate placements (`MF(rec)->mBuildWall`, `mBuildGate`: its objects record's)
+// (LLE/UI round 4, fork D)
+
+use crate::screens::mouse_modes::{EeScreensBuildGateFields as GateF, EeScreensBuildWallFields as WallF};
+
+/// The call record's form's wall placement over `f`.
+fn with_wall<R>(rec: usize, f: impl FnOnce(&mut WallF) -> R) -> R {
+    with_rec!(call_form(rec), MainFormObjects, MfO, |r| f(&mut r.mBuildWall))
+}
+/// The call record's form's gate placement over `f`.
+fn with_gate<R>(rec: usize, f: impl FnOnce(&mut GateF) -> R) -> R {
+    with_rec!(call_form(rec), MainFormObjects, MfO, |r| f(&mut r.mBuildGate))
+}
+/// `(int32_t)gWorld.GetCurrentPlayer()->mPlayerID` (0 without a world or a current player).
+fn current_player_id() -> i32 {
+    with_world(0, |w| w.current_player().map_or(0, |p| p.id() as i32))
+}
+
+pub(crate) fn mf_wall_start_x(rec: usize) -> f32 {
+    with_wall(rec, |w| w.start.x)
+}
+pub(crate) fn mf_wall_start_y(rec: usize) -> f32 {
+    with_wall(rec, |w| w.start.y)
+}
+pub(crate) fn mf_wall_set_technology(rec: usize, technology: i32) {
+    with_wall(rec, |w| w.technology = technology)
+}
+pub(crate) fn mf_gate_set_technology(rec: usize, technology: i32) {
+    with_gate(rec, |g| g.technology = technology)
+}
+/// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
+pub(crate) fn mf_gate_class_from_node(rec: usize) {
+    let node = with_call(rec, |c| c.mNode as usize);
+    let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
+    with_gate(rec, |g| g.unit_class = class as *mut core::ffi::c_void)
+}
+#[cfg(not(test))]
+pub(crate) fn mf_wall_initialize(rec: usize) {
+    let player = current_player_id();
+    // SAFETY: the form's live wall placement
+    with_wall(rec, |w| unsafe { placement::ee_screens_wall_initialize(w, player) })
+}
+#[cfg(not(test))]
+pub(crate) fn mf_gate_initialize(rec: usize) {
+    let player = current_player_id();
+    // SAFETY: the form's live gate placement
+    with_gate(rec, |g| unsafe { placement::ee_screens_gate_initialize(g, player) })
+}
+#[cfg(not(test))]
+pub(crate) fn mf_wall_terminate(rec: usize) {
+    // SAFETY: as above
+    with_wall(rec, |w| unsafe { placement::ee_screens_wall_terminate(w) })
+}
+#[cfg(not(test))]
+pub(crate) fn mf_gate_terminate(rec: usize) {
+    // SAFETY: as above
+    with_gate(rec, |g| unsafe { placement::ee_screens_gate_terminate(g) })
+}
+/// `(int64_t)mBuildGate.mDirection`.
+pub(crate) fn mf_gate_direction(rec: usize) -> i64 {
+    with_gate(rec, |g| g.direction as i64)
+}
+pub(crate) fn mf_set_gate_direction(rec: usize, value: i64) {
+    with_gate(rec, |g| g.direction = value as i32)
+}
+/// `(int64_t)mBuildWall.mState` (an unsigned 32-bit state).
+pub(crate) fn mf_wall_state(rec: usize) -> i64 {
+    with_wall(rec, |w| w.state as i64)
+}
+pub(crate) fn mf_set_wall_state(rec: usize, value: i64) {
+    with_wall(rec, |w| w.state = value as u32)
+}
+/// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
+#[cfg(not(test))]
+pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
+    // SAFETY: the form's live gate placement
+    with_rec!(form, MainFormObjects, MfO, |r| unsafe { placement::ee_screens_gate_clear_ghosts(&mut r.mBuildGate) })
+}

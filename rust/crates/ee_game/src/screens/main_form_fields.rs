@@ -43,7 +43,7 @@ pub struct EeScreensMainFormFields {
 }
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
-/// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
+/// its uses, and its wall and gate placements (LLE/UI round 4): the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity). The panel groups stay
 /// the class's (the game's other lanes read them typed).
 #[repr(C)]
@@ -67,6 +67,10 @@ pub struct EeScreensMainFormObjects {
     pub mLasso: *mut c_void,
     pub mBuild: *mut c_void,
     pub mCalamity: *mut c_void,
+    /// the wall and gate placements (`EEUIBuildWall`, `EEUIBuildGate`: the records; the constructor sets them,
+    /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
+    pub mBuildWall: crate::screens::mouse_modes::EeScreensBuildWallFields,
+    pub mBuildGate: crate::screens::mouse_modes::EeScreensBuildGateFields,
 }
 
 /// `EEUIFMGStatusButton`'s plain members (ee/EEUIFMGStatusButton.h), in the class's order (the UI cluster lane,
