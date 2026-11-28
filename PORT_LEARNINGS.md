@@ -42792,3 +42792,66 @@ line views (docs/progress/ui-cluster.md "Round 15", pass 2's "What is left"); in
 virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind deleted C++ (ee_uconfig_*, the GEPoint
 paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
 shims are chains over the game's forms and controls.
+
+## R6 WON GUI, round 43: the list items' virtuals, the input box's filter and text, the widgets' background paints and the listeners in Rust; three WONGUI units folded (ee_won_gui itemobj.rs, listenobj.rs; branch rust-wongui43, 2026-11-27)
+
+The round started from rust-wongui42 (32dedb1e0) with origin/rust batch 32 merged (297a64056, the measure's base).
+Fork A (the list items), then fork B (the input box, the widgets' paints), then the lead (the listeners, the folds).
+
+### What moved (`port_metrics.py`, cpp_lines)
+
+| Commit | What | cpp_lines |
+|---|---|---|
+| A 54909812e, a7dbbd1f9, 8db53644e | each list item records its class (`EeWonListItemRec::mKind`, in the record's padding; NetworkAdapterListItem's host the record EeWonAdapterItemRec); itemobj.rs answers Paint, CalcDimensions, SetViewport, Compare, CanSelect, SetPos, Contains, the six mouse calls, the sort (SortItems, LowerBound, Less, CallSortFunc) and MenuItemOf by the kind; the 19 item cases, the multi and tree rows' C++ hosts, every list item virtual but the destructors, LineSortPred, DefaultSortFunc, GetSortFunc and three RowText lobby cases gone | -172, classes -1 |
+| B 6a6f26d50 | InputBox's filter a numeric flag on the Rust box (NumericFilter, InputFilterText, InputSetNumeric gone); GetText() the Rust box's GUIString (mRealText and its offsets gone) | |
+| B 476c7ed0a, 8d77a81fc | the input box's, label's, scroll area's and browser's background paints and slot draws from Rust (leafpaint.rs game_background_paint over Button.cpp's registered background host) | B total -25 |
+| lead 3dcee964e | a listener a Rust RefCount (listenobj.rs, kind 4: a component to hand on to, or a function); ComponentListener, ComponentListenerComp, ComponentListenerFunc, LHandle, the two ListenTo cases and MenuItem's never-set listener gone | |
+| lead fa00b2f1e | Container.cpp -> Button.cpp; ComponentConfigHost.cpp and GuiHost.cpp -> WindowManager.cpp | lead total -85, files -3 |
+
+Round total (297a64056 -> fa00b2f1e): cpp_lines **-282**, cpp_files **-3**, logic -61, classes -4, extern_c +11,
+rust_hdrs +2, unsafe +52, layout +1. The file target met; short of -1,500.
+
+### Why not -1,500
+What is left in the GUI hosts makes C++ objects (new TextArea, ScrollAreaViewport, Button, the shells), calls C++
+virtuals that the lobby's classes override (AdjustPosition, Virtual08, ScrollPaint, HandleComponentEvent) or paints a
+component. The list items were the one closed hierarchy; the rest waits on the lobby's derived classes. Both forks ran
+3.5 to 4 hours under the machine's load (a full wontest took hours; fork B stopped it after 23 drivers).
+
+### How the Rust RefCount kinds stand
+0 a lobby text (guistrobj.rs), 1 a window event (wmobj.rs), 2 a sound, 3 a wrapped text, 4 a listener (listenobj.rs).
+`ee_won_gstr_free` dispatches by the kind; take the next free one only after reading it.
+
+### Problems met
+- A fold must put the folded unit's includes in the target's first include block: a target with a mid-file
+  `#include "...inl"` (WindowManager.cpp after ComponentConfigHost.cpp's fold) made the second fold's `<deque>` land
+  inside `namespace WONAPI` ("no member named 'string' in namespace 'WONAPI::std'").
+- won_host_coverage.py names the hosts' files: a fold or a moved answer (rows.rs text_row_op) needs its entry.
+- won_leaf34_gen.py extracts Button.cpp bodies that no longer exist (stale since before this round); its committed
+  output was not regenerated.
+
+### Behaviour changes
+- The list sort is a stable merge sort (was `std::sort`): equal items keep their order.
+- A component item without a component, a row without its Rust object, does nothing where the C++ read NULL.
+- Listeners: none (the same calls in the same order).
+
+### Left
+- InputBox's INPUT,9 / INPUT,13 setters (the cfgtab/cfgset goldens trace them as member writes in WONCfgTable.inl,
+  which the drivers include).
+- EvNew and the event makers (ComboDeliverSel, DeliverItemClicked, DeliverTreeOpened, TextDeliverLinkEvent): a Rust
+  component event needs a RefCount kind with ComponentEvent's layout (mEv at the C++ offset) and the lobby's events
+  stay C++.
+- ComboInsertString (makes a TextListItem); the C++ constructions (NewView, NewScrollContainer, NewScrollbarScroller,
+  CtorViewportNew, NewComponent, NewBase); SameSize/ChildLayoutDrag (Fn2F6140); the pane's and scroller's virtual
+  calls; ScrollerAsBars (`dynamic_cast`); the text item's ItemDraw and the component item's Added/Paint hosts.
+- The config classes' records (ContainerConfig, ComponentConfig, MediaConfig): the drivers include the same .inl.
+
+### Gates
+On fa00b2f1e and 91f4ae906 (logs in build/wongui43): builds `--sim` and `--test-profile windowed-software` 0/0 (EE-AOC
+232 inputs, EE-SIM 233); rust header current; rust gate PASS (the first run caught listenobj.rs reading a driver
+world's listener id as a pointer: 91f4ae906); oracle seeds 2-7 identical; captures: late PASS (598), oracle FAIL on
+one line, seed 2 CAMU (camera) 7f793fa7bee9347b against the golden 4cfad966aefcb09c, which origin/rust 9d7c720d7 built
+alone gives too (batch 32's, not this round: the WON GUI is not in EE-SIM); saveload matrix PASS; scenario_check
+27/27; won_host_coverage PASS; wontest 186 drivers exit 0 (won_persistobj_test on its rerun alone after the 1,200 s
+time-out under load); gates.sh GATES PASS (tour, ai-game [4, 34, 36] classic_lua x2, lan-game 2809/2806); the LAN
+game PASS (3039/3041) and lan_capture_compare against a base exe built from 297a64056 in the same session: the lobby
+captures identical but the staging caret (15 pixels).
