@@ -40,6 +40,7 @@
 #include <list>
 #include <string>
 #include "rust/sim/app.h"
+#include "rust/sim/units.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
 static unsigned long sSample = 0xffffffff;   // 0x4bb8b8 (ExecuteRemovePlayer: the last booted/out-of-synch sound)
@@ -440,7 +441,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::SsWorldRemove: gWorld.RemoveDisconnectedPlayer((unsigned long)a[0]);
         break;
-    case O::SsExecuteSelection: gWorld.GetCurrentPlayer()->ExecuteSelectionMessage((NEMessage*)a[0]);
+    case O::SsExecuteSelection: ee_units_player_body(gWorld.GetCurrentPlayer(), EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)(NEMessage*)a[0], 0, 0, 0.0f);
         break;
     // the communications
     case O::SsOpenSaveGame: return EEOpenSaveGameFile((const char*)gWorld.mLobbyOptions.mMapType, a[0] != 0 ? "Saved Games\\" : "Scenarios\\", *(FSFileSpec**)a[1]) == kErrorOK;

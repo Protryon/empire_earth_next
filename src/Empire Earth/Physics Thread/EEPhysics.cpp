@@ -270,8 +270,8 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
     case O::PlayerSavedGroupLast: return PL->mSavedGroups.GetLastValue((unsigned long)a[0]);
-    case O::PlayerRunningGroups: return PL->GetNumRunningGroups();
-    case O::PlayerRunningGroup: return P64(PL->GetRunningGroup((unsigned long)a[0]));
+    case O::PlayerRunningGroups: return ee_units_player_groups_len(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING);
+    case O::PlayerRunningGroup: return P64(static_cast<EEGroup*>(ee_units_player_groups_at(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, (unsigned long)a[0])));
     case O::PlayerAirTraffic: return P64(PL->mAirTraffic[a[0]]);
     // a unit
     case O::UnitReference: CX->Reference();

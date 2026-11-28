@@ -61,6 +61,8 @@
 #include "ee/EEGameLog.h"
 #include "rust/game/physics.h"
 #include "rust/game/screens.h"
+#include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -200,7 +202,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EaGoalState: return P64(B_CX->mGoalState);
     case O::EaGoalKind: return ((EEUnitGoal*)p)->mKind;
-    case O::EaTownHullContains: return B_PL->GetTown((unsigned long)a[0])->HullContains(U2DPoint<long>((long)a[1], (long)a[2]));
+    case O::EaTownHullContains: return reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(B_PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[0]))->HullContains(U2DPoint<long>((long)a[1], (long)a[2]));
     case O::EaForestAt: return P64(gContinentManager.GetForestAt((EEUnit*)a[0]));
     case O::EaForestKind: return ((EEAIForest*)p)->GetResourceKind();
     // the music manager (music_io.rs)
@@ -266,7 +268,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EbEnvF40: return P64(&B_EM->mF40);
     case O::EbEnvF44: return P64(&B_EM->mF44);
     case O::DwNeeded: return gWorld.mNumberOfWondersToWin;
-    case O::DwWonderTime: return ((EEPlayer*)p)->GetWonderTime((long)a[0]);
+    case O::DwWonderTime: return (long)ee_units_player_rest((EEPlayer*)p, EE_UNITS_PLAYER_REST_WONDER_TIME, 0, (long)a[0], 0);
     case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
     case O::DwGameTime: return gPhysics->mGameTime;
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
@@ -283,7 +285,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
         break;
-    case O::DcPlayerKillUnit: B_PL->KillUnit((EEUnit*)a[0], false);
+    case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
         break;
     case O::DcExplore: gWorld.mMap->ExploreUnseen(B_PL);
         break;
@@ -292,12 +294,12 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcProcessInput: gCommunications->ProcessLocalUserInput((EEMRecord*)p, kSlotNone);
         break;
     case O::DcClassCount: return EEUnitClassCount();
-    case O::DcCanImprove: return B_PL->CanImprove((long)a[0], (unsigned long)a[1], NULL);
+    case O::DcCanImprove: return ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_CAN_IMPROVE, NULL, (long)a[0], (long)(unsigned long)a[1], 0, 0, 0, 0.0f, NULL) != 0;
     case O::DcClassMaxLevel: return ((EEUnitClass*)p)->mImprovements->mMaxLevel;
     case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
-    case O::DcApplyImprovement: B_PL->ApplyImprovement((long)a[0], (unsigned long)a[1], false);
+    case O::DcApplyImprovement: ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, (long)a[0], (long)(unsigned long)a[1], false, 0, 0, 0.0f, NULL);
         break;
-    case O::DcEraseQueued: B_PL->EraseQueuedImprovements((long)a[0]);
+    case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)(long)a[0], 0);
         break;
     case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
         break;

@@ -28,6 +28,7 @@
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEAIArea.h"
+#include "ee/EETown.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEUGRust.h"
@@ -168,7 +169,7 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     case EE_AI_NEXT_HOST_CONTINENT_OF:
         return (int64_t)gContinentManager.GetContinent((EEUnit*)(uintptr_t)a, kAIPathLandMass);
     case EE_AI_NEXT_HOST_NEAREST_AREA:
-        return (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)a)->GetNearestArea(EETileCoordinate((long)b, (long)c), true);
+        return (int64_t)(uintptr_t)static_cast<EEAIArea*>(reinterpret_cast<EETown*>(ee_units_player_rest((EEPlayer*)(uintptr_t)a, EE_UNITS_PLAYER_REST_NEAREST_AREA, true, (long)b, (long)c)));
     case EE_AI_NEXT_HOST_UNIT:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
     case EE_AI_NEXT_HOST_NODE_COST:

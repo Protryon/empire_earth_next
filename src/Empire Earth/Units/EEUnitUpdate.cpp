@@ -33,6 +33,7 @@
 #include "ee/EEUGRust.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 namespace {
 
@@ -121,10 +122,10 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_UPD_X_ACTION_CHANGED_OF: EEObjectOf<EEComplexUnit>(inA)->mUnitClass->ActionChanged(EEObjectOf<EEComplexUnit>(inA)); break;
     case EE_UNITS_ACT_UNIT_DIED: EEUpdateClass(inContext)->UnitDied(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_GOAL_STEP: EEUpdateUnit(inContext)->mGoalState->Step(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_DESELECT: EEUpdateUnit(inContext)->mPlayer->DeselectUnit(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_ACT_DESELECT: ee_units_selection(EEUpdateUnit(inContext)->mPlayer, 7, static_cast<EEUnit*>(EEUpdateUnit(inContext)), 0, NULL, 0, false, false); break;
     case EE_UNITS_ACT_CLOAK_CHAIN: EEUpdateUnit(inContext)->SetCloakedChain(true); break;
     case EE_UNITS_ACT_KILL: EEUpdateUnit(inContext)->Kill(inA != 0, false, false); break;
-    case EE_UNITS_UPD_X_KILL_UNIT: EEUpdateUnit(inContext)->mPlayer->KillUnit(EEObjectOf<EEComplexUnit>(inA), false); break;
+    case EE_UNITS_UPD_X_KILL_UNIT: ee_rts_player_kill_unit(EEUpdateUnit(inContext)->mPlayer, static_cast<RTSUnit*>(EEObjectOf<EEComplexUnit>(inA)), false); break;
     case EE_UNITS_ACT_PATH_TO_GOAL: EEUpdateClass(inContext)->PathToGoal(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_MOVE_TO_TILE_CENTRE: EEUpdateClass(inContext)->MoveToTileCentre(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_FLEE: EEUpdateClass(inContext)->Flee(EEUpdateUnit(inContext)); break;

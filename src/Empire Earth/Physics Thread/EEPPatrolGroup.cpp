@@ -19,6 +19,7 @@
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
 #include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 static uint64_t PGObject(const void* inPointer)
 {
@@ -80,7 +81,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
         theUnit->Kill(1, 0, 0);
         return 0;
     case EE_UNITS_PG_KILL_UNIT:
-        theUnit->GetPlayer()->KillUnit(theUnit, false);
+        ee_rts_player_kill_unit(theUnit->GetPlayer(), static_cast<RTSUnit*>(theUnit), false);
         return 0;
     case EE_UNITS_PG_REMOVE_GROUP:
         ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_REMOVE_PATROL, (uint64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);

@@ -257,7 +257,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case GA_K(NET, N_LAG_CLEAR): gWorld.mLagStatus = 0; return 0;
     // the scenario editor's and the saved games'
     case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT:
-        static_cast<EEUnit*>(p)->GetPlayer()->ApplyImprovement(static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), GA_A->mImprovement, i[1] != 0);
+        ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)GA_A->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL);
         return 0;
     case EE_SCREENS_GAH_E_SHOW_UNIT: GA_FORM->UnitCall(EE_SCREENS_SEUN_SHOW_UNIT, 0, static_cast<EEUnit*>(p)); return 0;
     case EE_SCREENS_GAH_E_HELP: GA_FORM->UpdateHelpString(); return 0;
