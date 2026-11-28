@@ -344,7 +344,15 @@ pub fn has_layers(me: isize) -> bool {
 mod tests {
     use super::*;
 
-    unsafe extern "C" fn paints(_me: *mut c_void, obj: *mut c_void, k: EeWonCompCall, a: isize, _b: isize, _c: isize, done: *mut bool) -> isize {
+    unsafe extern "C" fn paints(
+        _me: *mut c_void,
+        obj: *mut c_void,
+        k: EeWonCompCall,
+        a: isize,
+        _b: isize,
+        _c: isize,
+        done: *mut bool,
+    ) -> isize {
         if k != EeWonCompCall::Paint {
             // SAFETY: the dispatch's flag
             unsafe { *done = false };
@@ -352,7 +360,15 @@ mod tests {
         }
         obj as isize * 10 + a
     }
-    unsafe extern "C" fn base_paints(me: *mut c_void, _obj: *mut c_void, k: EeWonCompCall, a: isize, _b: isize, _c: isize, done: *mut bool) -> isize {
+    unsafe extern "C" fn base_paints(
+        me: *mut c_void,
+        _obj: *mut c_void,
+        k: EeWonCompCall,
+        a: isize,
+        _b: isize,
+        _c: isize,
+        done: *mut bool,
+    ) -> isize {
         if k != EeWonCompCall::Paint {
             // SAFETY: the dispatch's flag
             unsafe { *done = false };
