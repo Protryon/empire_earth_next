@@ -89,7 +89,7 @@ static intptr_t DirReadHost(EeWonDirReadOp inOp, void* inObj, intptr_t a, intptr
     return 0;
 }
 // Adds the directory's servers by address and refreshes the listing of each one not connected
-void LobbyServerList::UpdateFromDirectory(const DirList& inEntities) { ee_won_lobby_dir_update(this, inEntities.get(), DirReadHost); }
+void LobbyServerList::UpdateFromDirectory(const EeWonDirList* inEntities) { ee_won_lobby_dir_update(this, inEntities, DirReadHost); }
 
 // ---- the game's buffers: their bodies are modelbuf.rs's (R6 WON round 33) over these statements
 

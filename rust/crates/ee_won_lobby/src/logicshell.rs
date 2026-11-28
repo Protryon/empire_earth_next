@@ -651,6 +651,22 @@ pub(crate) fn route_op(
             };
             return Some(0);
         }
+        // the room directory's listing as its Rust list (`new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST))`,
+        // `->empty()`, `delete`: RoutingHost's until R6 WON lobby and network round 42; DirUpdate reads it so)
+        R::DirEntitiesNew => {
+            let h = ee_won_net::cppcore::host_op_of(p).map_or(std::ptr::null(), |h| h as *const _);
+            // SAFETY: the op's live Rust op or null (an empty listing)
+            return Some(unsafe {
+                ee_won_net::dirlist::ee_won_dirlist_of_op(h, ee_won_net::reqdir::EE_WON_REQOP_DIR_LIST, 0)
+            } as isize);
+        }
+        // SAFETY: a listing DirEntitiesNew made
+        R::DirListEmpty => return Some((unsafe { ee_won_net::dirlist::ee_won_dirlist_len(p.cast()) } == 0) as isize),
+        R::DirListFree => {
+            // SAFETY: as above, given back once
+            unsafe { ee_won_net::dirlist::ee_won_dirlist_free(p.cast()) };
+            return Some(0);
+        }
         // the bad user dialog's `SetUserList(((RoutingOp*)a)->mRust, b != 0)` (RoutingHost's until R6 WON lobby and
         // network round 42)
         R::BadUserSet => {

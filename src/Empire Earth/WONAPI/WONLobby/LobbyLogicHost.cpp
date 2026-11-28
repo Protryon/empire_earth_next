@@ -80,9 +80,6 @@ static LobbyClient* C(intptr_t a) { return reinterpret_cast<LobbyClient*>(a); }
 static LobbyFriend* F(intptr_t a) { return reinterpret_cast<LobbyFriend*>(a); }
 static LobbyGame* GM(intptr_t a) { return reinterpret_cast<LobbyGame*>(a); }
 static RoutingOp* RO(intptr_t a) { return reinterpret_cast<RoutingOp*>(a); }
-static RoutingConnection* RC(intptr_t a) { return reinterpret_cast<RoutingConnection*>(a); }
-static AsyncOp* AO(intptr_t a) { return reinterpret_cast<AsyncOp*>(a); }
-static RustServerOp* RS(intptr_t a) { return static_cast<RustServerOp*>(AO(a)); }
 static ChatCommandParser* P(intptr_t a) { return reinterpret_cast<ChatCommandParser*>(a); }
 template <class X> static intptr_t Held(const SmartPtr<X>& inPtr)
 {
@@ -107,7 +104,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     switch (inOp) {
     case O::TextFree: delete T(a); return 0;
     case O::TextLength: return T(a)->length();
-    case O::DirListFree: delete reinterpret_cast<DirList*>(a); return 0;
     case O::TextUnits: // the text's wchar_t units (to b when not 0); 0 is the empty text
         if (b != 0)
             for (unsigned i = 0; i < TX(a).mData->mLength; i++) reinterpret_cast<uint32_t*>(b)[i] = (uint32_t)TX(a).mData->mText[i];
@@ -226,9 +222,8 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     // ---- the friends' searches, the server and room lists
     case O::StatusOpNew: return HeldOp(new UDPManagerSendRecvOp(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a), reinterpret_cast<UDPManager*>(b)));
     case O::DirOpNew: return HeldOp(RustServerOp::NewGetDir(reinterpret_cast<ServerContext*>(a), std::wstring(reinterpret_cast<const wchar_t*>(b), (size_t)c), 0x04000622, kDirTypes, 2));
-    case O::DirEntitiesNew: return (intptr_t) new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST));
-    case O::DirListEmpty: return reinterpret_cast<DirList*>(a)->empty();
-    case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(*reinterpret_cast<DirList*>(a)); return 0;
+    // (the listing is logicshell.rs's Rust list: R6 WON lobby and network round 42)
+    case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(reinterpret_cast<EeWonDirList*>(a)); return 0;
     }
     return 0;
 }
