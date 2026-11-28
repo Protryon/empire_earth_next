@@ -121,6 +121,13 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | phase 1 leftovers: about 60 field-only host cases (EEARust's mouse, options and physics fields; EEGameState's UI seed and replace-on-load; the calamity class flags; the scenario capture's goal kind, weather and camera; the scenario manager's messages; EESMEffect's gate lock and effect kind; EESETSEffect, EEUIFSETerrain, EESEUnit (17 gate and wall cases -> 2 casts), EESEARust's quick save (a GA_FIELDS cast), EESimEditor's SeaAction, the random map's TileSetHeight; the preload host's media count and effect id) | gamecpp records.rs `user_interface()`, weather.rs; ee_sim scenario world_views (`register_environment`); screens editor_seax `ga_fields`; ee_render geffect_table `media_count`, effect_reads `GraphicEffect::fields` | |
 | EEWorld::DumpMedia's five Rust dumps (EEGraphicEffect::DumpIDs, EEDumpGraphicObjectTable, EESoundObject::Dump, the buttons' and terrains' DumpAllLoadedMedia) | gamecpp world.rs calls preload_media.rs and db_media.rs by path | |
 | 37 units -> 9: the Graphics Thread (7), Database (4 originals), Data Pre-Loading Thread (5), Persistent (6 originals), Physics Thread (4 originals), Map (3), Campaign (3 with EECampaign.cpp), Scenario Editor (17 with EESEIAExport.cpp), Scenario Manager (4 originals) one unit each; EEAppCapture.cpp, EERenderCapture.cpp, EEROTerrain.cpp, EEROUserInterface.cpp (empty) gone; ee/EEDeleteVectorContents.h gone | build/c19/merge_units.py (sections in link order, one include list), inc_trim.py (project includes only) | Communications stays apart (the WON drivers compile EEServer.cpp and EEClient.cpp alone) |
+| **Round 20** (branch `rust-core20`; batch 33 merged, one fork) | | |
+| the record casts: CalFields, CalLinks, DeFields, StTail, WOptions, OptFields, C11PlayerFields, C11SvTail, C11ClTail (fork A) | `ee_base::record_head!` heads in ee_sim world heads.rs (calamity, environment manager, game state, the options and their players, the terrain table, server, client; new base heads FSPersistentHead, TSLockableHead, NESynchronousCommunicationsHead), checked at start-up through EEWorldLayout.cpp's EE_RECORD_BASE list; gamecpp records.rs cal_fields .. client_fields | MmTail (a member deep in EEMiniMap, not a base) |
+| the options records EeAppOptionsFields/EeAppOptionsPlayerFields moved to ee_sim (app options_fields.rs); GAME_OVER_SCENARIO, the random map's StartEpoch and TerrainAmbientChance read the records | ee_sim world view `game_options()`; `ee_rmap_create_random_map` takes the options | |
+| the GE-typed members: RTSWorld's mTransformation and mLine, EEWorld's six vectors and transformation (sun, moon, wind), EECalamity's rectangle and points, the weather colours, EEGameState's map centre; 16 host cases | EeRtsWorldFields, EeWorldFields, EeCalamityLinks, EeEnvironmentFields, EeGameStateFields (C++ by name: the records headers declare them with the GE classes) | EEMiniMap's corners and transformations, the calamity's U2DPoint<unsigned long> tile (no mirror type) |
+| the Empire Earth folder's 12 original units -> 1 (Empire Earth.cpp; include list trimmed by 104) | tools/build.py's windowed-software rules and the folder's three harness hooks keyed by Empire Earth.cpp; layout_gen compiles Empire Earth.cpp alone | EEGameOps, EEGameLog, EESim*, EETestFixture, EEAppCaptureWorld stay apart (extra units) |
+| the POSIX census runs again (every unit failed in LLVM 23's mmintrin.h): glibc's cdefs.h defined `__attribute__` away without `__GNUC__` | include/compat/glibc_attribute.h, forced first on Linux (tools/xbuild.py, census and game) | 4 units fail for other lanes (below) |
+
 ## Left, and why
 
 - **What round 11 left** (the forks' reports, PORT_LEARNINGS "The game core lane, round 11"): lane A: EETile's pool
@@ -210,7 +217,16 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 19's "Left" (PORT_LEARNINGS "The game core lane, round 19"): the GE-typed members (EEWorld's directions and
+Round 20's "Left" (PORT_LEARNINGS "The game core lane, round 20"): EEMiniMap's corners, transformations and tail as a
+record (its C++ members sit after RTSMiniMap's and the mRust pointer: a record base, then a head); the calamity's tile
+(U2DPoint<unsigned long>: no mirror type yet) and the GE classes' own Load/Save cases (C11CalRect/Target/ShakeLoad,
+DeColorLoad/Save: a Rust GE file format); the lane's last field-only cases (census of the tip): EEGameStateOp's four
+constructors (`ST->mX = new Y`), PrefSet*BitDepth16 (the test profile patches them), the scenario capture's civilization
+points (EEPlayer's mCivilization: player/tech), EEPhysics' projectile start bridge (units); LobbyOptions/StOptions member
+addresses; the POSIX census' remaining failures (GERasterizer.cpp's fog record size and WONGUI Button.cpp's ListItem
+offset on LP64: the LLE/UI and WON GUI lanes'). A Linux link is still not possible here (alsa-sys).
+
+Older: Round 19's "Left" (PORT_LEARNINGS "The game core lane, round 19"): the GE-typed members (EEWorld's directions and
 transformation, EECalamity's rectangle and points, the weather colours, EEGameState's map centre, EEMiniMap's corners,
 transformations and tail) and the record casts (WOptions, StTail, the C11 tails, CalLinks, CalFields, DeFields) with
 batch 33's records headers, C++ math types in records and `record_head!` offsets (rust-headers5: not merged into this
