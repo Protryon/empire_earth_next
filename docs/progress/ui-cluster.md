@@ -281,3 +281,11 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 - 114 dead Rust exports and two generated headers deleted (529 more wait in files other lanes change).
 - Measure: -717 C++ lines for the round (shim -722), no files; against origin/rust 9d7c720d7: 74,869 / 199 -> 73,616 / 191.
 - Left: ~1,770 shims, nearly all over game state, C++ strings in place, `new`/`delete`, reference-counted C++ objects, ambiguous `dynamic_cast`s, the rasterizer's draws (the store gate), EEScratch values and other lanes' classes' members; EEFOFindNewTargetNearOldTarget.cpp's 25 unit-host field cases and RTSGraphics' two empty modes wait for rust-headers4 / rust-playertech4; the NE's message ops, the store gate's surfaces and the toolkit's constructors were not started.
+
+## Round 18 (LLE/UI round 5: branch `rust-lleui5`, forks `rust-lleui5-a` (store gate surfaces), `-b` (toolkit makers, kind tags), `-d` (string shims), `-e` (RTS units), 2026-11-28)
+
+- UString and UWideString are handles: one pointer to a Rust-owned record, every member a Rust call (ee_base ustring handle.rs; commits a8bacc452, 9606ac3e5).
+- 81 string-only shims and host cases in Rust (str_direct.rs, cppobj owned, ee_ui); 28 surface host cases (the store gate on Rust surfaces); 18 toolkit constructors, 6 kind tests.
+- Units gone: Input System.cpp, RTSMousePointer.cpp, RTSMiniMap.cpp; tests/input/is_system_golden.cpp retired (159 test lines).
+- Measure: -363 C++ lines, -3 files for the round; against origin/rust 73a5c9141: 71,523 / 177 -> 70,442 / 174.
+- Left: the other RTS units, Sound Engine.cpp, string shims over std::vector and %g sprintf, the NE message ops, EEFOFindNewTargetNearOldTarget's host cases, dead exports.
