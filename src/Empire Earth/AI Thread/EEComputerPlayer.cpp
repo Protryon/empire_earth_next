@@ -38,6 +38,20 @@
 #include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
 #include "rust/sim/tech.h"
+#include "lle/U2DPolygon.h"
+#include "lle/U2DSparseArray.h"
+#include "ee/EEAEManager.h"
+#include "ee/EEAreaEffectTemplate.h"
+#include "ee/EEAIChokePoint.h"
+#include "ee/EEAIContinent.h"
+#include "ee/EECivPowersManager.h"
+#include "ee/EECPPlacement.h"
+#include "ee/EETown.h"
+#include "ee/EEUnitClassKinds.h"
+#include "rust/game/screens.h"
+#include "rust/sim/ai.h"
+#include "rust/sim/astar.h"
+#include "rust/sim/cp.h"
 
 // The existing civilization-loader helper declared in EEAResetAllPlayerInfo.h (0x2806e7).
 long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
@@ -252,6 +266,144 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_NODE_OBSOLETE: return ee_gamecpp_tech_obj_obsolete(thePlayer->GetTechTree()->Get((long)v[0])) ? 1 : 0;
     case EE_CP_PLAYER_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, v[0] != 0, v[1] != 0, 0, 0, 0, 0.0f, NULL);
     case EE_CP_PLAYER_GAME_TIME: return (int64_t)gPhysics->mGameTime;
+    }
+    return 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The build manager's world (EECPPlacement.cpp 0x66af0..0x6e8d4 was its unit: the class is Rust's, ee_sim::cp
+// placement; its host moved here in player/tech round 7) and the resource centres' (EECPResourceCenter.cpp
+// 0x8bbbf..0x8e702: Rust's whole, ee_sim::cp lists.rs and resource_center.rs; its host moved here too)
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Rust bodies' context and world
+
+static uint64_t EECPHandle(const void* inObject)
+{
+    return (uint64_t)(uintptr_t)inObject;
+}
+
+template <class T> static T* EECPObject(uint64_t inHandle)
+{
+    return reinterpret_cast<T*>((uintptr_t)inHandle);
+}
+
+// The placement's world (ee_sim::cp::place_game's EE_CP_PLACE_* operations): the original's calls, one each
+extern "C" int64_t ee_cp_place_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
+    EeCpPlaceIo* io)
+{
+    EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(EECPObject<EEPlayer>(inContext->player));
+    const int64_t* v = io->v;
+    switch (inOp) {
+    case EE_CP_PLACE_PASSABILITY:
+        return (long)ee_units_player_body(static_cast<EEPlayer*>(thePlayer), EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY, 0, 0, 0, 0.0f);
+    case EE_CP_PLACE_HAS_PATHFINDING:
+        return gCivPowersManager.HasPower(thePlayer, kCivPowerPathfinding) ? 1 : 0;
+    case EE_CP_PLACE_HAS_PLAYER0:
+        return gWorld.mPlayers[0] != NULL ? 1 : 0;
+    case EE_CP_PLACE_WORLD_UNIT:
+        return (int64_t)EECPHandle(gWorld.GetUnit((unsigned long)v[0]));
+    case EE_CP_PLACE_CLASS_COUNT:
+        return (int64_t)EEUnitClassCount();
+    case EE_CP_PLACE_CLASS_EXISTS:
+        return gUnitClassTable[(long)v[0]] != NULL ? 1 : 0;
+    case EE_CP_PLACE_CLASS_TILE_SIZE:
+        return gUnitClassTable[(long)v[0]]->GetTileSize();
+    case EE_CP_PLACE_CLASS_TERRAIN:
+        return gUnitClassTable[(long)v[0]]->mTerrainTypes[(long)v[1]] ? 1 : 0;
+    case EE_CP_PLACE_CLASS_TECHNOLOGY:
+        return gUnitClassTable[(long)v[0]]->GetTechnology();
+    case EE_CP_PLACE_HAS_MAP:
+        return gWorld.mMap != NULL ? 1 : 0;
+    case EE_CP_PLACE_MAP_FLAGS:
+        return (int64_t)gWorld.mMap->mMapCharacteristics;
+    case EE_CP_PLACE_IS_EDGE:
+        return gWorld.mMap->IsEdgeTile((long)v[0], (long)v[1]) ? 1 : 0;
+    case EE_CP_PLACE_LARGEST_CONTINENT:
+        return gContinentManager.GetLargestContinent((long)v[0]);
+    case EE_CP_PLACE_CONTINENT_FROM_ID:
+        return (int64_t)EECPHandle(gContinentManager.GetContinentFromID((unsigned short)v[0]));
+    case EE_CP_PLACE_CONTINENT_BY_ID:
+        return (int64_t)EECPHandle(gContinentManager.GetContinentByID((unsigned short)v[0]));
+    case EE_CP_PLACE_CONTINENT_AT:
+        return (int64_t)EECPHandle(gContinentManager.GetContinentAt((long)v[0], (long)v[1]));
+    case EE_CP_PLACE_CONTINENT_ID:
+        return EECPObject<EEAIContinent>(inA)->GetID();
+    case EE_CP_PLACE_CONTINENT_FLAG:
+        return gContinentManager.AreAdjacent((long)v[0], (long)v[1]) ? 1 : 0;
+    case EE_CP_PLACE_ARE_CONNECTED:
+        return ee_astar_cmq_are_connected((uint64_t)(uintptr_t)(EECPObject<EEAIContinent>(inA)), (uint64_t)(uintptr_t)(EECPObject<EEAIContinent>(inB)), (long)v[0]) ? 1 : 0;
+    case EE_CP_PLACE_TILE_CONTINENT:
+        return gContinentManager.GetContinent(EETileCoordinate((long)v[0], (long)v[1]), kAIPathLandMass);
+    case EE_CP_PLACE_UNIT_CONTINENT:
+        return gContinentManager.GetContinent(EECPObject<EEUnit>(inA), kAIPathLandMass);
+    case EE_CP_PLACE_CONTINENT_ID_AT:
+        return gContinentManager.GetContinentID((long)v[0], (long)v[1]);
+    case EE_CP_PLACE_CHOKE_AT:
+        return gContinentManager.GetChokePointAt(EETileCoordinate((long)v[0], (long)v[1])) != NULL ? 1 : 0;
+    case EE_CP_PLACE_HILL_AT:
+        return gContinentManager.GetHillAt(EETileCoordinate((long)v[0], (long)v[1])) != NULL ? 1 : 0;
+    case EE_CP_PLACE_PATH_AREA_AT:
+        return (int64_t)EECPHandle(gContinentManager.GetPathAreaAt(EETileCoordinate((long)v[0], (long)v[1])));
+    case EE_CP_PLACE_UNIT_PATH_AREA:
+        return (int64_t)EECPHandle(gContinentManager.GetPathAreaAt(EECPObject<EEUnit>(inA)));
+    case EE_CP_PLACE_FACING_QUARTER:
+        return (long)ee_units_ucn_facing(2, (int32_t)((long)v[0]), (int32_t)((long)v[1]));
+    case EE_CP_PLACE_SITE_THREAT:
+        return ee_ai_next_site_threat(thePlayer, (long)v[0], (long)v[1], false, NULL) != 0 ? 1 : 0;
+    case EE_CP_PLACE_RANDOM:
+        return gPhysics->GetRandom(0L, (long)v[0]);
+    case EE_CP_PLACE_SPACE_DOCK_OPEN:
+        return ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, (uint64_t)(uintptr_t)thePlayer, 0, (long)v[0], (long)v[1]) != 0 ? 1 : 0;   // uu_cloak.rs
+    }
+    return 0;
+}
+
+// The resource centres' world
+
+static uint64_t EECPRCHandle(const void* inObject)
+{
+    return (uint64_t)(uintptr_t)inObject;
+}
+
+template <class T> static T* EECPRCObject(uint64_t inHandle)
+{
+    return reinterpret_cast<T*>((uintptr_t)inHandle);
+}
+
+// The centres' world (ee_sim::cp::place_game's EE_CP_CENTER_* operations; `inA`, `inB` units): the references, the
+// area effects
+extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
+    EeCpPlaceIo* io)
+{
+    EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(EECPRCObject<EEPlayer>(inContext->player));
+    EEAreaEffect* theEffect = EECPRCObject<EEAreaEffect>(inB);
+    const int64_t* v = io->v;
+    switch (inOp) {
+    case EE_CP_CENTER_UNIT_REFERENCE: EECPRCObject<EEUnit>(inA)->Reference();
+        return 0;
+    case EE_CP_CENTER_UNIT_DEREFERENCE: EECPRCObject<EEUnit>(inA)->Dereference();
+        return 0;
+    case EE_CP_CENTER_WORLD_COMPLEX:
+        return (int64_t)EECPRCHandle(static_cast<EEUnit*>(dynamic_cast<EEComplexUnit*>(gWorld.GetUnit((uint32_t)v[0]))));
+    case EE_CP_CENTER_HAS_AREA_EFFECT:
+        return gAEManager.HasAreaEffect((long)v[0], (long)v[1], (long)v[2], (long)v[3]) ? 1 : 0;
+    case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates[(unsigned long)v[0]]->mRadius;
+        return 0;
+    case EE_CP_CENTER_EFFECT_COUNT:
+        return (int64_t)static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems.size();
+    case EE_CP_CENTER_EFFECT_AT:
+        return (int64_t)EECPRCHandle(static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems[(size_t)v[0]]);
+    case EE_CP_CENTER_EFFECT_RADIUS: io->f[0] = ee_screens_ae_radius((uintptr_t)theEffect);
+        return 0;
+    case EE_CP_CENTER_EFFECT_DIRTY: theEffect->MarkDirty();
+        return 0;
+    case EE_CP_CENTER_EFFECT_RECOUNT: ee_screens_ae_recount((uintptr_t)theEffect, (float)0);
+        return 0;
+    case EE_CP_CENTER_EFFECT_LEVEL:
+        return theEffect->GetLevel();
+    case EE_CP_CENTER_UPGRADE:
+        return (int64_t)EECPRCHandle(thePlayer->mUnitClassUpgrades[(long)v[0]]);
     }
     return 0;
 }

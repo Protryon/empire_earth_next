@@ -30,7 +30,7 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the effects' constructors and hosts (docs/RUST_PLAN.md R4.4; ee_gfx effect_rising.rs, effect_2d.rs)
                        "Empire Earth/Graphics Thread/EEEffectHost.cpp",
                        # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)
-                       "Empire Earth/AI Thread/EECPNext.cpp", "Empire Earth/AI Thread/EECPPlacement.cpp",
+                       "Empire Earth/AI Thread/EECPNext.cpp",
                        # the screen event class and its factory, a leaf (PORT_LEARNINGS "Cycle cuts, round 3")
                        "Empire Earth/UI Events/EEScreenEvent.cpp",
                        # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)

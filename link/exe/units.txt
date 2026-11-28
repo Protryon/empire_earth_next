@@ -1,7 +1,5 @@
 052f3 05d47 Empire Earth/Actions/EEAWonNet.cpp
-1ed2c 29f57 Empire Earth/AI Thread/EEAIContinentManager.cpp
 2ce2e 412b1 Empire Earth/AI Thread/EEComputerPlayer.cpp
-8bbbf 8e702 Empire Earth/AI Thread/EECPResourceCenter.cpp
 a1910 a543d Empire Earth/AI Thread/EEHerd.cpp
 a5c31 abbaf Empire Earth/AI Thread/EEPathManager.cpp
 b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp

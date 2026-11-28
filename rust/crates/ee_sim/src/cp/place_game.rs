@@ -1,5 +1,5 @@
-//! The placement's and resource centres' host in the game ([`PlaceHost`] over `ee_cp_place_host`, EECPPlacement.cpp,
-//! and `ee_cp_center_host`, EECPResourceCenter.cpp) and the entry points the C++ classes forward to. Absent from a
+//! The placement's and resource centres' host in the game ([`PlaceHost`] over `ee_cp_place_host` and
+//! `ee_cp_center_host`, EEComputerPlayer.cpp) and the entry points the C++ classes forward to. Absent from a
 //! test binary.
 
 #![cfg(not(test))]
@@ -54,7 +54,7 @@ pub struct EeCpPlaceIo {
     pub order: *mut u32,
 }
 
-// ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EECPPlacement.cpp):
+// ---- the host operations (`op`; `a`, `b` objects, `io.v` values). The placement's (EEComputerPlayer.cpp):
 pub const EE_CP_PLACE_EPOCH: i32 = 1;
 pub const EE_CP_PLACE_PASSABILITY: i32 = 2;
 /// `mUnitClassUpgrades[v0]->mRange` into `f0`
@@ -119,7 +119,7 @@ pub const EE_CP_PLACE_RANDOM: i32 = 53;
 pub const EE_CP_PLACE_SPACE_DOCK_OPEN: i32 = 54;
 /// `std::sort` of the input keys: the order into `io.order`
 pub const EE_CP_PLACE_SORT: i32 = 55;
-// the centres' world (EECPResourceCenter.cpp; `a`, `b` units)
+// the centres' world (EEComputerPlayer.cpp; `a`, `b` units)
 /// unit `a`'s `DistanceSquaredToUnit(b)` into `f0`
 pub const EE_CP_CENTER_DISTANCE_TO_UNIT: i32 = 107;
 pub const EE_CP_CENTER_HAS_AREA_EFFECT: i32 = 108;

@@ -10,9 +10,9 @@
 //! The slots' bodies are `modifiers.rs` (the tile tests and costs, over a quiet world view) and the route planners'
 //! below, over the sub sectors' records: their gates (`IsPassable`, `IsGateOpen`, the tiles' units through the world
 //! views), their links, and for the enemy avoidance the influence table (`ee_sim::cp::influence`). Two facts stay C++
-//! calls: a unit's reference count (the attackable modifier references both units) and the world's influence table
-//! (`ee_astar_mod_host_*`, EEAIAStarBoundedPathGoalModifiers.cpp); the snow planner's hill is the continent manager's
-//! `GetHillAt` (its CNTQ record).
+//! calls: a unit's reference count (the attackable modifier references both units: the groups' host's) and the
+//! world's influence table (`ee_astar_mod_host_influence`, EEPathManager.cpp); the snow planner's hill is the
+//! continent manager's `GetHillAt` (its CNTQ record).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
