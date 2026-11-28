@@ -11,7 +11,6 @@
 
 #include "rust/sim/records.h"
 #include "rust/game/records.h"
-#include "rust/sim/tech.h"
 
 class EECalamity;
 class EEContagionFunctor;

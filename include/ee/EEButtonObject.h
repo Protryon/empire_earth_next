@@ -11,7 +11,6 @@ class GETexture;
 class UIHotKey;
 
 #include "rust/data/records.h"
-#include "rust/data/media.h"
 #include "rust/game/records.h"
 
 // RTTI, vtable 0x43e4f4 (two slots), ctor 0xd5498. The record's members (mPosition, mHotKeyIndex, mColumn, mRow,

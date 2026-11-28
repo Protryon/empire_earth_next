@@ -14,7 +14,6 @@
 #include "ee/EEGlobalConstants.h"
 #include "ee/EEDbList.h"
 #include "rust/data/records.h"
-#include "rust/data/media.h"
 #include "rust/game/records.h"
 #include "lle/GEColor.h"
 #include "rust/sim/combat.h"

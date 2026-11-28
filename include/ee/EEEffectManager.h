@@ -10,9 +10,7 @@
 
 #include <vector>
 #include "lle/FSRestorable.h"
-#include "lle/U2DPoint.h"
 #include "ee/EEEffect.h"
-#include "rust/render/gfx.h"
 #include "rust/sim/records.h"
 
 class EEGraphicEffect;

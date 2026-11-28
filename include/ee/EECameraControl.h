@@ -5,7 +5,6 @@
 #define EE_EECAMERACONTROL_H
 
 #include <vector>
-#include "lle/GEQuaternion.h"
 #include "ee/EEUnitHandle.h"
 #include "rust/game/records.h"
 

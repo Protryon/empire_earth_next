@@ -6,7 +6,6 @@
 #ifndef EE_EESCENARIOMANAGER_H
 #define EE_EESCENARIOMANAGER_H
 
-#include "lle/FSRestorable.h"
 #include "lle/FSPersistent.h"
 #include "ee/EECameraKey.h"          // (the layout below needs the complete types)
 #include "ee/EESMMediaStrings.h"
