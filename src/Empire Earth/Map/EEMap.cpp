@@ -336,7 +336,8 @@ extern bool& gOrthographicView;              // 0x5308e2 (orthographic camera; E
 // terrain colours' ambient term (gMiniMapAmbient) is ee_app minimap.rs'.
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GETransformation) == sizeof(EeGeTransformation) &&
               sizeof(GEViewport) == sizeof(EeGeViewport), "GE mirrors");
-static_assert(sizeof(EEMiniMapDot) == 8 && sizeof(EEMiniMapUnitDot) == 8 + 2 * sizeof(long), "the dots' records");
+static_assert(sizeof(EEMiniMapDot) == 2 * sizeof(long) && sizeof(EEMiniMapUnitDot) == 4 * sizeof(long),
+              "the dots' records (ee_app minimap.rs' EeAppMiniMapDot, EeAppMiniMapUnitDot: c_long, LP64 too)");
 
 // Creates the mini map for a screen and player, attaching the map if one is given
 EEMiniMap::EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer)
