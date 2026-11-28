@@ -20,7 +20,6 @@
 #include "rust/won_gui/guihost.h"
 #include "ee/wonapi/WONLobbyImageButton.h"
 #include "rust/won_gui/leafpaint.h"
-#include "rust/won_gui/itemobj.h"
 #include "rust/won_gui/guidraw.h"
 #include "rust/won_gui/msbtnobj.h"
 #include "ee/wonapi/WONGUIDraw.h"
@@ -89,17 +88,8 @@ using namespace WONAPI;
 ImageButton::ImageButton() : mStretch(false) { ee_won_btn_image_init(this->mBtn,static_cast<Component*>(this)); }
 // Destroys the image button (members only)
 ImageButton::~ImageButton() {}
-typedef EeWonLeafOp Lo;
-// the button's calls for leafpaint.rs (R6 WON round 34: GetDesiredSize and Paint are Rust's), one statement each
-extern "C" intptr_t ee_won_guicpp_imgbtn_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
-{
-    ImageButton* t = (ImageButton*)inMe;
-    switch (op) {
-    // (the images, their sizes and draw and the stretch flag are leafpaint.rs's, read in place: R6 WON GUI round 39)
-    case Lo::BtnBasePaint: t->Component::Paint(*(Graphics*)a); return 0;
-    default: return 0;
-    }
-}
+// (GetDesiredSize and Paint are leafpaint.rs's, the images and the stretch flag read in place, the base paint
+// compobj.rs's: R6 WON GUI round 44, no C++ host)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(sizeof(SmartPtr<Image>) == sizeof(void*) && offsetof(ImageButton, mStretch) == offsetof(ImageButton, mImages) + 5 * sizeof(void*),
@@ -109,11 +99,11 @@ static_assert(sizeof(SmartPtr<Image>) == sizeof(void*) && offsetof(ImageButton, 
 // Returns the largest width and height among the button's five state images
 void ImageButton::GetDesiredSize(int& outWidth,int& outHeight)
 {
-    ee_won_leaf_call(this, ee_won_guicpp_imgbtn_call, EeWonLeafCall::ImageButtonSize, (intptr_t)&outWidth, (intptr_t)&outHeight);
+    ee_won_leaf_call(this, NULL, EeWonLeafCall::ImageButtonSize, (intptr_t)&outWidth, (intptr_t)&outHeight);
 }
 // Draws the image for the current state (disabled, checked, down, over), falling back to the normal image,
 // resizing it to the button first when stretching
-void ImageButton::Paint(Graphics& g) { ee_won_leaf_call(this, ee_won_guicpp_imgbtn_call, EeWonLeafCall::ImageButtonPaint, (intptr_t)&g, 0); }
+void ImageButton::Paint(Graphics& g) { ee_won_leaf_call(this, NULL, EeWonLeafCall::ImageButtonPaint, (intptr_t)&g, 0); }
 
 // ---- MSButtonBase.cpp until R6 WON GUI round 37
 // MSButtonBase (R6 WON round 35): the Rust MSButtonBase (rust/crates/ee_won_gui/src/msbtnobj.rs) holds the colours,
@@ -123,24 +113,13 @@ void ImageButton::Paint(Graphics& g) { ee_won_leaf_call(this, ee_won_guicpp_imgb
 // the Rust's check box colour is StandardColor_Text (msbtnobj.rs SYS_TEXT)
 static_assert(StandardColor_Text==14,"msbtnobj.rs SYS_TEXT");
 
-extern "C" intptr_t ee_won_guicpp_msbtn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    (void)d;
-    MSButtonBase* t = (MSButtonBase*)inComp;
-    switch (op) {
-    // (the wrapped text's methods are wrapobj.rs's in the game: R6 WON GUI round 40)
-    case Op::SkinBoxPainter: // the check box's or radio button's default painter function (never replaced), 13 x 13
-        WONMsPaint(*(Graphics*)a,WONMsPaintOf((EeWonMsBox)b == EeWonMsBox::Checkbox ? EeWonMsPaintKind::Check : EeWonMsPaintKind::Radio,13,13,(t->IsPressed()?EE_WON_MSPAINT_PRESSED:0)|(t->IsChecked()?EE_WON_MSPAINT_CHECKED:0)));
-        return 0;
-    case Op::Draw: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, NULL, t->mText.get()), WONDrawNoCall()); return 0;
-    default: return 0; // (the size and the button's state: gamewin.rs common_op's)
-    }
-}
+// (its calls out, the wrapped text's methods, the box painter and the text's draw, are msbtnobj.rs's and wrapobj.rs's
+// in the game: no C++ host since R6 WON GUI round 44)
 
 // Creates a button base with unwrapped centred text in the MSButton font and 2-pixel padding (the Rust button holds
 // the colours, alignments, focus style and pads)
 MSButtonBase::MSButtonBase() {
-    this->mMsb=ee_won_msbtn_new(this,ee_won_guicpp_msbtn_call);
+    this->mMsb=ee_won_msbtn_new(this,NULL);
     this->mText=WrappedText::New();
     this->mText->SetWrap(false);
     this->mText->SetFont(this->GetNamedFont("MSButton"));
@@ -154,17 +133,15 @@ MSButtonBase::~MSButtonBase() { ee_won_msbtn_free(this->mMsb); }
 // out: the base Button, the wrapped texts, the images, the fonts, the button's state, the Graphics). Since R6
 // WONLobby round 24 the button is the shell kind WonButton (WONGUIShell.h, shell_won.rs).
 
-static WrappedText* Txt(intptr_t a) { return (WrappedText*)a; }
-static Image* Img(intptr_t a) { return (Image*)a; }
 
-extern "C" intptr_t ee_won_guicpp_wonbtn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
+extern "C" intptr_t ee_won_guicpp_wonbtn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t /*b*/, intptr_t /*c*/, intptr_t /*d*/)
 {
     WONButton* t = (WONButton*)inComp;
     switch (op) {
     case Op::WbBaseCopy: t->Button::CopyAttributes((Button*)a); return 0;
     // (a wrapped text's methods and New are wrapobj.rs game_wrap_op's: R6 WON GUI rounds 40-41)
     // (WbImage, WbFont and the texts' references are gamewin.rs wonbtn_op's in the game: R6 WON GUI round 38)
-    case Op::Draw: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, Img(c), Txt(d)), WONDrawNoCall()); return 0;
+    // (the draws with the image and text slots are wonbtnobj.rs's in the game: R6 WON GUI round 44)
     default: return 0; // (the size and the button's state: gamewin.rs common_op's)
     }
 }
@@ -384,7 +361,6 @@ void CenterLayout::Center(Component* parent, Component* child, bool horz, bool v
 // painting (file name inferred). R6 WON round 34: the measure and the paint are Rust's
 // (rust/crates/ee_won_gui/src/leafpaint.rs); this is their host, one statement per op (the menu items' host passes
 // the others here).
-typedef EeWonLeafOp Lo;
 // ListItem's record EeWonListItemRec (records.rs), read and set in place in the game
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -405,18 +381,8 @@ static_assert(offsetof(ListArea, mTextColor) == EE_WON_LIST_AREA_AT, "records.rs
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sTextItemAt = (ee_won_leaf_members_register(&kTextItemAt), true);
-extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b);
-extern "C" intptr_t ee_won_guicpp_textitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
-{
-    TextListItem* t = (TextListItem*)inMe;
-    switch (op) {
-    // (the item's, the menu item's and the list's reads are leafpaint.rs text_item_op's in the game: R6 WON GUI round 40)
-    case Lo::ItemDraw: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(t->mFont.get(), &t->mText, t->mImage.get()), WONDrawNoCall()); return 0;
-    default: return 0;
-    }
-}
 // (TextListItem's, MenuItem's and ComponentListItem's measures, paints, compares and forwards are itemobj.rs's by
-// the item's kind: R6 WON GUI round 43)
+// the item's kind: R6 WON GUI round 43; their draws and the component's virtuals leafpaint.rs game_paint_op's: round 44)
 
 // ---- MenuBehavior.cpp until R6 WON GUI round 37
 // Menu item measure and drawing (file name inferred; the popup menu's input is the Rust PopupMenu, menuobj.rs)
@@ -446,20 +412,7 @@ MenuItem* PopupMenu::AddItem(const GUIString& text,NativeImage* icon,int id)
 
 // ---- ComponentListItemAdapters.cpp until R6 WON GUI round 37
 // ComponentListItem: a list item that hosts a component (file name inferred); its size, viewport and place are
-// Rust's (rust/crates/ee_won_gui/src/leafpaint.rs, R6 WON round 34) over this unit's host
-// the item's reads and calls for leafpaint.rs (R6 WON round 34: its size, viewport and place are Rust's)
-extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
-{
-    ComponentListItem* t = (ComponentListItem*)static_cast<ListItem*>(inMe);
-    switch (op) {
-    // (the members and the component's non-virtual calls are leafpaint.rs member_op's in the game: R6 WON GUI round 40)
-    case Lo::CompItemAdded: t->mComponent->AddedToParent(); return 0;
-    case Lo::CompItemPaint: t->mComponent->Paint(*(Graphics*)a); return 0;
-    default: return 0;
-    }
-}
-// the item hosts itemobj.rs's paths for the game's items send their draws and component virtuals to
-[[maybe_unused]] static const bool sItemHosts = (ee_won_item_hosts_register(ee_won_guicpp_textitem_call, ee_won_guicpp_compitem_call), true);
+// Rust's (rust/crates/ee_won_gui/src/leafpaint.rs, R6 WON round 34; its host gone in R6 WON GUI round 44)
 namespace WONAPI {
 // Destroys the list item, releasing its component (emitted at 0x006fdaa0)
 ComponentListItem::~ComponentListItem() {}
@@ -488,46 +441,18 @@ Background::Background(Image* theImage) : EeWonBackgroundRec{-1, -1, true, false
 Background::Background(int theColor, int theBorderColor) : EeWonBackgroundRec{theColor, theBorderColor, true, false, false} {}
 Background::Background(Component* theComponent) : EeWonBackgroundRec{-1, -1, true, false, false}, mComponent(theComponent) {}
 
-// the background's reads and calls for leafpaint.rs (R6 WON round 34: the paint is Rust's), one statement each
-extern "C" intptr_t ee_won_guicpp_background_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
-{
-	Background* t = (Background*)inMe;
-	Graphics* g = (Graphics*)a;
-	switch (op) {
-	// (the members and the component's SetSize and Invalidate are leafpaint.rs member_op's in the game: R6 WON GUI round 40;
-	// the image's draw, round 43)
-	case EeWonLeafOp::BgCompPaint: t->mComponent->Paint(*g); return 0;
-	default: return 0;
-	}
-}
-// the widgets' backgrounds painted from Rust (leafpaint.rs game_background_paint: R6 WON GUI round 43)
-[[maybe_unused]] static const bool sBgHost = (ee_won_leaf_background_host_register(ee_won_guicpp_background_call), true);
-
 // Paints a rectangle: stretched image alone, or fill, border, tiled image (scrolled by the offsets) and component
+// (leafpaint.rs, its members read in place, the component's paint compobj.rs's: no C++ host since R6 WON GUI round 44)
 void Background::Paint(Graphics &g, int xpos, int ypos, int width, int height, int xoff, int yoff)
 {
-	ee_won_leaf_background(this, ee_won_guicpp_background_call, (intptr_t)&g, xpos, ypos, width, height, xoff, yoff);
+	ee_won_leaf_background(this, NULL, (intptr_t)&g, xpos, ypos, width, height, xoff, yoff);
 }
 
 // ---- ListAreaToolTip.cpp until R6 WON GUI round 37
 // ListAreaToolTip (R6 WON round 34): the tooltip a list box opens over an item it cuts off is the Rust tip's
 // (rust/crates/ee_won_gui/src/tipobj.rs: the paint, DoTip and EndTip); this is its host, each op one of the original's
-// statements (the class keeps the list and the item).
-typedef EeWonTipOp To;
+// statements (the class keeps the list and the item; R6 WON GUI round 44: the base paint too, no C++ host).
 static_assert(StandardColor_ToolTipBack == EE_WON_TIP_COLOR_BACK && StandardColor_ToolTipText == EE_WON_TIP_COLOR_TEXT, "tipobj.rs colours");
-
-extern "C" intptr_t ee_won_guicpp_tip_call(void* inMe, EeWonTipOp op, intptr_t a, intptr_t b)
-{
-    ListAreaToolTip* t = (ListAreaToolTip*)inMe;
-    Graphics* g = (Graphics*)a;
-    switch (op) {
-    case To::BasePaint: t->Component::Paint(*g); return 0;
-    // (the item, the members, the sizes, SetSize and LocalToRoot are tipobj.rs's in the game: R6 WON GUI round 39)
-    // (the schemes and the list's pads and offset too: R6 WON GUI round 40; the list's ScrollPaint and the popup:
-    // round 41)
-    default: return 0;
-    }
-}
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(sizeof(SmartPtr<ListItem>) == sizeof(void*) && offsetof(ListAreaToolTip, mItem) == offsetof(ListAreaToolTip, mListArea) + sizeof(void*),
@@ -755,6 +680,8 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     case K::VSetVisible: t->SetVisible(c != 0); return 0;
     case K::VMouseChild: return (intptr_t)t->GetMouseChild();
     case K::VMouseWheel: t->MouseWheel((int)c); return 0;
+    case K::VPaint: t->Paint(*(Graphics*)c); return 0;
+    case K::VAddedToParent: t->AddedToParent(); return 0;
     default: return 0;
     }
 }

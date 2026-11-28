@@ -668,7 +668,8 @@ fn deliver_made_event(comp: isize, op: Op, a: isize, b: isize) -> isize {
             // SAFETY: `b` is the click (the op's contract)
             let k = unsafe { *(b as *const crate::listobj::EeWonItemClick) };
             let dbl = call(K::DoubleClick, k.button as isize, 0) != 0;
-            let ev = crate::compobj::new_comp_event(comp, if k.up { LIST_ITEM_UP_CLICKED } else { LIST_ITEM_CLICKED }, a);
+            let ev =
+                crate::compobj::new_comp_event(comp, if k.up { LIST_ITEM_UP_CLICKED } else { LIST_ITEM_CLICKED }, a);
             // SAFETY: the new event's record
             unsafe {
                 let r = &mut (*(ev as *mut crate::compobj::EeWonCompEvent)).ev;
@@ -1447,6 +1448,20 @@ pub(crate) fn text_host_op(op: Op, a: isize, b: isize, c: isize, out: &dyn Fn(Op
         return None;
     }
     let at = (*SEG_AT.lock().ok()?)?;
+    // `WONDrawOne(g, op, WONDrawSlots(seg->mFont, &seg->mText))`: the segment `c`'s draw on the Graphics `a` (R6 WON
+    // GUI round 44: GuiHost.cpp's case went)
+    if op == Op::TextDrawSeg {
+        let seg = c as usize;
+        let slots = crate::gfxrun::EeWonDrawSlots {
+            // SAFETY: the live segment's font SmartPtr at its registered offset
+            font: unsafe { *((seg + at.font) as *const *mut c_void) },
+            string: (seg + at.text) as *const c_void,
+            ..Default::default()
+        };
+        // SAFETY: the live Graphics `a` and operation `b` (the op's contract); the segment's live members
+        unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+        return Some(0);
+    }
     // (the op's contract: `a` a live TextSegment, a TextLink for the link's statements)
     let s = Seg { p: a as usize, at };
     Some(match op {

@@ -431,6 +431,15 @@ impl Sh {
             EeWonShellHostOp::Draw if crate::compobj::is_game() => {
                 crate::gfxrun::game_op(crate::guihost::EeWonGuiOp::Draw, a, b)
             }
+            // one operation with the four images `c` as its slots (R6 WON GUI round 44: GuiShell.cpp's case went)
+            EeWonShellHostOp::DrawImages if crate::compobj::is_game() => {
+                // SAFETY: `c` points at four image pointers (draw_images' contract)
+                let images = unsafe { *(c as *const [*mut c_void; 4]) };
+                let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };
+                // SAFETY: the live Graphics `a` and operation `b` (the op's contract); the images live
+                unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+                Some(0)
+            }
             // the MS buttons' and the skins' wrapped texts (wrapobj.rs, R6 WON GUI round 40)
             EeWonShellHostOp::WrapSetText => wrap(crate::wrapobj::msbtn_text(self.comp), T::SetText, a),
             EeWonShellHostOp::WrapWidth => wrap(crate::wrapobj::msbtn_text(self.comp), T::Width, 0),

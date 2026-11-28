@@ -8,50 +8,24 @@
 //! `SortItems` / `LowerBound` / `Less` / `CallSortFunc`, `MenuItemOf`). In the game those ops are answered here by
 //! the kind, calling the Rust implementations directly; a driver's world keeps its own hosts (None here).
 //!
-//! What stays C++: the text items' draw (`ItemDraw`, the slots of WONDrawOne) and the component item's two
-//! component virtuals (`CompItemAdded`, `CompItemPaint`), the leaf hosts Button.cpp registers
-//! (`ee_won_item_hosts_register`); a component item's mouse forwards go to its component through the list's
+//! The text items' draw (`ItemDraw`, the slots of WONDrawOne) and the component item's two component virtuals
+//! (`CompItemAdded`, `CompItemPaint`) are leafpaint.rs game_paint_op's (R6 WON GUI round 44: the C++ leaf hosts
+//! went); a component item's mouse forwards go to its component through the list's
 //! container host (`CtChild`, `CtChildMouseDown` / `CtChildMouseUp`), as Container's own forwards do.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::guihost::{EeWonCtVirt as V, EeWonGuiOp as Op};
-use crate::leafpaint::{EeWonLeaf, EeWonLeafHostFn};
+use crate::leafpaint::EeWonLeaf;
 use crate::records::{self, EeWonListItemKind as Kind};
 use crate::registry::{find, EeWonGuiKind as Reg};
 
-static TEXT_HOST: AtomicUsize = AtomicUsize::new(0);
-static COMP_HOST: AtomicUsize = AtomicUsize::new(0);
-
-/// Registers the text items' and component items' leaf hosts (Button.cpp at static initialisation): the draws and
-/// the component's virtuals leafpaint.rs's item paths send.
-#[no_mangle]
-pub extern "C" fn ee_won_item_hosts_register(text: EeWonLeafHostFn, comp: EeWonLeafHostFn) {
-    TEXT_HOST.store(text.map_or(0, |f| f as usize), Ordering::Release);
-    COMP_HOST.store(comp.map_or(0, |f| f as usize), Ordering::Release);
-}
-
-fn leaf_host(slot: &AtomicUsize) -> EeWonLeafHostFn {
-    let f = slot.load(Ordering::Acquire);
-    if f == 0 {
-        return None;
-    }
-    // SAFETY: a value `ee_won_item_hosts_register` stored from a leaf host function pointer
-    Some(unsafe {
-        std::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*mut c_void, crate::leafpaint::EeWonLeafOp, isize, isize) -> isize,
-        >(f)
-    })
-}
-
 fn text_leaf(item: isize) -> EeWonLeaf {
-    EeWonLeaf::new(item as *mut c_void, leaf_host(&TEXT_HOST))
+    EeWonLeaf::new(item as *mut c_void, None)
 }
 
 fn comp_leaf(item: isize) -> EeWonLeaf {
-    EeWonLeaf::new(item as *mut c_void, leaf_host(&COMP_HOST))
+    EeWonLeaf::new(item as *mut c_void, None)
 }
 
 /// The item's class (its record's kind).

@@ -6,7 +6,6 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_gui/records.h"
 
 /// `ImageButtonType`: the five state images.
 constexpr static const ptrdiff_t EE_WON_IMGBTN_NORMAL = 0;
@@ -18,6 +17,126 @@ constexpr static const ptrdiff_t EE_WON_IMGBTN_DOWN = 2;
 constexpr static const ptrdiff_t EE_WON_IMGBTN_DISABLED = 3;
 
 constexpr static const ptrdiff_t EE_WON_IMGBTN_CHECKED = 4;
+
+/// The host's calls (`t` the C++ object: an ImageButton for the `Btn` ops, a TextListItem for the `Item` ops, a
+/// MenuItem for the `Menu` ops; `g` the Graphics at `a`, `l` the ListArea at `a` where they take one).
+enum class EeWonLeafOp : uint32_t {
+  /// `t->mImages[a].get() != NULL` (0 or 1).
+  BtnHasImage = 1,
+  /// `t->mImages[a]->GetWidth()`.
+  BtnImageWidth,
+  /// `t->mImages[a]->GetHeight()`.
+  BtnImageHeight,
+  /// `t->Component::Paint(g)`.
+  BtnBasePaint,
+  /// `t->IsDisabled()` (0 or 1).
+  BtnDisabled,
+  /// `t->IsChecked()` (0 or 1).
+  BtnChecked,
+  /// `t->IsPressed()` (0 or 1).
+  BtnPressed,
+  /// `t->IsMouseOver()` (0 or 1).
+  BtnMouseOver,
+  /// `t->mStretch` (0 or 1).
+  BtnStretch,
+  /// `t->Width()`.
+  BtnWidth,
+  /// `t->Height()`.
+  BtnHeight,
+  /// `t->mImages[a]->SetSize(t->Width(), t->Height())`.
+  BtnImageFit,
+  /// `g.DrawImage(t->mImages[b].get(), 0, 0)`.
+  BtnDrawImage,
+  /// `t->mFont.get() != NULL` (0 or 1).
+  ItemHasFont,
+  /// `t->mFont = l->mFont`.
+  ItemTakeListFont,
+  /// `t->mColor`.
+  ItemColor,
+  /// `t->mColor = l->GetTextColor()`.
+  ItemTakeListColor,
+  /// `t->mImage.get() != NULL` (0 or 1).
+  ItemHasImage,
+  /// `t->mImage->GetWidth()`.
+  ItemImageWidth,
+  /// `t->mImage->GetHeight()`.
+  ItemImageHeight,
+  /// `t->mFont->GetStringWidth(t->mText)`.
+  ItemTextWidth,
+  /// `t->mFont->GetHeight()`.
+  ItemFontHeight,
+  /// `&t->mWidth` (the item's size the measure writes).
+  ItemWidthAt,
+  /// `&t->mHeight`.
+  ItemHeightAt,
+  /// `t->mSelected` (0 or 1).
+  ItemSelected,
+  /// `l->ListFlagSet(b)` (0 or 1).
+  ItemListFlag,
+  /// `WONDrawSelOf(l->GetSelColor())` into the `EeWonSelColor` at `b`.
+  ItemListSel,
+  /// `l->GetPaintWidth()`.
+  ItemListPaintWidth,
+  /// one operation (the `EeWonDrawOp` at `b`) on `g` with the item's font, text and image as the slots.
+  ItemDraw,
+  /// `t->mDisabled` (0 or 1).
+  MenuDisabled,
+  /// `t->mSubMenu.get() != NULL` (0 or 1).
+  MenuHasSubMenu,
+  /// `WONDrawSelOf(l->mSelColor)` into the `EeWonSelColor` at `b`.
+  MenuListSel,
+  /// `l->GetViewWidth()`.
+  MenuListViewWidth,
+  /// `t->mImage.get() != NULL` (0 or 1; `t` a Background).
+  BgHasImage,
+  /// `t->mStretchImage` (0 or 1).
+  BgStretch,
+  /// `t->mUseOffsets` (0 or 1).
+  BgUseOffsets,
+  /// `t->mComponent.get() != NULL` (0 or 1).
+  BgHasComponent,
+  /// `t->mImage->GetWidth()`.
+  BgImageWidth,
+  /// `t->mImage->GetHeight()`.
+  BgImageHeight,
+  /// `t->mColor`.
+  BgColor,
+  /// `t->mBorderColor`.
+  BgBorderColor,
+  /// one operation (the `EeWonDrawOp` at `b`) on `g` with the background's image as slot 0.
+  BgDraw,
+  /// `t->mComponent->SetSize(a, b)`.
+  BgCompSetSize,
+  /// `t->mComponent->Invalidate()`.
+  BgCompInvalidate,
+  /// `t->mComponent->Paint(g)`.
+  BgCompPaint,
+  /// `t->mComponent.get() != NULL` (0 or 1; `t` a ComponentListItem, whose `ItemWidthAt` and `ItemHeightAt` the
+  /// host answers too).
+  CompItemHasComponent,
+  /// `t->mComponent->Width()`.
+  CompItemWidth,
+  /// `t->mComponent->Height()`.
+  CompItemHeight,
+  /// `t->mComponent->mParent = (Container*)a`.
+  CompItemSetParent,
+  /// `t->mComponent->AddedToParent()`.
+  CompItemAdded,
+  /// `t->ListItem::SetPos(a, b)`.
+  CompItemBaseSetPos,
+  /// `t->mComponent->SetPos(a, b)`.
+  CompItemSetPos,
+  /// `t->mIsSizable` (0 or 1).
+  CompItemSizable,
+  /// `((ListArea*)a)->GetPaintWidth()`.
+  CompItemListPaintWidth,
+  /// `t->mComponent->SetSize(a, b)`.
+  CompItemSetSize,
+  /// `t->mComponent->MarkInvalid()`.
+  CompItemMarkInvalid,
+  /// `t->mComponent->Paint(*(Graphics*)a)`.
+  CompItemPaint,
+};
 
 /// The inward calls.
 enum class EeWonLeafCall : uint32_t {
@@ -69,13 +188,12 @@ struct EeWonLeafAt {
   size_t bg_component;
 };
 
+using EeWonLeafHostFn = ptrdiff_t(*)(void *me, EeWonLeafOp op, ptrdiff_t a, ptrdiff_t b);
+
 extern "C" {
 
 /// `offsetof(ImageButton, mImages)` (Button.cpp at static initialisation; R6 WON GUI round 39).
 void ee_won_leaf_imgbtn_register(size_t at);
-
-/// Registers the game's Background host (Button.cpp at static initialisation).
-void ee_won_leaf_background_host_register(EeWonLeafHostFn host);
 
 /// Registers the text items' member offsets (Button.cpp at static initialisation).
 ///

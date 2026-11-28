@@ -130,6 +130,11 @@ impl EeWonTip {
         if let Some(r) = g.filter(|_| crate::compobj::is_game()).and_then(|g| crate::gfxrun::game_op(g, a, b)) {
             return r;
         }
+        // `Component::Paint(g)`, the base's (R6 WON GUI round 44: the host's last case)
+        if o == EeWonTipOp::BasePaint && crate::compobj::is_game() {
+            crate::compobj::comp().paint(self.me as isize, a);
+            return 0;
+        }
         if let Some(r) = self.game_op(o, a, b) {
             return r;
         }

@@ -337,6 +337,10 @@ pub enum EeWonComp {
     GDelete,
     /// `MouseWheel(c)` (the manager's wheel to the topmost popup, R6 WON GUI round 40).
     VMouseWheel,
+    /// `Paint(*(Graphics*)c)` (a component item's or a background's component, R6 WON GUI round 44).
+    VPaint,
+    /// `AddedToParent()` (a component item's component, R6 WON GUI round 44).
+    VAddedToParent,
 }
 
 /// A member of a component's extra data (`EeWonComp::Extra` / `SetExtra`).
@@ -719,6 +723,14 @@ impl Comp {
     /// `MarkInvalid()`.
     pub fn v_mark_invalid(&self, c: isize) {
         self.h(K::VMarkInvalid, c, 0, 0);
+    }
+    /// `Paint(*(Graphics*)g)`, the virtual.
+    pub fn v_paint(&self, c: isize, g: isize) {
+        self.h(K::VPaint, c, g, 0);
+    }
+    /// `AddedToParent()`, the virtual.
+    pub fn v_added_to_parent(&self, c: isize) {
+        self.h(K::VAddedToParent, c, 0, 0);
     }
     /// `HandleComponentEvent(ev)`.
     pub fn v_handle_event(&self, c: isize, ev: isize) {

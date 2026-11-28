@@ -215,26 +215,14 @@ pub struct EeWonLeafAt {
 }
 static LEAF_AT: std::sync::Mutex<Option<EeWonLeafAt>> = std::sync::Mutex::new(None);
 
-/// The game's Background host (Button.cpp's `ee_won_guicpp_background_call`: its component's Paint, a C++ virtual),
-/// for the paints of the backgrounds the widgets hold (R6 WON GUI round 43).
-static BG_HOST: std::sync::Mutex<EeWonLeafHostFn> = std::sync::Mutex::new(None);
-
-/// Registers the game's Background host (Button.cpp at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_leaf_background_host_register(host: EeWonLeafHostFn) {
-    if let Ok(mut h) = BG_HOST.lock() {
-        *h = host;
-    }
-}
-
 /// `bg->Paint(*(Graphics*)g, x, y, width, height, x_offset, y_offset)` on the game's Background `bg` (a widget's
-/// member; what Background::Paint calls). None in a driver's world.
+/// member; what Background::Paint calls; R6 WON GUI round 44: no C++ host, its component's Paint is
+/// game_paint_op's). None in a driver's world.
 pub(crate) fn game_background_paint(bg: isize, g: isize, area: [i32; 6]) -> Option<isize> {
     if !crate::compobj::is_game() || bg == 0 {
         return None;
     }
-    let host = (*BG_HOST.lock().ok()?)?;
-    EeWonLeaf::new(bg as *mut c_void, Some(host)).background_paint(g, area);
+    EeWonLeaf::new(bg as *mut c_void, None).background_paint(g, area);
     Some(0)
 }
 
@@ -345,6 +333,9 @@ impl EeWonLeaf {
         if let Some(r) = self.game_op(o) {
             return r;
         }
+        if let Some(r) = self.game_paint_op(o, a, b) {
+            return r;
+        }
         if let Some(r) = self.image_button_op(o, a, b) {
             return r;
         }
@@ -359,6 +350,43 @@ impl EeWonLeaf {
             Some(h) => unsafe { h(self.me, o, a, b) },
             None => 0,
         }
+    }
+    /// The game's draws and component calls (R6 WON GUI round 44: the leaf hosts' last cases): a text item's slot
+    /// draw (`WONDrawOne(g, op, WONDrawSlots(mFont, &mText, mImage))`), a component item's and a background's
+    /// component's virtual `Paint` and `AddedToParent`, an image button's base `Component::Paint`. None in a driver's
+    /// world.
+    fn game_paint_op(&self, o: EeWonLeafOp, a: isize, b: isize) -> Option<isize> {
+        use EeWonLeafOp::*;
+        if !matches!(o, ItemDraw | CompItemAdded | CompItemPaint | BgCompPaint | BtnBasePaint)
+            || !crate::compobj::is_game()
+        {
+            return None;
+        }
+        let me = self.me as isize;
+        let comp = crate::compobj::comp();
+        if o == BtnBasePaint {
+            comp.paint(me, a);
+            return Some(0);
+        }
+        let at = (*LEAF_AT.lock().ok()?)?;
+        // SAFETY: the game's live item or background `me` (the ops' contracts), each member at its registered offset
+        let ptr = |off: usize| unsafe { word(me, off) };
+        match o {
+            ItemDraw => {
+                let mut slots = crate::gfxrun::EeWonDrawSlots {
+                    font: ptr(at.font) as *mut c_void,
+                    string: (me as usize + at.text) as *const c_void,
+                    ..Default::default()
+                };
+                slots.images[0] = ptr(at.image) as *mut c_void;
+                // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the item's live members
+                unsafe { draw_one(a, b, &slots) };
+            }
+            CompItemAdded => comp.v_added_to_parent(ptr(at.comp_item_component)),
+            CompItemPaint => comp.v_paint(ptr(at.comp_item_component), a),
+            _ => comp.v_paint(ptr(at.bg_component), a),
+        }
+        Some(0)
     }
     /// The game's answers that are no C++ statement (R6 WON GUI round 38): an image button's state (its component's
     /// members, its Rust button) and a list item's members in place. None in a driver's world.

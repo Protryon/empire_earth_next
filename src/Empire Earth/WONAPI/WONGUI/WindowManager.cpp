@@ -750,7 +750,7 @@ static FontDescriptor Underlined(FontDescriptor inDescriptor)
     return inDescriptor;
 }
 
-extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
+extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
 {
     TextArea* t = (TextArea*)inComp;
     switch (op) {
@@ -758,7 +758,6 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
     // LinkActivated is guisplit.rs's over these two (R6 WON round 33); a segment's members, a link's state and the
     // copy's text are gamewin.rs text_host_op's in the game (R6 WON GUI round 40)
     case Op::SegIsLink: return Seg(a)->IsLink() ? 1 : 0;
-    case Op::TextDrawSeg: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(Seg(c)->mFont.get(), &Seg(c)->mText), WONDrawNoCall()); return 0;
     // the constructor's statements (guictor.rs; the others, the selection colour and the added segments and parts are
     // gamefwd.rs area_op's in the game: R6 WON GUI round 41)
     case Op::CtorLinkFontUnderline: t->SetLinkFont(t->GetFont(Underlined(t->mFont->GetDescriptor()))); return 0;
@@ -1278,13 +1277,7 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     // (a combo box's parts are comboobj.rs's in place: R6 WON GUI round 41)
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
     // game: R6 WON GUI round 41)
-    case SH::DrawImages: {
-        WONDrawSlots aSlots;
-        for (int i = 0; i < 4; i++) aSlots.mImages[i] = ((Image* const*)c)[i];
-        WONDrawNoCall aNoCall;
-        WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, aSlots, aNoCall);
-        return 0;
-    }
+    // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
     case SH::BtnCopy: static_cast<Button*>((Component*)a)->CopyAttributes(static_cast<Button*>((Component*)b)); return 0;
     case SH::ClickSound: static_cast<Button*>((Component*)a)->SetClickSound((Sound*)b); return 0;
     case SH::VDesiredSize: { int* wh = (int*)b; ((Component*)a)->GetDesiredSize(wh[0], wh[1]); return 0; }

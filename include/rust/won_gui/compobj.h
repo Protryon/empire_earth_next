@@ -327,6 +327,10 @@ enum class EeWonComp : uint32_t {
   GDelete,
   /// `MouseWheel(c)` (the manager's wheel to the topmost popup, R6 WON GUI round 40).
   VMouseWheel,
+  /// `Paint(*(Graphics*)c)` (a component item's or a background's component, R6 WON GUI round 44).
+  VPaint,
+  /// `AddedToParent()` (a component item's component, R6 WON GUI round 44).
+  VAddedToParent,
 };
 
 /// A member of a component's extra data (`EeWonComp::Extra` / `SetExtra`).

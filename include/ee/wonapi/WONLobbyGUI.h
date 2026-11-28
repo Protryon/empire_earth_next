@@ -1675,7 +1675,6 @@ private:
 // Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34; 43 vtable slots.
 // R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs) over the host's
 // one-statement ops (WONGUI/ListAreaToolTip.cpp)
-extern "C" intptr_t ee_won_guicpp_tip_call(void*,EeWonTipOp,intptr_t,intptr_t);
 class ListAreaToolTip : public Component {
 public:
     ListAreaToolTip(ListArea* area) : mListArea(area) {} // no item
@@ -1685,7 +1684,7 @@ public:
     ListArea* mListArea; //30 borrowed
     SmartPtr<ListItem> mItem; // at +0x34
 private:
-    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,ee_won_guicpp_tip_call,c,a); }
+    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,NULL,c,a); }
 };
 // ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
 // ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
