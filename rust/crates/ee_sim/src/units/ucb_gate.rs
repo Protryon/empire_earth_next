@@ -234,11 +234,13 @@ fn replace_piece<H: UcHost + ?Sized>(
 }
 
 /// The five pieces linked post 4, post 0, door 3, door 1, gate 2
+/// (a missing piece's two links skipped: `gate_replaced`'s divergence; `build_gate` always has five)
 fn link<H: UcHost + ?Sized>(s: &mut S<'_, H>, p: &[u64]) {
-    s.ab(EE_UNITS_UCB_LINK_PART, p[4], p[0] as i64);
-    s.ab(EE_UNITS_UCB_LINK_PART, p[0], p[3] as i64);
-    s.ab(EE_UNITS_UCB_LINK_PART, p[3], p[1] as i64);
-    s.ab(EE_UNITS_UCB_LINK_PART, p[1], p[2] as i64);
+    for (a, b) in [(p[4], p[0]), (p[0], p[3]), (p[3], p[1]), (p[1], p[2])] {
+        if a != 0 && b != 0 {
+            s.ab(EE_UNITS_UCB_LINK_PART, a, b as i64);
+        }
+    }
 }
 
 /// `EEBuildGate(tile, player, technology, direction)`: the five wall pieces across a tile turned into a closed gate
@@ -318,8 +320,29 @@ pub fn build_gate<H: UcHost + ?Sized>(
 
 /// `GateGateReplaced(gate, unit)`: the other four pieces of a gate whose gate piece was replaced (new owner and
 /// class), turned and relinked; the posts idle, the doors on the new gate piece's action.
+///
+/// A deliberate divergence from the original (EEUCGate::GateReplaced, 0x6104ef): a piece that is gone
+/// (`GetPart` null: a post or door destroyed while the gate piece lived) is skipped, with its links and its
+/// action, where the original replaced the null unit and faulted (the transport capture's seed 7 at about 4,450
+/// game s, an epoch's unit replacement on such a gate). On a broken chain `GetPart` can also answer the gate
+/// piece itself or a piece already taken (the last linked part's previous part is then the gate): those are
+/// skipped too, and a replacement inside a replacement (a piece left without a previous part looks like a gate
+/// head to `EEReplaceUnit`) does nothing, where both recursed until the stack overflowed. A gate with all five
+/// pieces is unchanged.
 pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit: u64) {
+    thread_local! {
+        static REPLACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+    if REPLACING.with(|r| r.replace(true)) {
+        return;
+    }
+    gate_replaced_pieces(h, class, gate, unit);
+    REPLACING.with(|r| r.set(false));
+}
+
+fn gate_replaced_pieces<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
+    let mut taken: Vec<u64> = Vec::with_capacity(4);
     let new_class = s.a(EE_UNITS_UCB_UNIT_CLASS_OF, unit) as u64;
     let direction = s.a(EE_UNITS_UCB_GATE_DIRECTION_OF, unit);
     let mut pieces = [0u64; 5];
@@ -330,16 +353,29 @@ pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit:
         }
         let complex = s.a(EE_UNITS_UCB_COMPLEX_OF, gate) as u64;
         let old = s.ab(EE_UNITS_UCB_GET_PART, complex, i) as u64;
+        if old == 0 || old == complex || taken.contains(&old) {
+            continue;
+        }
+        taken.push(old);
         let id = s.a(EE_UNITS_UCB_UNIT_PLAYER_ID, unit);
         pieces[i as usize] = replace_piece(&mut s, old, id, new_class, direction, i);
     }
     link(&mut s, &pieces);
-    s.ab(EE_UNITS_UCB_START_ACTION_OF, pieces[4], ACTION_IDLE);
-    s.ab(EE_UNITS_UCB_START_ACTION_OF, pieces[0], ACTION_IDLE);
-    let command = s.a(EE_UNITS_UCB_COMMAND_TYPE_OF, pieces[2]);
-    s.ab(EE_UNITS_UCB_START_ACTION_OF, pieces[3], command);
-    let command = s.a(EE_UNITS_UCB_COMMAND_TYPE_OF, pieces[2]);
-    s.ab(EE_UNITS_UCB_START_ACTION_OF, pieces[1], command);
+    let start = |s: &mut S<'_, H>, piece: u64, action: i64| {
+        if piece != 0 {
+            s.ab(EE_UNITS_UCB_START_ACTION_OF, piece, action);
+        }
+    };
+    start(&mut s, pieces[4], ACTION_IDLE);
+    start(&mut s, pieces[0], ACTION_IDLE);
+    if pieces[3] != 0 {
+        let command = s.a(EE_UNITS_UCB_COMMAND_TYPE_OF, pieces[2]);
+        start(&mut s, pieces[3], command);
+    }
+    if pieces[1] != 0 {
+        let command = s.a(EE_UNITS_UCB_COMMAND_TYPE_OF, pieces[2]);
+        start(&mut s, pieces[1], command);
+    }
 }
 
 /// `EEDoesWallGateFit(tile, direction, unit type, out)`: five built, living walls of the type on level tiles across
