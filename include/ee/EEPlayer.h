@@ -220,16 +220,17 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 
 // What the player holds at +0x4a8: RTTI EEPlayerStatistics (vtable 0x442080). Was EEPlayerSavedGroups.
 // port (the player lane, round 1): the 31 series are a Rust object (mStats: ee_units player_stats.rs) with every
-// body (Set's point, Reset/Lower, the readers, the copy, CompactEpochHistory, Load/Save); the name and the end time
-// stay C++ members
-class EEPlayerStatistics {
+// body (Set's point, Reset/Lower, the readers, the copy, CompactEpochHistory, Load/Save). Round 7: the series and the
+// end time are the Rust record EeUnitsPlayerStatistics (no vtable: Rust reads a statistics object's address as its
+// record); the name (a UWideString) stays a C++ member
+class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
     EEPlayerStatistics();
     EEPlayerStatistics(const EEPlayerStatistics& inOther);
-    virtual ~EEPlayerStatistics();
+    ~EEPlayerStatistics();
     // the name, then Rust's (the end time, each series' maximum and points)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // the series raised (the hot-key group events: (0x14, true)) or lowered by an amount, or set to a value
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
@@ -240,8 +241,6 @@ public:
     void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
 
     UWideString mName;                      // (saved)
-    EeUnitsPlayerStats* mStats;             // the 31 series (Rust)
-    unsigned long mEndTime;                 // (saved)
 };
 
 // port (R5b.4): the saved numbers (mScenarioVariables, mEnemies, mTributes, mResourceCaps, mPopLimit, ... the 24

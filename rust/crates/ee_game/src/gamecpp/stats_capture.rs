@@ -12,9 +12,9 @@
 use std::ffi::c_ulong;
 
 use ee_sim::app::capture_record::{self, Record};
-use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
+use ee_sim::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
 
-use super::{h, hp, rec, O};
+use super::{h, hp, O};
 
 /// The series of a player's statistics.
 const SERIES: usize = 31;
@@ -95,13 +95,10 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
         for k in 2..7 {
             r.i32(caps[k] as i32);
         }
-        let s = hp(O::EwPlayerStatistics, p, &[]);
-        // SAFETY: the player's live series
-        statistics(
-            &mut r,
-            unsafe { &*rec::<EeUnitsPlayerStats>(O::EwStatsSeries, s) },
-            h(O::EwStatsEndTime, s, &[]) as c_ulong,
-        );
+        let s = hp(O::EwPlayerStatistics, p, &[]) as *const EeUnitsPlayerStatistics;
+        // SAFETY: the player's live statistics (its record at its address) and series
+        let (series, end_time) = unsafe { (&*(*s).mStats, (*s).mEndTime) };
+        statistics(&mut r, series, end_time);
     }
     r.u32(h(O::EwPhysicsSeed, 0, &[]) as c_ulong as u32);
     r.commit();

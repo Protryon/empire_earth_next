@@ -62,6 +62,17 @@ impl Default for Series {
     }
 }
 
+/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
+/// name (a `UWideString`) stays a C++ member after the record.
+#[repr(C)]
+#[allow(non_snake_case)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsPlayerStatistics {
+    pub mStats: *mut EeUnitsPlayerStats,
+    pub mEndTime: c_ulong,
+}
+
 /// The 31 series (the C++ `mStats`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeUnitsPlayerStats {

@@ -1059,9 +1059,9 @@ void EESelectedGroup::AddUnit(EEComplexUnit* inUnit, bool inNeedsSort)
 EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer)
 { return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
 
-EEPlayerStatistics::EEPlayerStatistics() : mStats(ee_units_stats_new()), mEndTime(0) {}
+EEPlayerStatistics::EEPlayerStatistics() : EeUnitsPlayerStatistics{ee_units_stats_new(), 0} {}
 
-EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : mName(inOther.mName), mStats(ee_units_stats_new()), mEndTime(inOther.mEndTime)
+EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUnitsPlayerStatistics{ee_units_stats_new(), inOther.mEndTime}, mName(inOther.mName)
 {
     ee_units_stats_copy(this->mStats, inOther.mStats);
 }

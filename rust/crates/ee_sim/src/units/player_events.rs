@@ -487,6 +487,7 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &EeUnitsPlayer
 /// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
 /// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
 #[repr(C)]
+#[allow(non_snake_case)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsPlayerEventList {
     pub mList: *mut EeUnitsPlayerEvents,

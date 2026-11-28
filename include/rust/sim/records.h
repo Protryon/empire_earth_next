@@ -2462,4 +2462,12 @@ struct EeCpObjects {
   void *mUnitsState;
 };
 
+/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
+/// name (a `UWideString`) stays a C++ member after the record.
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
+};
+
 #endif  // EE_RUST_SIM_RECORDS_H

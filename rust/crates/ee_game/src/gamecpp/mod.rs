@@ -442,7 +442,6 @@ pub enum EeGameCpp {
     PlRepairPointers,
     PlRestartTowns,
     PlSaveTo,
-    PlSetEndTimeNow,
     PlSetHackClassNone,
     PlSetPlayerColor,
     PlSetStance,
@@ -2879,8 +2878,6 @@ pub enum EeGameCpp {
     EwPlayerAt,
     EwPlayerStatistics,
     EwRecordStatistics,
-    EwStatsEndTime,
-    EwStatsSeries,
     //
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,

@@ -229,8 +229,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the statistics sweep (stats_capture.rs)
     case O::EwRecordStatistics: gWorld.RecordStatistics();
         break;
-    case O::EwStatsSeries: return P64(((EEPlayerStatistics*)p)->mStats);
-    case O::EwStatsEndTime: return ((EEPlayerStatistics*)p)->mEndTime;
     case O::EwNumPlayers: return gWorld.mNumPlayers;
     case O::EwPlayerAt: return P64(gWorld.mPlayers[a[0]]);
     case O::EwPlayerStatistics: return P64(&B_PL->mSavedGroups);
