@@ -126,11 +126,6 @@ struct EeWorldLayout {
   /// `mUnit` (an `EEUnit*`), `mNext`
   uint64_t unit_node_unit;
   uint64_t unit_node_next;
-  /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
-  uint64_t tech_tree_fields;
-  uint64_t node_fields;
-  /// `EETechTreeNode::mData` (an `RTSTechTreeNodeData*`: the record `EeTechNodeDataFields` itself)
-  uint64_t node_data;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
   /// `EeCpFields` in `EEComputerPlayer`
@@ -189,8 +184,6 @@ struct EeWorldLayout {
   uint64_t complex_orientation;
   /// `EEProductionEntry::mFlag` (a `long`)
   uint64_t build_entry_flag;
-  /// `EEHerd::mID` (an `unsigned short`)
-  uint64_t herd_id;
   /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
   /// `EEGraphicEffect*` members, `GetEffects()`)
   uint64_t class_projectile_class;
@@ -210,9 +203,8 @@ struct EeWorldLayout {
   uint64_t formation_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   uint64_t player_unit_class_upgrades;
-  /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+  /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  uint64_t town_patrol_group;
   /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
   uint64_t player_name_text;
   uint64_t player_civ_name_text;

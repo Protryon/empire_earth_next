@@ -1084,11 +1084,11 @@ shims! {
     fn sbt_shift() -> bool = ee_screenscpp_sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = ee_screenscpp_sbt_is_command;
     fn sbt_node(rec: usize) -> usize = ee_screenscpp_sbt_node;
-    fn sbt_node_kind(node: usize) -> i64 = ee_screenscpp_sbt_node_kind;
-    fn sbt_node_class(node: usize) -> i64 = ee_screenscpp_sbt_node_class;
-    fn sbt_node_makes_unit(node: usize) -> i64 = ee_screenscpp_sbt_node_makes_unit;
-    fn sbt_node_calamity(node: usize) -> i64 = ee_screenscpp_sbt_node_calamity;
-    fn sbt_node_name_id(node: usize) -> i64 = ee_screenscpp_sbt_node_name_id;
+    fn sbt_node_kind(node: usize) -> i64 = tech_direct::sbt_node_kind;
+    fn sbt_node_class(node: usize) -> i64 = tech_direct::sbt_node_class;
+    fn sbt_node_makes_unit(node: usize) -> i64 = tech_direct::sbt_node_makes_unit;
+    fn sbt_node_calamity(node: usize) -> i64 = tech_direct::sbt_node_calamity;
+    fn sbt_node_name_id(node: usize) -> i64 = tech_direct::sbt_node_name_id;
     fn sbt_node_contains(node: usize, unit: i64) -> bool = ee_screenscpp_sbt_node_contains;
     fn sbt_node_calamity_class(node: usize) -> usize = ee_screenscpp_sbt_node_calamity_class;
     fn sbt_calamity_class(calamity: i64) -> usize = ee_screenscpp_sbt_calamity_class;
@@ -1200,9 +1200,9 @@ shims! {
     fn mg_button_object(index: u32) -> usize = ee_screenscpp_mg_button_object;
     fn mg_object_position(object: usize) -> i64 = ee_screenscpp_mg_object_position;
     fn mg_object_id(object: usize) -> i64 = ee_screenscpp_mg_object_id;
-    fn mg_node_object(node: usize) -> usize = ee_screenscpp_mg_node_object;
+    fn mg_node_object(node: usize) -> usize = tech_direct::mg_node_object;
     fn mg_node_available(node: usize) -> bool = ee_screenscpp_mg_node_available;
-    fn mg_node_allowed(node: usize) -> bool = ee_screenscpp_mg_node_allowed;
+    fn mg_node_allowed(node: usize) -> bool = tech_direct::mg_node_allowed;
     fn mg_hot_key_always_fire(key: usize) = ee_screenscpp_mg_hot_key_always_fire;
     fn mg_add_hot_key(group: usize, key: usize) = ee_screenscpp_mg_add_hot_key;
     fn mg_hot_key_copy(group: usize, key: usize) -> usize = ee_screenscpp_mg_hot_key_copy;
@@ -1984,13 +1984,13 @@ shims! {
     fn mf_wall_terminate(rec: usize) = ee_screenscpp_mf_wall_terminate;
     fn mf_gate_terminate(rec: usize) = ee_screenscpp_mf_gate_terminate;
     fn mf_node_load(rec: usize, technology: i64) = ee_screenscpp_mf_node_load;
-    fn mf_has_node(rec: usize) -> bool = ee_screenscpp_mf_has_node;
+    fn mf_has_node(rec: usize) -> bool = tech_direct::mf_has_node;
     fn mf_node_class_exists(rec: usize) -> bool = ee_screenscpp_mf_node_class_exists;
     fn mf_can_produce(rec: usize, technology: i64) -> i64 = ee_screenscpp_mf_can_produce;
     fn mf_play_sound(sound: i64) = ee_screenscpp_mf_play_sound;
     fn mf_chat_log_error(rec: usize) = ee_screenscpp_mf_chat_log_error;
     fn mf_selected_count() -> i64 = ee_screenscpp_mf_selected_count;
-    fn mf_node_calamity(rec: usize) -> i64 = ee_screenscpp_mf_node_calamity;
+    fn mf_node_calamity(rec: usize) -> i64 = tech_direct::mf_node_calamity;
     fn mf_calamity_load(rec: usize, calamity: i64) = ee_screenscpp_mf_calamity_load;
     fn mf_has_calamity(rec: usize) -> bool = ee_screenscpp_mf_has_calamity;
     fn mf_calamity_cast(rec: usize) = ee_screenscpp_mf_calamity_cast;
@@ -2560,7 +2560,7 @@ shims! {
     fn pt_unit_complex(p: usize) -> usize = ee_screenscpp_pt_unit_complex;
     fn pt_researched(unit: usize) -> i64 = ee_screenscpp_pt_researched;
     fn pt_node(id: i64) -> usize = tech_direct::pt_node;
-    fn pt_node_makes_unit(node: usize) -> bool = ee_screenscpp_pt_node_makes_unit;
+    fn pt_node_makes_unit(node: usize) -> bool = tech_direct::pt_node_makes_unit;
     fn pt_node_upgrade(p: usize, node: usize) -> usize = ee_screenscpp_pt_node_upgrade;
     fn pt_upgrade_build_scale(up: usize) -> f32 = ee_screenscpp_pt_upgrade_build_scale;
     fn pt_node_build_time(node: usize) -> i64 = ee_screenscpp_pt_node_build_time;
@@ -2901,9 +2901,9 @@ shims! {
     fn ael_media_load(media: usize) = ee_screenscpp_ael_media_load;
     fn ael_media_unload(media: usize) = ee_screenscpp_ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
-    fn ae_fields(effect: usize) -> usize = ee_screenscpp_ae_fields;
+    fn ae_fields(effect: usize) -> usize = civ_direct::ae_fields;
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
-    fn ae_template_fields(t: usize) -> usize = ee_screenscpp_ae_template_fields;
+    fn ae_template_fields(t: usize) -> usize = civ_direct::ae_template_fields;
     fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
     fn ae_template_reference(t: usize) = ee_screenscpp_ae_template_reference;
     fn ae_template_dereference(t: usize) = ee_screenscpp_ae_template_dereference;

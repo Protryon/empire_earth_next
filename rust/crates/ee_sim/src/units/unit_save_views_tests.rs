@@ -57,10 +57,10 @@ struct Node {
     next: usize,
 }
 
+/// A herd's record (at the layout's `herd_fields`, 0 here)
 #[repr(C)]
 struct Herd {
-    pad: u16,
-    id: u16,
+    fields: crate::cp::herd::EeHerdFields,
 }
 
 fn layout() -> EeWorldLayout {
@@ -109,7 +109,6 @@ fn layout() -> EeWorldLayout {
         complex_frame: offset_of!(Fake, frame) as u64,
         complex_conversion_effect: offset_of!(Fake, effects) as u64,
         complex_heal_effect: offset_of!(Fake, effects) as u64 + 4,
-        herd_id: offset_of!(Herd, id) as u64,
         ..Default::default()
     }
 }
@@ -160,7 +159,9 @@ fn ids_from_pointer_members() {
     let mut tclass = Box::<FakeClass>::default();
     tclass.fields.mTransportCapacity = 4;
     transport.class = addr(&*tclass);
-    let herd = Box::new(Herd { pad: 0, id: 321 });
+    // SAFETY: the record is numbers and raw pointers: all zeroes is a valid value
+    let mut herd = Box::new(Herd { fields: unsafe { std::mem::zeroed() } });
+    herd.fields.mID = 321;
     u.ptrs[2] = addr(&*base);
     u.container = addr(&*transport);
     u.herd = addr(&*herd);

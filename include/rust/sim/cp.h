@@ -472,11 +472,8 @@ constexpr static const int32_t EE_CP_PLAYER_KILL = 330;
 
 constexpr static const int32_t EE_CP_PLAYER_IS_TRANSPORT = 331;
 
-/// the town `a`'s `EeTownFields` (`static_cast<EeTownFields*>(town)`)
-constexpr static const int32_t EE_CP_PLACE_TOWN_FIELDS = 60;
-
 /// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
-/// `Recount(0)`, `GetLevel()`, `mTemplate->mMaxLevel`
+/// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
 constexpr static const int32_t EE_CP_CENTER_MORALE_EFFECT = 116;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_RADIUS = 117;
@@ -487,17 +484,13 @@ constexpr static const int32_t EE_CP_CENTER_EFFECT_RECOUNT = 119;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_LEVEL = 120;
 
-constexpr static const int32_t EE_CP_CENTER_EFFECT_MAX_LEVEL = 121;
-
 /// the player's `mUnitClassUpgrades[v0]`
 constexpr static const int32_t EE_CP_CENTER_UPGRADE = 122;
 
-/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`, an effect `b`'s `mKind`
+/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
 constexpr static const int32_t EE_CP_CENTER_EFFECT_COUNT = 123;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_AT = 124;
-
-constexpr static const int32_t EE_CP_CENTER_EFFECT_KIND = 125;
 
 constexpr static const unsigned long EASY = 0;
 
@@ -602,11 +595,6 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_TAKE_RESOURCE = 382;
 constexpr static const int32_t EE_CP_PLAYER_BASE_PAY = 383;
 
 constexpr static const int32_t EE_CP_PLAYER_BASE_PAY_IMPROVEMENT = 384;
-
-/// node `a`'s `mData->mID` (-1: no data); `mData->mUnitClass`
-constexpr static const int32_t EE_CP_PLAYER_TECH_ID = 385;
-
-constexpr static const int32_t EE_CP_PLAYER_TECH_UNIT_CLASS = 386;
 
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 constexpr static const int32_t EE_CP_PLAYER_CLASS_IS_BUILDING = 387;
@@ -743,7 +731,7 @@ constexpr static const int32_t EE_CP_TOWN_UNIT = 101;
 /// `EETown::IsTownUnit(a)`
 constexpr static const int32_t EE_CP_TOWN_IS_TOWN_UNIT = 102;
 
-/// the town's `mPlayer`
+/// the town's `mPlayer` (the record's; the real host answers it from the record, town_world.rs)
 constexpr static const int32_t EE_CP_TOWN_PLAYER = 103;
 
 /// `GetNumTiles()`
@@ -788,7 +776,7 @@ constexpr static const int32_t EE_CP_TOWN_CONNECTED = 116;
 /// town)`: found into `v2`, the points into `v3..v6`
 constexpr static const int32_t EE_CP_TOWN_CONTINENT = 117;
 
-/// whether the town has a patrol group
+/// whether the town has a patrol group (the record's `mPatrolGroup`, as above)
 constexpr static const int32_t EE_CP_TOWN_HAS_PATROL = 118;
 
 /// `FindPatrolGroup` (0xac116: a group of an own path point on a hull vertex, referenced)
@@ -811,12 +799,8 @@ constexpr static const int32_t EE_CP_TOWN_NODE_KIND = 124;
 
 constexpr static const int32_t EE_CP_TOWN_AREA_TILE = 125;
 
-/// `mPatrolGroup = a`; `mPlayer->AddPatrolGroup(mPatrolGroup)`; `mPatrolGroup`
-constexpr static const int32_t EE_CP_TOWN_SET_PATROL_GROUP = 126;
-
+/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
 constexpr static const int32_t EE_CP_TOWN_ADD_PATROL_GROUP = 127;
-
-constexpr static const int32_t EE_CP_TOWN_PATROL_GROUP = 128;
 
 /// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
 constexpr static const int32_t EE_CP_TOWN_HUMAN_OWNER = 129;

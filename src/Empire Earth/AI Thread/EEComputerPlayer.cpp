@@ -196,9 +196,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_BASE_PAY_IMPROVEMENT: thePlayer->EEPlayer::PayImprovement(reinterpret_cast<EEUnitClass*>((uintptr_t)inA), (long)v[0]);
         return 0;
-    case EE_CP_PLAYER_TECH_ID:
-        return reinterpret_cast<EETechTreeNode*>((uintptr_t)inA)->mData != NULL ? reinterpret_cast<EETechTreeNode*>((uintptr_t)inA)->mData->mID : -1;
-    case EE_CP_PLAYER_TECH_UNIT_CLASS: return (long)reinterpret_cast<EETechTreeNode*>((uintptr_t)inA)->mData->mUnitClass;
     case EE_CP_PLAYER_CLASS_IS_BUILDING: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsBuilding() ? 1 : 0;
     case EE_CP_PLAYER_CLASS_IS_TRANSPORT: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsTransport() ? 1 : 0;
     case EE_CP_PLAYER_CLASS_IS_DROP_SITE: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsDropSite() ? 1 : 0;

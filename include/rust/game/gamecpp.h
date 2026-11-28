@@ -2707,7 +2707,6 @@ enum class EeGameCpp : uint32_t {
   EaVisibleTiles,
   EaVisibleWater,
   EmConductorIntensity,
-  EmCurrentEpoch,
   EmMembers,
   EmReverbGain,
   EmReverbHighFreqRatio,

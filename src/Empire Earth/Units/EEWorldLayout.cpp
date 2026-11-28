@@ -23,6 +23,8 @@
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
+#include "ee/EEAreaEffect.h"
+#include "ee/EEAreaEffectTemplate.h"
 #include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
@@ -86,6 +88,8 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
+        EE_RECORD_BASE(EEAreaEffect, EeAreaEffectFields),
+        EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectTemplateFields),
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");
@@ -149,9 +153,6 @@ void EEWorldLayoutRegister()
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
     theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
     theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
-    theLayout.tech_tree_fields = EERecordBaseOffset<EETechTree, EeTechTreeFields>();
-    theLayout.node_fields = EERecordBaseOffset<EETechTreeNode, EeTechNodeFields>();
-    theLayout.node_data = offsetof(EETechTreeNode, mData);
     theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
     theLayout.cp_fields = EERecordBaseOffset<EEComputerPlayer, EeCpFields>();
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
@@ -176,7 +177,6 @@ void EEWorldLayoutRegister()
     theLayout.complex_frame = theModelAt + GEPhysicalModel::FrameOffset();
     theLayout.complex_angular_velocity = offsetof(EEComplexUnit, mAngularVelocity);
     theLayout.complex_orientation = offsetof(EEComplexUnit, mOrientation);
-    theLayout.herd_id = offsetof(EEHerd, mID);
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
@@ -190,7 +190,6 @@ void EEWorldLayoutRegister()
                   && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
     theLayout.player_unit_class_upgrades = offsetof(EEPlayer, mUnitClassUpgrades);   // player/tech round 4 (player_upgrades.rs)
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
-    theLayout.town_patrol_group = offsetof(EETown, mPatrolGroup);
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
     theLayout.player_name_text = offsetof(EEPlayer, mName) + offsetof(UWideString, mState);

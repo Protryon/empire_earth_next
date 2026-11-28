@@ -592,9 +592,28 @@ pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
-/// The effect's record (`static_cast<EeAreaEffectFields*>`, the C++ base pointer).
+/// The effect's record (`static_cast<EeAreaEffectFields*>`, the C++ base pointer: at its head's offset, world
+/// heads.rs).
 fn effect_record(effect: usize) -> *mut EeAreaEffectFields {
-    Ffi.ae_fields(effect) as *mut EeAreaEffectFields
+    ae_fields(effect) as *mut EeAreaEffectFields
+}
+
+/// `static_cast<EeAreaEffectFields*>(effect)` (0 for 0).
+pub(crate) fn ae_fields(effect: usize) -> usize {
+    if effect == 0 {
+        0
+    } else {
+        effect + core::mem::offset_of!(ee_sim::world::heads::AreaEffectHead, fields)
+    }
+}
+
+/// `static_cast<EeAreaEffectTemplateFields*>(t)` (0 for 0).
+pub(crate) fn ae_template_fields(t: usize) -> usize {
+    if t == 0 {
+        0
+    } else {
+        t + core::mem::offset_of!(ee_sim::world::heads::AreaEffectTemplateHead, fields)
+    }
 }
 
 /// `effect->mUnit`.
@@ -799,9 +818,9 @@ pub(crate) fn civh_class_fields(k: usize) -> usize {
     }
 }
 
-/// The tech node `node`'s record.
+/// The tech node `node`'s record (at its head's offset 0).
 fn node_fields(node: usize) -> *mut EeTechNodeFields {
-    (node + layout().node_fields as usize) as *mut EeTechNodeFields
+    crate::tech_tree::objects::node_fields(node as crate::gamecpp::P)
 }
 
 /// `node->mIsResearched`.
