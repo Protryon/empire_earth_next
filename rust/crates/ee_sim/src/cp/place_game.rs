@@ -79,7 +79,6 @@ pub const EE_CP_PLACE_CLASS_TILE_SIZE: i32 = 19;
 pub const EE_CP_PLACE_CLASS_TERRAIN: i32 = 20;
 pub const EE_CP_PLACE_CLASS_TECHNOLOGY: i32 = 21;
 pub const EE_CP_PLACE_HAS_MAP: i32 = 22;
-pub const EE_CP_PLACE_MAP_FLAGS: i32 = 23;
 /// `GetTileAtLocation(v0, v1)`'s terrain (-1: no tile)
 pub const EE_CP_PLACE_TILE_TERRAIN: i32 = 24;
 /// `GetTile(v0, v1)`'s terrain (-1: no tile)
@@ -460,7 +459,7 @@ impl PlaceHost for Game {
         self.q(EE_CP_PLACE_HAS_MAP, 0, &[]) != 0
     }
     fn map_flags(&mut self) -> u32 {
-        self.q(EE_CP_PLACE_MAP_FLAGS, 0, &[]) as u32
+        map_characteristics()
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         let r = self.q(EE_CP_PLACE_TILE_TERRAIN, 0, &xy(t));
@@ -1226,4 +1225,14 @@ pub unsafe extern "C" fn ee_cp_avoids_enemies(ctx: *const EeCpPlaceCtx, unit: u6
     // SAFETY: the caller's contract
     let mut h = unsafe { game(ctx) };
     ev::avoids_enemies(&mut h, unit)
+}
+
+/// `gWorld.mMap->mMapCharacteristics` (0 without a map).
+pub(crate) fn map_characteristics() -> u32 {
+    // SAFETY: a read of the world's map
+    let t = unsafe { crate::world::WorldRead::begin() };
+    let flags: std::os::raw::c_ulong = crate::world::WorldView::global(&t)
+        .and_then(|w| w.map())
+        .map_or(0, |m| crate::world_field!(m.fields(), mMapCharacteristics));
+    flags as u32
 }

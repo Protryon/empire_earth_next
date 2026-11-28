@@ -147,8 +147,6 @@ pub const EE_CP_PLAYER_SET_HAS: i32 = 426;
 pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
 /// `GetTotalPopulation(v0, v1)`
 pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
-/// `gPhysics->mGameTime`
-pub const EE_CP_PLAYER_GAME_TIME: i32 = 428;
 
 /// One `EEPUnitSwap` (`mOld`, `mNew`).
 #[repr(C)]
@@ -240,7 +238,9 @@ impl Cp {
         unsafe { PlayerView::of(&t, self.me()) }.and_then(|p| p.tech_tree()).map(|tree| tree.current_epoch())
     }
     fn now(&self) -> c_ulong {
-        self.q(EE_CP_PLAYER_GAME_TIME, 0, 0, &[]) as c_ulong
+        // gPhysics->mGameTime
+        let t = unsafe { WorldRead::begin() };
+        WorldView::global(&t).map_or(0, |w| w.game_time()) as c_ulong
     }
     fn loading(&self) -> bool {
         let t = unsafe { WorldRead::begin() };
@@ -1257,7 +1257,7 @@ fn choose_civilization(cp: &Cp) {
     let s = cp.scope(cpev::CHOOSE_CIVILIZATION);
     let epoch = cp.current_epoch().unwrap_or(100000) as i32;
     let map = cp.q(pg::EE_CP_PLACE_HAS_MAP, 0, 0, &[]) != 0;
-    let waterless = map && cp.q(pg::EE_CP_PLACE_MAP_FLAGS, 0, 0, &[]) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
+    let waterless = map && i64::from(pg::map_characteristics()) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
     let space = map && cp.on(EE_CP_PLAYER_SPACE_MAP);
     // SAFETY: the player's context
     let name = unsafe { pg::ee_cp_choose_civilization(&cp.ctx, epoch, waterless, space) };

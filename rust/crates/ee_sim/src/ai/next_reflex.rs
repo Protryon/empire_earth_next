@@ -364,7 +364,7 @@ pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, a
     // go for the raider
     let raider = citizen
         .complex_unit()
-        .and_then(|c| g.unit(host(EE_AI_NEXT_HOST_LAST_ATTACKER, me, c.handle() as i64, 0, 0) as u64));
+        .and_then(|c| g.unit(c.last_attacker_handle()));
     let Some(raider) = raider.filter(|r| new && hp(r) > 0) else { return };
     let (rx, ry) = xy(&raider);
     let mut near: Vec<(c_long, UnitView<'_>)> = Vec::new();

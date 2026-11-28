@@ -1010,7 +1010,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkMainGameForm: return TK_P64(gUIManager->GetMainGameForm());
     case O::TkRefreshGroup: gUIManager->GetMainGameForm()->mRefreshGroup = true;
         break;
-    case O::TkUnitId: return (int64_t)((EEComplexUnit*)p)->mUnitID;
     case O::TkEpochReached: TK_PL->EpochReached((long)a[0]);
         break;
     case O::TkStatReset: TK_PL->mSavedGroups.Reset((long)a[0], 1);

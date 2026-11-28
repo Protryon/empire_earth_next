@@ -265,7 +265,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_SET_HAS: return gUnitSetManager.GetSet((long)v[0])->Contains((long)v[1]) ? 1 : 0;
     case EE_CP_PLAYER_NODE_OBSOLETE: return ee_gamecpp_tech_obj_obsolete(thePlayer->GetTechTree()->Get((long)v[0])) ? 1 : 0;
     case EE_CP_PLAYER_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, v[0] != 0, v[1] != 0, 0, 0, 0, 0.0f, NULL);
-    case EE_CP_PLAYER_GAME_TIME: return (int64_t)gPhysics->mGameTime;
     }
     return 0;
 }
@@ -315,8 +314,6 @@ extern "C" int64_t ee_cp_place_host(const EeCpPlaceCtx* inContext, int32_t inOp,
         return gUnitClassTable[(long)v[0]]->GetTechnology();
     case EE_CP_PLACE_HAS_MAP:
         return gWorld.mMap != NULL ? 1 : 0;
-    case EE_CP_PLACE_MAP_FLAGS:
-        return (int64_t)gWorld.mMap->mMapCharacteristics;
     case EE_CP_PLACE_IS_EDGE:
         return gWorld.mMap->IsEdgeTile((long)v[0], (long)v[1]) ? 1 : 0;
     case EE_CP_PLACE_LARGEST_CONTINENT:

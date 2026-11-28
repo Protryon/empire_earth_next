@@ -30,8 +30,6 @@ use ee_base::math::um;
 // ---------------------------------------------------------------------------------------------------------------
 // The host (EECPNext.cpp ee_ai_next_host)
 
-/// `gPhysics->mGameTime`
-pub const EE_AI_NEXT_HOST_NOW: i32 = 1;
 /// `EEGameLogOn()`
 pub const EE_AI_NEXT_HOST_GAME_LOG_ON: i32 = 4;
 /// `EEGameLogLine(a)`
@@ -93,8 +91,6 @@ pub const EE_AI_NEXT_HOST_NODE_TEST: i32 = 36;
 pub const EE_AI_NEXT_HOST_EPOCH_COUNT: i32 = 37;
 /// `gWorld.mGameOptions.mEpochEnd`
 pub const EE_AI_NEXT_HOST_EPOCH_END: i32 = 38;
-/// the complex unit `a`'s `mLastAttacker` (0: none)
-pub const EE_AI_NEXT_HOST_LAST_ATTACKER: i32 = 40;
 /// `EECPNextGetState(player)` (made when missing)
 pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
@@ -214,7 +210,9 @@ fn cstr(b: &[u8]) -> CString {
 }
 
 fn now() -> c_ulong {
-    host(EE_AI_NEXT_HOST_NOW, std::ptr::null_mut(), 0, 0, 0) as c_ulong
+    // gPhysics->mGameTime
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as c_ulong
 }
 
 fn trace_on() -> bool {
@@ -1770,7 +1768,7 @@ pub unsafe extern "C" fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
     let now = now() as c_long;
     with_losses(id as usize, now, |_| ());
     let (x, y) = xy(&u);
-    let killer = g.unit(host(EE_AI_NEXT_HOST_LAST_ATTACKER, me, c.handle() as i64, 0, 0) as u64);
+    let killer = g.unit(c.last_attacker_handle());
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as c_long, -1 as c_long, -1 as c_long, '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
         kp = k.player().map_or(-1, |p| p.id() as c_long);

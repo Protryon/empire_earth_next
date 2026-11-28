@@ -2066,7 +2066,6 @@ pub enum EeGameCpp {
     TkPostShowEpochName,
     TkMainGameForm,
     TkRefreshGroup,
-    TkUnitId,
     TkEpochReached,
     TkStatReset,
     TkEpochMediaLoaded,
