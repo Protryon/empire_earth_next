@@ -42,6 +42,8 @@ pub struct EeDx7Screen {
     pub can_min_filter: bool,
     pub device32: bool,
     pub texture32: bool,
+    /// The store gate's screen (`surfstore.rs`): no device; its surfaces are memory surfaces.
+    pub store: bool,
 }
 
 /// `sScreens`: the C++ screens (`DX7Screen*`) in creation order.
@@ -211,6 +213,7 @@ impl EeDx7Screen {
             can_min_filter: false,
             device32: false,
             texture32: false,
+            store: crate::dx7::surfstore::on(),
         }))
     }
 
@@ -223,6 +226,9 @@ impl EeDx7Screen {
     pub unsafe fn start<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O) {
         // SAFETY: the caller's contract
         let (dd, owner) = unsafe { (sc(p).dd, sc(p).owner) };
+        if unsafe { sc(p).store } {
+            return;
+        }
         screen::initialize(gx, &mut ScreenRef(p), dd);
         if cfg!(target_os = "macos") {
             ScreenRef(p).set_32bit_support(true, true);
@@ -247,7 +253,9 @@ impl EeDx7Screen {
                     screens.remove(i);
                 }
             }
-            gx.dd_release(dd);
+            if !sc(p).store {
+                gx.dd_release(dd);
+            }
             drop(Box::from_raw(p));
         }
     }
@@ -259,6 +267,9 @@ impl EeDx7Screen {
     pub unsafe fn capture<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H, exclusive: bool) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
+            if sc(p).store {
+                return K_OK;
+            }
             let os = ScreenRef(p).op(EeDx7ObjOp::WindowOs, window, 0, 0) as H;
             let mut state = capture_state();
             let (dd, attached) = (sc(p).dd, sc(p).attached_to_desktop);
@@ -277,6 +288,9 @@ impl EeDx7Screen {
     pub unsafe fn release<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, window: H) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
+            if sc(p).store {
+                return K_OK;
+            }
             let os = ScreenRef(p).op(EeDx7ObjOp::WindowOs, window, 0, 0) as H;
             let mut state = capture_state();
             let mut full = sc(p).full_screen;
@@ -299,7 +313,17 @@ impl EeDx7Screen {
         out: &mut H,
     ) -> i32 {
         // SAFETY: the caller's contract
-        let dd = unsafe { sc(p).dd };
+        let (dd, store) = unsafe { (sc(p).dd, sc(p).store) };
+        if store {
+            // a memory surface of the description (sizes past 65,536 refused)
+            let d = *description;
+            if d.mWidth == 0 || d.mHeight == 0 || d.mWidth > 65536 || d.mHeight > 65536 {
+                *out = NULL;
+                return K_FAILED;
+            }
+            *out = ScreenRef(p).new_surface(NULL, &d);
+            return K_OK;
+        }
         screen::create_surface(gx, host, &mut ScreenRef(p), dd, description, out)
     }
 
@@ -310,6 +334,9 @@ impl EeDx7Screen {
     pub unsafe fn desktop_rectangle(p: *mut Self) -> *const f32 {
         // SAFETY: the caller's contract
         let s = unsafe { sc(p) };
+        if s.store {
+            return s.desktop.as_ptr();
+        }
         let mode = s.modes[s.current_mode as usize];
         s.desktop = [mode.mHeight as f32, 0.0, mode.mWidth as f32, 0.0];
         s.desktop.as_ptr()
@@ -322,6 +349,9 @@ impl EeDx7Screen {
     pub unsafe fn set_mode<G: Gx, O: Host>(p: *mut Self, gx: &mut G, host: &mut O, index: c_ulong) -> i32 {
         // SAFETY: the caller's contract
         unsafe {
+            if sc(p).store {
+                return K_OK;
+            }
             let (dd, full, mode) = (sc(p).dd, sc(p).full_screen, sc(p).modes[index as usize]);
             let (result, update) = screen::set_mode(gx, host, dd, full, &mode);
             if update {
@@ -444,8 +474,14 @@ mod ffi {
 
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sc_restore_all(p: *mut EeDx7Screen) -> i32 {
+        if unsafe { sc(p).store } {
+            return K_OK;
+        }
         screen::restore_all(&mut RawGx, &mut RawHost, unsafe { sc(p).dd })
     }
+
+    /// The store gate's screen has no modes: a zero mode.
+    static NO_MODE: VideoMode = VideoMode { mWidth: 0, mHeight: 0, mRefreshRate: 0, mBitCount: 0, mPixelFormat: 0 };
 
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: c_ulong) -> i32 {
@@ -455,12 +491,18 @@ mod ffi {
     /// `&mModes[index]` (unchecked, as the vector's index).
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: c_ulong) -> *const VideoMode {
+        if unsafe { sc(p).store } {
+            return &NO_MODE;
+        }
         unsafe { sc(p).modes.as_ptr().wrapping_add(index as usize) }
     }
 
     /// `GetCurrentMode`: `&mModes[mCurrentModeIndex]`.
     #[no_mangle]
     pub unsafe extern "C" fn ee_dx7sc_current_mode(p: *mut EeDx7Screen) -> *const VideoMode {
+        if unsafe { sc(p).store } {
+            return &NO_MODE;
+        }
         unsafe { sc(p).modes.as_ptr().wrapping_add(sc(p).current_mode as usize) }
     }
 

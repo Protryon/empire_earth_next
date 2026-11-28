@@ -189,6 +189,14 @@ using EeDx7NewWindowFn = void*(*)(void *window,
 
 using EeDx7WindowErrorFn = void(*)(const char *error);
 
+/// A memory surface as the store gate's digest reads it.
+struct EeDx7StoreSurface {
+  const uint8_t *pixels;
+  size_t pixels_len;
+  unsigned long lock_count;
+  bool locked;
+};
+
 /// A C++ object seen from Rust.
 using EeDx7Handle = void*;
 
@@ -386,7 +394,7 @@ const EeDx7SurfaceDescription *ee_dx7sf_description(EeDx7Surface *p);
 /// `mTransparencyColor`, a `GEColor`.
 const float *ee_dx7sf_transparency(EeDx7Surface *p);
 
-/// `mAttachedSurfaces[index]`.
+/// `mAttachedSurfaces[index]` (NULL past the list).
 void *ee_dx7sf_attached(EeDx7Surface *p, unsigned long index);
 
 unsigned long ee_dx7sf_attached_count(EeDx7Surface *p);
@@ -401,6 +409,12 @@ uint8_t *ee_dx7sf_memory(EeDx7Surface *p);
 unsigned long ee_dx7sf_bytes_per_row(EeDx7Surface *p);
 
 bool ee_dx7sf_text_locked(EeDx7Surface *p);
+
+/// The memory of surface `p` into `out`; false when it is not a memory surface.
+///
+/// # Safety
+/// `p` is a live surface, `out` valid.
+bool ee_dx7sf_store(EeDx7Surface *p, EeDx7StoreSurface *out);
 
 long ee_dx7r_draw_bitmap(EeDx7Rasterizer *rast, unsigned long screen, EeDx7Handle bitmap);
 
