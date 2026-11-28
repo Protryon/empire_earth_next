@@ -356,6 +356,9 @@ pub(crate) mod game {
             // SAFETY: the body runs inside the C++ member that handed over its live unit (the plain record reads
             // and stores first: cu_view.rs)
             unsafe {
+                if let Some(v) = crate::units::cu_fwd_view::eu_fwd(op, unit, a, b, c) {
+                    return v;
+                }
                 if let Some(v) = crate::units::cu_view::eu_view(op, unit, a, b, c) {
                     return v;
                 }

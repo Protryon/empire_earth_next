@@ -63,6 +63,7 @@ pub mod cu_life;
 pub mod cu_misc;
 pub mod cu_more;
 pub mod cu_small;
+mod cu_fwd_view;
 #[cfg(not(test))]
 mod cu_view;
 pub mod cu_wheel;

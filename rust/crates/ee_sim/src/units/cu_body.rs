@@ -1098,6 +1098,9 @@ pub mod game {
                     }
                     _ => {}
                 }
+                if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
+                    return v;
+                }
                 if let Some(v) = crate::units::cu_view::cu_view(op, unit, a, b, c, f) {
                     return v;
                 }
