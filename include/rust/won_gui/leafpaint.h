@@ -195,6 +195,9 @@ extern "C" {
 /// `offsetof(ImageButton, mImages)` (Button.cpp at static initialisation; R6 WON GUI round 39).
 void ee_won_leaf_imgbtn_register(size_t at);
 
+/// Registers the game's Background host (Button.cpp at static initialisation).
+void ee_won_leaf_background_host_register(EeWonLeafHostFn host);
+
 /// Registers the text items' member offsets (Button.cpp at static initialisation).
 ///
 /// # Safety

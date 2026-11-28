@@ -82,6 +82,9 @@ struct EeWonInputAt {
   size_t sel_color;
   /// `Font::mRust`
   size_t font_rust;
+  /// `mBackground`, `mDisabledBackground` (Backgrounds: leafpaint.rs paints them)
+  size_t background;
+  size_t disabled_background;
 };
 
 extern "C" {

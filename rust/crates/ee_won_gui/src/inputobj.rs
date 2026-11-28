@@ -949,6 +949,9 @@ pub struct EeWonInputAt {
     pub sel_color: usize,
     /// `Font::mRust`
     pub font_rust: usize,
+    /// `mBackground`, `mDisabledBackground` (Backgrounds: leafpaint.rs paints them)
+    pub background: usize,
+    pub disabled_background: usize,
 }
 static INPUT_AT: std::sync::Mutex<Option<EeWonInputAt>> = std::sync::Mutex::new(None);
 
@@ -1067,6 +1070,23 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
                 *(a as *mut crate::guidraw::EeWonSelColor) = *(m(at.sel_color) as *const crate::guidraw::EeWonSelColor)
             };
             0
+        }
+        // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(mFont, &mText, mIcon))`
+        Op::InputDrawSlots => {
+            let mut slots = crate::gfxrun::EeWonDrawSlots::default();
+            slots.images[0] = word(at.icon) as *mut c_void;
+            slots.font = word(at.font) as *mut c_void;
+            slots.string = m(at.text) as *const c_void;
+            // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the slots the box's live members
+            unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+            0
+        }
+        // `(mBackground or mDisabledBackground).Paint(*(Graphics*)a, 0, 0, o.c, o.d, o.e, 0)` (`o` the operation `b`)
+        Op::InputPaintBack | Op::InputPaintDisabledBack => {
+            // SAFETY: the op's contract: `b` a live draw operation
+            let o = unsafe { *(b as *const crate::guidraw::EeWonDrawOp) };
+            let bg = if op == Op::InputPaintBack { at.background } else { at.disabled_background };
+            crate::leafpaint::game_background_paint(m(bg) as isize, a, [0, 0, o.c, o.d, o.e, 0])?
         }
         // the constructor's statements (guictor.rs)
         Op::CtorTextColor => {

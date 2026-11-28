@@ -22,6 +22,8 @@ struct EeWonAreaAt {
   size_t label_background;
   size_t input_disabled_background;
   size_t tab_container_layout;
+  /// `ScrollArea::mBackground` (a Background; R6 WON GUI round 43)
+  size_t pane_background;
 };
 
 extern "C" {
