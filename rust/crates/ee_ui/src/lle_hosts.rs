@@ -1472,6 +1472,10 @@ mod own {
         text_set_bg_color => |a, b, f| set_color(a, false, f);
         /// `a->SetIsTransparent(b != 0)`.
         text_set_transparent => |a, b, f| { ge::ee_ge_text_set_transparent(text(a), b != 0); 0 };
+        /// The controls table's string's `GetLength()` (a `UWideString*`).
+        tbl_string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
+        /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).
+        tbl_string_delete => |a, b, f| { ee_render::ge::cppobj::owned::wstr_delete(a as usize); 0 };
     }
 }
 

@@ -317,15 +317,20 @@ pub mod owned {
         }
     }
 
+    /// `new UWideString` (the default capacity).
+    pub fn wstr_new_default() -> usize {
+        Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new() })) as usize
+    }
+
     /// `new UWideString(characters)`.
     pub fn wstr_new(characters: c_ulong) -> usize {
         Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
     }
 
-    /// `delete s` of a string from [`wstr_new`] (NULL: nothing).
+    /// `delete s` of a string from [`wstr_new`] or [`wstr_new_default`] (NULL: nothing).
     ///
     /// # Safety
-    /// `s` is NULL or from [`wstr_new`], not used again.
+    /// `s` is NULL or from those makers, not used again.
     pub unsafe fn wstr_delete(s: usize) {
         if s == 0 {
             return;
@@ -385,6 +390,9 @@ pub mod owned {
                 str_delete(0);
                 let w = wstr_new(0x100);
                 assert_eq!(wstr_length(w), 0);
+                wstr_delete(w);
+                let w = wstr_new_default();
+                assert_eq!(wstr_bytes(w), 0);
                 wstr_delete(w);
                 let a = str_array_new(3);
                 assert_eq!(ustr(str_at(a, 2)).length, 0);

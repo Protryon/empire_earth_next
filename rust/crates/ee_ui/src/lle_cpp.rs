@@ -375,8 +375,6 @@ shims! {
     fn control_mouse_right_down(control: usize) -> c_long = ee_uicpp_control_mouse_right_down;
     fn control_mouse_move(control: usize, location: usize) -> c_long = ee_uicpp_control_mouse_move;
     // UIControlsTable.cpp's (lle_table.rs)
-    fn string_new() -> usize = ee_uicpp_string_new;
-    fn mgr_string(m: usize, id: u32, string: usize) = ee_uicpp_mgr_string;
     fn strings_new() -> usize = ee_uicpp_strings_new;
     fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
     fn strings_resize(strings: usize, count: u32) = ee_uicpp_strings_resize;
@@ -411,6 +409,9 @@ shims! {
     rust:
     // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
     fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
+    // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
+    fn string_new() -> usize = own::string_new;
+    fn mgr_string(m: usize, id: u32, string: usize) = own::mgr_string;
     fn mouse_swap_buttons() = own::mouse_swap_buttons;
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
@@ -521,6 +522,27 @@ mod own {
 
     fn entity(e: usize) -> *const EeInputEntity {
         e as *const EeInputEntity
+    }
+    /// `new UWideString` (the controls table's string; its TblStringDelete frees it: ee_render cppobj.rs owned).
+    pub(super) fn string_new() -> usize {
+        ee_render::ge::cppobj::owned::wstr_new_default()
+    }
+    /// `UResourceFile::Assign`: `*string = text`.
+    unsafe extern "C" fn assign_text(target: *mut core::ffi::c_void, text: *const core::ffi::c_char) {
+        // SAFETY: the record handed to `mgr_string`; a C string
+        unsafe { ee_base::ustring::ee_uwstring_assign_text(target as *mut ee_base::ustring::EeUWideString, text) };
+    }
+    /// `m->GetStringTable()->GetString(id, *string)` (`UResourceFile::GetString` reads no member: the language
+    /// table's string `(uint16_t)(long)id`, the string untouched when it is missing).
+    pub(super) fn mgr_string(_m: usize, id: u32, string: usize) {
+        if string == 0 {
+            return;
+        }
+        // SAFETY: a live UWideString (a handle), assigned by `assign_text`
+        unsafe {
+            let rec = (*(string as *const ee_base::ustring::EeUWideStringObj)).rec;
+            ee_base::util::strings::ee_util_resource_string_get(id as c_long as u16, assign_text, rec.cast());
+        }
     }
     pub(super) fn entity_value(e: usize) -> u32 {
         input::ee_input_entity_value(entity(e)) as u32
