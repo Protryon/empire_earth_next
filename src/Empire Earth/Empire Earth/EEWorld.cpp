@@ -85,7 +85,6 @@ extern float gViewportYCenter;
 extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
-void EEDumpGraphicObjectTable(FSFileSpec& inFile);
 void EEDumpLeakedUnits(FSFileSpec& inFile);
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
 void EEUpdateLandContinents();
@@ -591,16 +590,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     // DumpMedia's report (p the file)
     case O::DumpBlankLines: fprintf(FILE_SPEC, "\n\n");
-        break;
-    case O::DumpEffectIds: EEGraphicEffect::DumpIDs(FILE_SPEC);
-        break;
-    case O::DumpGraphicObjects: EEDumpGraphicObjectTable(FILE_SPEC);
-        break;
-    case O::DumpSounds: EESoundObject::Dump(FILE_SPEC);
-        break;
-    case O::DumpButtons: EEButtonObject::DumpAllLoadedMedia(FILE_SPEC);
-        break;
-    case O::DumpTerrain: EETerrainTable::DumpAllLoadedMedia(FILE_SPEC);
         break;
     case O::DumpTextures: gTextureManager->DumpAllLoadedMedia(FILE_SPEC);
         break;

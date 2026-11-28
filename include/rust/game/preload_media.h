@@ -19,8 +19,6 @@ enum class EePreloadMediaCpp : uint32_t {
   MediaTableDelete,
   /// `gMediaTable.resize(0)`
   MediaTableClear,
-  /// the graphic object's `mMediaCount`
-  GraphicMediaCount,
   /// the graphic object's `*mFileName` into the sink a0
   GraphicFileName,
   /// `mTurretParts.size()`
@@ -29,7 +27,6 @@ enum class EePreloadMediaCpp : uint32_t {
   TurretModel,
   /// the effect's linked effect a0 (0..2) = a1
   EffectSetLinked,
-  EffectId,
   EffectDereference,
   /// the effect's `mGraphicObject`
   EffectGraphic,
@@ -171,29 +168,17 @@ void ee_preload_graphic_free(void *object);
 /// `sound` is a live `EESoundObject`.
 void ee_preload_sound_free(void *sound);
 
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-void ee_preload_dump_graphic_objects(void *file);
-
 void ee_preload_delete_media_table();
 
 /// # Safety
 /// `object` is a live `EEGraphicObject`; `index` is writable.
 long ee_preload_find_turret_part(void *object, const void *model, unsigned long *index);
 
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-void ee_preload_dump_effect_ids(void *file);
-
 void ee_preload_unload_effects();
 
 /// # Safety
 /// `effect` is a live `EEGraphicEffect`.
 void *ee_preload_effect_media(void *effect);
-
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-void ee_preload_dump_sounds(void *file);
 
 void ee_preload_unload_sounds();
 

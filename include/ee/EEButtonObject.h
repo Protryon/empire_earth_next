@@ -42,8 +42,6 @@ public:
     static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
     // Destroys every button image entry and empties the table
     static void Unload() { ee_gamecpp_db_button_unload(); }
-    // Writes each button image with a non-zero reference count to a media dump file
-    static void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_button_dump(&inFile); }
     // 0xd584e (ret 0xc): sets inBitmap to this button's cell for inRectangle (EEUIBSavedGroup::SetUnit; provisional
     // name)
     // Shows the button's cell, inset by one texel, on a bitmap scaled to a rectangle; a button without a texture (or

@@ -12,6 +12,7 @@ use ee_base::fs::{CppFile, FsFile};
 use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
+use ee_render::gfx::effect_reads::GraphicEffect;
 use ee_render::gfx::geffect_table as table;
 
 /// The media objects' calls (p: the object a call names).
@@ -28,8 +29,6 @@ pub enum EePreloadMediaCpp {
     MediaTableDelete,
     /// `gMediaTable.resize(0)`
     MediaTableClear,
-    /// the graphic object's `mMediaCount`
-    GraphicMediaCount,
     /// the graphic object's `*mFileName` into the sink a0
     GraphicFileName,
     /// `mTurretParts.size()`
@@ -38,7 +37,6 @@ pub enum EePreloadMediaCpp {
     TurretModel,
     /// the effect's linked effect a0 (0..2) = a1
     EffectSetLinked,
-    EffectId,
     EffectDereference,
     /// the effect's `mGraphicObject`
     EffectGraphic,
@@ -236,7 +234,7 @@ pub fn dump_graphic_objects(file: P) {
     for i in 0..h(O::MediaTableLen, 0, &[]) {
         let object = h(O::MediaTableAt, 0, &[i]) as P;
         if object != 0 {
-            let count = h(O::GraphicMediaCount, object, &[]) as c_long;
+            let count = table::media_count(object) as c_long;
             if count > 0 {
                 let name = text(O::GraphicFileName, object);
                 print(file, &media_count_line(&name, b" (filename)", count));
@@ -293,7 +291,7 @@ pub fn dump_effect_ids(file: P) {
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
         let effect = table::ee_gfx_geffect_get(id) as P;
-        let id = h(O::EffectId, effect, &[]) as c_long;
+        let id = GraphicEffect(effect).fields().mID as c_long;
         print(
             file,
             format!(
@@ -619,7 +617,7 @@ pub fn load_music(file: P) -> c_long {
 
 /// `~EEGraphicObject`: its media unloaded if loaded, its names freed.
 pub fn graphic_free(object: P) {
-    if h(O::GraphicMediaCount, object, &[]) as c_ulong != 0 {
+    if table::media_count(object) != 0 {
         h(O::MediaForceUnload, object, &[0]);
     }
     for slot in 0..GRAPHIC_NAMES {
@@ -780,13 +778,6 @@ pub fn music_unload_score(song: P) -> c_long {
 
 // ---- the C++ forwards
 
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_dump_graphic_objects(file: *mut c_void) {
-    dump_graphic_objects(file as P)
-}
-
 #[no_mangle]
 pub extern "C" fn ee_preload_delete_media_table() {
     delete_media_table()
@@ -809,13 +800,6 @@ pub unsafe extern "C" fn ee_preload_find_turret_part(
     result
 }
 
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_dump_effect_ids(file: *mut c_void) {
-    dump_effect_ids(file as P)
-}
-
 #[no_mangle]
 pub extern "C" fn ee_preload_unload_effects() {
     unload_effects()
@@ -830,13 +814,6 @@ pub unsafe extern "C" fn ee_preload_effect_media(effect: *mut c_void) -> *mut c_
         |kind| table::ee_gfx_geffect_kind_count(kind) as c_long,
         |kind, at| table::ee_gfx_geffect_kind_at(kind, at) as P,
     ) as *mut c_void
-}
-
-/// # Safety
-/// `file` is a live `FSFileSpec`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_preload_dump_sounds(file: *mut c_void) {
-    dump_sounds(file as P)
 }
 
 #[no_mangle]

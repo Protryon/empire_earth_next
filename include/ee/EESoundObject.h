@@ -11,7 +11,6 @@
 
 class EESoundObject;
 class FSFile;
-class FSFileSpec;
 extern std::vector<EESoundObject*> gSoundObjects;   // 0x4e867c (the sound table; provisional name; needs <vector>)
 
 // The record's members (mVolume, mMaxInstances, mCategory, mL24, mLooping) are EeDataSoundFields
@@ -38,8 +37,6 @@ public:
     virtual long UnloadMedia() { return ee_preload_sound_unload_media(this); }
     // 0xda680 (db\dbsounds.dat)
     static long LoadTable(FSFile* inFile) { return ee_preload_load_sounds(inFile); }
-    // 0xda787 (fprintf to the spec's stream; EEWorld::DumpMedia)
-    static void Dump(FSFileSpec& inFile) { ee_preload_dump_sounds(&inFile); }
     bool GetLooping() const { return this->mLooping; }
     unsigned long GetSampleID() const { return this->mSampleID; }
     float GetVolume() const { return this->mVolume; }

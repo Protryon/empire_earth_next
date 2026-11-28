@@ -111,7 +111,6 @@ public:
     // 0xdb2ce (db\dbterrain.dat)
     static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_terrain_load(inFile); }
     static void Unload() { ee_gamecpp_db_terrain_unload(); }
-    static void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_terrain_dump(&inFile); }
     // 0xdb5c8 (counted by mLoadCount; sets the mesh's texture sets)
     void Load(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, true); }
     void Unload(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, false); }

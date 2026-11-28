@@ -624,11 +624,11 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
         }
         h(O::DumpBlankLines, file, &[]);
     }
-    h(O::DumpEffectIds, file, &[]);
-    h(O::DumpGraphicObjects, file, &[]);
-    h(O::DumpSounds, file, &[]);
-    h(O::DumpButtons, file, &[]);
-    h(O::DumpTerrain, file, &[]);
+    crate::preload_media::dump_effect_ids(file);
+    crate::preload_media::dump_graphic_objects(file);
+    crate::preload_media::dump_sounds(file);
+    super::db_media::ee_gamecpp_db_button_dump(file as *mut c_void);
+    super::db_media::ee_gamecpp_db_terrain_dump(file as *mut c_void);
     h(O::DumpTextures, file, &[]);
     h(O::DumpModels, file, &[]);
     if leaks == true {

@@ -136,13 +136,6 @@ long EEGraphicEffect::LoadTable(FSFile* inFile)
     return ee_preload_load_effects(inFile);   // (preload_media.rs)
 }
 
-// Writes to the file every graphic effect that was used without being preloaded (the recorded ids, each read as a
-// table index as the original did; ee_game preload_media.rs)
-void EEGraphicEffect::DumpIDs(FSFileSpec& inFile)
-{
-    ee_preload_dump_effect_ids(&inFile);
-}
-
 EEGraphicEffect* EEGraphicEffect::Get(unsigned long inIndex)
 {
     return static_cast<EEGraphicEffect*>(ee_gfx_geffect_get(inIndex));
@@ -256,12 +249,6 @@ bool EEIsWheelModel(GEModel* inModel)
 extern unsigned long& gTexturePixelDepth;
 extern unsigned long& gTextureMipLevelsToDrop;
 extern bool& gTrilinearFilter;
-
-// Writes to the file each graphic object that is still loaded, with its file name and use count (preload_media.rs)
-void EEDumpGraphicObjectTable(FSFileSpec& inFile)
-{
-    ee_preload_dump_graphic_objects(&inFile);
-}
 
 // The calls ee_gfx gobj_media.rs makes back into the C++: the sounds' loads (the EEMedia virtuals) and the part
 // lists (C++ objects other code reads)
@@ -406,14 +393,12 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
         break;
     case O::MediaTableClear: gMediaTable.resize(0);
         break;
-    case O::GraphicMediaCount: return GO(p)->mMediaCount;
     case O::GraphicFileName: EEPreloadMediaText(a[0], (const char*)*GO(p)->mFileName);
         break;
     case O::TurretCount: return (int64_t)((EEGraphicObject*)p)->mTurretParts.size();
     case O::TurretModel: return (int64_t)(intptr_t)((EEGraphicObject*)p)->mTurretParts[(size_t)a[0]]->mModel;
     case O::EffectSetLinked: *(a[0] == 0 ? &GFX(p)->mLinkedEffect1 : a[0] == 1 ? &GFX(p)->mLinkedEffect2 : &GFX(p)->mLinkedEffect3) = GFX(a[1]);
         break;
-    case O::EffectId: return GFX(p)->mID;
     case O::EffectDereference: GFX(p)->Dereference();
         break;
     case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
