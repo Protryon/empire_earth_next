@@ -108,6 +108,19 @@ def candidates(lines, header):
     return cand
 
 
+def gives_linkage(include, text):
+    """Whether the include declares `extern const` a name the unit defines: without it the definition has internal
+    linkage, compiles, and is unresolved at the link (EECPEngineHelpers.cpp's kHeightEpsilon)."""
+    name = include[len('#include "'):].split('"')[0]
+    h = ROOT / "include" / name
+    if not h.exists():
+        return False
+    for m in re.finditer(r"extern\s+const\s+[\w:<>, *]+?\b(\w+)\s*(?:\[[^]]*\])?\s*;", h.read_text(encoding="latin-1")):
+        if re.search(r"^\s*const\b[^;(]*\b%s\b\s*(?:\[[^]]*\])?\s*=" % m.group(1), text, re.M):
+            return True
+    return False
+
+
 def main():
     args = sys.argv[1:]
     jobs = 4
@@ -151,6 +164,8 @@ def main():
             lines, nl = split_lines(p)
             dropped = []
             for i in reversed(candidates(lines, False)):
+                if gives_linkage(lines[i], "\n".join(x for x in lines if x)):
+                    continue
                 keep, lines[i] = lines[i], None
                 write_lines(p, lines, nl)
                 if ok():
