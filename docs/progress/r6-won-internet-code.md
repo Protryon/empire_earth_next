@@ -48,3 +48,38 @@ current state; the round's story goes in PORT_LEARNINGS.md.
 **Round 43 (`rust-wongui43`, from 32dedb1e0, rust-wongui42 with batch 32; forks A then B, then the lead; PORT_LEARNINGS "R6 WON GUI, round 43").** The list items' virtuals by the item's kind in Rust (itemobj.rs: paint, measure, viewport, compare, select, place, contain, the mouse, the sort and MenuItemOf; the 19 GuiHost item cases, the multi and tree rows' C++ hosts and every list item virtual but the destructors gone); InputBox's filter a Rust numeric flag and GetText() the Rust box's text (NumericFilter, mInputFilter, mRealText gone); the widgets' background paints and slot draws from Rust; a component's listener a Rust RefCount (listenobj.rs, kind 4: ComponentListener and its two subclasses, LHandle and ListenTo gone); Container.cpp, ComponentConfigHost.cpp and GuiHost.cpp folded into Button.cpp and WindowManager.cpp. `port_metrics.py` 297a64056 -> fa00b2f1e: cpp_lines -282, cpp_files -3, logic -61, classes -4. Short of -1,500 (the file target met): the hosts' rest makes C++ objects or calls virtuals the lobby's classes override. Reduced lane set PASS on 91f4ae906 (builds 0/0, rust gate, won_host_coverage, oracle 2-7, late capture, saveload matrix, scenario_check 27/27, wontest, gates.sh, the LAN game; lan_capture_compare: lobby identical but the caret); the oracle capture's one CAMU line differs on origin/rust 9d7c720d7 alone too (batch 32's). **Left:** INPUT,9/13 (driver goldens), EvNew and the event makers (a Rust component event with ComponentEvent's layout), ComboInsertString, the C++ constructions, Fn2F6140 layouts, the pane's and scroller's virtual calls, ScrollerAsBars, the config classes' records.
 
 **Round 44 (`rust-wongui44`, from e1da8ece0, rust-wongui43; batch 33 merged; the lead alone; PORT_LEARNINGS "R6 WON GUI, round 44").** A component event a Rust RefCount laid out as ComponentEvent (compobj.rs EeWonCompEvent, RC kind 5): EvNew and the list-click, combo-selection, tree-opening and text-link events made and delivered in Rust, their four C++ makers and host cases gone; the leaf and draw hosts' last cases in Rust (slot draws of text items, segments, MS and WON buttons and shells, the box painter, the base and component paints and AddedToParent through two new comp host ops), six C++ hosts and two registrations gone; won_leaf34_gen.py and the won_leaf34 driver retired (test lines -1,731). `port_metrics.py`: the round -101 cpp_lines; against origin/rust 73a5c9141 (rounds 42-44) -392, files -3. Short of -1,500 and of the file target, reported early: the rest of the WON GUI C++ is classes whose virtuals C++ calls and the lobby's 51 classes override; the estimate (a non-virtual component handle with Rust dispatch by kind, then the lobby's subclasses as hooked kinds with the lobby lane, then the config object model: 4-6 rounds, two lanes, about -7,500 lines) is in PORT_LEARNINGS. **Left:** that route; ScrollerAsBars, ComboInsertString, SegIsLink, the constructions, Fn2F6140, INPUT,9/13 and the config records.
+
+**Round 45 design: the component handle (`rust-wongui45`, from 7521dd740).** Step 1 of round 44's route. The rules:
+- *The handle.* `Component` and `Container` have no GUI virtuals: each former virtual is a non-virtual forward
+  (`KCall(EeWonCompCall::X, ...)`) into `ee_won_comp_call`, which is the dispatch. RefCount's virtual destructor
+  stays the object's one virtual (its deletion), until Rust makes the object (below). Callers keep `c->Paint(g)`.
+- *The kind.* An object's kind is its **layers** (ee_won_gui compkind.rs): a short list per component, most derived
+  last, each `{fn, obj}`: a function that answers the calls its class overrides (and returns "not mine" for the
+  rest) and its Rust object. A Rust widget's maker pushes its layer (`ee_won_btn_make`, `ee_won_dlg_make`, the
+  shells' `ee_won_shell_new`, ...) and its free pops it, so a call made while the object is being destroyed reaches
+  the base's, as the vtable did; `~Component` drops what is left. The container and root stay the levels under
+  every layer (`mCt` and its root, round 37-38).
+- *Dispatch.* `ee_won_comp_call` walks the layers from the most derived; the first that answers the call runs it;
+  otherwise the root, container and component levels run (compobj.rs's order). Rust objects that called a
+  component's virtual through a C++ host case (`VPaint`, `CtChild`, `CtVirt`, the shells' `Base`, ...) call the
+  dispatch directly, and those host cases go.
+- *Base calls.* A layer's base is the layers below it: a Rust layer calls `compkind::below`; C++ code that called
+  `Component::X()` / `Container::X()` by its qualified name (the hosts' `Base*` ops, the lobby's overrides) calls
+  `BaseCall(EeWonCompCall::X, ...)`, which resumes below the hook running on that object (a per-thread stack of
+  running hook frames). A qualified call to a class whose override moved into a layer would now be the dispatch
+  itself (unbounded recursion): every such site is converted in the commit that removes the override.
+- *The lobby's subclasses during the transition* (EELobbyColorButton, EELobbyColorChooser, ImageTextButton,
+  CrossPromotionButton, LobbyRustDialog, LobbyRustPopup, ScrollingTextComponent, RectangleComponent3D, RootScreen,
+  LobbyRustCtrl and its five subclasses, LobbyRustDialogCtrl, LobbyContainer): their methods stay (non-virtual,
+  hiding the base's) and one line per class, `EE_WON_COMP_HOOKS(Class, cases)`, makes a C++ hook layer: a static
+  switch over the calls it overrides and a registration member (constructed after the bases, destroyed before
+  them: a vtable's lifetime). Step 2 (the lobby lane) turns each into a Rust layer in ee_won_lobby and deletes the
+  line and the methods.
+- *Families.* A widget family is done when its C++ class has no virtuals and no host case calls one for Rust:
+  Component and Container first, then Button (with MSButtonBase, ImageButton, WONButton and the shells' macros),
+  Dialog, the text widgets, the list and scroll widgets. Button's, ListArea's and ScrollArea's own virtuals
+  (HandleActivate, SetTextHook, GetText, AdjustPosition, ScrollPaint, ...) join `EeWonCompCall` the same way.
+- *Constructions.* `new Component` / `new Container` / `new Button` in host cases (NewComponent, TabNewContainer,
+  NewButton, ...) become Rust constructors returning the handle once the class has no virtual and no C++ member
+  but the record: the object a Rust RefCount laid out as the class (null vtable, the kind in RefCount's padding,
+  as round 44's events), released by kind. C++ `new X` sites call the same constructor.
