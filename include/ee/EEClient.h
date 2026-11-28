@@ -6,52 +6,49 @@
 #define EE_EECLIENT_H
 
 #include "rust/game/gamecpp.h"
+#include "rust/sim/netmsg.h"
 #include "lle/NESynchronousClient.h"
-class EEGameOptionsPlayer;
+
+extern unsigned long& gNetworkAdapter;   // 0x5308a0 (ee/EmpireEarth.h): the client's connect timeout
 
 class EEClient : public NESynchronousClient {
 public:
     // Creates the game client: no lobby slot yet, server migration allowed, fast selection reset, its lock created
-    EEClient() : NESynchronousClient(GameHost<EEClient>) { ee_gamecpp_client_init(this); }
+    EEClient() : NESynchronousClient(EEClient::Host) { ee_gamecpp_client_init(this); }
     // Destroys the client, stopping its threads and releasing the fast-selection lock
     // +0x00 0xb7278 (??_G 0xb725c)
     virtual ~EEClient() { ee_gamecpp_client_drop(this); }
-    // the engine's pure callbacks, implemented by the game (vtable 0x43d054; bodies in EEClient.cpp, names by base
-    // slot; declared so that EEAJoinOrHostAGame.cpp can `new EEClient`)
-    virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xb7722
-    // Creates the local file for an incoming transfer in the directory of its extension (saved game, scenario, campaign)
-    // Returns NULL for a short name, an unknown extension or a file of the same size already there
-    // NEAR: SetFile takes the implicit UString from (const char*)inName, built in place; the original calls
-    // theFile->GetFile() at every exit and drops the result (a compiled-away trace; EE_LOST_TRACE does not make it
-    // exact, so it is not used); on the short-name exit theFile is NULL there, so the original crashes; exit tails differ
-    // +0x24 0xb743b
-    virtual FSFile* CreateXferFile(const UWideString& inName, unsigned long inSize) { return (FSFile*)ee_gamecpp_client_xfer_file(&inName, inSize); }
-    // Returns whether a server migration is in progress
-    // +0x28 0xb799d
-    virtual bool IsPlaybackRecordingSession() { return this->mIsMigrating; }
-    virtual unsigned long GetConnectTimeout();   // +0x2c 0xb79a4
-    // Returns the client's lobby slot (0xff until the server accepts it)
-    // +0x30 0xb79aa
-    virtual unsigned char GetClientSlot() { return this->mUISlotNumber; }
-    // Returns whether connection timeouts are ignored (set once this client is booted)
-    // +0x3c 0xb7300
-    virtual bool IgnoreConnectionTimeout() { return this->mIgnoreConnectionTimeout; }
-    virtual void SetConnectionState(long inState);   // +0x40 0xb7307
-    virtual void HandleMessage(NEMessage* inMessage);   // +0x44 0xb79b1
-    virtual void HandleUserInput(NEMessage* inMessage);   // +0x48 0xb7ed4
-    virtual void HandleConnectionLost();    // +0x4c 0xb7fa5
-    virtual unsigned long HandleStartGame(unsigned long inParameter);   // +0x50 0xb843b
-    // +0x54 0xe123d
-    virtual void HandleStopGame() {  }
-    // Shows the server migration's countdown in the chat log (host not responding, %d seconds)
-    // +0x58 0xb8599
-    virtual void HandleConnectionTimeoutWarning(unsigned long inRemaining) { ee_gamecpp_client_timeout_warning(inRemaining); }
-    // 0xb8418: clears the fast-selection state (as EEServer::ResetFastSelection 0xcc9ce)
-    // Clears the fast-selection state (no selection executing, id 0, empty table)
-    void ResetFastSelection() { ee_gamecpp_client_reset_fast(this); }
-    // 0xb729e: a lobby slot changed (the host's closed slot posts EEABootClientFromCanceledGame; provisional name)
-    void HandleSlotUpdate(unsigned char inSlot, EEGameOptionsPlayer& inPlayer);
-    void HandleLobbyInput(NEMessage* inMessage);  // 0xb80ef (HandleMessage's lobby messages; provisional name)
+    // A player's removal: the host's starts the server migration, ours cancels the game, another's is announced
+    // +0x04 0xb7722
+    virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting)
+        { ee_gamecpp_session(this, false, EE_NETMSG_SESS_DO_REMOVE, inPlayer, inWasBooted, inPlayerIsOOS, inGameIsExiting, NULL, NULL); }
+
+    // WON lobby/net 43: the engine's calls out to the game (the original's vtable 0x43d054 slots +0x24..+0x58; the
+    // bodies were EEClient.cpp's) answered here, each by its Rust (gamecpp session_objs.rs, client.rs)
+    static ptrdiff_t Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d)
+    {
+        EEClient* self = As<EEClient>(inClient);
+        auto Session = [self](uint32_t inWhat, size_t inA) { return ee_gamecpp_session(self, false, inWhat, (int64_t)inA, 0, 0, 0, NULL, NULL); };
+        switch (inOp) {
+        case EeNetClOp::CreateXferFile: {   // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
+            UWideString theName(reinterpret_cast<char*>(a));
+            return (ptrdiff_t)ee_gamecpp_client_xfer_file(&theName, (unsigned long)b);
+        }
+        case EeNetClOp::IsPlaybackRecordingSession: return self->mIsMigrating;   // a server migration in progress
+        case EeNetClOp::ConnectTimeout: return (ptrdiff_t)gNetworkAdapter;      // the global at 0x5308a0
+        case EeNetClOp::ClientSlot: return self->mUISlotNumber;                 // 0xff until the server accepts it
+        case EeNetClOp::IgnoreConnectionTimeout: return self->mIgnoreConnectionTimeout;   // set once booted
+        // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
+        case EeNetClOp::SetConnectionState: Session(EE_NETMSG_SESS_DO_CONNECTION_STATE, (size_t)(long)(int32_t)a); return 0;
+        case EeNetClOp::HandleMessage: Session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a); return 0;
+        case EeNetClOp::HandleUserInput: Session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a); return 0;
+        case EeNetClOp::HandleConnectionLost: Session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0); return 0;
+        case EeNetClOp::HandleStartGame: Session(EE_NETMSG_SESS_DO_START_GAME, 0); return 0;
+        case EeNetClOp::HandleStopGame: return 0;
+        case EeNetClOp::HandleConnectionTimeoutWarning: ee_gamecpp_client_timeout_warning((unsigned long)a); return 0;
+        default: return NESynchronousClient::Host(inClient, inOp, a, b, c, d);
+        }
+    }
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
     bool mHasLeftGame;                      // +0xe0 (the ctor clears it; set once the local player has left)
@@ -69,13 +66,11 @@ public:
     bool mWasBooted;                        // +0xfb
 };
 
-// 0xb86cd (cdecl; EEClient.cpp's last function): hands a new command group to ... (the command messages call it after
-// SetGoal; provisional name and argument names)
-class EEGroup;
-class EEUnit;
-// 0xb7992 (cdecl): the DisplayMessage callback after the host left (gUserInterface's 0x27921e; the argument is
-// not read: the server and the client also call it with the address of a zeroed local; provisional name; types
-// inferred)
-void CancelGameCallback(void* inData);
+// the client's plain tail (gamecpp session_objs.rs EeGamecppClientTail): mHasLeftGame .. mWasBooted
+static_assert(offsetof(EEClient, mUISlotNumber) - offsetof(EEClient, mHasLeftGame) == 1
+                  && offsetof(EEClient, mUF2) - offsetof(EEClient, mHasLeftGame) == 18
+                  && offsetof(EEClient, mIsExecutingSelection) - offsetof(EEClient, mHasLeftGame) == 20
+                  && offsetof(EEClient, mWasBooted) - offsetof(EEClient, mHasLeftGame) == 27,
+              "gamecpp session_objs.rs EeGamecppClientTail");
 
 #endif

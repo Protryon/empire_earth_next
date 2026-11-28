@@ -941,7 +941,7 @@ extern "C" uint32_t ee_screenscpp_gv_cts_processed()
 extern "C" bool ee_screenscpp_gv_server_migrating()
 { return static_cast<EEServer*>(gCommunications)->IsMigrating(); }
 extern "C" bool ee_screenscpp_gv_client_playback()
-{ return static_cast<EEClient*>(gCommunications)->IsPlaybackRecordingSession(); }
+{ return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
 extern "C" uint32_t ee_screenscpp_gv_humans() { return (uint32_t)gCommunications->GetNumHumanPlayers(); }
 extern "C" int32_t ee_screenscpp_gv_camera_mode() { return (int32_t)gWorld.mCameraControl.mMode; }
 extern "C" bool ee_screenscpp_gv_lock_speed() { return gWorld.mGameOptions.GetLockSpeed() != false; }

@@ -1176,10 +1176,9 @@ NET_TESTS = {
     # the original 28 classes)
     "ne_message_test": [ROOT / "src" / "Low-Level Engine" / p for p in (
         "Network Engine/NEMessage.cpp",)],
-    # the game's server and client (EEServer.cpp, EEClient.cpp) over a stand-in world (tests/net/ee_stand: every game
+    # the game's server and client (EEServer.cpp; ee/EEClient.h's host since WON lobby/net 43) over a stand-in world (tests/net/ee_stand: every game
     # header they include; golden: tests/net/golden_session.txt, made by the original units, tests/net/orig_ee)
-    "ee_session_test": (SESSION_UNITS + [ROOT / "src" / "Empire Earth" / "Communications" / u
-                                         for u in ("EEServer.cpp", "EEClient.cpp")], SESSION_STAND),
+    "ee_session_test": (SESSION_UNITS + [ROOT / "src" / "Empire Earth" / "Communications" / "EEServer.cpp"], SESSION_STAND),
     # the same driver over the original units (tests/net/orig_ee: EEServer.cpp and EEClient.cpp before round 6)
     "ee_session_orig": (SESSION_UNITS + [ROOT / "tests" / "net" / "orig_ee" / u for u in ("EEServer.cpp", "EEClient.cpp")],
                         SESSION_STAND),

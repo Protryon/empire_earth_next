@@ -42,6 +42,8 @@
 #include "rust/sim/app.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
+// 0xb7992 (cdecl, was EEClient.cpp's): the DisplayMessage callback after the host left (the argument is not read)
+static void EECancelGameCallback(void* inData) { gUserInterface->PostCancelGame(); }
 static unsigned long sSample = 0xffffffff;   // 0x4bb8b8 (ExecuteRemovePlayer: the last booted/out-of-synch sound)
 
 // Creates the game server with the lock-step rates from the game preferences, no vote or load running, and its locks
@@ -388,7 +390,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsNewBootClient: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)a[0])));
     case O::SsNewServerMigration: return P64(static_cast<EEAction*>(new EEAServerMigration));
     case O::SsNewPauseEvent: return P64(EECreateScreenEvent(EE_SCREENS_MG_PAUSE));
-    case O::SsDisplayMessage: gUIManager->DisplayMessage(WSTR(0), true, NULL, a[1] != 0 ? (EEUIFErrorCallback)CancelGameCallback : NULL, a[2] != 0);
+    case O::SsDisplayMessage: gUIManager->DisplayMessage(WSTR(0), true, NULL, a[1] != 0 ? (EEUIFErrorCallback)EECancelGameCallback : NULL, a[2] != 0);
         break;
     case O::SsSprintfName: sprintf(WSTR(0), WSTR(1), (const char*)((EEPlayer*)a[2])->mName);
         break;
@@ -398,7 +400,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::SsCancelGame: gUserInterface->PostCancelGame();
         break;
-    case O::SsCancelCallback: CancelGameCallback((void*)a[0]);
+    case O::SsCancelCallback: gUserInterface->PostCancelGame();
         break;
     case O::SsLobbyForm: gUserInterface->PostLobbyUpdateForm();
         break;

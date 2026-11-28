@@ -865,13 +865,13 @@ static void ClientCall(unsigned long inStep)
         RandomPlayer(p, R(3));
         unsigned char i = (unsigned char)R(16);
         T("call slot update %u %s", i, TPlayer(p).c_str());
-        c->HandleSlotUpdate(i, p);
+        ee_gamecpp_client_slot_update(i, static_cast<EeAppOptionsPlayerFields*>(&p));
         break;
     }
     case 1: {
         long theState = (long)R(6);
         T("call connection state %ld", theState);
-        c->SetConnectionState(theState);
+        EEClient::Host(c, EeNetClOp::SetConnectionState, (size_t)theState, 0, 0, 0);
         break;
     }
     case 2: {
@@ -885,9 +885,11 @@ static void ClientCall(unsigned long inStep)
     }
     case 3:
         T("call getters");
-        T("= ignore %d playback %d timeout %lu slot %u server %d client %d", c->IgnoreConnectionTimeout(),
-          c->IsPlaybackRecordingSession(), c->GetConnectTimeout(), c->GetClientSlot(), c->IsServer(), c->IsClient());
-        c->HandleStopGame();
+        T("= ignore %d playback %d timeout %lu slot %u server %d client %d", (bool)EEClient::Host(c, EeNetClOp::IgnoreConnectionTimeout, 0, 0, 0, 0),
+          (bool)EEClient::Host(c, EeNetClOp::IsPlaybackRecordingSession, 0, 0, 0, 0),
+          (unsigned long)EEClient::Host(c, EeNetClOp::ConnectTimeout, 0, 0, 0, 0),
+          (unsigned char)EEClient::Host(c, EeNetClOp::ClientSlot, 0, 0, 0, 0), c->IsServer(), c->IsClient());
+        EEClient::Host(c, EeNetClOp::HandleStopGame, 0, 0, 0, 0);
         break;
     case 4:
     case 5:
@@ -913,7 +915,7 @@ static void ClientCall(unsigned long inStep)
         if (theType == kMessageLoadOrSaveGame || theType == kMessageLagStatus)
             m->Reference();
         T("call message %s", TMsg(m).c_str());
-        c->HandleMessage(m);
+        EEClient::Host(c, EeNetClOp::HandleMessage, (size_t)m, 0, 0, 0);
         Release(m);
         if (theType == kMessageLoadOrSaveGame || theType == kMessageLagStatus)
             m->Dereference();
@@ -923,32 +925,33 @@ static void ClientCall(unsigned long inStep)
         NEMessage* m = NewInput();
         m->Reference();
         T("call user input %s", TMsg(m).c_str());
-        c->HandleUserInput(m);
+        EEClient::Host(c, EeNetClOp::HandleUserInput, (size_t)m, 0, 0, 0);
         T("= fs %d", EEGameMessageCast(m) != NULL ? EEGameMessageCast(m)->mFastSelectionID : -1);
         Release(m);
         break;
     }
     case 9:
         T("call connection lost");
-        c->HandleConnectionLost();
+        EEClient::Host(c, EeNetClOp::HandleConnectionLost, 0, 0, 0, 0);
         break;
     case 10:
     case 11: {
         NEMessage* m = NewLobbyInput();
         m->Reference();
         T("call lobby %s", TMsg(m).c_str());
-        c->HandleLobbyInput(m);
+        ee_gamecpp_session(c, false, EE_NETMSG_SESS_DO_LOBBY_INPUT, (int64_t)(uintptr_t)m, 0, 0, 0, NULL, NULL);
         Release(m);
         break;
     }
     case 12:
         T("call start game");
-        T("= %lu", c->HandleStartGame(R(3)));
+        R(3);
+        T("= %lu", (unsigned long)EEClient::Host(c, EeNetClOp::HandleStartGame, 0, 0, 0, 0));
         break;
     case 13: {
         unsigned long theRemaining = R(80000);
         T("call timeout warning %lu", theRemaining);
-        c->HandleConnectionTimeoutWarning(theRemaining);
+        EEClient::Host(c, EeNetClOp::HandleConnectionTimeoutWarning, theRemaining, 0, 0, 0);
         break;
     }
     }
