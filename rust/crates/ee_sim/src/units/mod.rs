@@ -58,12 +58,12 @@ pub mod commands;
 pub mod cu_body;
 pub mod cu_cargo;
 pub mod cu_dump;
+mod cu_fwd_view;
 pub mod cu_inline;
 pub mod cu_life;
 pub mod cu_misc;
 pub mod cu_more;
 pub mod cu_small;
-mod cu_fwd_view;
 #[cfg(not(test))]
 mod cu_view;
 pub mod cu_wheel;

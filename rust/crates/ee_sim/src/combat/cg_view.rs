@@ -73,7 +73,9 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_CAN_REACH_TILE => {
             use crate::units::{cu_body::game::ee_units_cu_body, cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE};
             // SAFETY: the member's call on the live unit
-            let r = unsafe { ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as c_long as i64, c as c_long as i64, 0) };
+            let r = unsafe {
+                ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as c_long as i64, c as c_long as i64, 0)
+            };
             i64::from(r != 0)
         }
         EE_UNITS_CG_SET_TRANSFORMATION => {
@@ -82,7 +84,9 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             let m = unsafe { &*(b as usize as *const [[f32; 4]; 4]) };
             let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
             // SAFETY: the member's call on the live unit
-            unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0) };
+            unsafe {
+                crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0)
+            };
             0
         }
         // units round 16 (fork C): the one-call statements
