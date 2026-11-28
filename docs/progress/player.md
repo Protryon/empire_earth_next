@@ -217,8 +217,7 @@ record through the head (cp_fields).
 
 ## Round 6 (branch rust-playertech6, 2026-11-27): the player's last plain members and containers, EEComputerPlayer's record, shims at their call sites
 
-Main measure (tools/port_metrics.py against rust-batch33 0e96645f2, which batch 33 lands as origin/rust; it lacks round
-5): C++ lines -588, compiled files +0, logic -150, classes -1, extern_c +1, unsafe +81. The round alone (against the
+Main measure (tools/port_metrics.py against origin/rust 73a5c9141, batch 33, which lacks round 5): C++ lines -588, compiled files +0, logic -150, classes -1, extern_c +1, unsafe +81. The round alone (against the
 merge 17f34d60e): C++ lines -475, logic -119. Behaviour unchanged (oracle seeds 2-7 identical after every step).
 Three forks and the lead, one fork at a time. Batch 33 was merged ahead of origin/rust (47 conflicts: round 5's
 EePlayerHead became headers 5's `record_head!` PlayerHead with a fourth record, `objects: EeUnitsPlayerObjects`,
