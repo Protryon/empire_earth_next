@@ -158,11 +158,15 @@ impl<'t> Ctx<'t> {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (an `EeUnitsAtc*`).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
-    let player = u.player()?.handle();
     let kind: c_long = world_field!(u.class()?.fields(), mAirTrafficType);
-    let at = layout().player_air_traffic.wrapping_add(((kind as i64 - 1) * std::mem::size_of::<usize>() as i64) as u64);
-    // SAFETY: the player's air traffic pointer for the class's kind (1..4: an airport class's)
-    Some(unsafe { word(player, at) })
+    Some(player_atc(u.player()?.handle(), kind as i64))
+}
+
+/// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`) of a live player.
+pub(crate) fn player_atc(player: u64, kind: i64) -> u64 {
+    let at = layout().player_air_traffic.wrapping_add(((kind - 1) * std::mem::size_of::<usize>() as i64) as u64);
+    // SAFETY: the player's air traffic pointer for the kind (1..4: an airport class's)
+    unsafe { word(player, at) }
 }
 
 /// The statement `op` of a body's host `kind` when it is a plain one (`class` the class, `unit` its unit, `a` an

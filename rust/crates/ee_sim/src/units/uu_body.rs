@@ -1498,6 +1498,11 @@ pub(crate) mod game {
                         );
                         i64::from(blocked != 0)
                     }
+                    // units round 16 (fork C): `EEGetDropTiles` into the tile vector `a`
+                    EE_UNITS_UB_DROP_TILES => {
+                        crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, a as usize as *mut _);
+                        0
+                    }
                     _ => ee_units_ub_host(op, a, b, c, d, e, f),
                 }
             }

@@ -69,6 +69,19 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             BLOCK_TILE.set(tile);
             return Some(i64::from(blocked != 0));
         }
+        // units round 16 (fork C): the one-call statements
+        EE_UNITS_GOAL_HOST_REGROW => {
+            let w = crate::units::eu_more::EE_UNITS_EUM_DO_REGROW_FOREST;
+            // SAFETY: the live resource and unit
+            unsafe { crate::units::eu_more::game::ee_units_eu_more(w, a as usize as _, b as usize as _, 0, 0) };
+            return Some(0);
+        }
+        crate::combat::goal_heal::EE_COMBAT_G_RELEASE_HEAL_EFFECT => {
+            let w = crate::units::cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT;
+            // SAFETY: the live target
+            unsafe { crate::units::cu_small::game::ee_units_cu_small(w, a as usize as _, std::ptr::null_mut(), 0) };
+            return Some(0);
+        }
         _ => {}
     }
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world; the handles are

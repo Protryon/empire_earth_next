@@ -5,6 +5,7 @@
 //! type conversion: a `long` sign-extends, an `unsigned long`, a `uint32_t` or a float's bits zero-extend, a pointer
 //! is its address, a `bool` 0 or 1.
 
+use crate::units::atc;
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_dump::*;
@@ -59,6 +60,15 @@ macro_rules! flag {
 /// A pointer as the host's answer (its address).
 fn h<T>(p: *mut T) -> i64 {
     p as usize as i64
+}
+
+/// `player->mAirTraffic[kind - 1]`
+fn player_atc(player: u64, kind: i64) -> *mut crate::units::atc::EeUnitsAtc {
+    crate::units::uc_view::player_atc(player, kind) as usize as *mut _
+}
+
+fn p(h: u64) -> *mut std::ffi::c_void {
+    h as usize as *mut _
 }
 
 fn long(v: c_long) -> i64 {
@@ -342,6 +352,32 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 16 (fork C): the air traffic calls on the unit's player's controller
+            EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
+                atc::ee_units_atc_remove_airport(player_atc(u.player(), b), p(unit));
+                0
+            }
+            EE_UNITS_CU_ATC_REMOVE_CARGO => {
+                atc::ee_units_atc_remove_cargo_weight(player_atc(u.player(), b), p(unit));
+                0
+            }
+            EE_UNITS_CU_ATC_ADD_AIRPORT => {
+                atc::ee_units_atc_add_airport(player_atc(u.player(), b), p(unit));
+                0
+            }
+            EE_UNITS_CU_PART_ATC_ADD_AIRPORT => {
+                atc::ee_units_atc_add_airport(player_atc(b as u64, c), p(a));
+                0
+            }
+            EE_UNITS_CU_ATC_CARGO => {
+                let kind = long((*class(l)).mAirTrafficType);
+                atc::ee_units_atc_cargo(player_atc(u.player(), kind), b as i32) as i64
+            }
+            EE_UNITS_CU_ATC_CLEAR_AIRPORT_QUEUE => {
+                let kind = long((*u.class()).mAirTrafficType);
+                atc::ee_units_atc_clear_airport_queue(player_atc(u.player(), kind), p(unit), b as u32 as c_long);
+                0
+            }
             // units round 16 (fork B): `EEIsLineToUnitBlocked(a, unit, &b->unit, &b->x, &b->y)`
             EE_UNITS_CU_LINE_FROM_BLOCKED => {
                 let out = b as usize as *mut c_long;
@@ -1278,6 +1314,10 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
+            EE_UNITS_EU_TILE_DISTANCE_SQUARED => {
+                i64::from(atc::ee_units_atc_tile_distance_squared(p(unit), p(o.0)).to_bits())
+            }
             // units round 15 (fork D): the class's badly-hurt body
             EE_UNITS_EU_BADLY_HURT => {
                 crate::units::uck_dispatch::game::ee_units_uck_dispatch(
@@ -2061,7 +2101,24 @@ pub(crate) unsafe fn cond_host_view(
     unsafe {
         // units round 15: the behaviour's flags (an EEUnitBehavior: its record is its only base)
         let behavior = || (*u.cx()).mBehavior as usize as *const ee_data::tables::EeDataUnitBehaviorFields;
+        // units round 16 (fork C): the unit's player's air traffic for its class's kind (CondTraffic)
+        let traffic = || player_atc(u.player(), long((*u.class()).mAirTrafficType));
         Some(match op {
+            // units round 16 (fork C): the one-call statements
+            EE_UNITS_COND_CONDITION_TARGET => {
+                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_CONDITION_TARGET, p(a), 0, 0, 0)
+            }
+            EE_UNITS_UAI_POP_BUILD_TARGET => {
+                crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_POP_BUILD_TARGET, p(a), 0, 0, 0)
+            }
+            EE_UNITS_UAI_SELECT_TO_RELEASE => i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(b, a)),
+            EE_UNITS_UAI_ENEMIES_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, false)),
+            EE_UNITS_UAI_PASSER_NEAR => i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(b, a, true)),
+            EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH => atc::ee_units_atc_queue_length(traffic(), p(a)) as i64,
+            EE_UNITS_UAI_REMOVE_PLANE => {
+                atc::ee_units_atc_remove_plane(traffic(), p(a), p(b));
+                0
+            }
             EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(flag!(behavior(), mReturnsToInitialContactLocation)),
             // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
             EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
@@ -2213,6 +2270,11 @@ pub(crate) unsafe fn dop_view(
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
         Some(match op {
+            // units round 16 (fork C): the old save's attack goal takes the unit as its attacker again
+            EE_UNITS_DOP_SET_ATTACKER => {
+                crate::combat::goal_attack::ee_combat_attack_set_field(a, 0, unit);
+                0
+            }
             // units round 16: a tech node's and its data's members
             EE_UNITS_DOP_NODE_DISALLOW => {
                 (*rec::node(a)).mIsAllowed = false;

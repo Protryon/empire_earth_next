@@ -697,9 +697,6 @@ constexpr static const int32_t EE_UNITS_CZ_TILE_CONTINENT = 9;
 /// `gContinentManager.GetContinent(unit a, kAIPathLandMass)`
 constexpr static const int32_t EE_UNITS_CZ_UNIT_CONTINENT = 10;
 
-/// `EEBlockTakes(a, v0, v1, v2, v3, v3, 0)`
-constexpr static const int32_t EE_UNITS_CZ_BLOCK_TAKES = 11;
-
 /// `gWorld.mMap->GetTile(v0, v1)`
 constexpr static const int32_t EE_UNITS_CZ_TILE = 12;
 
@@ -1128,9 +1125,6 @@ constexpr static const int32_t EE_UNITS_CLS_FLIGHT_TARGET = 21;
 /// unit `a`'s `DropPath()`
 constexpr static const int32_t EE_UNITS_CLS_DROP_PATH = 22;
 
-/// class `b`'s `AddWaypointAt(unit a, io.p, c != 0)`
-constexpr static const int32_t EE_UNITS_CLS_ADD_WAYPOINT = 23;
-
 /// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
 constexpr static const int32_t EE_UNITS_CLS_PATH_TOWARD = 24;
 
@@ -1157,12 +1151,6 @@ constexpr static const int32_t EE_UNITS_CLS_COMMAND_TYPE = 31;
 
 /// class `b`'s `GetGroundHeight(io.p, &io.f)`
 constexpr static const int32_t EE_UNITS_CLS_GROUND_HEIGHT = 32;
-
-/// class `b`'s `IsBombOnTarget(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_BOMB_ON_TARGET = 33;
-
-/// class `b`'s `IsAwayFromGoal(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_AWAY_FROM_GOAL = 34;
 
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 constexpr static const int32_t EE_UNITS_CLS_PROJECTILE_CATEGORY = 35;
@@ -1275,9 +1263,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_PATH_ATTEMPTS = 50;
 /// goal `b`'s `GetSidestepCount()`
 constexpr static const int32_t EE_UNITS_CLS_MV_SIDESTEP = 51;
 
-/// goal `b`'s `SetGroupPathState(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_GROUP_PATH_STATE = 52;
-
 /// goal `b`'s `GetAttackTarget()->GetComplexUnit()`
 constexpr static const int32_t EE_UNITS_CLS_MV_ATTACK_TARGET = 53;
 
@@ -1361,9 +1346,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_GATHER_RESOURCE = 210;
 
 /// unit `b`'s `mResourceType == kResourceWood`
 constexpr static const int32_t EE_UNITS_CLS_MV_RESOURCE_IS_WOOD = 211;
-
-/// goal `b`'s `SetSidestepCount(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_SIDESTEP = 212;
 
 /// `unit->mBoundedPathTiles.push_back((io.a, io.b))`
 constexpr static const int32_t EE_UNITS_CLS_MV_PUSH_BOUNDED = 213;
