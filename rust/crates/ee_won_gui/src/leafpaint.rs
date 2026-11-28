@@ -630,8 +630,9 @@ impl EeWonLeaf {
             }
             // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, mImage))`
             BgDraw => {
-                let mut slots = crate::gfxrun::EeWonDrawSlots::default();
-                slots.images[0] = ptr(at.bg_image) as *mut c_void;
+                let mut images = [std::ptr::null_mut(); 4];
+                images[0] = ptr(at.bg_image) as *mut c_void;
+                let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };
                 // SAFETY: the op's contract: the live Graphics `a` and operation `b`; the image the SmartPtr holds
                 unsafe { draw_one(a, b, &slots) };
                 0

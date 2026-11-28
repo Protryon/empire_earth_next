@@ -1073,10 +1073,14 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
         }
         // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(mFont, &mText, mIcon))`
         Op::InputDrawSlots => {
-            let mut slots = crate::gfxrun::EeWonDrawSlots::default();
-            slots.images[0] = word(at.icon) as *mut c_void;
-            slots.font = word(at.font) as *mut c_void;
-            slots.string = m(at.text) as *const c_void;
+            let mut images = [std::ptr::null_mut(); 4];
+            images[0] = word(at.icon) as *mut c_void;
+            let slots = crate::gfxrun::EeWonDrawSlots {
+                images,
+                font: word(at.font) as *mut c_void,
+                string: m(at.text) as *const c_void,
+                text: std::ptr::null_mut(),
+            };
             // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the slots the box's live members
             unsafe { crate::leafpaint::draw_one(a, b, &slots) };
             0

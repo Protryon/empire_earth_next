@@ -107,8 +107,10 @@ pub(crate) fn area_op(
                 let bg = member(me, |at| at.label_background)?;
                 return crate::leafpaint::game_background_paint(bg as isize, a, [0, 0, b as i32, c as i32, 0, 0]);
             }
-            let mut slots = crate::gfxrun::EeWonDrawSlots::default();
-            slots.text = crate::wrapobj::label_text(me)? as *mut std::ffi::c_void;
+            let slots = crate::gfxrun::EeWonDrawSlots {
+                text: crate::wrapobj::label_text(me)? as *mut std::ffi::c_void,
+                ..Default::default()
+            };
             // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the label's live wrapped text
             unsafe { crate::leafpaint::draw_one(a, b, &slots) };
             return Some(0);
