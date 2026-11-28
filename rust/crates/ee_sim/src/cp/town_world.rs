@@ -54,7 +54,8 @@ mod game {
     use super::super::town::{self, EeTownFields, TownIo};
     use super::*;
     use crate::units::patrol_group::{
-        ee_units_pg_dereference, ee_units_pg_new, ee_units_pg_reference, ee_units_pg_set_town_patrol, EeUnitsPatrolGroup,
+        ee_units_pg_dereference, ee_units_pg_new, ee_units_pg_reference, ee_units_pg_set_town_patrol,
+        EeUnitsPatrolGroup,
     };
     use crate::world::{UnitView, WorldRead, WorldView};
     use crate::world_field;

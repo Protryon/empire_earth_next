@@ -251,7 +251,8 @@ fn dump_players(o: &mut Out) {
             }
             // SAFETY: the player's live town; its record at the registered offset
             let tf = unsafe {
-                *((town + ee_sim::world::layout::layout().town_fields as usize) as *const ee_sim::cp::town::EeTownFields)
+                *((town + ee_sim::world::layout::layout().town_fields as usize)
+                    as *const ee_sim::cp::town::EeTownFields)
             };
             let group = tf.mPatrolGroup as usize as i64;
             s.push_str(&format!(

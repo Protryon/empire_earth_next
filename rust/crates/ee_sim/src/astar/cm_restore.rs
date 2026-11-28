@@ -53,7 +53,8 @@ fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
 /// A town's (`k` 0) or herd's id.
 fn id_of(k: usize, h: u64) -> c_long {
     if k == 0 {
-        let f = (h as usize + crate::world::layout::layout().town_fields as usize) as *const crate::cp::town::EeTownFields;
+        let f =
+            (h as usize + crate::world::layout::layout().town_fields as usize) as *const crate::cp::town::EeTownFields;
         // SAFETY: a listed live town's record
         unsafe { (*f).mTownID }
     } else {
