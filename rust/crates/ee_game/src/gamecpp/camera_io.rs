@@ -315,7 +315,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_FLAGS => {
             io.id = switches(
                 crate::gamecpp::globals::get!(gFreeCamera),
-                on(O::EcFarRearClipping),
+                super::records::settings().mB5C6, // gFarRearClipping
                 super::records::g_fields().mInCinematic,
                 on(O::RoOrthographic),
                 !super::records::g_rts().mMap.is_null(),

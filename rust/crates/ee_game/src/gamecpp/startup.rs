@@ -663,7 +663,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     pause_graphics();
     stop_physics_timer();
     h(O::GraphicsReleaseScene, 0, &[]);
-    h(O::GfxPostMessage50AAndWait, 0, &[]);
+    super::render_to::ee_gamecpp_gfx_post_50a_and_wait(crate::gamecpp::globals::get!(gGraphics));
     crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         h(O::CommDeleteDetached, 0, &[]);
