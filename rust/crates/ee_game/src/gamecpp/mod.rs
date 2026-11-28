@@ -934,7 +934,6 @@ pub enum EeGameCpp {
     PhysTimerRunning,
     CpOnAttackPlayer,
     RegisterShutdownMutex,
-    IsInitialize,
     WindowHide,
     MessageShowError,
     NewUserInterface,

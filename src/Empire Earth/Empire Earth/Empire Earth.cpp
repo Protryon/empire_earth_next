@@ -436,7 +436,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the floating point, the engines
-    case O::IsInitialize: return ISInitialize(gInstance, gGameWindow, gResource, 100, 250);
     case O::GeInitialize: return GEInitialize(EEStartupDirectorySpec(), gInstance);
     case O::SeInitialize: return SEInitialize(EEStartupDirectorySpec(), gGameWindow);
     case O::RegisterShutdownMutex: return URegisterShutdown(EEReleaseInstanceMutex);

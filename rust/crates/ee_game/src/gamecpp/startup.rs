@@ -356,7 +356,17 @@ pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
     if initialized {
         ee_gamecpp_startup_graphics();
         ee_gamecpp_startup_thread_fp();
-        let r = h(O::IsInitialize, 0, &[]);
+        // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
+        let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
+        // SAFETY: the game window (or NULL); a plain read of gResource
+        let r = i64::from(unsafe {
+            ee_base::input::system::initialize_globals(
+                window as *mut c_void,
+                !super::globals::gResource.is_null(),
+                100,
+                250,
+            )
+        });
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds() {

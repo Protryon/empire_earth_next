@@ -844,7 +844,6 @@ enum class EeGameCpp : uint32_t {
   PhysTimerRunning,
   CpOnAttackPlayer,
   RegisterShutdownMutex,
-  IsInitialize,
   WindowHide,
   MessageShowError,
   NewUserInterface,

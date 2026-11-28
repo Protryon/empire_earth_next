@@ -141,6 +141,41 @@ pub unsafe extern "C" fn ee_input_initialize_strings(
     ee_input_initialize(window, list, double_press_delay, keyboard, mouse)
 }
 
+/// The C++ globals themselves (lle/Input System.h's `gISKeyboard`, `gISMouse`; Input System.cpp's until LLE/UI round
+/// 5), defined here under their C++ names.
+/// cbindgen:ignore
+#[allow(non_upper_case_globals)]
+pub mod cpp_globals {
+    use super::{EeInputKeyboard, EeInputMouse};
+    /// `gISKeyboard`.
+    #[cfg_attr(windows, export_name = "?gISKeyboard@@3PEAVISKeyboard@@EA")]
+    #[cfg_attr(not(windows), no_mangle)]
+    pub static mut gISKeyboard: *const EeInputKeyboard = core::ptr::null();
+    /// `gISMouse`.
+    #[cfg_attr(windows, export_name = "?gISMouse@@3PEAVISMouse@@EA")]
+    #[cfg_attr(not(windows), no_mangle)]
+    pub static mut gISMouse: *const EeInputMouse = core::ptr::null();
+}
+
+/// `ISInitialize(instance, window, resources, first_id, delay)`: [`ee_input_initialize_strings`] into the C++
+/// globals.
+///
+/// # Safety
+/// As [`ee_input_initialize`].
+pub unsafe fn initialize_globals(window: *mut c_void, has_names: bool, first_id: c_ulong, delay: c_ulong) -> c_long {
+    // SAFETY: the caller's contract; the globals live for the process
+    unsafe {
+        ee_input_initialize_strings(
+            window,
+            has_names,
+            first_id,
+            delay,
+            &raw mut cpp_globals::gISKeyboard,
+            &raw mut cpp_globals::gISMouse,
+        )
+    }
+}
+
 /// `ISShutdown` (a shutdown-list function): the mouse and the keyboard suspended and destroyed, their globals
 /// cleared, then the devices.
 ///
