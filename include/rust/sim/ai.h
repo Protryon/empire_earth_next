@@ -181,12 +181,10 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
 /// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
 constexpr static const int32_t EE_AI_NEXT_HOST_NEAREST_AREA = 75;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`; the computer player's `Update(a)`
+/// `EEGameLogTick(a)`; `gCPTraceHashOn`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_TICK = 66;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_HASH_ON = 67;
-
-constexpr static const int32_t EE_AI_NEXT_HOST_CP_UPDATE = 68;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 constexpr static const long THREAT_RANGE = 9;

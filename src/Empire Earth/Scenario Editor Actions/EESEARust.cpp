@@ -270,7 +270,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_UNIT_RESOURCE: return static_cast<EEUnit*>(p)->GetUnitClass()->GetCategory() == kUnitCategoryResource;
     case EE_SCREENS_SEAX_UNIT_EMPTY: static_cast<EEUnit*>(p)->SetResourceAmount(0); return 0;
     case EE_SCREENS_SEAX_UNIT_KILL: static_cast<EEUnit*>(p)->Kill(false, false, false); return 0;
-    case EE_SCREENS_SEAX_UNIT_PLAYER_KILL: static_cast<EEUnit*>(p)->GetPlayer()->KillUnit(static_cast<EEUnit*>(p), false); return 0;
+    case EE_SCREENS_SEAX_UNIT_PLAYER_KILL: ee_rts_player_kill_unit(static_cast<EEUnit*>(p)->GetPlayer(), static_cast<RTSUnit*>(static_cast<EEUnit*>(p)), false); return 0;
     case EE_SCREENS_SEAX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p)->Dereference(); return 0;
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
@@ -323,7 +323,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_POINT_X: f[0] = sSeaxPoint.mX; return 0;
     case EE_SCREENS_SEAX_POINT_Y: f[0] = sSeaxPoint.mY; return 0;
     case EE_SCREENS_SEAX_POINT_Z: f[0] = sSeaxPoint.mZ; return 0;
-    case EE_SCREENS_SEAX_PLAYER_PENDING_COUNT: return (intptr_t)static_cast<EEPlayer*>(p)->GetNumPendingUnits();
+    case EE_SCREENS_SEAX_PLAYER_PENDING_COUNT: return (intptr_t)(unsigned long)ee_units_lists_len(static_cast<EEPlayer*>(p)->mLists, EE_UNITS_LISTS_PENDING);
     case EE_SCREENS_SEAX_PENDING: return (intptr_t)static_cast<EEUnit*>(static_cast<RTSUnit*>(ee_rts_player_pending_unit(static_cast<EEPlayer*>(p), i[0])));
     case EE_SCREENS_SEAX_UNIT_LOAD_MEDIA: static_cast<EEUnit*>(p)->LoadMedia(static_cast<EEUnit*>(p)->IsFoundation()); return 0;
     case EE_SCREENS_SEAX_ADD_UNIT_ENTRY: gWorld.AddUnitEntry(static_cast<RTSUnit*>(ee_rts_player_pending_unit(static_cast<EEPlayer*>(p), i[0])), NULL); return 0;
@@ -433,7 +433,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         ee_units_atc_remove_airport(static_cast<EEComplexUnit*>(p)->mPlayer->mAirTraffic[static_cast<EEComplexUnit*>(p)->mUnitClass->mAirTrafficType - 1], static_cast<EEComplexUnit*>(p));
         return 0;
     case EE_SCREENS_SEAX_COMPLEX_KILL: static_cast<EEComplexUnit*>(p)->Kill(false, false, false); return 0;
-    case EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX: static_cast<EEPlayer*>(p)->KillUnit(static_cast<EEComplexUnit*>(q), false); return 0;
+    case EE_SCREENS_SEAX_PLAYER_KILL_COMPLEX: ee_rts_player_kill_unit(static_cast<EEPlayer*>(p), static_cast<RTSUnit*>(static_cast<EEComplexUnit*>(q)), false); return 0;
     case EE_SCREENS_SEAX_COMPLEX_UNLOAD:
         static_cast<EEComplexUnit*>(p)->UnloadCargoAt((unsigned long)(intptr_t)q, GETransformation(static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation()));
         return 0;

@@ -126,7 +126,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_TEAM_WONDERS: return ee_gamecpp_wonder_enough((size_t)v[0]) ? 1 : 0;
     case EE_CP_PLAYER_NUM_PLAYERS: return (int64_t)gWorld.mNumPlayers;
     case EE_CP_PLAYER_HUMAN: return gWorld.mPlayers[(size_t)v[0]] == NULL ? -1 : gWorld.mPlayers[(size_t)v[0]]->IsHuman() ? 1 : 0;
-    case EE_CP_PLAYER_POPULATION: return gWorld.mPlayers[(size_t)v[0]]->GetTotalPopulation(true, true);
+    case EE_CP_PLAYER_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(gWorld.mPlayers[(size_t)v[0]]), EE_UNITS_ECON_TOTAL_POPULATION, NULL, true, true, 0, 0, 0, 0.0f, NULL);
     case EE_CP_PLAYER_HANDLE: return (int64_t)(uintptr_t)gWorld.GetPlayer((unsigned long)v[0]);
     case EE_CP_PLAYER_UNIT_CONTINENT_AT: return (int64_t)(uintptr_t)gContinentManager.GetContinentAt(theUnit);
     case EE_CP_PLAYER_IS_EPOCH: return EEIsEpochID((long)v[0]) ? 1 : 0;
@@ -151,7 +151,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_TRACE_ON: return gCPTraceOn ? 1 : 0;
     case EE_CP_PLAYER_IS_ALLY: return thePlayer->IsAlly(reinterpret_cast<EEPlayer*>((uintptr_t)inA)) ? 1 : 0;
-    case EE_CP_PLAYER_EPOCH_MEDIA: v[1] != 0 ? static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->LoadMediaOfKind(7) : static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->UnloadMediaOfKind(7);
+    case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
         return 0;
     case EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED: thePlayer->EEPlayer::EpochMediaLoaded((long)v[0]);
         return 0;
@@ -173,7 +173,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_BASE_REPAIR: return thePlayer->EEPlayer::RepairPointers((unsigned long)v[0], (unsigned long)v[1]);
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theComplex, (long)v[0]) ? 1 : 0;
-    case EE_CP_PLAYER_ADD_STRANDED: thePlayer->AddStrandedUnit(theUnit);
+    case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
     case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
         return 0;
@@ -245,7 +245,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_SET_EMPTY: return gUnitSetManager.GetSet((long)v[0])->IsEmpty() ? 1 : 0;
     case EE_CP_PLAYER_SET_HAS: return gUnitSetManager.GetSet((long)v[0])->Contains((long)v[1]) ? 1 : 0;
     case EE_CP_PLAYER_NODE_OBSOLETE: return ee_gamecpp_tech_obj_obsolete(thePlayer->GetTechTree()->Get((long)v[0])) ? 1 : 0;
-    case EE_CP_PLAYER_TOTAL_POPULATION: return thePlayer->GetTotalPopulation(v[0] != 0, v[1] != 0);
+    case EE_CP_PLAYER_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, v[0] != 0, v[1] != 0, 0, 0, 0, 0.0f, NULL);
     case EE_CP_PLAYER_GAME_TIME: return (int64_t)gPhysics->mGameTime;
     }
     return 0;

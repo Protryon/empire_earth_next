@@ -22,8 +22,8 @@ class EEComputerPlayer : public EEPlayer, public EeCpFields, public EeCpObjects 
 public:
     static const UString sData;             // 0x4e5c70 "EEComputerPlayer-Data" (chain 0x2ce2e; guard 0x4e5c68 bit 1) (provisional name)
     static const UString sCPUOnlyFlag;      // 0x4e5c58 "EEComputerPlayer-CPU Only Flag" (chain 0x2ce71; bit 2) (provisional name)
-    // 0x2d03d (EEPPlayerHelper's CreatePlayer)
-    EEComputerPlayer() : EeCpObjects{NULL, 1, {}, NULL, NULL} { this->Init(); }
+    // 0x2d03d (EEPPlayerHelper's CreatePlayer); both ctors: 0x2f1c8, the tuning members from the AI globals, the managers
+    EEComputerPlayer() : EeCpObjects{NULL, 1, {}, NULL, NULL} { ee_cp_pl_init((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)); }
     // +0x00 (??_G 0x2d021, dtor 0x2d0bb)
     virtual ~EEComputerPlayer() { ee_cp_pl_destroy(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this))); }
     // +0x18 0x2fd50 (no /Og)
@@ -34,9 +34,7 @@ public:
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_cp_pl_save(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inMajorVersion, inMinorVersion, (uint64_t)(uintptr_t)&outFile); }
     // the computer player's overrides (NoticeTargetPlayer, Virtual60, GetExtraPopulation and WonderStarted are EEPlayer's; GetHeroCount, ScaleCost, GetPopulationLimit and CanAfford EEPlayer's dispatch on mComputerPlayer) (ret N from the bodies) and members (provisional names)
     // (EeCpObjects: no placement, the next engine, kEECPEngineNext, no engine states until made)
-    EEComputerPlayer(const UWideString& inName, unsigned long inPlayerID) : EEPlayer(inName, inPlayerID), EeCpObjects{NULL, 1, {}, NULL, NULL} { this->Init(); }
-    // 0x2f1c8 (both ctors: the tuning members from the AI globals, the managers)
-    void Init() { ee_cp_pl_init(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this))); }
+    EEComputerPlayer(const UWideString& inName, unsigned long inPlayerID) : EEPlayer(inName, inPlayerID), EeCpObjects{NULL, 1, {}, NULL, NULL} { ee_cp_pl_init((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)); }
     // +0x48 0x2d1a5
     virtual void AddResource(long inIndex, long inAmount) { ee_cp_pl_add_resource(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inIndex, inAmount); }
     virtual void DetachUnitFromAI(EEComplexUnit* inUnit);  // +0x4c 0x2db35
@@ -56,8 +54,6 @@ public:
     virtual void PayImprovement(EEUnitClass* inClass, long inImprovement) { ee_cp_pl_pay_improvement(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), (uint64_t)(uintptr_t)inClass, inImprovement); }
     // +0x90 0x3cec9
     virtual void RefreshTownGroups() {  }
-    // 0x3d4cd (Update) (provisional name)
-    void SetNextAttackTime(unsigned long inTime) { ee_cp_pl_set_next_attack_time(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inTime); }
     // +0xa4 0x3d45d
     virtual void EpochReached(long inEpoch) { ee_cp_pl_epoch_reached(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inEpoch); }
     virtual void UnitStranded(EEComplexUnit* inUnit);  // +0xac 0x3ed48
@@ -71,14 +67,8 @@ public:
     // +0xcc 0x3f142
     virtual void EpochMediaUnloaded(long inEpoch) { ee_cp_pl_epoch_media(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inEpoch, false); }
     virtual bool AvoidsEnemies(EEComplexUnit* inUnit);  // +0xd0 0x3f73e (a citizen, or a transport holding only citizens)
-    // 0x3ec42 (sets mActive, telling the unit manager) (provisional name)
-    void SetActive(bool inActive) { ee_cp_pl_set_active(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inActive); }
-    // 0x3ec89 (mCitizenPercentage, mIsCitizenPercentageSet) (provisional name)
-    void SetCitizenPercentage(float inValue) { ee_cp_pl_set_citizen_percentage(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inValue); }
     // +0xdc 0x3ce56 (the computer player's own slot; EEUserInterface 0x276b97)
     virtual void RefreshResourceCenters() { ee_cp_pl_refresh_resource_centers(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this))); }
-    // 0x3f175 (gArtificialIntelligence's round robin; provisional name)
-    void Update(unsigned long inTime) { ee_cp_pl_update(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this)), inTime); }
     // inline float getters: the AI compares load them onto the x87 stack (fld [mAidThreatThreshold]; fld st(1); fcompp) instead of
     // comparing against a memory operand (EECPMilitaryAidPackage 0x485892..0x485a2d) (provisional names)
     void SetCanAttack(bool inValue) { this->mCanAttack = inValue; }  // inline (EESMEffect::SetAIToggle 0x5c26da: 7 free sites set the budget)
@@ -91,8 +81,6 @@ public:
     void SetFavoriteLandType(unsigned long inValue) { this->mFavoriteLandType = inValue; }  // inline (EESMEffect 0x5c2507)
     void SetFavoriteSeaType(unsigned long inValue) { this->mFavoriteSeaType = inValue; }
     void SetFavoriteAirType(unsigned long inValue) { this->mFavoriteAirType = inValue; }
-    // 0x2ec52 (gWorld.mGameOptions.mResources == 4 and a byte clear) (provisional name)
-    bool IsDeathmatch() { return ee_cp_pl_is_deathmatch(((uint64_t)(uintptr_t)static_cast<EEPlayer*>(this))); }
     // 0x2e851 (ret 8): deletes inScorer.mCount own units by its scores (EECPDefenseCommander) (provisional name)
 
     // +0xb80 (0x68849 = its size(), 0x2ef5e = operator[]: EECPCivilizationManager 0x6fb5e/0x711ac)
@@ -107,9 +95,6 @@ public:
     // port: the engine (EeCpObjects::mEngine, ee/EECPEngine.h), the next engine's state (mNextState, ee/EECPNext.h)
     // and the per-unit Lua interface's state (mUnitsState, ee_ai units_state.rs) are EeCpObjects' too
 };
-
-// the epoch advance one of the player's buildings researches or has queued (kTechNone: none)
-inline long EECPPendingEpoch(EEComputerPlayer* inPlayer) { return ee_cp_pl_pending_epoch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(inPlayer)); }
 
 // port: true while EEWorld::CreatePlayers repairs a loaded game's players (EEComputerPlayer::RestoreManagers)
 extern bool gDeferComputerPlayerRestore;

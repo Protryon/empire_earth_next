@@ -280,8 +280,8 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PlCivAddUpgrades: PL->mCivilization.AddUpgrades(*(std::vector<EECivUpgrade>*)a[0], (long)a[1], true);
         break;
-    case O::PlCanBuy: return PL->CanBuy((long)a[0], (long)a[1], (UWideString*)a[2]);
-    case O::PlQueueImprovement: PL->QueueImprovement((unsigned long)a[0], (unsigned long)a[1], 0, 0);
+    case O::PlCanBuy: return ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_CAN_BUY, NULL, (long)a[0], (long)a[1], 0, 0, 0, 0.0f, (UWideString*)a[2]) != 0;
+    case O::PlQueueImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_QUEUE_IMPROVEMENT, NULL, (int32_t)(unsigned long)a[0], (int32_t)(unsigned long)a[1], false, false, 0, 0.0f, NULL);
         break;
     case O::PlAddResource: PL->AddResource((long)a[0], (long)a[1]);
         break;
@@ -295,8 +295,8 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PlIncrementEpic: PL->IncrementEpic();
         break;
-    case O::PlCountQueuedImprovements: return PL->CountQueuedImprovements((unsigned long)a[0], (long)a[1]);
-    case O::PlRemoveQueuedImprovement: PL->RemoveQueuedImprovement((long)a[0], (long)a[1], a[2] != 0);
+    case O::PlCountQueuedImprovements: return (long)ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)(unsigned long)a[0], (long)a[1], 0, 0, 0, 0.0f, NULL);
+    case O::PlRemoveQueuedImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_REMOVE_QUEUED, NULL, (long)a[0], (long)a[1], a[2] != 0, 0, 0, 0.0f, NULL);
         break;
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
         break;
