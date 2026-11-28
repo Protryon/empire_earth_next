@@ -565,9 +565,91 @@ pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d
 
 /// Component's calls out (compobj.rs `EeWonComp`) the game answers from its Rust parts: the parent container's
 /// non-virtual calls, the window's state and the manager's; None for the others (the C++ host's).
+/// The component call of a `Comp` host op that called a virtual of `b`, with its arguments from `c`.
+fn comp_virt(k: crate::compobj::EeWonComp, b: isize, c: isize) -> Option<isize> {
+    use crate::compobj::{EeWonComp as K, EeWonCompCall as C};
+    let (call, x, y) = match k {
+        K::VPositionChanged => (C::PositionChanged, 0, 0),
+        K::VSizeChanged => (C::SizeChanged, 0, 0),
+        K::VDesiredSize => (C::DesiredSize, c, c + 4),
+        K::VHandleEvent => (C::HandleEvent, c, 0),
+        K::VHandleBroadcast => (C::HandleBroadcast, c, 0),
+        K::VInvalidateRect => (C::InvalidateRect, c, 0),
+        K::VInvalidate => (C::Invalidate, 0, 0),
+        K::VMarkInvalid => (C::MarkInvalid, 0, 0),
+        K::VGotFocus => (C::GotFocus, 0, 0),
+        K::VLostFocus => (C::LostFocus, 0, 0),
+        K::VNotifyRootVisibility => (C::NotifyRootVisibility, c, 0),
+        K::VSetEnabled => (C::SetEnabled, c, 0),
+        K::VEnabledChanged => (C::EnabledChanged, c, 0),
+        K::VSetCursor => (C::SetCursor, c, 0),
+        K::VSetVisible => (C::SetVisible, c, 0),
+        K::VMouseChild => (C::MouseChild, 0, 0),
+        K::VMouseWheel => (C::MouseWheel, c, 0),
+        K::VPaint => (C::Paint, c, 0),
+        K::VAddedToParent => (C::AddedToParent, 0, 0),
+        K::PSetFocusChild => (C::SetFocusChild, c, 0),
+        K::PAddTimerChild => (C::AddTimerChild, c, 0),
+        K::PChildStateChanged => (C::ChildStateChanged, c, 0),
+        K::PChildInvalidated => (C::ChildInvalidated, c, 0),
+        _ => return None,
+    };
+    // SAFETY: the game's live component (the op's receiver); the call re-enters through Component's entry
+    Some(unsafe { crate::compobj::ee_won_comp_call(b as *mut c_void, crate::compobj::host(), call, x, y, 0) })
+}
+
+/// The component call of a container's virtual (`EeWonCtVirt`), None for the ones that are not.
+pub(crate) fn ct_virt_call(v: isize) -> Option<crate::compobj::EeWonCompCall> {
+    use crate::compobj::EeWonCompCall as C;
+    use crate::guihost::EeWonCtVirt as V;
+    const MAP: [(V, C); 34] = [
+        (V::NeedsPaint, C::NeedsPaint),
+        (V::PrePaint, C::PrePaint),
+        (V::Paint, C::Paint),
+        (V::EnableControlsById, C::EnableControlsById),
+        (V::NotifyRootVisibility, C::NotifyRootVisibility),
+        (V::HitTest, C::HitTest),
+        (V::MouseEnter, C::MouseEnter),
+        (V::MouseExit, C::MouseExit),
+        (V::MouseMove, C::MouseMove),
+        (V::MouseDrag, C::MouseDrag),
+        (V::MouseWheel, C::MouseWheel),
+        (V::MouseHover, C::MouseHover),
+        (V::HandleBroadcastEvent, C::HandleBroadcast),
+        (V::AddedToParent, C::AddedToParent),
+        (V::Invalidate, C::Invalidate),
+        (V::MarkInvalid, C::MarkInvalid),
+        (V::ClearGrabBG, C::ClearGrabBG),
+        (V::TabFocus, C::TabFocus),
+        (V::KeyDown, C::KeyDown),
+        (V::KeyChar, C::KeyChar),
+        (V::KeyUp, C::KeyUp),
+        (V::CanClose, C::CanClose),
+        (V::GotFocus, C::GotFocus),
+        (V::LostFocus, C::LostFocus),
+        (V::TimerEvent, C::TimerEvent),
+        (V::RequestTimer, C::RequestTimer),
+        (V::RequestFocus, C::RequestFocus),
+        (V::SizeChanged, C::SizeChanged),
+        (V::SetFocusChild, C::SetFocusChild),
+        (V::AddTimerChild, C::AddTimerChild),
+        (V::ChildInvalidated, C::ChildInvalidated),
+        (V::SetCursor, C::SetCursor),
+        (V::FindChildAt, C::FindChildAt),
+        (V::RemoveChild, C::RemoveChild),
+    ];
+    MAP.iter().find(|m| m.0 as isize == v).map(|m| m.1)
+}
+
 pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonComp as K;
     use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
+    // a component's virtual: its dispatch (R6 WON GUI round 45, the component handle)
+    if crate::compobj::is_real_game() {
+        if let Some(r) = comp_virt(k, b, c) {
+            return Some(r);
+        }
+    }
     match k {
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
@@ -694,6 +776,37 @@ fn deliver_made_event(comp: isize, op: Op, a: isize, b: isize) -> isize {
 /// in the game by Component's and the container's own calls (R6 WON GUI round 37); `comp` is the asking object's
 /// component; the Graphics' plain draws and scheme are gfxrun.rs's (round 38). None in a driver's world and for the
 /// others (virtuals, references).
+/// `common_op` with the ops' fourth argument: the virtuals a container calls on a child, itself, its parent (R6 WON
+/// GUI round 45: the component's dispatch, no C++ host case) before the others.
+pub(crate) fn common_op4(comp: isize, op: Op, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::guihost::EeWonCtVirt as V;
+    if crate::compobj::is_real_game() {
+        // SAFETY: the game's live components (the ops' contracts); each call re-enters through Component's entry
+        let kc = |x: isize, k: K, p: isize, q: isize, r: isize| unsafe {
+            crate::compobj::ee_won_comp_call(x as *mut c_void, crate::compobj::host(), k, p, q, r)
+        };
+        match op {
+            // (RequestTimer's flag a bool)
+            Op::CtChild if b == V::RequestTimer as isize => return Some(z(kc(a, K::RequestTimer, on(c), 0, 0))),
+            Op::CtChild => return Some(kc(a, ct_virt_call(b)?, c, d, 0)),
+            Op::CtChildMouseDown => return Some(z(kc(a, K::MouseDown, b, c, d))),
+            Op::CtChildMouseUp => return Some(z(kc(a, K::MouseUp, b, c, d))),
+            Op::CtVirt => return Some(kc(comp, ct_virt_call(a)?, b, c, 0)),
+            Op::CtParentCall => {
+                let p = crate::compmem::get(comp).parent;
+                if a == V::SetCursor as isize {
+                    return Some(z(kc(p, K::SetCursor, b, 0, 0)));
+                }
+                return Some(kc(p, ct_virt_call(a)?, comp, 0, 0));
+            }
+            Op::CtDetach => return Some(z(kc(crate::compmem::get(a).parent, K::RemoveChild, a, 0, 0))),
+            _ => {}
+        }
+    }
+    common_op(comp, op, a, b, c)
+}
+
 pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
     use crate::guihost::EeWonCtVirt as V;

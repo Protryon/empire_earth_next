@@ -45,17 +45,17 @@ class TextArea : public ScrollArea, public EeWonTextAreaRec {
 public:
     TextArea(); // at 0x007117c0 in the original
     virtual ~TextArea();
-    virtual void Virtual08() { this->Call(EeWonTextCall::SizeChanged); } // SizeChanged
-    virtual void MouseEnter(int x,int y) { this->Call(EeWonTextCall::MouseEnter,x,y); }
-    virtual void MouseExit() { this->Call(EeWonTextCall::MouseExit); }
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonTextCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->Call(EeWonTextCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x,int y) { this->Call(EeWonTextCall::MouseMove,x,y); }
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonTextCall::MouseDrag,x,y); }
-    virtual bool TimerEvent(int) { return this->Call(EeWonTextCall::TimerEvent)!=0; }
-    virtual bool KeyChar(int k) { return this->Call(EeWonTextCall::KeyChar,k)!=0; }
-    virtual bool KeyDown(int k) { return this->Call(EeWonTextCall::KeyDown,k)!=0; }
-    virtual void NotifyRootVisibility(bool v) { this->Call(EeWonTextCall::NotifyRootVisibility,v); }
+    void Virtual08() { this->Call(EeWonTextCall::SizeChanged); } // SizeChanged
+    void MouseEnter(int x,int y) { this->Call(EeWonTextCall::MouseEnter,x,y); }
+    void MouseExit() { this->Call(EeWonTextCall::MouseExit); }
+    void MouseDown(int x,int y,int b) { this->Call(EeWonTextCall::MouseDown,x,y,b); }
+    void MouseUp(int x,int y,int b) { this->Call(EeWonTextCall::MouseUp,x,y,b); }
+    void MouseMove(int x,int y) { this->Call(EeWonTextCall::MouseMove,x,y); }
+    void MouseDrag(int x,int y) { this->Call(EeWonTextCall::MouseDrag,x,y); }
+    bool TimerEvent(int) { return this->Call(EeWonTextCall::TimerEvent)!=0; }
+    bool KeyChar(int k) { return this->Call(EeWonTextCall::KeyChar,k)!=0; }
+    bool KeyDown(int k) { return this->Call(EeWonTextCall::KeyDown,k)!=0; }
+    void NotifyRootVisibility(bool v) { this->Call(EeWonTextCall::NotifyRootVisibility,v); }
     virtual void AdjustPosition(bool b) { this->Call(EeWonTextCall::AdjustPosition,b); }
     virtual void ScrollPaint(Graphics& g) { this->Call(EeWonTextCall::ScrollPaint,(intptr_t)&g); }
     void CheckSel(int x,int y,bool newStart) { this->Call(EeWonTextCall::CheckSel,x,y,newStart); }
@@ -78,6 +78,7 @@ public:
     EeWonText* mRust;
 private:
     intptr_t Call(EeWonTextCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_text_call(this->mRust,c,a,b,cc); }
+    EE_WON_COMP_HOOKS(TextArea, EE_WCH_MouseEnter EE_WCH_MouseExit EE_WCH_MouseDown EE_WCH_MouseUp EE_WCH_MouseMove EE_WCH_MouseDrag EE_WCH_TimerEvent EE_WCH_KeyChar EE_WCH_KeyDown EE_WCH_NotifyRootVisibility EE_WCH_Virtual08)
 };
 }
 #endif

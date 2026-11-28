@@ -41,160 +41,6 @@ constexpr static const size_t EE_WON_COMP_EVENT_AT = 64;
 /// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
 constexpr static const uint32_t EE_WON_RC_COMP_EVENT = 5;
 
-/// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
-enum class EeWonCompCall : uint32_t {
-  /// `Virtual08()` (the size changed).
-  SizeChanged = 1,
-  /// `GetDesiredSize(*(int*)a, *(int*)b)`: 20 x 20.
-  DesiredSize,
-  /// `NeedsPaint()` (0 or 1).
-  NeedsPaint,
-  /// `PrePaint(*(Graphics*)a)`.
-  PrePaint,
-  /// `Paint(*(Graphics*)a)`.
-  Paint,
-  /// `HitTest(a, b)` (0 or 1).
-  HitTest,
-  /// `MouseEnter(a, b)`.
-  MouseEnter,
-  /// `MouseExit()`.
-  MouseExit,
-  /// `MouseHover((unsigned long)a)`.
-  MouseHover,
-  /// `GotFocus()`.
-  GotFocus,
-  /// `LostFocus()`.
-  LostFocus,
-  /// `InvalidateRect(*(WONRectangle*)a)`.
-  InvalidateRect,
-  /// `Invalidate()`.
-  Invalidate,
-  /// `MarkInvalid()`.
-  MarkInvalid,
-  /// `AddedToParent()`.
-  AddedToParent,
-  /// `ClearGrabBG()`.
-  ClearGrabBG,
-  /// `SetCursor((Cursor*)a)`.
-  SetCursor,
-  /// `HandleComponentEvent((ComponentEvent*)a)`.
-  HandleEvent,
-  /// `HandleBroadcastEvent((ComponentEvent*)a)`.
-  HandleBroadcast,
-  /// `NotifyRootVisibility(a != 0)`.
-  NotifyRootVisibility,
-  /// `TabFocus(a != 0, b != 0)` (0 or 1).
-  TabFocus,
-  /// `EnableControlsById(*(const ControlIdSet*)a, b != 0)`.
-  EnableControlsById,
-  /// `SetEnabled(a != 0)`.
-  SetEnabled,
-  /// `SetVisible(a != 0)`.
-  SetVisible,
-  /// `SetColorScheme((ColorScheme*)a)`.
-  SetColorScheme,
-  /// `GetOwnColorScheme()`.
-  OwnColorScheme,
-  /// `GetColorScheme()`.
-  ColorScheme,
-  /// `SetPos(a, b)`.
-  SetPos,
-  /// `SetSize(a, b)`.
-  SetSize,
-  /// `SetSizeAtLeast(a, b)`.
-  SetSizeAtLeast,
-  /// `SetPosSize(a, b, p[0], p[1])` with `p` the two ints at `c`.
-  SetPosSize,
-  /// `FireBroadcastEvent((ComponentEvent*)a, b != 0)`.
-  FireBroadcast,
-  /// `BroadcastEventDown((ComponentEvent*)a)`.
-  BroadcastDown,
-  /// `DeliverEvent((ComponentEvent*)a, b != 0)`.
-  Deliver,
-  /// `AddListener((ComponentListener*)a)`.
-  AddListener,
-  /// `SetDesiredSize(a, b)`.
-  SetDesiredSize,
-  /// `FireEvent(a, b != 0)`.
-  FireEvent,
-  /// `IsRootVisible()` (0 or 1).
-  IsRootVisible,
-  /// `LocalToRoot(*(int*)a, *(int*)b)`.
-  LocalToRoot,
-  /// `BubbleEvent((ComponentEvent*)a)`.
-  Bubble,
-  /// `GetNextSibling(a != 0, b != 0)`.
-  NextSibling,
-  /// `WantFocus()` (0 or 1).
-  WantFocus,
-  /// `RootToChild(*(int*)a, *(int*)b)`.
-  RootToChild,
-  /// `GetMousePos(*(int*)a, *(int*)b)`.
-  MousePos,
-  /// `GetKeyMod()`.
-  KeyMod,
-  /// `CheckDoubleClick(a)` (0 or 1).
-  DoubleClick,
-  /// `Contains(a, b)` (0 or 1).
-  Contains,
-  /// `Intersects((Component*)a)` (0 or 1).
-  Intersects,
-  /// `GetDefaultCursor()`.
-  DefaultCursor,
-  /// `GetGrabBG()`.
-  GrabBG,
-  /// `CheckGrabBG()` (0 or 1).
-  CheckGrabBG,
-  /// `EnsureOnTopOf((Component*)a)`.
-  EnsureOnTopOf,
-  /// `SetDefaultCursor((Cursor*)a)`.
-  SetDefaultCursor,
-  /// `SetDesiredHeight(a)`.
-  SetDesiredHeight,
-  /// `SetDesiredWidth(a)`.
-  SetDesiredWidth,
-  /// `SetTranslucentColor(a, b)`.
-  SetTranslucentColor,
-  /// `SetComponentFlags(a, b != 0)`.
-  SetFlags,
-  /// `SubscribeToBroadcast(a != 0)`.
-  Subscribe,
-  /// `RequestTimer(a != 0)`.
-  RequestTimer,
-  /// `RequestFocus()`.
-  RequestFocus,
-  /// `GetRoot()`: the root container's window, else `Window::GetDefaultWindow()`.
-  Root,
-  /// `GetRootContainer()`.
-  RootContainer,
-  /// `GetRootWindow()`: the root container's window, else NULL.
-  RootWindow,
-  /// `GetFontMod((Font*)a, b, c)`.
-  FontMod,
-  /// `MouseDown(a, b, c)`.
-  MouseDown,
-  /// `MouseUp(a, b, c)`.
-  MouseUp,
-  /// `MouseMove(a, b)`.
-  MouseMove,
-  /// `MouseDrag(a, b)`.
-  MouseDrag,
-  /// `MouseWheel(a)` (0).
-  MouseWheel,
-  /// `TimerEvent(a)` (1).
-  TimerEvent,
-  /// `KeyChar(a)` (0).
-  KeyChar,
-  /// `KeyDown(a)` (0).
-  KeyDown,
-  /// `KeyUp(a)` (0).
-  KeyUp,
-  /// `CanClose()` (1).
-  CanClose,
-  /// `GetMouseChild()` (NULL).
-  MouseChild,
-};
-
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
 enum class EeWonComp : uint32_t {
   /// `AllocateExtraStuff()`.
@@ -379,6 +225,17 @@ void ee_won_comp_host_world(EeWonGuiHostFn host);
 /// documents them.
 ptrdiff_t ee_won_comp_call(void *me,
                            EeWonGuiHostFn host,
+                           EeWonCompCall call,
+                           ptrdiff_t a,
+                           ptrdiff_t b,
+                           ptrdiff_t c);
+
+/// A base call on `me` (C++ `Component::BaseCall`: the original's qualified `Component::X()` / `Container::X()`
+/// from an override): the layers below the one running on `me`, then the root, container and component levels.
+///
+/// # Safety
+/// As `ee_won_comp_call`.
+ptrdiff_t ee_won_comp_base(void *me,
                            EeWonCompCall call,
                            ptrdiff_t a,
                            ptrdiff_t b,

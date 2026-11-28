@@ -76,10 +76,10 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::PartSetPos: RootPart(s, a)->SetPos((int)b, (int)c); return 0;
     case RO::PartSetSize: RootPart(s, a)->SetSize((int)b, (int)c); return 0;
     case RO::FrameThickness: return s->mLowerBannerFrame->mThickness;
-    case RO::BaseSizeChanged: s->Container::Virtual08(); return 0;
+    case RO::BaseSizeChanged: s->BaseCall(EeWonCompCall::SizeChanged); return 0;
     case RO::Height: return s->Height();
     case RO::Relayout: s->Relayout(); return 0;
-    case RO::BaseEvent: s->Component::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(a)); return 0;
+    case RO::BaseEvent: s->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
     case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
     case RO::MyGame: return (intptr_t)GetMyLobbyGame();
     case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;

@@ -401,8 +401,17 @@ impl EeWonScrollPane {
 pub extern "C" fn ee_won_pane_new(component: *mut c_void, host: EeWonGuiHostFn) -> *mut EeWonScrollPane {
     let made = Box::into_raw(Box::new(EeWonScrollPane::new(component, host)));
     crate::registry::register(component, crate::registry::EeWonGuiKind::Pane, made as *const std::ffi::c_void);
+    crate::compkind::push_game(component, Some(pane_layer), made as *const c_void);
     made
 }
+
+// ScrollArea's overrides of Component's and Container's calls (R6 WON GUI round 45: its C++ forwards went)
+crate::compkind::comp_layer!(pane_layer, EeWonScrollPane, ee_won_pane_call, {
+    SizeChanged => EeWonPaneCall::SizeChanged,
+    DesiredSize => EeWonPaneCall::DesiredSize,
+    MouseWheel => EeWonPaneCall::MouseWheel,
+    Paint => EeWonPaneCall::Paint,
+});
 
 /// # Safety
 /// `pane` came from `ee_won_pane_new` (or is NULL) and is not used again.
@@ -410,6 +419,7 @@ pub extern "C" fn ee_won_pane_new(component: *mut c_void, host: EeWonGuiHostFn) 
 pub unsafe extern "C" fn ee_won_pane_free(pane: *mut EeWonScrollPane) {
     if !pane.is_null() {
         crate::registry::unregister(pane as *const std::ffi::c_void);
+        crate::compkind::pop_any(pane as isize);
         // SAFETY: the contract
         drop(unsafe { Box::from_raw(pane) });
     }

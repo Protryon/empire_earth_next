@@ -316,7 +316,7 @@ static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a,
     case Op::Height: return aComp->Height();
     case Op::Invalidate: aComp->Invalidate(); return 0;
     case Op::RequestTimer: aComp->RequestTimer(x != 0); return 0;
-    case Op::BasePaint: aComp->Component::Paint(g); return 0;
+    case Op::BasePaint: aComp->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); return 0;
     case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
     case Op::SetColor: g.SetColor((DWORD)(uint32_t)x); return 0;
     case Op::SysHilight: g.SetSysColor(StandardColor_3DHilight); return 0;

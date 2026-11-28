@@ -199,7 +199,7 @@ impl EeWonComboBox {
         {
             return r;
         }
-        if let Some(r) = crate::gamewin::common_op(self.comp as isize, op, a, b, c) {
+        if let Some(r) = crate::gamewin::common_op4(self.comp as isize, op, a, b, c, d) {
             return r;
         }
         if let Some(r) = self.game_list_op(op, a, b) {

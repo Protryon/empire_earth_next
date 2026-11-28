@@ -912,7 +912,7 @@ extern "C" intptr_t ee_won_guicpp_scroller_call(void* inComp, EeWonGuiOp op, int
     Scroller* t = (Scroller*)inComp;
     ScrollArea* area = static_cast<ScrollArea*>(Comp(a));
     switch (op) {
-    case Op::ComponentHandleEvent: t->Component::HandleComponentEvent((ComponentEvent*)a); return 0;
+    case Op::ComponentHandleEvent: t->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
     case Op::VirtSizeChanged: t->Virtual08(); return 0;
     case Op::VirtNotifyScrollChange: t->NotifyScrollChange(a != 0); return 0;
     case Op::AreaAdjustPosition: area->AdjustPosition(b != 0); return 0;
@@ -936,7 +936,7 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
 {
     ScrollArea* t = (ScrollArea*)inComp;
     switch (op) {
-    case Op::ContainerPaint: t->Container::Paint(*(Graphics*)a); return 0;
+    case Op::ContainerPaint: t->BaseCall(EeWonCompCall::Paint, a); return 0;
     case Op::VirtAdjustPosition: t->AdjustPosition(a != 0); return 0;
     case Op::VirtSizeChanged: t->Virtual08(); return 0;
     case Op::VirtScrollSizeChanged: t->ScrollSizeChanged(); return 0;
@@ -1116,7 +1116,7 @@ namespace WONAPI {
 // Draws the image stretched to the component, once at the origin, or tiled over the component clipped to it
 void ImageComponent::Paint(Graphics& g)
 {
-    Component::Paint(g);
+    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g);
     Image* anImage = this->mImage.get();
     WONDrawSlots aSlots;
     aSlots.mImages[0] = anImage;
@@ -1126,7 +1126,7 @@ void ImageComponent::Paint(Graphics& g)
 // Fills the component with the solid colour and draws the outline, each only when set
 void RectangleComponent::Paint(Graphics &g)
 {
-    Component::Paint(g);
+    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g);
     WONDrawRun(g,WONDrawOps([&](EeWonDrawOp* o, size_t n) {
         return ee_won_gui_draw_rectangle(this->mSolidColor,this->mOutlineColor,this->Width(),this->Height(),o,n); }),WONDrawSlots());
 }
@@ -1254,7 +1254,6 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     WONShell* s = (WONShell*)inShell;
     Component* t = s ? s->mComp : NULL; // (the skin's calls have no shell: skinobj.rs)
     switch (op) {
-    case SH::Base: return s->BaseCall((EeWonShellVirt)a, b, c, d);
     // (the MS buttons' wrapped texts are wrapobj.rs's in the game: R6 WON GUI round 40)
     case SH::SameSize: {
         SmartPtr<ChildLayoutInstructionBase> l = new ChildLayoutInstructionBase(EeWonLayoutKind::SameSize, NULL, NULL, 0, 0, 0, true, true);

@@ -1239,6 +1239,180 @@ enum class EeWonCfgArg : int32_t {
   CompCount = 10,
 };
 
+/// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
+enum class EeWonCompCall : uint32_t {
+  /// `Virtual08()` (the size changed).
+  SizeChanged = 1,
+  /// `GetDesiredSize(*(int*)a, *(int*)b)`: 20 x 20.
+  DesiredSize,
+  /// `NeedsPaint()` (0 or 1).
+  NeedsPaint,
+  /// `PrePaint(*(Graphics*)a)`.
+  PrePaint,
+  /// `Paint(*(Graphics*)a)`.
+  Paint,
+  /// `HitTest(a, b)` (0 or 1).
+  HitTest,
+  /// `MouseEnter(a, b)`.
+  MouseEnter,
+  /// `MouseExit()`.
+  MouseExit,
+  /// `MouseHover((unsigned long)a)`.
+  MouseHover,
+  /// `GotFocus()`.
+  GotFocus,
+  /// `LostFocus()`.
+  LostFocus,
+  /// `InvalidateRect(*(WONRectangle*)a)`.
+  InvalidateRect,
+  /// `Invalidate()`.
+  Invalidate,
+  /// `MarkInvalid()`.
+  MarkInvalid,
+  /// `AddedToParent()`.
+  AddedToParent,
+  /// `ClearGrabBG()`.
+  ClearGrabBG,
+  /// `SetCursor((Cursor*)a)`.
+  SetCursor,
+  /// `HandleComponentEvent((ComponentEvent*)a)`.
+  HandleEvent,
+  /// `HandleBroadcastEvent((ComponentEvent*)a)`.
+  HandleBroadcast,
+  /// `NotifyRootVisibility(a != 0)`.
+  NotifyRootVisibility,
+  /// `TabFocus(a != 0, b != 0)` (0 or 1).
+  TabFocus,
+  /// `EnableControlsById(*(const ControlIdSet*)a, b != 0)`.
+  EnableControlsById,
+  /// `SetEnabled(a != 0)`.
+  SetEnabled,
+  /// `SetVisible(a != 0)`.
+  SetVisible,
+  /// `SetColorScheme((ColorScheme*)a)`.
+  SetColorScheme,
+  /// `GetOwnColorScheme()`.
+  OwnColorScheme,
+  /// `GetColorScheme()`.
+  ColorScheme,
+  /// `SetPos(a, b)`.
+  SetPos,
+  /// `SetSize(a, b)`.
+  SetSize,
+  /// `SetSizeAtLeast(a, b)`.
+  SetSizeAtLeast,
+  /// `SetPosSize(a, b, p[0], p[1])` with `p` the two ints at `c`.
+  SetPosSize,
+  /// `FireBroadcastEvent((ComponentEvent*)a, b != 0)`.
+  FireBroadcast,
+  /// `BroadcastEventDown((ComponentEvent*)a)`.
+  BroadcastDown,
+  /// `DeliverEvent((ComponentEvent*)a, b != 0)`.
+  Deliver,
+  /// `AddListener((ComponentListener*)a)`.
+  AddListener,
+  /// `SetDesiredSize(a, b)`.
+  SetDesiredSize,
+  /// `FireEvent(a, b != 0)`.
+  FireEvent,
+  /// `IsRootVisible()` (0 or 1).
+  IsRootVisible,
+  /// `LocalToRoot(*(int*)a, *(int*)b)`.
+  LocalToRoot,
+  /// `BubbleEvent((ComponentEvent*)a)`.
+  Bubble,
+  /// `GetNextSibling(a != 0, b != 0)`.
+  NextSibling,
+  /// `WantFocus()` (0 or 1).
+  WantFocus,
+  /// `RootToChild(*(int*)a, *(int*)b)`.
+  RootToChild,
+  /// `GetMousePos(*(int*)a, *(int*)b)`.
+  MousePos,
+  /// `GetKeyMod()`.
+  KeyMod,
+  /// `CheckDoubleClick(a)` (0 or 1).
+  DoubleClick,
+  /// `Contains(a, b)` (0 or 1).
+  Contains,
+  /// `Intersects((Component*)a)` (0 or 1).
+  Intersects,
+  /// `GetDefaultCursor()`.
+  DefaultCursor,
+  /// `GetGrabBG()`.
+  GrabBG,
+  /// `CheckGrabBG()` (0 or 1).
+  CheckGrabBG,
+  /// `EnsureOnTopOf((Component*)a)`.
+  EnsureOnTopOf,
+  /// `SetDefaultCursor((Cursor*)a)`.
+  SetDefaultCursor,
+  /// `SetDesiredHeight(a)`.
+  SetDesiredHeight,
+  /// `SetDesiredWidth(a)`.
+  SetDesiredWidth,
+  /// `SetTranslucentColor(a, b)`.
+  SetTranslucentColor,
+  /// `SetComponentFlags(a, b != 0)`.
+  SetFlags,
+  /// `SubscribeToBroadcast(a != 0)`.
+  Subscribe,
+  /// `RequestTimer(a != 0)`.
+  RequestTimer,
+  /// `RequestFocus()`.
+  RequestFocus,
+  /// `GetRoot()`: the root container's window, else `Window::GetDefaultWindow()`.
+  Root,
+  /// `GetRootContainer()`.
+  RootContainer,
+  /// `GetRootWindow()`: the root container's window, else NULL.
+  RootWindow,
+  /// `GetFontMod((Font*)a, b, c)`.
+  FontMod,
+  /// `MouseDown(a, b, c)`.
+  MouseDown,
+  /// `MouseUp(a, b, c)`.
+  MouseUp,
+  /// `MouseMove(a, b)`.
+  MouseMove,
+  /// `MouseDrag(a, b)`.
+  MouseDrag,
+  /// `MouseWheel(a)` (0).
+  MouseWheel,
+  /// `TimerEvent(a)` (1).
+  TimerEvent,
+  /// `KeyChar(a)` (0).
+  KeyChar,
+  /// `KeyDown(a)` (0).
+  KeyDown,
+  /// `KeyUp(a)` (0).
+  KeyUp,
+  /// `CanClose()` (1).
+  CanClose,
+  /// `GetMouseChild()` (NULL).
+  MouseChild,
+  /// `PositionChanged()` (empty).
+  PositionChanged,
+  /// `InitComponent(*(ComponentInit*)a)` (empty).
+  InitComponent,
+  /// `EnabledChanged(a != 0)` (empty).
+  EnabledChanged,
+  /// Container's `FindChildAt(a, b)` (a plain component's NULL).
+  FindChildAt,
+  /// Container's `SetFocusChild((Component*)a)`.
+  SetFocusChild,
+  /// Container's `AddTimerChild((Component*)a)`.
+  AddTimerChild,
+  /// Container's `ChildStateChanged((Component*)a)`.
+  ChildStateChanged,
+  /// Container's `ChildInvalidated((Component*)a)` (0 or 1).
+  ChildInvalidated,
+  /// Container's `RemoveChild((Component*)a)`.
+  RemoveChild,
+  /// Container's `FindChildById(a)`.
+  FindChildById,
+};
+
 /// The manager's inward calls.
 enum class EeWonLayoutMgrCall : uint32_t {
   /// `ExecuteInstructions((Component*)a)` (the container).

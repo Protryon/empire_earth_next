@@ -194,6 +194,27 @@ pub enum EeWonCompCall {
     CanClose,
     /// `GetMouseChild()` (NULL).
     MouseChild,
+    // ---- R6 WON GUI round 45: the other virtuals (the component handle: every one is a call here)
+    /// `PositionChanged()` (empty).
+    PositionChanged,
+    /// `InitComponent(*(ComponentInit*)a)` (empty).
+    InitComponent,
+    /// `EnabledChanged(a != 0)` (empty).
+    EnabledChanged,
+    /// Container's `FindChildAt(a, b)` (a plain component's NULL).
+    FindChildAt,
+    /// Container's `SetFocusChild((Component*)a)`.
+    SetFocusChild,
+    /// Container's `AddTimerChild((Component*)a)`.
+    AddTimerChild,
+    /// Container's `ChildStateChanged((Component*)a)`.
+    ChildStateChanged,
+    /// Container's `ChildInvalidated((Component*)a)` (0 or 1).
+    ChildInvalidated,
+    /// Container's `RemoveChild((Component*)a)`.
+    RemoveChild,
+    /// Container's `FindChildById(a)`.
+    FindChildById,
 }
 
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
@@ -1373,6 +1394,9 @@ impl Comp {
             C::TimerEvent | C::CanClose => return 1,
             C::MouseDown | C::MouseUp | C::MouseMove | C::MouseDrag | C::MouseWheel => {}
             C::KeyChar | C::KeyDown | C::KeyUp | C::MouseChild => {}
+            C::PositionChanged | C::InitComponent | C::EnabledChanged => {}
+            C::FindChildAt | C::SetFocusChild | C::AddTimerChild | C::ChildStateChanged | C::ChildInvalidated => {}
+            C::RemoveChild | C::FindChildById => {}
         }
         0
     }
@@ -1392,6 +1416,33 @@ pub unsafe extern "C" fn ee_won_comp_call(
     b: isize,
     c: isize,
 ) -> isize {
+    // the object's layers first: its classes' overrides (compkind.rs, R6 WON GUI round 45)
+    if let Some(r) = crate::compkind::dispatch(me as isize, call, a, b, c) {
+        return r;
+    }
+    // SAFETY: the caller's contract
+    unsafe { levels(me, host, call, a, b, c) }
+}
+
+/// A base call on `me` (C++ `Component::BaseCall`: the original's qualified `Component::X()` / `Container::X()`
+/// from an override): the layers below the one running on `me`, then the root, container and component levels.
+///
+/// # Safety
+/// As `ee_won_comp_call`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+    if let Some(r) = crate::compkind::below(me as isize, call, a, b, c) {
+        return r;
+    }
+    // SAFETY: the caller's contract
+    unsafe { levels(me, host(), call, a, b, c) }
+}
+
+/// The levels under every layer: the root's, the container's, the component's.
+///
+/// # Safety
+/// As `ee_won_comp_call`.
+unsafe fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {
@@ -1472,6 +1523,13 @@ pub fn container_call(k: EeWonCompCall) -> Option<crate::ctobj::EeWonCtCall> {
         C::TabFocus => T::TabFocus,
         C::EnableControlsById => T::EnableControlsById,
         C::MouseChild => T::GetField,
+        C::FindChildAt => T::FindChildAt,
+        C::SetFocusChild => T::SetFocusChild,
+        C::AddTimerChild => T::AddTimerChild,
+        C::ChildStateChanged => T::ChildStateChanged,
+        C::ChildInvalidated => T::ChildInvalidated,
+        C::RemoveChild => T::RemoveChild,
+        C::FindChildById => T::FindChildById,
         _ => return None,
     })
 }

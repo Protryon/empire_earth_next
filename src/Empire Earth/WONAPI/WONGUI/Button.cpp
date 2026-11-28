@@ -169,7 +169,7 @@ static intptr_t CtlOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_t c, i
     case Op::ButtonSetFlags: static_cast<Button*>(Comp(a))->SetButtonFlags((int)b, c != 0); return 0;
     case Op::ButtonSetCheck: static_cast<Button*>(Comp(a))->SetCheck(b != 0, false); return 0;
     case Op::DlgClick: static_cast<Button*>(Comp(a))->Fn2F3440(); return 0;
-    case Op::ComponentHandleEvent: t->Component::HandleComponentEvent((ComponentEvent*)a); return 0;
+    case Op::ComponentHandleEvent: t->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
     default: return t != NULL ? ContainerHostCall(t, op, a, b, c, d) : 0;
     }
 }
@@ -466,75 +466,15 @@ static_assert(sizeof(SmartPtr<ListItem>) == sizeof(void*) && offsetof(ListAreaTo
 // ContainerInteraction.cpp, ContainerLifetime.cpp, ContainerOrdering.cpp, ContainerSetup.cpp, ContainerTimerCursor.cpp
 // and MouseAt are the Rust object; each op here is a run of their C++ statements with no decision between them.
 
-typedef EeWonCtVirt V;
 
-
-// a component's virtual (Component's own for the container, CtBase, and a child's Invalidate, RequestTimer and
-// RequestFocus are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-static intptr_t CtVirtCall(Component* c, V v, intptr_t a, intptr_t b)
-{
-    switch (v) {
-    case V::NeedsPaint: return c->NeedsPaint() ? 1 : 0;
-    case V::PrePaint: c->PrePaint(*(Graphics*)a); return 0;
-    case V::Paint: c->Paint(*(Graphics*)a); return 0;
-    case V::EnableControlsById: c->EnableControlsById(*(const ControlIdSet*)a, b != 0); return 0;
-    case V::NotifyRootVisibility: c->NotifyRootVisibility(a != 0); return 0;
-    case V::HitTest: return c->HitTest((int)a, (int)b) ? 1 : 0;
-    case V::MouseEnter: c->MouseEnter((int)a, (int)b); return 0;
-    case V::MouseExit: c->MouseExit(); return 0;
-    case V::MouseMove: c->MouseMove((int)a, (int)b); return 0;
-    case V::MouseDrag: c->MouseDrag((int)a, (int)b); return 0;
-    case V::MouseWheel: return c->MouseWheel((int)a) ? 1 : 0;
-    case V::MouseHover: c->MouseHover((unsigned long)a); return 0;
-    case V::HandleBroadcastEvent: c->HandleBroadcastEvent((ComponentEvent*)a); return 0;
-    case V::AddedToParent: c->AddedToParent(); return 0;
-    case V::MarkInvalid: c->MarkInvalid(); return 0;
-    case V::ClearGrabBG: c->ClearGrabBG(); return 0;
-    case V::TabFocus: return c->TabFocus(a != 0, b != 0) ? 1 : 0;
-    case V::KeyDown: return c->KeyDown((int)a) ? 1 : 0;
-    case V::KeyChar: return c->KeyChar((int)a) ? 1 : 0;
-    case V::KeyUp: return c->KeyUp((int)a) ? 1 : 0;
-    case V::CanClose: return c->CanClose() ? 1 : 0;
-    case V::GotFocus: c->GotFocus(); return 0;
-    case V::LostFocus: c->LostFocus(); return 0;
-    case V::TimerEvent: return c->TimerEvent((int)a) ? 1 : 0;
-    case V::SetCursor: c->SetCursor((Cursor*)a); return 0;
-    case V::RemoveChild: static_cast<Container*>(c)->RemoveChild(Comp(a)); return 0; // (a container: the tab bar's)
-    default: return 0;
-    }
-}
-
-// a container's own virtuals (the subclasses' overrides)
-static intptr_t CtOwnCall(Container* t, V v, intptr_t a, intptr_t b)
-{
-    switch (v) {
-    case V::FindChildAt: return (intptr_t)t->FindChildAt((int)a, (int)b);
-    case V::SetCursor: t->SetCursor((Cursor*)a); return 0;
-    case V::TabFocus: return t->TabFocus(a != 0, b != 0) ? 1 : 0;
-    case V::RemoveChild: t->RemoveChild(Comp(a)); return 0;
-    case V::MouseMove: t->MouseMove((int)a, (int)b); return 0;
-    case V::SetFocusChild: t->SetFocusChild(Comp(a)); return 0;
-    case V::AddTimerChild: t->AddTimerChild(Comp(a)); return 0;
-    case V::ChildInvalidated: return t->ChildInvalidated(Comp(a)) ? 1 : 0;
-    case V::SizeChanged: t->Virtual08(); return 0;
-    default: return 0;
-    }
-}
 
 namespace WONAPI {
 // every container op, for the Rust Container (Component's and the container's own calls are gamewin.rs
-// common_op's in the game: R6 WON GUI round 37)
+// common_op's in the game: R6 WON GUI round 37; the virtuals on a child, the container and its parent common_op4's
+// through the component's dispatch: round 45)
 intptr_t ContainerHostCall(Container* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     switch (op) {
-    case Op::CtChild: return CtVirtCall(Comp(a), (V)b, c, d);
-    case Op::CtChildMouseDown: Comp(a)->MouseDown((int)b, (int)c, (int)d); return 0;
-    case Op::CtChildMouseUp: Comp(a)->MouseUp((int)b, (int)c, (int)d); return 0;
-    case Op::CtParentCall:
-        if ((V)a == V::SetCursor) { t->mParent->SetCursor((Cursor*)b); return 0; }
-        return CtOwnCall(t->mParent, (V)a, (intptr_t)static_cast<Component*>(t), 0);
-    case Op::CtVirt: return CtOwnCall(t, (V)a, b, c);
-    case Op::CtDetach: Comp(a)->mParent->RemoveChild(Comp(a)); return 0;
     // (a viewport whose area was never set: no area, not visible; the forwarder would read its object through NULL)
     case Op::VpAreaRectVisible:
         return a != 0 && static_cast<ScrollArea*>(Comp(a))->IsRectVisible(*(WONRectangle*)b) ? 1 : 0;
@@ -603,8 +543,8 @@ Component::Component()
     this->mFocusId=0;
     this->mExtraStuff=NULL;
 }
-// Destroys the component, deleting its extra state (emitted at 0x006f4a70)
-Component::~Component() { ee_won_comp_extra_free(this->mExtraStuff); }
+// Destroys the component, deleting its extra state (emitted at 0x006f4a70) and the layers its classes left
+Component::~Component() { ee_won_comp_extra_free(this->mExtraStuff); ee_won_comp_layers_drop(this); }
 SmartPtr<Font> Component::GetFont(const FontDescriptor& descriptor) { return this->GetRoot()->GetFont(descriptor); }
 Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
 Font* Component::GetNamedFont(const std::string& name) { return this->GetRoot()->GetWindowManager()->GetNamedFont(name); }
@@ -631,27 +571,10 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     if (op != EeWonGuiOp::Comp)
         return 0;
     switch ((K)k) {
-    // (AllocExtra, Extra and SetExtra are a driver world's: the game's extra data is compobj.rs's own)
+    // (AllocExtra, Extra and SetExtra are a driver world's: the game's extra data is compobj.rs's own; a component's
+    // virtuals are its dispatch, gamewin.rs comp_virt: R6 WON GUI round 45)
     case K::GNew: return (intptr_t)new BackgroundGrabber;
     case K::GDelete: delete g; return 0;
-    case K::VPositionChanged: t->PositionChanged(); return 0;
-    case K::VSizeChanged: t->Virtual08(); return 0;
-    case K::VDesiredSize: t->GetDesiredSize(((int*)c)[0], ((int*)c)[1]); return 0;
-    case K::VHandleEvent: t->HandleComponentEvent((ComponentEvent*)c); return 0;
-    case K::VHandleBroadcast: t->HandleBroadcastEvent((ComponentEvent*)c); return 0;
-    case K::VInvalidateRect: t->InvalidateRect(*(WONRectangle*)c); return 0;
-    case K::VInvalidate: t->Invalidate(); return 0;
-    case K::VMarkInvalid: t->MarkInvalid(); return 0;
-    case K::VGotFocus: t->GotFocus(); return 0;
-    case K::VLostFocus: t->LostFocus(); return 0;
-    case K::VNotifyRootVisibility: t->NotifyRootVisibility(c != 0); return 0;
-    case K::VSetEnabled: t->SetEnabled(c != 0); return 0;
-    case K::VEnabledChanged: t->EnabledChanged(c != 0); return 0;
-    case K::VSetCursor: t->SetCursor((Cursor*)c); return 0;
-    case K::PSetFocusChild: p->SetFocusChild((Component*)c); return 0;
-    case K::PAddTimerChild: p->AddTimerChild((Component*)c); return 0;
-    case K::PChildStateChanged: p->ChildStateChanged((Component*)c); return 0;
-    case K::PChildInvalidated: p->ChildInvalidated((Component*)c); return 0;
     case K::AsRoot: return (intptr_t)dynamic_cast<RootContainer*>(t);
     case K::RootWin: return (intptr_t)((RootContainer*)b)->mWindow;
     case K::RootAddBG: ((RootContainer*)b)->AddBG((BackgroundGrabber*)c); return 0;
@@ -677,11 +600,6 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     case K::GNeedDrawBG: return g->NeedDrawBG();
     case K::GTranslucent: g->SetTranslucentColor((int)c, (int)d); return 0;
     case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
-    case K::VSetVisible: t->SetVisible(c != 0); return 0;
-    case K::VMouseChild: return (intptr_t)t->GetMouseChild();
-    case K::VMouseWheel: t->MouseWheel((int)c); return 0;
-    case K::VPaint: t->Paint(*(Graphics*)c); return 0;
-    case K::VAddedToParent: t->AddedToParent(); return 0;
     default: return 0;
     }
 }

@@ -60,25 +60,27 @@ public:
     virtual ~EELobbyColorButton();
     bool SetColor(int inColor);             // 0x2905e8 (0..15)
     int GetColor();                         // mColor (+0x44)
-    virtual void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
+    void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
     virtual bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
+    void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
 
     EeWonEeColor* mRust;
+    EE_WON_COMP_HOOKS(EELobbyColorButton, EE_WCH_Paint EE_WCH_HandleComponentEvent)
 };
 
 class EELobbyColorChooser : public Component {
 public:
     EELobbyColorChooser();
     virtual ~EELobbyColorChooser();
-    virtual void GetDesiredSize(int& outWidth, int& outHeight);   // 0x2908af (120 x 120)
-    virtual void Paint(Graphics& inGraphics);
-    virtual void MouseExit();
-    virtual void MouseDown(int inA, int inB, int inC);
-    virtual void MouseMove(int inX, int inY);
-    virtual void AddedToParent();
+    void GetDesiredSize(int& outWidth, int& outHeight);   // 0x2908af (120 x 120)
+    void Paint(Graphics& inGraphics);
+    void MouseExit();
+    void MouseDown(int inA, int inB, int inC);
+    void MouseMove(int inX, int inY);
+    void AddedToParent();
 
     EeWonEeColor* mRust;
+    EE_WON_COMP_HOOKS(EELobbyColorChooser, EE_WCH_GetDesiredSize EE_WCH_Paint EE_WCH_MouseExit EE_WCH_MouseDown EE_WCH_MouseMove EE_WCH_AddedToParent)
 };
 
 // R6 WON lobby and network round 37: the EE dialogs and controls are plain shells of their Rust kinds (the factories

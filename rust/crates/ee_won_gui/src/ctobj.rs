@@ -338,7 +338,7 @@ impl EeWonContainer {
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize) -> isize {
-        if let Some(r) = crate::gamewin::common_op(self.comp as isize, op, a, b, c) {
+        if let Some(r) = crate::gamewin::common_op4(self.comp as isize, op, a, b, c, d) {
             return r;
         }
         match self.host {

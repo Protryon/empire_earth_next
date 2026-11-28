@@ -143,6 +143,7 @@
 #include "rust/won_gui/clipobj.h"
 #include "rust/won_gui/comboobj.h"
 #include "rust/won_gui/compcfg.h"
+#include "rust/won_gui/compkind.h"
 #include "rust/won_gui/compmem.h"
 #include "rust/won_gui/compobj.h"
 #include "rust/won_gui/ctobj.h"
