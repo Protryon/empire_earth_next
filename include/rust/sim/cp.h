@@ -1965,16 +1965,6 @@ bool ee_cp_town_remove_unit(void *town, void *area, EeTownFields *f, uint64_t un
 /// As [`ee_cp_town_add_unit`].
 bool ee_cp_town_can_take(void *town, void *area, EeTownFields *f, uint64_t unit);
 
-/// `EETown::Merge` of the town `other` (its record `o`).
-///
-/// # Safety
-/// As `with`; `other` a live `EETown*` with its record `o`.
-void ee_cp_town_merge(void *town,
-                      void *area,
-                      EeTownFields *f,
-                      uint64_t other,
-                      const EeTownFields *o);
-
 /// `EETown::Reset`.
 ///
 /// # Safety
@@ -1986,12 +1976,6 @@ void ee_cp_town_reset(void *town, void *area, EeTownFields *f);
 /// # Safety
 /// As `with`.
 bool ee_cp_town_update_near_water(void *town, void *area, EeTownFields *f);
-
-/// `EETown::RefreshPatrolGroup`.
-///
-/// # Safety
-/// As `with`.
-void ee_cp_town_refresh_patrol_group(void *town, void *area, EeTownFields *f);
 
 /// `EETown::GetRandomPoint`.
 ///

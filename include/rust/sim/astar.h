@@ -1836,18 +1836,6 @@ void ee_astar_cmq_remove_forest_tile(EeAStarCmRecord *r,
 /// `r` a live record.
 void ee_astar_cntq_state(const EeAStarCmRecord *r);
 
-/// `AddArea(area)`: the serial table gets the area under its serial.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-void ee_astar_cm_add_object_area(EeAStarCmRecord *r, uint64_t area);
-
-/// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-bool ee_astar_cm_remove_object_area(EeAStarCmRecord *r, uint64_t area);
-
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped.
 ///
 /// # Safety
