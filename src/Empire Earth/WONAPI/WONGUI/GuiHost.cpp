@@ -137,17 +137,11 @@ void TextArea::AddFormatedText(const GUIString& text,bool lineBreak)
 
 // ---- the input box
 
-extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
+// (the font measures, the text stores, the colours, the icon and the filter are inputobj.rs game_host_op's over the
+// members in place: R6 WON GUI round 41; the numeric filter, the slots' draw and the backgrounds' paints: round 43)
+extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
 {
-    InputBox* t = (InputBox*)inComp;
-    switch (op) {
-    // (the font measures, the text stores, the colours, the icon and the filter's presence are inputobj.rs
-    // game_host_op's over the members in place: R6 WON GUI round 41; the numeric filter is the Rust box's flag:
-    // round 43)
-    // (the slots' draw and the backgrounds' paints too: round 43)
-    // the constructor's statements (guictor.rs)
-    default: return ComponentOp(t, op, a, b);
-    }
+    return ComponentOp((InputBox*)inComp, op, a, b);
 }
 
 namespace WONAPI {
