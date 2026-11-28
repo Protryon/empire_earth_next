@@ -4,7 +4,9 @@
 //! composed in the spare slot 9), `SaveUnder`, `Draw`, `RestoreUnder`, `EndFrame` and both classes' `Release`, as a
 //! whole Rust object. The C++ classes keep the members other units set (the position, bounds, pointer and overlay
 //! numbers, the shift mode, the freeze), the locks, the input and the loading of the files (`LoadPointer`, which
-//! fills this object's slots in place); the surfaces are opaque `GESurface*` reached through [`EeGfxMouseSurfaces`].
+//! fills this object's slots in place); the surfaces are `GESurface*`s over this crate's Rust surfaces (their sizes,
+//! copies and references read in place: `ge::cppobj`, `dx7::surfobj`), but for the `Dereference` that deletes one
+//! ([`EeGfxMouseSurfaces`]: its virtual destructor is the C++'s).
 //!
 //! The pointer is drawn by two threads (the graphics thread's frame and the pointer thread), each frame under the
 //! render lock the C++ takes in `BeginFrame` and leaves in `EndFrame`.
@@ -28,20 +30,9 @@ pub struct EeGfxMouseSaveUnder {
     pub surface: *mut c_void,
 }
 
-/// The surface calls the frame makes (`GESurface`).
+/// The surface call the frame makes of the C++ (`GESurface::Dereference`, whose last one deletes the surface).
 #[repr(C)]
 pub struct EeGfxMouseSurfaces {
-    pub width: extern "C" fn(surface: *mut c_void) -> u32,
-    pub height: extern "C" fn(surface: *mut c_void) -> u32,
-    /// `from->CopyTo(to, source, destination, transparent)`
-    pub copy: extern "C" fn(
-        from: *mut c_void,
-        to: *mut c_void,
-        source: *const GeRectangle,
-        destination: *const GeRectangle,
-        transparent: bool,
-    ) -> i32,
-    pub reference: extern "C" fn(surface: *mut c_void),
     pub dereference: extern "C" fn(surface: *mut c_void),
 }
 
@@ -61,12 +52,16 @@ pub trait Surfaces {
     fn dereference(&mut self, s: *mut c_void);
 }
 
+/// The live `GESurface`s' calls: `GetWidth`, `GetHeight`, `CopyTo` and `Reference` on the Rust surface and the C++
+/// object's members in place; `Dereference` the C++'s.
 impl Surfaces for &EeGfxMouseSurfaces {
     fn width(&mut self, s: *mut c_void) -> u32 {
-        (self.width)(s)
+        // SAFETY: a live surface (the frame's contract)
+        unsafe { crate::ge::cppobj::surface_logical_size(s as usize, false) as u32 }
     }
     fn height(&mut self, s: *mut c_void) -> u32 {
-        (self.height)(s)
+        // SAFETY: as above
+        unsafe { crate::ge::cppobj::surface_logical_size(s as usize, true) as u32 }
     }
     fn copy(
         &mut self,
@@ -76,10 +71,22 @@ impl Surfaces for &EeGfxMouseSurfaces {
         destination: &GeRectangle,
         transparent: bool,
     ) -> i32 {
-        (self.copy)(from, to, source, destination, transparent)
+        let (source, destination) = (source as *const GeRectangle as *const f32, destination as *const GeRectangle);
+        // SAFETY: two live surfaces; the rectangles live for the call
+        #[cfg(not(test))]
+        return unsafe {
+            let surface = crate::ge::cppobj::counted::<crate::dx7::surfobj::EeDx7Surface>(from as usize);
+            crate::dx7::surfobj::ee_dx7sf_copy_to(surface, to, source, destination as *const f32, transparent)
+        };
+        #[cfg(test)]
+        {
+            let _ = (from, to, source, destination, transparent);
+            0
+        }
     }
     fn reference(&mut self, s: *mut c_void) {
-        (self.reference)(s)
+        // SAFETY: a live surface
+        unsafe { crate::ge::cppobj::reference(s as usize) }
     }
     fn dereference(&mut self, s: *mut c_void) {
         (self.dereference)(s)
