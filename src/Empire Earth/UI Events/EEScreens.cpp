@@ -230,7 +230,6 @@ extern "C" int32_t ee_screenscpp_cl_read_string(uintptr_t inFile)
 { return (int32_t)EEScratch<UWideString>(kScratchChatLogString).Load(CL_FILE(inFile)); }
 extern "C" int32_t ee_screenscpp_cl_read_colour(uintptr_t inFile)
 { return (int32_t)EEScratch<GEColor>(kScratchChatLogColour).Load(CL_FILE(inFile)); }
-extern "C" void ee_screenscpp_cl_string(void* inText) { EEShimOut(inText, EEScratch<UWideString>(kScratchChatLogString)); }
 extern "C" float ee_screenscpp_cl_red() { return EEScratch<GEColor>(kScratchChatLogColour).mRed; }
 extern "C" float ee_screenscpp_cl_green() { return EEScratch<GEColor>(kScratchChatLogColour).mGreen; }
 extern "C" float ee_screenscpp_cl_blue() { return EEScratch<GEColor>(kScratchChatLogColour).mBlue; }
@@ -287,9 +286,6 @@ static EECBUIListBox* EEScreensPdcsControl(unsigned long inIndex)
 // (the model's host, the original's ee_screenscpp_ce_campaign and _text, is Rust's over the shims below:
 // ee_screens campaign_model_calls.rs; each one call, no logic)
 #define CEC EEScratch<EECampaign>(kScratchCampaignEditorCampaign)
-extern "C" void ee_screenscpp_cem_kept_clear() { EEScratch<UWideString>(kScratchCampaignEditorKept) = UWideString(); }
-extern "C" uint32_t ee_screenscpp_cem_string(uint32_t inId)
-{ return (uint32_t)gResource->GetString(inId, EEScratch<UWideString>(kScratchCampaignEditorKept)); }
 extern "C" void ee_screenscpp_cem_set_name(EeScreensShimText inText) { CEC.SetCampaignName(EEShimText(inText)); }
 extern "C" void ee_screenscpp_cem_set_author(EeScreensShimText inText) { CEC.SetAuthorName(EEShimText(inText)); }
 extern "C" void ee_screenscpp_cem_set_email(EeScreensShimText inText) { CEC.SetAuthorEmail(EEShimText(inText)); }
@@ -351,8 +347,6 @@ extern "C" void ee_screenscpp_cem_file_read() { EEScratch<FSMemoryFile*>(kScratc
 extern "C" uint32_t ee_screenscpp_cem_file_byte() { return EEScratch<unsigned char>(kScratchCEMByte); }
 extern "C" uint64_t ee_screenscpp_cem_file_checksum(EeScreensShimText inText)
 { return (uint64_t)EEGetFileChecksum(EEScratch<FSFileSpec>(kScratchCampaignEditorDirectory), UString((const char*)(EEShimText(inText) + (const char*)gScenarioExtension)), 0); }
-extern "C" void ee_screenscpp_cem_differs_format()
-{ gResource->GetString(IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, EEScratch<UWideString>(kScratchCEMFormat)); }
 extern "C" void ee_screenscpp_cem_differs_print(EeScreensShimText inText)
 { sprintf(EEScratch<UWideString>(kScratchCEMMessage), (const char*)EEScratch<UWideString>(kScratchCEMFormat), (const char*)CEC.GetCampaignName(), (const char*)EEShimText(inText)); }
 extern "C" void ee_screenscpp_cem_differs_show() { gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true); }
@@ -370,7 +364,6 @@ extern "C" void ee_screenscpp_cem_password(void* inOut) { EEShimOut(inOut, CEC.G
 extern "C" uint32_t ee_screenscpp_cem_scenario_count() { return (uint32_t)CEC.GetScenarios().size(); }
 extern "C" void ee_screenscpp_cem_scenario(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, CEC.GetScenarios()[inIndex]); }
-extern "C" void ee_screenscpp_cem_kept(void* inOut) { EEShimOut(inOut, EEScratch<UWideString>(kScratchCampaignEditorKept)); }
 extern "C" uint32_t ee_screenscpp_cem_line_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines).size(); }
 extern "C" void ee_screenscpp_cem_line(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, EEScratch<std::vector<UWideString>>(kScratchCampaignEditorLines)[inIndex]); }
@@ -378,8 +371,6 @@ extern "C" void ee_screenscpp_cem_files_snapshot()
 { EEScratch<std::vector<UString>>(kScratchCEMFileList).assign(EEScratch<std::set<UString>>(kScratchCampaignEditorFiles).begin(), EEScratch<std::set<UString>>(kScratchCampaignEditorFiles).end()); }
 extern "C" uint32_t ee_screenscpp_cem_file_count() { return (uint32_t)EEScratch<std::vector<UString>>(kScratchCEMFileList).size(); }
 extern "C" void ee_screenscpp_cem_file_name(uint32_t inIndex, void* inOut) { EEShimOut(inOut, EEScratch<std::vector<UString>>(kScratchCEMFileList)[inIndex]); }
-extern "C" void ee_screenscpp_cem_scenario_extension(void* inOut) { EEShimOut(inOut, gScenarioExtension); }
-extern "C" void ee_screenscpp_cem_campaign_extension(void* inOut) { EEShimOut(inOut, gCampaignExtension); }
 
 // ---- the shims of the moved cases (UI lane round 7: rust/crates/ee_game/src/screens/game_calls.rs, game_cpp.rs):
 // each one C++ statement; the logic that calls them is Rust's
@@ -482,7 +473,6 @@ extern "C" void ee_screenscpp_send_scenario_start_loading()
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageStartLoading, {1, TMGetTime()}), kSlotNone); }
 extern "C" void ee_screenscpp_campaign_background_image(void* inOut)
 { EEShimOut(inOut, EECampaignFormManager::Get()->mCampaign.GetBackgroundImage()); }
-extern "C" void ee_screenscpp_scenario_prefix(void* inOut) { EEShimOut(inOut, gU52A280); }
 extern "C" int32_t ee_screenscpp_data_find_file(EeScreensShimText inFile, uintptr_t* inSpec)
 { return (int32_t)gDataPath->FindFile(EEShimString(inFile), *reinterpret_cast<FSFileSpec**>(inSpec)); }
 extern "C" void ee_screenscpp_campaign_set_difficulty(int32_t inLevel)
@@ -551,7 +541,6 @@ extern "C" void ee_screenscpp_data_add_archive(uintptr_t inArchive)
 { gDataPath->AddArchive(*reinterpret_cast<FSArchive*>(inArchive), true); }
 extern "C" void ee_screenscpp_set_data_paths() { ee_gamecpp_startup_set_data_paths(); }
 extern "C" void ee_screenscpp_archive_delete(uintptr_t inArchive) { delete reinterpret_cast<FSArchive*>(inArchive); }
-extern "C" void ee_screenscpp_scenario_extension(void* inOut) { EEShimOut(inOut, gScenarioExtension); }
 extern "C" uintptr_t ee_screenscpp_header_new() { return (uintptr_t)new EEPSaveGameHeader; }
 extern "C" void ee_screenscpp_header_delete(uintptr_t inHeader)
 { delete reinterpret_cast<EEPSaveGameHeader*>(inHeader); }
@@ -581,8 +570,6 @@ extern "C" void ee_screenscpp_spec_set_file(uintptr_t inSpec, EeScreensShimText 
 extern "C" void ee_screenscpp_post_load_saved_game(uintptr_t inSpec) { gUserInterface->PostLoadSavedGame(*S(inSpec)); }
 extern "C" void ee_screenscpp_display_message(EeScreensShimText inText, bool inFlag)
 { gUIManager->DisplayMessage(EEShimText(inText), true, NULL, 0, inFlag); }
-extern "C" void ee_screenscpp_campaign_extension(void* inOut) { EEShimOut(inOut, gCampaignExtension); }
-extern "C" void ee_screenscpp_campaign_error_reset() { EEScratch<UWideString>(kScratchCampaignError) = UWideString(); }
 extern "C" bool ee_screenscpp_campaign_load(EeScreensShimText inFile)
 { return EECampaignFormManager::Get()->mCampaign.Load(EEShimText(inFile), EEScratch<UWideString>(kScratchCampaignError), false); }
 extern "C" void ee_screenscpp_send_connection_request(EeScreensShimText inName)
@@ -602,7 +589,6 @@ extern "C" void ee_screenscpp_list_scroll_to(uintptr_t inList, uint32_t inIndex)
 { static_cast<UIFileListBox*>(C(inList))->SetScrollBarCurrentRange(inIndex); }
 extern "C" int32_t ee_screenscpp_spec_open_read(uintptr_t inSpec) { return (int32_t)S(inSpec)->Open(kFileAccessRead); }
 extern "C" void ee_screenscpp_spec_close(uintptr_t inSpec) { S(inSpec)->Close(); }
-extern "C" void ee_screenscpp_shim_message_reset() { EEScratch<UWideString>(kScratchShimMessage) = UWideString(); }
 extern "C" bool ee_screenscpp_validate_save_game(uintptr_t inSpec)
 { return EEValidateSaveGameFile(*S(inSpec), EEScratch<UWideString>(kScratchShimMessage)); }
 extern "C" void ee_screenscpp_display_shim_message() { gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchShimMessage), true, NULL, 0, true); }
@@ -623,7 +609,6 @@ extern "C" void ee_screenscpp_lobby_header_new() { EEScratch<EEPSaveGameHeader*>
 extern "C" void ee_screenscpp_lobby_file_clear() { EEScratch<FSFileSpec*>(kScratchLobbyFile) = NULL; }
 extern "C" void ee_screenscpp_pgs_send(EeScreensShimText inHost, uint32_t inPort, EeScreensShimText inPayload)
 { EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(inHost), (unsigned short)inPort, inPayload.ptr, (unsigned long)inPayload.len); }
-extern "C" void ee_screenscpp_pdcs_name_reset() { EEScratch<UWideString>(kScratchPdcsName) = UWideString(); }
 extern "C" void ee_screenscpp_pdcs_upgrades_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades).clear(); }
 extern "C" uint32_t ee_screenscpp_pdcs_load(EeScreensShimText inFile)
 { return (uint32_t)EELoadCivilization(EEShimString(inFile), EEGetCivilizationDirectory(false), EEScratch<UWideString>(kScratchPdcsName), EEScratch<std::vector<EECivUpgrade>>(kScratchPdcsUpgrades)); }
@@ -657,7 +642,6 @@ extern "C" void ee_screenscpp_protocol_load() { NEProtocol::GetProtocol(0, EEScr
 extern "C" void ee_screenscpp_world_move_player_to_editor()
 { ee_gamecpp_world_move_to_slot(0xfe, (uint8_t)(gWorld.GetCurrentPlayer()->GetSlot()), 1, &(EEScratch<NEProtocol*>(kScratchShimProtocol)->GetLocalAddress(gNetworkAdapter))); }
 extern "C" void ee_screenscpp_time_of_day(uintptr_t inTime) { TMGetTimeOfDay(*reinterpret_cast<TMTime*>(inTime)); }
-extern "C" void ee_screenscpp_saved_game_extension(void* inOut) { EEShimOut(inOut, gSavedGameExtension); }
 extern "C" void ee_screenscpp_settings_set_last_quick_save(EeScreensShimText inName)
 { gGamePreferences.mSettings.mLastQuickSave = EEShimText(inName); }
 extern "C" bool ee_screenscpp_preferences_save() { return gGamePreferences.Save(); }
@@ -768,7 +752,6 @@ extern "C" void ee_screenscpp_ll_current_from_game() { EEScratch<EEGameOptions>(
 extern "C" void ee_screenscpp_ll_current_load_type(uint32_t inLoadType) { EEScratch<EEGameOptions>(kScratchLLCurrent).mLoadType = inLoadType; }
 extern "C" bool ee_screenscpp_ll_check_load(uintptr_t inHeader)
 { return EECheckSavedGameOptions(EEScratch<EEGameOptions>(kScratchLLOptions), EEScratch<EEGameOptions>(kScratchLLCurrent), false, EEScratch<std::vector<UWideString>>(kScratchLLMissing), reinterpret_cast<EEPSaveGameHeader*>(inHeader)->mNumPlayers - 1); }
-extern "C" void ee_screenscpp_lobby_missing_clear() { EEScratch<UWideString>(kScratchLobbyMissing) = ""; }
 extern "C" uint32_t ee_screenscpp_ll_missing_count() { return (uint32_t)EEScratch<std::vector<UWideString>>(kScratchLLMissing).size(); }
 extern "C" void ee_screenscpp_lobby_missing_add(uint32_t inIndex) { EEScratch<UWideString>(kScratchLobbyMissing) += EEScratch<std::vector<UWideString>>(kScratchLLMissing)[inIndex] + "\n"; }
 extern "C" void ee_screenscpp_le_map_display(uintptr_t inOptions, void* inOut)
@@ -877,23 +860,6 @@ extern "C" void ee_screenscpp_gt_audio_device(void* inOut)
 extern "C" void ee_screenscpp_gt_default_audio_device(void* inOut)
 { EEShimOut(inOut, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice)); }
 extern "C" void ee_screenscpp_gt_game_version(void* inOut) { EEShimOutC(inOut, (const char*)gGameVersion); }
-extern "C" void ee_screenscpp_gt_player_name(void* inOut) { EEShimOut(inOut, UWideString(gPlayerName)); }
-extern "C" void ee_screenscpp_gt_campaign_roman(void* inOut) { EEShimOut(inOut, UWideString(gCampaignAOCRoman)); }
-extern "C" void ee_screenscpp_gt_campaign_pacific(void* inOut) { EEShimOut(inOut, UWideString(gCampaignAOCPacific)); }
-extern "C" void ee_screenscpp_gt_campaign_asian(void* inOut) { EEShimOut(inOut, UWideString(gCampaignAOCAsian)); }
-extern "C" void ee_screenscpp_gt_campaign_learning(void* inOut) { EEShimOut(inOut, UWideString(gCampaignEELearning)); }
-extern "C" void ee_screenscpp_gt_saved_game_extension(void* inOut)
-{ EEShimOut(inOut, UWideString(gSavedGameExtension)); }
-extern "C" void ee_screenscpp_gt_scenario_extension(void* inOut) { EEShimOut(inOut, UWideString(gScenarioExtension)); }
-extern "C" void ee_screenscpp_gt_campaign_extension(void* inOut) { EEShimOut(inOut, UWideString(gCampaignExtension)); }
-extern "C" void ee_screenscpp_gt_u530bc8(void* inOut) { EEShimOut(inOut, UWideString(gU530BC8)); }
-extern "C" void ee_screenscpp_gt_campaign_error(void* inOut) { EEShimOut(inOut, EEScratch<UWideString>(kScratchCampaignError)); }
-extern "C" void ee_screenscpp_gt_load_saved_game_name(void* inOut)
-{ EEShimOut(inOut, UWideString(gLoadSavedGameName)); }
-extern "C" void ee_screenscpp_gt_load_scenario_name(void* inOut) { EEShimOut(inOut, UWideString(gLoadScenarioName)); }
-extern "C" void ee_screenscpp_gt_lobby_missing(void* inOut) { EEShimOut(inOut, UWideString(EEScratch<UWideString>(kScratchLobbyMissing))); }
-extern "C" void ee_screenscpp_gt_campaign_editor_translated(void* inOut)
-{ EEShimOut(inOut, UWideString(EEScratch<UWideString>(kScratchCampaignEditorTranslated))); }
 extern "C" void ee_screenscpp_gt_campaign_description(void* inOut)
 { EEShimOut(inOut, UWideString(EECampaignFormManager::Get()->mCampaign.GetDescription())); }
 extern "C" void ee_screenscpp_gt_campaign_civilization(void* inOut)
@@ -1056,9 +1022,6 @@ extern "C" void ee_screenscpp_tp_go_question(uintptr_t inManager, uint32_t inYes
 extern "C" void ee_screenscpp_tp_pgs_bar(uintptr_t inForm, uint32_t inControl, EeScreensShimText inText)
 { static_cast<UIStatusBar*>(F(inForm)->GetControl(inControl))->SetText(EEShimText(inText), NULL); }
 extern "C" void ee_screenscpp_tp_pgs_campaign_get() { EEScratch<EECampaignFormManager*>(kScratchPgsCampaign) = EECampaignFormManager::Get(); }
-extern "C" void ee_screenscpp_tp_pgs_file_name(EeScreensShimText inText)
-{ EEScratch<UWideString>(kScratchPgsFileName) = "Campaigns\\" + EEShimText(inText) + gCampaignExtension; }
-extern "C" void ee_screenscpp_tp_pgs_error_clear() { EEScratch<UWideString>(kScratchPgsError) = UWideString(); }
 extern "C" uint32_t ee_screenscpp_tp_pgs_campaign_load()
 { return (uint32_t)EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->mCampaign.Load(EEScratch<UWideString>(kScratchPgsFileName), EEScratch<UWideString>(kScratchPgsError), false); }
 extern "C" void ee_screenscpp_tp_pgs_campaign_name(EeScreensShimText inText)
@@ -1072,8 +1035,6 @@ extern "C" void ee_screenscpp_tp_ce_lines_append(uintptr_t inForm, uint32_t inCo
 extern "C" bool ee_screenscpp_tp_ce_bg_equals(uintptr_t inForm, uint32_t inIndex, EeScreensShimText inText)
 { return static_cast<UIFileComboBox*>(F(inForm)->GetControl(kCampaignEditorBackgroundImageComboBox))->GetListBox()->GetData(inIndex).EqualsIgnoreCase(EEShimText(inText)); }
 // the free UI helpers' (ui_helpers.rs): EETranslateString's end, the scenario intro's and the F9 shots' calls
-extern "C" void ee_screenscpp_uh_translate(EeScreensShimText inText, uint32_t inID, bool inReference)
-{ if (!inReference || gResource->GetString(inID, EEScratch<UWideString>(kScratchCampaignEditorTranslated)) != kErrorOK) EEScratch<UWideString>(kScratchCampaignEditorTranslated) = EEShimText(inText); }
 extern "C" bool ee_screenscpp_uh_comms_started() { return gCommunications->GetNumberOfCTsProcessedInPhysics() > 0; }
 extern "C" bool ee_screenscpp_uh_comms_multiplayer() { return gCommunications->GetIsMultiplayerSession(); }
 extern "C" bool ee_screenscpp_uh_has_scenario() { return ::gWorld.mScenarioManager != NULL; }
@@ -1124,11 +1085,8 @@ extern "C" int64_t ee_screenscpp_tt_cs_progress_load()
 { return (int64_t)EEScratch<EECampaignProgress*>(kScratchTextProgress)->Load(UWideString("default"), EECampaignFormManager::Get()->mCampaignName, EECampaignFormManager::Get()->GetChecksum(), false); }
 extern "C" void ee_screenscpp_tt_cs_progress_completed() { EEScratch<EECampaignProgress*>(kScratchTextProgress)->GetCompletedScenarios(EEScratch<std::vector<UWideString>>(kScratchTextList)); }
 extern "C" void ee_screenscpp_tt_cs_progress_delete() { delete EEScratch<EECampaignProgress*>(kScratchTextProgress); }
-extern "C" void ee_screenscpp_tt_cs_progress_format()
-{ gResource->GetString(IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED, EEScratch<UWideString>(kScratchTextFormat)); }
 extern "C" void ee_screenscpp_tt_cs_progress_print(uint32_t inA, uint32_t inB)
 { sprintf(EEScratch<UWideString>(kScratchTextOut), EEScratch<UWideString>(kScratchTextFormat), (size_t)inA, (size_t)inB); }
-extern "C" void ee_screenscpp_tt_text_out(void* inOut) { EEShimOut(inOut, EEScratch<UWideString>(kScratchTextOut)); }
 extern "C" void ee_screenscpp_tt_generator_display(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, UWideString((const char*)EERMGetGeneratorDisplayName((unsigned long)inIndex))); }
 extern "C" void ee_screenscpp_tt_generator_name(uint32_t inIndex, void* inOut)

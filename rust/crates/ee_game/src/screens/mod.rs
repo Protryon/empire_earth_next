@@ -446,6 +446,7 @@ pub(crate) mod select_units_ops;
 pub(crate) mod status_bar_calls;
 pub(crate) mod status_box_calls;
 pub(crate) mod status_button_calls;
+pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;
