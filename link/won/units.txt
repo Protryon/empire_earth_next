@@ -4,6 +4,4 @@
 329c30 32b519 WONGUI/Window.cpp
 32b660 33531e WONGUI/WindowManager.cpp
 3628c0 366167 WONLobby/WONLobbyPrv.cpp
-365700 3c9c36 WONLobby/CrossPromotionButton.cpp
 3aea90 3b1b38 WONConfig/ConfigObject.cpp
-3f6de0 3fa1fd WONLobby/CreditsDialog.cpp

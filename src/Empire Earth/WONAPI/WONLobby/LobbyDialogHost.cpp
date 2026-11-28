@@ -19,9 +19,12 @@
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_lobby/dialogs.h"
+#include "ee/wonapi/WONLobbyGUI.h"
+#include "ee/wonapi/WONLobbyDialogs.h"
+#include "ee/wonapi/WONComponentFlags.h"
+#include "rust/won_gui/guiconf.h"
 
 using namespace WONAPI;
-
 
 // One player's line of the EE connect dialog (EELobbyConnectDialog.cpp's ConnectListItem): a Rust text row since
 // R6 WON round 34 (ee_won_lobby rows.rs Connect, made by dlgsplit.rs)
@@ -64,7 +67,6 @@ LobbyRustDialog::LobbyRustDialog(EeWonLobbyDlgKind inKind)
 {
     // the subclasses' constructors (the status dialog's start tick, the credits' scrolling text) are the Rust's
 }
-
 
 // the controls are released in reverse member order (the original SmartPtr members), before the Dialog base
 LobbyRustDialog::~LobbyRustDialog() { ee_won_lobbydlg_free(this->mLobbyDlg); }
@@ -261,7 +263,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     return 0;
 }
 
-
 // ---- the options popups (R6 WONLobby round 3): the shell and its host (each op the original's statements on the
 // menu, the popup, its subject, a font, the lobby's config or an event)
 
@@ -322,4 +323,52 @@ static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a
     return 0;
 }
 
+}
+
+// ---- CreditsDialog.cpp (merged here in R6 WON lobby and network round 42)
+// The lobby's credits dialog: credit lines from the layout file scroll up and fade in and out at the edges
+// R6 WONLobby round 3: the scrolling text's lines, clock and paint are ee_won's scrolltext.rs (this unit keeps the
+// component's shell and its host) and CreditsDialog is the lobby dialog kind Credits (lobbydlg.rs; its shell is in
+// WONLobbyDialogs.h). Its config's ADDLINE reader is the lobby kind LobbyCredits (lobbycfgrd.rs, R6 WON lobby/net
+// round 40; its host LobbyNetCtrlHost.cpp's).
+// The instruction keys and the flag and value names this unit compares are ee_won's guiconf tables
+// (rust/crates/ee_won_gui/src/guiconf.rs); this unit keeps the reads, the objects and what each entry does.
+namespace WONAPI {
+// ---- ScrollingTextComponent: the shell and its host (each op the original's statements on the component or the
+// paint's Graphics)
+
+static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a, intptr_t b, int x, int y, int w, int h)
+{
+    typedef EeWonScrollTextOp Op;
+    ScrollingTextComponent* aComp = static_cast<ScrollingTextComponent*>(inComp);
+    Graphics& g = *reinterpret_cast<Graphics*>(a);
+    switch (inOp) {
+    case Op::Width: return aComp->Width();
+    case Op::Height: return aComp->Height();
+    case Op::Invalidate: aComp->Invalidate(); return 0;
+    case Op::RequestTimer: aComp->RequestTimer(x != 0); return 0;
+    case Op::LineNew: return (intptr_t) new GUIString(*reinterpret_cast<const GUIString*>(a));
+    case Op::LineFree: delete reinterpret_cast<GUIString*>(a); return 0;
+    case Op::BasePaint: aComp->Component::Paint(g); return 0;
+    case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
+    case Op::SetColor: g.SetColor((DWORD)(uint32_t)x); return 0;
+    case Op::SysHilight: g.SetSysColor(StandardColor_3DHilight); return 0;
+    case Op::SysShadow: g.SetSysColor(StandardColor_3DShadow); return 0;
+    case Op::FillRect: g.FillRect(x, y, w, h); return 0;
+    case Op::DrawRect: g.DrawRect(x, y, w, h); return 0;
+    case Op::FontHeight: return g.GetFont()->GetHeight();
+    case Op::Color: return (intptr_t)g.mG.st.color;
+    case Op::StringWidth: return g.GetFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(b));
+    case Op::DrawString: g.DrawString(*reinterpret_cast<const GUIString*>(b), x, y); return 0;
+    }
+    return 0;
+}
+
+// Creates an empty clipped scrolling text box that scrolls one pixel every 60 ms
+ScrollingTextComponent::ScrollingTextComponent() : mScroll(ee_won_scrolltext_new(this, ScrollTextHost))
+{
+    this->SetComponentFlags(ComponentFlag_Clip,true);
+}
+// Destroys the scrolling text box: its lines front to back, then the component
+ScrollingTextComponent::~ScrollingTextComponent() { ee_won_scrolltext_free(this->mScroll); }
 }
