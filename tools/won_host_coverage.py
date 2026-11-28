@@ -117,7 +117,9 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "route_op"),
                # the completions and runs (R6 WON lobby and network round 40)
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "route_op")],
-         allowed={}),
+         allowed={v: "R6 WON lobby and network round 42: the game answers ConnAdvertise whole (logicshell.rs route_op "
+                     "over modelbuf.rs summary_bytes); netlogicops.rs's composition of it reaches the drivers' hosts only"
+                  for v in ("BufNew", "GameWriteSummary", "ConnCreateGameObject")}),
     dict(enum="EeWonLobbyDlgOp", header="won_lobby/lobbydlg.h",
          hosts=[LOBBY / "LobbyDialogHost.cpp", LOBBY / "EELobbyGameHost.cpp", LOBBY / "EELobbyGlueHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "game_op"),
@@ -145,7 +147,10 @@ CHECKS = [
                # LanLogic's peer authentication run (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "logicshell.rs", "lobby_op"),
                # the lobby config's reads from its record (R6 WON lobby and network round 41)
-               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "game_lobby_op")], allowed={}),
+               (RS / "ee_won_lobby" / "src" / "lobbyops.rs", "game_lobby_op")],
+         allowed={v: "R6 WON lobby and network round 42: the game answers LanSummaryTake whole (lobbyops.rs game_lobby_op "
+                     "over modelbuf.rs summary_bytes); lobbyops.rs's composition of it reaches the drivers' hosts only"
+                  for v in ("GameWriteSummary", "WbufSink")}),
     dict(enum="EeWonLogicOp", header="won_lobby/logics.h",
          hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "WONLobbyPrv.cpp"],
          # the cases whose statements are Rust (R6 WON round 32)
