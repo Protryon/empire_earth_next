@@ -1207,12 +1207,7 @@ pub enum EeGameCpp {
     // ---- round 9, lane A (EECore9OpA's cases)
     // the unit picker (picker.rs; EEUnitPicker.cpp's EEPickerOp)
     PkCapacity,
-    PkClassCategory,
-    PkClassFamily,
-    PkClassIsWall,
     PkClassPickable,
-    PkClassProjectile,
-    PkClassUnitType,
     PkCount,
     PkCurrentPlayerAllied,
     PkEntry,
@@ -1231,11 +1226,8 @@ pub enum EeGameCpp {
     PkMainCameraInverse,
     PkPixelSize,
     PkPushId,
-    PkStatsScale,
     PkTakeView,
-    PkUnitIdField,
     PkUnitReference,
-    PkUnitResourceType,
     PkUnitTileX,
     PkUnlock,
     // the render objects (render_object.rs; EERenderObject.cpp)

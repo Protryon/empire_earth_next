@@ -129,15 +129,8 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PkUnitReference: PK_UN->Reference();
         break;
-    case O::PkClassIsWall: return PK_UN->mUnitClass->mIsWall;
-    case O::PkClassFamily: return PK_UN->mUnitClass->mFamily;
-    case O::PkClassCategory: return PK_UN->mUnitClass->mCategory;
-    case O::PkClassUnitType: return PK_UN->mUnitClass->mUnitType;
     case O::PkClassPickable: return PK_UN->mUnitClass->IsPickable();
-    case O::PkClassProjectile: return PK_UN->mUnitClass->mIsProjectile;
-    case O::PkUnitResourceType: return PK_UN->mResourceType;
     case O::PkUnitTileX: return PK_UN->GetTileX();
-    case O::PkUnitIdField: return PK_UN->mUnitID;
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
     case O::PkGroupNonEmpty: return gWorld.GetCurrentPlayer()->mSelectedGroup->GetNumUnits() != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
@@ -184,7 +177,6 @@ double EEPickOps::OpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     typedef EeGameCpp O;
     switch (inOp) {
     case O::PkPixelSize: return gRasterizer->GetPixelSize(PK->mEntries[a[0]], PK->mViewport, PK->mOrthographic);
-    case O::PkStatsScale: return PK_UN->mStats->mScale;
     default: return EECore9OpBF(inOp, p, a, f);
     }
 }
