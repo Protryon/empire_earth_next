@@ -648,10 +648,6 @@ extern "C" void ee_screenscpp_dlg_font_create(int32_t inHeight)
 extern "C" void ee_screenscpp_dlg_font_release() { EEScratch<GEFont*>(kScratchDialogFont)->Dereference(); }
 extern "C" void ee_screenscpp_dlg_button_font(uintptr_t inButton)
 { DLG_BUTTON(inButton)->GetGEText()->SetFont(EEScratch<GEFont*>(kScratchDialogFont)); }
-extern "C" uintptr_t ee_screenscpp_dlg_new_label(uintptr_t inDialog)
-{ return (uintptr_t) new UITextLabel(UWideString(""), EEScratch<GEFont*>(kScratchDialogFont), 0, GERectangle(GE2DPoint(0.0f, 0.0f), EEScratch<float[9]>(kScratchDialogFloats)[0], EEScratch<float[9]>(kScratchDialogFloats)[1]), DLG_BOX(inDialog), 1, 0, 0); }
-extern "C" uintptr_t ee_screenscpp_dlg_new_edit(uintptr_t inDialog)
-{ return (uintptr_t) new UIEditBox(4, EEScratch<GEFont*>(kScratchDialogFont), 0x32, false, GERectangle(GE2DPoint(0.0f, 0.0f), EEScratch<float[9]>(kScratchDialogFloats)[0], EEScratch<float[9]>(kScratchDialogFloats)[1]), DLG_BOX(inDialog), 4, 2, false, false); }
 extern "C" uintptr_t ee_screenscpp_dlg_new_button(uintptr_t inDialog, uint32_t inKind, uint32_t inIndex)
 { return (uintptr_t) new EEUIShellButton(inKind, {}, inIndex, NULL, NULL, NULL, GERectangle(GE2DPoint(0.0f, 0.0f), 50.0f, 20.0f), DLG_BOX(inDialog), inIndex, 1); }
 extern "C" void ee_screenscpp_dlg_edit_selected_color(uintptr_t inEdit)
@@ -1325,10 +1321,6 @@ static const bool sShowCommandsRegistered =
 #define SBAR(x) (*reinterpret_cast<const GERectangle*>(x))
 #define SBAF(x) reinterpret_cast<UIForm*>(x)
 static void* EEUIFMGStatusBar::* const kSBAValues[2] = {&EEUIFMGStatusBar::mValue, &EEUIFMGStatusBar::mValue2};
-extern "C" void ee_screenscpp_sba_icon_new(uintptr_t inBar, uintptr_t inForm, float inLeft, float inTop, float inRight, float inBottom)
-{ SBA(inBar)->mIcon = new UIBitmap(SBA(inBar)->GetId(), NULL, GERectangle(inLeft, inTop, inRight, inBottom), SBAF(inForm), SBA(inBar)->GetIndex()); }
-extern "C" void ee_screenscpp_sba_bar_new(uintptr_t inBar, uintptr_t inForm, float inLeft, float inTop, float inRight, float inBottom)
-{ SBA(inBar)->mBar = new UIStatusBar(SBA(inBar)->GetId(), GERectangle(inLeft, inTop, inRight, inBottom), SBAF(inForm), SBA(inBar)->GetIndex(), 0); }
 extern "C" void ee_screenscpp_sba_bar_verify(uintptr_t inBar) { ESVERIFY_AT(static_cast<UIStatusBar*>(SBA(inBar)->mBar), 125); }
 extern "C" uintptr_t ee_screenscpp_sba_closest_font(uint32_t inHeight)
 { return (uintptr_t)UIFontTable::CreateClosestFont(1, (unsigned long)inHeight); }
@@ -1338,8 +1330,6 @@ extern "C" void ee_screenscpp_sba_font_bitmap_new(uintptr_t inFont, uintptr_t in
 { (new GEFontBitmap(SBAF(inForm)->GetManager()->GetRasterizer(), reinterpret_cast<GEFont*>(inFont), SBAF(inForm)->GetManager()->GetScreen()))->Dereference(); }
 extern "C" void ee_screenscpp_sba_font_dereference(uintptr_t inFont)
 { reinterpret_cast<GEFont*>(inFont)->Dereference(); }
-extern "C" void ee_screenscpp_sba_value_new(uintptr_t inBar, uint32_t inWhich, uintptr_t inFont, uintptr_t inForm, float inLeft, float inTop, float inRight, float inBottom)
-{ SBA(inBar)->*kSBAValues[inWhich] = new UITextLabel(UWideString("888"), reinterpret_cast<GEFont*>(inFont), SBA(inBar)->GetId(), GERectangle(inLeft, inTop, inRight, inBottom), SBAF(inForm), 0, SBA(inBar)->GetIndex(), 0); }
 extern "C" void ee_screenscpp_sba_value_verify(uintptr_t inBar) { ESVERIFY_AT(static_cast<UITextLabel*>(SBA(inBar)->mValue), 148); }
 extern "C" void ee_screenscpp_sba_bitmap140_new(uintptr_t inBar) { SBA(inBar)->mBitmap140 = new GEBitmap(); }
 extern "C" void ee_screenscpp_sba_bitmap144_new(uintptr_t inBar) { SBA(inBar)->mBitmap144 = new GEBitmap(); }
@@ -2564,10 +2554,6 @@ extern "C" void ee_screenscpp_sh_post_select_tab(uint8_t inTab, int32_t inPage)
 { gUserInterface->PostSelectEditorTab((unsigned char)inTab, (long)inPage); }
 extern "C" void ee_screenscpp_sh_select_tab(uintptr_t inControl, uint8_t inTab, int32_t inPage)
 { static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm())->SelectTab((unsigned char)inTab, (long)inPage); }
-extern "C" bool ee_screenscpp_sh_is_radio(uintptr_t inControl)
-{ return dynamic_cast<UIRadioButton*>(C(inControl)) != NULL; }
-extern "C" bool ee_screenscpp_sh_radio_checked(uintptr_t inControl)
-{ return dynamic_cast<UIRadioButton*>(C(inControl))->GetIsChecked(); }
 extern "C" int64_t ee_screenscpp_sh_tech_name_id(int64_t inTechnology)
 { return (int64_t)gTechTree.Get((long)inTechnology)->mData->mNameID; }
 extern "C" int64_t ee_screenscpp_sh_tech_class_name_id(int64_t inTechnology)

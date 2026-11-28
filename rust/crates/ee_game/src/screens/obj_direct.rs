@@ -35,12 +35,14 @@ use ee_ui::formobj::EeUiFormCall as F;
 use ee_ui::labelobj::EeUiLabelCall as L;
 use ee_ui::rect::{um_floor, UiRect};
 use ee_ui::statusobj::EeUiStatusBarCall as S;
+use ee_ui::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::{
     EeScreensAttributeFields as AttF, EeScreensPortraitFields as PtF, EeScreensStatusBarFields as SbaF,
 };
+use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
 
 /// `kTextAlignRight` (gestate.h).
@@ -1439,4 +1441,109 @@ pub(crate) fn bitmap_stretch_to_control(b: usize, form: usize, control: u32, wid
     let s = GeRectangle { bottom: r.bottom, left: r.left, right: r.right, top: r.top };
     let d = GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 };
     bitmap_stretch(b, &s, &s, &d, screen as c_ulong);
+}
+
+// ---- the kind tests (the shims' `dynamic_cast`s, LLE/UI round 5): the control's Rust record answers
+
+/// `dynamic_cast<UIBitmap*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool {
+    direct::is_bitmap(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIListBox<UWideString>*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_ce_is_list(form: usize, control: u32) -> bool {
+    direct::is_string_list(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIFileComboBox*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_ce_is_combo(form: usize, control: u32) -> bool {
+    direct::is_file_combo(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
+pub(crate) fn sh_is_radio(control: usize) -> bool {
+    direct::is_radio(ui(control))
+}
+/// `dynamic_cast<UIRadioButton*>(control)->GetIsChecked()`.
+pub(crate) fn sh_radio_checked(control: usize) -> bool {
+    direct::button_call(ui(control), B::RadioIsChecked, 0, 0).unwrap_or(0) != 0
+}
+
+// ---- the toolkit controls the shims made (LLE/UI round 5): the controls table's makers (`direct::make`) over the
+// same constructor arguments
+
+/// `new UIHotKey`.
+pub(crate) fn hot_key_new() -> usize {
+    direct::hot_key_new() as usize
+}
+
+/// A plain scratch value `EEScratch<T>(slot)` (zeros until a shim writes it).
+fn scratch<T: Copy>(slot: EeScreensScratch) -> T {
+    // SAFETY: the slot's storage, sized and aligned for `T`, a plain type (no constructor: zeros are its value)
+    unsafe { *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *const T) }
+}
+
+/// `GERectangle(GE2DPoint(0, 0), width, height)` of the dialog's scratch floats 0 and 1.
+fn dialog_rect() -> UiRect {
+    let f = scratch::<[f32; 9]>(EeScreensScratch::kScratchDialogFloats);
+    UiRect::new(0.0, 0.0, 0.0 + (f[0] - 1.0), 0.0 + (f[1] - 1.0))
+}
+
+/// `new UITextLabel(UWideString(""), dialog font, 0, dialog rect, dialog, 1, 0, 0)`.
+pub(crate) fn dlg_new_label(dialog: usize) -> usize {
+    let mut m = Make::of(K::TextLabel, 0, ui(dialog), 0, 0, dialog_rect());
+    m.font = scratch::<usize>(EeScreensScratch::kScratchDialogFont) as isize;
+    (m.style, m.chars) = (1, c"".as_ptr());
+    direct::make(&m) as usize
+}
+/// `new UIEditBox(4, dialog font, 0x32, false, dialog rect, dialog, 4, 2, false, false)`.
+pub(crate) fn dlg_new_edit(dialog: usize) -> usize {
+    let mut m = Make::of(K::EditBox, 4, ui(dialog), 4, 2, dialog_rect());
+    m.font = scratch::<usize>(EeScreensScratch::kScratchDialogFont) as isize;
+    m.max_chars = 0x32;
+    direct::make(&m) as usize
+}
+
+/// A part of the status bar `bar` (its id and index; border 0) in `form`.
+fn sba_part(bar: usize, kind: K, form: usize, rect: UiRect) -> Make {
+    let (id, index) = ctl(bar, (0, 0), |r| (r.mId, r.mIndex));
+    Make::of(kind, id, ui(form), index, 0, rect)
+}
+/// `mIcon = new UIBitmap(id, NULL, rect, form, index)`.
+pub(crate) fn sba_icon_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    let icon = direct::make(&sba_part(bar, K::Bitmap, form, UiRect::new(left, top, right, bottom)));
+    sba!(bar, |r| r.mIcon = icon)
+}
+/// `mBar = new UIStatusBar(id, rect, form, index, 0)`.
+pub(crate) fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) {
+    let status = direct::make(&sba_part(bar, K::StatusBar, form, UiRect::new(left, top, right, bottom)));
+    sba!(bar, |r| r.mBar = status)
+}
+/// `mValue` (`which` 0) or `mValue2` `= new UITextLabel(UWideString("888"), font, id, rect, form, 0, index, 0)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn sba_value_new(
+    bar: usize,
+    which: u32,
+    font: usize,
+    form: usize,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
+    let mut m = sba_part(bar, K::TextLabel, form, UiRect::new(left, top, right, bottom));
+    (m.font, m.chars) = (font as isize, c"888".as_ptr());
+    let label = direct::make(&m);
+    sba!(bar, |r| if which == 0 { r.mValue = label } else { r.mValue2 = label })
+}
+
+/// `new UIStatusBar(id, GERectangle(the post-game rectangle's four floats), form, index, border)`.
+pub(crate) fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize {
+    let [left, top, right, bottom] = scratch::<[f32; 4]>(EeScreensScratch::kScratchPgsRectangle);
+    let r = UiRect::new(left, top, right, bottom);
+    direct::make(&Make::of(K::StatusBar, id as c_ulong, ui(form), index as c_ulong, border as c_ulong, r)) as usize
+}
+/// `new UIBitmap(id, bitmap, F(form)->GetControl(rectangle)->GetRectangle(), form, index)`.
+pub(crate) fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize {
+    let r = rect(direct::control(ui(form), rectangle as c_ulong) as usize);
+    let mut m = Make::of(K::Bitmap, id as c_ulong, ui(form), index as c_ulong, 0, r);
+    m.normal = bitmap as isize;
+    direct::make(&m) as usize
 }

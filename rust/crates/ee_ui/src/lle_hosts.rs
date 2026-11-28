@@ -492,6 +492,17 @@ unsafe fn button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d:
     0
 }
 
+/// `RadioOf`: the Rust button of the form's control `a` when it is a radio button, else 0 (the C++'s
+/// `GetType() == kControlTypeRadioButton` test: only `UIRadioButton` answers it, and only its record is a radio's).
+///
+/// # Safety
+/// The host contract: `o` a live button.
+#[cfg(not(any(test, feature = "no_cpp")))]
+unsafe fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+    let form = crate::direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+    crate::direct::radio(crate::direct::control(form, a as core::ffi::c_ulong)) as isize
+}
+
 /// UIButton's host (and its subclasses'): the base, media and part ops, then the button's.
 ///
 /// # Safety
@@ -1233,7 +1244,7 @@ unsafe fn tbl_text_list(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
 /// # Safety
 /// The host contract: `a` a live [`crate::tableobj::EeUiTableMake`].
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn table_make(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+pub(crate) unsafe fn table_make(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
     // SAFETY: the contract
     let kind = unsafe { (*(a as *const crate::tableobj::EeUiTableMake)).kind } as usize;
     use crate::buttonobj::EeUiButtonCall as B;
@@ -1549,3 +1560,179 @@ pub(crate) use fields::{
     left_down as control_left_down, right_down as control_right_down, set_left_down as control_set_left_down,
     set_right_down as control_set_right_down,
 };
+
+/// The toolkit's own controls made of a control's parts (LLE/UI round 5): the combo box's drop button, text box and
+/// list, the scroll bars of an edit box, a list and a label, the scroll bar's slider and arrows, the button's label.
+/// Each was a C++ `new` of a toolkit class with its owner's id, form and index; each is now the controls table's
+/// maker of the class ([`crate::direct::make`]) over the same arguments.
+#[cfg(not(any(test, feature = "no_cpp")))]
+pub(crate) mod makers {
+    use core::ffi::{c_ulong, c_void};
+
+    use crate::direct::{self, Cpp};
+    use crate::rect::UiRect;
+    use crate::tableobj::{EeUiTableKind as K, EeUiTableMake as Make};
+
+    /// The arguments for a part of `owner` (its id, form and index; `border`), of `kind` in `rect`.
+    fn part(owner: *mut c_void, kind: K, rect: UiRect, border: c_ulong) -> Make {
+        let (id, form, index) =
+            direct::with_fields(owner, |r| (r.mId, r.mForm, r.mIndex)).unwrap_or((0, core::ptr::null_mut(), 0));
+        Make::of(kind, id, form, index, border, rect)
+    }
+
+    /// `owner`'s border thickness.
+    fn border(owner: *mut c_void) -> c_ulong {
+        direct::with_fields(owner, |r| r.mBorderThickness).unwrap_or(0)
+    }
+
+    /// `new UIHotKey` (a form's hot key, made empty).
+    pub(crate) fn hot_key_new() -> *mut c_void {
+        let null = core::ptr::null_mut();
+        // SAFETY: the case reads none of its arguments
+        unsafe { super::ee_uicpp_form_hot_key_new(null, 0, 0, 0, 0, null as *mut f32) as *mut c_void }
+    }
+
+    /// `new UIScrollBar(owner's id, GE2DPoint(x, y), length, 1, owner's form, index, border)`.
+    fn scroll_bar(owner: *mut c_void, x: f32, y: f32, length: f32) -> Cpp {
+        let mut m = part(owner, K::ScrollBar, UiRect::new(x, y, 0.0, 0.0), border(owner));
+        m.length = length;
+        m.style = 1;
+        direct::make(&m)
+    }
+
+    /// `UIObjHost::Rect(f)`: the floats bottom, left, right, top.
+    ///
+    /// # Safety
+    /// `f` four live floats.
+    unsafe fn host_rect(f: *const f32) -> UiRect {
+        // SAFETY: the contract
+        unsafe { UiRect::new(*f.add(1), *f.add(3), *f.add(2), *f) }
+    }
+
+    /// `new UIButton(combo's id, normal, NULL, pressed, rect, form, index, 0)`: the combo box's drop button.
+    pub(crate) fn combo_new_drop(combo: usize, normal: usize, pressed: usize, l: f32, t: f32, r: f32, b: f32) -> usize {
+        let mut m = part(combo as *mut c_void, K::Button, UiRect::new(l, t, r, b), 0);
+        (m.normal, m.pressed) = (normal as isize, pressed as isize);
+        direct::make(&m) as usize
+    }
+
+    /// `new UITextLabel(UWideString(""), font, combo's id, rect, form, 0, index, border)`: the combo box's text.
+    pub(crate) fn combo_new_label(combo: usize, font: usize, l: f32, t: f32, r: f32, b: f32, border: c_ulong) -> usize {
+        let mut m = part(combo as *mut c_void, K::TextLabel, UiRect::new(l, t, r, b), border);
+        m.font = font as isize;
+        m.chars = c"".as_ptr();
+        direct::make(&m) as usize
+    }
+
+    /// `new UIEditBox(combo's id, font, max_chars, false, rect, form, index, border, false, false)`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn combo_new_edit(
+        combo: usize,
+        font: usize,
+        max_chars: c_ulong,
+        l: f32,
+        t: f32,
+        r: f32,
+        b: f32,
+        border: c_ulong,
+    ) -> usize {
+        let mut m = part(combo as *mut c_void, K::EditBox, UiRect::new(l, t, r, b), border);
+        m.font = font as isize;
+        m.max_chars = max_chars as core::ffi::c_long;
+        direct::make(&m) as usize
+    }
+
+    /// `new UILBString(combo's id, *data, font, true, rect, form, index, border)`: the drop-down list.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn combo_new_list(
+        combo: usize,
+        data: usize,
+        font: usize,
+        l: f32,
+        t: f32,
+        r: f32,
+        b: f32,
+        border: c_ulong,
+    ) -> usize {
+        let mut m = part(combo as *mut c_void, K::ListBox, UiRect::new(l, t, r, b), border);
+        (m.strings, m.font, m.flag_a) = (data as isize, font as isize, true);
+        direct::make(&m) as usize
+    }
+
+    /// The edit box's scroll bar at (x, y).
+    pub(crate) fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize {
+        scroll_bar(edit as *mut c_void, x, y, length) as usize
+    }
+
+    /// `CreateScrollBar` of a list box or a label (`o`): at (f[0], f[1]), f[2] long.
+    ///
+    /// # Safety
+    /// The host contract: `f` three live floats.
+    pub(crate) unsafe fn create_scroll_bar(
+        o: *mut c_void,
+        _: isize,
+        _: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
+        // SAFETY: the contract
+        let (x, y, length) = unsafe { (*f, *f.add(1), *f.add(2)) };
+        scroll_bar(o, x, y, length) as isize
+    }
+
+    /// The button `o`'s label: `new UITextLabel(*text a, font b, id, UIObjHost::Rect(f), form, 0, index, 0)`.
+    ///
+    /// # Safety
+    /// The host contract: `a` a live `UWideString`, `f` four live floats.
+    pub(crate) unsafe fn button_label_create(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
+        // SAFETY: the contract
+        let mut m = part(o, K::TextLabel, unsafe { host_rect(f) }, 0);
+        (m.text, m.font) = (a, b);
+        direct::make(&m) as isize
+    }
+
+    /// The scroll bar `o`'s slider: `new UISlider(id, UIObjHost::Rect(f), style a, form, index, border b)`.
+    ///
+    /// # Safety
+    /// The host contract: `f` four live floats.
+    pub(crate) unsafe fn bar_create_slider(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
+        // SAFETY: the contract
+        let mut m = part(o, K::Slider, unsafe { host_rect(f) }, b as c_ulong);
+        m.style = a as core::ffi::c_long;
+        direct::make(&m) as isize
+    }
+
+    /// The scroll bar `o`'s 19 x 19 arrow at (f[0], f[1]): `new UIButton(id, a, NULL, b, rect, form, index, 0)`.
+    ///
+    /// # Safety
+    /// The host contract: `f` two live floats.
+    pub(crate) unsafe fn bar_create_button(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
+        // SAFETY: the contract
+        let (x, y) = unsafe { (*f, *f.add(1)) };
+        let mut m = part(o, K::Button, UiRect::new(x, y, x + 19.0, y + 19.0), 0);
+        (m.normal, m.pressed) = (a, b);
+        direct::make(&m) as isize
+    }
+}

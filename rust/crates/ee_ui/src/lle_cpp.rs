@@ -402,17 +402,12 @@ shims! {
     fn list_text(list: usize) -> usize = ee_uicpp_list_text;
     fn combo_process_down(combo: usize) = ee_uicpp_combo_process_down;
     fn combo_process_up(combo: usize) = ee_uicpp_combo_process_up;
-    fn combo_new_drop(combo: usize, normal: usize, pressed: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_combo_new_drop;
-    fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_label;
-    fn combo_new_edit(combo: usize, font: usize, max_chars: c_ulong, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_edit;
-    fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_list;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = ee_uicpp_list_selected_color;
     fn list_line_count(list: usize) -> u32 = ee_uicpp_list_line_count;
     fn combo_set_rust(combo: usize, rust: usize) = ee_uicpp_combo_set_rust;
     fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = ee_uicpp_list_change_selection;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
-    fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = ee_uicpp_edit_scroll_bar_new;
     rust:
     // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
     fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
@@ -505,6 +500,12 @@ shims! {
     fn control_ime_open(control: usize) -> c_long = crate::lle_hosts::chains::control_ime_open;
     fn control_set_bg_opacity(control: usize, opacity: f32) = crate::lle_hosts::chains::control_set_bg_opacity;
     fn control_set_bg_color(control: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::control_set_bg_color;
+    // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
+    fn combo_new_drop(combo: usize, normal: usize, pressed: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::makers::combo_new_drop;
+    fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_label;
+    fn combo_new_edit(combo: usize, font: usize, max_chars: c_ulong, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_edit;
+    fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_list;
+    fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's

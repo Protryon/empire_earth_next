@@ -19,6 +19,7 @@
 #include "rust/ui/obj.h"
 #include <stddef.h>
 
+#include <type_traits>
 #include <vector>
 #include "lle/UIControl.h"
 
@@ -47,7 +48,7 @@ template <class T> struct UILineOps {
     {
         return (*static_cast<P*>(inSort))(*static_cast<const T*>(a), *static_cast<const T*>(b));
     }
-    static constexpr EeUiLineOps kOps = {Make, Clone, Free, Assign, Text, FromText};
+    static constexpr EeUiLineOps kOps = {Make, Clone, Free, Assign, Text, FromText, std::is_same<T, UWideString>::value};
 };
 
 // mData / mCopyLineArray: a view of the Rust list's lines (inWhich 0, 1)

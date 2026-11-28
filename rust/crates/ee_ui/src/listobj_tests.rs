@@ -135,7 +135,7 @@ fn numbers(o: &EeUiList) -> Vec<u32> {
 
 #[test]
 fn the_lines_are_owned_inserted_found_and_freed() {
-    let ops = EeUiLineOps { make, clone, free, assign, text, from_text };
+    let ops = EeUiLineOps { make, clone, free, assign, text, from_text, wide: false };
     let data = [5u32, 1, 9];
     let mut o = EeUiList::new(Host { obj: core::ptr::null_mut(), f: Some(host) }, 16, true, 2);
     // SAFETY: three numbers

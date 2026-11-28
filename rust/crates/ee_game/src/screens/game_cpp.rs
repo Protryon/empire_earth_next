@@ -468,7 +468,7 @@ shims! {
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = ee_screenscpp_mini_map_refresh;
     fn set_camera_following(following: bool) = ee_screenscpp_set_camera_following;
-    fn hot_key_new() -> usize = ee_screenscpp_hot_key_new;
+    fn hot_key_new() -> usize = obj_direct::hot_key_new;
     fn hot_key_set_key(key: usize, code: u32) = scr_direct::hot_key_set_key;
     fn hot_key_set_just_pressed(key: usize, event: usize) = scr_direct::hot_key_set_just_pressed;
     fn chat_set_enter_trigger(form: usize, event: usize) = scr_direct::chat_set_enter_trigger;
@@ -513,7 +513,7 @@ shims! {
     fn control_id(control: usize) -> u32 = scr_direct::control_id;
     fn control_index(control: usize) -> u32 = scr_direct::control_index;
     fn control_border(control: usize) -> u32 = scr_direct::control_border;
-    fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize = ee_screenscpp_pgs_status_bar_new;
+    fn pgs_status_bar_new(id: u32, form: usize, index: u32, border: u32) -> usize = obj_direct::pgs_status_bar_new;
     fn status_bar_clear_text(bar: usize) = ee_screenscpp_status_bar_clear_text;
     fn form_add_control(form: usize, control: usize, group: u32) = scr_direct::form_add_control;
     fn control_string_id(form: usize, control: u32) -> u32 = scr_direct::control_string_id;
@@ -532,7 +532,7 @@ shims! {
     fn bitmap_new() -> usize = ee_screenscpp_bitmap_new;
     fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
     fn bitmap_stretch_to_control(bitmap: usize, form: usize, control: u32, width: f32, height: f32, screen: u32) = obj_direct::bitmap_stretch_to_control;
-    fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = ee_screenscpp_ui_bitmap_new;
+    fn ui_bitmap_new(id: u32, bitmap: usize, form: usize, rectangle: u32, index: u32) -> usize = obj_direct::ui_bitmap_new;
     fn bitmap_dereference(bitmap: usize) = ee_screenscpp_bitmap_dereference;
     fn spec_first_file(search: usize, pattern: EeScreensShimText, found: usize) -> i32 = ee_screenscpp_spec_first_file;
     fn spec_next_file(search: usize, found: usize) -> i32 = ee_screenscpp_spec_next_file;
@@ -1557,8 +1557,8 @@ shims! {
     fn sba_rect_bottom(rect: usize) -> f32 = obj_direct::sba_rect_bottom;
     fn sba_rect_width(rect: usize) -> f32 = obj_direct::sba_rect_width;
     fn sba_rect_height(rect: usize) -> f32 = obj_direct::sba_rect_height;
-    fn sba_icon_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_sba_icon_new;
-    fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_sba_bar_new;
+    fn sba_icon_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_icon_new;
+    fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_bar_new;
     fn sba_bar_verify(bar: usize) = ee_screenscpp_sba_bar_verify;
     fn sba_bar_green(bar: usize) = obj_direct::sba_bar_green;
     fn sba_bar_grey(bar: usize) = obj_direct::sba_bar_grey;
@@ -1570,7 +1570,7 @@ shims! {
     fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
     fn sba_font_bitmap_new(font: usize, form: usize) = ee_screenscpp_sba_font_bitmap_new;
     fn sba_font_dereference(font: usize) = ee_screenscpp_sba_font_dereference;
-    fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_sba_value_new;
+    fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
     fn sba_value_verify(bar: usize) = ee_screenscpp_sba_value_verify;
     fn sba_value_right(bar: usize, which: u32) = obj_direct::sba_value_right;
     fn sba_value_white(bar: usize, which: u32) = obj_direct::sba_value_white;
@@ -1786,7 +1786,7 @@ shims! {
     fn sc_pgs_set_r(index: u32, value: f32) = ee_screenscpp_sc_pgs_set_r;
     fn sc_pgs_apply_r(form: usize, control: u32) = ee_screenscpp_sc_pgs_apply_r;
     fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
-    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = ee_screenscpp_sc_pgs_is_bitmap;
+    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = ee_screenscpp_sc_preferences_save;
     fn sc_pdcs_fill(form: usize, control: u32) = ee_screenscpp_sc_pdcs_fill;
@@ -1815,8 +1815,8 @@ shims! {
     fn sc_dsu_volume(volume: f32) = ee_screenscpp_sc_dsu_volume;
     fn sc_ce_is_edit(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_edit;
     fn sc_ce_is_label(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_label;
-    fn sc_ce_is_list(form: usize, control: u32) -> bool = ee_screenscpp_sc_ce_is_list;
-    fn sc_ce_is_combo(form: usize, control: u32) -> bool = ee_screenscpp_sc_ce_is_combo;
+    fn sc_ce_is_list(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_list;
+    fn sc_ce_is_combo(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_combo;
     fn sc_won_net_clear() = ee_screenscpp_sc_won_net_clear;
     fn sc_won_net_delete(won: usize) = ee_screenscpp_sc_won_net_delete;
     fn sc_send_player_information(a: u32, b: u32, value: i32) = ee_screenscpp_sc_send_player_information;
@@ -2069,8 +2069,8 @@ shims! {
     fn sh_select_tab(control: usize, tab: u8, page: i32) = ee_screenscpp_sh_select_tab;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
-    fn sh_is_radio(control: usize) -> bool = ee_screenscpp_sh_is_radio;
-    fn sh_radio_checked(control: usize) -> bool = ee_screenscpp_sh_radio_checked;
+    fn sh_is_radio(control: usize) -> bool = obj_direct::sh_is_radio;
+    fn sh_radio_checked(control: usize) -> bool = obj_direct::sh_radio_checked;
     fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
     fn sh_tech_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_class_name_id;
@@ -2319,8 +2319,8 @@ shims! {
     fn dlg_font_create(height: i32) = ee_screenscpp_dlg_font_create;
     fn dlg_font_release() = ee_screenscpp_dlg_font_release;
     fn dlg_button_font(button: usize) = ee_screenscpp_dlg_button_font;
-    fn dlg_new_label(dialog: usize) -> usize = ee_screenscpp_dlg_new_label;
-    fn dlg_new_edit(dialog: usize) -> usize = ee_screenscpp_dlg_new_edit;
+    fn dlg_new_label(dialog: usize) -> usize = obj_direct::dlg_new_label;
+    fn dlg_new_edit(dialog: usize) -> usize = obj_direct::dlg_new_edit;
     fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize = ee_screenscpp_dlg_new_button;
     fn dlg_edit_selected_color(edit: usize) = ee_screenscpp_dlg_edit_selected_color;
     fn dlg_edit_bg_color(edit: usize) = ee_screenscpp_dlg_edit_bg_color;
