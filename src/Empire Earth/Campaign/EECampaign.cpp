@@ -8,7 +8,6 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/UIFormManager.h"
 
 #include "ee/EECampaignFormManager.h"
 // Creates an empty campaign in the game's data directory, with no required civilization or background image

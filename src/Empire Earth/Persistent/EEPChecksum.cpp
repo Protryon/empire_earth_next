@@ -4,8 +4,6 @@
 #include <windows.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
 
 #include "ee/EEPChecksum.h"
 #include "rust/game/gamecpp.h"

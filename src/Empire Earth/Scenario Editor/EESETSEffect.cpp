@@ -10,19 +10,13 @@
 #include <windows.h>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/UITextLabel.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESMEffect.h"
-#include "lle/USingleton.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUIShell.h"
 #include "ee/EESMCondition.h"
@@ -35,10 +29,6 @@
 #include "lle/UIESliderChange.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/tech.h"
-#include "rust/game/screens.h"
-#include "rust/ui/slider_change.h"
 
 
 // The screen is whole in Rust (ee_screens editor_subscreens.rs) with its seven effect types (editor_effects.rs): the

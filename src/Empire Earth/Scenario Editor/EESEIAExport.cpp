@@ -5,8 +5,6 @@
 // editor_selt.rs; their statements are EESELoadThread.cpp's ee_screenscpp_seltx); only the answers' callbacks stay.
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 
 #include "ee/EEUIManager.h"
 // the questions' answers (the callbacks DisplayQuestion takes): the export of the spec, the import of the info

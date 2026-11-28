@@ -7,9 +7,7 @@
 #include <vector>
 #include "lle/LowLevelEngine.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEScenarioManager.h"
@@ -18,21 +16,13 @@
 #include "ee/EESMTrigger.h"
 #include "ee/EESMArea.h"
 #include "ee/EESMEffect.h"
-#include "ee/EEUnit.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EETown.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEScenarioCapture.h"
 #include "ee/EEScenarioHost.h"
 #include "ee/EESaveGameFiles.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "rust/sim/app.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/tech.h"
-#include "rust/sim/units.h"
 
 namespace {
 

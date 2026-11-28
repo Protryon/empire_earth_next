@@ -11,21 +11,17 @@
 #include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 
 #include "lle/UITriStateCheckBox.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIShell.h"
 #include "ee/EESEARust.h"
-#include "rust/game/screens.h"
 void FillPlaceComboBox(bool inAreas, UITextLabel* inLabel, UIComboBox* inComboBox);   // EESETSEffect.cpp
 
 // ---- the host of the editor's events (ee_screens scenario_editor.rs): inForm is the scenario editor's form,

@@ -10,14 +10,12 @@
 #include <algorithm>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/UResourceFile.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnitClassKinds.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"                // gWorld.mUsingCarbon
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERandomMapClass.h"

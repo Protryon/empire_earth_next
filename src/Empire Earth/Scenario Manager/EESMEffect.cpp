@@ -10,27 +10,20 @@
 #include "ee/EESMEffect.h"
 #include "ee/EESMObject.h"
 #include "ee/EESMArea.h"
-#include "lle/USingleton.h"
 #include "ee/EECalamityManager.h"   // (also defines DeleteVectorContents: ee/EEDeleteVectorContents.h)
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEPhysics.h"
 #include "lle/SESoundManager.h"
 #include "ee/EEUserInterface.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEGameSound.h"
 #include "ee/EEScenarioHost.h"
 
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EETown.h"
 
 // Reset's and Copy's single statements (effect_copy.rs EE_SCENARIO_EC_*): the texts by number, the record, the objects
@@ -54,16 +47,12 @@ extern "C" int64_t ee_scenariocpp_effect(uint32_t inOp, void* a, const void* b, 
     return 0;
 }
 
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnitUtilities.h"
-#include "ee/EEMedia.h"
 #include "ee/EESoundObject.h"
 
 #include "ee/EEGraphicEffect.h"
-#include "ee/EEEnvironmentManager.h"
 #include "ee/EEMiniMap.h"
-#include "lle/UIFormManager.h"
 #include "ee/EEUISCIFormManager.h"
 #include "ee/EECalamityClass.h"
 
@@ -74,14 +63,8 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 #include "ee/EEUnitBehavior.h"
 
 #include "ee/EEHerd.h"
-#include "rust/base/math.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/screens.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
-#include "rust/sim/tech.h"
-#include "rust/game/rts.h"
 
 
 // what one effect's run keeps between its world calls (entry.rs makes and frees it: EE_SCENARIO_WORLD_RUN_*) (ee_scenario effect.rs, effect_ai.rs, task.rs): the

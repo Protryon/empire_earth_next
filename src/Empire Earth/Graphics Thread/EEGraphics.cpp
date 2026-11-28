@@ -5,13 +5,9 @@
 #include <windows.h>
 #include <deque>
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
 #include "lle/GERasterizer.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
@@ -19,8 +15,6 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
 #include "ee/EEGraphics.h"
-#include "rust/game/rts.h"
-#include "rust/render/dx7.h"
 #include "rust/game/gamecpp.h"
 // the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
 // them, so the port has neither

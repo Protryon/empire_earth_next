@@ -7,7 +7,6 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/UIFormManager.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EECampaignFormManager.h"

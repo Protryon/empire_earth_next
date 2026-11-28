@@ -7,7 +7,6 @@
 #include <windows.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
 #include "lle/GERasterizer.h"
@@ -16,13 +15,11 @@
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
 #include "ee/EEPlayer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphics.h"
 #include "ee/EERenderObject.h"
 #include "ee/EEROWater.h"
 #include "ee/EEUnitPicker.h"
-#include "rust/render/gfx.h"
 #include "rust/game/gamecpp.h"
 
 // The picker's decisions are ee_gfx pick.rs (RUST_PLAN R4.4): the ray, the tolerances, the pick scales and the large

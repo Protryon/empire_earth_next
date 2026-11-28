@@ -5,16 +5,13 @@
 #include <windows.h>
 #include <list>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/SESoundManager.h"
 #include "lle/NEMessage.h"
 #include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 #include "lle/NESynchronousServer.h"
-#include "lle/NESynchronousClient.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EECommunications.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -22,15 +19,11 @@
 #include "ee/EEMouse.h"
 #include "ee/EEMessage.h"
 #include "ee/EEUserInterface.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
 #include "ee/EEDoppelganger.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEHerd.h"
 #include "ee/EECPASGFlags.h"
 #include "ee/EEAreaUtilities.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWonNet.h"
@@ -48,10 +41,7 @@
 #include "ee/EESoundObject.h"
 #include "ee/EEARust.h"
 #include "ee/EECombatGoals.h"
-#include "rust/game/app.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/physics.h"
-#include "rust/sim/units.h"
 
 // ------------------------------------------------------------------------------------------------ the host
 // The game's actions' host (ee_screens game_actions.rs: EE_SCREENS_GA_OP_*; ee/EEARust.h). The original units'

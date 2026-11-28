@@ -15,7 +15,6 @@
 #include "ee/EEDeleteVectorContents.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -25,19 +24,13 @@
 #include "GEWindow.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUserInterface.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEGameSound.h"
 #include "lle/NESynchronousCommunications.h"
 #include "ee/EECommunications.h"
 #include "ee/EEScenarioHost.h"
-#include "rust/game/app.h"
 #include "rust/sim/units.h"
-#include "rust/game/gamecpp.h"
-#include "rust/sim/scenario.h"
-#include "rust/render/ge.h"
 
 bool gScenarioSimDialogs = false;
 

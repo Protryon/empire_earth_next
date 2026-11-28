@@ -9,19 +9,15 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/U2DSparseArray.h"
 
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEFormation.h"
-#include "ee/EEAIArea.h"
 #include "ee/EETown.h"
 #include "rust/sim/units.h"
 

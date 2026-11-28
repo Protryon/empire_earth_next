@@ -9,9 +9,7 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/USingleton.h"
 
-#include "ee/EEEffectManager.h"
 #include "ee/EECalamity.h"
 #include "ee/EEVectorIO.h"
 #include "ee/EECalamityClass.h"
@@ -20,11 +18,9 @@
 #include "ee/EEContagionFunctor.h"
 #include "ee/EEContagionManager.h"
 #include "ee/EEUnit.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEAreaUtilities.h"
-#include "ee/RTSWorld.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPlayer.h"
 #include "rust/game/gamecpp.h"

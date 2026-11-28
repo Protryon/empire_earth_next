@@ -18,13 +18,11 @@
 
 #include "lle/LowLevelEngine.h"
 #include "platform/PlatMessage.h"
-#include "lle/GEColor.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECPBehavior.h"
-#include "rust/sim/tech.h"
 #include "ee/EERules.h"
 
 #include "EEDataTextSpecs.h"
@@ -49,9 +47,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ee/EETerrainColorTable.h"
-#include "rust/render/dx7.h"
-#include "rust/render/ge.h"
-#include "rust/ui/hotkeyobj.h"
 #include "rust/game/gamecpp.h"
 
 // The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)

@@ -6,23 +6,16 @@
 #include <windows.h>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/UITextLabel.h"
-#include "lle/UIListBox.h"
-#include "lle/GEText.h"
-#include "lle/UILBString.h"
 #include "lle/UIFileComboBox.h"
 #include "lle/UIRadioButton.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EESMCondition.h"
 #include "ee/EESMTrigger.h"
 #include "ee/EEScreenEvent.h"
-#include "rust/sim/scenario.h"
 
 
 // The trigger screen whole in Rust (ee_screens editor_trigger.rs): the constructor (0x59393b), the destructor

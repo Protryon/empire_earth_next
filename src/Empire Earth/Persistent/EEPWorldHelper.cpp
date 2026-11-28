@@ -5,12 +5,7 @@
 #include <deque>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGameState.h"
 #include "ee/EEPWorldHelper.h"
@@ -18,15 +13,10 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
-#include "lle/U2DSparseArray.h"
-#include "lle/U2DPolygon.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
 #include <algorithm>
 #include <memory>
@@ -38,7 +28,6 @@
 #include "ee/EEPPlayerHelper.h"
 #include "ee/EECPEngine.h"
 #include "ee/EECPNextUnits.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEPChecksum.h"
 #include <time.h>
@@ -58,19 +47,12 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include <functional>
-#include "ee/EEGameStateLoader.h"
 #include "ee/EEPersistentTemplates.h"
 #include <utility>
-#include "lle/USingleton.h"
 #include "ee/EECalamity.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEContagionManager.h"
-#include "rust/game/cp_engine.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/units.h"
-#include "rust/base/fs.h"
 #include "rust/game/gamecpp.h"
 
 // The saved world's bodies are ee_game gamecpp persist_world.rs (game core lane, round 9): the constructors, Load,

@@ -10,18 +10,14 @@
 #include "lle/GETextureManager.h"
 #include "lle/GETexture.h"
 #include "lle/GEViewport.h"
-#include "lle/GERhombus.h"
 #include "lle/Input System.h"
-#include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EESEUnit.h"
 #include "ee/EEUIFScenarioEditor.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUnit.h"
@@ -47,9 +43,6 @@ bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x21
 #include "ee/EEStringIDs.h"
 #include "ee/EEGraphics.h"
 #include "rust/game/gamecpp.h"
-#include "rust/sim/units.h"
-#include "rust/game/screens.h"
-#include "rust/render/ge.h"
 #include "rust/game/tech_tree.h"
 
 

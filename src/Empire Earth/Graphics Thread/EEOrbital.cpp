@@ -11,7 +11,6 @@
 
 #include "ee/EEPhysics.h"
 #include "ee/EEGraphicObject.h"
-#include "rust/render/gfx.h"
 #include "rust/game/gamecpp.h"
 
 

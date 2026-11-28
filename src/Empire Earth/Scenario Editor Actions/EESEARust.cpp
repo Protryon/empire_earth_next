@@ -10,13 +10,8 @@
 // 0x1a86ff..0x1a8d3e and EESEAPaintTerrain.cpp 0x1a8d3e..0x1a9112 (their deque and std::sort COMDATs with them).
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/NEMessage.h"
-#include "lle/UITextLabel.h"
-#include "lle/GETerrainMesh.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -38,16 +33,11 @@
 #include "ee/EEMessage.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EESEARust.h"
-#include "ee/EESERBUnitTypes.h"   // gMaxPlayers
 #include "ee/EEUICCommandUnits.h"
 #include "ee/EESEUICCommandUnits.h"
 #include "ee/EEUIShell.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/sim/app.h"
-#include "rust/sim/units.h"
-#include "rust/render/gfx.h"
 
 // ------------------------------------------------------------------------------------------------ the classes' parts
 // The editor kinds' C++ (ee/EEARust.h): the load text's post from the load thread (the trigger tab's object

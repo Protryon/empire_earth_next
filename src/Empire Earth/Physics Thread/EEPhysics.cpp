@@ -5,12 +5,9 @@
 #include <vector>
 #include <stdlib.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/NEMessage.h"
 #include "lle/Input System.h"
-#include "lle/GERhombus.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEMessage.h"
@@ -25,11 +22,6 @@
 #include "lle/UIBlinkingButton.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
-#include "lle/USingleton.h"
-#include "lle/UResourceFile.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/NESynchronousClient.h"
-#include "ee/EEClient.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEContagionManager.h"
 #include "ee/EEPathManager.h"
@@ -40,15 +32,8 @@
 #include "ee/EEMap.h"
 #include <functional>
 #include "ee/EEGameLog.h"
-#include "rust/game/game_log.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/sim/units.h"
-#include "rust/sim/scenario.h"
-#include "rust/render/gfx.h"
-#include "rust/sim/tech.h"
-#include "rust/net/net.h"
 // chain at 0x551c28 (wrapper)
 //   object 0x931ce0  ctor __imp_??0UString@@QAE@PBD@Z  dtor __imp_??1UString@@UAE@XZ
 

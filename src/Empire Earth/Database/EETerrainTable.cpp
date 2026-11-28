@@ -13,7 +13,6 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GESurface.h"
 
 #include "ee/EEDatabaseTables.h"

@@ -10,12 +10,9 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
 #include "rust/sim/units.h"

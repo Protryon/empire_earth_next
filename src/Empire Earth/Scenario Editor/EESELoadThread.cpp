@@ -8,13 +8,9 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 
-#include "lle/GETerrainMesh.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -27,11 +23,6 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESEARust.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
-#include "rust/game/tech_tree.h"
 
 
 void EESEImportTextAnswer(UIForm* inInfo);   // the questions' answers (EESEIAExport.cpp)

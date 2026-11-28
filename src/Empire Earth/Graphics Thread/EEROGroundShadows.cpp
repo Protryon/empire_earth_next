@@ -10,7 +10,6 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "ee/EERenderObject.h"
 #include "ee/EEROGroundShadows.h"
 #include "rust/game/gamecpp.h"
 

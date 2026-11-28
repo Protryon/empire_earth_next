@@ -8,7 +8,6 @@
 #include <stdint.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GESurface.h"
 #include "ee/EETerrainColorTable.h"
 #include "rust/game/gamecpp.h"

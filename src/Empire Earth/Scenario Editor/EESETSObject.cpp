@@ -7,23 +7,15 @@
 #include <string>
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
-#include "lle/GERhombus.h"
-#include "lle/UITextLabel.h"
 
 
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
-#include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUnit.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EESMObject.h"
 #include "ee/EEARust.h"
-#include "ee/EEUICSelectUnits.h"
 #include "ee/EESEUICTriggerSelectUnits.h"
-#include "rust/sim/scenario.h"
-#include "rust/game/screens.h"
 
 // Unit action names are the real EEUnitAction::sActionNames table at 0x563668.
 

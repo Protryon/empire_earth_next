@@ -5,12 +5,8 @@
 #include <windows.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/NEMessage.h"
 #include "lle/NESynchronousClient.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"

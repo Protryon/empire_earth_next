@@ -5,10 +5,8 @@
 #include <windows.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMCondition.h"
@@ -21,9 +19,7 @@
 #include "ee/EEUnitBehavior.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEEnvironmentManager.h"
-#include "rust/sim/ai.h"
 #include "rust/sim/units.h"
-#include "rust/game/physics.h"
 #include "rust/game/gamecpp.h"
 
 namespace {

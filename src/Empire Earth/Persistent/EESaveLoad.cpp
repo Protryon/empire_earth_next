@@ -17,7 +17,6 @@ UWideString gLoadSaveErrorMessage;
 #include <string.h>
 #include <deque>
 #include <map>
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
 #include <algorithm>
 #include <functional>

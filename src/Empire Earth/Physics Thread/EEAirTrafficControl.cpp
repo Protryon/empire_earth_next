@@ -8,9 +8,7 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEPhysics.h"
 #include "rust/sim/units.h"

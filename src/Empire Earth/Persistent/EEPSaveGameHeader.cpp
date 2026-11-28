@@ -4,10 +4,7 @@
 #include <windows.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
 
-#include "ee/EEGameOptions.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "rust/game/gamecpp.h"
 

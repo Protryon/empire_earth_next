@@ -8,29 +8,20 @@
 #include <set>
 #include <algorithm>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "lle/UITextLabel.h"
-#include "lle/UIFormManager.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
-#include "ee/EECivilizationBuilder.h"
 #include <memory>
 #include "ee/EEStringIDs.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
 
 
 

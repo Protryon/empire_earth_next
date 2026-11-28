@@ -5,7 +5,6 @@
 #include <windows.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEViewport.h"
 #include "rust/game/gamecpp.h"
 #include "ee/EEROUserInterface.h"
 

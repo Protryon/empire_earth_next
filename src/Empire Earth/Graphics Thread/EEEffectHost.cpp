@@ -14,7 +14,6 @@
 #include <utility>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GETextureCoordinate.h"
 #include "lle/GETextureManager.h"
 #include "lle/GEScreen.h"
@@ -27,11 +26,9 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEGraphics.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGameSound.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
@@ -48,11 +45,6 @@
 #include "ee/EEUGRust.h"
 #include "ee/EEAEManager.h"
 #include "ee/EESaveGameFiles.h"
-#include "rust/game/preload_media.h"
-#include "rust/sim/units.h"
-#include "rust/render/gfx.h"
-#include "rust/render/dx7.h"
-#include "rust/render/ge.h"
 #include "rust/game/gamecpp.h"
 
 // The effects' meshes built in Rust (rust/crates/ee_render/src/gfx mesh.rs: the farm's, the volcano's) are stored

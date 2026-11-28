@@ -10,7 +10,6 @@
 #include <algorithm>
 #include "ee/EESMTrigger.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUnit.h"
 
@@ -20,16 +19,11 @@
 #include "ee/EESMArea.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EEScenarioHost.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEUnitUtilities.h"
 #include "ee/EECombatGoals.h"
 #include "ee/EESMCondition.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EETown.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
 
 // Creates an object named None that picks units on the map, owned by and selected by player 7, with no filters
 // (the numbers: ee_scenario fields.rs object_defaults)

@@ -5,7 +5,6 @@
 #include <set>
 #include "lle/LowLevelEngine.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -17,11 +16,7 @@
 #include "ee/EEGameVariant.h"
 #include "lle/UResourceFile.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEScenarioHost.h"
 #include "ee/EEUnitUtilities.h"   // EEReplaceQueuedTechnology
-#include "rust/game/rts.h"
-#include "rust/sim/units.h"
-#include "rust/sim/scenario.h"
 
 // The pathfinding functor of attribute 42 (its step: ee_sim scenario event.rs)
 class EEUnitSetFunctorModifyPathfindingBehavior : public EEUnitSetFunctor {

@@ -3,7 +3,6 @@
 // file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
 #include <windows.h>
 
-#include "lle/LowLevelEngine.h"
 
 #include "ee/EEMouse.h"
 #include "rust/game/gamecpp.h"
