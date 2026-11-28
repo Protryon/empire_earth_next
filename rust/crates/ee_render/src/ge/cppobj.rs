@@ -147,12 +147,8 @@ pub unsafe fn vertex_type(array: usize) -> c_ulong {
     }
 }
 
-/// A C++ `UString`: its vtable pointer, then `ee_ustring`'s record.
-#[repr(C)]
-pub struct CppUString {
-    pub vtable: *const c_void,
-    pub state: EeUString,
-}
+/// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
+pub type CppUString = ee_base::ustring::EeUStringObj;
 
 /// A C++ `UWideString`: its vtable pointer, then `ee_ustring`'s record.
 #[repr(C)]
@@ -170,7 +166,7 @@ pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
 /// `s` is a live `UString`.
 pub unsafe fn ustr<'a>(s: usize) -> &'a mut EeUString {
     // SAFETY: the caller's contract
-    unsafe { &mut (*(s as *mut CppUString)).state }
+    unsafe { &mut *(*(s as *mut CppUString)).rec }
 }
 
 /// The record of a C++ `UWideString`.
@@ -285,31 +281,24 @@ pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
     unsafe { wstr(s).byte_length }
 }
 
-/// A C++-layout `UString` made and freed by Rust (the unit tests' hosts: a NULL vtable Rust never calls).
+/// A C++-layout `UString` made and freed by Rust (the unit tests' hosts).
 pub mod testing {
     use super::*;
 
     /// `new UString` as the tests' hosts make it.
     pub fn new_ustring(text: &str) -> usize {
-        let s = Box::into_raw(Box::new(CppUString {
-            vtable: std::ptr::null(),
-            state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-        }));
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);
-        // SAFETY: a fresh record; NUL-terminated text
-        unsafe { ee_base::ustring::ee_ustring_init_text(&mut (*s).state, bytes.as_ptr() as *const c_char) };
+        // SAFETY: NUL-terminated text
+        let s = Box::into_raw(Box::new(CppUString {
+            rec: unsafe { ee_base::ustring::ee_ustring_new_text(bytes.as_ptr() as *const c_char) },
+        }));
         s as usize
     }
 
     /// `new UString` (the default capacity), as the tests' hosts make it.
     pub fn new_ustring_default() -> usize {
-        let s = Box::into_raw(Box::new(CppUString {
-            vtable: std::ptr::null(),
-            state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-        }));
-        // SAFETY: a fresh record
-        unsafe { ee_base::ustring::ee_ustring_init(&mut (*s).state) };
+        let s = Box::into_raw(Box::new(CppUString { rec: ee_base::ustring::ee_ustring_new() }));
         s as usize
     }
 
@@ -321,7 +310,7 @@ pub mod testing {
         // SAFETY: the caller's contract
         unsafe {
             let mut b = Box::from_raw(s as *mut CppUString);
-            ee_base::ustring::ee_ustring_free(&mut b.state);
+            b.free();
         }
     }
 
@@ -330,13 +319,7 @@ pub mod testing {
         // one string at least: a `new UString[0]` is a distinct address too
         let mut v: Vec<CppUString> = Vec::with_capacity(n.max(1));
         for _ in 0..n.max(1) {
-            let mut s = CppUString {
-                vtable: std::ptr::null(),
-                state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-            };
-            // SAFETY: a fresh record
-            unsafe { ee_base::ustring::ee_ustring_init(&mut s.state) };
-            v.push(s);
+            v.push(CppUString { rec: ee_base::ustring::ee_ustring_new() });
         }
         let b = v.into_boxed_slice();
         let len = b.len();
@@ -359,7 +342,7 @@ pub mod testing {
         unsafe {
             let mut b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len));
             for s in b.iter_mut() {
-                ee_base::ustring::ee_ustring_free(&mut s.state);
+                s.free();
             }
         }
     }

@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/ustring.h"
 
 /// `FSArchive`'s tables.
 struct EeFsArchive;
@@ -15,13 +16,8 @@ struct EeFsMemFile;
 /// The search path.
 struct EeFsPath;
 
-/// A `UString` member as the C++ object lays it out: its vtable pointer, then the Rust record (`EeUString`).
-struct EeFsString {
-  const void *vtable;
-  char *string;
-  unsigned long length;
-  unsigned long capacity;
-};
+/// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
+using EeFsString = EeUStringObj;
 
 /// `FSFileSpec` (and its base `FSBasicFile`) from the vtable pointer on, as the C++ object lays it out.
 struct EeFsSpec {

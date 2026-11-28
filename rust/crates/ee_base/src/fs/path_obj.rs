@@ -17,9 +17,7 @@ use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories, EeFsPathNameSink};
 use crate::fs::spec::{ee_fs_spec_assign, ee_fs_spec_init, EeFsSpec, EeFsString, TempSpec};
 use crate::fs::status;
-use crate::ustring::{
-    ee_ustring_change_case, ee_ustring_compare, ee_ustring_free, ee_ustring_init_copy, ee_ustring_init_text,
-};
+use crate::ustring::{ee_ustring_change_case, ee_ustring_compare, ee_ustring_init_copy, ee_ustring_init_text};
 
 /// The C++ objects an `FSPath` holds, made and deleted on the C++ side (FSPath.cpp), and the startup volume and
 /// directory its searches start from.
@@ -163,7 +161,7 @@ impl EeFsPath {
                     ee_ustring_init_copy(lowered.us(), (*name).usc());
                     ee_ustring_change_case(lowered.us(), false);
                     ee_fs_arch_name_member(self.archives[archive], memory_file, &lowered);
-                    ee_ustring_free(lowered.us());
+                    lowered.free();
                     *out_file = memory_file;
                 }
             } else {
@@ -214,9 +212,9 @@ impl EeFsPath {
             }
             let d = &directory.0;
             let f = &*found;
-            *archived = !(ee_ustring_compare(f.volume.string, d.volume.string) == 0
-                && ee_ustring_compare(f.directory.string, d.directory.string) == 0
-                && ee_ustring_compare(f.file.string, d.file.string) == 0);
+            *archived = !(ee_ustring_compare(f.volume.string(), d.volume.string()) == 0
+                && ee_ustring_compare(f.directory.string(), d.directory.string()) == 0
+                && ee_ustring_compare(f.file.string(), d.file.string()) == 0);
             (self.calls().spec_delete)(found);
             true
         }
@@ -353,7 +351,7 @@ pub unsafe extern "C" fn ee_fs_path_has_file(p: *const EeFsPath, name: *const c_
         let mut text = EeFsString::blank();
         ee_ustring_init_text(text.us(), name);
         let result = (*p).has_file(&text);
-        ee_ustring_free(text.us());
+        text.free();
         result
     }
 }
@@ -373,7 +371,7 @@ pub unsafe extern "C" fn ee_fs_path_archive_status(
         let mut text = EeFsString::blank();
         ee_ustring_init_text(text.us(), name);
         let result = (*p).archive_status(&text, &mut *archived);
-        ee_ustring_free(text.us());
+        text.free();
         result
     }
 }

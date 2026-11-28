@@ -33,13 +33,13 @@ constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
 
 constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 32;
 
-constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU530B88 = 24;
+constexpr static const size_t EE_GAME_SIZE_gU530B88 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gViewport = 648;
 
@@ -97,17 +97,17 @@ constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 32;
 
 constexpr static const size_t EE_GAME_SIZE_gU52A280 = 32;
 
-constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 24;
+constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitClassTable = 24;
 

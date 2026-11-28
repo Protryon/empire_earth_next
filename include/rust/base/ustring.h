@@ -7,6 +7,10 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
+/// C++.
+struct EeUString;
+
 /// A `UWideString`'s state, held by value in the C++ class (after its vtable pointer).
 struct EeUWideString {
   /// The buffer (`mString`): `capacity` bytes, at least 1.
@@ -19,14 +23,9 @@ struct EeUWideString {
   unsigned long capacity;
 };
 
-/// A `UString`'s state, held by value in the C++ class (after its vtable pointer).
-struct EeUString {
-  /// The buffer (`mString`): `capacity` bytes, at least 1.
-  char *string;
-  /// The bytes before the terminator (`mLength`).
-  unsigned long length;
-  /// The bytes allocated, the terminator included (`mCapacity`).
-  unsigned long capacity;
+/// A C++ `UString` (lle/UString.h): its record's pointer.
+struct EeUStringObj {
+  EeUString *rec;
 };
 
 /// Receives `ee_ustring_tokens`' calls (`UString::PushToken`): first with `s` NULL (clear the vector), then once
@@ -97,6 +96,54 @@ long ee_uwstring_load_file(EeUWideString *s, void *file);
 /// # Safety
 /// As [`ee_uwstring_load_file`].
 long ee_uwstring_save_file(const EeUWideString *s, void *file);
+
+/// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
+EeUString *ee_ustring_blank();
+
+/// `UString()`.
+EeUString *ee_ustring_new();
+
+/// `UString(unsigned long)`.
+///
+/// # Safety
+/// None beyond the call's.
+EeUString *ee_ustring_new_capacity(unsigned long capacity);
+
+/// `UString(const UString&)`.
+///
+/// # Safety
+/// `source` is a live record.
+EeUString *ee_ustring_new_copy(const EeUString *source);
+
+/// `UString(const char*)`.
+///
+/// # Safety
+/// `source` is a C string.
+EeUString *ee_ustring_new_text(const char *source);
+
+/// `~UString()`: the buffer and the record freed (NULL: nothing).
+///
+/// # Safety
+/// `s` is NULL or a record from one of the makers above, initialised or blank, not used again.
+void ee_ustring_delete(EeUString *s);
+
+/// `operator const char*` (NULL for a NULL handle).
+///
+/// # Safety
+/// `s` is NULL or a live record.
+const char *ee_ustring_text(const EeUString *s);
+
+/// `GetLength()`.
+///
+/// # Safety
+/// As [`ee_ustring_text`].
+unsigned long ee_ustring_length(const EeUString *s);
+
+/// `GetAllocatedLength()`.
+///
+/// # Safety
+/// As [`ee_ustring_text`].
+unsigned long ee_ustring_capacity(const EeUString *s);
 
 /// `UString()`: empty, the default capacity.
 ///

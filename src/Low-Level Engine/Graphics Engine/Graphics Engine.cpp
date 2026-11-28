@@ -70,14 +70,14 @@ extern "C" intptr_t GEVertexHost(void*, EeGeBmpOp inOp, void* inObj, intptr_t a,
 // ---- end of the vertex host
 
 // ---- the layouts Rust reads in place (ee_ge cppobj.rs, R4.3 part 17): a reference-counted object is its vtable
-// pointer, its count and its Rust object; a text, a window and a primitive their Rust object alone; a UString and a
-// UWideString their vtable pointer and ee_ustring's record
+// pointer, its count and its Rust object; a text, a window and a primitive their Rust object alone; a UString its
+// record's pointer (a handle), a UWideString its vtable pointer and ee_ustring's record
 static_assert(sizeof(GEMaterial) == 3 * sizeof(void*) && sizeof(GEFont) == 3 * sizeof(void*) &&
               sizeof(GETexture) == 3 * sizeof(void*) &&
               sizeof(GEBitmap) == 3 * sizeof(void*) && sizeof(GEFontBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
 static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
-static_assert(sizeof(UString) == sizeof(void*) + sizeof(EeUString) && sizeof(UWideString) == sizeof(void*) + sizeof(EeUWideString),
+static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*) + sizeof(EeUWideString),
               "cppobj.rs CppUString");
 
 // ---- the object host: the calls GEMaterial, GEFont, GEText and GEWindow (ee_ge smallobj.rs) make on other objects

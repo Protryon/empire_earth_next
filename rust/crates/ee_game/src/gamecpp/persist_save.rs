@@ -936,10 +936,10 @@ fn delete_text_twin(file: P) {
     let path = unsafe {
         let s = &*(file as *const ee_base::fs::spec::EeFsSpec);
         let text = |t: &ee_base::fs::spec::EeFsString| {
-            if t.string.is_null() {
+            if t.string().is_null() {
                 &[][..]
             } else {
-                std::slice::from_raw_parts(t.string as *const u8, t.length as usize)
+                std::slice::from_raw_parts(t.string() as *const u8, t.length() as usize)
             }
         };
         text_twin_path(text(&s.volume), text(&s.directory), text(&s.file))
