@@ -225,8 +225,8 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxTileSeenBy: return ((EEMapTile*)p)->IsSeenBy((EEPlayer*)a[0]);
     case O::FxPlIsAlly: return ((EEPlayer*)p)->IsAlly((EEPlayer*)a[0]);
     case O::FxGroupHasType: return ee_units_group_get((EESelectedGroup*)p, 1, (long)(unsigned long)a[0]) != 0;
-    case O::FxGroupUnit: return P64(((EESelectedGroup*)p)->GetUnit((unsigned long)a[0]));
-    case O::FxGroupNumUnits: return ((EESelectedGroup*)p)->GetNumUnits();
+    case O::FxGroupUnit: return P64(static_cast<EEComplexUnit*>(ee_units_group_unit(((EESelectedGroup*)p), (unsigned long)a[0])));
+    case O::FxGroupNumUnits: return ee_units_group_len((EESelectedGroup*)p);
     case O::FxVisibleBottomLeft: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleBottomLeftIndices(*(unsigned long*)a[0], *(unsigned long*)a[1]);
         break;
     case O::FxVisibleDimensions: gWorld.GetMap()->mTerrainMesh.GetTerrainVisibleTileDimensions(*(unsigned long*)a[0], *(unsigned long*)a[1]);

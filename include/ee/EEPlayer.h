@@ -87,21 +87,14 @@ public:
 // EeUnitsGroup holds what the C++ reads in place (mPlayer, mFormation, mKindFlags, a selection's mSavedGroup,
 // mChangeTime, mNeedsSort, a hot-key group's mIndex, an active group's mGoal and mFields); the classes add no data
 // and each member is one call (the original's virtuals dispatch on the kind in Rust). Made by New (one reference),
-// freed by the last Dereference. The C++ the bodies call is ee_units_group_host (EEGroup.cpp).
+// freed by the last Dereference. The C++ the bodies call is ee_units_group_host (EEGroup.cpp). Player/tech round 7:
+// the one-call members (Add, Contains, GetUnit, GetNumUnits, Load, Clear, RemoveUnit, Save, GetFirstUnit, the
+// selection's AddUnit) are gone: their callers call ee_units_group_* (rust/sim/units.h) directly.
 class EEGroup : public EeUnitsGroup {
 public:
     EEGroup() = delete;
     EEGroup(const EEGroup&) = delete;
     ~EEGroup() = delete;
-    void Add(EEComplexUnit* inUnit);
-    bool Contains(EEComplexUnit* inUnit);
-    EEComplexUnit* GetUnit(long inIndex);
-    unsigned long GetNumUnits();
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    void Clear();
-    void RemoveUnit(EEComplexUnit* inUnit);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    EEComplexUnit* GetFirstUnit() { return this->GetUnit(0); }   // NULL when empty
     EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
     EECPASGFlags GetFlags();                // the terrain flags every unit shares (EEGroup.cpp)
@@ -111,7 +104,6 @@ public:
 // The player's current selection (RTTI EESelectedGroup > EEGroup): EEPlayer's Reset makes two
 class EESelectedGroup : public EEGroup {
 public:
-    void AddUnit(EEComplexUnit* inUnit, bool inNeedsSort);
     EEGroup* GetSavedGroup() const { return static_cast<EEGroup*>(this->mSavedGroup); }
 };
 

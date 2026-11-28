@@ -50,6 +50,7 @@
 #include "ee/EEAreaEffectTemplate.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
+#include "rust/sim/units.h"
 
 // the 3D lines (0x529050) and a name (0x529030): one guard byte (0x529048) (provisional names)
 std::vector<EERenderLine> gU529050;
@@ -274,7 +275,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoClassFamily: return RO_UC->mFamily;
     case O::RoClassFacesCamera: return RO_UC->mFacesCamera == true;
     case O::RoScaffoldingModel: return RO_UC->mScaffoldingClass == NULL ? 0 : RO_P64(gWorld.mPlayers[a[0]]->GetUpgrade(RO_UC->mScaffoldingClass->GetUnitType())->mModel);
-    case O::RoGroupContains: return ((EEPlayer*)p)->mSelectedGroup->Contains(((EEUnit*)a[0])->GetComplexUnit());
+    case O::RoGroupContains: return ee_units_group_contains(((EEPlayer*)p)->mSelectedGroup, ((EEUnit*)a[0])->GetComplexUnit());
     case O::RoCivilizationUnchanged: return ((EEPlayer*)p)->mCivilization.GetUnchanged();
     case O::RoLabelCivilizationName: gU529030 = ((EEPlayer*)p)->mCivilization.mName;
         break;
@@ -406,7 +407,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoPlayerId: return ((EEPlayer*)p)->GetPlayerID();
     case O::RoViewedUnitId: return ((EEPlayer*)p)->mViewedUnit != NULL ? ((EEPlayer*)p)->mViewedUnit->GetUnitID() : 0;
     case O::RoSelectedViewedUnitId: return ((EEPlayer*)p)->mSelectedViewedUnit != NULL ? ((EEPlayer*)p)->mSelectedViewedUnit->GetUnitID() : 0;
-    case O::RoGroupContainsComplex: return ((EEPlayer*)p)->mSelectedGroup->Contains((EEComplexUnit*)a[0]);
+    case O::RoGroupContainsComplex: return ee_units_group_contains(((EEPlayer*)p)->mSelectedGroup, (EEComplexUnit*)a[0]);
     case O::RoUnitHitPointsValue: return RO_UN->mHitPoints;
     case O::RoUnitResourceAmount: return RO_UN->mResourceAmount;
     case O::RoCxFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();

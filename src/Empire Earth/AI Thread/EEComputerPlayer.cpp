@@ -229,7 +229,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_ACTION_CHANGED: theComplex->mUnitClass->ActionChanged(theComplex);
         return 0;
-    case EE_CP_PLAYER_GROUP_REMOVE: theComplex->GetActiveGroup()->RemoveUnit(theComplex);
+    case EE_CP_PLAYER_GROUP_REMOVE: ee_units_group_do(theComplex->GetActiveGroup(), 1, theComplex);
         return 0;
     case EE_CP_PLAYER_LOAD_UNITS: return (int64_t)theGoal->GetNumLoadUnits();
     case EE_CP_PLAYER_HAS_LOAD_UNIT: return theGoal->HasLoadUnit(theComplex) ? 1 : 0;

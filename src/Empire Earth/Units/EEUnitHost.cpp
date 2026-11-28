@@ -52,7 +52,7 @@ extern "C" int32_t ee_units_host_random(int32_t inLow, int32_t inHigh)
 
 extern "C" void ee_units_host_play_acknowledgement(void* inPlayer, void* inGroup, int32_t inIndex)
 {
-    static_cast<EEPlayer*>(inPlayer)->PlayAcknowledgement(ActiveOf(inGroup)->GetUnit(inIndex));
+    static_cast<EEPlayer*>(inPlayer)->PlayAcknowledgement(static_cast<EEComplexUnit*>(ee_units_group_unit(ActiveOf(inGroup), inIndex)));
 }
 
 extern "C" void ee_units_host_send_group_command(void* inGroup, uint32_t inTarget, void* inPlayer, int32_t inCommand, int32_t inQueue)

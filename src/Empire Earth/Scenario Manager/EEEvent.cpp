@@ -85,7 +85,7 @@ extern "C" int64_t ee_scenariocpp_event(uint32_t inOp, const int64_t* a)
         return 0;
     case EE_SCENARIO_EV_BUTTON: return R(EEButtonObject::Get((unsigned long)a[0]));
     case EE_SCENARIO_EV_SET_CLASS_BUTTON: P(EEPlayer, 0)->SetClassButton((unsigned long)a[1], P(EEButtonObject, 2)); return 0;
-    case EE_SCENARIO_EV_GROUP_FIRST: return R(P(EEPlayer, 0)->mGroups[a[1]]->GetFirstUnit());
+    case EE_SCENARIO_EV_GROUP_FIRST: return R(static_cast<EEComplexUnit*>(ee_units_group_unit(P(EEPlayer, 0)->mGroups[a[1]], 0)));
     case EE_SCENARIO_EV_UI_EXISTS: return gUserInterface != NULL;
     case EE_SCENARIO_EV_POST_REFRESH_GROUP:
         gUserInterface->PostRefreshSavedGroup(a[0]);

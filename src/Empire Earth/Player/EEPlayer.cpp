@@ -408,11 +408,11 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     case EE_UNITS_PLAYER_SAVE_AIR_LOAD:
         return EEATCLoad(thePlayer->mAirTraffic[inIndex], &theFile);
     case EE_UNITS_PLAYER_SAVE_ACTIVE_LOAD:
-        return thePlayer->mActiveGroup->Load(theMajor, theMinor, theFile);
+        return ee_units_group_file(thePlayer->mActiveGroup, false, &theFile, &EESaveFilePrimitive);
     case EE_UNITS_PLAYER_SAVE_CIV_LOAD:
         return thePlayer->mCivilization.Load(theMajor, theMinor, theFile);
     case EE_UNITS_PLAYER_SAVE_GROUP_LOAD:
-        return thePlayer->mGroups[inIndex]->Load(theMajor, theMinor, theFile);
+        return ee_units_group_file(thePlayer->mGroups[inIndex], false, &theFile, &EESaveFilePrimitive);
     case EE_UNITS_PLAYER_SAVE_CIVFILE_LOAD:
         return thePlayer->mCivilizationFile.Load(theFile);
     case EE_UNITS_PLAYER_SAVE_X_HERD_NEW: io->i = (int64_t)(uintptr_t)new EEHerd;   // (the Rust stores it: player_save.rs)
@@ -432,11 +432,11 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     case EE_UNITS_PLAYER_SAVE_AIR_SAVE:
         return EEATCSave(thePlayer->mAirTraffic[inIndex], &theFile);
     case EE_UNITS_PLAYER_SAVE_ACTIVE_SAVE:
-        return thePlayer->mActiveGroup->Save(theMajor, theMinor, theFile);
+        return ee_units_group_file(thePlayer->mActiveGroup, true, &theFile, &EESaveFilePrimitive);
     case EE_UNITS_PLAYER_SAVE_CIV_SAVE:
         return thePlayer->mCivilization.Save(theFile);
     case EE_UNITS_PLAYER_SAVE_GROUP_SAVE:
-        return thePlayer->mGroups[inIndex]->Save(theMajor, theMinor, theFile);
+        return ee_units_group_file(thePlayer->mGroups[inIndex], true, &theFile, &EESaveFilePrimitive);
     case EE_UNITS_PLAYER_SAVE_CIVFILE_SAVE:
         return thePlayer->mCivilizationFile.Save(theFile);
     case EE_UNITS_PLAYER_SAVE_HERD_SAVE:
@@ -774,7 +774,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
     case EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE: return (int64_t)theComplex->mCitizenBuildQueue.size();
-    case EE_UNITS_PLAYER_BODY_GROUP_REMOVE: theGroup->RemoveUnit(EEPlayerUnitAt(inB));
+    case EE_UNITS_PLAYER_BODY_GROUP_REMOVE: ee_units_group_do(theGroup, 1, EEPlayerUnitAt(inB));
         return 0;
     case EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromTile(static_cast<EEUnit*>(theUnit));
         return 0;
@@ -1035,26 +1035,6 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 EEPPlayerEventList::EEPPlayerEventList() { ee_units_events_init(this, &EEPPlayerEventList::Host); }
 
 EEPPlayerEventList::~EEPPlayerEventList() { ee_units_events_destroy(this, &EEPPlayerEventList::Host); }
-
-void EEGroup::Add(EEComplexUnit* inUnit) { ee_units_group_do(this, 0, inUnit); }
-bool EEGroup::Contains(EEComplexUnit* inUnit) { return ee_units_group_contains(this, inUnit); }
-
-EEComplexUnit* EEGroup::GetUnit(long inIndex)
-{ return static_cast<EEComplexUnit*>(ee_units_group_unit(this, inIndex)); }
-
-unsigned long EEGroup::GetNumUnits() { return ee_units_group_len(this); }
-
-long EEGroup::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{ return ee_units_group_file(this, false, &inFile, &EESaveFilePrimitive); }
-
-void EEGroup::Clear() { ee_units_group_do(this, 2, NULL); }
-void EEGroup::RemoveUnit(EEComplexUnit* inUnit) { ee_units_group_do(this, 1, inUnit); }
-
-long EEGroup::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{ return ee_units_group_file(this, true, &outFile, &EESaveFilePrimitive); }
-
-void EESelectedGroup::AddUnit(EEComplexUnit* inUnit, bool inNeedsSort)
-{ ee_units_group_do(this, inNeedsSort ? 11 : 12, inUnit); }
 
 EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer)
 { return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
