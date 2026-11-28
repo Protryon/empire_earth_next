@@ -148,13 +148,6 @@ bool EECanPriestConvert(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
     return ee_units_ub_body(EE_UNITS_UB_DO_CAN_PRIEST_CONVERT, UUHandle(inUnit), UUHandle(inTarget), 0, 0, 0) != 0;
 }
 
-// Tells whether a unit can attack a target from where it is; else finds the first tile of a path to a place
-// it can (outTile)
-bool EEIsAttackReachable(EEComplexUnit* inUnit, EEComplexUnit* inTarget, U2DPoint<long>* outTile)
-{
-    return ee_units_cgq_is_attack_reachable(UUHandle(inUnit), UUHandle(inTarget), &outTile->mX, &outTile->mY);   // cg_query.rs (CBXR)
-}
-
 // (The target search of 0x243d43, EEUUTargetSearch with its filter 0x24ffca and scoring 0x25000c, and the tile
 // searches 0x24fcd1 / 0x2503d7, EEUUSearchTiles: ee_combat's search_target, search.rs; its constructor 0x643e0a is
 // Search::new there. The world it asks is below.)
@@ -191,9 +184,6 @@ void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFact
 static EEUnit* EESrUnit(uint64_t inHandle) { return (EEUnit*)(uintptr_t)inHandle; }
 static EEComplexUnit* EESrComplex(uint64_t inHandle) { return (EEComplexUnit*)(uintptr_t)inHandle; }
 
-// (EEIsLineToUnitBlocked's outputs for a search: ee_sim units uu_search.rs EeUnitsSrLine, the blocker's handle its
-// EEUnit*)
-
 extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA, int64_t inC, float (*ioF)[4])
 {
     switch (inOp) {
@@ -225,8 +215,6 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_SR_DUMMY_HEAD: return RTSDummyHead(EESrUnit(inA)) != NULL;
     case EE_UNITS_SR_HIT_DISTANCE: (*ioF)[0] = EECombatHitDistanceSquared(EESrComplex(inUnit), EESrUnit(inA), (*ioF)[0], (*ioF)[1]); return 0;
     case EE_UNITS_SR_ATTACK_FACTOR: (*ioF)[0] = gToHitTable.GetAttackFactor(EESrComplex(inUnit)->GetUnitClass()->mAmmoType, EESrUnit(inA)->GetUnitClass(), EESrComplex(inUnit)->mPlayer->GetPlayerID(), EESrUnit(inA)->mPlayer->GetPlayerID()); return 0;
-    case EE_UNITS_SR_LINE_BLOCKED: return EEIsLineToUnitBlocked(EESrComplex(inUnit), EESrUnit(inA), reinterpret_cast<EEUnit**>(&UbObj<EeUnitsSrLine>(inC)->blocker), &UbObj<EeUnitsSrLine>(inC)->x, &UbObj<EeUnitsSrLine>(inC)->y);
-    case EE_UNITS_SR_REACHABLE: return EEIsAttackReachable(EESrComplex(inUnit), EESrComplex(inA), UbObj<U2DPoint<long> >(inC));
     case EE_UNITS_SR_IGNORE: EESrComplex(inUnit)->IgnoreTarget(EESrComplex(inA)); return 0;
     case EE_UNITS_SR_FOOTPRINT_TILE: EESrComplex(inUnit)->GetNearestFootprintTile(EESrUnit(inA), UbObj<long>(inC), UbObj<long>(inC) + 1); return 0;
     case EE_UNITS_SR_UNIT_ID: return (int64_t)EESrUnit(inA)->GetUnitID();
@@ -358,15 +346,6 @@ bool EEIsLineBlocked(long inX1, long inY1, long inX2, long inY2, EEUnit** outArg
 {
     return ee_units_uu_line_blocked_at(inX1, inY1, inX2, inY2, reinterpret_cast<uint64_t*>(outArg5), outX, outY);   // uu_adapt.rs
 }
-// Tells whether something on the tile line from a unit to a target blocks its shot
-// Whether something on the tile line from inUnit to inTarget blocks inUnit's shot (the shot's height runs from
-// inUnit's weapon point to the top of inTarget); outX/outY: the last tile reached (inferred)
-// With EE_SIM_CAPTURE, a CBLB record: the call's units and tiles, the result, the last tile, the blocker (uu_line.rs)
-bool EEIsLineToUnitBlocked(EEComplexUnit* inUnit, EEUnit* inTarget, EEUnit** outArg3, long* outArg4, long* outArg5)
-{
-    return ee_units_lf_line_blocked(UUHandle(inUnit), UUHandle(inTarget), (uint64_t*)outArg3, outArg4, outArg5) != 0;   // uu_line.rs
-}
-
 // The line of fire's statements (ee_sim units uu_line.rs: the walk is ee_combat's line_blocked, the shot's start
 // ee_combat's weapon_height over the weapon tag point's data gathered here, CBWP and CBLB records there)
 extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, int64_t inC, int64_t inD, float (*ioF)[4])
@@ -426,19 +405,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_LF_CONTINENT_OF: return gContinentManager.GetContinent(U2DPoint<long>((long)inC, (long)inD), (long)inB);
     }
     return 0;
-}
-
-// Shapes a wall ghost as the piece for a corner
-// (the ghost's SetAnimation reads no transformation: its facing is set first)
-void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long inRaisedCorners)
-{
-    inGhost->SetAnimation(EEOrientWallPiece(inGhost->mTransformation, inCorner, inRaisedCorners));
-}
-
-// Returns the frame set of a wall piece for a corner (1..12) and sets its facing
-long EEOrientWallPiece(GETransformation& ioTransformation, long inCorner, long)
-{
-    return ee_units_uu_orient_wall_piece(reinterpret_cast<EeGeTransformation*>(&ioTransformation), (int32_t)inCorner);   // uu_ffi.rs
 }
 
 // Moves a unit to a transformation, snapping to the closest tile when off the map
@@ -931,8 +897,6 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
         return EEGetBallisticPitch(UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inA)->GetStats(), UbObj<GE3DPoint>(inB), UbObj<GE3DPoint>((uint64_t)inC), UbObj<float>((uint64_t)inD));
     case EE_UNITS_UB_SHOOTS_HIGH: return UbObj<EEUnitClass>(inA)->mShootsHigh;
     case EE_UNITS_UB_FIRES_OVER_WALLS: return UbObj<EEComplexUnit>(inA)->GetStats()->mCanFireOverWalls;
-    case EE_UNITS_UB_LINE_TO_UNIT_BLOCKED:
-        return EEIsLineToUnitBlocked(UbObj<EEComplexUnit>(inA), UUUnit(inB), UbObj<EEUnit*>((uint64_t)inC), UbObj<long>((uint64_t)inD), UbObj<long>((uint64_t)inE));
     case EE_UNITS_UB_IS_PRIEST: return UbObj<EEUnitClass>(inA)->IsPriest();
     case EE_UNITS_UB_CAN_CONVERT: return EECanConvert(UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inB), *UbObj<bool>((uint64_t)inC));
     // EEPreviewWall's

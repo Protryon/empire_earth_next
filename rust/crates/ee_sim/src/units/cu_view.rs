@@ -342,6 +342,18 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 16 (fork B): `EEIsLineToUnitBlocked(a, unit, &b->unit, &b->x, &b->y)`
+            EE_UNITS_CU_LINE_FROM_BLOCKED => {
+                let out = b as usize as *mut c_long;
+                let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
+                    a,
+                    unit,
+                    b as usize as *mut u64,
+                    out.byte_add(std::mem::size_of::<usize>()),
+                    out.byte_add(std::mem::size_of::<usize>()).add(1),
+                );
+                i64::from(blocked != 0)
+            }
             // units round 14: the bodies' own copies of a transformation (Init's placement), IsNextToTile's rings
             // into the body's tiles, Kill's insurance power record (were C++ scratch statics)
             EE_UNITS_CU_TRANSFORMATION_COPY => {

@@ -645,6 +645,21 @@ mod game {
             unsafe {
                 match op {
                     EE_UNITS_SR_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
+                    // units round 16 (fork B): `EEIsLineToUnitBlocked(unit, a, &line->blocker, &line->x, &line->y)`
+                    EE_UNITS_SR_LINE_BLOCKED => {
+                        let line = c as usize as *mut EeUnitsSrLine;
+                        let (blocker, x, y) = (
+                            std::ptr::addr_of_mut!((*line).blocker),
+                            std::ptr::addr_of_mut!((*line).x),
+                            std::ptr::addr_of_mut!((*line).y),
+                        );
+                        i64::from(crate::units::uu_line::game::ee_units_lf_line_blocked(unit, a, blocker, x, y) != 0)
+                    }
+                    // `EEIsAttackReachable(unit, a, (U2DPoint<long>*)c)`
+                    EE_UNITS_SR_REACHABLE => {
+                        let tile = c as usize as *mut std::os::raw::c_long;
+                        i64::from(crate::combat::cg_query::ee_units_cgq_is_attack_reachable(unit, a, tile, tile.add(1)))
+                    }
                     EE_UNITS_SR_DISABLED => rec::flag(addr_of!((*rec::complex(a)).mIsDisabled)),
                     EE_UNITS_SR_LAUNCHER => i64::from(!(*rec::complex(a)).mLauncherClass.is_null()),
                     EE_UNITS_SR_MELEE => rec::flag(addr_of!((*rec::class(unit)).mIsMelee)),
