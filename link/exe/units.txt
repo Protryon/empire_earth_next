@@ -89,7 +89,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 1cba2f 1cdf25 Empire Earth/Tech Tree/EETechTree.cpp
 1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
 1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
-201fd9 20360e Empire Earth/Units/EEDoppelgangerManager.cpp
 20360e 20560c Empire Earth/Units/EEGhostUnit.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
 208c37 208e6b Empire Earth/Graphics Thread/EEOrbital.cpp

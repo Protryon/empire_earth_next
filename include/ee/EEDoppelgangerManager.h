@@ -40,7 +40,6 @@ public:
     void TileHidden(RTSTile* inTile, EEPlayer* inPlayer) { ee_units_dm_body(EE_UNITS_DM_DO_TILE_HIDDEN, inTile, (int64_t)(uintptr_t)inPlayer, 0, 0); }
     // remembers a resource, ambient, fish or building its own player cannot see (with a visibility map)
     void AddForUnseenUnit(EEComplexUnit* inUnit) { ee_units_dm_body(EE_UNITS_DM_DO_ADD_FOR_UNSEEN, inUnit, 0, 0, 0); }
-    EEDoppelganger* NewDoppelganger(bool inComplex);   // 0x2028d6: from one of the pools (provisional name)
     // as a tile comes into a player's sight: his doppelgangers on it off the map and minimap, freed
     void TileShown(EETile* inTile, long inX, long inY, EEPlayer* inPlayer) { ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, inTile, inX, inY, (int64_t)(uintptr_t)inPlayer); }
     // every doppelganger a player sees or owns the unit of, over the whole map, removed and freed

@@ -30,6 +30,10 @@
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEPathManager.h"
 #include "ee/EEUGRust.h"
+#include <typeinfo>
+#include "rust/game/gamecpp.h"   // the game state's restorables (gamecpp state.rs)
+#include "ee/EEMiniMap.h"
+#include "ee/EECombatGoals.h"
 
 // port (save version 0.256): each loaded unit's contact (collision) list as saved, by unit id, head first. The load
 // makes its own contacts while it places the units, and EEPhysicsModel reads the list before it rebuilds it (a unit
@@ -318,6 +322,101 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
         case EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY: io->i = sLoadedContacts.empty(); return 0;
         default: return 0;
         }
+    default: return 0;
+    }
+}
+
+// ---- EEDoppelgangerManager.cpp (folded in, units round 16): the doppelganger pools and their tiles, 0x201fd9..0x20360e
+// (after EEDoppelganger.cpp; EEGhostUnit.cpp follows). vtable 0x446ed8; the pools' template members,
+// EEDoppelganger's/EEComplexDoppelganger's ??_E and the chunk ctors close that unit in first-reference order.
+// obj_fields.rs reads a doppelganger's record one pointer past it (after the vtable pointer); the complex one's
+// EEDoppelganger is its first base and its own record follows it
+static const bool sDopFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsDopFields*>(reinterpret_cast<EEDoppelganger*>(0x1000))) == 0x1000 + sizeof(void*)
+    && reinterpret_cast<uintptr_t>(static_cast<EEDoppelganger*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000
+    && reinterpret_cast<uintptr_t>(static_cast<EeUnitsComplexDopFields*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000 + ((sizeof(void*) + sizeof(EeUnitsDopFields) + alignof(EeUnitsComplexDopFields) - 1) / alignof(EeUnitsComplexDopFields)) * alignof(EeUnitsComplexDopFields))
+    || (ESVerify(__FILE__, __LINE__, "the doppelganger's record follows its vtable pointer"), false);
+
+// Creates the manager with empty simple and complex doppelganger pools
+EEDoppelgangerManager::EEDoppelgangerManager()
+{
+}
+
+// Destroys the manager (the pools free themselves)
+EEDoppelgangerManager::~EEDoppelgangerManager()
+{
+}
+
+// EEDoppelganger's bodies that read its unit, the unit's class or its owner (EEDoppelganger.cpp's; the others are
+// inline in ee/EEDoppelganger.h)
+EEModel* EEDoppelganger::GetModel() { return this->GetPlayer()->mUnitClassUpgrades[this->mUnit->mUnitClass->mUnitType]->mModel; }  // the owner's model of the class
+
+float EEDoppelganger::GetScale() { return this->mUnit->mUnitClass->mScale; }
+
+bool EEDoppelganger::GetIsValid() { return this->mUnit->mIsValid; }
+
+EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
+
+// Returns whether a terrain kind is land (not deep or shallow water, cliff or space)
+// Kinds 1, 9, 10, 12 are not land. An ordinary function at the end of this unit, called from EEGhostUnit.cpp
+// and EECloakingUtilities.cpp 0x23d2f9 (provisional name)
+bool EEIsLandTerrain(long inTerrainType) { return inTerrainType != kTerrainDeepWater && inTerrainType != kTerrainShallowWater && inTerrainType != kTerrainCliff && inTerrainType != kTerrainSpace; }
+
+// dm_body.rs's scratch value: the saved game's file (Load's local; the values read are dm_body.rs's cells, read into
+// by address: inA)
+static FSFile* sDmFile;
+
+template <class T> static T* EEDmObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
+
+// The C++ of EEDoppelgangerManager's Rust bodies (ee_units dm_body.rs; EE_UNITS_DM_*): one statement of the
+// originals each, in their order; inA an object (a doppelganger, a tile, a unit, a player), inB and inC values or a
+// second object. The manager is gDoppelgangerManager, the one there is.
+extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int64_t inC)
+{
+    EEDoppelgangerManager& theManager = gDoppelgangerManager;
+    EEDoppelganger* theDoppelganger = EEDmObject<EEDoppelganger>(inA);
+    EEMapTile* theTile = EEDmObject<EEMapTile>(inA);
+    EEUnit* theUnit = EEDmObject<EEUnit>(inA);
+    EEPlayer* thePlayer = EEDmObject<EEPlayer>(inA);
+    RTSTileUnitNode* theNode = EEDmObject<RTSTileUnitNode>(inA);
+    switch (inOp) {
+    case EE_UNITS_DM_SET_FILE: sDmFile = EEDmObject<FSFile>(inA); return 0;
+    case EE_UNITS_DM_READ_ULONG: return sDmFile->Read(*EEDmObject<unsigned long>(inA));
+    case EE_UNITS_DM_READ_LONG: return sDmFile->Read(*EEDmObject<long>(inA));
+    case EE_UNITS_DM_READ_BOOL: return sDmFile->Read(*EEDmObject<bool>(inA));
+    case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(theManager.mComplexPool.New()) : theManager.mPool.New());
+    case EE_UNITS_DM_LOAD: theDoppelganger->Load((unsigned long)inB, (unsigned long)inC, *sDmFile); return 0;
+    case EE_UNITS_DM_RESTORABLE: ee_gamecpp_state_restorable_push(static_cast<FSRestorable*>(theDoppelganger)); return 0;
+    case EE_UNITS_DM_IS_COMPLEX: return theDoppelganger->IsComplex();
+    case EE_UNITS_DM_COMPLEX_CLEAR: dynamic_cast<EEComplexDoppelganger*>(theDoppelganger)->Clear(); return 0;
+    case EE_UNITS_DM_COMPLEX_POOL_DELETE: theManager.mComplexPool.Delete(dynamic_cast<EEComplexDoppelganger*>(theDoppelganger)); return 0;
+    case EE_UNITS_DM_CLEAR: theDoppelganger->Clear(); return 0;
+    case EE_UNITS_DM_POOL_DELETE: theManager.mPool.Delete(theDoppelganger); return 0;
+    case EE_UNITS_DM_NUM_DOPPELGANGERS: return (int64_t)theTile->GetNumDoppelgangers();
+    case EE_UNITS_DM_DOPPELGANGER_AT: return (uint64_t)(uintptr_t)theTile->mDoppelgangers[(size_t)inB];
+    case EE_UNITS_DM_TILE_ADD: theTile->AddDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_TILE_REMOVE: theTile->RemoveDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_IS_LAND_BUILDING: return theUnit->mUnitClass->IsLandBuilding();
+    case EE_UNITS_DM_IS_FOUNDATION: return theUnit->mComplexUnit->IsFoundation();
+    case EE_UNITS_DM_INITIALIZE: theDoppelganger->Initialize(EEDmObject<EEUnit>((uint64_t)inB), EEDmObject<EEPlayer>((uint64_t)inC), EEDmObject<EEUnit>((uint64_t)inB)->mTile); return 0;
+    case EE_UNITS_DM_MINIMAP_ADD: gMiniMap->AddDoppelganger(theDoppelganger, EEDmObject<EEUnit>((uint64_t)inB)->mTileX, EEDmObject<EEUnit>((uint64_t)inB)->mTileY, inC != 0); return 0;
+    case EE_UNITS_DM_IS_WONDER: return EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode() != NULL && EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode()->mData->mKind == 4;
+    case EE_UNITS_DM_IS_SEEN_BY: return EECombatIsSeenBy(EEDmObject<EEComplexUnit>(inA), EEDmObject<EEPlayer>((uint64_t)inB), true);
+    case EE_UNITS_DM_COMPLEX_OF: return (uint64_t)(uintptr_t)theDoppelganger->GetComplexDoppelganger();
+    case EE_UNITS_DM_MINIMAP_REMOVE: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, false); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, true); return 0;
+    // EEDoppelganger's (dm_dop.rs)
+    case EE_UNITS_DM_DG_LOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->LoadMedia(); return 0;
+    case EE_UNITS_DM_DG_UNLOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->UnloadMedia(); return 0;
+    case EE_UNITS_DM_DG_REFERENCE: theUnit->Reference(); return 0;
+    case EE_UNITS_DM_DG_DEREFERENCE: theUnit->Dereference(); return 0;
+    case EE_UNITS_DM_DG_SAVED_PLAYER: return (int32_t)USavedID(theDoppelganger->mPlayer);
+    case EE_UNITS_DM_DG_SAVED_UNIT: return (uint64_t)(uintptr_t)static_cast<EEUnit*>(::gWorld.GetUnit(USavedID(theDoppelganger->mUnit)));
+    case EE_UNITS_DM_DG_WRITE_BOOL: return sDmFile->Write((bool)(inB != 0));
+    case EE_UNITS_DM_DG_WRITE_ULONG: return sDmFile->Write((unsigned long)inB);
+    case EE_UNITS_DM_DG_POOL_DUMP: theManager.mPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_POOL_RELEASE: theManager.mPool.Release(); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: theManager.mComplexPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: theManager.mComplexPool.Release(); return 0;
     default: return 0;
     }
 }
