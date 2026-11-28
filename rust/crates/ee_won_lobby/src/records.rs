@@ -1,10 +1,14 @@
-//! The WON front end's plain data records (R6 WON lobby and network round 42, the data records pass): the plain
-//! members of `EEWonNetGameInfo` (ee/EEWonNet.h) and of the three list boxes' lines (`EEUICWNGBLine`,
-//! `EEUICWNRBLine`, `EEUICWNSBStat`: ee/EEUICWonNet*Box.h) as `#[repr(C)]` records. Each C++ class derives from its
-//! record (its first and only base, so the object's address is the record's) and keeps direct field access; the
-//! Rust (wonnet.rs, wonfront.rs) reads and writes the fields here where a host case per field did. No functions: the
-//! header is included by the classes' headers.
+//! The records C++ classes derive from or embed (the data records pass, docs/progress/headers.md "How to add a
+//! record"). Their C declarations, and those of the types they name, go to `include/rust/won_lobby/records.h`
+//! (xtask split.rs), a header that declares no function, so a class header that includes only it is not rebuilt
+//! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
 #![allow(non_snake_case)]
+
+pub use crate::modelobj::EeWonModelCursor;
+
+// ---- the WON front end's plain records (R6 WON lobby and network round 42): `EEWonNetGameInfo`'s numbers and the
+// three list boxes' lines (ee/EEUICWonNet*Box.h); each C++ class derives from its record (its first and only base,
+// so the object's address is the record's); wonnet.rs and wonfront.rs read and write the fields
 
 use std::os::raw::{c_long, c_ulong};
 

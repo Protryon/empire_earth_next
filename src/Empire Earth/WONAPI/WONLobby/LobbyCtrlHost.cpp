@@ -18,6 +18,10 @@
 #include "ee/wonapi/WONLobbyCrossPromotion.h"
 #include "ee/wonapi/WONLobbyEvents.h"
 #include "ee/wonapi/WONGUIShell.h"
+#include <set>
+#include "ee/wonapi/WONLobbyResourceGlobals.h"
+#include "rust/won_lobby/resource.h"
+#include "rust/won_lobby/lobbyids.h"
 
 namespace WONAPI {
 
@@ -124,10 +128,7 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
     case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
     case Op::Invalidate: aComp->Invalidate(); return 0;
-    case Op::EventControlId: return anEvent->GetControlId();
     case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
-    case Op::EventButton: return anEvent->mEv.button;
-    case Op::EventDoubleClick: return anEvent->mEv.flag;
     case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
     case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
     case Op::BrowserStopEnabled: return aBrowser->StopButtonEnabled() ? 1 : 0;
@@ -166,10 +167,6 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
     case Op::CurrentScreen: return (intptr_t)LobbyGetCurrentScreen();
     case Op::BroadcastDown: aComp->BroadcastEventDown(new LobbyEvent((int)b)); return 0;
-    case Op::MusicResume: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Resume(); return 0;
-    case Op::MusicStop: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop(); return 0;
-    case Op::ClickSoundMute: LOBBY_SOUND(LobbyGlobal_ButtonClick_Sound)->SetMuted(a != 0); return 0;
-    case Op::LogonSoundStop: LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop(); return 0;
     case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)

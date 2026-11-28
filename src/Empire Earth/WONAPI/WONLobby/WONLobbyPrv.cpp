@@ -37,7 +37,7 @@
 #include "ee/wonapi/WONLobbyPersistence.h"
 #include "rust/won_net/udpmgr.h"
 #include "ee/wonapi/WONLobbyEvents.h"
-#include "ee/wonapi/EELobbySound.h"
+#include "rust/won_gui/soundobj.h" // the lobby's sounds
 #include "platform/PlatThread.h"
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyModel.h"
@@ -295,7 +295,7 @@ void LobbyShutdown()
     gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout); // (LobbyLogout(false))
     gLobbyData->Destroy();
     LobbyRemoveEventHooks();
-    LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop();
+    ee_won_sound_call((EeWonSound*)LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound).get(), EeWonSoundCall::Stop, 0);
     for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) { // every image and sound released, every string emptied
         switch (ee_won_lobbyres_kind((EeWonLobbyRes)i)) {
         case EeWonResKind::String: gLobbyResources[i].mString.erase(); break;
@@ -529,7 +529,7 @@ void LobbyInstallEventHooks()
     if(gLobbyData.get()==NULL)
         return;
     LobbyAddLogicListener(gLobbyData->mLobbyContainer.get());
-    gLobbyData->mTimerEvent=new UserEvent(LobbyTimerCallback,0);
+    gLobbyData->mTimerEvent=NewUserEvent(LobbyTimerCallback,0);
     WONAPI::WindowManager::GetDefaultWindowManager()->AddTimerEvent(gLobbyData->mTimerEvent.get());
 }
 
@@ -686,11 +686,8 @@ static intptr_t RunHost(EeWonRunOp inOp, intptr_t a)
     case Op::MessageLoop: reinterpret_cast<WindowManager*>(a)->MessageLoop(); return 0;
     case Op::ExitMessageLoop: reinterpret_cast<WindowManager*>(a)->ExitMessageLoop(); return 0;
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
-    case Op::MusicStop: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop(); return 0;
-    case Op::LogonSoundStop: LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop(); return 0;
     case Op::NetSuspend: LobbyNetSuspend(); return 0;
     case Op::MusicOn: return LobbyGetLobbyMusic() ? 1 : 0;
-    case Op::MusicResume: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Resume(); return 0;
     case Op::NetResume: LobbyNetResume(); return 0;
     case Op::InitLogicInit: gLobbyData->mInitLogic->Call(EeWonLogicCall::InitInit); return 0;
     }
@@ -842,9 +839,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     // the three controls the login screen disables while it initialises
     case O::EnableLogin: reinterpret_cast<Container*>(a)->EnableControlsById(ControlIdSet{200001, 200002, 200003}, b != 0); return 0;
     case O::LobbyMusic: return LobbyGetLobbyMusic();
-    case O::MusicSetLooping: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->SetLooping(true); return 0;
-    case O::MusicPlay: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Play(); return 0;
-    case O::MusicStop: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop(); return 0;
     case O::RememberHostAddress: IPAddr().SetRememberHostString(true); return 0;
     case O::ResetRoomDir: LobbyResetRoomDirServers(); return 0;
     case O::PromotionDecode: return Held(Window::GetDefaultWindow()->DecodeImage(R(a)->GetBytes(EE_WON_HTTPGET_LOCAL_PATH).c_str()));
@@ -853,13 +847,6 @@ static intptr_t InitHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t b,
     case O::SaveTOU: return InitSaveTOU(b == HTTPDocOwner_Sys ? LobbyGetSysTOUPath() : LobbyGetGameTOUPath(), R(a)->GetBytes(EE_WON_HTTPDOC_DOCUMENT, b));
     case O::BroadcastDocument: LobbyBroadcastEvent(GotHTTPDocumentEvent(R(a)), true); return 0;
     case O::BroadcastNoPromotion: LobbyBroadcastEvent(SetCrossPromotionEvent(NULL, std::string("")), true); return 0;
-    case O::TextNew: return (intptr_t)(a >= 0 ? new GUIString(gLobbyResources[a].mString) : new GUIString);
-    case O::TextAppendRes: T(a)->append(gLobbyResources[b].mString); return 0;
-    case O::TextAppendComma: T(a)->append(GUIString(", ")); return 0;
-    case O::TextLength: return T(a)->length();
-    case O::TextAppendText: T(a)->append(*T(b)); return 0;
-    case O::TextFree: delete T(a); return 0;
-    case O::TextStatus: return (intptr_t)new GUIString(LobbyFormatString(gLobbyResources[a].mString, GetWONStatusString((WONStatus)b)));
     case O::FirewallSocketNew: aLogic->mSlot[kInitFirewallSocket] = new AsyncSocket(0); return 0;
     case O::ShowInternet: LobbyShowInternetScreen(); return 0;
     case O::SetAdapter: LobbySetNetworkAdapter((unsigned long)(uint32_t)aLogic->mDialog[kInitAdapter]->LCall(EeWonLobbyDlgCall::SelectedAddress)); return 0;
@@ -899,13 +886,7 @@ static intptr_t PersistHost(void*, EeWonPersistOp inOp, intptr_t a, intptr_t b, 
         *reinterpret_cast<size_t*>(b) = aName->mLength;
         return (intptr_t)aName->mText;
     }
-    case EeWonPersistOp::ResText: {
-        const GUIString& aText = gLobbyResources[a].mString;
-        *reinterpret_cast<size_t*>(b) = aText.length();
-        return (intptr_t)aText.mData->mText;
-    }
     // the click sound is used without a null check, as the original did
-    case EeWonPersistOp::MuteClick: LOBBY_SOUND(LobbyGlobal_ButtonClick_Sound)->SetMuted(a != 0); return 0;
     default: return 0;
     }
 }
@@ -978,7 +959,6 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::Height: return s->Height();
     case RO::Relayout: s->Relayout(); return 0;
     case RO::BaseEvent: s->Component::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(a)); return 0;
-    case RO::EventControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
     case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
     case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;
     case RO::CrossPromotion: return LobbyGetCrossPromotion() ? 1 : 0;
@@ -1018,17 +998,13 @@ static intptr_t RootCall(RootScreen* s, EeWonRootScreenCall inCall, intptr_t a =
 
 void RootScreen::EnterGameTab(bool enter) { RootCall(this, RC::EnterGameTab, enter); }
 void RootScreen::ShowLobbyTab() { RootCall(this, RC::ShowLobbyTab); }
-void RootScreen::HandleJoinedGame() { RootCall(this, RC::JoinedGame); }
-void RootScreen::HandleLeftGame() { RootCall(this, RC::LeftGame); }
 void RootScreen::Virtual08() { RootCall(this, RC::SizeChanged); }
 void RootScreen::HandleComponentEvent(ComponentEvent* inEvent) { RootCall(this, RC::Event, (intptr_t)inEvent, inEvent->mEv.kind); }
 RootScreen::RootScreen(bool inIsLan) { RootCall(this, RC::Construct, inIsLan); }
 RootScreen::~RootScreen() {}
 bool RootScreen::OnDirectConnectTab() { return RootCall(this, RC::OnDirectConnectTab) != 0; }
 bool RootScreen::OnLanTab() { return RootCall(this, RC::OnLanTab) != 0; }
-void RootScreen::HandleEnteredScreen() { RootCall(this, RC::EnteredScreen); }
 void RootScreen::InitComponent(ComponentInit& inInit) { RootCall(this, RC::InitComponent, (intptr_t)&inInit); }
-void RootScreen::HandleTabCtrlTabSelected(ComponentEvent* inEvent) { RootCall(this, RC::TabSelected, (intptr_t)inEvent); }
 
 }
 
@@ -1116,22 +1092,13 @@ void LobbyNetResume() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Resume, 0
 
 // ---- LobbyServiceSupport.cpp (merged here in R6 WON lobby and network round 41; the forwards the game's Rust
 // layers answer are gone): a WON status's text, the dialog logic's boxes, the lobby's members
-// (GetWONStatusString) the player-facing message for a WON status: a specific text for account, login and server
-// errors, else a generic HTTP, MOTD, routing, GameSpy or general failure text with the status description filled in
-// (the choice is ee_won's statusstr.rs, the original's switch)
-GUIString GetWONStatusString(WONStatus status)
-{
-    EeWonStatusLobbyText aText=ee_won_status_lobby_text((int32_t)status);
-    const GUIString& aString=gLobbyResources[(int)aText.res].mString;
-    return aText.general ? LobbyFormatString(aString,GUIString(WONStatusToString(status))) : aString;
-}
 // Shows an error dialog (the status box, no cancel) describing the given WON status
 void LobbyDoErrorDialog(const GUIString& title,WONStatus status)
 {
     if(gLobbyData.get()!=NULL) { GUIString aText=GetWONStatusString(status); gLobbyData->mDialogLogic->Call(EeWonDlgLogicCall::ShowStatus, (intptr_t)&title, (intptr_t)&aText, false); }
 }
 // Plays the lobby sound unless the lobby is missing or suspended
-void LobbyPlaySound(Sound* sound) { if(gLobbyData.get()!=NULL && !LobbyIsSuspended() && sound!=NULL) sound->Play(); }
+void LobbyPlaySound(Sound* sound) { if(gLobbyData.get()!=NULL && !LobbyIsSuspended() && sound!=NULL) ee_won_sound_call((EeWonSound*)sound, EeWonSoundCall::Play, 0); }
 // (SDK LobbyMisc::IsCDKeyValid) whether the player's CD key is valid
 bool LobbyIsCDKeyValid() { return gLobbyData.get()!=NULL?gLobbyData->mCDKey.IsValid():false; }
 // The system and game terms-of-use files' paths, or an empty string without a lobby (SDK LobbyMisc::Get*TOUPath)

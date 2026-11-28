@@ -44,10 +44,6 @@ public:
     bool OnLanTab();
     void EnterGameTab(bool);
     void ShowLobbyTab();
-    void HandleJoinedGame();
-    void HandleLeftGame();
-    void HandleEnteredScreen();
-    void HandleTabCtrlTabSelected(ComponentEvent*);
     EeWonRootScreenFields mFields = {}; // the scalar members (the flags, the tab ids): rootscreen.rs's record
     SmartPtr<TabCtrl> mTabCtrl; // 0x88
     GUIString mDefaultTabName; // 0x8c
