@@ -15,6 +15,7 @@ use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::{EE_UNITS_EU_DO_MOVE_TO, EE_UNITS_EU_DO_SET_HIT_POINTS};
 use crate::units::goals;
+use crate::units::rec;
 use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 use crate::world::layout::{layout, EeWorldLayout};
@@ -559,6 +560,22 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => word(unit, l.unit_tile()) as i64,
             // units round 15: a goal's kind (its Rust record), the parts' arrays handed over
             EE_UNITS_CU_GOAL_KIND_OF => i64::from(crate::units::goal_obj::goal_kind_at(a as usize)),
+            // units round 16: a tech node's and its data's members, a model's (graphic object's) frames by state
+            EE_UNITS_CU_NODE_MAKES_UNIT => rec::flag(addr_of!((*rec::node_data(a)).mMakesUnit)),
+            EE_UNITS_CU_NODE_UNIT_CLASS | EE_UNITS_CU_NODE_CLASS_INDEX => long((*rec::node_data(a)).mUnitClass),
+            EE_UNITS_CU_NODE_KIND => long((*rec::node_data(a)).mKind),
+            EE_UNITS_CU_NODE_ALLOWED => rec::flag(addr_of!((*rec::node(a)).mIsAllowed)),
+            EE_UNITS_CU_SET_NODE_ALLOWED => {
+                (*rec::node(a)).mIsAllowed = b != 0;
+                0
+            }
+            EE_UNITS_CU_MODEL_START_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mStartFrames), b) as c_long),
+            EE_UNITS_CU_MODEL_LAST_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mLastFrames), b) as c_long),
+            EE_UNITS_CU_MODEL_SOUND1_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mSound1Frames), b) as c_long),
+            EE_UNITS_CU_MODEL_SOUND2_FRAME => long(rec::item(addr_of!((*rec::graphic(a)).mSound2Frames), b) as c_long),
+            EE_UNITS_CU_GRAPHIC_START_FRAME => ulong(rec::item(addr_of!((*rec::graphic(a)).mStartFrames), b)),
+            EE_UNITS_CU_GRAPHIC_FRAME_COUNT => ulong(rec::item(addr_of!((*rec::graphic(a)).mFrameCounts), b)),
+            EE_UNITS_CU_GRAPHIC_LAST_FRAME => ulong(rec::item(addr_of!((*rec::graphic(a)).mLastFrames), b)),
             // units round 15 (fork D): the cases that were one call of a Rust body
             EE_UNITS_CU_S_SET_HOLDER_OF => body(EE_UNITS_CU_DO_SET_HOLDER, a, unit as i64, 0, 0),
             EE_UNITS_CU_CONTAINER_RELEASE => {
@@ -1918,6 +1935,11 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
         let (u, _) = upd_of(ctx);
         let unit = u.0;
         Some(match code {
+            // units round 16: the goal's start time (its head record)
+            EE_UNITS_ACT_GOAL_START_TIME => {
+                (*rec::goal((*u.cx()).mGoalState as u64)).start_time = game_time() as c_ulong;
+                0
+            }
             EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT | EE_UNITS_ACT_RELEASE_CONVERSION_EFFECT => {
                 body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0)
             }
@@ -2179,6 +2201,12 @@ pub(crate) unsafe fn dop_view(
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
         Some(match op {
+            // units round 16: a tech node's and its data's members
+            EE_UNITS_DOP_NODE_DISALLOW => {
+                (*rec::node(a)).mIsAllowed = false;
+                0
+            }
+            EE_UNITS_DOP_NODE_KIND => long((*rec::node_data(a)).mKind),
             // the complex unit's
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_null()),
             EE_UNITS_DOP_HAS_CLASS => i64::from(!(*u.uf()).mUnitClass.is_null()),

@@ -842,6 +842,8 @@ struct EeWorldLayout {
   uint64_t world_units_first;
   /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
   uint64_t formation_fields;
+  /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
+  uint64_t graphic_object_fields;
 };
 
 /// `EEUnitClass`'s pointer members (units round 11; were C++ members of ee/EEUnit.h), the third base of

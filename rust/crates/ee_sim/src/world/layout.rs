@@ -236,6 +236,9 @@ pub struct EeWorldLayout {
     pub world_units_first: u64,
     /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
     pub formation_fields: u64,
+    // ---- units round 16: the graphic object's record (cu_view.rs: the frames of a model's states)
+    /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
+    pub graphic_object_fields: u64,
 }
 
 /// `RTSUnit`'s members in a unit object: the record's base plus the member's place in `EeUnitsRtsUnitFields` (units
