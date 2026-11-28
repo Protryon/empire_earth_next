@@ -748,18 +748,15 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
 static DLG_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<LobbyRustDialog>[6]`).
 static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// `offsetof(InputBox, mRealText)`, the text `GetText()` answers.
-static INPUT_TEXT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)`, `offsetof(InputBox,
-/// mRealText)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
+/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)`
+/// (the game, at static initialisation).
 #[no_mangle]
-pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, input_text: usize, combo_edit: usize) {
+pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, combo_edit: usize) {
     use std::sync::atomic::Ordering::Release;
     LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
-    INPUT_TEXT_AT.store(input_text, Release);
     COMBO_EDIT_AT.store(combo_edit, Release);
     DLG_AT.store(at, Release);
 }
@@ -784,14 +781,12 @@ fn logic_dialog(logic: isize, k: usize) -> isize {
     unsafe { *((logic as usize + at + k * std::mem::size_of::<usize>()) as *const isize) }
 }
 
-/// An input box's `GetText()` (its `mRealText`'s text; the empty text for NULL).
+/// An input box's `GetText()` (its Rust box's real text; the empty text for NULL or outside the game).
 fn input_text(input: isize) -> isize {
-    let at = INPUT_TEXT_AT.load(std::sync::atomic::Ordering::Acquire);
-    if input == 0 || at == 0 {
+    if input == 0 {
         return ee_won_gstr_empty() as isize;
     }
-    // SAFETY: a live InputBox: its GUIString at the registered offset
-    of(input + at as isize)
+    ee_won_gui::inputobj::game_real_text(input).unwrap_or_else(|| ee_won_gstr_empty() as isize)
 }
 
 /// `L->mDialog[k]->InputText(member)` (`None` outside the game).

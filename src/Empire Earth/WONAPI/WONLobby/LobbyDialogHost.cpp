@@ -122,7 +122,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     LobbyRustDialog* aDialog = static_cast<LobbyRustDialog*>(inDialog);
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
-    InputBox* anInput = reinterpret_cast<InputBox*>(a);
     Button* aButton = reinterpret_cast<Button*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     Label* aLabel = reinterpret_cast<Label*>(a);
@@ -156,7 +155,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::Relayout: aDialog->Relayout(); return 0;
     case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
     case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
-    case Op::InputSetNumeric: anInput->mInputFilter = InputBox::NumericFilter; return 0;
     case Op::LabelSetNumber: aLabel->SetText(GUIString(std::to_string((int)b).c_str()), true); return 0;
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
     case Op::LabelSetRes: aLabel->SetText(gLobbyResources[b].mString, true); return 0;

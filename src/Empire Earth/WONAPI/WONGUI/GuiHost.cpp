@@ -1,7 +1,7 @@
 // WONGUI's component objects in Rust (R6 WON rounds 21-22): the one outward call table, ee_won_guicpp_call
 // (rust/crates/ee_won_gui/src/guihost.rs EeWonGuiOp), and the C++ left of the classes that moved: the TextArea's
 // constructor and destructor and the segments it makes (the Rust TextArea is textobj.rs); the InputBox's
-// constructor, destructor and numeric filter (the Rust InputBox is inputobj.rs); the Label's constructor and
+// constructor and destructor (the Rust InputBox is inputobj.rs); the Label's constructor and
 // destructor (the Rust Label is labelobj.rs); the Splitter's (splitobj.rs); the Scrollbar's (barobj.rs); the Scroller's (scrollerobj.rs); the ScrollArea's (paneobj.rs); the ListArea's and its items'
 // defaults (listobj.rs). Each op is a run of the
 // original's C++ statements with no decision between them.
@@ -137,33 +137,20 @@ void TextArea::AddFormatedText(const GUIString& text,bool lineBreak)
 
 // ---- the input box
 
-extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
+// (the font measures, the text stores, the colours, the icon and the filter are inputobj.rs game_host_op's over the
+// members in place: R6 WON GUI round 41; the numeric filter, the slots' draw and the backgrounds' paints: round 43)
+extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
 {
-    InputBox* t = (InputBox*)inComp;
-    switch (op) {
-    // (the font measures, the text stores, the colours, the icon and the filter's presence are inputobj.rs
-    // game_host_op's over the members in place: R6 WON GUI round 41)
-    case Op::InputFilterText: return t->mInputFilter(t, *(GUIString*)a) ? 1 : 0;
-    case Op::InputDrawSlots: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(t->mFont.get(), &t->mText, t->mIcon.get()), WONDrawNoCall()); return 0;
-    case Op::InputPaintBack: t->mBackground.Paint(*(Graphics*)a, 0, 0, ((const EeWonDrawOp*)b)->c, ((const EeWonDrawOp*)b)->d, ((const EeWonDrawOp*)b)->e, 0); return 0;
-    case Op::InputPaintDisabledBack: t->mDisabledBackground.Paint(*(Graphics*)a, 0, 0, ((const EeWonDrawOp*)b)->c, ((const EeWonDrawOp*)b)->d, ((const EeWonDrawOp*)b)->e, 0); return 0;
-    // the constructor's statements (guictor.rs)
-    default: return ComponentOp(t, op, a, b);
-    }
+    return ComponentOp((InputBox*)inComp, op, a, b);
 }
 
 namespace WONAPI {
-// Input filter that accepts only digits, with a leading minus sign allowed at the start of the box
-bool InputBox::NumericFilter(InputBox *theInputBox, GUIString &theStr)
-{
-    return ee_won_input_numeric_filter(theStr.mData->mText, theStr.length(), (int)ee_won_input_call(theInputBox->mRust, EeWonInputCall::SelStart, 0, 0, 0));
-}
-
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mRealText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mFont),
-                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
+static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mIcon),
+                                      offsetof(InputBox, mFont),
+                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust),
+                                      offsetof(InputBox, mBackground), offsetof(InputBox, mDisabledBackground)};
 // InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
 static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");
 #pragma clang diagnostic pop
@@ -182,17 +169,11 @@ InputBox::~InputBox() { ee_won_input_free(this->mRust); }
 
 // ---- the label
 
-extern "C" intptr_t ee_won_guicpp_label_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
+// (the wrapped text's methods are wrapobj.rs's in the game: R6 WON GUI round 40; CtorWrapNew is wrapobj.rs
+// label_new_text's: round 41; the background's paint and the wrapped text's draw are gamefwd.rs area_op's: round 43)
+extern "C" intptr_t ee_won_guicpp_label_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
 {
-    Label* t = (Label*)inComp;
-    switch (op) {
-    // (the wrapped text's methods are wrapobj.rs's in the game: R6 WON GUI round 40)
-    case Op::PaintBackground: t->mBackground.Paint(*(Graphics*)a, 0, 0, (int)b, (int)c); return 0;
-    case Op::LabelDrawWrapped: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, NULL, t->mWrappedText.get()), WONDrawNoCall()); return 0;
-    // the constructor's statements (guictor.rs)
-    // (CtorWrapNew is wrapobj.rs label_new_text's: R6 WON GUI round 41)
-    default: return ComponentOp(t, op, a, b);
-    }
+    return ComponentOp((Label*)inComp, op, a, b);
 }
 
 namespace WONAPI {
@@ -295,7 +276,6 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
     case Op::VirtSizeChanged: t->Virtual08(); return 0;
     case Op::VirtScrollSizeChanged: t->ScrollSizeChanged(); return 0;
     case Op::VirtScrollPaint: t->ScrollPaint(*(Graphics*)a); return 0;
-    case Op::PaneBackground: t->mBackground.Paint(*(Graphics*)a, 0, 0, t->Width(), t->Height(), (int)b, (int)c); return 0;
     case Op::ScrollerNotify: static_cast<Scroller*>(Comp(a))->NotifyScrollChange(b != 0); return 0;
     case Op::ScrollerAsBars:
         return (intptr_t)static_cast<Component*>(dynamic_cast<ScrollbarScroller*>(static_cast<Scroller*>(Comp(a))));
@@ -531,7 +511,7 @@ static const EeWonSegAt kSegAt = {offsetof(TextSegment, mText), offsetof(TextSeg
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static const EeWonAreaAt kAreaAt = {offsetof(ListArea, mSortFunc), offsetof(TextArea, mFont), offsetof(TextArea, mLinkFont),
     offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
-    offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout)};
+    offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout), offsetof(ScrollArea, mBackground)};
 // TextArea's record EeWonTextAreaRec (records.rs), read and set in place in the game
 static_assert(offsetof(TextArea, mTextColor) == EE_WON_TEXT_AREA_AT, "records.rs's EeWonTextAreaRec");
 #pragma clang diagnostic pop
@@ -574,10 +554,8 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
     case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
     case Bo::NewScrollContainer:
         return (intptr_t)static_cast<Scroller*>(static_cast<ScrollbarScroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)static_cast<ScrollArea*>(t->mHTMLView.get()))));
-    case Bo::BaseAddedToParent: t->Container::AddedToParent(); return 0;
-    case Bo::ViewNoBackground: t->mHTMLView->SetBackground(Background(-1, -1)); return 0;
     // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
-    // scroller's calls, round 41)
+    // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
     default: return 0;
     }
     return 0;

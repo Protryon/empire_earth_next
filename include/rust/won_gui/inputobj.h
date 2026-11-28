@@ -73,18 +73,18 @@ struct EeWonInput;
 /// Where the game's InputBox keeps the members its host reads and writes (offsets in an `InputBox`, and `Font::mRust`;
 /// GuiHost.cpp registers them at static initialisation; R6 WON GUI round 41).
 struct EeWonInputAt {
-  /// `mText`, `mRealText` (GUIStrings: their text's pointer)
+  /// `mText` (a GUIString: its text's pointer; the real text is the Rust box's)
   size_t text;
-  size_t real_text;
-  /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mFont` (a SmartPtr); the plain members are the
-  /// box's record (records.rs)
+  /// `mIcon` (a SmartPtr), `mFont` (a SmartPtr); the plain members are the box's record (records.rs)
   size_t icon;
-  size_t filter;
   size_t font;
   /// `mSelColor` (an `EeWonSelColor`)
   size_t sel_color;
   /// `Font::mRust`
   size_t font_rust;
+  /// `mBackground`, `mDisabledBackground` (Backgrounds: leafpaint.rs paints them)
+  size_t background;
+  size_t disabled_background;
 };
 
 extern "C" {
@@ -111,6 +111,12 @@ ptrdiff_t ee_won_input_call(const EeWonInput *input,
 /// # Safety
 /// `text` holds `len` `wchar_t`s, or `len` is 0.
 bool ee_won_input_numeric_filter(const void *text, size_t len, int32_t sel_start);
+
+/// `InputBox::GetText()`: the box's real text as a `const GUIString&` (the box's one text pointer).
+///
+/// # Safety
+/// `input` is live; the reference is used while the box lives and its text is not changed.
+const void *ee_won_input_real_text(const EeWonInput *input);
 
 /// Registers the input box's member offsets (GuiHost.cpp at static initialisation).
 ///

@@ -926,9 +926,9 @@ pub enum EeWonGuiOp {
     SegFontAscent,
     /// the draw operation `b` on the Graphics `a` with the segment `c`'s font and text in the slots.
     TextDrawSeg,
-    /// `mInputFilter != NULL` (0 or 1).
+    /// `mInputFilter != NULL` (0 or 1; the game: the Rust box's numeric flag).
     InputHasFilter = 820,
-    /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's).
+    /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's; the game: NumericFilter).
     InputFilterText,
     /// `IsDisabled()` (0 or 1).
     InputDisabled,

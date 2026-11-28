@@ -215,6 +215,67 @@ pub struct EeWonLeafAt {
 }
 static LEAF_AT: std::sync::Mutex<Option<EeWonLeafAt>> = std::sync::Mutex::new(None);
 
+/// The game's Background host (Button.cpp's `ee_won_guicpp_background_call`: its component's Paint, a C++ virtual),
+/// for the paints of the backgrounds the widgets hold (R6 WON GUI round 43).
+static BG_HOST: std::sync::Mutex<EeWonLeafHostFn> = std::sync::Mutex::new(None);
+
+/// Registers the game's Background host (Button.cpp at static initialisation).
+#[no_mangle]
+pub extern "C" fn ee_won_leaf_background_host_register(host: EeWonLeafHostFn) {
+    if let Ok(mut h) = BG_HOST.lock() {
+        *h = host;
+    }
+}
+
+/// `bg->Paint(*(Graphics*)g, x, y, width, height, x_offset, y_offset)` on the game's Background `bg` (a widget's
+/// member; what Background::Paint calls). None in a driver's world.
+pub(crate) fn game_background_paint(bg: isize, g: isize, area: [i32; 6]) -> Option<isize> {
+    if !crate::compobj::is_game() || bg == 0 {
+        return None;
+    }
+    let host = (*BG_HOST.lock().ok()?)?;
+    EeWonLeaf::new(bg as *mut c_void, Some(host)).background_paint(g, area);
+    Some(0)
+}
+
+/// `*bg = Background(color, border)` on the game's Background `bg` (a widget's member): the record the constructor's
+/// (offsets on, no stretch, no grab), the image and component SmartPtrs emptied (the old ones given back). None in a
+/// driver's world.
+pub(crate) fn game_background_assign(bg: isize, color: i32, border: i32) -> Option<isize> {
+    if !crate::compobj::is_game() || bg == 0 {
+        return None;
+    }
+    let at = leaf_at()?;
+    // SAFETY: the game's live Background `bg` (the caller's), its record and SmartPtrs at the registered offsets
+    unsafe {
+        *crate::records::background(bg) = crate::records::EeWonBackgroundRec {
+            mColor: color,
+            mBorderColor: border,
+            mUseOffsets: true,
+            mStretchImage: false,
+            mWantGrabBG: false,
+        };
+        for off in [at.bg_image, at.bg_component] {
+            let old = std::ptr::replace((bg as usize + off) as *mut isize, 0);
+            if old != 0 {
+                crate::gamewin::rf(old, false)?;
+            }
+        }
+    }
+    Some(0)
+}
+
+/// `WONDrawOne(*(Graphics*)g, *(const EeWonDrawOp*)op, slots)`: the one operation run on the game's Graphics.
+///
+/// # Safety
+/// `g` a live game Graphics, `op` a live draw operation, the slots' objects live for the kinds that name them.
+pub(crate) unsafe fn draw_one(g: isize, op: isize, slots: &crate::gfxrun::EeWonDrawSlots) {
+    // SAFETY: the contract
+    unsafe {
+        crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, op as *const EeWonDrawOp, 1, slots)
+    };
+}
+
 /// The registered offsets (None before GuiHost.cpp's registration, so in a driver's world).
 pub(crate) fn leaf_at() -> Option<EeWonLeafAt> {
     *LEAF_AT.lock().ok()?
@@ -485,6 +546,7 @@ impl EeWonLeaf {
                 | BgBorderColor
                 | BgCompSetSize
                 | BgCompInvalidate
+                | BgDraw
         ) || !crate::compobj::is_game()
         {
             return None;
@@ -564,6 +626,15 @@ impl EeWonLeaf {
             BgBorderColor => (unsafe { (*crate::records::background(me)).mBorderColor }) as isize,
             BgCompSetSize => {
                 kc(ptr(at.bg_component), crate::compobj::EeWonCompCall::SetSize, a, b);
+                0
+            }
+            // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, mImage))`
+            BgDraw => {
+                let mut images = [std::ptr::null_mut(); 4];
+                images[0] = ptr(at.bg_image) as *mut c_void;
+                let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };
+                // SAFETY: the op's contract: the live Graphics `a` and operation `b`; the image the SmartPtr holds
+                unsafe { draw_one(a, b, &slots) };
                 0
             }
             _ => {

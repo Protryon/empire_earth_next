@@ -605,15 +605,14 @@ struct SelectionColor : EeWonSelColor {
 // Constructor 0x2f7fd0 and destructor 0x2f8270 are out of line.
 // InputBox (R6 WON round 22): its text, selection, scroll, cursor, padding, history and paint are the Rust
 // InputBox (rust/crates/ee_won_gui/src/inputobj.rs); this is the type the lobby holds and what its configs set.
-// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs).
+// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs);
+// its input filter (only ever NumericFilter, 0x006f7f70) is the Rust box's flag (inputobj.rs set_numeric).
 class InputBox : public Component, public EeWonInputBoxRec {
 public:
     void SetFont(Font* f) { this->mFont=f; }
-    typedef bool (*InputFilter)(InputBox*,GUIString&);
-    static bool NumericFilter(InputBox*,GUIString&); // at 0x006f7f70 in the original
     InputBox(); // at 0x006f7fd0 in the original
     virtual ~InputBox();
-    const GUIString& GetText() const { return this->mRealText; }
+    const GUIString& GetText() const { return *(const GUIString*)ee_won_input_real_text(this->mRust); } // the Rust box's
     void SetText(const GUIString& t,bool send) { this->CallText(EeWonInputCall::SetText,t,send); }
     void Clear(bool send) { this->CallText(EeWonInputCall::SetText,gEmptyGUIString,send); }
     void AddInputHistory(const GUIString& t,bool clear) { this->CallText(EeWonInputCall::AddInputHistory,t,clear); }
@@ -641,9 +640,7 @@ public:
     virtual bool KeyDown(int k) { return this->Call(EeWonInputCall::KeyDown,k)!=0; }
     virtual void Paint(Graphics& g) { this->Call(EeWonInputCall::Paint,(intptr_t)&g); }
     GUIString mText; // the shown text (the password characters for a password box): the Rust box's copy
-    GUIString mRealText; // GetText(): the Rust box's copy
     SmartPtr<Image> mIcon;
-    InputFilter mInputFilter;
     SmartPtr<Font> mFont;
     SelectionColor mSelColor;
     Background mBackground;

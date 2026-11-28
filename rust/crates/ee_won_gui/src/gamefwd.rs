@@ -27,6 +27,8 @@ pub struct EeWonAreaAt {
     pub label_background: usize,
     pub input_disabled_background: usize,
     pub tab_container_layout: usize,
+    /// `ScrollArea::mBackground` (a Background; R6 WON GUI round 43)
+    pub pane_background: usize,
 }
 
 /// `comp`'s member at the registered offset `f` picks (None before the registration or for no component).
@@ -98,6 +100,21 @@ pub(crate) fn area_op(
             return Some(0);
         }
         (W::Input, Op::CtorFontNamed) => return crate::inputobj::game_set_font(me, named_font("InputBox")?),
+        // `mBackground.Paint(*(Graphics*)a, 0, 0, b, c)` (R6 WON GUI round 43) and
+        // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, NULL, mWrappedText))`
+        (W::Label, Op::PaintBackground | Op::LabelDrawWrapped) => {
+            if op == Op::PaintBackground {
+                let bg = member(me, |at| at.label_background)?;
+                return crate::leafpaint::game_background_paint(bg as isize, a, [0, 0, b as i32, c as i32, 0, 0]);
+            }
+            let slots = crate::gfxrun::EeWonDrawSlots {
+                text: crate::wrapobj::label_text(me)? as *mut std::ffi::c_void,
+                ..Default::default()
+            };
+            // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the label's live wrapped text
+            unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+            return Some(0);
+        }
         (W::List, Op::SelBackground) => {
             // `GetSelColor().GetBackgroundColor(g)`: the selection colour's background (an unsigned long)
             let leaf = crate::leafpaint::leaf_at()?;
@@ -350,6 +367,12 @@ pub(crate) fn fwd_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Optio
         Op::CtorMenuBorderPadding => {
             let p: [i32; 4] = [4, 4, 4, 4];
             z(pane(comp)?.call(P::SetBorderPadding, p.as_ptr() as isize, 0, 0))
+        }
+        // `mBackground.Paint(*(Graphics*)a, 0, 0, Width(), Height(), b, c)`: a scroll area's background
+        Op::PaneBackground => {
+            let r = crate::compmem::bounds(comp);
+            let bg = member(comp, |at| at.pane_background)?;
+            crate::leafpaint::game_background_paint(bg as isize, a, [0, 0, r.width, r.height, b as i32, c as i32])?
         }
         _ => return None,
     })

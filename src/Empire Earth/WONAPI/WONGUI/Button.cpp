@@ -500,12 +500,14 @@ extern "C" intptr_t ee_won_guicpp_background_call(void* inMe, EeWonLeafOp op, in
 	Background* t = (Background*)inMe;
 	Graphics* g = (Graphics*)a;
 	switch (op) {
-	// (the members and the component's SetSize and Invalidate are leafpaint.rs member_op's in the game: R6 WON GUI round 40)
-	case EeWonLeafOp::BgDraw: WONDrawOne(*g, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, t->mImage.get()), WONDrawNoCall()); return 0;
+	// (the members and the component's SetSize and Invalidate are leafpaint.rs member_op's in the game: R6 WON GUI round 40;
+	// the image's draw, round 43)
 	case EeWonLeafOp::BgCompPaint: t->mComponent->Paint(*g); return 0;
 	default: return 0;
 	}
 }
+// the widgets' backgrounds painted from Rust (leafpaint.rs game_background_paint: R6 WON GUI round 43)
+[[maybe_unused]] static const bool sBgHost = (ee_won_leaf_background_host_register(ee_won_guicpp_background_call), true);
 
 // Paints a rectangle: stretched image alone, or fill, border, tiled image (scrolled by the offsets) and component
 void Background::Paint(Graphics &g, int xpos, int ypos, int width, int height, int xoff, int yoff)
