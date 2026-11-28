@@ -18,4 +18,41 @@ struct EeWonNetInfoFields {
   uint16_t mRoomGroupId;
 };
 
+/// A games box line's numbers and flags (`EEUICWNGBLine`, the original's +0x14..+0x1e, after the name).
+struct EeWonFrontGamesFields {
+  /// EEAWonNet::Virtual4 0x564a: the action's mL84
+  long mHumans;
+  /// likewise mL88
+  long mPlayers;
+  /// joining asks for the password first
+  bool mHasPassword;
+  bool mIsPrivate;
+  /// joining shows message 0x8023
+  bool mIsInProgress;
+};
+
+/// A rooms box line's counts (`EEUICWNRBLine`, the original's +0x28 and +0x2c, after the name and description).
+struct EeWonFrontRoomsFields {
+  /// the action's mL84
+  long mNumPlayers;
+  /// the action's mL8C
+  long mNumGames;
+};
+
+/// A stat box line's eight dwords (`EEUICWNSBStat`, the original's +0x14..+0x30, after the text: DrawTextA prints
+/// +0x14..+0x2c with "%ld", the percentages +0x20/+0x24/+0x28 over +0x1c and the time +0x30 / +0x1c).
+struct EeWonFrontStatFields {
+  unsigned long mL14;
+  unsigned long mL18;
+  /// the divisor
+  unsigned long mNumGames;
+  unsigned long mL20;
+  unsigned long mL24;
+  unsigned long mL28;
+  /// Refresh: -6
+  long mL2C;
+  /// seconds times mNumGames
+  unsigned long mTotalTime;
+};
+
 #endif  // EE_RUST_WON_LOBBY_RECORDS_H

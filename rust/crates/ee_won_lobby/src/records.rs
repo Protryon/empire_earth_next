@@ -1,9 +1,12 @@
 //! The WON front end's plain data records (R6 WON lobby and network round 42, the data records pass): the plain
-//! members of `EEWonNetGameInfo` (ee/EEWonNet.h) as a `#[repr(C)]` record. Each C++ class derives from its
+//! members of `EEWonNetGameInfo` (ee/EEWonNet.h) and of the three list boxes' lines (`EEUICWNGBLine`,
+//! `EEUICWNRBLine`, `EEUICWNSBStat`: ee/EEUICWonNet*Box.h) as `#[repr(C)]` records. Each C++ class derives from its
 //! record (its first and only base, so the object's address is the record's) and keeps direct field access; the
 //! Rust (wonnet.rs, wonfront.rs) reads and writes the fields here where a host case per field did. No functions: the
 //! header is included by the classes' headers.
 #![allow(non_snake_case)]
+
+use std::os::raw::{c_long, c_ulong};
 
 /// `EEWonNetGameInfo`'s numbers (the original's +0x3c..+0x4c, after the three texts).
 #[repr(C)]
@@ -16,4 +19,47 @@ pub struct EeWonNetInfoFields {
     /// bit 0 open (Start clears it), bit 1 firewalled (EEWonNet::mIsBehindFirewall)
     pub mFlags: u32,
     pub mRoomGroupId: u16,
+}
+
+/// A games box line's numbers and flags (`EEUICWNGBLine`, the original's +0x14..+0x1e, after the name).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonFrontGamesFields {
+    /// EEAWonNet::Virtual4 0x564a: the action's mL84
+    pub mHumans: c_long,
+    /// likewise mL88
+    pub mPlayers: c_long,
+    /// joining asks for the password first
+    pub mHasPassword: bool,
+    pub mIsPrivate: bool,
+    /// joining shows message 0x8023
+    pub mIsInProgress: bool,
+}
+
+/// A rooms box line's counts (`EEUICWNRBLine`, the original's +0x28 and +0x2c, after the name and description).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonFrontRoomsFields {
+    /// the action's mL84
+    pub mNumPlayers: c_long,
+    /// the action's mL8C
+    pub mNumGames: c_long,
+}
+
+/// A stat box line's eight dwords (`EEUICWNSBStat`, the original's +0x14..+0x30, after the text: DrawTextA prints
+/// +0x14..+0x2c with "%ld", the percentages +0x20/+0x24/+0x28 over +0x1c and the time +0x30 / +0x1c).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeWonFrontStatFields {
+    pub mL14: c_ulong,
+    pub mL18: c_ulong,
+    /// the divisor
+    pub mNumGames: c_ulong,
+    pub mL20: c_ulong,
+    pub mL24: c_ulong,
+    pub mL28: c_ulong,
+    /// Refresh: -6
+    pub mL2C: c_long,
+    /// seconds times mNumGames
+    pub mTotalTime: c_ulong,
 }

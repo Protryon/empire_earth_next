@@ -127,42 +127,6 @@ pub enum EeWonFrontCall {
     SsCancel,
 }
 
-/// A list line's number or flag (`GamesLineGet`, `RoomsLineGet`, `StatLineGet`, `StatLineSet`).
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeWonFrontField {
-    /// EEUICWNGBLine::mHumans.
-    Humans = 0,
-    /// EEUICWNGBLine::mPlayers.
-    Players,
-    /// EEUICWNGBLine::mHasPassword.
-    HasPassword,
-    /// EEUICWNGBLine::mIsPrivate.
-    IsPrivate,
-    /// EEUICWNGBLine::mIsInProgress.
-    IsInProgress,
-    /// EEUICWNRBLine::mNumGames.
-    NumGames,
-    /// EEUICWNRBLine::mNumPlayers.
-    NumPlayers,
-    /// EEUICWNSBStat::mL14.
-    L14,
-    /// EEUICWNSBStat::mL18.
-    L18,
-    /// EEUICWNSBStat::mNumGames.
-    StatNumGames,
-    /// EEUICWNSBStat::mL20.
-    L20,
-    /// EEUICWNSBStat::mL24.
-    L24,
-    /// EEUICWNSBStat::mL28.
-    L28,
-    /// EEUICWNSBStat::mL2C.
-    L2C,
-    /// EEUICWNSBStat::mTotalTime.
-    TotalTime,
-}
-
 /// The host's ops: one C++ statement each. Controls are `UIControl*` (a form's `GetControl`), texts given are
 /// NUL-terminated bytes, texts read come through a sink (`ee_won_front_sink`) in the op's last argument.
 #[repr(u32)]
@@ -393,7 +357,7 @@ pub enum EeWonFrontOp {
     GamesLineHeight,
     /// `*(GERectangle*)b = GetCopyTextRectangle()`.
     GamesCopyRect,
-    /// the copied line `b`'s field `c` (`EeWonFrontField`).
+    /// `&mCopyLineArray[b]`'s record (`EeWonFrontGamesFields`; records.rs).
     GamesLineGet,
     /// `mCopiedText->SetText(mCopyLineArray[b].mName)`.
     GamesTextSetLineName,
@@ -426,7 +390,7 @@ pub enum EeWonFrontOp {
     RoomsLineHeight,
     /// `*(GERectangle*)b = GetCopyTextRectangle()`.
     RoomsCopyRect,
-    /// the copied line `b`'s field `c`.
+    /// `&mCopyLineArray[b]`'s record (`EeWonFrontRoomsFields`).
     RoomsLineGet,
     /// `mCopiedText->SetText(mCopyLineArray[b].mName)` (`c` 0) or its `mDescription` (`c` 1).
     RoomsTextSetLine,
@@ -455,7 +419,7 @@ pub enum EeWonFrontOp {
     StatCopyCount,
     /// `*(GERectangle*)b = GetCopyTextRectangle()`.
     StatCopyRect,
-    /// the copied line `b`'s field `c`.
+    /// `&mCopyLineArray[b]`'s record (`EeWonFrontStatFields`).
     StatLineGet,
     /// `mText->SetText(mCopyLineArray[b].mText)`.
     StatTextSetLineText,
@@ -463,7 +427,7 @@ pub enum EeWonFrontOp {
     StatDrawClipped,
     /// `DeleteAllEntries()`.
     StatClear,
-    /// the refresh's line's field `a` = `b`.
+    /// the refresh's line's record (`EeWonFrontStatFields`).
     StatLineSet,
     /// the refresh's line's `mText = UWideString(a)`.
     StatLineSetText,
@@ -472,7 +436,7 @@ pub enum EeWonFrontOp {
 }
 
 use EeWonFrontCall as Ev;
-use EeWonFrontField as Fd;
+use crate::records::{EeWonFrontGamesFields, EeWonFrontRoomsFields, EeWonFrontStatFields};
 use EeWonFrontOp as Op;
 
 // the forms and controls the screens name (ee/EEUIManager.h; checked against it by the tests)
@@ -1096,8 +1060,8 @@ fn games_draw_text(b: isize) -> isize {
         rect.top = rect_of(Op::GamesCopyRect, b).top + height.wrapping_mul(i) as f32;
         rect.bottom = rect.top + h(Op::GamesLineHeight, b, 0, 0) as c_ulong as f32;
         let ii = i as isize;
-        let field = |f: Fd| h(Op::GamesLineGet, b, ii, f as isize);
-        if field(Fd::IsInProgress) == 0 && field(Fd::Humans) as c_long != field(Fd::Players) as c_long {
+        let r = line::<EeWonFrontGamesFields>(Op::GamesLineGet, b, ii);
+        if !r.mIsInProgress && r.mHumans != r.mPlayers {
             h(Op::TextSetFgDefault, copied, 0, 0);
             h(Op::TextFontBold, copied, 0, 0);
         } else {
@@ -1116,23 +1080,23 @@ fn games_draw_text(b: isize) -> isize {
                 1 => {
                     rect.left = left + 2.0;
                     rect.right = rect.left + 55.0;
-                    let s = format!("[{:02}/{:02}]", field(Fd::Humans) as c_long, field(Fd::Players) as c_long);
+                    let s = format!("[{:02}/{:02}]", r.mHumans, r.mPlayers);
                     text_bytes(copied, s.as_bytes());
                 }
                 3 => {
                     rect.left = left + games_width(b, 2) + 415.0;
                     rect.right = rect.left + games_width(b, 0);
-                    games_label_or_empty(b, copied, field(Fd::HasPassword) != 0, 0);
+                    games_label_or_empty(b, copied, r.mHasPassword, 0);
                 }
                 5 => {
                     rect.left = left + 415.0;
                     rect.right = rect.left + games_width(b, 2);
-                    games_label_or_empty(b, copied, field(Fd::IsInProgress) != 0, 2);
+                    games_label_or_empty(b, copied, r.mIsInProgress, 2);
                 }
                 4 => {
                     rect.left = left + games_width(b, 2) + games_width(b, 0) + 415.0;
                     rect.right = rect.left + games_width(b, 1);
-                    games_label_or_empty(b, copied, field(Fd::IsPrivate) != 0, 1);
+                    games_label_or_empty(b, copied, r.mIsPrivate, 1);
                 }
                 _ => {}
             }
@@ -1189,13 +1153,13 @@ fn rooms_draw_text(b: isize) -> isize {
                 2 => {
                     rect.left = long_f(left + 645.0);
                     rect.right = long_f(rect.left + 185.0);
-                    let n = h(Op::RoomsLineGet, b, ii, Fd::NumGames as isize) as c_long;
+                    let n = line::<EeWonFrontRoomsFields>(Op::RoomsLineGet, b, ii).mNumGames;
                     text_bytes(copied, n.to_string().as_bytes());
                 }
                 _ => {
                     rect.left = long_f(left + 830.0);
                     rect.right = long_f(rect.left + 100.0);
-                    let n = h(Op::RoomsLineGet, b, ii, Fd::NumPlayers as isize) as c_long;
+                    let n = line::<EeWonFrontRoomsFields>(Op::RoomsLineGet, b, ii).mNumPlayers;
                     text_bytes(copied, n.to_string().as_bytes());
                 }
             }
@@ -1207,6 +1171,12 @@ fn rooms_draw_text(b: isize) -> isize {
 }
 
 /// `"%ld"` of an `unsigned long` field (printed signed, as the original's format did).
+/// The copied line `i`'s record (the op `op` hands `&mCopyLineArray[i]`, the record its first base).
+fn line<'a, T>(op: Op, b: isize, i: isize) -> &'a T {
+    // SAFETY: the box's live copied line, read before the next host call changes the array
+    unsafe { &*(h(op, b, i, 0) as *const T) }
+}
+
 fn ld(v: isize) -> Vec<u8> {
     (v as c_ulong as c_long).to_string().into_bytes()
 }
@@ -1234,7 +1204,7 @@ fn stat_draw_text(b: isize) -> isize {
         rect.top = rect_of(Op::StatCopyRect, b).top + row.wrapping_mul(i) as f32;
         rect.bottom = rect.top + h(Op::StatRowHeight, b, 0, 0) as c_ulong as f32 - 1.0;
         let ii = i as isize;
-        let field = |f: Fd| h(Op::StatLineGet, b, ii, f as isize);
+        let r = line::<EeWonFrontStatFields>(Op::StatLineGet, b, ii);
         for (j, offset) in WF_STAT_OFFSETS.iter().enumerate() {
             let left = rect_of(Op::StatCopyRect, b).left;
             if j == 0 {
@@ -1245,19 +1215,19 @@ fn stat_draw_text(b: isize) -> isize {
                 rect.left = long_f(left + offset);
                 rect.right = long_f(rect.left + 69.0);
                 let s = match j {
-                    1 => ld(field(Fd::L14)),
-                    2 => ld(field(Fd::L18)),
-                    3 => ld(field(Fd::StatNumGames)),
-                    4 => ld(field(Fd::L20)),
-                    5 => ld(field(Fd::L24)),
-                    6 => ld(field(Fd::L28)),
-                    7 => percent(field(Fd::L20), field(Fd::StatNumGames)),
-                    8 => percent(field(Fd::L24), field(Fd::StatNumGames)),
-                    9 => percent(field(Fd::L28), field(Fd::StatNumGames)),
-                    10 => (field(Fd::L2C) as c_long).to_string().into_bytes(),
+                    1 => ld(r.mL14 as isize),
+                    2 => ld(r.mL18 as isize),
+                    3 => ld(r.mNumGames as isize),
+                    4 => ld(r.mL20 as isize),
+                    5 => ld(r.mL24 as isize),
+                    6 => ld(r.mL28 as isize),
+                    7 => percent(r.mL20 as isize, r.mNumGames as isize),
+                    8 => percent(r.mL24 as isize, r.mNumGames as isize),
+                    9 => percent(r.mL28 as isize, r.mNumGames as isize),
+                    10 => r.mL2C.to_string().into_bytes(),
                     _ => {
-                        let total = field(Fd::TotalTime) as c_ulong;
-                        let games = field(Fd::StatNumGames) as c_ulong;
+                        let total = r.mTotalTime;
+                        let games = r.mNumGames;
                         // the original divides by zero (a crash) for a line without games
                         let seconds = total.checked_div(games).unwrap_or(0);
                         if seconds >= 3600 {
@@ -1285,19 +1255,10 @@ fn stat_draw_text(b: isize) -> isize {
 
 fn stat_refresh(b: isize) {
     h(Op::StatClear, b, 0, 0);
-    let fields: [(Fd, isize); 8] = [
-        (Fd::TotalTime, 2720000),
-        (Fd::L20, 324),
-        (Fd::L24, 128),
-        (Fd::L28, 12),
-        (Fd::StatNumGames, 464),
-        (Fd::L14, 8888888),
-        (Fd::L18, 492),
-        (Fd::L2C, -6),
-    ];
-    for (f, v) in fields {
-        h(Op::StatLineSet, f as isize, v, 0);
-    }
+    // SAFETY: the host's refresh line, a static (its record is its first base)
+    let line = unsafe { &mut *(h(Op::StatLineSet, 0, 0, 0) as *mut EeWonFrontStatFields) };
+    (line.mTotalTime, line.mL20, line.mL24, line.mL28) = (2720000, 324, 128, 12);
+    (line.mNumGames, line.mL14, line.mL18, line.mL2C) = (464, 8888888, 492, -6);
     let name = cz(b"Joe Mamma II");
     h(Op::StatLineSetText, name.as_ptr() as isize, 0, 0);
     let mut i: c_ulong = 0;

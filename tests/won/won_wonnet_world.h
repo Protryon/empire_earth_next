@@ -717,14 +717,10 @@ typedef UIAnyControl UIRadioButton;
 typedef UIAnyControl UIButton;
 typedef UIAnyControl UITextLabel;
 
-struct EEUICWNGBLine { UWideString mName; long mHumans; long mPlayers; bool mHasPassword; bool mIsPrivate; bool mIsInProgress; };
-struct EEUICWNRBLine { UWideString mName; UWideString mDescription; long mNumPlayers; long mNumGames; };
-struct EEUICWNSBStat {
-    UWideString mText;
-    unsigned long mL14, mL18, mNumGames, mL20, mL24, mL28;
-    long mL2C;
-    unsigned long mTotalTime;
-};
+// (the lines' numbers are the game's records, their bases: rust/won_lobby/records.h, R6 WON lobby and network round 42)
+struct EEUICWNGBLine : EeWonFrontGamesFields { UWideString mName; };
+struct EEUICWNRBLine : EeWonFrontRoomsFields { UWideString mName; UWideString mDescription; };
+struct EEUICWNSBStat : EeWonFrontStatFields { UWideString mText; };
 static std::string Describe(const UWideString& s) { return T(s); }
 static std::string Describe(const EEUICWNGBLine& s) { return T(s.mName); }
 static std::string Describe(const EEUICWNRBLine& s) { return T(s.mName); }

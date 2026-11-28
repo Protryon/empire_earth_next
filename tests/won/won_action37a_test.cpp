@@ -22,6 +22,7 @@
 #include <vector>
 #include <map>
 #include "lle/LowLevelEngine.h"
+#include "rust/won_lobby/records.h"
 #include "rust/won_lobby/wonaction.h"
 
 // ---- the world
@@ -84,8 +85,9 @@ template <class L> struct UIListBox : UIControl {
     const L& GetData(unsigned long i) const { Log(mName + " data " + N(i)); return mData[i]; }
     void ChangeSelectionIndex(unsigned long i, bool a, bool b) { Log(mName + " select " + N(i) + " " + N(a) + N(b)); mSelection = (long)i; }
 };
-struct EEUICWNGBLine { UWideString mName; long mHumans; long mPlayers; bool mHasPassword; bool mIsPrivate; bool mIsInProgress; };
-struct EEUICWNRBLine { UWideString mName; UWideString mDescription; long mNumPlayers; long mNumGames; };
+// (the lines' numbers are the game's records, their bases: rust/won_lobby/records.h)
+struct EEUICWNGBLine : EeWonFrontGamesFields { UWideString mName; };
+struct EEUICWNRBLine : EeWonFrontRoomsFields { UWideString mName; UWideString mDescription; };
 static std::string Describe(const EEUICWNGBLine& l)
 { return T(l.mName) + " " + N(l.mHumans) + " " + N(l.mPlayers) + " " + N(l.mHasPassword) + N(l.mIsPrivate) + N(l.mIsInProgress); }
 static std::string Describe(const EEUICWNRBLine& l) { return T(l.mName) + "|" + T(l.mDescription) + "|" + N(l.mNumPlayers) + "|" + N(l.mNumGames); }
