@@ -245,3 +245,38 @@ checked by `ee_world_record_bases_check`; `ee_units_player_head_check` gone).
 UWideString and EECivilization members) and their three layout entries; EEPPlayerEventList and EEPlayerStatistics as
 records; the town and herd heads once EEAIArea's container is Rust's; the cp_fields layout entry (EEPlayer's size is
 not a Rust constant while it holds C++ objects).
+
+## Round 7 (branch rust-playertech7, 2026-11-28): whole units first (the endgame plan)
+
+Main measure (tools/port_metrics.py): against origin/rust 73a5c9141 (which lacks rounds 5 and 6) C++ lines -985,
+compiled files -8, logic -203, classes -1, extern_c -4, layout -8, unsafe +113. The round alone (against
+rust-playertech6 8461a401b): C++ lines -397, compiled files -8, logic -53, extern_c -5, layout +1. Behaviour unchanged
+(oracle seeds 2-7 identical after every step). Two forks and the lead, one fork at a time.
+
+- **Units gone** (lead): EETown.cpp (the town host's last operations in town_world.rs: the tech node's kind, the
+  FindAreaTile body by the unit's kind, the patrol group's points and owner list, the human owner, the map size, the
+  world's flags; EEWorld::mClearing is the new world_clearing layout entry), EEAIRectangleArea.cpp (EEAIArea's
+  GetRandomPoint and Create dispatch by kind in Rust: ee_cp_area_random_point, ee_cp_area_create; the herd's area
+  point, base point and map tile and the continent manager's herd create answered in Rust),
+  EEAIAStarBoundedPathGoalModifiers.cpp (the unit references through the groups' host, the influence read in
+  EEPathManager.cpp), EECPEngineHelpers.cpp (IsPathMarker in the class view, kHeightEpsilon a header constant,
+  DistanceSquared inline, IsSeenBy in EEPlayer.cpp), EECPTrace.cpp (the trace flags Rust statics in personality.rs,
+  ee_ai_trace_on for the C++; the game log's personality, cheats and trace-on read in Rust), and three units folded
+  into their classes' last C++ (EECPPlacement.cpp and EECPResourceCenter.cpp into EEComputerPlayer.cpp,
+  EEAIContinentManager.cpp into EEAIContinentSave.cpp). No C++ test driver covered them.
+- **EEPPlayerEventList and EEPlayerStatistics** (fork A): their plain members are the Rust records
+  EeUnitsPlayerEventList and EeUnitsPlayerStatistics (no vtables any more); 7 field-only host cases gone. mName stays a
+  UWideString member.
+- **EEGroup's one-call members** (fork A): Add, Contains, GetUnit, GetNumUnits, Load, Clear, RemoveUnit, Save,
+  GetFirstUnit and EESelectedGroup::AddUnit deleted; 45 call sites call the `ee_units_group_*` exports.
+- **Phase 1** (fork B): 9 of the lane's 21 field-only host cases gone (game time, sim tick, map flags, last attacker,
+  unit id, an upgrade's maximum, the herd's attacker and holder resets).
+
+**Left in player/tech** (the lane retires when these are empty): EEPlayer.cpp (~1,200 lines: the player's hosts,
+its Load/Save context, the events' and statistics' C++ remainder), EEComputerPlayer.cpp (the computer player's,
+the placement's and the centres' hosts), EECPNext.cpp and EECPNextUnits.cpp (the Lua AI's hosts), EEHerd.cpp (the
+herd's host: goals, formations, media, animals), EEPathManager.cpp, EEAIContinentSave.cpp, EEAEManager.cpp (the
+area-effect manager's ~60 container shims) and EECivilizationBuilder.cpp. Their blockers: the C++ containers
+(EEUnitAreaEffectList's vector, EEAIArea's tile set), the UWideString members (mName, mCivilizationFile: LLE/UI 5's
+handle), the game options record living in ee_game (8 skipped host cases), C++ virtual calls on units (FindAreaTile,
+Dereference) and the goals' constructors.

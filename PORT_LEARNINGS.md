@@ -43046,3 +43046,24 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
 - **Merging a batch branch ahead of origin/rust** let the lane resolve batch 33's 47 conflicts with round 5 once; a
   later merge of the same branch only brings its fix commits. A diff3 resolver that keeps both sides' deletions
   (a line survives only when neither side removed it) resolved most host-switch conflicts mechanically.
+
+## The player/tech lane, round 7: whole units first (ee_sim cp town_world.rs, town_game.rs, herd_world.rs, ai personality.rs, units uc_view.rs; branch rust-playertech7, 2026-11-28)
+
+- **A host unit goes whole when each of its cases has a Rust reader**: EETown.cpp's last eight cases were a tech node's
+  kind (`tree_get(player_tree(player), class technology)`), a virtual call (`FindAreaTile`: call the Rust body for the
+  unit's kind, `UnitView::is_complex()` choosing `ee_units_cu_body` or `ee_units_eu_body`), a list add on the player's
+  record, a pointer test on the player's objects, the map size (the continent manager's record holds gMapWidth and
+  gMapHeight) and two world flags (one new layout entry, `world_clearing`, for `EEWorld::mClearing`).
+- **A C++ dispatch by kind moves to Rust as one export**: EEAIArea's GetRandomPoint and Create switched on the area's
+  kind to the kinds' inline forwarders; `ee_cp_area_random_point` and `ee_cp_area_create` switch on `area_type` and
+  call the Rust bodies (the records at the registered offsets), and the kinds' exports become `pub(crate)` functions.
+  The Rust hosts that asked the C++ for a random point now call the export directly.
+- **A C++ global flag Rust writes becomes a Rust static**: gCPTraceOn and gCPTraceHashOn were C++ bools Rust filled
+  through a pointer at its first read; as `AtomicBool`s in personality.rs the four host cases that read them back go,
+  and the one C++ reader calls `ee_ai_trace_on()`. Keep the first-read semantics: the read itself does not trigger the
+  environment's read.
+- **Consolidating a host into its class's last unit** deletes a compiled file at no risk (EECPPlacement.cpp and
+  EECPResourceCenter.cpp into EEComputerPlayer.cpp, EEAIContinentManager.cpp into EEAIContinentSave.cpp); a unit in
+  link/exe/units.txt is simply dropped from the list, one in tools/units.py EXTRA_UNITS from that list.
+- **Shell pitfalls met**: a Python script in a heredoc lost its tail (write edit scripts with the Write tool); Python's
+  `read_text`/`write_text` on Windows turn LF sources into CRLF (read and write bytes).
