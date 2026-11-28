@@ -7,9 +7,9 @@
 //! the hosts lose the operations that only crossed back into Rust. The C++ asserts the layouts
 //! (GEBitmap.cpp, "the layouts Rust reads in place").
 //!
-//! The `UString`s and `UWideString`s the objects own stay C++ objects (the accessors return references to them;
-//! the host makes and deletes them): their state is `ee_ustring`'s record after the vtable pointer, so the reads,
-//! assignments, comparisons and sizes are `ee_ustring`'s own functions, called here.
+//! The `UString`s and `UWideString`s the objects own are handles (the accessors return references to them): each is
+//! its Rust-owned record's pointer, so the reads, assignments, comparisons and sizes are `ee_ustring`'s own
+//! functions, called here.
 //!
 //! No reference made here is held across a call into C++.
 

@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/render/ge.h"
+#include "rust/render/records.h"
 
 constexpr static const uint32_t ALIGN_LEFT = 0;
 
@@ -616,8 +616,6 @@ void ee_dx7r_set_blending(EeDx7Rasterizer *p,
 void ee_dx7r_set_culling(EeDx7Rasterizer *p, unsigned long value);
 
 void ee_dx7r_set_fog_range(EeDx7Rasterizer *p, float start, float end, unsigned long screen);
-
-void ee_dx7r_set_render_target(EeDx7Rasterizer *p, void *target, unsigned long screen);
 
 void ee_dx7r_set_texture(EeDx7Rasterizer *p, void *texture, unsigned long screen);
 

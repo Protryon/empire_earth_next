@@ -6,19 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-
-/// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
-/// C++.
-struct EeUString;
-
-/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
-/// opaque to C++.
-struct EeUWideString;
-
-/// A C++ `UString` (lle/UString.h): its record's pointer.
-struct EeUStringObj {
-  EeUString *rec;
-};
+#include "rust/base/records.h"
 
 /// Receives `ee_ustring_tokens`' calls (`UString::PushToken`): first with `s` NULL (clear the vector), then once
 /// per token with the string and the token's first and last bytes.

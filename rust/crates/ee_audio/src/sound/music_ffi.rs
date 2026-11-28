@@ -196,12 +196,3 @@ pub unsafe extern "C" fn ee_music_step(ctx: *mut c_void, wait: i32, elapsed: u32
 pub unsafe extern "C" fn ee_music_request_intensity(ctx: *mut c_void, intensity: u32) {
     music::request_intensity(&mut CppHost { ctx }, intensity)
 }
-
-/// `Update`.
-///
-/// # Safety
-/// `ctx` is the live `EEMusicManager*`, called from its thread.
-#[no_mangle]
-pub unsafe extern "C" fn ee_music_update(ctx: *mut c_void, elapsed: u32) {
-    music::update(&mut CppHost { ctx }, elapsed)
-}

@@ -1113,9 +1113,6 @@ void ee_net_sv_lock_send_communications_tick(const EeNetServer *s);
 
 void ee_net_sv_unlock_send_communications_tick(const EeNetServer *s);
 
-/// SimGameRunning (TEST ONLY)
-bool ee_net_sv_sim_game_running(const EeNetServer *s);
-
 /// SimCommunicationsTick (TEST ONLY)
 void ee_net_sv_sim_communications_tick(const EeNetServer *s);
 

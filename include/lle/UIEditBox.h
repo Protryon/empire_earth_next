@@ -27,7 +27,6 @@ public:
       mRust(ee_ui_edit_new(this, ee_ui_edit_host, inFont, inMaxChars, ee_ui_edit_flags(inNumbersOnly, inMultiLine, inPasswordBox),
                            inBorderThickness)) {}
     virtual ~UIEditBox() { ee_ui_edit_free(this->mRust); }
-    void Copy() { this->Call(EeUiEditCall::Copy); }
     virtual long CopyData() { return (long)this->Call(EeUiEditCall::CopyData); }
     void DeleteText(unsigned long inStartIndex, unsigned long inStartLine, unsigned long inEndIndex,
                     unsigned long inEndLine) { this->Call(EeUiEditCall::DeleteRange, inStartIndex, inStartLine, inEndIndex, inEndLine); }

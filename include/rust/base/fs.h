@@ -6,12 +6,10 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/base/ustring.h"
+#include "rust/base/records.h"
 
 /// `FSArchive`'s tables.
 struct EeFsArchive;
-
-struct EeFsMemFile;
 
 /// The search path.
 struct EeFsPath;
@@ -106,19 +104,6 @@ struct EeFsCppCalls {
   long (*tag)(void *p);
   /// `delete p`.
   void (*delete_)(void *p);
-};
-
-/// `FSChunk`'s state, embedded in the C++ object (`mState`) so that a C++ copy copies it as before.
-/// `data` is the payload; the C++ destructor frees it through `ee_fs_chunk_free`.
-struct EeFsChunk {
-  EeFsMemFile *data;
-  int32_t tag;
-  uint32_t chunk_size;
-  uint32_t major;
-  uint32_t minor;
-  bool data_loaded;
-  bool header_loaded;
-  bool decompressed;
 };
 
 /// The C++ glue's view of an `FSFile&` (built per call by `FSFileOps`). The callbacks take `FSFile` by `context` and
@@ -639,17 +624,6 @@ void ee_fs_archive_list(const EeFsArchive *archive,
                         const char *pattern,
                         EeFsTextSink sink,
                         void *context);
-
-/// `ListFiles(pattern, files, clear)`: with `clear` a null text to `sink` first (the C++ clears its set), then
-/// [`ee_fs_archive_list`]; always `kErrorOK`.
-///
-/// # Safety
-/// As [`ee_fs_archive_list`]; `sink` takes a null text.
-int32_t ee_fs_archive_list_files(const EeFsArchive *archive,
-                                 const char *pattern,
-                                 bool clear,
-                                 EeFsTextSink sink,
-                                 void *context);
 
 /// Visits the FAT in order (the `Create` check loop, `ExtractAll`).
 ///

@@ -15,18 +15,14 @@
 
 #include <map>
 
-#include "rust/ui/controlobj.h"
-#include "rust/ui/obj.h"
-#include "rust/ui/rect.h"
 #include "lle/ISEntity.h"
+#include "rust/ui/records.h"
+#include "rust/ui/controlobj.h"   // EeUiControlCall, ee_ui_control_call
 #include "rust/ui/mouse_ffi.h"
-#include "rust/ui/lle_control.h"
-#include "rust/ui/lle_hosts.h"
-#include "rust/ui/ids.h"
-#include "lle/UIObjHost.h"
-#include "lle/UReferenceCounter.h"
-#include "lle/UIForm.h"
+#include "lle/UIObjHost.h"   // UIEntity
 #include "lle/UIManager.h"
+#include "lle/GERhombus.h"
+#include "rust/ui/lle_hosts.h"
 
 
 // winspool.h maps GetForm to GetFormA; the export is ?GetForm@UIControl@@
@@ -54,7 +50,6 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     bool GetHasMouseCapture() const { return this->Call(EeUiControlCall::HasMouseCapture) != 0; }
     unsigned long GetHeight() const { return UMFloor(this->GetRectangle().GetBottom() - this->GetRectangle().GetTop() + 1.0f); }
     virtual bool GetHelpString(UWideString& outString) const { return this->Call(EeUiControlCall::HelpString, (intptr_t)&outString) != 0; }
-    UIHotKey* GetHotKey() const { return static_cast<UIHotKey*>(this->mHotKey); }
     unsigned long GetId() const { return this->mId; }
     unsigned long GetIndex() const { return this->mIndex; }
     bool GetLeftMouseButtonDown() const { return this->Call(EeUiControlCall::LeftButtonDown) != 0; }

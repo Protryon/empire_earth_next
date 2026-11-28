@@ -6,12 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-
-/// `wchar_t` text handed in: `length` units of `wchar_size` bytes.
-struct EeWonChatText {
-  const void *text;
-  size_t length;
-};
+#include "rust/won_net/records.h"
 
 extern "C" {
 

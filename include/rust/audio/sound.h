@@ -735,12 +735,6 @@ int32_t ee_sound_sample_set_pan(EeSoundSample *s, float v);
 /// `s` is a live sample.
 int32_t ee_sound_sample_set_pitch(EeSoundSample *s, float v);
 
-/// `SetOffset` (`SPIMSetSampleOffset`).
-///
-/// # Safety
-/// `s` is a live sample.
-int32_t ee_sound_sample_set_offset(EeSoundSample *s, uint32_t offset);
-
 /// `LoadWaveData(spec)` (`SPIMLoadWaveData`).
 ///
 /// # Safety
@@ -827,12 +821,6 @@ bool ee_music_step(void *ctx,
 /// # Safety
 /// `ctx` is the live `EEMusicManager*`.
 void ee_music_request_intensity(void *ctx, uint32_t intensity);
-
-/// `Update`.
-///
-/// # Safety
-/// `ctx` is the live `EEMusicManager*`, called from its thread.
-void ee_music_update(void *ctx, uint32_t elapsed);
 
 }  // extern "C"
 

@@ -791,12 +791,6 @@ pub extern "C" fn ee_net_sv_unlock_send_communications_tick(s: *const EeNetServe
     sv(s).unlock_send_communications_tick()
 }
 
-/// SimGameRunning (TEST ONLY)
-#[no_mangle]
-pub extern "C" fn ee_net_sv_sim_game_running(s: *const EeNetServer) -> bool {
-    sv(s).sim_game_running()
-}
-
 /// SimCommunicationsTick (TEST ONLY)
 #[no_mangle]
 pub extern "C" fn ee_net_sv_sim_communications_tick(s: *const EeNetServer) {

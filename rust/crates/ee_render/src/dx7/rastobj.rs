@@ -1574,12 +1574,6 @@ pub unsafe extern "C" fn ee_dx7r_set_fog_range(p: *mut EeDx7Rasterizer, start: f
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn ee_dx7r_set_render_target(p: *mut EeDx7Rasterizer, target: *mut c_void, screen: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { EeDx7Rasterizer::set_render_target(p, target, screen) }
-}
-
-#[no_mangle]
 pub unsafe extern "C" fn ee_dx7r_set_texture(p: *mut EeDx7Rasterizer, texture: *mut c_void, screen: c_ulong) {
     // SAFETY: the caller's contract
     unsafe { EeDx7Rasterizer::set_texture(p, texture, screen) }

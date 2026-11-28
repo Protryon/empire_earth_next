@@ -540,13 +540,6 @@ pub unsafe extern "C" fn ee_time_poll_init(poll: *mut EeTimePoll, delay: u32, un
 /// # Safety
 /// `poll` is a live poll.
 #[no_mangle]
-pub unsafe extern "C" fn ee_time_poll_is_paused(poll: *const EeTimePoll) -> bool {
-    (*poll).is_paused()
-}
-
-/// # Safety
-/// `poll` is a live poll.
-#[no_mangle]
 pub unsafe extern "C" fn ee_time_poll_is_running(poll: *const EeTimePoll) -> bool {
     (*poll).running
 }
