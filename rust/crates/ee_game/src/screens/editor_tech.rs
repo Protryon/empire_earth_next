@@ -16,8 +16,8 @@ use crate::screens::editor_sepl::{
     EE_SCREENS_SEPX_END_EPOCH, EE_SCREENS_SEPX_LOS, EE_SCREENS_SEPX_START_EPOCH,
 };
 use crate::tech_tree::objects as to;
-use ee_sim::tech::nodes::{EeTechTreeFields, EeTechTreeOp};
 use ee_sim::cp::fields::EeCpFields;
+use ee_sim::tech::nodes::{EeTechTreeFields, EeTechTreeOp};
 use ee_sim::world::player_fields::{objects_of, rts_of, saved_of};
 
 /// `player->GetTechTree()`'s record.
