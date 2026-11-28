@@ -45,6 +45,7 @@ pub mod cls_carrier;
 pub mod cls_carrier_host;
 pub mod cls_condition;
 pub mod cls_dispatch;
+mod cls_fwd_view;
 pub mod cls_host;
 pub mod cls_level;
 pub mod cls_level_host;

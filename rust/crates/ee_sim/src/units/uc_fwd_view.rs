@@ -119,7 +119,7 @@ fn xy(x: i64, y: i64) -> i64 {
 ///
 /// # Safety
 /// A live class; `creator` null or a live unit.
-unsafe fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
+pub(crate) unsafe fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
     let row = crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
     // SAFETY: the caller's contract
     unsafe {
@@ -151,7 +151,7 @@ pub(crate) unsafe fn create_unit_at(class: u64, creator: u64, m: u64, player: i6
 ///
 /// # Safety
 /// `unit` 0 or a live unit.
-unsafe fn complex_of(unit: i64) -> i64 {
+pub(crate) unsafe fn complex_of(unit: i64) -> i64 {
     if unit == 0 {
         return 0;
     }

@@ -300,6 +300,10 @@ pub(crate) fn has_sunk(unit: u64) -> bool {
 
 impl ClsGame {
     pub(crate) fn call(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> i64 {
+        // SAFETY: the class bodies hand over live objects (cls_fwd_view.rs: the members' Rust bodies)
+        if let Some(v) = unsafe { crate::units::cls_fwd_view::cls_fwd(op, a, b, c, d, io) } {
+            return v;
+        }
         if let Some(v) = cls_view(op, a, b, c, d, io) {
             return v;
         }
