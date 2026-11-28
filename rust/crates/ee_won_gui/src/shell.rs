@@ -432,7 +432,7 @@ impl Sh {
                 crate::gfxrun::game_op(crate::guihost::EeWonGuiOp::Draw, a, b)
             }
             // one operation with the four images `c` as its slots (R6 WON GUI round 44: GuiShell.cpp's case went)
-            EeWonShellHostOp::DrawImages if crate::compobj::is_game() => {
+            EeWonShellHostOp::DrawImages if crate::compobj::is_real_game() => {
                 // SAFETY: `c` points at four image pointers (draw_images' contract)
                 let images = unsafe { *(c as *const [*mut c_void; 4]) };
                 let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };

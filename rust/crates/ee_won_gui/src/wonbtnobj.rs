@@ -181,7 +181,7 @@ impl EeWonWonButton {
             return r;
         }
         // a draw with the image `c` and the wrapped text `d` as its slots (R6 WON GUI round 44: the host's case went)
-        if op == Op::Draw && crate::compobj::is_game() {
+        if op == Op::Draw && crate::compobj::is_real_game() {
             let mut slots = crate::gfxrun::EeWonDrawSlots { text: d as *mut c_void, ..Default::default() };
             slots.images[0] = c as *mut c_void;
             // SAFETY: the live Graphics `a` and operation `b` (Draw's contract); the image and text live

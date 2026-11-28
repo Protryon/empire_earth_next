@@ -477,7 +477,7 @@ pub(crate) unsafe fn free_comp_event(e: *mut c_void) {
 
 /// A game event's record (`e` a live `ComponentEvent*`), None outside the game.
 pub fn event_rec(e: isize) -> Option<*mut EeWonCompEventRec> {
-    (e != 0 && is_game()).then(|| (e as usize + EE_WON_COMP_EVENT_AT) as *mut EeWonCompEventRec)
+    (e != 0 && is_real_game()).then(|| (e as usize + EE_WON_COMP_EVENT_AT) as *mut EeWonCompEventRec)
 }
 
 /// `ComponentEvent::SetComponent` on the record: the new component held, the old one given back.
@@ -520,6 +520,13 @@ pub fn is_game() -> bool {
     if FORCE_GAME.with(|f| f.get()) {
         return true;
     }
+    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
+}
+
+/// The game itself: its component host registered and no world's on this thread, the crate's tests' forced game
+/// not included (the paths of R6 WON GUI round 44 that make C++-shaped objects or run the game's draws on
+/// pointers a test world fakes).
+pub fn is_real_game() -> bool {
     WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
 }
 

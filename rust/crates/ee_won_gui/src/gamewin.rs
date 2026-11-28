@@ -572,7 +572,7 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
         // `new ComponentEvent(t, c)`: a Rust event (R6 WON GUI round 44)
-        K::EvNew if crate::compobj::is_game() => Some(crate::compobj::new_comp_event(b, c as i32, 0)),
+        K::EvNew if crate::compobj::is_real_game() => Some(crate::compobj::new_comp_event(b, c as i32, 0)),
         // an event's members: its record in place (R6 WON GUI round 39)
         K::EvBroadcast | K::EvSetBroadcast | K::EvComp | K::EvSetComp => {
             let r = crate::compobj::event_rec(b)?;
@@ -722,7 +722,7 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
         // the events the GUI's widgets make and deliver (ListItemClickedEvent, ComboSelChangedEvent,
         // TreeItemOpenedEvent, TextLinkActivatedEvent): Rust events (R6 WON GUI round 44)
         Op::DeliverItemClicked | Op::ComboDeliverSel | Op::DeliverTreeOpened | Op::TextDeliverLinkEvent
-            if comp != 0 && crate::compobj::is_game() =>
+            if comp != 0 && crate::compobj::is_real_game() =>
         {
             return Some(deliver_made_event(comp, op, a, b))
         }
@@ -1450,7 +1450,7 @@ pub(crate) fn text_host_op(op: Op, a: isize, b: isize, c: isize, out: &dyn Fn(Op
     let at = (*SEG_AT.lock().ok()?)?;
     // `WONDrawOne(g, op, WONDrawSlots(seg->mFont, &seg->mText))`: the segment `c`'s draw on the Graphics `a` (R6 WON
     // GUI round 44: GuiHost.cpp's case went)
-    if op == Op::TextDrawSeg {
+    if op == Op::TextDrawSeg && crate::compobj::is_real_game() {
         let seg = c as usize;
         let slots = crate::gfxrun::EeWonDrawSlots {
             // SAFETY: the live segment's font SmartPtr at its registered offset

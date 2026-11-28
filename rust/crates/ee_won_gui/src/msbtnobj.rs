@@ -192,7 +192,7 @@ impl EeWonMsButton {
     /// The game's draws (R6 WON GUI round 44: MSButtonBase's host went): the check box's or radio button's default
     /// painter (13 x 13, pressed and checked as the button is) and a draw with the wrapped text as its slot.
     fn game_paint(&self, op: Op, a: isize, b: isize) -> Option<isize> {
-        if !crate::compobj::is_game() {
+        if !crate::compobj::is_real_game() {
             return None;
         }
         match op {

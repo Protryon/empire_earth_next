@@ -131,7 +131,7 @@ impl EeWonTip {
             return r;
         }
         // `Component::Paint(g)`, the base's (R6 WON GUI round 44: the host's last case)
-        if o == EeWonTipOp::BasePaint && crate::compobj::is_game() {
+        if o == EeWonTipOp::BasePaint && crate::compobj::is_real_game() {
             crate::compobj::comp().paint(self.me as isize, a);
             return 0;
         }

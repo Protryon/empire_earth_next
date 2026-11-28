@@ -358,7 +358,7 @@ impl EeWonLeaf {
     fn game_paint_op(&self, o: EeWonLeafOp, a: isize, b: isize) -> Option<isize> {
         use EeWonLeafOp::*;
         if !matches!(o, ItemDraw | CompItemAdded | CompItemPaint | BgCompPaint | BtnBasePaint)
-            || !crate::compobj::is_game()
+            || !crate::compobj::is_real_game()
         {
             return None;
         }
