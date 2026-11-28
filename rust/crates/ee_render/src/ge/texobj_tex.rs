@@ -258,6 +258,67 @@ pub struct EeGeTexture {
     direct: bool,
 }
 
+/// A texture's calls on a surface's and a screen's Rust objects (`dx7::surfobj`, `dx7::scrobj`; the store gate's
+/// memory surfaces are those objects too): a `GESurface` is a reference-counted object over its `EeDx7Surface`, its
+/// logical members in place (`cppobj.rs` CppSurface), a `GEScreen` is `cppobj::CppScreen`. None: the host's.
+///
+/// # Safety
+/// `obj` is the live C++ surface or screen the operation names; `a`, `b` as `EeGeTexOp` says.
+#[cfg(not(test))]
+unsafe fn surface_op(op: EeGeTexOp, obj: usize, a: isize, b: isize) -> Option<isize> {
+    use crate::dx7::api::SurfaceDescription;
+    use crate::dx7::scrobj::{ee_dx7sc_create_surface, EeDx7Screen};
+    use crate::dx7::surfobj::*;
+    use crate::ge::cppobj::{self, CppScreen};
+    // SAFETY (every use): the caller's contract
+    let s = || unsafe { cppobj::counted::<EeDx7Surface>(obj) };
+    let desc = || unsafe { *ee_dx7sf_description(s()) };
+    // SAFETY (each call): the caller's contract
+    unsafe {
+        Some(match op {
+            EeGeTexOp::SurfParentScreen => ee_dx7sf_parent(s()) as isize,
+            EeGeTexOp::SurfAllocatedSize => ee_dx7sf_allocated_size(s()) as isize,
+            EeGeTexOp::SurfLock => ee_dx7sf_lock(s()) as isize,
+            EeGeTexOp::SurfUnlock => ee_dx7sf_unlock(s()) as isize,
+            EeGeTexOp::SurfMemory => ee_dx7sf_memory(s()) as isize,
+            EeGeTexOp::SurfBytesPerRow => ee_dx7sf_bytes_per_row(s()) as isize,
+            EeGeTexOp::SurfDescription => {
+                *(a as *mut SurfaceDescription) = desc();
+                0
+            }
+            EeGeTexOp::SurfAttached => ee_dx7sf_attached(s(), 0) as isize,
+            EeGeTexOp::SurfAttachedCount => ee_dx7sf_attached_count(s()) as isize,
+            EeGeTexOp::SurfWidth => cppobj::surface_logical_size(obj, false) as isize,
+            EeGeTexOp::SurfHeight => cppobj::surface_logical_size(obj, true) as isize,
+            // `b` an `EeGeTexCopy` (two `GERectangle`s); CopyTo's `inTransparent` is always false here
+            EeGeTexOp::SurfCopyWithFilter | EeGeTexOp::SurfCopyTo => {
+                let r = b as *const GeRectangle;
+                let (from, to) = (r as *const f32, r.add(1) as *const f32);
+                if op == EeGeTexOp::SurfCopyTo {
+                    ee_dx7sf_copy_to(s(), a as *mut c_void, from, to, false) as isize
+                } else {
+                    ee_dx7sf_copy_with_filter(s(), a as *mut c_void, from, to) as isize
+                }
+            }
+            EeGeTexOp::ScreenCreateSurface => {
+                let screen = (*(obj as *const CppScreen)).dx7 as *mut EeDx7Screen;
+                ee_dx7sc_create_surface(screen, a as *mut SurfaceDescription, b as *mut *mut c_void) as isize
+            }
+            EeGeTexOp::SurfPixelFormat => desc().mPixelFormat as isize,
+            EeGeTexOp::SurfPixelDepth => desc().mPixelDepth as isize,
+            EeGeTexOp::SurfVolatility => desc().mSurfaceVolatility as isize,
+            EeGeTexOp::SurfIs3DRenderable => desc().mIs3DRenderable as isize,
+            EeGeTexOp::SurfIsTransparencyEnabled => desc().mIsTransparencyEnabled as isize,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+unsafe fn surface_op(_op: EeGeTexOp, _obj: usize, _a: isize, _b: isize) -> Option<isize> {
+    None
+}
+
 /// The original's `GETexture::sRasterizer`: the active rasterizer when the last C++ texture was made (each
 /// constructor set it first), the one the textures' handles are made and destroyed on.
 static RASTERIZER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -311,7 +372,7 @@ impl EeGeTexture {
                 }
                 EeGeTexOp::RasterCreate | EeGeTexOp::RasterDestroy => return 0,
                 // a surface's reference count and logical shift: its C++ members, read in place (cppobj.rs
-                // CppSurface; the store gate's memory surfaces have the same C++ layout)
+                // CppSurface)
                 EeGeTexOp::SurfReference => {
                     unsafe { crate::ge::cppobj::reference(obj) };
                     return 0;
@@ -334,7 +395,12 @@ impl EeGeTexture {
                         crate::ge::texobj::ee_ge_texman_promote(crate::ge::cppobj::plain(obj), a as *mut c_void)
                     } as isize
                 }
-                _ => {}
+                _ => {
+                    // SAFETY: a C++ texture's surfaces and screens are GESurfaces and GEScreens
+                    if let Some(r) = unsafe { surface_op(op, obj, a, b) } {
+                        return r;
+                    }
+                }
             }
         }
         // SAFETY: the host's contract

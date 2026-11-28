@@ -438,47 +438,11 @@ static_assert(offsetof(EeGeTexCoord, v) == offsetof(GETextureCoordinate, mV), "G
 intptr_t GETexture::Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (inOp) {
-    // (a surface's Reference and logical shift, its C++ members: Rust's own, ee_ge texobj_tex.rs; the calls of a
-    // surface's Rust object stay here, since the model store gate links its own surfaces as the ee_dx7sf_* functions)
+    // (a surface's and the screen's calls, FileInfo, FileFrame, RasterCreate, RasterDestroy, ManagerRemove,
+    // ManagerPromote: the Rust object's own, ee_ge texobj_tex.rs)
     case EeGeTexOp::SurfDereference:
         ((GESurface*)inObj)->Dereference();
         return 0;
-    case EeGeTexOp::SurfParentScreen:
-        return (intptr_t)((GESurface*)inObj)->GetParentScreen();
-    case EeGeTexOp::SurfAllocatedSize:
-        return (intptr_t)((GESurface*)inObj)->GetAllocatedSize();
-    case EeGeTexOp::SurfLock:
-        return ((GESurface*)inObj)->Lock();
-    case EeGeTexOp::SurfUnlock:
-        return ((GESurface*)inObj)->Unlock();
-    case EeGeTexOp::SurfMemory:
-        return (intptr_t)((GESurface*)inObj)->GetMemoryAddress();
-    case EeGeTexOp::SurfBytesPerRow:
-        return (intptr_t)((GESurface*)inObj)->GetBytesPerRow();
-    case EeGeTexOp::SurfDescription:
-        *(GESurfaceDescription*)a = ((GESurface*)inObj)->GetSurfaceDescription();
-        return 0;
-    case EeGeTexOp::SurfAttached:
-        return (intptr_t)((GESurface*)inObj)->GetAttachedSurface(0);
-    case EeGeTexOp::SurfAttachedCount:
-        return (intptr_t)((GESurface*)inObj)->GetAttachedSurfaceCount();
-    case EeGeTexOp::SurfWidth:
-        return (intptr_t)((GESurface*)inObj)->GetWidth();
-    case EeGeTexOp::SurfHeight:
-        return (intptr_t)((GESurface*)inObj)->GetHeight();
-    case EeGeTexOp::SurfCopyWithFilter:   // b: the source and destination (EeGeTexCopy)
-        return ((GESurface*)inObj)->CopyWithFilter((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1]);
-    case EeGeTexOp::SurfCopyTo:
-        return ((GESurface*)inObj)->CopyTo((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1], c != 0);
-    case EeGeTexOp::ScreenCreateSurface:
-        return ((GEScreen*)inObj)->CreateSurface(*(GESurfaceDescription*)a, (GESurface**)b);
-    // (FileInfo, FileFrame, RasterCreate, RasterDestroy, ManagerRemove, ManagerPromote: the Rust object's own, ee_ge
-    // texobj_tex.rs)
-    case EeGeTexOp::SurfPixelFormat: return (intptr_t)((GESurface*)inObj)->GetPixelFormat();
-    case EeGeTexOp::SurfPixelDepth: return (intptr_t)((GESurface*)inObj)->GetPixelDepth();
-    case EeGeTexOp::SurfVolatility: return (intptr_t)((GESurface*)inObj)->GetSurfaceVolatility();
-    case EeGeTexOp::SurfIs3DRenderable: return ((GESurface*)inObj)->GetIs3DRenderable();
-    case EeGeTexOp::SurfIsTransparencyEnabled: return ((GESurface*)inObj)->GetIsTransparencyEnabled();
     case EeGeTexOp::TexNew:
         return (intptr_t)new GETexture((GETextureManager*)inObj);
     case EeGeTexOp::TexBaseDereference:
@@ -524,20 +488,12 @@ void GETextureSet::Dereference(void* inTexture) { static_cast<GETexture*>(inText
 
 // ---- GESurface (GESurface.cpp, folded here in R4.3 part 16)
 
-// The calls the image members make on other objects (EeOfSurfOp), in the original's statements
+// The calls the image members make on the file (EeOfSurfOp), in the original's statements (the surface's: its Rust
+// object's, ee_render openformats surface_file.rs)
 static intptr_t GESurfaceHost(EeOfSurfOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c)
 {
     unsigned long theWritten;
     switch (inOp) {
-    case EeOfSurfOp::Format: return (intptr_t)((GESurface*)inObj)->GetPixelFormat();
-    case EeOfSurfOp::Depth: return (intptr_t)((GESurface*)inObj)->GetPixelDepth();
-    case EeOfSurfOp::BytesPerRow: return (intptr_t)((GESurface*)inObj)->GetBytesPerRow();
-    case EeOfSurfOp::Memory: return (intptr_t)((GESurface*)inObj)->GetMemoryAddress();
-    case EeOfSurfOp::PixelWidth: return (intptr_t)((GESurface*)inObj)->GetPixelWidth();
-    case EeOfSurfOp::PixelHeight: return (intptr_t)((GESurface*)inObj)->GetPixelHeight();
-    case EeOfSurfOp::NoAlpha: return ((GESurface*)inObj)->GetSurfaceDescription().mNoAlpha;
-    case EeOfSurfOp::Lock: return ((GESurface*)inObj)->Lock();
-    case EeOfSurfOp::Unlock: return ((GESurface*)inObj)->Unlock();
     case EeOfSurfOp::FileIsOpen: return ((FSFileSpec*)inObj)->GetIsOpen();
     case EeOfSurfOp::FileAccess: return (intptr_t)((FSFileSpec*)inObj)->GetFileAccess();
     case EeOfSurfOp::FileOpen: return ((FSFileSpec*)inObj)->Open((unsigned long)a);
