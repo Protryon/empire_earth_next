@@ -7,7 +7,6 @@
 
 #include "rust/game/records.h"
 #include "lle/FSPersistent.h"
-#include "rust/sim/game_ids.h"
 class EECalamity;
 class EEContagionManager;
 

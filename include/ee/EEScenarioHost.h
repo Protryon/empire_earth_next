@@ -4,7 +4,6 @@
 #define EE_EESCENARIOHOST_H
 
 #include <vector>
-#include "rust/sim/scenario.h"
 
 
 class FSFile;
