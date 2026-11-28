@@ -37,12 +37,22 @@ pub struct EeUnitsComplexResetIn {
     pub paid_for: bool,
 }
 
-/// `ResetEEComplexUnit`'s record members: every one but `mU356`, `mDisabledReason` and `mU35E`, which it leaves.
+/// `ResetEEComplexUnit`'s record members: every one but `mU356`, `mDisabledReason` and `mU35E`, which it leaves, and
+/// the members that joined the record in units round 17 (the points, orientations, color and patrol group: the
+/// reset's own statements set them, in the original's order, or leave them, as `mInitialContactLocation`).
 pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
     *cx = EeUnitsComplexUnitFields {
         mU356: cx.mU356,
         mDisabledReason: cx.mDisabledReason,
         mU35E: cx.mU35E,
+        mU0DC: cx.mU0DC,
+        mProjectileStart: cx.mProjectileStart,
+        mInitialContactLocation: cx.mInitialContactLocation,
+        mLastMapPosition: cx.mLastMapPosition,
+        mAngularVelocity: cx.mAngularVelocity,
+        mOrientation: cx.mOrientation,
+        mColor: cx.mColor,
+        mPatrolGroup: cx.mPatrolGroup,
         mInitialContactHeading: EE_UNITS_NO_HEADING,
         mIsCollidable: 1,
         mF220: input.heading,
