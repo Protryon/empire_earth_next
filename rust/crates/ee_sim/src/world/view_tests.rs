@@ -66,15 +66,10 @@ pub(crate) struct FakeGoal {
 }
 
 #[repr(C)]
+#[derive(Default)]
 pub(crate) struct FakePlayer {
-    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts (with its colours)
     pub(crate) head: EePlayerHead,
-}
-
-impl Default for FakePlayer {
-    fn default() -> Self {
-        FakePlayer { head: EePlayerHead::default() }
-    }
 }
 
 /// A fake handle as a pointer member's value.
