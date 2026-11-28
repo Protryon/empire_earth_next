@@ -38,7 +38,6 @@
 #include "ee/EEUserInterface.h"
 #include "ee/EEArtificialIntelligence.h"
 #include "ee/EEMap.h"
-#include "ee/EEMessageCapture.h"
 #include <functional>
 #include "ee/EEGameLog.h"
 #include "rust/game/game_log.h"
