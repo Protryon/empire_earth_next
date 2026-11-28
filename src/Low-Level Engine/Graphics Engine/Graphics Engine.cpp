@@ -84,18 +84,6 @@ static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(
 extern "C" intptr_t GEObjectHost(void*, EeGeObjOp inOp, void* inObj, intptr_t a, intptr_t b)
 {
     switch (inOp) {
-    case EeGeObjOp::StrNew:
-        return (intptr_t)new UString;
-    case EeGeObjOp::StrCopy:
-        return (intptr_t)new UString(*(const UString*)a);
-    case EeGeObjOp::StrDelete:
-        delete ((UString*)inObj);
-        return 0;
-    case EeGeObjOp::WStrNew:
-        return (intptr_t)new UWideString((unsigned long)a);
-    case EeGeObjOp::WStrDelete:
-        delete ((UWideString*)inObj);
-        return 0;
     case EeGeObjOp::TexDereference:
         ((GETexture*)inObj)->Dereference();
         return 0;
@@ -103,7 +91,7 @@ extern "C" intptr_t GEObjectHost(void*, EeGeObjOp inOp, void* inObj, intptr_t a,
         ((UReferenceCounter*)inObj)->Dereference();
         return 0;
     // (the platform fonts, the text functions and the platform window's calls: ee_base's, called by the Rust objects
-    // themselves)
+    // themselves; the objects' strings: made and freed by Rust, ee_ge cppobj.rs owned)
     }
     return 0;
 }
@@ -199,18 +187,9 @@ intptr_t GEModel::Host(void*, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t 
     case EeGeModOp::ManagerRemove:
         ((GEModelManager*)inObj)->RemoveModel((GEModel*)a);
         return 0;
-    case EeGeModOp::StrNew:
-        return (intptr_t)new UString;
-    case EeGeModOp::StrDelete:
-        delete ((UString*)inObj);
-        return 0;
-    case EeGeModOp::StrArrayNew:
-        return (intptr_t)new UString[(size_t)a];
-    case EeGeModOp::StrArrayDelete:
-        delete[] ((UString*)inObj);
-        return 0;
     case EeGeModOp::TexLoad:
         return (intptr_t)((GETextureManager*)inObj)->LoadTexture(*(const UString*)a, *(const GETextureDescription*)b);
+    // (the model's strings and string arrays: made and freed by Rust, ee_ge cppobj.rs owned)
     }
     return 0;
 }
