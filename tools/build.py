@@ -51,15 +51,15 @@ TEST_PROFILES = {
     "windowed-software": {
         # windowed: the settings default keeps mFullScreen false, and the window_mode setting (which decides it in
         # EEGamePreferences::Load) is overridden to windowed
-        "Empire Earth/Empire Earth/EEPreferences.cpp": [
-            ("    this->mFullScreen = true;", "    this->mFullScreen = false;   // TEST PROFILE windowed", 1),
-            ("    this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;",
-             "    this->mSettings.mFullScreen = false;   // TEST PROFILE windowed", 1)],
         # 32-bit display: the bit-depth checks accept and store 32 where they accepted/stored 16, and the
         # no-matching-mode fallback is 32 (the renderer runs on wgpu, WARP on a machine without a GPU); WinMain
         # loads the harness's presentation bridge when it is staged (the DLL builds' plug-in scan loaded every DLL
         # of the folder)
+        # (the Empire Earth folder's original units are one, Empire Earth.cpp: EEPreferences' two windowed rules first)
         "Empire Earth/Empire Earth/Empire Earth.cpp": [
+            ("    this->mFullScreen = true;", "    this->mFullScreen = false;   // TEST PROFILE windowed", 1),
+            ("    this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;",
+             "    this->mSettings.mFullScreen = false;   // TEST PROFILE windowed", 1),
             ("int inShowCommand)\n{\n",
              "int inShowCommand)\n{\n    LoadLibraryA(\"TestPresentation.dll\");   // TEST PROFILE: the harness's presentation bridge\n", 1),
             ("mGameBitDepth != 16)", "mGameBitDepth != 32)", 1),
@@ -71,13 +71,13 @@ TEST_PROFILES = {
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
 # call inside their own unit cannot be inlined past the hook.
 HARNESS_HOOKS = [
-    ("Empire Earth/Empire Earth/EEWorld.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
+    ("Empire Earth/Empire Earth/Empire Earth.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
     ("Empire Earth/Communications/EEMessage.cpp", "void EEStartLoading(EEMRecord* m)"),   # the start (EEMStartLoading::Execute)
     ("Empire Earth/Empire Earth/Empire Earth.cpp", "bool EECreateInstanceMutex()"),
-    ("Empire Earth/Empire Earth/EEGameUtilities.cpp",
+    ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
     ("RTS Engine/Graphics/RTSGraphics.cpp", "unsigned long RTSGraphics::Main(void* inGraphics)"),
 ]

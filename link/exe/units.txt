@@ -22,20 +22,9 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
 1240b3 1245bb RTS Engine/Map/RTSMiniMap.cpp
 1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
-124ee2 1273d7 Empire Earth/Empire Earth/EEAmbientSoundManager.cpp
-127584 12a54a Empire Earth/Empire Earth/EECameraControl.cpp
+124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
-12cac8 12dba8 Empire Earth/Empire Earth/EECommandLine.cpp
-12dba8 12ed4e Empire Earth/Empire Earth/EEEMStorm.cpp
-12ed4e 12f4b2 Empire Earth/Empire Earth/EEEnvironmentManager.cpp
-12f4b2 1304e4 Empire Earth/Empire Earth/EEGameOptions.cpp
-1304e4 131b7c Empire Earth/Empire Earth/EEGameState.cpp
-131b7c 13242b Empire Earth/Empire Earth/EEMusicManager.cpp
-13242b 136b6d Empire Earth/Empire Earth/EEPreferences.cpp
-137ba3 13e967 Empire Earth/Empire Earth/EEWorld.cpp
-13e967 147dfd Empire Earth/Empire Earth/Empire Earth.cpp
 147dfd 148291 RTS Engine/RTS Engine/RTSWorld.cpp
-1482e4 1497f4 Empire Earth/Empire Earth/EEGameUtilities.cpp
 1497f4 14e839 Empire Earth/Persistent/EESaveLoad.cpp
 14e839 16100f Empire Earth/Physics Thread/EEPhysics.cpp
 16100f 161825 RTS Engine/Physics/RTSPhysics.cpp
