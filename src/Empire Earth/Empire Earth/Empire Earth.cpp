@@ -1664,19 +1664,6 @@ extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
 #include "ee/EEButtonObject.h"
 
-// port: the menus' resolution. Their controls are laid out for 1024x768 (pixel sizes; the forms anchor to their
-// edges), so they keep its height of 768 and take the game resolution's aspect ratio: the frame scales to the window
-// without the 4:3 stretch, and each control keeps its designed proportions. A game resolution under 768 lines is used
-// as it is.
-unsigned long EEMenuHeight()
-{
-    return gGameWindowHeight > 768 ? 768 : gGameWindowHeight;
-}
-
-unsigned long EEMenuWidth()
-{
-    return ee_gamecpp_menu_width(gGameWindowWidth, gGameWindowHeight);   // (gamecpp posix_main.rs)
-}
 
 #include "lle/Graphics Engine.h"
 
@@ -1781,17 +1768,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::GameSizeFromPreferences: GXGameSize((unsigned long)SETTINGS.mUIScale, !SETTINGS.GetFullScreen(), &gGameWindowWidth, &gGameWindowHeight);
         break;
-    case O::GameWindowWidth: return gGameWindowWidth;
-    case O::GameWindowHeight: return gGameWindowHeight;
-    case O::SetGameWindowFallback: gGameWindowWidth = 800, gGameWindowHeight = 600, SETTINGS.mGameBitDepth = 16;
-        break;
-    case O::MenuWidth: return EEMenuWidth();
-    case O::MenuHeight: return EEMenuHeight();
     case O::RectRoundToNearest: ((GERectangle*)a[0])->RoundToNearest();
         break;
     case O::ViewportSetViewRectangle: gViewport.SetViewRectangle(*(GERectangle*)a[0]);
-        break;
-    case O::SceneFlagsClear: gB529066 = false, gCameraFollowing = false, gB529068 = false;
         break;
     case O::RasterizerIsPreferred: return gRasterizer->GetName() == SETTINGS.mRasterizerName;
     case O::RastActivateScreen: return gRasterizer->ActivateScreen(SCREEN_ID, gTextureManager, gGameWindow, SETTINGS.GetScreenMode(), a[0] != 0, (long)a[1]);
@@ -1884,16 +1863,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PersistEnvironment: FSPersistentList::RegisterPersistent(new EEPTPRestorable<EEEnvironmentManager>(0xc));
         break;
     // the media
-    case O::UiLoadIcons: gEEGameUI.mLoadIcons();
-        break;
-    case O::UiUnloadIcons: gEEGameUI.mUnloadIcons();
-        break;
-    case O::UiReloadIcons: gEEGameUI.mReloadIcons();
-        break;
-    case O::UiMiniMapLoadMedia: gEEGameUI.mMiniMapLoadMedia();
-        break;
-    case O::UiMiniMapUnloadMedia: gEEGameUI.mMiniMapUnloadMedia();
-        break;
     case O::RoUnitsLoadMedia: EEROUnits::LoadMedia();
         break;
     // the data paths and folders
@@ -2029,18 +1998,12 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::AmbientClearSounds: gAmbientSoundManager.ClearSounds();
         break;
     // the database
-    case O::TerrainColorsLoad: return EETerrainColorTable::Load();
     case O::DbLoadStartingResources: return EEStartingResources::Load(SPEC);
     case O::DbLoadUnitBehavior: return EEUnitBehavior::Load(SPEC);
-    case O::DbLoadSounds: return EESoundObject::LoadTable(SPEC);
-    case O::DbLoadGraphics: return EEGraphicObject::LoadTable(SPEC);
     case O::DbLoadGfxEffects: return EEGraphicEffect::LoadTable(SPEC);
-    case O::DbLoadMusic: return EEMusicObject::LoadTable(SPEC);
     case O::DbLoadWorld: return gWorldTable.Load(SPEC);
     case O::DbLoadFamily: return EETerrainTypeTable::LoadDamageTables(SPEC);
-    case O::DbLoadButtons: return EEButtonObject::Load(SPEC);
     case O::DbLoadTechTree: return gTechTree.Load(*SPEC);
-    case O::DbLoadAnimals: return EEAnimal::Load(SPEC);
     case O::DbLoadColorTable: return EEColorTable::Load(SPEC);
     case O::DbLoadAIUnitTargeting: return EEAIUnitTargetingTable::Load(SPEC);
     case O::DbLoadTerrain: return EETerrainTable::Load(SPEC);
@@ -2075,23 +2038,15 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::ReleaseUnitClasses: EEUnitClass::ReleaseUnitClasses();
         break;
-    case O::AnimalsUnload: EEAnimal::Unload();
-        break;
     case O::CalamityClassesDestroy: ee_gamecpp_calamity_destroy_classes(EECalamityManager::GetInstance());
         break;
     case O::DatabaseObjectsClear: gDatabaseObjects.Clear();
         break;
-    case O::ButtonsUnload: EEButtonObject::Unload();
-        break;
     case O::MusicObjectsClear: EEMusicObject::ClearAll();
-        break;
-    case O::ColorTableUnload: EEColorTable::Unload();
         break;
     case O::TargetingTableUnload: EEAIUnitTargetingTable::Unload();
         break;
     case O::TerrainTableUnload: EETerrainTable::Unload();
-        break;
-    case O::TerrainColorsUnload: EETerrainColorTable::Unload();
         break;
     case O::TerrainTypesUnload: EETerrainTypeTable::Unload();
         break;
@@ -2102,8 +2057,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UnitBehaviorUnload: EEUnitBehavior::Unload();
         break;
     case O::StartingResourcesUnload: EEStartingResources::Unload();
-        break;
-    case O::GameVariantUnload: EEGameVariant::Unload();
         break;
     case O::WorldTableClear: gWorldTable.Clear();
         break;

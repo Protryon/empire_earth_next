@@ -63,13 +63,13 @@ TEST_PROFILES = {
              "    this->mSettings.mFullScreen = false;   // TEST PROFILE windowed", 1),
             ("mGameBitDepth != 16)", "mGameBitDepth != 32)", 1),
             ("mTextureBitDepth != 16)", "mTextureBitDepth != 32)", 1),
-            ("mGameBitDepth = 16;", "mGameBitDepth = 32;", 2),
+            ("mGameBitDepth = 16;", "mGameBitDepth = 32;", 1),
             ("mTextureBitDepth = 16;", "mTextureBitDepth = 32;", 1)],
     },
 }
 # The test profiles' ee_game features (rust/crates/ee_game/Cargo.toml): WinMain (gamecpp entry.rs) loads the
 # harness's presentation bridge, TestPresentation.dll, when it is staged (the DLL builds' plug-in scan loaded every DLL
-# of the folder); the default exe cannot
+# of the folder), and the no-matching-mode fallback is 32-bit (gamecpp startup.rs); the default exe cannot
 RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
 # call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:
