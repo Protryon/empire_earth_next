@@ -58,6 +58,7 @@
 #include "rust/sim/units.h"
 #include "rust/sim/combat.h"
 #include "rust/sim/tech.h"
+#include "rust/sim/scenario.h"
 
 // the location goal's host hands the unit's transformation to ee_ge's GeTransformation (the same 4x4 floats)
 static_assert(sizeof(GETransformation) == 64, "GETransformation is ee_ge's GeTransformation");
@@ -226,7 +227,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT: ObjectOf<EEComplexUnit>(inA)->mFireEffect = sGoalEffect; return 0;
     case EE_UNITS_GOAL_HOST_X_RESET_EFFECT: sGoalEffect = EEEffectHandle(); return 0;
     case EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindRendezvousTiles(&sGoalComplexes, ObjectOf<EEComplexUnit>(inA), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1]); return 0;
-    case EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS: return EEEvent::GetEventEffect(EEEvent::Get(ObjectOf<EETechTreeNode>(inA)->mData->mResearchedEvent)->GetEffect(0))->mNewUnitClass;
+    case EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS: return ((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(EEEvent::Get(ObjectOf<EETechTreeNode>(inA)->mData->mResearchedEvent)->GetEffect(0))))->mNewUnitClass;
     case EE_UNITS_GOAL_HOST_X_REPLACE_UNIT: EEReplaceUnit(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEUnitClass>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_GENERATE: ioArgs->f[0] = gPhysics->mRandom.Generate(); return 0;
     // the build/repair goal's

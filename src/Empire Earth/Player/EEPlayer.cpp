@@ -787,7 +787,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromRegion(static_cast<EEUnit*>(theUnit));
         return 0;
-    case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: gWorld.mInfluenceTable->RemoveUnit(static_cast<EEUnit*>(theUnit), (long)inB, (long)inC);
+    case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)(static_cast<EEUnit*>(theUnit)), (int32_t)((long)inB), (int32_t)((long)inC));
         return 0;
     case EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: return gPlatSimNoHumanDefeat;
     case EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: gPlatSimNoHumanDefeatHits++;
@@ -984,6 +984,7 @@ void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
 #include "ee/EEEvent.h"
 #include "ee/EEAEManager.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/scenario.h"
 
 static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
               IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
@@ -1046,7 +1047,7 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::TkEvent: return TK_P64(EEEvent::Get((long)a[0]));
     case O::TkEventEffects: return (int64_t)((EEEvent*)p)->GetNumEffects();
-    case O::TkEventEffect: return TK_P64(EEEvent::GetEventEffect(((EEEvent*)p)->GetEffect((long)a[0])));
+    case O::TkEventEffect: return TK_P64((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(((EEEvent*)p)->GetEffect((long)a[0]))));
     case O::TkAeTemplateLoad: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], true);
         break;
     case O::TkAeTemplateUnload: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], false);
