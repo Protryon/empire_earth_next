@@ -435,8 +435,8 @@ pub enum EeWonFrontOp {
     StatAppendLine,
 }
 
-use EeWonFrontCall as Ev;
 use crate::records::{EeWonFrontGamesFields, EeWonFrontRoomsFields, EeWonFrontStatFields};
+use EeWonFrontCall as Ev;
 use EeWonFrontOp as Op;
 
 // the forms and controls the screens name (ee/EEUIManager.h; checked against it by the tests)

@@ -1969,7 +1969,8 @@ impl EeWonNet {
         }
         // SAFETY: `info` is the caller's live `EEWonNetGameInfo`, its record's address (its first base)
         let r = unsafe { &mut *(info as *mut crate::records::EeWonNetInfoFields) };
-        (r.mHumans, r.mPlayers, r.mHostClientId, r.mFlags, r.mRoomGroupId) = (g.humans, g.players, g.host, g.flags, g.room);
+        (r.mHumans, r.mPlayers, r.mHostClientId, r.mFlags, r.mRoomGroupId) =
+            (g.humans, g.players, g.host, g.flags, g.room);
     }
 
     /// Publishes the joined game's info to its data object and keeps a copy.

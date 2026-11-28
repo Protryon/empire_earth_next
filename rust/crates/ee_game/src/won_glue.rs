@@ -129,7 +129,8 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         Op::StartPlayerCopy => {
             let lobby = lobby() as *mut EeAppOptionsFields as isize;
             // SAFETY: `&mPlayers[a]` of the live options, a player's record address
-            let player = unsafe { &*(out(Op::OptionsPlayerAt, lobby, a, 0, 0, 0, 0) as *const EeAppOptionsPlayerFields) };
+            let player =
+                unsafe { &*(out(Op::OptionsPlayerAt, lobby, a, 0, 0, 0, 0) as *const EeAppOptionsPlayerFields) };
             START_TYPE.store(player.mType as usize, Ordering::Relaxed);
         }
         Op::StartPlayerType => return Some(START_TYPE.load(Ordering::Relaxed) as isize),
