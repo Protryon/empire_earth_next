@@ -160,45 +160,21 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 
 
 // out of line from ee/EECameraControl.h (its Rust function headers stay out of it)
-
-void EECameraControl::GetLocation(float inStep, GE3DPoint& outLocation)
-{ ee_app_camera_point(this, 1, inStep, EECameraRust<EeGe3DPoint>(outLocation)); }
-
-void EECameraControl::Revolve(const GE3DPoint& inAngles)
-{ ee_app_camera_revolve(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
-
-void EECameraControl::Rotate(const GE3DPoint& inAngles)
-{ ee_app_camera_rotate(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
-
-void EECameraControl::SetLocation(const GE3DPoint& inLocation, bool inIsImmediate, bool inFollowTerrain)
-{ ee_app_camera_set_location(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inLocation), inIsImmediate, inFollowTerrain); }
-
+void EECameraControl::GetLocation(float inStep, GE3DPoint& outLocation) { ee_app_camera_point(this, 1, inStep, EECameraRust<EeGe3DPoint>(outLocation)); }
+void EECameraControl::Revolve(const GE3DPoint& inAngles) { ee_app_camera_revolve(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
+void EECameraControl::Rotate(const GE3DPoint& inAngles) { ee_app_camera_rotate(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
+void EECameraControl::SetLocation(const GE3DPoint& inLocation, bool inIsImmediate, bool inFollowTerrain) { ee_app_camera_set_location(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inLocation), inIsImmediate, inFollowTerrain); }
 void EECameraControl::SetMode(long inMode) { ee_app_camera_set_mode(EE_CAMERA_HOST, inMode); }
 void EECameraControl::ClearUnitA() { ee_app_camera_clear_unit_a(EE_CAMERA_HOST); }
 void EECameraControl::ClearUnitB() { ee_app_camera_clear_unit_b(EE_CAMERA_HOST); }
 void EECameraControl::Scroll(float inDX, float inDY) { ee_app_camera_scroll(EE_CAMERA_HOST, inDX, inDY); }
 void EECameraControl::SetZoom(float inZoom) { ee_app_camera_set_zoom(EE_CAMERA_HOST, inZoom); }
 void EECameraControl::ResetPath() { ee_app_camera_reset_path(EE_CAMERA_HOST); }
-
-void EECameraControl::GetOffset(float inStep, GE3DPoint& outPoint)
-{ ee_app_camera_point(this, 0, inStep, EECameraRust<EeGe3DPoint>(outPoint)); }
-
-void EECameraControl::GetViewTurn(float inStep, GETransformation& outTransformation)
-{ ee_app_camera_turn(this, 0, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
-
-void EECameraControl::GetOffsetTurn(float inStep, GETransformation& outTransformation)
-{ ee_app_camera_turn(this, 1, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
-
-void EECameraControl::SetOffset(const GE3DPoint& inPoint, bool inFlag)
-{ ee_app_camera_set_offset(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inPoint), inFlag); }
-
-void EECameraControl::SetViewTurn(const GETransformation& inTransformation, bool inFlag)
-{ ee_app_camera_set_view_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
-
-void EECameraControl::SetOffsetTurn(const GETransformation& inTransformation, bool inFlag)
-{ ee_app_camera_set_offset_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
-
-void EECameraControl::GetUnitTurn(EEUnit* inUnit, GETransformation& outTransformation)
-{ ee_app_camera_unit_turn(EE_CAMERA_HOST, EECameraID(inUnit), EECameraRust<EeGeTransformation>(outTransformation)); }
-
+void EECameraControl::GetOffset(float inStep, GE3DPoint& outPoint) { ee_app_camera_point(this, 0, inStep, EECameraRust<EeGe3DPoint>(outPoint)); }
+void EECameraControl::GetViewTurn(float inStep, GETransformation& outTransformation) { ee_app_camera_turn(this, 0, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
+void EECameraControl::GetOffsetTurn(float inStep, GETransformation& outTransformation) { ee_app_camera_turn(this, 1, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
+void EECameraControl::SetOffset(const GE3DPoint& inPoint, bool inFlag) { ee_app_camera_set_offset(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inPoint), inFlag); }
+void EECameraControl::SetViewTurn(const GETransformation& inTransformation, bool inFlag) { ee_app_camera_set_view_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
+void EECameraControl::SetOffsetTurn(const GETransformation& inTransformation, bool inFlag) { ee_app_camera_set_offset_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
+void EECameraControl::GetUnitTurn(EEUnit* inUnit, GETransformation& outTransformation) { ee_app_camera_unit_turn(EE_CAMERA_HOST, EECameraID(inUnit), EECameraRust<EeGeTransformation>(outTransformation)); }
 void EECameraControl::StartPath() { ee_app_camera_start_path(EE_CAMERA_HOST); }

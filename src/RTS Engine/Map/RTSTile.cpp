@@ -37,15 +37,9 @@ void ee_rtstcpp_puts(FILE* inFile, const char* inText) { fputs(inText, inFile); 
 
 // out of line from ee/EEMap.h (its Rust function headers stay out of it)
 long RTSTile::GetChecksum(unsigned long inPlayerCount) const { return ee_rts_tile_checksum(this, inPlayerCount); }
-
-long RTSTile::Load(unsigned long, unsigned long, FSFile& inFile, unsigned long inPlayerCount)
-{ return ee_rts_tile_load(this, &inFile, inPlayerCount); }
-
+long RTSTile::Load(unsigned long, unsigned long, FSFile& inFile, unsigned long inPlayerCount) { return ee_rts_tile_load(this, &inFile, inPlayerCount); }
 void RTSTile::Dump(FILE* inFile, unsigned long inPlayerCount) const { ee_rts_tile_dump(this, inFile, inPlayerCount); }
-
-long RTSTile::Save(FSFile& outFile, unsigned long inPlayerCount)
-{ return ee_rts_tile_save(this, &outFile, inPlayerCount); }
-
+long RTSTile::Save(FSFile& outFile, unsigned long inPlayerCount) { return ee_rts_tile_save(this, &outFile, inPlayerCount); }
 void RTSTile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
 void RTSTile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
 bool RTSTile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }

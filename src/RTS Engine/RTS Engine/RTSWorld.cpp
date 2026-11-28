@@ -62,10 +62,7 @@ void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 RTSWorld::RTSWorld() { ee_rts_world_construct(this); }
 RTSUnit* RTSWorld::GetUnit(unsigned long inUnitID) { return static_cast<RTSUnit*>(ee_rts_world_unit(this, inUnitID)); }
 void RTSWorld::FlushQueuedPlacements() { ee_rts_world_flush_queued_placements(this); }
-
-void RTSWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter)
-{ ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
-
+void RTSWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter) { ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
 void RTSWorld::SetPlayer(long inIndex, EEPlayer* inPlayer) { ee_rts_world_set_player(this, inIndex, inPlayer); }
 RTSWorld::~RTSWorld() { ee_rts_world_destruct(this); }
 void RTSWorld::UpdatePlayerPopulationLimit(bool inRecount) { ee_rts_world_update_population_limit(this, inRecount); }

@@ -737,16 +737,9 @@ void EEWorld::SetPopulationLimit(unsigned long inLimit) { ee_gamecpp_world_set_c
 void EEWorld::PlaceQueuedUnits() { ee_gamecpp_world_place_queued(this); }
 void EEWorld::ReleaseResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, -1); }
 void EEWorld::AddResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, 1); }
-
-void EEWorld::ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint)
-{ ee_gamecpp_world_screen_to_world((const float(*)[2])&inPoint.mX, (float(*)[3])&outPoint.mX); }
-
-EEPlayer* EEWorld::GetPlayerBySlot(unsigned char inSlot)
-{ return (EEPlayer*)ee_gamecpp_world_player_by_slot(this, inSlot); }
-
-void EEWorld::SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance)
-{ ee_gamecpp_world_set_stance(this, inPlayerID, inOther, inStance); }
-
+void EEWorld::ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint) { ee_gamecpp_world_screen_to_world((const float(*)[2])&inPoint.mX, (float(*)[3])&outPoint.mX); }
+EEPlayer* EEWorld::GetPlayerBySlot(unsigned char inSlot) { return (EEPlayer*)ee_gamecpp_world_player_by_slot(this, inSlot); }
+void EEWorld::SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance) { ee_gamecpp_world_set_stance(this, inPlayerID, inOther, inStance); }
 long EEWorld::PauseGame() { return ee_gamecpp_world_pause(true); }
 void EEWorld::RemoveDisconnectedPlayer(unsigned long inPlayer) { ee_gamecpp_world_remove_disconnected(this, inPlayer); }
 long EEWorld::UnpauseGame() { return ee_gamecpp_world_pause(false); }
