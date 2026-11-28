@@ -354,9 +354,9 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsRegNameIcmpPlayer: return PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)REG0.mName),
                                                     reinterpret_cast<const unsigned char*>((const char*)((EEPlayer*)a[0])->mName)) == 0;
     // the sends
-    case O::SsSendFullOptions: gCommunications->ProcessLocalUserInput(EENewFullGameOptions(gWorld.mLobbyOptions), (unsigned char)a[0]);
+    case O::SsSendFullOptions: gCommunications->ProcessLocalUserInput((NEMessage*)ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &gWorld.mLobbyOptions.mMapType), (unsigned char)a[0]);
         break;
-    case O::SsNewPlayerInfo: return P64(static_cast<NEMessage*>(EENewFullPlayerInformation(REG0)));
+    case O::SsNewPlayerInfo: return P64(ee_gamecpp_new_full_player(&REG0, &REG0.mName));
     case O::SsMsgSetOriginServer: MSG->SetOriginatingSlot(kSlotServer);
         break;
     case O::SsNewRecord0: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char)a[0])));

@@ -70,8 +70,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Scenario Manager/EEScenarioCapture.cpp",
                        # the scenario logic's host: the world's reads for ee_scenario (ee/EEScenarioHost.h; RUST_PLAN R5b.5)
                        "Empire Earth/Scenario Manager/EEScenarioHost.cpp",
-                       # the game messages' class: EEMessage's codec, EEMRecord (split from EEMessage.cpp)
-                       "Empire Earth/Communications/EEMRecord.cpp",
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
                        # the world calls of the Rust decisions: groups as ids, goals as handles (ee_units host.rs)

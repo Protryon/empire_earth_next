@@ -522,7 +522,10 @@ extern "C" uint8_t ee_screenscpp_won_info_humans() { return EEScratch<EEWonNetGa
 extern "C" void ee_screenscpp_won_info_store() { gWonNet->SetGameInfo(EEScratch<EEWonNetGameInfo>(kScratchWonInfo)); }
 extern "C" void ee_screenscpp_server_reset_xfer() { static_cast<EEServer*>(gCommunications)->ResetXfer(); }
 extern "C" void ee_screenscpp_send_full_player(uint32_t inIndex)
-{ gCommunications->ProcessGuaranteedLocalUserInput(EENewFullPlayerInformation(gWorld.mLobbyOptions.mPlayers[inIndex]), kSlotNone); }
+{
+    EEGameOptionsPlayer& p = gWorld.mLobbyOptions.mPlayers[inIndex];
+    gCommunications->ProcessGuaranteedLocalUserInput((NEMessage*)ee_gamecpp_new_full_player(&p, &p.mName), kSlotNone);
+}
 extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned long* inLine)
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
 extern "C" uintptr_t ee_screenscpp_lobby_boot() { return (uintptr_t)EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
@@ -834,7 +837,7 @@ extern "C" bool ee_screenscpp_lo_victory(uintptr_t inO) { return GOPT(inO)->mVic
 // the lobby options (ee_screens_lobby_set_option, lobby_form_ffi.rs, sets them)
 extern "C" EeAppOptionsFields* ee_screenscpp_lobby_options() { return &gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_send_full_options()
-{ gCommunications->ProcessGuaranteedLocalUserInput(EENewFullGameOptions(gWorld.mLobbyOptions), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput((NEMessage*)ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &gWorld.mLobbyOptions.mMapType), kSlotNone); }
 extern "C" void ee_screenscpp_lobby_boot_delete() { delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
 extern "C" void ee_screenscpp_lobby_boot_clear() { EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = NULL; }
 extern "C" void ee_screenscpp_world_lobby_single() { gWorld.GetLobbyOptions().mIsMultiplayer = false; }

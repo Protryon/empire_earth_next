@@ -6,7 +6,11 @@
 //!
 //! The wire is ee_sim netmsg's; this is the C++ object's side of it (its record bytes, its string, its list).
 
-use std::ffi::{c_ulong, c_void, CStr};
+use std::ffi::{c_long, c_ulong, c_void, CStr};
+
+use ee_sim::message_ids::EEMessageID;
+
+use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
 use ee_sim::netmsg::ffi::{
     ee_netmsg_export, ee_netmsg_export_size, ee_netmsg_fixed_size, ee_netmsg_import, EeNetMsgSlot,
@@ -225,6 +229,53 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
     // SAFETY: the new record; the values and their strings alive for the call
     unsafe { ee_gamecpp_mrecord_init(m as *mut c_void, values.as_ptr(), values.len()) };
     m
+}
+
+impl EeGamecppMrValue {
+    /// A float value (`EEMRecordValue(double)`).
+    pub fn float(x: f32) -> Self {
+        EeGamecppMrValue { floats: [x, 0.0, 0.0], is_float: true, ..Self::integer(0) }
+    }
+}
+
+/// EENewFullGameOptions (was EEMRecord.cpp's, WON lobby/net 43): the lobby's game options, whole (the server sends
+/// gGameOptions), the members in wire order; `map_type` is the options' mMapType.
+///
+/// # Safety
+/// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, map_type: *const c_void) -> *mut c_void {
+    // SAFETY: the caller's options
+    let o = unsafe { &*options };
+    let i = |x: i64| EeGamecppMrValue::integer(x);
+    let values = [
+        i(o.mAllowCustomCivs as i64), i(o.mB407 as i64), i(o.mCheatCodes as i64),
+        i(o.mDifficulty as c_long as i64), i(o.mEpochEnd as i64), i(o.mGameSpeed as c_long as i64),
+        i(o.mLoadType as c_long as i64), i(o.mVariant as c_long as i64), i(o.mLockSpeed as i64),
+        i(o.mLockTeams as i64), i(o.mMapSize as c_long as i64), i(o.mRecordGames as i64),
+        i(o.mResources as c_long as i64), i(o.mRevealMap as i64), i(o.mEpochStart as i64),
+        i(o.mUnitLimit as c_long as i64), i(o.mVictory as i64), i(o.mWondersForVictory as c_long as i64),
+        EeGamecppMrValue::string(map_type as P),
+    ];
+    new_record(EEMessageID::kMessageFullGameOptions as u8, &values) as *mut c_void
+}
+
+/// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
+/// to the players), the members in wire order; `name` is the slot's mName.
+///
+/// # Safety
+/// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields, name: *const c_void) -> *mut c_void {
+    // SAFETY: the caller's slot
+    let p = unsafe { &*player };
+    let i = |x: i64| EeGamecppMrValue::integer(x);
+    let values = [
+        i(p.mSlot as i64), i(p.mType as i64), i(p.mLoadedType as i64), EeGamecppMrValue::string(name as P),
+        EeGamecppMrValue::float(p.mPing), i(p.mColor as i64), i(p.mTeam as i64), i(p.mStartingCitizens as i64),
+        i(p.mIsReady as i64), i(p.mIsLocal as i64), i(p.mB36 as i64), i(p.mEngine as i32 as i64),
+    ];
+    new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values) as *mut c_void
 }
 
 /// A game action's record value (`EeScreensGaValue`) as the sender's (were EEARust.cpp's EEMRecordValue

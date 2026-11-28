@@ -14,12 +14,8 @@
 #include "rust/game/gamecpp.h"
 #include "lle/NEMessage.h"
 
-class EEGameOptions;
-class GE2DPoint;
 class GERectangle;
-class GEVector;
 struct EeNetMsgSlot;                       // rust/ee_rust.h (the game messages' codec)
-class EEGameOptionsPlayer;
 
 extern bool gLocalPlayerOut;
 
@@ -47,10 +43,10 @@ public:
     // an EEMRecord); ExportMessage, ExportSize and ImportMessage run the codec over them; a game message answers no
     // request unless its type's rule says so (IsResponse: EEMRecord's).
     virtual size_t GetCodecSlots(EeNetMsgSlot* outSlots, uint32_t& outClass) = 0;
-    virtual void ExportMessage(unsigned char** outData, unsigned long& outSize);
+    virtual void ExportMessage(unsigned char** outData, unsigned long& outSize) { ee_gamecpp_msg_export(static_cast<NEMessage*>(this), outData, &outSize); }
     // a class of fixed members its constant, else the size of these members
     virtual unsigned long ExportSize() { return ee_gamecpp_msg_export_size(static_cast<NEMessage*>(this)); }
-    virtual void ImportMessage(unsigned char* inData);
+    virtual void ImportMessage(unsigned char* inData) { ee_gamecpp_msg_import(static_cast<NEMessage*>(this), inData); }
     virtual bool IsResponse(NEMessage* inMessage) { return false; }
 
     unsigned char mFastSelectionID;         // +0x0c (provisional name; not set by the ctor; EEMSelectPlayerChatType 0x1d2b36 stores +0x0d)
@@ -70,25 +66,17 @@ inline EEMessage* EEGameMessageCast(NEMessage* inMessage)
 // New (game messages lane, round 3): a sender's value for one member of an EEMRecord, converted as the old classes'
 // constructors converted it to the member's type (an integer truncated, a bool as != 0, a float, a point, a vector;
 // round 5: a list, each element's low bytes as one record: the ids' longs as the wire's int32)
-struct EEMRecordValue {
+// (WON lobby/net 43: the Rust record gamecpp mrecord.rs EeGamecppMrValue, the constructors' only members)
+struct EEMRecordValue : EeGamecppMrValue {
     template <class T, typename std::enable_if<std::is_integral<T>::value || std::is_enum<T>::value, int>::type = 0>
-    EEMRecordValue(T inValue) : mInteger((long long)inValue), mIsFloat(false), mString(NULL), mList(NULL) {}
-    EEMRecordValue(double inValue) : mInteger(0), mIsFloat(true), mString(NULL), mList(NULL) { this->mFloats[0] = (float)inValue; }
-    EEMRecordValue(const GE2DPoint& inPoint);
-    EEMRecordValue(const GEVector& inVector);
-    EEMRecordValue(const UWideString& inString) : mInteger(0), mIsFloat(false), mString(&inString), mList(NULL) {}   // round 4
+    EEMRecordValue(T inValue) : EeGamecppMrValue{(int64_t)inValue, {}, false, NULL, NULL, 0, 0} {}
+    EEMRecordValue(double inValue) : EeGamecppMrValue{0, {(float)inValue}, true, NULL, NULL, 0, 0} {}
+    EEMRecordValue(const EeGe2DPoint& inPoint) : EeGamecppMrValue{0, {inPoint.mX, inPoint.mY}, true, NULL, NULL, 0, 0} {}
+    EEMRecordValue(const EeGeVector& inVector) : EeGamecppMrValue{0, {inVector.mX, inVector.mY, inVector.mZ}, true, NULL, NULL, 0, 0} {}
+    EEMRecordValue(const UWideString& inString) : EeGamecppMrValue{0, {}, false, &inString, NULL, 0, 0} {}   // round 4
     template <class T>
     EEMRecordValue(const std::vector<T>& inList)
-        : mInteger(0), mIsFloat(false), mString(NULL), mList(inList.empty() ? (const void*)"" : (const void*)&inList[0]),
-          mListCount(inList.size()), mListElement(sizeof(T)) {}
-
-    long long mInteger;
-    float mFloats[3];
-    bool mIsFloat;
-    const UWideString* mString;   // a string member's value (the sender's, alive for the constructor's call)
-    const void* mList;            // a list's elements (round 5), mListCount of mListElement bytes
-    size_t mListCount;
-    size_t mListElement;
+        : EeGamecppMrValue{0, {}, false, NULL, inList.empty() ? (const uint8_t*)"" : (const uint8_t*)&inList[0], inList.size(), sizeof(T)} {}
 };
 
 // New (game messages lane, rounds 3-5): one class carries every game message type (108: the census in PORT_LEARNINGS
@@ -104,7 +92,10 @@ public:
     // zeroed, then the import
     // the factory's: the type at inData[1], then the import
     EEMRecord(unsigned char* inData) : EEMessage(inData[1]) { ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inData, true); }
-    EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues = {});
+    // a sender's: the members in wire order, then the ones off the wire (fewer leave the rest 0)
+    EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues = {})
+        : EEMessage(inType, (ee_netmsg_record_flags(inType) & EE_NETMSG_RECORD_WHEN_OUT) != 0)
+        { ee_gamecpp_mrecord_init(static_cast<NEMessage*>(this), inValues.begin(), inValues.size()); }
     virtual bool GetCanSendWhilePaused() const { return (ee_netmsg_record_flags(this->mType) & EE_NETMSG_RECORD_PAUSED) != 0; }
     // the type's wait member (Load or Save)
     virtual bool GetSendToAllAndWaitMessageID(unsigned long& outID) const { return ee_gamecpp_mrecord_wait_id(static_cast<const NEMessage*>(this), &outID); }
@@ -134,17 +125,16 @@ public:
     }
     // member inIndex's place in the record (its kind and size verified)
     unsigned char* Field(uint32_t inIndex, size_t inSize) const { return ee_gamecpp_mrecord_field(static_cast<const NEMessage*>(this), inIndex, inSize); }
-    virtual void ImportMessage(unsigned char* inData);   // the codec, then the string's text and the list's records
+    // the codec over the slots, then the string member's text from where the codec found it (UWideString::Import), the
+    // list's records from where it found them, the blob's bytes as many as it found
+    virtual void ImportMessage(unsigned char* inData) { ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inData, false); }
 
     unsigned char mRecord[64];   // EE_NETMSG_RECORD_BYTES
     UWideString mString;         // the type's string member, if it has one (EE_NETMSG_RECORD_FIELD_STRING)
     std::vector<unsigned char> mList;   // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB)
 };
+static_assert(sizeof(EEMRecord::mRecord) == 64 && sizeof(EEMessage::mFastSelectionID) == 1, "gamecpp mrecord.rs");
 
-// New (game messages lane, round 4): the lobby's two messages that copy a whole object (the old EEMFullGameOptions
-// and EEMFullPlayerInformation constructors), as records
-EEMRecord* EENewFullGameOptions(const EEGameOptions& inOptions);
-EEMRecord* EENewFullPlayerInformation(const EEGameOptionsPlayer& inPlayer);
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of
 // inUnitType in inRectangle (EEUnitPicker), compressed
 EEMRecord* EENewSelectUnits(const GERectangle& inRectangle, long inUnitType, unsigned char inType);
