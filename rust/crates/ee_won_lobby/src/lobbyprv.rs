@@ -102,17 +102,17 @@ pub enum EeWonLobbyPrvOp {
     ChatParserNew,
     /// `p->mUDPManager = new UDPManager`.
     UdpNew,
-    /// `p->mAccountServers = new ServerContext`.
+    /// `p->mAccountServers = new ServerContext`: the context's `RefCount*`.
     AccountServersNew,
-    /// `p->mAuthServers = new ServerContext`.
+    /// `p->mAuthServers = new ServerContext`: the context's `RefCount*`.
     AuthServersNew,
-    /// `p->mDirServers = new ServerContext`.
+    /// `p->mDirServers = new ServerContext`: the context's `RefCount*`.
     DirServersNew,
-    /// `p->mRoomDirServers = new ServerContext`.
+    /// `p->mRoomDirServers = new ServerContext`: the context's `RefCount*`.
     RoomDirServersNew,
-    /// `p->mFirewallDetectServers = new ServerContext`.
+    /// `p->mFirewallDetectServers = new ServerContext`: the context's `RefCount*`.
     FirewallServersNew,
-    /// `p->mPatchServers = new ServerContext`.
+    /// `p->mPatchServers = new ServerContext`: the context's `RefCount*`.
     PatchServersNew,
     /// `p->mAuthContext = new AuthContext`.
     AuthContextNew,
@@ -324,6 +324,27 @@ struct Vals {
     /// the manager cleared by the destructor's `UdpClear`)
     parser: usize,
     udp: usize,
+    /// The server contexts' `RefCount*`s, in [`Servers`]'s order (the game's host answers each `*ServersNew` op
+    /// with its new context; the drivers' 0)
+    servers: [usize; 6],
+}
+
+/// The lobby's server contexts (WONLobbyPrv's mAccountServers .. mPatchServers, in the `*ServersNew` ops' order).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Servers {
+    Account,
+    Auth,
+    Dir,
+    RoomDir,
+    Firewall,
+    Patch,
+}
+
+/// `LobbyGetXServers()`: the context's `RefCount*`, borrowed (None without the game's lobby: the host's).
+pub(crate) fn servers(s: Servers) -> Option<*mut c_void> {
+    let p = vals().as_ref().map_or(0, |v| v.servers[s as usize]);
+    (p != 0).then_some(p as *mut c_void)
 }
 
 /// The lobby's logics (WONLobbyPrv's mAccountLogic .. mPingLogic, in the `*LogicNew` ops' order).
@@ -460,6 +481,7 @@ impl Vals {
             logics: [0; 7],
             parser: 0,
             udp: 0,
+            servers: [0; 6],
         }
     }
 }
@@ -848,6 +870,12 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
                 if o == Op::ChatParserNew || o == Op::UdpNew {
                     if let Some(v) = vals().as_mut() {
                         *(if o == Op::UdpNew { &mut v.udp } else { &mut v.parser }) = r as usize;
+                    }
+                }
+                let servers = Op::AccountServersNew as u32;
+                if (servers..=Op::PatchServersNew as u32).contains(&(o as u32)) {
+                    if let Some(v) = vals().as_mut() {
+                        v.servers[(o as u32 - servers) as usize] = r as usize;
                     }
                 }
                 if (first..=Op::PingLogicNew as u32).contains(&(o as u32)) {

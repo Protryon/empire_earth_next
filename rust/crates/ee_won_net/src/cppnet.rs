@@ -350,6 +350,61 @@ pub fn context_clear(context: *mut c_void) {
         unsafe { crate::servctx::ee_won_ctx_clear(list) };
     }
 }
+/// `((ServerContext*)context)->GetNumAddresses()` (0 for none).
+pub fn context_len(context: *mut c_void) -> usize {
+    let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
+    // SAFETY: the context's live list
+    unsafe { list.as_ref() }.map_or(0, |l| l.len())
+}
+/// `((ServerContext*)context)->AddAddress(IPAddr(host_and_port))`: whether a new valid address was added.
+pub fn context_add_host_port(context: *mut c_void, host_and_port: &[u8]) -> bool {
+    let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
+    if list.is_null() {
+        return false;
+    }
+    let mut a = EeWonIpAddr::default();
+    a.set_host_port(host_and_port);
+    // SAFETY: the context's live list; the address, live over the call
+    unsafe { crate::ipobj::ee_won_ctx_ip(list, 0, &a) }
+}
+/// `((ServerContext*)context)->AddAddressesFromDir(((RustServerOp*)op)->GetEntities(which, index), NULL)`.
+pub fn context_add_from_op_dir(context: *mut c_void, op: *mut c_void, which: i32, index: i64) -> bool {
+    let list = cppcore::object_of(context, EeWonCoreObject::Context) as *const crate::servctx::ServerList;
+    // SAFETY: the context's live list
+    let Some(list) = (unsafe { list.as_ref() }) else { return false };
+    let entities = cppcore::host_op_of(op).map_or(Vec::new(), |h| h.entities(which, index));
+    crate::dirlist::add_from_dir(list, &crate::dirlist::EeWonDirList { entities }, &[], 1)
+}
+/// A new C++ completion running `call` with the finished op (no reference yet; null before the table is bound).
+pub fn new_completion(call: impl Fn(*mut c_void) + Send + Sync + 'static) -> *mut c_void {
+    cppcore::completion(call)
+}
+/// `((ServerConnection*)conn)->SetConnectCompletion(completion)`.
+pub fn servconn_set_connect_completion(conn: *mut c_void, completion: *mut c_void) {
+    let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
+    if !c.is_null() {
+        // SAFETY: the connection's live Rust object
+        unsafe { crate::servconn::ee_won_servconn_set_connect_completion(c, completion) };
+    }
+}
+/// A `RoutingOp*`'s Rust object (its `mRust`; null for none or another op).
+pub fn route_op_rust(o: *mut c_void) -> *mut c_void {
+    cppcore::object_of(o, EeWonCoreObject::RouteOp)
+}
+/// `socket->Close()`.
+pub fn socket_close(socket: *mut c_void) {
+    if let Some(s) = cppcore::socket(socket) {
+        s.close()
+    }
+}
+/// `socket->GetDestAddr()` (the default address for none).
+pub fn socket_dest_addr(socket: *mut c_void) -> EeWonIpAddr {
+    cppcore::socket(socket).map_or_else(EeWonIpAddr::default, |s| s.dest_addr())
+}
+/// `socket->Fn2B0D90(port, false)`: bound to the local host; the status.
+pub fn socket_bind_local(socket: *mut c_void, port: u16) -> i32 {
+    cppcore::bind_local(socket, port) as i32
+}
 /// `((RoutingConnection*)conn)->SetOpCompletion(type, completion)`.
 pub fn routeconn_set_completion(conn: *mut c_void, ty: i32, completion: *mut c_void) {
     let r = cppcore::object_of(conn, EeWonCoreObject::RouteConn) as *const crate::routeconn::EeWonRouteConn;

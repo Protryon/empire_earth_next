@@ -100,14 +100,14 @@ public:
     EeWonLogicShellKind mKind;
     SmartPtr<RefCount> mSlot[3]; // the kind's other objects (its unit names them)
     std::string mText; // InitLogic's cross-promotion link (0x44)
-    IPAddr mAddr; // InitLogic's firewall test address (0x5c)
     SmartPtr<LobbyRustDialog> mDialog[6]; // the kind's dialogs (logicshell.rs's rows)
     void* mRust; // owned; made last: the maker may fill the slots
 };
 typedef RustLogic NetLogic;
 // The kinds' slots and dialogs, named (the classes' members, in their order; WONLobbyAccountLogic.h's and
-// WONLobbyRoutingLogic.h's until R6 WON round 39). The Init kind's cross-promotion link is mText (0x44), its
-// firewall test address mAddr (0x5c); the routing kind's game data type was "G".
+// WONLobbyRoutingLogic.h's until R6 WON round 39). The Init kind's cross-promotion link is mText (0x44) (its
+// firewall test address, mAddr at 0x5c, is logicshell.rs's since R6 WON lobby and network round 42); the routing
+// kind's game data type was "G".
 enum { kAccountCredits, kAccountTOU }; // mDialog: mCreditsDialog (0x54), mTOUDialog (0x58)
 enum { kInitAdapter }; // mDialog: mNetworkAdapterDialog (0x84)
 enum { kInitSession, kInitAcceptOp, kInitFirewallSocket }; // mSlot: mHTTPSession (0x40), mAcceptOp (0x54), mFirewallSocket (0x58)
