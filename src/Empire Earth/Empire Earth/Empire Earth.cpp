@@ -82,6 +82,7 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
+#include "rust/game/sim_driver.h"   // ee_sim_driver_game_ended (the POSIX main; inc_trim cannot see an #else branch)
 
 // ==== EEAmbientSoundManager.cpp ===================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEAmbientSoundManager.cpp (name from RTTI EEAmbientSoundManager; no __FILE__).
