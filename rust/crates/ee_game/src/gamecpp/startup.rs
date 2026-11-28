@@ -211,7 +211,7 @@ fn verify(ok: bool, line: i64) {
 }
 
 fn screen() -> i64 {
-    h(O::PrefScreenID, 0, &[])
+    super::rast::screen_index() as i64
 }
 
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
@@ -219,28 +219,31 @@ fn screen() -> i64 {
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple.
 fn render_states(screen: i64, projection: bool) {
-    h(O::RastSetFog, 0, &[0, screen]);
-    hf(O::RastSetFogColor, 0, &[screen], &[0.0, 0.0, 0.0]);
-    h(O::RastSetFogType, 0, &[0, screen]);
-    hf(O::RastSetAmbientColor, 0, &[screen], &[1.0, 1.0, 1.0]);
-    hf(O::RastSetAmbientIntensity, 0, &[screen], &[0.0]);
-    h(O::RastSetColorKeying, 0, &[1, screen]);
-    h(O::RastSetCullingCW, 0, &[]);
-    h(O::RastSetLighting, 0, &[1, screen]);
+    use ee_render::gestate::{GECompareFunction, GECullMode, GEZBufferMode};
+    let r = super::rast::rast_on(screen as c_ulong);
+    let settings = super::records::settings();
+    r.set_fog(0);
+    r.set_fog_color(&[0.0, 0.0, 0.0]);
+    r.set_fog_type(0);
+    r.set_ambient_color(&[1.0, 1.0, 1.0]);
+    r.set_ambient_intensity(0.0);
+    r.set_color_keying(1);
+    r.set_culling(GECullMode::kCullCW as u32);
+    r.set_lighting(1);
     if projection {
-        h(O::RastSetProjectionMode, 0, &[1, screen]);
+        r.set_projection_mode(1);
     }
-    h(O::RastSetShading, 0, &[1, screen]);
-    h(O::RastSetSpecular, 0, &[0, screen]);
-    h(O::RastSetZBufferOff, 0, &[screen]);
-    h(O::RastSetZCompareLessEqual, 0, &[screen]);
-    h(O::RastSetDithering, 0, &[1, screen]);
-    h(O::RastSetAntiAliasingPref, 0, &[screen]);
-    h(O::RastSetAlphaTesting, 0, &[1, screen]);
-    h(O::RastSetAlphaCompareGreater, 0, &[screen]);
-    hf(O::RastSetAlphaRef, 0, &[screen], &[0.0]);
-    h(O::RastSetVSyncPref, 0, &[screen]);
-    hf(O::RastSetWaterRipple, 0, &[], &START_WATER_RIPPLE);
+    r.set_shading(1);
+    r.set_specular(0);
+    r.set_z_buffer(GEZBufferMode::kZBufferDisabled as u32);
+    r.set_z_compare(GECompareFunction::kCompareLessEqual as u32);
+    r.set_dithering(1);
+    r.set_anti_aliasing(settings.mAntiAliasing as u32);
+    r.set_alpha_testing(1);
+    r.set_alpha_compare(GECompareFunction::kCompareGreater as u32);
+    r.set_alpha_ref(0.0);
+    r.set_wait_for_vsync(settings.mWaitForVSync);
+    r.set_water_ripple(&START_WATER_RIPPLE);
 }
 
 /// Waits for the graphics thread to pause after asking it to.
@@ -637,7 +640,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     stop_physics_timer();
     h(O::GraphicsReleaseScene, 0, &[]);
     h(O::GfxPostMessage50AAndWait, 0, &[]);
-    h(O::PreloadWaitForQueue, 0, &[]);
+    crate::preload::ee_preload_wait_for_queue(crate::gamecpp::globals::get!(gDataPreLoading));
     if super::net::present() {
         h(O::CommDeleteDetached, 0, &[]);
     }
@@ -645,7 +648,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     h(O::WWriteLock, w, &[]);
     h(O::WorldClear, 0, &[]);
     h(O::GameStateClear, 0, &[]);
-    h(O::PhysPostInit, 0, &[]);
+    crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
     h(O::WWriteUnlock, w, &[]);
 }
@@ -666,14 +669,15 @@ pub extern "C" fn ee_gamecpp_startup_menu_screen() {
     h(O::WindowRaise, 0, &[]);
     h(O::IsMouseResume, 0, &[]);
     h(O::IsKeyboardResume, 0, &[]);
-    h(O::RastClearStart, 0, &[screen]);
-    h(O::RastShowScene, 0, &[screen]);
+    let r = super::rast::rast_on(screen as c_ulong);
+    r.clear_black(&window_rect(&[0.0, 0.0], &[640.0, 480.0]));
+    r.show_scene();
     // the menus run at EEMenuWidth x EEMenuHeight (the original's 1024x768)
     let (w, hgt) = (h(O::MenuWidth, 0, &[]), h(O::MenuHeight, 0, &[]));
     ee_gamecpp_startup_change_screen(w as c_ulong, hgt as c_ulong, false);
     h(O::IsMouseSuspend, 0, &[]);
     h(O::IsKeyboardSuspend, 0, &[]);
-    h(O::RastSetVSyncPref, 0, &[screen]);
+    r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
 }
 
 /// EEGraphicsShutdown: the models, textures and fonts released, the start-up video mode restored, the game window
@@ -694,7 +698,7 @@ pub extern "C" fn ee_gamecpp_startup_graphics_shutdown() {
     h(O::DuDevicesClear, 0, &[]);
     h(O::DeleteGameWindow, 0, &[]);
     super::effect_host::ee_gamecpp_fx_batch_delete();
-    h(O::RastDeactivate, 0, &[]);
+    super::rast::rast().deactivate();
     for op in [
         O::DeleteRoWater,
         O::DeleteRoGroundShadows,
@@ -779,14 +783,14 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
         h(O::MousePointerDelete, 0, &[]);
     }
     h(O::MouseRelease, 0, &[]);
-    if h(O::RastIsActivated, 0, &[]) != 0 {
+    if super::rast::rast().is_activated() {
         h(O::RastPrimaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
         h(O::RastSecondaryClear, 0, &[screen, cptr(&window_rect(&origin, &old_end))]);
         h(O::ScreenReleaseWindow, 0, &[]);
         super::effect_host::ee_gamecpp_fx_batch_delete();
-        h(O::RastDeactivate, 0, &[]);
+        super::rast::rast().deactivate();
     }
-    let r = h(O::RastActivate, 0, &[]);
+    let r = super::rast::rast().activate();
     verify(r == KESE_OK, 2978);
     super::effect_host::ee_gamecpp_fx_batch_create();
     let r = h(O::ScreenCapture, 0, &[]);
@@ -837,6 +841,17 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
 }
 
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.
+/// `gRasterizer = GERasterizer::GetRasterizer(index)`.
+fn select_rasterizer(index: usize) {
+    let rasterizer = ee_render::ge::rastobj::ee_ge_rast_list(3, std::ptr::null_mut(), index);
+    crate::gamecpp::globals::set!(gRasterizer, rasterizer);
+}
+
+/// `GERasterizer::GetRasterizerCount()`.
+fn rasterizer_count() -> i64 {
+    ee_render::ge::rastobj::ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64
+}
+
 fn game_bit_depth() -> i64 {
     super::records::settings().mGameBitDepth as i64
 }
@@ -853,27 +868,28 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     let r = h(O::GeInitialize, 0, &[]);
     verify(r == KESE_OK, 3369);
     super::utilities::ee_gamecpp_enumerate_display_devices();
-    let count = h(O::DuRasterizerCount, 0, &[]) as c_ulong;
+    let count = rasterizer_count() as c_ulong;
     let mut k: c_ulong = 0;
     while k < count {
-        h(O::RasterizerSelect, 0, &[k as i64]);
+        select_rasterizer(k as usize);
         if h(O::RasterizerIsPreferred, 0, &[]) != 0 {
             break;
         }
         k += 1;
     }
-    if k < h(O::DuRasterizerCount, 0, &[]) as c_ulong {
-        h(O::RasterizerSelect, 0, &[k as i64]);
+    if k < rasterizer_count() as c_ulong {
+        select_rasterizer(k as usize);
     } else {
-        h(O::RasterizerSelect, 0, &[0]);
+        select_rasterizer(0);
         h(O::PrefSetRasterizerName, 0, &[]);
     }
-    let r = h(O::RastActivate, 0, &[]);
+    let r = super::rast::rast().activate();
     verify(r == KESE_OK, 3402);
-    if h(O::RastScreenCount, 0, &[]) <= (crate::gamecpp::records::settings().mScreenID as i64) {
-        h(O::SetScreenIndexZero, 0, &[]);
+    let settings = crate::gamecpp::records::settings();
+    if super::rast::rast().screen_count() as i64 <= settings.mScreenID as i64 {
+        settings.mScreenID = 0; // gScreenIndex = 0
     }
-    h(O::RastSetScreenID, 0, &[]);
+    super::rast::rast().set_screen_id(settings.mScreenID as c_ulong);
     // (a depth's validity is a C++ case: the test profile's overlay accepts and stores 32 where 16 is, build.py)
     for (depth, valid, support, set16) in [
         (game_bit_depth as fn() -> i64, O::PrefGameBitDepthValid, O::Screen32BitDevice, O::PrefSetGameBitDepth16),
@@ -947,9 +963,13 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     if h(O::SeInitialize, 0, &[]) != KESE_OK {
         return false;
     }
-    let r = h(O::MixerGet, 0, &[]);
+    let conductor =
+        core::ptr::addr_of_mut!(super::globals::gConductor).cast::<*mut ee_audio::sound::mixerobj::EeSoundMixer>();
+    // SAFETY: the conductor global's storage (the mixer's pointer is written there)
+    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_get(0, conductor) });
     verify(r == KESE_OK, 0x770);
-    let r = h(O::MixerUse, 0, &[]);
+    // SAFETY: the mixer just stored
+    let r = i64::from(unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_use(*conductor) });
     verify(r == KESE_OK, 0x772);
     let r = h(O::ConductorSetChannelGroups, 0, &[8]);
     verify(r == KESE_OK, 0x775);
@@ -1038,7 +1058,7 @@ const TABLES_3: [(O, i64); 12] = [
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_database() {
-    h(O::LoadRules, 0, &[]);
+    super::db_text::ee_gamecpp_db_load_rules(crate::gamecpp::globals::get!(gDataPath));
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
         load_table(k, load, line);
@@ -1122,8 +1142,9 @@ pub extern "C" fn ee_gamecpp_startup_game_pools() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_game_objects() {
     ee_sim::rmap::object::ee_rmap_initialize_generators();
-    h(O::LobbyOptionsSetDefaults, 0, &[]);
-    h(O::WorldOptionsSetDefaults, 0, &[]);
+    super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
+    let world = super::records::world_options_ptr(super::records::g_world());
+    super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
     h(O::InitPhysicsModels, 0, &[]);
     h(O::NewMouse, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
@@ -1148,7 +1169,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
     verify(crate::gamecpp::globals::have!(gArtificialIntelligence), 0x514);
     h(O::NewCheatCodes, 0, &[]);
     verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
-    let timer = h(O::NewGameTimer, 0, &[]);
+    let timer = ee_base::time::ee_time_timer_new(0, 0, true) as usize as i64;
     GAME_TIMER.store(timer as usize, Ordering::Relaxed);
     verify(timer != 0, 1876);
     let r = register_shutdown(delete_game_objects);
@@ -1159,7 +1180,10 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
 /// and the world and the game state cleared.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
-    h(O::DeleteGameTimer, GAME_TIMER.swap(0, Ordering::Relaxed) as P, &[]);
+    // SAFETY: the game timer made at start-up (or null)
+    unsafe {
+        ee_base::time::ee_time_timer_free(GAME_TIMER.swap(0, Ordering::Relaxed) as *mut ee_base::time::EeTimeTimer)
+    };
     h(O::ContinentsShutdown, 0, &[]);
     h(O::DeleteCheatCodes, 0, &[]);
     h(O::DeleteArtificialIntelligence, 0, &[]);

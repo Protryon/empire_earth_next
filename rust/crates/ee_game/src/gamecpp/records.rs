@@ -303,6 +303,12 @@ pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFiel
     unsafe { &mut *super::rec(super::O::LobbyOptions, 0) }
 }
 
+/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).
+pub fn lobby_options_ptr() -> P {
+    lobby_options() as *mut crate::app::game_options::EeAppOptionsFields as P
+        - core::mem::offset_of!(GameOptionsHead, fields)
+}
+
 /// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).
 pub fn terrain_type<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainTypeFields {
     // SAFETY: the caller's live terrain type

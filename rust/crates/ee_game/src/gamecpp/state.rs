@@ -422,8 +422,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
             let seed = super::records::user_interface().mRandomSeed as i64;
-            let choice =
-                h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
+            // (the C++'s `unsigned long` arguments and result)
+            let [engine, seed, slot, id] =
+                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
+            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
             h(O::CpEngineSet, computer, &[choice]);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;

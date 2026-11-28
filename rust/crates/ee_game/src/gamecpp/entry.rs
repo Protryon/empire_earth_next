@@ -380,7 +380,7 @@ fn load_game(name: &[u8]) {
     let mut file: P = 0;
     if h(O::EntryOpenSavedGame, 0, &[pa(name.as_ptr() as P), ptr(&mut file)]) == ENTRY_OK {
         h(O::EntryOptionsWriteLock, 0, &[]);
-        h(O::LobbyOptionsSetDefaults, 0, &[]);
+        super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut std::ffi::c_void);
         super::records::lobby_options().mLoadType = 2;
         h(O::EntryOptionsMapTypeOf, file, &[]);
         h(O::EntryOptionsWriteUnlock, 0, &[]);
@@ -563,7 +563,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         );
         // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
         // (the original's first command-line pass here only chose whether to play the intro movies)
-        h(O::RunSetInstance, 0, &[pa(instance as P)]);
+        super::globals::set!(gInstance, instance); // WinMain's instance (the original's 0x5319d8)
         ee_base::error::ee_error_initialize();
         // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was started
         // from: its Data, Users and config.yaml are found relative to it (the original used the current directory)

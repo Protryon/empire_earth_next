@@ -287,7 +287,7 @@ fn kill_units(pl: P) {
         let next = next_unit(u);
         let cx = complex(u);
         if cx != 0 {
-            h(O::CxClearCollisionState, cx, &[]);
+            ee_sim::units::u12a_small::clear_collision_state(super::records::cx(cx));
         }
         h(O::UnKill, u, &[0, 0, 0]);
         rts_kill_unit(pl, u);
@@ -460,7 +460,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     if h(O::WonNetPresent, 0, &[]) != 0 {
         h(O::WonNetClearGameList, 0, &[]);
     }
-    h(O::CivBuilderFree, 0, &[]);
+    crate::screens::civ_whole::free_editable();
     wf(w).mClearing = false;
 }
 
@@ -796,7 +796,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     for i in 0..num_players(w) {
         h(O::PlCivApplyDeferred, player(w, i), &[pa(st)]);
     }
-    h(O::AiCollectComputerPlayers, 0, &[]);
+    ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
     start_teams(w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;

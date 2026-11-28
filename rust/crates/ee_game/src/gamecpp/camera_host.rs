@@ -68,7 +68,13 @@ pub unsafe extern "C" fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: 
             hf(O::DkSetOrtho, 0, &[], &[-size, -size, size, size]);
         }
         h(O::DkSetWorldCamera, c, &[]);
-        hf(O::DkSetFieldOfView, 0, &[], &[CAMERA_FIELD_OF_VIEW]);
+        // SAFETY: the game's viewport (Rust's storage, for the program's life)
+        unsafe {
+            ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(
+                super::rast::game_viewport(),
+                CAMERA_FIELD_OF_VIEW,
+            )
+        };
         // SAFETY: as above
         unsafe { ee_app_camera_set_clipping_distances(fields(c), camera, call) };
         if crate::gamecpp::globals::have!(gMiniMap) {
