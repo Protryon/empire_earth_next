@@ -54,6 +54,37 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 17: members whose inline body is one Rust call
+        EE_UNITS_CG_FACES => {
+            let class = u()?.class()?.handle();
+            i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class, unit, a, b != 0))
+        }
+        EE_UNITS_CG_FACES_POINT => {
+            let class = u()?.class()?.handle();
+            let g = crate::combat::goal_objects::ee_combat_ground_target_point(a);
+            i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class, unit, g.x, g.y, true))
+        }
+        EE_UNITS_CG_IN_REACH => {
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
+            // SAFETY: the member's call on the live unit and target
+            let r = unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(a), 0, 0, 0.0, 0.0, 0.0) };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_CAN_REACH_TILE => {
+            use crate::units::{cu_body::game::ee_units_cu_body, cu_world::EE_UNITS_CU_DO_CAN_REACH_TILE};
+            // SAFETY: the member's call on the live unit
+            let r = unsafe { ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, p(unit), b as c_long as i64, c as c_long as i64, 0) };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_SET_TRANSFORMATION => {
+            // SetTransformation(t, true): the transformation's x and y (its last column)
+            // SAFETY: the statement's transformation
+            let m = unsafe { &*(b as usize as *const [[f32; 4]; 4]) };
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+            // SAFETY: the member's call on the live unit
+            unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(b as u64), 1, 0, m[0][3], m[1][3], 0.0) };
+            0
+        }
         // units round 16 (fork C): the one-call statements
         EE_UNITS_CG_DISTANCE_SQUARED => {
             // SAFETY: the live unit and target
@@ -374,6 +405,12 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
         // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
         EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,
         EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as c_long as i64 as u64,
+        // and its floats, as their bits (units round 17)
+        EE_COMBAT_W_RULE_ELEVATION_STEP => u64::from(rules.elevation_step.to_bits()),
+        EE_COMBAT_W_RULE_ALLY_FACTOR => u64::from(rules.ally_factor.to_bits()),
+        EE_COMBAT_W_RULE_HERD_ALLY_FACTOR => u64::from(rules.herd_ally_factor.to_bits()),
+        EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD => u64::from(rules.trample_threshold.to_bits()),
+        EE_COMBAT_W_RULE_DEAD_FOOD_SHARE => u64::from(rules.dead_food_share.to_bits()),
         _ => return None,
     })
 }
