@@ -126,7 +126,7 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | the options records EeAppOptionsFields/EeAppOptionsPlayerFields moved to ee_sim (app options_fields.rs); GAME_OVER_SCENARIO, the random map's StartEpoch and TerrainAmbientChance read the records | ee_sim world view `game_options()`; `ee_rmap_create_random_map` takes the options | |
 | the GE-typed members: RTSWorld's mTransformation and mLine, EEWorld's six vectors and transformation (sun, moon, wind), EECalamity's rectangle and points, the weather colours, EEGameState's map centre; 16 host cases | EeRtsWorldFields, EeWorldFields, EeCalamityLinks, EeEnvironmentFields, EeGameStateFields (C++ by name: the records headers declare them with the GE classes) | EEMiniMap's corners and transformations, the calamity's U2DPoint<unsigned long> tile (no mirror type) |
 | the Empire Earth folder's 12 original units -> 1 (Empire Earth.cpp; include list trimmed by 104) | tools/build.py's windowed-software rules and the folder's three harness hooks keyed by Empire Earth.cpp; layout_gen compiles Empire Earth.cpp alone | EEGameOps, EEGameLog, EESim*, EETestFixture, EEAppCaptureWorld stay apart (extra units) |
-| the POSIX census runs again (every unit failed in LLVM 23's mmintrin.h): glibc's cdefs.h defined `__attribute__` away without `__GNUC__` | include/compat/glibc_attribute.h, forced first on Linux (tools/xbuild.py, census and game) | 4 units fail for other lanes (below) |
+| the POSIX census runs again (every unit failed in LLVM 23's mmintrin.h): glibc's cdefs.h defined `__attribute__` away without `__GNUC__` | include/compat/glibc_attribute.h, forced first on Linux (tools/xbuild.py, census and game) | 112/114 compile; 2 fail for other lanes (below) |
 
 ## Left, and why
 
