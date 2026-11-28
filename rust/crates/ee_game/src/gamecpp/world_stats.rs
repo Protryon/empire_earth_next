@@ -9,7 +9,8 @@ use ee_sim::app::statistics_ffi::{
 };
 
 use ee_sim::units::player_stats::{
-    EeUnitsPlayerStatistics, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
+    EeUnitsPlayerStatistics, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING,
+    EE_UNITS_STATS_SHUTDOWN,
 };
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};

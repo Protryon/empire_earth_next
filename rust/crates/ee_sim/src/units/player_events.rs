@@ -646,7 +646,9 @@ pub unsafe extern "C" fn ee_units_events_add(
     force: bool,
 ) {
     // SAFETY: the caller's contract
-    unsafe { (*(*list).mList).add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force) };
+    unsafe {
+        (*(*list).mList).add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force)
+    };
 }
 
 /// The list's calls `EE_UNITS_EVENTS_CLEAR` .. `EE_UNITS_EVENTS_TICK` (`elapsed` the tick's).
