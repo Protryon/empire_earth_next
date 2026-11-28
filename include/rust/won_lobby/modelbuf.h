@@ -207,6 +207,9 @@ ptrdiff_t ee_won_modelbuf_call(void *obj,
                                ptrdiff_t b,
                                ptrdiff_t c);
 
+/// Binds the game's host.
+void ee_won_modelbuf_bind(EeWonModelBufHostFn host);
+
 /// As `ee_won_modelbuf_call`, the game's (LobbyModelHost.cpp): the config's ops answered from the lobby's record
 /// (lobbyconf.rs; the drivers' scripted hosts still see them through `ee_won_modelbuf_call`).
 ///

@@ -89,7 +89,7 @@ static intptr_t DirReadHost(EeWonDirReadOp inOp, void* inObj, intptr_t a, intptr
     return 0;
 }
 // Adds the directory's servers by address and refreshes the listing of each one not connected
-void LobbyServerList::UpdateFromDirectory(const DirList& inEntities) { ee_won_lobby_dir_update(this, inEntities.get(), DirReadHost); }
+void LobbyServerList::UpdateFromDirectory(const EeWonDirList* inEntities) { ee_won_lobby_dir_update(this, inEntities, DirReadHost); }
 
 // ---- the game's buffers: their bodies are modelbuf.rs's (R6 WON round 33) over these statements
 
@@ -198,6 +198,7 @@ static intptr_t BufHost(void* inObj, EeWonModelBufOp inOp, intptr_t a, intptr_t 
     return 0;
 }
 static intptr_t Buf(void* inObj, EeWonModelBufCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_modelbuf_game_call(inObj, BufHost, inCall, a, b, c); }
+[[maybe_unused]] static const bool sBufBound = (ee_won_modelbuf_bind(BufHost), true); // the game layers' summaries
 static ConstSmartPtr<ByteBuffer> AdoptBuffer(intptr_t inHeld)
 {
     ConstSmartPtr<ByteBuffer> aBuffer(reinterpret_cast<ByteBuffer*>(inHeld));

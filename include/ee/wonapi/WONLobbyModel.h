@@ -88,7 +88,7 @@ public:
 class LobbyServerList : public LobbyModelObject {
 public:
     LobbyServerList() : LobbyModelObject(EeWonModelKind::ServerList) {}
-    void UpdateFromDirectory(const DirList& inEntities); // dirread.rs (ReadDirEntity among it)
+    void UpdateFromDirectory(const EeWonDirList* inEntities); // dirread.rs (ReadDirEntity among it)
     LobbyServer* FindServer(const IPAddr& inAddress) { return (LobbyServer*)this->M(LobbyMC::ServerListFind, (intptr_t)inAddress.GetValue()); }
     size_t GetCount() const { return (size_t)this->M(LobbyMC::ServerListCount); }
     bool IsEmpty() const { return this->GetCount() == 0; }

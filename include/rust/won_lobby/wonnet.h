@@ -445,6 +445,9 @@ ptrdiff_t ee_won_wonnet_call(const EeWonNet *obj,
                              ptrdiff_t b,
                              ptrdiff_t c);
 
+/// Sets `gWonNet`'s Rust object (null: none).
+void ee_won_wonnet_set_current(EeWonNet *obj);
+
 /// A completion's Complete: nothing when `gWonNet` (`obj`) is gone; a routing completion only for an op of the
 /// front end's own routing connection; then the call with the op.
 ///

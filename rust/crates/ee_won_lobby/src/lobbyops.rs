@@ -88,6 +88,15 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
         Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
         Op::KickClientFromLobby => return staging_call(SC::KickClient, 0, a as isize, 0).map(|_| 0),
         Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),
+        // the game's summary appended to the sink `b`, made by the game's model host (LanLogicHost.cpp's
+        // GameWriteSummary and WbufSink until R6 WON lobby and network round 42)
+        Op::LanSummaryTake => {
+            if let Some(bytes) = crate::modelbuf::summary_bytes(a) {
+                // SAFETY: the logic's sink, live over the call
+                unsafe { crate::lobbyhost::ee_won_lobby_sink(b, bytes.as_ptr(), bytes.len()) };
+                return Some(0);
+            }
+        }
         Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
         Op::ConfigLobbyPortTest => {
             return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)

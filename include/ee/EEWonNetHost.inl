@@ -40,10 +40,6 @@ static intptr_t WonNetHostCall(EEWonNet* w, EeWonNetOp inOp, intptr_t a, intptr_
     case Op::WonNetExists: return gWonNet != NULL;
     case Op::ClientIdSet: gWonClientId = (unsigned long)a; return 0;
     case Op::RoutingNew: return (intptr_t)static_cast<RefCount*>(new SmartRoutingConnection);
-    case Op::RoutingSetConnectCompletion: Routing(o)->SetConnectCompletion(Completion(a, false)); return 0;
-    case Op::RoutingSetCloseCompletion: Routing(o)->SetCloseCompletion(Completion(a, false)); return 0;
-    case Op::RoutingSetOpCompletion: Routing(o)->SetOpCompletion((int)a, Completion(b, true)); return 0;
-    case Op::RoutingSetDefaultOpCompletion: Routing(o)->SetDefaultOpCompletion(Completion(a, true)); return 0;
     case Op::OpStatus: return ((AsyncOp*)a)->GetStatus();
     case Op::OpNum: return (intptr_t)((RoutingOp*)(AsyncOp*)a)->Num((int)b);
     case Op::OpType: return ((RoutingOp*)(AsyncOp*)a)->GetType();

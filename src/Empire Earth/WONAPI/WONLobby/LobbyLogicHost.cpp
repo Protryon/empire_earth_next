@@ -43,7 +43,8 @@ static EeWonOpTracker* ShellTracker(void* inLogic) { return static_cast<RustLogi
 static void* ShellSlot(void* inLogic, int32_t inSlot) { return static_cast<RustLogic*>(inLogic)->mSlot[inSlot].get(); }
 static void* ShellDialog(void* inLogic, int32_t inSlot, void** outCpp)
 { LobbyRustDialog* d = static_cast<RustLogic*>(inLogic)->mDialog[inSlot].get(); *outCpp = static_cast<Component*>(d); return d != NULL ? d->mLobbyDlg : NULL; }
-static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot, ShellDialog};
+static void ShellSetSlot(void* inLogic, int32_t inSlot, void* inObj) { static_cast<RustLogic*>(inLogic)->mSlot[inSlot] = static_cast<RefCount*>(inObj); }
+static const EeWonLogicShellCpp kShellCpp = {ShellCompletionNew, ShellTracker, ShellSlot, ShellDialog, ShellSetSlot};
 [[maybe_unused]] static const bool sShellBound = (ee_won_logicshell_bind(&kShellCpp), true);
 
 // ---- RustLogic: the shell of the six logics that are Rust objects (logicshell.rs routes its calls)
@@ -79,9 +80,6 @@ static LobbyClient* C(intptr_t a) { return reinterpret_cast<LobbyClient*>(a); }
 static LobbyFriend* F(intptr_t a) { return reinterpret_cast<LobbyFriend*>(a); }
 static LobbyGame* GM(intptr_t a) { return reinterpret_cast<LobbyGame*>(a); }
 static RoutingOp* RO(intptr_t a) { return reinterpret_cast<RoutingOp*>(a); }
-static RoutingConnection* RC(intptr_t a) { return reinterpret_cast<RoutingConnection*>(a); }
-static AsyncOp* AO(intptr_t a) { return reinterpret_cast<AsyncOp*>(a); }
-static RustServerOp* RS(intptr_t a) { return static_cast<RustServerOp*>(AO(a)); }
 static ChatCommandParser* P(intptr_t a) { return reinterpret_cast<ChatCommandParser*>(a); }
 template <class X> static intptr_t Held(const SmartPtr<X>& inPtr)
 {
@@ -106,7 +104,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     switch (inOp) {
     case O::TextFree: delete T(a); return 0;
     case O::TextLength: return T(a)->length();
-    case O::DirListFree: delete reinterpret_cast<DirList*>(a); return 0;
     case O::TextUnits: // the text's wchar_t units (to b when not 0); 0 is the empty text
         if (b != 0)
             for (unsigned i = 0; i < TX(a).mData->mLength; i++) reinterpret_cast<uint32_t*>(b)[i] = (uint32_t)TX(a).mData->mText[i];
@@ -148,11 +145,7 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
     // ---- the routing ops and connection (the ops' and connections' one-call cases are Rust's: netops.rs route_op)
     case O::RSetText: RO(a)->SetText((int)b, TX(c)); return 0;
     case O::ConnNew: { RoutingConnection* aConnection = new RoutingConnection; aConnection->AddRef(); return (intptr_t)aConnection; }
-    case O::BufNew: return (intptr_t) new WriteBuffer(0, true);
-    case O::GameWriteSummary: GM(a)->WriteSummary(*reinterpret_cast<WriteBuffer*>(b)); return 0;
-    // CreateDataObject(true, c, the game data type "G", L"", the summary, NULL)
-    case O::ConnCreateGameObject: RoutingRequestValues().N(true).N((unsigned short)c).S(std::string("G")).W(L"").D(reinterpret_cast<WriteBuffer*>(b)->ToByteBuffer(true).get()).Run(RC(a), EE_WON_RTQ_CREATE_DATA, NULL); return 0;
-    case O::BufFree: delete reinterpret_cast<WriteBuffer*>(a); return 0;
+    // (ConnAdvertise, the summary's CreateDataObject, is logicshell.rs's: R6 WON lobby and network round 42)
     // ---- the parser, the events, the dialogs
     case O::ParserNum:
         switch (b) {
@@ -181,7 +174,6 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return 0;
     case O::DialogNum: return a == 3 && L->mDialog[kRoutingRoom]->GetParent() != NULL; // 1, 2: logicshell.rs's
     case O::RoomDialogEnd: GetLobbyWindow()->EndDialog(-1, NULL, L->mDialog[kRoutingRoom].get()); return 0;
-    case O::BadUserSet: L->mDialog[kRoutingBadUser]->LCall(EeWonLobbyDlgCall::SetUserList, (intptr_t)RO(a)->mRust, b != 0); return 0;
     case O::BadUserIds: {
         std::list<unsigned long> ids;
         L->mDialog[kRoutingBadUser]->LCall(EeWonLobbyDlgCall::GetIds, (intptr_t)&ids);
@@ -229,12 +221,9 @@ static intptr_t RoutingHost(void* inObj, EeWonRouteLogicOp inOp, intptr_t a, int
         return 0;
     // ---- the friends' searches, the server and room lists
     case O::StatusOpNew: return HeldOp(new UDPManagerSendRecvOp(ee_won_userstatus_body(), L->Slot<LobbyServerList>(kRoutingServerList)->AddressAt((size_t)a), reinterpret_cast<UDPManager*>(b)));
-    case O::AccountServers: return (intptr_t)LobbyGetAccountServers();
-    case O::RoomDirServers: return Held(SmartPtr<ServerContext>(LobbyGetRoomDirServers()));
     case O::DirOpNew: return HeldOp(RustServerOp::NewGetDir(reinterpret_cast<ServerContext*>(a), std::wstring(reinterpret_cast<const wchar_t*>(b), (size_t)c), 0x04000622, kDirTypes, 2));
-    case O::DirEntitiesNew: return (intptr_t) new DirList(RS(a)->GetEntities(EE_WON_REQOP_DIR_LIST));
-    case O::DirListEmpty: return reinterpret_cast<DirList*>(a)->empty();
-    case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(*reinterpret_cast<DirList*>(a)); return 0;
+    // (the listing is logicshell.rs's Rust list: R6 WON lobby and network round 42)
+    case O::DirUpdate: L->Slot<LobbyServerList>(kRoutingServerList)->UpdateFromDirectory(reinterpret_cast<EeWonDirList*>(a)); return 0;
     }
     return 0;
 }
@@ -278,7 +267,6 @@ static intptr_t AccountHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr_t
     case O::ShowCreateAccount: LobbyShowCreateAccount(); return 0;
     case O::ShowLostPassword: LobbyShowLostPassword(); return 0;
     case O::ShowLostUsername: LobbyShowLostUsername(); return 0;
-    case O::AccountServers: return (intptr_t)LobbyGetAccountServers();
     case O::GetCertNew: return HeldOp(RustServerOp::NewGetCert(A(a)));
     case O::GetAccountNew: return HeldOp(RustServerOp::NewGetAccount(SC(a), A(b)));
     case O::PasswordEmailNew: return HeldOp(RustServerOp::NewRequest(ee_won_reqop_password_email(reinterpret_cast<const uint8_t*>(a), (size_t)b), SC(c)));

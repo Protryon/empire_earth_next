@@ -121,17 +121,17 @@ enum class EeWonLobbyPrvOp : uint32_t {
   ChatParserNew,
   /// `p->mUDPManager = new UDPManager`.
   UdpNew,
-  /// `p->mAccountServers = new ServerContext`.
+  /// `p->mAccountServers = new ServerContext`: the context's `RefCount*`.
   AccountServersNew,
-  /// `p->mAuthServers = new ServerContext`.
+  /// `p->mAuthServers = new ServerContext`: the context's `RefCount*`.
   AuthServersNew,
-  /// `p->mDirServers = new ServerContext`.
+  /// `p->mDirServers = new ServerContext`: the context's `RefCount*`.
   DirServersNew,
-  /// `p->mRoomDirServers = new ServerContext`.
+  /// `p->mRoomDirServers = new ServerContext`: the context's `RefCount*`.
   RoomDirServersNew,
-  /// `p->mFirewallDetectServers = new ServerContext`.
+  /// `p->mFirewallDetectServers = new ServerContext`: the context's `RefCount*`.
   FirewallServersNew,
-  /// `p->mPatchServers = new ServerContext`.
+  /// `p->mPatchServers = new ServerContext`: the context's `RefCount*`.
   PatchServersNew,
   /// `p->mAuthContext = new AuthContext`.
   AuthContextNew,
