@@ -344,7 +344,7 @@ pub extern "C" fn ee_gamecpp_startup_network_settings() {
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
-    let r = h(O::RegisterShutdownMutex, 0, &[]);
+    let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
     verify(r == KESE_OK, 805);
@@ -848,6 +848,7 @@ fn texture_bit_depth() -> i64 {
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_startup_display() -> bool {
     let r = h(O::GeInitialize, 0, &[]);
     verify(r == KESE_OK, 3369);
@@ -938,8 +939,10 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
 }
 
 /// EEInitializeSounds: the sound engine and the music conductor from the preferences and the sound manager; false
-/// if the sound engine fails.
+/// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
+/// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     if h(O::SeInitialize, 0, &[]) != KESE_OK {
         return false;
@@ -1221,12 +1224,16 @@ pub extern "C" fn ee_gamecpp_startup_delete_database(shutdown: bool) {
     }
 }
 
-/// EELoadSound: a .wav or .mp3 sound loaded and started (a bare name tries .wav, then .mp3), registered as a
-/// one-shot when asked; the sample and the instance, -1 on failure.
+/// EELoadSound (was Empire Earth.cpp's; ee/EmpireEarth.h declares it): a .wav or .mp3 sound loaded and started (a
+/// bare name tries .wav, then .mp3), registered as a one-shot when asked; the sample and the instance, -1 on
+/// failure. Exported under the C++ function's symbol (MSVC's on Windows, Itanium's elsewhere: `const UString&`,
+/// `unsigned long`, `unsigned long&` x 2, `unsigned long`), so the C++ callers call it as before.
 ///
 /// # Safety
 /// `name` is a UString, `sample` and `instance` the caller's.
-#[no_mangle]
+/// cbindgen:ignore
+#[cfg_attr(windows, export_name = "?EELoadSound@@YAXAEBVUString@@KAEAK1K@Z")]
+#[cfg_attr(not(windows), export_name = "_Z11EELoadSoundRK7UStringmRmS2_m")]
 pub unsafe extern "C" fn ee_gamecpp_startup_load_sound(
     name: *const c_void,
     kind: c_ulong,

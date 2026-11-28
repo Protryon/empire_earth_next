@@ -82,7 +82,6 @@
 #include "ee/EEWorldLayout.h"
 #include "platform/PlatMessage.h"
 #include "ee/EEUIFMainGame.h"
-#include "rust/game/sim_driver.h"   // ee_sim_driver_game_ended (the POSIX main; inc_trim cannot see an #else branch)
 
 // ==== EEAmbientSoundManager.cpp ===================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEAmbientSoundManager.cpp (name from RTTI EEAmbientSoundManager; no __FILE__).
@@ -1668,39 +1667,6 @@ void EESetGameViewRectangle(const GERectangle& inRectangle)
     ee_gamecpp_startup_game_view(reinterpret_cast<const EeGeRectangle*>(&inRectangle));
 }
 
-#ifdef _WIN32
-static HANDLE sInstanceMutex;
-#endif
-
-// Creates the single-instance mutex; returns false when another copy of the game already holds it
-// (called by the start-up 0x540d73)
-bool EECreateInstanceMutex()
-{
-#ifdef _WIN32   // (the test harness finds the GetLastError call here: keep it direct)
-    // TEST ONLY: under the UI fixture (EE_TEST_UI), EE_TEST_INSTANCE=<name> names the mutex per instance, so that a
-    // two-instance test (tools/harness/lan_game.py) can run both games on one machine
-    std::string theName("MadDocSoftwarePresentsEmpireEarthExpansion");
-    const char* theInstance = getenv("EE_TEST_INSTANCE");
-    if (getenv("EE_TEST_UI") != NULL && theInstance != NULL && *theInstance != 0)
-        theName += std::string("-") + theInstance;
-    sInstanceMutex = CreateMutex(NULL, FALSE, theName.c_str());
-    if (sInstanceMutex != NULL && GetLastError() == 0)
-        return true;
-    return false;
-#else
-    return PlatSystemSingleInstance("MadDocSoftwarePresentsEmpireEarthExpansion") != 0;
-#endif
-}
-
-// Closes the single-instance mutex and saves the preferences
-// (no direct caller: registered as a shutdown routine)
-void EEReleaseInstanceMutex(bool inShutdown)
-{
-#ifdef _WIN32
-    CloseHandle(sInstanceMutex);
-#endif
-    gGamePreferences.Save();
-}
 
 // Database shutdown is defined with the startup family below.
 
@@ -1727,69 +1693,8 @@ unsigned long EEMenuWidth()
 
 #include "lle/Graphics Engine.h"
 
-// Starts the graphics engine, picks the preferred rasterizer, validates screen, depths and resolution (falling
-// back to 800x600x16), creates and captures the game window; returns true
-bool EEInitializeDisplay()
-{
-    return ee_gamecpp_startup_display();
-}
 
-#ifdef _WIN32
-#include <objbase.h>
-#endif
 
-#pragma optimize("g", off)   // rule 4, owner 2026-11-01: WinMain is no-/Og (memory locals, constant push 1/pop eax test)
-// Runs the game: single-instance check, start-up, splash and intro, the user interface loop, then shutdown;
-// returns 1 when the original Empire Earth install is missing, else 0
-// (the previous instance and show command arguments are unused)
-// (EESimPreferences, the window's event pump and the native message hook: gamecpp entry.rs, window_pump.rs)
-
-// The game's run (ee_game gamecpp entry.rs): the Rust library's start first, the window system, the engine, the
-// start-up under the splash screen, the menus, the command line and the user interface's run, then the shutdown
-static int EERun(HINSTANCE inInstance, char* inCommandLine)
-{
-    return ee_gamecpp_entry_run((void*)inInstance, inCommandLine);
-}
-
-#ifdef _WIN32
-// the Windows entry point (the previous instance and show command arguments are unused)
-int WINAPI WinMain(HINSTANCE inInstance, HINSTANCE inPreviousInstance, LPSTR inCommandLine, int inShowCommand)
-{
-    return EERun(inInstance, inCommandLine);
-}
-#else
-// The POSIX entry point: EE-SIM's run (ee-aoc --sim ..., or an ee-sim executable), else the game. The arguments'
-// test, the command line, the data root's check and entry and --smoke-test are ee_game gamecpp posix_main.rs's.
-int EESimMain(int argc, char** argv);   // EESim.cpp (TEST ONLY): the headless simulation, "ee-aoc --sim ..."
-
-int main(int argc, char** argv)
-{
-    int theSkip = ee_gamecpp_posix_sim_skip(argc, argv);
-    if (theSkip >= 0) {
-        int theResult = EESimMain(argc - theSkip, argv + theSkip);
-        if (theResult != -1)
-            return theResult;
-        argc = 1;   // the simulation's own options are not the game's command line
-    }
-    char* theCommandLine = NULL;
-    int theCode = ee_gamecpp_posix_start(argc, argv, &theCommandLine);
-    if (theCode >= 0)
-        return theCode;
-    int theResult = EERun(NULL, theCommandLine);
-    if (gPlatSimMode)
-        ee_sim_driver_game_ended(theResult);   // (does not return)
-    return theResult;
-}
-#endif
-#pragma optimize("g", on)   // ??_GUResourceFile 0x54494d (no-/Og in the original) is emitted under WinMain's state
-
-// Loads and starts a .wav or .mp3 sound (a bare name tries .wav, then .mp3), registering it as a one-shot when
-// asked; returns the sample and instance, -1 on failure
-void EELoadSound(const UString& inName, unsigned long inType, unsigned long& outSample,
-                 unsigned long& outInstance, unsigned long inFlag)
-{
-    ee_gamecpp_startup_load_sound(&inName, inType, &outSample, &outInstance, inFlag);
-}
 
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEGraphicObject.h"
@@ -1801,12 +1706,6 @@ void EELoadSound(const UString& inName, unsigned long inType, unsigned long& out
 #include "ee/EECheatCodes.h"
 
 
-// Starts the sound engine and music conductor from the preferences and creates the sound manager; returns false
-// if the sound engine fails, else true
-bool EEInitializeSounds()
-{
-    return ee_gamecpp_startup_sounds();
-}
 
 // Cleanup routines defined in other units
 void EEReportLeakingUnits();
@@ -1849,7 +1748,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::IsInitialize: return ISInitialize(gInstance, gGameWindow, gResource, 100, 250);
     case O::GeInitialize: return GEInitialize(EEStartupDirectorySpec(), gInstance);
     case O::SeInitialize: return SEInitialize(EEStartupDirectorySpec(), gGameWindow);
-    case O::RegisterShutdownMutex: return URegisterShutdown(EEReleaseInstanceMutex);
     case O::RegisterShutdownPersistents: return URegisterShutdown(FSPersistentList::Shutdown);
     case O::WindowHide: PlatWindowShow(gGameWindow->GetOSRepresentation(), 0);
         break;
@@ -2374,22 +2272,11 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EntryVersionAppend: gGameVersion += (const char*)a[0];
         break;
-    case O::RunInstanceMutex: return EECreateInstanceMutex();
     // round 12, fork D (gamecpp window_pump.rs)
     case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? gGameWindow->GetWidth() : gGameWindow->GetHeight();
     case O::C12WonNetCffdd: ((EEWonNet*)p)->FnCFFDD(0);
         break;
     case O::C12WonNetCfff2: ((EEWonNet*)p)->FnCFFF2();
-        break;
-    case O::RunComInit:
-#ifdef _WIN32
-        return CoInitialize(NULL);
-#endif
-        break;
-    case O::RunComUninit:
-#ifdef _WIN32
-        CoUninitialize();
-#endif
         break;
     case O::RunSetInstance: gInstance = (HINSTANCE)a[0];
         break;
@@ -2403,12 +2290,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     return 0;
 }
 
-// The deferred COMDATs at the end of the unit (0x14494d..0x14622a: the inline-class deleting dtors and every template
-// instantiation) are compiled without /Og, while every user function is -O1: the file ends with an unmatched
-// `#pragma optimize("g", off)` (VC6 compiles deferred inline/template bodies at the end of the TU with the pragma
-// state in force there; probe build/scratch_exe-core/probes/p2.cpp). Evidence: with it vector<EEUnitSet*>::_Buy
-// 0x54541f goes 17.65 -> exact and nothing else changes.
-#pragma optimize("g", off)
 #undef P64
 #undef WSTR
 #undef USTR

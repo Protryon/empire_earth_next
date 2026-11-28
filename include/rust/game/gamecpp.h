@@ -721,7 +721,6 @@ enum class EeGameCpp : uint32_t {
   RastSetVSyncPref,
   RastSetWaterRipple,
   CpOnAttackPlayer,
-  RegisterShutdownMutex,
   IsInitialize,
   WindowHide,
   MessageShowError,
@@ -1809,9 +1808,6 @@ enum class EeGameCpp : uint32_t {
   TkCostSetFactor,
   TkStatsCostScale,
   TkJitFactor,
-  RunInstanceMutex,
-  RunComInit,
-  RunComUninit,
   RunSqrtTable,
   RunSetInstance,
   RunFsInitialize,
@@ -3147,7 +3143,8 @@ void ee_gamecpp_startup_change_screen(unsigned long width,
 bool ee_gamecpp_startup_display();
 
 /// EEInitializeSounds: the sound engine and the music conductor from the preferences and the sound manager; false
-/// if the sound engine fails.
+/// if the sound engine fails. Out of line: the legacy harness's audio guard and result observer name it
+/// (tools/harness/game_session.py, exe_boot.c --audio-entry).
 bool ee_gamecpp_startup_sounds();
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
@@ -3171,17 +3168,6 @@ void ee_gamecpp_startup_delete_game_objects();
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
 void ee_gamecpp_startup_delete_database(bool shutdown);
-
-/// EELoadSound: a .wav or .mp3 sound loaded and started (a bare name tries .wav, then .mp3), registered as a
-/// one-shot when asked; the sample and the instance, -1 on failure.
-///
-/// # Safety
-/// `name` is a UString, `sample` and `instance` the caller's.
-void ee_gamecpp_startup_load_sound(const void *name,
-                                   unsigned long kind,
-                                   unsigned long *sample,
-                                   unsigned long *instance,
-                                   unsigned long flag);
 
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 void ee_gamecpp_state_restorable_push(void *restorable);
@@ -4163,6 +4149,11 @@ bool ee_gamecpp_entry_parse_command_line(const char *line);
 /// `command_line` is a terminated C string; `instance` the module's.
 int32_t ee_gamecpp_entry_run(void *instance,
                              const char *command_line);
+
+/// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
+/// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
+/// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
+bool EECreateInstanceMutex();
 
 /// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
 /// main viewport registered for the Rust readers (ee_gfx input_views.rs).
@@ -5169,20 +5160,15 @@ void ee_gamecpp_server_xfer_status(void *server,
 /// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).
 void ee_gamecpp_server_post_12();
 
-/// The POSIX `main`'s start after EE-SIM's turn: -1 and the command line in `out_line` to run the game (EERun);
-/// else the exit code (the smoke test's, 3 for no game data, 1 when the data root cannot be entered).
+/// The POSIX entry point (was Empire Earth.cpp's `main`): EE-SIM's run (`ee-aoc --sim ...`, or an executable named
+/// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry and
+/// --smoke-test above. tools/xbuild.py links the game with `main` as this symbol (`--defsym` on Linux, the entry
+/// point `-e` on macOS): a C `main` in the library would clash with the test programs' own (they link it too).
 ///
 /// # Safety
-/// `argv` holds `argc` NUL-ended arguments; `out_line` is writable.
-int ee_gamecpp_posix_start(int argc,
-                           const char *const *argv,
-                           char **out_line);
-
-/// EE-SIM's argument test for the POSIX `main` (see [`sim_skip`]).
-///
-/// # Safety
-/// `argv` holds `argc` NUL-ended arguments.
-int ee_gamecpp_posix_sim_skip(int argc, const char *const *argv);
+/// `argv` holds `argc` NUL-ended arguments (the C library's).
+int ee_game_main(int argc,
+                 const char *const *argv);
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).

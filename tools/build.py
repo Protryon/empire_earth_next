@@ -20,8 +20,9 @@ harness (tools/harness). The windowed and 32-bit display policy is compiled into
 staged copies of a few units (TEST_PROFILES, each refusing unless it matches its expected count), and
 every function the harness hooks at its entry is kept out of line (HARNESS_HOOKS). src/ is never changed.
 
---sim (TEST ONLY): also links <out>/exe/EE-SIM.exe, the headless simulation: the same objects plus its console
-entry (src/Empire Earth/Empire Earth/EESimMain.cpp -> EESim.cpp; platform/PlatSim.h). tools/sim.py runs it.
+--sim (TEST ONLY): also links <out>/exe/EE-SIM.exe, the headless simulation: the same objects as a console program
+whose entry is the Rust library's (ee_game sim_driver ffi.rs ee_sim_exe_main; EESim.cpp is its host,
+platform/PlatSim.h). tools/sim.py runs it.
 
 --sanitize-null (TEST ONLY; out gains -nullsan): with the null-pointer and pointer-overflow
 UBSan checks in recover mode and tools/harness/ubsan_minimal.c's handlers in every image: each distinct site the
@@ -52,31 +53,33 @@ TEST_PROFILES = {
         # windowed: the settings default keeps mFullScreen false, and the window_mode setting (which decides it in
         # EEGamePreferences::Load) is overridden to windowed
         # 32-bit display: the bit-depth checks accept and store 32 where they accepted/stored 16, and the
-        # no-matching-mode fallback is 32 (the renderer runs on wgpu, WARP on a machine without a GPU); WinMain
-        # loads the harness's presentation bridge when it is staged (the DLL builds' plug-in scan loaded every DLL
-        # of the folder)
+        # no-matching-mode fallback is 32 (the renderer runs on wgpu, WARP on a machine without a GPU)
+        # (the Rust library's part of the profile is its cargo feature, RUST_FEATURES: WinMain loads the harness's
+        # presentation bridge)
         # (the Empire Earth folder's original units are one, Empire Earth.cpp: EEPreferences' two windowed rules first)
         "Empire Earth/Empire Earth/Empire Earth.cpp": [
             ("    this->mFullScreen = true;", "    this->mFullScreen = false;   // TEST PROFILE windowed", 1),
             ("    this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;",
              "    this->mSettings.mFullScreen = false;   // TEST PROFILE windowed", 1),
-            ("int inShowCommand)\n{\n",
-             "int inShowCommand)\n{\n    LoadLibraryA(\"TestPresentation.dll\");   // TEST PROFILE: the harness's presentation bridge\n", 1),
             ("mGameBitDepth != 16)", "mGameBitDepth != 32)", 1),
             ("mTextureBitDepth != 16)", "mTextureBitDepth != 32)", 1),
             ("mGameBitDepth = 16;", "mGameBitDepth = 32;", 2),
             ("mTextureBitDepth = 16;", "mTextureBitDepth = 32;", 1)],
     },
 }
+# The test profiles' ee_game features (rust/crates/ee_game/Cargo.toml): WinMain (gamecpp entry.rs) loads the
+# harness's presentation bridge, TestPresentation.dll, when it is staged (the DLL builds' plug-in scan loaded every DLL
+# of the folder); the default exe cannot
+RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
-# call inside their own unit cannot be inlined past the hook.
+# call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:
+# EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs.)
 HARNESS_HOOKS = [
     ("Empire Earth/Empire Earth/Empire Earth.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
     ("Empire Earth/Communications/EEMessage.cpp", "void EEStartLoading(EEMRecord* m)"),   # the start (EEMStartLoading::Execute)
-    ("Empire Earth/Empire Earth/Empire Earth.cpp", "bool EECreateInstanceMutex()"),
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
     ("RTS Engine/Graphics/RTSGraphics.cpp", "unsigned long RTSGraphics::Main(void* inGraphics)"),
@@ -87,7 +90,8 @@ for _unit, _decl in HARNESS_HOOKS:
 SANITIZE_CHECKS = "null,pointer-overflow,nonnull-attribute,returns-nonnull-attribute"
 
 
-SIM_MAIN = ROOT / "src" / "Empire Earth" / "Empire Earth" / "EESimMain.cpp"   # EE-SIM.exe's entry (--sim)
+# EE-SIM.exe's entry (--sim): a console program whose `main` is the Rust library's (ee_game sim_driver ffi.rs)
+SIM_ENTRY = "ee_sim_exe_main"
 
 
 def compile_all(targets, out, opt, jobs, overlays=None, extra=(), more=()):
@@ -119,7 +123,7 @@ def compile_all(targets, out, opt, jobs, overlays=None, extra=(), more=()):
     return objs
 
 
-def static_libs():
+def static_libs(rust_lib=None):
     """System libraries the engine and the window layer link statically (SDL3: tools/xbuild.py sdl3), then the
     Rust library (ee_rust: GX on wgpu and the game's Rust code; tools/rust_build.py) with the system libraries wgpu's
     DX12/Vulkan backends and the Rust standard library import."""
@@ -127,7 +131,7 @@ def static_libs():
             # the window layer: SDL3 (static) and the system libraries it imports besides the ones below
             str(ee.sdl3_dir() / "lib" / "SDL3-static.lib"), "setupapi.lib", "version.lib", "cfgmgr32.lib",
             "imm32.lib",
-            str(rust_build.lib_path("windows-x86_64")), "gdi32.lib", "advapi32.lib", "ws2_32.lib",
+            str(rust_lib or rust_build.lib_path("windows-x86_64")), "gdi32.lib", "advapi32.lib", "ws2_32.lib",
             "userenv.lib", "ntdll.lib", "bcrypt.lib", "oleaut32.lib", "d3d12.lib", "dxgi.lib", "d3dcompiler.lib",
             "opengl32.lib", "propsys.lib", "runtimeobject.lib", "uuid.lib", "synchronization.lib", "shell32.lib",
             "dwmapi.lib"]
@@ -167,7 +171,7 @@ def relative(path, base):
         return str(p)
 
 
-def link_exe(out, objs, extra_libs, name="EE-AOC", entry=None):
+def link_exe(out, objs, extra_libs, rust_lib, name="EE-AOC", entry=None):
     """One lld-link of the exe: every object (the engine's and the plug-ins' first: global constructors run in
     object order, and the game's use engine globals, as when the engine DLL loaded first), the import and static
     libraries, the resources and the static runtime -> 0 when it links with no unresolved and no duplicate symbol."""
@@ -191,18 +195,17 @@ def link_exe(out, objs, extra_libs, name="EE-AOC", entry=None):
         sys.exit("the language string table differs from rc.exe's string tables (tools/lang_strings.py --check-res)")
     inputs = [*first, *[x for x in extra_libs if str(x).lower().endswith(".obj")], *game,
               *SDK_LIBS, *[x for x in extra_libs if not str(x).lower().endswith(".obj")],
-              *static_libs(), *res, *RUNTIME_LIBS]
-    if entry is not None:   # --sim: the console entry first among the game's objects
-        inputs.insert(len(first), entry)
+              *static_libs(rust_lib), *res, *RUNTIME_LIBS]
     tag = "" if name == "EE-AOC" else f"-{name}"
     dst.mkdir(parents=True, exist_ok=True)   # a fresh worktree has no exe directory yet
     rsp = dst / f"link{tag}.rsp"
     rsp.write_text("".join(f'"{relative(x, dst)}"\n' for x in inputs))
     exe = dst / f"{name}.exe"
     exe.unlink(missing_ok=True)
+    # --sim: a console program, the C library's `main` the Rust library's entry (no object defines `main`)
     flags = LINK_FLAGS if entry is None else [
         {"/SUBSYSTEM:WINDOWS": "/SUBSYSTEM:CONSOLE", "/ENTRY:WinMainCRTStartup": "/ENTRY:mainCRTStartup"}.get(f, f)
-        for f in LINK_FLAGS]
+        for f in LINK_FLAGS] + [f"/ALTERNATENAME:main={entry}", f"/INCLUDE:{entry}"]
     code, log = run([str(LLD_LINK), "/nologo", *flags, *REPRO_FLAGS, f"/OUT:{exe.name}", f"/MAP:{exe.stem}.map",
                      f"/PDB:{exe.stem}.pdb", *lib_paths(), f"@{rsp.name}"], dst)
     log = "\n".join(l for l in log.splitlines() if "ignoring section .debug$S with unrecognized magic" not in l)
@@ -232,8 +235,7 @@ def main():
     for tool in (CLANG, LLD_LINK):
         if not tool.exists():
             sys.exit(f"{tool} is missing: install LLVM (winget install LLVM.LLVM) or set EE_LLVM")
-    if not a.compile_only:
-        rust_build.ensure("windows-x86_64")
+    rust_lib = None if a.compile_only else rust_build.ensure("windows-x86_64", RUST_FEATURES.get(a.test_profile, ()))
     if not (ee.sdl3_dir() / "lib" / "SDL3-static.lib").exists():   # the window layer: SDL3 from its pinned sources
         r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "xbuild.py"), "sdl3", "--target",
                             "windows-x86_64", "-j", str(a.j)])
@@ -255,13 +257,12 @@ def main():
             sys.exit(f"ubsan_minimal.c: {r.stdout}{r.stderr}")
         extra_libs.append(str(ubsan))
     t0 = time.time()
-    sim_job = ("exe", SIM_MAIN, MODULE_FLAGS["exe"])
-    objs = compile_all(units.TARGETS, out, a.opt, a.j, overlays, extra, more=[sim_job] if a.sim else [])
+    objs = compile_all(units.TARGETS, out, a.opt, a.j, overlays, extra)
     if a.compile_only:
         return
-    result = link_exe(out, objs, extra_libs)
+    result = link_exe(out, objs, extra_libs, rust_lib)
     if a.sim and result == 0:
-        result = link_exe(out, objs, extra_libs, name="EE-SIM", entry=objs(SIM_MAIN, MODULE_FLAGS["exe"]))
+        result = link_exe(out, objs, extra_libs, rust_lib, name="EE-SIM", entry=SIM_ENTRY)
     sys.path.insert(0, str(ROOT / "tools" / "harness"))   # the record layouts the harness reads offsets from
     import layout_gen
     layout_gen.generate(out, overlays, extra)

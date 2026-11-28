@@ -483,6 +483,24 @@ const ENTRY_MESSAGE_ERROR: u32 = 0x10;
 const ENTRY_S_OK: i64 = 0;
 const ENTRY_S_FALSE: i64 = 1;
 
+/// `CoInitialize(NULL)` on Windows (S_OK elsewhere).
+fn com_initialize() -> i64 {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: this thread's COM start, as the original's
+    return i64::from(unsafe { windows_sys_059::Win32::System::Com::CoInitialize(std::ptr::null()) });
+    #[allow(unreachable_code)]
+    ENTRY_S_OK
+}
+
+/// `CoUninitialize()` on Windows.
+fn com_uninitialize() {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: after com_initialize, on the same thread
+    unsafe {
+        windows_sys_059::Win32::System::Com::CoUninitialize()
+    };
+}
+
 /// EEEmptyShutdown: the network's shutdown routine does nothing.
 extern "C" fn empty_shutdown(_shutdown: bool) {}
 
@@ -529,7 +547,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
     let mut splash = super::start_screen::StartScreen::new(instance as usize);
     let sim = ee_base::plat_core::sim::gPlatSimMode.get() != 0;
     // the simulation: any number of copies at once
-    if sim || h(O::RunInstanceMutex, 0, &[]) != 0 {
+    if sim || EECreateInstanceMutex() {
         // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by the
         // UI thread's TSThread::Receive (this thread: EEUserInterface::Run runs on it)
         PlatWindowSetAppName(c"Empire Earth Expansion".as_ptr(), 0x66);
@@ -538,7 +556,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
             return 1;
         }
         super::window_pump::install();
-        let com = h(O::RunComInit, 0, &[]);
+        let com = com_initialize();
         h(O::Verify, 0, &[(com == ENTRY_S_OK || com == ENTRY_S_FALSE) as i64, 3600]);
         ee_base::util::fp::ee_util_fp_set_precision(
             ee_base::lle_enums::UMFloatingPointPrecision::kFPPrecision53 as c_ulong,
@@ -588,11 +606,108 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
             h(O::DataPathDereference, 0, &[]);
             h(O::CivPathDereference, 0, &[]);
         }
-        h(O::RunComUninit, 0, &[]);
+        com_uninitialize();
         PlatWindowSystemStop();
     }
     drop(splash);
     0
+}
+
+/// WinMain (was Empire Earth.cpp's): the Windows entry point, EE-AOC.exe's (the C library's WinMainCRTStartup calls
+/// it) and EE-SIM.exe's run of the game ([`crate::sim_driver::ffi::ee_sim_exe_main`]); the previous instance and
+/// show command arguments are unused. TEST ONLY: the test profile's build (the `test_profile` feature,
+/// tools/build.py --test-profile) first loads the harness's presentation bridge when it is staged (the DLL builds'
+/// plug-in scan loaded every DLL of the folder); the default exe has no such load.
+///
+/// # Safety
+/// `command_line` is a terminated C string; `instance` the module's.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn WinMain(
+    instance: *mut std::ffi::c_void,
+    _previous: *mut std::ffi::c_void,
+    command_line: *const c_char,
+    _show: i32,
+) -> i32 {
+    #[cfg(feature = "test_profile")]
+    // SAFETY: a terminated name; a missing DLL is no error
+    unsafe {
+        windows_sys_059::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
+    }
+    // SAFETY: the caller's contract
+    unsafe { ee_gamecpp_entry_run(instance, command_line) }
+}
+
+/// The single-instance mutex's handle (was Empire Earth.cpp's sInstanceMutex).
+#[cfg(all(windows, not(test)))]
+static INSTANCE_MUTEX: std::sync::atomic::AtomicPtr<std::ffi::c_void> =
+    std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// The single-instance mutex's name. TEST ONLY: under the UI fixture (EE_TEST_UI), EE_TEST_INSTANCE=<name> names
+/// the mutex per instance, so that a two-instance test (tools/harness/lan_game.py) can run both games on one
+/// machine. (Out of line: the environment's reads keep their own GetLastError calls out of
+/// [`EECreateInstanceMutex`]'s body, where the harness finds its one.)
+#[inline(never)]
+pub fn instance_mutex_name(test_ui: bool, instance: Option<&[u8]>) -> CString {
+    let mut name = b"MadDocSoftwarePresentsEmpireEarthExpansion".to_vec();
+    if let Some(instance) = instance.filter(|i| test_ui && !i.is_empty()) {
+        name.push(b'-');
+        name.extend_from_slice(instance);
+    }
+    CString::new(name).unwrap_or_default()
+}
+
+#[cfg(all(windows, not(test)))]
+#[inline(never)]
+fn instance_mutex_name_of_environment() -> CString {
+    let instance = std::env::var_os("EE_TEST_INSTANCE");
+    let instance = instance.as_ref().and_then(|i| i.to_str()).map(str::as_bytes);
+    instance_mutex_name(std::env::var_os("EE_TEST_UI").is_some(), instance)
+}
+
+/// EECreateInstanceMutex (was Empire Earth.cpp's; called by the start-up, the original's 0x540d73): the
+/// single-instance mutex created; false when another copy of the game already holds it. Kept under its name and out
+/// of line: the legacy harness hooks it by map name (tools/harness/game_session.py MUTEX_SYMBOL).
+#[no_mangle]
+#[inline(never)]
+pub extern "C" fn EECreateInstanceMutex() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        let name = instance_mutex_name_of_environment();
+        use windows_sys_059::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
+        // SAFETY: a terminated name; GetLastError right after the call (one `call [__imp_GetLastError]`: the legacy
+        // harness finds that instruction, tools/harness/game_session.py mutex_bypass_rva)
+        let (handle, error) = unsafe {
+            let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
+            (handle, if handle.is_null() { 0 } else { GetLastError() })
+        };
+        INSTANCE_MUTEX.store(handle, std::sync::atomic::Ordering::Relaxed);
+        !handle.is_null() && error == 0
+    }
+    #[cfg(all(windows, test))]
+    {
+        panic!("no platform in the tests")
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: a terminated name (the POSIX platform's lock file; one name: a POSIX test runs one game per user)
+        unsafe {
+            ee_base::plat_core::message::PlatSystemSingleInstance(
+                c"MadDocSoftwarePresentsEmpireEarthExpansion".as_ptr(),
+            ) != 0
+        }
+    }
+}
+
+/// EEReleaseInstanceMutex (was Empire Earth.cpp's; a shutdown routine, registered by the start-up): the
+/// single-instance mutex closed and the preferences saved.
+pub(super) extern "C" fn release_instance_mutex(_shutdown: bool) {
+    #[cfg(all(windows, not(test)))]
+    // SAFETY: the mutex's handle (or null: CloseHandle fails)
+    unsafe {
+        windows_sys_059::Win32::Foundation::CloseHandle(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
 }
 
 #[cfg(test)]

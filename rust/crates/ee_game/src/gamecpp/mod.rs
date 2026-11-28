@@ -811,7 +811,6 @@ pub enum EeGameCpp {
     RastSetVSyncPref,
     RastSetWaterRipple,
     CpOnAttackPlayer,
-    RegisterShutdownMutex,
     IsInitialize,
     WindowHide,
     MessageShowError,
@@ -1924,9 +1923,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
-    RunInstanceMutex,
-    RunComInit,
-    RunComUninit,
     RunSqrtTable,
     RunSetInstance,
     RunFsInitialize,

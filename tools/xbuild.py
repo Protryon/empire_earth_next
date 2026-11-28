@@ -1766,7 +1766,10 @@ def cmd_game(a):
     else:
         libs += ["-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation",
                  "-framework", "CoreAudio", "-framework", "AudioToolbox", "-framework", "AudioUnit"]
-    run([t.clang(), *t.link_flags(), *san, "-o", exe, f"@{rsp}", *libs])
+    # the entry point is the Rust library's (ee_game gamecpp posix_main.rs ee_game_main): a `main` in the library would
+    # clash with the test programs' own, which link it too
+    entry = ["-Wl,-e,_ee_game_main"] if t.os == "macos" else ["-Wl,-u,ee_game_main", "-Wl,--defsym=main=ee_game_main"]
+    run([t.clang(), *t.link_flags(), *san, *entry, "-o", exe, f"@{rsp}", *libs])
     print(f"built {exe} ({exe.stat().st_size // 1024} KB) in {time.time() - t0:.0f} s")
     # ee-sim: the same exe under the name that starts the headless simulation (EE-SIM.exe's driver, EESim.cpp; the
     # POSIX main takes the name as "ee-aoc --sim"); a link, so it is never older than ee-aoc
