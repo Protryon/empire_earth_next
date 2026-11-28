@@ -61,9 +61,9 @@ pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 // - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
 //   the camera control and the `GE` math members stay C++ members of the class;
 // - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
-//   centre, the checksum and the file spec stay C++ members;
+//   centre last; the checksum and the file spec stay C++ members;
 // - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector and colours stay C++).
+// - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector stays C++).
 
 use crate::world::cxx as x;
 use ee_base::math::types as m;
@@ -202,6 +202,8 @@ pub struct EeGameStateFields {
     pub mUsingCarbon: bool,
     pub mB501: bool,
     pub mRevealMap: bool,
+    /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
+    pub mMapCenter: m::Ge3DPoint,
 }
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -261,7 +263,7 @@ pub struct EeClientFields {
     pub mWasBooted: bool,
 }
 
-/// `EEEnvironmentManager`'s plain members but its colours, in the class's order (ee/EEEnvironmentManager.h; the
+/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
 /// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -281,6 +283,9 @@ pub struct EeEnvironmentFields {
     /// 5000
     pub mInterval: c_long,
     pub mIsEnabled: bool,
+    /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
+    pub mC18: m::GeColor,
+    pub mC24: m::GeColor,
 }
 
 impl Default for EeGameStateFields {

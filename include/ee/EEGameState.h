@@ -54,7 +54,7 @@ public:
     void SetEnvironmentManager(EEEnvironmentManager* inManager) { ee_gamecpp_state_set_environment(this, inManager); }
 
     EEGameOptions mGameOptions;             // +0x008
-    GE3DPoint mMapCenter;                   // +0x414 (Create: the map's size * 0.5, z 0)
+    // +0x414 mMapCenter: the record's (EeGameStateFields)
     ESChecksum mChecksum;                   // +0x420
     FSFileSpec mFileSpec;                   // +0x438
     // +0x480 the players, +0x490 the loaded players past the slots, +0x4a0 the teams, +0x4b0 the restorables (four

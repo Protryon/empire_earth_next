@@ -300,9 +300,6 @@ pub enum EeGameCpp {
     ModelPart0,
     GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
-    CalRect,
-    CalTargetLoc,
-    CalShakeLoc,
     CalTile,
     KlFields,
     KlEffect1,
@@ -454,7 +451,6 @@ pub enum EeGameCpp {
     SoundObjectLoad,
     SoundObjectUnload,
     SoundSetMuted,
-    StMapCenter,
     StOptions,
     StPlayerIsLocalName,
     StReadLock,
@@ -2318,8 +2314,6 @@ pub enum EeGameCpp {
     DeStormResize,
     DeStormSet,
     DeColorLoad,
-    DeC24,
-    DeC18,
     DeColorSave,
     DeStormClear,
     // EECheatCodes.cpp (cheats.rs)

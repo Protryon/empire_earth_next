@@ -14,10 +14,14 @@
 #include "lle/GE3DLine.h"
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
+#include "lle/GEColor.h"
 
+static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
 static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
+static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
+static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 
 /// The host calls (`EeCalamityCall::op`). Each names what the C++ does and what it answers.
 enum class EeCalamityOp : int32_t {
@@ -2558,6 +2562,8 @@ struct EeGameStateFields {
   bool mUsingCarbon;
   bool mB501;
   bool mRevealMap;
+  /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
+  GE3DPoint mMapCenter;
 };
 
 /// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
@@ -2573,6 +2579,11 @@ struct EeCalamityLinks {
   class SESMInstanceNode *mSecondarySound;
   /// the effect manager's handle (`kNoEffectHandle` when reset)
   EEEffectHandle mEffectHandle;
+  /// saved first, no key (provisional name)
+  GERectangle mRectangle;
+  GE3DPoint mTargetLocation;
+  /// saved after the target location (provisional name)
+  GE3DPoint mShakeLocation;
 };
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -2628,7 +2639,7 @@ struct EeClientFields {
   bool mWasBooted;
 };
 
-/// `EEEnvironmentManager`'s plain members but its colours, in the class's order (ee/EEEnvironmentManager.h; the
+/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
 /// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
 struct EeEnvironmentFields {
   long mState;
@@ -2646,6 +2657,9 @@ struct EeEnvironmentFields {
   /// 5000
   long mInterval;
   bool mIsEnabled;
+  /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
+  GEColor mC18;
+  GEColor mC24;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

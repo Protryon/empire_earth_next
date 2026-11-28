@@ -823,7 +823,9 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         let center = Ge3DPoint::new(width as f32 * 0.5, height as f32 * 0.5, 0.0);
         super::camera_io::set_location(&center, true, true);
     } else {
-        super::camera_io::set_location(hp(O::StMapCenter, st, &[]) as *const Ge3DPoint, false, true);
+        // SAFETY: the state's record
+        let center = unsafe { (*super::records::state_fields(st)).mMapCenter };
+        super::camera_io::set_location(&center, false, true);
     }
     super::camera_io::set_changed();
     super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);

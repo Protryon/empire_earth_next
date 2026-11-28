@@ -131,7 +131,7 @@ fn class_of(c: P) -> P {
 
 fn target_location(c: P) -> Ge3DPoint {
     // SAFETY: the calamity's GE3DPoint member
-    unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) }
+    super::records::cal_links(c).mTargetLocation
 }
 
 fn tile_placeholder<'a>(c: P) -> &'a mut [c_ulong; 2] {
@@ -402,10 +402,10 @@ fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) ->
         ee_gamecpp_calamity_set_unit(c as *mut c_void, target_unit as *mut c_void, true);
         let (x, y) = (rts(target_unit).mTileX, rts(target_unit).mTileY);
         // SAFETY: the calamity's GE3DPoint member
-        unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) = Ge3DPoint::new(x as f32, y as f32, 0.0) };
+        super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(x as f32, y as f32, 0.0);
     } else if let Some(at) = at {
         // SAFETY: as above
-        unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) = at };
+        super::records::cal_links(c).mTargetLocation = at;
     }
     ee_gamecpp_calamity_class_reset(kl as *mut c_void, c as *mut c_void);
     c

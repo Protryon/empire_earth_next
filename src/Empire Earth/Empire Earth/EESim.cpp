@@ -286,9 +286,6 @@ extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const in
     case O::DmCxWpStart: return CX->mWaypoints[a[0]].mStartDistance;
     case O::DmCxAeX: return CX->mAreaEffects.mItems[a[0]]->mLocation.mX;
     case O::DmCxAeY: return CX->mAreaEffects.mItems[a[0]]->mLocation.mY;
-    case O::DmCalTargetX: return ((EECalamity*)p)->mTargetLocation.GetX();
-    case O::DmCalTargetY: return ((EECalamity*)p)->mTargetLocation.GetY();
-    case O::DmCalTargetZ: return ((EECalamity*)p)->mTargetLocation.GetZ();
     default: break;
     }
     return 0.0;

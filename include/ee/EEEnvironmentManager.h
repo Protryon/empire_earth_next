@@ -39,8 +39,7 @@ public:
     virtual FSPersistent* CreateDefault() const { return new EEEnvironmentManager; }
 
     std::vector<EEEMStorm*> mStorms;        // +0x08 (Load news EEEMStorm(0, this) per element)
-    GEColor mC18;                           // +0x18
-    GEColor mC24;                           // +0x24
+    // +0x18 mC18, +0x24 mC24 (the storm colours): the record's (EeEnvironmentFields)
     // Advances the storms and the wind, clears a finished state and schedules the next weather step by game speed
     void Step(unsigned long inTime) { ee_gamecpp_env_step(this, inTime); }
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)

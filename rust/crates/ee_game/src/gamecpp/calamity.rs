@@ -153,9 +153,6 @@ fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     unsafe { &*rec(O::KlFields, kl) }
 }
 
-fn point_at<'a>(op: O, p: P) -> &'a mut Ge3DPoint {
-    // SAFETY: a GE3DPoint member of a live object, as rts
-    unsafe { &mut *rec(op, p) }
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
@@ -184,7 +181,7 @@ fn caster(c: P) -> P {
 }
 
 fn target_location(c: P) -> Ge3DPoint {
-    *point_at(O::CalTargetLoc, c)
+    super::records::cal_links(c).mTargetLocation
 }
 
 fn unit_position(u: P) -> Ge3DPoint {
@@ -359,7 +356,7 @@ fn state_to(s: &EeCalamityState, c: P) {
     cal(c).mFloatPlaceHolder2 = s.float2;
     cal(c).mIntPlaceHolder1 = s.int1 as c_long;
     cal(c).mIntPlaceHolder2 = s.int2 as c_long;
-    *point_at(O::CalTargetLoc, c) = Ge3DPoint::new(s.target[0], s.target[1], s.target[2]);
+    super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(s.target[0], s.target[1], s.target[2]);
     cal(c).mEpicenterFactor = s.epicenter_factor;
     *effect_handle(c) = s.effect_handle;
     cal(c).mBoolPlaceHolder1 = s.bool1;
@@ -411,7 +408,7 @@ fn set_area(c: P, kl: P) {
     let r = klass(kl).mRadius;
     let rect = GeRectangle { bottom: at.y + r, left: at.x - r, right: at.x + r, top: at.y - r };
     // SAFETY: the calamity's GERectangle member
-    unsafe { *rec::<GeRectangle>(O::CalRect, c) = rect };
+    super::records::cal_links(c).mRectangle = rect;
 }
 
 /// EECCEarthquake::CreateCracks 0xb0502 (with SetAffectedArea 0xb06b5 and CreateCrack 0xb071c): the quake's area,
@@ -765,7 +762,7 @@ fn warp_depart(c: P) {
     cal(c).mFloatPlaceHolder1 = p.z - ground;
     let o: GeOrientation = location(cx).orientation();
     cal(c).mFloatPlaceHolder2 = o.yaw;
-    *point_at(O::CalTargetLoc, c) = p;
+    super::records::cal_links(c).mTargetLocation = p;
     off_map(cx, 3);
 }
 
@@ -1132,7 +1129,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         let area_effect = hp(O::AeCreate, 0, &[0x2e, pa(cx)]);
         h(O::CxAreaEffectsAdd, cx, &[pa(area_effect)]);
         h(O::RefDereference, area_effect, &[]);
-        *point_at(O::CalTargetLoc, c) = unit_position(cx);
+        super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = hp(O::KlSound, kl, &[]);
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
@@ -1369,7 +1366,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                 at.x += um_cos(angle) * amplitude;
                 at.y = at.y + um_cos(1.5707964 - angle) * amplitude;
                 super::camera_io::set_location(&at, true, true);
-                *point_at(O::CalShakeLoc, c) = at;
+                super::records::cal_links(c).mShakeLocation = at;
             }
         }
         C::CreateStorm => {

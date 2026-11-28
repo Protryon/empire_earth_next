@@ -150,8 +150,8 @@ fn player_count(_st: P) -> c_ulong {
 
 /// The state's `mMapCenter`.
 fn center<'a>(st: P) -> &'a mut Ge3DPoint {
-    // SAFETY: the state's GE3DPoint member, used before the next C++ call
-    unsafe { &mut *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) }
+    // SAFETY: the state's record, used before the next C++ call
+    unsafe { &mut (*super::records::state_fields(st)).mMapCenter }
 }
 
 /// `gResource->GetString(keeCouldntOpenFile, outError)` then `"%s\n\"%s\""` of it and the file.

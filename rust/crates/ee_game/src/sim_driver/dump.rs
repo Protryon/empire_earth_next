@@ -475,14 +475,15 @@ fn dump_calamities(o: &mut Out) {
         let b = |op| h(op, k, &[]);
         // SAFETY: the manager's live calamity (its record's address: EECalamity derives from it)
         let c = unsafe { *crate::gamecpp::records::cal_fields(k) };
+        let target = crate::gamecpp::records::cal_links(k as crate::gamecpp::P).mTargetLocation;
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
             ld(b(O::DmCalClass)),
             x8(b(O::DmCalOos)),
-            f(O::DmCalTargetX, k, &[]),
-            f(O::DmCalTargetY, k, &[]),
-            f(O::DmCalTargetZ, k, &[]),
+            hexf(target.x as f64),
+            hexf(target.y as f64),
+            hexf(target.z as f64),
             lu(b(O::DmCalTileX)),
             lu(b(O::DmCalTileY)),
             ld(c.mIntPlaceHolder1 as i64),

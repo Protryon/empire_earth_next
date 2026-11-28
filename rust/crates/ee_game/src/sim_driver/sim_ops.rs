@@ -127,9 +127,6 @@ pub enum EeSimDriverSim {
     DmCxWpStart,
     DmCxAeX,
     DmCxAeY,
-    DmCalTargetX,
-    DmCalTargetY,
-    DmCalTargetZ,
 }
 
 use EeSimDriverSim as O;

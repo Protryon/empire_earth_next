@@ -664,10 +664,10 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
         r = f.read_long(&mut ef(m).mInterval);
         r == 0
     } && {
-        r = h(O::DeColorLoad, hp(O::DeC24, m, &[]), &[pa(f.0)]);
+        r = h(O::DeColorLoad, unsafe { &raw mut (*super::records::env_fields(m)).mC24 } as P, &[pa(f.0)]);
         r == 0
     } && {
-        r = h(O::DeColorLoad, hp(O::DeC18, m, &[]), &[pa(f.0)]);
+        r = h(O::DeColorLoad, unsafe { &raw mut (*super::records::env_fields(m)).mC18 } as P, &[pa(f.0)]);
         r == 0
     } {
         r = f.read_ulong(&mut ef(m).mL50);
@@ -727,10 +727,10 @@ pub extern "C" fn ee_gamecpp_env_save(manager: *mut c_void, file: *mut c_void) -
         r = f.write_long(ef(m).mInterval);
         r == 0
     } && {
-        r = h(O::DeColorSave, hp(O::DeC24, m, &[]), &[pa(f.0)]);
+        r = h(O::DeColorSave, unsafe { &raw mut (*super::records::env_fields(m)).mC24 } as P, &[pa(f.0)]);
         r == 0
     } && {
-        r = h(O::DeColorSave, hp(O::DeC18, m, &[]), &[pa(f.0)]);
+        r = h(O::DeColorSave, unsafe { &raw mut (*super::records::env_fields(m)).mC18 } as P, &[pa(f.0)]);
         r == 0
     } {
         r = f.write_ulong(ef(m).mL50);

@@ -63,6 +63,11 @@ pub struct EeCalamityLinks {
     pub mSecondarySound: *mut crate::world::unit_fields::EeCxxSoundInstance,
     /// the effect manager's handle (`kNoEffectHandle` when reset)
     pub mEffectHandle: crate::world::unit_fields::EeUnitsEffectHandle,
+    /// saved first, no key (provisional name)
+    pub mRectangle: ee_base::math::types::GeRectangle,
+    pub mTargetLocation: ee_base::math::types::Ge3DPoint,
+    /// saved after the target location (provisional name)
+    pub mShakeLocation: ee_base::math::types::Ge3DPoint,
 }
 
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect

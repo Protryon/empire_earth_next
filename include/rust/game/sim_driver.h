@@ -525,9 +525,6 @@ enum class EeSimDriverSim : uint32_t {
   DmCxWpStart,
   DmCxAeX,
   DmCxAeY,
-  DmCalTargetX,
-  DmCalTargetY,
-  DmCalTargetZ,
 };
 
 /// The sweep's inputs from the C++: the physics' tick, the rules' and the world table's numbers, the host.

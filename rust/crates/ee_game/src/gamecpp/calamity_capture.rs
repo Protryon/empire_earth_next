@@ -17,7 +17,7 @@
 
 use std::ffi::{c_long, c_ulong, c_void};
 
-use ee_base::math::types::{Ge3DPoint, GeRectangle};
+use ee_base::math::types::Ge3DPoint;
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_save::EeContagionHelperFields;
@@ -328,9 +328,9 @@ fn loaded_state(r: &mut Record, k: P) {
     // SAFETY: the calamity's GERectangle and GE3DPoint members, its record
     let (rect, at, shake, f) = unsafe {
         (
-            *rec::<GeRectangle>(O::CalRect, k),
-            *rec::<Ge3DPoint>(O::CalTargetLoc, k),
-            *rec::<Ge3DPoint>(O::CalShakeLoc, k),
+            super::records::cal_links(k).mRectangle,
+            super::records::cal_links(k).mTargetLocation,
+            super::records::cal_links(k).mShakeLocation,
             *crate::gamecpp::records::cal_fields(k),
         )
     };
@@ -547,8 +547,8 @@ fn calamity_state(r: &mut Record, k: P) {
     let (f, at, shake, tile, handle) = unsafe {
         (
             *crate::gamecpp::records::cal_fields(k),
-            *rec::<Ge3DPoint>(O::CalTargetLoc, k),
-            *rec::<Ge3DPoint>(O::CalShakeLoc, k),
+            super::records::cal_links(k).mTargetLocation,
+            super::records::cal_links(k).mShakeLocation,
             *rec::<[c_ulong; 2]>(O::CalTile, k),
             super::records::cal_links(k).mEffectHandle.mValue,
         )
@@ -792,8 +792,7 @@ fn unit_state(r: &mut Record, u: P) {
 
 fn start_state(r: &mut Record, k: P) {
     calamity_state(r, k);
-    // SAFETY: the calamity's GERectangle member
-    let rect = unsafe { *rec::<GeRectangle>(O::CalRect, k) };
+    let rect = super::records::cal_links(k).mRectangle;
     for v in [rect.left, rect.top, rect.right, rect.bottom] {
         r.f32(v);
     }

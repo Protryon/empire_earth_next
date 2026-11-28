@@ -709,11 +709,8 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 0 => r = 3,
                 c => {
                     if tail(st).mMinorVersion > 0x42 {
-                        // SAFETY: the chunk's point and the state's centre
-                        unsafe {
-                            *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) =
-                                *(hp(O::PsCameraChunkValue, c, &[]) as *const Ge3DPoint)
-                        };
+                        // SAFETY: the chunk's point
+                        tail(st).mMapCenter = unsafe { *(hp(O::PsCameraChunkValue, c, &[]) as *const Ge3DPoint) };
                     } else {
                         ee_gamecpp_st_default_map_center(st as *mut c_void);
                     }
@@ -788,8 +785,7 @@ pub extern "C" fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     } as f32
         * 0.5;
     center += 0.5;
-    // SAFETY: the state's centre
-    unsafe { *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) = Ge3DPoint::new(center, center, 0.0) };
+    tail(st).mMapCenter = Ge3DPoint::new(center, center, 0.0);
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count

@@ -242,8 +242,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeStormDelete: delete (EEEMStorm*)p;
         break;
-    case O::DeC18: return P64(&B_EM->mC18);
-    case O::DeC24: return P64(&B_EM->mC24);
     case O::DeColorLoad: return ((GEColor*)p)->Load(*(FSFile*)a[0]);
     case O::DeColorSave: return ((GEColor*)p)->Save(*(FSFile*)a[0]);
     case O::DwWonderTime: return ((EEPlayer*)p)->GetWonderTime((long)a[0]);

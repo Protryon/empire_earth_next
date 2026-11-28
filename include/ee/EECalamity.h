@@ -46,9 +46,7 @@ public:
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
     float GetTimeAlive() const { return this->mTimeAlive; }  // inline (compared as an FP value, not a memory operand)
 
-    GERectangle mRectangle;                 // +0x04 (saved first, no key; provisional name)
-    GE3DPoint mTargetLocation;              // +0x14
-    GE3DPoint mShakeLocation;               // +0x20 (saved after the target location; provisional name)
+    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks)
     std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
     U2DPoint<unsigned long> mTilePlaceHolder1;  // +0x3c (Load reads a long into a temporary, Save writes a (long) copy)
 };
