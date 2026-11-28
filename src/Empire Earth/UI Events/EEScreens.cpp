@@ -957,8 +957,6 @@ extern "C" void ee_screenscpp_sc_pgs_set_r(uint32_t inIndex, float inValue) { EE
 extern "C" void ee_screenscpp_sc_pgs_apply_r(uintptr_t inForm, uint32_t inControl)
 { F(inForm)->GetControl(inControl)->SetRectangle(GERectangle(EEScratch<float[4]>(kScratchPgsRectangle)[0], EEScratch<float[4]>(kScratchPgsRectangle)[1], EEScratch<float[4]>(kScratchPgsRectangle)[2], EEScratch<float[4]>(kScratchPgsRectangle)[3])); }
 extern "C" void ee_screenscpp_sc_pgs_new_manager(uintptr_t inForm) { F(inForm)->SetFormManager(new EEPGSFormManager); }
-extern "C" bool ee_screenscpp_sc_pgs_is_bitmap(uintptr_t inForm, uint32_t inControl)
-{ return dynamic_cast<UIBitmap*>(F(inForm)->GetControl(inControl)) != NULL; }
 extern "C" void ee_screenscpp_sc_pgs_protocol() { NEProtocol::GetProtocol(0, EEScratch<NEProtocol*>(kScratchPgsProtocol)); }
 extern "C" int32_t ee_screenscpp_sc_preferences_save() { return (int32_t)gGamePreferences.Save(); }
 extern "C" void ee_screenscpp_sc_pdcs_fill(uintptr_t inForm, uint32_t inControl)
@@ -983,10 +981,6 @@ extern "C" void ee_screenscpp_sc_dsu_sound9() { EEScratch<EESoundObject*>(kScrat
 extern "C" void ee_screenscpp_sc_dsu_sound10() { EEScratch<EESoundObject*>(kScratchDebugSound) = DSUC()->mModel->mSounds2[13]; }
 extern "C" bool ee_screenscpp_sc_dsu_has_sound() { return EEScratch<EESoundObject*>(kScratchDebugSound) != NULL; }
 extern "C" void ee_screenscpp_sc_dsu_volume(float inVolume) { EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(inVolume); }
-extern "C" bool ee_screenscpp_sc_ce_is_list(uintptr_t inForm, uint32_t inControl)
-{ return dynamic_cast<UIListBox<UWideString>*>(F(inForm)->GetControl(inControl)) != NULL; }
-extern "C" bool ee_screenscpp_sc_ce_is_combo(uintptr_t inForm, uint32_t inControl)
-{ return dynamic_cast<UIFileComboBox*>(F(inForm)->GetControl(inControl)) != NULL; }
 extern "C" void ee_screenscpp_sc_won_net_clear() { gWonNet = NULL; }
 extern "C" void ee_screenscpp_sc_won_net_delete(uintptr_t inWon) { delete reinterpret_cast<EEWonNet*>(inWon); }
 extern "C" void ee_screenscpp_sc_send_player_information(uint32_t inA, uint32_t inB, int32_t inValue)

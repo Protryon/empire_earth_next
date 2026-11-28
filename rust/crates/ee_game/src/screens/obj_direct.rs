@@ -1440,3 +1440,26 @@ pub(crate) fn bitmap_stretch_to_control(b: usize, form: usize, control: u32, wid
     let d = GeRectangle { bottom: height, left: 0.0, right: width, top: 0.0 };
     bitmap_stretch(b, &s, &s, &d, screen as c_ulong);
 }
+
+// ---- the kind tests (the shims' `dynamic_cast`s, LLE/UI round 5): the control's Rust record answers
+
+/// `dynamic_cast<UIBitmap*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool {
+    direct::is_bitmap(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIListBox<UWideString>*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_ce_is_list(form: usize, control: u32) -> bool {
+    direct::is_string_list(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIFileComboBox*>(F(form)->GetControl(control)) != NULL`.
+pub(crate) fn sc_ce_is_combo(form: usize, control: u32) -> bool {
+    direct::is_file_combo(direct::control(ui(form), control as c_ulong))
+}
+/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
+pub(crate) fn sh_is_radio(control: usize) -> bool {
+    direct::is_radio(ui(control))
+}
+/// `dynamic_cast<UIRadioButton*>(control)->GetIsChecked()`.
+pub(crate) fn sh_radio_checked(control: usize) -> bool {
+    direct::button_call(ui(control), B::RadioIsChecked, 0, 0).unwrap_or(0) != 0
+}

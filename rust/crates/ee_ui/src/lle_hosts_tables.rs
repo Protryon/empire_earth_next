@@ -46,7 +46,7 @@ tables! {
         LabelCreate => r ee_uicpp_button_label_create,
         RadioCheck => v ee_uicpp_button_radio_check,
         RadioUnCheckAt => v ee_uicpp_button_radio_un_check_at,
-        RadioOf => r ee_uicpp_button_radio_of,
+        RadioOf => x button_radio_of,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,

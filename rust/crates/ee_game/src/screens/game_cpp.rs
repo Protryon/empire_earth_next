@@ -1786,7 +1786,7 @@ shims! {
     fn sc_pgs_set_r(index: u32, value: f32) = ee_screenscpp_sc_pgs_set_r;
     fn sc_pgs_apply_r(form: usize, control: u32) = ee_screenscpp_sc_pgs_apply_r;
     fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
-    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = ee_screenscpp_sc_pgs_is_bitmap;
+    fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
     fn sc_preferences_save() -> i32 = ee_screenscpp_sc_preferences_save;
     fn sc_pdcs_fill(form: usize, control: u32) = ee_screenscpp_sc_pdcs_fill;
@@ -1815,8 +1815,8 @@ shims! {
     fn sc_dsu_volume(volume: f32) = ee_screenscpp_sc_dsu_volume;
     fn sc_ce_is_edit(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_edit;
     fn sc_ce_is_label(form: usize, control: u32) -> bool = scr_direct::sc_ce_is_label;
-    fn sc_ce_is_list(form: usize, control: u32) -> bool = ee_screenscpp_sc_ce_is_list;
-    fn sc_ce_is_combo(form: usize, control: u32) -> bool = ee_screenscpp_sc_ce_is_combo;
+    fn sc_ce_is_list(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_list;
+    fn sc_ce_is_combo(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_combo;
     fn sc_won_net_clear() = ee_screenscpp_sc_won_net_clear;
     fn sc_won_net_delete(won: usize) = ee_screenscpp_sc_won_net_delete;
     fn sc_send_player_information(a: u32, b: u32, value: i32) = ee_screenscpp_sc_send_player_information;
@@ -2069,8 +2069,8 @@ shims! {
     fn sh_select_tab(control: usize, tab: u8, page: i32) = ee_screenscpp_sh_select_tab;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
-    fn sh_is_radio(control: usize) -> bool = ee_screenscpp_sh_is_radio;
-    fn sh_radio_checked(control: usize) -> bool = ee_screenscpp_sh_radio_checked;
+    fn sh_is_radio(control: usize) -> bool = obj_direct::sh_is_radio;
+    fn sh_radio_checked(control: usize) -> bool = obj_direct::sh_radio_checked;
     fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
     fn sh_tech_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = ee_screenscpp_sh_tech_class_name_id;

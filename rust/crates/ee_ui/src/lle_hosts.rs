@@ -492,6 +492,17 @@ unsafe fn button_bitmap_stretch(o: *mut c_void, a: isize, b: isize, c: isize, d:
     0
 }
 
+/// `RadioOf`: the Rust button of the form's control `a` when it is a radio button, else 0 (the C++'s
+/// `GetType() == kControlTypeRadioButton` test: only `UIRadioButton` answers it, and only its record is a radio's).
+///
+/// # Safety
+/// The host contract: `o` a live button.
+#[cfg(not(any(test, feature = "no_cpp")))]
+unsafe fn button_radio_of(o: *mut c_void, a: isize, _: isize, _: isize, _: isize, _: *mut f32) -> isize {
+    let form = crate::direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+    crate::direct::radio(crate::direct::control(form, a as core::ffi::c_ulong)) as isize
+}
+
 /// UIButton's host (and its subclasses'): the base, media and part ops, then the button's.
 ///
 /// # Safety

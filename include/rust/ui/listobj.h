@@ -124,6 +124,8 @@ struct EeUiLineOps {
   const char *(*text)(const void*);
   /// `new UWideString(bytes)` (NULL for another line type).
   void *(*from_text)(const char*);
+  /// The line type is `UWideString` (a `UIListBox<UWideString>`: direct.rs `is_string_list`).
+  bool wide;
 };
 
 /// An `InsertLine` predicate: `(*sort)(*a, *b)`.

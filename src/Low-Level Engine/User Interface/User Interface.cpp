@@ -176,11 +176,6 @@ EE_UI_VOID(button_sound_play) { s->GetSoundManager()->Play((unsigned long)a, 1.0
 EE_UI_CASE(button_label_create) { return (intptr_t) new UITextLabel(*reinterpret_cast<const UWideString*>(a), reinterpret_cast<GEFont*>(b), s->GetId(), UIObjHost::Rect(f), s->GetForm(), 0, s->GetIndex(), 0); }
 EE_UI_VOID(button_radio_check) { static_cast<UIRadioButton*>(s)->Check(); }
 EE_UI_VOID(button_radio_un_check_at) { static_cast<UIRadioButton*>(s->GetForm()->GetControl((unsigned long)a))->UnCheck(); }
-EE_UI_CASE(button_radio_of)
-{
-    UIControl* theControl = s->GetForm()->GetControl((unsigned long)a);
-    return theControl && theControl->GetType() == kControlTypeRadioButton ? (intptr_t) static_cast<UIButton*>(theControl)->mRust : 0;
-}
 EE_UI_VOID(button_bitmap_stretch) { reinterpret_cast<GEBitmap*>(a)->ComputeStretchedCoordsAndScale(UIObjHost::Rect(f), UIObjHost::Rect(f), UIObjHost::Rect(f + 4), s->GetScreenIndex()); }
 EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*reinterpret_cast<const UWideString*>(b)); }
 #undef s

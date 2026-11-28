@@ -2564,10 +2564,6 @@ extern "C" void ee_screenscpp_sh_post_select_tab(uint8_t inTab, int32_t inPage)
 { gUserInterface->PostSelectEditorTab((unsigned char)inTab, (long)inPage); }
 extern "C" void ee_screenscpp_sh_select_tab(uintptr_t inControl, uint8_t inTab, int32_t inPage)
 { static_cast<EEUIFScenarioEditor*>(C(inControl)->GetForm())->SelectTab((unsigned char)inTab, (long)inPage); }
-extern "C" bool ee_screenscpp_sh_is_radio(uintptr_t inControl)
-{ return dynamic_cast<UIRadioButton*>(C(inControl)) != NULL; }
-extern "C" bool ee_screenscpp_sh_radio_checked(uintptr_t inControl)
-{ return dynamic_cast<UIRadioButton*>(C(inControl))->GetIsChecked(); }
 extern "C" int64_t ee_screenscpp_sh_tech_name_id(int64_t inTechnology)
 { return (int64_t)gTechTree.Get((long)inTechnology)->mData->mNameID; }
 extern "C" int64_t ee_screenscpp_sh_tech_class_name_id(int64_t inTechnology)

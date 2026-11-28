@@ -456,6 +456,54 @@ pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R>
     Some(f(unsafe { &*o }))
 }
 
+// ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
+// control's Rust record, without a lookup check line (a test asks it of controls of every kind)
+
+/// The Rust object of `kind` the C++ object `cpp` has, or NULL (no check line).
+fn peek(kind: Kind, cpp: *const c_void) -> *mut c_void {
+    if cpp.is_null() {
+        return core::ptr::null_mut();
+    }
+    registry().by_cpp.get(&(cpp as usize, kind)).map_or(core::ptr::null_mut(), |&o| o as *mut c_void)
+}
+
+/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else NULL.
+pub fn radio(control: Cpp) -> *const EeUiButton {
+    let o = peek(Kind::Button, control) as *const EeUiButton;
+    // SAFETY: a live button
+    if !o.is_null() && matches!(*unsafe { &*o }.sub.borrow(), crate::buttonobj::Sub::Radio(_)) {
+        o
+    } else {
+        core::ptr::null()
+    }
+}
+
+/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
+pub fn is_radio(control: Cpp) -> bool {
+    !radio(control).is_null()
+}
+
+/// `dynamic_cast<UIBitmap*>(control) != NULL`: the control type only `UIBitmap`'s constructor gives.
+pub fn is_bitmap(control: Cpp) -> bool {
+    let r = peek(Kind::Control, control) as *const EeUiControlFields;
+    // SAFETY: a live control record
+    !r.is_null() && unsafe { (*r).mControlType } == crate::ids::UIControlType::kControlTypeBitmap as c_ulong
+}
+
+/// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
+pub fn is_string_list(control: Cpp) -> bool {
+    let o = peek(Kind::List, control) as *const EeUiList;
+    // SAFETY: a live list box
+    !o.is_null() && unsafe { (*o).is_wide() }
+}
+
+/// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.
+pub fn is_file_combo(control: Cpp) -> bool {
+    let o = peek(Kind::FileList, control) as *const crate::filelistobj::EeUiFileList;
+    // SAFETY: a live file list
+    !o.is_null() && unsafe { (*o).is_combo() }
+}
+
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).
 pub fn label_number_text(value: i32) -> Vec<u8> {
     let mut t = value.to_string().into_bytes();

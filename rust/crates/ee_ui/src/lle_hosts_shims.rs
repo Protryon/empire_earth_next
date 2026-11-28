@@ -44,7 +44,6 @@ shims! {
     v ee_uicpp_button_mouse_move;
     v ee_uicpp_button_mouse_over;
     v ee_uicpp_button_radio_check;
-    r ee_uicpp_button_radio_of;
     v ee_uicpp_button_radio_un_check_at;
     r ee_uicpp_button_sound_load;
     v ee_uicpp_button_sound_play;
