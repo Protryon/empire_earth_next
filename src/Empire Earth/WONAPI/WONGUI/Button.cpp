@@ -20,6 +20,7 @@
 #include "rust/won_gui/guihost.h"
 #include "ee/wonapi/WONLobbyImageButton.h"
 #include "rust/won_gui/leafpaint.h"
+#include "rust/won_gui/itemobj.h"
 #include "rust/won_gui/guidraw.h"
 #include "rust/won_gui/msbtnobj.h"
 #include "ee/wonapi/WONGUIDraw.h"
@@ -400,6 +401,7 @@ static_assert(offsetof(ListArea, mTextColor) == EE_WON_LIST_AREA_AT, "records.rs
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
 [[maybe_unused]] static const bool sTextItemAt = (ee_won_leaf_members_register(&kTextItemAt), true);
+extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b);
 extern "C" intptr_t ee_won_guicpp_textitem_call(void* inMe, EeWonLeafOp op, intptr_t a, intptr_t b)
 {
     TextListItem* t = (TextListItem*)inMe;
@@ -409,20 +411,8 @@ extern "C" intptr_t ee_won_guicpp_textitem_call(void* inMe, EeWonLeafOp op, intp
     default: return 0;
     }
 }
-namespace WONAPI {
-// Sizes the item from its text and optional image, taking the list's font and text colour when unset
-void TextListItem::CalcDimensions(ListArea* inList) { ee_won_leaf_call(this, ee_won_guicpp_textitem_call, EeWonLeafCall::TextItemMeasure, (intptr_t)inList, 0); }
-// Orders two text items by their text, ignoring case
-int TextListItem::Compare(const ListItem* inOther,ListArea* inList) const
-{
-    return this->mText.CompareNoCase(static_cast<const TextListItem*>(inOther)->mText);
-}
-// Paints the item's image and vertically centred text, with the selection background behind a selected item
-void TextListItem::Paint(Graphics& inGraphics,ListArea* inList)
-{
-    ee_won_leaf_call(this, ee_won_guicpp_textitem_call, EeWonLeafCall::TextItemPaint, (intptr_t)&inGraphics, (intptr_t)inList);
-}
-}
+// (TextListItem's, MenuItem's and ComponentListItem's measures, paints, compares and forwards are itemobj.rs's by
+// the item's kind: R6 WON GUI round 43)
 
 // ---- MenuBehavior.cpp until R6 WON GUI round 37
 // Menu item measure and drawing (file name inferred; the popup menu's input is the Rust PopupMenu, menuobj.rs)
@@ -431,20 +421,12 @@ void TextListItem::Paint(Graphics& inGraphics,ListArea* inList)
 // selection rules are its guimenu module (guimenu.rs); this unit keeps the menus and submenus; the item's paint is guidraw's menu_item.
 
 namespace WONAPI {
-// (the menu item's own reads are leafpaint.rs text_item_op's in the game: R6 WON GUI round 40)
-// Measures the menu item as text plus room for the icon and submenu arrow (32 wider, 4 taller)
-void MenuItem::CalcDimensions(ListArea* area) { ee_won_leaf_call(static_cast<TextListItem*>(this), ee_won_guicpp_textitem_call, EeWonLeafCall::MenuItemMeasure, (intptr_t)area, 0); }
-// Draws the menu item: icon, selection highlight with an icon box, text (embossed grey when disabled)
-// and a submenu arrow; the box's bottom edge runs to x = height-1, not to the box width
-void MenuItem::Paint(Graphics& g,ListArea* area)
-{
-    ee_won_leaf_call(static_cast<TextListItem*>(this), ee_won_guicpp_textitem_call, EeWonLeafCall::MenuItemPaint, (intptr_t)&g, (intptr_t)area);
-}
+
 // ---- the menu item's constructor and the popup menu's AddItem overloads (MenuItemLifetime.cpp and MenuAddItem.cpp
 // until R6 WON GUI round 36)
 // Creates an enabled menu item with the given text and listener and menu id 0
 MenuItem::MenuItem(const GUIString& text,ComponentListener* listener)
-    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) {}
+    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) { this->mKind=EeWonListItemKind::Menu; }
 // Adds a text item with a menu id and no listener (this overload is 0x006fd440; the listener overload
 // below is 0x006fd460)
 MenuItem* PopupMenu::AddItem(const GUIString& text,int id)
@@ -482,33 +464,9 @@ extern "C" intptr_t ee_won_guicpp_compitem_call(void* inMe, EeWonLeafOp op, intp
     default: return 0;
     }
 }
+// the item hosts itemobj.rs's paths for the game's items send their draws and component virtuals to
+[[maybe_unused]] static const bool sItemHosts = (ee_won_item_hosts_register(ee_won_guicpp_textitem_call, ee_won_guicpp_compitem_call), true);
 namespace WONAPI {
-// Takes the item's size from its component, when it has one
-void ComponentListItem::CalcDimensions(ListArea*) { ee_won_leaf_call(static_cast<ListItem*>(this), ee_won_guicpp_compitem_call, EeWonLeafCall::ComponentItemMeasure, 0, 0); }
-// Parents the component to the list viewport and notifies it when attached
-void ComponentListItem::SetViewport(ListArea*,Container* viewport)
-{
-    ee_won_leaf_call(static_cast<ListItem*>(this), ee_won_guicpp_compitem_call, EeWonLeafCall::ComponentItemViewport, 0, (intptr_t)viewport);
-}
-// Moves the item and its component
-void ComponentListItem::SetPos(int x,int y) { ee_won_leaf_call(static_cast<ListItem*>(this), ee_won_guicpp_compitem_call, EeWonLeafCall::ComponentItemSetPos, x, y); }
-// Draws the item's component, first stretching it to the list's paint width when the item is sizable (leafpaint.rs,
-// R6 WON GUI round 36)
-void ComponentListItem::Paint(Graphics& g,ListArea* area) { ee_won_leaf_call(static_cast<ListItem*>(this), ee_won_guicpp_compitem_call, EeWonLeafCall::ComponentItemPaint, (intptr_t)&g, (intptr_t)area); }
-// Tests the point against the component
-bool ComponentListItem::Contains(int x,int y) { return this->mComponent->Contains(x,y); }
-// Forwards mouse enter to the component
-void ComponentListItem::MouseEnter(ListArea*,int x,int y) { this->mComponent->MouseEnter(x,y); }
-// Forwards mouse exit to the component
-void ComponentListItem::MouseExit(ListArea*) { this->mComponent->MouseExit(); }
-// Forwards a mouse move to the component
-void ComponentListItem::MouseMove(ListArea*,int x,int y) { this->mComponent->MouseMove(x,y); }
-// Forwards a mouse drag to the component
-void ComponentListItem::MouseDrag(ListArea*,int x,int y) { this->mComponent->MouseDrag(x,y); }
-// Forwards a mouse press to the component
-void ComponentListItem::MouseDown(ListArea*,int x,int y,int button) { this->mComponent->MouseDown(x,y,button); }
-// Forwards a mouse release to the component
-void ComponentListItem::MouseUp(ListArea*,int x,int y,int button) { this->mComponent->MouseUp(x,y,button); }
 // Destroys the list item, releasing its component (emitted at 0x006fdaa0)
 ComponentListItem::~ComponentListItem() {}
 }
@@ -523,25 +481,6 @@ int ListArea::NumberSortFunc(ListArea*,const ListItem* left,const ListItem* righ
 {
     return ((TextListItem*)left)->mText.ToInt(0)-((TextListItem*)right)->mText.ToInt(0);
 }
-// ---- the default (empty) bodies of ListItem's virtuals (ListItemDefaults.cpp until R6 WON GUI round 36)
-// ListItem's ctor, Virtual04 and Virtual10 live in ListArea.cpp (same object: the ctor must be seen before
-// ListArea's `new ListItem`).
-// Leaves the item's size unchanged
-void ListItem::CalcDimensions(ListArea*) {}
-// Ignores the viewport (the linker folds this body into the identical one at 0x004ac9c8)
-void ListItem::SetViewport(ListArea*,Container*) {}
-// Ignores the mouse entering (the linker folds this body into the identical one at 0x006907a3)
-void ListItem::MouseEnter(ListArea*,int,int) {}
-// Ignores the mouse leaving (the linker folds this body into the identical one at 0x00556dd8)
-void ListItem::MouseExit(ListArea*) {}
-// Ignores mouse movement (the linker folds this body into the identical one at 0x006907a3)
-void ListItem::MouseMove(ListArea*,int,int) {}
-// Ignores a mouse drag (the linker folds this body into the identical one at 0x006907a3)
-void ListItem::MouseDrag(ListArea*,int,int) {}
-// Ignores a mouse button press (the linker folds this body into the identical one at 0x004df42d)
-void ListItem::MouseDown(ListArea*,int,int,int) {}
-// Ignores a mouse button release (the linker folds this body into the identical one at 0x004df42d)
-void ListItem::MouseUp(ListArea*,int,int,int) {}
 }
 
 // ---- Background.cpp until R6 WON GUI round 37

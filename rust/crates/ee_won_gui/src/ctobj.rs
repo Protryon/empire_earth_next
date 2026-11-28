@@ -350,6 +350,16 @@ impl EeWonContainer {
     fn me(&self) -> isize {
         self.comp as isize
     }
+    /// A virtual of the component `c` through this container's host (`CtChild`; the mouse buttons'
+    /// `CtChildMouseDown` / `CtChildMouseUp`): what another object (a component list item, itemobj.rs) forwards to
+    /// its component.
+    pub(crate) fn child_virt(&self, c: isize, v: V, a: isize, b: isize) -> isize {
+        self.child(c, v, a, b)
+    }
+    pub(crate) fn child_button(&self, c: isize, down: bool, x: isize, y: isize, button: isize) {
+        let op = if down { Op::CtChildMouseDown } else { Op::CtChildMouseUp };
+        self.op(op, c, x, y, button);
+    }
     // ---- the calls out
     fn base(&self, v: V, a: isize, b: isize) -> isize {
         self.op(Op::CtBase, v as isize, a, b, 0)

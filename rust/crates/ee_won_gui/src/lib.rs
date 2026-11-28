@@ -57,6 +57,7 @@ pub mod imgdec;
 pub mod imgfilter;
 pub mod imgobj;
 pub mod inputobj;
+pub mod itemobj;
 pub mod labelobj;
 pub mod layoutobj;
 pub mod leafpaint;

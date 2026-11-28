@@ -176,6 +176,7 @@
 #include "rust/won_gui/imgfilter.h"
 #include "rust/won_gui/imgobj.h"
 #include "rust/won_gui/inputobj.h"
+#include "rust/won_gui/itemobj.h"
 #include "rust/won_gui/labelobj.h"
 #include "rust/won_gui/layoutobj.h"
 #include "rust/won_gui/leafpaint.h"

@@ -11,6 +11,14 @@
 /// count).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
 
+/// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
+/// Compare passes.
+constexpr static const size_t EE_WON_LIST_ITEM_SIZE = 32;
+
+/// The offset of NetworkAdapterListItem's record ([`EeWonAdapterItemRec`]) in the lobby's `NetworkAdapterListItem`
+/// (after MultiListItem's: ListItem's 32 bytes and its Rust row).
+constexpr static const size_t EE_WON_ADAPTER_ITEM_AT = 40;
+
 /// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
 constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
 
@@ -33,10 +41,35 @@ constexpr static const size_t EE_WON_LIST_AREA_AT = 120;
 /// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
 constexpr static const size_t EE_WON_TEXT_AREA_AT = 120;
 
-/// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`).
+/// Which of the game's closed ListItem hierarchy an item is (`ListItem::mKind`, set by each class's constructor): the
+/// game's list hosts answer an item's virtuals by it (itemobj.rs, R6 WON GUI round 43).
+enum class EeWonListItemKind : uint8_t {
+  /// `ListItem` itself (the default bodies)
+  Base = 0,
+  /// `TextListItem`
+  Text,
+  /// `RustRow` (a `ListItem` over a Rust row, rowobj.rs)
+  RustRow,
+  /// `RustTextRow` (a `TextListItem` over a Rust row)
+  RustTextRow,
+  /// `MenuItem` (a `TextListItem`)
+  Menu,
+  /// `ComponentListItem`
+  Component,
+  /// `TreeItem` (treeobj.rs's row)
+  Tree,
+  /// `MultiListItem` (multiobj.rs's row)
+  MultiRow,
+  /// the lobby's `NetworkAdapterListItem` (a `MultiListItem` with the adapter's host, [`EeWonAdapterItemRec`])
+  NetAdapter,
+};
+
+/// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`). `mKind` sits in the padding after
+/// the two flags, so the record's size and its other offsets are the old ones.
 struct EeWonListItemRec {
   bool mSelected;
   bool mSelectable;
+  EeWonListItemKind mKind;
   int32_t mTop;
   int32_t mWidth;
   int32_t mHeight;
@@ -76,6 +109,12 @@ struct EeWonMenuItemRec {
 /// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
 struct EeWonCompListItemRec {
   bool mIsSizable;
+};
+
+/// NetworkAdapterListItem's member (`class NetworkAdapterListItem : public MultiListItem, public
+/// EeWonAdapterItemRec`): the adapter's host address (a `long`, 32 bits on Windows; 0 the default adapter).
+struct EeWonAdapterItemRec {
+  int32_t mHost;
 };
 
 /// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
