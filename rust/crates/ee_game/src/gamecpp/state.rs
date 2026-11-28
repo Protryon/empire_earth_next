@@ -346,7 +346,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
             }
         }
     } else if opts(opt).mLoadType == 4 {
-        if h(O::OptGetCampaignMapName, opt, &[pa(l.map_name.0)]) == 0 {
+        if !super::options::ee_gamecpp_options_campaign_map_name(opt as *mut c_void, l.map_name.0 as *mut c_void) {
             h(O::StrAssignEmpty, l.map_name.0, &[]);
         }
         opts(mine).mCampaignChecksum = opts(opt).mCampaignChecksum;
@@ -422,8 +422,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
             let seed = super::records::user_interface().mRandomSeed as i64;
-            let choice =
-                h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
+            // (the C++'s `unsigned long` arguments and result)
+            let [engine, seed, slot, id] =
+                [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
+            let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
             h(O::CpEngineSet, computer, &[choice]);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;
@@ -505,7 +507,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
         if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { h(O::EoSpeedDefault, 0, &[]) as c_ulong };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (c_long, c_long) = (0, 0);
-    h(O::OptGetMapDimensions, opt, &[ptr(&mut width), ptr(&mut height)]);
+    // SAFETY: the live options; our outputs
+    unsafe { super::options::ee_gamecpp_options_map_dimensions(opt as *mut c_void, &mut width, &mut height) };
     h(O::StNewMap, st, &[width as i64, height as i64, player_count(st) as i64]);
     let middle = 0.5f32 + ((width + height) as c_ulong) as f32 * 0.5f32;
     *center(st) = Ge3DPoint::new(middle, middle, 0.0);
@@ -556,9 +559,16 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
         // random
-        let random = Owned::new(O::RandomNew, O::RandomDelete);
-        h(O::RandomSetSeed, random.0, &[super::records::user_interface().mRandomSeed as i64]);
-        opts(mine).mEpochStart = h(O::RandomGenerate, random.0, &[0, opts(opt).mEpochEnd as i64]) as c_long;
+        // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
+        let mut random = ee_base::random::EeURandom {
+            seed: super::records::user_interface().mRandomSeed as i64 as u32,
+            multiplier: 0x343fd,
+            modulus: 0x8000_0000,
+            increment: 0x269ec3,
+        };
+        // SAFETY: our own generator
+        opts(mine).mEpochStart =
+            unsafe { ee_base::random::ee_urandom_generate_int(&mut random, 0, opts(opt).mEpochEnd as c_long) };
     }
     if opts(opt).mRevealMap {
         tail(st).mRevealMap = true;

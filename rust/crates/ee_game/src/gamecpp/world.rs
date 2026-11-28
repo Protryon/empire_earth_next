@@ -287,7 +287,7 @@ fn kill_units(pl: P) {
         let next = next_unit(u);
         let cx = complex(u);
         if cx != 0 {
-            h(O::CxClearCollisionState, cx, &[]);
+            ee_sim::units::u12a_small::clear_collision_state(super::records::cx(cx));
         }
         h(O::UnKill, u, &[0, 0, 0]);
         rts_kill_unit(pl, u);
@@ -460,7 +460,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     if h(O::WonNetPresent, 0, &[]) != 0 {
         h(O::WonNetClearGameList, 0, &[]);
     }
-    h(O::CivBuilderFree, 0, &[]);
+    crate::screens::civ_whole::free_editable();
     wf(w).mClearing = false;
 }
 
@@ -643,8 +643,9 @@ pub extern "C" fn ee_gamecpp_world_dump_media(w: *mut c_void, file: *mut c_void,
 pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: c_ulong) {
     let w = w as P;
     // TEST ONLY: the headless simulation keeps the idle local human in (platform/PlatSim.h; --no-human-defeat)
-    if h(O::SimNoHumanDefeat, 0, &[]) != 0 && !won && id as c_long == current(w) {
-        h(O::SimNoHumanDefeatHit, 0, &[]);
+    use ee_base::plat_core::sim::{gPlatSimNoHumanDefeat, gPlatSimNoHumanDefeatHits};
+    if gPlatSimNoHumanDefeat.get() != 0 && !won && id as c_long == current(w) {
+        gPlatSimNoHumanDefeatHits.set(gPlatSimNoHumanDefeatHits.get().wrapping_add(1));
         return;
     }
     let pl = player(w, id);
@@ -796,7 +797,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     for i in 0..num_players(w) {
         h(O::PlCivApplyDeferred, player(w, i), &[pa(st)]);
     }
-    h(O::AiCollectComputerPlayers, 0, &[]);
+    ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players();
     progress(22);
     start_teams(w);
     wf(w).mNumberOfWondersToWin = state_options(st).mWondersForVictory;
@@ -879,7 +880,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::PathReset, 0, &[]);
     progress(25);
     if (wf(w).mEnvironmentManager as P) != 0 {
-        let enabled = h(O::DisplayWeatherEffects, 0, &[]) != 0 && h(O::DcMultiplayer, 0, &[]) == 0;
+        let enabled = super::records::settings().mDisplayWeatherEffects && h(O::DcMultiplayer, 0, &[]) == 0;
         h(O::EnvSetEnabled, wf(w).mEnvironmentManager as P, &[enabled as i64]);
     }
     if (wf(w).mEnvironmentManager as P) != 0 {
@@ -928,7 +929,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         h(O::CampaignRestoreCivilization, progress_obj, &[pa(st)]);
     }
     let civ_name = hp(O::StrNew, 0, &[]);
-    if h(O::LobbyCampaignMapName, civ_name, &[]) != 0 {
+    let lobby = super::records::lobby_options_ptr() as *mut std::ffi::c_void;
+    if super::options::ee_gamecpp_options_campaign_map_name(lobby, civ_name as *mut std::ffi::c_void) {
         h(O::PlCivSetName, super::records::world_current_player(w), &[pa(civ_name)]);
     }
     let load_type = state_options(st).mLoadType;

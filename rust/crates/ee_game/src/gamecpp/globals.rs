@@ -98,6 +98,7 @@ ee_globals! {
     ptr gDataPath = "?gDataPath@@3PEAVFSPath@@EA";
     ptr gCivilizationDataPath = "?gCivilizationDataPath@@3PEAVFSPath@@EA";
     ptr gRasterizer = "?gRasterizer@@3PEAVGERasterizer@@EA";
+    ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
     ptr gResource = "?gResource@@3PEAVUResourceFile@@EA";
     ptr gPhysicsSteppingUnit = "?gPhysicsSteppingUnit@@3PEAVEEComplexUnit@@EA";
