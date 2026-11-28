@@ -47,14 +47,6 @@
 #include "ee/EECommunications.h"
 #include "ee/EEUnitBehavior.h"
 
-// chain at 0x5f57d3 (wrapper)
-//   object 0x963228  ctor None  dtor None
-//   inline ctor, fields (offset=value, declaration order unknown): +0=0.2, +4=0.2, +8=1
-//   dtor stub is a bare `ret`: the class has a user-declared empty inline destructor
-//   object bound as _kTimeWarpColor
-// the colour of a time-warped unit (SetDisabled 0x1fe5b3: SetColor when +0x358 is 0x1a/0x1c) (provisional name)
-const GEColor kTimeWarpColor(0.2f, 0.2f, 1.0f);
-
 // chain at 0x5f5954 (wrapper)
 //   object 0x963198  ctor ??0?$UMemoryPool@VEEComplexUnit@@@@QAE@XZ  dtor ?Release@?$UMemoryPool@VEEComplexUnit@@@@QAE_NXZ
 //   guarded dtor (byte ptr [0x963210], 0x20): a class static data member (statics of one class share the guard byte, one bit each) unless the ctor is guarded too (template static)
@@ -380,7 +372,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_NEW_WHEELS: theUnit->mWheels = new EEWheel*[theUnit->mNumWheels]; return 0;
     case EE_UNITS_CU_NEW_WHEEL: theUnit->mWheels[inB] = new EEWheel(*theModel->mWheels[inB]); return 0;
     case EE_UNITS_CU_WHEEL_ANGLE_ZERO: theUnit->mWheels[inB]->mAngle = 0.0f; return 0;
-    case EE_UNITS_CU_TIME_WARP_COLOR: theUnit->SetColor(kTimeWarpColor); return 0;
     case EE_UNITS_CU_HAS_CAMOUFLAGE: return gCivPowersManager.HasPower(theUnit->GetPlayer(), kCivPowerCamouflage);
     case EE_UNITS_CU_CAMOUFLAGE_SET: return (uint64_t)(uintptr_t)gUnitSetManager.GetSet((reinterpret_cast<EECivPower*>(ee_tech_civ_power_record((int32_t)kCivPowerCamouflage)))->mUnitSet);
     case EE_UNITS_CU_MINIMAP_REMOVE: ee_gamecpp_minimap_move_unit(gMiniMap, theUnit, -10000, -10000, theUnit->GetTileX(), theUnit->GetTileY()); return 0;
@@ -398,9 +389,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_ABANDON_GOAL: theUnit->mGoalQueues[0].GetGoalAt((unsigned long)inB)->Abandon(theUnit); return 0;
     case EE_UNITS_CU_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
     // cu_dump.rs's
-    case EE_UNITS_CU_DUMP_ANGULAR_VELOCITY: f[0] = inB == 0 ? theUnit->mAngularVelocity.GetYaw() : inB == 1 ? theUnit->mAngularVelocity.GetPitch() : theUnit->mAngularVelocity.GetRoll(); return 0;
     case EE_UNITS_CU_DUMP_QUEUE_SIZE: return (int64_t)(inB == 0 ? theUnit->mBuildQueue.size() : theUnit->mCitizenBuildQueue.size());
-    case EE_UNITS_CU_DUMP_PROJECTILE_START: f[0] = inB == 0 ? theUnit->mProjectileStart.GetX() : inB == 1 ? theUnit->mProjectileStart.GetY() : theUnit->mProjectileStart.GetZ(); return 0;
     case EE_UNITS_CU_DUMP_LOCATION_ELEMENT: f[0] = theUnit->mPhysicalModel.GetLocation().GetElement((unsigned long)inB, (unsigned long)inC); return 0;
     case EE_UNITS_CU_DUMP_PART: ee_units_complex_dump((uint32_t)inB, theUnit, theUnit, theUnit, theUnit->GetUnitClass(), theUnit->GetStats(), EECuObject<EeUnitsComplexDumpIn>((uint64_t)inC), &EEDumpWrite, theFile); return 0;
     case EE_UNITS_CU_DUMP_ACTION: fprintf(theFile, "OUT OF SYNCH DUMP:  Action:             %s(%ld)\n", (const char*)ee_units_script_action_name((uint32_t)(theUnit->GetComplexUnit()->GetCommandType())), theUnit->GetComplexUnit()->GetCommandType()); return 0;
@@ -499,11 +488,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_RELOAD_RANGE: return UFloatBits(inB == 0 ? gWorldTable.GetFloatValue(kWorldReloadTimeRandomRange) : gWorldTable.GetFloatValue2(kWorldReloadTimeRandomRange));
     case EE_UNITS_CU_RANDOM_BETWEEN: return UFloatBits(gPhysics->GetRandom(UBitsFloat(inB), UBitsFloat(inC)));
     // cu_life.rs: CopyFrom's
-    case EE_UNITS_CU_COPY_PROJECTILE_START: theUnit->mProjectileStart = theOther->mProjectileStart; return 0;
     case EE_UNITS_CU_COPY_LOCATION: theUnit->mPhysicalModel.SetLocation(theOther->mPhysicalModel.GetLocation()); return 0;
-    case EE_UNITS_CU_COPY_ANGULAR_VELOCITY: theUnit->mAngularVelocity = theOther->mAngularVelocity; return 0;
-    case EE_UNITS_CU_COPY_ORIENTATION: theUnit->mOrientation = theOther->mOrientation; return 0;
-    case EE_UNITS_CU_COPY_CONTACT_LOCATION: theUnit->mInitialContactLocation = theOther->mInitialContactLocation; return 0;
     case EE_UNITS_CU_COPY_UNIT_VARIABLES: theUnit->mUnitVariables = theOther->mUnitVariables; return 0;
     case EE_UNITS_CU_PLAYER_IS_HUMAN: return theUnit->GetPlayer()->IsHuman();
     case EE_UNITS_CU_BEHAVIOR_IS: return theUnit->mBehavior == EEUnitBehavior::sTable[inB];
@@ -514,8 +499,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_HAS_CAMOUFLAGE_POWER: return gCivPowersManager.HasPower(theUnit->GetPlayer(), kCivPowerCamouflage);
     case EE_UNITS_CU_CAMOUFLAGE_POWER_SET: return (uint64_t)(uintptr_t)gUnitSetManager.GetSet((reinterpret_cast<EECivPower*>(ee_tech_civ_power_record((int32_t)(long)(kCivPowerCamouflage))))->mUnitSet);
     case EE_UNITS_CU_SET_CONTAINS_UNIT: return EECuObject<EEUnitSet>(inA)->Contains(EECuObject<EEComplexUnit>((uint64_t)inB)->GetUnitClass()->GetUnitType());
-    case EE_UNITS_CU_COPY_LAST_MAP_POSITION: theUnit->mLastMapPosition = theOther->mLastMapPosition; return 0;
-    case EE_UNITS_CU_COPY_U0DC: theUnit->mU0DC = theOther->mU0DC; return 0;
     case EE_UNITS_CU_MOVE_PASSENGERS: EEMovePassengers(theUnit, theOther, theOther->GetPlayer() != theUnit->GetPlayer()); return 0;
     case EE_UNITS_CU_TAKE_OVER_LOAD: EETakeOverLoad(theUnit, theOther); return 0;
     case EE_UNITS_CU_SET_UNLOAD_TRANSPORT: EEUnloadGoalCast(EECuObject<EEUnitGoal>(inA))->Call(EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (uint64_t)(uintptr_t)(theUnit)); return 0;
@@ -536,21 +519,10 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_RESET_GOAL_QUEUES: theUnit->mGoalQueues.clear(); return 0;
     case EE_UNITS_CU_RESET_UNIT_VARIABLES: theUnit->mUnitVariables.clear(); return 0;
     case EE_UNITS_CU_RESIZE_UNIT_VARIABLES: theUnit->mUnitVariables.resize(3, 0); return 0;
-    case EE_UNITS_CU_RESET_LAST_MAP_POSITION: theUnit->mLastMapPosition = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
-    case EE_UNITS_CU_RESET_U0DC_X: theUnit->mU0DC.SetX(-10000.0f); return 0;
-    case EE_UNITS_CU_RESET_U0DC_Y: theUnit->mU0DC.SetY(-10000.0f); return 0;
-    case EE_UNITS_CU_RESET_PROJECTILE_START: theUnit->mProjectileStart = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
     case EE_UNITS_CU_PM_CLEAR_MODEL: theUnit->mPhysicalModel.SetModel(NULL); return 0;
     case EE_UNITS_CU_PM_SET_SCALE: theUnit->mPhysicalModel.SetScale(UBitsFloat(inB)); return 0;
     case EE_UNITS_CU_PM_RESET_LOCATION: theUnit->mPhysicalModel.SetLocation(GETransformation()); return 0;
     case EE_UNITS_CU_PM_RESET_FRAME: theUnit->mPhysicalModel.SetFrame(0); return 0;
-    case EE_UNITS_CU_RESET_PITCH: theUnit->mAngularVelocity.SetPitch(0.0f); return 0;
-    case EE_UNITS_CU_RESET_YAW: theUnit->mAngularVelocity.SetYaw(0.0f); return 0;
-    case EE_UNITS_CU_RESET_ROLL: theUnit->mAngularVelocity.SetRoll(0.0f); return 0;
-    case EE_UNITS_CU_RESET_ORIENTATION: theUnit->mOrientation = theUnit->mAngularVelocity; return 0;
-    case EE_UNITS_CU_RESET_BLUE: theUnit->mColor.SetBlue(1.0f); return 0;
-    case EE_UNITS_CU_RESET_GREEN: theUnit->mColor.SetGreen(1.0f); return 0;
-    case EE_UNITS_CU_RESET_RED: theUnit->mColor.SetRed(1.0f); return 0;
     case EE_UNITS_CU_RESIZE_GOAL_QUEUES: theUnit->mGoalQueues.resize((size_t)inB, EEUnitVectorItem(theUnit)); return 0;
     // FreeNode's
     case EE_UNITS_CU_DELETE_TURRET_ANGLES: delete[] theUnit->mTurretAngles; return 0;

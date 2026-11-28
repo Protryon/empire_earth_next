@@ -43,6 +43,11 @@ pub const UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, fields);
 /// `EeUnitsComplexUnitFields` in an `EEComplexUnit`.
 pub const COMPLEX_UNIT_FIELDS: usize = std::mem::offset_of!(ComplexUnitHead, fields);
 
+/// A member of `EeUnitsComplexUnitFields` in an `EEComplexUnit` (`offset`: the member's `offset_of!` in the record).
+pub const fn complex_member(offset: usize) -> u64 {
+    (COMPLEX_UNIT_FIELDS + offset) as u64
+}
+
 ee_base::record_head! {
     /// `EEUnitClass : UReferenceCounter, EeUnitsUnitClassFields, EeUnitsUnitClassLinks`.
     pub struct UnitClassHead for "EEUnitClass" {

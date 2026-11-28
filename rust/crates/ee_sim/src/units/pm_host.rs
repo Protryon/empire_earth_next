@@ -59,7 +59,6 @@ extern "C" {
     fn ee_units_pm_host_effect(which: i32, obj: u64, point: *mut f32);
     fn ee_units_pm_host_gate_link(which: i32, obj: u64) -> u64;
     fn ee_units_pm_host_launch_speed(obj: u64, launcher: u8) -> f32;
-    fn ee_units_pm_host_projectile_start(obj: u64) -> *const f32;
     fn ee_units_pm_host_set_velocity(obj: u64, v: f32);
     fn ee_units_pm_host_drop_target(obj: u64, out: *mut f32);
     fn ee_units_pm_host_blocking_id(obj: u64) -> u32;
@@ -165,6 +164,14 @@ fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
 }
 
 /// The unit's `GEOrientation` member at `offset` (`mAngularVelocity`, `mOrientation`): yaw, pitch, roll.
+/// A member of the complex unit's record: its offset in the object (the record's at its head's: world heads.rs).
+macro_rules! cx_at {
+    ($member:ident) => {
+        (crate::world::heads::COMPLEX_UNIT_FIELDS
+            + std::mem::offset_of!(crate::units::unit_fields::EeUnitsComplexUnitFields, $member)) as u64
+    };
+}
+
 fn read_orientation(obj: u64, offset: u64) -> [f32; 3] {
     // SAFETY: a live complex unit's member (the physics' caller holds the world)
     unsafe { std::ptr::read_unaligned((obj as usize + offset as usize) as *const [f32; 3]) }
@@ -317,16 +324,16 @@ impl PmHost for Game {
         unsafe { ee_units_pm_host_set_scale(obj, s) }
     }
     fn angular_velocity(&mut self, obj: u64) -> GeOrientation {
-        orientation(read_orientation(obj, layout().complex_angular_velocity))
+        orientation(read_orientation(obj, cx_at!(mAngularVelocity)))
     }
     fn set_angular_velocity(&mut self, obj: u64, o: GeOrientation) {
-        write_orientation(obj, layout().complex_angular_velocity, o)
+        write_orientation(obj, cx_at!(mAngularVelocity), o)
     }
     fn orientation(&mut self, obj: u64) -> GeOrientation {
-        orientation(read_orientation(obj, layout().complex_orientation))
+        orientation(read_orientation(obj, cx_at!(mOrientation)))
     }
     fn set_orientation(&mut self, obj: u64, o: GeOrientation) {
-        write_orientation(obj, layout().complex_orientation, o)
+        write_orientation(obj, cx_at!(mOrientation), o)
     }
     fn max_velocity(&mut self, obj: u64) -> f32 {
         unsafe { pm_flight::unit_rate(obj, pm_flight::EE_UNITS_PM_RATE_MAX_VELOCITY) }
@@ -670,7 +677,7 @@ impl FlightHost for Game {
     fn set_contact_location(&mut self, obj: u64, p: [f32; 3]) {
         // SAFETY: the live unit's GE3DPoint member (`mInitialContactLocation = p`)
         unsafe {
-            std::ptr::write_unaligned((obj as usize + layout().complex_contact_location as usize) as *mut [f32; 3], p)
+            std::ptr::write_unaligned((obj as usize + cx_at!(mInitialContactLocation) as usize) as *mut [f32; 3], p)
         }
     }
     fn flight_time(&mut self, obj: u64) -> i32 {
@@ -681,7 +688,7 @@ impl FlightHost for Game {
         with_unit(obj, |u| u.class().map_or(0.0, |c| world_field!(c.fields(), mAcceleration)))
     }
     fn orientation(&mut self, obj: u64) -> [f32; 3] {
-        read_orientation(obj, layout().complex_orientation)
+        read_orientation(obj, cx_at!(mOrientation))
     }
     fn is_meteor(&mut self, obj: u64) -> bool {
         with_unit(obj, |u| u.class().is_some_and(|c| c.unit_type() == UNIT_TYPE_METEOR))
@@ -693,8 +700,7 @@ impl FlightHost for Game {
         unsafe { ee_units_pm_host_launch_speed(obj, u8::from(launcher)) }
     }
     fn projectile_start(&mut self, obj: u64) -> [f32; 3] {
-        // SAFETY: the live unit's GE3DPoint member's three floats
-        unsafe { std::ptr::read_unaligned(ee_units_pm_host_projectile_start(obj) as *const [f32; 3]) }
+        read_orientation(obj, cx_at!(mProjectileStart))
     }
     fn tick_seconds(&mut self) -> f32 {
         PmHost::tick(self).tick_seconds
@@ -740,12 +746,11 @@ const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let l = layout();
     let unit = Game.view(obj);
     let m = flat(&PmHost::location(&mut Game, obj));
-    let angular = read_orientation(obj, l.complex_angular_velocity);
-    let contact = read_orientation(obj, l.complex_contact_location);
-    let orient = read_orientation(obj, l.complex_orientation);
+    let angular = read_orientation(obj, cx_at!(mAngularVelocity));
+    let contact = read_orientation(obj, cx_at!(mInitialContactLocation));
+    let orient = read_orientation(obj, cx_at!(mOrientation));
     let blocker = unsafe { ee_units_pm_host_blocking_id(obj) };
     // SAFETY: the live unit's records (the step's caller holds the world)
     let (rts, fields, c) = unsafe { (&*unit.rts, &*unit.unit, &*unit.cx) };

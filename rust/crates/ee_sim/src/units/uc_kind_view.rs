@@ -66,7 +66,11 @@ fn goal_kind(goal: u64) -> Option<i64> {
 
 /// `unit->mInitialContactLocation = (f[0], f[1], f[2])`.
 fn set_contact(u: &UnitView<'_>, f: &[f32; 4]) {
-    let at = u.handle() as usize + layout().complex_contact_location as usize;
+    let at = u.handle() as usize
+        + crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mInitialContactLocation
+        )) as usize;
     // SAFETY: a live complex unit's GE3DPoint member (three floats)
     unsafe { std::ptr::write(at as *mut [f32; 3], [f[0], f[1], f[2]]) }
 }

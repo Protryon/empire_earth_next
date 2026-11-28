@@ -33,7 +33,6 @@ struct Fake {
     contacts_head: usize,
     contacts_count: c_ulong,
     collision: [c_long; 2],
-    contact: [f32; 3],
     scale: f32,
     frame: c_ulong,
     effects: [u32; 2],
@@ -90,7 +89,6 @@ fn layout() -> EeWorldLayout {
         build_entry_technology: 0,
         build_entry_flag: std::mem::size_of::<c_long>() as u64,
         complex_launcher_class: p,
-        complex_patrol_group: p + w,
         complex_home_base: p + 2 * w,
         complex_gathered_resource: p + 3 * w,
         complex_last_attacker: p + 4 * w,
@@ -107,7 +105,6 @@ fn layout() -> EeWorldLayout {
         contact_node_data: offset_of!(Node, data) as u64,
         contact_node_next: offset_of!(Node, next) as u64,
         complex_collision_tile: offset_of!(Fake, collision) as u64,
-        complex_contact_location: offset_of!(Fake, contact) as u64,
         complex_scale: offset_of!(Fake, scale) as u64,
         complex_frame: offset_of!(Fake, frame) as u64,
         complex_conversion_effect: offset_of!(Fake, effects) as u64,
@@ -198,7 +195,7 @@ fn queries_and_fallbacks() {
     stats.fields.mPower = 12;
     u.stats = addr(&*stats);
     u.collision = [3, -4];
-    u.contact = [1.0, 2.0, 3.5];
+    u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };
     u.scale = 1.25;
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_MAX, EE_UNITS_UNIT_SAVE_MAX_HIT_POINTS).0, 250);
     assert_eq!(ask(&u, EE_UNITS_UNIT_SAVE_MAX, EE_UNITS_UNIT_SAVE_MAX_POWER).0, 12);

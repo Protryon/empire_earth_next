@@ -598,7 +598,10 @@ impl<'t> UnitView<'t> {
         self.complex_pointer(self.l().complex_launcher_class) as u64
     }
     pub fn patrol_group_handle(&self) -> u64 {
-        self.complex_pointer(self.l().complex_patrol_group) as u64
+        self.complex_pointer(crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mPatrolGroup
+        ))) as u64
     }
     pub fn home_base_handle(&self) -> u64 {
         self.complex_pointer(self.l().complex_home_base) as u64
@@ -682,7 +685,10 @@ impl<'t> UnitView<'t> {
     /// `mInitialContactLocation`'s x, y, z
     pub fn contact_location(&self) -> [f32; 3] {
         self.need_complex();
-        let at = self.l().complex_contact_location;
+        let at = crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mInitialContactLocation
+        ));
         // SAFETY: an EEComplexUnit's GE3DPoint member (three floats)
         unsafe { [member(self.object, at), member(self.object, at + 4), member(self.object, at + 8)] }
     }
