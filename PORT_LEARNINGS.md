@@ -42624,3 +42624,70 @@ line views (docs/progress/ui-cluster.md "Round 15", pass 2's "What is left"); in
 virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind deleted C++ (ee_uconfig_*, the GEPoint
 paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
 shims are chains over the game's forms and controls.
+
+## The game core lane, round 19: the data records pass continued: about 60 phase-1 leftovers, the media dump's Rust dumps called by path, nine folders' units one each (37 units -> 9), six empty or one-member units gone (branch rust-core19, 2026-11-27)
+
+The lead and one fork (A: the phase-1 leftovers and round 18's small record items). port_metrics against the round's
+base b32b8fa72 (rust-core18 with batch 32): -720 C++ lines and -48 compiled files (74,202 / 199 -> 73,482 / 151; code -93, shim -84, logic -9,
+extern_c -4, unsafe +10, Rust +262); against origin/rust 9d7c720d7 (batch 32, without round 18):
+-1,387 lines, -48 files (code -748, shim -595, logic -153). The math-typed members and the record casts wait for batch 33: the coordinator kept rust-headers5 (the
+records headers, the C++ math types in records, `record_head!`) out of this round, to come with origin/rust.
+
+- **Phase 1's leftovers need a route, not a record.** The census's remaining field-only cases each lacked a pointer
+  Rust could name: fork A added the routes (gamecpp records.rs `user_interface()` over screens ui_objects.rs' registered
+  record; ee_sim scenario world_views `register_environment`, which gamecpp weather.rs' `env_init` fills; screens
+  editor_seax `ga_fields`, a cast case for EEAQuickSaveLoad's record; GATE_FIELDS/WALL_FIELDS for the unit tab's 17
+  gate and wall cases), then the cases went. What stays has no record path at all: an ee_game record read from ee_sim
+  (GAME_OVER_SCENARIO, the random map's StartEpoch), a class with a vtable and no cast in ee_sim
+  (TerrainAmbientChance), another lane's member (the capture's civilization points), statements the test profile
+  patches (PrefSet*BitDepth16), constructors (`ST->mX = new Y`).
+- **A host case that calls a Rust export is a pass-through even when the export lives in the same crate.** The media
+  dump (EEWorld::DumpMedia, gamecpp world.rs) went out to C++ five times to call EEGraphicEffect::DumpIDs,
+  EEDumpGraphicObjectTable, EESoundObject::Dump and the buttons' and terrains' DumpAllLoadedMedia, each one line
+  calling back into ee_game: world.rs calls preload_media.rs and db_media.rs by path; the cases, the wrappers (two in
+  .cpp files, three inline in headers) and two `ee_preload_dump_*` exports went.
+- **Unit merges, scripted.** build/c19/merge_units.py makes each merged unit from the originals (the leading comment
+  block, the leading include region hoisted into one list in first-seen order, each body a section under
+  `// ==== <unit>`; `#undef` of a section's macros before the next; units.txt's row at the first unit's place), so a
+  merge of origin/rust that modified an original (a modify/delete conflict) is resolved by taking theirs' originals
+  and rerunning the group, then the trim. build/c19/inc_trim.py (from the LLE lane's) drops an include only when the
+  unit compiles without it and without a warning, tries only includes outside `#if` blocks, and keeps every `<...>`
+  include: the first pass trimmed system headers too, which Windows gets through <windows.h> and the MSVC STL and a
+  POSIX build may not (they are back: 25adbcea2).
+- **What not to merge.** The WON drivers (tools/xbuild.py wontest: ee_session_test, ee_session_orig) compile
+  Communications/EEServer.cpp and EEClient.cpp alone over a stand-in world, so Communications stays apart (a merged
+  unit would pull EEMessage.cpp's world into the driver); EEOpenSaveGameFile.cpp is a cycle-cut leaf; the extra units
+  (EEEffectHost, EEScenarioCapture, EEScenarioHost, ...) stay; tools/build.py's test-profile patches and harness hooks
+  are keyed by unit path (the Empire Earth folder's merge must re-key them, so it waits for batch 33 too).
+- **Two definitions of one template meet in a merged unit.** EESMEffect.cpp included EECalamityManager.h (which
+  defines DeleteVectorContents without a guard) and EEScenarioManager.cpp ee/EEDeleteVectorContents.h (guarded): apart
+  they never met; merged, the second definition failed. The merged unit keeps EECalamityManager.h's, and the guarded
+  header, left with no includer, is gone (merge_units.py drops it whenever both are listed).
+- **Address ranges in units.txt are informational** (ee.module_units reads them, nothing uses them): a merged unit
+  spans its group's first..last original range; EEOrbital.cpp's range (between the units lane's) is not folded into
+  the Graphics Thread's row.
+- **Environment**: sim_editor's plain script fails on this machine's display size on the base exe too (the form
+  state's `view=`/`edges=` rectangles: 1536 x 781 against the expected 1382 x 783); --civbuilder passes. A Linux game
+  build (xbuild.py game --target linux-x86_64) cannot run here (alsa-sys needs a Linux pkg-config sysroot) and the
+  POSIX census fails every unit in LLVM 23's mmintrin.h: the merged units were not compiled for POSIX.
+- **A record is at the object's address only when the class has no vtable.** Fork A's EE_SCENARIO_ROUND_MESSAGE_AT
+  returned `&mMessages[a]` as the message's record, but EESMDialogMessage has two virtuals (Load, Save): the
+  cinematic flag, scroll speed and unit id were read from the vtable pointer on. The oracle (random maps) cannot see
+  it; the scenario capture failed every seed's SM records and seed 5 timed out in the lobby. The case returns
+  `static_cast<EeScenarioMessageFields*>(...)` now (27f34529d). Check the class header for `virtual` before any
+  "same address" read, and run the scenario capture on a branch that touches scenario cases.
+- **Behaviour**: none intended after the fix; the oracle is identical. Fork A's reads answer 0 or skip a write
+  where the C++ dereferenced NULL (CLASS_TECH on an empty slot, TileSetHeight on a null tile).
+- **Gates**: on the tip 27f34529d (the checks of the first chain on 25adbcea2 that the message fix cannot
+  change are kept: logs in build/c19): both builds 0/0 (EE-AOC 192 inputs, EE-SIM 193; the test profile 192); the
+  headers current (368); the Rust gate PASS; the oracle seeds 2-7 identical (every commit); captures late (598
+  digests), calamity (623), placement (4), groups (6) and space (590) PASS; oracle, app and scenario equal but for
+  CAMU in seeds 2 and 3, the host desktop's change (1728 x 1084 -> 1920 x 1080; rust-fixedscreen eacb1a73f pins
+  EE-SIM's display), with every SM record of the scenario profile equal after the fix; the saveload matrix PASS;
+  scenario_check 27/27; won_host_coverage PASS; `xbuild.py wontest` all 186 drivers exit 0; `gates.sh` GATES PASS
+  (tour; ai-game time-cap units [4, 36, 37] alive_computers [2, 3] engines classic_lua x 2; lan-game PT host=2930
+  joiner=2927); sim_editor --civbuilder PASS, the plain script fails on the desktop size (the base exe too). Not run:
+  units, effects, missile, transport captures, plain saveload, eedata, POSIX builds (not possible here).
+- **Left**: the GE-typed members and the record casts with batch 33; the Empire Earth folder's twelve original units
+  (merge_units.py `ee` is ready; re-key tools/build.py's patches and hooks); RTSTile's record (the units lane's tile
+  readers); the cases above without a record path; EEMiniMap's record and tail (all GE-typed).

@@ -117,6 +117,10 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | EEServer's and EEClient's plain tails (session_objs.rs mirrors + static_asserts), EEEnvironmentManager's numbers (11 cases), EECalamity's pointer members and effect handle (11 cases) | ee_sim `records.rs` EeServerFields, EeClientFields, EeEnvironmentFields; ee_sim tech `calamity_record.rs` EeCalamityLinks | one cast case each (C11SvTail, C11ClTail, DeFields, CalLinks) |
 | second pass: 73 host cases reading the new records (editor world options, save helper, camera, flags, network load state, statistics, scenario) | the records through the layout (gamecpp records.rs g_world, g_rts, g_fields) | |
 
+| **Round 19** (branch `rust-core19`; the data records pass continued, one fork) | | |
+| phase 1 leftovers: about 60 field-only host cases (EEARust's mouse, options and physics fields; EEGameState's UI seed and replace-on-load; the calamity class flags; the scenario capture's goal kind, weather and camera; the scenario manager's messages; EESMEffect's gate lock and effect kind; EESETSEffect, EEUIFSETerrain, EESEUnit (17 gate and wall cases -> 2 casts), EESEARust's quick save (a GA_FIELDS cast), EESimEditor's SeaAction, the random map's TileSetHeight; the preload host's media count and effect id) | gamecpp records.rs `user_interface()`, weather.rs; ee_sim scenario world_views (`register_environment`); screens editor_seax `ga_fields`; ee_render geffect_table `media_count`, effect_reads `GraphicEffect::fields` | |
+| EEWorld::DumpMedia's five Rust dumps (EEGraphicEffect::DumpIDs, EEDumpGraphicObjectTable, EESoundObject::Dump, the buttons' and terrains' DumpAllLoadedMedia) | gamecpp world.rs calls preload_media.rs and db_media.rs by path | |
+| 37 units -> 9: the Graphics Thread (7), Database (4 originals), Data Pre-Loading Thread (5), Persistent (6 originals), Physics Thread (4 originals), Map (3), Campaign (3 with EECampaign.cpp), Scenario Editor (17 with EESEIAExport.cpp), Scenario Manager (4 originals) one unit each; EEAppCapture.cpp, EERenderCapture.cpp, EEROTerrain.cpp, EEROUserInterface.cpp (empty) gone; ee/EEDeleteVectorContents.h gone | build/c19/merge_units.py (sections in link order, one include list), inc_trim.py (project includes only) | Communications stays apart (the WON drivers compile EEServer.cpp and EEClient.cpp alone) |
 ## Left, and why
 
 - **What round 11 left** (the forks' reports, PORT_LEARNINGS "The game core lane, round 11"): lane A: EETile's pool
@@ -206,7 +210,18 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 18's "Left" (PORT_LEARNINGS "The game core lane, round 18"): the GE-typed members (EEWorld's directions and
+Round 19's "Left" (PORT_LEARNINGS "The game core lane, round 19"): the GE-typed members (EEWorld's directions and
+transformation, EECalamity's rectangle and points, the weather colours, EEGameState's map centre, EEMiniMap's corners,
+transformations and tail) and the record casts (WOptions, StTail, the C11 tails, CalLinks, CalFields, DeFields) with
+batch 33's records headers, C++ math types in records and `record_head!` offsets (rust-headers5: not merged into this
+round by the coordinator's decision); the Empire Earth folder's twelve original units one (build/c19/merge_units.py
+`ee`, with tools/build.py's test-profile patches and harness hooks re-keyed); RTSTile's five plain members as a record
+(the six tile layout entries: the units lane's readers); the cases left for want of a cross-crate record path
+(GAME_OVER_SCENARIO and the random map's StartEpoch: EeAppOptionsFields is ee_game's, the callers ee_sim's;
+TerrainAmbientChance; the capture's civilization points, an EEPlayer member); PrefSet*BitDepth16 (the test profile
+patches those statements).
+
+Older: Round 18's "Left" (PORT_LEARNINGS "The game core lane, round 18"): the GE-typed members (EEWorld's directions and
 transformation, EECalamity's rectangle and points, EEEnvironmentManager's colours, EEGameState's map centre, EEMiniMap's
 corners and transformations) wait for the records headers' math-type renames (game headers lane); the record casts
 themselves (WOptions, StTail, the C11 tails, CalLinks, CalFields, DeFields) go when Rust reaches the records by layout
