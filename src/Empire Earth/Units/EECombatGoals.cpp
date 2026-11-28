@@ -91,6 +91,8 @@ struct EEQueryContext {
     EEUnitGoal* mHelpGoal = NULL;           // Attacked's helper's clone of mAttackedGoal
     EEGraphicEffect* mEffect = NULL;        // ApplyHit's unit effect (GetEffect(3))
 };
+// cg_view.rs query_context_read reads the goal as the context's second word (the footprint read its first)
+static_assert(offsetof(EEQueryContext, mUnit) == 0 && offsetof(EEQueryContext, mGoal) == sizeof(void*), "EEQueryContext's head");
 
 template <class T> T* EEObjectOf(int64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
@@ -121,7 +123,6 @@ uint32_t EEQueryRead(void* inContext, int32_t inCode, uint64_t inObject, int32_t
     case EE_COMBAT_Q_PASSABLE: return EEQueryComplex(inObject)->IsPassableBy(EEQueryContextOf(inContext)->mUnit);
     case EE_COMBAT_Q_UNIT_SET: return gUnitSetManager.Contains(EEQueryUnit(inObject)->mUnitClass->GetUnitType(), (unsigned long)inArg);
     case EE_COMBAT_Q_SIDE_PART: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(EEQueryUnit(inObject)->GetUnitClass())->IsSidePart(EEQueryUnit(inObject)->mComplexUnit);
-    case EE_COMBAT_Q_PATH_ATTEMPTS: return (uint32_t)EEQueryContextOf(inContext)->mGoal->mPathAttempts;
     case EE_COMBAT_Q_CAN_REACH_UNIT: return ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, (EEQueryContextOf(inContext)->mUnit), (EEQueryUnit(inObject)), 0) != 0;
     case EE_COMBAT_Q_ATTACK_REACHABLE: return ee_units_cgq_attack_reachable_from_zero(EEQueryHandleOf(EEQueryContextOf(inContext)->mUnit), inObject);
     case EE_COMBAT_Q_IGNORED: return EEQueryContextOf(inContext)->mUnit->IsTargetIgnored(EEQueryComplex(inObject), true);
@@ -135,7 +136,6 @@ uint32_t EEQueryRead(void* inContext, int32_t inCode, uint64_t inObject, int32_t
     // (EE_COMBAT_Q_REGION_COUNT and the region's units: ee_combat reads.rs region_units over the Rust table)
     case EE_COMBAT_Q_IGNORED_COUNT: return (uint32_t)EEQueryComplex(inObject)->mIgnoredTargets.size();
     case EE_COMBAT_Q_DISTANCE_SQUARED: return UFloatBits(EEQueryContextOf(inContext)->mUnit->DistanceSquaredTo(EEQueryComplex(inObject)));
-    case EE_COMBAT_Q_TARGETS_ENEMIES: return EEQueryComplex(inObject)->mBehavior->mCanTargetEnemies;
     case EE_COMBAT_Q_MOVES_FREELY: return EEQueryComplex(inObject)->mBehavior->CanMoveFreely(EEQueryComplex(inObject));
     case EE_COMBAT_Q_GOAL_B1C: return EEQueryComplex(inObject)->mGoalState->GetB1C();
     case EE_COMBAT_Q_SHOT_CLASS: return EEQueryShotClass(EEQueryContextOf(inContext)->mClass);
@@ -226,19 +226,16 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     // damage.rs (R5b.2, tenth round): ApplyHit, ApplyAreaDamage, ComputeDamage
     case EE_COMBAT_W_DI_ATTACK_FACTOR: return UFloatBits(gToHitTable.GetAttackFactor((long)(*ioArgs)[0], EEQueryUnit(inOther)->mUnitClass, EEQueryComplex(inObject)->mPlayer->GetPlayerID(), EEQueryUnit(inOther)->mPlayer->GetPlayerID()));
     case EE_COMBAT_W_DI_WEAPON_FACTOR: return UFloatBits(gWeaponToHitFactors[EEQueryUnit(inOther)->mUnitClass->mWeapon][(*ioArgs)[0]]);
-    case EE_COMBAT_W_RULE_MINIMUM_DAMAGE: return EEGetRules().mCombat.mMinimumDamage;
     case EE_COMBAT_W_RULE_FANATIC_FACTOR: return UFloatBits(EERuleFloat(EEGetRules().mCombat.mFanaticFactor));
     case EE_COMBAT_W_RULE_ELEVATION_STEP: return UFloatBits(EEGetRules().mCombat.mElevationStep);
     case EE_COMBAT_W_RULE_ALLY_FACTOR: return UFloatBits(EEGetRules().mCombat.mAllyFactor);
     case EE_COMBAT_W_RULE_HERD_ALLY_FACTOR: return UFloatBits(EEGetRules().mCombat.mHerdAllyFactor);
-    case EE_COMBAT_W_RULE_TRAMPLE_DAMAGE: return EEGetRules().mCombat.mTrampleDamage;
     case EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD: return UFloatBits(EEGetRules().mCombat.mTrampleThreshold);
     case EE_COMBAT_W_RULE_DEAD_FOOD_SHARE: return UFloatBits(EEGetRules().mCombat.mDeadFoodShare);
     case EE_COMBAT_W_ELEVATION: return UFloatBits(EEQueryContextOf(inContext)->mClass->GetElevationFactor(EEQueryComplex(inObject), EEQueryComplex(inOther)));
     case EE_COMBAT_W_HC_SPECIAL_WEAPON: return (uint64_t)(uintptr_t)gUnitClassTable[kUnitTypeCapitalShipSpecialWeapon];
     case EE_COMBAT_W_HC_UPGRADE: return (uint64_t)(uintptr_t)EEQueryComplex(inObject)->mPlayer->GetUpgrade(EEObjectOf<EEUnitClass>((*ioArgs)[0])->mUnitType);
     case EE_COMBAT_W_HC_UPGRADE_ATTACK: return UFloatBits(EEObjectOf<EEUnitClassUpgrade>((*ioArgs)[0])->GetAttack());
-    case EE_COMBAT_W_HC_SHOT_EFFECT: return EEQueryContextOf(inContext)->mClass->mShotEffect != NULL;
     case EE_COMBAT_W_UE_CLEAR: EEQueryContextOf(inContext)->mEffect = NULL; return 0;
     case EE_COMBAT_W_UE_GET: return EEQueryComplex(inObject)->GetEffect(3, EEQueryContextOf(inContext)->mEffect);
     case EE_COMBAT_W_UE_HAS: return EEQueryContextOf(inContext)->mEffect != NULL;

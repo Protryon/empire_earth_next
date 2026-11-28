@@ -165,6 +165,48 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
                 .map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
         }
         EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!world_field!(links(&o()?.class()?), mImpactSparksEffect).is_null()),
+        // units round 16: the behaviour's flag (an EEUnitBehavior: its record is its only base)
+        EE_COMBAT_Q_TARGETS_ENEMIES => {
+            // SAFETY: a live complex unit with a behaviour, as the C++ read it
+            unsafe {
+                let behavior =
+                    (*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields;
+                crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// `EEQueryRead`'s reads of the call's goal (units round 16): EECombatGoals.cpp's query context is the call's unit
+/// then its goal (its static_assert), and a goal's address is its head record (goal_obj.rs).
+///
+/// # Safety
+/// `ctx` is the C++ query host's live context.
+pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32) -> Option<u32> {
+    Some(match code {
+        // SAFETY: the caller's contract (IsStillReachable's context has its attack goal)
+        crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => unsafe {
+            let goal = *(ctx as *const u64).add(1);
+            (*crate::units::rec::goal(goal)).path_attempts as u32
+        },
+        _ => return None,
+    })
+}
+
+/// `EEWorldOp`'s reads of the call's class (the host's `mClass`) and of the rules (units round 16).
+pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
+    let rules = &crate::tech::civ::rules().combat;
+    Some(match code {
+        EE_COMBAT_W_HC_SHOT_EFFECT => {
+            let links = (class as usize + crate::world::layout::layout().class_links as usize)
+                as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
+            // SAFETY: the call's live class
+            u64::from(unsafe { !(*links).mShotEffect.is_null() })
+        }
+        // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
+        EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,
+        EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as c_long as i64 as u64,
         _ => return None,
     })
 }
