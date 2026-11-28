@@ -8,23 +8,26 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields};
+use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::world::layout::layout;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::{WorldRead, WorldView};
+use ee_data::tables::EeDataGraphicObjectFields;
 
 fn at<T>(object: usize, offset: u64) -> *mut T {
     (object + offset as usize) as *mut T
 }
 
 /// `RTSUnit`'s record.
-pub(crate) fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
+pub fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
     at(unit as usize, layout().rts_unit_fields)
 }
 
 /// `EEUnit`'s record.
-pub(crate) fn unit(unit: u64) -> *mut EeUnitsUnitFields {
+pub fn unit(unit: u64) -> *mut EeUnitsUnitFields {
     at(unit as usize, layout().unit_fields)
 }
 
@@ -37,7 +40,7 @@ pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
 ///
 /// # Safety
 /// A live `EEUnit` with a class.
-pub(crate) unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
+pub unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
     // SAFETY: the caller's contract
     at(unsafe { (*unit(u)).mUnitClass } as usize, layout().unit_class_fields)
 }
@@ -46,7 +49,7 @@ pub(crate) unsafe fn class(u: u64) -> *mut EeUnitsUnitClassFields {
 ///
 /// # Safety
 /// A live `EEUnit` with stats.
-pub(crate) unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
+pub unsafe fn stats(u: u64) -> *mut EeUnitsUnitClassUpgradeFields {
     // SAFETY: the caller's contract
     at(unsafe { (*unit(u)).mStats } as usize, layout().stats_fields)
 }
@@ -64,7 +67,7 @@ pub(crate) unsafe fn complex_unit(u: u64) -> u64 {
 ///
 /// # Safety
 /// `field` points to a live member.
-pub(crate) unsafe fn flag(field: *const bool) -> i64 {
+pub unsafe fn flag(field: *const bool) -> i64 {
     // SAFETY: the caller's contract
     i64::from(unsafe { bool_byte(field) })
 }
@@ -81,4 +84,37 @@ pub(crate) fn tick_random() -> i64 {
     // SAFETY: as `loading_saved_game`
     let t = unsafe { WorldRead::begin() };
     WorldView::global(&t).and_then(|w| w.physics()).map_or(0, |p| i64::from(crate::world_field!(p, mTickRandom) as i32))
+}
+
+/// An `EETechTreeNode`'s record (units round 16).
+pub(crate) fn node(node: u64) -> *mut EeTechNodeFields {
+    at(node as usize, layout().node_fields)
+}
+
+/// An `EETechTreeNode`'s `mData` (the node data record itself).
+///
+/// # Safety
+/// A live node.
+pub(crate) unsafe fn node_data(n: u64) -> *mut EeTechNodeDataFields {
+    // SAFETY: the caller's contract
+    unsafe { (*node(n)).mData }
+}
+
+/// An `EEGraphicObject`'s (an `EEModel`'s) record (units round 16).
+pub(crate) fn graphic(object: u64) -> *mut EeDataGraphicObjectFields {
+    at(object as usize, layout().graphic_object_fields)
+}
+
+/// A goal object's head record (a goal's address is its `EeUnitsGoalBase`: goal_obj.rs).
+pub(crate) fn goal(goal: u64) -> *mut EeUnitsGoalBase {
+    goal as usize as *mut EeUnitsGoalBase
+}
+
+/// Element `index` of a record's array member, as the C++ subscript (no bounds check: the C++ had none).
+///
+/// # Safety
+/// `index` is inside the array.
+pub(crate) unsafe fn item<T: Copy, const N: usize>(array: *const [T; N], index: i64) -> T {
+    // SAFETY: the caller's contract
+    unsafe { *(array as *const T).offset(index as isize) }
 }

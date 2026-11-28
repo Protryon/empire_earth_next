@@ -16,6 +16,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
+#include "ee/EEGraphicObject.h"
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
@@ -179,6 +180,7 @@ void EEWorldLayoutRegister()
     theLayout.town_fields = BaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
     theLayout.formation_fields = offsetof(EEFormation, mOrientation);
+    theLayout.graphic_object_fields = BaseOffset<EEGraphicObject, EeDataGraphicObjectFields>();   // units round 16
     // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
     static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
                   && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)
