@@ -603,11 +603,6 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_PAY = 383;
 
 constexpr static const int32_t EE_CP_PLAYER_BASE_PAY_IMPROVEMENT = 384;
 
-/// node `a`'s `mData->mID` (-1: no data); `mData->mUnitClass`
-constexpr static const int32_t EE_CP_PLAYER_TECH_ID = 385;
-
-constexpr static const int32_t EE_CP_PLAYER_TECH_UNIT_CLASS = 386;
-
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 constexpr static const int32_t EE_CP_PLAYER_CLASS_IS_BUILDING = 387;
 

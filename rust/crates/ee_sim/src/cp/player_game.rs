@@ -31,6 +31,7 @@ use crate::units::player_save::{
 use crate::world::layout::layout;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
+use crate::world::tech_view::NodeView;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 
 // ---- the player host's operations (EEComputerPlayer.cpp ee_cp_player_host; `a`, `b` units, players or C++ objects)
@@ -94,9 +95,6 @@ pub const EE_CP_PLAYER_EPOCH_COUNT: i32 = 380;
 pub const EE_CP_PLAYER_BASE_TAKE_RESOURCE: i32 = 382;
 pub const EE_CP_PLAYER_BASE_PAY: i32 = 383;
 pub const EE_CP_PLAYER_BASE_PAY_IMPROVEMENT: i32 = 384;
-/// node `a`'s `mData->mID` (-1: no data); `mData->mUnitClass`
-pub const EE_CP_PLAYER_TECH_ID: i32 = 385;
-pub const EE_CP_PLAYER_TECH_UNIT_CLASS: i32 = 386;
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 pub const EE_CP_PLAYER_CLASS_IS_BUILDING: i32 = 387;
 pub const EE_CP_PLAYER_CLASS_IS_TRANSPORT: i32 = 388;
@@ -646,6 +644,13 @@ pub unsafe extern "C" fn ee_cp_pl_avoids_enemies(player: u64, unit: u64) -> bool
     r
 }
 
+/// Tech node `node`'s `mData->mID` (-1: no data; the node is its Rust record).
+fn tech_id(node: u64) -> i64 {
+    // SAFETY: the AI's calls come from the game thread inside a C++ host, which holds the world; a live node
+    let t = unsafe { WorldRead::begin() };
+    unsafe { NodeView::of(&t, node) }.map_or(-1, |n| n.id())
+}
+
 /// `CanAfford` (`EECPNextCanAfford`): an epoch is free with the epochs cheat, else EEPlayer's check.
 ///
 /// # Safety
@@ -653,7 +658,7 @@ pub unsafe extern "C" fn ee_cp_pl_avoids_enemies(player: u64, unit: u64) -> bool
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_can_afford(player: u64, node: u64, unit_type: c_long, count: c_long) -> bool {
     let cp = Cp::of(player);
-    let epoch = node != 0 && cp.is_epoch(cp.q(EE_CP_PLAYER_TECH_ID, node, 0, &[]));
+    let epoch = node != 0 && cp.is_epoch(tech_id(node));
     if epoch && cp.has_tree() && cp.cheat_on(ops::CHEAT_EPOCHS) {
         return true;
     }
@@ -989,7 +994,7 @@ pub unsafe extern "C" fn ee_cp_pl_pay_improvement(player: u64, class: u64, impro
 #[no_mangle]
 pub unsafe extern "C" fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long, fraction: f32) {
     let cp = Cp::of(player);
-    let epoch = cp.is_epoch(cp.q(EE_CP_PLAYER_TECH_ID, tech, 0, &[]));
+    let epoch = cp.is_epoch(tech_id(tech));
     if epoch && cp.cheat_on(ops::CHEAT_EPOCHS) {
         return;
     }
@@ -1006,8 +1011,11 @@ pub unsafe extern "C" fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: c_long,
     cp.qf(EE_CP_PLAYER_BASE_PAY, tech, &[unit_type as i64], &[fraction]);
     let after = caps();
     let cost: [c_long; 5] = std::array::from_fn(|r| before[r].wrapping_sub(after[r]));
-    let made = cp.q(EE_CP_PLAYER_TECH_UNIT_CLASS, tech, 0, &[]);
     let t = unsafe { WorldRead::begin() };
+    // SAFETY: a live technology (the caller's contract)
+    let made = unsafe { NodeView::of(&t, tech) }
+        .and_then(|n| n.data())
+        .map_or(0, |d| crate::world_field!(d, mUnitClass) as i64);
     let class = if made > 0 { ClassView::by_index(&t, made as usize) } else { None };
     let facts = class.map(|c| {
         let military =
