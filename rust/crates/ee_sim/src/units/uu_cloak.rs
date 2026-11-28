@@ -495,7 +495,11 @@ pub(crate) mod game {
                     }
                     EE_UNITS_CK_DESTROY_EFFECT => CK_HANDLE.store(c as u32, Ordering::Relaxed),
                     EE_UNITS_CK_DOCK_FACING => {
-                        return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(0, c as c_long as i32, d as c_long as i32))
+                        return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
+                            0,
+                            c as c_long as i32,
+                            d as c_long as i32,
+                        ))
                     }
                     _ => {}
                 }

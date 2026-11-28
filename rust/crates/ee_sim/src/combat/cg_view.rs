@@ -63,7 +63,8 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_BORDERING => {
             let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING;
             // SAFETY: as above
-            let r = unsafe { crate::units::cu_small::game::ee_units_cu_small(w, unit as usize as _, a as usize as _, 0) };
+            let r =
+                unsafe { crate::units::cu_small::game::ee_units_cu_small(w, unit as usize as _, a as usize as _, 0) };
             i64::from(r != 0)
         }
         EE_UNITS_CG_FIND_IMPACT => crate::units::ucn_noted::ee_units_ucn_impact_unit(unit) as i64,
