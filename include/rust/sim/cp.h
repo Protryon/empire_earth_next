@@ -508,13 +508,8 @@ constexpr static const unsigned long HARD = 2;
 /// `EEPlayer::AddResource(v0, v1)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_ADD_RESOURCE = 340;
 
-/// the player's `mNextState` (0: none); `EECPNextGetState(player)` (made when missing)
-constexpr static const int32_t EE_CP_PLAYER_NEXT_STATE = 341;
-
+/// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_CP_PLAYER_NEXT_STATE_GET = 342;
-
-/// `EECPUnitsRust(player)` (0: no units state)
-constexpr static const int32_t EE_CP_PLAYER_UNITS_STATE = 343;
 
 /// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_PRODUCE = 344;

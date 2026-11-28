@@ -10,7 +10,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
-use crate::gamecpp::pobj;
+use crate::gamecpp::{cpo, pobj};
 use std::ffi::{c_long, c_ulong, c_void, CStr};
 
 use ee_base::error::checksum::{
@@ -216,7 +216,7 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
         let mut engine = PP_ENGINE_CLASSIC;
         r = file.read_u8(&mut engine);
-        h(O::PphCpSetEngineNext, cp, &[]);
+        cpo(cp).mEngine = PP_ENGINE_NEXT;
         if r == PF_OK && engine == PP_ENGINE_NEXT {
             let mut ai: Vec<u8> = b"boom".to_vec();
             if major > 0 || minor >= 253 {
@@ -329,9 +329,9 @@ pub extern "C" fn ee_gamecpp_pph_save(
         let cp = pobj(pl).mComputerPlayer as P;
         if r == PF_OK && kind == 1 {
             // port: the computer player's engine (Load: from 0.251)
-            r = file.write_u8(h(O::PphCpEngine, cp, &[]) as u8);
+            r = file.write_u8(cpo(cp).mEngine);
         }
-        if r == PF_OK && kind == 1 && h(O::PphCpEngine, cp, &[]) as u8 == PP_ENGINE_NEXT {
+        if r == PF_OK && kind == 1 && cpo(cp).mEngine == PP_ENGINE_NEXT {
             // port: the next engine's AI id (Load: from 0.253)
             let s = Owned::new(O::PphStrNew, O::PphStrDelete);
             h(O::PphCpEngineAi, cp, &[pa(s.0)]);

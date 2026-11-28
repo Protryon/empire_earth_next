@@ -201,11 +201,6 @@ struct EeWorldLayout {
   /// `EEUnitGoal*`)
   uint64_t active_group_fields;
   uint64_t active_group_goal;
-  /// `EEComputerPlayer::mPlacement` (an `EECPPlacement*`) from the `EEPlayer*`; `EECPPlacement::mTownCenterTile`
-  /// (a `U2DPoint<long>`) and `mRust` (an `EeCpPlacement*`)
-  uint64_t cp_placement;
-  uint64_t placement_town;
-  uint64_t placement_rust;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
   /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`

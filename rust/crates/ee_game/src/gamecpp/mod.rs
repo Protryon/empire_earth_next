@@ -1736,8 +1736,6 @@ pub enum EeGameCpp {
     PphPlayerLoad,
     PphPlayerSave,
     PphVerifyPlayerType,
-    PphCpSetEngineNext,
-    PphCpEngine,
     PphLogUnknownAi,
     PphCpSetAi,
     PphStrNew,
@@ -3025,6 +3023,12 @@ pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerOb
 pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     // SAFETY: a live computer player the caller holds, on the thread that owns it
     unsafe { &mut *ee_sim::cp::fields::fields_of(cp as u64) }
+}
+
+/// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.
+pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
+    // SAFETY: as `cpf`
+    unsafe { &mut *ee_sim::cp::objects::objects_of(cp as u64) }
 }
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {

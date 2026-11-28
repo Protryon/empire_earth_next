@@ -138,9 +138,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_IS_TRANSPORT: return theUnit->mUnitClass->IsTransport() ? 1 : 0;
     case EE_CP_PLAYER_BASE_ADD_RESOURCE: thePlayer->EEPlayer::AddResource((long)v[0], (long)v[1]);
         return 0;
-    case EE_CP_PLAYER_NEXT_STATE: return (int64_t)(uintptr_t)thePlayer->mNextState;
     case EE_CP_PLAYER_NEXT_STATE_GET: return (int64_t)(uintptr_t)EECPNextGetState(thePlayer);
-    case EE_CP_PLAYER_UNITS_STATE: return (int64_t)(uintptr_t)EECPUnitsRust(thePlayer);
     case EE_CP_PLAYER_BASE_CAN_PRODUCE:
         return thePlayer->EEPlayer::CanProduce((long)v[0], (long)v[1], (long)v[2], v[3] != 0, (long)v[4], reinterpret_cast<UWideString*>((uintptr_t)inA)) ? 1 : 0;
     case EE_CP_PLAYER_BASE_UNIT_COMPLETED: thePlayer->EEPlayer::UnitCompleted(theComplex);

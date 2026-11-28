@@ -14,6 +14,7 @@ pub use crate::astar::continent::EeAStarContinentRecord;
 pub use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 pub use crate::cp::fields::EeCpFields;
 pub use crate::cp::herd::EeHerdFields;
+pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
 pub use crate::scenario::fields::{

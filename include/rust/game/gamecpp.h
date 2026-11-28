@@ -1633,8 +1633,6 @@ enum class EeGameCpp : uint32_t {
   PphPlayerLoad,
   PphPlayerSave,
   PphVerifyPlayerType,
-  PphCpSetEngineNext,
-  PphCpEngine,
   PphLogUnknownAi,
   PphCpSetAi,
   PphStrNew,

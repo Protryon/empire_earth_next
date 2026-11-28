@@ -46,9 +46,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_CLASSIC_AI = 13;
 /// the script of the manifest's AI `a` (a C string) appended to `out` -> 1, 0: not in the manifest
 constexpr static const int32_t EE_AI_NEXT_HOST_AI_SCRIPT = 14;
 
-/// the player's per-unit state (`mUnitsState->mRust`, 0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_UNITS_STATE = 15;
-
 /// the placement's town centre tile into `out` (two i64) -> 1, 0: no placement
 constexpr static const int32_t EE_AI_NEXT_HOST_TOWN = 16;
 
@@ -115,9 +112,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
 constexpr static const int32_t EE_AI_NEXT_HOST_MICRO_PLAYER = 44;
-
-/// `player->mNextState` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_STATE_OF = 45;
 
 /// `ESDebugOut("%s", a)`
 constexpr static const int32_t EE_AI_NEXT_HOST_DEBUG_OUT = 47;
