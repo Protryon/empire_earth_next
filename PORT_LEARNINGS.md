@@ -43027,3 +43027,22 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   oracle seeds 2-7 identical to the main checkout's `ref`; won_host_coverage PASS; scenario_check 27/27 (a first run under load: 26/27, one
   scenario's start timed out; 27/27 alone); `gates.sh` GATES PASS (its tour's
   gameplay frame 1536x864: the live game follows the desktop, as it should).
+
+## The player/tech lane, round 6: the player's colours, unit lists and upgrade array in Rust, EEComputerPlayer's EeCpObjects, the lane's one-call shims at their call sites (ee_sim units player_objects.rs, player_lists.rs, player_upgrades.rs, cp objects.rs, world heads.rs; branch rust-playertech6, 2026-11-27)
+
+- **A record member of a C++ value class**: `GEColor` in a Rust record (`ee_base::math::types::GeColor`) is declared
+  as `GEColor` in records.h, so its C++ default constructor (1, 1, 1) still runs when the class value-initializes the
+  record; the Rust `Default` must say the same (the test fakes read it). A view reads it once `FieldRead` covers the
+  type (`plain_reads!`).
+- **A `std::vector` of pointers that C++ only indexes** can become a Rust-owned array plus a count in a record:
+  `mUnitClassUpgrades[i]` compiles unchanged against `class EEUnitClassUpgrade **`; resize and clear become Rust
+  (keep `resize`'s keep-the-first-entries semantics), the elements' `new`/`delete` stay C++.
+- **A plain vector the Rust bodies own** (pending, killed units) goes into the player's Rust lists; a shim trait's
+  methods for it become one trait method returning the list (`PlayerRecords::unit_list`), so the test fakes keep
+  their own vectors.
+- **A record after a non-record base**: EEComputerPlayer's EeCpObjects sits right after EeCpFields, so Rust finds it at
+  `fields_of(cp) + size_of::<EeCpFields>()` without a layout entry; the C++ checks that at start-up. A head cannot
+  replace cp_fields while EEPlayer holds C++ objects (its size is not a Rust constant).
+- **Merging a batch branch ahead of origin/rust** let the lane resolve batch 33's 47 conflicts with round 5 once; a
+  later merge of the same branch only brings its fix commits. A diff3 resolver that keeps both sides' deletions
+  (a line survives only when neither side removed it) resolved most host-switch conflicts mechanically.

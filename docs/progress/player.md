@@ -214,3 +214,35 @@ not reached: the pilot's deletions are mostly one-line cases.
 **Next**: the remaining 8 player cases (the name, civilization and statistics objects); EEPlayer's mColor and
 mShadeColor into a record after the math-type renames; the upgrade vector as a Rust record; EEComputerPlayer's
 record through the head (cp_fields).
+
+## Round 6 (branch rust-playertech6, 2026-11-27): the player's last plain members and containers, EEComputerPlayer's record, shims at their call sites
+
+Main measure (tools/port_metrics.py against rust-batch33 0e96645f2, which batch 33 lands as origin/rust; it lacks round
+5): C++ lines -588, compiled files +0, logic -150, classes -1, extern_c +1, unsafe +81. The round alone (against the
+merge 17f34d60e): C++ lines -475, logic -119. Behaviour unchanged (oracle seeds 2-7 identical after every step).
+Three forks and the lead, one fork at a time. Batch 33 was merged ahead of origin/rust (47 conflicts: round 5's
+EePlayerHead became headers 5's `record_head!` PlayerHead with a fourth record, `objects: EeUnitsPlayerObjects`,
+checked by `ee_world_record_bases_check`; `ee_units_player_head_check` gone).
+
+- **EEPlayer** (lead): mColor and mShadeColor (`GEColor`, white as constructed) and mUnitClassUpgrades (a Rust-owned
+  array and its count; `resize`/`clear` in player_upgrades.rs, C++ still indexes it) are EeUnitsPlayerObjects' last
+  members; mPendingUnits and mKilledUnits are the player's Rust lists (`EE_UNITS_LISTS_PENDING`, `_KILLED`). Gone:
+  the player_color, player_pending_units and player_unit_class_upgrades layout entries, the seven
+  `ee_rtspcpp_pending_*`/`killed_*` shims, the colour host cases (gamecpp `pcolor`), UC_PENDING_PUSH.
+- **EEComputerPlayer** (fork A): its 30 census host cases and 8 more field-only ones gone (Rust reads EeCpFields
+  through `cp::fields::fields_of`, ee_game `cpf`); its own members (mPlacement, mEngine, mNextState, mUnitsState) are
+  the third base EeCpObjects, found at `fields_of(cp) + size_of::<EeCpFields>()` (a start-up check); the cp_placement,
+  placement_town and placement_rust layout entries gone. EEHumanPlayer had nothing.
+- **Tech tree, towns, herds, area effects** (fork B): tech_tree_fields, node_fields, node_data, town_patrol_group and
+  herd_id layout entries gone (records at the heads' offsets; EETown's mPlayer and mPatrolGroup in EeTownFields; new
+  AreaEffectHead and AreaEffectTemplateHead); 14 host cases and 14 bridges gone. The town and herd heads stay out:
+  EEAIArea holds a C++ container before their records.
+- **Shims** (fork C): about 105 one-call C++ shims of EEPlayer, EEComputerPlayer, the groups, the events, the
+  statistics and the tech tree classes deleted; their callers call the Rust exports.
+- **sim_editor**: round 5's view-rectangle difference was the host desktop's size; batch 33's EE-SIM fixed display
+  (0e96645f2) removes it.
+
+**Next**: the player's remaining C++-object cases (mName, mCivilizationFile, mCivilization, mSavedGroups: the
+UWideString and EECivilization members) and their three layout entries; EEPPlayerEventList and EEPlayerStatistics as
+records; the town and herd heads once EEAIArea's container is Rust's; the cp_fields layout entry (EEPlayer's size is
+not a Rust constant while it holds C++ objects).
