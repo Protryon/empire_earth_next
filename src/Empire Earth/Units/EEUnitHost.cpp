@@ -249,7 +249,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_CAST_BY_ALL: return UhObject<EECalamityClass>(inB)->mIsCastByAllSelected;
     case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)UhObject<EECalamityClass>(inB)->CanCastAt(ComplexOf(UhID(inA)), sUhPoint, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);
     case EE_UNITS_UH_RESET_POINT: sUhPoint = GE3DPoint(); return 0;
-    case EE_UNITS_UH_SPLIT_CASTERS: ActiveOf(UhObject<void>(inA))->SplitCalamityCasters(UhObject<EECalamityClass>(inB), UhObject<EETechTreeNode>((uint64_t)inC), (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL); return 0;
+    case EE_UNITS_UH_SPLIT_CASTERS: ee_units_ag_split_calamity_casters((uint64_t)(uintptr_t)ActiveOf(UhObject<void>(inA)), (uint64_t)(uintptr_t)UhObject<EECalamityClass>(inB), (uint64_t)(uintptr_t)UhObject<EETechTreeNode>((uint64_t)inC), (uint64_t)(uintptr_t)static_cast<EEUnit*>((uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL)); return 0;
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);
     case EE_UNITS_UH_ATTACKABLE: return UnitOf(UhID(inA))->mUnitClass->CanBeAttacked() && EEDamageFactor(UnitOf(UhID(inA))->mUnitClass->mFamily, (long)inC) > 0.0f;

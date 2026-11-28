@@ -506,7 +506,7 @@ extern "C" void ee_screenscpp_cu_point_set(float inX, float inY, float inZ) { EE
 extern "C" bool ee_screenscpp_cu_point_at(float inX, float inY)
 { return EEPointUnitOrTile(GE2DPoint(inX, inY), EEScratch<EETile*>(kScratchCUTile), EEScratch<GE3DPoint>(kScratchCUTarget), true); }
 extern "C" void ee_screenscpp_cu_bounds_reset() { EEScratch<GERectangle>(kScratchCUBounds) = GERectangle(); }
-extern "C" void ee_screenscpp_cu_group_bounds() { gWorld.GetCurrentPlayer()->mSelectedGroup->GetBounds(EEScratch<GERectangle>(kScratchCUBounds)); }
+extern "C" void ee_screenscpp_cu_group_bounds() { ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, reinterpret_cast<float(*)[4]>(&EEScratch<GERectangle>(kScratchCUBounds))); }
 extern "C" void ee_screenscpp_cu_bounds_center() { EEScratch<GERectangle>(kScratchCUBounds).GetCenter(EEScratch<GE2DPoint>(kScratchCUCenter)); }
 extern "C" float ee_screenscpp_cu_center_x() { return EEScratch<GE2DPoint>(kScratchCUCenter).GetX(); }
 extern "C" float ee_screenscpp_cu_center_y() { return EEScratch<GE2DPoint>(kScratchCUCenter).GetY(); }
@@ -926,7 +926,7 @@ extern "C" int32_t ee_screenscpp_cur_t_tile_x(uintptr_t inCtx) { return (int32_t
 extern "C" int32_t ee_screenscpp_cur_t_tile_y(uintptr_t inCtx) { return (int32_t)static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileY(); }
 extern "C" float ee_screenscpp_cur_t_tile_height(uintptr_t inCtx) { return static_cast<EEUnit*>(CR(inCtx)->mTarget)->mTile->GetHeight(); }
 extern "C" bool ee_screenscpp_cur_can_gather(uintptr_t inCtx, uint32_t inFlags)
-{ return static_cast<EESelectedGroup*>(CR(inCtx)->mGroup)->FindUnitWithFlags(inFlags)->CanGather(static_cast<EEUnit*>(CR(inCtx)->mTarget), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileX(), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileY(), false, false); }
+{ return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(static_cast<EESelectedGroup*>(CR(inCtx)->mGroup), 4, (int64_t)(unsigned long)inFlags)))->CanGather(static_cast<EEUnit*>(CR(inCtx)->mTarget), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileX(), static_cast<EEUnit*>(CR(inCtx)->mTarget)->GetTileY(), false, false); }
 extern "C" void ee_screenscpp_cur_set_shielded(bool inShielded) { EEScratch<bool>(kScratchCurShielded) = inShielded; }
 extern "C" bool ee_screenscpp_cur_convert(uintptr_t inCtx, uint32_t inIndex)
 { return ee_units_ucp_can_convert(static_cast<EESelectedGroup*>(CR(inCtx)->mGroup)->GetUnit(inIndex), static_cast<EEUnit*>(CR(inCtx)->mTarget)->mComplexUnit, &(EEScratch<bool>(kScratchCurShielded))); }
@@ -1126,7 +1126,7 @@ extern "C" void ee_screenscpp_mf_ghost_of_calamity(uintptr_t inRec)
 extern "C" void ee_screenscpp_mf_gate_set_technology(uintptr_t inRec, int32_t inTechnology)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mTechnology = (long)inTechnology; }
 extern "C" void ee_screenscpp_mf_gate_wall_type_from_node(uintptr_t inRec)
-{ static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mWallType = static_cast<EETechTreeNode*>(R(inRec)->mNode)->GetUnitClass(0); }
+{ static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EETechTreeNode*>(R(inRec)->mNode), 0); }
 extern "C" void ee_screenscpp_mf_gate_class_from_node(uintptr_t inRec)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mUnitClass = (gUnitClassTable[static_cast<EETechTreeNode*>(R(inRec)->mNode)->mData->mUnitClass]); }
 extern "C" void ee_screenscpp_mf_gate_initialize(uintptr_t inRec)
@@ -1423,7 +1423,7 @@ EEUIFMGMainGroup::EEUIFMGMainGroup(EEUIFMainGame* inOwner)
 // classes' units, Tech Tree/EETechTreeNode.cpp and Database/EEButtonObject.cpp)
 
 // The panel groups' values (ee_screens panel_groups_ffi.rs, which prints their texts): each one call, no logic
-extern "C" int32_t ee_screenscpp_group_conversions() { return gWorld.GetCurrentPlayer()->mSavedGroups.GetLastValue(5); }
+extern "C" int32_t ee_screenscpp_group_conversions() { return ee_units_stats_value(gWorld.GetCurrentPlayer()->mSavedGroups.mStats, 5, 1); }
 extern "C" int32_t ee_screenscpp_group_conversions_max() { return gWorldTable.GetLongValue(kWorldConversionsStatisticMax); }
 extern "C" int32_t ee_screenscpp_group_wonders_to_win() { return gWorld.mNumberOfWondersToWin; }
 extern "C" bool ee_screenscpp_group_has_player() { return gWorld.GetCurrentPlayer() != NULL; }
@@ -1948,7 +1948,7 @@ extern "C" uintptr_t ee_screenscpp_sbt_button_object_of(uintptr_t inRec)
 { return (uintptr_t)EEButtonObject::Get(SBRB(inRec)->mButton); }
 extern "C" uintptr_t ee_screenscpp_sbt_object_hot_key(uintptr_t inObject)
 { return (uintptr_t)reinterpret_cast<EEButtonObject*>(inObject)->GetHotKey(); }
-extern "C" uintptr_t ee_screenscpp_sbt_node_hot_key(uintptr_t inNode) { return (uintptr_t)SBN(inNode)->GetHotKey(); }
+extern "C" uintptr_t ee_screenscpp_sbt_node_hot_key(uintptr_t inNode) { return (uintptr_t)(UIHotKey*)ee_gamecpp_tech_node_hot_key(SBN(inNode)); }
 extern "C" void ee_screenscpp_sbt_hot_key_name(uintptr_t inRec, uintptr_t inHotKey)
 { reinterpret_cast<UIHotKey*>(inHotKey)->GetHotKeyName(SBR(inRec)->mText); }
 extern "C" void ee_screenscpp_sbt_text_upgrade_name(uintptr_t inRec, int64_t inClass)

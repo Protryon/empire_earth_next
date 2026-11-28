@@ -76,15 +76,6 @@ public:
     // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
     void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
     void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    bool GetNextEventSource(U2DPoint<long>& outSource);   // the next event's source (EEAPlayerEvent); false without one
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    long RepairEvents(EEPlayer* inPlayer, unsigned long inMajorVersion, unsigned long inMinorVersion);
-    void TickEvents(EEPlayer* inPlayer, float inElapsed);
-    void ShowEvents(EEPlayer* inPlayer);   // around a sight change
-    void HideEvents(EEPlayer* inPlayer);
-    void Clear(EEPlayer* inPlayer);   // (NULL: no world call)
-    void Call(EEPlayer* inPlayer, uint32_t inWhat, float inElapsed);
     static int32_t Host(void* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
 
     EeUnitsPlayerEvents* mList;             // the events (Rust)
@@ -116,22 +107,14 @@ public:
     EEComplexUnit* GetFirstUnit() { return this->GetUnit(0); }   // NULL when empty
     EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
-    // the rectangle around the units on the map (GERectangle: bottom, left, right, top; untouched for none)
-    void GetBounds(GERectangle& outBounds);
-    void Assign(EEGroup* inGroup);   // a hot-key group takes a selection
     EECPASGFlags GetFlags();                // the terrain flags every unit shares (EEGroup.cpp)
-    EEComplexUnit* FindUnitOfCategory(long inCategory);
-    EEComplexUnit* FindUnitWithFlags(unsigned long inFlags);
-    bool HasUnitType(long inKey);
     // (GetUnitPath: Rust's, RefreshPath in waypoints.rs)
 };
 
 // The player's current selection (RTTI EESelectedGroup > EEGroup): EEPlayer's Reset makes two
 class EESelectedGroup : public EEGroup {
 public:
-    EESelectedGroup& CopySelection(EESelectedGroup* inGroup);
     void AddUnit(EEComplexUnit* inUnit, bool inNeedsSort);
-    unsigned short GetContinent();
     EEGroup* GetSavedGroup() const { return static_cast<EEGroup*>(this->mSavedGroup); }
 };
 
@@ -146,21 +129,9 @@ public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }   // the inline members' handles
     static EEActiveGroup* New(EEPlayer* inPlayer);
     // the selected group's units for one slot; inSort 0: SortUnits first, 1: sorted slowest first afterwards
-    void Finish();   // the goal dropped, into the player's finished groups
-    bool IsReserved(const GE3DPoint& inLocation);  // 0x1efaf0: a mU3C location at (or near) inLocation
-    // 0x1ef86c (EEMessage 0xbc48f: a calamity's casters for inTarget; the others attack it)
-    void SplitCalamityCasters(EECalamityClass* inCalamity, EETechTreeNode* inNode, EEUnit* inTarget);
-    // the goal and whether it is queued; the group moves together for a location goal asking for it
-    void SetGoal(EEUnitGoal* inGoal, bool inFlag);
-    void Plan();  // 0x1edcc0 (after SetGoal)
     // a unit's stat, or the group's when it moves together (EEActiveGroup.cpp)
     float GetMaxVelocity(EEComplexUnit* inUnit);
     float GetInverseMaxVelocity(EEComplexUnit* inUnit);
-    void SpreadAroundTile(long inTileX, long inTileY);  // 0x1ef2d4 (EEMDropoffResource: the drop-off's tile)
-    void SpreadAroundUnit(EEUnit* inTarget, long inTileX, long inTileY);  // 0x1eecb2 (EEMAttackUnit: the target and its tile)
-    void KeepMobileUnits();
-    // the unit's reserved destination (the teleport calamity)
-    void TellGroup(EEComplexUnit* inUnit, const GE3DPoint& inLocation);
 };
 
 // A player's tech tree (RTTI EETechTree > RTSTechTree, vtable 0x446114, sizeof 0x554, ctor 0x1cbcc2: the player's
@@ -188,13 +159,6 @@ public:
     EETechTreeNode() = delete;   // (Rust makes the nodes)
     // whether the node can be researched now (wonders only after enough epochs or in the last epoch)
     bool GetIsAvailable() { return this->Walk(EeTechNodeOp::IsAvailable) != 0; }   // +0x04 0x1cf686
-    // +0x0c 0x1cef26: the cost of a resource for a unit class (its own costs when it has some), scaled for
-    // unit-making nodes by wonder epoch, cost set, upgrade and just-in-time manufacturing; an epoch's by the epochs
-    // advanced (TCST, TEST ONLY)
-    long GetCost(long inResource, long inUnitClass, float inScale);
-    // +0x14 0x1cf882, +0x1c 0x1cfcc9: the unit class and its buttons, and the media its research event uses
-    void LoadMedia(EEPlayer* inPlayer);
-    void UnloadMedia(EEPlayer* inPlayer);
     // +0x18 0x1cfa53 (inUnit: the researching unit): fires its event; 2 when already researched (repeatable kind 3
     // excepted), 9 when not possible; counts down a research delay (TNRS, TEST ONLY)
     long ResearchNode(EEComplexUnit* inUnit) { return this->Walk(EeTechNodeOp::Research, 0, false, inUnit); }
@@ -205,9 +169,6 @@ public:
     void SetScenEditorObsoleted(bool inValue, bool inRecurse) { this->Walk(EeTechNodeOp::SetEditorObsoleted, inValue ? 1 : 0, inRecurse); }
     // obsolete (the obsolete event, unloading its unit media unless kept) or the flag cleared
     void SetObsolete(bool inValue, bool inKeepMedia) { this->Walk(EeTechNodeOp::SetObsolete, inValue ? 1 : 0, inKeepMedia); }
-    void SetButton(unsigned long inButton);   // swapped into its unit classes
-    UIHotKey* GetHotKey();   // 0x268dc6: mData->mHotKey's
-    long GetUnitClass(unsigned long inIndex);   // the default past the end
     unsigned long GetNumUnitClasses() { return ee_tech_node_classes_count(this->mData); }
     int32_t Walk(EeTechNodeOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);   // ee_tech_walk_node
 };
@@ -218,9 +179,6 @@ typedef EETechTreeNode EETechnology;
 class EETechTreeEpoch : public EETechTreeNode {
 public:
     EETechTreeEpoch() = delete;
-    // the media of the epoch's nodes of one kind loaded (ee_sim tech node_media.rs), or unloaded
-    void LoadMediaOfKind(long inKind);
-    void UnloadMediaOfKind(long inKind);
     // the epoch's nodes of one kind researched (only those researched with the epoch when asked)
     void ResearchKind(long inKind, bool inEpochOnly) { this->EpochWalk(EeTechEpochOp::ResearchKind, inKind, inEpochOnly); }
     int32_t EpochWalk(EeTechEpochOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);   // ee_tech_walk_epoch
@@ -240,8 +198,6 @@ public:
     // an epoch's id is its position; a node is found in its epoch (EETechTreeEpochOf)
     EETechTreeNode* Get(long inID);
     RTSTechTreeNodeData* GetData(long inID) { return this->Get(inID)->mData; }   // inline (editor P7)
-    // 0x1cbdf0 (the database): every epoch block of the file, the epoch count, the epoch range reset to all epochs
-    long Load(FSFileSpec& inFile);
     static void BuildUnitClassInfo() { gTechTree.Walk(EeTechTreeOp::BuildUnitClassInfo); }   // 0x1cbe4a (gTechTree's events by unit class)
     EEPlayer* GetPlayer();   // by index when no player pointer is set
     // a loaded tree's state reapplied: editor-obsoleted techs, the epoch range, research, each epoch's counters, then
@@ -254,8 +210,6 @@ public:
     // forward to an epoch (never back), recorded in statistics series 0xc, researching up to it
     void SetEpoch(long inEpoch) { this->Walk(EeTechTreeOp::SetEpoch, inEpoch); }
     void ResetEpochRange(long inStart, long inEnd) { this->Walk(EeTechTreeOp::ResetEpochRange, inStart, inEnd); }   // the current epoch its start, no research
-    // for the local player's tree, the new epoch's name shown and the main game form's group panel refreshed
-    void UpdateInterface(bool inEpochChanged);
     int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &EETechHost, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
 };
 inline int32_t EETechTreeNode::Walk(EeTechNodeOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
@@ -266,14 +220,6 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 {
     return ee_tech_walk_epoch(this->mTree, &EETechHost, inOp, this->mTree, EeTechNodeRef{this, this, this->mData}, (int32_t)inA, inB, inUnit);
 }
-
-// One statistics series of a player, a copy GetSeries makes (the series themselves are Rust's)
-struct EEStatisticsSeries {
-    EEStatisticsSeries();
-    std::vector<EeUnitsStatPoint> mPoints;  // the points (EEStatisticsPoint: the value, the game time; ee_units player_stats.rs)
-    unsigned long mMaxValue;                // the largest value pushed (GetValue)
-    bool mKeepHistory;                      // false: Set replaces the last point
-};
 
 // What the player holds at +0x4a8: RTTI EEPlayerStatistics (vtable 0x442080). Was EEPlayerSavedGroups.
 // port (the player lane, round 1): the 31 series are a Rust object (mStats: ee_units player_stats.rs) with every
@@ -291,13 +237,9 @@ public:
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
     void Set(long inIndex, long inValue) { this->Record(0, inIndex, inValue); }
-    // the series' largest value, last value (0 without one), the points whose next one is larger
-    unsigned long GetValue(unsigned long inSeries);
-    unsigned long GetLastValue(unsigned long inSeries);
     void Clear();
     EEPlayerStatistics& operator=(const EEPlayerStatistics& inStatistics);
     void SetName(UWideString inName) { this->mName = inName; }
-    EEStatisticsSeries GetSeries(unsigned long inSeries);
     void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
 
     UWideString mName;                      // (saved)

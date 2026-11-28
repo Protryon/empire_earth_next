@@ -405,6 +405,7 @@ void EEReportLeakingUnits();
 #include "rust/game/rts.h"
 #include "rust/game/screens.h"
 #include "rust/ui/bgtableobj.h"
+#include "rust/game/tech_tree.h"
 
 int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
@@ -816,7 +817,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadWorld: return gWorldTable.Load(SPEC);
     case O::DbLoadFamily: return EETerrainTypeTable::LoadDamageTables(SPEC);
     case O::DbLoadButtons: return EEButtonObject::Load(SPEC);
-    case O::DbLoadTechTree: return gTechTree.Load(*SPEC);
+    case O::DbLoadTechTree: return ee_gamecpp_tech_load_file(&gTechTree, &*SPEC);
     case O::DbLoadAnimals: return EEAnimal::Load(SPEC);
     case O::DbLoadColorTable: return EEColorTable::Load(SPEC);
     case O::DbLoadAIUnitTargeting: return EEAIUnitTargetingTable::Load(SPEC);

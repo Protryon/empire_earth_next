@@ -21638,8 +21638,6 @@ extern void ee_units_uu_host_tiles_delete(void *v);
 
 extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
 
-extern uint8_t ee_units_uu_host_reserved(uint64_t group, const float *point);
-
 extern void ee_units_uu_host_ground_point(const float *point, float *out);
 
 extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);

@@ -110,7 +110,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_UNSELECT: ee_units_player_body(gWorld.GetPlayer((unsigned long)inA), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0f);
         return 0;
     case EE_SCENARIO_ROUND_COPY_SELECTION:
-        gWorld.GetPlayer((unsigned long)inA)->mSelectedGroup->CopySelection(gWorld.GetPlayer((unsigned long)inA)->mActiveGroup);
+        ee_units_group_with(gWorld.GetPlayer((unsigned long)inA)->mSelectedGroup, 2, gWorld.GetPlayer((unsigned long)inA)->mActiveGroup);
         return 0;
     case EE_SCENARIO_ROUND_LETTERBOX_OUT: gGraphics->PostLetterboxOut(3000);
         return 0;

@@ -21,6 +21,7 @@
 #include "ee/EEUnitUtilities.h"   // EEReplaceQueuedTechnology
 #include "rust/game/rts.h"
 #include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 
 // The pathfinding functor of attribute 42 (its step: ee_sim scenario event.rs)
 class EEUnitSetFunctorModifyPathfindingBehavior : public EEUnitSetFunctor {
@@ -80,7 +81,7 @@ extern "C" int64_t ee_scenariocpp_event(uint32_t inOp, const int64_t* a)
         P(EEUnit, 0)->SetHitPoints((long)a[1]);
         return 0;
     case EE_SCENARIO_EV_NODE_SET_BUTTON:
-        P(EETechTreeNode, 0)->SetButton(a[1]);
+        ee_gamecpp_tech_node_set_button(P(EETechTreeNode, 0), (unsigned long)a[1]);
         return 0;
     case EE_SCENARIO_EV_BUTTON: return R(EEButtonObject::Get((unsigned long)a[0]));
     case EE_SCENARIO_EV_SET_CLASS_BUTTON: P(EEPlayer, 0)->SetClassButton((unsigned long)a[1], P(EEButtonObject, 2)); return 0;

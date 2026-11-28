@@ -121,7 +121,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxU0DC: return P64(&CX->mU0DC);
     case O::CxActiveGroup: return P64(CX->mActiveGroup);
-    case O::GroupTell: ((EEActiveGroup*)p)->TellGroup((EEComplexUnit*)a[0], PT(1));
+    case O::GroupTell: ee_units_group_tell((EEActiveGroup*)p, (EEComplexUnit*)a[0], (const float(*)[3])&PT(1).mX);
         break;
     case O::CxSetLauncherClass: CX->SetLauncherClass((EEUnitClass*)a[0]);
         break;

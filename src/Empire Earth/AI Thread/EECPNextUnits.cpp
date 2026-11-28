@@ -63,6 +63,7 @@
 #include "platform/PlatSim.h"
 #include "rust/sim/ai.h"   // ee_ai_units_*: the save block's format (units_save.rs), the bindings' Lua helpers (units_lua.rs)
 #include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 #include "ee/EEUnitRegions.h"
 
 // The state is Rust's (ee_ai units_state.rs: the held set, the events, the forwarding, the enemy memory, the reflexes,
@@ -217,7 +218,7 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_WONDER_COUNT:
         return (int64_t)(unsigned long)ee_units_lists_len(((EEPlayer*)(uintptr_t)a)->mLists, EE_UNITS_LISTS_WONDERS);
     case EE_AI_UNITS_HOST_NODE_COST:
-        return me->ScaleCost(((EETechTreeNode*)(uintptr_t)a)->GetCost((long)b, (long)c, 1.0f));
+        return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
     case EE_AI_UNITS_HOST_SCALE_COST:
         return me->ScaleCost((long)a);
     case EE_AI_UNITS_HOST_CAN_PRODUCE_AS:

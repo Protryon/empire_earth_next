@@ -46,6 +46,7 @@
 #include "rust/sim/units.h"
 #include "rust/game/cp_engine.h"
 #include "rust/game/game_log.h"
+#include "rust/game/tech_tree.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // The state (Rust's record)
@@ -173,7 +174,7 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     case EE_AI_NEXT_HOST_UNIT:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
     case EE_AI_NEXT_HOST_NODE_COST:
-        return me->ScaleCost(((EETechTreeNode*)(uintptr_t)a)->GetCost((long)b, (long)c, 1.0f));
+        return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
     case EE_AI_NEXT_HOST_EPOCH_END:
         return gWorld.mGameOptions.mEpochEnd;
     case EE_AI_NEXT_HOST_LAST_ATTACKER:
