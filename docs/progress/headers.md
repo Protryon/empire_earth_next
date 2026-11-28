@@ -447,3 +447,109 @@ census (no Linux sysroot here; the address-of-temporary check does not apply: no
    `EEWorldLayoutRegister` (`ee/EERecordBase.h`), which `ee_world_record_bases_check` compares with every head at
    start-up (a head the C++ does not check is an error too). Then drop the layout entry.
 6. Regenerate the headers, build both profiles, and run the lane checks.
+
+## Round 6 (branch rust-headers6, 2026-11-27): the unit headers and the gamecpp.h headers off their function headers, the exact-type probe for same-named shims
+
+State: items 1, 2 and 5 (the shims) of the brief landed, item 3 for the one entry no other lane owns; the C++ grew
++217 lines (target -1,000 not met: the out-of-line moves cost about one line a body, the probe passes removed
+-411). No forks (disk). Base: dc123c2c1 (round 5; batch 32's origin/rust 9d7c720d7 not merged: batch 33, which
+carries rounds 4 and 5, had not landed when the round stopped).
+
+### What moved
+
+- **The unit headers off rust/sim/units.h** (item 1; one header a commit, d69d7701d .. 309605db2):
+  - EEUnitKind.h includes rust/sim/records.h: the unit kind bits (EE_GOAL_KIND_*, EE_CLASS_KIND_*,
+    EE_OBJECT_KIND_*) and the class bodies' rows (EE_UNITS_BODY_*) are listed in sim's records.rs.
+  - EEUnitStore.h, EEUnitUpdate.h, EEPhysics.h, EEAirTrafficControl.h, EEWUnitsOffMapInfo.h named none of it.
+  - EEUnitAction.h (1 body), EEUnitClassImprovement.h (2), EEUnitVectorItem.h (14, EEGoalDeque's and the queue's),
+    EEPhysicsModel.h (3), EEUnit.h (237 bodies naming units.h, cp.h, combat.h, and EEComplexUnit::Step; to
+    EEComplexUnit.cpp, EEUnitClass.cpp, EEUnit.cpp, EEUnitClassUpgrade.cpp), EEUnitGoal.h (83 bodies naming units.h,
+    combat.h or their records through Location()/Attack(); EEUGRust.cpp): out of line (build/hd5/outline.py).
+  - sim's records.rs also lists EeUnitsGoalQueue, EeUnitsUnitSaveIo (RTSUnit.h's save callback: a `using`
+    alias, so no forward declaration), EeUnitsWaypoint(s). Shims inlined on the way: EEAddDeadUnitStatistic (4
+    callers), EEUGRust.h's EELocationGoalPoint, EESetLocationGoalPoint, EELocationGoalYaw.
+  - 82729ba5c (build/hd6/compact.py): the round's out-of-line bodies one line each, as they were in their headers.
+  - Units rebuilt by a touch of a header (build/hd6/incmeasure.py, static include closure of the 245 exe units):
+
+    | header | round 5 | round 6 |
+    |---|---|---|
+    | rust/sim/units.h | 111 | 74 (69 before the probe passes added it to the .cpp files of their inlined calls) |
+    | rust/sim/cp.h | 104 | 38 |
+    | rust/sim/combat.h | 101 | 54 |
+    | rust/game/gamecpp.h | 148 | 84 |
+
+- **The 30 headers that included rust/game/gamecpp.h** (item 2, 843256066), and the six that had it through them
+  (EEEffectManager.h, EEROUserInterface.h, EEROTerrain.h, EEROGroundShadows.h, EEROUnits.h, EEROEffects.h): their
+  bodies that name it out of line, one line each (build/hd6/gc_out.py picks each class's .cpp, with a map for the
+  classes whose .cpp is named otherwise), and they include rust/game/records.h. ee/EEMessageCapture.h, which only
+  repeated three of its declarations, is gone (8154e12e6).
+- **The world layout's rts_map_fields** (item 3, e0bc883de): MapView reads EEMap's RTSMap record at RtsMapHead's
+  offset. The other entries the seven heads cover belong to the units lane (rts_unit_fields, unit_class_fields,
+  class_links, stats_fields, stats_links) and the player/tech lane (rts_player_fields, player_saved, player_fields,
+  tech_tree_fields, node_fields): left to them.
+- **The exact-type probe** (item 5; 5faf55fd3, 04b6b327d, 8b1b4854b: 60 + 118 + 42 = 220 one-call wrappers of Rust
+  exports inlined at their callers, build/hd6/inline6.py, probe6.py, parse6.py, from round 4's inline.py):
+  - every member shim's call sites are probed: each site's object is wrapped in `EEHD6T<id>(obj)`, a template whose
+    static_assert always fails; the compiler's note names the object's static type at every site in one compile.
+    Only the sites typed as the shim's class are inlined; same-named members of other classes are left alone.
+  - each shim is then compiled as `Ret Name(params) = delete;`: a caller the probe or the text scan missed (another
+    type reaching it, an overload, a macro) is a compile error; the shims it names are kept and the pass reruns.
+    Only then do the shims go.
+  - the second pass also takes the shims whose arguments name their own members (a bare mFoo is this->mFoo: the
+    call site gets obj->mFoo; an object used twice must be a plain name) or globals; shims with a call site in
+    tests/ or tools/ (compiled by other tools) stay.
+  - Not taken: virtuals (89), names the harness names by Class::Name (59), constructors (37), overloaded names
+    (48), sites whose argument types differ from the shim's parameters without a literal (each such site stays,
+    and its shim with it).
+
+### Measures (port_metrics dc123c2c1 -> 843256066)
+
+| part | cpp_lines | code | shim | logic | other |
+|---|---|---|---|---|---|
+| the unit headers off units.h (EEUnit.h, EEUnitGoal.h, the small ones) | +867 | +556 | +205 | +351 | rust_lines +33 |
+| rts_map_fields | -1 | -1 | 0 | -1 | layout -1 |
+| the probe passes (220 shims) | -411 | -308 | -257 | -51 | |
+| compact (one line a body) | -468 | -214 | -213 | -1 | |
+| EEMessageCapture.h | -20 | -4 | 0 | -4 | |
+| the gamecpp.h headers | +250 | +141 | -10 | +151 | |
+| **round** | **+217** | +170 | -275 | +445 | cpp_files 0, classes 0, extern_c 0, unsafe 0, layout -1, rust_lines +31 |
+
+logic +445 is the moved bodies counted again in the .cpp files (a multi-statement body counts as logic wherever it
+is). No behaviour change: the oracle is identical.
+
+### Gates (on 843256066, the rustfmt fix a4e23baca after it; base dc123c2c1; origin/rust not merged)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (EE-AOC 290, EE-SIM 291, test 290 inputs) on every commit that changed C++ |
+| `rust_build.py header` / `gate` | current (376 headers) / tests and clippy PASS, rustfmt found two format lines (fixed: the rustfmt commit; `cargo fmt --check` clean) |
+| oracle seeds 2-7 (against round 5's hd5b) | identical |
+| captures late, units, groups, calamity, effects | PASS (598, 510, 6, 623, 18 digests) |
+| captures oracle, scenario | every digest equal but CAMU seeds 2-3 (the camera's record). Not this round: the round's base dc123c2c1, built in a scratch worktree, writes the same CAMU records bit for bit (seed 2, 86,410 records), and units 15, player/tech 5 and game core 19's base runs see the same CAMU and sim_editor `view=0,25,1536,781` today: the machine's display (the viewport's size), not code |
+| saveload matrix | PASS |
+| `scenario_check.py` | 26/27 (AOCAsian "the breaking point": timed out waiting for form 4 at 0 ms, the known flake); rerun alone 27/27 |
+| `sim_editor.py`, `--civbuilder` | FAIL only in the formstate `view=`/`edges=` rectangles (1536x781 against 1382x783: the display, as above; seen at other lanes' bases), PASS (4,062) |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS, 185/185 exit 0 |
+| `gates.sh` | GATES PASS: tour; ai-game time-cap units [4, 36, 37], alive_computers [2, 3], classic_lua x 2; lan-game |
+| editor tour, `random-game --box-select --orders --seed 7` | PASS, PASS (BOX SELECT, ORDERS) |
+
+Captures run: oracle and late (always); units and groups (the unit headers' bodies, EEActiveGroup/EESelectedGroup
+shims), scenario (shims in the scenario manager, effects and editor), calamity (EECalamity*, the calamity
+helper's bodies), effects (EEEffect.h, EEEffectManager.h). Not run: transport, space, missile, app, placement;
+eedata check/cppgate (no table, rule or text compiler change).
+
+### Left
+
+- Merge origin/rust once batch 33 lands (rounds 4 and 5 arrive through it; the round's EEUnit.h and EEUnitGoal.h
+  moves meet units 15's edits of the same headers: take theirs and rerun build/hd5/outline.py, then
+  build/hd6/compact.py on the .cpp files).
+- Item 4: EEUnit's and EEComplexUnit's heads are possible now (RTSUnit and EEUnit have no C++ data members left:
+  `head { rts: RtsUnitHead } records { fields: EeUnitsUnitFields }`, and the complex unit's three records): the
+  units lane's layout entries (unit_fields, complex_unit_fields) would go with them. EEMap, EEComputerPlayer,
+  EEPhysics, EETown wait for their first bases' members.
+- Item 5's include trim (fork C's htrim) not run; item 6 (the census refresh) waits for batch 33 on origin/rust.
+- The round 5 out-of-line blocks (EEPlayer.cpp, EEMap.cpp, EETile.cpp, RTSMap.cpp, RTSTile.cpp, RTSWorld.cpp,
+  RTSUnit.cpp, EEWorld.cpp, EECameraControl.cpp, EEGameOptions.cpp, EETechTree.cpp) compact by -222 lines once
+  batch 33 has placed them.
+- Another probe pass finds few: what is left is mostly virtual, harness-named, overloaded or with mismatched
+  argument types.

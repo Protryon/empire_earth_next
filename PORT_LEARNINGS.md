@@ -42346,3 +42346,37 @@ worktrees and the lead; batch 29 landed mid-round and was merged into the lead.
   their text; one-line bodies stay one line.
 - **Bash tool heredocs halve backslashes** (`\\n` arrives as `\n`): write Python or Rust with escapes through the
   Write/Edit tools, not a heredoc.
+
+## The game headers lane, round 6: the unit headers and the gamecpp.h headers off their function headers, the exact-type probe for same-named shims (build/hd6 inline6.py, probe6.py, compact.py; branch rust-headers6, 2026-11-27)
+
+- **A compiler-printed type is the cheapest exact-type probe**: `template <int N, class T> T&& EEHD6T(T&& o)
+  { static_assert(sizeof(T) == 0, "EEHD6T"); ... }` wrapped around each call site's object always fails, and the
+  note `in instantiation of function template specialization 'EEHD6T<17, EEPChecksum *&>'` names the object's static
+  type at every site in one compile (-ferror-limit=0 is clang_build's default). A shim whose name other classes'
+  members share is then inlined only at the sites typed as its class. build.py keeps the last 2,000 characters of a
+  failed unit's log: build/hd6/fullcompile.py prints the whole log (hundreds of notes per unit).
+- **`= delete` is the proof a shim has no caller left**: before deleting a member shim, compile it as
+  `Ret Name(params) = delete;`. A call the text scan missed (a macro, a derived object, an overload resolution that
+  would silently pick a base class's or another overload's member once the shim is gone) is then a compile error,
+  not a quiet rebind. Deleting the `= delete` declaration afterwards cannot change any other call: no call resolved
+  to it. clang says only "attempt to use a deleted function" at the call: map it by the names on that line.
+- **A declaration search by name must check the enclosing class**: the first pass found `Remove(...);` and
+  `SetPlayer(...);` in other classes and deleted those declarations (UReferenceContainer, RTSWorld); the build caught
+  it, but a dead declaration would have gone silently. `enclosing_class(mask, pos)` (the innermost class body around
+  the match) == the shim's class, and none for a free function.
+- **Sites outside build.py's units**: tools/ and tests/ are compiled by other tools (gx_test, storegate, the
+  goldens), so a shim with a site there stays (the first final pass had inlined 13 there, unchecked).
+- **Out-of-line bodies cost lines in the measure**: outline.py's `Head\n{ body }\n\n` form is three lines a body;
+  compact.py makes each one line as it was in its header (-466 on the unit headers' bodies). A header's out-of-line
+  move still costs about one line a body (the declaration stays).
+- **The units that had a function header through a class header** are found by the build: the template body in
+  EEDatabaseTables.h (LoadDamageTables) named rust/sim/combat.h through EEUnit.h; RTSUnit.h's
+  `EeUnitsUnitSaveIo` (a `using` alias, so no forward declaration: it went to sim's records.rs) came through
+  EEUnitStore.h; .cpp files whose class header they never included (EEROUserInterface.cpp, EECalamityManager.cpp)
+  got the out-of-line bodies and the include.
+- **The CAMU capture and sim_editor's view rectangles moved with the machine's display on 2026-11-27** (1536x781
+  against the goldens' 1382x783): the round's base wrote the same CAMU records bit for bit and other lanes' base runs
+  showed the same view; a capture tag that reads the viewport is environmental, so compare it against a base run on
+  the same machine before bisecting code.
+- **build/hd6/addinc.py put an include after the file's last #include**, which in EEPlayer.cpp and EEUIShell.cpp is
+  past the first use (they include mid-file): movinc.py moves it after the first include.
