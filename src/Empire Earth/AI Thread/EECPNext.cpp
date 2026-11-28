@@ -159,12 +159,8 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         EECPNextAppend(outRecord, EECPAIText(theAI->script, theAI->script_len));
         return 1;
     }
-    case EE_AI_NEXT_HOST_UNITS_STATE:
-        return (int64_t)(uintptr_t)EECPUnitsRust(me);
     case EE_AI_NEXT_HOST_PENDING_EPOCH:
         return EECPPendingEpoch(me);
-    case EE_AI_NEXT_HOST_CAN_GATHER:
-        return me->mCanGather ? 1 : 0;
     case EE_AI_NEXT_HOST_RC_COUNT:   // the centres (ee_sim::cp lists.rs)
         return (int64_t)ee_cp_center_count(me);
     case EE_AI_NEXT_HOST_RESOURCE_USERS:
@@ -183,8 +179,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(((EEComplexUnit*)(uintptr_t)a)->mLastAttacker);
     case EE_AI_NEXT_HOST_STATE:
         return (int64_t)(uintptr_t)EECPNextGetState(me);
-    case EE_AI_NEXT_HOST_STATE_OF:
-        return (int64_t)(uintptr_t)me->mNextState;
     case EE_AI_NEXT_HOST_DEBUG_OUT:
         ESDebugOut("%s", (const char*)(uintptr_t)a);
         return 0;
@@ -198,8 +192,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return gCPTraceHashOn ? 1 : 0;
     case EE_AI_NEXT_HOST_CP_UPDATE: me->Update((unsigned long)a);
         return 0;
-    case EE_AI_NEXT_HOST_STARTED:
-        return me->mIsStarted ? 1 : 0;
     case EE_AI_NEXT_HOST_SIM_FIRST_UNIT:
         return (int64_t)(uintptr_t)gWorld.mUnits.mFirst;
     case EE_AI_NEXT_HOST_SIM_NEXT_UNIT:

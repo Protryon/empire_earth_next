@@ -45,9 +45,25 @@ fn player_read(op: u32, p: u64, a: i64) -> Option<i64> {
     }
 }
 
+/// The computer player reads (`p` a live `EEComputerPlayer`) answered from its record in place; None for another
+/// read.
+fn computer_read(op: u32, p: u64) -> Option<i64> {
+    let c = crate::cp::fields::fields_of(p);
+    // SAFETY: the hook's live computer player (an earlier read answered it), on the simulation thread
+    unsafe {
+        Some(match op {
+            sm_capture::EE_SCENARIO_CAP_COMPUTER_LAND => (*c).mFavoriteLandType as i64,
+            sm_capture::EE_SCENARIO_CAP_COMPUTER_SEA => (*c).mFavoriteSeaType as i64,
+            sm_capture::EE_SCENARIO_CAP_COMPUTER_AIR => (*c).mFavoriteAirType as i64,
+            sm_capture::EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => (*c).mDifficulty as i64,
+            _ => return None,
+        })
+    }
+}
+
 impl CaptureWorld for Game {
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
-        if let Some(v) = player_read(op, p, a) {
+        if let Some(v) = player_read(op, p, a).or_else(|| computer_read(op, p)) {
             return v;
         }
         use crate::scenario::{entry, world_views};

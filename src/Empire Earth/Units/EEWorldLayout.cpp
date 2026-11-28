@@ -67,6 +67,11 @@ void EEWorldLayoutRegister()
         || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
         || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
         Fail("a first base is not at offset 0");
+    // EeCpObjects right after EeCpFields (ee_sim cp objects.rs objects_of reads it there)
+    if (EERecordBaseOffset<EEComputerPlayer, EeCpObjects>() != EERecordBaseOffset<EEComputerPlayer, EeCpFields>() + sizeof(EeCpFields))
+        Fail("EeCpObjects does not follow EeCpFields in EEComputerPlayer");
+    // EECPPlacement is its Rust record (cp placement.rs EeCpPlacementObj: Rust reads its members by their offsets)
+    static_assert(std::is_standard_layout<EECPPlacement>::value && sizeof(EECPPlacement) == sizeof(EeCpPlacementObj), "EECPPlacement is EeCpPlacementObj");
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
     const EeRecordBase theBases[] = {
         EE_RECORD_BASE(RTSUnit, EeUnitsRtsUnitFields),
@@ -175,9 +180,6 @@ void EEWorldLayoutRegister()
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
-    theLayout.cp_placement = offsetof(EEComputerPlayer, mPlacement) - EERecordBaseOffset<EEComputerPlayer, EEPlayer>();
-    theLayout.placement_town = offsetof(EECPPlacement, town);
-    theLayout.placement_rust = offsetof(EECPPlacement, rust);
     theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
     theLayout.unit_in_store = offsetof(RTSUnit, mInUnitStore);

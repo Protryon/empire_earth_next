@@ -92,7 +92,7 @@ fn detached(c: &UnitView<'_>) -> bool {
 
 /// The player's per-unit state (`EECPUnitsReflexOn`, `EECPUnitsHolds`)
 fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
-    let u = host(EE_AI_NEXT_HOST_UNITS_STATE, me, 0, 0, 0) as usize as *mut c_void;
+    let u = units_state_of(me);
     if u.is_null() {
         return name != c"held";
     }
@@ -101,7 +101,7 @@ fn reflex_on(me: *mut c_void, name: &CStr) -> bool {
 }
 
 fn holds(me: *mut c_void, id: c_long) -> bool {
-    let u = host(EE_AI_NEXT_HOST_UNITS_STATE, me, 0, 0, 0) as usize as *mut c_void;
+    let u = units_state_of(me);
     // SAFETY: as above
     !u.is_null() && unsafe { crate::ai::units_bind::ee_ai_units_holds(u, id) }
 }

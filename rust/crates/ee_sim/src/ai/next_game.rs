@@ -56,8 +56,6 @@ pub const EE_AI_NEXT_HOST_CLASS_NAME: i32 = 12;
 pub const EE_AI_NEXT_HOST_CLASSIC_AI: i32 = 13;
 /// the script of the manifest's AI `a` (a C string) appended to `out` -> 1, 0: not in the manifest
 pub const EE_AI_NEXT_HOST_AI_SCRIPT: i32 = 14;
-/// the player's per-unit state (`mUnitsState->mRust`, 0: none)
-pub const EE_AI_NEXT_HOST_UNITS_STATE: i32 = 15;
 /// the placement's town centre tile into `out` (two i64) -> 1, 0: no placement
 pub const EE_AI_NEXT_HOST_TOWN: i32 = 16;
 /// a: 0 `GetTotalPopulation(true, false)`, 1 `GetPopulationLimit(0)`, 2 `GetTotalPopulation(true, true)`,
@@ -65,8 +63,6 @@ pub const EE_AI_NEXT_HOST_TOWN: i32 = 16;
 pub const EE_AI_NEXT_HOST_POPULATION: i32 = 17;
 /// `EECPPendingEpoch(player)`
 pub const EE_AI_NEXT_HOST_PENDING_EPOCH: i32 = 18;
-/// `mCanGather`
-pub const EE_AI_NEXT_HOST_CAN_GATHER: i32 = 20;
 /// `GetNumResourceCenters()`
 pub const EE_AI_NEXT_HOST_RC_COUNT: i32 = 21;
 /// the centre `a`'s `mUnit` (handle), `mIsActive`, `mUnits.size()` into `out` (three i64)
@@ -105,8 +101,6 @@ pub const EE_AI_NEXT_HOST_LAST_ATTACKER: i32 = 40;
 pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
 pub const EE_AI_NEXT_HOST_MICRO_PLAYER: i32 = 44;
-/// `player->mNextState` (0: none)
-pub const EE_AI_NEXT_HOST_STATE_OF: i32 = 45;
 /// `ESDebugOut("%s", a)`
 pub const EE_AI_NEXT_HOST_DEBUG_OUT: i32 = 47;
 /// the player's `mPlayerID`
@@ -136,8 +130,6 @@ pub const EE_AI_NEXT_HOST_DISTANCE2: i32 = 58;
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
-/// the player's `mIsStarted`
-pub const EE_AI_NEXT_HOST_STARTED: i32 = 61;
 /// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
@@ -154,6 +146,18 @@ extern "C" {
 /// `out` is a live `std::string`.
 pub(crate) unsafe fn string_append(out: *mut c_void, bytes: &[u8]) {
     ee_ai_next_string_append(out, bytes.as_ptr(), bytes.len());
+}
+
+/// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
+pub(crate) fn units_state_of(me: *mut c_void) -> *mut c_void {
+    // SAFETY: a live computer player (the engine's callers hold it)
+    unsafe { (*crate::cp::objects::objects_of(me as u64)).mUnitsState }
+}
+
+/// Computer player `me`'s next state (`mNextState`, null: none), read in place.
+pub(crate) fn next_state_of(me: *mut c_void) -> *mut NextState {
+    // SAFETY: as above
+    unsafe { (*crate::cp::objects::objects_of(me as u64)).mNextState as *mut NextState }
 }
 
 fn host(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
@@ -1025,7 +1029,7 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
 
 /// The ids the script holds (`EECPUnitsHeld`)
 fn held_ids(me: *mut c_void) -> Vec<c_long> {
-    let units = host(EE_AI_NEXT_HOST_UNITS_STATE, me, 0, 0, 0) as usize as *mut c_void;
+    let units = units_state_of(me);
     if units.is_null() {
         return Vec::new();
     }
@@ -1681,7 +1685,7 @@ fn town_distance(me: *mut c_void, x: c_long, y: c_long) -> c_long {
 }
 
 fn has_state(me: *mut c_void) -> bool {
-    host(EE_AI_NEXT_HOST_STATE_OF, me, 0, 0, 0) != 0
+    !next_state_of(me).is_null()
 }
 
 /// `EECPNextTraceHit`: a hit on a land citizen (`attacker` the attacker's player id).
@@ -2239,7 +2243,7 @@ unsafe fn strategy_step(me: *mut c_void, p: *mut NextState, id: c_ulong, view: &
 
 /// The per-unit interface was used (`EECPUnitsUsed`)
 fn units_used(me: *mut c_void) -> bool {
-    let u = host(EE_AI_NEXT_HOST_UNITS_STATE, me, 0, 0, 0) as usize as *mut c_void;
+    let u = units_state_of(me);
     // SAFETY: the player's live per-unit state
     !u.is_null() && unsafe { crate::ai::units_bind::ee_ai_units_used(u) }
 }
@@ -2289,7 +2293,8 @@ pub unsafe extern "C" fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
     (*p).note_epoch(g.tree().map_or(0, |t| t.current_epoch() as c_long), time);
-    if host(EE_AI_NEXT_HOST_CAN_GATHER, me, 0, 0, 0) != 0 {
+    // SAFETY: the live computer player's record
+    if unsafe { (*crate::cp::fields::fields_of(me as u64)).mCanGather } {
         reflex::flee_raids(me);
     }
     let saved = scope(c"next");
@@ -2435,7 +2440,7 @@ unsafe fn save_check(me: *mut c_void, p: *mut NextState, bytes: &[u8]) {
 /// `me` is a live computer player, `out` a live `std::string`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_ai_next_save(me: *mut c_void, out: *mut c_void) -> bool {
-    let p = host(EE_AI_NEXT_HOST_STATE_OF, me, 0, 0, 0) as usize as *mut NextState;
+    let p = next_state_of(me);
     if p.is_null() {
         return true;
     }
@@ -2514,9 +2519,9 @@ pub unsafe extern "C" fn ee_ai_next_micro_tick(time: c_ulong) {
         if cp.is_null() {
             continue;
         }
-        let units = host(EE_AI_NEXT_HOST_UNITS_STATE, cp, 0, 0, 0) as usize as *mut c_void;
+        let units = units_state_of(cp);
         crate::ai::units_bind::ee_ai_units_second(units, cp, time as c_long);
-        let p = host(EE_AI_NEXT_HOST_STATE_OF, cp, 0, 0, 0) as usize as *mut NextState;
+        let p = next_state_of(cp);
         let mut micro = crate::ai::units_bind::ee_ai_units_micro_next(units);
         let lua = (*p).lua;
         if lua.is_null() || !(*p).started || (*p).failed || micro == MICRO_NONE {

@@ -36,11 +36,8 @@ use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 // ---- the player host's operations (EEComputerPlayer.cpp ee_cp_player_host; `a`, `b` units, players or C++ objects)
 /// `EEPlayer::AddResource(v0, v1)`
 pub const EE_CP_PLAYER_BASE_ADD_RESOURCE: i32 = 340;
-/// the player's `mNextState` (0: none); `EECPNextGetState(player)` (made when missing)
-pub const EE_CP_PLAYER_NEXT_STATE: i32 = 341;
+/// `EECPNextGetState(player)` (made when missing)
 pub const EE_CP_PLAYER_NEXT_STATE_GET: i32 = 342;
-/// `EECPUnitsRust(player)` (0: no units state)
-pub const EE_CP_PLAYER_UNITS_STATE: i32 = 343;
 /// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
 pub const EE_CP_PLAYER_BASE_CAN_PRODUCE: i32 = 344;
 /// `EEPlayer::UnitCompleted(a)`, `UnitPlaced(a)`, `UnitTaken(a, v0)`
@@ -266,10 +263,12 @@ impl Cp {
         crate::ai::personality::experiment(self.id(), name)
     }
     fn next_state(&self) -> *mut c_void {
-        self.q(EE_CP_PLAYER_NEXT_STATE, 0, 0, &[]) as usize as *mut c_void
+        // SAFETY: a live computer player
+        unsafe { (*super::objects::objects_of(self.me())).mNextState as *mut c_void }
     }
     fn units_state(&self) -> *mut c_void {
-        self.q(EE_CP_PLAYER_UNITS_STATE, 0, 0, &[]) as usize as *mut c_void
+        // SAFETY: a live computer player
+        unsafe { (*super::objects::objects_of(self.me())).mUnitsState }
     }
     fn trace_on(&self) -> bool {
         self.on(EE_CP_PLAYER_TRACE_ON)
@@ -301,7 +300,7 @@ impl Cp {
     }
     fn placement(&self) -> u64 {
         // SAFETY: a live computer player
-        unsafe { std::ptr::read((self.me() as usize + layout().cp_placement as usize) as *const usize) as u64 }
+        unsafe { (*super::objects::objects_of(self.me())).mPlacement as u64 }
     }
 }
 
@@ -311,16 +310,14 @@ impl Cp {
 /// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
 pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
     let l = layout();
-    // SAFETY: the caller's contract; the layout's offsets are the build's
+    // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
+    // it); the layout's offsets are the build's
     unsafe {
-        let placement = std::ptr::read((player as usize + l.cp_placement as usize) as *const usize);
-        let (town, rust) = if placement == 0 {
+        let placement = (*super::objects::objects_of(player)).mPlacement as *mut super::placement::EeCpPlacementObj;
+        let (town, rust) = if placement.is_null() {
             (std::ptr::null_mut(), std::ptr::null_mut())
         } else {
-            (
-                (placement + l.placement_town as usize) as *mut c_long,
-                std::ptr::read((placement + l.placement_rust as usize) as *const *mut super::placement::EeCpPlacement),
-            )
+            (std::ptr::addr_of_mut!((*placement).town) as *mut c_long, (*placement).rust)
         };
         let t = WorldRead::begin();
         let player_id = PlayerView::of(&t, player).map_or(0, |p| p.id());
@@ -1518,22 +1515,15 @@ fn restore_managers(cp: &Cp, major: c_ulong, minor: c_ulong, result: c_long) -> 
 
 /// `new EECPPlacement(player)` into `mPlacement`: no town centre tile, a new Rust placement.
 fn placement_new(player: u64) {
-    let l = layout();
-    assert!(
-        l.placement_town as usize == std::mem::offset_of!(super::placement::EeCpPlacementObj, town)
-            && l.placement_rust as usize == std::mem::offset_of!(super::placement::EeCpPlacementObj, rust),
-        "ee_sim::cp: EECPPlacement is a view of EeCpPlacementObj"
-    );
+    // (`EECPPlacement` is a view of `EeCpPlacementObj`: EEWorldLayout.cpp checks it)
     // the `EEComputerPlayer*` of the `EEPlayer*` (its first base)
     let object = Box::new(super::placement::EeCpPlacementObj {
         town: [-10000, -10000],
         player: player as usize as *mut c_void,
         rust: pg::ee_cp_placement_new(),
     });
-    // SAFETY: the player's `mPlacement` slot (the layout's)
-    unsafe {
-        std::ptr::write((player as usize + l.cp_placement as usize) as *mut usize, Box::into_raw(object) as usize)
-    };
+    // SAFETY: the player's `mPlacement`
+    unsafe { (*super::objects::objects_of(player)).mPlacement = Box::into_raw(object) as *mut _ };
 }
 
 /// `delete mPlacement` (the slot keeps the pointer, as the C++ did).
@@ -1543,7 +1533,7 @@ fn placement_new(player: u64) {
 unsafe fn placement_delete(player: u64) {
     // SAFETY: the caller's contract
     unsafe {
-        let at = std::ptr::read((player as usize + layout().cp_placement as usize) as *const usize);
+        let at = (*super::objects::objects_of(player)).mPlacement as usize;
         if at != 0 {
             let object = Box::from_raw(at as *mut super::placement::EeCpPlacementObj);
             pg::ee_cp_placement_free(object.rust);

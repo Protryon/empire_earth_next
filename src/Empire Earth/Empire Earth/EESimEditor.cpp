@@ -54,7 +54,6 @@
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EECBUIListBox.h"
@@ -130,7 +129,6 @@ std::string sText;                          // the last text answered (the UI th
 #define CO ((EESMCondition*)p)
 #define AR ((EESMArea*)p)
 #define PL ((EEPlayer*)p)
-#define CP ((EEComputerPlayer*)p)
 #define UN ((EEUnit*)p)
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
@@ -316,14 +314,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::PlayerResourceCap: return PL->mResourceCaps[a[0]];
     case O::PlayerEnemy: return (long)PL->mEnemies[a[0]];
     case O::PlayerPurchasedUpgrades: return PL->mCivilization.mPurchasedUpgrades.size();
-    case O::ComputerActive: return CP->mActive;
-    case O::ComputerIsCheating: return CP->mIsCheating;
-    case O::ComputerCanAttack: return CP->mCanAttack;
-    case O::ComputerCanDefend: return CP->mCanDefend;
-    case O::ComputerCanBuild: return CP->mCanBuild;
-    case O::ComputerCanExplore: return CP->mCanExplore;
-    case O::ComputerIgnoreOthers: return CP->mIgnoreOthers;
-    case O::ComputerCanGather: return CP->mCanGather;
     case O::UnitIsEditorSelected: return UN->mIsEditorSelected;
     // the ghosts
     case O::GhostsChanged: gGhostUnitsChanged = true;
@@ -599,7 +589,6 @@ extern "C" double ee_simcpp_sed_float(EeSimDriverSed inOp, uintptr_t p, const in
     switch (inOp) {
     case O::ControlBgOpacity: return CTL->GetBgOpacity();
     case O::PlayerAvailablePoints: return (double)PL->mCivilization.mAvailablePoints;
-    case O::ComputerCitizens: return CP->mCitizenPercentage;
     default: break;
     }
     return 0.0;

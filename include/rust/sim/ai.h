@@ -46,9 +46,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_CLASSIC_AI = 13;
 /// the script of the manifest's AI `a` (a C string) appended to `out` -> 1, 0: not in the manifest
 constexpr static const int32_t EE_AI_NEXT_HOST_AI_SCRIPT = 14;
 
-/// the player's per-unit state (`mUnitsState->mRust`, 0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_UNITS_STATE = 15;
-
 /// the placement's town centre tile into `out` (two i64) -> 1, 0: no placement
 constexpr static const int32_t EE_AI_NEXT_HOST_TOWN = 16;
 
@@ -58,9 +55,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_POPULATION = 17;
 
 /// `EECPPendingEpoch(player)`
 constexpr static const int32_t EE_AI_NEXT_HOST_PENDING_EPOCH = 18;
-
-/// `mCanGather`
-constexpr static const int32_t EE_AI_NEXT_HOST_CAN_GATHER = 20;
 
 /// `GetNumResourceCenters()`
 constexpr static const int32_t EE_AI_NEXT_HOST_RC_COUNT = 21;
@@ -119,9 +113,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
 constexpr static const int32_t EE_AI_NEXT_HOST_MICRO_PLAYER = 44;
 
-/// `player->mNextState` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_STATE_OF = 45;
-
 /// `ESDebugOut("%s", a)`
 constexpr static const int32_t EE_AI_NEXT_HOST_DEBUG_OUT = 47;
 
@@ -162,9 +153,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_DISTANCE2 = 58;
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 constexpr static const int32_t EE_AI_NEXT_HOST_AREAS = 60;
-
-/// the player's `mIsStarted`
-constexpr static const int32_t EE_AI_NEXT_HOST_STARTED = 61;
 
 /// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
 /// shared random seed, the inputs processed
