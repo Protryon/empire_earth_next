@@ -300,9 +300,6 @@ pub enum EeGameCpp {
     ModelPart0,
     GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
-    CalFields,
-    /// `static_cast<EeCalamityLinks*>(calamity)` (its pointer members and effect handle)
-    CalLinks,
     CalRect,
     CalTargetLoc,
     CalShakeLoc,
@@ -608,7 +605,6 @@ pub enum EeGameCpp {
     EffDestroyedCount,
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
     // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
-    StTail,
     StChecksumReset,
     StDeleteMap,
     StDeleteScenario,
@@ -2329,8 +2325,6 @@ pub enum EeGameCpp {
     DeStormSet,
     DeColorLoad,
     DeC24,
-    /// `static_cast<EeEnvironmentFields*>(manager)`
-    DeFields,
     DeC18,
     DeColorSave,
     DeStormClear,

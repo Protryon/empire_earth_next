@@ -102,7 +102,7 @@ const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::StTail, st) }
+    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
 }
 
 fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {

@@ -19,7 +19,6 @@ use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::{Ge3DPoint, GeRectangle};
 use ee_sim::tech::calamity_class::{self as cc, EeCalamityClassFields};
-use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::tech::contagion_functor::EeContagionFunctorFields;
 use ee_sim::tech::contagion_save::EeContagionHelperFields;
 use ee_sim::tech::contagion_store_ffi as cs;
@@ -332,7 +331,7 @@ fn loaded_state(r: &mut Record, k: P) {
             *rec::<GeRectangle>(O::CalRect, k),
             *rec::<Ge3DPoint>(O::CalTargetLoc, k),
             *rec::<Ge3DPoint>(O::CalShakeLoc, k),
-            *rec::<EeCalamityFields>(O::CalFields, k),
+            *crate::gamecpp::records::cal_fields(k),
         )
     };
     for v in [rect.left, rect.top, rect.right, rect.bottom, at.x, at.y, at.z, shake.x, shake.y, shake.z] {
@@ -399,7 +398,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_save(k: *mut c_void, index: c_ulon
     loaded_state(&mut r, copy);
     r.u32(super::calamity_objects::ee_gamecpp_calamity_checksum(copy as *mut c_void) as u32);
     // SAFETY: the copy's record
-    unsafe { (*rec::<EeCalamityFields>(O::CalFields, copy)).mOriginatingUnitID = 0 }; // (no caster unit and an id: the destructor leaves the class's media alone)
+    unsafe { (*crate::gamecpp::records::cal_fields(copy)).mOriginatingUnitID = 0 }; // (no caster unit and an id: the destructor leaves the class's media alone)
     h(O::CalDelete, copy, &[]);
     r.commit(b"CALK");
     h(O::MemFileDelete, file, &[]);
@@ -482,7 +481,7 @@ pub extern "C" fn ee_gamecpp_capture_calamity_saves() {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_capture_calamity_aged(k: *mut c_void, index: c_ulong, before: f32) {
     // SAFETY: the live calamity's record
-    let alive = unsafe { (*rec::<EeCalamityFields>(O::CalFields, k as P)).mTimeAlive };
+    let alive = unsafe { (*crate::gamecpp::records::cal_fields(k as P)).mTimeAlive };
     if !active() || (before / 5000.0) as c_long == (alive / 5000.0) as c_long {
         return;
     }
@@ -547,7 +546,7 @@ fn calamity_state(r: &mut Record, k: P) {
     // SAFETY: the calamity's members
     let (f, at, shake, tile, handle) = unsafe {
         (
-            *rec::<EeCalamityFields>(O::CalFields, k),
+            *crate::gamecpp::records::cal_fields(k),
             *rec::<Ge3DPoint>(O::CalTargetLoc, k),
             *rec::<Ge3DPoint>(O::CalShakeLoc, k),
             *rec::<[c_ulong; 2]>(O::CalTile, k),
@@ -889,7 +888,7 @@ fn helper_state(r: &mut Record, helper: *const ee_sim::tech::contagion_store::Ee
         r.i32(f.mHelperID as i32);
         r.f32(f.mTimeSinceLastSpread);
         r.f32(f.mTimeSinceLastUpdate);
-        let kf = if k != 0 { Some(*rec::<EeCalamityFields>(O::CalFields, k)) } else { None };
+        let kf = if k != 0 { Some(*crate::gamecpp::records::cal_fields(k)) } else { None };
         r.f32(kf.map_or(0.0, |f| f.mTimeElapsedSinceLastUpdate));
         r.f32(kf.map_or(0.0, |f| f.mDiscreteUpdateTime));
         let n = cs::ee_contagion_helper_count(helper, false);

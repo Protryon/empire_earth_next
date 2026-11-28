@@ -31,7 +31,6 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
 use super::persistent::{after_load, Longs, Pf, PF_BEYOND_END, PF_OK};
-use super::state::EeGameStateTail;
 use super::{h, hd, hp, pa, ptr, rec, O, P};
 use crate::app::game_options::EeAppOptionsFields;
 

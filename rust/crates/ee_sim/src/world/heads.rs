@@ -3,7 +3,12 @@
 //! `offset_of!` here, a constant. `EEWorldLayoutRegister` checks every head once at start-up
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
-use ee_base::record_head::{self, EeRecordBase, RecordBase, UReferenceCounterHead, VTablePointer};
+use ee_base::record_head::{
+    self, EeRecordBase, FSPersistentHead, RecordBase, TSLockableHead, UReferenceCounterHead, VTablePointer,
+};
+
+use crate::records::{EeEnvironmentFields, EeGameStateFields};
+use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
 
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::world::map_fields::EeUnitsRtsMapFields;
@@ -66,6 +71,30 @@ ee_base::record_head! {
     }
 }
 
+ee_base::record_head! {
+    /// `EECalamity : FSRestorable, EeCalamityFields, EeCalamityLinks` (FSRestorable is its vtable pointer).
+    pub struct CalamityHead for "EECalamity" {
+        head { vptr: VTablePointer }
+        records { fields: EeCalamityFields, links: EeCalamityLinks }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEEnvironmentManager : FSPersistent, EeEnvironmentFields`.
+    pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
+        head { persistent: FSPersistentHead }
+        records { fields: EeEnvironmentFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEGameState : TSLockable, EeGameStateFields`.
+    pub struct GameStateHead for "EEGameState" {
+        head { lockable: TSLockableHead }
+        records { fields: EeGameStateFields }
+    }
+}
+
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
@@ -75,6 +104,9 @@ pub const HEADS: &[&[RecordBase]] = &[
     RtsMapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,
+    CalamityHead::BASES,
+    EnvironmentManagerHead::BASES,
+    GameStateHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each

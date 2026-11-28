@@ -221,8 +221,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::ModelPart0: return P64(((EEModel*)p)->mModels[0]);
     // the calamities
-    case O::CalFields: return P64(static_cast<EeCalamityFields*>(CL));
-    case O::CalLinks: return P64(static_cast<EeCalamityLinks*>(CL));
     case O::CalRect: return P64(&CL->mRectangle);
     case O::CalTargetLoc: return P64(&CL->mTargetLocation);
     case O::CalShakeLoc: return P64(&CL->mShakeLocation);

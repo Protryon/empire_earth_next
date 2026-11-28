@@ -42,6 +42,22 @@ pub struct UReferenceCounterHead {
     pub reference_count: core::ffi::c_ulong,
 }
 
+/// `FSPersistent` in a head (`include/lle/FSPersistent.h`): `FSRestorable`'s vtable pointer and `mTagID`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FSPersistentHead {
+    pub vptr: VTablePointer,
+    pub tag_id: core::ffi::c_long,
+}
+
+/// `TSLockable` in a head (`Low-Level Engine/Thread System/TSLockable.h`): its vtable pointer and `mLock`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct TSLockableHead {
+    pub vptr: VTablePointer,
+    pub lock: *mut core::ffi::c_void,
+}
+
 /// Declares a class's head: the `#[repr(C)]` struct of what precedes its record bases (`head { vptr: VTablePointer }`,
 /// a base class's head, ...), then the record bases in the class's order, with `BASES`, every record's [`RecordBase`].
 ///

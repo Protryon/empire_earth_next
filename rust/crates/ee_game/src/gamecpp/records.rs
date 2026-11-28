@@ -8,6 +8,7 @@ use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::world::heads::{CalamityHead, EnvironmentManagerHead, GameStateHead};
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -15,6 +16,35 @@ use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassL
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::P;
+
+/// The record at a head's `offset` in `object` (ee_sim world heads.rs: an `offset_of!`, checked at start-up).
+fn at_head<T>(object: P, offset: usize) -> *mut T {
+    (object + offset) as *mut T
+}
+
+/// A calamity's plain members (`EeCalamityFields`, after `FSRestorable`'s vtable pointer).
+///
+/// # Safety
+/// `c` is a live `EECalamity`.
+pub unsafe fn cal_fields(c: P) -> *mut ee_sim::tech::calamity_record::EeCalamityFields {
+    at_head(c, core::mem::offset_of!(CalamityHead, fields))
+}
+
+/// The environment manager's numbers (`EeEnvironmentFields`, after `FSPersistent`).
+///
+/// # Safety
+/// `m` is a live `EEEnvironmentManager`.
+pub unsafe fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
+    at_head(m, core::mem::offset_of!(EnvironmentManagerHead, fields))
+}
+
+/// The game state's plain members (`EeGameStateFields`, after `TSLockable`).
+///
+/// # Safety
+/// `st` is a live `EEGameState`.
+pub unsafe fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
+    at_head(st, core::mem::offset_of!(GameStateHead, fields))
+}
 
 /// The record `pick` names in `object` (the object's address plus the record's offset).
 fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
@@ -307,10 +337,10 @@ pub fn world_current_player(w: P) -> P {
     world_player(w, world(w).mCurrentPlayer as usize)
 }
 
-/// A calamity's pointer members and effect handle (`EeCalamityLinks`: EEGameOps.cpp's cast).
+/// A calamity's pointer members and effect handle (`EeCalamityLinks`, after its `EeCalamityFields`).
 pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityLinks {
     // SAFETY: the caller's live calamity's record, used before the next C++ call
-    unsafe { &mut *super::rec(super::O::CalLinks, c) }
+    unsafe { &mut *at_head(c, core::mem::offset_of!(CalamityHead, links)) }
 }
 
 // ---- round 18, fork C: `gWorld`'s records (the layout's registered world)

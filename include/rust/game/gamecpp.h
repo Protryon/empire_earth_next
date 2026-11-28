@@ -221,9 +221,6 @@ enum class EeGameCpp : uint32_t {
   SoCalamityParams,
   ModelPart0,
   GeModelRadius,
-  CalFields,
-  /// `static_cast<EeCalamityLinks*>(calamity)` (its pointer members and effect handle)
-  CalLinks,
   CalRect,
   CalTargetLoc,
   CalShakeLoc,
@@ -522,7 +519,6 @@ enum class EeGameCpp : uint32_t {
   KlCanCastAt,
   EffCount,
   EffDestroyedCount,
-  StTail,
   StChecksumReset,
   StDeleteMap,
   StDeleteScenario,
@@ -2201,8 +2197,6 @@ enum class EeGameCpp : uint32_t {
   DeStormSet,
   DeColorLoad,
   DeC24,
-  /// `static_cast<EeEnvironmentFields*>(manager)`
-  DeFields,
   DeC18,
   DeColorSave,
   DeStormClear,
