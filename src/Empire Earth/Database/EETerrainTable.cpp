@@ -107,18 +107,9 @@ extern GETextureManager* gTextureManager;  // 0x531918 (ee/EmpireEarth.h)
 long gDefaultTerrain;
 long gFirstCliffTerrain;
 
-// Loads each terrain's list-box preview texture (its file name with _1) and references the button of its first unit
-// class (the terrain list of EEUIFSETerrain)
-void EELoadTerrainPreviews()
-{
-    ee_gamecpp_db_terrain_previews(true);
-}
 
-// Releases each terrain's preview texture and its first unit class's button reference
-void EEReleaseTerrainPreviews()
-{
-    ee_gamecpp_db_terrain_previews(false);
-}
+
+
 
 // Returns the terrain at an index, or NULL when out of range or unused (negative id)
 EETerrainTable* EETerrainTable::Get(long inIndex)
@@ -151,6 +142,7 @@ static_assert(kStageOpModulate == 2 && kAddressingClamp == 0 && kMipFilterNone =
 #include "ee/EEWorld.h"
 #include "ee/EERulesWorld.h"
 #include "ee/EECombatFormulas.h"
+#include "rust/sim/combat.h"
 
 // Returns the damage factor of an attack kind against a unit class (its family row), 0 when it cannot be attacked or a
 // player is missing; the base table unless exactly one player (player 0 aside) is human, then a twin by difficulty
@@ -177,7 +169,7 @@ float EEToHitTable::GetAttackFactor(long inKind, EEUnitClass* inClass, unsigned 
             }
         }
     }
-    return EECombatAttackFactor(theIn);
+    return ee_combat_attack_factor_captured(&theIn);
 }
 
 // gDamageTable[inRow][inColumn] (ee_combat's checked accessor: 0 off the table)

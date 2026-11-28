@@ -40,6 +40,9 @@ pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, 
     if let Some(r) = unsafe { record(op, p as usize, || *i) } {
         return r;
     }
+    if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
+        return r;
+    }
     unsafe { sys::ee_screenscpp_seax(op, p, q, t, i, f) }
 }
 
@@ -146,6 +149,9 @@ impl SeaxHost for Seax {
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
         // SAFETY: the statement's operands
         if let Some(r) = unsafe { record(op, a.p, || a.i[0]) } {
+            return r;
+        }
+        if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
             return r;
         }
         unsafe {

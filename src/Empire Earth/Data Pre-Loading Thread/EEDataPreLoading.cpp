@@ -9,10 +9,12 @@
 #include "lle/LowLevelEngine.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
+#include "rust/render/gfx.h"
 #include "lle/NESynchronousClient.h"
 #include "ee/EmpireEarth.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
+#include "rust/render/gfx.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEGameState.h"
@@ -150,16 +152,6 @@ unsigned long EEGraphicEffect::GetCount()
     return ee_gfx_geffect_count();
 }
 
-unsigned long EEGraphicEffect::IndexOf(const EEGraphicEffect* inEffect)
-{
-    return ee_gfx_geffect_index_of(inEffect);
-}
-
-// Returns the effect's graphic, or a random graphic of its kind when it has none of its own (preload_media.rs)
-EEMedia* EEGraphicEffect::GetMedia()
-{
-    return static_cast<EEMedia*>(ee_preload_effect_media(this));
-}
 
 // Files every loaded graphic object under its kind (kinds below 0x48) for kind-only effects
 void EEGraphicEffect::SortMediaByKind()
@@ -303,13 +295,6 @@ static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(G
 void EETagPoint::GetPoint(unsigned long inFrame, const GETransformation& inTransformation, GE3DPoint& outPoint)
 {
     ee_gfx_tag_point(reinterpret_cast<const EeGfxTagPoint*>(this), inFrame, GERust(inTransformation), NULL, GERust(outPoint));
-}
-
-void EETagPoint::GetPoint(unsigned long inFrame, const GETransformation& inTransformation, const GETransformation& inPart,
-                          GE3DPoint& outPoint)
-{
-    ee_gfx_tag_point(reinterpret_cast<const EeGfxTagPoint*>(this), inFrame, GERust(inTransformation), GERust(inPart),
-                     GERust(outPoint));
 }
 
 // ==== EEMusicObject.cpp ===========================================================================================

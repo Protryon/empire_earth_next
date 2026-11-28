@@ -11,6 +11,7 @@
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
 #include "lle/UIForm.h"
+#include "rust/render/gfx.h"
 #include "lle/UIManager.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
@@ -20,7 +21,15 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
 #include "ee/EEGraphics.h"
-#include "dx7/DX7Rasterizer.h"
+#include "lle/LowLevelEngine.h"
+#include "rust/render/gfx.h"
+#include "lle/GESurface.h"
+#include "lle/GETextureManager.h"
+#include "lle/GETexture.h"
+#include "lle/GEScreen.h"
+#include "lle/GEViewport.h"
+#include "lle/GERasterizer.h"
+#include "lle/GEModel.h"
 #include "lle/GEModelManager.h"
 #include "lle/GERhombus.h"
 #include "lle/UIControl.h"
@@ -44,11 +53,16 @@
 #include "ee/EEROTerrain.h"
 #include "ee/EEROUserInterface.h"
 #include "ee/EEROWater.h"
+#include "rust/game/rts.h"
+#include "rust/game/gamecpp.h"
+#include "lle/GETextureCoordinate.h"
 
 // ==== EEGraphics.cpp ==============================================================================================
 // C:\EEX\Empire Earth\Graphics Thread\EEGraphics.cpp (__FILE__ 0x4be0bc). The game's graphics thread object (RTTI
 // EEGraphics > RTSGraphics, vtable 0x4412c0): 0x10972b..0x10a9b0 (two file-scope objects' init chains, the
 // second's implicit dtor, the members in vtable order, the message posts, RTSMouse's inline member and the second
+#include "rust/game/gamecpp.h"
+#include "rust/game/screens.h"
 // object's ctor; EEMouse.cpp's ctor starts at 0x10a9b0). Unit flags: the exe's module set.
 // the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
 // them, so the port has neither
@@ -105,11 +119,11 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
         break;
-    case O::MouseBeginFrame: gMouse->BeginFrame();
+    case O::MouseBeginFrame: ee_rts_mouse_begin_frame(static_cast<RTSMouse*>(gMouse));
         break;
     case O::MouseLoadScreenIndex: gMouse->Load(gRasterizer->GetScreen(gScreenIndex));
         break;
-    case O::MouseEndFrame: gMouse->EndFrame();
+    case O::MouseEndFrame: ee_rts_mouse_end_frame(static_cast<RTSMouse*>(gMouse));
         break;
     case O::TakeJpgScreenshots: return gTakeJPGScreenshots;
     case O::CaptureIsPostGame: return CAPTURE->mIsPostGame;
@@ -238,7 +252,8 @@ GEColor gU4E9220(1.0f, 1.0f, 1.0f);
 
 GEVector gU4E9210;                         // 0x4e9210 (the sun direction: Fn10C036, SetTerrainLighting)
 
-GELight gU4E9198;
+// the scene's one light (GELight's record, ee_ge light.rs; the DX7 rasterizer reads it directly)
+EeGeLight gU4E9198 = [] { EeGeLight theLight; ee_ge_light_init(&theLight); return theLight; }();
 unsigned long gU4E9190;                     // 0x4e9190 (gU4E9198's index in the rasterizer: AddLight/UpdateLight)
 
 GEViewport gU4E8F08;
@@ -323,13 +338,13 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoMusicFollowsBattle: return gMusicFollowsBattle;
     case O::RoMusicIntensity: return gMusicManager->mIntensity;
     case O::RoCollisionSphereMode: return gCollisionSphereMode;
-    case O::RoLightAttenuation0: gU4E9198.SetAttenuation0(f[0]);
+    case O::RoLightAttenuation0: gU4E9198.attenuation0 = f[0];
         break;
-    case O::RoLightAttenuation1: gU4E9198.SetAttenuation1(f[0]);
+    case O::RoLightAttenuation1: gU4E9198.attenuation1 = f[0];
         break;
-    case O::RoLightAttenuation2: gU4E9198.SetAttenuation2(f[0]);
+    case O::RoLightAttenuation2: gU4E9198.attenuation2 = f[0];
         break;
-    case O::RoLightStyle: gU4E9198.SetStyle((unsigned long)a[0]);
+    case O::RoLightStyle: gU4E9198.style = (unsigned long)a[0];
         break;
     case O::RoNewBitmap: return RO_P64(new GEBitmap);
     case O::RoBitmapDereference: ((GEBitmap*)p)->Dereference();
@@ -415,7 +430,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoTurretPartCount: return (int64_t)RO_CX->GetModel()->mTurretParts.size();
     case O::RoUnitAreaEffectCount: return (int64_t)RO_CX->mAffectingAreaEffects.mItems.size();
     case O::RoUnitAreaEffectKind: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->mTemplate->mKind;
-    case O::RoUnitAreaEffectStrength: return RO_CX->mAffectingAreaEffects.mItems[a[0]]->GetStrength();
+    case O::RoUnitAreaEffectStrength: return (long)ee_screens_ae_strength((uintptr_t)RO_CX->mAffectingAreaEffects.mItems[a[0]]);
     case O::RoComplexInView: return RO_UN->mComplexUnit->mPhysicalModel.Intersects(gViewport, gOrthographicView);
     case O::RoComplexLocation: return RO_P64(&((EEComplexUnit*)p)->mPhysicalModel.GetLocation());
     case O::RoComplexIsFoundation: return ((EEComplexUnit*)p)->IsFoundation();
@@ -484,15 +499,15 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoTriggerSelectUnits: return RO_P64(dynamic_cast<EESEUICTriggerSelectUnits*>(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_TS_OBJECT_SELECT_UNITS)));
     case O::RoSelectionIsDrawn: return ((EEUICSelectUnits*)p)->GetIsDrawn();
     case O::RoTriggerSelectionIsDrawn: return ((EESEUICTriggerSelectUnits*)p)->GetIsDrawn();
-    case O::RoPickUnits: gUnitPicker.PickUnits(((EEUICSelectUnits*)p)->GetSelectionRectangle(), (EEPlayer*)a[0], 0, gU4E9230);
+    case O::RoPickUnits: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), false, (EEPlayer*)a[0], 0, &gU4E9230);
         break;
-    case O::RoPickUnitsInRectangle: gUnitPicker.PickUnitsInRectangle(((EEUICSelectUnits*)p)->GetSelectionRectangle(), 0, gU4E9230);
+    case O::RoPickUnitsInRectangle: ee_gamecpp_pz_box(&gUnitPicker, &(((EEUICSelectUnits*)p)->GetSelectionRectangle()), true, NULL, 0, &gU4E9230);
         break;
-    case O::RoPickTriggerUnitsInRectangle: gUnitPicker.PickUnitsInRectangle(((EESEUICTriggerSelectUnits*)p)->GetSelectionRectangle(), 0, gU4E9230);
+    case O::RoPickTriggerUnitsInRectangle: ee_gamecpp_pz_box(&gUnitPicker, &(((EESEUICTriggerSelectUnits*)p)->GetSelectionRectangle()), true, NULL, 0, &gU4E9230);
         break;
-    case O::RoAmbientCountUnit: gAmbientSoundManager.mAnalyzer.CountUnit((EEComplexUnit*)p);
+    case O::RoAmbientCountUnit: ee_gamecpp_ambient_count_unit(&gAmbientSoundManager.mAnalyzer, (EEComplexUnit*)p);
         break;
-    case O::RoAmbientCountTree: gAmbientSoundManager.mAnalyzer.CountTree(RO_UN);
+    case O::RoAmbientCountTree: ee_gamecpp_ambient_count_tree(&gAmbientSoundManager.mAnalyzer, RO_UN);
         break;
     case O::RoAmbientFrameCountIncrement: gAmbientSoundManager.mFrameCount++;
         break;
@@ -511,15 +526,15 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoScreenPoint: GetScreenPoint(*(const GE3DPoint*)a[0], *(GE2DPoint*)a[1]);
         break;
-    case O::RoLightColor: gU4E9198.SetColor(GEColor(f[0], f[1], f[2]));
+    case O::RoLightColor: ee_ge_light_set_color(&gU4E9198, reinterpret_cast<const float(*)[3]>(f));
         break;
-    case O::RoLightIntensity: gU4E9198.SetIntensity(f[0]);
+    case O::RoLightIntensity: ee_ge_light_set_intensity(&gU4E9198, f[0]);
         break;
-    case O::RoLightDirection: gU4E9198.SetDirection(GEVector(f[0], f[1], f[2]));
+    case O::RoLightDirection: ee_ge_light_set_direction(&gU4E9198, reinterpret_cast<const float(*)[3]>(f));
         break;
-    case O::RoRastAddLight: gRasterizer->AddLight(gU4E9198, gScreenIndex, gU4E9190);
+    case O::RoRastAddLight: ee_dx7r_add_light(gRasterizer->mDX7, &gU4E9198, gScreenIndex, &gU4E9190);
         break;
-    case O::RoRastUpdateLight: gRasterizer->UpdateLight(gU4E9190, gU4E9198, gScreenIndex);
+    case O::RoRastUpdateLight: ee_dx7r_update_light(gRasterizer->mDX7, gU4E9190, &gU4E9198, gScreenIndex);
         break;
     // the textures, the text and the screen line the raster table makes
     case O::RoLoadTexture: return RO_P64(gTextureManager->LoadTexture(UString((const char*)a[0]), *(const GETextureDescription*)a[1]));
@@ -569,7 +584,7 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RrTexture32: return gRasterizer->GetScreen(gScreenIndex)->Get32BitTextureSupport();
     case O::RrScreen: return (uint32_t)gScreenIndex;
     case O::RrObjects: return RO_P64(GERasterizer::RustObjects(gRasterizer, (void**)a[0]));
-    case O::RrOpacityOwn: return Fn23CEE2((EEComplexUnit*)p, a[0] != 0, *(float*)a[1]);
+    case O::RrOpacityOwn: return ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)(EEComplexUnit*)p, (uint64_t)a[1], a[0] != 0, 0) != 0;
     case O::RrModelCenter: *(GE3DPoint*)a[1] = RO_UN->GetModel()->mModels[a[0]]->GetCenterPoint();
         break;
     case O::RrPhysicalFrame: return ((EEComplexUnit*)p)->mPhysicalModel.GetFrame();
@@ -629,8 +644,8 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
 // Prepares the frame and fills the render lists of shadows and units
 void EEROGroundShadows::FrameStarting()
 {
-    this->Fn10C036();
-    this->FillRenderLists();
+    ee_gamecpp_ro_fn10c036(static_cast<EERenderObject*>(this));
+    ee_gamecpp_ro_fill_render_lists(static_cast<EERenderObject*>(this));
 }
 
 // ==== EEROUnits.cpp ===============================================================================================

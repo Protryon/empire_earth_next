@@ -1,77 +1,83 @@
-//! The game core's data records (the data records pass, census/PLAN.md): the plain members of the game's C++
-//! classes as `#[repr(C)]` records the classes derive from, emitted by cbindgen into `rust/sim/records.h` (a header
-//! of records only: no functions, so a class header includes it without depending on the FFI). C++ keeps reading
-//! the members by name; Rust reads them typed, through the record's address (the world layout's `rts_world_fields`
-//! and `world_fields` offsets for the world).
-//!
-//! - [`EeRtsWorldFields`]: `RTSWorld`'s plain members (its first base, after the vtable pointer);
-//! - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
-//!   the camera control and the `GE` math members stay C++ members of the class;
-//! - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
-//!   centre, the checksum and the file spec stay C++ members;
-//! - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-//! - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector and colours stay C++).
+//! The records C++ classes derive from or embed (the data records pass, docs/progress/headers.md "How to add a
+//! record"). Their C declarations, and those of the types they name, go to `include/rust/sim/records.h`
+//! (xtask split.rs), a header that declares no function, so a class header that includes only it is not rebuilt
+//! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
 
 #![allow(non_snake_case)]
 
+pub use crate::app::storm::EeAppStormFields;
+pub use crate::app::voting::EeAppVoting;
+pub use crate::astar::area::EeAStarAreaRecord;
+pub use crate::astar::area_kinds::{
+    EeAStarChokeRecord, EeAStarForestRecord, EeAStarHillRecord, EeAStarPathAreaRecord, EeAStarRectRecord,
+};
+pub use crate::astar::cm::EeAStarCmRecord;
+pub use crate::astar::continent::EeAStarContinentRecord;
+pub use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
+pub use crate::cp::fields::EeCpFields;
+pub use crate::cp::herd::EeHerdFields;
+pub use crate::cp::town::EeTownFields;
+pub use crate::scenario::area_fields::EeScenarioAreaFields;
+pub use crate::scenario::fields::{
+    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,
+    EeScenarioTriggerFields,
+};
+pub use crate::scenario::manager::EeScenarioManagerFields;
+pub use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
+pub use crate::tech::calamity_class::EeCalamityClassFields;
+pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+pub use crate::tech::contagion_functor::EeContagionFunctorFields;
+pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
+pub use crate::units::goal_obj::EeUnitsGoalBase;
+pub use crate::units::group_obj::EeUnitsGroup;
+pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
+pub use crate::units::physics_save::EeUnitsPhysicsSaved;
+pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+pub use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
+pub use crate::world::unit_fields::{
+    EeUnitsComplexUnitFields, EeUnitsIgnoredTarget, EeUnitsProductionEntry, EeUnitsRtsUnitFields, EeUnitsUnitFields,
+};
+// types the class headers name in members and declarations (EEPlayer.h: its lists, events, groups, statistics)
+pub use crate::units::atc::EeUnitsAtc;
+pub use crate::units::group_obj::EeUnitsPlayerGroups;
+pub use crate::units::patrol_group::EeUnitsPatrolGroup;
+pub use crate::units::player::EeUnitsPlayerRefs;
+pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
+pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
+pub use crate::units::player_save::EeUnitsPlayerSaveIo;
+pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
+
+// ---- the game core's records (defined here; game core rounds 18-19)
+// The game core's data records (the data records pass, census/PLAN.md): the plain members of the game's C++
+// classes as `#[repr(C)]` records the classes derive from, emitted by cbindgen into `rust/sim/records.h` (a header
+// of records only: no functions, so a class header includes it without depending on the FFI). C++ keeps reading
+// the members by name; Rust reads them typed, through the record's address (the world layout's `rts_world_fields`
+// and `world_fields` offsets for the world).
+//
+// - [`EeRtsWorldFields`]: `RTSWorld`'s plain members (its first base, after the vtable pointer);
+// - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
+//   the camera control and the `GE` math members stay C++ members of the class;
+// - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
+//   centre, the checksum and the file spec stay C++ members;
+// - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
+// - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector and colours stay C++).
+
+use crate::world::cxx as x;
 use core::ffi::{c_long, c_ulong};
 
-/// `class EEPlayer` (a world's player; C++ only).
-#[repr(C)]
-pub struct EeCxxWorldPlayer {
-    _opaque: [u8; 0],
-}
-/// `class EEMap` (the world's map; C++ only).
-#[repr(C)]
-pub struct EeCxxMap {
-    _opaque: [u8; 0],
-}
-/// `class TSReadWriteLock` (the world's lock).
-#[repr(C)]
-pub struct EeCxxReadWriteLock {
-    _opaque: [u8; 0],
-}
-/// `class TSCriticalSection` (the ghost units' lock).
-#[repr(C)]
-pub struct EeCxxCriticalSection {
-    _opaque: [u8; 0],
-}
-/// `class EEEffectManager`.
-#[repr(C)]
-pub struct EeCxxEffectManager {
-    _opaque: [u8; 0],
-}
-/// `class EEInfluenceTable`.
-#[repr(C)]
-pub struct EeCxxInfluenceTable {
-    _opaque: [u8; 0],
-}
-/// `class EEScenarioManager`.
-#[repr(C)]
-pub struct EeCxxScenarioManager {
-    _opaque: [u8; 0],
-}
-/// `class EEEnvironmentManager`.
-#[repr(C)]
-pub struct EeCxxEnvironmentManager {
-    _opaque: [u8; 0],
-}
-/// `class FSPersistent` (the calamity helper).
-#[repr(C)]
-pub struct EeCxxPersistent {
-    _opaque: [u8; 0],
-}
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
     /// the players by index (`mNumPlayers` used; the rest 0)
-    pub mPlayers: [*mut EeCxxWorldPlayer; 17],
+    pub mPlayers: [*mut x::EeCxxWorldPlayer; 17],
     /// made by the constructor (`CreateReadWriteLock`)
-    pub mLock: *mut EeCxxReadWriteLock,
+    pub mLock: *mut x::EeCxxReadWriteLock,
     /// deleted through its vtable by the destructor
-    pub mMap: *mut EeCxxMap,
+    pub mMap: *mut x::EeCxxMap,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
     pub mGameSpeed: f32,
     pub mCameraYaw: f32,
@@ -89,15 +95,15 @@ pub struct EeRtsWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeWorldFields {
     /// `CreateCriticalSection` in the constructor
-    pub mGhostUnitsLock: *mut EeCxxCriticalSection,
+    pub mGhostUnitsLock: *mut x::EeCxxCriticalSection,
     /// what ee/EEEffectManager.h calls gEffectManager
-    pub mEffectManager: *mut EeCxxEffectManager,
-    pub mInfluenceTable: *mut EeCxxInfluenceTable,
+    pub mEffectManager: *mut x::EeCxxEffectManager,
+    pub mInfluenceTable: *mut x::EeCxxInfluenceTable,
     /// "The Scenario Manager"
-    pub mScenarioManager: *mut EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut EeCxxEnvironmentManager,
+    pub mScenarioManager: *mut x::EeCxxScenarioManager,
+    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
     /// deleted through slot +0x10; its +0xc is the contagion manager
-    pub mCalamityHelper: *mut EeCxxPersistent,
+    pub mCalamityHelper: *mut x::EeCxxPersistent,
     /// all 1
     pub mUB30: [c_long; 10],
     /// 2
@@ -145,11 +151,6 @@ pub struct EeWorldFields {
     pub mUsingCarbon: bool,
 }
 
-/// `class EEPCalamityHelper` (the game state's saved calamities).
-#[repr(C)]
-pub struct EeCxxCalamityHelper {
-    _opaque: [u8; 0],
-}
 
 /// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
 /// original's +0x4c0..+0x503): the made game's objects and the numbers `Init`, `Create` and the loader set.
@@ -157,11 +158,11 @@ pub struct EeCxxCalamityHelper {
 #[derive(Clone, Copy, Debug)]
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
-    pub mMap: *mut EeCxxMap,
-    pub mScenarioManager: *mut EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut EeCxxEnvironmentManager,
-    pub mEffectManager: *mut EeCxxEffectManager,
-    pub mCalamityHelper: *mut EeCxxCalamityHelper,
+    pub mMap: *mut x::EeCxxMap,
+    pub mScenarioManager: *mut x::EeCxxScenarioManager,
+    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
+    pub mEffectManager: *mut x::EeCxxEffectManager,
+    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
     /// `Init`: 1.0
     pub mZoom: f32,
     /// `Init`: 0.35

@@ -59,11 +59,17 @@
 #include "ee/EEPersistentTemplates.h"
 #include "ee/EECalamity.h"
 #include "ee/EEContagionManager.h"
+#include "rust/game/gamecpp.h"
 
 // ==== EEPCalamityHelper.cpp =======================================================================================
 // C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.cpp (__FILE__ 0x4c14d4, Save's ESVERIFYs). The saved calamities
 // and contagion manager: 0x1497f4..0x149c3c. Unit flags: the exe module set. Data: the vtable
 // 0x44220c.
+#include "rust/game/cp_engine.h"
+#include "rust/game/rts.h"
+#include "rust/game/screens.h"
+#include "rust/game/tech_tree.h"
+#include "rust/sim/units.h"
 // Deletes the calamity list
 void EEPCalamityHelper::ClearCalamities()
 {
@@ -144,11 +150,6 @@ EEGameStateLoader::EEGameStateLoader(EEGameState* inState)
     this->mState = inState;
 }
 
-// Returns whether a file name ends in the scenario extension (case-insensitive)
-bool EEIsScenarioFile(const UString& inFile)
-{
-    return ee_gamecpp_is_scenario_file(inFile);   // gamecpp persist_text.rs
-}
 
 // Returns whether a scenario file is being loaded right now
 bool GetIsLoadingScenario()
@@ -251,13 +252,9 @@ EEPWorldHelper::EEPWorldHelper(EEWorld& inWorld)
 // their pointers (EEComplexUnit::RepairPointers, the goals'), held by world_save.rs until the first tick.
 EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
 {
-    return dynamic_cast<EEComplexUnit*>(EEFindLoadedGhostUnit(inID));
+    return dynamic_cast<EEComplexUnit*>(static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID)));
 }
 
-EEUnit* EEFindLoadedGhostUnit(unsigned long inID)
-{
-    return static_cast<EEUnit*>(ee_gamecpp_find_loaded_ghost_unit(inID));
-}
 
 // ------------------------------------------------------------------------- the saved world's C++ (gamecpp persist_world.rs)
 
@@ -312,7 +309,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PwMainFormLoad: return gUIManager->GetMainGameForm()->Load(VERSION, FILE_);
     case O::PwMainFormSave: return gUIManager->GetMainGameForm()->Save(VERSION, FILE_);
-    case O::PwAreaEffectsLoad: return EEAELoadRunningState(FILE_);
+    case O::PwAreaEffectsLoad: return ee_screens_aes_load(&FILE_);
     case O::PwAreaEffectsSave: EEAESaveRunningState(FILE_);
         break;
     case O::PwTownsLoad: return EELoadTowns(FILE_, a[0] != 0);
@@ -362,9 +359,9 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PwUnitSetTile: UNIT->mTile = (EEMapTile*)a[0];
         break;
-    case O::PwRegisterUnit: RTSRegisterUnit(UNIT);
+    case O::PwRegisterUnit: ee_rts_unit_registry(static_cast<RTSUnit*>(UNIT), static_cast<RTSUnit*>(UNIT), true);
         break;
-    case O::PwTreeNodeIds: ((EETechTree*)p)->GetNodeIDs(*(std::vector<long>*)a[0]);
+    case O::PwTreeNodeIds: ee_gamecpp_tech_node_ids(((EETechTree*)p), true, 0, (std::vector<long>*)a[0]);
         break;
     // (EEPMultiplayerOp) The multiplayer state's C++ calls (EEPSaveGameHeader.cpp's EEPHeaderOp default): one statement each
     // (EEPHelpersOp) The saved players' C++ calls and members (EEGameStateLoader.cpp's EEPLoaderOp default): one statement each
@@ -398,7 +395,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphStrData: return P64(STR.data());
     case O::PphCpEngineAi: *(std::string*)a[0] = EECPEngineAI(CP);
         break;
-    case O::PphClassicAiId: *(std::string*)a[0] = EECPAIID(EECPClassicAI());
+    case O::PphClassicAiId: *(std::string*)a[0] = EECPAIID((const EECPAIEntry*)ee_cp_engine_classic());
         break;
     case O::PphCpSaveState: EECPNextSaveState(CP, *(std::string*)a[0]);
         break;
@@ -425,7 +422,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EECore11OpC8) the scenario extension's text (gamecpp persist_text.rs; EETechTree.cpp's EECore11OpC7 default)
     case O::C11ScenarioExtension: return (int64_t)(intptr_t)(const char*)gScenarioExtension;
     // (EEPLoaderOp) The loader's C++ (EEPWorldHelper.cpp's EEPWorldOp default): one statement each
-    case O::PsSetLoadingScenario: sLoadingScenario = EEIsScenarioFile(((FSFile*)p)->GetFile());
+    case O::PsSetLoadingScenario: sLoadingScenario = ee_gamecpp_is_scenario_file(((FSFile*)p)->GetFile());
         break;
     case O::PsClearLoadingScenario: sLoadingScenario = false;
         break;
@@ -608,7 +605,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsGameState: return P64(&gGameState);
     case O::PsValidateIntoMessage: return EEValidateSaveGameFile(FILE_, gLoadSaveErrorMessage);
-    case O::PsMapApplyVertexColors: gWorld.GetMap()->ApplyVertexColors();
+    case O::PsMapApplyVertexColors: ee_rts_map_apply_vertex_colors(static_cast<RTSMap*>(gWorld.GetMap()));
         break;
     case O::PsSetMasterVolume: gSoundManager->SetMasterVolume(f[0]);
         break;
@@ -649,7 +646,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsDataPathFind: return gDataPath->FindFile(*(const UString*)a[0], *(FSFileSpec**)a[1]);
     case O::PsPphMaxPlayers: return (int64_t)((EEPPlayerHelper*)p)->mMaxPlayers;
-    case O::PsPphLocalIndex: return ((EEPPlayerHelper*)p)->GetLocalPlayerIndex(*(long*)a[0]);
+    case O::PsPphLocalIndex: return ee_gamecpp_pph_local_index(((EEPPlayerHelper*)p), (long*)a[0]);
     case O::PsPphPlayerCount: return (int64_t)((EEPPlayerHelper*)p)->mPlayers.size();
     case O::PsPphPlayerAt: return P64(((EEPPlayerHelper*)p)->mPlayers[a[0]]);
     case O::PsWStrsNew: return P64(new std::vector<UWideString>);
@@ -773,12 +770,6 @@ long WriteSaveGame(const UString& inName, unsigned long inTime, FSFile& inFile, 
     return ee_gamecpp_ps_write_save(&inName, inTime, &inFile, &inOther);
 }
 
-// Validates and loads a saved game file with the sound muted (multiplayer reload or into the game state),
-// optionally resuming the graphics after; returns 9 when the file is not a valid save
-long LoadSavedGameFile(FSFileSpec& inFile, bool inArg2, bool inQuiet, bool inResumeGraphics)
-{
-    return ee_gamecpp_ps_load_saved_game_file(&inFile, inArg2, inQuiet, inResumeGraphics);
-}
 
 // Opens and validates a saved game from a directory and loads it into the game state with the sound muted,
 // optionally resuming the graphics after; returns the first error

@@ -6,8 +6,8 @@
 #define EE_EECLIENT_H
 
 #include "rust/sim/records.h"
-#include "rust/game/app.h"
 #include "rust/game/gamecpp.h"
+#include "lle/NESynchronousClient.h"
 class EEGameOptionsPlayer;
 
 // The plain tail (mHasLeftGame .. mWasBooted) is the Rust record EeClientFields (ee_sim records.rs), the second base.
@@ -66,6 +66,5 @@ class EEUnit;
 // not read: the server and the client also call it with the address of a zeroed local; provisional name; types
 // inferred)
 void CancelGameCallback(void* inData);
-void EESendGroupCommand(EEGroup* inGroup, EEUnit* inTarget, unsigned long inPlayerID, long inCommand, long inGoalQueue);
 
 #endif

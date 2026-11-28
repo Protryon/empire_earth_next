@@ -13,10 +13,12 @@
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
+#include "rust/sim/units.h"
 #include "ee/EEPhysics.h"
 #include "lle/NEMessage.h"
 #include "lle/Input System.h"
 #include "lle/GERhombus.h"
+#include "rust/sim/units.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMessage.h"
 #include "ee/EEAEManager.h"
@@ -28,6 +30,7 @@
 #include "lle/UIBlinkingButton.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
+#include "rust/sim/units.h"
 #include "lle/USingleton.h"
 #include "lle/GETerrainMesh.h"
 #include "lle/NESynchronousClient.h"
@@ -49,6 +52,11 @@
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUnitClassKinds.h"
 #include "ee/EESaveGameFiles.h"
+#include "rust/game/game_log.h"
+#include "rust/game/gamecpp.h"
+#include "rust/game/rts.h"
+#include "rust/game/screens.h"
+#include "rust/sim/units.h"
 
 // ==== EEAirTrafficControl.cpp =====================================================================================
 // C:\EEX\Empire Earth\Physics Thread\EEAirTrafficControl.cpp (name from RTTI EEAirTrafficControl and the Dump strings;
@@ -70,7 +78,7 @@ static int64_t EEATCHost(void* inContext, int32_t inOp, void* inUnit, void* inOt
     case EE_UNITS_ATC_FIND_PASSENGER: return (int64_t)(intptr_t)theUnit->FindPassenger(io->a);
     case EE_UNITS_ATC_CLEAR_EXITING: theUnit->SetExitingUnitID(-1); return 0;
     case EE_UNITS_ATC_KILL: theUnit->Kill(1, 0, 0); return 0;
-    case EE_UNITS_ATC_SET_HOME_BASE: theUnit->SetHomeBase(theOther); return 0;
+    case EE_UNITS_ATC_SET_HOME_BASE: ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, theUnit, (int64_t)(uintptr_t)theOther, 0, 0); return 0;
     case EE_UNITS_ATC_REQUEST_LANDING: theUnit->StartAction(kActionRequestLanding); return 0;
     case EE_UNITS_ATC_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
     case EE_UNITS_ATC_RESOLVE: return (int64_t)(intptr_t)EEUnitCast<EEComplexUnit>(::gWorld.GetUnit((uint32_t)io->a));
@@ -134,7 +142,7 @@ unsigned long EEGetCivTimerFirstWarning();  // 0x27ffb4 (240000)
 extern unsigned long& gContinentManagerChecksum;  // 0x530d10 (the continent manager's checksum; provisional name)
 
 // Creates the physics simulation: makes its save-game lock, resets its clocks and starts the thread's main loop
-EEPhysics::EEPhysics(EEGraphics* inGraphics, TMTimer* inTimer)
+EEPhysics::EEPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer)
     : RTSPhysics(inGraphics, inTimer, 1, 0xf), mInputMessagesProcessed(0), mLastOutOfSynchChecksum(0)
 {
     ee_physics_construct(this);   // (physics.rs)
@@ -191,7 +199,7 @@ extern void (*gEEMessageExecutedTestHook)(NEMessage* inMessage, int inPhase);
 extern "C" size_t ee_units_order_log_host(uint8_t inOp, int64_t inKey, uint8_t* ioText, size_t inCapacity)
 {
     if (inOp == 2) {
-        EEGameLogLine((const char*)ioText);
+        ee_game_log_line((const char*)ioText);
         return 0;
     }
     return ee_ai_name_copy(inOp, inKey, ioText, inCapacity);   // ee_ai names_db.rs
@@ -245,7 +253,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::FixupDelete: delete (std::function<void()>*)p;
         break;
-    case O::UnitOrderReset: EEUnitOrderReset();   // New (R5b.4): the stepped units as a fixup ordered them (ee/EEUnitStore.h)
+    case O::UnitOrderReset: ee_units_order_reset_world();   // New (R5b.4): the stepped units as a fixup ordered them (ee/EEUnitStore.h)
         break;
     case O::ServerLockEnter: PH->mServerMessageQueueLock->Enter();
         break;
@@ -293,9 +301,9 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::NewExitShiftMode: return P64(new EEMRecord(kMessageExitShiftMode, {(long)a[0]}));
     case O::NewCivTimerExpired: return P64(new EEMRecord(kMessageCivTimerExpired, {(unsigned char)a[0]}));
     // the captures (TEST ONLY)
-    case O::CaptureExecuted: EEMessageCaptureExecuted(MSG);
+    case O::CaptureExecuted: ee_gamecpp_msgcap_executed(MSG);
         break;
-    case O::UnitStoreCheck: EEUnitStoreCheck((unsigned long)a[0]);
+    case O::UnitStoreCheck: (unsigned long)ee_units_us_check((unsigned long)a[0]);
         break;
     case O::TestHookCall: gEEMessageExecutedTestHook(MSG, (int)a[0]);
         break;
@@ -332,7 +340,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CampaignNameLength: return gWorld.mGameOptions.mCampaignName.GetLength();
     case O::CanBuyCivilization: return gWorld.mGameOptions.CanBuyCivilization();
-    case O::CheckUnitList: RTSCheckUnitList(&gWorld.mUnits, "EEPhysics::FlushWorld (start)");   // EE_CHECK_UNIT_LIST (ee/RTSDummyHeader.h)
+    case O::CheckUnitList: ee_rts_unit_check_list(static_cast<const RTSDummyUnit*>(&gWorld.mUnits), static_cast<const char*>("EEPhysics::FlushWorld (start)"));   // EE_CHECK_UNIT_LIST (ee/RTSDummyHeader.h)
         break;
     // a player
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(0, 1);
@@ -380,7 +388,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::SavedGameExtension: snprintf((char*)a[0], (size_t)a[1], "%s", (const char*)gSavedGameExtension);
         break;
-    case O::CivBuilderBlink: EESetCivBuilderButtonBlinking(a[0] != 0);
+    case O::CivBuilderBlink: ee_screens_cb_set_blinking(a[0] != 0);
         break;
     case O::FileOpen: return P64(PlatFOpen((const char*)a[0], "w"));
     case O::FileClose: fclose((FILE*)p);
@@ -603,12 +611,12 @@ extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, i
 extern "C" void ee_units_pm_host_set_blocking_unit(uint64_t inObject, uint64_t inBlocker)
 {
     // an EEUnit or EEComplexUnit: RTSUnit is the first base of both
-    PMUnit(inObject)->SetBlockingUnit(reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inBlocker)));
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_BLOCKING_UNIT, PMUnit(inObject), (int64_t)(uintptr_t)(reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inBlocker))), 0, 0);
 }
 
 extern "C" void ee_units_pm_host_clear_goal_queue(uint64_t inObject)
 {
-    PMUnit(inObject)->ClearGoalQueue(0);
+    ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, PMUnit(inObject), 0, 0, 0);
 }
 
 extern "C" void ee_units_pm_host_start_action(uint64_t inObject, int32_t inAction)
@@ -842,13 +850,13 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
         theUnit->GetPlayer()->KillUnit(theUnit, false);
         return 0;
     case EE_UNITS_PG_REMOVE_GROUP:
-        theUnit->GetPlayer()->RemovePatrolGroup(PGGroup(inOther));
+        ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_REMOVE_PATROL, (uint64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);
         return 0;
     case EE_UNITS_PG_FIND_UNIT:
         return PGObject(EEUnitCast<EEComplexUnit>(::gWorld.GetUnit((long)(int32_t)(uint32_t)inOther)));
     case EE_UNITS_PG_SELECT:
     case EE_UNITS_PG_SELECT_FLAG:
-        return reinterpret_cast<EEPlayer*>(static_cast<uintptr_t>(inOther))->TrySelectUnit(theUnit, inWhich == EE_UNITS_PG_SELECT_FLAG) ? 1 : 0;
+        return ee_units_selection(reinterpret_cast<EEPlayer*>(static_cast<uintptr_t>(inOther)), 1, static_cast<EEUnit*>(theUnit), 0, NULL, 0, inWhich == EE_UNITS_PG_SELECT_FLAG, false) ? 1 : 0;
     default:
         return 0;
     }

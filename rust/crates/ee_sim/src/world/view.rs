@@ -1187,6 +1187,11 @@ impl<'t> WorldView<'t> {
         let v: c_long = crate::world_field!(self.rts(), mPopulationLimit);
         v as i64
     }
+    /// `mPlayerPopulationLimit`
+    pub fn player_population_limit(&self) -> i64 {
+        let v: c_long = crate::world_field!(self.rts(), mPlayerPopulationLimit);
+        v as i64
+    }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
         let v: c_ulong = crate::world_field!(self.fields(), mNumberOfWondersToWin);
