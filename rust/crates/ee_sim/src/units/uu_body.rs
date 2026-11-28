@@ -1489,8 +1489,13 @@ pub(crate) mod game {
                     // units round 16 (fork B): `EEIsLineToUnitBlocked(a, b, c, d, e)`
                     EE_UNITS_UB_LINE_TO_UNIT_BLOCKED => {
                         let out = |v: i64| v as usize as *mut std::os::raw::c_long;
-                        let blocked =
-                            crate::units::uu_line::game::ee_units_lf_line_blocked(a, b, c as usize as *mut u64, out(d), out(e));
+                        let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
+                            a,
+                            b,
+                            c as usize as *mut u64,
+                            out(d),
+                            out(e),
+                        );
                         i64::from(blocked != 0)
                     }
                     _ => ee_units_ub_host(op, a, b, c, d, e, f),

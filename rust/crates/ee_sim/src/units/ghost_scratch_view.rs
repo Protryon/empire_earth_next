@@ -67,7 +67,13 @@ fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
 fn more(what: i32, ghost: u64, b: i64) -> i64 {
     // SAFETY: the body on the live ghost
     unsafe {
-        crate::units::ghost_more::game::ee_units_ghost_more(what, ghost as usize as *mut c_void, std::ptr::null_mut(), b, 0)
+        crate::units::ghost_more::game::ee_units_ghost_more(
+            what,
+            ghost as usize as *mut c_void,
+            std::ptr::null_mut(),
+            b,
+            0,
+        )
     };
     0
 }
@@ -129,7 +135,8 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_ORIENT_WALL => {
             // `EEOrientWallGhost`: the piece's facing on the ghost's transformation, then its animation
             // SAFETY: the live ghost's member
-            let set = unsafe { crate::units::uu_ffi::ee_units_uu_orient_wall_piece(transform(ghost), b as c_long as i32) };
+            let set =
+                unsafe { crate::units::uu_ffi::ee_units_uu_orient_wall_piece(transform(ghost), b as c_long as i32) };
             more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, set as i64)
         }
         EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR => {
@@ -138,7 +145,12 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         }
         EE_UNITS_GHOST_GATE_TILES => {
             POINTS.with_borrow_mut(|p| {
-                crate::units::ucn_noted::wall_gate_tiles_into(b as c_long as i32, c as c_long as i32, a as c_long as i32, p)
+                crate::units::ucn_noted::wall_gate_tiles_into(
+                    b as c_long as i32,
+                    c as c_long as i32,
+                    a as c_long as i32,
+                    p,
+                )
             });
             0
         }
