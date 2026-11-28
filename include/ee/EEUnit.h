@@ -170,7 +170,6 @@ public:
     // inline in the real header (out-of-line COMDAT 0x9d5e: mPlayer->mTechnologies->Get(mUnitClass's +0x1e4)); body not
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
-    float GetNearestFootprintTile(EEUnit* inUnit, long* outX, long* outY) { return ee_units_eu_nearest_footprint_tile(this, inUnit, outX, outY); }  // 0x229314; base-unit footprint distance
     bool IsPathMarker();                    // 0x708c9 (EECPCivilizationManager.cpp; every caller out of line): unit type 0x104 or 0xdf (provisional name)
 
     // the RTSUnit slots EEUnit overrides (EEUnit.cpp)
@@ -218,7 +217,6 @@ public:
     virtual void SightMoved(unsigned long, unsigned long, unsigned long, unsigned long) {}  // +0x78
 
     EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }                               // 0x228cd2: RTSUnit(), the vptr, Reset() twice over, then the count = 0
-    void ResetEEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_RESET, this, NULL, 0, 0); }                     // 0x229706: +0x2c..+0x44 = 0 (provisional name)
     // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional
     // name)
     // (inArg4/inArg5 read as bytes: bool)
@@ -338,9 +336,6 @@ public:
     void StartAction(long inAction) { ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, this, inAction, 0, 0); }
     // the goal at the queue's front (the front kept or dropped with its auto waypoints); ee_units goals.rs set_goal
     void SetGoal(EEUnitGoal* inGoal, bool inKeepCurrent, long inArg3) { ee_units_unit_set_goal((uint64_t)(uintptr_t)this, (uint64_t)(uintptr_t)inGoal, inKeepCurrent, (int32_t)inArg3); }
-    void PlayEffect(long inTechnology) { ee_units_cu_body(EE_UNITS_CU_DO_PLAY_EFFECT, this, inTechnology, 0, 0); }         // 0x1fea99 (the conscription calamity passes 0x138d) (provisional name)
-    void ClearGoals(long inIndex) { ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, this, inIndex, 0, 0); }            // 0x1f88fe (before a calamity hands out a new goal) (provisional name)
-    void ToggleJITManufacturing() { ee_units_cu_body(EE_UNITS_CU_DO_TOGGLE_JIT, this, 0, 0, 0); }          // 0x1fd8f3 (EEMJITManufacturing, then UpdateJITManufacturing; provisional name)
     void UpdateJITManufacturing() { ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_JIT, this, 0, 0, 0); }
     // 0x1fe7a8 (EESEARotateUnits passes its copy of +0x130 with a new yaw, then 1) (provisional name)
     void SetTransformation(const GETransformation& inTransformation, bool inUpdateTiles) { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, this, &inTransformation, inUpdateTiles, 0, inTransformation.GetX(), inTransformation.GetY(), 0.0f); }   // the unit moved, then its model's transformation (u12a_small.rs)
@@ -358,23 +353,19 @@ public:
     // inline (the fire functor damages a unit only when it is its own outermost carrier) (provisional name)
     // inline (provisional name; Update 0xb0a60, with GetPlayerNumber)
     bool IsCarried() const { return this->mPreviousPart != NULL || this->mNextPart != NULL; }
-    EEComplexUnit* GetOutermostCarrier() { return ee_units_cu_outermost_carrier(this); }   // cu_inline.rs
     // 0x1f9df3: the effect of kind inKind in the unit's effect list (+0x100), false if none (provisional name)
     bool GetEffect(long inKind, EEGraphicEffect*& outEffect) { return ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, this, inKind, (int64_t)(uintptr_t)&outEffect, 0) != 0; }
     // the volcano moving a unit off its tiles (provisional names; types inferred)
     long NextWaypoint() { return ee_units_waypoints_next((uint64_t)(uintptr_t)this); }   // 0x1fbdd1 (0: the unit has more waypoints to try)
     long GetPathStart(GE3DPoint& outLocation, float& outLength)   // 0x1fa013 (0: outLocation is the next one)
         { return ee_units_waypoints_start(this->mWaypoints.mList, &outLocation.mX, &outLength); }
-    void DropPath() { ee_units_waypoints_drop((uint64_t)(uintptr_t)this); }   // the waypoints and the collision count (waypoints.rs)
     // 0x1fa229 (EEUCSpaceBuilding::HasArrived: where the unit is going; 7 when it has no path: long) (provisional name)
     long GetNextWaypointPoint(GE3DPoint& outLocation) { return ee_units_waypoints_start(this->mWaypoints.mList, &outLocation.mX, NULL); }
-    void ApplyAreaEffects() { ee_units_cu_body(EE_UNITS_CU_DO_APPLY_AREA_EFFECTS, this, 0, 0, 0); }                // 0x1f9b72 (the area effects over the largest radius) (provisional name)
     // 0x1f9c9b (ret 0x20): up to inTries points around inTarget away from this unit until inScreen accepts one
     // (EECPAttackSubGroupUnit::Flee's flee) (provisional name)
     bool IsOnOtherContinentThan(EEComplexUnit* inUnit) { return ee_units_cu_body(EE_UNITS_CU_DO_IS_ON_OTHER_CONTINENT_THAN, this, (int64_t)(uintptr_t)inUnit, 0, 0) != 0; }
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo[inIndex]; }
-    long LoadCargo(EEComplexUnit* inCargo, bool inIgnoreRoom, bool inArg3) { return ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, this, (int64_t)(uintptr_t)inCargo, inIgnoreRoom, inArg3); }  // 0x1f5da1 (the load goals: 7 = refused) (provisional name)
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
@@ -383,10 +374,8 @@ public:
         return (EEUnitGoal*)(uintptr_t)ee_units_unit_queued_goal((uint64_t)(uintptr_t)this, (uint32_t)inIndex);
     }
     EEGoalDeque& GetQueueGoals(unsigned long inIndex) { return this->mGoalQueues[inIndex].mGoals; }  // 0x1fa1cd (EEUICUnitIconBar 0x25ad01) (provisional name)
-    // EEUGHealUnit's callees (now ee_combat goal_heal.rs's host operations, EEUGRust.cpp's GoalOp) (provisional names; types inferred)
     // EEUGAttackUnit.cpp's callees (provisional names; types inferred)
     bool IsTargetIgnored(EEComplexUnit* inTarget, bool inCheckLocation) { return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_TARGET_IGNORED, this, inTarget, inCheckLocation) != 0; }
-    void IgnoreTarget(EEComplexUnit* inTarget) { ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, this, inTarget, 0); }
     bool IsInReach(EEUnit* inTarget) { return ee_units_cu_tiny(EE_UNITS_CU_T_DO_IS_IN_REACH, this, inTarget, 0, 0, 0.0f, 0.0f, 0.0f) != 0; }   // u12a_small.rs (ee_combat reads.rs in_reach; CBQR records the outcome)
     float GetLineOfSight() { return this->GetStats()->mLineOfSight + this->mSight; }                 // 0x1f9dcb (compared with mStats->mF9C)
     void AddCenterOffset(float& ioX, float& ioY) { ee_units_cu_more(EE_UNITS_CUM_DO_CENTER_OFFSET, this, 0, 0, 0, ioX, ioY, 0.0f, &ioX, &ioY); }  // 0x1f9fbb (EEUGLoadGarrison::ComputeRendezvous: the entrance point; provisional name)
@@ -396,9 +385,7 @@ public:
     bool CanReachTile(long inX, long inY) { return ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, this, inX, inY, 0) != 0; }  // 0x1ff18a (can the unit act on that tile)
     void SetAnimation(long inPart, long inFrame, bool inIsAnimationPaused) { ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, this, inPart, inFrame, inIsAnimationPaused); }
     // inline setters (`if (m != v) m = v`; EEUGAttackGround::Step)
-    void StartProduction() { ee_units_cu_body(EE_UNITS_CU_DO_START_PRODUCTION, this, 0, 0, 0); }
-    void ContinueProduction() { if (this->mProductionTime == 0 && this->GetBuildQueueSize() != 0) this->StartProduction(); }  // 0x216d2d (EEUCLandCitizen::Update) (provisional name)
-    long UpdateRottingAwayTime() { return (long)ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, NULL, this, 0, 0); }             // New (R5b.4 leaf 6): the classes' kActionUnitRotting countdown (returns the time)
+    void ContinueProduction() { if (this->mProductionTime == 0 && this->GetBuildQueueSize() != 0) ee_units_cu_body(EE_UNITS_CU_DO_START_PRODUCTION, this, 0, 0, 0); }  // 0x216d2d (EEUCLandCitizen::Update) (provisional name)
     void SetF220(float inValue) { if (this->mF220 != inValue) this->mF220 = inValue; }
     // inline (EEPMNaval::PushMoving 0x55c1cb: fld; fadd; fcom; je; fstp) (provisional names)
     void SetTargetSearchTimer(long inValue) { if (this->mTargetSearchTimer != inValue) this->mTargetSearchTimer = inValue; }
@@ -426,14 +413,11 @@ public:
     void SetOpenFraction(float inValue) { if (this->mOpenFraction != inValue) this->mOpenFraction = inValue; }  // inline (logic bomb 0xb251d)
     // inline (COMDAT 0xb3976, first emitted by EECCTeleport.cpp) (provisional name)
     void Set2DPosition(const U2DPoint<float>& inPoint) { if (this->mU0DC != inPoint) this->mU0DC = inPoint; }
-    void TakeOffMap() { ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, this, 0, 0, 0); }                      // 0x1fdaf3 (the teleport calamity's hold) (provisional name)
     void SetBuilt(long inIsBuilt, long inUpdateSight, long inLoadButtons) { ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, this, inIsBuilt, inUpdateSight, inLoadButtons); }  // 0x1fe230 (the hurricane's new unit: (1, 0, 1))
     // time warp (provisional names)
     void SetIsTinted(bool inValue) { if (this->mIsTinted != inValue) this->mIsTinted = inValue; }  // inline (the warped unit is away)
     void SetLocked(bool inValue) { if (this->mIsLocked != inValue) this->mIsLocked = inValue; }  // inline (EEMLockUnlock)
     void SetIsPacked(bool inValue) { if (this->mIsPacked != inValue) this->mIsPacked = inValue; }  // inline (EEMPackUnpack: packed)
-    void GoFanatic() { ee_units_cu_body(EE_UNITS_CU_DO_GO_FANATIC, this, 0, 0, 0); }                       // 0x1fa906 (EEMGoFanatic; provisional name)
-    void ClearAllGoalQueues() { ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, this, NULL, 0); }              // 0x1f6d44 (EEMScrambleAircraft)
     void QueueGoal(EEUnitGoal* inGoal, long inItem);  // 0x3d416: queues inGoal in mGoalQueues[inItem]
     // inline (COMDAT 0xd5c5 after its first user EECPASGUSpaceCarrier::Retarget)
     unsigned long GetNumCargoUnits() { return this->mCargo.size(); }
@@ -446,7 +430,6 @@ public:
     bool CanAttackClass(EEUnitClass* inClass);
     EETown* FindNearestTown() { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, this, 0, 0, 0))); }              // 0x1fa856 (the owner's town (EEPlayer +0x7d0) nearest the unit that contains it: EEMPatrol, EECPUnitManager, EECPCombatManager) (provisional name)
     float DistanceSquaredToTileXY(long inTileX, long inTileY) { return ee_units_cu_distance_squared_to_tile(&this->mPhysicalModel.GetLocation().mMatrix, inTileX, inTileY); }  // 0x4211d (EEPPatrolGroup::GetNearest; provisional name; u12a_small.rs)
-    void QueueResearch(long inTechnology, bool inFront) { ee_units_cu_more(EE_UNITS_CUM_DO_QUEUE_RESEARCH, this, inTechnology, inFront, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); }  // 0x1f5f97 (EEMResearchTechnology; provisional name)
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
     unsigned long GetBuildQueueSize() { return this->mBuildQueue.size(); }
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
@@ -454,23 +437,13 @@ public:
     unsigned long GetCommandType() const { return this->mCommand ? this->mCommand->mType : 0; }
     // inline (GetEffectHeight 0x1fa4dc loads mFirstFrame2 before the WriteDetailsHook call that indexes the models with it)
     unsigned long GetAnimation() const { return this->mAnimation; }
-    void OrderRepair(EEUnit* inTarget) { ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, this, (int64_t)(uintptr_t)inTarget, 0, 0); }     // 0x1f60ea (EEMRepairUnit, EEMBuildUnit; provisional name)
-    void AddBuildTarget(EEUnit* inTarget) { ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, this, (int64_t)(uintptr_t)inTarget, 0, 0); }  // 0x1f61c8 (EEMRepairUnit, EEMBuildUnit; provisional name)
-    void RemoveResearch(long inTechnology, long inRemoveAll) { ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_RESEARCH, this, inTechnology, inRemoveAll, 0); }  // 0x1fd984 (EEMRemoveTechnology; provisional name)
-    void SetHomeBase(EEComplexUnit* inBase) { ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, this, (int64_t)(uintptr_t)inBase, 0, 0); }  // 0x1fe9fb (EEMReturnToBase: the aircraft's new base; provisional name)
     // inline (COMDAT 0xb45b0, first emitted by EECCTimeWarp.cpp)
     void SetColor(const GEColor& inColor) { if (this->mColor != inColor) this->mColor = inColor; }
-    float GetEffectHeight(bool inUseCurrentFrame) { return ee_units_cu_more(EE_UNITS_CUM_DO_EFFECT_HEIGHT, this, inUseCurrentFrame, 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); }  // 0x1fa4b4 (a height: the effects sit at it, or half of it)
-    void ClearBuildTargets() { ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, this, 0, 0, 0); }
     unsigned long GetNumGoalQueues() { return this->mGoalQueues.size(); }   // inline in the real header (COMDAT 0x41da1)
-    void ClearGoalQueue(unsigned long inIndex) { ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, this, inIndex, 0, 0); }  // 0x1f6fbc (for each mGoalQueues item)
-    void UnloadCargoAtTile(long inX, long inY, bool inArg) { ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE, this, inX, inY, inArg); }  // 0x1fcc91 (ret 0xc; EECPResourceManager::TransportIdle: the load goal's container tile) (provisional name)
     // 0x1fa661: +0x347 set and +0x358 is 0x1a or 0x1c (the logic bomb refuses such targets) (provisional name)
     bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
-    void AIStep() { ee_units_cu_ai_step(this); }                          // 0x1ff2e8 (Step; provisional name)
     void Step();                            // inline below EEUnitClass (COMDAT 0x1540dc after its first user EEPhysics::UpdateUnits)
     void SetDisabled(bool inAway, long inReason) { ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, this, inAway, inReason, 0); }  // 0x1fe536 (logic bomb: (0, 0) on Stop, (1, 0x1c) on Update)
-    void Halt() { ee_units_cu_body(EE_UNITS_CU_DO_HALT, this, 0, 0, 0); }                            // 0x1fef90 (logic bomb: a target that is not category 0x19)
     // the RTSUnit/EEUnit slots EEComplexUnit overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85 unless
     // noted). Signatures as in the base classes
     virtual ~EEComplexUnit() { this->FreeNode(); }               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
@@ -501,9 +474,6 @@ public:
     virtual void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY) { ee_units_cu_sight_moved(this, (long)inOldX, (long)inOldY, (long)inNewX, (long)inNewY); }  // +0x78 0x1ff834
 
     EEComplexUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, static_cast<EEUnit*>(this), NULL, 0, 0); }   // eu_more.rs
-    // 0x1fac37 (ret 8; first argument sizes the goal-queue vector; second randomizes heading): clears the containers
-    // and members (provisional name)
-    void ResetEEComplexUnit(unsigned long inGoalQueueCount, bool inRandomHeading) { ee_units_cu_body(EE_UNITS_CU_DO_RESET, this, inGoalQueueCount, inRandomHeading, 0); }
     // 0x1fb18f: Init (provisional name; types inferred)
     void Init(EEUnitClass* inClass, const GETransformation& inPlacement,
                          EEPlayer* inPlayer, unsigned long inGoalQueueCount) { ee_units_cu_init(this, inClass, &inPlacement, inPlayer, (uint32_t)inGoalQueueCount); }
@@ -512,7 +482,6 @@ public:
     static EEComplexUnit* Create() { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f))); }
     static EEComplexUnit* Create(EEUnitClass* inClass, const GETransformation& inTransformation, EEPlayer* inPlayer, unsigned long inGoalQueueCount) { return static_cast<EEComplexUnit*>(ee_units_cu_create_init(inClass, &inTransformation, inPlayer, inGoalQueueCount)); }
     static bool SetPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks) { return ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_POOL_SIZE, NULL, NULL, inChunkSize, inMaxChunks, 0.0f, 0.0f, 0.0f) != 0; }
-    void ClearGarrison() { ee_units_cu_clear_garrison(this); }                   // 0x1f8bd8: mL28C = mL288 = 0 (provisional name)
     bool HasEffect(long inKind) { return ee_units_cu_tiny(EE_UNITS_CU_T_DO_HAS_EFFECT, this, NULL, inKind, 0, 0.0f, 0.0f, 0.0f) != 0; }            // 0x1f9ddb: GetEffect into a dummy (provisional name)
     bool IsCloaked() { return this->mCloaked > 0; }                       // 0x1fa96c: mCloaked != 0 (provisional name)
     // 0x21ba6f: the squared distance from the position (+0x13c/+0x14c/+0x15c) to inPoint (the attack-ground test;
@@ -533,31 +502,11 @@ public:
     EEComplexUnit* UnloadCargoAt(unsigned long inIndex, const GETransformation& inLocation) { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>( ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_AT, this, inIndex, (int64_t)(uintptr_t)&inLocation, 0))); }
     EEComplexUnit* UnloadCargoByID(unsigned long inUnitID, const GETransformation& inLocation) { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_BY_ID, this, inUnitID, (int64_t)(uintptr_t)&inLocation, 0))); }  // 0x1fd2ba: UnloadCargoAt on the cargo unit with that id (provisional name)
     void SetLocationXY(float inX, float inY, bool inUpdateTiles) { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION_XY, this, NULL, inUpdateTiles, 0, inX, inY, 0.0f); }  // 0x1fe73b: MoveToLocation, then the 2D location (provisional name)
-    // the referenced links (`if (m) m->Dereference(); m = in; in->Reference()` shapes; provisional names)
-    // inline (ReleaseHeldUnits 0x1f6d6a reaches the link through a reference: lea edi, [eax + 0x1e4]) (provisional
-    // name)
-    void SetBlockingUnit(RTSUnit* inUnit) { ee_units_cu_body(EE_UNITS_CU_DO_SET_BLOCKING_UNIT, this, (int64_t)(uintptr_t)inUnit, 0, 0); }  // 0x1fe202: mL20C
-    // mU0C4, the units linked to this one (each keeps a reference; provisional names)
-    void ClearContacts() { ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_CONTACTS, this, 0, 0, 0); }                   // 0x1f6f65: unlinks this from each listed unit, then clears the list
-    void MakeAreaEffects() { ee_units_cu_body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, this, 0, 0, 0); }                 // 0x1ffcb2 (EEWorld::CreatePlayers on a new game; provisional name)
-    // 0x1ff928: model replacement; caller 0x1caba9 passes old/new GraphicObject records, ret 8.
-    void SwapGraphic(EEGraphicObject* inOldModel, EEGraphicObject* inNewModel) { ee_units_cu_body(EE_UNITS_CU_DO_SWAP_GRAPHIC, this, (int64_t)(uintptr_t)inOldModel, (int64_t)(uintptr_t)inNewModel, 0); }
-    void ReplaceUnits(const std::vector<EEPUnitSwap>& inReplacements) { ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_UNITS, this, (int64_t)(uintptr_t)&inReplacements, 0, 0); } // original1fc6e8 ret4, actual8-byte pair traversal
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue[inIndex]; }
     bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.begin(), this->mBuildQueue.end(), inTechnology) != this->mBuildQueue.end(); }  // 0x937dd (the main group's technology buttons) (provisional name)
-    // (provisional names; types inferred)
-    void HoldUnit(EEComplexUnit* inUnit) { ee_units_cu_small(EE_UNITS_CU_S_DO_HOLD_UNIT, this, inUnit, 0); }   // 0x1f5c42: links inUnit into mHeldUnits (kept sorted by mGrowth)
-    void RemoveAffectingAreaEffects() { ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_AFFECTING, this, 0, 0, 0); }      // 0x1f6de2: mAffectingAreaEffects's effects let go of the unit (EEAEManager 0x27b6b7)
-    void ResizeTurretAngles(unsigned long inCount) { ee_units_cu_more(EE_UNITS_CUM_DO_RESIZE_TURRETS, this, (int64_t)inCount, 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); }  // 0x1f7bfa: mTabButtons = inCount zeroed floats
-    // 0x1fcb0e (drops the auto-waypoint location goals; ee_units goals.rs)
-    // 0x1fbf66: drops the queued goals of mGoalQueues[inIndex] that refuse the unit
-    void DropUnsuitedGoals(unsigned long inIndex) { ee_units_unit_drop_unsuited_goals((uint64_t)(uintptr_t)this, (uint32_t)inIndex); }
-    void ReplaceResearch(long inTechnology, long inNewTechnology) { ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_RESEARCH, this, inTechnology, inNewTechnology, 0); }  // 0x1ffbc2 (0x244deb: each live unit of a technology's classes) (provisional name)
     bool ReleaseHeld(EEComplexUnit* inUnit) { return ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_HELD, this, (int64_t)(uintptr_t)inUnit, 0, 0) != 0; }  // 0x1fca95: removes inUnit from mHeldUnits
-    void RefreshActiveGoal() { ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this); }
-    // inGoal for each of the (3, or 4 with civilization power 0x34) goal queues: the first as is, copies for the rest
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
     // inline setters (EEUnitClass::UnitCreated 0x23511e) (provisional name)
@@ -573,15 +522,10 @@ public:
     void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
     void SetB342(bool inValue) { if (this->mIsClearanceGranted != inValue) this->mIsClearanceGranted = inValue; }  // (EEAirTrafficControl::ClearAirportQueue: cmp then store through the address)
     // (provisional names; types inferred)
-    void KillCargo() { ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, this, 0, 0, 0); }                       // 0x1f8af6: unloads every cargo unit (Virtual60(0, 0, 0)), statistics
     static void ReleasePool() { ee_units_cu_tiny(EE_UNITS_CU_T_DO_RELEASE_POOL, NULL, NULL, 0, 0, 0.0f, 0.0f, 0.0f); }              // 0x1f8be7 (cdecl; 0x144295): the pool's stats, then Release
-    // 0x1f8c2d RefreshPath (0x22e47a): Rust (ee_units waypoints.rs refresh_path; its callers are Rust)
-    void SetScaledModel(GEModel* inModel) { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, this, inModel, 0, 0, 0.0f, 0.0f, 0.0f); }  // 0x1fe405 (0xf127d): the model, scaled by the class's mL28C
-    void ClearCollisionState() { ee_units_cu_clear_collision_state(this); }             // 0x138e29 (TakeOffMap calls it first) (provisional name)
     void UpdateAreaEffects(unsigned long inValue) { this->mAreaEffects.MoveAndUpdate(GE2DPoint(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY()), (float)inValue); }  // 0x1ff7f8 (EEAEManager 0x27b693): the area effects at the unit's 2D location (provisional name)
     bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
     bool IsSwimming();                      // 0x156681 (likewise: the model part 2 / 0xd switch) (provisional name)
-    void FindContacts() { ee_units_cu_body(EE_UNITS_CU_DO_FIND_CONTACTS, this, 0, 0, 0); }                    // 0x1f6817: links the units on the tiles around the unit (AddContact both ways)
     void SetNextFrame(long inValue) { if (this->mNextFrame != inValue) this->mNextFrame = inValue; }  // inline (SetAnimation: cmp, lea, store)
     // 0x1fbc3b (ret 0xc): the waypoint on tile (inX, inY), if any
     bool FindWaypointAtTile(long inX, long inY, const EEComplexUnitWaypoint*& outWaypoint)   // waypoints.rs
@@ -640,15 +584,6 @@ public:
 inline long EEAddDeadUnitStatistic(EEComplexUnit* inUnit) { return ee_units_dead_unit_statistic((uint64_t)(uintptr_t)static_cast<RTSUnit*>(inUnit)); }
 // 0x246c87 (cdecl): the complex unit acting on inUnit, 0 if none (SetGatheredResource) (provisional name)
 EEComplexUnit* EEGetWaitingGatherer(EEUnit* inUnit);
-// 0x23d5c3 (cdecl; EEComplexUnit::ReleaseFireEffect for unit type 0x321): destroys the unit's cloaking effect, if it has
-// one, and clears its handle (uu_cloak.rs) (provisional name)
-inline void EERemoveCloakEffect(EEUnit* inUnit) { ee_units_ck_body(EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, (uint64_t)(uintptr_t)inUnit, 0, 0, 0); }
-// 0x23d570 (cdecl; EEUIFMGMainGroup::SetUnit for a selected unit of type 0x321): attaches the cloaking graphic effect
-// (0x11c) to the unit and keeps its handle in the complex unit's mCloaked (provisional name)
-inline void EEAddCloakEffect(EEUnit* inUnit) { ee_units_ck_body(EE_UNITS_CK_DO_ADD_CLOAK_EFFECT, (uint64_t)(uintptr_t)inUnit, 0, 0, 0); }
-// 0x23d5fb (cdecl): the planet (land continent) under a unit or nearest it within 6 tiles; 1 on a non-space map, 0
-// when none (the new unit's +0x35c: EEUnitClass::CreateUnitAt for walls/farms) (provisional name)
-inline unsigned short EEGetLandContinentOf(EEComplexUnit* inUnit) { return (unsigned short)ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, (uint64_t)(uintptr_t)inUnit, 0, 0, 0); }
 
 // The weapon kinds of a unit class (EEUnitClass::GetWeapon; only the bound is named, by EEUGAttackUnit's assert)
 enum EEUnitClassWeapon { kWeaponTotal = 6, keeucwTotal = kWeaponTotal /* spelled this way in the original's assert strings */ };
@@ -673,16 +608,12 @@ extern EEPhysicsModel* gPhysicsModels[12];
 // 0x563a6c is gUnitClassTable[0xf0] (inside the table, not after it): the wall class the ghost of unit type 0x42 adds
 // three of (EEGhostUnit::Create); there is no separate gWallUnitClass extern (the readers index the table)
 
-bool EEIsLineBlocked(long inX1, long inY1, long inX2, long inY2, EEUnit** outArg5, long* outX, long* outY);
-
 // 0x12a52e (cdecl): whether inUnit is seen by the current player (the land priest's sounds) (provisional name)
 bool EEIsSeen(EEUnit* inUnit);
 
 // 0x20b687 (cdecl): whether tile (inX, inY) takes a unit (special location; first argument 0) (provisional name)
 bool EEIsTileFree(EEComplexUnit* inUnit, unsigned long inX, unsigned long inY);   // inUnit: the unload goal passes its transport
 
-// 0x20ccb8 (cdecl; the conscription calamity's second call with 0x138d) (provisional name)
-void EEPlayUnitEffect(EEComplexUnit* inUnit, long inEffect);
 
 // EEActiveGroup (the group object at EEComplexUnit +0x1c8) is defined in ee/EEPlayer.h after its base EEGroup
 // (RTTI EEActiveGroup > EEGroup, ctor 0x1ebc86)
@@ -727,7 +658,6 @@ public:
     // virtuals; every unit class's vtable points there) inferred body
     float GetHeightAt(EEComplexUnit* inUnit, const GE3DPoint& inLocation) { return ee_units_ucn_height_at(H(this), H(inUnit), inLocation.mX, inLocation.mY, inLocation.mZ); }
     // +0x2c: the volume/pan/pitch of inSound at inUnit (EEUGUnloadTransport::Unload 0x228c29)
-    void GetSoundParameters(EEUnit* inUnit, EESoundObject* inSound, float* outVolume, float* outPan, float* outPitch) { ee_units_uck_sound(this, inUnit, inSound, outVolume, outPan, outPitch); }
     // +0x30: a new unit of this class at (inX, inY) for player inPlayer (the drop-object calamity) (provisional name)
     // (inCreator: EEUnit*, the meteor storm passes its EECalamity::mCasterUnit)
     EEUnit* CreateUnit(long inX, long inY, long inPlayer, bool inIsFoundation, EEUnit* inCreator) { return (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, this, NULL, H(inCreator), (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)inPlayer * 2 + inIsFoundation, NULL); }
@@ -754,8 +684,6 @@ public:
     bool FacesTarget(EEComplexUnit* inUnit, EEUnit* inTarget, bool inUseTolerance) { return ee_units_ucn_faces_target(H(this), H(inUnit), H(inTarget), inUseTolerance); }  // 0x233a14 (EEUGHealUnit)
     // 0x238087: the projectile launch from the weapon tag point (FireShot) (provisional name)
     bool FacesPoint(EEComplexUnit* inUnit, const GE3DPoint& inLocation, bool inUseTolerance) { return ee_units_ucn_faces_point(H(this), H(inUnit), inLocation.mX, inLocation.mY, inUseTolerance); }  // 0x233a72 (EEUGAttackGround::EvaluateCondition)
-    // the building classes' VirtualB8 helpers (EEUCSpaceBuilding 0x21a1cb; provisional names)
-    void RefreshSound(EEComplexUnit* inUnit) { ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, this, inUnit); }
     bool IsDropSite() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_DROP_SITE); }                      // 0x4249 (inline in the real header: an out-of-line COMDAT; EEUGBuildRepair::FindNextWork) (provisional name)
     bool IsCrusader() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_CRUSADER); }                      // 0x5b96d (ICF-shared with EECPAttackSubGroup::Fn5B96D): mUnitType 0x2e6..0x2e9 (0x24722d) (provisional name)
     bool IsTransport() { return ee_units_uc_is(H(this), EE_UNITS_UC_IS_TRANSPORT); }                     // 0x4292 (categories 0x10..: a transport class; EEMImmediateCargoUnload)
@@ -783,7 +711,6 @@ public:
     // 0x2358b1: every unit class from dbobjects.dat (one EEUC* per record by its category), then their links and
     // unit-set flags; sUnitTypes sorted by name (Empire Earth.cpp 0x1424a8) (provisional name)
     static void CreateUnitClasses() { ee_units_uc_class(EE_UNITS_UC_DO_CREATE_UNIT_CLASSES, NULL, NULL, 0, NULL); }
-    bool ProduceUnit(EEComplexUnit* inUnit, EEUnitClass* inClass, bool inArg) { return ee_units_uc_produce(this, inUnit, inClass, inArg); }  // original thiscall ret12
     long GetPassableFlags(EEUnit* inUnit) { return ee_units_cls_passable_flags(this, inUnit != NULL ? inUnit->mStats : NULL); }  // 0x2349b1 (the CanMoveOnTerrain terrain bits)
     long GetNumGoalQueues() { return ee_units_cls_num_goal_queues(this); }
     static void GetClassesInSet(unsigned long inSet, std::vector<EEUnitClass*>& outClasses) { ee_units_uc_call(EE_UNITS_UC_DO_CLASSES_IN_SET, NULL, NULL, H(&outClasses), inSet, 0, NULL, NULL); }
@@ -794,7 +721,6 @@ public:
     void MoveToTileCentre(EEComplexUnit* inUnit) { ee_units_uc_call(EE_UNITS_UC_DO_MOVE_TO_TILE_CENTRE, this, inUnit, 0, 0, 0, NULL, NULL); }  // 0x23658b (to its tile centre, or a step forward; 0x22db0f) (provisional name)
     void CreateRunways(EEComplexUnit* inUnit, EEPlayer* inPlayer, bool inIsFoundation);  // 0x232e4a (CreateUnitAt for unit type 0x42; bool: CreateUnitAt passes its bool through) (provisional name)
     void ReplantFarm(EEComplexUnit* inUnit, EEPlayer* inPlayer) { ee_units_uc_call(EE_UNITS_UC_DO_REPLANT_FARM, this, inUnit, H(inPlayer), 0, 0, NULL, NULL); }  // 0x232c9f (EEMReplantFarms, farm classes)
-    // EEUCProjectile.cpp's callees (provisional names)
     void CreateRemainsUnit(EEComplexUnit* inUnit) { ee_units_uc_call(EE_UNITS_UC_DO_CREATE_REMAINS_UNIT, this, inUnit, 0, 0, 0, NULL, NULL); }  // 0x237e79 (the class's +0x108 unit where inUnit ends)
     void TurnTurrets(EEComplexUnit* inUnit) { ee_units_uc_call(EE_UNITS_UC_DO_TURN_TURRETS, this, inUnit, 0, 0, 0, NULL, NULL); }  // 0x238948 (EEComplexUnit::UpdateTurrets: a unit whose model has parts) (provisional name)
     // 0x234b05 (EEPickTileNear): the continent of the last of the unit's Virtual44 tiles that is on a kind-1 continent, a
@@ -817,21 +743,16 @@ public:
     void UnloadMedia(EEPlayer* inPlayer) { ee_units_uck_dispatch(EE_UNITS_BODY_UNLOAD_MEDIA, this, NULL, H(inPlayer), 0, 0, NULL); }  // +0xb4
     void Update(EEComplexUnit* inUnit) { ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE, this, inUnit, 0, 0, 0, 0.0f); }  // +0xb8 (EEUCLandTransport: its wheels)
     void NextWaypoint(EEComplexUnit* inUnit) { ee_units_mv_next_waypoint(H(this), H(inUnit)); }  // +0xcc
-    void Heal(EEComplexUnit* inUnit) { ee_units_uc_body(EE_UNITS_UC_DO_HEAL, this, inUnit); }  // +0xd0
     void FindPath(EEComplexUnit* inUnit) { ee_units_mv_find_path(H(this), H(inUnit)); }  // +0xd8
-    // The kinds' own virtuals (the EEUC* families' vtable slots until R5b.4 round 32), dispatchers by kind like
-    // the ones above (EEUnitClassKinds.cpp); a kind without a body answers the default
     bool CheckGroundImpact(EEComplexUnit* inUnit) { return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_GROUND_IMPACT, this, inUnit, 0, 0, 0, NULL) != 0; }  // (EEUCMissile)
     bool CheckWaterImpact(EEComplexUnit* inUnit) { return ee_units_uck_dispatch(EE_UNITS_BODY_CHECK_WATER_IMPACT, this, inUnit, 0, 0, 0, NULL) != 0; }  // (EEUCMissile)
     void FilterLoadable(std::vector<EEComplexUnit*>* ioUnits, EEComplexUnit* inTransport, std::vector<EEComplexUnit*>* outRejected) { ee_units_ucn_filter_loadable(H(this), H(ioUnits), H(inTransport), H(outRejected)); }  // (EEUCTransport)
     void FindUnloadTiles(EEComplexUnit* inTransport, U2DPoint<long>* inDestination, U2DPoint<long>* outUnloadTile, U2DPoint<long>* outFirstCargoTile, U2DPoint<long>* outTile) { ee_units_ucn_unload_tiles(H(this), H(inTransport), (const long(*)[2])inDestination, (long(*)[2])outUnloadTile, (long(*)[2])outFirstCargoTile, (long(*)[2])outTile); }  // (EEUCAirplane)
-    long GetUnloadFailedTextID() { return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, this, NULL, 0, 0, 0, NULL); }  // (EEUCTransport)
     // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
     // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers
     EEUnit* FindStorage(EEComplexUnit* inUnit, bool inAnyStorage) { return (EEUnit*)(uintptr_t)ee_units_ucn_find_storage(H(this), H(inUnit), inAnyStorage); }
     bool HasGatherPoint(EEComplexUnit* inUnit, EEUnit* inResource) { return ee_units_ucn_has_gather_point(H(this), H(inUnit), H(inResource)); }
     EEUnit* FindResourceOfKind(EEComplexUnit* inUnit, EEUnit* inCenter, EEUnit* inResource, long inRange, unsigned long inKind, std::vector<EEUnit*>* ioUnits, bool inFarms) { return (EEUnit*)(uintptr_t)ee_units_ucn_resource_of_kind(H(this), (uint32_t)this->mCategory, H(inUnit), H(inCenter), H(inResource), (int32_t)inRange, (uint32_t)inKind, H(ioUnits), inFarms); }
-    void BasicPriestHideConversionEffects(EEComplexUnit* inUnit) { ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, this, inUnit, 0, 0); }
     EEComplexUnit* GetSecondPart(EEComplexUnit* inGate) { return (EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, this, NULL, H(inGate), 0, 0, NULL); }
     EEComplexUnit* GetFourthPart(EEComplexUnit* inGate) { return (EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, this, NULL, H(inGate), 0, 0, NULL); }
     EEComplexUnit* GetPart(EEComplexUnit* inGate, long inIndex) { return (EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(H(this), H(inGate), inIndex); }
@@ -839,7 +760,6 @@ public:
     void ProjectileUpdate(EEComplexUnit* inUnit) { EECombatShotStep(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE, this, inUnit); }
     bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || this->IsMiddlePart(inGate); }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
     bool IsMiddlePart(EEComplexUnit* inGate) { return inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }   // second to last with a part before it
-    // the base bodies of the dispatched virtuals
 
     // inline (EEContagionFunctor::CanInfect 0xb66ff loads both before the virtual call)
     unsigned long GetCategory() const { return this->mCategory; }
@@ -895,7 +815,7 @@ public:
 inline void EEComplexUnit::Step()
 {
     if (!this->mIsDisabled)
-        this->AIStep();
+        ee_units_cu_ai_step(this);
     this->mUnitClass->Update(this);
 }
 

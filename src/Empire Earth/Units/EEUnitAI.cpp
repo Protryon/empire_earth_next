@@ -41,6 +41,8 @@
 #include "ee/EESoundObject.h"
 #include "ee/EEGameSound.h"
 #include "ee/EEE2DBattlefieldAmbient.h"
+#include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
 
 // The obstacle wait time scale at 0x4c2374 (a long, 4000; EvaluateCondition reads it at 0x22eca0). Its owning unit
 // is not recoverable, so it is only declared here (provisional name).
@@ -90,7 +92,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_COND_FRAME_COUNT: return theUnit->GetModel()->mFrameCounts[theUnit->GetAnimation()];
     case EE_UNITS_COND_MAX_VELOCITY: ioIo->f = theUnit->GetMaxVelocity(); return 0;
     // the waypoints' cases: Rust (cls_host.rs over waypoints.rs)
-    case EE_UNITS_COND_CAN_CONVERT: return EECanConvert(theUnit, CondUnit(inB), sCondFlag);
+    case EE_UNITS_COND_CAN_CONVERT: return ee_units_ucp_can_convert(theUnit, CondUnit(inB), &sCondFlag);
     case EE_UNITS_COND_CONVERSION_COST: return EEGetConversionCost(theUnit);
     // the sunk test's statements (cls_condition.rs sunk; sCondSunk*: its locals)
     case EE_UNITS_COND_SUNK_POSITION: theUnit->GetPosition(sCondSunkPosition = GE3DPoint(0.0f, 0.0f, 0.0f)); return 0;
@@ -108,7 +110,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_FIND_TARGET_NEAR: return EEObj(EEFindTargetNear(theUnit, (long)inC, (long)inD, ioIo->f));
     case EE_UNITS_UAI_FIND_NEARBY_TARGET: return EEObj(EEFindNearbyTarget(theUnit));
     case EE_UNITS_UAI_IS_LAND_BUILDING: return CondSimple(inB)->mUnitClass->IsLandBuilding();
-    case EE_UNITS_UAI_CAN_CONVERT: return EECanConvert(theUnit, CondUnit(inB), sCondFlag);
+    case EE_UNITS_UAI_CAN_CONVERT: return ee_units_ucp_can_convert(theUnit, CondUnit(inB), &sCondFlag);
     case EE_UNITS_UAI_CONVERT_FLAG: return sCondFlag;
     case EE_UNITS_UAI_NEW_ATTACK: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewAttackUnit(theUnit, CondSimple(inB), false, false)));
     case EE_UNITS_UAI_SET_GOAL: theUnit->SetGoal(CondGoal(inB), inC != 0, 0); return 0;
@@ -204,13 +206,13 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
         if (EEUpdateUnit(inContext)->GetModel()->GetNumParts() != 0)
             EEUpdateUnit(inContext)->mUnitClass->TurnTurrets(EEUpdateUnit(inContext));
         break;
-    case EE_UNITS_UPD_REFRESH_SOUND: EEUpdateClass(inContext)->RefreshSound(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_UPD_REFRESH_SOUND: ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_REGENERATE_POWER: EEUpdateClass(inContext)->RegeneratePower(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_ROTTING: return (int64_t)EEUpdateUnit(inContext)->UpdateRottingAwayTime();
+    case EE_UNITS_UPD_ROTTING: return (int64_t)(long)ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, NULL, EEUpdateUnit(inContext), 0, 0);
     case EE_UNITS_UPD_GOAL_WORK: EEUpdateUnit(inContext)->mGoalState->Work(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_DONE: EEUpdateClass(inContext)->UpdateDone(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_CONTINUE_PRODUCTION: EEUpdateUnit(inContext)->ContinueProduction(); break;
-    case EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS: EEUpdateClass(inContext)->BasicPriestHideConversionEffects(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS: ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0); break;
     case EE_UNITS_UPD_ADD_RESOURCE: EEUpdateUnit(inContext)->mPlayer->AddResource((long)inA, (long)inB); break;
     case EE_UNITS_UPD_SAVED_GROUPS_RESET: EEUpdateUnit(inContext)->mPlayer->mSavedGroups.Reset(7, 1); break;
     case EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION: EEUpdateClass(inContext)->GetLastLinkedCarrier(EEUpdateUnit(inContext))->SetOpenFraction(UBitsFloat(inA)); break;
@@ -234,15 +236,15 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_ACT_NEXT_WAYPOINT: EEUpdateClass(inContext)->NextWaypoint(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_FACE_YAW: return (static_cast<EEUGRust*>(EEUpdateUnit(inContext)->mGoalState)->Call(EE_UNITS_GOAL_FACE_YAW, (uint64_t)(uintptr_t)(EEUpdateUnit(inContext))) != 0) ? 1 : 0;
     case EE_UNITS_ACT_FIND_PATH: EEUpdateClass(inContext)->FindPath(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_HEAL: EEUpdateClass(inContext)->Heal(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_ACT_HEAL: ee_units_uc_body(EE_UNITS_UC_DO_HEAL, EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_FIND_HEALEE: return ee_units_uc_rest(EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, (EEUpdateClass(inContext)), (EEUpdateUnit(inContext)), 0, UFloatBits((EEUpdateUnit(inContext)->mStats->GetLineOfSight())), (int64_t)(uint64_t)(uintptr_t)(&EEUpdateContextOf(inContext)->mHealee), NULL) != 0;
     case EE_UNITS_UPD_X_SET_HEAL_GOAL: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewHealUnit(static_cast<EEComplexUnit*>(EEUpdateContextOf(inContext)->mHealee), false), inA != 0, 0); break;
-    case EE_UNITS_ACT_PLACE_TRACK_DECAL: EEPlaceTrackDecal(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_SOUND_PARAMETERS: EEUpdateClass(inContext)->GetSoundParameters(EEUpdateUnit(inContext), EEObjectOf<EESoundObject>(inA), EEObjectOf<float>(inB), EEObjectOf<float>(inB) + 1, EEObjectOf<float>(inB) + 2); break;
+    case EE_UNITS_ACT_PLACE_TRACK_DECAL: ee_gamecpp_fx_place_track_decal(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_UPD_X_SOUND_PARAMETERS: ee_units_uck_sound(EEUpdateClass(inContext), static_cast<EEUnit*>(EEUpdateUnit(inContext)), EEObjectOf<EESoundObject>(inA), EEObjectOf<float>(inB), EEObjectOf<float>(inB) + 1, EEObjectOf<float>(inB) + 2); break;
     case EE_UNITS_UPD_X_PLAY_SAMPLE: gSoundManager->Play(EEObjectOf<EESoundObject>(inA)->mSampleID, EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2], EEObjectOf<EESoundObject>(inA)->mLooping, NULL); break;
     case EE_UNITS_ACT_HIDE_CONVERSION_EFFECTS:
         // (the temple's too: its copy was the basic priest's body)
-        EEUpdateClass(inContext)->BasicPriestHideConversionEffects(EEUpdateUnit(inContext));
+        ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0);
         break;
     case EE_UNITS_UPD_X_FIND_STORAGE: return EEObj(EEUpdateClass(inContext)->FindStorage(EEUpdateUnit(inContext), inA != 0));
     case EE_UNITS_UPD_X_GATHER_AT: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewGather(NULL, EEObjectOf<EEUnit>(inA), false), 0, 0); break;

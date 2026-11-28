@@ -24,6 +24,9 @@
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 #endif
 
+#include "rust/game/gamecpp.h"
+#include "rust/sim/app.h"
+#include "rust/sim/units.h"
 bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUnit's, before EEGoalQueueContainer's; ee/EEGhostUnit.h)
 
 bool EEIsLandTerrain(long);
@@ -75,7 +78,7 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_LOCK_ENTER: gWorld.mGhostUnitsLock->Enter(); return 0;
     case EE_UNITS_GHOST_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
     case EE_UNITS_GHOST_VIEW_CONTAINS: return gViewport.GetViewRectangle().Contains(*theLocation);
-    case EE_UNITS_GHOST_NUM_GHOSTS: return (int64_t)gWorld.GetNumGhostUnits();
+    case EE_UNITS_GHOST_NUM_GHOSTS: return (int64_t)(unsigned long)ee_app_ghost_count();
     case EE_UNITS_GHOST_SET_CHANGED: gGhostUnitsChanged = inB != 0; return 0;
     case EE_UNITS_GHOST_GHOST_AT: return (uint64_t)(uintptr_t)gWorld.GetGhostUnit((size_t)inB);
     case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
@@ -90,12 +93,11 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_MESH_Z: return UFloatBits(theMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
     case EE_UNITS_GHOST_SET_POSITION_XYZ: theGhost->mTransformation.SetPosition(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC)), UBitsFloat((uint32_t)((int64_t)inA))); return 0;
     // ghost_make.rs's
-    case EE_UNITS_GHOST_CLEAR_GHOSTS: gWorld.ClearGhostUnits(); return 0;
+    case EE_UNITS_GHOST_CLEAR_GHOSTS: ee_gamecpp_world_clear_ghosts(&gWorld); return 0;
     case EE_UNITS_GHOST_NEW: return (uint64_t)(uintptr_t)new EEGhostUnit(EEGhostObject<EEUnitClass>(inA)->GetUnitType(), EEGhostObject<EEPlayer>((uint64_t)inB), inC != 0);
-    case EE_UNITS_GHOST_ADD: gWorld.AddGhostUnit(theGhost); return 0;
+    case EE_UNITS_GHOST_ADD: ee_app_ghost_push(theGhost); return 0;
     case EE_UNITS_GHOST_FARM_TYPE: return EEGetFarmType(EEGhostObject<EEPlayer>(inA));
     case EE_UNITS_GHOST_GATE_CLASS: return (uint64_t)(uintptr_t)EEUnitClassOfKind<EE_CLASS_KIND_GATE>(EEGhostObject<EEUnitClass>(inA));
-    case EE_UNITS_GHOST_TECH_CLASS: return (uint64_t)(uintptr_t)gUnitClassTable[EEGhostObject<EEPlayer>(inA)->mTechnologies->Get((long)inB)->mData->mUnitClass];
     case EE_UNITS_GHOST_TILES_SIZE: return (int64_t)EEGhostObject<std::vector<EETileCoordinate> >(inA)->size();
     case EE_UNITS_GHOST_TILES_AT: return inC == 0 ? (*EEGhostObject<std::vector<EETileCoordinate> >(inA))[(size_t)inB].GetX() : (*EEGhostObject<std::vector<EETileCoordinate> >(inA))[(size_t)inB].mY;
     case EE_UNITS_GHOST_RAISED_CORNERS: return gWorld.GetMap()->GetNumRaisedCorners((long)inB, (long)inC);
@@ -105,7 +107,7 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_SET_Z: theGhost->mTransformation.SetZ(UBitsFloat((uint32_t)(inB))); return 0;
     // ghost_more.rs's
     case EE_UNITS_GHOST_M_FREE_CAMERA: return gFreeCamera;
-    case EE_UNITS_GHOST_M_LOAD_CLASS_MEDIA: EEGhostObject<EEPlayer>(inA)->LoadUnitClassMedia((long)inB); return 0;
+    case EE_UNITS_GHOST_M_LOAD_CLASS_MEDIA: ee_units_player_rest(EEGhostObject<EEPlayer>(inA), EE_UNITS_PLAYER_REST_MEDIA_CHECK, (uint64_t)((long)inB), 0, 0); return 0;
     case EE_UNITS_GHOST_M_SET_CLASS_MEDIA: theGhost->mPlayer->SetUnitClassMedia((long)inB, 0x7f); return 0;
     case EE_UNITS_GHOST_M_POST_LOAD: gDataPreLoading->PostLoadUnitClass(EEGhostObject<EEPlayer>(inA)->mPlayerID, (long)inB); return 0;
     case EE_UNITS_GHOST_M_SHUTTING_DOWN: return UShutdownInProgress() == true;

@@ -158,6 +158,9 @@ pub struct AgGame;
 
 impl AgGame {
     fn io(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsAgIo) -> i64 {
+        if let Some(v) = crate::units::tech_cases::ag(op, a, b) {
+            return v;
+        }
         if let Some(v) = crate::units::dm_group_view::ag_plain(op, a, b, c) {
             return v;
         }
@@ -621,18 +624,6 @@ fn goal_b1c(goal: u64) -> bool {
 #[no_mangle]
 pub extern "C" fn ee_units_ag_plan(group: u64) {
     ag::plan(&mut AgGame, group)
-}
-
-/// `EEActiveGroup::LayOutFormation`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_lay_out_formation(group: u64) {
-    ag::lay_out_formation(&mut AgGame, group)
-}
-
-/// `EEActiveGroup::ComputeValues`.
-#[no_mangle]
-pub extern "C" fn ee_units_ag_compute_values(group: u64) {
-    ag::compute_values(&mut AgGame, group)
 }
 
 /// `EEActiveGroup::KeepAttackers`.

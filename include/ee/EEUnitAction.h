@@ -15,8 +15,6 @@ class EEUnitAction {
 public:
     uint32_t mType;                         // the action id (5000 is the idle action)
 
-    // 0x22c75a ("" for an unknown id)
-    static const char* GetActionName(unsigned long inAction) { return ee_units_script_action_name((uint32_t)inAction); }
 
 private:
     EEUnitAction();                         // made only by the Rust scripts

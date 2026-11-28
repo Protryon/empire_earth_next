@@ -10,10 +10,6 @@
 class EEUnitClass;
 class EEComplexUnit;
 
-inline void EEUnitClassUpdate(int inKind, EEUnitClass* inClass, EEComplexUnit* inUnit) { ee_units_class_update(inKind, (uint64_t)(uintptr_t)inClass, (uint64_t)(uintptr_t)inUnit); }
-// a class's ActionChanged as a Rust decision (rust/crates/ee_sim/src/units/actions.rs; inKind: EE_UNITS_ACTION_*), its
-// USST notes (kind 13) around the sequence
-inline void EEUnitClassActionChanged(int inKind, EEUnitClass* inClass, EEComplexUnit* inUnit) { ee_units_class_action_changed(inKind, (uint64_t)(uintptr_t)inClass, (uint64_t)(uintptr_t)inUnit); }
 
 
 #endif
