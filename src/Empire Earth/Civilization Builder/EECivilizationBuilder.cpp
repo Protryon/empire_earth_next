@@ -125,11 +125,6 @@ extern "C" void ee_screenscpp_cbh_fl_set_paths(uintptr_t inList) { ((UIFileListB
 extern "C" void ee_screenscpp_cbh_path_release() { EEScratch<FSPath*>(kScratchCBPath)->Dereference(); }
 extern "C" uintptr_t ee_screenscpp_cbh_screen_event(uint32_t inCode) { return (uintptr_t)EECreateScreenEvent(inCode); }
 extern "C" void ee_screenscpp_cbh_event_release(uintptr_t inEvent) { ((UIEvent*)inEvent)->Dereference(); }
-extern "C" int32_t ee_screenscpp_cbh_string_load(uint32_t inId) { return gResource->GetString(inId, EEScratch<UWideString>(kScratchCBString)); }
-extern "C" void ee_screenscpp_cbh_string_out(void* inOut) { EEShimOut(inOut, EEScratch<UWideString>(kScratchCBString)); }
-extern "C" void ee_screenscpp_cbh_format_percent() { gResource->GetString(IDS_FORMAT_PERCENT_6_2G, EEScratch<UWideString>(kScratchCBFormat)); }
-extern "C" void ee_screenscpp_cbh_format_reserved()
-{ gResource->GetString(IDS_FILE_NAME_YOU_SPECIFIED_IS_RESERVED, EEScratch<UWideString>(kScratchCBFormat)); }
 extern "C" void ee_screenscpp_cbh_print_float(float inValue) { sprintf(EEScratch<UWideString>(kScratchCBString), EEScratch<UWideString>(kScratchCBFormat), inValue); }
 extern "C" void ee_screenscpp_cbh_print_text(EeScreensShimText inText)
 { sprintf(EEScratch<UWideString>(kScratchCBString), EEScratch<UWideString>(kScratchCBFormat), (const char*)EEShimString(inText)); }
@@ -175,7 +170,6 @@ extern "C" void ee_screenscpp_cbh_players_push(uint32_t inPlayer) { EEScratch<st
 extern "C" uintptr_t ee_screenscpp_cbh_reset_players_new() { return (uintptr_t) new EEAResetAllPlayerInfo(EEScratch<std::vector<unsigned long>>(kScratchCBPlayers)); }
 extern "C" void ee_screenscpp_cbh_post_action(uintptr_t inAction) { gUserInterface->PostAction((EEAction*)inAction); }
 extern "C" void ee_screenscpp_cbh_action_release(uintptr_t inAction) { ((EEAction*)inAction)->Dereference(); }
-extern "C" void ee_screenscpp_cbh_string_clear() { EEScratch<UWideString>(kScratchCBString) = UWideString(); }
 extern "C" int32_t ee_screenscpp_cbh_load_civilization(EeScreensShimText inName, bool inUser)
 { return EELoadCivilization(EEShimString(inName), EEGetCivilizationDirectory(inUser), EEScratch<UWideString>(kScratchCBString), EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades)); }
 extern "C" void ee_screenscpp_cbl_set_line(uintptr_t inList, uint32_t inLine, EeScreensShimText inText)
@@ -247,9 +241,6 @@ extern "C" void ee_screenscpp_cbb_line(uintptr_t inLines, uintptr_t inIndex, voi
 extern "C" int64_t ee_screenscpp_civc_civ_load(EeScreensShimText inFile)
 { return EELoadCivilization(EEShimString(inFile), EEGetCivilizationDirectory(false), EEScratch<UWideString>(kScratchCivcName), EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)); }
 extern "C" void ee_screenscpp_civc_loaded_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded).clear(); }
-extern "C" void ee_screenscpp_civc_name_clear() { EEScratch<UWideString>(kScratchCivcName) = UWideString(); }
-extern "C" void ee_screenscpp_civc_name(void* inOut) { EEShimOut(inOut, EEScratch<UWideString>(kScratchCivcName)); }
-extern "C" uint32_t ee_screenscpp_civc_name_length() { return (uint32_t)EEScratch<UWideString>(kScratchCivcName).GetLength(); }
 extern "C" uintptr_t ee_screenscpp_civc_loaded_count() { return EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded).size(); }
 extern "C" uint32_t ee_screenscpp_civc_loaded_at(uintptr_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)[inIndex]; }
 extern "C" bool ee_screenscpp_civc_is_user_directory(EeScreensShimText inDirectory)
@@ -354,8 +345,6 @@ extern "C" void ee_screenscpp_civf_send(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotNone); }
 extern "C" void ee_screenscpp_civf_execute(uintptr_t inMessage) { ((NEMessage*)inMessage)->Execute(); }
 extern "C" void ee_screenscpp_civf_release(uintptr_t inMessage) { ((NEMessage*)inMessage)->Dereference(); }
-extern "C" void ee_screenscpp_civf_refuse_format()
-{ gResource->GetString(IDS_PLAYER_HAS_CIVILIZATION_NAMED_WHICH, EEScratch<UWideString>(kScratchCFFormat)); }
 extern "C" void ee_screenscpp_civf_refuse_print(uintptr_t inCtx)
 { sprintf(EEScratch<UWideString>(kScratchCFText), EEScratch<UWideString>(kScratchCFFormat), (const char*)CF(inCtx)->mPlayer->mName, (const char*)CF(inCtx)->mName, (const char*)::gWorld.GetCurrentPlayer()->mName); }
 extern "C" void ee_screenscpp_civf_chat_type()
@@ -363,8 +352,6 @@ extern "C" void ee_screenscpp_civf_chat_type()
 extern "C" void ee_screenscpp_civf_chat()
 { gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageInGameChat, {EEScratch<UWideString>(kScratchCFText)}), kSlotNone); }
 extern "C" void ee_screenscpp_civf_random() { gPhysics->GetRandom(0L, 1L); }
-extern "C" void ee_screenscpp_civf_strings_clear() { EEScratch<UWideString>(kScratchCFFormat) = UWideString(); }
-extern "C" void ee_screenscpp_civf_text_clear() { EEScratch<UWideString>(kScratchCFText) = UWideString(); }
 
 // Gives a player the civilization from a file (the game's, else the user's), buying its upgrades at no cost;
 // a game file's premade civilization keeps its localized name (ee_tech civ_file.rs apply_file)
@@ -388,8 +375,6 @@ void EECBRequestUpgrades(unsigned char inPlayer, UWideString& inName, std::vecto
 }
 
 // EELoadCivilization's file, read and results (civ_load.rs, UI lane round 12)
-extern "C" void ee_screenscpp_civl_string(uintptr_t inString, void* inOut)
-{ EEShimOut(inOut, *(const UString*)inString); }
 extern "C" void ee_screenscpp_civl_global_close() { gU565518.Close(); }
 extern "C" int32_t ee_screenscpp_civl_find(EeScreensShimText inPath, uintptr_t* inOut)
 { return gDataPath->FindFile(EEShimString(inPath), *reinterpret_cast<FSFileSpec**>(inOut)); }
@@ -407,8 +392,6 @@ extern "C" int32_t ee_screenscpp_civl_read(uintptr_t inSpec, uint64_t inSize)
 { return ((FSFileSpec*)inSpec)->Read(EEScratch<std::vector<unsigned char>>(kScratchCivlBytes).data(), (unsigned long)inSize, EEScratch<unsigned long>(kScratchCivlGot)); }
 extern "C" void ee_screenscpp_civl_buffer(void* inOut)
 { ee_screens_shim_out(inOut, EEScratch<std::vector<unsigned char>>(kScratchCivlBytes).data(), EEScratch<std::vector<unsigned char>>(kScratchCivlBytes).size()); }
-extern "C" void ee_screenscpp_civl_set_name(uintptr_t inName, EeScreensShimText inText)
-{ *(UWideString*)inName = EEShimText(inText); }
 extern "C" void ee_screenscpp_civl_upgrade_push(uintptr_t inList, uint32_t inUpgrade)
 { ((std::vector<EECivUpgrade>*)inList)->push_back(inUpgrade); }
 extern "C" void ee_screenscpp_civl_message(EeScreensShimText inText)

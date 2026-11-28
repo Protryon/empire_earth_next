@@ -78,7 +78,8 @@ impl Host {
 
 /// The platform font, text and window calls (`PlatFontCreate`, `PlatFontDestroy`, `PlatFontGetMetrics`' height, the
 /// text functions' table, `PlatWindowDestroy`, `PlatWindowSetSize`, `PlatWindowGetPosition`: ee_base, Rust since the
-/// platform layer moved) made here rather than through the C++ host; a test's fake host answers them instead.
+/// platform layer moved) and the objects' strings' news and deletes (cppobj.rs `owned`) made here rather than
+/// through the C++ host; a test's fake host answers them instead.
 ///
 /// # Safety
 /// The operation's arguments are as `EeGeObjOp` describes.
@@ -125,6 +126,18 @@ unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<i
         }
         EeGeObjOp::PlatWindowPosition => {
             unsafe { plat_window::PlatWindowGetPosition(obj as *mut c_void, a as *mut i32, b as *mut i32) };
+            0
+        }
+        // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
+        EeGeObjOp::StrNew => cppobj::owned::str_new() as isize,
+        EeGeObjOp::StrCopy => unsafe { cppobj::owned::str_new_copy(a as usize) as isize },
+        EeGeObjOp::StrDelete => {
+            unsafe { cppobj::owned::str_delete(obj) };
+            0
+        }
+        EeGeObjOp::WStrNew => cppobj::owned::wstr_new(a as std::ffi::c_ulong) as isize,
+        EeGeObjOp::WStrDelete => {
+            unsafe { cppobj::owned::wstr_delete(obj) };
             0
         }
         _ => return None,

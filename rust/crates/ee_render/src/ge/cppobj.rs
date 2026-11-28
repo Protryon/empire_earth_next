@@ -277,6 +277,134 @@ pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
     unsafe { wstr(s).byte_length }
 }
 
+/// The strings the Graphics Engine's objects own, made and freed here (were the C++ hosts' `new UString`,
+/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: Graphics Engine.cpp's
+/// object and model hosts, LLE/UI round 5 fork D). A string is a handle in a Rust allocation (the C++ class's
+/// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
+pub mod owned {
+    use super::*;
+    use ee_base::ustring::{
+        ee_ustring_delete, ee_ustring_new, ee_ustring_new_copy, ee_uwstring_delete, ee_uwstring_new_characters,
+    };
+
+    /// `new UString`.
+    pub fn str_new() -> usize {
+        Box::into_raw(Box::new(CppUString { rec: ee_ustring_new() })) as usize
+    }
+
+    /// `new UString(*source)`.
+    ///
+    /// # Safety
+    /// `source` is a live `UString`.
+    pub unsafe fn str_new_copy(source: usize) -> usize {
+        // SAFETY: the caller's contract
+        let rec = unsafe { ee_ustring_new_copy(ustr(source)) };
+        Box::into_raw(Box::new(CppUString { rec })) as usize
+    }
+
+    /// `delete s` of a string from [`str_new`] or [`str_new_copy`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `s` is NULL or from those makers, not used again.
+    pub unsafe fn str_delete(s: usize) {
+        if s == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(s as *mut CppUString);
+            ee_ustring_delete(b.rec);
+        }
+    }
+
+    /// `new UWideString` (the default capacity).
+    pub fn wstr_new_default() -> usize {
+        Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new() })) as usize
+    }
+
+    /// `new UWideString(characters)`.
+    pub fn wstr_new(characters: c_ulong) -> usize {
+        Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
+    }
+
+    /// `delete s` of a string from [`wstr_new`] or [`wstr_new_default`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `s` is NULL or from those makers, not used again.
+    pub unsafe fn wstr_delete(s: usize) {
+        if s == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(s as *mut CppUWideString);
+            ee_uwstring_delete(b.rec);
+        }
+    }
+
+    /// `new UString[n]`: `n` default strings in one allocation, after a word holding `n` (the C++ array cookie's
+    /// part; `new UString[0]` is a distinct address too).
+    pub fn str_array_new(n: usize) -> usize {
+        let mut v: Vec<usize> = Vec::with_capacity(n + 1);
+        v.push(n);
+        for _ in 0..n {
+            v.push(ee_ustring_new() as usize);
+        }
+        let p = Box::into_raw(v.into_boxed_slice()) as *mut usize;
+        // SAFETY: the strings follow the count
+        unsafe { p.add(1) as usize }
+    }
+
+    /// `delete[] p` of an array from [`str_array_new`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `p` is NULL or from [`str_array_new`], not used again.
+    pub unsafe fn str_array_delete(p: usize) {
+        if p == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract: the count is the word before the strings
+        unsafe {
+            let base = (p as *mut usize).sub(1);
+            let n = *base;
+            let b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1));
+            // the strings destroyed last to first, as `delete[]`
+            for &rec in b[1..].iter().rev() {
+                ee_ustring_delete(rec as *mut EeUString);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_owned_strings_are_handles() {
+            unsafe {
+                let s = str_new();
+                assert!(!str_text(s).is_null());
+                let c = str_new_copy(s);
+                str_delete(s);
+                str_delete(c);
+                str_delete(0);
+                let w = wstr_new(0x100);
+                assert_eq!(wstr_length(w), 0);
+                wstr_delete(w);
+                let w = wstr_new_default();
+                assert_eq!(wstr_bytes(w), 0);
+                wstr_delete(w);
+                let a = str_array_new(3);
+                assert_eq!(ustr(str_at(a, 2)).length, 0);
+                str_array_delete(a);
+                let e = str_array_new(0);
+                assert_ne!(e, 0);
+                str_array_delete(e);
+            }
+        }
+    }
+}
+
 /// A C++-layout `UString` made and freed by Rust (the unit tests' hosts).
 pub mod testing {
     use super::*;

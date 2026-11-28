@@ -194,12 +194,10 @@ shims! {
     r ee_uicpp_tbl_form_by_id;
     r ee_uicpp_tbl_font_height;
     r ee_uicpp_tbl_font_has_bitmap;
-    r ee_uicpp_tbl_string_length;
     v ee_uicpp_tbl_file_open;
     v ee_uicpp_tbl_file_close;
     r ee_uicpp_tbl_wrap;
     v ee_uicpp_tbl_delete;
-    v ee_uicpp_tbl_string_delete;
     v ee_uicpp_tbl_strings_delete;
     v ee_uicpp_tbl_font_release;
     v ee_uicpp_tbl_font_bitmap_new;

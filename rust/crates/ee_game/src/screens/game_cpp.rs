@@ -229,6 +229,8 @@ use crate::screens::scr_direct;
 #[cfg(not(test))]
 use crate::screens::scr_rec;
 #[cfg(not(test))]
+use crate::screens::str_direct;
+#[cfg(not(test))]
 use crate::screens::tech_direct;
 #[cfg(not(test))]
 use crate::screens::uit_direct;
@@ -341,7 +343,7 @@ shims! {
     fn set_local_player_out(value: bool) = ee_screenscpp_set_local_player_out;
     fn send_scenario_start_loading() = ee_screenscpp_send_scenario_start_loading;
     fn campaign_background_image(out: EeScreensShimOut) = ee_screenscpp_campaign_background_image;
-    fn scenario_prefix(out: EeScreensShimOut) = ee_screenscpp_scenario_prefix;
+    fn scenario_prefix(out: EeScreensShimOut) = str_direct::scenario_prefix;
     fn data_find_file(file: EeScreensShimText, spec: EeScreensShimPtrOut) -> i32 = ee_screenscpp_data_find_file;
     fn campaign_set_difficulty(level: i32) = ee_screenscpp_campaign_set_difficulty;
     fn set_difficulty_level(level: i32) = ee_screenscpp_set_difficulty_level;
@@ -401,7 +403,7 @@ shims! {
     fn data_add_archive(archive: usize) = ee_screenscpp_data_add_archive;
     fn set_data_paths() = ee_screenscpp_set_data_paths;
     fn archive_delete(archive: usize) = ee_screenscpp_archive_delete;
-    fn scenario_extension(out: EeScreensShimOut) = ee_screenscpp_scenario_extension;
+    fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     fn header_new() -> usize = ee_screenscpp_header_new;
     fn header_delete(header: usize) = ee_screenscpp_header_delete;
     fn header_load(header: usize, spec: usize) -> i32 = ee_screenscpp_header_load;
@@ -424,8 +426,8 @@ shims! {
     fn manager_form_control(form: u32, control: u32) -> usize = scr_direct::manager_form_control;
     fn label_delete_array(label: usize) = scr_direct::label_delete_array;
     fn label_append_text(label: usize, text: EeScreensShimText) = scr_direct::label_append_text;
-    fn campaign_extension(out: EeScreensShimOut) = ee_screenscpp_campaign_extension;
-    fn campaign_error_reset() = ee_screenscpp_campaign_error_reset;
+    fn campaign_extension(out: EeScreensShimOut) = str_direct::campaign_extension;
+    fn campaign_error_reset() = str_direct::campaign_error_reset;
     fn campaign_load(file: EeScreensShimText) -> bool = ee_screenscpp_campaign_load;
     fn send_connection_request(name: EeScreensShimText) = ee_screenscpp_send_connection_request;
     fn path_new() -> usize = ee_screenscpp_path_new;
@@ -441,7 +443,7 @@ shims! {
     fn list_scroll_to(list: usize, index: u32) = ee_screenscpp_list_scroll_to;
     fn spec_open_read(spec: usize) -> i32 = ee_screenscpp_spec_open_read;
     fn spec_close(spec: usize) = ee_screenscpp_spec_close;
-    fn shim_message_reset() = ee_screenscpp_shim_message_reset;
+    fn shim_message_reset() = str_direct::shim_message_reset;
     fn validate_save_game(spec: usize) -> bool = ee_screenscpp_validate_save_game;
     fn display_shim_message() = ee_screenscpp_display_shim_message;
     fn lobby_options_write_unlock() = ee_screenscpp_lobby_options_write_unlock;
@@ -458,7 +460,7 @@ shims! {
     fn debug_sound_label(id: u32) -> usize = scr_direct::debug_sound_label;
     fn label_set_text(label: usize, text: EeScreensShimText) = scr_direct::label_set_text_in;
     fn pgs_send(host: EeScreensShimText, port: u32, payload: EeScreensShimText) = ee_screenscpp_pgs_send;
-    fn pdcs_name_reset() = ee_screenscpp_pdcs_name_reset;
+    fn pdcs_name_reset() = str_direct::pdcs_name_reset;
     fn pdcs_upgrades_clear() = ee_screenscpp_pdcs_upgrades_clear;
     fn pdcs_load(file: EeScreensShimText) -> u32 = ee_screenscpp_pdcs_load;
     // EEScreens.cpp's more calls (game_calls_more.rs)
@@ -490,7 +492,7 @@ shims! {
     fn protocol_load() = ee_screenscpp_protocol_load;
     fn world_move_player_to_editor() = ee_screenscpp_world_move_player_to_editor;
     fn time_of_day(time: usize) = ee_screenscpp_time_of_day;
-    fn saved_game_extension(out: EeScreensShimOut) = ee_screenscpp_saved_game_extension;
+    fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = ee_screenscpp_settings_set_last_quick_save;
     fn preferences_save() -> bool = ee_screenscpp_preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = ee_screenscpp_send_save_to_all;
@@ -616,7 +618,7 @@ shims! {
     fn manager_form_set_close_event(form: u32, event: usize) = uit_direct::manager_form_set_close_event;
     fn check_box_checked(check: usize) -> bool = obj_direct::check_box_checked;
     fn won_password_from_edit(edit: usize) = ee_screenscpp_won_password_from_edit;
-    fn won_password_clear() = ee_screenscpp_won_password_clear;
+    fn won_password_clear() = str_direct::won_password_clear;
     fn multiplayer_string_from_edit(edit: usize) = ee_screenscpp_multiplayer_string_from_edit;
     fn manager_pop_to(form: u32) = uit_direct::manager_pop_to;
     fn manager_push(form: u32) = uit_direct::manager_push;
@@ -1006,9 +1008,9 @@ shims! {
     fn sb_is_gate_fill(call: usize) -> bool = uit_direct::sb_is_gate_fill;
     fn sb_is_gate(call: usize) -> bool = ee_screenscpp_sb_is_gate;
     fn sb_gate_locked(call: usize) -> bool = uit_direct::sb_gate_locked;
-    fn sb_suffix_clear() = ee_screenscpp_sb_suffix_clear;
-    fn sb_suffix_locked() = ee_screenscpp_sb_suffix_locked;
-    fn sb_suffix_unlocked() = ee_screenscpp_sb_suffix_unlocked;
+    fn sb_suffix_clear() = str_direct::sb_suffix_clear;
+    fn sb_suffix_locked() = str_direct::sb_suffix_locked;
+    fn sb_suffix_unlocked() = str_direct::sb_suffix_unlocked;
     fn sb_text_append_suffix(call: usize) = ee_screenscpp_sb_text_append_suffix;
     fn sb_text_civ(call: usize) = ee_screenscpp_sb_text_civ;
     fn sb_bar_control(call: usize, ctl: i64) -> usize = ee_screenscpp_sb_bar_control;
@@ -1080,8 +1082,8 @@ shims! {
     fn sbt_game_resources() -> i64 = uit_direct::sbt_game_resources;
     fn sbt_game_clock() -> f32 = ee_screenscpp_sbt_game_clock;
     fn sbt_world_long(constant: i64) -> i64 = ee_screenscpp_sbt_world_long;
-    fn sbt_string_clear() = ee_screenscpp_sbt_string_clear;
-    fn sbt_string_load(id: i64) = ee_screenscpp_sbt_string_load;
+    fn sbt_string_clear() = str_direct::sbt_string_clear;
+    fn sbt_string_load(id: i64) = str_direct::sbt_string_load;
     fn sbt_chat_add_string() = ee_screenscpp_sbt_chat_add_string;
     fn sbt_shift() -> bool = ee_screenscpp_sbt_shift;
     fn sbt_is_command(rec: usize) -> bool = uit_direct::sbt_is_command;
@@ -1402,8 +1404,8 @@ shims! {
     fn mb_file() -> bool = ee_screenscpp_mb_file;
     fn mb_file_delete() = ee_screenscpp_mb_file_delete;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
-    fn cem_kept_clear() = ee_screenscpp_cem_kept_clear;
-    fn cem_string(id: u32) -> u32 = ee_screenscpp_cem_string;
+    fn cem_kept_clear() = str_direct::cem_kept_clear;
+    fn cem_string(id: u32) -> u32 = str_direct::cem_string;
     fn cem_set_name(text: EeScreensShimText) = ee_screenscpp_cem_set_name;
     fn cem_set_author(text: EeScreensShimText) = ee_screenscpp_cem_set_author;
     fn cem_set_email(text: EeScreensShimText) = ee_screenscpp_cem_set_email;
@@ -1446,7 +1448,7 @@ shims! {
     fn cem_file_read() = ee_screenscpp_cem_file_read;
     fn cem_file_byte() -> u32 = ee_screenscpp_cem_file_byte;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = ee_screenscpp_cem_file_checksum;
-    fn cem_differs_format() = ee_screenscpp_cem_differs_format;
+    fn cem_differs_format() = str_direct::cem_differs_format;
     fn cem_differs_print(text: EeScreensShimText) = ee_screenscpp_cem_differs_print;
     fn cem_differs_show() = ee_screenscpp_cem_differs_show;
     fn cem_file_close() = ee_screenscpp_cem_file_close;
@@ -1462,14 +1464,14 @@ shims! {
     fn cem_password(out: EeScreensShimOut) = ee_screenscpp_cem_password;
     fn cem_scenario_count() -> u32 = ee_screenscpp_cem_scenario_count;
     fn cem_scenario(index: u32, out: EeScreensShimOut) = ee_screenscpp_cem_scenario;
-    fn cem_kept(out: EeScreensShimOut) = ee_screenscpp_cem_kept;
+    fn cem_kept(out: EeScreensShimOut) = str_direct::cem_kept;
     fn cem_line_count() -> u32 = ee_screenscpp_cem_line_count;
     fn cem_line(index: u32, out: EeScreensShimOut) = ee_screenscpp_cem_line;
     fn cem_files_snapshot() = ee_screenscpp_cem_files_snapshot;
     fn cem_file_count() -> u32 = ee_screenscpp_cem_file_count;
     fn cem_file_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_cem_file_name;
-    fn cem_scenario_extension(out: EeScreensShimOut) = ee_screenscpp_cem_scenario_extension;
-    fn cem_campaign_extension(out: EeScreensShimOut) = ee_screenscpp_cem_campaign_extension;
+    fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
+    fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
     // EEScreens.cpp's read views (game_view_calls.rs)
     fn gv_sound_manager() -> usize = ee_screenscpp_gv_sound_manager;
     fn gv_has_conductor() -> bool = ee_screenscpp_gv_has_conductor;
@@ -1522,20 +1524,20 @@ shims! {
     fn gt_audio_device(out: EeScreensShimOut) = ee_screenscpp_gt_audio_device;
     fn gt_default_audio_device(out: EeScreensShimOut) = ee_screenscpp_gt_default_audio_device;
     fn gt_game_version(out: EeScreensShimOut) = ee_screenscpp_gt_game_version;
-    fn gt_player_name(out: EeScreensShimOut) = ee_screenscpp_gt_player_name;
-    fn gt_campaign_roman(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_roman;
-    fn gt_campaign_pacific(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_pacific;
-    fn gt_campaign_asian(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_asian;
-    fn gt_campaign_learning(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_learning;
-    fn gt_saved_game_extension(out: EeScreensShimOut) = ee_screenscpp_gt_saved_game_extension;
-    fn gt_scenario_extension(out: EeScreensShimOut) = ee_screenscpp_gt_scenario_extension;
-    fn gt_campaign_extension(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_extension;
-    fn gt_u530bc8(out: EeScreensShimOut) = ee_screenscpp_gt_u530bc8;
-    fn gt_campaign_error(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_error;
-    fn gt_load_saved_game_name(out: EeScreensShimOut) = ee_screenscpp_gt_load_saved_game_name;
-    fn gt_load_scenario_name(out: EeScreensShimOut) = ee_screenscpp_gt_load_scenario_name;
-    fn gt_lobby_missing(out: EeScreensShimOut) = ee_screenscpp_gt_lobby_missing;
-    fn gt_campaign_editor_translated(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_editor_translated;
+    fn gt_player_name(out: EeScreensShimOut) = str_direct::gt_player_name;
+    fn gt_campaign_roman(out: EeScreensShimOut) = str_direct::gt_campaign_roman;
+    fn gt_campaign_pacific(out: EeScreensShimOut) = str_direct::gt_campaign_pacific;
+    fn gt_campaign_asian(out: EeScreensShimOut) = str_direct::gt_campaign_asian;
+    fn gt_campaign_learning(out: EeScreensShimOut) = str_direct::gt_campaign_learning;
+    fn gt_saved_game_extension(out: EeScreensShimOut) = str_direct::gt_saved_game_extension;
+    fn gt_scenario_extension(out: EeScreensShimOut) = str_direct::gt_scenario_extension;
+    fn gt_campaign_extension(out: EeScreensShimOut) = str_direct::gt_campaign_extension;
+    fn gt_u530bc8(out: EeScreensShimOut) = str_direct::gt_u530bc8;
+    fn gt_campaign_error(out: EeScreensShimOut) = str_direct::gt_campaign_error;
+    fn gt_load_saved_game_name(out: EeScreensShimOut) = str_direct::gt_load_saved_game_name;
+    fn gt_load_scenario_name(out: EeScreensShimOut) = str_direct::gt_load_scenario_name;
+    fn gt_lobby_missing(out: EeScreensShimOut) = str_direct::gt_lobby_missing;
+    fn gt_campaign_editor_translated(out: EeScreensShimOut) = str_direct::gt_campaign_editor_translated;
     fn gt_campaign_description(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_description;
     fn gt_campaign_civilization(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_civilization;
     fn gt_campaign_name(out: EeScreensShimOut) = ee_screenscpp_gt_campaign_name;
@@ -1711,7 +1713,7 @@ shims! {
     fn ll_current_from_game() = ee_screenscpp_ll_current_from_game;
     fn ll_current_load_type(load_type: u32) = ee_screenscpp_ll_current_load_type;
     fn ll_check_load(header: usize) -> bool = ee_screenscpp_ll_check_load;
-    fn lobby_missing_clear() = ee_screenscpp_lobby_missing_clear;
+    fn lobby_missing_clear() = str_direct::lobby_missing_clear;
     fn ll_missing_count() -> u32 = ee_screenscpp_ll_missing_count;
     fn lobby_missing_add(index: u32) = ee_screenscpp_lobby_missing_add;
     fn le_map_display(options: usize, out: EeScreensShimOut) = ee_screenscpp_le_map_display;
@@ -1856,8 +1858,8 @@ shims! {
     fn tp_pgs_bar(form: usize, control: u32, text: EeScreensShimText) = ee_screenscpp_tp_pgs_bar;
     fn tp_csel_form() = scr_direct::tp_csel_form;
     fn tp_pgs_campaign_get() = ee_screenscpp_tp_pgs_campaign_get;
-    fn tp_pgs_file_name(text: EeScreensShimText) = ee_screenscpp_tp_pgs_file_name;
-    fn tp_pgs_error_clear() = ee_screenscpp_tp_pgs_error_clear;
+    fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
+    fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     fn tp_pgs_campaign_load() -> u32 = ee_screenscpp_tp_pgs_campaign_load;
     fn tp_pgs_campaign_name(text: EeScreensShimText) = ee_screenscpp_tp_pgs_campaign_name;
     fn tp_pdcs_label(text: EeScreensShimText) = scr_direct::tp_pdcs_label;
@@ -1898,9 +1900,9 @@ shims! {
     fn tt_cs_progress_load() -> i64 = ee_screenscpp_tt_cs_progress_load;
     fn tt_cs_progress_completed() = ee_screenscpp_tt_cs_progress_completed;
     fn tt_cs_progress_delete() = ee_screenscpp_tt_cs_progress_delete;
-    fn tt_cs_progress_format() = ee_screenscpp_tt_cs_progress_format;
+    fn tt_cs_progress_format() = str_direct::tt_cs_progress_format;
     fn tt_cs_progress_print(a: u32, b: u32) = ee_screenscpp_tt_cs_progress_print;
-    fn tt_text_out(out: EeScreensShimOut) = ee_screenscpp_tt_text_out;
+    fn tt_text_out(out: EeScreensShimOut) = str_direct::tt_text_out;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_generator_name;
     fn tt_engine_ai(choice: u64) -> usize = ee_cp_engine_by_choice;
@@ -1967,7 +1969,7 @@ shims! {
     fn mf_population_limit() -> i64 = ee_screenscpp_mf_population_limit;
     fn mf_num_teams() -> i64 = ee_screenscpp_mf_num_teams;
     fn mf_label_player_color(rec: usize, control: i64, player: i64) = ee_screenscpp_mf_label_player_color;
-    fn mf_wonder_format() = ee_screenscpp_mf_wonder_format;
+    fn mf_wonder_format() = str_direct::mf_wonder_format;
     fn mf_wonder_print(rec: usize, player: i64, time: i64) = ee_screenscpp_mf_wonder_print;
     fn mf_text_time(rec: usize) = ee_screenscpp_mf_text_time;
     fn mf_comms_paused() -> bool = ee_screenscpp_mf_comms_paused;
@@ -2048,9 +2050,9 @@ shims! {
     fn sh_files_snapshot() = ee_screenscpp_sh_files_snapshot;
     fn sh_files_count() -> u32 = ee_screenscpp_sh_files_count;
     fn sh_text_from_file(index: u32) = ee_screenscpp_sh_text_from_file;
-    fn sh_text_trim4() = ee_screenscpp_sh_text_trim4;
+    fn sh_text_trim4() = str_direct::sh_text_trim4;
     fn sh_combo_append_text(control: usize) = ee_screenscpp_sh_combo_append_text;
-    fn sh_numbered_format(id: i64) = ee_screenscpp_sh_numbered_format;
+    fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = ee_screenscpp_sh_numbered_print;
     fn sh_radio_clear_down_checked(control: usize) = obj_direct::sh_radio_clear_down_checked;
     fn sh_radio_clear_up_checked(control: usize) = obj_direct::sh_radio_clear_up_checked;
@@ -2221,12 +2223,12 @@ shims! {
     fn upx_text_name(call: usize, a: i64, b: i64) = ee_screenscpp_upx_text_name;
     fn upx_text_gain(call: usize, a: i64, b: i64) = ee_screenscpp_upx_text_gain;
     fn upx_text_string(call: usize, a: i64, b: i64) = ee_screenscpp_upx_text_string;
-    fn upx_out_append(call: usize, a: i64, b: i64) = ee_screenscpp_upx_out_append;
-    fn upx_out_set(call: usize, a: i64, b: i64) = ee_screenscpp_upx_out_set;
-    fn upx_out_bytes(call: usize, a: i64, b: i64) = ee_screenscpp_upx_out_bytes;
+    fn upx_out_append(call: usize, a: i64, b: i64) = str_direct::upx_out_append;
+    fn upx_out_set(call: usize, a: i64, b: i64) = str_direct::upx_out_set;
+    fn upx_out_bytes(call: usize, a: i64, b: i64) = str_direct::upx_out_bytes;
     fn upx_base_help(call: usize, a: i64, b: i64) = ee_screenscpp_upx_base_help;
     fn upx_upgrade(call: usize, a: i64, b: i64) = ee_screenscpp_upx_upgrade;
-    fn upx_out_length(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_out_length;
+    fn upx_out_length(call: usize, a: i64, b: i64) -> i64 = str_direct::upx_out_length;
     fn upx_refusal_interval(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_refusal_interval;
     fn upx_time(call: usize, a: i64, b: i64) -> i64 = ee_screenscpp_upx_time;
     fn upx_chat(call: usize, a: i64, b: i64) = ee_screenscpp_upx_chat;
@@ -2296,7 +2298,7 @@ shims! {
     fn cur_sel_can_attack(ctx: usize, index: u32) -> bool = ee_screenscpp_cur_sel_can_attack;
     fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool = ee_screenscpp_cur_cargo_can_attack;
     // EEUIFError.cpp's (dialog_calls.rs)
-    fn dlg_text_load(ids: u32) = ee_screenscpp_dlg_text_load;
+    fn dlg_text_load(ids: u32) = str_direct::dlg_text_load;
     fn dlg_button_set_text(button: usize) = ee_screenscpp_dlg_button_set_text;
     fn dlg_callback(index: u32) -> usize = ee_screens_dlg_callback;
     fn dlg_edit_text(edit: usize) -> usize = obj_direct::dlg_edit_text;
@@ -2351,7 +2353,7 @@ shims! {
     fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = ee_screenscpp_cl_read_ulong;
     fn cl_read_string(file: usize) -> i32 = ee_screenscpp_cl_read_string;
     fn cl_read_colour(file: usize) -> i32 = ee_screenscpp_cl_read_colour;
-    fn cl_string(text: EeScreensShimOut) = ee_screenscpp_cl_string;
+    fn cl_string(text: EeScreensShimOut) = str_direct::cl_string;
     fn cl_red() -> f32 = ee_screenscpp_cl_red;
     fn cl_green() -> f32 = ee_screenscpp_cl_green;
     fn cl_blue() -> f32 = ee_screenscpp_cl_blue;
@@ -2396,10 +2398,10 @@ shims! {
     fn cbh_form_set_close_event(form: usize, event: usize) = civ_direct::cbh_form_set_close_event;
     fn cbh_event_release(event: usize) = ee_screenscpp_cbh_event_release;
     fn cbh_form_id(form: usize) -> u32 = civ_direct::cbh_form_id;
-    fn cbh_string_load(id: u32) -> i32 = ee_screenscpp_cbh_string_load;
-    fn cbh_string_out(out: EeScreensShimOut) = ee_screenscpp_cbh_string_out;
-    fn cbh_format_percent() = ee_screenscpp_cbh_format_percent;
-    fn cbh_format_reserved() = ee_screenscpp_cbh_format_reserved;
+    fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
+    fn cbh_string_out(out: EeScreensShimOut) = str_direct::cbh_string_out;
+    fn cbh_format_percent() = str_direct::cbh_format_percent;
+    fn cbh_format_reserved() = str_direct::cbh_format_reserved;
     fn cbh_print_float(value: f32) = ee_screenscpp_cbh_print_float;
     fn cbh_print_text(text: EeScreensShimText) = ee_screenscpp_cbh_print_text;
     fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) = ee_screenscpp_cbh_quote;
@@ -2460,7 +2462,7 @@ shims! {
     fn cbh_reset_players_new() -> usize = ee_screenscpp_cbh_reset_players_new;
     fn cbh_post_action(action: usize) = ee_screenscpp_cbh_post_action;
     fn cbh_action_release(action: usize) = ee_screenscpp_cbh_action_release;
-    fn cbh_string_clear() = ee_screenscpp_cbh_string_clear;
+    fn cbh_string_clear() = str_direct::cbh_string_clear;
     fn cbh_load_civilization(name: EeScreensShimText, user: bool) -> i32 = ee_screenscpp_cbh_load_civilization;
     fn cbl_count(list: usize) -> u32 = civ_direct::cbl_count;
     fn cbl_line(list: usize, line: u32, out: EeScreensShimOut) = civ_direct::cbl_line;
@@ -2576,10 +2578,10 @@ shims! {
     fn pt_update_help(p: usize) = uit_direct::pt_update_help;
     fn pt_contains(p: usize, left: f32, top: f32, right: f32, bottom: f32) -> bool = obj_direct::pt_contains;
     fn pt_unit_building(p: usize) -> bool = ee_screenscpp_pt_unit_building;
-    fn pt_strings_clear() = ee_screenscpp_pt_strings_clear;
-    fn pt_name_clear() = ee_screenscpp_pt_name_clear;
-    fn pt_format_research() = ee_screenscpp_pt_format_research;
-    fn pt_format_improvement() = ee_screenscpp_pt_format_improvement;
+    fn pt_strings_clear() = str_direct::pt_strings_clear;
+    fn pt_name_clear() = str_direct::pt_name_clear;
+    fn pt_format_research() = str_direct::pt_format_research;
+    fn pt_format_improvement() = str_direct::pt_format_improvement;
     fn pt_name_unit_class(node: usize) = ee_screenscpp_pt_name_unit_class;
     fn pt_name_node(node: usize) = ee_screenscpp_pt_name_node;
     fn pt_name_improvement(p: usize) = ee_screenscpp_pt_name_improvement;
@@ -2699,13 +2701,13 @@ shims! {
     fn civf_send(message: usize) = ee_screenscpp_civf_send;
     fn civf_execute(message: usize) = ee_screenscpp_civf_execute;
     fn civf_release(message: usize) = ee_screenscpp_civf_release;
-    fn civf_refuse_format() = ee_screenscpp_civf_refuse_format;
+    fn civf_refuse_format() = str_direct::civf_refuse_format;
     fn civf_refuse_print(ctx: usize) = ee_screenscpp_civf_refuse_print;
     fn civf_chat_type() = ee_screenscpp_civf_chat_type;
     fn civf_chat() = ee_screenscpp_civf_chat;
     fn civf_random() = ee_screenscpp_civf_random;
-    fn civf_strings_clear() = ee_screenscpp_civf_strings_clear;
-    fn civf_text_clear() = ee_screenscpp_civf_text_clear;
+    fn civf_strings_clear() = str_direct::civf_strings_clear;
+    fn civf_text_clear() = str_direct::civf_text_clear;
     // EEAreaEffect.cpp's host (area_effect_host.rs)
     fn aeh_set_contains(t: usize, set: i32) -> bool = civ_direct::aeh_set_contains;
     fn aeh_tech_node(player: i32, t: usize) -> usize = civ_direct::aeh_tech_node;
@@ -2968,9 +2970,9 @@ shims! {
     fn civc_media_count(player: usize) -> u64 = civ_direct::civc_media_count;
     fn civc_civ_load(file: EeScreensShimText) -> i64 = ee_screenscpp_civc_civ_load;
     fn civc_loaded_clear() = ee_screenscpp_civc_loaded_clear;
-    fn civc_name_clear() = ee_screenscpp_civc_name_clear;
-    fn civc_name(out: EeScreensShimOut) = ee_screenscpp_civc_name;
-    fn civc_name_length() -> u32 = ee_screenscpp_civc_name_length;
+    fn civc_name_clear() = str_direct::civc_name_clear;
+    fn civc_name(out: EeScreensShimOut) = str_direct::civc_name;
+    fn civc_name_length() -> u32 = str_direct::civc_name_length;
     fn civc_loaded_count() -> usize = ee_screenscpp_civc_loaded_count;
     fn civc_loaded_at(index: usize) -> u32 = ee_screenscpp_civc_loaded_at;
     fn civc_is_user_directory(directory: EeScreensShimText) -> bool = ee_screenscpp_civc_is_user_directory;
@@ -3081,7 +3083,7 @@ shims! {
     fn civm_purchased_count(player: usize) -> usize = civ_direct::civm_purchased_count;
     fn civm_purchased_data(player: usize) -> usize = civ_direct::civm_purchased_data;
     // the civilization file load (civ_load.rs, UI lane round 12)
-    fn civl_string(string: usize, out: EeScreensShimOut) = ee_screenscpp_civl_string;
+    fn civl_string(string: usize, out: EeScreensShimOut) = str_direct::civl_string;
     fn civl_global_close() = ee_screenscpp_civl_global_close;
     fn civl_find(path: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 = ee_screenscpp_civl_find;
     fn civl_spec_new() -> usize = ee_screenscpp_civl_spec_new;
@@ -3094,7 +3096,7 @@ shims! {
     fn civl_buffer_resize(size: u64) = ee_screenscpp_civl_buffer_resize;
     fn civl_read(spec: usize, size: u64) -> i32 = ee_screenscpp_civl_read;
     fn civl_buffer(out: EeScreensShimOut) = ee_screenscpp_civl_buffer;
-    fn civl_set_name(name: usize, text: EeScreensShimText) = ee_screenscpp_civl_set_name;
+    fn civl_set_name(name: usize, text: EeScreensShimText) = str_direct::civl_set_name;
     fn civl_upgrade_push(list: usize, upgrade: u32) = ee_screenscpp_civl_upgrade_push;
     fn civl_message(text: EeScreensShimText) = ee_screenscpp_civl_message;
     fn civl_close(spec: usize) = ee_screenscpp_civl_close;
@@ -3147,7 +3149,7 @@ shims! {
     fn mff_strings_changed(form: usize) = uit_direct::mff_strings_changed;
     fn mff_error_leave(form: usize) = obj_direct::mff_error_leave;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
-    fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = ee_screenscpp_uh_translate;
+    fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;
     fn uh_form(id: u32) -> usize = scr_direct::uh_form;
     fn uh_comms_started() -> bool = ee_screenscpp_uh_comms_started;
     fn uh_comms_multiplayer() -> bool = ee_screenscpp_uh_comms_multiplayer;
