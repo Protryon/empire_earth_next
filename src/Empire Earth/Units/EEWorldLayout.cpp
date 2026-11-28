@@ -28,6 +28,11 @@
 #include "ee/EEGameState.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EEDatabaseTables.h"
+#include "lle/NEMessage.h"
+#include "lle/NESynchronousServer.h"
+#include "lle/NESynchronousClient.h"
+#include "ee/EEServer.h"
+#include "ee/EEClient.h"
 #include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
@@ -90,6 +95,8 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEGameOptions, EeAppOptionsFields),
         EE_RECORD_BASE(EEGameOptionsPlayer, EeAppOptionsPlayerFields),
         EE_RECORD_BASE(EETerrainTable, EeDataTerrainFields),
+        EE_RECORD_BASE(EEServer, EeServerFields),
+        EE_RECORD_BASE(EEClient, EeClientFields),
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");

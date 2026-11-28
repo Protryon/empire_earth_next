@@ -11,10 +11,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_sim::netmsg::session::*;
 
 use super::message::prts;
-use super::session_objs::{
-    ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert, EeGamecppClientTail,
-    EeGamecppServerTail,
-};
+use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::{h, hp, net, ptr, session_objs, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -85,7 +82,7 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
     let comms = session_objs::frame_server(f);
     if server_member(which, || session_objs::frame(f).server) {
         // SAFETY: the server's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppServerTail>(O::C11SvTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::server_fields(comms) };
         match which {
             EE_NETMSG_SESS_SELF_VOTED => {
                 if set && index < 0 {
@@ -108,7 +105,7 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
         }
     } else {
         // SAFETY: the client's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppClientTail>(O::C11ClTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::client_fields(comms) };
         match which {
             EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
             EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),

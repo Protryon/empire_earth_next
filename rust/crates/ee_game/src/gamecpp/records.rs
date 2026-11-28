@@ -10,7 +10,7 @@ use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::heads::{
-    CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
+    CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -47,6 +47,22 @@ pub unsafe fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
 /// `st` is a live `EEGameState`.
 pub unsafe fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
     at_head(st, core::mem::offset_of!(GameStateHead, fields))
+}
+
+/// An `EEServer`'s plain tail (`EeServerFields`, after `NESynchronousServer`).
+///
+/// # Safety
+/// `server` is a live `EEServer`.
+pub unsafe fn server_fields(server: P) -> *mut ee_sim::records::EeServerFields {
+    at_head(server, core::mem::offset_of!(ServerHead, fields))
+}
+
+/// An `EEClient`'s plain tail (`EeClientFields`, after `NESynchronousClient`).
+///
+/// # Safety
+/// `client` is a live `EEClient`.
+pub unsafe fn client_fields(client: P) -> *mut ee_sim::records::EeClientFields {
+    at_head(client, core::mem::offset_of!(ClientHead, fields))
 }
 
 /// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).

@@ -4,11 +4,12 @@
 //! ([`ee_world_record_bases_check`]), so a view may read a record at its head's offset instead of a layout entry.
 
 use ee_base::record_head::{
-    self, EeRecordBase, FSPersistentHead, RecordBase, TSLockableHead, UReferenceCounterHead, VTablePointer,
+    self, EeRecordBase, FSPersistentHead, NESynchronousCommunicationsHead, RecordBase, TSLockableHead,
+    UReferenceCounterHead, VTablePointer,
 };
 
 use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::records::{EeEnvironmentFields, EeGameStateFields};
+use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeServerFields};
 use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
 use ee_data::tables::EeDataTerrainFields;
 
@@ -119,6 +120,22 @@ ee_base::record_head! {
     }
 }
 
+ee_base::record_head! {
+    /// `EEServer : NESynchronousServer, EeServerFields` (the server adds no member to its communications base).
+    pub struct ServerHead for "EEServer" {
+        head { comms: NESynchronousCommunicationsHead }
+        records { fields: EeServerFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEClient : NESynchronousClient, EeClientFields` (as the server).
+    pub struct ClientHead for "EEClient" {
+        head { comms: NESynchronousCommunicationsHead }
+        records { fields: EeClientFields }
+    }
+}
+
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
@@ -134,6 +151,8 @@ pub const HEADS: &[&[RecordBase]] = &[
     GameOptionsHead::BASES,
     GameOptionsPlayerHead::BASES,
     TerrainTableHead::BASES,
+    ServerHead::BASES,
+    ClientHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each

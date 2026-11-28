@@ -58,6 +58,17 @@ pub struct TSLockableHead {
     pub lock: *mut core::ffi::c_void,
 }
 
+/// `NESynchronousCommunications` in a head (`include/lle/NESynchronousCommunications.h`): its vtable pointer and
+/// `mComms`, `mServer`, `mClient` (`NESynchronousServer` and `NESynchronousClient` add no member).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct NESynchronousCommunicationsHead {
+    pub vptr: VTablePointer,
+    pub comms: *mut core::ffi::c_void,
+    pub server: *mut core::ffi::c_void,
+    pub client: *mut core::ffi::c_void,
+}
+
 /// Declares a class's head: the `#[repr(C)]` struct of what precedes its record bases (`head { vptr: VTablePointer }`,
 /// a base class's head, ...), then the record bases in the class's order, with `BASES`, every record's [`RecordBase`].
 ///
