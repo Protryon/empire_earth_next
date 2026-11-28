@@ -354,11 +354,6 @@ bool EEDoppelganger::GetIsValid() { return this->mUnit->mIsValid; }
 
 EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
 
-// Returns whether a terrain kind is land (not deep or shallow water, cliff or space)
-// Kinds 1, 9, 10, 12 are not land. An ordinary function at the end of this unit, called from EEGhostUnit.cpp
-// and EECloakingUtilities.cpp 0x23d2f9 (provisional name)
-bool EEIsLandTerrain(long inTerrainType) { return inTerrainType != kTerrainDeepWater && inTerrainType != kTerrainShallowWater && inTerrainType != kTerrainCliff && inTerrainType != kTerrainSpace; }
-
 // dm_body.rs's scratch value: the saved game's file (Load's local; the values read are dm_body.rs's cells, read into
 // by address: inA)
 static FSFile* sDmFile;
