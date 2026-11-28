@@ -987,6 +987,10 @@ impl EeWonNet {
         if !matches!(
             op,
             Op::RoutingKill
+                | Op::RoutingSetConnectCompletion
+                | Op::RoutingSetCloseCompletion
+                | Op::RoutingSetOpCompletion
+                | Op::RoutingSetDefaultOpCompletion
                 | Op::RoutingSetAuth
                 | Op::RoutingClearProductName
                 | Op::RoutingConnect
@@ -1008,7 +1012,25 @@ impl EeWonNet {
         // SAFETY: the live connection's model and lock; the arguments as the host's cases passed them
         let locked =
             |call: L, a: isize, b: isize, c: isize| unsafe { ee_won_smart_locked(lock, model, call, a, b, c, 0) };
+        // `Completion(call, routing)`: gWonNet's completion of the call (NULL for a negative call; EEWonNetHost.inl's
+        // setters' until R6 WON lobby and network round 42)
+        let completion = |call: isize, routing: bool| {
+            if call < 0 {
+                return std::ptr::null_mut();
+            }
+            // SAFETY: the host's contract: a call of the enum
+            let call = unsafe { std::mem::transmute::<i32, EeWonNetCall>(call as i32) };
+            cppnet::new_completion(move |op| {
+                // SAFETY: gWonNet's Rust object or null; the finished op
+                unsafe { ee_won_wonnet_complete(current(), call, routing, op as isize) }
+            })
+        };
         match op {
+            // the routing connection's completions: connect, close, an op type's, the default op's
+            Op::RoutingSetConnectCompletion => cppnet::servconn_set_connect_completion(routing, completion(a, false)),
+            Op::RoutingSetCloseCompletion => cppnet::queue_set_close_completion(routing, completion(a, false)),
+            Op::RoutingSetOpCompletion => cppnet::routeconn_set_completion(routing, a as i32, completion(b, true)),
+            Op::RoutingSetDefaultOpCompletion => cppnet::routeconn_set_completion(routing, -1, completion(a, true)),
             // `Routing(o)->Kill()`, `->SetAuth(User(o), AUTH_TYPE_PERSISTENT)`, `->ConnectAsync(*(IPAddr*)a, 15000)`
             Op::RoutingKill => cppnet::socket_kill(routing),
             Op::RoutingSetAuth => cppnet::servconn_set_auth(routing, user, 2),
@@ -2500,6 +2522,20 @@ pub unsafe extern "C" fn ee_won_wonnet_call(
     c: isize,
 ) -> isize {
     (*obj).call(call, a, b, c)
+}
+
+/// `gWonNet`'s Rust object (`gWonNet->mRust`) for the completions made in Rust: null while `gWonNet` is NULL, as it
+/// always is in AoC (its one assignment clears it); [`ee_won_wonnet_set_current`] sets it.
+static CURRENT: std::sync::atomic::AtomicPtr<EeWonNet> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+fn current() -> *const EeWonNet {
+    CURRENT.load(Ordering::Acquire)
+}
+
+/// Sets `gWonNet`'s Rust object (null: none).
+#[no_mangle]
+pub extern "C" fn ee_won_wonnet_set_current(obj: *mut EeWonNet) {
+    CURRENT.store(obj, Ordering::Release);
 }
 
 /// A completion's Complete: nothing when `gWonNet` (`obj`) is gone; a routing completion only for an op of the

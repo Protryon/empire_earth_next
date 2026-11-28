@@ -109,6 +109,10 @@ static intptr_t WonNetRoutingHost(EEWonNet* w, EeWonNetOp inOp, intptr_t a, intp
     switch (inOp) {
     case Op::RoutingKill: Routing(o)->Kill(); return 0;
     case Op::RoutingSetAuth: Routing(o)->SetAuth(User(o), AUTH_TYPE_PERSISTENT); return 0;
+    case Op::RoutingSetConnectCompletion: Routing(o)->SetConnectCompletion(Completion(a, false)); return 0;
+    case Op::RoutingSetCloseCompletion: Routing(o)->SetCloseCompletion(Completion(a, false)); return 0;
+    case Op::RoutingSetOpCompletion: Routing(o)->SetOpCompletion((int)a, Completion(b, true)); return 0;
+    case Op::RoutingSetDefaultOpCompletion: Routing(o)->SetDefaultOpCompletion(Completion(a, true)); return 0;
     case Op::RoutingClearProductName: Routing(o)->ClearProductName(); return 0;
     case Op::RoutingConnect: Routing(o)->ConnectAsync(*(IPAddr*)a, 15000); return 0;
     case Op::RoutingMyClientId: return Routing(o)->GetMyClientId();
