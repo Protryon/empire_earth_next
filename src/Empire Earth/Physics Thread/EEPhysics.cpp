@@ -1,6 +1,13 @@
 // The Physics Thread's original units as one unit (game core lane, round 19): each original unit a section under its
 // own comment, in link order, with one include list.
 #include <windows.h>
+#include <stdio.h>
+#include <vector>
+#include <stdlib.h>
+#include <functional>
+#include <math.h>
+#include <string.h>
+#include <algorithm>
 
 #include "lle/LowLevelEngine.h"
 #include "ee/RTSWorld.h"

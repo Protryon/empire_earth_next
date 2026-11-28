@@ -1,6 +1,11 @@
 // The Campaign folder's units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include <mbstring.h>
+#include <set>
+#include <algorithm>
+#include <stdlib.h>
+#include <memory>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/UIFormManager.h"

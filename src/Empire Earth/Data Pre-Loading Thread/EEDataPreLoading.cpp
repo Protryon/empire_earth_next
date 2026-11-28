@@ -1,6 +1,10 @@
 // The Data Pre-Loading Thread's units as one unit (game core lane, round 19): each original unit a section under its
 // own comment, in link order, with one include list.
 #include <windows.h>
+#include <vector>
+#include <algorithm>
+#include <stdio.h>
+#include <string.h>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/UIForm.h"

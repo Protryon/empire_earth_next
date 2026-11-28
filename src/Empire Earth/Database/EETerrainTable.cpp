@@ -1,6 +1,12 @@
 // The Database's original units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include <vector>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <utility>
 
 #include "ee/EEAnimal.h"
 #include "ee/EEMedia.h"

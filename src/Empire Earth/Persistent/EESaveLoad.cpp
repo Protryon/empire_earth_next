@@ -1,6 +1,16 @@
 // The Persistent folder's original units (EEOpenSaveGameFile.cpp stays a leaf) as one unit (game core lane, round 19):
 // each original unit a section under its own comment, in link order, with one include list.
 #include <windows.h>
+#include <stdio.h>
+#include <utility>
+#include <vector>
+#include <string.h>
+#include <deque>
+#include <map>
+#include <algorithm>
+#include <memory>
+#include <time.h>
+#include <functional>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/FSRestorable.h"

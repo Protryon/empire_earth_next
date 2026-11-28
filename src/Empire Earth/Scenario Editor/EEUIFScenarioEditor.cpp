@@ -1,6 +1,7 @@
 // The Scenario Editor's units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include <string>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GERhombus.h"
