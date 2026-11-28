@@ -7,8 +7,10 @@ use ee_base::record_head::{
     self, EeRecordBase, FSPersistentHead, RecordBase, TSLockableHead, UReferenceCounterHead, VTablePointer,
 };
 
+use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::records::{EeEnvironmentFields, EeGameStateFields};
 use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
+use ee_data::tables::EeDataTerrainFields;
 
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::world::map_fields::EeUnitsRtsMapFields;
@@ -95,6 +97,28 @@ ee_base::record_head! {
     }
 }
 
+ee_base::record_head! {
+    /// `EEGameOptions : EeAppOptionsFields` (no vtable).
+    pub struct GameOptionsHead for "EEGameOptions" {
+        records { fields: EeAppOptionsFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEGameOptionsPlayer : EeAppOptionsPlayerFields` (no vtable).
+    pub struct GameOptionsPlayerHead for "EEGameOptionsPlayer" {
+        records { fields: EeAppOptionsPlayerFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EETerrainTable : EeDataTerrainFields, EeDataMediaUse` (virtual: a vtable first).
+    pub struct TerrainTableHead for "EETerrainTable" {
+        head { vptr: VTablePointer }
+        records { fields: EeDataTerrainFields }
+    }
+}
+
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
@@ -107,6 +131,9 @@ pub const HEADS: &[&[RecordBase]] = &[
     CalamityHead::BASES,
     EnvironmentManagerHead::BASES,
     GameStateHead::BASES,
+    GameOptionsHead::BASES,
+    GameOptionsPlayerHead::BASES,
+    TerrainTableHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each

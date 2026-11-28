@@ -5,6 +5,7 @@
 
 #![allow(non_snake_case)]
 
+pub use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 pub use crate::app::storm::EeAppStormFields;
 pub use crate::app::voting::EeAppVoting;
 pub use crate::astar::area::EeAStarAreaRecord;

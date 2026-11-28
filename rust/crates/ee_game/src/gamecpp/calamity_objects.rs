@@ -955,7 +955,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
 fn options_variant() -> i64 {
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's options record
-    unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::WOptions, world)).mVariant as i64 }
+    unsafe { (*crate::gamecpp::records::world_options_at(world)).mVariant as i64 }
 }
 
 /// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the

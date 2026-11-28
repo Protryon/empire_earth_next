@@ -26,6 +26,8 @@
 #include "ee/EECalamity.h"
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EEGameState.h"
+#include "ee/EEGameOptions.h"
+#include "ee/EEDatabaseTables.h"
 #include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
@@ -85,6 +87,9 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EECalamity, EeCalamityLinks),
         EE_RECORD_BASE(EEEnvironmentManager, EeEnvironmentFields),
         EE_RECORD_BASE(EEGameState, EeGameStateFields),
+        EE_RECORD_BASE(EEGameOptions, EeAppOptionsFields),
+        EE_RECORD_BASE(EEGameOptionsPlayer, EeAppOptionsPlayerFields),
+        EE_RECORD_BASE(EETerrainTable, EeDataTerrainFields),
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");

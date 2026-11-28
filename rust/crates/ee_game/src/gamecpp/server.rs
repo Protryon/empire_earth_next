@@ -301,9 +301,8 @@ fn reg(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_REG_STORE_OPTIONS => h(O::SsRegStoreOptions, r, &[x]),
         EE_NETMSG_SESS_REG_STORE_LOBBY => h(O::SsRegStoreLobby, r, &[x]),
         EE_NETMSG_SESS_REG_GET | EE_NETMSG_SESS_REG_SET => {
-            let fields = hp(O::C11PlayerFields, r, &[]) as *mut EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members (EEGameOptionsPlayer's base), no C++ call while held
-            let fields = unsafe { &mut *fields };
+            let fields = unsafe { &mut *super::records::opt_player_fields(r) };
             player_field(fields, x, kind == EE_NETMSG_SESS_REG_SET, v[3])
         }
         EE_NETMSG_SESS_REG_NAME_CLEAR => h(O::SsRegNameClear, r, &[]),
@@ -528,10 +527,9 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             ee_net::net::ffi_client::ee_net_cl_disconnect(n(f).client);
         }
         _ => {
-            let player =
-                hp(O::C11PlayerFields, session_objs::register(f, v[2]), &[]) as *const EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members
-            ee_gamecpp_client_slot_update(v[1] as u8, unsafe { &*player });
+            let player = unsafe { &*super::records::opt_player_fields(session_objs::register(f, v[2])) };
+            ee_gamecpp_client_slot_update(v[1] as u8, player);
         }
     }
     0

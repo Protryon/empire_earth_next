@@ -325,7 +325,7 @@ fn unit_id(u: P) -> i64 {
 /// `gWorld.mGameOptions`' plain members (the world's options record).
 fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's options record, read before the next C++ call
-    unsafe { &*gc::rec(gc::O::WOptions, world()) }
+    unsafe { &*crate::gamecpp::records::world_options_at(world()) }
 }
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).

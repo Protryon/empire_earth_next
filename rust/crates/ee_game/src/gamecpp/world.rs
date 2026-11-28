@@ -94,7 +94,7 @@ fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 /// The world's game options (`mGameOptions`), or the lobby's (`gGameOptions`).
 fn options<'a>(w: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: the world's member
-    unsafe { &mut *rec(O::WOptions, w) }
+    unsafe { &mut *crate::gamecpp::records::world_options_at(w) }
 }
 
 fn lobby_options<'a>() -> &'a mut EeAppOptionsFields {

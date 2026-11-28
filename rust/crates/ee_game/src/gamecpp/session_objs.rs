@@ -239,7 +239,7 @@ pub fn register(f: P, r: i64) -> P {
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer; no C++ call while the reference is held.
 unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
-    &mut *rec::<EeAppOptionsPlayerFields>(O::C11PlayerFields, player)
+    &mut *crate::gamecpp::records::opt_player_fields(player)
 }
 
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,

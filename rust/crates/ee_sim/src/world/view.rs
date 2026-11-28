@@ -20,6 +20,7 @@
 use std::marker::PhantomData;
 use std::os::raw::{c_long, c_ulong};
 
+use crate::app::options_fields::EeAppOptionsFields;
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::{
@@ -1197,9 +1198,16 @@ impl<'t> WorldView<'t> {
         let v: c_ulong = crate::world_field!(self.fields(), mNumberOfWondersToWin);
         v as u64
     }
-    /// `&mGameOptions` (an `EEGameOptions*`; no view of it yet)
+    /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
         (self.object + layout().world_game_options as usize) as u64
+    }
+    /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
+    pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
+        Record::at(
+            self.game_options_handle() as usize,
+            core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
+        )
     }
     /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
     /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold

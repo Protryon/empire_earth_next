@@ -107,12 +107,12 @@ fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
 
 fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: an EEGameOptions' plain members
-    unsafe { &mut *rec(O::OptFields, opt) }
+    unsafe { &mut *crate::gamecpp::records::opt_fields(opt) }
 }
 
 fn slot_fields<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
     // SAFETY: an EEGameOptionsPlayer's plain members
-    unsafe { &mut *rec(O::C11PlayerFields, slot) }
+    unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot) }
 }
 
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {

@@ -5,10 +5,13 @@
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each).
 
 use crate::rts::physics::EeRtsPhysicsFields;
+use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
-use ee_sim::world::heads::{CalamityHead, EnvironmentManagerHead, GameStateHead};
+use ee_sim::world::heads::{
+    CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
+};
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -44,6 +47,36 @@ pub unsafe fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
 /// `st` is a live `EEGameState`.
 pub unsafe fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
     at_head(st, core::mem::offset_of!(GameStateHead, fields))
+}
+
+/// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).
+///
+/// # Safety
+/// `opt` is a live `EEGameOptions`.
+pub unsafe fn opt_fields(opt: P) -> *mut EeAppOptionsFields {
+    at_head(opt, core::mem::offset_of!(GameOptionsHead, fields))
+}
+
+/// A game options slot's plain members (`EeAppOptionsPlayerFields`, the first base of `EEGameOptionsPlayer`).
+///
+/// # Safety
+/// `slot` is a live `EEGameOptionsPlayer`.
+pub unsafe fn opt_player_fields(slot: P) -> *mut EeAppOptionsPlayerFields {
+    at_head(slot, core::mem::offset_of!(GameOptionsPlayerHead, fields))
+}
+
+/// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`: the world layout's `world_game_options`).
+pub fn world_options_ptr(w: P) -> P {
+    w + layout().world_game_options as usize
+}
+
+/// The world's game options' plain members.
+///
+/// # Safety
+/// `w` is the live world.
+pub unsafe fn world_options_at(w: P) -> *mut EeAppOptionsFields {
+    // SAFETY: the caller's contract
+    unsafe { opt_fields(world_options_ptr(w)) }
 }
 
 /// The record `pick` names in `object` (the object's address plus the record's offset).
@@ -137,8 +170,9 @@ pub fn world_computer(index: usize) -> P {
 pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
     // SAFETY: a read of the world's member address (the world lives while it is registered)
     let t = unsafe { ee_sim::world::view::WorldRead::begin() };
-    ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as P
-        as *mut crate::app::game_options::EeAppOptionsFields
+    let options = ee_sim::world::view::WorldView::global(&t).map_or(0, |w| w.game_options_handle()) as P;
+    // SAFETY: the record's address only
+    unsafe { opt_fields(options) }
 }
 
 // ---- round 18, fork B: the records as references, for readers that hold the object live across the read (no C++

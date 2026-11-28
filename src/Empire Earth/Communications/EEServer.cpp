@@ -284,7 +284,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // a lobby slot's player (p)
     case O::C11PlayerDelete: delete GOP;
         break;
-    case O::C11PlayerFields: return P64(static_cast<EeAppOptionsPlayerFields*>(GOP));
     case O::C11PlayerNameCopy: GOP->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
     case O::C11PlayerNameFromRequest: GOP->mName = REQ->GetString((uint32_t)a[1]);
