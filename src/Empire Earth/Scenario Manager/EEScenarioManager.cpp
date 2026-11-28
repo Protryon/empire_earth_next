@@ -76,7 +76,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_TICK_SECONDS: return EESMBits(gPhysics->GetTickSeconds());
     case EE_SCENARIO_ROUND_MESSAGE_COUNT: return (int64_t)theManager->mMessages.size();
     case EE_SCENARIO_ROUND_DIALOG_PAUSED: return gCommunications == NULL || gCommunications->GetIsGamePaused();
-    case EE_SCENARIO_ROUND_MESSAGE_AT: return (int64_t)(intptr_t)&theManager->mMessages[(size_t)inA];
+    case EE_SCENARIO_ROUND_MESSAGE_AT: return (int64_t)(intptr_t)static_cast<EeScenarioMessageFields*>(&theManager->mMessages[(size_t)inA]);
     case EE_SCENARIO_ROUND_MOVE_CAMERA: ee_scenario_en_round(theManager, EE_SCENARIO_MN_MOVE_CAMERA, NULL, 0, 0); return 0;
     case EE_SCENARIO_ROUND_TRIGGER_COUNT: return (int64_t)theManager->mTriggers.size();
     case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: theManager->GetTrigger((unsigned long)inA)->Evaluate(inTime); return 0;

@@ -2889,7 +2889,8 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_EXIT_CINEMATIC = 14;
 /// `mMessages[a].mIsCinematic` (1/0).
 constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_CINEMATIC = 15;
 
-/// `&mMessages[a]`: the message's record (`EeScenarioMessageFields`, its only base: the same address).
+/// `&mMessages[a]`'s record (`static_cast<EeScenarioMessageFields*>`: EESMDialogMessage has a vtable, so the record
+/// is not at the message's address).
 constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_AT = 95;
 
 /// Dialog message a shown and erased: the one-shot sounds stopped for a voiced one, posted to the interface, the
