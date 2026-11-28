@@ -255,7 +255,6 @@ enum class EeRmapCpp : uint32_t {
   PlayerCount,
   /// `(*mGamePlayers)[a0]`
   Player,
-  StartEpoch,
   RuleMapSizeCount,
   RuleMapSizeTiles,
   RuleMapSizeScript,
@@ -270,7 +269,6 @@ enum class EeRmapCpp : uint32_t {
   Terrain,
   TerrainName,
   TerrainUnitCount,
-  TerrainAmbientChance,
   TerrainUnitClass,
   CliffCount,
   Cliff,
@@ -993,9 +991,11 @@ void ee_rmap_initialize_generators();
 /// its start location in `out` -> 0.
 ///
 /// # Safety
-/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects.
+/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
+/// `options` the game's live `EEGameOptions`.
 int32_t ee_rmap_create_random_map(void *context,
                                   void *map,
+                                  void *options,
                                   uint32_t player,
                                   const char *generator,
                                   uint32_t seed,

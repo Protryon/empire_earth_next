@@ -24,6 +24,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
 
+use crate::app::options_fields::EeAppOptionsFields;
 use crate::rmap::game::{
     grid_size, rings, EeRmapGameClass, EeRmapGameForest, EeRmapGamePlayer, EeRmapGameRadii, EeRmapGameRegion,
     EeRmapGameState, EeRmapGameTerrain, EeRmapGameTerrainInfo, EeRmapGameTile, EeRmapGameUnitName, EeRmapGameWall,
@@ -42,7 +43,10 @@ use crate::rmap::rmv::{
 use crate::rmap::views;
 use crate::units::uu_note::Note;
 use crate::units::uu_tiles::{self, Tile};
+use crate::world::heads::{GameOptionsHead, TerrainTableHead};
 use crate::world::layout::layout;
+use core::mem::offset_of;
+use ee_data::tables::EeDataTerrainFields;
 
 /// The world's calls (p: the C++ context, `EERMWorld`: the `EEMap`, the game's players and options; or the object a
 /// call names). Each is one statement of `ee_rmap_cpp` (`_f`: a float answer), see `EERandomMap.cpp`.
@@ -72,8 +76,6 @@ pub enum EeRmapCpp {
     PlayerCount,
     /// `(*mGamePlayers)[a0]`
     Player,
-    // ---- a player (p: an EEPlayer*)
-    StartEpoch,
     // ---- the rules, the tables, the classes (p: unused)
     RuleMapSizeCount,
     RuleMapSizeTiles,
@@ -91,7 +93,6 @@ pub enum EeRmapCpp {
     Terrain,
     TerrainName,
     TerrainUnitCount,
-    TerrainAmbientChance,
     TerrainUnitClass,
     CliffCount,
     Cliff,
@@ -430,6 +431,8 @@ pub struct World {
     pub context: usize,
     /// the `EEMap*` (for the unit utilities' handles)
     pub map: usize,
+    /// the game's `EEGameOptions*`
+    pub options: usize,
 }
 
 impl World {
@@ -462,7 +465,10 @@ impl GameHost for PassHost<'_> {
         let table = h(O::Terrain, 0, &[texture as i64]) as usize;
         (table != 0).then(|| EeRmapGameTerrainInfo {
             unit_count: h(O::TerrainUnitCount, table, &[]) as u32,
-            ambient_chance: h(O::TerrainAmbientChance, table, &[]) as i32,
+            // SAFETY: a live terrain table's record (`EETerrainTable`'s first base, after its vtable pointer)
+            ambient_chance: unsafe {
+                (*((table + offset_of!(TerrainTableHead, fields)) as *const EeDataTerrainFields)).mAmbientUnitChance
+            } as i32,
         })
     }
     fn terrain_unit_class(&mut self, texture: i32, index: u32) -> i32 {
@@ -735,7 +741,10 @@ impl RandomMap {
         self.sc.tile_count = h(O::MapTileCount, c, &[]) as c_ulong;
         self.clump_circles.clear();
         self.sc.player_count = (h(O::PlayerCount, c, &[]) as c_long).wrapping_sub(1);
-        self.sc.start_epoch = h(O::StartEpoch, c, &[]) as c_long;
+        // SAFETY: the game's live options (`EEGameOptions`' first base)
+        self.sc.start_epoch = unsafe {
+            (*((world.options + offset_of!(GameOptionsHead, fields)) as *const EeAppOptionsFields)).mEpochStart
+        };
         // the scripts' size class: that of the smallest map size (gameoptions.yaml) at least this high
         let height = height as u32 as c_ulong;
         let mut best: Option<(i64, i64)> = None;
@@ -1313,11 +1322,13 @@ pub extern "C" fn ee_rmap_initialize_generators() {
 /// its start location in `out` -> 0.
 ///
 /// # Safety
-/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects.
+/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
+/// `options` the game's live `EEGameOptions`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_rmap_create_random_map(
     context: *mut c_void,
     map: *mut c_void,
+    options: *mut c_void,
     player: u32,
     generator: *const c_char,
     seed: u32,
@@ -1337,7 +1348,12 @@ pub unsafe extern "C" fn ee_rmap_create_random_map(
         return 7;
     }
     let script = Generator::text(&found.name).to_vec();
-    let location = create_random_map(World { context: context as usize, map: map as usize }, player, &script, seed);
+    let location = create_random_map(
+        World { context: context as usize, map: map as usize, options: options as usize },
+        player,
+        &script,
+        seed,
+    );
     // SAFETY: the caller's guarantee
     unsafe { std::ptr::copy_nonoverlapping(location.as_ptr(), out, 3) };
     0

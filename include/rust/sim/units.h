@@ -5918,9 +5918,6 @@ constexpr static const uint64_t TOWN_CENTER = 35;
 
 constexpr static const uint64_t CAPITOL = 41;
 
-/// the game options' `mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_GAME_OVER_SCENARIO = 1;
-
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 constexpr static const int32_t EE_UNITS_GAME_OVER_DEFEAT_RULE = 2;
 

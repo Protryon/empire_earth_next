@@ -11,10 +11,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_sim::netmsg::session::*;
 
 use super::message::prts;
-use super::session_objs::{
-    ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert, EeGamecppClientTail,
-    EeGamecppServerTail,
-};
+use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::{h, hp, net, ptr, session_objs, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -85,7 +82,7 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
     let comms = session_objs::frame_server(f);
     if server_member(which, || session_objs::frame(f).server) {
         // SAFETY: the server's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppServerTail>(O::C11SvTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::server_fields(comms) };
         match which {
             EE_NETMSG_SESS_SELF_VOTED => {
                 if set && index < 0 {
@@ -108,7 +105,7 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
         }
     } else {
         // SAFETY: the client's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppClientTail>(O::C11ClTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::client_fields(comms) };
         match which {
             EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
             EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
@@ -301,9 +298,8 @@ fn reg(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_REG_STORE_OPTIONS => h(O::SsRegStoreOptions, r, &[x]),
         EE_NETMSG_SESS_REG_STORE_LOBBY => h(O::SsRegStoreLobby, r, &[x]),
         EE_NETMSG_SESS_REG_GET | EE_NETMSG_SESS_REG_SET => {
-            let fields = hp(O::C11PlayerFields, r, &[]) as *mut EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members (EEGameOptionsPlayer's base), no C++ call while held
-            let fields = unsafe { &mut *fields };
+            let fields = unsafe { &mut *super::records::opt_player_fields(r) };
             player_field(fields, x, kind == EE_NETMSG_SESS_REG_SET, v[3])
         }
         EE_NETMSG_SESS_REG_NAME_CLEAR => h(O::SsRegNameClear, r, &[]),
@@ -528,10 +524,9 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             ee_net::net::ffi_client::ee_net_cl_disconnect(n(f).client);
         }
         _ => {
-            let player =
-                hp(O::C11PlayerFields, session_objs::register(f, v[2]), &[]) as *const EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members
-            ee_gamecpp_client_slot_update(v[1] as u8, unsafe { &*player });
+            let player = unsafe { &*super::records::opt_player_fields(session_objs::register(f, v[2])) };
+            ee_gamecpp_client_slot_update(v[1] as u8, player);
         }
     }
     0

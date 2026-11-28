@@ -16,7 +16,7 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
-use super::{h, hd, hf, hp, pa, ptr, rec, Owned, O, P};
+use super::{h, hd, hf, hp, pa, ptr, Owned, O, P};
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 /// The string ids (ee/EEStringIDs.h, ee/EESaveLoad.h; EESaveLoad.cpp's static_assert).
@@ -62,7 +62,7 @@ static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::StTail, st) }
+    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
 }
 
 fn major() -> i64 {
@@ -457,7 +457,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
     let n_computers = h(O::PsWStrsCount, computers.0, &[]) as c_ulong;
     let n_lobby = h(O::PsWStrsCount, lobby.0, &[]) as c_ulong;
     // SAFETY: the current options' plain members
-    let load_type = unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::OptFields, current)).mLoadType };
+    let load_type = unsafe { (*crate::gamecpp::records::opt_fields(current)).mLoadType };
     let push_string = |id: i64| {
         h(O::PsResourceString, message.0, &[id]);
         h(O::PsWStrsPush, missing, &[pa(message.0)]);
@@ -497,7 +497,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
 
 fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
     // SAFETY: an options' player slot's plain members
-    unsafe { &*rec(O::C11PlayerFields, hp(O::OptPlayer, options, &[i])) }
+    unsafe { &*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i])) }
 }
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
@@ -830,11 +830,8 @@ fn restore_players(st: P, helper: P) -> i64 {
                     let options = hp(O::StOptionsPtr, st, &[]);
                     // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)
                     unsafe {
-                        (*rec::<EeAppOptionsPlayerFields>(
-                            O::C11PlayerFields,
-                            hp(O::OptPlayer, options, &[i as i64 - 1]),
-                        ))
-                        .mType = 4
+                        (*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i as i64 - 1])))
+                            .mType = 4
                     };
                 } else {
                     super::state::player_set(i, pl);

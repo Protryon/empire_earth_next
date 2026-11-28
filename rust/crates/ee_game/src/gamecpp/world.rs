@@ -94,7 +94,7 @@ fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 /// The world's game options (`mGameOptions`), or the lobby's (`gGameOptions`).
 fn options<'a>(w: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: the world's member
-    unsafe { &mut *rec(O::WOptions, w) }
+    unsafe { &mut *crate::gamecpp::records::world_options_at(w) }
 }
 
 fn lobby_options<'a>() -> &'a mut EeAppOptionsFields {
@@ -119,7 +119,7 @@ fn wf<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
 /// The game state's record (`EEGameState`'s plain members).
 fn sf<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
     // SAFETY: the live game state's record (its cast), used before the next C++ call
-    unsafe { &mut *rec(O::StTail, st) }
+    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
 }
 
 fn num_players(w: P) -> c_ulong {

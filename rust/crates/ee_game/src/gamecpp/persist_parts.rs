@@ -620,7 +620,7 @@ pub extern "C" fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut
 
 fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call that changes it
-    unsafe { &mut *rec(O::CalFields, calamity) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(calamity) }
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.

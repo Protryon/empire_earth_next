@@ -658,7 +658,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
 {
     typedef EeGameCpp O;
     switch (inOp) {
-    case O::StTail: return P64(static_cast<EeGameStateFields*>(ST));
     case O::StChecksumReset: ST->mChecksum = ESChecksum(false);
         break;
     case O::StDeleteMap: delete ST->mMap;
@@ -687,7 +686,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CalamityHelperReset: ((EEPCalamityHelper*)p)->Reset();
         break;
     // the options and their slots
-    case O::OptFields: return P64(static_cast<EeAppOptionsFields*>(OPT));
     case O::OptPlayer: return P64(&OPT->mPlayers[a[0]]);
     case O::OptPlayerAssign: *SLOT = *(EEGameOptionsPlayer*)a[0];
         break;
@@ -1041,7 +1039,6 @@ UString gDefaultCampaignUser("default");
 extern "C" int64_t ee_units_game_over_host(int32_t inOp, int64_t inA, int64_t inB)
 {
     switch (inOp) {
-    case EE_UNITS_GAME_OVER_SCENARIO: return gWorld.mGameOptions.mIsScenarioGame;
     case EE_UNITS_GAME_OVER_DEFEAT_RULE: return EEGetRules().mGameOptions.mDefeatWithoutRecovery;
     case EE_UNITS_GAME_OVER_TEAM_STATE: return ee_gamecpp_wonder_state((size_t)inA);
     case EE_UNITS_GAME_OVER_IS_HUMAN: return gWorld.mPlayers[inA]->IsHuman();
@@ -1091,7 +1088,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     typedef EeGameCpp O;
     switch (inOp) {
     // the world's members (an address for each plain one)
-    case O::WOptions: return P64(static_cast<EeAppOptionsFields*>(&W->mGameOptions));
     case O::WSunDirection: return P64(&W->mSunDirection);
     case O::WMoonDirection: return P64(&W->mMoonDirection);
     case O::WFirstUnit: return P64(W->mUnits.mFirst);

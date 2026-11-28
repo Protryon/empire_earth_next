@@ -5,6 +5,7 @@
 
 #![allow(non_snake_case)]
 
+pub use crate::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 pub use crate::app::storm::EeAppStormFields;
 pub use crate::app::voting::EeAppVoting;
 pub use crate::astar::area::EeAStarAreaRecord;
@@ -66,7 +67,6 @@ pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 
 use crate::world::cxx as x;
 use core::ffi::{c_long, c_ulong};
-
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
 #[repr(C)]
@@ -150,7 +150,6 @@ pub struct EeWorldFields {
     /// "UsingCarbon"
     pub mUsingCarbon: bool,
 }
-
 
 /// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
 /// original's +0x4c0..+0x503): the made game's objects and the numbers `Init`, `Create` and the loader set.

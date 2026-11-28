@@ -300,9 +300,6 @@ pub enum EeGameCpp {
     ModelPart0,
     GeModelRadius,
     // ---- the calamities (p: an EECalamity*, an EECalamityClass* for the Kl ops, the host for the Host ops)
-    CalFields,
-    /// `static_cast<EeCalamityLinks*>(calamity)` (its pointer members and effect handle)
-    CalLinks,
     CalRect,
     CalTargetLoc,
     CalShakeLoc,
@@ -503,7 +500,6 @@ pub enum EeGameCpp {
     WGhostLock,
     WGhostUnlock,
     WMoonDirection,
-    WOptions,
     WOptionsPlayerColorFix,
     WOptionsPlayerGet,
     WOptionsPlayerSet,
@@ -608,7 +604,6 @@ pub enum EeGameCpp {
     EffDestroyedCount,
     // ---- the game state's bodies (state.rs; EEGameState.cpp's EEGameStateOp): St the state, Opt an
     // EEGameOptions*, OptPlayer an EEGameOptionsPlayer*
-    StTail,
     StChecksumReset,
     StDeleteMap,
     StDeleteScenario,
@@ -623,7 +618,6 @@ pub enum EeGameCpp {
     StNewCalamityHelper,
     StNewEnvironmentManager,
     CalamityHelperReset,
-    OptFields,
     OptPlayer,
     OptPlayerAssign,
     OptMapType,
@@ -2329,8 +2323,6 @@ pub enum EeGameCpp {
     DeStormSet,
     DeColorLoad,
     DeC24,
-    /// `static_cast<EeEnvironmentFields*>(manager)`
-    DeFields,
     DeC18,
     DeColorSave,
     DeStormClear,
@@ -2721,10 +2713,8 @@ pub enum EeGameCpp {
     C11CgUnknown,
     C11CgRandom,
     C11CgDistance,
-    C11ClTail,
     C11ClCreateLock,
     C11ClDestroyLock,
-    C11SvTail,
     C11SvCreateSearchLock,
     C11SvCreateFastLock,
     C11SvCreateAttemptLock,
@@ -2737,7 +2727,6 @@ pub enum EeGameCpp {
     C11RequestString,
     C11RequestChecksum,
     C11PlayerDelete,
-    C11PlayerFields,
     C11PlayerNameCopy,
     C11PlayerNameFromRequest,
     C11OptionsPlayerFields,

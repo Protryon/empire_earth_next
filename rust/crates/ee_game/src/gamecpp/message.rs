@@ -28,7 +28,7 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::session_objs::{client_tail, server_tail};
-use super::{cptr, h, hf, hp, pa, ptr, rec, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
@@ -725,8 +725,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             h(O::EntryOptionsWriteLock, 0, &[]);
             h(O::OptPlayerAssign, slot.0, &[pa(hp(O::LobbyOptPlayer, 0, &[i[1]]))]);
             // SAFETY: the slot's plain members
-            let s =
-                unsafe { &mut *rec::<crate::app::game_options::EeAppOptionsPlayerFields>(O::C11PlayerFields, slot.0) };
+            let s = unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot.0) };
             match i[2] {
                 6 => {
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64 {

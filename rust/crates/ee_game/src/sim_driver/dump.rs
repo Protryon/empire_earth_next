@@ -7,7 +7,6 @@
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
 use ee_sim::cp::town::EeTownFields;
-use ee_sim::tech::calamity_record::EeCalamityFields;
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
@@ -475,7 +474,7 @@ fn dump_calamities(o: &mut Out) {
         }
         let b = |op| h(op, k, &[]);
         // SAFETY: the manager's live calamity (its record's address: EECalamity derives from it)
-        let c = unsafe { *gc::rec::<EeCalamityFields>(gc::O::CalFields, k) };
+        let c = unsafe { *crate::gamecpp::records::cal_fields(k) };
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",

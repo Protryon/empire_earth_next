@@ -61,13 +61,13 @@ pub(crate) use ee_sim::records::{EeClientFields as EeGamecppClientTail, EeServer
 /// A live server's plain tail (no C++ call that changes it while the reference is used).
 pub fn server_tail(server: P) -> &'static mut EeGamecppServerTail {
     // SAFETY: the live server's members from mVoted on
-    unsafe { &mut *rec::<EeGamecppServerTail>(O::C11SvTail, server) }
+    unsafe { &mut *crate::gamecpp::records::server_fields(server) }
 }
 
 /// A live client's plain tail (as server_tail).
 pub fn client_tail(client: P) -> &'static mut EeGamecppClientTail {
     // SAFETY: the live client's members from mHasLeftGame on
-    unsafe { &mut *rec::<EeGamecppClientTail>(O::C11ClTail, client) }
+    unsafe { &mut *crate::gamecpp::records::client_fields(client) }
 }
 
 /// The constructor's members (the votes, the loads, the lag mask, the flags), in the C++'s order.
@@ -125,7 +125,7 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
     let s = server as P;
     // SAFETY: the server's plain tail, no C++ call while written
     unsafe {
-        let t = &mut *rec::<EeGamecppServerTail>(O::C11SvTail, s);
+        let t = &mut *crate::gamecpp::records::server_fields(s);
         server_members(t);
         server_reset_fast(t);
     }
@@ -152,7 +152,7 @@ pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
     let c = client as P;
     // SAFETY: the client's plain tail, no C++ call while written
     unsafe {
-        let t = &mut *rec::<EeGamecppClientTail>(O::C11ClTail, c);
+        let t = &mut *crate::gamecpp::records::client_fields(c);
         client_members(t);
         client_reset_fast(t);
     }
@@ -171,7 +171,7 @@ pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
     // SAFETY: the client's plain tail
-    unsafe { client_reset_fast(&mut *rec::<EeGamecppClientTail>(O::C11ClTail, client as P)) }
+    unsafe { client_reset_fast(&mut *crate::gamecpp::records::client_fields(client as P)) }
 }
 
 /// The session host as ee_sim's host type.
@@ -239,7 +239,7 @@ pub fn register(f: P, r: i64) -> P {
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer; no C++ call while the reference is held.
 unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
-    &mut *rec::<EeAppOptionsPlayerFields>(O::C11PlayerFields, player)
+    &mut *crate::gamecpp::records::opt_player_fields(player)
 }
 
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,

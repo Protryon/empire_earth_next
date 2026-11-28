@@ -52,7 +52,7 @@ const CAL_O_TERRAIN_SPACE: i32 = 0xc;
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call
-    unsafe { &mut *rec(O::CalFields, c) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(c) }
 }
 
 fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
@@ -251,7 +251,7 @@ pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     ee_gamecpp_calamity_release_sound(c as *mut c_void, true);
     *effect_handle(c) = 0;
     // SAFETY: the calamity's live record
-    unsafe { ee_sim::tech::calamity_record::ee_calamity_record_reset(rec(O::CalFields, c)) };
+    unsafe { ee_sim::tech::calamity_record::ee_calamity_record_reset(crate::gamecpp::records::cal_fields(c)) };
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -646,7 +646,7 @@ pub extern "C" fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> c_long {
     // SAFETY: the calamity's live record
     unsafe {
         ee_sim::tech::calamity_record::ee_calamity_record_checksum(
-            rec(O::CalFields, c),
+            crate::gamecpp::records::cal_fields(c),
             at.x,
             at.y,
             at.z,
@@ -955,7 +955,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
 fn options_variant() -> i64 {
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's options record
-    unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::WOptions, world)).mVariant as i64 }
+    unsafe { (*crate::gamecpp::records::world_options_at(world)).mVariant as i64 }
 }
 
 /// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the

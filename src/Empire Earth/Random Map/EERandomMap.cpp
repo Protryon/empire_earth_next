@@ -28,7 +28,6 @@
 struct EERMWorld {
     EEMap* mMap;
     std::vector<EEPlayer*>* mPlayers;
-    EEGameOptions* mOptions;
 };
 
 // The generator list's script search (Initialize)
@@ -90,7 +89,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::PlayerCount: return (int64_t)W->mPlayers->size();
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
-    case O::StartEpoch: return W->mOptions->mEpochStart;
     case O::RuleMapSizeCount: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::RuleMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
     case O::RuleMapSizeScript: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mScriptSize;
@@ -104,7 +102,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::TerrainName: EERMText(a[0], TT->mName);
         break;
     case O::TerrainUnitCount: return TT->GetNumUnitClasses();
-    case O::TerrainAmbientChance: return TT->mAmbientUnitChance;
     case O::TerrainUnitClass: return TT->GetUnitClass((unsigned long)a[0]);
     case O::CliffCount: return EETerrainTable::GetNumCliffTerrains();
     case O::Cliff: return P64(EETerrainTable::sCliffTable[a[0]]);
@@ -158,8 +155,8 @@ long EERandomMap::CreateRandomMap(EEGameOptions* inOptions, std::vector<EEPlayer
                                   const UWideString& inGenerator, unsigned long inSeed, EEMap* inMap,
                                   GE3DPoint& outLocation)
 {
-    EERMWorld theWorld = {inMap, &inPlayers, inOptions};
-    return ee_rmap_create_random_map(&theWorld, inMap, (uint32_t)inPlayer, inGenerator, (uint32_t)inSeed, &outLocation.mX);
+    EERMWorld theWorld = {inMap, &inPlayers};
+    return ee_rmap_create_random_map(&theWorld, inMap, inOptions, (uint32_t)inPlayer, inGenerator, (uint32_t)inSeed, &outLocation.mX);
 }
 
 // (the generator list, Initialize and the clear are ee_sim rmap object.rs': ee/EERandomMapGenerators.h's inlines,

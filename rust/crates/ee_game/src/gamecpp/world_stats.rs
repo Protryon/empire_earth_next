@@ -12,8 +12,6 @@ use ee_sim::units::player_stats::{
     EeUnitsPlayerStats, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
 };
 
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, h, hd, hp, pa, ptr, rec, Owned, O, P};
@@ -78,7 +76,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
     };
     let statistics_end_time = h(O::EwStatsEndTime, statistics, &[]) as c_ulong;
     let id = h(O::RoPlayerId, pl, &[]) as c_ulong;
-    let options = hp(O::WOptions, w, &[]);
+    let options = super::records::world_options_ptr(w);
     let mut name = get_text(hp(O::PlName, pl, &[]), true);
     name.extend_from_slice(world_stats_suffix(o.suffix).as_bytes());
     let mut resources = [0; 7];
@@ -95,7 +93,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
             result: saved.mGameResult as c_long,
             // SAFETY: the options' slot of the player, its plain members
             team: if id > 0 {
-                unsafe { (*(gobj::opt_slot(options, id as u32 - 1) as *const EeAppOptionsPlayerFields)).mTeam }
+                unsafe { (*super::records::opt_player_fields(gobj::opt_slot(options, id as u32 - 1))).mTeam }
             } else {
                 0
             },
@@ -117,9 +115,9 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let w = world;
-    let options = hp(O::WOptions, w, &[]);
+    let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
-    let fields = unsafe { *(options as *const EeAppOptionsFields) };
+    let fields = unsafe { *super::records::opt_fields(options) };
     let campaign = h(O::EpWideLength, options + gobj::OPT_CAMPAIGN_NAME, &[]) > 0 && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
     let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;

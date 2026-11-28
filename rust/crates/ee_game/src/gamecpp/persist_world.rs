@@ -31,9 +31,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
 use super::persistent::{after_load, Longs, Pf, PF_BEYOND_END, PF_OK};
-use super::state::EeGameStateTail;
 use super::{h, hd, hp, pa, ptr, rec, O, P};
-use crate::app::game_options::EeAppOptionsFields;
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -279,8 +277,8 @@ pub extern "C" fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void
     // SAFETY: the helper's, the state's and its options' members, no C++ call between
     unsafe {
         let f = *fields(helper);
-        let t = &mut *rec::<EeGameStateTail>(O::StTail, st);
-        let o = &mut *rec::<EeAppOptionsFields>(O::OptFields, hp(O::StOptionsPtr, st, &[]));
+        let t = &mut *crate::gamecpp::records::state_fields(st);
+        let o = &mut *crate::gamecpp::records::opt_fields(hp(O::StOptionsPtr, st, &[]));
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         t.mTimeOfDay = f.mTimeOfDay;
         t.mC4FA = f.mC36;

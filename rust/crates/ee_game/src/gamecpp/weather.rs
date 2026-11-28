@@ -484,7 +484,7 @@ pub extern "C" fn ee_gamecpp_capture_storm_sweep() {
 /// The manager's numbers (`EeEnvironmentFields`, ee_sim records.rs: its cast).
 pub(super) fn ef<'a>(m: P) -> &'a mut ee_sim::records::EeEnvironmentFields {
     // SAFETY: the live manager's record, used before the next C++ call
-    unsafe { &mut *rec(O::DeFields, m) }
+    unsafe { &mut *crate::gamecpp::records::env_fields(m) }
 }
 
 /// `EEEnvironmentManager()`'s members (game core lane round 11, lane B): no state, disabled, no storms, a calm wind,

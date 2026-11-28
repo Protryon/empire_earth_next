@@ -145,7 +145,7 @@ fn enemy(pl: P, other: c_ulong) -> c_ulong {
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
     // SAFETY: the run's live calamity, as rts
-    unsafe { &mut *rec(O::CalFields, c) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(c) }
 }
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
