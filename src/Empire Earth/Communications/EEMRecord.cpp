@@ -6,7 +6,6 @@
 #include <windows.h>
 #include <string.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/NEMessage.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EEMessage.h"
 #include "rust/game/gamecpp.h"

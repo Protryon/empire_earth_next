@@ -14,7 +14,6 @@
 #include "lle/UWideString.h"
 #include "lle/UReferenceCounter.h"
 #include "lle/NEMessage.h"
-#include "rust/sim/netmsg.h"
 
 static_assert(sizeof(NEMRecordValue) == sizeof(int64_t), "a sender's value is one long long");
 

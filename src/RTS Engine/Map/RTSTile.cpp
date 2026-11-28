@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
 #include "ee/EEMap.h"
 #include "rust/game/rts.h"

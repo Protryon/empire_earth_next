@@ -10,14 +10,11 @@
 #include "lle/GEViewport.h"
 #include "lle/GERasterizer.h"
 #include "lle/Input System.h"
-#include "lle/UIForm.h"
 #include "lle/UIManager.h"
 
 #include "ee/EEUserInterface.h"
 #include "ee/EEMouse.h"
 #include "platform/PlatSim.h"
-#include "rust/game/rts.h"
-#include "rust/render/dx7.h"
 
 // The thread: its passes are Rust; the Sleep(1) between them stays here. Win32 Sleep, not PlatSleep: the test
 // harness's time shim caps the frame rate at the Sleep import by the caller's return address (inside

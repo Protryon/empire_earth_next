@@ -12,7 +12,6 @@
 
 #include "ee/RTSMouse.h"
 #include "ee/RTSMousePointer.h"
-#include "rust/render/dx7.h"
 
 // The shims mouse_pointer.rs calls (PointerCpp)
 extern "C" {
