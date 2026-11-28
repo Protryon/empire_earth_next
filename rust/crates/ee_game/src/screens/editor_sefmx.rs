@@ -387,7 +387,7 @@ fn view(x: &mut Sefmx) -> [f32; 4] {
 /// `w` is a live `UWideString`; `out` holds `cap` bytes.
 unsafe fn text(w: usize, out: usize, cap: i32) -> i32 {
     let w = w as *const crate::screens::hud_direct::CppWide;
-    let (s, n) = unsafe { ((*w).s.string as *const u8, (*w).s.byte_length as i32) };
+    let (s, n) = unsafe { ((*(*w).rec).string as *const u8, (*(*w).rec).byte_length as i32) };
     let k = n.min(cap);
     if k > 0 {
         unsafe { core::ptr::copy_nonoverlapping(s, out as *mut u8, k as usize) };

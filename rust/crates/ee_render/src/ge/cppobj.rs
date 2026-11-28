@@ -150,12 +150,8 @@ pub unsafe fn vertex_type(array: usize) -> c_ulong {
 /// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
 pub type CppUString = ee_base::ustring::EeUStringObj;
 
-/// A C++ `UWideString`: its vtable pointer, then `ee_ustring`'s record.
-#[repr(C)]
-pub struct CppUWideString {
-    pub vtable: *const c_void,
-    pub state: EeUWideString,
-}
+/// A C++ `UWideString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
+pub type CppUWideString = ee_base::ustring::EeUWideStringObj;
 
 /// `sizeof(UString)` (an element of a `new UString[n]` array).
 pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
@@ -175,7 +171,7 @@ pub unsafe fn ustr<'a>(s: usize) -> &'a mut EeUString {
 /// `s` is a live `UWideString`.
 pub unsafe fn wstr<'a>(s: usize) -> &'a mut EeUWideString {
     // SAFETY: the caller's contract
-    unsafe { &mut (*(s as *mut CppUWideString)).state }
+    unsafe { &mut *(*(s as *mut CppUWideString)).rec }
 }
 
 /// `*target = *source` (`UString::operator=`).
@@ -361,12 +357,8 @@ pub mod testing {
 
     /// `new UWideString(capacity)` as the tests' hosts make it.
     pub fn new_uwstring(characters: c_ulong) -> usize {
-        let s = Box::into_raw(Box::new(CppUWideString {
-            vtable: std::ptr::null(),
-            state: EeUWideString { string: std::ptr::null_mut(), byte_length: 0, length: 0, capacity: 0 },
-        }));
-        // SAFETY: a fresh record
-        unsafe { ee_base::ustring::ee_uwstring_init_characters(&mut (*s).state, characters) };
+        let s =
+            Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new_characters(characters) }));
         s as usize
     }
 
@@ -388,7 +380,7 @@ pub mod testing {
         // SAFETY: the caller's contract
         unsafe {
             let mut b = Box::from_raw(s as *mut CppUWideString);
-            ee_base::ustring::ee_uwstring_free(&mut b.state);
+            b.free();
         }
     }
 

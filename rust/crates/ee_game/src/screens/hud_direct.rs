@@ -15,7 +15,7 @@
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 
 use ee_base::plat_core::string::{PlatMbsCmp, PlatMbsInc, PlatMbsNBCmp, PlatMbsNInc};
-use ee_base::ustring::{ee_uwstring_assign_text, EeUWideString};
+use ee_base::ustring::ee_uwstring_assign_text;
 use ee_ui::bgobj::EeUiBgCall;
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall;
@@ -28,13 +28,9 @@ use crate::screens::main_form::*;
 
 // ------------------------------------------------------------------------------------------------ the strings
 
-/// A C++ `UWideString` in place: its vtable pointer, then the Rust record it holds by value (lle/UWideString.h;
-/// GEBitmap.cpp asserts `sizeof(UWideString) == sizeof(void*) + sizeof(EeUWideString)`).
-#[repr(C)]
-pub(crate) struct CppWide {
-    vtable: *const c_void,
-    pub(crate) s: EeUWideString,
-}
+/// A C++ `UWideString` in place: its Rust-owned record's pointer (lle/UWideString.h; Graphics Engine.cpp asserts
+/// `sizeof(UWideString) == sizeof(void*)`).
+pub(crate) type CppWide = ee_base::ustring::EeUWideStringObj;
 
 /// The bytes of the string at `w` (its characters' bytes, no NUL; none for NULL).
 ///
@@ -45,7 +41,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
         return Vec::new();
     }
     // SAFETY: the contract: the buffer holds a NUL-terminated string
-    unsafe { direct::c_bytes((*w).s.string as *const c_void) }
+    unsafe { direct::c_bytes((*(*w).rec).string as *const c_void) }
 }
 
 /// `*w = text` (`UWideString::operator=(const char*)`, the text cut at its first NUL).
@@ -55,7 +51,7 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
 pub(crate) unsafe fn wide_assign(w: *mut CppWide, text: &[u8]) {
     let t = direct::c_text(text);
     // SAFETY: the contract; the text is NUL-terminated
-    unsafe { ee_uwstring_assign_text(&mut (*w).s, t.as_ptr() as *const c_char) }
+    unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr() as *const c_char) }
 }
 
 /// `UWCompare(a, b) != 0` (`PlatMbsCmp` of the two strings).
@@ -230,12 +226,12 @@ pub(crate) unsafe fn main_form(
             set_text(resource_string(a)?);
             0
         }
-        EE_SCREENS_MF_OP_CHAT_LENGTH => unsafe { (*call).chat.s.length as i64 },
+        EE_SCREENS_MF_OP_CHAT_LENGTH => unsafe { (*(*call).chat.rec).length as i64 },
         EE_SCREENS_MF_OP_CHAT_REST => {
             // the rest of the chat text after `a` characters (and a line break there); the name emptied
             // SAFETY: the chat's NUL-terminated buffer; the rest is copied before the chat is assigned
             let rest = unsafe {
-                let mut next = PlatMbsNInc((*call).chat.s.string as *const u8, a as usize) as *const u8;
+                let mut next = PlatMbsNInc((*(*call).chat.rec).string as *const u8, a as usize) as *const u8;
                 if PlatMbsNBCmp(next, c"\n".as_ptr().cast(), 1) == 0 {
                     next = PlatMbsInc(next);
                 }

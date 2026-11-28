@@ -633,16 +633,16 @@ pub(crate) fn control_ime_open(c: usize) -> core::ffi::c_long {
 pub(crate) fn control_ime_close(c: usize) -> core::ffi::c_long {
     virt_ime(c as Cpp, false) as core::ffi::c_long
 }
-/// A C++ `UWideString`'s `operator const char*` (its record's buffer, after the vtable), or 0.
+/// A C++ `UWideString`'s `operator const char*` (through its record's pointer), or 0.
 ///
 /// # Safety
-/// `s` is 0 or a live `UString` / `UWideString`.
+/// `s` is 0 or a live `UWideString`.
 unsafe fn cpp_string_text(s: usize) -> isize {
     if s == 0 {
         return 0;
     }
-    // SAFETY: the contract: the vtable pointer, then the record, its buffer first (ee_base ustring)
-    unsafe { *((s + core::mem::size_of::<usize>()) as *const *const core::ffi::c_char) as isize }
+    // SAFETY: the contract (a UWideString is its record's pointer)
+    unsafe { (*(s as *const ee_base::ustring::EeUWideStringObj)).string() as isize }
 }
 /// A C++ `UString`'s `operator const char*` (through its record's pointer), or 0.
 ///

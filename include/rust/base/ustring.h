@@ -11,17 +11,9 @@
 /// C++.
 struct EeUString;
 
-/// A `UWideString`'s state, held by value in the C++ class (after its vtable pointer).
-struct EeUWideString {
-  /// The buffer (`mString`): `capacity` bytes, at least 1.
-  char *string;
-  /// The bytes of the characters (`mByteLength`, `GetTCHARLength`).
-  unsigned long byte_length;
-  /// The characters (`mLength`, `GetLength`).
-  unsigned long length;
-  /// The bytes allocated (`mCapacity`).
-  unsigned long capacity;
-};
+/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
+/// opaque to C++.
+struct EeUWideString;
 
 /// A C++ `UString` (lle/UString.h): its record's pointer.
 struct EeUStringObj {
@@ -144,6 +136,57 @@ unsigned long ee_ustring_length(const EeUString *s);
 /// # Safety
 /// As [`ee_ustring_text`].
 unsigned long ee_ustring_capacity(const EeUString *s);
+
+/// A record to initialise (zeroed, no buffer): `UWideString(kUnset, ...)`'s, filled by an `ee_uwstring_*` call.
+EeUWideString *ee_uwstring_blank();
+
+/// `UWideString()`.
+EeUWideString *ee_uwstring_new();
+
+/// `UWideString(unsigned long)`: room for that many characters.
+EeUWideString *ee_uwstring_new_characters(unsigned long characters);
+
+/// `UWideString(const UWideString&)`.
+///
+/// # Safety
+/// `source` is a live record.
+EeUWideString *ee_uwstring_new_copy(const EeUWideString *source);
+
+/// `UWideString(const char*)`.
+///
+/// # Safety
+/// `source` is a C string.
+EeUWideString *ee_uwstring_new_text(const char *source);
+
+/// `~UWideString()`: the buffer and the record freed (NULL: nothing).
+///
+/// # Safety
+/// `s` is NULL or a record from one of the makers above, not used again.
+void ee_uwstring_delete(EeUWideString *s);
+
+/// `operator const char*` (NULL for a NULL handle).
+///
+/// # Safety
+/// `s` is NULL or a live record.
+const char *ee_uwstring_text(const EeUWideString *s);
+
+/// `GetLength()` (characters).
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_length(const EeUWideString *s);
+
+/// `GetTCHARLength()` (bytes).
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_byte_length(const EeUWideString *s);
+
+/// `GetAllocatedLength()`.
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_capacity(const EeUWideString *s);
 
 /// `UString()`: empty, the default capacity.
 ///

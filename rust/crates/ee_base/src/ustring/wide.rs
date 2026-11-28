@@ -20,8 +20,8 @@ use crate::plat_core::string::{PlatMbsInc, PlatMbsLen, PlatMbsNBCnt, PlatMbsNCmp
 
 use crate::ustring::record::{allocate, convert_loaded, copy, release, strlen};
 
-/// A `UWideString`'s state, held by value in the C++ class (after its vtable pointer).
-#[repr(C)]
+/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
+/// opaque to C++.
 #[derive(Debug)]
 pub struct EeUWideString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.

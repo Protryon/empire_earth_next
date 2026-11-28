@@ -31,7 +31,7 @@ constexpr static const int64_t SS_IDS_SECONDS = 30379;
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
 
-constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 8;
 
@@ -85,17 +85,17 @@ constexpr static const size_t EE_GAME_SIZE_gDoppelgangerManager = 168;
 
 constexpr static const size_t EE_GAME_SIZE_gCivPowersManager = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU52A280 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU52A280 = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 8;
 

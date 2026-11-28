@@ -423,7 +423,7 @@ pub(crate) fn sba_value_draw_text(bar: usize, which: u32) -> i64 {
 pub(crate) fn sba_value2_has_text(bar: usize) -> bool {
     let line = direct::label_call(ui(sba_value(bar, 1)), L::Line, 0, 0).unwrap_or(0) as *const CppWide;
     // SAFETY: the label's line (a UWideString it holds), or NULL
-    !line.is_null() && unsafe { (*line).s.length } > 0
+    !line.is_null() && unsafe { (*(*line).rec).length } > 0
 }
 /// `GetForm()->DrawClippedText(GERectangle(left, top, right, bottom), mCount, this)`.
 pub(crate) fn sba_draw_count(bar: usize, left: f32, top: f32, right: f32, bottom: f32) -> i64 {
