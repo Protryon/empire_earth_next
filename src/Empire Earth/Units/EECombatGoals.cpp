@@ -48,8 +48,6 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_CG_IN_REACH: return EECgObject<EEComplexUnit>((int64_t)inUnit)->IsInReach(EECgObject<EEUnit>((int64_t)inA));
     case EE_UNITS_CG_SEEN: return EECombatIsSeenBy(EECgObject<EEUnit>((int64_t)inA), EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer, inB != 0);
     case EE_UNITS_CG_FACES: return EECgObject<EEComplexUnit>((int64_t)inUnit)->mUnitClass->FacesTarget(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA), inB != 0);
-    case EE_UNITS_CG_DISTANCE_SQUARED: (*ioF)[0] = (float)(ee_cp_distance_squared_to_unit((uint64_t)(uintptr_t)static_cast<EEUnit*>((EECgObject<EEComplexUnit>((int64_t)inUnit))), (uint64_t)(uintptr_t)(EECgObject<EEUnit>((int64_t)inA)))); return 0;
-    case EE_UNITS_CG_BORDERING: return ee_units_cu_small(EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING, (EECgObject<EEComplexUnit>((int64_t)inUnit)), (EECgObject<EEUnit>((int64_t)inA)), 0) != 0;
     case EE_UNITS_CG_GATE_CLOSED: return EECombatIsGateClosed(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
     case EE_UNITS_CG_STILL_REACHABLE: return EECombatIsStillReachable(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA));
     case EE_UNITS_CG_ENEMY_IN_RANGE: return EEIsEnemyWithinRange(EECgObject<EEComplexUnit>((int64_t)inUnit));
@@ -58,7 +56,6 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_CG_FACES_POINT: return EECgObject<EEComplexUnit>((int64_t)inUnit)->GetUnitClass()->FacesPoint(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUGRust>((int64_t)inA)->GetGroundTarget(), true);
     case EE_UNITS_CG_HEAL_IN_RANGE: return EECombatHealInRange(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA));
     case EE_UNITS_CG_REPAIRABLE: return EECgObject<EEComplexUnit>((int64_t)inA)->IsRepairable();
-    case EE_UNITS_CG_FIND_IMPACT: return EEObj(((EEUnit*)(uintptr_t)ee_units_ucn_impact_unit((uint64_t)(uintptr_t)(EECgObject<EEComplexUnit>((int64_t)inUnit)))));
     case EE_UNITS_CG_GROUND_IMPACT: return EECgObject<EEUnitClass>((int64_t)inA)->CheckGroundImpact(EECgObject<EEComplexUnit>((int64_t)inUnit));
     case EE_UNITS_CG_WATER_IMPACT: return EECgObject<EEUnitClass>((int64_t)inA)->CheckWaterImpact(EECgObject<EEComplexUnit>((int64_t)inUnit));
     case EE_UNITS_CG_SET_TRANSFORMATION: EECgObject<EEComplexUnit>((int64_t)inUnit)->SetTransformation(*EECgObject<GETransformation>(inB), true); return 0;

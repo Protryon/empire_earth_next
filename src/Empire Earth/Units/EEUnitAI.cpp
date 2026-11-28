@@ -53,7 +53,6 @@ EEUnit* EEFindNearbyTarget(EEComplexUnit* inUnit);
 static EEUnitGoal* CondGoal(uint64_t inGoal) { return (EEUnitGoal*)(uintptr_t)inGoal; }
 static EEComplexUnit* CondUnit(uint64_t inUnit) { return static_cast<EEComplexUnit*>((EEUnit*)(uintptr_t)inUnit); }
 static EEUnit* CondSimple(uint64_t inUnit) { return (EEUnit*)(uintptr_t)inUnit; }
-static EeUnitsAtc* CondTraffic(EEComplexUnit* inUnit) { return inUnit->mPlayer->mAirTraffic[inUnit->mUnitClass->mAirTrafficType - 1]; }
 
 // the statements' shared locals: EECanConvert's flag, the drop location's and the ground point
 static bool sCondFlag;
@@ -74,7 +73,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     // (the goals and their queues, the last attacker, the line of sight, the cargo count, the position, the distance
     // to a unit, the initial contact, the tile, the crusader test and the mine's depletion: ee_units cls_host.rs)
     case EE_UNITS_COND_MOVE_FREELY: return theUnit->mBehavior->CanMoveFreely(theUnit);
-    case EE_UNITS_COND_CONDITION_TARGET: return EEObj(static_cast<EEUnit*>((reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_CONDITION_TARGET, theUnit, 0, 0, 0))))));
     case EE_UNITS_COND_CAN_BE_ATTACKED: return ((EEUnitClass*)(uintptr_t)inB)->CanBeAttacked();
     case EE_UNITS_COND_DAMAGE_FACTOR: ioIo->f = EEDamageFactor((long)inC, (long)inD); return 0;
     case EE_UNITS_COND_HIT_DISTANCE: ioIo->f = EECombatHitDistanceSquared(theUnit, CondSimple(inB), -10000.0f, -10000.0f); return 0;
@@ -123,18 +121,12 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
     case EE_UNITS_UAI_CITIZEN_QUEUE_SIZE: return (int64_t)theUnit->mCitizenBuildQueue.size();
-    case EE_UNITS_UAI_POP_BUILD_TARGET: return EEObj((reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_POP_BUILD_TARGET, theUnit, 0, 0, 0)))));
     case EE_UNITS_UAI_NEW_BUILD_REPAIR: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewBuildRepair(theUnit->GetPlayer(), CondSimple(inB), true)));
     case EE_UNITS_UAI_ATTACK_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEAttackUnitCast(theUnit->GetGoal())));
     case EE_UNITS_UAI_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(CondGoal(inB))->GetAttackTarget());
     case EE_UNITS_UAI_CONVERT_ATTACK: return (bool)(static_cast<EEUGRust*>(CondGoal(inB))->Attack().convert != 0);
-    case EE_UNITS_UAI_SELECT_TO_RELEASE: return (bool)(ee_units_ucn_select_to_release((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit)));
-    case EE_UNITS_UAI_ENEMIES_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), false));
-    case EE_UNITS_UAI_PASSER_NEAR: return (bool)(ee_units_ucn_gate_near((uint64_t)(uintptr_t)(((EEUnitClass*)(uintptr_t)inB)), (uint64_t)(uintptr_t)(theUnit), true));
-    case EE_UNITS_UAI_TRAFFIC_QUEUE_LENGTH: return ee_units_atc_queue_length(CondTraffic(theUnit), theUnit);
     case EE_UNITS_UAI_FIND_PASSENGER: return EEObj(theUnit->FindPassenger((unsigned long)inC));
     case EE_UNITS_UAI_WORLD_UNIT: return EEObj(::gWorld.GetUnit((unsigned long)inC));
-    case EE_UNITS_UAI_REMOVE_PLANE: ee_units_atc_remove_plane(CondTraffic(theUnit), theUnit, CondUnit(inB)); return 0;
     // ---- EEComplexUnit::AIStep's calls (ee_units ai.rs; inA the unit; units round 14: EEUnitAction.cpp is gone)
     case EE_UNITS_AI_H_GOAL_ACTIVE: return theUnit->mGoalState->IsActive((unsigned long*)(uintptr_t)inB);
     case EE_UNITS_AI_H_CONDITION: return theUnit->mUnitClass->EvaluateCondition(theUnit, (long)inC);

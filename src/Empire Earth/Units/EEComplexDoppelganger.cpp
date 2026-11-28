@@ -99,7 +99,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_CARGO_CLEAR: theUnit->mCargo.clear(); return 0;
     case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_ATTACKER_IS_OTHER: return (EEComplexUnit*)(uintptr_t)static_cast<EEUGRust*>(theGoal)->Attack().attacker != theUnit;
-    case EE_UNITS_DOP_SET_ATTACKER: ee_combat_attack_set_field((uint64_t)(uintptr_t)(static_cast<EEUGRust*>(theGoal)), 0, (uint64_t)(uintptr_t)(theUnit)); return 0;
     case EE_UNITS_DOP_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
     case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
     case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue[(size_t)inB]))); return 0;
