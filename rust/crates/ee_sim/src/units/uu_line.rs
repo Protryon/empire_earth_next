@@ -301,7 +301,7 @@ pub(crate) fn game_host() -> impl LfHost {
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
 
     extern "C" {
