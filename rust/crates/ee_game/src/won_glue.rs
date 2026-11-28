@@ -7,6 +7,7 @@
 //! ([`ee_app_won_glue_set_game_host`]); the drivers' scripted hosts still see every op.
 
 use std::os::raw::{c_long, c_ulong};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_won_lobby::eeglue::{EeWonEeGlueHostFn, EeWonEeGlueOp as Op};
 use ee_won_lobby::gluesplit::Out;
@@ -25,6 +26,26 @@ fn made<'a>(out: Out) -> &'a mut EeAppOptionsPlayerFields {
     // SAFETY: the glue host's static, alive for the process
     unsafe { &mut *(out(Op::PlayerRecord, 0, 0, 0, 0, 0, 0) as *mut EeAppOptionsPlayerFields) }
 }
+
+/// `sEELobbyHostMe`'s record (the host's own player: `HostMe`).
+fn host_me<'a>(out: Out) -> &'a mut EeAppOptionsPlayerFields {
+    // SAFETY: the glue host's static, alive for the process
+    unsafe { &mut *(out(Op::HostMe, 0, 0, 0, 0, 0, 0) as *mut EeAppOptionsPlayerFields) }
+}
+
+/// The start's copied player's type (the glue host's `sEELobbyStartPlayer.mType`; the copy had no other reader).
+static START_TYPE: AtomicUsize = AtomicUsize::new(0);
+
+/// `gMouse->mPointer = (long)a`.
+#[cfg(not(test))]
+fn mouse_set_pointer(a: isize) {
+    use crate::rts::mouse::MouseCpp;
+    let mouse = crate::gamecpp::globals::get!(gMouse) as usize;
+    // SAFETY: the game's live mouse (the lobby sets its pointer only while it runs), its record
+    unsafe { (*ee_base::shim::ShimFfi.fields(mouse)).mPointer = a as c_long };
+}
+#[cfg(test)]
+fn mouse_set_pointer(_: isize) {}
 
 /// `(long)x` of an `unsigned long` member, as the `intptr_t` the case returned.
 fn ul(x: c_ulong) -> isize {
@@ -101,6 +122,20 @@ fn set(op: Op, a: isize, out: Out) -> Option<isize> {
         Op::PlayerSetIsLocal => made(out).mIsLocal = b,
         Op::PlayerSetIsReady => made(out).mIsReady = b,
         Op::PlayerSetB36 => made(out).mB36 = b,
+        // R6 WON lobby and network round 42: the host's player, the start's player type, the window mode, the mouse
+        Op::HostMeReady => host_me(out).mIsReady = true,
+        Op::HostMeHuman => host_me(out).mType = 1,
+        // `sEELobbyStartPlayer = gWorld.GetLobbyOptions().mPlayers[a]`: only its type was read (`StartPlayerType`)
+        Op::StartPlayerCopy => {
+            let lobby = lobby() as *mut EeAppOptionsFields as isize;
+            // SAFETY: `&mPlayers[a]` of the live options, a player's record address
+            let player = unsafe { &*(out(Op::OptionsPlayerAt, lobby, a, 0, 0, 0, 0) as *const EeAppOptionsPlayerFields) };
+            START_TYPE.store(player.mType as usize, Ordering::Relaxed);
+        }
+        Op::StartPlayerType => return Some(START_TYPE.load(Ordering::Relaxed) as isize),
+        // SAFETY: gGamePreferences' settings, alive for the process
+        Op::FullScreen => return Some(unsafe { (*crate::gamecpp::global_objects::settings()).mFullScreen } as isize),
+        Op::MouseSetPointer => mouse_set_pointer(a),
         _ => return None,
     }
     Some(0)

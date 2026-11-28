@@ -334,15 +334,14 @@ static bool gEELobbyShown;
 static const int kEELobbySurfaceWidth = 1024;
 static const int kEELobbySurfaceHeight = 768;
 static unsigned long sEELobbyStartTime;
-// the network game functions' locals (eegamefn.rs): the host's player, the join's strings and request, the start's
-// player copy, the local address handed out
+// the network game functions' locals (eegamefn.rs): the host's player, the join's strings and request, the local address
+// handed out (the start's player copy is ee_game won_glue.rs's)
 static EEGameOptionsPlayer sEELobbyHostMe;
 static UString sEELobbyJoinAddress;
 static UString sEELobbyJoinService;
 static UWideString sEELobbyJoinGameName;
 static UWideString sEELobbyJoinName;
 static NEMessage* sEELobbyJoinRequest;
-static EEGameOptionsPlayer sEELobbyStartPlayer;
 static UWideString sEELocalAddress;
 void EELobbyInit();
 
@@ -574,7 +573,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::WindowForwardKeys: static_cast<PlatGUIWindow*>(gEELobbyPlatformWindow.get())->SetForwardKeyMsgToParent(true);
         return 0;
-    case Op::FullScreen: return gGamePreferences.mSettings.mFullScreen ? 1 : 0;
     case Op::WindowSetStyle: gEELobbyPlatformWindow->SetStyle((long)a);
         return 0;
     case Op::WindowCreate: gEELobbyPlatformWindow->Create(WONRectangle(0, 0, 100, 100));
@@ -592,8 +590,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::GameOsWindow: return (intptr_t)gGameWindow->GetOSRepresentation();
     case Op::MouseExists: return gMouse != NULL;
     case Op::MousePosition: *reinterpret_cast<GE2DPoint*>(a) = gMouse->mPosition;
-        return 0;
-    case Op::MouseSetPointer: gMouse->mPointer = (long)a;
         return 0;
     case Op::SurfaceWidth: return (long)reinterpret_cast<GESurface*>(a)->GetWidth();
     case Op::SurfaceHeight: return (long)reinterpret_cast<GESurface*>(a)->GetHeight();
@@ -674,10 +670,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ServerStartThreads: static_cast<EEServer*>(gCommunications)->StartThreads();
         return 0;
     case Op::ServerPublished: return static_cast<EEServer*>(gCommunications)->GetGameWasPublished() ? 1 : 0;
-    case Op::HostMeReady: sEELobbyHostMe.mIsReady = true;
-        return 0;
-    case Op::HostMeHuman: sEELobbyHostMe.mType = 1;
-        return 0;
     case Op::HostRequest: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyHostMe.mName}), 0xff);
         return 0;
     case Op::ClientNew: gCommunications = new EEClient;
@@ -711,9 +703,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::ServerClearLoadResponses: static_cast<EEServer*>(gCommunications)->mNumLoadResponses = false;
         return 0;
-    case Op::StartPlayerCopy: sEELobbyStartPlayer = gWorld.GetLobbyOptions().mPlayers[a];
-        return 0;
-    case Op::StartPlayerType: return (intptr_t)sEELobbyStartPlayer.mType;
     case Op::ServerStopPing: static_cast<EEServer*>(gCommunications)->StopPing();
         return 0;
     case Op::ServerResetXfer: static_cast<EEServer*>(gCommunications)->ResetXfer();
