@@ -16,6 +16,7 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/Input System.h"
+#include "GEWindow.h"
 
 #include "ee/RTSMouse.h"
 #include "rust/render/ge.h"
@@ -100,4 +101,17 @@ long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return
 unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
 void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
 void ee_rtsmcpp_surf_set_transparency(GESurface* inSurface) { ee_dx7sf_set_transparency_color(inSurface->mDX7, reinterpret_cast<const float*>(&sTransparencyColor)); }
+}
+
+// The mouse pointer thread's C++ calls (ee_game rts mouse_pointer.rs PointerCpp; the thread was RTSMousePointer.cpp's
+// class, game headers round 8)
+extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
+extern "C" {
+const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
+void ee_rtsmpcpp_mouse_position(RTSMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
+bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return ee_dx7sc_flag(static_cast<const GEScreen*>(inSurface->GetParentScreen())->mDX7, 1); }
+void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
+void ee_rtsmpcpp_mouse_restore_at(RTSMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
+void ee_rtsmpcpp_mouse_save_at(RTSMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
+void ee_rtsmpcpp_mouse_draw_at(RTSMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->Draw(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
 }

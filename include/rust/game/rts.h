@@ -201,17 +201,9 @@ void ee_rts_mouse_begin_frame(void *mouse);
 /// `mouse` is the live object.
 void ee_rts_mouse_end_frame(void *mouse);
 
-/// `RTSMousePointer::RTSMousePointer`.
-///
-/// # Safety
-/// `pointer` is the C++ object under construction.
-void ee_rts_mouse_pointer_construct(void *pointer, void *mouse, long priority);
-
-/// `RTSMousePointer::~RTSMousePointer`.
-///
-/// # Safety
-/// `pointer` is the C++ object being destroyed.
-void ee_rts_mouse_pointer_destruct(void *pointer);
+/// `gMousePointer->mThread->Post(message, surface, NULL, true)` (the C++ callers that pass the primary surface).
+void ee_rts_mouse_pointer_post(uint32_t message,
+                               void *surface);
 
 /// `RTSMousePointer::Main` (the thread's function).
 ///

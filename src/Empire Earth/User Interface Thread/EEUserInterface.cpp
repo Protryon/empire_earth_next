@@ -114,7 +114,7 @@
 #include "ee/EEMiniMap.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EESaveLoad.h"
-#include "ee/RTSMousePointer.h"
+#include "rust/game/rts.h"
 #include "lle/UIFormManager.h"
 #include "ee/EEUISCIFormManager.h"
 #include "ee/EEWonNetAvailableGameFormManager.h"
@@ -2611,7 +2611,6 @@ extern "C" void ee_screenscpp_uim_delete_wstring(uintptr_t inText) { delete rein
 extern "C" bool ee_screenscpp_ui_has_keyboard() { return gISKeyboard != NULL; }
 extern "C" bool ee_screenscpp_ui_has_mouse() { return gISMouse != NULL; }
 extern "C" bool ee_screenscpp_ui_has_window_and_mouse() { return gGameWindow != NULL && gMouse != NULL; }
-extern "C" bool ee_screenscpp_ui_has_pointer() { return gMousePointer != NULL; }
 extern "C" bool ee_screenscpp_ui_has_window() { return gGameWindow != NULL; }
 extern "C" bool ee_screenscpp_ui_lobby_open() { return EEIsLobbyOpen(); }
 extern "C" void ee_screenscpp_ui_lobby_shutdown() { EELobbyShutdown(); }
@@ -2620,8 +2619,6 @@ extern "C" void ee_screenscpp_ui_set_master_volume(float inVolume) { gSoundManag
 extern "C" void ee_screenscpp_ui_mute(bool inMuted) { SPIMSetMuted(inMuted); }   // port: "Mute in Background"
 extern "C" void ee_screenscpp_ui_center_mouse()
 { gMouse->SetPosition(GE2DPoint((float)(ee_ge_win_size(gGameWindow->mRust, false) >> 1), (float)(ee_ge_win_size(gGameWindow->mRust, true) >> 1))); }
-extern "C" void ee_screenscpp_ui_pointer_post(int64_t inMessage) { gMousePointer->mThread->Post(inMessage, NULL, NULL, true); }
-extern "C" bool ee_screenscpp_ui_pointer_shown() { return gMousePointer->mIsShown; }
 extern "C" bool ee_screenscpp_ui_mute_in_background() { return gGamePreferences.mSettings.mMuteInBackground; }   // port
 extern "C" bool ee_screenscpp_ui_full_screen() { return gGamePreferences.mSettings.GetFullScreen(); }
 extern "C" void ee_screenscpp_ui_minimize() { PlatWindowMinimize(gGameWindow->GetOSRepresentation()); }   // CloseWindow
@@ -2636,13 +2633,10 @@ extern "C" void ee_screenscpp_ui_translated_key(uintptr_t inText) { gUIManager->
 extern "C" void ee_screenscpp_gfx_post_pause() { ee_rts_graphics_post_pause(static_cast<RTSGraphics*>(gGraphics)); }
 extern "C" bool ee_screenscpp_gfx_paused() { return gGraphics->mIsPaused; }
 extern "C" void ee_screenscpp_sleep(uint32_t inMilliseconds) { PlatSleep(inMilliseconds); }
-extern "C" bool ee_screenscpp_pointer_shown() { return gMousePointer->mIsShown; }
 extern "C" uint32_t ee_screenscpp_game_window_width() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, false); }
 extern "C" uint32_t ee_screenscpp_game_window_height() { return (uint32_t)ee_ge_win_size(gGameWindow->mRust, true); }
-extern "C" void ee_screenscpp_pointer_post(uint32_t inMessage)
-{ gMousePointer->mThread->Post(inMessage, NULL, NULL, true); }
 extern "C" void ee_screenscpp_pointer_post_surface(uint32_t inMessage)
-{ gMousePointer->mThread->Post(inMessage, gRasterizer->GetPrimarySurface(gScreenIndex), NULL, true); }
+{ ee_rts_mouse_pointer_post(inMessage, gRasterizer->GetPrimarySurface(gScreenIndex)); }
 extern "C" void ee_screenscpp_manager_relayout_all() { gUIManager->RelayoutAllForms(); }
 extern "C" void ee_screenscpp_world_write_lock() { gWorld.mLock->WriteLock(); }
 extern "C" void ee_screenscpp_world_write_unlock() { gWorld.mLock->WriteUnlock(); }

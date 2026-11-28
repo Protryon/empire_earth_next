@@ -203,7 +203,6 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPatter
 
 #include "lle/GERhombus.h"
 #include "ee/EEMouse.h"
-#include "ee/RTSMousePointer.h"
 #include "ee/EEDataPreLoading.h"
 #include "ee/EEPhysics.h"
 
@@ -691,16 +690,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MusicStop: gMusicManager->Stop();
         break;
-    case O::NewMousePointer: gMousePointer = new RTSMousePointer(gMouse, gGameWindow, 0);
-        break;
-    case O::MousePointerPost: gMousePointer->mThread->Post((unsigned long)a[0], NULL, NULL, true);
-        break;
-    case O::MousePointerShown: return gMousePointer->mIsShown;
-    case O::MousePointerShutdown: ee_gamecpp_startup_quit_thread(gMousePointer->mThread, gMousePointer->mThreadDone);
-        break;
-    case O::MousePointerDelete: delete std::exchange(gMousePointer, nullptr);
-        break;
-    case O::MousePointerPostSurface: gMousePointer->mThread->Post(0x405, gRasterizer->GetPrimarySurface(SCREEN_ID), NULL, true);
+    case O::MousePointerPostSurface: ee_rts_mouse_pointer_post(0x405, gRasterizer->GetPrimarySurface(SCREEN_ID));
         break;
     case O::NewGraphics: gGraphics = new EEGraphics(gRasterizer, SCREEN_ID, gMouse, gUIManager, 0);
         break;
