@@ -3,7 +3,7 @@
 // AddedToParent's default scroller, SetTransparent, SetFontSize, SetPageText, Reset, Go, ShowFiles, Refresh and the
 // page reads), ListAreaToolTip (tipobj.rs: Paint, DoTip, EndTip) and StringLocalize::GetStr (localize.rs, through the
 // lobby's LobbyFormatString, 2 and 3). The new side is the classes and their hosts' one-statement cases as they are
-// in the tree (won_leaf34_new.h, written by won_leaf34_gen.py), over the same stand-in world (won_leaf34_world.h)
+// in the tree (won_leaf34_new.h, written by the retired won_leaf34_gen.py and frozen since R6 WON GUI round 44), over the same stand-in world (won_leaf34_world.h)
 // that logs every call; the texts are real GUIStrings and the page files real files read through PlatFOpen.
 //
 // Go, ShowFiles, Refresh and the page reads are not reached by a LAN game (R6 WON round 33), nor is the tooltip
