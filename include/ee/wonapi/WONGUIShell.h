@@ -81,14 +81,12 @@ public:
         this->Make(this, k, 0, 0, 0);
     }
     virtual ~WONButton() { ee_won_wonbtn_free(this->mWb); }
-    virtual void SetTextHook(const GUIString& t) { this->WCall(EeWonWbCall::SetTextHook, (intptr_t)&t); }
-    virtual const GUIString& GetText() // empty while the button has no font
-    { const GUIString* s = (const GUIString*)this->WCall(EeWonWbCall::GetText); return s ? *s : gEmptyGUIString; }
     int GetRightTextPad() { return (int)this->WCall(EeWonWbCall::Get,(intptr_t)EeWonWbField::RightTextPad); }
     void SetHorzTextPad(int l,int r) { this->WSet(EeWonWbField::LeftTextPad,l); this->WSet(EeWonWbField::RightTextPad,r); }
     void SetFont(Font* f) { this->WCall(EeWonWbCall::SetFont,(intptr_t)f); }
     EeWonWonButton* mWb; // owned
-    // (its SizeChanged, GetDesiredSize and Paint are compkind.rs wonbtn_layer's, under the kind's: R6 WON GUI round 45)
+    // (its SizeChanged, GetDesiredSize, Paint, SetTextHook and GetText, empty while the button has no font, are
+    // compkind.rs wonbtn_layer's, under the kind's: R6 WON GUI round 45)
 private:
     intptr_t WCall(EeWonWbCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0,intptr_t e=0) { return ee_won_wonbtn_call(this->mWb,c,a,b,d,e); }
     void WSet(EeWonWbField f,int v) { this->WCall(EeWonWbCall::Set,(intptr_t)f,v); }

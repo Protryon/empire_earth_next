@@ -61,11 +61,11 @@ public:
     bool SetColor(int inColor);             // 0x2905e8 (0..15)
     int GetColor();                         // mColor (+0x44)
     void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
-    virtual bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
+    bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
     void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
 
     EeWonEeColor* mRust;
-    EE_WON_COMP_HOOKS(EELobbyColorButton, EE_WCH_Paint EE_WCH_HandleComponentEvent)
+    EE_WON_COMP_HOOKS(EELobbyColorButton, EE_WCH_Paint EE_WCH_HandleComponentEvent EE_WCH_HandleActivate)
 };
 
 class EELobbyColorChooser : public Component {

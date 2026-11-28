@@ -56,8 +56,10 @@ CHECKS = [
          rust=[(RS / "ee_won_gui" / "src" / "shell.rs", "host", True),
                # R6 WON GUI round 38: the message box's window calls on a game window (gamewin.rs)
                (RS / "ee_won_gui" / "src" / "gamewin.rs", "msgbox_op", True)],
-         allowed={v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
-                  for v in ("Comp", "Btn", "MsBtn", "Call")}),
+         allowed=dict({v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
+                       for v in ("Comp", "Btn", "MsBtn", "Call")},
+                      # R6 WON GUI round 45: the kind's base call is the layers below the shell's (Sh::base)
+                      Base="the layers below the shell's answer it in the game (shell.rs Sh::base); a driver's host otherwise")),
     # the images' calls out (R6 WONLobby round 24: imgobj.rs): every one the images' host answers
     dict(enum="EeWonImageHost", header="won_gui/imgobj.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[(RS / "ee_won_gui" / "src" / "imgobj.rs", "href", True),

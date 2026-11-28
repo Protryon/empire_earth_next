@@ -54,8 +54,6 @@ extern "C" intptr_t ee_won_guicpp_btn_call(void* inComp, EeWonGuiOp op, intptr_t
     switch (op) {
     // (Component's own virtuals, the references, the siblings, the flags, the repaints, the focus, the timer and
     // BtnOf are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-    case Op::BtnHandleActivate: return t->HandleActivate() ? 1 : 0;
-    case Op::BtnSetTextHook: t->SetTextHook(*(const GUIString*)a); return 0;
     case Op::BtnHasClickSound: return t->mClickSound.get() != NULL ? 1 : 0;
     case Op::BtnPlayClick: ee_won_sound_call((EeWonSound*)t->mClickSound.get(), EeWonSoundCall::Play, 0); return 0;
     default: return 0;
@@ -68,10 +66,6 @@ Button::Button() : mBtn(ee_won_btn_make(static_cast<Component*>(this),ee_won_gui
 // Destroys the button (the Rust button; the click sound is a member)
 Button::~Button() { ee_won_btn_free(this->mBtn); }
 
-// Lets an activation fire its event (always true here)
-bool Button::HandleActivate() { return true; }
-
-void Button::SetTextHook(const GUIString&) {}
 // Copies another button's flags and click sound
 void Button::CopyAttributes(Button* from)
 {

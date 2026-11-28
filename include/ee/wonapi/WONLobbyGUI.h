@@ -362,6 +362,9 @@ public: \
 #define EE_WCH_SetEnabled case EeWonCompCall::SetEnabled: t->SetEnabled(a != 0); return 0;
 #define EE_WCH_SetVisible case EeWonCompCall::SetVisible: t->SetVisible(a != 0); return 0;
 #define EE_WCH_ChildStateChanged case EeWonCompCall::ChildStateChanged: t->ChildStateChanged((Component*)a); return 0;
+#define EE_WCH_HandleActivate case EeWonCompCall::HandleActivate: return t->HandleActivate() ? 1 : 0;
+#define EE_WCH_SetTextHook case EeWonCompCall::SetTextHook: t->SetTextHook(*(const GUIString*)a); return 0;
+#define EE_WCH_GetText case EeWonCompCall::ButtonText: return (intptr_t)&t->GetText();
 #define EE_WCH_ChildInvalidated case EeWonCompCall::ChildInvalidated: return t->ChildInvalidated((Component*)a) ? 1 : 0;
 
 // SDK function template; the LayoutPoint* instance is at 0x3a1da0.
@@ -511,10 +514,12 @@ public:
     void Fn2F3440() { this->BCall(EeWonBtnCall::Click); } // 0x2f3440: the click activation (tests the enabled and checked states)
     Button();                               // 0x2f3070 (WONAPI)
     virtual ~Button();                      // 0x2f3100 (WONAPI)
-    virtual bool HandleActivate();          // +0xac (a click; EELobbyColorButton 0x290669)
-    virtual void SetTextHook(const GUIString&);
-    virtual void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); } // +0xb4 (0x2f3180)
-    virtual const GUIString& GetText() { return gEmptyGUIString; }   // +0xb8 0x2905a8
+    // Button's own virtuals are calls too (R6 WON GUI round 45): a click lets the activation fire (true in the base),
+    // the text's hook (empty), the text (empty)
+    bool HandleActivate() { return this->KCall(EeWonCompCall::HandleActivate)!=0; } // +0xac (EELobbyColorButton 0x290669)
+    void SetTextHook(const GUIString& t) { this->KCall(EeWonCompCall::SetTextHook,(intptr_t)&t); }
+    void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); } // +0xb4 (0x2f3180)
+    const GUIString& GetText() { const GUIString* s = (const GUIString*)this->KCall(EeWonCompCall::ButtonText); return s ? *s : gEmptyGUIString; }
     void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
     void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); } // 0x2f3370 (EELobbyColorButton: 0x40, true)
 
@@ -567,8 +572,8 @@ class MSButtonBase : public Button {
 public:
     MSButtonBase(); // 0x2fe6e0: allocates the WrappedText (0x30 bytes)
     virtual ~MSButtonBase(); // 0x2fe910, out of line
-    virtual void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
-    virtual const GUIString& GetText() { return this->mText->GetText(); } //2fe850
+    void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
+    const GUIString& GetText() { return this->mText->GetText(); } //2fe850
     void AdjustHeightToFitText() { this->MCall(EeWonMsBtnCall::AdjustHeightToFitText); } //2fe980
     void DrawButtonText(Graphics& g,int x,int y) { this->MCall(EeWonMsBtnCall::DrawButtonText,(intptr_t)&g,x,y); } //2fea40
     void SetFont(Font* f) { this->mText->SetFont(f); }
@@ -587,6 +592,7 @@ public:
 protected:
     intptr_t MCall(EeWonMsBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_msbtn_call(this->mMsb,c,a,b,d); }
     void MSet(EeWonMsBtnField f,int v) { this->MCall(EeWonMsBtnCall::Set,(intptr_t)f,v); }
+    EE_WON_COMP_HOOKS(MSButtonBase, EE_WCH_SetTextHook EE_WCH_GetText)
 };
 // (MSGraphicsUtil, the SDK's static drawing class: its check box and radio circle are mspaint.rs plans the MS button
 // base's host asks for, MSButtonBase.cpp; the frames, arrows, tabs and close X the MS kinds draw too.)

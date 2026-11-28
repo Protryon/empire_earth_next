@@ -8,11 +8,11 @@ class ImageTextButton : public ImageButton {
 public:
     ImageTextButton(const GUIString& = "");
     void Paint(Graphics&);
-    virtual bool HandleActivate();
+    bool HandleActivate();
     SmartPtr<Font> mFont; // 0x5c
     GUIString mText; // 0x60
     GUIString mBrowse; // 0x64
-    EE_WON_COMP_HOOKS(ImageTextButton, EE_WCH_Paint)
+    EE_WON_COMP_HOOKS(ImageTextButton, EE_WCH_Paint EE_WCH_HandleActivate)
 };
 class CrossPromotionButton : public ImageTextButton {
 public:
