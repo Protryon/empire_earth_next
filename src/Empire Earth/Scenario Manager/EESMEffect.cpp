@@ -292,7 +292,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GROUP_CLEAR_GOAL: ee_units_group_do(inRun->mGroup, 16, NULL);
         return 0;
     case EE_SCENARIO_WX_GOAL_GATHER: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(SMEUnit(a[0]), NULL, true));
-    case EE_SCENARIO_WX_GOAL_ATTACK: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewAttackUnit(inRun->mGroup->GetFirstUnit(), SMEUnit(a[0]), true, false));
+    case EE_SCENARIO_WX_GOAL_ATTACK: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewAttackUnit(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0)), SMEUnit(a[0]), true, false));
     case EE_SCENARIO_WX_GOAL_DROPOFF: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(NULL, SMEUnit(a[0])->GetComplexUnit(), true));
     case EE_SCENARIO_WX_GOAL_TILE:
         return SMEPtr(inRun->mGroupGoal = EEUGRust::NewLocation(GE2DPoint((float)(long)a[0], (float)(long)a[1]), true, true, false, 0.0f, false, 0));
@@ -333,8 +333,8 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_SET_RUN_GOAL_CLONE: SMEComplex(a[0])->SetGoal(inRun->mGoal->Clone(), 0, 0);
         return 0;
-    case EE_SCENARIO_WX_GROUP_UNIT_IS_NOT: return inRun->mGroup->GetUnit((unsigned long)a[0]) != SMEUnit(a[1]);
-    case EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT: inRun->mLoad.push_back(inRun->mGroup->GetUnit((unsigned long)a[0]));
+    case EE_SCENARIO_WX_GROUP_UNIT_IS_NOT: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])) != SMEUnit(a[1]);
+    case EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT: inRun->mLoad.push_back(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])));
         return 0;
     case EE_SCENARIO_WX_FILTER_LOADABLE:
         EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(SMEUnit(a[0])->GetUnitClass())->FilterLoadable(&inRun->mLoad, SMEUnit(a[0])->GetComplexUnit(), &inRun->mRejected);
@@ -345,15 +345,15 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_ORDER_REPAIR: ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, SMEComplex(a[0]), (int64_t)(uintptr_t)(SMEUnit(a[1])), 0, 0);
         return 0;
-    case EE_SCENARIO_WX_ACKNOWLEDGE: ee_gamecpp_play_for_local(SMEPlayer(a[0]), inRun->mGroup->GetFirstUnit()->GetStats()->GetAcknowledgeSound(-1)); return 0;
-    case EE_SCENARIO_WX_FIRST_TILE_X: return inRun->mGroup->GetFirstUnit()->GetTileX();
-    case EE_SCENARIO_WX_FIRST_TILE_Y: return inRun->mGroup->GetFirstUnit()->GetTileY();
+    case EE_SCENARIO_WX_ACKNOWLEDGE: ee_gamecpp_play_for_local(SMEPlayer(a[0]), static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetStats()->GetAcknowledgeSound(-1)); return 0;
+    case EE_SCENARIO_WX_FIRST_TILE_X: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX();
+    case EE_SCENARIO_WX_FIRST_TILE_Y: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY();
     case EE_SCENARIO_WX_PATROL_ADD_FIRST:
-        ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), (float)inRun->mGroup->GetFirstUnit()->GetTileX(), (float)inRun->mGroup->GetFirstUnit()->GetTileY(), (uint32_t)a[0]);
+        ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY(), (uint32_t)a[0]);
         return 0;
     case EE_SCENARIO_WX_PATROL_ADD: ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), EESMFloat(a[1]), EESMFloat(a[2]), (uint32_t)a[0]);
         return 0;
-    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(inRun->mGroup->GetFirstUnit()->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inRun->mGroupGoal->GetPatrolGroup());
+    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inRun->mGroupGoal->GetPatrolGroup());
         return 0;
     case EE_SCENARIO_WX_QUEUE_LOCATION:
         SMEComplex(a[0])->QueueGoal(EEUGRust::NewLocation(GE2DPoint(EESMFloat(a[1]), EESMFloat(a[2])), true, a[3] != 0, false, 0.0f, false, 0), (unsigned long)a[4]);
@@ -491,7 +491,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         ee_units_atc_add_airport(SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mAirTraffic[SMEUnit(a[0])->GetUnitClass()->mAirTrafficType - 1], SMEUnit(a[0])->GetComplexUnit());
         return 0;
     case EE_SCENARIO_WX_SELECTED_LOCALLY:
-        return SMEUnit(a[0])->GetComplexUnit()->GetPlayer() == gWorld.GetCurrentPlayer() && SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mActiveGroup->Contains(SMEUnit(a[0])->GetComplexUnit());
+        return SMEUnit(a[0])->GetComplexUnit()->GetPlayer() == gWorld.GetCurrentPlayer() && ee_units_group_contains(SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mActiveGroup, SMEUnit(a[0])->GetComplexUnit());
     case EE_SCENARIO_WX_POST_424: ee_screens_ui_post_icon_bar_once(gUserInterface);
         return 0;
     case EE_SCENARIO_WX_TAKE_OFF_MAP: ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, SMEUnit(a[0])->GetComplexUnit(), 0, 0, 0);
@@ -620,9 +620,9 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_RUN_SET_UNITS: inRun->mObject->SetUnits(inRun->mCreatedUnits); return 0;
     // (the AI military effects' calls went with the C++ attack groups in main's stage 5: ee_scenario effect_ai.rs)
     case EE_SCENARIO_WORLD_GROUP_ADD: ee_units_group_do(inRun->mGroup, true ? 13 : 14, SMEUnit(a[0])->mComplexUnit); return 0;
-    case EE_SCENARIO_WORLD_GROUP_COUNT: return (int64_t)inRun->mGroup->GetNumUnits();
-    case EE_SCENARIO_WORLD_GROUP_UNIT: return SMEID(inRun->mGroup->GetUnit((unsigned long)a[0]));
-    case EE_SCENARIO_WORLD_GROUP_FIRST: return SMEID(inRun->mGroup->GetFirstUnit());
+    case EE_SCENARIO_WORLD_GROUP_COUNT: return (int64_t)ee_units_group_len(inRun->mGroup);
+    case EE_SCENARIO_WORLD_GROUP_UNIT: return SMEID(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])));
+    case EE_SCENARIO_WORLD_GROUP_FIRST: return SMEID(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0)));
     case EE_SCENARIO_WORLD_GROUP_KEEP_MOBILE: ee_units_ag_keep_mobile((uint64_t)(uintptr_t)inRun->mGroup); return 0;
     case EE_SCENARIO_WORLD_CAN_HEAL: return EECanHeal(SMEComplex(a[0]), SMEComplex(a[1]));
     case EE_SCENARIO_WORLD_LOAD_CLEAR: inRun->mLoad.clear(); return 0;

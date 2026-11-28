@@ -229,8 +229,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the statistics sweep (stats_capture.rs)
     case O::EwRecordStatistics: gWorld.RecordStatistics();
         break;
-    case O::EwStatsSeries: return P64(((EEPlayerStatistics*)p)->mStats);
-    case O::EwStatsEndTime: return ((EEPlayerStatistics*)p)->mEndTime;
     case O::EwNumPlayers: return gWorld.mNumPlayers;
     case O::EwPlayerAt: return P64(gWorld.mPlayers[a[0]]);
     case O::EwPlayerStatistics: return P64(&B_PL->mSavedGroups);
@@ -282,7 +280,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcWorldUnit: return P64(static_cast<EeUnitsRtsUnitFields*>(gWorld.GetUnit((unsigned long)a[0])));
     case O::DcStats: return P64(static_cast<EeUnitsUnitClassUpgradeFields*>(B_UN->mStats));
     case O::DcIsViewed: return B_PL->mViewedUnit == (EEUnit*)a[0];
-    case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
+    case O::DcActiveContains: return ee_units_group_contains(B_PL->mActiveGroup, (EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
         break;
     case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);

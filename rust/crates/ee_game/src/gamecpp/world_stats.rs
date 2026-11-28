@@ -9,7 +9,8 @@ use ee_sim::app::statistics_ffi::{
 };
 
 use ee_sim::units::player_stats::{
-    EeUnitsPlayerStats, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
+    EeUnitsPlayerStatistics, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING,
+    EE_UNITS_STATS_SHUTDOWN,
 };
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -67,10 +68,11 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
         (
             *crate::gamecpp::records::pl_saved(pl),
             super::pcolor(pl),
-            (*rec::<EeUnitsPlayerStats>(O::EwStatsSeries, statistics)).clone(),
+            (*(*(statistics as *const EeUnitsPlayerStatistics)).mStats).clone(),
         )
     };
-    let statistics_end_time = h(O::EwStatsEndTime, statistics, &[]) as c_ulong;
+    // SAFETY: the player's live statistics (its record at its address)
+    let statistics_end_time = unsafe { (*(statistics as *const EeUnitsPlayerStatistics)).mEndTime };
     let id = h(O::RoPlayerId, pl, &[]) as c_ulong;
     let options = hp(O::WOptions, w, &[]);
     let mut name = get_text(hp(O::PlName, pl, &[]), true);

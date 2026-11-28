@@ -23,6 +23,7 @@
 #include "ee/EEROWater.h"
 #include "ee/EEUnitPicker.h"
 #include "rust/render/gfx.h"
+#include "rust/sim/units.h"
 
 // The picker's decisions are ee_gfx pick.rs (RUST_PLAN R4.4): the ray, the tolerances, the pick scales and the large
 // test, the hits' ranking, GetUnitPickPriority, AddUnit's admission, the frustum's sphere and vertex tests (its named
@@ -140,7 +141,7 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PkUnitTileX: return PK_UN->GetTileX();
     case O::PkUnitIdField: return PK_UN->mUnitID;
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
-    case O::PkGroupNonEmpty: return gWorld.GetCurrentPlayer()->mSelectedGroup->GetNumUnits() != 0;
+    case O::PkGroupNonEmpty: return ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup) != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
         break;
     case O::PkFogAttributes: gRasterizer->GetFogAttributes(*(GERFogAttributes*)a[0], gScreenIndex);

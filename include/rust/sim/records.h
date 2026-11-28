@@ -19,6 +19,9 @@
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 
+/// The list's alert sounds (under attack, garrison, flare, two more).
+constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
+
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
 
@@ -2152,6 +2155,15 @@ struct EeUnitsPlayerRefs {
   const EeUnitsPlayerStats *stats;
 };
 
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+struct EeUnitsPlayerEventList {
+  EeUnitsPlayerEvents *mList;
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mPlayed;
+  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
+};
+
 /// One event (`EEPPlayerEvent`'s members).
 struct EeUnitsPlayerEvent {
   /// `mSource` (the tile the event is about: the camera jumps there)
@@ -2448,6 +2460,14 @@ struct EeCpObjects {
   struct EECPNextState *mNextState;
   /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
   void *mUnitsState;
+};
+
+/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
+/// name (a `UWideString`) stays a C++ member after the record.
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

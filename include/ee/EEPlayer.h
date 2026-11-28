@@ -66,22 +66,19 @@ class UIHotKey;
 // A player's event list (RTTI EEPPlayerEventList, vtable 0x442b54): the alerts at a map location (1 under attack, 2 a
 // garrison's message, 3 a flare).
 // port (the player lane, round 1): the events (EEPPlayerEvent's members) and every decision on them are a Rust object
-// (mList: ee_units player_events.rs); the C++ keeps the alert sounds and answers the world's parts (Host)
-class EEPPlayerEventList {
+// (mList: ee_units player_events.rs); the C++ answers the world's parts (Host). Round 7: the members (the events, the
+// alert playing and the one just played, the five alert sounds) are the Rust record EeUnitsPlayerEventList; no vtable
+// (the list is a member of EEPlayer, never deleted through a base)
+class EEPPlayerEventList : public EeUnitsPlayerEventList {
 public:
     // the alert sounds got and loaded (player_events_split.rs); unloaded, the one playing released
     EEPPlayerEventList();
-    virtual ~EEPPlayerEventList();
+    ~EEPPlayerEventList();
     // an event at inTile (EEMSendFlare: (tile, 3, the sender, -1, true)); AddPlayerEvent's with inFrom, the location
     // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
     void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
     void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    static int32_t Host(void* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
-
-    EeUnitsPlayerEvents* mList;             // the events (Rust)
-    SESMInstanceNode* mSound;               // the alert playing (referenced)
-    SESMInstanceNode* mPlayed;              // the alert just played (EE_UNITS_EVENTS_X_PLAY: player_events_split.rs)
-    EESoundObject* mSounds[5];              // under attack, garrison, flare, 0x7d0 twice (loaded with the list)
+    static int32_t Host(EeUnitsPlayerEventList* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
 };
 
 // The unit groups (port, the groups lane round 1): Rust objects (ee_units group_obj.rs; were EEGroup.cpp,
@@ -90,21 +87,14 @@ public:
 // EeUnitsGroup holds what the C++ reads in place (mPlayer, mFormation, mKindFlags, a selection's mSavedGroup,
 // mChangeTime, mNeedsSort, a hot-key group's mIndex, an active group's mGoal and mFields); the classes add no data
 // and each member is one call (the original's virtuals dispatch on the kind in Rust). Made by New (one reference),
-// freed by the last Dereference. The C++ the bodies call is ee_units_group_host (EEGroup.cpp).
+// freed by the last Dereference. The C++ the bodies call is ee_units_group_host (EEGroup.cpp). Player/tech round 7:
+// the one-call members (Add, Contains, GetUnit, GetNumUnits, Load, Clear, RemoveUnit, Save, GetFirstUnit, the
+// selection's AddUnit) are gone: their callers call ee_units_group_* (rust/sim/units.h) directly.
 class EEGroup : public EeUnitsGroup {
 public:
     EEGroup() = delete;
     EEGroup(const EEGroup&) = delete;
     ~EEGroup() = delete;
-    void Add(EEComplexUnit* inUnit);
-    bool Contains(EEComplexUnit* inUnit);
-    EEComplexUnit* GetUnit(long inIndex);
-    unsigned long GetNumUnits();
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    void Clear();
-    void RemoveUnit(EEComplexUnit* inUnit);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    EEComplexUnit* GetFirstUnit() { return this->GetUnit(0); }   // NULL when empty
     EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
     EECPASGFlags GetFlags();                // the terrain flags every unit shares (EEGroup.cpp)
@@ -114,7 +104,6 @@ public:
 // The player's current selection (RTTI EESelectedGroup > EEGroup): EEPlayer's Reset makes two
 class EESelectedGroup : public EEGroup {
 public:
-    void AddUnit(EEComplexUnit* inUnit, bool inNeedsSort);
     EEGroup* GetSavedGroup() const { return static_cast<EEGroup*>(this->mSavedGroup); }
 };
 
@@ -223,16 +212,17 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 
 // What the player holds at +0x4a8: RTTI EEPlayerStatistics (vtable 0x442080). Was EEPlayerSavedGroups.
 // port (the player lane, round 1): the 31 series are a Rust object (mStats: ee_units player_stats.rs) with every
-// body (Set's point, Reset/Lower, the readers, the copy, CompactEpochHistory, Load/Save); the name and the end time
-// stay C++ members
-class EEPlayerStatistics {
+// body (Set's point, Reset/Lower, the readers, the copy, CompactEpochHistory, Load/Save). Round 7: the series and the
+// end time are the Rust record EeUnitsPlayerStatistics (no vtable: Rust reads a statistics object's address as its
+// record); the name (a UWideString) stays a C++ member
+class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
     EEPlayerStatistics();
     EEPlayerStatistics(const EEPlayerStatistics& inOther);
-    virtual ~EEPlayerStatistics();
+    ~EEPlayerStatistics();
     // the name, then Rust's (the end time, each series' maximum and points)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // the series raised (the hot-key group events: (0x14, true)) or lowered by an amount, or set to a value
     void Reset(long inSeries, long inAmount) { this->Record(1, inSeries, inAmount); }
     void Lower(long inSeries, long inAmount) { this->Record(2, inSeries, inAmount); }
@@ -243,8 +233,6 @@ public:
     void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
 
     UWideString mName;                      // (saved)
-    EeUnitsPlayerStats* mStats;             // the 31 series (Rust)
-    unsigned long mEndTime;                 // (saved)
 };
 
 // port (R5b.4): the saved numbers (mScenarioVariables, mEnemies, mTributes, mResourceCaps, mPopLimit, ... the 24

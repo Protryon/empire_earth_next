@@ -31,6 +31,7 @@
 #include "ee/EEROTerrain.h"
 #include "ee/EEROUserInterface.h"
 #include <utility>
+#include "rust/sim/units.h"
 
 extern bool& gInterpolateFrames;             // 0x5308cf (the frames are interpolated; provisional name)
 extern long& gModelDetail;                   // 0x530898 (0: full opacity, 1: half, else opaque; provisional name)
@@ -151,7 +152,7 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GuCopyData: ((EEROUserInterface*)p)->mUIManager->CopyData();
         break;
     case O::GuSelectedGroup: return RU_P64(((EEPlayer*)p)->mSelectedGroup);
-    case O::GuGroupFirstUnit: return RU_P64(((EESelectedGroup*)p)->GetFirstUnit());
+    case O::GuGroupFirstUnit: return RU_P64(static_cast<EEComplexUnit*>(ee_units_group_unit(((EESelectedGroup*)p), 0)));
     case O::GuCurrentViewedUnit: return RU_P64(gWorld.GetCurrentPlayer()->mSelectedViewedUnit);
     case O::GuMainUiState: return gUIManager->GetMainGameForm()->mUIState;
     case O::GuTargetWidth: return gRasterizer->GetRenderTarget(gScreenIndex)->GetWidth();

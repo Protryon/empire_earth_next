@@ -634,7 +634,14 @@ pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: 
     if !options(w).mIsScenarioGame || won == true {
         prts(pl).mSeesAll = true;
     }
-    h(O::PlSetEndTimeNow, pl, &[]);
+    // the statistics' end time (`mSavedGroups.mEndTime = gPhysics->mGameTime`: its record at its address)
+    let statistics = hp(O::EwPlayerStatistics, pl, &[]) as *mut ee_sim::units::player_stats::EeUnitsPlayerStatistics;
+    // SAFETY: a read of the world's physics, and the player's live statistics
+    unsafe {
+        let t = ee_sim::world::WorldRead::begin();
+        let now = ee_sim::world::WorldView::global(&t).map_or(0, |w| w.game_time());
+        (*statistics).mEndTime = now as c_long as c_ulong;
+    }
     h(O::ScenarioEndCinematic, 0, &[]);
     if pl == player(w, current(w) as c_ulong) {
         super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
