@@ -42559,3 +42559,46 @@ line views (docs/progress/ui-cluster.md "Round 15", pass 2's "What is left"); in
 virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind deleted C++ (ee_uconfig_*, the GEPoint
 paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
 shims are chains over the game's forms and controls.
+
+## The merge of main 7cc02da3a into rust (classic_lua cl-epoch rounds 1-2, AI_RESEARCH 8.98-8.99), before rust becomes main (branch rust-mainmerge5, 2026-11-27)
+
+- **What came.** Nine commits of main: classic_lua's epoch pace (the next advance due 5 min after an epoch while the
+  army is at its target, civ.lua), the building counts on wood or stone and only when the stock pays (main.lua,
+  civ.lua), one more granary a minute for the spare gatherers (econ.lua), AI_RESEARCH 8.98-8.99. No code, no db, no
+  workflow: the merge had no conflict (AI_RESEARCH.md auto-merged), then origin/rust's batch 32 (9d7c720d7) was
+  merged on top, again without a conflict.
+- **The control proves the scripts alone.** The merged EE-SIM run with origin/rust's data/ai checked out
+  (`git checkout origin/rust -- data/ai`, restored after) plays the oracle identical to `ref` on seeds 2-7, on both
+  the batch 31 and the batch 32 merge. With main's scripts the trace's first line differs only by the AI folder hash
+  (EE-AI engine ... folder hash 7ac9f83e -> 917340fe); the first decision difference of every seed is classic_lua's
+  building manager queueing a guard tower on stone (seeds 2 and 4 at 32 s, the others at 64 s), every sim hash line
+  equal before it; the first divergent communications tick (`ticks`, control against merged) is CT 46-376.
+- **The new oracle reference** is `build/rust_oracle/mm5-ref` in the merge worktree (seeds 2-7 with the checksum
+  lines): copy it to the main checkout's `ref` when the merge lands.
+- **Goldens re-recorded** (their own commit): each profile twice, the gated digests equal; every profile changed
+  but placement (boom and Age of AI only). Scenario changed only CAMU of seeds 2-3. Compare runs by (seed, tag)
+  within the golden's scope: a broken run (oracle seed 5's second, one tag recorded) or an ungated tag (CAMU of
+  oracle seeds 6-7) shows up in a plain diff.
+- **CAMU is not always repeatable.** The app profile's CAMU differed on every seed in one of three runs (the other
+  two equal, every other tag equal in all three); the oracle's CAMU of seeds 6-7 (ungated) differed in one of three
+  runs too, seeds 2-3 never. Not traced: a timing input to the camera's state is the likely cause.
+- **A crash the original has: a gate upgraded with a piece missing.** Transport seed 7 (Small Islands, 90 min)
+  faults at about 4,450 game s in both runs (the same capture bytes): an epoch's unit replacement calls
+  `EEReplaceUnit` on a gate, whose `GateReplaced` (ucb_gate.rs `gate_replaced`, the original EEUCGate::GateReplaced
+  at 0x6104ef: the same loop) replaces the four other pieces from `GetPart(complex, i)` with no null test; a piece
+  is gone, so `make_unit_copy` reads the tile of a null unit (fault in `ee_units_ub_host`). The transport golden
+  gates seeds 2-3 only, so it is not in a golden. A fix (skip or rebuild the missing piece) changes the game: its
+  own round.
+- **Batch 32 notes one more Doppler call.** Units seed 6's UUTL (ungated) has the same record count on both
+  merges but 4 ticks (14575-14848) with one call more on batch 32; the per-kind counts (`EE-UU-COUNT` in the game
+  log) differ only in kind 83 (`EEGetDopplerPitch`); the game itself is equal (every other tag). The same pattern
+  as the units lane's "a shared noted utility is not a twin of an unnoted body": for the game core lane.
+- **saveload_expect re-read** (its own commit): `--settings all --seeds 2-3 --at 1000,1900` twice, the same 40
+  outcomes, 35 continuing identically. oracle 2 1900 END -> 74 and plains-medium-3ai 3 1900 END -> 46, both with the
+  AI hash equal at the parting tick (engine state a save misses, the next save gap to chase); calamity 2 reaches
+  1900 s now (END), calamity 3 ends before it (-).
+- **Media releases.** The latest media release (open-media-ddb67f1) predates rust's converters: it ships the 8 music
+  banks as `.dls` (the tree has `.sf2` since tools/dls2sf2.py), `Data/Models/amb_rock.cem` (a binary form
+  check_tree refuses) and the lobby's loginhelp.html in Windows-1252 (D6 converts the pages to UTF-8); every other
+  file is equal in name and size to a tree built by rust's open_data.py. Republish the media part when rust
+  becomes main; the 4x part (cb74e27) is current (tools/upscale changed only in two docstrings).
