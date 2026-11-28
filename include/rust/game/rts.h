@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/game/records.h"
 #include "rust/sim/records.h"
 
 /// `EELobbyLockFrame`'s outputs.
@@ -204,19 +205,19 @@ void ee_rts_mouse_end_frame(void *mouse);
 /// `RTSMousePointer::RTSMousePointer`.
 ///
 /// # Safety
-/// `pointer` is the C++ object under construction.
-void ee_rts_mouse_pointer_construct(void *pointer, void *mouse, long priority);
+/// `pointer` is the C++ object's record under construction.
+void ee_rts_mouse_pointer_construct(EeRtsMousePointerFields *pointer, void *mouse, long priority);
 
 /// `RTSMousePointer::~RTSMousePointer`.
 ///
 /// # Safety
-/// `pointer` is the C++ object being destroyed.
-void ee_rts_mouse_pointer_destruct(void *pointer);
+/// `pointer` is the C++ object's record being destroyed.
+void ee_rts_mouse_pointer_destruct(EeRtsMousePointerFields *pointer);
 
 /// `RTSMousePointer::Main` (the thread's function).
 ///
 /// # Safety
-/// `pointer` is the live object.
+/// `pointer` is the live object's record (the thread's parameter).
 unsigned long ee_rts_mouse_pointer_main(void *pointer);
 
 /// `RTSPhysics::RTSPhysics`.

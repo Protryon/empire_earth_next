@@ -15,6 +15,7 @@
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
 static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == alignof(EeGe3DPlane), "GE3DPlane is its Rust mirror EeGe3DPlane");
@@ -26,6 +27,21 @@ struct EeScreensSeaPaint;
 
 /// An `EESEARust`'s action (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSewAction;
+
+/// `RTSMousePointer`'s members (`ee/RTSMousePointer.h`), in the class's order: a base of the class.
+struct EeRtsMousePointerFields {
+  /// the surface the pointer is drawn on (message 0x405)
+  class GESurface *mSurface;
+  class TSThread *mThread;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mThreadDone;
+  class RTSMouse *mMouse;
+  class GEWindow *mWindow;
+  /// drawing enabled (volatile: read by the other threads)
+  bool mIsShown;
+  /// message 0x401: the thread ends
+  bool mQuit;
+};
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
 struct EeAppAmbientFields {

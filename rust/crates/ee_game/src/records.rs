@@ -10,6 +10,7 @@ pub use crate::app::settings::EeAppSettingsFields;
 pub use crate::civilization::EeGameCivFields;
 pub use crate::rts::graphics::EeRtsGraphicsFields;
 pub use crate::rts::mouse::EeRtsMouseFields;
+pub use crate::rts::mouse_pointer::EeRtsMousePointerFields;
 pub use crate::rts::physics::EeRtsPhysicsFields;
 pub use crate::rts::units::EeRtsUnitBucket;
 pub use crate::screens::command_units::EeScreensCommandUnitsFields;
