@@ -20,6 +20,7 @@
 #include "ee/EESoundObject.h"
 #include "ee/EEAmbientSound.h"
 #include "ee/EEAmbientSoundManager.h"
+#include "rust/game/gamecpp.h"
 
 // 0x524a88..0x524b34: the original's two EE-level trigonometry caller logs ("UMCos EE-Level", "UMSin EE-Level",
 // ESCallerLog, never called), deleted with the class (LLE lane round 1)
@@ -76,3 +77,6 @@ void EEAmbientSoundManager::Restart()
     this->mIsPaused = false;
     this->mFrameCount = this->mNextUpdateFrame;
 }
+
+// out of line from ee/EEAmbientSoundManager.h (its Rust function headers stay out of it)
+long EEAmbientSoundManager::Load(FSFile& inFile) { return ee_gamecpp_ambient_load(this, &inFile); }

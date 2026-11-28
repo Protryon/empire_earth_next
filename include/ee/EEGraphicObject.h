@@ -24,7 +24,7 @@ class EEWheel;
 class EESoundObject;
 class UString;
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "rust/game/preload_media.h"
 
 // Actual0x50 turret part from ctorD9AB4, allocationD76A1 and two class readers.
@@ -45,7 +45,7 @@ struct EETurretPart {
 class EEOrbital {
 public:
     // inline (EEGraphicObject::CollectParts 0xd76a1 news one: +0x08, the vptr, +0x0c, +0x04) (provisional name)
-    EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
+    EEOrbital(GEModel* inModel);
     // user-declared (EEE3DDisease::Load: the vptr store comes before the field copies, i.e. body assignments)
     EEOrbital(const EEOrbital& inOrbital)
         { this->mModel = inOrbital.mModel; this->mSpeed = inOrbital.mSpeed; this->mAngle = inOrbital.mAngle; }

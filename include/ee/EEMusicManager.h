@@ -8,7 +8,7 @@
 #ifndef EE_EEMUSICMANAGER_H
 #define EE_EEMUSICMANAGER_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 class EEMusicObject;
 class SEConductor;
 class TSEvent;
@@ -16,9 +16,9 @@ class TSThread;
 
 class EEMusicManager {
 public:
-    EEMusicManager(SEConductor* inConductor, long inThreadPriority) : mConductor(inConductor) { ee_gamecpp_music_init(this, inThreadPriority); }
+    EEMusicManager(SEConductor* inConductor, long inThreadPriority);
     // +0x00 0x131db4 (??_G 0x131d98)
-    virtual ~EEMusicManager() { ee_gamecpp_music_destroy(this); }
+    virtual ~EEMusicManager();
 
     // (MusicManagerMain 0x131e0a, the thread function: ee_game gamecpp music_io.rs)
     // 0x131f67: mPause->Set()

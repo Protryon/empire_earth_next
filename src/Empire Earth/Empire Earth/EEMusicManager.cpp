@@ -19,6 +19,7 @@
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
 #include "rust/game/preload_media.h"
+#include "rust/game/gamecpp.h"
 
 // The C++ side of the Rust music manager: the members, the conductor, the songs, the world and the preferences
 static EEMusicManager* Of(void* inContext) { return static_cast<EEMusicManager*>(inContext); }
@@ -73,3 +74,7 @@ void EEMusicManager::SetIntensity(unsigned long inIntensity)
     ee_music_request_intensity(this, (uint32_t)inIntensity);
     this->mSetIntensity->Set();
 }
+
+// out of line from ee/EEMusicManager.h (its Rust function headers stay out of it)
+EEMusicManager::EEMusicManager(SEConductor* inConductor, long inThreadPriority) : mConductor(inConductor) { ee_gamecpp_music_init(this, inThreadPriority); }
+EEMusicManager::~EEMusicManager() { ee_gamecpp_music_destroy(this); }

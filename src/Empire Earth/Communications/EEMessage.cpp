@@ -624,3 +624,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     }
     return 0;
 }
+
+// out of line from ee/EEMessage.h (its Rust function headers stay out of it)
+NEMessage* EEMessage::BuildEEMessage(unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); }
+unsigned long EEMessage::ExportSize() { return ee_gamecpp_msg_export_size(static_cast<NEMessage*>(this)); }

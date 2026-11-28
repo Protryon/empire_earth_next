@@ -14,7 +14,7 @@
 #include <vector>
 #include "TSLockable.h"
 #include "ee/EEGameOptions.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 
 class UWideString;
 class EEMap;

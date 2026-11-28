@@ -624,3 +624,14 @@ double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEPWorldHelper.h (its Rust function headers stay out of it)
+long EEPWorldHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pwh_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPWorldHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pwh_save(this, inMajorVersion, inMinorVersion, &outFile); }
+
+// out of line from ee/EEPPlayerHelper.h (its Rust function headers stay out of it)
+EEPPlayerHelper::EEPPlayerHelper() : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
+EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
+void EEPPlayerHelper::GetChecksum(ESChecksum& ioChecksum) const { ee_gamecpp_pph_checksum(this, &ioChecksum); }
+long EEPPlayerHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pph_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pph_save(this, inMajorVersion, inMinorVersion, &outFile); }

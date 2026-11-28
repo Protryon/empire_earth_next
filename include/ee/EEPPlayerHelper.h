@@ -7,7 +7,7 @@
 #ifndef EE_EEPPLAYERHELPER_H
 #define EE_EEPPLAYERHELPER_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "lle/FSPersistent.h"
 #include "rust/sim/game_ids.h"
 class EEPlayer;
@@ -16,15 +16,15 @@ class EEGameState;
 
 class EEPPlayerHelper : public FSPersistent {
 public:
-    EEPPlayerHelper() : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
-    EEPPlayerHelper(EEWorld& inWorld) : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
+    EEPPlayerHelper();
+    EEPPlayerHelper(EEWorld& inWorld);
     // implicit virtual dtor: ??_G +0x10 0x14b380
     // +0x00 0x14b446
-    virtual void GetChecksum(ESChecksum& ioChecksum) const { ee_gamecpp_pph_checksum(this, &ioChecksum); }
+    virtual void GetChecksum(ESChecksum& ioChecksum) const;
     // +0x04 0x14b4e1
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pph_load(this, inMajorVersion, inMinorVersion, &inFile); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // +0x0c 0x14b6d0
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pph_save(this, inMajorVersion, inMinorVersion, &outFile); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // +0x14 0x14b42f
     virtual FSPersistent* CreateDefault() const { return new EEPPlayerHelper; }
 

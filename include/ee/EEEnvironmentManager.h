@@ -6,7 +6,7 @@
 #ifndef EE_EEENVIRONMENTMANAGER_H
 #define EE_EEENVIRONMENTMANAGER_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "lle/FSPersistent.h"
 #include "lle/GEColor.h"
 class EEEMStorm;
@@ -19,16 +19,16 @@ public:
     void FnE123D() {  }
     // Reads the storms, state, wind and timing from a saved game; returns the first read error
     // +0x04 0x12ef75
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_env_load(this, &inFile); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // Reconnects the loaded storms after a load, deleting the ones that fail to restore; returns 0
     // +0x08 0x12f083
-    virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond) { return ee_gamecpp_env_repair(this); }
+    virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond);
     // Writes the storms, state, wind and timing to a saved game; returns the first write error
     // +0x0c 0x12f0ff
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_env_save(this, &outFile); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // Destroys the weather manager, releasing and deleting every storm
     // +0x10 (??_G 0x12ede0)
-    virtual ~EEEnvironmentManager() { ee_gamecpp_env_delete_storms(this); }
+    virtual ~EEEnvironmentManager();
     // Creates a new default weather manager (the persistent-object factory)
     // +0x14 0x12ef03
     virtual FSPersistent* CreateDefault() const { return new EEEnvironmentManager; }
@@ -50,7 +50,7 @@ public:
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
     // inline (out-of-line COMDAT 0x15439f at the end of EEPhysics.cpp, its first user UpdateWeather passes mLD0; unsigned: ja)
     // Provisional name
-    void Tick(unsigned long inTime) { if (this->mNextStep <= inTime && this->mIsEnabled == true) ee_gamecpp_env_step(this, inTime); }
+    void Tick(unsigned long inTime);
 };
 
 #endif

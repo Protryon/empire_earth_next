@@ -367,3 +367,7 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EECheatCodes.h (its Rust function headers stay out of it)
+void EECheatCodes::ParseCheatCode(const UWideString& inText, long& outCode, long& outParameter) { ee_gamecpp_cheats_parse(this->mRust, (const char*)inText, &outCode, &outParameter); }
+EECheatCodes::EECheatCodes() { this->mRust = ee_gamecpp_cheats_new(); }

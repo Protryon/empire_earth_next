@@ -2,6 +2,7 @@
 // init chains first, then EEWUnitsOffMapInfo, EEPlayer in definition order, the selected-group and functor helpers it
 // defines, and its template COMDATs). Unit flags: the exe's module set. Data: the vtable 0x4429e0.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include "platform/PlatSim.h"
 #include <vector>
 #include <algorithm>
@@ -674,7 +675,6 @@ void EEPlayer::SuggestRecomputeAllAreaEffects()
 #include "ee/EEUnitGoal.h"
 #include "ee/EEUnitVectorItem.h"
 #include "rust/game/game_log.h"
-#include "rust/game/gamecpp.h"
 #include "rust/game/physics.h"
 #include "rust/sim/cp.h"
 #include "rust/sim/tech.h"

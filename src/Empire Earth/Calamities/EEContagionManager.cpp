@@ -165,3 +165,7 @@ double EECore11OpC5F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     }
     return 0.0;
 }
+
+// out of line from ee/EEContagionFunctor.h (its Rust function headers stay out of it)
+EEContagionFunctor::EEContagionFunctor(EECalamityClass* inClass, uint32_t inKind) { ee_gamecpp_functor_construct(this, inClass, inKind); }
+

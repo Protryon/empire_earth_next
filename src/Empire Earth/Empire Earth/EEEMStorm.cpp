@@ -136,3 +136,11 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     return 0;
 }
 
+
+// out of line from ee/EEEMStorm.h (its Rust function headers stay out of it)
+EEEMStorm::EEEMStorm(long inType, EEEnvironmentManager* inManager) : mManager(inManager) { ee_gamecpp_storm_init(this, inType); }
+EEEMStorm::~EEEMStorm() { ee_gamecpp_storm_release(this); }
+long EEEMStorm::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_storm_load(this, &inFile); }
+long EEEMStorm::Restore() { return ee_gamecpp_storm_restore(this); }
+long EEEMStorm::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_storm_save(this, &outFile); }
+

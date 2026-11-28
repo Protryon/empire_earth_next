@@ -7,7 +7,6 @@
 
 #include <vector>
 #include "rust/game/records.h"
-#include "rust/game/gamecpp.h"
 #include "rust/game/app.h"
 
 class EEAmbientSound;
@@ -42,7 +41,7 @@ public:
     bool IsUpdateDue() { return this->mFrameCount >= this->mNextUpdateFrame && this->mIsEnabled == true && !this->mIsPaused; }
     void Update();                          // 0x125685 (when IsUpdateDue was true)
     // 0x125012 (the 0x98-byte sound records)
-    long Load(FSFile& inFile) { return ee_gamecpp_ambient_load(this, &inFile); }
+    long Load(FSFile& inFile);
     void ClearSounds();
     float Random() { return this->mRandom.Generate(); }   // inline (COMDAT 0x12737c)
 

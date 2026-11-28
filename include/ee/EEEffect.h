@@ -9,8 +9,9 @@
 #define EE_EEEFFECT_H
 
 #include <stdint.h>
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "rust/render/gfx.h"
+#include "rust/sim/records.h"
 
 class EEUnit;
 class EEGraphicEffect;

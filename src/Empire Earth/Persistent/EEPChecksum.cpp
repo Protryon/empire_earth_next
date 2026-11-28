@@ -8,6 +8,7 @@
 #include "lle/FSPersistent.h"
 
 #include "ee/EEPChecksum.h"
+#include "rust/game/gamecpp.h"
 
 
 // Adds the chunk's total checksum to a running checksum as "EEPChecksum"
@@ -24,4 +25,9 @@ void EEPChecksum::GetChecksum(ESChecksum& ioChecksum) const
 
 
 #define P64(x) ((int64_t)(intptr_t)(x))
+
+
+// out of line from ee/EEPChecksum.h (its Rust function headers stay out of it)
+long EEPChecksum::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pc_load(static_cast<FSPersistent*>(this), &inFile); }
+long EEPChecksum::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pc_save(static_cast<FSPersistent*>(this), &outFile); }
 

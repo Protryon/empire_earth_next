@@ -18,7 +18,7 @@ public:
     // Draws the static shadows and unit shadows (when ground shadows are on), then the effects' ground pass (queue 0)
     // per texture (gamecpp ro_views.rs over the frame's lists; ee_gfx shadows.rs)
     // +0x08 0x11207f: the shadows and the effects of queue [0]
-    virtual void RenderScene() { ee_gamecpp_gs_render_scene(); }
+    virtual void RenderScene();
     // +0x0c (empty, ICF-shared 0xe123d)
     virtual void FrameDone() {  }
 

@@ -21,6 +21,7 @@
 #include "ee/EEGraphics.h"
 #include "rust/game/rts.h"
 #include "rust/render/dx7.h"
+#include "rust/game/gamecpp.h"
 // the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
 // them, so the port has neither
 
@@ -150,3 +151,12 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     default: return EECore10OpDF(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEGraphics.h (its Rust function headers stay out of it)
+EEGraphics::~EEGraphics() { ee_gamecpp_gfx_destruct(this); }
+long EEGraphics::RestoreSurfaces() { return ee_gamecpp_gfx_restore_surfaces(this); }
+void EEGraphics::HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2) { ee_gamecpp_gfx_handle_message(this, (uint32_t)inMessage, inParameter1, inParameter2); }
+void EEGraphics::FrameStarting() { ee_gamecpp_gfx_frame_starting(this); }
+void EEGraphics::FrameDone() { ee_gamecpp_gfx_frame_done(this); }
+void EEGraphics::SaveScreenShot(EEScreenCapture* inCapture) { ee_gamecpp_gfx_screenshot(this, inCapture); }
+void EEGraphics::RenderTo(EEScreenCapture* inCapture) { ee_gamecpp_gfx_render_to(this, inCapture); }

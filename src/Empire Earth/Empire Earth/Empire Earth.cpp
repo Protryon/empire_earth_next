@@ -3,6 +3,7 @@
 // then the functions). Unit flags: the exe's module set. Global names are provisional unless another unit already
 // bound them.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
@@ -395,7 +396,6 @@ void EEReportLeakingUnits();
 
 #include <utility>
 #include "rust/audio/sound.h"
-#include "rust/game/gamecpp.h"
 #include "rust/game/physics.h"
 #include "rust/game/preload.h"
 #include "rust/game/rts.h"

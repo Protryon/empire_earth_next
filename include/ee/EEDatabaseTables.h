@@ -15,7 +15,7 @@
 #include "ee/EEDbList.h"
 #include "rust/data/records.h"
 #include "rust/data/media.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "lle/GEColor.h"
 #include "rust/sim/combat.h"
 
@@ -110,12 +110,12 @@ public:
     // 0xdbc39 (cdecl): the loaded entry inIndex of the static table, 0 past its end or when the entry's id is negative
     static EETerrainTable* Get(long inIndex);
     // 0xdb2ce (db\dbterrain.dat)
-    static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_terrain_load(inFile); }
-    static void Unload() { ee_gamecpp_db_terrain_unload(); }
-    static void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_terrain_dump(&inFile); }
+    static long Load(FSFileSpec* inFile);
+    static void Unload();
+    static void DumpAllLoadedMedia(FSFileSpec& inFile);
     // 0xdb5c8 (counted by mLoadCount; sets the mesh's texture sets)
-    void Load(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, true); }
-    void Unload(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, false); }
+    void Load(GETerrainMesh& ioMesh);
+    void Unload(GETerrainMesh& ioMesh);
     static unsigned long GetNumCliffTerrains() { return EETerrainTable::sCliffTable.size(); }
     static unsigned long GetNumTables() { return EETerrainTable::sTable.size(); }
     unsigned long GetNumUnitClasses() const { return this->mUnitClasses.size(); }
@@ -140,9 +140,9 @@ public:
     EECliffTerrainTable() : EeDataCliffTerrainFields() {}
     virtual ~EECliffTerrainTable() {}
     // 0xdbb22 (records with a negative index stay NULL)
-    static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_cliff_load(inFile); }
+    static long Load(FSFileSpec* inFile);
     // 0xdbbfb (returns 0)
-    static long Unload() { return ee_gamecpp_db_cliff_unload(); }
+    static long Unload();
 
     UString mName;
 };

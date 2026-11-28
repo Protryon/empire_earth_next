@@ -5,7 +5,7 @@
 
 #include <list>
 #include <vector>
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "rust/game/rts.h"
 #include "rust/game/app.h"
 
@@ -100,14 +100,14 @@ struct MMMapUnit {
     // +0x00 (??_G 0x11e4da)
     virtual ~EEMiniMap() { ee_app_minimap_free(this->mRust); }
     // 0x11e7b1 (the editor's trigger screen after the view changes; provisional name)
-    void RefreshView() { if (this->mL12174) ee_gamecpp_minimap_refresh(this); }
+    void RefreshView();
     // Recomputes every terrain pixel of the mini map and flags the terrain texture changed
     // +0x04 0x1200df
-    virtual void RedrawAll() { ee_gamecpp_minimap_redraw_all(this); }
+    virtual void RedrawAll();
     // Recomputes the terrain pixels covering a map rectangle and flags the terrain texture changed (the pixel
     // rectangle: ee_app minimap.rs)
     // +0x08 0x120115 (EEMiniMap's own slot)
-    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
+    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop);
 
     // port: the original's dots per 0x40 x 0x40 cell (UList<MMPlayerUnit>[0x1000] at +0x0015c, UList<MMMapUnit>
     // [0x1000] at +0x0815c) and the cells' sight counts (+0x1015c) are the Rust half's (ee_app minimap.rs; the dots

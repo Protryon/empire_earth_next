@@ -52,6 +52,7 @@
 #include "rust/render/dx7.h"
 #include "rust/render/ge.h"
 #include "rust/ui/hotkeyobj.h"
+#include "rust/game/gamecpp.h"
 
 // The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)
 // against their sources' static_asserts)
@@ -264,3 +265,11 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     }
     return 0;
 }
+
+// out of line from ee/EEButtonObject.h (its Rust function headers stay out of it)
+EEButtonObject::~EEButtonObject() { ee_gamecpp_db_button_free(this); }
+long EEButtonObject::LoadMedia() { return ee_gamecpp_db_button_acquire(this); }
+long EEButtonObject::UnloadMedia() { return ee_gamecpp_db_button_release(this); }
+long EEButtonObject::Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
+void EEButtonObject::Unload() { ee_gamecpp_db_button_unload(); }
+void EEButtonObject::DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_button_dump(&inFile); }

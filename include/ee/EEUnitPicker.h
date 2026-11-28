@@ -8,7 +8,7 @@
 #ifndef EE_EEUNITPICKER_H
 #define EE_EEUNITPICKER_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 class EEUnit;
 class EEPlayer;
 class GERectangle;
@@ -29,12 +29,12 @@ struct EEUnitPickerEntry : public GEPhysicalModel {
 
 class EEUnitPicker {                        // RTTI, vtable 0x441c48 (one slot)
 public:
-    EEUnitPicker(unsigned long inCapacity) { ee_gamecpp_pz_construct(this, inCapacity); }
-    virtual ~EEUnitPicker() { ee_gamecpp_pz_destroy(this); }  // +0x00 (??_G 0x118dbb; dtor 0x118e35)
+    EEUnitPicker(unsigned long inCapacity);
+    virtual ~EEUnitPicker();  // +0x00 (??_G 0x118dbb; dtor 0x118e35)
     // 0x119540: the unit under inPoint (referenced; 0 if none) (provisional name). The caller holds the world's lock
-    EEUnit* PickUnit(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, true); }
+    EEUnit* PickUnit(const GE2DPoint& inPoint, long inPreferResources);
     // port (R5a.3): PickUnit without the reference, for the frame's capture (the world's lock is held throughout)
-    EEUnit* PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources) { return (EEUnit*)ee_gamecpp_picker_pick(this, &inPoint.mX, inPreferResources, false); }
+    EEUnit* PickUnitUnreferenced(const GE2DPoint& inPoint, long inPreferResources);
 #ifdef LLE_GEVIEWPORT_H
     // the picker's lock (the original addressed mLock as a global, gUnitPickerLock 0x529014)
     TSCriticalSection* GetLock() const { return this->mLock; }

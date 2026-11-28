@@ -9,6 +9,7 @@
 #include "ee/EEGameOptions.h"
 #include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
+#include "rust/game/gamecpp.h"
 
 
 // Creates a save header with placeholder name and description, version 0.1 and three players
@@ -32,3 +33,8 @@ EEPSaveGameHeader::EEPSaveGameHeader()
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
 
+
+// out of line from ee/EEPSaveGameHeader.h (its Rust function headers stay out of it)
+long EEPSaveGameHeader::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_hdr_load(this, &inFile); }
+long EEPSaveGameHeader::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_hdr_save(this, &outFile); }
+long EEPSaveGameHeader::LoadFromFile(FSFile& inFile) { return ee_gamecpp_hdr_load_from_file(this, &inFile); }

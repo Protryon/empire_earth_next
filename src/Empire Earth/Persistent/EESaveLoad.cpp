@@ -25,6 +25,7 @@ void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChe
 
 
 #include "ee/EEStringIDs.h"
+#include "ee/EEPMultiplayerHelper.h"
 class EEGameState;
 extern EEGameState gGameState;
 extern char gEmptyString[];             // 0x4e5b98 (the empty string; EECampaignProgress.cpp's declaration)
@@ -114,3 +115,8 @@ static_assert(IDS_FILE_COULDNT_BE_OPENED == 7152 && IDS_SAVE_GAME_INCOMPATIBLE_W
 #define ST ((EEGameState*)p)
 #define MEM ((FSMemoryFile*)p)
 #define PERSISTENT ((FSPersistent*)p)
+
+// out of line from ee/EEPMultiplayerHelper.h (its Rust function headers stay out of it)
+long EEPMultiplayerHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pmh_load(inMajorVersion, inMinorVersion, &inFile); }
+long EEPMultiplayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pmh_save(inMajorVersion, inMinorVersion, &outFile); }
+

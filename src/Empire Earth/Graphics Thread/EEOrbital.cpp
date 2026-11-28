@@ -12,6 +12,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEGraphicObject.h"
 #include "rust/render/gfx.h"
+#include "rust/game/gamecpp.h"
 
 
 // The name tests, the speed and the update are ee_gfx effect_orbit.rs' (the prefixes "orbital_cw_" and "orbital_ccw_",
@@ -22,3 +23,7 @@ void EEOrbital::Update()
 {
     ee_gfx_orbital_update(&this->mAngle, this->mSpeed, gPhysics->GetTickSeconds());
 }
+
+// out of line from ee/EEGraphicObject.h (its Rust function headers stay out of it)
+EEOrbital::EEOrbital(GEModel* inModel) { this->mSpeed = 0.0f; this->mAngle = 0.0f; this->mModel = NULL; ee_gamecpp_ov_orbital_init(this, inModel); }
+

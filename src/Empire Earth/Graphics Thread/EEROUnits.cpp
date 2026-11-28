@@ -32,6 +32,9 @@
 #include "ee/EEROUserInterface.h"
 #include <utility>
 #include "rust/render/ge.h"
+#include "rust/game/gamecpp.h"
+#include "ee/EEROUnits.h"
+#include "ee/EEROEffects.h"
 
 extern bool& gInterpolateFrames;             // 0x5308cf (the frames are interpolated; provisional name)
 extern long& gModelDetail;                   // 0x530898 (0: full opacity, 1: half, else opaque; provisional name)
@@ -192,3 +195,17 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     return 0;
 }
 
+
+// out of line from ee/EEROUnits.h (its Rust function headers stay out of it)
+void EEROUnits::FrameStarting() { ee_gamecpp_ro_fill_render_lists(this); }
+void EEROUnits::RenderScene() { ee_gamecpp_ru_draw(false); }
+void EEROUnits::FrameDone() { ee_gamecpp_ru_frame_done(); }
+void EEROUnits::LoadMedia() { ee_gamecpp_ru_load_media(); }
+
+// out of line from ee/EEROEffects.h (its Rust function headers stay out of it)
+void EEROEffects::FrameStarting() { ee_gamecpp_ro_queue_effects(this); }
+void EEROEffects::SceneStarting() { ee_gamecpp_ov_effects_scene_starting(); }
+
+// out of line from ee/EEROTerrain.h (its Rust function headers stay out of it)
+void EEROTerrain::FrameStarting() { ee_gamecpp_te_frame_starting(this); }
+void EEROTerrain::RenderScene() { ee_gamecpp_te_render_scene(this); }

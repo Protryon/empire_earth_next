@@ -1,6 +1,7 @@
 // New (port; UI cluster round 3): the generic C++ shells' base calls and their host (ee/EEUIShell.h; ee_game screens
 // shells.rs): the game's C++ each kind's Rust calls, one case per step of the deleted classes' code.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <stdio.h>
 #include "lle/LowLevelEngine.h"
 #include "lle/GERhombus.h"
@@ -194,7 +195,6 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
 // ---- the shims of the moved cases (UI lane round 7: ee_game screens shell_calls.rs, game_cpp.rs), each one C++
 // statement on the shell's control or the world
 #include "ee/EEScreensShims.h"
-#include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/sim/app.h"
 #include "rust/sim/tech.h"

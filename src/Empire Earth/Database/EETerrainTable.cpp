@@ -22,6 +22,7 @@ std::vector<EETerrainTable*> EETerrainTable::sTable;
 std::vector<EECliffTerrainTable*> EETerrainTable::sCliffTable;
 
 #include <EEDatabase.h>
+#include "rust/game/gamecpp.h"
 
 // 0x4e86d0: the first loaded terrain's +0x50 (-1 until one with a name loads); 0x4e86e8: the first cliff index
 // (provisional names)
@@ -56,3 +57,12 @@ static_assert(kStageOpModulate == 2 && kAddressingClamp == 0 && kMipFilterNone =
 #define TT ((EETerrainTable*)p)
 #define CLIFF ((EECliffTerrainTable*)p)
 
+
+// out of line from ee/EEDatabaseTables.h (its Rust function headers stay out of it)
+long EETerrainTable::Load(FSFileSpec* inFile) { return ee_gamecpp_db_terrain_load(inFile); }
+void EETerrainTable::Unload() { ee_gamecpp_db_terrain_unload(); }
+void EETerrainTable::DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_terrain_dump(&inFile); }
+void EETerrainTable::Load(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, true); }
+void EETerrainTable::Unload(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, false); }
+long EECliffTerrainTable::Load(FSFileSpec* inFile) { return ee_gamecpp_db_cliff_load(inFile); }
+long EECliffTerrainTable::Unload() { return ee_gamecpp_db_cliff_unload(); }

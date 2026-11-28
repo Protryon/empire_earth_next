@@ -11,6 +11,7 @@
 #include "lle/GEColor.h"
 #include "lle/GESurface.h"
 #include "ee/EETerrainColorTable.h"
+#include "rust/game/gamecpp.h"
 
 
 
@@ -26,3 +27,7 @@ static_assert(kSurfaceSystemMemory == 4 && kPixelFormatA8R8G8B8 == 0 && kImageFi
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define SURF ((GESurface*)p)
 
+
+// out of line from ee/EETerrainColorTable.h (its Rust function headers stay out of it)
+long EETerrainColorTable::Load() { return ee_gamecpp_db_colors_load(); }
+void EETerrainColorTable::Unload() { ee_gamecpp_db_colors_unload(); }
