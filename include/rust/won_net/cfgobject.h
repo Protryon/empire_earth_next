@@ -76,14 +76,6 @@ using EeWonCfgoHost = ptrdiff_t(*)(EeWonCfgoOp op,
                                    ptrdiff_t d,
                                    void *x);
 
-/// The C++ `StringParser` (ee/wonapi/WONLobbyParser.h, checked by its static_asserts): the text (narrow or
-/// `wchar_t`), the cursor and the unit flag.
-struct EeWonCfgStringParser {
-  const void *text;
-  int32_t pos;
-  bool wide;
-};
-
 extern "C" {
 
 /// A new group for the C++ object `owner`, its calls out through `host`.

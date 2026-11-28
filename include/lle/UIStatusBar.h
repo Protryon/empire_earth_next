@@ -19,7 +19,6 @@ class LLE_API UIStatusBar : public UIControl {
 public:
     UIStatusBar(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeStatusBar, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mRust = ee_ui_status_bar_new(this, ee_ui_status_bar_host, inBorderThickness); }
     virtual ~UIStatusBar() { ee_ui_status_bar_free(this->mRust); }
-    virtual void ChangeFont(GEFont* inFont) { this->Call(EeUiStatusBarCall::ChangeFont, (intptr_t)inFont); }
     virtual long CopyData() { return (long)this->Call(EeUiStatusBarCall::CopyData); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiStatusBarCall::DrawPolygons); }
     virtual long DrawTextA() { return (long)this->Call(EeUiStatusBarCall::DrawText); }
@@ -29,7 +28,6 @@ public:
     void SetFocusedTextColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetFocusedTextColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
     virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetLocation, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f)); }
     void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiStatusBarCall::SetRange, inMin, inMax); }
-    void SetStatusBarOpacity(float inOpacity) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarOpacity, 0, 0, UIF4(inOpacity, 0.0f, 0.0f)); }
     void SetStatusBarColor(const GEColor& inColor) { (intptr_t)ee_ui_status_bar_call(this->mRust, EeUiStatusBarCall::SetStatusBarColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
     void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiStatusBarCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
     virtual long UpdateKeyboard() { return kErrorOK; }

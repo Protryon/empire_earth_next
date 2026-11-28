@@ -113,8 +113,6 @@ static void EECBAnswerAccept(UIForm* inForm)
 
 static const EEUIFErrorCallback kCBAnswers[3] = {EECBAnswerWrite, EECBAnswerDelete, EECBAnswerAccept};
 
-extern "C" uintptr_t ee_screenscpp_cbh_as_file_list(uintptr_t inControl)
-{ return (uintptr_t)dynamic_cast<UIFileListBox*>((UIControl*)inControl); }
 extern "C" uintptr_t ee_screenscpp_cbh_as_list(uintptr_t inControl)
 { return (uintptr_t)dynamic_cast<EECBUIListBox*>((UIControl*)inControl); }
 extern "C" int32_t ee_screenscpp_cbh_close_form() { return gUserInterface->CloseForm(NULL); }
@@ -124,16 +122,7 @@ extern "C" void ee_screenscpp_cbh_spec_directory()
 { EEScratch<FSFileSpec>(kScratchCBSpec).SetDirectory(gStartupDirectory + "Users\\default\\Civilizations\\"); }
 extern "C" void ee_screenscpp_cbh_path_add() { EEScratch<FSPath*>(kScratchCBPath)->AddDirectory(EEScratch<FSFileSpec>(kScratchCBSpec), true); }
 extern "C" void ee_screenscpp_cbh_fl_set_paths(uintptr_t inList) { ((UIFileListBox*)inList)->SetSearchPaths(EEScratch<FSPath*>(kScratchCBPath)); }
-extern "C" void ee_screenscpp_cbh_fl_add_extension(uintptr_t inList)
-{ ((UIFileListBox*)inList)->AddValidExtension(UString(".civ")); }
-extern "C" void ee_screenscpp_cbh_fl_create_entries(uintptr_t inList) { ((UIFileListBox*)inList)->CreateEntries(1); }
 extern "C" void ee_screenscpp_cbh_path_release() { EEScratch<FSPath*>(kScratchCBPath)->Dereference(); }
-extern "C" int32_t ee_screenscpp_cbh_fl_selection(uintptr_t inList, unsigned long* inIndex)
-{ return ((UIFileListBox*)inList)->GetCurrentSelection(*inIndex); }
-extern "C" void ee_screenscpp_cbh_fl_line(uintptr_t inList, uint32_t inLine, void* inOut)
-{ EEShimOut(inOut, ((UIFileListBox*)inList)->GetData(inLine)); }
-extern "C" int32_t ee_screenscpp_cbh_fl_delete(uintptr_t inList)
-{ return ((UIFileListBox*)inList)->DeleteSelectedFile(); }
 extern "C" uintptr_t ee_screenscpp_cbh_screen_event(uint32_t inCode) { return (uintptr_t)EECreateScreenEvent(inCode); }
 extern "C" void ee_screenscpp_cbh_event_release(uintptr_t inEvent) { ((UIEvent*)inEvent)->Dereference(); }
 extern "C" int32_t ee_screenscpp_cbh_string_load(uint32_t inId) { return gResource->GetString(inId, EEScratch<UWideString>(kScratchCBString)); }
@@ -146,10 +135,6 @@ extern "C" void ee_screenscpp_cbh_print_text(EeScreensShimText inText)
 { sprintf(EEScratch<UWideString>(kScratchCBString), EEScratch<UWideString>(kScratchCBFormat), (const char*)EEShimString(inText)); }
 extern "C" void ee_screenscpp_cbh_quote(EeScreensShimText inText, void* inOut)
 { EEShimOutC(inOut, EEDataText::QuoteText(std::string((const char*)inText.ptr, inText.len)).c_str()); }
-extern "C" uint32_t ee_screenscpp_cbh_civ_purchased_count(uintptr_t inCiv)
-{ return (uint32_t)((EECivilization*)inCiv)->GetPurchasedUpgrades().size(); }
-extern "C" uint32_t ee_screenscpp_cbh_civ_purchased(uintptr_t inCiv, uint32_t inIndex)
-{ return ((EECivilization*)inCiv)->GetPurchasedUpgrades()[inIndex]; }
 extern "C" void ee_screenscpp_cbh_civ_name(uintptr_t inCiv, void* inOut)
 { EEShimOut(inOut, ((EECivilization*)inCiv)->mName); }
 extern "C" void ee_screenscpp_cbh_upgrades_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchCBUpgrades).clear(); }
@@ -162,11 +147,6 @@ extern "C" void ee_screenscpp_cbh_send_server(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput((NEMessage*)inMessage, kSlotServer); }
 extern "C" void ee_screenscpp_cbh_message_execute(uintptr_t inMessage) { ((NEMessage*)inMessage)->Execute(); }
 extern "C" void ee_screenscpp_cbh_message_release(uintptr_t inMessage) { ((NEMessage*)inMessage)->Dereference(); }
-extern "C" int32_t ee_screenscpp_cbh_pause() { return gWorld.PauseGame(); }
-extern "C" int32_t ee_screenscpp_cbh_unpause() { return gWorld.UnpauseGame(); }
-extern "C" uintptr_t ee_screenscpp_cbh_player_civ(uintptr_t inPlayer)
-{ return (uintptr_t)&((EEPlayer*)inPlayer)->mCivilization; }
-extern "C" bool ee_screenscpp_cbh_free_camera() { return gFreeCamera; }
 extern "C" bool ee_screenscpp_cbh_campaign_name() { return ee_gamecpp_options_campaign_map_name(&gWorld.mGameOptions, &(EEScratch<UWideString>(kScratchCBString))); }
 extern "C" void ee_screenscpp_cbh_message(EeScreensShimText inText)
 { gUIManager->DisplayMessage(EEShimText(inText), 1, NULL, NULL, true); }
@@ -176,10 +156,6 @@ extern "C" void ee_screenscpp_cbh_set_blink_flag(bool inValue)
 { gUIManager->GetMainGameForm()->mIsButtonBlinking = inValue; }
 extern "C" uintptr_t ee_screenscpp_cbh_main_builder_button(uintptr_t inForm)
 { return (uintptr_t)static_cast<UIControl*>(dynamic_cast<UIBlinkingButton*>(((UIForm*)inForm)->GetControl(kMainGameCivSelectorBuilder))); }
-extern "C" uintptr_t ee_screenscpp_cbh_main_alert_button()
-{ return (uintptr_t)gUIManager->GetMainGameForm()->GetControl(kMainGameLargeCivBuilderAlert); }
-extern "C" void ee_screenscpp_cbh_button_blink(uintptr_t inButton, bool inValue)
-{ static_cast<UIBlinkingButton*>((UIControl*)inButton)->SetIsBlinking(inValue); }
 extern "C" void ee_screenscpp_cbh_f_volume() { gU565518.SetVolume(gStartupVolume); }
 extern "C" void ee_screenscpp_cbh_f_directory(EeScreensShimText inText) { gU565518.SetDirectory(EEShimString(inText)); }
 extern "C" void ee_screenscpp_cbh_f_name(EeScreensShimText inText) { gU565518.SetFile(EEShimString(inText)); }
@@ -261,8 +237,6 @@ extern "C" uintptr_t ee_screenscpp_cbb_lines_count(uintptr_t inLines)
 { return ((std::vector<UWideString>*)inLines)->size(); }
 extern "C" void ee_screenscpp_cbb_line(uintptr_t inLines, uintptr_t inIndex, void* inOut)
 { EEShimOut(inOut, (*(std::vector<UWideString>*)inLines)[inIndex]); }
-extern "C" int64_t ee_screenscpp_cbb_base_copy_data(uintptr_t inList)
-{ return (int64_t)CBB(inList)->UILBString::CopyData(); }
 
 // New (port), TEST ONLY: the civilization builder lane's capture records (tools/sim_capture.py).
 // Reads the manager, the powers, the players and their class upgrades; changes nothing but the capture file (CVMG
@@ -270,8 +244,6 @@ extern "C" int64_t ee_screenscpp_cbb_base_copy_data(uintptr_t inList)
 // 12: the records are Rust's (ee_game screens civ_capture.rs) over the one-statement shims below.
 #define CP(p) ((EEPlayer*)(p))
 #define CV(c) ((EECivilization*)(c))
-extern "C" uintptr_t ee_screenscpp_civc_class_upgrade(uintptr_t inPlayer, int64_t inKind)
-{ return (uintptr_t)CP(inPlayer)->mUnitClassUpgrades[(long)inKind]; }
 extern "C" int64_t ee_screenscpp_civc_civ_load(EeScreensShimText inFile)
 { return EELoadCivilization(EEShimString(inFile), EEGetCivilizationDirectory(false), EEScratch<UWideString>(kScratchCivcName), EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)); }
 extern "C" void ee_screenscpp_civc_loaded_clear() { EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded).clear(); }
@@ -282,15 +254,6 @@ extern "C" uintptr_t ee_screenscpp_civc_loaded_count() { return EEScratch<std::v
 extern "C" uint32_t ee_screenscpp_civc_loaded_at(uintptr_t inIndex) { return EEScratch<std::vector<EECivUpgrade>>(kScratchCivcLoaded)[inIndex]; }
 extern "C" bool ee_screenscpp_civc_is_user_directory(EeScreensShimText inDirectory)
 { return EEShimString(inDirectory).Equals(EEGetCivilizationDirectory(true)); }
-extern "C" uintptr_t ee_screenscpp_civc_civ(uintptr_t inPlayer) { return (uintptr_t)&CP(inPlayer)->mCivilization; }
-extern "C" uintptr_t ee_screenscpp_civc_civ_purchased_count(uintptr_t inCiv)
-{ return CV(inCiv)->mPurchasedUpgrades.size(); }
-extern "C" uint32_t ee_screenscpp_civc_civ_purchased_at(uintptr_t inCiv, uintptr_t inIndex)
-{ return CV(inCiv)->mPurchasedUpgrades[inIndex]; }
-extern "C" uintptr_t ee_screenscpp_civc_civ_deferred_count(uintptr_t inCiv)
-{ return CV(inCiv)->mDeferredUpgrades.size(); }
-extern "C" uint32_t ee_screenscpp_civc_civ_deferred_at(uintptr_t inCiv, uintptr_t inIndex)
-{ return CV(inCiv)->mDeferredUpgrades[inIndex]; }
 extern "C" void ee_screenscpp_civc_civ_name(uintptr_t inCiv, void* inOut)
 { EEShimOutC(inOut, (const char*)CV(inCiv)->mName); }
 
@@ -383,7 +346,6 @@ extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
 { ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
 extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
 extern "C" bool ee_screenscpp_civf_purchased(uintptr_t inCtx) { return CF(inCtx)->mPlayer->mCivUpgradesPurchased; }
-extern "C" bool ee_screenscpp_civf_in_scenario_editor() { return gUIManager->GetInScenarioEditor(); }
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, &(CF(inCtx)->mUpgrades)); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
@@ -479,8 +441,6 @@ EECivilizationManager::EECivilizationManager()
 #define CIVH_P(p) (::gWorld.mPlayers[p])
 #define CIVH_U(u) ((EEUnitClassUpgrade*)(u))
 #define CIVH_K(k) ((EEUnitClass*)(k))
-extern "C" uintptr_t ee_screenscpp_civh_upgrade(int32_t inPlayer, int64_t inKind)
-{ return (uintptr_t)CIVH_P(inPlayer)->mUnitClassUpgrades[(long)inKind]; }
 extern "C" void ee_screenscpp_civh_put_range(uintptr_t inUp, float inV) { CIVH_U(inUp)->SetRange(inV); }
 extern "C" void ee_screenscpp_civh_put_max_velocity(uintptr_t inUp, float inV) { CIVH_U(inUp)->SetMaxVelocity(inV); }
 extern "C" float ee_screenscpp_civh_variant_factor(int64_t inKind)
@@ -495,13 +455,6 @@ extern "C" void ee_screenscpp_civh_recompute_area_effects(int32_t inPlayer)
 { CIVH_P(inPlayer)->SuggestRecomputeAllAreaEffects(); }
 extern "C" void ee_screenscpp_civh_show_selection_areas(int32_t inPlayer)
 { ee_units_group_do(CIVH_P(inPlayer)->mSelectedGroup, 7, NULL); }
-extern "C" void ee_screenscpp_civh_research(int32_t inPlayer, int64_t inKind)
-{ CIVH_P(inPlayer)->GetTechTree()->Research((long)inKind, NULL); }
-extern "C" uintptr_t ee_screenscpp_civh_node(int32_t inPlayer, int64_t inKind)
-{ return (uintptr_t)CIVH_P(inPlayer)->GetTechTree()->Get((long)inKind); }
-extern "C" void ee_screenscpp_civh_node_research(uintptr_t inNode) { ((EETechTreeNode*)inNode)->ResearchNode(NULL); }
-extern "C" void ee_screenscpp_civh_node_set_obsolete(uintptr_t inNode)
-{ ((EETechTreeNode*)inNode)->SetObsolete(true, false); }
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)
@@ -510,9 +463,6 @@ extern "C" uintptr_t ee_screenscpp_civh_effect(int64_t inKind) { return (uintptr
 extern "C" void ee_screenscpp_civh_effect_load(uintptr_t inEffect) { ((EEGraphicEffect*)inEffect)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffect)
 { ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EEGraphicEffect*)inEffect)); }
-extern "C" void ee_screenscpp_civh_pulse_sight(int32_t inPlayer, float inRadius, int64_t inKind)
-{ CIVH_P(inPlayer)->PulseSight(false, inRadius, (long)inKind); }
-extern "C" void ee_screenscpp_civh_camouflage(int32_t inPlayer) { ee_units_player_body(CIVH_P(inPlayer), EE_UNITS_PLAYER_DO_CAMOUFLAGE, 0, 1, 0, 0.0f); }
 
 // ------------------------------------------------------------------------------------------------ the powers
 
@@ -532,10 +482,6 @@ extern "C" void ee_screenscpp_civm_civs_clear(uintptr_t inList)
 { ((std::vector<EECivilizationEntry>*)inList)->clear(); }
 extern "C" void ee_screenscpp_civm_civs_push(uintptr_t inList, uintptr_t inEntry)
 { ((std::vector<EECivilizationEntry>*)inList)->push_back(*(const EECivilizationEntry*)inEntry); }
-extern "C" uintptr_t ee_screenscpp_civm_purchased_count(uintptr_t inPlayer)
-{ return ((EEPlayer*)inPlayer)->mCivilization.GetPurchasedUpgrades().size(); }
-extern "C" uintptr_t ee_screenscpp_civm_purchased_data(uintptr_t inPlayer)
-{ return (uintptr_t)((EEPlayer*)inPlayer)->mCivilization.GetPurchasedUpgrades().data(); }
 
 long EECivPowersManager::GetName(long inID, UWideString& outName)
 {

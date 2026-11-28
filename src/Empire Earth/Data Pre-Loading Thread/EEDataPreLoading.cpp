@@ -19,7 +19,6 @@
 #include "ee/EEUIManager.h"
 #include "ee/EECommunications.h"
 #include "ee/EEClient.h"
-#include "ee/EEMessage.h"
 #include "ee/EEDataPreLoading.h"
 #include "rust/game/gamecpp.h"
 

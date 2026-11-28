@@ -154,6 +154,11 @@ struct EeWorldLayout {
   /// `&gPhysics` (the pointer variable's address) and `EeUnitsPhysicsSaved`'s base in `EEPhysics`
   uint64_t physics_pointer;
   uint64_t physics_saved;
+  /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
+  /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
+  uint64_t physics_random;
+  uint64_t effect_detail;
+  uint64_t graphic_effect_fields;
   /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mPatrolGroup` (an
   /// `EEPPatrolGroup*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,
   /// `mBehavior` (an `EEUnitBehavior*`), `mLastResource` (units: `RTSUnit*` addresses)
@@ -225,6 +230,24 @@ struct EeWorldLayout {
   uint64_t player_last_unit;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
+  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+  uint64_t world_units_first;
+  uint64_t unit_in_store;
+  /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
+  uint64_t formation_fields;
+  /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
+  uint64_t player_unit_class_upgrades;
+  /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+  uint64_t herd_fields;
+  uint64_t town_patrol_group;
+  /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
+  uint64_t player_name_text;
+  uint64_t player_civ_name_text;
+  /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
+  uint64_t town_area;
+  uint64_t herd_area;
+  /// `EEPlayer::mCivilization` (an `EECivilization`: `EeGameCivFields`, then its two `std::vector<EECivUpgrade>`)
+  uint64_t player_civilization;
 };
 
 extern "C" {

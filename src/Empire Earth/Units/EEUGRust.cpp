@@ -23,6 +23,8 @@
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUGRust.h"
+#include "ee/EECombatGoals.h"
+#include "ee/EEAreaUtilities.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EEMedia.h"
@@ -104,7 +106,6 @@ static_assert(sizeof(U2DPoint<long>) == 2 * sizeof(long), "a tile is two longs (
 U2DPoint<long>* TilesAt(EeUnitsGoalIo* ioArgs) { return reinterpret_cast<U2DPoint<long>*>(const_cast<uint8_t*>(ioArgs->text)); }
 
 // the statements' shared locals (goal_more.rs: each cleared or set where the original declared its local)
-static GE3DPoint sGoalPoint;
 static GE3DPoint sGoalCastLocation;
 static std::vector<EEUnit*> sGoalUnits;
 static std::vector<EEComplexUnit*> sGoalComplexes;
@@ -155,8 +156,6 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_PLAYER_GROUP: return Handle(ObjectOf<EEComplexUnit>(inA)->GetPlayer()->GetPatrolGroup((unsigned long)inB));
 
     // the cast calamity's
-    case EE_UNITS_GOAL_HOST_X_PLAYER_TECH: return Handle(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->Get((long)ioArgs->i[0]));
-    case EE_UNITS_GOAL_HOST_X_NODE_CALAMITY: return ObjectOf<EETechTreeNode>(inA)->mData->mCalamity;
     case EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: return Handle(EECalamityManager::GetInstance()->GetCalamityClass((EECalamityEnum)ioArgs->i[0]));
     case EE_UNITS_GOAL_HOST_CALAMITY_PLACE: ObjectOf<EECalamityClass>(inA)->Place(ObjectOf<EEComplexUnit>(inB), (unsigned long)ioArgs->i[0], (unsigned long)ioArgs->i[1]); return 0;
     case EE_UNITS_GOAL_HOST_X_CALAMITY_TARGET_KIND: return (long)ee_calamity_class_target_kind((int32_t)ObjectOf<EECalamityClass>(inA)->mClassEnum);
@@ -211,9 +210,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_TRANSPORT_CAN_LOAD:
         return EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->CanLoad(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB));
     // goal_more.rs's (BOARDING, the rendezvous units, SURROUNDING_TILES, NEXT_RESOURCE, RESOURCE_OF_KIND, MINING_BEAM)
-    case EE_UNITS_GOAL_HOST_X_SET_GOAL_POINT: sGoalPoint = thePoint; return 0;
-    case EE_UNITS_GOAL_HOST_X_GOAL_POINT_OUT: PointOut(ioArgs, sGoalPoint); return 0;
-    case EE_UNITS_GOAL_HOST_X_BOARDING_FIND: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inB)->GetUnitClass())->FindBoardingLocation(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB), thePoint, sGoalPoint); return 0;
+    case EE_UNITS_GOAL_HOST_X_BOARDING_FIND: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inB)->GetUnitClass())->FindBoardingLocation(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB), thePoint, *reinterpret_cast<GE3DPoint*>(&ioArgs->f[3])); return 0;
     case EE_UNITS_GOAL_HOST_X_UNITS_CLEAR: sGoalUnits.clear(); return 0;
     case EE_UNITS_GOAL_HOST_X_UNITS_PUSH: sGoalUnits.push_back(ObjectOf<EEUnit>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_X_COMPLEXES_CLEAR: sGoalComplexes.clear(); return 0;
@@ -225,24 +222,17 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_TILES_COUNT: return (int64_t)sGoalTiles.size();
     case EE_UNITS_GOAL_HOST_X_TILE_X: return sGoalTiles[(size_t)ioArgs->i[0]].GetX();
     case EE_UNITS_GOAL_HOST_X_TILE_Y: return sGoalTiles[(size_t)ioArgs->i[0]].GetY();
-    case EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT: ::gWorld.GetEffectManager()->CreateEffect(ObjectOf<EEComplexUnit>(inA), sGoalPoint, EEGraphicEffect::Get(kGraphicEffectSpaceCitizenMiningBeam), &sGoalEffect, 0); return 0;
+    case EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT: ::gWorld.GetEffectManager()->CreateEffect(ObjectOf<EEComplexUnit>(inA), thePoint, EEGraphicEffect::Get(kGraphicEffectSpaceCitizenMiningBeam), &sGoalEffect, 0); return 0;
     case EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT: ObjectOf<EEComplexUnit>(inA)->mFireEffect = sGoalEffect; return 0;
     case EE_UNITS_GOAL_HOST_X_RESET_EFFECT: sGoalEffect = EEEffectHandle(); return 0;
     case EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS: EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindRendezvousTiles(&sGoalComplexes, ObjectOf<EEComplexUnit>(inA), &TilesAt(ioArgs)[0], &TilesAt(ioArgs)[1]); return 0;
-    case EE_UNITS_GOAL_HOST_X_TECH_TREE_GET: return Handle(ObjectOf<EEComplexUnit>(inA)->mPlayer->GetTechTree()->Get((long)ioArgs->i[0]));
     case EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS: return EEEvent::GetEventEffect(EEEvent::Get(ObjectOf<EETechTreeNode>(inA)->mData->mResearchedEvent)->GetEffect(0))->mNewUnitClass;
-    case EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE: return ObjectOf<EETechTreeNode>(inA)->GetIsAvailable();
     case EE_UNITS_GOAL_HOST_X_REPLACE_UNIT: EEReplaceUnit(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inA)->mPlayer->mPlayerID, ObjectOf<EEUnitClass>(inB)); return 0;
     case EE_UNITS_GOAL_HOST_GENERATE: ioArgs->f[0] = gPhysics->mRandom.Generate(); return 0;
     // the build/repair goal's
     // (EE_UNITS_GOAL_HOST_BUILD_UNIT's reads are Rust's views: rust_goal.rs build_unit_fields)
-    case EE_UNITS_GOAL_HOST_X_NODE_ID: return ObjectOf<EETechTreeNode>(inA)->mData->mID;
-    case EE_UNITS_GOAL_HOST_X_NODE_KIND: return ObjectOf<EETechTreeNode>(inA)->mData->mKind;
-    case EE_UNITS_GOAL_HOST_X_NODE_BUILD_TIME: return ee_gamecpp_tech_obj_build_time(ObjectOf<EETechTreeNode>(inA));
     case EE_UNITS_GOAL_HOST_IN_WORK_REACH: return EEIsInWorkReach(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEComplexUnit>(inB));
-    case EE_UNITS_GOAL_HOST_X_RESEARCH_CLASS: ObjectOf<EEPlayer>(inA)->mTechnologies->Research(ObjectOf<EEComplexUnit>(inB)->mUnitClass->GetTechnology(), NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_CHECK_BUTTONS: ee_units_player_rest(ObjectOf<EEPlayer>(inA), EE_UNITS_PLAYER_REST_MEDIA_CHECK, (uint64_t)((long)ioArgs->i[0]), 1, 0); return 0;
-    case EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE: return ObjectOf<EEPlayer>(inA)->mTechnologies->Get((long)ioArgs->i[0])->GetIsAvailable();
     case EE_UNITS_GOAL_HOST_X_SPACE_WALL: EECreateSpaceWallEnergyWall(ObjectOf<EEComplexUnit>(inA)); return 0;
     case EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE: gSoundManager->Play(ObjectOf<EESoundObject>(inA)->mSampleID, ObjectOf<EESoundObject>(inA)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: return Handle(gUIManager->GetMainGameForm());
@@ -285,8 +275,17 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_HIGH_TECH_TOOLS: return EEGetRules().Epoch(ObjectOf<EEComplexUnit>(inA)->mPlayer->mTechnologies->mCurrentEpoch).mHighTechTools;
     // the location goal's
     // the world searches' queries (world.rs): unit lists into the sink, tiles as ee_units_goal_push_tile
-    default:   // the combat goals' operations (EEUGRustCombat.cpp)
-        return EECombatGoalHostOp(inOp, inA, inB, ioArgs);
+    // the combat goals' operations (ee_combat EE_COMBAT_G_*, from 1000; TELL_GROUP, PATH_ATTEMPTS and the plain reads:
+    // goal_objects.rs), each the original's statement
+    case EE_COMBAT_G_CAN_REACH_TILE: return ObjectOf<EEComplexUnit>(inA)->CanReachTile((long)ioArgs->i[0], (long)ioArgs->i[1]);
+    case EE_COMBAT_G_VERIFY_TARGET:
+        ESVERIFY_AT(ee_units_uu_targetable(inA, (uint64_t)(uintptr_t)ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass(), 0) != 0, 729);
+        ESVERIFY_AT(ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass()->GetWeapon() >= 0 && ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass()->GetWeapon() < keeucwTotal, 730);
+        return 0;
+    case EE_COMBAT_G_STEP: EECombatStep((int32_t)ioArgs->i[0], ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnitGoal>((uint64_t)ioArgs->i[2]), ObjectOf<EEUnit>((uint64_t)ioArgs->i[1])); return 0;
+    case EE_COMBAT_G_CLASS_NAME: return ObjectOf<EEComplexUnit>(inA)->mUnitClass != NULL ? (int64_t)(uintptr_t)(const char*)ObjectOf<EEComplexUnit>(inA)->mUnitClass->mName : 0;
+    case EE_COMBAT_G_RELEASE_HEAL_EFFECT: ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT, ObjectOf<EEComplexUnit>(inA), NULL, 0); return 0;
+    case EE_COMBAT_G_CAN_HEAL: return EECanHeal(ObjectOf<EEUnit>(inA), ObjectOf<EEComplexUnit>((uint64_t)ioArgs->i[0]));
     }
     return 0;
 }

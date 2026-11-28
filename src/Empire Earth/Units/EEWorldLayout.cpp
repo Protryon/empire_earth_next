@@ -14,9 +14,13 @@
 #include "ee/EEMap.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPhysics.h"
+#include "ee/EEMedia.h"
+#include "ee/EEGraphicEffect.h"
+#include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
 #include "ee/EEHerd.h"
+#include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
 #include "ee/EERecordBase.h"
@@ -154,6 +158,9 @@ void EEWorldLayoutRegister()
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)
     theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();
+    theLayout.physics_random = offsetof(EEPhysics, mRandom);   // units round 14 (the class hosts' draws, detail tests)
+    theLayout.effect_detail = (uint64_t)(uintptr_t)&gEffectDetail;
+    theLayout.graphic_effect_fields = EERecordBaseOffset<EEGraphicEffect, EeDataGraphicEffectFields>();
     // the units' saves (the units' state lane: unit_save_views.rs)
     const size_t theModelAt = offsetof(EEComplexUnit, mPhysicalModel);
     theLayout.complex_patrol_group = offsetof(EEComplexUnit, mPatrolGroup);
@@ -186,6 +193,21 @@ void EEWorldLayoutRegister()
     theLayout.player_air_traffic = offsetof(EEPlayer, mAirTraffic);
     theLayout.player_last_unit = offsetof(EEPlayer, mLastUnit);
     theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
+    theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
+    theLayout.unit_in_store = offsetof(RTSUnit, mInUnitStore);
+    theLayout.formation_fields = offsetof(EEFormation, mOrientation);
+    // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
+    static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
+                  && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)
+                  && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
+    theLayout.player_unit_class_upgrades = offsetof(EEPlayer, mUnitClassUpgrades);   // player/tech round 4 (player_upgrades.rs)
+    theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
+    theLayout.town_patrol_group = offsetof(EETown, mPatrolGroup);
+    theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
+    theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
+    theLayout.player_name_text = offsetof(EEPlayer, mName) + offsetof(UWideString, mState);
+    theLayout.player_civ_name_text = offsetof(EEPlayer, mCivilization) + offsetof(EECivilization, mName) + offsetof(UWideString, mState);
+    theLayout.player_civilization = offsetof(EEPlayer, mCivilization);   // player/tech round 4 (civ_direct.rs)
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }

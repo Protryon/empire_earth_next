@@ -66,12 +66,8 @@ extern "C" int64_t ee_cp_place_host(const EeCpPlaceCtx* inContext, int32_t inOp,
     EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(EECPObject<EEPlayer>(inContext->player));
     const int64_t* v = io->v;
     switch (inOp) {
-    case EE_CP_PLACE_EPOCH:
-        return thePlayer->mTechnologies->mCurrentEpoch;
     case EE_CP_PLACE_PASSABILITY:
         return thePlayer->GetCitizenPassability();
-    case EE_CP_PLACE_RANGE: io->f[0] = thePlayer->mUnitClassUpgrades[(long)v[0]]->mRange;
-        return 0;
     case EE_CP_PLACE_TOWN_FIELDS:
         return (int64_t)EECPHandle(static_cast<EeTownFields*>(EECPObject<EETown>(inA)));
     case EE_CP_PLACE_HAS_PATHFINDING:
@@ -131,7 +127,7 @@ extern "C" int64_t ee_cp_place_host(const EeCpPlaceCtx* inContext, int32_t inOp,
     case EE_CP_PLACE_RANDOM:
         return gPhysics->GetRandom(0L, (long)v[0]);
     case EE_CP_PLACE_SPACE_DOCK_OPEN:
-        return EEIsSpaceDockSiteOpen((long)v[0], (long)v[1], thePlayer) ? 1 : 0;
+        return ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, (uint64_t)(uintptr_t)thePlayer, 0, (long)v[0], (long)v[1]) != 0 ? 1 : 0;   // uu_cloak.rs
     }
     return 0;
 }

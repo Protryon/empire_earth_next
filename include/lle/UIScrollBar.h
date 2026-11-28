@@ -33,15 +33,12 @@ public:
     virtual long DrawTextA() { return (long)this->Call(EeUiScrollBarCall::DrawText); }
     const UISlider* GetSlider() const { return reinterpret_cast<const UISlider*>(this->Call(EeUiScrollBarCall::Slider)); }
     virtual bool GetTabable() const { return false; }
-    void IncrementBy(long inAmount) { this->Call(EeUiScrollBarCall::IncrementBy, inAmount); }
     virtual long MouseLButtonDown() { return (long)this->Call(EeUiScrollBarCall::MouseLButtonDown); }
     virtual long MouseLButtonUp() { return (long)this->Call(EeUiScrollBarCall::MouseLButtonUp); }
     virtual long MouseMove(const GE2DPoint& inLocation) { return (long)(intptr_t)ee_ui_scroll_bar_call(this->mRust, EeUiScrollBarCall::MouseMove, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f)); }
     virtual long MouseRButtonDown() { return kErrorOK; }
     virtual long MouseRButtonUp() { return kErrorOK; }
     void SetCurrentRangeValue(unsigned long inValue) { this->Call(EeUiScrollBarCall::SetCurrentRangeValue, inValue); }
-    virtual void SetBgColor(const GEColor& inColor) { (intptr_t)ee_ui_scroll_bar_call(this->mRust, EeUiScrollBarCall::SetBgColor, 0, 0, UIF4((inColor.GetRed()), (inColor.GetGreen()), (inColor.GetBlue()))); }
-    virtual void SetBgOpacity(float inOpacity) { (intptr_t)ee_ui_scroll_bar_call(this->mRust, EeUiScrollBarCall::SetBgOpacity, 0, 0, UIF4(inOpacity, 0.0f, 0.0f)); }
     virtual void SetLocation(const GE2DPoint& inLocation) { (intptr_t)ee_ui_scroll_bar_call(this->mRust, EeUiScrollBarCall::SetLocation, 0, 0, UIF4((inLocation.GetX()), (inLocation.GetY()), 0.0f)); }
     void SetPageSize(unsigned long inPageSize) { this->Call(EeUiScrollBarCall::SetPageSize, inPageSize); }
     void SetRange(unsigned long inMin, unsigned long inMax) { this->Call(EeUiScrollBarCall::SetRange, inMin, inMax); }

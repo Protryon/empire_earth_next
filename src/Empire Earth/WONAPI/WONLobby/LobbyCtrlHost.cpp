@@ -2,32 +2,23 @@
 // The lobby screens' controls' shell and host (R6 WONLobby round 4): GameBrowserCtrl, GameStagingCtrl,
 // LobbyOptionsCtrl, GameUserListCtrl and the EE room's EELobbyGameOptionsCtrl are one Rust object each (rust/crates/ee_won_lobby/src/lobbyctl.rs). This unit is
 // the shell's two virtuals, the host (each op the original's statements on a control, an event, the lobby's model,
-// its settings or a global, with no decision) and the two config readers that were in GameBrowserCtrl.cpp and GameUserListCtrl.cpp.
+// its settings or a global, with no decision). The two config readers that were in GameBrowserCtrl.cpp and
+// GameUserListCtrl.cpp are lobby config kinds (lobbycfgrd.rs, R6 WON lobby/net round 40; LobbyNetCtrlHost.cpp).
 #include <windows.h>
-#include <stdio.h>
-#include <string>
-#include <list>
-#include <map>
-#include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/EELobbySound.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyGUI.h"
-#include "ee/wonapi/WONLobbyControlConfig.h"
+#include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONLobbyCore.h"
-#include "ee/wonapi/WONLobbyEvents.h"
 #include "ee/wonapi/WONLobbyModel.h"
 #include "ee/wonapi/WONLobbyPersistence.h"
 #include "ee/wonapi/WONLobbyControls.h"
-#include "ee/wonapi/WONLobbyScreens.h"
 #include "rust/won_net/http.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "rust/won_gui/guiconf.h"
-#include "ee/wonapi/WONLobbyGuard.h"
-#include "rust/won_lobby/lobbycfgrd.h"
-#include "rust/won_lobby/lobbyctl.h"
 #include "rust/won_lobby/rows.h"
+#include <set>
+#include "ee/wonapi/WONLobbyResourceGlobals.h"
+#include "rust/won_lobby/resource.h"
+#include "rust/won_lobby/lobbyids.h"
 
 namespace WONAPI {
 bool LobbyIAmReady();
@@ -135,10 +126,7 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
     case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
     case Op::Invalidate: aComp->Invalidate(); return 0;
-    case Op::EventControlId: return anEvent->GetControlId();
     case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
-    case Op::EventButton: return anEvent->mEv.button;
-    case Op::EventDoubleClick: return anEvent->mEv.flag;
     case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
     case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
     case Op::BrowserStopEnabled: return aBrowser->StopButtonEnabled() ? 1 : 0;
@@ -180,10 +168,6 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
     case Op::CurrentScreen: return (intptr_t)LobbyGetCurrentScreen();
     case Op::BroadcastDown: aComp->BroadcastEventDown(new LobbyEvent((int)b)); return 0;
-    case Op::MusicResume: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Resume(); return 0;
-    case Op::MusicStop: LOBBY_SOUND(LobbyGlobal_LobbyMusic_Sound)->Stop(); return 0;
-    case Op::ClickSoundMute: LOBBY_SOUND(LobbyGlobal_ButtonClick_Sound)->SetMuted(a != 0); return 0;
-    case Op::LogonSoundStop: LOBBY_SOUND(LobbyGlobal_SierraLogon_Sound)->Stop(); return 0;
     case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     case Op::FirewallTestDone: return LobbyIsFirewallTestDone() ? 1 : 0;
@@ -215,38 +199,60 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     // round 13's ops (the Internet controls)
     return LobbyNetCtrlHost(aCtl, inOp, a, b, c);
 }
+}
 
-// ---- the config readers (GameBrowserCtrl.cpp's and GameUserListCtrl.cpp's)
+// ---- WONLobbyResource.cpp until R6 WON GUI round 41 (the lobby's resource slots)
+using namespace WONAPI;
+// The lobby's resources: their slots, the table by id, registration, load and unload. The 469 resources are the
+// rows of ee_won's table (rust/crates/ee_won_lobby/src/resource.rs: each one's section, key and kind in the original's load
+// order, EeWonLobbyRes their names); the original's named globals are one slot per row (LOBBY_STRING(name) etc.).
 
+// the original's globals (0x5663f4..0x566a9c) and its id table (0x566944..), one slot per row
+LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT];
 
-// The instruction keys and the flag and value names these readers compare are ee_won's guiconf tables
-// (rust/crates/ee_won_gui/src/guiconf.rs); this unit keeps the reads, the objects and what each entry does.
-// the readers' statements (lobbycfgrd.rs composes them, R6 WON round 33); HOMELOCATION's path is this static
-// the config readers' reads (LobbyNetCtrlHost.cpp)
-intptr_t LobbyCfgReadHost(ComponentConfig* c, EeWonLobbyCfgRdOp inOp, intptr_t a, intptr_t b, intptr_t cc);
-static std::string sCfgRdPath;
-static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intptr_t b, intptr_t cc)
+// Registers the lobby's resource loader and control ids on the given (or a new) resource table and returns it
+ResourceConfigTablePtr LobbyResource_Init(ResourceConfigTable* theTable)
 {
-    typedef EeWonLobbyCfgRdOp Op;
-    ComponentConfig* c = static_cast<ComponentConfig*>(inCfg);
-    GameBrowserCtrlConfig* gb = static_cast<GameBrowserCtrlConfig*>(c);
-    GameUserListCtrlConfig* gu = static_cast<GameUserListCtrlConfig*>(c);
-    switch (inOp) {
-    case Op::BrowserBase: return WON_GUARDED(gb->ContainerConfig::Virtual24(*(const std::string*)a));
-    case Op::BrowserPathRead: return WON_GUARDED_V(sCfgRdPath = (std::string)c->ReadString(false));
-    case Op::BrowserPathIsFile: return WON_GUARDED(ee_won_url_kind(reinterpret_cast<const uint8_t*>(sCfgRdPath.data()), sCfgRdPath.size()) == EE_WON_URL_FILE); // URL(path).GetType()
-    case Op::BrowserPathResolve: return WON_GUARDED_V(sCfgRdPath = ComponentConfig::GetResourceFile(sCfgRdPath));
-    case Op::BrowserSetHome: return WON_GUARDED_V(LobbyCfgComp<GameBrowserCtrl>(c)->SetHomeLocation(sCfgRdPath));
-    case Op::GameUserListBase: return WON_GUARDED(gu->ContainerConfig::Virtual24(*(const std::string*)a));
-    default: return LobbyCfgReadHost(c, inOp, a, b, cc);
+    ResourceConfigTablePtr aTable=theTable;
+    if(theTable==NULL)
+        aTable=theTable=new ResourceConfigTable;
+    theTable->RegisterGlueResourceFunc(LobbyResource_SafeGlueResources);
+    // the controls by name, in the original's order (lobbyids.rs's rows)
+    int anId=0;
+    for(size_t i=0; const char* aName=ee_won_lobbyids_control(i,&anId); ++i)
+        theTable->RegisterControlId(aName,anId);
+    return aTable;
+}
+
+// Loads every lobby string, image and sound from its section of the resource table (ee_won's rows in order: a
+// section is looked up again where it changes, as the original's statements did)
+void LobbyResource_SafeGlueResources(ResourceConfigTable* theTable)
+{
+    ResourceConfig* aConfig = NULL;
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) {
+        EeWonResource aRow;
+        if (!ee_won_resource_row(i, &aRow))
+            break;
+        LobbyResourceSlot& aSlot = gLobbyResources[i];
+        if (aRow.new_section)
+            aConfig = theTable->SafeGetConfig(aRow.section);
+        switch (aRow.kind) {
+        case EeWonResKind::String: aSlot.mString = aConfig->SafeGetString(aRow.key); break;
+        case EeWonResKind::Image: aSlot.mImage = aConfig->SafeGetImage(aRow.key); break;
+        case EeWonResKind::Sound: aSlot.mSound = aConfig->SafeGetSound(aRow.key); break;
+        }
     }
 }
-static intptr_t CfgRd(ComponentConfig* inCfg, EeWonLobbyCfgRdCall inCall, const std::string& inKey, intptr_t d = 0) { return WonRethrow(ee_won_lobbycfgrd_call(inCfg, CfgRdHost, inCall, (intptr_t)inKey.data(), (intptr_t)inKey.size(), (intptr_t)&inKey, d)); }
 
-// Reads the HOMELOCATION layout key, resolving a file URL to the resource file path
-bool GameBrowserCtrlConfig::Virtual24(const std::string& instruction) { return CfgRd(this, EeWonLobbyCfgRdCall::GameBrowser, instruction) != 0; }
-
-
-// Accepts (and ignores) the CTRLLINKID layout key; passes other keys to the container's reader
-bool GameUserListCtrlConfig::Virtual24(const std::string& instruction) { return CfgRd(this, EeWonLobbyCfgRdCall::GameUserList, instruction) != 0; }
+// Releases every lobby image and sound and empties every lobby string (ee_won's rows in order)
+void LobbyResource_UnloadResources()
+{
+    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) {
+        LobbyResourceSlot& aSlot = gLobbyResources[i];
+        switch (ee_won_lobbyres_kind((EeWonLobbyRes)i)) {
+        case EeWonResKind::String: aSlot.mString.erase(); break;
+        case EeWonResKind::Image: aSlot.mImage = NULL; break;
+        case EeWonResKind::Sound: aSlot.mSound = NULL; break;
+        }
+    }
 }

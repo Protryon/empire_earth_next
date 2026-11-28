@@ -15,21 +15,15 @@
 #include "lle/LowLevelEngine.h"
 #include "lle/NEMessage.h"
 #include "lle/UResourceFile.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
 #include "lle/GETextureManager.h"
-#include "GEWindow.h"
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
 #include "lle/GERasterizer.h"
 #include "lle/GERhombus.h"
 #include "lle/GEModelManager.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/USingleton.h"
 #include "lle/SESoundManager.h"
 #include "lle/UIControl.h"
-#include "lle/FSRestorable.h"
 #include "lle/NESynchronousClient.h"
 #include "lle/NESynchronousServer.h"
 
@@ -39,7 +33,6 @@
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/EEGhostUnit.h"
 #include "ee/EEHumanPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EESaveGameFiles.h"
@@ -79,7 +72,6 @@
 #include "ee/EEAEManager.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EEWorldLayout.h"
-#include "rust/game/gamecpp.h"   // the bodies (ee_game gamecpp world.rs)
 #include "rust/game/civilization.h"
 #include "rust/game/rts.h"
 #include "rust/game/screens.h"
@@ -90,6 +82,7 @@
 #include "rust/render/gfx.h"
 #include "rust/sim/astar.h"
 #include "rust/sim/cp.h"
+#include "rust/game/gamecpp.h"
 
 // Unit-local declarations of functions and globals no header declares yet (provisional names)
 extern bool gLocalPlayerOut;                // 0x4e6099 (ee/EEMessage.h)
@@ -106,7 +99,6 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 void EEDumpGraphicObjectTable(FSFileSpec& inFile);
 void EEDumpLeakedUnits(FSFileSpec& inFile);
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
-void EEUpdateLandContinents();
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
 // Takes a player out of the game: marks them out, drops them from their teams, reveals the map to them (except a lost
@@ -244,7 +236,7 @@ extern "C" int64_t ee_units_game_over_host(int32_t inOp, int64_t inA, int64_t in
         // New (gameoptions.yaml defeat_without_recovery): the means to train a citizen
         EEPlayer* thePlayer = gWorld.mPlayers[inA];
         EETechTreeNode* theCitizen = thePlayer->mTechnologies != NULL ? thePlayer->mTechnologies->Get(kTechCitizen) : NULL;
-        return theCitizen == NULL || thePlayer->EEPlayer::CanAfford(theCitizen, kUnitTypeCitizen, 1);
+        return theCitizen == NULL || thePlayer->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, theCitizen, kUnitTypeCitizen, 1, true) != 0;
     }
     }
     return 0;
@@ -448,7 +440,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlRepairPointers: PL->RepairPointers((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::PlUpgradeAt: return P64(PL->mUnitClassUpgrades[a[0]]);
     case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->LoadMedia(PL, (long)a[1]);
         break;
     case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->UnloadMedia(PL);
@@ -474,7 +465,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
         break;
-    case O::PlComputerPlayer: return P64(PL->mComputerPlayer);
     case O::PlRefreshTownGroups: PL->RefreshTownGroups();
         break;
     case O::PlAddOwnSight: PL->AddOwnSight((EEMapTile*)a[0], (long)a[1], (long)a[2]);
@@ -514,7 +504,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UnNext: return P64(static_cast<EEUnit*>(UN->mNext));
     case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
     case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
-    case O::UnTile: return P64(UN->mTile);
     case O::UnIsFoundation: return UN->IsFoundation();
     case O::UnLoadMedia: UN->LoadMedia(a[0] != 0);
         break;
@@ -538,16 +527,12 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::CxFindContacts: ee_units_cu_body(EE_UNITS_CU_DO_FIND_CONTACTS, CX, 0, 0, 0);
         break;
     case O::CxPreviousPart: return P64(CX->mPreviousPart);
-    case O::CxContainer: return P64(CX->mContainer);
-    case O::RefUnitReference: UN->Reference();
-        break;
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
         break;
     case O::UcAddToTile: UC->AddToTile((EEUnit*)a[0]);
         break;
     case O::UcAddToRegion: UC->AddToRegion((EEUnit*)a[0]);
         break;
-    case O::UnitClassCount: return EEUnitClassCount();
     case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
         break;
     case O::LogAfterGone: fprintf(stderr, "EE-UNITLIST: placement after a unit no longer in the list (id %08lx), from the head\n", ((RTSUnit*)p)->mUnitID);
@@ -580,7 +565,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UiEditorForm: return P64(gUIManager->GetScenarioEditorForm());
     case O::UiEditorClearSelection: gUIManager->GetScenarioEditorForm()->ClearSelection();
         break;
-    case O::UiInScenarioEditor: return gUIManager->mInScenarioEditor;
     case O::UserInterfacePresent: return gUserInterface != NULL;
     case O::UiPostUpdateBackground: gUserInterface->PostUpdateBackgroundMedia();
         break;
@@ -638,7 +622,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::CommIsServer: return gCommunications->IsServer();
     case O::CommCTsProcessed: return gCommunications->GetNumberOfCTsProcessedInPhysics();
-    case O::CommIsMultiplayer: return gCommunications->GetIsMultiplayerSession();
     case O::CommServer: return P64(dynamic_cast<EEServer*>(gCommunications));
     case O::ServerIsPaused: return ((EEServer*)p)->GetIsGamePaused();
     case O::ServerPause: ((EEServer*)p)->PauseGame();
@@ -653,7 +636,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::ContinentBuildRegions: gContinentManager.BuildRegions((EEMap*)a[0]);
         break;
-    case O::UpdateLandContinents: EEUpdateLandContinents();
+    case O::UpdateLandContinents: ee_units_ck_body(EE_UNITS_CK_DO_UPDATE_LAND_CONTINENTS, 0, 0, 0, 0);
         break;
     case O::AiCollectComputerPlayers: ee_ai_collect_computer_players();
         break;
@@ -740,11 +723,7 @@ double EEWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     typedef EeGameCpp O;
     switch (inOp) {
     case O::VariantFactor: return EEGameVariant::GetGameVariant(W->mGameOptions.GetVariant())->GetFactor((long)a[0]);
-    case O::ViewportHalfWidth: return gViewport.GetHalfWidth();
     case O::ViewportOrthoWidth: return gViewport.GetOrthographicRectangle().GetWidth();
-    case O::ViewportXCenter: return gViewport.GetXCenter();
-    case O::ViewportYCenter: return gViewport.GetYCenter();
-    case O::WsRandom: return gPhysics->GetRandom(f[0], f[1]);
     default: return EEGameStateOpF(inOp, p, a, f);
     }
     return 0.0;

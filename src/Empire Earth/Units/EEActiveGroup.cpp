@@ -50,20 +50,6 @@ extern "C" int64_t ee_units_ag_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     // (the goals' kinds, the gather and patrol goals' units, a unit's sphere and the regions' size: ag_host.rs)
     case EE_UNITS_AG_SEND: ee_gamecpp_msg_group_command(static_cast<EEGroup*>(theGroup), (EEUnit*)(uintptr_t)inB, theGroup->GetPlayer()->GetPlayerID(), (long)inC, 0);
         return 0;
-    case EE_UNITS_AG_FORMATION_CENTER: theGroup->GetFormation()->mCenter = *reinterpret_cast<GE3DPoint*>(io->p);
-        return 0;
-    case EE_UNITS_AG_FORMATION_HEADING: theGroup->GetFormation()->mHeading = io->f;
-        return 0;
-    case EE_UNITS_AG_FORMATION_ORIENT: theGroup->GetFormation()->mOrientation.SetOrientationYPR(io->f, 0.0f, 0.0f);
-        return 0;
-    case EE_UNITS_AG_ARRANGE: {
-        std::vector<EEFormationSlot> theSlots;
-        theGroup->GetFormation()->Arrange(theGroup, theSlots);
-        for (size_t i = 0; i < theSlots.size(); i++)
-            ee_units_ag_push((EeUnitsAgListHandle*)io->list, EEObj(theSlots[i].mUnit),
-                             (const float(*)[3])&theSlots[i].mPosition.mX, theSlots[i].mHeading);
-        return 0;
-    }
     case EE_UNITS_AG_CAP_FACTOR: io->f = gWorldTable.GetFloatValue(kWorldGroupSpeedCapFactor);
         return 0;
     // (EE_UNITS_AG_UNIT's reads, the group's record and members, the units' formation places and special attack,
@@ -88,7 +74,6 @@ extern "C" int64_t ee_units_ag_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_AG_SET_SQUADRON: ee_units_cu_body(EE_UNITS_CU_DO_SET_SQUADRON_GOALS, theUnit, (int64_t)(uintptr_t)theOther, inC != 0, 0);
         return 0;
     case EE_UNITS_AG_CALAMITY_COST: return ((EECalamityClass*)(uintptr_t)inA)->GetCost();
-    case EE_UNITS_AG_NODE_HAS_TYPE: return ((EETechTreeNode*)(uintptr_t)inA)->Contains(((EEComplexUnit*)(uintptr_t)inB)->mUnitClass->mUnitType);
     case EE_UNITS_AG_RANDOM: return gPhysics->GetRandom((long)inC, (long)inD);
     case EE_UNITS_AG_TILE_PRESENT: return ::gWorld.mMap->GetTile(UMFloorUnsigned(io->p[0]), UMFloorUnsigned(io->p[1])) != NULL;
     case EE_UNITS_AG_TILE_HEIGHT: io->f = ::gWorld.mMap->GetTile(UMFloorUnsigned(io->p[0]), UMFloorUnsigned(io->p[1]))->GetHeight();

@@ -22,7 +22,7 @@ class GETerrainMesh;
 class EEComplexUnit;
 class EEHerd;                               // ee/EEHerd.h (EEComplexUnit+0x200)
 struct EEPUnitSwap;                         // ee/EEPhysics.h (ReplaceUnits)
-template <class T> class UMemoryPool;   // lle/UMemoryPool.h (EEComplexUnit::sMemoryPool)
+template <class T> class UMemoryPool;   // lle/UList.h (EEComplexUnit::sMemoryPool)
 class EEGraphicEffect;
 class SESMInstanceNode;                 // lle/SESMInstanceNode.h (EEComplexUnit::SetSound)
 class EEGraphicObject;                      // ee/EEGraphicObject.h
@@ -218,7 +218,6 @@ public:
     // name)
     // (inArg4/inArg5 read as bytes: bool)
     bool CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount);
-    void AddResourceAmount(long inValue) { this->mResourceAmount += inValue; }   // 0x228d4d: mL40 += inValue (provisional name)
     // 0x229278 / 0x2292ad (cdecl): a new EEUnit, then Init (provisional names)
     static EEUnit* Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer);
     static EEUnit* Create() { return new EEUnit; }
@@ -329,7 +328,6 @@ public:
     float DistanceSquaredTo(EEComplexUnit* inUnit);   // u12a_small.rs
     void SetPower(long inValue) { if (this->mPower != inValue) this->mPower = inValue; }  // inline (the cast-calamity goal's cost)
 
-    virtual bool IsNextToTile(long inX, long inY); // original1fab56 ret8/AL; sole footprint caller
     virtual bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
     virtual void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
 
@@ -357,7 +355,6 @@ public:
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
     EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
-    bool GarrisonUnit(EEComplexUnit* inCargo);  // 0x1f5ebf (the garrison goal) (provisional name)
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
     EEUnitGoal* GetQueuedGoal(unsigned long inIndex);
@@ -377,7 +374,6 @@ public:
     void SetCurrentPhysicsAction(unsigned long inValue) { if (this->mCurrentPhysicsAction != inValue) this->mCurrentPhysicsAction = inValue; }
     void SetRottingAwayTime(long inValue) { if (this->mRottingAwayTime != inValue) this->mRottingAwayTime = inValue; }
     void UpdateOrbitals();                    // 0x20e086 (EEUCProjectile::Update, first) (provisional name)
-    void SetOpacityChain(float inValue);      // 0x216c22 (EEUCProjectile::Update: 1 - z/6 when below the ground) (provisional name)
     void SetInitialContactLocation(const GE3DPoint& inPoint) { if (this->mInitialContactLocation != inPoint) this->mInitialContactLocation = inPoint; }  // 0x215246 (EEUCLandable.cpp) (provisional name)
     void ContinueProduction();  // 0x216d2d (EEUCLandCitizen::Update) (provisional name)
     void UpdateTurrets();                   // 0x20e14c (EEUCSpaceship::Update, after the physics model) (provisional name)
@@ -506,7 +502,6 @@ public:
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue[inIndex]; }
     bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.begin(), this->mBuildQueue.end(), inTechnology) != this->mBuildQueue.end(); }  // 0x937dd (the main group's technology buttons) (provisional name)
-    void ApplyMorale(long inValue, long& outValue);  // 0x1fbd81: inValue less 0.8 of it with positive morale, plus 0.6 with negative
     bool ReleaseHeld(EEComplexUnit* inUnit);  // 0x1fca95: removes inUnit from mHeldUnits
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
@@ -526,7 +521,6 @@ public:
     void SetIsCommandable(bool inValue) { if (this->mIsCommandable != inValue) this->mIsCommandable = inValue; }  // (EEUnitClass::UnitDied)
     void SetB342(bool inValue) { if (this->mIsClearanceGranted != inValue) this->mIsClearanceGranted = inValue; }  // (EEAirTrafficControl::ClearAirportQueue: cmp then store through the address)
     // (provisional names; types inferred)
-    void ReleaseConversionEffect();         // 0x1f6f99: the mL2C0 effect off
     static void ReleasePool();              // 0x1f8be7 (cdecl; 0x144295): the pool's stats, then Release
     void UpdateAreaEffects(unsigned long inValue) { this->mAreaEffects.MoveAndUpdate(GE2DPoint(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY()), (float)inValue); }  // 0x1ff7f8 (EEAEManager 0x27b693): the area effects at the unit's 2D location (provisional name)
     bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
@@ -574,7 +568,6 @@ public:
     EEActiveGroup* GetActiveGroup() const { return this->mActiveGroup; }
     EEUnitGoal* GetGoalState() const { return this->mGoalState; }
     EEUnitBehavior* GetBehavior() const { return this->mBehavior; }
-    float GetCollisionResolutionCount() const { return this->mCollisionResolutionCount; }
     bool GetIsDisabled() const { return this->mIsDisabled; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     bool GetIsBuilt() const { return this->mIsBuilt; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     // Port (not in the original, not saved): a human shift-queued a build or repair (EEMBuildUnit, EEMRepairUnit),
@@ -686,7 +679,6 @@ public:
     bool FacesTarget(EEComplexUnit* inUnit, EEUnit* inTarget, bool inUseTolerance);  // 0x233a14 (EEUGHealUnit)
     // 0x238087: the projectile launch from the weapon tag point (FireShot) (provisional name)
     void LaunchFromTurret(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& inLocation);
-    void FireShot(EEComplexUnit* inUnit);   // 0x231312 (EEUGAttackGround::Step; provisional name)
     bool FacesPoint(EEComplexUnit* inUnit, const GE3DPoint& inLocation, bool inUseTolerance);  // 0x233a72 (EEUGAttackGround::EvaluateCondition)
     void Regenerate(EEComplexUnit* inUnit);  // 0x239d8a (units whose stats +0x15c is positive)
     bool IsDropSite();                      // 0x4249 (inline in the real header: an out-of-line COMDAT; EEUGBuildRepair::FindNextWork) (provisional name)

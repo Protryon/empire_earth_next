@@ -164,7 +164,7 @@ public:
     void SetUnloadTransport(EEComplexUnit* inTransport);
     bool CanUnloadAtDestination();
 
-    // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRustCombat.cpp): an attack on the
+    // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
     // ground at inTarget (kGoalAttackGround; EEUGAttackGround(inTarget, inArg), the load's at 0, 0, 0) and its point
     static EEUnitGoal* NewAttackGround(const GE3DPoint& inTarget, bool inArg);
     GE3DPoint GetGroundTarget();

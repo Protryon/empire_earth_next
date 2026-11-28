@@ -2,27 +2,14 @@
 // network logic (LAN or Internet)
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
-#include <string>
-#include <list>
-#include <map>
-#include <set>
-#include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyCore.h"
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
-#include "ee/wonapi/WONLobbyParser.h"
-#include "ee/wonapi/WONLobbyLogic.h"
-#include "ee/wonapi/WONLobbyScreens.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONCRC16.h"
-#include "ee/wonapi/EELobbySound.h"
 #include "ee/wonapi/WONLobbyDialogs.h"
-#include "ee/wonapi/WONLobbyModel.h"
 #include "ee/wonapi/WONLobbyEvents.h"
 #include "rust/won_lobby/netdisp.h"
 #include "rust/won_lobby/lobbyprv.h"
@@ -63,10 +50,6 @@ static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
     }
     return 0;
 }
-// Returns the network logic for a game type: LAN for LAN and direct-connect games, routing for Internet
-NetLogic* LobbyGetNetLogic(LobbyGameType type) { return (NetLogic*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::NetLogic, (intptr_t)type, 0); }
-// Returns the network logic for the current game type
-NetLogic* LobbyGetCurNetLogic() { return (NetLogic*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::CurNetLogic, 0, 0); }
 // Makes the game's type current and hosts it on that network; returns whether hosting succeeded
 bool LobbyNetHostGame(LobbyGame* game) { return ee_won_netdisp_call(NetHost, EeWonNetDispCall::HostGame, (intptr_t)game, 0) != 0; }
 // Makes the game's type current and joins it on that network; returns whether joining succeeded

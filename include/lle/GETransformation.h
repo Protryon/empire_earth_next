@@ -1,7 +1,7 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GETransformation.h (RECONSTRUCTION). Requires GE2DPoint.h, GEVector.h,
-// GE3DPoint.h, GEOrientation.h. The matrix algorithms are Rust (ee_base transform.rs, ee_render geval values.rs;
-// lle/GERust.h): the simulation copies transformations everywhere, as the sixteen floats as they are (bit for bit),
-// and compares them as IEEE does (a NaN never equals).
+// C:\EEX\Low-Level Engine\Graphics Engine\GETransformation.h (RECONSTRUCTION). Requires GE2DPoint.h, GE3DPoint.h
+// (GEVector). GEOrientation (GEOrientation.h in the original) is here too (LLE/UI round 2). The matrix algorithms
+// are Rust (ee_base transform.rs, ee_render geval values.rs; lle/GERust.h): the simulation copies transformations
+// everywhere, as the sixteen floats as they are (bit for bit), and compares them as IEEE does (a NaN never equals).
 #ifndef LLE_GETRANSFORMATION_H
 #define LLE_GETRANSFORMATION_H
 
@@ -9,6 +9,23 @@
 
 #include "lle/LLEForward.h"
 #include "rust/base/records.h"
+
+// C:\EEX\Low-Level Engine\Graphics Engine\GEOrientation.h (RECONSTRUCTION, minimal: what GETransformation's
+// orientation overloads read). Yaw/pitch/roll order from GETransformation::Rotate(const GEOrientation&) 0xd828.
+class GEOrientation : public EeGeOrientation {   // the Rust record (mYaw, mPitch, mRoll; rust/base/math.h)
+public:
+    GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {}
+    GEOrientation(float inYaw, float inPitch, float inRoll) : EeGeOrientation{inYaw, inPitch, inRoll} {}
+    float GetYaw() const { return this->mYaw; }  // exported 0x10011ec0 (ICF `fld [ecx]; ret`)
+    float GetPitch() const { return this->mPitch; }
+    float GetRoll() const { return this->mRoll; }
+    // yaw, pitch and roll from (to) an open file; kErrorNotOpen when it is not open
+    template <class F> long Load(F& inFile) { return ee_ge_orientation_load(GERust(*this), GERustFile(inFile)); }
+    template <class F> long Save(F& inFile) { return ee_ge_orientation_save(GERust(*this), GERustFile(inFile)); }
+    void SetPitch(float inPitch) { this->mPitch = inPitch; }
+    void SetRoll(float inRoll) { this->mRoll = inRoll; }
+    void SetYaw(float inYaw) { this->mYaw = inYaw; }
+};
 
 class GETransformation : public EeGeTransformation {   // the Rust record (mMatrix: row-major 4x4, the translation in
 public:                                                // column 3; rust/base/math.h)
@@ -51,8 +68,6 @@ public:                                                // column 3; rust/base/ma
     float DistanceTo(const GETransformation& inTransformation) const { return ee_ge_t_distance_to(GERust(*this), GERust(inTransformation)); }
     float DistanceSquaredTo(const GE3DPoint& inPoint) const { return ee_ge_t_distance_squared_to_point(GERust(*this), GERust(inPoint)); }
     float DistanceSquaredTo(const GETransformation& inTransformation) const { return ee_ge_t_distance_squared_to(GERust(*this), GERust(inTransformation)); }
-    void Dump() const {}
-    unsigned long GetChecksum() const { return 0; }
     // inline: the exported COMDAT sits in GE3DPoint.cpp's GETransformation block (0x1000d783); GEQuaternion
     // (0x10023219) reads every element through it (fld + faddp/fsubp, no memory operands)
     float GetElement(unsigned long inRow, unsigned long inColumn) const { return this->mMatrix[inRow][inColumn]; }
@@ -79,7 +94,6 @@ public:                                                // column 3; rust/base/ma
     void SetX(float inX) { this->mMatrix[0][3] = inX; }  // exported, ICF-folded
     void SetY(float inY) { this->mMatrix[1][3] = inY; }
     void SetZ(float inZ) { this->mMatrix[2][3] = inZ; }
-    unsigned long SizeOf() { return sizeof(GETransformation); }
 };
 
 inline GE3DPoint::GE3DPoint(const GETransformation& inTransformation)

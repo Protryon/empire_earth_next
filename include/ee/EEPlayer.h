@@ -165,7 +165,7 @@ public:
 class EETechTree;
 extern EETechTree gTechTree;                // 0x52fd98 (Empire Earth.cpp: the database's tree)
 // the host of every walk (ctx: the tree; ee_game tech_tree host.rs)
-int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EETechTree.cpp
+int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io);   // EEPlayer.cpp
 
 // What a node's mData points to (sizeof 0x84; most fields copied from the 0x10c-byte database record): the Rust
 // record EeTechNodeDataFields (ee_sim tech nodes.rs: the costs, kind, id, events, prerequisites, unit classes and
@@ -223,36 +223,25 @@ public:
     EETechTree();   // every epoch, the prehistoric one current
     ~EETechTree();   // 0x1cbd99: the saved game's lists, the epochs
     EETechTree(const EETechTree&) = delete;
-    void SetPlayerIndex(long inValue) { this->mPlayerIndex = inValue; }   // the player's index (provisional name)
     // an epoch's id is its position; a node is found in its epoch (EETechTreeEpochOf)
     EETechTreeNode* Get(long inID);
     RTSTechTreeNodeData* GetData(long inID) { return this->Get(inID)->mData; }   // inline (editor P7)
     // 0x1cbdf0 (the database): every epoch block of the file, the epoch count, the epoch range reset to all epochs
     long Load(FSFileSpec& inFile);
     static void BuildUnitClassInfo() { gTechTree.Walk(EeTechTreeOp::BuildUnitClassInfo); }   // 0x1cbe4a (gTechTree's events by unit class)
-    // the researched/obsolete state of every tech and epoch, weighted by position (ee_tech tree_checksum)
-    void GetChecksum(ESChecksum& ioChecksum);
-    // whether a tech's model or sound effect for a unit class is the latest one the tree still uses
-    static bool IsLatestEffect(EETechTree* inTree, long inID, long inUnitClass, long inKind) { return ee_tech_is_latest_effect(inTree, &EETechHost, inTree, (int32_t)inID, (int32_t)inUnitClass, (int32_t)inKind); }
     EEPlayer* GetPlayer();   // by index when no player pointer is set
     // a loaded tree's state reapplied: editor-obsoleted techs, the epoch range, research, each epoch's counters, then
     // the interface
     void ApplySavedState(bool inApplyObsoleted, bool inApplyResearch) { this->Walk(EeTechTreeOp::ApplySavedState, inApplyObsoleted ? 1 : 0, inApplyResearch ? 1 : 0); }
-    // 0x1ccbc9 (saved game): the research, obsolete and editor-obsoleted ids, the epochs and each epoch's state
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     void MakeObsolete(long inID) { this->Walk(EeTechTreeOp::MakeObsolete, inID); }
     void SetPrerequisite(long inID, long inPrerequisite) { this->Walk(EeTechTreeOp::SetPrerequisite, inID, inPrerequisite); }
     // 0x1ccec2 (inUnit: the researching unit, passed on to EEEvent::Trigger) (TTRS, TEST ONLY)
     void Research(long inID, EEComplexUnit* inUnit) { this->Walk(EeTechTreeOp::Research, inID, 0, inUnit); }
-    long Save(unsigned long, unsigned long, FSFile& outFile);
     // forward to an epoch (never back), recorded in statistics series 0xc, researching up to it
     void SetEpoch(long inEpoch) { this->Walk(EeTechTreeOp::SetEpoch, inEpoch); }
     void ResetEpochRange(long inStart, long inEnd) { this->Walk(EeTechTreeOp::ResetEpochRange, inStart, inEnd); }   // the current epoch its start, no research
-    void SetNodeAvailable(long inID, bool inValue) { this->Walk(EeTechTreeOp::SetNodeAvailable, inID, inValue ? 1 : 0); }   // unless it has a research delay
     // for the local player's tree, the new epoch's name shown and the main game form's group panel refreshed
     void UpdateInterface(bool inEpochChanged);
-    // another tree's epochs, epoch range and player; the copy is not marked loaded
-    EETechTree& operator=(const EETechTree& inOther);
     int32_t Walk(EeTechTreeOp inOp, long inA = 0, long inB = 0, EEComplexUnit* inUnit = NULL) { return ee_tech_walk_tree(this, &EETechHost, inOp, this, (int32_t)inA, (int32_t)inB, inUnit); }
 };
 inline int32_t EETechTreeNode::Walk(EeTechNodeOp inOp, long inA, bool inB, EEComplexUnit* inUnit)
@@ -291,7 +280,6 @@ public:
     // the series' largest value, last value (0 without one), the points whose next one is larger
     unsigned long GetValue(unsigned long inSeries);
     unsigned long GetLastValue(unsigned long inSeries);
-    unsigned long CountIncreases(unsigned long inSeries);
     void Clear();
     EEPlayerStatistics& operator=(const EEPlayerStatistics& inStatistics);
     void SetName(UWideString inName) { this->mName = inName; }
@@ -353,23 +341,26 @@ public:
     virtual void NoticeTargetPlayer(EEPlayer* inPlayer, bool inFlag) {}  // +0x58 0x163d6f (EESMEffect 0x1be94e passes (another player, false); 0x55cee tests a byte; ret 8: EEComputerPlayer 0x2dca6 forwards both)
     virtual void Virtual60() {}               // +0x60
     virtual void UnitCompleted(EEComplexUnit* inUnit) { EEPlayerUnits(this, 3, inUnit); }  // +0x68 0x164003 (ret 4: EEComputerPlayer 0x2e1e9 forwards it)
-    virtual long ScaleCost(long inCost) { return inCost; }  // +0x6c 0xa549a
+    virtual long ScaleCost(long inCost);  // +0x6c 0xa549a (its own: the cost)
     // +0x70 0x164bea (ret 0xc): reads inUnit's mStats/mUnitClass and inOther's class, then 0x16542e (provisional name)
     virtual bool CanAffordRepair(EEUnit* inUnit, EEUnit* inOther, unsigned long inValue);  // (bool: EEUGBuildRepair::EvaluateCondition tests al)
     EEUnit* GetNearestConstructionSite(EEComplexUnit* inUnit);  // 0x164820 (the next unit inUnit should build; EEUGBuildRepair::FindNextWork) (provisional name)
     virtual bool IsHuman() { return false; }                 // +0x74 (EEPlayer::SwapClassButtonMedia tests `al == 1`)
     // inline accessors the diplomacy form expands (EEUIEDSOpen 0x1d4165 reads each through a temporary;
     // provisional names)
-    unsigned long GetGameResult() const { return this->mGameResult; }
     long GetEnemy(unsigned long inPlayer) const { return this->mEnemies[inPlayer]; }
     // inline: inPlayer is this player or not at war with it (EECPCombatManager::IsValidTarget 0x473684 compares the
     // result as a byte: `cmp al, bl` for `== false`) (provisional name)
     bool IsAlly(EEPlayer* inPlayer) { return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0; }
     virtual long GetExtraPopulation(long inUnitClass) { return 1; }  // +0x78 0xa54a1 (`push 1; pop eax; ret 4`: a long, not a bool)
-    virtual long GetPopulationLimit(long inArg);  // +0x7c 0x16528b (ret 4: mB24 + mB20 + a global; EECPCombatStrategy 0x771be)
+    // +0x7c 0x16528b (its own: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit; EECPCombatStrategy 0x771be)
+    virtual long GetPopulationLimit(long inArg);
     // +0x80 (conscription 0xafe5f) (provisional name)
     // (0x16566a: arg 3 is a count, multiplied with each cost: `imul` in CanAffordScaled)
     virtual bool CanAfford(EETechnology* inTechnology, long inUnitType, long inCount);
+    // GetHeroCount, ScaleCost, GetPopulationLimit, CanAfford: EEComputerPlayer's when mComputerPlayer is set, else (or
+    // with inBase: the qualified EEPlayer:: calls) EEPlayer's own (ee_units player_econ.rs ee_units_player_virtual)
+    int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
     // +0x84 0x16569c (ret 0xc; EEComputerPlayer's 0x2f16d passes its unit third)
     virtual void DamageTaken(long inPlayer, long inAmount, EEUnit* inUnit);
     virtual void EpochMediaLoaded(long inEpoch) {}  // +0x88 (0x157269 `ret 4`, empty; EETechTreeNode 0x1cf989 passes a node's +0x4c)

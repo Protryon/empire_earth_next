@@ -32,12 +32,8 @@ public:
 
     // Rebuilds the list from every column's points (every inStep-th y), last column first
     void BuildPointList(std::vector<U2DPoint<long> >& outList, long inStep) { List(false, inStep, outList); }
-    // Deletes every column and empties the set
-    void Clear() { ee_sparse_clear(this->mPoints); }
     // Returns whether the set holds the point
     bool Contains(const U2DPoint<long>& inPoint) const { return ee_sparse_contains(this->mPoints, (int32_t)inPoint.mX, (int32_t)inPoint.mY); }
-    // Rebuilds the set from a point list, sizing the column array from the list's x range
-    void Create(const std::vector<U2DPoint<long> >& inPoints) { InsertList(inPoints, true); }
     // Returns the point itself if it is in the set, else the nearest point of the set (squared distance)
     U2DPoint<long> GetClosestPoint(const U2DPoint<long>& inPoint)
     {
@@ -51,13 +47,10 @@ public:
     EeSparseArray* const* GetHandleSlot() const { return &this->mPoints; }
 
     static U2DPoint<long> Point(EePoint inPoint) { return U2DPoint<long>(inPoint.x, inPoint.y); }
-    static float Generate(void* inRandom) { return static_cast<URandom*>(inRandom)->Generate(); }
     // The handle's point list (BuildPointList / GetOnlyExtremeEdgePoints) into outList, cleared first
     void List(bool inExtremes, long inStep, std::vector<U2DPoint<long> >& outList)
         { ee_sparse_points_into(this->mPoints, inExtremes, (int32_t)inStep, &outList, Resize<U2DPoint<long> >); }
-    void InsertList(const std::vector<U2DPoint<long> >& inPoints, bool inCreate)
-        { ee_sparse_insert_longs(this->mPoints, reinterpret_cast<const long*>(inPoints.data()), inPoints.size(), inCreate); }
-    // a vector Rust fills (ee_sparse_points_into, ee_sparse_raw_into): resized, its data as longs
+    // a vector Rust fills (ee_sparse_points_into): resized, its data as longs
     template <class T> static long* Resize(void* inVector, size_t inCount)
         { return reinterpret_cast<long*>((static_cast<std::vector<T>*>(inVector)->resize(inCount), static_cast<std::vector<T>*>(inVector)->data())); }
     EeSparseArray* mPoints;                 // the points (ee_sparse_new)

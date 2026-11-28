@@ -8,14 +8,10 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 #include "lle/LowLevelEngineCore.h"
-#include "lle/UMFastMath.h"
 #include "lle/GE2DPoint.h"
-#include "lle/GEVector.h"
 #include "lle/GE3DPoint.h"
 #include "lle/GE3DLine.h"
-#include "lle/GE3DPlane.h"
 #include "lle/GERectangle.h"
-#include "lle/GEOrientation.h"
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 

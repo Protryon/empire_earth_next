@@ -146,7 +146,7 @@ public:
 EEMRecord* EENewFullGameOptions(const EEGameOptions& inOptions);
 EEMRecord* EENewFullPlayerInformation(const EEGameOptionsPlayer& inPlayer);
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of
-// inUnitType in inRectangle (EEUnitPicker), compressed; and its units decoded (the compressed blob's ids)
+// inUnitType in inRectangle (EEUnitPicker), compressed
 EEMRecord* EENewSelectUnits(const GERectangle& inRectangle, long inUnitType, unsigned char inType);
 
 // The lobby slot fields EEMPlayerInformation updates (mField; Execute): 0 type, 1 ping, 2 colour, 3 team,

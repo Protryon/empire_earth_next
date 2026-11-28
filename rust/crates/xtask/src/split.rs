@@ -27,13 +27,13 @@ pub const RECORDS: &str = "records";
 pub const CPP_VALUES: &[(&str, &str, &str)] = &[
     ("EeGe2DPoint", "GE2DPoint", "lle/GE2DPoint.h"),
     ("EeGe3DPoint", "GE3DPoint", "lle/GE3DPoint.h"),
-    ("EeGeVector", "GEVector", "lle/GEVector.h"),
+    ("EeGeVector", "GEVector", "lle/GE3DPoint.h"),
     ("EeGe3DLine", "GE3DLine", "lle/GE3DLine.h"),
-    ("EeGe3DPlane", "GE3DPlane", "lle/GE3DPlane.h"),
+    ("EeGe3DPlane", "GE3DPlane", "lle/GE3DLine.h"),
     ("EeGeTransformation", "GETransformation", "lle/GETransformation.h"),
-    ("EeGeOrientation", "GEOrientation", "lle/GEOrientation.h"),
+    ("EeGeOrientation", "GEOrientation", "lle/GETransformation.h"),
     ("EeGeQuaternion", "GEQuaternion", "lle/GEQuaternion.h"),
-    ("EeGeBoundingBox", "GEBoundingBox", "lle/GEBoundingBox.h"),
+    ("EeGeBoundingBox", "GEBoundingBox", "lle/GEModel.h"),
     ("EeGeRectangle", "GERectangle", "lle/GERectangle.h"),
     ("EeGeColor", "GEColor", "lle/GEColor.h"),
     ("EeU2DPointLong", "U2DPoint<long>", "lle/U2DPoint.h"),
@@ -44,14 +44,10 @@ pub const CPP_VALUES: &[(&str, &str, &str)] = &[
 /// need each other: `lle/LowLevelEngine.h`'s geometry block).
 const CPP_VALUE_CHAIN: &[&str] = &[
     "lle/LowLevelEngineCore.h",
-    "lle/UMFastMath.h",
     "lle/GE2DPoint.h",
-    "lle/GEVector.h",
     "lle/GE3DPoint.h",
     "lle/GE3DLine.h",
-    "lle/GE3DPlane.h",
     "lle/GERectangle.h",
-    "lle/GEOrientation.h",
     "lle/GETransformation.h",
 ];
 

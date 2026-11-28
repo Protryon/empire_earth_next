@@ -38,7 +38,6 @@ public:
     // Copies another area's name, text, rectangle, anchor, select mode and ID (not its tile cache)
     // 0x1ba2b2 (EEScenarioManager 0x1b12ff; provisional name)
     void Copy(const EESMArea& inArea) { ee_scenario_en_area_copy(this, (void*)&inArea); }
-    U2DPoint<long> GetCenterTile();         // 0x1ba315: hidden-result ABI; by-value spelling inferred
     const UWideString& GetName() const { return this->mName; }  // inline (DuplicateArea 0x5b120d)
     // inline (COMDAT 0x17d381, first emitted by the editor's area screen; Reset 0x1afbb1 calls it) (provisional name)
     void SetAnchor(const U2DPoint<long>& inAnchor) { ee_scenario_en_area_set_anchor(this, inAnchor.mX, inAnchor.mY); }

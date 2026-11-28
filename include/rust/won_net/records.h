@@ -300,6 +300,14 @@ struct EeWonReadBuffer {
   long length;
 };
 
+/// The C++ `StringParser` (ee/wonapi/WONLobbyParser.h, checked by its static_asserts): the text (narrow or
+/// `wchar_t`), the cursor and the unit flag.
+struct EeWonCfgStringParser {
+  const void *text;
+  int32_t pos;
+  bool wide;
+};
+
 /// A saved state across the C ABI: the file position, name and line, and the pushback's units.
 struct EeWonConfigState {
   long pos;

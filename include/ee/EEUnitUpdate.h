@@ -15,7 +15,6 @@ class EEComplexUnit;
 // helpers and constants): each the original's statements of its branch, called by the host (EEUnitUpdate.cpp)
 #include <stdint.h>
 void EEHelicopterPriestPathToGoal(EEUnitClass* inClass, EEComplexUnit* inUnit);     // EEUCHelicopterPriest.cpp
-void EEAirplaneCircleSide(EEUnitClass* inClass, EEComplexUnit* inUnit);             // EEUCAirplane.cpp
 void EEAirplaneHoldingPattern(EEUnitClass* inClass, EEComplexUnit* inUnit);
 // EEUCLandable.cpp: one of the landable's operations (EE_UNITS_ACT_*); inoutAirport the nearest airport found
 int64_t EELandableActionOperation(int inOperation, EEUnitClass* inClass, EEComplexUnit* inUnit, int64_t inA,

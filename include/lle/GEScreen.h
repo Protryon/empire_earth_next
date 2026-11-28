@@ -41,7 +41,6 @@ public:
     long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
 
     GETextureManager* GetTextureManager() const { return this->mTextureManager; }
-    void SetTextureManager(GETextureManager* inManager) { this->mTextureManager = inManager; }
 
     GETextureManager* mTextureManager = NULL;   // +0x04
     unsigned long mRasterizerIndex = 0;     // +0x08

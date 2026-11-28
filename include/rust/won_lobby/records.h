@@ -2215,9 +2215,9 @@ enum class EeWonLogicOp : uint32_t {
   GameSetPing,
   /// `((LobbyGame*)a)->SetPingReplied(true)`.
   GameSetPingReplied,
-  /// `GetLobbyConfig() != NULL && GetLobbyConfig()->mNoPingInProgress`.
+  /// the config's NoPingInProgress (false without a config; netlogicops.rs answers it from lobbyconf.rs in the game).
   NoPingInProgress,
-  /// `GetLobbyConfig() != NULL ? GetLobbyConfig()->mPingCeiling : 5000`.
+  /// the config's PingCeiling, 5000 without a config (answered as NoPingInProgress).
   PingCeiling,
   /// `LobbyGetConnectionSpeed()`.
   ConnectionSpeed,
@@ -2316,7 +2316,7 @@ enum class EeWonLogicOp : uint32_t {
   EnterInternet,
   /// `LobbySetVersionStatus(a)`.
   SetVersionStatus = 100,
-  /// `GetLobbyConfig() != NULL && GetLobbyConfig()->mCheckForInternet`.
+  /// the config's CheckForInternet (false without a config; answered as NoPingInProgress).
   CheckForInternet,
   /// `AsyncSocket::HasInternetConnection()`.
   HasInternet,
@@ -2363,7 +2363,7 @@ enum class EeWonLogicOp : uint32_t {
   BroadcastNoPromotion,
   /// the config and the account, auth, firewall and directory server lists all exist.
   DirReady,
-  /// `!GetLobbyConfig()->mAuthServers.empty()`.
+  /// the config names auth servers (answered as NoPingInProgress).
   HasAuthConfig,
   /// the list of target `a` (1 auth, 2 account, 3 firewall, 4 patch), if it exists, adds op `b`'s list `c`.
   AddDirAddresses,
@@ -2403,7 +2403,7 @@ enum class EeWonLogicOp : uint32_t {
   HasFirewallSocket,
   /// `mFirewallAddress` = op `a`'s current address; `mAcceptOp` on `mFirewallSocket`, run; the socket dropped.
   StartAccept,
-  /// the config exists and names a directory server.
+  /// the config exists and names a directory server (answered as NoPingInProgress).
   DnsTestReady,
   /// a `DNSTestOp` of the config's first directory server, tracked with `DNSCompletion`.
   RunDnsTest,
@@ -2413,7 +2413,7 @@ enum class EeWonLogicOp : uint32_t {
   DirServers,
   /// the multi-directory query of the auth, database, firewall and patch servers on list `a`, tracked.
   RunDirQuery,
-  /// the patch server list and the config exist.
+  /// the patch server list and the config exist (answered as NoPingInProgress).
   VersionReady,
   /// the version check op on the patch servers, tracked with `VersionCompletion`.
   RunVersionCheck,
@@ -2521,14 +2521,8 @@ enum class EeWonLogicOp : uint32_t {
   RememberHostAddress,
   /// `LobbyGetDirServers()->RemoveAllAddresses()`.
   DirServersRemoveAll,
-  /// the config's directory servers added to `LobbyGetDirServers()`.
-  AddAllDir,
-  /// the config's room directory servers added to `LobbyGetRoomDirServers()`.
-  AddAllRoomDir,
-  /// the config's auth servers added to `LobbyGetAuthServers()`.
-  AddAllAuth,
   /// the picture at the HTTP get op `a`'s local path decoded, held (NULL: none).
-  PromotionDecode,
+  PromotionDecode = 253,
   /// `LobbyBroadcastEvent(SetCrossPromotionEvent(a, mCrossPromotion), true)`.
   PromotionBroadcast,
   /// `RustServerOp::NewHttpGet(std::string(a, b))`, held.
@@ -2557,11 +2551,9 @@ enum class EeWonLogicOp : uint32_t {
   AcceptOpRun,
   /// `mFirewallAddress = firewall op a's current address`.
   SetFirewallAddress,
-  /// `config != NULL`.
-  HasConfig,
   /// `LobbyGetRoomDirServers()`.
-  RoomDirServersGet,
-  /// `new DNSTestOp(config->mDirServers.front())`, held.
+  RoomDirServersGet = 269,
+  /// `new DNSTestOp(std::string((const char*)a, b))` (the config's first directory server), held.
   DnsOpNew,
   /// `RunTrackedOp(a, DNSCompletion, 0)`.
   RunTrackedDns,
@@ -2573,18 +2565,14 @@ enum class EeWonLogicOp : uint32_t {
   RunTrackedVersion,
   /// `RunTrackedOp(a, FirewallCompletion, 0)`.
   RunTrackedFirewall,
-  /// `RustServerOp::NewHttpDocument(config->mProductName, a)`, held.
+  /// `RustServerOp::NewHttpDocument(std::string((const char*)b, c), a)` (the config's product), held.
   HttpDocNew,
-  /// `((RustServerOp*)a)->SetBytes(EE_WON_HTTPDOC_CONFIG, config->mLanguage)`.
+  /// `((RustServerOp*)a)->SetBytes(EE_WON_HTTPDOC_CONFIG, std::string((const char*)b, c))` (the config's language).
   HttpDocSetConfig,
   /// `((RustServerOp*)a)->Set(EE_WON_HTTPDOC_SESSION, mHTTPSession)`.
   HttpDocSetSession,
-  /// `RustServerOp::NewGetMultiDir(a, 0x04000002, the four paths, b)`, held.
-  DirQueryNew,
-  /// the version check's request (product, config, version) on the patch servers, held.
-  VersionCheckNew,
   /// `new DetectFirewallOp(a)`, held.
-  FirewallOpNew,
+  FirewallOpNew = 281,
   /// `((DetectFirewallOp*)a)->SetListenPort(LobbyGetLobbyPort())`.
   FirewallSetListenPort,
   /// `((DetectFirewallOp*)a)->SetDoListen(b != 0)`.
@@ -2603,6 +2591,10 @@ enum class EeWonLogicOp : uint32_t {
   AdapterReset,
   /// `LobbyDoDialog(mNetworkAdapterDialog)`: the result.
   AdapterDo,
+  /// `((ServerContext*)a)->AddAddress(IPAddr(std::string((const char*)b, c)))` (a config server's name).
+  ServerAddAddress,
+  /// `RustServerOp::NewRequest((EeWonReqOp*)b, (ServerContext*)a)`, held.
+  RequestNew,
 };
 
 /// The host's ops. `a`..`e` are pointers or integers as each op says; `L` is the shell (`RoutingLogic*`).
@@ -2655,9 +2647,9 @@ enum class EeWonRouteLogicOp : uint32_t {
   ErrorDialog,
   /// `LobbyDoYesNoDialog(LOBBY_STRING(a), LOBBY_STRING(b), true)`.
   YesNo,
-  /// `GetLobbyConfig() != NULL`.
+  /// a config exists (netlogicops.rs answers it from lobbyconf.rs in the game).
   HasConfig,
-  /// `GetLobbyConfig()->mPingCeiling`, or -1 without a config.
+  /// the config's PingCeiling, or -1 without a config (answered as HasConfig).
   ConfigPingCeiling,
   /// `GetLobbyAuthContext()`.
   AuthContext,
@@ -2702,7 +2694,7 @@ enum class EeWonRouteLogicOp : uint32_t {
   FriendOptions,
   /// a server's (`a`) value: 0 `GetClients().get()`, 1 `GetConnection().get()`, 2 `GetMyClient()`, 3
   /// `GetMyClientId()`, 4 `GetName() == LobbyGetLastServerName()`, 5 `GetNumClients()`, 6
-  /// `HasAddress(GetLobbyConfig()->mLanguage)`, 7 `IsConnected()`, 8 `GetGroupCount()`, 9
+  /// `HasAddress(the config's language)` (modelobj.rs), 7 `IsConnected()`, 8 `GetGroupCount()`, 9
   /// `GetQueryingGroups()`, 10 `GetLastPing()`.
   ServerNum = 50,
   /// `((LobbyServer*)a)->FindClientByWONId(b)`.
@@ -2990,7 +2982,8 @@ enum class EeWonRouteLogicOp : uint32_t {
   UserIdOpNew,
   /// the user id op `a`'s id (`ee_won_hostop_num(.., EE_WON_REQOP_USER_ID, 0)` as an `unsigned long`).
   OpUserId,
-  /// `RustServerOp::NewGetDir(context a, config's mProductDirectory, 0x04000622, {"_C", "_L"}, 2)`, held.
+  /// `RustServerOp::NewGetDir(context a, std::wstring((const wchar_t*)b, c), 0x04000622, {"_C", "_L"}, 2)` (the
+  /// config's product directory), held.
   DirOpNew,
   /// `new WriteBuffer(0, true)`.
   BufNew,
@@ -3562,6 +3555,9 @@ using EeWonLobbyHostFn = ptrdiff_t(*)(void *logic,
                                       void *b,
                                       ptrdiff_t c,
                                       ptrdiff_t d);
+
+/// Receives a wide string's `wchar_t` units; valid only during the call.
+using EeWonCfgValUnits = void(*)(void *context, const void *units, size_t count);
 
 /// The host: `(dialog, op, a, b, c) -> result`. `dialog` is the C++ dialog the Rust object belongs to.
 using EeWonLobbyDlgHostFn = ptrdiff_t(*)(void *dialog,

@@ -45,8 +45,8 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EECivPowersManager.h"
 #include "lle/UResourceFile.h"
-#include "lle/TMTimer.h"
-#include "lle/FSPersistentList.h"
+#include "rust/base/time.h"
+#include "lle/FSChunk.h"          // FSPersistentList
 #include "ee/EEMap.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EEEnvironmentManager.h"
@@ -475,7 +475,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PrefReverbEnabled: return SETTINGS.mReverbEnabled;
     case O::WindowResize: ee_ge_win_resize(gGameWindow->mRust, (unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::WindowWidth: return ee_ge_win_size(gGameWindow->mRust, false);
     case O::WindowHeight: return ee_ge_win_size(gGameWindow->mRust, true);
     case O::WindowClientOrigin: *(GE2DPoint*)a[0] = gGameWindow->GetClientOrigin();
         break;
@@ -503,9 +502,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SceneFlagsClear: gB529066 = false, gCameraFollowing = false, gB529068 = false;
         break;
-    case O::DisplayRasterizersClear: gDisplayRasterizers.clear();
-        break;
-    case O::RasterizerCount: return GERasterizer::GetRasterizerCount();
     case O::RasterizerSelect: gRasterizer = GERasterizer::GetRasterizer((unsigned long)a[0]);
         break;
     case O::RasterizerIsPreferred: return gRasterizer->GetName() == SETTINGS.mRasterizerName;
@@ -619,7 +615,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TexturesRemoveAll: gTextureManager->RemoveAllTextures();
         break;
     case O::TexturesRefreshAll: return gTextureManager->RefreshAllTextures();
-    case O::EffectTextureCount: return (int64_t)gU4E8EF0.size();
     case O::EffectTextureDereference: gU4E8EF0[a[0]]->Dereference();
         break;
     case O::UStrNew: return P64(new UString);
@@ -713,8 +708,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::GfxDelete: delete std::exchange(gGraphics, nullptr);
         break;
-    case O::GfxPostReleaseScene: gGraphics->PostReleaseScene();
-        break;
     case O::GfxPostMessage50AAndWait: ee_gamecpp_gfx_post_50a_and_wait(gGraphics);
         break;
     case O::GfxSetSecondarySurface: ee_rts_graphics_set_surface(gGraphics, gRasterizer->GetSecondarySurface(SCREEN_ID));
@@ -727,7 +720,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PreloadWaitForQueue: (long)ee_preload_wait_for_queue(gDataPreLoading);
         break;
-    case O::NewPhysics: gPhysics = new EEPhysics(gGraphics, (TMTimer*)p);
+    case O::NewPhysics: gPhysics = new EEPhysics(gGraphics, (EeTimeTimer*)p);
         break;
     case O::PhysShutdown: ee_gamecpp_startup_quit_thread(gPhysics->mThread, gPhysics->mThreadDone);
         break;
@@ -898,8 +891,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::NodePoolDumpStats: UList<EEComplexUnit*>::sNodePool.DumpStats(false);
         break;
     // the game objects
-    case O::RandomMapInitialize: EERandomMap::Initialize(EEStartupDirectorySpec());
-        break;
     case O::LobbyOptionsSetDefaults: ee_gamecpp_options_set_defaults(&gWorld.mLobbyOptions);
         break;
     case O::WorldOptionsSetDefaults: ee_gamecpp_options_set_defaults(&gWorld.mGameOptions);
@@ -939,8 +930,8 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeleteCheatCodes: delete std::exchange(gCheatCodes, nullptr);
         break;
-    case O::NewGameTimer: return P64(new TMTimer(0, 0, true));
-    case O::DeleteGameTimer: delete (TMTimer*)p;
+    case O::NewGameTimer: return P64(ee_time_timer_new(0, 0, true));
+    case O::DeleteGameTimer: ee_time_timer_free((EeTimeTimer*)p);
         break;
     case O::ContinentsShutdown: EEAIContinentManager::Shutdown();
         break;
@@ -962,11 +953,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EntrySpecVecSize: return (int64_t)SPECS->size();
     case O::EntrySpecVecGet: *(FSFileSpec*)a[1] = (*SPECS)[(size_t)a[0]];
         break;
-    case O::EntrySpecOpenRead: return SPEC->Open(kFileAccessRead);
-    case O::EntrySpecLength: return SPEC->GetLength(*(unsigned long*)a[0]);
-    case O::EntrySpecRead: return SPEC->Read((unsigned char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
-    case O::EntrySpecClose: SPEC->Close();
-        break;
     case O::EntrySpecFullPath: *(UString*)a[0] = SPEC->GetVolume() + SPEC->GetDirectory() + SPEC->GetFile();
         break;
     case O::EntryUStrData: return P64((const char*)USTR);
@@ -987,8 +973,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RunInstanceMutex: return EECreateInstanceMutex();
     // round 12, fork D (gamecpp window_pump.rs)
     case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? ee_ge_win_size(gGameWindow->mRust, false) : ee_ge_win_size(gGameWindow->mRust, true);
-    case O::C12DebugText: ESDebugOut("%s", (const char*)a[0]);
-        break;
     case O::C12WonNetCffdd: ((EEWonNet*)p)->FnCFFDD(0);
         break;
     case O::C12WonNetCfff2: ((EEWonNet*)p)->FnCFFF2();
@@ -1003,8 +987,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         CoUninitialize();
 #endif
         break;
-    case O::RunSqrtTable: UMFastMath::BuildSqrtTable();
-        break;
     case O::RunSetInstance: gInstance = (HINSTANCE)a[0];
         break;
     case O::RunFsInitialize: FSInitialize("");
@@ -1012,10 +994,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
     case O::RunPreferencesLoad: return gGamePreferences.Load();
     case O::RunUserInterface: return (long)ee_screens_ui_run(gUserInterface);
-    case O::RunReleaseDataPath: gDataPath->Dereference();
-        break;
-    case O::RunReleaseCivilizationPath: gCivilizationDataPath->Dereference();
-        break;
     default: return EEGraphicsOp(inOp, p, a, f);
     }
     return 0;
