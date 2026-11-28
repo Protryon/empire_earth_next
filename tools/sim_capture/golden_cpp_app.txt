@@ -1,4 +1,4 @@
-seed 2 CAMU 38418 14353cd6b1652f34
+seed 2 CAMU 38418 539d33533219480f
 seed 2 CHEF 30 5cb980b712bb0cde
 seed 2 CHET 42 ecc2b9deb69476ee
 seed 2 CHLS 6 b7ccbe02fb1d8877
@@ -11,7 +11,7 @@ seed 2 MMSN 20 ecc90af53ce2fac4
 seed 2 STRM 200 a88312ca9d13e5b5
 seed 2 TSGT 17272 940390cb3a520e81
 seed 2 WSTA 1 0dafd192973a4ebf
-seed 3 CAMU 38418 1ebb36fa4c915cc6
+seed 3 CAMU 38418 65b61f026ac5df8b
 seed 3 CHEF 30 267f1f514922adef
 seed 3 CHET 42 ecc2b9deb69476ee
 seed 3 CHLS 6 b7ccbe02fb1d8877
