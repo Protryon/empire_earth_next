@@ -19,6 +19,9 @@
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 
+/// The list's alert sounds (under attack, garrison, flare, two more).
+constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
+
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
 
@@ -2150,6 +2153,15 @@ struct EeUnitsPlayerRefs {
   EeUnitsPlayerSaved *saved;
   EeUnitsPlayerFields *fields;
   const EeUnitsPlayerStats *stats;
+};
+
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+struct EeUnitsPlayerEventList {
+  EeUnitsPlayerEvents *mList;
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mPlayed;
+  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
 };
 
 /// One event (`EEPPlayerEvent`'s members).

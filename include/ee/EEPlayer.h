@@ -66,22 +66,19 @@ class UIHotKey;
 // A player's event list (RTTI EEPPlayerEventList, vtable 0x442b54): the alerts at a map location (1 under attack, 2 a
 // garrison's message, 3 a flare).
 // port (the player lane, round 1): the events (EEPPlayerEvent's members) and every decision on them are a Rust object
-// (mList: ee_units player_events.rs); the C++ keeps the alert sounds and answers the world's parts (Host)
-class EEPPlayerEventList {
+// (mList: ee_units player_events.rs); the C++ answers the world's parts (Host). Round 7: the members (the events, the
+// alert playing and the one just played, the five alert sounds) are the Rust record EeUnitsPlayerEventList; no vtable
+// (the list is a member of EEPlayer, never deleted through a base)
+class EEPPlayerEventList : public EeUnitsPlayerEventList {
 public:
     // the alert sounds got and loaded (player_events_split.rs); unloaded, the one playing released
     EEPPlayerEventList();
-    virtual ~EEPPlayerEventList();
+    ~EEPPlayerEventList();
     // an event at inTile (EEMSendFlare: (tile, 3, the sender, -1, true)); AddPlayerEvent's with inFrom, the location
     // whose sight an attack shares (EEUCBasicPriest::UpdateConversion: the conversion, type 1)
     void AddEvent(const U2DPoint<long>& inTile, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
     void AddPlayerEvent(const U2DPoint<long>& inTile, const U2DPoint<long>& inFrom, long inType, EEPlayer* inPlayer, long inTextID, bool inForceNew);
-    static int32_t Host(void* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
-
-    EeUnitsPlayerEvents* mList;             // the events (Rust)
-    SESMInstanceNode* mSound;               // the alert playing (referenced)
-    SESMInstanceNode* mPlayed;              // the alert just played (EE_UNITS_EVENTS_X_PLAY: player_events_split.rs)
-    EESoundObject* mSounds[5];              // under attack, garrison, flare, 0x7d0 twice (loaded with the list)
+    static int32_t Host(EeUnitsPlayerEventList* inList, void* inPlayer, int32_t inOp, const EeUnitsPlayerEvent* inEvent);
 };
 
 // The unit groups (port, the groups lane round 1): Rust objects (ee_units group_obj.rs; were EEGroup.cpp,

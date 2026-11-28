@@ -44,7 +44,7 @@ pub use crate::units::atc::EeUnitsAtc;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
-pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
+pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
 pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
 pub use crate::units::player_save::EeUnitsPlayerSaveIo;
 pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
