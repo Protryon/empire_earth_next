@@ -5,6 +5,7 @@
 #ifndef EE_WONAPI_WONLOBBYGUI_H
 #define EE_WONAPI_WONLOBBYGUI_H
 
+#include "rust/won_gui/records.h"
 #include "rust/won_net/ffi_net.h" // LobbyGetNetAddresses
 #include <exception>
 #include <deque>
@@ -17,7 +18,6 @@
 #include "ee/wonapi/WONAPICore.h"
 #include "ee/wonapi/WONEventTypes.h"
 #include "platform/PlatTime.h" // PlatSleep (WindowManager::GetNextEvent)
-#include "rust/won_gui/records.h" // the classes' plain members (R6 WON GUI round 42)
 #include "rust/won_gui/barobj.h"
 #include "rust/won_gui/browserobj.h" // BrowserComponent
 #include "rust/won_gui/tipobj.h" // ListAreaToolTip
@@ -523,7 +523,7 @@ public:
     void SetMaxWidth(int w) { this->W(EeWonWbText::SetMaxWidth, w); } //34adb0
     int GetWidth() { return (int)this->W(EeWonWbText::Width); }
     int GetHeight() { return (int)this->W(EeWonWbText::Height); }
-    Font* GetFont() { return (Font*)this->W(EeWonWbText::Font); }
+    Font* GetFont() { return (Font*)this->W(EeWonWbText::GetFont); }
     const GUIString& GetText() { return *(const GUIString*)this->W(EeWonWbText::Text); }
 };
 // MSButtonBase (R6 WON round 35): its colours, alignments, focus style, text pads, transparency, fit to text and

@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_gui/platcursor.h"
+#include "rust/won_gui/records.h"
 
 /// The offset of `mRust` (the `EeWonCursor*`) in the game's `Cursor` handle, after RefCount's head (checked in
 /// Container.cpp).

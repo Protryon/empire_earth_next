@@ -6,12 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_gui/imgobj.h"
-#include "rust/won_gui/platwin.h"
-#include "rust/won_gui/platwm.h"
-#include "rust/won_gui/rootobj.h"
-#include "rust/won_gui/winobj.h"
-#include "rust/won_gui/wmobj.h"
+#include "rust/won_gui/records.h"
 
 /// Where the game's text segments keep their members (offsets in a `TextSegment`, a `TextLink`'s past it, and a
 /// `Font`'s platform font; WONLobbyTextAreaConfig.h, registered by GuiHost.cpp at static initialisation).

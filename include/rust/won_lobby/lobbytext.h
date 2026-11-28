@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/won_gui/guistrobj.h"
+#include "rust/won_gui/records.h"
 
 /// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 /// record, ee_won_gui records.rs).

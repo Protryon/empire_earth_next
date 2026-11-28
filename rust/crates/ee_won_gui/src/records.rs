@@ -1,3 +1,8 @@
+//! The records C++ classes derive from or embed (the data records pass, docs/progress/headers.md "How to add a
+//! record"). Their C declarations, and those of the types they name, go to `include/rust/won_gui/records.h`
+//! (xtask split.rs), a header that declares no function, so a class header that includes only it is not rebuilt
+//! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
+//!
 //! The plain members of the WONGUI classes as `#[repr(C)]` records (the data records pass, R6 WON GUI round 42).
 //!
 //! Each record is a base of its C++ class (after the class's other bases), with the C++ members' names, so the C++
@@ -5,6 +10,11 @@
 //! declares only types and constants (its header, `rust/won_gui/records.h`, has no functions): a class header
 //! includes it without depending on any FFI change. The C++ asserts each record's offset in its class.
 #![allow(non_snake_case)]
+
+pub use crate::compobj::EeWonCompEventRec;
+pub use crate::gfxrun::EeWonGraphics;
+pub use crate::guidraw::EeWonDrawOp;
+pub use crate::wmobj::EeWonWmEventRec;
 
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).

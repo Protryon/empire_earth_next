@@ -5,6 +5,8 @@
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 #include "rust/won_lobby/chatobj.h"
 #include "ee/wonapi/WONLobbyGUI.h"
+#include "rust/won_net/chat.h"
+#include "rust/won_net/ffi_parse.h"
 namespace WONAPI {
 
 
