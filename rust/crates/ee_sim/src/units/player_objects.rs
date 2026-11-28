@@ -5,7 +5,7 @@
 //!
 //! [`EePlayerHead`] is the start of every `EEPlayer` (the vtable pointer, then the four record bases): Rust reads a
 //! player's records through it instead of registered offsets. `EEWorldLayout.cpp` checks at start-up that the
-//! compiler put the bases where the head says ([`ee_units_player_head_check`]).
+//! compiler put the bases where the head says (`ee_world_record_bases_check`, world heads.rs).
 
 #![allow(non_snake_case)]
 
@@ -13,7 +13,6 @@ use super::atc::EeUnitsAtc;
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
-use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::unit_fields::{
     EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitSet,
 };
@@ -76,19 +75,9 @@ impl Default for EeUnitsPlayerObjects {
     }
 }
 
-/// The start of an `EEPlayer` (`class EEPlayer : public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public
-/// EeUnitsPlayerFields, public EeUnitsPlayerObjects`, virtual): its vtable pointer, then the record bases in
-/// declaration order. Neither ABI reuses a plain C struct base's tail padding, so the bases sit as these members do.
-/// cbindgen:ignore
-#[repr(C)]
-#[derive(Default)]
-pub struct EePlayerHead {
-    pub vtable: usize,
-    pub rts: EeUnitsRtsPlayerFields,
-    pub saved: EeUnitsPlayerSaved,
-    pub fields: EeUnitsPlayerFields,
-    pub objects: EeUnitsPlayerObjects,
-}
+/// The start of an `EEPlayer`: its vtable pointer, then the four record bases (world heads.rs `PlayerHead`, which
+/// `EEWorldLayoutRegister` checks at start-up).
+pub use crate::world::heads::PlayerHead as EePlayerHead;
 
 /// Player `p`'s head (`p` an `EEPlayer*` address, a [`crate::world::PlayerView`]'s handle).
 pub fn head_of(p: u64) -> *mut EePlayerHead {
@@ -98,24 +87,6 @@ pub fn head_of(p: u64) -> *mut EePlayerHead {
 /// Player `p`'s pointer members in place.
 pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
     (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, objects)) as *mut EeUnitsPlayerObjects
-}
-
-/// Whether the compiler put `EEPlayer`'s four record bases where [`EePlayerHead`] has them (`EEWorldLayout.cpp`
-/// passes each `BaseOffset<EEPlayer, Record>()` and the records' sizes; it stops the game when false).
-#[no_mangle]
-pub extern "C" fn ee_units_player_head_check(rts: u64, saved: u64, fields: u64, objects: u64, sizes: u64) -> bool {
-    use std::mem::{offset_of, size_of};
-    let want = [
-        offset_of!(EePlayerHead, rts),
-        offset_of!(EePlayerHead, saved),
-        offset_of!(EePlayerHead, fields),
-        offset_of!(EePlayerHead, objects),
-    ];
-    let total = size_of::<EeUnitsRtsPlayerFields>()
-        + size_of::<EeUnitsPlayerSaved>()
-        + size_of::<EeUnitsPlayerFields>()
-        + size_of::<EeUnitsPlayerObjects>();
-    [rts, saved, fields, objects].iter().zip(want).all(|(&got, want)| got == want as u64) && sizes == total as u64
 }
 
 #[cfg(test)]
@@ -128,8 +99,8 @@ mod tests {
         assert_eq!(std::mem::offset_of!(EePlayerHead, rts), w);
         assert!(std::mem::offset_of!(EePlayerHead, saved) >= w + size_of::<EeUnitsRtsPlayerFields>());
         assert_eq!(size_of::<EeUnitsPlayerObjects>(), 36 * w);
-        assert!(!ee_units_player_head_check(0, 0, 0, 0, 0));
     }
 
+    use crate::world::player_fields::EeUnitsRtsPlayerFields;
     use std::mem::size_of;
 }

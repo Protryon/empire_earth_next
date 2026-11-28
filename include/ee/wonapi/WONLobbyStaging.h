@@ -3,7 +3,6 @@
 #define EE_WONAPI_WONLOBBYSTAGING_H
 #include "ee/wonapi/WONLobbyLogic.h"
 #include "ee/wonapi/WONLobbyModel.h"
-#include "rust/won_lobby/stagingobj.h"
 #include "rust/won_lobby/lobbyhost.h"
 namespace WONAPI {
 // RTTI: StagingLogic > LobbyLogic > RefCount; vtable 0x855ae0 with six slots; constructor 0x7ef160.

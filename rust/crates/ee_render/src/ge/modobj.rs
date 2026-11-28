@@ -33,7 +33,7 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector}
 
 /// `kErrorOK`.
 const OK: c_long = 0;
-/// `kMipFilterPoint` (lle/GERenderState.h).
+/// `kMipFilterPoint` (rust/render/gestate.h).
 const MIP_FILTER_POINT: c_ulong = 1;
 /// `SetStage...(mode, -1)`: every stage.
 const EVERY_STAGE: isize = -1;
@@ -298,6 +298,43 @@ fn unit_box() -> GeBoundingBox {
     GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0))
 }
 
+/// The model's calls that are one call of a Rust object: the active rasterizer, its screen id and a screen's texture
+/// manager (a `GERasterizer`'s first member is its Rust object) and a texture's stage filters (`cppobj.rs`). Made here rather than through the
+/// C++ host (a test's fake host answers them instead).
+///
+/// # Safety
+/// The operation's objects and arguments are as `EeGeModOp` describes.
+unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize) -> Option<isize> {
+    if cfg!(test) {
+        return None;
+    }
+    use crate::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
+    use crate::ge::texobj_tex::{ee_ge_tex_set_stage, EeGeTexStageField as F, EeGeTexture};
+    let field = match op {
+        EeGeModOp::RasterActive => return Some(ee_ge_rast_active() as isize),
+        // SAFETY: a live GERasterizer
+        EeGeModOp::RasterScreenId => {
+            return Some(unsafe { ee_ge_rast_get(cppobj::plain::<EeGeRasterizer>(obj), EeGeRastVal::ScreenId) })
+        }
+        // `GetScreen(a)->GetTextureManager()`: the screen record's C++ screen, whose first member is its manager
+        // (cppobj.rs CppScreen)
+        EeGeModOp::RasterTextureManager => {
+            // SAFETY: a live GERasterizer with screen `a`
+            return Some(unsafe {
+                let state = crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain::<EeGeRasterizer>(obj), a as c_ulong);
+                (*((*state).screen as *const cppobj::CppScreen)).texture_manager as isize
+            });
+        }
+        EeGeModOp::TexMinFilter => F::MinFilterMode,
+        EeGeModOp::TexMagFilter => F::MagFilterMode,
+        EeGeModOp::TexMipFilter => F::MipFilterMode,
+        _ => return None,
+    };
+    // SAFETY: a live GETexture
+    unsafe { ee_ge_tex_set_stage(cppobj::counted::<EeGeTexture>(obj), field, a as c_ulong) };
+    Some(0)
+}
+
 impl EeGeModel {
     /// A host call made by model `p`.
     ///
@@ -306,6 +343,10 @@ impl EeGeModel {
     unsafe fn op(p: *mut Self, op: EeGeModOp, obj: usize, a: isize, b: isize, c: isize) -> isize {
         // SAFETY: the caller's contract
         if let Some(r) = unsafe { Self::array_op(op, obj, a, b, c) } {
+            return r;
+        }
+        // SAFETY: the caller's contract
+        if let Some(r) = unsafe { direct_op(op, obj, a) } {
             return r;
         }
         // SAFETY: the caller's contract (host and owner are copied out before the call)
@@ -1490,20 +1531,6 @@ pub unsafe extern "C" fn ee_ge_mod_store_loaded(
     }
 }
 
-/// `LoadTexturesForScreen(description, screen)`.
-///
-/// # Safety
-/// `p` is live; `description` a `GETextureDescription`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_load_textures(
-    p: *mut EeGeModel,
-    description: *const c_void,
-    screen: c_ulong,
-) -> c_long {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::load_textures(p, description as usize, screen) }
-}
-
 /// `ComputeBoundingVolumes`.
 ///
 /// # Safety
@@ -1611,16 +1638,6 @@ pub unsafe extern "C" fn ee_ge_mod_prepare_transforms(p: *mut EeGeModel) {
     unsafe { EeGeModel::prepare_transforms(p) }
 }
 
-/// `RemoveScale`.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_remove_scale(p: *mut EeGeModel) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::remove_scale(p) }
-}
-
 /// `SetFractionalFramePosition`.
 ///
 /// # Safety
@@ -1689,16 +1706,6 @@ pub unsafe extern "C" fn ee_ge_mod_set_texture(p: *mut EeGeModel, texture: *mut 
 pub unsafe extern "C" fn ee_ge_mod_size_of(p: *mut EeGeModel) -> c_ulong {
     // SAFETY: the caller's contract
     unsafe { EeGeModel::size_of(p) }
-}
-
-/// `SortTagPoints`.
-///
-/// # Safety
-/// `p` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ge_mod_sort_tag_points(p: *mut EeGeModel) {
-    // SAFETY: the caller's contract
-    unsafe { EeGeModel::sort_tag_points(p) }
 }
 
 /// `Verify`.

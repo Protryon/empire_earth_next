@@ -1001,6 +1001,16 @@ pub fn safe_read_sound(cx: &Cx, sp: Sp) -> R<*mut c_void> {
         path = sp.read_string(false);
     }
     let file = resource_file(&path);
+    // the game's sounds are soundobj.rs's (R6 WON GUI round 41): `DecodeSound` with one reference
+    if crate::compobj::is_game() {
+        let s = crate::soundobj::decode(if has_flags { flags as i32 } else { 0 }, &file);
+        if s.is_null() {
+            return msg(&[b"Failed to decode sound: ", &file]);
+        }
+        // SAFETY: the new sound (a RefCount head like a text's)
+        unsafe { crate::guistrobj::gstr_ref(s as *const crate::guistrobj::EeWonGstr) };
+        return Ok(s as *mut c_void);
+    }
     // the original's local SoundDescriptor: its flags (when the value had them), its path, the decode
     let desc = cx.call(EeWonCcOp::SoundDescNew, std::ptr::null_mut(), 0, 0, 0, 0) as *mut c_void;
     if has_flags {
@@ -1195,6 +1205,9 @@ pub struct EeWonCompCfg {
     cur_res: Cell<*mut c_void>,
     parser: Cell<isize>,
     sp: Cell<*mut EeWonCfgStringParser>,
+    /// a kind's own two words (the lobby game list's header and column count: ServerListCtrlConfig's mHeader and
+    /// mNumColumns), zero at first
+    slots: std::cell::UnsafeCell<[isize; 2]>,
 }
 
 /// The integer expression's source: this config's parser and its operands.
@@ -2172,9 +2185,20 @@ pub extern "C" fn ee_won_cc_new(this_: *mut c_void, host: EeWonCcHost) -> *mut E
         cur_res: Cell::new(std::ptr::null_mut()),
         parser: Cell::new(0),
         sp: Cell::new(std::ptr::null_mut()),
+        slots: std::cell::UnsafeCell::new([0; 2]),
     }));
     register(&CONFIGS, this_, o as usize);
     o
+}
+
+/// The config's two words of its kind's own (see `EeWonCompCfg::slots`).
+///
+/// # Safety
+/// `o` came from `ee_won_cc_new` and lives while the words are used.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cc_slots(o: *mut EeWonCompCfg) -> *mut isize {
+    // SAFETY: the contract
+    unsafe { (*o).slots.get() as *mut isize }
 }
 
 /// The config's object freed: the current group given back, then the child configs (the members' order).

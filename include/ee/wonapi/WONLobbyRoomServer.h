@@ -4,7 +4,6 @@
 #define EE_WONAPI_WONLOBBYROOMSERVER_H
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyScreens.h"
-#include "ee/wonapi/WONLobbyRustCtrl.h"
 namespace WONAPI {
 class RoomLabelCtrl : public LobbyRustCtrl {
 public:
@@ -44,10 +43,6 @@ public:
     bool OnLanTab();
     void EnterGameTab(bool);
     void ShowLobbyTab();
-    void HandleJoinedGame();
-    void HandleLeftGame();
-    void HandleEnteredScreen();
-    void HandleTabCtrlTabSelected(ComponentEvent*);
     bool mIsLan; // 0x84
     SmartPtr<TabCtrl> mTabCtrl; // 0x88
     GUIString mDefaultTabName; // 0x8c

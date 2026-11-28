@@ -506,7 +506,7 @@ pub enum EeWonEeGlueOp {
     /// `&sEELocalAddress`.
     GameAddressRef,
     // ---- the statements of the multi-statement cases gluesplit.rs answers in the game (R6 WON round 32)
-    /// `GlueText(a, b)` held (one reference given back with `Release`).
+    /// `GlueText(a, b)` held (one reference given back with `Release`; in the game gluesplit.rs makes it).
     TextHeld = 500,
     /// `((Graphics*)a)->mFont->GetStringWidth(text, 0, length)` of the held text `b`.
     GfxTextWidthHeld,
@@ -516,15 +516,15 @@ pub enum EeWonEeGlueOp {
     FactoryPlayer,
     /// `sEELobbyResources = EELobbyResource_Init(NULL)`.
     ResInit,
-    /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", EELobbyNewContainerConfig, EELobbyNewGameOptionsCtrl)`.
+    /// `sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<GameOptions>)`.
     ResAllocGameOptions,
-    /// `.. ("PlayerOptionsCtrl", EELobbyNewContainerConfig, EELobbyNewPlayerOptionsCtrl)`.
+    /// `.. ("PlayerOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<PlayerOptions>)`.
     ResAllocPlayerOptions,
-    /// `.. ("EELobbyColorButton", EELobbyNewButtonConfig, EELobbyNewColorButton)`.
+    /// `.. ("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>)`.
     ResAllocColorButton,
-    /// `.. ("EELobbyFileDialog", EELobbyNewDialogConfig, EELobbyNewFileDialog)`.
+    /// `.. ("EELobbyFileDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<File>)`.
     ResAllocFileDialog,
-    /// `.. ("EELobbyConnectDialog", EELobbyNewDialogConfig, EELobbyNewConnectDialog)`.
+    /// `.. ("EELobbyConnectDialog", NewConfigOf<EeWonCfgKind::Dialog>, NewLobbyDialog<Connect>)`.
     ResAllocConnectDialog,
     /// `sEELobbyResources->AddConfig("LobbyGlobal", NULL)->AddSound("LobbyMusic", new EELobbyMusic(..))`.
     ResAddMusic,
@@ -696,6 +696,9 @@ pub enum EeWonEeGlueOp {
     PlayerSetIsReady,
     /// `sEELobbyPlayer.mB36 = a != 0` (the player being made).
     PlayerSetB36,
+    /// `EELobbyToGUIString(EERMGetGeneratorDisplayName(a))` held (a map type's text: the game's texts of the other
+    /// kinds are gluesplit.rs's since R6 WON GUI round 40).
+    MapTypeTextHeld,
 }
 
 /// The inward calls (`a`.. as documented).

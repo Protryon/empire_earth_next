@@ -321,6 +321,7 @@ impl EeUiControlsTable {
     }
 
     /// The default constructor: an empty bitmap description (no font, files or layout).
+    #[cfg(test)]
     pub(crate) fn blank(host: Host) -> Box<Self> {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         let black = UiColor { red: 0.0, green: 0.0, blue: 0.0 };
@@ -950,6 +951,7 @@ impl EeUiControlsTable {
         let t = unsafe { &*p };
         let cpp = t.op(Op::TblWrap, p as isize, 0, 0, 0);
         t.with(|s| s.host.obj = cpp as *mut c_void);
+        crate::direct::put(crate::direct::Kind::Table, cpp as *const c_void, p as *const c_void);
         p as usize
     }
 
@@ -1136,15 +1138,6 @@ pub unsafe extern "C" fn ee_ui_controls_tables(
     }
 }
 
-/// The default constructor's table for the C++ table `obj`.
-///
-/// # Safety
-/// `obj` is the C++ table the host answers for.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_controls_table_new(obj: *mut c_void, host: EeUiHostFn) -> *mut EeUiControlsTable {
-    Box::into_raw(EeUiControlsTable::blank(Host { obj, f: host }))
-}
-
 /// Frees a table (the C++ destructor): the font it holds released first.
 ///
 /// # Safety
@@ -1154,6 +1147,7 @@ pub unsafe extern "C" fn ee_ui_controls_table_free(table: *mut EeUiControlsTable
     if table.is_null() {
         return;
     }
+    crate::direct::forget(crate::direct::Kind::Table, table as *const c_void);
     // SAFETY: the contract
     unsafe { (*table).release() };
     // SAFETY: the contract
@@ -1184,12 +1178,6 @@ pub unsafe extern "C" fn ee_ui_controls_table_call(
 ) -> isize {
     // SAFETY: the contract; a shared reference: the calls out re-enter through the getters
     unsafe { (*table).call(call, a, b, f) }
-}
-
-/// `SetupStringArray`'s count: the strings `begin..=end` (none unless `begin` is positive and `end` not before it).
-#[no_mangle]
-pub extern "C" fn ee_ui_controls_table_string_count(begin: c_long, end: c_long) -> c_ulong {
-    ct::string_count(begin, end)
 }
 
 /// The drivers' digest of a constructor's record (FNV-1a over its fields as 32-bit words, in declaration order).

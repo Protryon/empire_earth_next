@@ -34,7 +34,6 @@ enum class EePhysCpp : uint32_t {
   /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
   ThreadPost,
   RtsHandleMessage,
-  UnitOfId,
   UnitStep,
   PlayerUpdate,
   /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
@@ -60,11 +59,6 @@ enum class EePhysCpp : uint32_t {
   SwapNew,
   SwapPush,
   SwapClear,
-  MsgType,
-  MsgReference,
-  MsgDereference,
-  MsgForSpecificSlot,
-  MsgOriginatingSlot,
   MsgSetOriginatingSlot,
   /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
   RecBool,
@@ -73,7 +67,6 @@ enum class EePhysCpp : uint32_t {
   GameCast,
   ExecuteSelection,
   ExecuteGame,
-  Execute,
   /// `static_cast<EEMRecord*>(p)->mRecord`
   RecordBytes,
   /// `ExecuteRemovePlayer` with the record's player, out of synch, exiting and booted
@@ -84,29 +77,12 @@ enum class EePhysCpp : uint32_t {
   NewCivTimerExpired,
   CaptureExecuted,
   UnitStoreCheck,
-  TestHookSet,
   TestHookCall,
-  IsServer,
-  IsClient,
   /// `gCommunications != NULL && gCommunications->IsServer()`
-  CommsIsServer,
-  ClientHasLeft,
-  CtsInPhysics,
-  IncrementCts,
-  SetAverageUpdate,
-  SetAverageGap,
   ProcessLocalInput,
   LogChecksumResponse,
   LogResponse,
-  IsPaused,
-  CurrentCommsTick,
   PauseGame,
-  /// `SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {...}), 15000, 12)` with the name a0
-  SendAutoSave,
-  NumPlayers,
-  Player,
-  CurrentPlayer,
-  InCinematic,
   ScenarioResult,
   SetScenarioResult,
   ScenarioUpdate,
@@ -115,19 +91,12 @@ enum class EePhysCpp : uint32_t {
   ScenarioShowDialog,
   ScenarioReplaceUnit,
   /// `gWorld.GetGameSpeed()` (float)
-  GameSpeed,
   /// `gWorld.mGameSpeed` (float)
-  WorldGameSpeed,
   /// (float)
   TimeOfDay,
   /// (float)
-  WindYaw,
-  SetWindYaw,
   SetWindDirection,
   EnvironmentTick,
-  WorldWriteLock,
-  WorldWriteUnlock,
-  UnitsFirst,
   UnitNext,
   UnitChecksum,
   UnitDump,
@@ -135,31 +104,19 @@ enum class EePhysCpp : uint32_t {
   ContagionDump,
   MapDump,
   CampaignNameLength,
-  CampaignChecksum,
-  IsScenarioGame,
-  Resources,
   CanBuyCivilization,
   CheckUnitList,
-  SetGameOverFlag,
   PlayerAddPendingUnits,
   /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
   PlayerUnitsSwapped,
   PlayerAvailablePoints,
   PlayerSavedGroupLast,
   CivBuilderBlink,
-  PlayerGetSlot,
   PlayerRunningGroups,
   PlayerRunningGroup,
   PlayerAirTraffic,
-  SelectedCount,
-  SelectedUnitId,
-  GroupCount,
-  GroupUnitId,
-  UnitPlayer,
-  UnitIsCitizen,
   UnitReference,
   UnitDereference,
-  UnitId,
   PathManagerUpdate,
   PathManagerDump,
   AreaEffectsTick,
@@ -169,15 +126,10 @@ enum class EePhysCpp : uint32_t {
   CalamityDump,
   CalamityChecksum,
   AiUpdate,
-  WorldTableLong,
   HasJitPower,
   /// `new UWideString`
-  TextNew,
-  TextDelete,
   /// `gResource->GetString(a0, *(UWideString*)p)`
-  ResourceString,
   /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
-  ChatLog,
   IsMainGameForm,
   OptionsButtonBlink,
   CivTimerLimit,
@@ -187,15 +139,10 @@ enum class EePhysCpp : uint32_t {
   ShiftKey,
   /// `((ISEntity*)p)->GetValue()`
   EntityValue,
-  AutoSaves,
-  AutoSaveMilliseconds,
   SetLastAutoSave,
-  SavePreferences,
   /// `gSavedGameExtension` into the buffer a0 (room a1)
   SavedGameExtension,
-  LoadOrSave,
   FileOpen,
-  FilePuts,
   FileClose,
   ContinentChecksum,
   /// the campaign user (a0 0), the game's campaign (1) or scenario (2) into the buffer a1 (room a2): its length
@@ -236,8 +183,6 @@ void ee_physics_init(void *p);
 
 void ee_physics_clear_server_messages(void *p);
 
-void ee_physics_auto_save(void *p);
-
 void ee_physics_flush_world(void *p);
 
 /// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
@@ -272,12 +217,6 @@ void ee_physics_tick(void *p);
 
 void ee_physics_queue_message(void *p, void *message);
 
-void ee_physics_swap_unit(void *old, void *new_);
-
-void ee_physics_process_unit_swaps(void *p);
-
-void ee_physics_drain_input(void *p);
-
 void ee_physics_report_statistics(void *p);
 
 /// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
@@ -288,16 +227,6 @@ long ee_physics_post(void *p,
 void ee_physics_update_timing(void *p);
 
 void ee_physics_queue_unit_swap(void *p, void *old, void *new_);
-
-void ee_physics_update_area_effects_clock(void *p);
-
-void ee_physics_update_civ_timer(void *p);
-
-void ee_physics_serve_load_save_requests(void *p);
-
-void ee_physics_check_shift_mode(void *p);
-
-void ee_physics_update_weather(void *p);
 
 }  // extern "C"
 

@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
-#include "rust/ui/obj.h"
+#include "rust/ui/records.h"
 
 /// The inward calls (the C++ class's methods that forward here).
 enum class EeUiHotKeyCall : uint32_t {
@@ -28,40 +28,23 @@ enum class EeUiHotKeyCall : uint32_t {
   FireEvents = 8,
 };
 
-/// `UIHotKey`'s members (`include/lle/UIHotKey.h`), the C++ class's base.
-struct EeUiHotKeyFields {
-  /// The host of the calls out (its object is the record).
-  EeUiHostFn mHost;
-  /// The key (`ISEntity*`).
-  void *mKey;
-  /// The modifiers (`ISEntity*`, NULL for none).
-  void *mModifiers[3];
-  /// The events (`UIEvent*`, referenced).
-  void *mDoublePressedEvent;
-  void *mJustPressedEvent;
-  void *mJustUnpressedEvent;
-  void *mPressedEvent;
-  /// The form (`UIForm*`).
-  void *mForm;
-  unsigned long mModifierState;
-  unsigned long mKeyCount;
-  bool mEnabled;
-  bool mAlwaysFire;
-};
-
 extern "C" {
 
-/// `UIHotKey()` over its record.
+/// `UIHotKey()` over its record, the C++ hot key `cpp`'s base (recorded for [`crate::direct`]).
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base.
-void ee_ui_hotkey_init(EeUiHotKeyFields *rec, EeUiHostFn host);
+void ee_ui_hotkey_init(EeUiHotKeyFields *rec, EeUiHostFn host, void *cpp);
 
 /// `UIHotKey(form, *other)` over its record.
 ///
 /// # Safety
 /// `rec` is the C++ hot key's base, `other` a live hot key's.
-void ee_ui_hotkey_copy(EeUiHotKeyFields *rec, EeUiHostFn host, EeUiHotKeyFields *other, void *form);
+void ee_ui_hotkey_copy(EeUiHotKeyFields *rec,
+                       EeUiHostFn host,
+                       EeUiHotKeyFields *other,
+                       void *form,
+                       void *cpp);
 
 /// One of `UIHotKey`'s methods ([`EeUiHotKeyCall`], not the constructors).
 ///

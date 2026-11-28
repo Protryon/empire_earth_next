@@ -27,7 +27,6 @@ public:
     intptr_t LCall(EeWonLobbyDlgCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0) {
         return ee_won_lobbydlg_call(this->mLobbyDlg, c, a, b, cc); }
     const GUIString& InputText(int inMember); // the member input box's GetText()
-    const GUIString& InputTextOf(intptr_t inInput); // an input box's GetText(), gEmptyGUIString for NULL
     SmartPtr<LobbyGame> GetGame(); // the create game dialog's new game
 };
 template <EeWonLobbyDlgKind K> Component* NewLobbyDialog() { return new LobbyRustDialog(K); }
@@ -79,13 +78,6 @@ public:
 // the options popups (ClientOptionsPopup, GameOptionsPopup, FriendOptionsPopup until WON round 22: Init forwards):
 // a new popup of kind k, its Init(a, b, c) and LobbyOpenPopup as a standard popup
 void LobbyOpenRustPopup(EeWonLobbyPopupKind k, intptr_t a, intptr_t b = 0, intptr_t c = 0);
-
-// CreditsDialogConfig: reads the credits dialog's resource configuration; 14 vtable slots (partial declaration).
-class CreditsDialogConfig : public ContainerConfig {
-public:
-    CreditsDialogConfig() : ContainerConfig(EeWonCfgKind::Dialog) {}
-    virtual bool Virtual24(const std::string& inInstruction); // 0x7f7780; handles the ADDLINE instruction
-};
 
 }
 #endif

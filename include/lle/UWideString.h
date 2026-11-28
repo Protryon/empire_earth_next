@@ -6,6 +6,7 @@
 #ifndef LLE_UWIDESTRING_H
 #define LLE_UWIDESTRING_H
 #include "platform/PlatString.h"
+#include "rust/base/records.h"
 #include "rust/base/ustring.h"
 #include "lle/UString.h"           // UFormat
 
@@ -30,47 +31,26 @@ public:
     void CopyString(const UWideString& inString, unsigned long inCount) { ee_uwstring_copy(&this->mState, &inString.mState, inCount); }
     void CopyString(const char* inString, unsigned long inCount) { ee_uwstring_copy_text(&this->mState, inString, inCount); }
     char operator[](int inIndex) const { return ee_uwstring_at(&this->mState, inIndex); }
-    UWideString& operator+=(const UWideString& inString) { return this->Do(ee_uwstring_append, (const char*)inString); }
     UWideString& operator+=(const char* inString) { return this->Do(ee_uwstring_append, inString); }
     void Export(unsigned char* outData) const { ee_uwstring_export(&this->mState, outData); }
     unsigned long Find(const UWideString& inString, unsigned long inStart) const { return ee_uwstring_find(&this->mState, &inString.mState, inStart); }
     unsigned long Find(const char* inString, unsigned long inStart) const { return ee_uwstring_find_text(&this->mState, inString, inStart); }
-    unsigned long GetBytesUsedToSave() const { return ee_uwstring_bytes_to_save(&this->mState); }
-    // adds a checksum of the characters (weighted by position, times the length) named after the text (ESChecksum.h)
+    // adds a checksum of the characters (weighted by position, times the length) named after the text (ESChecksum)
     void GetChecksum(ESChecksum& ioChecksum);
     unsigned long GetExportSize() const { return ee_uwstring_export_size(&this->mState); }
     UWideString GetIndexedSubstring(unsigned long inFirst, unsigned long inLast) const
         { return UWideString(kUnset, ee_uwstring_indexed_substring, &this->mState, inFirst, inLast); }
     unsigned long Import(unsigned char* inData) { return ee_uwstring_import(&this->mState, inData); }
-    void InsertString(const UWideString& inString, unsigned long inPosition, bool inReplace)
-        { ee_uwstring_insert(&this->mState, inString, inPosition, inReplace); }
     void InsertString(const char* inString, unsigned long inPosition, bool inReplace) { ee_uwstring_insert(&this->mState, inString, inPosition, inReplace); }
     // the byte size and the bytes, both counting the terminator (lle/FSFile.h: on a failed read the string is left
     // empty and the error returned; an old Windows-1252 string is converted, D6)
     long Load(FSFile& inFile) { return ee_uwstring_load_file(&this->mState, &inFile); }
     long Save(FSFile& inFile) const { return ee_uwstring_save_file(&this->mState, &inFile); }
-    // splits at any of the separator characters, skipping empty tokens (ee_uwstring_tokens: the tokens' first and
-    // last characters); always true
-    bool Tokenize(const UWideString& inSeparators, std::vector<UWideString>& outTokens) const
-        { return ee_uwstring_tokens(&this->mState, &inSeparators.mState, &outTokens, PushToken); }
     unsigned long GetLength() const { return this->mState.length; }
     unsigned long GetTCHARLength() const { return this->mState.byte_length; }
-    unsigned long GetAllocatedLength() const { return this->mState.capacity; }
     void Clear() { ee_uwstring_clear(&this->mState); }
-    bool Equals(const UWideString& inString) const { return PlatMbsCmp(Bytes(*this), Bytes(inString)) == 0; }
-    bool Equals(const UWideString& inString, unsigned long inCount) const { return PlatMbsNBCmp(Bytes(*this), Bytes(inString), inCount) == 0; }
-    bool Equals(const char* inString) const { return PlatMbsCmp(Bytes(*this), Bytes(inString)) == 0; }
-    bool Equals(const char* inString, unsigned long inCount) const { return PlatMbsNBCmp(Bytes(*this), Bytes(inString), inCount) == 0; }
-    bool EqualsIgnoreCase(const UWideString& inString) const { return PlatMbsICmp(Bytes(*this), Bytes(inString)) == 0; }
-    bool EqualsIgnoreCase(const UWideString& inString, unsigned long inCount) const { return PlatMbsNBICmp(Bytes(*this), Bytes(inString), inCount) == 0; }
     bool EqualsIgnoreCase(const char* inString) const { return PlatMbsICmp(Bytes(*this), Bytes(inString)) == 0; }
     bool EqualsIgnoreCase(const char* inString, unsigned long inCount) const { return PlatMbsNBICmp(Bytes(*this), Bytes(inString), inCount) == 0; }
-    void ToLower() { PlatMbsLwr(reinterpret_cast<unsigned char*>(this->mState.string)); }
-    void ToUpper() { PlatMbsUpr(reinterpret_cast<unsigned char*>(this->mState.string)); }
-    // Replaces the buffer with an empty one of inSize + 1 bytes. (The original dropped the fresh buffer and pointed
-    // mString at a "" literal, which Import then overwrote and the destructor freed.)
-    void Reallocate(unsigned long inSize) { ee_uwstring_reallocate(&this->mState, inSize); }
-    static void SetDefaultAllocationLength(unsigned long inLength) { ee_uwstring_set_default_allocation(inLength); }
     static const unsigned char* Bytes(const char* inString) { return reinterpret_cast<const unsigned char*>(inString); }
 
     enum Unset { kUnset };                  // a result the Rust side initialises
@@ -82,13 +62,6 @@ public:
     {
         inChange(&this->mState, inArguments...);
         return *this;
-    }
-    // ee_uwstring_tokens' calls: the vector cleared (no record), then each token from its first to its last character
-    static void PushToken(void* inTokens, const EeUWideString* inString, uint32_t inFirst, uint32_t inLast)
-    {
-        inString ? static_cast<std::vector<UWideString>*>(inTokens)->push_back(
-                       UWideString(kUnset, ee_uwstring_indexed_substring, inString, inFirst, inLast))
-                 : static_cast<std::vector<UWideString>*>(inTokens)->clear();
     }
 
     EeUWideString mState;                   // +0x04 mString, +0x08 mByteLength (_mbsnbcnt), +0x0c mLength
@@ -105,19 +78,14 @@ inline UWideString operator+(const UWideString& inLeft, const char* inRight)
     return UWideString(UWideString::kUnset, ee_uwstring_concat, inLeft.GetLength() + strlen(inRight) + 1,
                        &inLeft.mState, inRight);
 }
-// the comparisons: multibyte order
+// the comparisons: multibyte order (a UWideString on the right, or as an argument of Equals, EqualsIgnoreCase,
+// += and InsertString, converts to its text)
 inline int UWCompare(const char* inLeft, const char* inRight) { return PlatMbsCmp(UWideString::Bytes(inLeft), UWideString::Bytes(inRight)); }
-inline bool operator==(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) == 0; }
 inline bool operator==(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) == 0; }
-inline bool operator!=(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) != 0; }
 inline bool operator!=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) != 0; }
-inline bool operator<(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) < 0; }
 inline bool operator<(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) < 0; }
-inline bool operator<=(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) <= 0; }
 inline bool operator<=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) <= 0; }
-inline bool operator>(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) > 0; }
 inline bool operator>(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) > 0; }
-inline bool operator>=(const UWideString& inLeft, const UWideString& inRight) { return UWCompare(inLeft, inRight) >= 0; }
 inline bool operator>=(const UWideString& inLeft, const char* inRight) { return UWCompare(inLeft, inRight) >= 0; }
 // formats into the string's buffer, then measures it (lle/LowLevelEngineCore.h UFormat)
 #pragma clang diagnostic push

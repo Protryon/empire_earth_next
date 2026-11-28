@@ -10,10 +10,10 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from ee import LINK_DIR, MODULE_FLAGS, ROOT, module_units
 
 # Every module is linked into the one exe (no DLLs): the game, the engine, and the
-# plug-ins (TCP protocol, mixer, the DX7 T&L renderer; the Default random maps are Rust, ee_sim rmap).
-MODULES = ["tcp", "mixer", "lle", "dx7hrtnl", "won", "exe"]
+# plug-ins (mixer, the DX7 T&L renderer; the TCP protocol and the Default random maps are Rust: ee_net_tcp, ee_sim rmap).
+MODULES = ["mixer", "lle", "dx7hrtnl", "won", "exe"]
 TARGETS = ["exe"]
-TARGET_MODULES = {"exe": ["exe", "won", "lle", "tcp", "mixer", "dx7hrtnl"]}
+TARGET_MODULES = {"exe": ["exe", "won", "lle", "mixer", "dx7hrtnl"]}
 PART_OF = {m: "exe" for m in MODULES if m != "exe"}
 # units a module links besides its own: the platform layer's implementation (include/platform/, src/Platform/<os>/)
 # with the engine, and new game units that have no address in the original (the db text loader, ...)
@@ -29,10 +29,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
                        # the effects' constructors and hosts (docs/RUST_PLAN.md R4.4; ee_gfx effect_rising.rs, effect_2d.rs)
                        "Empire Earth/Graphics Thread/EEEffectHost.cpp",
-                       # the host of the game's controls whose logic is Rust (ee_screens hud_ctl.rs; ee/EEUIRustControl.h)
-                       "Empire Earth/User Interface Thread/EEUIRustControl.cpp",
-                       # the generic shells of the game's control classes whose logic is Rust (ee_game shells.rs; ee/EEUIShell.h)
-                       "Empire Earth/User Interface Thread/EEUIShell.cpp",
                        # the computer-player decision trace and cheat switches (docs/AI_RESEARCH.md stage 0)
                        "Empire Earth/AI Thread/EECPTrace.cpp",
                        # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)
@@ -76,8 +72,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Scenario Manager/EEScenarioHost.cpp",
                        # the game messages' class: EEMessage's codec, EEMRecord (split from EEMessage.cpp)
                        "Empire Earth/Communications/EEMRecord.cpp",
-                       # the unit store's C++ side: the holders' reports, the insert, the check (ee/EEUnitStore.h)
-                       "Empire Earth/Units/EEUnitStore.cpp",
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
                        # the world calls of the Rust decisions: groups as ids, goals as handles (ee_units host.rs)
@@ -85,22 +79,16 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the host of the unit classes' Update sequences (ee/EEUnitUpdate.h; ee_units update.rs)
                        "Empire Earth/Units/EEUnitUpdate.cpp",
                        # the unit classes' kinds (the EEUC* classes until R5b.4 round 32)
-                       "Empire Earth/Units/EEUnitClassKinds.cpp",
                        "Empire Earth/Units/EEUnitClassAir.cpp",
                        "Empire Earth/Units/EEUnitClassBuildings.cpp",
                        "Empire Earth/Units/EEUnitClassTransports.cpp",
                        "Empire Earth/Units/EEUnitClassShots.cpp",
                        "Empire Earth/Units/EEUnitClassPeople.cpp",
-                       "Empire Earth/Units/EEUnitClassGround.cpp",
                        # the goals whose class moved whole to Rust: EEUGPatrol's range 0x227de8..0x2283bc,
                        # EEUGCastCalamity's 0x220986..0x2213dd, EEUGExplore's 0x2213dd..0x221d98,
                        # EEUGUnloadTransport's 0x2283bc..0x228c4c, the load goals' 0x22585a..0x227621
                        # (ee/EEUGRust.h; ee_units rust_goal.rs)
                        "Empire Earth/Units/EEUGRust.cpp",
-                       # the combat lane's goals on EEUGRust: EEUGAttackGround's and EEUGAttackUnit's ranges
-                       # 0x21ce6c..0x21e0c1, EEUGHealUnit's 0x22528d..0x22585a (ee_combat goal_objects.rs,
-                       # goal_attack.rs, goal_heal.rs)
-                       "Empire Earth/Units/EEUGRustCombat.cpp",
                        # the goals' and shots' trigger tests and steps: their plain reads and CBTC/CBGS records
                        # (ee/EECombatGoals.h; ee_combat goals.rs)
                        "Empire Earth/Units/EECombatGoals.cpp",

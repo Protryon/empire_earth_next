@@ -10,6 +10,7 @@
 pub mod check;
 /// cbindgen:ignore
 pub mod effects;
+pub mod heads;
 pub mod layout;
 pub mod map_fields;
 pub mod player_fields;
@@ -19,7 +20,7 @@ pub mod unit_class_fields;
 pub mod unit_fields;
 pub mod view;
 #[cfg(test)]
-mod view_tests;
+pub(crate) mod view_tests;
 
 pub use layout::EeWorldLayout;
 pub use tech_view::{NodeView, TechTreeView};

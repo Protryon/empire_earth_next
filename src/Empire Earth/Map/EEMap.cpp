@@ -32,6 +32,8 @@
 #include "ee/EEDatabaseTables.h"
 #include "ee/EETerrainColorTable.h"
 #include "ee/EEAppCapture.h"
+#include "rust/game/gamecpp.h"
+#include "rust/render/gfx.h"
 
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
@@ -101,9 +103,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     typedef EeGameCpp O;
     switch (inOp) {
     // the map's records, members and mesh
-    case O::MpRts: return P64(static_cast<EeUnitsRtsMapFields*>(M));
-    case O::MpFields: return P64(static_cast<EeUnitsMapFields*>(M));
-    case O::MpWorldMap: return P64(gWorld.mMap);
     case O::MpUnitRegionsFree: ee_combat_regions_free(M->mUnitRegions);
         break;
     case O::MpEffectRegionsFree: ee_gfx_effect_regions_free(M->mEffectRegions);
@@ -114,20 +113,12 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MpDeleteTiles: delete[] M->mTileArray;
         break;
-    case O::MpTileArray: return P64(M->mTileArray);
     case O::MpSetTiles: M->mTileArray = (EETile*)a[0];
         break;
     case O::MpNewTiles: M->mTileArray = new EETile[a[0]];
         break;
-    case O::MpWords: return P64(M->mVisibilityWords);
     case O::MpSetWords: M->mVisibilityWords = (uint32_t*)a[0];
         break;
-    case O::MpTileAt: return P64(&M->mTileArray[a[0]]);
-    case O::MpTileSetVisibility: ((EETile*)a[0])->mVisibility = &M->mVisibilityWords[a[1]];
-        break;
-    case O::MpTileSize: return sizeof(EETile);
-    case O::MpRtsTile: return P64(M->mTiles[a[0]]);
-    case O::MpGetTile: return P64(M->GetTile((unsigned long)a[0], (unsigned long)a[1]));
     case O::MpRtsCreate: M->Create((long)a[0], (long)a[1], (unsigned long)a[2], true);
         break;
     case O::MpSightEnabled: return gSightUpdatesEnabled == true;
@@ -147,8 +138,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpClosestTileToLine: M->mTerrainMesh.GetClosestTile(*(GE3DLine*)a[0], *(long*)a[1], *(long*)a[2]);
         break;
     // the tiles
-    case O::MpTileSetHeight: ((EETile*)p)->mHeight = f[0];
-        break;
     case O::MpTileLoad: ((EETile*)p)->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2], (unsigned long)a[3]);
         break;
     case O::MpTileSave: return ((EETile*)p)->Save(*(FSFile*)a[0], (unsigned long)a[1]);
@@ -177,7 +166,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpTerrainColorType: return ((EETerrainTable*)p)->mColorType;
     case O::MpTerrainIsWater: return ((EETerrainTable*)p)->mIsWater == true;
     case O::MpTerrainWaterPeriod: return ((EETerrainTable*)p)->mWaterAnimationPeriod;
-    case O::MpTerrainAttach: ((EETerrainTable*)p)->AttachTextures((GETextureSet*)a[0]);
+    case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
         break;
     case O::MpTerrainSetTextureSet: ((EETerrainTable*)p)->mTextureSetID = (unsigned long)a[0];
         break;
@@ -212,10 +201,8 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpUnitGetClass: return P64(((EEUnit*)p)->GetUnitClass());
     case O::MpPlaceOnGround: ((EEComplexUnit*)p)->PlaceOnGround(MPPT(0));
         break;
-    case O::MpLocalPlayer: return P64(::gWorld.mPlayers[::gWorld.mCurrentPlayer]);
     case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
     case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
         break;
@@ -294,7 +281,6 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();
     case O::MmUiUpdate: gEEGameUI.mMiniMapUpdate(MM);   // EEUIMiniMap::Update (ee/EEGameUI.h)
         break;
-    case O::MmNumPlayers: return gWorld.mNumPlayers;
     case O::MmDoppUnit: return P64(((EEDoppelganger*)p)->mUnit);
     case O::MmDoppPlayer: return P64(((EEDoppelganger*)p)->GetPlayer());
     case O::MmDoppPlayerField: return P64(((EEDoppelganger*)p)->mPlayer);
@@ -304,11 +290,8 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MmPackColor2: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetColor2((unsigned long)a[0]), 1.0f);
     case O::MmPackShade: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mShadeColor, 1.0f);
     case O::MmPackPlayerColor: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mColor, 1.0f);
-    case O::MmTileVisibility: return ((EETile*)p)->GetVisibility((unsigned long)a[0]);
     case O::MmTileDoppCount: return ((EETile*)p)->GetNumDoppelgangers();
     case O::MmTileDopp: return P64(((EETile*)p)->mDoppelgangers[a[0]]);
-    case O::MmNodeUnit: return P64(((RTSTileUnitNode*)p)->mUnit);
-    case O::MmNodeNext: return P64(((RTSTileUnitNode*)p)->mNext);
     case O::MmTerrainColor: *(GEColor*)a[1] = EETerrainTable::Get((long)a[0])->mColor;
         break;
     case O::TlRtsChecksum: return ((const EETile*)p)->RTSTile::GetChecksum((unsigned long)a[0]);
@@ -332,10 +315,55 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::TlSetIsSpace: ((EEMap*)p)->mTerrainMesh.SetIsSpace((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
         break;
     case O::TlValidPoint: return ((EEMap*)p)->mTerrainMesh.GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
-    case O::TlSetTerrainTypeField: ((EETile*)p)->mTerrainType = (long)a[0];
-        break;
     default: return EECore9OpB5(inOp, p, a, f);
     }
     return 0;
 }
 
+
+// out of line from ee/EEMap.h (its Rust function headers stay out of it)
+
+long EEMap::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
+{ return ee_gamecpp_mx_load(this, &inFile, inMajorVersion, inMinorVersion); }
+
+long EEMap::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
+{ return ee_gamecpp_mx_save(this, &outFile, inMajorVersion, inMinorVersion); }
+
+EEMap::~EEMap() { ee_gamecpp_map_destroy(this); }
+void EEMap::UpdateWater(long inX, long inY) { ee_gamecpp_mx_update_water(this, inX, inY); }
+EEMapTile* EEMap::CreateTile(float inHeight) { return (EEMapTile*)ee_gamecpp_map_create_tile(this, inHeight); }
+void EEMap::ReserveTiles(unsigned long inCount) { ee_gamecpp_map_reserve_tiles(this, inCount); }
+
+EEMapTile* EEMap::LoadTile(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, long inX, long inY)
+{ return (EEMapTile*)ee_gamecpp_map_load_tile(this, inMajorVersion, inMinorVersion, &inFile, inX, inY); }
+
+bool EEMap::GetTileLocation(long inX, long inY, GE3DPoint& outLocation)
+{ return ee_gamecpp_map_tile_location(this, inX, inY, reinterpret_cast<EeGe3DPoint*>(&outLocation)); }
+
+EETile* EEMap::GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY)
+{ return (EETile*)ee_gamecpp_map_tile_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY); }
+
+EETile* EEMap::GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface)
+{ return (EETile*)ee_gamecpp_mx_location_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outLocation), inHitWaterSurface); }
+
+EETile* EEMap::PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface)
+{ return (EETile*)ee_gamecpp_mx_pick_tile(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY, inHitWaterSurface); }
+
+void EEMap::GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine)
+{ ee_gamecpp_map_screen_line(reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DLine*>(&outLine)); }
+
+float EEMap::GetTerrainPitch(const GETransformation& inLocation)
+{ return ee_gamecpp_map_terrain_pitch(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
+
+float EEMap::GetTerrainRoll(const GETransformation& inLocation)
+{ return ee_gamecpp_map_terrain_roll(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
+
+unsigned long EEMap::GetTileCount() { return ee_gamecpp_map_tile_count(this); }
+
+void EEMap::RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
+{ ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, false); }
+
+void EEMap::AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
+{ ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, true); }
+
+void EEMap::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_map_dump(this, inFile); }
