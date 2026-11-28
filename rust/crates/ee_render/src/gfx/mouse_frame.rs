@@ -63,6 +63,8 @@ impl Surfaces for &EeGfxMouseSurfaces {
         // SAFETY: as above
         unsafe { crate::ge::cppobj::surface_logical_size(s as usize, true) as u32 }
     }
+    // (the surfaces are the frame's live ones: `ee_gfx_mouse_frame_call`'s contract)
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     fn copy(
         &mut self,
         from: *mut c_void,

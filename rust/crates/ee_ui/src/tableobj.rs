@@ -166,7 +166,14 @@ pub struct EeUiTableMake {
 
 impl EeUiTableMake {
     /// The arguments every control takes, the rest zero (a maker of Rust's: `direct::make`).
-    pub fn of(kind: EeUiTableKind, id: c_ulong, form: *mut c_void, index: c_ulong, border: c_ulong, rect: UiRect) -> Self {
+    pub fn of(
+        kind: EeUiTableKind,
+        id: c_ulong,
+        form: *mut c_void,
+        index: c_ulong,
+        border: c_ulong,
+        rect: UiRect,
+    ) -> Self {
         let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
         EeUiTableMake {
             kind,

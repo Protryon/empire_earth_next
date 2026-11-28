@@ -1626,7 +1626,16 @@ pub(crate) mod makers {
 
     /// `new UIEditBox(combo's id, font, max_chars, false, rect, form, index, border, false, false)`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn combo_new_edit(combo: usize, font: usize, max_chars: c_ulong, l: f32, t: f32, r: f32, b: f32, border: c_ulong) -> usize {
+    pub(crate) fn combo_new_edit(
+        combo: usize,
+        font: usize,
+        max_chars: c_ulong,
+        l: f32,
+        t: f32,
+        r: f32,
+        b: f32,
+        border: c_ulong,
+    ) -> usize {
         let mut m = part(combo as *mut c_void, K::EditBox, UiRect::new(l, t, r, b), border);
         m.font = font as isize;
         m.max_chars = max_chars as core::ffi::c_long;
@@ -1635,7 +1644,16 @@ pub(crate) mod makers {
 
     /// `new UILBString(combo's id, *data, font, true, rect, form, index, border)`: the drop-down list.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn combo_new_list(combo: usize, data: usize, font: usize, l: f32, t: f32, r: f32, b: f32, border: c_ulong) -> usize {
+    pub(crate) fn combo_new_list(
+        combo: usize,
+        data: usize,
+        font: usize,
+        l: f32,
+        t: f32,
+        r: f32,
+        b: f32,
+        border: c_ulong,
+    ) -> usize {
         let mut m = part(combo as *mut c_void, K::ListBox, UiRect::new(l, t, r, b), border);
         (m.strings, m.font, m.flag_a) = (data as isize, font as isize, true);
         direct::make(&m) as usize
@@ -1650,7 +1668,14 @@ pub(crate) mod makers {
     ///
     /// # Safety
     /// The host contract: `f` three live floats.
-    pub(crate) unsafe fn create_scroll_bar(o: *mut c_void, _: isize, _: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    pub(crate) unsafe fn create_scroll_bar(
+        o: *mut c_void,
+        _: isize,
+        _: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
         // SAFETY: the contract
         let (x, y, length) = unsafe { (*f, *f.add(1), *f.add(2)) };
         scroll_bar(o, x, y, length) as isize
@@ -1660,7 +1685,14 @@ pub(crate) mod makers {
     ///
     /// # Safety
     /// The host contract: `a` a live `UWideString`, `f` four live floats.
-    pub(crate) unsafe fn button_label_create(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    pub(crate) unsafe fn button_label_create(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
         // SAFETY: the contract
         let mut m = part(o, K::TextLabel, unsafe { host_rect(f) }, 0);
         (m.text, m.font) = (a, b);
@@ -1671,7 +1703,14 @@ pub(crate) mod makers {
     ///
     /// # Safety
     /// The host contract: `f` four live floats.
-    pub(crate) unsafe fn bar_create_slider(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    pub(crate) unsafe fn bar_create_slider(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
         // SAFETY: the contract
         let mut m = part(o, K::Slider, unsafe { host_rect(f) }, b as c_ulong);
         m.style = a as core::ffi::c_long;
@@ -1682,7 +1721,14 @@ pub(crate) mod makers {
     ///
     /// # Safety
     /// The host contract: `f` two live floats.
-    pub(crate) unsafe fn bar_create_button(o: *mut c_void, a: isize, b: isize, _: isize, _: isize, f: *mut f32) -> isize {
+    pub(crate) unsafe fn bar_create_button(
+        o: *mut c_void,
+        a: isize,
+        b: isize,
+        _: isize,
+        _: isize,
+        f: *mut f32,
+    ) -> isize {
         // SAFETY: the contract
         let (x, y) = unsafe { (*f, *f.add(1)) };
         let mut m = part(o, K::Button, UiRect::new(x, y, x + 19.0, y + 19.0), 0);

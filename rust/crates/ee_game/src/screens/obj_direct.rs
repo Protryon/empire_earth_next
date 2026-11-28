@@ -1518,7 +1518,16 @@ pub(crate) fn sba_bar_new(bar: usize, form: usize, left: f32, top: f32, right: f
 }
 /// `mValue` (`which` 0) or `mValue2` `= new UITextLabel(UWideString("888"), font, id, rect, form, 0, index, 0)`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) {
+pub(crate) fn sba_value_new(
+    bar: usize,
+    which: u32,
+    font: usize,
+    form: usize,
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+) {
     let mut m = sba_part(bar, K::TextLabel, form, UiRect::new(left, top, right, bottom));
     (m.font, m.chars) = (font as isize, c"888".as_ptr());
     let label = direct::make(&m);
