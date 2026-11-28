@@ -100,7 +100,6 @@ pub(crate) struct FStats {
 pub(crate) struct FPlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts
     pub(crate) head: EePlayerHead,
-    color: [f32; 3],
 }
 
 #[repr(C)]
@@ -159,7 +158,6 @@ pub(crate) fn register_layout() {
             goal_kind: offset_of!(FGoal, kind) as u64,
             goal_id: offset_of!(FGoal, id) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
-            player_color: offset_of!(FPlayer, color) as u64,
             map_tiles: offset_of!(FMap, tiles) as u64,
             tile_stride: std::mem::size_of::<FTile>() as u64,
             tile_terrain_type: offset_of!(FTile, terrain) as u64,
@@ -548,7 +546,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();
         p.head.rts.mPlayerID = i as c_ulong;
-        p.color = k.color;
+        p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         w.players.push(Box::new(p));
     }

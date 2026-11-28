@@ -14,8 +14,10 @@
 #include "lle/GE3DLine.h"
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
+#include "lle/GEColor.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
+static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
@@ -2425,6 +2427,9 @@ struct EeUnitsPlayerObjects {
   /// the unit the interface views, and the selected one (referenced)
   class RTSUnit *mViewedUnit;
   class RTSUnit *mSelectedViewedUnit;
+  /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
+  GEColor mColor;
+  GEColor mShadeColor;
 };
 
 /// `EEComputerPlayer`'s own plain members (their C++ names, types and order).

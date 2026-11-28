@@ -7971,6 +7971,12 @@ constexpr static const uint32_t EE_UNITS_LISTS_SITES = 12;
 
 constexpr static const uint32_t EE_UNITS_LISTS_WONDERS = 13;
 
+/// `mPendingUnits`, `mKilledUnits` (were `std::vector<RTSUnit*>` on EEPlayer; rts units.rs: the units waiting to be
+/// added, the units queued for deletion; plain lists, their references the bodies')
+constexpr static const uint32_t EE_UNITS_LISTS_PENDING = 14;
+
+constexpr static const uint32_t EE_UNITS_LISTS_KILLED = 15;
+
 /// The host's operations (`ee_units_lists_host(op, value)`).
 constexpr static const int32_t EE_UNITS_LISTS_HOST_REFERENCE = 0;
 

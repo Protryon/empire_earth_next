@@ -519,7 +519,7 @@ public:
     unsigned char GetSlot() const { return this->mSlot; }
     unsigned long GetPlayerID() { return this->mPlayerID; }  // inline (EEDataPreLoading::LoadGame pushes the whole dword)
     // inline (refused: out of line through the ICF-folded COMDAT 0x138e4b; EEWorld::ReplacePlayer; provisional name)
-    unsigned long GetNumPendingUnits() const { return this->mPendingUnits.size(); }
+    unsigned long GetNumPendingUnits() const;   // the player's Rust list (EE_UNITS_LISTS_PENDING)
     // inline (COMDAT 0x131872 in EEGameState.cpp, its first user Create; EEWorld 0x139264 calls the same copy;
     // the 0.6f constant is loaded once, then three fmul st(1))
     void SetColor(const GEColor& inColor);
@@ -528,15 +528,13 @@ public:
     // of 1.0), its Reset 0x16f464 and Load/Save. Names are provisional unless stated.
     // units (0x16f27f/0x16f35e Dereference the elements, KillUnit pushes an RTSUnit*; were vector<long>; the
     // _Buy/_Tidy/clear calls are ICF-folded vector<long>/<EECalamity*> copies)
-    std::vector<RTSUnit*> mKilledUnits;     // +0x004
-    std::vector<RTSUnit*> mPendingUnits;    // +0x014
+    // +0x004 mKilledUnits, +0x014 mPendingUnits: the player's Rust lists (EE_UNITS_LISTS_KILLED, _PENDING in mLists)
     UWideString mName;                      // +0x024 (the chat log compares senders with it)
     // +0x038 the unit hash: the units whose id & 0x7f is the bucket's index, chained through RTSUnit::mNext (the first
     // unit, the count: ee_game rts units.rs; zeroed as the original's ctors did)
     EeRtsUnitBucket mUnitBuckets[128] = {};
     const GEColor& GetColor() const { return this->mColor; }
-    GEColor mColor;                         // +0x438 (1, 1, 1; saved)
-    GEColor mShadeColor;                    // +0x444 (1, 1, 1)
+    // +0x438 mColor (1, 1, 1; saved), +0x444 mShadeColor (1, 1, 1): the record EeUnitsPlayerObjects
     // +0x450 mFirstUnit, +0x454 mLastUnit: the record EeUnitsPlayerObjects
     // the record (EeUnitsRtsPlayerFields): mNextUniqueID (+0x458, saved), mPlayerID (+0x45c: the index into another
     // player's mEnemies; saved), mUnitCount (+0x460, saved), mSlot (+0x464, = 0xff; EEWorld::GetPlayerBySlot compares

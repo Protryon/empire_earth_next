@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use ee_sim::world::{PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::global_objects as gobj;
-use crate::gamecpp::{h, hd, hp, O, P};
+use crate::gamecpp::{h, hp, O, P};
 
 /// A text from a C++ call that writes it into a buffer of 1024 bytes (`snprintf`).
 fn text_from(op: O, p: P) -> String {
@@ -270,9 +270,9 @@ fn open(l: &mut Log) {
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
             narrow(&wide_text(hp(O::PlName, pl, &[]))),
             h(O::EgColorIndex, pl, &[]) as c_ulong,
-            hd(O::EgColorRed, pl, &[], &[]),
-            hd(O::EgColorGreen, pl, &[], &[]),
-            hd(O::EgColorBlue, pl, &[], &[]),
+            crate::gamecpp::pcolor(pl)[0],
+            crate::gamecpp::pcolor(pl)[1],
+            crate::gamecpp::pcolor(pl)[2],
             narrow(&civ),
             of_ai(O::EgPersonality),
             of_ai(O::EgCheatNames),

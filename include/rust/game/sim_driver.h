@@ -257,7 +257,6 @@ enum class EeSimDriverSed : uint32_t {
   OptionsPlayerColor,
   OptionsPlayerB36,
   PlayerName,
-  PlayerColor,
   PlayerCivilizationFile,
   PlayerResourceCap,
   PlayerEnemy,

@@ -2861,10 +2861,7 @@ pub enum EeGameCpp {
     // EEGameLog.cpp (game_log.rs)
     EgCheatNames,
     EgCivilizationName,
-    EgColorBlue,
-    EgColorGreen,
     EgColorIndex,
-    EgColorRed,
     EgEngineName,
     EgGameOver,
     EgGameTime,
@@ -3011,6 +3008,12 @@ mod sys {
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
+
+/// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
+pub fn pcolor(pl: P) -> [f32; 3] {
+    let c = pobj(pl).mColor;
+    [c.red, c.green, c.blue]
+}
 
 /// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
 pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {

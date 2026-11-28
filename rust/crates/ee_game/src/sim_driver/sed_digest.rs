@@ -840,7 +840,7 @@ pub fn players_digest(out: &mut Vec<String>) {
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(O::PlayerName, q, 0),
-            colour(x::color(h(O::PlayerColor, q, &[]) as usize)),
+            colour(gc::pcolor(q)),
             ht(O::PlayerCivilizationFile, q, 0),
             t.mCurrentEpoch,
             t.mStartEpoch,

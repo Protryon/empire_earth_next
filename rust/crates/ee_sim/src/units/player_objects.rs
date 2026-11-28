@@ -1,4 +1,4 @@
-//! `EEPlayer`'s pointer members as a Rust record ([`EeUnitsPlayerObjects`], the data records pilot, player/tech
+//! `EEPlayer`'s pointer members (and, round 6, its two colours) as a Rust record ([`EeUnitsPlayerObjects`], the data records pilot, player/tech
 //! round 5): the fourth record base of `class EEPlayer` (ee/EEPlayer.h), after [`EeUnitsRtsPlayerFields`],
 //! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
 //! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
@@ -10,6 +10,7 @@
 #![allow(non_snake_case)]
 
 use super::atc::EeUnitsAtc;
+use ee_base::math::types::GeColor;
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
@@ -50,10 +51,16 @@ pub struct EeUnitsPlayerObjects {
     /// the unit the interface views, and the selected one (referenced)
     pub mViewedUnit: *mut EeCxxRtsUnit,
     pub mSelectedViewedUnit: *mut EeCxxRtsUnit,
+    /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
+    pub mColor: GeColor,
+    pub mShadeColor: GeColor,
 }
 
+/// `GEColor()`: (1, 1, 1)
+const WHITE: GeColor = GeColor { red: 1.0, green: 1.0, blue: 1.0 };
+
 impl Default for EeUnitsPlayerObjects {
-    /// every pointer null (the constructors' state before `Reset`)
+    /// every pointer null, the colours white (the constructors' state before `Reset`)
     fn default() -> Self {
         use std::ptr::null_mut as null;
         EeUnitsPlayerObjects {
@@ -71,6 +78,8 @@ impl Default for EeUnitsPlayerObjects {
             mTechnologies: null(),
             mViewedUnit: null(),
             mSelectedViewedUnit: null(),
+            mColor: WHITE,
+            mShadeColor: WHITE,
         }
     }
 }
@@ -98,7 +107,7 @@ mod tests {
         let w = size_of::<usize>();
         assert_eq!(std::mem::offset_of!(EePlayerHead, rts), w);
         assert!(std::mem::offset_of!(EePlayerHead, saved) >= w + size_of::<EeUnitsRtsPlayerFields>());
-        assert_eq!(size_of::<EeUnitsPlayerObjects>(), 36 * w);
+        assert_eq!(std::mem::offset_of!(EeUnitsPlayerObjects, mColor), 36 * w);
     }
 
     use crate::world::player_fields::EeUnitsRtsPlayerFields;

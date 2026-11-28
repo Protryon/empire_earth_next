@@ -69,12 +69,11 @@ pub(crate) struct FakeGoal {
 pub(crate) struct FakePlayer {
     /// the vtable pointer and the four record bases, as every `EEPlayer` starts
     pub(crate) head: EePlayerHead,
-    pub(crate) color: [f32; 3],
 }
 
 impl Default for FakePlayer {
     fn default() -> Self {
-        FakePlayer { head: EePlayerHead::default(), color: [1.0; 3] }
+        FakePlayer { head: EePlayerHead::default() }
     }
 }
 
@@ -160,8 +159,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         goal_kind: offset_of!(FakeGoal, kind) as u64,
         goal_id: offset_of!(FakeGoal, id) as u64,
         action_type: 0,
-        player_color: offset_of!(FakePlayer, color) as u64,
-        player_pending_units: 0,
         world_players: offset_of!(FakeWorld, players) as u64,
         world_map: offset_of!(FakeWorld, map) as u64,
         world_num_players: offset_of!(FakeWorld, num_players) as u64,
@@ -315,7 +312,7 @@ pub(crate) fn fixture() -> Fixture {
     f.player.head.rts.mPlayerID = 1;
     f.player.head.rts.mSlot = 0xff;
     f.player.head.rts.mSeesAll = true;
-    f.player.color = [0.25, 0.5, 0.75];
+    f.player.head.objects.mColor = ee_base::math::types::GeColor { red: 0.25, green: 0.5, blue: 0.75 };
     f.player.head.saved.mEnemies[2] = 1;
     f.player.head.saved.mResourceCaps[3] = 500;
     f.player.head.fields.mTributeFee = 0.4;

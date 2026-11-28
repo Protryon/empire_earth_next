@@ -212,6 +212,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             unsafe { (*links_mut(&cls()?)).mPhysicsModel = a as usize as *mut _ };
             0
         }
+        // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
+        EE_UNITS_UC_PENDING_PUSH => {
+            let o = crate::world::player_fields::objects_of(a);
+            // SAFETY: the live player the body was handed; its lists made by its constructors
+            unsafe { (*(*o).mLists).lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64) };
+            0
+        }
         // SAFETY: the row the constructor was handed
         EE_UNITS_UC_RECORD_ATTRIBUTES => i64::from(unsafe { (*row(unit)).mNumAttributes }),
         // SAFETY: as above (kMaxLineOfSight)

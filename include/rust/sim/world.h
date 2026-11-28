@@ -74,13 +74,6 @@ struct EeWorldLayout {
   uint64_t goal_kind;
   uint64_t goal_id;
   uint64_t action_type;
-  /// `mColor` (a `GEColor`: red, green, blue floats). The player's records (its plain members and pointer
-  /// members) are read through `EePlayerHead` (units player_objects.rs), not here (the records pilot, player/tech
-  /// round 5)
-  uint64_t player_color;
-  /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
-  /// player's Rust lists: `player_lists`)
-  uint64_t player_pending_units;
   /// `mPlayers` (17 pointers), `mMap`, `mNumPlayers` (an `unsigned long`), `EEWorld::mCurrentPlayer` (a `long`)
   uint64_t world_players;
   uint64_t world_map;

@@ -41,13 +41,6 @@ ee_base::cpp_shims! {
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
     fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_rtspcpp_buckets;
-    fn pending_size(player: usize) -> usize = ee_rtspcpp_pending_size;
-    fn pending_at(player: usize, index: usize) -> usize = ee_rtspcpp_pending_at;
-    fn pending_clear(player: usize) = ee_rtspcpp_pending_clear;
-    fn killed_size(player: usize) -> usize = ee_rtspcpp_killed_size;
-    fn killed_at(player: usize, index: usize) -> usize = ee_rtspcpp_killed_at;
-    fn killed_clear(player: usize) = ee_rtspcpp_killed_clear;
-    fn killed_push(player: usize, unit: usize) = ee_rtspcpp_killed_push;
     fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ee_rtspcpp_add_unit;
     fn release_pending_virtual(player: usize) = ee_rtspcpp_release_pending;
     fn removing_unit(player: usize, unit: usize) = ee_rtspcpp_removing_unit;
@@ -66,6 +59,25 @@ pub trait PlayerRecords {
     fn player_fields(&mut self, player: usize) -> *mut EeUnitsRtsPlayerFields;
     fn first_slot(&mut self, player: usize) -> *mut usize;
     fn last_slot(&mut self, player: usize) -> *mut usize;
+    /// the player's pending or killed units (`EE_UNITS_LISTS_PENDING`, `_KILLED`: its Rust lists, `mLists`)
+    fn unit_list(&mut self, player: usize, list: u32) -> *mut Vec<u64>;
+}
+
+use ee_sim::units::player_lists::{EE_UNITS_LISTS_KILLED as KILLED, EE_UNITS_LISTS_PENDING as PENDING};
+
+fn list_len<C: PlayerRecords>(c: &mut C, player: usize, list: u32) -> usize {
+    // SAFETY: the live player's list, not held across a call
+    unsafe { (*c.unit_list(player, list)).len() }
+}
+
+fn list_at<C: PlayerRecords>(c: &mut C, player: usize, list: u32, i: usize) -> usize {
+    // SAFETY: as list_len (`i` below its length)
+    unsafe { (&(*c.unit_list(player, list)))[i] as usize }
+}
+
+fn list_clear<C: PlayerRecords>(c: &mut C, player: usize, list: u32) {
+    // SAFETY: as list_len
+    unsafe { (*c.unit_list(player, list)).clear() }
 }
 
 #[cfg(not(test))]
@@ -82,6 +94,11 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
         let o = ee_sim::world::player_fields::objects_of(player as u64);
         // SAFETY: as first_slot
         unsafe { core::ptr::addr_of_mut!((*o).mLastUnit) }.cast()
+    }
+    fn unit_list(&mut self, player: usize, list: u32) -> *mut Vec<u64> {
+        let o = ee_sim::world::player_fields::objects_of(player as u64);
+        // SAFETY: the live player's lists (made by its constructors)
+        unsafe { core::ptr::addr_of_mut!((*(*o).mLists).lists[list as usize]) }
     }
 }
 
@@ -480,8 +497,8 @@ pub fn player_reset<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
 /// `RTSPlayer::AddPendingUnits`: every pending unit added (a virtual), the list optionally released.
 pub fn add_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, keep_id: bool, release: bool) {
     let mut i = 0;
-    while i < c.pending_size(player) {
-        let u = c.pending_at(player, i);
+    while i < list_len(c, player, PENDING) {
+        let u = list_at(c, player, PENDING, i);
         c.add_unit_virtual(player, u, keep_id);
         i += 1;
     }
@@ -493,12 +510,12 @@ pub fn add_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, 
 /// `RTSPlayer::ReleasePendingUnits`: every pending unit dereferenced, the list emptied.
 pub fn release_pending_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     let mut i = 0;
-    while i < c.pending_size(player) {
-        let u = c.pending_at(player, i);
+    while i < list_len(c, player, PENDING) {
+        let u = list_at(c, player, PENDING, i);
         c.unit_dereference(u);
         i += 1;
     }
-    c.pending_clear(player);
+    list_clear(c, player, PENDING);
 }
 
 /// `RTSPlayer::AddUnit`: a new id (the player's in the top byte, the next unique one below; its sight placed when
@@ -560,8 +577,8 @@ pub fn insert_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: 
 pub fn remove_killed_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize) {
     let f = c.player_fields(player);
     let mut i = 0;
-    while i < c.killed_size(player) {
-        let unit = c.killed_at(player, i);
+    while i < list_len(c, player, KILLED) {
+        let unit = list_at(c, player, KILLED, i);
         let id = unsafe { (*c.unit_fields(unit)).mUnitID };
         let b = bucket(c, player, id as usize);
         if unsafe { *c.node_slot(unit) } != 0 && unsafe { (*f).mSaveVisMap } {
@@ -592,7 +609,7 @@ pub fn remove_killed_units<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize
         i += 1;
     }
     c.removals_done(player);
-    c.killed_clear(player);
+    list_clear(c, player, KILLED);
 }
 
 /// `RTSPlayer::GetChecksum`: the name's, then ("RTSPlayer-HashChecksum", 0) and ("RTSPlayer", id * 10 + units +
@@ -608,8 +625,8 @@ pub fn player_checksum<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, ch
 
 /// `RTSPlayer::GetPendingUnit`: NULL past the end.
 pub fn pending_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, index: c_ulong) -> usize {
-    if (index as usize) < c.pending_size(player) {
-        return c.pending_at(player, index as usize);
+    if (index as usize) < list_len(c, player, PENDING) {
+        return list_at(c, player, PENDING, index as usize);
     }
     0
 }
@@ -636,7 +653,8 @@ pub fn kill_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, unit: us
     let uf = c.unit_fields(unit);
     if !unsafe { (*uf).mIsQueuedForDelete } || force {
         unsafe { (*uf).mIsQueuedForDelete = true };
-        c.killed_push(player, unit);
+        // SAFETY: as list_len
+        unsafe { (*c.unit_list(player, KILLED)).push(unit as u64) };
     }
 }
 
@@ -957,8 +975,8 @@ mod tests {
         buckets: Vec<EeRtsUnitBucket>,
         first: Box<usize>,
         last: Box<usize>,
-        pending: Vec<usize>,
-        killed: Vec<usize>,
+        pending: Vec<u64>,
+        killed: Vec<u64>,
         heads: BTreeMap<usize, Box<usize>>,
         log: RefCell<Vec<String>>,
     }
@@ -1001,6 +1019,13 @@ mod tests {
         }
         fn last_slot(&mut self, _p: usize) -> *mut usize {
             &mut *self.last
+        }
+        fn unit_list(&mut self, _p: usize, list: u32) -> *mut Vec<u64> {
+            if list == PENDING {
+                &mut self.pending
+            } else {
+                &mut self.killed
+            }
         }
     }
 
@@ -1083,27 +1108,6 @@ mod tests {
         }
         fn buckets(&mut self, _p: usize) -> *mut EeRtsUnitBucket {
             self.buckets.as_mut_ptr()
-        }
-        fn pending_size(&mut self, _p: usize) -> usize {
-            self.pending.len()
-        }
-        fn pending_at(&mut self, _p: usize, i: usize) -> usize {
-            self.pending[i]
-        }
-        fn pending_clear(&mut self, _p: usize) {
-            self.pending.clear();
-        }
-        fn killed_size(&mut self, _p: usize) -> usize {
-            self.killed.len()
-        }
-        fn killed_at(&mut self, _p: usize, i: usize) -> usize {
-            self.killed[i]
-        }
-        fn killed_clear(&mut self, _p: usize) {
-            self.killed.clear();
-        }
-        fn killed_push(&mut self, _p: usize, unit: usize) {
-            self.killed.push(unit);
         }
         fn add_unit_virtual(&mut self, p: usize, unit: usize, keep: bool) {
             add_unit(self, p, unit, keep);

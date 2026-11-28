@@ -22,7 +22,8 @@ use std::os::raw::{c_long, c_ulong};
 
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::{
-    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_SIGHT_SHARERS, EE_UNITS_LISTS_TOWNS,
+    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_SIGHT_SHARERS,
+    EE_UNITS_LISTS_TOWNS,
 };
 use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
 use crate::world::layout::{layout, EeWorldLayout};
@@ -119,7 +120,7 @@ macro_rules! plain_reads {
         }
     )*};
 }
-plain_reads!(u8, u16, u32, u64, i8, i16, i32, i64, usize, isize, f32, f64);
+plain_reads!(u8, u16, u32, u64, i8, i16, i32, i64, usize, isize, f32, f64, ee_base::math::types::GeColor);
 
 impl FieldRead for bool {
     unsafe fn read_field(p: *const Self) -> Self {
@@ -1017,8 +1018,8 @@ impl<'t> PlayerView<'t> {
     }
     /// `mColor`'s red, green, blue
     pub fn color(&self) -> [f32; 3] {
-        // SAFETY: a live player's colour member
-        unsafe { member(self.object, layout().player_color) }
+        let c: ee_base::math::types::GeColor = crate::world_field!(self.objects(), mColor);
+        [c.red, c.green, c.blue]
     }
     /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
     pub fn selected_group_handle(&self) -> u64 {
@@ -1080,23 +1081,6 @@ impl<'t> PlayerView<'t> {
     pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
         std::iter::successors(self.first_unit(), |u| u.next())
     }
-    /// The begin and end of the pointer vector at `at`
-    fn vector(&self, at: u64) -> (usize, usize) {
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: a live player's vector member: its first two words are its begin and end (EEWorldLayout.cpp checks)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
-    }
-    fn vector_len(&self, at: u64) -> usize {
-        let (begin, end) = self.vector(at);
-        (end - begin) / std::mem::size_of::<usize>()
-    }
-    fn vector_at(&self, at: u64, i: usize) -> u64 {
-        if i >= self.vector_len(at) {
-            return 0;
-        }
-        // SAFETY: an element of the vector
-        unsafe { pointer(self.vector(at).0, (i * std::mem::size_of::<usize>()) as u64) as u64 }
-    }
     /// `mSharedLOS` (the saved record's)
     pub fn shared_los(&self) -> bool {
         crate::world_field!(self.saved(), mSharedLOS)
@@ -1131,10 +1115,10 @@ impl<'t> PlayerView<'t> {
     }
     /// `mPendingUnits.size()`, `mPendingUnits[i]`'s handle
     pub fn pending_units_len(&self) -> usize {
-        self.vector_len(layout().player_pending_units)
+        self.list(EE_UNITS_LISTS_PENDING).len()
     }
     pub fn pending_unit_handle(&self, i: usize) -> u64 {
-        self.vector_at(layout().player_pending_units, i)
+        self.list_at(EE_UNITS_LISTS_PENDING, i)
     }
     /// `mTowns`, `mHerds`: their sizes and entries' handles (`EETown*`, `EEHerd*`)
     pub fn towns_len(&self) -> usize {

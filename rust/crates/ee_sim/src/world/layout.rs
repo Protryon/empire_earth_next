@@ -71,13 +71,8 @@ pub struct EeWorldLayout {
     pub goal_id: u64,
     pub action_type: u64,
     // ---- RTSPlayer / EEPlayer
-    /// `mColor` (a `GEColor`: red, green, blue floats). The player's records (its plain members and pointer
-    /// members) are read through `EePlayerHead` (units player_objects.rs), not here (the records pilot, player/tech
-    /// round 5)
-    pub player_color: u64,
-    /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
-    /// player's Rust lists: `player_lists`)
-    pub player_pending_units: u64,
+    // The player's records (its plain members, pointer members and colours) are read through `EePlayerHead` (units
+    // player_objects.rs), not here (the records pilot, player/tech rounds 5 and 6)
     // ---- RTSWorld / EEWorld
     /// `mPlayers` (17 pointers), `mMap`, `mNumPlayers` (an `unsigned long`), `EEWorld::mCurrentPlayer` (a `long`)
     pub world_players: u64,

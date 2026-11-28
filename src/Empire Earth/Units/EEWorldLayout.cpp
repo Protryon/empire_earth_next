@@ -121,8 +121,6 @@ void EEWorldLayoutRegister()
     theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
-    theLayout.player_color = offsetof(EEPlayer, mColor);
-    theLayout.player_pending_units = offsetof(EEPlayer, mPendingUnits);
     theLayout.world_players = offsetof(EEWorld, mPlayers);
     theLayout.world_map = offsetof(EEWorld, mMap);
     theLayout.world_num_players = offsetof(EEWorld, mNumPlayers);

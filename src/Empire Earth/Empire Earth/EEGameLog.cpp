@@ -347,9 +347,6 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EmReverbHighFreqRatio: return ((EEMusicObject*)p)->GetReverbHighFreqRTRatio();
     case O::EmReverbMix: return ((EEMusicObject*)p)->GetReverbMix();
     case O::EmReverbTime: return ((EEMusicObject*)p)->GetReverbTime();
-    case O::EgColorRed: return B_PL->mColor.mRed;
-    case O::EgColorGreen: return B_PL->mColor.mGreen;
-    case O::EgColorBlue: return B_PL->mColor.mBlue;
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
