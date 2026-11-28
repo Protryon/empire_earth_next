@@ -119,7 +119,6 @@ pub enum EePhysCpp {
     /// (float)
     TimeOfDay,
     /// (float)
-    SetWindDirection,
     EnvironmentTick,
     UnitNext,
     UnitChecksum,
@@ -1557,7 +1556,7 @@ fn update_weather(p: P) {
     let mut transformation = GeTransformation::IDENTITY;
     transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
     let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
-    hf(O::SetWindDirection, 0, &[], &[wind.x, wind.y, wind.z]);
+    crate::gamecpp::records::g_fields().mWindDirection = wind;
     h(O::EnvironmentTick, 0, &[get!(r, mGameTime) as i64]);
 }
 

@@ -359,8 +359,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);
-    case O::FwWind: *(EeGe3DPoint*)a[0] = EeGe3DPoint{gWorld.mWindDirection.mX, gWorld.mWindDirection.mY, gWorld.mWindDirection.mZ};
-        break;
     case O::FwScreen: return (uint32_t)(a[0] != 0 ? gGamePreferences.mSettings.GetScreenID() : gScreenIndex);
     // the answers of the 3D and 2D kinds
     case O::FwDoppelgangerAny: return gDoppelgangerManager.HasDoppelganger(static_cast<EETile*>(((EEUnit*)p)->mTile), (EEUnit*)p) == true;

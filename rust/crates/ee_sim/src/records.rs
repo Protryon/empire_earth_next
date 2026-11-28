@@ -66,6 +66,7 @@ pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 // - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector and colours stay C++).
 
 use crate::world::cxx as x;
+use ee_base::math::types as m;
 use core::ffi::{c_long, c_ulong};
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
@@ -87,6 +88,10 @@ pub struct EeRtsWorldFields {
     pub mPopulationLimit: c_long,
     /// the limit split among the active players (`UpdatePlayerPopulationLimit`)
     pub mPlayerPopulationLimit: c_long,
+    /// the camera (`SetCameraTransformation`; the original's +0x1c)
+    pub mTransformation: m::GeTransformation,
+    /// the camera's line of sight (the original's +0x5c)
+    pub mLine: m::Ge3DLine,
 }
 
 /// `EEWorld`'s plain members, their C++ names and types, in the class's order (ee/EEWorld.h; the original's
@@ -149,6 +154,15 @@ pub struct EeWorldFields {
     pub mLoadingPlayerMedia: bool,
     /// "UsingCarbon"
     pub mUsingCarbon: bool,
+    /// the original's +0x928 (a vector or point: three fldz)
+    pub mU928: m::GeVector,
+    pub mU934: m::GeVector,
+    pub mU940: m::GeTransformation,
+    /// the sky's directions (the time of day's transformation of the sun's and moon's)
+    pub mMoonDirection: m::GeVector,
+    pub mSunDirection: m::GeVector,
+    /// the wind (10 readers each of the original's +0x998/+0x99c/+0x9a0)
+    pub mWindDirection: m::GeVector,
 }
 
 /// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the

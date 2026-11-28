@@ -322,7 +322,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             );
         }
         EE_APP_CAMERA_OP_WORLD_TRANSFORMATION => {
-            h(O::EcWorldTransformation, 0, &[ptr(&mut io.t)]);
+            io.t = super::records::g_rts().mTransformation;
         }
         EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
         EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,

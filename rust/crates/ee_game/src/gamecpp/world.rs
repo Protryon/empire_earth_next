@@ -1382,11 +1382,8 @@ pub extern "C" fn ee_gamecpp_world_set_time_of_day(w: *mut c_void, time_of_day: 
     let sun2 = t.apply_vector(sun);
     let moon2 = t.apply_vector(moon);
     t.set_orientation(RotationOrder::Ypr, 0.78539819, 0.0, 0.0);
-    // SAFETY: the world's GEVector members (their addresses)
-    unsafe {
-        *rec::<GeVector>(O::WSunDirection, w) = t.apply_vector(sun2);
-        *rec::<GeVector>(O::WMoonDirection, w) = t.apply_vector(moon2);
-    }
+    wf(w).mSunDirection = t.apply_vector(sun2);
+    wf(w).mMoonDirection = t.apply_vector(moon2);
 }
 
 /// EEWorld::PlaceQueuedUnits: the queued units on their tiles, the minimap, regions and influence table, linked into

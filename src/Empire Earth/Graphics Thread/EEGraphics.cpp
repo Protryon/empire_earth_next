@@ -330,8 +330,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoAmbientColor: return RO_P64(&gU4E9338);
     case O::RoFogColor: return RO_P64(&gU4E9220);
     case O::RoSunDirection: return RO_P64(&gU4E9210);
-    case O::RoWorldTransformation: return RO_P64(&gWorld.mTransformation);
-    case O::RoWindDirection: return RO_P64(&gWorld.mWindDirection);
     case O::RoOrthographic: return gOrthographicView;
     case O::RoUnitLighting: return gUnitLighting;
     case O::RoHiddenUnitsMode: return gHiddenUnitsMode;

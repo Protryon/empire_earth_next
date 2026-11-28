@@ -46,7 +46,7 @@ use super::effect_host::{
     ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
-use super::{cptr, h, hd, hf, hp, ptr, O, P};
+use super::{cptr, h, hd, hf, hp, O, P};
 
 // ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout)
 
@@ -167,8 +167,8 @@ fn game_time_bits(game_time: i64) -> u32 {
 
 extern "C" fn tick() -> EeGfxEffectTick {
     let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
-    let mut wind = Ge3DPoint::default();
-    h(O::FwWind, 0, &[ptr(&mut wind)]);
+    let w = crate::gamecpp::records::g_fields().mWindDirection;
+    let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         tick_seconds: hd(O::FwTickSeconds, 0, &[], &[]),
         tick_time: hd(O::FwTickTime, 0, &[], &[]),

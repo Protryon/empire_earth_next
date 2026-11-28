@@ -38,7 +38,7 @@ class TSCriticalSection;
 class EEGameVariant;
 extern EEDbList<EEGameVariant, EeDataList::GameVariants> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
 
-// The plain members (mGhostUnitsLock .. mUsingCarbon but the voting) are the Rust record EeWorldFields (ee_sim
+// The plain members (mGhostUnitsLock .. mUsingCarbon but the voting, then the six GE values .. mWindDirection) are the Rust record EeWorldFields (ee_sim
 // records.rs), the second base: C++ reads them by name, Rust typed (the world layout's world_fields offset).
 class EEWorld : public RTSWorld, public EeWorldFields {
 public:
@@ -122,12 +122,7 @@ public:
     EEGameOptions& GetLobbyOptions() { return this->mLobbyOptions; }  // (MGOE OpenOptionsScreen's inline budget)
     EEGameOptions mGameOptions;             // +0x110 (0x530e50; provisional name; 0x1397d7 copies 0x52f680 into it)
     EEGameOptions mLobbyOptions;            // +0x51c (0x53125c: what include/ee/EEGameOptions.h calls gGameOptions)
-    GEVector mU928;                         // +0x928 (GEVector or GE3DPoint: three fldz)
-    GEVector mU934;                         // +0x934
-    GETransformation mU940;                 // +0x940
-    GEVector mMoonDirection;                // +0x980
-    GEVector mSunDirection;                 // +0x98c
-    GEVector mWindDirection;                // +0x998 (10 readers each of +0x998/+0x99c/+0x9a0)
+    // +0x928 .. +0x9a3 (mU928, mU934, mU940, mMoonDirection, mSunDirection, mWindDirection): the record's (EeWorldFields)
     // +0x9a4 the resource users (a std::map by unit handle: ReleaseResourceUser/GetResourceUsers/AddResourceUser):
     // Rust's (ee_game gamecpp world.rs RESOURCE_USERS)
     // +0x9b0 the teams ("TheTeams", std::vector<EETeam>): Rust's (ee_sim app teams_ffi.rs)

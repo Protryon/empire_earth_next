@@ -237,8 +237,7 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
 fn camera_direction() -> GeVector {
-    // SAFETY: the world's transformation member
-    let t = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
+    let t = super::records::g_rts().mTransformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
@@ -436,13 +435,13 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let (game, r) = (game_viewport(), rast());
     // SAFETY: the game's viewport and its frame copy (graphics thread), the world's camera
     unsafe {
-        ee_ge_viewport_set_camera(game, hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation);
+        ee_ge_viewport_set_camera(game, &super::records::g_rts().mTransformation);
         r.set_viewport(game);
         ee_ge_viewport_copy(frame_viewport(), game);
     }
     let direction = camera_direction();
-    // SAFETY: the world's wind direction (a GEVector)
-    let wind_direction = unsafe { *(hp(O::RoWindDirection, 0, &[]) as *const [f32; 3]) };
+    let wind = super::records::g_fields().mWindDirection;
+    let wind_direction = [wind.x, wind.y, wind.z];
     // SAFETY: gRenderEnvironment
     let changed = unsafe {
         (*e).camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -456,8 +455,8 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         let (ambient, sun, moon) = unsafe {
             (
                 *(hp(O::RoAmbientColor, 0, &[]) as *const [f32; 3]),
-                *(hp(O::WSunDirection, world(), &[]) as *const GeVector),
-                *(hp(O::WMoonDirection, world(), &[]) as *const GeVector),
+                super::records::world(world()).mSunDirection,
+                super::records::world(world()).mMoonDirection,
             )
         };
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs

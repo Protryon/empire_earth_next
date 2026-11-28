@@ -6,7 +6,18 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/records.h"
 #include "rust/data/records.h"
+#include "lle/LowLevelEngineCore.h"
+#include "lle/GE2DPoint.h"
+#include "lle/GE3DPoint.h"
+#include "lle/GE3DLine.h"
+#include "lle/GERectangle.h"
+#include "lle/GETransformation.h"
+
+static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
+static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
+static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 
 /// The host calls (`EeCalamityCall::op`). Each names what the C++ does and what it answers.
 enum class EeCalamityOp : int32_t {
@@ -2437,6 +2448,10 @@ struct EeRtsWorldFields {
   long mPopulationLimit;
   /// the limit split among the active players (`UpdatePlayerPopulationLimit`)
   long mPlayerPopulationLimit;
+  /// the camera (`SetCameraTransformation`; the original's +0x1c)
+  GETransformation mTransformation;
+  /// the camera's line of sight (the original's +0x5c)
+  GE3DLine mLine;
 };
 
 /// `EEWorld`'s plain members, their C++ names and types, in the class's order (ee/EEWorld.h; the original's
@@ -2497,6 +2512,15 @@ struct EeWorldFields {
   bool mLoadingPlayerMedia;
   /// "UsingCarbon"
   bool mUsingCarbon;
+  /// the original's +0x928 (a vector or point: three fldz)
+  GEVector mU928;
+  GEVector mU934;
+  GETransformation mU940;
+  /// the sky's directions (the time of day's transformation of the sun's and moon's)
+  GEVector mMoonDirection;
+  GEVector mSunDirection;
+  /// the wind (10 readers each of the original's +0x998/+0x99c/+0x9a0)
+  GEVector mWindDirection;
 };
 
 /// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the

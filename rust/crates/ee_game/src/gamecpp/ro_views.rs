@@ -462,8 +462,8 @@ fn mesh_is_space(mesh: *const EeGeTerrainMesh) -> bool {
 /// render phase reads them after the world's lock is released.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_sn_take() {
-    // SAFETY: the world's camera (a GETransformation), read under the world's lock
-    let camera = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
+    // the world's camera, read under the world's lock
+    let camera = super::records::g_rts().mTransformation;
     let yaw = super::records::g_rts().mCameraYaw;
     let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
     let cinematic = super::records::g_fields().mInCinematic;
@@ -587,8 +587,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     };
     f.sway = sway;
     f.yaw = yaw;
-    // SAFETY: gWorld.mTransformation
-    f.world_transformation = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
+    f.world_transformation = super::records::g_rts().mTransformation;
     f.flags = (if crate::gamecpp::globals::get!(gFreeCamera) { 1 } else { 0 })
         | (if h(O::RoOrthographic, 0, &[]) != 0 { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });

@@ -87,7 +87,6 @@ enum class EePhysCpp : uint32_t {
   /// (float)
   TimeOfDay,
   /// (float)
-  SetWindDirection,
   EnvironmentTick,
   UnitNext,
   UnitChecksum,

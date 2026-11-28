@@ -47,8 +47,7 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
 }
 
 fn world_transformation() -> GeTransformation {
-    // SAFETY: the address of gWorld.mTransformation
-    unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) }
+    super::records::g_rts().mTransformation
 }
 
 fn world_line() -> Ge3DLine {

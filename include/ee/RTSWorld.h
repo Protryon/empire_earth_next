@@ -17,7 +17,7 @@ class RTSUnit;
 class TSReadWriteLock;
 
 
-// The plain members (mPlayers .. mPlayerPopulationLimit) are the Rust record EeRtsWorldFields (ee_sim records.rs),
+// The plain members (mPlayers .. mPlayerPopulationLimit, the camera's mTransformation and mLine) are the Rust record EeRtsWorldFields (ee_sim records.rs),
 // the first base: C++ reads them by name, Rust typed.
 class RTSWorld : public EeRtsWorldFields {
 public:
@@ -60,11 +60,10 @@ public:
     // +0x04 the placement queue (std::vector<RTSWorldUnitEntry>, 8-byte unit/insert-after pairs): Rust's (ee_game
     // rts world.rs QUEUED)
     RTSDummyUnit mUnits;                    // +0x14 (provisional name)
-    GETransformation mTransformation;       // +0x1c
+    // +0x1c mTransformation, +0x5c mLine (the camera): the record's (EeRtsWorldFields)
     // inline: EEPWorldHelper's world ctor copies it through the FPU (fld/fstp)
     float GetGameSpeed() const { return this->mGameSpeed; }
 
-    GE3DLine mLine;                         // +0x5c
     float GetCameraPitch() const { return this->mCameraPitch; }  // inline (with GetCameraYaw) (provisional name)
 };
 
