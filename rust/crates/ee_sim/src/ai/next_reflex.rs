@@ -362,9 +362,7 @@ pub unsafe extern "C" fn ee_ai_next_note_danger(me: *mut c_void, citizen: u64, a
     zone_add(me, cx, cy);
     // a new zone: up to kDefenders of the nearest soldiers within kDefendRange tiles that are not attacking already
     // go for the raider
-    let raider = citizen
-        .complex_unit()
-        .and_then(|c| g.unit(c.last_attacker_handle()));
+    let raider = citizen.complex_unit().and_then(|c| g.unit(c.last_attacker_handle()));
     let Some(raider) = raider.filter(|r| new && hp(r) > 0) else { return };
     let (rx, ry) = xy(&raider);
     let mut near: Vec<(c_long, UnitView<'_>)> = Vec::new();
