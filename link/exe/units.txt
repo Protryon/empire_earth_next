@@ -31,12 +31,10 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 118aa2 11a1cc Empire Earth/Graphics Thread/EEUnitPicker.cpp
 11a1cc 11ab55 RTS Engine/Graphics/RTSGraphics.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
-11b54e 11b844 RTS Engine/Graphics/RTSMousePointer.cpp
 11b844 11e36e Empire Earth/Map/EEMap.cpp
 11e36e 121191 Empire Earth/Map/EEMiniMap.cpp
 121191 121c78 Empire Earth/Map/EETile.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
-1240b3 1245bb RTS Engine/Map/RTSMiniMap.cpp
 1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
 124ee2 1273d7 Empire Earth/Empire Earth/EEAmbientSoundManager.cpp
 127584 12a54a Empire Earth/Empire Earth/EECameraControl.cpp
