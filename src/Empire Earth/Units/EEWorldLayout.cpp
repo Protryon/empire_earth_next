@@ -149,9 +149,6 @@ void EEWorldLayoutRegister()
     theLayout.tile_ai_value = offsetof(EETile, mAIValue);
     theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
     theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
-    theLayout.tech_tree_fields = EERecordBaseOffset<EETechTree, EeTechTreeFields>();
-    theLayout.node_fields = EERecordBaseOffset<EETechTreeNode, EeTechNodeFields>();
-    theLayout.node_data = offsetof(EETechTreeNode, mData);
     theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
     theLayout.cp_fields = EERecordBaseOffset<EEComputerPlayer, EeCpFields>();
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();

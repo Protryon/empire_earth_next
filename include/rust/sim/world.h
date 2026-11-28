@@ -126,11 +126,6 @@ struct EeWorldLayout {
   /// `mUnit` (an `EEUnit*`), `mNext`
   uint64_t unit_node_unit;
   uint64_t unit_node_next;
-  /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
-  uint64_t tech_tree_fields;
-  uint64_t node_fields;
-  /// `EETechTreeNode::mData` (an `RTSTechTreeNodeData*`: the record `EeTechNodeDataFields` itself)
-  uint64_t node_data;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
   /// `EeCpFields` in `EEComputerPlayer`

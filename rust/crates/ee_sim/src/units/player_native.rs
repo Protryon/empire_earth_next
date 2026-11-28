@@ -115,7 +115,7 @@ unsafe fn town_counter(t: u64, i: i64) -> *mut c_long {
 
 /// Tech tree node `n`'s record (an `EETechTreeNode*`).
 fn node(n: u64) -> *mut crate::tech::nodes::EeTechNodeFields {
-    (n as usize + layout().node_fields as usize) as *mut _
+    (n as usize + std::mem::offset_of!(crate::world::heads::TechNodeHead, fields)) as *mut _
 }
 
 /// `mTechnologies->SetPlayerIndex(mPlayerID)` of player `p`, with `SetPlayer(this)` when `with_player` (None: no

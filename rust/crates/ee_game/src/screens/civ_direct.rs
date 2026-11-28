@@ -799,9 +799,9 @@ pub(crate) fn civh_class_fields(k: usize) -> usize {
     }
 }
 
-/// The tech node `node`'s record.
+/// The tech node `node`'s record (at its head's offset 0).
 fn node_fields(node: usize) -> *mut EeTechNodeFields {
-    (node + layout().node_fields as usize) as *mut EeTechNodeFields
+    crate::tech_tree::objects::node_fields(node as crate::gamecpp::P)
 }
 
 /// `node->mIsResearched`.

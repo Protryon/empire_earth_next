@@ -1,6 +1,7 @@
 //! Read-only views of a player's tech tree (`EETechTree`) and its nodes (`EETechTreeNode`, an epoch's
-//! `EETechTreeEpoch` too) and of a computer player's record (`EeCpFields`), through the registered layout (lane A,
-//! round 2: the Lua AI's ai.techs, ai.epoch, ai.class, ai.wonders and ai.tuning).
+//! `EETechTreeEpoch` too) and of a computer player's record (`EeCpFields`) (lane A, round 2: the Lua AI's ai.techs,
+//! ai.epoch, ai.class, ai.wonders and ai.tuning). A tree's and a node's record are at their heads' offsets (world
+//! heads.rs: both at 0); the computer player's record through the registered layout.
 //!
 //! The plain members are the tech tree's Rust records (ee_sim::tech::nodes: `EeTechTreeFields`,
 //! `EeTechNodeFields`, `EeTechNodeDataFields`), read in place. The tree's containers (the epochs' list, each epoch's
@@ -18,6 +19,7 @@ use crate::tech::nodes::{
     EeTechHostFn, EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EeTechNodeRef, EeTechTreeFields,
     EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS, EE_TECH_HOST_EPOCH_NODES, EE_TECH_HOST_NODE,
 };
+use crate::world::heads::{TechNodeHead, TechTreeHead};
 use crate::world::layout::layout;
 use crate::world::view::{PlayerView, Record, WorldRead};
 
@@ -33,15 +35,6 @@ pub struct TechTreeView<'t> {
 pub struct NodeView<'t> {
     object: usize,
     _t: PhantomData<&'t WorldRead>,
-}
-
-/// The pointer member at `object + offset` (0: none).
-///
-/// # Safety
-/// The bytes there are a live pointer member.
-unsafe fn pointer(object: usize, offset: u64) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { std::ptr::read((object + offset as usize) as *const usize) }
 }
 
 impl<'t> PlayerView<'t> {
@@ -75,7 +68,7 @@ impl<'t> TechTreeView<'t> {
     }
     /// The tree's record (`EeTechTreeFields`)
     pub fn fields(&self) -> Record<'t, EeTechTreeFields> {
-        Record::at_offset(self.object, layout().tech_tree_fields)
+        Record::at_offset(self.object, std::mem::offset_of!(TechTreeHead, fields) as u64)
     }
     /// `mCurrentEpoch`
     pub fn current_epoch(&self) -> i64 {
@@ -152,21 +145,20 @@ impl<'t> NodeView<'t> {
     }
     /// The node as the tree's host takes it
     fn reference(&self) -> EeTechNodeRef {
-        let l = layout();
         EeTechNodeRef {
             obj: self.object as *mut c_void,
-            node: (self.object + l.node_fields as usize) as *mut EeTechNodeFields,
+            node: self.fields().ptr() as *mut EeTechNodeFields,
             data: self.data_address() as *mut EeTechNodeDataFields,
         }
     }
     /// `mData` (an `RTSTechTreeNodeData*`: the record itself)
     fn data_address(&self) -> usize {
-        // SAFETY: a live node's pointer member
-        unsafe { pointer(self.object, layout().node_data) }
+        // SAFETY: a live node's record
+        unsafe { (*self.fields().ptr()).mData as usize }
     }
     /// The node's record (`EeTechNodeFields`)
     pub fn fields(&self) -> Record<'t, EeTechNodeFields> {
-        Record::at_offset(self.object, layout().node_fields)
+        Record::at_offset(self.object, std::mem::offset_of!(TechNodeHead, fields) as u64)
     }
     /// `mData`'s record (`EeTechNodeDataFields`; None while the node has no data)
     pub fn data(&self) -> Option<Record<'t, EeTechNodeDataFields>> {

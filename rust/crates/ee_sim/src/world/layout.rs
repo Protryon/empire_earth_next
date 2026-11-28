@@ -128,11 +128,6 @@ pub struct EeWorldLayout {
     pub unit_node_unit: u64,
     pub unit_node_next: u64,
     // ---- the tech tree and the computer player (lane A round 2: the Lua AI's bindings; tech_view.rs)
-    /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
-    pub tech_tree_fields: u64,
-    pub node_fields: u64,
-    /// `EETechTreeNode::mData` (an `RTSTechTreeNodeData*`: the record `EeTechNodeDataFields` itself)
-    pub node_data: u64,
     /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
     pub tech_host: u64,
     /// `EeCpFields` in `EEComputerPlayer`
