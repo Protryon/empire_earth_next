@@ -1,7 +1,7 @@
 // WONGUI's component objects in Rust (R6 WON rounds 21-22): the one outward call table, ee_won_guicpp_call
 // (rust/crates/ee_won_gui/src/guihost.rs EeWonGuiOp), and the C++ left of the classes that moved: the TextArea's
 // constructor and destructor and the segments it makes (the Rust TextArea is textobj.rs); the InputBox's
-// constructor, destructor and numeric filter (the Rust InputBox is inputobj.rs); the Label's constructor and
+// constructor and destructor (the Rust InputBox is inputobj.rs); the Label's constructor and
 // destructor (the Rust Label is labelobj.rs); the Splitter's (splitobj.rs); the Scrollbar's (barobj.rs); the Scroller's (scrollerobj.rs); the ScrollArea's (paneobj.rs); the ListArea's and its items'
 // defaults (listobj.rs). Each op is a run of the
 // original's C++ statements with no decision between them.
@@ -142,8 +142,8 @@ extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr
     InputBox* t = (InputBox*)inComp;
     switch (op) {
     // (the font measures, the text stores, the colours, the icon and the filter's presence are inputobj.rs
-    // game_host_op's over the members in place: R6 WON GUI round 41)
-    case Op::InputFilterText: return t->mInputFilter(t, *(GUIString*)a) ? 1 : 0;
+    // game_host_op's over the members in place: R6 WON GUI round 41; the numeric filter is the Rust box's flag:
+    // round 43)
     case Op::InputDrawSlots: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(t->mFont.get(), &t->mText, t->mIcon.get()), WONDrawNoCall()); return 0;
     case Op::InputPaintBack: t->mBackground.Paint(*(Graphics*)a, 0, 0, ((const EeWonDrawOp*)b)->c, ((const EeWonDrawOp*)b)->d, ((const EeWonDrawOp*)b)->e, 0); return 0;
     case Op::InputPaintDisabledBack: t->mDisabledBackground.Paint(*(Graphics*)a, 0, 0, ((const EeWonDrawOp*)b)->c, ((const EeWonDrawOp*)b)->d, ((const EeWonDrawOp*)b)->e, 0); return 0;
@@ -153,16 +153,10 @@ extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr
 }
 
 namespace WONAPI {
-// Input filter that accepts only digits, with a leading minus sign allowed at the start of the box
-bool InputBox::NumericFilter(InputBox *theInputBox, GUIString &theStr)
-{
-    return ee_won_input_numeric_filter(theStr.mData->mText, theStr.length(), (int)ee_won_input_call(theInputBox->mRust, EeWonInputCall::SelStart, 0, 0, 0));
-}
-
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mRealText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mInputFilter), offsetof(InputBox, mFont),
+static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mIcon),
+                                      offsetof(InputBox, mFont),
                                       offsetof(InputBox, mSelColor), offsetof(Font, mRust)};
 // InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
 static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");

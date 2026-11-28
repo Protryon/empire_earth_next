@@ -7,9 +7,9 @@
 //! The C++ `InputBox` stays the type the lobby holds (a `Component` in the tree, its vtable, the subclasses' frames
 //! and paints over it); its virtuals and methods are one-line forwarders to `ee_won_input_call`, and every call out
 //! is an op of the component op table (`guihost`, round 21). The C++ keeps what the configs and the lobby set or
-//! read: the font, the icon, the input filter, the colours, the selection colours, the backgrounds, and a copy of
-//! the shown and the real text (`GetText()` hands out a reference: the Rust object stores both after each change,
-//! `TextStore`; the font's measures run over the shown copy).
+//! read: the font, the icon, the colours, the selection colours, the backgrounds, and a copy of
+//! the shown text (the Rust object stores it after each change, `TextStore`; the font's measures run over it). The
+//! real text `GetText()` hands out a reference to is the Rust box's own `GUIString` (R6 WON GUI round 43).
 //!
 //! Every method is the original's statements in order with the calls out at the same points (`guiedit` and
 //! `guidraw` keep the decisions, as before). The state is behind a `RefCell` never borrowed across a call out: a
@@ -186,6 +186,19 @@ pub struct EeWonInput {
     comp: *mut c_void,
     host: EeWonGuiHostFn,
     st: RefCell<State>,
+    /// The game's input filter: the only one it ever set was `InputBox::NumericFilter` (the LAN port box), so the
+    /// C++ `mInputFilter` pointer is this flag (R6 WON GUI round 43).
+    numeric: std::cell::Cell<bool>,
+    /// The game's `GetText()`: the real text as a `GUIString` (one held text pointer; the C++ `mRealText` until R6
+    /// WON GUI round 43), stored after each change (`TextStore`).
+    real_gstr: std::cell::Cell<*const crate::guistrobj::EeWonGstr>,
+}
+
+impl Drop for EeWonInput {
+    fn drop(&mut self) {
+        // SAFETY: the box's reference to its held text (the member's destructor)
+        unsafe { crate::guistrobj::gstr_release(self.real_gstr.get()) };
+    }
 }
 
 impl EeWonInput {
@@ -220,6 +233,14 @@ impl EeWonInput {
                 select_on_focus: false,
                 max_chars: 0,
                 rect: [0; 4],
+            }),
+            numeric: std::cell::Cell::new(false),
+            real_gstr: std::cell::Cell::new({
+                // `GUIString()`: a reference to the shared empty text
+                let e = crate::guistrobj::ee_won_gstr_empty();
+                // SAFETY: the live shared text
+                unsafe { crate::guistrobj::gstr_ref(e) };
+                e
             }),
         }
     }
@@ -887,18 +908,42 @@ pub unsafe extern "C" fn ee_won_input_numeric_filter(text: *const c_void, len: u
     numeric_filter(&unsafe { units_in(text as isize, len as isize) }, sel_start)
 }
 
+/// The game's input box `widget` filters its typed text with `InputBox::NumericFilter` (the original's
+/// `mInputFilter = InputBox::NumericFilter`; lobbydlg.rs's LAN port box). Nothing for a widget with no Rust box.
+pub fn set_numeric(widget: isize) {
+    // SAFETY: the registry's box of a live (held) widget
+    if let Some(b) = unsafe { crate::registry::get::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input) } {
+        b.numeric.set(true);
+    }
+}
+
+/// The game's input box `widget`'s `GetText()`: its Rust box's real text (a `GUIString`'s text pointer, the box's
+/// reference). None for a widget with no Rust box.
+pub fn game_real_text(widget: isize) -> Option<isize> {
+    // SAFETY: the registry's box of a live (held) widget
+    let b = unsafe { crate::registry::get::<EeWonInput>(widget, crate::registry::EeWonGuiKind::Input) }?;
+    Some(b.real_gstr.get() as isize)
+}
+
+/// `InputBox::GetText()`: the box's real text as a `const GUIString&` (the box's one text pointer).
+///
+/// # Safety
+/// `input` is live; the reference is used while the box lives and its text is not changed.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_input_real_text(input: *const EeWonInput) -> *const c_void {
+    // SAFETY: the contract
+    unsafe { (*input).real_gstr.as_ptr() as *const c_void }
+}
+
 /// Where the game's InputBox keeps the members its host reads and writes (offsets in an `InputBox`, and `Font::mRust`;
 /// GuiHost.cpp registers them at static initialisation; R6 WON GUI round 41).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonInputAt {
-    /// `mText`, `mRealText` (GUIStrings: their text's pointer)
+    /// `mText` (a GUIString: its text's pointer; the real text is the Rust box's)
     pub text: usize,
-    pub real_text: usize,
-    /// `mIcon` (a SmartPtr), `mInputFilter` (a function pointer), `mFont` (a SmartPtr); the plain members are the
-    /// box's record (records.rs)
+    /// `mIcon` (a SmartPtr), `mFont` (a SmartPtr); the plain members are the box's record (records.rs)
     pub icon: usize,
-    pub filter: usize,
     pub font: usize,
     /// `mSelColor` (an `EeWonSelColor`)
     pub sel_color: usize,
@@ -953,6 +998,8 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
     let icon = || unsafe { crate::imgobj::image_of(word(at.icon)) };
     // SAFETY: as above: the box's record (no reference outlives its statement)
     let rec = || unsafe { &mut *crate::records::input_box(me) };
+    // SAFETY: the registry's box of the live widget `me`
+    let rust = || unsafe { crate::registry::get::<EeWonInput>(me, crate::registry::EeWonGuiKind::Input) };
     Some(match op {
         // SAFETY: as above
         Op::FontHeight => (unsafe { ee_won_plat_font_metric(font(), 0) }) as isize,
@@ -986,8 +1033,9 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
             (unsafe { ee_won_plat_font_width(font(), wide.as_ptr().cast(), 1) }) as isize
         }
         Op::TextStoreText => {
-            // `(a == 0 ? mText : mRealText) = *(const GUIString*)b`: the new text held, the old given back
-            let slot = m(if a == 0 { at.text } else { at.real_text }) as *mut *const EeWonGstr;
+            // `(a == 0 ? mText : mRealText) = *(const GUIString*)b`: the new text held, the old given back (the real
+            // text the Rust box's)
+            let slot = if a == 0 { m(at.text) as *mut *const EeWonGstr } else { rust()?.real_gstr.as_ptr() };
             // SAFETY: as above; `b` a live GUIString (the op's contract)
             unsafe {
                 let new = *(b as *const *const EeWonGstr);
@@ -997,7 +1045,13 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
             }
             0
         }
-        Op::InputHasFilter => isize::from(word(at.filter) != 0),
+        // the filter is the Rust box's numeric flag (`mInputFilter != NULL`, `mInputFilter(this, s)`)
+        Op::InputHasFilter => isize::from(rust().is_some_and(|r| r.numeric.get())),
+        Op::InputFilterText => {
+            let sel = rust().map_or(0, |r| r.st.borrow().sel_start);
+            // SAFETY: `a` a live GUIString (the op's contract: guisplit.rs's text)
+            isize::from(numeric_filter(&unsafe { crate::guistrobj::gstring_units(a as *const c_void) }, sel))
+        }
         Op::IconWidth => icon().map_or(-1, |i| i.width() as isize),
         Op::InputIconHeight => icon().map_or(0, |i| i.height() as isize),
         Op::InputHasIcon => isize::from(word(at.icon) != 0),
@@ -1027,11 +1081,8 @@ pub(crate) fn game_host_op(me: isize, op: Op, a: isize, b: isize) -> Option<isiz
             rec().mUseDisabledColors = true;
             0
         }
-        Op::CtorNoFilter => {
-            // SAFETY: as above
-            unsafe { *(m(at.filter) as *mut isize) = 0 };
-            0
-        }
+        // `mInputFilter = NULL`: a new Rust box's flag is off
+        Op::CtorNoFilter => 0,
         _ => return None,
     })
 }

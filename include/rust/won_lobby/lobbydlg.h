@@ -82,7 +82,7 @@ enum class EeWonLobbyDlgOp : uint32_t {
   InputShownLength,
   /// `((InputBox*)a)->GetText().mData->ToInt(0)`.
   InputToInt,
-  /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter`.
+  /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter` (the game: inputobj.rs set_numeric).
   InputSetNumeric,
   /// `sprintf(aBuf, "%d", b); ((InputBox*)a)->SetText(GUIString(new GUIStringData(aBuf)), c != 0)`.
   InputSetNumber,
