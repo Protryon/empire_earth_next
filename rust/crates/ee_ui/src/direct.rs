@@ -456,6 +456,30 @@ pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R>
     Some(f(unsafe { &*o }))
 }
 
+/// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
+/// round 5): the C++ object (its `UIControl*`); NULL in a build without the C++.
+pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    {
+        let (a, null) = (args as *const crate::tableobj::EeUiTableMake as isize, core::ptr::null_mut());
+        // SAFETY: a live record of the kind's arguments (the makers read only it)
+        unsafe { crate::lle_hosts::table_make(null, a, 0, 0, 0, null as *mut f32) as Cpp }
+    }
+    #[cfg(any(test, feature = "no_cpp"))]
+    {
+        let _ = args;
+        core::ptr::null_mut()
+    }
+}
+
+/// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
+pub fn hot_key_new() -> Cpp {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    return crate::lle_hosts::makers::hot_key_new();
+    #[cfg(any(test, feature = "no_cpp"))]
+    core::ptr::null_mut()
+}
+
 // ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
 // control's Rust record, without a lookup check line (a test asks it of controls of every kind)
 

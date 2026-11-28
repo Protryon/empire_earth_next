@@ -160,6 +160,41 @@ pub struct EeUiTableMake {
     pub pressed_rect: UiRect,
     /// The scroll bar's length, the file combo box's width.
     pub length: f32,
+    /// The text label's text as characters, when `text` is 0 (a maker of Rust's: `direct::make`).
+    pub chars: *const c_char,
+}
+
+impl EeUiTableMake {
+    /// The arguments every control takes, the rest zero (a maker of Rust's: `direct::make`).
+    pub fn of(kind: EeUiTableKind, id: c_ulong, form: *mut c_void, index: c_ulong, border: c_ulong, rect: UiRect) -> Self {
+        let zero = UiRect::new(0.0, 0.0, 0.0, 0.0);
+        EeUiTableMake {
+            kind,
+            id,
+            form: form as isize,
+            index,
+            border,
+            font: 0,
+            text: 0,
+            strings: 0,
+            normal: 0,
+            focused: 0,
+            pressed: 0,
+            style: 0,
+            max_chars: 0,
+            blink_rate: 0,
+            list_height: 0,
+            flag_a: false,
+            flag_b: false,
+            flag_c: false,
+            rect,
+            normal_rect: zero,
+            focused_rect: zero,
+            pressed_rect: zero,
+            length: 0.0,
+            chars: core::ptr::null(),
+        }
+    }
 }
 
 /// The setters a table calls on a control it made ([`Op::TblSet`]'s `b`).
@@ -458,6 +493,7 @@ impl EeUiControlsTable {
             focused_rect: zero,
             pressed_rect: zero,
             length: 0.0,
+            chars: core::ptr::null(),
         }
     }
 
