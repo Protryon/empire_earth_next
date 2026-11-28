@@ -49,10 +49,6 @@ public:
     // name)
     unsigned long GetUnitAt(unsigned long inIndex) const { return this->mUnits[inIndex]; }  // 0x1c8274 (`outUnits = mUnits`)
     unsigned long GetUnitCount() const { return this->mUnits.size(); }  // inline (EESMEffect 0x5bd5eb, EESMObject 0x5c6458)
-    // inline value getters (EESMEffect 0x5c2b3e / 0x5bc942 read the object test through them)
-    bool GetIsSelectOnMap() const { return this->mIsSelectOnMap; }
-    unsigned long GetInAreaCheck() const { return this->mInAreaCheck; }
-    unsigned long GetNearCheck() const { return this->mNearCheck; }
     unsigned long GetAttribute() const { return this->mAttribute; }
     bool GetIsAttributePercent() const { return this->mIsAttributePercent; }
     unsigned long GetArea() const { return this->mArea; }

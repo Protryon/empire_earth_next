@@ -82,10 +82,6 @@ public:
     // Clear(gWorld.mMap); the no-argument declaration above has no users
     void Clear(EEMap* inMap);
     void BuildRegions(EEMap* inMap);        // 0x24a24 (after Clear; resets mClearing; provisional name)
-    // 0x24f70: erases inArea's serial from mAreas; true if it was there
-    bool RemoveArea(EEAIArea* inArea) { return ee_astar_cm_remove_object_area(&this->mRecord, (uint64_t)(uintptr_t)inArea); }
-    // 0x26f8d: mAreas.insert((its serial, inArea))
-    void AddArea(EEAIArea* inArea) { ee_astar_cm_add_object_area(&this->mRecord, (uint64_t)(uintptr_t)inArea); }
     // 0x22dc8 (ret 8): a random area of kind inKind (EEHerd 0xa4aa2: 5) (provisional name)
     EEAIArea* GetRandomContinent(unsigned char inKind, URandom& inRandom)
         { return (EEAIArea*)(uintptr_t)ee_astar_cmq_random_area(&this->mRecord, true, inKind, (uint64_t)(uintptr_t)&inRandom, 0); }
@@ -141,7 +137,6 @@ public:
     template <class T> EEAIHandleView<T> Table(EeAStarCmTable inTable) const { return EEAIHandleView<T>(ee_astar_cm_table, &this->mRecord, inTable); }
     EEAIHandleView<EEAIContinent> GetContinents() const { return this->Table<EEAIContinent>(EeAStarCmTable::Continents); }
     EEAIHandleView<EEAIForest> GetForests() const { return this->Table<EEAIForest>(EeAStarCmTable::Forests); }
-    unsigned long NewSerial() { return ++this->mRecord.last_serial; }   // `++mLastSerial`
     // the continents' adjacency matrix (mTileFlags, mFlagsWidth x mFlagsWidth)
     bool AreAdjacent(long inFrom, long inTo) const { return this->mRecord.tile_flags[inFrom * this->mRecord.flags_width + inTo]; }
     template <class P> static const EeHullPoint* EEAIHullPoints(const std::vector<P>& inPoints)

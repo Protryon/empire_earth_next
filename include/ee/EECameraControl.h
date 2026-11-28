@@ -52,7 +52,6 @@ public:
     void SetZoom(float inZoom);
     // EEScenarioManager::EndCinematic 0x1b1ae4 restores the camera from its saved EECameraKey with these (provisional
     // names by address; arguments from `ret 8` and the pushes)
-    void ResetPath();
     // GetLocation's siblings (`ret 8`; StartCinematic 0x1b1eee saves the camera with mFraction as the step)
     void GetOffset(float inStep, GE3DPoint& outPoint);
     void GetViewTurn(float inStep, GETransformation& outTransformation);

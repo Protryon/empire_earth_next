@@ -26,7 +26,6 @@ public:
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
     long GetScreenID() const { return this->mScreenID; }  // inline (Empire Earth.cpp loads it into a register first; 0x14382b)
     long GetScreenMode() const { return this->mScreenMode; }  // inline (same sign: 0x14265e ActivateScreen)
-    float GetSideScrollSpeed() const { return this->mSideScrollSpeed; }  // inline (EEAScroll 0x478e loads it first)
     bool GetFullScreen() const { return this->mFullScreen; }  // inline (Empire Earth.cpp 0x140306/0x1444d0)
 
     EEGameOptions mGameOptions;             // +0x000 (the single-player random map starts from it)
