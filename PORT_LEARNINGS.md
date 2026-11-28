@@ -43050,3 +43050,18 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   oracle seeds 2-7 identical to the main checkout's `ref`; won_host_coverage PASS; scenario_check 27/27 (a first run under load: 26/27, one
   scenario's start timed out; 27/27 alone); `gates.sh` GATES PASS (its tour's
   gameplay frame 1536x864: the live game follows the desktop, as it should).
+
+## A new thread's slot published before the thread starts (ee_base ts/mod.rs `create_thread_into`; branch rust-tsrace, 2026-11-28)
+
+- Symptom: one EE-SIM oracle game (seed 4, on the main-merge tip) faulted at once: `c0000005` in
+  `ee_ts_thread_receive` + 0x1c, called from `ee_rts_mouse_pointer_main`, before the first game second. A null
+  thread object.
+- Cause: `ee_ts_thread_new` started the thread (`EeTsThread::start`, the OS thread runs at once unless suspended)
+  and stored `*out` only after `create_thread` returned. RTSMousePointer::Main receives on its `mThread` (the slot
+  `ee_ts_thread_new` fills) on its first pass, so a pointer thread that ran before its creator's store read NULL.
+  The original's `CreateThread(TSThread*& outThread, ...)` assigned the reference before the start.
+- Fix: `Scheduler::create_thread_into` stores the object in the caller's slot, then starts it; `create_thread` (the
+  golden's entry) calls it with a local slot; `ee_ts_thread_new` calls it with the caller's. The host calls are
+  unchanged (the TS golden's trace is the same).
+- Lesson: anything a new thread reads at once (its own object, its slot in the creator) is written before the
+  thread starts; a creator's store after `CreateThread` is a race the 32-bit original never had.
