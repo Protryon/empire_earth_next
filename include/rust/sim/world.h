@@ -184,8 +184,6 @@ struct EeWorldLayout {
   uint64_t complex_orientation;
   /// `EEProductionEntry::mFlag` (a `long`)
   uint64_t build_entry_flag;
-  /// `EEHerd::mID` (an `unsigned short`)
-  uint64_t herd_id;
   /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
   /// `EEGraphicEffect*` members, `GetEffects()`)
   uint64_t class_projectile_class;
@@ -205,9 +203,8 @@ struct EeWorldLayout {
   uint64_t formation_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   uint64_t player_unit_class_upgrades;
-  /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+  /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  uint64_t town_patrol_group;
   /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
   uint64_t player_name_text;
   uint64_t player_civ_name_text;

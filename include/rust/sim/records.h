@@ -1038,7 +1038,9 @@ struct EeHerdFields {
   EeHerdLists *mLists;
 };
 
-/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original).
+/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
+/// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
+/// value-initializes the record (null pointers) and sets the owner; the patrol group's holders write it in place.
 struct EeTownFields {
   /// +0x70 the town's continent (the first tile's)
   uint16_t mContinent;
@@ -1057,6 +1059,10 @@ struct EeTownFields {
   long mReach;
   bool mNearWater;
   bool mNearMapEdge;
+  /// +0x68 the owner (the constructor's)
+  class EEPlayer *mPlayer;
+  /// +0x6c the town's patrol group (AddUnit makes one and registers it with mPlayer; Reset releases it)
+  EeUnitsPatrolGroup *mPatrolGroup;
 };
 
 struct EeScenarioManagerFields {

@@ -738,7 +738,7 @@ constexpr static const int32_t EE_CP_TOWN_UNIT = 101;
 /// `EETown::IsTownUnit(a)`
 constexpr static const int32_t EE_CP_TOWN_IS_TOWN_UNIT = 102;
 
-/// the town's `mPlayer`
+/// the town's `mPlayer` (the record's; the real host answers it from the record, town_world.rs)
 constexpr static const int32_t EE_CP_TOWN_PLAYER = 103;
 
 /// `GetNumTiles()`
@@ -783,7 +783,7 @@ constexpr static const int32_t EE_CP_TOWN_CONNECTED = 116;
 /// town)`: found into `v2`, the points into `v3..v6`
 constexpr static const int32_t EE_CP_TOWN_CONTINENT = 117;
 
-/// whether the town has a patrol group
+/// whether the town has a patrol group (the record's `mPatrolGroup`, as above)
 constexpr static const int32_t EE_CP_TOWN_HAS_PATROL = 118;
 
 /// `FindPatrolGroup` (0xac116: a group of an own path point on a hull vertex, referenced)
@@ -806,12 +806,8 @@ constexpr static const int32_t EE_CP_TOWN_NODE_KIND = 124;
 
 constexpr static const int32_t EE_CP_TOWN_AREA_TILE = 125;
 
-/// `mPatrolGroup = a`; `mPlayer->AddPatrolGroup(mPatrolGroup)`; `mPatrolGroup`
-constexpr static const int32_t EE_CP_TOWN_SET_PATROL_GROUP = 126;
-
+/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
 constexpr static const int32_t EE_CP_TOWN_ADD_PATROL_GROUP = 127;
-
-constexpr static const int32_t EE_CP_TOWN_PATROL_GROUP = 128;
 
 /// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
 constexpr static const int32_t EE_CP_TOWN_HUMAN_OWNER = 129;

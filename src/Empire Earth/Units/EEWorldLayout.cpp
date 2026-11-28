@@ -173,7 +173,6 @@ void EEWorldLayoutRegister()
     theLayout.complex_frame = theModelAt + GEPhysicalModel::FrameOffset();
     theLayout.complex_angular_velocity = offsetof(EEComplexUnit, mAngularVelocity);
     theLayout.complex_orientation = offsetof(EEComplexUnit, mOrientation);
-    theLayout.herd_id = offsetof(EEHerd, mID);
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);
@@ -187,7 +186,6 @@ void EEWorldLayoutRegister()
                   && offsetof(EEFormation, mMinRadius) - offsetof(EEFormation, mB5C) == 4, "EeFormationFields");
     theLayout.player_unit_class_upgrades = offsetof(EEPlayer, mUnitClassUpgrades);   // player/tech round 4 (player_upgrades.rs)
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
-    theLayout.town_patrol_group = offsetof(EETown, mPatrolGroup);
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
     theLayout.player_name_text = offsetof(EEPlayer, mName) + offsetof(UWideString, mState);

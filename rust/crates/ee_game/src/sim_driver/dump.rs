@@ -249,11 +249,15 @@ fn dump_players(o: &mut Out) {
             if town == 0 {
                 continue;
             }
-            let group = h(O::DmTownPatrol, town, &[]);
+            // SAFETY: the player's live town; its record at the registered offset
+            let tf = unsafe {
+                *((town + ee_sim::world::layout::layout().town_fields as usize) as *const ee_sim::cp::town::EeTownFields)
+            };
+            let group = tf.mPatrolGroup as usize as i64;
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
-                ld(h(O::DmTownId, town, &[])),
-                ld(h(O::DmTownUnits, town, &[])),
+                ld(tf.mTownID as i64),
+                ld(tf.mNumUnits as i64),
                 if group != 0 { ld(pg_id(group as usize)) } else { -1 }
             ));
             for v in 0..lu(h(O::DmTownHullCount, town, &[])) {

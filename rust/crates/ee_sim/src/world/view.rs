@@ -733,13 +733,14 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`).
+/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`; its record `EeHerdFields`'s).
 ///
 /// # Safety
 /// `herd` is a live `EEHerd*`.
 pub unsafe fn herd_id(herd: u64) -> u16 {
+    let f = (herd as usize + layout().herd_fields as usize) as *const crate::cp::herd::EeHerdFields;
     // SAFETY: the caller's contract
-    unsafe { member(herd as usize, layout().herd_id) }
+    unsafe { (*f).mID }
 }
 
 /// A goal's `mKind` and `mID` (None for 0).

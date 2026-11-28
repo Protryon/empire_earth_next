@@ -15,8 +15,6 @@ use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io::{self, EeAStarCmIo};
 use crate::world::{PlayerView, WorldRead, WorldView};
 
-/// the town `h[0]`'s `mTownID`
-pub const EE_ASTAR_CM_TOWN_ID: i32 = 41;
 /// `gContinentManager.Clear(gWorld.mMap)`, `.BuildRegions(gWorld.mMap)`
 pub const EE_ASTAR_CM_CLEAR_MAP: i32 = 42;
 pub const EE_ASTAR_CM_BUILD_MAP: i32 = 43;
@@ -55,7 +53,9 @@ fn owned(k: usize) -> Vec<(usize, Vec<u64>)> {
 /// A town's (`k` 0) or herd's id.
 fn id_of(k: usize, h: u64) -> c_long {
     if k == 0 {
-        host(EE_ASTAR_CM_TOWN_ID, h, [0; 4]) as c_long
+        let f = (h as usize + crate::world::layout::layout().town_fields as usize) as *const crate::cp::town::EeTownFields;
+        // SAFETY: a listed live town's record
+        unsafe { (*f).mTownID }
     } else {
         // SAFETY: a listed live herd
         unsafe { crate::world::view::herd_id(h) as c_long }

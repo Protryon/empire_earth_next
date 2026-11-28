@@ -189,8 +189,6 @@ pub struct EeWorldLayout {
     pub complex_orientation: u64,
     /// `EEProductionEntry::mFlag` (a `long`)
     pub build_entry_flag: u64,
-    /// `EEHerd::mID` (an `unsigned short`)
-    pub herd_id: u64,
     /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
     /// `EEGraphicEffect*` members, `GetEffects()`)
     pub class_projectile_class: u64,
@@ -212,9 +210,8 @@ pub struct EeWorldLayout {
     // ---- the player/tech lane, round 4
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
     pub player_unit_class_upgrades: u64,
-    /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+    /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
     pub herd_fields: u64,
-    pub town_patrol_group: u64,
     /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
     pub player_name_text: u64,
     pub player_civ_name_text: u64,
