@@ -204,7 +204,6 @@ pub struct EeWorldLayout {
     pub formation_fields: u64,
     // ---- the player/tech lane, round 4
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-    pub player_unit_class_upgrades: u64,
     /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
     pub herd_fields: u64,
     /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)

@@ -15,7 +15,7 @@ use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
 use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitSet,
+    EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
@@ -54,6 +54,10 @@ pub struct EeUnitsPlayerObjects {
     /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
     pub mColor: GeColor,
     pub mShadeColor: GeColor,
+    /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
+    /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
+    pub mUnitClassUpgrades: *mut *mut EeCxxUnitClassUpgrade,
+    pub mUnitClassUpgradeCount: usize,
 }
 
 /// `GEColor()`: (1, 1, 1)
@@ -80,6 +84,8 @@ impl Default for EeUnitsPlayerObjects {
             mSelectedViewedUnit: null(),
             mColor: WHITE,
             mShadeColor: WHITE,
+            mUnitClassUpgrades: std::ptr::null_mut(),
+            mUnitClassUpgradeCount: 0,
         }
     }
 }

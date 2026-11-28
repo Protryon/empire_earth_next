@@ -2430,6 +2430,10 @@ struct EeUnitsPlayerObjects {
   /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
   GEColor mColor;
   GEColor mShadeColor;
+  /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
+  /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
+  class EEUnitClassUpgrade **mUnitClassUpgrades;
+  size_t mUnitClassUpgradeCount;
 };
 
 /// `EEComputerPlayer`'s own plain members (their C++ names, types and order).

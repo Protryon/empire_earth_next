@@ -563,8 +563,8 @@ public:
     EEGroup* GetRunningGroup(unsigned long inIndex);
     unsigned long GetNumPendingGroups();
     void AddPendingGroup(EEGroup* inGroup);
-    std::vector<EEUnitClassUpgrade*> mUnitClassUpgrades; // +0x884 (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders
-                                            // 0x163db9.. index it
+    // +0x884 mUnitClassUpgrades (resized to EEUnitClassCount() by Reset: one per unit class; the forwarders 0x163db9..
+    // index it): the record EeUnitsPlayerObjects (a Rust array and its count)
     EEPPlayerEventList mEvents;             // +0x918 (RTTI EEPPlayerEventList, ctor 0x16e5b9; provisional name)
     // +0x954 mGroups[20] (the hot-key groups) .. +0x9d4 mSelectedViewedUnit: the record EeUnitsPlayerObjects (+0x9b4,
     // the third selected group, made and never used, is gone)
