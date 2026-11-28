@@ -259,6 +259,21 @@ pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: c_ulong) 
     c.update_population_limit(world, true);
 }
 
+/// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (the unit tests have no world).
+pub fn g_world_unit(id: c_ulong) -> usize {
+    #[cfg(not(test))]
+    {
+        let world = ee_sim::world::layout::layout().world_address as usize;
+        // SAFETY: gWorld, the live world
+        unsafe { unit(&mut ee_base::shim::ShimFfi, world, id) }
+    }
+    #[cfg(test)]
+    {
+        let _ = id;
+        0
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;

@@ -679,7 +679,7 @@ pub unsafe extern "C" fn ee_units_unit_load(
     // the plain stores in place once the layout is registered (unit_save_views.rs); the unit's handle is its
     // RTSUnit*, the record's address less the record's base
     let unit_handle = match crate::world::layout::get() {
-        Some(l) if !rts.is_null() => (rts as usize as u64).wrapping_sub(l.rts_unit_fields),
+        Some(_) if !rts.is_null() => (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64),
         _ => 0,
     };
     if unit_handle == 0 {

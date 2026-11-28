@@ -10,7 +10,7 @@ use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
-use crate::world::unit_fields::EeUnitsRtsUnitFields;
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 ee_base::record_head! {
     /// `RTSUnit : UReferenceCounter, EeUnitsRtsUnitFields`.
@@ -19,6 +19,29 @@ ee_base::record_head! {
         records { fields: EeUnitsRtsUnitFields }
     }
 }
+
+ee_base::record_head! {
+    /// `EEUnit : RTSUnit, EeUnitsUnitFields` (RTSUnit has no members outside its record).
+    pub struct UnitHead for "EEUnit" {
+        head { rts: RtsUnitHead }
+        records { fields: EeUnitsUnitFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEComplexUnit : EEUnit, EeUnitsComplexUnitFields` (EEUnit has no members outside its record).
+    pub struct ComplexUnitHead for "EEComplexUnit" {
+        head { unit: UnitHead }
+        records { fields: EeUnitsComplexUnitFields }
+    }
+}
+
+/// `EeUnitsRtsUnitFields` in every unit object (`RTSUnit`, `EEUnit`, `EEComplexUnit`: RTSUnit is at offset 0).
+pub const RTS_UNIT_FIELDS: usize = std::mem::offset_of!(RtsUnitHead, fields);
+/// `EeUnitsUnitFields` in an `EEUnit` (or `EEComplexUnit`).
+pub const UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, fields);
+/// `EeUnitsComplexUnitFields` in an `EEComplexUnit`.
+pub const COMPLEX_UNIT_FIELDS: usize = std::mem::offset_of!(ComplexUnitHead, fields);
 
 ee_base::record_head! {
     /// `EEUnitClass : UReferenceCounter, EeUnitsUnitClassFields, EeUnitsUnitClassLinks`.
@@ -69,6 +92,8 @@ ee_base::record_head! {
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
+    UnitHead::BASES,
+    ComplexUnitHead::BASES,
     UnitClassHead::BASES,
     UnitClassUpgradeHead::BASES,
     PlayerHead::BASES,

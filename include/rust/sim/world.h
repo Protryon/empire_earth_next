@@ -25,12 +25,6 @@ constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 struct EeWorldLayout {
   /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
   uint64_t size;
-  /// `EeUnitsRtsUnitFields` in `RTSUnit`
-  uint64_t rts_unit_fields;
-  /// `EeUnitsUnitFields` in `EEUnit`
-  uint64_t unit_fields;
-  /// `EeUnitsComplexUnitFields` in `EEComplexUnit`
-  uint64_t complex_unit_fields;
   /// `EeUnitsUnitClassFields` in `EEUnitClass`
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)

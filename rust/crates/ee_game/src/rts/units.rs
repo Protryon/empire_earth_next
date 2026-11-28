@@ -15,9 +15,8 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 use ee_sim::world::unit_fields::EeUnitsRtsUnitFields;
 
 ee_base::cpp_shims! {
-    trait UnitsCpp;
+    trait UnitsCppShims;
     // a unit
-    fn unit_fields(unit: usize) -> *mut EeUnitsRtsUnitFields = ee_rtsucpp_unit_fields;
     fn dummy_head(link: usize) -> usize = ee_rtsucpp_dummy_head;
     fn head_first_slot(head: usize) -> *mut usize = ee_rtsucpp_head_first_slot;
     fn link_new() -> usize = ee_rtsucpp_link_new;
@@ -56,6 +55,17 @@ ee_base::cpp_shims! {
     fn checksum_add(checksum: usize, name: *const c_char, value: c_ulong) = ee_rtspcpp_checksum_add;
     fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
 }
+
+/// The C++ shims and a unit's record.
+pub trait UnitsCpp: UnitsCppShims {
+    /// The unit's `EeUnitsRtsUnitFields`, at its head's offset (ee_sim world heads.rs); the tests' units are tables.
+    fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
+        (unit + ee_sim::world::heads::RTS_UNIT_FIELDS) as *mut EeUnitsRtsUnitFields
+    }
+}
+
+#[cfg(not(test))]
+impl UnitsCpp for ee_base::shim::ShimFfi {}
 
 /// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
 #[repr(C)]
@@ -969,6 +979,9 @@ mod tests {
         fn unit_fields(&mut self, unit: usize) -> *mut EeUnitsRtsUnitFields {
             &mut **self.fields.get_mut(&unit).unwrap()
         }
+    }
+
+    impl UnitsCppShims for World {
         fn dummy_head(&mut self, link: usize) -> usize {
             if self.heads.contains_key(&link) {
                 link

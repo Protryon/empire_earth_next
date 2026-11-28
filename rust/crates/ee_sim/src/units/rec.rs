@@ -23,17 +23,17 @@ fn at<T>(object: usize, offset: u64) -> *mut T {
 
 /// `RTSUnit`'s record.
 pub fn rts(unit: u64) -> *mut EeUnitsRtsUnitFields {
-    at(unit as usize, layout().rts_unit_fields)
+    at(unit as usize, crate::world::heads::RTS_UNIT_FIELDS as u64)
 }
 
 /// `EEUnit`'s record.
 pub fn unit(unit: u64) -> *mut EeUnitsUnitFields {
-    at(unit as usize, layout().unit_fields)
+    at(unit as usize, crate::world::heads::UNIT_FIELDS as u64)
 }
 
 /// `EEComplexUnit`'s record.
 pub(crate) fn complex(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    at(unit as usize, layout().complex_unit_fields)
+    at(unit as usize, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
 }
 
 /// `mUnitClass`'s record.

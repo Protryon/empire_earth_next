@@ -16,13 +16,7 @@ use std::sync::OnceLock;
 pub struct EeWorldLayout {
     /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
     pub size: u64,
-    // ---- the Rust records' bases in their classes
-    /// `EeUnitsRtsUnitFields` in `RTSUnit`
-    pub rts_unit_fields: u64,
-    /// `EeUnitsUnitFields` in `EEUnit`
-    pub unit_fields: u64,
-    /// `EeUnitsComplexUnitFields` in `EEComplexUnit`
-    pub complex_unit_fields: u64,
+    // ---- the Rust records' bases in their classes (the units' are their heads': world heads.rs)
     /// `EeUnitsUnitClassFields` in `EEUnitClass`
     pub unit_class_fields: u64,
     /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
@@ -255,16 +249,16 @@ pub struct EeWorldLayout {
     pub player_civilization: u64,
 }
 
-/// `RTSUnit`'s members in a unit object: the record's base plus the member's place in `EeUnitsRtsUnitFields` (units
-/// round 15: the members joined the record, so the C++ registers only its base).
+/// `RTSUnit`'s members in a unit object: the record's base (its head's) plus the member's place in
+/// `EeUnitsRtsUnitFields` (units round 15: the members joined the record).
 macro_rules! rts_members {
     ($($(#[$m:meta])* $name:ident => $member:ident;)*) => {
         impl EeWorldLayout {
             $(
                 $(#[$m])*
                 pub fn $name(&self) -> u64 {
-                    self.rts_unit_fields
-                        + std::mem::offset_of!(crate::world::unit_fields::EeUnitsRtsUnitFields, $member) as u64
+                    (crate::world::heads::RTS_UNIT_FIELDS
+                        + std::mem::offset_of!(crate::world::unit_fields::EeUnitsRtsUnitFields, $member)) as u64
                 }
             )*
         }
@@ -304,43 +298,44 @@ pub fn set(mut layout: EeWorldLayout) -> bool {
 /// The offsets of the members the unit records hold (ee_sim world unit_fields.rs): the record's base plus the
 /// member's place in it (the C++ registers only the bases; an offset already set is kept).
 pub fn derive_record_members(l: &mut EeWorldLayout) {
+    use crate::world::heads::{COMPLEX_UNIT_FIELDS, UNIT_FIELDS};
     use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
     use std::mem::offset_of;
+    let (unit_fields, complex_unit_fields) = (UNIT_FIELDS as u64, COMPLEX_UNIT_FIELDS as u64);
     // a layout that names a member itself (a test's made-up objects) keeps its own offset
     fn fill(at: &mut u64, base: u64, offset: usize) {
         if *at == 0 {
             *at = base + offset as u64;
         }
     }
-    fill(&mut l.unit_class, l.unit_fields, offset_of!(EeUnitsUnitFields, mUnitClass));
-    fill(&mut l.unit_complex_unit, l.unit_fields, offset_of!(EeUnitsUnitFields, mComplexUnit));
-    fill(&mut l.unit_stats, l.unit_fields, offset_of!(EeUnitsUnitFields, mStats));
-    fill(&mut l.complex_launcher_class, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLauncherClass));
-    fill(&mut l.complex_active_group, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mActiveGroup));
-    fill(&mut l.complex_previous_part, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mPreviousPart));
-    fill(&mut l.complex_next_part, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mNextPart));
-    fill(&mut l.complex_home_base, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHomeBase));
-    fill(&mut l.complex_container, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mContainer));
-    fill(&mut l.complex_last_attacker, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLastAttacker));
-    fill(&mut l.complex_owner, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mOwner));
-    fill(&mut l.complex_holder, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHolder));
-    fill(&mut l.complex_command, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mCommand));
-    fill(&mut l.complex_active_goal, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mActiveGoal));
-    fill(&mut l.complex_goal_state, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mGoalState));
-    fill(&mut l.complex_last_resource, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLastResource));
-    l.complex_gathered_resource =
-        l.complex_unit_fields + offset_of!(EeUnitsComplexUnitFields, mGatheredResource) as u64;
-    fill(&mut l.complex_mine, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mMine));
-    fill(&mut l.complex_herd, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHerd));
-    fill(&mut l.complex_behavior, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mBehavior));
+    fill(&mut l.unit_class, unit_fields, offset_of!(EeUnitsUnitFields, mUnitClass));
+    fill(&mut l.unit_complex_unit, unit_fields, offset_of!(EeUnitsUnitFields, mComplexUnit));
+    fill(&mut l.unit_stats, unit_fields, offset_of!(EeUnitsUnitFields, mStats));
+    fill(&mut l.complex_launcher_class, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLauncherClass));
+    fill(&mut l.complex_active_group, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mActiveGroup));
+    fill(&mut l.complex_previous_part, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mPreviousPart));
+    fill(&mut l.complex_next_part, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mNextPart));
+    fill(&mut l.complex_home_base, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHomeBase));
+    fill(&mut l.complex_container, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mContainer));
+    fill(&mut l.complex_last_attacker, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLastAttacker));
+    fill(&mut l.complex_owner, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mOwner));
+    fill(&mut l.complex_holder, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHolder));
+    fill(&mut l.complex_command, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mCommand));
+    fill(&mut l.complex_active_goal, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mActiveGoal));
+    fill(&mut l.complex_goal_state, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mGoalState));
+    fill(&mut l.complex_last_resource, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mLastResource));
+    l.complex_gathered_resource = complex_unit_fields + offset_of!(EeUnitsComplexUnitFields, mGatheredResource) as u64;
+    fill(&mut l.complex_mine, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mMine));
+    fill(&mut l.complex_herd, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHerd));
+    fill(&mut l.complex_behavior, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mBehavior));
     // units round 12: the collision tile and two effect handles are record fields
-    fill(&mut l.complex_collision_tile, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mCollisionTile));
+    fill(&mut l.complex_collision_tile, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mCollisionTile));
     fill(
         &mut l.complex_conversion_effect,
-        l.complex_unit_fields,
+        complex_unit_fields,
         offset_of!(EeUnitsComplexUnitFields, mConversionEffect),
     );
-    fill(&mut l.complex_heal_effect, l.complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHealEffect));
+    fill(&mut l.complex_heal_effect, complex_unit_fields, offset_of!(EeUnitsComplexUnitFields, mHealEffect));
     {
         use crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks as S;
         use crate::world::unit_class_fields::EeUnitsUnitClassLinks as C;

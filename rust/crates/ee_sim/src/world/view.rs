@@ -298,17 +298,17 @@ impl<'t> UnitView<'t> {
     // -- the records
     /// `RTSUnit`'s record (`EeUnitsRtsUnitFields`).
     pub fn rts(&self) -> Record<'t, EeUnitsRtsUnitFields> {
-        Record::at(self.object, self.l().rts_unit_fields)
+        Record::at(self.object, crate::world::heads::RTS_UNIT_FIELDS as u64)
     }
     /// `EEUnit`'s record (`EeUnitsUnitFields`): an `EEUnit`'s only.
     pub fn fields(&self) -> Record<'t, EeUnitsUnitFields> {
         self.need_unit();
-        Record::at(self.object, self.l().unit_fields)
+        Record::at(self.object, crate::world::heads::UNIT_FIELDS as u64)
     }
     /// `EEComplexUnit`'s record (`EeUnitsComplexUnitFields`): an `EEComplexUnit`'s only.
     pub fn complex(&self) -> Record<'t, EeUnitsComplexUnitFields> {
         self.need_complex();
-        Record::at(self.object, self.l().complex_unit_fields)
+        Record::at(self.object, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
     }
 
     // -- RTSUnit

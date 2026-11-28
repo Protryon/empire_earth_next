@@ -70,6 +70,8 @@ void EEWorldLayoutRegister()
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
     const EeRecordBase theBases[] = {
         EE_RECORD_BASE(RTSUnit, EeUnitsRtsUnitFields),
+        EE_RECORD_BASE(EEUnit, EeUnitsUnitFields),
+        EE_RECORD_BASE(EEComplexUnit, EeUnitsComplexUnitFields),
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassFields),
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassLinks),
         EE_RECORD_BASE(EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks),
@@ -94,9 +96,6 @@ void EEWorldLayoutRegister()
 
     EeWorldLayout theLayout = {};
     theLayout.size = sizeof(EeWorldLayout);
-    theLayout.rts_unit_fields = EERecordBaseOffset<RTSUnit, EeUnitsRtsUnitFields>();
-    theLayout.unit_fields = EERecordBaseOffset<EEUnit, EeUnitsUnitFields>();
-    theLayout.complex_unit_fields = EERecordBaseOffset<EEComplexUnit, EeUnitsComplexUnitFields>();
     theLayout.unit_class_fields = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassFields>();
     theLayout.stats_fields = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeFields>();
     theLayout.rts_player_fields = EERecordBaseOffset<EEPlayer, EeUnitsRtsPlayerFields>();

@@ -233,13 +233,12 @@ impl PmHost for Game {
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
         // the records' places in the object (the C++ `PMView`'s base casts)
-        let l = layout();
         let at = |offset: u64| (obj as usize + offset as usize) as *mut u8;
         EeUnitsPmUnit {
             obj,
-            rts: at(l.rts_unit_fields).cast(),
-            unit: at(l.unit_fields).cast(),
-            cx: at(l.complex_unit_fields).cast(),
+            rts: at(crate::world::heads::RTS_UNIT_FIELDS as u64).cast(),
+            unit: at(crate::world::heads::UNIT_FIELDS as u64).cast(),
+            cx: at(crate::world::heads::COMPLEX_UNIT_FIELDS as u64).cast(),
         }
     }
     fn class(&mut self, obj: u64) -> EeUnitsPmClass {
@@ -660,7 +659,7 @@ impl PmHost for Game {
 
 /// The unit's complex record (the live unit the physics hands in).
 fn cx(obj: u64) -> *mut crate::units::unit_fields::EeUnitsComplexUnitFields {
-    (obj as usize + layout().complex_unit_fields as usize) as *mut _
+    (obj as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut _
 }
 
 /// The projectile's and the missile's reads and writes (pm_flight.rs).

@@ -99,13 +99,13 @@ struct U(u64, &'static EeWorldLayout);
 
 impl U {
     fn rts(self) -> *mut EeUnitsRtsUnitFields {
-        at(self.0, self.1.rts_unit_fields)
+        at(self.0, crate::world::heads::RTS_UNIT_FIELDS as u64)
     }
     fn uf(self) -> *mut EeUnitsUnitFields {
-        at(self.0, self.1.unit_fields)
+        at(self.0, crate::world::heads::UNIT_FIELDS as u64)
     }
     fn cx(self) -> *mut EeUnitsComplexUnitFields {
-        at(self.0, self.1.complex_unit_fields)
+        at(self.0, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
     }
     /// # Safety
     /// A live `EEUnit` with a class.
