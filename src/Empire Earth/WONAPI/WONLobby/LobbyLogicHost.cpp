@@ -22,6 +22,7 @@
 #include "rust/won_lobby/lobbytext.h"
 #include "rust/won_lobby/staging.h"
 #include "rust/won_lobby/lobbyprv.h"
+#include "ee/wonapi/WONLobbyModel.h"
 
 // ---- LobbyLogic.cpp: RustLogic, the shell (and the base: runs network ops, tracked so they can be killed)
 
@@ -557,4 +558,44 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::Now: return (intptr_t)time(NULL);
     default: return LanLogicHostCall(static_cast<RustLogic*>(inLogic), inOp, inA, inB, inC, inD);
     }
+}
+
+// ---- the lobby model's shells (LobbyModelHost.cpp's until WON lobby/net 43: the objects' bodies and buffer methods
+// are modelobj.rs's and modelbuf.rs's, and in the game the model's other ops are Rust's, modelobj.rs game_op): the
+// shells' base and the model's factories
+
+namespace WONAPI {
+// the model's calls on the C++ classes: a new shell, held
+static intptr_t ModelHost(EeWonModelOp inOp, intptr_t a, intptr_t b, intptr_t c)
+{
+    typedef EeWonModelOp O;
+    RefCount* anObj;
+    switch (inOp) {
+    case O::NewClient: anObj = new LobbyClient; break;
+    case O::NewClientList: anObj = new LobbyClientList; break;
+    case O::NewGroup: anObj = new LobbyGroup; break;
+    case O::NewServer: anObj = new LobbyServer; break;
+    case O::NewGame: anObj = LobbyGame::CreateGame(static_cast<LobbyGameType>(a)); break;
+    case O::NewPlayer: anObj = LobbyPlayer::CreatePlayer(); break;
+    default: return 0;
+    }
+    anObj->AddRef();
+    return (intptr_t)anObj;
+}
+
+LobbyModelObject::LobbyModelObject(EeWonModelKind inKind)
+    : mModel(ee_won_model_new(this, inKind, ModelHost, GetEmptyGUIStringData())) {}
+LobbyModelObject::~LobbyModelObject() { ee_won_model_free(this->mModel); }
+
+// Creates a game of the given type through the installed game factory
+LobbyGame* LobbyGame::CreateGame(LobbyGameType inType)
+{
+    LobbyGame* game = LobbyGame::mGameFactory();
+    game->SetGameType(inType);
+    return game;
+}
+// Factories the game code replaces to create its own game and player types: LobbyGame::mGameFactory (0x8dec84)
+// and LobbyPlayer::mPlayerFactory (0x8dec88) start as the defaults at 0x7a6730 and 0x7a5140 (no CRT initializer)
+LobbyGame::LobbyGameFactory LobbyGame::mGameFactory = LobbyGame::DefaultGameFactory;
+LobbyPlayer::LobbyPlayerFactory LobbyPlayer::mPlayerFactory = LobbyPlayer::DefaultPlayerFactory;
 }

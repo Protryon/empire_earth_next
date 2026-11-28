@@ -94,17 +94,6 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
 // the EE factory's game: every game option 0, its eight slots (the Rust game's) and no saved game file here
 LobbyGame* WONAPI::EELobbyNewGame() { return new LobbyGame(EELobbyGameHost); }
 
-// Returns the text for a refused join: not in the saved game, wrong version or modified game files
-GUIString WONAPI::EELobbyStatusString(intptr_t inStatus)
-{
-    switch (inStatus) {
-    case 1: return EE_LOBBY_STRING(gEELobbyGameStatus_NotInSavedGame);
-    case 2: return EE_LOBBY_STRING(gEELobbyGameStatus_InvalidVersion);
-    case 3: return EE_LOBBY_STRING(gEELobbyGameStatus_CorruptBinaries);
-    }
-    return gEmptyGUIString;
-}
-
 // ---- the host
 
 // a message's text as a new GUIStringData with one reference (ReadWString's; a short buffer throws)
