@@ -4,8 +4,8 @@
 // +0x7cc.
 // Port (the AI Thread cluster, round 2): the bodies are Rust's (ee_sim::cp town.rs); the counters, continent, reach and
 // flags are the record EeTownFields the class derives from (the original's names), its last members the owner and the
-// patrol group (player/tech lane round 6). The members forward to the Rust; EETown.cpp is the town's host
-// (ee_cp_town_host).
+// patrol group (player/tech lane round 6). The members forward to the Rust; the town's host is Rust's too
+// (ee_sim::cp town_world.rs; EETown.cpp went in player/tech round 7).
 // Requires ee/EEAIArea.h.
 #ifndef EE_EETOWN_H
 #define EE_EETOWN_H
@@ -24,8 +24,8 @@ public:
     EETown(EEPlayer* inPlayer, long inTownID) : EeTownFields() { this->mPlayer = inPlayer; ee_cp_town_construct(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), inTownID); }
     // 0xabc10 (??_G 0xabbf4): Reset, then ~EEAIArea
     ~EETown() { this->Reset(); }
-    // +0x20 0xac203: 16 tries of a random tile in the hull's bounds on the map and in the hull; else EEAIArea's
-    U2DPoint<long> GetRandomPoint() { EeHerdPoint p = ee_cp_town_random_point(this, static_cast<EEAIArea*>(this), this); return U2DPoint<long>(p.mX, p.mY); }
+    // +0x20 0xac203 (16 tries of a random tile in the hull's bounds on the map and in the hull; else EEAIArea's):
+    // ee_cp_area_random_point dispatches to the town's (ee_sim::cp town_game.rs)
     // 0xabc27: a building joins (its tile, the counters, the patrol group)
     bool AddUnit(EEUnit* inUnit) { return ee_cp_town_add_unit(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), (uint64_t)(uintptr_t)inUnit); }
     // 0xabf8f: counters 0, mReach = 0x100, the patrol group released

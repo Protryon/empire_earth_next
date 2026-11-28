@@ -33,14 +33,12 @@ public:
     // (ee_sim::astar objects.rs) that no C++ constructor makes: the class has no vtable, its slots dispatch by kind
     EEAIArea() { ee_astar_area_init(this); this->area_type = kAIAreaNone; }  // 0x110cb (inline COMDAT; first user EEAIChokePoint's ctor)
     ~EEAIArea() { ee_astar_area_free(this); }   // +0x00 dtor 0x11123 (inline COMDAT)
-    // +0x08 0xd705 (ret 4): the area made of the tiles; its hull and influence-region bounds built (a herd: its own)
-    void Create(const std::vector<U2DPoint<long> >& inTiles);
+    // +0x08 0xd705 (ret 4): the area made of the tiles; its hull and influence-region bounds built (a herd: its own):
+    // Rust's ee_cp_area_create (ee_sim::cp town_game.rs)
     // +0x14 0xd8e6 (ret 8, hidden result): the area tile closest to inPoint
     U2DPoint<long> GetClosestPoint(const U2DPoint<long>& inPoint) { return this->mTiles.GetClosestPoint(inPoint); }
     // +0x20 0xda77 (ret 4, hidden result): a random tile from the game's random stream, (0, 0) when empty (a town,
-    // herd or rectangle area: its own)
-    U2DPoint<long> GetRandomPoint();
-    U2DPoint<long> AreaRandomPoint() { return EEAIArea::PointOf(ee_astar_area_random_point((uint64_t)(uintptr_t)this)); }
+    // herd or rectangle area: its own): Rust's ee_cp_area_random_point (ee_sim::cp town_game.rs)
 
     // inline COMDAT 0xc6fd (emitted at its first user in EECPASGU*'s range): the hull (bounds first), then the tiles
     // Provisional name

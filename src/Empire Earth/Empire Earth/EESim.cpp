@@ -222,8 +222,12 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
 
-    case O::DmCpDump: EECPOutOfSynchDump((FILE*)a[0]);
+    case O::DmCpDump: {   // the computer players' parts (ee_ai next_trace.rs)
+        std::string theText;
+        ee_ai_out_of_synch_dump(&theText);
+        fputs(theText.c_str(), (FILE*)a[0]);
         break;
+    }
     case O::DmPathDump: gPathManager.DumpSim((FILE*)a[0]);
         break;
     case O::DmUnitTypeRaw: return (long)UN->mUnitClass->mUnitType;

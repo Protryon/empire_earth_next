@@ -181,6 +181,14 @@ pub(crate) fn answer(op: i32, io: &mut EeAStarCmIo) -> Option<i64> {
             }
             crate::astar::cm_repair::EE_ASTAR_CM_AREA_CREATE => {
                 if cm_io::area(io.h[0]).area_type == AREA_HERD {
+                    // the herd's own (ee_sim::cp town_game.rs; was EEAIContinentSave.cpp's case)
+                    #[cfg(not(test))]
+                    {
+                        let (area, tiles) = (io.h[0] as usize as *mut std::ffi::c_void, io.h[1] as usize as *const _);
+                        crate::cp::town_game::ee_cp_area_create(area, tiles, io.i[0] as usize);
+                        return Some(0);
+                    }
+                    #[cfg(test)]
                     return None;
                 }
                 let p = io.h[1] as usize as *const EeHullPoint;

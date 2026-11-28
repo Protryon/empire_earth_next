@@ -96,6 +96,8 @@ struct EeWorldLayout {
   uint64_t world_using_carbon;
   /// `EEWorld::mTeamsLocked` (a bool)
   uint64_t world_teams_locked;
+  /// `EEWorld::mClearing` (a bool: between the world's `Clear` and its end)
+  uint64_t world_clearing;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;

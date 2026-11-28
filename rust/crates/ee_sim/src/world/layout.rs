@@ -96,6 +96,8 @@ pub struct EeWorldLayout {
     pub world_using_carbon: u64,
     /// `EEWorld::mTeamsLocked` (a bool)
     pub world_teams_locked: u64,
+    /// `EEWorld::mClearing` (a bool: between the world's `Clear` and its end)
+    pub world_clearing: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,

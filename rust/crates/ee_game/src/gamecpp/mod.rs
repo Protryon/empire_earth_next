@@ -2858,7 +2858,6 @@ pub enum EeGameCpp {
     EmReverbMix,
     EmReverbTime,
     // EEGameLog.cpp (game_log.rs)
-    EgCheatNames,
     EgCivilizationName,
     EgColorIndex,
     EgEngineName,
@@ -2867,8 +2866,6 @@ pub enum EeGameCpp {
     EgGatherResource,
     EgLastAttacker,
     EgLobbyOptions,
-    EgPersonality,
-    EgTraceOn,
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     EbEnvF40,
     EbEnvF44,

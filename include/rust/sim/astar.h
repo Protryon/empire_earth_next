@@ -1914,20 +1914,6 @@ bool ee_astar_forest_regrow(uint64_t forest,
                             long radius,
                             long count);
 
-/// `EEAIArea::AreaRandomPoint`: a random tile of the area from the physics' stream (`URandom::Generate` draws, as
-/// the tile set's `GetRandomPoint(gPhysics->mRandom)`), (0, 0) when it is empty.
-///
-/// # Safety
-/// `area` a live area.
-EeHullPoint ee_astar_area_random_point(uint64_t area);
-
-/// `EEAIRectangleArea::GetRandomPoint`: the area's random tile; when the map has no tile there, a random on-map tile
-/// of the area instead (`cm_inline::rect_on_map_point`; unchanged when there is none).
-///
-/// # Safety
-/// `area` a live rectangle area.
-EeHullPoint ee_astar_rect_random_point(uint64_t area);
-
 /// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
 ///
 /// # Safety
@@ -2217,8 +2203,7 @@ const EePoint *ee_astar_flood_stale(EeAStarFlood *f, size_t *count);
 /// `search` a live graph search (a graph machine's handle); `out` writable.
 void ee_astar_graph_search_info(const void *search, EeAStarGraphSearchInfo *out);
 
-extern void ee_astar_mod_host_unit_reference(uint64_t unit, bool add);
-
+/// The world's influence table (its Rust table) and region size, NULL without one (EEPathManager.cpp).
 extern const void *ee_astar_mod_host_influence(int32_t *region_size);
 
 /// `EEAIPathSubSector::AreLinksBlocked(other, flags)` (0x2c219's flags form): true unless `other` is a neighbour

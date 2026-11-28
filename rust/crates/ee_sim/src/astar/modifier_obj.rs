@@ -30,8 +30,20 @@ use std::ptr;
 
 #[cfg(not(test))]
 extern "C" {
-    pub(crate) fn ee_astar_mod_host_unit_reference(unit: u64, add: bool);
+    /// The world's influence table (its Rust table) and region size, NULL without one (EEPathManager.cpp).
     pub(crate) fn ee_astar_mod_host_influence(region_size: *mut i32) -> *const c_void;
+}
+
+/// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex
+/// unit: the groups' host's; was EEAIAStarBoundedPathGoalModifiers.cpp's own).
+#[cfg(not(test))]
+pub(crate) unsafe fn ee_astar_mod_host_unit_reference(unit: u64, add: bool) {
+    use crate::units::group_obj::GroupHost;
+    if add {
+        crate::units::group_host::GameGroups.reference_unit(unit);
+    } else {
+        crate::units::group_host::GameGroups.dereference_unit(unit);
+    }
 }
 use crate::astar::world_view::ee_astar_view_cm_hill_at;
 

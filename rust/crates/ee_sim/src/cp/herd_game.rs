@@ -59,6 +59,11 @@ unsafe fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Opt
                 crate::units::ffi::ee_units_resolve(id) as i64
             }
         }
+        EE_CP_HERD_AREA_POINT => {
+            // area `a`'s `GetRandomPoint()`, x high, y low
+            let p = super::town_game::ee_cp_area_random_point(a as usize as *mut c_void);
+            (i64::from(p.mX as u32) << 32) | i64::from(p.mY as u32)
+        }
         EE_CP_HERD_GAME_TIME => crate::world::WorldView::global(&t)
             .and_then(|w| w.physics().map(|_| w.game_time()))
             .map_or(-1, |g| g as c_long as i64),
@@ -321,8 +326,7 @@ pub unsafe extern "C" fn ee_cp_herd_update(herd: *mut c_void, f: *mut EeHerdFiel
 ///
 /// # Safety
 /// As [`ee_cp_herd_construct_default`]; `tiles` holds `count` points.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_create(
+pub(crate) unsafe fn ee_cp_herd_create(
     herd: *mut c_void,
     f: *mut EeHerdFields,
     tiles: *const EeHerdPoint,
@@ -339,8 +343,7 @@ pub unsafe extern "C" fn ee_cp_herd_create(
 ///
 /// # Safety
 /// As [`ee_cp_herd_construct_default`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFields) -> EeHerdPoint {
+pub(crate) unsafe fn ee_cp_herd_random_point(herd: *mut c_void, f: *mut EeHerdFields) -> EeHerdPoint {
     // SAFETY: the caller's contract
     unsafe { with(herd, f, |h| h.random_point()) }
 }

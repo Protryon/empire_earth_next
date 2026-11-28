@@ -47,8 +47,6 @@ pub const EE_CP_PLAYER_BASE_UNIT_PLACED: i32 = 346;
 pub const EE_CP_PLAYER_BASE_UNIT_TAKEN: i32 = 347;
 /// `EEPlayer::DamageTaken(v0, v1, a)`
 pub const EE_CP_PLAYER_BASE_DAMAGE_TAKEN: i32 = 348;
-/// `gCPTraceOn`
-pub const EE_CP_PLAYER_TRACE_ON: i32 = 351;
 /// `IsAlly((EEPlayer*)a)`
 pub const EE_CP_PLAYER_IS_ALLY: i32 = 353;
 /// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded; `EEPlayer::EpochMediaLoaded(v0)`, `..Unloaded(v0)`
@@ -269,7 +267,7 @@ impl Cp {
         unsafe { (*super::objects::objects_of(self.me())).mUnitsState }
     }
     fn trace_on(&self) -> bool {
-        self.on(EE_CP_PLAYER_TRACE_ON)
+        crate::ai::personality::trace_on()
     }
     /// `EECPUnitsReflexOn(player, name)`
     fn reflex_on(&self, name: &CStr) -> bool {

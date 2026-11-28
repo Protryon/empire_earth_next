@@ -137,6 +137,7 @@ void EEWorldLayoutRegister()
     theLayout.world_user_paused = offsetof(EEWorld, mUserPaused);
     theLayout.world_using_carbon = offsetof(EEWorld, mUsingCarbon);
     theLayout.world_teams_locked = offsetof(EEWorld, mTeamsLocked);
+    theLayout.world_clearing = offsetof(EEWorld, mClearing);
     theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
     theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
     theLayout.map_tiles = offsetof(EEMap, mTiles);

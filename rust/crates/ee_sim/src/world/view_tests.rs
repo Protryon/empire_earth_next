@@ -170,6 +170,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         world_user_paused: offset_of!(FakeWorld, flags) as u64 + 5,
         world_using_carbon: offset_of!(FakeWorld, flags) as u64 + 6,
         world_teams_locked: offset_of!(FakeWorld, flags) as u64 + 7,
+        world_clearing: offset_of!(FakeWorld, flags) as u64 + 7,
         world_address: 0,
         unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,

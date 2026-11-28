@@ -961,6 +961,12 @@ void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
 static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
               IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
 
+// Returns true when the player has explored the tile (visibility above 1) or sees the whole map
+bool EETile::IsSeenBy(EEPlayer* inPlayer)
+{
+    return this->GetVisibility(inPlayer->mPlayerID) > 1 || inPlayer->mSeesAll;
+}
+
 // Returns the owner's tech tree node of the technology that makes the unit's class
 EETechTreeNode* EEUnit::GetTechTreeNode()
 {

@@ -517,9 +517,6 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_UNIT_TAKEN = 347;
 /// `EEPlayer::DamageTaken(v0, v1, a)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_DAMAGE_TAKEN = 348;
 
-/// `gCPTraceOn`
-constexpr static const int32_t EE_CP_PLAYER_TRACE_ON = 351;
-
 /// `IsAlly((EEPlayer*)a)`
 constexpr static const int32_t EE_CP_PLAYER_IS_ALLY = 353;
 
@@ -794,19 +791,6 @@ constexpr static const int32_t EE_CP_TOWN_DROP_PATROL = 122;
 /// `gLoadingSavedGame` (bit 0), `gWorldClearing` (bit 1)
 constexpr static const int32_t EE_CP_TOWN_FLAGS = 123;
 
-/// unit `a`'s `GetTechTreeNode()`'s `mData->mKind` (-1: no node); `FindAreaTile(true, 1)` (x high, y low words)
-constexpr static const int32_t EE_CP_TOWN_NODE_KIND = 124;
-
-constexpr static const int32_t EE_CP_TOWN_AREA_TILE = 125;
-
-/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
-constexpr static const int32_t EE_CP_TOWN_ADD_PATROL_GROUP = 127;
-
-/// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
-constexpr static const int32_t EE_CP_TOWN_HUMAN_OWNER = 129;
-
-constexpr static const int32_t EE_CP_TOWN_MAP_SIZE = 130;
-
 /// The table (the C++ shim's `mTable`).
 struct EeCpInfluence;
 
@@ -1015,16 +999,6 @@ struct EeCpPlaceResult {
 struct EeCpUnitSwap {
   uint64_t old;
   uint64_t new_;
-};
-
-/// One host operation's values.
-struct TownIo {
-  int64_t v[8];
-  /// the points an operation reads (x, y pairs)
-  const int64_t *input;
-  size_t input_len;
-  /// the list an operation pushes onto (`ee_cp_herd_push`: four values a row)
-  void *list;
 };
 
 /// `EECPPlacement` (ee/EECPPlacement.h, a view of this record; the original's build manager, of which only the town
@@ -1271,18 +1245,6 @@ void ee_cp_herd_attack_back(void *herd, EeHerdFields *f, uint64_t unit, bool all
 /// # Safety
 /// As [`ee_cp_herd_construct_default`].
 void ee_cp_herd_update(void *herd, EeHerdFields *f, unsigned long time);
-
-/// `Create` (the area's override) over `count` tiles.
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`]; `tiles` holds `count` points.
-void ee_cp_herd_create(void *herd, EeHerdFields *f, const EeHerdPoint *tiles, size_t count);
-
-/// `GetRandomPoint` (the area's override).
-///
-/// # Safety
-/// As [`ee_cp_herd_construct_default`].
-EeHerdPoint ee_cp_herd_random_point(void *herd, EeHerdFields *f);
 
 /// `Load` over the saved game's file (`host` its primitives).
 ///
@@ -1917,9 +1879,6 @@ long ee_cp_pl_hero_count(uint64_t player,
                          bool by_class,
                          bool requests);
 
-/// The town's world (EETown.cpp): `town` the `EETown*`.
-extern int64_t ee_cp_town_host(void *town, int32_t op, uint64_t a, uint64_t b, TownIo *io);
-
 /// An area's operations the random point asks (EEHerd.cpp): `area` the `EEAIArea*`.
 extern int64_t ee_cp_area_host(void *area, int32_t op, EeHerdIo *io);
 
@@ -1969,11 +1928,20 @@ bool ee_cp_town_update_near_water(void *town, void *area, EeTownFields *f);
 /// As `with`.
 void ee_cp_town_refresh_patrol_group(void *town, void *area, EeTownFields *f);
 
-/// `EETown::GetRandomPoint`.
+/// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
+/// area's own). Was EEAIRectangleArea.cpp's.
 ///
 /// # Safety
-/// As `with`.
-EeHerdPoint ee_cp_town_random_point(void *town, void *area, EeTownFields *f);
+/// `area` a live `EEAIArea*` (a town's or a herd's is its object: the area is their first base).
+EeHerdPoint ee_cp_area_random_point(void *area);
+
+/// `EEAIArea::Create` (slot +0x08): the area made of the `n` tiles (a herd's: its own). Was EEAIRectangleArea.cpp's.
+///
+/// # Safety
+/// `area` as [`ee_cp_area_random_point`]; `tiles` `n` points (`U2DPoint<long>`s).
+void ee_cp_area_create(void *area,
+                       const EeHerdPoint *tiles,
+                       size_t n);
 
 /// `EETown(player, id)`'s body after its members (`mPlayer`, `mPatrolGroup` NULL): the id, the area's kind, `Reset`.
 ///

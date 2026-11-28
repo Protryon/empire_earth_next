@@ -32,8 +32,6 @@ use ee_base::math::um;
 
 /// `gPhysics->mGameTime`
 pub const EE_AI_NEXT_HOST_NOW: i32 = 1;
-/// `gCPTraceOn`
-pub const EE_AI_NEXT_HOST_TRACE_ON: i32 = 2;
 /// `EEGameLogOn()`
 pub const EE_AI_NEXT_HOST_GAME_LOG_ON: i32 = 4;
 /// `EEGameLogLine(a)`
@@ -220,7 +218,7 @@ fn now() -> c_ulong {
 }
 
 fn trace_on() -> bool {
-    host(EE_AI_NEXT_HOST_TRACE_ON, std::ptr::null_mut(), 0, 0, 0) != 0
+    crate::ai::personality::trace_on()
 }
 
 /// `EE_CP_TRACE(player, event, "%s", text)` under `manager` (None: the current one); the caller tests the trace.
@@ -276,7 +274,7 @@ fn class_name(t: c_long) -> Vec<u8> {
 }
 
 fn experiment(me: *mut c_void, name: &CStr) -> bool {
-    super::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
+    crate::ai::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
 }
 
 fn in_danger(me: *mut c_void, x: c_long, y: c_long) -> bool {

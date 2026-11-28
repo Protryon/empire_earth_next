@@ -244,6 +244,17 @@ mod game {
                 let t = unsafe { WorldRead::begin() };
                 i64::from(WorldView::global(&t).is_some_and(|w| w.map().is_some()))
             }
+            EE_CP_HERD_MAP_TILE_AT => {
+                let t = unsafe { WorldRead::begin() };
+                let tile = WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(io.v[0], io.v[1]));
+                i64::from(tile.is_some())
+            }
+            EE_CP_HERD_BASE_POINT => {
+                // the area's own random point (`EEAIArea::AreaRandomPoint`), x high, y low
+                // SAFETY: the caller's live area
+                let p = unsafe { crate::astar::cm_world::ee_astar_area_random_point(area) };
+                (i64::from(p.x as u32) << 32) | i64::from(p.y as u32)
+            }
             _ => return None,
         })
     }

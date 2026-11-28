@@ -78,7 +78,13 @@ struct EETileDistanceLess {
     // ClearArea 0xb4899, EEMBuildUnit::Execute 0xbbe73 build it in place at esp)
     ~EETileDistanceLess() {}
     EETileDistanceLess(const EETileCoordinate& inCenter) : mCenter(inCenter) {}
-    long DistanceSquared(const EETileCoordinate& inTile) const;
+    // the squared tile distance from the centre tile to inTile
+    long DistanceSquared(const EETileCoordinate& inTile) const
+    {
+        long theDY = this->mCenter.mY - inTile.mY;
+        long theDX = this->mCenter.mX - inTile.mX;
+        return theDX * theDX + theDY * theDY;
+    }
     bool operator()(const EETileCoordinate& inFirst, const EETileCoordinate& inSecond) const
         { return this->DistanceSquared(inFirst) < this->DistanceSquared(inSecond); }
     // 0xc995c (an inline COMDAT among EEMessage.cpp's sort COMDATs, after its first user _Insertion_sort_1 0xc98ab):

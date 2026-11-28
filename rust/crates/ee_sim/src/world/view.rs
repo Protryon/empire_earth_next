@@ -1243,6 +1243,10 @@ impl<'t> WorldView<'t> {
     pub fn teams_locked(&self) -> bool {
         self.flag(layout().world_teams_locked)
     }
+    /// `mClearing`
+    pub fn clearing(&self) -> bool {
+        self.flag(layout().world_clearing)
+    }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
         let at = layout().physics_pointer as usize;

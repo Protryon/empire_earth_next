@@ -96,6 +96,12 @@ void EEComputerPlayer::UnitGoalDone(EEComplexUnit* inUnit) { ee_cp_pl_unit_goal_
 bool EEComputerPlayer::AvoidsEnemies(EEComplexUnit* inUnit) { return ee_cp_pl_avoids_enemies(EECP_THIS, EECP_UNIT(inUnit)); }
 
 // the after-load fixups of player_game.rs: inCall(inBox) at the loaded game's first tick
+// the lobby's difficulty (ee_ai personality.rs: the cheats it keeps; was EECPTrace.cpp's)
+extern "C" uint32_t ee_ai_host_difficulty()
+{
+    return (uint32_t)gWorld.mLobbyOptions.mDifficulty;
+}
+
 extern "C" void ee_cp_after_load(void (*inCall)(uint64_t), uint64_t inBox)
 {
     EEAfterLoad([inCall, inBox]() { inCall(inBox); });
@@ -149,7 +155,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_BASE_DAMAGE_TAKEN: thePlayer->EEPlayer::DamageTaken((long)v[0], (long)v[1], theUnit);
         return 0;
-    case EE_CP_PLAYER_TRACE_ON: return gCPTraceOn ? 1 : 0;
     case EE_CP_PLAYER_IS_ALLY: return thePlayer->IsAlly(reinterpret_cast<EEPlayer*>((uintptr_t)inA)) ? 1 : 0;
     case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
         return 0;

@@ -213,18 +213,12 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
     case O::EgCivilizationName: B_TEXT((const char*)B_PL->mCivilization.GetName());
         break;
-    case O::EgPersonality: B_TEXT(std::string(EECPPersonality(B_AI).mID).c_str());
-        break;
-    case O::EgCheatNames: B_TEXT(std::string(EECPCheatNames(B_AI)).c_str());
-        break;
     case O::EgEngineName: B_TEXT(std::string(EECPEngineName(B_AI)).c_str());
         break;
     case O::EgGatherResource: return P64(static_cast<EEUGRust*>((EEUnitGoal*)p)->GetGatherResource());
     case O::EgLastAttacker: return P64(B_UN->mComplexUnit->mLastAttacker);
     case O::EgGameTime: return (unsigned long)((EEPhysics*)p)->mGameTime;
     case O::EgGameOver: return ((EEPhysics*)p)->mGameOver;
-    case O::EgTraceOn: gCPTraceOn = true;
-        break;
     case O::EgLobbyOptions: return P64(&gWorld.mLobbyOptions);
     // the statistics sweep (stats_capture.rs)
     case O::EwRecordStatistics: gWorld.RecordStatistics();

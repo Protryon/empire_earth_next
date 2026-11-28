@@ -28,6 +28,7 @@
 #include "ee/EESaveGameFiles.h"
 
 #include "ee/EEPathManager.h"
+#include "ee/EEInfluenceTable.h"
 
 static_assert(sizeof(GE3DPoint) == sizeof(EePathPoint) && offsetof(GE3DPoint, mZ) == offsetof(EePathPoint, z),
               "GE3DPoint");
@@ -45,6 +46,15 @@ extern "C" void ee_path_after_load_last(void (*inFixup)())
 extern "C" void ee_path_after_load(void (*inFixup)())
 {
     EEAfterLoad(inFixup);
+}
+
+// The path modifiers' enemy avoidance (ee_sim::astar modifier_obj.rs): the world's influence table (its Rust table)
+// and region size, NULL without one (was EEAIAStarBoundedPathGoalModifiers.cpp's)
+extern "C" const void* ee_astar_mod_host_influence(int32_t* outRegionSize)
+{
+    EEInfluenceTable* theTable = gWorld.mInfluenceTable;
+    *outRegionSize = theTable ? (int32_t)theTable->mRegionSize : 0;
+    return theTable ? theTable->mTable : NULL;
 }
 
 // The Rust manager's host: one call per operation (pm.rs EE_PATH_*)
