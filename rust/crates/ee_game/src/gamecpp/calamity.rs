@@ -156,7 +156,6 @@ fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
-    // SAFETY: the calamity's EEEffectHandle (its mValue), as rts
     &mut super::records::cal_links(c).mEffectHandle.mValue
 }
 
@@ -407,7 +406,6 @@ fn set_area(c: P, kl: P) {
     let at = target_location(c);
     let r = klass(kl).mRadius;
     let rect = GeRectangle { bottom: at.y + r, left: at.x - r, right: at.x + r, top: at.y - r };
-    // SAFETY: the calamity's GERectangle member
     super::records::cal_links(c).mRectangle = rect;
 }
 
