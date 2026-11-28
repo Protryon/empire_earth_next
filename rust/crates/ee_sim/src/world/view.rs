@@ -22,8 +22,8 @@ use std::os::raw::{c_long, c_ulong};
 
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::{
-    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING, EE_UNITS_LISTS_SIGHT_SHARERS,
-    EE_UNITS_LISTS_TOWNS,
+    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING,
+    EE_UNITS_LISTS_SIGHT_SHARERS, EE_UNITS_LISTS_TOWNS,
 };
 use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
 use crate::world::layout::{layout, EeWorldLayout};

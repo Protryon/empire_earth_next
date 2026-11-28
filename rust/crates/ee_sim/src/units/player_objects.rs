@@ -10,13 +10,14 @@
 #![allow(non_snake_case)]
 
 use super::atc::EeUnitsAtc;
-use ee_base::math::types::GeColor;
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
 use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
+    EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit,
+    EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
+use ee_base::math::types::GeColor;
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
