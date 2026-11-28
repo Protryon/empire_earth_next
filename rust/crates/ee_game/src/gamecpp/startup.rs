@@ -400,7 +400,7 @@ pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
         ee_gamecpp_startup_game_objects();
         ee_gamecpp_startup_thread_fp();
         h(O::NewUserInterface, 0, &[]);
-        verify(h(O::UserInterfacePresent, 0, &[]) != 0, 853);
+        verify(crate::gamecpp::globals::have!(gUserInterface), 853);
     }
     initialized
 }
@@ -1017,7 +1017,7 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     let r = h(O::ConductorSetMusicFolder, folder.0, &[]);
     verify(r == KESE_OK, 0x7a4);
     h(O::NewSoundManager, 0, &[]);
-    verify(h(O::SoundManagerPresent, 0, &[]) != 0, 0x7a8);
+    verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
     let channels = h(O::SoundMaxChannels, 0, &[]) as c_ulong as f32 * hd(O::PrefMaxSounds, 0, &[], &[]);
     let maximum = ee_base::math::um::lrintf(channels) as c_ulong;
     h(O::SoundSetMaxChannels, 0, &[if maximum < 8 { 8 } else { maximum as i64 }]);
@@ -1215,7 +1215,7 @@ pub extern "C" fn ee_gamecpp_startup_game_objects() {
         0,
     );
     h(O::NewUIManager, 0, &[]);
-    verify(h(O::UiManagerPresent, 0, &[]) != 0, 0x50a);
+    verify(crate::gamecpp::globals::have!(gUIManager), 0x50a);
     h(O::UiSetLeftHandedPref, 0, &[]);
     hf(O::UiSetBorderColors, 0, &[], &[0.34765625, 0.39453125, 0.390625, 0.69140625, 0.76171875, 0.7578125]);
     h(O::NewArtificialIntelligence, 0, &[]);

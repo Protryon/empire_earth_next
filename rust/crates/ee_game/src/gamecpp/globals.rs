@@ -128,6 +128,11 @@ ee_globals! {
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
     val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
+    // the sight's switch (was EEComplexUnit.cpp's; .data = 1), the herds' unread value (EEHerd.cpp's) and the
+    // computer players' deferred restore (EEComputerPlayer.cpp's)
+    val gSightUpdatesEnabled: bool = true => "?gSightUpdatesEnabled@@3_NA";
+    val gHerdUnreadValue: c_long = 0 => "?gHerdUnreadValue@@3JA";
+    val gDeferComputerPlayerRestore: bool = false => "?gDeferComputerPlayerRestore@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
     val gF4BE374: f32 = 1.0 => "?gF4BE374@@3MA";
     val gDefaultPlayerColors: [c_long; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15]
@@ -216,7 +221,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 99);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

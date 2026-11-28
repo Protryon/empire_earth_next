@@ -393,7 +393,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::PickerReset, 0, &[]);
         h(O::PickerUnlock, 0, &[]);
     }
-    if h(O::UiManagerPresent, 0, &[]) != 0 && hp(O::UiEditorForm, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gUIManager) && hp(O::UiEditorForm, 0, &[]) != 0 {
         h(O::UiEditorClearSelection, 0, &[]);
     }
     if h(O::WCampaignNameLength, w, &[]) > 0 && options(w).mCampaignChecksum > 0 && !wf(w).mLoadingSavedGame {
@@ -438,14 +438,14 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         h(O::PlSetHackClassNone, player(w, i), &[]);
     }
     h(O::RtsClear, w, &[]);
-    if h(O::UserInterfacePresent, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gUserInterface) {
         h(O::UiPostUpdateBackground, 0, &[]);
     }
     super::startup::ee_gamecpp_startup_stop_sounds();
     h(O::MiniMapDelete, 0, &[]);
     super::globals::set!(gMiniMap, core::ptr::null_mut());
     h(O::PathReset, 0, &[]);
-    h(O::SetLocalPlayerOut, 0, &[0]);
+    crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     active_clear();
     ee_sim::units::patrol_group::ee_units_pg_reset_ids();
     super::globals::set!(gCollisionDetectionUnit, 2000);
@@ -454,10 +454,10 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
     h(O::WDeleteInfluence, w, &[]);
     wf(w).mInfluenceTable = core::ptr::null_mut();
     wf(w).mLagStatus = 0;
-    if h(O::SoundManagerPresent, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gSoundManager) {
         h(O::SoundSetMuted, 0, &[0]);
     }
-    if h(O::WonNetPresent, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gWonNet) {
         h(O::WonNetClearGameList, 0, &[]);
     }
     crate::screens::civ_whole::free_editable();
@@ -525,8 +525,8 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     crate::tech_tree::load::ee_gamecpp_tech_set_player(tech as *mut std::ffi::c_void, new as *mut std::ffi::c_void);
     let mut k: i64 = 0;
     while k < h(O::PlNumPending, new, &[]) {
-        let u = hp(O::PlPendingAt, new, &[k]);
-        h(O::RtsUpdateTile, u, &[m as i64]);
+        let u = direct::pending_unit(new, k);
+        direct::update_tile(u, m as P);
         rts_add_unit_entry(w, u);
         k += 1;
     }
@@ -655,10 +655,10 @@ pub extern "C" fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: 
         prts(pl).mSeesAll = true;
     }
     h(O::PlSetEndTimeNow, pl, &[]);
-    h(O::ScenarioEndCinematic, 0, &[]);
+    direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
     if pl == player(w, current(w) as c_ulong) {
         super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
-        h(O::SetLocalPlayerOut, 0, &[1]);
+        crate::gamecpp::globals::set!(gLocalPlayerOut, true);
     }
 }
 
@@ -738,7 +738,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     h(O::StReadLock, st, &[]);
     crate::screens::ui_objects::ui_set_load_progress(0.5);
     h(O::WCopyGameOptions, w, &[]);
-    h(O::SetSightUpdates, 0, &[0]);
+    crate::gamecpp::globals::set!(gSightUpdatesEnabled, false);
     set_ui_seed(sf(st).mRandomSeed);
     h(O::WSetMap, w, &[pa(sf(st).mMap as P)]);
     h(O::GraphicsReleaseScene, 0, &[]);
@@ -754,11 +754,11 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     wf(w).mMaxPlayers = sf(st).mNumPlayersMade;
     wf(w).mTownIDCounter = sf(st).mTownIDCounter;
     wf(w).mHerdIDCounter = sf(st).mHerdIDCounter as u16;
-    h(O::SetHerdUnreadValue, 0, &[0]);
+    crate::gamecpp::globals::set!(gHerdUnreadValue, 0);
     h(O::WCreateInfluenceTable, w, &[pa(map(w))]);
     progress(17);
     if h(O::CommNumHumanPlayers, 0, &[]) > 1 {
-        let won = h(O::WonNetPresent, 0, &[]) != 0;
+        let won = crate::gamecpp::globals::have!(gWonNet);
         let mut i: c_ulong = 0;
         while (i as usize) < super::state::players_len() {
             if h(O::StPlayerIsLocalName, super::state::player(i as usize), &[won as i64]) == 0 {
@@ -805,7 +805,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, sf(st).mTimeOfDay);
     hf(O::WSetGameSpeed, w, &[], &[sf(st).mGameSpeed]);
     let observer = prts(super::records::world_current_player(w)).mObserverMode;
-    h(O::SetLocalPlayerOut, 0, &[observer as i64]);
+    crate::gamecpp::globals::set!(gLocalPlayerOut, observer);
     // the owning setters (SetScenarioManager 0x13a237, SetEnvironmentManager 0x13c1e3): the old one deleted
     h(O::WDeleteScenario, w, &[]);
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
@@ -831,7 +831,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     super::camera_io::set_changed();
     super::state::ee_gamecpp_state_repair_restorables(st as *mut std::ffi::c_void);
     progress(23);
-    h(O::SetSightUpdates, 0, &[1]);
+    crate::gamecpp::globals::set!(gSightUpdatesEnabled, true);
     if loaded {
         h(O::ReportGameLoaded, st, &[]);
     } else {
@@ -943,7 +943,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 {
         h(O::ScenarioPrepare, 0, &[]);
     }
-    h(O::ScenarioApplyPendingEffects, 0, &[]);
+    direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_APPLY_PENDING);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
     if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 1 && wf(w).mGameScreenActive == true {
@@ -965,7 +965,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         }
     }
     wf(w).mLoadingPlayerMedia = false;
-    h(O::UpdateLandContinents, 0, &[]);
+    direct::update_land_continents();
     wf(w).mUserPaused = false;
     wf(w).mLagStatus = 0;
     if !locked {
@@ -1002,10 +1002,10 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         }
         let mut j: i64 = 0;
         while j < h(O::PlNumPending, pl, &[]) {
-            let u = hp(O::PlPendingAt, pl, &[j]);
-            h(O::RtsUpdateTile, u, &[pa(sf(st).mMap as P)]);
+            let u = direct::pending_unit(pl, j);
+            direct::update_tile(u, sf(st).mMap as P);
             if !sf(st).mIsLoadedGame && hp(O::UnTileNode, u, &[]) != 0 {
-                h(O::CxMakeAreaEffects, u, &[]);
+                direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, u);
             }
             rts_add_unit_entry(w, u);
             j += 1;
@@ -1050,7 +1050,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             defer = cp == 0 || !unsafe { (*crate::gamecpp::records::cp_fields(cp)).mReplaceOnLoad };
             i += 1;
         }
-        h(O::SetDeferComputerRestore, 0, &[defer as i64]);
+        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, defer);
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
@@ -1067,7 +1067,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             }
             i += 1;
         }
-        h(O::SetDeferComputerRestore, 0, &[0]);
+        crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, false);
         // SAFETY: the C++'s restore of the computer players' deferred managers, on the loading thread
         unsafe { ee_sim::cp::player_game::ee_cp_pl_restore_deferred(major as c_ulong, minor as c_ulong) };
     }
@@ -1308,7 +1308,7 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
     if dummy != 0 && next == 0 {
         return;
     }
-    h(O::UnUnlink, cx, &[]);
+    direct::unlink(cx);
     let mut at;
     if dummy != 0 {
         at = next;
@@ -1459,8 +1459,8 @@ pub extern "C" fn ee_gamecpp_world_place_queued(w: *mut c_void) {
         }
         h(O::UnLink, u, &[pa(at)]);
         if uf(u).mHitPoints > 0 && cf(u).mIsCollidable != 0 {
-            h(O::CxClearContacts, u, &[]);
-            h(O::CxFindContacts, u, &[]);
+            direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, u);
+            direct::cu_body(ee_sim::units::cu_body::EE_UNITS_CU_DO_FIND_CONTACTS, u);
         }
     }
 }
@@ -1507,7 +1507,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
             true,
         );
         h(O::UiPostUpdateBackground, 0, &[]);
-        h(O::SetCameraFollowing, 0, &[0]);
+        crate::gamecpp::globals::set!(gCameraFollowing, false);
     }
     prts(old).mSlot = own_slot;
     let id = prts(pl).mPlayerID as u8 as usize;
@@ -1639,5 +1639,80 @@ mod tests {
         t.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.5 * 6.2831855);
         let sun = t.apply_vector(GeVector::new(-1.0, 0.0, 0.0));
         assert!((sun.x - 1.0).abs() < 1e-3, "{sun:?}");
+    }
+}
+
+/// The Rust bodies the world calls directly (were Empire Earth.cpp's one-call cases). The tests run none of them (as
+/// the host's cases: a call there is a bug of the test).
+/// cbindgen:ignore
+pub(crate) mod direct {
+    use super::P;
+    #[cfg(not(test))]
+    use std::ffi::{c_long, c_ulong, c_void};
+
+    #[cfg(not(test))]
+    extern "C" {
+        fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
+        fn ee_scenario_en_round(m: *mut c_void, op: u32, effect: *const c_void, a: c_long, b: c_long);
+    }
+
+    /// `player->GetPendingUnit(index)` (an `RTSUnit*`).
+    pub fn pending_unit(player: P, index: i64) -> P {
+        #[cfg(not(test))]
+        return crate::rts::units::ffi::ee_rts_player_pending_unit(player as *mut c_void, index as c_ulong) as P;
+        #[cfg(test)]
+        panic!("no C++ in the tests (the pending unit {player:#x} {index})")
+    }
+
+    /// `unit->RTSUnit::UpdateTile(map)`.
+    pub fn update_tile(unit: P, map: P) {
+        #[cfg(not(test))]
+        crate::rts::units::ffi::ee_rts_unit_update_tile(unit as *mut c_void, map as *mut c_void);
+        #[cfg(test)]
+        panic!("no C++ in the tests (the tile of {unit:#x} {map:#x})")
+    }
+
+    /// `unit->RTSUnit::Unlink()`.
+    pub fn unlink(unit: P) {
+        #[cfg(not(test))]
+        crate::rts::units::ffi::ee_rts_unit_unlink(unit as *mut c_void);
+        #[cfg(test)]
+        panic!("no C++ in the tests (the unlink of {unit:#x})")
+    }
+
+    /// The complex unit's body `what` (ee_sim cu_body: `EE_UNITS_CU_DO_*`) with no arguments.
+    pub fn cu_body(what: i32, unit: P) {
+        #[cfg(not(test))]
+        // SAFETY: a live complex unit, on the simulation thread (the caller's)
+        unsafe {
+            ee_units_cu_body(what, unit as *mut c_void, 0, 0, 0)
+        };
+        #[cfg(test)]
+        panic!("no C++ in the tests (the body {what} of {unit:#x})")
+    }
+
+    /// The world's scenario manager's round `op` (ee_sim scenario entry: `EE_SCENARIO_MN_*`).
+    pub fn scenario_round(op: u32) {
+        #[cfg(not(test))]
+        // SAFETY: the world's live scenario manager
+        unsafe {
+            ee_scenario_en_round(
+                crate::gamecpp::records::g_fields().mScenarioManager as *mut c_void,
+                op,
+                std::ptr::null(),
+                0,
+                0,
+            )
+        };
+        #[cfg(test)]
+        panic!("no C++ in the tests (the scenario round {op})")
+    }
+
+    /// `EEUpdateLandContinents()`.
+    pub fn update_land_continents() {
+        #[cfg(not(test))]
+        crate::screens::ui_manager_ffi::ee_screens_update_land_continents();
+        #[cfg(test)]
+        panic!("no C++ in the tests (the land continents)")
     }
 }

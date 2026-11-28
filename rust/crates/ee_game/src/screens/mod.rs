@@ -462,7 +462,7 @@ pub mod ui_ids;
 pub mod ui_manager;
 pub(crate) mod ui_manager_calls;
 #[cfg(not(test))]
-mod ui_manager_ffi;
+pub(crate) mod ui_manager_ffi;
 pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
