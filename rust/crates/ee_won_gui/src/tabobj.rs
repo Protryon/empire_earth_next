@@ -1058,7 +1058,9 @@ pub unsafe extern "C" fn ee_won_tabbar_new(
     ct: *const EeWonContainer,
     ctrl: *const EeWonTabCtrl,
 ) -> *mut EeWonTabBar {
-    Box::into_raw(Box::new(EeWonTabBar::new(component, host, ct, ctrl)))
+    let made = Box::into_raw(Box::new(EeWonTabBar::new(component, host, ct, ctrl)));
+    crate::compkind::push_game(component, Some(crate::compkind::tabbar_layer), made as *const c_void);
+    made
 }
 
 /// The destructor's statements (the buttons given back), then the object freed.
@@ -1068,6 +1070,7 @@ pub unsafe extern "C" fn ee_won_tabbar_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_tabbar_free(bar: *mut EeWonTabBar) {
     if !bar.is_null() {
+        crate::compkind::pop_any(bar as isize);
         // SAFETY: the contract
         unsafe {
             (*bar).destroy();
