@@ -153,8 +153,6 @@ fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     unsafe { &*rec(O::KlFields, kl) }
 }
 
-}
-
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
     &mut super::records::cal_links(c).mEffectHandle.mValue
 }
