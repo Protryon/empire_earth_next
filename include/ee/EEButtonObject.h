@@ -26,14 +26,10 @@ public:
     virtual ~EEButtonObject() { ee_gamecpp_db_button_free(this); }
     // Loads the button image for a user (media interface): adds a reference
     // +0x04 0xd5cfe (a tail call of Acquire)
-    virtual long LoadMedia() { return this->Acquire(); }
+    virtual long LoadMedia() { return ee_gamecpp_db_button_acquire(this); }
     // Unloads the button image for a user (media interface): drops a reference
     // +0x08 0xd5d03 (a tail call of Release)
     virtual long UnloadMedia() { return ee_gamecpp_db_button_release(this); }
-    // Adds a reference to the button image, loading its texture on the first one (later callers wait for that load);
-    // returns the load error
-    // 0xd5690: reference, loading the texture on the first one
-    long Acquire() { return ee_gamecpp_db_button_acquire(this); }
     // Loads the button image entries (file name, cell row and column, id, hot key, position) from db\dbButtons.dat;
     // stops at the first read error and returns it
     // 0xd5500 (db\dbButtons.dat)
@@ -42,9 +38,6 @@ public:
     static void Unload() { ee_gamecpp_db_button_unload(); }
     // Writes each button image with a non-zero reference count to a media dump file
     static void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_button_dump(&inFile); }
-    // 0xd5a2e: the same for a pressed button (EEUIFMGStatusButton::CopyData; provisional name)
-    // Shows the pressed button's cell (no texel inset) on a bitmap scaled to a rectangle (no texture test)
-    void SetPressedBitmap(GEBitmap* inBitmap, const GERectangle& inRectangle, unsigned long inScreen) { ee_gamecpp_db_button_bitmap(this, false, inBitmap, &inRectangle, inScreen); }
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
     // (provisional name)
     static EEButtonObject* Get(unsigned long inIndex);

@@ -73,7 +73,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
     EEComplexUnit* theUnit = PGUnit(inUnit);
     switch (inWhich) {
     case EE_UNITS_PG_SET_GROUP:
-        theUnit->SetPatrolGroup(PGGroup(inOther));
+        ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, theUnit, (int64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);
         return 0;
     case EE_UNITS_PG_GROUP_OF:
         return PGObject(theUnit->GetPatrolGroup());

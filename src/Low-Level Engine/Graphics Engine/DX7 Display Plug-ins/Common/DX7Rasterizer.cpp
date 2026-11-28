@@ -43,7 +43,7 @@ intptr_t DX7RasterizerHost(void* inOwner, EeDx7RastOp inOp, void* inObj, intptr_
     case EeDx7RastOp::SurfaceGxChecked: return (intptr_t)(GXSurface*)*static_cast<GESurface*>(inObj);
     case EeDx7RastOp::SurfaceWidth: return (intptr_t)static_cast<GESurface*>(inObj)->GetWidth();
     case EeDx7RastOp::SurfaceHeight: return (intptr_t)static_cast<GESurface*>(inObj)->GetHeight();
-    case EeDx7RastOp::SurfaceFlip: return static_cast<GESurface*>(inObj)->Flip(a != 0);
+    case EeDx7RastOp::SurfaceFlip: return (long)ee_dx7sf_flip(static_cast<GESurface*>(inObj)->mDX7, a != 0);
     case EeDx7RastOp::TextureHasChanged: return static_cast<GETexture*>(inObj)->HasChanged();
     case EeDx7RastOp::TextureReference: static_cast<GETexture*>(inObj)->Reference(); return 0;
     case EeDx7RastOp::TextureDereference: static_cast<GETexture*>(inObj)->Dereference(); return 0;

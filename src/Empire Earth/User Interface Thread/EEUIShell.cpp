@@ -70,7 +70,7 @@ extern "C" bool ee_screenscpp_ib_shift() { return UIControl::ShiftKeyPressed(); 
 extern "C" float ee_screenscpp_ib_mouse_x(uintptr_t inP) { return IB(inP)->GetMouseLocation().GetX(); }
 extern "C" bool ee_screenscpp_ib_contains(uintptr_t inP)
 { return IB(inP)->GetRectangle().Contains(IB(inP)->GetMouseLocation()); }
-extern "C" void ee_screenscpp_ib_button_acquire(uintptr_t inButton) { ((EEButtonObject*)inButton)->Acquire(); }
+extern "C" void ee_screenscpp_ib_button_acquire(uintptr_t inButton) { ee_gamecpp_db_button_acquire(((EEButtonObject*)inButton)); }
 extern "C" void ee_screenscpp_ib_button_release(uintptr_t inButton) { ee_gamecpp_db_button_release(((EEButtonObject*)inButton)); }
 extern "C" void ee_screenscpp_ib_icon_texture(uintptr_t inP, uintptr_t inButton)
 { static_cast<GEBitmap*>(IB(inP)->mSlots[0])->SetTexture(((EEButtonObject*)inButton)->GetTexture(), IB(inP)->GetScreenIndex()); }

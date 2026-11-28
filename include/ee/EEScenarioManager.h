@@ -67,11 +67,6 @@ public:
     // Replaces a unit ID with another in every scenario object
     // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
     virtual void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
-    // Shows the next queued dialog message (in a cinematic the next cinematic one), stopping one-shot sounds for a
-    // voiced one and moving the camera to its unit; none left: hides the messages; nothing while paused (ee_scenario
-    // round.rs show_dialog)
-    // 0x1b481a (no arguments, `ret`; EEPhysics::HandleMessage's message 0x508; provisional name)
-    void ShowDialogMessage() { ee_scenario_en_manager(this, EE_SCENARIO_MN_SHOW_DIALOG); }
     // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
     // provisional names)
     // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end

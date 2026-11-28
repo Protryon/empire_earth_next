@@ -512,7 +512,7 @@ extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffe
 { ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EEGraphicEffect*)inEffect)); }
 extern "C" void ee_screenscpp_civh_pulse_sight(int32_t inPlayer, float inRadius, int64_t inKind)
 { CIVH_P(inPlayer)->PulseSight(false, inRadius, (long)inKind); }
-extern "C" void ee_screenscpp_civh_camouflage(int32_t inPlayer) { CIVH_P(inPlayer)->EnableCamouflagePower(); }
+extern "C" void ee_screenscpp_civh_camouflage(int32_t inPlayer) { ee_units_player_body(CIVH_P(inPlayer), EE_UNITS_PLAYER_DO_CAMOUFLAGE, 0, 1, 0, 0.0f); }
 
 // ------------------------------------------------------------------------------------------------ the powers
 

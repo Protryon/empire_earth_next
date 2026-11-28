@@ -39,8 +39,6 @@ public:
     long ActivateScreen(unsigned long inScreen, GETextureManager* inManager, GEWindow* inWindow,
                         unsigned long inBackBuffers, bool inZBuffer, unsigned long inZBufferFormat)
         { return ee_dx7r_activate_screen(this->mDX7, inScreen, inManager, inWindow, ee_ge_win_size(inWindow->mRust, false), ee_ge_win_size(inWindow->mRust, true), inBackBuffers, inZBuffer, inZBufferFormat); }
-    // Sets the render target and begins the scene, waiting while the device is still drawing; 9 when the surface is lost
-    long BeginScene(GESurface* inTarget, unsigned long inScreen) { return ee_dx7r_begin_scene(this->mDX7, inTarget, inScreen); }
     // Fills a rectangle of the render target with a colour (Clear) or of the Z-buffer with a depth (ClearZBuffer),
     // waiting while the device is still drawing
     long Clear(const GEColor& inColor, const GERectangle& inRectangle, unsigned long inScreen)
@@ -51,8 +49,6 @@ public:
     GEPolygonArray* CreatePolygonArray(unsigned long inCount) { return new GEPolygonArray(inCount); }
     GEVertexArray* CreateVertexArray(unsigned long inType, unsigned long inCount)   // slot 0x2c
         { return inType <= 1 ? new GEVertexArray(inType, inCount) : NULL; }
-    // Releases every screen's texture, vertex buffer, lights, device and Direct3D, deletes the screens and their states
-    long Deactivate() { return ee_dx7r_deactivate(this->mDX7); }
     // The draws (ee_dx7 draw2d.rs, draw_model.rs, draw_terrain.rs: Rust reads the GE objects in place)
     long Draw(GEBitmap* inBitmap, unsigned long inScreen)                            // slot 0x54
         { return ee_dx7r_draw_bitmap(this->mDX7, inScreen, inBitmap->GetRust()); }
@@ -91,8 +87,6 @@ public:
     // the sky model like any model; always kErrorOK
     long DrawSky(GEModel* inModel, unsigned long inScreen, float inOpacity, bool inOrthographic)
         { return this->Draw(inModel, inScreen, inOpacity, inOrthographic), kErrorOK; }
-    // Ends the scene, waiting while the device is still drawing; 9 when the surface is lost
-    long EndScene(unsigned long inScreen) { return ee_dx7r_end_scene(this->mDX7, inScreen); }
     // The render state setters (0x1000b22b..0x1000c910): each sends the state when it changes and records it in the
     // screen's state (GetScreenState); the fog type, projection mode and v-sync only record it
     void SetAlphaTesting(unsigned long inState, unsigned long inScreen) { ee_dx7r_set(this->mDX7, EeDx7RastSet::AlphaTesting, inState, inScreen); }

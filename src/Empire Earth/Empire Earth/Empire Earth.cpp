@@ -473,7 +473,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PrefMusicEnabled: return SETTINGS.mMusicEnabled;
     case O::PrefReverbEnabled: return SETTINGS.mReverbEnabled;
-    case O::WindowResize: gGameWindow->Resize((unsigned long)a[0], (unsigned long)a[1]);
+    case O::WindowResize: ee_ge_win_resize(gGameWindow->mRust, (unsigned long)a[0], (unsigned long)a[1]);
         break;
     case O::WindowWidth: return ee_ge_win_size(gGameWindow->mRust, false);
     case O::WindowHeight: return ee_ge_win_size(gGameWindow->mRust, true);
@@ -511,7 +511,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RasterizerIsPreferred: return gRasterizer->GetName() == SETTINGS.mRasterizerName;
     case O::RastActivate: return gRasterizer->Activate();
     case O::RastIsActivated: return gRasterizer->GetIsActivated();
-    case O::RastDeactivate: gRasterizer->Deactivate();
+    case O::RastDeactivate: (long)ee_dx7r_deactivate(gRasterizer->mDX7);
         break;
     case O::RastScreenCount: return gRasterizer->GetScreenCount();
     case O::RastSetScreenID: gRasterizer->SetScreenID(SCREEN_ID);

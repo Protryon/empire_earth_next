@@ -32,6 +32,7 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/tech.h"
+#include "rust/sim/units.h"
 
 namespace {
 
@@ -60,7 +61,7 @@ extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_
     case EE_SCENARIO_READ_DIFFICULTY: return gDifficultyLevel;
     case EE_SCENARIO_READ_CAPTURE_SEED: return ee_app_capture_active() ? ee_scenariocpp_capture(EE_SCENARIO_CAP_SEED, NULL, 0, 0) : -1;
     case EE_SCENARIO_READ_CONTINENT: return gContinentManager.GetContinentID(inA, inB);
-    case EE_SCENARIO_READ_TOWN_COUNT: return gWorld.GetPlayer(inA)->GetNumTowns();
+    case EE_SCENARIO_READ_TOWN_COUNT: return (unsigned long)ee_units_lists_len(gWorld.GetPlayer(inA)->mLists, EE_UNITS_LISTS_TOWNS);
     case EE_SCENARIO_READ_TOWN_CONTAINS: return gWorld.GetPlayer(inA)->GetTown(inB)->HullContains(U2DPoint<long>(inC, inD));
     case EE_SCENARIO_READ_CATEGORY_IN_SET: return gUnitSetManager.Contains((long)inA, (unsigned long)inB);
     case EE_SCENARIO_READ_UNIT_SET_COUNT: return gUnitSetManager.GetSize();

@@ -49,6 +49,7 @@
 #include "rust/sim/scenario.h"
 #include "rust/render/gfx.h"
 #include "rust/sim/tech.h"
+#include "rust/net/net.h"
 
 
 // chain at 0x551c28 (wrapper)
@@ -246,7 +247,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CommsIsServer: return gCommunications != NULL && gCommunications->IsServer();
     case O::ClientHasLeft: return static_cast<EEClient*>(gCommunications)->mHasLeftGame;
     case O::CtsInPhysics: return gCommunications->GetNumberOfCTsProcessedInPhysics();
-    case O::IncrementCts: gCommunications->IncrementNumberOfCTsProcessedInPhysics();
+    case O::IncrementCts: ee_net_comms_increment_cts(gCommunications->mComms);
         break;
     case O::SetAverageUpdate: gCommunications->SetAveragePhysicsUpdateTime((long)a[0]);
         break;
@@ -276,7 +277,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::ScenarioShowingDialog: return gWorld.mScenarioManager->mIsShowingDialog;
     case O::ScenarioCanShowDialog: return gWorld.mScenarioManager && !gScenarioSimDialogs;
-    case O::ScenarioShowDialog: gWorld.mScenarioManager->ShowDialogMessage();
+    case O::ScenarioShowDialog: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_SHOW_DIALOG);
         break;
     case O::ScenarioReplaceUnit: gWorld.mScenarioManager->ReplaceUnit((unsigned long)a[0], (unsigned long)a[1]);
         break;
@@ -305,7 +306,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CampaignChecksum: return gWorld.mGameOptions.mCampaignChecksum;
     case O::IsScenarioGame: return gWorld.mGameOptions.mIsScenarioGame;
     case O::Resources: return gWorld.mGameOptions.mResources;
-    case O::CanBuyCivilization: return gWorld.mGameOptions.CanBuyCivilization();
+    case O::CanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions);
     case O::CheckUnitList: ee_rts_unit_check_list(static_cast<const RTSDummyUnit*>(&gWorld.mUnits), static_cast<const char*>("EEPhysics::FlushWorld (start)"));   // EE_CHECK_UNIT_LIST (ee/RTSDummyHeader.h)
         break;
     case O::SetGameOverFlag: gB529065 = true;

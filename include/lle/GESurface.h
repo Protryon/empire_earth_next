@@ -31,7 +31,6 @@ public:
     long Clear(GEColor& inColor, float inAlpha) { return ee_dx7sf_clear(this->mDX7, NULL, reinterpret_cast<const float*>(&inColor), inAlpha); }
     long Clear(GERectangle& inRectangle, GEColor& inColor, float inAlpha)
         { return ee_dx7sf_clear(this->mDX7, reinterpret_cast<const float*>(&inRectangle), reinterpret_cast<const float*>(&inColor), inAlpha); }
-    long Flip(bool inWait) { return ee_dx7sf_flip(this->mDX7, inWait); }
     unsigned long GetAllocatedSize() { return ee_dx7sf_allocated_size(this->mDX7); }
     GESurface* GetAttachedSurface(unsigned long inIndex) { return static_cast<GESurface*>(ee_dx7sf_attached(this->mDX7, inIndex)); }
     unsigned long GetAttachedSurfaceCount() { return ee_dx7sf_attached_count(this->mDX7); }

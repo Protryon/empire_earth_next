@@ -61,4 +61,3 @@ long EEGameOptions::Load(unsigned long inMajorVersion, unsigned long inMinorVers
 { return ee_gamecpp_options_load(this, inMajorVersion, inMinorVersion, &inFile); }
 
 long EEGameOptions::Save(FSFile& outFile) { return ee_gamecpp_options_save(this, &outFile); }
-bool EEGameOptions::CanBuyCivilization() { return ee_gamecpp_options_can_buy_civilization(this); }

@@ -28,10 +28,6 @@ public:
     UWideString GetHistory() { return this->mMediaStrings.mHistory; }               // 0x1e7563 (mHistory)
     // Returns the scenario's hints text
     UWideString GetHints() { return this->mMediaStrings.mHints; }                 // 0x1e7578 (mW14)
-    // Opens the scenario's map picture, the scenario file or the sound and copies its file spec; returns whether it was
-    // found
-    bool GetMap(FSFileSpec& outSpec) { return ee_screens_sci_get_map((uintptr_t)this, (uintptr_t)&outSpec); }
-    bool GetSound(FSFileSpec& outSpec) { return ee_screens_sci_get_sound((uintptr_t)this, (uintptr_t)&outSpec); }
     // Starts or stops the main game's briefing button blinking, showing the large briefing alert while it blinks
     void SetBlinking(bool inBlinking) { ee_screens_sci_set_blinking(inBlinking); }      // 0x1e766a (the main game form's info button; 0x1be512, 0x26615a)
     // 0x1d2ae5 (out of line COMDAT; the SCL/SPL load events call it): owns the opened scenario file

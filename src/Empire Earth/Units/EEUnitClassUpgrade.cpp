@@ -60,7 +60,7 @@ extern "C" long ee_units_upgrade_host(int32_t inOp, void* inUpgrade, void* inObj
         return 0;
     case EE_UNITS_UPGRADE_OP_MODEL_UNLOAD: static_cast<EEModel*>(inObject)->UnloadMedia();
         return 0;
-    case EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE: static_cast<EEButtonObject*>(inObject)->Acquire();
+    case EE_UNITS_UPGRADE_OP_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(static_cast<EEButtonObject*>(inObject));
         return 0;
     case EE_UNITS_UPGRADE_OP_BUTTON_RELEASE: ee_gamecpp_db_button_release(static_cast<EEButtonObject*>(inObject));
         return 0;

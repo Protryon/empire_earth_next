@@ -440,7 +440,7 @@ extern "C" void ee_screenscpp_post_pause_information(bool inPaused) { gUserInter
 extern "C" void ee_screenscpp_intro_set_flag(uint32_t inWhich, bool inValue)
 { (&EEUISCIFormManager::Get()->mIsInGame)[inWhich] = inValue; }
 extern "C" void ee_screenscpp_intro_get_sound(uintptr_t inSpec)
-{ EEUISCIFormManager::Get()->GetSound(*reinterpret_cast<FSFileSpec*>(inSpec)); }
+{ ee_screens_sci_get_sound((uintptr_t)EEUISCIFormManager::Get(), (uintptr_t)&(*reinterpret_cast<FSFileSpec*>(inSpec))); }
 extern "C" uintptr_t ee_screenscpp_spec_new() { return (uintptr_t)new FSFileSpec; }
 extern "C" void ee_screenscpp_spec_file(uintptr_t inSpec, void* inOut)
 { EEShimOut(inOut, reinterpret_cast<FSFileSpec*>(inSpec)->GetFile()); }
@@ -453,7 +453,7 @@ extern "C" void ee_screenscpp_sound_register_one_shot(uint32_t inSample, uint32_
 extern "C" uintptr_t ee_screenscpp_form_background(uintptr_t inForm, uint32_t inId)
 { return (uintptr_t)F(inForm)->GetBackgroundByID(inId); }
 extern "C" void ee_screenscpp_intro_get_map(uintptr_t inSpec)
-{ EEUISCIFormManager::Get()->GetMap(*reinterpret_cast<FSFileSpec*>(inSpec)); }
+{ ee_screens_sci_get_map((uintptr_t)EEUISCIFormManager::Get(), (uintptr_t)&(*reinterpret_cast<FSFileSpec*>(inSpec))); }
 extern "C" void ee_screenscpp_background_texture_file(uintptr_t inBackground, void* inOut)
 { EEShimOutC(inOut, static_cast<UITextureBackground*>(reinterpret_cast<UIBackground*>(inBackground))->GetTextureFileName()); }
 extern "C" void ee_screenscpp_form_remove_background(uintptr_t inForm, uintptr_t inBackground)
@@ -736,7 +736,7 @@ extern "C" uintptr_t ee_screenscpp_current_player() { return (uintptr_t)gWorld.G
 extern "C" uint64_t ee_screenscpp_lead_unit_id(uint64_t inPlayer) { return ee_units_uu_lead_unit_id(inPlayer); }
 extern "C" uintptr_t ee_screenscpp_world_unit(uint64_t inId) { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
-{ return (uintptr_t)gUIManager->GetMainGameForm()->mMainGroup->GetSelectedUnit(); }
+{ return (uintptr_t)reinterpret_cast<EEUnit*>(ee_screens_main_group_member(gUIManager->GetMainGameForm()->mMainGroup, EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)); }
 extern "C" bool ee_screenscpp_unit_has_complex(uintptr_t inUnit)
 { return reinterpret_cast<EEUnit*>(inUnit)->mComplexUnit != NULL; }
 extern "C" bool ee_screenscpp_unit_has_class(uintptr_t inUnit)

@@ -176,7 +176,7 @@ intptr_t GEModelManager::Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr
     case EeGeManOp::ModelSizeOf:
         return (intptr_t)((GEModel*)inObj)->SizeOf();
     case EeGeManOp::ModelVerify:
-        ((GEModel*)inObj)->Verify();
+        ee_ge_mod_verify(((GEModel*)inObj)->mRust);
         return 0;
     case EeGeManOp::ModelFreeFile:
         ee_ge_cem_free((EeGeCemModel*)inObj);

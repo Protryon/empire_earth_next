@@ -24,6 +24,7 @@
 #include "lle/GEPhysicalModel.h"
 #include "platform/PlatFont.h"
 #include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 
 static_assert(sizeof(EeGeRastFog) == 0x20 && sizeof(GEColor) == sizeof(EeGeRastColor), "fog");
 
@@ -130,6 +131,6 @@ void ee_gecpp_set_instance(void* inInstance) { GEScreen::sInstance = static_cast
 void* ee_gecpp_tnl_rasterizer() { return DX7TnLRasterizer(); }
 long ee_gecpp_rast_activate(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->Activate(); }
 unsigned long ee_gecpp_rast_screen_count(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->GetScreenCount(); }
-void ee_gecpp_rast_deactivate(void* inRasterizer) { static_cast<GERasterizer*>(inRasterizer)->Deactivate(); }
+void ee_gecpp_rast_deactivate(void* inRasterizer) { (long)ee_dx7r_deactivate(static_cast<GERasterizer*>(inRasterizer)->mDX7); }
 }
 

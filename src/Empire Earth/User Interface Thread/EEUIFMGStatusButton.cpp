@@ -182,7 +182,7 @@ extern "C" int64_t ee_screenscpp_sbt_trade_price(int64_t inResource, bool inBuy)
 extern "C" bool ee_screenscpp_sbt_has_object(uintptr_t inRec) { return static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject) != NULL; }
 extern "C" void ee_screenscpp_sbt_set_draw_icon(uintptr_t inRec, bool inDraw) { SBRB(inRec)->mDrawIcon = inDraw; }
 extern "C" void ee_screenscpp_sbt_object_pressed_icon(uintptr_t inRec)
-{ static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject)->SetPressedBitmap(static_cast<GEBitmap*>(SBRB(inRec)->mIcon), SBRB(inRec)->GetRectangle(), SBRB(inRec)->GetScreenIndex()); }
+{ ee_gamecpp_db_button_bitmap(static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject), false, static_cast<GEBitmap*>(SBRB(inRec)->mIcon), &(SBRB(inRec)->GetRectangle()), SBRB(inRec)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_sbt_object_face_icon(uintptr_t inRec)
 { ee_gamecpp_db_button_bitmap(static_cast<EEButtonObject*>(SBRB(inRec)->mButtonObject), true, static_cast<GEBitmap*>(SBRB(inRec)->mIcon), &(SBRB(inRec)->GetRectangle()), SBRB(inRec)->GetScreenIndex()); }
 extern "C" void ee_screenscpp_sbt_main_group_l1c(int64_t inValue)
@@ -192,7 +192,7 @@ extern "C" void ee_screenscpp_sbt_main_group_reset()
 extern "C" uintptr_t ee_screenscpp_sbt_object(uintptr_t inButton) { return (uintptr_t)static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject); }
 extern "C" void ee_screenscpp_sbt_object_release(uintptr_t inButton) { ee_gamecpp_db_button_release(static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)); }
 extern "C" void ee_screenscpp_sbt_object_clear(uintptr_t inButton) { SBB(inButton)->mButtonObject = NULL; }
-extern "C" void ee_screenscpp_sbt_object_acquire(uintptr_t inButton) { static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)->Acquire(); }
+extern "C" void ee_screenscpp_sbt_object_acquire(uintptr_t inButton) { ee_gamecpp_db_button_acquire(static_cast<EEButtonObject*>(SBB(inButton)->mButtonObject)); }
 extern "C" void ee_screenscpp_sbt_set_object(uintptr_t inButton, uint32_t inIndex)
 { SBB(inButton)->mButtonObject = EEButtonObject::Get(inIndex); }
 extern "C" void ee_screenscpp_sbt_set_node_object(uintptr_t inButton, int64_t inTechnology)

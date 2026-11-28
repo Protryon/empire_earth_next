@@ -203,7 +203,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_HEALED_SET: thePlayer->mHealedUnitSet = a[1] != 0 ? gUnitSetManager.GetSet((long)a[0]) : NULL;
         return 0;
     // the diplomacy and the shared sight (ee_units player_diplomacy.rs): the players as EEPlayer addresses, 0 this one
-    case EE_UNITS_PLAYER_REFRESH_TERRAIN: gWorld.GetCurrentPlayer()->RefreshTerrainVisibility();
+    case EE_UNITS_PLAYER_REFRESH_TERRAIN: ee_units_player_body(gWorld.GetCurrentPlayer(), EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, 0, 0, 0, 0.0f);
         return 0;
     // the compound operations' statements (ee_units player_split.rs): a[0] a unit or a player (0 this one)
     case EE_UNITS_PLAYER_X_SHARE_REMOVE: gWorld.RemoveShareBonus();
@@ -300,7 +300,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_X_TOWN_PATROL_OF: return (int64_t)(uintptr_t)EEPlayerTownAt(a[0])->mPatrolGroup;
     case EE_UNITS_PLAYER_X_TOWN_REFRESH_PATROL: EEPlayerTownAt(a[0])->RefreshPatrolGroup();
         return 0;
-    case EE_UNITS_PLAYER_X_POINT_UNPATROL: EEPlayerPtr<EEComplexUnit>(a[0])->SetPatrolGroup(NULL);
+    case EE_UNITS_PLAYER_X_POINT_UNPATROL: ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, EEPlayerPtr<EEComplexUnit>(a[0]), (int64_t)(uintptr_t)NULL, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_X_POINT_KILL: EEPlayerPtr<EEComplexUnit>(a[0])->Kill(true, false, false);
         return 0;
@@ -569,7 +569,7 @@ long EEPlayer::LoadUnit(unsigned long inMajorVersion, unsigned long inMinorVersi
 // Makes every town of the player recheck whether it is near water
 void EEPlayer::RestartTowns()
 {
-    for (long i = this->GetNumTowns() - 1; i >= 0; i--) {
+    for (long i = (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_TOWNS) - 1; i >= 0; i--) {
         if (this->GetTown(i) != NULL)
             this->GetTown(i)->UpdateNearWater();
     }
@@ -864,7 +864,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_IS_HUMAN: return thePlayer->IsHuman() == true;
     case EE_UNITS_PLAYER_BODY_BUTTON_RELEASE: ee_gamecpp_db_button_release(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
         return 0;
-    case EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE: reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA))->Acquire();
+    case EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
         return 0;
     case EE_UNITS_PLAYER_BODY_MAP_SIZE: return (int64_t)gWorld.mMap->mSize;
     case EE_UNITS_PLAYER_BODY_TILE_PRESENT: return gWorld.mMap->GetTile((unsigned long)inB, (unsigned long)inC) != NULL;
@@ -1221,7 +1221,6 @@ void EESelectedGroup::AddUnit(EEComplexUnit* inUnit, bool inNeedsSort)
 EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer)
 { return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
 
-void EEActiveGroup::Finish() { ee_units_group_do(this, 15, NULL); }
 
 bool EEActiveGroup::IsReserved(const GE3DPoint& inLocation)
 { return ee_units_ag_reserved(H(this), (const float(*)[3])&inLocation.mX, 0) != 0; }
@@ -1375,10 +1374,7 @@ bool EEPlayer::AdvanceImprovement(unsigned long inUnitType)
 { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_ADVANCE_IMPROVEMENT, NULL, (int32_t)inUnitType, 0, 0, 0, 0, 0.0f, NULL) != 0; }
 
 void EEPlayer::DeselectUnit(EEUnit* inUnit) { ee_units_selection(this, 7, inUnit, 0, NULL, 0, false, false); }
-void EEPlayer::EnableCamouflagePower() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_CAMOUFLAGE, 0, 1, 0, 0.0f); }
 
-unsigned long EEPlayer::GetNumTowns() const
-{ return (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_TOWNS); }
 
 EETown* EEPlayer::GetTown(unsigned long inIndex) const
 { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_lists_at(this->mLists, EE_UNITS_LISTS_TOWNS, inIndex))); }
@@ -1387,7 +1383,6 @@ void EEPlayer::ApplyImprovement(long inUnitType, long inImprovement, bool inFlag
 { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
 
 
-void EEPlayer::UnselectAllUnits() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0f); }
 
 EEPPatrolGroup* EEPlayer::GetPatrolGroup(unsigned long inID)
 { return reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_PATROL_GROUP, inID, 0, 0, 0.0f))); }
@@ -1418,8 +1413,6 @@ unsigned long EEPlayer::GetTeamIndex()
 void EEPlayer::AssignHerds() { ee_units_player_areas(EEPlayerRefs(this), 5, NULL); }
 void EEPlayer::AssignTowns() { ee_units_player_areas(EEPlayerRefs(this), 4, NULL); }
 
-void EEPlayer::SetSelectedViewedUnit(RTSUnit* inUnit)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0.0f); }
 
 void EEPlayer::ExecuteSelectionMessage(NEMessage* inMessage)
 { ee_units_player_body(this, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)inMessage, 0, 0, 0.0f); }
@@ -1441,8 +1434,6 @@ void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)
 void EEPlayer::SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap)
 { ee_units_player_diplomacy(EEPlayerRefs(this), 0, inOther, (unsigned long)inStance, inMap != NULL); }
 
-void EEPlayer::RefreshTerrainVisibility()
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, 0, 0, 0, 0.0f); }
 
 void EEPlayer::SetSharedLOS(bool inFlag, EEMap* inArg)
 { ee_units_player_diplomacy(EEPlayerRefs(this), 3, NULL, 0, inFlag); }

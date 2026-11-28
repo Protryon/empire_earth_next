@@ -81,6 +81,7 @@
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
 #include "rust/base/util.h"
+#include "rust/game/tech_tree.h"
 
 // EEContagionHelper.cpp's collector over complex units (its only instantiation was EECPPlacement.cpp's)
 template long EEGetUnitsInRectangle<EEAnyUnit, std::vector<EEComplexUnit*> >(const U2DRectangle<long>&, std::vector<EEComplexUnit*>&,
@@ -855,8 +856,8 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     // EEReplaceQueuedTechnology's
     case EE_UNITS_UB_CLASS_TECHNOLOGY: return UbObj<EEUnitClass>(inA)->mTechnology;
     case EE_UNITS_UB_TECHNOLOGY: return UUHandle(UbObj<EEPlayer>(inA)->mTechnologies->Get((long)inC));
-    case EE_UNITS_UB_TECH_NUM_CLASSES: return UbObj<EETechnology>(inA)->GetNumUnitClasses();
-    case EE_UNITS_UB_TECH_CLASS: return UbObj<EETechnology>(inA)->GetUnitClass((unsigned long)inC);
+    case EE_UNITS_UB_TECH_NUM_CLASSES: return ee_tech_node_classes_count(UbObj<EETechnology>(inA)->mData);
+    case EE_UNITS_UB_TECH_CLASS: return ee_gamecpp_tech_obj_unit_class(UbObj<EETechnology>(inA), (unsigned long)inC);
     case EE_UNITS_UB_UNITS_OF_TYPE: return ee_units_uu_player_units_of_type((long)inC, UbObj<EEPlayer>(inA)->GetPlayerID(), &sUbUnits);
     case EE_UNITS_UB_LIST_UNIT: return UUHandle(sUbUnits[(size_t)inC]);
     case EE_UNITS_UB_REPLACE_RESEARCH: ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_RESEARCH, UbObj<EEComplexUnit>(inA), (long)inC, (long)inD, 0); return 0;

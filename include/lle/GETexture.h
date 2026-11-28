@@ -44,9 +44,6 @@ public:
     // Returns the surface's allocated size, times the frame count when each frame has its own texture
     unsigned long GetAllocatedSize() { return ee_ge_tex_allocated_size(this->mRust); }
     long Lock(unsigned char*& outMemory, unsigned long& outBytesPerRow) { return ee_ge_tex_lock(this->mRust, &outMemory, &outBytesPerRow); }
-    // (Save 0x10033749 wrote a texture file (.sst): retired under D9)
-    // Shows the given animation frame: picks the frame texture, or moves the UV corner to its grid cell
-    void SetFrame(unsigned long inFrame) { ee_ge_tex_set_frame(this->mRust, inFrame); }
     void SetStageAlphaMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::AlphaMode, inMode); }
     void SetStageColorMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::ColorMode, inMode); }
     void SetStageMagFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MagFilterMode, inMode); }

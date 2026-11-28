@@ -108,16 +108,6 @@ struct MMMapUnit {
     // rectangle: ee_app minimap.rs)
     // +0x08 0x120115 (EEMiniMap's own slot)
     virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
-    // 0x11e53b / 0x11e956: a doppelganger appears at / leaves tile (inX, inY) (EEDoppelgangerManager) (provisional
-    // names)
-    // Adds a building's remembered image as a dot in its mini map cell; a wall also adds its next three segments
-    void AddDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall) { ee_gamecpp_minimap_doppelganger(this, inDoppelganger, inX, inY, inIsWall, true); }
-    // EEMiniMap.cpp's other members in address order (provisional names)
-    // Attaches a map: builds the map/pixel and map/cell transformations (rotated 45 degrees, centred) and the
-    // map size of one pixel, then redraws the mini map
-    // (the transformations: ee_gfx minimap.rs; its translation adds are written `-x + m03` / `m13 - y`, as here)
-    // 0x11eb87: the four transformations from the map's size
-    void SetMap(EEMap* inMap) { ee_gamecpp_minimap_set_map(this, inMap); }
 
     // port: the original's dots per 0x40 x 0x40 cell (UList<MMPlayerUnit>[0x1000] at +0x0015c, UList<MMMapUnit>
     // [0x1000] at +0x0815c) and the cells' sight counts (+0x1015c) are the Rust half's (ee_app minimap.rs; the dots

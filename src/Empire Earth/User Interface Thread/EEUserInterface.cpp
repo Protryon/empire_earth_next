@@ -68,6 +68,7 @@ extern bool gSightUpdatesEnabled;           // 0x4c76ec (set before the tested s
 #include "rust/sim/ai.h"
 #include "rust/sim/units.h"
 #include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 
 static const float kGameViewLeft = 0.0f, kGameViewRight = 1600.0f;  // the game view below the top bar (.rdata
 static const float kGameViewTop = 35.0f, kGameViewBottom = 1085.0f; // 0x44ba2c..0x44ba38: separate words)
@@ -119,7 +120,7 @@ extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 { return EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\") + UString("Scenarios\\"), 0); }
 extern "C" void ee_screenscpp_ug_stop_one_shots() { gSoundManager->StopAllOneShotSounds(); }
 extern "C" bool ee_screenscpp_ug_graphics_paused() { return gGraphics->mIsPaused; }
-extern "C" bool ee_screenscpp_ug_can_buy_civ() { return gWorld.mGameOptions.CanBuyCivilization(); }
+extern "C" bool ee_screenscpp_ug_can_buy_civ() { return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions); }
 extern "C" bool ee_screenscpp_ug_custom_civs() { return gWorld.mGameOptions.mAllowCustomCivs; }
 
 // The action queues' host (actions_ffi.rs picks): an action's reference, release, run, undo and undoable flag
@@ -240,7 +241,7 @@ extern "C" void ee_screenscpp_game_window_client_origin() { gGameWindow->GetClie
 extern "C" uint32_t ee_screenscpp_rasterizer_screen_count() { return (uint32_t)gRasterizer->GetScreenCount(); }
 extern "C" void ee_screenscpp_rasterizer_release_screen(uint32_t inIndex)
 { gRasterizer->GetScreen(inIndex)->Release(gGameWindow); }
-extern "C" int32_t ee_screenscpp_rasterizer_deactivate() { return (int32_t)gRasterizer->Deactivate(); }
+extern "C" int32_t ee_screenscpp_rasterizer_deactivate() { return (int32_t)(long)ee_dx7r_deactivate(gRasterizer->mDX7); }
 extern "C" void ee_screenscpp_verify_rasterizer_deactivated(int32_t inResult) { ESVERIFY_AT(inResult == keseOK, 252); }
 extern "C" void ee_screenscpp_rasterizer_select(int32_t inIndex) { gRasterizer = GERasterizer::GetRasterizer(inIndex); }
 extern "C" void ee_screenscpp_gfx_post_set_rasterizer(int32_t inScreen)

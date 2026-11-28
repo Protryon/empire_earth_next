@@ -131,7 +131,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetLauncherClass: CX->SetLauncherClass((EEUnitClass*)a[0]);
         break;
-    case O::CxSetOwner: CX->SetOwner((EEComplexUnit*)a[0]);
+    case O::CxSetOwner: ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, CX, (EEComplexUnit*)a[0], 0, 0, 0.0f, 0.0f, 0.0f);
         break;
     case O::CxSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), a[1] != 0, (int32_t)((long)a[2]));
         break;

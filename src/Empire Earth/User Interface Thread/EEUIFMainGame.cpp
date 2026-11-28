@@ -134,6 +134,7 @@ static_assert(offsetof(EEUIFMGFormCall, mText) == sizeof(EeScreensFormCallObject
 #include "rust/sim/app.h"
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 
 // (main_form.rs' sounds and strings and mouse_modes.rs' farms and keys equal the headers': hud_cpp_consts_tests.rs)
 
@@ -375,7 +376,7 @@ extern "C" void ee_screenscpp_mf_ghost_of_calamity(uintptr_t inRec)
 extern "C" void ee_screenscpp_mf_gate_set_technology(uintptr_t inRec, int32_t inTechnology)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mTechnology = (long)inTechnology; }
 extern "C" void ee_screenscpp_mf_gate_wall_type_from_node(uintptr_t inRec)
-{ static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mWallType = static_cast<EETechTreeNode*>(R(inRec)->mNode)->GetUnitClass(0); }
+{ static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EETechTreeNode*>(R(inRec)->mNode), 0); }
 extern "C" void ee_screenscpp_mf_gate_class_from_node(uintptr_t inRec)
 { static_cast<EEUIFMainGame*>(R(inRec)->mForm)->mBuildGate.mUnitClass = (gUnitClassTable[static_cast<EETechTreeNode*>(R(inRec)->mNode)->mData->mUnitClass]); }
 extern "C" void ee_screenscpp_mf_gate_initialize(uintptr_t inRec)
@@ -491,7 +492,7 @@ extern "C" void ee_screenscpp_mf_hide_messages(uintptr_t inRec) { MF(inRec)->Rus
 extern "C" void ee_screenscpp_mf_create_error_lock(uintptr_t inRec)
 { ESVERIFY_AT(TSScheduler::CreateCriticalSection(reinterpret_cast<TSCriticalSection*&>(MF(inRec)->mErrorCriticalSection)) == keseOK, 633); }
 extern "C" void ee_screenscpp_mf_create_group(uintptr_t inRec, int64_t inIndex)
-{ MF(inRec)->CreateGroup((unsigned long)inIndex); }
+{ ee_screens_mfb_create_group((uintptr_t)MF(inRec), (uint32_t)((unsigned long)inIndex)); }
 extern "C" void ee_screenscpp_mf_new_unit_hack(uintptr_t inRec)
 { MF(inRec)->mUnitHack = new EEUIFMGUnitHack(MF(inRec)); }
 extern "C" void ee_screenscpp_mf_wall_terminate(uintptr_t inRec)

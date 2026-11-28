@@ -140,8 +140,6 @@ class EEActiveGroup : public EEGroup {
 public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }   // the inline members' handles
     static EEActiveGroup* New(EEPlayer* inPlayer);
-    // the selected group's units for one slot; inSort 0: SortUnits first, 1: sorted slowest first afterwards
-    void Finish();   // the goal dropped, into the player's finished groups
     bool IsReserved(const GE3DPoint& inLocation);  // 0x1efaf0: a mU3C location at (or near) inLocation
     // 0x1ef86c (EEMessage 0xbc48f: a calamity's casters for inTarget; the others attack it)
     void SplitCalamityCasters(EECalamityClass* inCalamity, EETechTreeNode* inNode, EEUnit* inTarget);
@@ -197,8 +195,6 @@ public:
     // obsolete (the obsolete event, unloading its unit media unless kept) or the flag cleared
     void SetObsolete(bool inValue, bool inKeepMedia) { this->Walk(EeTechNodeOp::SetObsolete, inValue ? 1 : 0, inKeepMedia); }
     void SetButton(unsigned long inButton);   // swapped into its unit classes
-    long GetUnitClass(unsigned long inIndex);   // the default past the end
-    unsigned long GetNumUnitClasses() { return ee_tech_node_classes_count(this->mData); }
     int32_t Walk(EeTechNodeOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);   // ee_tech_walk_node
 };
 typedef EETechTreeNode EETechnology;
@@ -409,17 +405,12 @@ public:
     void AddWonder(EEComplexUnit* inUnit, bool inIsLoading) { EEPlayerUnits(this, 7, inUnit, inIsLoading); }
     void RemoveWonder(EEComplexUnit* inUnit) { EEPlayerUnits(this, 8, inUnit); }
     void DeselectUnit(EEUnit* inUnit);                      // 0x168eb9 (the hurricane's Stop, its unit)
-    void EnableCamouflagePower();           // 0x16c548 (the civilization manager's civ power)
-    // 0x164e22: the last town of the vector at +0x7cc whose area holds inUnit's tile, or 0 (the prophet analyzers'
-    // 0xaa8b; provisional name)
-    unsigned long GetNumTowns() const;   // inline COMDAT 0x4098f0 (mTowns.size(); provisional name)
     EETown* GetTown(unsigned long inIndex) const;   // mTowns[inIndex]
     void LoadUnitClassButtons(long inUnitClass);            // 0x167c5a (the hurricane's Virtual28)
     void UnloadUnitClassButtons(long inUnitClass);          // 0x16b5f9 (the hurricane's Virtual34)
     void ApplyImprovement(long inUnitType, long inImprovement, bool inFlag);  // 0x16b65a (ret 0xc; arg 3 read as a byte)
     // selection by the EEM* messages (EEMessage.cpp Executes; provisional names)
     void IncrementEpic() { this->mTechnologies->Walk(EeTechTreeOp::AdvanceEpoch); }
-    void UnselectAllUnits();
     EEPPatrolGroup* GetPatrolGroup(unsigned long inID);   // 0x16519e (mPatrolGroups's group with that id; EEUGPatrol::RepairPointers)
     long CountQueuedImprovements(unsigned long inUnitType, long inArg) const;  // 0x164f4a (EEMRemoveImprovement; const: the const vector reads and the dead const-operator[] lea; provisional name)
     void RemoveQueuedImprovement(long inUnitType, long inImprovement, bool inFlag);  // 0x16870e (EEMRemoveImprovement)
@@ -449,7 +440,6 @@ public:
         this->mTributes[inDirection * 5 + inResource - 2] += inAmount;
         this->mSavedGroups.Reset((inDirection != 0) + 0x11, inAmount);
     }
-    void SetSelectedViewedUnit(RTSUnit* inUnit);  // 0x16adee (with mViewedUnit, after a selection message; provisional name)
     // 0x11c10d (out of line; EEMap.cpp's range): the same player, or neither is at war with the other (EEPPlayerEvent;
     // provisional name)
     bool IsAlliedWith(EEPlayer* inPlayer);
@@ -469,7 +459,6 @@ public:
     void AddOwnSight(EETile* inTile, long inX, long inY);  // 0x16820e (counts this player in at the tile)
     void AddOwnSightAt(const EETileLocation& inLocation);
     void SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap);  // 0x16ab41 (the diplomatic stance towards inOther; EEWorld::SetDiplomaticStance; provisional name)
-    void RefreshTerrainVisibility();        // 0x16aec0 (EEWorld::RestartUnits on player 0; provisional name)
     void SetCivilizationPoints(long inEpoch) { this->mCivilization.SetPointsAndMax(inEpoch); }  // 0x16ab2f (mCivilization.SetEpoch)
     void SetEpoch(long inEpoch) { this->mTechnologies->SetEpoch(inEpoch); }            // 0x16addc (the tech tree's SetEpoch)
     void SetSharedLOS(bool inFlag, EEMap* inArg); // 0x16ae5f (ret 8; sets mSharedLOS around the units' slots +0x24/+0x0c)

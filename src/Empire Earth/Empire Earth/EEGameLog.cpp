@@ -64,6 +64,7 @@
 #include "rust/game/rts.h"
 #include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"
+#include "rust/base/ustring.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -127,7 +128,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EpNarrowCopy: *B_N = *(const UString*)a[0];
         break;
-    case O::EpNarrowUpper: B_N->ToUpper();
+    case O::EpNarrowUpper: ee_ustring_change_case(&B_N->mState, true);
         break;
     case O::EpStartupVolume: *B_N = UWideString(gStartupVolume);
         break;

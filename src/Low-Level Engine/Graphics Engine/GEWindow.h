@@ -20,8 +20,6 @@ public:
     // the screen position of the client area
     const GE2DPoint& GetClientOrigin() { return *reinterpret_cast<const GE2DPoint*>(ee_ge_win_origin(this->mRust)); }
     PlatWindow* GetOSRepresentation() const { return static_cast<PlatWindow*>(ee_ge_win_os(this->mRust)); }
-    // the client area (the platform sizes it)
-    void Resize(unsigned long inWidth, unsigned long inHeight) { ee_ge_win_resize(this->mRust, inWidth, inHeight); }
 
     URust<EeGeWin> mRust;                         // the window (ee_ge smallobj.rs)
 };

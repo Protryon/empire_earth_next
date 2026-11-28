@@ -50,6 +50,7 @@ bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x21
 #include "rust/sim/units.h"
 #include "rust/game/screens.h"
 #include "rust/render/ge.h"
+#include "rust/game/tech_tree.h"
 
 
 
@@ -176,7 +177,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         EESEOutSlot(p) = gTextureManager->LoadTexture("textures\\scenunit",
                                                GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, false});
         return 0;
-    case EE_SCREENS_SEUNX_TEX_FRAME: static_cast<GETexture*>(p[1])->SetFrame(0); return 0;
+    case EE_SCREENS_SEUNX_TEX_FRAME: ee_ge_tex_set_frame(static_cast<GETexture*>(p[1])->mRust, 0); return 0;
     case EE_SCREENS_SEUNX_TEX_ALPHA: static_cast<GETexture*>(p[1])->SetStageAlphaMode(kStageOpTexture, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_COLOR: static_cast<GETexture*>(p[1])->SetStageColorMode(kStageOpTexture, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_MIN: static_cast<GETexture*>(p[1])->SetStageMinFilterMode(0, -1); return 0;
@@ -256,7 +257,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_CLASS_IS_GATE: return static_cast<EEUnitClass*>(p[1])->mCategory == kUnitCategoryGate;
     case EE_SCREENS_SEUNX_NODE_KIND: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mKind;
     case EE_SCREENS_SEUNX_NODE_ID: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mID;
-    case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)static_cast<EETechTreeNode*>(p[1])->GetUnitClass(0);
+    case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)ee_gamecpp_tech_obj_unit_class(static_cast<EETechTreeNode*>(p[1]), 0);
     case EE_SCREENS_SEUNX_WALL_SET_TECH: SeunTab(p[1])->mBuildWall.mTechnology = i[0]; return 0;
     case EE_SCREENS_SEUNX_WALL_INITIALIZE: ee_screens_wall_initialize(&SeunTab(p[1])->mBuildWall, (int32_t)i[0]); return 0;
     case EE_SCREENS_SEUNX_GATE_SET_TECH: SeunTab(p[1])->mBuildGate.mTechnology = i[0]; return 0;
@@ -280,7 +281,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
     case EE_SCREENS_SEUNX_GATE_TECH_OF_UNIT: SeunTab(p[1])->mBuildGate.mTechnology = static_cast<EEUnit*>(p[2])->mUnitClass->mTechnology; return 0;
-    case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = static_cast<EEUnit*>(p[2])->GetTechTreeNode()->GetUnitClass(0); return 0;
+    case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EEUnit*>(p[2])->GetTechTreeNode(), 0); return 0;
     case EE_SCREENS_SEUNX_GATE_CLASS_OF_UNIT: SeunTab(p[1])->mBuildGate.mUnitClass = static_cast<EEUnit*>(p[2])->mUnitClass; return 0;
     case EE_SCREENS_SEUNX_UNIT_KILL: static_cast<EEUnit*>(p[1])->Kill(0, 0, 0); return 0;
     case EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT:

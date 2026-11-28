@@ -72,6 +72,8 @@
 #include "platform/PlatSim.h"
 #include "rust/game/physics.h"
 #include "rust/sim/units.h"
+#include "rust/game/screens.h"
+#include "rust/sim/scenario.h"
 
 // (the per-CT checksum line's fields and the state dump: sim_driver dump.rs, over the Dm cases below; the C
 // library's environment, descriptors and streams, the quit and --rng-trace: sim_driver stdio.rs; the world lock, the
@@ -203,7 +205,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::RegenerationInterval: return EEGetRules().mCombat.mRegenerationInterval;
     case O::DialogShowing:
         return gScenarioSimDialogs && gWorld.mScenarioManager != NULL && gWorld.mScenarioManager->mIsShowingDialog;
-    case O::ShowDialogMessage: gWorld.mScenarioManager->ShowDialogMessage();
+    case O::ShowDialogMessage: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_SHOW_DIALOG);
         break;
     // the map's sight
     case O::MapAddSight: gWorld.mMap->AddSight(PL, f[0], f[1], f[2], a[0] != 0);
@@ -285,7 +287,7 @@ extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int6
     typedef EeSimDriverSim O;
     static std::string sText;
     switch (inOp) {
-    case O::ShellKindName: return (sText = ((EEUIShell*)p)->KindName()).c_str();
+    case O::ShellKindName: return (sText = ee_screens_shell_name(((EEUIShell*)p)->mState)).c_str();
     case O::FormTypeName: return (sText = typeid(*UF).name()).c_str();
     case O::ListData: return (sText = (const char*)((UILBString*)p)->GetData((unsigned long)a)).c_str();
     default: break;

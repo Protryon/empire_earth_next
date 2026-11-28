@@ -151,7 +151,7 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuRasterizerCount: return GERasterizer::GetRasterizerCount();
     case O::DuRasterizerAt: return P64(GERasterizer::GetRasterizer((unsigned long)a[0]));
     case O::DuActivate: return RZ->Activate();
-    case O::DuDeactivate: RZ->Deactivate();
+    case O::DuDeactivate: (long)ee_dx7r_deactivate(RZ->mDX7);
         break;
     case O::DuPushRasterizer: gDisplayRasterizers.push_back(EEDisplayRasterizer{UWideString(RZ->GetName()), {}, (unsigned long)a[0]});
         break;

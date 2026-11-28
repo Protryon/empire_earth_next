@@ -104,6 +104,7 @@ void EEMap::GetGroundPoint(const GE3DPoint& inPoint, GE3DPoint& outPoint)
 #include "rust/sim/app.h"
 #include "rust/sim/units.h"
 #include "rust/sim/netmsg.h"
+#include "rust/game/screens.h"
 long EELoadSavedGameFile(const UString& inFileName, bool inFlag1, bool inFlag2, UString inDirectory, bool inArg);
 
 extern long& gAutoSaveCount;                 // 0x5308b8 (the auto-save count LoadOrSave passes on; provisional name)
@@ -322,7 +323,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PlSelectedCopyActive: PL->mSelectedGroup->CopySelection(PL->mActiveGroup);
         break;
-    case O::PlSetSelectedViewedUnit: PL->SetSelectedViewedUnit(PL->mViewedUnit);
+    case O::PlSetSelectedViewedUnit: ee_units_player_body(PL, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, (uint64_t)(int64_t)(uintptr_t)(void*)PL->mViewedUnit, 0, 0, 0.0f);
         break;
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
         break;
@@ -330,7 +331,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::CheatApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)((unsigned long)a[1]), (long)a[2]);
         break;
-    case O::WCanBuyCivilization: return ((EEWorld*)p)->mGameOptions.CanBuyCivilization();
+    case O::WCanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&((EEWorld*)p)->mGameOptions);
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
         break;
     case O::WSetDiplomaticStanceCall: ((EEWorld*)p)->SetDiplomaticStance((unsigned long)a[0], (long)a[1], (long)a[2]);
@@ -360,7 +361,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::CxToggleJit: ee_units_cu_body(EE_UNITS_CU_DO_TOGGLE_JIT, CX, 0, 0, 0);
         break;
-    case O::CxUpdateJit: CX->UpdateJITManufacturing();
+    case O::CxUpdateJit: ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_JIT, CX, 0, 0, 0);
         break;
     case O::CxRemoveResearch: ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_RESEARCH, CX, (long)a[0], 0, 0);
         break;
@@ -490,7 +491,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MainFormGroup0: return P64(MAIN_FORM->mMainGroup);
     case O::MainGroupReset: ((EEUIFMGMainGroup*)p)->Reset();
         break;
-    case O::GameUiShowCommands: gEEGameUI.mShowCommands((EEUIFMGMainGroup*)p, ((EEUIFMGMainGroup*)p)->GetSelectedUnit());
+    case O::GameUiShowCommands: gEEGameUI.mShowCommands((EEUIFMGMainGroup*)p, reinterpret_cast<EEUnit*>(ee_screens_main_group_member(((EEUIFMGMainGroup*)p), EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)));
         break;
     case O::MouseSetPointer: gMouse->mPointer = (long)a[0];
         break;

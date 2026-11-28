@@ -58,10 +58,6 @@ public:
     unsigned long GetArea() const { return this->mArea; }
     // Replaces the object's unit list
     void SetUnits(const std::vector<unsigned long>& inUnits) { this->mUnits = inUnits; }
-    // Sets the parent object; a parent chain that loops back to this object resets the parent to 0 (ee_scenario
-    // lists.rs set_parent)
-    // 0x1c96b7 (0 when it would close a cycle; provisional name)
-    void SetParent(long inParent) { ee_scenario_en_object_set_parent(this, inParent); }
     // Renames the object and renames its object conditions to "<name> Exists" (ee_scenario lists.rs)
     // 0x1c9628 (also renames the conditions that use the object)
     void SetName(const UWideString& inName) { ee_scenario_en_object_set_name(this, &inName); }

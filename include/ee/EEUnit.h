@@ -333,7 +333,6 @@ public:
     virtual bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
     virtual void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
 
-    void UpdateJITManufacturing();
     // 0x1fe7a8 (EESEARotateUnits passes its copy of +0x130 with a new yaw, then 1) (provisional name)
     void SetTransformation(const GETransformation& inTransformation, bool inUpdateTiles);   // the unit moved, then its model's transformation (u12a_small.rs)
     // inline (EECCDropObject.cpp emits the COMDAT 0xb01d2: its first user calls it out of line) (provisional name)
@@ -343,8 +342,6 @@ public:
             this->mProjectileStart = inPosition;
     }
     void SetLauncherClass(EEUnitClass* inClass) { if (this->mLauncherClass != inClass) this->mLauncherClass = inClass; }
-    // inline (COMDAT 0xb01ad, first emitted by EECCDropObject.cpp; keeps a reference) (provisional name)
-    void SetOwner(EEComplexUnit* inOwner);   // u12a_small.rs
     void SetHeight(float inHeight) { if (this->mHeight != inHeight) this->mHeight = inHeight; }  // inline (provisional name)
     void SetIsDeletable(bool inValue) { if (this->mIsDeletable != inValue) this->mIsDeletable = inValue; }  // inline (contagion functors) (provisional name)
     // inline (the fire functor damages a unit only when it is its own outermost carrier) (provisional name)
@@ -491,7 +488,6 @@ public:
     float DistanceSquared3D(const GE3DPoint& inPoint);  
     // 0x1fdf31: the goal = the first queued one (returned: DropFinishedGoals) (provisional name)
     EEUnitGoal* RefreshGoals();
-    void SetPatrolGroup(EEPPatrolGroup* inGroup);
     // defined in EEPlayer.cpp's range after their first user EEPlayer::DisableCamouflagePower (out of line everywhere: recursive)
     void SetCloakableChain(bool inValue);   // 0x16c6a1: mIsCloakable along the mAIKind chain; false also clears mIsCloaked (ee_units player_rest.rs)
     void SetCloakedChain(bool inValue);     // 0x16c6db: mIsCloaked along the mAIKind chain

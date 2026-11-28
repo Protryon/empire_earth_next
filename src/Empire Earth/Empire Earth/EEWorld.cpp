@@ -185,7 +185,7 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
 {
     delete gMiniMap;
     gMiniMap = new EEMiniMap((static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
-    gMiniMap->SetMap(this->mMap);
+    ee_gamecpp_minimap_set_map(gMiniMap, this->mMap);
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
 }
 
@@ -522,7 +522,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::UnSightOffHere: UN->SightOffHere();
         break;
-    case O::UnLink: ((RTSUnit*)p)->Link((RTSUnit*)a[0]);
+    case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
         break;
     case O::UnUnlink: ee_rts_unit_unlink(((RTSUnit*)p));
         break;

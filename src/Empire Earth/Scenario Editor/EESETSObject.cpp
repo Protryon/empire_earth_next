@@ -134,7 +134,7 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEOBX_FLAG: return *SeobFlag(o, i[0]);
     case EE_SCREENS_SEOBX_FIELD: return (int32_t)*SeobField(o, i[0]);
     case EE_SCREENS_SEOBX_SET_FLAG: *SeobFlag(o, i[0]) = i[1] != 0; return 0;
-    case EE_SCREENS_SEOBX_SET_PARENT: o->SetParent((long)i[1]); return 0;
+    case EE_SCREENS_SEOBX_SET_PARENT: ee_scenario_en_object_set_parent(o, (long)i[1]); return 0;
     case EE_SCREENS_SEOBX_SET_FIELD:   // (a none selection is all ones, as the original's unsigned long)
         *SeobField(o, i[0]) = (unsigned long)(long)i[1];
         return 0;

@@ -177,7 +177,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwChainHead: return P64(reinterpret_cast<RTSUnit*>(&gWorld.mUnits));
     case O::PwTileNodeNext: return P64(RTS->mTileNode->mNext);
     case O::PwNodePrev: return P64(((RTSUnitLink*)p)->mPrev);
-    case O::PwLink: RTS->Link((RTSUnit*)a[0]);
+    case O::PwLink: ee_rts_unit_link(RTS, (RTSUnit*)a[0]);
         break;
     case O::PwComplexOfSavedId: return P64((EEComplexUnit*)EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0]));
     case O::PwHandleId: return EEUnitHandleID(CX);
@@ -561,7 +561,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsStSetMap: ST->SetMap((EEMap*)a[0]);
         break;
-    case O::PsStSetEnvironmentManager: ST->SetEnvironmentManager((EEEnvironmentManager*)a[0]);
+    case O::PsStSetEnvironmentManager: ee_gamecpp_state_set_environment(ST, (EEEnvironmentManager*)a[0]);
         break;
     case O::PsRestorableOfEffects: return P64(static_cast<FSRestorable*>((EEEffectManager*)p));
     case O::PsRestorableOfCalamities: return P64(static_cast<FSRestorable*>((EEPCalamityHelper*)p));
