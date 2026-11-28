@@ -2686,6 +2686,21 @@ struct EeCombatLineHost {
   int32_t (*tile_top_above)(void *ctx, int32_t x, int32_t y, float height, int32_t bare);
 };
 
+/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
+/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
+/// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
+/// world hosts' `ctx` is this record (cg_view.rs answers its statements).
+struct EeUnitsQueryFields {
+  class EEComplexUnit *mUnit;
+  class EEUnitGoal *mGoal;
+  class EEUnitClass *mClass;
+  class EEUnitGoal *mAttackedGoal;
+  class EEUnitGoal *mHelpGoal;
+  class EEGraphicEffect *mEffect;
+  long mTile[2];
+  EeGe3DPoint mPoint;
+};
+
 extern "C" {
 
 /// TEST ONLY: one call of the folder `which` (`size` bytes at `data`).
