@@ -279,7 +279,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcChatLog: gUserInterface->AddChatLogEntry(UWideString((const char*)a[0]), 0);
         break;
     case O::DcClosestTile: return gWorld.mMap != NULL && gWorld.mMap->GetClosestTile((GE3DPoint*)a[0], (long*)a[1], (long*)a[2]) != NULL;
-    case O::DcWorldUnit: return P64(static_cast<EeUnitsRtsUnitFields*>(gWorld.GetUnit((unsigned long)a[0])));
     case O::DcStats: return P64(static_cast<EeUnitsUnitClassUpgradeFields*>(B_UN->mStats));
     case O::DcIsViewed: return B_PL->mViewedUnit == (EEUnit*)a[0];
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);

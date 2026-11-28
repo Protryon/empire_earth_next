@@ -709,7 +709,7 @@ fn group_fields(g: u64) -> EeUnitsActiveGroupFields {
 /// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
 fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
     // SAFETY: a live EEComplexUnit's record base; the borrow ends inside `f`
-    f(unsafe { &mut *((u as usize + layout().complex_unit_fields as usize) as *mut EeUnitsComplexUnitFields) })
+    f(unsafe { &mut *((u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) })
 }
 
 /// `kGoalGather`

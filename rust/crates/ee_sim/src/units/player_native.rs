@@ -86,7 +86,7 @@ fn fields(p: u64) -> *mut EeUnitsPlayerFields {
 
 /// Complex unit `u`'s record (`u` an `RTSUnit*` address: the complex unit's own).
 fn complex(u: u64) -> *mut crate::world::unit_fields::EeUnitsComplexUnitFields {
-    (u as usize + layout().complex_unit_fields as usize) as *mut _
+    (u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut _
 }
 
 /// Town `t`'s record (an `EETown*`).
@@ -493,7 +493,7 @@ pub unsafe fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
-                (*((a0 as usize + layout().unit_fields as usize)
+                (*((a0 as usize + crate::world::heads::UNIT_FIELDS)
                     as *mut crate::world::unit_fields::EeUnitsUnitFields))
                     .mResourceAmount = 0;
                 return Some(0);

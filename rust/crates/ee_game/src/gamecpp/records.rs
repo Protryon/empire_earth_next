@@ -4,6 +4,7 @@
 //! `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` (were EEGameOps.cpp's `UnRts`,
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each).
 
+use ee_sim::world::heads;
 use ee_sim::world::layout::{layout, EeWorldLayout};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
@@ -21,7 +22,7 @@ fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
 /// # Safety
 /// `u` is a live unit (an `RTSUnit*`, `EEUnit*` or `EEComplexUnit*`: the same address).
 pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
-    at(u, |l| l.rts_unit_fields)
+    (u + heads::RTS_UNIT_FIELDS) as *mut _
 }
 
 /// An `EEUnit`'s record.
@@ -29,7 +30,7 @@ pub unsafe fn un_rts(u: P) -> *mut EeUnitsRtsUnitFields {
 /// # Safety
 /// `u` is a live `EEUnit` (or `EEComplexUnit`).
 pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
-    at(u, |l| l.unit_fields)
+    (u + heads::UNIT_FIELDS) as *mut _
 }
 
 /// An `EEComplexUnit`'s record.
@@ -37,7 +38,7 @@ pub unsafe fn un_fields(u: P) -> *mut EeUnitsUnitFields {
 /// # Safety
 /// `cx` is a live `EEComplexUnit`.
 pub unsafe fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
-    at(cx, |l| l.complex_unit_fields)
+    (cx + heads::COMPLEX_UNIT_FIELDS) as *mut _
 }
 
 /// An `EEUnitClass`'s record.
@@ -80,9 +81,6 @@ mod tests {
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
         let _l = with_test_layout(EeWorldLayout {
-            rts_unit_fields: 8,
-            unit_fields: 0x40,
-            complex_unit_fields: 0x100,
             unit_class_fields: 0x18,
             rts_player_fields: 0x20,
             player_saved: 0x200,
@@ -92,9 +90,10 @@ mod tests {
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
-            assert_eq!(un_rts(o) as P, 0x1008);
-            assert_eq!(un_fields(o) as P, 0x1040);
-            assert_eq!(cx_fields(o) as P, 0x1100);
+            // a unit's records are at its heads' offsets (ee_sim world heads.rs)
+            assert_eq!(un_rts(o) as P, 0x1000 + heads::RTS_UNIT_FIELDS);
+            assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
+            assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
             assert_eq!(uc_fields(o) as P, 0x1018);
             assert_eq!(pl_rts(o) as P, 0x1020);
             assert_eq!(pl_saved(o) as P, 0x1200);

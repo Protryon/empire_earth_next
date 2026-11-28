@@ -2514,7 +2514,6 @@ pub enum EeGameCpp {
     DcNumPlayers,
     DcChatLog,
     DcClosestTile,
-    DcWorldUnit,
     DcParse,
     DcApply,
     DcSwapCheatsEnabled,

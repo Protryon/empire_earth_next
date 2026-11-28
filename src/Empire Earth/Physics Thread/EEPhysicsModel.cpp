@@ -358,11 +358,6 @@ extern "C" float ee_units_pm_host_launch_speed(uint64_t inObject, uint8_t inLaun
     return PMUnit(inObject)->mPlayer->mUnitClassUpgrades[(inLauncher ? PMUnit(inObject)->mLauncherClass : PMUnit(inObject)->mUnitClass)->mUnitType]->mLaunchSpeed;
 }
 
-extern "C" const float* ee_units_pm_host_projectile_start(uint64_t inObject)
-{
-    return &PMUnit(inObject)->mProjectileStart.mX;
-}
-
 extern "C" void ee_units_pm_host_set_velocity(uint64_t inObject, float inVelocity)
 {
     PMUnit(inObject)->SetVelocity(inVelocity);

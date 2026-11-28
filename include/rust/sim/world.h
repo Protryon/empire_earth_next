@@ -25,12 +25,6 @@ constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 struct EeWorldLayout {
   /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
   uint64_t size;
-  /// `EeUnitsRtsUnitFields` in `RTSUnit`
-  uint64_t rts_unit_fields;
-  /// `EeUnitsUnitFields` in `EEUnit`
-  uint64_t unit_fields;
-  /// `EeUnitsComplexUnitFields` in `EEComplexUnit`
-  uint64_t complex_unit_fields;
   /// `EeUnitsUnitClassFields` in `EEUnitClass`
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
@@ -152,11 +146,9 @@ struct EeWorldLayout {
   uint64_t physics_random;
   uint64_t effect_detail;
   uint64_t graphic_effect_fields;
-  /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mPatrolGroup` (an
-  /// `EEPPatrolGroup*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,
+  /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,
   /// `mBehavior` (an `EEUnitBehavior*`), `mLastResource` (units: `RTSUnit*` addresses)
   uint64_t complex_launcher_class;
-  uint64_t complex_patrol_group;
   uint64_t complex_home_base;
   uint64_t complex_gathered_resource;
   uint64_t complex_last_attacker;
@@ -178,18 +170,14 @@ struct EeWorldLayout {
   uint64_t complex_contacts_count;
   uint64_t contact_node_data;
   uint64_t contact_node_next;
-  /// `mCollisionTile` (two `long`s), `mInitialContactLocation` (three floats)
+  /// `mCollisionTile` (two `long`s)
   uint64_t complex_collision_tile;
-  uint64_t complex_contact_location;
   /// `mPhysicalModel`'s scale (a float) and frame (an `unsigned long`)
   uint64_t complex_scale;
   uint64_t complex_frame;
   /// the effect handles `mConversionEffect`, `mHealEffect` (`uint32_t` values)
   uint64_t complex_conversion_effect;
   uint64_t complex_heal_effect;
-  /// `mAngularVelocity`, `mOrientation` (`GEOrientation`s: yaw, pitch, roll)
-  uint64_t complex_angular_velocity;
-  uint64_t complex_orientation;
   /// `EEProductionEntry::mFlag` (a `long`)
   uint64_t build_entry_flag;
   /// `EEHerd::mID` (an `unsigned short`)

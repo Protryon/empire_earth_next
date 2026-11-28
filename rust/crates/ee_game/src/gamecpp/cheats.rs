@@ -13,7 +13,7 @@ use ee_base::math::types::Ge3DPoint;
 use ee_sim::app::cheats::{CheatAction, CheatHost, EeAppCheats};
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
-use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
@@ -239,10 +239,10 @@ impl CheatHost for Host {
     }
     fn find(&mut self, id: c_ulong) {
         // the camera to the unit's tile
-        let u = hp(O::DcWorldUnit, 0, &[id as i64]);
+        let u = crate::rts::world::g_world_unit(id);
         if u != 0 {
-            // SAFETY: the unit's RTS record
-            let r = unsafe { &*(u as *const EeUnitsRtsUnitFields) };
+            // SAFETY: the live unit's RTS record (at its head's offset)
+            let r = unsafe { &*super::records::un_rts(u) };
             camera_to(r.mTileX as f32, r.mTileY as f32);
         }
     }

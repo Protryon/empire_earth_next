@@ -17,6 +17,8 @@
 
 use std::os::raw::{c_long, c_ulong};
 
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
+
 use crate::units::obj_fields::EeCxxPlayer;
 
 /// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
@@ -94,8 +96,8 @@ pub struct EeUnitsUnitFields {
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
-/// 12) its collision tile and effect handles; its patrol group (the units module's type), points, orientations (C++ classes the generated header
-/// cannot name by value), containers and parts stay C++ members.
+/// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
+/// its containers and parts stay C++ members.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsComplexUnitFields {
@@ -267,6 +269,23 @@ pub struct EeUnitsComplexUnitFields {
     pub mHealEffect: EeUnitsEffectHandle,
     /// the fire functor's effect on the unit (saved; 0: none)
     pub mFireEffect: EeUnitsEffectHandle,
+    // ---- units round 17: the math members, declared in the records header with their C++ classes
+    /// +0x0dc (Set2DPosition; the teleport floors it; saved; -10000: none)
+    pub mU0DC: U2DPointFloat,
+    /// +0x10c provisional name (SetPosition; saved)
+    pub mProjectileStart: Ge3DPoint,
+    /// +0x118 (three fldz; not saved)
+    pub mInitialContactLocation: Ge3DPoint,
+    /// +0x124 (saved)
+    pub mLastMapPosition: Ge3DPoint,
+    /// +0x17c (saved)
+    pub mAngularVelocity: GeOrientation,
+    /// +0x188 (saved)
+    pub mOrientation: GeOrientation,
+    /// +0x1ac (1, 1, 1; saved)
+    pub mColor: GeColor,
+    /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
+    pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -443,13 +462,13 @@ mod tests {
     fn the_pointer_members_default_to_null_and_their_layout_offsets_come_from_the_records() {
         let (u, c) = (EeUnitsUnitFields::default(), EeUnitsComplexUnitFields::default());
         assert!(u.mUnitClass.is_null() && u.mStats.is_null() && c.mOwner.is_null() && c.mSound.is_null());
-        let mut l =
-            crate::world::layout::EeWorldLayout { unit_fields: 0x40, complex_unit_fields: 0x100, ..Default::default() };
+        let mut l = crate::world::layout::EeWorldLayout::default();
         crate::world::layout::derive_record_members(&mut l);
-        assert_eq!(l.unit_stats, 0x40 + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
-        assert_eq!(l.unit_class, 0x40 + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
-        assert_eq!(l.complex_owner, 0x100 + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);
-        assert_eq!(l.complex_herd, 0x100 + std::mem::offset_of!(EeUnitsComplexUnitFields, mHerd) as u64);
+        let (u, c) = (crate::world::heads::UNIT_FIELDS as u64, crate::world::heads::COMPLEX_UNIT_FIELDS as u64);
+        assert_eq!(l.unit_stats, u + std::mem::offset_of!(EeUnitsUnitFields, mStats) as u64);
+        assert_eq!(l.unit_class, u + std::mem::offset_of!(EeUnitsUnitFields, mUnitClass) as u64);
+        assert_eq!(l.complex_owner, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mOwner) as u64);
+        assert_eq!(l.complex_herd, c + std::mem::offset_of!(EeUnitsComplexUnitFields, mHerd) as u64);
         // an offset the layout names itself is kept (a test's made-up objects)
         let mut k = crate::world::layout::EeWorldLayout { complex_owner: 8, ..Default::default() };
         crate::world::layout::derive_record_members(&mut k);
