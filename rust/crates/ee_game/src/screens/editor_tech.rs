@@ -12,11 +12,13 @@ use crate::screens::editor_seax::{
     EE_SCREENS_SEAX_PLAYER_OBSERVER, EE_SCREENS_SEAX_PLAYER_START_EPOCH, EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID,
 };
 use crate::screens::editor_sepl::{
-    EE_SCREENS_SEPX_CURRENT_EPOCH, EE_SCREENS_SEPX_END_EPOCH, EE_SCREENS_SEPX_LOS, EE_SCREENS_SEPX_START_EPOCH,
+    EE_SCREENS_SEPX_AI_GET, EE_SCREENS_SEPX_AI_SET, EE_SCREENS_SEPX_CITIZENS, EE_SCREENS_SEPX_CURRENT_EPOCH,
+    EE_SCREENS_SEPX_END_EPOCH, EE_SCREENS_SEPX_LOS, EE_SCREENS_SEPX_START_EPOCH,
 };
 use crate::tech_tree::objects as to;
 use ee_sim::tech::nodes::{EeTechTreeFields, EeTechTreeOp};
-use ee_sim::world::player_fields::{rts_of, saved_of};
+use ee_sim::cp::fields::EeCpFields;
+use ee_sim::world::player_fields::{objects_of, rts_of, saved_of};
 
 /// `player->GetTechTree()`'s record.
 fn tree<'a>(player: usize) -> &'a EeTechTreeFields {
@@ -24,8 +26,30 @@ fn tree<'a>(player: usize) -> &'a EeTechTreeFields {
     unsafe { &*to::tree_fields(to::player_tree(player as _)) }
 }
 
+/// Player i0's computer player's record (`gWorld.mPlayers[i0]->mComputerPlayer`, which the statement's caller holds).
+fn computer<'a>(i: &[i32; 4]) -> &'a mut EeCpFields {
+    let player = to::world_player(i64::from(i[0])) as u64;
+    // SAFETY: the world's live player i0 and its computer player (the C++ statement dereferenced both)
+    unsafe { &mut *ee_sim::cp::fields::fields_of((*objects_of(player)).mComputerPlayer as usize as u64) }
+}
+
+/// Computer player `c`'s flag k of the editor's AI page (`EE_SCREENS_SEPX_AI_GET + k`).
+fn ai_flag(c: &mut EeCpFields, k: u32) -> Option<&mut bool> {
+    Some(match k {
+        0 => &mut c.mActive,
+        1 => &mut c.mIsCheating,
+        2 => &mut c.mCanAttack,
+        3 => &mut c.mCanDefend,
+        4 => &mut c.mCanBuild,
+        5 => &mut c.mCanExplore,
+        6 => &mut c.mIgnoreOthers,
+        7 => &mut c.mCanGather,
+        _ => return None,
+    })
+}
+
 /// The players' statement `op` of `ee_screenscpp_sepx` (player `i0`).
-pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
+pub(crate) fn sepx(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     let t = || tree(to::world_player(i64::from(i[0])) as usize);
     Some(match op {
         EE_SCREENS_SEPX_CURRENT_EPOCH => t().mCurrentEpoch as i32,
@@ -35,6 +59,19 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
             let p = saved_of(to::world_player(i64::from(i[0])) as u64);
             // SAFETY: the world's live player i0 (the C++ statement dereferenced it)
             i32::from(unsafe { (*p).mSharedLOS })
+        }
+        EE_SCREENS_SEPX_CITIZENS => {
+            f[0] = computer(i).mCitizenPercentage;
+            0
+        }
+        // the flags' reads; their writes but `SetActive` (k 0: the C++'s, which tells the unit manager)
+        _ if (EE_SCREENS_SEPX_AI_GET..EE_SCREENS_SEPX_AI_GET + 8).contains(&op) => {
+            i32::from(*ai_flag(computer(i), op - EE_SCREENS_SEPX_AI_GET)?)
+        }
+        _ if (EE_SCREENS_SEPX_AI_SET + 1..EE_SCREENS_SEPX_AI_SET + 8).contains(&op) => {
+            let flag = ai_flag(computer(i), op - EE_SCREENS_SEPX_AI_SET)?;
+            *flag = i[3] != 0;
+            i32::from(*flag)
         }
         _ => return None,
     })

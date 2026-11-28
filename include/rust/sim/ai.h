@@ -59,9 +59,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_POPULATION = 17;
 /// `EECPPendingEpoch(player)`
 constexpr static const int32_t EE_AI_NEXT_HOST_PENDING_EPOCH = 18;
 
-/// `mCanGather`
-constexpr static const int32_t EE_AI_NEXT_HOST_CAN_GATHER = 20;
-
 /// `GetNumResourceCenters()`
 constexpr static const int32_t EE_AI_NEXT_HOST_RC_COUNT = 21;
 
@@ -162,9 +159,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_DISTANCE2 = 58;
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 constexpr static const int32_t EE_AI_NEXT_HOST_AREAS = 60;
-
-/// the player's `mIsStarted`
-constexpr static const int32_t EE_AI_NEXT_HOST_STARTED = 61;
 
 /// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
 /// shared random seed, the inputs processed

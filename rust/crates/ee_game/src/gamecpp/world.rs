@@ -20,7 +20,7 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
 
-use crate::gamecpp::pobj;
+use crate::gamecpp::{cpf, pobj};
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::transform::RotationOrder;
@@ -1033,7 +1033,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
             let cp = pobj(super::state::player(i as usize)).mComputerPlayer as P;
-            defer = cp == 0 || h(O::CpReplaceOnLoad, cp, &[]) == 0;
+            defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
             i += 1;
         }
         h(O::SetDeferComputerRestore, 0, &[defer as i64]);
@@ -1042,7 +1042,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             let pl = super::state::player(i as usize);
             h(O::PlRepairPointers, pl, &[major, minor]);
             let cp = pobj(pl).mComputerPlayer as P;
-            if cp != 0 && h(O::CpReplaceOnLoad, cp, &[]) == 1 {
+            if cp != 0 && cpf(cp).mReplaceOnLoad {
                 ee_gamecpp_world_replace_player(
                     w as *mut c_void,
                     i as c_ulong,

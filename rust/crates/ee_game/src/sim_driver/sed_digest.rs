@@ -859,18 +859,21 @@ pub fn players_digest(out: &mut Vec<String>) {
         }
         let c = gc::pobj(q).mComputerPlayer as usize;
         if c != 0 {
-            const FLAGS: [O; 8] = [
-                O::ComputerActive,
-                O::ComputerIsCheating,
-                O::ComputerCanAttack,
-                O::ComputerCanDefend,
-                O::ComputerCanBuild,
-                O::ComputerCanExplore,
-                O::ComputerIgnoreOthers,
-                O::ComputerCanGather,
-            ];
-            let flags: String = FLAGS.iter().map(|&k| h(k, c, &[]).to_string()).collect();
-            line += &format!(" ai={flags} citizens={}", format_g(x::hd(O::ComputerCitizens, c, 0)));
+            let f = gc::cpf(c);
+            let flags: String = [
+                f.mActive,
+                f.mIsCheating,
+                f.mCanAttack,
+                f.mCanDefend,
+                f.mCanBuild,
+                f.mCanExplore,
+                f.mIgnoreOthers,
+                f.mCanGather,
+            ]
+            .iter()
+            .map(|&k| (k as i64).to_string())
+            .collect();
+            line += &format!(" ai={flags} citizens={}", format_g(f.mCitizenPercentage as f64));
         }
         out.push(line);
     }

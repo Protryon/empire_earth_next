@@ -65,8 +65,6 @@ pub const EE_AI_NEXT_HOST_TOWN: i32 = 16;
 pub const EE_AI_NEXT_HOST_POPULATION: i32 = 17;
 /// `EECPPendingEpoch(player)`
 pub const EE_AI_NEXT_HOST_PENDING_EPOCH: i32 = 18;
-/// `mCanGather`
-pub const EE_AI_NEXT_HOST_CAN_GATHER: i32 = 20;
 /// `GetNumResourceCenters()`
 pub const EE_AI_NEXT_HOST_RC_COUNT: i32 = 21;
 /// the centre `a`'s `mUnit` (handle), `mIsActive`, `mUnits.size()` into `out` (three i64)
@@ -136,8 +134,6 @@ pub const EE_AI_NEXT_HOST_DISTANCE2: i32 = 58;
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
-/// the player's `mIsStarted`
-pub const EE_AI_NEXT_HOST_STARTED: i32 = 61;
 /// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
@@ -2289,7 +2285,8 @@ pub unsafe extern "C" fn ee_ai_next_update(me: *mut c_void, time: c_ulong) {
     let Some(g) = G::new(&t, me) else { return };
     let id = g.id();
     (*p).note_epoch(g.tree().map_or(0, |t| t.current_epoch() as c_long), time);
-    if host(EE_AI_NEXT_HOST_CAN_GATHER, me, 0, 0, 0) != 0 {
+    // SAFETY: the live computer player's record
+    if unsafe { (*crate::cp::fields::fields_of(me as u64)).mCanGather } {
         reflex::flee_raids(me);
     }
     let saved = scope(c"next");

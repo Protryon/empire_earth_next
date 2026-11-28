@@ -365,7 +365,6 @@ pub enum EeGameCpp {
     ContinentBuildRegions,
     ContinentRestoreRegions,
     CpRefreshResourceCenters,
-    CpReplaceOnLoad,
     CxClearCollisionState,
     CxClearContacts,
     CxFindContacts,
@@ -757,7 +756,6 @@ pub enum EeGameCpp {
     LoaderDelete,
     LoaderLoad,
     PlSetNameFromSlot,
-    CpSetReplaceOnLoad,
     NewWorldPlayer,
     NewHumanPlayerNamed,
     CpEngineResolve,
@@ -3021,6 +3019,12 @@ pub type P = usize;
 pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
     // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
     unsafe { &mut *ee_sim::world::player_fields::objects_of(pl as u64) }
+}
+
+/// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
+pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
+    // SAFETY: a live computer player the caller holds, on the thread that owns it
+    unsafe { &mut *ee_sim::cp::fields::fields_of(cp as u64) }
 }
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {

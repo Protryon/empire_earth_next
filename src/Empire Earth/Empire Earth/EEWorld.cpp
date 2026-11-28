@@ -477,7 +477,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::NewComputerPlayer: return P64(static_cast<EEPlayer*>(new EEComputerPlayer(*(UWideString*)p, (unsigned long)a[0])));
     case O::CpRefreshResourceCenters: ((EEComputerPlayer*)p)->RefreshResourceCenters();
         break;
-    case O::CpReplaceOnLoad: return ((EEComputerPlayer*)p)->mReplaceOnLoad;
     case O::SetDeferComputerRestore: gDeferComputerPlayerRestore = a[0] != 0;
         break;
     case O::SaveHasTowns: return EESaveHasTowns((unsigned long)a[0], (unsigned long)a[1]);
