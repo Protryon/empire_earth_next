@@ -11,14 +11,15 @@
 # the merge of main ff7db710 (2026-11-15, save 0.281): every row re-read on the Lua AI (the lobby's Classic is classic_lua; the C++ classic is gone), the same in two runs. calamity seed 2 ends at 1083 s (a player defeated): no 1900 s save (-).
 # save 0.282 (2026-11-16): the tech nodes' allowed flags saved (classic_lua re-researched a one-off technology after a load): plains-medium-3ai 2 1900, islands 3 1900, highlands-large-4ai 2 1900, mediterranean-easy 2-3 1900 -> END, the same in two runs; next seed 2 (309, 0) parts in the path manager's state, not the AI's (PORT_LEARNINGS).
 # save 0.283 (2026-11-17): every tile's terrain type saved (EEMap::Load re-typed ~1,040 tiles from their vertex textures): next seed 2 1000 s 309 -> 915, 1900 s 0 -> 276, the same in three runs (one full matrix, two of next); what parts them now is the Lua script's choice (PORT_LEARNINGS).
+# the merge of main 7cc02da3a (2026-11-27: classic_lua's epoch pace, building counts on wood or stone, spare gatherers to farms): every row re-read on the merged tree (rust 9d7c720d7), the same in two runs: oracle 2 1900 END -> 74 and plains-medium-3ai 3 1900 END -> 46 (both part with the AI hash equal: engine state the save misses, not the AI's), calamity 2 1900 - -> END, calamity 3 1900 END -> - (that game now ends before 1900 s).
 oracle 2 1000 END
-oracle 2 1900 END
+oracle 2 1900 74
 oracle 3 1000 END
 oracle 3 1900 END
 plains-medium-3ai 2 1000 END
 plains-medium-3ai 2 1900 END
 plains-medium-3ai 3 1000 END
-plains-medium-3ai 3 1900 END
+plains-medium-3ai 3 1900 46
 islands 2 1000 END
 islands 2 1900 END
 islands 3 1000 END
@@ -44,9 +45,9 @@ space 2 1900 END
 space 3 1000 END
 space 3 1900 END
 calamity 2 1000 END
-calamity 2 1900 -
+calamity 2 1900 END
 calamity 3 1000 END
-calamity 3 1900 END
+calamity 3 1900 -
 next 2 1000 915
 next 2 1900 276
 next 3 1000 END
