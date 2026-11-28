@@ -5,6 +5,7 @@
 
 use ee_base::record_head::{self, EeRecordBase, RecordBase, UReferenceCounterHead, VTablePointer};
 
+use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::EeUnitsRtsMapFields;
@@ -86,6 +87,22 @@ ee_base::record_head! {
     }
 }
 
+ee_base::record_head! {
+    /// `EEAreaEffect : UReferenceCounter, EeAreaEffectFields` (each kind's class derives from it alone).
+    pub struct AreaEffectHead for "EEAreaEffect" {
+        head { counter: UReferenceCounterHead }
+        records { fields: EeAreaEffectFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEAreaEffectTemplate : UReferenceCounter, EeAreaEffectTemplateFields` (likewise).
+    pub struct AreaEffectTemplateHead for "EEAreaEffectTemplate" {
+        head { counter: UReferenceCounterHead }
+        records { fields: EeAreaEffectTemplateFields }
+    }
+}
+
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
@@ -95,6 +112,8 @@ pub const HEADS: &[&[RecordBase]] = &[
     RtsMapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,
+    AreaEffectHead::BASES,
+    AreaEffectTemplateHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each

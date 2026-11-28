@@ -472,11 +472,8 @@ constexpr static const int32_t EE_CP_PLAYER_KILL = 330;
 
 constexpr static const int32_t EE_CP_PLAYER_IS_TRANSPORT = 331;
 
-/// the town `a`'s `EeTownFields` (`static_cast<EeTownFields*>(town)`)
-constexpr static const int32_t EE_CP_PLACE_TOWN_FIELDS = 60;
-
 /// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
-/// `Recount(0)`, `GetLevel()`, `mTemplate->mMaxLevel`
+/// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
 constexpr static const int32_t EE_CP_CENTER_MORALE_EFFECT = 116;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_RADIUS = 117;
@@ -487,17 +484,13 @@ constexpr static const int32_t EE_CP_CENTER_EFFECT_RECOUNT = 119;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_LEVEL = 120;
 
-constexpr static const int32_t EE_CP_CENTER_EFFECT_MAX_LEVEL = 121;
-
 /// the player's `mUnitClassUpgrades[v0]`
 constexpr static const int32_t EE_CP_CENTER_UPGRADE = 122;
 
-/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`, an effect `b`'s `mKind`
+/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
 constexpr static const int32_t EE_CP_CENTER_EFFECT_COUNT = 123;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_AT = 124;
-
-constexpr static const int32_t EE_CP_CENTER_EFFECT_KIND = 125;
 
 constexpr static const unsigned long EASY = 0;
 

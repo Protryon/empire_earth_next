@@ -2901,9 +2901,9 @@ shims! {
     fn ael_media_load(media: usize) = ee_screenscpp_ael_media_load;
     fn ael_media_unload(media: usize) = ee_screenscpp_ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
-    fn ae_fields(effect: usize) -> usize = ee_screenscpp_ae_fields;
+    fn ae_fields(effect: usize) -> usize = civ_direct::ae_fields;
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
-    fn ae_template_fields(t: usize) -> usize = ee_screenscpp_ae_template_fields;
+    fn ae_template_fields(t: usize) -> usize = civ_direct::ae_template_fields;
     fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
     fn ae_template_reference(t: usize) = ee_screenscpp_ae_template_reference;
     fn ae_template_dereference(t: usize) = ee_screenscpp_ae_template_dereference;

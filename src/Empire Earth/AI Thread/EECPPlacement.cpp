@@ -68,8 +68,6 @@ extern "C" int64_t ee_cp_place_host(const EeCpPlaceCtx* inContext, int32_t inOp,
     switch (inOp) {
     case EE_CP_PLACE_PASSABILITY:
         return thePlayer->GetCitizenPassability();
-    case EE_CP_PLACE_TOWN_FIELDS:
-        return (int64_t)EECPHandle(static_cast<EeTownFields*>(EECPObject<EETown>(inA)));
     case EE_CP_PLACE_HAS_PATHFINDING:
         return gCivPowersManager.HasPower(thePlayer, kCivPowerPathfinding) ? 1 : 0;
     case EE_CP_PLACE_HAS_PLAYER0:

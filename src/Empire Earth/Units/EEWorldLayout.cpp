@@ -23,6 +23,8 @@
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
+#include "ee/EEAreaEffect.h"
+#include "ee/EEAreaEffectTemplate.h"
 #include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
@@ -86,6 +88,8 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
+        EE_RECORD_BASE(EEAreaEffect, EeAreaEffectFields),
+        EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectTemplateFields),
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");

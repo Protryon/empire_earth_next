@@ -229,7 +229,6 @@ extern "C" void ee_screenscpp_aeh_set_cloakable_own(uintptr_t inT)
 { AE_T(inT)->SetCloakableChain(AE_T(inT)->mUnitClass->mIsCloakable); }
 extern "C" void ee_screenscpp_aeh_minimap_hide(uintptr_t inT)
 { ee_gamecpp_minimap_move_unit(gMiniMap, AE_T(inT), -10000, (long)(-10000), AE_T(inT)->mTileX, AE_T(inT)->mTileY); }
-extern "C" uintptr_t ee_screenscpp_aeh_owner(uintptr_t inEffect) { return (uintptr_t)AE_E(inEffect)->mUnit; }
 extern "C" void ee_screenscpp_aeh_rect_top(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mTop = inV; }
 extern "C" void ee_screenscpp_aeh_rect_left(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mLeft = inV; }
 extern "C" void ee_screenscpp_aeh_rect_right(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mRight = inV; }
@@ -241,10 +240,6 @@ extern "C" int32_t ee_screenscpp_aeh_count_in_range(uintptr_t inEffect, int32_t 
 { return EEGetUnitsInRectangle(EEScratch<U2DRectangle<long>>(kScratchAERect), EEScratch<std::vector<EEComplexUnit*>>(kScratchAEUnits), EEAEMFBBuildingInRange(U2DPoint<long>(inX, inY), gWorld.mPlayers[AE_E(inEffect)->mPlayer], inRange), true); }
 
 // the effect's and the template's C++ objects for area_effect_obj.rs (UI lane round 12)
-extern "C" uintptr_t ee_screenscpp_ae_fields(uintptr_t inEffect)
-{ return (uintptr_t)static_cast<EeAreaEffectFields*>(AE_E(inEffect)); }
-extern "C" uintptr_t ee_screenscpp_ae_template_fields(uintptr_t inT)
-{ return (uintptr_t)static_cast<EeAreaEffectTemplateFields*>((EEAreaEffectTemplate*)inT); }
 extern "C" void ee_screenscpp_ae_template_reference(uintptr_t inT) { ((EEAreaEffectTemplate*)inT)->Reference(); }
 extern "C" void ee_screenscpp_ae_template_dereference(uintptr_t inT) { ((EEAreaEffectTemplate*)inT)->Dereference(); }
 extern "C" void ee_screenscpp_ae_unit_reference(uintptr_t inUnit) { AE_T(inUnit)->Reference(); }
