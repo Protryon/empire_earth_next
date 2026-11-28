@@ -87,7 +87,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 1c5f73 1ca4ee Empire Earth/Scenario Manager/EESMObject.cpp
 1ca4ee 1cba2f Empire Earth/Scenario Manager/EEEvent.cpp
 1cba2f 1cdf25 Empire Earth/Tech Tree/EETechTree.cpp
-1ebc47 1f1f19 Empire Earth/Units/EEActiveGroup.cpp
 1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
 1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
 201fd9 20360e Empire Earth/Units/EEDoppelgangerManager.cpp
