@@ -698,7 +698,56 @@ and won_routemsg_test ran past 10-15 minutes under load and were killed (alone t
 killed persistobj after 1,200 s), no mismatch reported. Not run (lane check set): missile, effects, space, app,
 scenario captures, plain saveload, eedata, the harness tours.
 
+## Round 16 (branch `rust-units16`, from round 15's tip 389047f91 with batch 32, then batch 33, 2026-11-28)
+
+| Commit | What | |
+|---|---|---|
+| 93d50e759 | ucb_gate.rs `gate_replaced`: a missing piece (`GetPart` null), the gate itself or a piece already taken is skipped, and a GateReplaced inside a GateReplaced does nothing (a deliberate divergence from EEUCGate::GateReplaced, 0x6104ef) | bug |
+| 19248e4fb | upd_split.rs `GATE_PARTS_ACTION`: a lone gate piece's open/close starts no missing door (the same divergence) | bug |
+| 58e785e71, 2c1a27bf6, b1aca2f0a (A) | phase 1: 29 field-only host cases on records answered in Rust (the unit host's tech node and model/graphic frame cases, the doppelganger's node cases, the update host's goal start time, the combat hosts' path attempts, behaviour flag, shot effect and two rules, the unit picker's class, unit and stats cases; `EeWorldLayout::graphic_object_fields`) | |
+| a07a543c1, e06e65bc6, 453fdcd4a, b9d281c17 (B) | EEGhostUnit's `sGhostPoints` (a Rust list) and `sGhostText` (formatted in Rust) gone; EEUGRust's `sGoalCastLocation`, `sGoalEffect` as goal_view.rs cells, `sGoalBlocker`/`sGoalBlockTile` gone; EEQueryContext's plain members the Rust record `EeUnitsQueryFields` with 22 cases on it answered in Rust; the line-of-fire and attack-reach cases in Rust (`EEIsLineToUnitBlocked`, `EEIsAttackReachable`, `EEOrientWallGhost`, `EEOrientWallPiece` deleted) | |
+| b7d6469f6, 0d7f27e43 | EESightRings.cpp folded into EEComplexUnit.cpp, EEActiveGroup.cpp into EEGroup.cpp | 2 files |
+| c910241bd, 2aaf7c00d, c1324f519, fcdcb6cf6, 3fea223ae (C) | 60 one-call host cases answered in Rust; EEDoppelgangerManager.cpp into EEComplexDoppelganger.cpp, EEUnitClassShots.cpp and EEUnitClassUpgrade.cpp into EEUnitClass.cpp, EEUnitUpdate.cpp into EEUnitAI.cpp, EEUnitHost.cpp into EEGroup.cpp | 5 files |
+| d00d2dc2e, 94258c91c | origin/rust 73a5c9141 (batch 33) merged in two steps: first its units 14 merge 7bc9242e8 (PORT_LEARNINGS only), then the rest; the folded files take theirs' changes where their code now lives | |
+
+The gate bug: transport seed 7 with main's classic_lua tuning (rust-mainmerge5's data/ai) faults at about 4,440 game
+s in `make_unit_copy` (a null piece). The gate is a lone gate piece: `GetPart` answers 0 for parts 0, 1, 3 and the
+gate itself for 4 (the last linked part). Skipping only the null piece recursed (EEReplaceUnit of the gate itself
+calls GateReplaced again: stack overflow); skipping the gate and taken pieces then faulted at 4,500 s on the gate's
+next open (the doors' StartAction on null). With both fixes the game plays to its 5,400 s cap
+(build/units16/repro5.log). No golden covers the path (the transport golden gates seeds 2-3).
+
+Measures (port_metrics): the round's own work 389047f91 -> 81b71432a: cpp_lines -315, files -7, code -158, shim
+-137, logic -21, unsafe +44, layout +5. Against origin/rust 73a5c9141 (batch 33; round 15 not in it):
+**cpp_lines -906** (71,523 -> 70,617), **compiled files 177 -> 165**, logic -43 (10,970 -> 10,927), classes -1,
+extern_c 0, rust_hdrs 0, unsafe +93, layout -3, Rust lines +1,672.
+
+Targets: files met (7 lane .cpp deleted this round); C++ lines and logic not met (-906 and -43 against origin/rust);
+the record heads and EEComplexUnit's math members (items 2 and 3) not started: batch 33 landed late in the round and
+the forks hit the account's usage limit (fork C stopped before its checks; its commits were checked on the merged tip).
+
+Gates on 94258c91c (the batch 33 merge; ced181cad is rustfmt only): the builds `--sim` and the test profile 0/0;
+headers current (379); Rust gate: test and clippy PASS, rustfmt failed on two of fork C's arms (fixed by ced181cad,
+then `fmt --check` and the header check pass); oracle seeds 2-7 identical to origin/rust 73a5c9141's (built in a
+scratch worktree the same day); captures oracle, late, units, groups, placement and transport PASS (oracle 598
+digests, CAMU included now that EE-SIM's display is fixed); gates.sh GATES PASS (tour; ai-game units [4, 34, 36],
+alive_computers [2, 3], classic_lua twice; lan-game); won_host_coverage PASS; xbuild wontest: every program but
+won_ops_test, whose three async time-out checks failed under load (WS_TimedOut against WS_Success) and passed alone;
+scenario_check 27/27; saveload matrix PASS (`--expect tools/saveload_expect.txt`). Not run (lane check set): missile,
+effects, space, app, scenario, calamity captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 16's measure**: items 2-3 of the brief were not reached: the record-pointer ops (`O::UnRts`,
+  `DcWorldUnit`, `ee_rtsucpp_unit_fields`) through `record_head!` heads, the "(rust-derived)" layout entries, heads
+  for EEUnit and EEComplexUnit; EEComplexUnit's math members (mProjectileStart, mInitialContactLocation,
+  mLastMapPosition, mOrientation, mAngularVelocity, mColor) and containers into its record. Skipped phase-1 cases:
+  CUM_TURRETS_NEW, CU_NEW_ORBITALS/WHEELS and DOP_TURRETS_ASSIGN (C++ `new[]` arrays freed by `delete[]`),
+  CU_AFFECTING_KIND (EEAreaEffect::mTemplate in no record), W_IGN_SET_FROM_X/Y (a std::deque element), EUM_SET_STATS
+  (EEPlayer::mUnitClassUpgrades), the reference counts (UReferenceCounter's member: a layout offset would do); the
+  ghost's class name (EEUnitClass::mName in no record); the goal host's vectors; EEQueryContext's C++-call cases.
+  The endgame plan (2026-11-28) asks for whole-class moves and deleting the class's C++ test driver with it: the
+  next rounds should move the unit hosts' remaining classes whole rather than shave cases.
 
 - **Round 15's measure**: the phase-1 cases credited to the units' classes in game core's files; the "(rust-derived)"
   layout entries (unit_class, the complex_* pointers, the class and stats links) as record reads; the record-pointer

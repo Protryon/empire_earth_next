@@ -43034,3 +43034,37 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   oracle seeds 2-7 identical to the main checkout's `ref`; won_host_coverage PASS; scenario_check 27/27 (a first run under load: 26/27, one
   scenario's start timed out; 27/27 alone); `gates.sh` GATES PASS (its tour's
   gameplay frame 1536x864: the live game follows the desktop, as it should).
+
+## The units lane, round 16: the lone gate, phase 1 in the lane's hosts, seven files folded, batch 33 merged
+
+- **A lone gate piece crashes the original twice.** Transport seed 7 with main's classic_lua tuning reaches a gate
+  piece whose posts and doors are all dead. An epoch's EEReplaceUnit on it calls GateReplaced, whose loop
+  (EEUCGate::GateReplaced, 0x6104ef) replaces `GetPart(complex, i)` with no null test: parts 0, 1 and 3 are null and
+  part 4 (the last linked part) is the gate itself. Skipping the null pieces is not enough: replacing the gate
+  itself calls GateReplaced again through EEReplaceUnit (the old piece still has no previous part) and the stack
+  overflows; and once it is skipped, the gate's next open or close (ActionChanged's two next parts) starts the action
+  of a null door. ucb_gate.rs and upd_split.rs now skip the null, self and repeated pieces (and a nested
+  GateReplaced); a full gate plays as before. Lesson: a fix on a crash path the original shares can only be judged by
+  running past it, to the end of the game: each fix here moved the fault 60 game seconds on.
+- **Reproducing with another branch's AI scripts**: `sim.py` stages the checkout's `data/ai` at start, so
+  `git checkout <branch> -- data/ai`, start the run, then `git restore --staged --worktree data/ai` once the stage is
+  made (about 45 s): the tree stays clean for commits while the run plays the other branch's scripts.
+- **Faults from EE-SIM resolve with llvm-symbolizer** over the exe and its pdb side by side
+  (`llvm-symbolizer --obj=build/clang/exe/EE-SIM.exe 0x...`): file and line of each Rust frame, inlined frames
+  included. A copy of the exe must keep the pdb's name (EE-SIM.pdb) beside it.
+- **Merging a batch that carries a branch we already have**: batch 33's first step was rust-units14, already in this
+  branch. Merging origin/rust in one go used batch 32 as the base and showed units 14's own changes as conflicts in
+  every file the round folded; merging the batch's units 14 merge commit (7bc9242e8) first moved the base, and the
+  real merge then held only the other lanes' changes. Theirs' changes in files this round deleted were ported onto
+  the files their code moved to (exact-text hunk replacement, the misses checked by hand: most were bodies the round
+  had already answered in Rust).
+- **diff3 conflicts of one-line host cases resolve mechanically**: ours, with theirs' per-line replacements of the
+  base applied (game headers 4 turned member calls into Rust calls line by line). The Rust conflicts (a match on
+  records versus theirs' `tech_cases` first) needed hand merging; `layout().unit_player` became a method on our
+  side (the RTSUnit record) while theirs read it as a field: the compiler names each.
+- **Wait conditions in a check chain must be ours**: a chain waiting for "no EE-SIM process" never ran on, because
+  other lanes always have one; wait on the run's own result files instead.
+- **Forks and the account limit**: fork C stopped on the account's usage limit after its commits but before its
+  checks and report; its work was checked on the lead's merged tip.
+
+Measures, gates and what is left: docs/progress/units.md "Round 16".
