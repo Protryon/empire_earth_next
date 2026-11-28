@@ -204,7 +204,6 @@ extern "C" intptr_t ee_won_guicpp_combo_call(void* inComp, EeWonGuiOp op, intptr
     // (the list area's methods and an item's width are comboobj.rs game_list_op's in the game: R6 WON GUI round 38;
     // the parts, the input box's calls, the item's text, the undo text and the popup its game_combo_op's: round 41)
     case Op::ComboInsertString: return (intptr_t)t->mListArea->InsertString(*(const GUIString*)a, (int)b);
-    case Op::ComboDeliverSel: t->DeliverEvent(ComboSelChangedEvent(t, Item(a), b != 0), false); return 0;
     default: return CtlOp(t, op, a, b, c, d);
     }
 }
@@ -745,7 +744,6 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
         if (((const int*)d)[1] != 0) descriptor.mSize = ((const int*)d)[1];
         return (intptr_t)w->GetFont(descriptor).get();
     }
-    case K::EvNew: return (intptr_t)new ComponentEvent(t, (int)c);
     case K::GSizeChanged: g->SizeChanged((Component*)c); return 0;
     case K::GPrePaint: g->PrePaint((Component*)c, *(Graphics*)d); return 0;
     case K::GPaint: g->Paint((Component*)c, *(Graphics*)d); return 0;
@@ -760,13 +758,8 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     default: return 0;
     }
 }
-// the one component host every Rust object calls a component through (compobj.rs comp()); an event's record
-// (EeWonCompEventRec: its members, compobj.rs's in the game since R6 WON GUI round 39)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call),
-                                                ee_won_comp_event_register(offsetof(ComponentEvent, mEv)), true);
-#pragma clang diagnostic pop
+// the one component host every Rust object calls a component through (compobj.rs comp())
+[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call), true);
 // the Rust objects' references to the game's RefCount objects (gamewin.rs rf: every host's Hold and Release)
 static void RefOf(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
 [[maybe_unused]] static const bool sRefHost = (ee_won_gui_ref_register(RefOf), true);

@@ -571,6 +571,8 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
     match k {
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
+        // `new ComponentEvent(t, c)`: a Rust event (R6 WON GUI round 44)
+        K::EvNew if crate::compobj::is_game() => Some(crate::compobj::new_comp_event(b, c as i32, 0)),
         // an event's members: its record in place (R6 WON GUI round 39)
         K::EvBroadcast | K::EvSetBroadcast | K::EvComp | K::EvSetComp => {
             let r = crate::compobj::event_rec(b)?;
@@ -646,6 +648,47 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
     }
 }
 
+/// `DeliverEvent(new X(this, a, ..), false)` for the widgets' own events in the game: a list's click (`b` its
+/// EeWonItemClick; the double click its `CheckDoubleClick(button)`), a combo box's selection (`b` the active flag), a
+/// tree row's opening, a text area's link.
+fn deliver_made_event(comp: isize, op: Op, a: isize, b: isize) -> isize {
+    use crate::compobj::EeWonCompCall as K;
+    // the WindowEventType ids (ee/wonapi/WONEventTypes.h)
+    const TEXT_LINK_ACTIVATED: i32 = 17;
+    const LIST_ITEM_CLICKED: i32 = 23;
+    const LIST_ITEM_UP_CLICKED: i32 = 24;
+    const TREE_ITEM_OPENED: i32 = 26;
+    const COMBO_SEL_CHANGED: i32 = 27;
+    let call = |k: K, x: isize, y: isize| {
+        // SAFETY: the game's live component (the op's contract); the call re-enters through Component's entry
+        unsafe { crate::compobj::ee_won_comp_call(comp as *mut c_void, crate::compobj::host(), k, x, y, 0) }
+    };
+    let ev = match op {
+        Op::DeliverItemClicked => {
+            // SAFETY: `b` is the click (the op's contract)
+            let k = unsafe { *(b as *const crate::listobj::EeWonItemClick) };
+            let dbl = call(K::DoubleClick, k.button as isize, 0) != 0;
+            let ev = crate::compobj::new_comp_event(comp, if k.up { LIST_ITEM_UP_CLICKED } else { LIST_ITEM_CLICKED }, a);
+            // SAFETY: the new event's record
+            unsafe {
+                let r = &mut (*(ev as *mut crate::compobj::EeWonCompEvent)).ev;
+                (r.button, r.flag, r.x, r.y) = (k.button, u8::from(dbl), k.x, k.y);
+            }
+            ev
+        }
+        Op::ComboDeliverSel => {
+            let ev = crate::compobj::new_comp_event(comp, COMBO_SEL_CHANGED, a);
+            // SAFETY: the new event's record
+            unsafe { (*(ev as *mut crate::compobj::EeWonCompEvent)).ev.flag = u8::from(b != 0) };
+            ev
+        }
+        Op::DeliverTreeOpened => crate::compobj::new_comp_event(comp, TREE_ITEM_OPENED, a),
+        _ => crate::compobj::new_comp_event(comp, TEXT_LINK_ACTIVATED, a),
+    };
+    call(K::Deliver, ev, 0);
+    0
+}
+
 /// The component services every GUI object asks its host for (`ComponentOp`'s and Container's host's), answered
 /// in the game by Component's and the container's own calls (R6 WON GUI round 37); `comp` is the asking object's
 /// component; the Graphics' plain draws and scheme are gfxrun.rs's (round 38). None in a driver's world and for the
@@ -674,6 +717,13 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
                 crate::compobj::ee_won_comp_call(a as *mut c_void, crate::compobj::host(), K::AddListener, l, 0, 0)
             };
             return Some(0);
+        }
+        // the events the GUI's widgets make and deliver (ListItemClickedEvent, ComboSelChangedEvent,
+        // TreeItemOpenedEvent, TextLinkActivatedEvent): Rust events (R6 WON GUI round 44)
+        Op::DeliverItemClicked | Op::ComboDeliverSel | Op::DeliverTreeOpened | Op::TextDeliverLinkEvent
+            if comp != 0 && crate::compobj::is_game() =>
+        {
+            return Some(deliver_made_event(comp, op, a, b))
         }
         Op::EventType
         | Op::EventComponent

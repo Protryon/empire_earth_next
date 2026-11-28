@@ -33,6 +33,14 @@ constexpr static const uint32_t EE_WON_COMP_TIP_START = 500;
 
 constexpr static const uint32_t EE_WON_COMP_TIP_END = 5000;
 
+/// The offset of `ComponentEvent::mEv` in the C++ object (after RefCount's head and WindowEventBase's record;
+/// WONLobbyGUI.h checks it), the same in the Rust-made event.
+constexpr static const size_t EE_WON_COMP_EVENT_AT = 64;
+
+/// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
+/// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
+constexpr static const uint32_t EE_WON_RC_COMP_EVENT = 5;
+
 /// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
 enum class EeWonCompCall : uint32_t {
   /// `Virtual08()` (the size changed).
@@ -369,9 +377,6 @@ extern "C" {
 /// # Safety
 /// `x` is NULL or a component's extra data, not freed before; the game's host is registered.
 void ee_won_comp_extra_free(EeWonCompExtraData *x);
-
-/// The `ComponentEvent::mEv` offset (`offsetof`, ComponentLifetime.cpp at static initialisation).
-void ee_won_comp_event_register(size_t at);
 
 /// Registers the game's component host: the one C++ host every Rust object's call on a component goes through
 /// (its virtuals, its parent, window, events and extra data).

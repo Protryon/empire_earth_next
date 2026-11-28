@@ -416,20 +416,64 @@ pub struct EeWonCompEventRec {
     pub item: isize,
 }
 
-/// The offset of `ComponentEvent::mEv` in the C++ object (registered by ComponentLifetime.cpp; 0 in a driver's
-/// world, whose events are its own).
-static EVENT_AT: AtomicUsize = AtomicUsize::new(0);
+/// The offset of `ComponentEvent::mEv` in the C++ object (after RefCount's head and WindowEventBase's record;
+/// WONLobbyGUI.h checks it), the same in the Rust-made event.
+pub const EE_WON_COMP_EVENT_AT: usize = 64;
+/// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
+/// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
+pub const EE_WON_RC_COMP_EVENT: u32 = 5;
 
-/// The `ComponentEvent::mEv` offset (`offsetof`, ComponentLifetime.cpp at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_event_register(at: usize) {
-    EVENT_AT.store(at, Ordering::Release);
+/// A component event made in Rust (R6 WON GUI round 44: `new ComponentEvent(..)` and the makers of its GUI
+/// subclasses, ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent and TextLinkActivatedEvent): a C++
+/// RefCount without a vtable laid out as ComponentEvent (the kind in RefCount's padding, the window record where
+/// WindowEventBase keeps it, the event record at `mEv`), so C++ reads it as a ComponentEvent; `RefCount::Release`
+/// gives its last reference to `ee_won_gstr_free`, which frees it by its kind (the component and the item given back,
+/// ComponentEvent's destructor). Its `Deliver` is its record's handler (guisplit.rs, as the C++ event's).
+#[repr(C)]
+pub struct EeWonCompEvent {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    rec: crate::wmobj::EeWonWmEventRec,
+    pub ev: EeWonCompEventRec,
+}
+const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, rec) == crate::wmobj::EE_WON_WM_EVENT_REC_AT);
+const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, ev) == EE_WON_COMP_EVENT_AT);
+
+/// `new ComponentEvent(comp, kind, item)` in the game: the component and the item (0 for none) held, no reference
+/// to the event yet.
+pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
+    for o in [comp, item] {
+        if o != 0 {
+            crate::gamewin::rf(o, true);
+        }
+    }
+    let rec = crate::wmobj::EeWonWmEventRec {
+        handler: crate::wmobj::EE_WON_WM_HANDLER_COMPONENT,
+        ..crate::wmobj::EeWonWmEventRec::default()
+    };
+    let ev = EeWonCompEventRec { comp, kind, item, ..EeWonCompEventRec::default() };
+    let e = EeWonCompEvent { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMP_EVENT, rec, ev };
+    Box::into_raw(Box::new(e)) as isize
+}
+
+/// A Rust-made component event freed at its last reference: its component and item given back.
+///
+/// # Safety
+/// `e` came from `new_comp_event` and is not used again.
+pub(crate) unsafe fn free_comp_event(e: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let e = unsafe { Box::from_raw(e as *mut EeWonCompEvent) };
+    for o in [e.ev.comp, e.ev.item] {
+        if o != 0 {
+            crate::gamewin::rf(o, false);
+        }
+    }
 }
 
 /// A game event's record (`e` a live `ComponentEvent*`), None outside the game.
 pub fn event_rec(e: isize) -> Option<*mut EeWonCompEventRec> {
-    let at = EVENT_AT.load(Ordering::Acquire);
-    (at != 0 && e != 0 && is_game()).then(|| (e as usize + at) as *mut EeWonCompEventRec)
+    (e != 0 && is_game()).then(|| (e as usize + EE_WON_COMP_EVENT_AT) as *mut EeWonCompEventRec)
 }
 
 /// `ComponentEvent::SetComponent` on the record: the new component held, the old one given back.

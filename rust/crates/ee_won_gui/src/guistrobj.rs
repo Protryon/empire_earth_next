@@ -595,6 +595,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one listenobj.rs made
         return unsafe { crate::listenobj::free_listener(p as *mut c_void) };
     }
+    // a component event (R6 WON GUI round 44)
+    // SAFETY: as above
+    if unsafe { (*p).kind } == crate::compobj::EE_WON_RC_COMP_EVENT {
+        // SAFETY: one compobj.rs made
+        return unsafe { crate::compobj::free_comp_event(p as *mut c_void) };
+    }
     // SAFETY: the contract: made by Box
     let mut b = unsafe { Box::from_raw(p) };
     b.buf.free();

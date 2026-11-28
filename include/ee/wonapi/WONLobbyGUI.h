@@ -1428,7 +1428,8 @@ inline WindowEventBase* NewUserEvent(void (*inFunc)(int), int inParam) { return 
 
 // a component's event (slot +0x7c; type at +0x14: WONAPI's own ids, 100000 up for the game's). R6 WON GUI round 39:
 // its members and its GUI subclasses' (ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent,
-// TextLinkActivatedEvent: one class, made by the functions of those names) are compobj.rs's record, read and set in
+// TextLinkActivatedEvent: one class; R6 WON GUI round 44: the GUI's events Rust-made, compobj.rs EeWonCompEvent, laid
+// out as this class) are compobj.rs's record, read and set in
 // place by Rust in the game: the type, the broadcast flag, the component and the item (both held), a click's mouse
 // button, double click and place, a selection's active flag; its Deliver (broadcast through the manager, or bubbled
 // up from the component) is guisplit.rs's (the record's handler)
@@ -1444,12 +1445,10 @@ public:
     template <class T> T* GetItem() const { return static_cast<T*>((RefCount*)this->mEv.item); }
     EeWonCompEventRec mEv;
 };
-inline ComponentEvent* ListItemClickedEvent(Component* c, ListItem* i, int button, bool dbl, bool up, int x, int y)
-{
-    ComponentEvent* e = new ComponentEvent(c, up ? ComponentEvent_ListItemUpClicked : ComponentEvent_ListItemClicked, i);
-    e->mEv.button = button; e->mEv.flag = dbl; e->mEv.x = x; e->mEv.y = y;
-    return e;
-}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(ComponentEvent, mEv) == EE_WON_COMP_EVENT_AT, "compobj.rs EeWonCompEvent");
+#pragma clang diagnostic pop
 
 // LobbyEvent adds no members to ComponentEvent (0x20 bytes).
 // Derived lobby events are declared only in WONLobbyEvents.h, owned by core.
@@ -1606,8 +1605,6 @@ public:
     virtual ~RustTextRow() { ee_won_row_free(this->mRow); }
     EeWonRow* mRow;
 };
-inline ComponentEvent* ComboSelChangedEvent(Component* c, TextListItem* i, bool active)
-{ ComponentEvent* e = new ComponentEvent(c, ComponentEvent_ComboSelChanged, i); e->mEv.flag = active; return e; }
 
 // MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
 // Constructor and implicit destructor out of line.
@@ -1779,7 +1776,6 @@ public:
 private:
     intptr_t NCall(ListArea* l,EeWonTNodeCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0);
 };
-inline ComponentEvent* TreeItemOpenedEvent(Component* c, TreeItem* i) { return new ComponentEvent(c, ComponentEvent_TreeItemOpened, i); }
 // TreeArea (0x174 bytes in the original); constructor 0x314ea0.
 class TreeArea : public ListArea {
 public:

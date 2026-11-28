@@ -757,7 +757,6 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
     // (the fields, ScrollTranslate and the segments' references are gamewin.rs list_host_op's in the game)
     // LinkActivated is guisplit.rs's over these two (R6 WON round 33); a segment's members, a link's state and the
     // copy's text are gamewin.rs text_host_op's in the game (R6 WON GUI round 40)
-    case Op::TextDeliverLinkEvent: t->DeliverEvent(TextLinkActivatedEvent(t, Seg(a)), false); return 0;
     case Op::SegIsLink: return Seg(a)->IsLink() ? 1 : 0;
     case Op::TextDrawSeg: WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(Seg(c)->mFont.get(), &Seg(c)->mText), WONDrawNoCall()); return 0;
     // the constructor's statements (guictor.rs; the others, the selection colour and the added segments and parts are
@@ -983,12 +982,6 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     // PointerOutside, TipShow, TipHide, QueueSubMenu and QueueMouseUp are guisplit.rs's over these (R6 WON round 33)
     case Op::TipNew: t->mItemToolTip = new ListAreaToolTip(t); return 0;
     case Op::TipDo: t->mItemToolTip->DoTip(Item(a)); return 0;
-    case Op::DeliverItemClicked: {
-        const EeWonItemClick* k = (const EeWonItemClick*)b;
-        t->DeliverEvent(ListItemClickedEvent(t, Item(a), static_cast<MouseButton>(k->button),
-                                                 t->CheckDoubleClick(k->button), k->up, k->x, k->y), false);
-        return 0;
-    }
     case Op::TipExists: return t->mItemToolTip.get() != NULL ? 1 : 0;
     case Op::TipEndCall: t->mItemToolTip->EndTip(); return 0;
     // (the items' virtuals, their compare and the sort are itemobj.rs's by the item's kind in the game: R6 WON GUI
@@ -997,7 +990,6 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     case Op::NewViewport: return (intptr_t)new ScrollAreaViewport(t);
     // the tree list and its rows (treeobj.rs)
     case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
-    case Op::DeliverTreeOpened: t->DeliverEvent(TreeItemOpenedEvent(t, (TreeItem*)a), false); return 0;
     // the constructors' statements (guictor.rs: the list area's, the multi-column list's, the menu's)
     case Op::CtorMenuBackground: static_cast<PopupMenu*>(t)->SetBackground(WONShellNew(EeWonShellKind::MsPopup)); return 0;
     default: return ComponentOp(t, op, a, b);

@@ -34,7 +34,6 @@ public:
     bool mPressed;
     int mDownColor,mNormalColor;
 };
-inline ComponentEvent* TextLinkActivatedEvent(Component* c, TextSegmentBase* link) { return new ComponentEvent(c, ComponentEvent_TextLinkActivated, link); }
 enum TextFlags {
     TextFlag_WordWrap=0x01,TextFlag_AllowSelection=0x02,TextFlag_ScrollOnBottom=0x04,
     TextFlag_ShowPartialLines=0x08,TextFlag_ScrollFullLine=0x10,TextFlag_DelayWordWrap=0x20
