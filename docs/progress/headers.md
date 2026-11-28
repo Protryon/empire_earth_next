@@ -363,6 +363,11 @@ Measures). No forks (disk). Base: 14ec12ad7 (round 4 after batch 31; origin/rust
   seeds 2-7 identical with it on). A lane can now read such a record at `offset_of!(Head, field)` and drop its layout
   entry; the classes whose bases follow a C++ class with members (EEUnit, EEComplexUnit, EEMap, EEComputerPlayer,
   EEPhysics, EETown) get a head once that class's members are records.
+  Game core round 20 (fork A) added EECalamity, EEEnvironmentManager, EEGameState, EEGameOptions,
+  EEGameOptionsPlayer, EETerrainTable, EEServer and EEClient (20 record bases in all), with the lle base heads
+  `FSPersistentHead`, `TSLockableHead` and `NESynchronousCommunicationsHead` (NESynchronousServer/Client add no
+  member): the record casts CalFields, CalLinks, DeFields, StTail, WOptions, OptFields, C11PlayerFields, C11SvTail and
+  C11ClTail went, gamecpp records.rs reading at the heads' offsets.
 - **Hot headers** (item 4; build/hd5/outline.py moves the member bodies that name a header's declarations to the
   class's .cpp, the declaration with its defaults and comments staying):
   - EEPlayer.h: 139 bodies (EEPlayer.cpp; the tech tree classes' to EETechTree.cpp), EESaveIsPrimitive,
