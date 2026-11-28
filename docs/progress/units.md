@@ -685,6 +685,19 @@ Targets: the RTSUnit and EEUnitGoal layout entries are gone; files: 5 lane .cpp 
 origin/rust); C++ lines and logic: met against origin/rust (-1,598, -301), not by the round's own commits (-670, -30):
 most of the round moved fields and shims, not logic.
 
+Gates on 674669c42 (the batch 32 merge plus docs): the builds `--sim` and the test profile 0/0; headers current
+(367); Rust gate PASS (its first run failed on ee_base's `native_error_keeps_the_last_nonzero`, a global the
+parallel `ts` test also writes; the rerun passed); oracle seeds 2-7 identical to origin/rust 9d7c720d7's (a fresh
+build in a scratch worktree); captures late, units, groups, placement, calamity (the calamity class's record) and
+transport PASS; the oracle profile FAILS on CAMU seeds 2 and 3 only, and origin/rust 9d7c720d7 built the same day
+gives the same two digests (the camera's viewport: every lane's sim_editor run of 2026-11-27 shows the same new view
+rectangle, so the display or batch 32, not this round); sim_editor FAILS the same way (the saved view and edge scroll
+rectangles only); saveload matrix PASS; scenario_check 27/27; won_host_coverage PASS; gates.sh GATES PASS (tour;
+ai-game units [4, 36, 37], alive_computers [2, 3], classic_lua twice; lan-game); xbuild wontest 184/186: won_persistobj_test
+and won_routemsg_test ran past 10-15 minutes under load and were killed (alone too; game core's run the same day
+killed persistobj after 1,200 s), no mismatch reported. Not run (lane check set): missile, effects, space, app,
+scenario captures, plain saveload, eedata, the harness tours.
+
 ## What is left (behaviour)
 
 - **Round 15's measure**: the phase-1 cases credited to the units' classes in game core's files; the "(rust-derived)"
