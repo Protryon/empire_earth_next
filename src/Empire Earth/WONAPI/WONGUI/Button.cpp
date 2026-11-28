@@ -199,7 +199,6 @@ extern "C" intptr_t ee_won_guicpp_combo_call(void* inComp, EeWonGuiOp op, intptr
     // the parts, the input box's calls, the item's text, the undo text and the popup its game_combo_op's: round 41)
     case Op::ComboInsertString: return (intptr_t)t->mListArea->InsertString(*(const GUIString*)a, (int)b);
     case Op::ComboDeliverSel: t->DeliverEvent(ComboSelChangedEvent(t, Item(a), b != 0), false); return 0;
-    case Op::ListenTo: Comp(a)->AddListener(new ComponentListenerComp(t)); return 0;
     default: return CtlOp(t, op, a, b, c, d);
     }
 }
@@ -424,24 +423,14 @@ namespace WONAPI {
 
 // ---- the menu item's constructor and the popup menu's AddItem overloads (MenuItemLifetime.cpp and MenuAddItem.cpp
 // until R6 WON GUI round 36)
-// Creates an enabled menu item with the given text and listener and menu id 0
-MenuItem::MenuItem(const GUIString& text,ComponentListener* listener)
-    :TextListItem(text),EeWonMenuItemRec{0,false},mListener(listener) { this->mKind=EeWonListItemKind::Menu; }
-// Adds a text item with a menu id and no listener (this overload is 0x006fd440; the listener overload
-// below is 0x006fd460)
-MenuItem* PopupMenu::AddItem(const GUIString& text,int id)
+// Creates an enabled menu item with the given text and menu id 0 (its listener, never set, went: R6 WON GUI round 43)
+MenuItem::MenuItem(const GUIString& text) :TextListItem(text),EeWonMenuItemRec{0,false} { this->mKind=EeWonListItemKind::Menu; }
+// Adds a text item with a menu id (0x006fd440; 0x006fd460 added a listener, always NULL)
+MenuItem* PopupMenu::AddItem(const GUIString& text,int id) { return this->AddItem(text,static_cast<NativeImage*>(NULL),id); }
+// Adds a menu item with text, icon and menu id, resizes the menu to fit and returns the item
+MenuItem* PopupMenu::AddItem(const GUIString& text,NativeImage* icon,int id)
 {
-    return this->AddItem(text,static_cast<ComponentListener*>(NULL),id);
-}
-// Adds a text item with a listener and menu id and no icon (0x006fd460)
-MenuItem* PopupMenu::AddItem(const GUIString& text,ComponentListener* listener,int id)
-{
-    return this->AddItem(text,static_cast<NativeImage*>(NULL),listener,id);
-}
-// Adds a menu item with text, icon, listener and menu id, resizes the menu to fit and returns the item
-MenuItem* PopupMenu::AddItem(const GUIString& text,NativeImage* icon,ComponentListener* listener,int id)
-{
-    SmartPtr<MenuItem> item=new MenuItem(text,listener);
+    SmartPtr<MenuItem> item=new MenuItem(text);
     item->mMenuId=id;
     item->mImage=icon;
     this->InsertItem(item.get());

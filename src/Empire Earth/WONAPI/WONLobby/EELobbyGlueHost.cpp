@@ -92,6 +92,7 @@
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
+#include "rust/won_gui/listenobj.h" // the color button's listener
 #include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
@@ -153,7 +154,7 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::DrawFrame: LobbyDrawFrame(*g, (int)b, (int)c, (int)d, (int)e, f != 0); return 0;
     case Op::ChooserRust: return (intptr_t)reinterpret_cast<EELobbyColorChooser*>(a)->mRust;
     case Op::SetDesiredSize: aComp->SetDesiredSize((int)b, (int)c); return 0;
-    case Op::AddListener: aComp->AddListener(new ComponentListenerComp(reinterpret_cast<Component*>(b))); return 0;
+    case Op::AddListener: aComp->AddListener(ee_won_listener_comp(reinterpret_cast<Component*>(b))); return 0;
     case Op::Parent: return (intptr_t)aComp->mParent;
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
     case Op::LocalToRoot: aComp->LocalToRoot(*reinterpret_cast<int*>(b), *reinterpret_cast<int*>(c)); return 0;

@@ -154,7 +154,6 @@ struct ComponentConfigInit : public ComponentInit {
 
 class Graphics;
 class RootContainer;
-class ComponentListener;
 
 // a GUI component (0x30 bytes: EELobbyColorChooser's members start at +0x30; vtable 0x84d71c, 43
 // slots). Unknown slots are named by vtable offset. The inline bodies are the COMDATs the first lobby unit
@@ -244,7 +243,8 @@ public:
     Font* GetDefaultFont();
     Font* GetNamedFont(const std::string&); // 0x2f5b30: looks the font up in the window manager
     Font* GetDefaultFontMod(int inStyle, int inSize);
-    void AddListener(ComponentListener* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
+    // the listener: a Rust one (listenobj.rs ee_won_listener_comp, ee_won_listener_func; R6 WON GUI round 43)
+    void AddListener(void* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
     void SetDesiredSize(int w, int h) { this->KCall(EeWonCompCall::SetDesiredSize,w,h); }
     void Fn2F5380(int inType, int inParam) { this->FireEvent(inType, inParam != 0); } // 0x2f5380: FireEvent's older name
     void FireEvent(int t, bool n=false) { this->KCall(EeWonCompCall::FireEvent,t,n); }
@@ -1042,35 +1042,9 @@ struct PopupParams {
     int mx,my; //14/18
     WONRectangle mAvoidRect; // at +0x1c..0x2b; the struct is 0x2c bytes
 };
-// gets a component's events (vtable 0x84d...; 2 slots)
-class ComponentListener : public RefCount {
-public:
-    virtual void HandleComponentEvent(ComponentEvent*) {}   // the base listener ignores events
-};
-
-// Callback object (0x0c bytes): RTTI 0x451ad8, allocated at 0x359089.
-// Its slot 4 callback is 0x3590d0.
-class ComponentListenerFunc : public ComponentListener {
-public:
-    typedef void (*Callback)(ComponentEvent*);
-    ComponentListenerFunc(Callback callback) : mCallback(callback) {}
-    virtual void HandleComponentEvent(ComponentEvent* event) { this->mCallback(event); }
-    Callback mCallback; //08; implicit real base/member cleanup
-};
-
 // ComponentExtra (0x1c bytes; RTTI 0x4d5eb8, vtable 0x44d714; allocated by Component::AllocateExtraStuff, 0x2f4ac0):
 // the colour scheme, the listener, the default cursor (held), the background grabber (owned), the tool tip and its
 // flag are compobj.rs's EeWonCompExtraData since R6 WON GUI round 36; Component's destructor frees it.
-
-// a listener that hands the events on to a component (0x0c bytes; vtable 0x84c134: ??_G ICF-folded 0x291f6f,
-// +0x04 0x337bf0)
-class ComponentListenerComp : public ComponentListener {
-public:
-    ComponentListenerComp(Component* inComponent) : mComponent(inComponent) {}
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->mComponent->HandleComponentEvent(e); }
-
-    Component* mComponent;                  // +0x08
-};
 
 // WONAPI's drawing context (provisional method names; the original's was 0x38 bytes, vtable 0x450fe8). R6 WON GUI
 // round 35: the one Graphics is the platform's (MSGraphics and PlatGraphics folded in): the drawing answered on the
@@ -1642,9 +1616,8 @@ class PopupMenu;
 class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
-    MenuItem(const GUIString&,ComponentListener*);
+    MenuItem(const GUIString&);
     SmartPtr<PopupMenu> mSubMenu;            // +28
-    SmartPtr<ComponentListener> mListener; // at +0x34
 };
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
 // ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
@@ -1848,8 +1821,7 @@ public:
     virtual void HandleComponentEvent(ComponentEvent* e) { this->PCall(EeWonMenuCall::HandleEvent,(intptr_t)e); }
     virtual void ListSelChangedHook() { this->PCall(EeWonMenuCall::ListSelChangedHook); }
     MenuItem* AddItem(const GUIString&,int); //2fd440,ret8
-    MenuItem* AddItem(const GUIString&,ComponentListener*,int);
-    MenuItem* AddItem(const GUIString&,NativeImage*,ComponentListener*,int); //2fd480,ret10
+    MenuItem* AddItem(const GUIString&,NativeImage*,int); //2fd480,ret10 (the listener, always NULL, went: R6 WON GUI round 43)
     void AddSeperator(); //2fd8b0,ret0
     void EndSubMenu() { this->PCall(EeWonMenuCall::EndSubMenu); }
     void CheckSubMenu() { this->PCall(EeWonMenuCall::CheckSubMenu); }

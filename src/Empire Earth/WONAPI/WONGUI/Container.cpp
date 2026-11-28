@@ -230,7 +230,6 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
         return (intptr_t)w->GetFont(descriptor).get();
     }
     case K::EvNew: return (intptr_t)new ComponentEvent(t, (int)c);
-    case K::LHandle: ((ComponentListener*)b)->HandleComponentEvent((ComponentEvent*)c); return 0;
     case K::GSizeChanged: g->SizeChanged((Component*)c); return 0;
     case K::GPrePaint: g->PrePaint((Component*)c, *(Graphics*)d); return 0;
     case K::GPaint: g->Paint((Component*)c, *(Graphics*)d); return 0;

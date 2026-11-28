@@ -665,6 +665,16 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
         // the lists' (R6 WON GUI round 43: by the item's kind, itemobj.rs)
         Op::ItemSetPos | Op::ItemSetPosXY | Op::ItemContains => return crate::itemobj::game_op(comp, op, a, b, c, 0),
         Op::ItemRelease | Op::LayRelease => return rf(a, false),
+        // `a->AddListener(new ComponentListenerComp(this))` (a combo box's list box, a scroller's bar or area): a Rust
+        // listener (listenobj.rs, R6 WON GUI round 43)
+        Op::ListenTo if comp != 0 && crate::compobj::is_game() => {
+            let l = crate::listenobj::ee_won_listener_comp(comp as *mut c_void) as isize;
+            // SAFETY: the game's live component `a` (the op's contract)
+            unsafe {
+                crate::compobj::ee_won_comp_call(a as *mut c_void, crate::compobj::host(), K::AddListener, l, 0, 0)
+            };
+            return Some(0);
+        }
         Op::EventType
         | Op::EventComponent
         | Op::EventControlId

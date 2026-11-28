@@ -249,7 +249,6 @@ extern "C" intptr_t ee_won_guicpp_scroller_call(void* inComp, EeWonGuiOp op, int
     case Op::ComponentHandleEvent: t->Component::HandleComponentEvent((ComponentEvent*)a); return 0;
     case Op::VirtSizeChanged: t->Virtual08(); return 0;
     case Op::VirtNotifyScrollChange: t->NotifyScrollChange(a != 0); return 0;
-    case Op::ListenTo: Comp(a)->AddListener(new ComponentListenerComp(t)); return 0;
     case Op::AreaAdjustPosition: area->AdjustPosition(b != 0); return 0;
     case Op::AreaMouseWheel: return area->MouseWheel((int)b) ? 1 : 0;
     default: return ContainerOp(t, op, a, b, c);

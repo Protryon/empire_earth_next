@@ -892,7 +892,17 @@ impl Comp {
         }
         if self.has_extra(c) && self.extra(c, EeWonCompExtra::Listener) != 0 {
             let l = self.extra(c, EeWonCompExtra::Listener);
-            self.h(K::LHandle, l, ev, 0);
+            // a Rust listener (listenobj.rs, R6 WON GUI round 43): its component's HandleComponentEvent, or its
+            // function; a driver's C++ one through the host
+            // SAFETY: the extra data's live listener, the live event
+            if unsafe { crate::listenobj::is_listener(l) } {
+                // SAFETY: as above
+                if let Some(t) = unsafe { crate::listenobj::handle(l, ev) } {
+                    self.h(K::VHandleEvent, t, ev, 0);
+                }
+            } else {
+                self.h(K::LHandle, l, ev, 0);
+            }
             return;
         }
         let p = self.parent(c);
