@@ -73,6 +73,11 @@ fn part_actions_reread_the_part() {
     let starts: Vec<(i64, i64)> =
         m.log.iter().filter(|l| l.0 == EE_UNITS_UPD_X_START_ACTION_OF).map(|l| (l.1, l.2)).collect();
     assert_eq!(starts, vec![(11, 3), (12, 3)]);
+    // a lone gate piece: no door, nothing started
+    let mut m = Mock::default();
+    m.answers.insert(EE_UNITS_UPD_X_UNIT, 10);
+    split(&mut m, EE_UNITS_ACT_GATE_PARTS_ACTION, 3);
+    assert!(!m.log.iter().any(|l| l.0 == EE_UNITS_UPD_X_START_ACTION_OF));
     let mut m = Mock::default();
     m.answers.insert(EE_UNITS_UPD_X_UNIT, 10);
     m.parts.insert(10, 11);
