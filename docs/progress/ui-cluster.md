@@ -272,3 +272,12 @@ What is left: the shims that reach a game override or a game class's state that 
 the backgrounds' Open/Load, EEUIFMainGame's and the civ builder's list fields), `dynamic_cast` checks the kinds cannot
 tell apart (list vs combo), UIBitmap (no registry kind), shims making a C++ UWideString/UString in place, `new
 GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, units) that are not toolkit chains.
+
+## Round 17 (LLE/UI round 4: branch `rust-lleui4`, forks `rust-lleui4-a` (UI thread records), `-b` (dead Rust exports), `-c` (screens records), `-d` (call records, round trips, UI class members into records), `-e` (shims over Rust's controls and GE objects), 2026-11-27)
+
+- The data records pass, phase 1: EEUserInterface.cpp's 112 and EEScreens.cpp's 67 field-only shims over Rust records read in Rust (uit_direct.rs, scr_rec.rs); `ee_screenscpp_rec_offset` has 20 rows (SciForm 18, ShellSlots 19).
+- Phase 2 for five classes: EEUIFMainGame's wall and gate placements, EEUICPortrait's unit (`mUnitID`), EEUIShellControl's slots (`EeScreensShellSlots`), EEUIBGenericBackground's tint, EEUISCIFormManager's open files.
+- 41 more record and class-view reads, 14 round trips (C++ shims that only called Rust), 220 shims answered through `ee_ui::direct`, ee_render's `cppobj` and gViewport's storage (obj_direct.rs).
+- 114 dead Rust exports and two generated headers deleted (529 more wait in files other lanes change).
+- Measure: -717 C++ lines for the round (shim -722), no files; against origin/rust 9d7c720d7: 74,869 / 199 -> 73,616 / 191.
+- Left: ~1,770 shims, nearly all over game state, C++ strings in place, `new`/`delete`, reference-counted C++ objects, ambiguous `dynamic_cast`s, the rasterizer's draws (the store gate), EEScratch values and other lanes' classes' members; EEFOFindNewTargetNearOldTarget.cpp's 25 unit-host field cases and RTSGraphics' two empty modes wait for rust-headers4 / rust-playertech4; the NE's message ops, the store gate's surfaces and the toolkit's constructors were not started.
