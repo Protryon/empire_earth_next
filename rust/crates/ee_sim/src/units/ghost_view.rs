@@ -172,6 +172,15 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             let map = WorldView::global(&t)?.map()?;
             i64::from(map.tile(b as c_long as i64, c as c_long as i64).is_some())
         }
+        // units round 16: `EEIsTileUnblocked(mPlayer, mUnitClass->GetUnitType(), map->GetTile(b, c))`
+        EE_UNITS_GHOST_TILE_UNBLOCKED => {
+            let map = WorldView::global(&t)?.map()?;
+            let tile = map.tile(b as c_long as i64, c as c_long as i64).map_or(0, |k| k.handle());
+            // SAFETY: as above
+            let player = unsafe { (*g()?).mPlayer } as usize as u64;
+            let unit_type = gc()?.unit_type() as c_long as i32;
+            i64::from(crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(player, unit_type, tile))
+        }
         EE_UNITS_GHOST_TILE_FIRST_NODE => {
             let map = WorldView::global(&t)?.map()?;
             // SAFETY: a live tile's node list

@@ -6285,6 +6285,9 @@ constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT = 4021;
 /// `sprintf(theText, "The Object Type was %s", mUnitClass->mName)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT = 4023;
 
+/// `(const char*)mUnitClass->mName` (units round 16: the text above is formatted in ghost_scratch_view.rs)
+constexpr static const int32_t EE_UNITS_GHOST_M_CLASS_NAME = 4040;
+
 /// checksum `a`'s `AddChecksum(theText, b)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_ADD = 4022;
 

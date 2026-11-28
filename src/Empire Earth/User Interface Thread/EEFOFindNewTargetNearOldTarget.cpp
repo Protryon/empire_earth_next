@@ -428,19 +428,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     return 0;
 }
 
-// Shapes a wall ghost as the piece for a corner
-// (the ghost's SetAnimation reads no transformation: its facing is set first)
-void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long inRaisedCorners)
-{
-    inGhost->SetAnimation(EEOrientWallPiece(inGhost->mTransformation, inCorner, inRaisedCorners));
-}
-
-// Returns the frame set of a wall piece for a corner (1..12) and sets its facing
-long EEOrientWallPiece(GETransformation& ioTransformation, long inCorner, long)
-{
-    return ee_units_uu_orient_wall_piece(reinterpret_cast<EeGeTransformation*>(&ioTransformation), (int32_t)inCorner);   // uu_ffi.rs
-}
-
 // Moves a unit to a transformation, snapping to the closest tile when off the map
 void EEUpdateUnitTile(GETransformation* inTransformation, EEComplexUnit* inUnit, long* outX, long* outY)
 {
