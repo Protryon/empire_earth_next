@@ -148,20 +148,20 @@ void ee_rts_map_apply_vertex_colors(void *map);
 /// `RTSMiniMap::RTSMiniMap`.
 ///
 /// # Safety
-/// `map` is the C++ object under construction, `screen` a live screen.
-void ee_rts_minimap_construct(void *map, void *player, void *screen);
+/// `map` is the C++ object's record under construction, `screen` a live screen.
+void ee_rts_minimap_construct(EeRtsMiniMapFields *map, void *player, void *screen);
 
 /// `RTSMiniMap::~RTSMiniMap`.
 ///
 /// # Safety
-/// `map` is the C++ object being destroyed.
-void ee_rts_minimap_destruct(void *map);
+/// `map` is the C++ object's record being destroyed.
+void ee_rts_minimap_destruct(EeRtsMiniMapFields *map);
 
 /// `RTSMiniMap::Ping`.
 ///
 /// # Safety
-/// `map` is the live object.
-void ee_rts_minimap_ping(void *map, const EeGe2DPoint *point);
+/// `map` is the live object's record.
+void ee_rts_minimap_ping(EeRtsMiniMapFields *map, const EeGe2DPoint *point);
 
 /// `RTSMouse::RTSMouse` (after `mFrame`).
 ///

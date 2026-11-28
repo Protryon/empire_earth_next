@@ -31,6 +31,13 @@ struct EeGe2DPoint {
   float mY;
 };
 
+/// `GETransformation` (sizeof 0x40): row-major 4x4, the translation in column 3.
+///
+/// The C++ class derives from it (its members are these fields, by the C++ names).
+struct EeGeTransformation {
+  float mMatrix[4][4];
+};
+
 /// `GEQuaternion` (sizeof 0x10).
 ///
 /// The C++ class derives from it (its members are these fields, by the C++ names).
@@ -48,13 +55,6 @@ struct EeGe3DPoint {
   float mX;
   float mY;
   float mZ;
-};
-
-/// `GETransformation` (sizeof 0x40): row-major 4x4, the translation in column 3.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-struct EeGeTransformation {
-  float mMatrix[4][4];
 };
 
 /// `GEVector` (sizeof 0xc).
