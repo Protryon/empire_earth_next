@@ -553,3 +553,108 @@ eedata check/cppgate (no table, rule or text compiler change).
   batch 33 has placed them.
 - Another probe pass finds few: what is left is mostly virtual, harness-named, overloaded or with mismatched
   argument types.
+
+## Round 7 (branch rust-headers7, 2026-11-28): batch 33 merged, round 5's blocks compacted, include trims, census 2, the release workflows
+
+State: items 1-4 of the brief done; item 5 (heads for EEUnit and EEComplexUnit) left to units 16, whose brief
+owns it. The C++ fell by 589 lines (target -500). No forks. Base: rust-headers6 (332c06cb9); batch 33 merged
+from the local rust-batch33 (0e96645f2) while its full check ran, then origin/rust once it landed (73a5c9141,
+499af2cb0: e0f74e985 and 6a3edd4b4, the two WON driver fixes, merged clean).
+
+### What moved
+
+- **Batch 33 merged** (a3ae9b8bb). Round 6 against the batch: 72 conflicted files, 81 hunks. build/hd7/resolve.py
+  settled the hunks where one side edited lines one for one and the other only deleted lines (the members batch 33
+  inlined at their callers go, with the out-of-line bodies round 6 had given them); sethunk.py the 19 others by
+  hand; port_ud.py re-applied round 6's line edits (the probe passes' inlines) to the 33 files batch 33 deleted or
+  folded (the UI thread's, the toolkit's and the graphics engine's one units, EEUnitAI.cpp for EEUnitAction.cpp,
+  EEPlayer.cpp for EETechTree.cpp). EECalamity's and EECalamityManager's out-of-line bodies went to
+  EEContagionManager.cpp (the calamities' last unit), EEUnitAction::GetScript's to EEUnitAI.cpp. Batch 33's new code
+  that named shims round 6 had removed (SetGoal, StartAction, ActionChanged, GetNextWaypointPoint, ComputeRoll,
+  EELocationGoalPoint, Lock/Unlock, SetAnimation) calls the Rust exports; the units whose new code reached
+  rust/game/gamecpp.h through the headers round 6 took off it include it; cu_view.rs's edge test reads the RTSMap
+  record at RtsMapHead's offset (round 6 dropped rts_map_fields).
+- **split.rs** (item 1, 44c621f25): batch 33's math header chain is right (GEVector in GE3DPoint.h, GE3DPlane in
+  GE3DLine.h, GEOrientation in GETransformation.h; the chain is LowLevelEngine.h's geometry block) and kept.
+  GEBoundingBox is off CPP_VALUES: its header is GEModel.h now, which includes render's function headers and
+  `<map>`, so a records header including it would rebuild with every render FFI change. No record has a bounding
+  box member, so no header changed.
+- **Round 5's out-of-line blocks one line a body** (item 2, 84aef559b, build/hd6/compact.py): EEPlayer.cpp (139),
+  EEMap.cpp, EECameraControl.cpp, EETile.cpp, EEWorld.cpp, RTSTile.cpp, EEGameOptions.cpp, RTSWorld.cpp, RTSMap.cpp:
+  -217.
+- **Header includes** (item 2's htrim, two chunks: a500cedb0, 2d551e2ab; build/hd3/htrim.py over the lane's 129
+  headers, game core's EEMap/EEWorld/EETile/RTS*/EEGameOptions left out): 22 includes every user compiles without,
+  mostly function headers (rust/data/media.h x 5, rust/data/tables.h x 3, rust/sim/astar.h x 2, ...). The trim also
+  found 26 records headers redundant; those were put back (build/hd7/keeprec.py): a header naming a record keeps
+  its records header. EERandomMapIDs.h, left empty, is gone.
+- **Stale unit includes** (6c635dd08, build/hd7/trim7.py: round 2's trim.py, includes inside `#if` and platform/
+  ones kept): 314 includes in 61 units under Scenario Manager, Scenario Editor (and its Actions), Graphics Thread,
+  Persistent, Data Pre-Loading Thread, Database, Campaign, Random Map, Calamities, Actions, Physics Thread. A /Zs
+  compile does not link: EECampaignProgress.cpp's own declaration of CivBuilderEditCurrentCivilization (inline in
+  ee/EECivilizationBuilder.h) compiled without the header and was unresolved at the link (fixed in the next
+  commit: the header again, the local declarations gone). Every trim must be followed by a link.
+- **Uncalled members** (243d7e723, build/hd3/tools/uncalled.py, then a repo-wide grep): 16 members of the lane's
+  headers named only by their declaration (EEAIContinentManager's RemoveArea/AddArea/NewSerial, EETown's Merge and
+  RefreshPatrolGroup, three EECombat formulas, EESMObject's three getters, ...).
+- **A probe pass on the lane's classes** (7003d787b): of 187 one-call shims the probe planned, the 55 of the lane's
+  own classes were tried; 4 went (EEEvent::GetEventEffect, EEInfluenceTable::RemoveUnit, EESMBits, EESMFloat), the
+  rest have arguments whose types differ from the shims' parameters. The other 132 are in active lanes' classes.
+- **Census 2** (item 3): scratchpad census/census2.csv, census2.json and census2_delta.md (build/hd7/census,
+  census_delta.py). Against census 1 (rust at 38bb1e104): field-only host cases 1,539 -> 1,179 (on record members
+  648 -> 469), field-only bridges 315 -> 266, host cases in all 14,266 -> 12,218; by lane units -126, game core -65,
+  player/tech -59, WON GUI -37, WON lobby/net -33, LLE/UI -6 host cases. The world layout grew 128 -> 141 entries
+  and the other offsetof registrations 122 -> 189 (new Rust readers: heads, the herd/town/formation views, WON GUI's
+  tables). The lane's own headers hold no record-member host case or bridge: phase 1 had nothing to do here.
+- **The release workflows** (item 4, d425daa68): release.yml's Windows job caches `toolchain` on fetch_posix.py's
+  hash as ci.yml does instead of running the removed tools/fetch_wgpu.py; its Linux and macOS jobs and
+  sim-linux.yml fetch `sdl3 fonts` (fetch_posix rejects `wgpu`); its Linux packages add libclang-dev as posix.yml's.
+  Every workflow parses (PyYAML) and every tools/ script they name exists; Actions cannot run here.
+
+### Measures (port_metrics a3ae9b8bb -> tip, the round's own commits)
+
+| part | cpp_lines | code | shim | logic |
+|---|---|---|---|---|
+| compact (round 5's blocks) | -217 | -102 | -99 | -3 |
+| probe pass (4 shims) | -3 | -5 | -5 | 0 |
+| header includes (2 chunks, EERandomMapIDs.h) | -31 | 0 | 0 | 0 |
+| uncalled members | -22 | -17 | -16 | -1 |
+| unit includes (+ the EECampaignProgress fix) | -316 | -2 | 0 | -2 |
+| **round** | **-589** | -126 | -120 | -6 |
+
+cpp_files 0 (EERandomMapIDs.h is a header), classes 0, extern_c 0, rust_hdrs 0, unsafe 0, layout 0. Against
+origin/rust (73a5c9141): -389 C++ lines, logic +434 (round 6's bodies moved out of line count as logic in the .cpp
+files), extern_c 0, unsafe 0. No behaviour change: the oracle is identical.
+
+### Gates (on 6c635dd08 + the EECampaignProgress fix, then again after merging origin/rust: 499af2cb0)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (EE-AOC 218, EE-SIM 219, test 218 inputs), both tips |
+| `rust_build.py header` / `gate` | current (379 headers) / PASS (after the merge) |
+| oracle seeds 2-7 | identical to batch 33's b33q (objU) and to round 6's hd6; again after the merge |
+| captures oracle, late, units, groups, scenario, calamity, effects | PASS (598, 598, 510, 6, 113, 623, 18 digests; late after the merge) |
+| saveload matrix | PASS |
+| `scenario_check.py` | 27/27 |
+| `sim_editor.py`, `--civbuilder` | PASS (14,448), PASS (4,062): batch 33's fixed display |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS; wontest before the merge failed to compile won_lobby33_world.h (batch 33's 6a3edd4b4 fixes it), after it 186/187 with won_persistobj_test timed out under load (1,200 s), alone exit 0 |
+| `gates.sh` | GATES PASS: tour; ai-game time-cap units [4, 36, 37], alive_computers [2, 3], classic_lua x 2; lan-game (after the merge) |
+| editor tour | PASS |
+
+Captures: oracle and late (always); units (the merge's unit host edits), groups (EEFormation), scenario (the
+scenario manager's and editor's units, the probe's EESMBits/EESMFloat), calamity (EEContagionManager's new
+bodies), effects (EEEffectHost's includes). Not run: transport, space, missile, app, placement; eedata
+check/cppgate (no table, rule or text compiler change). The first gate run was spoiled by a second copy of the gate
+script (see PORT_LEARNINGS): oracle and late were rerun clean.
+
+### Left
+
+- Item 5: EEUnit's and EEComplexUnit's heads are units 16's (its brief item 2); the tooling is docs "How to add a
+  record" and round 5's record_head!.
+- The include trims did not touch game core's headers (EEMap, EEWorld, EETile, RTS*, EEGameOptions) nor the units
+  of the active lanes (Empire Earth/, Units/, Player/, AI Thread/, the UI thread, LLE, WON): the same tools apply.
+  Run `xbuild.py wontest --no-run` after each chunk (the drivers are outside the exe's units).
+- The probe's other 132 planned shims are in the active lanes' classes (EEComplexUnit, EEPlayer, the LLE's
+  GETerrainMesh/GESurface, RTSGraphics, RTSUnit); most fail on argument types.
+- Rust exports left without a C++ caller by the uncalled members (ee_cp_town_merge, ee_cp_town_refresh_patrol_group,
+  ee_astar_cm_add_object_area, ee_astar_cm_remove_object_area, the three captured combat formulas) could lose
+  `#[no_mangle]` if no Rust calls them.

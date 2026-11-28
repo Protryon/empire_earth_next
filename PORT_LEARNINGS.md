@@ -43041,3 +43041,35 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   oracle seeds 2-7 identical to the main checkout's `ref`; won_host_coverage PASS; scenario_check 27/27 (a first run under load: 26/27, one
   scenario's start timed out; 27/27 alone); `gates.sh` GATES PASS (its tour's
   gameplay frame 1536x864: the live game follows the desktop, as it should).
+
+## The game headers lane, round 7: batch 33 merged over round 6, include trims, census 2, the release workflows (build/hd7; branch rust-headers7, 2026-11-28)
+
+- Merging a lane whose round moved bodies out of line against a batch that inlined shims at their callers: most
+  hunks are one side's one-for-one line edits against the other's pure deletions. build/hd7/resolve.py takes the
+  edited lines minus the deleted ones; that left 19 of 81 hunks for hand work. Files the batch deleted or folded
+  into one unit get the round's -/+ line pairs re-applied wherever the old line now lives (port_ud.py); the
+  out-of-line definitions of members the batch removed show up as "does not match any declaration" at the compile.
+- The other way round: the batch's new code calls shims the round deleted ("no member named"), and names Rust
+  exports of a function header the round took off a class header ("undeclared identifier ee_gamecpp_*"). Both are
+  compile errors, so a compile-only pass after the merge lists them all; the fixes are the shim's body at the call
+  and the narrow rust/<crate>/<module>.h include in the unit.
+- A /Zs include trim proves only that a unit compiles. A unit with its own declaration of a function the dropped
+  header defined inline (EECampaignProgress.cpp's CivBuilderEditCurrentCivilization) compiles and fails at the link.
+  Link after every trim, and check that no dropped header defines a macro the unit tests in `#if` (none did).
+- htrim on class headers finds the records headers redundant wherever another include brings them; the records
+  pass wants a header that names a record to include its records header, so those drops are put back
+  (build/hd7/keeprec.py) and only function headers and class headers go.
+- `--compile-only` after a Rust-side merge conflict compiles the C++ against the old Rust library: a stale layout
+  field name (cu_view.rs's `rts_map_fields`) appears only when cargo builds the library (build.py without
+  --compile-only).
+- Two copies of one check script under one run name corrupt each other: a gates script stopped by the agent's
+  task stop kept running (the stop ended only the outer shell), and the restarted copy wrote the same
+  build/rust_oracle/<name> and build/sim_capture/<name>-* files. The symptoms: oracle traces cut short mid-game
+  (seeds 3 and 4: identical prefixes, then the end of the file) and `sim_capture.py check` failing with
+  `KeyError: 5`. Look for a second `bash ...gates*.sh` with `ps -ef` before rerunning, kill it, delete its runs.
+- The WON drivers (tests/won, `xbuild.py wontest`) compile game headers and .inl hosts outside the exe's units, so
+  an include trim checked against the exe's units (htrim.py, trim.py) cannot see them: round 5's narrowed headers
+  broke won_lobby33_world.h (ee_won_crc16_put undeclared) and won_gfxobj_test (its `#define Font` met the records
+  enum), and this round's first gate run hit the first one again before batch 33's fix arrived. After every
+  include chunk run `python -I tools/xbuild.py wontest --no-run` (compile and link the drivers, no run) before
+  committing; a trim tool that wants to be complete should add the drivers' translation units to each header's users.
