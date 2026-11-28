@@ -43065,3 +43065,37 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   unchanged (the TS golden's trace is the same).
 - Lesson: anything a new thread reads at once (its own object, its slot in the creator) is written before the
   thread starts; a creator's store after `CreateThread` is a race the 32-bit original never had.
+
+## Two outside pull requests ported onto rust: the Linux LAN join (PR #5) and the retail campaigns (PR #4) (branch rust-prfix, 2026-11-27)
+
+Both PRs target main, whose C++ the rust branch has mostly replaced, so each fix was checked against the Rust code
+that now owns it and reimplemented there.
+
+- **PR #5, SendBytesOp built over a null buffer** (clang dropped ByteBuffer's null check; the joiner read 0x10):
+  already fixed on rust. The socket ops are Rust (ee_won_net sockops.rs): `SendMsgOp` inits with data 0, and
+  `hold` skips a null reference; no C++ `SendBytesOp` class remains.
+- **PR #5, the lobby checksum compared sign-extended**: already right on rust. eegame.rs reads ReadLong through
+  the host as an `isize` and compares `as u32` with the u32 checksum: only the low 32 bits.
+- **PR #5, 127.0.1.1 on Ubuntu**: ported. ee_won_net ipobj.rs `local_addr` lets a loopback answer (a loopback
+  choice, or the name resolving to 127.x) give way to the first non-loopback adapter; `set_local_host` also
+  accepts an adapter's address. The host name is still tried first when no adapter is chosen, so Windows (whose
+  name resolves to a LAN address) answers as before; the PR tried the adapters first. LobbySetNetworkAdapter
+  broadcasts the LAN options event after a switch, and lobbyctl.rs `refresh_lan_options` sets the local address
+  label too. **A deliberate divergence in a golden-checked control**: change the original's copy in the driver
+  (tests/won/won_lobbyctl_test.cpp) the same way, rebuild it (`xbuild.py wontest won_lobbyctl_test`) and rewrite
+  golden_lobbyctl.txt from its `--print` (CRLF -> LF): 14 lines here.
+- **PR #4, the computer players of retail files**: already on rust since AI lane B (ee_sim cp legacy_load.rs,
+  2026-11-17): the combat, civilization and exploration managers' blocks of 0.229-0.250 files are read and dropped,
+  the town centre tile kept (`EECPUMRequest::mContinent` read as an unsigned short there too).
+  scenario_check covers every campaign scenario and the corrupt teardown.
+- **PR #4, the dialog message's layout**: already on rust. The host reads the real `EESMDialogMessage`
+  (EEUIFMainGame.h's ShowInformation casts it) and main_form_calls.rs bounds the portrait's unit class.
+- **PR #4, a campaign scenario also extracted into Data\Scenarios** failed with "The file couldn't be opened.":
+  the intro form found the file on disk, the map type lost the archive's `scenarios\` directory, and the lookup
+  after the archive was added missed. Ported to gamecpp state.rs (a retry with `Scenarios\` in front). Reproduced
+  with EE-SIM `--campaign roman` and the Roman scenarios copied into the stage: without the fix EE-SIM sits on the
+  error box (no wall time-out short of an hour), with it the mission plays. scenario_check now has that case
+  (28 cases) and passes EE-SIM a wall time-out so a hang fails.
+- **PR #4, build prerequisites**: build.py stops early without toolchain/fonts (PlatFontData.c #embeds them);
+  xbuild.py `windows_env` puts the SDK's bin\<ver>\x64 on PATH (CMake's SDL3 compiler check needs mt.exe);
+  README lists CMake, Ninja and the fonts fetch.
