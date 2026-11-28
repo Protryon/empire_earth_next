@@ -129,7 +129,7 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
-    vptr: usize,   // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
+    vptr: usize, // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,
