@@ -602,8 +602,9 @@ pub unsafe extern "C" fn ee_won_modelbuf_game_call(
             crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LanProductId) as u16 as isize
         }
         Op::ConfigAllowDuplicates => num_of(a, N::AllowDuplicateNames),
+        // the texts are lobbytext.rs's in the game (R6 WON GUI round 40), as in `ee_won_modelbuf_call`
         // SAFETY: the contract
-        _ => host.map_or(0, |f| unsafe { f(obj, op, a, b, c) }),
+        _ => crate::lobbytext::buf_op(op, a, b).unwrap_or_else(|| host.map_or(0, |f| unsafe { f(obj, op, a, b, c) })),
     };
     call(which, a, b, c, &o)
 }
