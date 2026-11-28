@@ -66,8 +66,8 @@ pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
 // - [`EeEnvironmentFields`]: the weather manager's numbers (its storms' vector stays C++).
 
 use crate::world::cxx as x;
-use ee_base::math::types as m;
 use core::ffi::{c_long, c_ulong};
+use ee_base::math::types as m;
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
 #[repr(C)]

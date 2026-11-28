@@ -370,9 +370,7 @@ pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
 /// colours on a time-of-day change; once per frame (gB529066).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
-    let time_of_day = {
-        crate::gamecpp::records::world(world()).mTimeOfDay
-    };
+    let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
