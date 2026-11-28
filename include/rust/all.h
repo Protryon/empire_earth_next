@@ -263,6 +263,7 @@
 #include "rust/won_lobby/persist.h"
 #include "rust/won_lobby/persistobj.h"
 #include "rust/won_lobby/prefsobj.h"
+#include "rust/won_lobby/records.h"
 #include "rust/won_lobby/resource.h"
 #include "rust/won_lobby/rootscreen.h"
 #include "rust/won_lobby/routelogic.h"

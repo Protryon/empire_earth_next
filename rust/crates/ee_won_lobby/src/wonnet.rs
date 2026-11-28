@@ -302,24 +302,14 @@ pub enum EeWonNetOp {
     AccountNewsletter,
     /// `((RustServerOp*)a)->GetBytes(EE_WON_REQOP_ACCOUNT_EMAIL)` into the byte sink `b`
     AccountEmail,
-    /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..), its numbers,
-    /// and the setters `mGameName = (const char*)b` .. / `mHumans = b` ..
+    /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..) and the setters
+    /// `mGameName = (const char*)b` ..; its numbers are its record's (records.rs `EeWonNetInfoFields`)
     InfoName,
     InfoAddress,
     InfoPassword,
-    InfoHumans,
-    InfoPlayers,
-    InfoHost,
-    InfoFlags,
-    InfoRoom,
     InfoSetName,
     InfoSetAddress,
     InfoSetPassword,
-    InfoSetHumans,
-    InfoSetPlayers,
-    InfoSetHost,
-    InfoSetFlags,
-    InfoSetRoom,
     /// `((RefCount*)a)->AddRef()` / `((RefCount*)a)->Release()`: a slot's reference (the members' SmartPtr)
     RefAdd,
     RefRelease,
@@ -1977,11 +1967,9 @@ impl EeWonNet {
             let t = cz(text);
             self.op2(op, info, t.as_ptr() as isize);
         }
-        self.op2(Op::InfoSetHumans, info, g.humans as isize);
-        self.op2(Op::InfoSetPlayers, info, g.players as isize);
-        self.op2(Op::InfoSetHost, info, g.host as isize);
-        self.op2(Op::InfoSetFlags, info, g.flags as isize);
-        self.op2(Op::InfoSetRoom, info, g.room as isize);
+        // SAFETY: `info` is the caller's live `EEWonNetGameInfo`, its record's address (its first base)
+        let r = unsafe { &mut *(info as *mut crate::records::EeWonNetInfoFields) };
+        (r.mHumans, r.mPlayers, r.mHostClientId, r.mFlags, r.mRoomGroupId) = (g.humans, g.players, g.host, g.flags, g.room);
     }
 
     /// Publishes the joined game's info to its data object and keeps a copy.
@@ -1991,15 +1979,17 @@ impl EeWonNet {
         }
         // SAFETY: the host hands the C++ info's texts
         let text = |op: Op| unsafe { c_bytes(self.op1(op, info) as *const c_char) };
+        // SAFETY: as `get_game_info`'s
+        let r = unsafe { *(info as *const crate::records::EeWonNetInfoFields) };
         let g = GameInfo {
             name: text(Op::InfoName),
             address: text(Op::InfoAddress),
             password: text(Op::InfoPassword),
-            humans: self.op1(Op::InfoHumans, info) as u32,
-            players: self.op1(Op::InfoPlayers, info) as u32,
-            host: self.op1(Op::InfoHost, info) as u32,
-            flags: self.op1(Op::InfoFlags, info) as u32,
-            room: self.op1(Op::InfoRoom, info) as u16,
+            humans: r.mHumans,
+            players: r.mPlayers,
+            host: r.mHostClientId,
+            flags: r.mFlags,
+            room: r.mRoomGroupId,
         };
         let data = export_game_info(&g);
         let name = wz(&self.game_name.borrow());

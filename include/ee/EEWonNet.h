@@ -25,6 +25,7 @@ struct EeWonAuthCtx; // rust/ee_won.h (authobj.rs: AuthContext)
 #include "rust/won_net/ipobj.h" // IPAddr's value (ipobj.rs) and EeWonAddr (servctx.rs)
 #include "rust/won_net/dirlist.h"
 #include "rust/won_gui/guistrobj.h" // RefCount::Release's texts
+#include "rust/won_lobby/records.h" // EEWonNetGameInfo's record
 #include "ee/wonapi/WONStringCompare.h" // WStringToString and the other string utilities
 namespace WONAPI {
 
@@ -274,15 +275,11 @@ class AuthContext; // ee/wonapi/WONAuthContext.h (a shim over ee_won authobj.rs)
 // copies the word at +0x4c: sizeof 0x50, as EEWonNet.cpp's 0x50-byte locals). EEWonNet 0xcebbd/0xcece1 memcpy
 // +0x48 (addressable) and clear it whole, the lobby's Start clears bit 0. A plain word, not a bitfield union: the
 // implicit copy ctor 0x4d2258 copies it as one dword (a bitfield member adds xor/and bit merges).
-struct EEWonNetGameInfo {
+// (the numbers, the original's +0x3c..+0x4c, are the record EeWonNetInfoFields, its base: rust/won_lobby/records.h)
+struct EEWonNetGameInfo : EeWonNetInfoFields {
     UWideString mGameName;                  // +0x00
     UWideString mAddress;                   // +0x14
     UWideString mPassword;                  // +0x28
-    uint32_t mHumans;                       // +0x3c
-    uint32_t mPlayers;                      // +0x40 humans and computers
-    uint32_t mHostClientId;                 // +0x44
-    uint32_t mFlags;                        // +0x48 bit 0 open (Start clears it), bit 1 firewalled (EEWonNet::mIsBehindFirewall)
-    unsigned short mRoomGroupId;            // +0x4c
 
     // 0xcd9ba: the implicit member-wise copy (inline in the original; it returned nothing: no `mov eax, this`)
     EEWonNetGameInfo& operator=(const EEWonNetGameInfo& inInfo) = default;
