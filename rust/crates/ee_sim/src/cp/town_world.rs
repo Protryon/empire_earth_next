@@ -160,7 +160,9 @@ mod game {
                 ee_units_pg_set_town_patrol(g, true);
                 // mPlayer->AddPatrolGroup(mPatrolGroup)
                 // SAFETY: the town's live owner
-                let lists = unsafe { (*crate::world::player_fields::objects_of((*fields(town)).mPlayer as usize as u64)).mLists };
+                let lists = unsafe {
+                    (*crate::world::player_fields::objects_of((*fields(town)).mPlayer as usize as u64)).mLists
+                };
                 // SAFETY: the owner's live lists
                 unsafe { ee_units_lists_add(lists, EE_UNITS_LISTS_PATROLS, g as usize as u64) };
                 0

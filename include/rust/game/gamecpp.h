@@ -1954,7 +1954,6 @@ enum class EeGameCpp : uint32_t {
   TkPostShowEpochName,
   TkMainGameForm,
   TkRefreshGroup,
-  TkUnitId,
   TkEpochReached,
   TkStatReset,
   TkEpochMediaLoaded,

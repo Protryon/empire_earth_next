@@ -231,12 +231,8 @@ constexpr static const int32_t EE_CP_HERD_CAN_MOVE_ON = 74;
 
 constexpr static const int32_t EE_CP_HERD_TILE_AT = 75;
 
-/// unit `a`'s `mLastAttacker = NULL`; `mHolder->ReleaseHeld(a)`; `mHolder = NULL`
-constexpr static const int32_t EE_CP_HERD_ATTACKER_NULL = 76;
-
+/// unit `a`'s `mHolder->ReleaseHeld(a)`
 constexpr static const int32_t EE_CP_HERD_RELEASE_HELD = 77;
-
-constexpr static const int32_t EE_CP_HERD_HOLDER_NULL = 78;
 
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
 constexpr static const int32_t EE_CP_HERD_GOAL_AT = 79;
@@ -345,8 +341,6 @@ constexpr static const int32_t EE_CP_PLACE_CLASS_TERRAIN = 20;
 constexpr static const int32_t EE_CP_PLACE_CLASS_TECHNOLOGY = 21;
 
 constexpr static const int32_t EE_CP_PLACE_HAS_MAP = 22;
-
-constexpr static const int32_t EE_CP_PLACE_MAP_FLAGS = 23;
 
 /// `GetTileAtLocation(v0, v1)`'s terrain (-1: no tile)
 constexpr static const int32_t EE_CP_PLACE_TILE_TERRAIN = 24;
@@ -684,9 +678,6 @@ constexpr static const int32_t EE_CP_PLAYER_NODE_OBSOLETE = 427;
 
 /// `GetTotalPopulation(v0, v1)`
 constexpr static const int32_t EE_CP_PLAYER_TOTAL_POPULATION = 429;
-
-/// `gPhysics->mGameTime`
-constexpr static const int32_t EE_CP_PLAYER_GAME_TIME = 428;
 
 /// `mPlacement->Load(file)` (the town centre tile): its result.
 constexpr static const int32_t EE_CP_SAVE_PLACEMENT_LOAD = 401;

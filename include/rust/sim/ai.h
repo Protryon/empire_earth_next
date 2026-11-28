@@ -7,9 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// `gPhysics->mGameTime`
-constexpr static const int32_t EE_AI_NEXT_HOST_NOW = 1;
-
 /// `EEGameLogOn()`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_ON = 4;
 
@@ -101,9 +98,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_COUNT = 37;
 /// `gWorld.mGameOptions.mEpochEnd`
 constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_END = 38;
 
-/// the complex unit `a`'s `mLastAttacker` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_LAST_ATTACKER = 40;
-
 /// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 
@@ -168,8 +162,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_FIRST_UNIT = 69;
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_NEXT_UNIT = 70;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_CHECKSUM = 71;
-
-constexpr static const int32_t EE_AI_NEXT_HOST_SIM_TICK = 72;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_SEED = 73;
 
@@ -603,8 +595,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_NODE_COST_AT = 155;
 /// `gUnitClassTable[a]->mImprovements`; the table `a`'s `GetMaxLevel()`, its `mEntries[b].mCostFactor` (a float into
 /// `out`); the player's `GetImprovementLevel(a, b)`; the upgrade `a`'s `mCostScale` (a float into `out`)
 constexpr static const int32_t EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS = 156;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_MAX = 157;
 
 constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_FACTOR = 158;
 

@@ -21,10 +21,8 @@ pub const EE_CP_HERD_FORM_DEREF: i32 = 72;
 pub const EE_CP_HERD_PASSABLE_BY: i32 = 73;
 pub const EE_CP_HERD_CAN_MOVE_ON: i32 = 74;
 pub const EE_CP_HERD_TILE_AT: i32 = 75;
-/// unit `a`'s `mLastAttacker = NULL`; `mHolder->ReleaseHeld(a)`; `mHolder = NULL`
-pub const EE_CP_HERD_ATTACKER_NULL: i32 = 76;
+/// unit `a`'s `mHolder->ReleaseHeld(a)`
 pub const EE_CP_HERD_RELEASE_HELD: i32 = 77;
-pub const EE_CP_HERD_HOLDER_NULL: i32 = 78;
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
 pub const EE_CP_HERD_GOAL_AT: i32 = 79;
 pub const EE_CP_HERD_GOAL_IS_LOCATION: i32 = 80;
@@ -146,6 +144,12 @@ mod game {
         unsafe { UnitView::of(&t, handle) }.map(f)
     }
 
+    /// The complex unit's pointer member at `offset` (`mLastAttacker`, `mHolder`) = NULL.
+    fn clear_link(unit: u64, offset: u64) {
+        // SAFETY: the bodies' live complex unit, a pointer member at the layout's offset
+        unsafe { *((unit as usize + offset as usize) as *mut usize) = 0 };
+    }
+
     fn holder_of(handle: u64) -> u64 {
         unit(handle, |u| u.holder_handle()).unwrap_or(0)
     }
@@ -171,7 +175,7 @@ mod game {
                 if attacker != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, attacker, 0);
                 }
-                cpp0(herd, EE_CP_HERD_ATTACKER_NULL, a, 0);
+                clear_link(a, crate::world::layout::layout().complex_last_attacker);
                 0
             }
             EE_CP_HERD_RELEASE_HOLDER => {
@@ -180,7 +184,7 @@ mod game {
                 if holder != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, holder, 0);
                 }
-                cpp0(herd, EE_CP_HERD_HOLDER_NULL, a, 0);
+                clear_link(a, crate::world::layout::layout().complex_holder);
                 0
             }
             EE_CP_HERD_GOAL_LOCATION => {

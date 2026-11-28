@@ -39,7 +39,6 @@ pub const EE_AI_UNITS_HOST_NODE_COST_AT: i32 = 155;
 /// `gUnitClassTable[a]->mImprovements`; the table `a`'s `GetMaxLevel()`, its `mEntries[b].mCostFactor` (a float into
 /// `out`); the player's `GetImprovementLevel(a, b)`; the upgrade `a`'s `mCostScale` (a float into `out`)
 pub const EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS: i32 = 156;
-pub const EE_AI_UNITS_HOST_IMPROVE_MAX: i32 = 157;
 pub const EE_AI_UNITS_HOST_IMPROVE_FACTOR: i32 = 158;
 pub const EE_AI_UNITS_HOST_IMPROVE_LEVEL: i32 = 159;
 pub const EE_AI_UNITS_HOST_COST_SCALE: i32 = 160;
@@ -210,7 +209,8 @@ fn improve_cost(me: *mut c_void, ty: c_long, imp: c_long, out: &mut more::EeAiUn
     }
     let upgrade = cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, me as usize as i64, ty as i64, 0, null);
     out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as c_long;
-    out.max = cpp(EE_AI_UNITS_HOST_IMPROVE_MAX, me, table, 0, 0, null) as c_long;
+    // SAFETY: the class's live improvement table (an EeDataUpgradeFields)
+    out.max = unsafe { (*(table as usize as *const ee_data::tables::EeDataUpgradeFields)).mMaxLevel } as c_long;
     let mut cost_factor = 0.0f32;
     cpp(EE_AI_UNITS_HOST_IMPROVE_FACTOR, me, table, imp as i64, 0, (&mut cost_factor as *mut f32).cast());
     let factor = cost_factor * out.level as f32;
