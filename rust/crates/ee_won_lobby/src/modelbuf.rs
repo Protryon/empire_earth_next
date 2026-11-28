@@ -564,7 +564,9 @@ pub(crate) fn summary_bytes(game: *mut c_void) -> Option<Vec<u8>> {
         return None;
     }
     // SAFETY: a host bound by `ee_won_modelbuf_bind` (a function of that type)
-    let host: EeWonModelBufHostFn = Some(unsafe { std::mem::transmute::<usize, _>(h) });
+    let host: EeWonModelBufHostFn = Some(unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize) -> isize>(h)
+    });
     // SAFETY: the bound host answers the game's ops
     let o = |op: Op, a: isize| unsafe { host.map_or(0, |f| f(game, op, a, 0, 0)) };
     let buffer = o(Op::WriteNew, 0);

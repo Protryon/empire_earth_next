@@ -380,6 +380,7 @@ pub fn new_completion(call: impl Fn(*mut c_void) + Send + Sync + 'static) -> *mu
     cppcore::completion(call)
 }
 /// `((ServerConnection*)conn)->SetConnectCompletion(completion)`.
+#[allow(clippy::not_unsafe_ptr_arg_deref)] // the completion reaches only the connection's member, as the case passed it
 pub fn servconn_set_connect_completion(conn: *mut c_void, completion: *mut c_void) {
     let c = cppcore::object_of(conn, EeWonCoreObject::ServerConn) as *const crate::servconn::EeWonServerConn;
     if !c.is_null() {
