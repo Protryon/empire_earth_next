@@ -194,7 +194,8 @@ comp_layer!(msbtn_layer, EeWonMsButton, |o, v, a, b, c| ee_won_msbtn_call(o, v, 
     SizeChanged => Msb::SizeChanged, DesiredSize => Msb::DesiredSize,
 });
 comp_layer!(wonbtn_layer, EeWonWonButton, |o, v, a, b, c| ee_won_wonbtn_call(o, v, a, b, c, 0), {
-    SizeChanged => Wb::SizeChanged, DesiredSize => Wb::DesiredSize, Paint => Wb::Paint,
+    SizeChanged => Wb::SizeChanged, DesiredSize => Wb::DesiredSize, Paint => Wb::Paint, SetTextHook => Wb::SetTextHook,
+    ButtonText => Wb::GetText,
 });
 comp_layer!(combo_layer, EeWonComboBox, |o, v, a, b, c| ee_won_combo_call(o, v, a, b, c), {
     SizeChanged => Combo::SizeChanged, MouseDown => Combo::MouseDown, MouseWheel => Combo::MouseWheel,

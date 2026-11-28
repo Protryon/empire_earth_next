@@ -215,6 +215,12 @@ pub enum EeWonCompCall {
     RemoveChild,
     /// Container's `FindChildById(a)`.
     FindChildById,
+    /// Button's `HandleActivate()` (1: the activation fires).
+    HandleActivate,
+    /// Button's `SetTextHook(*(const GUIString*)a)` (empty).
+    SetTextHook,
+    /// Button's `GetText()`: the text, or NULL for the empty one.
+    ButtonText,
 }
 
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
@@ -1397,6 +1403,8 @@ impl Comp {
             C::PositionChanged | C::InitComponent | C::EnabledChanged => {}
             C::FindChildAt | C::SetFocusChild | C::AddTimerChild | C::ChildStateChanged | C::ChildInvalidated => {}
             C::RemoveChild | C::FindChildById => {}
+            C::HandleActivate => return 1,
+            C::SetTextHook | C::ButtonText => {}
         }
         0
     }

@@ -801,6 +801,9 @@ pub(crate) fn common_op4(comp: isize, op: Op, a: isize, b: isize, c: isize, d: i
                 return Some(kc(p, ct_virt_call(a)?, comp, 0, 0));
             }
             Op::CtDetach => return Some(z(kc(crate::compmem::get(a).parent, K::RemoveChild, a, 0, 0))),
+            // Button's own virtuals on the button
+            Op::BtnHandleActivate => return Some(kc(comp, K::HandleActivate, 0, 0, 0)),
+            Op::BtnSetTextHook => return Some(z(kc(comp, K::SetTextHook, a, 0, 0))),
             _ => {}
         }
     }

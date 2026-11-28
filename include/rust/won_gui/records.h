@@ -1411,6 +1411,12 @@ enum class EeWonCompCall : uint32_t {
   RemoveChild,
   /// Container's `FindChildById(a)`.
   FindChildById,
+  /// Button's `HandleActivate()` (1: the activation fires).
+  HandleActivate,
+  /// Button's `SetTextHook(*(const GUIString*)a)` (empty).
+  SetTextHook,
+  /// Button's `GetText()`: the text, or NULL for the empty one.
+  ButtonText,
 };
 
 /// The manager's inward calls.
