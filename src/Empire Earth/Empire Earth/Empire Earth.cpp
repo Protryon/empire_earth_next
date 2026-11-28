@@ -14,28 +14,16 @@
 
 #include "lle/LowLevelEngine.h"
 #include "lle/SESoundManager.h"
-#include "ee/EEMedia.h"
-#include "ee/EESoundObject.h"
 #include "ee/EEAmbientSound.h"
 #include "ee/EEAmbientSoundManager.h"
 #include "lle/GEViewport.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/GEModel.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
-#include "ee/EEGraphics.h"
-#include "ee/EECameraKey.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
 #include "ee/EECombatGoals.h"
-#include "rust/render/geval.h"
-#include "rust/game/app.h"
-#include "rust/game/gamecpp.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "lle/NEMessage.h"
-#include "lle/NESynchronousClient.h"
 #include "lle/NESynchronousServer.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGamePreferences.h"
@@ -47,10 +35,8 @@
 #include "ee/EEScreenEvent.h"
 #include "ee/EESaveLoad.h"
 #include "ee/EESaveGameFiles.h"
-#include "lle/U2DSparseArray.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPlayer.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIHill.h"
 #include "ee/EETown.h"
 #include "ee/EEAIContinent.h"
@@ -59,18 +45,12 @@
 #include "ee/EEEMStorm.h"
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EECPASGFlags.h"
-#include "ee/EEEffectManager.h"
-#include "lle/GEColor.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
 #include "ee/EEGraphicEffect.h"
 #include "lle/UResourceFile.h"
-#include "lle/UIFormManager.h"
 #include "ee/EEHumanPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEGameState.h"
 #include "ee/EECPEngine.h"
-#include "ee/EEDatabaseTables.h"
 #include "ee/EERulesWorld.h"
 #include "ee/EEColorTable.h"
 #include "ee/EECampaignFormManager.h"
@@ -80,9 +60,6 @@
 #include "lle/FSPath.h"
 #include "ee/EEGameStateLoader.h"
 #include "ee/EERandomMapClass.h"
-#include "ee/EEStartingResources.h"
-#include "rust/game/cp_engine.h"
-#include "ee/RTSGraphics.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
 #include "gx/GX.h"
@@ -90,39 +67,21 @@
 #include "lle/GETextureManager.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
 #include "lle/GEModelManager.h"
-#include "lle/USingleton.h"
-#include "lle/UIControl.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EEMiniMap.h"
 #include "ee/EEWonNet.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEInfluenceTable.h"
-#include "ee/EECPTrace.h"
-#include "ee/EEArtificialIntelligence.h"
-#include "ee/EEButtonObject.h"
 #include "ee/EEGameSound.h"
 #include "ee/EECampaignProgress.h"
-#include "ee/EECivilizationBuilder.h"
 #include "ee/EEGameVariant.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EEWorldLayout.h"
-#include "rust/game/civilization.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
-#include "rust/sim/ai.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/units.h"
-#include "EEDataText.h"   // EEDbFindFile: the db tables' text forms
 #include "platform/PlatMessage.h"
-#include "rust/game/sim_driver.h"
 #include "ee/EEUIFMainGame.h"
-#include "lle/NESynchronousCommunications.h"
-#include "ee/EEGraphicObject.h"
-#include "ee/EEDisplayDevices.h"
 
 // ==== EEAmbientSoundManager.cpp ===================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEAmbientSoundManager.cpp (name from RTTI EEAmbientSoundManager; no __FILE__).
@@ -613,7 +572,6 @@ extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 // ee_game gamecpp options.rs's EoSlotEmpty)
 
 #include "ee/EEStartingResources.h"
-#include "rust/game/app.h"
 
 // Creates an empty, closed player slot with no name, colour, team or starting citizens
 EEGameOptionsPlayer::EEGameOptionsPlayer()
@@ -908,11 +866,7 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
     gx_game_size(inPercent, inWindowed, outWidth, outHeight);
 }
 
-#include "lle/LowLevelEngine.h"
 
-#include "ee/EEGameOptions.h"
-#include "ee/EEGamePreferences.h"
-#include "rust/game/app.h"
 // the settings are kept in config.yaml (platform/PlatConfig.h; the original kept them in the registry key
 // HKCU\Software\Mad Doc Software\EE-AOC and its "Game Options" subkey)
 
@@ -1541,49 +1495,22 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 #include <stdio.h>
 #include <string.h>
 #include <string>
-#include "lle/GESurface.h"
-#include "lle/GETextureManager.h"
 #include "lle/GETexture.h"
-#include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GERasterizer.h"
 
-#include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
-#include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
-#include "ee/EEGamePreferences.h"
 #include "ee/EEEvent.h"
 #include "ee/EEDatabase.h"
-#include "ee/EEDatabaseTables.h"
 #include "ee/EEAIUnitTargetingTable.h"
 #include "ee/EETerrainColorTable.h"
-#include "ee/EEPathManager.h"
-#include "ee/EEAIContinentManager.h"
-#include "ee/EEGameState.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEAEManager.h"
-#include "ee/EEAmbientSoundManager.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EECivPowersManager.h"
-#include "lle/UResourceFile.h"
-#include "rust/base/time.h"
 #include "lle/FSChunk.h"          // FSPersistentList
-#include "ee/EEMap.h"
-#include "ee/EEScenarioManager.h"
-#include "ee/EEEnvironmentManager.h"
 #include "ee/EEPChecksum.h"
 #include "ee/EEPPlayerHelper.h"
 #include "ee/EEPWorldHelper.h"
 #include "ee/EEPMultiplayerHelper.h"
-#include "ee/EEPCalamityHelper.h"
 #include "ee/EEPersistentTemplates.h"
-#include "lle/GEModelManager.h"
-#include "lle/SESoundManager.h"
-#include "ee/EEMusicManager.h"
-#include "ee/EEGameSound.h"
-#include "ee/EEGraphics.h"
 #include "ee/EECPNextUnits.h"
 
 #include "ee/EEGlobalStorage.h"
@@ -1690,7 +1617,6 @@ HINSTANCE gInstance;                        // 0x5319d8 (WinMain's instance, set
 // Sums a checksum over the directory's files matching the pattern (name order, one encrypted name skipped): file
 // bytes, or write time and size when asked
 #include <algorithm>
-#include "ee/EEStringIDs.h"
 // The original's sort helpers (0x547719..) call FSFileSpec's GetFile (vtable +0x1c), then UString's operator<;
 // the comparison object is empty (one byte)
 struct EEFileNameSorter {
@@ -1705,14 +1631,9 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPatter
     return ee_gamecpp_entry_file_checksum(&inDirectory, &inPattern, inUseFileTimes);
 }
 
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/NEProtocol.h"
-#include "lle/NEMessage.h"
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
-#include "ee/EERenderObject.h"
 #include "ee/EERenderLists.h"
 #include "ee/EEROTerrain.h"
 #include "ee/EEROGroundShadows.h"
@@ -1722,23 +1643,16 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPatter
 
 // the game view and water ripple constants (.rdata 0x442090..0x4420a8, read from memory by both graphics initializers)
 #include "lle/Input System.h"
-#include "ee/EEUserInterface.h"
 
-#include "lle/GERhombus.h"
 #include "ee/EEMouse.h"
 #include "ee/RTSMousePointer.h"
 #include "ee/EEDataPreLoading.h"
-#include "ee/EEPhysics.h"
 
 #include "lle/UIControl.h"
-#include "ee/EEUIManager.h"
 
 #include <list>
-#include "lle/NESynchronousCommunications.h"
-#include "ee/EECommunications.h"
 
 #include <typeinfo>
-#include "ee/EEUnit.h"
 
 // Creates the game state, empty
 EEGameState::EEGameState()
@@ -1802,7 +1716,6 @@ void EEReleaseInstanceMutex(bool inShutdown)
 
 extern std::vector<GETexture*> gU4E8EF0; // defined in EERenderObject.cpp
 
-#include "ee/EEWonNet.h"
 
 #include "ee/EEButtonObject.h"
 
@@ -1886,26 +1799,15 @@ void EELoadSound(const UString& inName, unsigned long inType, unsigned long& out
     ee_gamecpp_startup_load_sound(&inName, inType, &outSample, &outInstance, inFlag);
 }
 
-#include "ee/EEStartingResources.h"
-#include "ee/EEMedia.h"
-#include "lle/USingleton.h"
 #include "ee/EEUnitBehavior.h"
-#include "ee/EESoundObject.h"
-#include "ee/EEMusicObject.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEGraphicEffect.h"
 #include "ee/EEAnimal.h"
-#include "ee/EEColorTable.h"
 #include "ee/EEUCUpgradeTable.h"
 #include "ee/EECPBehavior.h"
-#include "ee/EEGameVariant.h"
-#include "ee/EECalamityManager.h"
-#include "ee/EERandomMapClass.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEArtificialIntelligence.h"
 #include "ee/EECheatCodes.h"
 
-#include "lle/User Interface.h"
 
 // Starts the sound engine and music conductor from the preferences and creates the sound manager; returns false
 // if the sound engine fails, else true
@@ -1920,12 +1822,6 @@ void EEReportLeakingUnits();
 // ------------------------------------------------------------------------- the start-up's C++ (gamecpp startup.rs)
 
 #include <utility>
-#include "rust/audio/sound.h"
-#include "rust/game/gamecpp.h"
-#include "rust/game/physics.h"
-#include "rust/game/preload.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/ui/bgtableobj.h"
 
 int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
