@@ -161,7 +161,7 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return 1;
     }
     case EE_AI_NEXT_HOST_PENDING_EPOCH:
-        return EECPPendingEpoch(me);
+        return ee_cp_pl_pending_epoch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(me));
     case EE_AI_NEXT_HOST_RC_COUNT:   // the centres (ee_sim::cp lists.rs)
         return (int64_t)ee_cp_center_count(me);
     case EE_AI_NEXT_HOST_RESOURCE_USERS:
@@ -191,8 +191,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return 0;
     case EE_AI_NEXT_HOST_TRACE_HASH_ON:
         return gCPTraceHashOn ? 1 : 0;
-    case EE_AI_NEXT_HOST_CP_UPDATE: me->Update((unsigned long)a);
-        return 0;
     case EE_AI_NEXT_HOST_SIM_FIRST_UNIT:
         return (int64_t)(uintptr_t)gWorld.mUnits.mFirst;
     case EE_AI_NEXT_HOST_SIM_NEXT_UNIT:

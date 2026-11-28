@@ -6,10 +6,9 @@
 
 use super::*;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`; the computer player's `Update(a)`
+/// `EEGameLogTick(a)`; `gCPTraceHashOn`
 pub const EE_AI_NEXT_HOST_GAME_LOG_TICK: i32 = 66;
 pub const EE_AI_NEXT_HOST_TRACE_HASH_ON: i32 = 67;
-pub const EE_AI_NEXT_HOST_CP_UPDATE: i32 = 68;
 
 /// `EEArtificialIntelligence`'s members: the players (`EEComputerPlayer*`), the interval, the next time and player.
 struct Schedule {
@@ -82,11 +81,13 @@ pub unsafe extern "C" fn ee_ai_update() {
         if trace_on() {
             // the AI's real-time cost (EE-AIPROF lines; never fed back into the simulation)
             let start = std::time::Instant::now();
-            host(EE_AI_NEXT_HOST_CP_UPDATE, me, time as i64, 0, 0);
+            // SAFETY: as `active`
+            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
             let microseconds = start.elapsed().as_micros() as i64;
             trace::ee_ai_trace_profile(player_id(me), time, microseconds);
         } else {
-            host(EE_AI_NEXT_HOST_CP_UPDATE, me, time as i64, 0, 0);
+            // SAFETY: as `active`
+            unsafe { crate::cp::player_game::ee_cp_pl_update(player, time) };
         }
     }
     let mut s = schedule();
