@@ -689,7 +689,7 @@ pub(crate) fn shell_model(shell: isize) -> isize {
 }
 
 /// The model host's ops the game answers in Rust (LobbyModelHost.cpp's ModelHost until WON lobby/net 43): the
-/// references through the library's table, the saved settings' reads, the game's hooks (the Rust game's when the
+/// saved settings' reads, the game's hooks (the Rust game's when the
 /// shell holds one; a plain game's, and the player's, are the base's: no C++ class overrides them since EELobbyGame
 /// and EELobbyPlayer were folded), the connection's close and the summary read over a reader of the bytes. The
 /// factories stay C++ (LobbyLogicHost.cpp's ModelHost).
@@ -697,14 +697,8 @@ fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameCall as G;
     use EeWonModelOp as O;
     Some(match op {
-        O::AddRef => {
-            ee_won_net::cppnet::ref_add(a as *mut c_void);
-            0
-        }
-        O::Release => {
-            ee_won_net::cppnet::ref_release(a as *mut c_void);
-            0
-        }
+        // (AddRef and Release stay the C++ host's: through the library's table they broke the LAN host's game
+        // creation, WON lobby/net 43)
         O::NameIgnored | O::CdKeyBlocked | O::FindFriend => crate::persistobj::game_model_op(op, a),
         // the base's IsTeammate (false), CopyFromHook (nothing), GetJoinStatusHook (joinable)
         O::PlayerIsTeammate | O::GameCopyFromHook | O::GameJoinStatusHook => 0,

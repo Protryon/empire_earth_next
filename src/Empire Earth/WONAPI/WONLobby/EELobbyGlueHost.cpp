@@ -882,6 +882,9 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     EELobbyFileTransfer* aTransfer = reinterpret_cast<EELobbyFileTransfer*>(a);
     switch (inOp) {
+    // the references (also the Rust game's own answer; this one when the game is not the model's)
+    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
+    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // a read past the message's end: the exception kept (WonGuard), kWonThrown answered, the shell rethrows it
     case Op::ReadByte: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadByte());
     case Op::ReadShort: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadShort());

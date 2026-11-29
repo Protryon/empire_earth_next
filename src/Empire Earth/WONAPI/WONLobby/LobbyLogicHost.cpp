@@ -742,7 +742,7 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
 // shells' base and the model's factories
 
 namespace WONAPI {
-// the model's calls on the C++ classes: a new shell, held
+// the model's calls on the C++ classes: a new shell, held; an object's references
 static intptr_t ModelHost(EeWonModelOp inOp, intptr_t a, intptr_t b, intptr_t c)
 {
     typedef EeWonModelOp O;
@@ -754,6 +754,8 @@ static intptr_t ModelHost(EeWonModelOp inOp, intptr_t a, intptr_t b, intptr_t c)
     case O::NewServer: anObj = new LobbyServer; break;
     case O::NewGame: anObj = LobbyGame::CreateGame(static_cast<LobbyGameType>(a)); break;
     case O::NewPlayer: anObj = LobbyPlayer::CreatePlayer(); break;
+    case O::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
+    case O::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     default: return 0;
     }
     anObj->AddRef();
