@@ -767,40 +767,6 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
     }
 }
 
-namespace WONAPI {
-// Creates an empty text area with word wrap and selection on, the named TextArea/TextAreaLink fonts
-// (the Rust area holds the flags, limits, indent and alignment; the statements are guictor.rs's)
-TextArea::TextArea() : EeWonTextAreaRec{}
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_text_new(this, ee_won_gui_text_game), this,
-                         ee_won_gui_text_game, EeWonGuiCtor::TextArea, 0);
-}
-// Destroys the text area: the Rust area gives its segments back
-TextArea::~TextArea() { ee_won_text_free(this->mRust); }
-
-// Appends a text segment in the area's text colour (0x00713c60); the overloads below take a colour
-void TextArea::AddSegment(const GUIString& text,bool lineBreak)
-{
-    this->AddSegment(text,this->mTextColor,lineBreak);
-}
-// Appends a text segment in the given colour and the area's font (the body at 0x00713c80)
-void TextArea::AddSegment(const GUIString& text,int color,bool lineBreak)
-{
-    ee_won_gui_add_segment(this, ee_won_gui_text_game, &text, color, this->mFont.get(), lineBreak);
-}
-// Appends a text segment in the given colour and font (the body at 0x00713da0)
-void TextArea::AddSegment(const GUIString& text,int color,Font* font,bool lineBreak)
-{
-    ee_won_gui_add_segment(this, ee_won_gui_text_game, &text, color, font, lineBreak);
-}
-
-// Appends text split at CR, LF and CRLF into one line-broken segment per line; the last line breaks
-// only when lineBreak is set
-void TextArea::AddFormatedText(const GUIString& text,bool lineBreak)
-{
-    ee_won_gui_add_formatted(this,ee_won_gui_text_game,&text,text.mData->mText,text.length(),sizeof(wchar_t),lineBreak);
-}
-}
 
 // ---- the input box
 
@@ -812,15 +778,6 @@ extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr
 }
 
 namespace WONAPI {
-// Creates an empty input box with the InputBox font, system colours and the I-beam cursor (the Rust box holds the
-// rest: the 500 ms blink, the 100-entry input history, the padding)
-InputBox::InputBox() : EeWonInputBoxRec{}
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_input_new(this, ee_won_gui_input_game), this,
-                         ee_won_gui_input_game, EeWonGuiCtor::InputBox, 0);
-}
-// Destroys the input box: the Rust box goes
-InputBox::~InputBox() { ee_won_input_free(this->mRust); }
 }
 
 // ---- the label
@@ -832,17 +789,6 @@ extern "C" intptr_t ee_won_guicpp_label_call(void* inComp, EeWonGuiOp op, intptr
     return ComponentOp((Label*)inComp, op, a, b);
 }
 
-namespace WONAPI {
-// Creates an empty, clipped label with the Label font, no wrapping and no background colour (the Rust label holds
-// the colour, the top-left alignment and the zero padding)
-Label::Label()
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_label_new(this, ee_won_gui_label_game), this,
-                         ee_won_gui_label_game, EeWonGuiCtor::Label, 0);
-}
-// Destroys the label: the Rust label goes
-Label::~Label() { ee_won_label_free(this->mRust); }
-}
 
 // ---- the splitter
 
@@ -860,16 +806,6 @@ static intptr_t ContainerOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_
     }
 }
 
-namespace WONAPI {
-// Creates an empty clipping splitter (the Rust splitter holds the split at 50% / 50% and no minimum pane sizes)
-Splitter::Splitter()
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_split_new(this, ee_won_gui_split_game), this,
-                         ee_won_gui_split_game, EeWonGuiCtor::Splitter, 0);
-}
-// Destroys the splitter: the Rust splitter gives its buttons and drag handles back
-Splitter::~Splitter() { ee_won_split_free(this->mRust); }
-}
 
 extern "C" intptr_t ee_won_guicpp_split_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
 {
@@ -991,22 +927,6 @@ extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_
 }
 
 namespace WONAPI {
-// Creates an unselected, selectable list item with zero position and size
-ListItem::ListItem() : EeWonListItemRec{false, true, EeWonListItemKind::Base, 0, 0, 0} {}
-
-// Creates an empty, unsorted list box with the ListArea font, 2-pixel padding and focus (the Rust list holds the
-// default flags: highlighted icons, full-row select, partial lines shown)
-ListArea::ListArea() : EeWonListAreaRec{}
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_list_new(this, ee_won_gui_list_game), this,
-                         ee_won_gui_list_game, EeWonGuiCtor::ListArea, 0);
-}
-// Destroys the list box, closing an open item tooltip first; the Rust list gives its items back
-ListArea::~ListArea()
-{
-    ee_won_gui_list_game(this, Op::TipEnd, 0, 0, 0, 0);
-    ee_won_list_free(this->RustList());
-}
 
 // Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
 void PopupMenu::AddSeperator()
@@ -1031,15 +951,6 @@ extern "C" intptr_t ee_won_guicpp_mhead_call(void* inComp, EeWonGuiOp op, intptr
 }
 
 namespace WONAPI {
-// Creates a multi-column list area with the given column count and no sort (the Rust list holds the 5-pixel column
-// border, no dynamic column, no width cap and auto grow off; the original reserved room for 11000 items)
-MultiListArea::MultiListArea(int columns)
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this,
-                         ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns);
-}
-// Destroys the list: the Rust list gives its columns' viewports back (the ListArea base then its rows)
-MultiListArea::~MultiListArea() { ee_won_multi_free(this->mMulti); }
 // Puts a text cell (the list's font and colour, an optional image) into a row's column; returns the row
 MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text,Image* image)
 {
@@ -1050,10 +961,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
     item->mImage=image;
     return this->SetCell(row,column,item.get());
 }
-// Creates an empty row (the implicit constructor at 0x3fa110); the Rust row holds the cells
-MultiListItem::MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // (its calls out are gamewin.rs's)
-// Destroys the row (0x00703db0): the Rust row gives its cells back
-MultiListItem::~MultiListItem() { ee_won_mrow_free(this->mRow); }
 
 // Creates a clipped list header with sort arrows on, no sort column, attached to a list area
 // (the Rust header: no drag, no sort column, sort arrows on)
@@ -1071,33 +978,11 @@ MultiListHeader::~MultiListHeader() { ee_won_mhead_free(this->mHead); }
 
 
 namespace WONAPI {
-// Creates a closed row at indent 0 with no parent and no index (the Rust row)
-TreeItem::TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,NULL); } // (its calls out are gamewin.rs's)
-// Destroys the row: the Rust row gives its children and its wrapped item back
-TreeItem::~TreeItem() { ee_won_tnode_free(this->mNode); }
-
-// Creates an empty tree with an open root row, list flags 0x30 off and 0x200 on, and tree flags 3 (the Rust tree)
-TreeArea::TreeArea()
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this,
-                         ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0);
-}
-// Destroys the tree: the Rust tree gives its root back (and so every row's)
-TreeArea::~TreeArea() { ee_won_tree_free(this->mTree); }
 }
 
 // ---- the popup menu (menuobj.rs)
 
 namespace WONAPI {
-// Creates a popup menu with the menu font and colors, a popup background and 4-pixel padding (the Rust menu holds
-// no submenu, the timer at 0 and mouse mode)
-PopupMenu::PopupMenu()
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this,
-                         ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
-}
-// Destroys the menu: the Rust menu gives the submenu's item and the submenu back
-PopupMenu::~PopupMenu() { ee_won_menu_free(this->mMenu); }
 }
 
 // The image and rectangle components' paints (R6 WON round 37 draw plans; ImageComponent.cpp folded in, round 38)
@@ -1139,23 +1024,6 @@ void RectangleComponent3D::Paint(Graphics &g)
     ee_won_gui_split_register(EeWonGuiSplitHost::Split, ee_won_guicpp_split_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
 
-// ---- TextFormat.cpp until R6 WON GUI round 39
-// Formatted text for text areas: expands <n>, <cN>, <fN>, <sN> and <lN> commands
-// The format's parse and its run are ee_won's guitext module (rust/crates/ee_won_gui/src/guitext.rs, format_ops and
-// ee_won_gui_text_append_formatted: the pending text, the colour and the font; R6 WON GUI round 36); this unit is
-// the call (its four calls on the area are guitext.rs's game sink: R6 WON GUI round 41).
-namespace WONAPI {
-// Appends format text to a text area, expanding <n> line breaks, <cN>/<fN> colour and font changes and
-// <sN>/<lN> inserted strings and segments (1-based indices; "<<" is a literal '<')
-void LobbyAppendFormattedText(TextArea* area,const GUIString& format,
-    const GUIString*const* strings,int numStrings,const int* colors,int numColors,
-    Font*const* fonts,int numFonts,TextSegmentBase*const* segments,int numSegments,
-    bool lineBreak)
-{
-    EeWonFormatArgs args = { (const void*const*)strings,numStrings,colors,numColors,(void*const*)fonts,numFonts,(void*const*)segments,numSegments };
-    ee_won_gui_text_append_formatted(area,ee_won_gui_text_game_sink(),format.mData->mText,format.length(),&args,lineBreak,area->mTextColor,area->mFont.get());
-}
-}
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and

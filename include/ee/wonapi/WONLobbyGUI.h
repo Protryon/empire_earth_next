@@ -45,6 +45,8 @@
 #include "rust/won_gui/labelobj.h"
 #include "rust/won_gui/layoutobj.h"
 #include "rust/won_gui/listobj.h"
+#include "rust/won_gui/guictor.h" // the widgets' constructors
+#include "rust/won_gui/guisplit.h" // their game hosts
 #include "rust/won_gui/menuobj.h"
 #include "rust/won_gui/msbtnobj.h"
 #include "rust/won_gui/multiobj.h"
@@ -652,8 +654,10 @@ protected:
 // background.
 class Label : public Component {
 public:
-    Label(); // at 0x006f9d80 in the original
-    virtual ~Label();
+    // 0x006f9d80: empty, clipped, the Label font, no wrapping, no background colour (the Rust label: the colour, the
+    // top-left alignment, the zero padding)
+    Label() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_label_new(this, ee_won_gui_label_game), this, ee_won_gui_label_game, EeWonGuiCtor::Label, 0); }
+    ~Label() { ee_won_label_free(this->mRust); }
     void SetText(const GUIString& t,bool invalidate=true) { this->mWrappedText->SetText(t); this->Call(EeWonLabelCall::TextSet,invalidate); }
     void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
@@ -692,8 +696,10 @@ struct SelectionColor : EeWonSelColor {
 class InputBox : public Component, public EeWonInputBoxRec {
 public:
     void SetFont(Font* f) { this->mFont=f; }
-    InputBox(); // at 0x006f7fd0 in the original
-    virtual ~InputBox();
+    // 0x006f7fd0: empty, the InputBox font, system colours, the I-beam cursor (the Rust box: the 500 ms blink, the
+    // 100-entry history, the padding)
+    InputBox() : EeWonInputBoxRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_input_new(this, ee_won_gui_input_game), this, ee_won_gui_input_game, EeWonGuiCtor::InputBox, 0); }
+    ~InputBox() { ee_won_input_free(this->mRust); }
     const GUIString& GetText() const { return *(const GUIString*)ee_won_input_real_text(this->mRust); } // the Rust box's
     void SetText(const GUIString& t,bool send) { this->CallText(EeWonInputCall::SetText,t,send); }
     void Clear(bool send) { this->CallText(EeWonInputCall::SetText,gEmptyGUIString,send); }
@@ -1028,7 +1034,7 @@ class ListItem : public RefCount, public EeWonListItemRec {
 protected:
     virtual ~ListItem() {} // protected inline destructor
 public:
-    ListItem();
+    ListItem() : EeWonListItemRec{false, true, EeWonListItemKind::Base, 0, 0, 0} {} // unselected, selectable, zero place
     // (the virtuals of ListItem and its subclasses, Paint .. MouseUp, are itemobj.rs's by the item's kind, mKind:
     // R6 WON GUI round 43)
 };
@@ -1734,8 +1740,11 @@ private:
 // ListArea's mTextColor and mRust (the Rust list, untyped) are the record EeWonListAreaRec (records.rs)
 class ListArea : public ScrollArea, public EeWonListAreaRec {
 public:
-    ListArea(); // at 0x006fa570 in the original
-    virtual ~ListArea();
+    // 0x006fa570: empty, unsorted, the ListArea font, 2-pixel padding, focus (the Rust list: highlighted icons,
+    // full-row select, partial lines shown)
+    ListArea() : EeWonListAreaRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_list_new(this, ee_won_gui_list_game), this, ee_won_gui_list_game, EeWonGuiCtor::ListArea, 0); }
+    // an open item tip closed first; the Rust list gives its items back
+    ~ListArea() { ee_won_gui_list_game(this, EeWonGuiOp::TipEnd, 0, 0, 0, 0); ee_won_list_free(this->RustList()); }
     typedef int (*SortFunc)(ListArea*, const ListItem*, const ListItem*);
     // compares two text items by the numbers their texts start with
     static int NumberSortFunc(ListArea*,const ListItem* l,const ListItem* r) { return ((const TextListItem*)l)->mText.ToInt(0)-((const TextListItem*)r)->mText.ToInt(0); }
@@ -1795,8 +1804,8 @@ private:
 class TreeArea;
 class TreeItem : public ListItem {
 public:
-    TreeItem(); // 0x3140f0: a closed row at indent 0 with no parent and no index (the Rust row, GuiHost.cpp)
-    virtual ~TreeItem();
+    TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,NULL); } // 0x3140f0: a closed row at indent 0 (the Rust row)
+    ~TreeItem() { ee_won_tnode_free(this->mNode); } // the Rust row gives its children and wrapped item back
     TreeItem* GetChild(int i) { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetChild,i); }
     TreeItem* GetNextNonChild() { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetNextNonChild); }
     void CloseAll() { this->NCall(NULL,EeWonTNodeCall::CloseAll); }
@@ -1811,8 +1820,9 @@ private:
 // TreeArea (0x174 bytes in the original); constructor 0x314ea0.
 class TreeArea : public ListArea {
 public:
-    TreeArea(); // 0x314ea0: the root row, open; list flags 0x30 off and 0x200 on; tree flags 3
-    virtual ~TreeArea();
+    // 0x314ea0: the root row, open; list flags 0x30 off and 0x200 on; tree flags 3 (the Rust tree)
+    TreeArea() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0); }
+    ~TreeArea() { ee_won_tree_free(this->mTree); }
     virtual void NotifyMouseItemGone() { this->TCall(EeWonTreeCall::NotifyMouseItemGone); }
     virtual bool Sort() { return false; }
     void Sort(TreeItem* i,bool recursive=false) { this->TCall(EeWonTreeCall::SortItem,(intptr_t)i,recursive); } // sorts the visible subtree
@@ -1839,8 +1849,9 @@ inline intptr_t TreeItem::NCall(ListArea* l,EeWonTNodeCall c,intptr_t a,intptr_t
 // colour, padding) and the item adders, with one-line forwarders.
 class PopupMenu : public ListArea {
 public:
-    PopupMenu(); // 0x2fd150: default configuration
-    virtual ~PopupMenu();
+    // 0x2fd150: the menu font and colours, a popup background, 4-pixel padding (the Rust menu: no submenu, mouse mode)
+    PopupMenu() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0); }
+    ~PopupMenu() { ee_won_menu_free(this->mMenu); }
     virtual void ListSelChangedHook() { this->PCall(EeWonMenuCall::ListSelChangedHook); }
     // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
     MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
@@ -1886,8 +1897,9 @@ class MultiListHeader;
 // MultiListArea (0x1a4 bytes in the original).
 class MultiListArea : public ListArea {
 public:
-    MultiListArea(int=1);
-    virtual ~MultiListArea();
+    // the column count, no sort (the Rust list: 5-pixel column border, no dynamic column, no width cap, no auto grow)
+    MultiListArea(int columns=1) { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns); }
+    ~MultiListArea() { ee_won_multi_free(this->mMulti); } // the Rust list gives its columns' viewports back
     virtual void NotifyMouseItemGone() { this->MCall(EeWonMultiCall::NotifyMouseItemGone); }
     void SetNumColumns(int n) { this->MCall(EeWonMultiCall::SetNumColumns,n); }
     void SetColumnSizeMode(int c,unsigned char m) { this->MCall(EeWonMultiCall::SetColumnSizeMode,c,m); }
@@ -1912,8 +1924,8 @@ private:
 
 class MultiListItem : public ListItem {
 public:
-    MultiListItem(); // the Rust row (GuiHost.cpp)
-    virtual ~MultiListItem();
+    MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // 0x3fa110: the Rust row
+    ~MultiListItem() { ee_won_mrow_free(this->mRow); } // 0x00703db0: the Rust row gives its cells back
     void InsertItem(ListItem* i) { this->RCall(NULL,EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
     void SetItem(ListItem* i,int c) { this->RCall(NULL,EeWonMRowCall::SetItem,(intptr_t)i,c); }
     ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(NULL,EeWonMRowCall::GetItem,c); }
@@ -1985,7 +1997,8 @@ private:
 // (rust/crates/ee_won_gui/src/splitobj.rs); this is the type the configs build.
 class Splitter : public Container {
 public:
-    Splitter(); // at 0x00707060 in the original
+    // 0x00707060: empty, clipping (the Rust splitter: 50% / 50%, no minimum pane sizes)
+    Splitter() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_split_new(this, ee_won_gui_split_game), this, ee_won_gui_split_game, EeWonGuiCtor::Splitter, 0); }
     enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
         Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
     enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
@@ -1993,7 +2006,7 @@ public:
     bool CheckMaxButton(ComponentEvent* e) { return this->Call(EeWonSplitCall::CheckMaxButton,(intptr_t)e)!=0; }
     EeWonSplitter* mRust;
 protected:
-    virtual ~Splitter();
+    ~Splitter() { ee_won_split_free(this->mRust); } // the Rust splitter gives its buttons and drag handles back
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };
