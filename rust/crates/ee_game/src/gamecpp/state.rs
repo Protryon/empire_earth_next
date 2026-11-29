@@ -466,8 +466,19 @@ fn create_new(st: P, opt: P, l: &Locals) {
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
             let seed = h(O::UiRandomSeed, 0, &[]);
-            let choice =
-                h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
+            // a scenario's (or the scenario editor's Play's) computer player that names no engine of its own plays
+            // the AI config.yaml's ai.scenario_engine names (empty: the classic)
+            let mut engine = slot_fields(l.slot.0).mEngine;
+            if (opts(opt).mLoadType == 1 || opts(opt).mLoadType == 3) && engine == 0 {
+                let scenario_ai = super::preferences::scenario_ai();
+                if !scenario_ai.is_empty() {
+                    let pick = crate::cp_engine::choice_by_name(&scenario_ai);
+                    if pick >= 0 {
+                        engine = pick as c_ulong;
+                    }
+                }
+            }
+            let choice = h(O::CpEngineResolve, 0, &[engine as i64, seed, i as i64, player_id as i64]);
             h(O::CpEngineSet, computer, &[choice]);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;

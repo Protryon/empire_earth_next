@@ -8,7 +8,7 @@
 //! slots' names are `UWideString`s reached by address. The saves' gate (saveload) reads `Load` and `Save`.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_long, c_ulong, c_void};
+use std::ffi::{c_long, c_ulong, c_void, CStr};
 
 use ee_sim::units::player_save::{
     EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
@@ -163,14 +163,27 @@ pub extern "C" fn ee_gamecpp_options_assign(options: *mut c_void, other: *const 
     }
 }
 
-/// The map type the first generator's name ("" with none).
+/// The map type: "Continental" when the generators have it, else the first one ("" with none). Continental and not
+/// the first keeps the original default now that the mod's "Age of AI" type sorts before it.
 fn first_generator(o: P) {
     let map_type = o + gobj::OPT_MAP_TYPE;
-    if ee_sim::rmap::object::ee_rmap_generator_count() >= 1 {
-        h(O::EoFirstGeneratorName, map_type, &[]);
-    } else {
+    let count = ee_sim::rmap::object::ee_rmap_generator_count();
+    if count == 0 {
         set_text(map_type, true, b"");
+        return;
     }
+    let mut chosen = 0;
+    for i in 0..count {
+        let name = ee_sim::rmap::object::ee_rmap_generator_text(i, false);
+        // SAFETY: the generator's name is NUL terminated and lives until the list changes
+        if unsafe { CStr::from_ptr(name) }.to_bytes() == b"Continental" {
+            chosen = i;
+            break;
+        }
+    }
+    let name = ee_sim::rmap::object::ee_rmap_generator_text(chosen, false);
+    // SAFETY: as above
+    set_text(map_type, true, unsafe { CStr::from_ptr(name) }.to_bytes());
 }
 
 /// `SetDefaults`: the lobby's defaults (all resources, random epochs, the first map type, cheats on, victory off,

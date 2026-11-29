@@ -51,6 +51,8 @@ public:
     UString mLastGameFile;                  // +0x4e8 0x5307f4: gLoadSavedGameName
     UString mLastScenarioFile;              // +0x4f8 0x530804: gLoadScenarioName
     UString mWonNetPassword;                // +0x508 "WonNet Password" (encrypted)
+    UString mScenarioAI;                    // "Scenario AI": the AI id (Data/ai/ais.json) a scenario's or the scenario
+                                            // editor's computer player plays when the scenario names none; empty Classic
     // the plain members (mMouseSensitivity .. mAudioDevice, the original's +0x518 .. +0x5df and the port's) are
     // EeAppSettingsFields, the base (rust/ee_app.h; ee_app settings.rs: their names, types, order and defaults)
 };

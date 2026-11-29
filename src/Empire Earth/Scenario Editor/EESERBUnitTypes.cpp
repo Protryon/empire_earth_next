@@ -32,6 +32,8 @@
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EEComputerPlayer.h"
+#include "ee/EECPEngine.h"
+#include "ee/EECPNext.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/tech_tree.h"
@@ -188,6 +190,24 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_SET_OPTIONS_COLOR: return (int32_t)(gWorld.mGameOptions.mPlayers[i[0] - 1].mColor = (unsigned long)i[3]);
     case EE_SCREENS_SEPX_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36;
     case EE_SCREENS_SEPX_SET_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36 = i[3] != 0;
+    case EE_SCREENS_SEPX_OPTIONS_ENGINE: return (int32_t)gWorld.mGameOptions.mPlayers[i[0] - 1].mEngine;
+    case EE_SCREENS_SEPX_SET_OPTIONS_ENGINE:
+        return (int32_t)(gWorld.mGameOptions.mPlayers[i[0] - 1].mEngine = (unsigned long)i[3]);
+    case EE_SCREENS_SEPX_APPLY_ENGINE: {
+        // the AI the box chose, for the game the editor's Play starts; a Random choice resolves from the seed and the
+        // slot exactly as at the game's start (ee/EECPEngine.h), and a new AI drops the old one's state
+        unsigned long theResolved = (unsigned long)ee_cp_engine_resolve(
+            (unsigned long)i[3], (unsigned long)gUserInterface->mRandomSeed, (unsigned long)(i[0] - 1),
+            (unsigned long)i[0]);
+        const EECPAIEntry* theAI = (const EECPAIEntry*)ee_cp_engine_by_choice(theResolved);
+        std::string theID = theAI != NULL ? theAI->mID : std::string("none");
+        EEComputerPlayer* thePlayer = SepxAI(i);
+        if (thePlayer != NULL && EECPEngineAI(thePlayer) != theID) {
+            EECPNextDeleteState(thePlayer);
+            EECPEngineSet(thePlayer, theResolved);
+        }
+        return 0;
+    }
     case EE_SCREENS_SEPX_CITIZENS: f[0] = SepxAI(i)->mCitizenPercentage;
         return 0;
     case EE_SCREENS_SEPX_SET_CITIZENS: SepxAI(i)->SetCitizenPercentage((float)i[3] * kHeightEpsilon);
