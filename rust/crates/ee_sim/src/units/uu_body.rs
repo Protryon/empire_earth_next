@@ -1481,6 +1481,9 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::ub(op, a, c) {
                 return v;
             }
+            if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
+                return v;
+            }
             // SAFETY: the body runs inside the C++ function that handed over its live objects
             unsafe { ee_units_ub_host(op, a, b, c, d, e, f) }
         }

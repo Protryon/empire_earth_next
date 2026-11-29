@@ -517,6 +517,9 @@ impl uu_world_ops::UuOps for Ops {
         world_f(which, a, b, f)
     }
     fn spot(&mut self, which: i32, unit: u64, x: i32, y: i32, out: &mut [f32; 6]) -> i32 {
+        if let Some(v) = crate::units::uu_cases::spot(which, unit) {
+            return v;
+        }
         // SAFETY: the objects are live ones the C++ gave; six floats
         unsafe { ee_units_uu_host_spot(which, unit, x, y, out.as_mut_ptr()) }
     }
@@ -532,11 +535,17 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     if let Some(v) = crate::units::tech_cases::world(which, b) {
         return v;
     }
+    if let Some(v) = crate::units::uu_cases::world(which, a) {
+        return v;
+    }
     // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch)
     unsafe { ee_units_uu_host_world(which, a, b, c, x, y, f) }
 }
 
 fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
+    if let Some(v) = crate::units::uu_cases::world_f(which, a) {
+        return v;
+    }
     // SAFETY: as `world`
     unsafe { ee_units_uu_host_world_f(which, a, b, f) }
 }
