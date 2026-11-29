@@ -525,7 +525,13 @@ unsafe extern "C" fn name_list_insert(list: *mut c_void, name: *const c_char) {
 pub unsafe fn list_names_of(path: *const c_void, pattern: *const c_char, out: &mut EeFsNameList) -> c_long {
     out.clear();
     // SAFETY: the caller's contract: the object's Rust path
-    unsafe { (*(*(path as *const PathObj)).rust).list_into(pattern, name_list_insert, out as *mut EeFsNameList as *mut c_void) }
+    unsafe {
+        (*(*(path as *const PathObj)).rust).list_into(
+            pattern,
+            name_list_insert,
+            out as *mut EeFsNameList as *mut c_void,
+        )
+    }
 }
 
 /// `GetArchive(inIndex)`: the archive (null past the end).

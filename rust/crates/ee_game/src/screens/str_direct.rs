@@ -548,8 +548,12 @@ use ee_base::fs::path_obj::{list_names_of, EeFsNameList};
 fn names(slot: S) -> &'static mut EeFsNameList {
     // SAFETY: the slot holds a name list (zeroed until listed into); the screens' thread owns it
     unsafe {
-        &mut *(ee_screens_scratch(slot, core::mem::size_of::<EeFsNameList>(), core::mem::align_of::<EeFsNameList>(), None)
-            as *mut EeFsNameList)
+        &mut *(ee_screens_scratch(
+            slot,
+            core::mem::size_of::<EeFsNameList>(),
+            core::mem::align_of::<EeFsNameList>(),
+            None,
+        ) as *mut EeFsNameList)
     }
 }
 
@@ -782,7 +786,8 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
             Some(PrintArg::Number(n)) => n,
             _ => 0,
         };
-        let (mut body, mut sign): (Vec<u8>, &[u8]) = (Vec::new(), b"");
+        let mut body: Vec<u8>;
+        let mut sign: &[u8] = b"";
         let numeric = matches!(conv, b'd' | b'i' | b'u' | b'x' | b'X' | b'o');
         match conv {
             b'%' => {
@@ -903,19 +908,6 @@ pub(crate) fn tt_cs_progress_print(a: u32, b: u32) {
     );
 }
 
-#[cfg(test)]
-mod print_tests {
-    use super::{c_print, PrintArg as A};
-
-    #[test]
-    fn prints_as_the_crt() {
-        assert_eq!(c_print(b"(Campaign in progress; %d of %d completed.)", &[A::Number(2), A::Number(5)]), b"(Campaign in progress; 2 of 5 completed.)");
-        assert_eq!(c_print(b"Left/Right Click to cancel %s research", &[A::Text(b"Fire")]), b"Left/Right Click to cancel Fire research");
-        assert_eq!(c_print(b"%3d|%-3d|%03d|%+d|%x|%#X|%lu|%%|%.2s|%5s", &[A::Number(7), A::Number(7), A::Number(7), A::Number(7), A::Number(255), A::Number(255), A::Number(9), A::Text(b"abc"), A::Text(b"ab")]), b"  7|7  |007|+7|ff|0XFF|9|%|ab|   ab");
-        assert_eq!(c_print(b"%d %u", &[A::Number(0xffff_ffff), A::Number(0xffff_ffff)]), b"-1 4294967295");
-        assert_eq!(c_print(b"%q %", &[]), b"%q %");
-    }
-}
 /// `sprintf(EEScratch<UWideString>(kScratchCEMMessage), (const char*)EEScratch<UWideString>(kScratchCEMFormat),
 /// (const char*)CEC.GetCampaignName(), (const char*)EEShimText(text))` (the name handed in: `cem_name`'s).
 pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
@@ -925,5 +917,45 @@ pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
         b.split(|&c| c == 0).next().unwrap_or(&[]).to_vec()
     };
     let (name, text) = (upto0(name), upto0(t));
-    print_into(scratch(S::kScratchCEMMessage), scratch(S::kScratchCEMFormat), &[PrintArg::Text(&name), PrintArg::Text(&text)]);
+    print_into(
+        scratch(S::kScratchCEMMessage),
+        scratch(S::kScratchCEMFormat),
+        &[PrintArg::Text(&name), PrintArg::Text(&text)],
+    );
+}
+
+#[cfg(test)]
+mod print_tests {
+    use super::{c_print, PrintArg as A};
+
+    #[test]
+    fn prints_as_the_crt() {
+        assert_eq!(
+            c_print(b"(Campaign in progress; %d of %d completed.)", &[A::Number(2), A::Number(5)]),
+            b"(Campaign in progress; 2 of 5 completed.)"
+        );
+        assert_eq!(
+            c_print(b"Left/Right Click to cancel %s research", &[A::Text(b"Fire")]),
+            b"Left/Right Click to cancel Fire research"
+        );
+        assert_eq!(
+            c_print(
+                b"%3d|%-3d|%03d|%+d|%x|%#X|%lu|%%|%.2s|%5s",
+                &[
+                    A::Number(7),
+                    A::Number(7),
+                    A::Number(7),
+                    A::Number(7),
+                    A::Number(255),
+                    A::Number(255),
+                    A::Number(9),
+                    A::Text(b"abc"),
+                    A::Text(b"ab")
+                ]
+            ),
+            b"  7|7  |007|+7|ff|0XFF|9|%|ab|   ab"
+        );
+        assert_eq!(c_print(b"%d %u", &[A::Number(0xffff_ffff), A::Number(0xffff_ffff)]), b"-1 4294967295");
+        assert_eq!(c_print(b"%q %", &[]), b"%q %");
+    }
 }
