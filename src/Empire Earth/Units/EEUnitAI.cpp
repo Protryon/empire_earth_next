@@ -87,7 +87,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_COND_CAN_BE_ATTACKED: return ((EEUnitClass*)(uintptr_t)inB)->CanBeAttacked();
     case EE_UNITS_COND_DAMAGE_FACTOR: ioIo->f = EEDamageFactor((long)inC, (long)inD); return 0;
     case EE_UNITS_COND_HIT_DISTANCE: ioIo->f = EECombatHitDistanceSquared(theUnit, CondSimple(inB), -10000.0f, -10000.0f); return 0;
-    case EE_UNITS_COND_DISTANCE_3D: ioIo->f = theUnit->DistanceSquared3D(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2])); return 0;
     case EE_UNITS_COND_ENEMY_IN_RANGE: return EEIsEnemyWithinRange(theUnit);
     case EE_UNITS_COND_FRAME_COUNT: return theUnit->GetModel()->mFrameCounts[theUnit->GetAnimation()];
     case EE_UNITS_COND_MAX_VELOCITY: ioIo->f = theUnit->GetMaxVelocity(); return 0;
@@ -135,14 +134,10 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_NEW_BUILD_REPAIR: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewBuildRepair(theUnit->GetPlayer(), CondSimple(inB), true)));
     case EE_UNITS_UAI_ATTACK_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEAttackUnitCast(theUnit->GetGoal())));
     case EE_UNITS_UAI_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(CondGoal(inB))->GetAttackTarget());
-    case EE_UNITS_UAI_CONVERT_ATTACK: return (bool)(static_cast<EEUGRust*>(CondGoal(inB))->Attack().convert != 0);
-    case EE_UNITS_UAI_FIND_PASSENGER: return EEObj(theUnit->FindPassenger((unsigned long)inC));
     case EE_UNITS_UAI_WORLD_UNIT: return EEObj(::gWorld.GetUnit((unsigned long)inC));
     // ---- EEComplexUnit::AIStep's calls (ee_units ai.rs; inA the unit; units round 14: EEUnitAction.cpp is gone)
     case EE_UNITS_AI_H_GOAL_ACTIVE: return theUnit->mGoalState->IsActive((unsigned long*)(uintptr_t)inB);
     case EE_UNITS_AI_H_CONDITION: return theUnit->mUnitClass->EvaluateCondition(theUnit, (long)inC);
-    case EE_UNITS_AI_H_START_ACTION: theUnit->StartAction((long)inC); return 0;
-    case EE_UNITS_AI_H_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
     case EE_UNITS_SCRIPT_H_NAME: sScriptName.Copy((const char*)std::string((const char*)(uintptr_t)inA, (size_t)inB).c_str(), 0, (unsigned long)inB, 0, true); return 0;
     case EE_UNITS_SCRIPT_H_FIND: return gDataPath->FindFile("Unit AI Scripts\\" + sScriptName + ".tai", *(FSFileSpec**)(uintptr_t)inA);
@@ -183,7 +178,6 @@ int64_t EEUpdateRead(void* inContext, int32_t inCode)
     case EE_UNITS_UPD_R_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(EEUpdateUnit(inContext)) ? 1 : 0;
     // (the plain member reads are Rust's: ee_units update_views.rs)
     case EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE: return USingleton<EECalamityManager>::GetInstance()->IsCalamityActive(0x17) ? 1 : 0;
-    case EE_UNITS_UPD_R_IS_PRIEST: return EEUpdateClass(inContext)->IsPriest() ? 1 : 0;
     case EE_UNITS_UPD_R_WORK_TIME_FACTOR: return (int64_t)UFloatBits(::gWorld.GetGameVariant()->mWorkTimeFactor);
     // ActionChanged's
     case EE_UNITS_ACT_R_ATTACK_FRAME_SET: return (int64_t)(unsigned long)EEGetAttackFrameSet(EEUpdateUnit(inContext));
@@ -207,7 +201,6 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
             EEUpdateUnit(inContext)->mUnitClass->TurnTurrets(EEUpdateUnit(inContext));
         break;
     case EE_UNITS_UPD_REFRESH_SOUND: ee_units_uc_body(EE_UNITS_UC_DO_REFRESH_SOUND, EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_REGENERATE_POWER: EEUpdateClass(inContext)->RegeneratePower(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_ROTTING: return (int64_t)(long)ee_units_ucp_call(EE_UNITS_UCP_DO_ROTTING_TIME, NULL, EEUpdateUnit(inContext), 0, 0);
     case EE_UNITS_UPD_GOAL_WORK: EEUpdateUnit(inContext)->mGoalState->Work(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_DONE: EEUpdateClass(inContext)->UpdateDone(EEUpdateUnit(inContext)); break;
@@ -216,7 +209,6 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_UPD_ADD_RESOURCE: EEUpdateUnit(inContext)->mPlayer->AddResource((long)inA, (long)inB); break;
     case EE_UNITS_UPD_SAVED_GROUPS_RESET: EEUpdateUnit(inContext)->mPlayer->mSavedGroups.Reset(7, 1); break;
     case EE_UNITS_UPD_X_CARRIER_OPEN_FRACTION: EEUpdateClass(inContext)->GetLastLinkedCarrier(EEUpdateUnit(inContext))->SetOpenFraction(UBitsFloat(inA)); break;
-    case EE_UNITS_UPD_X_LINKED_OPEN_FRACTION: EEUpdateClass(inContext)->GetLastLinked(EEUpdateUnit(inContext))->SetOpenFraction(UBitsFloat(inA)); break;
     // ActionChanged's
     case EE_UNITS_ACT_HERD_ATTACK_BACK: EEUpdateUnit(inContext)->mHerd->AttackBack(EEUpdateUnit(inContext), true); break;
     case EE_UNITS_ACT_HERD_UNIT_HIT: EEUpdateUnit(inContext)->mHerd->HandleUnitHit(EEUpdateUnit(inContext)); break;
@@ -225,17 +217,12 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
         EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
         break;
     case EE_UNITS_ACT_UNIT_GOAL_DONE: EEUpdateUnit(inContext)->mPlayer->UnitGoalDone(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_ACTION_CHANGED_OF: EEObjectOf<EEComplexUnit>(inA)->mUnitClass->ActionChanged(EEObjectOf<EEComplexUnit>(inA)); break;
     case EE_UNITS_ACT_GOAL_STEP: EEUpdateUnit(inContext)->mGoalState->Step(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_DESELECT: EEUpdateUnit(inContext)->mPlayer->DeselectUnit(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_CLOAK_CHAIN: EEUpdateUnit(inContext)->SetCloakedChain(true); break;
     case EE_UNITS_ACT_KILL: EEUpdateUnit(inContext)->Kill(inA != 0, false, false); break;
     case EE_UNITS_UPD_X_KILL_UNIT: EEUpdateUnit(inContext)->mPlayer->KillUnit(EEObjectOf<EEComplexUnit>(inA), false); break;
-    case EE_UNITS_ACT_MOVE_TO_TILE_CENTRE: EEUpdateClass(inContext)->MoveToTileCentre(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_FLEE: EEUpdateClass(inContext)->Flee(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_NEXT_WAYPOINT: EEUpdateClass(inContext)->NextWaypoint(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_FACE_YAW: return (static_cast<EEUGRust*>(EEUpdateUnit(inContext)->mGoalState)->Call(EE_UNITS_GOAL_FACE_YAW, (uint64_t)(uintptr_t)(EEUpdateUnit(inContext))) != 0) ? 1 : 0;
-    case EE_UNITS_ACT_FIND_PATH: EEUpdateClass(inContext)->FindPath(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_HEAL: ee_units_uc_body(EE_UNITS_UC_DO_HEAL, EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_FIND_HEALEE: return ee_units_uc_rest(EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, (EEUpdateClass(inContext)), (EEUpdateUnit(inContext)), 0, UFloatBits((EEUpdateUnit(inContext)->mStats->GetLineOfSight())), (int64_t)(uint64_t)(uintptr_t)(&EEUpdateContextOf(inContext)->mHealee), NULL) != 0;
     case EE_UNITS_UPD_X_SET_HEAL_GOAL: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewHealUnit(static_cast<EEComplexUnit*>(EEUpdateContextOf(inContext)->mHealee), false), inA != 0, 0); break;
@@ -246,18 +233,13 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
         // (the temple's too: its copy was the basic priest's body)
         ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0);
         break;
-    case EE_UNITS_UPD_X_FIND_STORAGE: return EEObj(EEUpdateClass(inContext)->FindStorage(EEUpdateUnit(inContext), inA != 0));
     case EE_UNITS_UPD_X_GATHER_AT: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewGather(NULL, EEObjectOf<EEUnit>(inA), false), 0, 0); break;
     case EE_UNITS_UPD_X_ATTACK_GOAL: return EEObj(EEAttackUnitCast(EEUpdateUnit(inContext)->GetGoal()));
     case EE_UNITS_UPD_X_ATTACK_TARGET: return EEObj(EEObjectOf<EEUGRust>(inA)->GetAttackTarget());
     case EE_UNITS_UPD_X_SET_ATTACK_TARGET: EEObjectOf<EEUGRust>(inA)->SetAttackTarget(EEObjectOf<EEUnit>(inB)); break;
-    case EE_UNITS_UPD_X_EXITING_PASSENGER: return EEObj(EEUpdateUnit(inContext)->FindPassenger(EEUpdateUnit(inContext)->mExitingUnitID));
     case EE_UNITS_UPD_X_QUEUE_TAKEOFF: ee_units_atc_queue_request(EEObjectOf<EEComplexUnit>(inA)->mPlayer->mAirTraffic[EEObjectOf<EEComplexUnit>(inA)->mUnitClass->mAirTrafficType - 1], EEUpdateUnit(inContext), EEObjectOf<EEComplexUnit>(inA), 0); break;
     case EE_UNITS_UPD_X_GATE_SOUND: return EEObj(EESoundObject::Get(kSoundGate));
     case EE_UNITS_UPD_X_PLAY_SOUND: EEObjectOf<EESoundObject>(inA)->Play(EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2]); break;
-    case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return EEUpdateUnit(inContext)->GetNextWaypointPoint(*EEObjectOf<GE3DPoint>(inA));
-    case EE_UNITS_UPD_X_SET_HEIGHT_AT: EEUpdateUnit(inContext)->SetHeight(EEUpdateClass(inContext)->GetHeightAt(EEUpdateUnit(inContext), *EEObjectOf<GE3DPoint>(inA))); break;
-    case EE_UNITS_ACT_CLASS_ACTION_CHANGED: EEUpdateClass(inContext)->ActionChanged(EEUpdateUnit(inContext)); break;
     default: break;
     }
     return 0;

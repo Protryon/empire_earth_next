@@ -184,6 +184,7 @@ pub mod town_split;
 pub mod turret;
 pub mod u12a_small;
 pub mod uai_cond;
+mod uai_fwd_view;
 pub mod uc_anim;
 pub mod uc_body;
 pub mod uc_class;
