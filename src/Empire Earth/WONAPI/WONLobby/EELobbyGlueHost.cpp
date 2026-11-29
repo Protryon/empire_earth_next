@@ -96,6 +96,7 @@
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
 #include "rust/won_lobby/eeresource.h"
+#include "rust/won_gui/listenobj.h" // the color button's listener
 #include "ee/wonapi/WONLobbyGuard.h"
 
 using namespace WONAPI;
@@ -181,7 +182,7 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::Height: return aComp->Height();
     case Op::IsDisabled: return reinterpret_cast<Button*>(a)->IsDisabled() ? 1 : 0;
     case Op::IsPressed: return reinterpret_cast<Button*>(a)->IsPressed() ? 1 : 0;
-    case Op::BasePaint: aComp->Component::Paint(*reinterpret_cast<Graphics*>(b)); return 0;
+    case Op::BasePaint: aComp->BaseCall(EeWonCompCall::Paint, b); return 0;
     case Op::SetColor: g->SetColor((unsigned long)b); return 0;
     case Op::SetMenuBackColor: g->SetSysColor(StandardColor_MenuBack); return 0;
     case Op::FillRect: g->FillRect((int)b, (int)c, (int)d, (int)e); return 0;
@@ -190,14 +191,14 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::DrawFrame: LobbyDrawFrame(*g, (int)b, (int)c, (int)d, (int)e, f != 0); return 0;
     case Op::ChooserRust: return (intptr_t)reinterpret_cast<EELobbyColorChooser*>(a)->mRust;
     case Op::SetDesiredSize: aComp->SetDesiredSize((int)b, (int)c); return 0;
-    case Op::AddListener: aComp->AddListener(new ComponentListenerComp(reinterpret_cast<Component*>(b))); return 0;
+    case Op::AddListener: aComp->AddListener(ee_won_listener_comp(reinterpret_cast<Component*>(b))); return 0;
     case Op::Parent: return (intptr_t)aComp->mParent;
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
     case Op::LocalToRoot: aComp->LocalToRoot(*reinterpret_cast<int*>(b), *reinterpret_cast<int*>(c)); return 0;
     case Op::FireColorChanged: aComp->Fn2F5380(100064, 0); return 0;
-    case Op::BaseEvent: reinterpret_cast<Button*>(a)->Button::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(b)); return 0;
-    case Op::BaseAddedToParent: aComp->Component::AddedToParent(); return 0;
-    case Op::BaseMouseExit: aComp->Component::MouseExit(); return 0;
+    case Op::BaseEvent: reinterpret_cast<Button*>(a)->BaseCall(EeWonCompCall::HandleEvent, b); return 0;
+    case Op::BaseAddedToParent: aComp->BaseCall(EeWonCompCall::AddedToParent); return 0;
+    case Op::BaseMouseExit: aComp->BaseCall(EeWonCompCall::MouseExit); return 0;
     case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;

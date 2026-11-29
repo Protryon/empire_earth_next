@@ -39,10 +39,7 @@ public:
                            const GEColor& inBottomLeft)
         { ee_ge_bmp_quad(this->mRust, EeGeBmpQuadCall::SetColors, &inTopLeft, &inTopRight, &inBottomRight, &inBottomLeft); }
     void SetLocation(const GE2DPoint& inLocation) { ee_ge_bmp_set_location(this->mRust, (const EeGe2DPoint*)&inLocation); }
-    void SetOpacity(float inOpacity) { this->SetOpacityPerVertex(inOpacity, inOpacity, inOpacity, inOpacity); }
-    void SetOpacityPerVertex(float inTopLeft, float inTopRight, float inBottomRight, float inBottomLeft)
-        { ee_ge_bmp_set_values(this->mRust, false, inTopLeft, inTopRight, inBottomRight, inBottomLeft); }
-    void SetRotation(float inRotation) { ee_ge_bmp_set_rotation(this->mRust, inRotation); }
+    void SetOpacity(float inOpacity) { ee_ge_bmp_set_values(this->mRust, false, inOpacity, inOpacity, inOpacity, inOpacity); }
     void SetTexture(GETexture* inTexture, unsigned long inScreen) { ee_ge_bmp_set_texture(this->mRust, inTexture, inScreen); }
     void SetTextureCoordinates(GETextureCoordinate& inTopLeft, GETextureCoordinate& inTopRight,
                                GETextureCoordinate& inBottomRight, GETextureCoordinate& inBottomLeft)
@@ -54,7 +51,6 @@ public:
                                const GETextureCoordinate& inBottomRight, const GETextureCoordinate& inBottomLeft)
         { SetTextureCoordinates(const_cast<GETextureCoordinate&>(inTopLeft), const_cast<GETextureCoordinate&>(inTopRight), const_cast<GETextureCoordinate&>(inBottomRight), const_cast<GETextureCoordinate&>(inBottomLeft)); }
 #endif
-    void SetXYScale(float inXScale, float inYScale) { ee_ge_bmp_set_xy_scale(this->mRust, inXScale, inYScale); }
     EeGeBitmap* GetRust() const { return this->mRust; }
     virtual ~GEBitmap() { ee_ge_bmp_destroy(this->mRust); }   // the vertex array deleted, every screen's texture released
     static const EeGeRectangle* R(const GERectangle& inRectangle) { return reinterpret_cast<const EeGeRectangle*>(&inRectangle); }

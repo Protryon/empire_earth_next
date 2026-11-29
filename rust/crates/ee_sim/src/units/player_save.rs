@@ -1070,7 +1070,8 @@ impl PlayerSaveHost for FfiHost {
 
 /// The player whose record (its `EeUnitsPlayerSaved` base) is `rec`.
 fn player_of(rec: *mut EeUnitsPlayerSaved) -> u64 {
-    (rec as usize).wrapping_sub(crate::world::layout::layout().player_saved as usize) as u64
+    let at = std::mem::offset_of!(crate::world::player_fields::EePlayerHead, saved);
+    (rec as usize).wrapping_sub(at) as u64
 }
 
 /// `EEPlayer::Load`: the record `rec` (the player's `EeUnitsPlayerSaved` base), the queue `queued` (answered here)

@@ -184,12 +184,11 @@ pub unsafe fn tree_get(t: *mut EeTechTreeFields, id: c_long) -> *mut EeTechNodeF
 /// # Safety
 /// `player` is 0 or a live `EEPlayer`.
 pub unsafe fn player_tree(player: usize) -> usize {
-    let Some(l) = crate::world::layout::get() else { return 0 };
     if player == 0 {
         return 0;
     }
     // SAFETY: the contract: a live player's pointer member
-    unsafe { *((player + l.player_technologies as usize) as *const usize) }
+    unsafe { (*crate::world::player_fields::objects_of(player as u64)).mTechnologies as usize }
 }
 
 /// `gWorld.mPlayers[i]` (0 off the slots or for an empty one).

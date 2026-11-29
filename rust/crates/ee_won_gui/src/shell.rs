@@ -431,6 +431,15 @@ impl Sh {
             EeWonShellHostOp::Draw if crate::compobj::is_game() => {
                 crate::gfxrun::game_op(crate::guihost::EeWonGuiOp::Draw, a, b)
             }
+            // one operation with the four images `c` as its slots (R6 WON GUI round 44: GuiShell.cpp's case went)
+            EeWonShellHostOp::DrawImages if crate::compobj::is_real_game() => {
+                // SAFETY: `c` points at four image pointers (draw_images' contract)
+                let images = unsafe { *(c as *const [*mut c_void; 4]) };
+                let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };
+                // SAFETY: the live Graphics `a` and operation `b` (the op's contract); the images live
+                unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+                Some(0)
+            }
             // the MS buttons' and the skins' wrapped texts (wrapobj.rs, R6 WON GUI round 40)
             EeWonShellHostOp::WrapSetText => wrap(crate::wrapobj::msbtn_text(self.comp), T::SetText, a),
             EeWonShellHostOp::WrapWidth => wrap(crate::wrapobj::msbtn_text(self.comp), T::Width, 0),
@@ -542,6 +551,11 @@ fn game_wonbtn(op: EeWonShellHostOp, a: isize, b: isize, c: isize) -> Option<isi
 impl Sh {
     /// The base class's virtual `v`.
     pub fn base(&self, v: EeWonShellVirt, a: isize, b: isize, c: isize) -> isize {
+        if crate::compobj::is_real_game() {
+            // the layers below the shell's (R6 WON GUI round 45: the shell's C++ BaseCall went)
+            // SAFETY: the shell's live widget
+            return unsafe { crate::compobj::ee_won_comp_base(self.comp as *mut c_void, call_of(v), a, b, c) };
+        }
         self.host(EeWonShellHostOp::Base, v as isize, a, b, c)
     }
     /// Component's call `k` (the C++ `KCall`).
@@ -976,7 +990,90 @@ pub extern "C" fn ee_won_shell_new(
         host,
     )));
     registry::register(comp, EeWonGuiKind::Shell, made as *const c_void);
+    // the kind's overrides: the widget's most derived layer (R6 WON GUI round 45: the shells' C++ virtuals went)
+    if crate::compobj::is_real_game() {
+        crate::compkind::push(comp as isize, Some(shell_layer), made as isize);
+    }
     made
+}
+
+/// The shell virtual of a component call, None for a call no kind overrides.
+fn virt_of(k: EeWonCompCall) -> Option<EeWonShellVirt> {
+    use EeWonCompCall as C;
+    use EeWonShellVirt as V;
+    Some(match k {
+        C::SizeChanged => V::SizeChanged,
+        C::DesiredSize => V::DesiredSize,
+        C::Paint => V::Paint,
+        C::MouseDown => V::MouseDown,
+        C::MouseUp => V::MouseUp,
+        C::MouseMove => V::MouseMove,
+        C::MouseDrag => V::MouseDrag,
+        C::MouseEnter => V::MouseEnter,
+        C::MouseExit => V::MouseExit,
+        C::MouseWheel => V::MouseWheel,
+        C::KeyDown => V::KeyDown,
+        C::KeyChar => V::KeyChar,
+        C::KeyUp => V::KeyUp,
+        C::TimerEvent => V::TimerEvent,
+        C::GotFocus => V::GotFocus,
+        C::LostFocus => V::LostFocus,
+        C::AddedToParent => V::AddedToParent,
+        C::HandleEvent => V::HandleEvent,
+        C::SetEnabled => V::SetEnabled,
+        C::SetVisible => V::SetVisible,
+        _ => return None,
+    })
+}
+
+/// The component call of a shell virtual (a kind's base call).
+fn call_of(v: EeWonShellVirt) -> EeWonCompCall {
+    use EeWonCompCall as C;
+    use EeWonShellVirt as V;
+    match v {
+        V::SizeChanged => C::SizeChanged,
+        V::DesiredSize => C::DesiredSize,
+        V::Paint => C::Paint,
+        V::MouseDown => C::MouseDown,
+        V::MouseUp => C::MouseUp,
+        V::MouseMove => C::MouseMove,
+        V::MouseDrag => C::MouseDrag,
+        V::MouseEnter => C::MouseEnter,
+        V::MouseExit => C::MouseExit,
+        V::MouseWheel => C::MouseWheel,
+        V::KeyDown => C::KeyDown,
+        V::KeyChar => C::KeyChar,
+        V::KeyUp => C::KeyUp,
+        V::TimerEvent => C::TimerEvent,
+        V::GotFocus => C::GotFocus,
+        V::LostFocus => C::LostFocus,
+        V::AddedToParent => C::AddedToParent,
+        V::HandleEvent => C::HandleEvent,
+        V::SetEnabled => C::SetEnabled,
+        V::SetVisible => C::SetVisible,
+    }
+}
+
+/// The shell's layer: the calls its kind overrides (its mask), the others the base classes' layers below.
+unsafe extern "C" fn shell_layer(
+    _me: *mut c_void,
+    obj: *mut c_void,
+    k: EeWonCompCall,
+    a: isize,
+    b: isize,
+    c: isize,
+    done: *mut bool,
+) -> isize {
+    // SAFETY: the layer's shell, live while its layer is pushed
+    let s = unsafe { shell(obj as *const EeWonShell) };
+    match virt_of(k) {
+        Some(v) if s.overrides() & bit(v) != 0 => s.virt(v, a, b, c),
+        _ => {
+            // SAFETY: the dispatch's flag
+            unsafe { *done = false };
+            0
+        }
+    }
 }
 
 /// # Safety
@@ -1095,6 +1192,7 @@ pub unsafe extern "C" fn ee_won_shell_free(s: *mut EeWonShell) {
     // SAFETY: the contract
     let b = unsafe { Box::from_raw(s) };
     b.imp.free(&b.sh);
+    crate::compkind::pop_obj(b.sh.comp, s as isize);
     registry::unregister(s as *const c_void);
 }
 

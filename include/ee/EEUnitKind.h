@@ -11,7 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "rust/sim/units.h"   // the EE_GOAL_KIND_* and EE_CLASS_KIND_* bits
+#include "rust/sim/records.h"   // the EE_GOAL_KIND_*, EE_CLASS_KIND_*, EE_OBJECT_KIND_* bits, EE_UNITS_BODY_*
 
 // the tables (kinds.rs; cbindgen exports no statics)
 extern "C" {

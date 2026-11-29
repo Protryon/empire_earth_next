@@ -374,13 +374,9 @@ fn record_goal(h: &mut dyn SweepHost, r: &mut capture_record::Record, goal: u64)
 
 #[cfg(not(test))]
 fn goal_kind_id(goal: u64) -> (u8, u32) {
-    let l = crate::world::layout::layout();
+    use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal
-    unsafe {
-        let kind = std::ptr::read_unaligned((goal as usize + l.goal_kind as usize) as *const u8);
-        let id = std::ptr::read_unaligned((goal as usize + l.goal_id as usize) as *const std::os::raw::c_ulong);
-        (kind, id as u32)
-    }
+    unsafe { (goal_kind_at(goal as usize), goal_id_at(goal as usize) as u32) }
 }
 #[cfg(test)]
 fn goal_kind_id(goal: u64) -> (u8, u32) {

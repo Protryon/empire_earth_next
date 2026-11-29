@@ -17,7 +17,7 @@ pub mod lle;
 
 use ee_base as _;
 use ee_base as _;
-// the Input System's devices (ee_input/src/ffi.rs), called by Input System.cpp, ISKeyboard and ISMouse; its entry
+// the Input System's devices (ee_input/src/ffi.rs), called by ISKeyboard and ISMouse and the start-up; its entry
 // points import the window layer's PlatMouseSetRelative (absent from a test binary)
 #[cfg(not(test))]
 use ee_base as _;

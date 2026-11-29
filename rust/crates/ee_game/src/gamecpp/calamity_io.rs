@@ -17,7 +17,7 @@ use ee_sim::tech::ffi::{ee_calamity_start, ee_calamity_stop, ee_calamity_update,
 use super::calamity::{ee_gamecpp_calamity_call, ee_gamecpp_calamity_set_state, ee_gamecpp_calamity_state};
 use super::calamity_hosts::*;
 use super::persistent::Pf;
-use super::{h, hd, hp, rec, Owned, O, P};
+use super::{h, hd, hp, Owned, O, P};
 
 /// `kErrorOK`, `kErrorFailed` (lle_enums.h).
 const ERROR_OK: c_long = 0;
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_io(calamity: *mut c_void, file: *mu
     let c = calamity as P;
     let mut io = CalamityIo { calamity: c, file: Pf(file as P), loading };
     let ffi = EeCalamityIoFfi { ctx: &mut io as *mut CalamityIo as *mut c_void, call: Some(calamity_io_call) };
-    let fields = rec::<EeCalamityFields>(O::CalFields, c);
+    let fields = crate::gamecpp::records::cal_fields(c);
     if loading {
         ee_calamity_record_load(fields, ffi)
     } else {

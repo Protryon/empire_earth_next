@@ -45,8 +45,6 @@ public:
 
     // the action queue (ee_screens actions.rs)
     void PostAction(EEAction* inAction) { ee_screens_actions_post(inAction); }
-    // the UI thread's loop (ui_game.rs) and its message switch (0x401..0x443, ui_thread.rs)
-    long Run(void* inParameter) { return (long)ee_screens_ui_run(this); }
 
     // the posts (thread message ids; provisional names by message number)
     long OpenCivilizationBuilder(EECivilization* inCivilization, bool inFlag) { return this->Post(0x420, inCivilization, (void*)inFlag); }

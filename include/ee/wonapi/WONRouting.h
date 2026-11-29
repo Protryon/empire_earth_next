@@ -10,6 +10,7 @@
 #include <time.h>
 #include <stdlib.h>
 #include <vector>
+#include <list>     // std::list members (RoutingOp's queues): a POSIX unit may not have it through <vector>
 #include "ee/wonapi/WONBuffer.h"
 #include EE_WON_DRV(Routing_crypto) // the drivers' crypto and peer data shims (no game user since R6 WON round 39)
 #include <stdio.h> //FILE* member (RecvBytesOp::mFile)

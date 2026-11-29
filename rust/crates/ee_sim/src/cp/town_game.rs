@@ -218,8 +218,7 @@ pub unsafe extern "C" fn ee_cp_town_can_take(
 ///
 /// # Safety
 /// As `with`; `other` a live `EETown*` with its record `o`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_merge(
+pub unsafe fn ee_cp_town_merge(
     town: *mut c_void,
     area: *mut c_void,
     f: *mut EeTownFields,
@@ -260,8 +259,7 @@ pub unsafe extern "C" fn ee_cp_town_update_near_water(
 ///
 /// # Safety
 /// As `with`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
+pub unsafe fn ee_cp_town_refresh_patrol_group(town: *mut c_void, area: *mut c_void, f: *mut EeTownFields) {
     // SAFETY: the caller's contract
     unsafe { with(town, area, f, |t| t.refresh_patrol_group()) }
 }

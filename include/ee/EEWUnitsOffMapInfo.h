@@ -6,7 +6,7 @@
 #ifndef EE_EEWUNITSOFFMAPINFO_H
 #define EE_EEWUNITSOFFMAPINFO_H
 
-#include "rust/sim/units.h"
+#include "rust/sim/records.h"
 
 typedef EeUnitsOffMapInfo EEWUnitsOffMapInfo;
 

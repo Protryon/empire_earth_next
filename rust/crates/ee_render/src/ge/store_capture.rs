@@ -1,6 +1,7 @@
 //! TEST ONLY: the store gate's reads of the arrays' capture (`geval::vertarr_capture`; tools/eemodel/storegate). The
 //! gate makes the game's own `GEVertexArray` and `GEPolygonArray` (no subclass of its own any more), turns the capture
 //! on before loading, and digests each array's shadow: what the gate's memory arrays kept before.
+//! The same switch makes the surfaces and screens memory ones (`dx7::surfstore`): the gate's own fakes are gone.
 
 use std::ffi::c_void;
 
@@ -24,10 +25,12 @@ pub struct EeGeStoreVertices {
     pub opacities_len: usize,
 }
 
-/// Turns the arrays' capture on or off.
+/// Turns the arrays' capture and the memory surfaces (`dx7::surfstore`: the surfaces and screens made from now on)
+/// on or off.
 #[no_mangle]
 pub extern "C" fn ee_ge_store_capture(on: bool) {
     capture::set_on(on);
+    crate::dx7::surfstore::set_on(on);
 }
 
 /// The Rust array of a C++ `GEVertexArray*` or `GEPolygonArray*`.

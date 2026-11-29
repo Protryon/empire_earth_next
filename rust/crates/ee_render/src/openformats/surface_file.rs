@@ -131,6 +131,38 @@ unsafe fn put_word(word: c_int, stream: *mut c_void) {
     unsafe { fwrite(bytes.as_ptr().cast(), 4, 1, stream) };
 }
 
+/// The surface's calls, on its Rust object (`dx7::surfobj`: a `GESurface` is a reference-counted object over its
+/// `EeDx7Surface`). None: the host's (every one under `cargo test`, whose fake host answers them).
+///
+/// # Safety
+/// `surface` is a live C++ `GESurface`.
+#[cfg(not(test))]
+unsafe fn surface_op(op: EeOfSurfOp, surface: *mut c_void) -> Option<isize> {
+    use crate::dx7::surfobj::*;
+    // SAFETY (each call): the caller's contract
+    unsafe {
+        let s = crate::ge::cppobj::counted::<EeDx7Surface>(surface as usize);
+        let desc = || *ee_dx7sf_description(s);
+        Some(match op {
+            EeOfSurfOp::Format => desc().mPixelFormat as isize,
+            EeOfSurfOp::Depth => desc().mPixelDepth as isize,
+            EeOfSurfOp::BytesPerRow => ee_dx7sf_bytes_per_row(s) as isize,
+            EeOfSurfOp::Memory => ee_dx7sf_memory(s) as isize,
+            EeOfSurfOp::PixelWidth => desc().mWidth as isize,
+            EeOfSurfOp::PixelHeight => desc().mHeight as isize,
+            EeOfSurfOp::NoAlpha => desc().mNoAlpha as isize,
+            EeOfSurfOp::Lock => ee_dx7sf_lock(s) as isize,
+            EeOfSurfOp::Unlock => ee_dx7sf_unlock(s) as isize,
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+unsafe fn surface_op(_op: EeOfSurfOp, _surface: *mut c_void) -> Option<isize> {
+    None
+}
+
 /// One image operation's surface and file, with the host.
 struct Io {
     host: EeOfSurfHostFn,
@@ -144,6 +176,10 @@ impl Io {
         unsafe { (self.host)(op, obj, a, b, c) }
     }
     fn s(&self, op: EeOfSurfOp) -> isize {
+        // SAFETY: the surface is the caller's live GESurface
+        if let Some(r) = unsafe { surface_op(op, self.surface) } {
+            return r;
+        }
         self.call(op, self.surface, 0, 0, 0)
     }
     fn f(&self, op: EeOfSurfOp, a: isize, b: isize, c: isize) -> c_long {

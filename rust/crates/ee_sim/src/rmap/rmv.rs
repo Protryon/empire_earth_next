@@ -1590,66 +1590,6 @@ pub fn script_name(name: &[u8]) -> Option<Vec<u8>> {
     (!words.is_empty()).then(|| words.concat())
 }
 
-/// [`script_generator`]'s answer for the C++: the name and module point into the handle's buffers.
-#[repr(C)]
-pub struct EeRmapScriptGenerator {
-    pub name: *const c_char,
-    pub name_length: usize,
-    pub module: *const c_char,
-    pub module_length: usize,
-    pub has_string_id: bool,
-    pub string_id: c_long,
-}
-
-/// [`script_generator`] over a file's name and text: false (and `out` untouched) without a generator; else `out`'s
-/// strings are valid until [`ee_rmap_script_generator_free`] of `*handle`.
-///
-/// # Safety
-/// `file` (`file_length` bytes) and `text` (`text_length`) are readable; `out` and `handle` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_script_generator(
-    file: *const c_char,
-    file_length: usize,
-    text: *const c_char,
-    text_length: usize,
-    out: *mut EeRmapScriptGenerator,
-    handle: *mut *mut c_void,
-) -> bool {
-    let slice = |p: *const c_char, n: usize| {
-        // SAFETY: the caller's guarantee
-        if n == 0 {
-            &[][..]
-        } else {
-            unsafe { std::slice::from_raw_parts(p as *const u8, n) }
-        }
-    };
-    let Some(g) = script_generator(slice(file, file_length), slice(text, text_length)) else { return false };
-    let g = Box::new(g);
-    // SAFETY: the caller's guarantee
-    unsafe {
-        *out = EeRmapScriptGenerator {
-            name: g.name.as_ptr() as *const c_char,
-            name_length: g.name.len(),
-            module: g.module.as_ptr() as *const c_char,
-            module_length: g.module.len(),
-            has_string_id: g.string_id.is_some(),
-            string_id: g.string_id.unwrap_or(0) as c_long,
-        };
-        *handle = Box::into_raw(g) as *mut c_void;
-    }
-    true
-}
-
-/// Frees a [`ee_rmap_script_generator`] answer.
-///
-/// # Safety
-/// `handle` came from [`ee_rmap_script_generator`] and is freed once.
-#[no_mangle]
-pub unsafe extern "C" fn ee_rmap_script_generator_free(handle: *mut c_void) {
-    // SAFETY: the caller's guarantee
-    drop(unsafe { Box::from_raw(handle as *mut ScriptGenerator) });
-}
-
 /// [`script_name`] of `name` (`length` bytes) into `out` (room for `length` bytes); returns the joined length, or
 /// -1 for a name of spaces only.
 ///

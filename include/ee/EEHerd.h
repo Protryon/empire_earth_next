@@ -43,8 +43,6 @@ public:
     bool CanTake(EEComplexUnit* inUnit, bool inCheckRange) { return ee_cp_herd_can_take(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inUnit, inCheckRange); }
     bool HasUnit(EEComplexUnit* inUnit) { return ee_cp_herd_has_unit(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inUnit); }
     bool RemoveUnit(EEComplexUnit* inUnit) { return ee_cp_herd_remove_unit(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inUnit); }
-    // 0xa33bd: the per-state update
-    void Update(unsigned long inTime) { ee_cp_herd_update(static_cast<void*>(this), this, inTime); }
     static bool IsAnimalOnMap(EEUnit* inUnit);
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
         { return ee_cp_herd_load(this, this, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion, &inFile, &EESaveFilePrimitive); }

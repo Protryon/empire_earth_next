@@ -24,7 +24,6 @@ public:
     {
         return ee_ui_slider_change_process(this->mRust, static_cast<UIControl*>(static_cast<UISlider*>(inEntity)));
     }
-    void SetModifier(float inModifier) { ee_ui_slider_change_set(this->mRust, 0, inModifier, 0); }
     EeUiSliderChange* mRust;                // the map, the label, the offset, the modifier (slider_change.rs)
 };
 

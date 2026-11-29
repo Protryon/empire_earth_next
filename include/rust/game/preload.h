@@ -20,10 +20,8 @@ enum class EePreloadCpp : uint32_t {
   ThreadPriority,
   SetThreadPriority,
   /// `gWorld.mPlayers[a0]`
-  Player,
   /// `gUnitClassTable[a0]`
   Class,
-  ClassUnitType,
   SetUnitClassMedia,
   LoadUnitClassButtons,
   UnloadUnitClassMedia,
@@ -32,8 +30,6 @@ enum class EePreloadCpp : uint32_t {
   DeleteOptions,
   NewError,
   DeleteError,
-  LoadType,
-  SetLoadingSavedGame,
   GameStateCreate,
   GameStateReset,
   ReleaseScene,
@@ -44,7 +40,6 @@ enum class EePreloadCpp : uint32_t {
   IsMultiplayer,
   IsClient,
   ProcessLocalInput,
-  SetHasLoaded,
   DisplayError,
   /// `TSScheduler::CreateEvent(<a0: 0 mThreadCreated, 1 mThreadDone, 2 mMessageQueueDone>) == keseOK`
   CreateEvent,

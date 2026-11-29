@@ -322,13 +322,10 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             if cp == 0 {
                 return Some(0);
             }
-            let p = cp as usize as *mut c_void;
-            // SAFETY: the live computer player's record
-            let active = unsafe { (*ctx_of(cp).fields).mActive };
-            if player_op(p, pl::EE_CP_PLAYER_UNITS_STATE, 0, &[]) == 0
-                || player_op(p, pl::EE_CP_PLAYER_NEXT_STATE, 0, &[]) == 0
-                || !active
-            {
+            // SAFETY: the live computer player's records
+            let (active, o) =
+                unsafe { ((*crate::cp::fields::fields_of(cp)).mActive, *crate::cp::objects::objects_of(cp)) };
+            if o.mUnitsState.is_null() || o.mNextState.is_null() || !active {
                 return Some(0);
             }
             cp as i64

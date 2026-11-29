@@ -13,21 +13,23 @@ class LobbyRustCtrl : public Container {
 public:
     explicit LobbyRustCtrl(EeWonLobbyCtlKind inKind);
     virtual ~LobbyRustCtrl(); // the controls released in reverse member order, before the Container base
-    virtual void InitComponent(ComponentInit& inInit);
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);
+    void InitComponent(ComponentInit& inInit);
+    void HandleComponentEvent(ComponentEvent* inEvent);
     EeWonLobbyCtl* mLobbyCtl;
 protected:
     intptr_t CCall(EeWonLobbyCtlCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0) {
         return ee_won_lobbyctl_call(this->mLobbyCtl, c, a, b, cc); }
+    EE_WON_COMP_HOOKS(LobbyRustCtrl, EE_WCH_InitComponent EE_WCH_HandleComponentEvent)
 };
 // the same shell over a Dialog (R6 WONLobby round 13: QuickPlayCtrl, LoginCtrl); its base event is the Dialog's
 class LobbyRustDialogCtrl : public Dialog {
 public:
     explicit LobbyRustDialogCtrl(EeWonLobbyCtlKind inKind);
     virtual ~LobbyRustDialogCtrl();
-    virtual void InitComponent(ComponentInit& inInit);
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);
+    void InitComponent(ComponentInit& inInit);
+    void HandleComponentEvent(ComponentEvent* inEvent);
     EeWonLobbyCtl* mLobbyCtl;
+    EE_WON_COMP_HOOKS(LobbyRustDialogCtrl, EE_WCH_InitComponent EE_WCH_HandleComponentEvent)
 };
 }
 #endif

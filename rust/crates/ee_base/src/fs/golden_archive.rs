@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::ptr;
 use std::sync::Mutex;
 
-use crate::ustring::{ee_ustring_assign, ee_ustring_free, ee_ustring_init_text};
+use crate::ustring::{ee_ustring_assign, ee_ustring_init_text};
 
 use crate::fs::archive_obj::*;
 use crate::fs::spec::*;
@@ -60,7 +60,7 @@ impl Str {
 impl Drop for Str {
     fn drop(&mut self) {
         // SAFETY: a live record
-        unsafe { ee_ustring_free(self.0.us()) };
+        unsafe { self.0.free() };
     }
 }
 
@@ -163,9 +163,9 @@ impl Drop for TempSpecOwner {
         // SAFETY: a live record, dead afterwards
         unsafe {
             ee_fs_spec_finish(&mut self.0);
-            ee_ustring_free(self.0.volume.us());
-            ee_ustring_free(self.0.directory.us());
-            ee_ustring_free(self.0.file.us());
+            self.0.volume.free();
+            self.0.directory.free();
+            self.0.file.free();
         }
     }
 }

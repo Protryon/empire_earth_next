@@ -54,8 +54,6 @@ pub const EE_UNITS_CZ_MAP_SIZE: i32 = 3;
 pub const EE_UNITS_CZ_TILE_CONTINENT: i32 = 9;
 /// `gContinentManager.GetContinent(unit a, kAIPathLandMass)`
 pub const EE_UNITS_CZ_UNIT_CONTINENT: i32 = 10;
-/// `EEBlockTakes(a, v0, v1, v2, v3, v3, 0)`
-pub const EE_UNITS_CZ_BLOCK_TAKES: i32 = 11;
 /// `gWorld.mMap->GetTile(v0, v1)`
 pub const EE_UNITS_CZ_TILE: i32 = 12;
 /// tile `a`'s units (pushed)
@@ -170,7 +168,7 @@ impl CzHost for Game {
         self.q(EE_UNITS_CZ_UNIT_CONTINENT, u, 0, [0; 5]) as u16
     }
     fn block_takes(&mut self, u: u64, unit_type: i32, x: i32, y: i32, size: i32) -> bool {
-        self.q(EE_UNITS_CZ_BLOCK_TAKES, u, 0, [unit_type as i64, x as i64, y as i64, size as i64, 0]) != 0
+        crate::units::uu_ffi::ee_units_uu_unit_block_takes(u, unit_type, x, y, size, size, 0) != 0
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // SAFETY: as above

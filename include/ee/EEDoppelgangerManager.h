@@ -33,7 +33,6 @@ public:
     bool HasDoppelganger(const EETile* inTile, EEUnit* inUnit) { return ee_units_dm_body(EE_UNITS_DM_DO_HAS, const_cast<EETile*>(inTile), (int64_t)(uintptr_t)inUnit, 0, 0) != 0; }   // 0x202285: for any player (provisional name)
     // 0x2022c4: inUnit's doppelganger for player inPlayer on inTile, 0 if none (provisional name)
     EEDoppelganger* GetDoppelganger(const EETile* inTile, EEUnit* inUnit, long inPlayer) { return reinterpret_cast<EEDoppelganger*>(static_cast<uintptr_t>(ee_units_dm_body(EE_UNITS_DM_DO_GET, const_cast<EETile*>(inTile), (int64_t)(uintptr_t)inUnit, inPlayer, 0))); }
-    EEDoppelganger* NewDoppelganger(bool inComplex);   // 0x2028d6: from one of the pools (provisional name)
     // 0x202c70 / 0x202c85: the pools' SetSize(inChunkSize, inMaxChunks, 1) (provisional names)
     bool SetPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks) { return this->mPool.SetSize(inChunkSize, inMaxChunks, 1); }
     bool SetComplexPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks) { return this->mComplexPool.SetSize(inChunkSize, inMaxChunks, 1); }

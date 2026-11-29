@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "rust/data/records.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 
 class EEMedia;
 class EEUnitClass;
@@ -19,9 +19,9 @@ class EEAnimal : public EeDataAnimalFields {
 public:
     EEAnimal() : EeDataAnimalFields() {  }
     // +0x00 0xd49f6 (??_G 0xd49da)
-    virtual ~EEAnimal() { ee_gamecpp_db_animal_free(this, true); }
-    static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_animal_load(inFile); }
-    static void Unload() { ee_gamecpp_db_animal_unload(); }
+    virtual ~EEAnimal();
+    static long Load(FSFileSpec* inFile);
+    static void Unload();
     EEUnitClass* GetUnitClass();
     static EEAnimal* Find(long inUnitType); // 0xd5301 (the last record of that unit type)
     // inline (out of line COMDAT 0xa53da after its first user EEHerd.cpp: cdecl, sTable[inIndex]) (provisional name)

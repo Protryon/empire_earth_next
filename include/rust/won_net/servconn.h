@@ -29,66 +29,56 @@ EeWonServerConn *ee_won_servconn_new(void *conn,
 /// `c` came from `ee_won_servconn_new` and is freed once.
 void ee_won_servconn_free(EeWonServerConn *c);
 
-/// `StartKeepAlive`.
+/// `SetAuth(context, type)`.
 ///
 /// # Safety
 /// `c` is a live connection object (so for every `ee_won_servconn_` call); the objects passed are live C++ objects
 /// of the kinds named, or null where the C++ allowed it.
-void ee_won_servconn_start_keep_alive(const EeWonServerConn *c);
-
-/// `SetAuth(context, type)`.
-///
-/// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
-void ee_won_servconn_set_auth(const EeWonServerConn *c, void *context, int32_t auth_type);
+void ee_won_servconn_set_auth(const EeWonServerConn *c,
+                              void *context,
+                              int32_t auth_type);
 
 /// `ConnectCallback(op)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_connect_callback(const EeWonServerConn *c, void *op);
 
 /// `KeepAliveCallback(op)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_keep_alive_callback(const EeWonServerConn *c, void *op);
-
-/// `SendNoOp`.
-///
-/// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
-void ee_won_servconn_send_no_op(const EeWonServerConn *c);
 
 /// `SetConnectCompletion(c)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_set_connect_completion(const EeWonServerConn *c, void *completion);
 
 /// `SetKeepAlivePeriod(seconds)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_set_keep_alive_period(const EeWonServerConn *c, uint32_t seconds);
 
 /// `CloseHook`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_close_hook(const EeWonServerConn *c);
 
 /// `KillHook`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void ee_won_servconn_kill_hook(const EeWonServerConn *c);
 
 /// `ConnectAsync(address, timeout)`: the peer authentication op (borrowed). `address` is the C++ `IPAddr*`, handed
 /// to `new_peer_auth` unread.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 void *ee_won_servconn_connect_async(const EeWonServerConn *c,
                                     const void *address,
                                     long timeout);

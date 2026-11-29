@@ -36,21 +36,13 @@ public:
     virtual ~FSChunk() { ee_fs_chunk_free(&this->mState); }
     // implicit copy ctor (0x41b2) and operator= (0x41f1), emitted with File System.cpp's inlines
 
-    // the chunk's size once its header is loaded; false before that
-    bool GetChunkSize(unsigned long& outSize) const { return ee_fs_chunk_size(&this->mState, &outSize); }
     // the header if needed, then the chunk data read and decompressed
     long LoadChunkFromFile(FSFile& inFile) { return ee_fs_chunk_load_from_file(&this->mState, &inFile); }
-    // creates the persistent object registered for the chunk's tag and loads it from the chunk data
-    long LoadPersistentFromChunk(FSPersistent*& outPersistent) { return ee_fs_chunk_load_persistent(&this->mState, reinterpret_cast<void**>(&outPersistent)); }
-    // the chunk header (versions, tag, size); a size of 2 GB or more fails
-    long LoadChunkHeader(FSFile& inFile) { return ee_fs_chunk_load_header(&this->mState, &inFile); }
     // the header and the data
     long SaveChunkToFile(FSFile& outFile) { return ee_fs_chunk_save_to_file(&this->mState, &outFile); }
     // saves a persistent object into new compressed chunk data; the save's error when it fails
     long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, FSPersistent* inPersistent)
         { return ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
-    // over the chunk's data, loading the header first if needed
-    long SkipChunk(FSFile& inFile) { return ee_fs_chunk_skip(&this->mState, &inFile); }
 
     // The debug-file hooks (a never-set static text mirror, FSDebugFile) and the four static UString labels only it
     // wrote are gone (LLE lane round 1)

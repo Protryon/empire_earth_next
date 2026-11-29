@@ -469,6 +469,33 @@ the round's base (a variant that accepts `::` measured 5,812 in-scope logic line
 
 Round 9's numbers are the fixed script's (`case EeX::Y:` one-statement cases count as shims).
 
+## LLE/UI round 5, fork A (branch `rust-lleui5-a`, 2026-11-27)
+
+-45 C++ lines against 7ca91ee70 (shim -43; extern_c +1, unsafe +29, Rust +418).
+
+- The model store gate on the game's Rust surfaces (972067fbb): `ee_ge_store_capture(true)` also turns on
+  ee_render dx7 `surfstore.rs`, so every surface and screen made after it is the real `EeDx7Surface` /
+  `EeDx7Screen` with memory behind it (rows of `width * bytes + 8`, one byte past the last, zero-filled; a MIP-mapped
+  texture's levels made as its attached surfaces; `CopyTo` nearest pixel, `CopyWithFilter` the source block's
+  average; attach and detach fail; no GX call; the screen has no device, no modes and is not registered). Its digest
+  reads a surface through `ee_dx7sf_store`. storegate.cpp's fake `ee_dx7sf_*`/`ee_dx7sc_*` (and fakes.h, now
+  storegate.h) are gone, the link has no `/FORCE:MULTIPLE`, and any duplicate symbol fails it. The digests did not
+  change: 25,140 lines PASS before and after. `ee_dx7sf_attached` answers NULL past the list (the fake's answer; the
+  game never asks past it).
+- With that, the 28 host cases that called a surface's or the screen's Rust object are Rust's (2nd commit):
+  GETexture::Host's 19 (parent screen, allocated size, lock, unlock, memory, pitch, description and its five fields,
+  attached surface and count, logical width and height, CopyTo, CopyWithFilter, the screen's CreateSurface:
+  `texobj_tex.rs surface_op`) and GESurfaceHost's 9 (`surface_file.rs surface_op`). `cargo test`'s fake hosts still
+  answer them. SurfDereference stays C++ (`delete` through the virtual destructor).
+- Not done: the Network Engine's message ops (MsgType, MsgSlot, the slot setters, in Network Engine.cpp). The
+  stand-in messages of tests/net (orig_q/lle/NEMessage.h) are other C++ classes (an id, bytes, a count: no
+  `NEMessage` layout), and the Rust side's op lines for these calls ("c17", "c18", the MsgType lines) are in the
+  cargo replays' goldens (golden_client.txt, golden_server.txt, the message manager's). Moving them means stand-ins
+  with the NEMessage layout (vtable, count, the four header bytes at +8) in all three drivers, and re-recorded goldens
+  without those lines: about 20 C++ lines for a test rework of three drivers.
+- Also left, now possible: RTSMouse.cpp's surface table for ee_render gfx mouse_frame.rs (width, height, CopyTo,
+  Reference: the same crate as the surfaces) and EEEffectHost.cpp's surface cases (the game core lane's file).
+
 ## LLE/UI round 3, fork A pass 2 (branch `rust-lleui3-a`, 2026-11-26)
 
 - include/dx7 deleted (DX7Rasterizer.h, an include list, and DX7Common.h); GERasterizer and GESurface were already

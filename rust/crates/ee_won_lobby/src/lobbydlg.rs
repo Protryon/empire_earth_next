@@ -51,6 +51,11 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
         O::Left => m::left(a) as isize,
         O::Top => m::top(a) as isize,
         O::IsVisible => m::is_visible(a) as isize,
+        // `mInputFilter = InputBox::NumericFilter`: the Rust box's flag (R6 WON GUI round 43)
+        O::InputSetNumeric => {
+            ee_won_gui::inputobj::set_numeric(a);
+            0
+        }
         O::RequestFocus => {
             call(K::RequestFocus, 0, 0);
             0
@@ -213,7 +218,7 @@ pub enum EeWonLobbyDlgOp {
     InputShownLength,
     /// `((InputBox*)a)->GetText().mData->ToInt(0)`.
     InputToInt,
-    /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter`.
+    /// `((InputBox*)a)->mInputFilter = InputBox::NumericFilter` (the game: inputobj.rs set_numeric).
     InputSetNumeric,
     /// `sprintf(aBuf, "%d", b); ((InputBox*)a)->SetText(GUIString(new GUIStringData(aBuf)), c != 0)`.
     InputSetNumber,

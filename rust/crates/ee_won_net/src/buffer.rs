@@ -408,16 +408,6 @@ pub unsafe extern "C" fn ee_won_writer_reserve(w: *mut EeWonWriteBuffer, capacit
     unsafe { (*w).reserve(capacity) }
 }
 
-/// `CheckWrite`.
-///
-/// # Safety
-/// `w` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_check_write(w: *mut EeWonWriteBuffer, add: c_ulong) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).check_write(add) }
-}
-
 /// `ReserveChunk`.
 ///
 /// # Safety
@@ -481,21 +471,6 @@ pub unsafe extern "C" fn ee_won_writer_append_field(
 ) {
     // SAFETY: the caller's contract
     unsafe { (*w).append_field(crate::ffi::bytes(data, length as usize), size) }
-}
-
-/// `AppendWString` of `length` UTF-16 little-endian bytes: a unit count field, then the bytes.
-///
-/// # Safety
-/// As `ee_won_writer_append`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_writer_append_utf16le(
-    w: *mut EeWonWriteBuffer,
-    data: *const u8,
-    length: c_ulong,
-    size: u8,
-) {
-    // SAFETY: the caller's contract
-    unsafe { (*w).append_utf16le(crate::ffi::bytes(data, length as usize), size) }
 }
 
 /// `AppendWString` of `count` `wchar_t`s of `wchar_size` bytes (R6 WON round 33: the conversion to UTF-16, WONBuffer.h's

@@ -32,10 +32,8 @@ from ee import CLANG, MODULE_FLAGS   # noqa: E402
 UNITS = [
     ("lle", "Low-Level Engine/User Interface/User Interface.cpp"),
     ("lle", "Low-Level Engine/Graphics Engine/Graphics Engine.cpp"),
-    ("lle", "Low-Level Engine/Input System/Input System.cpp"),
     ("lle", "Low-Level Engine/Network Engine/Network Engine.cpp"),
     ("exe", "Empire Earth/Empire Earth/Empire Earth.cpp"),
-    ("exe", "Empire Earth/Empire Earth/EEWorld.cpp"),
     ("exe", "Empire Earth/Physics Thread/EEPhysics.cpp"),
     ("exe", "Empire Earth/AI Thread/EEComputerPlayer.cpp"),
     ("exe", "Empire Earth/Units/EEComplexUnit.cpp"),

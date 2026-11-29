@@ -9,10 +9,7 @@
 #include <math.h>
 #include <algorithm>
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/U2DSparseArray.h"
 #include "ee/EEMap.h"
-#include "ee/EEAIArea.h"
 
 #include "ee/EEAIRectangleArea.h"
 #include "ee/EETown.h"

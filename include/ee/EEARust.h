@@ -64,7 +64,6 @@ public:
     void SetCasterID(long inCasterID) { this->mCasterID = (int32_t)inCasterID; }
     // the camera's targets (both post the action)
     void SetLocation(long inX, long inY) { ee_screens_ga_set_location(this, (int32_t)inX, (int32_t)inY); }
-    void SetUnit(EEUnit* inUnit) { ee_screens_ga_set_unit(this, inUnit); }
     // the edge scroll: which edges the mouse touches; true while it scrolls
     bool Update(const GE2DPoint& inPoint) { return ee_screens_ga_scroll_update(this, inPoint.GetX(), inPoint.GetY()); }
 

@@ -9,4 +9,3 @@ pub use crate::math::types::{
     GeTransformation, GeVector, U2DPointFloat, U2DPointLong,
 };
 pub use crate::time::EeTimePoll;
-pub use crate::ustring::{EeUString, EeUWideString};

@@ -17,7 +17,7 @@
 class EESMEffect : public EeScenarioEffectFields {
 public:
     // Creates a scenario effect with the default settings (see Reset)
-    EESMEffect() { this->Reset(); }
+    EESMEffect() { ee_scenario_effect_reset(this); }
     // Destroys the effect (members only)
     ~EESMEffect() {  }
     // Copies another effect's settings, texts and object list
@@ -28,16 +28,6 @@ public:
     // (ee_scenario player.rs: the plan of writes, EEScenarioHost.cpp's write callback; the any/all resources come back
     // here; entry.rs adds the simulation capture's SMPA record)
     void SetPlayerAttribute(long inPlayer, unsigned long inAttribute, long inMode, long inAmount) { ee_scenario_en_effect_set_player_attribute(this, inPlayer, inAttribute, inMode, inAmount); }
-    // 0x1bd5eb (6.4 KB: the effect's execution, its 17 helpers' bodies with it: ee_scenario effect.rs, effect_ai.rs,
-    // task.rs over EESMEffectWorld; provisional name)
-    // Runs the effect: an object action, a player action (victory, diplomacy, tech tree, camera, flare...), trigger state,
-    // media (sound, text, dialogue, chat), a game action (time of day, calamity, graphic effect, cinematic) or an AI action
-    // (entry.rs: ExecuteUncaptured with the simulation capture's SMEX record)
-    void Execute(bool inIsCinematic) { ee_scenario_en_effect_execute(this, inIsCinematic); }
-    // Resets every effect setting to its default: an object Create effect, 20 s duration, empty texts and object list
-    // (the numbers: ee_scenario fields.rs effect_defaults)
-    // 0x1bb65a (the ctor's tail; assigns "" to the strings, the numbers below)
-    void Reset() { ee_scenario_effect_reset(this); }
     // Reads the effect from a scenario file, renumbering player actions and unit attributes of older files; returns the
     // first read error (ee_scenario save.rs effect_load)
     // +0x00 0x1bfa67

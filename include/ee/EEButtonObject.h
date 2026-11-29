@@ -11,8 +11,7 @@ class GETexture;
 class UIHotKey;
 
 #include "rust/data/records.h"
-#include "rust/data/media.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 
 // RTTI, vtable 0x43e4f4 (two slots), ctor 0xd5498. The record's members (mPosition, mHotKeyIndex, mColumn, mRow,
 // mID) are EeDataButtonFields (rust/crates/ee_data tables.rs: the record and its copy), the base; the use count
@@ -23,38 +22,22 @@ public:
     EEButtonObject() : EeDataButtonFields(), EeDataMediaUse(), mTexture(NULL), mCellU(0.0f), mCellV(0.0f) {  }
     // Destroys the button image entry, releasing its texture
     // +0x00 (??_G 0xd54c3)
-    virtual ~EEButtonObject() { ee_gamecpp_db_button_free(this); }
+    virtual ~EEButtonObject();
     // Loads the button image for a user (media interface): adds a reference
     // +0x04 0xd5cfe (a tail call of Acquire)
-    virtual long LoadMedia() { return this->Acquire(); }
+    virtual long LoadMedia();
     // Unloads the button image for a user (media interface): drops a reference
     // +0x08 0xd5d03 (a tail call of Release)
-    virtual long UnloadMedia() { return this->Release(); }
-    // Drops a reference to the button image once any load has finished, releasing its texture with the last one; returns 0
-    // 0xd5bdf (EEPlayer::SwapClassButtonMedia; provisional name): dereference (returns 0)
-    long Release() { return ee_gamecpp_db_button_release(this); }
-    // Adds a reference to the button image, loading its texture on the first one (later callers wait for that load);
-    // returns the load error
-    // 0xd5690: reference, loading the texture on the first one
-    long Acquire() { return ee_gamecpp_db_button_acquire(this); }
+    virtual long UnloadMedia();
     // Loads the button image entries (file name, cell row and column, id, hot key, position) from db\dbButtons.dat;
     // stops at the first read error and returns it
     // 0xd5500 (db\dbButtons.dat)
-    static long Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
+    static long Load(FSFileSpec* inFile);
     // Destroys every button image entry and empties the table
-    static void Unload() { ee_gamecpp_db_button_unload(); }
-    // Writes each button image with a non-zero reference count to a media dump file
-    static void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_button_dump(&inFile); }
-    // 0xd5a2e: the same for a pressed button (EEUIFMGStatusButton::CopyData; provisional name)
-    // Shows the pressed button's cell (no texel inset) on a bitmap scaled to a rectangle (no texture test)
-    void SetPressedBitmap(GEBitmap* inBitmap, const GERectangle& inRectangle, unsigned long inScreen) { ee_gamecpp_db_button_bitmap(this, false, inBitmap, &inRectangle, inScreen); }
+    static void Unload();
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
     // (provisional name)
     static EEButtonObject* Get(unsigned long inIndex);
-    // 0x26918d (at the end of EEUIFMGMainGroup.cpp, called out of line: defined there): the hot key mL24, 0 out of range
-    // Provisional name
-    // Returns the button's hot key, or NULL (an inline COMDAT the original emitted in EEUIFMGMainGroup.cpp)
-    UIHotKey* GetHotKey() { return (UIHotKey*)ee_gamecpp_db_hot_key(this->mHotKeyIndex); }
     // inline: EEUIBSavedGroup::SetUnit copies them through the FP stack (fld/fstp; provisional names)
     GETexture* GetTexture() const { return this->mTexture; }
     float GetCellU() const { return this->mCellU; }
