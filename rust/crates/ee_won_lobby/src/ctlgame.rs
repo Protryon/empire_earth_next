@@ -4,8 +4,8 @@
 //! controls deliver, made in Rust ([`crate::lobbyevt::new_event`]). Each answer is the C++ case's statements in
 //! order; an op that is not one, or not in the real game (a driver's world answers it with its own host), is `None`.
 
-use ee_won_gui::compobj::{is_real_game, EeWonCompCall as K};
 use ee_won_gui::comboobj::EeWonComboCall as CC;
+use ee_won_gui::compobj::{is_real_game, EeWonCompCall as K};
 use ee_won_gui::listobj::EeWonListCall as L;
 use ee_won_net::ipobj::EeWonIpAddr;
 
@@ -139,7 +139,15 @@ fn addr_text(a: *mut EeWonIpAddr, own: bool, with_port: bool) -> isize {
 }
 
 /// The browser's Rust record (`mRust`, after `mHTMLView`) and its call.
-fn browser(b: isize, call: ee_won_gui::browserobj::EeWonBrowserCall, a: isize, bb: isize, c: isize, d: isize, e: isize) -> isize {
+fn browser(
+    b: isize,
+    call: ee_won_gui::browserobj::EeWonBrowserCall,
+    a: isize,
+    bb: isize,
+    c: isize,
+    d: isize,
+    e: isize,
+) -> isize {
     let r = w::member(b, ee_won_gui::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>());
     // SAFETY: a live browser's Rust record
     unsafe { ee_won_gui::browserobj::ee_won_browser_call(r as *const _, call, a, bb, c, d, e) }
@@ -148,7 +156,11 @@ fn browser(b: isize, call: ee_won_gui::browserobj::EeWonBrowserCall, a: isize, b
 /// `((BrowserComponent*)b)->Go(text)`.
 fn browser_go(b: isize, data: isize) -> isize {
     // SAFETY: a live text (or NULL: the empty one)
-    let (p, n) = if data == 0 { (0, 0) } else { unsafe { ((*(data as *const ee_won_gui::guistrobj::EeWonGstr)).buf.text as isize, lt::len(data)) } };
+    let (p, n) = if data == 0 {
+        (0, 0)
+    } else {
+        unsafe { ((*(data as *const ee_won_gui::guistrobj::EeWonGstr)).buf.text as isize, lt::len(data)) }
+    };
     browser(b, ee_won_gui::browserobj::EeWonBrowserCall::Go, p, n, 0, 0, 0)
 }
 
@@ -200,7 +212,15 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::BrowserShowFiles => {
             // SAFETY: the op's files
             let f = unsafe { &*(b as *const crate::netctl::EeWonLobbyCtlFiles) };
-            w::zero(browser(a, BC::ShowFiles, f.sys as isize, f.sys_len as isize, f.game as isize, f.game_len as isize, 1))
+            w::zero(browser(
+                a,
+                BC::ShowFiles,
+                f.sys as isize,
+                f.sys_len as isize,
+                f.game as isize,
+                f.game_len as isize,
+                1,
+            ))
         }
         // `aLabel->SetText(((BrowserComponent*)b)->GetCurStatus(), true)`: the status is never set (empty)
         Op::LabelSetBrowserStatus => w::label_set(a, 0, true)?,
@@ -225,8 +245,9 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             let t = crate::persistobj::game_text_out(PC::FilterValueAt, c as i64, b)?;
             return with_held(t, |t| combo_call(CC::AddString, gs(&t), -1).map(w::zero));
         }
-        Op::SaveTabSelect => crate::persistobj::game_call_text(PC::ChangeTabSelect, input_text(lt::combo_edit(a))?, 0)
-            .map(w::zero)?,
+        Op::SaveTabSelect => {
+            crate::persistobj::game_call_text(PC::ChangeTabSelect, input_text(lt::combo_edit(a))?, 0).map(w::zero)?
+        }
         Op::SaveLanName => {
             crate::persistobj::game_call_text(PC::SetLanName, input_text(lt::combo_edit(a))?, 0).map(w::zero)?
         }
@@ -258,7 +279,9 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::FillMapTypes => w::zero(unsafe {
             crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::FillMapTypeCombo, a, 0, 0)
         }),
-        Op::FileDialogGet => unsafe { crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::FileDialog, 0, 0, 0) },
+        Op::FileDialogGet => unsafe {
+            crate::eeglue::ee_won_eeglue_call(crate::eeglue::EeWonEeGlueCall::FileDialog, 0, 0, 0)
+        },
         Op::ComboHasSel => (w::list_call(w::member(a, w::COMBO_LIST_AT), L::SelItem, 0, 0)? != 0) as isize,
         Op::LabelSetName => w::label_set(a, b, true)?,
         Op::ComboSetName => combo_call(CC::SetText, gs(&w::text_or_empty(b)), 0).map(w::zero)?,
@@ -298,7 +321,9 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             };
             0
         }
-        Op::TextAreaLineBreak => w::zero(text_call(a, ee_won_gui::textobj::EeWonTextCall::LineBreak, b as i32 as isize)?),
+        Op::TextAreaLineBreak => {
+            w::zero(text_call(a, ee_won_gui::textobj::EeWonTextCall::LineBreak, b as i32 as isize)?)
+        }
         Op::TextAreaReset => w::zero(text_call(a, ee_won_gui::textobj::EeWonTextCall::Reset, (b != 0) as isize)?),
         Op::FmtSetLink => {
             FMT.with(|f| f.borrow_mut().0[a as usize] = b);
@@ -397,8 +422,12 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             0
         }
         // ---- the events the controls deliver (each maker's values in member order)
-        Op::DeliverFriendAction => deliver(ctl, new_event(LobbyEvent_FriendAction, EK::FriendAction, &[a, b, c]), false),
-        Op::DeliverJoinFriendsRoom => deliver(ctl, new_event(LobbyEvent_JoinFriendsRoom, EK::JoinFriendsRoom, &[a]), false),
+        Op::DeliverFriendAction => {
+            deliver(ctl, new_event(LobbyEvent_FriendAction, EK::FriendAction, &[a, b, c]), false)
+        }
+        Op::DeliverJoinFriendsRoom => {
+            deliver(ctl, new_event(LobbyEvent_JoinFriendsRoom, EK::JoinFriendsRoom, &[a]), false)
+        }
         Op::DeliverAcceptClient => {
             deliver(ctl, new_event(LobbyEvent_AcceptClient, EK::AcceptClient, &[a, (b != 0) as isize]), false)
         }
@@ -410,7 +439,13 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             // LoginEvent(anInput->GetText(), ((Button*)b)->IsChecked(), ((ComboBox*)c)->mEdit->GetText())
             let user = wide_bytes(input_text(lt::combo_edit(c))?);
             let password = wide_bytes(input_text(a)?);
-            let remember = w::button(b)?.call(ee_won_gui::btnobj::EeWonBtnCall::GetField, ee_won_gui::btnobj::EeWonBtnField::Flags as isize, 0, 0) & 4 != 0;
+            let remember = w::button(b)?.call(
+                ee_won_gui::btnobj::EeWonBtnCall::GetField,
+                ee_won_gui::btnobj::EeWonBtnField::Flags as isize,
+                0,
+                0,
+            ) & 4
+                != 0;
             let args = [
                 user.as_ptr() as isize,
                 user.len() as isize,
@@ -421,23 +456,41 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
             deliver(ctl, new_event(LobbyEvent_Login, EK::Login, &args), false)
         }
         Op::DeliverUpdateAccount => {
-            let checked = w::button(c)?.call(ee_won_gui::btnobj::EeWonBtnCall::GetField, ee_won_gui::btnobj::EeWonBtnField::Flags as isize, 0, 0) & 4 != 0;
+            let checked = w::button(c)?.call(
+                ee_won_gui::btnobj::EeWonBtnCall::GetField,
+                ee_won_gui::btnobj::EeWonBtnField::Flags as isize,
+                0,
+                0,
+            ) & 4
+                != 0;
             let args = [input_text(a)?, input_text(b)?, checked as isize];
             deliver(ctl, new_event(LobbyEvent_UpdateAccount, EK::UpdateAccount, &args), false)
         }
         Op::DeliverLostPassword => {
             let u = wide_bytes(input_text(lt::combo_edit(a))?);
-            deliver(ctl, new_event(LobbyEvent_GetLostPassword, EK::GetLostPassword, &[u.as_ptr() as isize, u.len() as isize]), false)
+            deliver(
+                ctl,
+                new_event(LobbyEvent_GetLostPassword, EK::GetLostPassword, &[u.as_ptr() as isize, u.len() as isize]),
+                false,
+            )
         }
         Op::DeliverLostUserName => {
             let m = narrow_bytes(input_text(a)?);
-            deliver(ctl, new_event(LobbyEvent_GetLostUserName, EK::GetLostUserName, &[m.as_ptr() as isize, m.len() as isize]), false)
+            deliver(
+                ctl,
+                new_event(LobbyEvent_GetLostUserName, EK::GetLostUserName, &[m.as_ptr() as isize, m.len() as isize]),
+                false,
+            )
         }
         Op::DeliverDirectConnect => {
             deliver(ctl, new_event(LobbyEvent_ChangeDirectConnect, EK::ChangeDirectConnect, &[a, b]), false)
         }
-        Op::DeliverClientAction => deliver(ctl, new_event(LobbyEvent_ClientAction, EK::ClientAction, &[a, b, c]), false),
-        Op::DeliverJoinRoomAt => deliver(ctl, new_event(LobbyEvent_JoinRoom, EK::JoinRoom, &[a, b as u32 as isize]), false),
+        Op::DeliverClientAction => {
+            deliver(ctl, new_event(LobbyEvent_ClientAction, EK::ClientAction, &[a, b, c]), false)
+        }
+        Op::DeliverJoinRoomAt => {
+            deliver(ctl, new_event(LobbyEvent_JoinRoom, EK::JoinRoom, &[a, b as u32 as isize]), false)
+        }
         Op::DeliverCreateRoomAt => deliver(ctl, new_event(LobbyEvent_CreateRoom, EK::CreateRoom, &[a]), false),
         Op::DeliverCreateRoomAny => deliver(ctl, new_event(LobbyEvent_CreateRoom, EK::CreateRoom, &[0]), false),
         Op::DeliverGameAction => deliver(ctl, new_event(LobbyEvent_GameAction, EK::GameAction, &[7, a]), false),
@@ -463,7 +516,8 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
         Op::EvSetWide | Op::EvSetNarrow | Op::EvSetNum => {
             let e = HELD_EVENT.with(|h| h.get());
             let evt = crate::lobbyevt::of(e)?;
-            let field = crate::lobbyevt::layout(EK::CreateAccount).iter().map(|&(f, _)| f).find(|&f| f as isize == a)?;
+            let field =
+                crate::lobbyevt::layout(EK::CreateAccount).iter().map(|&(f, _)| f).find(|&f| f as isize == a)?;
             // SAFETY: the held event's live Rust event
             unsafe {
                 match op {
@@ -492,7 +546,9 @@ pub(crate) fn ctl_op(ctl: isize, op: Op, a: isize, b: isize, c: isize) -> Option
 /// `TextArea`'s Rust area call (its registered object).
 fn text_call(area: isize, call: ee_won_gui::textobj::EeWonTextCall, x: isize) -> Option<isize> {
     // SAFETY: the kind's type; the caller holds the area for the call
-    let t = unsafe { ee_won_gui::registry::get::<ee_won_gui::textobj::EeWonText>(area, ee_won_gui::registry::EeWonGuiKind::Text) }?;
+    let t = unsafe {
+        ee_won_gui::registry::get::<ee_won_gui::textobj::EeWonText>(area, ee_won_gui::registry::EeWonGuiKind::Text)
+    }?;
     // SAFETY: the area's live Rust object
     Some(unsafe { ee_won_gui::textobj::ee_won_text_call(t, call, x, 0, 0) })
 }
@@ -535,7 +591,8 @@ pub(crate) fn dlg_op(_dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> O
             0
         }
         DOp::ConnectItemNotReady => {
-            (w::member(a, w::ITEM_IMAGE_AT) != crate::resource::image(R::GameUserListCtrl_Ready_Image as usize)) as isize
+            (w::member(a, w::ITEM_IMAGE_AT) != crate::resource::image(R::GameUserListCtrl_Ready_Image as usize))
+                as isize
         }
         // `WONFile((const char*)a).Delete(true)`
         DOp::FileDelete => {

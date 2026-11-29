@@ -1504,7 +1504,11 @@ pub(crate) fn game_text_out(call: EeWonPersistCall, a: i64, t: isize) -> Option<
     let mut n = 0usize;
     let u = text_call(lobby(), call, t, 0, a, &mut n) as *const u32;
     // SAFETY: the answer's `n` units
-    Some(crate::lobbytext::held_units(if n != 0 && !u.is_null() { unsafe { std::slice::from_raw_parts(u, n) } } else { &[] }))
+    Some(crate::lobbytext::held_units(if n != 0 && !u.is_null() {
+        unsafe { std::slice::from_raw_parts(u, n) }
+    } else {
+        &[]
+    }))
 }
 
 /// `LobbyUserText(user, which)`: a held text.

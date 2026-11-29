@@ -488,7 +488,13 @@ pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
 
 /// `new_comp_event` with a subclass's member `ext` (at [`EE_WON_COMP_EVENT_EXT_AT`]) that `ext_free` frees at the
 /// event's end: a C++ subclass of one pointer member made in Rust (the lobby's events).
-pub fn new_comp_event_ext(comp: isize, kind: i32, item: isize, ext: isize, ext_free: Option<unsafe fn(isize)>) -> isize {
+pub fn new_comp_event_ext(
+    comp: isize,
+    kind: i32,
+    item: isize,
+    ext: isize,
+    ext_free: Option<unsafe fn(isize)>,
+) -> isize {
     for o in [comp, item] {
         if o != 0 {
             crate::gamewin::rf(o, true);
