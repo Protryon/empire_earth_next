@@ -385,11 +385,11 @@ fn load_game(name: &[u8]) {
         h(O::EntryOptionsMapTypeOf, file, &[]);
         h(O::EntryOptionsWriteUnlock, 0, &[]);
         h(O::FxFileSpecDelete, file, &[]);
-        h(O::EntryNotMultiplayer, 0, &[]);
+        super::records::g_state_options().mIsMultiplayer = false;
         h(O::EntryNewServer, 0, &[]);
         h(O::EntryServerStartThreads, 0, &[]);
         super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mNumLoadResponses = 0;
-        h(O::EntrySetGameStateLoadType, 0, &[2]);
+        super::records::g_state_options().mLoadType = 2;
         h(O::EntryServerStopPing, 0, &[]);
         super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mLoadState = 1;
         super::records::ui_manager().mInScenarioEditor = false;
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn ee_gamecpp_entry_run(instance: *mut std::ffi::c_void, c
         let resource = h(O::RunNewResource, 0, &[pa(instance as P)]);
         h(O::Verify, 0, &[resource, 3632]);
         super::preferences::ee_gamecpp_prefs_init_defaults();
-        let loaded = h(O::RunPreferencesLoad, 0, &[]);
+        let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
         h(O::Verify, 0, &[(loaded == ENTRY_OK) as i64, 3637]);
         if sim {
             sim_preferences();

@@ -283,8 +283,8 @@ fn dump_players(o: &mut Out) {
                     s.push_str(&format!(
                         "{}@{},{} ",
                         lu(gc::h(gc::O::RoUnitId, point, &[])),
-                        ld(gc::h(gc::O::PkUnitTileX, point, &[])),
-                        ld(gc::h(gc::O::DkTileY, point, &[]))
+                        ld(crate::gamecpp::records::rts(point).mTileX as i64),
+                        ld(crate::gamecpp::records::rts(point).mTileY as i64)
                     ));
                 }
             }
@@ -365,8 +365,8 @@ fn dump_unit(o: &mut Out, u: usize) {
         ld(unit_type_raw(u)),
         ld(player),
         hexf(unsafe { (*unit_fields(u)).mHitPoints } as f64),
-        ld(gc::h(gc::O::PkUnitTileX, u, &[])),
-        ld(gc::h(gc::O::DkTileY, u, &[]))
+        ld(crate::gamecpp::records::rts(u).mTileX as i64),
+        ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
     let c = gc::h(gc::O::FxDynComplex, u, &[]) as usize;
     // SAFETY (the unit records here): the live unit's (complex unit's) Rust record, read under the world lock

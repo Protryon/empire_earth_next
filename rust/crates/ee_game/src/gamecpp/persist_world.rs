@@ -278,7 +278,7 @@ pub extern "C" fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void
     unsafe {
         let f = *fields(helper);
         let t = &mut *crate::gamecpp::records::state_fields(st);
-        let o = &mut *crate::gamecpp::records::opt_fields(hp(O::StOptionsPtr, st, &[]));
+        let o = &mut *crate::gamecpp::records::opt_fields(crate::gamecpp::records::state_options_ptr(st));
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         t.mTimeOfDay = f.mTimeOfDay;
         t.mC4FA = f.mC36;
