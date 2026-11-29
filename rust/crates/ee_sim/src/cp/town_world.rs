@@ -11,10 +11,8 @@ use std::os::raw::{c_long, c_ulong};
 /// unit `a`'s `GetTechTreeNode()`'s `mData->mKind` (-1: no node); `FindAreaTile(true, 1)` (x high, y low words)
 pub const EE_CP_TOWN_NODE_KIND: i32 = 124;
 pub const EE_CP_TOWN_AREA_TILE: i32 = 125;
-/// `mPatrolGroup = a`; `mPlayer->AddPatrolGroup(mPatrolGroup)`; `mPatrolGroup`
-pub const EE_CP_TOWN_SET_PATROL_GROUP: i32 = 126;
+/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
 pub const EE_CP_TOWN_ADD_PATROL_GROUP: i32 = 127;
-pub const EE_CP_TOWN_PATROL_GROUP: i32 = 128;
 /// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
 pub const EE_CP_TOWN_HUMAN_OWNER: i32 = 129;
 pub const EE_CP_TOWN_MAP_SIZE: i32 = 130;
@@ -57,11 +55,30 @@ mod game {
     use super::*;
     use crate::units::patrol_group::{
         ee_units_pg_dereference, ee_units_pg_new, ee_units_pg_reference, ee_units_pg_set_town_patrol,
+        EeUnitsPatrolGroup,
     };
     use crate::world::{UnitView, WorldRead, WorldView};
     use crate::world_field;
 
     use super::super::town_game::ee_cp_town_host;
+
+    /// The town `town`'s record (its `EeTownFields` base, at the registered layout's offset: `EEAIArea`'s tile set
+    /// precedes it).
+    fn fields(town: u64) -> *mut EeTownFields {
+        (town as usize + crate::world::layout::layout().town_fields as usize) as *mut EeTownFields
+    }
+
+    /// The town's patrol group (`mPatrolGroup`).
+    fn patrol(town: u64) -> *mut EeUnitsPatrolGroup {
+        // SAFETY: the bodies' live town
+        unsafe { (*fields(town)).mPatrolGroup }
+    }
+
+    /// `mPatrolGroup = group`.
+    fn set_patrol(town: u64, group: *mut EeUnitsPatrolGroup) {
+        // SAFETY: the bodies' live town
+        unsafe { (*fields(town)).mPatrolGroup = group };
+    }
 
     fn cpp(town: u64, op: i32, a: u64) -> i64 {
         let mut io = TownIo::default();
@@ -93,23 +110,26 @@ mod game {
                 0
             }
             town::EE_CP_TOWN_IS_TOWN_UNIT => i64::from(is_town_unit(a)),
+            // the town's record (the town bodies' mock host answers these in the tests)
+            // SAFETY: the caller's live town
+            town::EE_CP_TOWN_PLAYER => (unsafe { (*fields(town)).mPlayer }) as usize as i64,
+            town::EE_CP_TOWN_HAS_PATROL => i64::from(!patrol(town).is_null()),
             town::EE_CP_TOWN_FIND_PATROL => {
                 find_patrol(town);
                 0
             }
             town::EE_CP_TOWN_NEW_PATROL => {
                 let g = ee_units_pg_new();
-                cpp(town, EE_CP_TOWN_SET_PATROL_GROUP, g as u64);
+                set_patrol(town, g);
                 ee_units_pg_set_town_patrol(g, true);
                 cpp(town, EE_CP_TOWN_ADD_PATROL_GROUP, 0);
                 0
             }
             town::EE_CP_TOWN_DROP_PATROL => {
-                let g = cpp(town, EE_CP_TOWN_PATROL_GROUP, 0) as usize
-                    as *mut crate::units::patrol_group::EeUnitsPatrolGroup;
+                let g = patrol(town);
                 if !g.is_null() {
                     ee_units_pg_dereference(g);
-                    cpp(town, EE_CP_TOWN_SET_PATROL_GROUP, 0);
+                    set_patrol(town, std::ptr::null_mut());
                 }
                 0
             }
@@ -163,7 +183,8 @@ mod game {
     /// # Safety
     /// As [`town_op`].
     unsafe fn find_patrol(town: u64) {
-        let player = cpp(town, town::EE_CP_TOWN_PLAYER, 0) as u64;
+        // SAFETY: the caller's live town
+        let player = unsafe { (*fields(town)).mPlayer } as usize as u64;
         let hull: Vec<(i64, i64)> = {
             let mut n = 0;
             // SAFETY: the town's area record
@@ -173,7 +194,7 @@ mod game {
             (0..n).map(|k| unsafe { *points.add(k) }).map(|p| (p.x as i64, p.y as i64)).collect()
         };
         for (x, y) in hull {
-            if cpp(town, EE_CP_TOWN_PATROL_GROUP, 0) != 0 {
+            if !patrol(town).is_null() {
                 break;
             }
             let found: Vec<u64> = {
@@ -191,12 +212,13 @@ mod game {
                     .collect()
             };
             for g in found {
-                if cpp(town, EE_CP_TOWN_PATROL_GROUP, 0) != 0 {
+                if !patrol(town).is_null() {
                     break;
                 }
                 if g != 0 {
-                    cpp(town, EE_CP_TOWN_SET_PATROL_GROUP, g);
-                    ee_units_pg_reference(g as usize as *mut crate::units::patrol_group::EeUnitsPatrolGroup);
+                    let g = g as usize as *mut EeUnitsPatrolGroup;
+                    set_patrol(town, g);
+                    ee_units_pg_reference(g);
                 }
             }
         }

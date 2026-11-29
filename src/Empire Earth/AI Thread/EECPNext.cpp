@@ -28,6 +28,7 @@
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEAIArea.h"
+#include "ee/EETown.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEUGRust.h"
@@ -45,6 +46,7 @@
 #include "rust/sim/units.h"
 #include "rust/game/cp_engine.h"
 #include "rust/game/game_log.h"
+#include "rust/game/tech_tree.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // The state (Rust's record)
@@ -159,12 +161,8 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         EECPNextAppend(outRecord, EECPAIText(theAI->script, theAI->script_len));
         return 1;
     }
-    case EE_AI_NEXT_HOST_UNITS_STATE:
-        return (int64_t)(uintptr_t)EECPUnitsRust(me);
     case EE_AI_NEXT_HOST_PENDING_EPOCH:
-        return EECPPendingEpoch(me);
-    case EE_AI_NEXT_HOST_CAN_GATHER:
-        return me->mCanGather ? 1 : 0;
+        return ee_cp_pl_pending_epoch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(me));
     case EE_AI_NEXT_HOST_RC_COUNT:   // the centres (ee_sim::cp lists.rs)
         return (int64_t)ee_cp_center_count(me);
     case EE_AI_NEXT_HOST_RESOURCE_USERS:
@@ -172,38 +170,28 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     case EE_AI_NEXT_HOST_CONTINENT_OF:
         return (int64_t)gContinentManager.GetContinent((EEUnit*)(uintptr_t)a, kAIPathLandMass);
     case EE_AI_NEXT_HOST_NEAREST_AREA:
-        return (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)a)->GetNearestArea(EETileCoordinate((long)b, (long)c), true);
+        return (int64_t)(uintptr_t)static_cast<EEAIArea*>(reinterpret_cast<EETown*>(ee_units_player_rest((EEPlayer*)(uintptr_t)a, EE_UNITS_PLAYER_REST_NEAREST_AREA, true, (long)b, (long)c)));
     case EE_AI_NEXT_HOST_UNIT:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
     case EE_AI_NEXT_HOST_NODE_COST:
-        return me->ScaleCost(((EETechTreeNode*)(uintptr_t)a)->GetCost((long)b, (long)c, 1.0f));
+        return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
     case EE_AI_NEXT_HOST_EPOCH_END:
         return gWorld.mGameOptions.mEpochEnd;
     case EE_AI_NEXT_HOST_LAST_ATTACKER:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(((EEComplexUnit*)(uintptr_t)a)->mLastAttacker);
     case EE_AI_NEXT_HOST_STATE:
         return (int64_t)(uintptr_t)EECPNextGetState(me);
-    case EE_AI_NEXT_HOST_STATE_OF:
-        return (int64_t)(uintptr_t)me->mNextState;
     case EE_AI_NEXT_HOST_DEBUG_OUT:
         ESDebugOut("%s", (const char*)(uintptr_t)a);
         return 0;
-    case EE_AI_NEXT_HOST_PLAYER_ID:
-        return (int64_t)me->mPlayerID;
     case EE_AI_NEXT_HOST_CITIZEN_QUEUE:
         return (int64_t)((EEComplexUnit*)(uintptr_t)a)->mCitizenBuildQueue.size();
     case EE_AI_NEXT_HOST_IS_HUMAN:
         return ((EEPlayer*)(uintptr_t)a)->IsHuman() ? 1 : 0;
-    case EE_AI_NEXT_HOST_COMPUTER:
-        return (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)a)->mComputerPlayer;
     case EE_AI_NEXT_HOST_GAME_LOG_TICK: ee_game_log_tick((unsigned long)a);
         return 0;
     case EE_AI_NEXT_HOST_TRACE_HASH_ON:
         return gCPTraceHashOn ? 1 : 0;
-    case EE_AI_NEXT_HOST_CP_UPDATE: me->Update((unsigned long)a);
-        return 0;
-    case EE_AI_NEXT_HOST_STARTED:
-        return me->mIsStarted ? 1 : 0;
     case EE_AI_NEXT_HOST_SIM_FIRST_UNIT:
         return (int64_t)(uintptr_t)gWorld.mUnits.mFirst;
     case EE_AI_NEXT_HOST_SIM_NEXT_UNIT:

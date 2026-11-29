@@ -562,15 +562,14 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS: return gWorld.mGameOptions.mCheatCodes = i[0] != 0;
     case EE_SCREENS_SEPX_CAP: return (int32_t)SepxPlayer(i)->mResourceCaps[i[2]];
     case EE_SCREENS_SEPX_SET_CAP: return (int32_t)(SepxPlayer(i)->mResourceCaps[i[2]] = i[3]);
-    case EE_SCREENS_SEPX_SET_LOS: SepxPlayer(i)->SetSharedLOS(i[3] != 0, gWorld.mMap);
-        return 0;
+    case EE_SCREENS_SEPX_SET_LOS: ee_units_player_diplomacy(EEPlayerRefs(SepxPlayer(i)), 3, NULL, 0, i[3] != 0);
     case EE_SCREENS_SEPX_OPTIONS_COLOR: return (int32_t)gWorld.mGameOptions.mPlayers[i[0] - 1].mColor;
     case EE_SCREENS_SEPX_SET_OPTIONS_COLOR: return (int32_t)(gWorld.mGameOptions.mPlayers[i[0] - 1].mColor = (unsigned long)i[3]);
     case EE_SCREENS_SEPX_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36;
     case EE_SCREENS_SEPX_SET_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36 = i[3] != 0;
-    case EE_SCREENS_SEPX_SET_CITIZENS: SepxAI(i)->SetCitizenPercentage((float)i[3] * kHeightEpsilon);
+    case EE_SCREENS_SEPX_SET_CITIZENS: ee_cp_pl_set_citizen_percentage((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), (float)i[3] * kHeightEpsilon);
         return 0;
-    case EE_SCREENS_SEPX_AI_SET + 0: SepxAI(i)->SetActive(i[3] != 0);
+    case EE_SCREENS_SEPX_AI_SET + 0: ee_cp_pl_set_active((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), i[3] != 0);
         return 0;
     case EE_SCREENS_SEPX_EVENT_START_EPOCH: return EESEOut(i, static_cast<UIEvent*>(new EESEERust(EE_SCREENS_SEE_START_EPOCH, p[1])));
     case EE_SCREENS_SEPX_EVENT_SLIDER: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[1]), 1.0f, 0)));

@@ -133,7 +133,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     // the current player's selected group
     case GA_K(GROUP, G_FOREST): return GA_G->GetFlags().mFlags[kAITileForest] == true;
     // the current player
-    case EE_SCREENS_GAH_P_EVENT: return GA_PL->mEvents.GetNextEventSource(*reinterpret_cast<EETileLocation*>(&i[1]));   // (ee_units player_events.rs)
+    case EE_SCREENS_GAH_P_EVENT: return ee_units_events_next(GA_PL->mEvents.mList, &reinterpret_cast<EETileLocation*>(&i[1])->mX, &reinterpret_cast<EETileLocation*>(&i[1])->mY);   // (ee_units player_events.rs)
     // EEGetFirstSelectedUnit, EEPointUnitOrTileXY over the call's slots (in and out: the unit in i1; the tile in i1,
     // x and y the longs at i2 and i3)
     case EE_SCREENS_GAH_FS_CALL: return ee_gamecpp_first_selected_unit((void**)&(*reinterpret_cast<EEComplexUnit**>(&i[1])));
@@ -243,7 +243,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
         return (intptr_t)static_cast<NEMessage*>(new NEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
     // the scenario editor's and the saved games'
     case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT:
-        static_cast<EEUnit*>(p)->GetPlayer()->ApplyImprovement(static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), GA_A->mImprovement, i[1] != 0);
+        ee_units_player_econ(EEPlayerRefs(static_cast<EEUnit*>(p)->GetPlayer()), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), (long)GA_A->mImprovement, i[1] != 0, 0, 0, 0.0f, NULL);
         return 0;
     case EE_SCREENS_GAH_E_SHOW_UNIT: GA_FORM->UnitCall(EE_SCREENS_SEUN_SHOW_UNIT, 0, static_cast<EEUnit*>(p)); return 0;
     case EE_SCREENS_GAH_E_HELP: GA_FORM->UpdateHelpString(); return 0;

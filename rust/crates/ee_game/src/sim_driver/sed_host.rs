@@ -141,7 +141,6 @@ pub enum EeSimDriverSed {
     OptionsPlayerColor,
     OptionsPlayerB36,
     PlayerName,
-    PlayerColor,
     PlayerCivilizationFile,
     PlayerResourceCap,
     PlayerEnemy,

@@ -249,9 +249,9 @@ pub fn editor_up() -> bool {
 /// once).
 pub fn prepare_human(human_out: bool) {
     let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
-    // SAFETY: the world's current player
+    let saved = ee_sim::world::player_fields::saved_of(human as u64);
+    // SAFETY: the world's live current player, before the game runs
     unsafe {
-        let saved = gc::records::pl_saved(human);
         (*saved).mCivilizationChosen = true;
         (*saved).mCivilizationLocked = true;
     }
@@ -356,7 +356,7 @@ fn world(id: u32) -> ee_data::tables::EeDataWorldEntry {
 /// The player's first living building (0: none).
 fn first_building(player: c_ulong) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
-    let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
+    let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
     while u != 0 {
         if !crate::gamecpp::records::un(u).mComplexUnit.is_null()
             && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
@@ -409,7 +409,7 @@ pub fn volcano_boulders() -> Vec<c_ulong> {
     let mut out = Vec::new();
     for i in 0..h(O::NumPlayers, 0, &[]) {
         let p = crate::tech_tree::objects::world_player(i);
-        let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
+        let mut u = if p != 0 { gc::pobj(p).mFirstUnit as usize } else { 0 };
         while u != 0 {
             if h(O::UnitType, u, &[]) == boulder {
                 out.push(gc::h(gc::O::RoUnitId, u, &[]) as c_ulong);
@@ -609,7 +609,7 @@ fn combat_capture_sweep() {
 fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     let (missile, torpedo) = (EEUnitCategory::kUnitCategoryMissile as i64, EEUnitCategory::kUnitCategoryTorpedo as i64);
     let mut all = Vec::new();
-    let mut u = if player != 0 { gc::h(gc::O::PlFirstUnit, player, &[]) as usize } else { 0 };
+    let mut u = if player != 0 { gc::pobj(player).mFirstUnit as usize } else { 0 };
     while u != 0 {
         let c = crate::gamecpp::records::un(u).mComplexUnit as usize;
         if c != 0

@@ -85,8 +85,7 @@ unsafe fn record(op: u32, p: [usize; 3]) -> Option<i32> {
         let class = || &*uc_fields(p[0]);
         // the node's `mData` (the record itself)
         let node = || {
-            let data = *((p[0] + ee_sim::world::layout::layout().node_data as usize) as *const usize);
-            &*(data as *const EeTechNodeDataFields)
+            &*((*ee_sim::tech::tree_objects::node(p[0] as usize)).mData as *const EeTechNodeDataFields)
         };
         let trigger = || {
             &*(element_record(EE_SCENARIO_EN_TRIGGER_FIELDS, p[0] as u64) as usize as *const EeScenarioTriggerFields)

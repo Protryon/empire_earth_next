@@ -307,7 +307,7 @@ long EELoadCivilization(const UString& inName, const UString& inDirectory, UWide
 // upgrades, the player
 struct EECivFileContext {
     UString* mFile;
-    EEPlayer* mPlayer;
+    EEPlayer* mPlayer;   // the second word: player_direct.rs civf_purchased reads it
     unsigned char mPlayerIndex;
     UWideString mName;
     std::vector<EECivUpgrade> mUpgrades;
@@ -345,7 +345,6 @@ extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
 extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
 { ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
 extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
-extern "C" bool ee_screenscpp_civf_purchased(uintptr_t inCtx) { return CF(inCtx)->mPlayer->mCivUpgradesPurchased; }
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, &(CF(inCtx)->mUpgrades)); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)

@@ -13,7 +13,7 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -89,14 +89,8 @@ pub(crate) struct FStats {
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FPlayer {
-    pub(crate) rts: EeUnitsRtsPlayerFields,
-    saved: EeUnitsPlayerSaved,
-    fields: EeUnitsPlayerFields,
-    color: [f32; 3],
-    first: usize,
-    group: usize,
-    viewed: usize,
-    selected_viewed: usize,
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
+    pub(crate) head: EePlayerHead,
 }
 
 #[repr(C)]
@@ -136,9 +130,6 @@ pub(crate) fn register_layout() {
             complex_unit_fields: offset_of!(FUnit, complex) as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
             stats_fields: offset_of!(FStats, fields) as u64,
-            rts_player_fields: offset_of!(FPlayer, rts) as u64,
-            player_saved: offset_of!(FPlayer, saved) as u64,
-            player_fields: offset_of!(FPlayer, fields) as u64,
             map_fields: offset_of!(FMap, fields) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
@@ -151,9 +142,6 @@ pub(crate) fn register_layout() {
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
-            player_color: offset_of!(FPlayer, color) as u64,
-            player_first_unit: offset_of!(FPlayer, first) as u64,
-            player_selected_group: offset_of!(FPlayer, group) as u64,
             map_tiles: offset_of!(FMap, tiles) as u64,
             tile_stride: std::mem::size_of::<FTile>() as u64,
             tile_terrain_type: offset_of!(FTile, terrain) as u64,
@@ -163,8 +151,6 @@ pub(crate) fn register_layout() {
             tile_ai_value: offset_of!(FTile, ai) as u64,
             unit_node_unit: offset_of!(FNode, unit) as u64,
             unit_node_next: offset_of!(FNode, next) as u64,
-            player_viewed_unit: offset_of!(FPlayer, viewed) as u64,
-            player_selected_viewed_unit: offset_of!(FPlayer, selected_viewed) as u64,
             ..EeWorldLayout::default()
         };
         assert!(ee_sim::world::layout::set(l), "the test's layout");
@@ -543,9 +529,9 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();
-        p.rts.mPlayerID = i as c_ulong;
-        p.color = k.color;
-        p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
+        p.head.rts.mPlayerID = i as c_ulong;
+        p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
+        p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         w.players.push(Box::new(p));
     }
     for _ in 0..64 * 64 {
@@ -632,8 +618,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
         tile.units = next;
     }
     let current = &mut w.players[f.current];
-    current.viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
-    current.selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
+    let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
+    let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
+    current.head.objects.mViewedUnit = viewed as *mut _;
+    current.head.objects.mSelectedViewedUnit = selected_viewed as *mut _;
     w
 }
 

@@ -54,7 +54,6 @@
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EECBUIListBox.h"
@@ -131,7 +130,6 @@ std::string sText;                          // the last text answered (the UI th
 #define CO ((EESMCondition*)p)
 #define AR ((EESMArea*)p)
 #define PL ((EEPlayer*)p)
-#define CP ((EEComputerPlayer*)p)
 #define UN ((EEUnit*)p)
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
@@ -299,7 +297,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::ViewportRect: return P64(&gViewport.GetViewRectangle());
     case O::OptionsPlayerColor: return gWorld.mGameOptions.mPlayers[a[0]].mColor;
     case O::OptionsPlayerB36: return gWorld.mGameOptions.mPlayers[a[0]].mB36;
-    case O::PlayerColor: return P64(&PL->mColor);
     case O::PlayerResourceCap: return PL->mResourceCaps[a[0]];
     case O::PlayerEnemy: return (long)PL->mEnemies[a[0]];
     case O::PlayerPurchasedUpgrades: return PL->mCivilization.mPurchasedUpgrades.size();

@@ -562,7 +562,8 @@ mod game {
         }
     }
 
-    /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the rest the C++'s.
+    /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the player record's
+    /// members written in place (player.rs `EE_SCENARIO_WRITE_*`), the rest the C++'s.
     unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
         use crate::scenario::player::EE_SCENARIO_WRITE_DIFFICULTY;
         use crate::world::view::{WorldRead, WorldView};
@@ -572,10 +573,13 @@ mod game {
                 let t = WorldRead::begin();
                 let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
                 let pl = pl.map_or(0, |pl| pl.handle() as usize);
-                let cp = *((pl + crate::world::layout::layout().player_computer_player as usize) as *const usize);
+                let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
                 let f = (cp + crate::world::layout::layout().cp_fields as usize) as *mut crate::cp::fields::EeCpFields;
                 (*f).mDifficulty = b as c_long as c_ulong;
             }
+            return;
+        }
+        if crate::scenario::player::write_in_place(op, player, b, c) {
             return;
         }
         // SAFETY: the host table's contract, passed through

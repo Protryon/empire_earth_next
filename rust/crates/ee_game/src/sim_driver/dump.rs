@@ -6,11 +6,9 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::goal_obj::EeUnitsGoalBase;
 use ee_sim::units::patrol_group as pg;
 use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
-use ee_sim::world::layout::layout;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 
@@ -227,8 +225,10 @@ fn dump_players(o: &mut Out) {
         }
         let mut s = format!(
             "P {i} pop={} eog={} epoch={} res=",
-            ld(pl_saved(p).mPopulationCount as i64),
-            ld(pl_saved(p).mEndOfGameCount as i64),
+            // SAFETY: the world's live player `i`
+            ld(unsafe { (*ee_sim::world::player_fields::saved_of(p as u64)).mPopulationCount } as i64),
+            // SAFETY: as above
+            ld(unsafe { (*ee_sim::world::player_fields::saved_of(p as u64)).mEndOfGameCount } as i64),
             ld({
                 let t = crate::tech_tree::objects::player_tree(p as usize);
                 if t != 0 {
@@ -251,11 +251,16 @@ fn dump_players(o: &mut Out) {
             if town == 0 {
                 continue;
             }
-            let group = h(O::DmTownPatrol, town, &[]);
+            // SAFETY: the player's live town; its record at the registered offset
+            let tf = unsafe {
+                *((town + ee_sim::world::layout::layout().town_fields as usize)
+                    as *const ee_sim::cp::town::EeTownFields)
+            };
+            let group = tf.mPatrolGroup as usize as i64;
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
-                ld(town_fields(town).mTownID as i64),
-                ld(town_fields(town).mNumUnits as i64),
+                ld(tf.mTownID as i64),
+                ld(tf.mNumUnits as i64),
                 if group != 0 { ld(pg_id(group as usize)) } else { -1 }
             ));
             for v in 0..lu(h(O::DmTownHullCount, town, &[])) {
@@ -299,7 +304,7 @@ fn dump_players(o: &mut Out) {
             continue;
         }
         let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::h(gc::O::PlFirstUnit, p, &[]) as usize;
+        let mut u = gc::pobj(p).mFirstUnit as usize;
         while u != 0 {
             s.push_str(&format!(" {}", lu(gc::h(gc::O::RoUnitId, u, &[]))));
             u = gc::h(gc::O::UnNext, u, &[]) as usize;
@@ -329,12 +334,6 @@ fn pl_saved<'a>(p: usize) -> &'a EeUnitsPlayerSaved {
 
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 const RESOURCE_FOOD: usize = 2;
-
-/// A town's record (`static_cast<EeTownFields*>`, at the world layout's offset).
-fn town_fields<'a>(town: usize) -> &'a EeTownFields {
-    // SAFETY: a live town of a player's list
-    unsafe { &*((town + layout().town_fields as usize) as *const EeTownFields) }
-}
 
 /// `(long)unit->mUnitClass->mUnitType`
 pub(super) fn unit_type_raw(u: usize) -> i64 {

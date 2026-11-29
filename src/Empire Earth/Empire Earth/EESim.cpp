@@ -50,6 +50,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/sim_driver.h"   // the driver (ee_game sim_driver)
+#include "rust/sim/units.h"
 #include "ee/EEMiniMap.h"
 #include "lle/GETerrainMesh.h"
 #include "lle/U2DSparseArray.h"
@@ -146,7 +147,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
     // the physics and the world
     case O::NumPlayers: return gWorld.GetNumPlayers();
-    case O::PlayerSetStance: PL->SetDiplomaticStance((EEPlayer*)a[0], 0, gWorld.GetMap());
+    case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
         break;
 
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(false, true);
@@ -218,7 +219,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmUnitChecksum: return (uint32_t)UN->GetChecksum((long)a[0]);
     case O::DmComplexChecksum: return (uint32_t)CX->GetChecksum((long)a[0]);
     case O::DmActiveUnitId: return EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0])->mUnitID;
-    case O::DmTownPatrol: return P64(((EETown*)p)->mPatrolGroup);
     case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();

@@ -16,6 +16,7 @@
 #include "lle/GETransformation.h"
 #include "lle/GEColor.h"
 
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
 static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
@@ -249,6 +250,12 @@ constexpr static const uint8_t EE_OBJECT_RTS_UNIT = 0;
 constexpr static const uint8_t EE_OBJECT_UNIT = 1;
 
 constexpr static const uint8_t EE_OBJECT_COMPLEX_UNIT = 2;
+
+/// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
+constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
+
+/// The air traffic controls, one per airport kind (`mAirTraffic`, indexed by a class's `mAirTrafficType - 1`)
+constexpr static const size_t EE_UNITS_PLAYER_AIR_TRAFFIC = 4;
 
 /// The host calls (`EeCalamityCall::op`). Each names what the C++ does and what it answers.
 enum class EeCalamityOp : int32_t {
@@ -1338,7 +1345,9 @@ struct EeHerdFields {
   EeHerdLists *mLists;
 };
 
-/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original).
+/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
+/// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
+/// value-initializes the record (null pointers) and sets the owner; the patrol group's holders write it in place.
 struct EeTownFields {
   /// +0x70 the town's continent (the first tile's)
   uint16_t mContinent;
@@ -1357,6 +1366,10 @@ struct EeTownFields {
   long mReach;
   bool mNearWater;
   bool mNearMapEdge;
+  /// +0x68 the owner (the constructor's)
+  class EEPlayer *mPlayer;
+  /// +0x6c the town's patrol group (AddUnit makes one and registers it with mPlayer; Reset releases it)
+  EeUnitsPatrolGroup *mPatrolGroup;
 };
 
 struct EeScenarioManagerFields {
@@ -1550,8 +1563,7 @@ struct EeScenarioTriggerFields {
   bool mIsInCinematic;
 };
 
-/// An area effect's numbers (`EEAreaEffect` and its kinds' members; its location, template and owner unit are C++
-/// members).
+/// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
 struct EeAreaEffectFields {
   /// The template's kind when the effect was made: the original's class.
   long mKind;
@@ -1563,6 +1575,12 @@ struct EeAreaEffectFields {
   long mCount;
   /// The morale from buildings' recount flag.
   bool mDirty;
+  /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
+  GE2DPoint mLocation;
+  /// The template (referenced; `EEE2DMarchingIcons` reads its kind and icon count).
+  class EEAreaEffectTemplate *mTemplate;
+  /// The owner unit (referenced; NULL until `SetUnit`).
+  class EEComplexUnit *mUnit;
 };
 
 /// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
@@ -2937,6 +2955,55 @@ struct EeEnvironmentFields {
   /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
   GEColor mC18;
   GEColor mC24;
+};
+
+/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
+struct EeUnitsPlayerObjects {
+  /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
+  class EEUnit *mFirstUnit;
+  class EEUnit *mLastUnit;
+  /// the private lists (player_lists.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerLists *mLists;
+  /// the running, pending and finished groups (group_obj.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerGroups *mGroupLists;
+  /// the saved (hot-key) groups, indexed by a byte
+  class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
+  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+  class EEComputerPlayer *mComputerPlayer;
+  class EEHumanPlayer *mHumanPlayer;
+  /// the selection the messages act on, the selected group
+  class EESelectedGroup *mActiveGroup;
+  class EESelectedGroup *mSelectedGroup;
+  /// the unit types its healing heals (`ComputeLoadDistance`)
+  class EEUnitSet *mHealedUnitSet;
+  /// the air traffic controls (atc.rs)
+  EeUnitsAtc *mAirTraffic[EE_UNITS_PLAYER_AIR_TRAFFIC];
+  /// its tech tree
+  class EETechTree *mTechnologies;
+  /// the unit the interface views, and the selected one (referenced)
+  class RTSUnit *mViewedUnit;
+  class RTSUnit *mSelectedViewedUnit;
+  /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
+  GEColor mColor;
+  GEColor mShadeColor;
+  /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
+  /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
+  class EEUnitClassUpgrade **mUnitClassUpgrades;
+  size_t mUnitClassUpgradeCount;
+};
+
+/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
+struct EeCpObjects {
+  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
+  struct EECPPlacement *mPlacement;
+  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
+  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
+  uint8_t mEngine;
+  char _gapF57[1];
+  /// the next engine's state (ee/EECPNext.h; null until made)
+  struct EECPNextState *mNextState;
+  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
+  void *mUnitsState;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

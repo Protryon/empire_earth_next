@@ -63,6 +63,7 @@
 #include "platform/PlatSim.h"
 #include "rust/sim/ai.h"   // ee_ai_units_*: the save block's format (units_save.rs), the bindings' Lua helpers (units_lua.rs)
 #include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 #include "ee/EEUnitRegions.h"
 #include "rust/sim/scenario.h"
 
@@ -186,18 +187,12 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return (int64_t)(uintptr_t)EEGatherGoalCast(((EEComplexUnit*)(uintptr_t)a)->GetGoalState());
     case EE_AI_UNITS_HOST_GATHER_RESOURCE:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(reinterpret_cast<EEUGRust*>((uintptr_t)a)->GetGatherResource());
-    case EE_AI_UNITS_HOST_ACTIVE_GROUP:
-        return (int64_t)(uintptr_t)me->mActiveGroup;
     case EE_AI_UNITS_HOST_GROUP_CLEAR: me->mActiveGroup->Clear();
         return 0;
     case EE_AI_UNITS_HOST_SELECT_ADD:
         me->mActiveGroup->Add((EEComplexUnit*)(uintptr_t)a);
         return 0;
     case EE_AI_UNITS_HOST_EXEC_RUN: EECPUnitsExec((unsigned char)a, *(const EeAiUnitsMessage*)outRecord, (unsigned char)b);
-        return 0;
-    case EE_AI_UNITS_HOST_SLOT:
-        return me->mSlot;
-    case EE_AI_UNITS_HOST_SET_SLOT: me->mSlot = (unsigned char)a;
         return 0;
     case EE_AI_UNITS_HOST_SLOT_IS_ME:
         return gWorld.GetPlayerBySlot((unsigned char)a) == me ? 1 : 0;
@@ -220,11 +215,11 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_DAMAGES:
         return EEDamageFactor((long)a, (long)b) != 0.0f ? 1 : 0;
     case EE_AI_UNITS_HOST_TEAM_INDEX:
-        return (int64_t)((EEPlayer*)(uintptr_t)a)->GetTeamIndex();
+        return (int64_t)(unsigned long)ee_units_player_body((EEPlayer*)(uintptr_t)a, EE_UNITS_PLAYER_DO_TEAM_INDEX, 0, 0, 0, 0.0f);
     case EE_AI_UNITS_HOST_WONDER_COUNT:
-        return (int64_t)((EEPlayer*)(uintptr_t)a)->GetNumWonderUnits();
+        return (int64_t)(unsigned long)ee_units_lists_len(((EEPlayer*)(uintptr_t)a)->mLists, EE_UNITS_LISTS_WONDERS);
     case EE_AI_UNITS_HOST_NODE_COST:
-        return me->ScaleCost(((EETechTreeNode*)(uintptr_t)a)->GetCost((long)b, (long)c, 1.0f));
+        return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
     case EE_AI_UNITS_HOST_SCALE_COST:
         return me->ScaleCost((long)a);
     case EE_AI_UNITS_HOST_CAN_PRODUCE_AS:
@@ -236,11 +231,11 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_IMPROVE_FACTOR: *(float*)outRecord = ((EeDataUpgradeFields*)(uintptr_t)a)->mFactors[(long)b].mScale;
         return 0;
     case EE_AI_UNITS_HOST_IMPROVE_LEVEL:
-        return me->GetImprovementLevel((unsigned long)a, (long)b);
+        return (long)ee_units_player_econ(EEPlayerRefs(me), EE_UNITS_ECON_IMPROVEMENT_LEVEL, NULL, (int32_t)(unsigned long)a, (long)b, 0, 0, 0, 0.0f, NULL);
     case EE_AI_UNITS_HOST_COST_SCALE: *(float*)outRecord = ((EEUnitClassUpgrade*)(uintptr_t)a)->mCostScale;
         return 0;
     case EE_AI_UNITS_HOST_CAN_BUY:
-        return me->CanBuy((long)a, (long)b, NULL) ? 1 : 0;
+        return ee_units_player_econ(EEPlayerRefs(me), EE_UNITS_ECON_CAN_BUY, NULL, (long)a, (long)b, 0, 0, 0, 0.0f, NULL) != 0 ? 1 : 0;
     case EE_AI_UNITS_HOST_IS_GATE_CLASS:
         return EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)(uintptr_t)a) != NULL ? 1 : 0;
     case EE_AI_UNITS_HOST_STANCE:
@@ -263,7 +258,7 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_GATE_WALL:
         return ((EEUnit*)(uintptr_t)a)->GetUnitClass()->GetIsWall() && ((EEUnit*)(uintptr_t)a)->GetHitPoints() > 0 && ((EEUnit*)(uintptr_t)a)->mPlayer == me && ((EEUnit*)(uintptr_t)a)->GetComplexUnit() != NULL && ((EEUnit*)(uintptr_t)a)->GetComplexUnit()->GetIsBuilt() ? 1 : 0;
     case EE_AI_UNITS_HOST_T_DEATHMATCH:
-        return me->IsDeathmatch() ? 1 : 0;
+        return ee_cp_pl_is_deathmatch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(me)) ? 1 : 0;
     case EE_AI_UNITS_HOST_T_RESOURCES:
         return gWorld.mGameOptions.mResources;
     case EE_AI_UNITS_HOST_T_EPOCH_START:

@@ -88,7 +88,7 @@ pub(crate) fn tick_random() -> i64 {
 
 /// An `EETechTreeNode`'s record (units round 16).
 pub(crate) fn node(node: u64) -> *mut EeTechNodeFields {
-    at(node as usize, layout().node_fields)
+    crate::tech::tree_objects::node(node as usize)
 }
 
 /// An `EETechTreeNode`'s `mData` (the node data record itself).

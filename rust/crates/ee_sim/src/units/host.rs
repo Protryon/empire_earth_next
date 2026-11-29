@@ -489,7 +489,6 @@ pub mod game {
         fn ee_units_host_technology_contains(player: *mut c_void, technology: i32, unit_type: i64) -> u8;
         fn ee_units_host_calamity_cost(class: *mut c_void) -> i64;
         fn ee_units_host_unit_clear_goals(unit: u32);
-        fn ee_units_host_player_selection(player: *mut c_void) -> *mut c_void;
         fn ee_units_host_unit_seen_by(unit: u32, player: *mut c_void) -> u8;
         fn ee_units_host_unit_can_attack_class(unit: u32, target: u32) -> u8;
         fn ee_units_host_unit_clear_goal_queue(unit: u32, queue: i64);
@@ -842,7 +841,9 @@ pub mod game {
             crate::units::players::with_players(|p| p.get(player).copied())
         }
         fn player_selection(&mut self, player: HostRef) -> HostRef {
-            HostRef(unsafe { ee_units_host_player_selection(player.0) })
+            // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
+            // SAFETY: a live player's record
+            HostRef(unsafe { (*crate::world::player_fields::objects_of(player.0 as u64)).mActiveGroup }.cast())
         }
         fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
             unsafe { ee_units_host_unit_seen_by(unit, player.0) != 0 }

@@ -43446,3 +43446,42 @@ merge caa5eaa61 (this round's own work): -237 lines, -11 files.
   checks and report; its work was checked on the lead's merged tip.
 
 Measures, gates and what is left: docs/progress/units.md "Round 16".
+
+## The player/tech lane, round 5: the EEPlayer data records pilot (ee_sim units player_objects.rs, world player_fields.rs, view.rs; EEWorldLayout.cpp; branch rust-playertech5, 2026-11-27)
+
+- **A record base for pointer members.** Pointers to C++ classes in a Rust record are `*mut EeCxxX` opaque types
+  excluded from cbindgen and renamed `class X`: cbindgen then writes `class X *mMember` and no `struct X;`
+  (MSVC mangles a class by the tag of its last declaration, so a stray `struct X;` would change symbols).
+- **Value-initialize the record in the constructors.** `EEPlayer() : EeUnitsPlayerObjects() {...}` nulls the new base
+  before the body runs; the members it replaced were uninitialized until Reset, so nothing changes, and no Rust
+  construct body has to know the record.
+- **A head struct replaces registered offsets.** A polymorphic class with plain-struct bases is laid out as
+  {vtable pointer, base 1, base 2, ...} by both MSVC and Itanium (a POD base's tail padding is never reused), so a
+  Rust `#[repr(C)]` head gives every record's offset; one start-up check of `BaseOffset<Class, Record>()` and the
+  summed sizes catches any drift. 17 layout entries went this way.
+- **Test fakes follow the head.** Fakes that set layout offsets to their own fields embed the head at offset 0
+  instead; tests write `fake.head.objects.mSelectedGroup = 0x77 as *mut _`.
+- **Ops answered by mocks keep their constants.** Where a host trait's golden or mock tests pass fake handles, the
+  C++ case goes but the op stays, answered from the record in the real host; otherwise a direct read would
+  dereference a fake handle in the tests.
+- **Generic setters, not closures.** A closure `|v| v as usize as *mut _` infers one pointer type; assigning typed
+  pointer members of several types needs `fn ptr<T>(v: u64) -> *mut T`.
+
+## The player/tech lane, round 6: the player's colours, unit lists and upgrade array in Rust, EEComputerPlayer's EeCpObjects, the lane's one-call shims at their call sites (ee_sim units player_objects.rs, player_lists.rs, player_upgrades.rs, cp objects.rs, world heads.rs; branch rust-playertech6, 2026-11-27)
+
+- **A record member of a C++ value class**: `GEColor` in a Rust record (`ee_base::math::types::GeColor`) is declared
+  as `GEColor` in records.h, so its C++ default constructor (1, 1, 1) still runs when the class value-initializes the
+  record; the Rust `Default` must say the same (the test fakes read it). A view reads it once `FieldRead` covers the
+  type (`plain_reads!`).
+- **A `std::vector` of pointers that C++ only indexes** can become a Rust-owned array plus a count in a record:
+  `mUnitClassUpgrades[i]` compiles unchanged against `class EEUnitClassUpgrade **`; resize and clear become Rust
+  (keep `resize`'s keep-the-first-entries semantics), the elements' `new`/`delete` stay C++.
+- **A plain vector the Rust bodies own** (pending, killed units) goes into the player's Rust lists; a shim trait's
+  methods for it become one trait method returning the list (`PlayerRecords::unit_list`), so the test fakes keep
+  their own vectors.
+- **A record after a non-record base**: EEComputerPlayer's EeCpObjects sits right after EeCpFields, so Rust finds it at
+  `fields_of(cp) + size_of::<EeCpFields>()` without a layout entry; the C++ checks that at start-up. A head cannot
+  replace cp_fields while EEPlayer holds C++ objects (its size is not a Rust constant).
+- **Merging a batch branch ahead of origin/rust** let the lane resolve batch 33's 47 conflicts with round 5 once; a
+  later merge of the same branch only brings its fix commits. A diff3 resolver that keeps both sides' deletions
+  (a line survives only when neither side removed it) resolved most host-switch conflicts mechanically.

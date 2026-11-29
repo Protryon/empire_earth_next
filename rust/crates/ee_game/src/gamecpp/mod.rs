@@ -393,7 +393,6 @@ pub enum EeGameCpp {
     PlCivSetName,
     PlColorIsPlayerColor,
     PlDelete,
-    PlFirstUnit,
     PlIsHuman,
     PlLoadButtons,
     PlLoadFrom,
@@ -704,7 +703,6 @@ pub enum EeGameCpp {
     PhysPost,
     PhysSetSeed,
     PhysSetSlowPlayback,
-    PlActiveGroup,
     PlAddEvent,
     PlAddResource,
     PlAddTribute,
@@ -1328,7 +1326,6 @@ pub enum EeGameCpp {
     FxTileVisibleTo,
     FxTileSeenBy,
     FxPlIsAlly,
-    FxPlSelectedGroup,
     FxGroupHasType,
     FxGroupUnit,
     FxGroupNumUnits,
@@ -1549,8 +1546,6 @@ pub enum EeGameCpp {
     PphPlayerLoad,
     PphPlayerSave,
     PphVerifyPlayerType,
-    PphCpSetEngineNext,
-    PphCpEngine,
     PphLogUnknownAi,
     PphCpSetAi,
     PphStrNew,
@@ -1603,7 +1598,6 @@ pub enum EeGameCpp {
     PwPointY,
     PwPlayerGetUnit,
     PwPlayerSetBucketFirst,
-    PwPlayerSetLastUnit,
     PwUnitSetPrevious,
     PwUnitSetNext,
     PwCxGoalQueueCount,
@@ -1842,7 +1836,6 @@ pub enum EeGameCpp {
     SsSoundLoadServer,
     SsSoundPlayServer,
     SsLoadSound,
-    SsPlHasHuman,
     SsPlNameFromMsg,
     SsWorldReconnect,
     SsWorldRemove,
@@ -2622,11 +2615,7 @@ pub enum EeGameCpp {
     // EEGameLog.cpp (game_log.rs)
     EgCheatNames,
     EgCivilizationName,
-    EgColorBlue,
-    EgColorGreen,
     EgColorIndex,
-    EgColorRed,
-    EgComputer,
     EgEngineName,
     EgGatherResource,
     EgLobbyOptions,
@@ -2763,6 +2752,30 @@ mod sys {
 
 /// An object as the host passes it (a C++ pointer; 0 is NULL).
 pub type P = usize;
+
+/// Player `pl`'s `mColor` (red, green, blue; its `EeUnitsPlayerObjects` record).
+pub fn pcolor(pl: P) -> [f32; 3] {
+    let c = pobj(pl).mColor;
+    [c.red, c.green, c.blue]
+}
+
+/// Player `pl`'s pointer members in place (`EeUnitsPlayerObjects`, a base of `EEPlayer`: ee_sim player_objects.rs).
+pub fn pobj<'a>(pl: P) -> &'a mut ee_sim::units::player_objects::EeUnitsPlayerObjects {
+    // SAFETY: a live player (an `EEPlayer*` the caller holds), read or written in place on the thread that owns it
+    unsafe { &mut *ee_sim::world::player_fields::objects_of(pl as u64) }
+}
+
+/// Computer player `cp`'s record (`EeCpFields`), read or written in place (`cp` a live `EEComputerPlayer*`).
+pub fn cpf<'a>(cp: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
+    // SAFETY: a live computer player the caller holds, on the thread that owns it
+    unsafe { &mut *ee_sim::cp::fields::fields_of(cp as u64) }
+}
+
+/// Computer player `cp`'s pointer members and engine (`EeCpObjects`), read or written in place.
+pub fn cpo<'a>(cp: P) -> &'a mut ee_sim::cp::objects::EeCpObjects {
+    // SAFETY: as `cpf`
+    unsafe { &mut *ee_sim::cp::objects::objects_of(cp as u64) }
+}
 
 fn args(a: &[i64], f: &[f32]) -> ([i64; 8], [f32; 8]) {
     let mut ai = [0i64; 8];

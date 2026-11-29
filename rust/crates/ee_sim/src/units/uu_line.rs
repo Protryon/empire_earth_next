@@ -312,8 +312,12 @@ pub(crate) mod game {
 
     impl LfHost for Game {
         fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
-            // SAFETY: inside the C++ call that handed over its live objects (the stats' wonder set: its record, units
-            // round 15)
+            // SAFETY (both): inside the C++ call that handed over its live objects (the stats' wonder set: its record,
+            // units round 15)
+            if op == crate::units::uu_fill::EE_UNITS_LF_ALLIED {
+                // unit `a`'s player not at war with unit `b`'s
+                return i64::from(unsafe { crate::units::cu_view::units_enemy_state(a, b) } == 0);
+            }
             unsafe {
                 match op {
                     crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => {

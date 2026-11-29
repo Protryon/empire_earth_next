@@ -6,7 +6,7 @@ use std::os::raw::{c_long, c_ulong};
 use super::check::{digest, EeWorldViewDigest};
 use super::layout::{self, with_test_layout, EeWorldLayout};
 use super::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use super::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use super::player_fields::EePlayerHead;
 use super::stats_fields::EeUnitsUnitClassUpgradeFields;
 use super::unit_class_fields::EeUnitsUnitClassFields;
 use super::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -56,36 +56,15 @@ pub(crate) struct FakeStats {
 pub(crate) type FakeGoal = crate::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
+#[derive(Default)]
 pub(crate) struct FakePlayer {
-    pub(crate) vptr: usize,
-    pub(crate) rts: EeUnitsRtsPlayerFields,
-    pub(crate) color: [f32; 3],
-    pub(crate) first_unit: usize,
-    pub(crate) saved: EeUnitsPlayerSaved,
-    pub(crate) fields: EeUnitsPlayerFields,
-    pub(crate) selected_group: usize,
-    pub(crate) viewed_unit: usize,
-    pub(crate) selected_viewed_unit: usize,
-    pub(crate) computer: usize,
-    pub(crate) lists: usize,
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts (with its colours)
+    pub(crate) head: EePlayerHead,
 }
 
-impl Default for FakePlayer {
-    fn default() -> Self {
-        FakePlayer {
-            vptr: 0,
-            rts: EeUnitsRtsPlayerFields::default(),
-            color: [1.0; 3],
-            first_unit: 0,
-            saved: EeUnitsPlayerSaved::default(),
-            fields: EeUnitsPlayerFields::default(),
-            selected_group: 0,
-            viewed_unit: 0,
-            selected_viewed_unit: 0,
-            computer: 0,
-            lists: 0,
-        }
-    }
+/// A fake handle as a pointer member's value.
+fn fake<T>(v: usize) -> *mut T {
+    v as *mut T
 }
 
 #[repr(C)]
@@ -133,9 +112,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        rts_player_fields: offset_of!(FakePlayer, rts) as u64,
-        player_saved: offset_of!(FakePlayer, saved) as u64,
-        player_fields: offset_of!(FakePlayer, fields) as u64,
         map_fields: offset_of!(FakeMap, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
@@ -154,12 +130,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
         action_type: 0,
-        player_color: offset_of!(FakePlayer, color) as u64,
-        player_first_unit: offset_of!(FakePlayer, first_unit) as u64,
-        player_selected_group: offset_of!(FakePlayer, selected_group) as u64,
-        player_computer_player: offset_of!(FakePlayer, computer) as u64,
-        player_pending_units: 0,
-        player_lists: offset_of!(FakePlayer, lists) as u64,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
@@ -177,8 +147,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         tile_ai_value: offset_of!(FakeTile, ai) as u64,
         unit_node_unit: offset_of!(FakeNode, unit) as u64,
         unit_node_next: offset_of!(FakeNode, next) as u64,
-        player_viewed_unit: offset_of!(FakePlayer, viewed_unit) as u64,
-        player_selected_viewed_unit: offset_of!(FakePlayer, selected_viewed_unit) as u64,
         ..Default::default()
     }
 }
@@ -299,17 +267,17 @@ pub(crate) fn fixture() -> Fixture {
     // SAFETY: the member is a byte of the box
     unsafe { std::ptr::write(std::ptr::addr_of_mut!(f.soldier.complex.mIsBuilt).cast::<u8>(), 2) };
     // the player's list: the tree, then the soldier (the cargo is in no list)
-    f.player.rts.mPlayerID = 1;
-    f.player.rts.mSlot = 0xff;
-    f.player.rts.mSeesAll = true;
-    f.player.color = [0.25, 0.5, 0.75];
-    f.player.saved.mEnemies[2] = 1;
-    f.player.saved.mResourceCaps[3] = 500;
-    f.player.fields.mTributeFee = 0.4;
-    f.player.selected_group = 0x77;
-    f.player.viewed_unit = 0x55;
-    f.player.selected_viewed_unit = 0x66;
-    f.player.first_unit = addr(&*f.tree);
+    f.player.head.rts.mPlayerID = 1;
+    f.player.head.rts.mSlot = 0xff;
+    f.player.head.rts.mSeesAll = true;
+    f.player.head.objects.mColor = ee_base::math::types::GeColor { red: 0.25, green: 0.5, blue: 0.75 };
+    f.player.head.saved.mEnemies[2] = 1;
+    f.player.head.saved.mResourceCaps[3] = 500;
+    f.player.head.fields.mTributeFee = 0.4;
+    f.player.head.objects.mSelectedGroup = fake(0x77);
+    f.player.head.objects.mViewedUnit = fake(0x55);
+    f.player.head.objects.mSelectedViewedUnit = fake(0x66);
+    f.player.head.objects.mFirstUnit = fake(addr(&*f.tree));
     f.tree.rts.mNext = addr(&*f.soldier) as *mut _;
     let player = addr(&*f.player);
     f.tree.rts.mPlayer = player as *mut _;
@@ -568,7 +536,7 @@ fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     w.fields.mTeamsLocked = true;
     w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
-    p.computer = 0x1234;
+    p.head.objects.mComputerPlayer = fake(0x1234);
     w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [Box::<FakeClass>::default(), Box::<FakeClass>::default()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
@@ -601,7 +569,7 @@ fn group_and_stats_links() {
     let g = crate::units::group_obj::detached(&[0x1000, 0x2000]);
     let empty = crate::units::group_obj::detached(&[]);
     let mut p = Box::<FakePlayer>::default();
-    p.selected_group = g as usize;
+    p.head.objects.mSelectedGroup = fake(g as usize);
     let class = Box::<FakeClass>::default();
     let mut s = Box::<FakeStats>::default();
     s.pad[0] = addr(&*class) as u64;
@@ -628,7 +596,7 @@ fn group_and_stats_links() {
     assert_eq!(stats.class_handle(), addr(&*class) as u64);
     assert_eq!(stats.class().unwrap().handle(), addr(&*class) as u64);
     assert_eq!(stats.button_handle(), 0x7700);
-    p.selected_group = 0;
+    p.head.objects.mSelectedGroup = fake(0);
     assert!(player.selected_group().is_none());
     // SAFETY: the test's groups
     unsafe {

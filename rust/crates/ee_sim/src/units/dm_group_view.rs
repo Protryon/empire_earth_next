@@ -246,14 +246,11 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
             if !(0..20).contains(&c) {
                 return Some(0);
             }
-            let at = layout().player_groups + (c as u64) * std::mem::size_of::<usize>() as u64;
-            // SAFETY: the player's group pointer c (below 20)
-            unsafe { word(pl()?.handle(), at) as i64 }
+            pl()?.hot_key_group_handle(c as usize) as i64
         }
         EE_UNITS_GROUP_OP_PLAYER_SELECTION => {
-            let at = if c == 0 { layout().player_active_group } else { layout().player_selected_group };
-            // SAFETY: the player's group pointer
-            unsafe { word(pl()?.handle(), at) as i64 }
+            let p = pl()?;
+            (if c == 0 { p.active_group_handle() } else { p.selected_group_handle() }) as i64
         }
         _ => return None,
     })

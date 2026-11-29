@@ -642,7 +642,7 @@ pub extern "C" fn ee_ai_trace_profile(player: c_ulong, time: c_ulong, microsecon
 
 /// The computer player of a player (`mComputerPlayer`; 0: none)
 fn computer_of(p: &PlayerView<'_>) -> *mut c_void {
-    host(EE_AI_NEXT_HOST_COMPUTER, std::ptr::null_mut(), p.handle() as i64, 0, 0) as usize as *mut c_void
+    p.computer_player_handle() as usize as *mut c_void
 }
 
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
@@ -702,7 +702,9 @@ pub unsafe extern "C" fn ee_ai_out_of_synch_dump(out: *mut c_void) {
                     let id = UnitView::of(&t, unit).map_or(0, |u| u.id());
                     line.push_str(&format!("{}{id}:{}:{}", if k > 0 { "," } else { "" }, active as i32, units.len()));
                 }
-                line.push_str(&format!(" started={}", host(EE_AI_NEXT_HOST_STARTED, cp, 0, 0, 0)));
+                // SAFETY: the live computer player's record
+                let started = unsafe { (*crate::cp::fields::fields_of(cp as u64)).mIsStarted };
+                line.push_str(&format!(" started={}", started as i64));
             }
             line.push('\n');
             text.extend_from_slice(line.as_bytes());

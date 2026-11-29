@@ -35,8 +35,8 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 #include "rust/sim/units.h"
-#include "rust/base/util.h"
 #include "rust/game/rts.h"
+#include "rust/base/util.h"
 #include "rust/sim/cp.h"
 
 // Creates a simple unit of inClass for inPlayer at tile (inX, inY)
