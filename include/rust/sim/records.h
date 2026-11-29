@@ -2741,7 +2741,7 @@ struct EeUnitsGhostFields {
   int16_t mU332;
 };
 
-/// `EEComplexDoppelganger`'s plain members (its `mTransformation`, the unit's location, follows the record).
+/// `EEComplexDoppelganger`'s plain members and its `mTransformation`, the unit's location.
 struct EeUnitsComplexDopFields {
   class EEGraphicObject *mModel;
   /// the unit's animation
@@ -2755,6 +2755,8 @@ struct EeUnitsComplexDopFields {
   /// the unit's model frame
   unsigned long mFrame;
   bool mIsFoundation;
+  /// the unit's location (units round 18: was the class's C++ member; Initialize, GetTransformation)
+  GETransformation mTransformation;
 };
 
 /// `EEUnitClassUpgrade`'s pointer members (units round 11; were C++ members of ee/EEUnit.h), its first base before

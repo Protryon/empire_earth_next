@@ -2519,6 +2519,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
 ///
 /// # Safety
 /// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.
+#[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) unsafe fn dop_view(
     op: i32,
     unit: u64,
@@ -2606,6 +2607,162 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_REFERENCE => {
                 crate::units::cu_fwd_view::unit_reference(a);
                 0
+            }
+            EE_UNITS_DOP_CONTACTS_TAKE..=EE_UNITS_DOP_CONTACTS_ADD => {
+                return crate::units::dop_contacts::restore_op(op, a, b, c)
+            }
+            // units round 18 (fork B): the statements that were one Rust call (the doppelganger's base bodies, the
+            // goal queues, the fractions) or a plain store
+            EE_UNITS_DOP_BASE_LOAD => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_LOAD,
+                p(unit),
+                p(a),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_BASE_SAVE => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_SAVE,
+                p(unit),
+                p(a),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_BASE_INITIALIZE => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE,
+                    p(unit),
+                    p(a),
+                    p(b as u64),
+                    p(c as u64),
+                );
+                0
+            }
+            EE_UNITS_DOP_BASE_INITIALIZE_COPY => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE_COPY,
+                    p(unit),
+                    p(a),
+                    p(b as u64),
+                    p(c as u64),
+                );
+                0
+            }
+            EE_UNITS_DOPX_BASE_CLEAR => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_CLEAR,
+                    p(unit),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                0
+            }
+            EE_UNITS_DOPX_BASE_REPAIR => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_REPAIR_POINTERS,
+                p(unit),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_READ_MODEL_ID => {
+                let at = b as usize as *mut c_long;
+                let mut v = *at as i32;
+                #[allow(unused_imports)]
+                use ee_base::fs::FsFile;
+                let r = ee_base::fs::CppFile(p(a)).read_i32(&mut v);
+                *at = v as c_long;
+                i64::from(r)
+            }
+            EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
+                crate::units::goals::ee_units_gq_clear(goals::unit_queues(unit)[b as usize]);
+                0
+            }
+            EE_UNITS_DOP_FIRST_QUEUE_POP_BACK => {
+                crate::units::goals::ee_units_gq_goal_op(goals::unit_queues(unit)[0], 3, 0, 0);
+                0
+            }
+            EE_UNITS_DOP_SET_FRAME => {
+                *((unit as usize + l.complex_frame as usize) as *mut c_ulong) = b as c_ulong;
+                0
+            }
+            EE_UNITS_DOPX_FINISH_FRACTIONS => {
+                let (stats, class) = (crate::units::rec::stats(unit), crate::units::rec::class(unit));
+                let input = crate::units::unit_load::EeUnitsFinishLoadIn {
+                    max_hit_points: (*stats).mMaxHitPoints,
+                    flight_time: (*stats).mFlightTime,
+                    garrison_capacity: (*class).mGarrisonCapacity,
+                    power: (*stats).mPower,
+                };
+                crate::units::unit_load::ee_units_unit_finish_fractions(u.cx(), &input);
+                0
+            }
+            // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)
+            EE_UNITS_DOP_SEEN_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
+            EE_UNITS_DOP_FOUNDATION_OF => {
+                (*fields()).mIsFoundation = crate::units::cu_fwd_view::is_foundation(a) != 0;
+                0
+            }
+            EE_UNITS_DOPX_ADD_TO_TILES => {
+                let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit as usize as u64;
+                let airport = (*crate::units::rec::class(seen)).mUnitType == 66; // kUnitTypeAirport
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
+                    p(unit),
+                    (*fields()).mTileX as i64,
+                    (*fields()).mTileY as i64,
+                    i64::from(airport),
+                );
+                0
+            }
+            // units round 18 (fork B): the complex doppelganger's transformation, a record member now
+            EE_UNITS_DOP_LOAD_TRANSFORMATION => {
+                crate::units::unit_file::ee_ge_t_load((&raw mut (*fields()).mTransformation).cast(), p(a));
+                0
+            }
+            EE_UNITS_DOP_SAVE_TRANSFORMATION => {
+                crate::units::unit_file::ee_ge_t_save((&raw const (*fields()).mTransformation).cast(), p(a));
+                0
+            }
+            EE_UNITS_DOP_TRANSFORMATION_OF => {
+                (*fields()).mTransformation =
+                    *((a as usize + l.complex_location as usize) as *const ee_base::math::types::GeTransformation);
+                0
+            }
+            EE_UNITS_DOP_IDENTITY => {
+                (*fields()).mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+                0
+            }
+            EE_UNITS_DOP_SET_POSITION => {
+                let m = &mut (*fields()).mTransformation.m;
+                m[0][3] = f32::from_bits(b as u32);
+                m[1][3] = f32::from_bits(c as u32);
+                m[2][3] = f32::from_bits(a as i64 as u32);
+                0
+            }
+            EE_UNITS_DOP_COPY_TRANSFORMATION => {
+                (*fields()).mTransformation =
+                    (*crate::units::obj_fields::EeUnitsComplexDopFields::of(a)).mTransformation;
+                0
+            }
+            // units round 18 (fork B): the units of saved ids through the world (game_hooks.rs)
+            EE_UNITS_DOP_CITIZEN_RESOLVE => {
+                let slot = (*u.cx()).mCitizenBuildQueue.as_mut_slice().as_mut_ptr().add(b as usize);
+                *slot = crate::world::game_hooks::world_unit(saved_id(*slot) as u32) as usize as _;
+                0
+            }
+            EE_UNITS_DOP_HELD_RESOLVE => {
+                let slot = held(b);
+                *slot = crate::world::game_hooks::world_complex(saved_id(*slot as *mut u8) as u32) as usize;
+                0
+            }
+            EE_UNITS_DOP_WORLD_COMPLEX => crate::world::game_hooks::world_complex(b as c_ulong as u32) as i64,
+            EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(crate::world::game_hooks::world_unit(b as c_ulong as u32) == unit),
+            EE_UNITS_DOP_GATHERED_LINK => {
+                crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mGatheredResource) as u32) as i64
+            }
+            EE_UNITS_DOP_MINE_LINK => crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mMine) as u32) as i64,
+            EE_UNITS_DOP_LAST_RESOURCE_LINK => {
+                crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mLastResource) as u32) as i64
             }
             EE_UNITS_DOP_HAS_GHOSTS => i64::from(crate::save_versions::EESaveHasGhosts(b as c_ulong, c as c_ulong)),
             EE_UNITS_DOP_HAS_LIVE_STATE => {
@@ -2988,6 +3145,12 @@ pub(crate) unsafe fn save_view(
     use crate::units::dop_load::*;
     use crate::units::dop_save::*;
     use crate::units::unit_load::EE_UNITS_UNIT_LOAD_SET;
+    if let Some(v) = crate::units::dop_contacts::load_op(unit, op, index, io.i) {
+        if op == EE_UNITS_UNIT_LOAD_GET {
+            io.i = v;
+        }
+        return Some(0);
+    }
     let l = layout();
     let u = U(unit, l);
     // SAFETY: the caller's contract: each statement reads or writes a member of the live unit, as its C++ did

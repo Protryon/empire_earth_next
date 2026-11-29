@@ -174,8 +174,8 @@ public:
     virtual void SightOffHere() {}            // +0x24 (ICF-folded empty `ret` 0x1720c6)
     virtual long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return RTSUnit::RepairPointers(inMajorVersion, inMinorVersion); }  // +0x28 0x2299d5: RTSUnit::RepairPointers (folded at 0x27cf38)
     virtual void Clear();                   // +0x20 0x228d05: ResetEEUnit, Reset, mIsValid = false
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return EEUnitFile(true, this, 1, inMajorVersion, inMinorVersion, inFile); }   // +0x1c 0x2298fb
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return EEUnitFile(false, this, 1, inMajorVersion, inMinorVersion, outFile); }  // +0x2c 0x2299e5
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 1, inMajorVersion, inMinorVersion, &inFile); }   // +0x1c 0x2298fb
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 1, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x2299e5
     virtual void FreeNode() { RTSUnit::FreeNode(); }                // +0x30 0x2292c4 (RTSUnit::FreeNode)
     virtual void LastDereference();         // +0x34 0x2298e1 (Virtual30, the count = 0, delete this)
     // +0x38 0x228e7f: unloads the class media (now, or through gDataPreLoading when inArg and not shutting down),
@@ -426,11 +426,11 @@ public:
     virtual void SightOnHere() { this->SightOn(this->GetTileX(), this->GetTileY()); }             // +0x0c 0x1f5b5b: Virtual3C(tile)
     virtual void Describe(UWideString& ioString);   // +0x10 0x1fa269
     virtual void DescribeLong(UWideString&) {}  // +0x14 (ICF-folded empty `ret 4` 0x157269)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return EEUnitFile(true, this, 2, inMajorVersion, inMinorVersion, inFile); }   // +0x1c 0x1f2452
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 2, inMajorVersion, inMinorVersion, &inFile); }   // +0x1c 0x1f2452
     virtual void Clear();                   // +0x20 0x1f5b6e
     virtual void SightOffHere() { this->SightOff(this->GetTileX(), this->GetTileY()); }            // +0x24 0x1f5b8e: MarkInvalid(tile)
     virtual long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28 0x1f353f
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return EEUnitFile(false, this, 2, inMajorVersion, inMinorVersion, outFile); }  // +0x2c 0x1f417e
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 2, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x1f417e
     virtual void FreeNode();                // +0x30 0x1f8a43
     virtual void LastDereference();         // +0x34 0x1fb7fb (Virtual30, the count = 0, back to sMemoryPool)
     virtual void SightOn(unsigned long inX, unsigned long inY);      // +0x3c 0x1f7ce7

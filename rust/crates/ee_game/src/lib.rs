@@ -301,6 +301,12 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
+    // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
+    #[cfg(not(test))]
+    ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
+        world_unit: world_unit_hook,
+        after_load: physics::after_load_rust,
+    });
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,
@@ -309,6 +315,12 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
         file: tech_tree::objects::player_tree_file,
         save_version: tech_tree::objects::save_version,
     });
+}
+
+/// `gWorld.GetUnit(id)` for ee_sim (rts/world.rs).
+#[cfg(not(test))]
+fn world_unit_hook(id: u32) -> usize {
+    rts::world::g_world_unit(id as std::os::raw::c_ulong)
 }
 
 /// A game message's unit order (ee_netmsg bodies.rs) by the units lane's body for it (ee_units ffi.rs): the sender (or
