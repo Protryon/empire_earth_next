@@ -511,9 +511,8 @@ public:
     EEWaypointList mWaypoints;              // +0x07c the path (a Rust list)
     std::vector<EEUnitVectorItem> mGoalQueues;  // +0x090 (0x28-byte polymorphic elements: `_Buy` 0x10918a multiplies by 40, dtor 0x776bb)
     std::deque<EEComplexUnitAttacker> mIgnoredTargets;  // +0x0a0 the attackers (IgnoreTarget)
-    std::vector<EEComplexUnit*> mHeldUnits;  // +0x0b4
+    // +0x0b4 mHeldUnits, +0x0cc mUnitVariables, +0x194 mBoundedPathTiles: the record's (Rust-owned arrays, units round 18)
     UList<EEComplexUnit*> mContacts;                // +0x0c4 (4-byte data: the node's next at +8; dtor 0x200d66)
-    std::vector<long> mUnitVariables;       // +0x0cc
     // +0x0dc mU0DC (U2DPoint<float>: Save is U2DPoint<float>::Save, COMDAT 0x5f53fc), +0x10c mProjectileStart,
     // +0x118 mInitialContactLocation, +0x124 mLastMapPosition, +0x17c mAngularVelocity, +0x188 mOrientation, +0x1ac
     // mColor and +0x1c4 mPatrolGroup: the record EeUnitsComplexUnitFields's (units round 17)
@@ -524,7 +523,6 @@ public:
     // source location; switching every reader to the accessor changed no row)
     // New (R5b.4): an EEUnitStoreModel (GEPhysicalModel's layout; its location setters report to the unit store)
     EEUnitStoreModel mPhysicalModel;        // +0x130
-    std::vector<U2DPoint<long> > mBoundedPathTiles;  // +0x194 (filled from EEGetUnitTiles's vector 0x2373bd; assigned with operator= 0x1a4f4 at 0x419ccb)
     // +0x1b8..+0x20c and +0x25c, the pointer members (mOrbitals, mWheels, mLauncherClass, mActiveGroup,
     // mPreviousPart, mNextPart, mHomeBase, mContainer, mLastAttacker, mOwner, mHolder, mCommand, mActiveGoal,
     // mGoalState, mLastResource, mGatheredResource, mMine, mHerd, mTurretAngles, mBehavior, mBlockingUnit, mSound):

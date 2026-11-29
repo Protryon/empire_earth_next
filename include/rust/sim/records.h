@@ -2105,6 +2105,22 @@ struct EeUnitsProductionArray {
   size_t mCapacity;
 };
 
+/// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsLongArray {
+  long *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsTileArray {
+  EeUnitsTilePoint *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
 /// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
@@ -2298,6 +2314,12 @@ struct EeUnitsComplexUnitFields {
   EeUnitsComplexUnitArray mCargo;
   /// +0x048 the production queue
   EeUnitsProductionArray mBuildQueue;
+  /// +0x0b4
+  EeUnitsComplexUnitArray mHeldUnits;
+  /// +0x0cc the script's unit variables (3 when made)
+  EeUnitsLongArray mUnitVariables;
+  /// +0x194 the tiles the path is bounded to
+  EeUnitsTileArray mBoundedPathTiles;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++

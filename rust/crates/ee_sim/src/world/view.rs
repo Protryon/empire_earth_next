@@ -630,27 +630,15 @@ impl<'t> UnitView<'t> {
     }
     /// `mHeldUnits`' handles
     pub fn held_unit_handles(&self) -> Vec<u64> {
-        let (begin, end) = self.complex_vector(self.l().complex_held_units);
-        let w = std::mem::size_of::<usize>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { pointer(e, 0) as u64 }).collect()
+        self.complex_fields().mHeldUnits.as_slice().iter().map(|&h| h as u64).collect()
     }
     /// `mUnitVariables` (`long`s)
     pub fn unit_variables(&self) -> Vec<i64> {
-        let (begin, end) = self.complex_vector(self.l().complex_unit_variables);
-        let w = std::mem::size_of::<c_long>();
-        // SAFETY: the vector's elements
-        (begin..end).step_by(w).map(|e| unsafe { member::<c_long>(e, 0) as i64 }).collect()
+        self.complex_fields().mUnitVariables.as_slice().iter().map(|&v| v as i64).collect()
     }
     /// `mBoundedPathTiles` (`U2DPoint<long>`s: x, y)
     pub fn bounded_path_tiles(&self) -> Vec<(i64, i64)> {
-        let (begin, end) = self.complex_vector(self.l().complex_bounded_path_tiles);
-        let w = std::mem::size_of::<c_long>();
-        (begin..end)
-            .step_by(2 * w)
-            // SAFETY: the vector's elements, two longs each
-            .map(|e| unsafe { (member::<c_long>(e, 0) as i64, member::<c_long>(e, w as u64) as i64) })
-            .collect()
+        self.complex_fields().mBoundedPathTiles.as_slice().iter().map(|t| (t.mX as i64, t.mY as i64)).collect()
     }
     /// `mContacts.mCount` and the nodes' `mData` handles in list order
     pub fn contacts(&self) -> (u64, Vec<u64>) {

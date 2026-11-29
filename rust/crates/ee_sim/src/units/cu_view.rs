@@ -1067,7 +1067,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_CLEAR_HOLDER => tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, unit, 0),
             EE_UNITS_CU_HELD_CLEAR_HOLDER => {
-                let held = word(u.vector(l.complex_held_units).0, b as u64 * std::mem::size_of::<usize>() as u64);
+                let held = (*u.cx()).mHeldUnits.as_slice()[b as usize] as u64;
                 tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, held, 0)
             }
             EE_UNITS_CU_SET_OWNER => tiny(EE_UNITS_CU_T_DO_SET_OWNER, unit, a),
@@ -1128,17 +1128,45 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 i64::from(crate::units::uc_is::ee_units_uc_is((*u.uf()).mUnitClass as u64, EE_UNITS_UC_IS_AIR_BASE))
             }
             // the held units, the cargo and the contacts (a vector's elements, the contact list's nodes)
-            EE_UNITS_CU_HELD_COUNT => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                ((end - begin) / std::mem::size_of::<usize>() as u64) as i64
-            }
+            EE_UNITS_CU_HELD_COUNT => (*u.cx()).mHeldUnits.len() as i64,
             EE_UNITS_CU_HELD_FIND => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                let w = std::mem::size_of::<usize>() as u64;
-                (0..(end - begin) / w).find(|&i| word(begin, i * w) == a).map_or(-1, |i| i as i64)
+                (*u.cx()).mHeldUnits.as_slice().iter().position(|&h| h as u64 == a).map_or(-1, |i| i as i64)
+            }
+            // units round 18: the held units, unit variables and bounded path tiles are Rust-owned arrays
+            EE_UNITS_CU_S_HELD_PUSH => {
+                (*u.cx()).mHeldUnits.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_HELD_ERASE => {
+                (*u.cx()).mHeldUnits.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_HELD_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mHeldUnits.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_CU_HELD_CLEAR => {
+                (*u.cx()).mHeldUnits.clear();
+                0
+            }
+            EE_UNITS_CU_COPY_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.assign((*o.cx()).mUnitVariables.as_slice());
+                0
+            }
+            EE_UNITS_CU_RESET_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.clear();
+                0
+            }
+            EE_UNITS_CU_RESIZE_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.with(|v| v.resize(3, 0));
+                0
+            }
+            EE_UNITS_CU_RESET_BOUNDED_PATH_TILES => {
+                (*u.cx()).mBoundedPathTiles.clear();
+                0
             }
             EE_UNITS_CU_HELD_HOLDER_IS_THIS => {
-                let held = word(u.vector(l.complex_held_units).0, b as u64 * std::mem::size_of::<usize>() as u64);
+                let held = (*u.cx()).mHeldUnits.as_slice()[b as usize] as u64;
                 i64::from((*U(held, l).cx()).mHolder as u64 == unit)
             }
             EE_UNITS_CU_CARGO_SET_AT => {
@@ -2093,6 +2121,12 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
             goals::refresh_active_goal(unit);
             0
         }
+        // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
+        EE_UNITS_WP_CLEAR_BOUNDED => {
+            // SAFETY: the path bodies' live complex unit
+            unsafe { (*U(unit, layout()).cx()).mBoundedPathTiles.clear() };
+            0
+        }
         _ => return None,
     })
 }
@@ -2428,6 +2462,8 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
     /// the load's build queue entry's second (its scratch value)
     static LOAD_SECOND: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
+    /// the load's slot of the next held unit or unit variable (its scratch value)
+    static LOAD_SLOT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static REPAIR_CARGO: std::cell::RefCell<Vec<*mut crate::world::unit_fields::EeCxxComplexUnit>> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -2463,7 +2499,8 @@ pub(crate) unsafe fn dop_view(
     let l = layout();
     let u = U(unit, l);
     let o = U(a, l);
-    let held = |i: i64| at::<usize>(u.vector(l.complex_held_units).0, i as u64 * std::mem::size_of::<usize>() as u64);
+    // SAFETY: the host's contract: the live unit's held unit `i`
+    let held = |i: i64| unsafe { (*u.cx()).mHeldUnits.as_mut_slice().as_mut_ptr().add(i as usize) as *mut usize };
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
         Some(match op {
@@ -2575,9 +2612,21 @@ pub(crate) unsafe fn dop_view(
                 (*u.cx()).mHerd = a as usize as _;
                 0
             }
-            EE_UNITS_DOP_HELD_COUNT => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                ((end - begin) / std::mem::size_of::<usize>() as u64) as i64
+            EE_UNITS_DOP_HELD_COUNT => (*u.cx()).mHeldUnits.len() as i64,
+            EE_UNITS_DOP_HELD_ERASE => {
+                (*u.cx()).mHeldUnits.remove(b as usize);
+                0
+            }
+            EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR => {
+                (*u.cx()).mBoundedPathTiles.clear();
+                0
+            }
+            EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH => {
+                (*u.cx()).mBoundedPathTiles.push(crate::world::unit_fields::EeUnitsTilePoint {
+                    mX: b as c_long,
+                    mY: c as c_long,
+                });
+                0
             }
             EE_UNITS_DOP_SET_HELD => {
                 *held(b) = a as usize;
@@ -2842,6 +2891,16 @@ pub(crate) unsafe fn save_view(
                     mTechnology: io.i as c_long,
                     mFlag: LOAD_SECOND.get() as c_long,
                 })
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE => {
+                (*u.cx()).mHeldUnits.with(|v| v.resize(io.i as c_long as usize, std::ptr::null_mut()))
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_SLOT => LOAD_SLOT.set(io.i as usize),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_UNIT => {
+                (*u.cx()).mHeldUnits.as_mut_slice()[LOAD_SLOT.get()] = io.i as c_ulong as usize as _
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE => {
+                (*u.cx()).mUnitVariables.as_mut_slice()[LOAD_SLOT.get()] = io.i as c_long
             }
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => (*u.cx()).mCargo.clear(),
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH => {

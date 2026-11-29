@@ -118,11 +118,6 @@ pub struct EeWorldLayout {
     pub complex_holder: u64,
     pub complex_behavior: u64,
     pub complex_last_resource: u64,
-    /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-    /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-    pub complex_held_units: u64,
-    pub complex_unit_variables: u64,
-    pub complex_bounded_path_tiles: u64,
     /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
     pub complex_waypoints: u64,
     /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and

@@ -110,11 +110,6 @@ struct EeWorldLayout {
   uint64_t complex_holder;
   uint64_t complex_behavior;
   uint64_t complex_last_resource;
-  /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-  /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-  uint64_t complex_held_units;
-  uint64_t complex_unit_variables;
-  uint64_t complex_bounded_path_tiles;
   /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
   uint64_t complex_waypoints;
   /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and

@@ -292,6 +292,12 @@ pub struct EeUnitsComplexUnitFields {
     pub mCargo: EeUnitsComplexUnitArray,
     /// +0x048 the production queue
     pub mBuildQueue: EeUnitsProductionArray,
+    /// +0x0b4
+    pub mHeldUnits: EeUnitsComplexUnitArray,
+    /// +0x0cc the script's unit variables (3 when made)
+    pub mUnitVariables: EeUnitsLongArray,
+    /// +0x194 the tiles the path is bounded to
+    pub mBoundedPathTiles: EeUnitsTileArray,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -353,6 +359,26 @@ pub struct EeUnitsComplexUnitArray {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsProductionArray {
     pub mData: *mut EeUnitsProductionEntry,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsLongArray {
+    pub mData: *mut c_long,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsTileArray {
+    pub mData: *mut EeUnitsTilePoint,
     pub mCount: usize,
     pub mCapacity: usize,
 }

@@ -25,9 +25,6 @@ struct Fake {
     previous_part: usize,
     next_part: usize,
     ptrs: [usize; 10],
-    held: [usize; 3],
-    vars: [usize; 3],
-    tiles: [usize; 3],
     contacts_head: usize,
     contacts_count: c_ulong,
     collision: [c_long; 2],
@@ -93,9 +90,6 @@ fn layout() -> EeWorldLayout {
         complex_holder: p + 7 * w,
         complex_behavior: p + 8 * w,
         complex_last_resource: p + 9 * w,
-        complex_held_units: offset_of!(Fake, held) as u64,
-        complex_unit_variables: offset_of!(Fake, vars) as u64,
-        complex_bounded_path_tiles: offset_of!(Fake, tiles) as u64,
         complex_contacts_head: offset_of!(Fake, contacts_head) as u64,
         complex_contacts_count: offset_of!(Fake, contacts_count) as u64,
         contact_node_data: offset_of!(Node, data) as u64,
@@ -223,7 +217,8 @@ fn sections_write_with_the_original_overloads() {
     let a = fake(21, 2);
     let b = fake(22, 2);
     let held = Box::new([addr(&*a), addr(&*b)]);
-    u.held = [addr(&held[0]), addr(&held[0]) + 2 * std::mem::size_of::<usize>(), 0];
+    u.complex.mHeldUnits =
+        crate::world::unit_fields::EeUnitsComplexUnitArray { mData: addr(&held[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let queue: Box<[c_long; 4]> = Box::new([7, 1, 8, 0]);
     u.complex.mBuildQueue = crate::world::unit_fields::EeUnitsProductionArray {
         mData: addr(&queue[0]) as *mut _,
@@ -264,7 +259,8 @@ fn a_failed_write_stops_the_loop() {
     let _l = with_test_layout(layout());
     let mut u = fake(5, 2);
     let vars: Box<[c_long; 3]> = Box::new([1, 2, 3]);
-    u.vars = [addr(&vars[0]), addr(&vars[0]) + 3 * std::mem::size_of::<c_long>(), 0];
+    u.complex.mUnitVariables =
+        crate::world::unit_fields::EeUnitsLongArray { mData: addr(&vars[0]) as *mut _, mCount: 3, mCapacity: 0 };
     let mut f = Fail(Vec::new());
     let r = ViewSaveHost { inner: &mut f, unit: addr(&*u) as u64 }.op(
         EE_UNITS_UNIT_SAVE_SECTION,

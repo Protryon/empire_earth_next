@@ -105,17 +105,25 @@ macro_rules! raw_array {
 
 raw_array!(EeUnitsComplexUnitArray, *mut EeCxxComplexUnit);
 raw_array!(EeUnitsProductionArray, EeUnitsProductionEntry);
+raw_array!(EeUnitsLongArray, std::os::raw::c_long);
+raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
 
 /// The constructor's: every array zeroed.
 pub fn init(f: &mut EeUnitsComplexUnitFields) {
     f.mCargo.init();
     f.mBuildQueue.init();
+    f.mHeldUnits.init();
+    f.mUnitVariables.init();
+    f.mBoundedPathTiles.init();
 }
 
 /// The destructor's: every array freed.
 pub fn free(f: &mut EeUnitsComplexUnitFields) {
     f.mCargo.free();
     f.mBuildQueue.free();
+    f.mHeldUnits.free();
+    f.mUnitVariables.free();
+    f.mBoundedPathTiles.free();
 }
 
 /// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.
