@@ -147,12 +147,74 @@ impl EeWonScrollText {
                 }
                 _ => {}
             }
+            if let Some(r) = self.game_op(op, a, b, [x, y, w, h]) {
+                return r;
+            }
         }
         match self.host {
             // SAFETY: the host is the C++ component's (or a test's), called with the component it was given for
             Some(f) => unsafe { f(self.comp, op, a, b, x, y, w, h) },
             None => 0,
         }
+    }
+
+    /// The game's answers (R6 WON lobby/net round 44): the component's members and calls and the paint's Graphics
+    /// calls, as the C++ host made them (`a` the game Graphics, `b` a line's GUIString).
+    fn game_op(&self, op: Op, a: isize, b: isize, r: [i32; 4]) -> Option<isize> {
+        use crate::widgets::gcall;
+        use ee_won_gui::compobj::EeWonCompCall as K;
+        use ee_won_gui::gfxobj::EeWonGfxCall as G;
+        /// `StandardColor_3DHilight`, `StandardColor_3DShadow`
+        const HILIGHT: i32 = 2;
+        const SHADOW: i32 = 3;
+        let c = self.comp as isize;
+        let [x, y, w, h] = r;
+        Some(match op {
+            Op::Width => ee_won_gui::compmem::width(c) as isize,
+            Op::Height => ee_won_gui::compmem::height(c) as isize,
+            Op::Invalidate => {
+                crate::widgets::kcall(c, K::Invalidate, 0, 0);
+                0
+            }
+            Op::RequestTimer => {
+                let comp = ee_won_gui::compobj::Comp::new(ee_won_gui::compobj::host());
+                comp.call(c, K::RequestTimer, (x != 0) as isize, 0, 0);
+                0
+            }
+            Op::BasePaint => {
+                // SAFETY: the live component; `a` its paint's Graphics
+                unsafe { ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0) };
+                0
+            }
+            Op::SetColor => {
+                gcall(a, G::SetColor, x, 0, 0, 0, 0);
+                0
+            }
+            Op::SysHilight => {
+                gcall(a, G::SetSysColor, HILIGHT, 0, 0, 0, 0);
+                0
+            }
+            Op::SysShadow => {
+                gcall(a, G::SetSysColor, SHADOW, 0, 0, 0, 0);
+                0
+            }
+            Op::FillRect => {
+                gcall(a, G::FillRect, x, y, w, h, 0);
+                0
+            }
+            Op::DrawRect => {
+                gcall(a, G::DrawRect, x, y, w, h, 0);
+                0
+            }
+            Op::DrawString => {
+                let n = crate::lobbytext::len(crate::lobbytext::of(b)) as i32;
+                gcall(a, G::DrawString, x, y, n, 0, b);
+                0
+            }
+            // SAFETY: the game's Graphics (its record first)
+            Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
+            _ => return None,
+        })
     }
 
     fn me(&self, op: Op) -> i32 {

@@ -88,14 +88,29 @@ fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
 
 /// Component's former virtual `k` on `c` (R6 WON GUI round 45: the C++ inline `KCall` into `ee_won_comp_call`,
 /// which runs the object's layers).
-fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
+pub(crate) fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
+    kcall3(c, k, x, y, 0)
+}
+fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
     // SAFETY: the caller holds the live component; the game's component host answers its calls out
-    unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, 0) }
+    unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, z) }
+}
+
+/// Where a C++ `Image` keeps its Rust image (`mRust`, after RefCount's 16 bytes; LobbyNetCtrlHost.cpp asserts it).
+const IMAGE_RUST_AT: usize = 16;
+
+/// `((Image*)image)->Get(f)` (its Rust image's value).
+fn image_get(image: isize, f: ee_won_gui::imgobj::EeWonImageField) -> isize {
+    // SAFETY: a live C++ Image (the op's); its Rust image at IMAGE_RUST_AT
+    unsafe {
+        let o = *((image as usize + IMAGE_RUST_AT) as *const *const ee_won_gui::imgobj::EeWonImage);
+        ee_won_gui::imgobj::ee_won_image_get(o, f)
+    }
 }
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
 #[allow(clippy::too_many_arguments)]
-fn gcall(g: isize, call: ee_won_gui::gfxobj::EeWonGfxCall, a: i32, b: i32, c: i32, d: i32, p: isize) -> isize {
+pub(crate) fn gcall(g: isize, call: ee_won_gui::gfxobj::EeWonGfxCall, a: i32, b: i32, c: i32, d: i32, p: isize) -> isize {
     // SAFETY: a live game Graphics; `p` the call's object (an image) or NULL
     (unsafe {
         ee_won_gui::gfxrun::ee_won_graphics_call(
@@ -293,6 +308,15 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
             };
             Some(0)
         }
+        // `aComp->GetFontMod((Font*)b, (int)c, 0)`
+        COp::FontMod => Some(kcall3(a, K::FontMod, b, c as i32 as isize, 0)),
+        // `dynamic_cast<Button*>(aComp)`, `dynamic_cast<ComboBox*>(aComp) != NULL`: the widget's Rust object
+        COp::ButtonOf => Some(if button(a).is_some() { a } else { 0 }),
+        COp::IsButton => Some(button(a).is_some() as isize),
+        COp::IsCombo => Some(combo(a).is_some() as isize),
+        // `((Image*)a)->GetWidth()`, `GetHeight()` (unsigned short)
+        COp::ImageWidth => Some(image_get(a, ee_won_gui::imgobj::EeWonImageField::Width) as u16 as isize),
+        COp::ImageHeight => Some(image_get(a, ee_won_gui::imgobj::EeWonImageField::Height) as u16 as isize),
         // the component members and Component's non-virtual calls
         COp::SetControlId => {
             m::set_control_id(a, b as i32);

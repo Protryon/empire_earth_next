@@ -134,6 +134,7 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&
               offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
 #pragma clang diagnostic pop
@@ -374,7 +375,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BroadcastWhisper:
         LobbyBroadcastEvent(SetChatInputEvent(2, aClient->GetName(), (int)b, false), true);
         return 0;
-    case Op::ButtonOf: return (intptr_t)dynamic_cast<Button*>(aComp);
     case Op::ComboShowTabSelect: aCombo->SetTextAndSel(LobbyGetTabSelect(), false); return 0;
     case Op::SaveTabSelect: LobbySetTabSelect(aCombo->mEdit->GetText()); return 0;
     case Op::SaveLanName: LobbySetLanName(aCombo->mEdit->GetText()); return 0;
@@ -393,8 +393,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::LabelSetPublicAddress: aLabel->SetText(LobbyGetPublicAddress().GetHostString(true), true); return 0;
     // EELobbyGameOptionsCtrl
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
-    case Op::IsButton: return dynamic_cast<Button*>(aComp) != NULL ? 1 : 0;
-    case Op::IsCombo: return dynamic_cast<ComboBox*>(aComp) != NULL ? 1 : 0;
     case Op::FillMapTypes: EELobbyFillMapTypeCombo(aCombo); return 0;
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
     case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
@@ -415,12 +413,9 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ItemFont: return (intptr_t)aText->mFont.get();
     case Op::ItemTextWidth: return reinterpret_cast<Font*>(b)->GetStringWidth(aText->mText, 0, aText->mText.length());
     case Op::ItemTextDraw: reinterpret_cast<Graphics*>(b)->DrawString(aText->mText, Lo(c), Hi(c)); return 0;
-    case Op::ImageWidth: return reinterpret_cast<Image*>(a)->GetWidth();
-    case Op::ImageHeight: return reinterpret_cast<Image*>(a)->GetHeight();
     case Op::ResImage: return (intptr_t)ResImage(a);
     case Op::DefaultFont: return (intptr_t)aComp->GetDefaultFont();
     case Op::DefaultFontMod: return (intptr_t)aComp->GetDefaultFontMod((int)b, (int)c);
-    case Op::FontMod: return (intptr_t)aComp->GetFontMod(reinterpret_cast<Font*>(b), (int)c, 0);
     case Op::ListFont: return (intptr_t)aList->mFont.get();
     case Op::FontHeight: return reinterpret_cast<Font*>(a)->GetHeight();
     case Op::ResImageHeight: return gLobbyResources[a].mImage->GetHeight();
@@ -814,21 +809,9 @@ static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a,
     ScrollingTextComponent* aComp = static_cast<ScrollingTextComponent*>(inComp);
     Graphics& g = *reinterpret_cast<Graphics*>(a);
     switch (inOp) {
-    case Op::Width: return aComp->Width();
-    case Op::Height: return aComp->Height();
-    case Op::Invalidate: aComp->Invalidate(); return 0;
-    case Op::RequestTimer: aComp->RequestTimer(x != 0); return 0;
-    case Op::BasePaint: aComp->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); return 0;
     case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
-    case Op::SetColor: g.SetColor((DWORD)(uint32_t)x); return 0;
-    case Op::SysHilight: g.SetSysColor(StandardColor_3DHilight); return 0;
-    case Op::SysShadow: g.SetSysColor(StandardColor_3DShadow); return 0;
-    case Op::FillRect: g.FillRect(x, y, w, h); return 0;
-    case Op::DrawRect: g.DrawRect(x, y, w, h); return 0;
     case Op::FontHeight: return g.GetFont()->GetHeight();
-    case Op::Color: return (intptr_t)g.mG.st.color;
     case Op::StringWidth: return g.GetFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(b));
-    case Op::DrawString: g.DrawString(*reinterpret_cast<const GUIString*>(b), x, y); return 0;
     }
     return 0;
 }
