@@ -109,10 +109,9 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
 {
     WindowManager* t = (WindowManager*)inWm;
     switch (op) {
-    case Op::WmTick: return (intptr_t)(uint32_t)WONTickCount();
-    // (a component's calls, its two virtuals among them, are wmobj.rs game_comp's: R6 WON GUI rounds 37, 40)
-    case Op::WmScreenRect: t->GetScreenRect(*(WONRectangle*)a); return 0;
-    case Op::WmInputRec: return (intptr_t)&((WindowEventBase*)a)->mRec;
+    // (a component's calls, its two virtuals among them, are wmobj.rs game_comp's: R6 WON GUI rounds 37, 40; the
+    // clock, the screen, the input record, the signal, the new window's settings and the resolution gamewin.rs
+    // wm_game_op's, round 48)
     case Op::WmDecodeKeep: sHostImage = t->mImageDecoder.Decode((DisplayContext*)a, std::string((const char*)b, (size_t)c).c_str()); return 0;
     case Op::WmHostImage: return (intptr_t)sHostImage.get();
     case Op::WmHostImageClear: sHostImage = SmartPtr<NativeImage>(); return 0;
@@ -125,45 +124,19 @@ extern "C" intptr_t ee_won_guicpp_wm_call(void* inWm, EeWonGuiOp op, intptr_t a,
     // (an event's type, window and input record and an input event's delivery are guisplit.rs's over its record,
     // the window's calls gamewin.rs's: R6 WON GUI round 38)
     case Op::WmEvent: if ((EeWonWmEvent)a == EeWonWmEvent::Deliver) ((WindowEventBase*)b)->Deliver(); return 0;
-    case Op::WmSignal: t->Signal(); return 0;
     // the statements of the new popup window, the default window font, the resolution and the size events
     // (guisplit.rs composes them: R6 WON round 33)
     case Op::WmNativeWindowNew: return (intptr_t)CreateNativeWindow();
-    case Op::WinSetOneComponent: ((Window*)a)->SetOneComponentWindow(true); return 0;
-    case Op::WinSetStyle: ((Window*)a)->SetStyle((int)b); return 0;
-    case Op::WinSetParent: ((Window*)a)->SetParent((Window*)b); return 0;
-    case Op::WinCreate: ((Window*)a)->Create(*(const WONRectangle*)b); return 0;
     case Op::WmFontKeep: sHostFont = t->GetDefaultWindow()->GetFont(FontDescriptor("Tahoma", 0, 8)); return 0;
     case Op::WmHostFont: return (intptr_t)sHostFont.get();
     case Op::WmHostFontClear: sHostFont = SmartPtr<Font>(); return 0;
-    case Op::WmScreenResGet: t->GetScreenResolutionHook(*(int*)a, *(int*)b); return 0;
-    case Op::WmScreenResSet: return t->SetScreenResolutionHook((int)a, (int)b) ? 1 : 0;
     default: return 0;
     }
 }
 
-// R6 WON GUI round 35: the platform manager (the port's PlatWindowManager.cpp, folded into WindowManager)
-namespace WONAPI {
+// R6 WON GUI round 35: the platform manager (the port's PlatWindowManager.cpp, folded into WindowManager; its calls
+// on the windows and the platform are gamewin.rs plat_wm_op's since round 48)
 static_assert(sizeof(PlatInputEvent) == sizeof(EeWonPlatEvent), "platwm.rs reads PlatInputEvent as EeWonPlatEvent");
-
-
-// The Rust manager's calls on the windows and the platform (EeWonPlatWmOp), each the original's statement
-static intptr_t PlatWmHost(void* inMe, EeWonPlatWmOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    WindowManager* me = (WindowManager*)inMe;
-    Window* w = (Window*)a;
-    typedef EeWonPlatWmOp Op;
-    switch (inOp) {
-    case Op::IsUiThread: return PlatCurrentThreadId() == WindowManager::GetThreadId();
-    case Op::ClosePopup: w->ClosePopup(NULL); return 0;
-    case Op::Modifiers: return (intptr_t)PlatModifiers();
-    case Op::ClientSize: PlatWindowGetClientSize((PlatWindow*)a, (int32_t*)b, (int32_t*)b + 1); return 0;
-    case Op::Minimize: PlatWindowMinimize((PlatWindow*)a); return 0;
-    case Op::Wake: PlatWindowWake(); return 0;
-    default: return 0;
-    }
-}
-}
 
 // the platform's cursor calls (cursorobj.rs's platform cursors)
 static const EeWonPlatCursorFns kCursorFns = {(void (*)(uint32_t))PlatCursorSetSystem, PlatCursorCreate, PlatCursorSet,
@@ -180,7 +153,7 @@ WindowManager::WindowManager() {
     this->mColorScheme=new ColorScheme;
     ee_won_wm_standard_colors((uint32_t*)this->mColorScheme->mColors); // InitColorScheme (0x32c230): wmobj.rs's table
     // the platform manager and the standard cursors: the WON hand from its bits, the others the system's
-    this->mRust = ee_won_plat_wm_new(this, PlatWmHost);
+    this->mRust = ee_won_plat_wm_new(this, NULL);
     ee_won_wm_bind(this, this->mWmObj.p, this->mRust, WONImageHost); // the windows' Rust parts call it directly (gamewin.rs)
     this->mEventForward = NULL;
     ee_won_cursor_install_standard(WONCursorHost, &kCursorFns);
@@ -318,11 +291,8 @@ extern "C" intptr_t ee_won_guicpp_win_call(void* inWin, EeWonGuiOp op, intptr_t 
 {
     Window* t = (Window*)inWin;
     switch (op) {
-    case Op::WinTick: return (intptr_t)(uint32_t)WONTickCount();
-    // (the offscreen image is gamewin.rs's: R6 WON GUI round 40)
-    case Op::WinAllowClose: return 1; // (no window ever had an allow-close function)
-    case Op::WinStdArrow: return (intptr_t)Cursor::GetStandardCursor(StandardCursor_Arrow);
-    case Op::WinCursorNative: return (intptr_t)((Cursor*)a)->GetNative();
+    // (the offscreen image is gamewin.rs's: R6 WON GUI round 40; the clock, the close test and the cursors
+    // gamewin.rs win_op's, round 48)
     case Op::WinPlatformFont: sWinHostFont = t->PlatformGetFont(*(const FontDescriptor*)a); return 0;
     case Op::WinHostFont: return (intptr_t)sWinHostFont.get();
     case Op::WinHostFontClear: sWinHostFont = SmartPtr<Font>(); return 0;
@@ -338,12 +308,9 @@ static intptr_t PlatWinHost(void* inMe, EeWonPlatWinOp inOp, intptr_t a, intptr_
     Window* me = (Window*)inMe;
     typedef EeWonPlatWinOp Op;
     switch (inOp) {
-    case Op::WindowCreate: ee_won_win_create(me->mWinObj.p, (int)c, (int)d); return 0; // the default icon, the parent, the root's size, the manager
     case Op::NewContext: me->mDisplayContext = new DisplayContext(NULL); return 0;
-    // (the offscreen image and its paints are gamewin.rs's: R6 WON GUI round 40)
-    case Op::ApplyCursor: ee_won_cursor_apply(a != 0 ? ((Cursor*)a)->mRust : NULL, (void (*)(int32_t))PlatCursorShow); return 0;
-    case Op::CursorShow: PlatCursorShow((int)a); return 0;
-    case Op::PlatMinimize: PlatWindowMinimize((PlatWindow*)a); return 0;
+    // (the offscreen image and its paints are gamewin.rs's: R6 WON GUI round 40; the creation, the cursor and
+    // minimize gamewin.rs plat_win_op's, round 48)
     default: return 0;
     }
 }

@@ -95,12 +95,20 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
 }
 
 /// cbindgen:ignore
-mod plat {
+pub(crate) mod plat {
     use std::ffi::{c_char, c_void};
     extern "C" {
         pub fn PlatClipboardGetText() -> *mut c_char;
         pub fn PlatClipboardSetText(text: *const c_char) -> i32;
         pub fn free(p: *mut c_void);
+        // the platform window's and the input's (PlatWindow.h, PlatKeys.h, PlatThread.h; WindowManager.cpp's hosts
+        // until R6 WON GUI round 48)
+        pub fn PlatModifiers() -> u32;
+        pub fn PlatWindowGetClientSize(window: *mut c_void, width: *mut i32, height: *mut i32);
+        pub fn PlatWindowMinimize(window: *mut c_void);
+        pub fn PlatWindowWake();
+        pub fn PlatCursorShow(show: i32);
+        pub fn PlatCurrentThreadId() -> u32;
     }
 }
 

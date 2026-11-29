@@ -229,12 +229,54 @@ pub(crate) fn wm_ref_op(manager: isize, op: Op, a: isize, b: isize, c: isize) ->
         Op::WmRef => rf(b, c != 0),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Hold as isize => rf(b, true),
         Op::WmEvent if a == crate::wmobj::EeWonWmEvent::Release as isize => rf(b, false),
+        _ if crate::compobj::is_real_game() => wm_game_op(op, a, b),
         _ => None,
     }
 }
 
+/// The game manager's one-statement cases (WindowManager.cpp's host until R6 WON GUI round 48): the clock, the
+/// platform manager's and the windows' calls.
+fn wm_game_op(op: Op, a: isize, b: isize) -> Option<isize> {
+    use crate::platwm::{ee_won_plat_wm, EeWonPlatWmCall as PM};
+    let plat = || manager().map(|m| m.1).filter(|p| !p.is_null());
+    // SAFETY: the game's live window `a` (the ops' contract): its Rust window
+    let win = |c: C, x: isize, y: isize| Some(unsafe { crate::winobj::ee_won_win_call(parts(a)?.win, c, x, y) });
+    let z = |_: isize| 0;
+    Some(match op {
+        // `WONTickCount()`
+        Op::WmTick => ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize,
+        // `&((WindowEventBase*)a)->mRec`
+        Op::WmInputRec => a + crate::wmobj::EE_WON_WM_EVENT_REC_AT as isize,
+        // SAFETY: the manager's live platform manager; `a` four ints
+        Op::WmScreenRect => {
+            unsafe { crate::platloop::ee_won_plat_wm_screen_rect(plat()?, a as *mut i32) };
+            0
+        }
+        // SAFETY: as above
+        Op::WmSignal => z(unsafe { ee_won_plat_wm(plat()?, PM::Signal, 0, 0) }),
+        // SAFETY: as above; `a`, `b` ints
+        Op::WmScreenResGet => {
+            unsafe { crate::platloop::ee_won_plat_wm_surface_size(plat()?, a as *mut i32, b as *mut i32) };
+            0
+        }
+        // (the display mode is the game's)
+        Op::WmScreenResSet => 1,
+        Op::WinSetOneComponent => z(win(C::SetField, F::OneComponent as isize, 1)?),
+        Op::WinSetStyle => z(win(C::SetField, F::Style as isize, b)?),
+        Op::WinSetParent => z(win(C::SetParent, b, 0)?),
+        Op::WinCreate => {
+            let p = parts(a)?.plat;
+            // SAFETY: the window's live platform window; `b` its rectangle
+            z(if p.is_null() { 0 } else { unsafe { ee_won_plat_win(p, P::Create, b, 0, 0, 0) } })
+        }
+        _ => return None,
+    })
+}
+
 // the game's window manager (the default one): its C++ object, its Rust manager and its platform manager
 static MANAGER: Mutex<[isize; 3]> = Mutex::new([0; 3]);
+// the game manager's GUI thread
+static UI_THREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 // the game's image host (WONImageHost), which makes the windows' offscreen images
 static IMAGE_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -252,6 +294,11 @@ pub unsafe extern "C" fn ee_won_wm_bind(
 ) {
     if let Ok(mut m) = MANAGER.lock() {
         *m = [manager as isize, wm as isize, plat as isize];
+    }
+    if !plat.is_null() {
+        // the manager's thread (its constructor's: `WindowManager::mThreadId`)
+        // SAFETY: no arguments
+        UI_THREAD.store(unsafe { crate::gamehost::plat::PlatCurrentThreadId() }, std::sync::atomic::Ordering::Relaxed);
     }
     IMAGE_HOST.store(images as usize, std::sync::atomic::Ordering::Release);
 }
@@ -342,6 +389,18 @@ pub(crate) fn win_op(window: isize, op: Op, a: isize, b: isize, c: isize, d: isi
             parts(window)?;
             return queue_input(window, C::HandleInputEvent, input(WINDOW_CLOSE, 0, 0, 0, 0, 0, 0, 0));
         }
+        // WindowManager.cpp's window host until R6 WON GUI round 48: `WONTickCount()`, no allow-close function, the
+        // standard arrow, a cursor's platform cursor
+        Op::WinTick => return parts(window).map(|_| ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
+        Op::WinAllowClose => return parts(window).map(|_| 1),
+        Op::WinStdArrow => return parts(window).map(|_| crate::cursorobj::ee_won_cursor_standard(0)),
+        Op::WinCursorNative => {
+            parts(window)?;
+            // SAFETY: `a` a live game cursor (the op's contract): its Rust cursor
+            let rust = unsafe { *((a as usize + crate::cursorobj::EE_WON_CURSOR_RUST_AT) as *const *const _) };
+            // SAFETY: as above
+            return Some(unsafe { crate::cursorobj::ee_won_cursor_native(rust, a) });
+        }
         _ => {}
     }
     if !matches!(op, Op::WinPlat | Op::WinSetPosSize | Op::WinGetRect | Op::WinIsVisible | Op::WinCanClose) {
@@ -374,10 +433,39 @@ pub(crate) fn win_op(window: isize, op: Op, a: isize, b: isize, c: isize, d: isi
 pub(crate) fn plat_win_op(window: isize, op: EeWonPlatWinOp, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
     use EeWonPlatWinOp as O;
-    if parts(window).is_some() {
+    if let Some(me) = parts(window) {
         // the window's manager (the default one, while its platform part lives: GetPlatManager)
         let plat_wm = manager().map_or(std::ptr::null(), |m| m.1);
+        use crate::gamehost::plat;
         match op {
+            // WindowManager.cpp's PlatWinHost until R6 WON GUI round 48: the Rust window's creation (the root's
+            // size `c`, `d`), a cursor's application, the platform's cursor and minimize
+            // SAFETY: the window's live Rust window
+            O::WindowCreate => {
+                unsafe { crate::winobj::ee_won_win_create(me.win, c as i32, d as i32) };
+                return Some(0);
+            }
+            O::ApplyCursor => {
+                let rust = if a == 0 {
+                    std::ptr::null()
+                } else {
+                    // SAFETY: `a` a live game cursor: its Rust cursor
+                    unsafe { *((a as usize + crate::cursorobj::EE_WON_CURSOR_RUST_AT) as *const *const _) }
+                };
+                // SAFETY: the cursor's live Rust cursor or NULL
+                unsafe { crate::cursorobj::ee_won_cursor_apply(rust, plat::PlatCursorShow) };
+                return Some(0);
+            }
+            // SAFETY: an int
+            O::CursorShow => {
+                unsafe { plat::PlatCursorShow(a as i32) };
+                return Some(0);
+            }
+            // SAFETY: `a` the live platform window
+            O::PlatMinimize => {
+                unsafe { plat::PlatWindowMinimize(a as *mut c_void) };
+                return Some(0);
+            }
             O::HasWm => return Some(isize::from(!plat_wm.is_null())),
             // SAFETY: the manager's live platform manager; `a` the mouse's two ints (the op's contract)
             O::Mouse => {
@@ -515,9 +603,35 @@ pub(crate) fn wm_win_op(call: EeWonWmWin, window: isize, c: isize, d: isize) -> 
 
 /// The platform manager's op on the window `window` (platwm.rs's calls out) when the game binds it.
 pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    use crate::gamehost::plat;
     use EeWonPlatWmOp as O;
     match op {
         O::NotModal => return parts(window).and_then(|_| wm(EeWonWmCall::NotModalWindow, window, 0)),
+        // WindowManager.cpp's PlatWmHost until R6 WON GUI round 48 (the manager's thread, `w->ClosePopup(NULL)`, the
+        // platform's calls)
+        O::IsUiThread if manager().is_some() => {
+            // SAFETY: no arguments
+            let me = unsafe { plat::PlatCurrentThreadId() };
+            return Some(isize::from(me == UI_THREAD.load(std::sync::atomic::Ordering::Relaxed)));
+        }
+        O::ClosePopup => return parts(window).and_then(|_| wm(EeWonWmCall::EndPopup, 0, 0)).map(z),
+        // SAFETY: no arguments
+        O::Modifiers if manager().is_some() => return Some(unsafe { plat::PlatModifiers() } as isize),
+        // SAFETY: `window` the live platform window, `b` two ints (the op's contract)
+        O::ClientSize if manager().is_some() => {
+            unsafe { plat::PlatWindowGetClientSize(window as *mut c_void, b as *mut i32, (b as *mut i32).add(1)) };
+            return Some(0);
+        }
+        // SAFETY: as above
+        O::Minimize if manager().is_some() => {
+            unsafe { plat::PlatWindowMinimize(window as *mut c_void) };
+            return Some(0);
+        }
+        // SAFETY: no arguments
+        O::Wake if manager().is_some() => {
+            unsafe { plat::PlatWindowWake() };
+            return Some(0);
+        }
         O::Hold => return rf(window, true),
         O::Release => return rf(window, false),
         // the input and key events (R6 WON GUI round 40: Rust's)
