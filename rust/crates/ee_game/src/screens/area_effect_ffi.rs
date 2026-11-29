@@ -78,14 +78,25 @@ pub unsafe extern "C" fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: 
         crate::screens::civ_direct::aes_unit_id(f.mUnit as usize) as c_ulong
     };
     for line in [
-        format!("OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}
-", f.mLocation.x as f64),
-        format!("OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}
-", f.mLocation.y as f64),
-        format!("OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{owner:08x}
-"),
-        format!("OUT OF SYNCH DUMP:  Area Effect Player Number {}
-", f.mPlayer),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}
+",
+            f.mLocation.x as f64
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}
+",
+            f.mLocation.y as f64
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{owner:08x}
+"
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Player Number {}
+",
+            f.mPlayer
+        ),
     ] {
         let text = std::ffi::CString::new(line).unwrap_or_default();
         // SAFETY: the caller's open C stream and a NUL-terminated line

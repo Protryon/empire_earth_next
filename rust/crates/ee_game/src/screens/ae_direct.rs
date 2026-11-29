@@ -185,7 +185,8 @@ pub(crate) fn ael_list_free(l: usize) {
 fn unit_lists<'a>(unit: usize) -> &'a mut ee_sim::world::unit_fields::EeUnitsComplexUnitFields {
     // SAFETY: a live EEComplexUnit (its complex record, at its head's offset)
     unsafe {
-        &mut *((unit + ee_sim::world::heads::COMPLEX_UNIT_FIELDS) as *mut ee_sim::world::unit_fields::EeUnitsComplexUnitFields)
+        &mut *((unit + ee_sim::world::heads::COMPLEX_UNIT_FIELDS)
+            as *mut ee_sim::world::unit_fields::EeUnitsComplexUnitFields)
     }
 }
 
@@ -332,7 +333,14 @@ pub(crate) fn aeh_minimap_hide(t: usize) {
     let (x, y) = with_unit(t, (0, 0), |u| u.tile_xy());
     // SAFETY: the global's value (the minimap the game made)
     let mm = unsafe { crate::gamecpp::globals::gMiniMap };
-    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(mm, t as *mut c_void, -10000, -10000, x as c_long, y as c_long);
+    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(
+        mm,
+        t as *mut c_void,
+        -10000,
+        -10000,
+        x as c_long,
+        y as c_long,
+    );
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
@@ -406,13 +414,17 @@ pub(crate) fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: 
 pub(crate) fn aem_apply_area_effects(unit: usize) {
     use ee_sim::units::cu_world::EE_UNITS_CU_DO_APPLY_AREA_EFFECTS;
     // SAFETY: a live complex unit, on the simulation thread
-    unsafe { ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_APPLY_AREA_EFFECTS, unit as *mut c_void, 0, 0, 0) };
+    unsafe {
+        ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_APPLY_AREA_EFFECTS, unit as *mut c_void, 0, 0, 0)
+    };
 }
 
 pub(crate) fn aem_remove_affecting(unit: usize) {
     use ee_sim::units::cu_world::EE_UNITS_CU_DO_REMOVE_AFFECTING;
     // SAFETY: as above
-    unsafe { ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_AFFECTING, unit as *mut c_void, 0, 0, 0) };
+    unsafe {
+        ee_sim::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_REMOVE_AFFECTING, unit as *mut c_void, 0, 0, 0)
+    };
 }
 
 /// `unit->UpdateAreaEffects((unsigned long)elapsed)`: its own effects moved to its 2D location and recounted.
@@ -544,7 +556,7 @@ pub(crate) fn aeh_count_in_rect(effect: usize) -> i32 {
     let [l, t, r, b] = rect.map(i64::from);
     let n = ee_sim::units::uu_ffi::collect_units(
         (rect[0], rect[1], rect[2], rect[3]),
-        |u| morale_building(u, player, |x, y, size| l <= x + size - 1 && r >= x && t <= y + size - 1 && b >= y),
+        |u| morale_building(u, player, |x, y, size| l < x + size && r >= x && t < y + size && b >= y),
         &mut units,
     );
     scratch(|s| s.aeh_units = units);

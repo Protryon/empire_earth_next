@@ -194,6 +194,7 @@ fn h(op: O, p: P, a: &[i64]) -> i64 {
 }
 
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
+#[cfg(not(test))]
 pub(crate) fn media_count() -> u64 {
     h(O::MediaTableLen, 0, &[]) as u64
 }
