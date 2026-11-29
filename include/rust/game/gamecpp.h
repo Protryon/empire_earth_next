@@ -1405,6 +1405,7 @@ enum class EeGameCpp : uint32_t {
   PfWriteBool,
   PfWriteChars,
   PvAfterLoad,
+  PvAfterLoadLast,
   PsPersistentTag,
   PsPersistentDelete,
   PsNewChecksumChunk,

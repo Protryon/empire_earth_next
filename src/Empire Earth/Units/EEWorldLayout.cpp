@@ -20,6 +20,14 @@
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
+#include "ee/EEAIContinent.h"
+#include "ee/EEAIPathArea.h"
+#include "ee/EEAIForest.h"
+#include "ee/EEAIHill.h"
+#include "ee/EEAIChokePoint.h"
+#include "ee/EEAIRectangleArea.h"
+#include "ee/EEAIPathSector.h"
+#include "ee/EEAIPathSubSector.h"
 #include "ee/EEHerd.h"
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
@@ -123,6 +131,22 @@ void EEWorldLayoutRegister()
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");
+    // the continent manager's classes, views of the Rust objects (ee_sim::astar objects.rs): their sizes and records
+    // (player/tech round 8; was EEAIContinentSave.cpp's check at the manager's construction)
+    const EEAIArea* theArea = reinterpret_cast<const EEAIArea*>(static_cast<uintptr_t>(0x10000));
+#define EE_AI_OBJECT(Class) EeRecordBase{#Class, "(size)", sizeof(Class)},         EeRecordBase{#Class, "(record)", reinterpret_cast<uintptr_t>(reinterpret_cast<Class*>(static_cast<uintptr_t>(0x10000))->Record()) - 0x10000}
+    const EeRecordBase theAIObjects[] = {
+        EeRecordBase{"EEAIArea", "(size)", sizeof(EEAIArea)},
+        EeRecordBase{"EEAIArea", "(record)", reinterpret_cast<uintptr_t>(const_cast<EEAIArea*>(theArea)->AreaRecord()) - 0x10000},
+        EeRecordBase{"EEAIArea", "(tiles)", reinterpret_cast<uintptr_t>(theArea->GetTileSet().GetHandleSlot()) - 0x10000},
+        EeRecordBase{"EEAIContinent", "(area)", EERecordBaseOffset<EEAIContinent, EEAIArea>()},
+        EE_AI_OBJECT(EEAIContinent), EE_AI_OBJECT(EEAIPathArea), EE_AI_OBJECT(EEAIForest), EE_AI_OBJECT(EEAIHill),
+        EE_AI_OBJECT(EEAIChokePoint), EE_AI_OBJECT(EEAIRectangleArea), EE_AI_OBJECT(EEAIPathSector),
+        EE_AI_OBJECT(EEAIPathSubSector),
+    };
+#undef EE_AI_OBJECT
+    if (!ee_astar_objects_check(theAIObjects, sizeof(theAIObjects) / sizeof(theAIObjects[0])))
+        Fail("a continent manager class is not its Rust object (EE-AI-OBJECTS above)");
     // the library's vector: its begin and end are its first two words (MSVC's _Myfirst, _Mylast; libc++'s __begin_,
     // __end_; libstdc++'s _M_start, _M_finish)
     std::vector<EEComplexUnit*> theProbe(2);

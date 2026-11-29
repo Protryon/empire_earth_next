@@ -11,7 +11,7 @@
 //! below, over the sub sectors' records: their gates (`IsPassable`, `IsGateOpen`, the tiles' units through the world
 //! views), their links, and for the enemy avoidance the influence table (`ee_sim::cp::influence`). Two facts stay C++
 //! calls: a unit's reference count (the attackable modifier references both units: the groups' host's) and the
-//! world's influence table (`ee_astar_mod_host_influence`, EEPathManager.cpp); the snow planner's hill is the
+//! world's influence table (`ee_astar_mod_host_influence`, read from the world's record); the snow planner's hill is the
 //! continent manager's `GetHillAt` (its CNTQ record).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
@@ -28,10 +28,33 @@ use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 use std::ffi::{c_long, c_void};
 use std::ptr;
 
+/// `EEInfluenceTable`'s members (ee/EEInfluenceTable.h: no vtable): the Rust table and the region size.
 #[cfg(not(test))]
-extern "C" {
-    /// The world's influence table (its Rust table) and region size, NULL without one (EEPathManager.cpp).
-    pub(crate) fn ee_astar_mod_host_influence(region_size: *mut i32) -> *const c_void;
+#[repr(C)]
+struct InfluenceTableObject {
+    table: *const c_void,
+    region_size: c_long,
+}
+
+/// The world's influence table (`gWorld.mInfluenceTable`: its Rust table) and region size, NULL without one.
+///
+/// # Safety
+/// `region_size` is writable.
+#[cfg(not(test))]
+pub(crate) unsafe fn ee_astar_mod_host_influence(region_size: *mut i32) -> *const c_void {
+    // SAFETY: a read of the one world's record
+    let t = unsafe { WorldRead::begin() };
+    let object = WorldView::global(&t)
+        .map_or(ptr::null(), |w| crate::world_field!(w.fields(), mInfluenceTable) as *const InfluenceTableObject);
+    // SAFETY: the world's live table (ee/EEInfluenceTable.h's layout), the caller's out pointer
+    unsafe {
+        *region_size = if object.is_null() { 0 } else { (*object).region_size as i32 };
+        if object.is_null() {
+            ptr::null()
+        } else {
+            (*object).table
+        }
+    }
 }
 
 /// The attackable modifier's references of its walker and target (`Reference()`, `Dereference()` of the complex

@@ -784,6 +784,12 @@ struct EeNetMsgSlot {
   uint32_t offset;
 };
 
+/// One host call's values: handles in `h`, the arguments and answers in `i`.
+struct EePathIo {
+  uint64_t h[4];
+  int64_t i[12];
+};
+
 /// `RTSMap`'s plain members (ee/EEMap.h), in the class's order.
 struct EeUnitsRtsMapFields {
   /// the constructor's tile size (copied to `gMapTileSize`)

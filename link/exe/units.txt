@@ -1,6 +1,5 @@
 2ce2e 412b1 Empire Earth/AI Thread/EEComputerPlayer.cpp
 a1910 a543d Empire Earth/AI Thread/EEHerd.cpp
-a5c31 abbaf Empire Earth/AI Thread/EEPathManager.cpp
 b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp
 0b8cda 0ca90f Empire Earth/Communications/EEMessage.cpp
 0ca90f 0cd4ee Empire Earth/Communications/EEServer.cpp
