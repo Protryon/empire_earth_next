@@ -44134,9 +44134,13 @@ extern_c +4, rust_hdrs +2 (compmade.h, registry.h), unsafe +52, layout -1. Again
   seeds 4-6 identical to eef5f88a6's own EE-SIM on the same data tree (eef5f88a6 itself identical to the shared
   reference on seeds 2-7). The first oracle run on this tip crashed in units code on seeds 5 and 6: the worktree's own
   `build/open_data/tree` was stale against batch 34 (removed; the main checkout's tree is used).
-- Not run on the final tip, paused for the disk (C: under 10 GB free, other lanes filling it): the captures, the
-  matrix, scenario_check, the rust gate, wontest, the LAN game against the base exe with lan_capture_compare and
-  gates.sh.
+- On ad80673ab (origin/rust 318d77d04 merged; resurrect_check PASS), the full lane set: the three builds 0/0; oracle
+  seeds 2-7 identical to the shared reference; the oracle and late captures PASS; the saveload matrix PASS;
+  scenario_check 28/28; won_host_coverage PASS; rust gate PASS; the LAN game against the base exe PASS with
+  lan_capture_compare identical but four 15-pixel staging and dialog carets; gates.sh GATES PASS (tour, AI game
+  alive_computers [2, 3] on classic_lua, LAN game). wontest stopped at won_gfxobj_test (it renames Graphics between
+  WONLobbyBackground.h and WONLobbyGUI.h, so an out-of-class Background::Paint did not match: inline in its class now,
+  2c85d8347); on 2c85d8347 the builds 0/0 and the full wontest exit 0 over 185 programs.
 
 ### Left
 WindowManager.cpp: the window manager's and windows' constructors and hosts, the images' and cursors' hosts, the
