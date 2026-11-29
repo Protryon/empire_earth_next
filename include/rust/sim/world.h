@@ -44,13 +44,6 @@ struct EeWorldLayout {
   /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
   uint64_t rts_world_fields;
   uint64_t world_fields;
-  /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
-  uint64_t unit_object_kind;
-  /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
-  uint64_t unit_tile_node;
-  uint64_t unit_next;
-  uint64_t unit_tile;
-  uint64_t unit_player;
   /// `mUnitClass`, `mComplexUnit`, `mStats`
   uint64_t unit_class;
   uint64_t unit_complex_unit;
@@ -76,9 +69,8 @@ struct EeWorldLayout {
   uint64_t complex_build_queue;
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
-  /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-  uint64_t goal_kind;
-  uint64_t goal_id;
+  /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+  /// `goal_kind_at`)
   uint64_t action_type;
   /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
   uint64_t player_color;
@@ -213,11 +205,12 @@ struct EeWorldLayout {
   uint64_t player_last_unit;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
-  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
-  uint64_t unit_in_store;
   /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
   uint64_t formation_fields;
+  /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
+  uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   uint64_t player_unit_class_upgrades;
   /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)

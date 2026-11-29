@@ -47,11 +47,6 @@ pub(crate) struct FUnit {
     pub(crate) rts: EeUnitsRtsUnitFields,
     pub(crate) fields: EeUnitsUnitFields,
     pub(crate) complex: EeUnitsComplexUnitFields,
-    pub(crate) kind: u8,
-    tile_node: usize,
-    next: usize,
-    tile: usize,
-    pub(crate) player: usize,
     pub(crate) class: usize,
     pub(crate) stats: usize,
     pub(crate) complex_unit: usize,
@@ -68,12 +63,8 @@ pub(crate) struct FUnit {
     pub(crate) turret_angles: usize,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FGoal {
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -149,11 +140,6 @@ pub(crate) fn register_layout() {
             player_saved: offset_of!(FPlayer, saved) as u64,
             player_fields: offset_of!(FPlayer, fields) as u64,
             map_fields: offset_of!(FMap, fields) as u64,
-            unit_object_kind: offset_of!(FUnit, kind) as u64,
-            unit_tile_node: offset_of!(FUnit, tile_node) as u64,
-            unit_next: offset_of!(FUnit, next) as u64,
-            unit_tile: offset_of!(FUnit, tile) as u64,
-            unit_player: offset_of!(FUnit, player) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
             unit_stats: offset_of!(FUnit, stats) as u64,
@@ -164,8 +150,6 @@ pub(crate) fn register_layout() {
             complex_cargo: offset_of!(FUnit, cargo) as u64,
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
-            goal_kind: offset_of!(FGoal, kind) as u64,
-            goal_id: offset_of!(FGoal, id) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
             player_color: offset_of!(FPlayer, color) as u64,
             player_first_unit: offset_of!(FPlayer, first) as u64,
@@ -588,17 +572,17 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.fields.mResourceAmount = k.resource.1;
         u.fields.mHitPoints = k.hp;
         u.fields.mHiddenFlags = k.hidden;
-        u.kind = 1;
-        u.tile = if (0..64).contains(&k.tile.0) && (0..64).contains(&k.tile.1) {
+        u.rts.mObjectKind.mValue = 1;
+        u.rts.mTile = (if (0..64).contains(&k.tile.0) && (0..64).contains(&k.tile.1) {
             w.tile_pointers[(k.tile.1 * 64 + k.tile.0) as usize]
         } else {
             0
-        };
-        u.player = addr(&*w.players[k.player]);
+        }) as *mut _;
+        u.rts.mPlayer = addr(&*w.players[k.player]) as *mut _;
         u.class = addr(&*w.classes[k.class]);
         u.stats = addr(&*w.stats[k.stats]);
         if let Some(c) = &k.complex {
-            u.kind = 2;
+            u.rts.mObjectKind.mValue = 2;
             u.transform = c.transform;
             u.complex.mIsTinted = c.tinted;
             u.complex.mIsBuilt = c.built;
@@ -611,7 +595,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                w.goals.push(Box::new(FGoal { kind: c.goal as u8, id: 0 }));
+                w.goals.push(Box::new(FGoal { kind: c.goal as u8, ..Default::default() }));
                 u.active_goal = addr(&**w.goals.last().unwrap());
             }
             if c.command >= 0 {
@@ -1101,7 +1085,9 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 }
                 // the drawn facts of a unit on its tile
                 let t = WorldRead::begin();
-                let Some(tile_handle) = (w.units[i].tile != 0).then_some(w.units[i].tile as u64) else { continue };
+                let Some(tile_handle) = (!w.units[i].rts.mTile.is_null()).then_some(w.units[i].rts.mTile as u64) else {
+                    continue;
+                };
                 let unit = UnitView::of(&t, h).unwrap();
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = PlayerView::of(&t, current).unwrap();

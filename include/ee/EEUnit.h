@@ -45,8 +45,6 @@ class EESoundObject;
 
 #include "ee/EEUnitClassImprovement.h"
 #include "ee/EEUnitKind.h"               // EEClassBody (EEUnitClass::IsBuilding, Virtual70)
-#include "ee/EEUnitUpdate.h"             // EEUnitClassActionChanged (EEUnitClass::HandleActionChanged)
-#include "rust/sim/records.h"
 
 // What +0x34 of a unit points to: the owner's RTTI EEUnitClassUpgrade for the unit's class (vtable 0x449ad8, sizeof
 // 0x16c, ctor 0x23b6ae(EEUnitClass*); EEPlayer's Reset news one per gUnitClassTable entry into its vector at +0x884).
@@ -105,7 +103,6 @@ public:
     long GetMaxHitPoints() const { return this->mMaxHitPoints; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     // inline (EEWheel::Update 0x23c957 loads them as values) (provisional names)
     float GetMaxVelocity() const { return this->mMaxVelocity; }
-    float GetInverseMaxAngularVelocity() const { return this->mInverseMaxAngularVelocity; }
     float GetInverseMaxVelocity() const { return this->mInverseMaxVelocity; }
     float GetAcceleration() const { return this->mAcceleration; }  // inline (EEPMMissile::Accelerate 0x55b041 loads it as a value) (provisional name)
     float GetLineOfSight() const { return this->mLineOfSight; }  // inline (EEActiveGroup::SpreadAroundUnit loads it after GetRange as a value) (provisional name)
@@ -227,7 +224,6 @@ public:
     void MoveTo(long inX, long inY, bool inUpdateTiles);  // 0x229ac3 (Init's last call; moves the unit to a tile: regions, influence, mini map) (provisional name)
     // 0x22a4c3 (cdecl): unit types 0x24b, 0x24c, 0x2fb, 0x306, 0x307, 0x340..0x345, 0x348 (0x22a3fd skips them)
     // (provisional name)
-    static bool IsCarbonRock(unsigned long inUnitType) { return inUnitType == 0x2fb || inUnitType == 0x306 || inUnitType == 0x307 || (inUnitType >= 0x340 && inUnitType <= 0x345) || inUnitType == 0x348 || inUnitType == 0x24b || inUnitType == 0x24c; }
 
     // mUnitClass (+0x2c), mComplexUnit (+0x30: the complex unit this unit belongs to) and mStats (+0x34): the record
     // EeUnitsUnitFields (ee_sim world unit_fields.rs), with
@@ -360,27 +356,19 @@ public:
     EEUnitGoal* GetQueuedGoal(unsigned long inIndex);
     EEGoalDeque& GetQueueGoals(unsigned long inIndex) { return this->mGoalQueues[inIndex].mGoals; }  // 0x1fa1cd (EEUICUnitIconBar 0x25ad01) (provisional name)
     // EEUGAttackUnit.cpp's callees (provisional names; types inferred)
-    bool CanReachUnit(EEUnit* inTarget);
     bool IsTargetIgnored(EEComplexUnit* inTarget, bool inCheckLocation);
     bool IsInReach(EEUnit* inTarget);   // u12a_small.rs (ee_combat reads.rs in_reach; CBQR records the outcome)
     float GetLineOfSight() { return this->GetStats()->mLineOfSight + this->mSight; }                 // 0x1f9dcb (compared with mStats->mF9C)
-    bool IsOnTileBorderingTarget(EEUnit* inTarget);
     void AddCenterOffset(float& ioX, float& ioY);  // 0x1f9fbb (EEUGLoadGarrison::ComputeRendezvous: the entrance point; provisional name)
     bool IsRepairable() { return this->mHitPoints > 0 && this->mHitPoints < this->GetStats()->mMaxHitPoints && this->mIsBuilt; }                    // 0x1fbd5f (can be healed)
     bool CanDelete();                       // 0x1f9e2d (EEMKillUnit: the unit may be deleted; provisional name)
     // EEUGAttackGround.cpp's callees (provisional names; types inferred)
     bool CanReachTile(long inX, long inY);  // 0x1ff18a (can the unit act on that tile)
     // inline setters (`if (m != v) m = v`; EEUGAttackGround::Step)
-    void SetCurrentPhysicsAction(unsigned long inValue) { if (this->mCurrentPhysicsAction != inValue) this->mCurrentPhysicsAction = inValue; }
-    void SetRottingAwayTime(long inValue) { if (this->mRottingAwayTime != inValue) this->mRottingAwayTime = inValue; }
-    void UpdateOrbitals();                    // 0x20e086 (EEUCProjectile::Update, first) (provisional name)
-    void SetInitialContactLocation(const GE3DPoint& inPoint) { if (this->mInitialContactLocation != inPoint) this->mInitialContactLocation = inPoint; }  // 0x215246 (EEUCLandable.cpp) (provisional name)
     void ContinueProduction();  // 0x216d2d (EEUCLandCitizen::Update) (provisional name)
-    void UpdateTurrets();                   // 0x20e14c (EEUCSpaceship::Update, after the physics model) (provisional name)
     void SetF220(float inValue) { if (this->mF220 != inValue) this->mF220 = inValue; }
     // inline (EEPMNaval::PushMoving 0x55c1cb: fld; fadd; fcom; je; fstp) (provisional names)
     void SetTargetSearchTimer(long inValue) { if (this->mTargetSearchTimer != inValue) this->mTargetSearchTimer = inValue; }
-    void SetIsAnimationPaused(bool inValue) { if (this->mIsAnimationPaused != inValue) this->mIsAnimationPaused = inValue; }  // (EEUnitAI.cpp action 5000)
     void SetAnimationTime(unsigned long inValue) { if (this->mAnimationTime != inValue) this->mAnimationTime = inValue; }  // (EEUnitAI.cpp action 5000)
     // inline setters (EEHerd.cpp 0xa1b45/0xa286a/0xa31fd/0xa3d9c/0xa412e: cmp then store) (provisional name)
     void SetGrazeTime(unsigned long inValue) { if (this->mGrazeTime != inValue) this->mGrazeTime = inValue; }
@@ -390,8 +378,6 @@ public:
     float GetVelocity() const { return this->mVelocity; }  // inline (EEPMMissile::Accelerate 0x55b041: fld; faddp) (provisional name)
     float GetGrowth() const { return this->mGrowth; }  // inline (EEHerd::GrowUnit 0xa31fd loads it as a value) (provisional name)
     // inline setters (EEUGBuildRepair::BeginBuilding)
-    void SetWorkTimer(long inValue) { if (this->mWorkTimer != inValue) this->mWorkTimer = inValue; }
-    void SetProductionTime(long inValue) { if (this->mProductionTime != inValue) this->mProductionTime = inValue; }
     void SetSight(float inSight) { this->mSight = inSight; }
     // inline (COMDAT 0xb021c, first emitted by EECCDropObject.cpp): +0x21c is kept at least mStats->mBC
     void SetVelocity(float inValue);   // cu_inline.rs
@@ -424,7 +410,6 @@ public:
     bool CanAttackClass(EEUnitClass* inClass);
     EETown* FindNearestTown();              // 0x1fa856 (the owner's town (EEPlayer +0x7d0) nearest the unit that contains it: EEMPatrol, EECPUnitManager, EECPCombatManager) (provisional name)
     float DistanceSquaredToTileXY(long inTileX, long inTileY);  // 0x4211d (EEPPatrolGroup::GetNearest; provisional name; u12a_small.rs)
-    float DistanceSquaredToUnit(EEUnit* inOther);  // 0x8bdb4 (ee_sim::cp place_world.rs) (provisional name)
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
     unsigned long GetBuildQueueSize() { return this->mBuildQueue.size(); }
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
@@ -493,11 +478,9 @@ public:
     bool GetIsCloaked() const { return this->mIsCloakable ? this->mIsCloaked : false; }
     bool AddGarrison(long inAmount, long inGarrisonPopulation);  // 0x1f5f55: mL288 += inAmount within the class's mL250 (provisional name)
     EEComplexUnit* FindPassenger(unsigned long inUnitID);  // 0x1f9f85: the cargo unit with that id (provisional name)
-    EEComplexUnit* GetConditionTarget();    // 0x1ff58b: actual referenced complex attacker or null
     EEComplexUnit* UnloadCargoAt(unsigned long inIndex, const GETransformation& inLocation);
     EEComplexUnit* UnloadCargoByID(unsigned long inUnitID, const GETransformation& inLocation);  // 0x1fd2ba: UnloadCargoAt on the cargo unit with that id (provisional name)
     void SetLocationXY(float inX, float inY, bool inUpdateTiles);  // 0x1fe73b: MoveToLocation, then the 2D location (provisional name)
-    EEUnit* PopBuildTarget();               // 0x1fbf16: pops mCitizenBuildQueue up to its first valid unit (provisional name)
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue[inIndex]; }
@@ -506,15 +489,12 @@ public:
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
     // inline setters (EEUnitClass::UnitCreated 0x23511e) (provisional name)
-    void SetHealSearchTimer(float inValue) { if (this->mHealSearchTimer != inValue) this->mHealSearchTimer = inValue; }
     void SetLastHitPoints(long inValue) { if (this->mLastHitPoints != inValue) this->mLastHitPoints = inValue; }
     void SetAmmunition(unsigned long inValue) { if (this->mAmmunition != inValue) this->mAmmunition = inValue; }
     void SetBehavior(EEUnitBehavior* inValue) { if (this->mBehavior != inValue) this->mBehavior = inValue; }
     void SetTrailEffectTimer(long inValue) { if (this->mTrailEffectTimer != inValue) this->mTrailEffectTimer = inValue; }  // (EEUnitClass::UpdateTrail)
-    void SetRegenerationTimer(long inValue) { if (this->mRegenerationTimer != inValue) this->mRegenerationTimer = inValue; }  // (EEUnitClass::Regenerate)
     void SetExitingUnitID(long inValue) { if (this->mExitingUnitID != inValue) this->mExitingUnitID = inValue; }  // (EEUCBuilding::SelectUnitToRelease)
     void SetFacing(unsigned long inValue) { if (this->mFacing != inValue) this->mFacing = inValue; }  // (EEUCBuilding::UnitCreated)
-    void SetGateDirection(unsigned long inValue) { if (this->mGateDirection != inValue) this->mGateDirection = inValue; }  // (the gate's direction: EEUCGate.cpp)
     // 0x2394b0 (out of line in EEUnitClass.cpp after its first user UpdateRipples's neighbour): mActiveGroup's GetInverseMaxVelocity,
     // else mStats->mFD0 (provisional name)
     float GetInverseMaxVelocity();  
@@ -643,10 +623,7 @@ public:
     virtual ~EEUnitClass();  // +0x00 0x2305ee (dereferences the effects and classes)
     // +0x08 (base 0x2907a3: empty): the tile under inLocation along the camera line (EEUCNavalCitizen 0x218490)
     void LocationToTile(const GE3DPoint& inLocation, long& outX, long& outY);
-    void CargoRemoved(EEComplexUnit* inUnit, EEComplexUnit* inCargo);  // +0x14 (EEUCFortress 0x2101da: ret 8, the cargo)
     // +0x18 (EEComplexUnit::LoadCargo pushes (this, cargo, its third argument) after loading a cargo)
-    void CargoAdded(EEComplexUnit* inUnit, EEComplexUnit* inCargo, bool inArg);  // bool: 0x6101b5 `cmp byte`
-    void CargoUnloaded(EEComplexUnit* inUnit, EEComplexUnit* inCargo);  // +0x1c (EEUCFortress: the same body 0x2101da)
     void GateReplaced(EEUnit* inGate, EEUnit* inUnit);  // +0x20 (base 0xac9c8: ret 8; EEUCGate 0x2104ef)
     // +0x24 the volcano ClearArea 0xb46bc pushes (unit, &location), stores a float (compile-required; row 62.6).
     // inline (COMDAT 0x216d77 right after EEUCLandPriest.cpp's ctor, with +0x68/+0x6c: the place of inline in-class
@@ -671,16 +648,13 @@ public:
     bool IsPartLeftOut(EEComplexUnit* inUnit);  // +0x58 (EEUCGate 0x211370)
     bool FliesOver();  // +0x5c
     bool IsPickable();  // +0x60
-    bool IsSelectable(EEUnit* inUnit);  // +0x64 (a unit: EEPlayer::SelectUnit 0x16a53b)
     bool CanBeAttacked() { return !this->mIsFlare; }  // +0x68 inline (COMDAT 0x216d81; the Hero unit tests al)
     long GetPopulationCost() { return this->mWeight; }  // +0x6c (mL258)
     bool CanMoveOnTerrain(EEUnit* inUnit, long inTerrainType);  // 0x234ad8 (the missile's +0xe4: true = stays) (provisional name)
     void RouteDockWaypoint(EEComplexUnit* inUnit);  // 0x213db5 (the airplane on its carrier after its move: EEPMAirplane::OrientOnCarrier) (provisional name)
     bool FacesTarget(EEComplexUnit* inUnit, EEUnit* inTarget, bool inUseTolerance);  // 0x233a14 (EEUGHealUnit)
     // 0x238087: the projectile launch from the weapon tag point (FireShot) (provisional name)
-    void LaunchFromTurret(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& inLocation);
     bool FacesPoint(EEComplexUnit* inUnit, const GE3DPoint& inLocation, bool inUseTolerance);  // 0x233a72 (EEUGAttackGround::EvaluateCondition)
-    void Regenerate(EEComplexUnit* inUnit);  // 0x239d8a (units whose stats +0x15c is positive)
     bool IsDropSite();                      // 0x4249 (inline in the real header: an out-of-line COMDAT; EEUGBuildRepair::FindNextWork) (provisional name)
     bool IsCrusader();                      // 0x5b96d (ICF-shared with EECPAttackSubGroup::Fn5B96D): mUnitType 0x2e6..0x2e9 (0x24722d) (provisional name)
     bool IsTransport();                     // 0x4292 (categories 0x10..: a transport class; EEMImmediateCargoUnload)
@@ -698,7 +672,6 @@ public:
     bool IsPriest();                        // 0x6ef9 (EEUGAttackUnit's ctor; provisional name)
     long GetNumResearchTechnologies() { return this->mResearchTechnologies.size(); }      // 0x196dff (EECPDefenseCommander 0x78dc8: mResearchTechnologies's count) (provisional name)
     // EEUnitClass.cpp members (provisional names)
-    void AddWaypointAt(EEComplexUnit* inUnit, float inX, float inY, float inZ, bool inSnapToMap);
     float GetElevationFactor(EEComplexUnit* inUnit, EEComplexUnit* inTarget);  // 0x23187a (a height factor against inTarget)
     bool CanEnter(EEUnitClass* inClass);
     // 0x564448: the unit types registered in gUnitClassTable (RegisterUnitClass push_backs them; the vector right after
@@ -706,12 +679,10 @@ public:
     static std::vector<unsigned long> sUnitTypes;
     static std::vector<unsigned long> GetUnitTypes() { return EEUnitClass::sUnitTypes; }  // by value (EESETSETSetFavoriteUnit 0x18d608 reads the copy's size from the frame)
     static void ReleaseUnitClasses();  // 0x2333fb (ReleaseUnitClass for every unit type)
-    static void RegisterUnitClass(EEUnitClass* inClass);  // 0x236a9c (registers inClass in gUnitClassTable and sUnitTypes)
     // 0x2358b1: every unit class from dbobjects.dat (one EEUC* per record by its category), then their links and
     // unit-set flags; sUnitTypes sorted by name (Empire Earth.cpp 0x1424a8) (provisional name)
     static void CreateUnitClasses();
     long GetPassableFlags(EEUnit* inUnit);  // 0x2349b1 (the CanMoveOnTerrain terrain bits)
-    bool FindTargetNear(EEComplexUnit* inUnit, float inRange, EEUnit** outTarget);  // 0x234a05 (a target near the unit)
     long GetNumGoalQueues();
     static void GetClassesInSet(unsigned long inSet, std::vector<EEUnitClass*>& outClasses);
     void RegeneratePower(EEComplexUnit* inUnit);  // 0x239ac7 (the unit regenerates mPower every 5 s)
@@ -721,81 +692,44 @@ public:
     void MoveToTileCentre(EEComplexUnit* inUnit);  // 0x23658b (to its tile centre, or a step forward; 0x22db0f) (provisional name)
     void CreateRunways(EEComplexUnit* inUnit, EEPlayer* inPlayer, bool inIsFoundation);  // 0x232e4a (CreateUnitAt for unit type 0x42; bool: CreateUnitAt passes its bool through) (provisional name)
     void ReplantFarm(EEComplexUnit* inUnit, EEPlayer* inPlayer);  // 0x232c9f (EEMReplantFarms, farm classes)
-    EEUnit* FindImpactUnit(EEComplexUnit* inUnit);  // 0x233410 (a target for inUnit, or 0)
     void CreateRemainsUnit(EEComplexUnit* inUnit);  // 0x237e79 (the class's +0x108 unit where inUnit ends)
-    void UpdateCamouflageTimer(EEComplexUnit* inUnit);  // 0x23978b (EEUCSpaceship::Update)
     void TurnTurrets(EEComplexUnit* inUnit);  // 0x238948 (EEComplexUnit::UpdateTurrets: a unit whose model has parts) (provisional name)
     // 0x234b05 (EEPickTileNear): the continent of the last of the unit's Virtual44 tiles that is on a kind-1 continent, a
     // non-9 terrain tile and inTarget's continent (when given); else the last continent looked at (provisional name)
     EEAIContinent* GetContainerContinent(EEComplexUnit* inUnit, EEComplexUnit* inTarget);
-    void LaunchStoredMissile(EEComplexUnit* inUnit);  // 0x20e50c (in EEUCBomb.cpp's range; FireShot: the carrier drops its first bomb) (provisional name)
-    void LaunchShot(EEComplexUnit* inUnit, EEUnit* inTarget, GE3DPoint& inLocation, EEComplexUnit* inCargo);  // 0x2340a7 (LaunchStoredMissile) (provisional name)
-    void FireOnAttackFrame(EEComplexUnit* inUnit, long inArg, long inFrame);  // 0x2386cf (the spaceship's attack commands)
     void UpdateDone(EEComplexUnit*) {}   // 0x157269 (empty, `ret 4`; ICF-folded; the last call of EEUCSpaceship::Update)
     // +0x78..+0xdc: arguments by `ret N` (inferred types)
     void AddToRegion(EEUnit* inUnit);  // +0x80 0x2351cf (adds the unit to its map region)
     void AddToTile(EEUnit* inUnit);  // +0x84 0x23523c (reads the unit's tile; EEUCResource adds it to its tiles)
     bool HasArrived(EEComplexUnit* inUnit, float inValue);  // +0x88
-    void BadlyHurt(EEUnit* inUnit);  // +0x8c (EEUCLandTransport: its cargo)
     // +0x90 0x2369b9; the splash damage 0x230fd2 passes (the hit complex unit, the attacker, the damage)
     void UnitDamaged(EEComplexUnit* inUnit, EEComplexUnit* inAttacker, long inDamage);
     void RemoveFromRegion(EEUnit* inUnit);  // +0x94 0x236ac6 (removes the unit from its map region)
     void RemoveFromTile(EEUnit* inUnit);  // +0x98 0x236b55 (the unit leaves its tile)
-    void FleeAttacker(EEComplexUnit* inUnit);  // +0x9c
     long EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent);  // +0xa0
     void LoadButtons(EEPlayer* inPlayer);  // +0xa4 0x235527 (loads the class buttons and calamity media for inPlayer)
     void LoadMedia(EEPlayer* inPlayer);  // +0xa8
     bool LaunchProjectile(EEComplexUnit* inUnit, const GE3DPoint& inLocation);  // +0xac
     void UnloadButtons(EEPlayer* inPlayer);  // +0xb0
     void UnloadMedia(EEPlayer* inPlayer);  // +0xb4
-    long Animate(EEComplexUnit* inUnit);  // +0xc0 0x238ce7 (returns a value: EEUCSpaceship::Update keeps it)
-    void UnitDied(EEComplexUnit* inUnit);  // +0xc4 0x233f0e (the unit dies: its death class, effect, sound)
-    void FindSafeLocation(EEComplexUnit* inUnit);  // +0xc8 0x234000 (a computer player's unit moves off)
     void NextWaypoint(EEComplexUnit* inUnit);  // +0xcc
-    void PathToGoal(EEComplexUnit* inUnit);  // +0xd4
     void FindPath(EEComplexUnit* inUnit);  // +0xd8
-    void Attacked(EEComplexUnit* inUnit);    // +0xdc
-    bool CanUnloadAt(EEComplexUnit* inTransport, long inX, long inY);  // (EEUCTransport)
     bool CheckGroundImpact(EEComplexUnit* inUnit);  // (EEUCMissile)
     bool CheckWaterImpact(EEComplexUnit* inUnit);  // (EEUCMissile)
     void FilterLoadable(std::vector<EEComplexUnit*>* ioUnits, EEComplexUnit* inTransport, std::vector<EEComplexUnit*>* outRejected);  // (EEUCTransport)
-    bool FindBoardingLocation(EEComplexUnit* inUnit, EEComplexUnit* inTransport, GE3DPoint& inLocation, GE3DPoint& outLocation);  // (EEUCTransport)
-    void FindRendezvousTiles(std::vector<EEComplexUnit*>* inUnits, EEComplexUnit* inTransport, U2DPoint<long>* outTransportTile, U2DPoint<long>* outUnitTile);  // (EEUCTransport)
     void FindUnloadTiles(EEComplexUnit* inTransport, U2DPoint<long>* inDestination, U2DPoint<long>* outUnloadTile, U2DPoint<long>* outFirstCargoTile, U2DPoint<long>* outTile);  // (EEUCAirplane)
-    bool HasRoom(EEComplexUnit* inUnit, EEComplexUnit* inCargo);  // (EEUCTransport)
-    bool HasSunk(EEComplexUnit* inUnit);  // (EEUCNavalBuilding)
-    bool SelectUnitToRelease(EEComplexUnit* inUnit);  // (EEUCBuilding)
     // The kinds' bodies (the EEUC* classes' members until R5b.4 round 32: EEUnitClassAir, -Buildings,
     // -Transports, -Shots, -People and -Ground.cpp); the overrides' run behind the dispatchers
-    bool AirAnimalReturnToAirport(EEComplexUnit* inUnit);
-    EEUnit* FindNextResource(EEComplexUnit* inUnit, EEUnit* inResource, unsigned long inKind, std::vector<EEUnit*>* ioUnits);
     EEUnit* FindStorage(EEComplexUnit* inUnit, bool inAnyStorage);
     bool HasGatherPoint(EEComplexUnit* inUnit, EEUnit* inResource);
     EEUnit* FindResourceOfKind(EEComplexUnit* inUnit, EEUnit* inCenter, EEUnit* inResource, long inRange, unsigned long inKind, std::vector<EEUnit*>* ioUnits, bool inFarms);
-    EEUnit* FindNearestTargetBuilding(EEUnit* inUnit);
-    bool EruptVolcano(EEComplexUnit* inUnit);
-    void ReleaseUnit(EEComplexUnit* inUnit);
-    void UpdateArmed(EEComplexUnit* inUnit);
     EEComplexUnit* GetSecondPart(EEComplexUnit* inGate);
     EEComplexUnit* GetFourthPart(EEComplexUnit* inGate);
     EEComplexUnit* GetPart(EEComplexUnit* inGate, long inIndex);
-    bool AreEnemiesNear(EEComplexUnit* inUnit);
-    bool IsPasserNear(EEComplexUnit* inUnit);
-    unsigned long GetNextFlightState(EEComplexUnit* inUnit);
-    bool IsBombOnTarget(EEComplexUnit* inUnit);
-    bool IsAwayFromGoal(EEComplexUnit* inUnit);
-    void MissileActionChanged(EEComplexUnit* inUnit);
     long MissileEvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent);
-    void MissileUpdate(EEComplexUnit* inUnit);
-    void ProjectileActionChanged(EEComplexUnit* inUnit);
     void ProjectileUpdate(EEComplexUnit* inUnit);
-    void AirGetSoundParameters(EEUnit* inUnit, EESoundObject* inSound, float* outVolume, float* outPan, float* outPitch);
-    void TorpedoUpdate(EEComplexUnit* inUnit);
-    bool CanLoad(EEComplexUnit* inTransport, EEComplexUnit* inUnit);
-    bool CanUnloadNear(EEComplexUnit* inTransport, EEComplexUnit* inCargo, U2DPoint<long>* ioUnloadTile, U2DPoint<long>* ioFirstCargoTile, U2DPoint<long>* inDestination);
     bool IsSidePart(EEComplexUnit* inGate) { return inGate->mNextPart == NULL && inGate->mPreviousPart != NULL || this->IsMiddlePart(inGate); }    // the gate's (EEAIAStarBoundedPathGoalModifiers.cpp)
     bool IsMiddlePart(EEComplexUnit* inGate) { return inGate->mNextPart != NULL && inGate->mNextPart->mNextPart == NULL && inGate->mPreviousPart != NULL; }   // second to last with a part before it
-    void BaseSimpleUnitCreated(EEUnit* inUnit) { inUnit->SetHitPoints(inUnit->mStats->mMaxHitPoints); }
 
     // inline (EEContagionFunctor::CanInfect 0xb66ff loads both before the virtual call)
     unsigned long GetCategory() const { return this->mCategory; }

@@ -15,7 +15,6 @@ class EEUnitAction {
 public:
     uint32_t mType;                         // the action id (5000 is the idle action)
 
-    static void* GetScript(const UString& inName);  // 0x22c7e0 (the script's handle; ee_units_script_find)
 
 private:
     EEUnitAction();                         // made only by the Rust scripts

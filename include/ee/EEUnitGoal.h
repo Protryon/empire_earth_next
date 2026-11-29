@@ -50,7 +50,6 @@ public:
     ~EEUnitGoal();
 
     // the original's virtuals (vtable 0x43cc64, by slot), each one call of the kind's body
-    void AddCreatedUnit(EEComplexUnit* inUnit);   // +0x04
     void GetDestination(EEComplexUnit* inUnit, GE3DPoint& outLocation);
     // +0x0c (the gather goal reports 5000 while not active)
     bool IsActive(unsigned long* outValue);   // goal_calls.rs
@@ -59,7 +58,6 @@ public:
     long GetOutOfSynchChecksum();   // +0x18
     void GetDebugLine(UWideString& ioText);                    // +0x1c
     // +0x24 (kGoalLoadTransport, kGoalLoadGarrison)
-    bool IsLoadGoal() { return this->mKind == 7 || this->mKind == 12; }
     void GetGoalLocation(GE3DPoint& outLocation);
     long GetStartAction();            // +0x30
     unsigned long GetCreationTime() { return this->mCreationTime; }   // +0x38
@@ -69,7 +67,6 @@ public:
     long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x50
     void Start(EEComplexUnit* inUnit);          // +0x54
     // +0x5c: the base goal's count, then the kind's (the attack unit's: 0 also clears the sidestep count)
-    void SetStartTime(long inValue) { this->mStartTime = inValue; }   // +0x60
     bool EvaluateCondition(EEComplexUnit* inUnit, unsigned long inEvent);  // +0x64
     void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew, EEComplexUnit* inUnit);  // +0x6c
     bool Suits(EEUnit* inUnit);    // +0x70
@@ -125,10 +122,7 @@ public:
     bool GetIsForcedMove() const;
     bool GetIsAutoWaypoint() const;
     void SetUseGroupMovement(bool inValue);
-    unsigned char GetGroupPathState() const;
-    void SetGroupPathState(unsigned char inValue);
     // whether inUnit faces the goal's yaw (within a degree); if so it is turned to it exactly (EEUGLocation::FaceYaw)
-    bool FaceYaw(EEComplexUnit* inUnit);
 
     // a patrol (kGoalPatrol): a new empty patrol group, no point (EEUGPatrol(inArg)); or an existing group and the
     // point to start at, both referenced (EEUGPatrol(inGroup, inTarget, inArg))
@@ -161,7 +155,6 @@ public:
     // the transport (its unload tile when asked); another transport (the reference moved, its range taken); whether
     // the transport can unload at the tile (its class's test, else a free tile)
     EEComplexUnit* GetUnloadTransport(long* outX = NULL, long* outY = NULL);
-    void SetUnloadTransport(EEComplexUnit* inTransport);
     bool CanUnloadAtDestination();
 
     // the combat lane's goals (ee_combat goal_objects.rs, goal_attack.rs; EEUGRust.cpp's GoalOp): an attack on the
@@ -173,17 +166,9 @@ public:
     // target, attacker, last known target tile, convert flag, destination and sidestep count
     static EEUnitGoal* NewAttackUnit(EEComplexUnit* inAttacker, EEUnit* inTarget, bool inArg3, bool inIsConvert);
     EEUnit* GetAttackTarget() const;
-    EEComplexUnit* GetAttacker() const;
-    void SetAttacker(EEComplexUnit* inAttacker);
     // the old SetTarget (the reference moved, the tile)
     void SetAttackTarget(EEUnit* inTarget);
     // a gate target becomes the part EEGetAttackPart gives
-    void RetargetGatePart(EEComplexUnit*);
-    long GetAttackTileX() const;
-    long GetAttackTileY() const;
-    bool IsConvertAttack() const;
-    unsigned long GetSidestepCount() const;
-    void SetSidestepCount(unsigned long inCount);
     // a heal (kGoalHealUnit; EEUGHealUnit(inTarget, inArg): the location goal at the healee's position, the healee
     // referenced; the load's EEUGHealUnit(inArg): no healee, at 0, 0, 0), its healee, and the location it was made at
     // (the heal goal derived from EEUGLocation until it moved: ee_units_goal_location_point_any reads it)
@@ -204,7 +189,6 @@ public:
     bool IsLoadGarrisonValid();
     unsigned long GetNumLoadUnits();
     bool HasLoadUnit(EEComplexUnit* inUnit);
-    void AddLoadUnit(EEComplexUnit* inUnit);
     void AddLoadUnits(const std::vector<EEComplexUnit*>& inUnits);   // goal_calls.rs
 
     // a build/repair goal (kGoalBuildRepair): the player's goal on the building's first part, referenced
@@ -214,7 +198,6 @@ public:
     // the building (NULL once dropped), its class's type, technology, tech tree node and class as the goal took
     // them; whether units other than the building block its footprint
     EEUnit* GetBuildTarget();
-    long GetBuildTechTreeID();
 
     // a gather goal (kGoalGather): the resource and the storage, both referenced (EEUGGather(inResource, inStorage,
     // inArg)); or the load's empty goal (EEUGGather(inArg))
@@ -226,7 +209,6 @@ public:
     EEUnit* GetGatherStorage();
     // a waiting area by the resource (true when found); an unfinished living settlement within twice the
     // gatherer's line of sight (NULL if none)
-    bool FindGatherSpot(EEComplexUnit* inUnit);
 
     // the members (mIsActive +0x04 of the original, mKind, mAction, mStartTime (saved from minor version 0x9d),
     // mCreationTime (from 0xa4), mID the goal's number (from 0x64), mPathAttempts, mB1C (from 0xf), mB1D (from 0x87)):

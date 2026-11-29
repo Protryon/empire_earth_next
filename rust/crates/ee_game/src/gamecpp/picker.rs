@@ -18,6 +18,49 @@ use ee_render::gfx::pick_walk::{
 use super::rast::rast;
 use super::{h, hd, hf, hp, pa, ptr, Owned, O, P};
 
+/// A unit's members the walks read, from its records (units round 16: were EEUnitPicker.cpp's field cases); each
+/// keeps the C++ `return`'s conversion. A handle is a live `EEUnit*` (with a class; with stats for the scale).
+mod rec {
+    use super::P;
+    use ee_sim::units::rec::{class, flag, rts, stats, unit};
+    use std::ptr::addr_of;
+
+    // (every read below: the walks' units are live, with their class; with stats for a unit drawn without a complex
+    // unit)
+    pub(super) fn unit_type(u: P) -> u32 {
+        // SAFETY: a live unit with a class
+        unsafe { (*class(u as u64)).mUnitType as u32 }
+    }
+    pub(super) fn category(u: P) -> u32 {
+        // SAFETY: as above
+        unsafe { (*class(u as u64)).mCategory as u32 }
+    }
+    pub(super) fn family(u: P) -> u32 {
+        // SAFETY: as above
+        unsafe { (*class(u as u64)).mFamily as u32 }
+    }
+    pub(super) fn wall(u: P) -> bool {
+        // SAFETY: as above
+        unsafe { flag(addr_of!((*class(u as u64)).mIsWall)) != 0 }
+    }
+    pub(super) fn projectile(u: P) -> bool {
+        // SAFETY: as above
+        unsafe { flag(addr_of!((*class(u as u64)).mIsProjectile)) != 0 }
+    }
+    pub(super) fn resource_type(u: P) -> u32 {
+        // SAFETY: as above
+        unsafe { (*unit(u as u64)).mResourceType as u32 }
+    }
+    pub(super) fn id(u: P) -> u32 {
+        // SAFETY: as above
+        unsafe { (*rts(u as u64)).mUnitID as u32 }
+    }
+    pub(super) fn scale(u: P) -> f32 {
+        // SAFETY: as above
+        unsafe { (*stats(u as u64)).mScale }
+    }
+}
+
 /// The picker's entry count (`mCount`).
 fn count(picker: P) -> *mut c_ulong {
     hp(O::PkCount, picker, &[]) as *mut c_ulong
@@ -104,13 +147,9 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
         count: index as u32,
         capacity: h(O::PkCapacity, picker, &[]) as u32,
         pixel_size,
-        unit_type: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mUnitType as i64
-            as u32,
-        category: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mCategory as i64
-            as u32,
-        projectile: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mIsProjectile
-            as i64
-            != 0,
+        unit_type: rec::unit_type(unit),
+        category: rec::category(unit),
+        projectile: rec::projectile(unit),
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
     };
     if !admits(&add) {
@@ -125,7 +164,7 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
     } else {
         h(O::PkEntrySetFrame0, entry, &[]);
         h(O::PkEntrySetModel, entry, &[pa(hp(O::RoGobjModel, hp(O::UnGetModel, unit, &[]), &[0]))]);
-        let scale = crate::gamecpp::records::stats(crate::gamecpp::records::un(unit).mStats as usize).mScale;
+        let scale = rec::scale(unit);
         h(O::PkEntrySetLocation, entry, &[t]);
         hf(O::PkEntrySetScale, entry, &[], &[scale]);
     }
@@ -172,13 +211,11 @@ fn facts(unit: P) -> EeGfxPickUnit {
     EeGfxPickUnit {
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
         gaia: hp(O::UnPlayer, unit, &[]) == crate::gamecpp::records::g_player(0),
-        wall: (crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mIsWall as i64) != 0,
+        wall: rec::wall(unit),
         hit_points: (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
-        family: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mFamily as i64
-            as u32,
-        category: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mCategory as i64
-            as u32,
-        resource_type: (crate::gamecpp::records::un(unit).mResourceType as i64) as u32,
+        family: rec::family(unit),
+        category: rec::category(unit),
+        resource_type: rec::resource_type(unit),
         resource_amount: (crate::gamecpp::records::un(unit).mResourceAmount as i64) as i32,
     }
 }
@@ -227,12 +264,10 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
         pickable: h(O::PkClassPickable, unit, &[]) != 0,
         alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
-        category: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mCategory as i64
-            as u32,
-        unit_type: crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mUnitType as i64
-            as u32,
+        category: rec::category(unit),
+        unit_type: rec::unit_type(unit),
         player: hp(O::UnPlayer, unit, &[]) as *const c_void,
-        outer_id: (crate::gamecpp::records::rts(o).mUnitID as i64) as u32,
+        outer_id: rec::id(o),
         outer_land_building: h(O::UcIsLandBuilding, crate::gamecpp::records::un(o).mUnitClass as P, &[]) != 0,
     }
 }

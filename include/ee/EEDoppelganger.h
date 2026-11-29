@@ -20,7 +20,7 @@ class EEUnit;
 class RTSTile;
 class GETransformation;
 
-class EEDoppelganger : public FSRestorable {
+class EEDoppelganger : public FSRestorable, public EeUnitsDopFields {
 public:
     EEDoppelganger() { ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, this, NULL, NULL, NULL); }    // 0x201d85: no unit, viewing player or tile
     // FSRestorable (its GetChecksum is the engine's)
@@ -58,9 +58,7 @@ public:
     bool GetIsValid();                      // 0x201e16: the unit's mIsValid
     EEPlayer* GetPlayer();                  // 0x201e1d: the unit's owner
 
-    RTSTile* mTile;                         // +0x04
-    EEUnit* mUnit;                          // +0x08 (referenced; its id between Load and RepairPointers)
-    EEPlayer* mPlayer;                      // +0x0c (the player who sees it; its index between Load and RepairPointers)
+    // +0x04 mTile, +0x08 mUnit, +0x0c mPlayer: the record EeUnitsDopFields (ee_sim units obj_fields.rs; units round 15)
 };
 
 #endif

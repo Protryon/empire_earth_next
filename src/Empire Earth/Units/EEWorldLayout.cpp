@@ -16,6 +16,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
+#include "ee/EEGraphicObject.h"
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
@@ -122,11 +123,6 @@ void EEWorldLayoutRegister()
     theLayout.map_fields = EERecordBaseOffset<EEMap, EeUnitsMapFields>();
     theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
     theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
-    theLayout.unit_object_kind = offsetof(RTSUnit, mObjectKind);
-    theLayout.unit_tile_node = offsetof(RTSUnit, mTileNode);
-    theLayout.unit_next = offsetof(RTSUnit, mNext);
-    theLayout.unit_tile = offsetof(RTSUnit, mTile);
-    theLayout.unit_player = offsetof(RTSUnit, mPlayer);
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
     theLayout.complex_cargo = offsetof(EEComplexUnit, mCargo);
     theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
@@ -199,8 +195,8 @@ void EEWorldLayoutRegister()
     theLayout.player_last_unit = offsetof(EEPlayer, mLastUnit);
     theLayout.town_fields = EERecordBaseOffset<EETown, EeTownFields>();
     theLayout.world_units_first = offsetof(EEWorld, mUnits) + offsetof(RTSDummyUnit, mFirst);   // units round 14
-    theLayout.unit_in_store = offsetof(RTSUnit, mInUnitStore);
     theLayout.formation_fields = offsetof(EEFormation, mOrientation);
+    theLayout.graphic_object_fields = EERecordBaseOffset<EEGraphicObject, EeDataGraphicObjectFields>();   // units round 16
     // EeFormationFields (ee_sim formations units.rs): the members after mOrientation in its order
     static_assert(offsetof(EEFormation, mCenter) - offsetof(EEFormation, mOrientation) == 64 && offsetof(EEFormation, mHeading) - offsetof(EEFormation, mOrientation) == 76
                   && offsetof(EEFormation, mType) - offsetof(EEFormation, mOrientation) == 80 && offsetof(EEFormation, mB5C) - offsetof(EEFormation, mType) == sizeof(long)

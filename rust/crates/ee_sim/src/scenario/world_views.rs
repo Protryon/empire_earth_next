@@ -835,7 +835,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| get!(r, mTimeOfDayRuns)) as i64,
         // the unit's `mTileNode`, the complex unit's location's matrix (by the layout's offsets)
         // SAFETY: the operation's live unit
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node) },
+        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node()) },
         EE_SCENARIO_CAP_LOCATION => (p + crate::world::layout::layout().complex_location) as i64,
         EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
         EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),

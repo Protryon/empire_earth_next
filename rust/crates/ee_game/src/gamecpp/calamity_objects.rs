@@ -143,7 +143,12 @@ fn effect_handle<'a>(c: P) -> &'a mut u32 {
 }
 
 fn effects(kl: P) -> [P; 4] {
-    [hp(O::KlEffect1, kl, &[]), hp(O::KlEffect2, kl, &[]), hp(O::KlEffect3, kl, &[]), hp(O::KlEffect4, kl, &[])]
+    [
+        klass(kl).mGraphicEffect1 as P,
+        klass(kl).mGraphicEffect2 as P,
+        klass(kl).mGraphicEffect3 as P,
+        klass(kl).mGraphicEffect4 as P,
+    ]
 }
 
 /// The calamity's player: its caster's, nature's without one.
@@ -828,12 +833,13 @@ fn media_steps(kl: P, list: u32, pl: P, on_demand: bool) {
         } else if list == cc::EE_CALAMITY_MEDIA_DESTROY {
             if step == cc::EE_CALAMITY_STEP_FUNCTOR {
                 h(O::KlDeleteFunctor, kl, &[]);
-                h(O::KlSetFunctor, kl, &[0]);
-            } else if step == cc::EE_CALAMITY_STEP_SAMPLE && hp(O::KlSound, kl, &[]) != 0 {
-                h(O::SoundUnloadSample, hp(O::KlSound, kl, &[]), &[]);
+                klass(kl).mFunctor = std::ptr::null_mut();
+            } else if step == cc::EE_CALAMITY_STEP_SAMPLE && klass(kl).mSound as P != 0 {
+                h(O::SoundUnloadSample, klass(kl).mSound as P, &[]);
             }
         } else if step == cc::EE_CALAMITY_STEP_SOUND || step == cc::EE_CALAMITY_STEP_SECONDARY_SOUND {
-            let sound = hp(if step == cc::EE_CALAMITY_STEP_SOUND { O::KlSound } else { O::KlSecondary }, kl, &[]);
+            let k = klass(kl);
+            let sound = (if step == cc::EE_CALAMITY_STEP_SOUND { k.mSound } else { k.mSecondarySound }) as P;
             if sound != 0 && load {
                 h(O::FxSoundObjectLoad, sound, &[]);
             } else if sound != 0 {
@@ -872,10 +878,10 @@ fn media(kl: P) -> EeCalamityClassMedia {
         m.size[i] = hd(O::GfxEffectSize, e, &[], &[]);
         m.time1[i] = super::calamity_capture::gfx_effect(e).mTime1 as u32;
     }
-    if hp(O::KlSound, kl, &[]) != 0 {
+    if klass(kl).mSound as P != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
     }
-    if hp(O::KlSecondary, kl, &[]) != 0 {
+    if klass(kl).mSecondarySound as P != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SECONDARY_SOUND;
     }
     m
@@ -901,21 +907,22 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
         d.mSoundID,
         d.mSecondarySoundID,
     ];
-    let setters = [O::KlSetEffect1, O::KlSetEffect2, O::KlSetEffect3, O::KlSetEffect4];
     for (i, &id) in ids.iter().enumerate() {
         if !cc::ee_calamity_class_fetches(cc::ee_calamity_class_get_mode(d.mClassEnum, i as u32), id) {
             continue;
         }
         if i < 4 {
             let e = hp(O::GfxEffectGet, 0, &[id as i64]);
-            h(setters[i], kl, &[pa(e)]);
+            let k = klass(kl);
+            *[&mut k.mGraphicEffect1, &mut k.mGraphicEffect2, &mut k.mGraphicEffect3, &mut k.mGraphicEffect4][i] =
+                e as *mut _;
             if e != 0 {
                 h(O::FwGeffRef, e, &[]);
             }
         } else if i == 4 {
-            h(O::KlSetSound, kl, &[pa(hp(O::SoundObjectGet, 0, &[id as i64]))]);
+            klass(kl).mSound = hp(O::SoundObjectGet, 0, &[id as i64]) as *mut _;
         } else {
-            h(O::KlSetSecondary, kl, &[pa(hp(O::SoundObjectGet, 0, &[id as i64]))]);
+            klass(kl).mSecondarySound = hp(O::SoundObjectGet, 0, &[id as i64]) as *mut _;
         }
     }
     let m = media(kl);
@@ -923,7 +930,7 @@ pub unsafe extern "C" fn ee_gamecpp_calamity_class_initialize(kl: *mut c_void, d
     unsafe { cc::ee_calamity_class_fill(rec(O::KlFields, kl), &d, &m) };
     let kind = cc::ee_calamity_class_functor_kind(d.mClassEnum);
     if kind != cc::EE_CALAMITY_FUNCTOR_NONE {
-        h(O::KlSetFunctor, kl, &[pa(hp(O::FnNew, kl, &[kind as i64]))]);
+        klass(kl).mFunctor = hp(O::FnNew, kl, &[kind as i64]) as *mut _;
     }
 }
 
@@ -942,8 +949,9 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
     if which == cc::EE_CALAMITY_RUN_STOP && !run.runs {
         return 0;
     }
-    let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { hp(O::KlSound, kl, &[]) } else { 0 };
-    let secondary = if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { hp(O::KlSecondary, kl, &[]) } else { 0 };
+    let sound = if run.sounds & cc::EE_CALAMITY_RUN_SOUND != 0 { klass(kl).mSound as P } else { 0 };
+    let secondary =
+        if run.sounds & cc::EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { klass(kl).mSecondarySound as P } else { 0 };
     super::calamity_io::class_run(which, kl, c, &run.params, [sound, secondary], elapsed)
 }
 
@@ -987,7 +995,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_reset(kl: *mut c_void, c: *mut c_voi
     f.mIntPlaceHolder2 = r.int2;
     *tile_placeholder(c) = [r.tile_x as c_ulong, r.tile_y as c_ulong];
     if r.create_helper {
-        let id = h(O::ContagionCreate, hp(O::KlFunctor, kl, &[]), &[pa(c), pa(t)]);
+        let id = h(O::ContagionCreate, klass(kl).mFunctor as P, &[pa(c), pa(t)]);
         cal(c).mIntPlaceHolder1 = id as c_long;
     }
 }
@@ -1032,7 +1040,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
 pub extern "C" fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut c_void) {
     let (kl, c) = (kl as P, c as P);
     let mode = cc::ee_calamity_class_sound_mode(klass(kl).mClassEnum as i32);
-    let sound = hp(O::KlSound, kl, &[]);
+    let sound = klass(kl).mSound as P;
     if mode == cc::EE_CALAMITY_PLAY_NODE {
         let node = hf(O::SoPlayNode, sound, &[], &[hd(O::SoVolume, sound, &[], &[]), 0.0, 1.0]) as P;
         ee_gamecpp_calamity_set_sound(c as *mut c_void, node as *mut c_void, false);
@@ -1128,7 +1136,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_valid_target(
 ) -> bool {
     let kl = kl as P;
     if cc::ee_calamity_class_targets_by_functor(klass(kl).mClassEnum as i32) {
-        return functor_can_infect(hp(O::KlFunctor, kl, &[]), target_unit as P);
+        return functor_can_infect(klass(kl).mFunctor as P, target_unit as P);
     }
     valid_target(kl, cx as P, target_unit as P)
 }
@@ -1203,13 +1211,13 @@ pub extern "C" fn ee_gamecpp_functor_construct(fu: *mut c_void, kl: *mut c_void,
     h(O::FnSetEffect2, fu, &[0]);
     h(O::FnSetEffect3, fu, &[0]);
     if kind == cc::EE_CALAMITY_FUNCTOR_FIRE {
-        h(O::FnSetEffect1, fu, &[pa(hp(O::KlEffect2, kl, &[]))]);
+        h(O::FnSetEffect1, fu, &[pa(klass(kl).mGraphicEffect2 as P)]);
         h(O::FwGeffRef, hp(O::FnEffect1, fu, &[]), &[]);
     } else if kind == cc::EE_CALAMITY_FUNCTOR_MIND_CONTROL {
-        h(O::FnSetEffect1, fu, &[pa(hp(O::KlEffect3, kl, &[]))]);
+        h(O::FnSetEffect1, fu, &[pa(klass(kl).mGraphicEffect3 as P)]);
     } else if kind == cc::EE_CALAMITY_FUNCTOR_AREA {
-        h(O::FnSetEffect2, fu, &[pa(hp(O::KlEffect2, kl, &[]))]);
-        h(O::FnSetEffect3, fu, &[pa(hp(O::KlEffect3, kl, &[]))]);
+        h(O::FnSetEffect2, fu, &[pa(klass(kl).mGraphicEffect2 as P)]);
+        h(O::FnSetEffect3, fu, &[pa(klass(kl).mGraphicEffect3 as P)]);
     }
 }
 
@@ -1449,7 +1457,7 @@ fn target_view(host: &CastHost) -> u32 {
         flags |= k::EE_CALAMITY_TARGET_ENEMY;
     }
     let unit_type = ucf(unit_class(t)).mUnitType as i64;
-    if h(O::UnitSetContains, 0, &[unit_type, h(O::KlUnitSet, host.class, &[])]) != 0 {
+    if h(O::UnitSetContains, 0, &[unit_type, klass(host.class).mUnitSet as i64]) != 0 {
         flags |= k::EE_CALAMITY_TARGET_IN_SET;
     }
     if h(O::UnIsFoundation, t, &[]) != 0 {
@@ -1597,7 +1605,7 @@ fn can_cast_at(kl: P, mode: EeCalamityCastMode, cx: P, x: c_ulong, y: c_ulong, c
     let mut cast = cast_of(kl, cx, x, y);
     cast.mode = mode;
     cast.check = check;
-    cast.cost = h(O::KlCost, kl, &[]) as i32;
+    cast.cost = klass(kl).mCost as i64 as i32;
     let host = CastHost { class: kl, unit: cx, target_unit, target: 0, unit_class_index: 0, units: 0 };
     // SAFETY: our cast and host
     with_cast_host(host, |ffi| unsafe { ee_sim::tech::ffi::ee_calamity_can_cast_at(&cast, ffi) }) as c_long

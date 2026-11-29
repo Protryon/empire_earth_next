@@ -231,12 +231,8 @@ constexpr static const int32_t EE_CP_HERD_CAN_MOVE_ON = 74;
 
 constexpr static const int32_t EE_CP_HERD_TILE_AT = 75;
 
-/// unit `a`'s `mLastAttacker = NULL`; `mHolder->ReleaseHeld(a)`; `mHolder = NULL`
-constexpr static const int32_t EE_CP_HERD_ATTACKER_NULL = 76;
-
+/// `mHolder->ReleaseHeld(a)` (the two NULL stores, 76 and 78: herd_op over the record)
 constexpr static const int32_t EE_CP_HERD_RELEASE_HELD = 77;
-
-constexpr static const int32_t EE_CP_HERD_HOLDER_NULL = 78;
 
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
 constexpr static const int32_t EE_CP_HERD_GOAL_AT = 79;

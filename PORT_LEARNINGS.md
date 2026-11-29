@@ -43385,3 +43385,64 @@ merge caa5eaa61 (this round's own work): -237 lines, -11 files.
 - **Left**: EEMiniMap's corners, transformations and tail; the calamity's U2DPoint<unsigned long> tile; the GE
   classes' own Load/Save cases; EEGameStateOp's four constructors, PrefSet*BitDepth16, the capture's civilization
   points, the projectile start bridge (the census's last field-only cases of the lane).
+
+## The units' lane, round 15: the data records pass (RTSUnit's members, the goal offsets, the calamity class's pointers, the doppelganger's record; phase 1 over units/rec.rs; branch rust-units15, 2026-11-27)
+
+- **Phase 1 is a view before the host, not a rewrite of the bodies**: each host's Rust funnel (the `Game` impl's
+  `sr`, `ub`, `lf`, `world`, `world_f`, `spot`; cu_view, cond_host_view) answers the record ops first and falls back
+  to the C++ host; the constants stay, so the bodies' unit tests, whose mock hosts answer by op, are unchanged.
+  units/rec.rs gives a unit's records by its handle (rts, unit, complex, class, stats); a `bool` member is read as its
+  byte (`bool_byte`) and each answer keeps the C++ statement's cast (`(uint64_t)(int64_t)` of a `long`, a bool's 0/1).
+- **A record that takes over C++ pointer members**: opaque `EeCxx*` types renamed `class X` in cbindgen.toml (and
+  excluded), `#[repr(C)]` on them or `improper_ctypes` warns; `Default` can no longer be derived (raw pointers), so
+  a zeroed manual `Default`, and `Send`/`Sync` by hand. Before moving members, check no code copies the record
+  wholesale (RTSUnit's object kind and links must not travel with a copy); the C++ member initialisers become the
+  Rust constructor's stores.
+- **Read-modify-write FFI over a record keeps new members**: `ee_calamity_class_fill` copies the whole record in,
+  fills the numbers and writes it back, so the pointers appended to it survive; a body that built a fresh record
+  would have cleared them.
+- **The doppelganger record worked the second time** with the field order and names kept, the C++ math member left
+  a C++ member, every Rust offset derived from the record sizes and a C++ start-up check (`sDopFieldsChecked`)
+  behind it; round 14's crash cause stays unknown.
+- **A member right after a record** (the ghost's `mTransformation`) can be reached from Rust as the record's end
+  when C++ static_asserts `offsetof(X, member) == sizeof(void*) + sizeof(Record)`; the scratch copy then lives in a
+  Rust thread-local and the C++ static goes.
+- **One inline member, one caller**: 118 one-statement inline members of the unit headers had exactly one caller,
+  a host case; inlining them there (fork D's build/u15d/inline.py) shrank EEUnit.h by 103 lines with no behaviour
+  change. Skip an argument used twice that is not pure, a dangling `else` and a void call used as an expression.
+- **Two builds in one worktree race** (a background build still running when a second started): the second failed
+  on the language string table check; rerun alone.
+
+## The units lane, round 16: the lone gate, phase 1 in the lane's hosts, seven files folded, batch 33 merged
+
+- **A lone gate piece crashes the original twice.** Transport seed 7 with main's classic_lua tuning reaches a gate
+  piece whose posts and doors are all dead. An epoch's EEReplaceUnit on it calls GateReplaced, whose loop
+  (EEUCGate::GateReplaced, 0x6104ef) replaces `GetPart(complex, i)` with no null test: parts 0, 1 and 3 are null and
+  part 4 (the last linked part) is the gate itself. Skipping the null pieces is not enough: replacing the gate
+  itself calls GateReplaced again through EEReplaceUnit (the old piece still has no previous part) and the stack
+  overflows; and once it is skipped, the gate's next open or close (ActionChanged's two next parts) starts the action
+  of a null door. ucb_gate.rs and upd_split.rs now skip the null, self and repeated pieces (and a nested
+  GateReplaced); a full gate plays as before. Lesson: a fix on a crash path the original shares can only be judged by
+  running past it, to the end of the game: each fix here moved the fault 60 game seconds on.
+- **Reproducing with another branch's AI scripts**: `sim.py` stages the checkout's `data/ai` at start, so
+  `git checkout <branch> -- data/ai`, start the run, then `git restore --staged --worktree data/ai` once the stage is
+  made (about 45 s): the tree stays clean for commits while the run plays the other branch's scripts.
+- **Faults from EE-SIM resolve with llvm-symbolizer** over the exe and its pdb side by side
+  (`llvm-symbolizer --obj=build/clang/exe/EE-SIM.exe 0x...`): file and line of each Rust frame, inlined frames
+  included. A copy of the exe must keep the pdb's name (EE-SIM.pdb) beside it.
+- **Merging a batch that carries a branch we already have**: batch 33's first step was rust-units14, already in this
+  branch. Merging origin/rust in one go used batch 32 as the base and showed units 14's own changes as conflicts in
+  every file the round folded; merging the batch's units 14 merge commit (7bc9242e8) first moved the base, and the
+  real merge then held only the other lanes' changes. Theirs' changes in files this round deleted were ported onto
+  the files their code moved to (exact-text hunk replacement, the misses checked by hand: most were bodies the round
+  had already answered in Rust).
+- **diff3 conflicts of one-line host cases resolve mechanically**: ours, with theirs' per-line replacements of the
+  base applied (game headers 4 turned member calls into Rust calls line by line). The Rust conflicts (a match on
+  records versus theirs' `tech_cases` first) needed hand merging; `layout().unit_player` became a method on our
+  side (the RTSUnit record) while theirs read it as a field: the compiler names each.
+- **Wait conditions in a check chain must be ours**: a chain waiting for "no EE-SIM process" never ran on, because
+  other lanes always have one; wait on the run's own result files instead.
+- **Forks and the account limit**: fork C stopped on the account's usage limit after its commits but before its
+  checks and report; its work was checked on the lead's merged tip.
+
+Measures, gates and what is left: docs/progress/units.md "Round 16".

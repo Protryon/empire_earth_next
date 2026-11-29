@@ -669,7 +669,7 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
-        owned = at(owned, lay().unit_next);
+        owned = at(owned, lay().unit_next());
     }
     n as i64
 }
@@ -704,7 +704,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     for p in 0..players as u64 {
@@ -729,7 +729,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
                     }
                 }
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     (dead, simple)

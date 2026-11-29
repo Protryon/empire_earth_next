@@ -491,8 +491,24 @@ struct EeUnitsQueued;
 /// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
 struct EeUnitsWaypoints;
 
-/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
+/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
+/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
+struct RTSUnitObjectKind {
+  uint8_t mValue;
+};
+
+/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
+/// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 struct EeUnitsRtsUnitFields {
+  /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
+  struct RTSUnitLink *mTileNode;
+  /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
+  class RTSUnit *mNext;
+  class RTSUnit *mPrevious;
+  /// +0x14 its tile (0: not selectable by the hot keys)
+  class RTSTile *mTile;
+  /// +0x18 its owner
+  class EEPlayer *mPlayer;
   /// the unit's tile (-10000: off the map)
   long mTileX;
   long mTileY;
@@ -506,6 +522,10 @@ struct EeUnitsRtsUnitFields {
   bool mIsNodeFreed;
   /// named by the asserts "this->mIsValid == true"
   bool mIsValid;
+  /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
+  RTSUnitObjectKind mObjectKind;
+  /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+  bool mInUnitStore;
 };
 
 /// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
@@ -1545,7 +1565,8 @@ struct EeAreaEffectFields {
   bool mDirty;
 };
 
-/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order.
+/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
+/// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 struct EeCalamityClassFields {
   float mLifeTime;
   long mClassEnum;
@@ -1614,6 +1635,15 @@ struct EeCalamityClassFields {
   float mMinimumInterval;
   float mMaximumInterval;
   float mSightBonus;
+  /// the record's effects +0x94..+0xa0
+  class EEGraphicEffect *mGraphicEffect1;
+  class EEGraphicEffect *mGraphicEffect2;
+  class EEGraphicEffect *mGraphicEffect3;
+  class EEGraphicEffect *mGraphicEffect4;
+  /// the record's sounds +0xd4, +0xd8
+  class EESoundObject *mSound;
+  class EESoundObject *mSecondarySound;
+  class EEContagionFunctor *mFunctor;
 };
 
 /// An active calamity's plain members (`EECalamity` derives from it).
