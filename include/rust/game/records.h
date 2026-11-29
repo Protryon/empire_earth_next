@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/render/records.h"
 #include "lle/LowLevelEngineCore.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
@@ -15,11 +16,13 @@
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
 static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == alignof(EeGe3DPlane), "GE3DPlane is its Rust mirror EeGe3DPlane");
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
+static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
@@ -686,6 +689,16 @@ struct EeRtsMouseFields {
   bool mShiftMode;
   bool mBA2;
   bool mIsFrozen;
+  /// the unit calamities pick the unit under it
+  GE2DPoint mPosition;
+  /// the bounds the position is clamped to (SetBounds)
+  GERectangle mBounds;
+  /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
+  /// pictures, the in-frame and just-loaded flags)
+  EeGfxMouseFrame *mFrame;
+  /// (named by the ctor's asserts)
+  class TSCriticalSection *mRenderLock;
+  class TSCriticalSection *mInputLock;
 };
 
 /// `RTSUnitBucket`: the first unit of the bucket's chain and its count.

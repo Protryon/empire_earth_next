@@ -93,6 +93,9 @@ struct EeGfxGlowSpots;
 /// The icons' offsets and the frame's copy (owned by the record).
 struct EeGfxMarchingLists;
 
+/// The pointer's frame state (`RTSMouse` +0x0c, +0x24..+0x84, +0xa1, +0xa3 and `EEMouse` +0xa8).
+struct EeGfxMouseFrame;
+
 /// The effect's orbitals (`mOrbitals`, copies of the graphic's) and the angles the draw uses (`mAngles`).
 struct EeGfxOrbitals;
 

@@ -16,6 +16,8 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
 
+use crate::rts::cxx::EeCxxTsCriticalSection;
+
 /// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -33,6 +35,16 @@ pub struct EeRtsMouseFields {
     pub mShiftMode: bool,
     pub mBA2: bool,
     pub mIsFrozen: bool,
+    /// the unit calamities pick the unit under it
+    pub mPosition: Ge2DPoint,
+    /// the bounds the position is clamped to (SetBounds)
+    pub mBounds: GeRectangle,
+    /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
+    /// pictures, the in-frame and just-loaded flags)
+    pub mFrame: *mut ee_render::gfx::mouse_frame::EeGfxMouseFrame,
+    /// (named by the ctor's asserts)
+    pub mRenderLock: *mut EeCxxTsCriticalSection,
+    pub mInputLock: *mut EeCxxTsCriticalSection,
 }
 
 /// `GEVideoMode`.
@@ -49,12 +61,12 @@ pub struct EeRtsVideoMode {
 ee_base::cpp_shims! {
     trait MouseCpp;
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = ee_rtsmcpp_fields;
-    fn render_lock_slot(mouse: usize) -> *mut *mut c_void = ee_rtsmcpp_render_lock_slot;
-    fn input_lock_slot(mouse: usize) -> *mut *mut c_void = ee_rtsmcpp_input_lock_slot;
-    fn position(mouse: usize) -> *mut Ge2DPoint = ee_rtsmcpp_position;
-    fn bounds(mouse: usize) -> *mut GeRectangle = ee_rtsmcpp_bounds;
+    fn render_lock_slot(mouse: usize) -> *mut *mut c_void = rust::render_lock_slot;
+    fn input_lock_slot(mouse: usize) -> *mut *mut c_void = rust::input_lock_slot;
+    fn position(mouse: usize) -> *mut Ge2DPoint = rust::position;
+    fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
     fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = ee_rtsmcpp_frame_call;
-    fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = ee_rtsmcpp_slot;
+    fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void = rust::slot;
     fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = ee_rtsmcpp_display_size;
     fn debug_out_long(format: *const c_char, value: c_long) = ee_rtsmcpp_debug_out_long;
     fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = ee_rtsmcpp_screen_mode;
@@ -82,6 +94,38 @@ ee_base::cpp_shims! {
     fn surf_pixel_height(surface: usize) -> c_ulong = ee_rtsgcpp_surf_pixel_height;
     fn surf_dereference(surface: usize) = ee_rtsgcpp_surf_dereference;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> c_long = ee_rtsgcpp_surf_copy;
+}
+
+/// The calls [`MouseCpp`] answers in Rust: the record's members (through the one C++ call, `fields`, that finds the
+/// record in the class) and the frame's pointer slots (gfx mouse_frame.rs).
+#[cfg(not(test))]
+mod rust {
+    use super::*;
+    use core::ptr::addr_of_mut;
+
+    fn f(mouse: usize) -> *mut EeRtsMouseFields {
+        MouseCpp::fields(&mut ee_base::shim::ShimFfi, mouse)
+    }
+    pub fn render_lock_slot(mouse: usize) -> *mut *mut c_void {
+        // SAFETY: the live object's record
+        unsafe { addr_of_mut!((*f(mouse)).mRenderLock).cast() }
+    }
+    pub fn input_lock_slot(mouse: usize) -> *mut *mut c_void {
+        // SAFETY: as `render_lock_slot`
+        unsafe { addr_of_mut!((*f(mouse)).mInputLock).cast() }
+    }
+    pub fn position(mouse: usize) -> *mut Ge2DPoint {
+        // SAFETY: as `render_lock_slot`
+        unsafe { addr_of_mut!((*f(mouse)).mPosition) }
+    }
+    pub fn bounds(mouse: usize) -> *mut GeRectangle {
+        // SAFETY: as `render_lock_slot`
+        unsafe { addr_of_mut!((*f(mouse)).mBounds) }
+    }
+    pub fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void {
+        // SAFETY: the live object's frame
+        unsafe { ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_slot((*f(mouse)).mFrame, index as u32) }
+    }
 }
 
 const OK: c_long = 0;
