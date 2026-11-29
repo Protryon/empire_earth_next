@@ -44072,3 +44072,35 @@ the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f a
 - The families' own virtuals, the lobby's 19 hook layers (step 2), the remaining GUI hook layers (ImageComponent,
   RectangleComponent, ImageButton, ListAreaToolTip, ScrollAreaViewport, BrowserComponent, MSButtonBase's text pair),
   the Rust constructors, Button.cpp's and WindowManager.cpp's hosts; the config object model (step 3).
+
+## The scenario/RTS lane, round 1 (rust-scen1, 2026-11-28): editor units, RTSTile, the RTS records' pointers
+
+- Check the other lanes' branches for folds of your folder before planning file deletions: game core 20
+  (rust-core20) had folded all 16 Scenario Editor units into EEUIFScenarioEditor.cpp and the Scenario Manager's
+  four into EEScenarioManager.cpp, so a per-file target there was moot, and a trial merge of the fold over the
+  headers lane's include trims met about 85 conflicts. `git diff --stat <base>...<their branch> -- <your folders>`
+  for every active lane branch is cheap and settles who edits what.
+- `ee_base::cpp_shims!` takes a path as a call's answer (`fn terrain_type(tile: usize) -> c_long =
+  rust::terrain_type;`, two or more segments, resolved where the macro is invoked): ShimFfi calls the Rust function,
+  the trait and the fake stay. The answers go in a `#[cfg(not(test))] mod rust` beside the body, since only the
+  ShimFfi implementation names them.
+- cbindgen emits a function declared in a Rust `extern "C" {}` block when the block is in a module it parses:
+  `fn fputs(...)` in rts tile.rs became `extern int fputs(const char*, void*)` in rust/game/rts.h, which conflicts
+  with stdio.h's in every includer. Exclude the name in rust/cbindgen.toml (`exclude`).
+- A record's pointer to a C++ class stays typed for the C++ (`gPhysics->mThread->Post(...)` still compiles) with an
+  opaque Rust struct per class (`EeCxxTsThread { _opaque: [u8; 0] }`, rts/mod.rs) renamed `class TSThread` and
+  excluded in rust/cbindgen.toml, as unit_fields.rs does for the unit classes. Make it `#[repr(C)]`: a record that
+  holds it is returned by a `fields` shim, and clippy's improper_ctypes refuses a non-`#[repr(C)]` pointee there.
+  The same goes for another crate's Rust object the record points to (EeTimeTimer, EeGfxMouseFrame): an opaque
+  `EeCxx*` stand-in renamed `struct EeTimeTimer` (the elaborated name declares it in the records header). Check the
+  other lanes' branches for the same stand-ins first (LLE/UI 5 had five of them in rts/mod.rs).
+- A member with a default initializer or a constructor-list initializer (RTSGraphics' `mLobbyFrame = NULL`,
+  RTSMouse's `mFrame(ee_gfx_mouse_frame_new())`) loses it when it moves into a record base: set it in the
+  constructor's body (or check that the Rust construct already sets it).
+- A forwarding virtual whose only non-virtual callers are host cases the Rust override made (EETile's checksum, load,
+  dump and save called RTSTile::X through O::TlRts*) can become pure in the base once the Rust override calls the
+  base's Rust body directly.
+- After a merge of other lanes' folds, run the scenario capture even when your change is elsewhere: a one-call
+  shim deletion that rewrote `case X: Call(); return 0;` pairs to one line dropped seven `return 0;` lines in
+  EESMEffect.cpp's statement host (bd2915d33), so cases fell into the next one and every scenario game crashed.
+  A scan for a `case` line whose statement neither returns nor breaks, followed by another `case`, finds them.
