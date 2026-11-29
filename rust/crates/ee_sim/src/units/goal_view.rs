@@ -46,6 +46,10 @@ fn addr<T>(cell: &'static std::thread::LocalKey<Cell<T>>) -> i64 {
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+    // SAFETY: the goals hand over live units (goal_fwd_view.rs: the members' Rust bodies)
+    if let Some(v) = unsafe { crate::units::goal_fwd_view::goal_fwd(op, a, b, io) } {
+        return Some(v);
+    }
     match op {
         EE_UNITS_GOAL_HOST_CAN_CAST_AT => {
             io.i[7] = addr(&CAST);

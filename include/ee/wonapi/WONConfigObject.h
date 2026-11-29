@@ -7,6 +7,7 @@
 #include "ee/EEWonNet.h"
 #include "rust/won_net/cfgobject.h"
 #include "rust/won_lobby/cfgval.h"
+#include "ee/wonapi/WONDriver.h"
 namespace WONAPI {
 class ConfigParser;
 class StringParser;
@@ -16,7 +17,7 @@ typedef ConfigObject* (*ConfigObjectFactory)();
 // lobby and network round 35 (rust/crates/ee_won_lobby/src/cfgval.rs EeWonCfgVal, bound to the subclasses' members)
 // a configuration object (0x54 bytes in the original: LobbyConfig's members started at +0x54). Its children, child
 // iteration, registered key values and key groups and every method are ee_won's object (rust/crates/ee_won_net/src/
-// cfgobject.rs; ConfigObject.cpp keeps only its host): these are the forwards. The class keeps its vtable (the
+// cfgobject.rs; its host is in AsyncOp.cpp with the ops'): these are the forwards. The class keeps its vtable (the
 // subclasses override the eight hooks), its name, base name and parent (the subclasses read them) and the typed
 // values (cfgval.rs's, bound to the subclasses' members). An exception a hook let through comes back in a
 // CfgExc and is thrown again here, in the caller's frame, as the original's frames passed it on.
@@ -25,7 +26,7 @@ public:
     struct CfgExc { int mKind; bool mFlag; std::string mText; CfgExc() : mKind(0), mFlag(false) {} };
     static void Sink(void* c, const uint8_t* b, size_t n) { static_cast<std::string*>(c)->append((const char*)b, n); }
     static const uint8_t* B(const std::string& s) { return (const uint8_t*)s.data(); }
-    static bool Ret(int r, CfgExc& x); // throws x again (r < 0); defined with the host
+    static bool Ret(int r, CfgExc& x); // throws x again (r < 0); defined with the host (AsyncOp.cpp)
     static intptr_t Host(EeWonCfgoOp, void*, intptr_t, intptr_t, intptr_t, intptr_t, void*);
     ConfigObject() : mParent(NULL) { this->mObj = ee_won_cfgo_new(this, &ConfigObject::Host); }
     virtual ~ConfigObject() { ee_won_cfgo_free(this->mObj); }
@@ -40,13 +41,7 @@ public:
     virtual void Reset(bool inResetName) { ee_won_cfgo_reset(this->mObj, inResetName); }
     virtual void GetAllKeyValues(std::string& out) { ee_won_cfgo_get_all_key_values(this->mObj, Sink, &out); }
     virtual int SetKeyValue(const std::string& k, StringParser& v) { return ee_won_cfgo_set_key_value(this->mObj, B(k), k.length(), (EeWonCfgStringParser*)&v); }
-    void KeyAdd(const char* inKey, unsigned short& ioValue, unsigned short inDefault);
-    void KeyAdd(const char* inKey, bool& ioValue, bool inDefault);
-    void KeyAdd(const char* inKey, std::string& ioValue, const char* inDefault);
-    void KeyAdd(const char* inKey, std::wstring& ioValue, const wchar_t* inDefault);
-    void KeyAdd(const char* inKey, std::list<std::string>& ioValue, const char* inDefault, bool inFlag);
-    void RegisterIntValue(const char *theKey, int &theInt, int theDefVal = 0);
-    void RegisterIntListListValue(const char *theKey, std::list<std::list<int> > &theIntListList, const char *theDefVal = NULL, bool additive = false);
+    #include EE_WON_DRV(Config_ConfigObject) // the drivers' members (the C++ members they bind)
 
     void CopyKeyValsFrom(ConfigObject* f) { ee_won_cfgo_copy_key_vals_from(this->mObj, f->mObj); } // ordered, ignoring case
     ConfigObject* NextChild() { return (ConfigObject*)ee_won_cfgo_next_child(this->mObj); }

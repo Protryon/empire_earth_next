@@ -511,3 +511,63 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // out of line from ee/EEMessage.h (its Rust function headers stay out of it)
 NEMessage* EEMessage::BuildEEMessage(unsigned char* inMemory) { return (NEMessage*)ee_gamecpp_msg_build(inMemory); }
 unsigned long EEMessage::ExportSize() { return ee_gamecpp_msg_export_size(static_cast<NEMessage*>(this)); }
+
+// ---- the game messages' class (EEMRecord.cpp's until WON lobby/net 43; the two whole-object senders are
+// gamecpp mrecord.rs ee_gamecpp_new_full_options / ee_gamecpp_new_full_player)
+
+// port (round 10, lane C): the codec's and the record's bodies are gamecpp mrecord.rs's (each message hands its
+// members to the Rust as slots in wire order, the header's four first; the layout is ee_netmsg records.rs's)
+static_assert(sizeof(EEMRecordValue) == sizeof(EeGamecppMrValue) && offsetof(EEMRecordValue, mFloats) == offsetof(EeGamecppMrValue, floats)
+                  && offsetof(EEMRecordValue, mIsFloat) == offsetof(EeGamecppMrValue, is_float)
+                  && offsetof(EEMRecordValue, mString) == offsetof(EeGamecppMrValue, string)
+                  && offsetof(EEMRecordValue, mListElement) == offsetof(EeGamecppMrValue, list_element),
+              "gamecpp mrecord.rs EeGamecppMrValue");
+static_assert(sizeof(EEMRecord::mRecord) == 64 && sizeof(EEMessage::mFastSelectionID) == 1, "gamecpp mrecord.rs");
+
+// New (game messages lane, round 1): the codec's side of every game message, once. The message gives its codec
+// class and its members as slots in wire order (GetCodecSlots); these run the codec over them, as each class's own
+// ExportMessage, ExportSize and ImportMessage did.
+void EEMessage::ExportMessage(unsigned char** outPayloadPointer, unsigned long& outMessageSize)
+{
+    ee_gamecpp_msg_export(static_cast<NEMessage*>(this), outPayloadPointer, &outMessageSize);
+}
+
+void EEMessage::ImportMessage(unsigned char* inPayloadPointer)
+{
+    ee_gamecpp_msg_import(static_cast<NEMessage*>(this), inPayloadPointer);
+}
+
+// ---- EEMRecord (game messages lane, round 3): the record types' messages (ee/EEMessage.h; ee_netmsg records.rs) ----
+EEMRecordValue::EEMRecordValue(const GE2DPoint& inPoint) : mInteger(0), mIsFloat(true)
+{
+    this->mFloats[0] = inPoint.GetX();
+    this->mFloats[1] = inPoint.GetY();
+}
+
+EEMRecordValue::EEMRecordValue(const GEVector& inVector) : mInteger(0), mIsFloat(true)
+{
+    this->mFloats[0] = inVector.GetX();
+    this->mFloats[1] = inVector.GetY();
+    this->mFloats[2] = inVector.GetZ();
+}
+
+// a sender's: the members in wire order, then the ones off the wire (fewer leave the rest 0)
+EEMRecord::EEMRecord(unsigned char inType, std::initializer_list<EEMRecordValue> inValues)
+    : EEMessage(inType, (ee_netmsg_record_flags(inType) & EE_NETMSG_RECORD_WHEN_OUT) != 0)
+{
+    ee_gamecpp_mrecord_init(static_cast<NEMessage*>(this), reinterpret_cast<const EeGamecppMrValue*>(inValues.begin()), inValues.size());
+}
+
+// the codec over the slots, then the string member's text from where the codec found it (UWideString::Import), the
+// list's records from where it found them, the blob's bytes as many as it found
+void EEMRecord::ImportMessage(unsigned char* inPayloadPointer)
+{
+    ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inPayloadPointer, false);
+}
+// out of line from ee/EEMessage.h (its Rust function headers stay out of it)
+EEMRecord::EEMRecord(unsigned char* inData) : EEMessage(inData[1]) { ee_gamecpp_mrecord_import(static_cast<NEMessage*>(this), inData, true); }
+bool EEMRecord::GetSendToAllAndWaitMessageID(unsigned long& outID) const { return ee_gamecpp_mrecord_wait_id(static_cast<const NEMessage*>(this), &outID); }
+void EEMRecord::SetSendToAllAndWaitMessageID(unsigned long inID) { ee_gamecpp_mrecord_set_wait_id(static_cast<NEMessage*>(this), inID); }
+size_t EEMRecord::GetCodecSlots(EeNetMsgSlot* outSlots, uint32_t& outClass) { return ee_gamecpp_mrecord_slots(static_cast<NEMessage*>(this), outSlots, &outClass); }
+bool EEMRecord::IsResponse(NEMessage* inMessage) { return ee_gamecpp_mrecord_is_response(static_cast<NEMessage*>(this), inMessage); }
+unsigned char* EEMRecord::Field(uint32_t inIndex, size_t inSize) const { return ee_gamecpp_mrecord_field(static_cast<const NEMessage*>(this), inIndex, inSize); }

@@ -1516,7 +1516,8 @@ pub(crate) mod game {
                         if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
                             return v;
                         }
-                        ee_units_ub_host(op, a, b, c, d, e, f)
+                        crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
+                            .unwrap_or_else(|| ee_units_ub_host(op, a, b, c, d, e, f))
                     }
                 }
             }

@@ -54,6 +54,14 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
         EE_COMBAT_SHOT_R_PHYSICS_MODEL => null(world_field!(links(&k()?), mPhysicsModel).cast()),
         EE_COMBAT_SHOT_R_TICK => WorldView::global(&t)?.tick_ms() as i32,
         // ---- operations
+        // `theClass->CreateRemainsUnit(theUnit)` (its inline body's one call)
+        EE_COMBAT_SHOT_CREATE_REMAINS => {
+            let w = crate::units::uc_create::EE_UNITS_UC_DO_CREATE_REMAINS_UNIT;
+            let (none, nm) = (std::ptr::null(), std::ptr::null());
+            // SAFETY: the member's call on the live class and shot
+            unsafe { crate::units::uc_create::game::ee_units_uc_call(w, p(class), p(unit), 0, 0, 0, none, nm) };
+            0
+        }
         EE_COMBAT_SHOT_SET_ANIMATION => {
             // SAFETY: the member's call
             unsafe { ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, p(unit), i64::from(arg), -1, 0) };
@@ -164,6 +172,16 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             // SAFETY: as above
             let s = unsafe { UnitView::of(&t, unit) }?.stats()?;
             world_field!(stats_links(&s), mDeathSound) as usize as i64
+        }
+        // `theUnit->SetTransformation(*a, true)`: the transformation's x and y (its last column)
+        EE_COMBAT_SHOT_X_SET_TRANSFORMATION => {
+            // SAFETY: the plan's live transformation
+            let m = unsafe { &*(a as usize as *const [[f32; 4]; 4]) };
+            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_SET_TRANSFORMATION;
+            let (u, t) = (unit as usize as *mut c_void, a as usize as *const c_void);
+            // SAFETY: the member's call on the live shot
+            unsafe { crate::units::u12a_small::game::ee_units_cu_tiny(w, u, t, 1, 0, m[0][3], m[1][3], 0.0) };
+            0
         }
         EE_COMBAT_SHOT_X_LOCATION => {
             // SAFETY: as above

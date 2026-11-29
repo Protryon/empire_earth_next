@@ -366,7 +366,7 @@ mod game {
     use super::*;
     use std::ffi::c_void;
 
-    use crate::units::cls_host::ee_units_cls_cond_host;
+    use crate::units::cls_host::cond_host as ee_units_cls_cond_host;
 
     /// The unit stepped and `IsActive`'s action (the gather test's local; units round 14: was EEUnitAction.cpp's
     /// static)

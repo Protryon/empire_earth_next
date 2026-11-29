@@ -207,16 +207,12 @@ ptrdiff_t ee_won_modelbuf_call(void *obj,
                                ptrdiff_t b,
                                ptrdiff_t c);
 
-/// Binds the game's host.
-void ee_won_modelbuf_bind(EeWonModelBufHostFn host);
-
-/// As `ee_won_modelbuf_call`, the game's (LobbyModelHost.cpp): the config's ops answered from the lobby's record
-/// (lobbyconf.rs; the drivers' scripted hosts still see them through `ee_won_modelbuf_call`).
+/// The game's shells' buffer methods (WONLobbyModelObj.h: LobbyGame's WriteSummary .. GetStatusString, LobbyPlayer's
+/// ReadFromBuffer and WriteToBuffer): `game_call` on the shell.
 ///
 /// # Safety
-/// As `ee_won_modelbuf_call`.
+/// `obj` is a live game (a player for the player's calls); the arguments as `EeWonModelBufCall` documents.
 ptrdiff_t ee_won_modelbuf_game_call(void *obj,
-                                    EeWonModelBufHostFn host,
                                     EeWonModelBufCall which,
                                     ptrdiff_t a,
                                     ptrdiff_t b,
