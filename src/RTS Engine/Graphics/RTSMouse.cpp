@@ -28,20 +28,9 @@ static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceD
 // 0x5297a8: the pointer textures' transparent colour (blue)
 static GEColor sTransparencyColor(0.0f, 0.0f, 1.0f);
 
-// The frame's surface calls (ee_gfx mouse_frame.rs)
-static uint32_t EEMouseWidth(void* inSurface) { return (uint32_t)static_cast<GESurface*>(inSurface)->GetWidth(); }
-static uint32_t EEMouseHeight(void* inSurface) { return (uint32_t)static_cast<GESurface*>(inSurface)->GetHeight(); }
-static int32_t EEMouseCopy(void* inFrom, void* inTo, const EeGeRectangle* inSource, const EeGeRectangle* inDestination,
-                           bool inTransparent)
-{
-    GERectangle theSource = *reinterpret_cast<const GERectangle*>(inSource);   // CopyTo takes non-const references
-    GERectangle theDestination = *reinterpret_cast<const GERectangle*>(inDestination);
-    return (int32_t)(long)ee_dx7sf_copy_to(static_cast<GESurface*>(inFrom)->mDX7, static_cast<GESurface*>(inTo), reinterpret_cast<const float*>(&theSource), reinterpret_cast<const float*>(&theDestination), inTransparent);
-}
-static void EEMouseReference(void* inSurface) { static_cast<GESurface*>(inSurface)->Reference(); }
+// The frame's one surface call of the C++ (ee_gfx mouse_frame.rs: the sizes, copies and references are Rust's)
 static void EEMouseDereference(void* inSurface) { static_cast<GESurface*>(inSurface)->Dereference(); }
-static const EeGfxMouseSurfaces kMouseSurfaces = {EEMouseWidth, EEMouseHeight, EEMouseCopy, EEMouseReference,
-                                                  EEMouseDereference};
+static const EeGfxMouseSurfaces kMouseSurfaces = {EEMouseDereference};
 
 
 // the locks (Rust), then the frame

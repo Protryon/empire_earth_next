@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
 
-use crate::rts::cxx::{EeCxxGfxMouseFrame, EeCxxTsCriticalSection};
+use crate::rts::{EeCxxGfxMouseFrame, EeCxxTsSection};
 
 /// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -43,8 +43,8 @@ pub struct EeRtsMouseFields {
     /// pictures, the in-frame and just-loaded flags)
     pub mFrame: *mut EeCxxGfxMouseFrame,
     /// (named by the ctor's asserts)
-    pub mRenderLock: *mut EeCxxTsCriticalSection,
-    pub mInputLock: *mut EeCxxTsCriticalSection,
+    pub mRenderLock: *mut EeCxxTsSection,
+    pub mInputLock: *mut EeCxxTsSection,
 }
 
 /// `GEVideoMode`.

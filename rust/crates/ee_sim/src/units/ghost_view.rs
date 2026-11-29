@@ -35,6 +35,28 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
     let gc = || unsafe { ClassView::of(&t, (*g()?).mUnitClass as usize as u64) };
     Some(match op {
         EE_UNITS_GHOST_UNIT_TYPE => gc()?.unit_type() as c_long as i64,
+        // units round 15 (fork D): the dock and facing bodies over the ghost's tile
+        EE_UNITS_GHOST_DOCK_FACING => {
+            // SAFETY: as below
+            let (x, y) = unsafe { ((*g()?).mTileX, (*g()?).mTileY) };
+            i64::from(crate::units::ucn_noted::ee_units_ucn_facing(0, x as i32, y as i32))
+        }
+        EE_UNITS_GHOST_FACING_QUARTER => {
+            i64::from(crate::units::ucn_noted::ee_units_ucn_facing(2, b as c_long as i32, c as c_long as i32))
+        }
+        EE_UNITS_GHOST_SPACE_DOCK_YAW | EE_UNITS_GHOST_SPACE_DOCK_SITE_OPEN => {
+            use crate::units::uu_cloak::*;
+            // SAFETY: the live ghost's record
+            let (x, y, player) =
+                unsafe { ((*g()?).mTileX as i64, (*g()?).mTileY as i64, (*g()?).mPlayer as usize as u64) };
+            if op == EE_UNITS_GHOST_SPACE_DOCK_YAW {
+                // SAFETY: the world's live map
+                i64::from(unsafe { game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_YAW, 0, 0, x, y) } as u32)
+            } else {
+                // SAFETY: as above
+                i64::from(unsafe { game::ee_units_ck_body(EE_UNITS_CK_DO_SPACE_DOCK_SITE_OPEN, player, 0, x, y) } != 0)
+            }
+        }
         EE_UNITS_GHOST_CATEGORY => gc()?.category() as i64,
         EE_UNITS_GHOST_TILE_SIZE => gc()?.tile_size(),
         EE_UNITS_GHOST_IS_COMPLEX => world_field!(gc()?.fields(), mIsComplex) as i64,
@@ -149,6 +171,15 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_TILE_EXISTS => {
             let map = WorldView::global(&t)?.map()?;
             i64::from(map.tile(b as c_long as i64, c as c_long as i64).is_some())
+        }
+        // units round 16: `EEIsTileUnblocked(mPlayer, mUnitClass->GetUnitType(), map->GetTile(b, c))`
+        EE_UNITS_GHOST_TILE_UNBLOCKED => {
+            let map = WorldView::global(&t)?.map()?;
+            let tile = map.tile(b as c_long as i64, c as c_long as i64).map_or(0, |k| k.handle());
+            // SAFETY: as above
+            let player = unsafe { (*g()?).mPlayer } as usize as u64;
+            let unit_type = gc()?.unit_type() as c_long as i32;
+            i64::from(crate::units::uu_ffi::ee_units_uu_is_tile_unblocked(player, unit_type, tile))
         }
         EE_UNITS_GHOST_TILE_FIRST_NODE => {
             let map = WorldView::global(&t)?.map()?;

@@ -228,7 +228,7 @@ enum class EeWonFrontOp : uint32_t {
   GamesLineHeight,
   /// `*(GERectangle*)b = GetCopyTextRectangle()`.
   GamesCopyRect,
-  /// the copied line `b`'s field `c` (`EeWonFrontField`).
+  /// `&mCopyLineArray[b]`'s record (`EeWonFrontGamesFields`; records.rs).
   GamesLineGet,
   /// `mCopiedText->SetText(mCopyLineArray[b].mName)`.
   GamesTextSetLineName,
@@ -260,7 +260,7 @@ enum class EeWonFrontOp : uint32_t {
   RoomsLineHeight,
   /// `*(GERectangle*)b = GetCopyTextRectangle()`.
   RoomsCopyRect,
-  /// the copied line `b`'s field `c`.
+  /// `&mCopyLineArray[b]`'s record (`EeWonFrontRoomsFields`).
   RoomsLineGet,
   /// `mCopiedText->SetText(mCopyLineArray[b].mName)` (`c` 0) or its `mDescription` (`c` 1).
   RoomsTextSetLine,
@@ -288,7 +288,7 @@ enum class EeWonFrontOp : uint32_t {
   StatCopyCount,
   /// `*(GERectangle*)b = GetCopyTextRectangle()`.
   StatCopyRect,
-  /// the copied line `b`'s field `c`.
+  /// `&mCopyLineArray[b]`'s record (`EeWonFrontStatFields`).
   StatLineGet,
   /// `mText->SetText(mCopyLineArray[b].mText)`.
   StatTextSetLineText,
@@ -296,7 +296,7 @@ enum class EeWonFrontOp : uint32_t {
   StatDrawClipped,
   /// `DeleteAllEntries()`.
   StatClear,
-  /// the refresh's line's field `a` = `b`.
+  /// the refresh's line's record (`EeWonFrontStatFields`).
   StatLineSet,
   /// the refresh's line's `mText = UWideString(a)`.
   StatLineSetText,
@@ -393,40 +393,6 @@ enum class EeWonFrontCall : uint32_t {
   MuaCancel,
   /// EEUIEWNSSCancel::ProcessEvent.
   SsCancel,
-};
-
-/// A list line's number or flag (`GamesLineGet`, `RoomsLineGet`, `StatLineGet`, `StatLineSet`).
-enum class EeWonFrontField : uint32_t {
-  /// EEUICWNGBLine::mHumans.
-  Humans = 0,
-  /// EEUICWNGBLine::mPlayers.
-  Players,
-  /// EEUICWNGBLine::mHasPassword.
-  HasPassword,
-  /// EEUICWNGBLine::mIsPrivate.
-  IsPrivate,
-  /// EEUICWNGBLine::mIsInProgress.
-  IsInProgress,
-  /// EEUICWNRBLine::mNumGames.
-  NumGames,
-  /// EEUICWNRBLine::mNumPlayers.
-  NumPlayers,
-  /// EEUICWNSBStat::mL14.
-  L14,
-  /// EEUICWNSBStat::mL18.
-  L18,
-  /// EEUICWNSBStat::mNumGames.
-  StatNumGames,
-  /// EEUICWNSBStat::mL20.
-  L20,
-  /// EEUICWNSBStat::mL24.
-  L24,
-  /// EEUICWNSBStat::mL28.
-  L28,
-  /// EEUICWNSBStat::mL2C.
-  L2C,
-  /// EEUICWNSBStat::mTotalTime.
-  TotalTime,
 };
 
 /// The host: `(op, a, b, c) -> result`.

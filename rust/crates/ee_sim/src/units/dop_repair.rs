@@ -722,15 +722,7 @@ pub(crate) mod game {
             // SAFETY: the body runs inside the C++ member that handed over its live unit (the plain record reads
             // and stores first: cu_view.rs; a doppelganger's record from the host)
             unsafe {
-                let mut fields = || {
-                    ee_units_dop_host(
-                        crate::units::dop_file::EE_UNITS_DOP_FIELDS,
-                        unit as usize as *mut c_void,
-                        0,
-                        0,
-                        0,
-                    ) as usize as *mut crate::units::obj_fields::EeUnitsComplexDopFields
-                };
+                let mut fields = || crate::units::obj_fields::EeUnitsComplexDopFields::of(unit);
                 if let Some(v) = crate::units::cu_view::dop_view(op, unit, a, b, c, &mut fields) {
                     return v;
                 }

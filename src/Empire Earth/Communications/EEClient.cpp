@@ -78,16 +78,6 @@ unsigned long EEClient::HandleStartGame(unsigned long inParameter)
     ee_gamecpp_session(this, false, EE_NETMSG_SESS_DO_START_GAME, 0, 0, 0, 0, NULL, NULL);
     return 0;
 }
-
-// ------------------------------------------------------------------------- the client's plain tail
-
-// the client's plain tail (gamecpp session_objs.rs EeGamecppClientTail): mHasLeftGame .. mWasBooted
-static_assert(offsetof(EEClient, mUISlotNumber) - offsetof(EEClient, mHasLeftGame) == 1
-                  && offsetof(EEClient, mUF2) - offsetof(EEClient, mHasLeftGame) == 18
-                  && offsetof(EEClient, mIsExecutingSelection) - offsetof(EEClient, mHasLeftGame) == 20
-                  && offsetof(EEClient, mWasBooted) - offsetof(EEClient, mHasLeftGame) == 27,
-              "gamecpp session_objs.rs EeGamecppClientTail");
-
 // out of line from ee/EEClient.h (its Rust function headers stay out of it)
 EEClient::EEClient() : NESynchronousClient(GameHost<EEClient>) { ee_gamecpp_client_init(this); }
 EEClient::~EEClient() { ee_gamecpp_client_drop(this); }

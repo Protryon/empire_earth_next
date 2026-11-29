@@ -111,19 +111,6 @@ constexpr static const int32_t EE_WON_RTQ_BAD_USERS = 36;
 
 extern "C" {
 
-/// A request helper of a kind (`EE_WON_RTQ_*`) on the connection `conn` (a `RoutingConnection*`), its `count`
-/// values in the helper's parameter order (`num` a number or a buffer's presence; `data` / `len` a text's UTF-16
-/// little-endian units, a data type, a buffer's bytes, the recipients as 16-bit little-endian ids), with the
-/// completion (or null).
-///
-/// # Safety
-/// `conn` is a live connection; `values` holds `count` values whose bytes are valid for the call.
-void ee_won_routeconn_request(void *conn,
-                              int32_t kind,
-                              const EeWonAdminValue *values,
-                              size_t count,
-                              void *completion);
-
 /// A new routing op of a type (`RoutingOpType`) on the connection `conn` (borrowed: the C++ op holds its reference;
 /// the Rust op sends on it and leaves a group on it).
 EeWonRouteOp *ee_won_routeop_new_on(int32_t ty,

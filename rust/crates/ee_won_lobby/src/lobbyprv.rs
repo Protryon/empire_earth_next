@@ -102,23 +102,24 @@ pub enum EeWonLobbyPrvOp {
     ChatParserNew,
     /// `p->mUDPManager = new UDPManager`.
     UdpNew,
-    /// `p->mAccountServers = new ServerContext`.
+    /// `p->mAccountServers = new ServerContext`: the context's `RefCount*`.
     AccountServersNew,
-    /// `p->mAuthServers = new ServerContext`.
+    /// `p->mAuthServers = new ServerContext`: the context's `RefCount*`.
     AuthServersNew,
-    /// `p->mDirServers = new ServerContext`.
+    /// `p->mDirServers = new ServerContext`: the context's `RefCount*`.
     DirServersNew,
-    /// `p->mRoomDirServers = new ServerContext`.
+    /// `p->mRoomDirServers = new ServerContext`: the context's `RefCount*`.
     RoomDirServersNew,
-    /// `p->mFirewallDetectServers = new ServerContext`.
+    /// `p->mFirewallDetectServers = new ServerContext`: the context's `RefCount*`.
     FirewallServersNew,
-    /// `p->mPatchServers = new ServerContext`.
+    /// `p->mPatchServers = new ServerContext`: the context's `RefCount*`.
     PatchServersNew,
     /// `p->mAuthContext = new AuthContext`.
     AuthContextNew,
     /// `p->mAuthContext->SetServerContext(p->mAuthServers.get())`.
     AuthSetServers,
-    /// `p->mAccountLogic = new AccountLogic`.
+    /// `p->mAccountLogic = new AccountLogic` (this op and the six after it: the game's host answers the new logic's
+    /// `mRust`, which [`logic`] gives the game layers; a driver's 0).
     AccountLogicNew,
     /// `p->mDialogLogic = new DialogLogic`.
     DialogLogicNew,
@@ -316,6 +317,146 @@ struct Vals {
     status: i32,
     run_mode: i32,
     suspended: bool,
+    /// The logics' Rust objects, in [`Logic`]'s order (the game's host answers each `*LogicNew` op with its
+    /// `mRust`; the drivers' 0: none, their hosts answer the logics' calls)
+    logics: [usize; 7],
+    /// `mChatCommandParser`, `mUDPManager` (the game's host answers their `*New` ops with them; the drivers' 0;
+    /// the manager cleared by the destructor's `UdpClear`)
+    parser: usize,
+    udp: usize,
+    /// The server contexts' `RefCount*`s, in [`Servers`]'s order (the game's host answers each `*ServersNew` op
+    /// with its new context; the drivers' 0)
+    servers: [usize; 6],
+}
+
+/// The lobby's server contexts (WONLobbyPrv's mAccountServers .. mPatchServers, in the `*ServersNew` ops' order).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Servers {
+    Account,
+    Auth,
+    Dir,
+    RoomDir,
+    Firewall,
+    Patch,
+}
+
+/// `LobbyGetXServers()`: the context's `RefCount*`, borrowed (None without the game's lobby: the host's).
+pub(crate) fn servers(s: Servers) -> Option<*mut c_void> {
+    let p = vals().as_ref().map_or(0, |v| v.servers[s as usize]);
+    (p != 0).then_some(p as *mut c_void)
+}
+
+/// The lobby's logics (WONLobbyPrv's mAccountLogic .. mPingLogic, in the `*LogicNew` ops' order).
+// (every kind is a row of the table, in order, whether or not a game layer reads it yet)
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Logic {
+    Account,
+    Dialog,
+    Init,
+    Routing,
+    Staging,
+    Lan,
+    Ping,
+}
+
+/// Logic `l`'s Rust object (`gLobbyData->mXLogic->mRust`): the game's, while its lobby lives (None otherwise: the
+/// caller leaves the op to its host).
+pub(crate) fn logic(l: Logic) -> Option<*mut c_void> {
+    let p = vals().as_ref().map_or(0, |v| v.logics[l as usize]);
+    (p != 0).then_some(p as *mut c_void)
+}
+
+/// `gLobbyData->mDialogLogic->Call(call, a, b, c)` (None: the host's, as [`logic`]).
+pub(crate) fn dlg_call(call: crate::dlglogic::EeWonDlgLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(Logic::Dialog)?;
+    // SAFETY: the live lobby's dialog logic (the lock is not held over the call)
+    Some(unsafe { crate::dlglogic::ee_won_dlglogic_call(p.cast(), call, a, b, c, 0, 0) })
+}
+
+/// `gLobbyData->mDialogLogic->Call(RunOpWithStatus, op, &title, &details, mode, timeout)` with the resource rows'
+/// strings (None: the host's).
+pub(crate) fn run_with_status(op: isize, title: isize, details: isize, mode: isize, timeout: isize) -> Option<isize> {
+    let p = logic(Logic::Dialog)?;
+    let (t, d) = (crate::resource::string_slot(title as usize), crate::resource::string_slot(details as usize));
+    // SAFETY: as `dlg_call`
+    unsafe {
+        crate::dlglogic::ee_won_dlglogic_call(
+            p.cast(),
+            crate::dlglogic::EeWonDlgLogicCall::RunOpWithStatus,
+            op,
+            t,
+            d,
+            mode,
+            timeout,
+        )
+    };
+    Some(0)
+}
+
+/// `gLobbyData->mPingLogic` or `mInitLogic`'s `Call(call, a, b, c)` (None: the host's).
+pub(crate) fn logic_call(l: Logic, call: crate::logics::EeWonLogicCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(l)?;
+    // SAFETY: the live lobby's logic of an EeWonLogic kind
+    Some(unsafe { crate::logics::ee_won_logic_call(p.cast(), call, a, b, c) })
+}
+
+/// `gLobbyData->mStagingLogic->Call(call, a, b, c)` (None: the host's).
+pub(crate) fn staging_call(call: crate::stagingobj::EeWonStagingCall, a: isize, b: isize, c: isize) -> Option<isize> {
+    let p = logic(Logic::Staging)?;
+    // SAFETY: the live lobby's staging logic
+    Some(unsafe { crate::stagingobj::ee_won_staging_call(p.cast(), call, a as *mut c_void, b as *mut c_void, c, 0) })
+}
+
+/// `gLobbyData->mRoutingLogic->Call(call, a, b)` (None: the host's).
+pub(crate) fn route_call(call: crate::routelogic::EeWonRouteLogicCall, a: isize, b: isize) -> Option<isize> {
+    let p = logic(Logic::Routing)?;
+    // SAFETY: the live lobby's routing logic
+    Some(unsafe { crate::routelogic::ee_won_routelogic_call(p.cast(), call, a, b) })
+}
+
+/// The staging logic's slot `slot` (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; borrowed; None: the host's).
+pub(crate) fn staging_slot(slot: i32) -> Option<isize> {
+    let p = logic(Logic::Staging)?;
+    // SAFETY: the live lobby's staging logic
+    let shell = unsafe { (*p.cast::<crate::stagingobj::EeWonStaging>()).shell() };
+    Some(crate::logicshell::slot(shell, slot) as isize)
+}
+
+/// `LobbyGetChatCommandParser()` (None: no lobby or a driver's, the host's).
+pub(crate) fn chat_parser() -> Option<isize> {
+    vals().as_ref().map(|v| v.parser as isize).filter(|&p| p != 0)
+}
+
+/// `LobbyGetUDPManager()` (None: as [`chat_parser`]; 0 once the lobby's destructor cleared it).
+pub(crate) fn udp_manager() -> Option<isize> {
+    vals().as_ref().filter(|v| v.parser != 0).map(|v| v.udp as isize)
+}
+
+/// `GetMyLobbyGame()`: the game we are in (None: the host's).
+pub(crate) fn my_game() -> Option<isize> {
+    staging_slot(0)
+}
+
+/// `GetMyLobbyClient()`: our own client in the current game (None: the host's).
+pub(crate) fn my_client() -> Option<isize> {
+    staging_slot(1)
+}
+
+/// `LobbyGetServerList()`: the routing logic's server list (None: the host's).
+pub(crate) fn server_list() -> Option<isize> {
+    let p = logic(Logic::Routing)?;
+    // SAFETY: the live lobby's routing logic
+    let shell = unsafe { (*p.cast::<crate::routelogic::EeWonRouteLogic>()).shell() };
+    Some(crate::logicshell::slot(shell, 0) as isize)
+}
+
+/// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
+/// without a lobby).
+#[no_mangle]
+pub extern "C" fn ee_won_lobbyprv_staging_slot(slot: i32) -> *mut c_void {
+    staging_slot(slot).unwrap_or(0) as *mut c_void
 }
 
 impl Vals {
@@ -337,6 +478,10 @@ impl Vals {
             status: 0,
             run_mode: 1,
             suspended: false,
+            logics: [0; 7],
+            parser: 0,
+            udp: 0,
+            servers: [0; 6],
         }
     }
 }
@@ -349,6 +494,12 @@ fn vals() -> std::sync::MutexGuard<'static, Option<Vals>> {
 
 fn set(f: EeWonLobbyPrvField, v: i64) {
     ee_won_lobbyprv_set(f, v);
+}
+
+/// `LobbyIsBehindFirewall()` (`behind`) or `LobbyIsFirewallTestDone()`: 0 or 1 (the hosts' answers in the game).
+pub(crate) fn firewall_flag(behind: bool) -> isize {
+    use EeWonLobbyPrvField as F;
+    (ee_won_lobbyprv_get(if behind { F::BehindFirewall } else { F::FirewallTestDone }) != 0) as isize
 }
 
 /// A member's value (without a lobby: `WS_None` for the version status, else 0).
@@ -715,6 +866,23 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
                 if o == Op::ConfigNew {
                     crate::lobbyconf::ee_won_lobbyconf_set_current(r as *mut crate::lobbyconf::EeWonLobbyConf);
                 }
+                let first = Op::AccountLogicNew as u32;
+                if o == Op::ChatParserNew || o == Op::UdpNew {
+                    if let Some(v) = vals().as_mut() {
+                        *(if o == Op::UdpNew { &mut v.udp } else { &mut v.parser }) = r as usize;
+                    }
+                }
+                let servers = Op::AccountServersNew as u32;
+                if (servers..=Op::PatchServersNew as u32).contains(&(o as u32)) {
+                    if let Some(v) = vals().as_mut() {
+                        v.servers[(o as u32 - servers) as usize] = r as usize;
+                    }
+                }
+                if (first..=Op::PingLogicNew as u32).contains(&(o as u32)) {
+                    if let Some(v) = vals().as_mut() {
+                        v.logics[(o as u32 - first) as usize] = r as usize;
+                    }
+                }
             }
             0
         }
@@ -724,6 +892,9 @@ fn call(prv: usize, call: EeWonLobbyPrvCall, a: isize, b: isize, op: &dyn Fn(Op,
             if on(Op::UdpIs) != 0 {
                 on(Op::UdpClose);
                 on(Op::UdpClear);
+                if let Some(v) = vals().as_mut() {
+                    v.udp = 0;
+                }
             }
             if on(Op::AuthIs) != 0 {
                 on(Op::AuthKill);

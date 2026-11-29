@@ -997,17 +997,8 @@ struct EeGfxMouseView {
   float *sensitivity;
 };
 
-/// The surface calls the frame makes (`GESurface`).
+/// The surface call the frame makes of the C++ (`GESurface::Dereference`, whose last one deletes the surface).
 struct EeGfxMouseSurfaces {
-  uint32_t (*width)(void *surface);
-  uint32_t (*height)(void *surface);
-  /// `from->CopyTo(to, source, destination, transparent)`
-  int32_t (*copy)(void *from,
-                  void *to,
-                  const EeGeRectangle *source,
-                  const EeGeRectangle *destination,
-                  bool transparent);
-  void (*reference)(void *surface);
   void (*dereference)(void *surface);
 };
 

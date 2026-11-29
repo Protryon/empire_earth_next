@@ -2603,7 +2603,8 @@ void ee_ge_win_resize(EeGeWin *p, unsigned long width, unsigned long height);
 /// `GEInitialize(directory, instance)` (the directory is not read).
 long ee_ge_initialize(void *instance);
 
-/// Turns the arrays' capture on or off.
+/// Turns the arrays' capture and the memory surfaces (`dx7::surfstore`: the surfaces and screens made from now on)
+/// on or off.
 void ee_ge_store_capture(bool on);
 
 /// The shadow of the C++ vertex array `array` into `out`; false when it has none.

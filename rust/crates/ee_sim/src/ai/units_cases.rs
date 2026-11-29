@@ -22,14 +22,11 @@ pub const EE_AI_UNITS_HOST_UPGRADE_AT: i32 = 142;
 /// `EEGatherGoalCast(a->GetGoalState())` of unit `a`; the gather goal `a`'s `GetGatherResource()` (an `RTSUnit*`)
 pub const EE_AI_UNITS_HOST_GATHER_GOAL: i32 = 143;
 pub const EE_AI_UNITS_HOST_GATHER_RESOURCE: i32 = 144;
-/// the player's `mActiveGroup`; its `Clear()`
-pub const EE_AI_UNITS_HOST_ACTIVE_GROUP: i32 = 145;
+/// the player's `mActiveGroup`'s `Clear()`
 pub const EE_AI_UNITS_HOST_GROUP_CLEAR: i32 = 146;
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)
 pub const EE_AI_UNITS_HOST_EXEC_RUN: i32 = 147;
 /// the player's `mSlot`; `mSlot = a`; `gWorld.GetPlayerBySlot(a) == me`
-pub const EE_AI_UNITS_HOST_SLOT: i32 = 148;
-pub const EE_AI_UNITS_HOST_SET_SLOT: i32 = 149;
 pub const EE_AI_UNITS_HOST_SLOT_IS_ME: i32 = 150;
 /// the player's `mTechnologies->Get(a)`; `CanAfford(a, 0x20, 1)`
 pub const EE_AI_UNITS_HOST_NODE_OF: i32 = 151;
@@ -143,7 +140,9 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
             UnitView::of(&t, resource as u64).filter(|u| u.valid()).map_or(0, |u| i64::from(u.id()))
         }
         EE_AI_UNITS_HOST_SELECT_BEGIN => {
-            if cpp(EE_AI_UNITS_HOST_ACTIVE_GROUP, me, 0, 0, 0, null) == 0 {
+            // `mActiveGroup == NULL` (`me` the computer player, its `EEPlayer` base at offset 0)
+            // SAFETY: the live player's record
+            if unsafe { (*crate::world::player_fields::objects_of(me as usize as u64)).mActiveGroup.is_null() } {
                 0
             } else {
                 cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
@@ -260,12 +259,17 @@ fn exec(me: *mut c_void, out: *mut c_void) {
         return;
     }
     let null = std::ptr::null_mut();
-    let slot = cpp(EE_AI_UNITS_HOST_SLOT, me, 0, 0, 0, null);
-    cpp(EE_AI_UNITS_HOST_SET_SLOT, me, BORROWED_SLOT, 0, 0, null);
+    // the computer player's RTSPlayer record (its EEPlayer base at 0)
+    let rts = crate::world::player_fields::rts_of(me as u64);
+    // SAFETY: the host's live computer player, on the simulation thread
+    let slot = unsafe { (*rts).mSlot };
+    // SAFETY: as above
+    unsafe { (*rts).mSlot = BORROWED_SLOT as u8 };
     if m.mode == MODE_BORROWED || cpp(EE_AI_UNITS_HOST_SLOT_IS_ME, me, BORROWED_SLOT, 0, 0, null) != 0 {
         cpp(EE_AI_UNITS_HOST_EXEC_RUN, me, kind, BORROWED_SLOT, 0, out);
     }
-    cpp(EE_AI_UNITS_HOST_SET_SLOT, me, slot, 0, 0, null);
+    // SAFETY: as above
+    unsafe { (*rts).mSlot = slot };
     if m.mode == MODE_SELECTION {
         cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
     }

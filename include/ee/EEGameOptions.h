@@ -8,7 +8,7 @@
 #ifndef EE_EEGAMEOPTIONS_H
 #define EE_EEGAMEOPTIONS_H
 
-#include "rust/game/records.h"
+#include "rust/sim/records.h"
 
 class FSFile;
 class TSReadWriteLock;
@@ -19,7 +19,7 @@ class TSReadWriteLock;
 // (gameoptions.yaml); these are not.
 static const unsigned long kLoadTypeCount = 6;
 
-// The slot's plain members are EeAppOptionsPlayerFields (rust/ee_app.h; ee_app game_options.rs: mType, mLoadedType,
+// The slot's plain members are EeAppOptionsPlayerFields (rust/sim/records.h; ee_sim app options_fields.rs: mType, mLoadedType,
 // mPing, mSlot, mColor, mTeam, mStartingCitizens, mTransferID, mIsLocal, mIsReady, mB36, mEngine), the base of the
 // class; the name stays here. The bodies are Rust (EEGameOptions.cpp).
 class EEGameOptionsPlayer : public EeAppOptionsPlayerFields {
@@ -35,7 +35,7 @@ public:
     UWideString mName;                      // +0x08 in the original
 };
 
-// The options' plain members are EeAppOptionsFields (rust/ee_app.h; ee_app game_options.rs: mGameSpeed (option 10),
+// The options' plain members are EeAppOptionsFields (rust/sim/records.h; ee_sim app options_fields.rs: mGameSpeed (option 10),
 // mLoadType (0 new game, 1 scenario, 2 saved game ...; < kLoadTypeCount), mMapSize (1), mEpochStart (4), mEpochEnd
 // (5), mVariant (8), mResources (3), mUnitLimit (6), mWondersForVictory (7), mDifficulty (9), mCampaignChecksum,
 // mVictory (17), mLockTeams (14), mLockSpeed (15), mRevealMap (13), mCheatCodes (16), mRecordGames (11),

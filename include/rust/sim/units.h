@@ -696,9 +696,6 @@ constexpr static const int32_t EE_UNITS_CZ_TILE_CONTINENT = 9;
 /// `gContinentManager.GetContinent(unit a, kAIPathLandMass)`
 constexpr static const int32_t EE_UNITS_CZ_UNIT_CONTINENT = 10;
 
-/// `EEBlockTakes(a, v0, v1, v2, v3, v3, 0)`
-constexpr static const int32_t EE_UNITS_CZ_BLOCK_TAKES = 11;
-
 /// `gWorld.mMap->GetTile(v0, v1)`
 constexpr static const int32_t EE_UNITS_CZ_TILE = 12;
 
@@ -1013,9 +1010,6 @@ constexpr static const int32_t EE_UNITS_CLS_FLIGHT_TARGET = 21;
 /// unit `a`'s `DropPath()`
 constexpr static const int32_t EE_UNITS_CLS_DROP_PATH = 22;
 
-/// class `b`'s `AddWaypointAt(unit a, io.p, c != 0)`
-constexpr static const int32_t EE_UNITS_CLS_ADD_WAYPOINT = 23;
-
 /// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
 constexpr static const int32_t EE_UNITS_CLS_PATH_TOWARD = 24;
 
@@ -1042,12 +1036,6 @@ constexpr static const int32_t EE_UNITS_CLS_COMMAND_TYPE = 31;
 
 /// class `b`'s `GetGroundHeight(io.p, &io.f)`
 constexpr static const int32_t EE_UNITS_CLS_GROUND_HEIGHT = 32;
-
-/// class `b`'s `IsBombOnTarget(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_BOMB_ON_TARGET = 33;
-
-/// class `b`'s `IsAwayFromGoal(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_AWAY_FROM_GOAL = 34;
 
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 constexpr static const int32_t EE_UNITS_CLS_PROJECTILE_CATEGORY = 35;
@@ -1160,9 +1148,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_PATH_ATTEMPTS = 50;
 /// goal `b`'s `GetSidestepCount()`
 constexpr static const int32_t EE_UNITS_CLS_MV_SIDESTEP = 51;
 
-/// goal `b`'s `SetGroupPathState(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_GROUP_PATH_STATE = 52;
-
 /// goal `b`'s `GetAttackTarget()->GetComplexUnit()`
 constexpr static const int32_t EE_UNITS_CLS_MV_ATTACK_TARGET = 53;
 
@@ -1246,9 +1231,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_GATHER_RESOURCE = 210;
 
 /// unit `b`'s `mResourceType == kResourceWood`
 constexpr static const int32_t EE_UNITS_CLS_MV_RESOURCE_IS_WOOD = 211;
-
-/// goal `b`'s `SetSidestepCount(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_SIDESTEP = 212;
 
 /// `unit->mBoundedPathTiles.push_back((io.a, io.b))`
 constexpr static const int32_t EE_UNITS_CLS_MV_PUSH_BOUNDED = 213;
@@ -4418,12 +4400,6 @@ constexpr static const int32_t EE_UNITS_DOP_CONTACTS_UNIT = 343;
 /// the scratch contacts' entry `b`'s unit's `AddContact((EEComplexUnit*)a)`
 constexpr static const int32_t EE_UNITS_DOP_CONTACTS_ADD = 344;
 
-/// the doppelganger's `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_FIELDS = 10000;
-
-/// `dynamic_cast<EEComplexDoppelganger*>(a)`'s `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_OTHER_FIELDS = 10001;
-
 /// `mTransformation = dynamic_cast<EEComplexDoppelganger*>(a)->mTransformation`
 constexpr static const int32_t EE_UNITS_DOP_COPY_TRANSFORMATION = 10002;
 
@@ -5804,9 +5780,6 @@ constexpr static const uint64_t TOWN_CENTER = 35;
 
 constexpr static const uint64_t CAPITOL = 41;
 
-/// the game options' `mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_GAME_OVER_SCENARIO = 1;
-
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 constexpr static const int32_t EE_UNITS_GAME_OVER_DEFEAT_RULE = 2;
 
@@ -6175,6 +6148,9 @@ constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT = 4021;
 
 /// `sprintf(theText, "The Object Type was %s", mUnitClass->mName)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT = 4023;
+
+/// `(const char*)mUnitClass->mName` (units round 16: the text above is formatted in ghost_scratch_view.rs)
+constexpr static const int32_t EE_UNITS_GHOST_M_CLASS_NAME = 4040;
 
 /// checksum `a`'s `AddChecksum(theText, b)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_ADD = 4022;
@@ -6670,9 +6646,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_PLAY_SOUND = 48;
 /// `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
 constexpr static const int32_t EE_UNITS_GROUP_OP_ACK_DELAY = 49;
 
-/// player `a`'s `mViewedUnit = b`
-constexpr static const int32_t EE_UNITS_GROUP_OP_SET_VIEWED_UNIT = 50;
-
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CLASS_COUNT = 51;
 
@@ -6914,8 +6887,6 @@ constexpr static const int32_t EE_UNITS_PG_KILL = 2;
 constexpr static const int32_t EE_UNITS_PG_KILL_UNIT = 3;
 
 constexpr static const int32_t EE_UNITS_PG_REMOVE_GROUP = 4;
-
-constexpr static const int32_t EE_UNITS_PG_UNIT_ID = 5;
 
 constexpr static const int32_t EE_UNITS_PG_FIND_UNIT = 6;
 
@@ -7746,6 +7717,12 @@ constexpr static const uint32_t EE_UNITS_LISTS_PATROLS = 11;
 constexpr static const uint32_t EE_UNITS_LISTS_SITES = 12;
 
 constexpr static const uint32_t EE_UNITS_LISTS_WONDERS = 13;
+
+/// `mPendingUnits`, `mKilledUnits` (were `std::vector<RTSUnit*>` on EEPlayer; rts units.rs: the units waiting to be
+/// added, the units queued for deletion; plain lists, their references the bodies')
+constexpr static const uint32_t EE_UNITS_LISTS_PENDING = 14;
+
+constexpr static const uint32_t EE_UNITS_LISTS_KILLED = 15;
 
 /// The host's operations (`ee_units_lists_host(op, value)`).
 constexpr static const int32_t EE_UNITS_LISTS_HOST_REFERENCE = 0;
@@ -10017,7 +9994,7 @@ constexpr static const int32_t EE_UNITS_UAI_CP_RESPONSE_RANGE = 127;
 /// `io.f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue`
 constexpr static const int32_t EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE = 128;
 
-/// `mPlayer->mHumanPlayer != NULL`
+/// `mPlayer->mHumanPlayer != NULL` (the game's host answers it from the record: cu_view.rs)
 constexpr static const int32_t EE_UNITS_UAI_HAS_HUMAN = 129;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsValidTile(c, d)` (as `unsigned long`s)
@@ -15743,7 +15720,7 @@ constexpr static const int32_t EE_UNITS_LF_HEAL_THRESHOLD = 37;
 /// unit `a`'s `mPlayer`
 constexpr static const int32_t EE_UNITS_LF_PLAYER = 38;
 
-/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0`
+/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_LF_ALLIED = 39;
 
 /// `gUnitSetManager.GetSize()`
@@ -15953,7 +15930,7 @@ constexpr static const int32_t EE_UNITS_LF_Z = 28;
 /// unit `a`'s `mPlayer == unit->mPlayer`
 constexpr static const int32_t EE_UNITS_SR_SAME_PLAYER = 1;
 
-/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0`
+/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_SR_ENEMY = 2;
 
 /// complex unit `a`'s `mHitPoints`
@@ -17194,6 +17171,18 @@ struct EeUnitsGoalContext {
   void *dump;
 };
 
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
+/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
+/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+struct EeUnitsDopFields {
+  /// the tile it stands on
+  class RTSTile *mTile;
+  /// referenced; its id between Load and RepairPointers
+  class EEUnit *mUnit;
+  /// the player who sees it; its index between Load and RepairPointers
+  class EEPlayer *mPlayer;
+};
+
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
 /// (the world table's rows, ee/EEWorldConstants.h)
 constexpr static const int64_t WORLD_ELEVATION_ROWS[4] = { 53, 54, 55, 56, };
@@ -17818,25 +17807,6 @@ extern int64_t ee_units_dop_host(int32_t op, void *unit, uint64_t a, int64_t b, 
 /// # Safety
 /// `unit` is a live `EEComplexUnit` being loaded, on the simulation thread.
 int64_t ee_units_dop_repair_pointers(void *unit, uint32_t major, uint32_t minor);
-
-/// TEST ONLY: begins a dry run of this thread over the selection's units (`count` ids); its reference, which the
-/// bodies take as the sender's selection.
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null for 0).
-void *ee_units_dry_begin(const uint32_t *ids,
-                         size_t count);
-
-/// TEST ONLY: the length of this thread's dry log so far.
-size_t ee_units_dry_log_len();
-
-/// TEST ONLY: ends the dry run: its log into `out` (room for `ee_units_dry_log_len()` words), the keeps'
-/// disagreements into `mismatches`; the number of words.
-///
-/// # Safety
-/// `out` has room for the log; `mismatches` is valid.
-size_t ee_units_dry_end(uint32_t *out,
-                        uint32_t *mismatches);
 
 /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
 ///
@@ -18791,8 +18761,6 @@ extern uint8_t ee_units_host_technology_contains(void *player,
 extern int64_t ee_units_host_calamity_cost(void *class_);
 
 extern void ee_units_host_unit_clear_goals(uint32_t unit);
-
-extern void *ee_units_host_player_selection(void *player);
 
 extern uint8_t ee_units_host_unit_seen_by(uint32_t unit, void *player);
 
@@ -21389,8 +21357,6 @@ extern void *ee_units_uu_host_tiles_new();
 extern void ee_units_uu_host_tiles_delete(void *v);
 
 extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
-
-extern uint8_t ee_units_uu_host_reserved(uint64_t group, const float *point);
 
 extern void ee_units_uu_host_ground_point(const float *point, float *out);
 

@@ -5,10 +5,10 @@
 
 pub use crate::app::ambient::{EeAppAmbientCounts, EeAppAmbientFields, EeAppAmbientSoundFields};
 pub use crate::app::camera::EeAppCameraFields;
-pub use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 pub use crate::app::settings::EeAppSettingsFields;
 pub use crate::civilization::EeGameCivFields;
 pub use crate::rts::graphics::EeRtsGraphicsFields;
+pub use crate::rts::minimap::EeRtsMiniMapFields;
 pub use crate::rts::mouse::EeRtsMouseFields;
 pub use crate::rts::physics::EeRtsPhysicsFields;
 pub use crate::rts::units::EeRtsUnitBucket;

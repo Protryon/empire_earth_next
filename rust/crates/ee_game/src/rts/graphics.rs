@@ -15,7 +15,7 @@ use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
 
-use crate::rts::cxx::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
+use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
 
 /// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
 #[repr(C)]

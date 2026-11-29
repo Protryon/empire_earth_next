@@ -79,9 +79,6 @@ constexpr static const int32_t EE_ASTAR_CM_AREA_CREATE = 33;
 /// area `h0`'s `RemoveTile((i0, i1))` (1/0; a forest's own)
 constexpr static const int32_t EE_ASTAR_CM_AREA_REMOVE_TILE = 34;
 
-/// the town `h[0]`'s `mTownID`
-constexpr static const int32_t EE_ASTAR_CM_TOWN_ID = 41;
-
 /// `gContinentManager.Clear(gWorld.mMap)`, `.BuildRegions(gWorld.mMap)`
 constexpr static const int32_t EE_ASTAR_CM_CLEAR_MAP = 42;
 
@@ -1632,16 +1629,10 @@ void ee_astar_cm_apply_links(const EeAStarCmRecord *r, EeSubSectorLinks *links);
 /// As `remove_sub_sectors`; `r` the manager's record.
 void ee_astar_cm_remove_sub_sectors(EeAStarCmRecord *r, uint64_t sector);
 
-/// `Reset()`.
-///
-/// # Safety
-/// `r` the live record, not in use elsewhere.
-void ee_astar_cm_reset_all(EeAStarCmRecord *r);
-
 /// `Shutdown()` of the manager: `Reset`, then the four grids freed.
 ///
 /// # Safety
-/// As `ee_astar_cm_reset_all`.
+/// `r` the live record, not in use elsewhere.
 void ee_astar_cm_shutdown(EeAStarCmRecord *r);
 
 /// `~EEAIContinentManager`: `Shutdown` of the game's manager `global`, then this one's tables freed.

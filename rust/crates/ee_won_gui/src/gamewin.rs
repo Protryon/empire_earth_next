@@ -565,12 +565,96 @@ pub(crate) fn plat_wm_op(op: EeWonPlatWmOp, window: isize, b: isize, c: isize, d
 
 /// Component's calls out (compobj.rs `EeWonComp`) the game answers from its Rust parts: the parent container's
 /// non-virtual calls, the window's state and the manager's; None for the others (the C++ host's).
+/// The component call of a `Comp` host op that called a virtual of `b`, with its arguments from `c`.
+fn comp_virt(k: crate::compobj::EeWonComp, b: isize, c: isize) -> Option<isize> {
+    use crate::compobj::{EeWonComp as K, EeWonCompCall as C};
+    let (call, x, y) = match k {
+        K::VPositionChanged => (C::PositionChanged, 0, 0),
+        K::VSizeChanged => (C::SizeChanged, 0, 0),
+        K::VDesiredSize => (C::DesiredSize, c, c + 4),
+        K::VHandleEvent => (C::HandleEvent, c, 0),
+        K::VHandleBroadcast => (C::HandleBroadcast, c, 0),
+        K::VInvalidateRect => (C::InvalidateRect, c, 0),
+        K::VInvalidate => (C::Invalidate, 0, 0),
+        K::VMarkInvalid => (C::MarkInvalid, 0, 0),
+        K::VGotFocus => (C::GotFocus, 0, 0),
+        K::VLostFocus => (C::LostFocus, 0, 0),
+        K::VNotifyRootVisibility => (C::NotifyRootVisibility, c, 0),
+        K::VSetEnabled => (C::SetEnabled, c, 0),
+        K::VEnabledChanged => (C::EnabledChanged, c, 0),
+        K::VSetCursor => (C::SetCursor, c, 0),
+        K::VSetVisible => (C::SetVisible, c, 0),
+        K::VMouseChild => (C::MouseChild, 0, 0),
+        K::VMouseWheel => (C::MouseWheel, c, 0),
+        K::VPaint => (C::Paint, c, 0),
+        K::VAddedToParent => (C::AddedToParent, 0, 0),
+        K::PSetFocusChild => (C::SetFocusChild, c, 0),
+        K::PAddTimerChild => (C::AddTimerChild, c, 0),
+        K::PChildStateChanged => (C::ChildStateChanged, c, 0),
+        K::PChildInvalidated => (C::ChildInvalidated, c, 0),
+        _ => return None,
+    };
+    // SAFETY: the game's live component (the op's receiver); the call re-enters through Component's entry
+    Some(unsafe { crate::compobj::ee_won_comp_call(b as *mut c_void, crate::compobj::host(), call, x, y, 0) })
+}
+
+/// The component call of a container's virtual (`EeWonCtVirt`), None for the ones that are not.
+pub(crate) fn ct_virt_call(v: isize) -> Option<crate::compobj::EeWonCompCall> {
+    use crate::compobj::EeWonCompCall as C;
+    use crate::guihost::EeWonCtVirt as V;
+    const MAP: [(V, C); 34] = [
+        (V::NeedsPaint, C::NeedsPaint),
+        (V::PrePaint, C::PrePaint),
+        (V::Paint, C::Paint),
+        (V::EnableControlsById, C::EnableControlsById),
+        (V::NotifyRootVisibility, C::NotifyRootVisibility),
+        (V::HitTest, C::HitTest),
+        (V::MouseEnter, C::MouseEnter),
+        (V::MouseExit, C::MouseExit),
+        (V::MouseMove, C::MouseMove),
+        (V::MouseDrag, C::MouseDrag),
+        (V::MouseWheel, C::MouseWheel),
+        (V::MouseHover, C::MouseHover),
+        (V::HandleBroadcastEvent, C::HandleBroadcast),
+        (V::AddedToParent, C::AddedToParent),
+        (V::Invalidate, C::Invalidate),
+        (V::MarkInvalid, C::MarkInvalid),
+        (V::ClearGrabBG, C::ClearGrabBG),
+        (V::TabFocus, C::TabFocus),
+        (V::KeyDown, C::KeyDown),
+        (V::KeyChar, C::KeyChar),
+        (V::KeyUp, C::KeyUp),
+        (V::CanClose, C::CanClose),
+        (V::GotFocus, C::GotFocus),
+        (V::LostFocus, C::LostFocus),
+        (V::TimerEvent, C::TimerEvent),
+        (V::RequestTimer, C::RequestTimer),
+        (V::RequestFocus, C::RequestFocus),
+        (V::SizeChanged, C::SizeChanged),
+        (V::SetFocusChild, C::SetFocusChild),
+        (V::AddTimerChild, C::AddTimerChild),
+        (V::ChildInvalidated, C::ChildInvalidated),
+        (V::SetCursor, C::SetCursor),
+        (V::FindChildAt, C::FindChildAt),
+        (V::RemoveChild, C::RemoveChild),
+    ];
+    MAP.iter().find(|m| m.0 as isize == v).map(|m| m.1)
+}
+
 pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize) -> Option<isize> {
     use crate::compobj::EeWonComp as K;
     use crate::ctobj::{ee_won_ct_call, EeWonContainer, EeWonCtCall as T, EeWonCtField};
+    // a component's virtual: its dispatch (R6 WON GUI round 45, the component handle)
+    if crate::compobj::is_real_game() {
+        if let Some(r) = comp_virt(k, b, c) {
+            return Some(r);
+        }
+    }
     match k {
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
+        // `new ComponentEvent(t, c)`: a Rust event (R6 WON GUI round 44)
+        K::EvNew if crate::compobj::is_real_game() => Some(crate::compobj::new_comp_event(b, c as i32, 0)),
         // an event's members: its record in place (R6 WON GUI round 39)
         K::EvBroadcast | K::EvSetBroadcast | K::EvComp | K::EvSetComp => {
             let r = crate::compobj::event_rec(b)?;
@@ -646,10 +730,86 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
     }
 }
 
+/// `DeliverEvent(new X(this, a, ..), false)` for the widgets' own events in the game: a list's click (`b` its
+/// EeWonItemClick; the double click its `CheckDoubleClick(button)`), a combo box's selection (`b` the active flag), a
+/// tree row's opening, a text area's link.
+fn deliver_made_event(comp: isize, op: Op, a: isize, b: isize) -> isize {
+    use crate::compobj::EeWonCompCall as K;
+    // the WindowEventType ids (ee/wonapi/WONEventTypes.h)
+    const TEXT_LINK_ACTIVATED: i32 = 17;
+    const LIST_ITEM_CLICKED: i32 = 23;
+    const LIST_ITEM_UP_CLICKED: i32 = 24;
+    const TREE_ITEM_OPENED: i32 = 26;
+    const COMBO_SEL_CHANGED: i32 = 27;
+    let call = |k: K, x: isize, y: isize| {
+        // SAFETY: the game's live component (the op's contract); the call re-enters through Component's entry
+        unsafe { crate::compobj::ee_won_comp_call(comp as *mut c_void, crate::compobj::host(), k, x, y, 0) }
+    };
+    let ev = match op {
+        Op::DeliverItemClicked => {
+            // SAFETY: `b` is the click (the op's contract)
+            let k = unsafe { *(b as *const crate::listobj::EeWonItemClick) };
+            let dbl = call(K::DoubleClick, k.button as isize, 0) != 0;
+            let ev =
+                crate::compobj::new_comp_event(comp, if k.up { LIST_ITEM_UP_CLICKED } else { LIST_ITEM_CLICKED }, a);
+            // SAFETY: the new event's record
+            unsafe {
+                let r = &mut (*(ev as *mut crate::compobj::EeWonCompEvent)).ev;
+                (r.button, r.flag, r.x, r.y) = (k.button, u8::from(dbl), k.x, k.y);
+            }
+            ev
+        }
+        Op::ComboDeliverSel => {
+            let ev = crate::compobj::new_comp_event(comp, COMBO_SEL_CHANGED, a);
+            // SAFETY: the new event's record
+            unsafe { (*(ev as *mut crate::compobj::EeWonCompEvent)).ev.flag = u8::from(b != 0) };
+            ev
+        }
+        Op::DeliverTreeOpened => crate::compobj::new_comp_event(comp, TREE_ITEM_OPENED, a),
+        _ => crate::compobj::new_comp_event(comp, TEXT_LINK_ACTIVATED, a),
+    };
+    call(K::Deliver, ev, 0);
+    0
+}
+
 /// The component services every GUI object asks its host for (`ComponentOp`'s and Container's host's), answered
 /// in the game by Component's and the container's own calls (R6 WON GUI round 37); `comp` is the asking object's
 /// component; the Graphics' plain draws and scheme are gfxrun.rs's (round 38). None in a driver's world and for the
 /// others (virtuals, references).
+/// `common_op` with the ops' fourth argument: the virtuals a container calls on a child, itself, its parent (R6 WON
+/// GUI round 45: the component's dispatch, no C++ host case) before the others.
+pub(crate) fn common_op4(comp: isize, op: Op, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::guihost::EeWonCtVirt as V;
+    if crate::compobj::is_real_game() {
+        // SAFETY: the game's live components (the ops' contracts); each call re-enters through Component's entry
+        let kc = |x: isize, k: K, p: isize, q: isize, r: isize| unsafe {
+            crate::compobj::ee_won_comp_call(x as *mut c_void, crate::compobj::host(), k, p, q, r)
+        };
+        match op {
+            // (RequestTimer's flag a bool)
+            Op::CtChild if b == V::RequestTimer as isize => return Some(z(kc(a, K::RequestTimer, on(c), 0, 0))),
+            Op::CtChild => return Some(kc(a, ct_virt_call(b)?, c, d, 0)),
+            Op::CtChildMouseDown => return Some(z(kc(a, K::MouseDown, b, c, d))),
+            Op::CtChildMouseUp => return Some(z(kc(a, K::MouseUp, b, c, d))),
+            Op::CtVirt => return Some(kc(comp, ct_virt_call(a)?, b, c, 0)),
+            Op::CtParentCall => {
+                let p = crate::compmem::get(comp).parent;
+                if a == V::SetCursor as isize {
+                    return Some(z(kc(p, K::SetCursor, b, 0, 0)));
+                }
+                return Some(kc(p, ct_virt_call(a)?, comp, 0, 0));
+            }
+            Op::CtDetach => return Some(z(kc(crate::compmem::get(a).parent, K::RemoveChild, a, 0, 0))),
+            // Button's own virtuals on the button
+            Op::BtnHandleActivate => return Some(kc(comp, K::HandleActivate, 0, 0, 0)),
+            Op::BtnSetTextHook => return Some(z(kc(comp, K::SetTextHook, a, 0, 0))),
+            _ => {}
+        }
+    }
+    common_op(comp, op, a, b, c)
+}
+
 pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     use crate::compobj::EeWonCompCall as K;
     use crate::guihost::EeWonCtVirt as V;
@@ -661,7 +821,27 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
         Op::ChildHold | Op::CtCursorHold | Op::RootImageHold => return rf(a, true),
         Op::ChildRelease | Op::CtCursorRelease | Op::RootImageRelease => return rf(a, false),
         Op::ItemHold | Op::LayHold => return rf(a, true),
+        // the rows' own hosts' item calls (a multi row's cells' SetPos, a tree row's item's SetPos and Contains) and
+        // the lists' (R6 WON GUI round 43: by the item's kind, itemobj.rs)
+        Op::ItemSetPos | Op::ItemSetPosXY | Op::ItemContains => return crate::itemobj::game_op(comp, op, a, b, c, 0),
         Op::ItemRelease | Op::LayRelease => return rf(a, false),
+        // `a->AddListener(new ComponentListenerComp(this))` (a combo box's list box, a scroller's bar or area): a Rust
+        // listener (listenobj.rs, R6 WON GUI round 43)
+        Op::ListenTo if comp != 0 && crate::compobj::is_game() => {
+            let l = crate::listenobj::ee_won_listener_comp(comp as *mut c_void) as isize;
+            // SAFETY: the game's live component `a` (the op's contract)
+            unsafe {
+                crate::compobj::ee_won_comp_call(a as *mut c_void, crate::compobj::host(), K::AddListener, l, 0, 0)
+            };
+            return Some(0);
+        }
+        // the events the GUI's widgets make and deliver (ListItemClickedEvent, ComboSelChangedEvent,
+        // TreeItemOpenedEvent, TextLinkActivatedEvent): Rust events (R6 WON GUI round 44)
+        Op::DeliverItemClicked | Op::ComboDeliverSel | Op::DeliverTreeOpened | Op::TextDeliverLinkEvent
+            if comp != 0 && crate::compobj::is_real_game() =>
+        {
+            return Some(deliver_made_event(comp, op, a, b))
+        }
         Op::EventType
         | Op::EventComponent
         | Op::EventControlId
@@ -1022,33 +1202,33 @@ fn child_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
 
 /// A list item's members (`a` a `ListItem*`) read and set in place (leafpaint.rs's record; R6 WON GUI round 38).
 fn item_op(op: Op, a: isize, b: isize) -> Option<isize> {
-    let i = crate::leafpaint::item_rec(a);
+    let i = crate::records::list_item(a);
     // SAFETY: the game's live list item (the ops' contract); no reference outlives the statement
     unsafe {
         Some(match op {
-            Op::ItemTop => (*i).top as isize,
+            Op::ItemTop => (*i).mTop as isize,
             Op::ItemSetTop => {
-                (*i).top = b as i32;
+                (*i).mTop = b as i32;
                 0
             }
-            Op::ItemHeight => (*i).height as isize,
+            Op::ItemHeight => (*i).mHeight as isize,
             Op::ItemSetHeight => {
-                (*i).height = b as i32;
+                (*i).mHeight = b as i32;
                 0
             }
-            Op::ItemWidth => (*i).width as isize,
+            Op::ItemWidth => (*i).mWidth as isize,
             Op::ItemSetWidth => {
-                (*i).width = b as i32;
+                (*i).mWidth = b as i32;
                 0
             }
-            Op::ItemSelected => isize::from((*i).selected != 0),
+            Op::ItemSelected => isize::from((*i).mSelected),
             Op::ItemSetSelected => {
-                (*i).selected = u8::from(b != 0);
+                (*i).mSelected = b != 0;
                 0
             }
-            Op::ItemSelectable => isize::from((*i).selectable != 0),
+            Op::ItemSelectable => isize::from((*i).mSelectable),
             Op::ItemSetSelectable => {
-                (*i).selectable = u8::from(b != 0);
+                (*i).mSelectable = b != 0;
                 0
             }
             _ => return None,
@@ -1384,6 +1564,20 @@ pub(crate) fn text_host_op(op: Op, a: isize, b: isize, c: isize, out: &dyn Fn(Op
         return None;
     }
     let at = (*SEG_AT.lock().ok()?)?;
+    // `WONDrawOne(g, op, WONDrawSlots(seg->mFont, &seg->mText))`: the segment `c`'s draw on the Graphics `a` (R6 WON
+    // GUI round 44: GuiHost.cpp's case went)
+    if op == Op::TextDrawSeg && crate::compobj::is_real_game() {
+        let seg = c as usize;
+        let slots = crate::gfxrun::EeWonDrawSlots {
+            // SAFETY: the live segment's font SmartPtr at its registered offset
+            font: unsafe { *((seg + at.font) as *const *mut c_void) },
+            string: (seg + at.text) as *const c_void,
+            ..Default::default()
+        };
+        // SAFETY: the live Graphics `a` and operation `b` (the op's contract); the segment's live members
+        unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+        return Some(0);
+    }
     // (the op's contract: `a` a live TextSegment, a TextLink for the link's statements)
     let s = Seg { p: a as usize, at };
     Some(match op {

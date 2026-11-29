@@ -396,7 +396,7 @@ fn view(x: &mut Sefmx) -> [f32; 4] {
 /// `w` is a live `UWideString`; `out` holds `cap` bytes.
 unsafe fn text(w: usize, out: usize, cap: i32) -> i32 {
     let w = w as *const crate::screens::hud_direct::CppWide;
-    let (s, n) = unsafe { ((*w).s.string as *const u8, (*w).s.byte_length as i32) };
+    let (s, n) = unsafe { ((*(*w).rec).string as *const u8, (*(*w).rec).byte_length as i32) };
     let k = n.min(cap);
     if k > 0 {
         unsafe { core::ptr::copy_nonoverlapping(s, out as *mut u8, k as usize) };
@@ -973,8 +973,37 @@ mod sys {
     }
 }
 
+/// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sefmx` cases): the unit
+/// p0's editor selection (set to i0 != 0), `gUIManager->mInScenarioEditor`, the scenario's camera move flag
+/// (cleared); None for the C++'s.
+#[cfg(not(test))]
+fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
+    use ee_sim::scenario::manager::EeScenarioManagerFields;
+    // SAFETY: (every store) the live unit's record, the world's scenario manager's, as the C++ statements wrote them
+    unsafe {
+        match op {
+            EE_SCREENS_SEFMX_UNIT_EDITOR_SELECTED => {
+                (*crate::gamecpp::records::un_rts(p[0])).mIsEditorSelected = i[0] != 0
+            }
+            EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
+            EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
+                let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
+                (*(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut EeScenarioManagerFields))
+                    .mIsMovingCamera = false;
+            }
+            _ => return None,
+        }
+    }
+    Some(0)
+}
+
 /// The C++ statement host (`ee_screenscpp_sefmx`).
 pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    #[cfg(not(test))]
+    if let Some(r) = record(op, p, i) {
+        return r;
+    }
     let p = p.map(|v| v as *mut c_void);
     // SAFETY: the statement's contract (the composer passes each statement's objects)
     unsafe { sys::ee_screenscpp_sefmx(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }

@@ -59,7 +59,6 @@ template <class T> size_t OffsetOf(const T* inObject, const void* inMember) { re
 int64_t EEAIContinentHost(void*, int32_t inOp, EeAStarCmIo* io)
 {
     switch (inOp) {
-    case EE_ASTAR_CM_TOWN_ID: return ((EETown*)(uintptr_t)io->h[0])->mTownID;
     case EE_ASTAR_CM_CLEAR_MAP: gContinentManager.Clear(gWorld.mMap);
         return 0;
     case EE_ASTAR_CM_BUILD_MAP: gContinentManager.BuildRegions(gWorld.mMap);

@@ -131,14 +131,8 @@ pub extern "C" fn ee_input_modifier_state(key: c_ulong) -> c_ulong {
 
 // ---- the keyboard
 
-/// How many key names `ee_input_keyboard_create` takes (the keys the keyboard creates, in their resource order).
-#[no_mangle]
-pub extern "C" fn ee_input_keyboard_key_count() -> c_ulong {
-    super::devices::KEY_CODES.len() as c_ulong
-}
-
 /// Creates the system keyboard on the system device (`ISKeyboard`'s constructor; `time` is `TMGetTime`): `names`
-/// holds `ee_input_keyboard_key_count()` UTF-8 names, or is NULL for the English table. A second call replaces it.
+/// holds one UTF-8 name per key code, or is NULL for the English table. A second call replaces it.
 ///
 /// # Safety
 /// `names` is NULL or holds that many pointers, each NULL or a NUL-terminated string.

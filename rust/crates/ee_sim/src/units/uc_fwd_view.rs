@@ -26,6 +26,7 @@ use crate::units::eu_body::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
+use crate::units::uc_class::EE_UNITS_UC_REGISTER_CLASS;
 use crate::units::uc_create::*;
 use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
@@ -92,6 +93,27 @@ unsafe fn set_transformation(unit: u64, m: u64) -> i64 {
     // SAFETY: the member's call
     unsafe { ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_TRANSFORMATION, p(unit), p(m), 1, 0, rows[0][3], rows[1][3], 0.0) };
     0
+}
+
+/// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`).
+fn player_atc(player: u64, kind: i64) -> *mut crate::units::atc::EeUnitsAtc {
+    crate::units::uc_view::player_atc(player, kind) as usize as *mut _
+}
+
+/// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
+///
+/// # Safety
+/// `carrier` is a live complex unit.
+unsafe fn carrier_aircraft(carrier: *mut c_void, player: i64) -> i64 {
+    let w = EE_UNITS_UCA_DO_CARRIER_AIRCRAFT;
+    // SAFETY: the caller's carrier
+    done(unsafe { crate::units::uca_air::game::ee_units_uca_call(w, null_mut(), carrier, 0, player, 0, null_mut()) })
+}
+
+/// The live unit `h` the body handed over.
+fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> {
+    // SAFETY: the live unit the body handed over
+    unsafe { crate::world::view::UnitView::of(x.t, h) }
 }
 
 /// The statement `op` of the host `kind` when it is such a call.
@@ -382,6 +404,105 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             }
             (Kind::Transports, EE_UNITS_UCX_SET_TRANSFORMATION) => set_transformation(unit, a),
             (Kind::Transports, EE_UNITS_UCX_SET_BUILT) => done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, 0, 1, 1)),
+            // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
+            (_, EE_UNITS_UC_REGISTER_CLASS) => {
+                done(ee_units_uc_rest(EE_UNITS_UC_DO_R_REGISTER_CLASS, n, n, a, 0, 0, null_mut()))
+            }
+            (_, EE_UNITS_UC_ATC_CARGO) => {
+                crate::units::atc::ee_units_atc_cargo(player_atc(x.u()?.player()?.handle(), b) as *const _, c as i32)
+                    as i64
+            }
+            (_, EE_UNITS_UC_ATC_FREE_WEIGHT) => {
+                crate::units::atc::ee_units_atc_free_cargo_weight(player_atc(x.u()?.player()?.handle(), b), u) as i64
+            }
+            (_, EE_UNITS_UC_CARRIER_AIRCRAFT) => carrier_aircraft(o, -1),
+            (_, EE_UNITS_UCG_CARRIER_AIRCRAFT) => carrier_aircraft(o, i64::from(x.u()?.player()?.id())),
+            (_, EE_UNITS_UC_R_LANDING_POINT) | (_, EE_UNITS_UCA_LANDING_POINT) => {
+                crate::units::landing::ee_units_find_landing_point(unit, f.as_mut_ptr() as *mut [f32; 3]);
+                0
+            }
+            (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {
+                let s = crate::world::view::StatsView::of(x.t, a)?;
+                let (sf, cf) = (s.fields().ptr() as *mut _, s.class()?.fields().ptr());
+                if op == EE_UNITS_UC_R_UPGRADE_INIT {
+                    crate::units::stats::ee_units_upgrade_init(sf, cf);
+                } else {
+                    crate::units::stats::ee_units_upgrade_init_finish(sf, cf);
+                }
+                0
+            }
+            (_, EE_UNITS_UCB_WALL_GATE_TILES) => {
+                crate::units::ucn_noted::ee_units_ucn_wall_gate_tiles(b as i32, (b >> 32) as i32, c as i32, a);
+                0
+            }
+            (_, EE_UNITS_UCB_UNITS_ON) => {
+                done(i64::from(crate::units::uu_ffi::ee_units_uu_units_on(0, o, p(b as u64))))
+            }
+            (_, EE_UNITS_UCB_WALL_GATE_FIT) => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+                b as i32,
+                (b >> 32) as i32,
+                c as i32,
+                (c >> 32) as u32,
+                a,
+            )),
+            (_, EE_UNITS_UCB_TURN_GATE_PART) => {
+                crate::units::ucn_noted::ee_units_ucn_turn_gate_part(a as usize as *mut _, b as i32, c as i32) as i64
+            }
+            (_, EE_UNITS_UCB_LINK_PART) => {
+                let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
+                done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))
+            }
+            (_, EE_UNITS_UCB_TILES_LEVEL) => i64::from(crate::units::ucn_noted::ee_units_ucn_tiles_level(a)),
+            (_, EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES) => {
+                done(i64::from(crate::units::uu_ffi::ee_units_uu_units_of_type_on_tiles(o, b as i32, p(c as u64))))
+            }
+            (_, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE) => {
+                done(i64::from(crate::units::uu_ffi::ee_units_uu_player_units_of_type(b as i32, c as i32, o)))
+            }
+            (_, EE_UNITS_UCB_RING) => {
+                crate::units::uu_ffi::ee_units_uu_square_ring_tiles(b as i32, (b >> 32) as i32, c as i32, o);
+                0
+            }
+            (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
+                let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
+                crate::units::atc::ee_units_atc_remove_from_takeoff_queues(p(atc) as *mut _, o);
+                0
+            }
+            (_, EE_UNITS_UCB_NAVY_YARD_FACING) => {
+                let (tx, ty) = x.u()?.tile_xy();
+                i64::from(crate::units::ucn_noted::ee_units_ucn_facing(1, tx as i32, ty as i32))
+            }
+            (_, EE_UNITS_UCB_SPACE_DOCK_YAW) => {
+                let (tx, ty) = x.u()?.tile_xy();
+                let w = crate::units::uu_cloak::EE_UNITS_CK_DO_SPACE_DOCK_YAW;
+                let r = crate::units::uu_cloak::game::ee_units_ck_body(w, 0, 0, long(tx + 1), long(ty + 1));
+                f[0] = f32::from_bits(r as u32);
+                0
+            }
+            (_, EE_UNITS_UCB_SET_MINE) => {
+                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_MINE, p(x.o()?.complex_unit_handle()), b, 0, 0))
+            }
+            (_, EE_UNITS_UCA_ATC_REMOVE_PLANE) => {
+                let home = p(x.u()?.home_base_handle());
+                crate::units::atc::ee_units_atc_remove_plane(o as *mut _, home, u);
+                0
+            }
+            (_, EE_UNITS_UCA_FIND_NEAREST_AIRPORT) => {
+                crate::units::atc::ee_units_atc_find_nearest_airport(o as *mut _, u) as usize as i64
+            }
+            (_, EE_UNITS_UCA_ATC_SLOT_COUNT) => crate::units::atc::ee_units_atc_slot_count(o as *const _) as i64,
+            (_, EE_UNITS_UCA_ATC_SLOT_AIRPORT) => {
+                crate::units::atc::ee_units_atc_slot_airport(o as *const _, b as c_ulong) as usize as i64
+            }
+            (_, EE_UNITS_UCA_ATC_QUEUE_LANDING) => {
+                let home = p(x.u()?.home_base_handle());
+                crate::units::atc::ee_units_atc_queue_request(o as *mut _, home, u, 1) as i64
+            }
+            (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
+                let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
+                crate::units::atc::ee_units_atc_add_cargo_weight(p(atc) as *mut _, u);
+                0
+            }
             _ => return None,
         };
         Some(v)

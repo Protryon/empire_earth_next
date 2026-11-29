@@ -1,6 +1,6 @@
-//! `UString`'s storage (LLE lane round 4): the record the class holds by value (`EeUString`: the buffer, its
-//! length and its capacity, the original's three members in their order, so `sizeof(UString)` and every class
-//! embedding one keep their layout) and every member's work on it.
+//! `UString`'s storage (LLE lane round 4): the record (`EeUString`: the buffer, its length and its capacity, the
+//! original's three members) and every member's work on it. Since LLE/UI round 5 the C++ class holds only the
+//! record's pointer (`handle.rs`) and the record is opaque to C++.
 //!
 //! Each function is the original member's steps in its order, on raw pointers: a source record is read through its
 //! pointer at the point the original read it, so a string copied from itself sees what the original saw (`Copy`
@@ -24,8 +24,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::plat_core::string::{PlatMbsLwr, PlatMbsUpr, PlatStrICmp, PlatStrNICmp};
 use crate::plat_core::utf8;
 
-/// A `UString`'s state, held by value in the C++ class (after its vtable pointer).
-#[repr(C)]
+/// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
+/// C++.
 #[derive(Debug)]
 pub struct EeUString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.

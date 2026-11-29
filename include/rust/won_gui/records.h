@@ -163,6 +163,40 @@ constexpr static const int32_t EE_WON_CFG_KEYS_WONLISTCTRLCONFIG_VIRTUAL24_KEY =
 /// WONSkinConfig::Virtual24(theInstruction) in WONSkinConfig.cpp: instruction keys (exact).
 constexpr static const int32_t EE_WON_CFG_KEYS_WONSKINCONFIG_VIRTUAL24_THEINSTRUCTION = 90;
 
+/// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
+/// count).
+constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
+
+/// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
+/// Compare passes.
+constexpr static const size_t EE_WON_LIST_ITEM_SIZE = 32;
+
+/// The offset of NetworkAdapterListItem's record ([`EeWonAdapterItemRec`]) in the lobby's `NetworkAdapterListItem`
+/// (after MultiListItem's: ListItem's 32 bytes and its Rust row).
+constexpr static const size_t EE_WON_ADAPTER_ITEM_AT = 40;
+
+/// The offset of Background's record ([`EeWonBackgroundRec`]) in a C++ `Background` (its only base, so first).
+constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
+
+/// The offset of InputBox's record ([`EeWonInputBoxRec`]) in a C++ `InputBox` (after Component's members).
+constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
+
+/// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 32;
+
+/// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
+
+/// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
+/// ListItem's).
+constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
+
+/// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_LIST_AREA_AT = 120;
+
+/// The offset of TextArea's record ([`EeWonTextAreaRec`]) in a C++ `TextArea` (after ScrollArea's).
+constexpr static const size_t EE_WON_TEXT_AREA_AT = 120;
+
 /// The op codes. `a`..`d` are integers or pointers as each says.
 enum class EeWonGuiOp : uint32_t {
   /// the field `a` (`EeWonGuiField`).
@@ -947,9 +981,9 @@ enum class EeWonGuiOp : uint32_t {
   SegFontAscent,
   /// the draw operation `b` on the Graphics `a` with the segment `c`'s font and text in the slots.
   TextDrawSeg,
-  /// `mInputFilter != NULL` (0 or 1).
+  /// `mInputFilter != NULL` (0 or 1; the game: the Rust box's numeric flag).
   InputHasFilter = 820,
-  /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's).
+  /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's; the game: NumericFilter).
   InputFilterText,
   /// `IsDisabled()` (0 or 1).
   InputDisabled,
@@ -1203,6 +1237,186 @@ enum class EeWonCfgArg : int32_t {
   StrLen = 9,
   /// The components' count (`nc`).
   CompCount = 10,
+};
+
+/// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
+enum class EeWonCompCall : uint32_t {
+  /// `Virtual08()` (the size changed).
+  SizeChanged = 1,
+  /// `GetDesiredSize(*(int*)a, *(int*)b)`: 20 x 20.
+  DesiredSize,
+  /// `NeedsPaint()` (0 or 1).
+  NeedsPaint,
+  /// `PrePaint(*(Graphics*)a)`.
+  PrePaint,
+  /// `Paint(*(Graphics*)a)`.
+  Paint,
+  /// `HitTest(a, b)` (0 or 1).
+  HitTest,
+  /// `MouseEnter(a, b)`.
+  MouseEnter,
+  /// `MouseExit()`.
+  MouseExit,
+  /// `MouseHover((unsigned long)a)`.
+  MouseHover,
+  /// `GotFocus()`.
+  GotFocus,
+  /// `LostFocus()`.
+  LostFocus,
+  /// `InvalidateRect(*(WONRectangle*)a)`.
+  InvalidateRect,
+  /// `Invalidate()`.
+  Invalidate,
+  /// `MarkInvalid()`.
+  MarkInvalid,
+  /// `AddedToParent()`.
+  AddedToParent,
+  /// `ClearGrabBG()`.
+  ClearGrabBG,
+  /// `SetCursor((Cursor*)a)`.
+  SetCursor,
+  /// `HandleComponentEvent((ComponentEvent*)a)`.
+  HandleEvent,
+  /// `HandleBroadcastEvent((ComponentEvent*)a)`.
+  HandleBroadcast,
+  /// `NotifyRootVisibility(a != 0)`.
+  NotifyRootVisibility,
+  /// `TabFocus(a != 0, b != 0)` (0 or 1).
+  TabFocus,
+  /// `EnableControlsById(*(const ControlIdSet*)a, b != 0)`.
+  EnableControlsById,
+  /// `SetEnabled(a != 0)`.
+  SetEnabled,
+  /// `SetVisible(a != 0)`.
+  SetVisible,
+  /// `SetColorScheme((ColorScheme*)a)`.
+  SetColorScheme,
+  /// `GetOwnColorScheme()`.
+  OwnColorScheme,
+  /// `GetColorScheme()`.
+  ColorScheme,
+  /// `SetPos(a, b)`.
+  SetPos,
+  /// `SetSize(a, b)`.
+  SetSize,
+  /// `SetSizeAtLeast(a, b)`.
+  SetSizeAtLeast,
+  /// `SetPosSize(a, b, p[0], p[1])` with `p` the two ints at `c`.
+  SetPosSize,
+  /// `FireBroadcastEvent((ComponentEvent*)a, b != 0)`.
+  FireBroadcast,
+  /// `BroadcastEventDown((ComponentEvent*)a)`.
+  BroadcastDown,
+  /// `DeliverEvent((ComponentEvent*)a, b != 0)`.
+  Deliver,
+  /// `AddListener((ComponentListener*)a)`.
+  AddListener,
+  /// `SetDesiredSize(a, b)`.
+  SetDesiredSize,
+  /// `FireEvent(a, b != 0)`.
+  FireEvent,
+  /// `IsRootVisible()` (0 or 1).
+  IsRootVisible,
+  /// `LocalToRoot(*(int*)a, *(int*)b)`.
+  LocalToRoot,
+  /// `BubbleEvent((ComponentEvent*)a)`.
+  Bubble,
+  /// `GetNextSibling(a != 0, b != 0)`.
+  NextSibling,
+  /// `WantFocus()` (0 or 1).
+  WantFocus,
+  /// `RootToChild(*(int*)a, *(int*)b)`.
+  RootToChild,
+  /// `GetMousePos(*(int*)a, *(int*)b)`.
+  MousePos,
+  /// `GetKeyMod()`.
+  KeyMod,
+  /// `CheckDoubleClick(a)` (0 or 1).
+  DoubleClick,
+  /// `Contains(a, b)` (0 or 1).
+  Contains,
+  /// `Intersects((Component*)a)` (0 or 1).
+  Intersects,
+  /// `GetDefaultCursor()`.
+  DefaultCursor,
+  /// `GetGrabBG()`.
+  GrabBG,
+  /// `CheckGrabBG()` (0 or 1).
+  CheckGrabBG,
+  /// `EnsureOnTopOf((Component*)a)`.
+  EnsureOnTopOf,
+  /// `SetDefaultCursor((Cursor*)a)`.
+  SetDefaultCursor,
+  /// `SetDesiredHeight(a)`.
+  SetDesiredHeight,
+  /// `SetDesiredWidth(a)`.
+  SetDesiredWidth,
+  /// `SetTranslucentColor(a, b)`.
+  SetTranslucentColor,
+  /// `SetComponentFlags(a, b != 0)`.
+  SetFlags,
+  /// `SubscribeToBroadcast(a != 0)`.
+  Subscribe,
+  /// `RequestTimer(a != 0)`.
+  RequestTimer,
+  /// `RequestFocus()`.
+  RequestFocus,
+  /// `GetRoot()`: the root container's window, else `Window::GetDefaultWindow()`.
+  Root,
+  /// `GetRootContainer()`.
+  RootContainer,
+  /// `GetRootWindow()`: the root container's window, else NULL.
+  RootWindow,
+  /// `GetFontMod((Font*)a, b, c)`.
+  FontMod,
+  /// `MouseDown(a, b, c)`.
+  MouseDown,
+  /// `MouseUp(a, b, c)`.
+  MouseUp,
+  /// `MouseMove(a, b)`.
+  MouseMove,
+  /// `MouseDrag(a, b)`.
+  MouseDrag,
+  /// `MouseWheel(a)` (0).
+  MouseWheel,
+  /// `TimerEvent(a)` (1).
+  TimerEvent,
+  /// `KeyChar(a)` (0).
+  KeyChar,
+  /// `KeyDown(a)` (0).
+  KeyDown,
+  /// `KeyUp(a)` (0).
+  KeyUp,
+  /// `CanClose()` (1).
+  CanClose,
+  /// `GetMouseChild()` (NULL).
+  MouseChild,
+  /// `PositionChanged()` (empty).
+  PositionChanged,
+  /// `InitComponent(*(ComponentInit*)a)` (empty).
+  InitComponent,
+  /// `EnabledChanged(a != 0)` (empty).
+  EnabledChanged,
+  /// Container's `FindChildAt(a, b)` (a plain component's NULL).
+  FindChildAt,
+  /// Container's `SetFocusChild((Component*)a)`.
+  SetFocusChild,
+  /// Container's `AddTimerChild((Component*)a)`.
+  AddTimerChild,
+  /// Container's `ChildStateChanged((Component*)a)`.
+  ChildStateChanged,
+  /// Container's `ChildInvalidated((Component*)a)` (0 or 1).
+  ChildInvalidated,
+  /// Container's `RemoveChild((Component*)a)`.
+  RemoveChild,
+  /// Container's `FindChildById(a)`.
+  FindChildById,
+  /// Button's `HandleActivate()` (1: the activation fires).
+  HandleActivate,
+  /// Button's `SetTextHook(*(const GUIString*)a)` (empty).
+  SetTextHook,
+  /// Button's `GetText()`: the text, or NULL for the empty one.
+  ButtonText,
 };
 
 /// The manager's inward calls.
@@ -1577,6 +1791,29 @@ enum class EeWonWbText : uint32_t {
   Text,
 };
 
+/// Which of the game's closed ListItem hierarchy an item is (`ListItem::mKind`, set by each class's constructor): the
+/// game's list hosts answer an item's virtuals by it (itemobj.rs, R6 WON GUI round 43).
+enum class EeWonListItemKind : uint8_t {
+  /// `ListItem` itself (the default bodies)
+  Base = 0,
+  /// `TextListItem`
+  Text,
+  /// `RustRow` (a `ListItem` over a Rust row, rowobj.rs)
+  RustRow,
+  /// `RustTextRow` (a `TextListItem` over a Rust row)
+  RustTextRow,
+  /// `MenuItem` (a `TextListItem`)
+  Menu,
+  /// `ComponentListItem`
+  Component,
+  /// `TreeItem` (treeobj.rs's row)
+  Tree,
+  /// `MultiListItem` (multiobj.rs's row)
+  MultiRow,
+  /// the lobby's `NetworkAdapterListItem` (a `MultiListItem` with the adapter's host, [`EeWonAdapterItemRec`])
+  NetAdapter,
+};
+
 /// The Rust Container.
 struct EeWonContainer;
 
@@ -1821,6 +2058,72 @@ struct EeWonCompEventRec {
   int32_t x;
   int32_t y;
   ptrdiff_t item;
+};
+
+/// ListItem's members (`class ListItem : public RefCount, public EeWonListItemRec`). `mKind` sits in the padding after
+/// the two flags, so the record's size and its other offsets are the old ones.
+struct EeWonListItemRec {
+  bool mSelected;
+  bool mSelectable;
+  EeWonListItemKind mKind;
+  int32_t mTop;
+  int32_t mWidth;
+  int32_t mHeight;
+};
+
+/// Background's plain members (`class Background : public EeWonBackgroundRec`; the SmartPtrs `mImage` and
+/// `mComponent` stay the class's).
+struct EeWonBackgroundRec {
+  int32_t mColor;
+  int32_t mBorderColor;
+  bool mUseOffsets;
+  bool mStretchImage;
+  bool mWantGrabBG;
+};
+
+/// InputBox's plain members (`class InputBox : public Component, public EeWonInputBoxRec`; its strings, SmartPtrs,
+/// filter, selection colour and backgrounds stay the class's). `mTextColor` was an `unsigned long` (32 bits on
+/// Windows).
+struct EeWonInputBoxRec {
+  bool mUseDisabledColors;
+  uint32_t mTextColor;
+  int32_t mDisabledTextColor;
+};
+
+/// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
+/// C `long` (32 bits on Windows).
+struct EeWonTextListItemRec {
+  int32_t mColor;
+};
+
+/// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
+struct EeWonMenuItemRec {
+  int32_t mMenuId;
+  bool mDisabled;
+};
+
+/// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
+struct EeWonCompListItemRec {
+  bool mIsSizable;
+};
+
+/// NetworkAdapterListItem's member (`class NetworkAdapterListItem : public MultiListItem, public
+/// EeWonAdapterItemRec`): the adapter's host address (a `long`, 32 bits on Windows; 0 the default adapter).
+struct EeWonAdapterItemRec {
+  int32_t mHost;
+};
+
+/// ListArea's plain members (`class ListArea : public ScrollArea, public EeWonListAreaRec`): the text colour and the
+/// Rust list (an `EeWonList*`, untyped here so the record's header needs no FFI header; ListArea's forwards cast it).
+struct EeWonListAreaRec {
+  int32_t mTextColor;
+  void *mRust;
+};
+
+/// TextArea's plain colours (`class TextArea : public ScrollArea, public EeWonTextAreaRec`).
+struct EeWonTextAreaRec {
+  int32_t mTextColor;
+  int32_t mLinkColor;
 };
 
 #endif  // EE_RUST_WON_GUI_RECORDS_H

@@ -2889,6 +2889,10 @@ constexpr static const uint32_t EE_SCENARIO_ROUND_EXIT_CINEMATIC = 14;
 /// `mMessages[a].mIsCinematic` (1/0).
 constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_CINEMATIC = 15;
 
+/// `&mMessages[a]`'s record (`static_cast<EeScenarioMessageFields*>`: EESMDialogMessage has a vtable, so the record
+/// is not at the message's address).
+constexpr static const uint32_t EE_SCENARIO_ROUND_MESSAGE_AT = 95;
+
 /// Dialog message a shown and erased: the one-shot sounds stopped for a voiced one, posted to the interface, the
 /// camera moved to its unit (when it exists and the scroll speed is not negative).
 constexpr static const uint32_t EE_SCENARIO_ROUND_SHOW_MESSAGE = 16;
@@ -3926,8 +3930,8 @@ constexpr static const uint32_t EE_SCENARIO_WX_UNIT_GROUP_PEND = 487;
 /// `theGroup->AddMember(SMEComplex(a), true)`.
 constexpr static const uint32_t EE_SCENARIO_WX_GROUP_ADD_COMPLEX = 488;
 
-/// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts into `inRun->mPart` (`!= NULL`), its
-/// `mIsLocked`, `= a != 0`.
+/// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts (the `EEComplexUnit*`), a part's
+/// `mIsLocked` (a the part), `= b != 0` (world_views.rs answers the part's two).
 constexpr static const uint32_t EE_SCENARIO_WX_LOCKED = 489;
 
 constexpr static const uint32_t EE_SCENARIO_WX_SET_LOCKED = 490;
@@ -4035,7 +4039,8 @@ constexpr static const uint32_t EE_SCENARIO_WX_NODE_CREATE = 532;
 
 constexpr static const uint32_t EE_SCENARIO_WX_NODE_MARK = 533;
 
-/// `(inRun->mGraphic = EEGraphicEffect::Get(a)) != NULL`, its `Load(false)`, its `mKind`.
+/// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
+/// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
 constexpr static const uint32_t EE_SCENARIO_WX_GFX_GET = 534;
 
 constexpr static const uint32_t EE_SCENARIO_WX_GFX_LOAD = 535;
@@ -4379,6 +4384,12 @@ constexpr static const uint32_t EE_SCENARIO_CAMERA_ZOOM = 8;
 
 /// `SetZoom(a's float)`.
 constexpr static const uint32_t EE_SCENARIO_CAMERA_SET_ZOOM = 9;
+
+/// `mKeys.size()`.
+constexpr static const uint32_t EE_SCENARIO_CAMERA_KEYS = 10;
+
+/// `mPathIndex`.
+constexpr static const uint32_t EE_SCENARIO_CAMERA_PATH_INDEX = 11;
 
 /// A tile list handed over by the host ([`Host::tiles`]): the C++ appends with [`ee_scenario_tiles_push`].
 struct EeScenarioTiles;

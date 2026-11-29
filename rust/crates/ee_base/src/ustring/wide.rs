@@ -20,8 +20,8 @@ use crate::plat_core::string::{PlatMbsInc, PlatMbsLen, PlatMbsNBCnt, PlatMbsNCmp
 
 use crate::ustring::record::{allocate, convert_loaded, copy, release, strlen};
 
-/// A `UWideString`'s state, held by value in the C++ class (after its vtable pointer).
-#[repr(C)]
+/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
+/// opaque to C++.
 #[derive(Debug)]
 pub struct EeUWideString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
@@ -639,8 +639,7 @@ mod tests {
 
     #[test]
     fn layout_is_the_originals() {
-        // the class's members after the vtable pointer: 8 + 3 x 4 bytes, padded to 24 on Windows (sizeof 32 with the
-        // vtable pointer, the original's too)
+        // the original's four members: 8 + 3 x 4 bytes, padded to 24 on Windows (the C++ class is its pointer)
         assert_eq!(std::mem::size_of::<EeUWideString>(), (8 + 3 * std::mem::size_of::<c_ulong>()).next_multiple_of(8));
         assert_eq!(std::mem::align_of::<EeUWideString>(), 8);
     }

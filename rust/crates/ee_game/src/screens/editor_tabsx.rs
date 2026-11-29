@@ -933,17 +933,36 @@ mod sys {
     }
 }
 
+/// The map tab's statements on `gUserInterface->mRandomSeed` (were `ee_screenscpp_sempx` cases: set to i0, read).
+fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
+    let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
+    // SAFETY: the live UI object's record
+    unsafe {
+        match op {
+            EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as c_ulong,
+            EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
+            _ => return None,
+        }
+    }
+    Some(0)
+}
+
 macro_rules! statements {
-    ($name:ident, $sys:ident) => {
+    ($name:ident, $sys:ident $(, $record:ident)?) => {
         /// The file's C++ statement host.
         pub fn $name(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+            $(
+                if let Some(r) = $record(op, i) {
+                    return r;
+                }
+            )?
             let p = p.map(|v| v as *mut c_void);
             // SAFETY: the statement's contract (the composer passes each statement's objects)
             unsafe { sys::$sys(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
         }
     };
 }
-statements!(sempx, ee_screenscpp_sempx);
+statements!(sempx, ee_screenscpp_sempx, sempx_record);
 statements!(seupx, ee_screenscpp_seupx);
 
 /// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and

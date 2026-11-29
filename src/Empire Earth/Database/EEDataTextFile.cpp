@@ -142,7 +142,6 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DtMeshTextureSet: return P64((GETextureSet*)ee_ge_tm_texture_set(static_cast<const GETerrainMesh*>(((GETerrainMesh*)p))->mRust, (unsigned long)a[0]));
     case O::DtSetTexture: ((GETextureSet*)p)->SetTexture((unsigned long)a[0], (unsigned long)a[1], (GETexture*)a[2]);
         break;
-    case O::DtClassButton: return P64(((EEUnitClass*)p)->mButton);
     case O::DtCliffNew: return P64(new EECliffTerrainTable);
     case O::DtCliffDelete: delete CLIFF;
         break;
@@ -251,4 +250,3 @@ long EEButtonObject::LoadMedia() { return ee_gamecpp_db_button_acquire(this); }
 long EEButtonObject::UnloadMedia() { return ee_gamecpp_db_button_release(this); }
 long EEButtonObject::Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
 void EEButtonObject::Unload() { ee_gamecpp_db_button_unload(); }
-void EEButtonObject::DumpAllLoadedMedia(FSFileSpec& inFile) { ee_gamecpp_db_button_dump(&inFile); }

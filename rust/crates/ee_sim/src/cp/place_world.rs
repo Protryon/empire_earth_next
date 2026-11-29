@@ -11,22 +11,18 @@
 
 use std::os::raw::c_long;
 
-/// the town `a`'s `EeTownFields` (`static_cast<EeTownFields*>(town)`)
-pub const EE_CP_PLACE_TOWN_FIELDS: i32 = 60;
 /// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
-/// `Recount(0)`, `GetLevel()`, `mTemplate->mMaxLevel`
+/// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
 pub const EE_CP_CENTER_MORALE_EFFECT: i32 = 116;
 pub const EE_CP_CENTER_EFFECT_RADIUS: i32 = 117;
 pub const EE_CP_CENTER_EFFECT_DIRTY: i32 = 118;
 pub const EE_CP_CENTER_EFFECT_RECOUNT: i32 = 119;
 pub const EE_CP_CENTER_EFFECT_LEVEL: i32 = 120;
-pub const EE_CP_CENTER_EFFECT_MAX_LEVEL: i32 = 121;
 /// the player's `mUnitClassUpgrades[v0]`
 pub const EE_CP_CENTER_UPGRADE: i32 = 122;
-/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`, an effect `b`'s `mKind`
+/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
 pub const EE_CP_CENTER_EFFECT_COUNT: i32 = 123;
 pub const EE_CP_CENTER_EFFECT_AT: i32 = 124;
-pub const EE_CP_CENTER_EFFECT_KIND: i32 = 125;
 /// `kAreaEffectMoraleFromBuildings` (ee/EEAreaEffectKindIDs.h)
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
@@ -75,6 +71,12 @@ mod game {
     fn map_tile(x: i64, y: i64) -> Option<u64> {
         let t = unsafe { WorldRead::begin() };
         WorldView::global(&t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
+    }
+
+    /// The area effect `e`'s record (at its head's offset).
+    fn effect_fields(e: u64) -> *const crate::tech::area_effect::EeAreaEffectFields {
+        (e as usize + std::mem::offset_of!(crate::world::heads::AreaEffectHead, fields))
+            as *const crate::tech::area_effect::EeAreaEffectFields
     }
 
     fn cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
@@ -155,7 +157,7 @@ mod game {
                         continue;
                     }
                     let center = cm_io::area(town).hull_center;
-                    let fields = cpp(ctx, EE_CP_PLACE_TOWN_FIELDS, town, 0, &mut pg::place_io()) as usize
+                    let fields = (town as usize + crate::world::layout::layout().town_fields as usize)
                         as *const super::super::town::EeTownFields;
                     let continent = (*fields).mContinent;
                     push(io, i64::from(continent), ((center.x as u32 as u64) << 32 | center.y as u32 as u64) as i64);
@@ -308,10 +310,8 @@ mod game {
                         q.v[0] = i;
                         cpp(ctx, EE_CP_CENTER_EFFECT_AT, a, 0, &mut q)
                     })
-                    .find(|&e| {
-                        cpp(ctx, EE_CP_CENTER_EFFECT_KIND, 0, e as u64, &mut pg::place_io())
-                            == AREA_EFFECT_MORALE_FROM_BUILDINGS
-                    })
+                    // SAFETY: the unit's live effects
+                    .find(|&e| unsafe { (*effect_fields(e as u64)).mKind } as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
                     .unwrap_or(0)
             }
             // the id of the path area at tile (v0, v1), 0 for none (GetPathAreaAt's CNTQ record as the C++ asked it)
@@ -348,7 +348,12 @@ mod game {
                 cpp(ctx, EE_CP_CENTER_EFFECT_DIRTY, 0, e, &mut pg::place_io());
                 cpp(ctx, EE_CP_CENTER_EFFECT_RECOUNT, 0, e, &mut pg::place_io());
                 io.v[0] = cpp(ctx, EE_CP_CENTER_EFFECT_LEVEL, 0, e, &mut pg::place_io());
-                io.v[1] = cpp(ctx, EE_CP_CENTER_EFFECT_MAX_LEVEL, 0, e, &mut pg::place_io());
+                // SAFETY: the live effect's template (the C++ dereferenced it)
+                io.v[1] = unsafe {
+                    let t = (*effect_fields(e)).mTemplate as usize;
+                    let tf = t + std::mem::offset_of!(crate::world::heads::AreaEffectTemplateHead, fields);
+                    (*(tf as *const crate::tech::area_effect::EeAreaEffectTemplateFields)).mMaxLevel as i64
+                };
                 let mut q = pg::place_io();
                 cpp(ctx, EE_CP_CENTER_EFFECT_RADIUS, 0, e, &mut q);
                 io.f[0] = q.f[0];

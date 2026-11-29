@@ -952,9 +952,6 @@ WON_TESTS = {
     # LobbyConfig a Rust record (R6 WON lobby/net round 40: lobbyconf.rs): the original class over the original
     # ConfigObject against the game's over cfgobject.rs, the same WONLobby.cfg texts, every value compared
     "won_lobbyconf_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
-    # R6 WON round 34's leaf classes (browserobj.rs, tipobj.rs, localize.rs: BrowserComponent, ListAreaToolTip,
-    # StringLocalize::GetStr) against the deleted C++ over a stand-in world, real GUIStrings and real page files
-    "won_leaf34_test": [],
     # R6 WON GUI round 35: the cursors as one Rust object (cursorobj.rs) against the original Cursor, CursorRef,
     # ComponentCursor and PlatCursor, the standard cursors' table and the window's cursor change over a counted world;
     # every host op mutated; the clipboard (clipobj.rs) against PlatClipboard.cpp's bodies
@@ -1421,6 +1418,10 @@ MS_DIALECT_LENIENCE = ["-Wno-address-of-temporary", "-Wno-c++11-narrowing"]
 LINUX_GCC_ATOMIC_DEFINES = ["-D__GCC_ATOMIC_TEST_AND_SET_TRUEVAL=1"] + \
     [f"-D__GCC_ATOMIC_{k}_LOCK_FREE=2" for k in ("BOOL", "CHAR", "CHAR8_T", "CHAR16_T", "CHAR32_T", "WCHAR_T",
                                                   "SHORT", "INT", "LONG", "LLONG", "POINTER")]
+# Linux: without __GNUC__ (the same -fms-compatibility), glibc's <sys/cdefs.h> defines __attribute__(xyz) away and
+# clang's intrinsics headers (LLVM 23's mmintrin.h, through LowLevelEngineCore.h's <xmmintrin.h>) lose their vector
+# types: every unit failed there. include/compat/glibc_attribute.h, forced in first, takes the macro back.
+LINUX_GLIBC_ATTRIBUTE = ["-include", str(COMPAT / "glibc_attribute.h")]
 
 
 def census_flags(t, dialect):
@@ -1430,7 +1431,7 @@ def census_flags(t, dialect):
         f += ["-fms-extensions", "-fms-compatibility", "-fdelayed-template-parsing",
               "-fms-compatibility-version=19.44", *MS_DIALECT_LENIENCE, *MACOS_GNUC(t)]
         if t.os == "linux":   # as the game build (game_dialect_flags): libstdc++'s atomics need them
-            f += LINUX_GCC_ATOMIC_DEFINES
+            f += LINUX_GCC_ATOMIC_DEFINES + LINUX_GLIBC_ATTRIBUTE
     elif dialect == "msext":   # the extensions without -fms-compatibility (which retypes va_list on Darwin)
         f += ["-fms-extensions", "-fdelayed-template-parsing"]
     return f
@@ -1699,7 +1700,7 @@ def game_dialect_flags(t, cxx_game):
          "-fms-compatibility", "-fms-compatibility-version=19.44", *MACOS_GNUC(t)]
     # Linux: -fms-compatibility also hides the __GCC_ATOMIC_* macros libstdc++ reads (LINUX_GCC_ATOMIC_DEFINES)
     if t.os == "linux":
-        f += LINUX_GCC_ATOMIC_DEFINES
+        f += LINUX_GCC_ATOMIC_DEFINES + LINUX_GLIBC_ATTRIBUTE
         # Linux: functions returning std::string mangle with libstdc++'s [abi:cxx11] tag or without it depending on
         # whether glibc's <string.h> came before <string> in the unit (in this dialect); units that include the
         # compat <windows.h> first get it first, units that start with <string> did not, and the two halves of a call

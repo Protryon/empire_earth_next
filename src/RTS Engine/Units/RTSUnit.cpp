@@ -42,11 +42,6 @@ RTSUnit::~RTSUnit()
 // The shims units.rs calls (UnitsCpp: the unit's side)
 extern "C" {
 EeUnitsRtsUnitFields* ee_rtsucpp_unit_fields(RTSUnit* inUnit) { return inUnit; }
-RTSUnitLink** ee_rtsucpp_node_slot(RTSUnit* inUnit) { return &inUnit->mTileNode; }
-RTSUnit** ee_rtsucpp_next_slot(RTSUnit* inUnit) { return &inUnit->mNext; }
-RTSUnit** ee_rtsucpp_previous_slot(RTSUnit* inUnit) { return &inUnit->mPrevious; }
-RTSTile** ee_rtsucpp_tile_slot(RTSUnit* inUnit) { return &inUnit->mTile; }
-EEPlayer** ee_rtsucpp_player_slot(RTSUnit* inUnit) { return &inUnit->mPlayer; }
 RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
 RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
 RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }
