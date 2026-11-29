@@ -35,9 +35,7 @@ fn with_opt<R>(o: usize, default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> 
 
 /// `gWorld.mLobbyOptions`' record over `f`.
 fn with_lobby<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    use crate::gamecpp::{rec, O};
-    // SAFETY: the world's lobby options (a member of the static gWorld), its first base
-    f(unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) })
+    f(crate::gamecpp::records::lobby_options())
 }
 
 pub(crate) fn options_set_load_type(load_type: i32) {

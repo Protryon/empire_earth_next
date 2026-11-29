@@ -152,8 +152,8 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
         let mut source = GeRectangle::default();
         let (window_width, window_height): (c_ulong, c_ulong);
         if !crate::gamecpp::globals::get!(gFreeCamera) {
-            window_width = h(O::GameWindowWidth, 0, &[]) as c_ulong;
-            window_height = h(O::GameWindowHeight, 0, &[]) as c_ulong;
+            window_width = (super::records::settings().mGameWindowWidth as i64) as c_ulong;
+            window_height = (super::records::settings().mGameWindowHeight as i64) as c_ulong;
         } else {
             window_width = 1024;
             window_height = 768;

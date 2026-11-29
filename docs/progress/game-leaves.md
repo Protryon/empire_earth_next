@@ -128,6 +128,12 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | the Empire Earth folder's 12 original units -> 1 (Empire Earth.cpp; include list trimmed by 104) | tools/build.py's windowed-software rules and the folder's three harness hooks keyed by Empire Earth.cpp; layout_gen compiles Empire Earth.cpp alone | EEGameOps, EEGameLog, EESim*, EETestFixture, EEAppCaptureWorld stay apart (extra units) |
 | the POSIX census runs again (every unit failed in LLVM 23's mmintrin.h): glibc's cdefs.h defined `__attribute__` away without `__GNUC__` | include/compat/glibc_attribute.h, forced first on Linux (tools/xbuild.py, census and game) | 112/114 compile; 2 fail for other lanes (below) |
 
+| **Round 21** (branch `rust-core21`; the entry points in Rust, two forks) | | |
+| WinMain, the POSIX main, EERun's wrapper, EESimMain (EESimMain.cpp deleted), the `#pragma optimize` pair | gamecpp `entry.rs` WinMain (#[no_mangle]), `posix_main.rs` ee_game_main (tools/xbuild.py links it as `main`: `--defsym` on Linux, `-e` on macOS), sim_driver `ffi.rs` sim_main and ee_sim_exe_main (EE-SIM.exe: `/ALTERNATENAME:main=ee_sim_exe_main`) | a C `main` in the library would clash with the test programs that link it |
+| the test profile's TestPresentation.dll load and its display rules (windowed, 32-bit) | ee_game's `test_profile` cargo feature (tools/build.py RUST_FEATURES; linked as ee_game-test_profile.lib) | build.py's Empire Earth.cpp overlay entries are gone; HARNESS_HOOKS stays |
+| EECreateInstanceMutex, EEReleaseInstanceMutex, CoInitialize/CoUninitialize, EEInitializeDisplay, EEInitializeSounds, EELoadSound, EEGamePreferences::Load, EEMenuWidth/Height | gamecpp `entry.rs` (the mutex #[no_mangle] and out of line: the legacy harness's bypass), `startup.rs` (EELoadSound and the menu sizes under their C++ symbols: MSVC's on Windows, Itanium's elsewhere) | game_session.py names EECreateInstanceMutex and ee_gamecpp_startup_sounds |
+| about 130 host cases of EEStartupOp, EEWorldOp, EEGameStateOp and EECore10Op* that forwarded to Rust or read a global or record field (forks A and B): the rasterizer's setters (GERasterizer's mRust/mDX7 read in place), the db tables, the options (LobbyOptions/StOptions by address), gInstance and five more globals' storage | gamecpp `rast.rs`, `startup.rs`, `world.rs` `direct`, `globals.rs`, `records.rs` | what is left calls C++ methods, containers, UStrings or new/delete |
+
 ## Left, and why
 
 - **What round 11 left** (the forks' reports, PORT_LEARNINGS "The game core lane, round 11"): lane A: EETile's pool
@@ -217,7 +223,16 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 20's "Left" (PORT_LEARNINGS "The game core lane, round 20"): EEMiniMap's corners, transformations and tail as a
+Round 21's "Left" (PORT_LEARNINGS "The game core lane, round 21"): Empire Earth.cpp (about 2,240 lines) is now host
+cases on C++ objects (the rasterizer's surfaces, the managers' new/delete, the db tables the C++ reads, UStrings,
+std containers), the class forwarders of EEWorld, EEGameState, EEGameOptions, EECameraControl, EEEnvironmentManager,
+EEMusicManager and EEAmbientSoundManager, and the globals' storage: it goes class by class as those classes move.
+Smaller: the thread shutdowns (mThread/mThreadDone in no record), the world's and player's unit list heads, the
+player's mCivilization offset, the cases whose Rust target is absent in test builds (split by cfg(test) as world.rs
+`direct` does), EESim.cpp's host (ee_simcpp_sim: C++ calls only). A Linux and macOS link of ee_game_main is not
+verified here (no Linux link on this machine: alsa-sys; macOS is the owner's).
+
+Older: Round 20's "Left" (PORT_LEARNINGS "The game core lane, round 20"): EEMiniMap's corners, transformations and tail as a
 record (its C++ members sit after RTSMiniMap's and the mRust pointer: a record base, then a head); the calamity's tile
 (U2DPoint<unsigned long>: no mirror type yet) and the GE classes' own Load/Save cases (C11CalRect/Target/ShakeLoad,
 DeColorLoad/Save: a Rust GE file format); the lane's last field-only cases (census of the tip): EEGameStateOp's four

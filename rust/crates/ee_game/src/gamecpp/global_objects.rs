@@ -395,6 +395,14 @@ ee_refs! {
 
 // ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
 
+/// `&gGameState`.
+pub fn state() -> usize {
+    addr_of_mut!(gGameState) as usize
+}
+
+/// `EEGameState::mGameOptions`.
+pub const STATE_OPTIONS: usize = offset_of!(GameStateM, mGameOptions);
+
 /// `&gGamePreferences`.
 pub fn prefs() -> usize {
     addr_of_mut!(gGamePreferences) as usize

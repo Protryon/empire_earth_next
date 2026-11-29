@@ -137,6 +137,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
+        world_lobby_options: 0,
         world_address: 0,
         unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,
