@@ -1,10 +1,11 @@
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 // The Internet lobby's controls in Rust (R6 WONLobby round 13): ServerListCtrl and its rows (srvlistctl.rs), ChatCtrl
 // (chatctl.rs) and the room tree, the friends and user lists, the quick play, login and account panels, the login
-// screen's pages, the direct-connect tab and the room label (netctl.rs) are lobbyctl.rs kinds. This unit is their host's ops (LobbyCtrlHost passes it every op from 1000 up: each op the
-// original's statements on a control, a row, a text, a graphics context or a lobby global, with no decision), the rows'
-// virtuals (one forward each), the filter combo's row, the chat links, the room, friend and user rows and the config
-// readers.
+// screen's pages, the direct-connect tab and the room label (netctl.rs) are lobbyctl.rs kinds, as are the lobby
+// screens' controls (R6 WONLobby round 4: GameBrowserCtrl, GameStagingCtrl, LobbyOptionsCtrl, GameUserListCtrl, the
+// EE room's option controls; lobbyctl.rs). This unit is the controls' host (LobbyCtrlHost.cpp's merged in WON
+// lobby/net 43), their shells, the rows' virtuals (one forward each), the filter combo's row, the chat links, the
+// room, friend and user rows, the config readers and the cross-promotion button.
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -44,6 +45,11 @@
 #include "rust/won_lobby/lobbycfgrd.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_net/http.h"
+#include <set>
+#include "rust/won_lobby/lobbyids.h"
+#include "rust/won_lobby/resource.h"
+#include "ee/wonapi/WONLobbyResourceGlobals.h"
+#include "ee/wonapi/WONGUIShell.h"
 using namespace WONAPI;
 
 namespace WONAPI {
@@ -277,16 +283,120 @@ bool LobbyCfgV24(ComponentConfig* c, const std::string& k) { return WonRethrow(e
 bool LobbyCfgNamed(ComponentConfig* c, const std::string& k, int& v) { return WonRethrow(ee_won_lobbycfgrd_call(c, CfgRdHost, EeWonLobbyCfgRdCall::ServerListNamed, (intptr_t)k.data(), (intptr_t)k.size(), (intptr_t)&k, (intptr_t)&v)) != 0; }
 
 
-intptr_t LobbyNetCtrlHost(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
+// a control's slot looked up in its config as its type (the original's lookups)
+template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
+{
+    T* aComponent = dynamic_cast<T*>(ComponentConfigGet(inConfig, inSlot->name));
+    if (aComponent == NULL)
+        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
+    return aComponent;
+}
+
+static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
+{
+    typedef EeWonLobbyCtlType T;
+    switch (inSlot->ty) {
+    case T::Button: return FindAs<Button>(inConfig, inSlot);
+    case T::Label: return FindAs<Label>(inConfig, inSlot);
+    case T::Combo: return FindAs<ComboBox>(inConfig, inSlot);
+    case T::Input: return FindAs<InputBox>(inConfig, inSlot);
+    case T::Browser: return FindAs<BrowserComponent>(inConfig, inSlot);
+    case T::MultiList: return FindAs<MultiListArea>(inConfig, inSlot);
+    case T::Image: return FindAs<ImageComponent>(inConfig, inSlot);
+    case T::Container: return FindAs<Container>(inConfig, inSlot);
+    case T::Component: return FindAs<Component>(inConfig, inSlot);
+    case T::ColorButton: return FindAs<EELobbyColorButton>(inConfig, inSlot);
+    case T::TextArea: return FindAs<TextArea>(inConfig, inSlot);
+    case T::TreeArea: return FindAs<TreeArea>(inConfig, inSlot);
+    case T::ListArea: return FindAs<ListArea>(inConfig, inSlot);
+    case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
+    case T::ServerListCtrl: return FindAs<ServerListCtrl>(inConfig, inSlot);
+    }
+    return NULL;
+}
+
+// the lobby controls' host (LobbyCtrlHost.cpp's and this unit's until WON lobby/net 43): each op the original's
+// statements on a control, a row, a text, a graphics context or a lobby global, with no decision (the model's, the
+// events', the rows' and the widgets' Rust objects answer theirs before it: lobbyctl.rs)
+static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, intptr_t b, intptr_t c)
 {
     typedef EeWonLobbyCtlOp Op;
+    // the shell (a LobbyRustCtrl or a LobbyRustDialogCtrl) as its Container
+    Container* inCtl = static_cast<Container*>(inCtx);
     Component* aComp = reinterpret_cast<Component*>(a);
     ListArea* aList = reinterpret_cast<ListArea*>(a);
     Graphics* g = reinterpret_cast<Graphics*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     TextListItem* aText = static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a));
     ComponentEvent* anEvent = reinterpret_cast<ComponentEvent*>(a);
+    Label* aLabel = reinterpret_cast<Label*>(a);
+    BrowserComponent* aBrowser = reinterpret_cast<BrowserComponent*>(a);
+    LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     switch (inOp) {
+    case Op::Find:
+        return (intptr_t)FindSlot(reinterpret_cast<ComponentConfig*>(a), ee_won_lobbyctl_slot((uint32_t)b));
+    case Op::FindOptional: {
+        const EeWonLobbyCtlSlot* aSlot = ee_won_lobbyctl_slot((uint32_t)b);
+        Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
+        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)dynamic_cast<Button*>(aFound);
+    }
+    case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
+    case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
+    case Op::Invalidate: aComp->Invalidate(); return 0;
+    case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
+    case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
+    case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
+    case Op::BrowserStopEnabled: return aBrowser->StopButtonEnabled() ? 1 : 0;
+    case Op::BrowserFind:
+        aBrowser->FindStr(reinterpret_cast<InputBox*>(b)->GetText(), (c & 1) != 0, (c & 2) != 0);
+        return 0;
+    case Op::BrowserReset: aBrowser->Reset(); return 0;
+    case Op::BrowserGoHome: aBrowser->Go(static_cast<GameBrowserCtrl*>(static_cast<LobbyRustCtrl*>(inCtl))->mHomeLocation, false, 0, -1); return 0;
+    case Op::BrowserBack: aBrowser->Back(); return 0;
+    case Op::BrowserForward: aBrowser->Forward(); return 0;
+    case Op::BrowserStop: aBrowser->Stop(); return 0;
+    case Op::BrowserRefresh: aBrowser->Refresh(); return 0;
+    case Op::LabelSetBrowserStatus:
+        aLabel->SetText(reinterpret_cast<BrowserComponent*>(b)->GetCurStatus(), true);
+        return 0;
+    // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
+    // LabelSetRes, below)
+    case Op::DeliverClientAction:
+        inCtl->DeliverEvent(ClientActionEvent((int)a, (int)b, reinterpret_cast<LobbyClient*>(c)), false);
+        return 0;
+    case Op::BroadcastWhisper:
+        LobbyBroadcastEvent(SetChatInputEvent(2, aClient->GetName(), (int)b, false), true);
+        return 0;
+    case Op::ButtonOf: return (intptr_t)dynamic_cast<Button*>(aComp);
+    case Op::ComboShowTabSelect: aCombo->SetTextAndSel(LobbyGetTabSelect(), false); return 0;
+    case Op::SaveTabSelect: LobbySetTabSelect(aCombo->mEdit->GetText()); return 0;
+    case Op::SaveLanName: LobbySetLanName(aCombo->mEdit->GetText()); return 0;
+    case Op::ComboAddLanName: aCombo->AddString(LobbyGetLanNameAt((size_t)b), -1); return 0;
+    case Op::ComboShowLanName: aCombo->SetTextAndSel(LobbyGetLanName(), true); return 0;
+    case Op::LabelSetLocalAddress: aLabel->SetText(IPAddr::GetLocalAddr().GetHostString(true), true); return 0;
+    case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, b != 0); return 0;
+    case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
+    case Op::CurrentScreen: return (intptr_t)LobbyGetCurrentScreen();
+    case Op::BroadcastDown: aComp->BroadcastEventDown(new LobbyEvent((int)b)); return 0;
+    case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
+    case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
+    // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
+    case Op::IconSetRes: reinterpret_cast<ImageComponent*>(a)->SetImage(gLobbyResources[b].mImage.get()); return 0;
+    case Op::PublicAddressValid: return LobbyGetPublicAddress().IsValid() ? 1 : 0;
+    case Op::LabelSetPublicAddress: aLabel->SetText(LobbyGetPublicAddress().GetHostString(true), true); return 0;
+    // EELobbyGameOptionsCtrl
+    case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
+    case Op::IsButton: return dynamic_cast<Button*>(aComp) != NULL ? 1 : 0;
+    case Op::IsCombo: return dynamic_cast<ComboBox*>(aComp) != NULL ? 1 : 0;
+    case Op::FillMapTypes: EELobbyFillMapTypeCombo(aCombo); return 0;
+    case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
+    case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
+    // EELobbyPlayerOptionsCtrl
+    case Op::ComboSetName: aCombo->SetText(EELobbyStr(b)); return 0;
+    case Op::ComboSetTextColor: aCombo->mEdit->mTextColor = (unsigned long)b; return 0;
+    case Op::MyPlayerReady: return GetMyLobbyPlayer()->GetReady() ? 1 : 0;
+    case Op::ColorSetColor: reinterpret_cast<EELobbyColorButton*>(a)->SetColor((int)b); return 0;
+    case Op::ColorGetColor: return reinterpret_cast<EELobbyColorButton*>(a)->GetColor();
     // the model's ops are answered by its Rust objects (modelobj.rs) before the host
     // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
     case Op::ListOwnerCtl: return (intptr_t) static_cast<LobbyRustCtrl*>(static_cast<ServerListCtrl*>(aList->mParent->mParent))->mLobbyCtl;
@@ -381,4 +491,86 @@ intptr_t LobbyNetCtrlHost(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, in
     }
     return 0;
 }
+
+// ---- the controls' shells (LobbyCtrlHost.cpp's until WON lobby/net 43)
+
+// the lobby's rows (rows.rs) call this host with no control
+[[maybe_unused]] static const bool sRowHost = (ee_won_lobby_rows_host_register(LobbyCtrlHost), true);
+
+// the originals looked their controls up for a config init only and did not call the base; an event's type goes as
+// it is (the Rust chooses the controls' event: evmap.rs). The Dialog shell (QuickPlayCtrl, LoginCtrl): the same.
+static void ShellInit(EeWonLobbyCtl* inCtl, ComponentInit& inInit)
+{
+    if (inInit.mType == 2)
+        ee_won_lobbyctl_call(inCtl, EeWonLobbyCtlCall::Init, (intptr_t) static_cast<ComponentConfigInit&>(inInit).mConfig, 0, 0);
+}
+static void ShellEvent(EeWonLobbyCtl* inCtl, ComponentEvent* inEvent)
+{
+    ee_won_lobbyctl_call(inCtl, EeWonLobbyCtlCall::RawEvent, (intptr_t)inEvent, inEvent->mEv.kind, inEvent->mEv.comp);
+}
+LobbyRustCtrl::LobbyRustCtrl(EeWonLobbyCtlKind inKind)
+    : mLobbyCtl(ee_won_lobbyctl_new_model(static_cast<Container*>(this), inKind, LobbyCtrlHost)) {}
+LobbyRustCtrl::~LobbyRustCtrl() { ee_won_lobbyctl_free(this->mLobbyCtl); }
+void LobbyRustCtrl::InitComponent(ComponentInit& inInit) { ShellInit(this->mLobbyCtl, inInit); }
+void LobbyRustCtrl::HandleComponentEvent(ComponentEvent* inEvent) { ShellEvent(this->mLobbyCtl, inEvent); }
+LobbyRustDialogCtrl::LobbyRustDialogCtrl(EeWonLobbyCtlKind inKind)
+    : mLobbyCtl(ee_won_lobbyctl_new_model(static_cast<Container*>(this), inKind, LobbyCtrlHost)) {}
+LobbyRustDialogCtrl::~LobbyRustDialogCtrl() { ee_won_lobbyctl_free(this->mLobbyCtl); }
+void LobbyRustDialogCtrl::InitComponent(ComponentInit& inInit) { ShellInit(this->mLobbyCtl, inInit); }
+void LobbyRustDialogCtrl::HandleComponentEvent(ComponentEvent* inEvent) { ShellEvent(this->mLobbyCtl, inEvent); }
+}
+
+// ---- CrossPromotionButton.cpp (merged here in R6 WON lobby and network round 42)
+// The instruction keys and the flag and value names this unit compares are ee_won's guiconf tables
+// (rust/crates/ee_won_gui/src/guiconf.rs); this unit keeps the reads, the objects and what each entry does.
+namespace WONAPI {
+// Creates an image button with a text caption in the default font
+ImageTextButton::ImageTextButton(const GUIString& text) {
+    this->SetComponentFlags(ComponentFlag_GrabBG,true);
+    this->mFont=this->GetDefaultFont();
+    this->mText=text;
+}
+// Draws the button image, then its caption in black, shifted one pixel while the button is held down
+void ImageTextButton::Paint(Graphics& g) {
+    ImageButton::Paint(g);
+    int down=this->IsPressed()?1:0;
+    g.SetFont(this->mFont.get());
+    g.SetColor(0);
+    g.DrawString(this->mText,30+down,(this->Height()-this->mFont->GetHeight()-4)/2+down);
+}
+// Opens the button's web link in the browser when it has one; otherwise lets the click go on as usual
+bool ImageTextButton::HandleActivate() {
+    if(this->mBrowse.empty()) return true;
+    Browse(this->mBrowse);
+    return false;
+}
+// Shows the cross-promotion image and link from the event, or the default image and link when it has none
+void CrossPromotionButton::HandleSetCrossPromotion(ComponentEvent* event) {
+    if(Image* anImage=(Image*)LobbyEvtGet(event,LobbyEvtField::Image)) {
+        this->mImages[ImageButtonType_Normal]=anImage;
+        this->mBrowse=GUIString(LobbyEvtStr<std::string>(event,LobbyEvtField::Link));
+    } else {
+        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
+        this->mBrowse=this->mDefaultBrowse;
+    }
+    this->Invalidate();
+}
+// Sets the default promotion image and shows it if the button has no image yet
+void CrossPromotionButton::SetDefaultImage(Image* image) {
+    this->mDefaultImage=image;
+    if(!this->mImages[ImageButtonType_Normal].get())
+        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
+}
+// Handles set-cross-promotion broadcasts; passes every other event to the base component
+void CrossPromotionButton::HandleComponentEvent(ComponentEvent* event) {
+    if(event->mEv.kind==LobbyEvent_SetCrossPromotion) this->HandleSetCrossPromotion(event);
+    else Component::HandleComponentEvent(event);
+}
+// Creates the cross-promotion button with an empty caption, listening to lobby broadcasts
+CrossPromotionButton::CrossPromotionButton()
+    : ImageTextButton(GUIString(""))
+{
+    this->SubscribeToBroadcast(true);
+}
+
 }

@@ -523,6 +523,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
         O::ClientChangedClient | O::PlayerChangedClient => Read::Val(F::Client),
         O::EventGame => Read::Val(F::Game),
         O::EventGames => Read::Val(F::Games),
+        O::EventParam => Read::Val(F::Value),
         O::EvSetHandled => {
             let f = ctl_field(b)?;
             if matches!(f, C::AclHandled | C::AfHandled | C::SciHandled) {

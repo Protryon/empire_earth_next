@@ -1326,6 +1326,13 @@ fn lobby() -> *mut EeWonPersist {
 }
 
 /// A call with numbers only (as `LobbyPC`) on `p`, the lobby's object or NULL.
+/// `LobbyGetLanBroadcastPort()`: the stored port moved by the harness slot's offset (`LobbyTestPortOffset`: TEST
+/// ONLY, 0 outside 1..4095).
+fn lan_broadcast_port(p: *mut EeWonPersist) -> isize {
+    let offset = ee_base::plat_core::sim::gPlatSimPortOffset.get();
+    let offset = if offset > 0 && offset < 4096 { offset as u16 } else { 0 };
+    (num_call(p, EeWonPersistCall::LanBroadcastPort, 0, 0) as u16).wrapping_add(offset) as isize
+}
 fn num_call(p: *mut EeWonPersist, call: EeWonPersistCall, a: i64, b: i64) -> isize {
     let none = EeWonPersistText { text: std::ptr::null(), count: 0, unit_size: 4 };
     // SAFETY: a live object or NULL (the callers' contract); no text, no pointer the call keeps
@@ -1416,6 +1423,7 @@ pub(crate) fn ctl_op(p: *mut EeWonPersist, op: crate::lobbyctl::EeWonLobbyCtlOp,
     use EeWonPersistCall as C;
     let pref = pref_flag;
     Some(match op {
+        O::LanBroadcastPort => lan_broadcast_port(p),
         O::PrefGet => match pref(a) {
             Some(f) => flag(f),
             None if a == P::ConnectionSpeed as isize => lobby_call(C::ConnectionSpeed, 0, 0),
@@ -1576,6 +1584,12 @@ pub(crate) fn lobby_op(p: *mut EeWonPersist, op: crate::lobbyhost::EeWonLobbyOp)
         O::ShowConfirmations => flag(F::ShowConfirmations),
         O::LanDirectCount => lobby_call(C::DirectCount, 0, 0),
         O::LanNoCurrentUser => lobby_call(C::SetCurrentUser, 0, 0),
+        // WON lobby/net 43 (LanLogicHost.cpp's): the chat sound flag, the LAN broadcast port, the lobby's port
+        O::ChatSoundEffects => flag(F::ChatSoundEffects),
+        O::LanBroadcastPort => lan_broadcast_port(p),
+        O::LobbyPort => {
+            crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16 as isize
+        }
         _ => return None,
     })
 }

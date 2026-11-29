@@ -3171,6 +3171,20 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, 
         O::ClientId => m().client().id.get() as isize,
         O::ClientHasPlayer => b(m().client().player.get() != 0),
         O::ClientPlayer => m().client().player.get(),
+        // WON lobby/net 43 (LobbyCtrlHost.cpp's): the games', lists' and players' reads, the references
+        O::GameCanReady => b(ee_hook(a, crate::eegame::EeWonEeGameCall::CanReadyHook, 0, 0).is_none_or(|r| r != 0)),
+        O::GameMatchesSpec => b(staging::matches_room_spec(bb as i32, m().game().game_type.get() as i32)),
+        O::ClientsAt => m().list().clients.at(bb as usize),
+        O::GameRust => shell_ee(a) as isize,
+        O::PlayerSlot => m().get(EeWonModelField::PlayerSlot),
+        O::AddRef => {
+            ee_won_net::cppnet::ref_add(a as *mut c_void);
+            0
+        }
+        O::Release => {
+            ee_won_net::cppnet::ref_release(a as *mut c_void);
+            0
+        }
         _ => return None,
     })
 }
