@@ -1084,6 +1084,8 @@ pub(crate) enum Make {
     Shell(crate::shell::EeWonShellKind, [isize; 3]),
     SkinTab,
     Skin(crate::skinobj::EeWonSkinGet),
+    /// A component Rust makes (compmade.rs: a plain Component, LayoutPoint or Container; the game's).
+    Made(crate::compmade::EeWonMadeClass),
 }
 
 fn control_ids() -> std::sync::MutexGuard<'static, NoCaseMap<i32>> {
@@ -1172,6 +1174,7 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Fn(0) | Make::Kind(_) => Ok(0),
         Make::Fn(f) => cx.op(EeWonCcOp::AllocComp, std::ptr::null_mut(), f as isize, 0, 0, 0),
         Make::Shell(k, a) => shell(k, a),
+        Make::Made(k) => made(crate::compmade::new_of(k)),
         Make::SkinTab => {
             shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
         }
