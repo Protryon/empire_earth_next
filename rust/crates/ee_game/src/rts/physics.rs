@@ -15,7 +15,7 @@ use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
 
-use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsSection, EeCxxTsEvent, EeCxxTsThread};
+use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsEvent, EeCxxTsSection, EeCxxTsThread};
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
