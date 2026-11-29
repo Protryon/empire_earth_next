@@ -697,3 +697,233 @@ pub(crate) fn tp_ce_lines_append(form: usize, control: u32) {
         }
     }
 }
+
+// ---- the prints (LLE/UI round 7): `sprintf(wide, format, ...)` of a language string, formatted here as the CRT
+// formats it (`UFormat`'s vsprintf), the result assigned
+
+/// One argument of [`c_print`].
+#[derive(Clone, Copy)]
+pub(crate) enum PrintArg<'a> {
+    /// a `const char*`
+    Text(&'a [u8]),
+    /// an integer (`int`, `long`, `size_t`: the conversion's length decides how much of it is read)
+    Number(u64),
+}
+
+/// The CRT's `sprintf` over the conversions the language strings use: flags `-+ 0#`, a width, a precision, the
+/// lengths `h`, `l`, `ll`, `I64`, `z`, and `d i u x X o c s %`; another conversion is copied as written. An integer
+/// conversion without `ll`/`I64`/`z` reads the argument's low 32 bits (an `int` or a Windows `long`).
+pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut next = args.iter().copied();
+    let mut i = 0;
+    while i < format.len() {
+        if format[i] != b'%' {
+            out.push(format[i]);
+            i += 1;
+            continue;
+        }
+        let start = i;
+        i += 1;
+        let (mut left, mut plus, mut space, mut zero, mut alt) = (false, false, false, false, false);
+        while let Some(&f) = format.get(i) {
+            match f {
+                b'-' => left = true,
+                b'+' => plus = true,
+                b' ' => space = true,
+                b'0' => zero = true,
+                b'#' => alt = true,
+                _ => break,
+            }
+            i += 1;
+        }
+        let mut width = 0usize;
+        while let Some(d) = format.get(i).filter(|d| d.is_ascii_digit()) {
+            width = width * 10 + (d - b'0') as usize;
+            i += 1;
+        }
+        let mut precision = None;
+        if format.get(i) == Some(&b'.') {
+            i += 1;
+            let mut p = 0usize;
+            while let Some(d) = format.get(i).filter(|d| d.is_ascii_digit()) {
+                p = p * 10 + (d - b'0') as usize;
+                i += 1;
+            }
+            precision = Some(p);
+        }
+        let mut wide = false;
+        loop {
+            match format.get(i) {
+                Some(b'h') | Some(b'l') => {
+                    if format.get(i) == Some(&b'l') && format.get(i + 1) == Some(&b'l') {
+                        wide = true;
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                Some(b'z') => {
+                    wide = true;
+                    i += 1;
+                }
+                Some(b'I') if format.get(i + 1..i + 3) == Some(b"64") => {
+                    wide = true;
+                    i += 3;
+                }
+                _ => break,
+            }
+        }
+        let Some(&conv) = format.get(i) else {
+            out.extend_from_slice(&format[start..]);
+            break;
+        };
+        i += 1;
+        let number = |a: Option<PrintArg>| match a {
+            Some(PrintArg::Number(n)) => n,
+            _ => 0,
+        };
+        let (mut body, mut sign): (Vec<u8>, &[u8]) = (Vec::new(), b"");
+        let numeric = matches!(conv, b'd' | b'i' | b'u' | b'x' | b'X' | b'o');
+        match conv {
+            b'%' => {
+                out.push(b'%');
+                continue;
+            }
+            b'd' | b'i' => {
+                let n = number(next.next());
+                let v = if wide { n as i64 } else { n as u32 as i32 as i64 };
+                if v < 0 {
+                    sign = b"-";
+                } else if plus {
+                    sign = b"+";
+                } else if space {
+                    sign = b" ";
+                }
+                body = v.unsigned_abs().to_string().into_bytes();
+            }
+            b'u' | b'x' | b'X' | b'o' => {
+                let n = number(next.next());
+                let v = if wide { n } else { n as u32 as u64 };
+                body = match conv {
+                    b'u' => v.to_string(),
+                    b'x' => format!("{v:x}"),
+                    b'X' => format!("{v:X}"),
+                    _ => format!("{v:o}"),
+                }
+                .into_bytes();
+                if alt && v != 0 {
+                    sign = match conv {
+                        b'x' => b"0x",
+                        b'X' => b"0X",
+                        b'o' => b"0",
+                        _ => b"",
+                    };
+                }
+            }
+            b'c' => body = vec![number(next.next()) as u8],
+            b's' => {
+                let t = match next.next() {
+                    Some(PrintArg::Text(t)) => t,
+                    _ => b"(null)",
+                };
+                body = t[..precision.map_or(t.len(), |p| p.min(t.len()))].to_vec();
+            }
+            _ => {
+                out.extend_from_slice(&format[start..i]);
+                continue;
+            }
+        }
+        if numeric {
+            if let Some(p) = precision {
+                if p == 0 && body == b"0" {
+                    body.clear();
+                }
+                while body.len() < p {
+                    body.insert(0, b'0');
+                }
+            }
+        }
+        let len = sign.len() + body.len();
+        let pad = width.saturating_sub(len);
+        if left {
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+            out.extend(std::iter::repeat_n(b' ', pad));
+        } else if zero && numeric && precision.is_none() {
+            out.extend_from_slice(sign);
+            out.extend(std::iter::repeat_n(b'0', pad));
+            out.extend_from_slice(&body);
+        } else {
+            out.extend(std::iter::repeat_n(b' ', pad));
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+        }
+    }
+    out
+}
+
+/// A record's text (none for a NULL record or buffer).
+fn wide_bytes<'a>(w: *const EeUWideString) -> &'a [u8] {
+    // SAFETY: a live record (or NULL)
+    let t = unsafe { ee_uwstring_text(w) };
+    if t.is_null() {
+        &[]
+    } else {
+        // SAFETY: a record's NUL-terminated buffer
+        unsafe { core::ffi::CStr::from_ptr(t) }.to_bytes()
+    }
+}
+
+/// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
+fn print_into(out: *mut EeUWideString, format: *const EeUWideString, args: &[PrintArg]) {
+    let mut text = c_print(wide_bytes(format), args);
+    text.push(0);
+    // SAFETY: a live record, a C string
+    unsafe { ee_uwstring_assign_text(out, text.as_ptr() as *const c_char) };
+}
+
+/// `sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat),
+/// (const char*)EEScratch<UWideString>(kScratchPTName))`.
+pub(crate) fn pt_help_print() {
+    let name = wide_bytes(scratch(S::kScratchPTName)).to_vec();
+    // SAFETY: the slot holds the help string's address (a live UWideString)
+    let help = unsafe { (**help_slot()).rec };
+    print_into(help, scratch(S::kScratchPTFormat), &[PrintArg::Text(&name)]);
+}
+/// `sprintf(EEScratch<UWideString>(kScratchShText), EEScratch<UWideString>(kScratchShFormat), (unsigned long)number)`.
+pub(crate) fn sh_numbered_print(number: u32) {
+    print_into(scratch(S::kScratchShText), scratch(S::kScratchShFormat), &[PrintArg::Number(number as u64)]);
+}
+/// `sprintf(EEScratch<UWideString>(kScratchTextOut), EEScratch<UWideString>(kScratchTextFormat), (size_t)a, (size_t)b)`.
+pub(crate) fn tt_cs_progress_print(a: u32, b: u32) {
+    print_into(
+        scratch(S::kScratchTextOut),
+        scratch(S::kScratchTextFormat),
+        &[PrintArg::Number(a as u64), PrintArg::Number(b as u64)],
+    );
+}
+
+#[cfg(test)]
+mod print_tests {
+    use super::{c_print, PrintArg as A};
+
+    #[test]
+    fn prints_as_the_crt() {
+        assert_eq!(c_print(b"(Campaign in progress; %d of %d completed.)", &[A::Number(2), A::Number(5)]), b"(Campaign in progress; 2 of 5 completed.)");
+        assert_eq!(c_print(b"Left/Right Click to cancel %s research", &[A::Text(b"Fire")]), b"Left/Right Click to cancel Fire research");
+        assert_eq!(c_print(b"%3d|%-3d|%03d|%+d|%x|%#X|%lu|%%|%.2s|%5s", &[A::Number(7), A::Number(7), A::Number(7), A::Number(7), A::Number(255), A::Number(255), A::Number(9), A::Text(b"abc"), A::Text(b"ab")]), b"  7|7  |007|+7|ff|0XFF|9|%|ab|   ab");
+        assert_eq!(c_print(b"%d %u", &[A::Number(0xffff_ffff), A::Number(0xffff_ffff)]), b"-1 4294967295");
+        assert_eq!(c_print(b"%q %", &[]), b"%q %");
+    }
+}
+/// `sprintf(EEScratch<UWideString>(kScratchCEMMessage), (const char*)EEScratch<UWideString>(kScratchCEMFormat),
+/// (const char*)CEC.GetCampaignName(), (const char*)EEShimText(text))` (the name handed in: `cem_name`'s).
+pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
+    let upto0 = |t: EeScreensShimText| {
+        // SAFETY: the call's bytes
+        let b = unsafe { core::slice::from_raw_parts(t.ptr, t.len) };
+        b.split(|&c| c == 0).next().unwrap_or(&[]).to_vec()
+    };
+    let (name, text) = (upto0(name), upto0(t));
+    print_into(scratch(S::kScratchCEMMessage), scratch(S::kScratchCEMFormat), &[PrintArg::Text(&name), PrintArg::Text(&text)]);
+}

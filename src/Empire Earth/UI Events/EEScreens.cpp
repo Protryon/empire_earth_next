@@ -348,8 +348,6 @@ extern "C" void ee_screenscpp_cem_file_read() { EEScratch<FSMemoryFile*>(kScratc
 extern "C" uint32_t ee_screenscpp_cem_file_byte() { return EEScratch<unsigned char>(kScratchCEMByte); }
 extern "C" uint64_t ee_screenscpp_cem_file_checksum(EeScreensShimText inText)
 { return (uint64_t)EEGetFileChecksum(EEScratch<FSFileSpec>(kScratchCampaignEditorDirectory), UString((const char*)(EEShimText(inText) + (const char*)gScenarioExtension)), 0); }
-extern "C" void ee_screenscpp_cem_differs_print(EeScreensShimText inText)
-{ sprintf(EEScratch<UWideString>(kScratchCEMMessage), (const char*)EEScratch<UWideString>(kScratchCEMFormat), (const char*)CEC.GetCampaignName(), (const char*)EEShimText(inText)); }
 extern "C" void ee_screenscpp_cem_differs_show() { gUIManager->DisplayMessage(EEScratch<UWideString>(kScratchCEMMessage), true, NULL, NULL, true); }
 extern "C" void ee_screenscpp_cem_file_close() { EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)->Close(); }
 extern "C" void ee_screenscpp_cem_file_delete() { delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile); }
@@ -1075,8 +1073,6 @@ extern "C" int64_t ee_screenscpp_tt_cs_progress_load()
 { return (int64_t)EEScratch<EECampaignProgress*>(kScratchTextProgress)->Load(UWideString("default"), EECampaignFormManager::Get()->mCampaignName, EECampaignFormManager::Get()->GetChecksum(), false); }
 extern "C" void ee_screenscpp_tt_cs_progress_completed() { ee_campaign_progress_completed(EEScratch<EECampaignProgress*>(kScratchTextProgress)->mRust, &(EEScratch<std::vector<UWideString>>(kScratchTextList))); }
 extern "C" void ee_screenscpp_tt_cs_progress_delete() { delete EEScratch<EECampaignProgress*>(kScratchTextProgress); }
-extern "C" void ee_screenscpp_tt_cs_progress_print(uint32_t inA, uint32_t inB)
-{ sprintf(EEScratch<UWideString>(kScratchTextOut), EEScratch<UWideString>(kScratchTextFormat), (size_t)inA, (size_t)inB); }
 extern "C" void ee_screenscpp_tt_generator_display(uint32_t inIndex, void* inOut)
 { EEShimOut(inOut, UWideString((const char*)EERMGetGeneratorDisplayName((unsigned long)inIndex))); }
 extern "C" void ee_screenscpp_tt_generator_name(uint32_t inIndex, void* inOut)

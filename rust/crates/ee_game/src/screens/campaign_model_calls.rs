@@ -114,7 +114,10 @@ fn check(c: &mut impl Cpp, quiet: u32, t: EeScreensShimText) -> bool {
                 }
                 if quiet == 0 && sum as u64 != c.cem_file_checksum(t) {
                     c.cem_differs_format();
-                    c.cem_differs_print(t);
+                    // the campaign's name, then the message printed (Rust's sprintf: str_direct.rs)
+                    let mut name = Vec::new();
+                    c.cem_name(EeScreensShimOut::of(&mut name));
+                    c.cem_differs_print(t, EeScreensShimText::of(&name));
                     c.cem_differs_show();
                     warned = true;
                 }

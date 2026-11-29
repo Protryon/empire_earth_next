@@ -1453,7 +1453,7 @@ shims! {
     fn cem_file_byte() -> u32 = ee_screenscpp_cem_file_byte;
     fn cem_file_checksum(text: EeScreensShimText) -> u64 = ee_screenscpp_cem_file_checksum;
     fn cem_differs_format() = str_direct::cem_differs_format;
-    fn cem_differs_print(text: EeScreensShimText) = ee_screenscpp_cem_differs_print;
+    fn cem_differs_print(text: EeScreensShimText, name: EeScreensShimText) = str_direct::cem_differs_print;
     fn cem_differs_show() = ee_screenscpp_cem_differs_show;
     fn cem_file_close() = ee_screenscpp_cem_file_close;
     fn cem_file_delete() = ee_screenscpp_cem_file_delete;
@@ -1903,7 +1903,7 @@ shims! {
     fn tt_cs_progress_completed() = ee_screenscpp_tt_cs_progress_completed;
     fn tt_cs_progress_delete() = ee_screenscpp_tt_cs_progress_delete;
     fn tt_cs_progress_format() = str_direct::tt_cs_progress_format;
-    fn tt_cs_progress_print(a: u32, b: u32) = ee_screenscpp_tt_cs_progress_print;
+    fn tt_cs_progress_print(a: u32, b: u32) = str_direct::tt_cs_progress_print;
     fn tt_text_out(out: EeScreensShimOut) = str_direct::tt_text_out;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_generator_name;
@@ -2054,7 +2054,7 @@ shims! {
     fn sh_text_trim4() = str_direct::sh_text_trim4;
     fn sh_combo_append_text(control: usize) = ee_screenscpp_sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
-    fn sh_numbered_print(number: u32) = ee_screenscpp_sh_numbered_print;
+    fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_radio_clear_down_checked(control: usize) = obj_direct::sh_radio_clear_down_checked;
     fn sh_radio_clear_up_checked(control: usize) = obj_direct::sh_radio_clear_up_checked;
     fn sh_radio_clear_down_unchecked(control: usize) = obj_direct::sh_radio_clear_down_unchecked;
@@ -2586,7 +2586,7 @@ shims! {
     fn pt_name_unit_class(node: usize) = ee_screenscpp_pt_name_unit_class;
     fn pt_name_node(node: usize) = ee_screenscpp_pt_name_node;
     fn pt_name_improvement(p: usize) = ee_screenscpp_pt_name_improvement;
-    fn pt_help_print() = ee_screenscpp_pt_help_print;
+    fn pt_help_print() = str_direct::pt_help_print;
     fn pt_unit_hp_positive(p: usize) -> bool = uit_direct::pt_unit_hp_positive;
     fn pt_unit_on_tile(p: usize) -> bool = uit_direct::pt_unit_on_tile;
     fn pt_unit_complex_field(p: usize) -> usize = uit_direct::pt_unit_complex_field;
