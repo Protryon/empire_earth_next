@@ -61,8 +61,10 @@ pub struct EeWorldLayout {
     // The player's records (its plain members, pointer members and colours) are read through `EePlayerHead` (units
     // player_objects.rs), not here (the records pilot, player/tech rounds 5 and 6)
     // ---- RTSWorld / EEWorld
-    /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
+    /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
+    /// lobby's; player/tech round 8)
     pub world_game_options: u64,
+    pub world_lobby_options: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,

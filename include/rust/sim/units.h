@@ -6996,9 +6996,6 @@ constexpr static const int32_t EE_UNITS_PLAYER_POPULATION_LIMIT = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_HERO_COUNT = 13;
 
-/// `gWorld.mGameOptions.mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_PLAYER_SCENARIO = 14;
-
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_CAN_AFFORD = 15;
 

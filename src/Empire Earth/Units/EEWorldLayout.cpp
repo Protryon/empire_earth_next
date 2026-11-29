@@ -145,6 +145,7 @@ void EEWorldLayoutRegister()
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
+    theLayout.world_lobby_options = offsetof(EEWorld, mLobbyOptions);
     theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
     theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
     theLayout.map_tiles = offsetof(EEMap, mTiles);

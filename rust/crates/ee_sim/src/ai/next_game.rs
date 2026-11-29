@@ -89,8 +89,6 @@ pub const EE_AI_NEXT_HOST_NODE_COST: i32 = 35;
 pub const EE_AI_NEXT_HOST_NODE_TEST: i32 = 36;
 /// `EEEpochCount()`
 pub const EE_AI_NEXT_HOST_EPOCH_COUNT: i32 = 37;
-/// `gWorld.mGameOptions.mEpochEnd`
-pub const EE_AI_NEXT_HOST_EPOCH_END: i32 = 38;
 /// `EECPNextGetState(player)` (made when missing)
 pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
@@ -1065,7 +1063,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut v = View::default();
     let current = tree.as_ref().map_or(0, |t| t.current_epoch() as c_long);
     let epochs = host(EE_AI_NEXT_HOST_EPOCH_COUNT, me, 0, 0, 0) as c_long;
-    let epoch_end = host(EE_AI_NEXT_HOST_EPOCH_END, me, 0, 0, 0) as c_long;
+    let epoch_end = crate::world::view::world_options(false).mEpochEnd;
     v.player = g.id() as c_long;
     v.time = now as c_long;
     v.epoch = current;
