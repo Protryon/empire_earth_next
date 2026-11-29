@@ -70,7 +70,13 @@ fn purchased(cv: P) -> P {
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
 fn apply(upgrade: u32, player: c_long) -> bool {
-    crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player);
+    #[cfg(test)]
+    {
+        let _ = (upgrade, player);
+        false
+    }
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.

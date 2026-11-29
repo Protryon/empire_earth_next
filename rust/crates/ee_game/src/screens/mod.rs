@@ -162,7 +162,7 @@ pub mod civ_edit;
 pub mod civ_list;
 pub mod civ_whole;
 #[cfg(not(test))]
-mod civ_whole_ffi;
+pub(crate) mod civ_whole_ffi;
 pub mod command_panel;
 mod command_panel_ffi;
 pub mod command_units;
@@ -330,7 +330,7 @@ pub(crate) mod mini_map_calls;
 pub mod mouse_modes;
 // imports the C++ host's toolkit and game calls (UI Events/EEScreens.cpp), absent from a test binary
 #[cfg(not(test))]
-mod menus_ffi;
+pub(crate) mod menus_ffi;
 pub mod mini_map;
 #[cfg(not(test))]
 mod mini_map_ffi;

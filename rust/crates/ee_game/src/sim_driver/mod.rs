@@ -11,7 +11,7 @@
 //! - [`driver`]: the driver: its state, the after-tick, the menus, a game, the batch.
 //! - [`editor`]: the scenario editor script's runner and language (--editor-script).
 //! - [`sed_steps`], [`sed_digest`], [`sed_host`]: the editor script's steps and digests over the editor's C++ objects
-//!   (EESimEditor.cpp the host).
+//!   (EETestFixture.cpp the C++ host).
 //! - [`combat_sweep`]: the combat formulas' capture sweep over the world views (TEST ONLY).
 //! - [`sim_host`], [`sim_ops`]: the host's reads and drives and the capture's sweeps (sim_ops.rs answers most itself).
 //! - [`ffi`]: EE-SIM's entry and C ABI.
