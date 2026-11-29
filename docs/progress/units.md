@@ -736,7 +736,60 @@ won_ops_test, whose three async time-out checks failed under load (WS_TimedOut a
 scenario_check 27/27; saveload matrix PASS (`--expect tools/saveload_expect.txt`). Not run (lane check set): missile,
 effects, space, app, scenario, calamity captures, plain saveload, sim_editor, eedata, the harness tours.
 
+## Round 17 (branch `rust-units17`, from round 16's tip e8856d823 with batch 33, then origin/rust 165cf3ad9 and eef5f88a6, 2026-11-28)
+
+| Commit | What | |
+|---|---|---|
+| 2644444b7 (A) | record heads `UnitHead`, `ComplexUnitHead` (ee_sim world heads.rs: `RTS_UNIT_FIELDS`, `UNIT_FIELDS`, `COMPLEX_UNIT_FIELDS`), checked in `EEWorldLayoutRegister`; the layout entries `rts_unit_fields`, `unit_fields`, `complex_unit_fields` gone, every reader at the head's offset; `O::DcWorldUnit` and `ee_rtsucpp_unit_fields` deleted | item 2 |
+| 2b5cafd65, d9309511f, 01e4b3919 (A) | EEComplexUnit's math members (`mU0DC`, `mProjectileStart`, `mInitialContactLocation`, `mLastMapPosition`, `mAngularVelocity`, `mOrientation`, `mColor`) and `mPatrolGroup` in `EeUnitsComplexUnitFields`; the layout entries `complex_contact_location`, `complex_angular_velocity`, `complex_orientation`, `complex_patrol_group` gone; 31 host cases on them answered in Rust, `ee_units_pm_host_projectile_start` deleted; the record's reset keeps the moved members | item 3 |
+| a120c8a24 | 70 unit host cases (EEUnit.cpp 22, EEComplexUnit.cpp 48) that were one Rust call answered in Rust (cu_fwd_view.rs): the class's tile and region members, ActionChanged, FindAction, the virtual Kill/SightOn/SightOff/SightMoved/IsFoundation dispatched on the object kind, the resets, the reference counts at the head's counter, the setters, the capture records, the out-of-synch dump's plain lines | |
+| 4c74fefc4 | 12 ghost host cases (the transformation's setters, UMCeil, the land terrain test, the ghost list, the media check); `EEIsLandTerrain` gone | |
+| 6a88cf18c | 10 combat goal host cases (FacesTarget, FacesPoint, IsInReach, CanReachTile, SetTransformation; the combat rules' floats) | |
+| af3e46616..da8695673 (B) | 84 host cases: EEUnitClass.cpp 30 (uc_fwd_view.rs, cls_fwd_view.rs, shot_view.rs), EEUnitAI.cpp 18 (uai_fwd_view.rs), EEGroup.cpp 12 (grp_fwd_view.rs), EEUGRust.cpp 9 (goal_fwd_view.rs), EEComplexDoppelganger.cpp 2 (dop_fwd_view.rs), EEFOFindNewTargetNearOldTarget.cpp 13 (fo_fwd_view.rs); EEUGRust.cpp folded into EEUnitAI.cpp | 1 file |
+| fd6e70904 | 17 inline members no C++ calls (EEUnit.h's getters and setters, EEFormation::SetCenter) | |
+| 8eead08c3 | EEUnit.cpp, EEGhostUnit.cpp and EECombatGoals.cpp folded into EEComplexUnit.cpp | 3 files |
+
+Measures (port_metrics): the round e8856d823 -> 8eead08c3: cpp_lines -339, files -4, code -245, shim -229, logic
+-16, unsafe +110, layout +9, Rust lines +1,787. Against origin/rust eef5f88a6 (batch 34, which carries round 16):
+**cpp_lines -344** (65,780 -> 65,436), **compiled files 94 -> 90**, logic -17, classes 0, extern_c 0, rust_hdrs 0,
+unsafe +110, layout +9. Rounds 16 and 17 against origin/rust 165cf3ad9 (before batch 34): cpp_lines -1,245, files
+177 -> 161, logic -59. EEComplexUnit's layout entries 17 -> 12 (left: its
+containers, cargo, build queue, goal queues, held units, unit variables, bounded path tiles, waypoints, the contacts'
+head and count, and the physical model's location, scale and frame). No test
+driver deleted (no class's C++ went whole: the hosts' remaining cases call other lanes' C++).
+
+Targets: files met (4 lane .cpp this round, 16 against origin/rust); EEComplexUnit's layout entries not halved (17 -> 12: what is left is containers and the model, item 3's second half); C++ lines
+-1,245 for rounds 16-17 against origin/rust before batch 34 (-344 for this round alone), short of -1,500.
+
+Gates. On 8eead08c3 (before origin/rust 165cf3ad9): the builds `--sim` and the test profile 0/0; headers current
+(379); oracle seeds 2-7 identical to round 16's tip (ref17a); captures oracle, late, units, groups, placement,
+missile and transport PASS (the transport run's 17 GB left C: at 12 GB free; deleted once read); saveload matrix
+PASS; scenario_check 27/27; won_host_coverage PASS; Rust gate: clippy, rustfmt and the header check PASS, and the
+test step failed on two ee_render tests that share a global random seed or time the GPU's lag (both pass alone).
+On fa94ebe44 (origin/rust 165cf3ad9 merged): both builds 0/0; headers current; oracle seeds 2-7 identical to the
+shared reference retaken on 165cf3ad9; `cargo test --workspace --no-fail-fast` PASS (every crate; the gate's own test
+step had stopped on an ee_won_lobby pointer test under load, which passes in this run); captures oracle, late and
+units PASS; saveload matrix PASS; scenario_check 28/28; won_host_coverage PASS; gates.sh GATES PASS (tour; ai-game
+units [5, 32, 32], alive_computers [2, 3], classic_lua twice; lan-game); xbuild wontest: every program but won_persistobj_test, which
+hung beside another lane's run of it and was stopped, then passed alone (4000 sequences, 0 mismatches). On bc179e389
+(eef5f88a6, batch 34, merged in two steps: its units 16 merge c1c18facb first): both builds 0/0, resurrect_check PASS,
+oracle seeds 2-7 identical to batch 34's own EE-SIM (rust-batch34 e7e97a05f, the same tree plus the scenario fix);
+scenario_check 9/28 (batch 34's fall-through in the scenario statement cases, fixed by origin/rust 318d77d04);
+won_host_coverage PASS. On 5f3f46faa (318d77d04 merged): see the round's final report. Not run (lane
+check set): effects, calamity, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 17's measure**: no class's C++ went whole: the hosts' remaining cases call other lanes' C++ (effects,
+  players, the world, the map, the sounds, the UI, the continent manager's C++ calls, the model's parts), or pass C++
+  statics and containers. Left from the brief: the "derived" layout entries (unit_class, the complex_* pointers,
+  the class and stats links) as record reads at the heads (`heads::complex_member` is ready; the test fakes set their
+  own offsets for them); EEComplexUnit's containers (mBuildQueue, mCitizenBuildQueue, mCargo, mHeldUnits, ...) as
+  Rust-owned arrays, which would halve its 12 layout entries; `O::DcStats` as `DcWorldUnit` went. Fork B's 18
+  skipped cases (C++ static vectors handed to the member, ContinueProduction's condition, the herd's second base,
+  EECalamityClass::mClassEnum, the virtual GetUnitSet, a GETransformation temporary). The game's ee_gamecpp_*
+  calls (CreateUnitEffect: 19 cases) would need ee_sim to declare C++ entry points. A possible cleanup:
+  grp_fwd_view.rs `has_action` duplicates goal_fwd_view.rs `find_action`.
 
 - **Round 16's measure**: items 2-3 of the brief were not reached: the record-pointer ops (`O::UnRts`,
   `DcWorldUnit`, `ee_rtsucpp_unit_fields`) through `record_head!` heads, the "(rust-derived)" layout entries, heads
