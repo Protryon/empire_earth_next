@@ -322,14 +322,6 @@ bool EEIsInContactRange(EEComplexUnit* inUnit, EEUnit* inTarget, float inDistanc
 
 // (the U2DPoint<long> twin of 0x64b556 is gone: one tile type)
 
-// Picks the wall piece (straight, corner or slope) for every tile of a wall line from its neighbours and the
-// terrain heights
-void EEPickWallPieces(std::vector<EETileCoordinate>& inTiles, std::vector<long>& outCorners, EEMap* inMap)
-{
-    outCorners.resize(inTiles.size());
-    ee_units_uu_pick_wall_pieces(UUHandle(inMap), &inTiles, outCorners.data());
-}
-
 // Tells whether a wall blocks a tile line (diagonal steps between two pieces count); reports the last free tile
 // Whether a wall blocks the line from (inX1, inY1) to (inX2, inY2) (diagonal steps between two pieces count);
 // outX/outY the last free tile
@@ -379,15 +371,10 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
 
 // Shapes a wall ghost as the piece for a corner
 // (the ghost's SetAnimation reads no transformation: its facing is set first)
-void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long inRaisedCorners)
+// (the piece's frame set for the corner, 1..12, and its facing: uu_ffi.rs)
+void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long)
 {
-    inGhost->SetAnimation(EEOrientWallPiece(inGhost->mTransformation, inCorner, inRaisedCorners));
-}
-
-// Returns the frame set of a wall piece for a corner (1..12) and sets its facing
-long EEOrientWallPiece(GETransformation& ioTransformation, long inCorner, long)
-{
-    return ee_units_uu_orient_wall_piece(reinterpret_cast<EeGeTransformation*>(&ioTransformation), (int32_t)inCorner);   // uu_ffi.rs
+    inGhost->SetAnimation(ee_units_uu_orient_wall_piece(reinterpret_cast<EeGeTransformation*>(&inGhost->mTransformation), (int32_t)inCorner));
 }
 
 // Moves a unit to a transformation, snapping to the closest tile when off the map
@@ -810,7 +797,10 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_FIND_DROP_LOCATION: return UUHandle(EECombatFindDropLocation(UbObj<EEComplexUnit>(inA), UUUnit(inB), *UbObj<GE3DPoint>((uint64_t)inC)));
     case EE_UNITS_UB_IS_PRIEST: return UbObj<EEUnitClass>(inA)->IsPriest();
     // EEPreviewWall's
-    case EE_UNITS_UB_PICK_WALL_PIECES: EEPickWallPieces(*UbObj<std::vector<EETileCoordinate> >(inA), sUbCorners, ::gWorld.mMap); return 0;
+    case EE_UNITS_UB_PICK_WALL_PIECES:   // (the piece of every tile from its neighbours and the heights: uu_ffi.rs)
+        sUbCorners.resize(UbObj<std::vector<EETileCoordinate> >(inA)->size());
+        ee_units_uu_pick_wall_pieces(UUHandle(::gWorld.mMap), UbObj<std::vector<EETileCoordinate> >(inA), sUbCorners.data());
+        return 0;
     case EE_UNITS_UB_BUILD_WALL_GHOSTS: EEBuildWallGhosts(*UbObj<std::vector<EETileCoordinate> >(inA), sUbCorners, (long)inC, UbObj<EEPlayer>(inB), 0.0f); return 0;
     case EE_UNITS_UB_CORNERS_CLEAR: sUbCorners.clear(); return 0;
     // EEHasCivilizationUpgrade's, EEFn24E68F's
