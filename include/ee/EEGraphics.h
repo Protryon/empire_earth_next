@@ -24,7 +24,7 @@ struct EEScreenCapture {
 class EEGraphics : public RTSGraphics {   // RTTI EEGraphics > RTSGraphics
 public:
     // 0x10977e: RTSGraphics(..., the screen's GetIsFullScreen(), inThreadPriority), then mMessageQueueDone
-    EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
+    EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
                long inThreadPriority);
     // +0x00 (??_G 0x109803; dtor 0x10981f)
     virtual ~EEGraphics();
