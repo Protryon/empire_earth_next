@@ -1015,7 +1015,7 @@ impl<'a> Game<'a> {
                 }
             }
         }
-        // biome texture pass: temperature (north cold, south hot) + moisture noise -> snow/grass/sand/desert
+        // biome texture pass: temperature (north cold, south hot) + moisture noise -> 9 biomes mapped to 4 terrains
         for x in 0..size {
             for y in 0..size {
                 let Some(tile) = host.tile(x, y) else { continue };
@@ -1030,13 +1030,18 @@ impl<'a> Game<'a> {
                 let moist_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(2)) * 0.5 + 0.5;
                 let dist_to_channel = ((x as i32 - mid as i32).abs() as f32) / (size as f32 * 0.5);
                 let moist = (moist_noise + (1.0 - dist_to_channel.min(1.0)) * 0.3).clamp(0.0, 1.0);
-                // map (temp, moist) to a terrain: cold->snow, hot dry->desert, hot wet->sand, mild->grass
-                let tex = if temp < 0.33 {
-                    if moist > 0.6 { grass } else { snow }
-                } else if temp > 0.66 {
-                    if moist > 0.5 { sand } else { desert }
-                } else {
-                    if moist > 0.5 { grass } else { sand }
+                // 9 biomes: temp band (cold/mild/hot) x moist band (dry/mid/wet)
+                let temp_band = if temp < 0.33 { 0 } else if temp > 0.66 { 2 } else { 1 };
+                let moist_band = if moist < 0.33 { 0 } else if moist > 0.66 { 2 } else { 1 };
+                // biome index = temp_band * 3 + moist_band (0..8)
+                // map to 4 terrains: cold->snow, mild dry->sand, mild wet->grass, hot dry->desert, hot wet->sand
+                let tex = match (temp_band, moist_band) {
+                    (0, _) => if moist_band > 1 { grass } else { snow },   // cold: snow (dry) / grass (wet)
+                    (1, 0) => sand,                                       // mild dry: sand
+                    (1, _) => grass,                                      // mild: grass
+                    (2, 0) => desert,                                     // hot dry: desert
+                    (2, _) => sand,                                       // hot wet: sand
+                    _ => grass,
                 };
                 if tex >= 0 {
                     host.paint_terrain(x as i32, y as i32, tex);
