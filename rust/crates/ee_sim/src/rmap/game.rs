@@ -1002,7 +1002,7 @@ impl<'a> Game<'a> {
     /// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
     /// (north = snow, middle = grass, south = desert), deterministic by tile position. The real generator (continents,
     /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
-    pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32) {
+    pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32, _biome_tex: &[i32]) {
         let size = self.s.grid_size;
         let channel = (size / 8).max(2);
         let mid = size / 2;
