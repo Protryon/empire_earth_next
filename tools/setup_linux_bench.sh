@@ -8,7 +8,7 @@
 #    SDL's dummy video driver, no X or Wayland), Mesa's lavapipe (the Vulkan adapter the renderer still creates on a
 #    machine without a GPU), the gh CLI (the data releases);
 # 2. the TCP ports: ephemeral ports from 45000 up, below them the benches' fixed pairs (33334 + offset, 64 per slot);
-# 3. wgpu-native, SDL3's sources, the fonts (toolchain/), then the build: build/xbuild/linux-x86_64/game/ee-sim;
+# 3. SDL3's sources and the fonts (toolchain/), then the build: build/xbuild/linux-x86_64/game/ee-sim;
 # 4. the data: the newest release parts into data/ without the 4x textures (gh must be logged in: gh auth login),
 #    and the checkout's AI scripts into it;
 # 5. a smoke game: seed 2, 5 game minutes, its report in build/sim/smoke.json.
@@ -29,7 +29,7 @@ python3 -c 'import sys; assert sys.version_info >= (3, 12), "Python 3.12 or newe
 echo "net.ipv4.ip_local_port_range = 45000 65000" | sudo tee /etc/sysctl.d/60-ee-sim-ports.conf >/dev/null
 sudo sysctl -q -p /etc/sysctl.d/60-ee-sim-ports.conf
 
-python3 -I tools/fetch_posix.py wgpu sdl3 fonts
+python3 -I tools/fetch_posix.py sdl3 fonts
 python3 -I tools/xbuild.py sim -j "$JOBS"
 
 gh auth status >/dev/null 2>&1 || { echo "gh is not logged in: gh auth login, then run this again"; exit 1; }
