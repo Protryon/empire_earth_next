@@ -52,7 +52,7 @@ const CAL_O_TERRAIN_SPACE: i32 = 0xc;
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call
-    unsafe { &mut *rec(O::CalFields, c) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(c) }
 }
 
 fn klass<'a>(kl: P) -> &'a mut EeCalamityClassFields {
@@ -96,11 +96,11 @@ fn enemy(pl: P, other: c_ulong) -> c_ulong {
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn unit_player(u: P) -> P {
@@ -108,20 +108,29 @@ fn unit_player(u: P) -> P {
 }
 
 fn target(c: P) -> P {
-    hp(O::CalTarget, c, &[])
+    super::records::cal_links(c).mTargetUnit as P
 }
 
 fn caster(c: P) -> P {
-    hp(O::CalCaster, c, &[])
+    super::records::cal_links(c).mCasterUnit as P
+}
+
+/// The calamity's sound node member (`mSecondarySound` or `mSound`).
+fn sound_slot<'a>(c: P, secondary: bool) -> &'a mut *mut ee_sim::world::unit_fields::EeCxxSoundInstance {
+    let l = super::records::cal_links(c);
+    if secondary {
+        &mut l.mSecondarySound
+    } else {
+        &mut l.mSound
+    }
 }
 
 fn class_of(c: P) -> P {
-    hp(O::CalClass, c, &[])
+    super::records::cal_links(c).mClass as P
 }
 
 fn target_location(c: P) -> Ge3DPoint {
-    // SAFETY: the calamity's GE3DPoint member
-    unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) }
+    super::records::cal_links(c).mTargetLocation
 }
 
 fn tile_placeholder<'a>(c: P) -> &'a mut [c_ulong; 2] {
@@ -130,8 +139,7 @@ fn tile_placeholder<'a>(c: P) -> &'a mut [c_ulong; 2] {
 }
 
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
-    // SAFETY: the calamity's EEEffectHandle
-    unsafe { &mut *rec(O::CalEffectHandle, c) }
+    &mut super::records::cal_links(c).mEffectHandle.mValue
 }
 
 fn effects(kl: P) -> [P; 4] {
@@ -144,7 +152,7 @@ fn owner(c: P) -> P {
     if cs != 0 {
         unit_player(cs)
     } else {
-        hp(O::WorldPlayer, 0, &[0])
+        crate::gamecpp::records::g_player(0)
     }
 }
 
@@ -170,17 +178,18 @@ pub extern "C" fn ee_gamecpp_calamity_construct(
     with_class: bool,
 ) {
     let c = c as P;
-    h(O::CalSetTargetRaw, c, &[0]);
-    h(O::CalSetCasterRaw, c, &[0]);
-    h(O::CalSetSoundRaw, c, &[0]);
-    h(O::CalSetSecondaryRaw, c, &[0]);
+    super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
+    super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
+    super::records::cal_links(c).mSound = core::ptr::null_mut();
+    super::records::cal_links(c).mSecondarySound = core::ptr::null_mut();
     ee_gamecpp_calamity_reset(c as *mut c_void);
     if !with_class {
         return;
     }
-    h(O::CalSetClassRaw, c, &[kl as i64]);
+    super::records::cal_links(c).mClass = kl as *mut _;
     ee_gamecpp_calamity_set_unit(c as *mut c_void, caster_unit, false);
-    let player = if !caster_unit.is_null() { unit_player(caster_unit as P) } else { hp(O::WorldPlayer, 0, &[0]) };
+    let player =
+        if !caster_unit.is_null() { unit_player(caster_unit as P) } else { crate::gamecpp::records::g_player(0) };
     h(O::KlLoadMedia, class_of(c), &[pa(player), 1]);
 }
 
@@ -201,7 +210,7 @@ pub extern "C" fn ee_gamecpp_calamity_destruct(c: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
-    let node = hp(if secondary { O::CalSecondary } else { O::CalSound }, c, &[]);
+    let node = *sound_slot(c, secondary) as P;
     if node != 0 {
         h(O::SoundStop, node, &[0]);
         ee_gamecpp_calamity_release_sound(c as *mut c_void, secondary);
@@ -212,11 +221,11 @@ pub extern "C" fn ee_gamecpp_calamity_stop_sound(c: *mut c_void, secondary: bool
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: bool) {
     let c = c as P;
-    let node = hp(if secondary { O::CalSecondary } else { O::CalSound }, c, &[]);
+    let node = *sound_slot(c, secondary) as P;
     if node != 0 {
         h(O::NodeDereference, node, &[]);
     }
-    h(if secondary { O::CalSetSecondaryRaw } else { O::CalSetSoundRaw }, c, &[0]);
+    *sound_slot(c, secondary) = core::ptr::null_mut();
 }
 
 /// `Reset`: no class, target or caster (both released), the sounds released, the effect generations and handle
@@ -224,14 +233,14 @@ pub extern "C" fn ee_gamecpp_calamity_release_sound(c: *mut c_void, secondary: b
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     let c = c as P;
-    h(O::CalSetClassRaw, c, &[0]);
+    super::records::cal_links(c).mClass = core::ptr::null_mut();
     if target(c) != 0 {
         h(O::RefUnitDereference, target(c), &[]);
-        h(O::CalSetTargetRaw, c, &[0]);
+        super::records::cal_links(c).mTargetUnit = core::ptr::null_mut();
     }
     if caster(c) != 0 {
         h(O::RefUnitDereference, caster(c), &[]);
-        h(O::CalSetCasterRaw, c, &[0]);
+        super::records::cal_links(c).mCasterUnit = core::ptr::null_mut();
     }
     for i in 0..6 {
         h(O::CalEffectGenerationZero, c, &[i]);
@@ -240,7 +249,7 @@ pub extern "C" fn ee_gamecpp_calamity_reset(c: *mut c_void) {
     ee_gamecpp_calamity_release_sound(c as *mut c_void, true);
     *effect_handle(c) = 0;
     // SAFETY: the calamity's live record
-    unsafe { ee_sim::tech::calamity_record::ee_calamity_record_reset(rec(O::CalFields, c)) };
+    unsafe { ee_sim::tech::calamity_record::ee_calamity_record_reset(crate::gamecpp::records::cal_fields(c)) };
 }
 
 /// The C `%6.6f` (width 6, precision 6).
@@ -305,8 +314,15 @@ pub extern "C" fn ee_gamecpp_calamity_play_sound(c: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, is_target: bool) {
     let (c, u) = (c as P, u as P);
-    let (get, set) = if is_target { (O::CalTarget, O::CalSetTargetRaw) } else { (O::CalCaster, O::CalSetCasterRaw) };
-    let old = hp(get, c, &[]);
+    let slot = |c: P| {
+        let l = super::records::cal_links(c);
+        if is_target {
+            &mut l.mTargetUnit
+        } else {
+            &mut l.mCasterUnit
+        }
+    };
+    let old = *slot(c) as P;
     if old != 0 {
         h(O::RefUnitDereference, old, &[]);
         if is_target {
@@ -315,7 +331,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
             cal(c).mOriginatingUnitID = !0;
         }
     }
-    h(set, c, &[pa(u)]);
+    *slot(c) = u as *mut _;
     if u != 0 {
         h(O::CgUnitReference, u, &[]);
         let id = rts(u).mUnitID;
@@ -335,7 +351,7 @@ pub extern "C" fn ee_gamecpp_calamity_set_unit(c: *mut c_void, u: *mut c_void, i
 pub extern "C" fn ee_gamecpp_calamity_set_sound(c: *mut c_void, node: *mut c_void, secondary: bool) {
     let (c, node) = (c as P, node as P);
     ee_gamecpp_calamity_stop_sound(c as *mut c_void, secondary);
-    h(if secondary { O::CalSetSecondaryRaw } else { O::CalSetSoundRaw }, c, &[pa(node)]);
+    *sound_slot(c, secondary) = node as *mut _;
     if node != 0 {
         h(O::NodeReference, node, &[]);
     }
@@ -383,11 +399,9 @@ fn new_calamity(kl: P, caster_unit: P, at: Option<Ge3DPoint>, target_unit: P) ->
     if target_unit != 0 {
         ee_gamecpp_calamity_set_unit(c as *mut c_void, target_unit as *mut c_void, true);
         let (x, y) = (rts(target_unit).mTileX, rts(target_unit).mTileY);
-        // SAFETY: the calamity's GE3DPoint member
-        unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) = Ge3DPoint::new(x as f32, y as f32, 0.0) };
+        super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(x as f32, y as f32, 0.0);
     } else if let Some(at) = at {
-        // SAFETY: as above
-        unsafe { *rec::<Ge3DPoint>(O::CalTargetLoc, c) = at };
+        super::records::cal_links(c).mTargetLocation = at;
     }
     ee_gamecpp_calamity_class_reset(kl as *mut c_void, c as *mut c_void);
     c
@@ -628,7 +642,7 @@ pub extern "C" fn ee_gamecpp_calamity_checksum(c: *mut c_void) -> c_long {
     // SAFETY: the calamity's live record
     unsafe {
         ee_sim::tech::calamity_record::ee_calamity_record_checksum(
-            rec(O::CalFields, c),
+            crate::gamecpp::records::cal_fields(c),
             at.x,
             at.y,
             at.z,
@@ -719,9 +733,9 @@ pub extern "C" fn ee_gamecpp_calamity_update_all(m: *mut c_void, elapsed: f32) {
     let m = m as P;
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's mNumPlayers
-    let n = unsafe { *rec::<c_ulong>(O::WNumPlayers, world) };
+    let n = crate::gamecpp::records::world_rts(world).mNumPlayers;
     for i in 1..n {
-        let pl = hp(O::WPlayer, world, &[i as i64]);
+        let pl = crate::gamecpp::records::world_player(world, i as usize);
         // SAFETY: the live player's record
         unsafe { (*crate::gamecpp::records::pl_fields(pl)).mEarthquakeShaken = false };
     }
@@ -854,9 +868,9 @@ fn media(kl: P) -> EeCalamityClassMedia {
             continue;
         }
         m.present |= cc::EE_CALAMITY_MEDIA_EFFECT1 << i;
-        m.duration[i] = h(O::GfxEffectDuration, e, &[]) as u32;
+        m.duration[i] = super::calamity_capture::gfx_effect(e).mDuration as u32;
         m.size[i] = hd(O::GfxEffectSize, e, &[], &[]);
-        m.time1[i] = h(O::GfxEffectTime1, e, &[]) as u32;
+        m.time1[i] = super::calamity_capture::gfx_effect(e).mTime1 as u32;
     }
     if hp(O::KlSound, kl, &[]) != 0 {
         m.present |= cc::EE_CALAMITY_MEDIA_SOUND;
@@ -937,7 +951,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_run(kl: *mut c_void, c: *mut c_void,
 fn options_variant() -> i64 {
     let world = hp(O::WorldAddr, 0, &[]);
     // SAFETY: the world's options record
-    unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::WOptions, world)).mVariant as i64 }
+    unsafe { (*crate::gamecpp::records::world_options_at(world)).mVariant as i64 }
 }
 
 /// `Reset` of a new calamity: its placeholders (ee_tech calamity_class.rs reset), the time warp's target tile, the
@@ -999,7 +1013,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_update_sound(
 ) {
     let (c, sound) = (c as P, sound as P);
     let at = target_location(c);
-    let node = hp(if primary { O::CalSound } else { O::CalSecondary }, c, &[]);
+    let node = *sound_slot(c, !primary) as P;
     if node == 0 {
         return;
     }
@@ -1022,7 +1036,7 @@ pub extern "C" fn ee_gamecpp_calamity_class_play_sound(kl: *mut c_void, c: *mut 
     if mode == cc::EE_CALAMITY_PLAY_NODE {
         let node = hf(O::SoPlayNode, sound, &[], &[hd(O::SoVolume, sound, &[], &[]), 0.0, 1.0]) as P;
         ee_gamecpp_calamity_set_sound(c as *mut c_void, node as *mut c_void, false);
-        let n = hp(O::CalSound, c, &[]);
+        let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
@@ -1230,15 +1244,15 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
     match kind {
         cc::EE_CALAMITY_FUNCTOR_FIRE => {
             // alight: the burning effect once, then burn percent of its maximum hit points as damage unless carried
-            let max_hit_points = h(O::UnMaxHitPointsI32, u, &[]) as i32;
+            let max_hit_points = super::records::stats(crate::gamecpp::records::un(u).mStats as P).mMaxHitPoints as i32;
             let damage = ee_sim::tech::ffi::ee_contagion_fire_burn(functor(fu).mBurn as i32, max_hit_points);
             if cx != 0 {
                 h(O::CxSetIsDeletable, cx, &[0]);
             }
-            if h(O::CxFireEffect, cx, &[]) == 0 {
+            if crate::gamecpp::records::cx(cx).mFireEffect.mValue == 0 {
                 let mut handle = 0u32;
                 h(O::EffUnit, cx, &[pa(hp(O::FnEffect1, fu, &[])), ptr(&mut handle), 0, 0, 0]);
-                h(O::CxSetFireEffect, cx, &[handle as i64]);
+                crate::gamecpp::records::cx(cx).mFireEffect.mValue = handle;
             }
             if cx == 0 || hp(O::CxOutermostCarrier, cx, &[]) == cx {
                 contagion_event(CONT_DAMAGE, rts(u).mUnitID as i64, damage as i64);
@@ -1248,11 +1262,9 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
         }
         cc::EE_CALAMITY_FUNCTOR_LEPROSY | cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
             // the unit class's leprosy or plague effect; the plague keeps the unit from being deleted
-            let e = hp(
-                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { O::UcLeprosyEffect } else { O::UcPlagueEffect },
-                unit_class(u),
-                &[],
-            );
+            let links = crate::gamecpp::records::uc_links(unit_class(u));
+            let e =
+                if kind == cc::EE_CALAMITY_FUNCTOR_LEPROSY { links.mLeprosyEffect } else { links.mPlagueEffect } as P;
             if e != 0 {
                 h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
             }
@@ -1285,8 +1297,8 @@ pub extern "C" fn ee_gamecpp_functor_infect(fu: *mut c_void, u: *mut c_void, c: 
                     return;
                 }
             }
-            let e =
-                hp(if functor(fu).mFlag { O::UcPulseCannonEffect } else { O::UcBattleCryEffect }, unit_class(u), &[]);
+            let links = crate::gamecpp::records::uc_links(unit_class(u));
+            let e = if functor(fu).mFlag { links.mPulseCannonEffect } else { links.mBattleCryEffect } as P;
             if e != 0 {
                 h(O::EffUnit, u, &[pa(e), 0, 0, 0, 0]);
             }
@@ -1325,7 +1337,7 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
                 return;
             }
             h(O::CxSetIsDeletable, cx, &[ucf(unit_class(u)).mIsDeletable as i64]);
-            let handle = h(O::CxFireEffect, cx, &[]);
+            let handle = crate::gamecpp::records::cx(cx).mFireEffect.mValue as i64;
             if handle == 0 {
                 return;
             }
@@ -1337,7 +1349,7 @@ pub extern "C" fn ee_gamecpp_functor_cure(fu: *mut c_void, u: *mut c_void, c: *m
                     h(O::EffDestroy, 0, &[handle]);
                 }
             }
-            h(O::CxSetFireEffect, cx, &[0]);
+            crate::gamecpp::records::cx(cx).mFireEffect.mValue = 0;
         }
         cc::EE_CALAMITY_FUNCTOR_PLAGUE => {
             if cx != 0 {
@@ -1535,7 +1547,7 @@ unsafe extern "C" fn cast_call(
         }
         C::EdgeTile => r.ok = h(O::MapIsEdgeTile, 0, &[c.index as i64, c.index2 as i64]) != 0,
         C::TileUnblocked => {
-            let player = if unit != 0 { unit_player(unit) } else { hp(O::WorldPlayer, 0, &[0]) };
+            let player = if unit != 0 { unit_player(unit) } else { crate::gamecpp::records::g_player(0) };
             let tile = hp(O::MapTile, 0, &[x as i64, y as i64]);
             r.ok = ee_sim::units::uu_ffi::ee_units_uu_is_tile_unblocked(
                 player as u64,

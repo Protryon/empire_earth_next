@@ -114,7 +114,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
         return (intptr_t) static_cast<EEMessage*>(EENewSelectUnits(*static_cast<const GERectangle*>(p), i[1], (unsigned char)i[0]));
     case EE_SCREENS_GA_OP_SAVED_GROUP_RESET: GA_PL->mSavedGroups.Reset(0x15, 1); return 0;
     case EE_SCREENS_GA_OP_MOUSE: GA_F2 = gMouse->mPosition; return 0;
-    case EE_SCREENS_GA_OP_MOUSE_FROZEN: return gMouse->mIsFrozen != 0;
     case EE_SCREENS_GA_OP_PICK: return (intptr_t)gUnitPicker.PickUnit(GE2DPoint(f[0], f[1]), i[0] != 0);
     case EE_SCREENS_GA_OP_CAN_GATHER:
         return static_cast<EEComplexUnit*>(p)->CanGather(reinterpret_cast<EEUnit*>(i[0]), reinterpret_cast<EEUnit*>(i[0])->GetTileX(), reinterpret_cast<EEUnit*>(i[0])->GetTileY(), false, false);
@@ -204,8 +203,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_PLAYER_NAME: gPlayerName = GA_A->mPlayerName; return 0;
     case EE_SCREENS_GAH_N_HOST_NAME: gGamePreferences.mSettings.mHostGameName = GA_A->mGameName; return 0;
     case EE_SCREENS_GAH_N_OPT_COPY: gWorld.mLobbyOptions = gGamePreferences.GetLastGameOptions(); return 0;
-    case EE_SCREENS_GAH_N_OPT_MULTI: gWorld.mLobbyOptions.mIsMultiplayer = true; return 0;
-    case EE_SCREENS_GAH_N_OPT_NO_CHEATS: gWorld.mLobbyOptions.mCheatCodes = false; return 0;
     case EE_SCREENS_GAH_N_SLEEP: PlatSleep(i[1]); return 0;
     case EE_SCREENS_GAH_N_FORMAT: gResource->GetString(i[1], sFormat); return 0;
     case EE_SCREENS_GAH_N_PRINT_TEXT: sprintf(sMessage, sFormat, (const char*)GA_A->mText); return 0;
@@ -244,7 +241,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_MY_SLOT_NONE: GA_SYNC->SetMySendToSlot(kSlotNone); return 0;
     case EE_SCREENS_GAH_N_NEW_RECONNECT:   // the tick, the player
         return (intptr_t)static_cast<NEMessage*>(new NEMRecord(kNetMessageClientReconnectionRequest, {gCommunications->GetNumberOfCTsProcessedInPhysics(), gWorld.mCurrentPlayer}));
-    case GA_K(NET, N_LAG_CLEAR): gWorld.mLagStatus = 0; return 0;
     // the scenario editor's and the saved games'
     case EE_SCREENS_GAH_E_APPLY_IMPROVEMENT:
         static_cast<EEUnit*>(p)->GetPlayer()->ApplyImprovement(static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType(), GA_A->mImprovement, i[1] != 0);
@@ -264,7 +260,6 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
         GA_FORM->GetLoadThread()->Post407(reinterpret_cast<void*>(GA_A->mPlayers[i[1]]), reinterpret_cast<void*>(GA_ENTRY->GetTechTree()->mStartEpoch));
         return 0;
     case GA_K(EDITOR, E_SAVE): return SaveGame(GA_A->mFileName, TMGetTime(), GA_A->mFlag, GA_A->mDescription);
-    case EE_SCREENS_GAH_E_NO_OWED: gPhysics->mTicksOwed = 0; return 0;
     case EE_SCREENS_GAH_E_PAUSE: static_cast<NESynchronousServer*>(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_E_UNPAUSE: static_cast<NESynchronousServer*>(gCommunications)->UnpauseGame(); return 0;
     case EE_SCREENS_GAH_E_SPEC_DIRECTORY: GA_SPEC->SetDirectory(gStartupDirectory + "data\\" + "Scenarios\\"); return 0;

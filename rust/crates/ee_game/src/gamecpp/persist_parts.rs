@@ -69,14 +69,14 @@ pub extern "C" fn ee_gamecpp_pph_init(helper: *mut c_void) {
 pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
     for i in 0..17 {
-        let pl = hp(O::WPlayer, w, &[i]);
+        let pl = crate::gamecpp::records::world_player(w, i as usize);
         if pl != 0 {
             h(O::PphPush, helper, &[pa(pl)]);
         }
     }
     // SAFETY: the world's long members
     let (current, max) =
-        unsafe { (*(hp(O::WCurrentPlayer, w, &[]) as *const c_long), *(hp(O::WMaxPlayers, w, &[]) as *const c_long)) };
+        (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers);
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as c_ulong;
@@ -620,7 +620,7 @@ pub extern "C" fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut
 
 fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call that changes it
-    unsafe { &mut *rec(O::CalFields, calamity) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(calamity) }
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
@@ -658,7 +658,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     for i in 0..n {
         let calamity = hp(O::PchAt, helper, &[i]);
         let mut error = 0;
-        let class = hp(O::CalClass, calamity, &[]);
+        let class = super::records::cal_links(calamity).mClass as P;
         if class == 0 {
             error = 3;
         }
@@ -667,7 +667,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                h(O::KlLoadMedia, class, &[pa(hp(O::WorldPlayer, 0, &[0])), 0]);
+                h(O::KlLoadMedia, class, &[pa(crate::gamecpp::records::g_player(0)), 0]);
             } else {
                 error = 9;
             }

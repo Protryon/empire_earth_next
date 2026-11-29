@@ -145,7 +145,7 @@ fn enemy(pl: P, other: c_ulong) -> c_ulong {
 
 fn cal<'a>(c: P) -> &'a mut EeCalamityFields {
     // SAFETY: the run's live calamity, as rts
-    unsafe { &mut *rec(O::CalFields, c) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(c) }
 }
 
 fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
@@ -153,18 +153,12 @@ fn klass<'a>(kl: P) -> &'a EeCalamityClassFields {
     unsafe { &*rec(O::KlFields, kl) }
 }
 
-fn point_at<'a>(op: O, p: P) -> &'a mut Ge3DPoint {
-    // SAFETY: a GE3DPoint member of a live object, as rts
-    unsafe { &mut *rec(op, p) }
-}
-
 fn effect_handle<'a>(c: P) -> &'a mut u32 {
-    // SAFETY: the calamity's EEEffectHandle (its mValue), as rts
-    unsafe { &mut *rec(O::CalEffectHandle, c) }
+    &mut super::records::cal_links(c).mEffectHandle.mValue
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_player(u: P) -> P {
@@ -172,19 +166,19 @@ fn unit_player(u: P) -> P {
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn target(c: P) -> P {
-    hp(O::CalTarget, c, &[])
+    super::records::cal_links(c).mTargetUnit as P
 }
 
 fn caster(c: P) -> P {
-    hp(O::CalCaster, c, &[])
+    super::records::cal_links(c).mCasterUnit as P
 }
 
 fn target_location(c: P) -> Ge3DPoint {
-    *point_at(O::CalTargetLoc, c)
+    super::records::cal_links(c).mTargetLocation
 }
 
 fn unit_position(u: P) -> Ge3DPoint {
@@ -275,7 +269,7 @@ fn keep_sound(c: P, node: P, secondary: bool) {
             node as *mut std::ffi::c_void,
             true,
         );
-        let n = hp(O::CalSecondary, c, &[]);
+        let n = super::records::cal_links(c).mSecondarySound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
@@ -285,7 +279,7 @@ fn keep_sound(c: P, node: P, secondary: bool) {
             node as *mut std::ffi::c_void,
             false,
         );
-        let n = hp(O::CalSound, c, &[]);
+        let n = super::records::cal_links(c).mSound as P;
         if n != 0 {
             h(O::NodeDereference, n, &[]);
         }
@@ -359,7 +353,7 @@ fn state_to(s: &EeCalamityState, c: P) {
     cal(c).mFloatPlaceHolder2 = s.float2;
     cal(c).mIntPlaceHolder1 = s.int1 as c_long;
     cal(c).mIntPlaceHolder2 = s.int2 as c_long;
-    *point_at(O::CalTargetLoc, c) = Ge3DPoint::new(s.target[0], s.target[1], s.target[2]);
+    super::records::cal_links(c).mTargetLocation = Ge3DPoint::new(s.target[0], s.target[1], s.target[2]);
     cal(c).mEpicenterFactor = s.epicenter_factor;
     *effect_handle(c) = s.effect_handle;
     cal(c).mBoolPlaceHolder1 = s.bool1;
@@ -410,8 +404,7 @@ fn set_area(c: P, kl: P) {
     let at = target_location(c);
     let r = klass(kl).mRadius;
     let rect = GeRectangle { bottom: at.y + r, left: at.x - r, right: at.x + r, top: at.y - r };
-    // SAFETY: the calamity's GERectangle member
-    unsafe { *rec::<GeRectangle>(O::CalRect, c) = rect };
+    super::records::cal_links(c).mRectangle = rect;
 }
 
 /// EECCEarthquake::CreateCracks 0xb0502 (with SetAffectedArea 0xb06b5 and CreateCrack 0xb071c): the quake's area,
@@ -524,7 +517,7 @@ fn apply_effect(host: P, kl: P, c: P) {
                 helper_add_unit(helper, u);
             }
         } else {
-            let gaia = hp(O::WorldPlayer, 0, &[0]);
+            let gaia = crate::gamecpp::records::g_player(0);
             let player = unit_player(u);
             if player != gaia && enemy(gaia, player_id(player)) != 0 {
                 helper_add_unit(helper, u);
@@ -765,7 +758,7 @@ fn warp_depart(c: P) {
     cal(c).mFloatPlaceHolder1 = p.z - ground;
     let o: GeOrientation = location(cx).orientation();
     cal(c).mFloatPlaceHolder2 = o.yaw;
-    *point_at(O::CalTargetLoc, c) = p;
+    super::records::cal_links(c).mTargetLocation = p;
     off_map(cx, 3);
 }
 
@@ -775,7 +768,7 @@ fn teleport_to(kl: P, caster_unit: P, x: c_long, y: c_long) -> bool {
     let cx = complex(caster_unit);
     let Some(t) = find_placement(kl, cx, x as c_ulong, y as c_ulong) else { return false };
     set_transformation(cx, &t);
-    let group = hp(O::CxActiveGroup, cx, &[]);
+    let group = crate::gamecpp::records::cx(cx).mActiveGroup as P;
     if group != 0 {
         let at = position(&t);
         h(O::GroupTell, group, &[pa(cx), cptr(&at)]);
@@ -893,7 +886,7 @@ fn launch_meteor(kl: P, c: P) {
     let class = crate::tech_tree::objects::class_at(klass(kl).mUnitClassIndex as i64);
     let start = Ge3DPoint::new(at.x + offset_x, offset_y + (at.y + 7.0), at.z + 7.0);
     let goal_at = Ge3DPoint::new(start.x, at.y + offset_y, at.z);
-    let gaia = hp(O::WorldPlayer, 0, &[0]);
+    let gaia = crate::gamecpp::records::g_player(0);
     let u = hp(
         O::UcCreateUnit,
         class,
@@ -926,11 +919,13 @@ fn launch_meteor(kl: P, c: P) {
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power
 /// topped up to the cost first.
 fn cloak_unit(c: P, cx: P) {
-    let goal = hp(O::EaGoalState, cx, &[]);
-    if !(uf(cx).mHitPoints > 0) || (goal != 0 && h(O::EaGoalKind, goal, &[]) == k::CAL_C_GOAL_CAST_CALAMITY) {
+    let goal = crate::gamecpp::records::cx(cx).mGoalState as usize;
+    if !(uf(cx).mHitPoints > 0)
+        || (goal != 0 && (crate::gamecpp::records::goal(goal).kind as i64) == k::CAL_C_GOAL_CAST_CALAMITY)
+    {
         return;
     }
-    let cost = h(O::KlCost, hp(O::CalClass, c, &[]), &[]) as c_long;
+    let cost = h(O::KlCost, super::records::cal_links(c).mClass as P, &[]) as c_long;
     if cf(cx).mPower < cost && cf(cx).mPower != cost {
         cf(cx).mPower = cost;
     }
@@ -1020,7 +1015,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         // tracer beam between them
         if caster_unit != 0 {
             let e = effect(kl, 1);
-            let kind = h(O::EffectKind, e, &[]);
+            let kind = super::calamity_capture::gfx_effect(e).mKind as i64;
             if kind == k::CAL_C_EFFECT_3D_DISEASE {
                 let from = unit_position(caster_unit);
                 let to = unit_position(target_unit);
@@ -1130,7 +1125,7 @@ fn class_step(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool
         let area_effect = hp(O::AeCreate, 0, &[0x2e, pa(cx)]);
         h(O::CxAreaEffectsAdd, cx, &[pa(area_effect)]);
         h(O::RefDereference, area_effect, &[]);
-        *point_at(O::CalTargetLoc, c) = unit_position(cx);
+        super::records::cal_links(c).mTargetLocation = unit_position(cx);
         let sound = hp(O::KlSound, kl, &[]);
         let node = play_node(sound, volume(sound), 0.0, 1.0);
         keep_sound(c, node, false);
@@ -1255,7 +1250,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                                 std::ptr::null(),
                             );
                         }
-                        if player == hp(O::WorldPlayer, 0, &[0]) {
+                        if player == crate::gamecpp::records::g_player(0) {
                             out.flags |= 32;
                         }
                     }
@@ -1367,7 +1362,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
                 at.x += um_cos(angle) * amplitude;
                 at.y = at.y + um_cos(1.5707964 - angle) * amplitude;
                 super::camera_io::set_location(&at, true, true);
-                *point_at(O::CalShakeLoc, c) = at;
+                super::records::cal_links(c).mShakeLocation = at;
             }
         }
         C::CreateStorm => {
@@ -1387,7 +1382,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
             let u = host_unit(host, call.index);
             capture(cap::CAL_W_STRIKE, rts(u).mUnitID as i64, 0, 0.0, 0.0);
             let e = effect(kl, 3);
-            if h(O::EffectKind, e, &[]) == k::CAL_C_EFFECT_2D_LIGHTNING {
+            if super::calamity_capture::gfx_effect(e).mKind as i64 == k::CAL_C_EFFECT_2D_LIGHTNING {
                 eff_unit(u, e, None);
             } else {
                 eff_between_units(storm_unit, u, e, None);
@@ -1479,7 +1474,7 @@ fn answer(r: &Run, call: &EeCalamityCall, out: &mut EeCalamityReply) -> bool {
         C::Morale => {
             capture(cap::CAL_W_MORALE, 0, 0, 0.0, 0.0);
             let t = target(c);
-            let e = hp(O::UcMoraleEffect, unit_class(t), &[]);
+            let e = crate::gamecpp::records::uc_links(unit_class(t)).mMoraleEffect as P;
             if e != 0 {
                 let mut handle = 0u32;
                 eff_unit(t, e, Some(&mut handle));

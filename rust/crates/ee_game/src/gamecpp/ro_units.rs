@@ -138,7 +138,7 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
         viewport: hp(O::RuMainViewport, 0, &[]) as *const _,
         orthographic: h(O::RoOrthographic, 0, &[]) != 0,
         cinematic: super::ro_views::snapshot().in_cinematic,
-        collision_spheres: h(O::RuCollisionSpheres, 0, &[]) != 0,
+        collision_spheres: super::records::g_fields().mShowCollisionSpheres,
         interpolate_frames: h(O::RuInterpolateFrames, 0, &[]) != 0,
         model_detail: h(O::RuModelDetail, 0, &[]) as i32,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),

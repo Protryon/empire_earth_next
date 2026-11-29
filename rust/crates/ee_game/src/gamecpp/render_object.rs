@@ -237,8 +237,7 @@ fn placed(yaw: f32, x: f32, y: f32, z: f32) -> GeTransformation {
 
 /// The camera's yaw: the world's forward (0, 1, 0) through the camera transformation.
 fn camera_direction() -> GeVector {
-    // SAFETY: the world's transformation member
-    let t = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
+    let t = super::records::g_rts().mTransformation;
     t.apply_vector(GeVector::new(0.0, 1.0, 0.0))
 }
 
@@ -371,10 +370,7 @@ pub extern "C" fn ee_gamecpp_ro_letterbox(out: bool, frames: c_ulong) {
 /// colours on a time-of-day change; once per frame (gB529066).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
-    let time_of_day = {
-        // SAFETY: the world's time of day
-        unsafe { *(hp(O::WTimeOfDay, world(), &[]) as *const f32) }
-    };
+    let time_of_day = crate::gamecpp::records::world(world()).mTimeOfDay;
     let last = {
         let mut s = SCENE_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
@@ -387,7 +383,7 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     let e = env();
     // the clocks, the fade and the letterbox: ee_gfx scene.rs
-    let wind = hd(O::RoEnvironmentWind, 0, &[], &[]);
+    let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
     let grid = std::ptr::addr_of_mut!(super::globals::gU4E9330);
     // SAFETY: gRenderEnvironment, gU4E9330 (no C++ call between the reads and the writes)
     let step = unsafe {
@@ -436,13 +432,13 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let (game, r) = (game_viewport(), rast());
     // SAFETY: the game's viewport and its frame copy (graphics thread), the world's camera
     unsafe {
-        ee_ge_viewport_set_camera(game, hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation);
+        ee_ge_viewport_set_camera(game, &super::records::g_rts().mTransformation);
         r.set_viewport(game);
         ee_ge_viewport_copy(frame_viewport(), game);
     }
     let direction = camera_direction();
-    // SAFETY: the world's wind direction (a GEVector)
-    let wind_direction = unsafe { *(hp(O::RoWindDirection, 0, &[]) as *const [f32; 3]) };
+    let wind = super::records::g_fields().mWindDirection;
+    let wind_direction = [wind.x, wind.y, wind.z];
     // SAFETY: gRenderEnvironment
     let changed = unsafe {
         (*e).camera_yaw = um::um_arctan2(-direction.x, direction.y);
@@ -456,8 +452,8 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         let (ambient, sun, moon) = unsafe {
             (
                 *(hp(O::RoAmbientColor, 0, &[]) as *const [f32; 3]),
-                *(hp(O::WSunDirection, world(), &[]) as *const GeVector),
-                *(hp(O::WMoonDirection, world(), &[]) as *const GeVector),
+                super::records::world(world()).mSunDirection,
+                super::records::world(world()).mMoonDirection,
             )
         };
         // the blend of the 17 key frames, the lit direction and the prelit colour: ee_gfx scene.rs
@@ -816,12 +812,14 @@ impl FillHost for GameFill {
         for i in 0..turrets {
             h(O::RoUnitTurretSet, ru, &[un, i]);
         }
-        let orbitals = h(O::RoOrbitalCount, unit as P, &[]);
+        let orbitals = crate::gamecpp::records::cx(crate::gamecpp::records::un(unit as P).mComplexUnit as usize)
+            .mNumOrbitals as i64;
         h(O::RoUnitOrbitalsResize, ru, &[orbitals]);
         for i in 0..orbitals {
             h(O::RoUnitOrbitalSet, ru, &[un, i]);
         }
-        let wheels = h(O::RoWheelCount, unit as P, &[]);
+        let wheels =
+            crate::gamecpp::records::cx(crate::gamecpp::records::un(unit as P).mComplexUnit as usize).mNumWheels as i64;
         h(O::RoUnitWheelsResize, ru, &[wheels]);
         for i in 0..wheels {
             h(O::RoUnitWheelSet, ru, &[un, i]);
@@ -905,10 +903,10 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
         sway_clock: SWAY_CLOCK.load(Relaxed),
         player: h(O::WorldCurrentPlayer, 0, &[]) as u64,
-        map: h(O::WMap, world(), &[]) as u64,
+        map: crate::gamecpp::records::world_rts(world()).mMap as u64,
         picked: if picked_count == 0 { std::ptr::null() } else { picked },
         picked_count,
-        world_player: h(O::WorldPlayer, 0, &[0]) as u64,
+        world_player: crate::gamecpp::records::g_player(0) as u64,
         pointed: info.picked_unit as u64,
         music_follows_battle: h(O::RoMusicFollowsBattle, 0, &[]) != 0,
         collision_spheres: h(O::RoCollisionSphereMode, 0, &[]) != 0,
@@ -958,7 +956,11 @@ fn fill_unit(unit: P, out: P, map: i64, info: &mut FrameInfo) {
     if result.circle {
         // SAFETY: the complex unit's physical model's location
         let location = unsafe { *(hp(O::RoComplexLocation, complex, &[]) as *const GeTransformation) };
-        draw_ground_circle(&location, hd(O::RoUnitStatsRange, unit, &[], &[]), 2);
+        draw_ground_circle(
+            &location,
+            crate::gamecpp::records::stats(crate::gamecpp::records::un(unit).mStats as usize).mRange,
+            2,
+        );
     }
     // SAFETY: the render unit's head (the fill is done)
     let (source2, opacity, animation) = unsafe { ((*head).source2 as P, (*head).opacity, (*head).animation) };
@@ -1020,10 +1022,10 @@ fn tile_has_tree(tile: P) -> bool {
 fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillObject;
     let unit = hp(O::RoDoppelUnit, d, &[]);
-    let class = hp(O::UnClass, unit, &[]);
-    let scale = hd(O::RoClassScale, class, &[], &[]);
+    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
+    let scale = crate::gamecpp::records::uc(class).mScale;
     let id = h(O::RoUnitId, unit, &[]) as i32;
-    let size = h(O::RoClassTileSize, class, &[]) as i32;
+    let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as i32;
     let place = capture::object_place(id, size, x as i32, y as i32);
     let z = hd(O::MeshZ, 0, &[], &[place.0, place.1]);
     let t = placed(info.yaw, place.0, place.1, z);
@@ -1087,23 +1089,23 @@ fn fill_doppelganger_object(d: P, out: P, count: *mut c_ulong, x: c_long, y: c_l
 fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long, y: c_long, info: &FrameInfo) {
     let head = out as *mut EeGfxFillUnit;
     let unit = hp(O::RoDoppelUnit, d, &[]);
-    let class = hp(O::UnClass, unit, &[]);
+    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let scale = hd(O::RoDoppelScale, d, &[], &[]);
     let mut t = GeTransformation::default();
     if h(O::RoDoppelIsComplex, d, &[]) != 0 {
         h(O::RoDoppelTransformation, d, &[ptr(&mut t)]);
     } else {
         t = GeTransformation::IDENTITY;
-        let size = h(O::RoClassTileSize, class, &[]) as c_long as f32;
+        let size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long as f32;
         let px = size * 0.5 + x as f32;
         let py = size * 0.5 + y as f32;
         let pz = hd(O::MeshZ, 0, &[], &[px, py]);
         set_position(&mut t, px, py, pz);
     }
-    if h(O::RoClassFacesCamera, class, &[]) != 0 {
+    if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
-    if h(O::RoClassFacesCamera, class, &[]) != 0 {
+    if (crate::gamecpp::records::uc(class).mFacesCamera as i64) != 0 {
         t.set_orientation(RotationOrder::Ypr, info.yaw, 0.0, 0.0);
     }
     let model = hp(O::RoGobjModel, hp(O::RoDoppelModel, d, &[]), &[h(O::RoDoppelAnimation, d, &[])]);
@@ -1117,9 +1119,9 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
     // SAFETY: the render unit's head
     unsafe {
         (*head).info = class as u64;
-        (*head).category = h(O::RoClassCategory, class, &[]) as c_long;
+        (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as c_long;
         (*head).unit_class_index = h(O::RoClassUnitType, class, &[]) as c_ulong;
-        (*head).l118 = h(O::RoClassFamily, class, &[]) as c_long;
+        (*head).l118 = (crate::gamecpp::records::uc(class).mFamily as i64) as c_long;
         (*head).shadow_scale = shadow_scale;
         (*head).ff4 = ff4;
     }
@@ -1136,7 +1138,7 @@ fn fill_doppelganger_unit(d: P, out: P, count: *mut c_ulong, map: i64, x: c_long
         (*head).opacity = 1.0;
         (*head).is_tinted = false;
         (*head).has_sub_model_offset = false;
-        (*head).grid_size = h(O::RoClassTileSize, class, &[]) as c_long;
+        (*head).grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long;
         (*head).is_fogged = true;
         (*head).source = source as u64;
     }
@@ -1202,21 +1204,21 @@ fn fill_ghost_records() {
             } else if unit_type == RO_TYPE_ORBITAL_STATION {
                 t.m[2][3] += hd(O::RoSpaceStationHeight, 0, &[], &[]);
             }
-            let frame = h(O::RoGhostFrame, ghost, &[]) as c_ulong;
+            let frame = (crate::gamecpp::records::ghost(ghost).mFrame as i64) as c_ulong;
             // SAFETY: as above
             unsafe {
                 (*head).fraction = 0.0;
                 (*head).current_frame = frame;
                 (*head).next_frame = frame;
-                (*head).animation = h(O::RoGhostAnimation, ghost, &[]) as c_long;
+                (*head).animation = (crate::gamecpp::records::ghost(ghost).mAnimation as i64) as c_long;
                 (*head).source2 = 0;
                 (*head).is_fogged = false;
                 (*head).scale = hd(O::RoGhostScale, ghost, &[], &[]);
-                (*head).can_place = h(O::RoGhostCanPlace, ghost, &[]) != 0;
-                (*head).grid_size = h(O::RoClassTileSize, class, &[]) as c_long;
+                (*head).can_place = (crate::gamecpp::records::ghost(ghost).mCanPlace as i64) != 0;
+                (*head).grid_size = (crate::gamecpp::records::uc(class).mTileSize as i64) as c_long;
                 (*head).player_color = player_color;
                 (*head).info = class as u64;
-                (*head).category = h(O::RoClassCategory, class, &[]) as c_long;
+                (*head).category = (crate::gamecpp::records::uc(class).mCategory as i64) as c_long;
                 (*head).is_tinted = false;
                 (*head).has_sub_model_offset = false;
                 (*head).transformation = t;
@@ -1340,7 +1342,11 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     let direction = camera_direction();
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks = if super::globals::get!(gB529065) { None } else { Some(h(O::RoPhysicsTicks, 0, &[]) as c_ulong) };
+        let ticks = if super::globals::get!(gB529065) {
+            None
+        } else {
+            Some((crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as c_ulong)
+        };
         let mut counter = FRAME_COUNTER.lock().unwrap();
         *counter = ticks.unwrap_or(*counter).wrapping_add(1);
         info.frame = *counter;
@@ -1364,10 +1370,10 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             let mut node = hp(O::RoTileFirstNode, tile, &[]);
             while node != 0 {
                 let mut unit = hp(O::RoNodeUnit, node, &[]);
-                if hp(O::UnComplex, unit, &[]) != 0 {
-                    unit = hp(O::UnComplex, unit, &[]);
-                    while hp(O::CxPreviousPart, unit, &[]) != 0 {
-                        unit = hp(O::CxPreviousPart, unit, &[]);
+                if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                    unit = crate::gamecpp::records::un(unit).mComplexUnit as P;
+                    while !crate::gamecpp::records::cx(unit).mPreviousPart.is_null() {
+                        unit = crate::gamecpp::records::cx(unit).mPreviousPart as P;
                     }
                 }
                 loop {
@@ -1375,7 +1381,7 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         && h(O::RoPickerContains, unit, &[]) == 0
                     {
                         if h(O::RoUnitIsTree, unit, &[]) == 0 {
-                            if hp(O::UnComplex, unit, &[]) != 0 {
+                            if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
                                 count += 1.0;
                             }
                             // SAFETY: the pool's count
@@ -1397,7 +1403,11 @@ pub extern "C" fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                             unsafe { *objects += 1 };
                         }
                     }
-                    unit = if hp(O::UnComplex, unit, &[]) != 0 { hp(O::RoUnitNextPart, unit, &[]) } else { 0 };
+                    unit = if !crate::gamecpp::records::un(unit).mComplexUnit.is_null() {
+                        hp(O::RoUnitNextPart, unit, &[])
+                    } else {
+                        0
+                    };
                     if unit == 0 {
                         break;
                     }
@@ -1533,9 +1543,9 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
             while node != 0 {
                 let unit = hp(O::RoNodeUnit, node, &[]);
                 key.add(h(O::RoUnitId, unit, &[]) as u32);
-                key.add(h(O::RoUnitHitPointsValue, unit, &[]) as u32);
-                key.add(h(O::RoUnitResourceAmount, unit, &[]) as u32);
-                let complex = hp(O::UnComplex, unit, &[]);
+                key.add((crate::gamecpp::records::un(unit).mHitPoints as i64) as u32);
+                key.add((crate::gamecpp::records::un(unit).mResourceAmount as i64) as u32);
+                let complex = crate::gamecpp::records::un(unit).mComplexUnit as P;
                 if complex != 0 {
                     // SAFETY: the complex unit's physical model's location (sixteen floats)
                     let location = unsafe { *(hp(O::RoComplexLocation, complex, &[]) as *const GeTransformation) };
@@ -1545,11 +1555,11 @@ pub extern "C" fn ee_gamecpp_ro_world_key() -> u64 {
                         }
                     }
                     key.add(h(O::RoCxFrame, complex, &[]) as u32);
-                    key.add(h(O::RoCxNextFrame, complex, &[]) as u32);
-                    key.bytes(&hd(O::RoCxAnimationFraction, complex, &[], &[]).to_le_bytes());
-                    key.add(h(O::RoCxAnimation, complex, &[]) as u32);
+                    key.add((crate::gamecpp::records::cx(complex).mNextFrame as i64) as u32);
+                    key.bytes(&crate::gamecpp::records::cx(complex).mAnimationFraction.to_le_bytes());
+                    key.add((crate::gamecpp::records::cx(complex).mAnimation as i64) as u32);
                     key.add(h(O::RoCxCommandType, complex, &[]) as u32);
-                    let built = h(O::RoCxIsBuilt, complex, &[]) != 0;
+                    let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;
                     let selected = h(O::RoGroupContainsComplex, player, &[pa(complex)]) != 0;
                     key.add(built as u32 | (selected as u32) << 1);
                 }

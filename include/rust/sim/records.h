@@ -6,7 +6,22 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/base/records.h"
 #include "rust/data/records.h"
+#include "lle/LowLevelEngineCore.h"
+#include "lle/GE2DPoint.h"
+#include "lle/GE3DPoint.h"
+#include "lle/GE3DLine.h"
+#include "lle/GERectangle.h"
+#include "lle/GETransformation.h"
+#include "lle/GEColor.h"
+
+static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
+static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
+static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
+static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
+static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
+static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 
 /// `EEUnitClass::ActionChanged`
 constexpr static const size_t EE_UNITS_BODY_ACTION_CHANGED = 0;
@@ -491,6 +506,53 @@ struct EeUnitsRtsUnitFields {
   bool mIsNodeFreed;
   /// named by the asserts "this->mIsValid == true"
   bool mIsValid;
+};
+
+/// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
+struct EeAppOptionsPlayerFields {
+  /// 0/1 human, 2 computer, 3 closed
+  unsigned long mType;
+  long mLoadedType;
+  /// the lobby's ping meter
+  float mPing;
+  /// the slot index
+  unsigned long mSlot;
+  unsigned long mColor;
+  unsigned long mTeam;
+  unsigned long mStartingCitizens;
+  /// a transfer in progress when > 0
+  unsigned long mTransferID;
+  bool mIsLocal;
+  bool mIsReady;
+  bool mB36;
+  /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
+  unsigned long mEngine;
+};
+
+/// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
+struct EeAppOptionsFields {
+  unsigned long mGameSpeed;
+  /// 0 new game, 1 scenario, 2 saved game ... (< `load_types`)
+  unsigned long mLoadType;
+  unsigned long mMapSize;
+  long mEpochStart;
+  long mEpochEnd;
+  unsigned long mVariant;
+  unsigned long mResources;
+  unsigned long mUnitLimit;
+  unsigned long mWondersForVictory;
+  unsigned long mDifficulty;
+  unsigned long mCampaignChecksum;
+  bool mVictory;
+  bool mLockTeams;
+  bool mLockSpeed;
+  bool mRevealMap;
+  bool mCheatCodes;
+  bool mRecordGames;
+  bool mAllowCustomCivs;
+  bool mB407;
+  bool mIsMultiplayer;
+  bool mIsScenarioGame;
 };
 
 /// The map's numbers the bodies read (`RTSMap`'s and `EEMap`'s plain members, names kept).
@@ -2618,6 +2680,233 @@ struct EeAreaEffectTemplateFields {
   float mColorRed;
   float mColorGreen;
   float mColorBlue;
+};
+
+/// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
+struct EeRtsWorldFields {
+  /// the players by index (`mNumPlayers` used; the rest 0)
+  class EEPlayer *mPlayers[17];
+  /// made by the constructor (`CreateReadWriteLock`)
+  class TSReadWriteLock *mLock;
+  /// deleted through its vtable by the destructor
+  class EEMap *mMap;
+  /// 1.0 (EEPWorldHelper's "TheGameSpeed")
+  float mGameSpeed;
+  float mCameraYaw;
+  float mCameraPitch;
+  unsigned long mNumPlayers;
+  /// 800 (EEPWorldHelper's "ThePopulationLimit")
+  long mPopulationLimit;
+  /// the limit split among the active players (`UpdatePlayerPopulationLimit`)
+  long mPlayerPopulationLimit;
+  /// the camera (`SetCameraTransformation`; the original's +0x1c)
+  GETransformation mTransformation;
+  /// the camera's line of sight (the original's +0x5c)
+  GE3DLine mLine;
+};
+
+/// `EEWorld`'s plain members, their C++ names and types, in the class's order (ee/EEWorld.h; the original's
+/// +0xb18..+0xba5 but the voting).
+struct EeWorldFields {
+  /// `CreateCriticalSection` in the constructor
+  class TSCriticalSection *mGhostUnitsLock;
+  /// what ee/EEEffectManager.h calls gEffectManager
+  class EEEffectManager *mEffectManager;
+  class EEInfluenceTable *mInfluenceTable;
+  /// "The Scenario Manager"
+  class EEScenarioManager *mScenarioManager;
+  class EEEnvironmentManager *mEnvironmentManager;
+  /// deleted through slot +0x10; its +0xc is the contagion manager
+  class FSPersistent *mCalamityHelper;
+  /// all 1
+  long mUB30[10];
+  /// 2
+  long mUB58;
+  /// "HerdIDCounter"
+  uint16_t mHerdIDCounter;
+  /// "TownIDCounter"
+  long mTownIDCounter;
+  float mSavedGameSpeed;
+  /// "TheTimeOfDay"
+  float mTimeOfDay;
+  float mWindYaw;
+  /// 15
+  long mCollisionDetectionFlags;
+  long mUB80;
+  /// the local player's index
+  long mCurrentPlayer;
+  /// "TheNumberOfWondersToWin" (1)
+  unsigned long mNumberOfWondersToWin;
+  /// 3
+  long mMaxPlayers;
+  long mStartTime;
+  uint16_t mLagStatus;
+  /// "TheVictoryEnabled"
+  bool mVictoryEnabled;
+  bool mGameScreenActive;
+  bool mLoadingSavedGame;
+  bool mClearing;
+  /// "TheCheatCodesAllowed"
+  bool mCheatsEnabled;
+  /// "TheUnitImprovementsAllowed" (true)
+  bool mUnitImprovementsAllowed;
+  bool mShowCollisionSpheres;
+  /// true
+  bool mBB9D;
+  bool mExecutingLocalSelection;
+  /// "TheTeamsLocked"
+  bool mTeamsLocked;
+  /// the wheel/hot-key zoom skip the camera-mode reset
+  bool mInCinematic;
+  bool mMediaLoaded;
+  bool mUserPaused;
+  bool mLoadingPlayerMedia;
+  /// "UsingCarbon"
+  bool mUsingCarbon;
+  /// the original's +0x928 (a vector or point: three fldz)
+  GEVector mU928;
+  GEVector mU934;
+  GETransformation mU940;
+  /// the sky's directions (the time of day's transformation of the sun's and moon's)
+  GEVector mMoonDirection;
+  GEVector mSunDirection;
+  /// the wind (10 readers each of the original's +0x998/+0x99c/+0x9a0)
+  GEVector mWindDirection;
+};
+
+/// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
+/// original's +0x4c0..+0x503): the made game's objects and the numbers `Init`, `Create` and the loader set.
+struct EeGameStateFields {
+  /// `Create`: new EEMap
+  class EEMap *mMap;
+  class EEScenarioManager *mScenarioManager;
+  class EEEnvironmentManager *mEnvironmentManager;
+  class EEEffectManager *mEffectManager;
+  class EEPCalamityHelper *mCalamityHelper;
+  /// `Init`: 1.0
+  float mZoom;
+  /// `Init`: 0.35
+  float mTimeOfDay;
+  /// `Init`: 1.0
+  float mGameSpeed;
+  long mLocalPlayer;
+  long mRandomSeed;
+  long mMajorVersion;
+  unsigned long mMinorVersion;
+  /// `Init`: 3; `Create`: 0
+  long mNumPlayersMade;
+  long mTownIDCounter;
+  int16_t mHerdIDCounter;
+  /// EEPWorldHelper::Restore copies its signed char byte for byte
+  int8_t mC4FA;
+  bool mB4FB;
+  bool mIsLoadedGame;
+  bool mInScenarioEditor;
+  /// `Init`: true
+  bool mTeamsLocked;
+  /// `Init`: true
+  bool mUnitImprovementsAllowed;
+  bool mUsingCarbon;
+  bool mB501;
+  bool mRevealMap;
+  /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
+  GE3DPoint mMapCenter;
+};
+
+/// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
+/// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
+struct EeCalamityLinks {
+  /// referenced (`GetTargetUnit`)
+  class EEUnit *mTargetUnit;
+  /// referenced (EEEffectManager::CreateEffect's unit)
+  class EEUnit *mCasterUnit;
+  class EECalamityClass *mClass;
+  /// `SetSound`/`StopSound`
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mSecondarySound;
+  /// the effect manager's handle (`kNoEffectHandle` when reset)
+  EEEffectHandle mEffectHandle;
+  /// saved first, no key (provisional name)
+  GERectangle mRectangle;
+  GE3DPoint mTargetLocation;
+  /// saved after the target location (provisional name)
+  GE3DPoint mShakeLocation;
+};
+
+/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
+/// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
+/// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
+struct EeServerFields {
+  /// `CastVote`: who voted, by index
+  bool mVoted[256];
+  uint16_t mVoteEdict;
+  uint16_t mYesVotes;
+  uint16_t mNoVotes;
+  uint16_t mLagMask;
+  /// `CastVote`: the votes so far
+  uint8_t mNumVotes;
+  /// the load responses so far (`EEMStartLoadingResponse`); the lobby's Start clears it
+  uint8_t mNumLoadResponses;
+  /// 2 when all have loaded, 0 at the start; the lobby's Start sets it
+  uint8_t mLoadState;
+  /// `BootPlayer` counts the dropped loaders
+  uint8_t mNumDroppedLoaders;
+  /// the last selection id of each player (indexed by player id)
+  uint8_t mFastSelection[16];
+  uint8_t mU348;
+  /// the local player's
+  uint8_t mFastSelectionID;
+  /// some selection messages execute twice when set
+  bool mIsExecutingSelection;
+  bool mIsMigrating;
+  bool mHasLeftGame;
+};
+
+/// `EEClient`'s plain members, in the class's order (ee/EEClient.h; the original's +0xe0..+0xfc; the client's
+/// second base, after `NESynchronousClient`; gamecpp session_objs.rs `client_tail`).
+struct EeClientFields {
+  /// set once the local player has left
+  bool mHasLeftGame;
+  /// 0xff
+  uint8_t mUISlotNumber;
+  /// the last selection id of each player (indexed by player id)
+  uint8_t mFastSelection[16];
+  uint8_t mUF2;
+  /// the local player's
+  uint8_t mFastSelectionID;
+  /// some selection messages execute twice when set
+  bool mIsExecutingSelection;
+  bool mIsMigrating;
+  /// true
+  bool mAllowServerMigration;
+  bool mIgnoreConnectionTimeout;
+  bool mIsServerLost;
+  bool mHasLoaded;
+  bool mServerLostAfterLoading;
+  bool mWasBooted;
+};
+
+/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
+/// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
+struct EeEnvironmentFields {
+  long mState;
+  float mWind;
+  float mWindTarget;
+  float mWindRate;
+  /// 0.25
+  float mF40;
+  /// 0.75
+  float mF44;
+  unsigned long mNextStep;
+  /// 3
+  long mMaxStorms;
+  unsigned long mL50;
+  /// 5000
+  long mInterval;
+  bool mIsEnabled;
+  /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
+  GEColor mC18;
+  GEColor mC24;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

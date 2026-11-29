@@ -295,7 +295,7 @@ unsafe extern "C" fn rng_draw(r: *mut ee_base::random::EeURandom) {
     if physics_random == 0 || physics_random != r as usize {
         return;
     }
-    let ms = gc::h(gc::O::DwGameTime, 0, &[]) as c_long;
+    let ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     let mut guard = RNG.lock().unwrap_or_else(|e| e.into_inner());
     let Some(trace) = guard.as_mut() else { return };
     if ms <= trace.after_ms {

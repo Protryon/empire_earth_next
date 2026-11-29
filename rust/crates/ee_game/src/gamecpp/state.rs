@@ -85,35 +85,8 @@ pub extern "C" fn ee_gamecpp_state_player(i: c_long) -> *mut c_void {
     player(i as usize) as *mut c_void
 }
 
-/// `EEGameState`'s members from `mMap` (+0x4c0) to `mRevealMap` (+0x502), in the class's order.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGameStateTail {
-    pub mMap: usize,
-    pub mScenarioManager: usize,
-    pub mEnvironmentManager: usize,
-    pub mEffectManager: usize,
-    pub mCalamityHelper: usize,
-    pub mZoom: f32,
-    pub mTimeOfDay: f32,
-    pub mGameSpeed: f32,
-    pub mLocalPlayer: c_long,
-    pub mRandomSeed: c_long,
-    pub mMajorVersion: c_long,
-    pub mMinorVersion: c_ulong,
-    pub mNumPlayersMade: c_long,
-    pub mTownIDCounter: c_long,
-    pub mHerdIDCounter: i16,
-    pub mC4FA: i8,
-    pub mB4FB: bool,
-    pub mIsLoadedGame: bool,
-    pub mInScenarioEditor: bool,
-    pub mTeamsLocked: bool,
-    pub mUnitImprovementsAllowed: bool,
-    pub mUsingCarbon: bool,
-    pub mB501: bool,
-    pub mRevealMap: bool,
-}
+/// `EEGameState`'s plain members (its record, ee_sim records.rs).
+pub(crate) use ee_sim::records::EeGameStateFields as EeGameStateTail;
 
 /// `kSlotNone`, `kSlotServer`.
 const ST_SLOT_NONE: u8 = 0xff;
@@ -129,17 +102,17 @@ const WORLD_CIVILIZATION_BUILDER_POINTS: i64 = 76;
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::StTail, st) }
+    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
 }
 
 fn opts<'a>(opt: P) -> &'a mut EeAppOptionsFields {
     // SAFETY: an EEGameOptions' plain members
-    unsafe { &mut *rec(O::OptFields, opt) }
+    unsafe { &mut *crate::gamecpp::records::opt_fields(opt) }
 }
 
 fn slot_fields<'a>(slot: P) -> &'a mut EeAppOptionsPlayerFields {
     // SAFETY: an EEGameOptionsPlayer's plain members
-    unsafe { &mut *rec(O::C11PlayerFields, slot) }
+    unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot) }
 }
 
 fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
@@ -177,8 +150,8 @@ fn player_count(_st: P) -> c_ulong {
 
 /// The state's `mMapCenter`.
 fn center<'a>(st: P) -> &'a mut Ge3DPoint {
-    // SAFETY: the state's GE3DPoint member, used before the next C++ call
-    unsafe { &mut *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) }
+    // SAFETY: the state's record, used before the next C++ call
+    unsafe { &mut (*super::records::state_fields(st)).mMapCenter }
 }
 
 /// `gResource->GetString(keeCouldntOpenFile, outError)` then `"%s\n\"%s\""` of it and the file.
@@ -201,12 +174,12 @@ pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
     t.mGameSpeed = 1.0;
-    t.mMap = 0;
+    t.mMap = core::ptr::null_mut();
     t.mZoom = 1.0;
-    t.mScenarioManager = 0;
-    t.mEnvironmentManager = 0;
-    t.mEffectManager = 0;
-    t.mCalamityHelper = 0;
+    t.mScenarioManager = core::ptr::null_mut();
+    t.mEnvironmentManager = core::ptr::null_mut();
+    t.mEffectManager = core::ptr::null_mut();
+    t.mCalamityHelper = core::ptr::null_mut();
     t.mLocalPlayer = 0;
     t.mRandomSeed = 0;
     t.mMajorVersion = 0;
@@ -234,12 +207,12 @@ pub extern "C" fn ee_gamecpp_state_init(st: *mut c_void) {
 pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
     let st = st as P;
     let t = tail(st);
-    t.mMap = 0;
-    t.mScenarioManager = 0;
-    t.mEnvironmentManager = 0;
-    t.mEffectManager = 0;
+    t.mMap = core::ptr::null_mut();
+    t.mScenarioManager = core::ptr::null_mut();
+    t.mEnvironmentManager = core::ptr::null_mut();
+    t.mEffectManager = core::ptr::null_mut();
     lists(|l| l.players.clear());
-    tail(st).mCalamityHelper = 0;
+    tail(st).mCalamityHelper = core::ptr::null_mut();
 }
 
 /// EEGameState::Clear: the map, the scenario, effect, calamity and weather managers and every player deleted, then
@@ -248,15 +221,15 @@ pub extern "C" fn ee_gamecpp_state_reset(st: *mut c_void) {
 pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
     let st = st as P;
     h(O::StDeleteMap, st, &[]);
-    tail(st).mMap = 0;
+    tail(st).mMap = core::ptr::null_mut();
     h(O::StDeleteScenario, st, &[]);
-    tail(st).mScenarioManager = 0;
+    tail(st).mScenarioManager = core::ptr::null_mut();
     h(O::StDeleteEffects, st, &[]);
-    tail(st).mEffectManager = 0;
+    tail(st).mEffectManager = core::ptr::null_mut();
     h(O::StDeleteCalamity, st, &[]);
-    tail(st).mCalamityHelper = 0;
+    tail(st).mCalamityHelper = core::ptr::null_mut();
     h(O::StDeleteEnvironment, st, &[]);
-    tail(st).mEnvironmentManager = 0;
+    tail(st).mEnvironmentManager = core::ptr::null_mut();
     lists(|l| l.restorables.clear());
     let mut i: c_ulong = 0;
     while i < player_count(st) {
@@ -285,7 +258,7 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: *mut c_void) {
     let st = st as P;
-    let old = tail(st).mCalamityHelper;
+    let old = tail(st).mCalamityHelper as P;
     if helper as usize == old {
         return;
     }
@@ -293,7 +266,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
         h(O::CalamityHelperReset, old, &[]);
         h(O::StDeleteCalamity, st, &[]);
     }
-    tail(st).mCalamityHelper = helper as usize;
+    tail(st).mCalamityHelper = helper as *mut _;
 }
 
 /// EEGameState::SetEnvironmentManager: the old manager deleted.
@@ -301,7 +274,7 @@ pub extern "C" fn ee_gamecpp_state_set_calamity_helper(st: *mut c_void, helper: 
 pub extern "C" fn ee_gamecpp_state_set_environment(st: *mut c_void, manager: *mut c_void) {
     let st = st as P;
     h(O::StDeleteEnvironment, st, &[]);
-    tail(st).mEnvironmentManager = manager as usize;
+    tail(st).mEnvironmentManager = manager as *mut _;
 }
 
 /// Not in the original (PR #4): the campaign archive keeps its scenarios under
@@ -419,7 +392,8 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
-                h(O::CpSetReplaceOnLoad, hp(O::EgComputer, pl, &[]), &[1]);
+                // SAFETY: the player's live computer player
+                unsafe { (*super::records::cp_fields(hp(O::EgComputer, pl, &[]))).mReplaceOnLoad = true };
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;
@@ -465,7 +439,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             color += 1;
             h(O::ResString, l.computer_name.0, &[IDS_COMPUTER]);
             let computer = hp(O::NewComputerPlayer, l.computer_name.0, &[player_id as i64]);
-            let seed = h(O::UiRandomSeed, 0, &[]);
+            let seed = super::records::user_interface().mRandomSeed as i64;
             let choice =
                 h(O::CpEngineResolve, 0, &[slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64]);
             h(O::CpEngineSet, computer, &[choice]);
@@ -581,9 +555,9 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
             i += 1;
         }
-        tail(st).mRandomSeed = h(O::UiRandomSeed, 0, &[]) as c_long;
+        tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as c_long;
         let mut place = Ge3DPoint::default();
-        let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap);
+        let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         h(O::CreateRandomMap, opt, &[pa(l.players.0), local_index as i64, seed as i64, pa(map), ptr(&mut place)]);
         *center(st) = place;
     }
@@ -601,7 +575,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mEpochStart == ee_sim::tech::tech_ids::ee_tech_epoch_count() as c_long {
         // random
         let random = Owned::new(O::RandomNew, O::RandomDelete);
-        h(O::RandomSetSeed, random.0, &[h(O::UiRandomSeed, 0, &[])]);
+        h(O::RandomSetSeed, random.0, &[super::records::user_interface().mRandomSeed as i64]);
         opts(mine).mEpochStart = h(O::RandomGenerate, random.0, &[0, opts(opt).mEpochEnd as i64]) as c_long;
     }
     if opts(opt).mRevealMap {

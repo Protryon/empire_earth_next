@@ -362,8 +362,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::VotingPropose: ee_app_voting_propose(&gWorld.mVoting, (unsigned short)a[0], 15);
         break;
-    case O::PhysClearF84: gPhysics->mF84 = 0.0f;
-        break;
     case O::PhysPost: gPhysics->mThread->Post((unsigned long)a[0], NULL, NULL, true);
         break;
     case O::PhysSetSlowPlayback: gPhysics->SetSlowPlayback(a[0] != 0);
@@ -374,7 +372,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::SimSeed: return (int64_t)gPlatSimSeed;
     case O::ScenarioSetLastChat: gWorld.mScenarioManager->mLastChatText = MSG->mString;
         break;
-    case O::GfxIsPaused: return gGraphics->mIsPaused;
     case O::GfxPostSetFlag5B: gGraphics->PostSetFlag5B(a[0] != 0);
         break;
     case O::CommSendLoadMainScreenResponse: gCommunications->ProcessLocalUserInput(new EEMRecord(kMessageLoadMainScreenResponse, {gWorld.GetCurrentPlayer()->GetSlot(), gWorld.mCurrentPlayer}), kSlotServer);
@@ -413,13 +410,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::UiSwapToScenarioEditor: gUIManager->SwapForm(gUIManager->GetScenarioEditorForm());
         break;
-    case O::MainFormSetInfoBlinking: MAIN_FORM->mInfoBlinking = a[0] != 0;
-        break;
-    case O::MainFormSetButtonBlinking: MAIN_FORM->mIsButtonBlinking = a[0] != 0;
-        break;
     case O::MainFormSetUiState: MAIN_FORM->SetUIState((long)a[0]);
-        break;
-    case O::MainFormSetCursorLocked: MAIN_FORM->mIsCursorLocked = a[0] != 0;
         break;
     case O::MainFormUpdateHelp: MAIN_FORM->UpdateHelpString();
         break;
@@ -427,10 +418,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MainGroupReset: ((EEUIFMGMainGroup*)p)->Reset();
         break;
     case O::GameUiShowCommands: gEEGameUI.mShowCommands((EEUIFMGMainGroup*)p, reinterpret_cast<EEUnit*>(ee_screens_main_group_member(((EEUIFMGMainGroup*)p), EE_SCREENS_MGR_DO_SELECTED_UNIT, NULL, 0)));
-        break;
-    case O::MouseSetPointer: gMouse->mPointer = (long)a[0];
-        break;
-    case O::MouseSetShiftMode: gMouse->mShiftMode = a[0] != 0;
         break;
     case O::MouseGetPosition: *(GE2DPoint*)a[0] = gMouse->mPosition;
         break;

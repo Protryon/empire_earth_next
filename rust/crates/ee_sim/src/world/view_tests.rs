@@ -13,6 +13,7 @@ use super::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnits
 use super::view::{
     read_depth, ClassView, FieldRead, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView,
 };
+use crate::records::{EeRtsWorldFields, EeWorldFields};
 
 #[repr(C)]
 #[derive(Default)]
@@ -130,15 +131,9 @@ pub(crate) struct FakeMap {
 #[derive(Default)]
 pub(crate) struct FakeWorld {
     pub(crate) vptr: usize,
-    pub(crate) players: [usize; 17],
-    pub(crate) map: usize,
-    pub(crate) num_players: c_ulong,
-    pub(crate) current: c_long,
-    pub(crate) speed: f32,
-    pub(crate) population_limit: c_long,
-    pub(crate) wonders: c_ulong,
+    pub(crate) rts: EeRtsWorldFields,
+    pub(crate) fields: EeWorldFields,
     pub(crate) options: [u8; 16],
-    pub(crate) flags: [bool; 8],
 }
 
 pub(crate) fn fake_layout() -> EeWorldLayout {
@@ -183,22 +178,9 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         player_computer_player: offset_of!(FakePlayer, computer) as u64,
         player_pending_units: 0,
         player_lists: offset_of!(FakePlayer, lists) as u64,
-        world_players: offset_of!(FakeWorld, players) as u64,
-        world_map: offset_of!(FakeWorld, map) as u64,
-        world_num_players: offset_of!(FakeWorld, num_players) as u64,
-        world_current_player: offset_of!(FakeWorld, current) as u64,
-        world_game_speed: offset_of!(FakeWorld, speed) as u64,
-        world_population_limit: offset_of!(FakeWorld, population_limit) as u64,
-        world_wonders_to_win: offset_of!(FakeWorld, wonders) as u64,
+        rts_world_fields: offset_of!(FakeWorld, rts) as u64,
+        world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
-        world_victory_enabled: offset_of!(FakeWorld, flags) as u64,
-        world_game_screen_active: offset_of!(FakeWorld, flags) as u64 + 1,
-        world_loading_saved_game: offset_of!(FakeWorld, flags) as u64 + 2,
-        world_cheats_enabled: offset_of!(FakeWorld, flags) as u64 + 3,
-        world_in_cinematic: offset_of!(FakeWorld, flags) as u64 + 4,
-        world_user_paused: offset_of!(FakeWorld, flags) as u64 + 5,
-        world_using_carbon: offset_of!(FakeWorld, flags) as u64 + 6,
-        world_teams_locked: offset_of!(FakeWorld, flags) as u64 + 7,
         world_address: 0,
         unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,
@@ -357,14 +339,16 @@ pub(crate) fn fixture() -> Fixture {
     f.nodes[0].next = addr(&f.nodes[1]);
     f.tiles[0].units = addr(&f.nodes[0]);
     // the world: slot 1 and the map
-    f.world.players[1] = player;
-    f.world.map = addr(&*f.map);
-    f.world.num_players = 2;
-    f.world.current = 1;
-    f.world.speed = 1.5;
-    f.world.population_limit = 800;
-    f.world.wonders = 1;
-    f.world.flags = [true, false, false, true, false, false, true, false];
+    f.world.rts.mPlayers[1] = player as *mut _;
+    f.world.rts.mMap = addr(&*f.map) as *mut _;
+    f.world.rts.mNumPlayers = 2;
+    f.world.fields.mCurrentPlayer = 1;
+    f.world.rts.mGameSpeed = 1.5;
+    f.world.rts.mPopulationLimit = 800;
+    f.world.fields.mNumberOfWondersToWin = 1;
+    f.world.fields.mVictoryEnabled = true;
+    f.world.fields.mCheatsEnabled = true;
+    f.world.fields.mUsingCarbon = true;
     f
 }
 
@@ -599,11 +583,11 @@ fn a_unit_by_id_is_the_stores_object() {
 #[test]
 fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut w = Box::<FakeWorld>::default();
-    w.flags[7] = true;
-    w.num_players = 3;
+    w.fields.mTeamsLocked = true;
+    w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
     p.computer = 0x1234;
-    w.players[1] = addr(&*p);
+    w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [Box::<FakeClass>::default(), Box::<FakeClass>::default()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
     // the vector's first two words: begin and end (as EEWorldLayout.cpp checks the library's)

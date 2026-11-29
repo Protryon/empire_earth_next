@@ -81,7 +81,8 @@ impl Effect {
     }
 }
 
-fn media_count(object: usize) -> c_ulong {
+/// A graphic object's `mMediaCount` (its `EeDataMediaUse` base).
+pub fn media_count(object: usize) -> c_ulong {
     // SAFETY: a live graphic object's use count base
     unsafe {
         std::ptr::read_unaligned((object + layout().gobj_media_use as usize) as *const EeDataMediaUse).mMediaCount

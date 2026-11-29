@@ -23,6 +23,16 @@
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
 #include "ee/EECPPlacement.h"
+#include "ee/EECalamity.h"
+#include "ee/EEEnvironmentManager.h"
+#include "ee/EEGameState.h"
+#include "ee/EEGameOptions.h"
+#include "ee/EEDatabaseTables.h"
+#include "lle/NEMessage.h"
+#include "lle/NESynchronousServer.h"
+#include "lle/NESynchronousClient.h"
+#include "ee/EEServer.h"
+#include "ee/EEClient.h"
 #include "ee/EERecordBase.h"
 #include "rust/base/record_head.h"
 #include "rust/sim/world.h"
@@ -38,7 +48,6 @@ static_assert(sizeof(RTSUnitObjectKind) == 1, "the object kind is a byte");
 static_assert(sizeof(((RTSTile*)0)->mAIValue) == 1, "the AI value is a signed byte");
 static_assert(sizeof(((EEUnitGoal*)0)->mKind) == 1, "a goal's kind is a byte");
 static_assert(sizeof(((EEUnitAction*)0)->mType) == 4, "an action's type is 32 bits");
-static_assert(sizeof(((RTSWorld*)0)->mPlayers) == 17 * sizeof(void*), "the world's 17 player slots");
 static_assert(sizeof(GEColor) == 3 * sizeof(float), "a colour is red, green, blue");
 static_assert(sizeof(GETransformation) >= 16 * sizeof(float) && offsetof(GETransformation, mMatrix) == 0,
               "a transformation starts with its 4 x 4 matrix");
@@ -79,6 +88,15 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
+        EE_RECORD_BASE(EECalamity, EeCalamityFields),
+        EE_RECORD_BASE(EECalamity, EeCalamityLinks),
+        EE_RECORD_BASE(EEEnvironmentManager, EeEnvironmentFields),
+        EE_RECORD_BASE(EEGameState, EeGameStateFields),
+        EE_RECORD_BASE(EEGameOptions, EeAppOptionsFields),
+        EE_RECORD_BASE(EEGameOptionsPlayer, EeAppOptionsPlayerFields),
+        EE_RECORD_BASE(EETerrainTable, EeDataTerrainFields),
+        EE_RECORD_BASE(EEServer, EeServerFields),
+        EE_RECORD_BASE(EEClient, EeClientFields),
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");
@@ -102,6 +120,8 @@ void EEWorldLayoutRegister()
     theLayout.player_saved = EERecordBaseOffset<EEPlayer, EeUnitsPlayerSaved>();
     theLayout.player_fields = EERecordBaseOffset<EEPlayer, EeUnitsPlayerFields>();
     theLayout.map_fields = EERecordBaseOffset<EEMap, EeUnitsMapFields>();
+    theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
+    theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.unit_object_kind = offsetof(RTSUnit, mObjectKind);
     theLayout.unit_tile_node = offsetof(RTSUnit, mTileNode);
     theLayout.unit_next = offsetof(RTSUnit, mNext);
@@ -117,22 +137,7 @@ void EEWorldLayoutRegister()
     theLayout.player_selected_group = offsetof(EEPlayer, mSelectedGroup);
     theLayout.player_computer_player = offsetof(EEPlayer, mComputerPlayer);
     theLayout.player_pending_units = offsetof(EEPlayer, mPendingUnits);
-    theLayout.world_players = offsetof(EEWorld, mPlayers);
-    theLayout.world_map = offsetof(EEWorld, mMap);
-    theLayout.world_num_players = offsetof(EEWorld, mNumPlayers);
-    theLayout.world_current_player = offsetof(EEWorld, mCurrentPlayer);
-    theLayout.world_game_speed = offsetof(EEWorld, mGameSpeed);
-    theLayout.world_population_limit = offsetof(EEWorld, mPopulationLimit);
-    theLayout.world_wonders_to_win = offsetof(EEWorld, mNumberOfWondersToWin);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
-    theLayout.world_victory_enabled = offsetof(EEWorld, mVictoryEnabled);
-    theLayout.world_game_screen_active = offsetof(EEWorld, mGameScreenActive);
-    theLayout.world_loading_saved_game = offsetof(EEWorld, mLoadingSavedGame);
-    theLayout.world_cheats_enabled = offsetof(EEWorld, mCheatsEnabled);
-    theLayout.world_in_cinematic = offsetof(EEWorld, mInCinematic);
-    theLayout.world_user_paused = offsetof(EEWorld, mUserPaused);
-    theLayout.world_using_carbon = offsetof(EEWorld, mUsingCarbon);
-    theLayout.world_teams_locked = offsetof(EEWorld, mTeamsLocked);
     theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
     theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
     theLayout.map_tiles = offsetof(EEMap, mTiles);

@@ -16,7 +16,8 @@
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnitClassKinds.h"
-#include "ee/EEWorld.h"                // gWorld.mUsingCarbon
+#include "ee/RTSWorld.h"
+#include "ee/EEWorld.h"                // EEGameOptions
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERandomMapClass.h"
 #include "ee/EERules.h"
@@ -26,7 +27,6 @@
 struct EERMWorld {
     EEMap* mMap;
     std::vector<EEPlayer*>* mPlayers;
-    EEGameOptions* mOptions;
 };
 
 // The generator list's script search (Initialize)
@@ -53,7 +53,6 @@ static long EERMResourceString(int64_t inSink, unsigned long inID)
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define W ((EERMWorld*)p)
-#define TILE ((EEMapTile*)p)
 #define PL ((EEPlayer*)p)
 #define UC ((EEUnitClass*)p)
 #define TT ((EETerrainTable*)p)
@@ -74,8 +73,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::MapUpdateCliffs: ee_gamecpp_mx_update_cliffs(W->mMap, 0, W->mMap->mSize, 0, W->mMap->mSize);
         break;
-    case O::MapSetCharacteristics: W->mMap->mMapCharacteristics = (unsigned long)a[0];
-        break;
     case O::MapRaisedCorners: return W->mMap->GetNumRaisedCorners((unsigned long)a[0], (unsigned long)a[1]);
     case O::MeshSetZ: W->mMap->mTerrainMesh.SetZ((unsigned long)a[0], (unsigned long)a[1], f[0]);
         break;
@@ -89,12 +86,8 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::MeshShorelines: W->mMap->mTerrainMesh.ComputeShorelines((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::TileSetHeight: TILE->mHeight = f[0];
-        break;
     case O::PlayerCount: return (int64_t)W->mPlayers->size();
     case O::Player: return P64((*W->mPlayers)[(size_t)a[0]]);
-    case O::PlayerMaxCitizens: return PL->mMaxStartingCitizens;
-    case O::StartEpoch: return W->mOptions->mEpochStart;
     case O::RuleMapSizeCount: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::RuleMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
     case O::RuleMapSizeScript: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mScriptSize;
@@ -108,7 +101,6 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::TerrainName: EERMText(a[0], TT->mName);
         break;
     case O::TerrainUnitCount: return TT->GetNumUnitClasses();
-    case O::TerrainAmbientChance: return TT->mAmbientUnitChance;
     case O::TerrainUnitClass: return TT->GetUnitClass((unsigned long)a[0]);
     case O::CliffCount: return EETerrainTable::GetNumCliffTerrains();
     case O::Cliff: return P64(EETerrainTable::sCliffTable[a[0]]);
@@ -116,12 +108,8 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
         break;
     case O::CxSetBuilt: CX->SetBuilt((long)a[0], (long)a[1], (long)a[2]);
         break;
-    case O::CxSetPaidFor: CX->mIsPaidFor = true;
-        break;
     case O::CxAnimation: return CX->GetAnimation();
     case O::ScriptDirectory: EERMText(a[0], gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\");
-        break;
-    case O::SetUsingCarbon: gWorld.mUsingCarbon = a[0] != 0;
         break;
     case O::DebugOut: ESDebugOut("%s", (const char*)a[0]);
         break;
@@ -154,7 +142,6 @@ extern "C" double ee_rmap_cpp_f(EeRmapCpp inOp, uintptr_t p, const int64_t* a, c
 }
 
 #undef W
-#undef TILE
 #undef PL
 #undef UC
 #undef TT
@@ -167,8 +154,8 @@ long EERandomMap::CreateRandomMap(EEGameOptions* inOptions, std::vector<EEPlayer
                                   const UWideString& inGenerator, unsigned long inSeed, EEMap* inMap,
                                   GE3DPoint& outLocation)
 {
-    EERMWorld theWorld = {inMap, &inPlayers, inOptions};
-    return ee_rmap_create_random_map(&theWorld, inMap, (uint32_t)inPlayer, inGenerator, (uint32_t)inSeed, &outLocation.mX);
+    EERMWorld theWorld = {inMap, &inPlayers};
+    return ee_rmap_create_random_map(&theWorld, inMap, inOptions, (uint32_t)inPlayer, inGenerator, (uint32_t)inSeed, &outLocation.mX);
 }
 
 // (the generator list, Initialize and the clear are ee_sim rmap object.rs': ee/EERandomMapGenerators.h's inlines,

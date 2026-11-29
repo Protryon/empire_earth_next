@@ -84,7 +84,6 @@ int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::CgUnitDereference: ((EEUnit*)p)->Dereference();
         break;
-    case O::CgClassFlags: return ((EECalamity*)p)->mClass->mClassFlags;
     case O::CgUnitsNew: return P64(new std::vector<EEComplexUnit*>);
     case O::CgUnitsDelete: delete (std::vector<EEComplexUnit*>*)p;
         break;

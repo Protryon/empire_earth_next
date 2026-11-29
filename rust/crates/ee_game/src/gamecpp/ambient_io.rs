@@ -170,19 +170,19 @@ pub fn is_attacker(goal_kind: Option<i64>, k: &EeUnitsUnitClassFields) -> bool {
 pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, copied
-    let k = unsafe { *crate::gamecpp::records::uc_fields(hp(O::UnClass, u, &[])) };
+    let k = unsafe { *crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) };
     // SAFETY: the analyzer's counts, the caller's
     let c = unsafe { &mut *counts };
     count_class(c, &k);
-    let goal = hp(O::EaGoalState, u, &[]);
-    let goal_kind = (goal != 0).then(|| h(O::EaGoalKind, goal, &[]));
+    let goal = crate::gamecpp::records::cx(u).mGoalState as usize;
+    let goal_kind = (goal != 0).then(|| crate::gamecpp::records::goal(goal).kind as i64);
     if is_attacker(goal_kind, &k) {
         c.mNumAttackers += 1;
     }
     if k.mFamily != FAMILY_BOMBER || k.mIsParatrooperBomber {
         return;
     }
-    let local = hp(O::DuLocalPlayer, 0, &[]);
+    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
     let owner = hp(O::UnPlayer, u, &[]);
     // SAFETY: the players' records, copied
     let id = unsafe { (*crate::gamecpp::records::pl_rts(owner)).mPlayerID } as usize;
@@ -211,7 +211,8 @@ pub extern "C" fn ee_gamecpp_ambient_count_unit(counts: *mut EeAppAmbientCounts,
 pub extern "C" fn ee_gamecpp_ambient_count_tree(counts: *mut EeAppAmbientCounts, unit: *mut c_void) {
     let u = unit as P;
     // SAFETY: the unit's class record, read at once
-    let resource = unsafe { (*crate::gamecpp::records::uc_fields(hp(O::UnClass, u, &[]))).mResourceType };
+    let resource =
+        unsafe { (*crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P)).mResourceType };
     if resource == RESOURCE_WOOD {
         ee_gamecpp_ambient_add_tree(counts, unit);
     }

@@ -7,12 +7,14 @@
 #define EE_EEENVIRONMENTMANAGER_H
 
 #include "rust/game/records.h"
+#include "rust/sim/records.h"
 #include "lle/FSPersistent.h"
 #include "lle/GEColor.h"
 class EEEMStorm;
 template <class T> class U2DPoint;
 
-class EEEnvironmentManager : public FSPersistent {
+// The numbers (mState .. mIsEnabled) are the Rust record EeEnvironmentFields (ee_sim records.rs), the second base.
+class EEEnvironmentManager : public FSPersistent, public EeEnvironmentFields {
 public:
     EEEnvironmentManager();                 // 0x12ed4e (tag 0xc)
     // (ICF-folded into 0xe123d: an empty body)
@@ -34,19 +36,7 @@ public:
     virtual FSPersistent* CreateDefault() const { return new EEEnvironmentManager; }
 
     std::vector<EEEMStorm*> mStorms;        // +0x08 (Load news EEEMStorm(0, this) per element)
-    GEColor mC18;                           // +0x18
-    GEColor mC24;                           // +0x24
-    long mState;                            // +0x30 (= 0)
-    float mWind;                            // +0x34
-    float mWindTarget;                      // +0x38
-    float mWindRate;                        // +0x3c
-    float mF40;                             // +0x40 (= 0.25)
-    float mF44;                             // +0x44 (= 0.75)
-    unsigned long mNextStep;                // +0x48 (= 0; read/written as unsigned long)
-    long mMaxStorms;                        // +0x4c (= 3)
-    unsigned long mL50;                     // +0x50 (not set by the ctor; read/written as unsigned long)
-    long mInterval;                         // +0x54 (= 5000)
-    bool mIsEnabled;                        // +0x58 (= false)
+    // +0x18 mC18, +0x24 mC24 (the storm colours): the record's (EeEnvironmentFields)
     // (DeleteStorms, UpdateStorms, UpdateWind: ee_game gamecpp weather.rs)
     // inline (out-of-line COMDAT 0x15439f at the end of EEPhysics.cpp, its first user UpdateWeather passes mLD0; unsigned: ja)
     // Provisional name

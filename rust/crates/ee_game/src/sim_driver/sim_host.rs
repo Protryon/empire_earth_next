@@ -227,9 +227,9 @@ pub fn physics() -> EeSimDriverPhysics {
     if !p.present {
         return p;
     }
-    p.timer_running = gc::h(gc::O::PhysTimerRunning, 0, &[]) != 0;
-    p.game_over = gc::h(gc::O::FwGameOver, 0, &[]) != 0;
-    p.game_ms = gc::h(gc::O::DwGameTime, 0, &[]) as c_long;
+    p.timer_running = (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0;
+    p.game_over = (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0;
+    p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
     p.pt = physics_record().mNumTicksDone;
     p
 }
@@ -238,7 +238,7 @@ pub fn physics() -> EeSimDriverPhysics {
 pub fn editor_up() -> bool {
     let _lock = UiLock::hold();
     let editor = h(O::EditorForm, 0, &[]);
-    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && gc::h(gc::O::EcHasMap, 0, &[]) != 0
+    editor != 0 && gc::h(gc::O::SsCurrentForm, 0, &[]) == editor && !gc::records::g_rts().mMap.is_null()
 }
 
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
@@ -249,8 +249,12 @@ pub fn editor_up() -> bool {
 /// once).
 pub fn prepare_human(human_out: bool) {
     let human = gc::h(gc::O::WorldCurrentPlayer, 0, &[]) as usize;
-    h(O::PlayerSetCivilizationChosen, human, &[1]);
-    h(O::PlayerSetCivilizationLocked, human, &[1]);
+    // SAFETY: the world's current player
+    unsafe {
+        let saved = gc::records::pl_saved(human);
+        (*saved).mCivilizationChosen = true;
+        (*saved).mCivilizationLocked = true;
+    }
     if !human_out {
         return;
     }
@@ -341,7 +345,7 @@ pub(super) fn physics_record() -> ee_sim::units::physics_save::EeUnitsPhysicsSav
 fn category_of(c: usize) -> i64 {
     // SAFETY: the live unit's record
     let class = unsafe { (*unit_fields(c)).mUnitClass } as usize;
-    gc::h(gc::O::RoClassCategory, class, &[])
+    crate::gamecpp::records::uc(class).mCategory as i64
 }
 
 /// `gWorldTable`'s row `id`.
@@ -354,8 +358,8 @@ fn first_building(player: c_ulong) -> usize {
     let p = crate::tech_tree::objects::world_player(player as i64);
     let mut u = if p != 0 { gc::h(gc::O::PlFirstUnit, p, &[]) as usize } else { 0 };
     while u != 0 {
-        if gc::h(gc::O::UnComplex, u, &[]) != 0
-            && gc::h(gc::O::RoUnitHitPointsValue, u, &[]) as c_long > 0
+        if !crate::gamecpp::records::un(u).mComplexUnit.is_null()
+            && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && h(O::UnitIsBuilding, u, &[]) != 0
         {
             return u;
@@ -433,9 +437,9 @@ pub fn world_map_and_lock() -> (usize, *const ee_base::ts::EeTsLock) {
     {
         use crate::rts::world::WorldCpp;
         let world = core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gWorld) as usize;
-        let mut c = ee_base::shim::ShimFfi;
-        // SAFETY: the game's world object's members
-        unsafe { (*c.map_slot(world), *c.lock_slot(world) as *const ee_base::ts::EeTsLock) }
+        // SAFETY: the game's world object's record (RTSWorld.cpp's cast)
+        let r = unsafe { &*ee_base::shim::ShimFfi.fields(world) };
+        (r.mMap as usize, r.mLock as *const ee_base::ts::EeTsLock)
     }
     #[cfg(test)]
     (0, core::ptr::null())
@@ -548,7 +552,7 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
             0
         }
         EE_SIM_DRIVER_COMBAT_PROJECTILE => {
-            let projectile = h(O::UpgradeProjectile, a as usize, &[]) as usize;
+            let projectile = class_projectile(upgrade_class(a as usize));
             if projectile == 0 {
                 return 0;
             }
@@ -560,12 +564,38 @@ unsafe extern "C" fn combat_host(_ctx: *mut c_void, op: u32, a: u64, b: u64, out
     }
 }
 
+/// `EEGetRules()`'s Rust owner (`EERules::mRust`: the C++ mirror's values).
+fn rules() -> &'static ee_data::rules::Rules {
+    // SAFETY: the game's rules live for the process
+    unsafe { (*(gc::hp(gc::O::DxRulesHandle, 0, &[]) as *const ee_data::ffi::EeDataRules)).rules() }
+}
+
+/// An upgrade's class (`EEUnitClassUpgrade::mUnitClass`, its links record at the world layout's offset).
+fn upgrade_class(upgrade: usize) -> usize {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: a live upgrade (a unit's stats)
+    unsafe {
+        (*((upgrade + l.stats_links as usize) as *const ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks))
+            .mUnitClass as usize
+    }
+}
+
+/// A class's projectile class (`EEUnitClass::mProjectileClass`, its links record at the world layout's offset).
+fn class_projectile(class: usize) -> usize {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: a live unit class
+    unsafe {
+        (*((class + l.class_links as usize) as *const ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks))
+            .mProjectileClass as usize
+    }
+}
+
 /// The combat formulas' sweep of the simulation capture (combat_sweep.rs, over the world views).
 fn combat_capture_sweep() {
     let sweep = super::combat_sweep::EeSimDriverCombatSweep {
         tick_ms: physics_record().mTickTimeMs as i32,
         tick_seconds: physics_record().mTickSeconds,
-        regeneration_interval: h(O::RegenerationInterval, 0, &[]) as i32,
+        regeneration_interval: rules().combat.regeneration_interval,
         conversion_faith_cost: world(WORLD_CONVERSION_FAITH_COST).mLongValue,
         ctx: std::ptr::null_mut(),
         host: combat_host,
@@ -581,9 +611,9 @@ fn armed_units(player: usize, priests: bool, missiles: bool) -> Vec<usize> {
     let mut all = Vec::new();
     let mut u = if player != 0 { gc::h(gc::O::PlFirstUnit, player, &[]) as usize } else { 0 };
     while u != 0 {
-        let c = gc::h(gc::O::UnComplex, u, &[]) as usize;
+        let c = crate::gamecpp::records::un(u).mComplexUnit as usize;
         if c != 0
-            && gc::h(gc::O::RoUnitHitPointsValue, u, &[]) as c_long > 0
+            && (crate::gamecpp::records::un(u).mHitPoints as i64) as c_long > 0
             && !unsafe { (*unit_fields(u)).mStats }.is_null()
             && h(O::ComplexOnMap, c, &[]) != 0
             && gc::h(gc::O::PkUnitTileX, c, &[]) as c_long != -10000
@@ -652,12 +682,11 @@ fn missile_sweep() {
         if class == 0 {
             continue;
         }
-        let category = gc::h(gc::O::RoClassCategory, class, &[]);
+        let category = crate::gamecpp::records::uc(class).mCategory as i64;
         if category != missile && category != torpedo {
             continue;
         }
-        let launcher =
-            table.iter().copied().find(|&other| other != 0 && h(O::ClassProjectile, other, &[]) as usize == class);
+        let launcher = table.iter().copied().find(|&other| other != 0 && class_projectile(other) == class);
         classes.push(class);
         launchers.push(launcher.unwrap_or(0));
     }
@@ -675,7 +704,7 @@ fn missile_sweep() {
         let first = units.len().saturating_sub(4);
         for (i, &a) in units.iter().enumerate().skip(first) {
             for (k, &class) in classes.iter().enumerate() {
-                if gc::h(gc::O::RoUnitHitPointsValue, target, &[]) as c_long <= 0
+                if (crate::gamecpp::records::un(target).mHitPoints as i64) as c_long <= 0
                     || gc::h(gc::O::PkUnitTileX, target, &[]) as c_long == -10000
                 {
                     break;
@@ -758,16 +787,16 @@ fn missile_sweep() {
 
 /// TSGT, MAPS, MAPK: the app profile's end sweep of EEMap's sight and out-of-synch checksum (ee/EESightCapture.h).
 pub fn sight_capture_sweep() {
-    if !cap::ee_app_capture_active() || gc::h(gc::O::EcHasMap, 0, &[]) == 0 {
+    if !cap::ee_app_capture_active() || gc::records::g_rts().mMap.is_null() {
         return;
     }
     let radius = world(WORLD_WONDER_SIGHT_RADIUS).mFloatValue;
-    let map_size = gc::h(gc::O::TeMapSize, 0, &[]) as c_long;
+    let map_size = (crate::gamecpp::records::world_map_rts().mSize as i64) as c_long;
     let size = map_size as f32;
     let points = [[size * 0.5, size * 0.5], [5.5, 7.5], [size - 3.25, size * 0.3]];
     let n = gc::map::num_players() as c_ulong;
     for p in 1..n {
-        let player = gc::h(gc::O::WorldPlayer, 0, &[p as i64]) as usize;
+        let player = crate::gamecpp::records::g_player(p as usize);
         if player == 0 {
             continue;
         }
@@ -779,7 +808,7 @@ pub fn sight_capture_sweep() {
         hf(O::MapRemoveSight, player, &[1], &[points[0][0] + 2.0, points[0][1] - 1.0, radius * 0.5]);
     }
     if n > 1 {
-        let last = gc::h(gc::O::WorldPlayer, 0, &[(n - 1) as i64]) as usize;
+        let last = crate::gamecpp::records::g_player((n - 1) as usize);
         gc::h(gc::O::DcExplore, last, &[]);
         h(O::MapFogSeen, last, &[]);
     }

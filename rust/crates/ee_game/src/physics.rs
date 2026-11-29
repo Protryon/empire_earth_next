@@ -46,12 +46,7 @@ pub enum EePhysCpp {
     CreateSaveLock,
     /// `mStartThreadMainLoop->Set()`
     StartMainLoop,
-    /// `mSpeed` (float)
-    Speed,
     SetSpeed,
-    TimerInterval,
-    TicksPerSecond,
-    TimerRunning,
     /// `mRandom.Generate()` (float)
     Random,
     RandomSeed,
@@ -115,10 +110,7 @@ pub enum EePhysCpp {
     LogResponse,
     PauseGame,
     // ---- the world
-    ScenarioResult,
-    SetScenarioResult,
     ScenarioUpdate,
-    ScenarioShowingDialog,
     ScenarioCanShowDialog,
     ScenarioShowDialog,
     ScenarioReplaceUnit,
@@ -127,7 +119,6 @@ pub enum EePhysCpp {
     /// (float)
     TimeOfDay,
     /// (float)
-    SetWindDirection,
     EnvironmentTick,
     UnitNext,
     UnitChecksum,
@@ -333,12 +324,12 @@ fn unit_id(u: P) -> i64 {
 /// `gWorld.mGameOptions`' plain members (the world's options record).
 fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's options record, read before the next C++ call
-    unsafe { &*gc::rec(gc::O::WOptions, world()) }
+    unsafe { &*crate::gamecpp::records::world_options_at(world()) }
 }
 
 /// The client's `mHasLeftGame` (gCommunications an `EEClient`).
 fn client_has_left() -> bool {
-    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).has_left_game
+    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).mHasLeftGame
 }
 
 /// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
@@ -373,7 +364,7 @@ fn settings<'a>() -> &'a crate::app::settings::EeAppSettingsFields {
 /// `gWorld.mWindYaw` (its address: the world's case).
 fn wind_yaw<'a>() -> &'a mut f32 {
     // SAFETY: the world's float member, used before the next C++ call
-    unsafe { &mut *crate::gamecpp::rec::<f32>(crate::gamecpp::O::WWindYaw, world()) }
+    &mut crate::gamecpp::records::world(world()).mWindYaw
 }
 
 /// `EEPlayer::SetGameResult` (player_rest.rs).
@@ -654,7 +645,7 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     h(O::SaveLockLeave, p, &[]);
     h(O::SetInputMessages, p, &[0]);
-    hf(O::SetSpeed, p, &[], &[hd(O::Speed, p, &[])]);
+    hf(O::SetSpeed, p, &[], &[crate::gamecpp::records::physics_rts(p).mSpeed]);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -933,7 +924,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     sum = sum.wrapping_add(tick_sum);
     add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
     if flags & 4 != 0 {
-        let map = crate::gamecpp::hp(crate::gamecpp::O::WMap, world(), &[]);
+        let map = crate::gamecpp::records::world_rts(world()).mMap as usize;
         add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(map as *mut c_void) as i64);
     }
     if flags & 0x100 != 0 {
@@ -1083,6 +1074,14 @@ fn update_units() -> u32 {
 /// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
 /// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
 /// and, on a server, the autosave clock.
+/// `gWorld.mScenarioManager`'s record (`EeScenarioManagerFields`: its cast, entry.rs).
+fn scenario<'a>() -> &'a mut ee_sim::scenario::manager::EeScenarioManagerFields {
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER_FIELDS};
+    let m = crate::gamecpp::records::g_fields().mScenarioManager as u64;
+    // SAFETY: the world's live scenario manager's record, used before the next C++ call
+    unsafe { &mut *(element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize as *mut _) }
+}
+
 fn tick(p: P) {
     if ee_sim::app::capture::ee_app_capture_active() {
         // TEST ONLY: the unit store equals the objects; the world views' check
@@ -1107,7 +1106,7 @@ fn tick(p: P) {
         || get!(r, mGameOver)
         || crate::gamecpp::camera_io::unit(0) == 0
     {
-        crate::gamecpp::camera_io::update(hd(O::Speed, p, &[]));
+        crate::gamecpp::camera_io::update(crate::gamecpp::records::physics_rts(p).mSpeed);
     }
     if !(get!(r, mTicksToProcess) > 0) {
         return;
@@ -1144,15 +1143,15 @@ fn tick(p: P) {
     h0(O::AiUpdate);
     let mut result = 0;
     if (view(|w| w.in_cinematic()) as i64) == 0 {
-        result = h0(O::ScenarioResult);
+        result = scenario().mGameResult as i64;
     }
     h0(O::ScenarioUpdate);
-    let mut new_result = if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { h0(O::ScenarioResult) };
+    let mut new_result = if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { scenario().mGameResult as i64 };
     if new_result == 0 {
         if (view(|w| w.in_cinematic()) as i64) == 0 {
             new_result = ee_sim::units::game_over_host::ee_units_check_game_over(world() as u64) as c_long as i64;
             if new_result != 0 {
-                h(O::SetScenarioResult, 0, &[new_result]);
+                scenario().mGameResult = new_result as c_long;
                 end_game(p, new_result == 1);
             }
         }
@@ -1191,10 +1190,14 @@ fn tick(p: P) {
     if gc::h(gc::O::CommIsServer, 0, &[]) == 0 || !(settings().mAutoSaveInMilliseconds > 0) {
         return;
     }
-    set!(r, mAutoSaveClock, get!(r, mAutoSaveClock).wrapping_add(h(O::TimerInterval, p, &[]) as c_long));
+    set!(
+        r,
+        mAutoSaveClock,
+        get!(r, mAutoSaveClock).wrapping_add((crate::gamecpp::records::physics_rts(p).mTimerInterval as i64) as c_long)
+    );
     if !(get!(r, mAutoSaveClock) as c_ulong > settings().mAutoSaveInMilliseconds)
         || (view(|w| w.in_cinematic()) as i64) != 0
-        || h0(O::ScenarioShowingDialog) != 0
+        || scenario().mIsShowingDialog
     {
         return;
     }
@@ -1236,7 +1239,7 @@ fn physics_log(message: P, time: c_long, select: u8) {
 fn drain_input(p: P) {
     h(O::ServerLockEnter, p, &[]);
     while h(O::ServerQueueSize, p, &[]) > 0 {
-        if get!(rec(p), mTicksToProcess) != 0 && h(O::TimerRunning, p, &[]) != 0 {
+        if get!(rec(p), mTicksToProcess) != 0 && (crate::gamecpp::records::physics_rts(p).mTimerRunning as i64) != 0 {
             break;
         }
         let message = hp(O::ServerQueueFront, p, &[]);
@@ -1413,7 +1416,11 @@ fn process_unit_swaps(p: P) {
 /// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
 fn update_timing(p: P) {
     let r = rec(p);
-    set!(r, mTicksPerGameSecond, h(O::TicksPerSecond, p, &[]) as c_ulong as f32 / view(|w| w.game_speed()));
+    set!(
+        r,
+        mTicksPerGameSecond,
+        (crate::gamecpp::records::physics_rts(p).mTicksPerSecond as i64) as c_ulong as f32 / view(|w| w.game_speed())
+    );
     set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
     set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
     set!(r, mTickTimeMs, lrintf(get!(r, mTickTime)) as c_long);
@@ -1549,7 +1556,7 @@ fn update_weather(p: P) {
     let mut transformation = GeTransformation::IDENTITY;
     transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
     let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
-    hf(O::SetWindDirection, 0, &[], &[wind.x, wind.y, wind.z]);
+    crate::gamecpp::records::g_fields().mWindDirection = wind;
     h(O::EnvironmentTick, 0, &[get!(r, mGameTime) as i64]);
 }
 

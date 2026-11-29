@@ -70,10 +70,8 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     typedef EeGameCpp O;
     switch (inOp) {
     // the units
-    case O::UnComplex: return P64(UN->mComplexUnit);
     case O::UnGetComplex: return P64(UN->GetComplexUnit());
     case O::UnPlayer: return P64(UN->mPlayer);
-    case O::UnClass: return P64(UN->mUnitClass);
     case O::UnTileNode: return P64(UN->mTileNode);
     case O::UnPosition: UN->GetPosition(PT(0));
         break;
@@ -122,7 +120,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CxSet2DPosition: CX->Set2DPosition(*(const U2DPoint<float>*)a[0]);
         break;
     case O::CxU0DC: return P64(&CX->mU0DC);
-    case O::CxActiveGroup: return P64(CX->mActiveGroup);
     case O::GroupTell: ((EEActiveGroup*)p)->TellGroup((EEComplexUnit*)a[0], PT(1));
         break;
     case O::CxSetLauncherClass: CX->SetLauncherClass((EEUnitClass*)a[0]);
@@ -178,7 +175,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::UcLastLinkedCarrier: return P64(UC->GetLastLinkedCarrier((EEComplexUnit*)a[0]));
     case O::UcLastLinked: return P64(UC->GetLastLinked((EEComplexUnit*)a[0]));
-    case O::UcMoraleEffect: return P64(UC->mMoraleEffect);
     // the players
     case O::PlCanAfford: return PL->CanAfford((EETechnology*)a[0], (long)a[1], (long)a[2]);
     case O::PlPay: PL->Pay((EETechnology*)a[0], (long)a[1], f[0]);
@@ -194,7 +190,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     // the world, the map, the physics
     case O::WorldAddr: return P64(&::gWorld);
-    case O::WorldPlayer: return P64(::gWorld.mPlayers[a[0]]);
     case O::WorldCurrentPlayer: return P64(::gWorld.GetCurrentPlayer());
     case O::MapTile: return P64(::gWorld.mMap->GetTile((long)a[0], (long)a[1]));
     case O::TileUnits: return P64(((EEMapTile*)p)->mUnits);
@@ -220,7 +215,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::EffPlaced: return gWorld.mEffectManager->CreatePlacedEffect(PT(0), (EEGraphicEffect*)a[1], HANDLE(2));
     case O::EffBetween: return ee_gamecpp_fw_between(gWorld.mEffectManager->mRust, reinterpret_cast<const EeGe3DPoint*>(&(PT(0))), reinterpret_cast<const EeGe3DPoint*>(&(PT(1))), (EEGraphicEffect*)a[2], reinterpret_cast<uint32_t*>((HANDLE(3))));
     case O::EffDestroy: return gWorld.mEffectManager->DestroyEffect(EEEffectHandle{(uint32_t)a[0]});
-    case O::EffectKind: return ((EEGraphicEffect*)p)->mKind;
     case O::SoPlayNode: return P64(gSoundManager->PlayAndReturnReferencedNode(((EESoundObject*)p)->GetSampleID(), f[0], f[1], f[2], ((EESoundObject*)p)->GetLooping(), NULL));
     case O::SoPlay: return gSoundManager->Play(((EESoundObject*)p)->GetSampleID(), f[0], f[1], f[2], ((EESoundObject*)p)->GetLooping(), NULL);
     case O::NodeDereference: ((SESMInstanceNode*)p)->Dereference();
@@ -229,17 +223,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::ModelPart0: return P64(((EEModel*)p)->mModels[0]);
     // the calamities
-    case O::CalFields: return P64(static_cast<EeCalamityFields*>(CL));
-    case O::CalRect: return P64(&CL->mRectangle);
-    case O::CalTargetLoc: return P64(&CL->mTargetLocation);
-    case O::CalShakeLoc: return P64(&CL->mShakeLocation);
     case O::CalTile: return P64(&CL->mTilePlaceHolder1);
-    case O::CalTarget: return P64(CL->mTargetUnit);
-    case O::CalCaster: return P64(CL->mCasterUnit);
-    case O::CalClass: return P64(CL->mClass);
-    case O::CalEffectHandle: return P64(&CL->mEffectHandle.mValue);
-    case O::CalSound: return P64(CL->mSound);
-    case O::CalSecondary: return P64(CL->mSecondarySound);
     case O::KlFields: return P64(static_cast<EeCalamityClassFields*>(KL));
     case O::KlEffect1: return P64(KL->mGraphicEffect1);
     case O::KlEffect2: return P64(KL->mGraphicEffect2);
@@ -276,16 +260,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     // the calamity objects (calamity_objects.rs)
     case O::CalNew: return P64(new EECalamity(KL, (EEUnit*)a[0]));
     case O::CalDelete: delete CL;
-        break;
-    case O::CalSetTargetRaw: CL->mTargetUnit = (EEUnit*)a[0];
-        break;
-    case O::CalSetCasterRaw: CL->mCasterUnit = (EEUnit*)a[0];
-        break;
-    case O::CalSetSoundRaw: CL->mSound = (SESMInstanceNode*)a[0];
-        break;
-    case O::CalSetSecondaryRaw: CL->mSecondarySound = (SESMInstanceNode*)a[0];
-        break;
-    case O::CalSetClassRaw: CL->mClass = (EECalamityClass*)a[0];
         break;
     case O::CalEffectGenerationZero: *(CL->mEffectGeneration.begin() + a[0]) = 0;
         break;
@@ -344,22 +318,12 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::FnSetEffect3: ((EEContagionFunctor*)p)->mEffect3 = (EEGraphicEffect*)a[0];
         break;
-    case O::CxFireEffect: return CX->mFireEffect.mValue;
-    case O::CxSetFireEffect: CX->mFireEffect.mValue = (uint32_t)a[0];
-        break;
-    case O::UcLeprosyEffect: return P64(UC->mLeprosyEffect);
-    case O::UcPlagueEffect: return P64(UC->mPlagueEffect);
-    case O::UcPulseCannonEffect: return P64(UC->mPulseCannonEffect);
-    case O::UcBattleCryEffect: return P64(UC->mBattleCryEffect);
     case O::UcCreateUnitAt: return P64(UC->CreateUnitAt(TR(0), (long)a[1], 0, NULL));
-    case O::UnMaxHitPointsI32: return (int32_t)UN->mStats->mMaxHitPoints;
     case O::EffGet: return P64(gWorld.mEffectManager->GetEffect(EEEffectHandle{(uint32_t)a[0]}));
     case O::EffKindOf: return ((EEEffect*)p)->GetKind();
     case O::EffFinishDamaged: ((EEEffect*)p)->mRecord->damaged.finished = true;   // the damage controller (0x3e, on EEE2DRust)
         break;
     case O::GfxEffectGet: return P64(EEGraphicEffect::Get((long)a[0]));
-    case O::GfxEffectDuration: return (uint32_t)((EEGraphicEffect*)p)->mDuration;
-    case O::GfxEffectTime1: return (uint32_t)((EEGraphicEffect*)p)->mTime1;
     case O::SoundObjectGet: return P64(EESoundObject::Get((long)a[0]));
     case O::SoundUnloadSample: gSoundManager->Unload(((EESoundObject*)p)->GetSampleID());
         break;
@@ -404,7 +368,6 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::KlStop: KL->Stop((EECalamity*)a[0]);
         break;
     case O::KlCanCastAt: return KL->CanCastAt((EEComplexUnit*)a[0], *(GE3DPoint*)a[1], (unsigned long)a[2], (unsigned long)a[3], a[4] != 0, (EEUnit*)a[5]);
-    case O::EffectManagerPresent: return gWorld.mEffectManager != NULL;
     case O::EffCount: return (int64_t)gWorld.mEffectManager->Count();
     case O::EffDestroyedCount: return (int64_t)(unsigned long)ee_gfx_manager_count(static_cast<const EEEffectManager*>(gWorld.mEffectManager)->mRust, true);
     default: return EEWorldOp(inOp, p, a, f);   // the world bodies' (EEWorld.cpp)

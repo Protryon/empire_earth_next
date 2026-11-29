@@ -111,7 +111,6 @@ public:
     // 0xdb2ce (db\dbterrain.dat)
     static long Load(FSFileSpec* inFile);
     static void Unload();
-    static void DumpAllLoadedMedia(FSFileSpec& inFile);
     // 0xdb5c8 (counted by mLoadCount; sets the mesh's texture sets)
     void Load(GETerrainMesh& ioMesh);
     void Unload(GETerrainMesh& ioMesh);

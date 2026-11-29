@@ -19,6 +19,7 @@
 
 use core::ffi::{c_long, c_ulong};
 
+use ee_sim::scenario::fields::EeScenarioObjectFields;
 use ee_sim::scenario::lists::*;
 
 use crate::screens::editor_area::*;
@@ -170,13 +171,10 @@ pub const EE_SCREENS_SEOBX_TYPES_PUSH: u32 = 207;
 pub const EE_SCREENS_SEOBX_TYPES_SORT: u32 = 208;
 pub const EE_SCREENS_SEOBX_TYPES_COUNT: u32 = 209;
 pub const EE_SCREENS_SEOBX_TYPES_AT: u32 = 210;
-/// The object p0's flag i0 (`SeobFlag`), its number field i0 (`SeobField`), the flag set to i1 != 0, the parent
-/// (`SetParent(i1)`), the number field set to `(unsigned long)(long)i1`.
-pub const EE_SCREENS_SEOBX_FLAG: u32 = 211;
-pub const EE_SCREENS_SEOBX_FIELD: u32 = 212;
-pub const EE_SCREENS_SEOBX_SET_FLAG: u32 = 213;
+/// The object p0's record (`EeScenarioObjectFields`, found: answered in Rust by the live adapter), its
+/// `SetParent(i1)`.
+pub const EE_SCREENS_SEOBX_RECORD: u32 = 211;
 pub const EE_SCREENS_SEOBX_SET_PARENT: u32 = 214;
-pub const EE_SCREENS_SEOBX_SET_FIELD: u32 = 215;
 /// The object p0's `SetName(the text)`, `SetUnits(p1's i0 ids)`.
 pub const EE_SCREENS_SEOBX_SET_NAME: u32 = 216;
 pub const EE_SCREENS_SEOBX_SET_UNITS: u32 = 217;
@@ -1165,21 +1163,27 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_GET => {
-            if seob_flag(i[1]) {
-                st(x, EE_SCREENS_SEOBX_FLAG, [o, 0, 0], [i[1], 0, 0, 0])
-            } else {
-                st(x, EE_SCREENS_SEOBX_FIELD, [o, 0, 0], [i[1], 0, 0, 0])
+            let r = find(x, EE_SCREENS_SEOBX_RECORD, o, 0, [0; 4]) as *mut EeScenarioObjectFields;
+            // SAFETY: the live object's record
+            let r = unsafe { &mut *r };
+            match seob_flag(r, i[1]) {
+                Some(b) => *b as i32,
+                None => *seob_field(r, i[1]) as i32,
             }
         }
+        EE_SCREENS_SEOB_OP_OBJ_SET if i[1] == EE_SCREENS_SEOB_F_PARENT => {
+            st(x, EE_SCREENS_SEOBX_SET_PARENT, [o, 0, 0], [i[1], i[2], 0, 0]);
+            0
+        }
         EE_SCREENS_SEOB_OP_OBJ_SET => {
-            let set = if seob_flag(i[1]) {
-                EE_SCREENS_SEOBX_SET_FLAG
-            } else if i[1] == EE_SCREENS_SEOB_F_PARENT {
-                EE_SCREENS_SEOBX_SET_PARENT
-            } else {
-                EE_SCREENS_SEOBX_SET_FIELD
-            };
-            st(x, set, [o, 0, 0], [i[1], i[2], 0, 0]);
+            let r = find(x, EE_SCREENS_SEOBX_RECORD, o, 0, [0; 4]) as *mut EeScenarioObjectFields;
+            // SAFETY: the live object's record
+            let r = unsafe { &mut *r };
+            match seob_flag(r, i[1]) {
+                Some(b) => *b = i[2] != 0,
+                // (a none selection is all ones, as the original's unsigned long)
+                None => *seob_field(r, i[1]) = i[2] as c_long as c_ulong,
+            }
             0
         }
         EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN => {
@@ -1262,9 +1266,41 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
     })
 }
 
-/// `SeobFlag`'s fields (the three flags).
-fn seob_flag(field: i32) -> bool {
-    matches!(field, EE_SCREENS_SEOB_F_SELECT_ON_MAP | EE_SCREENS_SEOB_F_DYNAMIC | EE_SCREENS_SEOB_F_PERCENT)
+/// The object's flag `field` (`EE_SCREENS_SEOB_F_*`), `None` for a number field.
+fn seob_flag(o: &mut EeScenarioObjectFields, field: i32) -> Option<&mut bool> {
+    match field {
+        EE_SCREENS_SEOB_F_SELECT_ON_MAP => Some(&mut o.mIsSelectOnMap),
+        EE_SCREENS_SEOB_F_DYNAMIC => Some(&mut o.mIsDynamic),
+        EE_SCREENS_SEOB_F_PERCENT => Some(&mut o.mIsAttributePercent),
+        _ => None,
+    }
+}
+
+/// The object's number field `field` (`EE_SCREENS_SEOB_F_*`, a flag aside).
+fn seob_field(o: &mut EeScenarioObjectFields, field: i32) -> &mut c_ulong {
+    match field {
+        EE_SCREENS_SEOB_F_OWNER => &mut o.mOwner,
+        EE_SCREENS_SEOB_F_FAMILY => &mut o.mFamily,
+        EE_SCREENS_SEOB_F_CLASS => &mut o.mClass,
+        EE_SCREENS_SEOB_F_MIN => &mut o.mMinCount,
+        EE_SCREENS_SEOB_F_MAX => &mut o.mMaxCount,
+        EE_SCREENS_SEOB_F_AREA => &mut o.mArea,
+        EE_SCREENS_SEOB_F_NEAR_MODE => &mut o.mNearMode,
+        EE_SCREENS_SEOB_F_NEAR_OBJECT => &mut o.mNearObject,
+        EE_SCREENS_SEOB_F_PARENT => &mut o.mParent,
+        EE_SCREENS_SEOB_F_ATTRIBUTE => &mut o.mAttribute,
+        EE_SCREENS_SEOB_F_ATTRIBUTE_MIN => &mut o.mAttributeMin,
+        EE_SCREENS_SEOB_F_ATTRIBUTE_MAX => &mut o.mAttributeMax,
+        EE_SCREENS_SEOB_F_VISIBLE_BY => &mut o.mVisibleByPlayer,
+        EE_SCREENS_SEOB_F_STATE => &mut o.mState,
+        EE_SCREENS_SEOB_F_SELECTED_BY => &mut o.mSelectedByPlayer,
+        EE_SCREENS_SEOB_F_IN_AREA_CHECK => &mut o.mInAreaCheck,
+        EE_SCREENS_SEOB_F_NEAR_CHECK => &mut o.mNearCheck,
+        EE_SCREENS_SEOB_F_HAS_ATTRIBUTE_CHECK => &mut o.mHasAttributeCheck,
+        EE_SCREENS_SEOB_F_VISIBLE_BY_CHECK => &mut o.mVisibleByCheck,
+        EE_SCREENS_SEOB_F_HAS_STATE_CHECK => &mut o.mHasStateCheck,
+        _ => &mut o.mSelectedByCheck,
+    }
 }
 
 // -------------------------------------------------------------------------------------- the trigger screen's host

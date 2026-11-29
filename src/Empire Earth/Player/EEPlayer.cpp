@@ -1053,7 +1053,7 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::TkAeTemplateUnload: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], false);
         break;
     case O::TkFilePosition: return ((FSFileSpec*)p)->GetPosition(*(long*)a[0]);
-    default: ESVERIFY_AT(inOp == EeGameCpp::UnComplex, 1);   // the end of the chain
+    default: ESVERIFY_AT(inOp == EeGameCpp::UnGetComplex, 1);   // the end of the chain
     }
     return 0;
 }

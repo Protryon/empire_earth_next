@@ -35,8 +35,6 @@ public:
     static long Load(FSFileSpec* inFile);
     // Destroys every button image entry and empties the table
     static void Unload();
-    // Writes each button image with a non-zero reference count to a media dump file
-    static void DumpAllLoadedMedia(FSFileSpec& inFile);
     // 0x1cba0c (an ICF-kept copy before EETechTree.cpp): the button table by index (vector 0x4e60e8), 0 past its end
     // (provisional name)
     static EEButtonObject* Get(unsigned long inIndex);
