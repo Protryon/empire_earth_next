@@ -252,7 +252,8 @@ impl EeWonDlgLogic {
         if let Some(r) = crate::widgets::dlglogic_op(op, a, b) {
             return r;
         }
-        let out = |op, a, b, c, d| crate::widgets::dlglogic_op(op, a, b).unwrap_or_else(|| self.host_op(op, a, b, c, d));
+        let out =
+            |op, a, b, c, d| crate::widgets::dlglogic_op(op, a, b).unwrap_or_else(|| self.host_op(op, a, b, c, d));
         if let Some(r) = crate::logicsplit::game_dlg_op(op, a, b, c, d, &out) {
             return r;
         }

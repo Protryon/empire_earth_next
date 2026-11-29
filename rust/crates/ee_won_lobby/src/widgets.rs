@@ -26,9 +26,9 @@ use ee_won_gui::registry::{get, EeWonGuiKind as Kind};
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
-use crate::scrolltext::EeWonScrollTextCall as ST;
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
+use crate::scrolltext::EeWonScrollTextCall as ST;
 
 fn input<'a>(a: isize) -> Option<&'a EeWonInput> {
     // SAFETY: the kind's type; the caller holds the control for the call
@@ -191,7 +191,15 @@ fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
 
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn gcall(g: isize, call: ee_won_gui::gfxobj::EeWonGfxCall, a: i32, b: i32, c: i32, d: i32, p: isize) -> isize {
+pub(crate) fn gcall(
+    g: isize,
+    call: ee_won_gui::gfxobj::EeWonGfxCall,
+    a: i32,
+    b: i32,
+    c: i32,
+    d: i32,
+    p: isize,
+) -> isize {
     // SAFETY: a live game Graphics; `p` the call's object (an image) or NULL
     (unsafe {
         ee_won_gui::gfxrun::ee_won_graphics_call(
@@ -274,7 +282,8 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
                 crate::modelobj::EeWonModelField::GamePassword
             };
             // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
-            let text = unsafe { crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input(b)?) as isize) };
+            let text =
+                unsafe { crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input(b)?) as isize) };
             crate::modelobj::set(a, field, text);
             Some(0)
         }
@@ -293,7 +302,9 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
         // the label's wrapped text's font and text
         DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a), b)),
         // SAFETY (the metrics): the label's live font
-        DOp::FontCharWidth => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) } as isize),
+        DOp::FontCharWidth => {
+            Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) } as isize)
+        }
         DOp::FontHeight => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) } as isize),
         DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
         DOp::SetVertPad => Some(zero(labelobj(a)?.call(
