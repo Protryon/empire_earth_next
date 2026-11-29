@@ -99,7 +99,11 @@ pub extern "C" fn ee_gamecpp_gfx_construct(g: *mut c_void) {
     let created = h(O::GtQueueDoneCreate, g, &[]);
     h(O::Verify, 0, &[created, 78]);
     // SAFETY: gViewport lives as long as the program
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(hp(O::GtMainViewport, 0, &[]) as *mut _) };
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_main_viewport_set(
+            core::ptr::addr_of_mut!(super::global_objects::gViewport) as *mut _
+        )
+    };
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
@@ -131,7 +135,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
     let width_slot = hp(O::RtCaptureWidth, capture, &[]) as *mut c_long;
     let surface_slot = hp(O::RtCaptureSurface, capture, &[]);
     let the_zoom = zoom();
-    let screen = h(O::RtScreenIndex, 0, &[]);
+    let screen = super::global_objects::pref().mScreenID as i64;
     let saved_orthographic_view = h(O::RoOrthographic, 0, &[]) != 0;
     let mut row: c_long = 0;
     let mut column: c_long = 0;
@@ -163,7 +167,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
             h(O::ViewportSetViewRectangle, 0, &[cptr(&source)]);
         }
-        h(O::RtSetOrthographic, 0, &[1]);
+        super::global_objects::pref().mB5D6 = true;
         rast().set_projection_mode(0);
         set_zoom(1.0);
         camera_changed();
@@ -324,7 +328,7 @@ pub extern "C" fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void)
 
         h(O::ViewportSetViewRectangle, 0, &[cptr(&saved_view)]);
         h(O::RtSetViewportOrthoRectangle, 0, &[cptr(&saved_orthographic)]);
-        h(O::RtSetOrthographic, 0, &[saved_orthographic_view as i64]);
+        super::global_objects::pref().mB5D6 = saved_orthographic_view;
         rast().set_projection_mode(1);
         set_zoom(the_zoom);
         super::camera_io::set_location(&saved_location, false, true);

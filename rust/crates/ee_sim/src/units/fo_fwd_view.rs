@@ -16,7 +16,6 @@ use std::ptr::null_mut;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uc_is::{ee_units_uc_is, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST};
 use crate::units::uu_body::*;
-use crate::units::uu_fill::EE_UNITS_LF_CONTINENT_ID;
 use crate::units::uu_search::EE_UNITS_SR_CLASS_PRIEST;
 
 fn p(h: u64) -> *mut c_void {
@@ -31,22 +30,6 @@ fn long(v: i64) -> i64 {
 pub(crate) fn sr_fwd(op: i32, a: u64) -> Option<i64> {
     Some(match op {
         EE_UNITS_SR_CLASS_PRIEST => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_PRIEST)),
-        _ => return None,
-    })
-}
-
-/// The answer of the line of fire's host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn lf_fwd(op: i32, c: i64, d: i64) -> Option<i64> {
-    Some(match op {
-        // `gContinentManager.GetContinentID(c, d)`
-        EE_UNITS_LF_CONTINENT_ID => {
-            let r = crate::astar::world_view::cm_ptr();
-            if r.is_null() {
-                return None;
-            }
-            // SAFETY: the registered manager's record
-            i64::from(unsafe { crate::astar::cm_inline::ee_astar_cm_continent_id_at(r, c as c_long, d as c_long) })
-        }
         _ => return None,
     })
 }

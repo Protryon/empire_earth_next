@@ -16,17 +16,17 @@ namespace WONAPI {
 extern "C" intptr_t ee_won_guicpp_shell_call(void*,EeWonShellHostOp,intptr_t,intptr_t,intptr_t,intptr_t);
 class WONShell {
 public:
-    // the shell of c, NULL for a widget that is not one
-    static WONShell* Of(Component* c) { return c ? dynamic_cast<WONShell*>(c) : NULL; }
+    // the Rust shell of c, NULL for a widget that is not one (its kind test: the registry's, R6 WON GUI round 46)
+    static EeWonShell* Of(Component* c) { return c ? (EeWonShell*)ee_won_comp_kind_obj(c, EeWonGuiKind::Shell) : NULL; }
     // the kind's own method op on c (0 for a widget that is not a shell)
     static intptr_t Op(Component* c, EeWonShellOp op, intptr_t a = 0, intptr_t b = 0)
     {
-        WONShell* s = Of(c);
-        return s ? ee_won_shell_op(s->mShell, op, a, b) : 0;
+        EeWonShell* s = Of(c);
+        return s ? ee_won_shell_op(s, op, a, b) : 0;
     }
-    static bool IsKind(Component* c, EeWonShellKind k) { WONShell* s = Of(c); return s && ee_won_shell_kind(s->mShell) == k; }
+    static bool IsKind(Component* c, EeWonShellKind k) { EeWonShell* s = Of(c); return s && ee_won_shell_kind(s) == k; }
     // whether c is a shell of the WON skin class name or of one derived from it (shell.rs skin_part_fits)
-    static bool IsSkinPart(Component* c, const char* name) { WONShell* s = Of(c); return ee_won_shell_skin_part(s ? s->mShell : NULL, name); }
+    static bool IsSkinPart(Component* c, const char* name) { return ee_won_shell_skin_part(Of(c), name); }
     const char* KindName() const { return ee_won_shell_name(this->mShell); }
     virtual ~WONShell() { ee_won_shell_free(this->mShell); }
     Component* mComp;
@@ -69,12 +69,11 @@ WON_SHELL_CLASS(WONShellDialog,Dialog,())
 // WONHeaderButton kind. Its own state is the Rust WONButton of round 35 (wonbtnobj.rs: the ten states, the wrapped
 // text per font, the pads, colours, flags, alignments and every method), which its five virtuals run when the kind
 // does not override them (a kind's base call runs them too); the setters are the configs' and skins' calls on it.
-extern "C" intptr_t ee_won_guicpp_wonbtn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
 class WONButton : public Button, public WONShell {
 public:
     // the Rust button (8/4 text pads, centred text, scaled images, grey disabled text, a focus rectangle) wanting
     // focus, then the kind
-    explicit WONButton(EeWonShellKind k = EeWonShellKind::WonButton) : mWb(ee_won_wonbtn_new(this, ee_won_guicpp_wonbtn_call))
+    explicit WONButton(EeWonShellKind k = EeWonShellKind::WonButton) : mWb(ee_won_wonbtn_new(this, NULL))
     {
         this->SetButtonFlags(1, true);
         this->SetComponentFlags(ComponentFlag_WantFocus, true);

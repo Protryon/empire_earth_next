@@ -32,7 +32,7 @@ const EVENT_END_POPUP: isize = 30;
 const PART_EDIT: isize = 0;
 const PART_BUTTON: isize = 1;
 const PART_LIST_BOX: isize = 2;
-const PART_LIST_AREA: isize = 3;
+pub(crate) const PART_LIST_AREA: isize = 3;
 
 /// The inward calls (the C++ shell's virtuals and methods).
 #[repr(u32)]

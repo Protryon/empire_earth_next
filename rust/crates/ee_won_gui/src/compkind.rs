@@ -280,6 +280,13 @@ pub(crate) fn layer_of(kind: crate::registry::EeWonGuiKind) -> EeWonLayerFn {
     })
 }
 
+/// The Rust object of `kind` that the widget `comp` has, NULL when it has none: the kind test that replaced the C++
+/// `dynamic_cast`s on components (R6 WON GUI round 46: a widget's Rust objects are its classes, registry.rs).
+#[no_mangle]
+pub extern "C" fn ee_won_comp_kind_obj(comp: *const c_void, kind: crate::registry::EeWonGuiKind) -> *const c_void {
+    crate::registry::find(comp as isize, kind)
+}
+
 /// Pushes a C++ hook layer (`EE_WON_COMP_HOOKS`'s member).
 #[no_mangle]
 pub extern "C" fn ee_won_comp_layer_push(me: *mut c_void, f: EeWonLayerFn) {

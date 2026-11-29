@@ -106,8 +106,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::FilterToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],((SmartPtr<ImageFilterConfig>*)z)->get()));
     case O::FilterFree: delete (SmartPtr<ImageFilterConfig>*)x; return 0;
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
-    case O::IsScrollArea: return dynamic_cast<ScrollArea*>((Component*)x)!=NULL;
-    case O::PushScrollArea: a.c[a.nc++]=dynamic_cast<ScrollArea*>((Component*)x); return 0;
+    case O::IsScrollArea: return WONCompCast<ScrollArea>((Component*)x)!=NULL;
+    case O::PushScrollArea: a.c[a.nc++]=WONCompCast<ScrollArea>((Component*)x); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
     case O::IsStretch: return dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get())!=NULL;
     case O::FrameOfStretch: a.fr=dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get()); return 0;

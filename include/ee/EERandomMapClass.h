@@ -26,7 +26,6 @@ public:
 // other units' functions the random map calls (cdecl; provisional names)
 class EEComplexUnit;
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
-void EEPickWallPieces(std::vector<EETileCoordinate>& inTiles, std::vector<long>& outCorners, EEMap* inMap);
 
 // the random map generator list (EERandomMap::sRandomMapGenerators; exe-view free functions, ee/EERandomMapGenerators.h)
 #include "ee/EERandomMapGenerators.h"

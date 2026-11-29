@@ -486,7 +486,7 @@ pub extern "C" fn ee_gamecpp_fx_farm_doppelganger(ask: *mut c_void) -> i32 {
     }
     // SAFETY: the current player's record
     let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(current)).mSeesAll };
-    if d != 0 && h(O::FxFreeCamera, 0, &[]) == 0 && !sees_all {
+    if d != 0 && !super::globals::get!(gFreeCamera) && !sees_all {
         return if h(O::FxDoppelgangerIsBuilt, d, &[]) != 0 { 1 } else { 0 };
     }
     -1
@@ -950,9 +950,9 @@ pub extern "C" fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bo
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
     if set >= 0 {
-        h(O::FxSetEffectDetail, 0, &[set as c_ulong as i64]);
+        super::global_objects::pref().mEffectDetail = set as c_ulong as c_long;
     }
-    h(O::FxEffectDetail, 0, &[]) as u32
+    super::global_objects::pref().mEffectDetail as u32
 }
 
 /// An `FSMemoryFile`'s bytes and length.
@@ -1002,7 +1002,7 @@ pub extern "C" fn ee_gamecpp_fx_batch_delete() {
 /// Up to N shell-hole decals of the unit's class around a point (ambient effects on; ee_gfx effect_placement.rs).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const Ge3DPoint) {
-    if h(O::FxAmbientEffects, 0, &[]) == 0 {
+    if !super::global_objects::pref().mDisplayBattlefieldAmbients {
         return;
     }
     let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx as P).mUnitClass as usize)
@@ -1018,7 +1018,7 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_fx_place_track_decal(cx: *mut c_void) {
     let cx = cx as P;
-    if h(O::FxAmbientEffects, 0, &[]) == 0 || h(O::FxDrawBlood, 0, &[]) == 0 {
+    if !super::global_objects::pref().mDisplayBattlefieldAmbients || !super::global_objects::pref().mShowBlood {
         return;
     }
     let geff = crate::gamecpp::records::uc_links(crate::gamecpp::records::un(cx).mUnitClass as usize).mBloodStainEffect

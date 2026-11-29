@@ -44224,3 +44224,134 @@ HEAD: against 318d77d04 (the last origin/rust merged): -384 C++ lines and -1 com
 - **Left**: see docs/progress/game-leaves.md "Next" (Empire Earth.cpp's C++-object cases and class forwarders;
   the thread shutdowns; the unit list heads; EESim.cpp's host). The Linux and macOS links of ee_game_main are not
   verified on this machine.
+
+## The LLE and UI lane, round 6: whole units gone, the Graphics Thread's host links in one unit, the unit utilities' record cases in Rust (ee_sim units uu_cases.rs; ee_game gamecpp global_objects.rs pref, records.rs uc_links; branch rust-lleui6, forks rust-lleui6-a, -b, 2026-11-28)
+
+The brief: at least 10 .cpp files deleted, -1,500 C++ lines, the string record holding a Rust buffer. Before batch 34, **12 compiled
+files gone and -445 C++ lines** (port_metrics 6c5d820d6 -> 2d9391191). Batch 34 brought game core 20's fold of the
+Graphics Thread into one EEGraphics.cpp, the same units this round deleted, so after the merge the round's own share
+against origin/rust 318d77d04 is **-250 C++ lines, -3 files** (65,787 / 94 -> 65,537 / 91: EEScreenEvent.cpp, Sound
+Engine.cpp, EEEffectHost.cpp folded into EEGraphics.cpp; the case removals in the fold and EEFOFindNewTargetNearOldTarget.cpp).
+No test lines deleted (no driver covered the deleted units). The string step and the line target were not reached.
+
+### What moved
+
+- **Units with no code left or one body each**: EERenderCapture.cpp, EEROUserInterface.cpp, EEROTerrain.cpp (comments
+  only); EEMouse's constructor and EEROGroundShadows::FrameStarting inline in their headers; EEOrbital::Update's one
+  caller (EEUnitClass.cpp's orbital case) calls ee_gfx_orbital_update; EEScreenEvent.cpp's factory inline in
+  ee/EEScreenEvent.h, its toolkit calls in EEScreens.cpp (the duplicate ee_screenscpp_event_ref gone).
+- **Sound Engine.cpp**: SEInitialize's one call is ee_sound_initialize; SEMixer::GetName was never read; the file
+  calls the sound engine and the mixer make on the File System's objects are a section of File System.cpp.
+- **Fork A** (EEFOFindNewTargetNearOldTarget.cpp, 983 -> 819 lines): 87 unit-host cases that only read or write a
+  unit's, complex unit's, class's or upgrade's record answered in place (ee_sim units uu_cases.rs, hooked ahead of the
+  C++), 28 Rust -> C++ -> Rust round trips direct, 15 world reads through the world views; the never-constructed
+  location screen (ee/EEFOLocationScreenBase.h) and the wall helpers' wrappers gone.
+- **The merge of batch 34**: game core 20 had folded the Graphics Thread's units into EEGraphics.cpp; the fold is
+  kept with this round's case removals applied and EEEffectHost.cpp as its last section (EERenderObject.cpp, this
+  round's host, stays deleted; resurrect_check lists EEGraphics.cpp for the eef5f88a6 merge: it is the fold target,
+  deleted only on this branch). The units lane's record matches come first in the unit hosts, uu_cases.rs' hooks
+  after them, before the C++.
+- **Fork B** (before the merge): EEGraphics.cpp, EEROUnits.cpp, EEUnitPicker.cpp and EEEffectHost.cpp gone. 30 host cases in Rust (the
+  preference globals through global_objects.rs `pref()`, gPhysics/gMouse/gViewport from their Rust storage, the
+  picker's and the effect host's record reads, records.rs `uc_links`); the C++ that is left (virtual calls, the
+  rasterizer, std::vector globals, layout offsetofs) is sections of EERenderObject.cpp, the Graphics Thread's one
+  host unit now.
+
+### Lessons
+
+- `git grep` is the only fast search here: `grep -r` over rust/ (target directories) runs past two minutes.
+- A Rust case table that matches op constants by name needs `#![deny(non_snake_case, unreachable_patterns)]`: an
+  arm constant not in scope is a binding that silently matches every op (fork A met it twice).
+- tests/net links NEMessage.cpp alone (xbuild nettest), so it cannot fold into Network Engine.cpp; both are C++
+  virtual calls on NEMessage (the game's EEMessage classes derive from it) until the message becomes a Rust object.
+
+### Behaviour changes
+
+None intended; oracle traces identical.
+
+### Left
+
+The strings step (sprintf's %g and Load into Rust, the record a Rust buffer, std::vector<UWideString> as Rust lists);
+NEMessage.cpp and Network Engine.cpp (NEMessage's virtuals); File System.cpp (the FSFile virtuals Rust calls);
+EEFOFindNewTargetNearOldTarget.cpp's remaining C++ method calls and ~20 one-call wrappers whose callers are units-lane
+host cases; EERenderObject.cpp's host (EEUnitPicker's members as a record, FwGameTime/FwGameOver/FwPhysicsSpeed from
+the RTSPhysics record, the EERenderUnit layout cases); Graphics Engine.cpp, User Interface.cpp, EEUserInterface.cpp,
+EEScreens.cpp. Rust doc comments still name some deleted units.
+
+## R6 WON GUI, round 46: Rust constructors, the components' kind tests, Button.cpp gone (ee_won_gui compmade.rs, gamehost.rs; branch rust-wongui46, 2026-11-28)
+
+The round started from rust-wongui45 (7721d1e97, origin/rust batch 33 in it) and merged origin/rust 165cf3ad9
+(batch 33 with main) before its gates. The lead alone (no fork: each step changed WONLobbyGUI.h, which every unit of
+the lane includes).
+
+### What moved (`port_metrics.py`, cpp_lines)
+
+| Commit | What | cpp_lines |
+|---|---|---|
+| d7598d6ee | kind tests (WONShell::Of the registry's shell, AsRoot the container's root link, ScrollerAsBars the scroller kind) and `WONCompCast`; Rust-made Component, LayoutPoint, Container, Button and TabBar (compmade.rs) for the hosts' `new`s; gamehost.rs: the dialog's, tab control's, layouts' and containers' host cases; the click sound the Rust button's; Button, Container, Dialog, TabCtrl, RootContainer and the layout instructions' constructors inline, their hosts gone | most of the round |
+| e14511b96 | EETestFixture's lobby walk casts through WONCompCast | 0 |
+| b3bde06c2 | the C++ member registrations as records.rs offsets (asserted in the class headers, handed out by gamehost.rs when the game registers its component host) | -40 |
+| e6200a3ed | Button.cpp deleted: ImageButton's size and paint a Rust layer, the skin layouts', combo box's (a Rust-made TextListItem) and grabber's cases in gamehost.rs, the remaining bodies inline, the component host's residue in WindowManager.cpp | rest |
+| d0b64f526 | won_host_coverage.py: gamehost.rs's answers | 0 |
+| 1bac310ae | the skin layouts' calls the game's only without a host (the LAN game's crash, below); won_cfgtab's world's WONCompCast | 0 |
+| bcbe5140f | rustfmt | 0 |
+
+Round total (7721d1e97 -> e6200a3ed): cpp_lines **-475**, cpp_files **-1**, logic -132, classes -1 (TabBar),
+extern_c +4, rust_hdrs +2 (compmade.h, registry.h), unsafe +52, layout -1. Against origin/rust 165cf3ad9 (rounds 45 and
+46, as the next batch sees them): cpp_lines **-1,035**, cpp_files **-4**, logic -242, classes -5. Test lines deleted:
+0. Targets: Button.cpp deleted; WindowManager.cpp not (1,270 lines left), -1,500 missed.
+
+### Problems met and their fixes
+- **A Rust-made component has no vtable, and `dynamic_cast` reads it.** The first LAN game died in `__RTDynamicCast`
+  (0xc0000409 after an access violation) from EETestFixture's lobby walk (`FxAsButton` over every child, a scrollbar's
+  Rust-made arrow among them). Every `dynamic_cast` of a `Component*` that may reach a Rust-made one is now
+  `WONCompCast<T>`: the vtable's `dynamic_cast` for a C++ object, the class kind (`ee_won_comp_made_is`, a class or
+  one derived from it) for a Rust one. The sites: SafeConfigGetComponent, SafeGetComponent, the config table's scroll
+  area tests, LobbyRustDialog's look-up, LobbyCtrlHost (5), LobbyNetCtrlHost (2), EETestFixture (4). A list item's
+  class test is its kind (`mKind == Menu`: WONLobbyPrv's IsMenuItem), since a Rust-made TextListItem has no vtable
+  either.
+- **Offsets Rust reads had been registered by static initialisers of the files to delete.** They are records.rs
+  constants now (probed once with failing `static_assert`s: clang prints the evaluated value), asserted next to each
+  class (`EE_WON_AT` in WONLobbyGUI.h, WONLobbyTextAreaConfig.h, WONLobbyImageButton.h) and handed to the objects by
+  `gamehost::register_game_layouts`, called when the game registers its component host: the drivers never do, so
+  their worlds keep the "not the game" zero offsets.
+- **A protected member's offset cannot be asserted at namespace scope.** Component's block (mBounds is protected) is
+  asserted inside Component's constructor body, where the class is complete and its members accessible.
+- **A deleted unit with an original address is listed in link/won/units.txt** (build.py stops with "unit ... does not
+  exist"): its line went with the file.
+- **A skin layout's host is not always the C++ host.** A shell's layout runs with the shell's own host (shell.rs),
+  whose kind answers the parts, fields and headers it holds before anything else; answering the layouts' calls in
+  front of every host (the first try) gave a WON list's header part 0 and the LAN game crashed in skinlay.rs
+  list_header (an access violation in compobj.rs levels on the NULL part). The game answers a layout's calls only when
+  it has no host (a C++ skin's WONSkinLayout), and the shell host falls back to it where it called the C++ host.
+- **A qualified base call to a class whose override became a Rust layer** (CrossPromotionButton.cpp's
+  `ImageButton::Paint(g)`) is `BaseCall(EeWonCompCall::Paint, ...)`, resuming below the running hook.
+
+### Gates (merged tip)
+- On d0b64f526 (origin/rust 165cf3ad9 merged): both builds and the test profile 0/0; oracle seeds 2-7 identical to
+  the shared reference (the worktree's own `ref` was stale: compare with `--root` the main checkout); the oracle and
+  late captures PASS (oracle and late only: no capture tag covers the WON GUI); the saveload matrix PASS;
+  scenario_check 28/28; won_host_coverage PASS; the rust gate's tests and clippy PASS, rustfmt not (fixed in
+  bcbe5140f); wontest stopped at won_cfgtab_test's build (its world had no WONCompCast: fixed in 1bac310ae); the LAN
+  game crashed (the skin layouts, fixed in 1bac310ae; a LAN game PASS after the fix).
+- On bcbe5140f: the builds 0/0, won_host_coverage PASS, rust gate PASS (6,833 tests).
+- On 29f7dae4e (origin/rust eef5f88a6, batch 34 repaired, merged): the three builds 0/0, resurrect_check PASS; oracle
+  seeds 4-6 identical to eef5f88a6's own EE-SIM on the same data tree (eef5f88a6 itself identical to the shared
+  reference on seeds 2-7). The first oracle run on this tip crashed in units code on seeds 5 and 6: the worktree's own
+  `build/open_data/tree` was stale against batch 34 (removed; the main checkout's tree is used).
+- On ad80673ab (origin/rust 318d77d04 merged; resurrect_check PASS), the full lane set: the three builds 0/0; oracle
+  seeds 2-7 identical to the shared reference; the oracle and late captures PASS; the saveload matrix PASS;
+  scenario_check 28/28; won_host_coverage PASS; rust gate PASS; the LAN game against the base exe PASS with
+  lan_capture_compare identical but four 15-pixel staging and dialog carets; gates.sh GATES PASS (tour, AI game
+  alive_computers [2, 3] on classic_lua, LAN game). wontest stopped at won_gfxobj_test (it renames Graphics between
+  WONLobbyBackground.h and WONLobbyGUI.h, so an out-of-class Background::Paint did not match: inline in its class now,
+  2c85d8347); on 2c85d8347 the builds 0/0 and the full wontest exit 0 over 185 programs.
+
+### Left
+WindowManager.cpp: the window manager's and windows' constructors and hosts, the images' and cursors' hosts, the
+config objects (MediaConfig, CfgNewOfKind, the registration factories), the text area's, input box's, label's,
+splitter's, bars', scrollers', panes', lists', header's, tree's and menu's constructors and hosts (their `Virt*` cases
+call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollChange), the browser and the shells'
+makers (WONShellNew makes the C++ shell classes), the component host's residue (a grabber's making, a window's popups,
+scheme and fonts, the id set). The hook layers of ImageComponent, RectangleComponent, ListAreaToolTip,
+ScrollAreaViewport, BrowserComponent and MSButtonBase's text pair; the lobby's 19 (round 47 with lobby/net).

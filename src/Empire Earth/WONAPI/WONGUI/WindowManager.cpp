@@ -24,6 +24,7 @@
 #include "rust/won_gui/platwm.h"
 #include "rust/won_gui/platloop.h"
 #include "rust/won_gui/gamewin.h"
+#include "rust/won_gui/compobj.h"
 #include <string.h>
 #include <set>
 #include "ee/wonapi/WONLobbyPersistence.h"
@@ -811,17 +812,6 @@ extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr
 }
 
 namespace WONAPI {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mFont),
-                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust),
-                                      offsetof(InputBox, mBackground), offsetof(InputBox, mDisabledBackground)};
-// InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
-static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");
-#pragma clang diagnostic pop
-static_assert(sizeof(SmartPtr<Font>) == sizeof(void*) && sizeof(SelectionColor) == sizeof(EeWonSelColor), "inputobj.rs EeWonInputAt");
-[[maybe_unused]] static const bool sInputAt = (ee_won_input_members_register(&kInputAt), true);
 // Creates an empty input box with the InputBox font, system colours and the I-beam cursor (the Rust box holds the
 // rest: the 500 ms blink, the 100-entry input history, the padding)
 InputBox::InputBox() : EeWonInputBoxRec{}
@@ -864,7 +854,7 @@ static intptr_t ContainerOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_
 {
     switch (op) {
     // (the children's references, size and parent are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-    case Op::NewComponent: return (intptr_t)new Component;
+    // (NewComponent is a Rust-made component: gamehost.rs, R6 WON GUI round 46)
     case Op::ChildLayoutDrag: ((Container*)Comp(a))->Fn2F6140(Comp(b), 3, (Container*)Comp(a), 0, 0, 0, 0, 0); return 0;
     default: return ComponentOp(t, op, a, b);
     }
@@ -892,7 +882,7 @@ extern "C" intptr_t ee_won_guicpp_bar_call(void* inComp, EeWonGuiOp op, intptr_t
 {
     Scrollbar* t = (Scrollbar*)inComp;
     switch (op) {
-    case Op::NewButton: return (intptr_t)static_cast<Component*>(new Button);
+    // (NewButton is a Rust-made button: gamehost.rs, R6 WON GUI round 46)
     default: return ContainerOp(t, op, a, b, c);
     }
 }
@@ -942,8 +932,7 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
     case Op::VirtScrollSizeChanged: t->ScrollSizeChanged(); return 0;
     case Op::VirtScrollPaint: t->ScrollPaint(*(Graphics*)a); return 0;
     case Op::ScrollerNotify: static_cast<Scroller*>(Comp(a))->NotifyScrollChange(b != 0); return 0;
-    case Op::ScrollerAsBars:
-        return (intptr_t)static_cast<Component*>(dynamic_cast<ScrollbarScroller*>(static_cast<Scroller*>(Comp(a))));
+    // (ScrollerAsBars is gamehost.rs's kind test: R6 WON GUI round 46)
     case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
     // the constructor's statements (guictor.rs)
     case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;
@@ -1149,31 +1138,6 @@ void RectangleComponent3D::Paint(Graphics &g)
     ee_won_gui_split_register(EeWonGuiSplitHost::Label, ee_won_guicpp_label_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::Split, ee_won_guicpp_split_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
-// where wrapobj.rs reads its holders' wrapped texts (R6 WON GUI round 40; the text a Rust object since round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonWrapAt kWrapAt = {offsetof(Label, mWrappedText), offsetof(MSButtonBase, mText), offsetof(Font, mRust)};
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sWrapAt = (ee_won_wrap_register(&kWrapAt), true);
-// where the Rust area reads a segment's members (gamewin.rs text_host_op, R6 WON GUI round 40)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonSegAt kSegAt = {offsetof(TextSegment, mText), offsetof(TextSegment, mColor), offsetof(TextSegment, mFont),
-    offsetof(TextSegment, mLineBreak), offsetof(TextLink, mPressed), offsetof(TextLink, mDownColor),
-    offsetof(TextLink, mNormalColor), offsetof(Font, mRust)};
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sSegAt = (ee_won_text_seg_register(&kSegAt), true);
-// where gamefwd.rs writes the list's sort function and the text area's fonts and colours and reads a scroll area's
-// viewport (R6 WON GUI round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonAreaAt kAreaAt = {offsetof(ListArea, mSortFunc), offsetof(TextArea, mFont), offsetof(TextArea, mLinkFont),
-    offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
-    offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout), offsetof(ScrollArea, mBackground)};
-// TextArea's record EeWonTextAreaRec (records.rs), read and set in place in the game
-static_assert(offsetof(TextArea, mTextColor) == EE_WON_TEXT_AREA_AT, "records.rs's EeWonTextAreaRec");
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sAreaAt = (ee_won_area_members_register(&kAreaAt), true);
 
 // ---- TextFormat.cpp until R6 WON GUI round 39
 // Formatted text for text areas: expands <n>, <cN>, <fN>, <sN> and <lN> commands
@@ -1222,10 +1186,6 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
 namespace WONAPI {
 // Creates the view: an empty, word-wrapped, read-only text area (the Rust record's constructor)
 // where browserobj.rs reads the view (R6 WON GUI round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-[[maybe_unused]] static const bool sViewAt = (ee_won_browser_view_register(offsetof(BrowserComponent, mHTMLView)), true);
-#pragma clang diagnostic pop
 BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, ee_won_guicpp_browser_call, sizeof(wchar_t)); }
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
@@ -1271,7 +1231,6 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     case SH::New: return (intptr_t)WONShellNew((EeWonShellKind)a, b, c, d);
     case SH::NewBase: return (intptr_t)NewBase((EeWonShellBaseNew)a);
     case SH::SelfVirt: t->Virtual08(); return 0;
-    case SH::SkinCall: return ee_won_guicpp_skin_call(t, EeWonGuiOp::SkinLay, a, b, c, d);
     case SH::Layout: { const int* r = (const int*)d; static_cast<Container*>(t)->Fn2F6140((Component*)a, (int)b, (Component*)c, r[0], r[1], r[2], r[3], r[4]); return 0; }
     // (a combo box's parts are comboobj.rs's in place: R6 WON GUI round 41)
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
@@ -1319,3 +1278,46 @@ int WONAPI::MSMessageBoxMsg(Window* inParent, const GUIString& inTitle, const GU
     intptr_t aTexts[6] = {(intptr_t)&inTitle, (intptr_t)&inMessage, (intptr_t)&inButton1, (intptr_t)&inButton2, (intptr_t)&inButton3, (intptr_t)&kOk};
     return ee_won_msgbox_run(ee_won_guicpp_shell_call, (intptr_t)inParent, (const EeWonMsgBoxTexts*)aTexts);
 }
+
+// ---- ComponentLifetime.cpp until R6 WON GUI round 39, Button.cpp until round 46
+// The Rust component's calls out (compobj.rs EeWonComp) that need the C++ objects: a background grabber's making and
+// deletion, a window's popups, scheme and fonts, a control id set's look-up (the others are gamehost.rs's and
+// gamewin.rs's in the game). Component's constructor, destructor and fonts are WONLobbyGUI.h's.
+static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
+              ComponentFlag_Disabled == EE_WON_COMP_FLAG_DISABLED && ComponentFlag_GrabBG == EE_WON_COMP_FLAG_GRAB_BG &&
+              ComponentFlag_Translucent == EE_WON_COMP_FLAG_TRANSLUCENT && ComponentFlag_NoInput == EE_WON_COMP_FLAG_NO_INPUT &&
+              ComponentFlag_WantTabFocus == EE_WON_COMP_FLAG_WANT_TAB_FOCUS && ComponentFlag_WantFocus == EE_WON_COMP_FLAG_WANT_FOCUS,
+              "compobj.rs flags");
+extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, intptr_t b, intptr_t c, intptr_t d)
+{
+    typedef EeWonComp K;
+    Window* w = (Window*)b;
+    if (op != EeWonGuiOp::Comp)
+        return 0;
+    switch ((K)k) {
+    case K::GNew: return (intptr_t)new BackgroundGrabber;
+    case K::GDelete: delete (BackgroundGrabber*)b; return 0;
+    case K::WOpenTip: {
+        const intptr_t* a = (const intptr_t*)c;
+        PopupParams params((Component*)a[0], PopupFlag_StandardTip, (Component*)a[1], (int)a[2], (int)a[3]);
+        w->OpenPopup(params);
+        return 0;
+    }
+    case K::WClosePopup: w->ClosePopup((Component*)c); return 0;
+    case K::WScheme: return (intptr_t)w->GetWindowManager()->mColorScheme.get();
+    case K::WFontMod: {
+        FontDescriptor descriptor = ((Font*)c)->mDescriptor;
+        descriptor.mStyle = ((const int*)d)[0];
+        if (((const int*)d)[1] != 0) descriptor.mSize = ((const int*)d)[1];
+        return (intptr_t)w->GetFont(descriptor).get();
+    }
+    case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
+    default: return 0; // (a grabber's methods, the root's: gamehost.rs; the virtuals: gamewin.rs comp_virt)
+    }
+}
+// the one component host every Rust object calls a component through (compobj.rs comp()); its registration also
+// hands the C++ members' offsets to the Rust objects (gamehost.rs register_game_layouts)
+[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call), true);
+// the Rust objects' references to the game's RefCount objects (gamewin.rs rf: every host's Hold and Release)
+static void RefOf(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
+[[maybe_unused]] static const bool sRefHost = (ee_won_gui_ref_register(RefOf), true);
