@@ -920,6 +920,10 @@ unsafe extern "C" fn shell_skin_host(
             return r;
         }
     }
+    // the game's own (R6 WON GUI round 46: the skin layouts' host went)
+    if let Some(r) = crate::gamehost::skin_op(me as isize, a, b, c, d) {
+        return r;
+    }
     s.sh.host(EeWonShellHostOp::SkinCall, a, b, c, d)
 }
 
