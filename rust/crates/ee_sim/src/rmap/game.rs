@@ -987,6 +987,18 @@ impl<'a> Game<'a> {
         }
     }
 
+    fn lattice_noise(x: i32, y: i32, seed: u32) -> f32 {
+        let h = (x as u32).wrapping_mul(0x9E3779B1)
+            ^ (y as u32).wrapping_mul(0x85EBCA77)
+            ^ seed.wrapping_mul(0xC2B2AE3D);
+        let h = h ^ (h >> 15);
+        let h = h.wrapping_mul(0x2C1B3C6D);
+        let h = h ^ (h >> 12);
+        let h = h.wrapping_mul(0x297A2D39);
+        let h = h ^ (h >> 15);
+        (h >> 8) as f32 * (1.0 / 16777216.0)
+    }
+
     /// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
     /// (north = snow, middle = grass, south = desert), deterministic by tile position. The real generator (continents,
     /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
@@ -1003,20 +1015,28 @@ impl<'a> Game<'a> {
                 }
             }
         }
-        // biome texture pass: north = snow, middle = grass, south = desert
+        // biome texture pass: temperature (north cold, south hot) + moisture noise -> snow/grass/sand/desert
         for x in 0..size {
             for y in 0..size {
                 let Some(tile) = host.tile(x, y) else { continue };
                 if tile.height < 0.0 {
                     continue;
                 }
-                let t = y as f32 / size as f32;
-                let tex = if t < 0.33 {
-                    if snow >= 0 { snow } else { grass }
-                } else if t > 0.66 {
-                    if desert >= 0 { desert } else { sand }
+                // temperature: north cold, south hot, perturbed by lattice noise
+                let base_temp = y as f32 / size as f32;
+                let temp_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(1)) * 0.3;
+                let temp = (base_temp + temp_noise).clamp(0.0, 1.0);
+                // moisture: noise, wetter near the channel (water)
+                let moist_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(2)) * 0.5 + 0.5;
+                let dist_to_channel = ((x as i32 - mid as i32).abs() as f32) / (size as f32 * 0.5);
+                let moist = (moist_noise + (1.0 - dist_to_channel.min(1.0)) * 0.3).clamp(0.0, 1.0);
+                // map (temp, moist) to a terrain: cold->snow, hot dry->desert, hot wet->sand, mild->grass
+                let tex = if temp < 0.33 {
+                    if moist > 0.6 { grass } else { snow }
+                } else if temp > 0.66 {
+                    if moist > 0.5 { sand } else { desert }
                 } else {
-                    if grass >= 0 { grass } else { sand }
+                    if moist > 0.5 { grass } else { sand }
                 };
                 if tex >= 0 {
                     host.paint_terrain(x as i32, y as i32, tex);
