@@ -156,7 +156,8 @@ mod tests {
         }
         f.mCargo.remove(1);
         f.mCargo.insert(0, 9 as *mut _);
-        assert_eq!(f.mCargo.as_slice(), &[9 as *mut _, 1 as *mut _, 3 as *mut _, 4 as *mut _, 5 as *mut _]);
+        let cargo: Vec<usize> = f.mCargo.as_slice().iter().map(|&c| c as usize).collect();
+        assert_eq!(cargo, [9, 1, 3, 4, 5]);
         f.mCargo.clear();
         assert!(f.mCargo.is_empty() && f.mCargo.mCapacity > 0);
         free(&mut f);
