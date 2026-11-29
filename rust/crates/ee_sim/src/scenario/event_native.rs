@@ -40,6 +40,8 @@ mod sys {
         pub fn ee_screenscpp_mg_button_object(index: u32) -> usize;
         pub fn ee_screenscpp_aec_media_at(index: u64) -> usize;
         pub fn ee_screenscpp_civh_variant_factor(kind: i64) -> f32;
+        pub fn ee_screenscpp_civl_open(spec: usize) -> i32;
+        pub fn ee_screenscpp_civl_length(spec: usize, out: *mut c_ulong) -> i32;
         pub fn ee_gamecpp_tech_node_set_button(node: *mut c_void, button: c_ulong);
         pub fn ee_screens_ui_post(ui: *const c_void, message: u32, p1: *mut c_void, p2: *mut c_void) -> c_long;
         pub fn ee_units_upgrade_call(op: i32, upgrade: *mut c_void, arg: c_long, value: *mut c_void) -> u64;
@@ -348,10 +350,10 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 name.free();
                 0
             }
-            // the load's file calls (an FSFileSpec, whose members are Rust's: ee_base fs spec.rs)
-            EE_SCENARIO_EV_FILE_OPEN => ee_base::fs::spec::ee_fs_spec_open(ptr(a[0]) as *mut _, 1) as i64,
+            // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
+            EE_SCENARIO_EV_FILE_OPEN => sys::ee_screenscpp_civl_open(a[0] as usize) as i64,
             EE_SCENARIO_EV_FILE_LENGTH_INTO => {
-                ee_base::fs::spec::ee_fs_spec_get_length(ptr(a[0]) as *const _, a[1] as usize as *mut c_ulong) as i64
+                sys::ee_screenscpp_civl_length(a[0] as usize, a[1] as usize as *mut c_ulong) as i64
             }
             EE_SCENARIO_EV_EFFECTS_READ => read(a[0], a[1] as usize as *mut u8, a[2] as c_ulong),
             EE_SCENARIO_EV_READ_NAME => {
