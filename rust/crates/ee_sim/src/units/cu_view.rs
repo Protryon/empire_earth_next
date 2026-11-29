@@ -24,8 +24,8 @@ use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
-use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_arrays::RawArray;
+use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::os::raw::{c_long, c_ulong};
 use std::ptr::{addr_of, addr_of_mut};
@@ -2502,7 +2502,10 @@ thread_local! {
 
 /// `EEProductionEntry{technology, flag != 0}` (the host's EECuEntry)
 fn production_entry(technology: i64, flag: i64) -> crate::world::unit_fields::EeUnitsProductionEntry {
-    crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: technology as c_long, mFlag: c_long::from(flag != 0) }
+    crate::world::unit_fields::EeUnitsProductionEntry {
+        mTechnology: technology as c_long,
+        mFlag: c_long::from(flag != 0),
+    }
 }
 
 /// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
@@ -2565,6 +2568,60 @@ pub(crate) unsafe fn dop_view(
             }
             EE_UNITS_DOP_BUILD_QUEUE_ASSIGN => {
                 REPAIR_RESEARCH.with_borrow(|v| (*u.cx()).mBuildQueue.assign(v));
+                0
+            }
+            // units round 18: the repair's statements that were one Rust call
+            EE_UNITS_DOP_HAS_LOADED_ID => i64::from(crate::units::player_lists::ee_units_lists_has(
+                crate::units::player_lists::player_lists(u.player()),
+                crate::units::player_lists::EE_UNITS_LISTS_LOADED_IDS,
+                b as c_ulong as u64,
+            )),
+            EE_UNITS_DOP_ADD_STRANDED => {
+                crate::units::player_lists::ee_units_lists_add(
+                    crate::units::player_lists::player_lists(u.player()),
+                    crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                    unit,
+                );
+                0
+            }
+            EE_UNITS_DOP_ADD_REPATROL => {
+                crate::units::player_rest::game::ee_units_player_rest(
+                    p(u.player()),
+                    crate::units::player_rest::EE_UNITS_PLAYER_REST_ADD_TO_REPATROL,
+                    unit,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_DOP_PLAYER_PATROL_GROUP => crate::units::player_body::game::ee_units_player_body(
+                p(u.player()),
+                crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
+                saved_id((*u.cx()).mPatrolGroup) as u64,
+                0,
+                0,
+                0.0,
+            ),
+            EE_UNITS_DOP_MAKE_AREA_EFFECTS => body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, unit, 0, 0, 0),
+            EE_UNITS_DOP_REFERENCE => {
+                crate::units::cu_fwd_view::unit_reference(a);
+                0
+            }
+            EE_UNITS_DOP_HAS_GHOSTS => i64::from(crate::save_versions::EESaveHasGhosts(b as c_ulong, c as c_ulong)),
+            EE_UNITS_DOP_HAS_LIVE_STATE => {
+                i64::from(crate::save_versions::EESaveHasLiveState(b as c_ulong, c as c_ulong))
+            }
+            EE_UNITS_DOP_HAS_RUNNING_STATE => {
+                i64::from(crate::save_versions::EESaveHasRunningState(b as c_ulong, c as c_ulong))
+            }
+            EE_UNITS_DOPX_FREE => {
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_FREE,
+                    p(unit),
+                    0,
+                    0,
+                    0,
+                );
                 0
             }
             EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => {
@@ -2679,10 +2736,9 @@ pub(crate) unsafe fn dop_view(
                 0
             }
             EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH => {
-                (*u.cx()).mBoundedPathTiles.push(crate::world::unit_fields::EeUnitsTilePoint {
-                    mX: b as c_long,
-                    mY: c as c_long,
-                });
+                (*u.cx())
+                    .mBoundedPathTiles
+                    .push(crate::world::unit_fields::EeUnitsTilePoint { mX: b as c_long, mY: c as c_long });
                 0
             }
             EE_UNITS_DOP_SET_HELD => {
@@ -2963,7 +3019,9 @@ pub(crate) unsafe fn save_view(
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH => {
                 (*u.cx()).mCitizenBuildQueue.push(io.i as c_ulong as usize as _)
             }
-            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => (*u.cx()).mBuildQueue.clear(),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => {
+                (*u.cx()).mBuildQueue.clear()
+            }
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => {
                 LOAD_SECOND.set(io.i as c_ulong)
             }

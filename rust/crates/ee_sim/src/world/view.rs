@@ -29,10 +29,10 @@ use crate::units::player_lists::{
 };
 use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
 use crate::world::layout::{layout, EeWorldLayout};
-use crate::world::unit_arrays::RawArray;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
+use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 use crate::world::unit_fields::{
     bool_byte, EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeUnitsComplexUnitFields,

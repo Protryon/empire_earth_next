@@ -220,11 +220,8 @@ fn sections_write_with_the_original_overloads() {
     u.complex.mHeldUnits =
         crate::world::unit_fields::EeUnitsComplexUnitArray { mData: addr(&held[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let queue: Box<[c_long; 4]> = Box::new([7, 1, 8, 0]);
-    u.complex.mBuildQueue = crate::world::unit_fields::EeUnitsProductionArray {
-        mData: addr(&queue[0]) as *mut _,
-        mCount: 2,
-        mCapacity: 0,
-    };
+    u.complex.mBuildQueue =
+        crate::world::unit_fields::EeUnitsProductionArray { mData: addr(&queue[0]) as *mut _, mCount: 2, mCapacity: 0 };
     let n2 = Box::new(Node { data: addr(&*b), prev: 0, next: 0 });
     let n1 = Box::new(Node { data: addr(&*a), prev: 0, next: addr(&*n2) });
     u.contacts_head = addr(&*n1);
