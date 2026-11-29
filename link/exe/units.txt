@@ -22,12 +22,8 @@ dae63 db169 Empire Earth/Database/EETerrainColorTable.cpp
 db169 dbcc8 Empire Earth/Database/EETerrainTable.cpp
 dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 10972b 10a9b0 Empire Earth/Graphics Thread/EEGraphics.cpp
-10a9b0 10aa88 Empire Earth/Graphics Thread/EEMouse.cpp
 10aa88 111d3d Empire Earth/Graphics Thread/EERenderObject.cpp
-111dae 11251f Empire Earth/Graphics Thread/EEROGroundShadows.cpp
-11251f 114296 Empire Earth/Graphics Thread/EEROTerrain.cpp
 114296 118741 Empire Earth/Graphics Thread/EEROUnits.cpp
-118741 118aa2 Empire Earth/Graphics Thread/EEROUserInterface.cpp
 118aa2 11a1cc Empire Earth/Graphics Thread/EEUnitPicker.cpp
 11a1cc 11ab55 RTS Engine/Graphics/RTSGraphics.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
@@ -90,7 +86,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 20360e 20560c Empire Earth/Units/EEGhostUnit.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
 20834c 208c37 Empire Earth/Units/EESightRings.cpp
-208c37 208e6b Empire Earth/Graphics Thread/EEOrbital.cpp
 228c4c 22a509 Empire Earth/Units/EEUnit.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp

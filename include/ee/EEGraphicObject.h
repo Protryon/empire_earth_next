@@ -55,7 +55,7 @@ public:
     // Attaches the orbiting part to a model, speed from the name in degrees per second (orbital_cw_<deg>_... clockwise,
     // orbital_ccw_ counterclockwise)
     void Init(GEModel* inModel) { ee_gamecpp_ov_orbital_init(this, inModel); }
-    void Update();                          // 0x208e28: mAngle += frame time * mSpeed, wrapped to [-pi, pi]
+    // Update (0x208e28: mAngle += frame time * mSpeed, wrapped to [-pi, pi]) is ee_gfx effect_orbit.rs'
 
     GEModel* mModel;                        // +0x04 (EEE3DDisease::DrawPass5 sets its pre-model transform)
     float mSpeed;                           // +0x08

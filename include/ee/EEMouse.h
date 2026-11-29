@@ -15,7 +15,16 @@ class UReferenceCounter;
 
 class EEMouse : public RTSMouse {
 public:
-    EEMouse();                              // 0x10a9b0: RTSMouse(), the vptr, +0xa8..+0xe0 zeroed
+    // 0x10a9b0: RTSMouse(), the vptr, +0xa8..+0xe0 zeroed. Creates the game's mouse with none of its 14 extra pointer
+    // images loaded (the frame's slots 10..23); port: its members are registered for the Rust readers (ee_gfx
+    // input_views.rs: the UI's). The extra pointers' file table (0x4be124) is gamecpp ro_views.rs'.
+    EEMouse()
+    {
+        EeGfxMouseView theView = {reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<EeGeRectangle*>(&this->mBounds),
+                                  &this->mWheel, const_cast<long*>(&this->mPointer), const_cast<long*>(&this->mOverlay),
+                                  &this->mIsFrozen, const_cast<bool*>(&this->mShiftMode), &this->mSensitivity};
+        ee_gfx_input_mouse_set(&theView);
+    }
     // no out-of-line dtor in EEMouse.cpp's range in the original (??_G 0x10aa66 stored the vptr and called ~RTSMouse);
     // port: it drops the members' registration for the Rust readers (ee_gfx input_views.rs)
     // +0x00 (??_G 0x10aa66)
