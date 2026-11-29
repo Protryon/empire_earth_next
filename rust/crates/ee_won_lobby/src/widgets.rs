@@ -200,7 +200,7 @@ fn gfx_text_width(g: isize, data: isize) -> isize {
 /// `g->GetFont()->GetStringWidth(*(const GUIString*)s)` on the game's Graphics.
 pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
     // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
-    let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font } as isize;
+    let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font };
     font_string_width(member(font, FONT_RUST_AT) as *const _, s)
 }
 
@@ -499,14 +499,17 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
         COp::ItemFont => Some(member(a, ITEM_FONT_AT)),
         COp::ResImage => Some(crate::resource::image(a as usize)),
         COp::ResImageHeight => {
-            Some(image_get(crate::resource::image(a as usize), ee_won_gui::imgobj::EeWonImageField::Height) as u16 as isize)
+            Some(image_get(crate::resource::image(a as usize), ee_won_gui::imgobj::EeWonImageField::Height) as u16
+                as isize)
         }
         COp::FontHeight => Some(font_height(a) as i32 as isize),
         COp::ListFont => Some(member(a, LIST_FONT_AT)),
         // `((ListArea*)b)->GetSelColor().GetForegroundColor(*g, c)`, `GetBackgroundColor(*g)`
         COp::GfxSelFore => Some(ee_won_gui::guidraw::sel_foreground(&list_sel(b), c as u32) as isize),
         COp::GfxSelBack => Some(list_sel(b).background as isize),
-        COp::GfxDrawResImage => Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, crate::resource::image(b as usize)))),
+        COp::GfxDrawResImage => {
+            Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, crate::resource::image(b as usize))))
+        }
         COp::GfxDrawText => Some(gfx_draw_text(a, b, c)),
         COp::GfxDrawResText => Some(gfx_draw_text(a, crate::lobbytext::res(b), c)),
         COp::GfxTextWidth => Some(gfx_text_width(a, b) as i32 as isize),
@@ -670,7 +673,9 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::AddChild => zero(container(a)?.call(EeWonCtCall::AddChild, b, 0, 0)),
         O::RemoveChild => zero(kcall(a, K::RemoveChild, b, 0)),
         O::RootWindowOf => kcall(a, K::RootWindow, 0, 0),
-        O::LobbySuspended => (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize,
+        O::LobbySuspended => {
+            (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize
+        }
         _ => return None,
     })
 }

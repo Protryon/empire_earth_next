@@ -559,7 +559,9 @@ pub unsafe extern "C" fn ee_won_rootscreen_game_call(
         Op::PartWidth => m::width(part(screen, a)) as isize,
         Op::PartLeft => m::left(part(screen, a)) as isize,
         Op::PartSetPos => zero(crate::widgets::kcall(part(screen, a), K::SetPos, b as i32 as isize, c as i32 as isize)),
-        Op::PartSetSize => zero(crate::widgets::kcall(part(screen, a), K::SetSize, b as i32 as isize, c as i32 as isize)),
+        Op::PartSetSize => {
+            zero(crate::widgets::kcall(part(screen, a), K::SetSize, b as i32 as isize, c as i32 as isize))
+        }
         // `mLowerBannerFrame->mThickness`
         Op::FrameThickness => {
             let frame = part(screen, P::LowerBannerFrame as isize) as usize;
