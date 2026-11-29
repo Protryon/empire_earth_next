@@ -278,3 +278,22 @@ fn the_form_events() {
         run(|_, _, _| 0, |x, y| unsafe { see(x, y, EE_SCREENS_SEE_OP_MAX_PLAYERS, [0; 3], &[0; 4], &[0.0; 4]) });
     assert_eq!(r, None);
 }
+
+#[test]
+fn float_text_prints_as_the_crt() {
+    let t = |f: &str, v: f64| String::from_utf8(c_float_text(f.as_bytes(), v)).unwrap();
+    assert_eq!(t("%2.0f", 3.0), " 3");
+    assert_eq!(t("%2.0f", 120.0), "120");
+    assert_eq!(t("%#2.1f", 0.5), "0.5");
+    assert_eq!(t("%#2.0f", 7.0), "7.");
+    assert_eq!(t("%g", 200.0), "200");
+    assert_eq!(t("%g", 0.25), "0.25");
+    assert_eq!(t("%g", 1234567.0), "1.23457e+06");
+    assert_eq!(t("%g", 0.0001), "0.0001");
+    assert_eq!(t("%g", 0.00001), "1e-05");
+    assert_eq!(t("%g", 0.0), "0");
+    assert_eq!(t("%g", -2.5), "-2.5");
+    assert_eq!(t("x%5.1f%%", 2.25), "x  2.2%");
+    assert_eq!(t("%-5.1f|", 1.0), "1.0  |");
+    assert_eq!(t("%05.1f", -1.0), "-01.0");
+}

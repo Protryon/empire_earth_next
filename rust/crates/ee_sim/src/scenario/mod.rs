@@ -58,6 +58,8 @@ pub mod effect_copy;
 pub mod effect_text;
 pub mod entry;
 pub mod event;
+#[cfg(not(test))]
+pub mod event_native;
 pub mod ffi;
 pub mod fields;
 pub mod host;

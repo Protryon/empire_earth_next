@@ -202,6 +202,32 @@ pub(crate) fn combo_append(c: Cpp, text: &[u8]) {
     direct::combo_call(c, EeUiComboCall::Reopen, 0, 0);
 }
 
+/// `UIComboBox::AppendStringArray(lines)`: dirty, the lines appended to the list (one scroll bar check), an open
+/// list reopened.
+pub(crate) fn combo_append_lines(c: Cpp, lines: &[Vec<u8>]) {
+    use ee_base::ustring::EeUWideStringObj;
+    let list = direct::find(direct::Kind::List, direct::combo_list(c)) as *const ee_ui::listobj::EeUiList;
+    if list.is_null() {
+        return;
+    }
+    direct::control_virtual(c, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
+    // (a `std::vector<UWideString>`'s data: one record handle per line)
+    let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
+    // SAFETY: the live list; `v` holds live strings one handle apart (the list copies them)
+    unsafe {
+        ee_ui::listobj::ee_ui_list_append_n(
+            list,
+            v.as_ptr() as *const c_void,
+            v.len(),
+            core::mem::size_of::<EeUWideStringObj>(),
+        );
+        for s in v.iter_mut() {
+            s.free();
+        }
+    }
+    direct::combo_call(c, EeUiComboCall::Reopen, 0, 0);
+}
+
 /// The list box's virtual `AppendLine(text)`.
 pub(crate) fn list_append(c: Cpp, text: &[u8]) {
     let t = direct::c_text(text);
