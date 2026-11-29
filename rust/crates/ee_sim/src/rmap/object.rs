@@ -1192,6 +1192,9 @@ impl RandomMap {
             let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
             let biome_tex = self.aoi_biome_tex.clone();
             self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex));
+            // stage 5+6: resource units near starts + a meandering river
+            let resource_types: Vec<i32> = self.resource_kinds.iter().map(|k| k.unit_type).collect();
+            self.pass(world, |g, host| g.aoi_stage5_6(host, &resource_types));
         }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));

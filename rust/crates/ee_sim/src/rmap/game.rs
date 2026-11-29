@@ -1063,6 +1063,58 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// Stage 5+6 slice: ensure each player start has basic resources (mines, forage) nearby, and carve a river/lake
+    /// into the blobs. Deterministic by seed and tile position; the real generator replaces this in later stages.
+    pub fn aoi_stage5_6(&self, host: &mut impl GameHost, resource_types: &[i32]) {
+        let size = self.s.grid_size;
+        let seed = self.s.seed;
+        // Stage 5: for each real player start, place a few mines and forage within 6 tiles on land
+        for p in self.players {
+            if p.is_neutral != 0 {
+                continue;
+            }
+            let (sx, sy) = (p.position.x, p.position.y);
+            let owner = p.index;
+            for (i, &class) in resource_types.iter().enumerate() {
+                if class < 0 {
+                    continue;
+                }
+                // a spot 3-6 tiles from the start, chosen deterministically (no libm trig: integer lattice offsets)
+                let a = Self::lattice_noise(sx as i32, sy as i32, seed.wrapping_add(10 + i as u32)) - 0.5;
+                let b = Self::lattice_noise(sx as i32, sy as i32, seed.wrapping_add(20 + i as u32)) - 0.5;
+                let dx = ((a * 10.0) as i32).clamp(-5, 5);
+                let dy = ((b * 10.0) as i32).clamp(-5, 5);
+                let tx = sx as i32 + dx;
+                let ty = sy as i32 + dy;
+                if tx < 0 || ty < 0 || tx >= size as i32 || ty >= size as i32 {
+                    continue;
+                }
+                if let Some(tile) = host.tile(tx as u32, ty as u32) {
+                    if tile.height >= 0.0 {
+                        host.create_unit_at_tile(owner, class as u32, tx, ty, 0.0);
+                    }
+                }
+            }
+        }
+        // Stage 6: carve a meandering river from north to south across each continent (shallow water + fords)
+        for x in 0..size {
+            let river_x = ((size as f32 * 0.28) + Self::lattice_noise(x as i32, 0, seed.wrapping_add(30)) * 6.0 - 3.0) as u32;
+            let east_x = ((size as f32 * 0.72) + Self::lattice_noise(x as i32, 1, seed.wrapping_add(31)) * 6.0 - 3.0) as u32;
+            for &rx in &[river_x.min(size - 1), east_x.min(size - 1)] {
+                for y in 0..size {
+                    if !host.mesh_valid_tile(rx, y) {
+                        continue;
+                    }
+                    // fords: every ~12 tiles leave a shallow crossing (walkable shallows)
+                    let ford = y % 12 < 2;
+                    let depth = if ford { -0.3 } else { -1.0 };
+                    host.mesh_set_z(rx, y, depth);
+                    host.mesh_set_is_water(rx, y, true);
+                }
+            }
+        }
+    }
+
     /// Creates a feature's unit (`PlaceFeatures`) and paints its resource terrain under it.
     fn create_feature_unit(&self, host: &mut impl GameHost, owner: u32, class: u32, x: f32, y: f32, angle: f32) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle);
