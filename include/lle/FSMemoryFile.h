@@ -6,13 +6,15 @@
 #define LLE_FSMEMORYFILE_H
 #include "lle/LLEForward.h"
 
+#include <memory>
 #include "lle/FSFileSpec.h"  // the base class
+#include "lle/FSPersistent.h"
 #include "rust/base/fs.h"
 
 struct EeFsMemFile;          // rust/crates/ee_base/src/fs: the contents and position
 
-// The contents and the position are Rust's (rust/crates/ee_base/src/fs/memfile.rs): every member forwards to it but
-// the stdio temporary file (Close, Copy, FOpen: File System.cpp).
+// The contents and the position are Rust's (rust/crates/ee_base/src/fs/memfile.rs): every member forwards to it (the
+// stdio temporary file of Close, Copy and FOpen too: fs ffi.rs).
 class LLE_API FSMemoryFile : public FSFileSpec {
 public:
     using FSFile::Read;    // the long/unsigned long adapters (lle/FSFile.h)
@@ -20,12 +22,12 @@ public:
     // an open, empty memory file with room for inBlockCount blocks, growing by blocks or by doubling (defaults proven
     // by the default-constructor closure ??_F 0x4715: push 1; push 1; push 1000)
     FSMemoryFile(unsigned long inBlockSize = 1000, bool inGrowByDoubling = true, unsigned long inBlockCount = 1)
-        : mState(ee_fs_mem_new(inBlockSize, inGrowByDoubling, inBlockCount)), mOwnsState(true) {}
+        : mState(ee_fs_mem_new(inBlockSize, inGrowByDoubling, inBlockCount)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; }
     // an open memory file holding the caller's buffer, which is copied and freed (the caller gave it up)
     FSMemoryFile(unsigned char* inData, unsigned long inLength, unsigned long inBlockSize, bool inGrowByDoubling)
-        : mState(ee_fs_mem_new_over(inData, inLength, inBlockSize, inGrowByDoubling)), mOwnsState(true) { delete[] inData; }
+        : mState(ee_fs_mem_new_over(inData, inLength, inBlockSize, inGrowByDoubling)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; delete[] inData; }
     // over a state made by Rust (an archive member, a chunk's payload); inOwns: the destructor frees it
-    FSMemoryFile(EeFsMemFile* inState, bool inOwns) : mState(inState), mOwnsState(inOwns) {}
+    FSMemoryFile(EeFsMemFile* inState, bool inOwns) : mState(inState), mOwnsState(inOwns) { this->mKind = EE_FS_KIND_MEMORY; }
     // an owned state closed (as Close) and freed
     virtual ~FSMemoryFile()
         { ee_fs_mem_finish(this->mState, this->mOwnsState, reinterpret_cast<void**>(&this->mStream), reinterpret_cast<const EeFsString*>(&this->mTemporaryFileName)); }
@@ -94,6 +96,19 @@ public:
     UString mTemporaryFileName;                       // +0x48
     URust<EeFsMemFile> mState;                              // the contents (rust/crates/ee_base/src/fs/memfile.rs)
     bool mOwnsState;                                  // false for the view a chunk wraps around its payload
+};
+static_assert(sizeof(FSMemoryFile) == sizeof(EeFsMemFileObj) && offsetof(FSMemoryFile, mState) == offsetof(EeFsMemFileObj, state),
+              "FSMemoryFile is an EeFsMemFileObj (fs spec.rs)");
+
+// The C++ objects' calls of the moved FSChunk, FSPersistentList and FSArchive bodies (ee_base fs cppobj.rs): the
+// entry points that reach them hand this table over first (ee_fs_cpp_register; File System.cpp's until LLE/UI round 7)
+inline constexpr EeFsCppCalls kFSCppCalls = {
+    [](EeFsMemFile* s) { return static_cast<void*>(static_cast<FSFileSpec*>(new FSMemoryFile(s, true))); },
+    [](void* p) { return static_cast<void*>(static_cast<FSPersistent*>(p)->CreateDefault()); },
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return static_cast<FSPersistent*>(p)->Load(ma, mi, *std::make_unique<FSMemoryFile>(d, false)); },
+    [](void* p, unsigned long ma, unsigned long mi, EeFsMemFile* d) { return static_cast<FSPersistent*>(p)->Save(ma, mi, *std::make_unique<FSMemoryFile>(d, false)); },
+    [](void* p) { return static_cast<FSPersistent*>(p)->GetTagID(); },
+    [](void* p) { delete static_cast<FSPersistent*>(p); },
 };
 
 #endif
