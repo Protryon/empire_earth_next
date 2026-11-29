@@ -26,7 +26,7 @@ fn lock_mode(g: P) -> c_long {
 pub extern "C" fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let g = g as P;
     if h(O::UiManagerPresent, 0, &[]) != 0 && h(O::UiCurrentFormPresent, 0, &[]) != 0 {
-        if h(O::AntiAliasing, 0, &[]) != 0 {
+        if super::global_objects::pref().mAntiAliasing {
             h(O::UiRedrawAll, 0, &[]);
         } else if !rast().dirty_rectangle_support() {
             h(O::UiRedrawAll, 0, &[]);
@@ -112,6 +112,24 @@ pub extern "C" fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1
     }
 }
 
+/// `RTSMouse::BeginFrame` (`begin`) or `EndFrame` on gMouse (an EEMouse, its RTSMouse base first).
+fn mouse_frame(begin: bool) {
+    #[cfg(not(test))]
+    {
+        let mouse = super::globals::get!(gMouse);
+        // SAFETY: gMouse is set before the graphics thread runs
+        unsafe {
+            if begin {
+                crate::rts::mouse::ffi::ee_rts_mouse_begin_frame(mouse)
+            } else {
+                crate::rts::mouse::ffi::ee_rts_mouse_end_frame(mouse)
+            }
+        }
+    }
+    #[cfg(test)]
+    let _ = begin;
+}
+
 /// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the mouse pointer hidden, the UI redrawn (two more
 /// redraws posted), the cursor reloaded and the pointer shown again if it was; the restore's result.
 #[no_mangle]
@@ -131,9 +149,9 @@ pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
         h(O::UiRedrawAll, 0, &[]);
         h(O::GfxPostRedrawUI, g, &[]);
         h(O::GfxPostRedrawUI, g, &[]);
-        h(O::MouseBeginFrame, 0, &[]);
+        mouse_frame(true);
         h(O::MouseLoadScreenIndex, 0, &[]);
-        h(O::MouseEndFrame, 0, &[]);
+        mouse_frame(false);
         h(O::WorldWriteUnlock, 0, &[]);
         if was_drawing {
             h(O::MousePointerPost, 0, &[0x404]);
@@ -152,7 +170,7 @@ pub extern "C" fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void
     // SAFETY: a TMTime is six unsigned longs
     unsafe { ee_base::time::ee_time_of_day(now.as_mut_ptr().cast()) };
     let post_game = h(O::CaptureIsPostGame, capture, &[]) != 0;
-    let jpg = h(O::TakeJpgScreenshots, 0, &[]) != 0 || post_game;
+    let jpg = super::global_objects::pref().mTakeJPGScreenshots || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: c_long = 0;
     loop {
@@ -170,7 +188,7 @@ pub extern "C" fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void
         }
     }
     super::render_to::ee_gamecpp_gfx_render_to(g as *mut c_void, capture as *mut c_void);
-    let jpg = h(O::TakeJpgScreenshots, 0, &[]) != 0 || h(O::CaptureIsPostGame, capture, &[]) != 0;
+    let jpg = super::global_objects::pref().mTakeJPGScreenshots || h(O::CaptureIsPostGame, capture, &[]) != 0;
     // kImageFileJPG, kImageFileBMP
     h(O::CaptureSave, capture, &[pa(file.0), if jpg { 2 } else { 1 }]);
     h(O::CaptureDoneSet, capture, &[]);

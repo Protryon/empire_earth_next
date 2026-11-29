@@ -139,8 +139,8 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
         orthographic: h(O::RoOrthographic, 0, &[]) != 0,
         cinematic: super::ro_views::snapshot().in_cinematic,
         collision_spheres: h(O::RuCollisionSpheres, 0, &[]) != 0,
-        interpolate_frames: h(O::RuInterpolateFrames, 0, &[]) != 0,
-        model_detail: h(O::RuModelDetail, 0, &[]) as i32,
+        interpolate_frames: super::global_objects::pref().mAnimationSmoothing,
+        model_detail: super::global_objects::pref().mModelDetail as i32,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
         panel_active: RU_UNIT_PANEL_ACTIVE.load(Ordering::Relaxed),
         grid_phase,
@@ -194,7 +194,7 @@ pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[1]), 1823]);
     h(O::Verify, 0, &[h(O::RuBarPresent, 0, &[0]), 1824]);
     // SAFETY: the raster table
-    unsafe { ee_gfx_ro_units_load(raster(), h(O::RuModelDetail, 0, &[]) as i32) };
+    unsafe { ee_gfx_ro_units_load(raster(), super::global_objects::pref().mModelDetail as i32) };
     h(O::RuLinesNew, 0, &[RU_LINES]);
     for i in 0..RU_LINES {
         h(O::RuLineInitColor, 0, &[i]);

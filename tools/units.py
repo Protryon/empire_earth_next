@@ -27,8 +27,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the EE lobby glue's shells and hosts (R6 WONLobby round 6; ee_won eecolor.rs, eeglue.rs): the
                        # game's code, built as the GameCode units it replaced were
                        "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
-                       # the effects' constructors and hosts (docs/RUST_PLAN.md R4.4; ee_gfx effect_rising.rs, effect_2d.rs)
-                       "Empire Earth/Graphics Thread/EEEffectHost.cpp",
                        # the computer-player decision trace and cheat switches (docs/AI_RESEARCH.md stage 0)
                        "Empire Earth/AI Thread/EECPTrace.cpp",
                        # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)

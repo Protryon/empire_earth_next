@@ -23,12 +23,12 @@ fn rec<'a, T>(object: usize, offset: u64) -> &'a mut T {
 }
 
 /// A unit's `EEUnit` record (`u` an `EEUnit*` or `EEComplexUnit*`).
-fn uf<'a>(u: usize) -> &'a mut EeUnitsUnitFields {
+pub fn uf<'a>(u: usize) -> &'a mut EeUnitsUnitFields {
     rec(u, layout().unit_fields)
 }
 
 /// A unit's `RTSUnit` record.
-fn rf<'a>(u: usize) -> &'a mut EeUnitsRtsUnitFields {
+pub fn rf<'a>(u: usize) -> &'a mut EeUnitsRtsUnitFields {
     rec(u, layout().rts_unit_fields)
 }
 
@@ -48,12 +48,12 @@ fn sf<'a>(s: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
 }
 
 /// `unit->mUnitClass`'s record.
-fn class<'a>(u: usize) -> &'a mut EeUnitsUnitClassFields {
+pub fn class<'a>(u: usize) -> &'a mut EeUnitsUnitClassFields {
     kf(uf(u).mUnitClass as usize)
 }
 
 /// `unit->mStats`'s record.
-fn stats<'a>(u: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
+pub fn stats<'a>(u: usize) -> &'a mut EeUnitsUnitClassUpgradeFields {
     sf(uf(u).mStats as usize)
 }
 

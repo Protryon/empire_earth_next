@@ -48,6 +48,14 @@ pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
     at(uc, |l| l.unit_class_fields)
 }
 
+/// An `EEUnitClass`'s related classes and media (its links record).
+///
+/// # Safety
+/// `uc` is a live unit class.
+pub unsafe fn uc_links(uc: P) -> *mut ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks {
+    at(uc, |l| l.class_links)
+}
+
 /// A player's `RTSPlayer` record.
 ///
 /// # Safety
