@@ -44072,3 +44072,77 @@ e8e660b9f: it changes only ee_won_lobby's game path, which EE-SIM never reaches.
 - ChatLink's plain members (mKind, mGroupId, mEnabled, mPrevious: 13 host cases) as a member record; WONLobbyPrv's
   PrvHost field cases (mostly SmartPtrs).
 - The config object model (WONCfgTable.inl, WONCompCfg.inl, WONCfgBody.inl, ConfigObject.cpp): GUI values first.
+
+## R6 WON GUI, round 46: Rust constructors, the components' kind tests, Button.cpp gone (ee_won_gui compmade.rs, gamehost.rs; branch rust-wongui46, 2026-11-28)
+
+The round started from rust-wongui45 (7721d1e97, origin/rust batch 33 in it) and merged origin/rust 165cf3ad9
+(batch 33 with main) before its gates. The lead alone (no fork: each step changed WONLobbyGUI.h, which every unit of
+the lane includes).
+
+### What moved (`port_metrics.py`, cpp_lines)
+
+| Commit | What | cpp_lines |
+|---|---|---|
+| d7598d6ee | kind tests (WONShell::Of the registry's shell, AsRoot the container's root link, ScrollerAsBars the scroller kind) and `WONCompCast`; Rust-made Component, LayoutPoint, Container, Button and TabBar (compmade.rs) for the hosts' `new`s; gamehost.rs: the dialog's, tab control's, layouts' and containers' host cases; the click sound the Rust button's; Button, Container, Dialog, TabCtrl, RootContainer and the layout instructions' constructors inline, their hosts gone | most of the round |
+| e14511b96 | EETestFixture's lobby walk casts through WONCompCast | 0 |
+| b3bde06c2 | the C++ member registrations as records.rs offsets (asserted in the class headers, handed out by gamehost.rs when the game registers its component host) | -40 |
+| e6200a3ed | Button.cpp deleted: ImageButton's size and paint a Rust layer, the skin layouts', combo box's (a Rust-made TextListItem) and grabber's cases in gamehost.rs, the remaining bodies inline, the component host's residue in WindowManager.cpp | rest |
+| d0b64f526 | won_host_coverage.py: gamehost.rs's answers | 0 |
+| 1bac310ae | the skin layouts' calls the game's only without a host (the LAN game's crash, below); won_cfgtab's world's WONCompCast | 0 |
+| bcbe5140f | rustfmt | 0 |
+
+Round total (7721d1e97 -> e6200a3ed): cpp_lines **-475**, cpp_files **-1**, logic -132, classes -1 (TabBar),
+extern_c +4, rust_hdrs +2 (compmade.h, registry.h), unsafe +52, layout -1. Against origin/rust 165cf3ad9 (rounds 45 and
+46, as the next batch sees them): cpp_lines **-1,035**, cpp_files **-4**, logic -242, classes -5. Test lines deleted:
+0. Targets: Button.cpp deleted; WindowManager.cpp not (1,270 lines left), -1,500 missed.
+
+### Problems met and their fixes
+- **A Rust-made component has no vtable, and `dynamic_cast` reads it.** The first LAN game died in `__RTDynamicCast`
+  (0xc0000409 after an access violation) from EETestFixture's lobby walk (`FxAsButton` over every child, a scrollbar's
+  Rust-made arrow among them). Every `dynamic_cast` of a `Component*` that may reach a Rust-made one is now
+  `WONCompCast<T>`: the vtable's `dynamic_cast` for a C++ object, the class kind (`ee_won_comp_made_is`, a class or
+  one derived from it) for a Rust one. The sites: SafeConfigGetComponent, SafeGetComponent, the config table's scroll
+  area tests, LobbyRustDialog's look-up, LobbyCtrlHost (5), LobbyNetCtrlHost (2), EETestFixture (4). A list item's
+  class test is its kind (`mKind == Menu`: WONLobbyPrv's IsMenuItem), since a Rust-made TextListItem has no vtable
+  either.
+- **Offsets Rust reads had been registered by static initialisers of the files to delete.** They are records.rs
+  constants now (probed once with failing `static_assert`s: clang prints the evaluated value), asserted next to each
+  class (`EE_WON_AT` in WONLobbyGUI.h, WONLobbyTextAreaConfig.h, WONLobbyImageButton.h) and handed to the objects by
+  `gamehost::register_game_layouts`, called when the game registers its component host: the drivers never do, so
+  their worlds keep the "not the game" zero offsets.
+- **A protected member's offset cannot be asserted at namespace scope.** Component's block (mBounds is protected) is
+  asserted inside Component's constructor body, where the class is complete and its members accessible.
+- **A deleted unit with an original address is listed in link/won/units.txt** (build.py stops with "unit ... does not
+  exist"): its line went with the file.
+- **A skin layout's host is not always the C++ host.** A shell's layout runs with the shell's own host (shell.rs),
+  whose kind answers the parts, fields and headers it holds before anything else; answering the layouts' calls in
+  front of every host (the first try) gave a WON list's header part 0 and the LAN game crashed in skinlay.rs
+  list_header (an access violation in compobj.rs levels on the NULL part). The game answers a layout's calls only when
+  it has no host (a C++ skin's WONSkinLayout), and the shell host falls back to it where it called the C++ host.
+- **A qualified base call to a class whose override became a Rust layer** (CrossPromotionButton.cpp's
+  `ImageButton::Paint(g)`) is `BaseCall(EeWonCompCall::Paint, ...)`, resuming below the running hook.
+
+### Gates (merged tip)
+- On d0b64f526 (origin/rust 165cf3ad9 merged): both builds and the test profile 0/0; oracle seeds 2-7 identical to
+  the shared reference (the worktree's own `ref` was stale: compare with `--root` the main checkout); the oracle and
+  late captures PASS (oracle and late only: no capture tag covers the WON GUI); the saveload matrix PASS;
+  scenario_check 28/28; won_host_coverage PASS; the rust gate's tests and clippy PASS, rustfmt not (fixed in
+  bcbe5140f); wontest stopped at won_cfgtab_test's build (its world had no WONCompCast: fixed in 1bac310ae); the LAN
+  game crashed (the skin layouts, fixed in 1bac310ae; a LAN game PASS after the fix).
+- On bcbe5140f: the builds 0/0, won_host_coverage PASS, rust gate PASS (6,833 tests).
+- On 29f7dae4e (origin/rust eef5f88a6, batch 34 repaired, merged): the three builds 0/0, resurrect_check PASS; oracle
+  seeds 4-6 identical to eef5f88a6's own EE-SIM on the same data tree (eef5f88a6 itself identical to the shared
+  reference on seeds 2-7). The first oracle run on this tip crashed in units code on seeds 5 and 6: the worktree's own
+  `build/open_data/tree` was stale against batch 34 (removed; the main checkout's tree is used).
+- Not run on the final tip, paused for the disk (C: under 10 GB free, other lanes filling it): the captures, the
+  matrix, scenario_check, the rust gate, wontest, the LAN game against the base exe with lan_capture_compare and
+  gates.sh.
+
+### Left
+WindowManager.cpp: the window manager's and windows' constructors and hosts, the images' and cursors' hosts, the
+config objects (MediaConfig, CfgNewOfKind, the registration factories), the text area's, input box's, label's,
+splitter's, bars', scrollers', panes', lists', header's, tree's and menu's constructors and hosts (their `Virt*` cases
+call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollChange), the browser and the shells'
+makers (WONShellNew makes the C++ shell classes), the component host's residue (a grabber's making, a window's popups,
+scheme and fonts, the id set). The hook layers of ImageComponent, RectangleComponent, ListAreaToolTip,
+ScrollAreaViewport, BrowserComponent and MSButtonBase's text pair; the lobby's 19 (round 47 with lobby/net).
