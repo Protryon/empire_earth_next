@@ -2,19 +2,17 @@
 // Requires established WONAPI SmartPtr; Image/Component objects remain native-owned.
 #ifndef EE_WONAPI_WONLOBBYBACKGROUND_H
 #define EE_WONAPI_WONLOBBYBACKGROUND_H
+#include "rust/won_gui/records.h" // EeWonBackgroundRec
 namespace WONAPI {
 class Image;
 class Component;
 class Graphics;
-class Background {
+// Background's plain members (mColor, mBorderColor, mUseOffsets, mStretchImage, mWantGrabBG) are the record
+// EeWonBackgroundRec (records.rs); the constructors give Init's defaults (0x335cb0): no colour, no border, a tiled
+// image with offsets, no grab
+class Background : public EeWonBackgroundRec {
 public:
     SmartPtr<Image> mImage; //00
-    // the defaults (Init, 0x335cb0): no colour, no border, a tiled image with offsets, no grab
-    int mColor = -1; //04
-    int mBorderColor = -1; //08
-    bool mUseOffsets = true; //0c
-    bool mStretchImage = false; //0d
-    bool mWantGrabBG = false; //0e, natural padding0f
     SmartPtr<Component> mComponent; //10, end14
     Background(); //335cd0: the standard colour 13
     Background(Image*); //335cf0: a tiled image

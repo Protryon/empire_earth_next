@@ -37,19 +37,16 @@ using namespace WONAPI;
 // by dlgsplit.rs, in Rust since R6 WON GUI round 40: lobbytext.rs)
 
 // Adapter list row holding the adapter's host address (RTTI in the global namespace, not WONAPI)
-class NetworkAdapterListItem : public MultiListItem {
+// (its Compare, the default adapter row (host 0) first and the others by their column text, is ee_won_gui itemobj.rs's
+// by the item's kind; its mHost a `long`, now 32 bits everywhere, is the record EeWonAdapterItemRec, records.rs)
+class NetworkAdapterListItem : public MultiListItem, public EeWonAdapterItemRec {
 public:
-    NetworkAdapterListItem(long inHost) : mHost(inHost) {}
-    virtual int Compare(const ListItem* inOther,ListArea* inList) const;
-    long mHost; // 0x28; 0x2c bytes in all (the inherited column vector is at 0x18)
+    NetworkAdapterListItem(int32_t inHost) : EeWonAdapterItemRec{inHost} { this->mKind=EeWonListItemKind::NetAdapter; }
 };
-// Sorts the default adapter row (host 0) first, the others by their column text
-int NetworkAdapterListItem::Compare(const ListItem* inOther,ListArea* inList) const
-{
-    int anOrder=ee_won_dlg_adapter_order((int32_t)this->mHost,(int32_t)static_cast<const NetworkAdapterListItem*>(inOther)->mHost);
-    if(anOrder!=2) return anOrder;
-    return MultiListItem::Compare(inOther,inList);
-}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(NetworkAdapterListItem, mHost) == EE_WON_ADAPTER_ITEM_AT, "records.rs's EeWonAdapterItemRec");
+#pragma clang diagnostic pop
 
 namespace WONAPI {
 
@@ -124,7 +121,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     LobbyRustDialog* aDialog = static_cast<LobbyRustDialog*>(inDialog);
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
-    InputBox* anInput = reinterpret_cast<InputBox*>(a);
     Button* aButton = reinterpret_cast<Button*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     Label* aLabel = reinterpret_cast<Label*>(a);
@@ -158,7 +154,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::Relayout: aDialog->Relayout(); return 0;
     case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
     case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
-    case Op::InputSetNumeric: anInput->mInputFilter = InputBox::NumericFilter; return 0;
     case Op::LabelSetNumber: aLabel->SetText(GUIString(std::to_string((int)b).c_str()), true); return 0;
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
     case Op::LabelSetRes: aLabel->SetText(gLobbyResources[b].mString, true); return 0;
@@ -203,7 +198,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::AdaptersCount: return (intptr_t)reinterpret_cast<std::vector<LobbyNetAddress>*>(a)->size();
     case Op::AdapterHandle: return (intptr_t)(*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mHandle;
     case Op::AdapterNameLength: return (intptr_t)GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(a))[b].mName).length();
-    case Op::AdapterInsertRow: aMulti->InsertItem(new NetworkAdapterListItem((long)b), -1); return 0;
+    case Op::AdapterInsertRow: aMulti->InsertItem(new NetworkAdapterListItem((int32_t)b), -1); return 0;
     case Op::AdapterSetName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, GUIString((*reinterpret_cast<std::vector<LobbyNetAddress>*>(b))[c].mName), NULL); return 0;
     case Op::AdapterSetUnknownName: aMulti->SetString(aMulti->GetNumItems() - 1, 0, LOBBY_STRING(ChooseNetworkAdapterDialog_Unknown_String), NULL); return 0;
     case Op::AdapterSetAddress: aMulti->SetString(aMulti->GetNumItems() - 1, 1, IPAddr((long)b, 0).GetHostString(true), NULL); return 0;
@@ -284,9 +279,8 @@ static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a
     case Op::MenuTitleGame: aMenu->AddItem(reinterpret_cast<LobbyGame*>(b)->GetName(), 0)->mSelectable = false; return 0;
     case Op::MenuTitleFriend: aMenu->AddItem(reinterpret_cast<LobbyFriend*>(b)->GetName(), 0)->mSelectable = false; return 0;
     case Op::MenuTitleNumber: aMenu->AddItem(GUIString(std::to_string((int)b).c_str()), 0)->mSelectable = false; return 0;
-    case Op::MenuAddRes: aMenu->AddItem(gLobbyResources[b].mString, NULL, NULL, (int)c); return 0;
+    case Op::MenuAddRes: aMenu->AddItem(gLobbyResources[b].mString, NULL, (int)c); return 0;
     case Op::MenuAddSeparator: aMenu->AddSeperator(); return 0;
-    case Op::ItemMenuId: return reinterpret_cast<MenuItem*>(a)->mMenuId;
     case Op::DeliverClient: aPopup->DeliverEvent(ClientActionEvent((int)a, (int)c, reinterpret_cast<LobbyClient*>(b)), false); return 0;
     case Op::DeliverGame: aPopup->DeliverEvent(GameActionEvent((int)a, reinterpret_cast<LobbyGame*>(b)), false); return 0;
     case Op::DeliverFriend: aPopup->DeliverEvent(FriendActionEvent((int)a, reinterpret_cast<LobbyFriend*>(b), (int)c), false); return 0;
@@ -318,7 +312,7 @@ static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a,
     case Op::Height: return aComp->Height();
     case Op::Invalidate: aComp->Invalidate(); return 0;
     case Op::RequestTimer: aComp->RequestTimer(x != 0); return 0;
-    case Op::BasePaint: aComp->Component::Paint(g); return 0;
+    case Op::BasePaint: aComp->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); return 0;
     case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
     case Op::SetColor: g.SetColor((DWORD)(uint32_t)x); return 0;
     case Op::SysHilight: g.SetSysColor(StandardColor_3DHilight); return 0;

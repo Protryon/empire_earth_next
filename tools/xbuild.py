@@ -952,9 +952,6 @@ WON_TESTS = {
     # LobbyConfig a Rust record (R6 WON lobby/net round 40: lobbyconf.rs): the original class over the original
     # ConfigObject against the game's over cfgobject.rs, the same WONLobby.cfg texts, every value compared
     "won_lobbyconf_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
-    # R6 WON round 34's leaf classes (browserobj.rs, tipobj.rs, localize.rs: BrowserComponent, ListAreaToolTip,
-    # StringLocalize::GetStr) against the deleted C++ over a stand-in world, real GUIStrings and real page files
-    "won_leaf34_test": [],
     # R6 WON GUI round 35: the cursors as one Rust object (cursorobj.rs) against the original Cursor, CursorRef,
     # ComponentCursor and PlatCursor, the standard cursors' table and the window's cursor change over a counted world;
     # every host op mutated; the clipboard (clipobj.rs) against PlatClipboard.cpp's bodies

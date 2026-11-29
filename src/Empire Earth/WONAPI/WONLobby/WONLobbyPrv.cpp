@@ -38,6 +38,7 @@
 #include "rust/won_net/udpmgr.h"
 #include "ee/wonapi/WONLobbyEvents.h"
 #include "rust/won_gui/soundobj.h" // the lobby's sounds
+#include "rust/won_gui/listenobj.h"
 #include "platform/PlatThread.h"
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyModel.h"
@@ -554,7 +555,7 @@ void LobbyRemoveEventHooks()
 void LobbyAddLogicListener(Component* component)
 {
     if(component!=NULL)
-        component->AddListener(new ComponentListenerFunc(LobbyLogicEventHook));
+        component->AddListener(ee_won_listener_func(reinterpret_cast<void (*)(void*)>(LobbyLogicEventHook)));
 }
 
 // Hands a component event to the lobby logic
@@ -959,10 +960,10 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::PartSetPos: RootPart(s, a)->SetPos((int)b, (int)c); return 0;
     case RO::PartSetSize: RootPart(s, a)->SetSize((int)b, (int)c); return 0;
     case RO::FrameThickness: return s->mLowerBannerFrame->mThickness;
-    case RO::BaseSizeChanged: s->Container::Virtual08(); return 0;
+    case RO::BaseSizeChanged: s->BaseCall(EeWonCompCall::SizeChanged); return 0;
     case RO::Height: return s->Height();
     case RO::Relayout: s->Relayout(); return 0;
-    case RO::BaseEvent: s->Component::HandleComponentEvent(reinterpret_cast<ComponentEvent*>(a)); return 0;
+    case RO::BaseEvent: s->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
     case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
     case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;
     case RO::CrossPromotion: return LobbyGetCrossPromotion() ? 1 : 0;

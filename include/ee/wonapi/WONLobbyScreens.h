@@ -13,10 +13,11 @@ class ClientChangedEvent;
 class GameBrowserCtrl : public LobbyRustCtrl {
 public:
     GameBrowserCtrl(const GUIString& inHome = "") : LobbyRustCtrl(EeWonLobbyCtlKind::Browser) { this->mHomeLocation = inHome; }
-    virtual void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
+    void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
     void ResetBrowser() { this->CCall(EeWonLobbyCtlCall::ResetBrowser); }
     void SetHomeLocation(const GUIString& theLocation) { this->mHomeLocation=theLocation; }
     GUIString mHomeLocation;
+    EE_WON_COMP_HOOKS(GameBrowserCtrl, EE_WCH_Paint)
 };
 class QueryAccountResultEvent;
 
@@ -35,14 +36,16 @@ class BrowserComponent;
 class LoginHelpCtrl : public LobbyRustCtrl {
 public:
     LoginHelpCtrl() : LobbyRustCtrl(EeWonLobbyCtlKind::LoginHelp) {}
-    virtual void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
+    void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
+    EE_WON_COMP_HOOKS(LoginHelpCtrl, EE_WCH_Paint)
 };
 
 class BrowserComponent;
 class MOTDCtrl : public LobbyRustCtrl {
 public:
     MOTDCtrl() : LobbyRustCtrl(EeWonLobbyCtlKind::Motd) {}
-    virtual void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
+    void Paint(Graphics& inGraphics) { this->CCall(EeWonLobbyCtlCall::Paint, (intptr_t)&inGraphics); }
+    EE_WON_COMP_HOOKS(MOTDCtrl, EE_WCH_Paint)
 };
 
 // LobbyContainer (0x94 bytes): switches between the login, internet and LAN screens. Since R6 WON lobby/net round 40
@@ -53,7 +56,7 @@ class RootScreen;
 class LobbyContainer : public ScreenContainer {
 public:
     virtual ~LobbyContainer() { this->SC(EeWonLobbyScreensCall::Drop); }
-    virtual void InitComponent(ComponentInit&);
+    void InitComponent(ComponentInit&);
     intptr_t SC(EeWonLobbyScreensCall c, intptr_t a = 0);
     void ShowInternetScreen() { this->SC(EeWonLobbyScreensCall::ShowInternet); }
     void ShowLanScreen() { this->SC(EeWonLobbyScreensCall::ShowLan); }
@@ -65,6 +68,7 @@ public:
     LoginScreen* Login(); // the screens (borrowed; NULL before InitComponent)
     RootScreen* Internet();
     RootScreen* Lan();
+    EE_WON_COMP_HOOKS(LobbyContainer, EE_WCH_InitComponent)
 };
 
 }
