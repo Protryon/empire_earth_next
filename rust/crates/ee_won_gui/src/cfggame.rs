@@ -244,3 +244,60 @@ pub(crate) fn tab_op(op: crate::cfgcomp::EeWonCfgTabOp, x: isize, y: isize, z: i
         _ => return None,
     })
 }
+
+/// The config bodies' one-statement ops (WONCfgBody.inl's CfgBodyHost) in the game: `k` the config, `member` the
+/// host's member reads (its component, font and image); None for the C++ host's.
+pub(crate) fn body_op(
+    op: crate::cfgbody::EeWonCfgBodyOp,
+    k: isize,
+    x: isize,
+    y: isize,
+    member: impl Fn(crate::cfgbody::EeWonCfgBodyOp, isize) -> isize,
+) -> Option<isize> {
+    use crate::cfgbody::EeWonCfgBodyOp as B;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    // the button kind's component (`k->mComponent.get()`)
+    let btn = || member(B::CfgComponent, k);
+    let image = || {
+        // SAFETY: the image config's live image handle (or none)
+        unsafe { crate::imgobj::image_of(member(B::ImagePtr, 0)) }
+    };
+    Some(match op {
+        B::BtnWidth => crate::compmem::width(btn()) as isize,
+        B::BtnHeight => crate::compmem::height(btn()) as isize,
+        B::BtnDesired => {
+            kc(btn(), K::DesiredSize, x, x + 4, 0);
+            0
+        }
+        B::BtnSetSize => {
+            kc(btn(), K::SetSize, x, y, 0);
+            0
+        }
+        // `((Component*)x)->GetOwnColorScheme()`
+        B::OwnScheme => kc(x, K::OwnColorScheme, 0, 0, 0),
+        // the font config's font's height (its platform font, `Font::mRust`)
+        B::FontHeight => {
+            let f = member(B::FontPtr, 0);
+            let rust = member_at(f, crate::records::EE_WON_FONT_RUST_AT) as *const crate::platfont::EeWonPlatFont;
+            if rust.is_null() {
+                return Some(0);
+            }
+            // SAFETY: the config's live font's platform font
+            unsafe { crate::platfont::ee_won_plat_font_metric(rust, 0) as isize }
+        }
+        // the image config's image's size (`unsigned short`)
+        B::ImgWidth => image()?.width() as u16 as isize,
+        B::ImgHeight => image()?.height() as u16 as isize,
+        _ => return None,
+    })
+}
+
+/// A pointer member of the object `c` at `at` (0 for no object).
+fn member_at(c: isize, at: usize) -> isize {
+    if c == 0 {
+        return 0;
+    }
+    member(c, at)
+}
