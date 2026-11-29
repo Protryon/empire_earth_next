@@ -170,6 +170,10 @@ mod game {
             if let Some(v) = crate::units::goal_view::gt_view(op, a, b, c, d) {
                 return v;
             }
+            // SAFETY: the gathering's live units (goal_fwd_view.rs: the members' Rust bodies)
+            if let Some(v) = unsafe { crate::units::goal_fwd_view::gt_fwd(op, a, b) } {
+                return v;
+            }
             // SAFETY: the body runs inside the goal host that handed over its live units
             unsafe { ee_units_gt_host(op, a, b, c, d, f) }
         }

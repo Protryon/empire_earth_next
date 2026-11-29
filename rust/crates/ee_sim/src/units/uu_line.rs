@@ -323,7 +323,8 @@ pub(crate) mod game {
                     crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => {
                         (*crate::units::rec::stats(a)).mWonderUnitSet as i64
                     }
-                    _ => ee_units_lf_host(op, a, b, c, d, f),
+                    _ => crate::units::fo_fwd_view::lf_fwd(op, c, d)
+                        .unwrap_or_else(|| ee_units_lf_host(op, a, b, c, d, f)),
                 }
             }
         }

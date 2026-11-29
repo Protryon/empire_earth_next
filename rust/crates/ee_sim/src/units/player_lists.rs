@@ -363,7 +363,7 @@ fn ffi_call(op: i32, value: u64) -> u64 {
             EE_UNITS_LISTS_HOST_PG_DEREFERENCE => ee_units_pg_dereference(g),
             // the unit's `GetUnitID()` (its record's `mUnitID`)
             EE_UNITS_LISTS_HOST_UNIT_ID => {
-                let at = value as usize + crate::world::layout::layout().rts_unit_fields as usize;
+                let at = value as usize + crate::world::heads::RTS_UNIT_FIELDS;
                 return (*(at as *const crate::world::unit_fields::EeUnitsRtsUnitFields)).mUnitID as u64;
             }
             _ => return ee_units_lists_host(op, value),

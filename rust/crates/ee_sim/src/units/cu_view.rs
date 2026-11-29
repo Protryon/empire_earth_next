@@ -27,7 +27,7 @@ use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClass
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::os::raw::{c_long, c_ulong};
-use std::ptr::addr_of;
+use std::ptr::{addr_of, addr_of_mut};
 
 /// `kCivPowerInsurance`
 const KCIV_POWER_INSURANCE: i32 = 45;
@@ -100,13 +100,13 @@ struct U(u64, &'static EeWorldLayout);
 
 impl U {
     fn rts(self) -> *mut EeUnitsRtsUnitFields {
-        at(self.0, self.1.rts_unit_fields)
+        at(self.0, crate::world::heads::RTS_UNIT_FIELDS as u64)
     }
     fn uf(self) -> *mut EeUnitsUnitFields {
-        at(self.0, self.1.unit_fields)
+        at(self.0, crate::world::heads::UNIT_FIELDS as u64)
     }
     fn cx(self) -> *mut EeUnitsComplexUnitFields {
-        at(self.0, self.1.complex_unit_fields)
+        at(self.0, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
     }
     /// # Safety
     /// A live `EEUnit` with a class.
@@ -379,6 +379,98 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // units round 17 (fork A): the math members are the record's (cu_dump.rs, cu_life.rs, cu_misc.rs)
+            EE_UNITS_CU_DUMP_ANGULAR_VELOCITY => {
+                let v = (*u.cx()).mAngularVelocity;
+                f[0] = match b {
+                    0 => v.yaw,
+                    1 => v.pitch,
+                    _ => v.roll,
+                };
+                0
+            }
+            EE_UNITS_CU_DUMP_PROJECTILE_START => {
+                let v = (*u.cx()).mProjectileStart;
+                f[0] = match b {
+                    0 => v.x,
+                    1 => v.y,
+                    _ => v.z,
+                };
+                0
+            }
+            EE_UNITS_CU_TIME_WARP_COLOR => {
+                // `SetColor(kTimeWarpColor)`
+                (*u.cx()).mColor = ee_base::math::types::GeColor { red: 0.2, green: 0.2, blue: 1.0 };
+                0
+            }
+            EE_UNITS_CU_COPY_PROJECTILE_START => {
+                (*u.cx()).mProjectileStart = (*o.cx()).mProjectileStart;
+                0
+            }
+            EE_UNITS_CU_COPY_ANGULAR_VELOCITY => {
+                (*u.cx()).mAngularVelocity = (*o.cx()).mAngularVelocity;
+                0
+            }
+            EE_UNITS_CU_COPY_ORIENTATION => {
+                (*u.cx()).mOrientation = (*o.cx()).mOrientation;
+                0
+            }
+            EE_UNITS_CU_COPY_CONTACT_LOCATION => {
+                (*u.cx()).mInitialContactLocation = (*o.cx()).mInitialContactLocation;
+                0
+            }
+            EE_UNITS_CU_COPY_LAST_MAP_POSITION => {
+                (*u.cx()).mLastMapPosition = (*o.cx()).mLastMapPosition;
+                0
+            }
+            EE_UNITS_CU_COPY_U0DC => {
+                (*u.cx()).mU0DC = (*o.cx()).mU0DC;
+                0
+            }
+            EE_UNITS_CU_RESET_LAST_MAP_POSITION => {
+                (*u.cx()).mLastMapPosition = ee_base::math::types::Ge3DPoint::default();
+                0
+            }
+            EE_UNITS_CU_RESET_U0DC_X => {
+                (*u.cx()).mU0DC.x = -10000.0;
+                0
+            }
+            EE_UNITS_CU_RESET_U0DC_Y => {
+                (*u.cx()).mU0DC.y = -10000.0;
+                0
+            }
+            EE_UNITS_CU_RESET_PROJECTILE_START => {
+                (*u.cx()).mProjectileStart = ee_base::math::types::Ge3DPoint::default();
+                0
+            }
+            EE_UNITS_CU_RESET_PITCH => {
+                (*u.cx()).mAngularVelocity.pitch = 0.0;
+                0
+            }
+            EE_UNITS_CU_RESET_YAW => {
+                (*u.cx()).mAngularVelocity.yaw = 0.0;
+                0
+            }
+            EE_UNITS_CU_RESET_ROLL => {
+                (*u.cx()).mAngularVelocity.roll = 0.0;
+                0
+            }
+            EE_UNITS_CU_RESET_ORIENTATION => {
+                (*u.cx()).mOrientation = (*u.cx()).mAngularVelocity;
+                0
+            }
+            EE_UNITS_CU_RESET_BLUE => {
+                (*u.cx()).mColor.blue = 1.0;
+                0
+            }
+            EE_UNITS_CU_RESET_GREEN => {
+                (*u.cx()).mColor.green = 1.0;
+                0
+            }
+            EE_UNITS_CU_RESET_RED => {
+                (*u.cx()).mColor.red = 1.0;
+                0
+            }
             // units round 16 (fork C): the air traffic calls on the unit's player's controller
             EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
                 atc::ee_units_atc_remove_airport(player_atc(u.player(), b), p(unit));
@@ -526,13 +618,13 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 (*u.cx()).mSound = std::ptr::null_mut();
                 0
             }
-            EE_UNITS_CU_PATROL_GROUP => word(unit, l.complex_patrol_group) as i64,
+            EE_UNITS_CU_PATROL_GROUP => (*u.cx()).mPatrolGroup as usize as i64,
             EE_UNITS_CU_CLEAR_PATROL_GROUP => {
-                *at::<usize>(unit, l.complex_patrol_group) = 0;
+                (*u.cx()).mPatrolGroup = std::ptr::null_mut();
                 0
             }
             EE_UNITS_CU_SET_PATROL_GROUP_FIELD => {
-                *at::<usize>(unit, l.complex_patrol_group) = a as usize;
+                (*u.cx()).mPatrolGroup = a as usize as *mut _;
                 0
             }
             EE_UNITS_CU_CLEAR_PREVIOUS_PART => {
@@ -863,7 +955,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     EE_UNITS_CU_FIELD_ACTIVE_GOAL => (*cx).mActiveGoal = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_GOAL_STATE => (*cx).mGoalState = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_BLOCKING_UNIT => (*cx).mBlockingUnit = std::ptr::null_mut(),
-                    EE_UNITS_CU_FIELD_PATROL_GROUP => *at::<usize>(unit, l.complex_patrol_group) = 0,
+                    EE_UNITS_CU_FIELD_PATROL_GROUP => (*cx).mPatrolGroup = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_TURRET_ANGLES => (*cx).mTurretAngles = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_ORBITALS => (*cx).mOrbitals = std::ptr::null_mut(),
                     EE_UNITS_CU_FIELD_WHEELS => (*cx).mWheels = std::ptr::null_mut(),
@@ -886,14 +978,11 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 0
             }
             EE_UNITS_CU_PATROL_REMOVE => {
-                crate::units::patrol_group::ee_units_pg_remove(
-                    word(unit, l.complex_patrol_group) as usize as _,
-                    unit as usize as _,
-                );
+                crate::units::patrol_group::ee_units_pg_remove((*u.cx()).mPatrolGroup as _, unit as usize as _);
                 0
             }
             EE_UNITS_CU_PATROL_DEREFERENCE => {
-                crate::units::patrol_group::ee_units_pg_dereference(word(unit, l.complex_patrol_group) as usize as _);
+                crate::units::patrol_group::ee_units_pg_dereference((*u.cx()).mPatrolGroup as _);
                 0
             }
             EE_UNITS_CU_PATROL_REFERENCE => {
@@ -2089,7 +2178,10 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
                 0
             }
             EE_UNITS_UPD_X_SET_CONTACT_LOCATION => {
-                let (to, from) = (at::<[f32; 3]>(unit, l.complex_contact_location), *(a as usize as *const [f32; 3]));
+                let (to, from) = (
+                    addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>(),
+                    *(a as usize as *const [f32; 3]),
+                );
                 let now = *to;
                 if !(now[0] == from[0] && now[1] == from[1] && now[2] == from[2]) {
                     *to = from;
@@ -2097,11 +2189,11 @@ pub(crate) unsafe fn upd_act_view(ctx: *mut std::ffi::c_void, code: i32, a: i64,
                 0
             }
             EE_UNITS_UPD_X_CONTACT_LOCATION => {
-                *(a as usize as *mut [f32; 3]) = *at::<[f32; 3]>(unit, l.complex_contact_location);
+                *(a as usize as *mut [f32; 3]) = *addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>();
                 0
             }
             EE_UNITS_UPD_X_STORE_CONTACT_LOCATION => {
-                *at::<[f32; 3]>(unit, l.complex_contact_location) = *(a as usize as *const [f32; 3]);
+                *addr_of_mut!((*u.cx()).mInitialContactLocation).cast::<[f32; 3]>() = *(a as usize as *const [f32; 3]);
                 0
             }
             EE_UNITS_UPD_X_CONTACT_HEADING => bits((*u.cx()).mInitialContactHeading),
@@ -2221,7 +2313,7 @@ pub(crate) unsafe fn cond_host_view(
                 0
             }
             EE_UNITS_UAI_CONTACT_LOCATION => {
-                io.p = *at::<[f32; 3]>(a, l.complex_contact_location);
+                io.p = *addr_of!((*crate::units::rec::complex(a)).mInitialContactLocation).cast::<[f32; 3]>();
                 0
             }
             EE_UNITS_UAI_GOAL_STATE => h((*u.cx()).mGoalState),
@@ -2330,7 +2422,7 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_HAS_CLASS => i64::from(!(*u.uf()).mUnitClass.is_null()),
             EE_UNITS_DOP_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, unit, b as c_long as i64, 0, 0),
             EE_UNITS_DOP_SET_PATROL_GROUP => {
-                *at::<usize>(unit, l.complex_patrol_group) = a as usize;
+                (*u.cx()).mPatrolGroup = a as usize as *mut _;
                 0
             }
             EE_UNITS_DOP_SET_CURRENT_RESEARCH => {
@@ -2407,10 +2499,10 @@ pub(crate) unsafe fn dop_view(
                 (*u.cx()).mCurrentPhysicsAction = b as c_long as c_ulong;
                 0
             }
-            EE_UNITS_DOP_PATROL_IS_UNSET => i64::from(word(unit, l.complex_patrol_group) as usize == usize::MAX),
-            EE_UNITS_DOP_PATROL_GROUP => word(unit, l.complex_patrol_group) as i64,
+            EE_UNITS_DOP_PATROL_IS_UNSET => i64::from((*u.cx()).mPatrolGroup as usize == usize::MAX),
+            EE_UNITS_DOP_PATROL_GROUP => (*u.cx()).mPatrolGroup as usize as i64,
             EE_UNITS_DOP_PATROL_REFERENCE => {
-                crate::units::patrol_group::ee_units_pg_reference(word(unit, l.complex_patrol_group) as usize as _);
+                crate::units::patrol_group::ee_units_pg_reference((*u.cx()).mPatrolGroup as _);
                 0
             }
             EE_UNITS_DOP_PREVIOUS_PART_ID => saved_id((*u.cx()).mPreviousPart),

@@ -2177,7 +2177,6 @@ enum class EeGameCpp : uint32_t {
   DcMultiplayer,
   DcChatLog,
   DcClosestTile,
-  DcWorldUnit,
   DcParse,
   DcApply,
   DcSwapCheatsEnabled,
