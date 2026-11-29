@@ -506,7 +506,10 @@ extern "C" uint8_t ee_screenscpp_won_info_humans() { return EEScratch<EEWonNetGa
 extern "C" void ee_screenscpp_won_info_store() { gWonNet->SetGameInfo(EEScratch<EEWonNetGameInfo>(kScratchWonInfo)); }
 extern "C" void ee_screenscpp_server_reset_xfer() { static_cast<EEServer*>(gCommunications)->ResetXfer(); }
 extern "C" void ee_screenscpp_send_full_player(uint32_t inIndex)
-{ gCommunications->ProcessGuaranteedLocalUserInput(EENewFullPlayerInformation(gWorld.mLobbyOptions.mPlayers[inIndex]), kSlotNone); }
+{
+    EEGameOptionsPlayer& p = gWorld.mLobbyOptions.mPlayers[inIndex];
+    gCommunications->ProcessGuaranteedLocalUserInput((NEMessage*)ee_gamecpp_new_full_player(&p, &p.mName), kSlotNone);
+}
 extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned long* inLine)
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
 extern "C" uintptr_t ee_screenscpp_lobby_boot() { return (uintptr_t)EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
@@ -732,7 +735,7 @@ extern "C" void ee_screenscpp_lp_set_name(uintptr_t inP, EeScreensShimText inNam
 // the lobby options (ee_screens_lobby_set_option, lobby_form_ffi.rs, sets them)
 extern "C" EeAppOptionsFields* ee_screenscpp_lobby_options() { return &gWorld.mLobbyOptions; }
 extern "C" void ee_screenscpp_send_full_options()
-{ gCommunications->ProcessGuaranteedLocalUserInput(EENewFullGameOptions(gWorld.mLobbyOptions), kSlotNone); }
+{ gCommunications->ProcessGuaranteedLocalUserInput((NEMessage*)ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &gWorld.mLobbyOptions.mMapType), kSlotNone); }
 extern "C" void ee_screenscpp_lobby_boot_delete() { delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
 extern "C" void ee_screenscpp_lobby_boot_clear() { EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = NULL; }
 extern "C" void ee_screenscpp_lobby_player_set_name(uint32_t inSlot, EeScreensShimText inName)
@@ -835,7 +838,7 @@ extern "C" uint32_t ee_screenscpp_gv_cts_processed()
 extern "C" bool ee_screenscpp_gv_server_migrating()
 { return static_cast<EEServer*>(gCommunications)->IsMigrating(); }
 extern "C" bool ee_screenscpp_gv_client_playback()
-{ return static_cast<EEClient*>(gCommunications)->IsPlaybackRecordingSession(); }
+{ return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
 extern "C" uint32_t ee_screenscpp_gv_humans() { return (uint32_t)gCommunications->GetNumHumanPlayers(); }
 extern "C" bool ee_screenscpp_gv_lock_speed() { return gWorld.mGameOptions.GetLockSpeed() != false; }
 extern "C" float ee_screenscpp_gv_zoom() { return gWorld.mCameraControl.GetZoom(); }

@@ -4405,6 +4405,22 @@ void ee_gamecpp_mrecord_init(void *message,
                              const EeGamecppMrValue *values,
                              size_t count);
 
+/// EENewFullGameOptions (was EEMRecord.cpp's, WON lobby/net 43): the lobby's game options, whole (the server sends
+/// gGameOptions), the members in wire order; `map_type` is the options' mMapType.
+///
+/// # Safety
+/// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
+void *ee_gamecpp_new_full_options(const EeAppOptionsFields *options,
+                                  const void *map_type);
+
+/// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
+/// to the players), the members in wire order; `name` is the slot's mName.
+///
+/// # Safety
+/// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
+void *ee_gamecpp_new_full_player(const EeAppOptionsPlayerFields *player,
+                                 const void *name);
+
 /// A game action's record message (`new EEMRecord(kind, {values})`, seven values at most; was EEARust.cpp's).
 ///
 /// # Safety

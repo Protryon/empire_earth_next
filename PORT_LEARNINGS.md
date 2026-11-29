@@ -42560,48 +42560,97 @@ virtuals, URandom.h (tests/net) (lle-shims.md "Round 15"); the Rust behind delet
 paths) is uncounted and can go. The UI thread's unit is the next candidate for the toolkit's pass-2 treatment: its
 shims are chains over the game's forms and controls.
 
-## The merge of main 7cc02da3a into rust (classic_lua cl-epoch rounds 1-2, AI_RESEARCH 8.98-8.99), before rust becomes main (branch rust-mainmerge5, 2026-11-27)
+## R6 WON lobby and network, round 41: the glue's options and player fields on the game's records, LobbyServiceSupport.cpp and five lobby units gone, the logics' Rust objects reachable from the game layers (ee_game won_glue.rs; ee_won_lobby lobbyprv.rs, logicshell.rs, lobbyops.rs, hostops.rs, netdisp.rs, eexfer.rs, wonnet.rs; ee_won_net cppnet.rs, sockops.rs; branch rust-wonnet41, 2026-11-27)
 
-- **What came.** Nine commits of main: classic_lua's epoch pace (the next advance due 5 min after an epoch while the
-  army is at its target, civ.lua), the building counts on wood or stone and only when the stock pays (main.lua,
-  civ.lua), one more granary a minute for the spare gatherers (econ.lua), AI_RESEARCH 8.98-8.99. No code, no db, no
-  workflow: the merge had no conflict (AI_RESEARCH.md auto-merged), then origin/rust's batch 32 (9d7c720d7) was
-  merged on top, again without a conflict.
-- **The control proves the scripts alone.** The merged EE-SIM run with origin/rust's data/ai checked out
-  (`git checkout origin/rust -- data/ai`, restored after) plays the oracle identical to `ref` on seeds 2-7, on both
-  the batch 31 and the batch 32 merge. With main's scripts the trace's first line differs only by the AI folder hash
-  (EE-AI engine ... folder hash 7ac9f83e -> 917340fe); the first decision difference of every seed is classic_lua's
-  building manager queueing a guard tower on stone (seeds 2 and 4 at 32 s, the others at 64 s), every sim hash line
-  equal before it; the first divergent communications tick (`ticks`, control against merged) is CT 46-376.
-- **The new oracle reference** is `build/rust_oracle/mm5-ref` in the merge worktree (seeds 2-7 with the checksum
-  lines): copy it to the main checkout's `ref` when the merge lands.
-- **Goldens re-recorded** (their own commit): each profile twice, the gated digests equal; every profile changed
-  but placement (boom and Age of AI only). Scenario changed only CAMU of seeds 2-3. Compare runs by (seed, tag)
-  within the golden's scope: a broken run (oracle seed 5's second, one tag recorded) or an ungated tag (CAMU of
-  oracle seeds 6-7) shows up in a plain diff.
-- **CAMU is not always repeatable.** The app profile's CAMU differed on every seed in one of three runs (the other
-  two equal, every other tag equal in all three); the oracle's CAMU of seeds 6-7 (ungated) differed in one of three
-  runs too, seeds 2-3 never. Not traced: a timing input to the camera's state is the likely cause.
-- **A crash the original has: a gate upgraded with a piece missing.** Transport seed 7 (Small Islands, 90 min)
-  faults at about 4,450 game s in both runs (the same capture bytes): an epoch's unit replacement calls
-  `EEReplaceUnit` on a gate, whose `GateReplaced` (ucb_gate.rs `gate_replaced`, the original EEUCGate::GateReplaced
-  at 0x6104ef: the same loop) replaces the four other pieces from `GetPart(complex, i)` with no null test; a piece
-  is gone, so `make_unit_copy` reads the tile of a null unit (fault in `ee_units_ub_host`). The transport golden
-  gates seeds 2-3 only, so it is not in a golden. A fix (skip or rebuild the missing piece) changes the game: its
-  own round.
-- **Batch 32 notes one more Doppler call.** Units seed 6's UUTL (ungated) has the same record count on both
-  merges but 4 ticks (14575-14848) with one call more on batch 32; the per-kind counts (`EE-UU-COUNT` in the game
-  log) differ only in kind 83 (`EEGetDopplerPitch`); the game itself is equal (every other tag). The same pattern
-  as the units lane's "a shared noted utility is not a twin of an unnoted body": for the game core lane.
-- **saveload_expect re-read** (its own commit): `--settings all --seeds 2-3 --at 1000,1900` twice, the same 40
-  outcomes, 35 continuing identically. oracle 2 1900 END -> 74 and plains-medium-3ai 3 1900 END -> 46, both with the
-  AI hash equal at the parting tick (engine state a save misses, the next save gap to chase); calamity 2 reaches
-  1900 s now (END), calamity 3 ends before it (-).
-- **Media releases.** The latest media release (open-media-ddb67f1) predates rust's converters: it ships the 8 music
-  banks as `.dls` (the tree has `.sf2` since tools/dls2sf2.py), `Data/Models/amb_rock.cem` (a binary form
-  check_tree refuses) and the lobby's loginhelp.html in Windows-1252 (D6 converts the pages to UTF-8); every other
-  file is equal in name and size to a tree built by rust's open_data.py. Republish the media part when rust
-  becomes main; the 4x part (cb74e27) is current (tools/upscale changed only in two docstrings).
+The round started from 2b7968a65 (rust-wonnet40, batch 31 in) with four forks, one or two at a time: A the network
+and B the lobby's small units (merged 87caec33f, c80fba12b), then C the service and staging forwards (8f6aaf682) and
+D the slots, dialogs and EEWonNet's routing setters, then batch 32 (8ee4fed49, clean). The lead did the data records
+pass's phase 1 (the glue's field cases) and the won_ping36_test fix.
+
+### What moved
+- Data records pass, phase 1 (the lead, ab215fc40): the census of the tip found 55 field-only host cases on fields
+  already in Rust records, all in EELobbyGlueHost.cpp's GlueHost on `EeAppOptionsFields` / `EeAppOptionsPlayerFields`.
+  ee_won_lobby cannot see ee_game's records, so ee_game's new won_glue.rs answers the leaf ops (OptGet*, OptSet*,
+  PlayerGet*, PlayerSet*, OptionsSetMultiplayer, OptionsClearCheats, PlayerType) on the records and binds itself to
+  gluesplit.rs (`set_field_layer`, a `OnceLock` fn) when the C++ sets the game's host (`ee_app_won_glue_set_game_host`
+  wraps `ee_won_eeglue_set_game_host`). The options are `gWorld.mLobbyOptions` (gamecpp `LobbyOptions`), the player
+  being made the host's `sEELobbyPlayer` (one new op, PlayerRecord = 760). 50 cases gone. The drivers never bind the
+  layer: their hosts still see every op. The other five in-record cases (HostMe*, StartPlayerType, FullScreen,
+  MouseSetPointer) stay: each would need a record op of its own.
+- Fork A (network, -168): InitLogic's accept op and LanLogic's peer auth run through logicshell.rs (RustLogic::RunOp,
+  RunTrackedOp, LobbyRunOp, gLobbyAcceptTimeout gone); thirteen InitHost makers over new cppnet.rs makers (DNS test,
+  HTTP document/get, firewall, request, session add, context clear); SendFileOp a socket op with eexfer.rs's body
+  (new sockops.rs `SocketBody`, OpKind::Body); WONRouting.h members and makers with no game user moved to
+  tests/won/drv/*.inl; WONStatusString.cpp folded; AsyncOp.cpp's duplicate reference hooks shared.
+- Fork B (lobby units, -229, files -5): the nine one-line LobbyConfig reads answered in the game layers (eeglue's game
+  op, hostops `game_ctl_op`, lobbyops `game_lobby_op`, lobbypopup's model op, a new modelbuf game call); the logics'
+  network forwards over netdisp.rs's game host; firewall flags from lobbyprv.rs; RootScreen's nine scalars a record
+  (`EeWonRootScreenFields`); LobbyPersistentData.cpp, RootScreen.cpp, WONLobbyResource.cpp and
+  LobbyStagingSupport.cpp folded into WONLobbyPrv.cpp, EELobbyResource.cpp into EELobbyGlueHost.cpp.
+- Fork C (service and staging, -252, files -1): the PrvHost's `*LogicNew` cases return the new logic's `mRust`, kept
+  in lobbyprv.rs's `Vals` (`logic`, `dlg_call`, `logic_call`, `route_call`, `staging_call`, `run_with_status`); with
+  them the game layers answer the message boxes, the status runs, pings, chat group, current server and the staging
+  forwards. LobbyServiceSupport.cpp gone (its C++ remainder at WONLobbyPrv.cpp's end); 23 forwards deleted.
+- Fork D (-126): the staging and routing logics' slots read through their shells (`staging_slot`, `my_game`,
+  `my_client`, `server_list`; GetMyLobbyGame, GetMyLobbyClient, LobbyGetServerList, LobbyLogout, LobbyLeaveGame
+  gone); the transfer's file name in eexfer.rs's record (TransferSetName/TransferName/TransferSetSavesPath answered);
+  EEWonNetHost.inl's routing setters answered in wonnet.rs `game_routing_op` (won_wonnet_test keeps the cases in its
+  own host wrapper); the logics' dialog calls through a logicshell `dialog` hook; the chat parser and UDP manager in
+  lobbyprv.rs's record.
+
+### Problems met
+- won_ping36_test failed about two runs in three alone (a one-line status or reference count mismatch in "an id from
+  0x8000 never matches"): its no-reply cases set a 300 ms message timeout and then pumped 100 + 200 ms before logging,
+  so the timeout raced the log on either side. Not a regression of round 40; the timeout is 1,000 ms (757e92c78,
+  taken by batch 32); 5 of 5 runs clean, mutations 3 and 4 still caught.
+- A lower crate's Rust core cannot name a higher crate's record: bind a fn pointer from the higher crate where the C++
+  already sets the host (one C++ call), rather than moving the record down (another lane's file) or mirroring it.
+- A Rust game layer reaches a C++ logic's Rust object when the op that makes the logic returns its `mRust`; the
+  drivers answer 0 there and keep their hosts, so goldens stay. Release the registry's lock before calling into a
+  logic (the logics read lobbyprv back).
+- lobbyhost.rs turns MessageBox/YesNo/RunWaitOp text codes into rows only after the game layers: those layers call
+  `lobby_text` themselves.
+- `git rm` stages a deletion at once; a later commit of other paths takes it along. Identical case lines in two
+  switches of one file were both hit by a replace with count 2: scope replaces to the switch. Make multi-file edit
+  scripts idempotent.
+- A unit deleted must leave link/won/units.txt (and link/exe/units.txt), or build.py stops; two forks deleting
+  neighbouring lines conflict there (both removals kept).
+- Clippy: `not_unsafe_ptr_arg_deref` on pub fns passing raw pointers on needs the allow note; `needless_return`.
+
+### Behaviour changes
+None intended. Without a lobby some answers fall to the host's `default` 0 (the old YesNo forward answered 100002;
+these ops come only from the lobby's own logics); a missing dialog or slot answers 0 where the original crashed;
+RootScreen's mGameTab starts at 0 (zeroed record; uninitialized before); SendFileOp's Send writes its sent count only
+when the socket reports one.
+
+### Measures
+`port_metrics.py` 9d7c720d7 (origin/rust, batch 32) -> 8ee4fed49 (the round alone): C++ lines 74,869 -> 74,047 (**-822**),
+files 199 -> 192 (-7), logic 11,296 -> 11,151 (-145), classes -1, extern_c +7, rust_hdrs +1 (368), unsafe +56, layout
++0, rust_lines +1,450. The parts: fork A -168 (files -1), fork B -229 (files -5), fork C -252 (files -1), fork D -126,
+the lead's glue fields about -47. Short of -1,500: what is left in the lane's hosts mostly constructs or holds C++
+objects (connections, buffers, dialogs' strings, config tables whose goldens replay the ops).
+
+### Gates
+On 8ee4fed49 (batch 32 merged): `build.py --sim` (233/234 inputs) and the test profile (233): 0 unresolved, 0
+duplicates; `rust_build.py header` current (368); rust gate PASS (6,817 tests); won_host_coverage PASS; wontest 186
+drivers exit 0 (no flake rerun); oracle seeds 2-7 identical; captures: `late` PASS, `oracle` FAIL on CAMU in seeds 2
+and 3 only (twice, the same digests as game headers 4's run on its batch 32 merge: inherited from batch 32, the WON
+code is not in the sim); saveload matrix PASS; scenario_check 27/27; the LAN game PASS (host 2813, joiner 2819);
+lan_capture_compare against a base run made again from the branch point's exe (build/wonnet41/lanBase2; the first base,
+made a day earlier, had another window size): every lobby capture identical but host-staging-host/-ready (15 px, the
+text caret); gates.sh GATES PASS (tour, AI game `alive_computers [2, 3]` units [4, 34, 37] classic_lua both, LAN
+game). Forks ran their own builds, rust gate, won_host_coverage, wontest and LAN game on their tips.
+
+### Left
+- The config object model's field cases (WONCfgTable.inl, WONCompCfg.inl, WONCfgBody.inl, ConfigObject's mParent/mObj):
+  the large replayed goldens (won_cfgtab_test, cfgobj, cfgobject, titleobj, lobbyconf) count those ops and four drivers
+  compile ConfigObject.cpp: a game-only read path or re-baselined goldens first.
+- RoutingHost ConnNew, StatusOpNew, BufNew/BufFree, GameWriteSummary, ConnCreateGameObject (go with their classes);
+  InitHost's accept/firewall socket cases, ServerAddAddress, ServerAddFromDir, ServerCount, InitListGet.
+- EEWonNetHost.inl's four completion setters (a registry for gWonNet's Rust object); OpSocketIsRouting & co.
+- The dialogs' text reads (InputText/InputTextOf), BadUserSet, LanNameDialogLength, LanPasswordTake, RoomDialogEnd.
+- WONLobbyPrv.cpp's tail (TOU paths, PlaySound, DoErrorDialog, DoDialog, the message boxes), LobbyIsCDKeyValid.
+- The glue's other in-record cases (HostMeReady/HostMeHuman, StartPlayerType, FullScreen, MouseSetPointer).
 
 ## The units' lane, round 14: scratch statics as Rust locals, one host per class, the formation a Rust record; seven unit files gone (ee_sim units ucp_view.rs, ucx_view.rs, uca_view.rs, ucb_view.rs, cu_view.rs us_view/ck_view, combat goal_objects.rs group_op, formations units.rs; branch rust-units14, 2026-11-26)
 
@@ -43050,6 +43099,138 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   oracle seeds 2-7 identical to the main checkout's `ref`; won_host_coverage PASS; scenario_check 27/27 (a first run under load: 26/27, one
   scenario's start timed out; 27/27 alone); `gates.sh` GATES PASS (its tour's
   gameplay frame 1536x864: the live game follows the desktop, as it should).
+
+## R6 WON lobby and network, round 42: the glue's last in-record cases, the WON front end's records, InitLogic's server lists and sockets, three units folded (ee_game won_glue.rs; ee_won_lobby records.rs, wonnet.rs, wonfront.rs, logicshell.rs, lobbyprv.rs, modelbuf.rs; branch rust-wonnet42, 2026-11-27)
+
+The round started from d93991039 (rust-wonnet41, batch 32 in) with one fork (A, the network makers, merged
+a7d1fe4c1); the lead did the data records pass (phase 1 and the front end's records) and the unit folds. batch 33
+(73a5c9141) merged at the end (811ad2688).
+
+### What moved
+- Fork A (-51): InitHost's 19 server-list, accept-op, firewall-socket and address cases answered in logicshell.rs
+  `logic_op` in the game (a shell `set_slot`; RustLogic::mAddr gone, the firewall address a Rust static by shell);
+  the PrvHost `*ServersNew` ops return the new context (lobbyprv.rs keeps them: AccountServers, RoomDirServers);
+  the game summary's bytes from modelbuf.rs `summary_bytes` over LobbyModelHost.cpp's buffer host, bound once by the
+  game (RoutingHost's BufNew, GameWriteSummary, ConnCreateGameObject, BufFree and LanLogicHost's GameWriteSummary and
+  WbufSink gone); BadUserSet calls the dialog directly; the room directory's listing a Rust EeWonDirList; EEWonNet's
+  four completion setters made in Rust (won_wonnet_test keeps the cases in its own host wrapper).
+- Data records pass, phase 1 (the lead): the census of the tip listed five in-record cases left in the lane, all in
+  EELobbyGlueHost.cpp's GlueHost: HostMeReady/HostMeHuman (the host's player through `HostMe`'s record),
+  StartPlayerCopy/StartPlayerType (the copy had no reader but its type: a Rust static in won_glue.rs, read from
+  `&mPlayers[a]`'s record; `sEELobbyStartPlayer` gone), FullScreen (`gGamePreferences.mSettings`' record) and
+  MouseSetPointer (`gMouse`'s EeRtsMouseFields through the mouse's shim). All in ee_game won_glue.rs.
+- Data records pass, the lane's classes: a records-only module, ee_won_lobby records.rs (include/rust/won_lobby/
+  records.h, no functions). `EEWonNetGameInfo` derives from `EeWonNetInfoFields` (its five numbers): wonnet.rs's
+  GetGameInfo/SetGameInfo read and write them in place; ten Info cases of EEWonNetHost.inl gone. The three list lines
+  (`EEUICWNGBLine`, `EEUICWNRBLine`, `EEUICWNSBStat`) derive from `EeWonFrontGamesFields`, `EeWonFrontRoomsFields`,
+  `EeWonFrontStatFields`: the line ops hand the copied line's record and wonfront.rs reads it; the stat refresh fills
+  the host's static line through its record. FrontGamesField, FrontRoomsField, FrontStatField, FrontStatSet and the
+  EeWonFrontField enum gone.
+- Folds (no move): CreditsDialog.cpp into LobbyDialogHost.cpp, CrossPromotionButton.cpp into LobbyCtrlHost.cpp,
+  Actions/EEAWonNet.cpp into Communications/EEWonNet.cpp (their link/won and link/exe units.txt lines gone).
+
+### Problems met
+- A record as the first base moves the class's own members after it: aggregate initialisers become
+  `Line{{record fields}, members}` (EEAWonNetHost.inl and two drivers' stand-ins), and a driver that defines its own
+  stand-in of the class must derive from the same record, or the shared .inl stops compiling there.
+- won_wonnet_test counts its host ops up to a named last op (`EeWonNetOp::InfoSetRoom`): deleting that variant broke
+  the driver's build; it counts to `InfoSetPassword` now. The screens phase's op 43 is unreached in some runs
+  before this round too (logs of round 41: 146 or 147 of 147).
+- Most of the lane's remaining host cases run a C++ statement on a GUI object (InputBox text, ListItem fields, the
+  config tables' fonts, images and backgrounds): they wait on the WON GUI lane's classes becoming Rust objects. The
+  config object model's cases are of that kind (CfgTabOp's 230 cases build GUI values), so it was not started.
+- Fork A ran far longer than its brief (about 4.8 hours for -51): per-case moves cost a bind or a test fix each.
+- Batch 33's merge met WON GUI 40-41's lobby moves in the units round 41 folded: their changes to the deleted units
+  (LobbyPersistentData.cpp, LobbyServiceSupport.cpp, LobbyStagingSupport.cpp, RootScreen.cpp) were carried into
+  WONLobbyPrv.cpp by hand, and both lanes had folded CreditsDialog.cpp, WONLobbyResource.cpp and EELobbyResource.cpp
+  into different neighbours: each kept once (the newer body), or the link reports duplicates. A case both sides
+  touched is merged line by line: keep a base line only when both kept it. Both sides added the same
+  `resource::string_slot`; both added ee_won_lobby records.rs (their `pub use` list, then our records).
+- After the merge the LAN host crashed (0xc0000005 in RefCount::Release under BufHost) at the create-game OK:
+  round 41's game entry `ee_won_modelbuf_game_call` bypassed WON GUI 40's `lobbytext::buf_op`, so the text ops went
+  to C++ cases WON GUI 40 had deleted and their 0 was released. A lane's own game-only entry point must take the
+  other lane's hooks too: grep the hooks (`lobbytext::`) against every `*_game_call` after such a merge (e8e660b9f).
+- wontest's won_persistobj_test hit its 1,200 s limit once under load (a known flake).
+
+### Behaviour changes
+None intended. StartPlayerType reads a copy of the type taken at StartPlayerCopy (the same value the copied player
+held). Without a context or dialog some answers fall to the host's default 0 where the original crashed.
+
+### Measures
+`port_metrics.py` over the round alone (d93991039 -> 18213140d, before batch 33): C++ lines 74,047 -> 73,889
+(**-158**), files -3, logic -38, classes 0, extern_c +4, rust_hdrs +1 (records.h), unsafe +25. Against origin/rust
+batch 33 (73a5c9141 -> e8e660b9f, carrying rounds 41 and 42): C++ lines 71,523 -> 70,606 (**-917**), files 177 -> 171
+(**-6**), logic -171, classes -1, extern_c +11, rust_hdrs +1, unsafe +81, layout 0. Far short of -1,500: the fork's
+per-case moves gave -51 in 4.8 hours, and batch 33's WON GUI rounds had folded one of the three units (CreditsDialog.cpp)
+and answered several of this lane's listed cases (the LAN dialogs' text reads, the sounds) themselves.
+
+### Gates
+Before batch 33, on 18213140d (logs build/wonnet42): both builds 0/0; header current; rust gate failed once on the
+wonfront test's old field op (fixed, d4abd239f; the wonfront and won_glue tests pass); won_host_coverage PASS;
+oracle 2-7 identical; captures `late` PASS, `oracle` FAIL on CAMU seeds 2-3 only (the desktop-size dependence, the
+digests round 41 saw); saveload matrix PASS; scenario_check 26/27 (eyeofgod: a startup time-out under load);
+the LAN game PASS, lan_capture_compare against round 41's tip run identical but two 15 px carets; gates.sh GATES PASS
+(tour, AI game `alive_computers [2, 3]` units [4, 38, 38] classic_lua both, LAN game); wontest 185 of 186, the
+known won_persistobj_test flake (killed after 1,200 s). On the batch 33 merge 811ad2688: both builds 0/0, oracle 2-7
+identical, captures `oracle` PASS (the fixed display) and `late` PASS, saveload matrix PASS, won_host_coverage PASS,
+rustfmt fixed (d7042000f); the LAN game crashed (above), fixed in e8e660b9f: the LAN game PASS and every lobby
+capture identical to batch 33's own exe (built the same day) but the staging carets. On the tip e8e660b9f: both builds 0/0 (212/213 inputs), header current (380), rust gate PASS (6,828 tests),
+won_host_coverage PASS, scenario_check 27/27 (alone), gates.sh GATES PASS (tour, AI game `alive_computers [2, 3]`
+units [4, 36, 37] classic_lua both, LAN game), wontest exit 0 (186 drivers; won_persistobj_test slow but passing). The oracle, captures and matrix were not rerun after
+e8e660b9f: it changes only ee_won_lobby's game path, which EE-SIM never reaches.
+
+### Left
+- The dialogs' text reads left after WON GUI 40's (DialogNum(3), RoomDialogEnd, BadUserIds).
+- ConnNew and StatusOpNew (no Rust maker for RoutingConnection or UDPManagerSendRecvOp yet); PingLogicHost's reply
+  buffer; FirewallSocketNew (`new AsyncSocket(0)`).
+- WONLobbyPrv.cpp's tail (TOU paths, PlaySound, DoErrorDialog, DoDialog, the message boxes): the drivers define their
+  own stand-ins of these functions, so a header inline collides; a Rust export per box saves a line or two each.
+- ChatLink's plain members (mKind, mGroupId, mEnabled, mPrevious: 13 host cases) as a member record; WONLobbyPrv's
+  PrvHost field cases (mostly SmartPtrs).
+- The config object model (WONCfgTable.inl, WONCompCfg.inl, WONCfgBody.inl, ConfigObject.cpp): GUI values first.
+
+## The merge of main 7cc02da3a into rust (classic_lua cl-epoch rounds 1-2, AI_RESEARCH 8.98-8.99), before rust becomes main (branch rust-mainmerge5, 2026-11-27)
+
+- **What came.** Nine commits of main: classic_lua's epoch pace (the next advance due 5 min after an epoch while the
+  army is at its target, civ.lua), the building counts on wood or stone and only when the stock pays (main.lua,
+  civ.lua), one more granary a minute for the spare gatherers (econ.lua), AI_RESEARCH 8.98-8.99. No code, no db, no
+  workflow: the merge had no conflict (AI_RESEARCH.md auto-merged), then origin/rust's batch 32 (9d7c720d7) was
+  merged on top, again without a conflict.
+- **The control proves the scripts alone.** The merged EE-SIM run with origin/rust's data/ai checked out
+  (`git checkout origin/rust -- data/ai`, restored after) plays the oracle identical to `ref` on seeds 2-7, on both
+  the batch 31 and the batch 32 merge. With main's scripts the trace's first line differs only by the AI folder hash
+  (EE-AI engine ... folder hash 7ac9f83e -> 917340fe); the first decision difference of every seed is classic_lua's
+  building manager queueing a guard tower on stone (seeds 2 and 4 at 32 s, the others at 64 s), every sim hash line
+  equal before it; the first divergent communications tick (`ticks`, control against merged) is CT 46-376.
+- **The new oracle reference** is `build/rust_oracle/mm5-ref` in the merge worktree (seeds 2-7 with the checksum
+  lines): copy it to the main checkout's `ref` when the merge lands.
+- **Goldens re-recorded** (their own commit): each profile twice, the gated digests equal; every profile changed
+  but placement (boom and Age of AI only). Scenario changed only CAMU of seeds 2-3. Compare runs by (seed, tag)
+  within the golden's scope: a broken run (oracle seed 5's second, one tag recorded) or an ungated tag (CAMU of
+  oracle seeds 6-7) shows up in a plain diff.
+- **CAMU is not always repeatable.** The app profile's CAMU differed on every seed in one of three runs (the other
+  two equal, every other tag equal in all three); the oracle's CAMU of seeds 6-7 (ungated) differed in one of three
+  runs too, seeds 2-3 never. Not traced: a timing input to the camera's state is the likely cause.
+- **A crash the original has: a gate upgraded with a piece missing.** Transport seed 7 (Small Islands, 90 min)
+  faults at about 4,450 game s in both runs (the same capture bytes): an epoch's unit replacement calls
+  `EEReplaceUnit` on a gate, whose `GateReplaced` (ucb_gate.rs `gate_replaced`, the original EEUCGate::GateReplaced
+  at 0x6104ef: the same loop) replaces the four other pieces from `GetPart(complex, i)` with no null test; a piece
+  is gone, so `make_unit_copy` reads the tile of a null unit (fault in `ee_units_ub_host`). The transport golden
+  gates seeds 2-3 only, so it is not in a golden. A fix (skip or rebuild the missing piece) changes the game: its
+  own round.
+- **Batch 32 notes one more Doppler call.** Units seed 6's UUTL (ungated) has the same record count on both
+  merges but 4 ticks (14575-14848) with one call more on batch 32; the per-kind counts (`EE-UU-COUNT` in the game
+  log) differ only in kind 83 (`EEGetDopplerPitch`); the game itself is equal (every other tag). The same pattern
+  as the units lane's "a shared noted utility is not a twin of an unnoted body": for the game core lane.
+- **saveload_expect re-read** (its own commit): `--settings all --seeds 2-3 --at 1000,1900` twice, the same 40
+  outcomes, 35 continuing identically. oracle 2 1900 END -> 74 and plains-medium-3ai 3 1900 END -> 46, both with the
+  AI hash equal at the parting tick (engine state a save misses, the next save gap to chase); calamity 2 reaches
+  1900 s now (END), calamity 3 ends before it (-).
+- **Media releases.** The latest media release (open-media-ddb67f1) predates rust's converters: it ships the 8 music
+  banks as `.dls` (the tree has `.sf2` since tools/dls2sf2.py), `Data/Models/amb_rock.cem` (a binary form
+  check_tree refuses) and the lobby's loginhelp.html in Windows-1252 (D6 converts the pages to UTF-8); every other
+  file is equal in name and size to a tree built by rust's open_data.py. Republish the media part when rust
+  becomes main; the 4x part (cb74e27) is current (tools/upscale changed only in two docstrings).
 
 ## A new thread's slot published before the thread starts (ee_base ts/mod.rs `create_thread_into`; branch rust-tsrace, 2026-11-28)
 
@@ -43622,187 +43803,6 @@ and 5 are `sprintf` with %g; 57 string-only cases in other lanes' files are now 
 RTSTile, RTSPhysics, RTSWorld, RTSUnit, RTSMouse, RTSGraphics (its two empty rasterizer modes too), Sound Engine.cpp,
 the NE's message ops, EEFOFindNewTargetNearOldTarget.cpp's unit-host cases and the remaining dead exports were not done.
 
-## R6 WON lobby and network, round 41: the glue's options and player fields on the game's records, LobbyServiceSupport.cpp and five lobby units gone, the logics' Rust objects reachable from the game layers (ee_game won_glue.rs; ee_won_lobby lobbyprv.rs, logicshell.rs, lobbyops.rs, hostops.rs, netdisp.rs, eexfer.rs, wonnet.rs; ee_won_net cppnet.rs, sockops.rs; branch rust-wonnet41, 2026-11-27)
-
-The round started from 2b7968a65 (rust-wonnet40, batch 31 in) with four forks, one or two at a time: A the network
-and B the lobby's small units (merged 87caec33f, c80fba12b), then C the service and staging forwards (8f6aaf682) and
-D the slots, dialogs and EEWonNet's routing setters, then batch 32 (8ee4fed49, clean). The lead did the data records
-pass's phase 1 (the glue's field cases) and the won_ping36_test fix.
-
-### What moved
-- Data records pass, phase 1 (the lead, ab215fc40): the census of the tip found 55 field-only host cases on fields
-  already in Rust records, all in EELobbyGlueHost.cpp's GlueHost on `EeAppOptionsFields` / `EeAppOptionsPlayerFields`.
-  ee_won_lobby cannot see ee_game's records, so ee_game's new won_glue.rs answers the leaf ops (OptGet*, OptSet*,
-  PlayerGet*, PlayerSet*, OptionsSetMultiplayer, OptionsClearCheats, PlayerType) on the records and binds itself to
-  gluesplit.rs (`set_field_layer`, a `OnceLock` fn) when the C++ sets the game's host (`ee_app_won_glue_set_game_host`
-  wraps `ee_won_eeglue_set_game_host`). The options are `gWorld.mLobbyOptions` (gamecpp `LobbyOptions`), the player
-  being made the host's `sEELobbyPlayer` (one new op, PlayerRecord = 760). 50 cases gone. The drivers never bind the
-  layer: their hosts still see every op. The other five in-record cases (HostMe*, StartPlayerType, FullScreen,
-  MouseSetPointer) stay: each would need a record op of its own.
-- Fork A (network, -168): InitLogic's accept op and LanLogic's peer auth run through logicshell.rs (RustLogic::RunOp,
-  RunTrackedOp, LobbyRunOp, gLobbyAcceptTimeout gone); thirteen InitHost makers over new cppnet.rs makers (DNS test,
-  HTTP document/get, firewall, request, session add, context clear); SendFileOp a socket op with eexfer.rs's body
-  (new sockops.rs `SocketBody`, OpKind::Body); WONRouting.h members and makers with no game user moved to
-  tests/won/drv/*.inl; WONStatusString.cpp folded; AsyncOp.cpp's duplicate reference hooks shared.
-- Fork B (lobby units, -229, files -5): the nine one-line LobbyConfig reads answered in the game layers (eeglue's game
-  op, hostops `game_ctl_op`, lobbyops `game_lobby_op`, lobbypopup's model op, a new modelbuf game call); the logics'
-  network forwards over netdisp.rs's game host; firewall flags from lobbyprv.rs; RootScreen's nine scalars a record
-  (`EeWonRootScreenFields`); LobbyPersistentData.cpp, RootScreen.cpp, WONLobbyResource.cpp and
-  LobbyStagingSupport.cpp folded into WONLobbyPrv.cpp, EELobbyResource.cpp into EELobbyGlueHost.cpp.
-- Fork C (service and staging, -252, files -1): the PrvHost's `*LogicNew` cases return the new logic's `mRust`, kept
-  in lobbyprv.rs's `Vals` (`logic`, `dlg_call`, `logic_call`, `route_call`, `staging_call`, `run_with_status`); with
-  them the game layers answer the message boxes, the status runs, pings, chat group, current server and the staging
-  forwards. LobbyServiceSupport.cpp gone (its C++ remainder at WONLobbyPrv.cpp's end); 23 forwards deleted.
-- Fork D (-126): the staging and routing logics' slots read through their shells (`staging_slot`, `my_game`,
-  `my_client`, `server_list`; GetMyLobbyGame, GetMyLobbyClient, LobbyGetServerList, LobbyLogout, LobbyLeaveGame
-  gone); the transfer's file name in eexfer.rs's record (TransferSetName/TransferName/TransferSetSavesPath answered);
-  EEWonNetHost.inl's routing setters answered in wonnet.rs `game_routing_op` (won_wonnet_test keeps the cases in its
-  own host wrapper); the logics' dialog calls through a logicshell `dialog` hook; the chat parser and UDP manager in
-  lobbyprv.rs's record.
-
-### Problems met
-- won_ping36_test failed about two runs in three alone (a one-line status or reference count mismatch in "an id from
-  0x8000 never matches"): its no-reply cases set a 300 ms message timeout and then pumped 100 + 200 ms before logging,
-  so the timeout raced the log on either side. Not a regression of round 40; the timeout is 1,000 ms (757e92c78,
-  taken by batch 32); 5 of 5 runs clean, mutations 3 and 4 still caught.
-- A lower crate's Rust core cannot name a higher crate's record: bind a fn pointer from the higher crate where the C++
-  already sets the host (one C++ call), rather than moving the record down (another lane's file) or mirroring it.
-- A Rust game layer reaches a C++ logic's Rust object when the op that makes the logic returns its `mRust`; the
-  drivers answer 0 there and keep their hosts, so goldens stay. Release the registry's lock before calling into a
-  logic (the logics read lobbyprv back).
-- lobbyhost.rs turns MessageBox/YesNo/RunWaitOp text codes into rows only after the game layers: those layers call
-  `lobby_text` themselves.
-- `git rm` stages a deletion at once; a later commit of other paths takes it along. Identical case lines in two
-  switches of one file were both hit by a replace with count 2: scope replaces to the switch. Make multi-file edit
-  scripts idempotent.
-- A unit deleted must leave link/won/units.txt (and link/exe/units.txt), or build.py stops; two forks deleting
-  neighbouring lines conflict there (both removals kept).
-- Clippy: `not_unsafe_ptr_arg_deref` on pub fns passing raw pointers on needs the allow note; `needless_return`.
-
-### Behaviour changes
-None intended. Without a lobby some answers fall to the host's `default` 0 (the old YesNo forward answered 100002;
-these ops come only from the lobby's own logics); a missing dialog or slot answers 0 where the original crashed;
-RootScreen's mGameTab starts at 0 (zeroed record; uninitialized before); SendFileOp's Send writes its sent count only
-when the socket reports one.
-
-### Measures
-`port_metrics.py` 9d7c720d7 (origin/rust, batch 32) -> 8ee4fed49 (the round alone): C++ lines 74,869 -> 74,047 (**-822**),
-files 199 -> 192 (-7), logic 11,296 -> 11,151 (-145), classes -1, extern_c +7, rust_hdrs +1 (368), unsafe +56, layout
-+0, rust_lines +1,450. The parts: fork A -168 (files -1), fork B -229 (files -5), fork C -252 (files -1), fork D -126,
-the lead's glue fields about -47. Short of -1,500: what is left in the lane's hosts mostly constructs or holds C++
-objects (connections, buffers, dialogs' strings, config tables whose goldens replay the ops).
-
-### Gates
-On 8ee4fed49 (batch 32 merged): `build.py --sim` (233/234 inputs) and the test profile (233): 0 unresolved, 0
-duplicates; `rust_build.py header` current (368); rust gate PASS (6,817 tests); won_host_coverage PASS; wontest 186
-drivers exit 0 (no flake rerun); oracle seeds 2-7 identical; captures: `late` PASS, `oracle` FAIL on CAMU in seeds 2
-and 3 only (twice, the same digests as game headers 4's run on its batch 32 merge: inherited from batch 32, the WON
-code is not in the sim); saveload matrix PASS; scenario_check 27/27; the LAN game PASS (host 2813, joiner 2819);
-lan_capture_compare against a base run made again from the branch point's exe (build/wonnet41/lanBase2; the first base,
-made a day earlier, had another window size): every lobby capture identical but host-staging-host/-ready (15 px, the
-text caret); gates.sh GATES PASS (tour, AI game `alive_computers [2, 3]` units [4, 34, 37] classic_lua both, LAN
-game). Forks ran their own builds, rust gate, won_host_coverage, wontest and LAN game on their tips.
-
-### Left
-- The config object model's field cases (WONCfgTable.inl, WONCompCfg.inl, WONCfgBody.inl, ConfigObject's mParent/mObj):
-  the large replayed goldens (won_cfgtab_test, cfgobj, cfgobject, titleobj, lobbyconf) count those ops and four drivers
-  compile ConfigObject.cpp: a game-only read path or re-baselined goldens first.
-- RoutingHost ConnNew, StatusOpNew, BufNew/BufFree, GameWriteSummary, ConnCreateGameObject (go with their classes);
-  InitHost's accept/firewall socket cases, ServerAddAddress, ServerAddFromDir, ServerCount, InitListGet.
-- EEWonNetHost.inl's four completion setters (a registry for gWonNet's Rust object); OpSocketIsRouting & co.
-- The dialogs' text reads (InputText/InputTextOf), BadUserSet, LanNameDialogLength, LanPasswordTake, RoomDialogEnd.
-- WONLobbyPrv.cpp's tail (TOU paths, PlaySound, DoErrorDialog, DoDialog, the message boxes), LobbyIsCDKeyValid.
-- The glue's other in-record cases (HostMeReady/HostMeHuman, StartPlayerType, FullScreen, MouseSetPointer).
-
-## R6 WON lobby and network, round 42: the glue's last in-record cases, the WON front end's records, InitLogic's server lists and sockets, three units folded (ee_game won_glue.rs; ee_won_lobby records.rs, wonnet.rs, wonfront.rs, logicshell.rs, lobbyprv.rs, modelbuf.rs; branch rust-wonnet42, 2026-11-27)
-
-The round started from d93991039 (rust-wonnet41, batch 32 in) with one fork (A, the network makers, merged
-a7d1fe4c1); the lead did the data records pass (phase 1 and the front end's records) and the unit folds. batch 33
-(73a5c9141) merged at the end (811ad2688).
-
-### What moved
-- Fork A (-51): InitHost's 19 server-list, accept-op, firewall-socket and address cases answered in logicshell.rs
-  `logic_op` in the game (a shell `set_slot`; RustLogic::mAddr gone, the firewall address a Rust static by shell);
-  the PrvHost `*ServersNew` ops return the new context (lobbyprv.rs keeps them: AccountServers, RoomDirServers);
-  the game summary's bytes from modelbuf.rs `summary_bytes` over LobbyModelHost.cpp's buffer host, bound once by the
-  game (RoutingHost's BufNew, GameWriteSummary, ConnCreateGameObject, BufFree and LanLogicHost's GameWriteSummary and
-  WbufSink gone); BadUserSet calls the dialog directly; the room directory's listing a Rust EeWonDirList; EEWonNet's
-  four completion setters made in Rust (won_wonnet_test keeps the cases in its own host wrapper).
-- Data records pass, phase 1 (the lead): the census of the tip listed five in-record cases left in the lane, all in
-  EELobbyGlueHost.cpp's GlueHost: HostMeReady/HostMeHuman (the host's player through `HostMe`'s record),
-  StartPlayerCopy/StartPlayerType (the copy had no reader but its type: a Rust static in won_glue.rs, read from
-  `&mPlayers[a]`'s record; `sEELobbyStartPlayer` gone), FullScreen (`gGamePreferences.mSettings`' record) and
-  MouseSetPointer (`gMouse`'s EeRtsMouseFields through the mouse's shim). All in ee_game won_glue.rs.
-- Data records pass, the lane's classes: a records-only module, ee_won_lobby records.rs (include/rust/won_lobby/
-  records.h, no functions). `EEWonNetGameInfo` derives from `EeWonNetInfoFields` (its five numbers): wonnet.rs's
-  GetGameInfo/SetGameInfo read and write them in place; ten Info cases of EEWonNetHost.inl gone. The three list lines
-  (`EEUICWNGBLine`, `EEUICWNRBLine`, `EEUICWNSBStat`) derive from `EeWonFrontGamesFields`, `EeWonFrontRoomsFields`,
-  `EeWonFrontStatFields`: the line ops hand the copied line's record and wonfront.rs reads it; the stat refresh fills
-  the host's static line through its record. FrontGamesField, FrontRoomsField, FrontStatField, FrontStatSet and the
-  EeWonFrontField enum gone.
-- Folds (no move): CreditsDialog.cpp into LobbyDialogHost.cpp, CrossPromotionButton.cpp into LobbyCtrlHost.cpp,
-  Actions/EEAWonNet.cpp into Communications/EEWonNet.cpp (their link/won and link/exe units.txt lines gone).
-
-### Problems met
-- A record as the first base moves the class's own members after it: aggregate initialisers become
-  `Line{{record fields}, members}` (EEAWonNetHost.inl and two drivers' stand-ins), and a driver that defines its own
-  stand-in of the class must derive from the same record, or the shared .inl stops compiling there.
-- won_wonnet_test counts its host ops up to a named last op (`EeWonNetOp::InfoSetRoom`): deleting that variant broke
-  the driver's build; it counts to `InfoSetPassword` now. The screens phase's op 43 is unreached in some runs
-  before this round too (logs of round 41: 146 or 147 of 147).
-- Most of the lane's remaining host cases run a C++ statement on a GUI object (InputBox text, ListItem fields, the
-  config tables' fonts, images and backgrounds): they wait on the WON GUI lane's classes becoming Rust objects. The
-  config object model's cases are of that kind (CfgTabOp's 230 cases build GUI values), so it was not started.
-- Fork A ran far longer than its brief (about 4.8 hours for -51): per-case moves cost a bind or a test fix each.
-- Batch 33's merge met WON GUI 40-41's lobby moves in the units round 41 folded: their changes to the deleted units
-  (LobbyPersistentData.cpp, LobbyServiceSupport.cpp, LobbyStagingSupport.cpp, RootScreen.cpp) were carried into
-  WONLobbyPrv.cpp by hand, and both lanes had folded CreditsDialog.cpp, WONLobbyResource.cpp and EELobbyResource.cpp
-  into different neighbours: each kept once (the newer body), or the link reports duplicates. A case both sides
-  touched is merged line by line: keep a base line only when both kept it. Both sides added the same
-  `resource::string_slot`; both added ee_won_lobby records.rs (their `pub use` list, then our records).
-- After the merge the LAN host crashed (0xc0000005 in RefCount::Release under BufHost) at the create-game OK:
-  round 41's game entry `ee_won_modelbuf_game_call` bypassed WON GUI 40's `lobbytext::buf_op`, so the text ops went
-  to C++ cases WON GUI 40 had deleted and their 0 was released. A lane's own game-only entry point must take the
-  other lane's hooks too: grep the hooks (`lobbytext::`) against every `*_game_call` after such a merge (e8e660b9f).
-- wontest's won_persistobj_test hit its 1,200 s limit once under load (a known flake).
-
-### Behaviour changes
-None intended. StartPlayerType reads a copy of the type taken at StartPlayerCopy (the same value the copied player
-held). Without a context or dialog some answers fall to the host's default 0 where the original crashed.
-
-### Measures
-`port_metrics.py` over the round alone (d93991039 -> 18213140d, before batch 33): C++ lines 74,047 -> 73,889
-(**-158**), files -3, logic -38, classes 0, extern_c +4, rust_hdrs +1 (records.h), unsafe +25. Against origin/rust
-batch 33 (73a5c9141 -> e8e660b9f, carrying rounds 41 and 42): C++ lines 71,523 -> 70,606 (**-917**), files 177 -> 171
-(**-6**), logic -171, classes -1, extern_c +11, rust_hdrs +1, unsafe +81, layout 0. Far short of -1,500: the fork's
-per-case moves gave -51 in 4.8 hours, and batch 33's WON GUI rounds had folded one of the three units (CreditsDialog.cpp)
-and answered several of this lane's listed cases (the LAN dialogs' text reads, the sounds) themselves.
-
-### Gates
-Before batch 33, on 18213140d (logs build/wonnet42): both builds 0/0; header current; rust gate failed once on the
-wonfront test's old field op (fixed, d4abd239f; the wonfront and won_glue tests pass); won_host_coverage PASS;
-oracle 2-7 identical; captures `late` PASS, `oracle` FAIL on CAMU seeds 2-3 only (the desktop-size dependence, the
-digests round 41 saw); saveload matrix PASS; scenario_check 26/27 (eyeofgod: a startup time-out under load);
-the LAN game PASS, lan_capture_compare against round 41's tip run identical but two 15 px carets; gates.sh GATES PASS
-(tour, AI game `alive_computers [2, 3]` units [4, 38, 38] classic_lua both, LAN game); wontest 185 of 186, the
-known won_persistobj_test flake (killed after 1,200 s). On the batch 33 merge 811ad2688: both builds 0/0, oracle 2-7
-identical, captures `oracle` PASS (the fixed display) and `late` PASS, saveload matrix PASS, won_host_coverage PASS,
-rustfmt fixed (d7042000f); the LAN game crashed (above), fixed in e8e660b9f: the LAN game PASS and every lobby
-capture identical to batch 33's own exe (built the same day) but the staging carets. On the tip e8e660b9f: both builds 0/0 (212/213 inputs), header current (380), rust gate PASS (6,828 tests),
-won_host_coverage PASS, scenario_check 27/27 (alone), gates.sh GATES PASS (tour, AI game `alive_computers [2, 3]`
-units [4, 36, 37] classic_lua both, LAN game), wontest exit 0 (186 drivers; won_persistobj_test slow but passing). The oracle, captures and matrix were not rerun after
-e8e660b9f: it changes only ee_won_lobby's game path, which EE-SIM never reaches.
-
-### Left
-- The dialogs' text reads left after WON GUI 40's (DialogNum(3), RoomDialogEnd, BadUserIds).
-- ConnNew and StatusOpNew (no Rust maker for RoutingConnection or UDPManagerSendRecvOp yet); PingLogicHost's reply
-  buffer; FirewallSocketNew (`new AsyncSocket(0)`).
-- WONLobbyPrv.cpp's tail (TOU paths, PlaySound, DoErrorDialog, DoDialog, the message boxes): the drivers define their
-  own stand-ins of these functions, so a header inline collides; a Rust export per box saves a line or two each.
-- ChatLink's plain members (mKind, mGroupId, mEnabled, mPrevious: 13 host cases) as a member record; WONLobbyPrv's
-  PrvHost field cases (mostly SmartPtrs).
-- The config object model (WONCfgTable.inl, WONCompCfg.inl, WONCfgBody.inl, ConfigObject.cpp): GUI values first.
-
 ## R6 WON GUI, round 42: the data records pass on the WONGUI classes (ee_won_gui records.rs, rust/won_gui/records.h; branch rust-wongui42, 2026-11-27)
 
 The round started from rust-wongui41 (35cb61b42; origin/rust batch 31 already in it). The lead's pilot (ListItem),
@@ -44072,3 +44072,27 @@ the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f a
 - The families' own virtuals, the lobby's 19 hook layers (step 2), the remaining GUI hook layers (ImageComponent,
   RectangleComponent, ImageButton, ListAreaToolTip, ScrollAreaViewport, BrowserComponent, MSButtonBase's text pair),
   the Rust constructors, Button.cpp's and WindowManager.cpp's hosts; the config object model (step 3).
+
+## R6 WON lobby and network, round 43: whole files deleted (EEClient.cpp, EEMRecord.cpp, ConfigObject.cpp, LobbyModelHost.cpp, EELobbyGameHost.cpp, LanLogicHost.cpp, LobbyCtrlHost.cpp; branch rust-wonnet43, 2026-11-28)
+
+- **A whole file, not cases.** Each unit's content goes three ways: what runs on a Rust object is answered in Rust
+  (the Rust caller calls the Rust directly); what the drivers alone use goes to tests/won/drv (EE_WON_DRV); the C++
+  that must stay (constructors of C++ classes, completions, virtual calls, std:: containers) joins the closest file
+  that stays, merged into its switch so the second preamble goes. Port lines fall less than the files: -500 lines
+  for -7 files.
+- **The headers lane keeps rust/*.h out of class headers.** EEClient.h and EEMessage.h lost gamecpp.h in batch 34
+  (bodies out of line), so a body that would be a header inline goes to a .cpp that stays: EEClient's host to
+  EEServer.cpp, EEMRecord's to EEMessage.cpp.
+- **AddRef/Release through the library's table broke the LAN game.** LobbyModelHost.cpp's two cases answered in
+  Rust (modelobj.rs game_op, cppnet::ref_add / ref_release, the same AsyncOp.cpp hooks) made the LAN host crash
+  creating its game: "lobby model: not a Client", a NULL object, or an access violation in lobby_op's
+  GameBecomeHost (its client freed). The table was bound (a probe never fired); with the C++ host's two cases
+  (`EE_WN43_NO_REF` experiment) the game passed, twice. Kept in the C++ hosts (model, EE game, controls); the cause
+  is open. Bisect a LAN-only crash by building the fork's commits in a side worktree and passing `--exe` to
+  lan_game.py; map the FAULT frames with the exe's .map (scratchpad wn43/sym.py).
+- **A shim inliner that drops the next line.** Batch 34's one-line replacements of `X->Method(..);` followed by
+  `return 0;` lost the return in seven host cases (scenario world atoms, SEPX_SET_LOS): each fell into the next
+  case; 19 of 28 scenario_check cases crashed in ee_scenariocpp_world_atom. A scan for `case K: stmt;` followed
+  by another `case` (no return/break) between two revisions finds them.
+- **Session drivers retired.** tests/net's ee_session_test and ee_session_orig no longer compiled; their bodies are
+  Rust, proven by the oracle and the LAN game.

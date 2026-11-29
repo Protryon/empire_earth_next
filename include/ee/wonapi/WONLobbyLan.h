@@ -36,7 +36,7 @@ private:
 // A Rust object since round 20 (rust/crates/ee_won_lobby/src/lanobj.rs): its methods and state are Rust's (since WONLobby
 // round 11 also the members the shell held: the client list, the LAN and direct-connect games, this player's
 // client, the sockets and their set, the timers, the discovery address, the join password: lanown.rs), its calls out
-// the host's ops (WONLobby/LanLogicHost.cpp). Since R6 WON round 36 it is the RustLogic of kind Lan
+// the host's ops (WONLobby/LobbyLogicHost.cpp). Since R6 WON round 36 it is the RustLogic of kind Lan
 // (ee/wonapi/WONLobbyLogic.h): its methods are the shell's NetLogic calls and Call(EeWonLanCall, ..), its dialogs
 // the shell's slots, named here. (Its room spec, GetRoomSpec(), was 8.)
 enum { kLanDirectConnect, kLanName, kLanPort, kLanPassword }; // mDialog: 0x40 .. 0x4c
