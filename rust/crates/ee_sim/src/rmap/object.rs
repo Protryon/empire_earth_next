@@ -139,7 +139,7 @@ mod sys {
 
 /// A file's whole text as the C runtime's text mode reads it (`PlatFOpen(path, "r")`: the original script reader's
 /// fgets) -> None when it is missing. `path` is NUL-terminated.
-fn read_text(path: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn read_text(path: &[u8]) -> Option<Vec<u8>> {
     debug_assert_eq!(path.last(), Some(&0));
     // SAFETY: a NUL-terminated path and mode; the stream is read to its end, then closed
     unsafe {
@@ -1191,7 +1191,8 @@ impl RandomMap {
         if script == b"Age of AI" {
             let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
             let biome_tex = self.aoi_biome_tex.clone();
-            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex));
+            let opts = crate::rmap::game::Game::aoi_options(&self.script_directory);
+            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex, opts));
             // stage 5+6: resource units near starts + a meandering river
             let resource_types: Vec<i32> = self.resource_kinds.iter().map(|k| k.unit_type).collect();
             self.pass(world, |g, host| g.aoi_stage5_6(host, &resource_types));

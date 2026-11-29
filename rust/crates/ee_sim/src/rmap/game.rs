@@ -999,13 +999,45 @@ impl<'a> Game<'a> {
         (h >> 8) as f32 * (1.0 / 16777216.0)
     }
 
-    /// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
+/// Stage 7 slice: read "Age of AI" map options from a text file, and use them to shape the generator.
+/// The file is `Data/Random Map Scripts/AgeOfAI Options.txt` with one `key value` per line; absent file = defaults.
+/// Returns [layout, rotation, land, climate, rivers]; defaults [0, -1, 1, 1, 1].
+pub(crate) fn aoi_options(script_directory: &[u8]) -> [i32; 5] {
+    let mut opts = [0i32, -1, 1, 1, 1];
+    let mut path = script_directory.to_vec();
+    if !path.ends_with(&[b'\\']) && !path.ends_with(&[b'/']) {
+        path.push(b'\\');
+    }
+    path.extend_from_slice(b"AgeOfAI Options.txt");
+    let Some(text) = crate::rmap::object::read_text(&path) else { return opts };
+    for line in text.split(|&c| c == b'\n') {
+        let line = line.iter().copied().take_while(|&c| c != b'\r' && c != b';').collect::<Vec<u8>>();
+        let mut it = line.split(|&c| c == b' ' || c == b'=').filter(|s| !s.is_empty());
+        let Some(key) = it.next() else { continue };
+        let Some(val) = it.next() else { continue };
+        let value = std::str::from_utf8(val).ok().and_then(|s| s.trim().parse::<i32>().ok()).unwrap_or(0);
+        match key {
+            b"layout" => opts[0] = value.clamp(0, 2),
+            b"rotation" => opts[1] = value.clamp(-1, 3),
+            b"land" => opts[2] = value.clamp(0, 2),
+            b"climate" => opts[3] = value.clamp(0, 2),
+            b"rivers" => opts[4] = value.clamp(0, 2),
+            _ => {}
+        }
+    }
+    opts
+}
+
+/// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
     /// (north = snow, middle = grass, south = desert), deterministic by tile position. The real generator (continents,
     /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
-    pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32, _biome_tex: &[i32]) {
+    pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32, _biome_tex: &[i32], opts: [i32; 5]) {
         let size = self.s.grid_size;
-        // two continents (west/east), each a blob: land where inside either continent's ellipse; deep water elsewhere
+        // two continents (west/east), each a blob: land where inside a continent's ellipse; deep water elsewhere.
+        // Layout 0 = two blobs, 1 = one central blob, 2 = Old World strip + New World blob. `land` scales the size.
         let rng = self.s.seed ^ 0x6A09E667u32;
+        let layout = opts[0].clamp(0, 2);
+        let land_scale = [0.85f32, 1.0, 1.12][opts[2].clamp(0, 2) as usize];
         for x in 0..size {
             for y in 0..size {
                 if !host.mesh_valid_tile(x, y) {
@@ -1013,11 +1045,14 @@ impl<'a> Game<'a> {
                 }
                 let nx = x as f32 / size as f32;
                 let ny = y as f32 / size as f32;
-                // west continent centre 0.28, east 0.72; each 0.34 wide, 0.86 long; shores pushed by lattice noise
-                let west_e = ((nx - 0.28) / 0.28).powi(2) + ((ny - 0.5) / 0.42).powi(2);
-                let east_e = ((nx - 0.72) / 0.28).powi(2) + ((ny - 0.5) / 0.42).powi(2);
                 let warp = (Self::lattice_noise(x as i32, y as i32, rng) - 0.5) * 0.5;
-                let inside = west_e + warp < 1.0 || east_e + warp < 1.0;
+                let inside = match layout {
+                    1 => ((nx - 0.5) / (0.42 * land_scale)).powi(2) + ((ny - 0.5) / (0.42 * land_scale)).powi(2) + warp < 1.0,
+                    2 => ((nx - 0.85) / (0.13 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
+                         || ((nx - 0.4) / (0.42 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0,
+                    _ => ((nx - 0.28) / (0.28 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
+                         || ((nx - 0.72) / (0.28 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0,
+                };
                 if inside {
                     let h = 0.2 + Self::lattice_noise(x as i32, y as i32, rng.wrapping_add(9)) * 0.3;
                     host.mesh_set_z(x, y, h);
