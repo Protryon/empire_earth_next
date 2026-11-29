@@ -68,7 +68,6 @@ long EEUnitFile(bool inLoad, RTSUnit* inUnit, int inDepth, unsigned long inMajor
 }
 
 // RepairPointers's locals (the cargo and research kept, the new turret angles)
-static std::vector<EEComplexUnit*> sRepairCargo;
 static std::vector<EEProductionEntry> sRepairResearch;
 static float* sRepairTurrets;
 
@@ -100,7 +99,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_BASE_REPAIR: return theUnit->EEUnit::RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_BUILD_QUEUE_CLEAR: theUnit->mBuildQueue.clear(); return 0;
     case EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR: theUnit->mCitizenBuildQueue.clear(); return 0;
-    case EE_UNITS_DOP_CARGO_CLEAR: theUnit->mCargo.clear(); return 0;
     case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
     case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
@@ -109,15 +107,10 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_HAS_LOADED_ID: return ee_units_lists_has(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_LOADED_IDS, (unsigned long)inB);
     case EE_UNITS_DOP_WORLD_COMPLEX: return EEDopHandle(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((unsigned long)inB)));
     case EE_UNITS_DOP_REFERENCE: EEDopObject<RTSUnit>(inA)->Reference(); return 0;
-    case EE_UNITS_DOP_SCRATCH_CARGO_CLEAR: sRepairCargo.clear(); return 0;
-    case EE_UNITS_DOP_SCRATCH_CARGO_PUSH: sRepairCargo.push_back(theOther); return 0;
-    case EE_UNITS_DOP_CARGO_ASSIGN: theUnit->mCargo = sRepairCargo; return 0;
     case EE_UNITS_DOP_ADD_REPATROL: ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_ADD_TO_REPATROL, (uint64_t)(int64_t)(uintptr_t)(void*)theUnit, 0, 0); return 0;
     case EE_UNITS_DOP_LOCATION_AUTO: return EELocationGoalCast(theGoal)->GetIsAutoWaypoint() == true;
     case EE_UNITS_DOP_BUILD_TECH: return (long)static_cast<EEUGRust*>(theGoal)->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1);
     case EE_UNITS_DOP_PLAYER_PATROL_GROUP: return EEDopHandle(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(theUnit->GetPlayer(), EE_UNITS_PLAYER_DO_PATROL_GROUP, (unsigned long)USavedID(theUnit->mPatrolGroup), 0, 0, 0.0f))));
-    case EE_UNITS_DOP_HAS_CARGO_SELF: return theOther->HasCargo(theUnit);
-    case EE_UNITS_DOP_HAS_CARGO_ID: return theOther->HasCargo(reinterpret_cast<EEComplexUnit*>(theUnit->mUnitID));
     case EE_UNITS_DOP_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
     case EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR: sRepairResearch.clear(); return 0;
     case EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH: sRepairResearch.push_back(theUnit->mBuildQueue[(size_t)inB]); return 0;
@@ -298,8 +291,6 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
         case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH: theComplex->mBuildQueue.push_back(EEProductionEntry{(long)io->i, sLoadSecond}); return 0;
         case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR: theComplex->mCitizenBuildQueue.clear(); return 0;
         case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH: theComplex->mCitizenBuildQueue.push_back(reinterpret_cast<EEUnit*>((unsigned long)io->i)); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR: theComplex->mCargo.clear(); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH: theComplex->mCargo.push_back(reinterpret_cast<EEComplexUnit*>((unsigned long)io->i)); return 0;
         case EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE: theComplex->mHeldUnits.resize((long)io->i, NULL); return 0;
         case EE_UNITS_UNIT_LOAD_SET_SLOT: sLoadSlot = (size_t)io->i; return 0;
         case EE_UNITS_UNIT_LOAD_SET_HELD_UNIT: theComplex->mHeldUnits[sLoadSlot] = reinterpret_cast<EEComplexUnit*>((unsigned long)io->i); return 0;

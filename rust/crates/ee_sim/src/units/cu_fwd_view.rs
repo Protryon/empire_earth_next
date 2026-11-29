@@ -64,6 +64,24 @@ fn count(unit: u64) -> *mut c_ulong {
     unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UReferenceCounterHead)).reference_count) }
 }
 
+/// `RTSUnit::Dereference()` on a unit: the count down, or at the last reference the virtual `LastDereference` of
+/// its class (units round 18: the containers' dereferences)
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn unit_dereference(unit: u64) {
+    // SAFETY: the caller's contract
+    unsafe {
+        if *count(unit) > 1 {
+            *count(unit) -= 1;
+        } else if is_complex(unit) {
+            crate::units::cu_small::game::ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0);
+        } else {
+            crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, p(unit), null_mut(), 0, 0);
+        }
+    }
+}
+
 /// # Safety
 /// A live unit.
 unsafe fn is_complex(unit: u64) -> bool {

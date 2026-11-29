@@ -18,6 +18,7 @@ pub mod map_fields;
 pub mod player_fields;
 pub mod stats_fields;
 pub mod tech_view;
+pub mod unit_arrays;
 pub mod unit_class_fields;
 pub mod unit_fields;
 pub mod view;

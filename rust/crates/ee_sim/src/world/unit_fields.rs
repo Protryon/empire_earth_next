@@ -286,6 +286,10 @@ pub struct EeUnitsComplexUnitFields {
     pub mColor: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
     pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
+    // ---- units round 18: the containers, Rust-owned arrays (were `std::vector`s and `std::deque`s; unit_arrays.rs
+    // grows, erases and frees them; the constructor zeroes them, the destructor frees them)
+    /// +0x06c the cargo
+    pub mCargo: EeUnitsComplexUnitArray,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -329,6 +333,16 @@ pub struct EeUnitsIgnoredTarget {
     pub mUnitID: c_ulong,
     /// the game time the entry runs out (the tick's time plus 30000)
     pub mTime: c_ulong,
+}
+
+/// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
+/// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsComplexUnitArray {
+    pub mData: *mut *mut EeCxxComplexUnit,
+    pub mCount: usize,
+    pub mCapacity: usize,
 }
 
 /// A `bool` member's byte, read without making a Rust `bool` of it (any non-zero byte is true, as C++ tests it).

@@ -47,8 +47,6 @@ struct EeWorldLayout {
   uint64_t complex_goal_queues;
   uint64_t complex_active_goal;
   uint64_t complex_herd;
-  /// `mCargo`: a `std::vector<EEComplexUnit*>`, whose first two words are its begin and end (the C++ checks it)
-  uint64_t complex_cargo;
   /// `mPreviousPart`, `mNextPart` (a linked group's parts)
   uint64_t complex_previous_part;
   uint64_t complex_next_part;
@@ -199,6 +197,12 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
+
+/// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
+void ee_units_cu_arrays_free(void *unit);
 
 /// `&class->` related class `k`.
 ///

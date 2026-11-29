@@ -33,7 +33,6 @@ pub(crate) struct FakeUnit {
     pub(crate) goal: usize,
     pub(crate) active_goal: usize,
     pub(crate) herd: usize,
-    pub(crate) cargo: [usize; 3],
     pub(crate) previous_part: usize,
     pub(crate) next_part: usize,
     pub(crate) build_queue: [usize; 3],
@@ -127,7 +126,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_goal_state: offset_of!(FakeUnit, goal) as u64,
         complex_active_goal: offset_of!(FakeUnit, active_goal) as u64,
         complex_herd: offset_of!(FakeUnit, herd) as u64,
-        complex_cargo: offset_of!(FakeUnit, cargo) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_next_part: offset_of!(FakeUnit, next_part) as u64,
         complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
@@ -266,7 +264,11 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.complex.mCurrentResearch = 40;
     f.class.fields.mTechnology = 12;
     f.class.fields.mIsWall = true;
-    f.soldier.cargo = [f.cargo_list.as_ptr() as usize, f.cargo_list.as_ptr() as usize + 16, 0];
+    f.soldier.complex.mCargo = crate::world::unit_fields::EeUnitsComplexUnitArray {
+        mData: f.cargo_list.as_ptr() as *mut _,
+        mCount: 2,
+        mCapacity: 0,
+    };
     // a bool byte that is neither 0 nor 1 (a hand-edited save's)
     // SAFETY: the member is a byte of the box
     unsafe { std::ptr::write(std::ptr::addr_of_mut!(f.soldier.complex.mIsBuilt).cast::<u8>(), 2) };

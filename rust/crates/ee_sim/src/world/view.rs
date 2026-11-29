@@ -29,6 +29,7 @@ use crate::units::player_lists::{
 };
 use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
 use crate::world::layout::{layout, EeWorldLayout};
+use crate::world::unit_arrays::RawArray;
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
@@ -558,27 +559,18 @@ impl<'t> UnitView<'t> {
         let v: c_long = unsafe { member(entry, l.build_entry_technology) };
         Some(v as i64)
     }
-    /// `mCargo`'s begin and end pointers.
-    fn cargo_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_cargo;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member: its first two words are its begin and end (EEWorldLayout.cpp
-        // checks the library's layout)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+    /// The complex unit's record (its containers: units round 18).
+    pub fn complex_fields(&self) -> &'t EeUnitsComplexUnitFields {
+        // SAFETY: a view's record is a live object's while its token lives (the view's contract)
+        unsafe { &*self.complex().ptr() }
     }
     /// `mCargo.size()`
     pub fn cargo_len(&self) -> usize {
-        let (begin, end) = self.cargo_range();
-        (end - begin) / std::mem::size_of::<usize>()
+        self.complex_fields().mCargo.len()
     }
     /// `mCargo[i]`'s handle (0 past the end or for a NULL entry)
     pub fn cargo_handle(&self, i: usize) -> u64 {
-        if i >= self.cargo_len() {
-            return 0;
-        }
-        // SAFETY: an element of the vector
-        unsafe { pointer(self.cargo_range().0, (i * std::mem::size_of::<usize>()) as u64) as u64 }
+        self.complex_fields().mCargo.as_slice().get(i).map_or(0, |&c| c as u64)
     }
     /// `mCargo[i]`
     pub fn cargo(&self, i: usize) -> Option<UnitView<'t>> {

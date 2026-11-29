@@ -809,7 +809,7 @@ extern "C" bool ee_screenscpp_cur_sel_priest(uintptr_t inCtx, uint32_t inA) { re
 extern "C" bool ee_screenscpp_cur_sel_can_attack(uintptr_t inCtx, uint32_t inA)
 { return CRU(inCtx, inA)->GetComplexUnit()->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
 extern "C" bool ee_screenscpp_cur_cargo_can_attack(uintptr_t inCtx, uint32_t inA, uint32_t inB)
-{ return CRU(inCtx, inA)->GetComplexUnit()->mCargo[inB]->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
+{ return CRU(inCtx, inA)->GetComplexUnit()->mCargo.mData[inB]->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
 
 // Tracks the mouse in wall placement (ee_screens mouse_modes.rs wall_update): a left click sets the start, then
 // builds each segment and chains from its end; a right click cancels; moving previews the wall ghosts

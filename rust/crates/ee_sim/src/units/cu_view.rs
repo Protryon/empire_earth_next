@@ -25,6 +25,7 @@ use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
+use crate::world::unit_arrays::RawArray;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::os::raw::{c_long, c_ulong};
 use std::ptr::{addr_of, addr_of_mut};
@@ -156,8 +157,7 @@ impl U {
     /// A live complex unit.
     unsafe fn cargo_len(self) -> u64 {
         // SAFETY: the caller's contract
-        let (begin, end) = unsafe { self.vector(self.1.complex_cargo) };
-        (end - begin) / std::mem::size_of::<usize>() as u64
+        unsafe { (*self.cx()).mCargo.len() as u64 }
     }
     /// `mCargo[i]`
     ///
@@ -165,7 +165,7 @@ impl U {
     /// A live complex unit; `i` below the size.
     unsafe fn cargo(self, i: u64) -> u64 {
         // SAFETY: the caller's contract
-        unsafe { word(self.vector(self.1.complex_cargo).0, i * std::mem::size_of::<usize>() as u64) }
+        unsafe { (*self.cx()).mCargo.as_slice()[i as usize] as u64 }
     }
     /// `mBuildQueue.size()`
     ///
@@ -1143,7 +1143,23 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 i64::from((*U(held, l).cx()).mHolder as u64 == unit)
             }
             EE_UNITS_CU_CARGO_SET_AT => {
-                *at::<usize>(u.vector(l.complex_cargo).0, b as u64 * std::mem::size_of::<usize>() as u64) = a as usize;
+                (*u.cx()).mCargo.as_mut_slice()[b as usize] = a as usize as _;
+                0
+            }
+            EE_UNITS_CU_CARGO_PUSH => {
+                (*u.cx()).mCargo.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_CARGO_ERASE_AT => {
+                (*u.cx()).mCargo.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCargo.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_CU_RESET_CARGO => {
+                (*u.cx()).mCargo.clear();
                 0
             }
             EE_UNITS_CU_CONTACTS_HEAD => word(unit, l.complex_contacts_head) as i64,
@@ -2376,6 +2392,12 @@ pub(crate) unsafe fn cond_host_view(
 /// `kUnitCategoryResource`
 const CU_VIEW_CATEGORY_RESOURCE: c_ulong = 1;
 
+thread_local! {
+    /// `RepairPointers`' kept cargo (its local vector)
+    static REPAIR_CARGO: std::cell::RefCell<Vec<*mut crate::world::unit_fields::EeCxxComplexUnit>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
 fn saved_id<T>(p: *mut T) -> i64 {
     i64::from(p as usize as u32)
@@ -2420,6 +2442,27 @@ pub(crate) unsafe fn dop_view(
             // the complex unit's
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_null()),
             EE_UNITS_DOP_HAS_CLASS => i64::from(!(*u.uf()).mUnitClass.is_null()),
+            // the cargo (units round 18: a Rust-owned array; RepairPointers' kept cargo a scratch list)
+            EE_UNITS_DOP_CARGO_CLEAR => {
+                (*u.cx()).mCargo.clear();
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_CARGO_CLEAR => {
+                REPAIR_CARGO.with_borrow_mut(|v| v.clear());
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_CARGO_PUSH => {
+                REPAIR_CARGO.with_borrow_mut(|v| v.push(a as usize as _));
+                0
+            }
+            EE_UNITS_DOP_CARGO_ASSIGN => {
+                REPAIR_CARGO.with_borrow(|v| (*u.cx()).mCargo.assign(v));
+                0
+            }
+            EE_UNITS_DOP_HAS_CARGO_SELF => i64::from((*o.cx()).mCargo.as_slice().contains(&(unit as usize as _))),
+            EE_UNITS_DOP_HAS_CARGO_ID => {
+                i64::from((*o.cx()).mCargo.as_slice().contains(&((*u.rts()).mUnitID as usize as _)))
+            }
             EE_UNITS_DOP_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, unit, b as c_long as i64, 0, 0),
             EE_UNITS_DOP_SET_PATROL_GROUP => {
                 (*u.cx()).mPatrolGroup = a as usize as *mut _;
@@ -2735,6 +2778,10 @@ pub(crate) unsafe fn save_view(
             EE_UNITS_DOPS_TURRET_ANGLE => io.f = *(*u.cx()).mTurretAngles.add(index as usize),
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT => io.i = goals::unit_queues(unit).len() as i64,
             EE_UNITS_DOPS_HAS_HERD => io.i = i64::from(!(*u.cx()).mHerd.is_null()),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => (*u.cx()).mCargo.clear(),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH => {
+                (*u.cx()).mCargo.push(io.i as c_ulong as usize as _)
+            }
             EE_UNITS_DOPS_HAS_CLASS => io.i = i64::from(!(*u.uf()).mUnitClass.is_null()),
             EE_UNITS_DOPS_CLASS_SCALE => io.f = (*u.class()).mScale,
             EE_UNITS_DOPS_HAS_LAST_ATTACKER => io.i = i64::from(!(*u.cx()).mLastAttacker.is_null()),
