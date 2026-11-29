@@ -211,13 +211,23 @@ pub fn split<H: UpdSplitHost + ?Sized>(h: &mut H, code: i32, a: i64) -> Option<i
                 sound(h, gate, EE_UNITS_UPD_X_PLAY_SOUND);
             }
         }
+        // a missing door (a gate whose other pieces are gone) is skipped: a deliberate divergence from the original
+        // (EEUCGate::ActionChanged), which started the action of a null part (the same lone gate as ucb_gate.rs gate_replaced's)
         EE_UNITS_ACT_GATE_PARTS_ACTION => {
             let unit = s(h, EE_UNITS_UPD_X_UNIT);
             let part = h.act(EE_UNITS_UPD_X_NEXT_PART_OF, unit, 0);
+            if part == 0 {
+                return Some(0);
+            }
             h.act(EE_UNITS_UPD_X_START_ACTION_OF, part, a);
             let part = h.act(EE_UNITS_UPD_X_NEXT_PART_OF, unit, 0);
+            if part == 0 {
+                return Some(0);
+            }
             let next = h.act(EE_UNITS_UPD_X_NEXT_PART_OF, part, 0);
-            h.act(EE_UNITS_UPD_X_START_ACTION_OF, next, a);
+            if next != 0 {
+                h.act(EE_UNITS_UPD_X_START_ACTION_OF, next, a);
+            }
         }
         EE_UNITS_ACT_HEIGHT_HERE | EE_UNITS_ACT_HEIGHT_AT_NEXT_WAYPOINT => {
             let mut p = [0.0f32; 3];
