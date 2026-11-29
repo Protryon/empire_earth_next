@@ -441,14 +441,8 @@ mod tests {
         destroy(&mut fake, 10);
         assert_eq!(
             fake.calls(),
-            "ae_template(10)
-ael_t_effect(20)
-ael_t_effect18(20)
-ael_t_media(20)
-ae_template_dereference(20)
-             aeh_owner(10)
-ae_unit_dereference(30)
-ael_effect_unload(40)"
+            "ae_template(10)\nael_t_effect(20)\nael_t_effect18(20)\nael_t_media(20)\nae_template_dereference(20)\n\
+             aeh_owner(10)\nae_unit_dereference(30)\nael_effect_unload(40)"
         );
     }
 
