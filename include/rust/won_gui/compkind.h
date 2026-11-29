@@ -8,6 +8,14 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
+/// The plain components whose overrides are Rust layers (R6 WON GUI round 47: their C++ hook layers went).
+enum class EeWonPaintLayer : uint32_t {
+  /// ImageComponent: `mImage` at the component's end, then `mTile` and `mStretch`
+  Image = 1,
+  /// RectangleComponent: `mSolidColor`, `mOutlineColor` at the component's end
+  Rectangle,
+};
+
 /// A layer's function: the call `k` on the component `me` whose layer holds `obj`; it sets `*done = false` for a
 /// call its class does not override (the dispatch then asks the layer below).
 using EeWonLayerFn = ptrdiff_t(*)(void *me,
@@ -24,6 +32,9 @@ extern "C" {
 /// `dynamic_cast`s on components (R6 WON GUI round 46: a widget's Rust objects are its classes, registry.rs).
 const void *ee_won_comp_kind_obj(const void *comp,
                                  EeWonGuiKind kind);
+
+/// Pushes the layer of the plain component `comp` (its class's constructor; `~Component` drops it).
+void ee_won_paint_layer_push(void *comp, EeWonPaintLayer kind);
 
 /// Pushes a C++ hook layer (`EE_WON_COMP_HOOKS`'s member).
 void ee_won_comp_layer_push(void *me, EeWonLayerFn f);

@@ -942,23 +942,6 @@ namespace WONAPI {
 
 // The image and rectangle components' paints (R6 WON round 37 draw plans; ImageComponent.cpp folded in, round 38)
 namespace WONAPI {
-// Draws the image stretched to the component, once at the origin, or tiled over the component clipped to it
-void ImageComponent::Paint(Graphics& g)
-{
-    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g);
-    Image* anImage = this->mImage.get();
-    WONDrawSlots aSlots;
-    aSlots.mImages[0] = anImage;
-    WONDrawRun(g,WONDrawOps([&](EeWonDrawOp* o, size_t n) { return ee_won_gui_draw_image_component(anImage!=NULL,this->mStretch,
-        this->mTile,anImage ? anImage->GetWidth() : 0,anImage ? anImage->GetHeight() : 0,this->Width(),this->Height(),o,n); }),aSlots);
-}
-// Fills the component with the solid colour and draws the outline, each only when set
-void RectangleComponent::Paint(Graphics &g)
-{
-    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g);
-    WONDrawRun(g,WONDrawOps([&](EeWonDrawOp* o, size_t n) {
-        return ee_won_gui_draw_rectangle(this->mSolidColor,this->mOutlineColor,this->Width(),this->Height(),o,n); }),WONDrawSlots());
-}
 // Creates a raised or sunken 3D frame of the given thickness in the scheme's highlight and shadow, unfilled
 RectangleComponent3D::RectangleComponent3D(bool up, int theThickness) : mSolidColor(-1),
     mLightColor(ColorScheme::GetColorRef(StandardColor_3DHilight)), mDarkColor(ColorScheme::GetColorRef(StandardColor_3DShadow)),

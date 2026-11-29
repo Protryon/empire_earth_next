@@ -748,8 +748,7 @@ class ImageComponent : public Component {
 public:
     ImageComponent(Image* i = NULL,bool t = false); // 0x306b10 (inline, after Image)
     // Implicit virtual destructor: releases the image at +0x30, then Component's cleanup
-    void GetDesiredSize(int& w, int& h); // 306cf0 (inline, after Image)
-    void Paint(Graphics&);          // 306d30 (guidraw.rs image_component_paint; GuiHost.cpp)
+    // (its GetDesiredSize, 306cf0, and Paint, 306d30, are its Rust layer's: gamehost.rs image_layer, R6 WON GUI round 47)
     virtual void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
     virtual void SetImage(Image* i); // 306c10 (inline, after Image)
     void SetTile(bool doTile) { this->mTile = doTile; }
@@ -757,19 +756,22 @@ public:
     Image* GetImage() { return this->mImage.get(); }
     SmartPtr<Image> mImage; // at +0x30
     bool mTile,mStretch; // at +0x34, +0x35 (set at 0x394da6/0x394dd8)
-    EE_WON_COMP_HOOKS(ImageComponent, EE_WCH_GetDesiredSize EE_WCH_Paint)
 };
 // RectangleComponent (0x38 bytes): solid and outline colours (WONLobbySimpleConfig.h until R6 WON GUI round 37)
 class RectangleComponent : public Component {
     int mSolidColor; // offset 0x30
     int mOutlineColor; // offset 0x34
 public:
-    RectangleComponent() : mSolidColor(-1),mOutlineColor(-1) {} // at 0x00706840: no fill, no outline
+    // at 0x00706840: no fill, no outline; its Paint (0x706890) its Rust layer's (gamehost.rs rect_layer)
+    RectangleComponent() : mSolidColor(-1),mOutlineColor(-1) { ee_won_paint_layer_push(this, EeWonPaintLayer::Rectangle); }
     void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
     void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880
-    void Paint(Graphics&); // 0x706890 (guidraw.rs rectangle_paint; GuiHost.cpp)
-    EE_WON_COMP_HOOKS(RectangleComponent, EE_WCH_Paint)
+    friend struct WONRectangleAt;
 };
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+struct WONRectangleAt { static constexpr size_t kSolid = offsetof(RectangleComponent, mSolidColor); };
+#pragma clang diagnostic pop
 
 // a drop-down list (vtable 0x84d638; its list at +0x90)
 // TabBar and TabCtrl (R6 WON round 27): the bar's buttons, selected tab and overlap and the control's padding, offsets,
@@ -1606,8 +1608,7 @@ inline void WONFrame::Copy(const WONFrame& f)
 }
 // ImageComponent's image setters (the component sized to a non-null image) and its desired size (the image's, or
 // 10 x 10 without one)
-inline ImageComponent::ImageComponent(Image* i,bool t) { this->SetImageAndTile(i,t); this->mStretch=false; }
-inline void ImageComponent::GetDesiredSize(int& w,int& h) { if(this->mImage.get()!=NULL) { w=this->mImage->GetWidth(); h=this->mImage->GetHeight(); } else w=h=10; }
+inline ImageComponent::ImageComponent(Image* i,bool t) { ee_won_paint_layer_push(this, EeWonPaintLayer::Image); this->SetImageAndTile(i,t); this->mStretch=false; }
 inline void ImageComponent::SetImageAndTile(Image* i,bool t) { this->mImage=i; this->mTile=t; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 inline void ImageComponent::SetImage(Image* i) { this->mImage=i; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 typedef RawImage RawImage32;
@@ -2045,7 +2046,9 @@ EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputB
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
-EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
+EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)
+static_assert(WONRectangleAt::kSolid == EE_WON_COMPONENT_SIZE, "gamehost.rs rect_layer reads the colours"); EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
               "the members' sizes (records.rs)");
 static_assert(StandardColor_Text == 14, "msbtnobj.rs SYS_TEXT");
