@@ -74,9 +74,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Communications/EEMRecord.cpp",
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
-                       # the goals' and shots' trigger tests and steps: their plain reads and CBTC/CBGS records
-                       # (ee/EECombatGoals.h; ee_combat goals.rs)
-                       "Empire Earth/Units/EECombatGoals.cpp",
                        # TEST ONLY: the POSIX test driver's in-process UI fixture (EE_TEST_UI; tools/harness/posix_game.py)
                        "Empire Earth/Empire Earth/EETestFixture.cpp",
                        # the C++ calls and members of the game's bodies in Rust (ee_game gamecpp; game core round 7)

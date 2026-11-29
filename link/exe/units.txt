@@ -87,10 +87,8 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 1ca4ee 1cba2f Empire Earth/Scenario Manager/EEEvent.cpp
 1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
 1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
-20360e 20560c Empire Earth/Units/EEGhostUnit.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
 208c37 208e6b Empire Earth/Graphics Thread/EEOrbital.cpp
-228c4c 22a509 Empire Earth/Units/EEUnit.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
 23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
