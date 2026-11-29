@@ -161,9 +161,6 @@ public:
     long GetHitPoints() const { return this->mHitPoints; }
     EEPlayer* GetPlayer() const { return this->mPlayer; }
     RTSUnitLink* GetTileNode() const { return this->mTileNode; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    long GetResourceAmount() const { return this->mResourceAmount; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    unsigned long GetResourceType() const { return this->mResourceType; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    RTSTile* GetRTSTile() const { return this->mTile; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     // inline setters (`if (m != v) m = v`; EEUCResource::SimpleUnitCreated) (provisional names)
     void SetResourceType(unsigned long inValue) { if (this->mResourceType != inValue) this->mResourceType = inValue; }
     void SetResourceAmount(long inValue) { if (this->mResourceAmount != inValue) this->mResourceAmount = inValue; }
@@ -416,13 +413,10 @@ public:
     void SetBuilt(long inIsBuilt, long inUpdateSight, long inLoadButtons) { ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, this, inIsBuilt, inUpdateSight, inLoadButtons); }  // 0x1fe230 (the hurricane's new unit: (1, 0, 1))
     // time warp (provisional names)
     void SetIsTinted(bool inValue) { if (this->mIsTinted != inValue) this->mIsTinted = inValue; }  // inline (the warped unit is away)
-    void SetLocked(bool inValue) { if (this->mIsLocked != inValue) this->mIsLocked = inValue; }  // inline (EEMLockUnlock)
-    void SetIsPacked(bool inValue) { if (this->mIsPacked != inValue) this->mIsPacked = inValue; }  // inline (EEMPackUnpack: packed)
     void QueueGoal(EEUnitGoal* inGoal, long inItem);  // 0x3d416: queues inGoal in mGoalQueues[inItem]
     // inline (COMDAT 0xd5c5 after its first user EECPASGUSpaceCarrier::Retarget)
     unsigned long GetNumCargoUnits() { return this->mCargo.size(); }
     bool HasCargo(EEComplexUnit* inCargo) { return std::find(this->mCargo.begin(), this->mCargo.end(), inCargo) != this->mCargo.end(); }  // 0x46fc0 (EEMImmediateCargoUnload; provisional name)
-    bool UnloadCargoNow(EEComplexUnit* inCargo) { return ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, this, (int64_t)(uintptr_t)inCargo, 0, 0) != 0; }  // 0x1fd0fe (EEMImmediateCargoUnload; provisional name)
     // 0x229314: a free tile near inUnit for this unit (EEMPathTo; returns a distance; provisional name)
 
     // 0xc7486 (EEMessage.cpp's range; EEActiveGroup::SpreadAroundUnit/SpreadAroundResource call it): stats +0xd8 > 0 and the table
@@ -553,7 +547,6 @@ public:
     // mFrame = 0), the dtor calls ~GEPhysicalModel. Its position is mPhysicalModel.GetLocation() (the area effects'
     // source location; switching every reader to the accessor changed no row)
     // New (R5b.4): an EEUnitStoreModel (GEPhysicalModel's layout; its location setters report to the unit store)
-    EEUnitStoreModel& GetPhysicalModel() { return this->mPhysicalModel; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     EEUnitStoreModel mPhysicalModel;        // +0x130
     std::vector<U2DPoint<long> > mBoundedPathTiles;  // +0x194 (filled from EEGetUnitTiles's vector 0x2373bd; assigned with operator= 0x1a4f4 at 0x419ccb)
     // +0x1b8..+0x20c and +0x25c, the pointer members (mOrbitals, mWheels, mLauncherClass, mActiveGroup,
@@ -566,7 +559,6 @@ public:
     EEActiveGroup* GetActiveGroup() const { return this->mActiveGroup; }
     EEUnitGoal* GetGoalState() const { return this->mGoalState; }
     EEUnitBehavior* GetBehavior() const { return this->mBehavior; }
-    bool GetIsDisabled() const { return this->mIsDisabled; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     bool GetIsBuilt() const { return this->mIsBuilt; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     // Port (not in the original, not saved): a human shift-queued a build or repair (EEMBuildUnit, EEMRepairUnit),
     // so the citizen idles at the end of its build queue instead of taking a smart task (EEUGBuildRepair::Step).
@@ -787,16 +779,8 @@ public:
     // (provisional name)
     float GetScale() const { return this->mScale; }
     float GetMaxVelocity() const { return this->mMaxVelocity; }  // inline (read as a value)
-    bool GetIsTree() const { return this->mIsTree; }  // inline (EESMEffect 0x5c2b3e)
-    bool GetCanSetRallyPoint() const { return this->mCanSetRallyPoint; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    bool GetIsTower() const { return this->mIsTower; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    bool GetIsMedic() const { return this->mIsMedic; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    long GetAnimalID() const { return this->mAnimalID; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     unsigned long GetFamily() const { return this->mFamily; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
-    long GetAirTrafficType() const { return this->mAirTrafficType; }  // inline (EEAMouseClick::Execute 0x403350: the original refuses its early message ctors)
     long GetAttack() const { return this->mAttack; }  // inline (EESMEffect 0x5c2507's free sites)
-    bool GetIsProjectile() const { return this->mIsProjectile; }
-    unsigned char GetDomains() const { return this->mDomains; }
     float GetAcceleration() const { return this->mAcceleration; }  // inline (read as a value)
     // inline (the heal goal's Virtual64 0x22569f loads it as an FP value after the ratio; provisional name)
     float GetHealThreshold() const { return this->mHealThreshold; }
