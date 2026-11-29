@@ -1384,8 +1384,9 @@ pub unsafe extern "C" fn ee_rmap_create_random_map(
     let found = {
         // SAFETY: the caller's guarantee
         let generator = unsafe { CStr::from_ptr(generator) }.to_bytes();
-        // port: the mod's "Age of AI" map type runs the Default generator (Continental's parameters) for now
-        let generator = if generator == b"Age of AI" { b"Continental".as_slice() } else { generator };
+        // port: "Age of AI" (mapgen.c) is registered as its own generator (stage 1) and its map is made by our own
+        // post-processing in create(); keep the name so stages 2-7 see it. The stage-1 .rmv parameter fallback is in
+        // set_up (it runs the Default generator with Continental's parameters).
         let list = generators();
         // `PlatMbsICmp(mName, generator) == 0`
         list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
