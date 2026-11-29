@@ -959,8 +959,7 @@ pub extern "C" fn ee_units_cls_landing_has_arrived(class: u64, unit: u64, value:
 use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, EeUnitsCondIo};
 
 extern "C" {
-    #[link_name = "ee_units_cls_cond_host"]
-    fn cls_cond_host_cxx(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64;
+    pub(crate) fn ee_units_cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64;
 }
 
 /// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
@@ -968,10 +967,11 @@ extern "C" {
 ///
 /// # Safety
 /// The C++ host's: live objects, `io` null or the operation's values.
-pub(crate) unsafe fn ee_units_cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64 {
+pub(crate) unsafe fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsCondIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, io).unwrap_or_else(|| cls_cond_host_cxx(op, a, b, c, d, io))
+        crate::units::uai_fwd_view::cond_fwd(op, a, b, c, io)
+            .unwrap_or_else(|| ee_units_cls_cond_host(op, a, b, c, d, io))
     }
 }
 
@@ -1113,7 +1113,7 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
             if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
                 return v;
             }
-            ee_units_cls_cond_host(op, a, b, c, d, io)
+            cond_host(op, a, b, c, d, io)
         }
     }
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
@@ -1157,7 +1157,7 @@ impl CondHost for ClsGame {
             if let Some(v) = crate::units::cu_view::cond_host_view(op, a, b, c, io) {
                 return v;
             }
-            ee_units_cls_cond_host(op, a, b, c, d, io)
+            cond_host(op, a, b, c, d, io)
         }
     }
     fn landing(&mut self, class: u64, unit: u64, event: u32, animal: bool) -> Option<i32> {
