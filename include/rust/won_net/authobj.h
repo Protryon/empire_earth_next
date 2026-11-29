@@ -115,12 +115,6 @@ long ee_won_authctx_refresh_block(const EeWonAuthCtx *c, uint32_t timeout);
 void ee_won_authctx_set_server_context(const EeWonAuthCtx *c,
                                        void *servers);
 
-/// `GetServerContext()`: a new reference the caller adopts, or NULL.
-///
-/// # Safety
-/// `c` a live context.
-void *ee_won_authctx_server_context(const EeWonAuthCtx *c);
-
 /// `GetServerContext()`'s object without a reference of its own (R6 WON round 33: the C++ SmartPtr takes one; the
 /// auth context's keeps it alive meanwhile); NULL for none.
 ///

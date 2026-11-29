@@ -12,3 +12,6 @@ static IPAddr FromRaw(const EeWonAddr* inRaw) { IPAddr a; a.FromRaw(*inRaw); ret
 static void ToList(void* inList, const EeWonAddr* inRaw) { static_cast<AddrList*>(inList)->push_back(FromRaw(inRaw)); }
 // (R6 WON round 39)
 bool RemoveAddress(const IPAddr& inAddress) { return ee_won_ctx_ip(this->mList, 2, inAddress.GetValue()); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+// a server that failed to the end of the list
+void NotifyFailed(const IPAddr& inAddress) { ee_won_ctx_ip(this->mList, 1, inAddress.GetValue()); } //2ac980

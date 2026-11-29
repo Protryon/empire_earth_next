@@ -1,17 +1,12 @@
 use super::*;
 
-use ee_base::ustring::{ee_uwstring_free, ee_uwstring_init, ee_uwstring_init_text};
-
-/// A `UWideString` in place (no vtable: the helpers never read it).
+/// A `UWideString` in place.
 fn wide(text: &str) -> CppWide {
-    let mut w = CppWide { vtable: core::ptr::null(), s: unsafe { core::mem::zeroed() } };
-    let t = direct::c_text(text.as_bytes());
-    unsafe { ee_uwstring_init_text(&mut w.s, t.as_ptr() as *const c_char) };
-    w
+    CppWide::from_bytes(text.as_bytes())
 }
 
 fn free(w: &mut CppWide) {
-    unsafe { ee_uwstring_free(&mut w.s) };
+    unsafe { w.free() };
 }
 
 /// The `n`th string of the language table: its id and text.
@@ -56,14 +51,13 @@ fn wide_strings_read_and_assign_in_place() {
     assert_eq!(unsafe { wide_bytes(&w) }, b"hello");
     unsafe { wide_assign(&mut w, b"bye\0rest") };
     assert_eq!(unsafe { wide_bytes(&w) }, b"bye");
-    assert_eq!(w.s.length, 3);
+    assert_eq!(unsafe { (*w.rec).length }, 3);
     free(&mut w);
     assert!(unsafe { wide_bytes(core::ptr::null()) }.is_empty());
 }
 
 fn head(text: &str, chat: &str) -> FormCallHead {
-    let mut name = CppWide { vtable: core::ptr::null(), s: unsafe { core::mem::zeroed() } };
-    unsafe { ee_uwstring_init(&mut name.s) };
+    let mut name = CppWide::from_bytes(b"");
     unsafe { wide_assign(&mut name, b"Somebody") };
     // SAFETY: the objects are pointers and a number, all zero
     FormCallHead { o: unsafe { core::mem::zeroed() }, text: wide(text), name, chat: wide(chat) }

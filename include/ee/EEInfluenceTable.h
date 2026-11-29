@@ -28,12 +28,6 @@ public:
     // 0x24495a (EEFOFindNewTargetNearOldTarget.cpp): SumOthersValue over the regions under inTiles
     // Sums the other players' influence values on a rectangle of tiles
     long SumOthersValueOnTiles(unsigned long inPlayer, const U2DRectangle<long>& inTiles) { return this->SumOthersValue(inPlayer, this->GetRegions(inTiles)); }
-    // 0xa5839 / 0xa58a7: the unit's class influence added to (or, clamped at 0, taken from) its owner's and the
-    // total entry of the region of (inX, inY)
-    void AddUnit(EEUnit* inUnit, long inX, long inY)
-        { ee_cp_influence_unit(this->mTable, true, (uint64_t)(uintptr_t)inUnit, (int32_t)inX, (int32_t)inY); }
-    void RemoveUnit(EEUnit* inUnit, long inX, long inY)
-        { ee_cp_influence_unit(this->mTable, false, (uint64_t)(uintptr_t)inUnit, (int32_t)inX, (int32_t)inY); }
     // inline (COMDAT 0xe06f, the original RTSRegionTable's): inTiles' edges in regions
     U2DRectangle<long> GetRegions(const U2DRectangle<long>& inTiles)
     {

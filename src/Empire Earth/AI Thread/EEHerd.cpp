@@ -114,11 +114,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_PASSABLE_BY: return reinterpret_cast<EEUnit*>((uintptr_t)inB)->IsPassableBy(theUnit) ? 1 : 0;
     case EE_CP_HERD_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theUnit, (long)v[0]) ? 1 : 0;
     case EE_CP_HERD_TILE_AT: return (int64_t)EEHerdHandle(gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)v[0], (long)v[1])));
-    case EE_CP_HERD_ATTACKER_NULL: theUnit->mLastAttacker = NULL;
-        return 0;
     case EE_CP_HERD_RELEASE_HELD: theUnit->mHolder->ReleaseHeld(theUnit);
-        return 0;
-    case EE_CP_HERD_HOLDER_NULL: theUnit->mHolder = NULL;
         return 0;
     case EE_CP_HERD_GOAL_AT: return (int64_t)EEHerdHandle(theUnit->mGoalQueues[0].mGoals[(size_t)v[0]]);
     case EE_CP_HERD_GOAL_IS_LOCATION: return EELocationGoalCast(theGoal) != NULL ? 1 : 0;
@@ -129,11 +125,11 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_NEW_LOCATION_AT:
         return (int64_t)EEHerdHandle(EEUGRust::NewLocation(reinterpret_cast<GE3DPoint*>(io->f), v[0] != 0, v[1] != 0, v[2] != 0, io->f[3], false, false));
     case EE_CP_HERD_NEW_ATTACK: return (int64_t)EEHerdHandle(EEUGRust::NewAttackUnit(theUnit, static_cast<EEUnit*>(EEHerdUnit(inB)), true, false));
-    case EE_CP_HERD_SET_GOAL: theUnit->SetGoal(theGoal, v[0] != 0, 0);
+    case EE_CP_HERD_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)theGoal, v[0] != 0, (int32_t)0);
         return 0;
-    case EE_CP_HERD_START_ACTION: theUnit->StartAction((long)v[0]);
+    case EE_CP_HERD_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theUnit, (long)v[0], 0, 0);
         return 0;
-    case EE_CP_HERD_ACTION_CHANGED: theUnit->mUnitClass->ActionChanged(theUnit);
+    case EE_CP_HERD_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theUnit->mUnitClass, theUnit, 0, 0, 0, 0.0f);
         return 0;
     case EE_CP_HERD_DELETE_GOAL: delete theGoal;
         return 0;

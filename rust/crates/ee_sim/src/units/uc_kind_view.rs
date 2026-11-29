@@ -61,7 +61,7 @@ fn goal_kind(goal: u64) -> Option<i64> {
         return None;
     }
     // SAFETY: a live goal's kind byte
-    Some(i64::from(unsafe { std::ptr::read((goal as usize + layout().goal_kind as usize) as *const u8) }))
+    Some(i64::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) }))
 }
 
 /// `unit->mInitialContactLocation = (f[0], f[1], f[2])`.
@@ -104,8 +104,7 @@ fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
 }
 
 fn computer_player(x: &Ctx<'_>) -> Option<i64> {
-    // SAFETY: the unit's player's pointer member
-    Some(unsafe { word(x.u()?.player()?.handle(), layout().player_computer_player) } as i64)
+    Some(x.u()?.player()?.computer_player_handle() as i64)
 }
 
 fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {

@@ -9,19 +9,15 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/U2DSparseArray.h"
 
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPhysicsModel.h"
 #include "ee/EEFormation.h"
-#include "ee/EEAIArea.h"
 #include "ee/EETown.h"
 #include "rust/sim/units.h"
 
@@ -50,21 +46,21 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_NEW_ATTACK_ORDER: return (int64_t)(uintptr_t)EEUnitGoal::NewAttackUnit(Of<EEComplexUnit>(inA), Of<EEUnit>(inB), true, false);
     case EE_UNITS_SWEEP_OP_POSITION: Of<EEUnit>(inA)->GetPosition(thePoint); return 0;
     case EE_UNITS_SWEEP_OP_NEW_LOCATION_ORDER: return (int64_t)(uintptr_t)EEUnitGoal::NewLocation(&thePoint, false, true, false, 0.0f, false, 0);
-    case EE_UNITS_SWEEP_OP_SET_GOAL: Of<EEComplexUnit>(inA)->SetGoal(Of<EEUnitGoal>(inB), 0, 0); return 0;
+    case EE_UNITS_SWEEP_OP_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)Of<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(Of<EEUnitGoal>(inB)), 0, (int32_t)0); return 0;
     case EE_UNITS_SWEEP_OP_GROUP_NEW: return (int64_t)(uintptr_t)EEActiveGroup::New(Of<EEPlayer>(inA));
     case EE_UNITS_SWEEP_OP_ADD_MEMBER: ee_units_group_do(Of<EEActiveGroup>(inA), true ? 13 : 14, Of<EEComplexUnit>(inB)); return 0;
     case EE_UNITS_SWEEP_OP_FORMATION_CREATE: return (int64_t)(uintptr_t)EEFormation::Create((long)inA);
     case EE_UNITS_SWEEP_OP_SET_FORMATION: ee_units_group_set_formation(static_cast<EEGroup*>(Of<EEActiveGroup>(inA)), Of<EEFormation>(inB)); return 0;
     case EE_UNITS_SWEEP_OP_FORMATION_DEREFERENCE: Of<EEFormation>(inA)->Dereference(); return 0;
-    case EE_UNITS_SWEEP_OP_GROUP_SET_GOAL: Of<EEActiveGroup>(inA)->SetGoal(Of<EEUnitGoal>(inB), inC != 0); return 0;
-    case EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP: Of<EEActiveGroup>(inA)->GetPlayer()->AddPendingGroup(Of<EEActiveGroup>(inA)); return 0;
-    case EE_UNITS_SWEEP_OP_PLAN: Of<EEActiveGroup>(inA)->Plan(); return 0;
+    case EE_UNITS_SWEEP_OP_GROUP_SET_GOAL: ee_units_group_set_goal(Of<EEActiveGroup>(inA), Of<EEUnitGoal>(inB), inC != 0); return 0;
+    case EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP: ee_units_player_groups_push(Of<EEActiveGroup>(inA)->GetPlayer()->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, Of<EEActiveGroup>(inA)); return 0;
+    case EE_UNITS_SWEEP_OP_PLAN: ee_units_ag_plan((uint64_t)(uintptr_t)Of<EEActiveGroup>(inA)); return 0;
     case EE_UNITS_SWEEP_OP_TOWN_PATROL: return (int64_t)(uintptr_t)Of<EETown>(inA)->mPatrolGroup;
     case EE_UNITS_SWEEP_OP_RANDOM: return gPhysics->GetRandom(0L, 0x3fffffffL);
     case EE_UNITS_SWEEP_OP_GOAL_LOCATION: Of<EEUnitGoal>(inA)->GetGoalLocation(thePoint); return 0;
     case EE_UNITS_SWEEP_OP_GROUP_MOVEMENT: static_cast<EEUGRust*>(Of<EEUnitGoal>(inA))->SetUseGroupMovement(inB != 0); return 0;
-    case EE_UNITS_SWEEP_OP_PENDING_GROUPS: return (int64_t)Of<EEPlayer>(inA)->GetNumPendingGroups();
-    case EE_UNITS_SWEEP_OP_TELL: Of<EEActiveGroup>(inA)->TellGroup(Of<EEComplexUnit>(inB), thePoint); return 0;
+    case EE_UNITS_SWEEP_OP_PENDING_GROUPS: return (int64_t)ee_units_player_groups_len(Of<EEPlayer>(inA)->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING);
+    case EE_UNITS_SWEEP_OP_TELL: ee_units_group_tell(Of<EEActiveGroup>(inA), Of<EEComplexUnit>(inB), (const float(*)[3])&thePoint.mX); return 0;
     // the goals (ag_sweep.rs EE_UNITS_SWEEP_GOAL_*): unit a, target b (a unit or a patrol group), the point
     case EE_UNITS_SWEEP_OP_GOAL_MOVE: return (int64_t)(uintptr_t)EEUGRust::NewLocation(&thePoint, true, true, ioPoint[3] != 0.0f, ioPoint[3], false, 0);
     case EE_UNITS_SWEEP_OP_GOAL_ATTACK_UNIT: return (int64_t)(uintptr_t)EEUGRust::NewAttackUnit(Of<EEComplexUnit>(inA), Of<EEUnit>(inB), true, false);

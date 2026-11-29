@@ -93,14 +93,6 @@ impl FtpGet {
         }
     }
 
-    /// `FTPGetOp(host, remotePath)`
-    pub(crate) fn new(host: &[u8], remote_path: &[u8]) -> FtpGet {
-        let mut f = FtpGet::init();
-        f.host = host.to_vec();
-        f.set_remote_path(remote_path);
-        f
-    }
-
     /// `FTPGetOp(url, doExtractUserAndPassword)`
     pub(crate) fn from_url(url: &[u8], extract: bool) -> FtpGet {
         let mut f = FtpGet::init();
@@ -446,22 +438,6 @@ impl Plan for FtpGet {
         .filter(|o| !o.is_none())
         .collect()
     }
-}
-
-/// `new FTPGetOp(host, remotePath)`: the Rust op a `RustServerOp` runs.
-///
-/// # Safety
-/// The texts hold their lengths' bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_ftpget_new(
-    host: *const u8,
-    host_len: usize,
-    path: *const u8,
-    path_len: usize,
-) -> *mut EeWonHostOp {
-    // SAFETY: the contract
-    let (h, p) = unsafe { (crate::ffi::bytes(host, host_len), crate::ffi::bytes(path, path_len)) };
-    EeWonHostOp::boxed(FtpGet::new(h, p))
 }
 
 /// `new FTPGetOp(url, doExtractUserAndPassword)`: the Rust op a `RustServerOp` runs.

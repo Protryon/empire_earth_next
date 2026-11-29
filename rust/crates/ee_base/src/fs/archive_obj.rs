@@ -19,7 +19,7 @@ use std::ptr;
 
 use crate::ustring::{
     ee_ustring_assign, ee_ustring_change_case, ee_ustring_concat, ee_ustring_concat_text, ee_ustring_copy,
-    ee_ustring_find, ee_ustring_free, ee_ustring_init_copy,
+    ee_ustring_find, ee_ustring_init_copy,
 };
 
 use crate::fs::archive::{Archive, FatEntry};
@@ -136,7 +136,7 @@ impl Local {
 impl Drop for Local {
     fn drop(&mut self) {
         // SAFETY: a live record
-        unsafe { ee_ustring_free(self.0.us()) };
+        unsafe { self.0.free() };
     }
 }
 
@@ -399,11 +399,11 @@ unsafe fn fat_name(root: *const EeFsSpec, file: *const EeFsSpec, out: &mut EeFsS
     let root_path = Local::concat(&(*root).volume, &(*root).directory);
     let name = Local::concat(&(*file).volume, &(*file).directory);
     let name = Local::concat(&name.0, &(*file).file);
-    let mut offset = ee_ustring_find(name.0.usc(), root_path.0.string, root_path.0.length, 0, false);
+    let mut offset = ee_ustring_find(name.0.usc(), root_path.0.string(), root_path.0.length(), 0, false);
     verify(offset == 0, 296, c"theOffset == 0");
-    offset = offset.wrapping_add(root_path.0.length);
-    verify(offset < name.0.length, 298, c"theOffset < theFilename.GetLength()");
-    ee_ustring_copy(out.us(), name.0.usc(), offset, name.0.length.wrapping_sub(offset), 0, false);
+    offset = offset.wrapping_add(root_path.0.length());
+    verify(offset < name.0.length(), 298, c"theOffset < theFilename.GetLength()");
+    ee_ustring_copy(out.us(), name.0.usc(), offset, name.0.length().wrapping_sub(offset), 0, false);
 }
 
 /// The table entry for one file: its compressed length under its lower-cased relative name.
@@ -419,7 +419,7 @@ unsafe fn add_to_fat(
     fat_name(root, file, &mut name.0);
     let mut key = Local::copy_of(&name.0);
     ee_ustring_change_case(key.0.us(), false);
-    verify(key.0.length == name.0.length, line, c"theKey.GetLength() == theFilename.GetLength()");
+    verify(key.0.length() == name.0.length(), line, c"theKey.GetLength() == theFilename.GetLength()");
     (*(*a).table).fat_insert(key.0.bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
 }
 
@@ -792,9 +792,9 @@ mod tests {
             assert_eq!(std::fs::read(dir.join("out").join("sub").join("b.dat")).unwrap(), vec![7u8; 5000]);
             ee_fs_arch_finish(&mut *a);
             ee_fs_spec_finish(&mut a.archive_file);
-            ee_ustring_free(a.archive_file.volume.us());
-            ee_ustring_free(a.archive_file.directory.us());
-            ee_ustring_free(a.archive_file.file.us());
+            a.archive_file.volume.free();
+            a.archive_file.directory.free();
+            a.archive_file.file.free();
         }
         crate::plat_core::test_remove_dir(&dir);
     }

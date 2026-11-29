@@ -20,16 +20,23 @@
 use std::marker::PhantomData;
 use std::os::raw::{c_long, c_ulong};
 
+use crate::app::options_fields::EeAppOptionsFields;
+use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::physics_save::EeUnitsPhysicsSaved;
 use crate::units::player_lists::{
-    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_SIGHT_SHARERS, EE_UNITS_LISTS_TOWNS,
+    EeUnitsPlayerLists, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PENDING,
+    EE_UNITS_LISTS_SIGHT_SHARERS, EE_UNITS_LISTS_TOWNS,
 };
+use crate::units::player_objects::{EePlayerHead, EeUnitsPlayerObjects};
 use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use crate::world::unit_class_fields::EeUnitsUnitClassFields;
-use crate::world::unit_fields::{bool_byte, EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+use crate::world::unit_fields::{
+    bool_byte, EeCxxComputerPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeUnitsComplexUnitFields,
+    EeUnitsRtsUnitFields, EeUnitsUnitFields,
+};
 
 // `RTSUnit::mObjectKind`'s values: an `EEUnit`, an `EEComplexUnit` (0: an `RTSUnit`).
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT as OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT as OBJECT_UNIT};
@@ -115,7 +122,7 @@ macro_rules! plain_reads {
         }
     )*};
 }
-plain_reads!(u8, u16, u32, u64, i8, i16, i32, i64, usize, isize, f32, f64);
+plain_reads!(u8, u16, u32, u64, i8, i16, i32, i64, usize, isize, f32, f64, ee_base::math::types::GeColor);
 
 impl FieldRead for bool {
     unsafe fn read_field(p: *const Self) -> Self {
@@ -238,7 +245,7 @@ impl<'t> UnitView<'t> {
         }
         let object = handle as usize;
         // SAFETY: the caller's contract: a live unit, whose kind byte is readable
-        let kind: u8 = unsafe { member(object, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(object, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object, kind, _t: PhantomData })
     }
@@ -257,7 +264,7 @@ impl<'t> UnitView<'t> {
             return None;
         }
         // SAFETY: a live unit's pointer members name live units
-        let kind: u8 = unsafe { member(handle, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(handle, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {handle:#x} is not a unit (kind byte {kind})");
         Some(UnitView { object: handle, kind, _t: PhantomData })
     }
@@ -335,22 +342,22 @@ impl<'t> UnitView<'t> {
     /// `mNext`: the next unit of its owner's list
     pub fn next(&self) -> Option<UnitView<'t>> {
         // SAFETY: a live unit's pointer member
-        self.other(unsafe { pointer(self.object, self.l().unit_next) })
+        self.other(unsafe { pointer(self.object, self.l().unit_next()) })
     }
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
         // SAFETY: as above
-        TileView::at(unsafe { pointer(self.object, self.l().unit_tile) })
+        TileView::at(unsafe { pointer(self.object, self.l().unit_tile()) })
     }
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
         // SAFETY: as above
-        PlayerView::at(unsafe { pointer(self.object, self.l().unit_player) })
+        PlayerView::at(unsafe { pointer(self.object, self.l().unit_player()) })
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
         // SAFETY: as above
-        unsafe { pointer(self.object, self.l().unit_tile_node) != 0 }
+        unsafe { pointer(self.object, self.l().unit_tile_node()) != 0 }
     }
 
     // -- EEUnit
@@ -729,13 +736,14 @@ impl<'t> UnitView<'t> {
     }
 }
 
-/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`).
+/// `EEHerd::mID` of a live herd (`UnitView::herd_handle`; its record `EeHerdFields`'s).
 ///
 /// # Safety
 /// `herd` is a live `EEHerd*`.
 pub unsafe fn herd_id(herd: u64) -> u16 {
+    let f = (herd as usize + layout().herd_fields as usize) as *const crate::cp::herd::EeHerdFields;
     // SAFETY: the caller's contract
-    unsafe { member(herd as usize, layout().herd_id) }
+    unsafe { (*f).mID }
 }
 
 /// A goal's `mKind` and `mID` (None for 0).
@@ -743,10 +751,9 @@ fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
         return None;
     }
-    let l = layout();
+    use crate::units::goal_obj::{goal_id_at, goal_kind_at};
     // SAFETY: a live unit's goal is live while it points to it
-    let (kind, id): (u8, c_ulong) = unsafe { (member(goal, l.goal_kind), member(goal, l.goal_id)) };
-    Some((kind, id as u32))
+    Some(unsafe { (goal_kind_at(goal), goal_id_at(goal) as u32) })
 }
 
 /// A unit class (`EEUnitClass`).
@@ -981,15 +988,19 @@ impl<'t> PlayerView<'t> {
     }
     /// `RTSPlayer`'s record (`EeUnitsRtsPlayerFields`)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsPlayerFields> {
-        Record::at(self.object, layout().rts_player_fields)
+        Record::at(self.object, std::mem::offset_of!(EePlayerHead, rts) as u64)
     }
     /// `EEPlayer`'s saved numbers (`EeUnitsPlayerSaved`)
     pub fn saved(&self) -> Record<'t, EeUnitsPlayerSaved> {
-        Record::at(self.object, layout().player_saved)
+        Record::at(self.object, std::mem::offset_of!(EePlayerHead, saved) as u64)
     }
     /// `EEPlayer`'s other plain members (`EeUnitsPlayerFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsPlayerFields> {
-        Record::at(self.object, layout().player_fields)
+        Record::at(self.object, std::mem::offset_of!(EePlayerHead, fields) as u64)
+    }
+    /// `EEPlayer`'s pointer members (`EeUnitsPlayerObjects`)
+    pub fn objects(&self) -> Record<'t, EeUnitsPlayerObjects> {
+        Record::at(self.object, std::mem::offset_of!(EePlayerHead, objects) as u64)
     }
     /// `mPlayerID` (the index into another player's `mEnemies`)
     pub fn id(&self) -> u32 {
@@ -1008,13 +1019,13 @@ impl<'t> PlayerView<'t> {
     }
     /// `mColor`'s red, green, blue
     pub fn color(&self) -> [f32; 3] {
-        // SAFETY: a live player's colour member
-        unsafe { member(self.object, layout().player_color) }
+        let c: ee_base::math::types::GeColor = crate::world_field!(self.objects(), mColor);
+        [c.red, c.green, c.blue]
     }
     /// `mSelectedGroup`'s handle (an `EESelectedGroup*`, 0: none)
     pub fn selected_group_handle(&self) -> u64 {
-        // SAFETY: a live player's pointer member
-        unsafe { pointer(self.object, layout().player_selected_group) as u64 }
+        let g: *mut EeCxxSelectedGroup = crate::world_field!(self.objects(), mSelectedGroup);
+        g as u64
     }
     /// `mSelectedGroup`
     pub fn selected_group(&self) -> Option<GroupView<'t>> {
@@ -1022,18 +1033,32 @@ impl<'t> PlayerView<'t> {
     }
     /// `mViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn viewed_unit_handle(&self) -> u64 {
-        // SAFETY: a live player's pointer member
-        unsafe { pointer(self.object, layout().player_viewed_unit) as u64 }
+        let u: *mut EeCxxRtsUnit = crate::world_field!(self.objects(), mViewedUnit);
+        u as u64
     }
     /// `mSelectedViewedUnit`'s handle (an `RTSUnit*`, 0: none)
     pub fn selected_viewed_unit_handle(&self) -> u64 {
-        // SAFETY: a live player's pointer member
-        unsafe { pointer(self.object, layout().player_selected_viewed_unit) as u64 }
+        let u: *mut EeCxxRtsUnit = crate::world_field!(self.objects(), mSelectedViewedUnit);
+        u as u64
     }
     /// `mComputerPlayer != NULL`
     pub fn has_computer_player(&self) -> bool {
-        // SAFETY: a live player's pointer member
-        unsafe { pointer(self.object, layout().player_computer_player) != 0 }
+        self.computer_player_handle() != 0
+    }
+    /// `mComputerPlayer`'s handle (an `EEComputerPlayer*`, 0: a human player)
+    pub fn computer_player_handle(&self) -> u64 {
+        let cp: *mut EeCxxComputerPlayer = crate::world_field!(self.objects(), mComputerPlayer);
+        cp as u64
+    }
+    /// `mActiveGroup`'s handle (an `EESelectedGroup*`)
+    pub fn active_group_handle(&self) -> u64 {
+        let g: *mut EeCxxSelectedGroup = crate::world_field!(self.objects(), mActiveGroup);
+        g as u64
+    }
+    /// `mGroups[i]`'s handle (a hot-key `EEGroup*`; 0 past the 20)
+    pub fn hot_key_group_handle(&self, i: usize) -> u64 {
+        let groups: [*mut crate::world::unit_fields::EeCxxGroup; 20] = crate::world_field!(self.objects(), mGroups);
+        groups.get(i).map_or(0, |&g| g as u64)
     }
     /// `mEnemies[player]` (non-zero: at war; 0 past the table)
     pub fn enemy(&self, player: usize) -> u64 {
@@ -1042,36 +1067,20 @@ impl<'t> PlayerView<'t> {
     }
     /// `mFirstUnit`: the first unit of its list (then [`UnitView::next`])
     pub fn first_unit(&self) -> Option<UnitView<'t>> {
-        // SAFETY: a live player's list head is a live unit or 0
-        let first = unsafe { pointer(self.object, layout().player_first_unit) };
+        // a live player's list head is a live unit or 0
+        let first: *mut EeCxxUnit = crate::world_field!(self.objects(), mFirstUnit);
+        let first = first as usize;
         if first == 0 {
             return None;
         }
         // SAFETY: as above
-        let kind: u8 = unsafe { member(first, layout().unit_object_kind) };
+        let kind: u8 = unsafe { member(first, layout().unit_object_kind()) };
         debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: a player's unit {first:#x} of kind {kind}");
         Some(UnitView { object: first, kind, _t: PhantomData })
     }
     /// Its units in list order (`mFirstUnit`, then each unit's `mNext`).
     pub fn units(&self) -> impl Iterator<Item = UnitView<'t>> {
         std::iter::successors(self.first_unit(), |u| u.next())
-    }
-    /// The begin and end of the pointer vector at `at`
-    fn vector(&self, at: u64) -> (usize, usize) {
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: a live player's vector member: its first two words are its begin and end (EEWorldLayout.cpp checks)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
-    }
-    fn vector_len(&self, at: u64) -> usize {
-        let (begin, end) = self.vector(at);
-        (end - begin) / std::mem::size_of::<usize>()
-    }
-    fn vector_at(&self, at: u64, i: usize) -> u64 {
-        if i >= self.vector_len(at) {
-            return 0;
-        }
-        // SAFETY: an element of the vector
-        unsafe { pointer(self.vector(at).0, (i * std::mem::size_of::<usize>()) as u64) as u64 }
     }
     /// `mSharedLOS` (the saved record's)
     pub fn shared_los(&self) -> bool {
@@ -1083,8 +1092,8 @@ impl<'t> PlayerView<'t> {
     }
     /// The player's Rust list `list` (`mLists`, ee_units player_lists.rs; empty without one)
     pub fn list(&self, list: u32) -> &[u64] {
-        // SAFETY: a live player's lists (made by its constructor, freed by its destructor) or 0
-        let lists = unsafe { pointer(self.object, layout().player_lists) } as *const EeUnitsPlayerLists;
+        // a live player's lists (made by its constructor, freed by its destructor) or 0
+        let lists: *mut EeUnitsPlayerLists = crate::world_field!(self.objects(), mLists);
         // SAFETY: as above; nothing changes them while the world is read
         unsafe { lists.as_ref() }.and_then(|l| l.lists.get(list as usize)).map_or(&[], Vec::as_slice)
     }
@@ -1107,10 +1116,10 @@ impl<'t> PlayerView<'t> {
     }
     /// `mPendingUnits.size()`, `mPendingUnits[i]`'s handle
     pub fn pending_units_len(&self) -> usize {
-        self.vector_len(layout().player_pending_units)
+        self.list(EE_UNITS_LISTS_PENDING).len()
     }
     pub fn pending_unit_handle(&self, i: usize) -> u64 {
-        self.vector_at(layout().player_pending_units, i)
+        self.list_at(EE_UNITS_LISTS_PENDING, i)
     }
     /// `mTowns`, `mHerds`: their sizes and entries' handles (`EETown*`, `EEHerd*`)
     pub fn towns_len(&self) -> usize {
@@ -1146,16 +1155,22 @@ impl<'t> WorldView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
+    /// `RTSWorld`'s record (`EeRtsWorldFields`)
+    pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
+        Record::at(self.object, layout().rts_world_fields)
+    }
+    /// `EEWorld`'s record (`EeWorldFields`)
+    pub fn fields(&self) -> Record<'t, EeWorldFields> {
+        Record::at(self.object, layout().world_fields)
+    }
     /// `mNumPlayers`
     pub fn num_players(&self) -> u64 {
-        // SAFETY: the world's member
-        let v: c_ulong = unsafe { member(self.object, layout().world_num_players) };
+        let v: c_ulong = crate::world_field!(self.rts(), mNumPlayers);
         v as u64
     }
     /// `mCurrentPlayer` (the local player's index)
     pub fn current_player_index(&self) -> i64 {
-        // SAFETY: as above
-        let v: c_long = unsafe { member(self.object, layout().world_current_player) };
+        let v: c_long = crate::world_field!(self.fields(), mCurrentPlayer);
         v as i64
     }
     /// `mPlayers[index]` (None past the 17 slots or for an empty slot)
@@ -1163,45 +1178,43 @@ impl<'t> WorldView<'t> {
         if index >= EE_WORLD_PLAYER_SLOTS {
             return None;
         }
-        let at = layout().world_players + (index * std::mem::size_of::<usize>()) as u64;
-        // SAFETY: an element of the world's player array
-        PlayerView::at(unsafe { pointer(self.object, at) })
+        // SAFETY: an element of the live world's player array (the view's contract)
+        let p = unsafe { core::ptr::addr_of!((*self.rts().ptr()).mPlayers[index]).read() };
+        PlayerView::at(p as usize)
     }
     /// `GetCurrentPlayer()`: `mPlayers[mCurrentPlayer]`
     pub fn current_player(&self) -> Option<PlayerView<'t>> {
         usize::try_from(self.current_player_index()).ok().and_then(|i| self.player(i))
     }
-    fn flag(&self, offset: u64) -> bool {
-        // SAFETY: one of the world's bool members
-        unsafe { member::<bool>(self.object, offset) }
-    }
     /// `mGameSpeed`
     pub fn game_speed(&self) -> f32 {
-        // SAFETY: the world's member
-        unsafe { member(self.object, layout().world_game_speed) }
+        crate::world_field!(self.rts(), mGameSpeed)
     }
     /// `mPopulationLimit`
     pub fn population_limit(&self) -> i64 {
-        // SAFETY: as above
-        let v: c_long = unsafe { member(self.object, layout().world_population_limit) };
+        let v: c_long = crate::world_field!(self.rts(), mPopulationLimit);
         v as i64
     }
-    /// `mPlayerPopulationLimit` (RTSWorld's `long` right after `mPopulationLimit`: EEPlayer.cpp asserts it)
+    /// `mPlayerPopulationLimit`
     pub fn player_population_limit(&self) -> i64 {
-        // SAFETY: as above
-        let v: c_long =
-            unsafe { member(self.object, layout().world_population_limit + std::mem::size_of::<c_long>() as u64) };
+        let v: c_long = crate::world_field!(self.rts(), mPlayerPopulationLimit);
         v as i64
     }
     /// `mNumberOfWondersToWin`
     pub fn wonders_to_win(&self) -> u64 {
-        // SAFETY: as above
-        let v: c_ulong = unsafe { member(self.object, layout().world_wonders_to_win) };
+        let v: c_ulong = crate::world_field!(self.fields(), mNumberOfWondersToWin);
         v as u64
     }
-    /// `&mGameOptions` (an `EEGameOptions*`; no view of it yet)
+    /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
         (self.object + layout().world_game_options as usize) as u64
+    }
+    /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
+    pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
+        Record::at(
+            self.game_options_handle() as usize,
+            core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
+        )
     }
     /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
     /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold
@@ -1212,28 +1225,28 @@ impl<'t> WorldView<'t> {
         crate::app::ghosts::at(i) as u64
     }
     pub fn victory_enabled(&self) -> bool {
-        self.flag(layout().world_victory_enabled)
+        crate::world_field!(self.fields(), mVictoryEnabled)
     }
     pub fn game_screen_active(&self) -> bool {
-        self.flag(layout().world_game_screen_active)
+        crate::world_field!(self.fields(), mGameScreenActive)
     }
     pub fn loading_saved_game(&self) -> bool {
-        self.flag(layout().world_loading_saved_game)
+        crate::world_field!(self.fields(), mLoadingSavedGame)
     }
     pub fn cheats_enabled(&self) -> bool {
-        self.flag(layout().world_cheats_enabled)
+        crate::world_field!(self.fields(), mCheatsEnabled)
     }
     pub fn in_cinematic(&self) -> bool {
-        self.flag(layout().world_in_cinematic)
+        crate::world_field!(self.fields(), mInCinematic)
     }
     pub fn user_paused(&self) -> bool {
-        self.flag(layout().world_user_paused)
+        crate::world_field!(self.fields(), mUserPaused)
     }
     pub fn using_carbon(&self) -> bool {
-        self.flag(layout().world_using_carbon)
+        crate::world_field!(self.fields(), mUsingCarbon)
     }
     pub fn teams_locked(&self) -> bool {
-        self.flag(layout().world_teams_locked)
+        crate::world_field!(self.fields(), mTeamsLocked)
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
@@ -1266,8 +1279,7 @@ impl<'t> WorldView<'t> {
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
-        // SAFETY: the world's pointer member
-        let map = unsafe { pointer(self.object, layout().world_map) };
+        let map = crate::world_field!(self.rts(), mMap) as usize;
         (map != 0).then_some(MapView { object: map, _t: PhantomData })
     }
 }
@@ -1293,7 +1305,7 @@ impl<'t> MapView<'t> {
     }
     /// `RTSMap`'s record (`EeUnitsRtsMapFields`)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {
-        Record::at(self.object, layout().rts_map_fields)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64)
     }
     /// `EEMap`'s record (`EeUnitsMapFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {
@@ -1415,7 +1427,7 @@ impl<'t> TileView<'t> {
                 return None;
             }
             // SAFETY: a live node references its unit
-            let kind: u8 = unsafe { member(unit, l.unit_object_kind) };
+            let kind: u8 = unsafe { member(unit, l.unit_object_kind()) };
             Some(UnitView { object: unit, kind, _t: PhantomData })
         })
     }

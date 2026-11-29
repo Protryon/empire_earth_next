@@ -79,13 +79,12 @@ pub const EE_SCREENS_SEUNX_RELEASE_ACTION: u32 = 46;
 pub const EE_SCREENS_SEUNX_RELEASE_BITMAP: u32 = 47;
 pub const EE_SCREENS_SEUNX_RELEASE_EVENT: u32 = 48;
 pub const EE_SCREENS_SEUNX_DELETE_PANEL: u32 = 49;
-/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, player,
-/// state; its gate's tile x, y, technology, direction.
+/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
+/// its gate's tile x, y, technology, direction.
 pub const EE_SCREENS_SEUNX_SEW_ACTION: u32 = 50;
 pub const EE_SCREENS_SEUNX_WALL_START: u32 = 51;
 pub const EE_SCREENS_SEUNX_WALL_END: u32 = 52;
 pub const EE_SCREENS_SEUNX_WALL_TECH: u32 = 53;
-pub const EE_SCREENS_SEUNX_WALL_PLAYER: u32 = 54;
 pub const EE_SCREENS_SEUNX_WALL_STATE: u32 = 55;
 pub const EE_SCREENS_SEUNX_GATE_TILE_X: u32 = 56;
 pub const EE_SCREENS_SEUNX_GATE_TILE_Y: u32 = 57;
@@ -193,6 +192,10 @@ pub const EE_SCREENS_SEUNX_KEY_PRESSED: u32 = 132;
 pub const EE_SCREENS_SEUNX_KEY_DOWN: u32 = 133;
 /// `new EESEARust(kSEADeleteUnit, NULL, -1, player i1, i0 != 0)`.
 pub const EE_SCREENS_SEUNX_DELETE_ACTION: u32 = 134;
+/// The tab p1's gate's and wall's records into the out slot p0 (`&mBuildGate`, `&mBuildWall`: editor_unit_ffi.rs
+/// answers their members' statements over them).
+pub const EE_SCREENS_SEUNX_GATE_FIELDS: u32 = 135;
+pub const EE_SCREENS_SEUNX_WALL_FIELDS: u32 = 136;
 
 // round 6 (4000..)
 /// Bitmap p1's Rust object (`EeGeBitmap`); Rust's own statement (`ge_op`): the bitmap p0's

@@ -85,9 +85,10 @@
 #include "platform/PlatWindow.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_lobby/eecolor.h"
 #include "rust/won_lobby/eeglue.h"
+#include "rust/won_lobby/lobbyprv.h"
+#include "rust/game/won_glue.h"
 #include "rust/won_lobby/rows.h"
 #include "rust/won_lobby/eesound.h"
 #include <stdlib.h>
@@ -102,6 +103,39 @@ extern char gEmptyString[];                 // 0x8e5b98 (pooled ""; as EEWonNet.
 
 typedef EeWonEeGlueCall GL;
 static intptr_t Glue(GL inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_eeglue_call(inCall, a, b, c); }
+
+// ---- EELobbyResource.cpp until R6 WON GUI round 41 (the EE lobby's text resources)
+// C:\EEX\Empire Earth\WONAPI\WONLobby\GameCode\EmpireEarth\EELobbyResource.cpp (file name inferred: no __FILE__;
+// it sorts after EELobbyPlayerOptionsCtrl.cpp and before the sound classes). The game lobby's text resources, in the
+// shape of WONAPI's generated resource units: 73 GUIString globals (init chains 0x69a43d..0x69b1ed, definition order
+// = table order), the loader registration, the section loader and the reset: 0x69a43d..0x69ce06 (the
+// GUIString::operator= COMDAT closes it). Every name here is a provisional name. R6 WONLobby round 5: each string's
+// section and key are ee_won's eeresource.rs rows (in this table's order); the loader and the reset run over them.
+// R6 WONLobby round 6: the 73 globals are one array of the rows' strings (row i the original's table entry i); the
+// lobby's code names a string by its global's name through its row (EE_LOBBY_STRING, EELobbyGameCode.h). Their init
+// chains (0x69a43d..0x69b1ed: four SYNTHETIC functions each) went with them. R6 WON GUI round 40: the strings and
+// the reset are eeresource.rs's (the getters inline in EELobbyGameCode.h).
+
+// 0x8d0ec8: the strings by id (EELobbyResource_GetString), the original's 73 globals in their order
+static const size_t kEELobbyStringCount = 73;
+
+// the loader's and the reset's statements (R6 WON round 34: their loops are ee_won's eeresource.rs; a read that
+// throws is kept and the loader rethrows it, never through a Rust frame)
+static intptr_t EELobbyResourceHost(EeWonEeResOp inOp, void* inTable, intptr_t a, intptr_t b, intptr_t c)
+{
+    switch (inOp) {
+    case EeWonEeResOp::Config: return WON_GUARDED(static_cast<ResourceConfigTable*>(inTable)->SafeGetConfig(reinterpret_cast<const char*>(a)));
+    case EeWonEeResOp::Read: return WON_GUARDED_V(*static_cast<GUIString*>(ee_won_eeresource_string((size_t)a)) = reinterpret_cast<ResourceConfig*>(b)->SafeGetString(reinterpret_cast<const char*>(c)));
+    }
+    return 0;
+}
+
+// Loads the game options, player options, connect, file dialog, game status and lobby texts from resources (ee_won's
+// rows in order: a section is looked up where it changes, as the original's statements did)
+static void EELobbyResource_Load(ResourceConfigTable* inTable)
+{
+    WonRethrow(ee_won_eeresource_load(inTable, kEELobbyStringCount, EELobbyResourceHost));
+}
 
 // ---- the colour button and chooser (EELobbyColorButton.cpp's classes; the Rust objects' shells)
 
@@ -162,7 +196,7 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::BaseEvent: reinterpret_cast<Button*>(a)->BaseCall(EeWonCompCall::HandleEvent, b); return 0;
     case Op::BaseAddedToParent: aComp->BaseCall(EeWonCompCall::AddedToParent); return 0;
     case Op::BaseMouseExit: aComp->BaseCall(EeWonCompCall::MouseExit); return 0;
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
+    case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
@@ -272,15 +306,14 @@ static bool gEELobbyShown;
 static const int kEELobbySurfaceWidth = 1024;
 static const int kEELobbySurfaceHeight = 768;
 static unsigned long sEELobbyStartTime;
-// the network game functions' locals (eegamefn.rs): the host's player, the join's strings and request, the start's
-// player copy, the local address handed out
+// the network game functions' locals (eegamefn.rs): the host's player, the join's strings and request, the local address
+// handed out (the start's player copy is ee_game won_glue.rs's)
 static EEGameOptionsPlayer sEELobbyHostMe;
 static UString sEELobbyJoinAddress;
 static UString sEELobbyJoinService;
 static UWideString sEELobbyJoinGameName;
 static UWideString sEELobbyJoinName;
 static NEMessage* sEELobbyJoinRequest;
-static EEGameOptionsPlayer sEELobbyStartPlayer;
 static UWideString sEELocalAddress;
 void EELobbyInit();
 
@@ -414,7 +447,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     EEGameOptions* anOptions = reinterpret_cast<EEGameOptions*>(a);
     EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
     case Op::GameIsHost: return reinterpret_cast<LobbyGame*>(a)->GetIsHost() ? 1 : 0;
     case Op::ItemGame: return ee_won_lobby_rows_ctl_op(EeWonLobbyCtlOp::RowGame, a, 0, 0); // a game list row's (rows.rs)
@@ -431,12 +463,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ComboClear: reinterpret_cast<ComboBox*>(a)->Clear(true); return 0;
     case Op::ComboAddMapType: reinterpret_cast<ComboBox*>(a)->AddString(EELobbyToGUIString(EERMGetGeneratorDisplayName((unsigned long)b))); return 0;
     case Op::LobbyClose: EELobbyClose(); return 0;
-    case Op::ResourceDestroy: EELobbyResource_Destroy(); return 0;
-    case Op::Config: return (intptr_t)ee_won_lobbyconf_current();
-    case Op::ConfigPort: return ee_won_lobbyconf_num(reinterpret_cast<EeWonLobbyConf*>(a), EeWonLobbyConfNum::FileTransferPort);
-    case Op::SetGameInProgress: LobbySetGameInProgress((int)a); return 0;
-    case Op::LeaveGame: LobbyLeaveGame(a != 0); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
+    case Op::ResourceDestroy: ee_won_eeresource_destroy(); return 0;
     case Op::LobbyWindow: return (intptr_t)GetLobbyWindow();
     case Op::PostSendConnectStatus:
         reinterpret_cast<WindowManager*>(a)->PostEvent(NewUserEvent(EELobbySendConnectStatus, (int)b), true);
@@ -460,7 +487,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::OptionMapTypeGenerator: gWorld.mLobbyOptions.mMapType = EERMGetGeneratorName((unsigned long)a); return 0;
     case Op::OptionsEnd: gWorld.mLobbyOptions.mLock->WriteUnlock(); return 0;
     case Op::PlayerNew: sEELobbyPlayer = EEGameOptionsPlayer(); return 0;
-    case Op::PlayerType: return (intptr_t)sEELobbyPlayer.mType;
     case Op::PlayerSetName: sEELobbyPlayer.mName = EELobbyToWideString(EELobbyStr(a)); return 0;
     case Op::PlayerCommit: gWorld.mLobbyOptions.mPlayers[a] = sEELobbyPlayer; return 0;
     case Op::PlayerCopyTo: *reinterpret_cast<EEGameOptionsPlayer*>(a) = sEELobbyPlayer; return 0;
@@ -513,7 +539,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::WindowForwardKeys: static_cast<PlatGUIWindow*>(gEELobbyPlatformWindow.get())->SetForwardKeyMsgToParent(true);
         return 0;
-    case Op::FullScreen: return gGamePreferences.mSettings.mFullScreen ? 1 : 0;
     case Op::WindowSetStyle: gEELobbyPlatformWindow->SetStyle((long)a);
         return 0;
     case Op::WindowCreate: gEELobbyPlatformWindow->Create(WONRectangle(0, 0, 100, 100));
@@ -531,8 +556,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::GameOsWindow: return (intptr_t)gGameWindow->GetOSRepresentation();
     case Op::MouseExists: return gMouse != NULL;
     case Op::MousePosition: *reinterpret_cast<GE2DPoint*>(a) = gMouse->mPosition;
-        return 0;
-    case Op::MouseSetPointer: gMouse->mPointer = (long)a;
         return 0;
     case Op::SurfaceWidth: return (long)reinterpret_cast<GESurface*>(a)->GetWidth();
     case Op::SurfaceHeight: return (long)reinterpret_cast<GESurface*>(a)->GetHeight();
@@ -600,9 +623,8 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::HostMeNew: sEELobbyHostMe = EEGameOptionsPlayer();
         return 0;
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
-    case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(GetMyLobbyClient()->GetName());
+    case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
-    case Op::BehindFirewall: return LobbyIsBehindFirewall() ? 1 : 0;
     case Op::CommExists: return gCommunications != NULL;
     case Op::CommDelete: delete gCommunications;
         return 0;
@@ -614,10 +636,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::ServerStartThreads: static_cast<EEServer*>(gCommunications)->StartThreads();
         return 0;
     case Op::ServerPublished: return static_cast<EEServer*>(gCommunications)->GetGameWasPublished() ? 1 : 0;
-    case Op::HostMeReady: sEELobbyHostMe.mIsReady = true;
-        return 0;
-    case Op::HostMeHuman: sEELobbyHostMe.mType = 1;
-        return 0;
     case Op::HostRequest: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyHostMe.mName}), 0xff);
         return 0;
     case Op::ClientNew: gCommunications = new EEClient;
@@ -630,9 +648,9 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::JoinSetGameName: sEELobbyJoinGameName = gEmptyString;
         return 0;
-    case Op::JoinSetAddress: sEELobbyJoinAddress = GetMyLobbyGame()->GetAddress().GetHostString(true).c_str();
+    case Op::JoinSetAddress: sEELobbyJoinAddress = static_cast<LobbyGame*>(ee_won_lobbyprv_staging_slot(0))->GetAddress().GetHostString(true).c_str();
         return 0;
-    case Op::JoinSetName: sEELobbyJoinName = EELobbyToWideString(GetMyLobbyClient()->GetName());
+    case Op::JoinSetName: sEELobbyJoinName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
     case Op::JoinConnect: return static_cast<NESynchronousClient*>(gCommunications)->Connect(sEELobbyJoinAddress, sEELobbyJoinService, sEELobbyJoinGameName) == 0;
     case Op::JoinRequestNew: sEELobbyJoinRequest = new NEMRecord(kNetMessageClientConnectionRequest, {a != 0, gBinaryChecksum}, {gGameVersion, sEELobbyJoinName});
@@ -651,9 +669,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::ServerClearLoadResponses: static_cast<EEServer*>(gCommunications)->mNumLoadResponses = false;
         return 0;
-    case Op::StartPlayerCopy: sEELobbyStartPlayer = gWorld.GetLobbyOptions().mPlayers[a];
-        return 0;
-    case Op::StartPlayerType: return (intptr_t)sEELobbyStartPlayer.mType;
     case Op::ServerStopPing: static_cast<EEServer*>(gCommunications)->StopPing();
         return 0;
     case Op::ServerResetXfer: static_cast<EEServer*>(gCommunications)->ResetXfer();
@@ -703,7 +718,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::GfxTextWidthHeld: return g->GetFont()->GetStringWidth(GUIString(reinterpret_cast<GUIStringData*>(b)), 0, reinterpret_cast<GUIStringData*>(b)->mLength);
     case Op::FactoryGame: LobbyGame::SetGameFactory(EELobbyNewGame); return 0;
     case Op::FactoryPlayer: LobbyPlayer::SetPlayerFactory(EELobbyNewPlayer); return 0;
-    case Op::ResInit: sEELobbyResources = EELobbyResource_Init(NULL); return 0;
+    case Op::ResInit: sEELobbyResources = new ResourceConfigTable; sEELobbyResources->RegisterGlueResourceFunc(EELobbyResource_Load); return 0;
     case Op::ResAllocGameOptions: sEELobbyResources->AddAllocator("GameOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::GameOptions>); return 0;
     case Op::ResAllocPlayerOptions: sEELobbyResources->AddAllocator("PlayerOptionsCtrl", NewConfigOf<ContainerConfig>, EELobbyNewCtrl<EeWonLobbyCtlKind::PlayerOptions>); return 0;
     case Op::ResAllocColorButton: sEELobbyResources->AddAllocator("EELobbyColorButton", NewConfigOf<EeWonCfgKind::Button>, NewComponentOf<EELobbyColorButton>); return 0;
@@ -729,8 +744,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::SaveLoadFile: return aSave->mHeader.LoadFromFile(aSave->mSpec) == keseOK ? 1 : 0;
     case Op::OptionsWriteLock: gWorld.mLobbyOptions.mLock->WriteLock(); return 0;
     case Op::OptionsCopyLobby: gWorld.mLobbyOptions = gLobbyGameOptions; return 0;
-    case Op::OptionsSetMultiplayer: gWorld.mLobbyOptions.mIsMultiplayer = true; return 0;
-    case Op::OptionsClearCheats: gWorld.mLobbyOptions.mCheatCodes = false; return 0;
     case Op::AddressListFill: LobbyGetNetAddresses(sEELobbyAddressList, false); return 0;
     case Op::AddressVectorNew: return (intptr_t)new std::vector<LobbyNetAddress>(sEELobbyAddressList.begin(), sEELobbyAddressList.end());
     case Op::AddressListClear: sEELobbyAddressList.clear(); return 0;
@@ -743,64 +756,19 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::UiPostAction: gUserInterface->PostAction(reinterpret_cast<EEALobbyAction*>(a)); return 0;
     case Op::ActionDereference: reinterpret_cast<EEALobbyAction*>(a)->Dereference(); return 0;
     case Op::BoxDissolved: LobbyMessageBox(LOBBY_STRING(RoutingLogic_GameDissolvedTitle_String), LOBBY_STRING(RoutingLogic_GameDissolvedDetails_String)); return 0;
-    // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35)
-    case Op::OptGetMapSize: return (long)anOptions->mMapSize;
-    case Op::OptGetResources: return (long)anOptions->mResources;
-    case Op::OptGetEpochStart: return (long)anOptions->mEpochStart;
-    case Op::OptGetEpochEnd: return (long)anOptions->mEpochEnd;
-    case Op::OptGetVariant: return (long)anOptions->mVariant;
-    case Op::OptGetDifficulty: return (long)anOptions->mDifficulty;
-    case Op::OptGetGameSpeed: return (long)anOptions->mGameSpeed;
-    case Op::OptGetUnitLimit: return (long)anOptions->mUnitLimit;
-    case Op::OptGetWondersForVictory: return (long)anOptions->mWondersForVictory;
-    case Op::OptGetRevealMap: return (long)anOptions->mRevealMap;
-    case Op::OptGetAllowCustomCivs: return (long)anOptions->mAllowCustomCivs;
-    case Op::OptGetLockTeams: return (long)anOptions->mLockTeams;
-    case Op::OptGetLockSpeed: return (long)anOptions->mLockSpeed;
-    case Op::OptGetVictory: return (long)anOptions->mVictory;
+    // the fields of the options and players (gluesplit.rs maps the field to its op, R6 WON round 35; the plain
+    // fields' ops are ee_game won_glue.rs's on the records since round 41)
     case Op::MapIndexClear: sEELobbyMapIndex = 0; return 0;
     case Op::OptGetMapTypeIndex: EERMFindGenerator(anOptions->mMapType, sEELobbyMapIndex); return (long)sEELobbyMapIndex;
-    case Op::OptSetLoadType: gWorld.mLobbyOptions.mLoadType = (long)a; return 0;
-    case Op::OptSetMapSize: gWorld.mLobbyOptions.mMapSize = (long)a; return 0;
-    case Op::OptSetResources: gWorld.mLobbyOptions.mResources = (long)a; return 0;
-    case Op::OptSetEpochStart: gWorld.mLobbyOptions.mEpochStart = (long)a; return 0;
-    case Op::OptSetEpochEnd: gWorld.mLobbyOptions.mEpochEnd = (long)a; return 0;
-    case Op::OptSetVariant: gWorld.mLobbyOptions.mVariant = (long)a; return 0;
-    case Op::OptSetDifficulty: gWorld.mLobbyOptions.mDifficulty = (long)a; return 0;
-    case Op::OptSetGameSpeed: gWorld.mLobbyOptions.mGameSpeed = (long)a; return 0;
-    case Op::OptSetUnitLimit: gWorld.mLobbyOptions.mUnitLimit = (long)a; return 0;
-    case Op::OptSetWondersForVictory: gWorld.mLobbyOptions.mWondersForVictory = (long)a; return 0;
-    case Op::OptSetRevealMap: gWorld.mLobbyOptions.mRevealMap = a != 0; return 0;
-    case Op::OptSetAllowCustomCivs: gWorld.mLobbyOptions.mAllowCustomCivs = a != 0; return 0;
-    case Op::OptSetLockTeams: gWorld.mLobbyOptions.mLockTeams = a != 0; return 0;
-    case Op::OptSetLockSpeed: gWorld.mLobbyOptions.mLockSpeed = a != 0; return 0;
-    case Op::OptSetVictory: gWorld.mLobbyOptions.mVictory = a != 0; return 0;
     case Op::OptionsPlayerAt: return (intptr_t)&anOptions->mPlayers[b];
-    case Op::PlayerGetType: return (long)aPlayer->mType;
-    case Op::PlayerGetLoadedType: return (long)aPlayer->mLoadedType;
-    case Op::PlayerGetSlot: return (long)aPlayer->mSlot;
-    case Op::PlayerGetColor: return (long)aPlayer->mColor;
-    case Op::PlayerGetTeam: return (long)aPlayer->mTeam;
-    case Op::PlayerGetStartingCitizens: return (long)aPlayer->mStartingCitizens;
-    case Op::PlayerGetIsLocal: return (long)aPlayer->mIsLocal;
-    case Op::PlayerGetIsReady: return (long)aPlayer->mIsReady;
-    case Op::PlayerGetB36: return (long)aPlayer->mB36;
+    case Op::PlayerRecord: return (intptr_t)static_cast<EeAppOptionsPlayerFields*>(&sEELobbyPlayer); // (won_glue.rs reads and writes it)
     case Op::PlayerGetNameEmpty: return aPlayer->mName == "" ? 1 : 0;
-    case Op::PlayerSetType: sEELobbyPlayer.mType = (long)a; return 0;
-    case Op::PlayerSetLoadedType: sEELobbyPlayer.mLoadedType = (long)a; return 0;
-    case Op::PlayerSetSlot: sEELobbyPlayer.mSlot = (long)a; return 0;
-    case Op::PlayerSetColor: sEELobbyPlayer.mColor = (long)a; return 0;
-    case Op::PlayerSetTeam: sEELobbyPlayer.mTeam = (long)a; return 0;
-    case Op::PlayerSetStartingCitizens: sEELobbyPlayer.mStartingCitizens = (long)a; return 0;
-    case Op::PlayerSetIsLocal: sEELobbyPlayer.mIsLocal = a != 0; return 0;
-    case Op::PlayerSetIsReady: sEELobbyPlayer.mIsReady = a != 0; return 0;
-    case Op::PlayerSetB36: sEELobbyPlayer.mB36 = a != 0; return 0;
     }
     return 0;
 }
 
 // the host from the start: EELobbyOpen's statements are the Rust's before EELobbyInit sets it again (R6 WONLobby round 29)
-[[maybe_unused]] static const bool sGlueHostSet = (ee_won_eeglue_set_game_host(GlueHost), true);
+[[maybe_unused]] static const bool sGlueHostSet = (ee_app_won_glue_set_game_host(GlueHost), true);
 
 // ---- the entry points (EELobbyInit.cpp's and EELobbyMisc.cpp's; the Rust's)
 
@@ -808,7 +776,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
 // components, resources, epoch and map type options, player colours and the product name
 void EELobbyInit()
 {
-    ee_won_eeglue_set_game_host(GlueHost);
+    ee_app_won_glue_set_game_host(GlueHost);
     Glue(GL::Init);
 }
 void EELobbyShutdown() { Glue(GL::Shutdown); }
@@ -826,54 +794,3 @@ bool EELobbyLoadSavedGame(const char* inFile) { return Glue(GL::LoadSavedGame, (
 void EELobbyFillMapTypeCombo(ComboBox* inCombo) { Glue(GL::FillMapTypeCombo, (intptr_t)inCombo); }
 void EELobbySetDefaultGameOptions(LobbyGame* inGame) { Glue(GL::SetDefaultGameOptions, (intptr_t)inGame); }
 unsigned long EELobbyGetNumMapTypes() { return EERMGetNumberOfGenerators(); }
-
-// ---- EELobbyResource.cpp until R6 WON GUI round 41 (the EE lobby's text resources)
-// C:\EEX\Empire Earth\WONAPI\WONLobby\GameCode\EmpireEarth\EELobbyResource.cpp (file name inferred: no __FILE__;
-// it sorts after EELobbyPlayerOptionsCtrl.cpp and before the sound classes). The game lobby's text resources, in the
-// shape of WONAPI's generated resource units: 73 GUIString globals (init chains 0x69a43d..0x69b1ed, definition order
-// = table order), the loader registration, the section loader and the reset: 0x69a43d..0x69ce06 (the
-// GUIString::operator= COMDAT closes it). Every name here is a provisional name. R6 WONLobby round 5: each string's
-// section and key are ee_won's eeresource.rs rows (in this table's order); the loader and the reset run over them.
-// R6 WONLobby round 6: the 73 globals are one array of the rows' strings (row i the original's table entry i); the
-// lobby's code names a string by its global's name through its row (EE_LOBBY_STRING, EELobbyGameCode.h). Their init
-// chains (0x69a43d..0x69b1ed: four SYNTHETIC functions each) went with them. R6 WON GUI round 40: the strings and
-// the reset are eeresource.rs's (the getters inline in EELobbyGameCode.h).
-
-
-
-
-// 0x8d0ec8: the strings by id (EELobbyResource_GetString), the original's 73 globals in their order
-static const size_t kEELobbyStringCount = 73;
-
-static void EELobbyResource_Load(ResourceConfigTable* inTable);
-
-// Registers the game lobby's string loader with a resource table, creating the table when none is given
-// Not identical: the original stores the returned smart pointer copy only once, after the NULL test
-ResourceConfigTablePtr EELobbyResource_Init(ResourceConfigTable* inCollection)
-{
-    ResourceConfigTablePtr theCollection = inCollection;
-    if (inCollection == NULL) {
-        inCollection = new ResourceConfigTable;
-        theCollection = inCollection;
-    }
-    inCollection->RegisterGlueResourceFunc(EELobbyResource_Load);
-    return theCollection;
-}
-
-// the loader's and the reset's statements (R6 WON round 34: their loops are ee_won's eeresource.rs; a read that
-// throws is kept and the loader rethrows it, never through a Rust frame)
-static intptr_t EELobbyResourceHost(EeWonEeResOp inOp, void* inTable, intptr_t a, intptr_t b, intptr_t c)
-{
-    switch (inOp) {
-    case EeWonEeResOp::Config: return WON_GUARDED(static_cast<ResourceConfigTable*>(inTable)->SafeGetConfig(reinterpret_cast<const char*>(a)));
-    case EeWonEeResOp::Read: return WON_GUARDED_V(*static_cast<GUIString*>(ee_won_eeresource_string((size_t)a)) = reinterpret_cast<ResourceConfig*>(b)->SafeGetString(reinterpret_cast<const char*>(c)));
-    }
-    return 0;
-}
-
-// Loads the game options, player options, connect, file dialog, game status and lobby texts from resources (ee_won's
-// rows in order: a section is looked up where it changes, as the original's statements did)
-static void EELobbyResource_Load(ResourceConfigTable* inTable)
-{
-    WonRethrow(ee_won_eeresource_load(inTable, kEELobbyStringCount, EELobbyResourceHost));
-}

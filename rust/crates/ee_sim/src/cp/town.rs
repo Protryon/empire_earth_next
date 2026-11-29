@@ -13,9 +13,11 @@ use std::os::raw::{c_long, c_ulong};
 
 use super::herd::{random_area_point, EeHerdIo, EeHerdPoint};
 
-/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original).
+/// `EETown`'s counters, continent, reach and flags (+0x70 .. +0x99 in the original), then its owner and patrol group
+/// (+0x68, +0x6c in the original; player/tech lane round 6: the class's last plain members). The constructor
+/// value-initializes the record (null pointers) and sets the owner; the patrol group's holders write it in place.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeTownFields {
     /// +0x70 the town's continent (the first tile's)
     pub mContinent: u16,
@@ -34,6 +36,32 @@ pub struct EeTownFields {
     pub mReach: c_long,
     pub mNearWater: bool,
     pub mNearMapEdge: bool,
+    /// +0x68 the owner (the constructor's)
+    pub mPlayer: *mut crate::units::obj_fields::EeCxxPlayer,
+    /// +0x6c the town's patrol group (AddUnit makes one and registers it with mPlayer; Reset releases it)
+    pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
+}
+
+impl Default for EeTownFields {
+    /// zero counters and flags, null pointers (the C++ value initialization)
+    fn default() -> Self {
+        EeTownFields {
+            mContinent: 0,
+            mTownID: 0,
+            mValue: 0,
+            mNumWalls: 0,
+            mL80: 0,
+            mNumWonders: 0,
+            mNumDocks: 0,
+            mNumAirports: 0,
+            mNumUnits: 0,
+            mReach: 0,
+            mNearWater: false,
+            mNearMapEdge: false,
+            mPlayer: std::ptr::null_mut(),
+            mPatrolGroup: std::ptr::null_mut(),
+        }
+    }
 }
 
 /// A building as the town reads it (`EEUnit` and its class; one host call).
@@ -59,7 +87,7 @@ pub struct EeTownUnit {
 pub const EE_CP_TOWN_UNIT: i32 = 101;
 /// `EETown::IsTownUnit(a)`
 pub const EE_CP_TOWN_IS_TOWN_UNIT: i32 = 102;
-/// the town's `mPlayer`
+/// the town's `mPlayer` (the record's; the real host answers it from the record, town_world.rs)
 pub const EE_CP_TOWN_PLAYER: i32 = 103;
 /// `GetNumTiles()`
 pub const EE_CP_TOWN_NUM_TILES: i32 = 104;
@@ -89,7 +117,7 @@ pub const EE_CP_TOWN_CONNECTED: i32 = 116;
 /// continent `v0` (`GetContinentFromID`): -1 none, else its category, and when `v1` its `GetClosestPoints(this
 /// town)`: found into `v2`, the points into `v3..v6`
 pub const EE_CP_TOWN_CONTINENT: i32 = 117;
-/// whether the town has a patrol group
+/// whether the town has a patrol group (the record's `mPatrolGroup`, as above)
 pub const EE_CP_TOWN_HAS_PATROL: i32 = 118;
 /// `FindPatrolGroup` (0xac116: a group of an own path point on a hull vertex, referenced)
 pub const EE_CP_TOWN_FIND_PATROL: i32 = 119;

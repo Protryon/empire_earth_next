@@ -13,7 +13,7 @@ use std::os::raw::{c_long, c_ulong};
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -47,11 +47,6 @@ pub(crate) struct FUnit {
     pub(crate) rts: EeUnitsRtsUnitFields,
     pub(crate) fields: EeUnitsUnitFields,
     pub(crate) complex: EeUnitsComplexUnitFields,
-    pub(crate) kind: u8,
-    tile_node: usize,
-    next: usize,
-    tile: usize,
-    pub(crate) player: usize,
     pub(crate) class: usize,
     pub(crate) stats: usize,
     pub(crate) complex_unit: usize,
@@ -68,12 +63,8 @@ pub(crate) struct FUnit {
     pub(crate) turret_angles: usize,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FGoal {
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -98,14 +89,8 @@ pub(crate) struct FStats {
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FPlayer {
-    pub(crate) rts: EeUnitsRtsPlayerFields,
-    saved: EeUnitsPlayerSaved,
-    fields: EeUnitsPlayerFields,
-    color: [f32; 3],
-    first: usize,
-    group: usize,
-    viewed: usize,
-    selected_viewed: usize,
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
+    pub(crate) head: EePlayerHead,
 }
 
 #[repr(C)]
@@ -129,6 +114,7 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
+    vptr: usize, // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,
@@ -144,16 +130,7 @@ pub(crate) fn register_layout() {
             complex_unit_fields: offset_of!(FUnit, complex) as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
             stats_fields: offset_of!(FStats, fields) as u64,
-            rts_player_fields: offset_of!(FPlayer, rts) as u64,
-            player_saved: offset_of!(FPlayer, saved) as u64,
-            player_fields: offset_of!(FPlayer, fields) as u64,
-            rts_map_fields: offset_of!(FMap, rts) as u64,
             map_fields: offset_of!(FMap, fields) as u64,
-            unit_object_kind: offset_of!(FUnit, kind) as u64,
-            unit_tile_node: offset_of!(FUnit, tile_node) as u64,
-            unit_next: offset_of!(FUnit, next) as u64,
-            unit_tile: offset_of!(FUnit, tile) as u64,
-            unit_player: offset_of!(FUnit, player) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
             unit_stats: offset_of!(FUnit, stats) as u64,
@@ -164,12 +141,7 @@ pub(crate) fn register_layout() {
             complex_cargo: offset_of!(FUnit, cargo) as u64,
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
-            goal_kind: offset_of!(FGoal, kind) as u64,
-            goal_id: offset_of!(FGoal, id) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
-            player_color: offset_of!(FPlayer, color) as u64,
-            player_first_unit: offset_of!(FPlayer, first) as u64,
-            player_selected_group: offset_of!(FPlayer, group) as u64,
             map_tiles: offset_of!(FMap, tiles) as u64,
             tile_stride: std::mem::size_of::<FTile>() as u64,
             tile_terrain_type: offset_of!(FTile, terrain) as u64,
@@ -179,8 +151,6 @@ pub(crate) fn register_layout() {
             tile_ai_value: offset_of!(FTile, ai) as u64,
             unit_node_unit: offset_of!(FNode, unit) as u64,
             unit_node_next: offset_of!(FNode, next) as u64,
-            player_viewed_unit: offset_of!(FPlayer, viewed) as u64,
-            player_selected_viewed_unit: offset_of!(FPlayer, selected_viewed) as u64,
             ..EeWorldLayout::default()
         };
         assert!(ee_sim::world::layout::set(l), "the test's layout");
@@ -559,9 +529,9 @@ fn build(g: &Golden, f: &KFrame) -> World {
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = FPlayer::default();
-        p.rts.mPlayerID = i as c_ulong;
-        p.color = k.color;
-        p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
+        p.head.rts.mPlayerID = i as c_ulong;
+        p.head.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
+        p.head.saved.mEnemies[..4].copy_from_slice(&k.enemies);
         w.players.push(Box::new(p));
     }
     for _ in 0..64 * 64 {
@@ -588,17 +558,17 @@ fn build(g: &Golden, f: &KFrame) -> World {
         u.fields.mResourceAmount = k.resource.1;
         u.fields.mHitPoints = k.hp;
         u.fields.mHiddenFlags = k.hidden;
-        u.kind = 1;
-        u.tile = if (0..64).contains(&k.tile.0) && (0..64).contains(&k.tile.1) {
+        u.rts.mObjectKind.mValue = 1;
+        u.rts.mTile = (if (0..64).contains(&k.tile.0) && (0..64).contains(&k.tile.1) {
             w.tile_pointers[(k.tile.1 * 64 + k.tile.0) as usize]
         } else {
             0
-        };
-        u.player = addr(&*w.players[k.player]);
+        }) as *mut _;
+        u.rts.mPlayer = addr(&*w.players[k.player]) as *mut _;
         u.class = addr(&*w.classes[k.class]);
         u.stats = addr(&*w.stats[k.stats]);
         if let Some(c) = &k.complex {
-            u.kind = 2;
+            u.rts.mObjectKind.mValue = 2;
             u.transform = c.transform;
             u.complex.mIsTinted = c.tinted;
             u.complex.mIsBuilt = c.built;
@@ -611,7 +581,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                w.goals.push(Box::new(FGoal { kind: c.goal as u8, id: 0 }));
+                w.goals.push(Box::new(FGoal { kind: c.goal as u8, ..Default::default() }));
                 u.active_goal = addr(&**w.goals.last().unwrap());
             }
             if c.command >= 0 {
@@ -648,8 +618,10 @@ fn build(g: &Golden, f: &KFrame) -> World {
         tile.units = next;
     }
     let current = &mut w.players[f.current];
-    current.viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
-    current.selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
+    let viewed = if f.viewed >= 0 { handles[w.by_id[&(f.viewed as u32)]] } else { 0 };
+    let selected_viewed = if f.selected_viewed >= 0 { handles[w.by_id[&(f.selected_viewed as u32)]] } else { 0 };
+    current.head.objects.mViewedUnit = viewed as *mut _;
+    current.head.objects.mSelectedViewedUnit = selected_viewed as *mut _;
     w
 }
 
@@ -1101,7 +1073,9 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                 }
                 // the drawn facts of a unit on its tile
                 let t = WorldRead::begin();
-                let Some(tile_handle) = (w.units[i].tile != 0).then_some(w.units[i].tile as u64) else { continue };
+                let Some(tile_handle) = (!w.units[i].rts.mTile.is_null()).then_some(w.units[i].rts.mTile as u64) else {
+                    continue;
+                };
                 let unit = UnitView::of(&t, h).unwrap();
                 let tile = TileView::of(&t, tile_handle).unwrap();
                 let player = PlayerView::of(&t, current).unwrap();

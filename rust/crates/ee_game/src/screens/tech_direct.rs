@@ -1,7 +1,8 @@
 //! The interface's tech tree calls Rust answers itself (player/tech lane, round 4): the calls of
 //! [`Cpp`](crate::screens::game_cpp::Cpp) marked `= tech_direct::name` in game_cpp.rs. Each was a one-statement C++
-//! shim (EEUIShell.cpp, EEUIFMainGame.cpp, EEUIFMGMainGroup.cpp, EEUIBUpgrade.cpp, EEUICPortrait.cpp) reading a tree
-//! or a node, which are Rust records (ee_sim tech tree_objects.rs, tech_tree objects.rs).
+//! shim (EEUIShell.cpp, EEUIFMainGame.cpp, EEUIFMGMainGroup.cpp, EEUIBUpgrade.cpp, EEUICPortrait.cpp; round 6: the
+//! main group's, status button's, portrait's and main form's node reads in EEUserInterface.cpp) reading a tree or a
+//! node, which are Rust records (ee_sim tech tree_objects.rs, tech_tree objects.rs).
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 

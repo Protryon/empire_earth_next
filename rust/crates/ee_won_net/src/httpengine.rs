@@ -560,20 +560,6 @@ pub unsafe extern "C" fn ee_won_http_conn_queue_op(c: *const EeWonHttpConn, op: 
 }
 
 /// # Safety
-/// `c` a connection, `op` an `HTTPGetOp`'s `RefCount*`, `id` 0 or 1.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_queue_op_id(c: *const EeWonHttpConn, op: *mut c_void, id: c_int) {
-    conn!(c).queue_op_id(op, (id != 0) as usize)
-}
-
-/// # Safety
-/// `c` a connection, `id` 0 or 1.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_conn_run_op(c: *const EeWonHttpConn, id: c_int) {
-    conn!(c).run_op((id != 0) as usize)
-}
-
-/// # Safety
 /// `c` a connection, `op` the completing op's `RefCount*`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_http_conn_op_callback(c: *const EeWonHttpConn, op: *mut c_void) {

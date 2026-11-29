@@ -25,7 +25,6 @@
 #include "ee/wonapi/WONLobbyLan.h"
 #include "ee/wonapi/WONLobbyStaging.h"
 #include "ee/wonapi/WONLobbyChatCommands.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_net/status_codes.h"
 #include "ee/wonapi/WONLobbyEventTypes.h"
 #include "ee/wonapi/WONBuffer.h"
@@ -121,7 +120,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
         sock->SetClient(static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB)));
         return 0;
     case EeWonLobbyOp::LanSocketLastTime: return sock->GetLastMessageTime();
-    case EeWonLobbyOp::LanMyGame: return (intptr_t)GetMyLobbyGame();
     // LanSubnets is lobbyops.rs's over these (R6 WON round 36)
     case EeWonLobbyOp::LanPeerSubnet: return LanSubnet(sock->GetDestAddr());
     case EeWonLobbyOp::LanLocalSubnet: return LanSubnet(IPAddr::GetLocalAddr());
@@ -129,64 +127,43 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     // LanNewClient, LanPortDialogRun and LanNewTimer are lobbyops.rs's over these (R6 WON round 32)
     case EeWonLobbyOp::LanClientAlloc: return Held(new LobbyLanClient);
     case EeWonLobbyOp::LanClientSetName: lc->SetName(GUIString(LanWide(inC, inD))); return 0;
-    case EeWonLobbyOp::LanPortSetGamePort: l->mDialog[kLanPort]->LCall(EeWonLobbyDlgCall::SetGamePort, (unsigned short)LobbyGetLobbyPort()); return 0;
-    case EeWonLobbyOp::LanPortSetPort: l->mDialog[kLanPort]->LCall(EeWonLobbyDlgCall::SetPort, (unsigned short)(int)inC); return 0;
-    case EeWonLobbyOp::LanPortReset: l->mDialog[kLanPort]->LCall(EeWonLobbyDlgCall::Reset); return 0;
-    case EeWonLobbyOp::LanPortDo: return LobbyDoDialog(l->mDialog[kLanPort].get());
     case EeWonLobbyOp::LanTimerAlloc: return Held(new AsyncOp);
     case EeWonLobbyOp::LanTimerSetCompletion: op->SetCompletion(new ShellCompletion(l, inC == 0 ? EeWonLogicShellDone::LanNetworkTimer : EeWonLogicShellDone::LanDiscoveryTimer)); return 0;
     case EeWonLobbyOp::LanClientChanged:
         LobbyBroadcastEvent(ClientChangedEvent(cl, 8, (int)inC), true);
         return 0;
-    case EeWonLobbyOp::ClientLeftGame: LobbyClientLeftGame(cl); return 0;
     case EeWonLobbyOp::LanSocketStamp: sock->SetLastMessageTime(time(NULL)); return 0;
     case EeWonLobbyOp::LanClientSocket: return (intptr_t)lc->mSocket;
     case EeWonLobbyOp::LanClientSocketSend: static_cast<LobbyLanClient*>(static_cast<LobbyClient*>(inB))->mSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::SendMsg, NULL, LobbyHostMessage(inA, inC, inD, aHold)), -1); return 0;
     case EeWonLobbyOp::LanRecvChat: LobbyBroadcastEvent(RecvChatEvent(8, (unsigned long)(inD >> 32), cl, LanWide(inC, inD & 0xffffffff), static_cast<LobbyClient*>(inB)), true); return 0;
     // LanStagingRead is lobbyops.rs's over this (R6 WON round 36)
     case EeWonLobbyOp::LanStagingBytes: LanStagingBytes(ReadBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD), static_cast<LobbyClient*>(inB)); return 0;
-    case EeWonLobbyOp::LanNameDialogRun: l->mDialog[kLanName]->LCall(EeWonLobbyDlgCall::Reset); return LobbyDoDialog(l->mDialog[kLanName].get());
     case EeWonLobbyOp::LanBroadcastPort: return LobbyGetLanBroadcastPort();
-    case EeWonLobbyOp::LanPortDialogPort: return (unsigned short)l->mDialog[kLanPort]->LCall(EeWonLobbyDlgCall::GetPort);
     case EeWonLobbyOp::SetClientIgnored: LobbySetClientIgnored(cl, inC != 0, (int)inD); return 0;
     case EeWonLobbyOp::LanSetChatInput:
         LobbyBroadcastEvent(SetChatInputEvent(2, cl->GetName(), (int)inC, false), true);
         return 0;
-    case EeWonLobbyOp::KickClientFromLobby: LobbyKickClient(cl, false); return 0;
-    case EeWonLobbyOp::ChatParser: return (intptr_t)LobbyGetChatCommandParser();
     case EeWonLobbyOp::LanChatCommandError:
         LobbySendEventTo(ChatCommandErrorEvent(LOBBY_STRING(RoutingLogic_InvalidCommand_String)), static_cast<Component*>(inA));
         return 0;
     case EeWonLobbyOp::ShowLanScreen: LobbyShowLanScreen(); return 0;
-    case EeWonLobbyOp::DoCDKeyCheck: return LobbyDoCDKeyCheck();
-    case EeWonLobbyOp::KillFirewallTest: LobbyKillFirewallTest(); return 0;
     case EeWonLobbyOp::LanNameTake: Take(inB, LanUtf16(LobbyGetLanName())); return 0;
     // the C++ calls of the cases over the members (lanown.rs)
-    case EeWonLobbyOp::LanGameDisconnected: LobbyGameDisconnected(true); return 0;
     case EeWonLobbyOp::LanSyncGameList: LobbyBroadcastEvent(SyncGameListEvent(static_cast<LobbyGameList*>(inA)), true); return 0;
     case EeWonLobbyOp::LanGameChanged: LobbyBroadcastEvent(GameChangedEvent(g, (int)inC), true); return 0;
     case EeWonLobbyOp::LanNewSocket: return Held(new LobbyLanSocket);
     case EeWonLobbyOp::LanJoinedRoom:
         LobbyBroadcastEvent(JoinedRoomEvent("", g->GetName(), 10, (unsigned short)inC, g->GetClients().get()), true);
         return 0;
-    // LanSummaryTake is lobbyops.rs's over these and WbufNew / WbufFree (R6 WON round 36)
-    case EeWonLobbyOp::GameWriteSummary: g->WriteSummary(*static_cast<WriteBuffer*>(inB)); return 0;
-    case EeWonLobbyOp::WbufSink: ee_won_lobby_sink(inB, reinterpret_cast<const uint8_t*>(static_cast<WriteBuffer*>(inA)->data()), static_cast<WriteBuffer*>(inA)->length()); return 0;
-    case EeWonLobbyOp::LanPasswordDialog: l->mDialog[kLanPassword]->LCall(EeWonLobbyDlgCall::Reset); return LobbyDoDialog(l->mDialog[kLanPassword].get());
-    case EeWonLobbyOp::LanPingGame: LobbyPingGame(g, false); return 0;
+    // (LanSummaryTake is lobbyops.rs's over the model's host: R6 WON lobby and network round 42)
     case EeWonLobbyOp::LanDirectAddressAt:
         ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), LobbyGetDirectConnectAddressAt((size_t)inC).GetValue());
         return 0;
     case EeWonLobbyOp::LanDirectNameAt: g->SetName(LobbyGetDirectConnectNameAt((size_t)inC)); return 0;
     case EeWonLobbyOp::LanRemoveSavedDirect: LobbyRemoveDirectConnect(g->GetAddress()); return 0;
     // LanDirectAsk and LanReadSummary are lobbyops.rs's over these (R6 WON round 36)
-    case EeWonLobbyOp::LanDirectReset: l->mDialog[kLanDirectConnect]->LCall(EeWonLobbyDlgCall::Reset); return 0;
-    case EeWonLobbyOp::LanDirectDo: return LobbyDoDialog(l->mDialog[kLanDirectConnect].get());
     // (the configured port moved by the harness slot's offset, as LobbyBindUDPPort's: TEST ONLY)
-    case EeWonLobbyOp::ConfigLobbyPortTest: return ee_won_lobbyconf_num(static_cast<EeWonLobbyConf*>(inA), EeWonLobbyConfNum::LobbyPort) + LobbyTestPortOffset();
     case EeWonLobbyOp::LobbyPort: return LobbyGetLobbyPort();
-    case EeWonLobbyOp::LanDirectDnsHeld: return Held(NewDnsTestOp(l->mDialog[kLanDirectConnect]->InputText(1)));
-    case EeWonLobbyOp::DnsOpAddrAssign: ee_won_ipaddr_assign(static_cast<EeWonIpAddr*>(inA), static_cast<RustServerOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inB)))->AddrOf(EE_WON_DNSTEST_ADDR).GetValue()); return 0;
     case EeWonLobbyOp::LanGameReadSummary: return LobbyReadGuard([&] { return LanGameReadSummary(ReadBuffer(reinterpret_cast<const void*>(inC), (unsigned long)inD), static_cast<LobbyGame*>(inB)); });
     case EeWonLobbyOp::LanClientOptions: {
         LobbyOpenRustPopup(EeWonLobbyPopupKind::Client, (intptr_t)cl, (intptr_t)inB, (int)inC);
@@ -206,8 +183,6 @@ intptr_t LanLogicHostCall(RustLogic* inLan, EeWonLobbyOp inOp, void* inA, void* 
     case EeWonLobbyOp::AuthCommunity: return (intptr_t)(DWORD)ee_won_authctx_peer_num(static_cast<AuthContext*>(inA)->Core(), EE_WON_AUTHOBJ_FIRST_COMMUNITY); // GetPeerData()->GetFirstCommunity()
     case EeWonLobbyOp::CdKeyValid: return LobbyIsCDKeyValid() ? 1 : 0;
     case EeWonLobbyOp::GetCertNew: return Held(RustServerOp::NewGetCert(static_cast<AuthContext*>(inA)));
-    case EeWonLobbyOp::LanRunPeerAuth: l->RunTrackedOp(RustServerOpPtr(RustServerOp::NewPeerAuthServer(static_cast<AuthContext*>(inB), sock)).get(), new ShellCompletion(l, EeWonLogicShellDone::LanPeerAuthDone), 30000);
-        return 0;
     case EeWonLobbyOp::PeerAuthSocket: return (intptr_t) static_cast<LobbyLanSocket*>(static_cast<RustServerOp*>(op)->GetSocket());
     case EeWonLobbyOp::PeerAuthPermits: return static_cast<RustServerOp*>(op)->GetNum(EE_WON_PEEROP_CLIENT_PERMITS, (DWORD)inC) != 0;
     case EeWonLobbyOp::ChatSoundEffects: return LobbyGetChatSoundEffects() ? 1 : 0;

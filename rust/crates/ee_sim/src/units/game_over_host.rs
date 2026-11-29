@@ -8,8 +8,6 @@ use crate::units::player_views::land_building;
 use crate::world::{PlayerView, UnitView, WorldRead, WorldView};
 use std::os::raw::c_long;
 
-/// the game options' `mIsScenarioGame`
-pub const EE_UNITS_GAME_OVER_SCENARIO: i32 = 1;
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 pub const EE_UNITS_GAME_OVER_DEFEAT_RULE: i32 = 2;
 /// team a's `GetVictoryState()` (the teams themselves: app teams_ffi.rs)
@@ -49,7 +47,7 @@ impl GameOverHost for Game<'_> {
         self.world.num_players()
     }
     fn scenario(&mut self) -> bool {
-        self.host(EE_UNITS_GAME_OVER_SCENARIO, 0, 0) != 0
+        crate::world_field!(self.world.game_options(), mIsScenarioGame)
     }
     fn defeat_without_recovery(&mut self) -> bool {
         self.host(EE_UNITS_GAME_OVER_DEFEAT_RULE, 0, 0) != 0

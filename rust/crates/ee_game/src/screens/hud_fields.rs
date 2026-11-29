@@ -66,9 +66,17 @@ pub struct EeScreensMiniMapFields {
     pub mFlareBlink: bool,
 }
 
-/// `EEUISCIFormManager`'s flags (ee/EEUISCIFormManager.h).
+/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
+/// and sounds), untyped; NULL until set.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EeScreensShellSlots {
+    pub mSlots: [*mut c_void; 4],
+}
+
+/// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensSciFormFields {
     /// (Clear)
     pub mBA0: bool,
@@ -80,10 +88,15 @@ pub struct EeScreensSciFormFields {
     pub mIsCampaign: bool,
     /// SIE Open sets it, Briefing scrolls to the end and clears it
     pub mScrollBriefingToEnd: bool,
+    /// the open files, `FSFileSpec*` (the C++ casts them at its uses): the map picture (OpenMap), the scenario
+    /// (SetFile, OpenScenario), the sound (OpenSound)
+    pub mMap: *mut c_void,
+    pub mFile: *mut c_void,
+    pub mSound: *mut c_void,
 }
 
-/// `EEUICPortrait`'s members but its unit (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
-/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars and the level shown.
+/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
+/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensPortraitFields {
@@ -94,6 +107,8 @@ pub struct EeScreensPortraitFields {
     pub mShowFirstBar: bool,
     pub mShowSecondBar: bool,
     pub mShowLevel: bool,
+    /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
+    pub mUnitID: u32,
 }
 
 /// `EEUIFMGAttribute`'s members (ee/EEUIFMGAttribute.h): the level's `GEText*`, the level shown.
@@ -117,7 +132,8 @@ pub struct EeScreensStatusButtonObjects {
     pub mBuildQueue: *mut c_void,
 }
 
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags.
+/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
+/// tint.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensBackgroundFields {
@@ -127,6 +143,8 @@ pub struct EeScreensBackgroundFields {
     pub mScaleY: f32,
     /// (3 from EEUIFError)
     pub mFrameFlags: c_ulong,
+    /// the tint (a `GEColor`: red, green, blue; the constructor's)
+    pub mColor: [f32; 3],
 }
 
 /// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.

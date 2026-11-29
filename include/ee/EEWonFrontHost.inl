@@ -26,57 +26,8 @@ static intptr_t FrontMbs(const std::wstring& inName, intptr_t inSink)
     return FrontBytes(theBuffer, inSink);
 }
 
-
-// the list lines' numbers and flags (EeWonFrontField)
-static intptr_t FrontGamesField(const EEUICWNGBLine& inLine, intptr_t inField)
-{
-    typedef EeWonFrontField F;
-    switch ((F)inField) {
-    case F::Humans: return inLine.mHumans;
-    case F::Players: return inLine.mPlayers;
-    case F::HasPassword: return inLine.mHasPassword;
-    case F::IsPrivate: return inLine.mIsPrivate;
-    case F::IsInProgress: return inLine.mIsInProgress;
-    default: return 0;
-    }
-}
-
-static intptr_t FrontRoomsField(const EEUICWNRBLine& inLine, intptr_t inField) { return (EeWonFrontField)inField == EeWonFrontField::NumGames ? inLine.mNumGames : inLine.mNumPlayers; }
-
-static intptr_t FrontStatField(const EEUICWNSBStat& inLine, intptr_t inField)
-{
-    typedef EeWonFrontField F;
-    switch ((F)inField) {
-    case F::L14: return (intptr_t)inLine.mL14;
-    case F::L18: return (intptr_t)inLine.mL18;
-    case F::StatNumGames: return (intptr_t)inLine.mNumGames;
-    case F::L20: return (intptr_t)inLine.mL20;
-    case F::L24: return (intptr_t)inLine.mL24;
-    case F::L28: return (intptr_t)inLine.mL28;
-    case F::L2C: return (intptr_t)inLine.mL2C;
-    case F::TotalTime: return (intptr_t)inLine.mTotalTime;
-    default: return 0;
-    }
-}
-
 // the stat box's refresh line (the original's local)
 static EEUICWNSBStat sFrontStat;
-
-static void FrontStatSet(intptr_t inField, intptr_t inValue)
-{
-    typedef EeWonFrontField F;
-    switch ((F)inField) {
-    case F::L14: sFrontStat.mL14 = (unsigned long)inValue; break;
-    case F::L18: sFrontStat.mL18 = (unsigned long)inValue; break;
-    case F::StatNumGames: sFrontStat.mNumGames = (unsigned long)inValue; break;
-    case F::L20: sFrontStat.mL20 = (unsigned long)inValue; break;
-    case F::L24: sFrontStat.mL24 = (unsigned long)inValue; break;
-    case F::L28: sFrontStat.mL28 = (unsigned long)inValue; break;
-    case F::L2C: sFrontStat.mL2C = (long)inValue; break;
-    case F::TotalTime: sFrontStat.mTotalTime = (unsigned long)inValue; break;
-    default: break;
-    }
-}
 
 // the games box's labels and their widths (0 password, 1 private, 2 in progress)
 static UWideString& FrontGamesLabel(EEUICWonNetGamesBox* inBox, intptr_t inWhich) { return inWhich == 0 ? inBox->mPasswordLabel : inWhich == 1 ? inBox->mPrivateLabel : inBox->mInProgressLabel; }
@@ -205,7 +156,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::GamesDrawCount: return (intptr_t)((G*)a)->FrontDrawCount();
     case Op::GamesLineHeight: return (intptr_t)((G*)a)->FrontLineHeight();
     case Op::GamesCopyRect: *(GERectangle*)b = ((G*)a)->FrontCopyRect(); return 0;
-    case Op::GamesLineGet: return FrontGamesField(((G*)a)->FrontCopyLine((unsigned long)b), c);
+    case Op::GamesLineGet: return (intptr_t)static_cast<const EeWonFrontGamesFields*>(&((G*)a)->FrontCopyLine((unsigned long)b));
     case Op::GamesTextSetLineName: ((G*)a)->mCopiedText->SetText(((G*)a)->FrontCopyLine((unsigned long)b).mName); return 0;
     case Op::GamesDrawClipped: return ((G*)a)->GetForm()->DrawClippedText(*(const GERectangle*)b, ((G*)a)->mCopiedText, (G*)a);
     // the rooms box
@@ -222,7 +173,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::RoomsDrawCount: return (intptr_t)((R*)a)->FrontDrawCount();
     case Op::RoomsLineHeight: return (intptr_t)((R*)a)->FrontLineHeight();
     case Op::RoomsCopyRect: *(GERectangle*)b = ((R*)a)->FrontCopyRect(); return 0;
-    case Op::RoomsLineGet: return FrontRoomsField(((R*)a)->FrontCopyLine((unsigned long)b), c);
+    case Op::RoomsLineGet: return (intptr_t)static_cast<const EeWonFrontRoomsFields*>(&((R*)a)->FrontCopyLine((unsigned long)b));
     case Op::RoomsTextSetLine: ((R*)a)->mCopiedText->SetText(c == 0 ? ((R*)a)->FrontCopyLine((unsigned long)b).mName : ((R*)a)->FrontCopyLine((unsigned long)b).mDescription); return 0;
     case Op::RoomsDrawClipped: return ((R*)a)->GetForm()->DrawClippedText(*(const GERectangle*)b, ((R*)a)->mCopiedText, (R*)a);
     // the stat box
@@ -237,11 +188,11 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::StatBaseDrawText: ((S*)a)->UIControl::DrawTextA(); return 0;
     case Op::StatCopyCount: return (intptr_t)((S*)a)->FrontCopyCount();
     case Op::StatCopyRect: *(GERectangle*)b = ((S*)a)->FrontCopyRect(); return 0;
-    case Op::StatLineGet: return FrontStatField(((S*)a)->FrontCopyLine((unsigned long)b), c);
+    case Op::StatLineGet: return (intptr_t)static_cast<const EeWonFrontStatFields*>(&((S*)a)->FrontCopyLine((unsigned long)b));
     case Op::StatTextSetLineText: ((S*)a)->mText->SetText(((S*)a)->FrontCopyLine((unsigned long)b).mText); return 0;
     case Op::StatDrawClipped: return ((S*)a)->GetForm()->DrawClippedText(*(const GERectangle*)b, ((S*)a)->mText, (S*)a);
     case Op::StatClear: ((S*)a)->DeleteAllEntries(); return 0;
-    case Op::StatLineSet: FrontStatSet(a, b); return 0;
+    case Op::StatLineSet: return (intptr_t)static_cast<EeWonFrontStatFields*>(&sFrontStat);
     case Op::StatLineSetText: sFrontStat.mText = UWideString((const char*)a); return 0;
     case Op::StatAppendLine: ((S*)a)->AppendLine(sFrontStat); return 0;
     default: return 0;

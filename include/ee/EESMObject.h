@@ -20,8 +20,6 @@ public:
     // Finds a free spot for a new unit of the type that meets the object's area and nearness filters (random tries for
     // 'not in/near' filters, then one retry without them); returns whether one was found (ee_scenario placement.rs over
     // the area's record; entry.rs adds the simulation capture's SMFP record)
-    // 0x1c6d4f, actual ret12/AL/float output
-    bool FindPlacement(unsigned long inUnitType, GE2DPoint& outLocation, bool inTryRandom) { return ee_scenario_en_find_placement(this, inUnitType, &outLocation.mX, &outLocation.mY, inTryRandom); }
     EESMObject();
     // Destroys the object (members only)
     // +0x00 (??_G 0x1c6019; the body 0x1c6035)
@@ -45,31 +43,17 @@ public:
     // optionally as a percentage of the class or upgrade value; 0 for a NULL unit
     // 0x1c7749; last two slots unused/provisional
     long GetUnitAttribute(unsigned long inAttribute, bool inPercent, EEUnit* inUnit, long inArg4, long inArg5) { return ee_scenario_en_unit_attribute(inAttribute, inPercent, inUnit); }
-    // Rebuilds a dynamic object's units (parent or owners), keeps those passing the state/attribute/selected/visible/area/
-    // near filters, shuffles and caps them; returns whether any pass (visibility uses the selected-by player)
-    // (ee_scenario objeval.rs over the object's list and the world: EESMObjectRead / EESMObjectWrite below; entry.rs adds
-    // the simulation capture's SMOB record)
-    // 0x1c6458 (the object condition: its units exist/are in the area; provisional name)
-    bool Evaluate(bool inIncludeDead) { return ee_scenario_en_object_evaluate(this, inIncludeDead); }
     // Copies the object's unit ids out
     void GetUnits(std::vector<unsigned long>& outUnits) const { outUnits = this->mUnits; }
     // inline const accessor (Save 0x1c85de reads mUnits[i] through the const operator[]: lea; mov [eax]) (provisional
     // name)
     unsigned long GetUnitAt(unsigned long inIndex) const { return this->mUnits[inIndex]; }  // 0x1c8274 (`outUnits = mUnits`)
     unsigned long GetUnitCount() const { return this->mUnits.size(); }  // inline (EESMEffect 0x5bd5eb, EESMObject 0x5c6458)
-    // inline value getters (EESMEffect 0x5c2b3e / 0x5bc942 read the object test through them)
-    bool GetIsSelectOnMap() const { return this->mIsSelectOnMap; }
-    unsigned long GetInAreaCheck() const { return this->mInAreaCheck; }
-    unsigned long GetNearCheck() const { return this->mNearCheck; }
     unsigned long GetAttribute() const { return this->mAttribute; }
     bool GetIsAttributePercent() const { return this->mIsAttributePercent; }
     unsigned long GetArea() const { return this->mArea; }
     // Replaces the object's unit list
     void SetUnits(const std::vector<unsigned long>& inUnits) { this->mUnits = inUnits; }
-    // Sets the parent object; a parent chain that loops back to this object resets the parent to 0 (ee_scenario
-    // lists.rs set_parent)
-    // 0x1c96b7 (0 when it would close a cycle; provisional name)
-    void SetParent(long inParent) { ee_scenario_en_object_set_parent(this, inParent); }
     // Renames the object and renames its object conditions to "<name> Exists" (ee_scenario lists.rs)
     // 0x1c9628 (also renames the conditions that use the object)
     void SetName(const UWideString& inName) { ee_scenario_en_object_set_name(this, &inName); }

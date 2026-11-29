@@ -7,8 +7,6 @@
 
 use std::ffi::{c_char, c_void, CStr};
 
-use crate::ffi_parse::EeWonWideUnitSink;
-
 /// The C runtime's functions the parser calls.
 pub trait ChatCtype {
     /// `towupper` of a `wchar_t` (truncated to `wint_t`).
@@ -504,30 +502,6 @@ unsafe fn names_of(clients: *const EeWonChatText, count: usize, wchar_size: u32)
     unsafe { std::slice::from_raw_parts(clients, count) }.iter().map(|&c| unsafe { units(c, wchar_size) }).collect()
 }
 
-/// The parse's result for the C++ to apply; `*_set` false leaves that member alone.
-#[repr(C)]
-#[derive(Default)]
-pub struct EeWonChatOutcome {
-    pub ok: bool,
-    pub error: i32,
-    pub command: i32,
-    pub target_set: bool,
-    /// The client's index in the names handed in, -1 for NULL.
-    pub target: i32,
-    pub duration_set: bool,
-    pub duration: u32,
-    pub invitation_set: bool,
-    pub invitation: bool,
-}
-
-/// The sink's `which`: the target name.
-pub const EE_WON_CHAT_TARGET_NAME: i32 = 0;
-/// The sink's `which`: the text.
-pub const EE_WON_CHAT_TEXT: i32 = 1;
-
-/// Receives a text the parse set (`which`: `EE_WON_CHAT_TARGET_NAME` or `EE_WON_CHAT_TEXT`).
-pub type EeWonChatSink = unsafe extern "C" fn(context: *mut c_void, which: i32, units: *const u32, count: usize);
-
 /// cbindgen:ignore
 #[cfg(not(any(test, feature = "c_locale")))]
 mod crt {
@@ -609,72 +583,10 @@ pub extern "C" fn ee_won_chat_command_name(command: i32) -> *const c_char {
     command_name(command).as_ptr()
 }
 
-/// `ParseCommand`'s first step: the command word (upper-cased, from position 1) to the sink, and the position
-/// after it.
-///
-/// # Safety
-/// `text` as `EeWonChatText`; `sink` receives the word during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chat_command_word(
-    text: EeWonChatText,
-    wchar_size: u32,
-    sink: EeWonWideUnitSink,
-    context: *mut c_void,
-) -> i32 {
-    let t = unsafe { units(text, wchar_size) };
-    let mut pos = 1;
-    let word = get_token(&t, &mut pos, true, false, &CrtChat);
-    unsafe { sink(context, word.as_ptr(), word.len()) };
-    pos as i32
-}
-
-/// `ParseCommand`'s second step (`parse_command`): `command` -1 for an unknown word, `clients` the room's names.
-///
-/// # Safety
-/// The texts as `EeWonChatText`, `clients` `client_count` of them; `out` is valid; `sink` receives the texts set.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chat_parse(
-    text: EeWonChatText,
-    pos: i32,
-    command: i32,
-    reply: EeWonChatText,
-    clients: *const EeWonChatText,
-    client_count: usize,
-    threshold: i32,
-    wchar_size: u32,
-    out: *mut EeWonChatOutcome,
-    sink: EeWonChatSink,
-    context: *mut c_void,
-) {
-    let t = unsafe { units(text, wchar_size) };
-    let r = unsafe { units(reply, wchar_size) };
-    let names = unsafe { names_of(clients, client_count, wchar_size) };
-    let o = parse_command(&t, pos.max(0) as usize, (command >= 0).then_some(command), &r, &names, threshold, &CrtChat);
-    if let Some(n) = &o.target_name {
-        unsafe { sink(context, EE_WON_CHAT_TARGET_NAME, n.as_ptr(), n.len()) };
-    }
-    if let Some(x) = &o.text {
-        unsafe { sink(context, EE_WON_CHAT_TEXT, x.as_ptr(), x.len()) };
-    }
-    // SAFETY: the caller's outcome
-    let out = unsafe { &mut *out };
-    *out = EeWonChatOutcome {
-        ok: o.ok,
-        error: o.error,
-        command: o.command,
-        target_set: o.target.is_some(),
-        target: o.target.flatten().map_or(-1, |i| i as i32),
-        duration_set: o.duration.is_some(),
-        duration: o.duration.unwrap_or(0),
-        invitation_set: o.invitation.is_some(),
-        invitation: o.invitation.unwrap_or(false),
-    };
-}
-
 /// `FindClient` (`find_client`): the match into `*matched`, the client's index or -1.
 ///
 /// # Safety
-/// As `ee_won_chat_parse`; `matched` is valid.
+/// The texts as `EeWonChatText`, `clients` `client_count` of them; `matched` is valid.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_chat_find_client(
     name: EeWonChatText,
@@ -689,43 +601,6 @@ pub unsafe extern "C" fn ee_won_chat_find_client(
     // SAFETY: the caller's int
     unsafe { *matched = m };
     found.map_or(-1, |i| i as i32)
-}
-
-/// `HandleInput`'s decision: 0 no client list, 1 a command, 2 an emote, 3 an emote with nothing in it, 4 a
-/// broadcast, 5 an empty broadcast. For an emote the sink gets its text.
-///
-/// # Safety
-/// `text` as `EeWonChatText`; `sink` as `ee_won_chat_parse`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_chat_input(
-    text: EeWonChatText,
-    wchar_size: u32,
-    prefix: i32,
-    allow_colon: bool,
-    has_clients: bool,
-    sink: EeWonChatSink,
-    context: *mut c_void,
-) -> i32 {
-    let t = unsafe { units(text, wchar_size) };
-    match handle_input(&t, prefix, allow_colon, has_clients, &CrtChat) {
-        Input::NoClients => 0,
-        Input::Command => 1,
-        Input::Emote { text, ok } => {
-            unsafe { sink(context, EE_WON_CHAT_TEXT, text.as_ptr(), text.len()) };
-            if ok {
-                2
-            } else {
-                3
-            }
-        }
-        Input::Broadcast { ok } => {
-            if ok {
-                4
-            } else {
-                5
-            }
-        }
-    }
 }
 
 /// `GetHelp`'s commands (`help_commands`) into `out` (room for 32); their count.

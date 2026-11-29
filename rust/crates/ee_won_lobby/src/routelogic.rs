@@ -717,6 +717,11 @@ impl Drop for Held<'_> {
 }
 
 impl EeWonRouteLogic {
+    /// The C++ shell (the lobby's `RustLogic`) this object belongs to.
+    pub(crate) fn shell(&self) -> *mut c_void {
+        self.obj
+    }
+
     pub fn new(obj: *mut c_void, host: EeWonRouteLogicHostFn) -> Self {
         EeWonRouteLogic {
             obj,
@@ -742,7 +747,7 @@ impl EeWonRouteLogic {
             if let Some(r) = crate::lobbytext::route_op(op, self.obj as isize, g(0), g(1)) {
                 return r;
             }
-            if let Some(r) = crate::logicshell::route_op(self.obj, op, g(0), g(1), g(2)) {
+            if let Some(r) = crate::logicshell::route_op(self.obj, op, g(0), g(1), g(2), g(3)) {
                 return r;
             }
             if let Some(r) = crate::netops::route_op(op, g(0), g(1), g(2)) {
