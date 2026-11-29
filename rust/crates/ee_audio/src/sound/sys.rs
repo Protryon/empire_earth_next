@@ -79,12 +79,14 @@ extern "C" {
     pub fn ee_soundcpp_fp_precision53();
     #[cfg(test)]
     pub fn ee_soundcpp_fp_check();
-    /// `FSPath::Reference` / `Dereference` (the last one deletes the path).
+    /// The golden driver's file calls (in the game: ee_base fs path_obj.rs, below).
+    #[cfg(test)]
     pub fn ee_soundcpp_path_reference(path: *mut c_void);
+    #[cfg(test)]
     pub fn ee_soundcpp_path_dereference(path: *mut c_void);
-    /// `path->FindFile(name, spec)`: the spec, or NULL when it failed.
+    #[cfg(test)]
     pub fn ee_soundcpp_find_file(path: *mut c_void, name: *const c_char) -> *mut c_void;
-    /// `delete spec`.
+    #[cfg(test)]
     pub fn ee_soundcpp_file_delete(file: *mut c_void);
     /// `module->GetEntry(name)` (SEMixer.cpp), `module->IsValid()`, `module->Unload()`.
     pub fn ee_soundcpp_module_entry(module: *mut c_void, name: *const c_char) -> *mut c_void;
@@ -184,3 +186,12 @@ extern "C" {
         options: c_int,
     ) -> c_int;
 }
+
+// The calls on the File System's C++ objects (LLE/UI round 7: ee_base's, were File System.cpp's shims):
+// `FSPath::Reference` / `Dereference` (the last one deletes the path), `path->FindFile(name, spec)` (the spec, or
+// NULL when it failed), `delete spec`.
+#[cfg(not(test))]
+pub use ee_base::fs::path_obj::{
+    delete_found_file as ee_soundcpp_file_delete, path_dereference as ee_soundcpp_path_dereference,
+    path_find_file as ee_soundcpp_find_file, path_reference as ee_soundcpp_path_reference,
+};

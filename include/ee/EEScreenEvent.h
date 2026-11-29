@@ -24,11 +24,15 @@ public:
     uintptr_t mB;
 };
 
-// The event of a code: an EEScreenEvent, or a C++ event class for an EE_SCREENS_CPP_* code; NULL for 0
-UIEvent* EECreateScreenEvent(unsigned long inEvent);
+// The event of a code: a new EEScreenEvent; NULL for 0
+inline UIEvent* EECreateScreenEvent(unsigned long inEvent) { return inEvent == 0 ? NULL : new EEScreenEvent(inEvent); }
 
 // A form's middle-button grab scroll (0 the main game form's, 1 the scenario editor's; ee_screens camera.rs): its event
 // made with the form, its record (not grabbing, no saved mouse move event) fresh; released with the form
-UIEvent* EECreateGrabScroll(unsigned long inForm);
+inline UIEvent* EECreateGrabScroll(unsigned long inForm)
+{
+    ee_screens_camera_grab_reset(inForm);
+    return EECreateScreenEvent(inForm ? EE_SCREENS_CAM_GRAB_EDITOR : EE_SCREENS_CAM_GRAB_MAIN);
+}
 
 #endif
