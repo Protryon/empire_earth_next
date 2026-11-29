@@ -27,15 +27,23 @@ pub(crate) fn template_load<C: Cpp + ?Sized>(c: &mut C, t: usize, on_demand: boo
 
 /// The template's graphic effects' and sound media's unload.
 pub(crate) fn template_unload<C: Cpp + ?Sized>(c: &mut C, t: usize) {
-    let effect = c.ael_t_effect(t);
+    let media = template_media_of(c, t);
+    media_unload(c, media);
+}
+
+/// The template's two graphic effects and its sound media (0 for none).
+pub(crate) fn template_media_of<C: Cpp + ?Sized>(c: &mut C, t: usize) -> [usize; 3] {
+    [c.ael_t_effect(t), c.ael_t_effect18(t), c.ael_t_media(t)]
+}
+
+/// Those media unloaded (the graphic effects, then the sound).
+pub(crate) fn media_unload<C: Cpp + ?Sized>(c: &mut C, [effect, effect18, media]: [usize; 3]) {
     if effect != 0 {
         c.ael_effect_unload(effect);
     }
-    let effect = c.ael_t_effect18(t);
-    if effect != 0 {
-        c.ael_effect_unload(effect);
+    if effect18 != 0 {
+        c.ael_effect_unload(effect18);
     }
-    let media = c.ael_t_media(t);
     if media != 0 {
         c.ael_media_unload(media);
     }

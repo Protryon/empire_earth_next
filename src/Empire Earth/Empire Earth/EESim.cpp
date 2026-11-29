@@ -244,8 +244,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCxContactHead: return P64(CX->mContacts.mHead);
     case O::DmNodeNext: return P64(((UListNode<EEComplexUnit*>*)p)->mNext);
     case O::DmNodeUnitId: return ((UListNode<EEComplexUnit*>*)p)->mData != NULL ? (unsigned long)((UListNode<EEComplexUnit*>*)p)->mData->GetUnitID() : 0UL;
-    case O::DmCxAeCount: return CX->mAreaEffects.mItems.size();
-    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mItems.size();
+    case O::DmCxAeCount: return CX->mAreaEffects.mCount;
+    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mCount;
     case O::DmCxAffectingUnitId: return CX->mAffectingAreaEffects.mItems[a[0]]->mUnit != NULL ? (unsigned long)CX->mAffectingAreaEffects.mItems[a[0]]->mUnit->GetUnitID() : 0UL;
     case O::DmCxSize: return sizeof(EEComplexUnit);
     case O::DmUnitSize: return sizeof(EEUnit);

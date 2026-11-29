@@ -384,15 +384,15 @@ extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return (int64_t)EECPRCHandle(static_cast<EEUnit*>(dynamic_cast<EEComplexUnit*>(gWorld.GetUnit((uint32_t)v[0]))));
     case EE_CP_CENTER_HAS_AREA_EFFECT:
         return gAEManager.HasAreaEffect((long)v[0], (long)v[1], (long)v[2], (long)v[3]) ? 1 : 0;
-    case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates[(unsigned long)v[0]]->mRadius;
+    case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates.mItems[(unsigned long)v[0]]->mRadius;
         return 0;
     case EE_CP_CENTER_EFFECT_COUNT:
-        return (int64_t)static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems.size();
+        return (int64_t)static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mCount;
     case EE_CP_CENTER_EFFECT_AT:
         return (int64_t)EECPRCHandle(static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems[(size_t)v[0]]);
     case EE_CP_CENTER_EFFECT_RADIUS: io->f[0] = ee_screens_ae_radius((uintptr_t)theEffect);
         return 0;
-    case EE_CP_CENTER_EFFECT_DIRTY: theEffect->MarkDirty();
+    case EE_CP_CENTER_EFFECT_DIRTY: ee_area_effect_mark_dirty(theEffect);
         return 0;
     case EE_CP_CENTER_EFFECT_RECOUNT: ee_screens_ae_recount((uintptr_t)theEffect, (float)0);
         return 0;

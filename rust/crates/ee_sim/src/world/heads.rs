@@ -13,7 +13,9 @@ use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeS
 use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
 use ee_data::tables::EeDataTerrainFields;
 
-use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
+use crate::tech::area_effect::{
+    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks,
+};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::units::player_objects::{EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::world::map_fields::EeUnitsRtsMapFields;
@@ -188,18 +190,17 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEAreaEffect : UReferenceCounter, EeAreaEffectFields` (each kind's class derives from it alone).
+    /// `EEAreaEffect : EeAreaEffectCount, EeAreaEffectFields` (player/tech round 8: a Rust-owned object, no vtable;
+    /// ee_game area_effect_store.rs makes and frees it as this head).
     pub struct AreaEffectHead for "EEAreaEffect" {
-        head { counter: UReferenceCounterHead }
-        records { fields: EeAreaEffectFields }
+        records { count: EeAreaEffectCount, fields: EeAreaEffectFields }
     }
 }
 
 ee_base::record_head! {
-    /// `EEAreaEffectTemplate : UReferenceCounter, EeAreaEffectTemplateFields` (likewise).
+    /// `EEAreaEffectTemplate : EeAreaEffectCount, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks` (likewise).
     pub struct AreaEffectTemplateHead for "EEAreaEffectTemplate" {
-        head { counter: UReferenceCounterHead }
-        records { fields: EeAreaEffectTemplateFields }
+        records { count: EeAreaEffectCount, fields: EeAreaEffectTemplateFields, links: EeAreaEffectTemplateLinks }
     }
 }
 

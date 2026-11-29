@@ -586,7 +586,7 @@ long EEPlayer::SaveUnit(RTSUnit* inUnit, unsigned long inMajorVersion, unsigned 
 // Virtual04 0x16b543, the base's empty Virtual08): every area effect of each complex unit recomputed
 class EEPSuggestRecomputeAllAreaEffects : public EEUUUnitFunctor {
 public:
-    virtual void Apply(EEComplexUnit* inUnit) { inUnit->mAreaEffects.MarkDirty(); }
+    virtual void Apply(EEComplexUnit* inUnit) { ee_screens_ael_mark_dirty(&inUnit->mAreaEffects); }
 };
 
 // Marks the area effects of every unit of the player for recomputation
