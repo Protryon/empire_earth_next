@@ -537,6 +537,16 @@ template<class T> bool WONCfgIs(ConfigObject* inConfig, EeWonCfgKind inKind)
 #include "ee/wonapi/WONCompCfg.inl"
 
 SmartPtr<ResourceConfigTable> ComponentConfig::mResourceConfigTable;
+// where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(ComponentConfig, mComponent), offsetof(ComponentConfig, mHasSetWidth),
+    offsetof(ComponentConfig, mKind), offsetof(ContainerConfig, mContainer), offsetof(ContainerConfig, mLayoutRef),
+    offsetof(ContainerConfig, mLayoutInstruction), offsetof(ContainerConfig, mLayoutParams)};
+static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
+              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
+#pragma clang diagnostic pop
+[[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), true);
 
 #include "ee/wonapi/WONCfgLoad.inl" // ReadConfig_Unsafe (R6 WON round 34: cfgload.rs)
 
@@ -636,14 +646,12 @@ Image* MediaConfig::GetImage() { return this->mKind==EeWonCfgKind::ImageFilter ?
 // Registers the base GUI component types and their configs' kinds, then the Windows skin's, the image and font
 // configs, the WON skin's, and the Ok and Cancel control ids (the Windows skin's MSComponentConfigRegistration.cpp,
 // the WON skin's WONControlsConfigRegistration.cpp: guireg.rs has the names, kinds, shells and skin copies); the host
-// answers the factories of the components that are C++ classes
+// answers the factories of the components that are C++ classes (a plain Component, LayoutPoint and Container are
+// Rust-made: guireg.rs, R6 WON GUI round 48)
 static intptr_t RegHost(EeWonGuiReg inEntry)
 {
     typedef EeWonGuiReg E;
     switch (inEntry) {
-    case E::Component: return (intptr_t)NewComponentOf<Component>;
-    case E::LayoutPoint: return (intptr_t)NewComponentOf<LayoutPoint>;
-    case E::Container: return (intptr_t)NewComponentOf<Container>;
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
     case E::Label: return (intptr_t)NewComponentOf<Label>;
@@ -659,7 +667,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     case E::RectangleComponent3D: return (intptr_t)NewComponentOf<RectangleComponent3D>;
     case E::ImageComponent: return (intptr_t)NewComponentOf<ImageComponent>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
-    case E::WONSkin: return (intptr_t)NewComponentOf<Component>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
     }

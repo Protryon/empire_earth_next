@@ -391,7 +391,9 @@ pub(crate) fn win_op(window: isize, op: Op, a: isize, b: isize, c: isize, d: isi
         }
         // WindowManager.cpp's window host until R6 WON GUI round 48: `WONTickCount()`, no allow-close function, the
         // standard arrow, a cursor's platform cursor
-        Op::WinTick => return parts(window).map(|_| ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize),
+        Op::WinTick => {
+            return parts(window).map(|_| ee_base::plat_core::time::PlatTimeMilliseconds64() as u32 as isize)
+        }
         Op::WinAllowClose => return parts(window).map(|_| 1),
         Op::WinStdArrow => return parts(window).map(|_| crate::cursorobj::ee_won_cursor_standard(0)),
         Op::WinCursorNative => {

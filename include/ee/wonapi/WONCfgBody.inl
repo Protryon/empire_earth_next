@@ -1,4 +1,5 @@
 #include "rust/won_gui/cfgbody.h"
+#include "ee/wonapi/WONDriver.h" // EE_WON_DRV
 // The config subclasses' bodies (R6 WON round 34): ee_won_gui cfgbody.rs over this host's one-statement ops.
 // Included inside a namespace by ComponentConfigHost.cpp (WONAPI) and by tests/won/won_cfgbody34_test.cpp (over its
 // stand-ins), so both run these very statements; the classes' one-statement forwards (in their units) call
@@ -19,15 +20,14 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     typedef EeWonCfgBodyOp O;
     ComponentConfig* k = (ComponentConfig*)c;
     switch (op) {
-    case O::BtnWidth: return CFG_BTN->Width();
-    case O::BtnHeight: return CFG_BTN->Height();
+    // (the button's size, its desired size, a component's own scheme, the font's height and the image's size are ee_won_gui
+    // cfggame.rs's in the game, R6 WON GUI round 48; the drivers' cases:)
+#include EE_WON_DRV(CfgBody_Game)
     case O::BtnTextHold: return (intptr_t)new GUIString(CFG_BTN->GetText());
     case O::ReadTextHold: return CFG_BODY_G(new GUIString(k->ReadString(false)));
     case O::BtnSetText: return CFG_BODY_GV(CFG_BTN->SetText(*(GUIString*)x, true));
-    case O::BtnDesired: CFG_BTN->GetDesiredSize(((int*)x)[0], ((int*)x)[1]); return 0;
     case O::EndOfString: return k->EndOfString();
     case O::EnsureComma: return CFG_BODY_GV(k->EnsureComma());
-    case O::BtnSetSize: CFG_BTN->SetSize((int)x, (int)y); return 0;
     case O::TextFree: delete (GUIString*)x; return 0;
     case O::PercentNew: return (intptr_t)new SmartPtr<PercentLayoutConfig>(new PercentLayoutConfig(EeWonCfgKind::PercentLayout));
     case O::PercentParse: return CFG_BODY_G(k->ParseChild(*(ConfigParser*)y, CFG_PCT(x).get(), false, true));
@@ -42,9 +42,6 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::BaseInstruction: return CFG_BODY_G(k->ComponentConfig::HandleInstruction((ConfigParser*)x, std::string((const char*)y, (size_t)z)));
     case O::PercentFind: return CFG_BODY_G(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::PercentNotFound: ((ConfigParser*)x)->SetError("Component not found: " + k->mName, false); return 0;
-    case O::CfgParent: return (intptr_t)static_cast<ComponentConfig*>(((ComponentConfig*)x)->mParent);
-    case O::CfgComponent: return (intptr_t)((ComponentConfig*)x)->mComponent.get();
-    case O::OwnScheme: return (intptr_t)((Component*)x)->GetOwnColorScheme();
     case O::CopyScheme: memcpy(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors, ((ColorScheme*)x)->mColors, sizeof(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors)); return 0;
     case O::DefaultScheme: return (intptr_t)WindowManager::GetDefaultWindowManager()->mColorScheme.get();
     case O::NeedRecalc: return CFG_FONT->mNeedRecalcFont;
@@ -55,9 +52,6 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::TakeDescriptor: CFG_FONT->mDescriptor = ((Font*)x)->mDescriptor; return 0;
     case O::ClearRecalc: CFG_FONT->mNeedRecalcFont = false; return 0;
     case O::DescSize: return CFG_FONT->mDescriptor.mSize;
-    case O::FontHeight: return CFG_FONT->mFont->GetHeight();
-    case O::ImgWidth: return static_cast<ImageConfig*>(k)->mImage->GetWidth();
-    case O::ImgHeight: return static_cast<ImageConfig*>(k)->mImage->GetHeight();
     case O::FilterIsRaw: return CFG_FILTER->mImageIsRawImage;
     case O::FilterNative: return CFG_BODY_GV(CFG_FILTER->mImage = CFG_FILTER->mRawImage->GetNative(Window::GetDefaultWindow()->mDisplayContext.get()).get());
     case O::FilterRawDone: CFG_FILTER->mImageIsRawImage = false; return 0;
