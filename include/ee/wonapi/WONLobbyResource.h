@@ -122,13 +122,6 @@ inline GUIString LobbyFormatString3(const GUIString& f, const GUIString& a, cons
 // a new text with no reference yet (the original's `new GUIStringData(...)`)
 inline GUIStringData* NewGUIStringData(const GUIString& inText) { return (GUIStringData*)ee_won_gstr_new(EeWonGstrOp::NewCopy, inText.mData.mPtr, 0, 0); }
 
-// Clipboard utility (static calls only).
-class Clipboard {
-public:
-    static GUIString Get(); //3cea00 cdecl hidden return
-    static void Set(const GUIString&); //3ceb90 cdecl constref
-};
-
 // 0x377f40: static resource string by 32-bit index (borrowed).
 
 // A resource group (a ConfigObject: STRING, IMAGE, SOUND, FONT, COLOR and BACKGROUND lines) and the table of groups.

@@ -44354,3 +44354,24 @@ call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollCha
 makers (WONShellNew makes the C++ shell classes), the component host's residue (a grabber's making, a window's popups,
 scheme and fonts, the id set). The hook layers of ImageComponent, RectangleComponent, ListAreaToolTip,
 ScrollAreaViewport, BrowserComponent and MSButtonBase's text pair; the lobby's 19 (round 47 with lobby/net).
+
+## R6 WON GUI, round 47: WindowManager.cpp's constructors inline, the component services and six classes' overrides Rust (ee_won_gui gamehost.rs; branch rust-wongui47, 2026-11-29)
+
+The round started from rust-wongui46 (86eddfa10). It first merged origin/rust 622ecc854 (WON lobby/net 43) as the commit the coordinator staged as round 46 (37abaf376): LobbyCtrlHost.cpp stays deleted, its WONCompCast sites and ImageTextButton's base paint moved to LobbyNetCtrlHost.cpp, where lobby/net 43 merged that host. The lead alone.
+
+### What moved (`port_metrics.py` 37abaf376 -> 2c3ed610f: cpp_lines -183, files 0, logic -59, classes -1)
+- b584b8969: the constructors and destructors over Rust hosts inline in their headers (InputBox, Label, Splitter, ListItem, ListArea, MultiListArea, MultiListItem, TreeItem, TreeArea, PopupMenu, TextArea, its segment adders, LobbyAppendFormattedText).
+- 96da6799b: the widgets' component services (`SetParentCursor`, `ClipboardText`, `ClipboardSetText`) in gamehost.rs; the input box's and the label's C++ hosts and registrations gone; the C++ `Clipboard` class gone. guisplit.rs's game host no longer requires a registered C++ host in the game.
+- 65d435807: ImageComponent's GetDesiredSize and Paint and RectangleComponent's Paint as Rust layers (gamehost.rs; `ee_won_paint_layer_push` from their constructors).
+- 2c3ed610f: ListAreaToolTip's Paint, ScrollAreaViewport's SetCursor / ChildStateChanged / ChildInvalidated, BrowserComponent's AddedToParent and MSButtonBase's SetTextHook / GetText as Rust layers.
+
+### Problems met and their fixes
+- **An `extern "C"` block in a module the header split reads breaks the split.** Declaring `PlatClipboardGetText`, `PlatClipboardSetText` and `free` in gamehost.rs made `rust_build.py header` fail with "won_net/records.h would include ui/lle_hosts.h, which is not a records header" (cbindgen took the foreign items as the crate's, and the type assignment went wrong elsewhere). Fix: the block inside a `/// cbindgen:ignore` module, as browserobj.rs's `stdio` (the C runtime's functions).
+- **`?` inside a block passed to a macro that assigns it** returns from the enclosing function, not the block: the small layers' bodies run in a closure.
+- **guisplit.rs's game host returned 0 when no C++ host was registered**, which was also its "not the game" test: the test is now `is_real_game`, the C++ host optional.
+
+### Gates on 2c3ed610f
+Both builds and the test profile 0/0; oracle seeds 2-7 identical to the shared reference; oracle and late captures PASS; saveload matrix PASS; scenario_check 28/28; won_host_coverage PASS; rust gate: tests, clippy and rustfmt pass but for ee_won_lobby's `lobbyrun::exit_suspend_resume_start` once (order-dependent: it passes alone and in two full runs of the crate; lobby/net's test, untouched); wontest exit 0 over 185 programs; the LAN game PASS with the base exe and with this build, lan_capture_compare identical but three 15-pixel staging carets; gates.sh GATES PASS (tour, AI game alive_computers [2, 3] on classic_lua, LAN game).
+
+### Left
+WindowManager.cpp (1,127 lines): the window manager's and windows' constructors and hosts, the images', cursors' and Graphics' hosts, the config objects (MediaConfig, CfgNewOfKind, the registration factories), the hosts of the text area, splitter, bars, scrollers, panes, lists, header, tree and menu (their `Virt*` cases call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollChange, which become dispatch calls first), the browser's and the shells' makers, RectangleComponent3D, the component host's residue.
