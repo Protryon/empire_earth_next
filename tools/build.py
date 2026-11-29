@@ -50,26 +50,15 @@ from ee import CLANG, LLD_LINK, MODULE_FLAGS, ROOT, RUNTIME_LIBS, lib_paths, mod
 
 TEST_PROFILES = {
     "windowed-software": {
-        # windowed: the settings default keeps mFullScreen false, and the window_mode setting (which decides it in
-        # EEGamePreferences::Load) is overridden to windowed
-        # 32-bit display: the bit-depth checks accept and store 32 where they accepted/stored 16, and the
-        # no-matching-mode fallback is 32 (the renderer runs on wgpu, WARP on a machine without a GPU)
-        # (the Rust library's part of the profile is its cargo feature, RUST_FEATURES: WinMain loads the harness's
-        # presentation bridge)
-        # (the Empire Earth folder's original units are one, Empire Earth.cpp: EEPreferences' two windowed rules first)
-        "Empire Earth/Empire Earth/Empire Earth.cpp": [
-            ("    this->mFullScreen = true;", "    this->mFullScreen = false;   // TEST PROFILE windowed", 1),
-            ("    this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;",
-             "    this->mSettings.mFullScreen = false;   // TEST PROFILE windowed", 1),
-            ("mGameBitDepth != 16)", "mGameBitDepth != 32)", 1),
-            ("mTextureBitDepth != 16)", "mTextureBitDepth != 32)", 1),
-            ("mGameBitDepth = 16;", "mGameBitDepth = 32;", 1),
-            ("mTextureBitDepth = 16;", "mTextureBitDepth = 32;", 1)],
+        # (the display policy is the Rust library's, its cargo feature RUST_FEATURES: windowed, the settings' default
+        # and config.yaml's window_mode both; 32-bit, the bit-depth checks accept and store 32 where they accept and
+        # store 16 and the no-matching-mode fallback is 32: the renderer runs on wgpu, WARP on a machine without a GPU)
     },
 }
 # The test profiles' ee_game features (rust/crates/ee_game/Cargo.toml): WinMain (gamecpp entry.rs) loads the
 # harness's presentation bridge, TestPresentation.dll, when it is staged (the DLL builds' plug-in scan loaded every DLL
-# of the folder), and the no-matching-mode fallback is 32-bit (gamecpp startup.rs); the default exe cannot
+# of the folder), and the display is windowed and 32-bit (app settings.rs, gamecpp startup.rs); the default exe
+# cannot
 RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
 # call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:

@@ -39,7 +39,7 @@ pub const SS_IDS_SECONDS: i64 = 30379;
 /// The lobby's game options' plain members (`gWorld.mLobbyOptions`).
 fn lobby_options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's lobby options record, read before the next C++ call
-    unsafe { &*super::rec(O::LobbyOptions, 0) }
+    super::records::lobby_options()
 }
 
 fn rw_bool(at: &mut bool, set: bool, v: i64) -> i64 {

@@ -17,7 +17,7 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUn
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
-use super::{h, hd, hp, pa, ptr, rec, Owned, O, P};
+use super::{h, hd, hp, pa, ptr, Owned, O, P};
 
 /// The game state's three pointer lists (were `EEGameState::mPlayers`, `mLoadedPlayers` and `mRestorables`, standard
 /// vectors; game core round 16). One game state (gGameState), so one set.
@@ -327,7 +327,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     if !result {
         return result;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     if opts(opt).mLoadType == 2 {
         if h(O::OptCampaignNameLength, mine, &[]) > 0 && opts(mine).mCampaignChecksum > 0 {
             h(O::CampaignFileName, l.campaign_file.0, &[pa(mine)]);
@@ -449,7 +449,8 @@ fn create_new(st: P, opt: P, l: &Locals) {
         }
         h(O::PlSetPlayerColor, pl, &[slot_fields(l.slot.0).mColor as i64]);
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
-            let points = h(O::WorldTableLong, 0, &[WORLD_CIVILIZATION_BUILDER_POINTS]);
+            let points = ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue
+                as std::ffi::c_ulong as i64;
             h(O::PlSetCivilizationPoints, pl, &[points]);
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as c_long;
@@ -549,7 +550,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     if opts(opt).mLoadType == 3 {
         tail(st).mNumPlayersMade = 3;
     }
-    let mine = hp(O::StOptionsPtr, st, &[]);
+    let mine = crate::gamecpp::records::state_options_ptr(st);
     h(O::OptAssign, mine, &[pa(opt)]);
     for i in 0..16 {
         // the game's options hold the engines played (a saved game shows them)
@@ -576,7 +577,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     h(O::EntryOptionsWriteLock, 0, &[]);
     if opts(opt).mLoadType == 3 {
         // SAFETY: the lobby's options
-        let lobby = unsafe { &mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0) };
+        let lobby = super::records::lobby_options();
         lobby.mLoadType = 1;
         h(O::LobbyMapTypeScenDefault, 0, &[]);
     }

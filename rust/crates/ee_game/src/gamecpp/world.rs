@@ -33,7 +33,7 @@ use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
 use ee_sim::units::{player_body as pb, player_rest as pr};
 
-use super::{h, hd, hf, hp, pa, rec, O, P};
+use super::{h, hd, hf, hp, pa, O, P};
 
 /// The per-player media the world loads and unloads, in the C++'s order: the foundations 1x1, 2x2, 3x3, 6x6 and
 /// the airport's, the citizen and the female citizen.
@@ -98,13 +98,11 @@ fn options<'a>(w: P) -> &'a mut EeAppOptionsFields {
 }
 
 fn lobby_options<'a>() -> &'a mut EeAppOptionsFields {
-    // SAFETY: the global
-    unsafe { &mut *rec(O::LobbyOptions, 0) }
+    super::records::lobby_options()
 }
 
 fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
-    // SAFETY: the game state's member
-    unsafe { &mut *rec(O::StOptions, st) }
+    super::records::state_options(st)
 }
 
 /// The world's records (`RTSWorld`'s and `EEWorld`'s plain members).

@@ -237,11 +237,8 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkSetWorldCamera: gWorld.SetCameraTransformation(CAM->mView);   // a GETransformation (split.rs CPP_VALUES)
         break;
     case O::DkClearB529066: gB529066 = false;
-        break;
     case O::DkClearFollowing: gCameraFollowing = false;
-        break;
     case O::DkClearB529068: gB529068 = false;
-        break;
     // round 11, lane B: the camera's host (gamecpp camera_io.rs)
     case O::EcContainerId: return EEUnitHandleID(CX->mContainer);
     case O::EcLocation: *(GETransformation*)a[0] = CX->mPhysicalModel.GetLocation();
@@ -391,13 +388,9 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::EntryOptionsMapTypeOf: gWorld.mLobbyOptions.mMapType = UWideString((const char*)SPEC->GetFile());
         break;
-    case O::EntryNotMultiplayer: gGameStateIsMultiplayer = false;
-        break;
     case O::EntryNewServer: gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true);
         break;
     case O::EntryServerStartThreads: SERVER->StartThreads();
-        break;
-    case O::EntrySetGameStateLoadType: gGameStateLoadType = (long)a[0];
         break;
     case O::EntryServerStopPing: SERVER->StopPing();
         break;
@@ -663,7 +656,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StRestorableRepair: ((FSRestorable*)p)->RepairPointers((long)a[0], (unsigned long)a[1]);
         break;
-    case O::StOptionsPtr: return P64(&ST->mGameOptions);
     case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
         break;
     case O::StNewScenarioManager: ST->mScenarioManager = new EEScenarioManager;
@@ -733,7 +725,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::NewHumanPlayerNamed: return P64(static_cast<EEPlayer*>(new EEHumanPlayer(SLOT->mName, (unsigned long)a[0])));
     case O::CpEngineSet: EECPEngineSet((EEComputerPlayer*)p, (unsigned long)a[0]);
         break;
-    case O::WorldTableLong: return gWorldTable.GetLongValue((EEWorldConstant)a[0]);
     case O::PlSetCivilizationPoints: PL->SetCivilizationPoints((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
@@ -759,7 +750,6 @@ double EEGameStateOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     typedef EeGameCpp O;
     switch (inOp) {
     case O::RulesSpeedFactor: return EERuleFloat(EEGetRules().mGameOptions.mSpeeds[a[0]].mFactor);
-    case O::PrefMaxSounds: return gGamePreferences.mSettings.GetMaxNumberOfSounds();
     default: return EECore9OpAF(inOp, p, a, f);
     }
 }
@@ -860,20 +850,11 @@ void EEApplyPortSettings(const EEGameSettings& inSettings) { ee_gamecpp_prefs_ap
 EEGameSettings::EEGameSettings()
 {
     ee_app_settings_default(this);
-    this->mFullScreen = true;   // (also Rust's default) the test profile's windowed overlay patches this line (tools/build.py)
     this->mRasterizerName = "Direct3D";
 }
 
-// Reads every game setting from config.yaml, writing the default for each missing value (no blood in Korean),
-// then loads the game options; returns their result (the rows and the rest: ee_game gamecpp preferences.rs, ee_app
-// settings.rs)
-long EEGamePreferences::Load()
-{
-    long theResult = ee_gamecpp_prefs_load(this);
-    // (also after_load's) full screen is window mode 0; the test profile's windowed overlay patches this line
-    this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;
-    return theResult;
-}
+// (EEGamePreferences::Load, the settings read from config.yaml: ee_game gamecpp preferences.rs ee_gamecpp_prefs_load,
+// which the start-up calls)
 
 // ==== EEWorld.cpp =================================================================================================
 // C:\EEX\Empire Earth\Empire Earth\EEWorld.cpp (name from RTTI EEWorld; no __FILE__). 0x137ba3..0x13e967: the game
@@ -1136,8 +1117,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::WorldLayoutRegister: EEWorldLayoutRegister();   // port: where Rust's views read the world's objects (ee/EEWorldLayout.h)
         break;
     // the game state
-    case O::StOptions: return P64(static_cast<EeAppOptionsFields*>(&ST->mGameOptions));
-    case O::LobbyOptions: return P64(static_cast<EeAppOptionsFields*>(&gWorld.mLobbyOptions));
     case O::LobbyCampaignNameLength: return gWorld.mLobbyOptions.mCampaignName.GetLength();
         break;
     case O::StReadLock: ST->ReadLock();
@@ -1694,12 +1673,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SoundSetPath: gSoundManager->SetPath(gDataPath);
         break;
-    case O::PrefGameBitDepthValid: return !(SETTINGS.mGameBitDepth != 32 && SETTINGS.mGameBitDepth != 16);
-    case O::PrefTextureBitDepthValid: return !(SETTINGS.mTextureBitDepth != 32 && SETTINGS.mTextureBitDepth != 16);
-    case O::PrefSetGameBitDepth16: SETTINGS.mGameBitDepth = 16;
-        break;
-    case O::PrefSetTextureBitDepth16: SETTINGS.mTextureBitDepth = 16;
-        break;
     case O::PrefFullScreen: return SETTINGS.GetFullScreen();
     case O::PrefSave: gGamePreferences.Save();
         break;
@@ -2102,7 +2075,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RunFsInitialize: FSInitialize("");
         break;
     case O::RunNewResource: return (gResource = new UResourceFile((HINSTANCE)a[0])) != NULL;   // the language resources are linked into the exe
-    case O::RunPreferencesLoad: return gGamePreferences.Load();
     case O::RunUserInterface: return gUserInterface->Run((void*)&(const UString&)UString((const char*)a[0]));
     default: return EEGraphicsOp(inOp, p, a, f);
     }

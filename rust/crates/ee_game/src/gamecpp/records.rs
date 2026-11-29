@@ -95,6 +95,22 @@ pub unsafe fn world_options_at(w: P) -> *mut EeAppOptionsFields {
     unsafe { opt_fields(world_options_ptr(w)) }
 }
 
+/// `&st->mGameOptions` (a game state's `EEGameOptions`; every `EEGameState` has gGameState's layout, global_objects.rs).
+pub fn state_options_ptr(st: P) -> P {
+    st + super::global_objects::STATE_OPTIONS
+}
+
+/// A game state's options' plain members.
+pub fn state_options<'a>(st: P) -> &'a mut EeAppOptionsFields {
+    // SAFETY: the caller's live game state's options
+    unsafe { &mut *opt_fields(state_options_ptr(st)) }
+}
+
+/// `gGameState.mGameOptions`' plain members.
+pub fn g_state_options<'a>() -> &'a mut EeAppOptionsFields {
+    state_options(super::global_objects::state())
+}
+
 /// The record `pick` names in `object` (the object's address plus the record's offset).
 fn at<T>(object: P, pick: fn(&EeWorldLayout) -> u64) -> *mut T {
     (object + pick(layout()) as usize) as *mut T
@@ -300,13 +316,13 @@ pub fn main_form<'a>() -> Option<&'a mut crate::screens::main_form_fields::EeScr
 /// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).
 pub fn lobby_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
     // SAFETY: the world's options live for the process
-    unsafe { &mut *super::rec(super::O::LobbyOptions, 0) }
+    unsafe { &mut *opt_fields(lobby_options_ptr()) }
 }
 
-/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is).
+/// `&gWorld.mLobbyOptions` (the `EEGameOptions` whose record [`lobby_options`] is: the world layout's
+/// `world_lobby_options`).
 pub fn lobby_options_ptr() -> P {
-    lobby_options() as *mut crate::app::game_options::EeAppOptionsFields as P
-        - core::mem::offset_of!(GameOptionsHead, fields)
+    g_world() + layout().world_lobby_options as usize
 }
 
 /// A terrain type's record (`EETerrainTypeTable`'s only base, no vtable: the same address).

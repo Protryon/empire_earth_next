@@ -78,7 +78,7 @@ public:
     long Save() { return ee_gamecpp_prefs_save(this); }
                                             // returns its result)
     // (provisional names)
-    long Load();                            // 0x1328dd: reads the settings from config.yaml (defaults where missing)
+    // (Load, 0x1328dd: ee_game gamecpp preferences.rs ee_gamecpp_prefs_load)
 
     // (+0x000 in the original: a URegistry member, not a base; the ctor 0x13281e and dtor 0x132834 store only its
     // vptr. Its port, UConfig, had no data and no caller: the settings file is the Rust's, ee_game app settings.rs.)

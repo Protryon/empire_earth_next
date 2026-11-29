@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
 
-use super::{cptr, h, hd, hf, hp, pa, ptr, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
@@ -876,14 +876,6 @@ fn rasterizer_count() -> i64 {
     ee_render::ge::rastobj::ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64
 }
 
-fn game_bit_depth() -> i64 {
-    super::records::settings().mGameBitDepth as i64
-}
-
-fn texture_bit_depth() -> i64 {
-    super::records::settings().mTextureBitDepth as i64
-}
-
 /// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
 /// resolution validated (800x600x16 as the fallback), the game window made and captured.
 #[no_mangle]
@@ -914,15 +906,17 @@ pub extern "C" fn ee_gamecpp_startup_display() -> bool {
         settings.mScreenID = 0; // gScreenIndex = 0
     }
     super::rast::rast().set_screen_id(settings.mScreenID as c_ulong);
-    // (a depth's validity is a C++ case: the test profile's overlay accepts and stores 32 where 16 is, build.py)
-    for (depth, valid, support, set16) in [
-        (game_bit_depth as fn() -> i64, O::PrefGameBitDepthValid, O::Screen32BitDevice, O::PrefSetGameBitDepth16),
-        (texture_bit_depth, O::PrefTextureBitDepthValid, O::Screen32BitTexture, O::PrefSetTextureBitDepth16),
-    ] {
-        let bits = depth();
-        if h(valid, 0, &[]) == 0 || (bits == 32 && h(support, 0, &[]) == 0) {
-            h(set16, 0, &[]);
-        }
+    // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
+    // where 16 is)
+    const OTHER_DEPTH: c_long = if cfg!(feature = "test_profile") { 32 } else { 16 };
+    let valid = |bits: c_long| bits == 32 || bits == OTHER_DEPTH;
+    let s = crate::gamecpp::records::settings();
+    if !valid(s.mGameBitDepth) || (s.mGameBitDepth == 32 && h(O::Screen32BitDevice, 0, &[]) == 0) {
+        s.mGameBitDepth = OTHER_DEPTH;
+    }
+    let s = crate::gamecpp::records::settings();
+    if !valid(s.mTextureBitDepth) || (s.mTextureBitDepth == 32 && h(O::Screen32BitTexture, 0, &[]) == 0) {
+        s.mTextureBitDepth = OTHER_DEPTH;
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
     // 80% of the display): the render scale fills the display's pixels
@@ -1018,7 +1012,8 @@ pub extern "C" fn ee_gamecpp_startup_sounds() -> bool {
     verify(r == KESE_OK, 0x7a4);
     h(O::NewSoundManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
-    let channels = h(O::SoundMaxChannels, 0, &[]) as c_ulong as f32 * hd(O::PrefMaxSounds, 0, &[], &[]);
+    let channels =
+        h(O::SoundMaxChannels, 0, &[]) as c_ulong as f32 * crate::gamecpp::records::settings().mMaxNumberOfSounds;
     let maximum = ee_base::math::um::lrintf(channels) as c_ulong;
     h(O::SoundSetMaxChannels, 0, &[if maximum < 8 { 8 } else { maximum as i64 }]);
     h(O::SoundSetMasterVolumePref, 0, &[]);

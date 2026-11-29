@@ -9,7 +9,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
 
 use super::message::*;
-use super::{h, hp, rec, O, P};
+use super::{h, hp, O, P};
 use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
             if i[0] == 2 {
                 h(O::C11NmMapType, call, &[]);
             } else {
-                option(&mut *rec::<EeAppOptionsFields>(O::LobbyOptions, 0), i[0], i[1]);
+                option(super::records::lobby_options(), i[0], i[1]);
             }
             0
         }
