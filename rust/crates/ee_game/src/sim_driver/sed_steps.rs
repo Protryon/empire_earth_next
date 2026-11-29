@@ -396,8 +396,8 @@ pub fn step(w: &[String]) -> Step {
                         "  unit {} type={} player={i} tile={},{}",
                         gc::h(gc::O::RoUnitId, u, &[]) as c_ulong,
                         super::dump::unit_type_raw(u) as c_long,
-                        gc::h(gc::O::PkUnitTileX, u, &[]) as c_long,
-                        gc::h(gc::O::DkTileY, u, &[]) as c_long
+                        (crate::gamecpp::records::rts(u).mTileX as i64) as c_long,
+                        (crate::gamecpp::records::rts(u).mTileY as i64) as c_long
                     ));
                     u = gc::h(gc::O::UnNext, u, &[]) as usize;
                 }

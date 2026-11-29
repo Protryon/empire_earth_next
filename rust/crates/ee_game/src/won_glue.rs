@@ -13,12 +13,10 @@ use ee_won_lobby::eeglue::{EeWonEeGlueHostFn, EeWonEeGlueOp as Op};
 use ee_won_lobby::gluesplit::Out;
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-use crate::gamecpp::{rec, O};
 
 /// `gWorld.mLobbyOptions`' record.
 fn lobby<'a>() -> &'a mut EeAppOptionsFields {
-    // SAFETY: the world's member, alive for the process
-    unsafe { &mut *rec(O::LobbyOptions, 0) }
+    crate::gamecpp::records::lobby_options()
 }
 
 /// `sEELobbyPlayer`'s record (the player being made).

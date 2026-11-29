@@ -25,7 +25,7 @@ fn lock_mode(g: P) -> c_long {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_gfx_frame_starting(g: *mut c_void) {
     let g = g as P;
-    if h(O::UiManagerPresent, 0, &[]) != 0 && h(O::UiCurrentFormPresent, 0, &[]) != 0 {
+    if crate::gamecpp::globals::have!(gUIManager) && h(O::UiCurrentFormPresent, 0, &[]) != 0 {
         if super::global_objects::pref().mAntiAliasing {
             h(O::UiRedrawAll, 0, &[]);
         } else if !rast().dirty_rectangle_support() {
@@ -91,7 +91,7 @@ pub extern "C" fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1
             super::render_object::ee_gamecpp_ro_release_scene();
         }
         0x50b => {
-            if h(O::UiManagerPresent, 0, &[]) != 0 {
+            if crate::gamecpp::globals::have!(gUIManager) {
                 h(O::UiLockForCopy, 0, &[]);
                 h(O::UiRedrawAll, 0, &[]);
                 h(O::UiUnlockForCopy, 0, &[]);
