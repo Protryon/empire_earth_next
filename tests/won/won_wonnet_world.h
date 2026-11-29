@@ -900,6 +900,10 @@ static intptr_t ee_won_wonnet_call(FEWonNet* n, EeWonNetCall inCall, intptr_t a,
     case Call::OpenUpdateAccount: n->OpenUpdateAccount(); return 0;
     case Call::ConnectToLobby: n->ConnectToLobby(); return 0;
     case Call::UpdateAccount: n->UpdateAccount(UWideString((const char*)a), UWideString((const char*)b), c != 0); return 0;
+    // (R6 WON lobby and network round 44: EEWonNet's forwards are gone, the host calls these too)
+    case Call::LeaveRoom: n->LeaveRoom(); return 0;
+    case Call::RoomName: *(std::wstring*)a = n->GetRoomName(); return 0;
+    case Call::SelectServer: n->SelectServer(std::wstring((const wchar_t*)a, (size_t)b), *(WONAPI::IPAddrFE*)c); return 0;
     default: Log("net unexpected call " + N((int)inCall)); return 0;
     }
 }

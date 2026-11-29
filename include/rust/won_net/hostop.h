@@ -436,6 +436,11 @@ constexpr static const int64_t EE_WON_HOST_OP_RECV_CR_MSG = 6;
 /// `RecvBytesFromOp(num1)`
 constexpr static const int64_t EE_WON_HOST_OP_RECV_BYTES_FROM = 7;
 
+/// The kind of a Rust-made RefCount that is a completion: past the GUI's (ee_won_gui's kinds are 0-11: texts, events,
+/// sounds, wrapped texts, listeners, component events, the Rust-made components and text items; guistrobj.rs
+/// checks the two ranges apart). The network's own kinds start at 32.
+constexpr static const uint32_t EE_WON_RC_COMPLETION = 32;
+
 /// `ThreadPriority_Normal` (the enum: Highest, High, Normal, Low, Lowest).
 constexpr static const int32_t EE_WON_THREAD_PRIORITY_NORMAL = 2;
 
@@ -520,6 +525,19 @@ extern "C" {
 
 /// Sets the maker of a Rust op's C++ op.
 void ee_won_core_set_new_host_op(EeWonNewHostOp maker);
+
+/// `op->Kill(true)` for the op table (AsyncOp.cpp's HookOpKill until R6 WON lobby and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ op.
+void ee_won_cpp_op_kill(void *o);
+
+/// `WONAPICore::AddToSocketThread(op)` for the core table (AsyncOp.cpp's CoreAddToSocketThread until R6 WON lobby
+/// and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ socket op.
+void ee_won_cpp_socket_thread_add(void *o);
 
 /// `socket->Accept(out)` for the C++ callers (the drivers): the accepted socket handed to `sink` (which assigns
 /// the caller's `SmartPtr`), on success only.
@@ -899,6 +917,18 @@ void *ee_won_asyncop_track(const EeWonAsyncOp *o,
 /// # Safety
 /// `c` is a live body (a `RustCompletion`'s); `op` the op it completes.
 void ee_won_completion_run(const EeWonCompletion *c, void *op);
+
+/// A new Rust-made completion owning `body`, no reference yet (the tables' `new_completion`).
+///
+/// # Safety
+/// `body` came from [`EeWonCompletion::make_with`]'s box (it is taken).
+void *ee_won_completion_new_rc(EeWonCompletion *body);
+
+/// A Rust-made completion freed at its last reference (its body and the references the body holds).
+///
+/// # Safety
+/// `c` came from [`ee_won_completion_new_rc`], not used after.
+void ee_won_completion_free_rc(void *c);
 
 /// A `RustCompletion`'s deletion: its body (and the references the body holds) freed.
 ///

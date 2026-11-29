@@ -27,6 +27,7 @@
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEWonNet.h"
+#include "rust/won_lobby/wonnet.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EEClient.h"
@@ -192,7 +193,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_PAUSE: dynamic_cast<EEServer*>(gCommunications)->PauseGame(); return 0;
     case EE_SCREENS_GAH_N_UNPAUSE: dynamic_cast<EEServer*>(gCommunications)->UnpauseGame(); return 0;
     case EE_SCREENS_GAH_N_POST_PAUSE: gUserInterface->PostPauseInformation(i[1] != 0); return 0;
-    case GA_K(NET, N_FIREWALL): return gWonNet ? gWonNet->GetIsBehindFirewall() : false;
+    case GA_K(NET, N_FIREWALL): return gWonNet ? ee_won_wonnet_call(gWonNet, EeWonNetCall::IsBehindFirewall, 0, 0, 0) != 0 : false;
     case GA_K(NET, N_VALID_NAME): return EEIsValidName(i[1] ? GA_A->mGameName : GA_A->mPlayerName);
     case EE_SCREENS_GAH_N_CLIENT_START: GA_CLIENT->StartThreads(); return 0;
     case EE_SCREENS_GAH_N_NEW_SERVER:

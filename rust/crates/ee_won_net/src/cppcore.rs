@@ -277,6 +277,10 @@ pub(crate) fn ref_add(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_add) {
             // SAFETY: the table's contract: a live object
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // before the table is bound: the RefCount's own count (R6 WON lobby and network round 44)
+            // SAFETY: a live C++ RefCount (the C++ free is registered)
+            unsafe { crate::rc::add(o) };
         }
     }
 }
@@ -285,6 +289,9 @@ pub(crate) fn ref_release(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_release) {
             // SAFETY: the table's contract: a reference the caller held
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // SAFETY: as ref_add's
+            unsafe { crate::rc::release(o) };
         }
     }
 }
@@ -351,6 +358,26 @@ pub(crate) fn bind_local(s: *mut c_void, port: u16) -> c_long {
 
 // ---- an op's, a completion's and a socket's calls
 
+/// `op->Kill(true)` for the op table (AsyncOp.cpp's HookOpKill until R6 WON lobby and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ op.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cpp_op_kill(o: *mut c_void) {
+    crate::cppnet::op_kill(o, true)
+}
+
+/// `WONAPICore::AddToSocketThread(op)` for the core table (AsyncOp.cpp's CoreAddToSocketThread until R6 WON lobby
+/// and network round 44).
+///
+/// # Safety
+/// `o` is a live C++ socket op.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cpp_socket_thread_add(o: *mut c_void) {
+    // SAFETY: the contract
+    unsafe { crate::apicore::ee_won_api_socket_op(o, true) }
+}
+
 pub(crate) unsafe extern "C" fn n_ref_add(o: *mut c_void) {
     ref_add(o)
 }
@@ -358,6 +385,10 @@ pub(crate) unsafe extern "C" fn n_ref_release(o: *mut c_void) {
     ref_release(o)
 }
 pub(crate) unsafe extern "C" fn n_completion_call(c: *mut c_void, o: *mut c_void) {
+    // SAFETY: the caller's live completion and op
+    if unsafe { crate::opobj::run_rust_completion(c, o) } {
+        return;
+    }
     if let Some(h) = core().and_then(|c| c.completion_call) {
         // SAFETY: the table's contract: a live completion and op
         unsafe { h(c, o) };

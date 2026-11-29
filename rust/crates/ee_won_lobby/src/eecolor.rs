@@ -242,6 +242,11 @@ impl EeWonEeColor {
 
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
+        if ee_won_gui::compobj::is_game() {
+            if let Some(r) = game_op(op, a, b, [c, d, e]) {
+                return r;
+            }
+        }
         match self.host {
             // SAFETY: the C++ object's host (or a test's), called with the object it was given for
             Some(h) => unsafe { h(self.obj, op, a, b, c, d, e, f) },
@@ -544,3 +549,75 @@ pub unsafe extern "C" fn ee_won_eecolor_split_op(
 #[cfg(test)]
 #[path = "eecolor_tests.rs"]
 mod tests;
+
+/// The ops answered in the game (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's ColorHost cases): the component's
+/// members and calls, the paint's Graphics calls and the game's Rust object, as the C++ host made them.
+fn game_op(op: Op, a: isize, b: isize, r: [isize; 3]) -> Option<isize> {
+    use crate::widgets::{gcall, kcall};
+    use ee_won_gui::compmem as m;
+    use ee_won_gui::compobj::EeWonCompCall as K;
+    use ee_won_gui::gfxobj::EeWonGfxCall as G;
+    /// `StandardColor_MenuBack`
+    const MENU_BACK: i32 = 11;
+    let base = |k: K, x: isize| {
+        // SAFETY: the live component (the op's); `x` the call's argument
+        unsafe { ee_won_gui::compobj::ee_won_comp_base(a as *mut c_void, k, x, 0, 0) };
+        0
+    };
+    let [c, d, e] = r;
+    let rect = |call: G| {
+        gcall(a, call, b as i32, c as i32, d as i32, e as i32, 0);
+        0
+    };
+    Some(match op {
+        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        Op::Release | Op::ChooserAddRef => return crate::hostops::rc(op == Op::ChooserAddRef, a),
+        Op::Invalidate => {
+            kcall(a, K::Invalidate, 0, 0);
+            0
+        }
+        Op::Width => m::width(a) as isize,
+        Op::Height => m::height(a) as isize,
+        Op::IsDisabled => m::is_disabled(a) as isize,
+        // `((Button*)a)->IsPressed()`: the Rust button's flag 0x20
+        Op::IsPressed => {
+            use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
+            use ee_won_gui::registry::{get, EeWonGuiKind};
+            // SAFETY: the kind's type; the op's live button
+            let btn = unsafe { get::<EeWonButton>(a, EeWonGuiKind::Button) }?;
+            ((btn.call(EeWonBtnCall::GetField, EeWonBtnField::Flags as isize, 0, 0) & 0x20) != 0) as isize
+        }
+        Op::BasePaint => base(K::Paint, b),
+        Op::BaseEvent => base(K::HandleEvent, b),
+        Op::BaseAddedToParent => base(K::AddedToParent, 0),
+        Op::BaseMouseExit => base(K::MouseExit, 0),
+        Op::SetColor => {
+            gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
+            0
+        }
+        Op::SetMenuBackColor => {
+            gcall(a, G::SetSysColor, MENU_BACK, 0, 0, 0, 0);
+            0
+        }
+        Op::FillRect => rect(G::FillRect),
+        Op::DrawRect => rect(G::DrawRect),
+        Op::SetDesiredSize => {
+            kcall(a, K::SetDesiredSize, b as i32 as isize, c as i32 as isize);
+            0
+        }
+        Op::Parent => m::parent(a),
+        Op::LocalToRoot => {
+            kcall(a, K::LocalToRoot, b, c);
+            0
+        }
+        // `Fn2F5380(100064, 0)`: `FireEvent(100064, false)`
+        Op::FireColorChanged => {
+            kcall(a, K::FireEvent, 100064, 0);
+            0
+        }
+        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        // `GetMyLobbyGame()`
+        Op::MyGame => crate::lobbyprv::ee_won_lobbyprv_staging_slot(0) as isize,
+        _ => return None,
+    })
+}
