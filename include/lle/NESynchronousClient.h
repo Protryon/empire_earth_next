@@ -10,12 +10,13 @@
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NEProtocol.h"
 #include "rust/net/net.h"
+#include "rust/game/lle.h"   // the engine's calls out (ee_game lle nemsg.rs)
 
 
 class LLE_API NESynchronousClient : public NESynchronousCommunications {
 public:
     // the subclass's GameHost<Game> (below); the client calls the protocol itself (ee_net ffi_protocol.rs)
-    explicit NESynchronousClient(EeNetClHostFn inHost) { this->mClient = ee_net_cl_new(this, inHost, NESynchronousClient::QueueHost, this->mComms, true); }
+    explicit NESynchronousClient(EeNetClHostFn inHost) { this->mClient = ee_net_cl_new(this, inHost, ee_lle_ne_queue_host, this->mComms, true); }
     virtual ~NESynchronousClient() { ee_net_cl_free(this->mClient); }
 
     NEConnection* GetConnection() const { return static_cast<NEConnection*>(ee_net_cl_connection(this->mClient)); }
@@ -39,33 +40,9 @@ public:
     // (the original's vtable 0x98994 slots 9..22: StartThreads/StopThreads, then the game's callbacks)
     void StartThreads() { ee_net_cl_start_threads(this->mClient); }
 
-    // The client's calls out to the game (the original's pure virtuals, slots +0x24..+0x58; LLE round 13: the
-    // subclass's members by name), then the engine's (Host): the subclass passes GameHost<itself> to the constructor
+    // The client's calls out (ee_net's EeNetClOp): the subclass's host (EEClient::Host, EEServer.cpp) answers the
+    // game's (the original's pure virtuals, slots +0x24..+0x58), then ee_game lle nemsg.rs the engine's
     template <class Game> static Game* As(void* inClient) { return static_cast<Game*>(static_cast<NESynchronousClient*>(inClient)); }
-    template <class Game> static ptrdiff_t GameHost(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d)
-    {
-        switch (inOp) {
-        case EeNetClOp::CreateXferFile: return (ptrdiff_t)As<Game>(inClient)->CreateXferFile(UWideString(reinterpret_cast<char*>(a)), (unsigned long)b);
-        case EeNetClOp::IsPlaybackRecordingSession: return As<Game>(inClient)->IsPlaybackRecordingSession();
-        case EeNetClOp::ConnectTimeout: return (ptrdiff_t)As<Game>(inClient)->GetConnectTimeout();
-        case EeNetClOp::ClientSlot: return As<Game>(inClient)->GetClientSlot();
-        case EeNetClOp::IgnoreConnectionTimeout: return As<Game>(inClient)->IgnoreConnectionTimeout();
-        case EeNetClOp::SetConnectionState: As<Game>(inClient)->SetConnectionState((long)(int32_t)a); return 0;
-        case EeNetClOp::HandleMessage: As<Game>(inClient)->HandleMessage(reinterpret_cast<NEMessage*>(a)); return 0;
-        case EeNetClOp::HandleUserInput: As<Game>(inClient)->HandleUserInput(reinterpret_cast<NEMessage*>(a)); return 0;
-        case EeNetClOp::HandleConnectionLost: As<Game>(inClient)->HandleConnectionLost(); return 0;
-        case EeNetClOp::HandleStartGame: return (ptrdiff_t)(uint32_t)As<Game>(inClient)->HandleStartGame((unsigned long)a);
-        case EeNetClOp::HandleStopGame: As<Game>(inClient)->HandleStopGame(); return 0;
-        case EeNetClOp::HandleConnectionTimeoutWarning: As<Game>(inClient)->HandleConnectionTimeoutWarning((unsigned long)a); return 0;
-        default: return NESynchronousClient::Host(inClient, inOp, a, b, c, d);
-        }
-    }
-    // the client's calls out to the engine (ee_net's EeNetClOp): the protocol, the messages, the base class's fields
-    static ptrdiff_t Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d);
-
-    // the lag simulator's and the recorder's common calls out (ee_net's EeNetQOp)
-    static ptrdiff_t QueueHost(void* inClient, EeNetQOp inOp, size_t a, size_t b, size_t c, size_t d)
-        { return NESynchronousCommunications::QueueHostCommon(inOp, a, b, c, d); }
 };
 
 #endif

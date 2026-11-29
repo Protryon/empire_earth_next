@@ -44355,6 +44355,57 @@ makers (WONShellNew makes the C++ shell classes), the component host's residue (
 scheme and fonts, the id set). The hook layers of ImageComponent, RectangleComponent, ListAreaToolTip,
 ScrollAreaViewport, BrowserComponent and MSButtonBase's text pair; the lobby's 19 (round 47 with lobby/net).
 
+## LLE/UI round 7: NEMessage.cpp, Network Engine.cpp and File System.cpp gone, the strings step begun (branch rust-lleui7, forks -a, -b, 2026-11-29)
+
+- **Round 6 first.** It conflicted with units 17 in the unit utilities' hosts: the Rust chains are now fork A's uu_cases.rs
+  hooks, then units 17's fo_fwd_view.rs, then the C++ host; uu_cases.rs reads the unit records at their heads
+  (`world::heads::*_FIELDS`, units 17 moved them), and fo_fwd_view.rs' line-of-fire continent case went (its op was the
+  location screen's, which round 6 found dead). A conflict where both sides only deleted host cases resolves to the
+  base lines both kept (scratchpad l7_deldel.py).
+- **The messages as Rust objects by kind** (ee_game lle nemsg.rs). The engine's server, client, message manager and
+  queues called C++ virtuals on a message through four C++ hosts (Network Engine.cpp); now the hosts' default cases are
+  Rust (`ee_lle_ne_client_host`, `_server_host`, `_mm_host`, `_queue_host`) and each virtual is a match on the type's
+  kind (`ee_netmsg_message_kind`): an engine message runs NEMRecord's bodies (netrecord.rs), a game message EEMRecord's
+  (gamecpp mrecord.rs), as the overrides did. NEMRecord's members are read in place (netrecord.rs `Native`: the 21
+  `ee_nemcpp_*` shims went), its players' inputs a Rust list (`void* mPlayerInputs`, made on first use, freed by the
+  destructor). What needs the C++ class stays C++: the record's two constructors, `Dereference`, and the byte blocks'
+  `new[]`/`delete[]` (kept, so every export is still freed by the allocator that made it), five lambdas
+  `NEMessage::RegisterKnownMessages` registers (`kNECppCalls`), and three inline host cases that copy or delete a file.
+- **Layouts differ by ABI after a padded base.** `NEMessage`'s header bytes sit at 16 on both ABIs (after
+  UReferenceCounter's padded 12 or 16 bytes), but a member after `NEMessage` does not: MSVC starts EEMessage's
+  `mFastSelectionID` at 24, the Itanium ABI reuses the base's tail padding (20). Rust takes such an address from the
+  C++ (`LcMrFastId`) rather than computing it; a static_assert pins the ones Rust computes (NEMRecord's at 24).
+- **A cbindgen `pub const` with an expression** lands in the generated header as that expression: keep layout
+  constants `pub(crate)`.
+- **The C++ files by kind** (fork A): FSFile's new `mKind` byte (in the padding after `mIsOpen`), set by FSMemoryFile's
+  constructors, lets ee_base fs cppfile.rs call spec.rs or memfile.rs itself; the network hosts' file calls use the same
+  dispatch (cppfile.rs `file_*`). File System.cpp's remains are header-inline (the persistents' table, FSPath::kCalls,
+  FSInitialize); an unused inline variable never runs its initializer, so the table is handed over by its entry points.
+- **Strings** (fork B): the screens' file lists are a Rust name list (`EeFsNameList`, in `std::set<UString>` order);
+  the remaining `std::vector<UWideString>` scratch lists pass through other lanes' C++ APIs.
+
+### Gates (218e536a6, then 6484f4d38 for the driver fix)
+
+Builds 0/0 (EE-AOC, EE-SIM, test profile); headers current; rust gate PASS; oracle seeds 2-7 identical; scenario_check
+28/28; sim_editor and --civbuilder PASS; captures oracle (one FAIL, PASS alone: the known flake class), late, units, app
+PASS; saveload matrix PASS; won_host_coverage PASS; wontest exit 0; nettest: ne_message_test crashed (its stand-in game
+message is not an EEMRecord), fixed by 6484f4d38 (golden equal), ne_client_test's one-byte transfer-name difference
+comes and goes between runs (0 differing on the rerun); editor and random-game (--box-select --orders --seed 7) tours
+PASS; gates.sh GATES PASS (tour, ai-game, lan-game).
+
+### Behaviour changes
+
+None intended; oracle traces identical. `Read(bool&)` on a C++ file stores any non-zero byte as 1 (fork A); the startup
+strings live to the process's exit.
+
+### Left
+
+The strings step's rest (the vector lists behind other lanes' APIs; the record a Rust buffer once UFormat's vsprintf
+goes); the Graphics Thread fold (EEGraphics.cpp); Graphics Engine.cpp, User Interface.cpp, EEUserInterface.cpp,
+EEScreens.cpp; EEFOFindNewTargetNearOldTarget.cpp's C++ calls; the message classes' vtables (the EEMessage family is
+game core's); the lane's class families (RTSGraphics->EEGraphics, the render passes, EEMedia, EEUIShell,
+EEUIRustControl, EEUIBUpgrade, UIListBox).
+
 ## R6 WON GUI, round 47: WindowManager.cpp's constructors inline, the component services and six classes' overrides Rust (ee_won_gui gamehost.rs; branch rust-wongui47, 2026-11-29)
 
 The round started from rust-wongui46 (86eddfa10). It first merged origin/rust 622ecc854 (WON lobby/net 43) as the commit the coordinator staged as round 46 (37abaf376): LobbyCtrlHost.cpp stays deleted, its WONCompCast sites and ImageTextButton's base paint moved to LobbyNetCtrlHost.cpp, where lobby/net 43 merged that host. The lead alone.

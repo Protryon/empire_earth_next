@@ -136,7 +136,6 @@ pub(crate) fn text<C: Cpp + ?Sized>(c: &mut C, _form: usize, which: u32, arg: u3
             c.tt_cf_path_add();
             c.tt_cf_list_campaigns();
             c.tt_cf_path_dereference();
-            c.tt_cf_snapshot();
             let n = c.tt_lines_count();
             list(c, n, |c, i, o| c.tt_line(i, o))
         }
