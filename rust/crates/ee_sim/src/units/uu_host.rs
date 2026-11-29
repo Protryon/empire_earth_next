@@ -533,7 +533,7 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     if let Some(v) = crate::units::tech_cases::world(which, b) {
         return v;
     }
-    if let Some(v) = crate::units::uu_cases::world(which, a) {
+    if let Some(v) = crate::units::uu_cases::world(which, a, x) {
         return v;
     }
     if let Some(v) = crate::units::uu_cases::calls::world(which, a, b) {
