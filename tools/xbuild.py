@@ -1147,11 +1147,6 @@ def cmd_wontest(a):
 
 # ---- nettest: the Network Engine's whole Rust classes against the original units (tests/net)
 
-SESSION_STAND = ROOT / "tests" / "net" / "ee_stand"
-SESSION_UNITS = [ROOT / "src" / p for p in (
-    "Low-Level Engine/Network Engine/NEMessage.cpp",
-    "Empire Earth/Communications/EEMessageCapture.cpp")]   # the records' C++ reads (gamecpp mrecord.rs: ee_gamecpp)
-
 # program -> the units it links besides its source (the originals it compares are #included over tests/net/orig's
 # stand-in headers)
 NET_TESTS = {
@@ -1176,12 +1171,8 @@ NET_TESTS = {
     # the original 28 classes)
     "ne_message_test": [ROOT / "src" / "Low-Level Engine" / p for p in (
         "Network Engine/NEMessage.cpp",)],
-    # the game's server and client (EEServer.cpp; ee/EEClient.h's host since WON lobby/net 43) over a stand-in world (tests/net/ee_stand: every game
-    # header they include; golden: tests/net/golden_session.txt, made by the original units, tests/net/orig_ee)
-    "ee_session_test": (SESSION_UNITS + [ROOT / "src" / "Empire Earth" / "Communications" / "EEServer.cpp"], SESSION_STAND),
-    # the same driver over the original units (tests/net/orig_ee: EEServer.cpp and EEClient.cpp before round 6)
-    "ee_session_orig": (SESSION_UNITS + [ROOT / "tests" / "net" / "orig_ee" / u for u in ("EEServer.cpp", "EEClient.cpp")],
-                        SESSION_STAND),
+    # (ee_session_test and ee_session_orig, the game's server and client over a stand-in world, retired in WON
+    # lobby/net 43: their bodies are Rust, proven by the LAN game and the oracle)
 }
 
 
