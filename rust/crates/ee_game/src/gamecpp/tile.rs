@@ -13,7 +13,16 @@ use std::os::raw::{c_long, c_ulong};
 
 use super::{h, hd, hp, pa, ptr, O, P};
 use crate::rts::tile as rts_tile;
-use ee_base::shim::ShimFfi;
+
+/// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
+#[cfg(not(test))]
+fn base<R>(f: impl FnOnce(&mut ee_base::shim::ShimFfi) -> R) -> R {
+    f(&mut ee_base::shim::ShimFfi)
+}
+#[cfg(test)]
+fn base<R>(f: impl FnOnce(&mut ee_base::shim::ShimFake) -> R) -> R {
+    f(&mut ee_base::shim::ShimFake::default())
+}
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace` (static_assert'd in EEEffectHost.cpp and
 /// EEMiniMap.cpp).
@@ -41,7 +50,7 @@ pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong
     for d in images(t) {
         sum = sum.wrapping_add(image_unit_id(d) as c_long);
     }
-    rts_tile::checksum(&mut ShimFfi, t as usize, players).wrapping_add(sum)
+    base(|c| rts_tile::checksum(c, t as usize, players)).wrapping_add(sum)
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
@@ -55,7 +64,7 @@ pub extern "C" fn ee_gamecpp_tile_load(
 ) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
-    rts_tile::load(&mut ShimFfi, t as usize, file as usize, players);
+    base(|c| rts_tile::load(c, t as usize, file as usize, players));
     let mut count: c_ulong = 0;
     let result = h(O::MpFileReadUlong, file as P, &[ptr(&mut count)]) as c_long;
     if result == 0 {
@@ -76,7 +85,7 @@ pub extern "C" fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, p
     for (i, d) in images(t).into_iter().enumerate() {
         h(O::TlDumpImage, file as P, &[i as i64, image_unit_id(d) as c_long as i64]);
     }
-    rts_tile::dump(&mut ShimFfi, t as usize, file as usize, players);
+    base(|c| rts_tile::dump(c, t as usize, file as usize, players));
 }
 
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
@@ -93,7 +102,7 @@ pub extern "C" fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_
 pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
-    let mut result = rts_tile::save(&mut ShimFfi, t as usize, file as usize, players);
+    let mut result = base(|c| rts_tile::save(c, t as usize, file as usize, players));
     if result == 0 {
         let kept: Vec<P> = images(t)
             .into_iter()

@@ -695,7 +695,7 @@ struct EeRtsMouseFields {
   GERectangle mBounds;
   /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
   /// pictures, the in-frame and just-loaded flags)
-  EeGfxMouseFrame *mFrame;
+  struct EeGfxMouseFrame *mFrame;
   /// (named by the ctor's asserts)
   class TSCriticalSection *mRenderLock;
   class TSCriticalSection *mInputLock;

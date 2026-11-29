@@ -16,7 +16,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
 
-use crate::rts::cxx::EeCxxTsCriticalSection;
+use crate::rts::cxx::{EeCxxGfxMouseFrame, EeCxxTsCriticalSection};
 
 /// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -41,7 +41,7 @@ pub struct EeRtsMouseFields {
     pub mBounds: GeRectangle,
     /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
     /// pictures, the in-frame and just-loaded flags)
-    pub mFrame: *mut ee_render::gfx::mouse_frame::EeGfxMouseFrame,
+    pub mFrame: *mut EeCxxGfxMouseFrame,
     /// (named by the ctor's asserts)
     pub mRenderLock: *mut EeCxxTsCriticalSection,
     pub mInputLock: *mut EeCxxTsCriticalSection,
@@ -124,7 +124,7 @@ mod rust {
     }
     pub fn slot(mouse: usize, index: c_ulong) -> *mut *mut c_void {
         // SAFETY: the live object's frame
-        unsafe { ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_slot((*f(mouse)).mFrame, index as u32) }
+        unsafe { ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_slot((*f(mouse)).mFrame.cast(), index as u32) }
     }
 }
 
@@ -607,6 +607,11 @@ mod tests {
             mShiftMode: true,
             mBA2: true,
             mIsFrozen: true,
+            mPosition: Ge2DPoint::default(),
+            mBounds: GeRectangle::default(),
+            mFrame: core::ptr::null_mut(),
+            mRenderLock: core::ptr::null_mut(),
+            mInputLock: core::ptr::null_mut(),
         })
     }
 

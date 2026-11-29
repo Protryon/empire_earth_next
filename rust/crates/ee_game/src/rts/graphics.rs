@@ -983,6 +983,16 @@ mod tests {
             mLobbySecondaryWidth: 0,
             mLobbySecondaryHeight: 0,
             mLobbyShownTime: 0,
+            mThread: core::ptr::null_mut(),
+            mRasterizer: core::ptr::null_mut(),
+            mRenderNow: core::ptr::null_mut(),
+            mThreadCreated: core::ptr::null_mut(),
+            mThreadDone: core::ptr::null_mut(),
+            mMouse: core::ptr::null_mut(),
+            mSurface: core::ptr::null_mut(),
+            mU38: core::ptr::null_mut(),
+            mUIManager: core::ptr::null_mut(),
+            mLobbyFrame: core::ptr::null_mut(),
         })
     }
 

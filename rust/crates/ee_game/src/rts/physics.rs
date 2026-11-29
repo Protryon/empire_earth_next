@@ -945,6 +945,14 @@ mod tests {
             mDefaultTicksPerSecond: 0,
             mStopThread: false,
             mSlowPlayback: false,
+            mGraphics: core::ptr::null_mut(),
+            mThread: core::ptr::null_mut(),
+            mThreadCreated: core::ptr::null_mut(),
+            mStartThreadMainLoop: core::ptr::null_mut(),
+            mThreadDone: core::ptr::null_mut(),
+            mTimerTick: core::ptr::null_mut(),
+            mTimer: core::ptr::null_mut(),
+            mServerMessageQueueLock: core::ptr::null_mut(),
         })
     }
 
