@@ -108,6 +108,7 @@ pub mod group_obj;
 mod group_obj_tests;
 /// cbindgen:ignore
 pub mod group_sweep;
+mod grp_fwd_view;
 pub mod hack;
 mod header_consts;
 pub mod hidden;

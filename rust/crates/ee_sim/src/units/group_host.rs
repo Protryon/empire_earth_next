@@ -182,6 +182,9 @@ impl GameGroups {
                 } != 0,
             );
         }
+        if let Some(v) = crate::units::grp_fwd_view::group_fwd(op, a) {
+            return v;
+        }
         // SAFETY: the C++ switch reads live objects the bodies hand it
         unsafe { ee_units_group_host(op, a, b, c, d, io) }
     }
