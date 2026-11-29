@@ -231,8 +231,6 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DkLocationApply: CX->mPhysicalModel.GetLocation().Apply(*(const GE3DPoint*)a[0], *(GE3DPoint*)a[1]);
         break;
-    case O::DkSetOrtho: gViewport.SetOrthographicRectangle(GERectangle(f[0], f[1], f[2], f[3]));
-        break;
     case O::DkSetWorldCamera: gWorld.SetCameraTransformation(CAM->mView);   // a GETransformation (split.rs CPP_VALUES)
         break;
     // round 11, lane B: the camera's host (gamecpp camera_io.rs)
@@ -266,10 +264,6 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
     case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
     case O::EcVelocity: return CX->GetVelocity();
-    case O::EcViewportHalfHeight: return gViewport.GetHalfHeight();
-    case O::EcViewportCameraX: return gViewport.GetCamera().GetX();
-    case O::EcViewportCameraY: return gViewport.GetCamera().GetY();
-    case O::EcViewportCameraZ: return gViewport.GetCamera().GetZ();
     default: return EECore11OpBF(inOp, p, a, f);
     }
 }
@@ -1346,7 +1340,6 @@ double EEWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     typedef EeGameCpp O;
     switch (inOp) {
     case O::VariantFactor: return EEGameVariant::GetGameVariant(W->mGameOptions.GetVariant())->GetFactor((long)a[0]);
-    case O::ViewportOrthoWidth: return gViewport.GetOrthographicRectangle().GetWidth();
     default: return EEGameStateOpF(inOp, p, a, f);
     }
     return 0.0;

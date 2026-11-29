@@ -454,7 +454,6 @@ pub enum EeGameCpp {
     UpgradeHitPoints,
     UpgradeUnitType,
     VariantFactor,
-    ViewportOrthoWidth,
     WCalamityList,
     WCampaignNameLength,
     WClearContinents,
@@ -2240,7 +2239,6 @@ pub enum EeGameCpp {
     DkModelHeight,
     DkCameraFocus,
     DkLocationApply,
-    DkSetOrtho,
     DkSetWorldCamera,
     //
     // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
@@ -2469,10 +2467,6 @@ pub enum EeGameCpp {
     EcValidPoint,
     EcValidTile,
     EcVelocity,
-    EcViewportCameraX,
-    EcViewportCameraY,
-    EcViewportCameraZ,
-    EcViewportHalfHeight,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
     EaFileClose,
     EaFileOpen,

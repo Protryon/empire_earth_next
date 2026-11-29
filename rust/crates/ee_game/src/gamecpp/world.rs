@@ -1555,7 +1555,9 @@ pub extern "C" fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *
 #[no_mangle]
 pub unsafe extern "C" fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
     let scale = 1.0f32 / hd(O::MpViewHalfWidth, 0, &[], &[]);
-    let size = hd(O::ViewportOrthoWidth, 0, &[], &[]) * 0.5;
+    // SAFETY: the game's viewport (Rust's storage, for the program's life)
+    let ortho = unsafe { (*super::rast::game_viewport()).orthographic_rectangle };
+    let size = (ortho.right - ortho.left) * 0.5;
     // SAFETY: the caller's contract
     let (px, py) = unsafe { ((*point)[0], (*point)[1]) };
     let x = (px - hd(O::MpViewXCenter, 0, &[], &[])) * scale;

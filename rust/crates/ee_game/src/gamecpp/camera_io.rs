@@ -343,12 +343,15 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
         EE_APP_CAMERA_OP_VIEWPORT => {
             io.x = hd(O::MpViewXCenter, 0, &[], &[]);
             io.y = hd(O::MpViewYCenter, 0, &[], &[]);
-            io.z = hd(O::EcViewportHalfHeight, 0, &[], &[]);
+            // SAFETY: the game's viewport (Rust's storage, for the program's life)
+            io.z = unsafe { (*super::rast::game_viewport()).half_height };
         }
         EE_APP_CAMERA_OP_VIEWPORT_CAMERA => {
-            io.point.x = hd(O::EcViewportCameraX, 0, &[], &[]);
-            io.point.y = hd(O::EcViewportCameraY, 0, &[], &[]);
-            io.point.z = hd(O::EcViewportCameraZ, 0, &[], &[]);
+            // SAFETY: as above (the camera's translation: GETransformation's GetX, GetY, GetZ)
+            let camera = unsafe { (*super::rast::game_viewport()).camera.m };
+            io.point.x = camera[0][3];
+            io.point.y = camera[1][3];
+            io.point.z = camera[2][3];
         }
         EE_APP_CAMERA_OP_FRONT_CLIPPING => io.x = hd(O::MpViewFrontClip, 0, &[], &[]),
         EE_APP_CAMERA_OP_SET_CLIPPING => {
