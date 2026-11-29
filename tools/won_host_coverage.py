@@ -175,6 +175,8 @@ CHECKS = [
          hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "WONLobbyPrv.cpp"],
          # the cases whose statements are Rust (R6 WON round 32)
          rust=[(RS / "ee_won_lobby" / "src" / "netlogicops.rs", "logic_op"),
+               # the ping logic's reads and writes of a game's members (R6 WON lobby/net round 44)
+               (RS / "ee_won_lobby" / "src" / "netlogicops.rs", "game_model_op"),
                # InitLogic's texts (R6 WON GUI round 40)
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "logic_op"),
                # the one-call cases answered in Rust (R6 WON round 39)
@@ -225,6 +227,8 @@ CHECKS = [
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
          hosts=[LOBBY / "LobbyLogicHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "logicsplit.rs", "dlg_op"),
+               # the components' members and calls (R6 WON lobby/net round 44)
+               (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlglogic_op"),
                # the dialogs' texts on their Rust objects (R6 WON GUI round 40)
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "dlglogic_op"),
                # the status op's run (R6 WON lobby and network round 40)
