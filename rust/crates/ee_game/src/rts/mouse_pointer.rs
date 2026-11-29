@@ -2,38 +2,54 @@
 //! thread (the pointer drawn straight to the screen while the graphics thread does not draw it), its construction,
 //! teardown and messages.
 //!
-//! The class stays C++ (`ee/RTSMousePointer.h`); its members are reached through one-statement shims of
-//! `RTSMousePointer.cpp` ([`PointerCpp`]); the thread and the events are Rust objects (ee_base ts).
+//! The class stays C++ (`ee/RTSMousePointer.h`: Empire Earth.cpp news it, the UI posts to its thread); its members are
+//! the record [`EeRtsMousePointerFields`], a base of the class, which Rust reads and writes directly (the bodies are
+//! handed the record; RTSMousePointer.cpp is gone). The thread and the events are Rust objects (ee_base ts), the
+//! surface, its screen and the window Rust's (ee_render dx7, ge); the mouse's calls are `RTSMouse`'s and
+//! `RTSGraphics`' shims ([`PointerCpp`]).
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 
 use ee_base::math::types::Ge2DPoint;
 
+use super::{EeCxxGeSurface, EeCxxGeWindow, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread};
+
+/// `RTSMousePointer`'s members (`ee/RTSMousePointer.h`), in the class's order: a base of the class.
+#[repr(C)]
+#[allow(non_snake_case)]
+pub struct EeRtsMousePointerFields {
+    /// the surface the pointer is drawn on (message 0x405)
+    pub mSurface: *mut EeCxxGeSurface,
+    pub mThread: *mut EeCxxTsThread,
+    pub mThreadCreated: *mut EeCxxTsEvent,
+    pub mThreadDone: *mut EeCxxTsEvent,
+    pub mMouse: *mut EeCxxRtsMouse,
+    pub mWindow: *mut EeCxxGeWindow,
+    /// drawing enabled (volatile: read by the other threads)
+    pub mIsShown: bool,
+    /// message 0x401: the thread ends
+    pub mQuit: bool,
+}
+
+/// A live (or constructing) record.
+type P_ = *mut EeRtsMousePointerFields;
+
 ee_base::cpp_shims! {
     trait PointerCpp;
-    fn thread_slot(pointer: usize) -> *mut *mut c_void = ee_rtsmpcpp_thread_slot;
-    fn created_slot(pointer: usize) -> *mut *mut c_void = ee_rtsmpcpp_created_slot;
-    fn done_slot(pointer: usize) -> *mut *mut c_void = ee_rtsmpcpp_done_slot;
-    fn shown_slot(pointer: usize) -> *mut bool = ee_rtsmpcpp_shown_slot;
-    fn quit_slot(pointer: usize) -> *mut bool = ee_rtsmpcpp_quit_slot;
-    fn surface(pointer: usize) -> usize = ee_rtsmpcpp_surface;
-    fn set_surface(pointer: usize, surface: usize) = ee_rtsmpcpp_set_surface;
-    fn mouse(pointer: usize) -> usize = ee_rtsmpcpp_mouse;
-    fn set_mouse(pointer: usize, mouse: usize) = ee_rtsmpcpp_set_mouse;
-    fn thread_name() -> *const c_char = ee_rtsmpcpp_thread_name;
     fn mouse_input_enter() = ee_rtsgcpp_mouse_input_enter;
     fn mouse_input_leave() = ee_rtsgcpp_mouse_input_leave;
     fn mouse_refresh_xy() = ee_rtsgcpp_mouse_refresh_xy;
     fn mouse_update() = ee_rtsgcpp_mouse_update;
-    fn mouse_position(mouse: usize, out: *mut Ge2DPoint) = ee_rtsmpcpp_mouse_position;
-    fn full_screen(surface: usize) -> bool = ee_rtsmpcpp_full_screen;
-    fn client_origin(pointer: usize, out: *mut Ge2DPoint) = ee_rtsmpcpp_client_origin;
+    fn mouse_position(mouse: usize) -> *mut Ge2DPoint = ee_rtsmcpp_position;
     fn mouse_begin_frame(mouse: usize) = ee_rtsgcpp_mouse_begin_frame;
-    fn mouse_restore_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_restore_at;
-    fn mouse_save_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_save_at;
-    fn mouse_draw_at(mouse: usize, surface: usize, origin: *const Ge2DPoint) = ee_rtsmpcpp_mouse_draw_at;
+    fn mouse_frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> c_long = ee_rtsmcpp_frame_call;
     fn mouse_end_frame(mouse: usize) = ee_rtsgcpp_mouse_end_frame;
 }
+
+/// `RTSMouse`' frame calls (ee_gfx mouse_frame.rs's ops): save under, draw, restore under.
+const FRAME_SAVE: u32 = 1;
+const FRAME_DRAW: u32 = 2;
+const FRAME_RESTORE: u32 = 3;
 
 /// The platform's calls (Thread System, floating-point control, sleep).
 pub trait PointerPlat {
@@ -55,6 +71,12 @@ pub trait PointerPlat {
     fn fp_precision53(&mut self);
     fn fp_check53(&mut self);
     fn sleep(&mut self, milliseconds: u32);
+    /// `gMousePointerThreadName`'s characters
+    fn thread_name(&mut self) -> *const c_char;
+    /// `inSurface->GetParentScreen()->GetIsFullScreen()`
+    fn full_screen(&mut self, surface: usize) -> bool;
+    /// `inWindow->GetClientOrigin()`
+    fn client_origin(&mut self, window: usize) -> Ge2DPoint;
     fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
 }
 
@@ -65,42 +87,41 @@ const MESSAGE_QUIT: c_ulong = 0x401;
 /// for).
 ///
 /// # Safety
-/// `pointer` is the C++ object under construction.
-pub unsafe fn construct<C: PointerCpp, P: PointerPlat>(
-    c: &mut C,
-    p: &mut P,
-    pointer: usize,
-    mouse: usize,
-    priority: c_long,
-) {
-    let r = p.event_new(c.created_slot(pointer));
-    p.verify(r == OK, 44, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-    let r = p.event_new(c.done_slot(pointer));
-    p.verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
-    c.set_surface(pointer, 0);
-    c.set_mouse(pointer, mouse);
+/// `pointer` is the C++ object's record under construction.
+pub unsafe fn construct<P: PointerPlat>(p: &mut P, pointer: P_, mouse: usize, priority: c_long) {
     unsafe {
-        core::ptr::write_volatile(c.shown_slot(pointer), false);
-        *c.quit_slot(pointer) = false;
+        let r = p.event_new(core::ptr::addr_of_mut!((*pointer).mThreadCreated).cast());
+        p.verify(r == OK, 44, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
+        let r = p.event_new(core::ptr::addr_of_mut!((*pointer).mThreadDone).cast());
+        p.verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
+        (*pointer).mSurface = core::ptr::null_mut();
+        (*pointer).mMouse = mouse as *mut EeCxxRtsMouse;
+        core::ptr::write_volatile(core::ptr::addr_of_mut!((*pointer).mIsShown), false);
+        (*pointer).mQuit = false;
+        let r = p.thread_new(core::ptr::addr_of_mut!((*pointer).mThread).cast(), pointer as usize);
+        p.verify(
+            r == OK,
+            54,
+            b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK",
+        );
+        let thread = (*pointer).mThread.cast::<c_void>();
+        let r = p.thread_set_priority(thread, priority as i32);
+        p.verify(r == OK, 55, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
+        p.event_wait((*pointer).mThreadCreated.cast());
+        let name = p.thread_name();
+        p.thread_set_name(thread, name);
     }
-    let r = p.thread_new(c.thread_slot(pointer), pointer);
-    p.verify(r == OK, 54, b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK");
-    let thread = unsafe { *c.thread_slot(pointer) };
-    let r = p.thread_set_priority(thread, priority as i32);
-    p.verify(r == OK, 55, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-    p.event_wait(unsafe { *c.created_slot(pointer) });
-    p.thread_set_name(thread, c.thread_name());
 }
 
 /// `RTSMousePointer::~RTSMousePointer`: the events and the thread.
 ///
 /// # Safety
-/// `pointer` is the C++ object being destroyed.
-pub unsafe fn destruct<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: usize) {
+/// `pointer` is the C++ object's record being destroyed.
+pub unsafe fn destruct<P: PointerPlat>(p: &mut P, pointer: P_) {
     unsafe {
-        p.event_free(*c.created_slot(pointer));
-        p.event_free(*c.done_slot(pointer));
-        p.thread_free(*c.thread_slot(pointer));
+        p.event_free((*pointer).mThreadCreated.cast());
+        p.event_free((*pointer).mThreadDone.cast());
+        p.thread_free((*pointer).mThread.cast());
     }
 }
 
@@ -108,61 +129,70 @@ pub unsafe fn destruct<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, poin
 /// pointer redrawn (restore, save, draw: at the window's client origin unless full screen); every 25 ms.
 ///
 /// # Safety
-/// `pointer` is the live object.
-pub unsafe fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: usize) -> c_ulong {
+/// `pointer` is the live object's record.
+pub unsafe fn main_loop<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, pointer: P_) -> c_ulong {
     let mut last = Ge2DPoint { x: -1.0, y: -1.0 };
     let (mut message, mut first, mut second) = (0 as c_ulong, 0usize, 0usize);
     let _ = &mut second;
-    unsafe { p.event_set(*c.created_slot(pointer)) };
-    p.fp_precision53();
-    let quit = |c: &mut C| unsafe { *c.quit_slot(pointer) };
-    while !quit(c) {
-        let r = p.thread_receive(unsafe { *c.thread_slot(pointer) }, &mut message, &mut first, &mut second);
-        p.fp_check53();
-        if r == OK {
-            unsafe { handle_message(c, pointer, message, first) };
-        }
-        let shown = unsafe { core::ptr::read_volatile(c.shown_slot(pointer)) };
-        if shown && !quit(c) && c.surface(pointer) != 0 {
-            // the input mouse (RTSGetInputMouse, the game's gMouse) updated under its lock
-            c.mouse_input_enter();
-            c.mouse_refresh_xy();
-            c.mouse_update();
-            c.mouse_input_leave();
-            let mouse = c.mouse(pointer);
-            let mut position = Ge2DPoint { x: 0.0, y: 0.0 };
-            c.mouse_position(mouse, &mut position);
-            if position != last {
-                c.mouse_begin_frame(mouse);
-                last = position;
-                let surface = c.surface(pointer);
-                let mut origin = Ge2DPoint { x: 0.0, y: 0.0 };
-                if !c.full_screen(surface) {
-                    c.client_origin(pointer, &mut origin);
-                }
-                c.mouse_restore_at(mouse, surface, &origin);
-                c.mouse_save_at(mouse, surface, &origin);
-                c.mouse_draw_at(mouse, surface, &origin);
-                c.mouse_end_frame(mouse);
+    unsafe {
+        p.event_set((*pointer).mThreadCreated.cast());
+        p.fp_precision53();
+        while !quitting(pointer) {
+            let r = p.thread_receive((*pointer).mThread.cast(), &mut message, &mut first, &mut second);
+            p.fp_check53();
+            if r == OK {
+                handle_message(pointer, message, first);
             }
+            let shown = core::ptr::read_volatile(core::ptr::addr_of!((*pointer).mIsShown));
+            if shown && !quitting(pointer) && !(*pointer).mSurface.is_null() {
+                // the input mouse (RTSGetInputMouse, the game's gMouse) updated under its lock
+                c.mouse_input_enter();
+                c.mouse_refresh_xy();
+                c.mouse_update();
+                c.mouse_input_leave();
+                let mouse = (*pointer).mMouse as usize;
+                let position = *c.mouse_position(mouse);
+                if position != last {
+                    c.mouse_begin_frame(mouse);
+                    last = position;
+                    let surface = (*pointer).mSurface as usize;
+                    let mut origin = Ge2DPoint { x: 0.0, y: 0.0 };
+                    if !p.full_screen(surface) {
+                        origin = p.client_origin((*pointer).mWindow as usize);
+                    }
+                    // RestoreUnder(surface, origin, false), SaveUnder, Draw
+                    c.mouse_frame_call(mouse, FRAME_RESTORE, surface, &origin, false);
+                    c.mouse_frame_call(mouse, FRAME_SAVE, surface, &origin, false);
+                    c.mouse_frame_call(mouse, FRAME_DRAW, surface, &origin, false);
+                    c.mouse_end_frame(mouse);
+                }
+            }
+            p.sleep(0x19);
         }
-        p.sleep(0x19);
+        p.event_set((*pointer).mThreadDone.cast());
     }
-    unsafe { p.event_set(*c.done_slot(pointer)) };
     0
+}
+
+/// `mQuit` (set by [`handle_message`] on the thread itself).
+///
+/// # Safety
+/// `pointer` is the live object's record.
+unsafe fn quitting(pointer: P_) -> bool {
+    unsafe { core::ptr::read_volatile(core::ptr::addr_of!((*pointer).mQuit)) }
 }
 
 /// `RTSMousePointer::HandleMessage`: quit, hide (0x402), show (0x404), the surface to draw on (0x405).
 ///
 /// # Safety
-/// `pointer` is the live object.
-pub unsafe fn handle_message<C: PointerCpp>(c: &mut C, pointer: usize, message: c_ulong, first: usize) {
+/// `pointer` is the live object's record.
+pub unsafe fn handle_message(pointer: P_, message: c_ulong, first: usize) {
     unsafe {
         match message {
-            MESSAGE_QUIT => *c.quit_slot(pointer) = true,
-            0x402 => core::ptr::write_volatile(c.shown_slot(pointer), false),
-            0x404 => core::ptr::write_volatile(c.shown_slot(pointer), true),
-            0x405 => c.set_surface(pointer, first),
+            MESSAGE_QUIT => (*pointer).mQuit = true,
+            0x402 => core::ptr::write_volatile(core::ptr::addr_of_mut!((*pointer).mIsShown), false),
+            0x404 => core::ptr::write_volatile(core::ptr::addr_of_mut!((*pointer).mIsShown), true),
+            0x405 => (*pointer).mSurface = first as *mut EeCxxGeSurface,
             _ => {}
         }
     }
@@ -243,6 +273,28 @@ mod ffi {
         fn sleep(&mut self, milliseconds: u32) {
             ee_base::plat_core::time::PlatSleep(milliseconds);
         }
+        fn thread_name(&mut self) -> *const c_char {
+            // SAFETY: the global UString (constructed by Empire Earth.cpp before the pointer is made)
+            unsafe {
+                ee_render::ge::cppobj::str_text(core::ptr::addr_of!(
+                    crate::gamecpp::global_objects::gMousePointerThreadName
+                ) as usize)
+            }
+        }
+        fn full_screen(&mut self, surface: usize) -> bool {
+            use ee_render::dx7::surfobj::{ee_dx7sf_parent, EeDx7Surface};
+            // SAFETY: a live surface over its Rust surface; its parent a C++ GEScreen (cppobj.rs CppScreen)
+            unsafe {
+                let screen = ee_dx7sf_parent(ee_render::ge::cppobj::counted::<EeDx7Surface>(surface));
+                let dx7 = (*(screen as *const ee_render::ge::cppobj::CppScreen)).dx7;
+                ee_render::dx7::scrobj::ee_dx7sc_flag(dx7.cast(), 1)
+            }
+        }
+        fn client_origin(&mut self, window: usize) -> Ge2DPoint {
+            use ee_render::ge::smallobj::{ee_ge_win_origin, EeGeWin};
+            // SAFETY: the live game window (a C++ object that is its Rust window alone)
+            unsafe { *ee_ge_win_origin(ee_render::ge::cppobj::plain::<EeGeWin>(window)) }
+        }
         fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]) {
             if !ok {
                 let mut e = expression.to_vec();
@@ -262,55 +314,65 @@ mod ffi {
     /// `RTSMousePointer::RTSMousePointer`.
     ///
     /// # Safety
-    /// `pointer` is the C++ object under construction.
+    /// `pointer` is the C++ object's record under construction.
     #[no_mangle]
     pub unsafe extern "C" fn ee_rts_mouse_pointer_construct(
-        pointer: *mut c_void,
+        pointer: *mut EeRtsMousePointerFields,
         mouse: *mut c_void,
         priority: c_long,
     ) {
-        unsafe { construct(&mut Ffi, &mut Plat, pointer as usize, mouse as usize, priority) }
+        unsafe { construct(&mut Plat, pointer, mouse as usize, priority) }
     }
 
     /// `RTSMousePointer::~RTSMousePointer`.
     ///
     /// # Safety
-    /// `pointer` is the C++ object being destroyed.
+    /// `pointer` is the C++ object's record being destroyed.
     #[no_mangle]
-    pub unsafe extern "C" fn ee_rts_mouse_pointer_destruct(pointer: *mut c_void) {
-        unsafe { destruct(&mut Ffi, &mut Plat, pointer as usize) }
+    pub unsafe extern "C" fn ee_rts_mouse_pointer_destruct(pointer: *mut EeRtsMousePointerFields) {
+        unsafe { destruct(&mut Plat, pointer) }
     }
 
     /// `RTSMousePointer::Main` (the thread's function).
     ///
     /// # Safety
-    /// `pointer` is the live object.
+    /// `pointer` is the live object's record (the thread's parameter).
     #[no_mangle]
     pub unsafe extern "C" fn ee_rts_mouse_pointer_main(pointer: *mut c_void) -> c_ulong {
-        unsafe { main_loop(&mut Ffi, &mut Plat, pointer as usize) }
+        unsafe { main_loop(&mut Ffi, &mut Plat, pointer.cast()) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ee_base::shim::ShimFake;
+
+    fn record() -> EeRtsMousePointerFields {
+        EeRtsMousePointerFields {
+            mSurface: core::ptr::null_mut(),
+            mThread: core::ptr::null_mut(),
+            mThreadCreated: core::ptr::null_mut(),
+            mThreadDone: core::ptr::null_mut(),
+            mMouse: core::ptr::null_mut(),
+            mWindow: core::ptr::null_mut(),
+            mIsShown: false,
+            mQuit: false,
+        }
+    }
 
     #[test]
     fn messages_show_hide_quit_and_set_the_surface() {
-        let (mut shown, mut quit) = (false, false);
-        let mut c = ShimFake::default();
-        c.answer("shown_slot", &[&mut shown as *mut _ as i64; 4]);
-        c.answer("quit_slot", &[&mut quit as *mut _ as i64; 4]);
+        let mut r = record();
+        let p: P_ = &mut r;
         unsafe {
-            handle_message(&mut c, 1, 0x404, 0);
-            assert!(shown);
-            handle_message(&mut c, 1, 0x402, 0);
-            assert!(!shown);
-            handle_message(&mut c, 1, 0x405, 0x33);
-            handle_message(&mut c, 1, 0x401, 0);
+            handle_message(p, 0x404, 0);
+            assert!((*p).mIsShown);
+            handle_message(p, 0x402, 0);
+            assert!(!(*p).mIsShown);
+            handle_message(p, 0x405, 0x33);
+            handle_message(p, 0x401, 0);
         }
-        assert!(quit);
-        assert!(c.calls().contains("set_surface(1, 51)"));
+        assert!(r.mQuit);
+        assert_eq!(r.mSurface as usize, 0x33);
     }
 }

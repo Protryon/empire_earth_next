@@ -208,7 +208,7 @@ pub struct EeWorldLayout {
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
     /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
     pub herd_fields: u64,
-    /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
+    /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
     pub player_name_text: u64,
     pub player_civ_name_text: u64,
     /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`

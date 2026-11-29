@@ -20,7 +20,7 @@ use std::ptr;
 
 use crate::ustring::{
     ee_ustring_append_text, ee_ustring_assign, ee_ustring_assign_text, ee_ustring_at, ee_ustring_concat_text,
-    ee_ustring_free, ee_ustring_init_capacity, ee_ustring_substring, EeUString,
+    ee_ustring_free, ee_ustring_init_capacity, ee_ustring_substring,
 };
 
 use crate::fs::status;
@@ -124,43 +124,8 @@ pub(crate) unsafe fn record_native() {
 
 // ------------------------------------------------------------------------------------------- the records
 
-/// A `UString` member as the C++ object lays it out: its vtable pointer, then the Rust record (`EeUString`).
-#[repr(C)]
-pub struct EeFsString {
-    pub vtable: *const c_void,
-    pub string: *mut c_char,
-    pub length: c_ulong,
-    pub capacity: c_ulong,
-}
-
-const _: () =
-    assert!(std::mem::size_of::<EeUString>() == 2 * std::mem::size_of::<c_ulong>() + std::mem::size_of::<usize>());
-
-impl EeFsString {
-    /// The `UString` record inside.
-    pub fn us(&mut self) -> *mut EeUString {
-        ptr::addr_of_mut!(self.string).cast()
-    }
-    pub fn usc(&self) -> *const EeUString {
-        ptr::addr_of!(self.string).cast()
-    }
-    /// The text up to the terminator.
-    pub fn bytes(&self) -> &[u8] {
-        // SAFETY: a live string's buffer is NUL-terminated
-        unsafe { CStr::from_ptr(self.string).to_bytes() }
-    }
-    /// A record to initialise (no buffer yet): the target of an `ee_ustring_init*` or a substring.
-    pub fn blank() -> Self {
-        EeFsString { vtable: ptr::null(), string: ptr::null_mut(), length: 0, capacity: 0 }
-    }
-    /// A fresh `UString(capacity)` without a vtable (a local of the original's members; never seen by C++).
-    pub fn with_capacity(capacity: c_ulong) -> Self {
-        let mut s = EeFsString { vtable: ptr::null(), string: ptr::null_mut(), length: 0, capacity: 0 };
-        // SAFETY: an uninitialised record to initialise
-        unsafe { ee_ustring_init_capacity(s.us(), capacity) };
-        s
-    }
-}
+/// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
+pub type EeFsString = crate::ustring::EeUStringObj;
 
 /// `FSFileSpec` (and its base `FSBasicFile`) from the vtable pointer on, as the C++ object lays it out.
 #[repr(C)]
@@ -237,9 +202,9 @@ impl Drop for TempSpec {
         // SAFETY: the three records are live
         unsafe {
             ee_fs_spec_finish(&mut self.0);
-            ee_ustring_free(self.0.volume.us());
-            ee_ustring_free(self.0.directory.us());
-            ee_ustring_free(self.0.file.us());
+            self.0.volume.free();
+            self.0.directory.free();
+            self.0.file.free();
         }
     }
 }
@@ -260,7 +225,7 @@ fn cp(p: &[u8]) -> *const c_char {
 
 /// `a.GetLength() + b.GetLength() (+ c.GetLength()) <= PLAT_MAX_PATH`, in `unsigned long`.
 fn fits(parts: &[&EeFsString]) -> bool {
-    parts.iter().fold(0 as c_ulong, |n, s| n.wrapping_add(s.length)) <= MAX_PATH
+    parts.iter().fold(0 as c_ulong, |n, s| n.wrapping_add(s.length())) <= MAX_PATH
 }
 
 /// `out = a + text` (a fresh `operator+` record assigned, then freed).
@@ -268,7 +233,7 @@ unsafe fn assign_concat_text(out: &mut EeFsString, a: &EeFsString, text: *const 
     let mut t = EeFsString::blank();
     ee_ustring_concat_text(t.us(), a.usc(), text);
     ee_ustring_assign(out.us(), t.usc());
-    ee_ustring_free(t.us());
+    t.free();
 }
 
 /// `out = s.GetSubstring(start, length)`
@@ -276,7 +241,7 @@ unsafe fn assign_substring(out: &mut EeFsString, s: &EeFsString, start: c_ulong,
     let mut t = EeFsString::blank();
     ee_ustring_substring(t.us(), s.usc(), start, length);
     ee_ustring_assign(out.us(), t.usc());
-    ee_ustring_free(t.us());
+    t.free();
 }
 
 #[cfg(test)]
@@ -391,16 +356,16 @@ pub unsafe extern "C" fn ee_fs_spec_init_path(
 ) {
     let s = &mut *s;
     let p = &*in_path;
-    if p.length > 2 {
+    if p.length() > 2 {
         assign_substring(&mut s.volume, p, 0, 2);
-        if ee_ustring_at(p.usc(), (p.length as c_int).wrapping_sub(1)) == b'\\' as c_char {
-            assign_substring(&mut s.directory, p, 2, p.length.wrapping_sub(2));
+        if ee_ustring_at(p.usc(), (p.length() as c_int).wrapping_sub(1)) == b'\\' as c_char {
+            assign_substring(&mut s.directory, p, 2, p.length().wrapping_sub(2));
             ee_ustring_assign_text(s.file.us(), c"".as_ptr());
         } else {
             let index = crate::ustring::ee_ustring_find(p.usc(), c"\\".as_ptr(), 1, c_ulong::MAX, true);
-            if index != p.length {
+            if index != p.length() {
                 assign_substring(&mut s.directory, p, 2, index.wrapping_sub(1));
-                assign_substring(&mut s.file, p, index.wrapping_add(1), p.length.wrapping_sub(index).wrapping_sub(1));
+                assign_substring(&mut s.file, p, index.wrapping_add(1), p.length().wrapping_sub(index).wrapping_sub(1));
             } else {
                 ee_ustring_assign(s.volume.us(), (*startup_volume).usc());
                 ee_ustring_assign(s.directory.us(), (*startup_directory).usc());
@@ -461,7 +426,7 @@ pub unsafe extern "C" fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
     let name = s.file.bytes();
     let invalid = name.iter().position(|c| b":*?\"<>|".contains(c)).unwrap_or(name.len()) as c_ulong;
     let spaces = name.iter().position(|&c| c != b' ').unwrap_or(name.len()) as c_ulong;
-    if invalid != s.file.length || spaces == s.file.length {
+    if invalid != s.file.length() || spaces == s.file.length() {
         return status::FAILED as c_long;
     }
     if !fits(&[&s.file, &s.volume, &s.directory]) {
@@ -587,7 +552,7 @@ pub(crate) unsafe fn read_text_file(volume: &EeFsString, directory: &EeFsString,
     ee_ustring_assign_text(name.us(), text.as_ptr().cast());
     let opened = fits(&[volume, directory, &name]);
     let p = path(&[volume, directory, &name]);
-    ee_ustring_free(name.us());
+    name.free();
     let stream = if opened { PlatFOpen(cp(&p), c"r".as_ptr()) } else { ptr::null_mut() };
     if stream.is_null() {
         return None;
@@ -673,7 +638,7 @@ pub unsafe extern "C" fn ee_fs_spec_first_file(
     crate::ustring::ee_ustring_init_text(whole.us(), cp(&p));
     let mut spec = TempSpec::new();
     ee_fs_spec_init_path(&mut spec.0, &whole, startup_volume, startup_directory);
-    ee_ustring_free(whole.us());
+    whole.free();
     let mut data = PlatFindData::zeroed();
     (*s).handle = PlatFindFirst(cp(&p), &mut data);
     if (*s).handle.is_null() {
@@ -762,7 +727,7 @@ pub unsafe extern "C" fn ee_fs_spec_parent(s: *const EeFsSpec, out: *mut EeFsSpe
             s.directory.usc(),
             c"\\".as_ptr(),
             1,
-            s.directory.length.wrapping_sub(2),
+            s.directory.length().wrapping_sub(2),
             true,
         );
         ee_ustring_assign(out.volume.us(), s.volume.usc());
@@ -801,7 +766,7 @@ pub unsafe extern "C" fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c
 #[no_mangle]
 pub unsafe extern "C" fn ee_fs_spec_is_directory(s: *const EeFsSpec) -> bool {
     let s = &*s;
-    if s.file.length != 0 || !fits(&[&s.volume, &s.directory]) {
+    if s.file.length() != 0 || !fits(&[&s.volume, &s.directory]) {
         return false;
     }
     let p = path(&[&s.volume, &s.directory]);
@@ -1059,17 +1024,17 @@ pub unsafe extern "C" fn ee_fs_volume_and_directory(in_path: *const EeFsString, 
     let mut directory = EeFsString::with_capacity(256);
     assign_substring(&mut volume, p, 0, 2);
     if !equals(&volume, b"\\\\") {
-        assign_substring(&mut directory, p, 2, p.length.wrapping_sub(2));
+        assign_substring(&mut directory, p, 2, p.length().wrapping_sub(2));
     } else {
         let offset = crate::ustring::ee_ustring_find(p.usc(), c"\\".as_ptr(), 1, 2, false);
         assign_substring(&mut volume, p, 0, offset);
-        assign_substring(&mut directory, p, offset, p.length.wrapping_sub(offset));
+        assign_substring(&mut directory, p, offset, p.length().wrapping_sub(offset));
     }
     ee_ustring_append_text(directory.us(), c"\\".as_ptr());
     ee_ustring_assign((*out).volume.us(), volume.usc());
     ee_ustring_assign((*out).directory.us(), directory.usc());
-    ee_ustring_free(volume.us());
-    ee_ustring_free(directory.us());
+    volume.free();
+    directory.free();
 }
 
 /// `FSInitialize`: the startup volume and directory (upper case) from the path, or from the current directory when
@@ -1089,7 +1054,7 @@ pub unsafe extern "C" fn ee_fs_initialize(
     ee_fs_spec_init(&mut spec.0, startup_volume, startup_directory);
     let mut path = EeFsString::with_capacity(MAX_PATH);
     let mut found = false;
-    if (*in_path).length > 0 {
+    if (*in_path).length() > 0 {
         ee_fs_volume_and_directory(in_path, &mut spec.0);
         found = ee_fs_spec_is_directory(&spec.0);
     }
@@ -1102,7 +1067,7 @@ pub unsafe extern "C" fn ee_fs_initialize(
     ee_ustring_assign((*startup_directory).us(), spec.0.directory.usc());
     crate::ustring::ee_ustring_change_case((*startup_volume).us(), true);
     crate::ustring::ee_ustring_change_case((*startup_directory).us(), true);
-    ee_ustring_free(path.us());
+    path.free();
 }
 
 #[cfg(test)]
@@ -1131,7 +1096,7 @@ pub(crate) mod tests {
     fn the_record_has_the_cpp_layout() {
         use std::mem::{offset_of, size_of};
         let word = size_of::<usize>();
-        let string = word + size_of::<EeUString>();
+        let string = word; // a UString is its record's pointer
         assert_eq!(size_of::<EeFsString>(), string);
         assert_eq!(offset_of!(EeFsSpec, volume), word);
         assert_eq!(offset_of!(EeFsSpec, file_access), word + 3 * string);

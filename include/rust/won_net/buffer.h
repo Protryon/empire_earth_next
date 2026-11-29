@@ -72,12 +72,6 @@ void ee_won_writer_reset(EeWonWriteBuffer *w);
 /// `w` is valid.
 void ee_won_writer_reserve(EeWonWriteBuffer *w, unsigned long capacity);
 
-/// `CheckWrite`.
-///
-/// # Safety
-/// `w` is valid.
-void ee_won_writer_check_write(EeWonWriteBuffer *w, unsigned long add);
-
 /// `ReserveChunk`.
 ///
 /// # Safety
@@ -116,15 +110,6 @@ void ee_won_writer_append_field(EeWonWriteBuffer *w,
                                 const uint8_t *data,
                                 unsigned long length,
                                 uint8_t size);
-
-/// `AppendWString` of `length` UTF-16 little-endian bytes: a unit count field, then the bytes.
-///
-/// # Safety
-/// As `ee_won_writer_append`.
-void ee_won_writer_append_utf16le(EeWonWriteBuffer *w,
-                                  const uint8_t *data,
-                                  unsigned long length,
-                                  uint8_t size);
 
 /// `AppendWString` of `count` `wchar_t`s of `wchar_size` bytes (R6 WON round 33: the conversion to UTF-16, WONBuffer.h's
 /// WideAppendUtf16LE, is here): a unit count field, then the little-endian units.

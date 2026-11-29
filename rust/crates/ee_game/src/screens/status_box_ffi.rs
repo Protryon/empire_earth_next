@@ -7,17 +7,6 @@ use core::ffi::c_void;
 use crate::screens::hud::EeScreensHudUnit;
 use crate::screens::status_box::{self, BoxHost};
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_status_box_unit(call: *mut c_void) -> i64;
-        pub fn ee_screenscpp_status_box_bar3(call: *mut c_void) -> bool;
-        pub fn ee_screenscpp_status_box_bar4(call: *mut c_void) -> bool;
-    }
-}
-
 struct Host(*mut c_void);
 
 impl BoxHost for Host {
@@ -30,13 +19,11 @@ impl BoxHost for Host {
         crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c)
     }
     fn view(&mut self, fill: bool) -> EeScreensHudUnit {
-        // SAFETY: the host's live call record
-        let (unit, two_bars) = unsafe {
-            (
-                sys::ee_screenscpp_status_box_unit(self.0),
-                sys::ee_screenscpp_status_box_bar3(self.0) && sys::ee_screenscpp_status_box_bar4(self.0),
-            )
-        };
+        // the host's live call record: its unit, and its box's third and fourth bars (uit_direct.rs)
+        let (unit, two_bars) = (
+            crate::screens::uit_direct::status_box_unit(self.0),
+            crate::screens::uit_direct::status_box_two_bars(self.0),
+        );
         crate::screens::hud_views::status_box_view(unit, two_bars, fill)
     }
 }

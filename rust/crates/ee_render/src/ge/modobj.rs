@@ -311,6 +311,19 @@ unsafe fn direct_op(op: EeGeModOp, obj: usize, a: isize) -> Option<isize> {
     use crate::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_get, EeGeRastVal, EeGeRasterizer};
     use crate::ge::texobj_tex::{ee_ge_tex_set_stage, EeGeTexStageField as F, EeGeTexture};
     let field = match op {
+        // the model's own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
+        EeGeModOp::StrNew => return Some(cppobj::owned::str_new() as isize),
+        EeGeModOp::StrDelete => {
+            // SAFETY: the model's string, from StrNew
+            unsafe { cppobj::owned::str_delete(obj) };
+            return Some(0);
+        }
+        EeGeModOp::StrArrayNew => return Some(cppobj::owned::str_array_new(a as usize) as isize),
+        EeGeModOp::StrArrayDelete => {
+            // SAFETY: the model's string array, from StrArrayNew
+            unsafe { cppobj::owned::str_array_delete(obj) };
+            return Some(0);
+        }
         EeGeModOp::RasterActive => return Some(ee_ge_rast_active() as isize),
         // SAFETY: a live GERasterizer
         EeGeModOp::RasterScreenId => {

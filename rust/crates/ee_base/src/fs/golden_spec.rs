@@ -11,7 +11,7 @@ use std::ffi::{c_long, c_ulong};
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
-use crate::ustring::{ee_ustring_assign, ee_ustring_free, ee_ustring_init_text};
+use crate::ustring::{ee_ustring_assign, ee_ustring_init_text};
 
 use crate::fs::spec::*;
 use crate::fs::status;
@@ -57,7 +57,7 @@ fn mk(text: &[u8]) -> EeFsString {
 
 fn free(mut s: EeFsString) {
     // SAFETY: a live record
-    unsafe { ee_ustring_free(s.us()) };
+    unsafe { s.free() };
 }
 
 impl Replay {
@@ -119,9 +119,9 @@ impl Replay {
             self.hex(s.volume.bytes()),
             self.hex(s.directory.bytes()),
             self.hex(s.file.bytes()),
-            s.volume.capacity,
-            s.directory.capacity,
-            s.file.capacity,
+            s.volume.capacity(),
+            s.directory.capacity(),
+            s.file.capacity(),
             s.file_access,
             s.version,
             s.is_open as i32,

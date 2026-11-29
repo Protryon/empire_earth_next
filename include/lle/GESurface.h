@@ -19,8 +19,8 @@ struct GESurfaceDescription : EeGeSurfaceDescription {   // the record is Rust's
 
 // The game's one surface (LLE round 13: DX7Surface folded in, its virtuals gone): every member is one call of the Rust
 // object (rust/crates/ee_render/src/dx7/surfobj.rs: the description, the attached surfaces, the transparency colour,
-// the GX surface, the lock state); the class keeps the reference count and the logical-size members. The model store
-// gate (tools/eemodel/storegate) links its own memory surfaces as the ee_dx7sf_* functions.
+// the GX surface, the lock state; the model store gate's are memory surfaces: ee_render dx7 surfstore.rs); the class
+// keeps the reference count and the logical-size members.
 class LLE_API GESurface : public UReferenceCounter {   // sizeof 8 (vector deleting dtor 0xdf58)
 public:
     // Wraps a GX surface with its description and parent screen, unlocked and with no attachments (DX7Surface's ctor

@@ -53,10 +53,6 @@ fn node_data_of<'a>(node: usize) -> &'a ee_sim::tech::nodes::EeTechNodeDataField
     unsafe { &*node_data(node) }
 }
 
-/// `node->mButton` (the main group's).
-pub(crate) fn mg_node_object(n: usize) -> usize {
-    node(n).mButton as usize
-}
 
 /// `node->mIsAllowed` (the main group's).
 pub(crate) fn mg_node_allowed(n: usize) -> bool {
@@ -99,10 +95,6 @@ fn call_node(rec: usize) -> usize {
     unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mNode as usize }
 }
 
-/// `R(rec)->mNode != NULL`.
-pub(crate) fn mf_has_node(rec: usize) -> bool {
-    call_node(rec) != 0
-}
 
 /// `R(rec)->mNode->mData->mCalamity`.
 pub(crate) fn mf_node_calamity(rec: usize) -> i64 {

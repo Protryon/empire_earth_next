@@ -77,6 +77,105 @@ long ee_uwstring_load_file(EeUWideString *s, void *file);
 /// As [`ee_uwstring_load_file`].
 long ee_uwstring_save_file(const EeUWideString *s, void *file);
 
+/// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
+EeUString *ee_ustring_blank();
+
+/// `UString()`.
+EeUString *ee_ustring_new();
+
+/// `UString(unsigned long)`.
+///
+/// # Safety
+/// None beyond the call's.
+EeUString *ee_ustring_new_capacity(unsigned long capacity);
+
+/// `UString(const UString&)`.
+///
+/// # Safety
+/// `source` is a live record.
+EeUString *ee_ustring_new_copy(const EeUString *source);
+
+/// `UString(const char*)`.
+///
+/// # Safety
+/// `source` is a C string.
+EeUString *ee_ustring_new_text(const char *source);
+
+/// `~UString()`: the buffer and the record freed (NULL: nothing).
+///
+/// # Safety
+/// `s` is NULL or a record from one of the makers above, initialised or blank, not used again.
+void ee_ustring_delete(EeUString *s);
+
+/// `operator const char*` (NULL for a NULL handle).
+///
+/// # Safety
+/// `s` is NULL or a live record.
+const char *ee_ustring_text(const EeUString *s);
+
+/// `GetLength()`.
+///
+/// # Safety
+/// As [`ee_ustring_text`].
+unsigned long ee_ustring_length(const EeUString *s);
+
+/// `GetAllocatedLength()`.
+///
+/// # Safety
+/// As [`ee_ustring_text`].
+unsigned long ee_ustring_capacity(const EeUString *s);
+
+/// A record to initialise (zeroed, no buffer): `UWideString(kUnset, ...)`'s, filled by an `ee_uwstring_*` call.
+EeUWideString *ee_uwstring_blank();
+
+/// `UWideString()`.
+EeUWideString *ee_uwstring_new();
+
+/// `UWideString(unsigned long)`: room for that many characters.
+EeUWideString *ee_uwstring_new_characters(unsigned long characters);
+
+/// `UWideString(const UWideString&)`.
+///
+/// # Safety
+/// `source` is a live record.
+EeUWideString *ee_uwstring_new_copy(const EeUWideString *source);
+
+/// `UWideString(const char*)`.
+///
+/// # Safety
+/// `source` is a C string.
+EeUWideString *ee_uwstring_new_text(const char *source);
+
+/// `~UWideString()`: the buffer and the record freed (NULL: nothing).
+///
+/// # Safety
+/// `s` is NULL or a record from one of the makers above, not used again.
+void ee_uwstring_delete(EeUWideString *s);
+
+/// `operator const char*` (NULL for a NULL handle).
+///
+/// # Safety
+/// `s` is NULL or a live record.
+const char *ee_uwstring_text(const EeUWideString *s);
+
+/// `GetLength()` (characters).
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_length(const EeUWideString *s);
+
+/// `GetTCHARLength()` (bytes).
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_byte_length(const EeUWideString *s);
+
+/// `GetAllocatedLength()`.
+///
+/// # Safety
+/// As [`ee_uwstring_text`].
+unsigned long ee_uwstring_capacity(const EeUWideString *s);
+
 /// `UString()`: empty, the default capacity.
 ///
 /// # Safety

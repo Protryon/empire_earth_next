@@ -71,31 +71,19 @@ extern "C" intptr_t GEVertexHost(void*, EeGeBmpOp inOp, void* inObj, intptr_t a,
 
 // ---- the layouts Rust reads in place (ee_ge cppobj.rs, R4.3 part 17): a reference-counted object is its vtable
 // pointer, its count and its Rust object; a text, a window and a primitive their Rust object alone; a UString and a
-// UWideString their vtable pointer and ee_ustring's record
+// UWideString their record's pointer (handles)
 static_assert(sizeof(GEMaterial) == 3 * sizeof(void*) && sizeof(GEFont) == 3 * sizeof(void*) &&
               sizeof(GETexture) == 3 * sizeof(void*) &&
               sizeof(GEBitmap) == 3 * sizeof(void*) && sizeof(GEFontBitmap) == 3 * sizeof(void*), "cppobj.rs CppCounted");
 static_assert(sizeof(GEText) == sizeof(void*) && sizeof(GEWindow) == sizeof(void*) && sizeof(GETextureSet) == sizeof(void*) &&
               offsetof(GERasterizer, mRust) == 0 && offsetof(GERasterizer, mDX7) == sizeof(void*), "cppobj.rs plain");
-static_assert(sizeof(UString) == sizeof(void*) + sizeof(EeUString) && sizeof(UWideString) == sizeof(void*) + sizeof(EeUWideString),
+static_assert(sizeof(UString) == sizeof(void*) && sizeof(UWideString) == sizeof(void*),
               "cppobj.rs CppUString");
 
 // ---- the object host: the calls GEMaterial, GEFont, GEText and GEWindow (ee_ge smallobj.rs) make on other objects
 extern "C" intptr_t GEObjectHost(void*, EeGeObjOp inOp, void* inObj, intptr_t a, intptr_t b)
 {
     switch (inOp) {
-    case EeGeObjOp::StrNew:
-        return (intptr_t)new UString;
-    case EeGeObjOp::StrCopy:
-        return (intptr_t)new UString(*(const UString*)a);
-    case EeGeObjOp::StrDelete:
-        delete ((UString*)inObj);
-        return 0;
-    case EeGeObjOp::WStrNew:
-        return (intptr_t)new UWideString((unsigned long)a);
-    case EeGeObjOp::WStrDelete:
-        delete ((UWideString*)inObj);
-        return 0;
     case EeGeObjOp::TexDereference:
         ((GETexture*)inObj)->Dereference();
         return 0;
@@ -103,7 +91,7 @@ extern "C" intptr_t GEObjectHost(void*, EeGeObjOp inOp, void* inObj, intptr_t a,
         ((UReferenceCounter*)inObj)->Dereference();
         return 0;
     // (the platform fonts, the text functions and the platform window's calls: ee_base's, called by the Rust objects
-    // themselves)
+    // themselves; the objects' strings: made and freed by Rust, ee_ge cppobj.rs owned)
     }
     return 0;
 }
@@ -199,18 +187,9 @@ intptr_t GEModel::Host(void*, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t 
     case EeGeModOp::ManagerRemove:
         ((GEModelManager*)inObj)->RemoveModel((GEModel*)a);
         return 0;
-    case EeGeModOp::StrNew:
-        return (intptr_t)new UString;
-    case EeGeModOp::StrDelete:
-        delete ((UString*)inObj);
-        return 0;
-    case EeGeModOp::StrArrayNew:
-        return (intptr_t)new UString[(size_t)a];
-    case EeGeModOp::StrArrayDelete:
-        delete[] ((UString*)inObj);
-        return 0;
     case EeGeModOp::TexLoad:
         return (intptr_t)((GETextureManager*)inObj)->LoadTexture(*(const UString*)a, *(const GETextureDescription*)b);
+    // (the model's strings and string arrays: made and freed by Rust, ee_ge cppobj.rs owned)
     }
     return 0;
 }
@@ -438,47 +417,11 @@ static_assert(offsetof(EeGeTexCoord, v) == offsetof(GETextureCoordinate, mV), "G
 intptr_t GETexture::Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c)
 {
     switch (inOp) {
-    // (a surface's Reference and logical shift, its C++ members: Rust's own, ee_ge texobj_tex.rs; the calls of a
-    // surface's Rust object stay here, since the model store gate links its own surfaces as the ee_dx7sf_* functions)
+    // (a surface's and the screen's calls, FileInfo, FileFrame, RasterCreate, RasterDestroy, ManagerRemove,
+    // ManagerPromote: the Rust object's own, ee_ge texobj_tex.rs)
     case EeGeTexOp::SurfDereference:
         ((GESurface*)inObj)->Dereference();
         return 0;
-    case EeGeTexOp::SurfParentScreen:
-        return (intptr_t)((GESurface*)inObj)->GetParentScreen();
-    case EeGeTexOp::SurfAllocatedSize:
-        return (intptr_t)((GESurface*)inObj)->GetAllocatedSize();
-    case EeGeTexOp::SurfLock:
-        return ((GESurface*)inObj)->Lock();
-    case EeGeTexOp::SurfUnlock:
-        return ((GESurface*)inObj)->Unlock();
-    case EeGeTexOp::SurfMemory:
-        return (intptr_t)((GESurface*)inObj)->GetMemoryAddress();
-    case EeGeTexOp::SurfBytesPerRow:
-        return (intptr_t)((GESurface*)inObj)->GetBytesPerRow();
-    case EeGeTexOp::SurfDescription:
-        *(GESurfaceDescription*)a = ((GESurface*)inObj)->GetSurfaceDescription();
-        return 0;
-    case EeGeTexOp::SurfAttached:
-        return (intptr_t)((GESurface*)inObj)->GetAttachedSurface(0);
-    case EeGeTexOp::SurfAttachedCount:
-        return (intptr_t)((GESurface*)inObj)->GetAttachedSurfaceCount();
-    case EeGeTexOp::SurfWidth:
-        return (intptr_t)((GESurface*)inObj)->GetWidth();
-    case EeGeTexOp::SurfHeight:
-        return (intptr_t)((GESurface*)inObj)->GetHeight();
-    case EeGeTexOp::SurfCopyWithFilter:   // b: the source and destination (EeGeTexCopy)
-        return ((GESurface*)inObj)->CopyWithFilter((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1]);
-    case EeGeTexOp::SurfCopyTo:
-        return ((GESurface*)inObj)->CopyTo((GESurface*)a, ((GERectangle*)b)[0], ((GERectangle*)b)[1], c != 0);
-    case EeGeTexOp::ScreenCreateSurface:
-        return ((GEScreen*)inObj)->CreateSurface(*(GESurfaceDescription*)a, (GESurface**)b);
-    // (FileInfo, FileFrame, RasterCreate, RasterDestroy, ManagerRemove, ManagerPromote: the Rust object's own, ee_ge
-    // texobj_tex.rs)
-    case EeGeTexOp::SurfPixelFormat: return (intptr_t)((GESurface*)inObj)->GetPixelFormat();
-    case EeGeTexOp::SurfPixelDepth: return (intptr_t)((GESurface*)inObj)->GetPixelDepth();
-    case EeGeTexOp::SurfVolatility: return (intptr_t)((GESurface*)inObj)->GetSurfaceVolatility();
-    case EeGeTexOp::SurfIs3DRenderable: return ((GESurface*)inObj)->GetIs3DRenderable();
-    case EeGeTexOp::SurfIsTransparencyEnabled: return ((GESurface*)inObj)->GetIsTransparencyEnabled();
     case EeGeTexOp::TexNew:
         return (intptr_t)new GETexture((GETextureManager*)inObj);
     case EeGeTexOp::TexBaseDereference:
@@ -524,20 +467,12 @@ void GETextureSet::Dereference(void* inTexture) { static_cast<GETexture*>(inText
 
 // ---- GESurface (GESurface.cpp, folded here in R4.3 part 16)
 
-// The calls the image members make on other objects (EeOfSurfOp), in the original's statements
+// The calls the image members make on the file (EeOfSurfOp), in the original's statements (the surface's: its Rust
+// object's, ee_render openformats surface_file.rs)
 static intptr_t GESurfaceHost(EeOfSurfOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c)
 {
     unsigned long theWritten;
     switch (inOp) {
-    case EeOfSurfOp::Format: return (intptr_t)((GESurface*)inObj)->GetPixelFormat();
-    case EeOfSurfOp::Depth: return (intptr_t)((GESurface*)inObj)->GetPixelDepth();
-    case EeOfSurfOp::BytesPerRow: return (intptr_t)((GESurface*)inObj)->GetBytesPerRow();
-    case EeOfSurfOp::Memory: return (intptr_t)((GESurface*)inObj)->GetMemoryAddress();
-    case EeOfSurfOp::PixelWidth: return (intptr_t)((GESurface*)inObj)->GetPixelWidth();
-    case EeOfSurfOp::PixelHeight: return (intptr_t)((GESurface*)inObj)->GetPixelHeight();
-    case EeOfSurfOp::NoAlpha: return ((GESurface*)inObj)->GetSurfaceDescription().mNoAlpha;
-    case EeOfSurfOp::Lock: return ((GESurface*)inObj)->Lock();
-    case EeOfSurfOp::Unlock: return ((GESurface*)inObj)->Unlock();
     case EeOfSurfOp::FileIsOpen: return ((FSFileSpec*)inObj)->GetIsOpen();
     case EeOfSurfOp::FileAccess: return (intptr_t)((FSFileSpec*)inObj)->GetFileAccess();
     case EeOfSurfOp::FileOpen: return ((FSFileSpec*)inObj)->Open((unsigned long)a);

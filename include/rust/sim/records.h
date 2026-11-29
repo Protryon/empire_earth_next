@@ -490,9 +490,6 @@ struct EeAppStormFields {
   bool mIsSevere;
 };
 
-/// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer for the queries).
-using EeUnitsPlayerSaveFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
-
 /// `EEVoting`'s members (the class's base; zero when made).
 struct EeAppVoting {
   /// the proposed edict (0: none)
@@ -680,6 +677,9 @@ struct EeAStarSubSectorRecord {
   /// `mIsStale`: its path area is being repaired
   bool is_stale;
 };
+
+/// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer for the queries).
+using EeUnitsPlayerSaveFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
 
 /// `EEComputerPlayer`'s plain members, `mLBD4` (+0xbd4) to `mAttackStarted` (+0xf56), in the class's order.
 struct EeCpFields {

@@ -12,7 +12,6 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_cur_local_player() -> *mut c_void;
         pub fn ee_screenscpp_cur_group_first(group: *mut c_void) -> *mut c_void;
-        pub fn ee_screenscpp_cur_set_pointer(kind: i32);
     }
 }
 
@@ -53,7 +52,7 @@ pub unsafe extern "C" fn ee_screens_update_cursor_kind(form: *mut c_void) {
             group,
             sys::ee_screenscpp_cur_group_first(group),
         );
-        sys::ee_screenscpp_cur_set_pointer(ee_screens_cursor_kind(
+        crate::screens::uit_direct::cur_set_pointer(ee_screens_cursor_kind(
             (&mut read as *mut crate::screens::hud_direct::EeScreensCursorRead).cast(),
         ));
     }

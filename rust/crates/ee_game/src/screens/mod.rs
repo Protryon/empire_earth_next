@@ -375,7 +375,7 @@ pub(crate) mod sgvw;
 pub(crate) mod display_modes;
 pub(crate) mod hud_bodies;
 #[cfg(not(test))]
-mod hud_bodies_ffi;
+pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
 mod hud_more_ffi;
@@ -435,17 +435,20 @@ pub(crate) mod icon_bar_ops;
 pub(crate) mod lobby_calls;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
+pub(crate) mod obj_direct;
 pub(crate) mod portrait_calls;
 pub(crate) mod post_game_calls;
 pub(crate) mod sci_calls;
 #[cfg(not(test))]
 pub(crate) mod scr_direct;
+pub(crate) mod scr_rec;
 pub(crate) mod screens_calls;
 pub(crate) mod screens_more_calls;
 pub(crate) mod select_units_ops;
 pub(crate) mod status_bar_calls;
 pub(crate) mod status_box_calls;
 pub(crate) mod status_button_calls;
+pub(crate) mod str_direct;
 #[cfg(not(test))]
 pub(crate) mod tech_direct;
 pub(crate) mod texts_calls;

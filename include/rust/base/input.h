@@ -41,11 +41,8 @@ void ee_input_set_double_press_delay(unsigned long delay_ms);
 /// `ISKeyboard::ComputeModifierState`: a scan code's modifier bit (1 Shift, 2 Control, 4 Alt).
 unsigned long ee_input_modifier_state(unsigned long key);
 
-/// How many key names `ee_input_keyboard_create` takes (the keys the keyboard creates, in their resource order).
-unsigned long ee_input_keyboard_key_count();
-
 /// Creates the system keyboard on the system device (`ISKeyboard`'s constructor; `time` is `TMGetTime`): `names`
-/// holds `ee_input_keyboard_key_count()` UTF-8 names, or is NULL for the English table. A second call replaces it.
+/// holds one UTF-8 name per key code, or is NULL for the English table. A second call replaces it.
 ///
 /// # Safety
 /// `names` is NULL or holds that many pointers, each NULL or a NUL-terminated string.
@@ -138,7 +135,7 @@ unsigned long ee_input_entity_index(const EeInputEntity *e);
 const char *ee_input_entity_name(const EeInputEntity *e);
 
 /// `ISInitialize`: the system keyboard and mouse on the window's events. `names` is NULL (the English names) or one
-/// string per key code (`ee_input_keyboard_key_count`); `keyboard` and `mouse` are the C++ globals, set here and
+/// string per key code; `keyboard` and `mouse` are the C++ globals, set here and
 /// cleared by the shutdown. Always 0 (`kErrorOK`).
 ///
 /// # Safety

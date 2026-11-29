@@ -34,13 +34,13 @@ use crate::app::settings::EeAppSettingsFields;
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 pub const EE_GAME_STORAGE_FACTOR: usize = 2;
 
-// The objects' sizes on Windows (`sizeof`: build/clang/layout.json; UString 24, UWideString 32, std::vector 24);
+// The objects' sizes on Windows (`sizeof`: build/clang/layout.json; UString 8, UWideString 8, std::vector 24);
 // each storage is EE_GAME_STORAGE_FACTOR times its size.
-pub const EE_GAME_SIZE_gU530BC8: usize = 32;
-pub const EE_GAME_SIZE_gSavedGameExtension: usize = 24;
-pub const EE_GAME_SIZE_gScenarioExtension: usize = 24;
-pub const EE_GAME_SIZE_gU530B88: usize = 24;
-pub const EE_GAME_SIZE_gCampaignExtension: usize = 24;
+pub const EE_GAME_SIZE_gU530BC8: usize = 8;
+pub const EE_GAME_SIZE_gSavedGameExtension: usize = 8;
+pub const EE_GAME_SIZE_gScenarioExtension: usize = 8;
+pub const EE_GAME_SIZE_gU530B88: usize = 8;
+pub const EE_GAME_SIZE_gCampaignExtension: usize = 8;
 pub const EE_GAME_SIZE_gViewport: usize = 648;
 pub const EE_GAME_SIZE_gGamePreferences: usize = 2096;
 pub const EE_GAME_SIZE_gWorld: usize = 3712;
@@ -63,18 +63,18 @@ pub const EE_GAME_SIZE_gAmbientSoundManager: usize = 128;
 pub const EE_GAME_SIZE_gCivilizationManager: usize = 8;
 pub const EE_GAME_SIZE_gDoppelgangerManager: usize = 168;
 pub const EE_GAME_SIZE_gCivPowersManager: usize = 8;
-pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 32;
-pub const EE_GAME_SIZE_gCampaignAOCPacific: usize = 32;
-pub const EE_GAME_SIZE_gCampaignAOCAsian: usize = 32;
-pub const EE_GAME_SIZE_gCampaignEEDemo: usize = 32;
-pub const EE_GAME_SIZE_gCampaignEELearning: usize = 32;
-pub const EE_GAME_SIZE_gU52A280: usize = 32;
-pub const EE_GAME_SIZE_gPhysicsThreadName: usize = 24;
-pub const EE_GAME_SIZE_gGraphicsThreadName: usize = 24;
-pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 24;
-pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 24;
-pub const EE_GAME_SIZE_gScenarioEditorThreadName: usize = 24;
-pub const EE_GAME_SIZE_gMultiplayerString: usize = 24;
+pub const EE_GAME_SIZE_gCampaignAOCRoman: usize = 8;
+pub const EE_GAME_SIZE_gCampaignAOCPacific: usize = 8;
+pub const EE_GAME_SIZE_gCampaignAOCAsian: usize = 8;
+pub const EE_GAME_SIZE_gCampaignEEDemo: usize = 8;
+pub const EE_GAME_SIZE_gCampaignEELearning: usize = 8;
+pub const EE_GAME_SIZE_gU52A280: usize = 8;
+pub const EE_GAME_SIZE_gPhysicsThreadName: usize = 8;
+pub const EE_GAME_SIZE_gGraphicsThreadName: usize = 8;
+pub const EE_GAME_SIZE_gDataPreLoadingThreadName: usize = 8;
+pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
+pub const EE_GAME_SIZE_gScenarioEditorThreadName: usize = 8;
+pub const EE_GAME_SIZE_gMultiplayerString: usize = 8;
 pub const EE_GAME_SIZE_gUnitClassTable: usize = 24;
 pub const EE_GAME_SIZE_EEUnitClassUnitTypes: usize = 24;
 pub const EE_GAME_SIZE_gGameVariants: usize = 1;
@@ -204,18 +204,16 @@ pub static kSaveGameMinorVersion: c_ulong = 283;
 
 // ---- the members' paths: #[repr(C)] mirrors of the C++ classes, for the offsets only (never instantiated)
 
-/// `UString`: its vtable pointer (the virtual destructor), then the Rust state.
+/// `UString`: its Rust record's pointer.
 #[repr(C)]
 struct UStringM {
-    vptr: *const c_void,
-    state: EeUString,
+    rec: *mut EeUString,
 }
 
-/// `UWideString`: its vtable pointer, then the Rust state.
+/// `UWideString`: its Rust record's pointer.
 #[repr(C)]
 struct UWideStringM {
-    vptr: *const c_void,
-    state: EeUWideString,
+    rec: *mut EeUWideString,
 }
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.

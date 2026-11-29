@@ -1894,15 +1894,6 @@ pub unsafe extern "C" fn ee_won_smart_set_path(r: *mut EeWonSmartRoute, path: *c
     m.ignore_path = unsafe { crate::ffi::bytes(path, len) }.to_vec();
 }
 
-/// The `CloseHook`'s part: this client's id and record forgotten.
-///
-/// # Safety
-/// `r` is a model.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_smart_close(r: *mut EeWonSmartRoute) {
-    unsafe { model(r) }.close();
-}
-
 /// `SmartRoutingConnection::CloseHook` (R6 WON lobby and network round 36): the model closed under the
 /// connection's lock, then `RoutingConnection::CloseHook` (`route`).
 ///

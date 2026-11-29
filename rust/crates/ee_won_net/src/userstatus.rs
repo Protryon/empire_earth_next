@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 
-use crate::ffi::{self, EeWonByteSink};
+use crate::ffi::{self};
 use crate::routemsg::{self, EeWonRouteState, End, Request, EE_WON_RT_REQ_USER_STATUS, EE_WON_RT_USER_STATUS};
 
 /// The op's map (ids as the C++ `unsigned long`s they are: 64-bit on LP64 systems, sent as their low 32 bits).
@@ -119,41 +119,6 @@ pub unsafe extern "C" fn ee_won_userstatus_each(
         // SAFETY: the sink's contract
         unsafe { sink(context, k, v) };
     }
-}
-
-/// The request datagram to `sink`.
-///
-/// # Safety
-/// As [`ee_won_userstatus_add`]; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_request(
-    s: *const EeWonUserStatus,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    // SAFETY: as above
-    let b = unsafe { &*s }.request();
-    // SAFETY: the sink's contract
-    unsafe { ffi::give(sink, context, &b) };
-}
-
-/// `CheckResponse`: the message (`len` bytes) read from `pos`; returns the status, `out_pos` the position after.
-///
-/// # Safety
-/// As [`ee_won_userstatus_add`]; `data` holds `len` bytes; `out_pos` is writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_userstatus_reply(
-    s: *mut EeWonUserStatus,
-    data: *const u8,
-    len: usize,
-    pos: usize,
-    out_pos: *mut usize,
-) -> i32 {
-    // SAFETY: as above
-    let (status, p) = unsafe { &mut *s }.reply(unsafe { ffi::bytes(data, len) }, pos);
-    // SAFETY: the caller's out value
-    unsafe { *out_pos = p };
-    status
 }
 
 // `RoutingGetUserStatusOp::RunHook` (2c6970): the datagram listing every queried id, before the base's send
