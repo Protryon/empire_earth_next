@@ -149,7 +149,15 @@ mod sys {
         // ee_sim units (exports of private modules)
         pub fn ee_units_sr_search_along_list(unit: u64, x: i32, y: i32, scale: f32) -> u64;
         pub fn ee_units_lf_can_heal(unit: u64, target: u64) -> u8;
-        pub fn ee_units_uck_dispatch(row: usize, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: *mut f32) -> i64;
+        pub fn ee_units_uck_dispatch(
+            row: usize,
+            class: *mut c_void,
+            unit: *mut c_void,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: *mut f32,
+        ) -> i64;
         pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64;
     }
 }
@@ -181,7 +189,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::FormId => ui::form_call(cpp, EeUiFormCall::FormId, 0, 0) as i64,
         O::FormControlCount => ui::form_call(cpp, EeUiFormCall::ControlCount, 0, 0) as i64,
         O::FormControl => ui::control(cpp, a[0] as c_ulong) as i64,
-        O::ControlTriggerEvent => ui::control_call(cpp, EeUiControlCall::TriggerEvent, a[0] as c_ulong as isize, 0) as i64,
+        O::ControlTriggerEvent => {
+            ui::control_call(cpp, EeUiControlCall::TriggerEvent, a[0] as c_ulong as isize, 0) as i64
+        }
         O::ControlFire => {
             ui::control_call(cpp, EeUiControlCall::FireTrigger, a[0] as c_ulong as isize, 0);
             0
@@ -217,7 +227,10 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DerefMessage => gc::h(gc::O::LcMsgDereference, p, &[]),
         O::ShowDialogMessage => {
             let manager = rec::g_fields().mScenarioManager as *mut c_void;
-            ee_sim::scenario::entry::ee_scenario_en_manager(manager, ee_sim::scenario::entry::EE_SCENARIO_MN_SHOW_DIALOG);
+            ee_sim::scenario::entry::ee_scenario_en_manager(
+                manager,
+                ee_sim::scenario::entry::EE_SCENARIO_MN_SHOW_DIALOG,
+            );
             0
         }
         // the units and their classes (the records; the class bodies' dispatch)
@@ -261,7 +274,9 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             let at = [f[0], f[1], f[2]];
             let unit = a[0] as *mut c_void;
             // SAFETY: as ClassCreateUnit (LaunchProjectile's)
-            unsafe { sys::ee_units_uck_dispatch(UCK_LAUNCH_PROJECTILE, cpp, unit, at.as_ptr() as u64, 0, 0, null.cast()) };
+            unsafe {
+                sys::ee_units_uck_dispatch(UCK_LAUNCH_PROJECTILE, cpp, unit, at.as_ptr() as u64, 0, 0, null.cast())
+            };
             0
         }
         O::ClassWaterImpact | O::ClassGroundImpact => {
@@ -278,7 +293,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::MapFogSeen => gc::h(gc::O::MapFogSeen, gc::map::world_map(), &[p as i64]),
         // the state dump's (dump.rs)
         O::DmPhysOos => {
-            let physics = gc::globals::get!(gPhysics) as *mut c_void;
+            let physics = gc::globals::get!(gPhysics);
             crate::physics::ee_physics_out_of_synch_checksum(physics, false, a[0] as c_ulong) as i64
         }
         O::DmPhysSeed => gc::h(gc::O::EwPhysicsSeed, 0, &[]) as u32 as i64,
@@ -289,11 +304,15 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 0
             } else {
                 // SAFETY: a live complex unit
-                i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as c_long as u32)
+                i64::from(
+                    unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, c as *mut c_void, a[0], 0, 0) } as c_long as u32
+                )
             }
         }
         // SAFETY: a live complex unit (EEComplexUnit::GetChecksum's body)
-        O::DmComplexChecksum => i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as c_long as u32),
+        O::DmComplexChecksum => {
+            i64::from(unsafe { sys::ee_units_cu_body(CU_DO_GET_CHECKSUM, cpp, a[0], 0, 0) } as c_long as u32)
+        }
         O::DmUnitPlayerId => {
             let pl = rec::rts(p).mPlayer as usize;
             if pl == 0 {
@@ -306,14 +325,17 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmWorldFirstUnit => gc::h(gc::O::WFirstUnit, rec::g_world(), &[]),
         O::DmPathDump => {
             // SAFETY: the game's path manager; the dump file the caller holds (gPathManager.DumpSim's call)
-            unsafe { ee_sim::astar::pm::ee_path_manager_dump_file(ee_sim::astar::pm::global(), 0, a[0] as *mut c_void) };
+            unsafe {
+                ee_sim::astar::pm::ee_path_manager_dump_file(ee_sim::astar::pm::global(), 0, a[0] as *mut c_void)
+            };
             0
         }
         O::DmActiveUnitId => unit_id(gc::h(gc::O::PwComplexOfSavedId, 0, &[a[0] as u32 as i64]) as usize),
         O::DmGoalOos => {
             let goal = p as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
             // SAFETY: a live goal (EEUnitGoal::GetOutOfSynchChecksum's call)
-            let r = unsafe { ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut()) };
+            let r =
+                unsafe { ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut()) };
             i64::from(r as c_long as u32)
         }
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),
