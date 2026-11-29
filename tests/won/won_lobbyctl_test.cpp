@@ -449,6 +449,8 @@ static void OptionsRefreshLanOptions()
     O(Op::ComboShowLanName, combo);
     intptr_t port = O(Op::LanBroadcastPort);
     O(Op::LabelSetNumber, sO.mLANBroadcastDetailLabel, port);
+    // not in the original (PR #5): the local address too, which an adapter change moves
+    O(Op::LabelSetLocalAddress, sO.mLocalAddressDetailLabel);
 }
 static void SetCheckFrom(intptr_t inCheck, P inPref, bool inNotify)
 {
