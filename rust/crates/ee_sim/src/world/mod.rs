@@ -12,6 +12,8 @@ pub mod check;
 pub mod cxx;
 /// cbindgen:ignore
 pub mod effects;
+/// cbindgen:ignore
+pub mod game_hooks;
 pub mod heads;
 pub mod layout;
 pub mod map_fields;
