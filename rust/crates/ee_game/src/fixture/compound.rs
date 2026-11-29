@@ -13,6 +13,10 @@ use crate::sim_driver::sed_host::{self as sed, EeSimDriverSed as E};
 use crate::sim_driver::sim_ops::{self as sim, EeSimDriverSim as S};
 
 use ee_base::plat_core::time::{PlatSimGetTimeFactor, PlatTimeMilliseconds};
+use ee_ui::direct as ui;
+use ee_ui::managerobj::EeUiManagerCall as M;
+use std::ffi::{c_long, c_ulong, c_void};
+use std::ptr::null_mut as null;
 
 /// A fine operation on handle `h`.
 fn on(op: Op, h: u64) -> Call {
@@ -493,6 +497,60 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             super::lobby::post(&command, i[0] as u64)
         }
         Op::LobbySnapshot => super::lobby::snapshot(sink),
+        // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
+        Op::ScreenEvent => {
+            // as a dialog's answer posts it (the editor exercise's "exit without saving")
+            // SAFETY: a live form (or NULL), as the C++'s call
+            unsafe { crate::screens::menus_ffi::ee_screens_event(i[0] as u32, c.h as usize as *mut c_void, null()) };
+            0
+        }
+        Op::UiUpdate => {
+            ui::manager_call(ui::manager_of(null()), M::ForceUiUpdate, 0, 0, 0);
+            0
+        }
+        Op::FxCurrentForm => ui::manager_call(ui::manager_of(null()), M::CurrentForm, 0, 0, 0) as i64,
+        Op::FxUiScreen => ui::manager_call(ui::manager_of(null()), M::Screen, 0, 0, 0) as c_ulong as i64,
+        Op::FxFormMouseOver => {
+            ui::form_call(c.h as usize as *mut c_void, ee_ui::formobj::EeUiFormCall::MouseOverControl, 0, 0) as i64
+        }
+        Op::FxControlIndex => ui::with_fields(c.h as usize as *mut c_void, |r| r.mIndex as c_long as i64).unwrap_or(0),
+        Op::FxAsRadio => (if ui::is_radio(c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
+        Op::FxAsEdit => (if ui::is(ui::Kind::Edit, c.h as usize as *mut c_void) { c.h } else { 0 }) as i64,
+        Op::FxListLine => {
+            if let Some(line) = ui::list_line(c.h as usize as *mut c_void, i[0] as c_ulong as isize) {
+                sink.texts.push(line);
+            }
+            0
+        }
+        Op::FxMousePresent => i64::from(!gc::globals::get!(gMouse).is_null()),
+        Op::FxCommsPresent => i64::from(!gc::globals::get!(gCommunications).is_null()),
+        Op::FxUnitPatrolGroup => gc::records::cx(c.h as usize).mPatrolGroup as i64,
+        Op::FxTownPatrolGroup => gc::records::town(c.h as usize).mPatrolGroup as i64,
+        Op::FxPhysicsValue => {
+            let physics = gc::globals::get!(gPhysics) as usize;
+            let r = crate::physics::rec(physics);
+            // SAFETY: the live physics' record (its saved members)
+            unsafe {
+                match i[0] {
+                    0 => i64::from((*r).mGameTime),
+                    1 => i64::from((*r).mNumTicksDone),
+                    _ => i64::from((*r).mGameOver),
+                }
+            }
+        }
+        Op::FxCommsValue => {
+            use ee_net::net::ffi_comms::EeNetCommsField as N;
+            let net = gc::net::global();
+            match i[0] {
+                0 => i64::from(net.get(N::CtsProcessed)),
+                1 => i64::from(net.get(N::LastTickReceived) as i32),
+                2 => i64::from(net.get(N::IsGamePaused) != 0),
+                _ => i64::from(net.get(N::IsMultiplayerSession) != 0),
+            }
+        }
+        Op::FxMyGame | Op::FxMyClient => {
+            ee_won_lobby::lobbyprv::ee_won_lobbyprv_staging_slot(i32::from(c.op == Op::FxMyClient)) as i64
+        }
         _ => return None,
     };
     Some(result)
