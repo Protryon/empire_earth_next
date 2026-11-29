@@ -60,8 +60,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
-                       "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
                        # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
                        "Empire Earth/Physics Thread/EEPhysicsSweep.cpp",
                        # TEST ONLY: the scenario manager's capture records (ee/EEScenarioCapture.h; RUST_PLAN R5b.5)
