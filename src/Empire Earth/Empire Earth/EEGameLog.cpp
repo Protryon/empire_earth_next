@@ -218,7 +218,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the statistics sweep (stats_capture.rs)
     case O::EwRecordStatistics: gWorld.RecordStatistics();
         break;
-    case O::EwPlayerStatistics: return P64(&B_PL->mSavedGroups);
     case O::EwPhysicsSeed: return gPhysics->mRandom.GetSeed();
     // round 10, lane D: the environment manager (gamecpp weather.rs) and the wonder victory (civilization.rs)
     case O::DeNewStorm: return P64(new EEEMStorm((long)a[0], B_EM));

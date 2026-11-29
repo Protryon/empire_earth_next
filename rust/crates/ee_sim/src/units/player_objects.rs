@@ -130,6 +130,21 @@ pub type EePlayerUnitBuckets = [EeRtsUnitBucket; EE_UNITS_PLAYER_UNIT_BUCKETS];
 /// The number of `EEPlayer::mUnitBuckets`.
 pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
 
+/// Player `p`'s unit buckets (`mUnitBuckets`, its head's member: ee_game rts units.rs).
+pub fn buckets_of(p: usize) -> *mut EeRtsUnitBucket {
+    p.wrapping_add(std::mem::offset_of!(EePlayerHead, buckets)) as *mut EeRtsUnitBucket
+}
+
+/// Player `p`'s civilization (`&mCivilization`, an `EECivilization*`: its record is the class).
+pub fn civilization_of(p: u64) -> *mut crate::units::player_civ::EeGameCivFields {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, civilization)) as *mut _
+}
+
+/// Player `p`'s statistics (`&mSavedGroups`, an `EEPlayerStatistics*`: its record is the class).
+pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerStatistics {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, statistics)) as *mut _
+}
+
 /// Player `p`'s strings in place.
 pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
     (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames

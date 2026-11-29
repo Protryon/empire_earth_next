@@ -2452,7 +2452,6 @@ enum class EeGameCpp : uint32_t {
   EgGatherResource,
   EgLobbyOptions,
   EwPhysicsSeed,
-  EwPlayerStatistics,
   EwRecordStatistics,
   C11ScenarioExtension,
   C11NmKill,

@@ -34,7 +34,7 @@ ee_base::cpp_shims! {
     fn register(unit: usize) = ee_rtsucpp_register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
-    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_rtspcpp_buckets;
+    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
     fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ee_rtspcpp_add_unit;
     fn release_pending_virtual(player: usize) = ee_rtspcpp_release_pending;
     fn removing_unit(player: usize, unit: usize) = ee_rtspcpp_removing_unit;

@@ -392,7 +392,6 @@ enum class EeSimDriverSed : uint32_t {
   CivTimer,
   CivBlink,
   EditorCivilization,
-  PlayerCivilization,
   CivSave,
   CivLoad,
   CivApply,

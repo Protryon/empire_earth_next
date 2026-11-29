@@ -465,7 +465,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivTimer: return EEProcessTimerExpired();
     case O::CivBlink: return ee_screens_cb_set_blinking(a[0] != 0);
     case O::EditorCivilization: return P64(&ED->mC1A0);
-    case O::PlayerCivilization: return P64(&PL->mCivilization);
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::CivLoad:
         return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],

@@ -294,7 +294,6 @@ pub enum EeSimDriverSed {
     CivTimer,
     CivBlink,
     EditorCivilization,
-    PlayerCivilization,
     CivSave,
     CivLoad,
     CivApply,
