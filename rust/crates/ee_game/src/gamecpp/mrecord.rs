@@ -244,17 +244,32 @@ impl EeGamecppMrValue {
 /// # Safety
 /// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
 #[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, map_type: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn ee_gamecpp_new_full_options(
+    options: *const EeAppOptionsFields,
+    map_type: *const c_void,
+) -> *mut c_void {
     // SAFETY: the caller's options
     let o = unsafe { &*options };
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
-        i(o.mAllowCustomCivs as i64), i(o.mB407 as i64), i(o.mCheatCodes as i64),
-        i(o.mDifficulty as c_long as i64), i(o.mEpochEnd as i64), i(o.mGameSpeed as c_long as i64),
-        i(o.mLoadType as c_long as i64), i(o.mVariant as c_long as i64), i(o.mLockSpeed as i64),
-        i(o.mLockTeams as i64), i(o.mMapSize as c_long as i64), i(o.mRecordGames as i64),
-        i(o.mResources as c_long as i64), i(o.mRevealMap as i64), i(o.mEpochStart as i64),
-        i(o.mUnitLimit as c_long as i64), i(o.mVictory as i64), i(o.mWondersForVictory as c_long as i64),
+        i(o.mAllowCustomCivs as i64),
+        i(o.mB407 as i64),
+        i(o.mCheatCodes as i64),
+        i(o.mDifficulty as c_long as i64),
+        i(o.mEpochEnd as i64),
+        i(o.mGameSpeed as c_long as i64),
+        i(o.mLoadType as c_long as i64),
+        i(o.mVariant as c_long as i64),
+        i(o.mLockSpeed as i64),
+        i(o.mLockTeams as i64),
+        i(o.mMapSize as c_long as i64),
+        i(o.mRecordGames as i64),
+        i(o.mResources as c_long as i64),
+        i(o.mRevealMap as i64),
+        i(o.mEpochStart as i64),
+        i(o.mUnitLimit as c_long as i64),
+        i(o.mVictory as i64),
+        i(o.mWondersForVictory as c_long as i64),
         EeGamecppMrValue::string(map_type as P),
     ];
     new_record(EEMessageID::kMessageFullGameOptions as u8, &values) as *mut c_void
@@ -266,14 +281,26 @@ pub unsafe extern "C" fn ee_gamecpp_new_full_options(options: *const EeAppOption
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
 #[no_mangle]
-pub unsafe extern "C" fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields, name: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn ee_gamecpp_new_full_player(
+    player: *const EeAppOptionsPlayerFields,
+    name: *const c_void,
+) -> *mut c_void {
     // SAFETY: the caller's slot
     let p = unsafe { &*player };
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
-        i(p.mSlot as i64), i(p.mType as i64), i(p.mLoadedType as i64), EeGamecppMrValue::string(name as P),
-        EeGamecppMrValue::float(p.mPing), i(p.mColor as i64), i(p.mTeam as i64), i(p.mStartingCitizens as i64),
-        i(p.mIsReady as i64), i(p.mIsLocal as i64), i(p.mB36 as i64), i(p.mEngine as i32 as i64),
+        i(p.mSlot as i64),
+        i(p.mType as i64),
+        i(p.mLoadedType as i64),
+        EeGamecppMrValue::string(name as P),
+        EeGamecppMrValue::float(p.mPing),
+        i(p.mColor as i64),
+        i(p.mTeam as i64),
+        i(p.mStartingCitizens as i64),
+        i(p.mIsReady as i64),
+        i(p.mIsLocal as i64),
+        i(p.mB36 as i64),
+        i(p.mEngine as i32 as i64),
     ];
     new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values) as *mut c_void
 }
