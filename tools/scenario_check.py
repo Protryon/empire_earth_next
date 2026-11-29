@@ -16,6 +16,11 @@ corrupt." (EEGameStateLoader::LoadGame's teardown done, EEGameState::Clear), nev
 teardown once dereferenced an effect's saved unit id (EEEffect::~EEEffect, PORT_LEARNINGS "Campaign scenarios: the
 Learning Campaign, the attack groups, a failed load's teardown").
 
+The extracted case: the first Roman campaign scenario through the campaign screens with every Roman scenario also
+extracted into the stage's Data/Scenarios (as the archive names them, "<prefix><name>.scn"). The intro form then
+finds the file on disk and the map type loses the archive's Scenarios folder; EEGameState::Create once failed
+to find it ("The file couldn't be opened.", PR #4) and EE-SIM waited on the error until its wall time-out.
+
 Exit 0 and "SCENARIO CHECK PASS" when every case passes.
 """
 import argparse
@@ -90,16 +95,31 @@ def corrupt(source, target):
     return target
 
 
-def run(name, exe, data, args, seconds, label):
+def extract_into_stage(data, slot, campaign):
+    """Stage the slot's data root and put the campaign's scenarios into its Data/Scenarios (sim.py keeps a staged
+    slot until its run ends)."""
+    scenarios = sim.prepare(data, slot) / "Data" / "Scenarios"
+    entries, _tags, d = ssa.read_ssa(sim.data_tree(data) / "Data" / "Campaigns" / f"{campaign}.ssa")
+    for key in entries:
+        parts = key.split("\\")
+        if len(parts) == 2 and parts[0].lower() == "scenarios" and key.lower().endswith(".scn"):
+            (scenarios / parts[1]).write_bytes(ssa.entry_bytes(d, *entries[key]))
+
+
+def run(name, exe, data, args, seconds, label, extract=None):
     """One EE-SIM game: (label, exit code, report or None, last log line)."""
     d = OUT / name
     d.mkdir(parents=True, exist_ok=True)
     safe = "".join(c for c in label.lower() if c.isalnum())[:40]
+    slot = f"scncheck-{name}-{safe}"
     report = d / f"{safe}.json"
     report.unlink(missing_ok=True)
-    r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", data, "--slot",
-                        f"scncheck-{name}-{safe}", "--exe", str(exe), "--", "--seed", "2", *args, "--game-seconds",
-                        str(seconds), "--report", str(report)], cwd=ROOT, capture_output=True, text=True)
+    if extract:
+        extract_into_stage(data, slot, extract)
+    # EE-SIM's own wall cap: a game that never reaches its load (an error box it waits on) fails, not hangs
+    r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", data, "--slot", slot, "--exe",
+                        str(exe), "--", "--seed", "2", *args, "--game-seconds", str(seconds), "--wall-timeout",
+                        str(600 + 10 * seconds), "--report", str(report)], cwd=ROOT, capture_output=True, text=True)
     log = r.stdout + r.stderr
     (d / f"{safe}.log").write_text(log)
     try:
@@ -121,21 +141,22 @@ def main():
     ap.add_argument("--corrupt-only", action="store_true", help="only the corrupt case")
     a = ap.parse_args()
     scenarios = extract(a.data)
-    cases = []   # (label, args, expect)
+    cases = []   # (label, args, expect, campaign extracted into the stage or None)
     if not a.corrupt_only:
         for campaign in AOC:
             for name, path in scenarios[campaign]:
-                cases.append((f"{campaign}/{name}", ["--scenario", str(path)], "play"))
+                cases.append((f"{campaign}/{name}", ["--scenario", str(path)], "play", None))
         for k, (name, _path) in enumerate(scenarios[LEARNING]):
-            cases.append((f"{LEARNING}/#{k}", ["--campaign", "learning", "--scenario-index", str(k)], "play"))
+            cases.append((f"{LEARNING}/#{k}", ["--campaign", "learning", "--scenario-index", str(k)], "play", None))
+        cases.append(("extracted/AOCRoman #0", ["--campaign", "roman", "--scenario-index", "0"], "play", "AOCRoman"))
     if not a.no_corrupt:
         name, path = scenarios[AOC[0]][0]
         bad = corrupt(path, OUT / "scenarios" / "corrupt" / f"{name} (players cut).scn")
-        cases.append((f"corrupt/{bad.stem}", ["--scenario", str(bad)], "fail"))
+        cases.append((f"corrupt/{bad.stem}", ["--scenario", str(bad)], "fail", None))
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        futures = {pool.submit(run, a.name, a.exe, a.data, args, a.seconds, label): (label, expect)
-                   for label, args, expect in cases}
+        futures = {pool.submit(run, a.name, a.exe, a.data, args, a.seconds, label, extract): (label, expect)
+                   for label, args, expect, extract in cases}
         for f in concurrent.futures.as_completed(futures):
             label, expect = futures[f]
             _label, code, rep, last = f.result()

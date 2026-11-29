@@ -611,12 +611,30 @@ impl Scheduler {
         stack: u32,
         suspended: bool,
     ) -> (*mut EeTsThread, c_long) {
+        let mut thread = std::ptr::null_mut();
+        let result = self.create_thread_into(host, &mut thread, function, parameter, stack, suspended);
+        (thread, result)
+    }
+
+    /// `CreateThread(outThread, function, ...)`: like [`Self::create_thread`], but `*out` holds the thread object
+    /// before it starts, as the original's reference parameter did. A running thread function reads it at once
+    /// (RTSMousePointer::Main receives on its `mThread`); stored only after the start, the new thread could read NULL.
+    /// (Creating the OS thread orders the store before anything the thread reads.)
+    pub fn create_thread_into(
+        &self,
+        host: &impl Host,
+        out: &mut *mut EeTsThread,
+        function: EeTsThreadFunction,
+        parameter: *mut c_void,
+        stack: u32,
+        suspended: bool,
+    ) -> c_long {
         let thread = EeTsThread::new(host, function, parameter, std::ptr::null_mut(), 0, suspended);
         let thread = Box::into_raw(Box::new(thread));
         self.threads().push(thread as usize);
+        *out = thread;
         // SAFETY: just made; the registry owns it until DestroyThread
-        let result = unsafe { (*thread).start(host, stack) };
-        (thread, result)
+        unsafe { (*thread).start(host, stack) }
     }
 
     /// The private `CreateThread(handle, id, suspended)`: registers an existing thread.
@@ -882,9 +900,7 @@ pub unsafe extern "C" fn ee_ts_thread_new(
     stack: u32,
     suspended: bool,
 ) -> c_long {
-    let (thread, result) = SCHEDULER.create_thread(&PlatHost, function, parameter, stack, suspended);
-    *out = thread;
-    result
+    SCHEDULER.create_thread_into(&PlatHost, &mut *out, function, parameter, stack, suspended)
 }
 /// `TSScheduler::DestroyThread`.
 ///
