@@ -2433,7 +2433,6 @@ pub enum EeGameCpp {
     EaVisibleWater,
     // EEMusicManager.cpp (music_io.rs)
     EmConductorIntensity,
-    EmMembers,
     EmReverbGain,
     EmReverbHighFreqRatio,
     EmReverbMix,

@@ -18,7 +18,7 @@ use ee_audio::sound::conductorobj::{self, EeSoundConductor};
 
 use super::{h, hd, hp, O, P};
 
-/// `EEMusicManager`'s members after its vtable (ee/EEMusicManager.h), in order.
+/// `EEMusicManager`'s members (ee/EEMusicManager.h, no vtable), in order: the manager's address is the record's.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGamecppMusicMembers {
@@ -48,7 +48,7 @@ const WAKE_UPS: usize = 5;
 const PRECISION_53: c_ulong = 0x10000;
 
 fn members(m: *mut c_void) -> *mut EeGamecppMusicMembers {
-    hp(O::EmMembers, m as P, &[]) as *mut EeGamecppMusicMembers
+    m as *mut EeGamecppMusicMembers
 }
 
 fn verify(ok: bool, line: c_ulong, expression: &'static [u8]) {
