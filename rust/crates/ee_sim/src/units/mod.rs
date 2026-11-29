@@ -138,6 +138,7 @@ pub mod pick_sweep;
 pub mod player;
 pub mod player_areas;
 pub mod player_body;
+pub mod player_civ;
 pub mod player_diplomacy;
 pub mod player_econ;
 pub mod player_events;

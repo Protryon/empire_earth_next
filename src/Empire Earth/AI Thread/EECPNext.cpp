@@ -171,8 +171,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
     case EE_AI_NEXT_HOST_NODE_COST:
         return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
-    case EE_AI_NEXT_HOST_EPOCH_END:
-        return gWorld.mGameOptions.mEpochEnd;
     case EE_AI_NEXT_HOST_STATE:
         return (int64_t)(uintptr_t)EECPNextGetState(me);
     case EE_AI_NEXT_HOST_DEBUG_OUT:

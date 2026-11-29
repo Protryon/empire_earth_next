@@ -496,6 +496,18 @@ pub struct EeUnitsPlayerEventList {
     pub mSounds: [*mut EeCxxSoundObject; EE_UNITS_EVENTS_SOUNDS as usize],
 }
 
+impl Default for EeUnitsPlayerEventList {
+    /// nulls (the test fakes' state; the C++ constructor makes the list)
+    fn default() -> Self {
+        EeUnitsPlayerEventList {
+            mList: std::ptr::null_mut(),
+            mSound: std::ptr::null_mut(),
+            mPlayed: std::ptr::null_mut(),
+            mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
+        }
+    }
+}
+
 /// The C++ host: `(list, player, op, event) -> the answer`.
 pub type EeUnitsEventsFn =
     unsafe extern "C" fn(*mut EeUnitsPlayerEventList, *mut c_void, i32, *const EeUnitsPlayerEvent) -> i32;

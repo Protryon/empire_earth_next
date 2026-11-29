@@ -253,14 +253,6 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return EEDoesWallGateFitOnUnit((EEComplexUnit*)(uintptr_t)a, (long)b, (long)c, sGateUnits = std::vector<EEUnit*>()) ? 1 : 0;
     case EE_AI_UNITS_HOST_GATE_WALL:
         return ((EEUnit*)(uintptr_t)a)->GetUnitClass()->GetIsWall() && ((EEUnit*)(uintptr_t)a)->GetHitPoints() > 0 && ((EEUnit*)(uintptr_t)a)->mPlayer == me && ((EEUnit*)(uintptr_t)a)->GetComplexUnit() != NULL && ((EEUnit*)(uintptr_t)a)->GetComplexUnit()->GetIsBuilt() ? 1 : 0;
-    case EE_AI_UNITS_HOST_T_DEATHMATCH:
-        return ee_cp_pl_is_deathmatch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(me)) ? 1 : 0;
-    case EE_AI_UNITS_HOST_T_RESOURCES:
-        return gWorld.mGameOptions.mResources;
-    case EE_AI_UNITS_HOST_T_EPOCH_START:
-        return gWorld.mGameOptions.mEpochStart;
-    case EE_AI_UNITS_HOST_T_EPOCH_END:
-        return gWorld.mGameOptions.mEpochEnd;
     case EE_AI_UNITS_HOST_T_SPACE:
         return gWorld.mMap != NULL && gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
     case EE_AI_UNITS_HOST_T_POP_LIMIT:

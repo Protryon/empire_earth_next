@@ -601,13 +601,6 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_POP_LIMIT_OF = 392;
 
 constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_AFFORD = 393;
 
-/// `gWorld.mGameOptions.mResources`, `mIsScenarioGame`, `gGameOptions.mLoadType`
-constexpr static const int32_t EE_CP_PLAYER_GAME_RESOURCES = 394;
-
-constexpr static const int32_t EE_CP_PLAYER_SCENARIO_GAME = 395;
-
-constexpr static const int32_t EE_CP_PLAYER_LOAD_TYPE = 396;
-
 /// `gWorld.mMap->ExploreUnseen(player)`
 constexpr static const int32_t EE_CP_PLAYER_EXPLORE_UNSEEN = 397;
 
@@ -1630,12 +1623,6 @@ void ee_cp_pl_set_citizen_percentage(uint64_t player, float value);
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
 void ee_cp_pl_set_next_attack_time(uint64_t player, unsigned long time);
-
-/// `IsDeathmatch`: a deathmatch game (resources 4, not a scenario).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-bool ee_cp_pl_is_deathmatch(uint64_t player);
 
 /// `DetachUnitFromAI`: the unit marked detached, its AI state 290008.
 ///

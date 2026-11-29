@@ -2303,19 +2303,8 @@ pub enum EeGameCpp {
     DcApply,
     DcSwapCheatsEnabled,
     // EECivilization.cpp (civilization.rs)
-    DvListCount,
-    DvListAt,
-    DvPurchased,
     DvApplyUpgrade,
-    DvNameEmpty,
-    DvDeferredClear,
-    DvPurchasedPush,
     DvUStrLoad,
-    DvNameNarrow,
-    DvNameLoad,
-    DvNameSave,
-    DvDeferredPush,
-    DvDeferred,
     // EEVCWonder.cpp (civilization.rs)
     DwWonderTime,
     DwVictoryTime,
@@ -2612,7 +2601,6 @@ pub enum EeGameCpp {
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
     EwPhysicsSeed,
-    EwPlayerStatistics,
     EwRecordStatistics,
     //
     // ---- round 11, lane C (EECore11OpC's cases)

@@ -400,7 +400,7 @@ extern "C" int32_t ee_screenscpp_display_logical_size(int32_t* inWidth, int32_t*
 { return PlatWindowGetDisplayLogicalSize(NULL, inWidth, inHeight); }
 extern "C" void ee_screenscpp_window_set_size(uintptr_t inWindow, int32_t inWidth, int32_t inHeight)
 { PlatWindowSetSize(reinterpret_cast<PlatWindow*>(inWindow), inWidth, inHeight); }
-extern "C" void ee_screenscpp_civ_clear_upgrades() { EEScratch<EECivilization>(kScratchCivilization).mPurchasedUpgrades.clear(); }
+extern "C" void ee_screenscpp_civ_clear_upgrades() { ee_civ_upgrades_clear(&EEScratch<EECivilization>(kScratchCivilization).mPurchasedUpgrades); }
 extern "C" void ee_screenscpp_civ_reset_points() { EEScratch<EECivilization>(kScratchCivilization).mAvailablePoints = EEScratch<EECivilization>(kScratchCivilization).mMaxPoints; }
 extern "C" int32_t ee_screenscpp_civ_builder_points()
 { return (int32_t)gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints); }

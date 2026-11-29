@@ -6996,9 +6996,6 @@ constexpr static const int32_t EE_UNITS_PLAYER_POPULATION_LIMIT = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_HERO_COUNT = 13;
 
-/// `gWorld.mGameOptions.mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_PLAYER_SCENARIO = 14;
-
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_CAN_AFFORD = 15;
 
@@ -7736,6 +7733,9 @@ constexpr static const int32_t EE_UNITS_LISTS_HOST_UNIT_BY_ID = 3;
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_REFERENCE = 4;
 
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_DEREFERENCE = 5;
+
+/// The number of `EEPlayer::mUnitBuckets`.
+constexpr static const size_t EE_UNITS_PLAYER_UNIT_BUCKETS = 128;
 
 /// `gContinentManager.GetContinentID(b, c)`
 constexpr static const int32_t EE_UNITS_PLAYER_BODY_CONTINENT_ID = 200;
@@ -19216,6 +19216,18 @@ int64_t ee_units_player_body(void *player,
 /// # Safety
 /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
 void ee_units_player_units_swapped(void *player, void *const (*swaps)[2], size_t n, void *vector);
+
+/// `mList.clear()` (the C++'s clears: the builder's, the editor's).
+///
+/// # Safety
+/// `list` is a live civilization's list.
+void ee_civ_upgrades_clear(EeCivUpgradeList *list);
+
+/// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
+///
+/// # Safety
+/// `civilization` is a civilization being destroyed.
+void ee_civ_free(EeGameCivFields *civilization);
 
 /// The diplomacy on player `other` (an `EEPlayer*`): `what` 0 `SetDiplomaticStance(other, stance, map)` (`flag`:
 /// a map), 1 `AddSightSharer(other)`, 2 `RemoveSightSharer(other)`, 3 `SetSharedLOS(flag)`.

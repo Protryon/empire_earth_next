@@ -643,8 +643,7 @@ impl PlayerHost for Game {
         self.q(EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]) as i32
     }
     fn is_deathmatch(&mut self) -> bool {
-        // SAFETY: the C++ caller's player
-        unsafe { super::player_game::ee_cp_pl_is_deathmatch(self.ctx().player) }
+        super::player_game::is_deathmatch()
     }
     fn cheat_on(&mut self, cheat: i32) -> bool {
         crate::ai::personality::cheat_on(self.ctx().player_id as u64, cheat as std::os::raw::c_long)

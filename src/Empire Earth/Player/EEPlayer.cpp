@@ -157,7 +157,6 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_METALLURGY: return gCivPowersManager.HasPower(thePlayer, kCivPowerMetallurgy);
     case EE_UNITS_PLAYER_ADD: thePlayer->AddResource((long)a[0], (long)a[1]);
         return 0;
-    case EE_UNITS_PLAYER_SCENARIO: return gWorld.mGameOptions.mIsScenarioGame;
     case EE_UNITS_PLAYER_STATS_LOWER: thePlayer->mSavedGroups.Lower((long)a[0], (long)a[1]);
         return 0;
     case EE_UNITS_PLAYER_UPDATE_JIT: gUserInterface->UpdateJITManufacturing();
@@ -853,7 +852,6 @@ static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, E
 
 // The shims units.rs calls (UnitsCpp: the player's side)
 extern "C" {
-EeRtsUnitBucket* ee_rtspcpp_buckets(RTSPlayer* inPlayer) { return inPlayer->mUnitBuckets; }
 void ee_rtspcpp_add_unit(RTSPlayer* inPlayer, RTSUnit* inUnit, bool inKeepID) { inPlayer->AddUnit(inUnit, inKeepID); }
 void ee_rtspcpp_release_pending(RTSPlayer* inPlayer) { inPlayer->ReleasePendingUnits(); }
 void ee_rtspcpp_removing_unit(RTSPlayer* inPlayer, RTSUnit* inUnit) { inPlayer->RemovingUnit(inUnit); }
@@ -1040,7 +1038,7 @@ EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer) { return static_cast<EEAct
 
 EEPlayerStatistics::EEPlayerStatistics() : EeUnitsPlayerStatistics{ee_units_stats_new(), 0} {}
 
-EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUnitsPlayerStatistics{ee_units_stats_new(), inOther.mEndTime}, mName(inOther.mName)
+EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUnitsPlayerStatistics{ee_units_stats_new(), inOther.mEndTime, inOther.mName}
 {
     ee_units_stats_copy(this->mStats, inOther.mStats);
 }

@@ -95,9 +95,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_NODE_TEST = 36;
 /// `EEEpochCount()`
 constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_COUNT = 37;
 
-/// `gWorld.mGameOptions.mEpochEnd`
-constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_END = 38;
-
 /// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 
@@ -526,15 +523,8 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GATE_FITS = 100;
 /// unit `a` is a living piece of the player's finished wall (`GetIsWall()`, `GetHitPoints() > 0`, its player, built)
 constexpr static const int32_t EE_AI_UNITS_HOST_GATE_WALL = 124;
 
-/// ai.tuning's C++ values: `IsDeathmatch()`, the game options' resources, epoch start, epoch end, the space map
-constexpr static const int32_t EE_AI_UNITS_HOST_T_DEATHMATCH = 101;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_RESOURCES = 102;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_START = 103;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_END = 104;
-
+/// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
+/// `world_options`)
 constexpr static const int32_t EE_AI_UNITS_HOST_T_SPACE = 105;
 
 /// `EEPlayer::GetPopulationLimit(0)`

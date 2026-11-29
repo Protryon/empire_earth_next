@@ -299,7 +299,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::OptionsPlayerB36: return gWorld.mGameOptions.mPlayers[a[0]].mB36;
     case O::PlayerResourceCap: return PL->mResourceCaps[a[0]];
     case O::PlayerEnemy: return (long)PL->mEnemies[a[0]];
-    case O::PlayerPurchasedUpgrades: return PL->mCivilization.mPurchasedUpgrades.size();
     // the ghosts
     case O::GhostsChanged: gGhostUnitsChanged = true;
         break;
@@ -465,12 +464,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivEdit: return ee_screens_cb_edit_civilization();
     case O::CivTimer: return EEProcessTimerExpired();
     case O::CivBlink: return ee_screens_cb_set_blinking(a[0] != 0);
-    case O::CivPurchasedCount: return CV->mPurchasedUpgrades.size();
-    case O::CivPurchasedAt: return (unsigned long)CV->mPurchasedUpgrades[a[0]];
-    case O::CivDeferredCount: return CV->mDeferredUpgrades.size();
-    case O::CivDeferredAt: return (unsigned long)CV->mDeferredUpgrades[a[0]];
     case O::EditorCivilization: return P64(&ED->mC1A0);
-    case O::PlayerCivilization: return P64(&PL->mCivilization);
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::CivLoad:
         return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],
@@ -523,7 +517,6 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();
-    case O::CivName: return (sText = (const char*)CV->mName).c_str();
     case O::WideText: return (sText = (const char*)*(UWideString*)p).c_str();
     case O::EditorSaveName:
         return (sText = (const char*)GetSaveTextName(UString("EEQuickSave") + gScenarioExtension, true)).c_str();

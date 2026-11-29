@@ -2520,6 +2520,29 @@ struct EeUnitsPlayerRefs {
   const EeUnitsPlayerStats *stats;
 };
 
+/// A civilization's upgrade list: its elements (a Rust `Vec<u32>`'s buffer: null when it never had one), count and
+/// capacity. C++ reads `mItems[i]` and `mCount`; it changes a list only through [`ee_civ_upgrades_clear`].
+struct EeCivUpgradeList {
+  uint32_t *mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECivilization`'s members (their C++ names; the class's only base, so a civilization's address is its record's).
+struct EeGameCivFields {
+  /// the bought upgrades (saved)
+  EeCivUpgradeList mPurchasedUpgrades;
+  /// the bought upgrades of the deferred kind a loaded game applies at its first tick (`Reapply`, `ApplyDeferred`)
+  EeCivUpgradeList mDeferredUpgrades;
+  /// the civilization's name (saved)
+  UWideString mName;
+  /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
+  unsigned long mAvailablePoints;
+  unsigned long mMaxPoints;
+  bool mNoPointsAdded;
+  bool mUnchanged;
+};
+
 /// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
 /// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
 struct EeUnitsPlayerEventList {
@@ -2678,6 +2701,13 @@ struct EeAStarRectRecord {
   uint16_t continent_id;
   /// `mID`
   uint16_t id;
+};
+
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
+/// here, for [`EePlayerHead`]).
+struct EeRtsUnitBucket {
+  size_t first;
+  unsigned long count;
 };
 
 /// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
@@ -3084,12 +3114,14 @@ struct EeCpObjects {
   void *mUnitsState;
 };
 
-/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
-/// name (a `UWideString`) stays a C++ member after the record.
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
 struct EeUnitsPlayerStatistics {
   EeUnitsPlayerStats *mStats;
   unsigned long mEndTime;
+  UWideString mName;
 };
 
 /// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth

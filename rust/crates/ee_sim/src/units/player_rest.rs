@@ -960,15 +960,9 @@ pub mod game {
             unsafe { PlayerView::of(&t, p) }.map_or(0, |v| v.id())
         }
         fn names(&mut self, p: u64) -> (Vec<u8>, Vec<u8>) {
-            let l = layout();
-            let text = |at: u64| {
-                // SAFETY: the live player's UWideString (a handle; its buffer NUL-terminated)
-                let s = unsafe { &*((p as usize + at as usize) as *const ee_base::ustring::EeUWideStringObj) };
-                s.bytes().to_vec()
-            };
-            // SAFETY: as above (the player's record)
-            let name = unsafe { &(*crate::units::player_objects::names_of(p)).mName }.bytes().to_vec();
-            (name, text(l.player_civ_name_text))
+            // SAFETY: the live player's records (UWideString handles; their buffers NUL-terminated)
+            let head = unsafe { &*crate::units::player_objects::head_of(p) };
+            (head.names.mName.bytes().to_vec(), head.civilization.mName.bytes().to_vec())
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {

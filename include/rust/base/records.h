@@ -172,6 +172,11 @@ struct EeGeColor {
   float mBlue;
 };
 
+/// A C++ `UWideString` (lle/UWideString.h): its record's pointer.
+struct EeUWideStringObj {
+  EeUWideString *rec;
+};
+
 /// A record base as the C++ compiler placed it (`EE_RECORD_BASE(Class, Record)` in `ee/EERecordBase.h`).
 struct EeRecordBase {
   /// the class's and the record's names (NUL-terminated)
@@ -184,11 +189,6 @@ struct EeRecordBase {
 struct EeU2DPointLong {
   long mX;
   long mY;
-};
-
-/// A C++ `UWideString` (lle/UWideString.h): its record's pointer.
-struct EeUWideStringObj {
-  EeUWideString *rec;
 };
 
 #endif  // EE_RUST_BASE_RECORDS_H

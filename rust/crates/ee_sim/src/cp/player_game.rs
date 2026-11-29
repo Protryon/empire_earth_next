@@ -28,7 +28,6 @@ use crate::app::capture_record;
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
 };
-use crate::world::layout::layout;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
@@ -101,10 +100,6 @@ pub const EE_CP_PLAYER_CLASS_FLIES_OVER: i32 = 391;
 /// `EEPlayer::GetPopulationLimit(v0)`, `EEPlayer::CanAfford((EETechTreeNode*)a, v0, v1)`
 pub const EE_CP_PLAYER_BASE_POP_LIMIT_OF: i32 = 392;
 pub const EE_CP_PLAYER_BASE_CAN_AFFORD: i32 = 393;
-/// `gWorld.mGameOptions.mResources`, `mIsScenarioGame`, `gGameOptions.mLoadType`
-pub const EE_CP_PLAYER_GAME_RESOURCES: i32 = 394;
-pub const EE_CP_PLAYER_SCENARIO_GAME: i32 = 395;
-pub const EE_CP_PLAYER_LOAD_TYPE: i32 = 396;
 /// `gWorld.mMap->ExploreUnseen(player)`
 pub const EE_CP_PLAYER_EXPLORE_UNSEEN: i32 = 397;
 /// `EECPEngineName(player)` appended to the `Vec<u8>` `a`; `EECPEngineSeesAll(player)`,
@@ -304,7 +299,6 @@ impl Cp {
 /// # Safety
 /// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
 pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let l = layout();
     // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
     // it); the layout's offsets are the build's
     unsafe {
@@ -319,7 +313,7 @@ pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
         EeCpPlaceCtx {
             player,
             player_id,
-            fields: (player as usize + l.cp_fields as usize) as *mut EeCpFields,
+            fields: crate::cp::fields::fields_of(player as u64),
             town,
             placement: rust,
             capture: u8::from(capture_record::active()),
@@ -478,7 +472,7 @@ unsafe extern "C" fn attack_random(ctx: *mut c_void, min: c_long, max: c_long) -
 pub unsafe extern "C" fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulong) {
     let cp = Cp::of(player);
     let epochs = cp.q(EE_CP_PLAYER_EPOCH_SPAN, 0, 0, &[]) as c_long;
-    let deathmatch = is_deathmatch(&cp);
+    let deathmatch = is_deathmatch();
     // SAFETY: the player's record; the context lives for the call
     unsafe {
         super::ffi::ee_cp_set_next_attack_time(
@@ -492,17 +486,10 @@ pub unsafe extern "C" fn ee_cp_pl_set_next_attack_time(player: u64, time: c_ulon
     }
 }
 
-fn is_deathmatch(cp: &Cp) -> bool {
-    cp.q(EE_CP_PLAYER_GAME_RESOURCES, 0, 0, &[]) == 4 && !cp.on(EE_CP_PLAYER_SCENARIO_GAME)
-}
-
-/// `IsDeathmatch`: a deathmatch game (resources 4, not a scenario).
-///
-/// # Safety
-/// As [`ee_cp_pl_set_combat_state`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_cp_pl_is_deathmatch(player: u64) -> bool {
-    is_deathmatch(&Cp::of(player))
+/// `IsDeathmatch`: a deathmatch game (the world's game options: resources 4, not a scenario).
+pub fn is_deathmatch() -> bool {
+    let options = crate::world::view::world_options(false);
+    options.mResources == 4 && !options.mIsScenarioGame
 }
 
 /// `DetachUnitFromAI`: the unit marked detached, its AI state 290008.
@@ -1362,7 +1349,7 @@ pub unsafe extern "C" fn ee_cp_pl_update(player: u64, time: c_ulong) {
         if center_count(&cp) == 0 {
             regroup(&cp);
         }
-        if cp.q(EE_CP_PLAYER_LOAD_TYPE, 0, 0, &[]) == 0 {
+        if crate::world::view::world_options(true).mLoadType == 0 {
             choose_civilization(&cp);
         }
         let bonus = if cp.cheat_on(ops::CHEAT_EXTRA) { cp.fields().mExtraResources as c_long } else { 0 };
@@ -1799,7 +1786,7 @@ fn computer_fields(id: u32) -> *mut EeCpFields {
     if p == 0 {
         std::ptr::null_mut()
     } else {
-        (p as usize + layout().cp_fields as usize) as *mut EeCpFields
+        crate::cp::fields::fields_of(p as u64)
     }
 }
 
