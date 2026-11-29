@@ -537,6 +537,16 @@ template<class T> bool WONCfgIs(ConfigObject* inConfig, EeWonCfgKind inKind)
 #include "ee/wonapi/WONCompCfg.inl"
 
 SmartPtr<ResourceConfigTable> ComponentConfig::mResourceConfigTable;
+// where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static const EeWonCfgAt kCfgAt = {offsetof(ConfigObject, mParent), offsetof(ComponentConfig, mComponent), offsetof(ComponentConfig, mHasSetWidth),
+    offsetof(ComponentConfig, mKind), offsetof(ContainerConfig, mContainer), offsetof(ContainerConfig, mLayoutRef),
+    offsetof(ContainerConfig, mLayoutInstruction), offsetof(ContainerConfig, mLayoutParams)};
+static_assert(offsetof(ComponentConfig, mHasSetHeight) == offsetof(ComponentConfig, mHasSetWidth) + 1 &&
+              offsetof(ComponentConfig, mHaveInitedComponents) == offsetof(ComponentConfig, mHasSetWidth) + 2 && sizeof(EeWonCfgKind) == 4, "cfggame.rs");
+#pragma clang diagnostic pop
+[[maybe_unused]] static const bool sCfgAt = (ee_won_cfg_members_register(&kCfgAt), true);
 
 #include "ee/wonapi/WONCfgLoad.inl" // ReadConfig_Unsafe (R6 WON round 34: cfgload.rs)
 

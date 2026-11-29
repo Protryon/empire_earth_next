@@ -42,8 +42,6 @@ static intptr_t CfgBodyHost(void* inFrame, EeWonCfgBodyOp op, void* c, intptr_t 
     case O::BaseInstruction: return CFG_BODY_G(k->ComponentConfig::HandleInstruction((ConfigParser*)x, std::string((const char*)y, (size_t)z)));
     case O::PercentFind: return CFG_BODY_G(static_cast<PercentLayoutConfig*>(k)->target = static_cast<ComponentConfig*>(k->mParent)->Fn386860(k->mName));
     case O::PercentNotFound: ((ConfigParser*)x)->SetError("Component not found: " + k->mName, false); return 0;
-    case O::CfgParent: return (intptr_t)static_cast<ComponentConfig*>(((ComponentConfig*)x)->mParent);
-    case O::CfgComponent: return (intptr_t)((ComponentConfig*)x)->mComponent.get();
     case O::CopyScheme: memcpy(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors, ((ColorScheme*)x)->mColors, sizeof(static_cast<ColorSchemeConfig*>(k)->mColorScheme->mColors)); return 0;
     case O::DefaultScheme: return (intptr_t)WindowManager::GetDefaultWindowManager()->mColorScheme.get();
     case O::NeedRecalc: return CFG_FONT->mNeedRecalcFont;

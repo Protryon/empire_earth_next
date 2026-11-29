@@ -96,10 +96,49 @@ pub(crate) fn cc_op(op: O, c: *mut c_void, a: isize, b: isize, comp_of: impl Fn(
             part(c as isize, unsafe { std::mem::transmute::<i32, P>(a as i32) })
         }
         O::CompFrameBorder => shell_op(c as isize, crate::shell::EeWonShellOp::GetFrameBorder, a),
+        // the config's own members (`mParent`, `mKind`, the three flags, `mComponent`)
+        O::Parent => member(c as isize, at()?.parent),
+        O::SetParent => z(put(c as isize, at()?.parent, a)),
+        O::Kind => i32_at(c as isize, at()?.kind) as isize,
+        O::Flag => isize::from(flag(c as isize, a)?),
+        O::SetFlag => z(set_flag(c as isize, a, b != 0)?),
+        O::CompOf => member(c as isize, at()?.component),
         // `static_cast<ConfigObject*>((ComponentConfig*)c)`: single inheritance
         O::AsObject => c as isize,
         _ => return None,
     })
+}
+
+/// The game's config member offsets.
+fn at() -> Option<crate::compcfg::EeWonCfgAt> {
+    crate::compcfg::cfg_at()
+}
+/// `*(c + at) = v` (a pointer member).
+fn put(c: isize, at: usize, v: isize) -> isize {
+    // SAFETY: a live config's pointer member at its registered offset
+    unsafe { *((c as usize + at) as *mut isize) = v };
+    0
+}
+fn i32_at(c: isize, at: usize) -> i32 {
+    // SAFETY: a live config's int member at its registered offset
+    unsafe { *((c as usize + at) as *const i32) }
+}
+fn put_i32_at(c: isize, at: usize, v: i32) -> isize {
+    // SAFETY: as `i32_at`
+    unsafe { *((c as usize + at) as *mut i32) = v };
+    0
+}
+/// Config `c`'s flag `i` (0 `mHasSetWidth`, 1 `mHasSetHeight`, else `mHaveInitedComponents`).
+fn flag(c: isize, i: isize) -> Option<bool> {
+    let at = at()?.flags + if i == 0 || i == 1 { i as usize } else { 2 };
+    // SAFETY: a live config's bool member
+    Some(unsafe { *((c as usize + at) as *const bool) })
+}
+fn set_flag(c: isize, i: isize, v: bool) -> Option<isize> {
+    let at = at()?.flags + if i == 0 || i == 1 { i as usize } else { 2 };
+    // SAFETY: as `flag`
+    unsafe { *((c as usize + at) as *mut bool) = v };
+    Some(0)
 }
 
 /// The table setter `setter` (`table << 8 | n`) in the game over the host's frame: true when it is one of these and
@@ -212,12 +251,52 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
 }
 
 /// The table reader's frame-free ops (WONCfgTable.inl's CfgTabOp) in the game, None for the C++ host's.
-pub(crate) fn tab_op(op: crate::cfgcomp::EeWonCfgTabOp, x: isize, y: isize, z: isize) -> Option<isize> {
+pub(crate) fn tab_op(
+    frame: *mut c_void,
+    op: crate::cfgcomp::EeWonCfgTabOp,
+    x: isize,
+    y: isize,
+    z: isize,
+) -> Option<isize> {
     use crate::cfgcomp::EeWonCfgTabOp as T;
     if !crate::compobj::is_real_game() {
         return None;
     }
+    // the frame's config (`CfgTabFrame::mConfig`, its first member), its component and (a container kind's) layout
+    // state
+    let cfg = || member(frame as isize, 0);
+    let comp = || Some(member(cfg(), at()?.component));
+    let zz = |_: isize| 0;
     Some(match op {
+        T::CompLeft => crate::compmem::left(comp()?) as isize,
+        T::CompTop => crate::compmem::top(comp()?) as isize,
+        T::CompWidth => crate::compmem::width(comp()?) as isize,
+        T::CompHeight => crate::compmem::height(comp()?) as isize,
+        T::CompSetPos => zz(kc(comp()?, K::SetPos, x, y, 0)),
+        T::CompSetSize => zz(kc(comp()?, K::SetSize, x, y, 0)),
+        T::CompSizeAtLeast => zz(kc(comp()?, K::SetSizeAtLeast, x, y, 0)),
+        T::RequestFocus => zz(kc(comp()?, K::RequestFocus, 0, 0, 0)),
+        T::SetHasWidth => set_flag(cfg(), 0, x != 0)?,
+        T::SetHasHeight => set_flag(cfg(), 1, x != 0)?,
+        T::LayoutInstruction => i32_at(cfg(), at()?.layout_instruction) as isize,
+        T::SetLayoutInstruction => put_i32_at(cfg(), at()?.layout_instruction, x as i32),
+        T::LayoutParam => i32_at(cfg(), at()?.layout_params + 4 * x.clamp(0, 3) as usize) as isize,
+        T::SetLayoutParam => put_i32_at(cfg(), at()?.layout_params + 4 * x.clamp(0, 3) as usize, y as i32),
+        T::LayoutRef => member(cfg(), at()?.layout_ref),
+        // `mContainer->EnableLayoutInstructions(x, y != 0)`
+        T::EnableLayout => {
+            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
+            // SAFETY: the config's container's live Rust container
+            zz(unsafe {
+                crate::ctobj::ee_won_ct_layout_call(
+                    ct,
+                    crate::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
+                    x,
+                    isize::from(y != 0),
+                    0,
+                )
+            })
+        }
         // `WONSkinSet((EeWonSkinSlot)x, (int)y, (Component*)z)`
         T::SkinSet => {
             let slot = u32::try_from(x).ok()?;
@@ -252,17 +331,25 @@ pub(crate) fn body_op(
     k: isize,
     x: isize,
     y: isize,
-    member: impl Fn(crate::cfgbody::EeWonCfgBodyOp, isize) -> isize,
+    host_member: impl Fn(crate::cfgbody::EeWonCfgBodyOp, isize) -> isize,
 ) -> Option<isize> {
     use crate::cfgbody::EeWonCfgBodyOp as B;
     if !crate::compobj::is_real_game() {
         return None;
     }
+    // `((ComponentConfig*)x)->mParent` (single inheritance), `->mComponent.get()`
+    if op == B::CfgParent {
+        return Some(member(x, at()?.parent));
+    }
+    if op == B::CfgComponent {
+        return Some(member(x, at()?.component));
+    }
     // the button kind's component (`k->mComponent.get()`)
-    let btn = || member(B::CfgComponent, k);
+    let comp_at = at()?.component;
+    let btn = || member(k, comp_at);
     let image = || {
         // SAFETY: the image config's live image handle (or none)
-        unsafe { crate::imgobj::image_of(member(B::ImagePtr, 0)) }
+        unsafe { crate::imgobj::image_of(host_member(B::ImagePtr, 0)) }
     };
     Some(match op {
         B::BtnWidth => crate::compmem::width(btn()) as isize,
@@ -279,7 +366,7 @@ pub(crate) fn body_op(
         B::OwnScheme => kc(x, K::OwnColorScheme, 0, 0, 0),
         // the font config's font's height (its platform font, `Font::mRust`)
         B::FontHeight => {
-            let f = member(B::FontPtr, 0);
+            let f = host_member(B::FontPtr, 0);
             let rust = member_at(f, crate::records::EE_WON_FONT_RUST_AT) as *const crate::platfont::EeWonPlatFont;
             if rust.is_null() {
                 return Some(0);

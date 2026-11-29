@@ -275,6 +275,45 @@ fn msg<T>(parts: &[&[u8]]) -> R<T> {
     Err(CcErr::Msg(parts.concat()))
 }
 
+/// Where the game's configs keep the members the game's answers read (cfggame.rs; R6 WON GUI round 48: the offsets
+/// of the C++ classes, whose `std::string`s differ in size between the platforms' libraries).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeWonCfgAt {
+    /// `ConfigObject::mParent` (a `ConfigObject*`)
+    pub parent: usize,
+    /// `ComponentConfig::mComponent` (a SmartPtr: one pointer)
+    pub component: usize,
+    /// `ComponentConfig::mHasSetWidth` (then `mHasSetHeight`, `mHaveInitedComponents`: three bools)
+    pub flags: usize,
+    /// `ComponentConfig::mKind` (an `EeWonCfgKind`)
+    pub kind: usize,
+    /// `ContainerConfig::mContainer`, `mLayoutRef` (pointers), `mLayoutInstruction` and `mLayoutParams` (ints)
+    pub container: usize,
+    pub layout_ref: usize,
+    pub layout_instruction: usize,
+    pub layout_params: usize,
+}
+
+static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
+
+/// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
+///
+/// # Safety
+/// `at` points at the offsets.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cfg_members_register(at: *const EeWonCfgAt) {
+    if let Ok(mut s) = CFG_AT.lock() {
+        // SAFETY: the contract
+        *s = Some(unsafe { *at });
+    }
+}
+
+/// The game's config member offsets, None before the registration (the drivers register none).
+pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
+    *CFG_AT.lock().ok()?
+}
+
 /// A host and the frame of the C++ call being answered.
 #[derive(Clone, Copy)]
 pub struct Cx {

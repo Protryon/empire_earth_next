@@ -32,16 +32,10 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
 #include EE_WON_DRV(CompCfg_Game)
     case O::SetMessage: static_cast<CcFrame*>(inFrame)->mMsg = CcStr(a, b); return 0;
     case O::CurTable: return ComponentConfig::mResourceConfigTable.get() ? (intptr_t)ComponentConfig::mResourceConfigTable->mTable : 0;
-    case O::Parent: return (intptr_t)co->mParent;
-    case O::SetParent: co->mParent = (ConfigObject*)a; return 0;
     case O::Name: CcAppend((void*)a, co->mName); return 0;
     case O::SetName: co->mName = CcStr(a, b); return 0;
     case O::BaseName: CcAppend((void*)a, co->mBaseName); return 0;
-    case O::Kind: return (intptr_t)CcCfg(c)->mKind;
-    case O::Flag: return a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents;
-    case O::SetFlag: (a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents) = b != 0; return 0;
     case O::CompInit: return CC_GV(ComponentConfigInit anInit(CcCfg(c)); CcCfg(c)->mComponent->InitComponent(anInit));
-    case O::CompOf: return (intptr_t)CcCfg(c)->mComponent.get();
     case O::NewOfKind: return (intptr_t)CfgNewOfKind((EeWonCfgKind)a);
     case O::SkinEnsure: ee_won_skin_ensure(ee_won_guicpp_shell_call); return 0;
     case O::VNamed: return CC_G(CcCfg(c)->GetNamedValue(CcStr(a, b), *(int*)d));

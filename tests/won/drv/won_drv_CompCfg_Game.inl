@@ -43,3 +43,10 @@
         }
         return (intptr_t)r;
     }
+// the config's own members (their offsets registered by WindowManager.cpp in the game)
+    case O::Parent: return (intptr_t)co->mParent;
+    case O::SetParent: co->mParent = (ConfigObject*)a; return 0;
+    case O::Kind: return (intptr_t)CcCfg(c)->mKind;
+    case O::Flag: return a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents;
+    case O::SetFlag: (a == 0 ? CcCfg(c)->mHasSetWidth : a == 1 ? CcCfg(c)->mHasSetHeight : CcCfg(c)->mHaveInitedComponents) = b != 0; return 0;
+    case O::CompOf: return (intptr_t)CcCfg(c)->mComponent.get();

@@ -54,13 +54,6 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::SetHorzTextPad: EE_C(WONButton)->SetHorzTextPad((int)x,(int)y); return 0;
     case O::NewScrollRect: EE_C(Scrollbar)->SetScrollRect(new Button); return 0;
     case O::ClearScrollFrame: WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,WONFrame()); return 0;
-    case O::CompLeft: return a.mConfig->mComponent.get()->Left();
-    case O::CompTop: return a.mConfig->mComponent.get()->Top();
-    case O::CompWidth: return a.mConfig->mComponent.get()->Width();
-    case O::CompHeight: return a.mConfig->mComponent.get()->Height();
-    case O::CompSetPos: a.mConfig->mComponent.get()->SetPos((int)x,(int)y); return 0;
-    case O::CompSetSize: a.mConfig->mComponent.get()->SetSize((int)x,(int)y); return 0;
-    case O::RequestFocus: a.mConfig->mComponent->RequestFocus(); return 0;
     case O::SafeWonButton: return CFG_G(SafeConfigGetComponent<WONButton*>(a.c[0],"WONButton"));
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
@@ -74,14 +67,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::PointAdd: return CFG_GV(EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(((SmartPtr<LayoutPoint>*)x)->get()));
     case O::PointFree: delete (SmartPtr<LayoutPoint>*)x; return 0;
     case O::PointConfigFree: delete (SmartPtr<ComponentConfig>*)x; return 0;
-    case O::EnableLayout: EE_CFG(ContainerConfig)->mContainer->EnableLayoutInstructions((int)x,y!=0); return 0;
-    case O::LayoutInstruction: return EE_CFG(ContainerConfig)->mLayoutInstruction;
-    case O::LayoutParam: return EE_CFG(ContainerConfig)->mLayoutParams[x];
-    case O::LayoutRef: return (intptr_t)EE_CFG(ContainerConfig)->mLayoutRef;
-    case O::SetLayoutParam: EE_CFG(ContainerConfig)->mLayoutParams[x]=(int)y; return 0;
     case O::AddLayoutRule: return CFG_GV(EE_CFG(ContainerConfig)->mContainer->Fn2F6140(a.c[0],((const int*)x)[0],a.c[1],((const int*)x)[1],((const int*)x)[2],((const int*)x)[3],((const int*)x)[4],EE_CFG(ContainerConfig)->mCurLayoutId));
     case O::SetLayoutRef: EE_CFG(ContainerConfig)->mLayoutRef=a.c[x]; return 0;
-    case O::SetLayoutInstruction: EE_CFG(ContainerConfig)->mLayoutInstruction=(int)x; return 0;
     case O::RawStr: CfgAppend((void*)y,a.rs[x]); return 0;
     case O::StrNarrow: CfgAppend((void*)y,(std::string)a.s[x]); return 0;
     case O::SetIntCount: a.ni=(int)x; return 0;
@@ -116,9 +103,6 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::FrameOne: a.fr=WONFrame(((SmartPtr<Image>*)x)->get(),(int)y); return 0;
     case O::FrameFour: a.fr=WONFrame(((SmartPtr<Image>*)x)->get(),((const int*)y)[0],((const int*)y)[1],((const int*)y)[2],((const int*)y)[3]); return 0;
     case O::ImageFree: delete (SmartPtr<Image>*)x; return 0;
-    case O::SetHasWidth: a.mConfig->mHasSetWidth=x!=0; return 0;
-    case O::SetHasHeight: a.mConfig->mHasSetHeight=x!=0; return 0;
-    case O::CompSizeAtLeast: a.mConfig->mComponent->SetSizeAtLeast((int)x,(int)y); return 0;
     case O::ResetLineCount: ConfigParser::ResetLineCount(); return 0;
     case O::TimerStart: PerfTimer::GlobalStart(NULL); return 0;
     case O::TimerStop: PerfTimer::GlobalStop(NULL); return 0;

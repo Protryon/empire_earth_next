@@ -7,3 +7,5 @@
     case O::FontHeight: return CFG_FONT->mFont->GetHeight();
     case O::ImgWidth: return static_cast<ImageConfig*>(k)->mImage->GetWidth();
     case O::ImgHeight: return static_cast<ImageConfig*>(k)->mImage->GetHeight();
+    case O::CfgParent: return (intptr_t)static_cast<ComponentConfig*>(((ComponentConfig*)x)->mParent);
+    case O::CfgComponent: return (intptr_t)((ComponentConfig*)x)->mComponent.get();

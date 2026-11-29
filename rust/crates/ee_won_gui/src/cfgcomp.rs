@@ -307,7 +307,7 @@ struct Ops {
 impl Ops {
     fn op3(&self, op: EeWonCfgTabOp, x: isize, y: isize, z: isize) -> R<isize> {
         // the frame-free ops on the game's objects (cfggame.rs, R6 WON GUI round 48)
-        if let Some(r) = crate::cfggame::tab_op(op, x, y, z) {
+        if let Some(r) = crate::cfggame::tab_op(self.frame, op, x, y, z) {
             return Ok(r);
         }
         let mut ok = true;
