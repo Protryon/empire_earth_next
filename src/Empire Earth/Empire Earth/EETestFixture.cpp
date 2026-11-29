@@ -236,10 +236,10 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
     case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
-    case EeFixtureOp::FxAsLabel: return Handle(dynamic_cast<WONAPI::Label*>(As<WONAPI::Component>(c->h)));
-    case EeFixtureOp::FxAsButton: return Handle(dynamic_cast<WONAPI::Button*>(As<WONAPI::Component>(c->h)));
-    case EeFixtureOp::FxAsListArea: return Handle(dynamic_cast<WONAPI::ListArea*>(As<WONAPI::Component>(c->h)));
-    case EeFixtureOp::FxAsContainer: return Handle(dynamic_cast<WONAPI::Container*>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsLabel: return Handle(WONAPI::WONCompCast<WONAPI::Label>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsButton: return Handle(WONAPI::WONCompCast<WONAPI::Button>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsListArea: return Handle(WONAPI::WONCompCast<WONAPI::ListArea>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsContainer: return Handle(WONAPI::WONCompCast<WONAPI::Container>(As<WONAPI::Component>(c->h)));
     case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
     case EeFixtureOp::FxLabelHasText: return As<WONAPI::Label>(c->h)->mWrappedText.get() != NULL;
     case EeFixtureOp::FxLabelTextLen: return (int64_t)As<WONAPI::Label>(c->h)->mWrappedText->GetText().length();

@@ -497,7 +497,7 @@ fn saved_group_select(m: P) {
                 super::camera_io::set_changed();
                 super::camera_io::set_location(&location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
-                h(O::SetCameraFollowing, 0, &[0]);
+                crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
                 h(O::PlayForLocalSelectionSound, pl, &[pa(unit)]);
@@ -666,7 +666,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             super::records::g_physics_saved().mF84 = 0.0;
         }
         EE_NETMSG_WACT_END_CINEMATIC => {
-            h(O::ScenarioEndCinematic, 0, &[]);
+            super::world::direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
         }
         EE_NETMSG_WACT_GAME_SPEED => {
             hf(O::WSetGameSpeed, world(), &[], &[f[0]]);

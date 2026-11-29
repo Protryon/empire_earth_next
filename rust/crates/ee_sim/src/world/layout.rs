@@ -64,6 +64,7 @@ pub struct EeWorldLayout {
     /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
     /// lobby's; player/tech round 8)
     pub world_game_options: u64,
+    /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
     pub world_lobby_options: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)

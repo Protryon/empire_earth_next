@@ -17,7 +17,7 @@ use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX}
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
 
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{h, pa, rec, Owned, O, P};
+use crate::gamecpp::{h, pa, Owned, O, P};
 
 /// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
 const CIV_LEVEL_MASK: u32 = 0xffff;
@@ -198,7 +198,7 @@ fn player_id(player: *mut c_void) -> c_long {
 /// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).
 fn allow_custom() -> bool {
     // SAFETY: the lobby's options record
-    unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::LobbyOptions, 0)).mAllowCustomCivs }
+    crate::gamecpp::records::lobby_options().mAllowCustomCivs
 }
 
 /// `CanAfford`: whether the upgrade is affordable (always, with custom civilizations off) and its cost into

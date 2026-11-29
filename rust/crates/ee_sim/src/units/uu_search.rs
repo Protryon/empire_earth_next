@@ -676,6 +676,15 @@ mod game {
                     EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
                     EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
                     _ => {
+                        if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::calls::sr(op, unit, a, c) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::views::sr(op, unit, a) {
+                            return v;
+                        }
                         crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or_else(|| ee_units_sr_host(op, unit, a, c, f))
                     }
                 }

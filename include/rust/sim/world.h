@@ -63,6 +63,7 @@ struct EeWorldLayout {
   /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
   /// lobby's; player/tech round 8)
   uint64_t world_game_options;
+  /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
   uint64_t world_lobby_options;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)

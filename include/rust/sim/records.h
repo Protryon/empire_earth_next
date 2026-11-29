@@ -2822,22 +2822,6 @@ struct EeAreaEffectTemplateFields {
   float mColorBlue;
 };
 
-/// The reference count of an area effect or a template, their first base (player/tech round 8: both are
-/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
-struct EeAreaEffectCount {
-  unsigned long mReferenceCount;
-};
-
-/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
-struct EeAreaEffectTemplateLinks {
-  /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
-  class EEGraphicEffect *mGraphicEffect;
-  /// +0x18
-  class EEGraphicEffect *mGraphicEffect18;
-  /// +0x1c
-  class EEMedia *mMedia;
-};
-
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
 struct EeRtsWorldFields {
   /// the players by index (`mNumPlayers` used; the rest 0)
@@ -3112,6 +3096,22 @@ struct EeCpObjects {
   struct EECPNextState *mNextState;
   /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
   void *mUnitsState;
+};
+
+/// The reference count of an area effect or a template, their first base (player/tech round 8: both are
+/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
+struct EeAreaEffectCount {
+  unsigned long mReferenceCount;
+};
+
+/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+struct EeAreaEffectTemplateLinks {
+  /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
+  class EEGraphicEffect *mGraphicEffect;
+  /// +0x18
+  class EEGraphicEffect *mGraphicEffect18;
+  /// +0x1c
+  class EEMedia *mMedia;
 };
 
 /// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:

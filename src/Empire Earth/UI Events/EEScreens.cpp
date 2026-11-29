@@ -2,8 +2,8 @@
 //
 // port: EEScreens.cpp (the port's host of the screens, units.EXTRA_UNITS) and the two original units left beside it,
 // EEUIEScenarioIntroEvents.cpp (0x1e71cc..0x1e853a) and EEUIEWonNetArenaGameEvents.cpp (0x1e9fed..0x1eafcb), are each
-// a section here, headed by its path and keeping its comment. EEScreenEvent.cpp, the screen event class and its
-// factory, stays a leaf unit of its own. The includes are one list.
+// a section here, headed by its path and keeping its comment. The screen event class and its
+// factory are ee/EEScreenEvent.h's (inline: EEScreenEvent.cpp is gone). The includes are one list.
 #include <windows.h>
 #include <list>   // WONRouting.h's std::list (MSVC's headers reach it, libstdc++'s do not: a POSIX census found it)
 #include "lle/LowLevelEngine.h"
@@ -205,6 +205,11 @@ static uint32_t EEScreensLobbyRule(uint32_t inWhich, uint32_t inArg)
 }
 
 static UWideString Text(const uint8_t* inText, size_t inLength) { return UWideString(std::string((const char*)inText, inLength).c_str()); }
+
+// The screens' events for ee_screens toolkit.rs (its event group): a new event of the code, an event's Dereference
+// (its Reference is EEUserInterface.cpp's ee_screenscpp_event_reference)
+extern "C" void* ee_screenscpp_event_new(uint32_t inCode) { return EECreateScreenEvent(inCode); }
+extern "C" void ee_screenscpp_event_unref(void* inEvent) { static_cast<UIEvent*>(inEvent)->Dereference(); }
 
 // ---- the hot keys' (hot_keys.rs): inForm is the main game form
 

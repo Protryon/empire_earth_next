@@ -142,24 +142,27 @@ pub fn mode_name(mode: &EeGamecppVideoMode) -> String {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
     let mut last = EeGamecppVideoMode {
-        pixel_format: h(O::DuPixelFormatA8R8G8B8, 0, &[]) as c_ulong,
+        pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as c_ulong,
         ..EeGamecppVideoMode::default()
     };
-    if hp(O::DuActiveRasterizer, 0, &[]) != 0 {
+    use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
+    if !ee_ge_rast_active().is_null() {
         return;
     }
     h(O::DuDevicesClear, 0, &[]);
-    for i in 0..h(O::DuRasterizerCount, 0, &[]) {
-        let device = hp(O::DuRasterizerAt, 0, &[i]);
-        if h(O::DuActivate, device, &[]) != 0 {
+    for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
+        let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
+        let device = rasterizer as P;
+        if super::rast::rast_of(rasterizer, 0).activate() != 0 {
             continue;
         }
         h(O::DuPushRasterizer, device, &[i]);
-        for j in 0..h(O::DuScreenCount, device, &[]) {
-            let screen = hp(O::DuScreenAt, device, &[j]);
+        for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
+            let on_screen = super::rast::rast_of(rasterizer, j as c_ulong);
+            let screen = on_screen.screen_object() as P;
             h(O::DuPushScreen, screen, &[j]);
-            let mut memory: c_ulong = 0;
-            let known = h(O::DuVideoMemory, device, &[j, ptr(&mut memory)]) == 0;
+            let (r, mut memory) = on_screen.total_video_memory();
+            let known = r == 0;
             if memory < VIDEO_MEMORY_MINIMUM {
                 memory = VIDEO_MEMORY_MINIMUM;
             }
@@ -175,7 +178,7 @@ pub extern "C" fn ee_gamecpp_enumerate_display_devices() {
                 last = mode;
             }
         }
-        h(O::DuDeactivate, device, &[]);
+        super::rast::rast_of(rasterizer, 0).deactivate();
     }
 }
 

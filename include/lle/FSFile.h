@@ -33,7 +33,7 @@ static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 &&
 // The file classes are one class (LLE round 12): FSFile holds what FSBasicFile (the names, access, version, open flag)
 // and FSFileSpec (a file on disk: the platform handle and stream) had, its members whole in Rust
 // (rust/crates/ee_base/src/fs/spec.rs) over the object from its vtable pointer on (EeFsSpec; the layout is pinned in
-// File System.cpp). FSFileSpec keeps its constructors (FSBasicFile went); FSMemoryFile overrides the virtuals. The
+// lle/FSFileSpec.h). FSFileSpec keeps its constructors (FSBasicFile went); FSMemoryFile overrides the virtuals. The
 // original's FSFile was abstract (every slot pure), its slot order the comments' offsets.
 class LLE_API FSFile {
 public:
@@ -119,6 +119,8 @@ public:
     unsigned long mFileAccess;                        // +0x34: Open(inAccess) stores it; 1 = read
     unsigned long mVersion;                           // +0x38
     bool mIsOpen;                                     // +0x3c
+    unsigned char mKind;                              // new (LLE/UI round 7): EE_FS_KIND_SPEC or _MEMORY (Rust
+                                                      // reads and writes a file by it, fs cppfile.rs)
     void* mHandle;                                    // +0x40: the open PlatFile*, or a search's PlatFind*
                                                       // (a Win32 HANDLE in the original)
     FILE* mStream;                                    // +0x44: FOpen's fopen stream (Close: fclose)

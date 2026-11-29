@@ -80,8 +80,8 @@ pub extern "C" fn ee_gamecpp_gu_scene_starting() {
     if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
         return;
     }
-    let width = h(O::GameWindowWidth, 0, &[]) as u32 as f32;
-    let height = h(O::GameWindowHeight, 0, &[]) as u32 as f32;
+    let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
+    let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,
@@ -189,7 +189,7 @@ extern "C" fn gs_effects(_: *mut c_void) {
 pub extern "C" fn ee_gamecpp_gs_render_scene() {
     let mut shadows = Vec::new();
     let mut units = Vec::new();
-    let draw = h(O::GsDrawGroundShadows, 0, &[]) != 0;
+    let draw = super::global_objects::pref().mDisplayShadows;
     if draw {
         let frame = lists_view();
         for pair in pairs(&frame.maps[5]) {
@@ -241,9 +241,9 @@ pub extern "C" fn ee_gamecpp_gs_render_scene() {
 
 fn te_media() -> EeGfxTerrainMedia {
     EeGfxTerrainMedia {
-        mip_levels_to_drop: h(O::TeMipLevelsToDrop, 0, &[]) as u32,
-        trilinear: h(O::TeTrilinear, 0, &[]) != 0,
-        draw_clouds: h(O::TeDrawClouds, 0, &[]) != 0,
+        mip_levels_to_drop: super::global_objects::pref().mMIPLevelsToDrop as u32,
+        trilinear: super::global_objects::pref().mTrilinearFilter,
+        draw_clouds: super::global_objects::pref().mDisplayClouds,
     }
 }
 
@@ -380,7 +380,7 @@ pub extern "C" fn ee_gamecpp_te_render_scene(ro: *mut c_void) {
     let scene = EeGfxTerrainScene {
         context: std::ptr::null_mut(),
         space_map,
-        draw_clouds: h(O::TeDrawClouds, 0, &[]) != 0,
+        draw_clouds: super::global_objects::pref().mDisplayClouds,
         orthographic: orthographic(),
         grid: h(O::TeGridMode, ro as P, &[]) != 0,
         grid_runs,
@@ -580,7 +580,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     }
     let mut f = lists_view();
     f.frame = frame;
-    f.ticks = if h(O::RcPhysicsPresent, 0, &[]) != 0 {
+    f.ticks = if super::globals::have!(gPhysics) {
         (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
     } else {
         0

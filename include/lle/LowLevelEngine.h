@@ -122,7 +122,6 @@ public:                                             // URandom::Generate on the 
 #include "lle/FSFile.h"
 #include "lle/FSFileSpec.h"
 #include "lle/FSMemoryFile.h"
-LLE_API void FSInitialize(const UString& inPath);     // proven ?FSInitialize@@YAXABVUString@@@Z (exe import)
 
 // ---- Sound engine (SE): the engine's per-class headers. The game sees SEMixer and SEConductor (SESample, which the
 // plug-ins saw, is test-only now: tests/sound). Engine units include the SE headers they use themselves: the SE
@@ -132,7 +131,7 @@ LLE_API void FSInitialize(const UString& inPath);     // proven ?FSInitialize@@Y
 #include "lle/SEMixer.h"
 #endif
 #include "lle/LLEForward.h"
-LLE_API long SEInitialize(const FSFileSpec& inDirectory, GEWindow* inWindow);   // Sound Engine.cpp
+// (SEInitialize, the sound engine's start, is ee_sound_initialize)
 
 // ---- Network engine (NE)
 

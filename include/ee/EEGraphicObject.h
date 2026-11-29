@@ -49,7 +49,7 @@ public:
     EEOrbital(const EEOrbital& inOrbital)
         { this->mModel = inOrbital.mModel; this->mSpeed = inOrbital.mSpeed; this->mAngle = inOrbital.mAngle; }
     virtual ~EEOrbital() {}
-    void Update();                          // 0x208e28: mAngle += frame time * mSpeed, wrapped to [-pi, pi]
+    // Update (0x208e28: mAngle += frame time * mSpeed, wrapped to [-pi, pi]) is ee_gfx effect_orbit.rs'
 
     GEModel* mModel;                        // +0x04 (EEE3DDisease::DrawPass5 sets its pre-model transform)
     float mSpeed;                           // +0x08
