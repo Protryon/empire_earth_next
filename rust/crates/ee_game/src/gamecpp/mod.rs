@@ -1016,7 +1016,6 @@ pub enum EeGameCpp {
     PkPushId,
     PkTakeView,
     PkUnitReference,
-    PkUnitTileX,
     PkUnlock,
     // the render objects (render_object.rs; EERenderObject.cpp)
     RoPlayerId,
@@ -2152,7 +2151,6 @@ pub enum EeGameCpp {
     DsRandomCliff,
     DsRandomHill,
     DsStart,
-    DsMapSize,
     DsRandomLong,
     DsPointsNew,
     DsPointsDelete,
@@ -2242,12 +2240,8 @@ pub enum EeGameCpp {
     DkModelHeight,
     DkCameraFocus,
     DkLocationApply,
-    DkTileY,
     DkSetOrtho,
     DkSetWorldCamera,
-    DkClearB529066,
-    DkClearFollowing,
-    DkClearB529068,
     //
     // ---- round 10, lane E (were EECore10OpE's and EECore10OpE2's)
     // the start screen (start_screen.rs; PrefFullScreen)

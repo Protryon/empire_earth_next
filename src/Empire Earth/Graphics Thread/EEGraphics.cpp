@@ -927,7 +927,6 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::PkUnitReference: PK_UN->Reference();
         break;
     case O::PkClassPickable: return PK_UN->mUnitClass->IsPickable();
-    case O::PkUnitTileX: return PK_UN->GetTileX();
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
     case O::PkGroupNonEmpty: return gWorld.GetCurrentPlayer()->mSelectedGroup->GetNumUnits() != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);

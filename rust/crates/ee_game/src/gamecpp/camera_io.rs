@@ -273,7 +273,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
                     true,
                     (crate::gamecpp::records::un(unit).mHitPoints as i64) as c_long,
                     (crate::gamecpp::records::rts(unit).mTileX as i64) as c_long,
-                    h(O::DkTileY, unit, &[]) as c_long,
+                    (crate::gamecpp::records::rts(unit).mTileY as i64) as c_long,
                 )
             };
         }
