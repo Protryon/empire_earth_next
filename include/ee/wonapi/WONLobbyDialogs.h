@@ -35,7 +35,7 @@ template <EeWonLobbyDlgKind K> Component* NewLobbyDialog() { return new LobbyRus
 inline void SafeGetDialog(ComponentConfig* inConfig, SmartPtr<LobbyRustDialog>& outPtr, EeWonLobbyDlgKind k,
                           const char* inName, const char* inFile, int inLine)
 {
-    LobbyRustDialog* d = dynamic_cast<LobbyRustDialog*>(ComponentConfigGet(inConfig, inName));
+    LobbyRustDialog* d = WONCompCast<LobbyRustDialog>(ComponentConfigGet(inConfig, inName));
     if (d == NULL || d->mKind != k) { ComponentConfigMissing(inName, inFile, inLine); d = NULL; }
     outPtr = d;
 }
