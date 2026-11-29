@@ -22,9 +22,6 @@ public:
     // EECivilization by value, so the original EEPlayer.h included this header and every includer saw these statics:
     // the $E/$S renumbering they cause is names.txt metadata (tools/rebind.py), not a source shape
     ~EECivilization() {}
-    // 0x12c5e9 (ret 0xc): the cost of inUpgrade (inList, else mPurchasedUpgrades, for the category count) into outCost; true when
-    // affordable (or gGameOptions.mAllowCustomCivs is clear)
-    bool CanAfford(EECivUpgrade inUpgrade, unsigned long* outCost, std::vector<EECivUpgrade>* inList) { return ee_gamecpp_civ_can_afford(this, inUpgrade, outCost, inList); }
     void SetPoints(long inPoints) { this->mAvailablePoints = inPoints; }   // 0x12ca99
     void AddPoints(long inAmount) { ee_gamecpp_civ_add_points(this, inAmount); }   // 0x12c73b: adds to both epoch fields and clears mB3C
     void SetPointsAndMax(long inEpoch) { this->mMaxPoints = this->mAvailablePoints = inEpoch; }   // 0x12caa3 (sets +0x38 and +0x34)
@@ -48,9 +45,6 @@ public:
     }
     long Save(FSFile& outFile) { return ee_gamecpp_civ_save(this, &outFile); }   // 0x12c9ee (EEPlayer::Save; provisional name)
     bool GetNoPointsAdded() { return this->mNoPointsAdded; }   // 0x12c6fa (mB3C; EEPlayer::RepairPointers; provisional name)
-    // 0x12c916 (EEPlayer::RepairPointers): the purchased upgrades applied again, the deferred kind kept for later; 13
-    // when one fails
-    long Reapply(class EEPlayer* inPlayer, unsigned long, unsigned long) { return ee_gamecpp_civ_reapply(this, inPlayer); }
     bool GetUnchanged() { return this->mUnchanged; }
     long GetAvailablePoints() { return this->mAvailablePoints; }   // the points left to spend
     long GetMaxPoints() { return this->mMaxPoints; }

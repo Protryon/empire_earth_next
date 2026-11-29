@@ -18,7 +18,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsUnitFields};
 use crate::app::cheat_capture::{ee_app_capture_cheat_sweep, EeAppCheatSweepHost};
 use crate::app::world_capture::ee_app_capture_cheat_list;
 
-use super::{cptr, h, hp, pa, ptr, rec, Owned, O, P};
+use super::{cptr, h, hp, pa, ptr, Owned, O, P};
 
 /// `kUnitCategoryResource`, `kTechEpochPrehistoric`.
 const CATEGORY_RESOURCE: c_ulong = 1;
@@ -35,13 +35,12 @@ fn cf<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
 }
 
 fn stats<'a>(u: P) -> &'a EeUnitsUnitClassUpgradeFields {
-    // SAFETY: the unit's upgrade (mStats), as uf
-    unsafe { &*rec(O::DcStats, u) }
+    crate::gamecpp::records::stats(crate::gamecpp::records::un(u).mStats as P)
 }
 
 fn class_of<'a>(u: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: the unit's class record, as uf
-    unsafe { &*crate::gamecpp::records::uc_fields(hp(O::UnClass, u, &[])) }
+    unsafe { &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::un(u).mUnitClass as P) }
 }
 
 /// The units of a player's list, each one's next read after the body ran.
@@ -74,7 +73,7 @@ fn c_line(line: &[u8]) -> CString {
 fn kill(pl: P, all: bool) {
     let current = hp(O::WorldCurrentPlayer, 0, &[]);
     each_unit(pl, |u| {
-        let cx = hp(O::UnComplex, u, &[]);
+        let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
         if !all && h(O::DcIsViewed, current, &[pa(u)]) != 0 {
             return;
         }
@@ -108,7 +107,7 @@ fn research_all(pl: P) {
                 if h(O::DcCanImprove, pl, &[i as i64, j]) == 0 {
                     continue;
                 }
-                let max = h(O::DcClassMaxLevel, class, &[]) as c_long;
+                let max = (crate::gamecpp::records::improvements(class).mMaxLevel as i64) as c_long;
                 let mut n = max.wrapping_sub(h(O::DcUpgradeLevel, upgrade, &[j]) as c_long).wrapping_add(1);
                 while n != 0 {
                     h(O::DcApplyImprovement, pl, &[i as i64, j]);
@@ -122,7 +121,7 @@ fn research_all(pl: P) {
 
 /// One cheat's work for a player (below the player count).
 fn action(action: CheatAction, player: c_ulong) {
-    let pl = hp(O::WorldPlayer, 0, &[player as i64]);
+    let pl = crate::gamecpp::records::g_player(player as usize);
     match action {
         CheatAction::Kill { all } => kill(pl, all),
         CheatAction::Explore => {
@@ -148,7 +147,7 @@ fn action(action: CheatAction, player: c_ulong) {
             }
         }
         CheatAction::RestorePower => each_unit(pl, |u| {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             if uf(u).mHitPoints > 0 && cx != 0 && cf(cx).mPowerRegenTimer > 0 && cf(cx).mPower != stats(u).mPower {
                 cf(cx).mPower = stats(u).mPower;
             }
@@ -160,7 +159,7 @@ fn action(action: CheatAction, player: c_ulong) {
         }),
         CheatAction::Refuel => each_unit(pl, |u| {
             // living aircraft refuelled; grounded ones commandable again
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             if !(uf(u).mHitPoints > 0) || cx == 0 || !(stats(u).mFlightTime > 0) {
                 return;
             }
@@ -218,10 +217,10 @@ impl CheatHost for Host {
         h(O::DcMultiplayer, 0, &[]) != 0
     }
     fn cheats_enabled(&mut self) -> bool {
-        h(O::DcCheatsEnabled, 0, &[]) != 0
+        super::records::g_fields().mCheatsEnabled
     }
     fn players(&mut self) -> c_ulong {
-        h(O::DcNumPlayers, 0, &[]) as c_ulong
+        super::records::g_rts().mNumPlayers
     }
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
@@ -358,6 +357,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn the_host_is_the_cpp() {
-        Host.players();
+        Host.multiplayer();
     }
 }

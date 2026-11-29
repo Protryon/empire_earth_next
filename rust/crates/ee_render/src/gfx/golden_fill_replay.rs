@@ -128,6 +128,7 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
+    vptr: usize, // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,
@@ -143,7 +144,6 @@ pub(crate) fn register_layout() {
             rts_player_fields: offset_of!(FPlayer, rts) as u64,
             player_saved: offset_of!(FPlayer, saved) as u64,
             player_fields: offset_of!(FPlayer, fields) as u64,
-            rts_map_fields: offset_of!(FMap, rts) as u64,
             map_fields: offset_of!(FMap, fields) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,

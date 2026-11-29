@@ -68,8 +68,6 @@ public:
     void Initialize(long inLinked);
     // 0x23da8e: +0x24 = -1, +0x1c/+0x20 = -10000, the rest 0 (provisional name)
     void Reset();
-    // 0x23dae5 (the mL08 list, after inUnit or at an RTSDummyUnit head)
-    void Link(RTSUnit* inUnit);
     unsigned long GetUnitID() const { return this->mUnitID; }  // (EEWUnitsOffMapInfo::Save 0x161d22 reads an RTSUnit's id through it)
 
 };

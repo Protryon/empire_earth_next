@@ -221,6 +221,8 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::rts::mouse_pointer;
+#[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
 use crate::screens::scr_direct;
@@ -578,10 +580,10 @@ shims! {
     fn gfx_post_pause() = ee_screenscpp_gfx_post_pause;
     fn gfx_paused() -> bool = ee_screenscpp_gfx_paused;
     fn sleep(milliseconds: u32) = ee_screenscpp_sleep;
-    fn pointer_shown() -> bool = ee_screenscpp_pointer_shown;
+    fn pointer_shown() -> bool = mouse_pointer::shown;
     fn game_window_width() -> u32 = ee_screenscpp_game_window_width;
     fn game_window_height() -> u32 = ee_screenscpp_game_window_height;
-    fn pointer_post(message: u32) = ee_screenscpp_pointer_post;
+    fn pointer_post(message: u32) = mouse_pointer::post_message;
     fn pointer_post_surface(message: u32) = ee_screenscpp_pointer_post_surface;
     fn change_game_screen(width: u32, height: u32, flag: bool) = ee_screens_change_game_screen;
     fn manager_relayout_all() = ee_screenscpp_manager_relayout_all;
@@ -694,7 +696,7 @@ shims! {
     fn ui_has_keyboard() -> bool = ee_screenscpp_ui_has_keyboard;
     fn ui_has_mouse() -> bool = ee_screenscpp_ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = ee_screenscpp_ui_has_window_and_mouse;
-    fn ui_has_pointer() -> bool = ee_screenscpp_ui_has_pointer;
+    fn ui_has_pointer() -> bool = mouse_pointer::exists;
     fn ui_has_window() -> bool = ee_screenscpp_ui_has_window;
     fn ui_lobby_open() -> bool = ee_screenscpp_ui_lobby_open;
     fn ui_lobby_shutdown() = ee_screenscpp_ui_lobby_shutdown;
@@ -702,8 +704,8 @@ shims! {
     fn ui_set_master_volume(volume: f32) = ee_screenscpp_ui_set_master_volume;
     fn ui_mute(muted: bool) = ee_screenscpp_ui_mute;
     fn ui_center_mouse() = ee_screenscpp_ui_center_mouse;
-    fn ui_pointer_post(message: i64) = ee_screenscpp_ui_pointer_post;
-    fn ui_pointer_shown() -> bool = ee_screenscpp_ui_pointer_shown;
+    fn ui_pointer_post(message: u32) = mouse_pointer::post_message;
+    fn ui_pointer_shown() -> bool = mouse_pointer::shown;
     fn ui_mute_in_background() -> bool = ee_screenscpp_ui_mute_in_background;
     fn ui_full_screen() -> bool = ee_screenscpp_ui_full_screen;
     fn ui_minimize() = ee_screenscpp_ui_minimize;

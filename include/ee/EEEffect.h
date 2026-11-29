@@ -9,8 +9,9 @@
 #define EE_EEEFFECT_H
 
 #include <stdint.h>
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "rust/render/gfx.h"
+#include "rust/sim/records.h"
 
 class EEUnit;
 class EEGraphicEffect;
@@ -47,12 +48,9 @@ public:
     void Release() { ee_gfx_effect_release(this->Head()); }   // the last reference destroys it
     long GetKind() const { return this->mRecord->kind; }
     EEEffectHandle GetHandle() const { return EEEffectHandle{this->mRecord->handle}; }
-    // shown only to inPlayer, not saved (a player's confirmations, flares and goal markers; gamecpp fx_world.rs)
-    void SetLocalTo(long inPlayer) { ee_gamecpp_fw_set_local(this->mRecord, inPlayer); }
     // the weather storms' (EEEMStorm's): the tiles moved one step towards a new centre, the tiles' bounds, the
     // centre, the number of tiles (EEEffectHost.cpp)
     void Move(const U2DPoint<long>& inCenter, U2DRectangle<long>& outBounds);
-    void GetBounds(U2DRectangle<long>& outBounds) { ee_gamecpp_fx_storm_bounds(this->mRecord, reinterpret_cast<EeGameCppTileBounds*>(&outBounds)); }
     U2DPoint<long> GetCenterPoint() const;
     unsigned long GetTileCount() const { return ee_gfx_storm_tile_count(this->mRecord); }
 

@@ -70,9 +70,8 @@ type FakeGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 #[repr(C)]
 #[derive(Default)]
 struct FakeWorld {
-    players: [usize; 17],
-    current: c_long,
-    flags: [bool; 8],
+    rts: ee_sim::records::EeRtsWorldFields,
+    fields: ee_sim::records::EeWorldFields,
 }
 
 fn addr<T>(v: &T) -> usize {
@@ -104,11 +103,8 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         player_selected_group: offset_of!(FakePlayer, selected_group) as u64,
         player_selected_viewed_unit: offset_of!(FakePlayer, selected_viewed) as u64,
         player_technologies: offset_of!(FakePlayer, technologies) as u64,
-        world_players: offset_of!(FakeWorld, players) as u64,
-        world_current_player: offset_of!(FakeWorld, current) as u64,
-        world_victory_enabled: offset_of!(FakeWorld, flags) as u64,
-        world_in_cinematic: offset_of!(FakeWorld, flags) as u64 + 4,
-        world_using_carbon: offset_of!(FakeWorld, flags) as u64 + 6,
+        rts_world_fields: offset_of!(FakeWorld, rts) as u64,
+        world_fields: offset_of!(FakeWorld, fields) as u64,
         world_address: world as u64,
         stats_unit_class: offset_of!(FakeStats, class) as u64,
         stats_button: offset_of!(FakeStats, button) as u64,
@@ -128,10 +124,10 @@ fn hud_reads_over_the_views() {
     enemy.saved.mEnemies[1] = 1;
     me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.mGameResult = 3;
-    world.players[1] = addr(&*me);
-    world.players[2] = addr(&*enemy);
-    world.current = 1;
-    world.flags[4] = true;
+    world.rts.mPlayers[1] = addr(&*me) as *mut _;
+    world.rts.mPlayers[2] = addr(&*enemy) as *mut _;
+    world.fields.mCurrentPlayer = 1;
+    world.fields.mInCinematic = true;
     let _layout = layout::with_test_layout(fake_layout(addr(&*world)));
 
     let mut citizen_class = Box::<FakeClass>::default();
@@ -341,7 +337,7 @@ fn hud_reads_over_the_views() {
     assert_eq!((current_player_index(), unit_id(c), unit_id(0)), (1, 77, 0));
 
     // no current player, no group
-    world.current = 3;
+    world.fields.mCurrentPlayer = 3;
     assert_eq!(main_form(EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(-1));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));

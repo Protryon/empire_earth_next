@@ -106,7 +106,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
     case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_CITIZEN_REFERENCE: theUnit->mCitizenBuildQueue[(size_t)inB]->Reference(); return 0;
-    case EE_UNITS_DOP_HAS_LOADED_ID: return theUnit->GetPlayer()->HasLoadedUnitID((unsigned long)inB);
+    case EE_UNITS_DOP_HAS_LOADED_ID: return ee_units_lists_has(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_LOADED_IDS, (unsigned long)inB);
     case EE_UNITS_DOP_WORLD_COMPLEX: return EEDopHandle(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((unsigned long)inB)));
     case EE_UNITS_DOP_REFERENCE: EEDopObject<RTSUnit>(inA)->Reference(); return 0;
     case EE_UNITS_DOP_SCRATCH_CARGO_CLEAR: sRepairCargo.clear(); return 0;
@@ -138,7 +138,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
     case EE_UNITS_DOP_HELD_RESOLVE: theUnit->mHeldUnits[(size_t)inB] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(theUnit->mHeldUnits[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_HELD_ERASE: theUnit->mHeldUnits.erase(theUnit->mHeldUnits.begin() + (size_t)inB); return 0;
-    case EE_UNITS_DOP_ADD_STRANDED: theUnit->GetPlayer()->AddStrandedUnit(theUnit); return 0;
+    case EE_UNITS_DOP_ADD_STRANDED: ee_units_lists_add(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)static_cast<EEUnit*>(theUnit)); return 0;
     case EE_UNITS_DOP_HAS_LIVE_STATE: return EESaveHasLiveState((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_BEHAVIOR_GET: return EEDopHandle(EEUnitBehavior::Get((unsigned long)inB));
     case EE_UNITS_DOP_DEFAULT_BEHAVIOR: return EEDopHandle(EEUnitBehavior::sTable[5]);
@@ -221,7 +221,7 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
     EEUnit* theUnit = static_cast<EEUnit*>(theContext.mUnit);   // (the unit operations only)
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);   // (the complex operations only)
     if (EESaveIsPrimitive(inOp))
-        return EESavePrimitive(outFile, inOp, io);
+        return ee_units_save_primitive(&outFile, inOp, io);
     switch (inOp) {
     case EE_UNITS_UNIT_SAVE_PART:
         switch (inIndex) {
@@ -385,16 +385,16 @@ extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int
     case EE_UNITS_DM_NUM_DOPPELGANGERS: return (int64_t)theTile->GetNumDoppelgangers();
     case EE_UNITS_DM_DOPPELGANGER_AT: return (uint64_t)(uintptr_t)theTile->mDoppelgangers[(size_t)inB];
     case EE_UNITS_DM_TILE_ADD: theTile->AddDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
-    case EE_UNITS_DM_TILE_REMOVE: theTile->RemoveDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_TILE_REMOVE: ee_gamecpp_tile_remove_image(theTile, EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
     case EE_UNITS_DM_IS_LAND_BUILDING: return theUnit->mUnitClass->IsLandBuilding();
     case EE_UNITS_DM_IS_FOUNDATION: return theUnit->mComplexUnit->IsFoundation();
     case EE_UNITS_DM_INITIALIZE: theDoppelganger->Initialize(EEDmObject<EEUnit>((uint64_t)inB), EEDmObject<EEPlayer>((uint64_t)inC), EEDmObject<EEUnit>((uint64_t)inB)->mTile); return 0;
-    case EE_UNITS_DM_MINIMAP_ADD: gMiniMap->AddDoppelganger(theDoppelganger, EEDmObject<EEUnit>((uint64_t)inB)->mTileX, EEDmObject<EEUnit>((uint64_t)inB)->mTileY, inC != 0); return 0;
+    case EE_UNITS_DM_MINIMAP_ADD: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, EEDmObject<EEUnit>((uint64_t)inB)->mTileX, EEDmObject<EEUnit>((uint64_t)inB)->mTileY, inC != 0, true); return 0;
     case EE_UNITS_DM_IS_WONDER: return EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode() != NULL && EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode()->mData->mKind == 4;
     case EE_UNITS_DM_IS_SEEN_BY: return EECombatIsSeenBy(EEDmObject<EEComplexUnit>(inA), EEDmObject<EEPlayer>((uint64_t)inB), true);
     case EE_UNITS_DM_COMPLEX_OF: return (uint64_t)(uintptr_t)theDoppelganger->GetComplexDoppelganger();
-    case EE_UNITS_DM_MINIMAP_REMOVE: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, false); return 0;
-    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: gMiniMap->RemoveDoppelganger(theDoppelganger, (long)inB, (long)inC, true); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, false, false); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, true, false); return 0;
     // EEDoppelganger's (dm_dop.rs)
     case EE_UNITS_DM_DG_LOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->LoadMedia(); return 0;
     case EE_UNITS_DM_DG_UNLOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->UnloadMedia(); return 0;

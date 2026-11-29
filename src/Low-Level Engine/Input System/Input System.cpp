@@ -12,7 +12,6 @@
 // ISMouseButton, in include order), then ISInitialize, ISSetDoublePressTimeDelta and the shutdown hook.
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/UResourceFile.h"
 #include "GEWindow.h"
 #include "lle/Input System.h"
 #include "platform/PlatWindow.h"

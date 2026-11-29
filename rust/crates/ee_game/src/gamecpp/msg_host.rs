@@ -11,7 +11,6 @@ use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
 use super::message::*;
 use super::{h, hp, rec, O, P};
 use crate::app::game_options::EeAppOptionsFields;
-use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
 
@@ -50,8 +49,8 @@ fn net_fact(which: i64) -> Option<i64> {
     let playing = 3; // kRecordModePlaying
     Some(match which {
         EE_NETMSG_WORLD_EXECUTING_SELECTION => {
-            ((comms.is_client() && super::session_objs::client_tail(object).is_executing_selection)
-                || (server && super::session_objs::server_tail(object).is_executing_selection)) as i64
+            ((comms.is_client() && super::session_objs::client_tail(object).mIsExecutingSelection)
+                || (server && super::session_objs::server_tail(object).mIsExecutingSelection)) as i64
         }
         EE_NETMSG_WORLD_IS_SERVER => server as i64,
         EE_NETMSG_WORLD_HAS_COMMUNICATIONS => super::net::present() as i64,
@@ -67,9 +66,9 @@ fn net_fact(which: i64) -> Option<i64> {
                 || (server && sv::ee_net_sv_record_playback_mode(comms.server) == playing)) as i64
         }
         EE_NETMSG_WORLD_LOADED_HUMANS => {
-            humans(comms) - super::session_objs::server_tail(object).num_dropped_loaders as i64
+            humans(comms) - super::session_objs::server_tail(object).mNumDroppedLoaders as i64
         }
-        EE_NETMSG_WORLD_LOAD_RESPONSES => super::session_objs::server_tail(object).num_load_responses as i64,
+        EE_NETMSG_WORLD_LOAD_RESPONSES => super::session_objs::server_tail(object).mNumLoadResponses as i64,
         EE_NETMSG_WORLD_HUMANS => humans(comms),
         _ => return None,
     })
@@ -95,8 +94,8 @@ fn unit_record_fact(which: i64, u: P) -> Option<i64> {
         EE_NETMSG_UNIT_TYPE => class().mUnitType as i64,
         EE_NETMSG_UNIT_CATEGORY => class().mCategory as i64,
         EE_NETMSG_UNIT_MAX_HIT_POINTS => {
-            // SAFETY: the unit's upgrade's record (mStats), read before the next C++ call
-            let stats = unsafe { &*rec::<EeUnitsUnitClassUpgradeFields>(O::DcStats, u) };
+            // the unit's upgrade's record (mStats)
+            let stats = super::records::stats(uf(u).mStats as P);
             stats.mMaxHitPoints as i64
         }
         EE_NETMSG_UNIT_CAN_DISBAND => class().mCanDisband as i64,
@@ -207,7 +206,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
     let i = c.i;
     match op {
         EE_NETMSG_OP_SENDER => player_by_slot(h(O::MsgOrigin, m as P, &[])) as i64,
-        EE_NETMSG_OP_PLAYER => h(O::WorldPlayer, 0, &[i[0]]),
+        EE_NETMSG_OP_PLAYER => crate::gamecpp::records::g_player(i[0] as usize) as i64,
         EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
         EE_NETMSG_OP_GROUP => h(O::PlActiveGroup, a as P, &[]),
         EE_NETMSG_OP_SAVED_GROUP => h(O::PlSavedGroupAt, a as P, &[i[0]]),

@@ -9,13 +9,10 @@
 #include <list>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
-#include "ee/EESimCapture.h"
 #include "ee/EEAppCapture.h"
 #include "rust/sim/app.h"
 #include "rust/game/gamecpp.h"

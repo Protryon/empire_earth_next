@@ -1965,50 +1965,6 @@ struct EeCombatDamageEffectIn {
   float threshold;
 };
 
-struct EeCombatRegenerateOut {
-  int32_t timer;
-  int32_t hit_points;
-  /// the hit points change (a living unit)
-  int32_t set;
-};
-
-/// `EEUnitClass::Regenerate`'s inputs.
-struct EeCombatRegenerateIn {
-  int32_t timer;
-  int32_t tick_ms;
-  int32_t hit_points;
-  int32_t regeneration;
-  int32_t max_hit_points;
-  /// combat.yaml regeneration_interval
-  int32_t interval;
-};
-
-struct EeCombatTimerOut {
-  int32_t timer;
-  int32_t due;
-};
-
-/// `EEUnitClass::HealGarrison`'s timer.
-struct EeCombatTimerIn {
-  int32_t timer;
-  int32_t tick_ms;
-  int32_t interval;
-};
-
-struct EeCombatHealOut {
-  /// at most the maximum
-  int32_t hit_points;
-  /// a living unit
-  int32_t set;
-};
-
-/// `EEUnitClass::HealGarrison` per unit, `EEUGHealUnit::Work`.
-struct EeCombatHealIn {
-  int32_t hit_points;
-  int32_t healing;
-  int32_t max_hit_points;
-};
-
 /// `EEGetConversionCost`'s inputs.
 struct EeCombatConversionCostIn {
   /// dbworld conversion_faith_cost
@@ -2121,6 +2077,50 @@ struct EeCombatDamageOut {
   /// the hit does damage
   int32_t hit;
   int32_t amount;
+};
+
+struct EeCombatRegenerateOut {
+  int32_t timer;
+  int32_t hit_points;
+  /// the hit points change (a living unit)
+  int32_t set;
+};
+
+/// `EEUnitClass::Regenerate`'s inputs.
+struct EeCombatRegenerateIn {
+  int32_t timer;
+  int32_t tick_ms;
+  int32_t hit_points;
+  int32_t regeneration;
+  int32_t max_hit_points;
+  /// combat.yaml regeneration_interval
+  int32_t interval;
+};
+
+struct EeCombatTimerOut {
+  int32_t timer;
+  int32_t due;
+};
+
+/// `EEUnitClass::HealGarrison`'s timer.
+struct EeCombatTimerIn {
+  int32_t timer;
+  int32_t tick_ms;
+  int32_t interval;
+};
+
+struct EeCombatHealOut {
+  /// at most the maximum
+  int32_t hit_points;
+  /// a living unit
+  int32_t set;
+};
+
+/// `EEUnitClass::HealGarrison` per unit, `EEUGHealUnit::Work`.
+struct EeCombatHealIn {
+  int32_t hit_points;
+  int32_t healing;
+  int32_t max_hit_points;
 };
 
 struct EeCombatHealStepOut {
@@ -2325,21 +2325,6 @@ struct EeCombatShotHost {
   /// the shot (its `EEUnit*`) and its class: the plain statements' (shot_view.rs)
   uint64_t unit;
   uint64_t unit_class;
-};
-
-/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
-/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
-/// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
-/// world hosts' `ctx` is this record (cg_view.rs answers its statements).
-struct EeUnitsQueryFields {
-  class EEComplexUnit *mUnit;
-  class EEUnitGoal *mGoal;
-  class EEUnitClass *mClass;
-  class EEUnitGoal *mAttackedGoal;
-  class EEUnitGoal *mHelpGoal;
-  class EEGraphicEffect *mEffect;
-  long mTile[2];
-  EeGe3DPoint mPoint;
 };
 
 /// `EECanConvert`'s inputs (`inPriest`, `inTarget`; every flag 0 or 1).
@@ -2557,6 +2542,21 @@ struct EeCombatLaunchOut {
   int32_t tile[2];
 };
 
+/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
+/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
+/// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
+/// world hosts' `ctx` is this record (cg_view.rs answers its statements).
+struct EeUnitsQueryFields {
+  class EEComplexUnit *mUnit;
+  class EEUnitGoal *mGoal;
+  class EEUnitClass *mClass;
+  class EEUnitGoal *mAttackedGoal;
+  class EEUnitGoal *mHelpGoal;
+  class EEGraphicEffect *mEffect;
+  long mTile[2];
+  EeGe3DPoint mPoint;
+};
+
 extern "C" {
 
 /// TEST ONLY: one call of the folder `which` (`size` bytes at `data`).
@@ -2650,24 +2650,6 @@ EeCombatHitPointsOut ee_combat_hit_points_captured(const EeCombatHitPointsIn *in
 /// # Safety
 /// `input` must point to a valid record.
 int32_t ee_combat_damage_effect_captured(const EeCombatDamageEffectIn *input);
-
-/// EEUnitClass::Regenerate, with its CBRG record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-EeCombatRegenerateOut ee_combat_regenerate_captured(const EeCombatRegenerateIn *input);
-
-/// EEUnitClass::HealGarrison's timer, with its CBTM record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-EeCombatTimerOut ee_combat_timer_captured(const EeCombatTimerIn *input);
-
-/// a heal, with its CBHL record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-EeCombatHealOut ee_combat_heal_captured(const EeCombatHealIn *input);
 
 /// EEGetConversionCost, with its CBCC record.
 ///

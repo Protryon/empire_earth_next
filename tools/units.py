@@ -60,8 +60,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: the app and world lane's capture records (ee/EEAppCapture.h: CAMU)
-                       "Empire Earth/Empire Earth/EEAppCapture.cpp",
                        # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
                        "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
                        # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
@@ -78,8 +76,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Empire Earth/EETestFixture.cpp",
                        # the C++ calls and members of the game's bodies in Rust (ee_game gamecpp; game core round 7)
                        "Empire Earth/Empire Earth/EEGameOps.cpp",
-                       # TEST ONLY: RFIL, the render fill's capture (EE_RENDER_CAPTURE; ee/EERenderCapture.h, tools/rfil.py)
-                       "Empire Earth/Graphics Thread/EERenderCapture.cpp",
                        # the host of the screens that are Rust's whole: their event class and toolkit and game calls
                        # (ee/EEScreenEvent.h; ee_screens menus.rs: the main menu, the editors' menu, single player, play campaign;
                        # settings_form.rs: the game settings; custom_campaign.rs: the custom campaign form)

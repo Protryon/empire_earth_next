@@ -125,11 +125,11 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_NEW_LOCATION_AT:
         return (int64_t)EEHerdHandle(EEUGRust::NewLocation(reinterpret_cast<GE3DPoint*>(io->f), v[0] != 0, v[1] != 0, v[2] != 0, io->f[3], false, false));
     case EE_CP_HERD_NEW_ATTACK: return (int64_t)EEHerdHandle(EEUGRust::NewAttackUnit(theUnit, static_cast<EEUnit*>(EEHerdUnit(inB)), true, false));
-    case EE_CP_HERD_SET_GOAL: theUnit->SetGoal(theGoal, v[0] != 0, 0);
+    case EE_CP_HERD_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)theGoal, v[0] != 0, (int32_t)0);
         return 0;
-    case EE_CP_HERD_START_ACTION: theUnit->StartAction((long)v[0]);
+    case EE_CP_HERD_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theUnit, (long)v[0], 0, 0);
         return 0;
-    case EE_CP_HERD_ACTION_CHANGED: theUnit->mUnitClass->ActionChanged(theUnit);
+    case EE_CP_HERD_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theUnit->mUnitClass, theUnit, 0, 0, 0, 0.0f);
         return 0;
     case EE_CP_HERD_DELETE_GOAL: delete theGoal;
         return 0;

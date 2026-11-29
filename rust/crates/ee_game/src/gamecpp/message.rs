@@ -28,7 +28,7 @@ use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 use super::session_objs::{client_tail, server_tail};
-use super::{cptr, h, hf, hp, pa, ptr, rec, Owned, O, P};
+use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
@@ -241,18 +241,12 @@ pub(super) fn world() -> P {
     hp(O::WorldAddr, 0, &[])
 }
 
-/// A plain member of the world (`op` answers its address).
-pub(super) fn wm<'a, T>(op: O) -> &'a mut T {
-    // SAFETY: the op answers the address of the world's member of type T
-    unsafe { &mut *rec(op, world()) }
-}
-
 fn current() -> P {
     hp(O::WorldCurrentPlayer, 0, &[])
 }
 
 fn world_player(i: i64) -> P {
-    hp(O::WorldPlayer, 0, &[i])
+    crate::gamecpp::records::g_player(i as usize)
 }
 
 fn sender(m: P) -> P {
@@ -266,15 +260,15 @@ pub(super) fn player_by_slot(slot: i64) -> P {
 
 pub(super) fn num_players() -> c_ulong {
     // SAFETY: the world's member
-    unsafe { *rec::<c_ulong>(O::WNumPlayers, world()) }
+    crate::gamecpp::records::world_rts(world()).mNumPlayers
 }
 
 fn complex(u: P) -> P {
-    hp(O::UnComplex, u, &[])
+    crate::gamecpp::records::un(u).mComplexUnit as P
 }
 
 fn unit_class(u: P) -> P {
-    hp(O::UnClass, u, &[])
+    crate::gamecpp::records::un(u).mUnitClass as P
 }
 
 fn new_str() -> Owned {
@@ -374,22 +368,24 @@ fn load_main_screen(m: P) {
     if get::<u8>(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
-            if h(O::GfxIsPaused, 0, &[]) == 0 {
+            if (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) == 0 {
                 break;
             }
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {
         super::globals::graphics_post_pause();
-        let mut started = h(O::GfxIsPaused, 0, &[]) != 0;
+        let mut started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
         while !started {
             ee_base::plat_core::time::PlatSleep(1);
-            started = h(O::GfxIsPaused, 0, &[]) != 0;
+            started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
         }
-        if *wm::<bool>(O::WGameScreenActive) {
+        if crate::gamecpp::records::world(world()).mGameScreenActive {
             h(O::UiSwapToMainGame, 0, &[]);
-            h(O::MainFormSetInfoBlinking, 0, &[0]);
-            h(O::MainFormSetButtonBlinking, 0, &[0]);
+            if let Some(f) = super::records::main_form() {
+                f.mInfoBlinking = false;
+                f.mIsButtonBlinking = false;
+            }
             h(O::MainFormSetUiState, 0, &[0x11]);
         } else {
             h(O::UiSwapToScenarioEditor, 0, &[]);
@@ -485,12 +481,14 @@ fn saved_group_select(m: P) {
     let slot = h(O::MsgOrigin, m, &[]);
     let local_slot = prts(current()).mSlot as i64;
     group_with(hp(O::PlActiveGroup, pl, &[]), 4, hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64]));
-    if slot == local_slot && *wm::<bool>(O::WExecutingLocalSelection) {
-        h(O::MouseSetPointer, 0, &[0]);
+    if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
+        super::records::g_mouse_rts().mPointer = 0;
         h(O::GameUiShowCommands, main_group, &[]);
         h(O::MainGroupReset, main_group, &[]);
         h(O::MainFormSetUiState, 0, &[0]);
-        h(O::MainFormSetCursorLocked, 0, &[0]);
+        if let Some(f) = super::records::main_form() {
+            f.mIsCursorLocked = false;
+        }
         let unit = group_unit(selected_group(pl), 0);
         if unit != 0 {
             if get_bool(m, 2) {
@@ -500,7 +498,7 @@ fn saved_group_select(m: P) {
                 super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
                 h(O::SetCameraFollowing, 0, &[0]);
             }
-            if *wm::<bool>(O::WExecutingLocalSelection) {
+            if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
                 h(O::PlayForLocalSelectionSound, pl, &[pa(unit)]);
             }
         }
@@ -555,7 +553,7 @@ pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     h(O::LobbyReadLock, 0, &[]);
     h(O::LobbyReadUnlock, 0, &[]);
     h(O::PhysSetSeed, 0, &[get::<i32>(m, 2) as i64]);
-    h(O::UiSetRandomSeed, 0, &[get::<i32>(m, 2) as i64]);
+    super::world::set_ui_seed(get::<i32>(m, 2) as c_long);
     let comms = super::net::global();
     comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
     comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);
@@ -664,7 +662,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_EDICT => {
             h(O::VotingPropose, 0, &[i[1] as u16 as i64]);
-            h(O::PhysClearF84, 0, &[]);
+            super::records::g_physics_saved().mF84 = 0.0;
         }
         EE_NETMSG_WACT_END_CINEMATIC => {
             h(O::ScenarioEndCinematic, 0, &[]);
@@ -675,14 +673,14 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         EE_NETMSG_WACT_MIGRATING_OFF => {
             // the host migration over as the game restarts
             if super::net::present() && super::net::global().is_client() {
-                client_tail(super::globals::get!(gCommunications) as P).is_migrating = false;
+                client_tail(super::globals::get!(gCommunications) as P).mIsMigrating = false;
             } else if super::net::present() {
-                host_tail().is_migrating = false;
+                host_tail().mIsMigrating = false;
             }
         }
         EE_NETMSG_WACT_LAG => {
             // SAFETY: the world's member
-            unsafe { *rec::<u16>(O::WLagStatus, world()) = i[1] as u16 };
+            crate::gamecpp::records::world(world()).mLagStatus = i[1] as u16;
             h(O::UiSetLagStatus, 0, &[i[1] as u16 as i64, i[2] as u8 as i64]);
         }
         EE_NETMSG_WACT_LOAD_PERCENT => {
@@ -696,7 +694,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
         }
         EE_NETMSG_WACT_COLLISION_FLAGS => {
             // SAFETY: the world's member
-            let flags = unsafe { &mut *rec::<c_long>(O::WCollisionFlags, world()) };
+            let flags = &mut crate::gamecpp::records::world(world()).mCollisionDetectionFlags;
             *flags = (flags.wrapping_add(1)) % 16;
         }
         EE_NETMSG_WACT_ZOOM => {
@@ -727,8 +725,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             h(O::EntryOptionsWriteLock, 0, &[]);
             h(O::OptPlayerAssign, slot.0, &[pa(hp(O::LobbyOptPlayer, 0, &[i[1]]))]);
             // SAFETY: the slot's plain members
-            let s =
-                unsafe { &mut *rec::<crate::app::game_options::EeAppOptionsPlayerFields>(O::C11PlayerFields, slot.0) };
+            let s = unsafe { &mut *crate::gamecpp::records::opt_player_fields(slot.0) };
             match i[2] {
                 6 => {
                     s.mEngine = if (value as i64) < crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64 {
@@ -763,7 +760,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::ee_time_get() as i64;
             let message = hp(O::NewStartGameRecord, 0, &[time]);
-            host_tail().load_state = 0;
+            host_tail().mLoadState = 0;
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
@@ -771,7 +768,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             ee_net::net::ffi_server::ee_net_sv_clear_send_to_slot_array(super::net::global().server);
         }
         EE_NETMSG_WACT_LOAD_RESPONSES => {
-            host_tail().num_load_responses = i[1] as u8;
+            host_tail().mNumLoadResponses = i[1] as u8;
         }
         EE_NETMSG_WACT_SEND_TO_SLOT => {
             let to = super::session_objs::ee_gamecpp_server_send_to_slot(i[2] as u8) as i64;
@@ -797,7 +794,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
                     none,
                 )
             };
-            host_tail().load_state = 2;
+            host_tail().mLoadState = 2;
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
@@ -841,7 +838,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             for k in 0..i[2] {
                 let r = ((i[3] >> (8 * k)) & 0xff) as usize;
                 // wood's name is carbon's on the carbon maps
-                let carbon = *wm::<bool>(O::WUsingCarbon);
+                let carbon = crate::gamecpp::records::world(world()).mUsingCarbon;
                 res(&name, if r == 3 && carbon { IDS_CARBON } else { RESOURCE_NAMES[r] });
                 // PlatIToA's decimal digits
                 let number = format!("{}\0", i[4 + r - 2] as u32);
@@ -1112,7 +1109,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
         EE_NETMSG_PACT_SHIFT_MODE => {
             pfields(pl).mShiftMode = i[1] != 0;
             if pl == current() {
-                h(O::MouseSetShiftMode, 0, &[(i[1] != 0) as i64]);
+                super::records::g_mouse_rts().mShiftMode = i[1] != 0;
             }
         }
         EE_NETMSG_PACT_SEES_ALL => {
@@ -1165,7 +1162,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             h(O::PlRemoveQueuedImprovement, pl, &[i[1], i[2], queued as i64]);
         }
         EE_NETMSG_PACT_UPDATE_HELP => {
-            let index = *wm::<c_long>(O::WCurrentPlayer) as i64;
+            let index = crate::gamecpp::records::world(world()).mCurrentPlayer as i64;
             if prts(world_player(index)).mPlayerID == prts(pl).mPlayerID {
                 h(O::MainFormUpdateHelp, 0, &[]);
             }
@@ -1192,10 +1189,10 @@ fn fast_selection(server: bool) -> (*mut u8, *mut u8) {
     let comms = super::globals::get!(gCommunications) as P;
     if server {
         let t = server_tail(comms);
-        (&mut t.fast_selection_id, t.fast_selection.as_mut_ptr())
+        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
     } else {
         let t = client_tail(comms);
-        (&mut t.fast_selection_id, t.fast_selection.as_mut_ptr())
+        (&mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr())
     }
 }
 
@@ -1224,7 +1221,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_selection(i: *const i64, pl: *mut c_void
             }
         }
         EE_NETMSG_SEL_MARK_LOCAL => {
-            *wm::<bool>(O::WExecutingLocalSelection) = i[1] != 0;
+            crate::gamecpp::records::world(world()).mExecutingLocalSelection = i[1] != 0;
         }
         EE_NETMSG_SEL_CURRENT_ID => return unsafe { *fast_selection(server).0 } as i64,
         EE_NETMSG_SEL_LAST_ID => {
@@ -1382,7 +1379,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
         }
         if command == 0xbb {
             h(O::GoalLocation, goal, &[ptr(&mut ground)]);
-            if h(O::EaGoalKind, goal, &[]) == MSG_GOAL_UNLOAD_TRANSPORT {
+            if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
                 let unload = hp(O::GoalAsUnload, goal, &[]);
                 if unload != 0 {
                     let transport = hp(O::UnloadGoalTransport, unload, &[]);

@@ -12,14 +12,9 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "ee/EEPhysics.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
-#include "ee/EEUnit.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EECPTrace.h"
-#include "rust/sim/ai.h"   // ee_ai_switch*: the TEST ONLY switches (switches.rs)
 
 bool gCPTraceOn = false;
 bool gCPTraceHashOn = false;

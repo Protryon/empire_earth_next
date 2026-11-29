@@ -80,6 +80,8 @@
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
 #include "rust/sim/units.h"
+#include "rust/base/util.h"
+#include "rust/game/tech_tree.h"
 
 // EEContagionHelper.cpp's collector over complex units (its only instantiation was EECPPlacement.cpp's)
 template long EEGetUnitsInRectangle<EEAnyUnit, std::vector<EEComplexUnit*> >(const U2DRectangle<long>&, std::vector<EEComplexUnit*>&,
@@ -486,7 +488,7 @@ extern "C" int32_t ee_units_uu_host_player(int32_t inWhich, uint64_t inPlayer, i
     case 1: return ((EEPlayer*)(uintptr_t)inPlayer)->IsHuman();
     case 2: return gUnitSetManager.Contains((long)inPlayer, (unsigned long)inValue);
     case 3: return (int32_t)((EEPlayer*)(uintptr_t)inPlayer)->mActiveGroup->GetNumUnits();
-    case 4: return ((EEPlayer*)(uintptr_t)inPlayer)->mActiveGroup->GetContinent();
+    case 4: return (unsigned short)ee_units_group_get(((EEPlayer*)(uintptr_t)inPlayer)->mActiveGroup, 5, 0);
     case 5: return (int32_t)((EEPlayer*)(uintptr_t)inPlayer)->GetCitizenPassability();
     }
     return 0;
@@ -497,7 +499,7 @@ extern "C" int32_t ee_units_uu_host_random_long(int32_t inMin, int32_t inMax) { 
 extern "C" float ee_units_uu_host_random_float(float inMin, float inMax) { return gPhysics->GetRandom(inMin, inMax); }
 extern "C" void ee_units_uu_host_set_animation(uint64_t inComplex, int32_t inAnimation)
 {
-    static_cast<EEComplexUnit*>(UUUnit(inComplex))->SetAnimation(inAnimation, -1, 0);
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, static_cast<EEComplexUnit*>(UUUnit(inComplex)), (long)(inAnimation), (long)(-1), 0);
 }
 extern "C" void ee_units_uu_host_set_transformation(uint64_t inComplex, const float* inMatrix)
 {
@@ -586,13 +588,13 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
     case 20: return (uint64_t)(int64_t)UUId(UUUnit(inA));
     case 21: ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, static_cast<EEComplexUnit*>(UUUnit(inA)), (int64_t)(uintptr_t)(UUUnit(inB)), 0, 0); return 0;
     case 22: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, static_cast<EEComplexUnit*>(UUUnit(inA)), 0, 0, 0); return 0;
-    case 23: static_cast<EEComplexUnit*>(UUUnit(inA))->StartAction(kActionIdle); return 0;
-    case 24: static_cast<EEComplexUnit*>(UUUnit(inA))->mUnitClass->ActionChanged(static_cast<EEComplexUnit*>(UUUnit(inA))); return 0;
+    case 23: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, static_cast<EEComplexUnit*>(UUUnit(inA)), (long)(kActionIdle), 0, 0); return 0;
+    case 24: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, static_cast<EEComplexUnit*>(UUUnit(inA))->mUnitClass, static_cast<EEComplexUnit*>(UUUnit(inA)), 0, 0, 0, 0.0f); return 0;
     case 25: UUTile(inA)->mUnits = UUTile(inA)->AddUnit(UUUnit(inB), UUTile(inA)->mUnits); return 0;
     case 26: UUTile(inA)->RemoveUnit(UUUnit(inB)); return 0;
     case 27: return EEUnitClassOfKind<EE_CLASS_KIND_AMBIENT>(UUUnit(inA)->mUnitClass) != NULL;
     case 32: UUUnit(inA)->Kill(false, false, false); return 0;
-    case 33: UUUnit(inA)->mPlayer->KillUnit(UUUnit(inA), false); return 0;
+    case 33: ee_rts_player_kill_unit(UUUnit(inA)->mPlayer, static_cast<RTSUnit*>(UUUnit(inA)), false); return 0;
     case 34: static_cast<EEComplexUnit*>(UUUnit(inA))->StepAside((EEPlayer*)(uintptr_t)inB, (EEUnitClass*)(uintptr_t)inC, inX, inY, inF != 0.0f); return 0;
     case 35: return (uint64_t)(int64_t)gUIManager->GetScenarioEditorForm()->GetUnitUnderMouse();
     case 36: return UUHandle(static_cast<EEUnit*>(::gWorld.GetUnit(inX)));
@@ -707,7 +709,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_UPGRADE_AT: return (int64_t)sUbUpgrades[(size_t)inC];
     case EE_UNITS_UB_UPGRADE_NAME: return EEFn24E68F((EECivUpgrade)inC, sUbStrings.mName);
     case EE_UNITS_UB_AVAILABLE_POINTS: return UbObj<EEPlayer>(inA)->mCivilization.GetAvailablePoints();
-    case EE_UNITS_UB_CAN_AFFORD: return UbObj<EEPlayer>(inA)->mCivilization.CanAfford((EECivUpgrade)inC, &sUbCost, NULL);
+    case EE_UNITS_UB_CAN_AFFORD: return ee_gamecpp_civ_can_afford(&UbObj<EEPlayer>(inA)->mCivilization, (EECivUpgrade)inC, &sUbCost, NULL);
     case EE_UNITS_UB_SET_POINTS_AND_MAX: UbObj<EEPlayer>(inA)->mCivilization.SetPointsAndMax(UbObj<EEPlayer>(inA)->mCivilization.GetMaxPoints() + sUbCost); return 0;
     case EE_UNITS_UB_BUY: ee_gamecpp_civ_buy(&UbObj<EEPlayer>(inA)->mCivilization, (EECivUpgrade)inC, UbObj<EEPlayer>(inA)->GetPlayerID(), true); return 0;
     case EE_UNITS_UB_SET_POINTS: UbObj<EEPlayer>(inA)->mCivilization.SetPoints((long)inC); return 0;
@@ -730,9 +732,9 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_BUILD_QUEUE_SIZE: return UbObj<EEComplexUnit>(inA)->GetBuildQueueSize();
     case EE_UNITS_UB_BUILD_QUEUE_CLEAR: UbObj<EEComplexUnit>(inA)->mBuildQueue.clear(); return 0;
     case EE_UNITS_UB_CATEGORY: return UbObj<EEUnitClass>(inA)->mCategory;
-    case EE_UNITS_UB_SET_ANIMATION_OF: UbObj<EEComplexUnit>(inA)->SetAnimation(UUUnit(inB)->GetComplexUnit()->mAnimation, -1, 0); return 0;
+    case EE_UNITS_UB_SET_ANIMATION_OF: ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, UbObj<EEComplexUnit>(inA), (long)(UUUnit(inB)->GetComplexUnit()->mAnimation), (long)(-1), 0); return 0;
     case EE_UNITS_UB_START_COMMAND_OF:
-        UbObj<EEComplexUnit>(inA)->StartAction(UUUnit(inB)->GetComplexUnit()->mCommand != NULL ? UUUnit(inB)->GetComplexUnit()->mCommand->mType : 0);
+        ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, UbObj<EEComplexUnit>(inA), (long)(UUUnit(inB)->GetComplexUnit()->mCommand != NULL ? UUUnit(inB)->GetComplexUnit()->mCommand->mType : 0), 0, 0);
         return 0;
     case EE_UNITS_UB_QUEUE_SWAP: ee_physics_queue_unit_swap(gPhysics, UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inB)); return 0;
     case EE_UNITS_UB_PREVIOUS_PART: return UUHandle(UbObj<EEComplexUnit>(inA)->mPreviousPart);
@@ -743,7 +745,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_CLEAR_PRODUCTION_TIME: UbObj<EEComplexUnit>(inA)->mProductionTime = 0; return 0;
     case EE_UNITS_UB_KILL: UbObj<EEComplexUnit>(inA)->Kill((inC & 1) != 0, (inC & 2) != 0, (inC & 4) != 0); return 0;
     case EE_UNITS_UB_STATS_RESET: UbObj<EEPlayer>(inA)->mSavedGroups.Reset((long)inC, 1); return 0;
-    case EE_UNITS_UB_ADD_DEAD_STATISTIC: return EEAddDeadUnitStatistic(UbObj<EEComplexUnit>(inA));
+    case EE_UNITS_UB_ADD_DEAD_STATISTIC: return ee_units_dead_unit_statistic((uint64_t)(uintptr_t)static_cast<RTSUnit*>(UbObj<EEComplexUnit>(inA)));
     case EE_UNITS_UB_UNIT_STATS_LOWER: UUUnit(inA)->GetPlayer()->mSavedGroups.Lower((long)inC, 1); return 0;
     case EE_UNITS_UB_UNIT_STATS_RESET: UUUnit(inA)->GetPlayer()->mSavedGroups.Reset((long)inC, 1); return 0;
     case EE_UNITS_UB_HAS_DAMAGE_EFFECT: return UbObj<EEUnitClass>(inA)->mDamageEffect != NULL;
@@ -776,14 +778,14 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_PLAYER_ID: return UbObj<EEPlayer>(inA)->GetPlayerID();
     // EEReplaceQueuedTechnology's
     case EE_UNITS_UB_CLASS_TECHNOLOGY: return UbObj<EEUnitClass>(inA)->mTechnology;
-    case EE_UNITS_UB_TECH_NUM_CLASSES: return UbObj<EETechnology>(inA)->GetNumUnitClasses();
-    case EE_UNITS_UB_TECH_CLASS: return UbObj<EETechnology>(inA)->GetUnitClass((unsigned long)inC);
+    case EE_UNITS_UB_TECH_NUM_CLASSES: return ee_tech_node_classes_count(UbObj<EETechnology>(inA)->mData);
+    case EE_UNITS_UB_TECH_CLASS: return ee_gamecpp_tech_obj_unit_class(UbObj<EETechnology>(inA), (unsigned long)inC);
     case EE_UNITS_UB_UNITS_OF_TYPE: return ee_units_uu_player_units_of_type((long)inC, UbObj<EEPlayer>(inA)->GetPlayerID(), &sUbUnits);
     case EE_UNITS_UB_LIST_UNIT: return UUHandle(sUbUnits[(size_t)inC]);
     case EE_UNITS_UB_REPLACE_RESEARCH: ee_units_cu_body(EE_UNITS_CU_DO_REPLACE_RESEARCH, UbObj<EEComplexUnit>(inA), (long)inC, (long)inD, 0); return 0;
     // EEWorkFarm's, EERetargetAttack's, EEFindNewTargetNearOld's
-    case EE_UNITS_UB_SET_GATHER_GOAL: UbObj<EEComplexUnit>(inA)->SetGoal(EEUGRust::NewGather(UbObj<EEComplexUnit>(inB), NULL, false), 0, 0); return 0;
-    case EE_UNITS_UB_SET_REPAIR_GOAL: UbObj<EEComplexUnit>(inA)->SetGoal(EEUGRust::NewBuildRepair(UbObj<EEComplexUnit>(inB)->GetPlayer(), UbObj<EEComplexUnit>(inB), false), 0, 0); return 0;
+    case EE_UNITS_UB_SET_GATHER_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::NewGather(UbObj<EEComplexUnit>(inB), NULL, false)), 0, (int32_t)0); return 0;
+    case EE_UNITS_UB_SET_REPAIR_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)UbObj<EEComplexUnit>(inA), (uint64_t)(uintptr_t)(EEUGRust::NewBuildRepair(UbObj<EEComplexUnit>(inB)->GetPlayer(), UbObj<EEComplexUnit>(inB), false)), 0, (int32_t)0); return 0;
     case EE_UNITS_UB_ATTACK_TARGET: return UUHandle(static_cast<EEUGRust*>(UbObj<EEUnitGoal>(inA))->GetAttackTarget()->mComplexUnit);
     case EE_UNITS_UB_GOAL_REPLACE_UNIT: UbObj<EEUnitGoal>(inA)->ReplaceUnit(UbObj<EEComplexUnit>(inB), UbObj<EEComplexUnit>((uint64_t)inC), NULL); return 0;
     case EE_UNITS_UB_CLEAR_COLLISION_COUNT: UbObj<EEComplexUnit>(inA)->mCollisionResolutionCount = 0.0f; return 0;
@@ -823,12 +825,12 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_SET_LOCATION: UbObj<EEComplexUnit>(inA)->mPhysicalModel.SetLocation(*UbObj<GETransformation>(inB)); return 0;
     case EE_UNITS_UB_WAYPOINT_COUNT: return (long)UbObj<EEComplexUnit>(inA)->mWaypoints.size();
     case EE_UNITS_UB_DOMAINS: return UbObj<EEUnitClass>(inA)->mDomains;
-    case EE_UNITS_UB_NEXT_WAYPOINT_POINT: UbObj<EEComplexUnit>(inA)->GetNextWaypointPoint(sUbPoint); return 0;
+    case EE_UNITS_UB_NEXT_WAYPOINT_POINT: (long)ee_units_waypoints_start(UbObj<EEComplexUnit>(inA)->mWaypoints.mList, &sUbPoint.mX, NULL); return 0;
     case EE_UNITS_UB_HEIGHT_AT: return (int64_t)UFloatBits(UbObj<EEComplexUnit>(inA)->mUnitClass->GetHeightAt(UbObj<EEComplexUnit>(inA), sUbPoint));
     case EE_UNITS_UB_HEIGHT: return (int64_t)UFloatBits(UbObj<EEComplexUnit>(inA)->mHeight);
     case EE_UNITS_UB_SET_HEIGHT: UbObj<EEComplexUnit>(inA)->mHeight = UBitsFloat(inC); return 0;
     // EEGetWaitingGatherer's
-    case EE_UNITS_UB_SHUTDOWN: return UShutdownInProgress();
+    case EE_UNITS_UB_SHUTDOWN: return ee_util_shutdown_in_progress();
     case EE_UNITS_UB_UNIT_TILES: ee_units_uu_unit_tiles(1, inA, &sUbTiles); return 0;
     case EE_UNITS_UB_UNITS_ON_TILES: ee_units_uu_units_on(0, &sUbTiles, &sUbUnits); return 0;
     case EE_UNITS_UB_RANDOM_GENERATE: return (int64_t)UFloatBits(gPhysics->mRandom.Generate());

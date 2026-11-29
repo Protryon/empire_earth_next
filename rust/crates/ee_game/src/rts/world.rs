@@ -2,23 +2,17 @@
 //! teardown, the population limit split, the players' and the map's clearing, the checksum, the player and unit
 //! lookups, the placement queue and the player slots. Simulation code (the oracle's seeds run every one of them).
 //!
-//! The class stays C++ (`ee/RTSWorld.h`: EEWorld derives from it); its members are reached through one-statement
-//! shims of `RTSWorld.cpp` ([`WorldCpp`]): the players array and the counters through their addresses, the players'
-//! and the map's virtuals by call.
+//! The class stays C++ (`ee/RTSWorld.h`: EEWorld derives from it); its plain members are the Rust record
+//! `EeRtsWorldFields` (ee_sim records.rs, the class's first base, reached through RTSWorld.cpp's cast), the players'
+//! and the map's virtuals one-statement shims of `RTSWorld.cpp` ([`WorldCpp`]).
 
 use core::ffi::{c_long, c_ulong, c_void};
 
+use ee_sim::records::EeRtsWorldFields;
+
 ee_base::cpp_shims! {
     trait WorldCpp;
-    fn players(world: usize) -> *mut usize = ee_rtswcpp_players;
-    fn num_players(world: usize) -> *mut c_ulong = ee_rtswcpp_num_players;
-    fn population_limit(world: usize) -> *mut c_long = ee_rtswcpp_population_limit;
-    fn player_population_limit(world: usize) -> *mut c_long = ee_rtswcpp_player_population_limit;
-    fn map_slot(world: usize) -> *mut usize = ee_rtswcpp_map_slot;
-    fn lock_slot(world: usize) -> *mut *mut c_void = ee_rtswcpp_lock_slot;
-    fn game_speed(world: usize) -> *mut f32 = ee_rtswcpp_game_speed;
-    fn camera_yaw(world: usize) -> *mut f32 = ee_rtswcpp_camera_yaw;
-    fn camera_pitch(world: usize) -> *mut f32 = ee_rtswcpp_camera_pitch;
+    fn fields(world: usize) -> *mut EeRtsWorldFields = ee_rtswcpp_fields;
     fn player_is_active(player: usize) -> bool = ee_rtswcpp_player_is_active;
     fn player_recount(player: usize) = ee_rtswcpp_player_recount;
     fn player_delete(player: usize) = ee_rtswcpp_player_delete;
@@ -37,17 +31,19 @@ ee_base::cpp_shims! {
 /// The players array's length (`mPlayers[17]`).
 const PLAYERS: usize = 17;
 
+/// The world's record (`RTSWorld`'s first base).
+fn f<'a, C: WorldCpp>(c: &mut C, world: usize) -> &'a mut EeRtsWorldFields {
+    // SAFETY: the C++ object's record, used before the next C++ call
+    unsafe { &mut *c.fields(world) }
+}
 fn player<C: WorldCpp>(c: &mut C, world: usize, i: usize) -> usize {
-    // SAFETY: the C++ object's array of 17
-    unsafe { *c.players(world).add(i) }
+    f(c, world).mPlayers[i] as usize
 }
 fn set_player_slot<C: WorldCpp>(c: &mut C, world: usize, i: usize, p: usize) {
-    // SAFETY: as player
-    unsafe { *c.players(world).add(i) = p };
+    f(c, world).mPlayers[i] = p as *mut _;
 }
 fn count<C: WorldCpp>(c: &mut C, world: usize) -> c_ulong {
-    // SAFETY: the C++ object's member
-    unsafe { *c.num_players(world) }
+    f(c, world).mNumPlayers
 }
 
 /// `RTSWorld::RTSWorld`: the lock, no players or map, normal game speed and view, a population limit of 800.
@@ -60,19 +56,15 @@ pub unsafe fn construct<C: WorldCpp>(
     new_lock: &mut dyn FnMut(*mut *mut c_void) -> c_long,
     verify: &mut dyn FnMut(bool),
 ) {
-    let r = new_lock(c.lock_slot(world));
-    verify(r == 0);
-    for i in 0..PLAYERS {
-        set_player_slot(c, world, i, 0);
-    }
-    unsafe {
-        *c.game_speed(world) = 1.0;
-        *c.camera_yaw(world) = 0.0;
-        *c.map_slot(world) = 0;
-        *c.camera_pitch(world) = 0.0;
-        *c.num_players(world) = 0;
-        *c.population_limit(world) = 800;
-    }
+    let r = f(c, world);
+    verify(new_lock(&mut r.mLock as *mut _ as *mut *mut c_void) == 0);
+    r.mPlayers = [core::ptr::null_mut(); PLAYERS];
+    r.mGameSpeed = 1.0;
+    r.mCameraYaw = 0.0;
+    r.mMap = core::ptr::null_mut();
+    r.mCameraPitch = 0.0;
+    r.mNumPlayers = 0;
+    r.mPopulationLimit = 800;
 }
 
 /// `RTSWorld::~RTSWorld`: the lock, then the map.
@@ -80,8 +72,8 @@ pub unsafe fn construct<C: WorldCpp>(
 /// # Safety
 /// `world` is the C++ object being destroyed.
 pub unsafe fn destruct<C: WorldCpp>(c: &mut C, world: usize, free_lock: &mut dyn FnMut(*mut c_void)) {
-    free_lock(unsafe { *c.lock_slot(world) });
-    let map = unsafe { *c.map_slot(world) };
+    free_lock(f(c, world).mLock as *mut c_void);
+    let map = f(c, world).mMap as usize;
     if map != 0 {
         c.map_delete(map);
     }
@@ -101,10 +93,8 @@ pub unsafe fn update_population_limit<C: WorldCpp>(c: &mut C, world: usize, reco
             active += 1;
         }
     }
-    unsafe {
-        *c.player_population_limit(world) =
-            (*c.population_limit(world) as c_ulong).checked_div(active).map_or(0, |v| v as c_long);
-    }
+    let r = f(c, world);
+    r.mPlayerPopulationLimit = (r.mPopulationLimit as c_ulong).checked_div(active).map_or(0, |v| v as c_long);
     if !recount {
         return;
     }
@@ -132,11 +122,11 @@ pub unsafe fn clear<C: WorldCpp>(c: &mut C, world: usize) {
 }
 
 unsafe fn delete_map<C: WorldCpp>(c: &mut C, world: usize) {
-    let map = unsafe { *c.map_slot(world) };
+    let map = f(c, world).mMap as usize;
     if map != 0 {
         c.map_delete(map);
     }
-    unsafe { *c.map_slot(world) = 0 };
+    f(c, world).mMap = core::ptr::null_mut();
 }
 
 /// `RTSWorld::Reset`: every player cleared (kept), the map deleted.
@@ -164,7 +154,7 @@ pub unsafe fn checksum<C: WorldCpp>(c: &mut C, world: usize, checksum: usize) {
             c.player_checksum(p, checksum);
         }
     }
-    let map = unsafe { *c.map_slot(world) };
+    let map = f(c, world).mMap as usize;
     if map != 0 {
         c.map_checksum(map, checksum);
     }
@@ -255,7 +245,7 @@ pub unsafe fn set_player<C: WorldCpp>(c: &mut C, world: usize, index: usize, p: 
 /// # Safety
 /// `world` is the live object.
 pub unsafe fn set_num_players<C: WorldCpp>(c: &mut C, world: usize, n: c_ulong) {
-    unsafe { *c.num_players(world) = n };
+    f(c, world).mNumPlayers = n;
     c.update_population_limit(world, true);
 }
 
@@ -398,30 +388,23 @@ mod tests {
     use super::*;
     use ee_base::shim::ShimFake;
 
-    struct World {
-        players: [usize; 17],
-        n: c_ulong,
-        limit: c_long,
-        per_player: c_long,
-        map: usize,
-    }
+    type World = EeRtsWorldFields;
 
     fn fake(w: &mut World) -> ShimFake {
         let mut c = ShimFake::default();
-        c.answer("players", &[w.players.as_mut_ptr() as i64; 128]);
-        c.answer("num_players", &[&mut w.n as *mut _ as i64; 64]);
-        c.answer("population_limit", &[&mut w.limit as *mut _ as i64; 8]);
-        c.answer("player_population_limit", &[&mut w.per_player as *mut _ as i64; 8]);
-        c.answer("map_slot", &[&mut w.map as *mut _ as i64; 8]);
+        c.answer("fields", &[w as *mut World as i64; 256]);
         c
     }
 
     fn world() -> Box<World> {
-        let mut players = [0; 17];
-        players[0] = 10;
-        players[1] = 11;
-        players[3] = 13;
-        Box::new(World { players, n: 4, limit: 800, per_player: 0, map: 0x70 })
+        let mut w = Box::new(World::default());
+        w.mPlayers[0] = 10 as *mut _;
+        w.mPlayers[1] = 11 as *mut _;
+        w.mPlayers[3] = 13 as *mut _;
+        w.mNumPlayers = 4;
+        w.mPopulationLimit = 800;
+        w.mMap = 0x70 as *mut _;
+        w
     }
 
     #[test]
@@ -430,14 +413,14 @@ mod tests {
         let mut c = fake(&mut w);
         c.answer("player_is_active", &[1, 1]);
         unsafe { update_population_limit(&mut c, 1, true) };
-        assert_eq!(w.per_player, 400);
+        assert_eq!(w.mPlayerPopulationLimit, 400);
         let calls = c.calls();
         assert!(calls.contains("player_is_active(11)") && calls.contains("player_is_active(13)"));
         assert!(!calls.contains("player_is_active(10)"));
         assert_eq!(c.count("player_recount"), 2);
         let mut c = fake(&mut w);
         unsafe { update_population_limit(&mut c, 1, false) };
-        assert_eq!(w.per_player, 0, "no active player");
+        assert_eq!(w.mPlayerPopulationLimit, 0, "no active player");
         assert_eq!(c.count("player_recount"), 0);
     }
 
@@ -464,7 +447,7 @@ mod tests {
         assert_eq!(c.count("player_delete"), 0);
         unsafe { set_player(&mut c, 1, 3, 14) };
         assert!(c.calls().contains("player_delete(13)"));
-        assert_eq!(w.players[3], 14);
+        assert_eq!(w.mPlayers[3] as usize, 14);
     }
 
     #[test]
@@ -473,13 +456,13 @@ mod tests {
         let mut c = fake(&mut w);
         unsafe { reset(&mut c, 1) };
         assert_eq!(c.count("player_clear"), 3);
-        assert_eq!(w.map, 0);
-        assert_eq!(w.players[1], 11);
-        w.map = 0x71;
+        assert!(w.mMap.is_null());
+        assert_eq!(w.mPlayers[1] as usize, 11);
+        w.mMap = 0x71 as *mut _;
         let mut c = fake(&mut w);
         unsafe { clear(&mut c, 1) };
         assert_eq!(c.count("player_delete"), 3);
-        assert!(w.players.iter().all(|&p| p == 0));
+        assert!(w.mPlayers.iter().all(|p| p.is_null()));
         assert!(c.calls().contains("map_delete(113)"));
     }
 

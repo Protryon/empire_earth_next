@@ -111,8 +111,6 @@ public:
     {
         ee_screens_main_form_chat_line(EEUIFMGFormCall(this, inColor, inName, inText, inFlags).Ptr());
     }
-    // Creates one of the six panel groups (main, statistics, chat, diplomacy, options, civilization builder)
-    void CreateGroup(unsigned long inIndex) { ee_screens_mfb_create_group((uintptr_t)this, (uint32_t)inIndex); }
     // Shows a chat message when the form has its chat lines
     void DisplayChat(const GEColor& inColor, const UWideString& inName, const UWideString& inText,
                      unsigned long inFlags, unsigned long inArg5)

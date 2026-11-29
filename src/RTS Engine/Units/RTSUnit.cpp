@@ -65,4 +65,3 @@ void RTSUnit::FreeNode() { ee_rts_unit_free_node(this); }
 RTSUnit::RTSUnit() { ee_rts_unit_construct(this); }
 void RTSUnit::Initialize(long inLinked) { ee_rts_unit_initialize(this, inLinked); }
 void RTSUnit::Reset() { ee_rts_unit_reset(this); }
-void RTSUnit::Link(RTSUnit* inUnit) { ee_rts_unit_link(this, inUnit); }

@@ -210,13 +210,13 @@ extern "C" fn pick_unit(picker: *mut c_void, index: u32) -> *mut c_void {
 fn facts(unit: P) -> EeGfxPickUnit {
     EeGfxPickUnit {
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
-        gaia: hp(O::UnPlayer, unit, &[]) == hp(O::WorldPlayer, 0, &[0]),
+        gaia: hp(O::UnPlayer, unit, &[]) == crate::gamecpp::records::g_player(0),
         wall: rec::wall(unit),
-        hit_points: h(O::RoUnitHitPointsValue, unit, &[]) as i32,
+        hit_points: (crate::gamecpp::records::un(unit).mHitPoints as i64) as i32,
         family: rec::family(unit),
         category: rec::category(unit),
         resource_type: rec::resource_type(unit),
-        resource_amount: h(O::RoUnitResourceAmount, unit, &[]) as i32,
+        resource_amount: (crate::gamecpp::records::un(unit).mResourceAmount as i64) as i32,
     }
 }
 
@@ -228,7 +228,7 @@ extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFind
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
     let unit = unit as P;
     if question == 0 {
-        return h(O::UcIsLandBuilding, hp(O::UnClass, unit, &[]), &[]) != 0;
+        return h(O::UcIsLandBuilding, crate::gamecpp::records::un(unit).mUnitClass as P, &[]) != 0;
     }
     h(O::PkCurrentPlayerAllied, unit, &[]) != 0
 }
@@ -247,8 +247,8 @@ fn outer(unit: P) -> P {
     if carrier == 0 {
         return unit;
     }
-    while hp(O::CxPreviousPart, carrier, &[]) != 0 {
-        carrier = hp(O::CxPreviousPart, carrier, &[]);
+    while !crate::gamecpp::records::cx(carrier).mPreviousPart.is_null() {
+        carrier = crate::gamecpp::records::cx(carrier).mPreviousPart as P;
     }
     carrier
 }
@@ -263,12 +263,12 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
     EeGfxPickBoxUnit {
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
         pickable: h(O::PkClassPickable, unit, &[]) != 0,
-        alive: h(O::RoUnitHitPointsValue, unit, &[]) > 0,
+        alive: (crate::gamecpp::records::un(unit).mHitPoints as i64) > 0,
         category: rec::category(unit),
         unit_type: rec::unit_type(unit),
         player: hp(O::UnPlayer, unit, &[]) as *const c_void,
         outer_id: rec::id(o),
-        outer_land_building: h(O::UcIsLandBuilding, hp(O::UnClass, o, &[]), &[]) != 0,
+        outer_land_building: h(O::UcIsLandBuilding, crate::gamecpp::records::un(o).mUnitClass as P, &[]) != 0,
     }
 }
 

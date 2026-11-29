@@ -242,7 +242,6 @@ enum class EeRmapCpp : uint32_t {
   MapSetCliffTexture,
   /// `UpdateCliffs(0, mSize, 0, mSize)`
   MapUpdateCliffs,
-  MapSetCharacteristics,
   MapRaisedCorners,
   /// `mTerrainMesh.GetZ` (float)
   MeshZ,
@@ -253,12 +252,9 @@ enum class EeRmapCpp : uint32_t {
   MeshVertexNormal,
   MeshSetIsWater,
   MeshShorelines,
-  TileSetHeight,
   PlayerCount,
   /// `(*mGamePlayers)[a0]`
   Player,
-  PlayerMaxCitizens,
-  StartEpoch,
   RuleMapSizeCount,
   RuleMapSizeTiles,
   RuleMapSizeScript,
@@ -273,17 +269,14 @@ enum class EeRmapCpp : uint32_t {
   Terrain,
   TerrainName,
   TerrainUnitCount,
-  TerrainAmbientChance,
   TerrainUnitClass,
   CliffCount,
   Cliff,
   CliffName,
   CxSetBuilt,
-  CxSetPaidFor,
   CxAnimation,
   /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
   ScriptDirectory,
-  SetUsingCarbon,
   /// `ESDebugOut("%s", a0)`
   DebugOut,
   FindNew,
@@ -998,9 +991,11 @@ void ee_rmap_initialize_generators();
 /// its start location in `out` -> 0.
 ///
 /// # Safety
-/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects.
+/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
+/// `options` the game's live `EEGameOptions`.
 int32_t ee_rmap_create_random_map(void *context,
                                   void *map,
+                                  void *options,
                                   uint32_t player,
                                   const char *generator,
                                   uint32_t seed,

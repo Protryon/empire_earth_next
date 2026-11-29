@@ -10,10 +10,8 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/U2DRectangle.h"
 
 #include "ee/EEUnit.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEInfluenceTable.h"
 

@@ -935,20 +935,58 @@ mod sys {
     }
 }
 
+/// The map tab's statements on `gUserInterface->mRandomSeed` (were `ee_screenscpp_sempx` cases: set to i0, read).
+fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
+    let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
+    // SAFETY: the live UI object's record
+    unsafe {
+        match op {
+            EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as c_ulong,
+            EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
+            _ => return None,
+        }
+    }
+    Some(0)
+}
+
+/// The events' statements on the scenario's `mShowDebugIDs` (were `ee_screenscpp_sex` cases: read, set to i0 != 0).
+fn sex_record(op: u32, i: &[i32; 4]) -> Option<i32> {
+    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
+    if op != EE_SCREENS_SEX_DEBUG_IDS && op != EE_SCREENS_SEX_SET_DEBUG_IDS {
+        return None;
+    }
+    let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
+    let f = element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize
+        as *mut ee_sim::scenario::manager::EeScenarioManagerFields;
+    // SAFETY: the world's live scenario manager's record
+    unsafe {
+        if op == EE_SCREENS_SEX_DEBUG_IDS {
+            return Some((*f).mShowDebugIDs as i32);
+        }
+        (*f).mShowDebugIDs = i[0] != 0;
+    }
+    Some(0)
+}
+
 macro_rules! statements {
-    ($name:ident, $sys:ident) => {
+    ($name:ident, $sys:ident $(, $record:ident)?) => {
         /// The file's C++ statement host.
         pub fn $name(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+            $(
+                if let Some(r) = $record(op, i) {
+                    return r;
+                }
+            )?
             let p = p.map(|v| v as *mut c_void);
             // SAFETY: the statement's contract (the composer passes each statement's objects)
             unsafe { sys::$sys(op, p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr()) }
         }
     };
 }
-statements!(sempx, ee_screenscpp_sempx);
+statements!(sempx, ee_screenscpp_sempx, sempx_record);
 statements!(seelx, ee_screenscpp_seelx);
 statements!(seupx, ee_screenscpp_seupx);
-statements!(sex, ee_screenscpp_sex);
+statements!(sex, ee_screenscpp_sex, sex_record);
 statements!(seex, ee_screenscpp_seex);
 
 /// The elevation tab's host (also the terrain tab's ops from 900): every op composed here.

@@ -5,6 +5,7 @@
 //! type conversion: a `long` sign-extends, an `unsigned long`, a `uint32_t` or a float's bits zero-extend, a pointer
 //! is its address, a `bool` 0 or 1.
 
+use crate::records::{EeRtsWorldFields, EeWorldFields};
 use crate::units::atc;
 use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
@@ -308,7 +309,7 @@ fn map_tile(x: i64, y: i64) -> i64 {
 /// `gWorld.mMap` (0: none)
 fn world_map() -> u64 {
     // SAFETY: as [`map_tile`]
-    unsafe { world_word(layout().world_map) }
+    unsafe { (*world_rts()).mMap as u64 }
 }
 
 /// `gPhysics->mGameTime` (the physics' `long`)
@@ -978,7 +979,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_S_NOT_CURRENT_PLAYER => i64::from(current_player()? != u.player()),
             EE_UNITS_CU_CURRENT_PLAYER => current_player()? as i64,
-            EE_UNITS_CU_NUM_PLAYERS => ulong(*at::<c_ulong>(l.world_address, l.world_num_players)),
+            EE_UNITS_CU_NUM_PLAYERS => ulong((*world_rts()).mNumPlayers),
             EE_UNITS_CU_PLAYER_AT => world_player(Some(u64::from(b as u16)).filter(|&i| i < 17)?) as i64,
             EE_UNITS_CUM_SCALE_OF => {
                 f[0] = *at::<f32>(o.complex().0, l.complex_scale);
@@ -1371,6 +1372,18 @@ const CU_VIEW_HIDDEN_FLAG_MOVED: u8 = 16;
 const CU_VIEW_MOVEMENT_AIR: u8 = 1;
 const CU_VIEW_RESOURCE_NONE: c_ulong = 0;
 
+/// `gWorld`'s `RTSWorld` record.
+fn world_rts() -> *mut EeRtsWorldFields {
+    let l = layout();
+    at(l.world_address, l.rts_world_fields)
+}
+
+/// `gWorld`'s `EEWorld` record.
+fn world_fields() -> *mut EeWorldFields {
+    let l = layout();
+    at(l.world_address, l.world_fields)
+}
+
 /// `gWorld`'s pointer member at `offset`.
 ///
 /// # Safety
@@ -1386,7 +1399,7 @@ unsafe fn world_word(offset: u64) -> u64 {
 /// The world is live; `index` below its 17 slots.
 unsafe fn world_player(index: u64) -> u64 {
     // SAFETY: the caller's contract
-    unsafe { world_word(layout().world_players + index * std::mem::size_of::<usize>() as u64) }
+    unsafe { (*world_rts()).mPlayers[index as usize] as u64 }
 }
 
 /// The answer of `ee_units_eu_host`'s statement `op` (EEUnit.cpp; the statements of eu_hit.rs and eu_body.rs) when
@@ -1421,7 +1434,9 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 0
             }
             EE_UNITS_EU_COMPLEX => u.complex().0 as i64,
-            EE_UNITS_EU_IN_CINEMATIC => i64::from(*at::<u8>(l.world_address, l.world_in_cinematic) != 0),
+            EE_UNITS_EU_IN_CINEMATIC => {
+                i64::from(*(core::ptr::addr_of!((*world_fields()).mInCinematic) as *const u8) != 0)
+            }
             EE_UNITS_EU_REGIONS => {
                 let map = world_map();
                 if map == 0 {
@@ -1511,16 +1526,16 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 let action = (*u.complex().cx()).mCommand as u64;
                 i64::from(action != 0 && *at::<u32>(action, l.action_type) == CU_VIEW_ACTION_IDLE)
             }
-            EE_UNITS_EU_NUM_PLAYERS => ulong(*at::<c_ulong>(l.world_address, l.world_num_players)),
+            EE_UNITS_EU_NUM_PLAYERS => ulong((*world_rts()).mNumPlayers),
             EE_UNITS_EU_FIRST_PLAYER_ID => ulong((*P(world_player(0), l).rts()).mPlayerID),
             EE_UNITS_EU_IS_CURRENT_PLAYER => {
-                let current = *at::<c_long>(l.world_address, l.world_current_player);
+                let current = (*world_fields()).mCurrentPlayer;
                 if !(0..17).contains(&current) {
                     return None;
                 }
                 i64::from(u.player() == world_player(current as i64 as u64))
             }
-            EE_UNITS_EU_HAS_MAP => i64::from(world_word(l.world_map) != 0),
+            EE_UNITS_EU_HAS_MAP => i64::from(!(*world_rts()).mMap.is_null()),
             EE_UNITS_EU_TILE_X => long((*o.rts()).mTileX),
             EE_UNITS_EU_TILE_Y => long((*o.rts()).mTileY),
             EE_UNITS_EU_SET_TILE_X => {
@@ -1754,7 +1769,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
             }
             EE_UNITS_UH_CAN_GARRISON => i64::from(flag!(id().class(), mCanGarrison)),
             EE_UNITS_UH_CURRENT_PLAYER_ID => {
-                let current = *at::<c_long>(l.world_address, l.world_current_player);
+                let current = (*world_fields()).mCurrentPlayer;
                 if !(0..17).contains(&current) {
                     return None;
                 }
@@ -1771,10 +1786,9 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
 /// # Safety
 /// The world is live.
 unsafe fn current_player() -> Option<u64> {
-    let l = layout();
     // SAFETY: the caller's contract
     unsafe {
-        let current = *at::<c_long>(l.world_address, l.world_current_player);
+        let current = (*world_fields()).mCurrentPlayer;
         (0..17).contains(&current).then(|| world_player(current as i64 as u64))
     }
 }
@@ -1866,7 +1880,10 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             },
             EE_UNITS_CK_IS_EDGE => {
                 let map = world_map();
-                let r = at::<EeUnitsRtsMapFields>(map, l.rts_map_fields);
+                let r = at::<EeUnitsRtsMapFields>(
+                    map,
+                    std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64,
+                );
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(
                     x.wrapping_add(y) == (*r).mL195608

@@ -22,7 +22,7 @@ class GETransformation;
 
 class EEDoppelganger : public FSRestorable, public EeUnitsDopFields {
 public:
-    EEDoppelganger() { this->Reset(); }    // 0x201d85: no unit, viewing player or tile
+    EEDoppelganger() { ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, this, NULL, NULL, NULL); }    // 0x201d85: no unit, viewing player or tile
     // FSRestorable (its GetChecksum is the engine's)
     // +0x04 0x201e9a: the unit id and viewing player id from the saved game; the second read's result
     virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_dm_dop(EE_UNITS_DM_DG_DO_LOAD, this, &inFile, NULL, NULL); }
@@ -55,8 +55,6 @@ public:
     // +0x50 0x201de5: the remembered unit (and a simple doppelganger's model media) released, then reset
     virtual void Clear() { ee_units_dm_dop(EE_UNITS_DM_DG_DO_CLEAR, this, NULL, NULL, NULL); }
 
-    // the unit, viewing player and tile forgotten without releasing anything
-    void Reset() { ee_units_dm_dop(EE_UNITS_DM_DG_DO_RESET, this, NULL, NULL, NULL); }
     bool GetIsValid();                      // 0x201e16: the unit's mIsValid
     EEPlayer* GetPlayer();                  // 0x201e1d: the unit's owner
 

@@ -10,14 +10,7 @@
 #include <list>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GESurface.h"
-#include "lle/GEScreen.h"
-#include "lle/GERhombus.h"
-#include "lle/FSArchive.h"
-#include "lle/UIForm.h"
 #include "lle/UITextLabel.h"
-#include "lle/UIListBox.h"
-#include "lle/GEText.h"
 #include "lle/UResourceFile.h"
 
 #include "ee/EmpireEarth.h"

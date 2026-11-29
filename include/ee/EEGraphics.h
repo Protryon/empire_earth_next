@@ -6,7 +6,7 @@
 #define EE_EEGRAPHICS_H
 
 #include "ee/RTSGraphics.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 
 class GESurface;
 class GEViewport;
@@ -27,23 +27,23 @@ public:
     EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
                long inThreadPriority);
     // +0x00 (??_G 0x109803; dtor 0x10981f)
-    virtual ~EEGraphics() { ee_gamecpp_gfx_destruct(this); }
+    virtual ~EEGraphics();
     // +0x04 0x1099dc
-    virtual long RestoreSurfaces() { return ee_gamecpp_gfx_restore_surfaces(this); }
+    virtual long RestoreSurfaces();
     // +0x08 0x109902: the game's messages 0x501..0x50b, the rest to RTSGraphics
-    virtual void HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2) { ee_gamecpp_gfx_handle_message(this, (uint32_t)inMessage, inParameter1, inParameter2); }
+    virtual void HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2);
     // +0x0c 0x109840 (locks the world around RTSGraphics::FrameStarting)
-    virtual void FrameStarting() { ee_gamecpp_gfx_frame_starting(this); }
+    virtual void FrameStarting();
     // +0x14 0x109ada
     virtual void SceneStarting() { RTSGraphics::SceneStarting(); }
     // +0x18 0x109adf
     virtual void RenderScene() { RTSGraphics::RenderScene(); }
     // +0x1c 0x109ae4 (unlocks what Virtual0C locked)
-    virtual void FrameDone() { ee_gamecpp_gfx_frame_done(this); }
+    virtual void FrameDone();
     // +0x20 0x109b22 (message 0x505; provisional name)
-    virtual void SaveScreenShot(EEScreenCapture* inCapture) { ee_gamecpp_gfx_screenshot(this, inCapture); }
+    virtual void SaveScreenShot(EEScreenCapture* inCapture);
     // +0x24 0x109cd4
-    virtual void RenderTo(EEScreenCapture* inCapture) { ee_gamecpp_gfx_render_to(this, inCapture); }
+    virtual void RenderTo(EEScreenCapture* inCapture);
 
     // the message posts (thread messages 0x503..0x50b; provisional names)
     void PostInitialiseScene() { this->mThread->Post(0x503, NULL, NULL, true); }

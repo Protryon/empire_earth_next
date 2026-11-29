@@ -40,6 +40,7 @@
 #include <list>
 #include <string>
 #include "rust/sim/app.h"
+#include "rust/game/gamecpp.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
 static unsigned long sSample = 0xffffffff;   // 0x4bb8b8 (ExecuteRemovePlayer: the last booted/out-of-synch sound)
@@ -242,15 +243,6 @@ static_assert(kSlotServer == 0xfe && kSlotNone == 0xff, "gamecpp server.rs SLOT_
 int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
 
 static_assert(kConnectionRemovedByHost == 5 && kMessageUpdatePingStat == 0x7a, "gamecpp session_objs.rs");
-// the server's plain tail (gamecpp session_objs.rs EeGamecppServerTail): mVoted .. mHasLeftGame
-static_assert(offsetof(EEServer, mVoteEdict) - offsetof(EEServer, mVoted) == 256
-                  && offsetof(EEServer, mLagMask) - offsetof(EEServer, mVoted) == 262
-                  && offsetof(EEServer, mNumVotes) - offsetof(EEServer, mVoted) == 264
-                  && offsetof(EEServer, mNumDroppedLoaders) - offsetof(EEServer, mVoted) == 267
-                  && offsetof(EEServer, mFastSelection) - offsetof(EEServer, mVoted) == 268
-                  && offsetof(EEServer, mU348) - offsetof(EEServer, mVoted) == 284
-                  && offsetof(EEServer, mHasLeftGame) - offsetof(EEServer, mVoted) == 288,
-              "gamecpp session_objs.rs EeGamecppServerTail");
 
 #define SV ((EEServer*)p)
 #define GOP ((EEGameOptionsPlayer*)p)
@@ -267,7 +259,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     switch (inOp) {
     // the session's frame (a0 the communications, a1 the server flag, a2 a join request's player, a3 its version)
     // the server's members and locks
-    case O::C11SvTail: return P64(&SV->mVoted[0]);
     case O::C11SvCreateSearchLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(SV->mSearchForSlotLock) == keseOK, 103);
         break;
     case O::C11SvCreateFastLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(SV->mFastSelectionLock) == keseOK, 106);
@@ -293,7 +284,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // a lobby slot's player (p)
     case O::C11PlayerDelete: delete GOP;
         break;
-    case O::C11PlayerFields: return P64(static_cast<EeAppOptionsPlayerFields*>(GOP));
     case O::C11PlayerNameCopy: GOP->mName = ((EEGameOptionsPlayer*)a[0])->mName;
         break;
     case O::C11PlayerNameFromRequest: GOP->mName = REQ->GetString((uint32_t)a[1]);
@@ -462,7 +452,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     // (EECore11OpC3) the C++ calls and members of the client's bodies in Rust (gamecpp session_objs.rs; EEServer.cpp's EECore11OpC2
     // default): p the client, one statement each
-    case O::C11ClTail: return P64(&CL->mHasLeftGame);
     case O::C11ClCreateLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(CL->mFastSelectionLock) == keseOK, 67);
         break;
     case O::C11ClDestroyLock: TSScheduler::DestroyCriticalSection(CL->mFastSelectionLock);

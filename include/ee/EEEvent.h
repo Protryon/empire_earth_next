@@ -39,7 +39,6 @@ public:
     // out-of-line GetEffect copy 0x1cdf0c (EETechTree.cpp's last function)
     unsigned long GetNumEffects() const { return this->mNumEffects; }
     long GetEffect(unsigned long inIndex) const { return inIndex < this->mNumEffects ? this->mEffects[inIndex] : 100000; }
-    static EEEventEffect* GetEventEffect(unsigned long inIndex) { return ee_scenario_ev_effect_at(inIndex); }
     // the events by id: every dbevents row
     static EEEvent* Get(long inID) { return static_cast<EEEvent*>(ee_scenario_ev_event(inID)); }
 };

@@ -5,7 +5,7 @@
 #define EE_EEUNITUPDATE_H
 
 #include <stdint.h>
-#include "rust/sim/units.h"              // upd_entry.rs
+#include "rust/sim/records.h"
 
 class EEUnitClass;
 class EEComplexUnit;
