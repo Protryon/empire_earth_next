@@ -254,7 +254,8 @@ static void Addresses()
     Log("map " + aOrder);
     // the local host
     Log("local host " + N(IPAddr::GetLocalHost()));
-    LOG2("set local 7f000002 ", N(IPAddr::SetLocalHost(0x7f000002, false)), " " + N(IPAddr::GetLocalHost()));
+    // (a LAN address: a loopback one gives way to this machine's first other adapter since PR #5, see ipobj.rs)
+    LOG2("set local 0a000002 ", N(IPAddr::SetLocalHost(0x0a000002, false)), " " + N(IPAddr::GetLocalHost()));
     Log(IpShow("local addr", IPAddr::GetLocalAddr()));
     LOG2("set local bad ", N(IPAddr::SetLocalHost(0x01020304, true)), " " + N(IPAddr::GetLocalHost()));
     LOG2("set local 0 ", N(IPAddr::SetLocalHost(0, true)), " " + N(IPAddr::GetLocalHost()));
