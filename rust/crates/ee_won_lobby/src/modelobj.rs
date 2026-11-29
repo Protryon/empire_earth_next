@@ -692,7 +692,7 @@ pub(crate) fn shell_model(shell: isize) -> isize {
 /// saved settings' reads, the game's hooks (the Rust game's when the
 /// shell holds one; a plain game's, and the player's, are the base's: no C++ class overrides them since EELobbyGame
 /// and EELobbyPlayer were folded), the connection's close and the summary read over a reader of the bytes. The
-/// factories stay C++ (LobbyLogicHost.cpp's ModelHost).
+/// factories stay C++ (WONLobbyPrv.cpp's ModelHost).
 fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameCall as G;
     use EeWonModelOp as O;

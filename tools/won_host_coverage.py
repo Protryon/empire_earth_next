@@ -117,7 +117,7 @@ CHECKS = [
          hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "link_op", True)], allowed={}),
     dict(enum="EeWonRouteLogicOp", header="won_lobby/routelogic.h",
-         hosts=[LOBBY / "LobbyLogicHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "route_op"),
                # the server list and game list ops (R6 WON lobby and network round 40)
                (RS / "ee_won_lobby" / "src" / "modelobj.rs", "route_list_op"),
@@ -157,7 +157,7 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "op"),
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "popup_op")], allowed={}),
     dict(enum="EeWonLobbyOp", header="won_lobby/lobbyhost.h",
-         hosts=[LOBBY / "LobbyLogicHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "lobby_ref"),
                (RS / "ee_won_lobby" / "src" / "modelobj.rs", "lobby_op"),
                (RS / "ee_won_lobby" / "src" / "lanown.rs", "op"),
@@ -175,7 +175,7 @@ CHECKS = [
                      "over modelbuf.rs summary_bytes); lobbyops.rs's composition of it reaches the drivers' hosts only"
                   for v in ("GameWriteSummary", "WbufSink")}),
     dict(enum="EeWonLogicOp", header="won_lobby/logics.h",
-         hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "WONLobbyPrv.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          # the cases whose statements are Rust (R6 WON round 32)
          rust=[(RS / "ee_won_lobby" / "src" / "netlogicops.rs", "logic_op"),
                # the ping logic's reads and writes of a game's members (R6 WON lobby/net round 44)
@@ -228,7 +228,7 @@ CHECKS = [
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
-         hosts=[LOBBY / "LobbyLogicHost.cpp"],
+         hosts=[LOBBY / "WONLobbyPrv.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "logicsplit.rs", "dlg_op"),
                # the components' members and calls (R6 WON lobby/net round 44)
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlglogic_op"),
