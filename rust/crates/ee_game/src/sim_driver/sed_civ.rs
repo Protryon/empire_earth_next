@@ -183,21 +183,25 @@ fn upgrade_list(count: O, at: O, p: usize) -> Vec<c_ulong> {
     (0..h(count, p, &[])).map(|i| h(at, p, &[i]) as c_ulong).collect()
 }
 
+fn civ_list(list: &ee_sim::units::player_civ::EeCivUpgradeList) -> Vec<c_ulong> {
+    list.as_slice().iter().map(|&u| u as c_ulong).collect()
+}
+
 /// A civilization's name, points and upgrades (`label none` without one).
 fn civ_digest(label: &str, civ: usize) -> String {
     if civ == 0 {
         return format!("  {label} none");
     }
-    let f = *crate::civilization::fields(civ);
+    let f = &*crate::civilization::fields(civ);
     format!(
         "  {label} name={} points={} max={} unchanged={} nopoints={} bought={} deferred={}",
-        quoted(&ht(O::CivName, civ, 0)),
+        quoted(&String::from_utf8_lossy(f.mName.bytes())),
         f.mAvailablePoints,
         f.mMaxPoints,
         f.mUnchanged as i64,
         f.mNoPointsAdded as i64,
-        upgrades(&upgrade_list(O::CivPurchasedCount, O::CivPurchasedAt, civ)),
-        upgrades(&upgrade_list(O::CivDeferredCount, O::CivDeferredAt, civ))
+        upgrades(&civ_list(&f.mPurchasedUpgrades)),
+        upgrades(&civ_list(&f.mDeferredUpgrades))
     )
 }
 

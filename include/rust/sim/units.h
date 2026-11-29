@@ -19217,6 +19217,18 @@ int64_t ee_units_player_body(void *player,
 /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
 void ee_units_player_units_swapped(void *player, void *const (*swaps)[2], size_t n, void *vector);
 
+/// `mList.clear()` (the C++'s clears: the builder's, the editor's).
+///
+/// # Safety
+/// `list` is a live civilization's list.
+void ee_civ_upgrades_clear(EeCivUpgradeList *list);
+
+/// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
+///
+/// # Safety
+/// `civilization` is a civilization being destroyed.
+void ee_civ_free(EeGameCivFields *civilization);
+
 /// The diplomacy on player `other` (an `EEPlayer*`): `what` 0 `SetDiplomaticStance(other, stance, map)` (`flag`:
 /// a map), 1 `AddSightSharer(other)`, 2 `RemoveSightSharer(other)`, 3 `SetSharedLOS(flag)`.
 ///

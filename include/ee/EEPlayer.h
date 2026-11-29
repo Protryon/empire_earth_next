@@ -13,6 +13,7 @@
 #include "ee/EECivilization.h"          // held by value (+0x468)
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
+#include "rust/game/records.h"     // EeRtsUnitBucket (ee_game rts units.rs)
 class FSFile;
 // the same as a Rust host callback on an FSFile* context (the statistics', events' and queued improvements' saves)
 int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);

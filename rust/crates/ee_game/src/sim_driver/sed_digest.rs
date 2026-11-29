@@ -878,7 +878,7 @@ pub fn players_digest(out: &mut Vec<String>) {
             t.mEndEpoch,
             caps.join(","),
             (gc::map::shared_los(q) as i64),
-            h(O::PlayerPurchasedUpgrades, q, &[]) as u64,
+            crate::civilization::fields(h(O::PlayerCivilization, q, &[]) as usize).mPurchasedUpgrades.mCount as u64,
             format_g(crate::civilization::fields(h(O::PlayerCivilization, q, &[]) as usize).mAvailablePoints as f64)
         );
         if p > 0 {

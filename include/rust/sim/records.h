@@ -2520,6 +2520,29 @@ struct EeUnitsPlayerRefs {
   const EeUnitsPlayerStats *stats;
 };
 
+/// A civilization's upgrade list: its elements (a Rust `Vec<u32>`'s buffer: null when it never had one), count and
+/// capacity. C++ reads `mItems[i]` and `mCount`; it changes a list only through [`ee_civ_upgrades_clear`].
+struct EeCivUpgradeList {
+  uint32_t *mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECivilization`'s members (their C++ names; the class's only base, so a civilization's address is its record's).
+struct EeGameCivFields {
+  /// the bought upgrades (saved)
+  EeCivUpgradeList mPurchasedUpgrades;
+  /// the bought upgrades of the deferred kind a loaded game applies at its first tick (`Reapply`, `ApplyDeferred`)
+  EeCivUpgradeList mDeferredUpgrades;
+  /// the civilization's name (saved)
+  UWideString mName;
+  /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
+  unsigned long mAvailablePoints;
+  unsigned long mMaxPoints;
+  bool mNoPointsAdded;
+  bool mUnchanged;
+};
+
 /// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
 /// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
 struct EeUnitsPlayerEventList {

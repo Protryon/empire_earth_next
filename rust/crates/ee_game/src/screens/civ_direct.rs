@@ -1073,46 +1073,46 @@ pub(crate) fn cb_list_set_colour(list: usize, red: f32, green: f32, blue: f32) {
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-fn civ(c: usize) -> EeGameCivFields {
+fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
     if c == 0 {
-        return EeGameCivFields::default();
+        return R::default();
     }
-    *crate::civilization::fields(c as crate::gamecpp::P)
+    f(crate::civilization::fields(c as crate::gamecpp::P))
 }
 
 /// `civ->GetAvailablePoints()`.
 pub(crate) fn cbh_civ_available(c: usize) -> i32 {
-    civ(c).mAvailablePoints as c_long as i32
+    civ(c, |v| v.mAvailablePoints as c_long as i32)
 }
 
 /// `civ->GetUnchanged()`.
 pub(crate) fn cbh_civ_unchanged(c: usize) -> i32 {
-    civ(c).mUnchanged as i32
+    civ(c, |v| v.mUnchanged as i32)
 }
 
 /// `civ->GetMaxPoints()`.
 pub(crate) fn cbh_civ_max(c: usize) -> i32 {
-    civ(c).mMaxPoints as c_long as i32
+    civ(c, |v| v.mMaxPoints as c_long as i32)
 }
 
 /// `civ->mAvailablePoints` (the civilization capture's).
 pub(crate) fn civc_civ_available(c: usize) -> u32 {
-    civ(c).mAvailablePoints as u32
+    civ(c, |v| v.mAvailablePoints as u32)
 }
 
 /// `civ->mMaxPoints`.
 pub(crate) fn civc_civ_max(c: usize) -> u32 {
-    civ(c).mMaxPoints as u32
+    civ(c, |v| v.mMaxPoints as u32)
 }
 
 /// `civ->mNoPointsAdded`.
 pub(crate) fn civc_civ_no_points(c: usize) -> bool {
-    civ(c).mNoPointsAdded
+    civ(c, |v| v.mNoPointsAdded)
 }
 
 /// `civ->mUnchanged`.
 pub(crate) fn civc_civ_unchanged(c: usize) -> bool {
-    civ(c).mUnchanged
+    civ(c, |v| v.mUnchanged)
 }
 
 // ---- player/tech lane, round 4: the class upgrades, the tech trees, the player's powers and the civilization's
@@ -1238,24 +1238,22 @@ pub(crate) fn civc_civ(player: usize) -> usize {
     cbh_player_civ(player)
 }
 
-/// The civilization's `std::vector<EECivUpgrade>` `which` (0 `mPurchasedUpgrades`, 1 `mDeferredUpgrades`, after
-/// its base `EeGameCivFields`): its begin and end.
-fn civ_list(c: usize, which: usize) -> (usize, usize) {
-    let word = core::mem::size_of::<usize>();
-    let at = c + core::mem::size_of::<EeGameCivFields>().next_multiple_of(word) + which * 3 * word;
-    // SAFETY: a live civilization's vector: its begin and end pointers are its first two words (MSVC, libstdc++,
-    // libc++)
-    unsafe { (*(at as *const usize), *((at + word) as *const usize)) }
+/// The civilization's upgrade list `which` (0 `mPurchasedUpgrades`, 1 `mDeferredUpgrades`: Rust-owned arrays).
+fn civ_list<'a>(c: usize, which: usize) -> &'a [u32] {
+    let v = crate::civilization::fields(c as crate::gamecpp::P);
+    if which == 0 {
+        v.mPurchasedUpgrades.as_slice()
+    } else {
+        v.mDeferredUpgrades.as_slice()
+    }
 }
 
 fn civ_list_len(c: usize, which: usize) -> usize {
-    let (begin, end) = civ_list(c, which);
-    (end - begin) / core::mem::size_of::<u32>()
+    civ_list(c, which).len()
 }
 
 fn civ_list_at(c: usize, which: usize, i: usize) -> u32 {
-    // SAFETY: the vector's element i (the caller's index is in range, as the C++'s was)
-    unsafe { *((civ_list(c, which).0 + i * core::mem::size_of::<u32>()) as *const u32) }
+    civ_list(c, which)[i]
 }
 
 /// `civ->GetPurchasedUpgrades().size()`.
@@ -1295,5 +1293,5 @@ pub(crate) fn civm_purchased_count(player: usize) -> usize {
 
 /// `player->mCivilization.GetPurchasedUpgrades().data()`.
 pub(crate) fn civm_purchased_data(player: usize) -> usize {
-    civ_list(cbh_player_civ(player), 0).0
+    civ_list(cbh_player_civ(player), 0).as_ptr() as usize
 }
