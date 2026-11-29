@@ -296,3 +296,11 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 - 87 + 28 + 15 unit-utility host cases in Rust (uu_cases.rs), 30 Graphics Thread host cases; EERenderObject.cpp holds the Graphics Thread's C++ remainder.
 - Measure: -445 C++ lines, -12 files before batch 34; after merging it (game core 20 folded the same Graphics Thread units), against origin/rust 318d77d04: 65,787 / 94 -> 65,537 / 91 (-250, -3).
 - Left: the strings step, NEMessage/Network Engine (NEMessage virtuals), File System.cpp, EEFOFindNewTargetNearOldTarget's C++ calls, EERenderObject.cpp, Graphics Engine.cpp, User Interface.cpp.
+
+## Round 20 (LLE/UI round 7: branch `rust-lleui7`, forks `rust-lleui7-a` (File System), `-b` (strings), 2026-11-29)
+
+- First: round 6 merged with units 17 and scenario 1 (a98f83d28, staged as round 6), then game core 21 (2f3270ff9, staged as 438017f15) and WON GUI 46.
+- Units gone (3): File System.cpp (fork A: the C++ files read and written by their kind, FSFile's mKind; the startup strings Rust-owned; the sound and mixer file calls in ee_base), NEMessage.cpp and Network Engine.cpp (the messages Rust objects by kind, ee_game lle nemsg.rs; NEMRecord's members read in place, its inputs a Rust list; the C++ kept to five registered lambdas, kNECppCalls).
+- Strings step, part (fork B): the screens' three file lists and the campaign editor's lines Rust lists, four language-string prints formatted in Rust (str_direct.rs c_print).
+- Measure: -402 C++ lines, -3 files (fork A -68/-1 staged with 2f3270ff9; against origin/rust 4b8d3fef7: 63,555 / 76 -> 63,221 / 74, -334 / -2).
+- Left: the strings step's rest (the vector lists behind other lanes' APIs; the record a Rust buffer once UFormat's vsprintf goes), the Graphics Thread fold (EEGraphics.cpp), Graphics Engine.cpp, User Interface.cpp, EEUserInterface.cpp, EEScreens.cpp, EEFOFindNewTargetNearOldTarget.cpp's C++ calls; the C++ message classes keep their vtables (game core's EEMessage family); the lane's class families.

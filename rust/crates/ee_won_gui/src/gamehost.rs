@@ -94,6 +94,21 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
     })
 }
 
+/// cbindgen:ignore
+mod plat {
+    use std::ffi::{c_char, c_void};
+    extern "C" {
+        pub fn PlatClipboardGetText() -> *mut c_char;
+        pub fn PlatClipboardSetText(text: *const c_char) -> i32;
+        pub fn free(p: *mut c_void);
+    }
+}
+
+/// The platform's clipboard calls (PlatWindow.h; WindowManager.cpp's kClipFns until R6 WON GUI round 47).
+fn clip_fns() -> crate::clipobj::EeWonClipFns {
+    crate::clipobj::EeWonClipFns { get: plat::PlatClipboardGetText, set: plat::PlatClipboardSetText, free: plat::free }
+}
+
 /// `c`'s Rust object of `kind` as its type.
 fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
     // SAFETY: the game's live widget `c` (the ops' contracts); `T` is the type `kind` names
@@ -204,6 +219,24 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             unsafe {
                 crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
             }
+        }
+        // ---- the component services every widget's host gave (GuiHost.cpp's ComponentOp)
+        // `mParent->SetCursor(CursorOf(a))`
+        Op::SetParentCursor => {
+            let p = crate::compmem::get(comp).parent;
+            z(kc(p, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0))
+        }
+        // `NewGUIStringData(Clipboard::Get())`: the clipboard's text (no reference)
+        Op::ClipboardText => {
+            let w = crate::clipobj::get(&clip_fns());
+            let units: Vec<u32> = w.iter().map(|&c| c as u32).collect();
+            crate::guistrobj::gstr_from_units(&units) as isize
+        }
+        // `Clipboard::Set(*(const GUIString*)a)`
+        Op::ClipboardSetText => {
+            let w: Vec<ee_base::plat_core::string::WChar> = text(a).iter().map(|&c| c as _).collect();
+            crate::clipobj::set(&clip_fns(), &w);
+            0
         }
         // ---- the parts the widgets make (GuiHost.cpp's)
         Op::NewComponent => crate::compmade::new_component(),
@@ -379,4 +412,183 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
         }
         _ => 0,
     })
+}
+
+/// An image's width and height (`Image::GetWidth()`, `GetHeight()`: the Rust image's, as unsigned shorts).
+fn image_size(image: isize) -> (i32, i32) {
+    // SAFETY: a live image handle: its Rust image at its offset
+    let r = unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
+    // SAFETY: the handle's live Rust image
+    match unsafe { r.as_ref() } {
+        Some(i) => (i.width() as u16 as i32, i.height() as u16 as i32),
+        None => (0, 0),
+    }
+}
+
+/// Runs a draw plan on the Graphics `g` with `slots`.
+fn draw(g: isize, ops: &[crate::guidraw::EeWonDrawOp], slots: &crate::gfxrun::EeWonDrawSlots) {
+    // SAFETY: the paint's live Graphics (a Graphics is gfxrun.rs's record), the plan and its slots
+    unsafe { crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, ops.as_ptr(), ops.len(), slots) };
+}
+
+/// ImageComponent's GetDesiredSize (the image's size, 10 x 10 without one) and Paint (the base's, then the image
+/// stretched, once or tiled: guidraw.rs image_component_paint).
+pub(crate) unsafe extern "C" fn image_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: KC,
+    a: isize,
+    b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    let c = me as isize;
+    let at = crate::records::EE_WON_COMPONENT_SIZE;
+    // SAFETY: the layer's live image component: its members after Component's
+    let (image, tile, stretch) =
+        unsafe { (member(c, at), *((c as usize + at + 8) as *const bool), *((c as usize + at + 9) as *const bool)) };
+    match k {
+        KC::DesiredSize => {
+            let (w, h) = if image != 0 { image_size(image) } else { (10, 10) };
+            // SAFETY: the call's two ints
+            unsafe { (*(a as *mut i32), *(b as *mut i32)) = (w, h) };
+        }
+        KC::Paint => {
+            // SAFETY: the live component; below this layer
+            unsafe { crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0) };
+            let (iw, ih) = if image != 0 { image_size(image) } else { (0, 0) };
+            let r = crate::compmem::get(c).bounds;
+            let ops = crate::guidraw::image_component_paint(image != 0, stretch, tile, iw, ih, r.width, r.height);
+            let mut slots = crate::gfxrun::EeWonDrawSlots::default();
+            slots.images[0] = image as *mut c_void;
+            draw(a, &ops, &slots);
+        }
+        // SAFETY: the dispatch's flag
+        _ => unsafe { *done = false },
+    }
+    0
+}
+
+/// RectangleComponent's Paint: the base's, then the fill and the outline, each when set (guidraw.rs
+/// rectangle_paint).
+pub(crate) unsafe extern "C" fn rect_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: KC,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    if k != KC::Paint {
+        // SAFETY: the dispatch's flag
+        unsafe { *done = false };
+        return 0;
+    }
+    let c = me as isize;
+    let at = crate::records::EE_WON_COMPONENT_SIZE;
+    // SAFETY: the live component; below this layer
+    unsafe { crate::compobj::ee_won_comp_base(me, KC::Paint, a, 0, 0) };
+    // SAFETY: the layer's live rectangle component: its two ints after Component's
+    let (solid, outline) = unsafe { (*((c as usize + at) as *const i32), *((c as usize + at + 4) as *const i32)) };
+    let r = crate::compmem::get(c).bounds;
+    draw(a, &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height), &crate::gfxrun::EeWonDrawSlots::default());
+    0
+}
+
+/// A layer function's signature, for the plain classes' small layers below.
+macro_rules! small_layer {
+    ($name:ident, |$me:ident, $k:ident, $a:ident| $body:block) => {
+        pub(crate) unsafe extern "C" fn $name(
+            $me: *mut c_void,
+            _obj: *mut c_void,
+            $k: KC,
+            $a: isize,
+            _b: isize,
+            _c: isize,
+            done: *mut bool,
+        ) -> isize {
+            #[allow(clippy::redundant_closure_call)]
+            let r: Option<isize> = (|| $body)();
+            match r {
+                Some(r) => r,
+                None => {
+                    // SAFETY: the dispatch's flag
+                    unsafe { *done = false };
+                    0
+                }
+            }
+        }
+    };
+}
+
+// ListAreaToolTip's Paint: the Rust tip's (tipobj.rs)
+small_layer!(tip_layer, |me, k, a| {
+    (k == KC::Paint).then(|| {
+        // SAFETY: the layer's live tip and its paint's Graphics
+        unsafe { crate::tipobj::ee_won_tip_call(me, None, crate::tipobj::EeWonTipCall::Paint, a) };
+        0
+    })
+});
+
+// ScrollAreaViewport's SetCursor (its scroll area's), ChildStateChanged (ignored) and ChildInvalidated (the repaint
+// through the nested views: its Rust container's viewport part)
+small_layer!(viewport_layer, |me, k, a| {
+    let ct = crate::compmem::get(me as isize).ct as *const crate::ctobj::EeWonContainer;
+    // SAFETY: the viewport's live container
+    let call = |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
+    match k {
+        KC::SetCursor => {
+            let area = call(crate::ctobj::EeWonCtCall::GetField, crate::ctobj::EeWonCtField::ViewportArea as isize, 0);
+            Some(z0(kc(area, KC::SetCursor, a, 0, 0)))
+        }
+        KC::ChildStateChanged => Some(0),
+        KC::ChildInvalidated => Some(isize::from(call(crate::ctobj::EeWonCtCall::VpChildInvalidated, a, 0) != 0)),
+        _ => None,
+    }
+});
+
+// BrowserComponent's AddedToParent: its Rust record's
+small_layer!(browser_layer, |me, k, _a| {
+    (k == KC::AddedToParent).then(|| {
+        // SAFETY: the layer's live browser: its Rust record after its view
+        let b = unsafe { member(me as isize, crate::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>()) };
+        // SAFETY: the browser's live Rust record
+        unsafe {
+            crate::browserobj::ee_won_browser_call(
+                b as *const crate::browserobj::EeWonBrowser,
+                crate::browserobj::EeWonBrowserCall::AddedToParent,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        };
+        0
+    })
+});
+
+// MSButtonBase's SetTextHook (`mText->SetText(t)`, then the Rust button's TextSet) and GetText (`mText->GetText()`)
+small_layer!(ms_text_layer, |me, k, a| {
+    let w = crate::wrapobj::msbtn_text(me as isize)?;
+    match k {
+        KC::SetTextHook => {
+            crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::SetText, a)?;
+            let o = find(me as isize, G::MsButton);
+            if !o.is_null() {
+                // SAFETY: the button's live Rust MS button
+                unsafe {
+                    crate::msbtnobj::ee_won_msbtn_call(o as _, crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0)
+                };
+            }
+            Some(0)
+        }
+        KC::ButtonText => crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::Text, 0),
+        _ => None,
+    }
+});
+
+fn z0(_: isize) -> isize {
+    0
 }

@@ -77,6 +77,7 @@
 #include "ee/EEUnitPicker.h"
 #include "ee/EEMiniMap.h"
 #include "ee/EEWonNet.h"
+#include "rust/won_lobby/wonnet.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEGameSound.h"
@@ -1206,7 +1207,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::NewCalamityHelper: return P64(static_cast<FSPersistent*>(new EEPCalamityHelper));
     case O::SoundSetMuted: gSoundManager->SetIsMuted(a[0] != 0);
         break;
-    case O::WonNetClearGameList: gWonNet->ClearGameList();
+    case O::WonNetClearGameList: ee_won_wonnet_call(gWonNet, EeWonNetCall::ClearGameList, 0, 0, 0);
         break;
     case O::ScenarioPrepare: gWorld.mScenarioManager->Prepare();
         break;
@@ -1780,7 +1781,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::CommDeleteDetached: delete std::exchange(gCommunications, nullptr);
         break;
-    case O::WonNetDeleteDetached: delete std::exchange(gWonNet, nullptr);
+    case O::WonNetDeleteDetached: ee_won_wonnet_free(std::exchange(gWonNet, nullptr));
         break;
     case O::UserInterfaceDelete: delete std::exchange(gUserInterface, nullptr);
         break;
@@ -1990,9 +1991,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // round 12, fork D (gamecpp window_pump.rs)
     case O::C12GameWindowSize: return gGameWindow == NULL ? 0 : a[0] == 0 ? ee_ge_win_size(gGameWindow->mRust, false) : ee_ge_win_size(gGameWindow->mRust, true);
-    case O::C12WonNetCffdd: ((EEWonNet*)p)->FnCFFDD(0);
+    case O::C12WonNetCffdd: ee_won_wonnet_call((EeWonNet*)p, EeWonNetCall::FnCFFDD, 0, 0, 0);
         break;
-    case O::C12WonNetCfff2: ((EEWonNet*)p)->FnCFFF2();
+    case O::C12WonNetCfff2: ee_won_wonnet_call((EeWonNet*)p, EeWonNetCall::FnCFFF2, 0, 0, 0);
         break;
     case O::RunFsInitialize: FSInitialize("");
         break;

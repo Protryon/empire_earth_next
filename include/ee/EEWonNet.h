@@ -24,6 +24,7 @@ class UITextLabel;
 struct EeWonAuthCtx; // rust/ee_won.h (authobj.rs: AuthContext)
 #include "rust/won_net/ipobj.h" // IPAddr's value (ipobj.rs) and EeWonAddr (servctx.rs)
 #include "rust/won_gui/guistrobj.h" // RefCount::Release's texts
+#include "rust/won_net/rc.h" // RefCountFree's registration
 #include "rust/won_net/dirlist.h"
 #include "rust/won_lobby/records.h" // EEWonNetGameInfo's record
 #include "ee/wonapi/WONStringCompare.h" // WStringToString and the other string utilities
@@ -119,6 +120,14 @@ public:
 
     mutable volatile int32_t mRefCount;     // +0x04
 };
+// the last reference's free when Rust drops it (ee_won rc.rs: the Rust callers' AddRef and Release, R6 WON lobby
+// and network round 44): Release's tail
+inline void RefCountFree(void* inObject)
+{
+    RefCount* r = static_cast<RefCount*>(inObject);
+    if (*reinterpret_cast<void**>(r) != NULL) delete r; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(r));
+}
+inline const bool sRefCountFree = (ee_won_rc_set_free(RefCountFree), true);
 
 // WONAPI's lock (no vtable: the lobby lock's `$E` ctor 0x297ef1 pushes the global's address straight to
 // InitializeCriticalSection; layout inferred; moved here from wonapi/WONLobbyResource.h: ServerContext
@@ -287,43 +296,12 @@ struct EEWonNetGameInfo : EeWonNetInfoFields {
 
 struct EeWonNet; // rust/won_lobby/wonnet.h
 
-// The game's WON front end (R6 WON round 31: whole in Rust, ee_won_lobby wonnet.rs). The data (the strings, the
-// game, room and client maps, the joined game's info, the ids and flags; the original's +0x054..+0x18e) are the
-// Rust object's, and so are the C++ objects it held (R6 WON lobby and network round 35: the locks, the routing
-// connection, the server contexts, the lobby and its window, the user, the server list, the ops and the cancel
-// flags of the original's +0x004..+0x189 are wonnet.rs's EeWonNetObjects, read by the host through
-// ee_won_wonnet_objects); this class forwards every method (EEWonNet.cpp). Dead in AoC: gWonNet is never created
-// (the base game's 0x4c55df).
-// R6 WON lobby and network round 37: the screens' calls (ConnectToLobby 0xcd7d2, HostGame 0xce9e1, JoinGame,
-// JoinRoom, RefreshGameList 0xcfc91, UpdateGameList 0xcfa56, UpdateAccount 0xd0001, OpenUpdateAccount, SendChat,
-// UpdateRoomList 0xd1104, the game list's port and the room list's changed flag) are EeWonNetCalls the front end's
-// host makes on the Rust object (ee/EEWonFrontHost.inl), and so are the base game's Initialize 0x4c9e16,
-// GetTitanServerList 0x4c9883 and Login 0x4c91a3; the forwards left are the other units' calls.
-class EEWonNet {
-public:
-    void FnCFFDD(long inArg);               // 0xcffdd (window message 0x433; provisional name)
-    void FnCFFF2();                         // 0xcfff2 (window message 0x434; provisional name)
-    // 0xcdd5e: connects to the server the server list's Ok picked
-    void SelectServer(const std::wstring& inName, WONAPI::IPAddr inAddress);
-    void LeaveRoom();                       // 0xcffd8 (jmp 0xcf99b; the game room's Back)
-    // (the lobby's Start/Cancel; provisional names, by address)
-    void GetGameInfo(EEWonNetGameInfo& outInfo);
-    void SetGameInfo(EEWonNetGameInfo& inInfo);
-    void ClearGameList();
-    bool RejoinRoom(bool inFlag);
-    void PlayerJoined();                                // 0xe123d (an empty body, ICF-folded; EEClient 0xb80ef)
-    bool GetIsBehindFirewall();             // +0x186 (EEAJoinOrHostAGame: the connection request's firewall flag)
-    std::wstring GetRoomName();             // +0x074 (the game room screen shows it)
-
-    // dead in AoC (gWonNet is never created; /OPT:REF dropped it), live in the base game 0x4c55df
-    EEWonNet();
-    // the main screen deletes gWonNet through vtable slot 0 (0x1e212d): a virtual dtor, no RTTI
-    virtual ~EEWonNet();
-
-    EeWonNet* mRust;                        // the front end and its C++ objects (owned)
-};
-
-extern EEWonNet* gWonNet;
+// The game's WON front end (R6 WON round 31: whole in Rust, ee_won_lobby wonnet.rs, its calls EeWonNetCalls): the
+// data and the C++ objects it holds are the Rust object's (EeWonNetObjects, read through ee_won_wonnet_objects).
+// Dead in AoC: gWonNet is never created (the base game's 0x4c55df), so the game has no C++ side of it since R6 WON
+// lobby and network round 44 (EEWonNet.cpp, its host's statements and EEAWonNet are the driver's,
+// tests/won/won_wonnet_host.inl and won_action_host.inl; the callers call the Rust object)
+extern EeWonNet* gWonNet;
 extern UWideString& gHostedGameName;         // 0x530790 (HostGame stores the name; the game room screen shows it)
 
 // 0x27c3 (first unit; provisional name): the user/game name is acceptable

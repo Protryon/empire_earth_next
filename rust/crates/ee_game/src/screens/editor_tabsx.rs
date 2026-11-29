@@ -929,7 +929,14 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
+        #[cfg(not(test))]
+        pub fn ee_screenscpp_ui_object_reference(object: *mut c_void);
+        #[cfg(not(test))]
+        pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
+        #[cfg(not(test))]
+        pub fn ee_screenscpp_see_of(event: *mut c_void) -> *mut c_void;
+        #[cfg(not(test))]
+        pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
 }
 
@@ -1122,7 +1129,284 @@ pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
     }
 }
-statements!(seex, ee_screenscpp_seex);
+/// The kept text (`gSefxText` of the events' statements: the epoch titles and the slider's print) and the epoch
+/// titles (`sSeexNames`).
+#[cfg(not(test))]
+static SEEX_TEXTS: std::sync::Mutex<(Vec<u8>, Vec<Vec<u8>>)> = std::sync::Mutex::new((Vec::new(), Vec::new()));
+
+/// The form events' statements (once EEUIFSETRBPaintType.cpp's `ee_screenscpp_seex`), all in Rust: the reference and
+/// the post through the UI's exports, the events and actions made by their C++ shells' makers, the slider's text
+/// printed in Rust (`c_float_text`), the place fills, the epoch titles' combo box on the toolkit's Rust objects.
+#[cfg(not(test))]
+pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    use crate::screens::editor_direct::combo_append_lines;
+    use crate::screens::hud_direct::label_set_text;
+    use ee_ui::comboobj::EeUiComboCall;
+    use ee_ui::direct;
+    let out = |i: &mut [i32; 4], v: usize| {
+        (i[0], i[1]) = (v as u32 as i32, (v as u64 >> 32) as u32 as i32);
+        0
+    };
+    let texts = || SEEX_TEXTS.lock().unwrap_or_else(|e| e.into_inner());
+    let by_id = |id: i32| {
+        direct::form_call(p[0] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as c_ulong as isize, 0)
+    };
+    // SAFETY: (every call) the statement's contract: p0 (and p1) live objects of the op's kind
+    unsafe {
+        match op {
+            EE_SCREENS_SEEX_REFERENCE => {
+                sys::ee_screenscpp_ui_object_reference(p[0] as *mut c_void);
+                0
+            }
+            EE_SCREENS_SEEX_NEW_VIEWPORT => {
+                use crate::screens::editor_events::EE_SCREENS_SEE_CHANGE_VIEWPORT;
+                let e = crate::screens::editor_whole_ffi::ee_screens_see_new(
+                    EE_SCREENS_SEE_CHANGE_VIEWPORT,
+                    core::ptr::null_mut(),
+                );
+                out(i, sys::ee_screenscpp_see_wrap(e as *mut c_void) as usize)
+            }
+            EE_SCREENS_SEEX_EVENT_RUST => out(i, sys::ee_screenscpp_see_of(p[0] as *mut c_void) as usize),
+            EE_SCREENS_SEEX_POST_EVENT => match crate::screens::ui_objects::ui() {
+                Some(ui) => crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
+                    ui,
+                    p[0] as *mut c_void,
+                    core::ptr::null_mut(),
+                ) as i32,
+                None => 0,
+            },
+            EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
+                use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
+                let args = [0i32; 4];
+                out(
+                    i,
+                    sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args.as_ptr()) as usize,
+                )
+            }
+            EE_SCREENS_SEEX_PRINT => {
+                let format = core::ffi::CStr::from_ptr(p[1] as *const core::ffi::c_char).to_bytes();
+                texts().0 = c_float_text(format, f[0] as f64);
+                0
+            }
+            EE_SCREENS_SEEX_LABEL_TEXT => {
+                let t = texts().0.clone();
+                label_set_text(p[0] as direct::Cpp, &t);
+                0
+            }
+            EE_SCREENS_SEEX_FILL_SCENARIO => {
+                super::editor_trigx_ffi::ee_screens_trgx_fill_scenario(
+                    p[0] as *mut c_void,
+                    p[1] as *mut c_void,
+                    i[0] != 0,
+                );
+                0
+            }
+            EE_SCREENS_SEEX_FILL_AREA_OBJECT => {
+                let (label, combo) = (by_id(i[0]), by_id(i[1]));
+                super::editor_trigx_ffi::ee_screens_trgx_fill_area_object(
+                    label as *mut c_void,
+                    combo as *mut c_void,
+                    i[2] != 0,
+                );
+                0
+            }
+            EE_SCREENS_SEEX_NAMES_CLEAR => {
+                texts().1.clear();
+                0
+            }
+            EE_SCREENS_SEEX_EPOCH_TITLE => {
+                let id = ee_sim::tech::tech_ids::ee_tech_epoch_title_id(i[0] as u32 as c_long as i32);
+                // (UResourceFile::GetString: the text unchanged and the error recorded for a missing string)
+                match ee_base::util::strings::resource_string_for_get(id as u16) {
+                    Some(t) => texts().0 = t.into_iter().take_while(|&b| b != 0).collect(),
+                    None => {
+                        ee_base::error::ee_error_record_native(1814);
+                    }
+                }
+                0
+            }
+            EE_SCREENS_SEEX_NAMES_PUSH => {
+                let mut k = texts();
+                let t = k.0.clone();
+                k.1.push(t);
+                0
+            }
+            EE_SCREENS_SEEX_COMBO_CLEAR => {
+                direct::combo_call(p[0] as direct::Cpp, EeUiComboCall::DeleteAllEntries, 0, 0);
+                0
+            }
+            EE_SCREENS_SEEX_COMBO_APPEND => {
+                let names = texts().1.clone();
+                combo_append_lines(p[0] as direct::Cpp, &names);
+                0
+            }
+            EE_SCREENS_SEEX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count(),
+            crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {
+                !crate::screens::ui_objects::editor_form().is_null() as i32
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// The CRT's `sprintf(text, format, value)` of one floating conversion (`%f`, `%e`, `%g` with the flags `-`, `+`,
+/// space, `#`, `0`, a width and a precision; `%%`), the rest of the format copied: the slider labels' formats
+/// ("%2.0f", "%#2.1f", "%g").
+pub fn c_float_text(format: &[u8], value: f64) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < format.len() {
+        if format[k] != b'%' {
+            out.push(format[k]);
+            k += 1;
+            continue;
+        }
+        let start = k;
+        k += 1;
+        let (mut left, mut plus, mut space, mut alt, mut zero) = (false, false, false, false, false);
+        while let Some(&c) = format.get(k) {
+            match c {
+                b'-' => left = true,
+                b'+' => plus = true,
+                b' ' => space = true,
+                b'#' => alt = true,
+                b'0' => zero = true,
+                _ => break,
+            }
+            k += 1;
+        }
+        let mut width = 0usize;
+        while let Some(c) = format.get(k).filter(|c| c.is_ascii_digit()) {
+            width = width * 10 + (c - b'0') as usize;
+            k += 1;
+        }
+        let mut precision = None;
+        if format.get(k) == Some(&b'.') {
+            k += 1;
+            let mut n = 0usize;
+            while let Some(c) = format.get(k).filter(|c| c.is_ascii_digit()) {
+                n = n * 10 + (c - b'0') as usize;
+                k += 1;
+            }
+            precision = Some(n);
+        }
+        while matches!(format.get(k), Some(b'l' | b'L' | b'h')) {
+            k += 1;
+        }
+        let Some(&conversion) = format.get(k) else {
+            out.extend_from_slice(&format[start..]);
+            break;
+        };
+        k += 1;
+        let body = match conversion {
+            b'%' => {
+                out.push(b'%');
+                continue;
+            }
+            b'f' | b'F' => fixed(value.abs(), precision.unwrap_or(6), alt),
+            b'e' | b'E' => exponent(value.abs(), precision.unwrap_or(6), alt, conversion == b'E'),
+            b'g' | b'G' => general(value.abs(), precision.unwrap_or(6), alt, conversion == b'G'),
+            _ => {
+                out.extend_from_slice(&format[start..k]);
+                continue;
+            }
+        };
+        let sign: &[u8] = if value.is_sign_negative() && !value.is_nan() {
+            b"-"
+        } else if plus {
+            b"+"
+        } else if space {
+            b" "
+        } else {
+            b""
+        };
+        let length = sign.len() + body.len();
+        let pad = width.saturating_sub(length);
+        if left {
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+            out.extend(core::iter::repeat_n(b' ', pad));
+        } else if zero && value.is_finite() {
+            out.extend_from_slice(sign);
+            out.extend(core::iter::repeat_n(b'0', pad));
+            out.extend_from_slice(&body);
+        } else {
+            out.extend(core::iter::repeat_n(b' ', pad));
+            out.extend_from_slice(sign);
+            out.extend_from_slice(&body);
+        }
+    }
+    out
+}
+
+/// `%.Nf` of a non-negative value (`#`: the point kept with no digits after it).
+fn fixed(v: f64, precision: usize, alt: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return if v.is_nan() { b"nan".to_vec() } else { b"inf".to_vec() };
+    }
+    let mut t = format!("{v:.precision$}").into_bytes();
+    if alt && precision == 0 {
+        t.push(b'.');
+    }
+    t
+}
+
+/// `%.Ne` of a non-negative value: the exponent signed, at least two digits.
+fn exponent(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return fixed(v, precision, alt);
+    }
+    let t = format!("{v:.precision$e}");
+    let (mantissa, e) = t.split_once('e').unwrap_or((&t, "0"));
+    let e: i32 = e.parse().unwrap_or(0);
+    let mut out = mantissa.as_bytes().to_vec();
+    if alt && precision == 0 {
+        out.push(b'.');
+    }
+    out.push(if upper { b'E' } else { b'e' });
+    out.push(if e < 0 { b'-' } else { b'+' });
+    out.extend_from_slice(format!("{:02}", e.unsigned_abs()).as_bytes());
+    out
+}
+
+/// `%.Ng` of a non-negative value: N significant digits (at least 1), the fixed form for an exponent from -4 to
+/// N-1, else the exponent form; trailing zeros (and a bare point) dropped unless `#`.
+fn general(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
+    if !v.is_finite() {
+        return fixed(v, precision, alt);
+    }
+    let p = precision.max(1);
+    // the exponent after rounding to p digits
+    let e = if v == 0.0 {
+        0
+    } else {
+        let t = format!("{:.*e}", p - 1, v);
+        t.split_once('e').map_or(0, |(_, e)| e.parse::<i32>().unwrap_or(0))
+    };
+    let mut out = if e < -4 || e >= p as i32 {
+        exponent(v, p - 1, alt, upper)
+    } else {
+        fixed(v, (p as i32 - 1 - e) as usize, alt)
+    };
+    if !alt {
+        let (digits, tail) = match out.iter().position(|&c| c == b'e' || c == b'E') {
+            Some(at) => (out[..at].to_vec(), out[at..].to_vec()),
+            None => (out.clone(), Vec::new()),
+        };
+        let mut digits = digits;
+        if digits.contains(&b'.') {
+            while digits.last() == Some(&b'0') {
+                digits.pop();
+            }
+            if digits.last() == Some(&b'.') {
+                digits.pop();
+            }
+        }
+        digits.extend_from_slice(&tail);
+        out = digits;
+    }
+    out
+}
 
 /// The elevation tab's host (also the terrain tab's ops from 900): every op composed here.
 ///

@@ -32,6 +32,24 @@ fn is_game() -> bool {
     ee_won_gui::compobj::is_game()
 }
 
+/// The one-call cases answered on the game's Rust objects (R6 WON lobby/net round 44; EELobbyGlueHost.cpp's): a
+/// lobby game's reads, a game list row's game, the paint's colour and font height, a combo box's clear.
+fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
+    use ee_won_gui::gfxobj::EeWonGfxCall as G;
+    Some(match op {
+        Op::GameRust => crate::modelobj::shell_ee(a) as isize,
+        Op::GameIsHost => crate::modelobj::game_is_host(a) as isize,
+        Op::ItemGame => crate::rows::ctl_op(crate::lobbyctl::EeWonLobbyCtlOp::RowGame, a, 0, 0).unwrap_or(isize::MIN),
+        Op::SetColor => {
+            crate::widgets::gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
+            0
+        }
+        Op::FontHeight => crate::widgets::graphics_font_height(a),
+        Op::ComboClear => crate::widgets::combo_clear(a)?,
+        _ => return None,
+    })
+}
+
 /// A lobby text (`GlueText(kind, value)`: eeglue.rs's `EeWonEeGlueText`) with one reference: a map type's name is
 /// the host's (`MapTypeTextHeld`); in a driver's world the host's `TextHeld`.
 fn text_held(kind: isize, value: isize, out: Out) -> isize {
@@ -64,6 +82,11 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
     }
     let o = |op: Op, a: isize, b: isize| field(op, a, out).unwrap_or_else(|| out(op, a, b, 0, 0, 0, 0));
     let [a, b, c, ..] = v;
+    if is_game() {
+        if let Some(r) = game_one(op, a, b) {
+            return Some(r);
+        }
+    }
     let r = match op {
         // `GUIString aText = GlueText(b, c); return g->mFont->GetStringWidth(aText, 0, aText.length());`
         Op::TextWidth => {

@@ -267,6 +267,8 @@ impl EeWonLobbyPopup {
         let (mut op, mut b) = (op, b);
         if self.model.get() {
             match op {
+                // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+                Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a).unwrap_or(0),
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::ConfigNoPingInProgress => {
                     return crate::lobbyconf::num_of(a, crate::lobbyconf::EeWonLobbyConfNum::NoPingInProgress)

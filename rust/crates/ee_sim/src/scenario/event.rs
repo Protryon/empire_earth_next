@@ -2,8 +2,8 @@
 //! lane's round 4): `EEEvent::LoadEvents`, `Trigger`, `RunEffect` with its EVRN record, the handlers (the button,
 //! the tech tree's media, the unit model and sounds, the conversions, the attributes with their EVAT records and
 //! the rescale walks, the sound, research, obsolescence and prerequisites, the gather rates) and the pathfinding
-//! functor's step, over the world's single C++ statements by operation (`EE_SCENARIO_EV_*`, `ee_scenariocpp_event`
-//! in EEEvent.cpp), in the C++'s order. The arithmetic and the decisions are ee_sim::tech::effects'. The C++ class
+//! functor's step, over the world's single statements by operation (`EE_SCENARIO_EV_*`: event_native.rs, once
+//! EEEvent.cpp's `ee_scenariocpp_event`), in the C++'s order. The arithmetic and the decisions are ee_sim::tech::effects'. The C++ class
 //! keeps its members and the effect table (`EEEvent::sEvents`, `gEventEffects`); its members forward here.
 //!
 //! The capture records (EVRN, EVAT, EVUN's unit steps and walks, EVHP) are built here with the C++'s bytes: the
@@ -1158,13 +1158,6 @@ pub extern "C" fn ee_scenario_ev_event(id: c_long) -> *mut EeScenarioEvent {
 
 // ---- the game's host and the C ABI (EEEvent.cpp's members forward here)
 
-#[cfg(not(test))]
-mod sys {
-    extern "C" {
-        pub fn ee_scenariocpp_event(op: u32, a: *const i64) -> i64;
-    }
-}
-
 /// The game's host: the C++ statements, the capture writer, the unit utilities.
 pub struct EeScenarioEvGame;
 
@@ -1217,9 +1210,13 @@ impl EvHost for EeScenarioEvGame {
                     let t = table();
                     let bytes = (t.effects.len() * std::mem::size_of::<EeScenarioEvEffect>()) as i64;
                     let args = [a[0], t.effects.as_mut_ptr() as usize as i64, bytes, 0];
-                    return sys::ee_scenariocpp_event(op, args.as_ptr());
+                    return crate::scenario::event_native::event(op, &args).unwrap_or(0);
                 }
-                crate::scenario::world_views::event(op, &a).unwrap_or_else(|| sys::ee_scenariocpp_event(op, a.as_ptr()))
+                // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
+                // neither names answers 0, as EEEvent.cpp's host did)
+                crate::scenario::world_views::event(op, &a)
+                    .or_else(|| crate::scenario::event_native::event(op, &a))
+                    .unwrap_or(0)
             })
         }
         #[cfg(test)]
@@ -1274,17 +1271,6 @@ pub extern "C" fn ee_scenario_ev_trigger(
 #[no_mangle]
 pub extern "C" fn ee_scenario_ev_load(events: *mut std::ffi::c_void, effects: *mut std::ffi::c_void) -> c_long {
     load(&mut EeScenarioEvGame, events as usize as i64, effects as usize as i64)
-}
-
-/// `EEUnitSetFunctorModifyPathfindingBehavior::Execute` (always continues the set's walk).
-#[no_mangle]
-pub extern "C" fn ee_scenario_ev_pathfinding(
-    player: *mut std::ffi::c_void,
-    terrain: c_long,
-    enabled: bool,
-    unit_type: c_long,
-) -> bool {
-    pathfinding(&mut EeScenarioEvGame, player as usize as i64, terrain, enabled, unit_type)
 }
 
 #[cfg(test)]

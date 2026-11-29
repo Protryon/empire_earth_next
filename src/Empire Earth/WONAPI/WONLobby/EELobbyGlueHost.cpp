@@ -177,34 +177,13 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     Component* aComp = reinterpret_cast<Component*>(a);
     Graphics* g = reinterpret_cast<Graphics*>(a);
     switch (inOp) {
-    case Op::Invalidate: aComp->Invalidate(); return 0;
-    case Op::Width: return aComp->Width();
-    case Op::Height: return aComp->Height();
-    case Op::IsDisabled: return reinterpret_cast<Button*>(a)->IsDisabled() ? 1 : 0;
-    case Op::IsPressed: return reinterpret_cast<Button*>(a)->IsPressed() ? 1 : 0;
-    case Op::BasePaint: aComp->BaseCall(EeWonCompCall::Paint, b); return 0;
-    case Op::SetColor: g->SetColor((unsigned long)b); return 0;
-    case Op::SetMenuBackColor: g->SetSysColor(StandardColor_MenuBack); return 0;
-    case Op::FillRect: g->FillRect((int)b, (int)c, (int)d, (int)e); return 0;
-    case Op::DrawRect: g->DrawRect((int)b, (int)c, (int)d, (int)e); return 0;
     case Op::Draw3DFrame: LobbyDraw3DFrame(*g, (int)b, (int)c, (int)d, (int)e, f != 0); return 0;
     case Op::DrawFrame: LobbyDrawFrame(*g, (int)b, (int)c, (int)d, (int)e, f != 0); return 0;
     case Op::ChooserRust: return (intptr_t)reinterpret_cast<EELobbyColorChooser*>(a)->mRust;
-    case Op::SetDesiredSize: aComp->SetDesiredSize((int)b, (int)c); return 0;
     case Op::AddListener: aComp->AddListener(ee_won_listener_comp(reinterpret_cast<Component*>(b))); return 0;
-    case Op::Parent: return (intptr_t)aComp->mParent;
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
-    case Op::LocalToRoot: aComp->LocalToRoot(*reinterpret_cast<int*>(b), *reinterpret_cast<int*>(c)); return 0;
-    case Op::FireColorChanged: aComp->Fn2F5380(100064, 0); return 0;
-    case Op::BaseEvent: reinterpret_cast<Button*>(a)->BaseCall(EeWonCompCall::HandleEvent, b); return 0;
-    case Op::BaseAddedToParent: aComp->BaseCall(EeWonCompCall::AddedToParent); return 0;
-    case Op::BaseMouseExit: aComp->BaseCall(EeWonCompCall::MouseExit); return 0;
-    case Op::MyGame: return (intptr_t)ee_won_lobbyprv_staging_slot(0);
-    case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
     case Op::ChooserAlloc: return (intptr_t) new EELobbyColorChooser;
-    case Op::ChooserAddRef: reinterpret_cast<EELobbyColorChooser*>(a)->AddRef(); return 0;
     case Op::PopupNew: return (intptr_t) new PopupParams(reinterpret_cast<Component*>(b), 0x23e7, aComp, (int)c, (int)d);
     case Op::PopupAvoidHeight: reinterpret_cast<PopupParams*>(b)->mAvoidRect.height = (int)c; return 0;
     case Op::PopupAvoidY: reinterpret_cast<PopupParams*>(b)->mAvoidRect.y = (int)c; return 0;
@@ -449,20 +428,10 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     EEGameOptions* anOptions = reinterpret_cast<EEGameOptions*>(a);
     EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
-    case Op::GameRust: return (intptr_t) reinterpret_cast<LobbyGame*>(a)->mEE;
-    case Op::GameIsHost: return reinterpret_cast<LobbyGame*>(a)->GetIsHost() ? 1 : 0;
-    case Op::ItemGame: return ee_won_lobby_rows_ctl_op(EeWonLobbyCtlOp::RowGame, a, 0, 0); // a game list row's (rows.rs)
-    case Op::DialogRust: return (intptr_t)reinterpret_cast<LobbyRustDialog*>(a)->mLobbyDlg;
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
-    case Op::SetColor: g->SetColor((unsigned long)b); return 0;
-    case Op::FontHeight: return g->GetFont()->GetHeight();
-    case Op::ListFontHeight: return reinterpret_cast<MultiListArea*>(a)->mFont->GetHeight();
     // the column's handlers are srvlistctl.rs's calls into this glue (LobbyNetCtrlHost.cpp's EeColumn)
     case Op::SetColumnHandlers: ee_won_lobbyctl_ee_column((int)a); return 0;
     case Op::NumMapTypes: return (intptr_t)EERMGetNumberOfGenerators();
     case Op::SetProductName: LobbySetProductName(L"EEAOC", NULL); return 0;
-    case Op::ComboClear: reinterpret_cast<ComboBox*>(a)->Clear(true); return 0;
     case Op::ComboAddMapType: reinterpret_cast<ComboBox*>(a)->AddString(EELobbyToGUIString(EERMGetGeneratorDisplayName((unsigned long)b))); return 0;
     case Op::LobbyClose: EELobbyClose(); return 0;
     case Op::ResourceDestroy: ee_won_eeresource_destroy(); return 0;
@@ -483,7 +452,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::OptionsPlayerName: return HeldData(EELobbyToGUIString(reinterpret_cast<const EEGameOptions*>(a)->mPlayers[b].mName));
     case Op::FileName: return HeldData(GUIString(WONFile(reinterpret_cast<const char*>(a)).GetFileName()));
     case Op::FileSize: return (intptr_t)WONFile(reinterpret_cast<const char*>(a)).GetSize();
-    case Op::ClientPlayer: return (intptr_t)reinterpret_cast<LobbyClient*>(a)->GetPlayer().mPtr;
     case Op::DefaultOptions: return (intptr_t)&gGamePreferences.GetSettings().mGameOptions;
     case Op::OptionMapTypeName: gWorld.mLobbyOptions.mMapType = EELobbyToWideString(EELobbyStr(a)); return 0;
     case Op::OptionMapTypeGenerator: gWorld.mLobbyOptions.mMapType = EERMGetGeneratorName((unsigned long)a); return 0;
@@ -883,8 +851,6 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     EELobbyFileTransfer* aTransfer = reinterpret_cast<EELobbyFileTransfer*>(a);
     switch (inOp) {
     // the references (also the Rust game's own answer; this one when the game is not the model's)
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // a read past the message's end: the exception kept (WonGuard), kWonThrown answered, the shell rethrows it
     case Op::ReadByte: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadByte());
     case Op::ReadShort: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadShort());

@@ -1889,8 +1889,6 @@ enum class EeGameCpp : uint32_t {
   LcMsgBuildGame,
   LcMsgBuildEngine,
   LcMsgDereference,
-  LcNeInputs,
-  LcNeInputAt,
   LcNeString,
   LcNeRecord,
   LcWideLength,

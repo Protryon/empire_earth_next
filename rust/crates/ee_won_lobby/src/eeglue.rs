@@ -878,8 +878,22 @@ impl EeWonEeGlue {
             |op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize| unsafe { h(op, a, b, c, d, e, f) };
         if self.game.load(Ordering::Relaxed) {
             match op {
+                // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+                Op::AddRef | Op::Release => return crate::hostops::rc(op == Op::AddRef, a).unwrap_or(0),
                 Op::Config => return crate::lobbyconf::ee_won_lobbyconf_current() as isize,
                 Op::BehindFirewall => return crate::lobbyprv::firewall_flag(true),
+                // `((LobbyRustDialog*)a)->mLobbyDlg`, `((MultiListArea*)a)->mFont->GetHeight()` (R6 WON lobby/net 44)
+                Op::DialogRust => {
+                    if let Some(r) = crate::lobbytext::dialog_rust(a) {
+                        return r;
+                    }
+                }
+                Op::ListFontHeight => return crate::widgets::list_font_height(a),
+                // `((LobbyClient*)a)->GetPlayer().mPtr` (the shell's member)
+                // SAFETY: the glue passes a live client
+                Op::ClientPlayer => {
+                    return unsafe { crate::modelobj::shell_get(a, crate::modelobj::EeWonModelField::ClientPlayer) }
+                }
                 // the staging logic's (LobbySetGameInProgress, LobbyLeaveGame, LobbyIAmCaptain; R6 WON lobby/net 41)
                 Op::SetGameInProgress | Op::LeaveGame | Op::IAmCaptain => {
                     use crate::stagingobj::EeWonStagingCall as SC;
