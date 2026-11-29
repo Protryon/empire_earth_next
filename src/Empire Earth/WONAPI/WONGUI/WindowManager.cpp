@@ -864,7 +864,7 @@ static intptr_t ContainerOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_
 {
     switch (op) {
     // (the children's references, size and parent are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-    case Op::NewComponent: return (intptr_t)new Component;
+    // (NewComponent is a Rust-made component: gamehost.rs, R6 WON GUI round 46)
     case Op::ChildLayoutDrag: ((Container*)Comp(a))->Fn2F6140(Comp(b), 3, (Container*)Comp(a), 0, 0, 0, 0, 0); return 0;
     default: return ComponentOp(t, op, a, b);
     }
@@ -892,7 +892,7 @@ extern "C" intptr_t ee_won_guicpp_bar_call(void* inComp, EeWonGuiOp op, intptr_t
 {
     Scrollbar* t = (Scrollbar*)inComp;
     switch (op) {
-    case Op::NewButton: return (intptr_t)static_cast<Component*>(new Button);
+    // (NewButton is a Rust-made button: gamehost.rs, R6 WON GUI round 46)
     default: return ContainerOp(t, op, a, b, c);
     }
 }
@@ -942,8 +942,7 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
     case Op::VirtScrollSizeChanged: t->ScrollSizeChanged(); return 0;
     case Op::VirtScrollPaint: t->ScrollPaint(*(Graphics*)a); return 0;
     case Op::ScrollerNotify: static_cast<Scroller*>(Comp(a))->NotifyScrollChange(b != 0); return 0;
-    case Op::ScrollerAsBars:
-        return (intptr_t)static_cast<Component*>(dynamic_cast<ScrollbarScroller*>(static_cast<Scroller*>(Comp(a))));
+    // (ScrollerAsBars is gamehost.rs's kind test: R6 WON GUI round 46)
     case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
     // the constructor's statements (guictor.rs)
     case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;

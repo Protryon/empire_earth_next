@@ -256,8 +256,8 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::ServerPushColumn: return (intptr_t)(aList->Cfg(EeWonLobbyCtlCfg::PushColumn, a, b));
     case Op::ServerAddColumnText: return (intptr_t)(CfgAddColumn(aList, (std::string)Txt(a)));
     case Op::ServerAddGameOption: LobbyAddGameOption(Txt(a), Txt(b), false); return 0;
-    case Op::AsMultiList: return (intptr_t)(dynamic_cast<MultiListArea*>((Component*)a));
-    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = dynamic_cast<MultiListHeader*>((Component*)a));
+    case Op::AsMultiList: return (intptr_t)(WONCompCast<MultiListArea>((Component*)a));
+    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONCompCast<MultiListHeader>((Component*)a));
     case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
     case Op::ReadCombo: return WON_GUARDED(SafeConfigGetComponent<ComboBox*>(c->ReadComponent(), "ComboBox"));
     case Op::ServerColumnsInc: ((MultiListArea*)a)->SetNumColumns(++sl->mNumColumns); return 0;

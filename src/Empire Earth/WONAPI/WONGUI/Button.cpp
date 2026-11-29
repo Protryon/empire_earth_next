@@ -46,35 +46,6 @@ using namespace WONAPI;
 
 typedef EeWonGuiOp Op;
 
-// t is NULL for the static functions' ops (those on a)
-extern "C" intptr_t ee_won_guicpp_btn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    (void)c; (void)d;
-    Button* t = static_cast<Button*>((Component*)inComp);
-    switch (op) {
-    // (Component's own virtuals, the references, the siblings, the flags, the repaints, the focus, the timer and
-    // BtnOf are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-    case Op::BtnHasClickSound: return t->mClickSound.get() != NULL ? 1 : 0;
-    case Op::BtnPlayClick: ee_won_sound_call((EeWonSound*)t->mClickSound.get(), EeWonSoundCall::Play, 0); return 0;
-    default: return 0;
-    }
-}
-
-namespace WONAPI {
-// Creates a button that takes focus (the Rust button: no flags, not pressed)
-Button::Button() : mBtn(ee_won_btn_make(static_cast<Component*>(this),ee_won_guicpp_btn_call)) {}
-// Destroys the button (the Rust button; the click sound is a member)
-Button::~Button() { ee_won_btn_free(this->mBtn); }
-
-// Copies another button's flags and click sound
-void Button::CopyAttributes(Button* from)
-{
-    this->BCall(EeWonBtnCall::CopyAttributes,(intptr_t)from->mBtn);
-    this->mClickSound=from->mClickSound;
-}
-// Sets the sound played when the button is pressed
-void Button::SetClickSound(Sound* sound) { this->mClickSound=sound; }
-}
 
 // ---- ImageButton.cpp until R6 WON GUI round 37
 using namespace WONAPI;
@@ -127,19 +98,6 @@ MSButtonBase::~MSButtonBase() { ee_won_msbtn_free(this->mMsb); }
 // out: the base Button, the wrapped texts, the images, the fonts, the button's state, the Graphics). Since R6
 // WONLobby round 24 the button is the shell kind WonButton (WONGUIShell.h, shell_won.rs).
 
-
-extern "C" intptr_t ee_won_guicpp_wonbtn_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t /*b*/, intptr_t /*c*/, intptr_t /*d*/)
-{
-    WONButton* t = (WONButton*)inComp;
-    switch (op) {
-    case Op::WbBaseCopy: t->Button::CopyAttributes((Button*)a); return 0;
-    // (a wrapped text's methods and New are wrapobj.rs game_wrap_op's: R6 WON GUI rounds 40-41)
-    // (WbImage, WbFont and the texts' references are gamewin.rs wonbtn_op's in the game: R6 WON GUI round 38)
-    // (the draws with the image and text slots are wonbtnobj.rs's in the game: R6 WON GUI round 44)
-    default: return 0; // (the size and the button's state: gamewin.rs common_op's)
-    }
-}
-
 // ---- ComboBox.cpp until R6 WON GUI round 39
 // The containers' controls' hosts (R6 WON GUI round 37: ComboBox.cpp with DialogBehavior.cpp, TabCtrl.cpp,
 // SkinnedContainers.cpp and ChildLayouts.cpp).
@@ -153,21 +111,6 @@ typedef EeWonGuiOp Op;
 static Component* Comp(intptr_t a) { return (Component*)a; }
 static TextListItem* Item(intptr_t a) { return (TextListItem*)a; }
 
-// the ops on a child component (`a`) that the combo box's, the dialog's, the tab controls' and the layouts'
-// hosts share, and their own base's; any other the container's (none for a layout, `t` NULL)
-static intptr_t CtlOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    switch (op) {
-    // (a child's place, size, visibility, control id and references are gamewin.rs common_op's in the game)
-    case Op::ChildSetEnabled: Comp(a)->SetEnabled(b != 0); return 0;
-    case Op::ButtonSetFlags: static_cast<Button*>(Comp(a))->SetButtonFlags((int)b, c != 0); return 0;
-    case Op::ButtonSetCheck: static_cast<Button*>(Comp(a))->SetCheck(b != 0, false); return 0;
-    case Op::DlgClick: static_cast<Button*>(Comp(a))->Fn2F3440(); return 0;
-    case Op::ComponentHandleEvent: t->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
-    default: return t != NULL ? ContainerHostCall(t, op, a, b, c, d) : 0;
-    }
-}
-
 extern "C" intptr_t ee_won_guicpp_combo_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
     ComboBox* t = static_cast<ComboBox*>((Component*)inComp);
@@ -175,7 +118,7 @@ extern "C" intptr_t ee_won_guicpp_combo_call(void* inComp, EeWonGuiOp op, intptr
     // (the list area's methods and an item's width are comboobj.rs game_list_op's in the game: R6 WON GUI round 38;
     // the parts, the input box's calls, the item's text, the undo text and the popup its game_combo_op's: round 41)
     case Op::ComboInsertString: return (intptr_t)t->mListArea->InsertString(*(const GUIString*)a, (int)b);
-    default: return CtlOp(t, op, a, b, c, d);
+    default: return 0; // (the children's calls, the base's event and the container's: gamehost.rs's)
     }
 }
 
@@ -202,33 +145,6 @@ void ComboBox::SetListBox(Scroller* inListBox)
 // ops; the container's fall back to Container.cpp's), its constructor, destructor and default button. The original's
 // DialogBehavior.cpp (dragging, focus, Escape and Enter, the default button) is the Rust object.
 
-extern "C" intptr_t ee_won_guicpp_btn_call(void*, EeWonGuiOp, intptr_t, intptr_t, intptr_t, intptr_t); // Button.cpp
-extern "C" intptr_t ee_won_guicpp_dlg_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    Dialog* t = static_cast<Dialog*>((Component*)inComp);
-    switch (op) {
-    // (Button::SetDialogDefaultButton and UnSetDialogDefaultButton, 0x2f31c0 and 0x2f3230: the Rust button's statics)
-    case Op::DlgDefaultButton: ee_won_btn_static(ee_won_guicpp_btn_call, a ? EeWonBtnStatic::SetDialogDefault : EeWonBtnStatic::UnSetDialogDefault, b); return 0;
-    // (the original's BringToTop compared the child's parent with `this` before reading itself; the Rust asks only
-    // with a next sibling, so a parent exists, and the guard keeps a NULL parent unread: round 30's hazard)
-    case Op::DlgBringToTop: if (t->mParent != NULL) t->mParent->BringToTop(t); return 0;
-    case Op::DlgInvalidateRect: t->InvalidateRect(*(WONRectangle*)a); return 0;
-    case Op::DlgEndDialog: t->GetRoot()->EndDialog((int)a, (Component*)b); return 0;
-    case Op::DlgIsModal: return t->GetRoot()->mManager->GetModalComponent() == t ? 1 : 0;
-    case Op::DlgIsDefault: return ((Button*)(Component*)a)->IsDefaultButton() ? 1 : 0;
-    default: return CtlOp(t, op, a, b, c, d);
-    }
-}
-
-namespace WONAPI {
-// Creates a focusable, draggable dialog that grabs its background, stays inside the root window and ignores Escape
-// (the Rust dialog: no drag, drag allowed and kept in the root, the Escape result -1, no default button)
-Dialog::Dialog() : mDlg(ee_won_dlg_make(static_cast<Component*>(this),ee_won_guicpp_dlg_call,this->mCt)) {}
-// Destroys the dialog: the Rust dialog gives the default button back (the implicit destructor in the original)
-Dialog::~Dialog() { ee_won_dlg_free(this->mDlg); }
-// Sets the button that Enter activates (held by reference)
-void Dialog::SetDefaultButton(Button* button) { this->DCall(EeWonDlgCall::SetDefaultButton,(intptr_t)static_cast<Component*>(button)); }
-}
 
 // ---- TabCtrl.cpp until R6 WON GUI round 37
 // TabBar and TabCtrl (R6 WON round 27): the Rust objects' calls out (rust/crates/ee_won_gui/src/tabobj.rs, EeWonGuiOp's
@@ -236,31 +152,6 @@ void Dialog::SetDefaultButton(Button* button) { this->DCall(EeWonDlgCall::SetDef
 // TabCtrl.cpp (the tabs' places and selection, the bar's scroll and arrows, the page area, focus and keys) is the
 // Rust objects; each op here is a run of its C++ statements with no decision between them.
 
-extern "C" intptr_t ee_won_guicpp_tab_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    Container* t = static_cast<Container*>((Component*)inComp);
-    switch (op) {
-    case Op::TabTextIs: return static_cast<Button*>(Comp(a))->GetText() == *(const GUIString*)b ? 1 : 0;
-    case Op::TabAddLayoutPoint: t->AddLayoutPoint(static_cast<LayoutPoint*>(Comp(a))); return 0;
-    case Op::TabNewContainer: return (intptr_t)static_cast<Component*>(new Container);
-    case Op::TabNewBar: return (intptr_t)static_cast<Component*>(new TabBar((EeWonTabCtrl*)a));
-    case Op::TabBarOf: return (intptr_t)static_cast<TabBar*>(Comp(a))->mBar;
-    case Op::TabNewPoint: return (intptr_t)static_cast<Component*>((static_cast<TabCtrl*>(t)->mContainerLayout = new LayoutPoint, static_cast<TabCtrl*>(t)->mContainerLayout.get()));
-    default: return CtlOp(t, op, a, b, c, d);
-    }
-}
-
-namespace WONAPI {
-// Creates a tab bar for its tab control (the Rust bar: no tab, none selected, a 4-pixel overlap)
-TabBar::TabBar(EeWonTabCtrl* inCtrl) : mBar(ee_won_tabbar_new(static_cast<Component*>(this),ee_won_guicpp_tab_call,this->mCt,inCtrl)) {}
-// Destroys the tab bar: the Rust bar gives the buttons back
-TabBar::~TabBar() { ee_won_tabbar_free(this->mBar); }
-// Creates a tab control with 5-pixel padding and no tabs: the Rust control makes its tab bars and their containers
-// (the TabNew* ops), holds them, sets them up and adds them with the page area's layout point (tabobj.rs make_parts)
-TabCtrl::TabCtrl() { ee_won_tab_make(static_cast<Component*>(this),ee_won_guicpp_tab_call,this->mCt,&this->mTab); }
-// Destroys the tab control: the Rust control gives the arrows back (its members go after)
-TabCtrl::~TabCtrl() { ee_won_tab_free(this->mTab); }
-}
 
 // ---- SkinnedContainers.cpp until R6 WON GUI round 37
 // The host of the skins' layouts (R6 WON round 37: rust/crates/ee_won_gui/src/skinlay.rs lays out MSComboBox,
@@ -320,34 +211,6 @@ extern "C" intptr_t ee_won_guicpp_skin_call(void* inMe, EeWonGuiOp op, intptr_t 
 // ChildLayouts.cpp, ChildLayoutsAdvanced.cpp's Execute bodies and DoCalc, and CenterLayoutExecute.cpp are the Rust
 // objects.
 
-// every op a layout object makes is on a component or an instruction it is given (never on its own shell)
-// (SetSizeAtLeast and the instructions' references are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-extern "C" intptr_t ee_won_guicpp_layout_call(void*, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t)
-{
-    return CtlOp(NULL, op, a, b, c, 0);
-}
-
-namespace WONAPI {
-// Destroys an instruction: its Rust instruction (the list borrows its components)
-ChildLayoutInstructionBase::~ChildLayoutInstructionBase() { ee_won_layout_free(this->mLay); }
-// the record's numbers are layoutobj.rs's (R6 WON round 33)
-void ChildLayoutInstructionBase::Make(EeWonLayoutKind k, Component* r0, Component* r1, int i0, int i1, int i2, bool h,
-                                      bool v)
-{
-    this->mLay = ee_won_layout_new_basic(this, ee_won_guicpp_layout_call, k, r0, r1, i0, i1, i2, h, v);
-}
-void ChildLayoutInstructionBase::Make(const EeWonLayoutInit& init)
-{
-    this->mLay = ee_won_layout_new(this, ee_won_guicpp_layout_call, &init);
-}
-
-// Centres a child in its parent once, horizontally and/or vertically (the original's temporary centre layout is the
-// Rust's)
-void CenterLayout::Center(Component* parent, Component* child, bool horz, bool vert)
-{
-    ee_won_layout_center(ee_won_guicpp_layout_call, (intptr_t)parent, (intptr_t)child, horz, vert);
-}
-}
 
 // ---- TextListItem.cpp until R6 WON GUI round 39
 // The list items' and backgrounds' leaf hosts (R6 WON GUI round 37: TextListItem.cpp with MenuBehavior.cpp,
@@ -462,58 +325,12 @@ static_assert(sizeof(SmartPtr<ListItem>) == sizeof(void*) && offsetof(ListAreaTo
 
 
 
-namespace WONAPI {
-// every container op, for the Rust Container (Component's and the container's own calls are gamewin.rs
-// common_op's in the game: R6 WON GUI round 37; the virtuals on a child, the container and its parent common_op4's
-// through the component's dispatch: round 45)
-intptr_t ContainerHostCall(Container* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    switch (op) {
-    // (a viewport whose area was never set: no area, not visible; the forwarder would read its object through NULL)
-    case Op::VpAreaRectVisible:
-        return a != 0 && static_cast<ScrollArea*>(Comp(a))->IsRectVisible(*(WONRectangle*)b) ? 1 : 0;
-    default: return 0;
-    }
-}
-}
-
-extern "C" intptr_t ee_won_guicpp_ct_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    return ContainerHostCall(static_cast<Container*>((Component*)inComp), op, a, b, c, d);
-}
-
-// the layout objects' host (ChildLayouts.cpp)
-extern "C" intptr_t ee_won_guicpp_layout_call(void*, EeWonGuiOp, intptr_t, intptr_t, intptr_t, intptr_t);
-namespace WONAPI {
-bool Container::mMouseWheelGoesToFocusChildDef=false;
-// Creates an empty, focusable container (the Rust container: no child, no mouse or focus child, no cursor, no modal
-// state) with an empty child layout
-Container::Container()
-{ this->mCt=ee_won_ct_make(static_cast<Component*>(this),ee_won_guicpp_ct_call,ee_won_guicpp_layout_call,Container::mMouseWheelGoesToFocusChildDef); }
-static_assert(ComponentFlag_WantFocus == EE_WON_COMP_FLAG_WANT_FOCUS, "compobj.rs flags");
-// Destroys the container: the Rust container detaches the children, then releases the cursor, the child layout, the
-// timer children and the children
-Container::~Container() { ee_won_ct_free(this->mCt); this->mCt = NULL; }
-}
 
 // ---- RootContainer.cpp until R6 WON GUI round 39
 // RootContainer (R6 WON round 29): the Rust RootContainer (rust/crates/ee_won_gui/src/rootobj.rs: the invalid
 // rectangle, the queued backgrounds, the cursor's component, the window drag), its constructor and destructor. Its
 // own calls out are gamewin.rs root_op's (R6 WON GUI rounds 38-40); the container's are Container.cpp's.
 
-// Creates the top-level container of a window: arrow cursor, window dragging allowed, tab focus kept inside (the Rust
-// root: no invalid rectangle, no cursor component, no drag, no background)
-RootContainer::RootContainer(Window *theWindow)
-{
-	this->mRootObj = ee_won_root_new(static_cast<Component*>(this), ee_won_guicpp_ct_call, this->mCt);
-	this->mWindow = theWindow;
-	this->SetDefaultCursor(Cursor::GetStandardCursor(StandardCursor_Arrow));
-	this->SetComponentFlags(0x8 | 0x40000,true);
-	this->SetIsolateTabFocus(true);
-}
-
-// Destroys the root: the Rust root gives the queued backgrounds' images back (the implicit destructor in the original)
-RootContainer::~RootContainer() { ee_won_root_free(this->mRootObj); }
 
 // ---- ComponentLifetime.cpp until R6 WON GUI round 39
 // Component (R6 WON round 38): its methods are Rust (rust/crates/ee_won_gui/src/compobj.rs); this unit keeps the
@@ -556,6 +373,8 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
               EE_COMP_AT(mInvalidState, invalid) && EE_COMP_AT(mTimerFlags, timer) && EE_COMP_AT(mExtraStuff, extra) && EE_COMP_AT(mCt, ct) &&
               offsetof(Cursor, mRust) == EE_WON_CURSOR_RUST_AT, "compmem.rs's block, a cursor's Rust cursor (gamewin.rs)");
 #undef EE_COMP_AT
+    static_assert(offsetof(RootContainer, mWindow) == EE_WON_ROOT_WINDOW_AT && sizeof(Container) == EE_WON_COMPONENT_SIZE,
+                  "gamehost.rs reads the root's window");
 #pragma clang diagnostic pop
     typedef EeWonComp K;
     Component* t = (Component*)b;
@@ -569,9 +388,7 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
     // virtuals are its dispatch, gamewin.rs comp_virt: R6 WON GUI round 45)
     case K::GNew: return (intptr_t)new BackgroundGrabber;
     case K::GDelete: delete g; return 0;
-    case K::AsRoot: return (intptr_t)dynamic_cast<RootContainer*>(t);
-    case K::RootWin: return (intptr_t)((RootContainer*)b)->mWindow;
-    case K::RootAddBG: ((RootContainer*)b)->AddBG((BackgroundGrabber*)c); return 0;
+    // (AsRoot, RootWin and RootAddBG are gamehost.rs's: the kind test and the members in place, R6 WON GUI round 46)
     case K::WOpenTip: {
         const intptr_t* a = (const intptr_t*)c;
         PopupParams params((Component*)a[0], PopupFlag_StandardTip, (Component*)a[1], (int)a[2], (int)a[3]);

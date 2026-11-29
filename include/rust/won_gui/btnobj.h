@@ -55,6 +55,9 @@ enum class EeWonBtnCall : uint32_t {
   GetField,
   /// the field `a` = `b`.
   SetField,
+  /// `SetClickSound((Sound*)a)`: the sound played when the button is pressed (held; R6 WON GUI round 46: the C++
+  /// member `mClickSound` went, the button holds it).
+  SetClickSound,
 };
 
 /// Button's static functions and the two default buttons (`ee_won_btn_static`).

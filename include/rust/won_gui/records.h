@@ -163,6 +163,13 @@ constexpr static const int32_t EE_WON_CFG_KEYS_WONLISTCTRLCONFIG_VIRTUAL24_KEY =
 /// WONSkinConfig::Virtual24(theInstruction) in WONSkinConfig.cpp: instruction keys (exact).
 constexpr static const int32_t EE_WON_CFG_KEYS_WONSKINCONFIG_VIRTUAL24_THEINSTRUCTION = 90;
 
+/// The size of a C++ `Component` (RefCount's head and compmem.rs's block), which is also a `Container`'s and a
+/// `LayoutPoint`'s (no members of their own): where a subclass's first member is.
+constexpr static const size_t EE_WON_COMPONENT_SIZE = 72;
+
+/// The offset of `RootContainer::mWindow` (its first member).
+constexpr static const size_t EE_WON_ROOT_WINDOW_AT = 72;
+
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
@@ -1237,6 +1244,54 @@ enum class EeWonCfgArg : int32_t {
   StrLen = 9,
   /// The components' count (`nc`).
   CompCount = 10,
+};
+
+/// A Rust widget object's kind (the module that made it).
+enum class EeWonGuiKind : uint8_t {
+  /// inputobj.rs `EeWonInput`
+  Input = 1,
+  /// labelobj.rs `EeWonLabel`
+  Label,
+  /// btnobj.rs `EeWonButton`
+  Button,
+  /// msbtnobj.rs `EeWonMsButton`
+  MsButton,
+  /// comboobj.rs `EeWonComboBox`
+  Combo,
+  /// listobj.rs `EeWonList`
+  List,
+  /// multiobj.rs `EeWonMulti`
+  Multi,
+  /// treeobj.rs `EeWonTree`
+  Tree,
+  /// ctobj.rs `EeWonContainer`
+  Container,
+  /// dialogobj.rs `EeWonDialog`
+  Dialog,
+  /// textobj.rs `EeWonText`
+  Text,
+  /// menuobj.rs `EeWonMenu`
+  Menu,
+  /// wonbtnobj.rs `EeWonWonButton`
+  WonButton,
+  /// paneobj.rs `EeWonScrollPane`
+  Pane,
+  /// treeobj.rs `EeWonTNode` (a tree row, by its `TreeItem`)
+  TreeNode,
+  /// scrollerobj.rs `EeWonScroller`
+  Scroller,
+  /// barobj.rs `EeWonScrollbar`
+  Bar,
+  /// multiobj.rs `EeWonMHead`
+  MHead,
+  /// tabobj.rs `EeWonTabCtrl`
+  Tab,
+  /// shell.rs `EeWonShell` (a generic widget shell's kind)
+  Shell,
+  /// splitobj.rs `EeWonSplitter`
+  Splitter,
+  /// multiobj.rs `EeWonMRow` (a multi-column row, by its `MultiListItem`)
+  MRow,
 };
 
 /// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).

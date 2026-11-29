@@ -16,6 +16,12 @@ pub use crate::gfxrun::EeWonGraphics;
 pub use crate::guidraw::EeWonDrawOp;
 pub use crate::wmobj::EeWonWmEventRec;
 
+/// The size of a C++ `Component` (RefCount's head and compmem.rs's block), which is also a `Container`'s and a
+/// `LayoutPoint`'s (no members of their own): where a subclass's first member is.
+pub const EE_WON_COMPONENT_SIZE: usize = 72;
+/// The offset of `RootContainer::mWindow` (its first member).
+pub const EE_WON_ROOT_WINDOW_AT: usize = 72;
+
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).
 pub const EE_WON_LIST_ITEM_AT: usize = 16;

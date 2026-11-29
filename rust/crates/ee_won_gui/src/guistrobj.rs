@@ -595,6 +595,12 @@ pub unsafe extern "C" fn ee_won_gstr_free(p: *mut EeWonGstr) {
         // SAFETY: one listenobj.rs made
         return unsafe { crate::listenobj::free_listener(p as *mut c_void) };
     }
+    // a Rust-made component (R6 WON GUI round 46)
+    // SAFETY: as above
+    if crate::compmade::is_made(unsafe { (*p).kind }) {
+        // SAFETY: one compmade.rs made
+        return unsafe { crate::compmade::free(p as *mut c_void) };
+    }
     // a component event (R6 WON GUI round 44)
     // SAFETY: as above
     if unsafe { (*p).kind } == crate::compobj::EE_WON_RC_COMP_EVENT {
