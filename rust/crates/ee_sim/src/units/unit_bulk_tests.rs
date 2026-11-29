@@ -12,6 +12,22 @@ fn reset_input() -> EeUnitsComplexResetIn {
 }
 
 #[test]
+fn reset_leaves_the_value_members_its_own_statements_set() {
+    use ee_base::math::types::{Ge3DPoint, GeColor, U2DPointFloat};
+    let contact = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
+    let mut cx = EeUnitsComplexUnitFields {
+        mU0DC: U2DPointFloat { x: -10000.0, y: -10000.0 },
+        mInitialContactLocation: contact,
+        mColor: GeColor { red: 1.0, green: 1.0, blue: 1.0 },
+        ..Default::default()
+    };
+    reset(&mut cx, &reset_input());
+    assert_eq!((cx.mU0DC.x, cx.mU0DC.y), (-10000.0, -10000.0));
+    assert_eq!(cx.mInitialContactLocation, contact);
+    assert_eq!(cx.mColor.blue, 1.0);
+}
+
+#[test]
 fn reset_sets_the_originals_defaults_and_keeps_the_three_it_leaves() {
     let mut cx = EeUnitsComplexUnitFields {
         mU356: 9,

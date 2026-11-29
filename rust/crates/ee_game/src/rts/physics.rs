@@ -15,6 +15,8 @@ use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
 
+use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsEvent, EeCxxTsSection, EeCxxTsThread};
+
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -39,21 +41,32 @@ pub struct EeRtsPhysicsFields {
     pub mStopThread: bool,
     /// (= true before the thread starts)
     pub mSlowPlayback: bool,
+    /// the ctor's graphics (the loop sets its `mRenderNow`)
+    pub mGraphics: *mut EeCxxRtsGraphics,
+    /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
+    pub mThread: *mut EeCxxTsThread,
+    pub mThreadCreated: *mut EeCxxTsEvent,
+    pub mStartThreadMainLoop: *mut EeCxxTsEvent,
+    pub mThreadDone: *mut EeCxxTsEvent,
+    pub mTimerTick: *mut EeCxxTsEvent,
+    /// the ctor's timer
+    pub mTimer: *mut EeCxxTimeTimer,
+    pub mServerMessageQueueLock: *mut EeCxxTsSection,
 }
 
 ee_base::cpp_shims! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> *mut EeRtsPhysicsFields = ee_rtsphyscpp_fields;
-    fn thread_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_thread_slot;
-    fn created_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_created_slot;
-    fn start_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_start_slot;
-    fn done_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_done_slot;
-    fn tick_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_tick_slot;
-    fn lock_slot(physics: usize) -> *mut *mut c_void = ee_rtsphyscpp_lock_slot;
-    fn set_graphics(physics: usize, graphics: usize) = ee_rtsphyscpp_set_graphics;
-    fn render_now(physics: usize) -> *mut c_void = ee_rtsphyscpp_render_now;
-    fn set_timer(physics: usize, timer: usize) = ee_rtsphyscpp_set_timer;
-    fn timer(physics: usize) -> *mut c_void = ee_rtsphyscpp_timer;
+    fn thread_slot(physics: usize) -> *mut *mut c_void = rust::thread_slot;
+    fn created_slot(physics: usize) -> *mut *mut c_void = rust::created_slot;
+    fn start_slot(physics: usize) -> *mut *mut c_void = rust::start_slot;
+    fn done_slot(physics: usize) -> *mut *mut c_void = rust::done_slot;
+    fn tick_slot(physics: usize) -> *mut *mut c_void = rust::tick_slot;
+    fn lock_slot(physics: usize) -> *mut *mut c_void = rust::lock_slot;
+    fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
+    fn render_now(physics: usize) -> *mut c_void = rust::render_now;
+    fn set_timer(physics: usize, timer: usize) = rust::set_timer;
+    fn timer(physics: usize) -> *mut c_void = rust::timer;
     fn thread_name() -> *const c_char = ee_rtsphyscpp_thread_name;
     fn random_seed(physics: usize) -> u32 = ee_rtsphyscpp_random_seed;
     fn set_random_seed(physics: usize, seed: u32) = ee_rtsphyscpp_set_random_seed;
@@ -76,12 +89,95 @@ ee_base::cpp_shims! {
     fn cts_processed() -> c_ulong = ee_rtsphyscpp_cts_processed;
     fn current_ct() -> c_ulong = ee_rtsphyscpp_current_ct;
     fn debug_out(text: *const c_char) = ee_rtsphyscpp_debug_out;
-    fn read_ulong(file: usize, out: ShimOut<c_ulong>) -> c_long = ee_rtscpp_read_ulong;
-    fn read_bool(file: usize, out: ShimOut<bool>) -> c_long = ee_rtscpp_read_bool;
-    fn read_float(file: usize, out: ShimOut<f32>) -> c_long = ee_rtscpp_read_float;
-    fn write_ulong(file: usize, value: c_ulong) -> c_long = ee_rtscpp_write_ulong;
-    fn write_bool(file: usize, value: bool) -> c_long = ee_rtscpp_write_bool;
-    fn write_float(file: usize, value: f32) -> c_long = ee_rtscpp_write_float;
+    fn read_ulong(file: usize, out: ShimOut<c_ulong>) -> c_long = rust::read_ulong;
+    fn read_bool(file: usize, out: ShimOut<bool>) -> c_long = rust::read_bool;
+    fn read_float(file: usize, out: ShimOut<f32>) -> c_long = rust::read_float;
+    fn write_ulong(file: usize, value: c_ulong) -> c_long = rust::write_ulong;
+    fn write_bool(file: usize, value: bool) -> c_long = rust::write_bool;
+    fn write_float(file: usize, value: f32) -> c_long = rust::write_float;
+}
+
+/// The calls [`PhysicsCpp`] answers in Rust: the record's pointer members (through the one C++ call, `fields`, that
+/// finds the record in the class), the graphics' render event in its record, the saved file through ee_base's
+/// `CppFile` (the `FSFile` overloads the C++ made).
+#[cfg(not(test))]
+mod rust {
+    use super::*;
+    use ee_base::fs::cppfile::{ee_fs_read_ulong, CppFile};
+    use ee_base::fs::FsWrite;
+
+    fn f(physics: usize) -> *mut EeRtsPhysicsFields {
+        PhysicsCpp::fields(&mut ee_base::shim::ShimFfi, physics)
+    }
+    pub fn thread_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: the live object's record
+        unsafe { addr_of_mut!((*f(physics)).mThread).cast() }
+    }
+    pub fn created_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(physics)).mThreadCreated).cast() }
+    }
+    pub fn start_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(physics)).mStartThreadMainLoop).cast() }
+    }
+    pub fn done_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(physics)).mThreadDone).cast() }
+    }
+    pub fn tick_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(physics)).mTimerTick).cast() }
+    }
+    pub fn lock_slot(physics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(physics)).mServerMessageQueueLock).cast() }
+    }
+    pub fn set_graphics(physics: usize, graphics: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(physics)).mGraphics = graphics as *mut EeCxxRtsGraphics };
+    }
+    pub fn render_now(physics: usize) -> *mut c_void {
+        // SAFETY: the live object's graphics, and the graphics' record
+        unsafe {
+            let graphics = (*f(physics)).mGraphics as usize;
+            let g = crate::rts::graphics::GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics);
+            (*g).mRenderNow.cast()
+        }
+    }
+    pub fn set_timer(physics: usize, timer: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(physics)).mTimer = timer as *mut EeCxxTimeTimer };
+    }
+    pub fn timer(physics: usize) -> *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(physics)).mTimer.cast() }
+    }
+    fn file(file: usize) -> CppFile {
+        CppFile(file as *mut c_void)
+    }
+    pub fn read_ulong(file: usize, out: ShimOut<c_ulong>) -> c_long {
+        // SAFETY: a live C++ file and the body's out value
+        unsafe { ee_fs_read_ulong(file as *mut c_void, out.0) }
+    }
+    pub fn read_bool(f: usize, out: ShimOut<bool>) -> c_long {
+        // SAFETY: the body's out value
+        file(f).read_bool(unsafe { &mut *out.0 }) as c_long
+    }
+    pub fn read_float(f: usize, out: ShimOut<f32>) -> c_long {
+        // SAFETY: the body's out value
+        file(f).read_f32(unsafe { &mut *out.0 }) as c_long
+    }
+    pub fn write_ulong(f: usize, value: c_ulong) -> c_long {
+        // `Write(const unsigned long&)` is `Write(uint32_t)`
+        file(f).write_u32(value as u32) as c_long
+    }
+    pub fn write_bool(f: usize, value: bool) -> c_long {
+        file(f).write_bool(value) as c_long
+    }
+    pub fn write_float(f: usize, value: f32) -> c_long {
+        file(f).write_f32(value) as c_long
+    }
 }
 
 /// The platform's calls (the Rust Thread System, Time Manager and simulation flags), a trait so that the tests can
@@ -848,6 +944,14 @@ mod tests {
             mDefaultTicksPerSecond: 0,
             mStopThread: false,
             mSlowPlayback: false,
+            mGraphics: core::ptr::null_mut(),
+            mThread: core::ptr::null_mut(),
+            mThreadCreated: core::ptr::null_mut(),
+            mStartThreadMainLoop: core::ptr::null_mut(),
+            mThreadDone: core::ptr::null_mut(),
+            mTimerTick: core::ptr::null_mut(),
+            mTimer: core::ptr::null_mut(),
+            mServerMessageQueueLock: core::ptr::null_mut(),
         })
     }
 

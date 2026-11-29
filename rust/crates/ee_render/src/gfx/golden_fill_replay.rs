@@ -44,6 +44,8 @@ where
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FUnit {
+    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
+    pub(crate) counter: [usize; 2],
     pub(crate) rts: EeUnitsRtsUnitFields,
     pub(crate) fields: EeUnitsUnitFields,
     pub(crate) complex: EeUnitsComplexUnitFields,
@@ -62,6 +64,12 @@ pub(crate) struct FUnit {
     pub(crate) phys_frame: c_ulong,
     pub(crate) turret_angles: usize,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(FUnit, rts) == ee_sim::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(FUnit, fields) == ee_sim::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(FUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 /// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
 type FGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
@@ -125,9 +133,6 @@ pub(crate) fn register_layout() {
     ONCE.call_once(|| {
         let l = EeWorldLayout {
             size: std::mem::size_of::<EeWorldLayout>() as u64,
-            rts_unit_fields: offset_of!(FUnit, rts) as u64,
-            unit_fields: offset_of!(FUnit, fields) as u64,
-            complex_unit_fields: offset_of!(FUnit, complex) as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
             stats_fields: offset_of!(FStats, fields) as u64,
             map_fields: offset_of!(FMap, fields) as u64,

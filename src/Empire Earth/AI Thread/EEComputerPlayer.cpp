@@ -71,7 +71,7 @@ void EEComputerPlayer::UnitsSwapped(std::vector<EEPUnitSwap>& ioSwaps)
 // port: set by EEWorld::CreatePlayers while it repairs the players of a loaded game from save version 0.260 on; the
 // computer players' managers are then restored after every player's RepairPointers, not after their own (seed 3's
 // 1350 s save: player 3's attack sub group lost its task's town, player 2 having been repaired first)
-bool gDeferComputerPlayerRestore = false;
+// (gDeferComputerPlayerRestore's storage: ee_game gamecpp globals.rs)
 
 
 // Appends a goal to one of the unit's goal queues and refreshes its goals

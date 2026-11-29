@@ -483,7 +483,7 @@ WON_TESTS = {
     "won_crypto_test": [],  # (the crypto classes are header-only since net round 28)
     "won_socket_test": "won_ops_test",
     # the socket ops, BlockingSocket / QueueSocket, the async op machinery and WONAPICore's threads
-    "won_ops_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],  # (WONAPICore is header-only: ee_won apicore.rs)
+    "won_ops_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],  # (WONAPICore is header-only: ee_won apicore.rs; ConfigObject's host is AsyncOp.cpp's too)
     # the async machinery's events (golden: rust/crates/ee_won_net/src/golden_asyncop.txt, recorded over the C++ classes)
     "won_asyncop_test": "won_ops_test",
     # the socket classes' events (golden: rust/crates/ee_won_net/src/golden_sockobj.txt, recorded over the C++ classes)
@@ -533,7 +533,7 @@ WON_TESTS = {
     # object's calls out, op for op (golden: rust/crates/ee_won_lobby/src/golden_lanobj.txt)
     "won_lanobj_test": [],
     # the game's LanLogic holding the shell's members (lanown.rs) against the golden's over LanLogicHost.cpp's cases
-    # as they were, on the model's objects
+    # as they were (LobbyLogicHost.cpp's since WON lobby/net 43), on the model's objects
     "won_lanmodel_test": [],
     # TextArea as a whole Rust object (textobj.rs): the original's methods and its segments' layout virtuals over a
     # scripted host against the Rust object's calls out, op for op (golden: rust/crates/ee_won_gui/src/golden_textobj.txt)
@@ -882,7 +882,7 @@ WON_TESTS = {
     "won_titlecfg_test": [],
     # TitleConfig and CommunityConfig whole in Rust (WON round 22): the C++ classes as they were
     # (tests/won/won_titlecfg_orig.h, over the game's ConfigObject) against ee_won_net titleobj.rs, random title files
-    "won_titleobj_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
+    "won_titleobj_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],
     # WONAuth's peer authentication (PeerAuthClient's and PeerAuthServer's handshake) and AuthSession, the original's
     # statements against tests/won/won_peerauth_msg.h over ee_won's peerauth module and its session object
     # (golden: rust/crates/ee_won_net/src/golden_peerauth.txt)
@@ -945,13 +945,13 @@ WON_TESTS = {
     # Window::GetFont's font cache: the original's std::map statements against fontmap.rs (no units)
     "won_fontmap_test": [],
     # ConfigObject / ConfigValue, the .cfg grammar (golden: rust/crates/ee_won_net/src/golden_cfgobj.txt)
-    "won_cfgobj_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
+    "won_cfgobj_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],
     # ConfigObject whole in Rust (WON round 21): the original statements (tests/won/won_cfgobject_orig.h) against the
     # game's class over ee_won_net cfgobject.rs, random config files through one subclass on each
-    "won_cfgobject_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
+    "won_cfgobject_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],
     # LobbyConfig a Rust record (R6 WON lobby/net round 40: lobbyconf.rs): the original class over the original
     # ConfigObject against the game's over cfgobject.rs, the same WONLobby.cfg texts, every value compared
-    "won_lobbyconf_test": [WON_SRC / "WONConfig" / "ConfigObject.cpp"],
+    "won_lobbyconf_test": [WON_SRC / "WONCommon" / "AsyncOp.cpp"],
     # R6 WON GUI round 35: the cursors as one Rust object (cursorobj.rs) against the original Cursor, CursorRef,
     # ComponentCursor and PlatCursor, the standard cursors' table and the window's cursor change over a counted world;
     # every host op mutated; the clipboard (clipobj.rs) against PlatClipboard.cpp's bodies
@@ -1185,11 +1185,6 @@ def cmd_wontest(a):
 
 # ---- nettest: the Network Engine's whole Rust classes against the original units (tests/net)
 
-SESSION_STAND = ROOT / "tests" / "net" / "ee_stand"
-SESSION_UNITS = [ROOT / "src" / p for p in (
-    "Low-Level Engine/Network Engine/NEMessage.cpp", "Empire Earth/Communications/EEMRecord.cpp",
-    "Empire Earth/Communications/EEMessageCapture.cpp")]   # the records' C++ reads (gamecpp mrecord.rs: ee_gamecpp)
-
 # program -> the units it links besides its source (the originals it compares are #included over tests/net/orig's
 # stand-in headers)
 NET_TESTS = {
@@ -1214,13 +1209,8 @@ NET_TESTS = {
     # the original 28 classes)
     "ne_message_test": [ROOT / "src" / "Low-Level Engine" / p for p in (
         "Network Engine/NEMessage.cpp",)],
-    # the game's server and client (EEServer.cpp, EEClient.cpp) over a stand-in world (tests/net/ee_stand: every game
-    # header they include; golden: tests/net/golden_session.txt, made by the original units, tests/net/orig_ee)
-    "ee_session_test": (SESSION_UNITS + [ROOT / "src" / "Empire Earth" / "Communications" / u
-                                         for u in ("EEServer.cpp", "EEClient.cpp")], SESSION_STAND),
-    # the same driver over the original units (tests/net/orig_ee: EEServer.cpp and EEClient.cpp before round 6)
-    "ee_session_orig": (SESSION_UNITS + [ROOT / "tests" / "net" / "orig_ee" / u for u in ("EEServer.cpp", "EEClient.cpp")],
-                        SESSION_STAND),
+    # (ee_session_test and ee_session_orig, the game's server and client over a stand-in world, retired in WON
+    # lobby/net 43: their bodies are Rust, proven by the LAN game and the oracle)
 }
 
 
@@ -1804,7 +1794,10 @@ def cmd_game(a):
     else:
         libs += ["-framework", "Metal", "-framework", "QuartzCore", "-framework", "Foundation",
                  "-framework", "CoreAudio", "-framework", "AudioToolbox", "-framework", "AudioUnit"]
-    run([t.clang(), *t.link_flags(), *san, "-o", exe, f"@{rsp}", *libs])
+    # the entry point is the Rust library's (ee_game gamecpp posix_main.rs ee_game_main): a `main` in the library would
+    # clash with the test programs' own, which link it too
+    entry = ["-Wl,-e,_ee_game_main"] if t.os == "macos" else ["-Wl,-u,ee_game_main", "-Wl,--defsym=main=ee_game_main"]
+    run([t.clang(), *t.link_flags(), *san, *entry, "-o", exe, f"@{rsp}", *libs])
     print(f"built {exe} ({exe.stat().st_size // 1024} KB) in {time.time() - t0:.0f} s")
     # ee-sim: the same exe under the name that starts the headless simulation (EE-SIM.exe's driver, EESim.cpp; the
     # POSIX main takes the name as "ee-aoc --sim"); a link, so it is never older than ee-aoc

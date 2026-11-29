@@ -34,7 +34,7 @@
 const UString EEHerd::sData("EEHerd-SaveLoadData");
 // 0x4e5e40, right after sData (0x4e5e30 + 0x10) in the original's initialised .data, value 0; its only use clears it
 // (EEWorld.cpp). Owner by placement only (EECalamity's statics start at 0x4e5e48): PROVISIONAL
-long gHerdUnreadValue = 0;
+extern long gHerdUnreadValue;   // (storage: ee_game gamecpp globals.rs)
 
 EEHerd::~EEHerd()
 {

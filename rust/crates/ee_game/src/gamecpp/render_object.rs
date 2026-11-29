@@ -400,8 +400,8 @@ pub extern "C" fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
             *std::ptr::addr_of_mut!(super::globals::gF4BE374),
         )
     };
-    let height = h(O::GameWindowHeight, 0, &[]) as c_long as f32;
-    let width = h(O::GameWindowWidth, 0, &[]) as c_long as f32;
+    let height = (super::records::settings().mGameWindowHeight as i64) as c_long as f32;
+    let width = (super::records::settings().mGameWindowWidth as i64) as c_long as f32;
     let bars = scene::letterbox(step.zoom, height);
     let clear = |top: f32, bottom: f32| {
         let r = GeRectangle { bottom, left: 0.0, right: width, top };
