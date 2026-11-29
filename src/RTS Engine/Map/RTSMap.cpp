@@ -184,6 +184,13 @@ bool ee_rtsmapcpp_mesh_valid_point(RTSMap* inMap, long inX, long inY) { return i
 void ee_rtsmapcpp_mesh_set_color(RTSMap* inMap, long inX, long inY, unsigned char inIndex) { inMap->mTerrainMesh.SetColorFromColorTableIndex(inX, inY, inIndex); }
 }
 
+// RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the node's free
+// (a virtual: EETile returns it to its pool) and the unit list's members, out of line from ee/EEMap.h
+extern "C" void ee_rtstcpp_free_node(RTSTile* inTile, RTSTileUnitNode* inNode) { inTile->FreeUnitNode(inNode); }
+void RTSTile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
+void RTSTile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
+bool RTSTile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
+
 // out of line from ee/EEMap.h (its Rust function headers stay out of it)
 RTSMap::RTSMap(float inF1955F4) { ee_rts_map_construct(this, inF1955F4); }
 RTSMap::~RTSMap() { ee_rts_map_destruct(this); }

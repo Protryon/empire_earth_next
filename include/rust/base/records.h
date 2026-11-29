@@ -12,6 +12,10 @@ struct EeFsMemFile;
 /// One `U2DSparseArrayPointContainer`'s points (opaque to C++), with the scratch list its point lists come back in.
 struct EeSparseArray;
 
+/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
+/// platform's timer thread, so every field is atomic (the original raced on plain fields).
+struct EeTimeTimer;
+
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
 /// C++.
 struct EeUString;

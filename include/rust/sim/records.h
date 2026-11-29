@@ -2765,74 +2765,6 @@ struct EeAreaEffectTemplateFields {
   float mColorBlue;
 };
 
-/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
-struct EeUnitsPlayerObjects {
-  /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
-  class EEUnit *mFirstUnit;
-  class EEUnit *mLastUnit;
-  /// the private lists (player_lists.rs; made by the constructors, freed by the destructor)
-  EeUnitsPlayerLists *mLists;
-  /// the running, pending and finished groups (group_obj.rs; made by the constructors, freed by the destructor)
-  EeUnitsPlayerGroups *mGroupLists;
-  /// the saved (hot-key) groups, indexed by a byte
-  class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
-  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
-  class EEComputerPlayer *mComputerPlayer;
-  class EEHumanPlayer *mHumanPlayer;
-  /// the selection the messages act on, the selected group
-  class EESelectedGroup *mActiveGroup;
-  class EESelectedGroup *mSelectedGroup;
-  /// the unit types its healing heals (`ComputeLoadDistance`)
-  class EEUnitSet *mHealedUnitSet;
-  /// the air traffic controls (atc.rs)
-  EeUnitsAtc *mAirTraffic[EE_UNITS_PLAYER_AIR_TRAFFIC];
-  /// its tech tree
-  class EETechTree *mTechnologies;
-  /// the unit the interface views, and the selected one (referenced)
-  class RTSUnit *mViewedUnit;
-  class RTSUnit *mSelectedViewedUnit;
-  /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
-  GEColor mColor;
-  GEColor mShadeColor;
-  /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
-  /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
-  class EEUnitClassUpgrade **mUnitClassUpgrades;
-  size_t mUnitClassUpgradeCount;
-};
-
-/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
-struct EeCpObjects {
-  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
-  struct EECPPlacement *mPlacement;
-  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
-  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
-  uint8_t mEngine;
-  char _gapF57[1];
-  /// the next engine's state (ee/EECPNext.h; null until made)
-  struct EECPNextState *mNextState;
-  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
-  void *mUnitsState;
-};
-
-/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
-/// name (a `UWideString`) stays a C++ member after the record.
-struct EeUnitsPlayerStatistics {
-  EeUnitsPlayerStats *mStats;
-  unsigned long mEndTime;
-};
-
-/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
-/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
-/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
-/// destructors run as the class's base does; Rust reads them as the handles.
-struct EeUnitsPlayerNames {
-  /// the player's name (saved; the chat log compares senders with it)
-  UWideString mName;
-  /// the civilization file it plays (saved)
-  UString mCivilizationFile;
-};
-
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
 struct EeRtsWorldFields {
   /// the players by index (`mNumPlayers` used; the rest 0)
@@ -3058,6 +2990,74 @@ struct EeEnvironmentFields {
   /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
   GEColor mC18;
   GEColor mC24;
+};
+
+/// `EEPlayer`'s plain pointer members (their C++ names, types and order).
+struct EeUnitsPlayerObjects {
+  /// its units, linked through `RTSUnit::mNext` (`RTSPlayer::RemoveKilledUnits` fixes both ends)
+  class EEUnit *mFirstUnit;
+  class EEUnit *mLastUnit;
+  /// the private lists (player_lists.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerLists *mLists;
+  /// the running, pending and finished groups (group_obj.rs; made by the constructors, freed by the destructor)
+  EeUnitsPlayerGroups *mGroupLists;
+  /// the saved (hot-key) groups, indexed by a byte
+  class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
+  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+  class EEComputerPlayer *mComputerPlayer;
+  class EEHumanPlayer *mHumanPlayer;
+  /// the selection the messages act on, the selected group
+  class EESelectedGroup *mActiveGroup;
+  class EESelectedGroup *mSelectedGroup;
+  /// the unit types its healing heals (`ComputeLoadDistance`)
+  class EEUnitSet *mHealedUnitSet;
+  /// the air traffic controls (atc.rs)
+  EeUnitsAtc *mAirTraffic[EE_UNITS_PLAYER_AIR_TRAFFIC];
+  /// its tech tree
+  class EETechTree *mTechnologies;
+  /// the unit the interface views, and the selected one (referenced)
+  class RTSUnit *mViewedUnit;
+  class RTSUnit *mSelectedViewedUnit;
+  /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
+  GEColor mColor;
+  GEColor mShadeColor;
+  /// one stats object per unit class (`mUnitClassUpgrades[i]`, `EEUnitClassUpgrade*`; was a `std::vector`): a
+  /// Rust-owned array of `mUnitClassUpgradeCount` (player_upgrades.rs: resized by `Reset`, freed by the destroy)
+  class EEUnitClassUpgrade **mUnitClassUpgrades;
+  size_t mUnitClassUpgradeCount;
+};
+
+/// `EEComputerPlayer`'s own plain members (their C++ names, types and order).
+struct EeCpObjects {
+  /// the placement searches (with the town centre tile; made by `Init`, deleted by the destructor)
+  struct EECPPlacement *mPlacement;
+  /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1, since the C++ classic's decisions were deleted;
+  /// EEGameState::Create sets the AI from the lobby, EEPPlayerHelper saves it)
+  uint8_t mEngine;
+  char _gapF57[1];
+  /// the next engine's state (ee/EECPNext.h; null until made)
+  struct EECPNextState *mNextState;
+  /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
+  void *mUnitsState;
+};
+
+/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
+/// name (a `UWideString`) stays a C++ member after the record.
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
+};
+
+/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
+/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
+/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
+/// destructors run as the class's base does; Rust reads them as the handles.
+struct EeUnitsPlayerNames {
+  /// the player's name (saved; the chat log compares senders with it)
+  UWideString mName;
+  /// the civilization file it plays (saved)
+  UString mCivilizationFile;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H
