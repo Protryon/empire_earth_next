@@ -20,12 +20,12 @@ public:
     // an open, empty memory file with room for inBlockCount blocks, growing by blocks or by doubling (defaults proven
     // by the default-constructor closure ??_F 0x4715: push 1; push 1; push 1000)
     FSMemoryFile(unsigned long inBlockSize = 1000, bool inGrowByDoubling = true, unsigned long inBlockCount = 1)
-        : mState(ee_fs_mem_new(inBlockSize, inGrowByDoubling, inBlockCount)), mOwnsState(true) {}
+        : mState(ee_fs_mem_new(inBlockSize, inGrowByDoubling, inBlockCount)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; }
     // an open memory file holding the caller's buffer, which is copied and freed (the caller gave it up)
     FSMemoryFile(unsigned char* inData, unsigned long inLength, unsigned long inBlockSize, bool inGrowByDoubling)
-        : mState(ee_fs_mem_new_over(inData, inLength, inBlockSize, inGrowByDoubling)), mOwnsState(true) { delete[] inData; }
+        : mState(ee_fs_mem_new_over(inData, inLength, inBlockSize, inGrowByDoubling)), mOwnsState(true) { this->mKind = EE_FS_KIND_MEMORY; delete[] inData; }
     // over a state made by Rust (an archive member, a chunk's payload); inOwns: the destructor frees it
-    FSMemoryFile(EeFsMemFile* inState, bool inOwns) : mState(inState), mOwnsState(inOwns) {}
+    FSMemoryFile(EeFsMemFile* inState, bool inOwns) : mState(inState), mOwnsState(inOwns) { this->mKind = EE_FS_KIND_MEMORY; }
     // an owned state closed (as Close) and freed
     virtual ~FSMemoryFile()
         { ee_fs_mem_finish(this->mState, this->mOwnsState, reinterpret_cast<void**>(&this->mStream), reinterpret_cast<const EeFsString*>(&this->mTemporaryFileName)); }

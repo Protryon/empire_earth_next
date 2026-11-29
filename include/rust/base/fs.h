@@ -8,6 +8,12 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 
+/// [`EeFsSpec::kind`]: an `FSFileSpec` (or a plain `FSFile`).
+constexpr static const uint8_t EE_FS_KIND_SPEC = 0;
+
+/// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
+constexpr static const uint8_t EE_FS_KIND_MEMORY = 1;
+
 /// `FSArchive`'s tables.
 struct EeFsArchive;
 
@@ -27,6 +33,10 @@ struct EeFsSpec {
   unsigned long file_access;
   unsigned long version;
   bool is_open;
+  /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
+  /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
+  /// any C++ file without its vtable (cppfile.rs)
+  uint8_t kind;
   /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
   void *handle;
   /// `mStream`: FOpen's stream
@@ -46,48 +56,6 @@ struct EeFsArchiveObj {
   const uint8_t *view;
   /// `mViewLength`
   unsigned long view_length;
-};
-
-/// The C++ `FSFile`'s calls (File System.cpp): each the one virtual call it names; the counts are the C++
-/// `unsigned long` out arguments.
-struct EeFsFileCalls {
-  /// `Read(uint32_t&)`.
-  int32_t (*read_u32)(void *file, uint32_t *value);
-  /// `Read(unsigned char*, length, read)`.
-  int32_t (*read_bytes)(void *file, uint8_t *out, unsigned long length, unsigned long *read);
-  /// `Read(char*, length, read)`.
-  int32_t (*read_text)(void *file, char *out, unsigned long length, unsigned long *read);
-  /// `Write(const uint32_t&)`.
-  int32_t (*write_u32)(void *file, uint32_t value);
-  /// `Write(const unsigned char*, length, written)`.
-  int32_t (*write_bytes)(void *file,
-                         const uint8_t *data,
-                         unsigned long length,
-                         unsigned long *written);
-  /// `Write(const char*, length, written)`.
-  int32_t (*write_text)(void *file, const char *data, unsigned long length, unsigned long *written);
-  /// `Read(int32_t&)`.
-  int32_t (*read_i32)(void *file, int32_t *value);
-  /// `Read(float&)`.
-  int32_t (*read_f32)(void *file, float *value);
-  /// `Write(const int32_t&)`.
-  int32_t (*write_i32)(void *file, int32_t value);
-  /// `Write(const float&)`.
-  int32_t (*write_f32)(void *file, float value);
-  /// `Read(unsigned char&)`.
-  int32_t (*read_u8)(void *file, uint8_t *value);
-  /// `Read(unsigned short&)`.
-  int32_t (*read_u16)(void *file, uint16_t *value);
-  /// `Write(const unsigned char&)`.
-  int32_t (*write_u8)(void *file, uint8_t value);
-  /// `Write(const unsigned short&)`.
-  int32_t (*write_u16)(void *file, uint16_t value);
-  /// `GetIsOpen()`.
-  bool (*is_open)(void *file);
-  /// `Read(bool&)`: the bool comes back as a byte, 0 or 1 (in: the old value).
-  int32_t (*read_bool)(void *file, uint8_t *value);
-  /// `Write(const bool&)`.
-  int32_t (*write_bool)(void *file, bool value);
 };
 
 /// The C++ calls (File System.cpp): each the one call it names. `p` is an `FSPersistent*`.
@@ -149,6 +117,15 @@ struct EeFsPathCalls {
   /// `&gStartupVolume`, `&gStartupDirectory`.
   const EeFsString *startup_volume;
   const EeFsString *startup_directory;
+};
+
+/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its vtable pointer on: the spec, the temporary file's name, the
+/// contents (memfile.rs) and whether the object owns them.
+struct EeFsMemFileObj {
+  EeFsSpec spec;
+  EeFsString temporary_file_name;
+  EeFsMemFile *state;
+  bool owns_state;
 };
 
 extern "C" {
@@ -254,12 +231,6 @@ long ee_fs_arch_extract_all(EeFsArchiveObj *a,
                             const EeFsSpec *destination,
                             const EeFsString *startup_volume,
                             const EeFsString *startup_directory);
-
-/// Registers the C++ `FSFile` calls (File System.cpp's static initializer); returns true.
-///
-/// # Safety
-/// `calls` lives for the rest of the process.
-bool ee_fs_file_register(const EeFsFileCalls *calls);
 
 /// `FSFile::Read(long&)`: through a 32-bit copy that starts as the old value and is stored back even when the read
 /// fails (`Read(int32_t&)`; 4 bytes on every data model).

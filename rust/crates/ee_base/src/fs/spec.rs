@@ -127,6 +127,21 @@ pub(crate) unsafe fn record_native() {
 /// A `UString` member as the C++ object lays it out: its Rust record's pointer (`EeUStringObj`, LLE/UI round 5).
 pub type EeFsString = crate::ustring::EeUStringObj;
 
+/// [`EeFsSpec::kind`]: an `FSFileSpec` (or a plain `FSFile`).
+pub const EE_FS_KIND_SPEC: u8 = 0;
+/// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
+pub const EE_FS_KIND_MEMORY: u8 = 1;
+
+/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its vtable pointer on: the spec, the temporary file's name, the
+/// contents (memfile.rs) and whether the object owns them.
+#[repr(C)]
+pub struct EeFsMemFileObj {
+    pub spec: EeFsSpec,
+    pub temporary_file_name: EeFsString,
+    pub state: *mut crate::fs::memfile::EeFsMemFile,
+    pub owns_state: bool,
+}
+
 /// `FSFileSpec` (and its base `FSBasicFile`) from the vtable pointer on, as the C++ object lays it out.
 #[repr(C)]
 pub struct EeFsSpec {
@@ -138,6 +153,10 @@ pub struct EeFsSpec {
     pub file_access: c_ulong,
     pub version: c_ulong,
     pub is_open: bool,
+    /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
+    /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
+    /// any C++ file without its vtable (cppfile.rs)
+    pub kind: u8,
     /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
     pub handle: *mut c_void,
     /// `mStream`: FOpen's stream
@@ -159,6 +178,7 @@ impl TempSpec {
             file_access: FS_ACCESS_READ,
             version: 0,
             is_open: false,
+            kind: EE_FS_KIND_SPEC,
             handle: ptr::null_mut(),
             stream: ptr::null_mut(),
         })
@@ -275,6 +295,7 @@ pub unsafe extern "C" fn ee_fs_basic_init(s: *mut EeFsSpec) {
     let s = &mut *s;
     s.version = 0;
     s.is_open = false;
+    s.kind = EE_FS_KIND_SPEC;
     s.file_access = FS_ACCESS_READ;
 }
 
@@ -289,6 +310,7 @@ pub unsafe extern "C" fn ee_fs_basic_init_copy(s: *mut EeFsSpec, from: *const Ee
     ee_ustring_assign((*s).file.us(), (*from).file.usc());
     (*s).version = 0;
     (*s).is_open = false;
+    (*s).kind = EE_FS_KIND_SPEC;
     (*s).file_access = FS_ACCESS_READ;
 }
 

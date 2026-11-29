@@ -25,29 +25,6 @@
 UString gStartupVolume(256);
 UString gStartupDirectory(256);
 
-// The C++ FSFile's calls that Rust makes on any file it is handed (ee_base fs cppfile.rs: the memory file's and the
-// chunk's loads and saves, the strings' Load and Save, ...), registered once
-static const EeFsFileCalls kFSFileCalls = {
-    [](void* f, uint32_t* v) { return (int32_t) static_cast<FSFile*>(f)->Read(*v); },
-    [](void* f, uint8_t* d, unsigned long n, unsigned long* r) { return (int32_t) static_cast<FSFile*>(f)->Read(d, n, *r); },
-    [](void* f, char* d, unsigned long n, unsigned long* r) { return (int32_t) static_cast<FSFile*>(f)->Read(d, n, *r); },
-    [](void* f, uint32_t v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-    [](void* f, const uint8_t* d, unsigned long n, unsigned long* w) { return (int32_t) static_cast<FSFile*>(f)->Write(d, n, *w); },
-    [](void* f, const char* d, unsigned long n, unsigned long* w) { return (int32_t) static_cast<FSFile*>(f)->Write(d, n, *w); },
-    [](void* f, int32_t* v) { return (int32_t) static_cast<FSFile*>(f)->Read(*v); },
-    [](void* f, float* v) { return (int32_t) static_cast<FSFile*>(f)->Read(*v); },
-    [](void* f, int32_t v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-    [](void* f, float v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-    [](void* f, uint8_t* v) { return (int32_t) static_cast<FSFile*>(f)->Read(*v); },
-    [](void* f, uint16_t* v) { return (int32_t) static_cast<FSFile*>(f)->Read(*v); },
-    [](void* f, uint8_t v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-    [](void* f, uint16_t v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-    [](void* f) { return static_cast<FSFile*>(f)->GetIsOpen(); },
-    [](void* f, uint8_t* v) { bool b = *v != 0; int32_t r = (int32_t) static_cast<FSFile*>(f)->Read(b); *v = b; return r; },
-    [](void* f, bool v) { return (int32_t) static_cast<FSFile*>(f)->Write(v); },
-};
-static const bool sFSFileCallsRegistered = ee_fs_file_register(&kFSFileCalls);
-
 // The C++ objects' calls of the moved FSChunk, FSPersistentList and FSArchive bodies (ee_base fs cppobj.rs)
 static const EeFsCppCalls kFSCppCalls = {
     [](EeFsMemFile* s) { return static_cast<void*>(static_cast<FSFileSpec*>(new FSMemoryFile(s, true))); },
@@ -64,7 +41,8 @@ static_assert(sizeof(UString) == sizeof(EeFsString), "a UString member is an EeF
 static_assert(sizeof(FSFileSpec) == sizeof(EeFsSpec), "FSFileSpec is an EeFsSpec");
 static_assert(offsetof(FSFileSpec, mVolume) == offsetof(EeFsSpec, volume) && offsetof(FSFileSpec, mFileAccess) == offsetof(EeFsSpec, file_access) &&
               offsetof(FSFileSpec, mIsOpen) == offsetof(EeFsSpec, is_open) && offsetof(FSFileSpec, mHandle) == offsetof(EeFsSpec, handle) &&
-              offsetof(FSFileSpec, mStream) == offsetof(EeFsSpec, stream), "FSFileSpec's layout");
+              offsetof(FSFileSpec, mStream) == offsetof(EeFsSpec, stream) && offsetof(FSFileSpec, mKind) == offsetof(EeFsSpec, kind), "FSFileSpec's layout");
+static_assert(sizeof(FSMemoryFile) == sizeof(EeFsMemFileObj) && offsetof(FSMemoryFile, mState) == offsetof(EeFsMemFileObj, state), "FSMemoryFile's layout");
 
 // Records the startup volume and directory (upper case) from the path, or from the current directory when the path
 // is empty or not a directory (rust/crates/ee_base/src/fs spec.rs)
