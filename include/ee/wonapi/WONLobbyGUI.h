@@ -620,7 +620,7 @@ public:
     // 0x2fe6e0: unwrapped centred text in the MSButton font, 2-pixel padding (the Rust button holds the colours,
     // alignments, focus style and pads)
     MSButtonBase() : mText(WrappedText::New()), mMsb(ee_won_msbtn_new(this, NULL))
-    { this->mText->SetWrap(false); this->mText->SetFont(this->GetNamedFont("MSButton")); }
+    { this->mText->SetWrap(false); this->mText->SetFont(this->GetNamedFont("MSButton")); ee_won_paint_layer_push(this, EeWonPaintLayer::MsText); }
     ~MSButtonBase() { ee_won_msbtn_free(this->mMsb); } // 0x2fe910
     void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
     const GUIString& GetText() { return this->mText->GetText(); } //2fe850
@@ -642,7 +642,6 @@ public:
 protected:
     intptr_t MCall(EeWonMsBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_msbtn_call(this->mMsb,c,a,b,d); }
     void MSet(EeWonMsBtnField f,int v) { this->MCall(EeWonMsBtnCall::Set,(intptr_t)f,v); }
-    EE_WON_COMP_HOOKS(MSButtonBase, EE_WCH_SetTextHook EE_WCH_GetText)
 };
 // (MSGraphicsUtil, the SDK's static drawing class: its check box and radio circle are mspaint.rs plans the MS button
 // base's host asks for, MSButtonBase.cpp; the frames, arrows, tabs and close X the MS kinds draw too.)
@@ -1723,15 +1722,14 @@ private:
 // one-statement ops (WONGUI/ListAreaToolTip.cpp)
 class ListAreaToolTip : public Component {
 public:
-    ListAreaToolTip(ListArea* area) : mListArea(area) {} // no item
-    void Paint(Graphics& g) { this->TCall(EeWonTipCall::Paint,(intptr_t)&g); } // 0x2fb8d0, vtable +0x18
+    // no item; its Paint (0x2fb8d0) the Rust tip's, its layer (gamehost.rs tip_layer)
+    ListAreaToolTip(ListArea* area) : mListArea(area) { ee_won_paint_layer_push(this, EeWonPaintLayer::Tip); }
     void DoTip(ListItem* i) { this->TCall(EeWonTipCall::DoTip,(intptr_t)i); } //2fb9b0
     void EndTip() { this->TCall(EeWonTipCall::EndTip); } //2fbab0
     ListArea* mListArea; //30 borrowed
     SmartPtr<ListItem> mItem; // at +0x34
 private:
     void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,NULL,c,a); }
-    EE_WON_COMP_HOOKS(ListAreaToolTip, EE_WCH_Paint)
 };
 // ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
 // ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
@@ -1882,12 +1880,10 @@ private:
 // (0x305c70) had no caller.
 class ScrollAreaViewport : public Container {
 public:
-    ScrollAreaViewport(ScrollArea* area) { this->CCall(EeWonCtCall::SetViewportArea,(intptr_t)static_cast<Component*>(area)); } // inline (0x304e70..0x304e83)
+    // inline (0x304e70..0x304e83); its SetCursor (0x305de0: the area's), ChildStateChanged (ignored) and
+    // ChildInvalidated (0x305d70) its layer's (gamehost.rs viewport_layer)
+    ScrollAreaViewport(ScrollArea* area) { this->CCall(EeWonCtCall::SetViewportArea,(intptr_t)static_cast<Component*>(area)); ee_won_paint_layer_push(this, EeWonPaintLayer::Viewport); }
     Component* GetScrollArea() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::ViewportArea); }
-    void SetCursor(Cursor* c) { this->GetScrollArea()->SetCursor(c); } // vtable +0x78, 0x305de0: the area's
-    void ChildStateChanged(Component*) {} // vtable +0xbc, 0x2fa500: ignored
-    bool ChildInvalidated(Component* c) { return this->CCall(EeWonCtCall::VpChildInvalidated,(intptr_t)c)!=0; } // vtable +0xc0, 0x305d70
-    EE_WON_COMP_HOOKS(ScrollAreaViewport, EE_WCH_SetCursor EE_WCH_ChildStateChanged EE_WCH_ChildInvalidated)
 };
 
 // MultiListArea, MultiListItem and MultiListHeader (R6 WON round 24): their columns, cells, header buttons, sort,
@@ -1966,7 +1962,6 @@ class BrowserComponent : public Container {
 public:
     BrowserComponent();
     virtual ~BrowserComponent();
-    void AddedToParent() { this->BCall(EeWonBrowserCall::AddedToParent); }
     void SetTransparent(bool t) { this->BCall(EeWonBrowserCall::SetTransparent,t); }
     void SetScroller(Scroller* s) { this->BCall(EeWonBrowserCall::SetScroller,(intptr_t)s); }
     void SetFontSize(HTMLFontSize size) { this->BCall(EeWonBrowserCall::SetFontSize,size); }
@@ -1991,7 +1986,6 @@ public:
 private:
     intptr_t BCall(EeWonBrowserCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0,intptr_t d=0,intptr_t e=0)
     { return ee_won_browser_call(this->mRust,c,a,b,cc,d,e); }
-    EE_WON_COMP_HOOKS(BrowserComponent, EE_WCH_AddedToParent)
 };
 
 // Splitter (R6 WON round 22; WONLobbySplitterConfig.h until R6 WON GUI round 37): its panes, bars, maximise buttons, split, drag and percentages are the Rust Splitter
@@ -2046,7 +2040,7 @@ EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputB
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
-EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
 EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)
 static_assert(WONRectangleAt::kSolid == EE_WON_COMPONENT_SIZE, "gamehost.rs rect_layer reads the colours"); EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,

@@ -990,7 +990,7 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
 namespace WONAPI {
 // Creates the view: an empty, word-wrapped, read-only text area (the Rust record's constructor)
 // where browserobj.rs reads the view (R6 WON GUI round 41)
-BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, ee_won_guicpp_browser_call, sizeof(wchar_t)); }
+BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, ee_won_guicpp_browser_call, sizeof(wchar_t)); ee_won_paint_layer_push(this, EeWonPaintLayer::Browser); }
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
 

@@ -14,6 +14,14 @@ enum class EeWonPaintLayer : uint32_t {
   Image = 1,
   /// RectangleComponent: `mSolidColor`, `mOutlineColor` at the component's end
   Rectangle,
+  /// ListAreaToolTip: its paint (tipobj.rs)
+  Tip,
+  /// ScrollAreaViewport: the cursor its area's, the child's state ignored, the child's repaint through the views
+  Viewport,
+  /// BrowserComponent: AddedToParent its Rust record's (`mRust` after `mHTMLView`)
+  Browser,
+  /// MSButtonBase: the text's hook and the text, its wrapped text's (`mText`)
+  MsText,
 };
 
 /// A layer's function: the call `k` on the component `me` whose layer holds `obj`; it sets `*done = false` for a

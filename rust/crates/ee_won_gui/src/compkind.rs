@@ -295,6 +295,14 @@ pub enum EeWonPaintLayer {
     Image = 1,
     /// RectangleComponent: `mSolidColor`, `mOutlineColor` at the component's end
     Rectangle,
+    /// ListAreaToolTip: its paint (tipobj.rs)
+    Tip,
+    /// ScrollAreaViewport: the cursor its area's, the child's state ignored, the child's repaint through the views
+    Viewport,
+    /// BrowserComponent: AddedToParent its Rust record's (`mRust` after `mHTMLView`)
+    Browser,
+    /// MSButtonBase: the text's hook and the text, its wrapped text's (`mText`)
+    MsText,
 }
 
 /// Pushes the layer of the plain component `comp` (its class's constructor; `~Component` drops it).
@@ -303,6 +311,10 @@ pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLay
     let f: EeWonLayerFn = Some(match kind {
         EeWonPaintLayer::Image => crate::gamehost::image_layer,
         EeWonPaintLayer::Rectangle => crate::gamehost::rect_layer,
+        EeWonPaintLayer::Tip => crate::gamehost::tip_layer,
+        EeWonPaintLayer::Viewport => crate::gamehost::viewport_layer,
+        EeWonPaintLayer::Browser => crate::gamehost::browser_layer,
+        EeWonPaintLayer::MsText => crate::gamehost::ms_text_layer,
     });
     push_game(comp, f, std::ptr::null());
 }

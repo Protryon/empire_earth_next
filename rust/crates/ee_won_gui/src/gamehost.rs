@@ -495,3 +495,100 @@ pub(crate) unsafe extern "C" fn rect_layer(
     draw(a, &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height), &crate::gfxrun::EeWonDrawSlots::default());
     0
 }
+
+/// A layer function's signature, for the plain classes' small layers below.
+macro_rules! small_layer {
+    ($name:ident, |$me:ident, $k:ident, $a:ident| $body:block) => {
+        pub(crate) unsafe extern "C" fn $name(
+            $me: *mut c_void,
+            _obj: *mut c_void,
+            $k: KC,
+            $a: isize,
+            _b: isize,
+            _c: isize,
+            done: *mut bool,
+        ) -> isize {
+            #[allow(clippy::redundant_closure_call)]
+            let r: Option<isize> = (|| $body)();
+            match r {
+                Some(r) => r,
+                None => {
+                    // SAFETY: the dispatch's flag
+                    unsafe { *done = false };
+                    0
+                }
+            }
+        }
+    };
+}
+
+// ListAreaToolTip's Paint: the Rust tip's (tipobj.rs)
+small_layer!(tip_layer, |me, k, a| {
+    (k == KC::Paint).then(|| {
+        // SAFETY: the layer's live tip and its paint's Graphics
+        unsafe { crate::tipobj::ee_won_tip_call(me, None, crate::tipobj::EeWonTipCall::Paint, a) };
+        0
+    })
+});
+
+// ScrollAreaViewport's SetCursor (its scroll area's), ChildStateChanged (ignored) and ChildInvalidated (the repaint
+// through the nested views: its Rust container's viewport part)
+small_layer!(viewport_layer, |me, k, a| {
+    let ct = crate::compmem::get(me as isize).ct as *const crate::ctobj::EeWonContainer;
+    // SAFETY: the viewport's live container
+    let call = |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
+    match k {
+        KC::SetCursor => {
+            let area = call(crate::ctobj::EeWonCtCall::GetField, crate::ctobj::EeWonCtField::ViewportArea as isize, 0);
+            Some(z0(kc(area, KC::SetCursor, a, 0, 0)))
+        }
+        KC::ChildStateChanged => Some(0),
+        KC::ChildInvalidated => Some(isize::from(call(crate::ctobj::EeWonCtCall::VpChildInvalidated, a, 0) != 0)),
+        _ => None,
+    }
+});
+
+// BrowserComponent's AddedToParent: its Rust record's
+small_layer!(browser_layer, |me, k, _a| {
+    (k == KC::AddedToParent).then(|| {
+        // SAFETY: the layer's live browser: its Rust record after its view
+        let b = unsafe { member(me as isize, crate::records::EE_WON_BROWSER_VIEW_AT + std::mem::size_of::<usize>()) };
+        // SAFETY: the browser's live Rust record
+        unsafe {
+            crate::browserobj::ee_won_browser_call(
+                b as *const crate::browserobj::EeWonBrowser,
+                crate::browserobj::EeWonBrowserCall::AddedToParent,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+        };
+        0
+    })
+});
+
+// MSButtonBase's SetTextHook (`mText->SetText(t)`, then the Rust button's TextSet) and GetText (`mText->GetText()`)
+small_layer!(ms_text_layer, |me, k, a| {
+    let w = crate::wrapobj::msbtn_text(me as isize)?;
+    match k {
+        KC::SetTextHook => {
+            crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::SetText, a)?;
+            let o = find(me as isize, G::MsButton);
+            if !o.is_null() {
+                // SAFETY: the button's live Rust MS button
+                unsafe {
+                    crate::msbtnobj::ee_won_msbtn_call(o as _, crate::msbtnobj::EeWonMsBtnCall::TextSet, 0, 0, 0)
+                };
+            }
+            Some(0)
+        }
+        KC::ButtonText => crate::wrapobj::game_wrap_op(w, crate::guihost::EeWonWbText::Text, 0),
+        _ => None,
+    }
+});
+
+fn z0(_: isize) -> isize {
+    0
+}
