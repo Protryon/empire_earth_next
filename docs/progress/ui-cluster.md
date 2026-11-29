@@ -294,5 +294,5 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 
 - Units gone (12): EERenderCapture, EEROUserInterface, EEROTerrain, EEMouse, EEOrbital, EEROGroundShadows, EEScreenEvent, Sound Engine, EEGraphics, EEROUnits, EEUnitPicker, EEEffectHost.
 - 87 + 28 + 15 unit-utility host cases in Rust (uu_cases.rs), 30 Graphics Thread host cases; EERenderObject.cpp holds the Graphics Thread's C++ remainder.
-- Measure: -445 C++ lines, -12 files for the round; against origin/rust 165cf3ad9: 71,527 / 177 -> 69,997 / 162.
+- Measure: -445 C++ lines, -12 files before batch 34; after merging it (game core 20 folded the same Graphics Thread units), against origin/rust 318d77d04: 65,787 / 94 -> 65,537 / 91 (-250, -3).
 - Left: the strings step, NEMessage/Network Engine (NEMessage virtuals), File System.cpp, EEFOFindNewTargetNearOldTarget's C++ calls, EERenderObject.cpp, Graphics Engine.cpp, User Interface.cpp.

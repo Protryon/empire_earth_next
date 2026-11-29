@@ -43237,10 +43237,12 @@ that now owns it and reimplemented there.
   README lists CMake, Ninja and the fonts fetch.
 ## The LLE and UI lane, round 6: whole units gone, the Graphics Thread's host links in one unit, the unit utilities' record cases in Rust (ee_sim units uu_cases.rs; ee_game gamecpp global_objects.rs pref, records.rs uc_links; branch rust-lleui6, forks rust-lleui6-a, -b, 2026-11-28)
 
-The brief: at least 10 .cpp files deleted, -1,500 C++ lines, the string record holding a Rust buffer. **12 compiled
-files gone and -445 C++ lines** for the round (port_metrics 6c5d820d6 -> tip; against origin/rust 165cf3ad9, which does
-not hold rounds 4-5: 71,527 / 177 -> 69,997 / 162). No test lines deleted (no driver covered the deleted units). The
-string step and the line target were not reached.
+The brief: at least 10 .cpp files deleted, -1,500 C++ lines, the string record holding a Rust buffer. Before batch 34, **12 compiled
+files gone and -445 C++ lines** (port_metrics 6c5d820d6 -> 2d9391191). Batch 34 brought game core 20's fold of the
+Graphics Thread into one EEGraphics.cpp, the same units this round deleted, so after the merge the round's own share
+against origin/rust 318d77d04 is **-250 C++ lines, -3 files** (65,787 / 94 -> 65,537 / 91: EEScreenEvent.cpp, Sound
+Engine.cpp, EEEffectHost.cpp folded into EEGraphics.cpp; the case removals in the fold and EEFOFindNewTargetNearOldTarget.cpp).
+No test lines deleted (no driver covered the deleted units). The string step and the line target were not reached.
 
 ### What moved
 
@@ -43254,7 +43256,12 @@ string step and the line target were not reached.
   unit's, complex unit's, class's or upgrade's record answered in place (ee_sim units uu_cases.rs, hooked ahead of the
   C++), 28 Rust -> C++ -> Rust round trips direct, 15 world reads through the world views; the never-constructed
   location screen (ee/EEFOLocationScreenBase.h) and the wall helpers' wrappers gone.
-- **Fork B**: EEGraphics.cpp, EEROUnits.cpp, EEUnitPicker.cpp and EEEffectHost.cpp gone. 30 host cases in Rust (the
+- **The merge of batch 34**: game core 20 had folded the Graphics Thread's units into EEGraphics.cpp; the fold is
+  kept with this round's case removals applied and EEEffectHost.cpp as its last section (EERenderObject.cpp, this
+  round's host, stays deleted; resurrect_check lists EEGraphics.cpp for the eef5f88a6 merge: it is the fold target,
+  deleted only on this branch). The units lane's record matches come first in the unit hosts, uu_cases.rs' hooks
+  after them, before the C++.
+- **Fork B** (before the merge): EEGraphics.cpp, EEROUnits.cpp, EEUnitPicker.cpp and EEEffectHost.cpp gone. 30 host cases in Rust (the
   preference globals through global_objects.rs `pref()`, gPhysics/gMouse/gViewport from their Rust storage, the
   picker's and the effect host's record reads, records.rs `uc_links`); the C++ that is left (virtual calls, the
   rasterizer, std::vector globals, layout offsetofs) is sections of EERenderObject.cpp, the Graphics Thread's one
