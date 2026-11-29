@@ -3124,12 +3124,17 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: i
     })
 }
 
+/// `((LobbyGame*)game)->GetIsHost()`.
+pub(crate) fn game_is_host(game: isize) -> bool {
+    must(game).game().is_host.get()
+}
+
 /// The lobby dialogs' ops on a lobby game (lobbydlg.rs `EeWonLobbyDlgOp`; LobbyDialogHost.cpp's until R6 WON
 /// lobby/net round 44): its setters and reads (`a` the game's shell).
 pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, bb: isize) -> Option<isize> {
     use crate::lobbydlg::EeWonLobbyDlgOp as O;
     let f = match op {
-        O::GameIsHost => return Some(b(must(a).game().is_host.get())),
+        O::GameIsHost => return Some(b(game_is_host(a))),
         O::GameRust => return Some(shell_ee(a) as isize),
         O::GameSetAskToJoin => EeWonModelField::GameAskToJoin,
         O::GameSetInviteOnly => EeWonModelField::GameInviteOnly,

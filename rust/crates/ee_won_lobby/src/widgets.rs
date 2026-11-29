@@ -164,6 +164,21 @@ fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont, s: isize)
     }) as isize
 }
 
+/// `((Graphics*)g)->GetFont()->GetHeight()` on the game's Graphics (its record's font).
+pub(crate) fn graphics_font_height(g: isize) -> isize {
+    // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
+    (unsafe {
+        let font = (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font;
+        let plat = *((font as usize + FONT_RUST_AT) as *const *const ee_won_gui::platfont::EeWonPlatFont);
+        ee_won_gui::platfont::ee_won_plat_font_metric(plat, 0)
+    }) as isize
+}
+
+/// `((ComboBox*)combo)->Clear(true)` on the combo box's Rust object (None for another component).
+pub(crate) fn combo_clear(combo_box: isize) -> Option<isize> {
+    Some(zero(combo(combo_box)?.call(EeWonComboCall::Clear, 1, 0, 0)))
+}
+
 /// `((Button*)button)->SetText(GUIString(data), true)` (`data` a live text).
 fn button_set(button_: isize, data: isize) -> Option<isize> {
     Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
