@@ -2745,7 +2745,8 @@ void ee_gamecpp_gfx_screenshot(void *g,
                                void *capture);
 
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 void ee_gamecpp_msg_start_loading(void *m);
 
 /// The record type's body the C++ kept, by its EE_NETMSG_BODY_* index (ee_sim netmsg bodies.rs).

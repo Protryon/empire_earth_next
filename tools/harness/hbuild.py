@@ -31,7 +31,7 @@ BASE = 0x400000                                      # the exe's fixed base (the
 # out of line; DX7Rasterizer's C++ methods went with the LLE lane's round 5)
 SHOWSCENE = "ee_dx7r_show_scene"
 ACTIVATE = "ee_dx7r_activate_screen"
-NATIVE_ERROR = "?ESRecordNativeError@@YAKK@Z"
+NATIVE_ERROR = "ee_error_record_native"            # ESRecordNativeError's body (ee_base error.rs; the C++ is an inline)
 ABORT = "abort"                                     # the static runtime's
 RNG_GENERATE = "?Generate@URandom@@QEAAMXZ"
 RNG_NEXT = "?NextInSeries@URandom@@AEAAKXZ"
@@ -102,6 +102,13 @@ class Build:
     def address(self, target, symbol):
         return self.map(target).address(symbol)
 
+    def has(self, target, symbol):
+        try:
+            self.address(target, symbol)
+            return True
+        except (KeyError, ValueError):
+            return False
+
     def rva(self, target, symbol, base=None):
         return self.address(target, symbol) - (self.map(target).base if base is None else base)
 
@@ -133,4 +140,7 @@ class Build:
 
     def static_exe_args(self):
         """exe_boot.c's --static-exe arguments: the exe RVAs of the hooks the DLL builds armed in other modules."""
-        return ["--static-exe"] + [f"{self.rva('exe', s):x}" for s in (NATIVE_ERROR, ABORT, RNG_GENERATE, RNG_NEXT)]
+        # the RNG trace's two entries only when the exe has them (URandom::NextInSeries is inline now: 0, and
+        # --rng-trace is unavailable on such a build)
+        rng = [self.rva("exe", s) if self.has("exe", s) else 0 for s in (RNG_GENERATE, RNG_NEXT)]
+        return ["--static-exe"] + [f"{v:x}" for v in [self.rva("exe", NATIVE_ERROR), self.rva("exe", ABORT)] + rng]

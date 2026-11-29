@@ -541,8 +541,10 @@ fn set_diplomatic_stance(m: P) {
 }
 
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     let m = m as P;
     if h(O::SimSeedSet, 0, &[]) != 0 {
@@ -601,7 +603,7 @@ pub extern "C" fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
         EE_NETMSG_BODY_SEND_FLARE => send_flare(m),
         EE_NETMSG_BODY_SET_DIPLOMATIC_STANCE => set_diplomatic_stance(m),
         11 => {
-            // EE_NETMSG_BODY_START_LOADING: through EEStartLoading (the harness's breakpoint)
+            // EE_NETMSG_BODY_START_LOADING (the legacy harness's seed pin breaks at its entry)
             ee_gamecpp_msg_start_loading(m as *mut c_void);
         }
         _ => change_formation(m),

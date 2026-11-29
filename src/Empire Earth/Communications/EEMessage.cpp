@@ -149,13 +149,8 @@ void EESortFarms(std::vector<EEComplexUnit*>& ioFarms, long inX, long inY, bool 
         std::sort(ioFarms.begin(), ioFarms.end(), EETileDistanceLess(EETileCoordinate(inX, inY)));
 }
 
-// Starts loading the game: seeds the random generator, sets the human player count and multiplayer flag (members:
-// the humans, the seed). Not static: the legacy harness's seed pin breaks here and writes the seed into the record
-// (tools/build.py HARNESS_HOOKS, tools/harness/game_session.py).
-void EEStartLoading(EEMRecord* m)
-{
-    ee_gamecpp_msg_start_loading(m);
-}
+// (EEStartLoading, the start's Execute: gamecpp message.rs ee_gamecpp_msg_start_loading, out of line: the legacy
+// harness's seed pin breaks there)
 
 // New (game messages lane, round 5): the record types' Execute bodies are Rust (ee_netmsg bodies.rs): it reads the
 // members, makes the decisions and asks here for each world call (EE_NETMSG_OP_*: an object, a fact, an action); the

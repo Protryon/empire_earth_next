@@ -62,13 +62,13 @@ TEST_PROFILES = {
 RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
 # call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:
-# EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs.)
+# EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs; ee_gamecpp_msg_start_loading,
+# message.rs.)
 HARNESS_HOOKS = [
     ("Empire Earth/Empire Earth/Empire Earth.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
-    ("Empire Earth/Communications/EEMessage.cpp", "void EEStartLoading(EEMRecord* m)"),   # the start (EEMStartLoading::Execute)
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
     ("RTS Engine/Graphics/RTSGraphics.cpp", "unsigned long RTSGraphics::Main(void* inGraphics)"),
