@@ -1302,11 +1302,14 @@ impl<'t> WorldView<'t> {
 }
 
 /// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
-/// reads (player/tech round 8; were host cases). All zeroes without a registered world (the test fakes').
+/// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
 pub fn world_options(lobby: bool) -> EeAppOptionsFields {
     #[cfg(test)]
     if let Some(o) = TEST_OPTIONS.with(|t| t.get()) {
         return o;
+    }
+    if crate::world::layout::get().is_none() {
+        return EeAppOptionsFields::default();
     }
     // SAFETY: a read of the one live world's members
     let t = unsafe { WorldRead::begin() };
