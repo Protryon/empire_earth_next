@@ -84,8 +84,70 @@ fn addr<T>(cell: &'static std::thread::LocalKey<Cell<T>>) -> u64 {
 
 /// The statement `op` when it is one of the scratch values'.
 pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+    // units round 17: the statements on the ghost's transformation, a math leaf or a Rust entry point
+    // SAFETY: the live ghost's transformation (the member after its record)
+    let t = || unsafe { &mut *transform(ghost) };
+    let fl = |v: i64| f32::from_bits(v as u32);
     Some(match op {
-        EE_UNITS_GHOST_POSITION_FROM_TRANSFORM | EE_UNITS_GHOST_CAN_PLACE_AT => host(op, ghost, addr(&FILL), b, c),
+        // `UMCeil(b)` (round to nearest, then up when below), as a float
+        EE_UNITS_GHOST_UM_CEIL => {
+            let v = fl(b);
+            let mut r = ee_base::math::um::lrintf(v) as c_long;
+            if (r as f32) < v {
+                r += 1;
+            }
+            i64::from((r as f32).to_bits())
+        }
+        // `EEIsLandTerrain(b)`: not deep or shallow water, cliff or space
+        EE_UNITS_GHOST_IS_LAND_TERRAIN => i64::from(!matches!(b as c_long, 1 | 10 | 9 | 12)),
+        EE_UNITS_GHOST_POSITION_FROM_TRANSFORM => {
+            let m = &t().m;
+            FILL.set([m[0][3], m[1][3], m[2][3]]);
+            0
+        }
+        EE_UNITS_GHOST_SET_YAW => {
+            t().set_orientation(ee_base::math::transform::RotationOrder::Ypr, fl(b), 0.0, 0.0);
+            0
+        }
+        EE_UNITS_GHOST_SET_POSITION => {
+            let [x, y, z] = POSITION.get();
+            let m = &mut t().m;
+            (m[0][3], m[1][3], m[2][3]) = (x, y, z);
+            0
+        }
+        EE_UNITS_GHOST_SET_POSITION_XYZ => {
+            let m = &mut t().m;
+            (m[0][3], m[1][3], m[2][3]) = (fl(b), fl(c), fl(a as i64));
+            0
+        }
+        EE_UNITS_GHOST_SET_X | EE_UNITS_GHOST_SET_Y | EE_UNITS_GHOST_SET_Z => {
+            let row = match op {
+                EE_UNITS_GHOST_SET_X => 0,
+                EE_UNITS_GHOST_SET_Y => 1,
+                _ => 2,
+            };
+            t().m[row][3] = fl(b);
+            0
+        }
+        EE_UNITS_GHOST_NUM_GHOSTS => crate::app::ghosts::ee_app_ghost_count() as c_ulong as i64,
+        EE_UNITS_GHOST_ADD => {
+            crate::app::ghosts::ee_app_ghost_push(ghost as usize as *mut c_void);
+            0
+        }
+        EE_UNITS_GHOST_M_LOAD_CLASS_MEDIA => {
+            // SAFETY: the live player the body names
+            unsafe {
+                crate::units::player_rest::game::ee_units_player_rest(
+                    a as usize as *mut c_void,
+                    crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK,
+                    b as c_long as i64 as u64,
+                    0,
+                    0,
+                )
+            };
+            0
+        }
+        EE_UNITS_GHOST_CAN_PLACE_AT => host(op, ghost, addr(&FILL), b, c),
         EE_UNITS_GHOST_POSITION_RESET => {
             POSITION.set([0.0; 3]);
             0
@@ -98,7 +160,7 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             POSITION.set(p);
             0
         }
-        EE_UNITS_GHOST_SET_POSITION | EE_UNITS_GHOST_LOCATION_TO_TILE => host(op, ghost, addr(&POSITION), b, c),
+        EE_UNITS_GHOST_LOCATION_TO_TILE => host(op, ghost, addr(&POSITION), b, c),
         EE_UNITS_GHOST_POINT_TILE_XY => host(op, ghost, a, addr(&TILE) as i64, addr(&XY) as i64),
         EE_UNITS_GHOST_SCRATCH_XY => XY.get()[b as usize] as i64,
         EE_UNITS_GHOST_WALL_PIECE_PART => {

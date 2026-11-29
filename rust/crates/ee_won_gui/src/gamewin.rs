@@ -278,7 +278,13 @@ pub(crate) fn wm(c: EeWonWmCall, a: isize, b: isize) -> Option<isize> {
     // SAFETY: the manager's live Rust manager (the bind's contract)
     Some(unsafe { crate::wmobj::ee_won_wm_call(w, c, a, b, 0, 0) })
 }
-fn wm_field(f: EeWonWmField) -> Option<isize> {
+/// The manager's call with three arguments.
+pub(crate) fn wm3(c: EeWonWmCall, a: isize, b: isize, cc: isize) -> Option<isize> {
+    let (w, _) = manager()?;
+    // SAFETY: the manager's live Rust manager (the bind's contract)
+    Some(unsafe { crate::wmobj::ee_won_wm_call(w, c, a, b, cc, 0) })
+}
+pub(crate) fn wm_field(f: EeWonWmField) -> Option<isize> {
     wm(EeWonWmCall::GetField, f as isize, 0)
 }
 
@@ -650,6 +656,10 @@ pub(crate) fn comp_op(k: crate::compobj::EeWonComp, b: isize, c: isize, d: isize
             return Some(r);
         }
     }
+    // the component host's former C++ cases (R6 WON GUI round 46)
+    if let Some(r) = crate::gamehost::comp_op(k, b, c, d) {
+        return Some(r);
+    }
     match k {
         K::RefHold | K::EvHold => rf(b, true),
         K::RefDrop | K::EvRelease => rf(b, false),
@@ -807,6 +817,10 @@ pub(crate) fn common_op4(comp: isize, op: Op, a: isize, b: isize, c: isize, d: i
             _ => {}
         }
     }
+    // the GUI hosts' former C++ cases (R6 WON GUI round 46)
+    if let Some(r) = crate::gamehost::gui_op(comp, op, a, b, c, d) {
+        return Some(r);
+    }
     common_op(comp, op, a, b, c)
 }
 
@@ -814,6 +828,9 @@ pub(crate) fn common_op(comp: isize, op: Op, a: isize, b: isize, c: isize) -> Op
     use crate::compobj::EeWonCompCall as K;
     use crate::guihost::EeWonCtVirt as V;
     use crate::guihost::EeWonGuiField as Fd;
+    if let Some(r) = crate::gamehost::gui_op(comp, op, a, b, c, 0) {
+        return Some(r);
+    }
     match op {
         Op::Draw | Op::CtScheme | Op::CtSetScheme => {
             return crate::compobj::is_game().then(|| crate::gfxrun::game_op(op, a, b)).flatten()

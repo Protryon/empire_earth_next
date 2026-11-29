@@ -36,7 +36,8 @@ public:
     long Create(const FSFileSpec& inRoot, std::vector<UString>& inFiles, unsigned long inCompression)
         { return ee_fs_arch_create_list(Rec(this), Spec(&inRoot), Text(inFiles.data()), inFiles.size(), inCompression); }
     // a file by name (case-insensitive), decompressed as a new memory file
-    long FindFile(const UString& inName, FSMemoryFile*& outFile) { return ee_fs_arch_find_file(Rec(this), Text(&inName), reinterpret_cast<void**>(&outFile)); }
+    long FindFile(const UString& inName, FSMemoryFile*& outFile)
+        { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_arch_find_file(Rec(this), Text(&inName), reinterpret_cast<void**>(&outFile)); }
     long FindFile(const UWideString& inName, FSMemoryFile*& outFile) { return this->FindFile(UString((const char*)inName), outFile); }
     // a named archive tag's value, or kErrorNotFound
     long GetTag(const UWideString& inName, UWideString& outValue) const
@@ -66,5 +67,6 @@ public:
     const unsigned char* mView;                         // the mapped view
     unsigned long mViewLength;                          // the view's size (the file's length)
 };
+static_assert(sizeof(FSArchive) == sizeof(EeFsArchiveObj), "FSArchive is an EeFsArchiveObj");
 
 #endif

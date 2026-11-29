@@ -1506,7 +1506,19 @@ pub(crate) mod game {
                         crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, a as usize as *mut _);
                         0
                     }
-                    _ => ee_units_ub_host(op, a, b, c, d, e, f),
+                    _ => {
+                        if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
+                            return v;
+                        }
+                        crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
+                            .unwrap_or_else(|| ee_units_ub_host(op, a, b, c, d, e, f))
+                    }
                 }
             }
         }

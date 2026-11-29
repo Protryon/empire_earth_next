@@ -129,8 +129,8 @@ impl FieldIo for CppIo {
     }
 }
 
-/// A C++ `FSFile*` as a field stream: each field through the file's virtual `Read`/`Write` (ee_base `CppFile`, the
-/// table File System.cpp registers). A plain `FSFile` has no position: both position calls fail (`kErrorFailed`).
+/// A C++ `FSFile*` as a field stream: each field through the file's virtual `Read`/`Write` (ee_base `CppFile`: the
+/// object's class by its kind). A plain `FSFile` has no position: both position calls fail (`kErrorFailed`).
 pub fn cpp_file_io(file: *mut c_void) -> EeGeFieldIo {
     unsafe extern "C" fn read_u8(f: *mut c_void, o: *mut u8) -> c_long {
         // SAFETY: a live C++ file and a valid out pointer (the table's contract)

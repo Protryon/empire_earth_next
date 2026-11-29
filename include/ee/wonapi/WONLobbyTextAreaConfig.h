@@ -68,5 +68,15 @@ public:
 private:
     intptr_t Call(EeWonTextCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_text_call(this->mRust,c,a,b,cc); }
 };
+// where the Rust area reads a segment's members in place (records.rs, R6 WON GUI round 46)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+EE_WON_AT(TextSegment, mText, EE_WON_SEGMENT_TEXT_AT) EE_WON_AT(TextSegment, mColor, EE_WON_SEGMENT_TEXT_AT + EE_WON_P)
+EE_WON_AT(TextSegment, mFont, EE_WON_SEGMENT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(TextSegment, mLineBreak, EE_WON_SEGMENT_TEXT_AT + 3 * EE_WON_P)
+EE_WON_AT(TextLink, mPressed, EE_WON_SEGMENT_TEXT_AT + 4 * EE_WON_P) EE_WON_AT(TextLink, mDownColor, EE_WON_SEGMENT_TEXT_AT + 4 * EE_WON_P + 4)
+EE_WON_AT(TextLink, mNormalColor, EE_WON_SEGMENT_TEXT_AT + 5 * EE_WON_P)
+EE_WON_AT(TextArea, mFont, EE_WON_TEXT_AREA_FONT_AT) EE_WON_AT(TextArea, mLinkFont, EE_WON_TEXT_AREA_FONT_AT + EE_WON_P)
+EE_WON_AT(TextArea, mSelColor, EE_WON_TEXT_AREA_FONT_AT + 2 * EE_WON_P)
+#pragma clang diagnostic pop
 }
 #endif

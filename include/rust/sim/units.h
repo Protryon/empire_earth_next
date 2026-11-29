@@ -15735,33 +15735,6 @@ constexpr static const int32_t EE_UNITS_LF_SOUND_FRAME0 = 42;
 /// tag point list `a`'s `GetNumTagPoints()`
 constexpr static const int32_t EE_UNITS_LF_TAG_POINT_COUNT = 43;
 
-/// screen `a`'s `mB08`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_ON_MAP = 44;
-
-/// `::gWorld.mMap->GetTileAtLocation(U2DPoint<long>(c, d)) != NULL`
-constexpr static const int32_t EE_UNITS_LF_TILE_AT_LOCATION = 45;
-
-/// screen `a`'s `mContinentID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_CONTINENT = 46;
-
-/// `gMapWidth`
-constexpr static const int32_t EE_UNITS_LF_MAP_WIDTH = 47;
-
-/// `gMapHeight`
-constexpr static const int32_t EE_UNITS_LF_MAP_HEIGHT = 48;
-
-/// `gContinentManager.GetContinentID(c, d)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_ID = 49;
-
-/// screen `a`'s `mAreaID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_AREA = 50;
-
-/// screen `a`'s `mUseWaterAreas`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_WATER = 51;
-
-/// `gContinentManager.GetContinent(U2DPoint<long>(c, d), b)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_OF = 52;
-
 /// unit `a`'s `mResourceAmount`
 constexpr static const int32_t EE_UNITS_GT_RESOURCE_AMOUNT = 1;
 
@@ -19742,8 +19715,6 @@ extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
 
 extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
 
-extern const float *ee_units_pm_host_projectile_start(uint64_t obj);
-
 extern void ee_units_pm_host_set_velocity(uint64_t obj, float v);
 
 extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);
@@ -21317,9 +21288,6 @@ uint8_t ee_units_lf_can_heal(uint64_t unit, uint64_t target);
 /// `point` holds three floats.
 uint8_t ee_units_lf_attach_point(uint64_t unit, float (*point)[3]);
 
-/// `EEFOLocationScreenEnsureContinentAndPathOverlay::Screen`
-uint8_t ee_units_lf_location_screen(uint64_t screen, long x, long y);
-
 extern int64_t ee_units_gt_host(int32_t op,
                                 uint64_t a,
                                 uint64_t b,
@@ -21363,8 +21331,6 @@ extern void ee_units_uu_host_ground_point(const float *point, float *out);
 extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
 
 extern int32_t ee_units_uu_host_player(int32_t which, uint64_t player, int32_t value);
-
-extern int32_t ee_units_uu_host_facing_quarter(int32_t x, int32_t y);
 
 extern int32_t ee_units_uu_host_resource_users(uint64_t unit);
 
@@ -21441,9 +21407,6 @@ void ee_units_lf_tile_line(int32_t x1,
                            uint8_t ends,
                            uint8_t thin,
                            void *out);
-
-/// `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
-extern uint32_t ee_units_uu_host_ticks();
 
 /// Opens a note of `kind`; whether it records (its words are worth sending).
 uint8_t ee_units_uu_note_begin(uint32_t kind);

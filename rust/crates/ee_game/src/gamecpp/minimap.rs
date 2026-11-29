@@ -151,18 +151,18 @@ unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMa
     let tile = if op == EE_APP_MINIMAP_OP_TERRAIN_COLOR { 0 } else { hp(O::MapTile, 0, &[io.x as i64, io.y as i64]) };
     match op {
         EE_APP_MINIMAP_OP_UNIT_SHOWN => {
-            io.flag = tile == 0 || h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || h(O::FxFreeCamera, 0, &[]) != 0;
+            io.flag = tile == 0 || h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
         }
         EE_APP_MINIMAP_OP_TILE_SIGHT => {
             io.flag = tile != 0;
             if tile == 0 {
                 return;
             }
-            io.seen = h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || h(O::FxFreeCamera, 0, &[]) != 0;
+            io.seen = h(O::FxTileSeenBy, tile, &[pa(player)]) != 0 || super::globals::get!(gFreeCamera);
             io.visible = !io.seen && h(O::FxTileVisibleTo, tile, &[pa(player)]) != 0;
             // SAFETY: the player's record
             let sees_all = unsafe { (*crate::gamecpp::records::pl_rts(player)).mSeesAll };
-            io.all = sees_all || h(O::FxFreeCamera, 0, &[]) != 0;
+            io.all = sees_all || super::globals::get!(gFreeCamera);
             io.visibility = super::map::tile_visibility(tile, player_id(player) as usize);
         }
         EE_APP_MINIMAP_OP_TILE_ITEMS => {
