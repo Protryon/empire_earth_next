@@ -43073,3 +43073,27 @@ harness machine with a TV connected: the desktop went from 1728x1084 (96 DPI) to
   enum), and this round's first gate run hit the first one again before batch 33's fix arrived. After every
   include chunk run `python -I tools/xbuild.py wontest --no-run` (compile and link the drivers, no run) before
   committing; a trim tool that wants to be complete should add the drivers' translation units to each header's users.
+
+## The game headers lane, round 8 (rust-headers8, 2026-11-28): driver-aware include trims, a whole-class move
+
+- The include trims are a committed tool now, tools/include_trim.py (`scan`, `headers`, `units`). A header's users
+  are the exe's units and the game units of the tests/won and tests/net programs (xbuild.py `test_game_units`, the
+  drivers' compile line `win_test_compile`), so a trim can no longer break a driver the exe does not compile. The
+  scan leaves out a user that does not compile as it is: tests/net's session drivers (ee_session_test,
+  ee_session_orig and EEMessageCapture.cpp, which no longer exists) are stale, and nettest is off the gates.
+- A /Zs trial misses a lost external linkage: EECPEngineHelpers.cpp defines `const float kHeightEpsilon = 0.01f;`,
+  and only ee/EEGlobalConstants.h's `extern const float kHeightEpsilon;` gives it external linkage. Without the
+  include the unit compiles and the link is unresolved. include_trim.py's units mode keeps an include that declares
+  `extern const` a name the unit defines; a link after every chunk is still required.
+- A Rust export can be the answer of a screens shim with no C interface at all: game_cpp.rs's `shims!` takes a path
+  (`fn pointer_shown() -> bool = mouse_pointer::shown;`) and calls the Rust function, while the tests' fake still
+  records the call under the shim's name. Pointing the shim at a `#[no_mangle]` Rust symbol instead fails to compile
+  (E0428: the macro declares the symbol in its `sys` module, beside the definition).
+- A C++ class whose bodies are all Rust and whose objects only Rust makes (RTSMousePointer) moves whole: the object
+  becomes a Rust struct in the C++ global's Rust storage (gamecpp globals.rs keeps the mangled name, so nothing
+  else changes), the game ops that touched its fields go, and the few C++ calls its thread makes move to the unit of
+  the class they call (RTSMouse.cpp). The original's volatile flags are atomics. Remove the unit's line from
+  link/exe/units.txt with the file.
+- `cpp_shims!`'s ShimFfi has no implementation in a test build, so a public function that calls generic code with
+  ShimFfi (mouse_pointer.rs `create`, `delete`) needs a `#[cfg(test)]` twin when non-test-gated code (startup.rs)
+  calls it; startup.rs compiles in the tests because `h` panics there instead of calling C++.

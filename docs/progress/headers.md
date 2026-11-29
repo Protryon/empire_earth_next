@@ -658,3 +658,97 @@ script (see PORT_LEARNINGS): oracle and late were rerun clean.
 - Rust exports left without a C++ caller by the uncalled members (ee_cp_town_merge, ee_cp_town_refresh_patrol_group,
   ee_astar_cm_add_object_area, ee_astar_cm_remove_object_area, the three captured combat formulas) could lose
   `#[no_mangle]` if no Rust calls them.
+
+## Round 8 (branch rust-headers8, 2026-11-28): driver-aware include trims, seven exports off the C interface, RTSMousePointer as Rust's
+
+State: items 1-3 of the brief done, item 4 (census records in unowned classes) one class, as a whole-class move
+(the owner's endgame plan of the same day: whole classes over line shaving). The C++ fell by 107 lines and one
+unit (target -500 not met: the game core headers had nothing left to trim, and the records candidates sit in the
+units game core 20 is folding). No forks. Base: rust-headers7 (670853898); origin/rust still 73a5c9141.
+
+### What moved
+
+- **tools/include_trim.py** (item 1, 868d46b35, 09cf28ac9): round 7's build/hd3/htrim.py and build/hd7/trim7.py as
+  one committed tool (`scan`, `headers`, `units`). A header's users are the exe's units and the game units of the
+  tests/won and tests/net programs (xbuild.py `test_game_units`; `win_test_compile` is the drivers' compile line,
+  now in one place for build_won_test and the tool). The scan finds 374 users that compile, 206 of them the test
+  programs'; tests/net's session drivers (ee_session_test, ee_session_orig, EEMessageCapture.cpp) do not compile
+  any more (nettest is off the gates) and are left out. It keeps a header's records header, includes in #if blocks
+  and platform/ ones, and in a unit an include that declares `extern const` a name the unit defines (the first
+  link after the unit trim was unresolved on kHeightEpsilon: EECPEngineHelpers.cpp's definition had internal
+  linkage without ee/EEGlobalConstants.h). Every trim chunk is still followed by a link and `xbuild.py wontest
+  --no-run`.
+- **Include trims** (item 2, a90776a37): the 112 game core headers no lane edits (census 2's lane column, less
+  every file an active lane's worktree changed) gave nothing to drop: round 7 had trimmed them, and what is left are
+  records headers and includes their users need. 21 units no active lane edits (AI Thread's free units, EEMRecord,
+  EEAppCaptureWorld, EEScreenEvent, the Input System, NEMessage, RTSGraphics, RTSMousePointer, RTSMap, RTSTile):
+  35 includes.
+- **Seven exports off the C interface** (item 3, 47568b1da): ee_cp_town_merge, ee_cp_town_refresh_patrol_group,
+  ee_astar_cm_add/remove_object_area are plain `unsafe fn`s (Rust's player_native.rs, cm_passes.rs, cm_restore.rs
+  call them); the regenerate, timer and heal captured formulas are safe fns taking a reference
+  (uc_scratch_view.rs's three unsafe blocks gone). No C++, test or tool named them.
+- **RTSMousePointer is Rust's** (item 4, 37316f8e2): the pointer thread's object is mouse_pointer.rs `Pointer` (a
+  Box in gMousePointer's storage, gamecpp globals.rs), made, posted to, shut down and freed by Rust (`create`,
+  `post`, `shown`, `shutdown`, `delete`). The game ops NewMousePointer and MousePointerPost/Shown/Shutdown/Delete
+  and the screens' five pointer shims (EEUserInterface.cpp) are gone: startup.rs and graphics.rs call
+  mouse_pointer.rs, the screens' Cpp trait names it by path (`= mouse_pointer::shown`, the shims! macro's Rust
+  answer form). The two posts of the primary surface (O::MousePointerPostSurface, ee_screenscpp_pointer_post_surface)
+  call `ee_rts_mouse_pointer_post`. The thread's last C++ calls (its name, the mouse, the window's client origin)
+  are RTSMouse.cpp's shims. RTSMousePointer.cpp, ee/RTSMousePointer.h and the unit's line in link/exe/units.txt
+  are gone. The shown and quit flags are atomics (the original's volatile bool).
+
+### Measures (port_metrics 670853898 -> tip)
+
+| part | cpp_lines | cpp_files | extern_c | unsafe |
+|---|---|---|---|---|
+| seven exports | 0 | 0 | -7 | -9 |
+| unit includes | -34 | 0 | 0 | 0 |
+| RTSMousePointer | -73 | -1 | -1 | -8 |
+| **round** | **-107** | **-1** | -8 | -17 |
+
+code -42, shim -26, logic -16, classes -1, rust_hdrs 0, layout 0; Rust +36 lines. No test driver deleted (none
+drives RTSMousePointer).
+
+### Lane check set note (include trims)
+
+Every include trim runs through tools/include_trim.py (`python -I tools/include_trim.py -j 8 scan` first, again
+after a merge), then a link of both profiles and `python -I tools/xbuild.py wontest --no-run` (all drivers built,
+none run) before the commit; the lane's full set runs `xbuild.py wontest` as before.
+
+### Gates (on 37316f8e2; rustfmt fixed after, the rust gate rerun on the tip)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (EE-AOC 217, EE-SIM 218, test 217 inputs) |
+| `rust_build.py header` / `gate` | current (379 headers) / tests and clippy passed, rustfmt failed on two files: formatted (the next commit), the gate rerun PASS |
+| oracle seeds 2-7 | identical to batch 33's b33q (objU) and to round 7's hd7b |
+| captures oracle, late, app | PASS (598, 598, 38 digests) |
+| saveload matrix | PASS |
+| `scenario_check.py` | 27/27 |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS; 186/186 exit 0 (won_persistobj_test slow under load, passed) |
+| `gates.sh` | GATES PASS: tour; ai-game time-cap units [4, 34, 36], alive_computers [2, 3], classic_lua x 2; lan-game (host 2790, joiner 2785) |
+
+Captures: oracle and late (always); app (the start-up and shutdown order: the mouse pointer's creation and
+teardown moved to Rust). The thread itself runs only in the real game: the gates tour and the LAN game cover it.
+Not run: units, transport, groups, scenario, calamity, effects, space, missile, placement (include-only trims and
+signature-only formula changes there); sim_editor and eedata (no editor, table or rule change).
+
+### Left (for other lanes: the game headers lane retires)
+
+- Records in census 2's unowned classes (EESELoadThread, EESEUnit, EEUIFSEBrushGroup, EEScenarioManager,
+  EEGraphicObject, RTSPhysics' host cases, RTSMouse's 4 host cases and 7 bridges, RTSGraphics' mIsPaused bridges,
+  EESMObject's SeobField/SeobFlag): every one names units game core 20 is folding into folder units (the Scenario
+  Editor's, Scenario Manager's, Data Pre-Loading's, Database's) or UI files three lanes edit. Game core, after its
+  folder merges: RTSMouse's and RTSGraphics' are phase 1 (their fields are records already: the host cases and
+  bridges go, Rust reads EeRtsMouseFields / EeRtsGraphicsFields).
+- Whole-class moves of the same shape as RTSMousePointer (all bodies Rust already, the C++ left as field slots):
+  RTSMiniMap.cpp (9 slot shims; game core 20's EEMiniMap record first), RTSTile.cpp (6 slot shims; units 16's
+  RTSTile readers), RTSPhysics.cpp, RTSGraphics.cpp, RTSMap.cpp (LLE/UI or game core).
+- tests/net's session drivers (ee_session_test, ee_session_orig) no longer compile (EEServer members and
+  EEMessageCapture.cpp gone): nettest is off the gates; retire them or port their golden to a Rust test (WON
+  lobby/net or game core, whoever owns EEServer/EEClient).
+- include_trim.py skips headers with "Won" in the name (the WON lanes' files) and headers that are not
+  self-contained (EEAIRandom.h, EECivilization.h, EEDisplayDevices.h, EEHumanPlayer.h, EEPGSFormManager.h,
+  EEPersistentTemplates.h, EEROTerrain.h, EEROWater.h, EESEUICCommandUnits.h, RTSRegionTable.h); the busy units
+  of the active lanes were not trimmed (the tool applies to them once their lanes land).
+- The probe's 132 one-call shims in active lanes' classes (round 7's Left) stay with those lanes.
