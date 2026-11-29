@@ -1,6 +1,6 @@
 //! The unit utilities' formula fills over their C++ statements (the units' lane, round 8; were
 //! EEFOFindNewTargetNearOldTarget.cpp): `EEGetBallisticPitch` (CBBP), `EECanHeal` (CBCH), `EEApproachAttachPoint`
-//! (CBAP: the weapon tag point's model chain) and the location screen's `Screen`. The records' reads are one
+//! (CBAP: the weapon tag point's model chain). The records' reads are one
 //! `EE_UNITS_LF_*` statement each of `ee_units_lf_host` (uu_line.rs's host), asked in the original's order; the
 //! formulas are ee_combat's (`ballistic`, `can_heal`, `launch`).
 
@@ -45,24 +45,6 @@ pub const EE_UNITS_LF_SET_CONTAINS: i32 = 41;
 pub const EE_UNITS_LF_SOUND_FRAME0: i32 = 42;
 /// tag point list `a`'s `GetNumTagPoints()`
 pub const EE_UNITS_LF_TAG_POINT_COUNT: i32 = 43;
-/// screen `a`'s `mB08`
-pub const EE_UNITS_LF_SCREEN_ON_MAP: i32 = 44;
-/// `::gWorld.mMap->GetTileAtLocation(U2DPoint<long>(c, d)) != NULL`
-pub const EE_UNITS_LF_TILE_AT_LOCATION: i32 = 45;
-/// screen `a`'s `mContinentID`
-pub const EE_UNITS_LF_SCREEN_CONTINENT: i32 = 46;
-/// `gMapWidth`
-pub const EE_UNITS_LF_MAP_WIDTH: i32 = 47;
-/// `gMapHeight`
-pub const EE_UNITS_LF_MAP_HEIGHT: i32 = 48;
-/// `gContinentManager.GetContinentID(c, d)`
-pub const EE_UNITS_LF_CONTINENT_ID: i32 = 49;
-/// screen `a`'s `mAreaID`
-pub const EE_UNITS_LF_SCREEN_AREA: i32 = 50;
-/// screen `a`'s `mUseWaterAreas`
-pub const EE_UNITS_LF_SCREEN_WATER: i32 = 51;
-/// `gContinentManager.GetContinent(U2DPoint<long>(c, d), b)`
-pub const EE_UNITS_LF_CONTINENT_OF: i32 = 52;
 /// the 16 floats at `c` = complex unit `a`'s `mPhysicalModel.GetLocation().mMatrix` (EE_UNITS_LF_LOCATION's
 /// pointer in `c` too)
 const LOCATION: i32 = EE_UNITS_LF_LOCATION;
@@ -191,37 +173,6 @@ pub fn approach_attach_point<H: LfHost + ?Sized>(h: &mut H, unit: u64) -> (bool,
     (out.result != 0, out.point)
 }
 
-/// `EEFOLocationScreenEnsureContinentAndPathOverlay::Screen(tile)`: the tile is on the map (when asked) and on the
-/// screen's continent and path area (when set).
-pub fn location_screen<H: LfHost + ?Sized>(h: &mut H, screen: u64, x: c_long, y: c_long) -> bool {
-    let at = |h: &mut H, code: i32, kind: u64| h.lf(code, 0, kind, x as i64, y as i64, &mut [0.0; 4]);
-    if op(h, EE_UNITS_LF_SCREEN_ON_MAP, screen) != 0 && at(h, EE_UNITS_LF_TILE_AT_LOCATION, 0) == 0 {
-        return false;
-    }
-    let on_grid = |h: &mut H| {
-        (x as c_ulong) < op(h, EE_UNITS_LF_MAP_WIDTH, 0) as c_ulong
-            && (y as c_ulong) < op(h, EE_UNITS_LF_MAP_HEIGHT, 0) as c_ulong
-    };
-    let continent = op(h, EE_UNITS_LF_SCREEN_CONTINENT, screen) as u16;
-    if continent != 0 {
-        if !on_grid(h) {
-            return false;
-        }
-        if at(h, EE_UNITS_LF_CONTINENT_ID, 0) as u16 != continent {
-            return false;
-        }
-    }
-    let area = op(h, EE_UNITS_LF_SCREEN_AREA, screen) as u16;
-    if area == 0 {
-        return true;
-    }
-    if !on_grid(h) {
-        return false;
-    }
-    let kind = if op(h, EE_UNITS_LF_SCREEN_WATER, screen) != 0 { 2 } else { 1 };
-    at(h, EE_UNITS_LF_CONTINENT_OF, kind) as u16 == area
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -262,12 +213,6 @@ pub(crate) mod game {
         // SAFETY: the caller's contract
         unsafe { *point = p };
         u8::from(found)
-    }
-
-    /// `EEFOLocationScreenEnsureContinentAndPathOverlay::Screen`
-    #[no_mangle]
-    pub extern "C" fn ee_units_lf_location_screen(screen: u64, x: c_long, y: c_long) -> u8 {
-        u8::from(location_screen(&mut game_host(), screen, x, y))
     }
 }
 

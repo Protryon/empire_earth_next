@@ -312,6 +312,12 @@ mod game {
 
     impl LfHost for Game {
         fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
+            if let Some(v) = crate::units::uu_cases::lf(op, a, f) {
+                return v;
+            }
+            if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
+                return v;
+            }
             // SAFETY: inside the C++ call that handed over its live objects
             unsafe { ee_units_lf_host(op, a, b, c, d, f) }
         }

@@ -117,8 +117,7 @@ inline bool EEApproachAttachPoint(EEComplexUnit* inUnit, GE3DPoint& outPoint) { 
 bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, const GE3DPoint* inFrom, const GE3DPoint* inTo,
                 float* outAngle);  // 0x241a6a (before the range)
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
-// 0x249201 is EEFOFindLocation (bool; its tile screen is the RTTI-named EEFOLocationScreenBase): declared in
-// ee/EEFOLocationScreenBase.h (was EEFn249201 with an EEUUTileFilter* here)
+// (0x249201, EEFOFindLocation, and its tile screen EEFOLocationScreenEnsureContinentAndPathOverlay had no caller left)
 // Returns where a unit casts its calamity from: 90% of the calamity's range from the target
 inline void EEGetHelicopterPriestDestination(EEComplexUnit* inUnit, GE3DPoint& outPoint)
 {
@@ -141,7 +140,6 @@ void EEBuildWallGhosts(std::vector<EETileCoordinate>& inTiles, std::vector<long>
                 float inRotation);
 class EEGhostUnit;
 void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long inRaisedCorners);
-long EEOrientWallPiece(GETransformation& ioTransformation, long inCorner, long inRaisedCorners);
 // Builds the text of a civilization upgrade ("category: attribute percent%"); false when a string is missing
 // The text of civilization upgrade inUpgrade ("<category>: <attribute> <percent>%"); false when a string is missing.
 // Its two function-local static strings' atexit dtors follow it (0x24e7c4 / 0x24e7cf).
