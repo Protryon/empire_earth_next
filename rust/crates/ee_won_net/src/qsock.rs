@@ -620,22 +620,6 @@ pub unsafe extern "C" fn ee_won_queuesocket_start_close_timer(q: *const EeWonQue
 pub unsafe extern "C" fn ee_won_queuesocket_cancel_close_timer(q: *const EeWonQueueSocket) {
     q!(q).cancel_close_timer()
 }
-/// `CloseTimerCallback`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_close_timer_callback(q: *const EeWonQueueSocket, timer: *mut c_void) {
-    q!(q).close_timer_callback(timer)
-}
-/// `OpCallback`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_op_callback(q: *const EeWonQueueSocket, op: *mut c_void) {
-    q!(q).op_callback(op)
-}
 /// `SetRepeatOp`.
 ///
 /// # Safety
@@ -644,14 +628,6 @@ pub unsafe extern "C" fn ee_won_queuesocket_op_callback(q: *const EeWonQueueSock
 pub unsafe extern "C" fn ee_won_queuesocket_set_repeat_op(q: *const EeWonQueueSocket, op: *mut c_void) {
     q!(q).set_repeat_op(op)
 }
-/// `RunRepeatOp`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_run_repeat_op(q: *const EeWonQueueSocket) {
-    q!(q).run_repeat_op()
-}
 /// `QueueOp`.
 ///
 /// # Safety
@@ -659,14 +635,6 @@ pub unsafe extern "C" fn ee_won_queuesocket_run_repeat_op(q: *const EeWonQueueSo
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_queuesocket_queue_op(q: *const EeWonQueueSocket, op: *mut c_void, timeout: c_long) {
     q!(q).queue_op(op, timeout)
-}
-/// `RunQueueOp`.
-///
-/// # Safety
-/// As `ee_won_queuesocket_set_repeat_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_queuesocket_run_queue_op(q: *const EeWonQueueSocket) {
-    q!(q).run_queue_op()
 }
 /// `QueueClose`.
 ///

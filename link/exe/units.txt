@@ -1,4 +1,3 @@
-052f3 05d47 Empire Earth/Actions/EEAWonNet.cpp
 0f53b 10bc7 Empire Earth/AI Thread/EEAIAStarBoundedPathGoalModifiers.cpp
 1ed2c 29f57 Empire Earth/AI Thread/EEAIContinentManager.cpp
 2c79f 2cc87 Empire Earth/AI Thread/EEAIRectangleArea.cpp
@@ -17,10 +16,8 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 10972b 11a1cc Empire Earth/Graphics Thread/EEGraphics.cpp
 11a1cc 11ab55 RTS Engine/Graphics/RTSGraphics.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
-11b54e 11b844 RTS Engine/Graphics/RTSMousePointer.cpp
 11b844 121c78 Empire Earth/Map/EEMap.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
-1240b3 1245bb RTS Engine/Map/RTSMiniMap.cpp
 1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
@@ -31,18 +28,13 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
-1ebc47 1f1f19 Empire Earth/Units/EEActiveGroup.cpp
 1f1f19 1f57d3 Empire Earth/Units/EEComplexDoppelganger.cpp
 1f57d3 201d85 Empire Earth/Units/EEComplexUnit.cpp
-201fd9 20360e Empire Earth/Units/EEDoppelgangerManager.cpp
 20360e 20560c Empire Earth/Units/EEGhostUnit.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
-20834c 208c37 Empire Earth/Units/EESightRings.cpp
 228c4c 22a509 Empire Earth/Units/EEUnit.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
-23a5bf 23b61a Empire Earth/Units/EEUnitClassImprovement.cpp
-23b61a 23c332 Empire Earth/Units/EEUnitClassUpgrade.cpp
 23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp

@@ -180,6 +180,14 @@ impl EeWonWonButton {
         if let Some(r) = crate::gamewin::wonbtn_op(op, a, b, c) {
             return r;
         }
+        // a draw with the image `c` and the wrapped text `d` as its slots (R6 WON GUI round 44: the host's case went)
+        if op == Op::Draw && crate::compobj::is_real_game() {
+            let mut slots = crate::gfxrun::EeWonDrawSlots { text: d as *mut c_void, ..Default::default() };
+            slots.images[0] = c as *mut c_void;
+            // SAFETY: the live Graphics `a` and operation `b` (Draw's contract); the image and text live
+            unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+            return 0;
+        }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
             Some(h) => unsafe { h(self.comp, op, a, b, c, d) },

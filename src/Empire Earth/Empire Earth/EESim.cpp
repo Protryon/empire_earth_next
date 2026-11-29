@@ -50,6 +50,7 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/sim_driver.h"   // the driver (ee_game sim_driver)
+#include "rust/sim/units.h"
 #include "ee/EEMiniMap.h"
 #include "lle/GETerrainMesh.h"
 #include "lle/U2DSparseArray.h"
@@ -70,6 +71,10 @@
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIShell.h"
 #include "platform/PlatSim.h"
+#include "rust/game/physics.h"
+#include "rust/sim/units.h"
+#include "rust/game/screens.h"
+#include "rust/sim/scenario.h"
 
 // (the per-CT checksum line's fields and the state dump: sim_driver dump.rs, over the Dm cases below; the C
 // library's environment, descriptors and streams, the quit and --rng-trace: sim_driver stdio.rs; the world lock, the
@@ -115,7 +120,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
     // the physics and the world
     case O::NumPlayers: return gWorld.GetNumPlayers();
-    case O::PlayerSetStance: PL->SetDiplomaticStance((EEPlayer*)a[0], 0, gWorld.GetMap());
+    case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
         break;
 
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(false, true);
@@ -137,7 +142,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::ComplexPosition: CX->GetPosition(*(GE3DPoint*)a[0]);
         break;
-    case O::ComplexSetGoal: CX->SetGoal((EEUnitGoal*)a[0], false, false);
+    case O::ComplexSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), false, (int32_t)false);
         break;
     case O::IgnoredSave: return P64(new std::deque<EEComplexUnitAttacker>(CX->mIgnoredTargets));
     case O::IgnoredRestore: CX->mIgnoredTargets = *(std::deque<EEComplexUnitAttacker>*)a[0];
@@ -155,7 +160,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::ClassCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (unsigned long)a[2], false, (EEComplexUnit*)a[3]));
     case O::ClassLaunchProjectile: UC->LaunchProjectile((EEComplexUnit*)a[0], GE3DPoint(f[0], f[1], f[2]));
         break;
-    case O::ClassStep: UC->mPhysicsModel->Step0((EEComplexUnit*)a[0]);
+    case O::ClassStep: ee_units_pm_step0((int32_t)UC->mPhysicsModel->mKind, (EEComplexUnit*)a[0]);
         break;
     case O::ClassWaterImpact: return UC->CheckWaterImpact((EEComplexUnit*)a[0]);
     case O::ClassGroundImpact: return UC->CheckGroundImpact((EEComplexUnit*)a[0]);
@@ -167,7 +172,7 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::DialogShowing:
         return gScenarioSimDialogs && gWorld.mScenarioManager != NULL && gWorld.mScenarioManager->mIsShowingDialog;
-    case O::ShowDialogMessage: gWorld.mScenarioManager->ShowDialogMessage();
+    case O::ShowDialogMessage: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_SHOW_DIALOG);
         break;
     // the map's sight
     case O::MapAddSight: gWorld.mMap->AddSight(PL, f[0], f[1], f[2], a[0] != 0);
@@ -180,14 +185,13 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmPhysLastOos: return gPhysics->mLastOutOfSynchChecksum;
     case O::DmPhysSetLastOos: gPhysics->mLastOutOfSynchChecksum = (unsigned long)a[0];
         break;
-    case O::DmPhysOos: return gPhysics->GetOutOfSynchChecksum(false, (unsigned long)a[0]);
+    case O::DmPhysOos: return ee_physics_out_of_synch_checksum(gPhysics, false, (unsigned long)a[0]);
     case O::DmPhysSeed: return (uint32_t)gPhysics->mRandom.GetSeed();
     case O::DmPhysInputs: return gPhysics->mInputMessagesProcessed;
     case O::DmWorldFirstUnit: return P64(static_cast<EEUnit*>(gWorld.mUnits.mFirst));
     case O::DmUnitChecksum: return (uint32_t)UN->GetChecksum((long)a[0]);
     case O::DmComplexChecksum: return (uint32_t)CX->GetChecksum((long)a[0]);
     case O::DmActiveUnitId: return EEUnitHandle<EEComplexUnit>::FromSavedID((uint32_t)a[0])->mUnitID;
-    case O::DmTownPatrol: return P64(((EETown*)p)->mPatrolGroup);
     case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
@@ -233,7 +237,7 @@ extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int6
     typedef EeSimDriverSim O;
     static std::string sText;
     switch (inOp) {
-    case O::ShellKindName: return (sText = ((EEUIShell*)p)->KindName()).c_str();
+    case O::ShellKindName: return (sText = ee_screens_shell_name(((EEUIShell*)p)->mState)).c_str();
     case O::FormTypeName: return (sText = typeid(*UF).name()).c_str();
     case O::ListData: return (sText = (const char*)((UILBString*)p)->GetData((unsigned long)a)).c_str();
     default: break;

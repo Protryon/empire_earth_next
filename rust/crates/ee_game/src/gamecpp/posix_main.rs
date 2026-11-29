@@ -336,7 +336,8 @@ fn smoke_test() -> c_int {
 
 /// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
 /// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).
-pub fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong) -> std::ffi::c_ulong {
     if height <= 768 || height == 0 {
         return width;
     }
@@ -344,13 +345,9 @@ pub fn ee_gamecpp_menu_width(width: std::ffi::c_ulong, height: std::ffi::c_ulong
     w.max(1024)
 }
 
-/// EEMenuWidth (was Empire Earth.cpp's; ee/EmpireEarth.h declares it): the menus' width at the game window's size.
-/// Exported under the C++ function's symbol (MSVC's on Windows, Itanium's elsewhere), so the C++ callers call it as
-/// before.
-/// cbindgen:ignore
-#[cfg_attr(windows, export_name = "?EEMenuWidth@@YAKXZ")]
-#[cfg_attr(not(windows), export_name = "_Z11EEMenuWidthv")]
-pub extern "C" fn menu_width() -> std::ffi::c_ulong {
+/// EEMenuWidth (was Empire Earth.cpp's): the menus' width at the game window's size (the C++ callers call
+/// [`ee_gamecpp_menu_width`] with the window's size).
+pub fn menu_width() -> std::ffi::c_ulong {
     let s = super::records::settings();
     ee_gamecpp_menu_width(s.mGameWindowWidth, s.mGameWindowHeight)
 }

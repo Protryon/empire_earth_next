@@ -70,7 +70,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
     let (saved, color, series) = unsafe {
         (
             *crate::gamecpp::records::pl_saved(pl),
-            [hd(O::EgColorRed, pl, &[], &[]), hd(O::EgColorGreen, pl, &[], &[]), hd(O::EgColorBlue, pl, &[], &[])],
+            super::pcolor(pl),
             (*rec::<EeUnitsPlayerStats>(O::EwStatsSeries, statistics)).clone(),
         )
     };

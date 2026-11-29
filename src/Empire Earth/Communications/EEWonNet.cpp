@@ -180,6 +180,10 @@ static bool KeyValid()
 }
 
 #include "ee/EEWonNetHost.inl"
+#include <algorithm>
+#include "lle/FSArchive.h"
+#include "ee/EEUICWonNetGamesBox.h"
+#include "ee/EEAWonNetHost.inl"
 
 static intptr_t WonNetHost(void* inCpp, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d) { return WonNetHostCall((EEWonNet*)inCpp, inOp, a, b, c, d); }
 static const bool sWonNetHostSet = (ee_won_wonnet_set_host(WonNetHost), true);
@@ -204,3 +208,13 @@ std::wstring EEWonNet::GetRoomName()
     ee_won_wonnet_call(this->mRust, Call::RoomName, (intptr_t)&theName, 0, 0);
     return theName;
 }
+
+// ---- Actions/EEAWonNet.cpp (merged here in R6 WON lobby and network round 42; its original range 0x52f3..0x5d47)
+// C:\EEX\Empire Earth\Actions\EEAWonNet.cpp (file name inferred: no __FILE__; RTTI class EEAWonNet, vtable
+// 0x43914c). The WON lobby's UI-thread action: 0x52f3..0x5d47.
+// R6 WON lobby and network round 37: the three constructors and Virtual4 (the room list's and game room's forms
+// fed, with its statics) are Rust (ee_won_lobby wonaction.rs); this unit is the action's host, one statement a
+// case (ee/EEAWonNetHost.inl).
+
+// Applies a WON lobby update on the UI thread: room and user lists, games box lines and selection, chat text
+void EEAWonNet::Virtual4() { ee_won_action_run(this->mRust, WonActionHost); }

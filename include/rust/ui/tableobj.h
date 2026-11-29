@@ -170,6 +170,8 @@ struct EeUiTableMake {
   EeUiRect pressed_rect;
   /// The scroll bar's length, the file combo box's width.
   float length;
+  /// The text label's text as characters, when `text` is 0 (a maker of Rust's: `direct::make`).
+  const char *chars;
 };
 
 /// `AddControlLike`'s arguments.

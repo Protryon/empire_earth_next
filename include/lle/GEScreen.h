@@ -14,8 +14,7 @@ class GXDirectDraw;
 
 // The game's one screen (LLE round 13: DX7Screen folded in, its virtuals gone), a GEScreen over one DirectDraw
 // device (one per monitor), whole in Rust (ee_render dx7 scrobj.rs: the modes, the desktop rectangle, the name, the
-// device, the flags and the screen list). The model store gate (tools/eemodel/storegate) links its own as the
-// ee_dx7sc_* functions.
+// device, the flags and the screen list; the model store gate's has no device: ee_render dx7 surfstore.rs).
 class LLE_API GEScreen {                    // sizeof 0xc (copy ctor 0xe331)
 public:
     // Lists the device's display modes, finds the current one, probes 32-bit support and registers the screen
@@ -34,18 +33,11 @@ public:
     long CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
                        const UString& inClassName, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
                        GEWindow* inParent);
-    bool Get32BitDeviceSupport() { return ee_dx7sc_flag(this->mDX7, 5); }
-    bool Get32BitTextureSupport() { return ee_dx7sc_flag(this->mDX7, 6); }
     const GEVideoMode& GetCurrentMode() const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_current_mode(this->mDX7)); }
-    unsigned long GetCurrentModeIndex() const { return ee_dx7sc_current_mode_index(this->mDX7); }
     const GERectangle& GetDesktopRectangle() { return *reinterpret_cast<const GERectangle*>(ee_dx7sc_desktop_rectangle(this->mDX7)); }
-    bool GetIsFullScreen() const { return ee_dx7sc_flag(this->mDX7, 1); }
     const GEVideoMode& GetMode(unsigned long inIndex) const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_mode(this->mDX7, inIndex)); }
-    unsigned long GetModeCount() const { return ee_dx7sc_mode_count(this->mDX7); }
     const UString& GetName() const { return *static_cast<const UString*>(ee_dx7sc_name(this->mDX7)); }
     long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
-    long RestoreAllSurfaces() { return ee_dx7sc_restore_all(this->mDX7); }
-    long SetMode(unsigned long inIndex) { return ee_dx7sc_set_mode(this->mDX7, inIndex); }
 
     GETextureManager* GetTextureManager() const { return this->mTextureManager; }
 

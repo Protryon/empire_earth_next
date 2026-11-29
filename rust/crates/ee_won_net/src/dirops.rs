@@ -499,24 +499,6 @@ pub(crate) unsafe fn owned_request<'a>(r: &EeWonDirRequest) -> Request<'a> {
     }
 }
 
-/// `GetEntityRequest::Pack`'s bytes into `sink` (`multi`: the multi-get's form).
-///
-/// # Safety
-/// `q` and what it points to are valid; `sink` accepts `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_dir_pack_query(
-    q: *const EeWonDirQuery,
-    multi: bool,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let q = unsafe { &*q };
-    let query = unsafe { Query { flags: q.flags, path: units(&q.path), types: type_list(q.types, q.type_count) } };
-    let mut w = Writer::new(0, true);
-    pack_query(&mut w, &query, multi);
-    unsafe { sink(context, w.data().as_ptr(), w.data().len()) }
-}
-
 /// `AddServiceOp::SetNetAddrPort`'s two bytes into `sink`.
 ///
 /// # Safety

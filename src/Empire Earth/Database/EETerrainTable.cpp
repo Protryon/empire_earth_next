@@ -1,6 +1,7 @@
 // The Database's original units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <vector>
 #include <stddef.h>
 #include <stdint.h>
@@ -62,6 +63,12 @@ EEMedia* EEMedia::Get(unsigned long inIndex)
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ANIMAL ((EEAnimal*)p)
+
+
+// out of line from ee/EEAnimal.h (its Rust function headers stay out of it)
+EEAnimal::~EEAnimal() { ee_gamecpp_db_animal_free(this, true); }
+long EEAnimal::Load(FSFileSpec* inFile) { return ee_gamecpp_db_animal_load(inFile); }
+void EEAnimal::Unload() { ee_gamecpp_db_animal_unload(); }
 #undef P64
 #undef ANIMAL
 
@@ -81,6 +88,11 @@ static_assert(kSurfaceSystemMemory == 4 && kPixelFormatA8R8G8B8 == 0 && kImageFi
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define SURF ((GESurface*)p)
+
+
+// out of line from ee/EETerrainColorTable.h (its Rust function headers stay out of it)
+long EETerrainColorTable::Load() { return ee_gamecpp_db_colors_load(); }
+void EETerrainColorTable::Unload() { ee_gamecpp_db_colors_unload(); }
 #undef P64
 #undef SURF
 
@@ -95,6 +107,7 @@ static_assert(kSurfaceSystemMemory == 4 && kPixelFormatA8R8G8B8 == 0 && kImageFi
 std::vector<EETerrainTable*> EETerrainTable::sTable;
 std::vector<EECliffTerrainTable*> EETerrainTable::sCliffTable;
 
+#include "rust/game/gamecpp.h"
 
 // 0x4e86d0: the first loaded terrain's +0x50 (-1 until one with a name loads); 0x4e86e8: the first cliff index
 // (provisional names)
@@ -177,3 +190,10 @@ float EEDamageFactor(long inRow, long inColumn)
 {
     return ee_combat_damage_factor((int32_t)inRow, (int32_t)inColumn);
 }
+// out of line from ee/EEDatabaseTables.h (its Rust function headers stay out of it)
+long EETerrainTable::Load(FSFileSpec* inFile) { return ee_gamecpp_db_terrain_load(inFile); }
+void EETerrainTable::Unload() { ee_gamecpp_db_terrain_unload(); }
+void EETerrainTable::Load(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, true); }
+void EETerrainTable::Unload(GETerrainMesh& ioMesh) { ee_gamecpp_db_terrain_mesh(this, &ioMesh, false); }
+long EECliffTerrainTable::Load(FSFileSpec* inFile) { return ee_gamecpp_db_cliff_load(inFile); }
+long EECliffTerrainTable::Unload() { return ee_gamecpp_db_cliff_unload(); }

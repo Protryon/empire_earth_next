@@ -5,7 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::os::raw::c_long;
+use std::os::raw::{c_long, c_ulong};
 
 use crate::scenario::event::{
     EE_SCENARIO_EV_IS_LATEST, EE_SCENARIO_EV_NODE_DELAY, EE_SCENARIO_EV_NODE_KIND, EE_SCENARIO_EV_NODE_UNIT_CLASS,
@@ -129,6 +129,20 @@ pub fn world(op: u32, args: &[i64], effect_tech: &mut dyn FnMut() -> i64) -> Opt
         // player a0's GetUpgrade(a1) (player_upgrades.rs: the vector read in place)
         crate::scenario::ca_compose::EE_SCENARIO_WK_UPGRADE => {
             return Some(crate::units::player_upgrades::at(a0 as u64, args[1] as c_long as usize) as i64);
+        }
+        // player a0's mPlayerID (a0 the player's address; its record read in place)
+        crate::scenario::ca_compose::EE_SCENARIO_WK_PLAYER_ID => {
+            // SAFETY: a live player (the statement dereferenced it), on the simulation thread
+            return Some(unsafe { (*crate::world::player_fields::rts_of(a0 as u64)).mPlayerID } as i64);
+        }
+        // gWorld.GetPlayer(a0)->mObserverMode (its record read in place; an empty slot answers 0)
+        crate::scenario::effect::EE_SCENARIO_WORLD_PLAYER_OBSERVER => {
+            let p = to::world_player(a0 as c_ulong as i64) as u64;
+            if p == 0 {
+                return Some(0);
+            }
+            // SAFETY: the world's live player a0, on the simulation thread
+            return Some(i64::from(unsafe { (*crate::world::player_fields::rts_of(p)).mObserverMode }));
         }
         // gWorld.GetPlayer(a0)->GetTechTree()->Get(class a1's GetTechnology()): the node, its kind
         EE_SCENARIO_WC_TECH_NODE | EE_SCENARIO_WC_TECH_KIND => {

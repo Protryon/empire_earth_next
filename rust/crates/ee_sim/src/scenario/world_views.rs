@@ -646,6 +646,11 @@ pub unsafe fn read(
     let fl = |v: bool| Some(v as i64);
     match op {
         EE_SCENARIO_READ_PLAYER_COMPUTER => return fl(slot().is_some_and(|p| p.has_computer_player())),
+        EE_SCENARIO_READ_COMPUTER_DIFFICULTY => {
+            let cp = slot().map_or(0, |p| p.computer_player_handle());
+            // SAFETY: the world's live computer player (the view's contract)
+            return Some(if cp == 0 { -1 } else { unsafe { (*crate::cp::fields::fields_of(cp)).mDifficulty as i64 } });
+        }
         EE_SCENARIO_READ_EPOCH_COUNT => return Some(epoch_count()),
         EE_SCENARIO_READ_EPOCH => return Some(slot().and_then(|p| p.tech_tree()).map_or(0, |k| k.current_epoch())),
         EE_SCENARIO_READ_TOWN_COUNT => return Some(slot().map_or(0, |p| p.towns_len() as i64)),
@@ -722,6 +727,13 @@ pub unsafe fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
         EE_SCENARIO_WRITE_VARIABLE => saved().mScenarioVariables[b as usize] = c as c_ulong,
         EE_SCENARIO_WRITE_TRIBUTE => saved().mTributes[b as usize] = c as c_ulong,
         EE_SCENARIO_WRITE_MINING_LIMIT => fields().mMiningLimit = b as c_long,
+        EE_SCENARIO_WRITE_DIFFICULTY => {
+            let cp = p.computer_player_handle();
+            if cp != 0 {
+                // SAFETY: as above: the player's live computer player
+                unsafe { (*crate::cp::fields::fields_of(cp)).mDifficulty = b as c_long as c_ulong };
+            }
+        }
         _ => return false,
     }
     true
@@ -835,7 +847,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| get!(r, mTimeOfDayRuns)) as i64,
         // the unit's `mTileNode`, the complex unit's location's matrix (by the layout's offsets)
         // SAFETY: the operation's live unit
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node) },
+        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node()) },
         EE_SCENARIO_CAP_LOCATION => (p + crate::world::layout::layout().complex_location) as i64,
         EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
         EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),

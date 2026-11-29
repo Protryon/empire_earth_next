@@ -1,5 +1,5 @@
 //! TEST ONLY: the dry host (the units' lane, round 2; it was C++, `EEUnitHost.cpp`'s `sDry` branches). Between
-//! `ee_units_dry_begin` and `ee_units_dry_end` every group command body (`ee_units_explore` ... `ee_units_cast_calamity`)
+//! `begin` and `end` every group command body (`ee_units_explore` ... `ee_units_cast_calamity`)
 //! runs over `DryHost` instead of the game's host: every call logs what it would do and answers without changing the
 //! world (no group, goal, draw, order or effect: groups are plain unit lists, a goal a record of its arguments, a draw a
 //! counter), so a body's decisions over the live world can be recorded at any point of a game without changing it. The
@@ -978,46 +978,6 @@ impl<G: Host> Host for DryHost<G> {
     fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
         log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player_id as u32]);
     }
-}
-
-/// TEST ONLY: begins a dry run of this thread over the selection's units (`count` ids); its reference, which the
-/// bodies take as the sender's selection.
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null for 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_dry_begin(ids: *const u32, count: usize) -> *mut c_void {
-    let ids = if count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(ids, count) }
-    };
-    begin(ids).0
-}
-
-/// TEST ONLY: the length of this thread's dry log so far.
-#[no_mangle]
-pub extern "C" fn ee_units_dry_log_len() -> usize {
-    DRY.with(|d| d.borrow().as_ref().map_or(0, |s| s.log.len()))
-}
-
-/// TEST ONLY: ends the dry run: its log into `out` (room for `ee_units_dry_log_len()` words), the keeps'
-/// disagreements into `mismatches`; the number of words.
-///
-/// # Safety
-/// `out` has room for the log; `mismatches` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_dry_end(out: *mut u32, mismatches: *mut u32) -> usize {
-    let (log, m) = end();
-    // SAFETY: the caller's contract
-    unsafe {
-        if !log.is_empty() {
-            std::ptr::copy_nonoverlapping(log.as_ptr(), out, log.len());
-        }
-        *mismatches = m;
-    }
-    log.len()
 }
 
 #[cfg(test)]

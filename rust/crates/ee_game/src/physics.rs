@@ -206,6 +206,12 @@ mod sys {
 
 type P = usize;
 
+/// `mActiveGroup` of a live player (its `EeUnitsPlayerObjects` record)
+fn active_group(p: P) -> P {
+    // SAFETY: a live player's record
+    unsafe { (*ee_sim::world::player_fields::objects_of(p as u64)).mActiveGroup as P }
+}
+
 fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     let mut ai = [0i64; 6];
     ai[..a.len()].copy_from_slice(a);
@@ -765,7 +771,7 @@ fn dump_out_of_synch(p: P, flags: c_ulong) {
                 player_id(player) as c_long
             ),
         );
-        let group = gc::hp(gc::O::PlActiveGroup, player, &[]);
+        let group = active_group(player);
         if group != 0 {
             put(file, "\n");
             let count = group_len(group);
@@ -897,7 +903,7 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
     for i in 0..num_players() {
         let player = player_at(i);
         if flags & 0x200 != 0 {
-            let group = gc::hp(gc::O::PlActiveGroup, player, &[]);
+            let group = active_group(player);
             if group != 0 {
                 let count = group_len(group);
                 for j in 0..count {
@@ -1220,7 +1226,7 @@ fn physics_log(message: P, time: c_long, select: u8) {
     let record = if player != 0 { hp(O::GameCast, message, &[]) } else { 0 };
     if player != 0 {
         let bytes = if record != 0 { h(O::RecordBytes, record, &[]) } else { 0 };
-        let (group, kind) = (gc::h(gc::O::PlActiveGroup, player, &[]), gc::h(gc::O::LcMsgType, message, &[]));
+        let (group, kind) = (active_group(player) as i64, gc::h(gc::O::LcMsgType, message, &[]));
         // SAFETY: the message's record bytes (or null), the live player and group
         unsafe {
             ee_sim::units::order_log::ee_units_order_log(

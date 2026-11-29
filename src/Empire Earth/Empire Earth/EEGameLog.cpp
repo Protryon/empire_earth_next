@@ -61,6 +61,10 @@
 #include "ee/EEGameLog.h"
 #include "rust/game/physics.h"
 #include "rust/game/screens.h"
+#include "rust/sim/units.h"
+#include "rust/game/rts.h"
+#include "rust/game/gamecpp.h"
+#include "rust/base/ustring.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -124,7 +128,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EpNarrowCopy: *B_N = *(const UString*)a[0];
         break;
-    case O::EpNarrowUpper: B_N->ToUpper();
+    case O::EpNarrowUpper: ee_ustring_change_case(B_N->mState, true);
         break;
     case O::EpStartupVolume: *B_N = UWideString(gStartupVolume);
         break;
@@ -142,7 +146,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoWideLoad: return B_W->Load(*(FSFile*)a[0]);
     case O::EoWideSave: return B_W->Save(*(FSFile*)a[0]);
     case O::EoVariantKnown: return gGameVariants[a[0]] != NULL;
-    case O::EoPrimitive: return EESavePrimitive(*B_FILE, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
+    case O::EoPrimitive: return ee_units_save_primitive(&(*B_FILE), (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::EoMapSizes: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::EoMapSizeDefault: return EEGetRules().mGameOptions.mMapSizeDefault;
     case O::EoMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
@@ -197,7 +201,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EaFileReadBytes: return B_FILE->Read((unsigned char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
     case O::EaFileClose: B_FILE->Close();
         break;
-    case O::EaTownHullContains: return B_PL->GetTown((unsigned long)a[0])->HullContains(U2DPoint<long>((long)a[1], (long)a[2]));
+    case O::EaTownHullContains: return reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(B_PL->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)a[0]))->HullContains(U2DPoint<long>((long)a[1], (long)a[2]));
     case O::EaForestAt: return P64(gContinentManager.GetForestAt((EEUnit*)a[0]));
     case O::EaForestKind: return ((EEAIForest*)p)->GetResourceKind();
     // the music manager (music_io.rs)
@@ -205,7 +209,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EmConductorIntensity: B_MUS->mConductor->SetIntensity((unsigned long)a[0], true);
         break;
     // the game log (game_log.rs)
-    case O::EgComputer: return P64(B_PL->mComputerPlayer);
     case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
     case O::EgCivilizationName: B_TEXT((const char*)B_PL->mCivilization.GetName());
         break;
@@ -244,7 +247,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeColorLoad: return ((GEColor*)p)->Load(*(FSFile*)a[0]);
     case O::DeColorSave: return ((GEColor*)p)->Save(*(FSFile*)a[0]);
-    case O::DwWonderTime: return ((EEPlayer*)p)->GetWonderTime((long)a[0]);
+    case O::DwWonderTime: return (long)ee_units_player_rest((EEPlayer*)p, EE_UNITS_PLAYER_REST_WONDER_TIME, 0, (long)a[0], 0);
     case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
     case O::DcStrBytes: return P64((const char*)*(UWideString*)p);
@@ -257,7 +260,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
         break;
-    case O::DcPlayerKillUnit: B_PL->KillUnit((EEUnit*)a[0], false);
+    case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
         break;
     case O::DcExplore: gWorld.mMap->ExploreUnseen(B_PL);
         break;
@@ -266,11 +269,11 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcProcessInput: gCommunications->ProcessLocalUserInput((EEMRecord*)p, kSlotNone);
         break;
     case O::DcClassCount: return EEUnitClassCount();
-    case O::DcCanImprove: return B_PL->CanImprove((long)a[0], (unsigned long)a[1], NULL);
+    case O::DcCanImprove: return ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_CAN_IMPROVE, NULL, (long)a[0], (long)(unsigned long)a[1], 0, 0, 0, 0.0f, NULL) != 0;
     case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
-    case O::DcApplyImprovement: B_PL->ApplyImprovement((long)a[0], (unsigned long)a[1], false);
+    case O::DcApplyImprovement: ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, (long)a[0], (long)(unsigned long)a[1], false, 0, 0, 0.0f, NULL);
         break;
-    case O::DcEraseQueued: B_PL->EraseQueuedImprovements((long)a[0]);
+    case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)(long)a[0], 0);
         break;
     case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
         break;
@@ -281,7 +284,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the app profile's cheat sweep (TEST ONLY)
     case O::DcParse: gCheatCodes->ParseCheatCode(UWideString((const char*)a[0]), *(long*)a[1], *(long*)a[2]);
         break;
-    case O::DcApply: gCheatCodes->ApplyCheatCode((long)a[0], (long)a[1], (long)a[2]);
+    case O::DcApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)a[1], (long)a[2]);
         break;
     case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
     case O::DvPurchased: return P64(&B_CV->mPurchasedUpgrades);
@@ -320,9 +323,10 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EmReverbHighFreqRatio: return ((EEMusicObject*)p)->GetReverbHighFreqRTRatio();
     case O::EmReverbMix: return ((EEMusicObject*)p)->GetReverbMix();
     case O::EmReverbTime: return ((EEMusicObject*)p)->GetReverbTime();
-    case O::EgColorRed: return B_PL->mColor.mRed;
-    case O::EgColorGreen: return B_PL->mColor.mGreen;
-    case O::EgColorBlue: return B_PL->mColor.mBlue;
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EECheatCodes.h (its Rust function headers stay out of it)
+void EECheatCodes::ParseCheatCode(const UWideString& inText, long& outCode, long& outParameter) { ee_gamecpp_cheats_parse(this->mRust, (const char*)inText, &outCode, &outParameter); }
+EECheatCodes::EECheatCodes() { this->mRust = ee_gamecpp_cheats_new(); }

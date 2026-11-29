@@ -871,7 +871,7 @@ pub fn players_digest(out: &mut Vec<String>) {
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(O::PlayerName, q, 0),
-            colour(x::color(h(O::PlayerColor, q, &[]) as usize)),
+            colour(gc::pcolor(q)),
             ht(O::PlayerCivilizationFile, q, 0),
             t.mCurrentEpoch,
             t.mStartEpoch,
@@ -888,24 +888,23 @@ pub fn players_digest(out: &mut Vec<String>) {
                 h(O::OptionsPlayerB36, 0, &[p as i64 - 1])
             );
         }
-        let c = gc::h(gc::O::EgComputer, q, &[]) as usize;
+        let c = gc::pobj(q).mComputerPlayer as usize;
         if c != 0 {
-            // SAFETY: the computer player's record (`EeCpFields`, at the layout's offset)
-            let cp = unsafe { *gc::records::cp_fields(c) };
+            let f = gc::cpf(c);
             let flags: String = [
-                cp.mActive,
-                cp.mIsCheating,
-                cp.mCanAttack,
-                cp.mCanDefend,
-                cp.mCanBuild,
-                cp.mCanExplore,
-                cp.mIgnoreOthers,
-                cp.mCanGather,
+                f.mActive,
+                f.mIsCheating,
+                f.mCanAttack,
+                f.mCanDefend,
+                f.mCanBuild,
+                f.mCanExplore,
+                f.mIgnoreOthers,
+                f.mCanGather,
             ]
             .iter()
             .map(|&k| (k as i64).to_string())
             .collect();
-            line += &format!(" ai={flags} citizens={}", format_g(cp.mCitizenPercentage as f64));
+            line += &format!(" ai={flags} citizens={}", format_g(f.mCitizenPercentage as f64));
         }
         out.push(line);
     }

@@ -18,13 +18,11 @@
 
 #include "lle/LowLevelEngine.h"
 #include "platform/PlatMessage.h"
-#include "lle/GEColor.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECPBehavior.h"
-#include "rust/sim/tech.h"
 #include "ee/EERules.h"
 
 #include "EEDataTextSpecs.h"
@@ -49,6 +47,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "ee/EETerrainColorTable.h"
+#include "rust/game/gamecpp.h"
 
 // The generated specs against the record structs the loaders read (the rest are checked by eedata.py check (c)
 // against their sources' static_asserts)
@@ -136,11 +135,11 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DtTerrainDeleteTextures: delete[] std::exchange(TT->mTextures, nullptr);
         break;
     case O::DtTerrainLoadTexture: return P64(gTextureManager->LoadTexture(UString((const char*)a[0]), GETextureDescription{1, 0, gTexturePixelDepth, gTerrainMIPLevelsToDrop, false, false, TT->mHasAlpha, true}));
-    case O::DtTexSetFrame: ((GETexture*)p)->SetFrame((unsigned long)a[0]);
+    case O::DtTexSetFrame: ee_ge_tex_set_frame(((GETexture*)p)->mRust, (unsigned long)a[0]);
         break;
     case O::DtTexDereference: ((GETexture*)p)->Dereference();
         break;
-    case O::DtMeshTextureSet: return P64(((GETerrainMesh*)p)->GetRegisteredTextureSet((unsigned long)a[0]));
+    case O::DtMeshTextureSet: return P64((GETextureSet*)ee_ge_tm_texture_set(static_cast<const GETerrainMesh*>(((GETerrainMesh*)p))->mRust, (unsigned long)a[0]));
     case O::DtSetTexture: ((GETextureSet*)p)->SetTexture((unsigned long)a[0], (unsigned long)a[1], (GETexture*)a[2]);
         break;
     case O::DtCliffNew: return P64(new EECliffTerrainTable);
@@ -191,9 +190,9 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DbtBitmapCoordinates: BMP->SetTextureCoordinates(GETextureCoordinate(f[0], f[1]), GETextureCoordinate(f[2], f[1]), GETextureCoordinate(f[0], f[3]), GETextureCoordinate(f[2], f[3]));
         break;
-    case O::DbtBitmapScale: BMP->SetXYScale(f[0], f[1]);
+    case O::DbtBitmapScale: ee_ge_bmp_set_xy_scale(BMP->mRust, f[0], f[1]);
         break;
-    case O::DbtHotKey: return P64(UIHotKey::GetHotKey((unsigned long)a[0]));
+    case O::DbtHotKey: return P64(static_cast<UIHotKey*>(ee_ui_hotkey_at((unsigned long)a[0])));
     // (EECore10OpB4) the animals' C++ calls and members (gamecpp db_media.rs; p the animal or the medium): one statement each
     case O::DanFields: return P64(static_cast<EeDataAnimalFields*>(ANIMAL));
     case O::DanNew: return P64(new EEAnimal);
@@ -244,3 +243,10 @@ int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     }
     return 0;
 }
+
+// out of line from ee/EEButtonObject.h (its Rust function headers stay out of it)
+EEButtonObject::~EEButtonObject() { ee_gamecpp_db_button_free(this); }
+long EEButtonObject::LoadMedia() { return ee_gamecpp_db_button_acquire(this); }
+long EEButtonObject::UnloadMedia() { return ee_gamecpp_db_button_release(this); }
+long EEButtonObject::Load(FSFileSpec* inFile) { return ee_gamecpp_db_button_load(inFile); }
+void EEButtonObject::Unload() { ee_gamecpp_db_button_unload(); }

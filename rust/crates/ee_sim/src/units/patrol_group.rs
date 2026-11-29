@@ -540,14 +540,11 @@ impl PatrolGroupHost for Ffi {
         let which = if flag { EE_UNITS_PG_SELECT_FLAG } else { EE_UNITS_PG_SELECT };
         unsafe { ee_units_pg_host_unit(which, unit, player) != 0 }
     }
-    #[allow(clippy::unnecessary_cast)] // `unsigned long` is 32-bit here, 64-bit on LP64
+    // `c_ulong` is 64 bits off Windows: the cast is needed there
+    #[allow(clippy::unnecessary_cast)]
     fn unit_id(&mut self, unit: u64) -> u32 {
-        let l = crate::world::layout::layout();
-        // SAFETY: the live unit's RTSUnit record (`(uint32_t)theUnit->mUnitID`)
-        unsafe {
-            (*((unit as usize + l.rts_unit_fields as usize) as *const crate::world::unit_fields::EeUnitsRtsUnitFields))
-                .mUnitID as u32
-        }
+        // the unit's record (units round 15)
+        unsafe { (*crate::units::rec::rts(unit)).mUnitID as u32 }
     }
     fn find_unit(&mut self, id: u32) -> u64 {
         unsafe { ee_units_pg_host_unit(EE_UNITS_PG_FIND_UNIT, 0, u64::from(id)) }

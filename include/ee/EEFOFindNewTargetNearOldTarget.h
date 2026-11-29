@@ -20,10 +20,8 @@ public:
     virtual ~EEFOFindNewTargetNearOldTarget() {} // +0x00 (inline: ??_G 0x239ec5)
     // +0x04 0x241e21: alive and nearer to mTarget than mDistanceSquared (ee_sim combat cg_query.rs near_old_screen,
     // its CBFS record); +0x08 0x241e21 the same body (ICF)
-    virtual bool Virtual04(EEComplexUnit* inUnit) { return this->Near(inUnit); }
-    virtual bool Virtual08(EEComplexUnit* inUnit) { return this->Near(inUnit); }
-    bool Near(EEComplexUnit* inUnit) const
-        { return ee_units_cgq_near_old_screen((uint64_t)(uintptr_t)inUnit, (uint64_t)(uintptr_t)this->mTarget, this->mDistanceSquared); }
+    virtual bool Virtual04(EEComplexUnit* inUnit) { return ee_units_cgq_near_old_screen((uint64_t)(uintptr_t)inUnit, (uint64_t)(uintptr_t)this->mTarget, this->mDistanceSquared); }
+    virtual bool Virtual08(EEComplexUnit* inUnit) { return ee_units_cgq_near_old_screen((uint64_t)(uintptr_t)inUnit, (uint64_t)(uintptr_t)this->mTarget, this->mDistanceSquared); }
     EEComplexUnit* mTarget;                 // +0x04 (provisional names)
     float mDistanceSquared;                 // +0x08 (25.0f from 0x241c2d)
 };

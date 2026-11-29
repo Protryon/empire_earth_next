@@ -27,7 +27,7 @@
 #include "lle/U2DSparseArray.h"
 #include "lle/FSFileSpec.h"
 #include "rmap_state.h"
-#include "ee/EERandomMapIDs.h"
+#include "rust/sim/rmap_ids.h"
 #include "rust/sim/rmap.h"
 #include "rmap_view.h"
 

@@ -11,13 +11,11 @@
 //!
 //! [`shims!`] makes, from one list, the trait, the FFI implementation ([`Ffi`], absent from a test binary) and the
 //! fake (the same macro as ee_game's `screens/game_cpp.rs`). A shim's arguments are plain numbers, pointers
-//! (`usize`), [`EeUiShimText`] (bytes handed in) and [`EeUiShimOut`] (a text the shim appends to with
-//! `ee_ui_shim_out`).
+//! (`usize`), [`EeUiShimText`] (bytes handed in) and the out numbers (`EeUiShim*Out`).
 
 // the logic is the FFI hosts' (absent with no_cpp: a crate's tests that call the toolkit)
 #![cfg_attr(feature = "no_cpp", allow(dead_code))]
 
-use core::ffi::c_void;
 #[allow(unused_imports)]
 use core::ffi::{c_long, c_ulong};
 use core::fmt;
@@ -63,23 +61,6 @@ impl EeUiShimBytes {
 impl fmt::Debug for EeUiShimBytes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "bytes({})", self.len)
-    }
-}
-
-/// A text a shim writes: the `Vec<u8>` the shim's `ee_ui_shim_out` calls append to.
-#[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct EeUiShimOut(pub *mut c_void);
-
-impl EeUiShimOut {
-    pub fn of(out: &mut Vec<u8>) -> Self {
-        EeUiShimOut(out as *mut Vec<u8> as *mut c_void)
-    }
-}
-
-impl fmt::Debug for EeUiShimOut {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("out")
     }
 }
 
@@ -129,19 +110,6 @@ out_types!(
     EeUiShimU8Out: u8
 );
 
-/// Appends `length` bytes at `text` to the shim's out text (`EeUiShimOut`).
-///
-/// # Safety
-/// `out` is an `EeUiShimOut` of a live `Vec<u8>`; `text` holds `length` bytes (or `length` is 0).
-#[no_mangle]
-pub unsafe extern "C" fn ee_ui_shim_out(out: *mut c_void, text: *const u8, length: usize) {
-    if out.is_null() || text.is_null() || length == 0 {
-        return;
-    }
-    // SAFETY: the contract
-    unsafe { (*(out as *mut Vec<u8>)).extend_from_slice(core::slice::from_raw_parts(text, length)) };
-}
-
 /// A shim's argument type (only the fake asks it).
 #[cfg_attr(not(test), allow(dead_code))]
 pub(crate) trait ShimArg: Copy + fmt::Debug {
@@ -154,15 +122,6 @@ macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
 plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeUiShimText, EeUiShimBytes);
-
-impl ShimArg for EeUiShimOut {
-    #[cfg(test)]
-    fn fake(self, name: &'static str, fake: &mut Fake) {
-        let text = fake.texts.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-        // SAFETY: the out text of the call (a live Vec<u8>)
-        unsafe { (*(self.0 as *mut Vec<u8>)).extend_from_slice(&text.unwrap_or_default()) };
-    }
-}
 
 /// A shim's answer type (the fake's answers are i64s).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -185,14 +144,13 @@ impl ShimRet for bool {
     }
 }
 
-/// The recording fake: every call logged as `name(args)`; answers and out texts from per-shim queues (0 and an
-/// empty text once a queue is empty).
+/// The recording fake: every call logged as `name(args)`; answers and out numbers from per-shim queues (0 once a
+/// queue is empty).
 #[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Fake {
     pub log: Vec<String>,
     pub answers: std::collections::BTreeMap<&'static str, Vec<i64>>,
-    pub texts: std::collections::BTreeMap<&'static str, Vec<Vec<u8>>>,
     pub outs: std::collections::BTreeMap<&'static str, Vec<i64>>,
 }
 
@@ -201,12 +159,6 @@ impl Fake {
     /// The shim `name` answers `values`, one per call.
     pub fn answer(&mut self, name: &'static str, values: &[i64]) -> &mut Self {
         self.answers.entry(name).or_default().extend_from_slice(values);
-        self
-    }
-    /// The shim `name`'s out text is `text` (one per call).
-    #[allow(dead_code)]
-    pub fn text(&mut self, name: &'static str, text: &[u8]) -> &mut Self {
-        self.texts.entry(name).or_default().push(text.to_vec());
         self
     }
     /// The shim `name`'s out number is `value` (one per call).
@@ -287,7 +239,7 @@ impl HostArgs {
 pub(crate) unsafe fn host(
     call: fn(&mut Ffi, &HostArgs) -> Option<isize>,
     tables: &[crate::lle_hosts::Table],
-    obj: *mut c_void,
+    obj: *mut core::ffi::c_void,
     op: EeUiOp,
     a: isize,
     b: isize,
@@ -423,8 +375,6 @@ shims! {
     fn control_mouse_right_down(control: usize) -> c_long = ee_uicpp_control_mouse_right_down;
     fn control_mouse_move(control: usize, location: usize) -> c_long = ee_uicpp_control_mouse_move;
     // UIControlsTable.cpp's (lle_table.rs)
-    fn string_new() -> usize = ee_uicpp_string_new;
-    fn mgr_string(m: usize, id: u32, string: usize) = ee_uicpp_mgr_string;
     fn strings_new() -> usize = ee_uicpp_strings_new;
     fn strings_clear(strings: usize) = ee_uicpp_strings_clear;
     fn strings_resize(strings: usize, count: u32) = ee_uicpp_strings_resize;
@@ -450,20 +400,18 @@ shims! {
     fn list_text(list: usize) -> usize = ee_uicpp_list_text;
     fn combo_process_down(combo: usize) = ee_uicpp_combo_process_down;
     fn combo_process_up(combo: usize) = ee_uicpp_combo_process_up;
-    fn combo_new_drop(combo: usize, normal: usize, pressed: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = ee_uicpp_combo_new_drop;
-    fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_label;
-    fn combo_new_edit(combo: usize, font: usize, max_chars: c_ulong, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_edit;
-    fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = ee_uicpp_combo_new_list;
     fn list_selected_color(list: usize, rgb: EeUiShimF32Out) = ee_uicpp_list_selected_color;
     fn list_line_count(list: usize) -> u32 = ee_uicpp_list_line_count;
     fn combo_set_rust(combo: usize, rust: usize) = ee_uicpp_combo_set_rust;
     fn list_change_selection(list: usize, index: u32, a: bool, b: bool) = ee_uicpp_list_change_selection;
     // UI lane round 12: the backgrounds' and edit boxes' moved host cases (lle_bg_edit.rs)
     fn bg_texture_load(record: usize, name: EeUiShimText, description: usize) -> usize = ee_uicpp_bg_texture_load;
-    fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = ee_uicpp_edit_scroll_bar_new;
     rust:
     // the input entities, the key slots, the texts (LLE/UI round 2: their shims were one call on a Rust object)
     fn mouse_buttons_ready() -> bool = own::mouse_buttons_ready;
+    // the controls table's string and its language text (LLE/UI round 5 fork D: a Rust-made handle)
+    fn string_new() -> usize = own::string_new;
+    fn mgr_string(m: usize, id: u32, string: usize) = own::mgr_string;
     fn mouse_swap_buttons() = own::mouse_swap_buttons;
     fn entity_value(entity: usize) -> u32 = own::entity_value;
     fn entity_just_pressed(entity: usize) -> bool = own::entity_just_pressed;
@@ -553,6 +501,12 @@ shims! {
     fn control_ime_open(control: usize) -> c_long = crate::lle_hosts::chains::control_ime_open;
     fn control_set_bg_opacity(control: usize, opacity: f32) = crate::lle_hosts::chains::control_set_bg_opacity;
     fn control_set_bg_color(control: usize, red: f32, green: f32, blue: f32) = crate::lle_hosts::chains::control_set_bg_color;
+    // the toolkit's parts made by the controls table's makers (LLE/UI round 5: lle_hosts.rs makers)
+    fn combo_new_drop(combo: usize, normal: usize, pressed: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize = crate::lle_hosts::makers::combo_new_drop;
+    fn combo_new_label(combo: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_label;
+    fn combo_new_edit(combo: usize, font: usize, max_chars: c_ulong, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_edit;
+    fn combo_new_list(combo: usize, data: usize, font: usize, left: f32, top: f32, right: f32, bottom: f32, border: c_ulong) -> usize = crate::lle_hosts::makers::combo_new_list;
+    fn edit_scroll_bar_new(edit: usize, x: f32, y: f32, length: f32) -> usize = crate::lle_hosts::makers::edit_scroll_bar_new;
 }
 
 /// The calls of `shims!`'s `rust:` part: what their C++ shims called, Rust's own (the input entities are ee_base's
@@ -568,6 +522,27 @@ mod own {
 
     fn entity(e: usize) -> *const EeInputEntity {
         e as *const EeInputEntity
+    }
+    /// `new UWideString` (the controls table's string; its TblStringDelete frees it: ee_render cppobj.rs owned).
+    pub(super) fn string_new() -> usize {
+        ee_render::ge::cppobj::owned::wstr_new_default()
+    }
+    /// `UResourceFile::Assign`: `*string = text`.
+    unsafe extern "C" fn assign_text(target: *mut core::ffi::c_void, text: *const core::ffi::c_char) {
+        // SAFETY: the record handed to `mgr_string`; a C string
+        unsafe { ee_base::ustring::ee_uwstring_assign_text(target as *mut ee_base::ustring::EeUWideString, text) };
+    }
+    /// `m->GetStringTable()->GetString(id, *string)` (`UResourceFile::GetString` reads no member: the language
+    /// table's string `(uint16_t)(long)id`, the string untouched when it is missing).
+    pub(super) fn mgr_string(_m: usize, id: u32, string: usize) {
+        if string == 0 {
+            return;
+        }
+        // SAFETY: a live UWideString (a handle), assigned by `assign_text`
+        unsafe {
+            let rec = (*(string as *const ee_base::ustring::EeUWideStringObj)).rec;
+            ee_base::util::strings::ee_util_resource_string_get(id as c_long as u16, assign_text, rec.cast());
+        }
     }
     pub(super) fn entity_value(e: usize) -> u32 {
         input::ee_input_entity_value(entity(e)) as u32

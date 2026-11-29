@@ -8,7 +8,6 @@
 #include "lle/FSPersistent.h"
 #include "lle/U2DRectangle.h"           // RTSColoredRectangle holds one by value
 #include "lle/GEColor.h"               // RTSColoredRectangle holds one by value
-#include "ee/EERandomMapIDs.h"
 #include "ee/EESightCapture.h"       // TSGT (TEST ONLY): the sight functions' scope
 #include "rust/sim/records.h"
 #include "lle/GETerrainMesh.h"
@@ -110,8 +109,6 @@ public:
     virtual void FreeUnitNode(RTSTileUnitNode* inNode);  // +0x1c 0x12122a
     // 0x1211e4 (mU18 takes it; EEDoppelganger::RepairPointers)
     void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
-    // 0x12133c (mU18 drops it; EEDoppelgangerManager) (provisional name)
-    void RemoveDoppelganger(EEDoppelganger* inDoppelganger);
     // the node pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0): its stats and release (0x121212, the shutdown
     // 0x1442e0) and its size (0x1216f3, the start-up 0x14318c: 500, 100) (provisional names)
     static void ReleaseUnitListPool();
@@ -308,7 +305,6 @@ public:
     // 0x122c9b: the nearest tile on the map to inPoint; its coordinates in ioX/ioY (EEMPathTo; provisional name)
     EEMapTile* GetClosestTile(GE3DPoint* inPoint, long* ioX, long* ioY);
     bool IsAreaOnMap(unsigned long inX, unsigned long inY, unsigned long inRadius);
-    unsigned long GetTileCount();
     // EEMap.cpp's other members in address order (provisional names)
     // 0x11c13f / 0x11d006: inPlayer stops / starts seeing the tiles within inRadius of (inX, inY)
     void RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared);

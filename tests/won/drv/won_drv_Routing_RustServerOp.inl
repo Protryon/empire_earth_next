@@ -8,3 +8,15 @@ void SetMaxTimes(int inConnect, int inSend, int inRecv) { ee_won_hostop_set_max_
 AuthType GetAuthType() const { return (AuthType)ee_won_hostop_base_get(this->mRustOp, EE_WON_HOSTBASE_AUTH_TYPE); }
 void SetAuthType(AuthType inType, AuthContext* inContext = NULL) { ee_won_hostop_set_auth(this->mRustOp, inType, static_cast<RefCount*>(inContext), false, NULL); }
 void SetClientKeySize(unsigned char inSize, bool inUseClientKey) { ee_won_hostop_set_client_key(this->mRustOp, inSize, inUseClientKey); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+static RustServerOp* NewPeerAuthServer(AuthContext* inContext, BlockingSocket* inSocket)
+{ return new RustServerOp(ee_won_hostop_peerauth_server(), EeWonHostInit::PeerAuthServer, inContext, inSocket); }
+// DetectFirewallOp(servers) (fwhost.rs): the public address is AddrOf(EE_WON_FWOP_PUBLIC_ADDR), port 0
+static RustServerOp* NewFirewall(ServerContext* inContext)
+{ return new RustServerOp(ee_won_hostop_firewall(), EeWonHostInit::Firewall, inContext); }
+static RustServerOp* NewGroupListReq(const IPAddr& inAddr, unsigned char inFlags) { return NewRequest(ee_won_reqmake_group_list(inFlags), inAddr); }
+static RustServerOp* NewHttpGet(const std::string& inHost, const std::string& inPath)
+{ return new RustServerOp(ee_won_httpget_open(WonBytes(inHost), inHost.size(), WonBytes(inPath), inPath.size())); }
+static RustServerOp* NewHttpGet(const std::string& inURL) { return new RustServerOp(ee_won_httpget_open_url(WonBytes(inURL), inURL.size())); }
+static RustServerOp* NewHttpDocument(const std::string& inProduct, int inType)
+{ return new RustServerOp(ee_won_httpdoc_new(inType, WonBytes(inProduct), inProduct.size(), NULL, 0)); }

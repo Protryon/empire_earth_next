@@ -7,14 +7,11 @@
 #include <utility>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEDoppelgangerManager.h"
-#include "rust/sim/units.h"
 #include "rust/game/rts.h"
 
 // chain at 0x521c78 (wrapper)
@@ -190,7 +187,5 @@ void ee_rtsmapcpp_mesh_set_color(RTSMap* inMap, long inX, long inY, unsigned cha
 // out of line from ee/EEMap.h (its Rust function headers stay out of it)
 RTSMap::RTSMap(float inF1955F4) { ee_rts_map_construct(this, inF1955F4); }
 RTSMap::~RTSMap() { ee_rts_map_destruct(this); }
-
-void RTSMap::Create(long inWidth, long inHeight, unsigned long inPlayerCount, bool inCreateTiles)
-{ ee_rts_map_create(this, inWidth, inHeight, inPlayerCount, inCreateTiles); }
+void RTSMap::Create(long inWidth, long inHeight, unsigned long inPlayerCount, bool inCreateTiles) { ee_rts_map_create(this, inWidth, inHeight, inPlayerCount, inCreateTiles); }
 

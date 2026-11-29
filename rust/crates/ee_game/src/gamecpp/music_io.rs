@@ -197,8 +197,8 @@ pub unsafe extern "C" fn ee_musiccpp_current_epoch(epoch: *mut i32) -> bool {
     if tree == 0 {
         return false;
     }
-    // SAFETY: the caller's out value
-    unsafe { *epoch = crate::tech_tree::objects::current_epoch(tree) as i32 };
+    // SAFETY: the caller's out value; a live tree's record
+    unsafe { *epoch = (*crate::tech_tree::objects::tree_fields(tree)).mCurrentEpoch as i32 };
     true
 }
 

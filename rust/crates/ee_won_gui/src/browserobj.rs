@@ -317,6 +317,17 @@ impl EeWonBrowser {
                 };
                 0
             }
+            // `Container::AddedToParent()`: the browser's Rust container (R6 WON GUI round 43)
+            B::BaseAddedToParent => {
+                // SAFETY: as above
+                let ct = unsafe { get::<crate::ctobj::EeWonContainer>(self.me as isize, K::Container) }?;
+                z(ct.call(crate::ctobj::EeWonCtCall::AddedToParent, 0, 0, 0))
+            }
+            // `mHTMLView->SetBackground(Background(-1, -1))`: the view's background member assigned in place
+            B::ViewNoBackground => {
+                let bg = crate::gamefwd::member(view, |at| at.pane_background)?;
+                crate::leafpaint::game_background_assign(bg as isize, -1, -1)?
+            }
             // `ScrollArea::SetOffsets(0, 0)`: the view's scroll pane
             B::ViewTop => {
                 // SAFETY: as above

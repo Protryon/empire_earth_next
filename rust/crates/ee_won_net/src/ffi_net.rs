@@ -3,7 +3,6 @@
 //! `PlatSockAddrIn`'s `mAddress` and `mPort`). Statuses are `long` (the C++ `WONStatus`).
 
 use crate::ipaddr;
-use crate::netstats;
 use crate::ops::{self, LengthStep};
 use crate::socket;
 use crate::status;
@@ -40,25 +39,6 @@ pub extern "C" fn ee_won_status_text(s: c_long) -> *const c_char {
 }
 
 // ---- NetStats
-
-#[no_mangle]
-pub extern "C" fn ee_won_netstats_enable(on: bool) {
-    netstats::enable(on)
-}
-
-/// Adds to counter `counter` (0 constructed sockets, 1 open sockets, 2 bytes sent, 3 bytes received, 4 messages
-/// sent, 5 messages received) while counting is on.
-#[no_mangle]
-pub extern "C" fn ee_won_netstats_add(counter: u32, amount: i64) {
-    if let Some(c) = netstats::Counter::from_u32(counter) {
-        netstats::add(c, amount)
-    }
-}
-
-#[no_mangle]
-pub extern "C" fn ee_won_netstats_get(counter: u32) -> i64 {
-    netstats::Counter::from_u32(counter).map(netstats::get).unwrap_or(0)
-}
 
 // ---- IPAddr
 
@@ -126,18 +106,6 @@ pub unsafe extern "C" fn ee_won_op_length_step(prefix: *const u8, length: usize,
         LengthStep::Widen => 1,
         LengthStep::Invalid => 2,
     }
-}
-
-/// `RecvMsgOp::Start`'s length field test.
-#[no_mangle]
-pub extern "C" fn ee_won_op_valid_length_field(size: u32) -> bool {
-    ops::valid_length_field(size)
-}
-
-/// `RecvBytesOp`'s chunk read size.
-#[no_mangle]
-pub extern "C" fn ee_won_op_chunk_length(length: u32, bytes_read: u32) -> i32 {
-    ops::chunk_length(length, bytes_read)
 }
 
 #[cfg(test)]

@@ -440,6 +440,13 @@ impl CgWorldHost for Game<'_> {
         if let Some(r) = crate::combat::cg_view::world_plain(code, object, other, a) {
             return r;
         }
+        if let Some(r) = crate::combat::cg_view::world_class_plain(code, self.0.class) {
+            return r;
+        }
+        // SAFETY: the table's contract: `ctx` is the live query context
+        if let Some(r) = unsafe { crate::combat::cg_view::world_context(self.0.query.ctx, code, object, other, a) } {
+            return r;
+        }
         // SAFETY: the table's contract: `ctx` is live for the call that handed it over
         unsafe { (self.0.op)(self.0.query.ctx, code, object, other, a) }
     }

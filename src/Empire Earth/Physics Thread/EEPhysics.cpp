@@ -1,6 +1,8 @@
 // The Physics Thread's original units as one unit (game core lane, round 19): each original unit a section under its
 // own comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/rts.h"
+#include "rust/game/gamecpp.h"
 #include <stdio.h>
 #include <vector>
 #include <stdlib.h>
@@ -42,7 +44,6 @@
 #include "ee/EEUserInterface.h"
 #include "ee/EEArtificialIntelligence.h"
 #include "ee/EEMap.h"
-#include "ee/EEMessageCapture.h"
 #include "ee/EEGameLog.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEGraphicObject.h"
@@ -54,8 +55,6 @@
 #include "ee/EESaveGameFiles.h"
 #include "rust/game/game_log.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/sim/units.h"
 
 // ==== EEAirTrafficControl.cpp =====================================================================================
@@ -79,8 +78,8 @@ static int64_t EEATCHost(void* inContext, int32_t inOp, void* inUnit, void* inOt
     case EE_UNITS_ATC_CLEAR_EXITING: theUnit->SetExitingUnitID(-1); return 0;
     case EE_UNITS_ATC_KILL: theUnit->Kill(1, 0, 0); return 0;
     case EE_UNITS_ATC_SET_HOME_BASE: ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, theUnit, (int64_t)(uintptr_t)theOther, 0, 0); return 0;
-    case EE_UNITS_ATC_REQUEST_LANDING: theUnit->StartAction(kActionRequestLanding); return 0;
-    case EE_UNITS_ATC_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
+    case EE_UNITS_ATC_REQUEST_LANDING: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theUnit, (long)(kActionRequestLanding), 0, 0); return 0;
+    case EE_UNITS_ATC_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theUnit->GetUnitClass(), theUnit, 0, 0, 0, 0.0f); return 0;
     case EE_UNITS_ATC_RESOLVE: return (int64_t)(intptr_t)EEUnitCast<EEComplexUnit>(::gWorld.GetUnit((uint32_t)io->a));
     case EE_UNITS_ATC_DUMP_LINE: fputs(static_cast<const char*>(inUnit), static_cast<FILE*>(inContext)); return 0;
     }
@@ -98,7 +97,7 @@ EeUnitsAtc* EEATCNew()
 // The file's primitives for Load and Save (EESavePrimitive) and a unit's id for Save
 static int32_t EEATCFile(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
-    return EESavePrimitive(*static_cast<FSFile*>(inFile), inOp, io);
+    return ee_units_save_primitive(&(*static_cast<FSFile*>(inFile)), inOp, io);
 }
 
 static unsigned long EEATCUnitID(void* inUnit)
@@ -317,10 +316,10 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PauseGame: SERVER->PauseGame();
         break;
     // the world
-    case O::ScenarioUpdate: gWorld.mScenarioManager->Update();
+    case O::ScenarioUpdate: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_UPDATE);
         break;
     case O::ScenarioCanShowDialog: return gWorld.mScenarioManager && !gScenarioSimDialogs;
-    case O::ScenarioShowDialog: gWorld.mScenarioManager->ShowDialogMessage();
+    case O::ScenarioShowDialog: ee_scenario_en_manager(gWorld.mScenarioManager, EE_SCENARIO_MN_SHOW_DIALOG);
         break;
     case O::ScenarioReplaceUnit: gWorld.mScenarioManager->ReplaceUnit((unsigned long)a[0], (unsigned long)a[1]);
         break;
@@ -330,14 +329,14 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnitChecksum: return static_cast<EEUnit*>((RTSUnit*)p)->GetChecksum((unsigned long)a[0]);
     case O::UnitDump: static_cast<EEUnit*>((RTSUnit*)p)->OutOfSynchDump(FP(0), (unsigned long)a[1]);
         break;
-    case O::ContagionSwapUnit: gWorld.GetContagionManager()->SwapUnit((EEUnit*)a[0], (EEUnit*)a[1]);
+    case O::ContagionSwapUnit: ee_contagion_manager_swap_unit(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)((EEUnit*)a[0]), (uint64_t)(uintptr_t)((EEUnit*)a[1]));
         break;
-    case O::ContagionDump: gWorld.GetContagionManager()->DumpOutOfSynch(FP(0));
+    case O::ContagionDump: ee_contagion_manager_dump(gWorld.GetContagionManager()->mRust, (uint64_t)(uintptr_t)(FP(0)));
         break;
     case O::MapDump: gWorld.mMap->DumpOutOfSynch(FP(0));
         break;
     case O::CampaignNameLength: return gWorld.mGameOptions.mCampaignName.GetLength();
-    case O::CanBuyCivilization: return gWorld.mGameOptions.CanBuyCivilization();
+    case O::CanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions);
     case O::CheckUnitList: ee_rts_unit_check_list(static_cast<const RTSDummyUnit*>(&gWorld.mUnits), static_cast<const char*>("EEPhysics::FlushWorld (start)"));   // EE_CHECK_UNIT_LIST (ee/RTSDummyHeader.h)
         break;
     // a player
@@ -346,9 +345,9 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     case O::PlayerUnitsSwapped: PL->UnitsSwapped(((EEPhysics*)a[0])->mUnitSwaps);
         break;
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
-    case O::PlayerSavedGroupLast: return PL->mSavedGroups.GetLastValue((unsigned long)a[0]);
-    case O::PlayerRunningGroups: return PL->GetNumRunningGroups();
-    case O::PlayerRunningGroup: return P64(PL->GetRunningGroup((unsigned long)a[0]));
+    case O::PlayerSavedGroupLast: return ee_units_stats_value(PL->mSavedGroups.mStats, (unsigned long)a[0], 1);
+    case O::PlayerRunningGroups: return ee_units_player_groups_len(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING);
+    case O::PlayerRunningGroup: return P64(static_cast<EEGroup*>(ee_units_player_groups_at(PL->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, (unsigned long)a[0])));
     case O::PlayerAirTraffic: return P64(PL->mAirTraffic[a[0]]);
     // a unit
     case O::UnitReference: CX->Reference();
@@ -360,13 +359,13 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PathManagerDump: gPathManager.DumpOutOfSynch(FP(0));
         break;
-    case O::AreaEffectsTick: gAEManager.Tick(f[0]);
+    case O::AreaEffectsTick: ee_screens_aem_tick((uintptr_t)&gAEManager, f[0]);
         break;
-    case O::EffectManagerUpdate: gWorld.mEffectManager->Update();
+    case O::EffectManagerUpdate: ee_gfx_manager_update(gWorld.mEffectManager->mRust);
         break;
     case O::EffectReplaceUnit: gWorld.mEffectManager->ReplaceUnit((EEUnit*)a[0], (EEUnit*)a[1]);
         break;
-    case O::CalamityUpdate: EECalamityManager::GetInstance()->Update(f[0]);
+    case O::CalamityUpdate: ee_gamecpp_calamity_update_all(EECalamityManager::GetInstance(), f[0]);
         break;
     case O::CalamityDump: EECalamityManager::GetInstance()->DumpOutOfSynch(FP(0));
         break;
@@ -566,13 +565,13 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 7: static_cast<EEUGRust*>(theGoal)->GetCalamityTargetLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 8: theGoal->GetGoalLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 9: return EEGoalHasLocation(theGoal) ? 1 : 0;
-    default: outPoint[0] = EELocationGoalYaw(theGoal); return 0;
+    default: outPoint[0] = ee_units_goal_location_yaw_any(theGoal->Base()); return 0;
     }
 }
 
 extern "C" void ee_units_pm_host_path_start(uint64_t inObject, float* outPoint, float* outLength)
 {
-    PMUnit(inObject)->GetPathStart(*reinterpret_cast<GE3DPoint*>(outPoint), *outLength);
+    (long)ee_units_waypoints_start(PMUnit(inObject)->mWaypoints.mList, &(*reinterpret_cast<GE3DPoint*>(outPoint)).mX, &(*outLength));
 }
 
 // the class flies over (a class method)
@@ -603,7 +602,7 @@ extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float 
 
 extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, int32_t inB, uint8_t inPaused)
 {
-    PMUnit(inObject)->SetAnimation(inA, inB, inPaused != 0);
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, PMUnit(inObject), (long)(inA), (long)(inB), inPaused != 0);
 }
 
 extern "C" void ee_units_pm_host_set_blocking_unit(uint64_t inObject, uint64_t inBlocker)
@@ -619,12 +618,12 @@ extern "C" void ee_units_pm_host_clear_goal_queue(uint64_t inObject)
 
 extern "C" void ee_units_pm_host_start_action(uint64_t inObject, int32_t inAction)
 {
-    PMUnit(inObject)->StartAction(inAction);
+    ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, PMUnit(inObject), (long)(inAction), 0, 0);
 }
 
 extern "C" void ee_units_pm_host_action_changed(uint64_t inObject)
 {
-    PMUnit(inObject)->mUnitClass->ActionChanged(PMUnit(inObject));
+    ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, PMUnit(inObject)->mUnitClass, PMUnit(inObject), 0, 0, 0, 0.0f);
 }
 
 extern "C" uint8_t ee_units_pm_host_can_stand_on(uint64_t inObject, int32_t inX, int32_t inY)
@@ -777,6 +776,10 @@ extern "C" uint32_t ee_units_pm_host_blocking_id(uint64_t inObject)
     return PMUnit(inObject)->mBlockingUnit ? (uint32_t)PMUnit(inObject)->mBlockingUnit->mUnitID : 0xfffffffeu;
 }
 
+// out of line from ee/EEPhysicsModel.h (its Rust function headers stay out of it)
+void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)this->mKind, inUnit); }
+
+
 // ==== EEPPatrolGroup.cpp ==========================================================================================
 // C:\EEX\Empire Earth\Physics Thread\EEPPatrolGroup.cpp (name from RTTI EEPPatrolGroup; no __FILE__). 0x16066d..0x16100f:
 // the patrol points a group of units walks. EEPMLand.cpp's last function ended at 0x16066d, RTSPhysics.cpp starts at
@@ -837,7 +840,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
     EEComplexUnit* theUnit = PGUnit(inUnit);
     switch (inWhich) {
     case EE_UNITS_PG_SET_GROUP:
-        theUnit->SetPatrolGroup(PGGroup(inOther));
+        ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, theUnit, (int64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);
         return 0;
     case EE_UNITS_PG_GROUP_OF:
         return PGObject(theUnit->GetPatrolGroup());
@@ -845,7 +848,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
         theUnit->Kill(1, 0, 0);
         return 0;
     case EE_UNITS_PG_KILL_UNIT:
-        theUnit->GetPlayer()->KillUnit(theUnit, false);
+        ee_rts_player_kill_unit(theUnit->GetPlayer(), static_cast<RTSUnit*>(theUnit), false);
         return 0;
     case EE_UNITS_PG_REMOVE_GROUP:
         ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_REMOVE_PATROL, (uint64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);

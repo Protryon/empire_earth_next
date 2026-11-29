@@ -27,15 +27,15 @@ constexpr static const int64_t SS_IDS_SECONDS = 30379;
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
 
-constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU530B88 = 24;
+constexpr static const size_t EE_GAME_SIZE_gU530B88 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gViewport = 648;
 
@@ -81,29 +81,29 @@ constexpr static const size_t EE_GAME_SIZE_gDoppelgangerManager = 168;
 
 constexpr static const size_t EE_GAME_SIZE_gCivPowersManager = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU52A280 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU52A280 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 24;
+constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitClassTable = 24;
 
@@ -223,16 +223,6 @@ enum class EeGameCpp : uint32_t {
   GeModelRadius,
   CalTile,
   KlFields,
-  KlEffect1,
-  KlEffect2,
-  KlEffect3,
-  KlEffect4,
-  KlSound,
-  KlSecondary,
-  KlFunctor,
-  KlContagionFunctor,
-  KlUnitSet,
-  KlCost,
   KlUpdateSound,
   KlPlaySound,
   HostClass,
@@ -313,7 +303,6 @@ enum class EeGameCpp : uint32_t {
   PlCivSetName,
   PlColorIsPlayerColor,
   PlDelete,
-  PlFirstUnit,
   PlIsHuman,
   PlLoadButtons,
   PlLoadFrom,
@@ -425,13 +414,6 @@ enum class EeGameCpp : uint32_t {
   KlInitialize,
   KlLoadMedia,
   KlNew,
-  KlSetEffect1,
-  KlSetEffect2,
-  KlSetEffect3,
-  KlSetEffect4,
-  KlSetFunctor,
-  KlSetSecondary,
-  KlSetSound,
   KlUnloadMedia,
   MapAreaOnMap,
   MapIsEdgeTile,
@@ -597,7 +579,6 @@ enum class EeGameCpp : uint32_t {
   PhysPost,
   PhysSetSeed,
   PhysSetSlowPlayback,
-  PlActiveGroup,
   PlAddEvent,
   PlAddResource,
   PlAddTribute,
@@ -663,7 +644,6 @@ enum class EeGameCpp : uint32_t {
   WRemovePlayerFromGame,
   WSetDiplomaticStanceCall,
   CpOnAttackPlayer,
-  IsInitialize,
   WindowHide,
   MessageShowError,
   NewUserInterface,
@@ -706,7 +686,6 @@ enum class EeGameCpp : uint32_t {
   RectRoundToNearest,
   ViewportSetViewRectangle,
   NewMusicManager,
-  NewMousePointer,
   NewGraphics,
   NewDataPreLoading,
   NewPhysics,
@@ -750,16 +729,12 @@ enum class EeGameCpp : uint32_t {
   DeleteModelManager,
   CommDelete,
   WonNetDeleteDetached,
-  MousePointerPost,
-  MousePointerShown,
   PhysShutdown,
   PhysDelete,
   PreloadShutdown,
   PreloadDelete,
   GfxShutdown,
   GfxDelete,
-  MousePointerShutdown,
-  MousePointerDelete,
   MusicManagerDelete,
   UserInterfaceDelete,
   MouseRelease,
@@ -1145,7 +1120,6 @@ enum class EeGameCpp : uint32_t {
   FxTileVisibleTo,
   FxTileSeenBy,
   FxPlIsAlly,
-  FxPlSelectedGroup,
   FxGroupHasType,
   FxGroupUnit,
   FxGroupNumUnits,
@@ -1362,8 +1336,6 @@ enum class EeGameCpp : uint32_t {
   PphPlayerLoad,
   PphPlayerSave,
   PphVerifyPlayerType,
-  PphCpSetEngineNext,
-  PphCpEngine,
   PphLogUnknownAi,
   PphCpSetAi,
   PphStrNew,
@@ -1416,7 +1388,6 @@ enum class EeGameCpp : uint32_t {
   PwPointY,
   PwPlayerGetUnit,
   PwPlayerSetBucketFirst,
-  PwPlayerSetLastUnit,
   PwUnitSetPrevious,
   PwUnitSetNext,
   PwCxGoalQueueCount,
@@ -1650,7 +1621,6 @@ enum class EeGameCpp : uint32_t {
   SsSoundLoadServer,
   SsSoundPlayServer,
   SsLoadSound,
-  SsPlHasHuman,
   SsPlNameFromMsg,
   SsWorldReconnect,
   SsWorldRemove,
@@ -2359,11 +2329,7 @@ enum class EeGameCpp : uint32_t {
   EmReverbTime,
   EgCheatNames,
   EgCivilizationName,
-  EgColorBlue,
-  EgColorGreen,
   EgColorIndex,
-  EgColorRed,
-  EgComputer,
   EgEngineName,
   EgGatherResource,
   EgLobbyOptions,
@@ -5035,6 +5001,11 @@ void ee_gamecpp_server_post_12();
 /// `argv` holds `argc` NUL-ended arguments (the C library's).
 int ee_game_main(int argc,
                  const char *const *argv);
+
+/// EEMenuWidth: the menus' width at the window's size: the window's when it is at most 768 high, else the width of the
+/// window's shape at 768 high (rounded, even), at least the original's 1024 (a 5:4 screen: 1024x768).
+unsigned long ee_gamecpp_menu_width(unsigned long width,
+                                    unsigned long height);
 
 /// EEWorld::AddAlliance: two players on one team, merging in every team allied both ways with both.
 void ee_gamecpp_world_teams_ally(void *_w, uint32_t a, uint32_t b);

@@ -58,9 +58,6 @@ public:
     // Writes the sixteen player slots and the game options to a saved game (ee_app game_options.rs save); returns the
     // first write error
     long Save(FSFile& outFile);
-    // Returns whether civilizations may be bought: not in the scenario editor and not in a scenario game
-    // 0x12fc0c: !gUIManager+0x13c && !mIsScenarioGame (EEMCivUpgradesPurchased; provisional name)
-    bool CanBuyCivilization();
     // inline const accessors (EEMFullGameOptions 0xbe6c6 expands all 19; provisional names)
     const UWideString& GetMapType() const { return this->mMapType; }
     long GetGameSpeed() const { return this->mGameSpeed; }

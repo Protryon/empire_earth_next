@@ -8,7 +8,7 @@
 
 #include <set>                          // (its includers' std::set)
 #include "ee/RTSGraphics.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 
 class RTSRenderObject;
 

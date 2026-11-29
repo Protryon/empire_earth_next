@@ -10,16 +10,16 @@
 #include "lle/GERectangle.h"
 #include "lle/UIListBox.h"
 #include "rust/won_lobby/wonfront.h"
+#include "rust/won_lobby/records.h"
 
 #include "lle/LLEForward.h"
 
 // one line of the rooms box (sizeof 0x30: GetCurrentSelection divides by 0x30)
-struct EEUICWNRBLine {
+// (the counts, the original's +0x28 and +0x2c, are its record, its base: rust/won_lobby/records.h)
+struct EEUICWNRBLine : EeWonFrontRoomsFields {
     UWideString mName;                      // +0x00 (joining passes it to EEWonNet::JoinRoom)
     // decoded from EEAWonNet::Virtual4 0x564a (a frame local: two string ctors/dtors, then the action's fields)
     UWideString mDescription;               // +0x14 (the action's mText)
-    long mNumPlayers;                       // +0x28 (the action's mL84)
-    long mNumGames;                         // +0x2c (the action's mL8C)
 };
 
 class EEUICWonNetRoomsBox : public UIListBox<EEUICWNRBLine> {

@@ -11,6 +11,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::addr_of_mut;
 
@@ -660,16 +661,17 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
             h(O::PwUnitSetPrevious, order[i], &[if i > 0 { pa(order[i - 1]) } else { 0 }]);
             h(O::PwUnitSetNext, order[i], &[if i + 1 < n { pa(order[i + 1]) } else { 0 }]);
         }
-        put(pl, lay().player_first_unit, if n == 0 { 0 } else { order[0] });
-        h(O::PwPlayerSetLastUnit, pl, &[if n == 0 { 0 } else { pa(order[n - 1]) }]);
+        let ends = pobj(pl);
+        ends.mFirstUnit = if n == 0 { 0 } else { order[0] } as *mut _;
+        ends.mLastUnit = if n == 0 { 0 } else { order[n - 1] } as *mut _;
         return 0;
     }
     let mut n = 0;
-    let mut owned = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+    let mut owned = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
-        owned = at(owned, lay().unit_next);
+        owned = at(owned, lay().unit_next());
     }
     n as i64
 }
@@ -697,19 +699,19 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let attacker = if cx != 0 { cxf(cx).mLastAttacker as P } else { 0 };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
             let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let queues = if cx != 0 { h(O::PwCxGoalQueueCount, cx, &[]) } else { 0 };
@@ -729,7 +731,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
                     }
                 }
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     (dead, simple)

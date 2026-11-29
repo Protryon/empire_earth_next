@@ -49,12 +49,6 @@ bool ee_won_asyncsocket_is_open(const EeWonAsyncSocket *s);
 /// As `ee_won_asyncsocket_kind`.
 bool ee_won_asyncsocket_is_connected(const EeWonAsyncSocket *s);
 
-/// The last socket error recorded (the original's `mStatus`, +0x54).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-long ee_won_asyncsocket_status(const EeWonAsyncSocket *s);
-
 /// `GetLengthFieldSize`.
 ///
 /// # Safety
@@ -66,18 +60,6 @@ uint8_t ee_won_asyncsocket_length_field_size(const EeWonAsyncSocket *s);
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
 void ee_won_asyncsocket_set_length_field_size(const EeWonAsyncSocket *s, uint8_t size);
-
-/// `mThreadCloseCallback = callback` (a `void (*)(AsyncSocket*)`, null for none).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `callback` is null or such a function.
-void ee_won_asyncsocket_set_close_callback(const EeWonAsyncSocket *s, void *callback);
-
-/// `GetLastSocketError`.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-long ee_won_asyncsocket_last_error(const EeWonAsyncSocket *s);
 
 /// `Close`.
 ///
@@ -137,24 +119,6 @@ void ee_won_asyncsocket_set_dest_addr(const EeWonAsyncSocket *s, const EeWonIpAd
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
 long ee_won_asyncsocket_listen(const EeWonAsyncSocket *s, int32_t backlog);
-
-/// `Accept`'s system part: the accepted handle and the peer, or the error.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; the out-parameters are valid.
-long ee_won_asyncsocket_accept(const EeWonAsyncSocket *s,
-                               ptrdiff_t *handle,
-                               uint32_t *address,
-                               uint16_t *port);
-
-/// The accepted handle into the new socket `s`, the peer (network order) its destination.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-void ee_won_asyncsocket_adopt(const EeWonAsyncSocket *s,
-                              ptrdiff_t handle,
-                              uint32_t address,
-                              uint16_t port);
 
 /// `WaitForConnect`.
 ///
@@ -251,12 +215,6 @@ long ee_won_asyncsocket_set_broadcast(const EeWonAsyncSocket *s, bool on);
 /// As `ee_won_asyncsocket_kind`.
 long ee_won_asyncsocket_set_nagling(const EeWonAsyncSocket *s, bool on);
 
-/// `AddMsgTransform` (the socket owns `transform`).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `transform` is a `MsgTransform*` the hooks delete.
-void ee_won_asyncsocket_add_transform(const EeWonAsyncSocket *s, void *transform);
-
 /// `RemoveAllMsgTransforms`.
 ///
 /// # Safety
@@ -274,33 +232,6 @@ long ee_won_asyncsocket_transform_send(const EeWonAsyncSocket *s, void *message)
 /// # Safety
 /// As `ee_won_asyncsocket_kind`.
 long ee_won_asyncsocket_transform_recv(const EeWonAsyncSocket *s, void *message);
-
-/// `SendBytesOp::Continue`'s loop on the socket: sends `data[*pos..length]`; `*pos` follows.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `data` holds `length` bytes; `pos` is valid.
-long ee_won_asyncsocket_send_all(const EeWonAsyncSocket *s,
-                                 const uint8_t *data,
-                                 size_t length,
-                                 uint32_t *pos,
-                                 EeWonOpTiming timing);
-
-/// `ClosePrv`.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-void ee_won_asyncsocket_close_handle(const EeWonAsyncSocket *s);
-
-/// `RecvCRMsgOp::Continue`'s loop on the socket: each byte to `sink` until a CR-LF; `last` is the line so far's
-/// last byte (-1 for none).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; the sink is called during the call only.
-long ee_won_asyncsocket_recv_line(const EeWonAsyncSocket *s,
-                                  int32_t last,
-                                  EeWonOpTiming timing,
-                                  EeWonByteSink sink,
-                                  void *context);
 
 }  // extern "C"
 

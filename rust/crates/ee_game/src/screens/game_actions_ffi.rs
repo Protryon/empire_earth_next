@@ -60,7 +60,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use crate::gamecpp::camera_io as camera;
     use crate::gamecpp::globals::{get, have, set};
     use crate::gamecpp::message::{group_contains, group_do, group_get, group_len, group_unit, group_with, unit_id};
-    use crate::gamecpp::{h, hd, hf, hp, O};
+    use crate::gamecpp::{h, hd, hf, O};
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
     use ee_net::net::ffi_comms::EeNetCommsField;
@@ -100,7 +100,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     let class = || unit().and_then(|u| u.class());
     let current = || world.current_player();
     let selection = || current().map_or(0, |pl| pl.selected_group_handle() as usize);
-    let active = |pl: usize| hp(O::PlActiveGroup, pl, &[]);
+    let active = |pl: usize| crate::gamecpp::pobj(pl).mActiveGroup as usize;
     let comms = crate::gamecpp::net::global;
     let client = || crate::gamecpp::session_objs::client_tail(get!(gCommunications) as usize);
     let server = || crate::gamecpp::session_objs::server_tail(get!(gCommunications) as usize);

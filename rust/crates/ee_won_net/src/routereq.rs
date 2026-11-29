@@ -98,7 +98,7 @@ pub unsafe extern "C" fn ee_won_routereq_each(
         unsafe { sink(context, v.num, v.bytes.as_ptr(), v.bytes.len()) }
     }
 }
-/// `Run(conn, kind, completion)`: the request of the kind with the values on the connection (`ee_won_routeconn_request`).
+/// `Run(conn, kind, completion)`: the request of the kind with the values on the connection.
 ///
 /// # Safety
 /// `r` is a live builder; `conn` a live connection.

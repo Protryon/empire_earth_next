@@ -356,24 +356,10 @@ impl Drop for EeWonRouteConn {
 
 // ---- the C ABI
 
-/// A new routing connection object for the C++ `conn` (the hooks get it), on the socket's lock `lock`.
-///
-/// # Safety
-/// `hooks` is a static table; `conn` and `lock` outlive the object.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_new(
-    conn: *mut c_void,
-    hooks: *const EeWonRouteConnHooks,
-    lock: *mut c_void,
-) -> *mut EeWonRouteConn {
-    // SAFETY: the caller's static table
-    Box::into_raw(Box::new(EeWonRouteConn::new(conn, unsafe { &*hooks }, lock.cast())))
-}
-
 /// Frees the routing connection object (its references go).
 ///
 /// # Safety
-/// `r` came from `ee_won_routeconn_new` and is freed once.
+/// `r` is a live routing connection object, freed once.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_routeconn_free(r: *mut EeWonRouteConn) {
     if !r.is_null() {
@@ -401,14 +387,6 @@ pub unsafe extern "C" fn ee_won_routeconn_set_completion(
     completion: *mut c_void,
 ) {
     r!(r).set_completion(op_type, completion)
-}
-/// `CalcCompletion(op)`.
-///
-/// # Safety
-/// As `ee_won_routeconn_set_completion`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_calc_completion(r: *const EeWonRouteConn, op: *mut c_void) {
-    r!(r).calc_completion(op as usize)
 }
 /// `AddOp(op)`.
 ///

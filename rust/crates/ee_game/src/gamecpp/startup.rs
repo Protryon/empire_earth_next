@@ -10,6 +10,7 @@
 // the C++'s own casts and tests, kept as written
 #![allow(clippy::unnecessary_cast, clippy::bool_comparison, clippy::nonminimal_bool)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_char, c_long, c_ulong, c_void, CStr};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
@@ -317,7 +318,7 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
         if other == 0 {
             continue;
         }
-        let computer = hp(O::EgComputer, other, &[]);
+        let computer = pobj(other).mComputerPlayer as P;
         // SAFETY: as pid
         let observer = unsafe { (*crate::gamecpp::records::pl_rts(other)).mObserverMode };
         if computer != 0 && !observer {
@@ -380,7 +381,17 @@ pub extern "C" fn ee_gamecpp_startup_part1() -> bool {
     if initialized {
         ee_gamecpp_startup_graphics();
         ee_gamecpp_startup_thread_fp();
-        let r = h(O::IsInitialize, 0, &[]);
+        // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
+        let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
+        // SAFETY: the game window (or NULL); a plain read of gResource
+        let r = i64::from(unsafe {
+            ee_base::input::system::initialize_globals(
+                window as *mut c_void,
+                !super::globals::gResource.is_null(),
+                100,
+                250,
+            )
+        });
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds() {
@@ -576,7 +587,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectan
 pub extern "C" fn ee_gamecpp_startup_threads() {
     h(O::NewMusicManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMusicManager), 2006);
-    h(O::NewMousePointer, 0, &[]);
+    crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
     h(O::NewGraphics, 0, &[]);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
@@ -768,20 +779,19 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
     h(O::WonNetDeleteDetached, 0, &[]);
-    h(O::MousePointerPost, 0, &[0x402]);
-    while h(O::MousePointerShown, 0, &[]) != 0 {
+    crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
+    while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in [
-        (O::PhysShutdown, O::PhysDelete),
-        (O::PreloadShutdown, O::PreloadDelete),
-        (O::GfxShutdown, O::GfxDelete),
-        (O::MousePointerShutdown, O::MousePointerDelete),
-    ] {
+    for (shutdown, delete) in
+        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
+    {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }
+    crate::rts::mouse_pointer::shutdown();
+    crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
     h(O::UserInterfaceDelete, 0, &[]);
     h(O::PickerReset, 0, &[]);
@@ -803,8 +813,8 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
     let mut had_pointer = false;
     if crate::gamecpp::globals::have!(gMousePointer) {
         had_pointer = true;
-        h(O::MousePointerShutdown, 0, &[]);
-        h(O::MousePointerDelete, 0, &[]);
+        crate::rts::mouse_pointer::shutdown();
+        crate::rts::mouse_pointer::delete();
     }
     h(O::MouseRelease, 0, &[]);
     if super::rast::rast().is_activated() {
@@ -852,7 +862,7 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
         game_ui(UI_LOAD_ICONS);
     }
     if had_pointer {
-        h(O::NewMousePointer, 0, &[]);
+        crate::rts::mouse_pointer::create();
         verify(crate::gamecpp::globals::have!(gMousePointer), 3094);
     }
     if crate::gamecpp::globals::have!(gMousePointer) {

@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use std::os::raw::{c_long, c_ulong};
 
 use ee_sim::world::layout::{self, EeWorldLayout};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -15,16 +15,11 @@ use super::*;
 #[repr(C)]
 #[derive(Default)]
 struct FakeUnit {
-    kind: u8,
-    tile_node: usize,
-    player: usize,
     class: usize,
     complex_unit: usize,
     stats: usize,
     cargo: [usize; 3],
     build_queue: [usize; 3],
-    next: usize,
-    tile: usize,
     container: usize,
     previous_part: usize,
     goal: usize,
@@ -52,21 +47,12 @@ struct FakeStats {
 #[repr(C)]
 #[derive(Default)]
 struct FakePlayer {
-    first_unit: usize,
-    selected_group: usize,
-    selected_viewed: usize,
-    technologies: usize,
-    rts: EeUnitsRtsPlayerFields,
-    saved: EeUnitsPlayerSaved,
-    fields: EeUnitsPlayerFields,
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
+    head: EePlayerHead,
 }
 
-#[repr(C)]
-#[derive(Default)]
-struct FakeGoal {
-    kind: u8,
-    id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+type FakeGoal = ee_sim::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -87,33 +73,19 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        rts_player_fields: offset_of!(FakePlayer, rts) as u64,
-        player_saved: offset_of!(FakePlayer, saved) as u64,
-        player_fields: offset_of!(FakePlayer, fields) as u64,
-        unit_object_kind: offset_of!(FakeUnit, kind) as u64,
-        unit_tile_node: offset_of!(FakeUnit, tile_node) as u64,
-        unit_player: offset_of!(FakeUnit, player) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
         complex_cargo: offset_of!(FakeUnit, cargo) as u64,
         complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
-        unit_next: offset_of!(FakeUnit, next) as u64,
-        unit_tile: offset_of!(FakeUnit, tile) as u64,
         complex_container: offset_of!(FakeUnit, container) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_goal_state: offset_of!(FakeUnit, goal) as u64,
         complex_command: offset_of!(FakeUnit, command) as u64,
         action_type: 0,
         complex_location: offset_of!(FakeUnit, location) as u64,
-        goal_kind: offset_of!(FakeGoal, kind) as u64,
-        goal_id: offset_of!(FakeGoal, id) as u64,
-        player_first_unit: offset_of!(FakePlayer, first_unit) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
-        player_selected_group: offset_of!(FakePlayer, selected_group) as u64,
-        player_selected_viewed_unit: offset_of!(FakePlayer, selected_viewed) as u64,
-        player_technologies: offset_of!(FakePlayer, technologies) as u64,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_address: world as u64,
@@ -130,11 +102,11 @@ fn hud_reads_over_the_views() {
     let mut world = Box::<FakeWorld>::default();
     let mut me = Box::<FakePlayer>::default();
     let mut enemy = Box::<FakePlayer>::default();
-    me.rts.mPlayerID = 1;
-    enemy.rts.mPlayerID = 2;
-    enemy.saved.mEnemies[1] = 1;
-    me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
-    me.saved.mGameResult = 3;
+    me.head.rts.mPlayerID = 1;
+    enemy.head.rts.mPlayerID = 2;
+    enemy.head.saved.mEnemies[1] = 1;
+    me.head.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
+    me.head.saved.mGameResult = 3;
     world.rts.mPlayers[1] = addr(&*me) as *mut _;
     world.rts.mPlayers[2] = addr(&*enemy) as *mut _;
     world.fields.mCurrentPlayer = 1;
@@ -164,13 +136,13 @@ fn hud_reads_over_the_views() {
     airport_class.fields.mCategory = CATEGORY_GATE as c_ulong;
 
     let mut cargo = Box::<FakeUnit>::default();
-    cargo.kind = 2;
+    cargo.rts.mObjectKind.mValue = 2;
     let cargo_list: Vec<usize> = vec![addr(&*cargo)];
     let queue: Vec<c_long> = vec![101, 0, 202, 0];
     let mut citizen = Box::<FakeUnit>::default();
-    citizen.kind = 2;
-    citizen.tile_node = 1;
-    citizen.player = addr(&*me);
+    citizen.rts.mObjectKind.mValue = 2;
+    citizen.rts.mTileNode = std::ptr::dangling_mut();
+    citizen.rts.mPlayer = addr(&*me) as *mut _;
     citizen.class = addr(&*citizen_class);
     citizen.stats = addr(&*stats);
     citizen.rts.mUnitID = 77;
@@ -186,15 +158,15 @@ fn hud_reads_over_the_views() {
     citizen.build_queue = [qb, qb + 2 * 2 * std::mem::size_of::<c_long>(), 0];
     citizen.complex_unit = addr(&*citizen);
     let mut airport = Box::<FakeUnit>::default();
-    airport.kind = 1;
-    airport.player = addr(&*enemy);
+    airport.rts.mObjectKind.mValue = 1;
+    airport.rts.mPlayer = addr(&*enemy) as *mut _;
     airport.class = addr(&*airport_class);
     airport.stats = addr(&*stats);
     let selection: Vec<usize> = vec![addr(&*citizen), addr(&*airport)];
     let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
     let group = ee_sim::units::group_obj::detached(&units);
-    me.selected_group = group as usize;
-    me.selected_viewed = addr(&*airport);
+    me.head.objects.mSelectedGroup = group as usize as *mut _;
+    me.head.objects.mSelectedViewedUnit = addr(&*airport) as *mut _;
     let c = addr(&*citizen) as i64;
     let p = addr(&*airport) as i64;
 
@@ -285,8 +257,8 @@ fn hud_reads_over_the_views() {
     assert!(v.friendly && v.complex && v.two_bars);
     assert_eq!((v.power, v.stats_power, v.complex_class_transport), (6, 11, 2));
     let mut enemy_box = Box::<FakeUnit>::default();
-    enemy_box.kind = 1;
-    enemy_box.player = addr(&*enemy);
+    enemy_box.rts.mObjectKind.mValue = 1;
+    enemy_box.rts.mPlayer = addr(&*enemy) as *mut _;
     enemy_box.class = addr(&*citizen_class);
     enemy_box.stats = addr(&*stats);
     let e = status_box_view(addr(&*enemy_box) as i64, false, true);
@@ -297,10 +269,10 @@ fn hud_reads_over_the_views() {
     assert!(!airport_selected(Some(2)) && !airport_selected(Some(17)));
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
-    enemy.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
-    enemy.saved.mSendChatMessage[4] = true;
-    enemy.fields.mTributeFee = 0.25;
-    enemy.rts.mSlot = 3;
+    enemy.head.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
+    enemy.head.saved.mSendChatMessage[4] = true;
+    enemy.head.fields.mTributeFee = 0.25;
+    enemy.head.rts.mSlot = 3;
     let d = diplomacy_player(2, || true).unwrap();
     assert_eq!((d.player_id, d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
@@ -308,16 +280,16 @@ fn hud_reads_over_the_views() {
 
     // the hot keys' snapshot: the citizen (alive, on a tile, selected, carried, with a goal) then a dead unit
     // without a complex unit; the aircraft's distance from the target
-    let goal = Box::new(FakeGoal { kind: 7, id: 3 });
+    let goal = Box::new(FakeGoal { kind: 7, id: 3, ..Default::default() });
     let mut container = Box::<FakeUnit>::default();
-    container.kind = 2;
+    container.rts.mObjectKind.mValue = 2;
     container.location[0][3] = 4.0;
     container.location[1][3] = 6.0;
     let mut dead = Box::<FakeUnit>::default();
-    dead.kind = 1;
+    dead.rts.mObjectKind.mValue = 1;
     dead.rts.mUnitID = 88;
-    citizen.next = addr(&*dead);
-    citizen.tile = 0x40;
+    citizen.rts.mNext = addr(&*dead) as *mut _;
+    citizen.rts.mTile = 0x40 as *mut _;
     citizen.goal = addr(&*goal);
     let action = Box::new(5u32);
     citizen.command = addr(&*action);
@@ -325,7 +297,7 @@ fn hud_reads_over_the_views() {
     citizen.complex.mIsCommandable = true;
     citizen.rts.mTileX = -10000;
     stats.fields.mMaxVelocity = 2.5;
-    me.first_unit = addr(&*citizen);
+    me.head.objects.mFirstUnit = addr(&*citizen) as *mut _;
     let mut keep = Vec::new();
     let units = hot_key_units(true, [1.0, 2.0], &mut keep);
     assert_eq!(keep, vec![c as u64, 0]);

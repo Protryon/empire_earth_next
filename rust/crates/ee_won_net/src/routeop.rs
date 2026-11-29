@@ -1438,30 +1438,6 @@ pub unsafe extern "C" fn ee_won_routeop_set_ids(op: *mut EeWonRouteOp, ids: *con
     unsafe { op_mut(op) }.ids = v;
 }
 
-/// `SendRequest`: the message into `sink` (not called when the op sends nothing); returns 0 for nothing sent, 1
-/// sent, 3 sent and the op waits for its reply (`AddOp`).
-///
-/// # Safety
-/// `op` is a live op; `sink` takes `context`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_request(
-    op: *mut EeWonRouteOp,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    match unsafe { op_mut(op) }.request() {
-        Some(s) => {
-            unsafe { crate::ffi::give(sink, context, &s.message) };
-            if s.add_op {
-                3
-            } else {
-                1
-            }
-        }
-        None => 0,
-    }
-}
-
 /// How `ee_won_routeop_reply` ended.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -1516,21 +1492,8 @@ pub unsafe extern "C" fn ee_won_routeop_parse_group_list(
     unsafe { op_mut(op) }.parse_group_list(d)
 }
 
-/// A group list request op's (`RustServerOp::NewGroupListReq`, reqlast.rs) checked replies read again into this
-/// connection-less group list op (`RouteGroupListOf`).
-///
-/// # Safety
-/// `op` is a live op; `host` is a live host op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeop_read_group_list_of(op: *mut EeWonRouteOp, host: *const EeWonHostOp) {
-    let h = unsafe { &*host };
-    let n = h.num(EE_WON_REQOP_GROUP_REPLIES, 0);
-    let replies: Vec<Vec<u8>> = (0..n).map(|k| h.bytes(EE_WON_REQOP_GROUP_REPLY, k).unwrap_or_default()).collect();
-    unsafe { op_mut(op) }.read_group_list_replies(&replies);
-}
-
 /// A connection-less group list op holding the groups of a group list request op's replies (`SyncGroupsOfQuery`:
-/// `new RoutingOp(NULL, RoutingOp_GetGroupList)` read by [`ee_won_routeop_read_group_list_of`]).
+/// `new RoutingOp(NULL, RoutingOp_GetGroupList)`).
 pub fn group_list_of(host: &EeWonHostOp) -> RouteOp {
     let n = host.num(EE_WON_REQOP_GROUP_REPLIES, 0);
     let replies: Vec<Vec<u8>> = (0..n).map(|k| host.bytes(EE_WON_REQOP_GROUP_REPLY, k).unwrap_or_default()).collect();

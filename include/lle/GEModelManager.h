@@ -21,13 +21,6 @@ public:
     GEModel* CreateModel(unsigned long inPolygonCount, unsigned long inVertexCount, unsigned long inMaterialCount, unsigned long inTagPointCount,
                          unsigned long inFrameCount, unsigned long inSubModelCount, const UString& inName, unsigned long inFlags)
         { return (GEModel*)ee_ge_modman_create(this->mRust, inPolygonCount, inVertexCount, inMaterialCount, inTagPointCount, inFrameCount, inSubModelCount, inName, inFlags); }
-    // a model attached to a parent model as the sub-model at an index (the parent holds it)
-    GEModel* CreateSubModel(unsigned long inPolygonCount, unsigned long inVertexCount, unsigned long inMaterialCount, unsigned long inTagPointCount,
-                            unsigned long inFrameCount, unsigned long inSubModelCount, unsigned long inFlags, unsigned long inIndex,
-                            GEModel* inParent)
-        { return (GEModel*)ee_ge_modman_create_sub(this->mRust, inPolygonCount, inVertexCount, inMaterialCount, inTagPointCount, inFrameCount, inSubModelCount, inFlags, inIndex, inParent); }
-    // Writes the list of loaded models and their reference counts to a file
-    void DumpAllLoadedMedia(FSFileSpec& inFile) { ee_ge_modman_dump(this->mRust, &inFile); }
     // exported, ICF-folded (0x10040123); the sum of the cached models' SizeOf()
     unsigned long GetMemoryFootprint() { return ee_ge_modman_footprint(this->mRust); }
     // The loaded model of that name, else its glTF (.glb, .gltf) found, stored and registered under the name; NULL when
@@ -38,10 +31,6 @@ public:
         { return (GEModel*)ee_ge_modman_load(this->mRust, inName, &inShared); }
     // Releases every model nobody else references; returns 5 when some are still in use
     long RemoveAllModels() { return ee_ge_modman_remove_all(this->mRust); }
-    // Releases a model if nobody else references it; 3 when it is unknown, 5 when it is still in use
-    long RemoveModel(GEModel* inModel) { return ee_ge_modman_remove(this->mRust, inModel); }
-    // Replaces the model search path, keeping a reference to the new one
-    void SetModelPath(FSPath* inPath) { ee_ge_modman_set_path(this->mRust, inPath); }
     // the calls the Rust object makes on other objects (GEModel.cpp)
     static intptr_t Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 

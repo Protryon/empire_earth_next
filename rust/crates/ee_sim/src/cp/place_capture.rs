@@ -21,7 +21,6 @@ use super::fields::EeCpFields;
 use super::lists::{centers_digest, lists, lists_digest};
 use super::placement::{placement_digest, EeCpPlacement};
 use crate::app::capture_record::{self, FNV_BASIS};
-use crate::world::layout::layout;
 use crate::world::view::{PlayerView, UnitView, WorldRead};
 
 thread_local! {
@@ -91,19 +90,15 @@ fn fields_hash(fields: &EeCpFields) -> u64 {
     capture_record::fnv(FNV_BASIS, bytes)
 }
 
-/// The placement's town centre tile (a `U2DPoint<long>`) and its Rust data, through the layout.
+/// The placement's town centre tile (a `U2DPoint<long>`) and its Rust data (`EECPPlacement` is the record
+/// [`super::placement::EeCpPlacementObj`]: EEWorldLayout.cpp checks it).
 ///
 /// # Safety
 /// `placement` is a live `EECPPlacement`.
 unsafe fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
-    let l = layout();
-    let at = placement as usize;
-    // SAFETY: the caller's contract; the layout's offsets are the build's
-    unsafe {
-        let tile = (at + l.placement_town as usize) as *const std::ffi::c_long;
-        let rust = std::ptr::read((at + l.placement_rust as usize) as *const *const EeCpPlacement);
-        ([*tile as i32, *tile.add(1) as i32], rust)
-    }
+    let o = placement as usize as *const super::placement::EeCpPlacementObj;
+    // SAFETY: the caller's contract
+    unsafe { ([(*o).town[0] as i32, (*o).town[1] as i32], (*o).rust) }
 }
 
 /// The player's `mPlacement` (0: none).
@@ -112,7 +107,7 @@ unsafe fn placement_parts(placement: u64) -> ([i32; 2], *const EeCpPlacement) {
 /// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
 unsafe fn player_placement(player: u64) -> u64 {
     // SAFETY: the caller's contract
-    unsafe { std::ptr::read((player as usize + layout().cp_placement as usize) as *const usize) as u64 }
+    unsafe { (*super::objects::objects_of(player)).mPlacement as u64 }
 }
 
 impl EeCpPlaceScope {

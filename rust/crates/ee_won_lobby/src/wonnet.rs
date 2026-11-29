@@ -302,24 +302,14 @@ pub enum EeWonNetOp {
     AccountNewsletter,
     /// `((RustServerOp*)a)->GetBytes(EE_WON_REQOP_ACCOUNT_EMAIL)` into the byte sink `b`
     AccountEmail,
-    /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..), its numbers,
-    /// and the setters `mGameName = (const char*)b` .. / `mHumans = b` ..
+    /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..) and the setters
+    /// `mGameName = (const char*)b` ..; its numbers are its record's (records.rs `EeWonNetInfoFields`)
     InfoName,
     InfoAddress,
     InfoPassword,
-    InfoHumans,
-    InfoPlayers,
-    InfoHost,
-    InfoFlags,
-    InfoRoom,
     InfoSetName,
     InfoSetAddress,
     InfoSetPassword,
-    InfoSetHumans,
-    InfoSetPlayers,
-    InfoSetHost,
-    InfoSetFlags,
-    InfoSetRoom,
     /// `((RefCount*)a)->AddRef()` / `((RefCount*)a)->Release()`: a slot's reference (the members' SmartPtr)
     RefAdd,
     RefRelease,
@@ -970,9 +960,117 @@ impl EeWonNet {
         // SAFETY: the host set by `ee_won_wonnet_set_host` (a function of that type)
         let h: unsafe extern "C" fn(*mut c_void, EeWonNetOp, isize, isize, isize, isize) -> isize =
             unsafe { std::mem::transmute(h) };
+        if let Some(r) = self.game_routing_op(op, a, b, c, d) {
+            return r;
+        }
         // SAFETY: the C++ host's ops
         unsafe { h(self.cpp, op, a, b, c, d) }
     }
+
+    /// The routing connection's ops answered in the game over its Rust objects (EEWonNetHost.inl's cases until R6
+    /// WON lobby and network round 41; the driver's host still answers them): None when the network core is not
+    /// bound or the slot holds no smart routing connection.
+    fn game_routing_op(&self, op: EeWonNetOp, a: isize, b: isize, c: isize, d: isize) -> Option<isize> {
+        use ee_base::plat_sys::thread::imp::{PlatMutexLock, PlatMutexUnlock};
+        use ee_won_net::cppnet;
+        use ee_won_net::smartroute::{ee_won_smart_find, ee_won_smart_get, ee_won_smart_locked, EeWonSmartLocked as L};
+        if !matches!(
+            op,
+            Op::RoutingKill
+                | Op::RoutingSetConnectCompletion
+                | Op::RoutingSetCloseCompletion
+                | Op::RoutingSetOpCompletion
+                | Op::RoutingSetDefaultOpCompletion
+                | Op::RoutingSetAuth
+                | Op::RoutingClearProductName
+                | Op::RoutingConnect
+                | Op::RoutingMyClientId
+                | Op::RoutingIgnoreClient
+                | Op::DataLock
+                | Op::DataUnlock
+                | Op::StartGroupItr
+                | Op::StartMemberItr
+                | Op::SmartGet
+                | Op::SmartFind
+        ) || !cppnet::bound()
+        {
+            return None;
+        }
+        // SAFETY: the object's own slots, read between its calls
+        let (routing, user) = unsafe { ((*self.objects()).routing, (*self.objects()).user) };
+        let (model, lock) = cppnet::smart_route(routing)?;
+        // SAFETY: the live connection's model and lock; the arguments as the host's cases passed them
+        let locked =
+            |call: L, a: isize, b: isize, c: isize| unsafe { ee_won_smart_locked(lock, model, call, a, b, c, 0) };
+        // `Completion(call, routing)`: gWonNet's completion of the call (NULL for a negative call; EEWonNetHost.inl's
+        // setters' until R6 WON lobby and network round 42)
+        let completion = |call: isize, routing: bool| {
+            if call < 0 {
+                return std::ptr::null_mut();
+            }
+            // SAFETY: the host's contract: a call of the enum
+            let call = unsafe { std::mem::transmute::<i32, EeWonNetCall>(call as i32) };
+            cppnet::new_completion(move |op| {
+                // SAFETY: gWonNet's Rust object or null; the finished op
+                unsafe { ee_won_wonnet_complete(current(), call, routing, op as isize) }
+            })
+        };
+        match op {
+            // the routing connection's completions: connect, close, an op type's, the default op's
+            Op::RoutingSetConnectCompletion => cppnet::servconn_set_connect_completion(routing, completion(a, false)),
+            Op::RoutingSetCloseCompletion => cppnet::queue_set_close_completion(routing, completion(a, false)),
+            Op::RoutingSetOpCompletion => cppnet::routeconn_set_completion(routing, a as i32, completion(b, true)),
+            Op::RoutingSetDefaultOpCompletion => cppnet::routeconn_set_completion(routing, -1, completion(a, true)),
+            // `Routing(o)->Kill()`, `->SetAuth(User(o), AUTH_TYPE_PERSISTENT)`, `->ConnectAsync(*(IPAddr*)a, 15000)`
+            Op::RoutingKill => cppnet::socket_kill(routing),
+            Op::RoutingSetAuth => cppnet::servconn_set_auth(routing, user, 2),
+            Op::RoutingConnect => cppnet::servconn_connect_async(routing, a as *const c_void, 15000),
+            // the smart connection's calls under its lock (ClearProductName: SetProductName(""))
+            Op::RoutingClearProductName => {
+                locked(L::SetPath, c"".as_ptr() as isize, 0, 0);
+            }
+            Op::RoutingMyClientId => return Some(locked(L::ClientId, 0, 0, 0) as u16 as isize),
+            Op::RoutingIgnoreClient => {
+                locked(L::Ignore, a as u16 as isize, (b != 0) as isize, 0);
+            }
+            Op::StartGroupItr => {
+                locked(L::Start, 1, 0, 0);
+            }
+            Op::StartMemberItr => return Some((locked(L::Start, 2, a as u16 as isize, 0) != 0) as isize),
+            // `PlatMutexLock(Routing(o)->GetDataLock())`, the unlock
+            // SAFETY: the connection's live lock
+            Op::DataLock => unsafe { PlatMutexLock(lock.cast()) },
+            // SAFETY: as above
+            Op::DataUnlock => unsafe { PlatMutexUnlock(lock.cast()) },
+            // the model's records (the caller holds the lock)
+            Op::SmartGet => {
+                use EeWonSmartGet as G;
+                const WHICH: [G; 8] = [
+                    G::Client,
+                    G::Group,
+                    G::Member,
+                    G::NextClient,
+                    G::NextGroup,
+                    G::NextMember,
+                    G::LastMember,
+                    G::LastClient,
+                ];
+                let which = *WHICH.get(a as usize)?;
+                // SAFETY: the live model; the caller's record
+                let found = unsafe { ee_won_smart_get(model, which, b as u16, 0, c as *mut EeWonSmartRecord) };
+                return Some(found as isize);
+            }
+            Op::SmartFind => {
+                // SAFETY: the live model; the caller's name, record and flag
+                unsafe {
+                    ee_won_smart_find(model, a as *const c_void, b as usize, c as *mut EeWonSmartRecord, d as *mut bool)
+                };
+            }
+            _ => return None,
+        }
+        Some(0)
+    }
+
     fn op0(&self, op: EeWonNetOp) -> isize {
         self.op(op, 0, 0, 0, 0)
     }
@@ -1869,11 +1967,10 @@ impl EeWonNet {
             let t = cz(text);
             self.op2(op, info, t.as_ptr() as isize);
         }
-        self.op2(Op::InfoSetHumans, info, g.humans as isize);
-        self.op2(Op::InfoSetPlayers, info, g.players as isize);
-        self.op2(Op::InfoSetHost, info, g.host as isize);
-        self.op2(Op::InfoSetFlags, info, g.flags as isize);
-        self.op2(Op::InfoSetRoom, info, g.room as isize);
+        // SAFETY: `info` is the caller's live `EEWonNetGameInfo`, its record's address (its first base)
+        let r = unsafe { &mut *(info as *mut crate::records::EeWonNetInfoFields) };
+        (r.mHumans, r.mPlayers, r.mHostClientId, r.mFlags, r.mRoomGroupId) =
+            (g.humans, g.players, g.host, g.flags, g.room);
     }
 
     /// Publishes the joined game's info to its data object and keeps a copy.
@@ -1883,15 +1980,17 @@ impl EeWonNet {
         }
         // SAFETY: the host hands the C++ info's texts
         let text = |op: Op| unsafe { c_bytes(self.op1(op, info) as *const c_char) };
+        // SAFETY: as `get_game_info`'s
+        let r = unsafe { *(info as *const crate::records::EeWonNetInfoFields) };
         let g = GameInfo {
             name: text(Op::InfoName),
             address: text(Op::InfoAddress),
             password: text(Op::InfoPassword),
-            humans: self.op1(Op::InfoHumans, info) as u32,
-            players: self.op1(Op::InfoPlayers, info) as u32,
-            host: self.op1(Op::InfoHost, info) as u32,
-            flags: self.op1(Op::InfoFlags, info) as u32,
-            room: self.op1(Op::InfoRoom, info) as u16,
+            humans: r.mHumans,
+            players: r.mPlayers,
+            host: r.mHostClientId,
+            flags: r.mFlags,
+            room: r.mRoomGroupId,
         };
         let data = export_game_info(&g);
         let name = wz(&self.game_name.borrow());
@@ -2414,6 +2513,20 @@ pub unsafe extern "C" fn ee_won_wonnet_call(
     c: isize,
 ) -> isize {
     (*obj).call(call, a, b, c)
+}
+
+/// `gWonNet`'s Rust object (`gWonNet->mRust`) for the completions made in Rust: null while `gWonNet` is NULL, as it
+/// always is in AoC (its one assignment clears it); [`ee_won_wonnet_set_current`] sets it.
+static CURRENT: std::sync::atomic::AtomicPtr<EeWonNet> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+fn current() -> *const EeWonNet {
+    CURRENT.load(Ordering::Acquire)
+}
+
+/// Sets `gWonNet`'s Rust object (null: none).
+#[no_mangle]
+pub extern "C" fn ee_won_wonnet_set_current(obj: *mut EeWonNet) {
+    CURRENT.store(obj, Ordering::Release);
 }
 
 /// A completion's Complete: nothing when `gWonNet` (`obj`) is gone; a routing completion only for an op of the

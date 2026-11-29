@@ -194,6 +194,33 @@ pub enum EeWonCompCall {
     CanClose,
     /// `GetMouseChild()` (NULL).
     MouseChild,
+    // ---- R6 WON GUI round 45: the other virtuals (the component handle: every one is a call here)
+    /// `PositionChanged()` (empty).
+    PositionChanged,
+    /// `InitComponent(*(ComponentInit*)a)` (empty).
+    InitComponent,
+    /// `EnabledChanged(a != 0)` (empty).
+    EnabledChanged,
+    /// Container's `FindChildAt(a, b)` (a plain component's NULL).
+    FindChildAt,
+    /// Container's `SetFocusChild((Component*)a)`.
+    SetFocusChild,
+    /// Container's `AddTimerChild((Component*)a)`.
+    AddTimerChild,
+    /// Container's `ChildStateChanged((Component*)a)`.
+    ChildStateChanged,
+    /// Container's `ChildInvalidated((Component*)a)` (0 or 1).
+    ChildInvalidated,
+    /// Container's `RemoveChild((Component*)a)`.
+    RemoveChild,
+    /// Container's `FindChildById(a)`.
+    FindChildById,
+    /// Button's `HandleActivate()` (1: the activation fires).
+    HandleActivate,
+    /// Button's `SetTextHook(*(const GUIString*)a)` (empty).
+    SetTextHook,
+    /// Button's `GetText()`: the text, or NULL for the empty one.
+    ButtonText,
 }
 
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
@@ -337,6 +364,10 @@ pub enum EeWonComp {
     GDelete,
     /// `MouseWheel(c)` (the manager's wheel to the topmost popup, R6 WON GUI round 40).
     VMouseWheel,
+    /// `Paint(*(Graphics*)c)` (a component item's or a background's component, R6 WON GUI round 44).
+    VPaint,
+    /// `AddedToParent()` (a component item's component, R6 WON GUI round 44).
+    VAddedToParent,
 }
 
 /// A member of a component's extra data (`EeWonComp::Extra` / `SetExtra`).
@@ -416,20 +447,64 @@ pub struct EeWonCompEventRec {
     pub item: isize,
 }
 
-/// The offset of `ComponentEvent::mEv` in the C++ object (registered by ComponentLifetime.cpp; 0 in a driver's
-/// world, whose events are its own).
-static EVENT_AT: AtomicUsize = AtomicUsize::new(0);
+/// The offset of `ComponentEvent::mEv` in the C++ object (after RefCount's head and WindowEventBase's record;
+/// WONLobbyGUI.h checks it), the same in the Rust-made event.
+pub const EE_WON_COMP_EVENT_AT: usize = 64;
+/// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
+/// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
+pub const EE_WON_RC_COMP_EVENT: u32 = 5;
 
-/// The `ComponentEvent::mEv` offset (`offsetof`, ComponentLifetime.cpp at static initialisation).
-#[no_mangle]
-pub extern "C" fn ee_won_comp_event_register(at: usize) {
-    EVENT_AT.store(at, Ordering::Release);
+/// A component event made in Rust (R6 WON GUI round 44: `new ComponentEvent(..)` and the makers of its GUI
+/// subclasses, ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent and TextLinkActivatedEvent): a C++
+/// RefCount without a vtable laid out as ComponentEvent (the kind in RefCount's padding, the window record where
+/// WindowEventBase keeps it, the event record at `mEv`), so C++ reads it as a ComponentEvent; `RefCount::Release`
+/// gives its last reference to `ee_won_gstr_free`, which frees it by its kind (the component and the item given back,
+/// ComponentEvent's destructor). Its `Deliver` is its record's handler (guisplit.rs, as the C++ event's).
+#[repr(C)]
+pub struct EeWonCompEvent {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    rec: crate::wmobj::EeWonWmEventRec,
+    pub ev: EeWonCompEventRec,
+}
+const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, rec) == crate::wmobj::EE_WON_WM_EVENT_REC_AT);
+const _: () = assert!(std::mem::offset_of!(EeWonCompEvent, ev) == EE_WON_COMP_EVENT_AT);
+
+/// `new ComponentEvent(comp, kind, item)` in the game: the component and the item (0 for none) held, no reference
+/// to the event yet.
+pub(crate) fn new_comp_event(comp: isize, kind: i32, item: isize) -> isize {
+    for o in [comp, item] {
+        if o != 0 {
+            crate::gamewin::rf(o, true);
+        }
+    }
+    let rec = crate::wmobj::EeWonWmEventRec {
+        handler: crate::wmobj::EE_WON_WM_HANDLER_COMPONENT,
+        ..crate::wmobj::EeWonWmEventRec::default()
+    };
+    let ev = EeWonCompEventRec { comp, kind, item, ..EeWonCompEventRec::default() };
+    let e = EeWonCompEvent { vtable: std::ptr::null(), refs: 0, kind: EE_WON_RC_COMP_EVENT, rec, ev };
+    Box::into_raw(Box::new(e)) as isize
+}
+
+/// A Rust-made component event freed at its last reference: its component and item given back.
+///
+/// # Safety
+/// `e` came from `new_comp_event` and is not used again.
+pub(crate) unsafe fn free_comp_event(e: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let e = unsafe { Box::from_raw(e as *mut EeWonCompEvent) };
+    for o in [e.ev.comp, e.ev.item] {
+        if o != 0 {
+            crate::gamewin::rf(o, false);
+        }
+    }
 }
 
 /// A game event's record (`e` a live `ComponentEvent*`), None outside the game.
 pub fn event_rec(e: isize) -> Option<*mut EeWonCompEventRec> {
-    let at = EVENT_AT.load(Ordering::Acquire);
-    (at != 0 && e != 0 && is_game()).then(|| (e as usize + at) as *mut EeWonCompEventRec)
+    (e != 0 && is_real_game()).then(|| (e as usize + EE_WON_COMP_EVENT_AT) as *mut EeWonCompEventRec)
 }
 
 /// `ComponentEvent::SetComponent` on the record: the new component held, the old one given back.
@@ -472,6 +547,13 @@ pub fn is_game() -> bool {
     if FORCE_GAME.with(|f| f.get()) {
         return true;
     }
+    WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
+}
+
+/// The game itself: its component host registered and no world's on this thread, the crate's tests' forced game
+/// not included (the paths of R6 WON GUI round 44 that make C++-shaped objects or run the game's draws on
+/// pointers a test world fakes).
+pub fn is_real_game() -> bool {
     WORLD_HOST.with(|h| h.get()).is_none() && GAME_HOST.load(Ordering::Acquire) != 0
 }
 
@@ -675,6 +757,14 @@ impl Comp {
     /// `MarkInvalid()`.
     pub fn v_mark_invalid(&self, c: isize) {
         self.h(K::VMarkInvalid, c, 0, 0);
+    }
+    /// `Paint(*(Graphics*)g)`, the virtual.
+    pub fn v_paint(&self, c: isize, g: isize) {
+        self.h(K::VPaint, c, g, 0);
+    }
+    /// `AddedToParent()`, the virtual.
+    pub fn v_added_to_parent(&self, c: isize) {
+        self.h(K::VAddedToParent, c, 0, 0);
     }
     /// `HandleComponentEvent(ev)`.
     pub fn v_handle_event(&self, c: isize, ev: isize) {
@@ -892,7 +982,17 @@ impl Comp {
         }
         if self.has_extra(c) && self.extra(c, EeWonCompExtra::Listener) != 0 {
             let l = self.extra(c, EeWonCompExtra::Listener);
-            self.h(K::LHandle, l, ev, 0);
+            // a Rust listener (listenobj.rs, R6 WON GUI round 43): its component's HandleComponentEvent, or its
+            // function; a driver's C++ one through the host (only the game makes Rust listeners)
+            // SAFETY: the extra data's live listener, the live event
+            if is_game() && unsafe { crate::listenobj::is_listener(l) } {
+                // SAFETY: as above
+                if let Some(t) = unsafe { crate::listenobj::handle(l, ev) } {
+                    self.h(K::VHandleEvent, t, ev, 0);
+                }
+            } else {
+                self.h(K::LHandle, l, ev, 0);
+            }
             return;
         }
         let p = self.parent(c);
@@ -1300,6 +1400,11 @@ impl Comp {
             C::TimerEvent | C::CanClose => return 1,
             C::MouseDown | C::MouseUp | C::MouseMove | C::MouseDrag | C::MouseWheel => {}
             C::KeyChar | C::KeyDown | C::KeyUp | C::MouseChild => {}
+            C::PositionChanged | C::InitComponent | C::EnabledChanged => {}
+            C::FindChildAt | C::SetFocusChild | C::AddTimerChild | C::ChildStateChanged | C::ChildInvalidated => {}
+            C::RemoveChild | C::FindChildById => {}
+            C::HandleActivate => return 1,
+            C::SetTextHook | C::ButtonText => {}
         }
         0
     }
@@ -1319,6 +1424,33 @@ pub unsafe extern "C" fn ee_won_comp_call(
     b: isize,
     c: isize,
 ) -> isize {
+    // the object's layers first: its classes' overrides (compkind.rs, R6 WON GUI round 45)
+    if let Some(r) = crate::compkind::dispatch(me as isize, call, a, b, c) {
+        return r;
+    }
+    // SAFETY: the caller's contract
+    unsafe { levels(me, host, call, a, b, c) }
+}
+
+/// A base call on `me` (C++ `Component::BaseCall`: the original's qualified `Component::X()` / `Container::X()`
+/// from an override): the layers below the one running on `me`, then the root, container and component levels.
+///
+/// # Safety
+/// As `ee_won_comp_call`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_comp_base(me: *mut c_void, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
+    if let Some(r) = crate::compkind::below(me as isize, call, a, b, c) {
+        return r;
+    }
+    // SAFETY: the caller's contract
+    unsafe { levels(me, host(), call, a, b, c) }
+}
+
+/// The levels under every layer: the root's, the container's, the component's.
+///
+/// # Safety
+/// As `ee_won_comp_call`.
+unsafe fn levels(me: *mut c_void, host: EeWonGuiHostFn, call: EeWonCompCall, a: isize, b: isize, c: isize) -> isize {
     // (only the game's components carry the member: a driver's world may lay out fewer)
     let ct = if is_game() { mem::get(me as isize).ct } else { 0 };
     if ct != 0 {
@@ -1399,6 +1531,13 @@ pub fn container_call(k: EeWonCompCall) -> Option<crate::ctobj::EeWonCtCall> {
         C::TabFocus => T::TabFocus,
         C::EnableControlsById => T::EnableControlsById,
         C::MouseChild => T::GetField,
+        C::FindChildAt => T::FindChildAt,
+        C::SetFocusChild => T::SetFocusChild,
+        C::AddTimerChild => T::AddTimerChild,
+        C::ChildStateChanged => T::ChildStateChanged,
+        C::ChildInvalidated => T::ChildInvalidated,
+        C::RemoveChild => T::RemoveChild,
+        C::FindChildById => T::FindChildById,
         _ => return None,
     })
 }

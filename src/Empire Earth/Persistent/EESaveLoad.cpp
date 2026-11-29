@@ -1,6 +1,7 @@
 // The Persistent folder's original units (EEOpenSaveGameFile.cpp stays a leaf) as one unit (game core lane, round 19):
 // each original unit a section under its own comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <stdio.h>
 #include <utility>
 #include <vector>
@@ -339,8 +340,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwPlayerGetUnit: return P64(PL->GetUnit((unsigned long)a[0]));
     case O::PwPlayerSetBucketFirst: PL->mUnitBuckets[a[0]].first = (size_t)a[1];
         break;
-    case O::PwPlayerSetLastUnit: PL->mLastUnit = (EEUnit*)a[0];
-        break;
     case O::PwUnitSetPrevious: RTS->mPrevious = (RTSUnit*)a[0];
         break;
     case O::PwUnitSetNext: RTS->mNext = (RTSUnit*)a[0];
@@ -381,9 +380,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphPlayerSave: return PL->Save((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
         break;
-    case O::PphCpSetEngineNext: CP->mEngine = kEECPEngineNext;
-        break;
-    case O::PphCpEngine: return CP->mEngine;
     case O::PphLogUnknownAi: EECPEngineLog("the saved game's player %lu plays the AI '%s', which Data/ai/ais.json does not list: the game cannot be loaded", PL->mPlayerID, BYTES.c_str());
         break;
     case O::PphCpSetAi: EECPNextSetAI(CP, BYTES);
@@ -582,11 +578,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsChunkNew: return P64(new FSChunk);
     case O::PsChunkDelete: delete CHUNK;
         break;
-    case O::PsChunkLoadHeader: return CHUNK->LoadChunkHeader(*(FSFile*)a[0]);
-    case O::PsChunkGetSize: return CHUNK->GetChunkSize(*(unsigned long*)a[0]);
-    case O::PsChunkSkip: return CHUNK->SkipChunk(*(FSFile*)a[0]);
+    case O::PsChunkLoadHeader: return (long)ee_fs_chunk_load_header(&CHUNK->mState, (FSFile*)a[0]);
+    case O::PsChunkGetSize: return ee_fs_chunk_size(&static_cast<const FSChunk*>(CHUNK)->mState, (unsigned long*)a[0]);
+    case O::PsChunkSkip: return (long)ee_fs_chunk_skip(&CHUNK->mState, (FSFile*)a[0]);
     case O::PsChunkLoadFromFile: return CHUNK->LoadChunkFromFile(*(FSFile*)a[0]);
-    case O::PsChunkLoadPersistent: return CHUNK->LoadPersistentFromChunk(*(FSPersistent**)a[0]);
+    case O::PsChunkLoadPersistent: return ee_fs_chunk_load_persistent(&CHUNK->mState, reinterpret_cast<void**>(&(*(FSPersistent**)a[0])));
     case O::PsMemFileNew: return P64(new FSMemoryFile(0x400, true, 1000));
     case O::PsMemFileNew1000: return P64(new FSMemoryFile(1000, true, 1));
     case O::PsMemFileDelete: delete MEM;
@@ -617,11 +613,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsWaitRenderNow: gGraphics->mRenderNow->Wait(kTSWaitInfinite);
         break;
-    case O::PsStClear: ST->Clear();
+    case O::PsStClear: ee_gamecpp_state_clear(ST);
         break;
-    case O::PsStReset: ST->Reset();
+    case O::PsStReset: ee_gamecpp_state_reset(ST);
         break;
-    case O::PsStInit: ST->Init();
+    case O::PsStInit: ee_gamecpp_state_init(ST);
         break;
     case O::PsStWriteLock: ST->WriteLock();
         break;
@@ -637,7 +633,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsStSetMap: ST->SetMap((EEMap*)a[0]);
         break;
-    case O::PsStSetEnvironmentManager: ST->SetEnvironmentManager((EEEnvironmentManager*)a[0]);
+    case O::PsStSetEnvironmentManager: ee_gamecpp_state_set_environment(ST, (EEEnvironmentManager*)a[0]);
         break;
     case O::PsRestorableOfEffects: return P64(static_cast<FSRestorable*>((EEEffectManager*)p));
     case O::PsRestorableOfCalamities: return P64(static_cast<FSRestorable*>((EEPCalamityHelper*)p));
@@ -686,6 +682,17 @@ double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEPWorldHelper.h (its Rust function headers stay out of it)
+long EEPWorldHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pwh_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPWorldHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pwh_save(this, inMajorVersion, inMinorVersion, &outFile); }
+
+// out of line from ee/EEPPlayerHelper.h (its Rust function headers stay out of it)
+EEPPlayerHelper::EEPPlayerHelper() : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
+EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
+void EEPPlayerHelper::GetChecksum(ESChecksum& ioChecksum) const { ee_gamecpp_pph_checksum(this, &ioChecksum); }
+long EEPPlayerHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pph_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pph_save(this, inMajorVersion, inMinorVersion, &outFile); }
 #undef P64
 #undef PWH
 #undef FILE_
@@ -727,6 +734,7 @@ UWideString gLoadSaveErrorMessage;
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 #include "ee/EEStringIDs.h"
+#include "ee/EEPMultiplayerHelper.h"
 class EEGameState;
 extern EEGameState gGameState;
 extern char gEmptyString[];             // 0x4e5b98 (the empty string; EECampaignProgress.cpp's declaration)
@@ -816,3 +824,23 @@ static_assert(IDS_FILE_COULDNT_BE_OPENED == 7152 && IDS_SAVE_GAME_INCOMPATIBLE_W
 #define ST ((EEGameState*)p)
 #define MEM ((FSMemoryFile*)p)
 #define PERSISTENT ((FSPersistent*)p)
+
+// out of line from ee/EEPMultiplayerHelper.h (its Rust function headers stay out of it)
+long EEPMultiplayerHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pmh_load(inMajorVersion, inMinorVersion, &inFile); }
+long EEPMultiplayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pmh_save(inMajorVersion, inMinorVersion, &outFile); }
+
+// out of line from ee/EEPCalamityHelper.h (its Rust function headers stay out of it)
+EEPCalamityHelper::EEPCalamityHelper() : FSPersistent(kPersistentCalamities) { ee_gamecpp_pch_reset(this, false, true); }
+long EEPCalamityHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pch_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPCalamityHelper::RepairPointers(unsigned long inFirst, unsigned long inSecond) { return ee_gamecpp_pch_repair(this); }
+long EEPCalamityHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pch_save(inMajorVersion, inMinorVersion, &outFile); }
+EEPCalamityHelper::~EEPCalamityHelper() { ee_gamecpp_pch_reset(this, true, false); }
+
+// out of line from ee/EEPChecksum.h (its Rust function headers stay out of it)
+long EEPChecksum::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pc_load(static_cast<FSPersistent*>(this), &inFile); }
+long EEPChecksum::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pc_save(static_cast<FSPersistent*>(this), &outFile); }
+
+// out of line from ee/EEPSaveGameHeader.h (its Rust function headers stay out of it)
+long EEPSaveGameHeader::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_hdr_load(this, &inFile); }
+long EEPSaveGameHeader::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_hdr_save(this, &outFile); }
+long EEPSaveGameHeader::LoadFromFile(FSFile& inFile) { return ee_gamecpp_hdr_load_from_file(this, &inFile); }

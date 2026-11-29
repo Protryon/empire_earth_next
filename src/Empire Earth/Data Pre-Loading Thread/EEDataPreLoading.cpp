@@ -1,6 +1,7 @@
 // The Data Pre-Loading Thread's units as one unit (game core lane, round 19): each original unit a section under its
 // own comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <vector>
 #include <algorithm>
 #include <stdio.h>
@@ -12,7 +13,6 @@
 #include "rust/render/gfx.h"
 #include "lle/NESynchronousClient.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "rust/render/gfx.h"
 #include "ee/EEPlayer.h"
@@ -31,6 +31,7 @@
 #include "ee/EEGameSound.h"
 #include "ee/EERules.h"
 #include "ee/EEPhysics.h"
+#include "rust/game/gamecpp.h"
 
 // ==== EEDataPreLoading.cpp ========================================================================================
 // C:\EEX\Empire Earth\Data Pre-Loading Thread\EEDataPreLoading.cpp (__FILE__ 0x4bc5cc). The data pre-loading thread:
@@ -87,8 +88,8 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::NewError: return P64(new UWideString());
     case O::DeleteError: delete (UWideString*)p;
         break;
-    case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
-    case O::GameStateReset: gGameState.Reset();
+    case O::GameStateCreate: return ee_gamecpp_state_create(&gGameState, (EEGameOptions*)a[0], (UWideString*)a[1]);
+    case O::GameStateReset: ee_gamecpp_state_reset(&gGameState);
         break;
     case O::ReleaseScene: gGraphics->PostReleaseScene();
         break;

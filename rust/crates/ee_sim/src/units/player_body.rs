@@ -1126,7 +1126,6 @@ pub mod game {
     use super::*;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::GroupHost;
-    use crate::world::layout::layout;
     use std::ffi::c_void;
 
     extern "C" {
@@ -1150,14 +1149,12 @@ pub mod game {
         }
         fn reset_record(&mut self, player: u64, part: u32) {
             let id = self.player_id(player) as u32;
-            let rec = (player as usize + layout().player_saved as usize)
-                as *mut crate::units::player_save::EeUnitsPlayerSaved;
+            let rec = crate::world::player_fields::saved_of(player);
             // SAFETY: the live player's record
             unsafe { crate::units::player_tick::ee_units_player_reset(rec, id, part) }
         }
         fn reset_fields(&mut self, player: u64, starting_citizens: c_long, mining_limit: c_long) {
-            let rec = (player as usize + layout().player_fields as usize)
-                as *mut crate::world::player_fields::EeUnitsPlayerFields;
+            let rec = crate::world::player_fields::fields_of(player);
             // SAFETY: the live player's record
             unsafe { crate::units::player::ee_units_player_fields_reset(rec, starting_citizens, mining_limit) }
         }

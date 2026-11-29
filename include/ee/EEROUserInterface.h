@@ -20,11 +20,11 @@ public:
     // The frame's data and the unit panel's flag, the z-buffer clears under the panels and the UI's polygons: gamecpp
     // ro_views.rs
     // +0x00 0x1187af
-    virtual void FrameStarting() { ee_gamecpp_gu_frame_starting(this); }
+    virtual void FrameStarting();
     // +0x04 0x118802
-    virtual void SceneStarting() { ee_gamecpp_gu_scene_starting(); }
+    virtual void SceneStarting();
     // +0x08 0x118907
-    virtual void RenderScene() { ee_gamecpp_gu_render_scene(this); }
+    virtual void RenderScene();
     // Draws the UI's text
     // +0x0c 0x118a99
     virtual void FrameDone() { this->mUIManager->DrawTextA(); }

@@ -82,14 +82,6 @@ void ee_won_http_conn_kill(const EeWonHttpConn *c);
 void ee_won_http_conn_queue_op(const EeWonHttpConn *c, void *op);
 
 /// # Safety
-/// `c` a connection, `op` an `HTTPGetOp`'s `RefCount*`, `id` 0 or 1.
-void ee_won_http_conn_queue_op_id(const EeWonHttpConn *c, void *op, int id);
-
-/// # Safety
-/// `c` a connection, `id` 0 or 1.
-void ee_won_http_conn_run_op(const EeWonHttpConn *c, int id);
-
-/// # Safety
 /// `c` a connection, `op` the completing op's `RefCount*`.
 void ee_won_http_conn_op_callback(const EeWonHttpConn *c, void *op);
 

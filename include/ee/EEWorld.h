@@ -98,7 +98,6 @@ public:
     long UnpauseGame();
     // 0x139749 (EEDataPreLoading::LoadGame; provisional name)
     void StartGame(EEGameState* inState, bool inLocked);
-    EEGhostUnit* GetGhostUnit(size_t inIndex);   // NULL past the end
     // 0x13b8e8 (EEUnit::SetHitPoints: a dead unit of a +0x312 class) (provisional name)
     void ActivateUnit(EEComplexUnit* inUnit);
     // 0x13b965 (EEUnit::Remove) (provisional name)

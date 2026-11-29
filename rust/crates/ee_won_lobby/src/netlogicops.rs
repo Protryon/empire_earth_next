@@ -38,7 +38,20 @@ pub(crate) fn game_logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out:
     }
     // the compositions' calls out reach the private state's ops here too
     let out = |o: Op, a: isize, b: isize, c: isize, d: isize| prv_op(o, a, b, c).unwrap_or_else(|| out(o, a, b, c, d));
-    prv_op(op, a, b, c).or_else(|| logic_op(op, a, b, c, d, &out))
+    prv_op(op, a, b, c).or_else(|| game_only_op(op, a, &out)).or_else(|| logic_op(op, a, b, c, d, &out))
+}
+
+/// The cases answered in the game only, over the host's (R6 WON lobby and network round 41; `None`: the host's).
+fn game_only_op(op: Op, a: isize, out: Out) -> Option<isize> {
+    match op {
+        // `LobbyGetDirServers()->NotifyFailed(((RustServerOp*)a)->GetCurAddr())`
+        Op::DirNotifyFailed => {
+            let dir = out(Op::DirServers, 0, 0, 0, 0);
+            ee_won_net::cppnet::context_notify_failed(dir as *mut std::ffi::c_void, a as *mut std::ffi::c_void);
+            Some(0)
+        }
+        _ => None,
+    }
 }
 
 /// [`prv_op`] in the game only (as [`game_logic_op`]).

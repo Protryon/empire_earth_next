@@ -20,6 +20,7 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison, clippy::nonminimal_bool)]
 
+use crate::gamecpp::{cpf, pobj};
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::transform::RotationOrder;
@@ -280,7 +281,7 @@ fn unload_foundations(pl: P) {
 
 /// A player's units killed and removed (the old player of ReplacePlayer, RemoveAllUnits').
 fn kill_units(pl: P) {
-    let mut u = hp(O::PlFirstUnit, pl, &[]);
+    let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         let next = next_unit(u);
         let cx = complex(u);
@@ -304,7 +305,7 @@ fn drop_queued() {
 
 /// The player's units' media and, for a built land building, its class's buttons.
 fn load_unit_media(pl: P, button_player_of_unit: bool) {
-    let mut u = hp(O::PlFirstUnit, pl, &[]);
+    let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         h(O::UnLoadMedia, u, &[h(O::UnIsFoundation, u, &[])]);
         let class = unit_class(u);
@@ -908,7 +909,7 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
         if pl == 0 {
             continue;
         }
-        let cp = hp(O::EgComputer, pl, &[]);
+        let cp = pobj(pl).mComputerPlayer as P;
         if cp != 0 {
             h(O::CpRefreshResourceCenters, cp, &[]);
         } else {
@@ -1044,8 +1045,8 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         let mut defer = h(O::SaveHasTowns, 0, &[major, minor]) != 0;
         let mut i: i64 = 0;
         while (i as usize) < super::state::players_len() && defer {
-            let cp = hp(O::EgComputer, super::state::player(i as usize), &[]);
-            defer = cp == 0 || !unsafe { (*crate::gamecpp::records::cp_fields(cp)).mReplaceOnLoad };
+            let cp = pobj(super::state::player(i as usize)).mComputerPlayer as P;
+            defer = cp == 0 || !cpf(cp).mReplaceOnLoad;
             i += 1;
         }
         crate::gamecpp::globals::set!(gDeferComputerPlayerRestore, defer);
@@ -1053,8 +1054,8 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
             h(O::PlRepairPointers, pl, &[major, minor]);
-            let cp = hp(O::EgComputer, pl, &[]);
-            if cp != 0 && unsafe { (*crate::gamecpp::records::cp_fields(cp)).mReplaceOnLoad } {
+            let cp = pobj(pl).mComputerPlayer as P;
+            if cp != 0 && cpf(cp).mReplaceOnLoad {
                 ee_gamecpp_world_replace_player(
                     w as *mut c_void,
                     i as c_ulong,
@@ -1486,7 +1487,7 @@ pub extern "C" fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_i
         h(O::HumanSetName, pl, &[name as i64]);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
-        let mut u = hp(O::PlFirstUnit, player(world, index), &[]);
+        let mut u = pobj(player(world, index)).mFirstUnit as P;
         while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
             let cx = complex(u);
             if hp(O::FxUnitTile, u, &[]) != 0 || (cx != 0 && !crate::gamecpp::records::cx(cx).mContainer.is_null()) {

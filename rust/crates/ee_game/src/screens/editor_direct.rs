@@ -684,7 +684,7 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
             if let Some(r) = crate::screens::editor_seplx::record(op, i, f) {
                 return r;
             }
-            if let Some(r) = crate::screens::editor_tech::sepx(op, i) {
+            if let Some(r) = crate::screens::editor_tech::sepx(op, i, f) {
                 return r;
             }
             let p = p.map(|v| v as *mut c_void);

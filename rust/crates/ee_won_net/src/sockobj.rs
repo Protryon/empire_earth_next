@@ -546,14 +546,6 @@ pub unsafe extern "C" fn ee_won_asyncsocket_is_open(s: *const EeWonAsyncSocket) 
 pub unsafe extern "C" fn ee_won_asyncsocket_is_connected(s: *const EeWonAsyncSocket) -> bool {
     sock!(s).is_connected()
 }
-/// The last socket error recorded (the original's `mStatus`, +0x54).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_status(s: *const EeWonAsyncSocket) -> c_long {
-    sock!(s).status() as c_long
-}
 /// `GetLengthFieldSize`.
 ///
 /// # Safety
@@ -569,22 +561,6 @@ pub unsafe extern "C" fn ee_won_asyncsocket_length_field_size(s: *const EeWonAsy
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncsocket_set_length_field_size(s: *const EeWonAsyncSocket, size: u8) {
     sock!(s).set_length_field_size(size)
-}
-/// `mThreadCloseCallback = callback` (a `void (*)(AsyncSocket*)`, null for none).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `callback` is null or such a function.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_set_close_callback(s: *const EeWonAsyncSocket, callback: *mut c_void) {
-    sock!(s).set_close_callback(callback as usize)
-}
-/// `GetLastSocketError`.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_last_error(s: *const EeWonAsyncSocket) -> c_long {
-    sock!(s).last_error() as c_long
 }
 /// `Close`.
 ///
@@ -668,38 +644,6 @@ pub unsafe extern "C" fn ee_won_asyncsocket_set_dest_addr(s: *const EeWonAsyncSo
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_asyncsocket_listen(s: *const EeWonAsyncSocket, backlog: i32) -> c_long {
     sock!(s).listen(backlog) as c_long
-}
-/// `Accept`'s system part: the accepted handle and the peer, or the error.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; the out-parameters are valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_accept(
-    s: *const EeWonAsyncSocket,
-    handle: *mut isize,
-    address: *mut u32,
-    port: *mut u16,
-) -> c_long {
-    match sock!(s).accept() {
-        Ok((h, a)) => {
-            // SAFETY: the caller's out-parameters
-            unsafe {
-                *handle = h;
-                *address = a.address;
-                *port = a.port;
-            }
-            0
-        }
-        Err(e) => e as c_long,
-    }
-}
-/// The accepted handle into the new socket `s`, the peer (network order) its destination.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_adopt(s: *const EeWonAsyncSocket, handle: isize, address: u32, port: u16) {
-    sock!(s).adopt(handle, Addr { address, port })
 }
 /// `WaitForConnect`.
 ///
@@ -881,14 +825,6 @@ pub unsafe extern "C" fn ee_won_asyncsocket_set_broadcast(s: *const EeWonAsyncSo
 pub unsafe extern "C" fn ee_won_asyncsocket_set_nagling(s: *const EeWonAsyncSocket, on: bool) -> c_long {
     sock!(s).set_nagling(on) as c_long
 }
-/// `AddMsgTransform` (the socket owns `transform`).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `transform` is a `MsgTransform*` the hooks delete.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_add_transform(s: *const EeWonAsyncSocket, transform: *mut c_void) {
-    sock!(s).add_transform(transform)
-}
 /// `RemoveAllMsgTransforms`.
 ///
 /// # Safety
@@ -916,54 +852,6 @@ pub unsafe extern "C" fn ee_won_asyncsocket_transform_recv(s: *const EeWonAsyncS
     let s = sock!(s);
     // SAFETY: the caller's message
     unsafe { s.transform_recv(message) as c_long }
-}
-/// `SendBytesOp::Continue`'s loop on the socket: sends `data[*pos..length]`; `*pos` follows.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; `data` holds `length` bytes; `pos` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_send_all(
-    s: *const EeWonAsyncSocket,
-    data: *const u8,
-    length: usize,
-    pos: *mut u32,
-    timing: crate::ops::OpTiming,
-) -> c_long {
-    let bytes = if data.is_null() || length == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's bytes
-        unsafe { std::slice::from_raw_parts(data, length) }
-    };
-    // SAFETY: the caller's out-parameter
-    crate::ops::send_all(&sock!(s).locked(), bytes, unsafe { &mut *pos }, timing) as c_long
-}
-
-/// `ClosePrv`.
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_close_handle(s: *const EeWonAsyncSocket) {
-    sock!(s).close_handle()
-}
-
-/// `RecvCRMsgOp::Continue`'s loop on the socket: each byte to `sink` until a CR-LF; `last` is the line so far's
-/// last byte (-1 for none).
-///
-/// # Safety
-/// As `ee_won_asyncsocket_kind`; the sink is called during the call only.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncsocket_recv_line(
-    s: *const EeWonAsyncSocket,
-    last: i32,
-    timing: crate::ops::OpTiming,
-    sink: crate::ffi::EeWonByteSink,
-    context: *mut c_void,
-) -> c_long {
-    let mut last = last;
-    // SAFETY: the sink's contract
-    crate::ops::recv_line(&sock!(s).locked(), &mut last, timing, |b| unsafe { sink(context, &b, 1) }) as c_long
 }
 
 #[cfg(test)]

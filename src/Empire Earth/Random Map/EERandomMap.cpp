@@ -10,7 +10,6 @@
 #include <algorithm>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/UResourceFile.h"
 
 #include "ee/EmpireEarth.h"
@@ -66,7 +65,7 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
 {
     typedef EeRmapCpp O;
     switch (inOp) {
-    case O::MapTileCount: return W->mMap->GetTileCount();
+    case O::MapTileCount: return ee_gamecpp_map_tile_count(W->mMap);
     case O::MapIsEdgeTile: return W->mMap->IsEdgeTile((long)a[0], (long)a[1]);
     case O::MapPaintTerrain: ee_gamecpp_mx_paint(W->mMap, (long)a[0], (long)a[1], (long)a[2]);
         break;

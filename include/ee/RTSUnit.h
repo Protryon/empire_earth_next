@@ -27,22 +27,13 @@ struct RTSUnitLink {
     RTSUnit* mPrev;                         // +0x04 (an RTSUnit, or the list's RTSDummyUnit head)
 };
 
-// New (port): a unit object's C++ class as data (ee/EEUnitKind.h, docs/RUST_PLAN.md R5b.4; the values are
-// ee_units' EE_OBJECT_*): each constructor sets its class's value first thing and each destructor its own on entry,
-// as the vptr is. Not copyable: a copy would carry the other object's class.
-struct RTSUnitObjectKind {
-    RTSUnitObjectKind() : mValue(0) {}
-    unsigned char mValue;
-
-private:
-    RTSUnitObjectKind(const RTSUnitObjectKind&);
-    RTSUnitObjectKind& operator=(const RTSUnitObjectKind&);
-};
-
 // New (R5b.4, round 26): the plain members (mTileX, mTileY, mUnitID, mIsQueuedForDelete, mIsEditorSelected,
 // mIsNodeFreed, mIsValid: their names, types and order) are the Rust record EeUnitsRtsUnitFields (ee_units
-// unit_fields.rs), the second base; UReferenceCounter stays the first, so RTSUnit is at offset 0 of every unit. The
-// unit store reads the record directly.
+// unit_fields.rs), the second base; since units round 15 with the members before them (+0x08 mTileNode, +0x0c mNext,
+// +0x10 mPrevious, +0x14 mTile, +0x18 mPlayer: the owner's list, the tile chain's link, the tile and the owner) and
+// the port's mObjectKind (RTSUnit 0, EEUnit 1, EEComplexUnit 2: EEUnitCast<T>; the C++ RTSUnitObjectKind is the
+// record's EeUnitsObjectKind) and mInUnitStore (its record is in the unit store, ee/EEUnitStore.h). UReferenceCounter
+// stays the first base, so RTSUnit is at offset 0 of every unit. The unit store reads the record directly.
 class RTSUnit : public UReferenceCounter, public EeUnitsRtsUnitFields {
 public:
     // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 ->
@@ -77,20 +68,8 @@ public:
     void Initialize(long inLinked);
     // 0x23da8e: +0x24 = -1, +0x1c/+0x20 = -10000, the rest 0 (provisional name)
     void Reset();
-    // 0x23dae5 (the mL08 list, after inUnit or at an RTSDummyUnit head)
-    void Link(RTSUnit* inUnit);
     unsigned long GetUnitID() const { return this->mUnitID; }  // (EEWUnitsOffMapInfo::Save 0x161d22 reads an RTSUnit's id through it)
 
-    // Members (moved here from EEUnit, RTSUnit's Reset sets them; provisional names)
-    RTSUnitLink* mTileNode;                 // +0x08 (0: not a valid target; the unit calamities' Virtual4C)
-    RTSUnit* mNext;                         // +0x0c the owner's next unit (EEPlayer::mFirstUnit)
-    RTSUnit* mPrevious;                     // +0x10 the previous unit of that list (0x23dabb)
-    RTSTile* mTile;                         // +0x14 its tile (0x23dcf3; 0: not selectable by the hot keys; provisional name)
-    EEPlayer* mPlayer;                      // +0x18 (its owner)
-    // +0x1c mTileX, +0x20 mTileY (= -10000), +0x24 mUnitID (-1 for none), +0x28 mIsQueuedForDelete (saved), +0x29
-    // mIsEditorSelected (saved as false), +0x2a mIsNodeFreed, +0x2b mIsValid: EeUnitsRtsUnitFields
-    RTSUnitObjectKind mObjectKind;          // New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (EEUnitCast<T>)
-    bool mInUnitStore = false;              // New (port): its record is in the unit store (ee/EEUnitStore.h)
 };
 
 // New (R5b.4, round 26): the units' Save and Load are Rust (ee_units unit_save.rs, unit_load.rs) over the records and

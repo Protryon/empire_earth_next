@@ -1,6 +1,7 @@
 // The Campaign folder's units as one unit (game core lane, round 19): each original unit a section under its own
 // comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <mbstring.h>
 #include <set>
 #include <algorithm>
@@ -22,14 +23,11 @@
 #include "ee/EEPlayer.h"
 #include "ee/EECivilizationBuilder.h"
 #include "ee/EEStringIDs.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
+#include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
 // ==== EECampaignFormManager.cpp ===================================================================================
 // C:\EEX\Empire Earth\Campaign\EECampaignFormManager.cpp (file name inferred: no __FILE__). The
@@ -66,9 +64,6 @@ EECampaign::EECampaign()
 extern UString gU5656B8; // original UString("Civilizations")
 extern UString gU5656C8; // original UString(".civ")
 extern UString gU530B88; // existing Empire Earth.cpp archive extension object
-// cdecl civilization helpers (the original's callers push zero and two arguments; the second returns an error code)
-void CivBuilderEditCurrentCivilization();
-long CivBuilderSaveCivilization(const UString& inName, bool inCampaign);
 // Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
 long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
 

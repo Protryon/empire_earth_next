@@ -38,9 +38,56 @@ fn set_hit_points(unit: u64, value: i64) {
     unsafe { crate::units::eu_body::game::ee_units_eu_body(w, p(unit), value, 0, 0) };
 }
 
+/// The doppelganger `a`'s record statements (units round 15: `EeUnitsDopFields`) and its unit's record reads.
+fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
+    use crate::units::dm_body::*;
+    use crate::units::dm_dop::*;
+    use crate::units::obj_fields::EeUnitsDopFields;
+    use crate::units::rec;
+    use std::ptr::addr_of;
+    let d = EeUnitsDopFields::of(a);
+    // SAFETY: the manager's live doppelganger `a` and its live (referenced) unit
+    unsafe {
+        let unit = || (*d).mUnit as usize as u64;
+        Some(match op {
+            EE_UNITS_DM_DOPPELGANGER_PLAYER => (*d).mPlayer as usize as i64,
+            EE_UNITS_DM_DOPPELGANGER_UNIT => unit() as i64,
+            // `GetTile()` (no class overrides it)
+            EE_UNITS_DM_DOPPELGANGER_TILE => (*d).mTile as usize as i64,
+            EE_UNITS_DM_COMPLEX_TILE => {
+                let r = crate::units::obj_fields::EeUnitsComplexDopFields::of(a);
+                (if b == 0 { (*r).mTileX } else { (*r).mTileY }) as i64
+            }
+            EE_UNITS_DM_DG_SET_UNIT => {
+                (*d).mUnit = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DG_SET_PLAYER => {
+                (*d).mPlayer = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DG_SET_TILE => {
+                (*d).mTile = b as usize as *mut _;
+                0
+            }
+            EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => (*rec::class(unit())).mTileSize as i64,
+            EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => (*rec::class(unit())).mUnitType as i64,
+            EE_UNITS_DM_DOPPELGANGER_FACING => (*rec::complex(rec::complex_unit(unit()))).mFacing as i64,
+            EE_UNITS_DM_DG_UNIT_ID => (*rec::rts(unit())).mUnitID as i64,
+            EE_UNITS_DM_DG_IS_VALID => rec::flag(addr_of!((*rec::rts(unit())).mIsValid)),
+            // `GetPlayer()`: the unit's owner
+            EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => (*rec::rts(unit())).mPlayer as usize as i64,
+            _ => return None,
+        })
+    }
+}
+
 /// `ee_units_dm_host`'s statement `op` (`a` a tile, a unit, a player or a tile node; `b`, `c` values).
 pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::dm_body::*;
+    if let Some(v) = dop_plain(op, a, b) {
+        return Some(v);
+    }
     // SAFETY: the manager's bodies run inside the C++ caller's hold of the world; the handles are live
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
@@ -112,6 +159,26 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
     // SAFETY: as above
     let u = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 15 (fork D): the squadron goals' bodies (a the unit, b the goal)
+        EE_UNITS_AG_QUEUE_SQUADRON | EE_UNITS_AG_SET_SQUADRON => {
+            use crate::units::cu_world::{EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS, EE_UNITS_CU_DO_SET_SQUADRON_GOALS};
+            let what = if op == EE_UNITS_AG_QUEUE_SQUADRON {
+                EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS
+            } else {
+                EE_UNITS_CU_DO_SET_SQUADRON_GOALS
+            };
+            // SAFETY: as above
+            unsafe {
+                crate::units::cu_body::game::ee_units_cu_body(
+                    what,
+                    a as usize as *mut _,
+                    b as i64,
+                    i64::from(c != 0),
+                    0,
+                )
+            };
+            0
+        }
         EE_UNITS_AG_CLEAR_QUEUE => {
             cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, a, c as c_ulong as i64, 0, 0);
             0
@@ -179,14 +246,11 @@ pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
             if !(0..20).contains(&c) {
                 return Some(0);
             }
-            let at = layout().player_groups + (c as u64) * std::mem::size_of::<usize>() as u64;
-            // SAFETY: the player's group pointer c (below 20)
-            unsafe { word(pl()?.handle(), at) as i64 }
+            pl()?.hot_key_group_handle(c as usize) as i64
         }
         EE_UNITS_GROUP_OP_PLAYER_SELECTION => {
-            let at = if c == 0 { layout().player_active_group } else { layout().player_selected_group };
-            // SAFETY: the player's group pointer
-            unsafe { word(pl()?.handle(), at) as i64 }
+            let p = pl()?;
+            (if c == 0 { p.active_group_handle() } else { p.selected_group_handle() }) as i64
         }
         _ => return None,
     })

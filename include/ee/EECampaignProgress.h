@@ -19,8 +19,6 @@ public:
     // 0x28f462 (three vector() ctors, clear()s, mL30 = 0)
     EECampaignProgress() : mRust(ee_campaign_progress_new()) {  }
     ~EECampaignProgress() { ee_campaign_progress_free(this->mRust); }
-    // 0x28f4fc: outScenarios.clear(), resize to the completed count, then copies from the last element down
-    void GetCompletedScenarios(std::vector<UWideString>& outScenarios) { ee_campaign_progress_completed(this->mRust, &outScenarios); }
     // 0x28f56d (EEWorld::StartGame: (UWideString("default"), campaign, scenario, checksum); provisional name)
     long RestoreCivilization(const UWideString& inUser, const UWideString& inCampaign, const UWideString& inScenario, unsigned long inChecksum) { return ee_campaign_progress_restore(this->mRust, (const char*)inUser, (const char*)inCampaign, (const char*)inScenario, inChecksum); }
     // 0x28fb05: loads inUser's progress in inCampaign (keseOK when found); the CSSE passes "default", the campaign

@@ -16,15 +16,6 @@ extern "C" {
 /// static string; another (a number, a DB proxy game-specific error) is valid until this thread's next unnamed one.
 const char *ee_won_status_text(long s);
 
-void ee_won_netstats_enable(bool on);
-
-/// Adds to counter `counter` (0 constructed sockets, 1 open sockets, 2 bytes sent, 3 bytes received, 4 messages
-/// sent, 5 messages received) while counting is on.
-void ee_won_netstats_add(uint32_t counter,
-                         int64_t amount);
-
-int64_t ee_won_netstats_get(uint32_t counter);
-
 /// `LobbyGetNetAddresses`: each of this machine's addresses to `sink`, in order.
 ///
 /// # Safety
@@ -54,12 +45,6 @@ uint32_t ee_won_real_time_left(uint32_t start, uint32_t timeout);
 int32_t ee_won_op_length_step(const uint8_t *prefix,
                               size_t length,
                               uint32_t *body);
-
-/// `RecvMsgOp::Start`'s length field test.
-bool ee_won_op_valid_length_field(uint32_t size);
-
-/// `RecvBytesOp`'s chunk read size.
-int32_t ee_won_op_chunk_length(uint32_t length, uint32_t bytes_read);
 
 }  // extern "C"
 
