@@ -287,6 +287,38 @@ pub extern "C" fn ee_won_comp_kind_obj(comp: *const c_void, kind: crate::registr
     crate::registry::find(comp as isize, kind)
 }
 
+/// The plain components whose overrides are Rust layers (R6 WON GUI round 47: their C++ hook layers went).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeWonPaintLayer {
+    /// ImageComponent: `mImage` at the component's end, then `mTile` and `mStretch`
+    Image = 1,
+    /// RectangleComponent: `mSolidColor`, `mOutlineColor` at the component's end
+    Rectangle,
+    /// ListAreaToolTip: its paint (tipobj.rs)
+    Tip,
+    /// ScrollAreaViewport: the cursor its area's, the child's state ignored, the child's repaint through the views
+    Viewport,
+    /// BrowserComponent: AddedToParent its Rust record's (`mRust` after `mHTMLView`)
+    Browser,
+    /// MSButtonBase: the text's hook and the text, its wrapped text's (`mText`)
+    MsText,
+}
+
+/// Pushes the layer of the plain component `comp` (its class's constructor; `~Component` drops it).
+#[no_mangle]
+pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLayer) {
+    let f: EeWonLayerFn = Some(match kind {
+        EeWonPaintLayer::Image => crate::gamehost::image_layer,
+        EeWonPaintLayer::Rectangle => crate::gamehost::rect_layer,
+        EeWonPaintLayer::Tip => crate::gamehost::tip_layer,
+        EeWonPaintLayer::Viewport => crate::gamehost::viewport_layer,
+        EeWonPaintLayer::Browser => crate::gamehost::browser_layer,
+        EeWonPaintLayer::MsText => crate::gamehost::ms_text_layer,
+    });
+    push_game(comp, f, std::ptr::null());
+}
+
 /// Pushes a C++ hook layer (`EE_WON_COMP_HOOKS`'s member).
 #[no_mangle]
 pub extern "C" fn ee_won_comp_layer_push(me: *mut c_void, f: EeWonLayerFn) {
