@@ -442,21 +442,7 @@ SmartPtr<Font> Window::PlatformGetFont(const FontDescriptor& inDescriptor)
 
 }
 
-// The GUI's clipboard on the platform layer (PlatClipboard.cpp folded in, R6 WON GUI round 37): UTF-8 text
-// through PlatClipboardGetText/SetText (decision D6)
-namespace WONAPI {
-
-// R6 WON GUI round 35: both methods are clipobj.rs's (the conversions between the platform's UTF-8 text and the
-// GUI's wide text); these are the platform's calls it makes
-static const EeWonClipFns kClipFns = {PlatClipboardGetText, PlatClipboardSetText, free};
-
-// Returns the clipboard's text; empty when it holds none
-GUIString Clipboard::Get() { return GUIString(std::wstring((const wchar_t*)ee_won_clip_get(&kClipFns))); }
-
-// Replaces the clipboard's contents with the string
-void Clipboard::Set(const GUIString& theStr) { ee_won_clip_set(&kClipFns, theStr.mData->mText, theStr.length()); }
-
-} // namespace WONAPI
+// (the GUI's clipboard is gamehost.rs's over clipobj.rs and the platform's calls: R6 WON GUI round 47)
 
 // ---- Graphics.cpp until R6 WON GUI round 39
 // Graphics (R6 WONGUI B round 1): translated drawing, colours and the clip stack are ee_won's gfxobj.rs, the draw
@@ -728,20 +714,8 @@ typedef EeWonGuiField Fd;
 // the standard cursor a host op names (guihost.rs over cursorobj.rs's table; NULL for none)
 static Cursor* CursorOf(intptr_t inCursor) { return (Cursor*)ee_won_gui_cursor(inCursor); }
 
-// a component's services, the same for every component object (the members', Component's own calls and the
-// container's are gamewin.rs common_op's in the game: R6 WON GUI round 37)
-static intptr_t ComponentOp(Component* c, Op op, intptr_t a, intptr_t b)
-{
-    switch (op) {
-    case Op::SetParentCursor: c->mParent->SetCursor(CursorOf(a)); return 0;
-    // (FireEvent is gamewin.rs common_op's in the game: R6 WON GUI round 39; the type Rust's map, which the goldens
-    // check against the enum: round 23's lists fired ListSelChanged here as InputTextChanged)
-    // ClipboardTake, ClipboardSet, TextStore and Filter are guisplit.rs's over these and its texts (R6 WON GUI round 39)
-    case Op::ClipboardText: return (intptr_t)NewGUIStringData(Clipboard::Get());
-    case Op::ClipboardSetText: Clipboard::Set(*(const GUIString*)a); return 0;
-    default: return 0;
-    }
-}
+// (a component's services, its parent's cursor and the clipboard, are gamehost.rs's: R6 WON GUI round 47)
+static intptr_t ComponentOp(Component*, Op, intptr_t, intptr_t) { return 0; }
 
 static TextSegment* Seg(intptr_t a) { return (TextSegment*)a; }
 // a font's descriptor with the underline style (the text area's link font)
@@ -768,26 +742,7 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
 }
 
 
-// ---- the input box
-
-// (the font measures, the text stores, the colours, the icon and the filter are inputobj.rs game_host_op's over the
-// members in place: R6 WON GUI round 41; the numeric filter, the slots' draw and the backgrounds' paints: round 43)
-extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
-{
-    return ComponentOp((InputBox*)inComp, op, a, b);
-}
-
-namespace WONAPI {
-}
-
-// ---- the label
-
-// (the wrapped text's methods are wrapobj.rs's in the game: R6 WON GUI round 40; CtorWrapNew is wrapobj.rs
-// label_new_text's: round 41; the background's paint and the wrapped text's draw are gamefwd.rs area_op's: round 43)
-extern "C" intptr_t ee_won_guicpp_label_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
-{
-    return ComponentOp((Label*)inComp, op, a, b);
-}
+// (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
 
 
 // ---- the splitter
@@ -1019,8 +974,6 @@ void RectangleComponent3D::Paint(Graphics &g)
 
 // the hosts behind the game's (guisplit.rs ee_won_gui_text_game ..)
 [[maybe_unused]] static const bool sSplitHosts = (ee_won_gui_split_register(EeWonGuiSplitHost::Text, ee_won_guicpp_text_call),
-    ee_won_gui_split_register(EeWonGuiSplitHost::Input, ee_won_guicpp_input_call),
-    ee_won_gui_split_register(EeWonGuiSplitHost::Label, ee_won_guicpp_label_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::Split, ee_won_guicpp_split_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
 

@@ -94,6 +94,17 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
     })
 }
 
+extern "C" {
+    fn PlatClipboardGetText() -> *mut std::ffi::c_char;
+    fn PlatClipboardSetText(text: *const std::ffi::c_char) -> i32;
+    fn free(p: *mut c_void);
+}
+
+/// The platform's clipboard calls (PlatWindow.h; WindowManager.cpp's kClipFns until R6 WON GUI round 47).
+fn clip_fns() -> crate::clipobj::EeWonClipFns {
+    crate::clipobj::EeWonClipFns { get: PlatClipboardGetText, set: PlatClipboardSetText, free }
+}
+
 /// `c`'s Rust object of `kind` as its type.
 fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
     // SAFETY: the game's live widget `c` (the ops' contracts); `T` is the type `kind` names
@@ -204,6 +215,24 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             unsafe {
                 crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
             }
+        }
+        // ---- the component services every widget's host gave (GuiHost.cpp's ComponentOp)
+        // `mParent->SetCursor(CursorOf(a))`
+        Op::SetParentCursor => {
+            let p = crate::compmem::get(comp).parent;
+            z(kc(p, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0))
+        }
+        // `NewGUIStringData(Clipboard::Get())`: the clipboard's text (no reference)
+        Op::ClipboardText => {
+            let w = crate::clipobj::get(&clip_fns());
+            let units: Vec<u32> = w.iter().map(|&c| c as u32).collect();
+            crate::guistrobj::gstr_from_units(&units) as isize
+        }
+        // `Clipboard::Set(*(const GUIString*)a)`
+        Op::ClipboardSetText => {
+            let w: Vec<ee_base::plat_core::string::WChar> = text(a).iter().map(|&c| c as _).collect();
+            crate::clipobj::set(&clip_fns(), &w);
+            0
         }
         // ---- the parts the widgets make (GuiHost.cpp's)
         Op::NewComponent => crate::compmade::new_component(),
