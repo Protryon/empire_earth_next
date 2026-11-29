@@ -2,6 +2,7 @@
 #define EE_WONAPI_WONLOBBYTEXTAREACONFIG_H
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "rust/won_gui/textobj.h"
+#include "rust/won_gui/guitext.h" // the segments' and the format's statements
 namespace WONAPI {
 // The text area (R6 WON round 21): its layout, lines, selection, links and paint are the Rust TextArea
 // (rust/crates/ee_won_gui/src/textobj.rs); this is the type the lobby holds and the segments it makes.
@@ -43,22 +44,26 @@ enum TextFlags {
 // TextArea's mTextColor and mLinkColor are the record EeWonTextAreaRec (records.rs)
 class TextArea : public ScrollArea, public EeWonTextAreaRec {
 public:
-    TextArea(); // at 0x007117c0 in the original
-    virtual ~TextArea();
+    // 0x007117c0: empty, word wrap and selection on, the TextArea/TextAreaLink fonts (the Rust area: the flags, limits,
+    // indent and alignment; the statements guictor.rs's)
+    TextArea() : EeWonTextAreaRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_text_new(this, ee_won_gui_text_game), this, ee_won_gui_text_game, EeWonGuiCtor::TextArea, 0); }
+    ~TextArea() { ee_won_text_free(this->mRust); } // the Rust area gives its segments back
     virtual void AdjustPosition(bool b) { this->Call(EeWonTextCall::AdjustPosition,b); }
     virtual void ScrollPaint(Graphics& g) { this->Call(EeWonTextCall::ScrollPaint,(intptr_t)&g); }
     void CheckSel(int x,int y,bool newStart) { this->Call(EeWonTextCall::CheckSel,x,y,newStart); }
     void Reset(bool justDisplay=false) { this->Call(EeWonTextCall::Reset,justDisplay); }
     void AddSegment(TextSegmentBase* s) { this->Call(EeWonTextCall::AddSegment,(intptr_t)static_cast<TextSegment*>(s)); }
-    void AddSegment(const GUIString&,bool=false); // at 0x00713c60
-    void AddSegment(const GUIString&,int,bool=false); // at 0x00713c80
-    void AddSegment(const GUIString&,int,Font*,bool=false); // at 0x00713da0
+    // 0x00713c60, 0x00713c80, 0x00713da0: a text segment in the area's (or the given) colour and font
+    void AddSegment(const GUIString& t,bool lb=false) { this->AddSegment(t,this->mTextColor,lb); }
+    void AddSegment(const GUIString& t,int c,bool lb=false) { ee_won_gui_add_segment(this, ee_won_gui_text_game, &t, c, this->mFont.get(), lb); }
+    void AddSegment(const GUIString& t,int c,Font* f,bool lb=false) { ee_won_gui_add_segment(this, ee_won_gui_text_game, &t, c, f, lb); }
     void LineBreak(int height=0) { this->Call(EeWonTextCall::LineBreak,height); }
     void Clear() { this->Reset(); }
     void SetFont(Font* font) { this->mFont=font; }
     void SetLinkFont(Font* font) { this->mLinkFont=font; }
     int GetNumLines() { return (int)this->Call(EeWonTextCall::GetNumLines); }
-    void AddFormatedText(const GUIString&,bool=false); // at 0x00713ec0 (SDK spelling)
+    // 0x00713ec0 (SDK spelling): one line-broken segment per CR, LF or CRLF line; the last breaks only with lb
+    void AddFormatedText(const GUIString& t,bool lb=false) { ee_won_gui_add_formatted(this,ee_won_gui_text_game,&t,t.mData->mText,t.length(),sizeof(wchar_t),lb); }
     void SetTextFlags(int flags,bool on) { this->Call(EeWonTextCall::SetTextFlags,flags,on); }
     bool TextFlagSet(int theFlag) { return (this->Call(EeWonTextCall::TextFlags)&theFlag)!=0; }
     SmartPtr<Font> mFont,mLinkFont; // retained

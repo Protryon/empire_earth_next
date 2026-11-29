@@ -116,3 +116,62 @@ bd2915d33 lost seven `return 0;` lines); fixed in 90fa98c3f, cherry-picked to or
 - Phase 1 for the RTS records (census): the host cases and bridges reading EeRtsMouseFields, EeRtsGraphicsFields and
   EeRtsPhysicsFields (gMouse->mPointer, gGraphics->mIsPaused, gPhysics->mTimerRunning ...) sit in game core's, UI's
   and the screens' files; Rust needs the globals' records (one accessor each) before they go.
+
+## Round 2 (branch rust-scen2, 2026-11-29): the EEEvent and EEUIFSETRBPaintType sections
+
+Base: rust-scen1 (3e0388448), origin/rust merged twice (62663d1c8, 438017f15; resurrect_check PASS on both). One fork
+(A, the Scenario Manager), merged and removed.
+
+### What moved
+
+- **Fork A: the Scenario Manager's EEEvent section deleted** (64559ce66, 8c3937e69). `ee_scenariocpp_event` (47
+  cases), the pathfinding functor, `gEventsEnabled` (a Rust static under the C++ symbol) and `EEButtonObject::Get`
+  (inline in its header) are gone; ee_sim scenario event_native.rs answers every op from the Rust records and
+  exports. The six `EEPlayer::SetClass*` setters went with their only caller (player/tech's files); the upgrade's
+  C++-only members (media slot, CopyUpgradeLevels, SetName) are one C function, `ee_units_upgrade_call`, in
+  EEUnitClass.cpp (units' file). The tables' Open and GetLength stay FSFileSpec virtuals
+  (`ee_screenscpp_civl_open`/`_length`): the tables are memory files.
+- **The EEUIFSETRBPaintType section deleted** (2fac1fe1e): editor_tabsx.rs `seex` answers every EE_SCREENS_SEEX_*
+  op in Rust. The event and action shells are made by three new makers in EESEARust.cpp (`ee_screenscpp_see_wrap`,
+  `_see_of`, `_sea_new`), the reference and the post go through the UI's exports, the slider's text is printed by
+  `c_float_text` (the CRT's %f/%e/%g, tested), the epoch titles' combo box is filled through the toolkit's Rust list
+  (`combo_append_lines`: AppendStringArray over `EeUWideStringObj` handles). FillScenarioComboBox and
+  FillAreaObjectComboBox went with their last caller.
+
+### What blocks the rest (the next round's first step)
+
+Every other section of the two folds reads or grows a C++ container of the scenario classes: the manager's
+vectors of triggers, conditions, effects, objects and areas (the list context's pushes into a
+`std::vector<UWideString>` for every names op of the trigger tab), `EESMObject::mUnits`, `EESMTrigger::mConditions`
+and `mEffects`, the effect's `mObjects`, and the classes' UWideString members. Answering their hosts' cases in Rust
+only moves them while those containers are C++. So the next step is the coordinator's class family: EEScenarioManager
+and the EESM* classes as records with Rust-owned lists (a Vec of record pointers per list, the names as Rust text),
+then the trigger tab family's hosts (setsx/sets, setrx, searx, seinx, seobx, seetx/seet/sect), EEScenarioCapture.cpp
+and EEScenarioHost.cpp go in whole. The shells (`new EEUIShell*`, 25 in the editor) want one generic maker
+(`ee_screenscpp_shell_new` over `EeUiTableMake`, EEUserInterface.cpp) first. RTSPhysics/RTSMouse/RTSGraphics/RTSMap:
+untouched this round (the pair folds RTSPhysics->EEPhysics etc. are the family plan's).
+
+### Measures
+
+port_metrics origin/rust (438017f15) -> the round's tip: cpp_lines **-184**, cpp_files 0 (two fold sections:
+EEEvent -125 by fork A, EEUIFSETRBPaintType and the two fill shims -59), code -127, shim -102, logic -25, classes -1,
+extern_c -1, rust_hdrs 0, unsafe +13, layout +1, Rust +679. Test lines deleted: 0 (no C++ driver covered either
+section). Targets (-1,500 lines, six sections) not met: the containers above.
+
+### Gates (tip 86af5ce3f + 6264db8fc, a test-cfg/rustfmt change only; base origin/rust 438017f15)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (119 inputs each) |
+| `rust_build.py header` / `gate` | current (380) / PASS (on 6264db8fc; the first run failed clippy on the makers' cfg) |
+| oracle seeds 2-7 vs the shared ref | PASS |
+| captures oracle, late, scenario, app | PASS (598, 594, 113, 38 digests) |
+| saveload matrix | PASS |
+| sim_editor, --civbuilder | PASS (14448, 4062 lines) |
+| `scenario_check.py` | 27/28 under load (the corrupt case timed out waiting for form 4); the case alone PASS 1/1; full rerun: 28/28 PASS |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS; 185 drivers, every one exit 0 (build/scen2/wontest.log) |
+| editor tour | RESULT PASS editor |
+| `gates.sh` | GATES PASS: tour; ai-game time-cap units [5, 34, 33], alive_computers [2, 3], classic_lua x 2; lan-game (host 3185, joiner 3176) |
+
+Captures: oracle and late (always), scenario (the Scenario Manager's events, the editor's events), app (the editor
+events' shells made at the editor's start).
