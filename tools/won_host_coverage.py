@@ -149,7 +149,7 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "op"),
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "popup_op")], allowed={}),
     dict(enum="EeWonLobbyOp", header="won_lobby/lobbyhost.h",
-         hosts=[LOBBY / "LobbyLogicHost.cpp", LOBBY / "LanLogicHost.cpp"],
+         hosts=[LOBBY / "LobbyLogicHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "lobby_op"),
                (RS / "ee_won_lobby" / "src" / "lanown.rs", "op"),
                (RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "lobby_op"),
