@@ -45,7 +45,6 @@
 #include "rust/won_gui/labelobj.h"
 #include "rust/won_gui/layoutobj.h"
 #include "rust/won_gui/listobj.h"
-#include "rust/won_gui/leafpaint.h" // Background::Paint
 #include "rust/won_gui/menuobj.h"
 #include "rust/won_gui/msbtnobj.h"
 #include "rust/won_gui/multiobj.h"
@@ -2004,13 +2003,11 @@ inline SmartPtr<Font> Component::GetFont(const FontDescriptor& d) { return this-
 inline Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
 inline Font* Component::GetNamedFont(const std::string& n) { return this->GetRoot()->GetWindowManager()->GetNamedFont(n); }
 inline Font* Component::GetDefaultFontMod(int s,int z) { return this->GetRoot()->GetWindowManager()->GetDefaultFontMod(s,z); }
-// Background's constructors over its record's defaults (Init, 0x335cb0) and its paint (leafpaint.rs, its members in
-// place): the standard colour 13, a tiled image, a fill and border colour, a painted component
+// Background's constructors over its record's defaults (Init, 0x335cb0; its paint WONLobbyBackground.h's): the standard colour 13, a tiled image, a fill and border colour, a painted component
 inline Background::Background() : EeWonBackgroundRec{(int)0x8000000d, -1, true, false, false} {}
 inline Background::Background(Image* i) : EeWonBackgroundRec{-1, -1, true, false, false}, mImage(i) {}
 inline Background::Background(int c, int b) : EeWonBackgroundRec{c, b, true, false, false} {}
 inline Background::Background(Component* c) : EeWonBackgroundRec{-1, -1, true, false, false}, mComponent(c) {}
-inline void Background::Paint(Graphics& g, int x, int y, int w, int h, int xo, int yo) { ee_won_leaf_background(this, NULL, (intptr_t)&g, x, y, w, h, xo, yo); }
 
 // where the Rust objects read these classes' members in place in the game (records.rs's offsets, handed to them by
 // gamehost.rs: R6 WON GUI round 46; the members are one pointer each unless named)
