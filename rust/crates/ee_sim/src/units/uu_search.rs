@@ -644,6 +644,12 @@ mod game {
             if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
                 return v;
             }
+            if let Some(v) = crate::units::uu_cases::calls::sr(op, unit, a, c) {
+                return v;
+            }
+            if let Some(v) = crate::units::uu_cases::views::sr(op, unit, a) {
+                return v;
+            }
             // SAFETY: the search runs inside the C++ call that handed over its live objects
             unsafe { ee_units_sr_host(op, unit, a, c, f) }
         }

@@ -31,7 +31,6 @@ extern "C" {
     fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
     fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_uu_host_player(which: i32, player: u64, value: i32) -> i32;
-    fn ee_units_uu_host_facing_quarter(x: i32, y: i32) -> i32;
     fn ee_units_uu_host_resource_users(unit: u64) -> i32;
     fn ee_units_uu_host_random_long(min: i32, max: i32) -> i32;
     fn ee_units_uu_host_random_float(min: f32, max: f32) -> f32;
@@ -348,8 +347,7 @@ impl UuHost for Game {
         })
     }
     fn facing_quarter(&mut self, x: i32, y: i32) -> i32 {
-        // SAFETY: a C++ read of the map
-        unsafe { ee_units_uu_host_facing_quarter(x, y) }
+        crate::units::ucn_noted::ee_units_ucn_facing(2, x, y)
     }
     fn resource_users(&mut self, unit: u64) -> i32 {
         // SAFETY: a live unit
@@ -538,12 +536,21 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     if let Some(v) = crate::units::uu_cases::world(which, a) {
         return v;
     }
+    if let Some(v) = crate::units::uu_cases::calls::world(which, a, b) {
+        return v;
+    }
+    if let Some(v) = crate::units::uu_cases::views::world(which) {
+        return v;
+    }
     // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch)
     unsafe { ee_units_uu_host_world(which, a, b, c, x, y, f) }
 }
 
 fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
     if let Some(v) = crate::units::uu_cases::world_f(which, a) {
+        return v;
+    }
+    if let Some(v) = crate::units::uu_cases::calls::world_f(which, a, b, f) {
         return v;
     }
     // SAFETY: as `world`

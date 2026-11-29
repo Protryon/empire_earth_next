@@ -21626,8 +21626,6 @@ extern float ee_units_uu_host_terrain_tilt(const float *m, uint8_t roll);
 
 extern int32_t ee_units_uu_host_player(int32_t which, uint64_t player, int32_t value);
 
-extern int32_t ee_units_uu_host_facing_quarter(int32_t x, int32_t y);
-
 extern int32_t ee_units_uu_host_resource_users(uint64_t unit);
 
 extern int32_t ee_units_uu_host_random_long(int32_t min, int32_t max);
@@ -21703,9 +21701,6 @@ void ee_units_lf_tile_line(int32_t x1,
                            uint8_t ends,
                            uint8_t thin,
                            void *out);
-
-/// `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
-extern uint32_t ee_units_uu_host_ticks();
 
 /// Opens a note of `kind`; whether it records (its words are worth sending).
 uint8_t ee_units_uu_note_begin(uint32_t kind);

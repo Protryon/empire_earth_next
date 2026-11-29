@@ -315,6 +315,9 @@ mod game {
             if let Some(v) = crate::units::uu_cases::lf(op, a, f) {
                 return v;
             }
+            if let Some(v) = crate::units::uu_cases::views::lf(op, a, b) {
+                return v;
+            }
             // SAFETY: inside the C++ call that handed over its live objects
             unsafe { ee_units_lf_host(op, a, b, c, d, f) }
         }
