@@ -322,7 +322,7 @@ headless simulation" for what it shares with the game and where it differs.
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`src/Empire Earth/Empire Earth/EESimEditor.cpp`). No tour opens the editor: this is its only automated check.
+`rust/crates/ee_game/src/sim_driver/sed_steps.rs`). No tour opens the editor: this is its only automated check.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)

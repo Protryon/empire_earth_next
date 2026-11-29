@@ -634,7 +634,6 @@ enum class EeGameCpp : uint32_t {
   UiSwapToMainGame,
   UiSwapToScenarioEditor,
   UiUpdateJit,
-  UnGetClass,
   UnTreeTechnology,
   UnloadGoalTransport,
   VecCivUpgradesDelete,
@@ -1324,7 +1323,6 @@ enum class EeGameCpp : uint32_t {
   PcSaveText,
   PphFields,
   PphPush,
-  PphCopyPlayers,
   PphPlayerChecksum,
   PphChecksumLocal,
   PphNewComputer,
@@ -1669,7 +1667,6 @@ enum class EeGameCpp : uint32_t {
   TkCostSetFactor,
   TkStatsCostScale,
   TkJitFactor,
-  RunSqrtTable,
   RunFsInitialize,
   RunNewResource,
   RunUserInterface,
@@ -2046,7 +2043,6 @@ enum class EeGameCpp : uint32_t {
   DcProcessInput,
   DcSetEpoch,
   DcSetHitPoints,
-  DcEndGame,
   DcMultiplayer,
   DcChatLog,
   DcClosestTile,
@@ -2056,7 +2052,6 @@ enum class EeGameCpp : uint32_t {
   DvListCount,
   DvListAt,
   DvPurchased,
-  DvApplyUpgrade,
   DvNameEmpty,
   DvDeferredClear,
   DvPurchasedPush,
@@ -2066,7 +2061,6 @@ enum class EeGameCpp : uint32_t {
   DvNameSave,
   DvDeferredPush,
   DvDeferred,
-  DwWonderTime,
   DwVictoryTime,
   DkModelCenter,
   DkModelHeight,
@@ -2251,14 +2245,12 @@ enum class EeGameCpp : uint32_t {
   EpWideSet,
   EoAssign,
   EoDifficulties,
-  EoDifficultyLevel,
   EoFindGenerator,
   EoFirstGeneratorName,
   EoLobbyOptions,
   EoMapSizeDefault,
   EoMapSizeTiles,
   EoMapSizes,
-  EoPrimitive,
   EoResourceLevels,
   EoSlotCopy,
   EoSlotEmpty,
@@ -4727,6 +4719,40 @@ bool ee_musiccpp_current_epoch(int32_t *epoch);
 
 /// A song's reverb: gain, high-frequency ratio, mix, time.
 void ee_musiccpp_song_reverb(void *song, float *out);
+
+void *ee_musiccpp_music(void *manager);
+
+void ee_musiccpp_set_music(void *manager, void *song);
+
+/// `mRandom.Generate()`.
+float ee_musiccpp_random(void *manager);
+
+/// `Stop()`: `mStop->Set()`.
+void ee_musiccpp_request_stop(void *manager);
+
+/// `gGamePreferences.mSettings.GetMusicVolume()`.
+float ee_musiccpp_music_volume();
+
+float ee_musiccpp_volume(void *manager);
+
+void ee_musiccpp_set_volume(void *manager, float volume);
+
+void ee_musiccpp_stop(void *manager);
+
+void *ee_musiccpp_score(void *manager, int32_t id);
+
+void ee_musiccpp_set_intensity(void *manager, uint32_t intensity, bool immediate);
+
+/// The song's reverb style: gain, high-frequency ratio, mix, time.
+void ee_musiccpp_set_reverb_style(void *manager, const float *reverb);
+
+void ee_musiccpp_play(void *manager, int32_t id);
+
+/// `TransitionTo(id, command, flags)` (the conductor ignores the flags).
+void ee_musiccpp_transition_to(void *manager, int32_t id, uint32_t command, uint32_t _flags);
+
+/// `gConductor->GetConductor().SetIntensity(intensity, immediate)`: the global mixer's conductor.
+void ee_musiccpp_global_set_intensity(uint32_t intensity, bool immediate);
 
 /// `EEGameOptions()`: default options (random epochs, normal speed and map size, unit limit 50, three wonders to
 /// win) with sixteen empty slots.

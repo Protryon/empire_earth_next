@@ -162,7 +162,7 @@ pub mod civ_edit;
 pub mod civ_list;
 pub mod civ_whole;
 #[cfg(not(test))]
-mod civ_whole_ffi;
+pub(crate) mod civ_whole_ffi;
 pub mod command_panel;
 mod command_panel_ffi;
 pub mod command_units;

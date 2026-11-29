@@ -1,4 +1,4 @@
-"""TEST ONLY: the scripted scenario editor gate (EE-SIM.exe --editor-script; src/Empire Earth/Empire Earth/EESimEditor.cpp).
+"""TEST ONLY: the scripted scenario editor gate (EE-SIM.exe --editor-script; rust/crates/ee_game/src/sim_driver/sed_steps.rs).
 
 EE-SIM opens the scenario editor from the main menu as a person does, runs tools/sim_editor/script.txt (one editor
 action per line: a blank and a random map, terrain, elevation and bulldozer paint, unit placement, selection,
