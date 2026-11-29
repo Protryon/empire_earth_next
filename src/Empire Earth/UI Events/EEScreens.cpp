@@ -1028,10 +1028,6 @@ extern "C" void ee_screenscpp_tp_pgs_campaign_name(EeScreensShimText inText)
 { EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)->SetCampaignName(EEShimText(inText)); }
 extern "C" void ee_screenscpp_tp_ce_question(uintptr_t inManager, uintptr_t inForm, uint32_t inIndex, EeScreensShimText inText)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->DisplayQuestion(EEShimText(inText), true, F(inForm), EEScreensAnswer(EE_SCREENS_QA_CE_YES, inIndex), EEScreensAnswer(EE_SCREENS_QA_CE_NO, inIndex)); }
-extern "C" void ee_screenscpp_tp_ce_lines_clear() { EEScratch<std::vector<UWideString>>(kScratchCELines).clear(); }
-extern "C" void ee_screenscpp_tp_ce_lines_add(EeScreensShimText inText) { EEScratch<std::vector<UWideString>>(kScratchCELines).push_back(EEShimText(inText)); }
-extern "C" void ee_screenscpp_tp_ce_lines_append(uintptr_t inForm, uint32_t inControl)
-{ static_cast<UIListBox<UWideString>*>(F(inForm)->GetControl(inControl))->AppendStringArray(EEScratch<std::vector<UWideString>>(kScratchCELines)); }
 extern "C" bool ee_screenscpp_tp_ce_bg_equals(uintptr_t inForm, uint32_t inIndex, EeScreensShimText inText)
 { return static_cast<UIFileComboBox*>(F(inForm)->GetControl(kCampaignEditorBackgroundImageComboBox))->GetListBox()->GetData(inIndex).EqualsIgnoreCase(EEShimText(inText)); }
 // the free UI helpers' (ui_helpers.rs): EETranslateString's end, the scenario intro's and the F9 shots' calls

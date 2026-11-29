@@ -1867,9 +1867,9 @@ shims! {
     fn tp_pgs_campaign_name(text: EeScreensShimText) = ee_screenscpp_tp_pgs_campaign_name;
     fn tp_pdcs_label(text: EeScreensShimText) = scr_direct::tp_pdcs_label;
     fn tp_ce_question(manager: usize, form: usize, index: u32, text: EeScreensShimText) = ee_screenscpp_tp_ce_question;
-    fn tp_ce_lines_clear() = ee_screenscpp_tp_ce_lines_clear;
-    fn tp_ce_lines_add(text: EeScreensShimText) = ee_screenscpp_tp_ce_lines_add;
-    fn tp_ce_lines_append(form: usize, control: u32) = ee_screenscpp_tp_ce_lines_append;
+    fn tp_ce_lines_clear() = str_direct::tp_ce_lines_clear;
+    fn tp_ce_lines_add(text: EeScreensShimText) = str_direct::tp_ce_lines_add;
+    fn tp_ce_lines_append(form: usize, control: u32) = str_direct::tp_ce_lines_append;
     fn tp_ce_bg_equals(form: usize, index: u32, text: EeScreensShimText) -> bool = ee_screenscpp_tp_ce_bg_equals;
     fn tt_pdcs_civ_name_id(index: u32) -> u32 = ee_screenscpp_tt_pdcs_civ_name_id;
     fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_pdcs_civ_file;

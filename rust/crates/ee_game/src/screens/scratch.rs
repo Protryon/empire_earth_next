@@ -170,8 +170,6 @@ pub enum EeScreensScratch {
     kScratchPgsFileName,
     /// EEScreens `UWideString` (sPgsError)
     kScratchPgsError,
-    /// EEScreens `std::vector<UWideString>` (sCELines): CE_APPEND's lines
-    kScratchCELines,
     /// EEScreens `char[32]` (sServerHost): PGS_SERVER's host and port
     kScratchServerHost,
     /// EEScreens `char[20]` (sServerPort)
