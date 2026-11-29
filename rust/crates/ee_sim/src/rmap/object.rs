@@ -907,7 +907,15 @@ impl RandomMap {
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
     pub fn set_up(&mut self, world: World, script: &[u8], seed: u32) {
         self.initialize_values(world, seed);
-        self.set_random_map_values(script);
+        // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
+        // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
+        // log and the lobby. Stage 2 replaces this with the real generator.
+        let effective = if script == b"Age of AI" {
+            b"Continental"
+        } else {
+            script
+        };
+        self.set_random_map_values(effective);
         self.create_grids(world);
         self.create_valid_map(world);
         self.create_teams(world);
@@ -1180,6 +1188,10 @@ pub fn initialize_generators() {
     }
     h(O::FindDelete, find, &[]);
     h(O::Verify, 0, &[(!list.is_empty()) as i64, 1652]);
+    // Port: the mod's own map type, "Age of AI" (mapgen.c): its own generator rather than a .rmv script.
+    // Stage 1: runs the Default generator (so the type is selectable and a game loads); later stages replace
+    // the generation with our own continents/biomes/starts. Registered here (before the sort) so the list stays sorted.
+    list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
     sort_generators(&mut list);
     *generators() = list;
 }
