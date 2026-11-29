@@ -1,8 +1,10 @@
-// C:\EEX\Low-Level Engine\File System\File System.cpp and FSPath.cpp: the File System's one unit (LLE/UI round 3).
+// C:\EEX\Low-Level Engine\File System\File System.cpp and FSPath.cpp: the File System's one unit (LLE/UI round 3),
+// with the file calls the sound engine and the mixer make (Sound Engine.cpp's last C++, LLE/UI round 6).
 // Unit flags (docs/CALIBRATION.md "lle"): -O1 -G6 -MD -GR -DLOWLEVELENGINE_EXPORTS
 // Each original unit is a section, headed by its path and keeping its comment.
 #include <windows.h>
 #include <stddef.h>   // (used directly: kept for the POSIX build)
+#include <stdio.h>
 #include <memory>
 
 #include "lle/LowLevelEngine.h"
@@ -94,3 +96,26 @@ const EeFsPathCalls FSPath::kCalls = {
     reinterpret_cast<const EeFsString*>(&gStartupVolume),
     reinterpret_cast<const EeFsString*>(&gStartupDirectory),
 };
+
+// ======== the sound engine's and the mixer's file calls ========
+// (Sound Engine.cpp and Mixer.cpp were the Sound Engine's unit; their classes are inline forwarders over
+// rust/crates/ee_audio/src/sound and mixer, the start-up is ee_sound_initialize. What they kept was these calls on the
+// File System's C++ objects, one statement each: ee_audio sound sys.rs and mixer ffi.rs make them.)
+extern "C" {
+void ee_soundcpp_path_reference(void* inPath) { static_cast<FSPath*>(inPath)->Reference(); }
+void ee_soundcpp_path_dereference(void* inPath) { static_cast<FSPath*>(inPath)->Dereference(); }
+// FindFile on the path (NULL: not found; a spec the path returned with an error leaks, as before)
+void* ee_soundcpp_find_file(void* inPath, const char* inName)
+{
+    FSFileSpec* theFileSpec = NULL;
+    if (static_cast<FSPath*>(inPath)->FindFile(UString(inName), theFileSpec) != kErrorOK)
+        return NULL;
+    return theFileSpec;
+}
+void ee_soundcpp_file_delete(void* inFile) { delete static_cast<FSFileSpec*>(inFile); }
+void* ee_mixercpp_memory_file(FSFileSpec* inSpec) { return dynamic_cast<FSMemoryFile*>(inSpec); }
+long ee_mixercpp_memory_length(FSMemoryFile* inFile, unsigned long* outLength) { return inFile->GetLength(*outLength); }
+const unsigned char* ee_mixercpp_memory_data(FSMemoryFile* inFile) { return inFile->GetData(); }
+void ee_mixercpp_spec_path(FSFileSpec* inSpec, char* outPath, size_t inCapacity) { snprintf(outPath, inCapacity, "%s", (const char*)(inSpec->GetVolume() + inSpec->GetDirectory() + inSpec->GetFile())); }
+const char* ee_mixercpp_spec_file(FSFileSpec* inSpec) { return inSpec->GetFile(); }
+}

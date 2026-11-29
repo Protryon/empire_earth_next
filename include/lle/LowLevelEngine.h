@@ -132,7 +132,7 @@ LLE_API void FSInitialize(const UString& inPath);     // proven ?FSInitialize@@Y
 #include "lle/SEMixer.h"
 #endif
 #include "lle/LLEForward.h"
-LLE_API long SEInitialize(const FSFileSpec& inDirectory, GEWindow* inWindow);   // Sound Engine.cpp
+// (SEInitialize, the sound engine's start, is ee_sound_initialize)
 
 // ---- Network engine (NE)
 

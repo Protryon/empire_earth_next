@@ -3,7 +3,7 @@
 // finished instances. Whole in Rust (rust/crates/ee_audio/src/sound managerobj.rs, the decisions manager.rs; LLE lane round
 // 6): an SESoundManager* is an EeSoundManager*, made by Create and deleted by Destroy (the original's constructor
 // and destructor); the members are inline forwarders (the C++ the Rust calls
-// back, ee_soundcpp_*, is in Sound Engine.cpp). Requires lle/LowLevelEngine.h.
+// back, ee_soundcpp_*, is in File System.cpp). Requires lle/LowLevelEngine.h.
 #ifndef LLE_SESOUNDMANAGER_H
 #define LLE_SESOUNDMANAGER_H
 
