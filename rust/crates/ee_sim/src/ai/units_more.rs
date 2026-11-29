@@ -79,6 +79,15 @@ pub const EE_AI_UNITS_HOST_PLACE: i32 = 76;
 pub const EE_AI_UNITS_HOST_FILLS_GARRISON: i32 = 77;
 /// The seat's tuning beyond its record (`EeAiUnitsTuning` into `out`).
 pub const EE_AI_UNITS_HOST_TUNING: i32 = 78;
+/// `ai.say`'s line: `a` is the UTF-8 text; the game log, the AI's chat inbox and the UI (0 in the headless
+/// simulation).
+pub const EE_AI_UNITS_HOST_SAY: i32 = 79;
+/// `a` is the player's new name (the UI's and the chat's).
+pub const EE_AI_UNITS_HOST_NAME: i32 = 95;
+/// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
+pub const EE_AI_UNITS_HOST_COLOR: i32 = 96;
+/// `a` is the civilization name the game shows for the player (UTF-8).
+pub const EE_AI_UNITS_HOST_CIV: i32 = 97;
 
 /// `EE_AI_UNITS_HOST_IMPROVE_COST`'s answer.
 #[repr(C)]
@@ -902,6 +911,161 @@ unsafe fn tuning_behavior(
     set_int(l, c"dm_initial_attack_modifier_medium_k", milli(crate::world_field!(cp, mDMInitialAttackModifierMedium)));
     set_int(l, c"dm_initial_attack_modifier_hard_k", milli(crate::world_field!(cp, mDMInitialAttackModifierHard)));
     set_int(l, c"mining_limit", crate::world_field!(g.me.fields(), mMiningLimit) as c_long);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The AI's voice and identity (the Age of AI port): its chat lines and inbox, the language model transport, and the
+// player's name, colour and civilization name
+
+/// Lua's type of a missing argument (`lua.h`'s `LUA_TNONE`).
+const LUA_TNONE: c_int = -1;
+
+/// `ai.say(text)` -> whether the line went out: a chat line as this computer player (the game's log, the AI's inbox
+/// and the chat log); false in the headless simulation
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_say(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = lua_type(l, 1) == LUA_TSTRING && host(EE_AI_UNITS_HOST_SAY, me_ptr, lua_tostring(l, 1) as i64, 0, 0) != 0;
+    lua_pushboolean(l, ok as c_int);
+    1
+}
+
+/// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_chat(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    match crate::ai::chat::poll() {
+        Some((player, text)) => {
+            lua_pushlstring(l, text.as_ptr().cast(), text.len());
+            lua_pushinteger(l, player as lua_Integer);
+            2
+        }
+        None => {
+            lua_pushnil(l);
+            1
+        }
+    }
+}
+
+/// `ai.name(text)` -> whether the player's name was set (the UI's and the chat's)
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_name(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = lua_type(l, 1) == LUA_TSTRING && host(EE_AI_UNITS_HOST_NAME, me_ptr, lua_tostring(l, 1) as i64, 0, 0) != 0;
+    lua_pushboolean(l, ok as c_int);
+    1
+}
+
+/// `ai.color(r, g, b)` -> whether the player's colour was set (0..1, or 0..255 when any is above 1)
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_color(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    let (mut r, mut g, mut b) = (lua_tonumber(l, 1) as f32, lua_tonumber(l, 2) as f32, lua_tonumber(l, 3) as f32);
+    if r > 1.0 || g > 1.0 || b > 1.0 {
+        r /= 255.0;
+        g /= 255.0;
+        b /= 255.0;
+    }
+    let ok =
+        host(EE_AI_UNITS_HOST_COLOR, me_ptr, i64::from(r.to_bits()), i64::from(g.to_bits()), i64::from(b.to_bits()))
+            != 0;
+    lua_pushboolean(l, ok as c_int);
+    1
+}
+
+/// `ai.civ(text)` -> whether the civilization name the game shows was set
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_civ(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    let ok = lua_type(l, 1) == LUA_TSTRING && host(EE_AI_UNITS_HOST_CIV, me_ptr, lua_tostring(l, 1) as i64, 0, 0) != 0;
+    lua_pushboolean(l, ok as c_int);
+    1
+}
+
+/// A table field's text (`""` when absent or not a string), pushed and popped.
+unsafe fn table_text(l: *mut lua_State, table: c_int, key: &CStr) -> String {
+    lua_getfield(l, table, key.as_ptr());
+    let text = if lua_type(l, -1) == LUA_TSTRING {
+        CStr::from_ptr(lua_tostring(l, -1)).to_string_lossy().into_owned()
+    } else {
+        String::new()
+    };
+    lua_pop(l, 1);
+    text
+}
+
+/// `ai.llm()` / `ai.llm(seq)` -> this player's answer to that request or a later one (nil while none) and its
+/// sequence; `ai.llm{url, api_key, model, timeout, enabled, think}` configures; `ai.llm(prompt[, system])` starts one
+/// request and returns the sequence to poll with (nil when disabled or busy)
+#[no_mangle]
+pub unsafe extern "C-unwind" fn ee_ai_units_lua_llm(l: *mut c_void) -> c_int {
+    let l = l as *mut lua_State;
+    let me_ptr = me_of(l);
+    let s = state_of(me_ptr);
+    charge(l, s, COST_CALL);
+    let t = WorldRead::begin();
+    let player = Game::new(&t, me_ptr).map_or(0, |g| g.me.id() as i32);
+    let kind = lua_type(l, 1);
+    if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
+        let since = if kind == LUA_TNUMBER { lua_tointeger(l, 1) as u64 } else { 0 };
+        match crate::ai::llm::poll(player, since) {
+            Some((answer, seq)) => {
+                lua_pushlstring(l, answer.as_ptr().cast(), answer.len());
+                lua_pushinteger(l, seq as lua_Integer);
+            }
+            None => {
+                lua_pushnil(l);
+                lua_pushinteger(l, crate::ai::llm::seq(player) as lua_Integer);
+            }
+        }
+        return 2;
+    }
+    if kind == LUA_TTABLE {
+        lua_getfield(l, 1, c"enabled".as_ptr());
+        let enabled = lua_toboolean(l, -1) != 0;
+        lua_pop(l, 1);
+        let url = table_text(l, 1, c"url");
+        let key = table_text(l, 1, c"api_key");
+        let model = table_text(l, 1, c"model");
+        lua_getfield(l, 1, c"timeout".as_ptr());
+        let timeout = if lua_type(l, -1) == LUA_TNUMBER { lua_tointeger(l, -1) as i32 } else { 20 };
+        lua_pop(l, 1);
+        lua_getfield(l, 1, c"think".as_ptr());
+        let think = lua_toboolean(l, -1) != 0;
+        lua_pop(l, 1);
+        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think);
+        lua_pushboolean(l, 1);
+        return 1;
+    }
+    if kind == LUA_TSTRING {
+        let prompt = CStr::from_ptr(lua_tostring(l, 1)).to_bytes();
+        let system =
+            if lua_type(l, 2) == LUA_TSTRING { Some(CStr::from_ptr(lua_tostring(l, 2)).to_bytes()) } else { None };
+        let seq = crate::ai::llm::request(player, system, prompt);
+        if seq == 0 {
+            lua_pushnil(l);
+        } else {
+            lua_pushinteger(l, seq as lua_Integer);
+        }
+        return 1;
+    }
+    lua_pushnil(l);
+    1
 }
 
 // ---------------------------------------------------------------------------------------------------------------

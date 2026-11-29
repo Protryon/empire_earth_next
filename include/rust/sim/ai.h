@@ -500,6 +500,19 @@ constexpr static const int32_t EE_AI_UNITS_HOST_FILLS_GARRISON = 77;
 /// The seat's tuning beyond its record (`EeAiUnitsTuning` into `out`).
 constexpr static const int32_t EE_AI_UNITS_HOST_TUNING = 78;
 
+/// `ai.say`'s line: `a` is the UTF-8 text; the game log, the AI's chat inbox and the UI (0 in the headless
+/// simulation).
+constexpr static const int32_t EE_AI_UNITS_HOST_SAY = 79;
+
+/// `a` is the player's new name (the UI's and the chat's).
+constexpr static const int32_t EE_AI_UNITS_HOST_NAME = 95;
+
+/// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
+constexpr static const int32_t EE_AI_UNITS_HOST_COLOR = 96;
+
+/// `a` is the civilization name the game shows for the player (UTF-8).
+constexpr static const int32_t EE_AI_UNITS_HOST_CIV = 97;
+
 constexpr static const int32_t EE_AI_UNITS_MSG_IMPROVE = 27;
 
 constexpr static const int32_t EE_AI_UNITS_MSG_HACK_NEW_UNIT = 28;
@@ -970,6 +983,12 @@ void ee_ai_binding_trace_step(int64_t player,
                               size_t view_len,
                               const uint8_t *orders,
                               size_t orders_len);
+
+/// `EECPNextChatPush` for the C++ (`EEMessage.cpp`'s chat log): `text` is the game's codepage.
+///
+/// # Safety
+/// `text` is NUL ended or NULL.
+void ee_ai_chat_push(int player, const char *text);
 
 /// The "EENS" block of a state into `out` when `cap` holds it -> the block's length (call with `cap` 0 to size it).
 ///
@@ -1791,6 +1810,27 @@ int ee_ai_units_lua_improve_cost(void *l);
 /// `ai.tuning()` -> what the classic computer player reads from data for this seat (floats as thousandths, keys
 /// ending in _k)
 int ee_ai_units_lua_tuning(void *l);
+
+/// `ai.say(text)` -> whether the line went out: a chat line as this computer player (the game's log, the AI's inbox
+/// and the chat log); false in the headless simulation
+int ee_ai_units_lua_say(void *l);
+
+/// `ai.chat()` -> the next in-game chat line since the last call: `text, player`, or nil
+int ee_ai_units_lua_chat(void *l);
+
+/// `ai.name(text)` -> whether the player's name was set (the UI's and the chat's)
+int ee_ai_units_lua_name(void *l);
+
+/// `ai.color(r, g, b)` -> whether the player's colour was set (0..1, or 0..255 when any is above 1)
+int ee_ai_units_lua_color(void *l);
+
+/// `ai.civ(text)` -> whether the civilization name the game shows was set
+int ee_ai_units_lua_civ(void *l);
+
+/// `ai.llm()` / `ai.llm(seq)` -> this player's answer to that request or a later one (nil while none) and its
+/// sequence; `ai.llm{url, api_key, model, timeout, enabled, think}` configures; `ai.llm(prompt[, system])` starts one
+/// request and returns the sequence to poll with (nil when disabled or busy)
+int ee_ai_units_lua_llm(void *l);
 
 /// `ai.improve(unit, n)`: one level of improvement n for the unit's class
 int ee_ai_units_lua_improve(void *l);

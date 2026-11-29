@@ -34,6 +34,8 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPlayer.h"
+#include "ee/EEUserInterface.h"
+#include "ee/EEGameLog.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEMap.h"
 #include "ee/EEMapDimensions.h"
@@ -165,6 +167,36 @@ static int64_t EECPUnitsEffectBits(const EEEventEffect* inEffect)
 static std::vector<EEUnit*> sGateUnits;
 static std::vector<U2DPoint<long> > sLevelTiles;
 
+// the AI's answer is UTF-8; the game's chat and civilization names are in its own codepage (the language the game
+// runs in), as ai.say did
+static std::string EECPUnitsLocal(const char* inUtf8)
+{
+    std::wstring theWide;
+    int theWideCount = MultiByteToWideChar(CP_UTF8, 0, inUtf8, -1, NULL, 0);
+    if (theWideCount > 0) {
+        theWide.resize((size_t)theWideCount);
+        MultiByteToWideChar(CP_UTF8, 0, inUtf8, -1, &theWide[0], theWideCount);
+    }
+    if (theWide.empty())
+        return std::string();
+    int theLocalCount = WideCharToMultiByte(CP_ACP, 0, theWide.c_str(), -1, NULL, 0, NULL, NULL);
+    std::string theLocal;
+    if (theLocalCount > 0) {
+        theLocal.resize((size_t)theLocalCount);
+        WideCharToMultiByte(CP_ACP, 0, theWide.c_str(), -1, &theLocal[0], theLocalCount, NULL, NULL);
+    }
+    return theLocal;
+}
+
+// a colour part's bits (ee_ai units_more.rs: EE_AI_UNITS_HOST_COLOR)
+static float EECPUnitsColorPart(int64_t inBits)
+{
+    uint32_t theBits = (uint32_t)inBits;
+    float theValue;
+    memcpy(&theValue, &theBits, sizeof theValue);
+    return theValue;
+}
+
 // (the world's and the continent manager's reads are Rust's: units_bind.rs world_op)
 extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a, int64_t b, int64_t c, void* outRecord)
 {
@@ -289,6 +321,36 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return 0;
     case EE_AI_UNITS_HOST_ADD_TRIBUTE: ((EEPlayer*)(uintptr_t)a)->AddTribute((long)(b >> 32), (long)(int32_t)b, (long)c);
         return 0;
+    case EE_AI_UNITS_HOST_SAY: {
+        const char* theUtf8 = (const char*)(uintptr_t)a;
+        if (gPlatSimMode || me == NULL || theUtf8 == NULL)
+            return 0;
+        std::string theLocal = EECPUnitsLocal(theUtf8);
+        const char* theText = !theLocal.empty() ? theLocal.c_str() : theUtf8;
+        ee_game_log_chat((unsigned long)me->mPlayerID, theText);
+        ee_ai_chat_push((int)me->mPlayerID, theText);
+        if (gUserInterface != NULL)
+            gUserInterface->AddChatLogEntry(me->mColor, me->mName, UWideString(theText), 15000, 0);
+        return 1;
+    }
+    case EE_AI_UNITS_HOST_NAME:
+        if (me == NULL || a == 0)
+            return 0;
+        me->mName = UWideString((const char*)(uintptr_t)a);
+        return 1;
+    case EE_AI_UNITS_HOST_COLOR:
+        if (me == NULL)
+            return 0;
+        me->SetColor(GEColor(EECPUnitsColorPart(a), EECPUnitsColorPart(b), EECPUnitsColorPart(c)));
+        return 1;
+    case EE_AI_UNITS_HOST_CIV: {
+        const char* theUtf8 = (const char*)(uintptr_t)a;
+        if (me == NULL || theUtf8 == NULL)
+            return 0;
+        std::string theLocal = EECPUnitsLocal(theUtf8);
+        me->mCivilization.SetName(UWideString(!theLocal.empty() ? theLocal.c_str() : theUtf8));
+        return 1;
+    }
     default:
         return 0;
     }
