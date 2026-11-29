@@ -222,17 +222,33 @@ impl U {
 
 /// A player's records, by its handle.
 #[derive(Clone, Copy)]
-struct P(u64, &'static EeWorldLayout);
+struct P(u64);
 
 impl P {
     fn rts(self) -> *mut EeUnitsRtsPlayerFields {
-        at(self.0, self.1.rts_player_fields)
+        crate::world::player_fields::rts_of(self.0)
     }
     fn saved(self) -> *mut EeUnitsPlayerSaved {
-        at(self.0, self.1.player_saved)
+        crate::world::player_fields::saved_of(self.0)
     }
     fn fields(self) -> *mut EeUnitsPlayerFields {
-        at(self.0, self.1.player_fields)
+        crate::world::player_fields::fields_of(self.0)
+    }
+    /// `mComputerPlayer != NULL`
+    ///
+    /// # Safety
+    /// A live player.
+    unsafe fn has_computer(self) -> bool {
+        // SAFETY: the caller's contract
+        unsafe { !(*crate::world::player_fields::objects_of(self.0)).mComputerPlayer.is_null() }
+    }
+    /// `mHumanPlayer != NULL`
+    ///
+    /// # Safety
+    /// A live player.
+    unsafe fn has_human(self) -> bool {
+        // SAFETY: the caller's contract
+        unsafe { !(*crate::world::player_fields::objects_of(self.0)).mHumanPlayer.is_null() }
     }
     /// `mEnemies[other's mPlayerID]`
     ///
@@ -242,6 +258,16 @@ impl P {
         // SAFETY: the caller's contract
         unsafe { (*self.saved()).mEnemies[(*other.rts()).mPlayerID as usize] }
     }
+}
+
+/// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
+///
+/// # Safety
+/// Both live units with live players.
+pub(crate) unsafe fn units_enemy_state(a: u64, b: u64) -> c_ulong {
+    let l = layout();
+    // SAFETY: the caller's contract
+    unsafe { P(U(a, l).player()).enemy_of(P(U(b, l).player())) }
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`, `kActionUnderAttack`
@@ -1331,35 +1357,35 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 long((*at::<EeUnitsUnitClassUpgradeFields>(a, l.stats_fields)).mReloadTime)
             }
             // the players'
-            EE_UNITS_CU_ENEMY_STATE => ulong(P(a, l).enemy_of(P(u.player(), l))),
+            EE_UNITS_CU_ENEMY_STATE => ulong(P(a).enemy_of(P(u.player()))),
             EE_UNITS_CU_HOSTILE => {
-                let (mine, theirs) = (P(u.player(), l), P(o.player(), l));
+                let (mine, theirs) = (P(u.player()), P(o.player()));
                 i64::from(theirs.0 != mine.0 && mine.enemy_of(theirs) != 0)
             }
             EE_UNITS_CU_PLAYER_IS_FRIEND => {
-                let (mine, them) = (P(u.player(), l), P(a, l));
+                let (mine, them) = (P(u.player()), P(a));
                 i64::from(them.0 == mine.0 || mine.enemy_of(them) == 0)
             }
-            EE_UNITS_CU_REFUND_TOTAL => long(*(*P(a, l).saved()).mInsuranceRefunds.get(b as usize)?),
+            EE_UNITS_CU_REFUND_TOTAL => long(*(*P(a).saved()).mInsuranceRefunds.get(b as usize)?),
             EE_UNITS_CU_SET_REFUND_TOTAL => {
-                *(*P(a, l).saved()).mInsuranceRefunds.get_mut(b as usize)? = c as c_long;
+                *(*P(a).saved()).mInsuranceRefunds.get_mut(b as usize)? = c as c_long;
                 0
             }
-            EE_UNITS_CU_RESOURCE => long(*(*P(a, l).saved()).mResourceCaps.get(b as usize)?),
-            EE_UNITS_CU_VITAL_BUILDINGS => long((*P(u.player(), l).saved()).mNumVitalBuildings),
-            EE_UNITS_CU_NUM_CAPITOLS => long((*P(u.player(), l).saved()).mNumCapitols),
-            EE_UNITS_CU_HAS_COMPUTER_PLAYER => i64::from(word(u.player(), l.player_computer_player) != 0),
+            EE_UNITS_CU_RESOURCE => long(*(*P(a).saved()).mResourceCaps.get(b as usize)?),
+            EE_UNITS_CU_VITAL_BUILDINGS => long((*P(u.player()).saved()).mNumVitalBuildings),
+            EE_UNITS_CU_NUM_CAPITOLS => long((*P(u.player()).saved()).mNumCapitols),
+            EE_UNITS_CU_HAS_COMPUTER_PLAYER => i64::from(P(u.player()).has_computer()),
             EE_UNITS_CU_PLAYER_ID | EE_UNITS_CU_DUMP_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => {
-                ulong((*P(u.player(), l).rts()).mPlayerID)
+                ulong((*P(u.player()).rts()).mPlayerID)
             }
-            EE_UNITS_CU_HEROES_IN_PRODUCTION => long((*P(u.player(), l).fields()).mNumHeroesInProduction),
+            EE_UNITS_CU_HEROES_IN_PRODUCTION => long((*P(u.player()).fields()).mNumHeroesInProduction),
             EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => {
-                (*P(u.player(), l).fields()).mNumHeroesInProduction = b as c_long;
+                (*P(u.player()).fields()).mNumHeroesInProduction = b as c_long;
                 0
             }
-            EE_UNITS_CU_HERO_LIMIT => long((*P(u.player(), l).fields()).mHeroLimit),
-            EE_UNITS_CU_JIT_MANUFACTURING => i64::from(flag!(P(u.player(), l).fields(), mJITManufacturing)),
-            EE_UNITS_CU_INSTANT_BUILD => i64::from(flag!(P(u.player(), l).fields(), mInstantBuild)),
+            EE_UNITS_CU_HERO_LIMIT => long((*P(u.player()).fields()).mHeroLimit),
+            EE_UNITS_CU_JIT_MANUFACTURING => i64::from(flag!(P(u.player()).fields(), mJITManufacturing)),
+            EE_UNITS_CU_INSTANT_BUILD => i64::from(flag!(P(u.player()).fields(), mInstantBuild)),
             _ => return None,
         }
     };
@@ -1515,10 +1541,10 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 i64::from(word(unit, l.unit_tile_node()) == 0 || flag!(u.complex().cx(), mIsBuilt))
             }
             EE_UNITS_EU_IS_ENEMY => {
-                let (mine, theirs) = (P(u.player(), l), P(o.player(), l));
+                let (mine, theirs) = (P(u.player()), P(o.player()));
                 i64::from(theirs.0 != mine.0 && mine.enemy_of(theirs) != 0)
             }
-            EE_UNITS_EU_ENEMY_OF => i64::from(P(u.player(), l).enemy_of(P(o.player(), l)) != 0),
+            EE_UNITS_EU_ENEMY_OF => i64::from(P(u.player()).enemy_of(P(o.player())) != 0),
             EE_UNITS_EU_SAME_PLAYER => i64::from(o.player() == u.player()),
             EE_UNITS_EU_OWNER => h((*o.complex().cx()).mOwner),
             EE_UNITS_EU_COMPLEX_OF => o.complex().0 as i64,
@@ -1527,7 +1553,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 i64::from(action != 0 && *at::<u32>(action, l.action_type) == CU_VIEW_ACTION_IDLE)
             }
             EE_UNITS_EU_NUM_PLAYERS => ulong((*world_rts()).mNumPlayers),
-            EE_UNITS_EU_FIRST_PLAYER_ID => ulong((*P(world_player(0), l).rts()).mPlayerID),
+            EE_UNITS_EU_FIRST_PLAYER_ID => ulong((*P(world_player(0)).rts()).mPlayerID),
             EE_UNITS_EU_IS_CURRENT_PLAYER => {
                 let current = (*world_fields()).mCurrentPlayer;
                 if !(0..17).contains(&current) {
@@ -1583,7 +1609,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 (*u.complex().cx()).mCollisionResolutionCount = 0.0;
                 0
             }
-            EE_UNITS_EU_PLAYER_ID => ulong((*P(u.player(), l).rts()).mPlayerID),
+            EE_UNITS_EU_PLAYER_ID => ulong((*P(u.player()).rts()).mPlayerID),
             EE_UNITS_EU_MARK_MOVED => {
                 (*u.uf()).mHiddenFlags |= CU_VIEW_HIDDEN_FLAG_MOVED;
                 0
@@ -1745,7 +1771,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 (*id().complex().cx()).mHasShiftQueuedBuild = true;
                 0
             }
-            EE_UNITS_UH_PLAYER_ID => ulong((*P(a, l).rts()).mPlayerID),
+            EE_UNITS_UH_PLAYER_ID => ulong((*P(a).rts()).mPlayerID),
             EE_UNITS_UH_UNIT_TYPE_OF => ulong((*o.class()).mUnitType),
             EE_UNITS_UH_COMPLEX_OF_UNIT => o.complex().0 as i64,
             EE_UNITS_UH_COMPLEX | EE_UNITS_UH_UNIT_OF => id().0 as i64,
@@ -1773,7 +1799,7 @@ pub(crate) unsafe fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut 
                 if !(0..17).contains(&current) {
                     return None;
                 }
-                ulong((*P(world_player(current as i64 as u64), l).rts()).mPlayerID)
+                ulong((*P(world_player(current as i64 as u64)).rts()).mPlayerID)
             }
             _ => return None,
         }
@@ -1859,8 +1885,8 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             EE_UNITS_CK_OPACITY => bits((*o.cx()).mOpacity),
             EE_UNITS_CK_CURRENT_PLAYER => current_player()? as i64,
             EE_UNITS_CK_PLAYER => o.player() as i64,
-            EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player(), l).enemy_of(P(current_player()?, l))),
-            EE_UNITS_CK_OBSERVER => i64::from(flag!(P(current_player()?, l).rts(), mObserverMode)),
+            EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player()).enemy_of(P(current_player()?))),
+            EE_UNITS_CK_OBSERVER => i64::from(flag!(P(current_player()?).rts(), mObserverMode)),
             EE_UNITS_CK_SET_FLOAT => {
                 *at::<f32>(a, 0) = f[0];
                 0
@@ -1968,9 +1994,9 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
                 0
             }
             EE_UNITS_US_PLAYER => world_player(u64::try_from(b).ok().filter(|&i| i < 17)?) as i64,
-            EE_UNITS_US_PLAYER_ID => ulong((*P(a, l).rts()).mPlayerID),
+            EE_UNITS_US_PLAYER_ID => ulong((*P(a).rts()).mPlayerID),
             EE_UNITS_US_PLAYER_RTS => a as i64,
-            EE_UNITS_US_FIRST_UNIT => word(a, l.player_first_unit) as i64,
+            EE_UNITS_US_FIRST_UNIT => (*crate::world::player_fields::objects_of(a)).mFirstUnit as i64,
             EE_UNITS_US_NEXT_UNIT => word(a, l.unit_next()) as i64,
             EE_UNITS_US_UNIT_PLAYER => {
                 if *at::<u8>(a, l.unit_object_kind()) >= crate::units::kinds::EE_OBJECT_UNIT {
@@ -1993,7 +2019,7 @@ pub(crate) unsafe fn us_view(op: i32, a: u64, b: i64, c: u64, out: *mut std::ffi
                 _ => o.cx() as i64,
             },
             EE_UNITS_US_B_RAW_PLAYER => o.player() as i64,
-            EE_UNITS_US_B_ENEMY => i64::from(low32(*(*P(a, l).saved()).mEnemies.get(b as usize)?)),
+            EE_UNITS_US_B_ENEMY => i64::from(low32(*(*P(a).saved()).mEnemies.get(b as usize)?)),
             _ => return None,
         }
     };
@@ -2304,7 +2330,8 @@ pub(crate) unsafe fn cond_host_view(
                     0
                 }
             }
-            EE_UNITS_UAI_HAS_COMPUTER => i64::from(word(u.player(), l.player_computer_player) != 0),
+            EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
+            EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
             EE_UNITS_UAI_HAS_BLOCKING => i64::from(!(*u.cx()).mBlockingUnit.is_null()),
             EE_UNITS_UAI_IS_MELEE => i64::from(flag!(u.class(), mIsMelee)),
             EE_UNITS_UAI_VELOCITY => {
@@ -2329,7 +2356,7 @@ pub(crate) unsafe fn cond_host_view(
                 i64::from(flag!(cx, mIsDisabled) && (reason == 0x1a || reason == 0x1c))
             }
             EE_UNITS_UAI_SAME_PLAYER => i64::from(o.player() == u.player()),
-            EE_UNITS_UAI_STANCE => ulong(P(u.player(), l).enemy_of(P(o.player(), l))),
+            EE_UNITS_UAI_STANCE => ulong(P(u.player()).enemy_of(P(o.player()))),
             EE_UNITS_UAI_EXITING_ID => long((*u.cx()).mExitingUnitID),
             EE_UNITS_UAI_CLEARANCE => i64::from(flag!(o.cx(), mIsClearanceGranted)),
             EE_UNITS_UAI_SET_EXITING => {

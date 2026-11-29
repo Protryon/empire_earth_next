@@ -17,6 +17,7 @@ pub use crate::astar::continent::EeAStarContinentRecord;
 pub use crate::astar::sector_rec::{EeAStarSectorRecord, EeAStarSubSectorRecord};
 pub use crate::cp::fields::EeCpFields;
 pub use crate::cp::herd::EeHerdFields;
+pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
 pub use crate::scenario::fields::{
@@ -33,6 +34,7 @@ pub use crate::units::goal_obj::EeUnitsGoalBase;
 pub use crate::units::group_obj::EeUnitsGroup;
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
+pub use crate::units::player_objects::EeUnitsPlayerObjects;
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};

@@ -185,6 +185,9 @@ fn the_stat_numbers() {
     assert_eq!(long_f(221.75), 221.0);
 }
 
+static LINE: EeWonFrontGamesFields =
+    EeWonFrontGamesFields { mHumans: 2, mPlayers: 4, mHasPassword: false, mIsPrivate: false, mIsInProgress: false };
+
 #[test]
 fn the_games_box_draws_six_columns_the_third_with_the_seconds_rectangle() {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -199,8 +202,8 @@ fn the_games_box_draws_six_columns_the_third_with_the_seconds_rectangle() {
                 };
                 0
             }
-            Op::GamesLineGet if c == Fd::Players as isize => 4,
-            Op::GamesLineGet if c == Fd::Humans as isize => 2,
+            // the copied line's record (R6 WON lobby and network round 42): 2 of 4 players, open
+            Op::GamesLineGet => &LINE as *const EeWonFrontGamesFields as isize,
             Op::GamesWidthGet => {
                 // SAFETY: the op's out argument
                 unsafe { *(c as *mut f32) = 30.0 };

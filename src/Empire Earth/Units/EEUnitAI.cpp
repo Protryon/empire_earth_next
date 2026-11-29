@@ -147,7 +147,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_CLEAR_POINT: sCondPoint = GE3DPoint(0.0f, 0.0f, 0.0f); return 0;
     case EE_UNITS_UAI_CP_RESPONSE_RANGE: ioIo->f = theUnit->mPlayer->mComputerPlayer->mMaxAttackResponseRange; return 0;
     case EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE: ioIo->f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue; return 0;
-    case EE_UNITS_UAI_HAS_HUMAN: return theUnit->mPlayer->mHumanPlayer != NULL;
     case EE_UNITS_UAI_VALID_TILE: return ::gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)inC, (unsigned long)inD);
     case EE_UNITS_UAI_SPACE_TILE: return ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD) != NULL && ::gWorld.mMap->GetTile((unsigned long)inC, (unsigned long)inD)->mTerrainType == kTerrainSpace;
     case EE_UNITS_UAI_STRAY: return theUnit->mPhysicalModel.GetLocation().DistanceTo(GE3DPoint((float)theUnit->mTileX + 0.5f, (float)theUnit->mTileY + 0.5f, theUnit->mHeight)) > gWorldTable.GetFloatValue(kWorldTileStrayDistance);
@@ -246,7 +245,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
         break;
     case EE_UNITS_ACT_UNIT_GOAL_DONE: EEUpdateUnit(inContext)->mPlayer->UnitGoalDone(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_GOAL_STEP: EEUpdateUnit(inContext)->mGoalState->Step(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_ACT_DESELECT: EEUpdateUnit(inContext)->mPlayer->DeselectUnit(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_ACT_DESELECT: ee_units_selection(EEUpdateUnit(inContext)->mPlayer, 7, static_cast<EEUnit*>(EEUpdateUnit(inContext)), 0, NULL, 0, false, false); break;
     case EE_UNITS_ACT_KILL: EEUpdateUnit(inContext)->Kill(inA != 0, false, false); break;
     case EE_UNITS_UPD_X_KILL_UNIT: ee_rts_player_kill_unit(EEUpdateUnit(inContext)->mPlayer, static_cast<RTSUnit*>(EEObjectOf<EEComplexUnit>(inA)), false); break;
     case EE_UNITS_ACT_NEXT_WAYPOINT: EEUpdateClass(inContext)->NextWaypoint(EEUpdateUnit(inContext)); break;
@@ -374,7 +373,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_DEREFERENCE: ObjectOf<EEUnit>(inA)->Dereference(); return 0;
     case EE_UNITS_GOAL_HOST_X_FIND_COMPLEX: return Handle(EEUnitCast<EEComplexUnit>(::gWorld.GetUnit((unsigned long)inA)));
     case EE_UNITS_GOAL_HOST_X_FIND_PLAIN: return Handle(static_cast<EEUnit*>(::gWorld.GetUnit((unsigned long)inA)));
-    case EE_UNITS_GOAL_HOST_X_TELL_GROUP: ObjectOf<EEComplexUnit>(inA)->mActiveGroup->TellGroup(ObjectOf<EEComplexUnit>(inA), thePoint); return 0;
+    case EE_UNITS_GOAL_HOST_X_TELL_GROUP: ee_units_group_tell(ObjectOf<EEComplexUnit>(inA)->mActiveGroup, ObjectOf<EEComplexUnit>(inA), (const float(*)[3])&thePoint.mX); return 0;
     // (the file calls: Rust's, goal_obj.rs file_call)
     case EE_UNITS_GOAL_HOST_X_HAS_TEXT: return static_cast<EeUnitsGoalContext*>(inContext)->text != NULL;
     case EE_UNITS_GOAL_HOST_X_APPEND_TEXT: TextOf(inContext) += std::string((const char*)ioArgs->text, ioArgs->len).c_str(); return 0;
@@ -382,7 +381,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME: TextOf(inContext) += (const char*)ObjectOf<EEUnit>(inA)->mUnitClass->mName; return 0;
 
     // the patrol's (the groups' own calls are Rust's: rust_goal.rs)
-    case EE_UNITS_GOAL_HOST_PLAYER_GROUP: return Handle(ObjectOf<EEComplexUnit>(inA)->GetPlayer()->GetPatrolGroup((unsigned long)inB));
+    case EE_UNITS_GOAL_HOST_PLAYER_GROUP: return Handle(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(ObjectOf<EEComplexUnit>(inA)->GetPlayer(), EE_UNITS_PLAYER_DO_PATROL_GROUP, (unsigned long)inB, 0, 0, 0.0f))));
 
     // the cast calamity's
     case EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF: return Handle(EECalamityManager::GetInstance()->GetCalamityClass((EECalamityEnum)ioArgs->i[0]));
@@ -459,11 +458,11 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE: gSoundManager->Play(ObjectOf<EESoundObject>(inA)->mSampleID, ObjectOf<EESoundObject>(inA)->mVolume, 0.0f, 1.0f, false, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM: return Handle(gUIManager->GetMainGameForm());
     case EE_UNITS_GOAL_HOST_X_REFRESH_GROUP: gUIManager->GetMainGameForm()->mRefreshGroup = true; return 0;
-    case EE_UNITS_GOAL_HOST_X_SCALED_COST: return ObjectOf<EEComplexUnit>(inA)->GetPlayer()->ScaleCost(ObjectOf<EETechTreeNode>(inB)->GetCost((unsigned long)ioArgs->i[0], 0x20, 1.0f));
+    case EE_UNITS_GOAL_HOST_X_SCALED_COST: return ObjectOf<EEComplexUnit>(inA)->GetPlayer()->ScaleCost(ee_gamecpp_tech_obj_cost(ObjectOf<EETechTreeNode>(inB), (long)(unsigned long)ioArgs->i[0], 0x20, 1.0f));
     case EE_UNITS_GOAL_HOST_X_ADD_RESOURCE: ObjectOf<EEComplexUnit>(inA)->GetPlayer()->AddResource((unsigned long)ioArgs->i[0], (long)ioArgs->i[1]); return 0;
     case EE_UNITS_GOAL_HOST_GATE_SIDE_PART: return EEUnitClassOfKind<EE_CLASS_KIND_GATE>(ObjectOf<EEComplexUnit>(inA)->mUnitClass)->IsSidePart(ObjectOf<EEComplexUnit>(inA));
     case EE_UNITS_GOAL_HOST_X_ADD_EVENT: ObjectOf<EEPlayer>(inA)->mEvents.AddEvent(U2DPoint<long>(ObjectOf<EEUnit>(inB)->mTileX, ObjectOf<EEUnit>(inB)->mTileY), 2, ObjectOf<EEPlayer>(inA), (long)ioArgs->i[0], false); return 0;
-    case EE_UNITS_GOAL_HOST_NEAREST_SITE: return Handle(ObjectOf<EEComplexUnit>(inA)->mPlayer->GetNearestConstructionSite(ObjectOf<EEComplexUnit>(inA)));
+    case EE_UNITS_GOAL_HOST_NEAREST_SITE: return Handle(reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_player_body(ObjectOf<EEComplexUnit>(inA)->mPlayer, EE_UNITS_PLAYER_DO_NEAREST_SITE, (uint64_t)(int64_t)(uintptr_t)(void*)ObjectOf<EEComplexUnit>(inA), 0, 0, 0.0f))));
     case EE_UNITS_GOAL_HOST_CAN_PRODUCE: return ObjectOf<EEUnit>(inA)->mPlayer->CanProduce(ObjectOf<EEUnit>(inB)->mUnitClass->GetTechnology(), 0x20, 1, true, 3, NULL);
     case EE_UNITS_GOAL_HOST_CAN_AFFORD_REPAIR: return ObjectOf<EEComplexUnit>(inA)->mPlayer->CanAffordRepair(ObjectOf<EEUnit>(inB), ObjectOf<EEComplexUnit>(inA), (unsigned long)ioArgs->i[0]);
     case EE_UNITS_GOAL_HOST_PAY: ObjectOf<EEPlayer>(inA)->Pay(ObjectOf<EETechTreeNode>(inB), 0x20, ioArgs->f[0]); return 0;

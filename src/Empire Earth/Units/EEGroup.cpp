@@ -124,8 +124,6 @@ extern "C" int64_t ee_units_group_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_GROUP_OP_PLAY_SOUND: ee_gamecpp_play_for_local(thePlayer, inC == 0 ? theTarget->mStats->GetSelectionSound(-1) : theTarget->mStats->GetAcknowledgeSound(-1));
         return 0;
     case EE_UNITS_GROUP_OP_ACK_DELAY: return (int64_t)(unsigned long)gWorldTable.GetLongValue(kWorldAcknowledgementDelay);
-    case EE_UNITS_GROUP_OP_SET_VIEWED_UNIT: thePlayer->mViewedUnit = reinterpret_cast<RTSUnit*>(static_cast<uintptr_t>(inB));
-        return 0;
     // RefreshUpgrades' (selection.rs)
     case EE_UNITS_GROUP_OP_UPGRADE_INIT: reinterpret_cast<EEUnitClassUpgrade*>(static_cast<uintptr_t>(inA))->Init();
         return 0;
@@ -296,13 +294,6 @@ extern "C" void ee_units_host_unit_clear_goals(uint32_t inUnit)
     ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, ComplexOf(inUnit), 0, 0, 0);
 }
 
-// ---- EEMSetAirportCommand's and EEMSetRallyGoal's calls (rally.rs) ----
-
-extern "C" void* ee_units_host_player_selection(void* inPlayer)
-{
-    return static_cast<EEGroup*>(static_cast<EEPlayer*>(inPlayer)->mActiveGroup);
-}
-
 // the reads below are made on the objects
 extern "C" uint8_t ee_units_host_unit_seen_by(uint32_t inUnit, void* inPlayer)
 {
@@ -392,7 +383,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_TOWN_PATROL_GROUP: return EEObj(UhObject<EETown>(inB)->mPatrolGroup);
     case EE_UNITS_UH_ADD_BUILD_TARGET: ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, UnitOf(UhID(inA))->mComplexUnit, (int64_t)(uintptr_t)(UnitOf(UhID(inB))), 0, 0); return 0;
     case EE_UNITS_UH_ORDER_REPAIR: ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, UnitOf(UhID(inA))->mComplexUnit, (int64_t)(uintptr_t)(UnitOf(UhID(inB))), 0, 0); return 0;
-    case EE_UNITS_UH_ADD_PATROL_GROUP: ee_units_lists_add(UhObject<EEPlayer>(inA)->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)(UhObject<EEPPatrolGroup>(inB))); return 0;
+    case EE_UNITS_UH_ADD_PATROL_GROUP: ee_units_lists_add(UhObject<EEPlayer>(inA)->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)UhObject<EEPPatrolGroup>(inB)); return 0;
     case EE_UNITS_UH_PATROL_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEPatrolGoalCast(ComplexOf(UhID(inA))->GetGoal())));
     case EE_UNITS_UH_GOAL_PATROL_GROUP: return EEObj(UhGoal(inB)->GetPatrolGroup());
     case EE_UNITS_UH_CLOSEST_TILE: return EEObj(gWorld.GetMap()->GetClosestTile(&(sUhPoint = GE3DPoint(f[0], f[1], 0.0f)), &(sUhXY[0] = (long)inC), &(sUhXY[1] = (long)inD)));
@@ -420,7 +411,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_CAST_BY_ALL: return UhObject<EECalamityClass>(inB)->mIsCastByAllSelected;
     case EE_UNITS_UH_CAN_CAST_AT: return (int64_t)UhObject<EECalamityClass>(inB)->CanCastAt(ComplexOf(UhID(inA)), sUhPoint, (unsigned long)(int32_t)inC, (unsigned long)(int32_t)(inC >> 32), true, (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL);
     case EE_UNITS_UH_RESET_POINT: sUhPoint = GE3DPoint(); return 0;
-    case EE_UNITS_UH_SPLIT_CASTERS: ActiveOf(UhObject<void>(inA))->SplitCalamityCasters(UhObject<EECalamityClass>(inB), UhObject<EETechTreeNode>((uint64_t)inC), (uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL); return 0;
+    case EE_UNITS_UH_SPLIT_CASTERS: ee_units_ag_split_calamity_casters((uint64_t)(uintptr_t)ActiveOf(UhObject<void>(inA)), (uint64_t)(uintptr_t)UhObject<EECalamityClass>(inB), (uint64_t)(uintptr_t)UhObject<EETechTreeNode>((uint64_t)inC), (uint64_t)(uintptr_t)static_cast<EEUnit*>((uint32_t)inD != 0xffffffffu ? UnitOf((uint32_t)inD) : NULL)); return 0;
     case EE_UNITS_UH_TILE_DOPPELGANGERS: return (int64_t)UhObject<EETile>(inB)->GetNumDoppelgangers();
     case EE_UNITS_UH_TILE_DOPPELGANGER_UNIT: return EEObj(UhObject<EETile>(inB)->mDoppelgangers[(size_t)inC]->mUnit);
     case EE_UNITS_UH_ATTACKABLE: return UnitOf(UhID(inA))->mUnitClass->CanBeAttacked() && EEDamageFactor(UnitOf(UhID(inA))->mUnitClass->mFamily, (long)inC) > 0.0f;

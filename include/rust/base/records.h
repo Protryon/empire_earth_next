@@ -12,6 +12,14 @@ struct EeFsMemFile;
 /// One `U2DSparseArrayPointContainer`'s points (opaque to C++), with the scratch list its point lists come back in.
 struct EeSparseArray;
 
+/// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
+/// C++.
+struct EeUString;
+
+/// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
+/// opaque to C++.
+struct EeUWideString;
+
 /// A texture's frames and the size of the surfaces they go into (frame 0's, or its "ee:surface" text).
 struct EeOfTexture;
 
@@ -21,6 +29,13 @@ struct EeOfTexture;
 struct EeGe2DPoint {
   float mX;
   float mY;
+};
+
+/// `GETransformation` (sizeof 0x40): row-major 4x4, the translation in column 3.
+///
+/// The C++ class derives from it (its members are these fields, by the C++ names).
+struct EeGeTransformation {
+  float mMatrix[4][4];
 };
 
 /// `GEQuaternion` (sizeof 0x10).
@@ -40,13 +55,6 @@ struct EeGe3DPoint {
   float mX;
   float mY;
   float mZ;
-};
-
-/// `GETransformation` (sizeof 0x40): row-major 4x4, the translation in column 3.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-struct EeGeTransformation {
-  float mMatrix[4][4];
 };
 
 /// `GEVector` (sizeof 0xc).
@@ -84,16 +92,9 @@ struct EeGeRectangle {
   float mTop;
 };
 
-/// A `UWideString`'s state, held by value in the C++ class (after its vtable pointer).
-struct EeUWideString {
-  /// The buffer (`mString`): `capacity` bytes, at least 1.
-  char *string;
-  /// The bytes of the characters (`mByteLength`, `GetTCHARLength`).
-  unsigned long byte_length;
-  /// The characters (`mLength`, `GetLength`).
-  unsigned long length;
-  /// The bytes allocated (`mCapacity`).
-  unsigned long capacity;
+/// A C++ `UString` (lle/UString.h): its record's pointer.
+struct EeUStringObj {
+  EeUString *rec;
 };
 
 /// `FSChunk`'s state, embedded in the C++ object (`mState`) so that a C++ copy copies it as before.
@@ -151,16 +152,6 @@ struct EeTimePoll {
   /// The system has a high-resolution counter.
   bool use_counter;
   bool running;
-};
-
-/// A `UString`'s state, held by value in the C++ class (after its vtable pointer).
-struct EeUString {
-  /// The buffer (`mString`): `capacity` bytes, at least 1.
-  char *string;
-  /// The bytes before the terminator (`mLength`).
-  unsigned long length;
-  /// The bytes allocated, the terminator included (`mCapacity`).
-  unsigned long capacity;
 };
 
 /// `U2DPoint<float>` (x, y), declared as such in a records header.

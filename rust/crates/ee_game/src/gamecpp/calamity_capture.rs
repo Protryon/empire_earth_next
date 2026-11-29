@@ -15,6 +15,7 @@
     clippy::too_many_arguments
 )]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::Ge3DPoint;
@@ -686,7 +687,7 @@ pub unsafe extern "C" fn ee_gamecpp_capture_can_cast_record(
 /// The player's `skip`-th living unit with a complex unit.
 fn living_unit(pl: P, skip: i64) -> P {
     let mut skip = skip;
-    let mut u = hp(O::PlFirstUnit, pl, &[]);
+    let mut u = pobj(pl).mFirstUnit as P;
     while u != 0 {
         // SAFETY: a live unit's record
         let alive = unsafe { (*crate::gamecpp::records::un_fields(u)).mHitPoints } > 0;

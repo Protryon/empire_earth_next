@@ -27,15 +27,15 @@ constexpr static const int64_t SS_IDS_SECONDS = 30379;
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
 
-constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU530BC8 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gSavedGameExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioExtension = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU530B88 = 24;
+constexpr static const size_t EE_GAME_SIZE_gU530B88 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 24;
+constexpr static const size_t EE_GAME_SIZE_gCampaignExtension = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gViewport = 648;
 
@@ -81,29 +81,29 @@ constexpr static const size_t EE_GAME_SIZE_gDoppelgangerManager = 168;
 
 constexpr static const size_t EE_GAME_SIZE_gCivPowersManager = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCRoman = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCPacific = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignAOCAsian = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEEDemo = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 32;
+constexpr static const size_t EE_GAME_SIZE_gCampaignEELearning = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gU52A280 = 32;
+constexpr static const size_t EE_GAME_SIZE_gU52A280 = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gPhysicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gGraphicsThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gDataPreLoadingThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gMousePointerThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 24;
+constexpr static const size_t EE_GAME_SIZE_gScenarioEditorThreadName = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 24;
+constexpr static const size_t EE_GAME_SIZE_gMultiplayerString = 8;
 
 constexpr static const size_t EE_GAME_SIZE_gUnitClassTable = 24;
 
@@ -312,7 +312,6 @@ enum class EeGameCpp : uint32_t {
   PlCivSetName,
   PlColorIsPlayerColor,
   PlDelete,
-  PlFirstUnit,
   PlIsHuman,
   PlLoadButtons,
   PlLoadFrom,
@@ -617,7 +616,6 @@ enum class EeGameCpp : uint32_t {
   PhysPost,
   PhysSetSeed,
   PhysSetSlowPlayback,
-  PlActiveGroup,
   PlAddEvent,
   PlAddResource,
   PlAddTribute,
@@ -705,7 +703,6 @@ enum class EeGameCpp : uint32_t {
   RastSetWaterRipple,
   CpOnAttackPlayer,
   RegisterShutdownMutex,
-  IsInitialize,
   WindowHide,
   MessageShowError,
   NewUserInterface,
@@ -1229,7 +1226,6 @@ enum class EeGameCpp : uint32_t {
   FxTileVisibleTo,
   FxTileSeenBy,
   FxPlIsAlly,
-  FxPlSelectedGroup,
   FxGroupHasType,
   FxGroupUnit,
   FxGroupNumUnits,
@@ -1446,8 +1442,6 @@ enum class EeGameCpp : uint32_t {
   PphPlayerLoad,
   PphPlayerSave,
   PphVerifyPlayerType,
-  PphCpSetEngineNext,
-  PphCpEngine,
   PphLogUnknownAi,
   PphCpSetAi,
   PphStrNew,
@@ -1500,7 +1494,6 @@ enum class EeGameCpp : uint32_t {
   PwPointY,
   PwPlayerGetUnit,
   PwPlayerSetBucketFirst,
-  PwPlayerSetLastUnit,
   PwUnitSetPrevious,
   PwUnitSetNext,
   PwCxGoalQueueCount,
@@ -1734,7 +1727,6 @@ enum class EeGameCpp : uint32_t {
   SsSoundLoadServer,
   SsSoundPlayServer,
   SsLoadSound,
-  SsPlHasHuman,
   SsPlNameFromMsg,
   SsWorldReconnect,
   SsWorldRemove,
@@ -2474,11 +2466,7 @@ enum class EeGameCpp : uint32_t {
   EmReverbTime,
   EgCheatNames,
   EgCivilizationName,
-  EgColorBlue,
-  EgColorGreen,
   EgColorIndex,
-  EgColorRed,
-  EgComputer,
   EgEngineName,
   EgGatherResource,
   EgLobbyOptions,

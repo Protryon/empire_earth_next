@@ -74,8 +74,14 @@ pub(crate) fn construct<C: Cpp + ?Sized>(c: &mut C, effect: usize, template: usi
     let t = tfields(c, template);
     let bonus = if t.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS { c.ae_morale_bonus() as c_long } else { 0 };
     let p = c.ae_fields(effect) as *mut EeAreaEffectFields;
+    // the kind's numbers and the location (0, 0); the template and the owner as set above
+    let mut e = ae::init(t.mKind, t.mMaxLevel, bonus);
     // SAFETY: the live effect's record; no C++ call between the read and the write
-    unsafe { *p = ae::init(t.mKind, t.mMaxLevel, bonus) };
+    unsafe {
+        e.mTemplate = (*p).mTemplate;
+        e.mUnit = (*p).mUnit;
+        *p = e;
+    }
     area_effect_lists::template_load(c, template, false);
 }
 

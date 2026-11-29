@@ -225,16 +225,6 @@ pub unsafe extern "C" fn ee_won_socket_thread_remove(t: *const EeWonSocketThread
     unsafe { (*t).remove(op as OpHandle) }
 }
 
-/// The pump's work; the time to wait on the thread's signal after it.
-///
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_pump(t: *const EeWonSocketThread, wait: u32) -> u32 {
-    // SAFETY: the caller's contract
-    unsafe { (*t).pump(wait) }
-}
-
 /// `SocketThreadSimple::Pump` (R6 WON round 33): the pump's work, then a wait of the time it gives on the thread's
 /// signal (none for 0).
 ///
@@ -260,27 +250,6 @@ pub unsafe extern "C" fn ee_won_socket_thread_pump_wait(
 pub unsafe extern "C" fn ee_won_socket_thread_purge(t: *const EeWonSocketThread) {
     // SAFETY: the caller's contract
     unsafe { (*t).purge() }
-}
-
-/// # Safety
-/// `t` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_len(t: *const EeWonSocketThread) -> usize {
-    // SAFETY: the caller's contract
-    unsafe { (*t).len() }
-}
-
-/// `SocketThread::DoOp` (a static of the C++ class), its calls answered in Rust over the library's `core` table.
-///
-/// # Safety
-/// `core` is the library's static table; `op` is a live op.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socket_thread_do_op(
-    core: *const crate::cppcore::EeWonCoreHooks,
-    op: *mut c_void,
-) -> bool {
-    crate::cppcore::bind(core);
-    crate::cppcore::NATIVE_SOCKET_THREAD.do_op(op as OpHandle)
 }
 
 /// The library's socket thread (R6 WON lobby and network round 35; SocketThread / SocketThreadSimple and the

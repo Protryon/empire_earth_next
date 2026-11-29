@@ -40,6 +40,7 @@
 #include <list>
 #include <string>
 #include "rust/sim/app.h"
+#include "rust/sim/units.h"
 #include "rust/game/gamecpp.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
@@ -424,14 +425,13 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsLoadSound: EELoadSound(UString(a[0] != 0 ? "sounds\\OutOfSynch.wav" : "sounds\\Booted.wav"), 0x31, *(unsigned long*)a[1], *(unsigned long*)a[2], 1);
         break;
     // the world (p: an EEPlayer* for the Pl ops)
-    case O::SsPlHasHuman: return ((EEPlayer*)p)->mHumanPlayer != NULL;
     case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>((EEPlayer*)p)->SetName(((EEMRecord*)a[0])->mString);
         break;
     case O::SsWorldReconnect: gWorld.GetPlayer((unsigned long)a[0])->mSlot = (unsigned char)a[1];
         break;
     case O::SsWorldRemove: gWorld.RemoveDisconnectedPlayer((unsigned long)a[0]);
         break;
-    case O::SsExecuteSelection: gWorld.GetCurrentPlayer()->ExecuteSelectionMessage((NEMessage*)a[0]);
+    case O::SsExecuteSelection: ee_units_player_body(gWorld.GetCurrentPlayer(), EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)(NEMessage*)a[0], 0, 0, 0.0f);
         break;
     // the communications
     case O::SsOpenSaveGame: return EEOpenSaveGameFile((const char*)gWorld.mLobbyOptions.mMapType, a[0] != 0 ? "Saved Games\\" : "Scenarios\\", *(FSFileSpec**)a[1]) == kErrorOK;

@@ -2,7 +2,8 @@
 //! `EEWorldLayoutRegister` registers them from the build's own `static_cast`s): a unit's `EeUnitsRtsUnitFields`,
 //! `EeUnitsUnitFields` and `EeUnitsComplexUnitFields`, a class's `EeUnitsUnitClassFields`, a player's
 //! `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` (were EEGameOps.cpp's `UnRts`,
-//! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each).
+//! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
+//! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
 use ee_sim::world::heads;
 use crate::rts::physics::EeRtsPhysicsFields;
@@ -14,7 +15,7 @@ use ee_sim::world::heads::{
     CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
 use ee_sim::world::layout::{layout, EeWorldLayout};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::{self, EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use ee_sim::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use ee_sim::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -138,7 +139,7 @@ pub unsafe fn uc_fields(uc: P) -> *mut EeUnitsUnitClassFields {
 /// # Safety
 /// `pl` is a live `EEPlayer`.
 pub unsafe fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
-    at(pl, |l| l.rts_player_fields)
+    player_fields::rts_of(pl as u64)
 }
 
 /// A player's saved numbers.
@@ -146,7 +147,7 @@ pub unsafe fn pl_rts(pl: P) -> *mut EeUnitsRtsPlayerFields {
 /// # Safety
 /// As [`pl_rts`].
 pub unsafe fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
-    at(pl, |l| l.player_saved)
+    player_fields::saved_of(pl as u64)
 }
 
 /// A player's other plain members.
@@ -154,7 +155,7 @@ pub unsafe fn pl_saved(pl: P) -> *mut EeUnitsPlayerSaved {
 /// # Safety
 /// As [`pl_rts`].
 pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
-    at(pl, |l| l.player_fields)
+    player_fields::fields_of(pl as u64)
 }
 
 /// An `EEGhostUnit`'s record (its first base, after the vtable pointer: EEGhostUnit.cpp checks the offset).
@@ -179,7 +180,7 @@ pub fn world_computer(index: usize) -> P {
     let t = unsafe { ee_sim::world::view::WorldRead::begin() };
     ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
         // SAFETY: the live player's pointer member
-        unsafe { *((pl.handle() as P + layout().player_computer_player as usize) as *const P) }
+        unsafe { (*ee_sim::world::player_fields::objects_of(pl.handle())).mComputerPlayer as P }
     })
 }
 
@@ -425,9 +426,6 @@ mod tests {
     fn the_records_are_the_object_plus_the_layouts_offsets() {
         let _l = with_test_layout(EeWorldLayout {
             unit_class_fields: 0x18,
-            rts_player_fields: 0x20,
-            player_saved: 0x200,
-            player_fields: 0x300,
             cp_fields: 0x400,
             ..Default::default()
         });
@@ -439,9 +437,8 @@ mod tests {
             assert_eq!(un_fields(o) as P, 0x1000 + heads::UNIT_FIELDS);
             assert_eq!(cx_fields(o) as P, 0x1000 + heads::COMPLEX_UNIT_FIELDS);
             assert_eq!(uc_fields(o) as P, 0x1018);
-            assert_eq!(pl_rts(o) as P, 0x1020);
-            assert_eq!(pl_saved(o) as P, 0x1200);
-            assert_eq!(pl_fields(o) as P, 0x1300);
+            assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
+            assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
             assert_eq!(cp_fields(o) as P, 0x1400);
             assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
         }

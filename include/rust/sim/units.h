@@ -6646,9 +6646,6 @@ constexpr static const int32_t EE_UNITS_GROUP_OP_PLAY_SOUND = 48;
 /// `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
 constexpr static const int32_t EE_UNITS_GROUP_OP_ACK_DELAY = 49;
 
-/// player `a`'s `mViewedUnit = b`
-constexpr static const int32_t EE_UNITS_GROUP_OP_SET_VIEWED_UNIT = 50;
-
 /// `EEUnitClassCount()`
 constexpr static const int32_t EE_UNITS_GROUP_OP_CLASS_COUNT = 51;
 
@@ -7720,6 +7717,12 @@ constexpr static const uint32_t EE_UNITS_LISTS_PATROLS = 11;
 constexpr static const uint32_t EE_UNITS_LISTS_SITES = 12;
 
 constexpr static const uint32_t EE_UNITS_LISTS_WONDERS = 13;
+
+/// `mPendingUnits`, `mKilledUnits` (were `std::vector<RTSUnit*>` on EEPlayer; rts units.rs: the units waiting to be
+/// added, the units queued for deletion; plain lists, their references the bodies')
+constexpr static const uint32_t EE_UNITS_LISTS_PENDING = 14;
+
+constexpr static const uint32_t EE_UNITS_LISTS_KILLED = 15;
 
 /// The host's operations (`ee_units_lists_host(op, value)`).
 constexpr static const int32_t EE_UNITS_LISTS_HOST_REFERENCE = 0;
@@ -9991,7 +9994,7 @@ constexpr static const int32_t EE_UNITS_UAI_CP_RESPONSE_RANGE = 127;
 /// `io.f = gCPBehaviors[kCPBehaviorMaximumAttackResponseRange].mFloatValue`
 constexpr static const int32_t EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE = 128;
 
-/// `mPlayer->mHumanPlayer != NULL`
+/// `mPlayer->mHumanPlayer != NULL` (the game's host answers it from the record: cu_view.rs)
 constexpr static const int32_t EE_UNITS_UAI_HAS_HUMAN = 129;
 
 /// `gWorld.mMap->mTerrainMesh.GetIsValidTile(c, d)` (as `unsigned long`s)
@@ -15717,7 +15720,7 @@ constexpr static const int32_t EE_UNITS_LF_HEAL_THRESHOLD = 37;
 /// unit `a`'s `mPlayer`
 constexpr static const int32_t EE_UNITS_LF_PLAYER = 38;
 
-/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0`
+/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_LF_ALLIED = 39;
 
 /// `gUnitSetManager.GetSize()`
@@ -15927,7 +15930,7 @@ constexpr static const int32_t EE_UNITS_LF_Z = 28;
 /// unit `a`'s `mPlayer == unit->mPlayer`
 constexpr static const int32_t EE_UNITS_SR_SAME_PLAYER = 1;
 
-/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0`
+/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0` (the game's host answers it from the records)
 constexpr static const int32_t EE_UNITS_SR_ENEMY = 2;
 
 /// complex unit `a`'s `mHitPoints`
@@ -17805,25 +17808,6 @@ extern int64_t ee_units_dop_host(int32_t op, void *unit, uint64_t a, int64_t b, 
 /// `unit` is a live `EEComplexUnit` being loaded, on the simulation thread.
 int64_t ee_units_dop_repair_pointers(void *unit, uint32_t major, uint32_t minor);
 
-/// TEST ONLY: begins a dry run of this thread over the selection's units (`count` ids); its reference, which the
-/// bodies take as the sender's selection.
-///
-/// # Safety
-/// `ids` points to `count` ids (or is null for 0).
-void *ee_units_dry_begin(const uint32_t *ids,
-                         size_t count);
-
-/// TEST ONLY: the length of this thread's dry log so far.
-size_t ee_units_dry_log_len();
-
-/// TEST ONLY: ends the dry run: its log into `out` (room for `ee_units_dry_log_len()` words), the keeps'
-/// disagreements into `mismatches`; the number of words.
-///
-/// # Safety
-/// `out` has room for the log; `mismatches` is valid.
-size_t ee_units_dry_end(uint32_t *out,
-                        uint32_t *mismatches);
-
 /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
 ///
 /// # Safety
@@ -18777,8 +18761,6 @@ extern uint8_t ee_units_host_technology_contains(void *player,
 extern int64_t ee_units_host_calamity_cost(void *class_);
 
 extern void ee_units_host_unit_clear_goals(uint32_t unit);
-
-extern void *ee_units_host_player_selection(void *player);
 
 extern uint8_t ee_units_host_unit_seen_by(uint32_t unit, void *player);
 
@@ -21373,8 +21355,6 @@ extern void *ee_units_uu_host_tiles_new();
 extern void ee_units_uu_host_tiles_delete(void *v);
 
 extern uint64_t ee_units_uu_host_container_continent(uint64_t container, uint64_t unit);
-
-extern uint8_t ee_units_uu_host_reserved(uint64_t group, const float *point);
 
 extern void ee_units_uu_host_ground_point(const float *point, float *out);
 

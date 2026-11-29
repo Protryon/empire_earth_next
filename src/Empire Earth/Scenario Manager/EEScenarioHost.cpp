@@ -8,7 +8,7 @@
 #include "lle/LowLevelEngine.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEWorld.h"
-#include "ee/EEComputerPlayer.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMCondition.h"
@@ -23,6 +23,10 @@
 #include "ee/EESaveGameFiles.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
+#include "rust/sim/app.h"
+#include "rust/sim/scenario.h"
+#include "rust/sim/tech.h"
+#include "rust/sim/units.h"
 
 namespace {
 
@@ -40,16 +44,15 @@ extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_
     case EE_SCENARIO_READ_WORLD: return (int64_t)(uintptr_t)&gWorld;
     case EE_SCENARIO_READ_PLAYER_HUMAN: return thePlayer != NULL && thePlayer->mHumanPlayer != NULL;
     case EE_SCENARIO_READ_RANDOM: return gPhysics->GetRandom((long)inA, (long)inB);
-    case EE_SCENARIO_READ_POPULATION: return thePlayer->GetTotalPopulation(false, false);
+    case EE_SCENARIO_READ_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, false, false, 0, 0, 0, 0.0f, NULL);
     case EE_SCENARIO_READ_POPULATION_LIMIT: return thePlayer->GetPopulationLimit(0);
-    case EE_SCENARIO_READ_COMPUTER_DIFFICULTY: return thePlayer->mComputerPlayer != NULL ? (int64_t)thePlayer->mComputerPlayer->mDifficulty : -1;
-    case EE_SCENARIO_READ_STATISTIC: return thePlayer->mSavedGroups.GetLastValue(inB);
+    case EE_SCENARIO_READ_STATISTIC: return ee_units_stats_value(thePlayer->mSavedGroups.mStats, (unsigned long)inB, 1);
     case EE_SCENARIO_READ_TIME: return ee_scenario_f32_bits(gWorld.mScenarioManager->mTime);
     case EE_SCENARIO_READ_TIME_OF_DAY: return ee_scenario_f32_bits(gWorld.GetTimeOfDay());
     case EE_SCENARIO_READ_DIFFICULTY: return gDifficultyLevel;
     case EE_SCENARIO_READ_CAPTURE_SEED: return ee_app_capture_active() ? ee_scenariocpp_capture(EE_SCENARIO_CAP_SEED, NULL, 0, 0) : -1;
     case EE_SCENARIO_READ_CONTINENT: return gContinentManager.GetContinentID(inA, inB);
-    case EE_SCENARIO_READ_TOWN_CONTAINS: return gWorld.GetPlayer(inA)->GetTown(inB)->HullContains(U2DPoint<long>(inC, inD));
+    case EE_SCENARIO_READ_TOWN_CONTAINS: return reinterpret_cast<EETown*>((uintptr_t)ee_units_lists_at(gWorld.GetPlayer(inA)->mLists, EE_UNITS_LISTS_TOWNS, (unsigned long)inB))->HullContains(U2DPoint<long>(inC, inD));
     case EE_SCENARIO_READ_CATEGORY_IN_SET: return gUnitSetManager.Contains((long)inA, (unsigned long)inB);
     case EE_SCENARIO_READ_UNIT_SET_COUNT: return gUnitSetManager.GetSize();
     case EE_SCENARIO_READ_OBJECT_PICK: return ee_scenario_en_object_pick_unit_type(gWorld.mScenarioManager->GetScenarioObject((unsigned long)inA));

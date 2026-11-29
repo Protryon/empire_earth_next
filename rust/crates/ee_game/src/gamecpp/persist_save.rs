@@ -344,7 +344,7 @@ fn mute(loading: bool, quiet: bool) -> i64 {
 /// after a host's non-quiet load the main game form opened and the next render waited for.
 fn unmute(loading: bool, quiet: bool) -> i64 {
     if !loading {
-        super::message::group_do(hp(O::PlActiveGroup, hp(O::WorldCurrentPlayer, 0, &[]), &[]), 7, 0);
+        super::message::group_do(crate::gamecpp::pobj(hp(O::WorldCurrentPlayer, 0, &[])).mActiveGroup as usize, 7, 0);
     }
     hf(O::PsSetMasterVolume, 0, &[], &[f32::from_bits(MASTER_VOLUME.load(Ordering::Relaxed))]);
     hf(O::PsSetMusicVolume, 0, &[], &[f32::from_bits(MUSIC_VOLUME.load(Ordering::Relaxed))]);
@@ -923,10 +923,10 @@ fn delete_text_twin(file: P) {
     let path = unsafe {
         let s = &*(file as *const ee_base::fs::spec::EeFsSpec);
         let text = |t: &ee_base::fs::spec::EeFsString| {
-            if t.string.is_null() {
+            if t.string().is_null() {
                 &[][..]
             } else {
-                std::slice::from_raw_parts(t.string as *const u8, t.length as usize)
+                std::slice::from_raw_parts(t.string() as *const u8, t.length() as usize)
             }
         };
         text_twin_path(text(&s.volume), text(&s.directory), text(&s.file))

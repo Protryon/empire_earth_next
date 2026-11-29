@@ -22,18 +22,13 @@ public:
     // Tells whether an effect of the kind covers a tile and affects the player
     bool HasAreaEffect(long inKind, long inX, long inY, long inPlayer)
     {
-        return this->EffectAtTile(inKind, inX, inY, inPlayer, false);
-    }
-    // Tells whether an effect of the kind covers a tile for the player
-    bool EffectAtTile(long inKind, long inX, long inY, long inPlayer, bool inMode)
-    {
-        return this->HasEffect(inKind, (float)inX, (float)inY, inPlayer, inMode, NULL);
+        return ee_screens_aem_find(this, inKind, (float)inX, (float)inY, (unsigned long)inPlayer, false, NULL) != NULL;
     }
     // 0x27b50d: the same test with the other mode of 0x27b4ce (last argument true)
     // Tells whether an immunity effect of the kind covers a tile against the player
     bool HasAreaEffect2(long inKind, long inX, long inY, long inPlayer)
     {
-        return this->EffectAtTile(inKind, inX, inY, inPlayer, true);
+        return ee_screens_aem_find(this, inKind, (float)inX, (float)inY, (unsigned long)inPlayer, true, NULL) != NULL;
     }
     // 0x27b4a2: whether 0x27b3d2 finds an area effect of inKind at (inX, inY) for inPlayer
     // (EEE2DMarchingIcons::IsIconShown passes its unit's list) (provisional name; types inferred)

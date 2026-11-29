@@ -57,7 +57,7 @@ public:
 };
 
 // "UWideString (<the text>)" and the string's checksum (ee_base error checksum.rs)
-inline void UWideString::GetChecksum(ESChecksum& ioChecksum) { ee_error_checksum_add_wide(ioChecksum.GetRust(), &this->mState); }
+inline void UWideString::GetChecksum(ESChecksum& ioChecksum) { ee_error_checksum_add_wide(ioChecksum.GetRust(), this->mState); }
 
 // ---- Random: URandom, URandomIntegers (C:\EEX\Low-Level Engine\Utilities\URandom.h, folded here in LLE/UI round 3;
 // the draws are ee_base random's)

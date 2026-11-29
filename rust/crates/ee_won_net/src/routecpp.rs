@@ -8,8 +8,6 @@
 //!   connection's hooks on its [`EeWonServerConn`](crate::servconn::EeWonServerConn)); the C++ is asked only for a
 //!   new `RoutingOp` and the two virtuals a derived connection may override (`RoutingOpCompleteHook`,
 //!   `GetUnsolicitedDerivedOp`).
-//! - [`ee_won_routeconn_request`]: a request helper by kind (`EE_WON_RTQ_*`), its values in the helper's parameter order,
-//!   set on a new op's members as the helper set them, then the op run async.
 //! - [`ee_won_routeop_send`]: `RoutingOp::SendRequest`'s base: the message after the connection's length field,
 //!   queued on the connection, and the op added to its list when it waits for a reply.
 //! - [`ee_won_smart_handle_input`]: `SmartRoutingConnection::HandleInput`: the chat input's action sent as its
@@ -354,35 +352,6 @@ pub fn request(conn: *mut c_void, kind: i32, values: &[Value], completion: *mut 
     let _local = hold(o);
     // SAFETY: the held op
     unsafe { n_op_run_async(o, -1) };
-}
-
-/// A request helper of a kind (`EE_WON_RTQ_*`) on the connection `conn` (a `RoutingConnection*`), its `count`
-/// values in the helper's parameter order (`num` a number or a buffer's presence; `data` / `len` a text's UTF-16
-/// little-endian units, a data type, a buffer's bytes, the recipients as 16-bit little-endian ids), with the
-/// completion (or null).
-///
-/// # Safety
-/// `conn` is a live connection; `values` holds `count` values whose bytes are valid for the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_routeconn_request(
-    conn: *mut c_void,
-    kind: i32,
-    values: *const crate::admin::EeWonAdminValue,
-    count: usize,
-    completion: *mut c_void,
-) {
-    let raw = if values.is_null() || count == 0 {
-        &[][..]
-    } else {
-        // SAFETY: the caller's contract
-        unsafe { std::slice::from_raw_parts(values, count) }
-    };
-    let v: Vec<Value> = raw
-        .iter()
-        // SAFETY: the caller's bytes
-        .map(|x| Value { num: x.num, bytes: unsafe { crate::ffi::bytes(x.data, x.len) }.to_vec() })
-        .collect();
-    request(conn, kind, &v, completion)
 }
 
 /// A new routing op of a type (`RoutingOpType`) on the connection `conn` (borrowed: the C++ op holds its reference;

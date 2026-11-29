@@ -14,8 +14,6 @@
 /// pointer tables until units round 11).
 constexpr static const size_t EE_UNIT_CLASS_EFFECTS = 29;
 
-constexpr static const size_t EE_UNIT_CLASS_RELATED = 6;
-
 /// The world's player slots (`RTSWorld::mPlayers`).
 constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 
@@ -29,10 +27,6 @@ struct EeWorldLayout {
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
   uint64_t stats_fields;
-  /// `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` in `EEPlayer`
-  uint64_t rts_player_fields;
-  uint64_t player_saved;
-  uint64_t player_fields;
   /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
   uint64_t map_fields;
   /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
@@ -66,15 +60,6 @@ struct EeWorldLayout {
   /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
   /// `goal_kind_at`)
   uint64_t action_type;
-  /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
-  uint64_t player_color;
-  uint64_t player_first_unit;
-  uint64_t player_selected_group;
-  /// `EEPlayer::mComputerPlayer` (an `EEComputerPlayer*`, 0 for a human)
-  uint64_t player_computer_player;
-  /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
-  /// player's Rust lists: `player_lists`)
-  uint64_t player_pending_units;
   /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
   uint64_t world_game_options;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
@@ -100,16 +85,6 @@ struct EeWorldLayout {
   /// `mUnit` (an `EEUnit*`), `mNext`
   uint64_t unit_node_unit;
   uint64_t unit_node_next;
-  /// `mViewedUnit`, `mSelectedViewedUnit` (`RTSUnit*`)
-  uint64_t player_viewed_unit;
-  uint64_t player_selected_viewed_unit;
-  /// `EEPlayer::mTechnologies` (an `EETechTree*`)
-  uint64_t player_technologies;
-  /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
-  uint64_t tech_tree_fields;
-  uint64_t node_fields;
-  /// `EETechTreeNode::mData` (an `RTSTechTreeNodeData*`: the record `EeTechNodeDataFields` itself)
-  uint64_t node_data;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
   /// `EeCpFields` in `EEComputerPlayer`
@@ -162,8 +137,6 @@ struct EeWorldLayout {
   uint64_t complex_heal_effect;
   /// `EEProductionEntry::mFlag` (a `long`)
   uint64_t build_entry_flag;
-  /// `EEHerd::mID` (an `unsigned short`)
-  uint64_t herd_id;
   /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
   /// `EEGraphicEffect*` members, `GetEffects()`)
   uint64_t class_projectile_class;
@@ -174,23 +147,6 @@ struct EeWorldLayout {
   /// `EEUnitGoal*`)
   uint64_t active_group_fields;
   uint64_t active_group_goal;
-  /// `EEComputerPlayer::mPlacement` (an `EECPPlacement*`) from the `EEPlayer*`; `EECPPlacement::mTownCenterTile`
-  /// (a `U2DPoint<long>`) and `mRust` (an `EeCpPlacement*`)
-  uint64_t cp_placement;
-  uint64_t placement_town;
-  uint64_t placement_rust;
-  /// `EEPlayer::mGroupLists` (an `EeUnitsPlayerGroups*`)
-  uint64_t player_group_lists;
-  /// `EEPlayer::mLists` (an `EeUnitsPlayerLists*`: player_body.rs)
-  uint64_t player_lists;
-  /// `EEPlayer::mActiveGroup`, `mGroups` (20 `EEGroup*`), `mHumanPlayer`, `mHealedUnitSet`, `mAirTraffic` (4
-  /// `EeUnitsAtc*`), `mLastUnit`
-  uint64_t player_active_group;
-  uint64_t player_groups;
-  uint64_t player_human_player;
-  uint64_t player_healed_unit_set;
-  uint64_t player_air_traffic;
-  uint64_t player_last_unit;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
   /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
@@ -200,11 +156,9 @@ struct EeWorldLayout {
   /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
   uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-  uint64_t player_unit_class_upgrades;
-  /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+  /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  uint64_t town_patrol_group;
-  /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
+  /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
   uint64_t player_name_text;
   uint64_t player_civ_name_text;
   /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
@@ -245,12 +199,6 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
-
-/// `&class->` effect `i` (the constructor's order; EEUnitClass.cpp's host).
-///
-/// # Safety
-/// `links` is a live class's record; `i` below 29.
-class EEGraphicEffect **ee_units_uc_effect_slot(EeUnitsUnitClassLinks *links, int32_t i);
 
 /// `&class->` related class `k`.
 ///

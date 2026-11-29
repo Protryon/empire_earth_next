@@ -523,12 +523,9 @@ impl GameHost for PassHost<'_> {
         views::class_of(c).terrain_types.get(terrain_type as usize).copied().unwrap_or(false)
     }
     fn max_starting_citizens(&mut self, player: u32) -> i32 {
-        let p = self.world.player(player);
-        // SAFETY: the live player's record
-        unsafe {
-            (*record::<crate::world::player_fields::EeUnitsPlayerFields>(p, layout().player_fields))
-                .mMaxStartingCitizens as i32
-        }
+        let p = crate::world::player_fields::fields_of(self.world.player(player) as u64);
+        // SAFETY: the game's live player, while the map is made on the simulation thread
+        unsafe { (*p).mMaxStartingCitizens as i32 }
     }
     fn create_unit_at_point(&mut self, owner: u32, class: u32, x: f32, y: f32, heading: f32) -> i32 {
         let c = views::class(class as i64);

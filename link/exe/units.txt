@@ -1,4 +1,3 @@
-052f3 05d47 Empire Earth/Actions/EEAWonNet.cpp
 0f53b 10bc7 Empire Earth/AI Thread/EEAIAStarBoundedPathGoalModifiers.cpp
 1ed2c 29f57 Empire Earth/AI Thread/EEAIContinentManager.cpp
 2c79f 2cc87 Empire Earth/AI Thread/EEAIRectangleArea.cpp
@@ -19,7 +18,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
 11b844 121c78 Empire Earth/Map/EEMap.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
-1240b3 1245bb RTS Engine/Map/RTSMiniMap.cpp
 1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 

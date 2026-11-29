@@ -108,8 +108,8 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => unsafe { ClassView::of(&t, a) }?.technology(),
         EE_UNITS_GOAL_HOST_X_UNIT_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
         EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => {
-            // SAFETY: a live player's pointer member
-            i64::from(unsafe { word(PlayerView::of(&t, a)?.handle(), layout().player_technologies) } != 0)
+            // SAFETY: a live player
+            i64::from(unsafe { PlayerView::of(&t, a) }?.tech_tree().is_some())
         }
         EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER => {
             let w = WorldView::global(&t)?;
@@ -119,10 +119,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             world_field!(stats_links(&u()?.stats()?), mCreationSound) as usize as i64
         }
         EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
-        EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => {
-            // SAFETY: the unit's player's pointer member
-            unsafe { word(u()?.player()?.handle(), layout().player_computer_player) as i64 }
-        }
+        EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_GOAL_HOST_X_GATHER_TIME => {
             let times: [c_long; 7] = world_field!(u()?.stats()?.fields(), mGatherTimes);
             *times.get(i0 as usize)? as i64

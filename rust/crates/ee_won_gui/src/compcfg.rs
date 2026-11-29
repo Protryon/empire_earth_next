@@ -184,16 +184,6 @@ pub enum EeWonCcOp {
     BgReset,
     /// `((Background*)c)->mImage = (Image*)a`.
     BgImage,
-    /// `((Background*)c)->mColor = a`.
-    BgColor,
-    /// `((Background*)c)->mBorderColor = a`.
-    BgBorder,
-    /// `((Background*)c)->mUseOffsets = a != 0`.
-    BgOffsets,
-    /// `((Background*)c)->mStretchImage = a != 0`.
-    BgStretch,
-    /// `((Background*)c)->mWantGrabBG = a != 0`.
-    BgGrab,
     /// The config factory `a` called: its config with a reference (`ConfigObject*`, NULL for none).
     AllocConfig,
     /// The component factory `a` called: its component with a reference (NULL for none).
@@ -2364,11 +2354,13 @@ fn bg_out(cx: &Cx, out: isize, bg: &EeWonCcBackground) {
     let o = out as *mut c_void;
     cx.call(EeWonCcOp::BgReset, o, 0, 0, 0, 0);
     cx.call(EeWonCcOp::BgImage, o, bg.image as isize, 0, 0, 0);
-    cx.call(EeWonCcOp::BgColor, o, bg.color as isize, 0, 0, 0);
-    cx.call(EeWonCcOp::BgBorder, o, bg.border_color as isize, 0, 0, 0);
-    cx.call(EeWonCcOp::BgOffsets, o, bg.use_offsets as isize, 0, 0, 0);
-    cx.call(EeWonCcOp::BgStretch, o, bg.stretch_image as isize, 0, 0, 0);
-    cx.call(EeWonCcOp::BgGrab, o, bg.want_grab_bg as isize, 0, 0, 0);
+    // SAFETY: `out` is a live Background (the game's or a driver world's), its record at EE_WON_BACKGROUND_AT
+    let r = unsafe { &mut *crate::records::background(out) };
+    r.mColor = bg.color;
+    r.mBorderColor = bg.border_color;
+    r.mUseOffsets = bg.use_offsets;
+    r.mStretchImage = bg.stretch_image;
+    r.mWantGrabBG = bg.want_grab_bg;
 }
 
 /// The table reader's reads made on the config's own object (cfgtab.rs, R6 WON lobby and network round 39: the

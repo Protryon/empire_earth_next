@@ -425,6 +425,22 @@ pub struct EeCxxUnitBehavior {
 pub struct EeCxxSoundInstance {
     _opaque: [u8; 0],
 }
+/// the player record's (ee_sim units player_objects.rs)
+pub struct EeCxxGroup {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxSelectedGroup {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxComputerPlayer {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxHumanPlayer {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxUnitSet {
+    _opaque: [u8; 0],
+}
 
 #[cfg(test)]
 mod tests {

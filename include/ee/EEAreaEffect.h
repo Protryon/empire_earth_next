@@ -22,8 +22,9 @@ class EEUnit;
 
 // From the original: ctor 0x27bf4b (the template, referenced; mLocation = (0, 0), mUnit = 0, mPlayer = 0, then
 // LoadMedia(false)), dtor 0x27bf9f (dereferences the template and the unit, then UnloadMedia), ??_G 0x27bf83.
-// Inherited from EeAreaEffectFields: mKind (the template's kind), mPlayer (the owner's player id), and the morale
-// from buildings' mMax, mCount, mDirty.
+// Inherited from EeAreaEffectFields: mKind (the template's kind), mPlayer (the owner's player id), the morale
+// from buildings' mMax, mCount, mDirty, and mLocation (+0x08), mTemplate (+0x10, referenced; EEE2DMarchingIcons
+// 0xe3b1d/0xe4132 read its kind and icon count) and mUnit (+0x14, referenced; the owner unit).
 class EEAreaEffect : public UReferenceCounter, public EeAreaEffectFields {
 public:
     EEAreaEffect(EEAreaEffectTemplate* inTemplate) { ee_screens_ae_construct((uintptr_t)this, (uintptr_t)inTemplate); }   // 0x27bf4b (and each kind's ctor)
@@ -45,11 +46,6 @@ public:
         ee_screens_ae_tick((uintptr_t)this, (uintptr_t)inUnit, inElapsed);
     }   // +0x48 (the healing 0x27ad56)
 
-    // +0x08 (= 0, 0; EEUnitAreaEffectList::MoveAndUpdate assigns it)
-    GE2DPoint mLocation;
-    // +0x10 (referenced; EEE2DMarchingIcons 0xe3b1d/0xe4132: its kind and icon count; ee/EEAreaEffectTemplate.h)
-    EEAreaEffectTemplate* mTemplate;
-    EEComplexUnit* mUnit;                   // +0x14 (referenced; the owner unit)
 };
 
 // sizeof 0x14 (EEComplexUnit holds two, at +0xe4 and +0xf8; the ctor stores vtable 0x446e6c at both). The

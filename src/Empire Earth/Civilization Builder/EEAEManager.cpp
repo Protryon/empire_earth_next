@@ -88,10 +88,6 @@ extern "C" uintptr_t ee_screenscpp_aem_list_count(uintptr_t inList)
 extern "C" uintptr_t ee_screenscpp_aem_list_at(uintptr_t inList, uintptr_t inIndex)
 { return (uintptr_t)((EEUnitAreaEffectList*)inList)->mItems[inIndex]; }
 extern "C" bool ee_screenscpp_aem_unit_protected(uintptr_t inUnit) { return ((EEComplexUnit*)inUnit)->IsProtected(); }
-extern "C" float ee_screenscpp_aem_effect_radius(uintptr_t inEffect)
-{ return ((EEAreaEffect*)inEffect)->mTemplate->mRadius; }
-extern "C" int64_t ee_screenscpp_aem_effect_kind(uintptr_t inEffect)
-{ return (int64_t)((EEAreaEffect*)inEffect)->mTemplate->mKind; }
 extern "C" void ee_screenscpp_aem_affecting_add(uintptr_t inUnit, uintptr_t inEffect)
 { ((EEComplexUnit*)inUnit)->mAffectingAreaEffects.Add((EEAreaEffect*)inEffect); }
 extern "C" uintptr_t ee_screenscpp_aem_effects_count(uintptr_t inManager)
@@ -111,7 +107,6 @@ extern "C" uintptr_t ee_screenscpp_aem_effects_at(uintptr_t inManager, uintptr_t
 // Load's, the save's and the load's fix-up's logic: area_effect_running.rs over the one-statement shims below (UI
 // lane round 11)
 #define AES_U(u) ((EEComplexUnit*)(u))
-#define AES_E(e) ((EEAreaEffect*)(e))
 extern "C" uintptr_t ee_screenscpp_aes_own_count(uintptr_t inUnit) { return AES_U(inUnit)->mAreaEffects.mItems.size(); }
 extern "C" uintptr_t ee_screenscpp_aes_own_at(uintptr_t inUnit, uintptr_t inIndex)
 { return (uintptr_t)AES_U(inUnit)->mAreaEffects.mItems[inIndex]; }
@@ -119,15 +114,9 @@ extern "C" uintptr_t ee_screenscpp_aes_affecting_count(uintptr_t inUnit)
 { return AES_U(inUnit)->mAffectingAreaEffects.mItems.size(); }
 extern "C" uintptr_t ee_screenscpp_aes_affecting_at(uintptr_t inUnit, uintptr_t inIndex)
 { return (uintptr_t)AES_U(inUnit)->mAffectingAreaEffects.mItems[inIndex]; }
-extern "C" float ee_screenscpp_aes_effect_x(uintptr_t inEffect) { return AES_E(inEffect)->mLocation.mX; }
-extern "C" float ee_screenscpp_aes_effect_y(uintptr_t inEffect) { return AES_E(inEffect)->mLocation.mY; }
-extern "C" void ee_screenscpp_aes_set_x(uintptr_t inEffect, float inV) { AES_E(inEffect)->mLocation.mX = inV; }
-extern "C" void ee_screenscpp_aes_set_y(uintptr_t inEffect, float inV) { AES_E(inEffect)->mLocation.mY = inV; }
 extern "C" uintptr_t ee_screenscpp_aes_world_unit(uint64_t inId)
 { return (uintptr_t)::gWorld.GetUnit((unsigned long)inId); }
 extern "C" void ee_screenscpp_aes_affecting_clear(uintptr_t inUnit) { AES_U(inUnit)->mAffectingAreaEffects.Clear(); }
-extern "C" void ee_screenscpp_aes_clear_effects() { ee_screens_aem_clear_effects((uintptr_t)&gAEManager); }
-extern "C" void ee_screenscpp_aes_add_active(uintptr_t inEffect) { gAEManager.mEffects.Add(AES_E(inEffect)); }
 extern "C" void ee_screenscpp_aes_debug_lost(uint64_t inCount)
 { ESDebugOut("EEAEManager: %lu saved area effects are not the loaded ones\n", (unsigned long)inCount); }
 extern "C" void ee_screenscpp_aes_after_load(uintptr_t inState)
@@ -170,8 +159,6 @@ extern "C" uintptr_t ee_screenscpp_aem_template_at(uintptr_t inManager, uintptr_
 extern "C" void ee_screenscpp_aem_templates_clear(uintptr_t inManager) { AEM_M(inManager)->mTemplates.clear(); }
 extern "C" uintptr_t ee_screenscpp_aem_effect_new(uintptr_t inT)
 { return (uintptr_t)new EEAreaEffect((EEAreaEffectTemplate*)inT); }
-extern "C" void ee_screenscpp_aem_set_effect_player(uintptr_t inEffect, uintptr_t inUnit)
-{ ((EEAreaEffect*)inEffect)->mPlayer = AEM_U(inUnit)->mPlayer->mPlayerID; }
 
 // C:\EEX\Empire Earth\Civilization Builder\EEAreaEffect.cpp (name from RTTI EEAreaEffect; folder inferred: no
 // __FILE__; the area-effect units sit between EEWonNetAvailableGameFormManager.cpp and the civilization builder's).
@@ -242,7 +229,6 @@ extern "C" void ee_screenscpp_aeh_set_cloakable_own(uintptr_t inT)
 { AE_T(inT)->SetCloakableChain(AE_T(inT)->mUnitClass->mIsCloakable); }
 extern "C" void ee_screenscpp_aeh_minimap_hide(uintptr_t inT)
 { ee_gamecpp_minimap_move_unit(gMiniMap, AE_T(inT), -10000, (long)(-10000), AE_T(inT)->mTileX, AE_T(inT)->mTileY); }
-extern "C" uintptr_t ee_screenscpp_aeh_owner(uintptr_t inEffect) { return (uintptr_t)AE_E(inEffect)->mUnit; }
 extern "C" void ee_screenscpp_aeh_rect_top(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mTop = inV; }
 extern "C" void ee_screenscpp_aeh_rect_left(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mLeft = inV; }
 extern "C" void ee_screenscpp_aeh_rect_right(int32_t inV) { EEScratch<U2DRectangle<long>>(kScratchAERect).mRight = inV; }
@@ -254,17 +240,8 @@ extern "C" int32_t ee_screenscpp_aeh_count_in_range(uintptr_t inEffect, int32_t 
 { return EEGetUnitsInRectangle(EEScratch<U2DRectangle<long>>(kScratchAERect), EEScratch<std::vector<EEComplexUnit*>>(kScratchAEUnits), EEAEMFBBuildingInRange(U2DPoint<long>(inX, inY), gWorld.mPlayers[AE_E(inEffect)->mPlayer], inRange), true); }
 
 // the effect's and the template's C++ objects for area_effect_obj.rs (UI lane round 12)
-extern "C" uintptr_t ee_screenscpp_ae_fields(uintptr_t inEffect)
-{ return (uintptr_t)static_cast<EeAreaEffectFields*>(AE_E(inEffect)); }
-extern "C" uintptr_t ee_screenscpp_ae_template(uintptr_t inEffect) { return (uintptr_t)AE_E(inEffect)->mTemplate; }
-extern "C" uintptr_t ee_screenscpp_ae_template_fields(uintptr_t inT)
-{ return (uintptr_t)static_cast<EeAreaEffectTemplateFields*>((EEAreaEffectTemplate*)inT); }
-extern "C" void ee_screenscpp_ae_set_template(uintptr_t inEffect, uintptr_t inT)
-{ AE_E(inEffect)->mTemplate = (EEAreaEffectTemplate*)inT; }
 extern "C" void ee_screenscpp_ae_template_reference(uintptr_t inT) { ((EEAreaEffectTemplate*)inT)->Reference(); }
 extern "C" void ee_screenscpp_ae_template_dereference(uintptr_t inT) { ((EEAreaEffectTemplate*)inT)->Dereference(); }
-extern "C" void ee_screenscpp_ae_set_unit(uintptr_t inEffect, uintptr_t inUnit)
-{ AE_E(inEffect)->mUnit = AE_T(inUnit); }
 extern "C" void ee_screenscpp_ae_unit_reference(uintptr_t inUnit) { AE_T(inUnit)->Reference(); }
 extern "C" void ee_screenscpp_ae_unit_dereference(uintptr_t inUnit) { AE_T(inUnit)->Dereference(); }
 extern "C" int64_t ee_screenscpp_ae_morale_bonus() { return (int64_t)gWorld.GetGameVariant()->mMoraleBonus; }
@@ -294,7 +271,7 @@ void EEAreaEffect::Dump(FILE* inFile)
 
 long EEAreaEffect::Checksum()
 {
-    return ee_area_effect_checksum(this, this->mLocation.mX, this->mLocation.mY, this->mUnit != NULL ? (long)this->mUnit->mUnitID : 0);
+    return ee_area_effect_checksum(this, this->mUnit != NULL ? (long)this->mUnit->mUnitID : 0);
 }
 
 // C:\EEX\Empire Earth\Civilization Builder\EEAreaEffectTemplate.cpp (name from RTTI EEAreaEffectTemplate; folder
@@ -317,8 +294,6 @@ extern "C" void ee_screenscpp_ael_remove(uintptr_t inList, uintptr_t inEffect)
 { AEL_L(inList)->UReferenceContainer<EEAreaEffect*>::Remove(AEL_E(inEffect)); }
 extern "C" void ee_screenscpp_ael_add(uintptr_t inList, uintptr_t inEffect)
 { AEL_L(inList)->UReferenceContainer<EEAreaEffect*>::Add(AEL_E(inEffect)); }
-extern "C" void ee_screenscpp_ael_set_location(uintptr_t inEffect, float inX, float inY)
-{ AEL_E(inEffect)->mLocation = GE2DPoint(inX, inY); }
 extern "C" uintptr_t ee_screenscpp_ael_t_effect(uintptr_t inT) { return (uintptr_t)AEL_T(inT)->mGraphicEffect; }
 extern "C" uintptr_t ee_screenscpp_ael_t_effect18(uintptr_t inT) { return (uintptr_t)AEL_T(inT)->mGraphicEffect18; }
 extern "C" uintptr_t ee_screenscpp_ael_t_media(uintptr_t inT) { return (uintptr_t)AEL_T(inT)->mMedia; }
@@ -341,11 +316,6 @@ extern "C" void ee_screenscpp_ael_list_free(uintptr_t inList) { delete AEL_L(inL
 //         player, location, checksum, strength, radius, scale, immunity, the three modifiers of a probe value, the
 //         morale count, and its Covers of its own unit; each affecting effect as its owner and index; then the active
 //         list the same way and the running state's save bytes (EEAESaveRunningState)
-extern "C" int64_t ee_screenscpp_aec_checksum(uintptr_t inEffect)
-{ return (int64_t)((EEAreaEffect*)inEffect)->Checksum(); }
-extern "C" uintptr_t ee_screenscpp_aec_template_count() { return gAEManager.mTemplates.size(); }
-extern "C" uintptr_t ee_screenscpp_aec_template_at(uintptr_t inIndex)
-{ return (uintptr_t)gAEManager.mTemplates[inIndex]; }
 extern "C" int32_t ee_screenscpp_aec_effect_index(uintptr_t inEffect)
 { return (int32_t)ee_gfx_geffect_index_of(static_cast<const EEGraphicEffect*>((EEGraphicEffect*)inEffect)); }
 extern "C" uint64_t ee_screenscpp_aec_media_count() { return (uint64_t)EEMedia::GetCount(); }

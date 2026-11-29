@@ -25,7 +25,7 @@ use crate::combat::walks_ffi::TargetCallbacks;
 // ---- the statements (`unit` the searching complex unit, `a` an object, `c` a value or a pointer, `f` floats)
 /// unit `a`'s `mPlayer == unit->mPlayer`
 pub const EE_UNITS_SR_SAME_PLAYER: i32 = 1;
-/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0`
+/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0` (the game's host answers it from the records)
 pub const EE_UNITS_SR_ENEMY: i32 = 2;
 /// complex unit `a`'s `mHitPoints`
 pub const EE_UNITS_SR_HIT_POINTS: i32 = 3;
@@ -643,8 +643,12 @@ mod game {
             }
             use crate::units::rec;
             use std::ptr::addr_of;
-            // SAFETY: the search runs inside the C++ call that handed over its live objects (the record members
-            // first: units round 15)
+            // SAFETY (both): the search runs inside the C++ call that handed over its live objects (the record
+            // members first: units round 15)
+            if op == EE_UNITS_SR_ENEMY {
+                // the searching unit's player at war with unit `a`'s
+                return i64::from(unsafe { crate::units::cu_view::units_enemy_state(unit, a) } != 0);
+            }
             unsafe {
                 match op {
                     EE_UNITS_SR_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,

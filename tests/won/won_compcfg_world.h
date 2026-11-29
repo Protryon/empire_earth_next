@@ -1,6 +1,7 @@
 #include "rust/won_net/ffi_parse.h"
 #include "rust/won_gui/shell.h"
 #include "rust/won_gui/skinobj.h"
+#include "rust/won_gui/records.h" // EeWonBackgroundRec
 // The stand-in world of won_compcfg_test.cpp, included once in each of its two namespaces (Orig: the deleted units'
 // statements, won_compcfg_orig.h; Port: the game's forwards and host, include/ee/wonapi/WONCompCfg.inl, over ee_won_gui
 // compcfg.rs). Every object is counted: the census after each step lists what lives and its references; every
@@ -101,8 +102,9 @@ static intptr_t ee_won_guicpp_shell_call = 0;
 static void ee_won_skin_ensure(intptr_t) { tr("skin ensure"); }
 static Component* WONShellNew(EeWonShellKind, intptr_t, intptr_t, intptr_t) { return NULL; } // (the GUI's registrations' shells: not this golden's)
 
-struct Background {
-    SmartPtr<Image> mImage; int mColor, mBorderColor; bool mUseOffsets, mStretchImage, mWantGrabBG; SmartPtr<Component> mComponent;
+// the game's Background's layout: its plain members the record EeWonBackgroundRec (compcfg.rs writes it in place)
+struct Background : EeWonBackgroundRec {
+    SmartPtr<Image> mImage; SmartPtr<Component> mComponent;
     void Init() { mColor = -1; mBorderColor = -1; mUseOffsets = true; mStretchImage = false; mWantGrabBG = false; }
     Background() { Init(); mColor = (int)0x8000000d; }
     Background(Image* i) { Init(); mImage = i; }

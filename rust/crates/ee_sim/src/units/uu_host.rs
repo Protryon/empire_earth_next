@@ -27,7 +27,6 @@ extern "C" {
     fn ee_units_uu_host_tiles_new() -> *mut c_void;
     fn ee_units_uu_host_tiles_delete(v: *mut c_void);
     fn ee_units_uu_host_container_continent(container: u64, unit: u64) -> u64;
-    fn ee_units_uu_host_reserved(group: u64, point: *const f32) -> u8;
     fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
     fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_uu_host_player(which: i32, player: u64, value: i32) -> i32;
@@ -303,7 +302,7 @@ impl UuHost for Game {
     }
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         // SAFETY: a live group; three floats
-        unsafe { ee_units_uu_host_reserved(group, point.as_ptr()) != 0 }
+        unsafe { crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0 }
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         let mut out = [0.0; 3];

@@ -120,7 +120,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CxSet2DPosition: CX->Set2DPosition(*(const U2DPoint<float>*)a[0]);
         break;
     case O::CxU0DC: return P64(&CX->mU0DC);
-    case O::GroupTell: ((EEActiveGroup*)p)->TellGroup((EEComplexUnit*)a[0], PT(1));
+    case O::GroupTell: ee_units_group_tell((EEActiveGroup*)p, (EEComplexUnit*)a[0], (const float(*)[3])&PT(1).mX);
         break;
     case O::CxSetLauncherClass: CX->SetLauncherClass((EEUnitClass*)a[0]);
         break;
@@ -183,9 +183,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlRemoveWonder: PL->RemoveWonder((EEComplexUnit*)a[0]);
         break;
-    case O::PlDeselect: PL->DeselectUnit((EEUnit*)a[0]);
+    case O::PlDeselect: ee_units_selection(PL, 7, static_cast<EEUnit*>((EEUnit*)a[0]), 0, NULL, 0, false, false);
         break;
-    case O::PlOffMapInfo: return P64((EEWUnitsOffMapInfo*)ee_units_off_map_info(PL->mLists, (int64_t)(uintptr_t)(void*)((EEComplexUnit*)a[0])));
+    case O::PlOffMapInfo: return P64(ee_units_off_map_info(PL->mLists, (int64_t)(uintptr_t)(void*)static_cast<EEComplexUnit*>((EEComplexUnit*)a[0])));
     case O::OffMapSetReason: ((EEWUnitsOffMapInfo*)p)->mReason = (long)a[0];
         break;
     // the world, the map, the physics

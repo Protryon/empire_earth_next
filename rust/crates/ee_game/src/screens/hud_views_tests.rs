@@ -5,7 +5,7 @@ use std::mem::offset_of;
 use std::os::raw::{c_long, c_ulong};
 
 use ee_sim::world::layout::{self, EeWorldLayout};
-use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
+use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
@@ -55,13 +55,8 @@ struct FakeStats {
 #[repr(C)]
 #[derive(Default)]
 struct FakePlayer {
-    first_unit: usize,
-    selected_group: usize,
-    selected_viewed: usize,
-    technologies: usize,
-    rts: EeUnitsRtsPlayerFields,
-    saved: EeUnitsPlayerSaved,
-    fields: EeUnitsPlayerFields,
+    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
+    head: EePlayerHead,
 }
 
 /// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
@@ -83,9 +78,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        rts_player_fields: offset_of!(FakePlayer, rts) as u64,
-        player_saved: offset_of!(FakePlayer, saved) as u64,
-        player_fields: offset_of!(FakePlayer, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -97,12 +89,8 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         complex_command: offset_of!(FakeUnit, command) as u64,
         action_type: 0,
         complex_location: offset_of!(FakeUnit, location) as u64,
-        player_first_unit: offset_of!(FakePlayer, first_unit) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
-        player_selected_group: offset_of!(FakePlayer, selected_group) as u64,
-        player_selected_viewed_unit: offset_of!(FakePlayer, selected_viewed) as u64,
-        player_technologies: offset_of!(FakePlayer, technologies) as u64,
         rts_world_fields: offset_of!(FakeWorld, rts) as u64,
         world_fields: offset_of!(FakeWorld, fields) as u64,
         world_address: world as u64,
@@ -119,11 +107,11 @@ fn hud_reads_over_the_views() {
     let mut world = Box::<FakeWorld>::default();
     let mut me = Box::<FakePlayer>::default();
     let mut enemy = Box::<FakePlayer>::default();
-    me.rts.mPlayerID = 1;
-    enemy.rts.mPlayerID = 2;
-    enemy.saved.mEnemies[1] = 1;
-    me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
-    me.saved.mGameResult = 3;
+    me.head.rts.mPlayerID = 1;
+    enemy.head.rts.mPlayerID = 2;
+    enemy.head.saved.mEnemies[1] = 1;
+    me.head.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
+    me.head.saved.mGameResult = 3;
     world.rts.mPlayers[1] = addr(&*me) as *mut _;
     world.rts.mPlayers[2] = addr(&*enemy) as *mut _;
     world.fields.mCurrentPlayer = 1;
@@ -182,8 +170,8 @@ fn hud_reads_over_the_views() {
     let selection: Vec<usize> = vec![addr(&*citizen), addr(&*airport)];
     let units: Vec<u64> = selection.iter().map(|&u| u as u64).collect();
     let group = ee_sim::units::group_obj::detached(&units);
-    me.selected_group = group as usize;
-    me.selected_viewed = addr(&*airport);
+    me.head.objects.mSelectedGroup = group as usize as *mut _;
+    me.head.objects.mSelectedViewedUnit = addr(&*airport) as *mut _;
     let c = addr(&*citizen) as i64;
     let p = addr(&*airport) as i64;
 
@@ -286,10 +274,10 @@ fn hud_reads_over_the_views() {
     assert!(!airport_selected(Some(2)) && !airport_selected(Some(17)));
 
     // the diplomacy form's player: the enemy's enemies, resources from food on, the tribute fee
-    enemy.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
-    enemy.saved.mSendChatMessage[4] = true;
-    enemy.fields.mTributeFee = 0.25;
-    enemy.rts.mSlot = 3;
+    enemy.head.saved.mResourceCaps = [9, 9, 1, 2, 3, 4, 5];
+    enemy.head.saved.mSendChatMessage[4] = true;
+    enemy.head.fields.mTributeFee = 0.25;
+    enemy.head.rts.mSlot = 3;
     let d = diplomacy_player(2, || true).unwrap();
     assert_eq!((d.player_id, d.slot, d.human, d.resources, d.enemies[1]), (2, 3, true, [1, 2, 3, 4, 5], 1));
     assert!(d.send_chat[4] && !d.send_chat[3] && d.tribute_fee == 0.25);
@@ -314,7 +302,7 @@ fn hud_reads_over_the_views() {
     citizen.complex.mIsCommandable = true;
     citizen.rts.mTileX = -10000;
     stats.fields.mMaxVelocity = 2.5;
-    me.first_unit = addr(&*citizen);
+    me.head.objects.mFirstUnit = addr(&*citizen) as *mut _;
     let mut keep = Vec::new();
     let units = hot_key_units(true, [1.0, 2.0], &mut keep);
     assert_eq!(keep, vec![c as u64, 0]);

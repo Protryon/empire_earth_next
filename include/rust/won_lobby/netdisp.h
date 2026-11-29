@@ -117,6 +117,9 @@ ptrdiff_t ee_won_netdisp_call(EeWonNetDispHostFn host,
                               ptrdiff_t a,
                               ptrdiff_t b);
 
+/// Gives the game's host.
+void ee_won_netdisp_set_host(EeWonNetDispHostFn host);
+
 }  // extern "C"
 
 #endif  // EE_RUST_WON_LOBBY_NETDISP_H

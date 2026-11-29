@@ -41,7 +41,7 @@ pub unsafe fn path_find(
 ) -> c_long {
     for &d in directories {
         let mut directory = TempSpec::copy_of(d);
-        if ee_fs_spec_first_file(&mut directory.0, (*name).string, found, startup_volume, startup_directory)
+        if ee_fs_spec_first_file(&mut directory.0, (*name).string(), found, startup_volume, startup_directory)
             == status::OK as c_long
         {
             ee_fs_spec_assign(out_directory, found);
@@ -55,8 +55,8 @@ pub unsafe fn path_find(
         crate::ustring::ee_ustring_init_copy(lowered.us(), (*name).usc());
         ee_ustring_change_case(lowered.us(), false);
         let mut member: *mut EeFsMemFile = std::ptr::null_mut();
-        let result = ee_fs_arch_find(archive, lowered.string, &mut member);
-        crate::ustring::ee_ustring_free(lowered.us());
+        let result = ee_fs_arch_find(archive, lowered.string(), &mut member);
+        lowered.free();
         if result == status::OK as c_long {
             ee_fs_spec_assign(out_directory, &(*archive).archive_file);
             *out_member = member;
@@ -93,7 +93,7 @@ pub unsafe fn path_list_directories(
     ee_fs_spec_init(&mut file.0, startup_volume, startup_directory);
     let mut name = EeFsString::with_capacity(260);
     for &root in directories {
-        let root_length = (*root).volume.length.wrapping_add((*root).directory.length);
+        let root_length = (*root).volume.length().wrapping_add((*root).directory.length());
         let mut directory = TempSpec::copy_of(root);
         result = ee_fs_spec_first_file(&mut directory.0, pattern, &mut file.0, startup_volume, startup_directory);
         while result == status::OK as c_long {
@@ -104,12 +104,12 @@ pub unsafe fn path_list_directories(
             let mut whole = EeFsString::blank();
             path.push(0);
             crate::ustring::ee_ustring_init_text(whole.us(), path.as_ptr().cast());
-            ee_ustring_copy(name.us(), whole.usc(), root_length, whole.length.wrapping_sub(root_length), 0, false);
-            crate::ustring::ee_ustring_free(whole.us());
-            sink(context, name.string);
+            ee_ustring_copy(name.us(), whole.usc(), root_length, whole.length().wrapping_sub(root_length), 0, false);
+            whole.free();
+            sink(context, name.string());
             result = ee_fs_spec_next_file(&mut directory.0, &mut file.0);
         }
     }
-    crate::ustring::ee_ustring_free(name.us());
+    name.free();
     result
 }

@@ -13,7 +13,9 @@ use crate::records::{EeClientFields, EeEnvironmentFields, EeGameStateFields, EeS
 use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
 use ee_data::tables::EeDataTerrainFields;
 
+use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
+use crate::units::player_objects::EeUnitsPlayerObjects;
 use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -73,10 +75,29 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields` (virtual: a vtable first).
+    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields, EeUnitsPlayerObjects` (virtual: a
+    /// vtable first). Rust reads a player's records at these offsets (`PlayerView`, `objects_of`).
     pub struct PlayerHead for "EEPlayer" {
         head { vptr: VTablePointer }
-        records { rts: EeUnitsRtsPlayerFields, saved: EeUnitsPlayerSaved, fields: EeUnitsPlayerFields }
+        records {
+            rts: EeUnitsRtsPlayerFields,
+            saved: EeUnitsPlayerSaved,
+            fields: EeUnitsPlayerFields,
+            objects: EeUnitsPlayerObjects,
+        }
+    }
+}
+
+impl Default for PlayerHead {
+    /// a null vtable pointer and default records (the test fakes embed a head at offset 0)
+    fn default() -> Self {
+        PlayerHead {
+            vptr: VTablePointer(std::ptr::null()),
+            rts: Default::default(),
+            saved: Default::default(),
+            fields: Default::default(),
+            objects: Default::default(),
+        }
     }
 }
 
@@ -164,6 +185,22 @@ ee_base::record_head! {
     }
 }
 
+ee_base::record_head! {
+    /// `EEAreaEffect : UReferenceCounter, EeAreaEffectFields` (each kind's class derives from it alone).
+    pub struct AreaEffectHead for "EEAreaEffect" {
+        head { counter: UReferenceCounterHead }
+        records { fields: EeAreaEffectFields }
+    }
+}
+
+ee_base::record_head! {
+    /// `EEAreaEffectTemplate : UReferenceCounter, EeAreaEffectTemplateFields` (likewise).
+    pub struct AreaEffectTemplateHead for "EEAreaEffectTemplate" {
+        head { counter: UReferenceCounterHead }
+        records { fields: EeAreaEffectTemplateFields }
+    }
+}
+
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
     RtsUnitHead::BASES,
@@ -183,6 +220,8 @@ pub const HEADS: &[&[RecordBase]] = &[
     TerrainTableHead::BASES,
     ServerHead::BASES,
     ClientHead::BASES,
+    AreaEffectHead::BASES,
+    AreaEffectTemplateHead::BASES,
 ];
 
 /// The C++ hands its compiler's record bases (`EE_RECORD_BASE`, ee/EERecordBase.h) once at start-up: false, with each

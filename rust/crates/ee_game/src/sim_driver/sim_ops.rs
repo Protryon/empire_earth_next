@@ -85,7 +85,6 @@ pub enum EeSimDriverSim {
     DmUnitChecksum,
     DmComplexChecksum,
     DmActiveUnitId,
-    DmTownPatrol,
     DmTownHullCount,
     DmTownHullX,
     DmTownHullY,

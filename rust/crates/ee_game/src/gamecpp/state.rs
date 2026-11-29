@@ -9,6 +9,7 @@
 // the C++'s own casts and loops, kept as written
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::bool_comparison)]
 
+use crate::gamecpp::{cpf, pobj};
 use std::ffi::{c_long, c_ulong, c_void};
 
 use ee_base::math::types::Ge3DPoint;
@@ -392,8 +393,7 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
             } else {
                 h(O::PlSetNameFromSlot, pl, &[pa(l.slot.0)]);
-                // SAFETY: the player's live computer player
-                unsafe { (*super::records::cp_fields(hp(O::EgComputer, pl, &[]))).mReplaceOnLoad = true };
+                cpf(pobj(pl).mComputerPlayer as P).mReplaceOnLoad = true;
             }
             copy_slot(l.other.0, opt_slot(mine, i));
             slot_fields(l.other.0).mType = slot_fields(l.slot.0).mType;

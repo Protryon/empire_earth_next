@@ -225,7 +225,8 @@ impl EeWonAuthCtx {
         }
     }
 
-    /// `GetServerContext()`: a new reference the caller adopts, or NULL.
+    /// `GetServerContext()`: a new reference the caller adopts, or NULL (the tests' view of the slot).
+    #[cfg(test)]
     pub(crate) fn server_context(&self) -> *mut c_void {
         let _l = self.lock.lock();
         let p = *lock(&self.servers.obj) as *mut c_void;
@@ -500,15 +501,6 @@ pub unsafe extern "C" fn ee_won_authctx_refresh_block(c: *const EeWonAuthCtx, ti
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_authctx_set_server_context(c: *const EeWonAuthCtx, servers: *mut c_void) {
     unsafe { ctx(c) }.set_server_context(servers)
-}
-
-/// `GetServerContext()`: a new reference the caller adopts, or NULL.
-///
-/// # Safety
-/// `c` a live context.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_authctx_server_context(c: *const EeWonAuthCtx) -> *mut c_void {
-    unsafe { ctx(c) }.server_context()
 }
 
 /// `GetServerContext()`'s object without a reference of its own (R6 WON round 33: the C++ SmartPtr takes one; the

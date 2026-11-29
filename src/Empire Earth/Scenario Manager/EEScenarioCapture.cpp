@@ -7,7 +7,7 @@
 #include "lle/LowLevelEngine.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
-#include "ee/EEComputerPlayer.h"
+#include "ee/EEPlayer.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMCondition.h"
 #include "ee/EESMTrigger.h"
@@ -33,7 +33,6 @@ EESMArea* SA(const void* p) { return (EESMArea*)p; }
 EEUnit* SU(const void* p) { return (EEUnit*)p; }
 EEComplexUnit* SX(const void* p) { return (EEComplexUnit*)p; }
 EEPlayer* SP(const void* p) { return (EEPlayer*)p; }
-EEComputerPlayer* SCP(const void* p) { return (EEComputerPlayer*)p; }
 FSMemoryFile& SF(int64_t inFile) { return *(FSMemoryFile*)(intptr_t)inFile; }
 const std::vector<long>* SV(const void* p) { return (const std::vector<long>*)p; }
 int64_t P(const void* p) { return (int64_t)(intptr_t)p; }

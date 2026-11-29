@@ -105,7 +105,7 @@ impl crate::screens::hud_ctl::HudHost for ChatCpp {
                     let e = *ee_ge_text_extent_of(t);
                     let at = *ee_ge_text_location(t);
                     f[..6].copy_from_slice(&[e.left, e.top, e.right, e.bottom, at.x, at.y]);
-                    return (*(ee_ge_text_string(t) as *const CppWide)).s.length as i64;
+                    return (*(*(ee_ge_text_string(t) as *const CppWide)).rec).length as i64;
                 }
                 EE_SCREENS_CHL_LOCATE => {
                     let at = ee_ge_text_location(p.texts[which]);
@@ -120,21 +120,20 @@ impl crate::screens::hud_ctl::HudHost for ChatCpp {
                 EE_SCREENS_CHL_SET_MESSAGE => {
                     if b >= 0 {
                         // the message's first b characters (UWideString::CopyString), set as the text
-                        let mut cut: CppWide = core::mem::zeroed();
-                        ee_base::ustring::ee_uwstring_init(&mut cut.s);
+                        let mut cut = CppWide { rec: ee_base::ustring::ee_uwstring_new() };
                         let m = a as *const CppWide;
-                        ee_base::ustring::ee_uwstring_copy_text(&mut cut.s, (*m).s.string, b as core::ffi::c_ulong);
+                        ee_base::ustring::ee_uwstring_copy_text(cut.rec, (*(*m).rec).string, b as core::ffi::c_ulong);
                         ee_ge_text_set_text(p.texts[1], &cut as *const CppWide as *const c_void);
-                        ee_base::ustring::ee_uwstring_free(&mut cut.s);
+                        cut.free();
                     } else {
                         ee_ge_text_set_text(p.texts[1], a as *const c_void);
                     }
                 }
-                EE_SCREENS_CHL_LENGTH => return (*(a as *const CppWide)).s.length as i64,
+                EE_SCREENS_CHL_LENGTH => return (*(*(a as *const CppWide)).rec).length as i64,
                 EE_SCREENS_CHL_CUT => {
                     // UIGetStringCutOffIndex(message, the message text's font, b, true, true): each character
                     // measured as a fresh GEText of that font would (ee_ui cutoff.rs)
-                    let s = (*(a as *const CppWide)).s.string;
+                    let s = (*(*(a as *const CppWide)).rec).string;
                     let text = if s.is_null() { &[0u8][..] } else { core::ffi::CStr::from_ptr(s).to_bytes_with_nul() };
                     let t = p.texts[1];
                     let mut last = 0.0f32;

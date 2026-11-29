@@ -21,10 +21,6 @@ pub struct EeWorldLayout {
     pub unit_class_fields: u64,
     /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
     pub stats_fields: u64,
-    /// `EeUnitsRtsPlayerFields`, `EeUnitsPlayerSaved` and `EeUnitsPlayerFields` in `EEPlayer`
-    pub rts_player_fields: u64,
-    pub player_saved: u64,
-    pub player_fields: u64,
     /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
     pub map_fields: u64,
     /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
@@ -62,15 +58,8 @@ pub struct EeWorldLayout {
     /// `goal_kind_at`)
     pub action_type: u64,
     // ---- RTSPlayer / EEPlayer
-    /// `mColor` (a `GEColor`: red, green, blue floats), `mFirstUnit`, `EEPlayer::mSelectedGroup`
-    pub player_color: u64,
-    pub player_first_unit: u64,
-    pub player_selected_group: u64,
-    /// `EEPlayer::mComputerPlayer` (an `EEComputerPlayer*`, 0 for a human)
-    pub player_computer_player: u64,
-    /// lane P: the `std::vector<RTSUnit*>` `mPendingUnits` (the allies, sight sharers, towns and herds are the
-    /// player's Rust lists: `player_lists`)
-    pub player_pending_units: u64,
+    // The player's records (its plain members, pointer members and colours) are read through `EePlayerHead` (units
+    // player_objects.rs), not here (the records pilot, player/tech rounds 5 and 6)
     // ---- RTSWorld / EEWorld
     /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
     pub world_game_options: u64,
@@ -100,18 +89,7 @@ pub struct EeWorldLayout {
     /// `mUnit` (an `EEUnit*`), `mNext`
     pub unit_node_unit: u64,
     pub unit_node_next: u64,
-    // ---- EEPlayer (the renderer's reads, Lane R)
-    /// `mViewedUnit`, `mSelectedViewedUnit` (`RTSUnit*`)
-    pub player_viewed_unit: u64,
-    pub player_selected_viewed_unit: u64,
     // ---- the tech tree and the computer player (lane A round 2: the Lua AI's bindings; tech_view.rs)
-    /// `EEPlayer::mTechnologies` (an `EETechTree*`)
-    pub player_technologies: u64,
-    /// `EeTechTreeFields` in `EETechTree`, `EeTechNodeFields` in `EETechTreeNode`
-    pub tech_tree_fields: u64,
-    pub node_fields: u64,
-    /// `EETechTreeNode::mData` (an `RTSTechTreeNodeData*`: the record `EeTechNodeDataFields` itself)
-    pub node_data: u64,
     /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
     pub tech_host: u64,
     /// `EeCpFields` in `EEComputerPlayer`
@@ -167,8 +145,6 @@ pub struct EeWorldLayout {
     pub complex_heal_effect: u64,
     /// `EEProductionEntry::mFlag` (a `long`)
     pub build_entry_flag: u64,
-    /// `EEHerd::mID` (an `unsigned short`)
-    pub herd_id: u64,
     /// `EEUnitClass::mProjectileClass` (an `EEUnitClass*`) and `mAttachedEffect` (the first of the class's 29
     /// `EEGraphicEffect*` members, `GetEffects()`)
     pub class_projectile_class: u64,
@@ -179,26 +155,6 @@ pub struct EeWorldLayout {
     /// `EEUnitGoal*`)
     pub active_group_fields: u64,
     pub active_group_goal: u64,
-    // ---- the computer player's placement (the game's leaves, round 2: cp place_capture.rs)
-    /// `EEComputerPlayer::mPlacement` (an `EECPPlacement*`) from the `EEPlayer*`; `EECPPlacement::mTownCenterTile`
-    /// (a `U2DPoint<long>`) and `mRust` (an `EeCpPlacement*`)
-    pub cp_placement: u64,
-    pub placement_town: u64,
-    pub placement_rust: u64,
-    // ---- the groups lane, round 2: the player's group lists (group_obj.rs `EeUnitsPlayerGroups`)
-    /// `EEPlayer::mGroupLists` (an `EeUnitsPlayerGroups*`)
-    pub player_group_lists: u64,
-    /// `EEPlayer::mLists` (an `EeUnitsPlayerLists*`: player_body.rs)
-    pub player_lists: u64,
-    // ---- the player/tech lane, round 2: the pointer members the player's Rust writes itself (player_native.rs)
-    /// `EEPlayer::mActiveGroup`, `mGroups` (20 `EEGroup*`), `mHumanPlayer`, `mHealedUnitSet`, `mAirTraffic` (4
-    /// `EeUnitsAtc*`), `mLastUnit`
-    pub player_active_group: u64,
-    pub player_groups: u64,
-    pub player_human_player: u64,
-    pub player_healed_unit_set: u64,
-    pub player_air_traffic: u64,
-    pub player_last_unit: u64,
     /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
     pub town_fields: u64,
     // ---- units round 14: the world's unit chain and the store flag (cu_view.rs us_view, ck_view)
@@ -211,11 +167,9 @@ pub struct EeWorldLayout {
     pub graphic_object_fields: u64,
     // ---- the player/tech lane, round 4
     /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
-    pub player_unit_class_upgrades: u64,
-    /// `EeHerdFields` in `EEHerd`; `EETown::mPatrolGroup` (an `EEPPatrolGroup*`) (player_native.rs, player_rest.rs)
+    /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
     pub herd_fields: u64,
-    pub town_patrol_group: u64,
-    /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
+    /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
     pub player_name_text: u64,
     pub player_civ_name_text: u64,
     /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
