@@ -64,7 +64,6 @@
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUnitUtilities.h"
-#include "ee/EEFOLocationScreenBase.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEMapDimensions.h"
 #include "ee/EECivPowersManager.h"
@@ -108,12 +107,6 @@ static const U2DPoint<long>* UUPoints(const long (*inTiles)[2]) { return reinter
 // (0x63de0f, EEUUPointNearerToUnit, EEFindOpenSpot's sort order: ee_units uu_spots.rs find_open_spot)
 
 // (0x63deae, EEUUTileNearerToPoint, EEGetSortedRingTiles' sort order: ee_units uu.rs sorted_ring_tiles)
-
-// Accepts a tile that is on the map and on the screen's continent and path area (when set)
-bool EEFOLocationScreenEnsureContinentAndPathOverlay::Screen(const U2DPoint<long>& inTile)
-{
-    return ee_units_lf_location_screen(UUHandle(this), inTile.mX, inTile.mY) != 0;   // uu_fill.rs
-}
 
 void EEWorkFarm(EEComplexUnit* inTarget, EEComplexUnit* inUnit)
 {
@@ -380,15 +373,6 @@ extern "C" int64_t ee_units_lf_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_LF_SET_CONTAINS: return gUnitSetManager.Contains(UbObj<EEComplexUnit>(inA)->mUnitClass->mUnitType, (unsigned long)inC);
     case EE_UNITS_LF_SOUND_FRAME0: return (int64_t)UUUnit(inA)->GetModel()->mSound1Frames[0];
     case EE_UNITS_LF_TAG_POINT_COUNT: return (int64_t)UbObj<EETagPointList>(inA)->GetNumTagPoints();
-    case EE_UNITS_LF_SCREEN_ON_MAP: return UbObj<EEFOLocationScreenEnsureContinentAndPathOverlay>(inA)->mB08;
-    case EE_UNITS_LF_TILE_AT_LOCATION: return ::gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)inC, (long)inD)) != NULL;
-    case EE_UNITS_LF_SCREEN_CONTINENT: return UbObj<EEFOLocationScreenEnsureContinentAndPathOverlay>(inA)->mContinentID;
-    case EE_UNITS_LF_MAP_WIDTH: return (int64_t)gMapWidth;
-    case EE_UNITS_LF_MAP_HEIGHT: return (int64_t)gMapHeight;
-    case EE_UNITS_LF_CONTINENT_ID: return gContinentManager.GetContinentID((long)inC, (long)inD);
-    case EE_UNITS_LF_SCREEN_AREA: return UbObj<EEFOLocationScreenEnsureContinentAndPathOverlay>(inA)->mAreaID;
-    case EE_UNITS_LF_SCREEN_WATER: return UbObj<EEFOLocationScreenEnsureContinentAndPathOverlay>(inA)->mUseWaterAreas;
-    case EE_UNITS_LF_CONTINENT_OF: return gContinentManager.GetContinent(U2DPoint<long>((long)inC, (long)inD), (long)inB);
     }
     return 0;
 }

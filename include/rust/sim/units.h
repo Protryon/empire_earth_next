@@ -15985,33 +15985,6 @@ constexpr static const int32_t EE_UNITS_LF_SOUND_FRAME0 = 42;
 /// tag point list `a`'s `GetNumTagPoints()`
 constexpr static const int32_t EE_UNITS_LF_TAG_POINT_COUNT = 43;
 
-/// screen `a`'s `mB08`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_ON_MAP = 44;
-
-/// `::gWorld.mMap->GetTileAtLocation(U2DPoint<long>(c, d)) != NULL`
-constexpr static const int32_t EE_UNITS_LF_TILE_AT_LOCATION = 45;
-
-/// screen `a`'s `mContinentID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_CONTINENT = 46;
-
-/// `gMapWidth`
-constexpr static const int32_t EE_UNITS_LF_MAP_WIDTH = 47;
-
-/// `gMapHeight`
-constexpr static const int32_t EE_UNITS_LF_MAP_HEIGHT = 48;
-
-/// `gContinentManager.GetContinentID(c, d)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_ID = 49;
-
-/// screen `a`'s `mAreaID`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_AREA = 50;
-
-/// screen `a`'s `mUseWaterAreas`
-constexpr static const int32_t EE_UNITS_LF_SCREEN_WATER = 51;
-
-/// `gContinentManager.GetContinent(U2DPoint<long>(c, d), b)`
-constexpr static const int32_t EE_UNITS_LF_CONTINENT_OF = 52;
-
 /// unit `a`'s `mResourceAmount`
 constexpr static const int32_t EE_UNITS_GT_RESOURCE_AMOUNT = 1;
 
@@ -21576,9 +21549,6 @@ uint8_t ee_units_lf_can_heal(uint64_t unit, uint64_t target);
 /// # Safety
 /// `point` holds three floats.
 uint8_t ee_units_lf_attach_point(uint64_t unit, float (*point)[3]);
-
-/// `EEFOLocationScreenEnsureContinentAndPathOverlay::Screen`
-uint8_t ee_units_lf_location_screen(uint64_t screen, long x, long y);
 
 extern int64_t ee_units_gt_host(int32_t op,
                                 uint64_t a,

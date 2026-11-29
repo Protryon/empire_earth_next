@@ -117,8 +117,7 @@ inline bool EEApproachAttachPoint(EEComplexUnit* inUnit, GE3DPoint& outPoint) { 
 bool EEGetBallisticPitch(EEComplexUnit* inUnit, EEUnitClassUpgrade* inStats, const GE3DPoint* inFrom, const GE3DPoint* inTo,
                 float* outAngle);  // 0x241a6a (before the range)
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
-// 0x249201 is EEFOFindLocation (bool; its tile screen is the RTTI-named EEFOLocationScreenBase): declared in
-// ee/EEFOLocationScreenBase.h (was EEFn249201 with an EEUUTileFilter* here)
+// (0x249201, EEFOFindLocation, and its tile screen EEFOLocationScreenEnsureContinentAndPathOverlay had no caller left)
 // Returns where a unit casts its calamity from: 90% of the calamity's range from the target
 inline void EEGetHelicopterPriestDestination(EEComplexUnit* inUnit, GE3DPoint& outPoint)
 {
