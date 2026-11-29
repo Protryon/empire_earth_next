@@ -15,7 +15,7 @@ use ee_sim::units::player_stats::{
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
-use super::{global_objects as gobj, h, hd, hp, pa, ptr, rec, Owned, O, P};
+use super::{global_objects as gobj, h, hd, hp, pa, ptr, Owned, O, P};
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: c_long) -> String {
