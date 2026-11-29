@@ -49,7 +49,7 @@ pub struct EeCxxGeTexture {
 pub struct EeCxxGeWindow {
     _opaque: [u8; 0],
 }
-/// `RTSMouse`.
+/// `EEMouse` (was `RTSMouse`).
 #[repr(C)]
 pub struct EeCxxRtsMouse {
     _opaque: [u8; 0],

@@ -15,7 +15,7 @@
 class FSFileSpec;
 class GERasterizer;
 class GESurface;
-class RTSMouse;
+class EEMouse;
 class TSEvent;
 class TSThread;
 class UIManager;
@@ -38,7 +38,7 @@ public:
 class RTSGraphics : public EeRtsGraphicsFields {
 public:
     // 0x11a1cc: creates the events, starts the thread (Main) at inThreadPriority, waits for it
-    RTSGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager, bool inIsFullScreen, long inThreadPriority) { ee_rts_graphics_construct(this, inRasterizer, inScreen, inMouse, inUIManager, inIsFullScreen, inThreadPriority); }
+    RTSGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager, bool inIsFullScreen, long inThreadPriority) { ee_rts_graphics_construct(this, inRasterizer, inScreen, inMouse, inUIManager, inIsFullScreen, inThreadPriority); }
     // +0x00 (??_G 0x11a34c; dtor 0x11a368)
     virtual ~RTSGraphics() { ee_rts_graphics_destruct(this); }
     // +0x04 0x11a703: the screen's RestoreAllSurfaces
