@@ -357,8 +357,7 @@ mod game {
                 EE_UNITS_PLAYER_CAN_AFFORD => i64::from(econ(EE_UNITS_ECON_CAN_AFFORD) != 0),
                 // SCALE_COST
                 _ if computer => {
-                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(p) as *const _, a as c_long)
-                        as i64
+                    crate::cp::ffi::ee_cp_scale_cost(crate::cp::fields::fields_of(p) as *const _, a as c_long) as i64
                 }
                 _ => a,
             }

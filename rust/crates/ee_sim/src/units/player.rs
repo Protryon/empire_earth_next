@@ -432,7 +432,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             self.reason(reason, REASON_MAXIMUM_BUILT);
                         }
                     }
-                    if allowed && class.hero && !crate::world::view::world_options(false).mIsScenarioGame && wonder_mode != 0 {
+                    if allowed
+                        && class.hero
+                        && !crate::world::view::world_options(false).mIsScenarioGame
+                        && wonder_mode != 0
+                    {
                         let heroes = |me: &mut Self, a: bool, b: bool| {
                             me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as c_long
                         };

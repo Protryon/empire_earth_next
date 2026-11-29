@@ -140,7 +140,12 @@ pub extern "C" fn ee_gamecpp_civ_load(
             let old = Owned::new(O::UStrNew, O::UStrFree);
             r = h(O::DvUStrLoad, old.0, &[pa(f.0)]);
             // SAFETY: the live civilization's name, the narrow string's text (`mName = (const char*)old`)
-            unsafe { ee_base::ustring::ee_uwstring_assign_text(name(cv), (*(old.0 as *const ee_base::ustring::EeUStringObj)).string()) };
+            unsafe {
+                ee_base::ustring::ee_uwstring_assign_text(
+                    name(cv),
+                    (*(old.0 as *const ee_base::ustring::EeUStringObj)).string(),
+                )
+            };
         } else {
             // SAFETY: the live civilization's name, the caller's open file
             r = unsafe { ee_base::ustring::ee_uwstring_load_file(name(cv), f.0 as *mut c_void) } as i64;

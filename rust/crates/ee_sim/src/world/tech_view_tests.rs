@@ -40,11 +40,7 @@ fn fake_player(tree: usize, cp: EeCpFields) -> Box<FakePlayer> {
 }
 
 fn layout_for(host: usize) -> EeWorldLayout {
-    EeWorldLayout {
-        size: std::mem::size_of::<EeWorldLayout>() as u64,
-        tech_host: host as u64,
-        ..Default::default()
-    }
+    EeWorldLayout { size: std::mem::size_of::<EeWorldLayout>() as u64, tech_host: host as u64, ..Default::default() }
 }
 
 /// The fake tree's host: two epochs (the fake tree's `epochs`), epoch 1 holding the three `nodes`; `Get` finds a
