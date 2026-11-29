@@ -15,7 +15,7 @@ use crate::fs::memfile::EeFsMemFile;
 use crate::fs::persistent_list::{ee_fs_persistent_find, ee_fs_persistent_register};
 use crate::fs::spec::EeFsString;
 use crate::fs::status;
-use crate::ustring::{ee_ustring_change_case, ee_ustring_free, ee_ustring_init_copy};
+use crate::ustring::{ee_ustring_change_case, ee_ustring_init_copy};
 
 /// The C++ calls (File System.cpp): each the one call it names. `p` is an `FSPersistent*`.
 #[repr(C)]
@@ -147,12 +147,12 @@ pub unsafe extern "C" fn ee_fs_arch_find_file(
         ee_ustring_init_copy(lower.us(), (*name).usc());
         ee_ustring_change_case(lower.us(), false);
         let mut data: *mut EeFsMemFile = ptr::null_mut();
-        let result = ee_fs_arch_find(a, lower.string, &mut data);
+        let result = ee_fs_arch_find(a, lower.string(), &mut data);
         if !data.is_null() {
             *out = (calls().new_mem_file)(data);
             ee_fs_arch_name_member(a, (*out).cast(), &lower);
         }
-        ee_ustring_free(lower.us());
+        lower.free();
         result
     }
 }

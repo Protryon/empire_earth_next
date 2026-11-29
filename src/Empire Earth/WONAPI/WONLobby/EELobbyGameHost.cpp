@@ -5,7 +5,8 @@
 // whose read threw throws ReadBufferException again for the lobby's handler), the slot view's methods, and the host:
 // each op the original's statements on a buffer, a client, a player, the file transfer, the lobby or a global, with
 // no decision. A read op catches the ReadBufferException it threw and answers INTPTR_MIN. The saved game's transfer
-// (EELobbyFileTransfer.cpp: the transfer and its SendFileOp) is ee_won's eexfer.rs; its shells and host are here too.
+// (EELobbyFileTransfer.cpp: the transfer and its SendFileOp) is ee_won's eexfer.rs; its shell and host are here too
+// (SendFileOp is a socket op with eexfer.rs's body since R6 WON lobby and network round 41).
 #include <windows.h>
 #include "platform/PlatFile.h"
 #include <stdio.h>
@@ -23,27 +24,10 @@
 using namespace WONAPI;
 
 
-// ---- the saved game's transfer (ee_won eexfer.rs): the shells, a completion running a callback on the window
+// ---- the saved game's transfer (ee_won eexfer.rs): the shell, a completion running a callback on the window
 // thread (LobbyCompletion's), the host
 
 static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a, intptr_t b, intptr_t c);
-
-// the host's side of a saved game's transfer: sends the file over one client's socket (RTTI SendFileOp > SocketOp,
-// vtable 0x84c408)
-class SendFileOp : public SocketOp {
-public:
-    SendFileOp(const std::string& inPath)
-        : SocketOp(NULL), mRust(ee_won_eexfer_send_new(this, EELobbyTransferHost,
-                                                       reinterpret_cast<const uint8_t*>(inPath.data()), inPath.size()))
-    {
-        this->SetWaitForEvent(1, true);
-    }
-    virtual ~SendFileOp() { ee_won_eexfer_send_free(this->mRust); }
-    virtual void CleanupHook() { ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Cleanup); }
-    virtual WONStatus Start() { return ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Start); }
-    virtual WONStatus Continue() { return ee_won_eexfer_send_call(this->mRust, EeWonEeXferSendCall::Continue); }
-    EeWonEeXferSend* mRust;
-};
 
 // LobbyCompletion<EELobbyFileTransfer>: the callback runs on the window thread, the transfer held
 class EELobbyTransferCompletion : public LobbyCompletionBase {
@@ -62,35 +46,25 @@ static intptr_t EELobbyTransferHost(void* inObj, EeWonEeXferOp inOp, intptr_t a,
 {
     typedef EeWonEeXferOp Op;
     EELobbyFileTransfer* aTransfer = static_cast<EELobbyFileTransfer*>(inObj);
-    SendFileOp* aSend = static_cast<SendFileOp*>(inObj);
     AsyncOp* anOp = reinterpret_cast<AsyncOp*>(a);
     QueueSocket* aSocket = static_cast<QueueSocket*>(reinterpret_cast<AsyncSocket*>(a));
     switch (inOp) {
     case Op::SavedGameInfo: EELobbyGetSavedGameInfo(reinterpret_cast<const char*>(a), *reinterpret_cast<uint32_t*>(b), *reinterpret_cast<uint32_t*>(c)); return 0;
     case Op::Time: return (intptr_t)(uint32_t)(unsigned long)PlatTimeMilliseconds64();
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameProgress:
         reinterpret_cast<LobbyGame*>(a)->EE(EeWonEeGameCall::UpdateTransferProgress, (int)b, (int)c);
         return 0;
-    case Op::BytesRead: return (intptr_t) RecvChunkOf(anOp)->GetBytesRead();
     case Op::Bind: return aSocket->Fn2B0D90((unsigned short)b, 0);
     case Op::HostValid: return aTransfer->mHost.IsValid() ? 1 : 0;
     case Op::Open: return (intptr_t)PlatFOpen(reinterpret_cast<const char*>(a), "rb");
     case Op::Read: return (intptr_t)fread(reinterpret_cast<void*>(b), 1, (size_t)c, reinterpret_cast<FILE*>(a));
     case Op::Close: fclose(reinterpret_cast<FILE*>(a)); return 0;
-    case Op::WaitForWrite: aSend->GetSocket()->WaitForWrite(aSend->TimeLeft()); return 0;
-    case Op::Send:
-        return aSend->GetSocket()->Send(reinterpret_cast<const void*>(a), (unsigned long)b, reinterpret_cast<int*>(c));
-    case Op::TimeLeft: return (intptr_t)aSend->TimeLeft();
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (the sockets, the completions, the
     // receive op and the queued ops)
     case Op::NewQueueSocket: return (intptr_t) static_cast<AsyncSocket*>(new QueueSocket(0));
     case Op::SetRepeatCompletion: aSocket->SetRepeatCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
     case Op::SetRepeatAccept: aSocket->SetRepeatOp(new SocketOp(EeWonCoreSocketOp::Accept)); return 0;
     case Op::SetCloseCompletion: aSocket->SetCloseCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
-    case Op::QueueSendFile: aSocket->QueueOp(new SendFileOp(std::string(reinterpret_cast<const char*>(b), (size_t)c)), -1); return 0;
-    case Op::QueueCloseOp: aSocket->QueueOp(new SocketOp(EeWonCoreSocketOp::Close), -1); return 0;
-    case Op::NewRecvBytes: return (intptr_t) static_cast<AsyncOp*>(new SocketOp(EeWonCoreSocketOp::RecvBytes));
     case Op::OpSetCompletion: anOp->SetCompletion(new EELobbyTransferCompletion(aTransfer, (EeWonEeXferCall)b)); return 0;
     case Op::OpSetFilePath: static_cast<SocketOp*>(anOp)->SetFilePath(std::string(reinterpret_cast<const char*>(b), (size_t)c)); return 0;
     case Op::OpSetProgress: static_cast<SocketOp*>(anOp)->SetProgressCompletion(new EELobbyTransferCompletion(aTransfer, EeWonEeXferCall::OnProgress), 10000); return 0;
@@ -173,20 +147,13 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::SendToCaptain: LobbySendToCaptain(aWrite->ToByteBuffer(true).get()); return 0;
     case Op::SendToClient: LobbySendToClient(reinterpret_cast<LobbyClient*>(b), aWrite->ToByteBuffer(true).get()); return 0;
     case Op::FreeBuffer: delete aWrite; return 0;
-    case Op::CurrentServer: return (intptr_t)LobbyGetCurrentServer();
     case Op::PlayerSlot: return aPlayer->MGet(LobbyMF::PlayerSlot);
     case Op::PlayerTeam: return aPlayer->M(LobbyMC::PlayerTeam);
     case Op::PlayerDetach: aPlayer->MSet(LobbyMF::PlayerSlotGame, 0); return 0;
-    case Op::MyPlayer: return (intptr_t)GetMyLobbyPlayer();
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
-    case Op::NotifyStagingChange: LobbyNotifyStagingChange(); return 0;
-    case Op::AdvertiseGame: LobbyNetAdvertiseGame(); return 0;
-    case Op::ResetReadyFlags: LobbyResetReadyFlags(); return 0;
     case Op::SyncPlayer: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncPlayer, LobbyEvtKind::EELobbySyncPlayer, (int)a), true); return 0;
     case Op::SyncOption: LobbyBroadcastEvent(EELobbySyncEvent(LobbyEvent_EELobbySyncOption, LobbyEvtKind::EELobbySyncOption, (int)a), true); return 0;
     case Op::TeamChanged: LobbyBroadcastEvent(PlayerTeamChangedEvent(aClient, b != 0), true); return 0;
     case Op::LobbyEvent: LobbyBroadcastLobbyEvent((int)a, true); return 0;
-    case Op::KickClient: LobbyKickClient(aClient, false); return 0;
     case Op::SameTeamBox: LobbyMessageBox(EE_LOBBY_STRING(gEELobbyGame_StartGameError), EE_LOBBY_STRING(gEELobbyGame_EveryoneOnSameTeam)); return 0;
     case Op::HostGame: return EELobbyHostGame() ? 1 : 0;
     case Op::CancelConnectDialog: EELobbyCancelConnectDialog(); return 0;
@@ -199,19 +166,11 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     case Op::VersionTextNew: return (intptr_t) NewGUIStringData(StringToWString(std::string(gGameVersion), -1));
     case Op::VersionChecksum: return (intptr_t)gBinaryChecksum;
     case Op::TransferNew: return (intptr_t) new EELobbyFileTransfer;
-    case Op::TransferSetSavesPath: {
-        GUIString thePath = EELobbyFn2988E9();
-        thePath.append(aTransfer->mName);
-        std::string aPath = thePath;
-        return ee_won_eexfer_call(aTransfer->mRust, EeWonEeXferCall::SetPath, (intptr_t)aPath.data(), aPath.size());
-    }
-    case Op::TransferName: return (intptr_t)aTransfer->mName.mData.get();
     // R6 WON round 34: the statements of the compound cases eesplit.rs composes (since round 40 also the transfer's
     // calls: Serve, Size, Checksum, Stop, CloseClients, IsFileHere, Download)
     case Op::PlayerSetSlotGame: aPlayer->MSet(LobbyMF::PlayerSlotGame, (intptr_t)aGame->mEE); return 0;
     case Op::PlayerSetSlotIndex: aPlayer->MSet(LobbyMF::PlayerSlotIndex, (unsigned char)b); return 0;
     case Op::PlayerSetSlot: aPlayer->MSet(LobbyMF::PlayerSlot, (unsigned char)b); return 0;
-    case Op::TransferSetName: aTransfer->mName = EELobbyStr(b); return 0;
     case Op::TransferRust: return (intptr_t)aTransfer->mRust;
     case Op::TransferHostFromGame: aTransfer->mHost = aGame->GetAddress(); return 0;
     case Op::TransferHostSetPort: aTransfer->mHost.SetPort((unsigned short)b); return 0;

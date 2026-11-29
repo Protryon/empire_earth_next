@@ -52,12 +52,6 @@ void ee_won_auth_flow_set_peer_data(const EeWonAuthFlow *f, const EeWonAuthObj *
 /// `f` a flow.
 EeWonAuthObj *ee_won_auth_flow_peer_data(const EeWonAuthFlow *f);
 
-/// `IsExpired(extra)` at `now`.
-///
-/// # Safety
-/// `f` a flow.
-bool ee_won_auth_flow_is_expired(const EeWonAuthFlow *f, int64_t extra, int64_t now);
-
 /// # Safety
 /// `f` a flow, `op` the completing timer's `RefCount*`.
 void ee_won_auth_flow_auto_refresh_callback(const EeWonAuthFlow *f, void *op);

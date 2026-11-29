@@ -2,6 +2,7 @@
 //! resource centres, towns, herds and the influence table moved into Rust whole.
 //!
 //! - `fields`: `EEComputerPlayer`'s plain members as the record the class derives from ([`fields::EeCpFields`]);
+//! - `objects`: its pointer members and engine, the record after it ([`objects::EeCpObjects`]);
 //! - `influence`: `EEInfluenceTable` whole (the regions' influence by player, the enemies' sums);
 //! - `init`: `Init`'s tuning values from the behaviour table;
 //! - `save`: the class's `Load` and `Save` (one field order for both);
@@ -42,6 +43,7 @@ pub mod legacy_load;
 pub mod lists;
 #[cfg(test)]
 mod lists_tests;
+pub mod objects;
 pub mod place_capture;
 pub mod place_game;
 pub mod place_host;

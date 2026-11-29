@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/game/records.h"
 #include "rust/sim/records.h"
 
 /// `EELobbyLockFrame`'s outputs.
@@ -147,20 +148,20 @@ void ee_rts_map_apply_vertex_colors(void *map);
 /// `RTSMiniMap::RTSMiniMap`.
 ///
 /// # Safety
-/// `map` is the C++ object under construction, `screen` a live screen.
-void ee_rts_minimap_construct(void *map, void *player, void *screen);
+/// `map` is the C++ object's record under construction, `screen` a live screen.
+void ee_rts_minimap_construct(EeRtsMiniMapFields *map, void *player, void *screen);
 
 /// `RTSMiniMap::~RTSMiniMap`.
 ///
 /// # Safety
-/// `map` is the C++ object being destroyed.
-void ee_rts_minimap_destruct(void *map);
+/// `map` is the C++ object's record being destroyed.
+void ee_rts_minimap_destruct(EeRtsMiniMapFields *map);
 
 /// `RTSMiniMap::Ping`.
 ///
 /// # Safety
-/// `map` is the live object.
-void ee_rts_minimap_ping(void *map, const EeGe2DPoint *point);
+/// `map` is the live object's record.
+void ee_rts_minimap_ping(EeRtsMiniMapFields *map, const EeGe2DPoint *point);
 
 /// `RTSMouse::RTSMouse` (after `mFrame`).
 ///
@@ -201,17 +202,9 @@ void ee_rts_mouse_begin_frame(void *mouse);
 /// `mouse` is the live object.
 void ee_rts_mouse_end_frame(void *mouse);
 
-/// `RTSMousePointer::RTSMousePointer`.
-///
-/// # Safety
-/// `pointer` is the C++ object under construction.
-void ee_rts_mouse_pointer_construct(void *pointer, void *mouse, long priority);
-
-/// `RTSMousePointer::~RTSMousePointer`.
-///
-/// # Safety
-/// `pointer` is the C++ object being destroyed.
-void ee_rts_mouse_pointer_destruct(void *pointer);
+/// `gMousePointer->mThread->Post(message, surface, NULL, true)` (the C++ callers that pass the primary surface).
+void ee_rts_mouse_pointer_post(uint32_t message,
+                               void *surface);
 
 /// `RTSMousePointer::Main` (the thread's function).
 ///

@@ -105,7 +105,7 @@ struct UIF8 {
 #define m (theForm->GetManager())
 #define s (m->GetScreen())
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
-EE_UI_CASE(bg_window) { return a ? m->GetRasterizer()->GetWindow(s)->GetHeight() : m->GetRasterizer()->GetWindow(s)->GetWidth(); }
+EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
 EE_UI_CASE(bg_virt_load) { return static_cast<UIBackground*>(r)->LoadBackground(); }
 EE_UI_CASE(bg_virt_unload) { return static_cast<UIBackground*>(r)->UnloadBackground(); }
 EE_UI_CASE(bg_bitmap_new) { return (intptr_t) new GEBitmap; }
@@ -173,14 +173,8 @@ EE_UI_VOID(button_mouse_move) { s->MouseMove(GE2DPoint(f[0], f[1])); }
 EE_UI_CASE(button_sound_load) { return (intptr_t)s->GetSoundManager()->Load(*reinterpret_cast<const UString*>(a), 0, 1); }
 EE_UI_VOID(button_sound_unload) { s->GetSoundManager()->Unload((unsigned long)a); }
 EE_UI_VOID(button_sound_play) { s->GetSoundManager()->Play((unsigned long)a, 1.0f, 0.0f, 1.0f, false, NULL); }
-EE_UI_CASE(button_label_create) { return (intptr_t) new UITextLabel(*reinterpret_cast<const UWideString*>(a), reinterpret_cast<GEFont*>(b), s->GetId(), UIObjHost::Rect(f), s->GetForm(), 0, s->GetIndex(), 0); }
 EE_UI_VOID(button_radio_check) { static_cast<UIRadioButton*>(s)->Check(); }
 EE_UI_VOID(button_radio_un_check_at) { static_cast<UIRadioButton*>(s->GetForm()->GetControl((unsigned long)a))->UnCheck(); }
-EE_UI_CASE(button_radio_of)
-{
-    UIControl* theControl = s->GetForm()->GetControl((unsigned long)a);
-    return theControl && theControl->GetType() == kControlTypeRadioButton ? (intptr_t) static_cast<UIButton*>(theControl)->mRust : 0;
-}
 EE_UI_VOID(button_bitmap_stretch) { reinterpret_cast<GEBitmap*>(a)->ComputeStretchedCoordsAndScale(UIObjHost::Rect(f), UIObjHost::Rect(f), UIObjHost::Rect(f + 4), s->GetScreenIndex()); }
 EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*reinterpret_cast<const UWideString*>(b)); }
 #undef s
@@ -197,14 +191,13 @@ EE_UI_VOID(button_label_set_text) { reinterpret_cast<UITextLabel*>(a)->SetText(*
 // UIComboBox is whole in Rust (rust/crates/ee_ui/src/comboobj.rs, R6 ui round 15; its logic is combo.rs): the
 // members forward to the Rust object, which calls out through UIComboBox::Rust::Op (UIControl's members, the focus
 // highlight, the parts by address, and the combo box's questions and actions, EeUiComboQuery / EeUiComboAct). The
-// constructor makes the parts here.
-// the one-statement shims of the host's moved queries and actions and of the constructor (ee_ui lle_combo.rs)
+// constructor's parts are made by the controls table's makers (ee_ui lle_hosts.rs makers).
+// the one-statement shims of the host's moved queries and actions (ee_ui lle_combo.rs)
 #define COMBO(x) reinterpret_cast<UIComboBox*>(x)
 #define CTL(x) reinterpret_cast<UIControl*>(x)
 #define LIST(x) reinterpret_cast<UILBString*>(x)
 #define LABEL(x) reinterpret_cast<UITextLabel*>(x)
 #define EDIT(x) reinterpret_cast<UIEditBox*>(x)
-#define BMP(x) reinterpret_cast<GEBitmap*>(x)
 extern "C" void ee_uicpp_label_set_text_line(uintptr_t inLabel, uintptr_t inList, uint32_t inLine)
 { LABEL(inLabel)->SetText(LIST(inList)->GetData(inLine), true); }
 extern "C" void ee_uicpp_edit_set_text_line(uintptr_t inEdit, uintptr_t inList, uint32_t inLine)
@@ -218,14 +211,6 @@ extern "C" void ee_uicpp_control_tabbed_from(uintptr_t inControl) { CTL(inContro
 extern "C" uintptr_t ee_uicpp_list_text(uintptr_t inList) { return (uintptr_t)LIST(inList)->GetGEText(); }
 extern "C" void ee_uicpp_combo_process_down(uintptr_t inCombo) { COMBO(inCombo)->ProcessDown(); }
 extern "C" void ee_uicpp_combo_process_up(uintptr_t inCombo) { COMBO(inCombo)->ProcessUp(); }
-extern "C" uintptr_t ee_uicpp_combo_new_drop(uintptr_t inCombo, uintptr_t inNormal, uintptr_t inPressed, float inLeft, float inTop, float inRight, float inBottom)
-{ return (uintptr_t) new UIButton(COMBO(inCombo)->GetId(), BMP(inNormal), NULL, BMP(inPressed), GERectangle(inLeft, inTop, inRight, inBottom), COMBO(inCombo)->GetForm(), COMBO(inCombo)->GetIndex(), 0); }
-extern "C" uintptr_t ee_uicpp_combo_new_label(uintptr_t inCombo, uintptr_t inFont, float inLeft, float inTop, float inRight, float inBottom, unsigned long inBorder)
-{ return (uintptr_t) new UITextLabel(UWideString(""), reinterpret_cast<GEFont*>(inFont), COMBO(inCombo)->GetId(), GERectangle(inLeft, inTop, inRight, inBottom), COMBO(inCombo)->GetForm(), 0, COMBO(inCombo)->GetIndex(), inBorder); }
-extern "C" uintptr_t ee_uicpp_combo_new_edit(uintptr_t inCombo, uintptr_t inFont, unsigned long inMaxChars, float inLeft, float inTop, float inRight, float inBottom, unsigned long inBorder)
-{ return (uintptr_t) new UIEditBox(COMBO(inCombo)->GetId(), reinterpret_cast<GEFont*>(inFont), inMaxChars, false, GERectangle(inLeft, inTop, inRight, inBottom), COMBO(inCombo)->GetForm(), COMBO(inCombo)->GetIndex(), inBorder, false, false); }
-extern "C" uintptr_t ee_uicpp_combo_new_list(uintptr_t inCombo, uintptr_t inData, uintptr_t inFont, float inLeft, float inTop, float inRight, float inBottom, unsigned long inBorder)
-{ return (uintptr_t) new UILBString(COMBO(inCombo)->GetId(), *reinterpret_cast<const std::vector<UWideString>*>(inData), reinterpret_cast<GEFont*>(inFont), true, GERectangle(inLeft, inTop, inRight, inBottom), COMBO(inCombo)->GetForm(), COMBO(inCombo)->GetIndex(), inBorder); }
 extern "C" void ee_uicpp_list_selected_color(uintptr_t inList, float* inRgb)
 { LIST(inList)->GetSelectedBackground()->GetColorPerVertex(*reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb), *reinterpret_cast<GEColor*>(inRgb)); }
 extern "C" uint32_t ee_uicpp_list_line_count(uintptr_t inList) { return (uint32_t)LIST(inList)->GetLineCount(); }
@@ -241,7 +226,7 @@ extern "C" void ee_uicpp_list_change_selection(uintptr_t inList, uint32_t inInde
 #define CB_LIST CB->GetList()
 EE_UI_CASE(combo_q_line_count) { return CB_LIST->GetLineCount(); }
 EE_UI_CASE(combo_q_line) { return (intptr_t)(const char*)CB_LIST->GetData((unsigned long)a); }
-EE_UI_CASE(combo_q_window_height) { return CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->GetHeight(); }
+EE_UI_CASE(combo_q_window_height) { return ee_ge_win_size(CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->mRust, true); }
 EE_UI_VOID(combo_a_list_change_selection) { CB_LIST->ChangeSelectionIndex((unsigned long)b, (c & 1) != 0, (c & 2) != 0); }
 EE_UI_VOID(combo_a_list_insert_line) { CB_LIST->InsertLine(UWideString(reinterpret_cast<const char*>(b)), (unsigned long)c); }
 EE_UI_VOID(combo_a_list_delete_line) { CB_LIST->DeleteLine((unsigned long)b); }
@@ -281,7 +266,7 @@ EE_UI_VOID(ctl_virt_set_location) { ctl->SetLocation(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(ctl_tabbed_to) { ctl->TabbedTo(); }
 EE_UI_VOID(ctl_draw_copied_bg) { ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex()); }
 EE_UI_CASE(ctl_virt_mouse_down) { return ctl->MouseLButtonDown(); }
-EE_UI_VOID(ctl_bg_rhombus_opacity) { ctl->BgRhombus()->GetOpacityPerVertex(f[0], f[0], f[0], f[0]); }
+EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERhombus*>(ctl->BgRhombus())->mRust, &(f[0]), &(f[0]), &(f[0]), &(f[0])); }
 #undef theForm
 #undef ctl
 
@@ -345,9 +330,6 @@ EE_UI_VOID(obj_part_set_rectangle) { part->SetRectangle(UIObjHost::Rect(f)); }
 #define TBL(x) reinterpret_cast<const UIControlsTable*>(x)
 #define STRINGS(x) reinterpret_cast<std::vector<UWideString>*>(x)
 #define RECT(x) reinterpret_cast<const GERectangle*>(x)
-extern "C" uintptr_t ee_uicpp_string_new() { return (uintptr_t) new UWideString; }
-extern "C" void ee_uicpp_mgr_string(uintptr_t inM, uint32_t inId, uintptr_t inString)
-{ MGR(inM)->GetStringTable()->GetString(inId, *reinterpret_cast<UWideString*>(inString)); }
 extern "C" uintptr_t ee_uicpp_strings_new() { return (uintptr_t) new std::vector<UWideString>; }
 extern "C" void ee_uicpp_strings_clear(uintptr_t inStrings) { STRINGS(inStrings)->clear(); }
 extern "C" void ee_uicpp_strings_resize(uintptr_t inStrings, uint32_t inCount) { STRINGS(inStrings)->resize(inCount); }
@@ -375,17 +357,15 @@ extern "C" void ee_uicpp_bitmap_stretch(uintptr_t inB, uintptr_t inRect, uintptr
 // selector): a is the form, font, file, string, bitmap, control or event the op names, d the manager where the op
 // needs one; rectangles and colours travel in f
 #define TM reinterpret_cast<UIManager*>(d)
-EE_UI_CASE(tbl_window_width) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetWidth(); }
-EE_UI_CASE(tbl_window_height) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetHeight(); }
+EE_UI_CASE(tbl_window_width) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, false); }
+EE_UI_CASE(tbl_window_height) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, true); }
 EE_UI_CASE(tbl_form_by_id) { return (intptr_t)TM->GetFormByID((unsigned long)a); }
 EE_UI_CASE(tbl_font_height) { return reinterpret_cast<GEFont*>(a)->GetHeight(); }
-EE_UI_CASE(tbl_font_has_bitmap) { return reinterpret_cast<GEFont*>(a)->GetFontBitmap() != NULL; }
-EE_UI_CASE(tbl_string_length) { return reinterpret_cast<const UWideString*>(a)->GetLength(); }
+EE_UI_CASE(tbl_font_has_bitmap) { return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(reinterpret_cast<GEFont*>(a))->mRust)) != NULL; }
 EE_UI_VOID(tbl_file_open) { reinterpret_cast<FSFileSpec*>(a)->Open(kFileAccessRead); }
 EE_UI_VOID(tbl_file_close) { reinterpret_cast<FSFileSpec*>(a)->Close(); }
 EE_UI_CASE(tbl_wrap) { return (intptr_t) new UIControlsTable(reinterpret_cast<EeUiControlsTable*>(a)); }
 EE_UI_VOID(tbl_delete) { delete reinterpret_cast<UIControlsTable*>(a); }
-EE_UI_VOID(tbl_string_delete) { delete reinterpret_cast<UWideString*>(a); }
 EE_UI_VOID(tbl_strings_delete) { delete reinterpret_cast<std::vector<UWideString>*>(a); }
 EE_UI_VOID(tbl_font_release) { reinterpret_cast<GEFont*>(a)->Dereference(); }
 EE_UI_VOID(tbl_font_bitmap_new) { new GEFontBitmap(TM->GetRasterizer(), reinterpret_cast<GEFont*>(a), TM->GetScreen()); }
@@ -419,7 +399,7 @@ EE_UI_CASE(tbl_make_scroll_bar) { return (intptr_t)static_cast<UIControl*>(new U
 EE_UI_CASE(tbl_make_scrolling_label) { return (intptr_t)static_cast<UIControl*>(new UITLScrolling(*MK_TEXT, MK_FONT, MK.id, MK_R, MK_FORM, MK.index, MK.border)); }
 EE_UI_CASE(tbl_make_slider) { return (intptr_t)static_cast<UIControl*>(new UISlider(MK.id, MK_R, MK.style, MK_FORM, MK.index, MK.border)); }
 EE_UI_CASE(tbl_make_status_bar) { return (intptr_t)static_cast<UIControl*>(new UIStatusBar(MK.id, MK_R, MK_FORM, MK.index, MK.border)); }
-EE_UI_CASE(tbl_make_text_label) { return (intptr_t)static_cast<UIControl*>(new UITextLabel(*MK_TEXT, MK_FONT, MK.id, MK_R, MK_FORM, MK.style, MK.index, MK.border)); }
+EE_UI_CASE(tbl_make_text_label) { return (intptr_t)static_cast<UIControl*>(new UITextLabel(MK.text ? *MK_TEXT : UWideString(MK.chars), MK_FONT, MK.id, MK_R, MK_FORM, MK.style, MK.index, MK.border)); }
 #undef MK_P
 #undef MK_FO
 #undef MK_N
@@ -465,12 +445,6 @@ EE_UI_VOID(edit_virt_process_enter_key) { e->ProcessEnterKey(); }
 EE_UI_VOID(edit_text_input_cancel) { PlatTextInputCancel(e->GetRasterizer()->GetWindow(e->GetScreenIndex())->GetOSRepresentation()); }
 #undef theText
 #undef e
-
-// the keyboard's A, L and Return keys, the scroll bar, the form's mouse, the lines and the text colour: Rust's (ee_ui
-// lle_bg_edit.rs, UI lane round 12) before the host above
-#define UIEB(e) static_cast<UIEditBox*>(reinterpret_cast<UIControl*>(e))
-extern "C" uintptr_t ee_uicpp_edit_scroll_bar_new(uintptr_t inEdit, float inX, float inY, float inLength)
-{ return (uintptr_t) new UIScrollBar(UIEB(inEdit)->GetId(), GE2DPoint(inX, inY), inLength, 1, UIEB(inEdit)->GetForm(), UIEB(inEdit)->GetIndex(), UIEB(inEdit)->GetBorderThickness()); }
 
 // C:\EEX\Low-Level Engine\User Interface\UIFileListBox.cpp
 // The original units: UIFileListBox.cpp 0x1006fae7..0x1006ff58 and UIFileComboBox.cpp 0x1006f4ef..0x1006fae7.
@@ -548,7 +522,7 @@ EE_UI_CASE(font_name)
     return (intptr_t)theCopy;
 }
 EE_UI_VOID(font_name_delete) { delete reinterpret_cast<UString*>(a); }
-EE_UI_CASE(font_compare) { return theFont->CompareFont(theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
+EE_UI_CASE(font_compare) { return ee_ge_font_compare(theFont->mRust, &theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
 EE_UI_VOID(font_reference) { theFont->Reference(); }
 EE_UI_CASE(font_create) { return (intptr_t) new GEFont(*reinterpret_cast<const UString*>(a), (unsigned long)d, (unsigned long)b, (unsigned long)c); }
 EE_UI_VOID(font_release) { theFont->Dereference(); }
@@ -637,8 +611,8 @@ EE_UI_VOID(form_hot_key_delete) { delete theKey; }
 EE_UI_CASE(form_hot_key_new) { return (intptr_t) new UIHotKey; }
 EE_UI_CASE(form_event_process) { return theEvent->ProcessEvent(theForm, NULL); }
 EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEMouseWheelScroll; }
-EE_UI_CASE(form_window_width) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetWidth(); }
-EE_UI_CASE(form_window_height) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetHeight(); }
+EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
+EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
 EE_UI_VOID(form_manager_delete) { delete reinterpret_cast<UIFormManager*>(a); }
 EE_UI_VOID(form_virt_help_location) { theForm->SetHelpTextPopupLocation(); }
@@ -697,7 +671,6 @@ EE_UI_VOID(hk_delete) { delete static_cast<UIHotKey*>(reinterpret_cast<EeUiHotKe
 // The Rust list box's ops that do not depend on T (ee_ui listobj.rs; UIListBoxRust<T>::Op answers the rest):
 // UIControl's, the scroll bar's (a part by address), the polls', the selection rhombi's and the focus line's
 #define lst static_cast<UIControl*>(inObj)
-EE_UI_CASE(list_create_scroll_bar) { return (intptr_t) new UIScrollBar(lst->GetId(), GE2DPoint(f[0], f[1]), f[2], 1, lst->GetForm(), lst->GetIndex(), lst->GetBorderThickness()); }
 #undef lst
 
 // The string list's draw (ee_ui listobj.rs string_draw): its drawn text placed, given a drawn line, drawn clipped
@@ -731,9 +704,9 @@ extern "C" float ee_uicpp_window_origin_x(uintptr_t inW)
 extern "C" float ee_uicpp_window_origin_y(uintptr_t inW)
 { return reinterpret_cast<GEWindow*>(inW)->GetClientOrigin().GetY(); }
 extern "C" uint32_t ee_uicpp_window_width(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetWidth(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, false); }
 extern "C" uint32_t ee_uicpp_window_height(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetHeight(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, true); }
 extern "C" void ee_uicpp_mgr_blending(uintptr_t inM, unsigned long* inSource, unsigned long* inDestination)
 { MGR(inM)->GetRasterizer()->GetBlending(*inSource, *inDestination, MGR(inM)->GetScreen()); }
 extern "C" void ee_uicpp_key_copy(uintptr_t inKey)
@@ -761,7 +734,7 @@ extern "C" void ee_uicpp_texture_stage_mag(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMagFilterMode(inMode, -1); }
 extern "C" void ee_uicpp_texture_stage_mip(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMipFilterMode(inMode, -1); }
-extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { TEX(inT)->SetStageMipMapBias(inBias, -1); }
+extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { ee_ge_tex_set_stage_bias(TEX(inT)->mRust, inBias); }
 extern "C" void ee_uicpp_texture_stage_address(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageTextureAddressingMode(inMode, -1); }
 extern "C" uint32_t ee_uicpp_texture_width(uintptr_t inT) { return (uint32_t)TEX(inT)->GetWidth(); }
@@ -805,7 +778,7 @@ EE_UI_VOID(mgr_form_relayout) { FORM->RelayoutForm(UIManagerRect(f)); }
 EE_UI_VOID(mgr_event_process) { reinterpret_cast<UIEvent*>(a)->ProcessEvent(reinterpret_cast<UIForm*>(b), reinterpret_cast<UIEntity*>(c)); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
-EE_UI_VOID(mgr_set_blending) { static_cast<UIManager*>(inObj)->GetRasterizer()->SetBlending((unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
+EE_UI_VOID(mgr_set_blending) { ee_dx7r_set_blending(static_cast<UIManager*>(inObj)->GetRasterizer()->mDX7, (unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
 EE_UI_VOID(mgr_texture_release) { reinterpret_cast<GETexture*>(a)->Dereference(); }
 EE_UI_VOID(mgr_bitmap_release) { reinterpret_cast<GEBitmap*>(a)->Dereference(); }
 EE_UI_VOID(mgr_sound_stop) { SOUNDS->Stop(INSTANCE, false); }
@@ -841,9 +814,6 @@ EE_UI_VOID(event_bgt_file_close) { ee_uicpp_file_close(inObj); }
 // the Rust object, which calls out through UIScrollBarRust::Op (UIControl's members, the parts' virtuals, their new
 // and delete, the manager's arrow bitmaps).
 #define s static_cast<UIScrollBar*>(inObj)
-EE_UI_CASE(bar_create_slider) { return (intptr_t) new UISlider(s->GetId(), UIObjHost::Rect(f), (unsigned long)a, s->GetForm(), s->GetIndex(), (unsigned long)b); }
-// a 19 x 19 arrow button at f (its slider and direction set by Rust: scrollbarobj.rs scroll_init)
-EE_UI_CASE(bar_create_button) { return (intptr_t) new UIButton(s->GetId(), reinterpret_cast<GEBitmap*>(a), NULL, reinterpret_cast<GEBitmap*>(b), GERectangle(GE2DPoint(f[0], f[1]), GE2DPoint(f[0] + 19.0f, f[1] + 19.0f)), s->GetForm(), s->GetIndex(), 0); }
 EE_UI_VOID(bar_part_button_down) { reinterpret_cast<UIButton*>(a)->ButtonDown(); }
 #undef s
 
@@ -897,7 +867,6 @@ EE_UI_VOID(label_string_delete) { delete reinterpret_cast<UWideString*>(a); }
 EE_UI_VOID(label_string_assign) { *reinterpret_cast<UWideString*>(a) = *reinterpret_cast<const UWideString*>(b); }
 EE_UI_VOID(label_text_set_bytes) { reinterpret_cast<GEText*>(a)->SetText(UWideString(reinterpret_cast<const char*>(b))); }
 EE_UI_CASE(label_text_font_height) { return reinterpret_cast<GEText*>(a)->GetFont()->GetHeight(); }
-EE_UI_CASE(label_create_scroll_bar) { return (intptr_t) new UIScrollBar(l->GetId(), GE2DPoint(f[0], f[1]), f[2], 1, l->GetForm(), l->GetIndex(), l->GetBorderThickness()); }
 EE_UI_VOID(label_virt_set_location) { l->SetLocation(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(label_virt_set_rectangle) { l->SetRectangle(UIObjHost::Rect(f)); }
 #undef l

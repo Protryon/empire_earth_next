@@ -17,10 +17,22 @@
 
 use std::os::raw::{c_long, c_ulong};
 
-/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
+use crate::units::obj_fields::EeCxxPlayer;
+
+/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
+/// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsRtsUnitFields {
+    /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
+    pub mTileNode: *mut EeCxxRtsUnitLink,
+    /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
+    pub mNext: *mut EeCxxRtsUnit,
+    pub mPrevious: *mut EeCxxRtsUnit,
+    /// +0x14 its tile (0: not selectable by the hot keys)
+    pub mTile: *mut EeCxxRtsTile,
+    /// +0x18 its owner
+    pub mPlayer: *mut EeCxxPlayer,
     /// the unit's tile (-10000: off the map)
     pub mTileX: c_long,
     pub mTileY: c_long,
@@ -34,7 +46,30 @@ pub struct EeUnitsRtsUnitFields {
     pub mIsNodeFreed: bool,
     /// named by the asserts "this->mIsValid == true"
     pub mIsValid: bool,
+    /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
+    pub mObjectKind: EeUnitsObjectKind,
+    /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+    pub mInUnitStore: bool,
 }
+
+/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
+/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeUnitsObjectKind {
+    pub mValue: u8,
+}
+
+impl Default for EeUnitsRtsUnitFields {
+    fn default() -> Self {
+        // SAFETY: every field is a number, a bool, a byte struct or a raw pointer: all zero is each one's default
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+// SAFETY: the pointers are the C++ object's members, read and written only on the thread that owns the object
+unsafe impl Send for EeUnitsRtsUnitFields {}
+unsafe impl Sync for EeUnitsRtsUnitFields {}
 
 /// `EEUnit`'s plain members (ee/EEUnit.h), then its class, complex unit and stats pointers (units round 10).
 #[repr(C)]
@@ -311,43 +346,80 @@ unsafe impl Sync for EeUnitsComplexUnitFields {}
 /// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
 /// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
 /// the tag of a class's last declaration).
+#[repr(C)]
 pub struct EeCxxUnitClass {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxComplexUnit {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitClassUpgrade {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxOrbital {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxWheel {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxActiveGroup {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitAction {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitGoal {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxRtsUnit {
     _opaque: [u8; 0],
 }
+#[repr(C)]
+pub struct EeCxxRtsUnitLink {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
+pub struct EeCxxRtsTile {
+    _opaque: [u8; 0],
+}
+#[repr(C)]
 pub struct EeCxxUnit {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxHerd {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxUnitBehavior {
     _opaque: [u8; 0],
 }
+#[repr(C)]
 pub struct EeCxxSoundInstance {
+    _opaque: [u8; 0],
+}
+/// the player record's (ee_sim units player_objects.rs)
+pub struct EeCxxGroup {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxSelectedGroup {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxComputerPlayer {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxHumanPlayer {
+    _opaque: [u8; 0],
+}
+pub struct EeCxxUnitSet {
     _opaque: [u8; 0],
 }
 
@@ -358,11 +430,14 @@ mod tests {
     #[test]
     fn the_records_have_the_c_layout_of_their_members() {
         let long = std::mem::size_of::<c_long>();
-        // RTSUnit: two longs, an unsigned long, four bools
-        assert_eq!(std::mem::size_of::<EeUnitsRtsUnitFields>(), (3 * long + 4).next_multiple_of(long));
+        // RTSUnit: five pointers, two longs, an unsigned long, four bools, the kind byte and the store flag
+        let ptr = std::mem::size_of::<usize>();
+        assert_eq!(std::mem::size_of::<EeUnitsRtsUnitFields>(), (5 * ptr + 3 * long + 6).next_multiple_of(ptr));
         let f = EeUnitsRtsUnitFields::default();
         let base = std::ptr::addr_of!(f) as usize;
-        assert_eq!(std::ptr::addr_of!(f.mIsValid) as usize - base, 3 * long + 3);
+        assert_eq!(std::ptr::addr_of!(f.mTileX) as usize - base, 5 * ptr);
+        assert_eq!(std::ptr::addr_of!(f.mIsValid) as usize - base, 5 * ptr + 3 * long + 3);
+        assert_eq!(std::ptr::addr_of!(f.mInUnitStore) as usize - base, 5 * ptr + 3 * long + 5);
         // EEComplexUnit: the floats first, in order
         let c = EeUnitsComplexUnitFields::default();
         let base = std::ptr::addr_of!(c) as usize;

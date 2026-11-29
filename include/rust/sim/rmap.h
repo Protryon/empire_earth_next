@@ -242,7 +242,6 @@ enum class EeRmapCpp : uint32_t {
   MapSetCliffTexture,
   /// `UpdateCliffs(0, mSize, 0, mSize)`
   MapUpdateCliffs,
-  MapSetCharacteristics,
   MapRaisedCorners,
   /// `mTerrainMesh.GetZ` (float)
   MeshZ,
@@ -253,12 +252,9 @@ enum class EeRmapCpp : uint32_t {
   MeshVertexNormal,
   MeshSetIsWater,
   MeshShorelines,
-  TileSetHeight,
   PlayerCount,
   /// `(*mGamePlayers)[a0]`
   Player,
-  PlayerMaxCitizens,
-  StartEpoch,
   RuleMapSizeCount,
   RuleMapSizeTiles,
   RuleMapSizeScript,
@@ -273,17 +269,14 @@ enum class EeRmapCpp : uint32_t {
   Terrain,
   TerrainName,
   TerrainUnitCount,
-  TerrainAmbientChance,
   TerrainUnitClass,
   CliffCount,
   Cliff,
   CliffName,
   CxSetBuilt,
-  CxSetPaidFor,
   CxAnimation,
   /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
   ScriptDirectory,
-  SetUsingCarbon,
   /// `ESDebugOut("%s", a0)`
   DebugOut,
   FindNew,
@@ -914,16 +907,6 @@ struct EeRmapScriptOutput {
   uint32_t rule_count;
 };
 
-/// [`script_generator`]'s answer for the C++: the name and module point into the handle's buffers.
-struct EeRmapScriptGenerator {
-  const char *name;
-  size_t name_length;
-  const char *module;
-  size_t module_length;
-  bool has_string_id;
-  long string_id;
-};
-
 extern "C" {
 
 /// Runs generator step `step` (0 player positions, 1 neutral positions, 2 land and water, 3 flat map, 4 height map,
@@ -998,9 +981,11 @@ void ee_rmap_initialize_generators();
 /// its start location in `out` -> 0.
 ///
 /// # Safety
-/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects.
+/// `out` has room for three floats; `generator` is a live `UWideString`; `context` is the world `ee_rmap_cpp` expects;
+/// `options` the game's live `EEGameOptions`.
 int32_t ee_rmap_create_random_map(void *context,
                                   void *map,
+                                  void *options,
                                   uint32_t player,
                                   const char *generator,
                                   uint32_t seed,
@@ -1034,24 +1019,6 @@ EeRmapScript *ee_rmap_script_read(const EeRmapScriptHost *host,
 /// # Safety
 /// `script` came from `ee_rmap_script_read` (or is null) and is not used again.
 void ee_rmap_script_free(EeRmapScript *script);
-
-/// [`script_generator`] over a file's name and text: false (and `out` untouched) without a generator; else `out`'s
-/// strings are valid until [`ee_rmap_script_generator_free`] of `*handle`.
-///
-/// # Safety
-/// `file` (`file_length` bytes) and `text` (`text_length`) are readable; `out` and `handle` writable.
-bool ee_rmap_script_generator(const char *file,
-                              size_t file_length,
-                              const char *text,
-                              size_t text_length,
-                              EeRmapScriptGenerator *out,
-                              void **handle);
-
-/// Frees a [`ee_rmap_script_generator`] answer.
-///
-/// # Safety
-/// `handle` came from [`ee_rmap_script_generator`] and is freed once.
-void ee_rmap_script_generator_free(void *handle);
 
 /// [`script_name`] of `name` (`length` bytes) into `out` (room for `length` bytes); returns the joined length, or
 /// -1 for a name of spaces only.

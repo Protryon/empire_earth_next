@@ -636,22 +636,6 @@ pub unsafe extern "C" fn ee_won_config_skip_whitespace(l: *mut EeWonConfigLexer,
     unsafe { lexer(l) }.skip_whitespace(&mut io, &CrtCtype);
 }
 
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_skip_line(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.skip_line(&mut io);
-}
-
-/// # Safety
-/// As `ee_won_config_end_of_file`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_config_skip_block_comment(l: *mut EeWonConfigLexer, io: *mut EeWonConfigIo) {
-    let mut io = unsafe { io_of(io) };
-    unsafe { lexer(l) }.skip_block_comment(&mut io);
-}
-
 /// `ReadToken` (narrow when `wchar_size` is 0, else wide with `wchar_t` of that size): 0 no token, 1 a token, 2
 /// "Expecting end quote", 3 "Expecting closing '$'", 4 "Define not found: " + the name (given to `name`). The
 /// token as read (the whole token, or the part before an error) goes to `narrow` or `wide` unless the data had

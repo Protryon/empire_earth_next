@@ -3,7 +3,8 @@ of an open data tree, through the game's own loader code.
 
   python -I tools/eemodel/storegate.py [--tree TREE] [--build OUT] [--record] [--subset N] [--keep FILE]
 
-Builds tools/eemodel/storegate/ (a console driver, the engine's renderer classes as memory objects: fakes.h) against
+Builds tools/eemodel/storegate/ (a console driver; the engine's surfaces and screen are its Rust objects as memory
+surfaces, ee_render dx7 surfstore.rs) against
 the objects of a game build (default build/clang: `python -I build.py` first) and its Rust library, runs it over the
 tree's Data folder and compares its output with the digests recorded in storegate/digests.json:
 
@@ -38,9 +39,6 @@ from ee import CLANG, LLD_LINK, LLVM_LIB, LLVM_NM, MODULE_FLAGS, RUNTIME_LIBS, l
 SRC = HERE / "storegate"
 DIGESTS = SRC / "digests.json"
 DEFAULT_TREE = pathlib.Path("C:/Users/max/Desktop/empire_earth_next/build/open_data/tree")
-# the Rust functions storegate.cpp defines as its memory surfaces and screen (GESurface's and GEScreen's members call
-# them): the link takes the driver's first (/FORCE:MULTIPLE), and these are the only duplicates it may report
-STORE_DUPLICATES = re.compile(r"ee_dx7s[fc]_\w+")
 
 
 def run(cmd, cwd=None):
@@ -79,14 +77,13 @@ def build(game_out, out):
     # symbol may stay unresolved only when the game's own objects (the exe and WON modules, their library members)
     # define it, so an engine or driver symbol that went missing still fails the link.
     code, log = run([str(LLD_LINK), "/nologo", "/INCREMENTAL:NO", "/MACHINE:X64", "/SUBSYSTEM:CONSOLE",
-                     "/NODEFAULTLIB", "/DEBUG", "/FORCE:UNRESOLVED", "/FORCE:MULTIPLE", "/DEMANGLE:NO", f"/OUT:{exe}", *lib_paths(),
+                     "/NODEFAULTLIB", "/DEBUG", "/FORCE:UNRESOLVED", "/DEMANGLE:NO", f"/OUT:{exe}", *lib_paths(),
                      "@link.rsp"], out)
     log = "\n".join(l for l in log.splitlines() if "ignoring section .debug$S" not in l)
     (out / "link.log").write_text(log)
-    duplicates = set(re.findall(r"duplicate symbol: (\S+)", log))
-    stray = sorted(d for d in duplicates if not STORE_DUPLICATES.fullmatch(d))
-    if stray:
-        sys.exit(f"link failed ({out / 'link.log'}): duplicate symbols other than the memory surfaces' {stray}")
+    duplicates = sorted(set(re.findall(r"duplicate symbol: (\S+)", log)))
+    if duplicates:
+        sys.exit(f"link failed ({out / 'link.log'}): duplicate symbols {duplicates}")
     unresolved = set(re.findall(r"undefined symbol: (\S+)", log))
     unexpected = sorted(unresolved - game_symbols(game_out)) if unresolved else []
     if code or unexpected:

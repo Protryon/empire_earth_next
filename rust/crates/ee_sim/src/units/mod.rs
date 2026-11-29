@@ -139,6 +139,7 @@ pub mod player_events_split;
 pub mod player_lists;
 #[cfg(not(test))]
 pub mod player_native;
+pub mod player_objects;
 pub mod player_rest;
 pub mod player_save;
 pub mod player_save_split;
@@ -159,6 +160,7 @@ pub mod pm_note;
 #[cfg(test)]
 mod pm_tests;
 pub mod rally;
+pub mod rec;
 pub mod registry;
 pub mod research;
 pub mod rts_player_save;
@@ -223,6 +225,7 @@ pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;
 pub mod unload;
+pub(crate) mod upd_calls;
 pub mod upd_entry;
 pub mod upd_split;
 pub mod update;

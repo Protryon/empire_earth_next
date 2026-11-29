@@ -328,8 +328,7 @@ extern "C" fn release_global_at_exit() {
 
 // ---- FFI
 
-/// `new HTTPCache(path, fullPath)`: a handle with one reference (released with the op base's `EE_WON_HOST_RELEASE`
-/// or [`ee_won_http_cache_release`]).
+/// `new HTTPCache(path, fullPath)`: a handle with one reference (released with the op base's `EE_WON_HOST_RELEASE`).
 ///
 /// # Safety
 /// `path` holds `len` bytes.
@@ -338,15 +337,6 @@ pub unsafe extern "C" fn ee_won_http_cache_new(path: *const u8, len: usize, full
     // SAFETY: the caller's bytes
     let path = unsafe { crate::ffi::bytes(path, len) };
     hostauth::handle(Item::HttpCache(HttpCache::new(path, full_path))).ptr()
-}
-
-/// A reference released (the cache's last one writes its index).
-///
-/// # Safety
-/// `cache` is NULL or a handle from [`ee_won_http_cache_new`] the caller holds a reference to.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_http_cache_release(cache: *mut c_void) {
-    hostauth::release(Obj::of(cache));
 }
 
 /// `HTTPCache::GetGlobalCache()`: the process's cache in `dir + "_wonHTTPCache"` (the WON directory with its

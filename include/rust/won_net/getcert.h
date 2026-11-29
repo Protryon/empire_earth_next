@@ -74,12 +74,6 @@ EeWonGetCert *ee_won_getcert_new(const EeWonGetCertHooks *hooks, void *context);
 /// `op` came from `ee_won_getcert_new` (or is NULL); `hooks` is valid.
 void ee_won_getcert_free(EeWonGetCert *op, const EeWonGetCertHooks *hooks);
 
-/// `SetAuthContext`.
-///
-/// # Safety
-/// `op` and `hooks` are valid; `context` is a `RefCount*` or NULL.
-void ee_won_getcert_set_context(EeWonGetCert *op, const EeWonGetCertHooks *hooks, void *context);
-
 /// `SetCreateAccount`.
 ///
 /// # Safety

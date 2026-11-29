@@ -26,10 +26,8 @@ pub enum EePreloadCpp {
     ThreadPriority,
     SetThreadPriority,
     /// `gWorld.mPlayers[a0]`
-    Player,
     /// `gUnitClassTable[a0]`
     Class,
-    ClassUnitType,
     SetUnitClassMedia,
     LoadUnitClassButtons,
     UnloadUnitClassMedia,
@@ -39,8 +37,6 @@ pub enum EePreloadCpp {
     DeleteOptions,
     NewError,
     DeleteError,
-    LoadType,
-    SetLoadingSavedGame,
     GameStateCreate,
     GameStateReset,
     ReleaseScene,
@@ -51,7 +47,6 @@ pub enum EePreloadCpp {
     IsMultiplayer,
     IsClient,
     ProcessLocalInput,
-    SetHasLoaded,
     DisplayError,
     // ---- the constructor and destructor (round 12)
     /// `TSScheduler::CreateEvent(<a0: 0 mThreadCreated, 1 mThreadDone, 2 mMessageQueueDone>) == keseOK`
@@ -153,11 +148,11 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(p),
         MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => {
-            let player = h(O::Player, 0, &[parameter1 as isize as i64]) as P;
+            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 let class = h(O::Class, 0, &[parameter2 as isize as i64]) as P;
                 if class != 0 {
-                    let unit_type = h(O::ClassUnitType, class, &[]);
+                    let unit_type = crate::gamecpp::records::uc(class).mUnitType as i64;
                     if message == MESSAGE_LOAD_CLASS {
                         h(O::SetUnitClassMedia, player, &[unit_type]);
                         h(O::LoadUnitClassButtons, player, &[unit_type]);
@@ -169,7 +164,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             }
         }
         MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => {
-            let player = h(O::Player, 0, &[parameter1 as isize as i64]) as P;
+            let player = crate::gamecpp::records::g_player(parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
                     crate::tech_tree::objects::player_tree(player),
@@ -204,10 +199,10 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     if !skip_game_media {
         crate::gamecpp::startup::ee_gamecpp_startup_load_media();
     }
-    let load_type = h0(O::LoadType);
+    let load_type = crate::gamecpp::records::lobby_options().mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        h(O::SetLoadingSavedGame, 0, &[1]);
+        crate::gamecpp::records::g_fields().mLoadingSavedGame = true;
     }
     let created = h(O::GameStateCreate, 0, &[options, error]) != 0;
     if created {
@@ -228,7 +223,7 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
     }
     h0(O::GameStateReset);
     if saved {
-        h(O::SetLoadingSavedGame, 0, &[0]);
+        crate::gamecpp::records::g_fields().mLoadingSavedGame = false;
     }
     if created {
         if h0(O::IsMultiplayer) == 0 {
@@ -252,7 +247,8 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         );
         h(O::ProcessLocalInput, response as P, &[]);
         if h0(O::IsClient) != 0 {
-            h0(O::SetHasLoaded);
+            crate::gamecpp::session_objs::client_tail(crate::gamecpp::globals::get!(gCommunications) as usize)
+                .mHasLoaded = true;
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();

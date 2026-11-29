@@ -7,9 +7,9 @@
 //! the hosts lose the operations that only crossed back into Rust. The C++ asserts the layouts
 //! (GEBitmap.cpp, "the layouts Rust reads in place").
 //!
-//! The `UString`s and `UWideString`s the objects own stay C++ objects (the accessors return references to them;
-//! the host makes and deletes them): their state is `ee_ustring`'s record after the vtable pointer, so the reads,
-//! assignments, comparisons and sizes are `ee_ustring`'s own functions, called here.
+//! The `UString`s and `UWideString`s the objects own are handles (the accessors return references to them): each is
+//! its Rust-owned record's pointer, so the reads, assignments, comparisons and sizes are `ee_ustring`'s own
+//! functions, called here.
 //!
 //! No reference made here is held across a call into C++.
 
@@ -147,19 +147,11 @@ pub unsafe fn vertex_type(array: usize) -> c_ulong {
     }
 }
 
-/// A C++ `UString`: its vtable pointer, then `ee_ustring`'s record.
-#[repr(C)]
-pub struct CppUString {
-    pub vtable: *const c_void,
-    pub state: EeUString,
-}
+/// A C++ `UString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
+pub type CppUString = ee_base::ustring::EeUStringObj;
 
-/// A C++ `UWideString`: its vtable pointer, then `ee_ustring`'s record.
-#[repr(C)]
-pub struct CppUWideString {
-    pub vtable: *const c_void,
-    pub state: EeUWideString,
-}
+/// A C++ `UWideString`: its Rust-owned record's pointer (ee_base ustring handle.rs).
+pub type CppUWideString = ee_base::ustring::EeUWideStringObj;
 
 /// `sizeof(UString)` (an element of a `new UString[n]` array).
 pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
@@ -170,7 +162,7 @@ pub const USTRING_SIZE: usize = std::mem::size_of::<CppUString>();
 /// `s` is a live `UString`.
 pub unsafe fn ustr<'a>(s: usize) -> &'a mut EeUString {
     // SAFETY: the caller's contract
-    unsafe { &mut (*(s as *mut CppUString)).state }
+    unsafe { &mut *(*(s as *mut CppUString)).rec }
 }
 
 /// The record of a C++ `UWideString`.
@@ -179,7 +171,7 @@ pub unsafe fn ustr<'a>(s: usize) -> &'a mut EeUString {
 /// `s` is a live `UWideString`.
 pub unsafe fn wstr<'a>(s: usize) -> &'a mut EeUWideString {
     // SAFETY: the caller's contract
-    unsafe { &mut (*(s as *mut CppUWideString)).state }
+    unsafe { &mut *(*(s as *mut CppUWideString)).rec }
 }
 
 /// `*target = *source` (`UString::operator=`).
@@ -285,31 +277,152 @@ pub unsafe fn wstr_bytes(s: usize) -> c_ulong {
     unsafe { wstr(s).byte_length }
 }
 
-/// A C++-layout `UString` made and freed by Rust (the unit tests' hosts: a NULL vtable Rust never calls).
+/// The strings the Graphics Engine's objects own, made and freed here (were the C++ hosts' `new UString`,
+/// `new UString(copy)`, `new UWideString(characters)`, `new UString[n]` and their deletes: Graphics Engine.cpp's
+/// object and model hosts, LLE/UI round 5 fork D). A string is a handle in a Rust allocation (the C++ class's
+/// layout, a record pointer), so the C++ reads and writes it in place as before; only these functions free it.
+pub mod owned {
+    use super::*;
+    use ee_base::ustring::{
+        ee_ustring_delete, ee_ustring_new, ee_ustring_new_copy, ee_uwstring_delete, ee_uwstring_new_characters,
+    };
+
+    /// `new UString`.
+    pub fn str_new() -> usize {
+        Box::into_raw(Box::new(CppUString { rec: ee_ustring_new() })) as usize
+    }
+
+    /// `new UString(*source)`.
+    ///
+    /// # Safety
+    /// `source` is a live `UString`.
+    pub unsafe fn str_new_copy(source: usize) -> usize {
+        // SAFETY: the caller's contract
+        let rec = unsafe { ee_ustring_new_copy(ustr(source)) };
+        Box::into_raw(Box::new(CppUString { rec })) as usize
+    }
+
+    /// `delete s` of a string from [`str_new`] or [`str_new_copy`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `s` is NULL or from those makers, not used again.
+    pub unsafe fn str_delete(s: usize) {
+        if s == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(s as *mut CppUString);
+            ee_ustring_delete(b.rec);
+        }
+    }
+
+    /// `new UWideString` (the default capacity).
+    pub fn wstr_new_default() -> usize {
+        Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new() })) as usize
+    }
+
+    /// `new UWideString(characters)`.
+    pub fn wstr_new(characters: c_ulong) -> usize {
+        Box::into_raw(Box::new(CppUWideString { rec: ee_uwstring_new_characters(characters) })) as usize
+    }
+
+    /// `delete s` of a string from [`wstr_new`] or [`wstr_new_default`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `s` is NULL or from those makers, not used again.
+    pub unsafe fn wstr_delete(s: usize) {
+        if s == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract
+        unsafe {
+            let b = Box::from_raw(s as *mut CppUWideString);
+            ee_uwstring_delete(b.rec);
+        }
+    }
+
+    /// `new UString[n]`: `n` default strings in one allocation, after a word holding `n` (the C++ array cookie's
+    /// part; `new UString[0]` is a distinct address too).
+    pub fn str_array_new(n: usize) -> usize {
+        let mut v: Vec<usize> = Vec::with_capacity(n + 1);
+        v.push(n);
+        for _ in 0..n {
+            v.push(ee_ustring_new() as usize);
+        }
+        let p = Box::into_raw(v.into_boxed_slice()) as *mut usize;
+        // SAFETY: the strings follow the count
+        unsafe { p.add(1) as usize }
+    }
+
+    /// `delete[] p` of an array from [`str_array_new`] (NULL: nothing).
+    ///
+    /// # Safety
+    /// `p` is NULL or from [`str_array_new`], not used again.
+    pub unsafe fn str_array_delete(p: usize) {
+        if p == 0 {
+            return;
+        }
+        // SAFETY: the caller's contract: the count is the word before the strings
+        unsafe {
+            let base = (p as *mut usize).sub(1);
+            let n = *base;
+            let b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(base, n + 1));
+            // the strings destroyed last to first, as `delete[]`
+            for &rec in b[1..].iter().rev() {
+                ee_ustring_delete(rec as *mut EeUString);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_owned_strings_are_handles() {
+            unsafe {
+                let s = str_new();
+                assert!(!str_text(s).is_null());
+                let c = str_new_copy(s);
+                str_delete(s);
+                str_delete(c);
+                str_delete(0);
+                let w = wstr_new(0x100);
+                assert_eq!(wstr_length(w), 0);
+                wstr_delete(w);
+                let w = wstr_new_default();
+                assert_eq!(wstr_bytes(w), 0);
+                wstr_delete(w);
+                let a = str_array_new(3);
+                assert_eq!(ustr(str_at(a, 2)).length, 0);
+                str_array_delete(a);
+                let e = str_array_new(0);
+                assert_ne!(e, 0);
+                str_array_delete(e);
+            }
+        }
+    }
+}
+
+/// A C++-layout `UString` made and freed by Rust (the unit tests' hosts).
 pub mod testing {
     use super::*;
 
     /// `new UString` as the tests' hosts make it.
     pub fn new_ustring(text: &str) -> usize {
-        let s = Box::into_raw(Box::new(CppUString {
-            vtable: std::ptr::null(),
-            state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-        }));
         let mut bytes = text.as_bytes().to_vec();
         bytes.push(0);
-        // SAFETY: a fresh record; NUL-terminated text
-        unsafe { ee_base::ustring::ee_ustring_init_text(&mut (*s).state, bytes.as_ptr() as *const c_char) };
+        // SAFETY: NUL-terminated text
+        let s = Box::into_raw(Box::new(CppUString {
+            rec: unsafe { ee_base::ustring::ee_ustring_new_text(bytes.as_ptr() as *const c_char) },
+        }));
         s as usize
     }
 
     /// `new UString` (the default capacity), as the tests' hosts make it.
     pub fn new_ustring_default() -> usize {
-        let s = Box::into_raw(Box::new(CppUString {
-            vtable: std::ptr::null(),
-            state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-        }));
-        // SAFETY: a fresh record
-        unsafe { ee_base::ustring::ee_ustring_init(&mut (*s).state) };
+        let s = Box::into_raw(Box::new(CppUString { rec: ee_base::ustring::ee_ustring_new() }));
         s as usize
     }
 
@@ -321,7 +434,7 @@ pub mod testing {
         // SAFETY: the caller's contract
         unsafe {
             let mut b = Box::from_raw(s as *mut CppUString);
-            ee_base::ustring::ee_ustring_free(&mut b.state);
+            b.free();
         }
     }
 
@@ -330,13 +443,7 @@ pub mod testing {
         // one string at least: a `new UString[0]` is a distinct address too
         let mut v: Vec<CppUString> = Vec::with_capacity(n.max(1));
         for _ in 0..n.max(1) {
-            let mut s = CppUString {
-                vtable: std::ptr::null(),
-                state: EeUString { string: std::ptr::null_mut(), length: 0, capacity: 0 },
-            };
-            // SAFETY: a fresh record
-            unsafe { ee_base::ustring::ee_ustring_init(&mut s.state) };
-            v.push(s);
+            v.push(CppUString { rec: ee_base::ustring::ee_ustring_new() });
         }
         let b = v.into_boxed_slice();
         let len = b.len();
@@ -359,7 +466,7 @@ pub mod testing {
         unsafe {
             let mut b = Box::from_raw(std::ptr::slice_from_raw_parts_mut(p as *mut CppUString, len));
             for s in b.iter_mut() {
-                ee_base::ustring::ee_ustring_free(&mut s.state);
+                s.free();
             }
         }
     }
@@ -378,12 +485,8 @@ pub mod testing {
 
     /// `new UWideString(capacity)` as the tests' hosts make it.
     pub fn new_uwstring(characters: c_ulong) -> usize {
-        let s = Box::into_raw(Box::new(CppUWideString {
-            vtable: std::ptr::null(),
-            state: EeUWideString { string: std::ptr::null_mut(), byte_length: 0, length: 0, capacity: 0 },
-        }));
-        // SAFETY: a fresh record
-        unsafe { ee_base::ustring::ee_uwstring_init_characters(&mut (*s).state, characters) };
+        let s =
+            Box::into_raw(Box::new(CppUWideString { rec: ee_base::ustring::ee_uwstring_new_characters(characters) }));
         s as usize
     }
 
@@ -405,7 +508,7 @@ pub mod testing {
         // SAFETY: the caller's contract
         unsafe {
             let mut b = Box::from_raw(s as *mut CppUWideString);
-            ee_base::ustring::ee_uwstring_free(&mut b.state);
+            b.free();
         }
     }
 

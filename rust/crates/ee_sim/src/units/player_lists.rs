@@ -4,7 +4,8 @@
 //! loaded media, and the units taken off the map with their records (`EEWUnitsOffMapInfo`, now
 //! [`EeUnitsOffMapInfo`], with its Load, Save and RepairPointers). The player/tech lane, round 2: the player's other
 //! containers too (the towns, the herds, the allies, the sight sharers, the patrol groups, the construction sites, the
-//! wonders and the media warnings; were `std::vector`s and `UReferenceContainer<EEComplexUnit*>`s on EEPlayer).
+//! wonders and the media warnings; were `std::vector`s and `UReferenceContainer<EEComplexUnit*>`s on EEPlayer). Round 6:
+//! the pending and the killed units.
 //!
 //! The units are `RTSUnit*` addresses; their reference counts are the C++'s (`ee_units_lists_host`: reference,
 //! dereference, a unit's id, the world's unit by id). Kept: the stranded and repatrol lists add a unit once (a
@@ -57,7 +58,11 @@ pub const EE_UNITS_LISTS_PATROLS: u32 = 11;
 /// `mConstructionSites`, `mWonders` (the original's `UReferenceContainer<EEComplexUnit*>`: referenced units)
 pub const EE_UNITS_LISTS_SITES: u32 = 12;
 pub const EE_UNITS_LISTS_WONDERS: u32 = 13;
-const LISTS: usize = 14;
+/// `mPendingUnits`, `mKilledUnits` (were `std::vector<RTSUnit*>` on EEPlayer; rts units.rs: the units waiting to be
+/// added, the units queued for deletion; plain lists, their references the bodies')
+pub const EE_UNITS_LISTS_PENDING: u32 = 14;
+pub const EE_UNITS_LISTS_KILLED: u32 = 15;
+const LISTS: usize = 16;
 
 /// The host's operations (`ee_units_lists_host(op, value)`).
 pub const EE_UNITS_LISTS_HOST_REFERENCE: i32 = 0;
@@ -384,11 +389,11 @@ impl PlayerSaveHost for FileHost {
     }
 }
 
-/// Player `p`'s lists (its `mLists`, at the layout's offset).
+/// Player `p`'s lists (its `mLists`).
 #[cfg(not(test))]
 pub fn player_lists(p: u64) -> *mut EeUnitsPlayerLists {
     // SAFETY: a live player's member, made by its constructor (the callers' contract)
-    unsafe { *((p as usize + crate::world::layout::layout().player_lists as usize) as *const *mut EeUnitsPlayerLists) }
+    unsafe { (*crate::world::player_fields::objects_of(p)).mLists }
 }
 
 /// One [`ListOp`] on player `p`'s list `list` (the game's hosts').

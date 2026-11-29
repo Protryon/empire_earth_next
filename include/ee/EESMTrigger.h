@@ -39,12 +39,6 @@ public:
     // Returns effect entry inIndex, or NULL past the end
     // 0x1c9d32 (0 past the end)
     EESMTEffectWrapper* GetEffect(unsigned long inIndex) { return (EESMTEffectWrapper*)(intptr_t)ee_scenario_trigger_member(this, EE_SCENARIO_TRM_GET, 1, (int64_t)inIndex, 0, 0); }
-    // Fires the trigger when its AND/OR condition chain has held for the set duration: queues all effects, or one random
-    // OR-separated group, at their delays, and turns a non-looping trigger off
-    // (EEScenarioManager::Update 0x1b20e6)
-    // (trigger.rs evaluate over the entries, trigger_members.rs; entry.rs adds the simulation capture's SMTE record)
-    // 0x1c9ab5 (runs the effects when the conditions hold; provisional name)
-    void Evaluate(float inTime) { ee_scenario_en_trigger_evaluate(this, inTime); }
     // Sets effect entry inIndex's operator (appending an entry after the last when it gets one)
     // 0x1ca3c1 (appends a wrapper after the last)
     void SetEffectOperator(unsigned long inIndex, long inType) { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_SET_OPERATOR, 1, (int64_t)inIndex, inType, 0); }

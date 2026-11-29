@@ -18,10 +18,6 @@ constexpr static const ptrdiff_t EE_WON_IMGBTN_DISABLED = 3;
 
 constexpr static const ptrdiff_t EE_WON_IMGBTN_CHECKED = 4;
 
-/// The host: `me` the C++ object, `op`, two arguments.
-/// The offset of ListItem's members ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's head).
-constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
-
 /// The host's calls (`t` the C++ object: an ImageButton for the `Btn` ops, a TextListItem for the `Item` ops, a
 /// MenuItem for the `Menu` ops; `g` the Graphics at `a`, `l` the ListArea at `a` where they take one).
 enum class EeWonLeafOp : uint32_t {
@@ -170,35 +166,26 @@ enum class EeWonLeafCall : uint32_t {
 /// measures and paints read (offsets in a `TextListItem`, a `MenuItem`, a `ComponentListItem`, a `Background`, a
 /// `ListArea` and a `Font`; Button.cpp registers them; R6 WON GUI round 40).
 struct EeWonLeafAt {
-  /// `TextListItem::mText` (a GUIString: its text's pointer)
+  /// `TextListItem::mText` (a GUIString: its text's pointer; the items' plain members are their records,
+  /// records.rs)
   size_t text;
-  /// `TextListItem::mColor` (a C `long`)
-  size_t color;
   /// `TextListItem::mFont`, `mImage` (SmartPtrs: one pointer each)
   size_t font;
   size_t image;
-  /// `MenuItem::mSubMenu` (a SmartPtr), `mDisabled` (a bool)
+  /// `MenuItem::mSubMenu` (a SmartPtr)
   size_t sub_menu;
-  size_t disabled;
-  /// `ListArea::mFont`, `mTextColor` (an int), `mSelColor` (an `EeWonSelColor`), `mRust`, `ScrollArea::mPane`
+  /// `ListArea::mFont`, `mSelColor` (an `EeWonSelColor`), `ScrollArea::mPane` (its text colour and Rust list
+  /// are its record, records.rs)
   size_t list_font;
-  size_t list_text_color;
   size_t list_sel;
-  size_t list_rust;
   size_t list_pane;
   /// `Font::mRust`
   size_t font_rust;
-  /// `ComponentListItem::mComponent` (a SmartPtr), `mIsSizable` (a bool)
+  /// `ComponentListItem::mComponent` (a SmartPtr)
   size_t comp_item_component;
-  size_t comp_item_sizable;
-  /// `Background::mImage`, `mComponent` (SmartPtrs), `mColor`, `mBorderColor` (ints), `mUseOffsets`,
-  /// `mStretchImage` (bools)
+  /// `Background::mImage`, `mComponent` (SmartPtrs; its plain members are its record, records.rs)
   size_t bg_image;
   size_t bg_component;
-  size_t bg_color;
-  size_t bg_border_color;
-  size_t bg_use_offsets;
-  size_t bg_stretch;
 };
 
 using EeWonLeafHostFn = ptrdiff_t(*)(void *me, EeWonLeafOp op, ptrdiff_t a, ptrdiff_t b);

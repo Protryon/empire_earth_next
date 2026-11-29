@@ -10,7 +10,6 @@
 
 use crate::combat::shots::*;
 use crate::units::uc_view::{complex_mut, links, stats_links};
-use crate::world::layout::layout;
 use crate::world::view::{ClassView, TileView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use std::os::raw::{c_long, c_ulong, c_void};
@@ -47,7 +46,7 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i32::from(unsafe { std::ptr::read((goal as usize + layout().goal_kind as usize) as *const u8) })
+            i32::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
         }
         EE_COMBAT_SHOT_R_REMAINS => null(world_field!(links(&k()?), mRemainsClass).cast()),
         EE_COMBAT_SHOT_R_IS_PROJECTILE => i32::from(world_field!(k()?.fields(), mIsProjectile)),

@@ -5,17 +5,19 @@
 #ifndef EE_EECLIENT_H
 #define EE_EECLIENT_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
+#include "rust/sim/records.h"
 #include "lle/NESynchronousClient.h"
 class EEGameOptionsPlayer;
 
-class EEClient : public NESynchronousClient {
+// The plain tail (mHasLeftGame .. mWasBooted) is the Rust record EeClientFields (ee_sim records.rs), the second base.
+class EEClient : public NESynchronousClient, public EeClientFields {
 public:
     // Creates the game client: no lobby slot yet, server migration allowed, fast selection reset, its lock created
-    EEClient() : NESynchronousClient(GameHost<EEClient>) { ee_gamecpp_client_init(this); }
+    EEClient();
     // Destroys the client, stopping its threads and releasing the fast-selection lock
     // +0x00 0xb7278 (??_G 0xb725c)
-    virtual ~EEClient() { ee_gamecpp_client_drop(this); }
+    virtual ~EEClient();
     // the engine's pure callbacks, implemented by the game (vtable 0x43d054; bodies in EEClient.cpp, names by base
     // slot; declared so that EEAJoinOrHostAGame.cpp can `new EEClient`)
     virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xb7722
@@ -25,7 +27,7 @@ public:
     // theFile->GetFile() at every exit and drops the result (a compiled-away trace; EE_LOST_TRACE does not make it
     // exact, so it is not used); on the short-name exit theFile is NULL there, so the original crashes; exit tails differ
     // +0x24 0xb743b
-    virtual FSFile* CreateXferFile(const UWideString& inName, unsigned long inSize) { return (FSFile*)ee_gamecpp_client_xfer_file(&inName, inSize); }
+    virtual FSFile* CreateXferFile(const UWideString& inName, unsigned long inSize);
     // Returns whether a server migration is in progress
     // +0x28 0xb799d
     virtual bool IsPlaybackRecordingSession() { return this->mIsMigrating; }
@@ -45,28 +47,15 @@ public:
     virtual void HandleStopGame() {  }
     // Shows the server migration's countdown in the chat log (host not responding, %d seconds)
     // +0x58 0xb8599
-    virtual void HandleConnectionTimeoutWarning(unsigned long inRemaining) { ee_gamecpp_client_timeout_warning(inRemaining); }
+    virtual void HandleConnectionTimeoutWarning(unsigned long inRemaining);
     // 0xb8418: clears the fast-selection state (as EEServer::ResetFastSelection 0xcc9ce)
     // Clears the fast-selection state (no selection executing, id 0, empty table)
-    void ResetFastSelection() { ee_gamecpp_client_reset_fast(this); }
+    void ResetFastSelection();
     // 0xb729e: a lobby slot changed (the host's closed slot posts EEABootClientFromCanceledGame; provisional name)
     void HandleSlotUpdate(unsigned char inSlot, EEGameOptionsPlayer& inPlayer);
     void HandleLobbyInput(NEMessage* inMessage);  // 0xb80ef (HandleMessage's lobby messages; provisional name)
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
-    bool mHasLeftGame;                      // +0xe0 (the ctor clears it; set once the local player has left)
-    unsigned char mUISlotNumber;            // +0xe1 (= 0xff)
-    unsigned char mFastSelection[16];       // +0xe2 the last selection id of each player (indexed by player id)
-    unsigned char mUF2;                     // +0xf2
-    unsigned char mFastSelectionID;         // +0xf3 the local player's
-    bool mIsExecutingSelection;             // +0xf4 (some selection messages execute twice when set)
-    bool mIsMigrating;                      // +0xf5 (= false)
-    bool mAllowServerMigration;             // +0xf6 (= true)
-    bool mIgnoreConnectionTimeout;          // +0xf7
-    bool mIsServerLost;                     // +0xf8
-    bool mHasLoaded;                        // +0xf9
-    bool mServerLostAfterLoading;           // +0xfa
-    bool mWasBooted;                        // +0xfb
 };
 
 // 0xb86cd (cdecl; EEClient.cpp's last function): hands a new command group to ... (the command messages call it after

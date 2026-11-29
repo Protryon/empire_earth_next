@@ -9,15 +9,12 @@
 #include "lle/GERectangle.h"
 #include "lle/UIListBox.h"
 #include "rust/won_lobby/wonfront.h"
+#include "rust/won_lobby/records.h"
 
-// one line of the games box (sizeof 0x20: the accessors index mData with << 5)
-struct EEUICWNGBLine {
+// one line of the games box (sizeof 0x20: the accessors index mData with << 5); the numbers and flags (the
+// original's +0x14..+0x1e) are its record, its base (rust/won_lobby/records.h)
+struct EEUICWNGBLine : EeWonFrontGamesFields {
     UWideString mName;                      // +0x00
-    long mHumans;                           // +0x14 (EEAWonNet::Virtual4 0x564a: the action's mL84)
-    long mPlayers;                          // +0x18 (likewise mL88)
-    bool mHasPassword;                      // +0x1c (joining asks for the password first)
-    bool mIsPrivate;                        // +0x1d
-    bool mIsInProgress;                     // +0x1e (joining shows message 0x8023)
 };
 
 class EEUICWonNetGamesBox : public UIListBox<EEUICWNGBLine> {

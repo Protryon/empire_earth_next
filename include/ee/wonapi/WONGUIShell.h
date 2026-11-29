@@ -1,8 +1,8 @@
 // WONGUI's generic widget shells (R6 WONLobby round 20): one C++ shell per base class (WONShellComp, WONShellButton,
 // WONShellMsButton, WONShellInput), one Rust kind per deleted concrete class (rust/crates/ee_won_gui/src/shell.rs,
-// shell_ms.rs: MSButton, MSCheckbox, MSArrowButton, MS3DFrame, ...). A shell's virtuals ask the kind when its mask
-// says the kind overrides them, else run the base's; the kind calls the base's back through BaseCall. A deleted
-// class's own methods are WONShell::Op(control, op); WONShellNew makes a kind's widget. The host is GuiShell.cpp.
+// shell_ms.rs: MSButton, MSCheckbox, MSArrowButton, MS3DFrame, ...). The kind is the widget's most derived layer
+// (R6 WON GUI round 45: shell.rs shell_layer answers the calls its mask overrides, its base calls the layers below). A
+// deleted class's own methods are WONShell::Op(control, op); WONShellNew makes a kind's widget. The host is GuiShell.cpp.
 #ifndef EE_WONAPI_WONGUISHELL_H
 #define EE_WONAPI_WONGUISHELL_H
 #include "ee/wonapi/WONLobbyGUI.h"
@@ -28,8 +28,6 @@ public:
     // whether c is a shell of the WON skin class name or of one derived from it (shell.rs skin_part_fits)
     static bool IsSkinPart(Component* c, const char* name) { WONShell* s = Of(c); return ee_won_shell_skin_part(s ? s->mShell : NULL, name); }
     const char* KindName() const { return ee_won_shell_name(this->mShell); }
-    // the base class's virtual v, for the kind
-    virtual intptr_t BaseCall(EeWonShellVirt v, intptr_t a, intptr_t b, intptr_t c) = 0;
     virtual ~WONShell() { ee_won_shell_free(this->mShell); }
     Component* mComp;
 protected:
@@ -37,13 +35,9 @@ protected:
     {
         this->mComp = c;
         this->mShell = ee_won_shell_new(k, c, this, ee_won_guicpp_shell_call);
-        this->mOver = ee_won_shell_overrides(this->mShell);
         ee_won_shell_init(this->mShell, a, b, d);
     }
-    bool Over(EeWonShellVirt v) const { return ((this->mOver >> (uint32_t)v) & 1) != 0; }
-    intptr_t Virt(EeWonShellVirt v, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_shell_virtual(this->mShell, v, a, b, c); }
     EeWonShell* mShell = NULL;
-    uint64_t mOver = 0;
 };
 // a new widget of kind k (its constructor's arguments a, b, c)
 Component* WONShellNew(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0);
@@ -57,42 +51,9 @@ inline void SafeGetShell(ComponentConfig* cfg, SmartPtr<Component>& out, EeWonSh
     out = c;
 }
 
-// the overrides every shell has (S = WSO) and its base calls (S = WSB), from one list
-#define WSO_V0(B,N,V) virtual void N() { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V); else B::N(); }
-#define WSB_V0(B,N,V) case EeWonShellVirt::V: B::N(); return 0;
-#define WSO_V1(B,N,V,T) virtual void N(T a) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,(intptr_t)a); else B::N(a); }
-#define WSB_V1(B,N,V,T) case EeWonShellVirt::V: B::N((T)a); return 0;
-#define WSO_VB(B,N,V) virtual void N(bool a) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,a); else B::N(a); }
-#define WSB_VB(B,N,V) case EeWonShellVirt::V: B::N(a != 0); return 0;
-#define WSO_VR(B,N,V,T) virtual void N(T& a) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,(intptr_t)&a); else B::N(a); }
-#define WSB_VR(B,N,V,T) case EeWonShellVirt::V: B::N(*(T*)a); return 0;
-#define WSO_V2(B,N,V) virtual void N(int a, int b) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,a,b); else B::N(a,b); }
-#define WSB_V2(B,N,V) case EeWonShellVirt::V: B::N((int)a,(int)b); return 0;
-#define WSO_V3(B,N,V) virtual void N(int a, int b, int c) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,a,b,c); else B::N(a,b,c); }
-#define WSB_V3(B,N,V) case EeWonShellVirt::V: B::N((int)a,(int)b,(int)c); return 0;
-#define WSO_B1(B,N,V) virtual bool N(int a) { return this->Over(EeWonShellVirt::V) ? this->Virt(EeWonShellVirt::V,a) != 0 : B::N(a); }
-#define WSB_B1(B,N,V) case EeWonShellVirt::V: return B::N((int)a);
-#define WSO_WH(B,N,V) virtual void N(int& a, int& b) { if (this->Over(EeWonShellVirt::V)) this->Virt(EeWonShellVirt::V,(intptr_t)&a,(intptr_t)&b); else B::N(a,b); }
-#define WSB_WH(B,N,V) case EeWonShellVirt::V: B::N(*(int*)a,*(int*)b); return 0;
-#define WON_SHELL_VIRTUALS(B,S) \
-    S##_V0(B,Virtual08,SizeChanged) S##_WH(B,GetDesiredSize,DesiredSize) S##_VR(B,Paint,Paint,Graphics) WON_SHELL_REST_VIRTUALS(B,S)
-#define WON_SHELL_REST_VIRTUALS(B,S) \
-    S##_V3(B,MouseDown,MouseDown) S##_V3(B,MouseUp,MouseUp) S##_V2(B,MouseMove,MouseMove) \
-    S##_V2(B,MouseDrag,MouseDrag) S##_V2(B,MouseEnter,MouseEnter) S##_V0(B,MouseExit,MouseExit) \
-    S##_B1(B,MouseWheel,MouseWheel) S##_B1(B,KeyDown,KeyDown) S##_B1(B,KeyChar,KeyChar) S##_B1(B,KeyUp,KeyUp) \
-    S##_B1(B,TimerEvent,TimerEvent) S##_V0(B,GotFocus,GotFocus) S##_V0(B,LostFocus,LostFocus) \
-    S##_V0(B,AddedToParent,AddedToParent) S##_V1(B,HandleComponentEvent,HandleEvent,ComponentEvent*) \
-    S##_VB(B,SetEnabled,SetEnabled) S##_VB(B,SetVisible,SetVisible)
 // one shell class over base B, made with the base's arguments BA (of a, b, c): its constructor takes the kind and up
-// to three constructor arguments
-#define WON_SHELL_CLASS(Name,B,BA) \
-class Name : public B, public WONShell { \
-public: \
-    Name(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) : B BA { this->Make(this, k, a, b, c); } \
-    WON_SHELL_VIRTUALS(B,WSO) \
-    virtual intptr_t BaseCall(EeWonShellVirt v, intptr_t a, intptr_t b, intptr_t c) \
-    { (void)b; (void)c; switch (v) { WON_SHELL_VIRTUALS(B,WSB) default: return 0; } } \
-};
+// to three constructor arguments (the kind's overrides are its layer, shell.rs shell_layer: R6 WON GUI round 45)
+#define WON_SHELL_CLASS(Name,B,BA) class Name : public B, public WONShell { public:     Name(EeWonShellKind k, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) : B BA { this->Make(this, k, a, b, c); } };
 WON_SHELL_CLASS(WONShellComp,Component,())
 WON_SHELL_CLASS(WONShellButton,Button,())
 WON_SHELL_CLASS(WONShellMsButton,MSButtonBase,())
@@ -120,29 +81,12 @@ public:
         this->Make(this, k, 0, 0, 0);
     }
     virtual ~WONButton() { ee_won_wonbtn_free(this->mWb); }
-    virtual void Virtual08() { if (this->Over(EeWonShellVirt::SizeChanged)) this->Virt(EeWonShellVirt::SizeChanged); else this->WCall(EeWonWbCall::SizeChanged); }
-    virtual void GetDesiredSize(int& w, int& h)
-    { if (this->Over(EeWonShellVirt::DesiredSize)) this->Virt(EeWonShellVirt::DesiredSize, (intptr_t)&w, (intptr_t)&h); else this->WCall(EeWonWbCall::DesiredSize, (intptr_t)&w, (intptr_t)&h); }
-    virtual void Paint(Graphics& g) { if (this->Over(EeWonShellVirt::Paint)) this->Virt(EeWonShellVirt::Paint, (intptr_t)&g); else this->WCall(EeWonWbCall::Paint, (intptr_t)&g); }
-    WON_SHELL_REST_VIRTUALS(Button,WSO)
-    virtual void SetTextHook(const GUIString& t) { this->WCall(EeWonWbCall::SetTextHook, (intptr_t)&t); }
-    virtual const GUIString& GetText() // empty while the button has no font
-    { const GUIString* s = (const GUIString*)this->WCall(EeWonWbCall::GetText); return s ? *s : gEmptyGUIString; }
-    virtual intptr_t BaseCall(EeWonShellVirt v, intptr_t a, intptr_t b, intptr_t c)
-    {
-        (void)c;
-        switch (v) {
-            case EeWonShellVirt::SizeChanged: this->WCall(EeWonWbCall::SizeChanged); return 0;
-            case EeWonShellVirt::DesiredSize: this->WCall(EeWonWbCall::DesiredSize, a, b); return 0;
-            case EeWonShellVirt::Paint: this->WCall(EeWonWbCall::Paint, a); return 0;
-            WON_SHELL_REST_VIRTUALS(Button,WSB)
-            default: return 0;
-        }
-    }
     int GetRightTextPad() { return (int)this->WCall(EeWonWbCall::Get,(intptr_t)EeWonWbField::RightTextPad); }
     void SetHorzTextPad(int l,int r) { this->WSet(EeWonWbField::LeftTextPad,l); this->WSet(EeWonWbField::RightTextPad,r); }
     void SetFont(Font* f) { this->WCall(EeWonWbCall::SetFont,(intptr_t)f); }
     EeWonWonButton* mWb; // owned
+    // (its SizeChanged, GetDesiredSize, Paint, SetTextHook and GetText, empty while the button has no font, are
+    // compkind.rs wonbtn_layer's, under the kind's: R6 WON GUI round 45)
 private:
     intptr_t WCall(EeWonWbCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0,intptr_t e=0) { return ee_won_wonbtn_call(this->mWb,c,a,b,d,e); }
     void WSet(EeWonWbField f,int v) { this->WCall(EeWonWbCall::Set,(intptr_t)f,v); }

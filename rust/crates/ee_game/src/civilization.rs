@@ -317,13 +317,13 @@ fn team_players(team: usize) -> Vec<c_ulong> {
 /// `HasEnoughWonders`: the team's players together own as many wonders as the game needs (never when none).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_wonder_enough(team: usize) -> bool {
-    let needed = h(O::DwNeeded, 0, &[]) as c_ulong;
+    let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
     if needed == 0 {
         return false;
     }
     let mut count: c_ulong = 0;
     for id in team_players(team) {
-        count = count.wrapping_add(wonder_count(hp(O::WorldPlayer, 0, &[id as i64])));
+        count = count.wrapping_add(wonder_count(crate::gamecpp::records::g_player(id as usize)));
     }
     count >= needed
 }
@@ -354,11 +354,11 @@ pub fn seconds_left(victory_time: c_long, game_time: c_ulong, built: c_ulong) ->
 /// the team lacks the wonders).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) -> *mut c_void {
-    let needed = h(O::DwNeeded, 0, &[]) as c_ulong;
+    let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
     let (winner, value) = if ee_gamecpp_wonder_enough(team) {
         let mut entries = Vec::new();
         for id in team_players(team) {
-            let pl = hp(O::WorldPlayer, 0, &[id as i64]);
+            let pl = crate::gamecpp::records::g_player(id as usize);
             let mut j: c_ulong = 0;
             while j < wonder_count(pl) && j < needed {
                 entries.push((h(O::DwWonderTime, pl, &[j as i64]) as c_long as c_ulong, id));
@@ -366,8 +366,12 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
             }
         }
         let (time, player) = winning_entry(entries, needed);
-        let left = seconds_left(h(O::DwVictoryTime, 0, &[]) as c_long, h(O::DwGameTime, 0, &[]) as c_ulong, time);
-        (hp(O::WorldPlayer, 0, &[player as i64]), left)
+        let left = seconds_left(
+            h(O::DwVictoryTime, 0, &[]) as c_long,
+            (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_ulong,
+            time,
+        );
+        (crate::gamecpp::records::g_player(player as usize), left)
     } else {
         (0, 0)
     };
@@ -379,7 +383,7 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
 /// `EETeam::GetVictoryState` (`EEVCWonder`'s): 1 (won) when the team's countdown has run out, outside cinematics.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_wonder_state(team: usize) -> c_long {
-    if h(O::RrCinematic, 0, &[]) != 0 {
+    if crate::gamecpp::records::g_fields().mInCinematic {
         return 0;
     }
     let mut value: c_ulong = 0;

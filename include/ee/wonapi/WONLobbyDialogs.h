@@ -20,14 +20,15 @@ class LobbyRustDialog : public Dialog {
 public:
     explicit LobbyRustDialog(EeWonLobbyDlgKind inKind);
     virtual ~LobbyRustDialog();
-    virtual void InitComponent(ComponentInit& inInit);
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);
+    void InitComponent(ComponentInit& inInit);
+    void HandleComponentEvent(ComponentEvent* inEvent);
     EeWonLobbyDlg* mLobbyDlg;
     EeWonLobbyDlgKind mKind;
     intptr_t LCall(EeWonLobbyDlgCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0) {
         return ee_won_lobbydlg_call(this->mLobbyDlg, c, a, b, cc); }
     const GUIString& InputText(int inMember); // the member input box's GetText()
     SmartPtr<LobbyGame> GetGame(); // the create game dialog's new game
+    EE_WON_COMP_HOOKS(LobbyRustDialog, EE_WCH_InitComponent EE_WCH_HandleComponentEvent)
 };
 template <EeWonLobbyDlgKind K> Component* NewLobbyDialog() { return new LobbyRustDialog(K); }
 // SafeGetComponent of a lobby dialog: the named component must be one of kind k
@@ -45,8 +46,8 @@ class ScrollingTextComponent : public Component {
 public:
     ScrollingTextComponent();
     virtual ~ScrollingTextComponent();
-    virtual void Paint(Graphics& inGraphics) { this->SCall(EeWonScrollTextCall::Paint, (intptr_t)&inGraphics); }
-    virtual bool TimerEvent(int inDelta) { return this->SCall(EeWonScrollTextCall::Timer, inDelta) != 0; }
+    void Paint(Graphics& inGraphics) { this->SCall(EeWonScrollTextCall::Paint, (intptr_t)&inGraphics); }
+    bool TimerEvent(int inDelta) { return this->SCall(EeWonScrollTextCall::Timer, inDelta) != 0; }
     void Start() { this->SCall(EeWonScrollTextCall::Start); }
     void Stop() { this->SCall(EeWonScrollTextCall::Stop); }
     void Reset() { this->SCall(EeWonScrollTextCall::Reset); }
@@ -57,6 +58,7 @@ public:
     EeWonScrollText* mScroll;
 private:
     intptr_t SCall(EeWonScrollTextCall c, intptr_t a = 0, intptr_t b = 0) { return ee_won_scrolltext_call(this->mScroll, c, a, b); }
+    EE_WON_COMP_HOOKS(ScrollingTextComponent, EE_WCH_Paint EE_WCH_TimerEvent)
 };
 class LobbyGame;
 
@@ -70,10 +72,11 @@ class LobbyRustPopup : public Container {
 public:
     explicit LobbyRustPopup(EeWonLobbyPopupKind inKind);
     virtual ~LobbyRustPopup();
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);
+    void HandleComponentEvent(ComponentEvent* inEvent);
     EeWonLobbyPopup* mLobbyPopup;
     intptr_t PCall(EeWonLobbyPopupCall c, intptr_t a = 0, intptr_t b = 0, intptr_t cc = 0) {
         return ee_won_lobbypopup_call(this->mLobbyPopup, c, a, b, cc); }
+    EE_WON_COMP_HOOKS(LobbyRustPopup, EE_WCH_HandleComponentEvent)
 };
 // the options popups (ClientOptionsPopup, GameOptionsPopup, FriendOptionsPopup until WON round 22: Init forwards):
 // a new popup of kind k, its Init(a, b, c) and LobbyOpenPopup as a standard popup

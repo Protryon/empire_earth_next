@@ -50,14 +50,11 @@ void ee_won_routereq_each(const EeWonRouteReq *r, void (*sink)(void *context,
                                                                const uint8_t *data,
                                                                size_t len), void *context);
 
-/// `Run(conn, kind, completion)`: the request of the kind with the values on the connection (`ee_won_routeconn_request`).
+/// `Run(conn, kind, completion)`: the request of the kind with the values on the connection.
 ///
 /// # Safety
 /// `r` is a live builder; `conn` a live connection.
-void ee_won_routereq_run(const EeWonRouteReq *r,
-                         void *conn,
-                         int32_t kind,
-                         void *completion);
+void ee_won_routereq_run(const EeWonRouteReq *r, void *conn, int32_t kind, void *completion);
 
 }  // extern "C"
 

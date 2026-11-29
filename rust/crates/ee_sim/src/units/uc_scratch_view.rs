@@ -77,8 +77,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 tick_ms: x.world()?.tick_ms() as c_long as i32,
                 interval: interval(),
             };
-            // SAFETY: a valid record
-            let out = unsafe { ee_combat_timer_captured(&input) };
+            let out = ee_combat_timer_captured(&input);
             TIMER.set(out);
             i64::from(out.due)
         }
@@ -91,8 +90,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 healing: i(world_field!(u.stats()?.fields(), mHealingPoints)),
                 max_hit_points: o.stats()?.max_hit_points() as i32,
             };
-            // SAFETY: a valid record
-            let out = unsafe { ee_combat_heal_captured(&input) };
+            let out = ee_combat_heal_captured(&input);
             HEAL.set(out);
             i64::from(out.set)
         }
@@ -110,8 +108,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 max_hit_points: stats.max_hit_points() as i32,
                 interval: interval(),
             };
-            // SAFETY: a valid record
-            let out = unsafe { ee_combat_regenerate_captured(&input) };
+            let out = ee_combat_regenerate_captured(&input);
             REGENERATE.set(out);
             i64::from(out.set)
         }

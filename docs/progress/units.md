@@ -655,8 +655,107 @@ Not run (lane check set): missile (no combat shot changed), the other capture pr
 the harness tours, the POSIX builds. Case check (scratchpad u13_casecheck.py, origin/rust -> tip): 247 cases
 deleted, 63 named by no Rust arm; none of them is referenced any more outside its constant.
 
+## Round 15 (branch `rust-units15`, from round 14's tip 11c54f57d with batch 31, then batch 32, 2026-11-27)
+
+The data records pass (scratchpad census/PLAN.md): phase 1 (the field-only host cases and bridges on record members)
+in the lane's own files, then records bottom-up. The census credits the units' classes with cases in game core's
+files too (EESEARust, EEScenarioCapture, EEGameOps, EERenderObject, EESMEffect, EEUnitPicker's gamecpp ops); those
+are game core's phase 1 and were left alone, but for the calamity class's, which its record's move needed.
+
+| Commit | What | |
+|---|---|---|
+| 98112fea5 (A) | EEUnitClass.cpp's ten field cases on records (goal flags and path attempts, improvements and behaviour tables, turret angle, ripple times, the air kind's home facing and behaviour flag) in Rust | |
+| 306791dbc (A) | EEUnitClassPeople/Transports/Air/Buildings.cpp folded into EEUnitClass.cpp and Rust, 13 one-call shims gone | 4 files |
+| 2b07a0471 (A) | EEUnitClassImprovement.cpp folded into EEUnitClassUpgrade.cpp | 1 file |
+| 3a7f48d20 (B) | RTSUnit's mTileNode, mNext, mPrevious, mTile, mPlayer, mObjectKind (now the Rust `RTSUnitObjectKind`), mInUnitStore in `EeUnitsRtsUnitFields`; six layout entries gone (layout.rs `rts_members!` offset methods); the five `ee_rtsucpp_*_slot` shims gone | |
+| 8b1e9ccfa (B) | the goal_kind and goal_id layout entries gone (goal_obj.rs `goal_kind_at`, `goal_id_at` over `EeUnitsGoalBase`) | |
+| d85b66afd (lead) | phase 1 in EEFOFindNewTargetNearOldTarget.cpp (31 cases), EEComplexUnit.cpp, EEUnitAI.cpp, EEHerd.cpp, EEPPatrolGroup.cpp over units/rec.rs (a unit's records by its handle) | |
+| 24381c7fc (lead) | EECalamityClass's seven pointer members in `EeCalamityClassFields`; seventeen Kl ops and cases gone from EEGameOps.cpp | |
+| bb8bd5024 (lead) | EEGhostUnit's `sGhostTransform` in Rust (ghost_scratch_view.rs, the offset asserted in EEGhostUnit.cpp) | |
+| 3516f0908, d8df38c5e (C) | the doppelganger's mTile, mUnit, mPlayer a Rust record (`EeUnitsDopFields`, start-up offset check `sDopFieldsChecked`); 13 dm host field cases, the record-pointer ops and the manager's scratch statics in Rust | |
+| c5e0c2f9d, 119451c9f (D) | 118 one-statement inline members of the unit headers inlined at their one host case or deleted (EEUnit.h -103); 61 one-call host cases answered by their Rust call (upd_calls.rs and the views) | |
+| c26dc0c2e | origin/rust 9d7c720d7 (batch 32) merged: cbindgen.toml union, PORT_LEARNINGS both sides, calamity_objects.rs (theirs' ops over our record), view_tests.rs | |
+
+Measures (port_metrics): the round's own work 11c54f57d -> c26dc0c2e^1: cpp_lines -670, files -5, code -359, shim
+-329, logic -30, layout -8. Against origin/rust 9d7c720d7 (batch 32; round 14 not in it yet): **cpp_lines -1,598**
+(74,869 -> 73,271), **compiled files 199 -> 187**, **logic -301** (11,296 -> 10,995), classes -2, extern_c -4,
+rust_hdrs 0, unsafe +126, layout -4, Rust lines +2,142.
+
+Targets: the RTSUnit and EEUnitGoal layout entries are gone; files: 5 lane .cpp files deleted this round (12 against
+origin/rust); C++ lines and logic: met against origin/rust (-1,598, -301), not by the round's own commits (-670, -30):
+most of the round moved fields and shims, not logic.
+
+Gates on 674669c42 (the batch 32 merge plus docs): the builds `--sim` and the test profile 0/0; headers current
+(367); Rust gate PASS (its first run failed on ee_base's `native_error_keeps_the_last_nonzero`, a global the
+parallel `ts` test also writes; the rerun passed); oracle seeds 2-7 identical to origin/rust 9d7c720d7's (a fresh
+build in a scratch worktree); captures late, units, groups, placement, calamity (the calamity class's record) and
+transport PASS; the oracle profile FAILS on CAMU seeds 2 and 3 only, and origin/rust 9d7c720d7 built the same day
+gives the same two digests (the camera's viewport: every lane's sim_editor run of 2026-11-27 shows the same new view
+rectangle, so the display or batch 32, not this round); sim_editor FAILS the same way (the saved view and edge scroll
+rectangles only); saveload matrix PASS; scenario_check 27/27; won_host_coverage PASS; gates.sh GATES PASS (tour;
+ai-game units [4, 36, 37], alive_computers [2, 3], classic_lua twice; lan-game); xbuild wontest 184/186: won_persistobj_test
+and won_routemsg_test ran past 10-15 minutes under load and were killed (alone too; game core's run the same day
+killed persistobj after 1,200 s), no mismatch reported. Not run (lane check set): missile, effects, space, app,
+scenario captures, plain saveload, eedata, the harness tours.
+
+## Round 16 (branch `rust-units16`, from round 15's tip 389047f91 with batch 32, then batch 33, 2026-11-28)
+
+| Commit | What | |
+|---|---|---|
+| 93d50e759 | ucb_gate.rs `gate_replaced`: a missing piece (`GetPart` null), the gate itself or a piece already taken is skipped, and a GateReplaced inside a GateReplaced does nothing (a deliberate divergence from EEUCGate::GateReplaced, 0x6104ef) | bug |
+| 19248e4fb | upd_split.rs `GATE_PARTS_ACTION`: a lone gate piece's open/close starts no missing door (the same divergence) | bug |
+| 58e785e71, 2c1a27bf6, b1aca2f0a (A) | phase 1: 29 field-only host cases on records answered in Rust (the unit host's tech node and model/graphic frame cases, the doppelganger's node cases, the update host's goal start time, the combat hosts' path attempts, behaviour flag, shot effect and two rules, the unit picker's class, unit and stats cases; `EeWorldLayout::graphic_object_fields`) | |
+| a07a543c1, e06e65bc6, 453fdcd4a, b9d281c17 (B) | EEGhostUnit's `sGhostPoints` (a Rust list) and `sGhostText` (formatted in Rust) gone; EEUGRust's `sGoalCastLocation`, `sGoalEffect` as goal_view.rs cells, `sGoalBlocker`/`sGoalBlockTile` gone; EEQueryContext's plain members the Rust record `EeUnitsQueryFields` with 22 cases on it answered in Rust; the line-of-fire and attack-reach cases in Rust (`EEIsLineToUnitBlocked`, `EEIsAttackReachable`, `EEOrientWallGhost`, `EEOrientWallPiece` deleted) | |
+| b7d6469f6, 0d7f27e43 | EESightRings.cpp folded into EEComplexUnit.cpp, EEActiveGroup.cpp into EEGroup.cpp | 2 files |
+| c910241bd, 2aaf7c00d, c1324f519, fcdcb6cf6, 3fea223ae (C) | 60 one-call host cases answered in Rust; EEDoppelgangerManager.cpp into EEComplexDoppelganger.cpp, EEUnitClassShots.cpp and EEUnitClassUpgrade.cpp into EEUnitClass.cpp, EEUnitUpdate.cpp into EEUnitAI.cpp, EEUnitHost.cpp into EEGroup.cpp | 5 files |
+| d00d2dc2e, 94258c91c | origin/rust 73a5c9141 (batch 33) merged in two steps: first its units 14 merge 7bc9242e8 (PORT_LEARNINGS only), then the rest; the folded files take theirs' changes where their code now lives | |
+
+The gate bug: transport seed 7 with main's classic_lua tuning (rust-mainmerge5's data/ai) faults at about 4,440 game
+s in `make_unit_copy` (a null piece). The gate is a lone gate piece: `GetPart` answers 0 for parts 0, 1, 3 and the
+gate itself for 4 (the last linked part). Skipping only the null piece recursed (EEReplaceUnit of the gate itself
+calls GateReplaced again: stack overflow); skipping the gate and taken pieces then faulted at 4,500 s on the gate's
+next open (the doors' StartAction on null). With both fixes the game plays to its 5,400 s cap
+(build/units16/repro5.log). No golden covers the path (the transport golden gates seeds 2-3).
+
+Measures (port_metrics): the round's own work 389047f91 -> 81b71432a: cpp_lines -315, files -7, code -158, shim
+-137, logic -21, unsafe +44, layout +5. Against origin/rust 73a5c9141 (batch 33; round 15 not in it):
+**cpp_lines -906** (71,523 -> 70,617), **compiled files 177 -> 165**, logic -43 (10,970 -> 10,927), classes -1,
+extern_c 0, rust_hdrs 0, unsafe +93, layout -3, Rust lines +1,672.
+
+Targets: files met (7 lane .cpp deleted this round); C++ lines and logic not met (-906 and -43 against origin/rust);
+the record heads and EEComplexUnit's math members (items 2 and 3) not started: batch 33 landed late in the round and
+the forks hit the account's usage limit (fork C stopped before its checks; its commits were checked on the merged tip).
+
+Gates on 94258c91c (the batch 33 merge; ced181cad is rustfmt only): the builds `--sim` and the test profile 0/0;
+headers current (379); Rust gate: test and clippy PASS, rustfmt failed on two of fork C's arms (fixed by ced181cad,
+then `fmt --check` and the header check pass); oracle seeds 2-7 identical to origin/rust 73a5c9141's (built in a
+scratch worktree the same day); captures oracle, late, units, groups, placement and transport PASS (oracle 598
+digests, CAMU included now that EE-SIM's display is fixed); gates.sh GATES PASS (tour; ai-game units [4, 34, 36],
+alive_computers [2, 3], classic_lua twice; lan-game); won_host_coverage PASS; xbuild wontest: every program but
+won_ops_test, whose three async time-out checks failed under load (WS_TimedOut against WS_Success) and passed alone;
+scenario_check 27/27; saveload matrix PASS (`--expect tools/saveload_expect.txt`). Not run (lane check set): missile,
+effects, space, app, scenario, calamity captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
 
+- **Round 16's measure**: items 2-3 of the brief were not reached: the record-pointer ops (`O::UnRts`,
+  `DcWorldUnit`, `ee_rtsucpp_unit_fields`) through `record_head!` heads, the "(rust-derived)" layout entries, heads
+  for EEUnit and EEComplexUnit; EEComplexUnit's math members (mProjectileStart, mInitialContactLocation,
+  mLastMapPosition, mOrientation, mAngularVelocity, mColor) and containers into its record. Skipped phase-1 cases:
+  CUM_TURRETS_NEW, CU_NEW_ORBITALS/WHEELS and DOP_TURRETS_ASSIGN (C++ `new[]` arrays freed by `delete[]`),
+  CU_AFFECTING_KIND (EEAreaEffect::mTemplate in no record), W_IGN_SET_FROM_X/Y (a std::deque element), EUM_SET_STATS
+  (EEPlayer::mUnitClassUpgrades), the reference counts (UReferenceCounter's member: a layout offset would do); the
+  ghost's class name (EEUnitClass::mName in no record); the goal host's vectors; EEQueryContext's C++-call cases.
+  The endgame plan (2026-11-28) asks for whole-class moves and deleting the class's C++ test driver with it: the
+  next rounds should move the unit hosts' remaining classes whole rather than shave cases.
+
+- **Round 15's measure**: the phase-1 cases credited to the units' classes in game core's files; the "(rust-derived)"
+  layout entries (unit_class, the complex_* pointers, the class and stats links) as record reads; the record-pointer
+  ops `O::UnRts`, `DcWorldUnit` and `ee_rtsucpp_unit_fields` once the base offset is static (game headers 5's
+  `record_head!`); EEComplexUnit's math members into its record once the math-type renames land (batch 33);
+  EEUnitClassUpgrade.cpp (its members' callers are other lanes'); EEGhostUnit's `sGhostPoints` and `sGhostText`;
+  about 60 host cases that are one Rust call but need context Rust lacks (EECombatGoals' query context, EEUGRust's
+  statics, the air traffic); the census's EEUnitPicker and calamity functor cases.
 - **Round 14's measure**: EEUnitClass.cpp keeps `MELEE_RETARGET` (a C++ functor), `EEUnitClassNameLess` (it needs
   `gResource`), the vectors handed to C++ callees (`sUcChain`, `sUcLine`, `sUcTiles9`, `sUcbUnits`, `sUcbTiles`: each
   goes when its callee is Rust's), `sUcpPower`, `EESortUnique` and `gViewport`/`gOrthographicView` (IN_VIEW); the
