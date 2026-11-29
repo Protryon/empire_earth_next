@@ -108,6 +108,72 @@ fn image_get(image: isize, f: ee_won_gui::imgobj::EeWonImageField) -> isize {
     }
 }
 
+/// Where a C++ `Label` keeps its wrapped text (`mWrappedText`; LobbyNetCtrlHost.cpp asserts it).
+const LABEL_WRAP_AT: usize = 72;
+
+/// `((Label*)label)->SetText(GUIString(data), invalidate)`: the wrapped text set, then the Rust label's steps.
+/// `data` a live text (NULL: a new empty one).
+fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
+    let l = labelobj(label)?;
+    let held = if data == 0 { crate::lobbytext::held_units(&[]) } else { 0 };
+    let text = if data == 0 { held } else { data };
+    // SAFETY: a live C++ Label (the op's): its wrapped text at LABEL_WRAP_AT; the text a GUIString (one pointer)
+    unsafe {
+        let wrap = *((label as usize + LABEL_WRAP_AT) as *const *mut std::ffi::c_void);
+        ee_won_gui::wrapobj::ee_won_wrapt_call(
+            wrap,
+            ee_won_gui::guihost::EeWonWbText::SetText,
+            &text as *const isize as isize,
+        );
+    }
+    crate::lobbytext::release(held);
+    l.call(ee_won_gui::labelobj::EeWonLabelCall::TextSet, invalidate as isize, 0, 0);
+    Some(0)
+}
+
+/// Where a C++ `Font` keeps its platform font (`mRust`; LobbyNetCtrlHost.cpp asserts it).
+const FONT_RUST_AT: usize = 56;
+
+/// `((Label*)label)->mWrappedText` and its call `which` (`c` its argument).
+fn label_wrap(label: isize, which: ee_won_gui::guihost::EeWonWbText, c: isize) -> isize {
+    // SAFETY: a live C++ Label (the op's): its wrapped text at LABEL_WRAP_AT
+    unsafe {
+        let wrap = *((label as usize + LABEL_WRAP_AT) as *const *mut std::ffi::c_void);
+        ee_won_gui::wrapobj::ee_won_wrapt_call(wrap, which, c)
+    }
+}
+
+/// The label's wrapped text's font's platform font (`aLabel->mWrappedText->GetFont()->mRust`).
+fn label_font(label: isize) -> *const ee_won_gui::platfont::EeWonPlatFont {
+    let font = label_wrap(label, ee_won_gui::guihost::EeWonWbText::GetFont, 0);
+    // SAFETY: the label's live font (the original dereferenced it too)
+    unsafe { *((font as usize + FONT_RUST_AT) as *const *const ee_won_gui::platfont::EeWonPlatFont) }
+}
+
+/// `font->GetStringWidth(*(const GUIString*)s)` (`s` a GUIString, one text pointer).
+fn font_string_width(font: *const ee_won_gui::platfont::EeWonPlatFont, s: isize) -> isize {
+    let data = crate::lobbytext::of(s);
+    let n = crate::lobbytext::len(data) as u16;
+    if n == 0 {
+        return 0;
+    }
+    // SAFETY: a live font; the text's `n` units
+    (unsafe {
+        let text = (*(data as *const ee_won_gui::guistrobj::EeWonGstr)).buf.text;
+        ee_won_gui::platfont::ee_won_plat_font_width(font, text, n)
+    }) as isize
+}
+
+/// `((Button*)button)->SetText(GUIString(data), true)` (`data` a live text).
+fn button_set(button_: isize, data: isize) -> Option<isize> {
+    Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
+}
+
+fn labelobj<'a>(a: isize) -> Option<&'a ee_won_gui::labelobj::EeWonLabel> {
+    // SAFETY: as `input`
+    unsafe { get(a, Kind::Label) }
+}
+
 /// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn gcall(g: isize, call: ee_won_gui::gfxobj::EeWonGfxCall, a: i32, b: i32, c: i32, d: i32, p: isize) -> isize {
@@ -197,6 +263,30 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             crate::modelobj::set(a, field, text);
             Some(0)
         }
+        // the labels' and buttons' texts: a number, a resource string, a text (NULL: the empty one); the label's
+        // vertical pad
+        DOp::LabelSetNumber => {
+            let t = crate::lobbytext::held_units(&number_units(b as i32));
+            let r = label_set(a, t, true);
+            crate::lobbytext::release(t);
+            r
+        }
+        DOp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
+        DOp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
+        DOp::LabelSetText => label_set(a, crate::lobbytext::of(b), true),
+        DOp::ButtonSetText => button_set(a, crate::lobbytext::of(b)),
+        // the label's wrapped text's font and text
+        DOp::FontStringWidth | DOp::FontStringWidthRange => Some(font_string_width(label_font(a), b)),
+        // SAFETY (the metrics): the label's live font
+        DOp::FontCharWidth => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_char_width(label_font(a), b as i32) } as isize),
+        DOp::FontHeight => Some(unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(label_font(a), 0) } as isize),
+        DOp::TitleText => Some(label_wrap(a, ee_won_gui::guihost::EeWonWbText::Text, 0)),
+        DOp::SetVertPad => Some(zero(labelobj(a)?.call(
+            ee_won_gui::labelobj::EeWonLabelCall::SetVertPad,
+            b as i32 as isize,
+            c as i32 as isize,
+            0,
+        ))),
         // `WONShell::Op(a, GetFrameBorder, 0 or 2)`: the frame's shell kind (0 for a widget that is not a shell)
         DOp::FrameLeft | DOp::FrameRight => {
             let side = if op == DOp::FrameLeft { 0 } else { 2 };
@@ -308,6 +398,10 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
             };
             Some(0)
         }
+        // `aLabel->SetText(Txt(b), true)`, the resource strings' label and button texts
+        COp::LabelSetData => label_set(a, b, true),
+        COp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
+        COp::ButtonSetRes => button_set(a, crate::lobbytext::res(b)),
         // `aComp->GetFontMod((Font*)b, (int)c, 0)`
         COp::FontMod => Some(kcall3(a, K::FontMod, b, c as i32 as isize, 0)),
         // `dynamic_cast<Button*>(aComp)`, `dynamic_cast<ComboBox*>(aComp) != NULL`: the widget's Rust object
