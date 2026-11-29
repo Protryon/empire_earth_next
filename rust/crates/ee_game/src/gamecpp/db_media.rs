@@ -354,7 +354,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: *con
     tex_stage(texture, TexStage::MagFilterMode, 1);
     tex_mip_bias(texture, -1.0);
     tex_stage(texture, TexStage::TextureAddressingMode, DB_ADDRESSING_CLAMP);
-    let mip = if h(O::TeTrilinear, 0, &[]) != 0 { DB_MIP_LINEAR } else { DB_MIP_POINT };
+    let mip = if super::global_objects::pref().mTrilinearFilter { DB_MIP_LINEAR } else { DB_MIP_POINT };
     tex_stage(texture, TexStage::MipFilterMode, mip);
     texture as *mut c_void
 }

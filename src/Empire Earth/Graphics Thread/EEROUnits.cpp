@@ -32,8 +32,6 @@
 #include "ee/EEROUserInterface.h"
 #include <utility>
 
-extern bool& gInterpolateFrames;             // 0x5308cf (the frames are interpolated; provisional name)
-extern long& gModelDetail;                   // 0x530898 (0: full opacity, 1: half, else opaque; provisional name)
 extern GEFont* gU531994;                    // 0x531994 (the labels' default font; before gFontTahoma10; provisional name)
 
 // the bars' rhombi (0x529508 the fill, 0x52950c its back) and the line batch (0x529478, new[]) (provisional names)
@@ -61,9 +59,6 @@ void GetScreenPoint(const GE3DPoint& inPoint, GE2DPoint& outPoint)
 // ------------------------------------------------------------------------- round 10, lane A: this file's C++ (gamecpp ro_units.rs)
 
 int64_t EECore10OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEDataTextFile.cpp
-extern unsigned long& gTextureMipLevelsToDrop;
-extern bool& gDrawClouds;                    // 0x5308d3
-extern bool& gTrilinearFilter;               // 0x5308da
 static_assert(sizeof(RTSColoredRectangle) == 5 * sizeof(long) + 4 * sizeof(float) && sizeof(RTSMapTileRun) == 4 * sizeof(long), "ro_views.rs ColoredRectangle, grid runs");
 
 #define RU_P64(x) ((int64_t)(intptr_t)(x))
@@ -81,8 +76,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::RrBarDraw: return gRasterizer->Draw(sBars[a[0]], gScreenIndex);
     case O::RuMainViewport: return RU_P64(&gU4E8F08);
     case O::RuCollisionSpheres: return gWorld.mShowCollisionSpheres;
-    case O::RuInterpolateFrames: return gInterpolateFrames;
-    case O::RuModelDetail: return gModelDetail;
     case O::RuWindowWidth: return gGameWindow->GetWidth();
     case O::RuWindowHeight: return gGameWindow->GetHeight();
     case O::RuBarNew: sBars[a[0]] = new GERhombus;
@@ -159,13 +152,9 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GuDrawPolygons: ((EEROUserInterface*)p)->mUIManager->DrawPolygons();
         break;
     // the ground shadows
-    case O::GsDrawGroundShadows: return gDrawGroundShadows;
     case O::GsShadowModel: return RU_P64(((EEGraphicObject*)p)->mShadowModel);
     case O::GsShadowTexture: return RU_P64(((EEGraphicObject*)p)->mShadowTexture);
     // the terrain
-    case O::TeMipLevelsToDrop: return gTextureMipLevelsToDrop;
-    case O::TeTrilinear: return gTrilinearFilter;
-    case O::TeDrawClouds: return gDrawClouds;
     case O::TeMapSize: return gWorld.mMap->mSize;
     case O::TeMapGridRuns: return (*(const RTSMapTileRun**)a[0] = gWorld.mMap->mU1955DC.data(), (int64_t)gWorld.mMap->mU1955DC.size());
     case O::TeGridMode: return ((EEROTerrain*)p)->mGridMode;
@@ -185,7 +174,6 @@ int64_t EERoUnitsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::SnBrushHighlightShown: return gUIManager->GetScenarioEditorForm()->GetBrushGroup()->mIsHighlightShown;
     // RFIL
-    case O::RcPhysicsPresent: return gPhysics != NULL;
     default: return EECore10OpB5(inOp, p, a, f);
     }
     return 0;

@@ -15,6 +15,8 @@ use ee_render::gfx::pick_walk::{
     EeGfxPickView,
 };
 
+use ee_sim::units::uu_cases::{class, rf, stats, uf};
+
 use super::rast::rast;
 use super::{h, hd, hf, hp, pa, ptr, Owned, O, P};
 
@@ -104,9 +106,9 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
         count: index as u32,
         capacity: h(O::PkCapacity, picker, &[]) as u32,
         pixel_size,
-        unit_type: h(O::PkClassUnitType, unit, &[]) as u32,
-        category: h(O::PkClassCategory, unit, &[]) as u32,
-        projectile: h(O::PkClassProjectile, unit, &[]) != 0,
+        unit_type: class(unit).mUnitType as u32,
+        category: class(unit).mCategory as u32,
+        projectile: class(unit).mIsProjectile,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
     };
     if !admits(&add) {
@@ -121,7 +123,7 @@ pub unsafe extern "C" fn ee_gamecpp_picker_add_unit(
     } else {
         h(O::PkEntrySetFrame0, entry, &[]);
         h(O::PkEntrySetModel, entry, &[pa(hp(O::RoGobjModel, hp(O::UnGetModel, unit, &[]), &[0]))]);
-        let scale = hd(O::PkStatsScale, unit, &[], &[]);
+        let scale = stats(unit).mScale;
         h(O::PkEntrySetLocation, entry, &[t]);
         hf(O::PkEntrySetScale, entry, &[], &[scale]);
     }
@@ -168,11 +170,11 @@ fn facts(unit: P) -> EeGfxPickUnit {
     EeGfxPickUnit {
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
         gaia: hp(O::UnPlayer, unit, &[]) == hp(O::WorldPlayer, 0, &[0]),
-        wall: h(O::PkClassIsWall, unit, &[]) != 0,
+        wall: class(unit).mIsWall,
         hit_points: h(O::RoUnitHitPointsValue, unit, &[]) as i32,
-        family: h(O::PkClassFamily, unit, &[]) as u32,
-        category: h(O::PkClassCategory, unit, &[]) as u32,
-        resource_type: h(O::PkUnitResourceType, unit, &[]) as u32,
+        family: class(unit).mFamily as u32,
+        category: class(unit).mCategory as u32,
+        resource_type: uf(unit).mResourceType as u32,
         resource_amount: h(O::RoUnitResourceAmount, unit, &[]) as i32,
     }
 }
@@ -221,10 +223,10 @@ extern "C" fn pick_box_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickBoxUn
         complex: hp(O::UnGetComplex, unit, &[]) != 0,
         pickable: h(O::PkClassPickable, unit, &[]) != 0,
         alive: h(O::RoUnitHitPointsValue, unit, &[]) > 0,
-        category: h(O::PkClassCategory, unit, &[]) as u32,
-        unit_type: h(O::PkClassUnitType, unit, &[]) as u32,
+        category: class(unit).mCategory as u32,
+        unit_type: class(unit).mUnitType as u32,
         player: hp(O::UnPlayer, unit, &[]) as *const c_void,
-        outer_id: h(O::PkUnitIdField, o, &[]) as u32,
+        outer_id: rf(o).mUnitID as u32,
         outer_land_building: h(O::UcIsLandBuilding, hp(O::UnClass, o, &[]), &[]) != 0,
     }
 }

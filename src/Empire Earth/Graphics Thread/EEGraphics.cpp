@@ -68,7 +68,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::UiUnlockForCopy: gUIManager->UnlockUIForCopyData();
         break;
-    case O::AntiAliasing: return gAntiAliasing;
     case O::WorldReadLock: gWorld.mLock->ReadLock();
         break;
     case O::WorldReadUnlock: gWorld.mLock->ReadUnlock();
@@ -77,13 +76,8 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::WorldWriteUnlock: gWorld.mLock->WriteUnlock();
         break;
-    case O::MouseBeginFrame: ee_rts_mouse_begin_frame(static_cast<RTSMouse*>(gMouse));
-        break;
     case O::MouseLoadScreenIndex: gMouse->Load(gRasterizer->GetScreen(gScreenIndex));
         break;
-    case O::MouseEndFrame: ee_rts_mouse_end_frame(static_cast<RTSMouse*>(gMouse));
-        break;
-    case O::TakeJpgScreenshots: return gTakeJPGScreenshots;
     case O::CaptureIsPostGame: return CAPTURE->mIsPostGame;
     case O::CaptureSave: CAPTURE->mSurface->Save(*(FSFileSpec*)a[0], (long)a[1]);
         break;
@@ -99,10 +93,8 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::GtQueueDoneWait: GFX->mMessageQueueDone->Wait(kTSWaitInfinite);
         break;
     case O::GtPost: return GFX->mThread->Post((unsigned long)a[0], NULL, NULL, true);
-    case O::GtMainViewport: return P64(&gViewport);
     case O::RtCaptureWidth: return P64(&CAPTURE->mWidth);
     case O::RtCaptureSurface: return P64(&CAPTURE->mSurface);
-    case O::RtScreenIndex: return gScreenIndex;
     case O::RtRender: GFX->Render(false, false);
         break;
     case O::RtCaptureSetRenderTarget: CAPTURE->mSurface = gRasterizer->GetRenderTarget((unsigned long)a[0]);
@@ -112,8 +104,6 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::RtViewportOrthoRectangle: *(GERectangle*)a[0] = gViewport.GetOrthographicRectangle();
         break;
     case O::RtSetViewportOrthoRectangle: gViewport.SetOrthographicRectangle(*(const GERectangle*)a[0]);
-        break;
-    case O::RtSetOrthographic: gOrthographicView = a[0] != 0;
         break;
     case O::RtMapL195610: return gWorld.mMap->mL195610;
     case O::RtMapL195614: return gWorld.mMap->mL195614;
