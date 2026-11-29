@@ -146,7 +146,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoWideLoad: return B_W->Load(*(FSFile*)a[0]);
     case O::EoWideSave: return B_W->Save(*(FSFile*)a[0]);
     case O::EoVariantKnown: return gGameVariants[a[0]] != NULL;
-    case O::EoPrimitive: return ee_units_save_primitive(&(*B_FILE), (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::EoMapSizes: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::EoMapSizeDefault: return EEGetRules().mGameOptions.mMapSizeDefault;
     case O::EoMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
@@ -164,7 +163,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoFirstGeneratorName: *B_W = EERMGetGeneratorName(0);
         break;
     case O::EoLobbyOptions: return P64(&gLobbyGameOptions);
-    case O::EoDifficultyLevel: return (unsigned long)gDifficultyLevel;
     case O::EoAssign: *B_OPT = *(const EEGameOptions*)a[0];
         break;
     // the ambient sounds (ambient_io.rs)
@@ -247,7 +245,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeColorLoad: return ((GEColor*)p)->Load(*(FSFile*)a[0]);
     case O::DeColorSave: return ((GEColor*)p)->Save(*(FSFile*)a[0]);
-    case O::DwWonderTime: return (long)ee_units_player_rest((EEPlayer*)p, EE_UNITS_PLAYER_REST_WONDER_TIME, 0, (long)a[0], 0);
     case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
     case O::DcStrBytes: return P64((const char*)*(UWideString*)p);
@@ -278,8 +275,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DcSetHitPoints: B_UN->SetHitPoints((long)a[0]);
         break;
-    case O::DcEndGame: ee_physics_end_game(gPhysics, a[0] != 0);
-        break;
     // the app profile's cheat sweep (TEST ONLY)
     case O::DcParse: gCheatCodes->ParseCheatCode(UWideString((const char*)a[0]), *(long*)a[1], *(long*)a[2]);
         break;
@@ -303,7 +298,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DvUStrLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
     case O::DvNameNarrow: B_CV->mName = (const char*)*(UString*)a[0];
         break;
-    case O::DvApplyUpgrade: return ee_screens_civm_apply_upgrade((EECivUpgrade)a[0], (long)a[1]);
     default: return EECore11OpC2(inOp, p, a, f);
     }
     return 0;

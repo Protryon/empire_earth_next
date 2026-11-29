@@ -426,7 +426,7 @@ pub mod civ_list_state;
 pub(crate) mod civ_load;
 pub(crate) mod civ_manager_calls;
 #[cfg(not(test))]
-mod civ_manager_ffi;
+pub(crate) mod civ_manager_ffi;
 pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 pub(crate) mod cursor_calls;

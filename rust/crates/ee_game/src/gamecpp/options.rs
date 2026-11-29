@@ -180,7 +180,11 @@ pub extern "C" fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
     let o = options as P;
     h(O::EoAssign, o, &[pa(hp(O::EoLobbyOptions, 0, &[]))]);
     let l = limits(false);
-    game_options::set_defaults(fields(o), &l, h(O::EoDifficultyLevel, 0, &[]) as c_ulong);
+    let settings = gobj::prefs() + gobj::PREFS_SETTINGS;
+    // SAFETY: gGamePreferences.mSettings' plain members (gDifficultyLevel is its computer players' level)
+    let difficulty =
+        unsafe { (*(settings as *const crate::app::settings::EeAppSettingsFields)).mComputerPlayerDifficultyLevel };
+    game_options::set_defaults(fields(o), &l, difficulty as c_ulong);
     first_generator(o);
     for op in STRINGS {
         set_text(o + op, true, b"");
@@ -244,7 +248,14 @@ impl SaveHost for OptionsFile {
             EE_APP_OPTIONS_STRING_LOAD => h(O::EoWideLoad, self.o + STRINGS[index as usize], &[pa(self.file)]),
             EE_APP_OPTIONS_STRING_SAVE => h(O::EoWideSave, self.o + STRINGS[index as usize], &[pa(self.file)]),
             EE_APP_OPTIONS_VARIANT_KNOWN => h(O::EoVariantKnown, 0, &[i]),
-            _ => h(O::EoPrimitive, self.file, &[i64::from(op), ptr(io)]),
+            // SAFETY: the save's live file and record
+            _ => i64::from(unsafe {
+                ee_sim::units::save_prim::game::ee_units_save_primitive(
+                    self.file as *mut c_void,
+                    op,
+                    std::ptr::from_mut(io).cast(),
+                )
+            }),
         }) as i32
     }
 }

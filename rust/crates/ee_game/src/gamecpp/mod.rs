@@ -722,7 +722,6 @@ pub enum EeGameCpp {
     UiSwapToMainGame,
     UiSwapToScenarioEditor,
     UiUpdateJit,
-    UnGetClass,
     UnTreeTechnology,
     UnloadGoalTransport,
     VecCivUpgradesDelete,
@@ -1427,7 +1426,6 @@ pub enum EeGameCpp {
     PcSaveText,
     PphFields,
     PphPush,
-    PphCopyPlayers,
     PphPlayerChecksum,
     PphChecksumLocal,
     PphNewComputer,
@@ -1784,7 +1782,6 @@ pub enum EeGameCpp {
     //
     // ---- round 9, lane E (were EECore9OpE's cases; now EEStartupOp's)
     // the entry wiring (entry.rs; Empire Earth.cpp's EEStartupOp, EECommandLine.cpp's EECommandLineOp)
-    RunSqrtTable,
     RunFsInitialize,
     RunNewResource,
     RunUserInterface,
@@ -2175,7 +2172,6 @@ pub enum EeGameCpp {
     DcProcessInput,
     DcSetEpoch,
     DcSetHitPoints,
-    DcEndGame,
     DcMultiplayer,
     DcChatLog,
     DcClosestTile,
@@ -2186,7 +2182,6 @@ pub enum EeGameCpp {
     DvListCount,
     DvListAt,
     DvPurchased,
-    DvApplyUpgrade,
     DvNameEmpty,
     DvDeferredClear,
     DvPurchasedPush,
@@ -2197,7 +2192,6 @@ pub enum EeGameCpp {
     DvDeferredPush,
     DvDeferred,
     // EEVCWonder.cpp (civilization.rs)
-    DwWonderTime,
     DwVictoryTime,
     // EECameraControl.cpp (camera_host.rs)
     DkModelCenter,
@@ -2394,14 +2388,12 @@ pub enum EeGameCpp {
     // EEGameOptions.cpp (options.rs)
     EoAssign,
     EoDifficulties,
-    EoDifficultyLevel,
     EoFindGenerator,
     EoFirstGeneratorName,
     EoLobbyOptions,
     EoMapSizeDefault,
     EoMapSizeTiles,
     EoMapSizes,
-    EoPrimitive,
     EoResourceLevels,
     EoSlotCopy,
     EoSlotEmpty,

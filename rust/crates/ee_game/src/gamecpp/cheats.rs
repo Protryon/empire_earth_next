@@ -184,7 +184,11 @@ fn action(action: CheatAction, player: c_ulong) {
         }
         CheatAction::EndGame { win } => {
             let local = pl == hp(O::WorldCurrentPlayer, 0, &[]);
-            h(O::DcEndGame, 0, &[(if win { local } else { !local }) as i64]);
+            // SAFETY: the physics global, set while a game runs
+            crate::physics::ee_physics_end_game(
+                unsafe { *std::ptr::addr_of!(super::globals::gPhysics) },
+                if win { local } else { !local },
+            );
         }
         CheatAction::AddResource(resource, amount) => {
             h(O::PlAddResource, pl, &[resource as i64, amount as i64]);
