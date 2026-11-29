@@ -1040,7 +1040,7 @@ EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer) { return static_cast<EEAct
 
 EEPlayerStatistics::EEPlayerStatistics() : EeUnitsPlayerStatistics{ee_units_stats_new(), 0} {}
 
-EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUnitsPlayerStatistics{ee_units_stats_new(), inOther.mEndTime}, mName(inOther.mName)
+EEPlayerStatistics::EEPlayerStatistics(const EEPlayerStatistics& inOther) : EeUnitsPlayerStatistics{ee_units_stats_new(), inOther.mEndTime, inOther.mName}
 {
     ee_units_stats_copy(this->mStats, inOther.mStats);
 }

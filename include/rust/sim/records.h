@@ -3084,12 +3084,14 @@ struct EeCpObjects {
   void *mUnitsState;
 };
 
-/// `EEPlayerStatistics`'s plain members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
-/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time (saved). Its
-/// name (a `UWideString`) stays a C++ member after the record.
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
 struct EeUnitsPlayerStatistics {
   EeUnitsPlayerStats *mStats;
   unsigned long mEndTime;
+  UWideString mName;
 };
 
 /// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth

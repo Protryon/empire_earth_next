@@ -209,7 +209,7 @@ inline int32_t EETechTreeEpoch::EpochWalk(EeTechEpochOp inOp, long inA, bool inB
 // port (the player lane, round 1): the 31 series are a Rust object (mStats: ee_units player_stats.rs) with every
 // body (Set's point, Reset/Lower, the readers, the copy, CompactEpochHistory, Load/Save). Round 7: the series and the
 // end time are the Rust record EeUnitsPlayerStatistics (no vtable: Rust reads a statistics object's address as its
-// record); the name (a UWideString) stays a C++ member
+// record); round 8: the name (a UWideString handle) too
 class EEPlayerStatistics : public EeUnitsPlayerStatistics {
 public:
     EEPlayerStatistics();
@@ -226,8 +226,6 @@ public:
     EEPlayerStatistics& operator=(const EEPlayerStatistics& inStatistics);
     void SetName(UWideString inName) { this->mName = inName; }
     void Record(uint32_t inOp, long inSeries, long inValue);   // Set's gate and the game time, then Rust's op
-
-    UWideString mName;                      // (saved)
 };
 
 // port (R5b.4): the saved numbers (mScenarioVariables, mEnemies, mTributes, mResourceCaps, mPopLimit, ... the 24
