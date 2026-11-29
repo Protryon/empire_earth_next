@@ -6,59 +6,56 @@
 #ifndef EE_EEUIFMGSTATUSBUTTON_H
 #define EE_EEUIFMGSTATUSBUTTON_H
 
-class EEButtonObject;
-class GEText;
-class UIControlsTable;
-class UIManager;
+#include "rust/game/records.h"
+#include "rust/game/screens.h"   // EeScreensStatusButtonFields
 
-class EEUIFMGStatusButton : public UIButton {
+#include "lle/UIButton.h"
+
+class EEUIFMGStatusButton : public UIButton, public EeScreensStatusButtonFields, public EeScreensStatusButtonObjects {
 public:
     // 0x26de97 (ret 0xc; the user-defined control factory)
     EEUIFMGStatusButton(UIManager* inManager, const GERectangle& inRectangle, UIControlsTable& inTable);
-    virtual ~EEUIFMGStatusButton();         // 0x26e225 (??_G 0x26e209)
+    // Destroys the command button and its parts
+    virtual ~EEUIFMGStatusButton() { ee_screens_sbt_destroy((uintptr_t)this); }
+    // Presses a command or tech button: runs the command, starts placing a building, wall or gate, queues the
+    // research (Shift: five), or starts a calamity when a selected unit can pay it; refusals beep and explain in the chat
+    // (ee_screens status_button.rs)
     virtual void ButtonUp();                // +0x8c 0x26e274
-    void ReleaseButton();                   // 0x26e71d (the main group hides every button, then calls it)
+    // Snapshots the button for drawing: whether it is available, its icon and the queued count; the availability of the button: a command button by its own test (mB148), else its technology through the
+    // player's WriteDetailsHook, or for a calamity with a cost whether a selected unit can pay it (each branch stores
+    // mAvailable; VC6 merges the stores)
     virtual long CopyData();                // +0x14 0x26e734
-    virtual long DrawPolygons();            // +0x18 0x26eaf4
-    virtual long DrawTextA();               // +0x1c 0x26ebb5
+    // Draws the button's icon, dithered over the last drawn rectangle when unavailable (status_button_calls.rs)
+    virtual long DrawPolygons() { return (long)ee_screens_sbt_draw_polygons((uintptr_t)this); }            // +0x18 0x26eaf4
+    // Draws the queued count over the button
+    virtual long DrawTextA() { return (long)ee_screens_sbt_draw_text((uintptr_t)this); }               // +0x1c 0x26ebb5
     virtual bool GetHelpString(UWideString& outString) const;   // +0x20 0x26ebdf
-    void HotKeyDown();                      // 0x26f16c (the hot-key event, pressed)
-    void HotKeyUp();                        // 0x26f174 (the hot-key event, released)
-    virtual long MouseRButtonDown();        // +0x44 0x26f186
+    // Presses the button from its hot key
+    void HotKeyDown() { this->ButtonDown(); }                      // 0x26f16c (the hot-key event, pressed)
+    // Presses a tech button on a right press (ee_screens hud_more.rs)
+    virtual long MouseRButtonDown() { return (long)ee_screens_sbm_right_down((uintptr_t)this); }   // +0x44 0x26f186
     virtual long MouseRButtonUp();          // +0x48 0x26f1a4
-    void Command();                         // 0x26f2f2 (ButtonUp of an EEButtonObject command)
-    void SetCommandButton(unsigned long inButton);  // 0x26fa82 (an EEButtonObject index)
-    // 0x26faba (ret 0xc): a technology button (the unit class's technology, its unit type, the unit's id)
-    void SetTechButton(long inTechnology, unsigned long inUnitType, unsigned long inUnitID);
-    virtual void SetLocation(const GE2DPoint& inLocation);   // +0x6c 0x26fb19
-    virtual void TabbedFrom();              // +0x78 0x26fb79
-    virtual void TabbedTo();                // +0x74 0x26fb8d
+    // for the presses' host (ee_screens status_button.rs): UIButton::ButtonUp, and the mouse in the rectangle
+    bool IsMouseInside() const { return this->GetRectangle().Contains(this->GetMouseLocation()); }
+    // Moves the button, its icon and its queue count text
+    virtual void SetLocation(const GE2DPoint& inLocation)
+    {
+        ee_screens_sbt_set_location((uintptr_t)this, inLocation.GetX(), inLocation.GetY());
+    }   // +0x6c 0x26fb19
+    // Releases a pressed button when tabbing away (ee_screens hud_more.rs)
+    virtual void TabbedFrom() { ee_screens_sbm_tabbed_from((uintptr_t)this); }   // +0x78 0x26fb79
+    // the base's press and tab for the Rust bodies' shims
+    void BaseButtonDown() { UIButton::ButtonDown(); }
+    void BaseTabbedFrom() { UIButton::TabbedFrom(); }
+    void BaseCaptureMouse() { this->CaptureMouse(); }
+    // Handles tabbing to the button
+    virtual void TabbedTo() { UIButton::TabbedTo(); }                // +0x74 0x26fb8d
 
-    UWideString mU104;                      // +0x104 (constructed and destroyed only)
-    unsigned long mLastErrorTime;           // +0x118 TMGetTime() of the last "cannot" chat line
-    EEButtonObject* mButtonObject;          // +0x11c
-    GEBitmap* mDither;                      // +0x120 textures\Dither over a disabled button
-    GEBitmap* mIcon;                        // +0x124
-    GEText* mBuildQueue;                    // +0x128 the queue count (ESVERIFY(this->mBuildQueue), line 195)
-    long mTechnology;                       // +0x12c the technology (the main group matches the queued items' key)
-    unsigned long mUnitType;                // +0x130
-    float mF134;                            // +0x134 (= 40)
-    float mF138;                            // +0x138 (= 40)
-    unsigned long mUnitID;                  // +0x13c
-    long mCount;                            // +0x140 (the main group's queue counts)
-    unsigned long mButton;                  // +0x144 the EEButtonObject index
-    bool mIsCommand;                        // +0x148 an EEButtonObject command (else a tech tree node)
-    bool mShowCount;                        // +0x149 mAreaEffectStrength != 0 as of the last CopyData
-    bool mAvailable;                        // +0x14a
-    bool mDrawIcon;                         // +0x14b
+    // the plain members (+0x118 mLastErrorTime, +0x12c mTechnology .. +0x14b mDrawIcon) are the Rust record
+    // EeScreensStatusButtonFields' (ee_screens main_form_fields.rs), under their names
 };
 
-// RTTI EEUIEndCinematicModeEvent (vtable 0x44ae68; ??_G 0x271265 after its first user EEModeKeyboardCinematic; ProcessEvent
-// 0x26fb93 is defined in EEUIFMGStatusButton.cpp after TabbedTo). sizeof 0xc.
-class EEUIEndCinematicModeEvent : public UIEvent {
-public:
-    virtual ~EEUIEndCinematicModeEvent() {}
-    virtual long ProcessEvent(UIForm* inForm, UIEntity* inEntity);
-};
+// (RTTI EEUIEndCinematicModeEvent, vtable 0x44ae68, ProcessEvent 0x26fb93: the screen event EE_SCREENS_EV_END_CINEMATIC,
+// ee/EEScreenEvent.h)
 
 #endif

@@ -6,29 +6,30 @@
 #ifndef EE_EEPSAVEGAMEHEADER_H
 #define EE_EEPSAVEGAMEHEADER_H
 
+#include "lle/FSRestorable.h"
+#include "ee/EEGameOptions.h"
+#include "ee/EESMMediaStrings.h"
+#include "rust/game/gamecpp.h"
 class EEPSaveGameHeader : public FSRestorable {
 public:
-    EEPSaveGameHeader();                                                        // 0x14b8f4
-    virtual void GetChecksum(ESChecksum& ioChecksum) const;                     // +0x00 (empty: ICF-folded 0x157269)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x04 0x14b993
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x0c 0x14bb9a
+    EEPSaveGameHeader();
+    // Adds nothing to the checksum (empty: folded into a shared empty function)
+    // +0x00 (empty: ICF-folded 0x157269)
+    virtual void GetChecksum(ESChecksum& ioChecksum) const {  }
+    // Reads the header's name/version part, then its body; returns the first read error
+    // +0x04 0x14b993
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_hdr_load(this, &inFile); }
+    // Writes the header's name/version part, then its body; returns the first write error
+    // +0x0c 0x14bb9a
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_hdr_save(this, &outFile); }
 
-    long LoadHeader(FSFile& inFile);                                            // 0x14b9b2
-    long LoadBody(FSFile& inFile);                                              // 0x14ba08
-    long LoadFromFile(FSFile& inFile);                                          // 0x14bb26
-    long SaveHeader(FSFile& outFile);                                           // 0x14bbb9
-    long SaveBody(FSFile& outFile);                                             // 0x14bc02
+    // Opens a save file, copies it into memory and reads its header from there; returns the first error
+    long LoadFromFile(FSFile& inFile) { return ee_gamecpp_hdr_load_from_file(this, &inFile); }
 
-    static const UString sMajorVersion;     // "EEPSaveGameHeader-MajorVersion" (guard bit 1)
-    static const UString sMinorVersion;     // bit 2
-    static const UString sNumChunks;        // bit 4
-    static const UString sChunkID;          // bit 8
-    static const UString sCompressionType;  // bit 0x10
 
     // inline accessors (the SCL load event's inline budget needs these five expansions; provisional names)
     void SetMajorVersion(unsigned long inVersion) { this->mMajorVersion = inVersion; }
     void SetMinorVersion(unsigned long inVersion) { this->mMinorVersion = inVersion; }
-    const EESMMediaStrings& GetMediaStrings() const { return this->mMediaStrings; }
 
     UString mName;                          // +0x04 ("Load game name")
     UString mDescription;                   // +0x14 ("Load game description")

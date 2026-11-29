@@ -1,155 +1,58 @@
-// C:\EEX\Low-Level Engine\Sound Engine\Sound Engine.cpp (file name by analogy with Error System.cpp / Thread System.cpp)
-// Unit flags (calibrated, docs/CALIBRATION.md "lle"): -O1 -G6 -MD -GR -DLOWLEVELENGINE_EXPORTS
+// C:\EEX\Low-Level Engine\Sound Engine\Sound Engine.cpp and Mixer\Mixer.cpp (the mixer plug-in's unit, built with
+// the engine's flags since LLE/UI round 3): the Sound Engine's one unit. Unit flags (docs/CALIBRATION.md "lle"):
+// -O1 -G6 -MD -GR -DLOWLEVELENGINE_EXPORTS. Each original unit is a section, headed by its path and keeping its comment.
 #include <windows.h>
-#ifdef _WIN32
-#include <mmsystem.h>
-#endif
+#include <stdio.h>   // (used directly: kept for the POSIX build)
 
 #include "lle/LowLevelEngine.h"
-#include "GEWindow.h"
-#include "lle/SECD.h"
 #include "lle/SEMixer.h"
+#include "lle/FSArchive.h"
+#include "lle/FSPath.h"
 
-// Compiler-generated for this unit (names in analysis/lle/names.txt):
+// ======== Sound Engine/Sound Engine.cpp ========
+// C:\EEX\Low-Level Engine\Sound Engine\Sound Engine.cpp (file name by analogy with Error System.cpp / Thread System.cpp)
+// Unit flags (calibrated, docs/CALIBRATION.md "lle"): -O1 -G6 -MD -GR -DLOWLEVELENGINE_EXPORTS
 
-static float gCDVolume;                     // 0x1012decc: the first drive's volume at startup, restored at shutdown
+// The sound classes (SESoundManager, SESample, SESMInstanceNode, SEMixer, SEScore, SEConductor) are inline forwarders
+// over rust/crates/ee_audio/src/sound; this unit keeps the start-up and the C++ the Rust objects call back.
 
-// FUNCTION: LLE 0x100532d9
-// Initialises the sound engine: registers its shutdown, sets up the CD drives if wanted and loads the mixer plug-ins
-long SEInitialize(const FSFileSpec& inDirectory, GEWindow* inWindow, bool inUseCD)
+// Initialises the sound engine: registers its shutdown and loads the mixer plug-ins. The original's CD audio
+// (SECD, MCI; SEInitializeCD) is gone: the game never asked for it (inUseCD was always false)
+// (the start's state, the directory, the window and the plug-in being walked, is Rust's EeSoundMixerStart; a mixer is
+// made for every valid sound plug-in of the plug-in table, kErrorNotFound when none loads: ee_audio sound mixers.rs)
+long SEInitialize(const FSFileSpec& inDirectory, GEWindow* inWindow) { return ee_sound_initialize(&inDirectory, inWindow); }
+
+// ---- the C++ the Rust objects reach (rust/crates/ee_audio/src/sound sys.rs: ESVerify and the floating-point control
+// are ee_base's, called there)
+extern "C" {
+void ee_soundcpp_path_reference(void* inPath) { static_cast<FSPath*>(inPath)->Reference(); }
+void ee_soundcpp_path_dereference(void* inPath) { static_cast<FSPath*>(inPath)->Dereference(); }
+// FindFile on the path (NULL: not found; a spec the path returned with an error leaks, as before)
+void* ee_soundcpp_find_file(void* inPath, const char* inName)
 {
-    URegisterShutdown(SEShutdown);
-    if (inUseCD)
-        SEInitializeCD(inWindow);
-    return SEInitializeMixers(inDirectory, inWindow);
+    FSFileSpec* theFileSpec = NULL;
+    if (static_cast<FSPath*>(inPath)->FindFile(UString(inName), theFileSpec) != kErrorOK)
+        return NULL;
+    return theFileSpec;
+}
+void ee_soundcpp_file_delete(void* inFile) { delete static_cast<FSFileSpec*>(inFile); }
 }
 
-// FUNCTION: LLE 0x10053305
-// Finds a CD volume control (an aux CD device, else a mixer CD/digital source line), opens every CD audio drive
-// and remembers the first drive's volume
-// NEAR: structure and frame match; register choice differs throughout (the original keeps auxGetNumDevs in esi,
-// the constant 1 in edi and the device index in ebx)
-void SEInitializeCD(GEWindow* inWindow)
-{
-#ifdef _WIN32
-    SECD* theCD;
-    SECDVolumeControl theVolume;
-    MCI_OPEN_PARMS theOpen;
-    MIXERCAPS theMixerCaps;
-    MIXERLINECONTROLS theControls;
-    AUXCAPS theAuxCaps;
-    MIXERLINE theSourceLine;
-    MIXERLINE theDestinationLine;
-    MIXERCONTROL theControl;
-    unsigned long i;
-    unsigned long theMixer;
-    unsigned long theDestination;
-    unsigned long theSource;
-    SECD::SetNotificationRecipient(inWindow);
-    theVolume.mType = kSECDNoVolumeControl;
-    for (i = 0; i < auxGetNumDevs(); i++) {
-        if (auxGetDevCaps(i, &theAuxCaps, sizeof(theAuxCaps)) != MMSYSERR_NOERROR ||
-            theAuxCaps.wTechnology != AUXCAPS_CDAUDIO)
-            continue;
-        theVolume.mType = kSECDAuxVolumeControl;
-        theVolume.mAuxDevice = i;
-        break;
-    }
-    if (theVolume.mType == kSECDNoVolumeControl) {
-        for (theMixer = 0; theMixer < mixerGetNumDevs(); theMixer++) {
-            if (mixerGetDevCaps(theMixer, &theMixerCaps, sizeof(theMixerCaps)) == MMSYSERR_NOERROR) {
-                for (theDestination = 0; theDestination < theMixerCaps.cDestinations; theDestination++) {
-                    theDestinationLine.cbStruct = sizeof(theDestinationLine);
-                    theDestinationLine.dwDestination = theDestination;
-                    if (mixerGetLineInfo((HMIXEROBJ)(UINT_PTR)theMixer, &theDestinationLine, MIXER_GETLINEINFOF_DESTINATION) ==
-                        MMSYSERR_NOERROR) {
-                        for (theSource = 0; theSource < theDestinationLine.cConnections; theSource++) {
-                            theSourceLine.cbStruct = sizeof(theSourceLine);
-                            theSourceLine.dwDestination = theDestination;
-                            theSourceLine.dwSource = theSource;
-                            if (mixerGetLineInfo((HMIXEROBJ)(UINT_PTR)theMixer, &theSourceLine, MIXER_GETLINEINFOF_SOURCE) !=
-                                    MMSYSERR_NOERROR ||
-                                theSourceLine.fdwLine != (MIXERLINE_LINEF_ACTIVE | MIXERLINE_LINEF_SOURCE) ||
-                                (theSourceLine.dwComponentType != MIXERLINE_COMPONENTTYPE_SRC_COMPACTDISC &&
-                                 theSourceLine.dwComponentType != MIXERLINE_COMPONENTTYPE_SRC_DIGITAL))
-                                continue;
-                            theControls.cbStruct = sizeof(theControls);
-                            theControls.dwLineID = theSourceLine.dwLineID;
-                            theControls.dwControlType = MIXERCONTROL_CONTROLTYPE_VOLUME;
-                            theControls.cControls = 1;
-                            theControls.cbmxctrl = sizeof(theControl);
-                            theControls.pamxctrl = &theControl;
-                            if (mixerGetLineControls((HMIXEROBJ)(UINT_PTR)theMixer, &theControls,
-                                                     MIXER_GETLINECONTROLSF_ONEBYTYPE) != MMSYSERR_NOERROR)
-                                continue;
-                            theVolume.mType = kSECDMixerVolumeControl;
-                            theVolume.mDetails.cbStruct = sizeof(theVolume.mDetails);
-                            theVolume.mDetails.dwControlID = theControl.dwControlID;
-                            theVolume.mDetails.cChannels = 1;
-                            theVolume.mDetails.cMultipleItems = 0;
-                            theVolume.mDetails.cbDetails = sizeof(MIXERCONTROLDETAILS_UNSIGNED);
-                            theVolume.mMinimum = theControl.Bounds.dwMinimum;
-                            theVolume.mMaximum = theControl.Bounds.dwMaximum;
-                            theVolume.mMixer = (HMIXER)(UINT_PTR)theMixer;
-                            break;
-                        }
-                    }
-                    if (theVolume.mType != kSECDNoVolumeControl)
-                        break;
-                }
-            }
-            if (theVolume.mType != kSECDNoVolumeControl)
-                break;
-        }
-    }
-    for (unsigned short theIndex = 0;; theIndex++) {
-        theOpen.lpstrDeviceType = (LPCSTR)(DWORD_PTR)MAKELONG(MCI_DEVTYPE_CD_AUDIO, theIndex);
-        if (mciSendCommand(theIndex, MCI_OPEN, MCI_OPEN_TYPE | MCI_OPEN_TYPE_ID | MCI_WAIT, (DWORD_PTR)&theOpen) != 0)
-            break;
-        theCD = new SECD(theIndex, theOpen.wDeviceID, theVolume);
-    }
-    if (SECD::GetCount() > 0) {
-        SECD::GetCD(0, theCD);
-        gCDVolume = theCD->GetVolume();
-    }
-#endif   // no CD audio (MCI) off Windows
-}
+// ======== Sound Engine/Mixer/Mixer.cpp ========
+// Low-Level Engine\Sound Engine\Mixer\Mixer.cpp
+// The sound mixer plug-in (' snd'). Whole in Rust (rust/crates/ee_audio/src/mixer: ffi.rs the SPIM entry points, the
+// device choice, the loader and the entry table the engine looks names up in; plugin.rs the table's names; LLE round
+// 8 moved the last C++ bodies there). This file keeps the plug-in's name (a UString) and the one-statement shims the
+// loader calls on the C++ file objects (ee_mixercpp_*).
 
-// FUNCTION: LLE 0x1005354b
-// Creates a mixer for every valid sound plug-in in the folder; kErrorNotFound when none loads
-long SEInitializeMixers(const FSFileSpec& inDirectory, GEWindow* inWindow)
-{
-    PIMModule* theModule;
-    long theResult = PIMModule::GetFirstModule(inDirectory, ' snd', theModule);
-    if (theResult == kErrorOK) {
-        do {
-            SEMixer* theMixer = new SEMixer(theModule, inWindow);
-            if (!theMixer->IsValid())
-                delete theMixer;
-            theResult = PIMModule::GetNextModule(theModule);
-        } while (theResult == kErrorOK);
-    }
-    if (theResult == kErrorNoMoreFiles)
-        theResult = SEMixer::GetCount() > 0 ? kErrorOK : kErrorNotFound;
-    return theResult;
-}
+static UString gMixerName("Mixer");
 
-// FUNCTION: LLE 0x100535e2
-// Restores the first CD drive's start-up volume, then deletes every CD drive and every mixer
-void SEShutdown(bool inForced)
-{
-    SEMixer* theMixer = NULL;
-    SECD* theCD = NULL;
-    if (SECD::GetCount() > 0) {
-        SECD::GetCD(0, theCD);
-        theCD->SetVolume(gCDVolume);
-    }
-    while (SECD::GetCount() > 0) {
-        SECD::GetCD(0, theCD);
-        delete theCD;
-    }
-    while (SEMixer::GetCount() > 0) {
-        SEMixer::GetMixer(0, theMixer);
-        delete theMixer;
-    }
+const UString& SEMixerPlugInName() { return gMixerName; }
+
+extern "C" {
+void* ee_mixercpp_memory_file(FSFileSpec* inSpec) { return dynamic_cast<FSMemoryFile*>(inSpec); }
+long ee_mixercpp_memory_length(FSMemoryFile* inFile, unsigned long* outLength) { return inFile->GetLength(*outLength); }
+const unsigned char* ee_mixercpp_memory_data(FSMemoryFile* inFile) { return inFile->GetData(); }
+void ee_mixercpp_spec_path(FSFileSpec* inSpec, char* outPath, size_t inCapacity) { snprintf(outPath, inCapacity, "%s", (const char*)(inSpec->GetVolume() + inSpec->GetDirectory() + inSpec->GetFile())); }
+const char* ee_mixercpp_spec_file(FSFileSpec* inSpec) { return inSpec->GetFile(); }
 }

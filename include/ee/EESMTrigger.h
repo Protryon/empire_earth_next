@@ -2,39 +2,52 @@
 // One scenario trigger (RTTI EESMTrigger, a root class; vtable 0x4460e4, six slots). Layout from the ctor 0x1c97b7
 // (two UWideStrings, two vectors of wrapper pointers, then the scalars) and the dtor 0x1c98dd (not virtual; stores
 // the vptr: user-declared; deletes every wrapper, non-virtually). EEScenarioManager keeps them in mTriggers.
-// Slots: +0x00 Load 0x1c9d56, +0x04/+0x0c remap (EESMIDMap&) through the condition/effect wrappers' +0x00,
-// +0x08/+0x10 renumber them (wrappers' +0x04), +0x14 Save 0x1ca0b3. Member and slot names by offset (provisional name).
+// Slots: +0x00 Load 0x1c9d56, +0x04..+0x10 the entries' remap and renumber (ee_scenario lists.rs), +0x14 Save 0x1ca0b3. Member and slot names by offset (provisional name).
 // Requires lle/UWideString.h, lle/FSFile.h, <vector>.
 #ifndef EE_EESMTRIGGER_H
 #define EE_EESMTRIGGER_H
 
 #include <vector>
-#include "ee/EESMIDMap.h"
-#include "ee/EESMTConditionWrapper.h"
-#include "ee/EESMTEffectWrapper.h"
+#include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 
-class EESMTrigger {
+// a condition entry and an effect entry (new'd value-initialized: zeros, the End operator) are Rust records
+// (ee_scenario fields.rs)
+typedef EeScenarioTConditionWrapper EESMTConditionWrapper;
+typedef EeScenarioTEffectWrapper EESMTEffectWrapper;
+
+// the numbers (mConditionDuration .. mIsInCinematic) are EeScenarioTriggerFields (ee_scenario fields.rs)
+class EESMTrigger : public EeScenarioTriggerFields {
 public:
-    EESMTrigger();                          // 0x1c97b7
-    ~EESMTrigger();                         // 0x1c98dd
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x00 0x1c9d56
-    virtual void RemapConditions(EESMIDMap& inMap);  // +0x04 0x1ca045 (condition wrappers' +0x00)
-    virtual void RenumberConditions(unsigned long inOld, unsigned long inNew);  // +0x08 0x1c9fcd (condition wrappers' +0x04)
-    virtual void RemapEffects(EESMIDMap& inMap);  // +0x0c 0x1ca07c (effect wrappers' +0x00)
-    virtual void RenumberEffects(unsigned long inOld, unsigned long inNew);  // +0x10 0x1ca009 (effect wrappers' +0x04)
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x14 0x1ca0b3
-    void Copy(const EESMTrigger& inTrigger);    // 0x1c9966 (provisional name)
-    void DeleteCondition(unsigned long inIndex);    // 0x1c99c7 (provisional name)
-    void DeleteEffect(unsigned long inIndex);   // 0x1c9a3e (provisional name)
-    EESMTConditionWrapper* GetCondition(unsigned long inIndex);  // 0x1c9d0e (0 past the end)
-    EESMTEffectWrapper* GetEffect(unsigned long inIndex);        // 0x1c9d32 (0 past the end)
-    void Evaluate(float inTime);            // 0x1c9ab5 (runs the effects when the conditions hold; provisional name)
-    void SetCondition(unsigned long inIndex, bool inNot, unsigned long inCondition);   // 0x1ca29d
-    void SetConditionOperator(unsigned long inIndex, long inOperator);  // 0x1ca2c3 (appends a wrapper after the last)
-    void CopyConditions(const std::vector<EESMTConditionWrapper*>& inConditions);  // 0x1ca331
-    void SetEffect(unsigned long inIndex, long inDelay, unsigned long inEffect);  // 0x1ca39b
-    void SetEffectOperator(unsigned long inIndex, long inType);  // 0x1ca3c1 (appends a wrapper after the last)
-    void CopyEffects(const std::vector<EESMTEffectWrapper*>& inEffects);    // 0x1ca42f
+    // Creates an enabled, non-looping trigger with one empty condition entry and one empty effect entry
+    EESMTrigger() { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_CONSTRUCT, 0, 0, 0, 0); }
+    // Destroys the trigger, deleting all its condition and effect entries
+    ~EESMTrigger() { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_DESTROY, 0, 0, 0, 0); }
+    // Reads the trigger's settings, condition entries and effect entries (id -1 becomes 0); returns the first error
+    // (ee_scenario save.rs trigger_load)
+    // +0x00 0x1c9d56
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_trigger_io(this, &inFile, false); }
+    // Writes the trigger's settings, condition entries and effect entries; returns the first error
+    // (ee_scenario save.rs trigger_save)
+    // +0x14 0x1ca0b3
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_trigger_io(this, &outFile, true); }
+    // Copies a trigger: texts, entries, the flags, the condition duration and the id
+    void Copy(const EESMTrigger& inTrigger) { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_COPY, 0, (int64_t)(intptr_t)&inTrigger, 0, 0); }
+    // Returns condition entry inIndex, or NULL past the end
+    // 0x1c9d0e (0 past the end)
+    EESMTConditionWrapper* GetCondition(unsigned long inIndex) { return (EESMTConditionWrapper*)(intptr_t)ee_scenario_trigger_member(this, EE_SCENARIO_TRM_GET, 0, (int64_t)inIndex, 0, 0); }
+    // Returns effect entry inIndex, or NULL past the end
+    // 0x1c9d32 (0 past the end)
+    EESMTEffectWrapper* GetEffect(unsigned long inIndex) { return (EESMTEffectWrapper*)(intptr_t)ee_scenario_trigger_member(this, EE_SCENARIO_TRM_GET, 1, (int64_t)inIndex, 0, 0); }
+    // Fires the trigger when its AND/OR condition chain has held for the set duration: queues all effects, or one random
+    // OR-separated group, at their delays, and turns a non-looping trigger off
+    // (EEScenarioManager::Update 0x1b20e6)
+    // (trigger.rs evaluate over the entries, trigger_members.rs; entry.rs adds the simulation capture's SMTE record)
+    // 0x1c9ab5 (runs the effects when the conditions hold; provisional name)
+    void Evaluate(float inTime) { ee_scenario_en_trigger_evaluate(this, inTime); }
+    // Sets effect entry inIndex's operator (appending an entry after the last when it gets one)
+    // 0x1ca3c1 (appends a wrapper after the last)
+    void SetEffectOperator(unsigned long inIndex, long inType) { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_SET_OPERATOR, 1, (int64_t)inIndex, inType, 0); }
     // inline (COMDAT 0x196dff after its first user, EESETSTrigger.cpp; the effect count is ICF-folded into 0x88ce9)
     // (provisional names)
     unsigned long GetConditionCount() { return this->mConditions.size(); }
@@ -54,13 +67,6 @@ public:
     UWideString mText;                      // +0x18
     std::vector<EESMTConditionWrapper*> mConditions;    // +0x2c
     std::vector<EESMTEffectWrapper*> mEffects;  // +0x3c
-    unsigned long mConditionDuration;                   // +0x4c
-    unsigned long mConditionStartTime;                  // +0x50
-    unsigned long mID;                                  // +0x54
-    bool mIsOn;                             // +0x58 (ctor: true)
-    bool mHasFired;                         // +0x59
-    bool mIsLooping;                        // +0x5a
-    bool mIsInCinematic;                    // +0x5b
 };
 
 #endif

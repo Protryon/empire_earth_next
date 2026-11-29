@@ -214,7 +214,7 @@ def main():
         # the data tree once, before the parallel sessions: a tree made by other converter code is rebuilt, and
         # parallel sessions rebuilding the shared tree at once break it
         import exe_boot
-        exe_boot.data_tree('open')
+        exe_boot.data_tree()
     if a.jobs <= 1:
         for n, run in enumerate(runs):
             results[n] = run_one(a, run, out)

@@ -1,48 +1,36 @@
 // C:\EEX\Empire Earth\Formations\EEFormation.h (RECONSTRUCTION; file name inferred). A group formation (RTTI
 // EEFormation > UReferenceCounter; vtable 0x43f838). Names are provisional. Requires lle/LowLevelEngine.h.
+//
+// New (the units' lane, round 2): one concrete class. The original's eight subclasses (EEFShortLine, EEFLongLine,
+// EEFLooseLine, EEFStaggeredLine > EEFLine; EEFDeepWedge, EEFShallowWedge > EEFWedge; EEFInwardCircle,
+// EEFOutwardCircle > EEFCircle) only gave a type its constructor's members (a line's offsets, a wedge's arms, a
+// circle's mode and arc): those are Rust's (rust/crates/ee_sim/src/formations, capture.rs shape_of), and so are Place
+// and Arrange. What a caller sets stays here: the frame and a circle's minimum radius.
 #ifndef EE_EEFORMATION_H
 #define EE_EEFORMATION_H
 
-class EEComplexUnit;
-class EEGroup;
-
-// one unit's place in a formation (0x14 bytes, the element of Arrange's output; the implicit operator= is the
-// out-of-line 0x1a95d6, the copy is bitwise; provisional names)
-struct EEFormationSlot {
-    // default ctor (EEFLine::Place 0x4dd9a3 zeroes mUnit/mHeading after the GE3DPoint ctor)
-    EEFormationSlot() : mUnit(NULL), mHeading(0.0f) {}
-    GE3DPoint mPosition;                    // +0x00
-    EEComplexUnit* mUnit;                   // +0x0c
-    float mHeading;                         // +0x10
-};
-
 class EEFormation : public UReferenceCounter {
 public:
-    static EEFormation* Create(long inType);   // 0xddcc6: one of the 8 formation classes (0..7), 0 otherwise
+    // 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward, outward circle; NULL otherwise
+    static EEFormation* Create(long inType) { return inType >= 0 && inType < 8 ? new EEFormation(inType) : NULL; }
 
-    // the inline ctor/dtor (COMDATs 0xdd7f8 / ??_G 0xdd83d, emitted by EEFCircle.cpp) and the two
-    // virtuals (vtable 0x43f838: ??_G, +0x04 0xdddd5, +0x08 pure). Names are provisional.
-    EEFormation(long inType)
-        : mHeading(0.0f), mType(inType)
+    explicit EEFormation(long inType)
+        : mHeading(0.0f), mType(inType), mB5C(true), mMinRadius(0.5f)
     {
-        this->mB5C = true;
     }
     virtual ~EEFormation() {}
-    // +0x04 0xdddd5 (EEFormation.cpp): the group's units into a vector, then Place
-    virtual void Arrange(EEGroup* inGroup, std::vector<EEFormationSlot>& outSlots);
-    // +0x08: the formation's slots for inUnits (EEFCircle 0xdd1cc, EEFLine 0xdd9a3, EEFWedge 0xde019)
-    virtual void Place(std::vector<EEComplexUnit*>& inUnits, std::vector<EEFormationSlot>& outSlots) = 0;
+    // (Arrange and Place, the slots of a group's or a list's units: ee_sim formations units.rs over the members from
+    // mOrientation on, its EeFormationFields; EEWorldLayout.cpp registers and checks their place)
 
-    // layout: the base ctor 0xdd7f8 (EEFLine's 0xdd8b2 calls it); sizeof 0x60
-    GETransformation mOrientation;          // +0x08
-    void SetCenter(const GE3DPoint& inCenter) { this->mCenter = inCenter; }   // inline: EEHerd::Surround 0xa4351 refuses the GE3DPoint::operator= inside (share)
-    GE3DPoint mCenter;                      // +0x48 (EEActiveGroup::LayOutFormation 0x1ec5f3 assigns it through
-                                            // GE3DPoint::operator=; the ctor 0xdd7f8 zeroes it) (provisional name)
-
-    float mHeading;                         // +0x54
+    void SetCenter(const GE3DPoint& inCenter) { this->mCenter = inCenter; }
     long GetType() const { return this->mType; }
-    long mType;                             // +0x58
-    bool mB5C;                              // +0x5c (= true)
+
+    GETransformation mOrientation;
+    GE3DPoint mCenter;
+    float mHeading;
+    long mType;
+    bool mB5C;
+    float mMinRadius;                       // a circle's lower bound of the radius (0.5; EEHerd sets its own)
 };
 
 #endif

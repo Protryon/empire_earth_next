@@ -5,50 +5,37 @@
 #define EE_EECIVPOWERSMANAGER_H
 
 #include <stdint.h>   // int32_t/uint32_t: the on-disk fields' fixed widths
-#include "ee/EECivPowerIDs.h"
+#include "rust/game/screens.h"
+#include "rust/sim/tech.h"
 class FSFile;
 class UWideString;
 
 // One civilization power record (0x98 bytes: EECivPowersManager::GetPower copies 0x26 dwords; provisional name;
 // layout inferred)
-struct EECivPower {
-    char mLabel[100];                      // +0x00 the power's name, NUL-terminated (dbcivpowers.dat: "Flaming
-                                           //  Arrows" .. "Just In Time Manufacturing"; only copied whole)
-    int32_t mUnusedDatabaseID;             // +0x64
-    int32_t mID;                           // +0x68
-    float mBonus;                           // +0x6c (EECivilizationManager::Load copies it as a level bonus: a dword move into a float)
-    int32_t mUnitSet;                      // +0x70
-    int32_t mTechnology;                   // +0x74 (EEMResearchTechnology compares it with the node's +0x5c)
-    int32_t mMiningLimit;                  // +0x78
-    int32_t mChance;                       // +0x7c
-    int32_t mUnused1;                      // +0x80
-    float mAmount;                          // +0x84
-    int32_t mUnused2;                      // +0x88
-    int32_t mUnused3;                      // +0x8c
-    int32_t mUnused4;                      // +0x90
-    int32_t mUnitType;                     // +0x94
-};
-static_assert(sizeof(EECivPower) == 152, "on-disk record: 152 bytes on every target");
+// the record is Rust's (ee_sim tech civ.rs EeTechCivPower: the fields and the size assert)
+typedef EeTechCivPower EECivPower;
 
 class EEPlayer;
 
+// Whole in Rust (ee_tech civ.rs; civilization builder lane, round 2): the records (dbcivpowers) and the queries; the
+// grant of a power (the original's ApplyPower 0x2832a3) is ee_tech civ_apply.rs'. Forwarders in
+// EECivilizationManager.cpp.
 class EECivPowersManager {
 public:
+    // Reads a civilization power's name from the string table
     long GetName(long inID, UWideString& outName);   // 0x2831b3 (gResource->GetString(inID + 0x800c))
-    // 0x2832a3: GetPower(inID), then Research its +0x74 technology for inPlayer and the per-power extras
-    void ApplyPower(EEPlayer* inPlayer, unsigned long inID);
-    long Load(FSFile* inFile); // original-backed 0x283124; caller1414a3, FSFile IO proof
-    bool GetPower(long inID, EECivPower& outPower);   // 0x2831d0 (inID - 0x26 indexes a vector of records)
-    bool HasPower(EEPlayer* inPlayer, long inID);   // 0x283248 (whether inPlayer's civilization has power inID; EEPlayer 0x1654be; provisional name)
-    EECivPower* GetPowerRecord(long inID);  // 0x283235 (&record[inID - 0x26]; EEUCProjectile::ActionChanged) (provisional name)
-    EECivPowersManager();               // 0x2830d0
-    virtual ~EECivPowersManager();      // 0x283116
-
-    // +0x04 (ctor 0x2830d0: the vector, then clear(); Load pushes 0x98-byte records; GetPower/GetPowerRecord index it
-    // by inID - 0x26)
-    std::vector<EECivPower> mPowers;
+    // Reads the civilization power records (appended)
+    long Load(FSFile* inFile) { return ee_screens_civm_load((uintptr_t)inFile, 2); } // original-backed 0x283124; caller1414a3, FSFile IO proof
+    bool GetPower(long inID, EECivPower& outPower)
+    {
+        return ee_tech_civ_power((int32_t)inID, &outPower);
+    }   // 0x2831d0 (inID - 0x26 indexes the records)
+    // (an upgrade whose attribute applies the power: civbuilder.yaml; the original compared the level with the id)
+    bool HasPower(EEPlayer* inPlayer, long inID) { return ee_screens_civm_has_power((uintptr_t)inPlayer, inID); }   // 0x283248 (whether inPlayer's civilization has power inID; EEPlayer 0x1654be; provisional name)
+    EECivPowersManager() {}
+    virtual ~EECivPowersManager() {}
 };
 
-extern EECivPowersManager gCivPowersManager;    // 0x52a310
+extern EECivPowersManager gCivPowersManager;
 
 #endif

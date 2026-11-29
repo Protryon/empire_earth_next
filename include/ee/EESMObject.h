@@ -9,86 +9,73 @@
 #define EE_EESMOBJECT_H
 
 #include <vector>
-#include "lle/UWideString.h"
-#include "ee/EESMIDMap.h"
+#include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 class EEComplexUnit;
 class EEUnit;
 
-class EESMObject {
+// the numbers (mOwner .. mIsAttributePercent) are EeScenarioObjectFields (ee_scenario fields.rs)
+class EESMObject : public EeScenarioObjectFields {
 public:
-    bool FindPlacement(unsigned long inUnitType, GE2DPoint& outLocation, bool inTryRandom);  // 0x1c6d4f, actual ret12/AL/float output
-    EESMObject();                           // 0x1c5f73
-    virtual ~EESMObject();                  // +0x00 (??_G 0x1c6019; the body 0x1c6035)
+    // Finds a free spot for a new unit of the type that meets the object's area and nearness filters (random tries for
+    // 'not in/near' filters, then one retry without them); returns whether one was found (ee_scenario placement.rs over
+    // the area's record; entry.rs adds the simulation capture's SMFP record)
+    // 0x1c6d4f, actual ret12/AL/float output
+    bool FindPlacement(unsigned long inUnitType, GE2DPoint& outLocation, bool inTryRandom) { return ee_scenario_en_find_placement(this, inUnitType, &outLocation.mX, &outLocation.mY, inTryRandom); }
+    EESMObject();
+    // Destroys the object (members only)
+    // +0x00 (??_G 0x1c6019; the body 0x1c6035)
+    virtual ~EESMObject() {  }
     // slot signatures from `ret N` and EEScenarioManager's broadcast hooks
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x04 0x1c8284
-    virtual void RemapAreas(EESMIDMap& inMap);  // +0x08 0x1c856e
-    virtual void RenumberAreas(unsigned long inOldIndex, unsigned long inNewIndex);  // +0x0c 0x1c84db
-    virtual void RemapObjects(EESMIDMap& inMap);  // +0x10 0x1c8580
-    virtual void RenumberObjects(unsigned long inOldIndex, unsigned long inNewIndex);  // +0x14 0x1c8511
-    virtual void ReplaceUnit(long inOldUnit, long inNewUnit);  // +0x18 0x1c85a4 (replaces a unit id in mUnits)
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x1c 0x1c85de
-    void Copy(const EESMObject& inObject);  // 0x1c6386 (provisional name)
-    bool AcceptsClass(unsigned long inClass);   // 0x1c6051 (provisional name)
-    bool IsNearUnit(EEUnit* inUnit, long inMode, bool inFromUnit);   // 0x1c6148 (`ret 0xc`; provisional name)
-    bool IsNearTile(long inX, long inY, long inMode, bool inEvaluate);   // 0x1c629f (`ret 0x10`; provisional name)
-    long GetUnitAttribute(unsigned long inMetric, bool inFlag, EEUnit* inUnit, long inArg4, long inArg5);  // 0x1c7749; last two slots unused/provisional
-    long PickUnitType();                   // 0x1c6b14: chooses a matching unit class (provisional name)
-    bool Evaluate(bool inIncludeDead);      // 0x1c6458 (the object condition: its units exist/are in the area; provisional name)
-    void GetUnits(std::vector<unsigned long>& outUnits) const;
+    // Reads the object's units (appended) and filter settings (files before 0.0xcd: attribute ids above Construction
+    // Complete move up by 3); returns the first error (ee_scenario save.rs object_load)
+    // +0x04 0x1c8284
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_object_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
+    // Replaces every occurrence of a unit id in the object's unit list by a new id
+    // +0x18 0x1c85a4 (replaces a unit id in mUnits)
+    virtual void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_object_replace_unit(this, inOldUnit, inNewUnit); }
+    // Writes the object's units and filter settings (the parent only for minor version >= 0x2a); returns the first error
+    // (ee_scenario save.rs object_save)
+    // +0x1c 0x1c85de
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_object_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
+    // Copies another object's name and filter settings, and its unit list when it picks units on the map (ee_scenario
+    // entry.rs)
+    void Copy(const EESMObject& inObject) { ee_scenario_en_object_copy(this, (void*)&inObject); }
+    // Returns a unit's attribute for an object filter: current values, upgrade bonuses over the class, or totals,
+    // optionally as a percentage of the class or upgrade value; 0 for a NULL unit
+    // 0x1c7749; last two slots unused/provisional
+    long GetUnitAttribute(unsigned long inAttribute, bool inPercent, EEUnit* inUnit, long inArg4, long inArg5) { return ee_scenario_en_unit_attribute(inAttribute, inPercent, inUnit); }
+    // Rebuilds a dynamic object's units (parent or owners), keeps those passing the state/attribute/selected/visible/area/
+    // near filters, shuffles and caps them; returns whether any pass (visibility uses the selected-by player)
+    // (ee_scenario objeval.rs over the object's list and the world: EESMObjectRead / EESMObjectWrite below; entry.rs adds
+    // the simulation capture's SMOB record)
+    // 0x1c6458 (the object condition: its units exist/are in the area; provisional name)
+    bool Evaluate(bool inIncludeDead) { return ee_scenario_en_object_evaluate(this, inIncludeDead); }
+    // Copies the object's unit ids out
+    void GetUnits(std::vector<unsigned long>& outUnits) const { outUnits = this->mUnits; }
     // inline const accessor (Save 0x1c85de reads mUnits[i] through the const operator[]: lea; mov [eax]) (provisional
     // name)
     unsigned long GetUnitAt(unsigned long inIndex) const { return this->mUnits[inIndex]; }  // 0x1c8274 (`outUnits = mUnits`)
     unsigned long GetUnitCount() const { return this->mUnits.size(); }  // inline (EESMEffect 0x5bd5eb, EESMObject 0x5c6458)
     // inline value getters (EESMEffect 0x5c2b3e / 0x5bc942 read the object test through them)
-    unsigned long GetOwner() const { return this->mOwner; }
     bool GetIsSelectOnMap() const { return this->mIsSelectOnMap; }
-    unsigned long GetParent() const { return this->mParent; }
     unsigned long GetInAreaCheck() const { return this->mInAreaCheck; }
     unsigned long GetNearCheck() const { return this->mNearCheck; }
-    unsigned long GetHasAttributeCheck() const { return this->mHasAttributeCheck; }
-    unsigned long GetVisibleByCheck() const { return this->mVisibleByCheck; }
-    unsigned long GetHasStateCheck() const { return this->mHasStateCheck; }
-    unsigned long GetSelectedByCheck() const { return this->mSelectedByCheck; }
     unsigned long GetAttribute() const { return this->mAttribute; }
     bool GetIsAttributePercent() const { return this->mIsAttributePercent; }
-    unsigned long GetFamily() const { return this->mFamily; }
-    unsigned long GetClass() const { return this->mClass; }
-    unsigned long GetMinCount() const { return this->mMinCount; }
-    unsigned long GetMaxCount() const { return this->mMaxCount; }
     unsigned long GetArea() const { return this->mArea; }
-    unsigned long GetNearObject() const { return this->mNearObject; }
-    void SetUnits(const std::vector<unsigned long>& inUnits);  // 0x1c97a8
-    void SetParent(long inParent);          // 0x1c96b7 (0 when it would close a cycle; provisional name)
-    void SetName(const UWideString& inName);    // 0x1c9628 (also renames the conditions that use the object)
+    // Replaces the object's unit list
+    void SetUnits(const std::vector<unsigned long>& inUnits) { this->mUnits = inUnits; }
+    // Sets the parent object; a parent chain that loops back to this object resets the parent to 0 (ee_scenario
+    // lists.rs set_parent)
+    // 0x1c96b7 (0 when it would close a cycle; provisional name)
+    void SetParent(long inParent) { ee_scenario_en_object_set_parent(this, inParent); }
+    // Renames the object and renames its object conditions to "<name> Exists" (ee_scenario lists.rs)
+    // 0x1c9628 (also renames the conditions that use the object)
+    void SetName(const UWideString& inName) { ee_scenario_en_object_set_name(this, &inName); }
 
     UWideString mName;                      // +0x04 (ctor: gResource string 0x32c9)
-    unsigned long GetUnitsAt(unsigned long inIndex) const { return this->mUnits[inIndex]; }
     std::vector<unsigned long> mUnits;      // +0x18 (unit ids; Load reads them as unsigned long)
-    unsigned long mOwner;                   // +0x28 (ctor: 7)
-    unsigned long mFamily;                  // +0x2c
-    unsigned long mClass;                   // +0x30
-    unsigned long mMinCount;                // +0x34 (ctor: 1)
-    unsigned long mMaxCount;                // +0x38 (ctor: 1)
-    unsigned long mArea;                    // +0x3c
-    unsigned long mNearMode;                // +0x40
-    unsigned long mNearObject;              // +0x44 (remapped/renumbered by Virtual10/Virtual14)
-    unsigned long mParent;                  // +0x48 (the parent object index: SetParent)
-    unsigned long mAttribute;               // +0x4c
-    unsigned long mAttributeMin;            // +0x50
-    unsigned long mAttributeMax;            // +0x54
-    unsigned long mVisibleByPlayer;         // +0x58
-    unsigned long mState;                   // +0x5c
-    unsigned long mSelectedByPlayer;        // +0x60 (ctor: 7)
-    unsigned long mL64;                     // +0x64
-    unsigned long mInAreaCheck;             // +0x68
-    unsigned long mNearCheck;               // +0x6c
-    unsigned long mHasAttributeCheck;       // +0x70
-    unsigned long mVisibleByCheck;          // +0x74
-    unsigned long mHasStateCheck;           // +0x78
-    unsigned long mSelectedByCheck;         // +0x7c
-    bool mIsSelectOnMap;                    // +0x80 (ctor: 1)
-    bool mIsDynamic;                        // +0x81 (ctor: 1)
-    bool mIsAttributePercent;               // +0x82
 };
 
 #endif

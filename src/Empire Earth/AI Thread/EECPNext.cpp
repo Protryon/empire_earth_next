@@ -1,5 +1,8 @@
-// The next engine's switch, its per-player state and its tick (ee/EECPNext.h; docs/AI_LUA_PLAN.md §2, stage S1).
-// New in this port: no original address.
+// The next engine's C++ side (ee/EECPNext.h; docs/AI_LUA_PLAN.md §2, stage S1): the computer player's own bookkeeping
+// before the engine's tick, the class and tech names, the shims of the engine's entry points, and the host of its
+// Rust body (ee_ai next_game.rs ee_ai_next_host: the reads the world views do not hold). The engine, its state, the
+// view, the army's memory, the strategy step and the save are Rust (ee_ai next_state.rs, next_value.rs,
+// next_game.rs). New in this port: no original address.
 #include <windows.h>
 #include <vector>
 #include <deque>
@@ -9,219 +12,211 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <utility>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GEVector.h"
 #include "lle/GEColor.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GE3DPlane.h"
-#include "lle/GE3DLine.h"
-#include "lle/GEViewport.h"
-#include "lle/GETransformation.h"
-#include "lle/GEPhysicalModel.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/FSFile.h"
-#include "lle/U2DPoint.h"
 #include "lle/U2DSparseArray.h"
 #include "lle/U2DPolygon.h"
-#include "lle/USingleton.h"
 
 #include "ee/EmpireEarth.h"
+#include "ee/EEUserInterface.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
+#include "ee/EEAIArea.h"
+#include "ee/EEAIForest.h"
+#include "ee/EEAIContinentManager.h"
+#include "ee/EEUGRust.h"
 #include "ee/EECPPlacement.h"
-#include "ee/EECPReflexes.h"
-#include "ee/EECPCombatManager.h"
 #include "ee/EECPTrace.h"
 #include "ee/EECPEngine.h"
-#include "ee/EECPLua.h"
 #include "ee/EECPNext.h"
+#include "ee/EECPNextUnits.h"
+#include "ee/EEGameLog.h"
+#include "ee/EESaveGameFiles.h"
+#include "EEDataText.h"
+#include "platform/PlatFile.h"
+#include "platform/PlatSim.h"
+#include "rust/sim/ai.h"   // ee_ai_*: the engine (next_game.rs), the name tables (names.rs)
+#include "rust/sim/units.h"
+#include "rust/game/cp_engine.h"
+#include "rust/game/game_log.h"
 
-const char* EECPNextCodeName(long inCode)
-{
-    switch (inCode) {
-    case kNextDone: return "done";
-    case kNextQueued: return "queued";
-    default: return "refused";
-    }
-}
-
-const char* EECPNextReasonName(long inReason)
-{
-    switch (inReason) {
-    case kNextReasonNoSite: return "no_site";
-    case kNextReasonNoProducer: return "no_producer";
-    case kNextReasonCannotAfford: return "cannot_afford";
-    case kNextReasonNotInEpoch: return "not_in_epoch";
-    case kNextReasonUnknownClass: return "unknown_class";
-    case kNextReasonBadArgument: return "bad_argument";
-    case kNextReasonNoUnits: return "no_units";
-    case kNextReasonRequirements: return "requirements";
-    case kNextReasonBusy: return "busy";
-    case kNextReasonNoTarget: return "no_target";
-    case kNextReasonUnsafe: return "unsafe";
-    case kNextReasonNoDropoff: return "no_dropoff";
-    case kNextReasonUnexplored: return "unexplored";
-    default: return "-";
-    }
-}
-
-EECPNextState::EECPNextState()
-    : mEpoch(-1), mEpochStart(0), mIncomeSteps(0), mThreatsTime(-1), mLua(NULL), mStarted(false), mFailed(false), mRestore(false), mErrors(0),
-      mShadow(NULL)
-{
-    memset(this->mIncomeTotal, 0, sizeof(this->mIncomeTotal));
-    memset(this->mIncomeRing, 0, sizeof(this->mIncomeRing));
-    memset(this->mSeenArmy, 0, sizeof(this->mSeenArmy));
-    memset(this->mSeenStrength, 0, sizeof(this->mSeenStrength));
-    memset(this->mLastSeen, 0, sizeof(this->mLastSeen));
-    for (long i = 0; i < 64; i++)
-        this->mSeenTownX[i] = this->mSeenTownY[i] = this->mArmyX[i] = this->mArmyY[i] = -1;
-    memset(this->mSeenCitizens, 0, sizeof(this->mSeenCitizens));
-}
-
-EECPNextState::~EECPNextState()
-{
-    delete this->mLua;
-    delete this->mShadow;
-}
+// ---------------------------------------------------------------------------------------------------------------
+// The state (Rust's record)
 
 EECPNextState* EECPNextGetState(EEComputerPlayer* inPlayer)
 {
-    if (inPlayer->mNextState == NULL)
-        inPlayer->mNextState = new EECPNextState();
-    return inPlayer->mNextState;
+    return inPlayer->mNextState != NULL ? inPlayer->mNextState : (inPlayer->mNextState = (EECPNextState*)ee_ai_next_state_new());
 }
 
 void EECPNextDeleteState(EEComputerPlayer* inPlayer)
 {
-    delete inPlayer->mNextState;
-    inPlayer->mNextState = NULL;
+    ee_ai_next_state_free(std::exchange(inPlayer->mNextState, nullptr));
 }
 
-// EEComputerPlayer::CanAfford: the plain check (EEPlayer::CanAfford), an epoch free with the epochs cheat (stage 6: the
-// strategy's reserve is the Lua verbs' own check, data/ai/lib/verbs.lua)
-bool EECPNextCanAfford(EEComputerPlayer* inPlayer, EETechTreeNode* inNode, long inUnitType, long inCount)
+std::string EECPNextAI(const EEComputerPlayer* inPlayer)
 {
-    bool theEpoch = inNode != NULL && inNode->mData != NULL && EEIsEpochID(inNode->mData->mID);
-    if (theEpoch && inPlayer->mTechnologies != NULL && EECPCheatOn(inPlayer, kAICheatEpochs))
-        return true;
-    return inPlayer->EEPlayer::CanAfford(inNode, inUnitType, inCount);
+    if (inPlayer == NULL || inPlayer->mNextState == NULL)
+        return std::string();
+    size_t theLength = 0;
+    const uint8_t* theAI = ee_ai_next_state_ai(inPlayer->mNextState, &theLength);
+    return std::string((const char*)theAI, theLength);
 }
 
-void EECPNextIncome(EEComputerPlayer* inPlayer, long inResource, long inAmount)
+// The seats (ee/EECPEngine.h; the manifest and the choices are ee_game cp_engine.rs)
+long EECPEngine(const EEComputerPlayer* inPlayer)
 {
-    long i = inResource - kResourceFood;
-    if (inPlayer->mNextState != NULL && i >= 0 && i < kNextResources && inAmount > 0)
-        inPlayer->mNextState->mIncomeTotal[i] += inAmount;
+    return inPlayer != NULL && inPlayer->mEngine == kEECPEngineNext ? kEECPEngineNext : kEECPEngineClassic;
 }
 
-void EECPNextEventAdd(const EEComputerPlayer* inPlayer, long inKind, long inType, long inCount)
+// the seat's manifest entry (NULL: none; an empty id is in no manifest)
+static const EECPAIEntry* EECPEngineEntry(const EEComputerPlayer* inPlayer)
 {
-    EECPNextState* theState = inPlayer->mNextState;
-    if (theState == NULL)
-        return;
-    for (unsigned long k = 0; k < theState->mEvents.size(); k++)
-        if (theState->mEvents[k].kind == inKind && theState->mEvents[k].type == inType) {
-            theState->mEvents[k].count += inCount;
-            return;
-        }
-    EECPNextEvent theEvent = { inKind, inType, inCount };
-    if (theState->mEvents.size() < 256)
-        theState->mEvents.push_back(theEvent);
+    return EECPAIByID(EECPEngineAI(inPlayer));
 }
 
-static const char* EECPNextEventName(long inKind)
+bool EECPEngineSeesAll(const EEComputerPlayer* inPlayer)
 {
-    switch (inKind) {
-    case kNextEventUnitLost: return "unit_lost";
-    case kNextEventProductionLost: return "production_lost";
-    case kNextEventAdvanceLost: return "advance_lost";
-    case kNextEventNoSite: return "no_site";
-    case kNextEventGroupWants: return "group_wants";
-    default: return "?";
-    }
+    return EECPEngineEntry(inPlayer) != NULL && EECPEngineEntry(inPlayer)->sees_all;
 }
 
-// the next engine's tick: the executors and the reflexes the classic engine runs too, then one strategy step
-void EECPNextUpdate(EEComputerPlayer* inPlayer, unsigned long inTime)
+bool EECPEngineFillsGarrison(const EEComputerPlayer* inPlayer)
 {
-    EECPNextState* theState = EECPNextGetState(inPlayer);
-    if (inPlayer->mPlacement == NULL || inPlayer->mTechnologies == NULL)
-        return;
-    // the bookkeeping the classic tick does first (EEComputerPlayer::Update): new units into resource centres, the
-    // combat state's decay and the population cap (WorkOutPopulation; GetPopulationLimit reads it). EnableManagers
-    // does not run: its flags gate only classic decisions (the next engine's improvements stay off)
-    if (inPlayer->mRegroupPending) {
-        inPlayer->UpdateGroups();
-        inPlayer->mRegroupPending = false;
+    return EECPEngineEntry(inPlayer) != NULL && EECPEngineEntry(inPlayer)->fills_garrison;
+}
+
+void EECPEngineSet(EEComputerPlayer* inPlayer, unsigned long inChoice)
+{
+    // no AI (a manifest without a "classic" AI): the seat stands idle (ee_ai_next_prepare logs it)
+    inPlayer->mEngine = kEECPEngineNext;
+    EECPNextSetAI(inPlayer, (const EECPAIEntry*)ee_cp_engine_by_choice(inChoice) != NULL ? EECPAIID((const EECPAIEntry*)ee_cp_engine_by_choice(inChoice)) : std::string("none"));
+}
+
+// the engine log's debug output (ee_game cp_engine.rs)
+extern "C" void ee_cp_engine_debug_out(const char* inText)
+{
+    ESDebugOut("%s", inText);
+}
+
+bool EECPNextSaveState(EEComputerPlayer* inPlayer, std::string& outBytes)
+{
+    outBytes.clear();
+    return ee_ai_next_save(inPlayer, &outBytes);
+}
+
+extern "C" void ee_ai_next_string_append(void* inString, const uint8_t* inData, size_t inLength)
+{
+    ((std::string*)inString)->append((const char*)inData, inLength);
+}
+
+// (the classes' and techs' names by their data ids: ee_ai names_db.rs)
+
+// ---------------------------------------------------------------------------------------------------------------
+// The host of the engine (ee_ai next_game.rs EE_AI_NEXT_HOST_*): the computer player's own objects (the placement,
+// the resource centres, the danger zones), a goal's target, the continent manager's areas and forests (lane C
+// re-points these), the tech nodes' methods with bodies, the trace, the game log and the files
+
+
+extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int64_t b, int64_t c, void* outRecord)
+{
+    EEComputerPlayer* me = (EEComputerPlayer*)inPlayer;
+    int64_t* out = (int64_t*)outRecord;
+    switch (inOp) {
+    case EE_AI_NEXT_HOST_NOW:
+        return (int64_t)gPhysics->mGameTime;
+    case EE_AI_NEXT_HOST_TRACE_ON:
+        return gCPTraceOn ? 1 : 0;
+    case EE_AI_NEXT_HOST_SET_ATTACK: ((EEComplexUnit*)(uintptr_t)a)->SetGoal(EEUGRust::NewAttackUnit((EEComplexUnit*)(uintptr_t)a, (EEComplexUnit*)(uintptr_t)b, false, false), 0, 0);
+        return 0;
+    case EE_AI_NEXT_HOST_SET_LOCATION: ((EEComplexUnit*)(uintptr_t)a)->SetGoal(EEUGRust::NewLocation(GE2DPoint((float)b, (float)c), true, true, false, 0.0f, false, false), 0, 0);
+        return 0;
+    case EE_AI_NEXT_HOST_GAME_LOG_ON:
+        return ee_game_log_on() ? 1 : 0;
+    case EE_AI_NEXT_HOST_GAME_LOG:
+        ee_game_log_line((const char*)(uintptr_t)a);
+        return 0;
+    case EE_AI_NEXT_HOST_SIM_MODE:
+        return gPlatSimMode ? 1 : 0;
+    case EE_AI_NEXT_HOST_ENGINE_LOG:
+        EECPEngineLog("%s", (const char*)(uintptr_t)a);
+        return 0;
+    case EE_AI_NEXT_HOST_GAME_SEED:
+        return (int64_t)gUserInterface->mRandomSeed;
+    case EE_AI_NEXT_HOST_CLASSIC_AI:
+        if ((const EECPAIEntry*)ee_cp_engine_classic() == NULL)
+            return 0;
+        EECPNextAppend(outRecord, EECPAIID((const EECPAIEntry*)ee_cp_engine_classic()));
+        return 1;
+    case EE_AI_NEXT_HOST_AI_SCRIPT: {
+        const EECPAIEntry* theAI = EECPAIByID((const char*)(uintptr_t)a);
+        if (theAI == NULL)
+            return 0;
+        EECPNextAppend(outRecord, EECPAIText(theAI->script, theAI->script_len));
+        return 1;
     }
-    if (inPlayer->mCombatState == 2 && inPlayer->mNumAttacks == 0 && inTime - inPlayer->mLastDamagedTime > 60000) {
-        inPlayer->SetCombatState(1);
-        inPlayer->mBuildingDamaged = false;
-        inPlayer->mCitizenDamaged = false;
+    case EE_AI_NEXT_HOST_UNITS_STATE:
+        return (int64_t)(uintptr_t)EECPUnitsRust(me);
+    case EE_AI_NEXT_HOST_PENDING_EPOCH:
+        return EECPPendingEpoch(me);
+    case EE_AI_NEXT_HOST_CAN_GATHER:
+        return me->mCanGather ? 1 : 0;
+    case EE_AI_NEXT_HOST_RC_COUNT:   // the centres (ee_sim::cp lists.rs)
+        return (int64_t)ee_cp_center_count(me);
+    case EE_AI_NEXT_HOST_RESOURCE_USERS:
+        return (int64_t)gWorld.GetResourceUsers((EEUnit*)(uintptr_t)a);
+    case EE_AI_NEXT_HOST_CONTINENT_OF:
+        return (int64_t)gContinentManager.GetContinent((EEUnit*)(uintptr_t)a, kAIPathLandMass);
+    case EE_AI_NEXT_HOST_NEAREST_AREA:
+        return (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)a)->GetNearestArea(EETileCoordinate((long)b, (long)c), true);
+    case EE_AI_NEXT_HOST_UNIT:
+        return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
+    case EE_AI_NEXT_HOST_NODE_COST:
+        return me->ScaleCost(((EETechTreeNode*)(uintptr_t)a)->GetCost((long)b, (long)c, 1.0f));
+    case EE_AI_NEXT_HOST_EPOCH_END:
+        return gWorld.mGameOptions.mEpochEnd;
+    case EE_AI_NEXT_HOST_LAST_ATTACKER:
+        return (int64_t)(uintptr_t)static_cast<RTSUnit*>(((EEComplexUnit*)(uintptr_t)a)->mLastAttacker);
+    case EE_AI_NEXT_HOST_STATE:
+        return (int64_t)(uintptr_t)EECPNextGetState(me);
+    case EE_AI_NEXT_HOST_STATE_OF:
+        return (int64_t)(uintptr_t)me->mNextState;
+    case EE_AI_NEXT_HOST_DEBUG_OUT:
+        ESDebugOut("%s", (const char*)(uintptr_t)a);
+        return 0;
+    case EE_AI_NEXT_HOST_PLAYER_ID:
+        return (int64_t)me->mPlayerID;
+    case EE_AI_NEXT_HOST_CITIZEN_QUEUE:
+        return (int64_t)((EEComplexUnit*)(uintptr_t)a)->mCitizenBuildQueue.size();
+    case EE_AI_NEXT_HOST_IS_HUMAN:
+        return ((EEPlayer*)(uintptr_t)a)->IsHuman() ? 1 : 0;
+    case EE_AI_NEXT_HOST_COMPUTER:
+        return (int64_t)(uintptr_t)((EEPlayer*)(uintptr_t)a)->mComputerPlayer;
+    case EE_AI_NEXT_HOST_GAME_LOG_TICK: ee_game_log_tick((unsigned long)a);
+        return 0;
+    case EE_AI_NEXT_HOST_TRACE_HASH_ON:
+        return gCPTraceHashOn ? 1 : 0;
+    case EE_AI_NEXT_HOST_CP_UPDATE: me->Update((unsigned long)a);
+        return 0;
+    case EE_AI_NEXT_HOST_STARTED:
+        return me->mIsStarted ? 1 : 0;
+    case EE_AI_NEXT_HOST_SIM_FIRST_UNIT:
+        return (int64_t)(uintptr_t)gWorld.mUnits.mFirst;
+    case EE_AI_NEXT_HOST_SIM_NEXT_UNIT:
+        return (int64_t)(uintptr_t)((RTSUnit*)(uintptr_t)a)->mTileNode->mNext;
+    case EE_AI_NEXT_HOST_SIM_CHECKSUM:   // hit points, tiles, positions, commands
+        return (int64_t)(unsigned long)static_cast<EEUnit*>((RTSUnit*)(uintptr_t)a)->GetChecksum(3);
+    case EE_AI_NEXT_HOST_SIM_TICK:
+        return (int64_t)(unsigned long)gPhysics->mCurrentTick;
+    case EE_AI_NEXT_HOST_SIM_SEED:
+        return (int64_t)(unsigned long)gPhysics->mRandom.GetSeed();
+    case EE_AI_NEXT_HOST_SIM_INPUTS:
+        return (int64_t)gPhysics->mInputMessagesProcessed;
+    default:
+        return 0;
     }
-    if (inTime >= (unsigned long)inPlayer->mNextPopulationTime) {
-        inPlayer->WorkOutPopulation();
-        inPlayer->mNextPopulationTime = inTime + 60000;
-    }
-    if (theState->mEpoch != inPlayer->mTechnologies->mCurrentEpoch) {
-        if (theState->mEpoch >= 0)
-            theState->mEpochStart = inTime;
-        theState->mEpoch = inPlayer->mTechnologies->mCurrentEpoch;
-    }
-    // the reflexes' danger zones expire, the gatherers in one go home (stage 6: the economy runners are the Lua verbs',
-    // data/ai/lib/verbs.lua: production, gathering, building, research and repairs)
-    if (inPlayer->mCanGather)
-        EECPRMFleeRaids(inPlayer);
-    {
-        EECPTraceScope theScope("next");
-        EECPNextArmyStep(inPlayer);   // the next engine's groups (EECPNextArmy.cpp)
-    }
-    // one strategy step on a fresh view
-    EECPTraceScope theScope("next");
-    EECPNextView theView = EECPNextView();   // (value-initialized: every count starts at 0)
-    EECPNextBuildView(inPlayer, theView);
-    for (unsigned long k = 0; k < theView.events.size(); k++)
-        EE_CP_TRACE(inPlayer, "next.event", "kind=%s cls=%ld n=%ld", EECPNextEventName(theView.events[k].kind),
-            theView.events[k].type, theView.events[k].count);
-    theState->mEvents.clear();
-    long theSlot = theState->mIncomeSteps % 60;
-    for (long i = 0; i < kNextResources; i++)
-        theState->mIncomeRing[theSlot][i] = theState->mIncomeTotal[i];
-    theState->mIncomeSteps++;
-    if (inTime % 30000 < 1000)
-        EE_CP_TRACE(inPlayer, "next.view",
-            "epoch=%ld sol=%ld adv=%ld cit=%ld idle=%ld boats=%ld army=%ld/%ld threat=%ld sites=%lu claim=%ld gat=%ld/%ld/%ld/%ld/%ld "
-            "want=%ld/%ld/%ld/%ld/%ld inc=%ld/%ld/%ld/%ld/%ld res=%ld/%ld/%ld/%ld/%ld",
-            theView.epoch, theView.sol_missing, theView.advancing, theView.citizens, theView.idle, theView.boats, theView.army_count, theView.army_strength,
-            theView.threat_strength, (unsigned long)theView.sites.size(), theView.claim_range, theView.gatherers[0],
-            theView.gatherers[1], theView.gatherers[2], theView.gatherers[3], theView.gatherers[4], theView.wanted[0],
-            theView.wanted[1], theView.wanted[2], theView.wanted[3], theView.wanted[4], theView.income[0],
-            theView.income[1], theView.income[2], theView.income[3], theView.income[4], theView.reserve[0],
-            theView.reserve[1], theView.reserve[2], theView.reserve[3], theView.reserve[4]);
-    if (gCPTraceOn && inTime % 60000 < 1000) {
-        // the claimed sites: index:resource:units:room:workers:distance:drop:tower:danger
-        char theSites[200];
-        long theLength = 0, theCount = 0;
-        theSites[0] = 0;
-        for (unsigned long k = 0; k < theView.sites.size() && theLength < 160; k++) {
-            const EECPNextSite& theSite = theView.sites[k];
-            if (!theSite.claimed || theSite.units == 0)
-                continue;
-            theLength += snprintf(theSites + theLength, sizeof(theSites) - theLength, " %ld:%ld:%ld:%ld:%ld:%ld:%ld:%ld:%ld",
-                theSite.index, theSite.resource, theSite.units, theSite.room, theSite.workers, theSite.distance,
-                theSite.has_drop, theSite.has_tower, theSite.danger);
-            theCount++;
-        }
-        EE_CP_TRACE(inPlayer, "next.sites", "claimed=%ld%s", theCount, theSites);
-    }
-    EECPNextStrategyStep(inPlayer, theView);   // the script
-    EECPTraceStats(inPlayer, inTime);
 }

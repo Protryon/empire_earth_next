@@ -4,23 +4,25 @@
 #ifndef EE_EESTARTINGRESOURCES_H
 #define EE_EESTARTINGRESOURCES_H
 
-#include <vector>
+#include "ee/EEDbList.h"
+#include "rust/data/records.h"
 
 class FSFileSpec;
 
-class EEStartingResources {
+// mAmounts and mNameID are EeDataStartingResourcesFields (rust/crates/ee_data tables.rs: the record and its copy); the
+// table is Rust's list (ee/EEDbList.h)
+class EEStartingResources : public EeDataStartingResourcesFields {
 public:
-    EEStartingResources();                  // 0xda9cd (the five amounts zeroed with stosd)
-    virtual ~EEStartingResources();         // +0x00 0xda9fe (??_G 0xda9e2)
-    static long Load(FSFileSpec* inFile);   // 0xdaa05 (records with a negative +0x68 are skipped)
-    static void Unload();                   // 0xdaae6
+    // 0xdaa05: db\dbStartingResources.dat into the Rust list (the record, its copy and the list: ee_data tables.rs;
+    // records with a negative +0x68 are skipped); the last read status. (EEStartingResources.cpp went in the game's
+    // leaves round 1: the class is its record and the list.)
+    template <class F> static long Load(F* inFile) { return EEDbLoadList(inFile, EeDataList::StartingResources); }
+    static void Unload() { EEStartingResources::sTable.clear(); }
 
-    long mAmounts[5];                       // +0x04 (record +0x70, +0x74, +0x78, +0x7c, +0x80)
-    long mNameID;                           // +0x18 (record +0x6c; the entry's name string id)
     // inline (the lobby's LobbyOpen 0x1df5ef loads it before GetString's other argument; was EEU1318E6Entry::GetU18)
     long GetNameID() const { return this->mNameID; }
 
-    static std::vector<EEStartingResources*> sTable;   // 0x8e8690 (guard 0x8e8688 bit 1; only its unit sees it)
+    static constexpr EEDbList<EEStartingResources, EeDataList::StartingResources> sTable{};
     static EEStartingResources* Get(unsigned long inIndex) { return EEStartingResources::sTable[inIndex]; }  // inline (lobby 0x5dde02) (provisional name)
 };
 

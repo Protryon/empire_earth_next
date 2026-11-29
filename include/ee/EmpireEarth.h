@@ -41,8 +41,6 @@ void EEPlaceUnit(EEComplexUnit* inUnit, EEUnitClass* inClass, EEPlayer* inPlayer
 bool EECanPlace(EEPlayer* inPlayer, long inType, GE3DPoint* inLocation, long inX, long inY, bool inSkipPlayerChecks, long inIgnoreOwner);
 class EEPlayer;
 class EESoundObject;
-unsigned long EEPlayForLocalPlayer(EEPlayer* inPlayer, EESoundObject* inSound);  // 0x14831c (cdecl; returns -1 or Play's result; EEMSavedGroupSelect; plays inSound for the current player)
-void EEAttackPlayers(long inPlayer, unsigned char inFlag);   // 0x13f5e9 (Empire Earth.cpp; EEMAttackPlayers)
 extern unsigned long gCollisionDetectionUnit;   // 0x4c2378 (unsigned: EEPhysics 0x15401e's fidiv) (initialised .data; EEMToggleCollisionDetection sets it)
 class UWideString;
 // 0x280a05 (Civilization Builder; EEMCivUpgradesRequested): requires <vector>
@@ -53,8 +51,8 @@ class UString;
 // chains 0x13ea01 ".ees" / 0x13ea33 ".scn"; the lobby reads and assigns the two names)
 extern UString gSavedGameExtension;        // 0x530ba8 ".ees"
 extern UString gScenarioExtension;         // 0x530b98 ".scn"
-extern UString& gLoadSavedGameName;         // 0x5307f4
-extern UString& gLoadScenarioName;          // 0x530804
+extern UString& gLoadSavedGameName;
+extern UString& gLoadScenarioName;
 extern long& gDifficultyLevel;              // 0x530870 (the lobby difficulty also sets it; provisional name)
 // 0x5319e8: the free camera is on (the mouse revolve/rotate events need it; 10+ users around 0xeda02..0x109eee;
 // provisional name)
@@ -64,44 +62,31 @@ extern UWideString gGameVersion;           // 0x529a08 (the version a client sen
 extern uint32_t gBinaryChecksum;      // 0x5319e4 (likewise, the binary checksum; provisional name)
 extern unsigned long& gNetworkAdapter;      // 0x5308a0 (passed to the local server's ctor by the SP random map; provisional name)
 extern long& gDifficultyLevel2;             // 0x530704 (likewise; provisional name)
-extern unsigned long& gStartTime;           // 0x5318d0 (EEClient 0xb80ef/EEServer 0xcc34e: NEMStartGame's offset start time; provisional name)
 
 // 0x27a432 (User Interface Thread): the text of a resource reference through gResource->GetString, else a copy
 // (provisional name and meaning; the campaign editor shows its fields through it)
-void EETranslateString(const UWideString& inText, UWideString& outText);
-void EEDisplayScenarioIntro();             // 0x27a470 (the briefing; provisional name)
-void EEExitGame();                         // 0x27a93e (disconnects and leaves the game; provisional name)
+extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
+extern unsigned long& gTexturePixelDepth;   // the textures' depth (Empire Earth.cpp)
 class EEUnit;
 // 0x27a737 (cdecl): the tile picked at inPoint (EEMap::PickScreenTile; true) or else the tile under it (false) and its
 // coordinates (the out pointer is an EETile*, both stores come from EEMap tile lookups);
 // EEACalamity::Cast/Check pass (location, &unit, mX, mY, true) (provisional names; types inferred)
 class EETile;
-// EEUnitGoal.cpp's goal counter 0x564480 (EEPlayer's Save and Load use it; not in ee/EEUnitGoal.h: EEPlayer.cpp does
-// not see EEUnitGoal's statics)
-extern unsigned long sGoalCounter;
-long EESetCivBuilderButtonBlinking(bool inBlinking);  // 0x27fcf0 (cdecl; the main game form's blinking buttons; EEPlayer::RepairPointers keeps the result) (provisional name)
 bool EEPointUnitOrTileXY(const GE2DPoint& inPoint, EETile*& outTile, long& outX, long& outY, bool inFlag);
 // 0x27a77a (cdecl): the map location under inPoint (EEMap::GetLocationAt into outTile/outPoint; true when found),
 // else the tile centre at its mesh height (false) (provisional name; types inferred; EEUICCommandUnits)
 class GE3DPoint;
 bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag);
-// 0x27a60c (cdecl): EEACalamity::Cast's feedback at inPoint for inUnit (provisional name)
-void EEOrderAtCursor(const GE2DPoint& inPoint, EEUnit* inUnit);
 // 0x27a644 (cdecl): the flare effect at inLocation (graphic effect 0xd1 on the ground, 0xd3 on inUnit) for the
 // current player (EEOrderAtCursor, 0x2700f7; provisional name)
 void EEMakeCalamityEffect(const GE3DPoint& inLocation, EEUnit* inUnit);
 class EEComplexUnit;
-// 0x27a701 (cdecl): the current player's first selected unit (false when nothing is selected) (provisional name)
-bool EEGetFirstSelectedUnit(EEComplexUnit*& outUnit);
 // 0x27a7f5 (cdecl): message 0x41b for the keyboard's modifier state in the game / scenario editor forms (0x27518a)
 // (provisional name)
-void EEPostF9Key();
 class EEUIFMainGame;
-extern EEUIFMainGame* gSavedMainGameForm;  // 0x563144 (LoadScenario stores gUIManager->mMainGameForm; provisional name)
-extern UString gMultiplayerString;         // 0x562fd8 (defined by EEUIEMultiplayerScreenEvents.cpp, ""; provisional name)
+extern UString gMultiplayerString;         // 0x562fd8 (EEGlobals.cpp; constructed by UI Events/EEScreens.cpp, ""; provisional name)
 bool EEIsMultiplayerGame(bool inFlag);     // 0x2989a9 (inFlag ? byte 0x531664 : true; provisional name)
 void EEStartExternalLobby();               // 0x297276 (the main screen's MultiPlayer when the check passes; provisional name)
-void EEShowSinglePlayerScreen();           // 0x13fe97 (the campaign choice's Back, after Pop; provisional name)
 // the built-in campaigns' names (Empire Earth.cpp init chains 0x13eef8..; provisional names)
 extern UWideString gCampaignAOCRoman;      // 0x52a2f8 "AOCRoman"
 extern UWideString gCampaignAOCPacific;    // 0x52a2e0 "AOCPacific"
@@ -120,14 +105,14 @@ extern long gEELearningChecksum;
 // (115 functions; e.g. the game settings' InGameOk 0x1d6cf2: GERasterizer::GetScreen(gScreenIndex) on it) and the
 // screen index passed with it (170 functions)
 class GERasterizer;
-extern GERasterizer* gRasterizer;          // 0x531910
-extern unsigned long& gScreenIndex;         // 0x5308a8
+extern GERasterizer* gRasterizer;
+extern unsigned long& gScreenIndex;
 // the managers Empire Earth.cpp's start-up news (0x14265e: asserts "gTextureManager != NULL", "gModelManager !=
 // NULL")
 class GETextureManager;
 class GEModelManager;
-extern GETextureManager* gTextureManager;  // 0x531918
-extern GEModelManager* gModelManager;      // 0x531914
+extern GETextureManager* gTextureManager;
+extern GEModelManager* gModelManager;
 
 // 0x21080d (cdecl): EEMBuildGate::Execute's work (the tile of the gate's point, then the message's three longs)
 // (provisional name and argument names)
@@ -138,14 +123,7 @@ class GERectangle;
 // settings pass (0, 35, 1600, 1085) (provisional name)
 void EESetGameViewRectangle(const GERectangle& inRectangle);
 // (provisional names): what EEDataPreLoading::LoadGame (0xd439f) reads and calls
-void EELoadGameMedia();                    // 0x13fcbc (six resets in a row; when the first argument is false)
-void EECreateGameTimer();                  // 0x13fc7c (EEPhysics::CreateGameTimer; provisional name)
-extern bool& gLoadingSavedGame;             // 0x5318d8
-extern bool& gWorldClearing;                // 0x5318d9 (EETown 0xac573 tests it after gLoadingSavedGame; provisional name)
 extern unsigned long& gEffectDetail;        // 0x53089c (compared with an effect's +0x84 before it plays: a detail level? EEUCProjectile::UpdateEffects; provisional name)
-extern bool& gLoadingPlayerMedia;           // 0x5318e3 (EECPCombatManager 0x475047 tests it after gLoadingSavedGame; provisional name)
-extern bool& gGameScreenActive;             // 0x5318d7 (24 users; the save/load events test it with gUIManager->mInScenarioEditor)
-extern bool& gContinentManagerClearing;     // 0x530d3c (EECPPersonnel::DraftUnit: draft through the attack commander when clear) (provisional name)
 // 0x13fcda (cdecl): loads a ".wav"/".mp3" sound file (SIE SoundOver: (name, 0x31, theSample, sSoundID, 0), then
 // RegisterOneShotSound(theSample, sSoundID)) (provisional name and parameter names)
 void EELoadSound(const UString& inName, unsigned long inType, unsigned long& outSample, unsigned long& outInstance,
@@ -159,24 +137,23 @@ extern long gCollisionSphereMode;
 // 0x140d3c; the campaign form adds the campaign's archive to it). (provisional names)
 class FSPath;
 extern FSPath* gDataPath;
-void EESetDataPaths();                     // 0x140d3c (SetTexturePath/SetModelPath/SetPath(gDataPath))
 extern UWideString gU52A280;               // 0x52a280 "een1ve1s_" (prefixed to campaign scenario and media file names)
 extern UWideString gU530BC8;               // 0x530bc8 (Empire Earth.cpp; EEUIESSEOpen appends it to label 0's text)
 
-// 0x4e8708: a float table indexed [unit class +0x1c8][other unit class +0x1cc] (19 readers, e.g. the AI Hero unit;
-// two stores). Name is provisional
-extern float** gU4E8708;
+// 0x4e8708 gDamageTable: a float table indexed [unit class +0x1c8][other unit class +0x1cc]. The rows are
+// ee_combat's (damage_table.rs); EEDamageFactor is the checked read (0 off the table, where an index of -1 read before
+// the array)
+float EEDamageFactor(long inRow, long inColumn);
 
 // (provisional name for the window; the font names are Empire Earth.cpp's assert strings, e.g. "gFontTahoma12"): the
 // game window (EEUIFError: GetWidth +0xc, GetHeight +0x10 scale its layout) and the Tahoma fonts
 class GEWindow;
 class GEFont;
-extern GEWindow* gGameWindow;              // 0x531920
+extern GEWindow* gGameWindow;
 extern GEFont* gFontTahoma10;              // 0x531998 (EEE3DGoal's countdown; provisional name by the order)
-extern GEFont* gFontTahoma12;              // 0x53199c
-extern GEFont* gFontTahoma14;              // 0x5319a0
-extern GEFont* gFontTahoma16;              // 0x5319a4
-extern bool& gUnitImprovementsAllowed;      // 0x5318db (EEUIBUpgrade only acts when it is true; provisional name)
+extern GEFont* gFontTahoma12;
+extern GEFont* gFontTahoma14;
+extern GEFont* gFontTahoma16;
 
 // 0x13f736 (cdecl; Empire Earth.cpp): a checksum of the file inFile in inDirectory (EECampaignEditorBehavior::Reset
 // compares it with the archived scenario's byte sum; name and the third argument provisional name)
@@ -186,5 +163,9 @@ unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inFile, 
 // Actual existing global531940, original main definition and GamePage reads.
 class GEFont;
 extern GEFont* gFontArial18;
+
+// port: the menus' resolution (Empire Earth.cpp)
+unsigned long EEMenuWidth();
+unsigned long EEMenuHeight();
 
 #endif

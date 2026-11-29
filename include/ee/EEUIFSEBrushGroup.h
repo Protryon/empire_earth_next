@@ -5,21 +5,16 @@
 #ifndef EE_EEUIFSEBRUSHGROUP_H
 #define EE_EEUIFSEBRUSHGROUP_H
 
-class EEUIFSERBBrush;
-class UITextLabel;
-class GEFont;
-class GE2DPoint;
-class UIForm;
+#include "rust/game/screens.h"
 
 class EEUIFSEBrushGroup {
 public:
-    EEUIFSEBrushGroup(unsigned long& ioIndex, const GE2DPoint& inPosition, UIForm* inForm, GEFont* inFont);   // 0x1a0315
-    ~EEUIFSEBrushGroup();                   // 0x1a074a, five owned buttons plus title
-    // 0x1a0778: the brush outline at tile (inX, inY) (EEUIFSEElevation::MouseMove) (provisional name)
-    void SetHighlight(float inX, float inY, bool inIsCentered);
+    EEUIFSEBrushGroup(unsigned long& ioIndex, const GE2DPoint& inLocation, UIForm* inForm, GEFont* inFont) { ee_screens_sebr_group_new(reinterpret_cast<EeScreensSeBrushGroup*>(this), &ioIndex, inLocation.GetX(), inLocation.GetY(), inForm, inFont); }
+    // 0x1a074a, five owned buttons plus title
+    ~EEUIFSEBrushGroup() { ee_screens_sebr_group_free(reinterpret_cast<EeScreensSeBrushGroup*>(this)); }
     void SetIsHighlightShown(bool inValue) { this->mIsHighlightShown = inValue; }
     GERectangle mRectangle;                 // +0x00
-    EEUIFSERBBrush* mButtons[5];            // +0x10
+    UIControl* mButtons[5];                 // +0x10 (the brush radio buttons: shells, ee_game shells.rs)
     UITextLabel* mTitle;                    // +0x24
     unsigned long mBrushSize;                        // +0x28 (EEUIFSERBBrush::Check)
     bool mIsHighlightShown;                 // +0x2c

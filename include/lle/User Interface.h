@@ -6,15 +6,11 @@
 
 #include <vector>
 
-class GEFont;
+#include "lle/LLEForward.h"
+#include "rust/ui/bgtableobj.h"
 
-LLE_API long UIInitialize();
-LLE_API void UICreateMultilineTextFromString(const UWideString& inString, GEFont* inFont, unsigned long inWidth,
-                                             std::vector<UWideString>& outLines);
-LLE_API unsigned long UIGetStringCutOffIndex(const UWideString& inString, GEFont* inFont, unsigned long inWidth,
-                                             bool inBreakAtSpace, bool inStopAtNewline);
 
-// UIEditBox.cpp (0x1006a9a5; not exported): the multi-byte character at inString
-#include "lle/UIMultiByte.h"
+// UIEditBox.cpp (0x1006a9a5; not exported): the multi-byte character at inString, GetMultiByteChar
+#include "platform/PlatString.h"
 
 #endif

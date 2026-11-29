@@ -1,118 +1,91 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GETexture.h (RECONSTRUCTION). GETexture.cpp (~0x10032cfa) holds the
 // ctors, dtor and the heavy members; the accessors are inline (GEBitmap.cpp emits them first, 0x1000e040..).
+//
+// port (R4.3, eighth part): the texture is a whole Rust object (ee_ge texobj_tex.rs): its stage, frames, surface,
+// screen, sizes and flags with every method. The class's only member is that object; the accessors below forward
+// to it, and GETexture.cpp is the forwarders and the host (the calls the texture makes on other objects).
 #ifndef LLE_GETEXTURE_H
 #define LLE_GETEXTURE_H
 
-class FSFileSpec;
-class GERasterizer;
-class GEScreen;
-class GESurface;
-class GETexture;
-class GETextureManager;
-struct GESurfaceDescription;
+#include <stdint.h>
+#include "rust/base/png.h"   // the texture (ee_ge texobj_tex.rs), its host's EeGeTexOp
+#include "rust/render/ge.h"
 
-struct GETStage {                           // sizeof 0x20 (copied with rep movsd in GETexture's copy ctor)
-    GETexture* mTexture;                    // +0x00 (GetStageTexture)
-    unsigned long mColorMode;               // +0x04 (SetStageColorMode)
-    unsigned long mAlphaMode;               // +0x08 (SetStageAlphaMode)
-    unsigned long mTextureAddressingMode;   // +0x0c
-    unsigned long mMinFilterMode;           // +0x10
-    unsigned long mMagFilterMode;           // +0x14
-    unsigned long mMipFilterMode;           // +0x18
-    float mMipMapBias;                      // +0x1c
-};
+#include "lle/LLEForward.h"
+struct EeOfTexture;                        // a texture decoded by Rust (rust/ee_openformats.h)
+
+typedef EeGeTStage GETStage;               // sizeof 0x20; the record is Rust's (ee_render ge texobj_tex.rs)
 
 class LLE_API GETexture : public UReferenceCounter {   // sizeof 0x6c (vector deleting dtor 0xe255)
 public:
 
-    void* GetData() { return this->mFrameTexture->mData; }
-    bool GetCreateMIPMaps() const { return this->mCreateMIPMaps; }
-    float GetFrameHeight() const { return this->GetFrameSurface()->GetHeight() * this->mFrameUVSize; }
-    GESurface* GetFrameSurface() const { return this->mFrameTexture->mSurface; }
-    GETexture* GetFrameTexture(unsigned long inFrame) const
-        { return this->mFrameFormat == 0 ? this->mFrames[inFrame] : this->mFrames[0]; }
-    const GETextureCoordinate& GetFrameTopLeftCorner() const { return this->mFrameTopLeftCorner; }
-    float GetFrameWidth() const { return this->GetFrameSurface()->GetWidth() * this->mFrameUVSize; }
-    unsigned long GetHeight() const { return this->mSurface->GetHeight(); }   // logical (GESurface::GetLogicalShift)
-    bool GetIsCompressed() const { return this->mFrameTexture->mIsCompressed; }
-    bool GetIsPromoted() const { return this->mFrameTexture->mIsPromoted; }
-    unsigned long GetPixelFormat() const { return this->mFrameTexture->mSurface->GetPixelFormat(); }
-    GETexture* GetStageTexture(unsigned long inStage) const { return this->mStage.mTexture; }
-    unsigned long GetWidth() const { return this->mSurface->GetWidth(); }
-    bool HasChanged() const { return this->mHasChanged; }
-    long Promote()
+    void* GetData() { return (void*)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameData); }
+    bool GetCreateMIPMaps() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::CreateMipMaps) != 0; }
+    GESurface* GetFrameSurface() const { return (GESurface*)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameSurface); }
+    const GETextureCoordinate& GetFrameTopLeftCorner() const { return *(const GETextureCoordinate*)ee_ge_tex_corner(this->mRust); }
+    unsigned long GetHeight() const { return this->GetSurface()->GetHeight(); }   // logical (GESurface::GetLogicalShift)
+    unsigned long GetWidth() const { return this->GetSurface()->GetWidth(); }
+    bool HasChanged() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::HasChanged) != 0; }
+
+    unsigned long GetFrame() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::Frame); }
+    unsigned long GetFrameCount() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameCount); }
+    float GetFrameUVSize() const { return ee_ge_tex_frame_uv_size(this->mRust); }
+    unsigned long GetMipLevelCount() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::MipLevelCount); }
+    unsigned long GetNumMipLevelsToDrop() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::NumMipLevelsToDrop); }
+    const GETStage* GetStage() const { return (const GETStage*)ee_ge_tex_stage(this->mRust); }
+    GESurface* GetSurface() const { return (GESurface*)ee_ge_tex_get(this->mRust, EeGeTexVal::Surface); }
+
+    // Drops a reference; at the last outside reference a managed texture removes itself from its manager
+    void Dereference() { ee_ge_tex_dereference(this->mRust); }
+    // Returns the surface's allocated size, times the frame count when each frame has its own texture
+    unsigned long GetAllocatedSize() { return ee_ge_tex_allocated_size(this->mRust); }
+    long Lock(unsigned char*& outMemory, unsigned long& outBytesPerRow) { return ee_ge_tex_lock(this->mRust, &outMemory, &outBytesPerRow); }
+    // (Save 0x10033749 wrote a texture file (.sst): retired under D9)
+    // Shows the given animation frame: picks the frame texture, or moves the UV corner to its grid cell
+    void SetFrame(unsigned long inFrame) { ee_ge_tex_set_frame(this->mRust, inFrame); }
+    void SetStageAlphaMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::AlphaMode, inMode); }
+    void SetStageColorMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::ColorMode, inMode); }
+    void SetStageMagFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MagFilterMode, inMode); }
+    void SetStageMinFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MinFilterMode, inMode); }
+    // (a texture pack's texture keeps MIP filtering where none is asked for: texobj_tex.rs)
+    void SetStageMipFilterMode(unsigned long inMode, unsigned long inStage) { ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::MipFilterMode, inMode); }
+    void SetStageMipMapBias(float inBias, unsigned long inStage) { ee_ge_tex_set_stage_bias(this->mRust, inBias); }
+    void SetStageTextureAddressingMode(unsigned long inMode, unsigned long inStage)
     {
-        if (this->mFrameTexture->mIsPromoted)
-            return 0;
-        return this->mManager->PromoteTexture(this->mFrameTexture);
+        ee_ge_tex_set_stage(this->mRust, EeGeTexStageField::TextureAddressingMode, inMode);
     }
-    void SetData(void* inData) { this->mFrameTexture->mData = inData; }
-    void SetHasChanged() { this->mHasChanged = true; }
-    void ValidateChanges() { this->mHasChanged = false; }
+    // Unlocks the texture's surface
+    long Unlock() { return ee_ge_tex_unlock(this->mRust); }
+    // ??1GETexture@@MAE@XZ (protected: released through Dereference): its extra animation frames, its rasterizer
+    // handle and its surface released
+    virtual ~GETexture() { ee_ge_tex_destroy(this->mRust); }
+    // ??0GETexture@@AAE@PAVGETextureManager@@@Z: an empty single-frame texture for a texture manager, point
+    // filtering and clamped addressing (the active rasterizer the textures' handles are made on: texobj_tex.rs)
+    GETexture(GETextureManager* inManager) { this->mRust = ee_ge_tex_new(&GETexture::Host, this, inManager); }
+    // private too (AAE): a texture around an existing surface (referenced), registered with the rasterizer
+    GETexture(GESurface* inSurface, GETextureManager* inManager) { this->mRust = ee_ge_tex_new_on_surface(&GETexture::Host, this, inManager, inSurface); }
+    unsigned long GetFrameFormat() const   // ?GetFrameFormat@GETexture@@ABEKXZ
+        { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameFormat); }
+    // port (D9): the frames of a texture's PNG files, decoded by Rust (GEFindTextureFile), in place of a texture file
+    long Load(const EeOfTexture* inTexture, GESurfaceDescription& inDescription, GEScreen* inScreen,
+              bool inCreateMIPMaps, long inNumMipLevelsToDrop, unsigned long inFrameFormat)
+        { return ee_ge_tex_load(this->mRust, inTexture, (EeGeSurfaceDescription*)&inDescription, inScreen, inCreateMIPMaps, inNumMipLevelsToDrop, inFrameFormat); }
+    // port: the members the friends read and write (the manager's host, the store gate's digest), this texture's own
+    // (GetData, GetIsCompressed and GetIsPromoted read the current frame's)
+    bool GetIsManaged() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::IsManaged) != 0; }
+    GETexture* GetCurrentFrameTexture() const { return (GETexture*)ee_ge_tex_get(this->mRust, EeGeTexVal::FrameTexture); }
+    GETexture* const* GetFrames() const { return (GETexture* const*)ee_ge_tex_frames(this->mRust); }
+    unsigned long GetFramesPerRow() const { return (unsigned long)ee_ge_tex_get(this->mRust, EeGeTexVal::FramesPerRow); }
+    void* GetOwnData() const { return (void*)ee_ge_tex_get(this->mRust, EeGeTexVal::Data); }
+    bool GetOwnIsCompressed() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::IsCompressed) != 0; }
+    bool GetOwnIsPromoted() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::IsPromoted) != 0; }
+    bool GetIsFromTexturePack() const { return ee_ge_tex_get(this->mRust, EeGeTexVal::FromPack) != 0; }
+    long GetTexturePackMipLevels() const { return (long)ee_ge_tex_get(this->mRust, EeGeTexVal::PackMipLevels); }
+    // port: the calls the Rust texture makes on other objects (EeGeTexOp)
+    static intptr_t Host(void* inOwner, EeGeTexOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 
-    unsigned long GetFrame() const { return this->mFrame; }
-    unsigned long GetFrameCount() const { return this->mFrameCount; }
-    float GetFrameUVSize() const { return this->mFrameUVSize; }
-    unsigned long GetMipLevelCount() const { return this->mMipLevelCount; }
-    unsigned long GetNumMipLevelsToDrop() const { return this->mNumMipLevelsToDrop; }
-    GEScreen* GetScreen() const { return this->mScreen; }
-    const GETStage* GetStage() const { return &this->mStage; }
-    GESurface* GetSurface() const { return this->mSurface; }
-
-    long Demote();
-    void Dereference();
-    unsigned long GetAllocatedSize();
-    long Lock(unsigned char*& outMemory, unsigned long& outBytesPerRow);
-    long Recreate(GEScreen* inScreen);
-    long Save(FSFileSpec& inFile, unsigned char inType, long inFrame);
-    void SetFrame(unsigned long inFrame);
-    void SetStageAlphaMode(unsigned long inMode, unsigned long inStage);
-    void SetStageColorMode(unsigned long inMode, unsigned long inStage);
-    void SetStageMagFilterMode(unsigned long inMode, unsigned long inStage);
-    void SetStageMinFilterMode(unsigned long inMode, unsigned long inStage);
-    void SetStageMipFilterMode(unsigned long inMode, unsigned long inStage);
-    void SetStageMipMapBias(float inBias, unsigned long inStage);
-    void SetStageTextureAddressingMode(unsigned long inMode, unsigned long inStage);
-    void SetStageTexture(GETexture* inTexture, unsigned long inStage);
-    long SetSurface(GESurface* inSurface);
-    long Unlock();
-protected:
-    virtual ~GETexture();                   // ??1GETexture@@MAE@XZ (protected: released through Dereference)
-private:
-    friend class GETextureManager;
-    GETexture(GETextureManager* inManager);                         // ??0GETexture@@AAE@PAVGETextureManager@@@Z
-    GETexture(GESurface* inSurface, GETextureManager* inManager);   // private too (AAE)
-    unsigned long GetFrameFormat() const { return this->mFrameFormat; }  // ?GetFrameFormat@GETexture@@ABEKXZ
-    long Load(FSFileSpec& inFile, GESurfaceDescription& inDescription, GEScreen* inScreen, bool inCreateMIPMaps,
-              long inNumMipLevelsToDrop, unsigned long inFrameFormat);
-    void SetIsPromoted(bool inIsPromoted) { this->mIsPromoted = inIsPromoted; }
-    // port: the logical shift of every frame's surface (GESurface::GetLogicalShift; a texture pack's texture)
-    void SetLogicalShift(unsigned long inShift);
-
-    bool mIsManaged;                        // +0x08 set by GETextureManager (Dereference then calls RemoveTexture)
-    GETStage mStage;                        // +0x0c
-    GETextureCoordinate mFrameTopLeftCorner;   // +0x2c
-    GEScreen* mScreen;                      // +0x34
-    GESurface* mSurface;                    // +0x38
-    GETexture* mFrameTexture;               // +0x3c the current frame's texture (this when unframed)
-    GETexture** mFrames;                    // +0x40
-    GETextureManager* mManager;             // +0x44
-    void* mData;                            // +0x48
-    float mFrameUVSize;                     // +0x4c
-    unsigned long mFrameFormat;             // +0x50 0: one texture per frame
-    unsigned long mFrame;                   // +0x54
-    unsigned long mFrameCount;              // +0x58
-    unsigned long mFramesPerRow;            // +0x5c frame format 1: frames per row/column of the grid (SetFrame)
-    long mMipLevelCount;                    // +0x60 signed (Load: jle/jge)
-    unsigned long mNumMipLevelsToDrop;      // +0x64
-    bool mIsCompressed;                     // +0x68
-    bool mIsPromoted;                       // +0x69
-    bool mHasChanged;                       // +0x6a
-    bool mCreateMIPMaps;                    // +0x6b
-    bool mIsFromTexturePack;                // port: loaded from the texture pack (GETextureManager::SetTexturePack)
-    long mTexturePackMipLevels;             // port: the MIP levels the pack dropped on top of mNumMipLevelsToDrop
-
-    static GERasterizer* sRasterizer;       // exported ?sRasterizer@GETexture@@0PAVGERasterizer@@A
+    URust<EeGeTexture> mRust;                     // port: the texture (ee_ge texobj_tex.rs)
+    // (the static sRasterizer, exported ?sRasterizer@GETexture@@0PAVGERasterizer@@A, is the Rust object's)
 };
 
 #endif

@@ -3,29 +3,26 @@
 // EEAIArea serial of what EEAIContinentManager's lookup returns. Requires ee/EEAIArea.h.
 #ifndef EE_EEAICHOKEPOINT_H
 #define EE_EEAICHOKEPOINT_H
+#include <stdint.h>
+#include "ee/EEAIArea.h"
+#include "rust/sim/records.h"
 
-class EEAIChokePoint : public EEAIArea {
+// Port: the members are the Rust record EeAStarChokeRecord (ee_sim::astar area_kinds.rs), the private base: +0x68 the
+// serials of the areas it joins (EEAIContinentManager 0x24b31), +0x78 its mChokePoints index (also
+// EEAIContinent::AddChokePoint's argument), +0x7c its continent
+class EEAIChokePoint : public EEAIArea, private EeAStarChokeRecord {
 public:
-    // inline ctor (COMDAT 0x1109a, first user EEAIAStarChokePointGoal::CreateChokePoint)
-    // dtor 0x1c740 and AddAreaSerials 0x1c75a (EEAIChokePoint.cpp)
-    EEAIChokePoint() : mIndex(0), mContinentID(0) { this->mSerial = 0; }
-    virtual ~EEAIChokePoint();
-    void AddAreaSerials(const std::vector<unsigned long>& inSerials);   // 0x1c75a: appended to mAreaSerials (provisional name)
-    // (EEAIContinentManager::AddChokePoint 0x1f1b8): +0x78 its mChokePoints index (also
-    // EEAIContinent::AddChokePoint's argument), +0x7c its continent (the mContinents index); +0x68..+0x78 not decoded
-    // (the dtor 0x1c740 destroys a vector<long> at +0x68)
-    unsigned long GetAreaSerialsAt(unsigned long inIndex) const { return this->mAreaSerials[inIndex]; }
-    std::vector<unsigned long> mAreaSerials;       // +0x68 the serials of the areas it joins (EEAIContinentManager 0x24b31) (provisional name)
-    long mIndex;                            // +0x78 (provisional name)
-    unsigned short mContinentID;            // +0x7c (provisional name)
+    // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
+    EeAStarChokeRecord* Record() { return this; }
+    const EeAStarChokeRecord* Record() const { return this; }
+
+private:
+    EEAIChokePoint();
+    ~EEAIChokePoint();
+    EEAIChokePoint(const EEAIChokePoint&);
+    EEAIChokePoint& operator=(const EEAIChokePoint&);
 };
 
-// EEAIChokePoint.cpp's terrain-pass arrays (.bss 0x4e5c44..0x4e5c54; one entry per tile, x * size + y;
-// EEAIAStarChokePointGoal::AcceptTile 0x10fcc reads them) (provisional names)
-extern long* gEEAIChokeTileKinds;           // 0x4e5c44 (0x36: a tile with a resource or an area of its own)
-extern unsigned long* gEEAIChokeTileSerials;        // 0x4e5c48 (the serial of the area the tile belongs to)
-extern unsigned char* gEEAIChokeTileFlags;  // 0x4e5c4c (set: a tile between two areas)
-extern long gEEAIChokeWidth;                // 0x4e5c50
-extern long gEEAIChokeHeight;               // 0x4e5c54
+// (the terrain pass's per-tile grids, .bss 0x4e5c44..0x4e5c54 in the original, are Rust's: ee_sim::astar choke.rs)
 
 #endif

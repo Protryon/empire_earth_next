@@ -10,977 +10,360 @@
 #include <utility>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GEVector.h"
-#include "lle/GEColor.h"
 #include "lle/GETextureCoordinate.h"
-#include "lle/GE3DPlane.h"
 #include "lle/GETerrainMesh.h"
 #include "lle/GETextureSet.h"
-#include "lle/GE3DLine.h"
 #include "lle/GEViewport.h"
-#include "lle/GEPhysicalModel.h"
-#include "lle/U2DPoint.h"
-#include "lle/U2DRectangle.h"
-#include "lle/URandom.h"
-#include "lle/FSFile.h"
+#include "lle/GESurface.h"
+#include "lle/GETexture.h"
+#include "lle/Graphics Engine.h"
 
-#include "ee/EETileLocation.h"
-#include "ee/EETileCoordinate.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/RTSRegionTable.h"
-#include "ee/EEEffectsTable.h"
 #include "ee/EEMiniMap.h"
+#include "ee/EEDoppelganger.h"
+#include "ee/EEDoppelgangerManager.h"
+#include "ee/EEColorTable.h"
+#include "ee/EEGameUI.h"
 #include "ee/EEGraphics.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EETerrainColorTable.h"
-#include "ee/EEPersistentTag.h"
+#include "ee/EEAppCapture.h"
+#include "rust/game/gamecpp.h"
+#include "rust/render/gfx.h"
 
 extern long gDefaultTerrain;                // 0x4e86d0 (EETerrainTable.cpp)
 extern long gFirstCliffTerrain;             // 0x4e86e8 (EETerrainTable.cpp)
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (EEUserInterface.cpp; provisional name)
-// 0x24b212 (EEFOFindNewTargetNearOldTarget.cpp's range): the tiles within inRadius of inCenter (provisional name)
-void EEGetTilesNearPoint(const GE3DPoint& inCenter, float inRadius, std::vector<EETileCoordinate>& outTiles);
 
 // unit-local constants (.rdata next to EEMap's vtables)
 const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument; provisional name)
-const float kChecksumScale = -1000.0f;      // 0x441cf4 (ComputeChecksum)
-const float kSlopeScale = -0.76923078f;     // 0x441cf8 (GetTerrainPitch / GetTerrainRoll)
-const float kCliffNormalTolerance = 0.075f; // 0x441cfc (UpdateCliffs)
 
-// FUNCTION: EXE 0x51b844
 // Creates an empty map on the default terrain
 EEMap::EEMap()
     : RTSMap(kMapTileSize), FSPersistent(kPersistentMap), mRandom(1)
 {
-    this->mU195650 = gDefaultTerrain;
-    this->Initialize();
+    ee_gamecpp_mx_construct_empty(this);
 }
 
-// SYNTHETIC: EXE 0x51b8bd
-// (the scalar deleting destructor, emitted with the vtable; slot EEMap+0x10)
-
-// FUNCTION: EXE 0x51b8d9
 // Creates a map of the given size and player count, filled with the given terrain
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain)
     : RTSMap(kMapTileSize), FSPersistent(kPersistentMap), mRandom(1)
 {
-    this->Initialize();
-    this->mU195650 = inTerrain;
-    this->CreateMap(inWidth, inHeight, inPlayerCount);
-    this->mU19565C = gFirstCliffTerrain;
+    ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain);
 }
 
-// FUNCTION: EXE 0x51b971
-// Destroys the map: frees its region tables, tiles and visibility words and unloads its terrain textures
-EEMap::~EEMap()
-{
-    delete this->mUnitRegions;
-    delete this->mEffectRegions;
-    delete[] this->mTileArray;
-    if (this->mVisibilityWords)
-        delete[] this->mVisibilityWords;
-    EETerrainTable::Get(this->mTerrainMesh.GetGlobalWaterSetID())->Unload(this->mTerrainMesh);
-    for (unsigned long x = 0; x < this->mSize + 1; x++) {
-        for (unsigned long y = 0; y < this->mSize + 1; y++) {
-            if (this->mTerrainMesh.GetIsValidTile(x, y) && EETerrainTable::Get(this->mTerrainMesh.GetTextureSetID(x, y)))
-                EETerrainTable::Get(this->mTerrainMesh.GetTextureSetID(x, y))->Unload(this->mTerrainMesh);
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51baa0
-// Hands out the next reserved tile at the given height, with its slice of the visibility words
-EEMapTile* EEMap::CreateTile(float inHeight)
-{
-    unsigned long thePlayers = this->mU19561C;
-    EETile* theTile = &this->mTileArray[this->mNextTile];
-    theTile->mHeight = inHeight;
-    theTile->mVisibility = &this->mVisibilityWords[((thePlayers >> 1) + (thePlayers & 1)) * this->mNextTile];
-    this->mNextTile++;
-    return theTile;
-}
-
-// FUNCTION: EXE 0x51bae6
-// Allocates the given number of tiles and cleared visibility words (two players per word), dropping old ones
-void EEMap::ReserveTiles(unsigned long inCount)
-{
-    unsigned long theWords = (this->mU19561C >> 1) + (this->mU19561C & 1);
-    if (this->mTileArray) {
-        delete[] this->mTileArray;
-        delete[] this->mVisibilityWords;
-        this->mTileArray = NULL;
-        this->mVisibilityWords = NULL;
-    }
-    this->mTileArray = new EETile[inCount];
-    this->mVisibilityWords = new uint32_t[theWords * inCount];
-    memset(this->mVisibilityWords, 0, theWords * inCount * sizeof(uint32_t));
-    this->mNextTile = 0;
-    this->mTileArrayCount = inCount;
-}
-
-// SYNTHETIC: EXE 0x51bba9
-// (EETile's vector deleting destructor: Virtual1C's delete[])
-
-// FUNCTION: EXE 0x51bc03
-// Resizes every tile's visibility words for a new player count, keeping the existing visibility
-void EEMap::SetPlayerCount(unsigned long inPlayerCount)
-{
-    unsigned long theOldWords = (this->mU19561C >> 1) + (this->mU19561C & 1);
-    unsigned long theNewWords = (inPlayerCount >> 1) + (inPlayerCount & 1);
-    unsigned long theCopy = theOldWords < theNewWords ? theOldWords * sizeof(uint32_t) : theNewWords * sizeof(uint32_t);
-    uint32_t* theWords = new uint32_t[this->GetTileCount() * theNewWords];
-    memset(theWords, 0, this->GetTileCount() * theNewWords * sizeof(uint32_t));
-    if (this->mVisibilityWords) {
-        unsigned long theIndex = 0;
-        for (long y = 0; y < this->mSize; y++) {
-            for (long x = 0; x < this->mSize; x++) {
-                EETile* theTile = this->GetTile(x, y);
-                if (!theTile)
-                    continue;
-                memcpy(&theWords[theIndex * theNewWords], &this->mVisibilityWords[theIndex * theOldWords], theCopy);
-                theTile->mVisibility = &theWords[theIndex * theNewWords];
-                theIndex++;
-            }
-        }
-        delete[] this->mVisibilityWords;
-    }
-    this->mVisibilityWords = theWords;
-    this->mU19561C = inPlayerCount;
-}
-
-// FUNCTION: EXE 0x51bd55
 // Drops a unit placed on the map onto the ground at its current position (camera objects excluded)
 void EEMap::PlaceUnitOnGround(EEUnit* inUnit)
 {
-    EEComplexUnit* theUnit = static_cast<EEComplexUnit*>(inUnit);
-    GE3DPoint theLocation;
-    if (theUnit->mTileNode != NULL && theUnit->GetUnitClass()->mUnitType != kUnitTypeCameraObject) {
-        theUnit->mPhysicalModel.GetLocation().GetPosition(theLocation);
-        theUnit->PlaceOnGround(theLocation);
-    }
+    ee_gamecpp_map_place_on_ground(static_cast<EEComplexUnit*>(inUnit));
 }
 
-// FUNCTION: EXE 0x51bdaa
-// Refreshes the terrain type of the four tiles around a vertex, then gives the vertex the water colour set
-// when below sea level, else its terrain's colour set
-void EEMap::UpdateWater(long inX, long inY)
+// The C++ parts of the maps' Load and Save (ee/EEMap.h; RTSMap.cpp's too): gamecpp map_more.rs over EECore9OpB2's round 11
+// cases
+int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
-    GETerrainMesh& theMesh = this->mTerrainMesh;
-    for (long y = inY - 1; y <= inY; y++) {
-        for (long x = inX - 1; x <= inX; x++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (theTile) {
-                EETileLocation theLocation(x, y);
-                theTile->SetTerrainType(EETerrainTable::Get(theMesh.GetTextureSetID(x, y))->mTerrainType, theLocation,
-                                        this);
-            }
-        }
-    }
-    long theX = inX;
-    long theY = inY;
-    if (!theMesh.GetIsValidTile(inX, inY)) {
-        if (inY > this->mL195614 && inX > this->mL195614) {
-            theX = inX - 1;
-            theY = inY - 1;
-        } else if (inX > this->mL195610 && inY <= this->mL195614)
-            theX = inX - 1;
-        else if (inY > this->mL195610 && inX <= this->mL195614)
-            theY = inY - 1;
-    }
-    if (theMesh.GetZ(inX, inY) < 0.0f)
-        theMesh.SetWaterColorSet(inX, inY);
-    else {
-        long theTextureSet;
-        if (theMesh.GetIsValidTile(theX - 1, theY - 1))
-            theTextureSet = theMesh.GetTextureSetID(theX - 1, theY - 1);
-        else
-            theTextureSet = theMesh.GetTextureSetID(theX, theY);
-        theMesh.SetColorSet(inX, inY,
-                                 EETerrainTypeTable::Get(EETerrainTable::Get(theTextureSet)->mColorType)->mColorSetID);
-    }
+    return ee_gamecpp_mx_save_op(inContext, inOp, inIndex, io);
 }
 
-// FUNCTION: EXE 0x51bf4a
-// Builds a new map of the given size: fresh unit and effect region tables, every tile on the base terrain
-// (the terrain mesh is assigned to itself, as in the original)
-void EEMap::CreateMap(long inWidth, long inHeight, unsigned long inPlayerCount)
-{
-    GETerrainMesh& theMesh = this->mTerrainMesh;
-    this->Create(inWidth, inHeight, inPlayerCount, true);
-    delete this->mUnitRegions;
-    delete this->mEffectRegions;
-    this->mUnitRegions = new RTSRegionTable<EEComplexUnit*>(this, 3);
-    this->mEffectRegions = new EEEffectsTable(this, 10);
-    theMesh = theMesh;
-    unsigned long theCount = this->mSize + 1;
-    long theTextureSet = EETerrainTable::Get(this->mU195650)->mTextureSetID;
-    long theTerrainType = EETerrainTable::Get(this->mU195650)->mTerrainType;
-    unsigned long theColorSet = EETerrainTypeTable::Get(EETerrainTable::Get(this->mU195650)->mColorType)->mColorSetID;
-    for (unsigned long x = 0; x < theCount; x++) {
-        for (unsigned long y = 0; y < theCount; y++) {
-            if (this->mTerrainMesh.GetIsValidPoint(x, y))
-                this->mTerrainMesh.SetColorSet(x, y, theColorSet);
-            if (!this->mTerrainMesh.GetIsValidTile(x, y))
-                continue;
-            this->SetTileTerrain(x, y, theTextureSet, false);
-            EETileLocation theLocation(x, y);
-            this->GetTile(x, y)->SetTerrainType(theTerrainType, theLocation, this);
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51c0e6
-// Creates an empty map for loading
-FSPersistent* EEMap::CreateDefault() const
-{
-    return new EEMap;
-}
-
-// FUNCTION: EXE 0x51c13f
-// Takes a player's own or shared sight away from the mesh-flagged tiles within a radius; if the local
-// player sees through it, updates the mini map and terrain visibility counts too
-// NEAR: the original calls the tile vector's begin() and _Ptrit::operator+ out of line for each theTiles[i]
-// (inline budget); ours expands them
-void EEMap::RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
-{
-    std::vector<EETileCoordinate> theTiles;
-    GETerrainMesh* theMesh = &::gWorld.mMap->mTerrainMesh;
-    if (gSightUpdatesEnabled == true) {
-        bool theVisible;
-        if (inShared) {
-            if (::gWorld.mPlayers[::gWorld.mCurrentPlayer] == inPlayer
-                || (::gWorld.mPlayers[::gWorld.mCurrentPlayer]->IsAlliedWith(inPlayer)
-                    && ::gWorld.mPlayers[::gWorld.mCurrentPlayer]->mSharedLOS && inPlayer->mSharedLOS))
-                theVisible = true;
-            else
-                theVisible = false;
-        } else
-            theVisible = ::gWorld.mPlayers[::gWorld.mCurrentPlayer] == inPlayer;
-        EEGetTilesNearPoint(GE3DPoint(inX, inY, 0.0f), inRadius, theTiles);
-        for (unsigned long i = 0, theCount = theTiles.size(); i < theCount; i++) {
-            if (!this->mTerrainMesh.GetIsValidTile(theTiles[i].GetX(), theTiles[i].GetY())
-                || !this->mTerrainMesh.GetIsWaterTile(theTiles[i].GetX(), theTiles[i].GetY()))
-                continue;
-            if (inShared == true)
-                inPlayer->RemoveSharedSightAt(theTiles[i]);
-            else
-                inPlayer->RemoveOwnSightAt(theTiles[i]);
-            if (theVisible) {
-                gMiniMap->CountCellOff(theTiles[i].GetX(), theTiles[i].GetY());
-                theMesh->DereferenceTile(theTiles[i].GetX(), theTiles[i].GetY());
-            }
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51c3ca
-// Sums the tile and corner-height checksums of the next 64 x 64 window and advances the window;
-// past the right edge the cursor moves to the start of the next band
-long EEMap::ComputeChecksum()
-{
-    unsigned long theStartX = this->mChecksumCursor % this->mSize;
-    unsigned long theStartY = this->mChecksumCursor / this->mSize;
-    long theChecksum = 0;
-    unsigned long theEndX = theStartX + 0x40;
-    unsigned long theEndY = theStartY + 0x40;
-    for (unsigned long y = theStartY; y < theEndY; y++) {
-        for (unsigned long x = theStartX; x < theEndX; x++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (!theTile)
-                continue;
-            theChecksum += theTile->GetChecksum(this->mU19561C);
-            theChecksum += (long)(this->mTerrainMesh.GetZ(x, y + 1) * 1000.0f) - (long)(this->mTerrainMesh.GetZ(x + 1, y + 1) * kChecksumScale) -
-                           (long)(this->mTerrainMesh.GetZ(x, y) * kChecksumScale) - (long)(this->mTerrainMesh.GetZ(x + 1, y) * kChecksumScale);
-        }
-    }
-    if (theEndX < (unsigned long)this->mSize)
-        this->mChecksumCursor += 0x40;
-    else {
-        // the next band starts at the beginning of row theEndY
-        this->mChecksumCursor = theEndY * this->mSize;
-        if (this->mChecksumCursor >= (unsigned long)(this->mSize * this->mSize))
-            this->mChecksumCursor = 0;
-    }
-    return theChecksum;
-}
-
-// FUNCTION: EXE 0x51c531
-// Adds the map's base checksum (the RTSMap part)
-void EEMap::GetChecksum(ESChecksum& ioChecksum) const
-{
-    RTSMap::GetChecksum(ioChecksum);
-}
-
-// FUNCTION: EXE 0x51c53d
-// Returns the tile under a screen point and its coordinates (in orthographic view, where the ray meets z 0)
-EETile* EEMap::GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY)
-{
-    GE3DLine theLine;
-    GE3DPoint thePoint;
-    this->GetScreenLine(inPoint, theLine);
-    if (gOrthographicView) {
-        float theDistance;
-        if (!theLine.SolveForZ(0.0f, theDistance, thePoint))
-            thePoint = theLine.GetStart();
-        this->mTerrainMesh.GetClosestTile(thePoint, outX, outY);
-    } else
-        this->mTerrainMesh.GetClosestTile(theLine, outX, outY);
-    return this->GetTile(outX, outY);
-}
-
-// FUNCTION: EXE 0x51c5fb
-// Gives the ground point at a tile's centre; returns false when there is no such tile
-bool EEMap::GetTileLocation(long inX, long inY, GE3DPoint& outLocation)
-{
-    if (this->GetTile(inX, inY)) {
-        outLocation.SetX(inX + 0.5f);
-        outLocation.SetY(inY + 0.5f);
-        outLocation.SetZ(this->mTerrainMesh.GetMeshZ(outLocation.GetX(), outLocation.GetY()));
-        return true;
-    }
-    return false;
-}
-
-// FUNCTION: EXE 0x51c665
-// Builds the 3D line through a screen point from the near to the far clipping plane
-void EEMap::GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine)
-{
-    GE3DPoint theNear;
-    GE3DPoint theFar;
-    float theScale = 1.0f / gViewport.GetHalfWidth();
-    GE3DPoint thePoint((inPoint.GetX() - gViewport.GetXCenter()) * theScale,
-                       -((inPoint.GetY() - gViewport.GetYCenter()) * theScale), 0.0f);
-    GE3DPoint theFarPoint(thePoint.GetX(), thePoint.GetY(), 1.0f);
-    if (!gOrthographicView) {
-        gViewport.DenormalizePerspectivePoint(thePoint, gViewport.GetFrontClippingDistance(), theNear);
-        gViewport.DenormalizePerspectivePoint(theFarPoint, gViewport.GetRearClippingDistance(), theFar);
-    } else {
-        gViewport.DenormalizeOrthographicPoint(thePoint, theNear);
-        gViewport.DenormalizeOrthographicPoint(theFarPoint, theFar);
-    }
-    outLine.Define(theNear, theFar);
-}
-
-// FUNCTION: EXE 0x51c75a
-// Returns the ground's pitch under a location, from the ground heights 0.65 ahead of and behind it
-float EEMap::GetTerrainPitch(const GETransformation& inLocation)
-{
-    GE3DPoint theFront = inLocation.GetPosition();
-    GE3DPoint theBack = theFront;
-    GE3DPoint theFrontGround;
-    GE3DPoint theBackGround;
-    GEVector theOffset(0.0f, 0.65f, 0.0f);
-    GEVector theDirection;
-    inLocation.Apply(theOffset, theDirection);
-    theFront += theDirection;
-    this->GetGroundPoint(theFront, theFrontGround);
-    theOffset.mY = -0.65f;
-    inLocation.Apply(theOffset, theDirection);
-    theBack += theDirection;
-    this->GetGroundPoint(theBack, theBackGround);
-    return UMArcCos((theFrontGround.GetZ() - theBackGround.GetZ()) * kSlopeScale) - 1.5707964f;
-}
-
-// FUNCTION: EXE 0x51c847
-// Returns the ground's roll under a location, from the ground heights 0.65 to either side of it
-float EEMap::GetTerrainRoll(const GETransformation& inLocation)
-{
-    GE3DPoint theFront = inLocation.GetPosition();
-    GE3DPoint theBack = theFront;
-    GE3DPoint theFrontGround;
-    GE3DPoint theBackGround;
-    GEVector theOffset(0.65f, 0.0f, 0.0f);
-    GEVector theDirection;
-    inLocation.Apply(theOffset, theDirection);
-    theFront += theDirection;
-    this->GetGroundPoint(theFront, theFrontGround);
-    theOffset.mX = -0.65f;
-    inLocation.Apply(theOffset, theDirection);
-    theBack += theDirection;
-    this->GetGroundPoint(theBack, theBackGround);
-    return UMArcCos((theFrontGround.GetZ() - theBackGround.GetZ()) * kSlopeScale) - 1.5707964f;
-}
-
-// FUNCTION: EXE 0x51c934
-// Returns the tile hit by the ray through a screen point, optionally stopping at the water surface
-EETile* EEMap::PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface)
-{
-    GE3DLine theLine;
-    this->GetScreenLine(inPoint, theLine);
-    return this->GetTileOnLine(theLine, outX, outY, inHitWaterSurface);
-}
-
-// FUNCTION: EXE 0x51c96d
-// Returns the tile and the 3D point hit by the ray through a screen point, optionally at the water surface
-EETile* EEMap::GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface)
-{
-    GE3DLine theLine;
-    this->GetScreenLine(inPoint, theLine);
-    return this->GetLocationOnLine(theLine, outLocation, inHitWaterSurface);
-}
-
-// FUNCTION: EXE 0x51c9a3
-// Resets the map to empty: no tiles or region tables, seeds its random generator, registers terrain sets
-void EEMap::Initialize()
-{
-    this->mU195650 = 0;
-    this->mRandom.SetSeed(TMGetTime());
-    this->mUnitRegions = NULL;
-    this->mEffectRegions = NULL;
-    this->mTileArray = NULL;
-    this->mVisibilityWords = NULL;
-    this->mNextTile = 0;
-    this->mTileArrayCount = 0;
-    this->mChecksumCursor = 0;
-    this->RegisterTerrainSets();
-    this->mMapCharacteristics = 0;
-    EETerrainTable::Get(this->mTerrainMesh.GetGlobalWaterSetID())->Load(this->mTerrainMesh);
-}
-
-// FUNCTION: EXE 0x51ca0d
-// Reads the map, its base terrain, characteristics and cliff terrain from the saved game and re-types every
-// tile (cliffs and unknown terrain become the base terrain; saves up to 0.203 have no space tiles)
-long EEMap::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{
-    long theResult;
-    EETerrainTable* theDefault;
-    if (inMajorVersion == 0 && inMinorVersion <= 0xcb) {
-        if (RTSMap::Load(inMajorVersion, inMinorVersion, inFile) == kErrorOK && inFile.Read(this->mU195650) == kErrorOK) {
-            if (EETerrainTable::Get(this->mU195650) == NULL)
-                this->mU195650 = gDefaultTerrain;
-            theDefault = EETerrainTable::Get(this->mU195650);
-        } else theDefault = gDefaultTerrain != -1 ? EETerrainTable::Get(gDefaultTerrain) : NULL;
-        for (long x = 0; x < this->mSize; x++) {
-            for (long y = 0; y < this->mSize; y++) {
-                if (!this->mTerrainMesh.GetIsValidTile(x, y))
-                    continue;
-                EETerrainTable* theTerrain = EETerrainTable::Get(this->mTerrainMesh.GetTextureSetID(x, y));
-                if (theTerrain) {
-                    long theType = theTerrain->mTerrainType;
-                    if (theType != kTerrainCliff) {
-                        EETileLocation theLocation(x, y);
-                        this->GetTile(x, y)->SetTerrainType(theType, theLocation, this);
-                        theTerrain->Load(this->mTerrainMesh);
-                    } else {
-                        this->SetTileTerrain(x, y, theDefault->mTextureSetID, false);
-                        EETileLocation theLocation(x, y);
-                        this->GetTile(x, y)->SetTerrainType(theDefault->mTerrainType, theLocation, this);
-                    }
-                } else {
-                    this->SetTileTerrain(x, y, theDefault->mTextureSetID, false);
-                    EETileLocation theLocation(x, y);
-                    this->GetTile(x, y)->SetTerrainType(theDefault->mTerrainType, theLocation, this);
-                }
-            }
-        }
-        theResult = inFile.Read(this->mMapCharacteristics);
-        this->mU19565C = gFirstCliffTerrain;
-    } else {
-        if (RTSMap::Load(inMajorVersion, inMinorVersion, inFile) == kErrorOK && inFile.Read(this->mU195650) == kErrorOK) {
-            if (EETerrainTable::Get(this->mU195650) == NULL)
-                this->mU195650 = gDefaultTerrain;
-            theDefault = EETerrainTable::Get(this->mU195650);
-        } else theDefault = gDefaultTerrain != -1 ? EETerrainTable::Get(gDefaultTerrain) : NULL;
-        for (long x = 0; x < this->mSize; x++) {
-            for (long y = 0; y < this->mSize; y++) {
-                if (!this->mTerrainMesh.GetIsValidTile(x, y))
-                    continue;
-                EETerrainTable* theTerrain = EETerrainTable::Get(this->mTerrainMesh.GetTextureSetID(x, y));
-                if (theTerrain) {
-                    if (theTerrain->mTerrainType != kTerrainCliff) {
-                        if (this->mTerrainMesh.GetIsSpaceTile(x, y)) {
-                            EETileLocation theLocation(x, y);
-                            this->GetTile(x, y)->SetTerrainType(kTerrainSpace, theLocation, this);
-                        } else {
-                            long theType = theTerrain->mTerrainType;
-                            EETileLocation theLocation(x, y);
-                            this->GetTile(x, y)->SetTerrainType(theType, theLocation, this);
-                        }
-                        theTerrain->Load(this->mTerrainMesh);
-                    } else {
-                        this->SetTileTerrain(x, y, theDefault->mTextureSetID, false);
-                        EETileLocation theLocation(x, y);
-                        this->GetTile(x, y)->SetTerrainType(theDefault->mTerrainType, theLocation, this);
-                    }
-                } else {
-                    this->SetTileTerrain(x, y, theDefault->mTextureSetID, false);
-                    EETileLocation theLocation(x, y);
-                    this->GetTile(x, y)->SetTerrainType(theDefault->mTerrainType, theLocation, this);
-                }
-            }
-        }
-        inFile.Read(this->mMapCharacteristics);
-        theResult = inFile.Read(this->mU19565C);
-        if (this->mU19565C >= EETerrainTable::GetNumCliffTerrains() || EETerrainTable::sCliffTable[this->mU19565C] == NULL)
-            this->mU19565C = gFirstCliffTerrain;
-    }
-    delete this->mUnitRegions;
-    delete this->mEffectRegions;
-    this->mUnitRegions = new RTSRegionTable<EEComplexUnit*>(this, 3);
-    this->mEffectRegions = new EEEffectsTable(this, 10);
-    this->UpdateCliffs(0, this->mSize, 0, this->mSize);
-    return theResult;
-}
-
-// FUNCTION: EXE 0x51ceb0
-// Reads the next tile from the saved game (saves up to 0.46 also carry its terrain); returns the tile
-EEMapTile* EEMap::LoadTile(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, long inX,
-                            long inY)
-{
-    long theTerrain = 0;
-    long theModel = 0;
-    EETile* theTile = &this->mTileArray[this->mNextTile];
-    theTile->mVisibility = &this->mVisibilityWords[((this->mU19561C >> 1) + (this->mU19561C & 1)) * this->mNextTile];
-    this->mNextTile++;
-    if (inMajorVersion == 0 && inMinorVersion <= 0x2e) {
-        inFile.Read((unsigned long&)theTerrain);
-        inFile.Read((unsigned long&)theModel);
-        EETerrainTable* theTable = EETerrainTable::Get(theTerrain);
-        if (theTable)
-            this->SetTileTerrain(inX, inY, theTable->mTextureSetID, true);
-        else
-            this->SetTileTerrain(inX, inY, this->mU195650, true);
-    }
-    theTile->Load(inMajorVersion, inMinorVersion, inFile, this->mU19561C);
-    return theTile;
-}
-
-// FUNCTION: EXE 0x51cf60
-// Writes every tile's state to the out-of-sync dump file
-void EEMap::DumpOutOfSynch(FILE* inFile)
-{
-    fprintf(inFile, "OUT OF SYNCH DUMP: ************************************************* MAP "
-                    "*********************************\n\n");
-    for (long y = 0; y < this->mSize; y++) {
-        for (long x = 0; x < this->mSize; x++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (!theTile)
-                continue;
-            fprintf(inFile, "Tile X(%ld), Y(%ld)\n", x, y);
-            theTile->Dump(inFile, this->mU19561C);
-            fprintf(inFile, "\n");
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51d006
-// Gives a player own or shared sight of the mesh-flagged tiles within a radius; if the local player sees
-// through it, updates the mini map and terrain visibility counts too
-// NEAR: the original calls the tile vector's begin() and _Ptrit::operator+ out of line for each theTiles[i]
-// (inline budget); ours expands them
-void EEMap::AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
-{
-    std::vector<EETileCoordinate> theTiles;
-    GETerrainMesh* theMesh = &::gWorld.mMap->mTerrainMesh;
-    if (gSightUpdatesEnabled == true) {
-        bool theVisible;
-        if (inShared) {
-            if (::gWorld.mPlayers[::gWorld.mCurrentPlayer] == inPlayer
-                || (::gWorld.mPlayers[::gWorld.mCurrentPlayer]->IsAlliedWith(inPlayer)
-                    && ::gWorld.mPlayers[::gWorld.mCurrentPlayer]->mSharedLOS && inPlayer->mSharedLOS))
-                theVisible = true;
-            else
-                theVisible = false;
-        } else
-            theVisible = ::gWorld.mPlayers[::gWorld.mCurrentPlayer] == inPlayer;
-        EEGetTilesNearPoint(GE3DPoint(inX, inY, 0.0f), inRadius, theTiles);
-        for (unsigned long i = 0, theCount = theTiles.size(); i < theCount; i++) {
-            if (!this->mTerrainMesh.GetIsValidTile(theTiles[i].GetX(), theTiles[i].GetY())
-                || !this->mTerrainMesh.GetIsWaterTile(theTiles[i].GetX(), theTiles[i].GetY()))
-                continue;
-            if (inShared == true)
-                inPlayer->AddSharedSightAt(theTiles[i]);
-            else
-                inPlayer->AddOwnSightAt(theTiles[i]);
-            if (theVisible) {
-                gMiniMap->CountCellOn(theTiles[i].GetX(), theTiles[i].GetY());
-                theMesh->ReferenceTile(theTiles[i].GetX(), theTiles[i].GetY());
-            }
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51d2a2
-// Paints a rectangle of tiles with a terrain, then recolours its vertices with the given colour type
-void EEMap::PaintTerrainRect(long inLeft, long inRight, long inTop, long inBottom, long inTerrain, long inCliff)
-{
-    EETerrainTable* theTerrain = EETerrainTable::Get(inTerrain);
-    for (long y = inTop; y >= inBottom; y--) {
-        for (long x = inLeft; x <= inRight; x++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (theTile) {
-                this->SetTileTerrain(x, y, theTerrain->mTextureSetID, true);
-                EETileLocation theLocation(x, y);
-                theTile->SetTerrainType(theTerrain->mTerrainType, theLocation, this);
-            }
-        }
-    }
-    this->SetCliffColorSets(inLeft, inRight, inTop, inBottom, inCliff);
-}
-
-// FUNCTION: EXE 0x51d34b
-// Sets a tile's terrain type and paints it and its lower-left neighbours' textures with the terrain
-void EEMap::PaintTerrain(long inX, long inY, long inTerrain)
-{
-    EETerrainTable* theTerrain = EETerrainTable::Get(inTerrain);
-    EEMapTile* theTile = this->GetTile(inX, inY);
-    if (theTile) {
-        EETileLocation theLocation(inX, inY);
-        theTile->SetTerrainType(theTerrain->mTerrainType, theLocation, this);
-        long theLeft;
-        long x;
-        theLeft = inX - 1;
-        for (x = inX - 1; x < inX + 1; x++) {
-            for (long y = inY - 1; y < inY + 1; y++) {
-                if (this->GetTile(x, y))
-                    this->SetTileTerrain(x, y, theTerrain->mTextureSetID, true);
-            }
-        }
-        this->SetCliffColorSets(theLeft, inX, inY, inY - 1, theTerrain->mColorType);
-    }
-}
-
-// FUNCTION: EXE 0x51d433
-// Gives the vertices of a tile rectangle that are not under water a colour type's colour set
-void EEMap::SetCliffColorSets(long inLeft, long inRight, long inTop, long inBottom, long inCliff)
-{
-    EETerrainTypeTable* theCliff = EETerrainTypeTable::Get(inCliff);
-    for (long y = inTop; y >= inBottom; y--) {
-        for (long x = inLeft; x <= inRight; x++) {
-            if (!this->GetTile(x, y))
-                continue;
-            for (unsigned long i = 0; i < 4; i++) {
-                if (y == inBottom) {
-                    if (x == inLeft) {
-                        if (i != 1)
-                            continue;
-                    } else if (i == 2 || i == 3)
-                        continue;
-                } else if (x == inLeft && (i == 0 || i == 2))
-                    continue;
-                switch (i) {
-                case 0:
-                    if (!(-this->GetF1955F4() > this->mTerrainMesh.GetZ(x, y + 1)))
-                        this->mTerrainMesh.SetColorSet(x, y + 1, theCliff->mColorSetID);
-                    break;
-                case 1:
-                    if (!(-this->GetF1955F4() > this->mTerrainMesh.GetZ(x + 1, y + 1)))
-                        this->mTerrainMesh.SetColorSet(x + 1, y + 1, theCliff->mColorSetID);
-                    break;
-                case 2:
-                    if (!(-this->GetF1955F4() > this->mTerrainMesh.GetZ(x, y)))
-                        this->mTerrainMesh.SetColorSet(x, y, theCliff->mColorSetID);
-                    break;
-                case 3:
-                    if (!(-this->GetF1955F4() > this->mTerrainMesh.GetZ(x + 1, y)))
-                        this->mTerrainMesh.SetColorSet(x + 1, y, theCliff->mColorSetID);
-                    break;
-                }
-            }
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51d5e8
-// Marks steep tiles in a rectangle as cliffs, texturing them from the cliff terrain by slope direction,
-// then makes tiles with three or more cliff neighbours cliffs too
-void EEMap::UpdateCliffs(long inLeft, long inRight, long inBottom, long inTop)
-{
-    long theRandomTerrains[32][32];
-    URandomIntegers theRandom;
-    GEVector theFacingY(0.0f, -1.0f, 1.0f);
-    GEVector theFacingX(1.0f, 0.0f, 1.0f);
-    float theCliffHeight = this->GetF1955F4() * 1.5f - 0.0001f;
-    theFacingY.Normalize();
-    theFacingX.Normalize();
-    theRandom.SetSeed(0);
-    EECliffTerrainTable* theCliff = EETerrainTable::sCliffTable[this->mU19565C];
-    long* theEntry = &theRandomTerrains[0][0];
-    for (long i = 0; i < 32; i++) {
-        for (long j = 0; j < 32; j++)
-            *theEntry++ = theRandom.Generate(0, theCliff->mLastTerrain - theCliff->mFirstTerrain) + theCliff->mFirstTerrain;
-    }
-    for (unsigned long x = inLeft; x < (unsigned long)inRight; x++) {
-        for (unsigned long y = inBottom; y < (unsigned long)inTop; y++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (!theTile)
-                continue;
-            float theMin = this->mTerrainMesh.GetZ(x, y);
-            float theMax = theMin;
-            float theZ = this->mTerrainMesh.GetZ(x, y + 1);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            theZ = this->mTerrainMesh.GetZ(x + 1, y);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            theZ = this->mTerrainMesh.GetZ(x + 1, y + 1);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            if (theMax >= this->GetF1955F4() && theMax - theMin >= theCliffHeight) {
-                EETileLocation theLocation(x, y);
-                theTile->SetTerrainType(kTerrainCliff, theLocation, this);
-                for (long tx = x - 1; tx < (long)x + 1; tx++) {
-                    for (long ty = y - 1; ty < (long)y + 1; ty++) {
-                        if (!this->GetTile(tx, ty))
-                            continue;
-                        GEVector theNormal = *this->mTerrainMesh.GetVertexNormal(tx, ty);
-                        theNormal += *this->mTerrainMesh.GetVertexNormal(tx + 1, ty);
-                        theNormal += *this->mTerrainMesh.GetVertexNormal(tx, ty + 1);
-                        theNormal += *this->mTerrainMesh.GetVertexNormal(tx + 1, ty + 1);
-                        theNormal.Scale(0.25f, theNormal);
-                        long theTerrain;
-                        if (1.0f - theFacingY.DotProduct(theNormal) < kCliffNormalTolerance)
-                            theTerrain = theCliff->mFirstTerrain;
-                        else if (1.0f - theFacingX.DotProduct(theNormal) < kCliffNormalTolerance)
-                            theTerrain = theCliff->mLastTerrain;
-                        else
-                            theTerrain = theRandomTerrains[tx % 32][ty % 32];
-                        this->SetTileTerrain(tx, ty, EETerrainTable::Get(theTerrain)->mTextureSetID, true);
-                    }
-                }
-                this->SetCliffColorSets(x - 1, x, y, y - 1, EETerrainTable::Get(theCliff->mFirstTerrain)->mColorType);
-            }
-        }
-    }
-    for (unsigned long x2 = inLeft; x2 < (unsigned long)inRight; x2++) {
-        for (unsigned long y2 = inBottom; y2 < (unsigned long)inTop; y2++) {
-            EEMapTile* theTile = this->GetTile(x2, y2);
-            if (!theTile || theTile->mTerrainType == kTerrainCliff)
-                continue;
-            unsigned long theCount = 0;
-            bool theSpace = this->mTerrainMesh.GetIsSpaceTile(x2, y2);
-            for (unsigned long n = 0; n < 4; n++) {
-                unsigned long nx = x2 - (n & 1);
-                unsigned long ny = y2 - (n >> 1);
-                if (this->GetTile(nx, ny)) {
-                    unsigned long theID = this->mTerrainMesh.GetTextureSetID(nx, ny);
-                    for (long k = theCliff->mFirstTerrain; k <= theCliff->mLastTerrain; k++) {
-                        if (EETerrainTable::Get(k)->mTextureSetID == (long)theID) {
-                            theCount++;
-                            break;
-                        }
-                    }
-                } else if (!theSpace)
-                    theCount++;
-            }
-            if (theCount >= 3) {
-                EETileLocation theLocation(x2, y2);
-                theTile->SetTerrainType(kTerrainCliff, theLocation, this);
-            }
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51dbf1
-// Turns cliff tiles in a rectangle that are no longer steep back into the map's base terrain
-void EEMap::RemoveFlatCliffs(unsigned long inLeft, unsigned long inRight, unsigned long inBottom, unsigned long inTop)
-{
-    GEVector theFacingX(1.0f, 0.0f, 0.5f);
-    GEVector theFacingY(0.0f, -1.0f, 0.5f);
-    float theFlat = this->GetF1955F4() * 1.5f;
-    theFacingY.Normalize();
-    theFacingX.Normalize();
-    for (unsigned long x = inLeft; x < inRight; x++) {
-        for (unsigned long y = inBottom; y < inTop; y++) {
-            EEMapTile* theTile = this->GetTile(x, y);
-            if (!theTile)
-                continue;
-            float theMin = this->mTerrainMesh.GetZ(x, y);
-            float theMax = theMin;
-            float theZ = this->mTerrainMesh.GetZ(x, y + 1);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            theZ = this->mTerrainMesh.GetZ(x + 1, y);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            theZ = this->mTerrainMesh.GetZ(x + 1, y + 1);
-            if (theZ < theMin)
-                theMin = theZ;
-            if (theZ > theMax)
-                theMax = theZ;
-            if (!(theMax - theMin < theFlat) || theTile->mTerrainType != kTerrainCliff)
-                continue;
-            this->PaintTerrain(x, y, this->mU195650);
-            EETileLocation theLocation(x, y);
-            theTile->SetTerrainType(EETerrainTable::Get(this->mU195650)->mTerrainType, theLocation, this);
-        }
-    }
-}
-
-// FUNCTION: EXE 0x51dd95
-// Registers every terrain's texture set and every terrain type's colour set with the terrain mesh, then
-// the water state and the colour table
-void EEMap::RegisterTerrainSets()
-{
-    std::vector<GEColor> theColors;
-    std::vector<unsigned long> theColorSet;
-    GETerrainMesh& theMesh = this->mTerrainMesh;
-    unsigned long theWaterSet = 0;
-    unsigned long theID;
-    for (unsigned long i = 0; i < EETerrainTable::sTable.size(); i++) {
-        EETerrainTable* theTerrain = EETerrainTable::Get(i);
-        if (theTerrain) {
-            GETextureSet* theSet = new GETextureSet(theTerrain->mColumns, theTerrain->mRows, theTerrain->mTextureTileCoverage);
-            theMesh.RegisterTextureSet(theSet, theID);
-            if (theTerrain->mIsWater == true)
-                theWaterSet = theID;
-            theTerrain->AttachTextures(theSet);
-            theTerrain->mTextureSetID = theID;
-        } else
-            theMesh.RegisterTextureSet(NULL, theID);
-    }
-    for (unsigned long j = 0; j < EETerrainTypeTable::GetCount(); j++) {
-        EETerrainTypeTable* theType = EETerrainTypeTable::Get(j);
-        if (!theType)
-            continue;
-        theColorSet.clear();
-        for (unsigned long k = theType->mFirstColor; (long)k <= theType->mLastColor; k++)
-            theColorSet.push_back(k);
-        theMesh.RegisterColorSet(theColorSet, theID);
-        theType->mColorSetID = theID;
-    }
-    for (unsigned long m = 0; m < EETerrainColorTable::GetCount(); m++) {
-        EETerrainColorTable* theColor = EETerrainColorTable::Get(m);
-        if (theColor)
-            theColors.push_back(theColor->mColor);
-    }
-    EETerrainTable* theWater = EETerrainTable::Get(theWaterSet);
-    theMesh.SetGlobalWaterState(theWaterSet, EETerrainTypeTable::Get(theWater->mColorType)->mColorSetID, theWater->mWaterAnimationPeriod,
-                                -(this->GetF1955F4() * theWater->mWaterDepth));
-    theMesh.SetColorTable(theColors);
-}
-
-// FUNCTION: EXE 0x51df3f
-// Writes the map, its base terrain, characteristics and cliff terrain to the saved game; returns the first error
-long EEMap::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    long theResult = RTSMap::Save(inMajorVersion, inMinorVersion, outFile);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mU195650);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mMapCharacteristics);
-    if (theResult == kErrorOK)
-        theResult = outFile.Write(this->mU19565C);
-    return theResult;
-}
-
-// FUNCTION: EXE 0x51df99
-// Switches the map to another cliff terrain and re-runs cliff detection over the whole map
-void EEMap::SetCliffTexture(long inCliffTexture)
-{
-    // Fixed: a random map script without CliffTexture (Continental and most others) passes -1, which indexed the cliff
-    // table at [-1] (the 32-bit original read the heap word before it as a table pointer). As Load does with a bad
-    // saved index, it takes the first cliff terrain.
-    if (inCliffTexture < 0 || (unsigned long)inCliffTexture >= EETerrainTable::GetNumCliffTerrains() ||
-        EETerrainTable::sCliffTable[inCliffTexture] == NULL)
-        inCliffTexture = gFirstCliffTerrain;
-    this->mU19565C = inCliffTexture;
-    this->UpdateCliffs(0, this->mSize, 0, this->mSize);
-}
-
-// FUNCTION: EXE 0x51dfb7
-// Sets a tile's texture set, loading the new terrain's textures and optionally unloading the old one's
-void EEMap::SetTileTerrain(long inX, long inY, long inTextureSet, bool inUnload)
-{
-    if (inUnload == true)
-        EETerrainTable::Get(this->mTerrainMesh.GetTextureSetID(inX, inY))->Unload(this->mTerrainMesh);
-    EETerrainTable::Get(inTextureSet)->Load(this->mTerrainMesh);
-    this->mTerrainMesh.SetTextureSet(inX, inY, EETerrainTable::Get(inTextureSet)->mTextureSetID);
-}
-
-// TEMPLATE: EXE 0x51e032
-// (vector<GEColor>::push_back; the inline and template COMDATs close the unit)
-
-// TEMPLATE: EXE 0x51e05e
-// (RTSRegionTable<EEComplexUnit*>::RTSRegionTable)
-
-// SYNTHETIC: EXE 0x51e0fe
-// (RTSRegionTable<EEComplexUnit*>'s scalar deleting destructor)
-
-// TEMPLATE: EXE 0x51e11a
-// (RTSRegionTable<EEComplexUnit*>::~RTSRegionTable)
-
-// FUNCTION: EXE 0x51e12f
-// Returns the number of tiles: the square map minus its two cut-off corner triangles
-unsigned long EEMap::GetTileCount()
-{
-    long theWidth = this->mL195614 - 1;
-    long theHeight = this->mL195610 - 1;
-    long theSize = this->mSize;
-    return theSize * theSize - 2 * ((long)((theHeight + 1) * theHeight * 0.5f)
-                                    + (long)((theWidth + 1) * theWidth * 0.5f));
-}
-
-// SYNTHETIC: EXE 0x51e18a
-// (FSPersistent-base thunk of GetChecksum)
-// SYNTHETIC: EXE 0x51e195
-// (FSPersistent-base thunk of Load)
-// SYNTHETIC: EXE 0x51e1a0
-// (FSPersistent-base thunk of Save)
-// SYNTHETIC: EXE 0x51e1ab
-// (FSPersistent-base thunk of the scalar deleting destructor)
-
-// SYNTHETIC: EXE 0x51e1b6
-// (EEEffectsTable's scalar deleting destructor)
-
-// FUNCTION: EXE 0x51e1d8
-// Returns the number of cliff terrains
-// (EETerrainTable::GetNumCliffTerrains, inline in ee/EEDatabaseTables.h: its out-of-line copy)
-
-// FUNCTION: EXE 0x51e1f0
-// Returns the number of terrain colours
-// (EETerrainColorTable::GetCount, inline in ee/EETerrainColorTable.h: its out-of-line copy)
-
-// FUNCTION: EXE 0x51e208
-// Returns a terrain colour by index
-// (EETerrainColorTable::Get, inline in ee/EETerrainColorTable.h: its out-of-line copy)
-
-// FUNCTION: EXE 0x51e22b
-// Returns a terrain type by index
-// (EETerrainTypeTable::Get, inline in ee/EEDatabaseTables.h: its out-of-line copy)
-
-// FUNCTION: EXE 0x51e24e
-// Returns the number of terrain types
-// (EETerrainTypeTable::GetCount, inline in ee/EEDatabaseTables.h: its out-of-line copy)
-
-// FUNCTION: EXE 0x51e266
-// Creates an empty tile
-// (EETile::EETile, inline in ee/EEMap.h: its out-of-line copy, first called by Virtual1C's new[])
-
-// TEMPLATE: EXE 0x51e290
-// (RTSRegionTable<EEEffect*>::~RTSRegionTable)
-
-// TEMPLATE: EXE 0x51e2a5
-// (vector<EECliffTerrainTable*>::operator[], ICF-folded with vector<long>'s)
-
-// SYNTHETIC: EXE 0x51e2b2
-// (RTSRegionTable<EEEffect*>'s scalar deleting destructor)
-
-// TEMPLATE: EXE 0x51e2ce
-// (RTSRegionTable<EEEffect*>::RTSRegionTable)
-
-// FUNCTION: EXE 0x51c10d
 // Returns whether the other player is this player or neither of the two is at war with the other
 // (out of line after its first user here)
 bool EEPlayer::IsAlliedWith(EEPlayer* inPlayer)
 {
     return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0 && inPlayer->mEnemies[this->mPlayerID] == 0;
 }
+
+// ------------------------------------------------------------------------- round 9, lane B: the map's bodies' C++
+
+
+// (its constants are checked against the headers by gamecpp cpp_consts_tests.rs)
+static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && sizeof(GE2DPoint) == sizeof(EeGe2DPoint), "gamecpp map.rs: the values by address");
+
+#define P64(x) ((int64_t)(intptr_t)(x))
+#define MPPT(i) (*(GE3DPoint*)a[i])
+#define M ((EEMap*)p)
+#define MM ((EEMiniMap*)p)
+
+// round 11, lane A: gamecpp map_more.rs' constants and the save's context
+
+static_assert(kAppMapUpdateCliffs == 1 && kAppMapRemoveFlatCliffs == 2 && kAppMapPaintTerrain == 3 && kAppMapPaintTerrainRect == 4 &&
+                  kAppMapUpdateWater == 6 && kAppMapCreateMap == 7 && kAppMapSetCliffTexture == 8 && kSightMapAdd == 8 && kSightMapRemove == 9,
+              "gamecpp map_more.rs");
+static_assert(offsetof(EEMapSaveContext, mDefault) == 2 * sizeof(void*) + 2 * sizeof(unsigned long) && sizeof(EEMapSaveContext) == 4 * sizeof(void*) + 2 * sizeof(unsigned long),
+              "gamecpp map_more.rs EeGamecppMxSaveContext");
+
+// The C++ calls and members of the map's bodies in Rust (gamecpp map.rs; EeGameCpp's lane B section, after
+// EEEffectHost.cpp's EECore9OpB): one statement each
+int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    // the map's records, members and mesh
+    case O::MpUnitRegionsFree: ee_combat_regions_free(M->mUnitRegions);
+        break;
+    case O::MpEffectRegionsFree: ee_gfx_effect_regions_free(M->mEffectRegions);
+        break;
+    case O::MpSetUnitRegions: M->mUnitRegions = (EeCombatUnitRegions*)a[0];
+        break;
+    case O::MpSetEffectRegions: M->mEffectRegions = (EeGfxEffectRegions*)a[0];
+        break;
+    case O::MpDeleteTiles: delete[] M->mTileArray;
+        break;
+    case O::MpSetTiles: M->mTileArray = (EETile*)a[0];
+        break;
+    case O::MpNewTiles: M->mTileArray = new EETile[a[0]];
+        break;
+    case O::MpSetWords: M->mVisibilityWords = (uint32_t*)a[0];
+        break;
+    case O::MpRtsCreate: M->Create((long)a[0], (long)a[1], (unsigned long)a[2], true);
+        break;
+    case O::MpSightEnabled: return gSightUpdatesEnabled == true;
+    case O::MpTileVecNew: return P64(new std::vector<EETileCoordinate>);
+    case O::MpTileVecDelete: delete (std::vector<EETileCoordinate>*)p;
+        break;
+    case O::MpSeedRandom: M->mRandom.SetSeed(TMGetTime());
+        break;
+    case O::MpGlobalWaterSet: return M->mTerrainMesh.GetGlobalWaterSetID();
+    case O::MpTextureSetId: return M->mTerrainMesh.GetTextureSetID((long)a[0], (long)a[1]);
+    case O::MpValidTile: return M->mTerrainMesh.GetIsValidTile((long)a[0], (long)a[1]);
+    case O::MpSetTextureSet: M->mTerrainMesh.SetTextureSet((long)a[0], (long)a[1], (unsigned long)a[2]);
+        break;
+    case O::MpMeshRust: return P64(M->mTerrainMesh.GetRust());
+    case O::MpClosestTileToPoint: M->mTerrainMesh.GetClosestTile(MPPT(0), *(long*)a[1], *(long*)a[2]);
+        break;
+    case O::MpClosestTileToLine: M->mTerrainMesh.GetClosestTile(*(GE3DLine*)a[0], *(long*)a[1], *(long*)a[2]);
+        break;
+    // the tiles
+    case O::MpTileLoad: ((EETile*)p)->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2], (unsigned long)a[3]);
+        break;
+    case O::MpTileSave: return ((EETile*)p)->Save(*(FSFile*)a[0], (unsigned long)a[1]);
+    case O::MpTileSetTerrainType: M->GetTile((unsigned long)a[0], (unsigned long)a[1])->SetTerrainType((long)a[2], EETileLocation((long)a[0], (long)a[1]), M);
+        break;
+    case O::MpFileReadUlong: return ((FSFile*)p)->Read(*(unsigned long*)a[0]);
+    case O::MpDumpTitle: fprintf((FILE*)p, "OUT OF SYNCH DUMP: ************************************************* MAP "
+                                           "*********************************\n\n");
+        break;
+    case O::MpDumpTileTitle: fprintf((FILE*)p, "Tile X(%ld), Y(%ld)\n", (long)a[0], (long)a[1]);
+        break;
+    case O::MpDumpNewLine: fprintf((FILE*)p, "\n");
+        break;
+    // the terrain tables
+    case O::MpDefaultTerrain: return gDefaultTerrain;
+    case O::MpTerrainCount: return (int64_t)EETerrainTable::sTable.size();
+    case O::MpTerrainGet: return P64(EETerrainTable::Get((long)a[0]));
+    case O::MpTerrainExists: return EETerrainTable::Get((long)a[0]) != NULL;
+    case O::MpTerrainTextureSet: return EETerrainTable::Get((long)a[0])->mTextureSetID;
+    case O::MpTerrainLoad: EETerrainTable::Get((long)a[0])->Load(M->mTerrainMesh);
+        break;
+    case O::MpTerrainUnload: EETerrainTable::Get((long)a[0])->Unload(M->mTerrainMesh);
+        break;
+    case O::MpTerrainTextureSetOf: return ((EETerrainTable*)p)->mTextureSetID;
+    case O::MpTerrainTypeOf: return ((EETerrainTable*)p)->mTerrainType;
+    case O::MpTerrainColorType: return ((EETerrainTable*)p)->mColorType;
+    case O::MpTerrainIsWater: return ((EETerrainTable*)p)->mIsWater == true;
+    case O::MpTerrainWaterPeriod: return ((EETerrainTable*)p)->mWaterAnimationPeriod;
+    case O::MpTerrainAttach: ee_gamecpp_db_terrain_attach(((EETerrainTable*)p), (GETextureSet*)a[0]);
+        break;
+    case O::MpTerrainSetTextureSet: ((EETerrainTable*)p)->mTextureSetID = (unsigned long)a[0];
+        break;
+    case O::MpNewTextureSet: return P64(new GETextureSet(((EETerrainTable*)p)->mColumns, ((EETerrainTable*)p)->mRows, ((EETerrainTable*)p)->mTextureTileCoverage));
+    case O::MpRegisterTextureSet: return M->mTerrainMesh.RegisterTextureSet((GETextureSet*)a[0], *(unsigned long*)a[1]);
+    case O::MpTypeCount: return EETerrainTypeTable::GetCount();
+    case O::MpTypeGet: return P64(EETerrainTypeTable::Get((unsigned long)a[0]));
+    case O::MpTypeFirstColor: return ((EETerrainTypeTable*)p)->mFirstColor;
+    case O::MpTypeLastColor: return ((EETerrainTypeTable*)p)->mLastColor;
+    case O::MpTypeSetColorSet: ((EETerrainTypeTable*)p)->mColorSetID = (unsigned long)a[0];
+        break;
+    case O::MpTypeColorSet: return EETerrainTypeTable::Get((long)a[0])->mColorSetID;
+    case O::MpColorSetNew: return P64(new std::vector<unsigned long>);
+    case O::MpColorSetDelete: delete (std::vector<unsigned long>*)p;
+        break;
+    case O::MpColorSetClear: ((std::vector<unsigned long>*)p)->clear();
+        break;
+    case O::MpColorSetPush: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
+        break;
+    case O::MpRegisterColorSet: return M->mTerrainMesh.RegisterColorSet(*(std::vector<unsigned long>*)a[0], *(unsigned long*)a[1]);
+    case O::MpColorCount: return EETerrainColorTable::GetCount();
+    case O::MpColorExists: return EETerrainColorTable::Get((unsigned long)a[0]) != NULL;
+    case O::MpColorsNew: return P64(new std::vector<GEColor>);
+    case O::MpColorsDelete: delete (std::vector<GEColor>*)p;
+        break;
+    case O::MpColorsPush: ((std::vector<GEColor>*)p)->push_back(EETerrainColorTable::Get((unsigned long)a[0])->mColor);
+        break;
+    case O::MpSetWaterState: M->mTerrainMesh.SetGlobalWaterState((unsigned long)a[0], (unsigned long)a[1], (unsigned long)a[2], f[0]);
+        break;
+    case O::MpSetColorTable: M->mTerrainMesh.SetColorTable(*(std::vector<GEColor>*)a[0]);
+        break;
+    case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
+    case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
+    // the units, the players, the mini map
+    case O::MpPlaceOnGround: ((EEComplexUnit*)p)->PlaceOnGround(MPPT(0));
+        break;
+    case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
+    case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
+        break;
+    case O::MpRemoveSharedSight: ((EEPlayer*)p)->RemoveSharedSightAt(EETileLocation((long)a[0], (long)a[1]));
+        break;
+    case O::MpAddOwnSight: ((EEPlayer*)p)->AddOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
+        break;
+    case O::MpRemoveOwnSight: ((EEPlayer*)p)->RemoveOwnSightAt(EETileLocation((long)a[0], (long)a[1]));
+        break;
+    case O::MpTileVecClear: ((std::vector<EETileCoordinate>*)p)->clear();
+        break;
+    case O::MpTileVecData: return P64(((std::vector<EETileCoordinate>*)p)->empty() ? NULL : &(*(std::vector<EETileCoordinate>*)p)[0].mX);
+    case O::MpTileVecSize: return (int64_t)((std::vector<EETileCoordinate>*)p)->size();
+    // the screen line
+    case O::MpOrthographic: return gOrthographicView;
+    case O::MpDenormalizePerspective: gViewport.DenormalizePerspectivePoint(MPPT(0), f[0], MPPT(1));
+        break;
+    case O::MpDenormalizeOrthographic: gViewport.DenormalizeOrthographicPoint(MPPT(0), MPPT(1));
+        break;
+    case O::MpLineDefine: ((GE3DLine*)a[0])->Define(MPPT(1), MPPT(2));
+        break;
+    case O::MpLineSolveForZ: return ((GE3DLine*)a[0])->SolveForZ(f[0], *(float*)a[1], MPPT(2));
+    // round 11, lane A (gamecpp map_more.rs)
+    case O::MxScopeEnter: return EEAppMapScopeEnter();
+    case O::MxScopeLeave: EEAppMapScopeLeave(M, a[0] != 0, (unsigned int)a[1], (const long*)a[2], (const long*)a[3]);
+        break;
+    case O::MxCliffCount: return EETerrainTable::GetNumCliffTerrains();
+    case O::MxCliffExists: return EETerrainTable::sCliffTable[(unsigned long)a[0]] != NULL;
+    case O::MxFirstCliff: return gFirstCliffTerrain;
+    case O::MxCaptureSight: EEAppCaptureSight((unsigned int)a[0], (EEPlayer*)p, f[0], f[1], f[2], a[1] != 0);
+        break;
+    case O::MxTileOnLine: return P64(M->GetTileOnLine(*(const GE3DLine*)a[0], *(long*)a[1], *(long*)a[2], a[3] != 0));
+    case O::MxLocationOnLine: return P64(M->GetLocationOnLine(*(const GE3DLine*)a[0], *(GE3DPoint*)a[1], a[2] != 0));
+    case O::MxRtsOf: return P64(static_cast<RTSMap*>(M));
+    case O::MxEEMapOf: return P64(static_cast<EEMap*>((RTSMap*)p));
+    case O::MxCreate: ((RTSMap*)p)->Create((long)a[0], (long)a[1], (unsigned long)a[2], false);
+        break;
+    case O::MxLoadTile: return P64(((RTSMap*)p)->LoadTile((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2], (long)a[3], (long)a[4]));
+    case O::MxSetRtsTile: ((RTSMap*)p)->mTiles[a[0]] = (EEMapTile*)a[1];
+        break;
+    case O::MxMeshLoad: return ((RTSMap*)p)->mTerrainMesh.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
+    case O::MxMeshSave: return ((RTSMap*)p)->mTerrainMesh.Save(*(FSFile*)a[0]);
+    case O::MxSpaceTile: return M->mTerrainMesh.GetIsSpaceTile((long)a[0], (long)a[1]);
+    case O::MxTerrainLoadInto: ((EETerrainTable*)p)->Load(((EEMap*)a[0])->mTerrainMesh);
+        break;
+    case O::MxPrimitive: return EESavePrimitive(*(FSFile*)p, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
+    case O::MmTail: return P64(&MM->mL12174);
+    case O::MmRust: return P64(MM->mRust);
+    case O::MmSetRust: MM->mRust = (EeAppMiniMap*)a[0];
+        break;
+    case O::MmTransforms: return P64(&MM->mMapToPixel);
+    case O::MmCorners: return P64(&MM->mCorner0);
+    case O::MmSetPixels: MM->mPixels = (unsigned short*)a[0];
+        break;
+    case O::MmSetPixelsPerRow: MM->mPixelsPerRow = (long)a[0];
+        break;
+    case O::MmUnitLock: MM->mUnitSurface->Lock();
+        break;
+    case O::MmUnitUnlock: MM->mUnitSurface->Unlock();
+        break;
+    case O::MmUnitMemory: return P64(MM->mUnitSurface->GetMemoryAddress());
+    case O::MmUnitBytesPerRow: return MM->mUnitSurface->GetBytesPerRow();
+    case O::MmUnitCopyToWorld: MM->mUnitSurface->CopyTo(MM->mWorldTexture->GetSurface(), *(GERectangle*)a[0], *(GERectangle*)a[0], false);
+        break;
+    case O::MmUnitClear: MM->mUnitSurface->Clear(*(GEColor*)a[0], 1.0f);
+        break;
+    case O::MmTerrainEnter: MM->mTerrainCriticalSection->Enter();
+        break;
+    case O::MmTerrainLeave: MM->mTerrainCriticalSection->Leave();
+        break;
+    case O::MmTerrainLock: MM->mTerrainTexture->GetSurface()->Lock();
+        break;
+    case O::MmTerrainUnlock: MM->mTerrainTexture->GetSurface()->Unlock();
+        break;
+    case O::MmTerrainMemory: return P64(MM->mTerrainTexture->GetSurface()->GetMemoryAddress());
+    case O::MmTerrainBytesPerRow: return MM->mTerrainTexture->GetSurface()->GetBytesPerRow();
+    case O::MmUiUpdate: gEEGameUI.mMiniMapUpdate(MM);   // EEUIMiniMap::Update (ee/EEGameUI.h)
+        break;
+    case O::MmDoppUnit: return P64(((EEDoppelganger*)p)->mUnit);
+    case O::MmDoppPlayer: return P64(((EEDoppelganger*)p)->GetPlayer());
+    case O::MmDoppPlayerField: return P64(((EEDoppelganger*)p)->mPlayer);
+    case O::MmDoppIsComplex: return ((EEDoppelganger*)p)->IsComplex();
+    case O::MmDoppOnTile: return ((EEDoppelganger*)p)->GetTile() == (EETile*)a[0];
+    case O::MmPackDark: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetDarkColor((unsigned long)a[0]), 1.0f);
+    case O::MmPackColor2: return GEPackColor(kPixelFormatA4R4G4B4, EEColorTable::GetColor2((unsigned long)a[0]), 1.0f);
+    case O::MmPackShade: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mShadeColor, 1.0f);
+    case O::MmPackPlayerColor: return GEPackColor(kPixelFormatA4R4G4B4, ((EEPlayer*)p)->mColor, 1.0f);
+    case O::MmTileDoppCount: return ((EETile*)p)->GetNumDoppelgangers();
+    case O::MmTileDopp: return P64(((EETile*)p)->mDoppelgangers[a[0]]);
+    case O::MmTerrainColor: *(GEColor*)a[1] = EETerrainTable::Get((long)a[0])->mColor;
+        break;
+    case O::TlRtsChecksum: return ((const EETile*)p)->RTSTile::GetChecksum((unsigned long)a[0]);
+    case O::TlRtsLoad: ((EETile*)p)->RTSTile::Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2], (unsigned long)a[3]);
+        break;
+    case O::TlRtsSave: return ((EETile*)p)->RTSTile::Save(*(FSFile*)a[0], (unsigned long)a[1]);
+    case O::TlRtsDump: ((const EETile*)p)->RTSTile::Dump((FILE*)a[0], (unsigned long)a[1]);
+        break;
+    case O::TlLoadImage: return P64(gDoppelgangerManager.Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]));
+    case O::TlImageSetTile: ((EEDoppelganger*)p)->mTile = (EETile*)a[0];
+        break;
+    case O::TlImageValid: return ((EEDoppelganger*)p)->GetIsValid();
+    case O::TlImageTileNull: return ((EEDoppelganger*)p)->GetTile() == NULL;
+    case O::TlImageSave: return ((EEDoppelganger*)p)->Save(0, 0, *(FSFile*)a[0]);
+    case O::TlEraseImage: ((EETile*)p)->mDoppelgangers.erase(((EETile*)p)->mDoppelgangers.begin() + a[0]);
+        break;
+    case O::TlDumpImage: fprintf((FILE*)p, "Doppelganger %ld has unit id of %ld\n", (unsigned long)a[0], (unsigned long)a[1]);
+        break;
+    case O::TlWriteUlong: return ((FSFile*)p)->Write((unsigned long)a[0]);
+    case O::TlDynMap: return P64(dynamic_cast<EEMap*>((RTSMap*)p));
+    case O::TlSetIsSpace: ((EEMap*)p)->mTerrainMesh.SetIsSpace((unsigned long)a[0], (unsigned long)a[1], a[2] != 0);
+        break;
+    case O::TlValidPoint: return ((EEMap*)p)->mTerrainMesh.GetIsValidPoint((unsigned long)a[0], (unsigned long)a[1]);
+    default: return EECore9OpB5(inOp, p, a, f);
+    }
+    return 0;
+}
+
+
+// out of line from ee/EEMap.h (its Rust function headers stay out of it)
+
+long EEMap::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
+{ return ee_gamecpp_mx_load(this, &inFile, inMajorVersion, inMinorVersion); }
+
+long EEMap::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
+{ return ee_gamecpp_mx_save(this, &outFile, inMajorVersion, inMinorVersion); }
+
+EEMap::~EEMap() { ee_gamecpp_map_destroy(this); }
+void EEMap::UpdateWater(long inX, long inY) { ee_gamecpp_mx_update_water(this, inX, inY); }
+EEMapTile* EEMap::CreateTile(float inHeight) { return (EEMapTile*)ee_gamecpp_map_create_tile(this, inHeight); }
+void EEMap::ReserveTiles(unsigned long inCount) { ee_gamecpp_map_reserve_tiles(this, inCount); }
+
+EEMapTile* EEMap::LoadTile(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, long inX, long inY)
+{ return (EEMapTile*)ee_gamecpp_map_load_tile(this, inMajorVersion, inMinorVersion, &inFile, inX, inY); }
+
+bool EEMap::GetTileLocation(long inX, long inY, GE3DPoint& outLocation)
+{ return ee_gamecpp_map_tile_location(this, inX, inY, reinterpret_cast<EeGe3DPoint*>(&outLocation)); }
+
+EETile* EEMap::GetTileAt(const GE2DPoint& inPoint, long& outX, long& outY)
+{ return (EETile*)ee_gamecpp_map_tile_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY); }
+
+EETile* EEMap::GetLocationAt(const GE2DPoint& inPoint, GE3DPoint& outLocation, bool inHitWaterSurface)
+{ return (EETile*)ee_gamecpp_mx_location_at(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DPoint*>(&outLocation), inHitWaterSurface); }
+
+EETile* EEMap::PickScreenTile(const GE2DPoint& inPoint, long& outX, long& outY, bool inHitWaterSurface)
+{ return (EETile*)ee_gamecpp_mx_pick_tile(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint), &outX, &outY, inHitWaterSurface); }
+
+void EEMap::GetScreenLine(const GE2DPoint& inPoint, GE3DLine& outLine)
+{ ee_gamecpp_map_screen_line(reinterpret_cast<const EeGe2DPoint*>(&inPoint), reinterpret_cast<EeGe3DLine*>(&outLine)); }
+
+float EEMap::GetTerrainPitch(const GETransformation& inLocation)
+{ return ee_gamecpp_map_terrain_pitch(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
+
+float EEMap::GetTerrainRoll(const GETransformation& inLocation)
+{ return ee_gamecpp_map_terrain_roll(this, reinterpret_cast<const EeGeTransformation*>(&inLocation)); }
+
+unsigned long EEMap::GetTileCount() { return ee_gamecpp_map_tile_count(this); }
+
+void EEMap::RemoveSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
+{ ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, false); }
+
+void EEMap::AddSight(EEPlayer* inPlayer, float inX, float inY, float inRadius, bool inShared)
+{ ee_gamecpp_mx_sight(this, inPlayer, inX, inY, inRadius, inShared, true); }
+
+void EEMap::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_map_dump(this, inFile); }

@@ -22,14 +22,12 @@
 #ifndef EE_EEGAMELOG_H
 #define EE_EEGAMELOG_H
 
+#include "rust/game/game_log.h"
+
 class EEPlayer;
 class EEUnit;
 
-bool EEGameLogOn();                                         // a game log is open
-void EEGameLogTick(unsigned long inGameTime);               // every physics tick (EEArtificialIntelligence::Update)
-void EEGameLogLine(const char* inText);                     // a whole line, newline included (the AI trace)
-void EEGameLogIncome(EEPlayer* inPlayer, long inResource, long inAmount);   // EEPlayer::AddResource
-void EEGameLogUnitLost(EEPlayer* inPlayer, EEUnit* inUnit);  // EEPlayer::UnitTaken (not swapped)
-void EEGameLogChat(unsigned long inPlayer, const char* inText);   // EEMInGameChat::Execute: a chat line (notes while playing)
+// EEPlayer::AddResource (NULL: none; out of line: ee/EEPlayer.h declares it without this header)
+void EEGameLogIncome(EEPlayer* inPlayer, long inResource, long inAmount);
 
 #endif

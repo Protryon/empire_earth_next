@@ -1,72 +1,70 @@
 // C:\EEX\Low-Level Engine\File System\FSArchive.h: an archive file ("ssar" header, a FAT of compressed files, a
 // tag table) read through a file mapping. FSArchive.cpp 0x4e29..0x7af6; vtable 0x10097530 (dtor only).
-// Requires <map>, <set>, <vector>, lle/FSFileSpec.h, lle/UDataCompression.h.
+// Requires lle/FSFileSpec.h.
 #ifndef LLE_FSARCHIVE_H
 #define LLE_FSARCHIVE_H
 
 #include <map>
-#include <set>
 #include <vector>
 
-class FSMemoryFile;                         // only by pointer: File System.cpp emits FSMemoryFile's inlines after these
-
-typedef long int32;                         // Inferred home: the assert text "(int32)theCompressedSize" (0x100d8f64)
+#include <stdio.h>
+#include "lle/FSMemoryFile.h"                // FindFile's new memory file
+#include "rust/base/fs.h"                    // the members' Rust (rust/crates/ee_base/src/fs/archive_obj.rs)
 
 class LLE_API FSArchive {                   // sizeof 0x6c (FSPath's vector<FSArchive> stride)
 public:
-    struct ArchivedFile {                   // 0xc bytes; field names from the assert texts (0x100d8c4c..)
-        int32 mStart;                       // +0x00 offset of the data in the archive
-        int32 mEnd;                         // +0x04 last byte (mStart when empty)
-        int32 mLength;                      // +0x08 compressed length
-    };
+    FSArchive() { ee_fs_arch_init(Rec(this)); }                                // no file set, nothing mapped
+    FSArchive(const FSFileSpec& inFile) { ee_fs_arch_init_file(Rec(this), Spec(&inFile)); }   // not yet opened
+    virtual ~FSArchive() { ee_fs_arch_finish(Rec(this)); }                     // unmaps and closes
+    // 0x40cf: copies the file name and the tables; the view is shared (only closed archives are ever copied)
+    FSArchive(const FSArchive& inArchive) : mArchiveFile(inArchive.mArchiveFile) { ee_fs_arch_init_copy(Rec(this), Rec(&inArchive)); }
+    // 0x4ef0: closes and takes over the other archive's file name (not its contents)
+    FSArchive& operator=(const FSArchive& inArchive)
+    {
+        ee_fs_arch_assign(Rec(this), Rec(&inArchive));
+        return *this;
+    }
 
-    FSArchive();                                                                // 0x4e29
-    FSArchive(const FSFileSpec& inFile);                                        // 0x4e71
-    virtual ~FSArchive();                                                       // 0x4ec8
-    // implicit copy ctor (0x40cf), emitted with File System.cpp's inlines
-    FSArchive& operator=(const FSArchive& inArchive);                           // 0x4ef0 (the archive file only)
+    long Close() { return ee_fs_arch_close(Rec(this)); }
+    // builds an archive from the files under a root matching a pattern (or from a list), writes it, reopens it and
+    // checks the offsets
+    long Create(const FSFileSpec& inRoot, const UString& inPattern, unsigned long inCompression, bool inRecursive)
+    {
+        return ee_fs_arch_create_walk(Rec(this), Spec(&inRoot), inPattern, inCompression, inRecursive,
+                                      Text(&gStartupVolume), Text(&gStartupDirectory));
+    }
+    long Create(const FSFileSpec& inRoot, std::vector<UString>& inFiles, unsigned long inCompression)
+        { return ee_fs_arch_create_list(Rec(this), Spec(&inRoot), Text(inFiles.data()), inFiles.size(), inCompression); }
+    // a file by name (case-insensitive), decompressed as a new memory file
+    long FindFile(const UString& inName, FSMemoryFile*& outFile) { return ee_fs_arch_find_file(Rec(this), Text(&inName), reinterpret_cast<void**>(&outFile)); }
+    long FindFile(const UWideString& inName, FSMemoryFile*& outFile) { return this->FindFile(UString((const char*)inName), outFile); }
+    // a named archive tag's value, or kErrorNotFound
+    long GetTag(const UWideString& inName, UWideString& outValue) const
+    {
+        return ee_fs_archive_get_tag(this->mTable, (const char*)inName, AssignTag, &outValue);
+    }
+    // checks the header, reads the file and tag tables, maps the file into memory
+    long Open() { return ee_fs_arch_open(Rec(this)); }
+    // closes the archive and points it at another archive file
+    long SetArchive(const FSFileSpec& inFile) { return ee_fs_arch_set_archive(Rec(this), Spec(&inFile)); }
+    // an empty value removes the tag
+    long SetTag(const UWideString& inName, const UWideString& inValue)
+        { return ee_fs_archive_set_tag(this->mTable, (const char*)inName, (const char*)inValue); }
 
-    long Close();                                                               // 0x51fe
-    long Create(const FSFileSpec& inRoot, const UString& inPattern, unsigned long inCompression,
-                bool inRecursive);                                              // 0x5429
-    long Create(const FSFileSpec& inRoot, std::vector<UString>& inFiles, unsigned long inCompression);   // 0x5618
-    long ExtractAll(const FSFileSpec& inDestination);                           // 0x5801
-    long FindFile(const UString& inName, FSMemoryFile*& outFile);               // 0x5a79
-    long FindFile(const UWideString& inName, FSMemoryFile*& outFile)
-        { UString theName((const char*)inName); return this->FindFile(theName, outFile); }
-    const FSFileSpec& GetArchiveFile() const { return this->mArchiveFile; }    // folded 0x40cb (inline)
-    long GetTag(const UWideString& inName, UWideString& outValue) const;        // 0x5b4d
-    long ListFiles(const UString& inPattern, std::set<UString>& outFiles, bool inClear);   // 0x5b81
-    long Open();                                                                // 0x5c58
-    long SetArchive(const FSFileSpec& inFile);                                  // 0x60c8
-    long SetTag(const UWideString& inName, const UWideString& inValue);         // 0x612f
+    static void AssignTag(void* inValue, const char* inText) { *static_cast<UWideString*>(inValue) = inText; }
+    static EeFsArchiveObj* Rec(FSArchive* inArchive) { return reinterpret_cast<EeFsArchiveObj*>(inArchive); }
+    static const EeFsArchiveObj* Rec(const FSArchive* inArchive) { return reinterpret_cast<const EeFsArchiveObj*>(inArchive); }
+    static EeFsSpec* Spec(FSFileSpec* inSpec) { return reinterpret_cast<EeFsSpec*>(inSpec); }
+    static const EeFsSpec* Spec(const FSFileSpec* inSpec) { return reinterpret_cast<const EeFsSpec*>(inSpec); }
+    static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
 
-private:
-    long BuildFAT(const FSFileSpec& inRoot, const FSFileSpec& inDirectory, const UString& inPattern,
-                  unsigned long inCompression, bool inRecursive);               // 0x4f0e
-    long BuildFAT(const FSFileSpec& inRoot, std::vector<UString>& inFiles, unsigned long inCompression);   // 0x50c4
-    unsigned long ComputeCompressedFileLength(const FSFileSpec& inFile, unsigned long inCompression);   // 0x5212
-    void ComputeFATFilename(const FSFileSpec& inRoot, const FSFileSpec& inFile, UString& outName);   // 0x52cd
-    unsigned long ComputeFATSize();                                             // 0x53a6
-    unsigned long ComputeTagsSize();                                            // 0x53e2
-    void DumpFAT();                                                             // empty (folded 0x80c07)
-    long ReadFAT();                                                             // 0x5d30
-    long ReadFATFile(const ArchivedFile& inFile, FSMemoryFile*& outFile);       // 0x5e83
-    long ReadHeader();                                                          // 0x5f51
-    long ReadIntoMemoryFile(FSFileSpec& inFile, FSMemoryFile& outFile);         // 0x5fa3
-    long ReadTags();                                                            // 0x5ff9
-    void Reset();                                                               // 0x608e
-    void SetFATFileOffsets(unsigned long inOffset);                             // 0x60e2
-    long WriteFAT();                                                            // 0x61d9
-    long WriteFATFiles(const FSFileSpec& inRoot, unsigned long inCompression);  // 0x626d
-    long WriteHeader();                                                         // 0x6448
-    long WriteTags();                                                           // 0x6484
-
+    // the members' work is Rust's (rust/crates/ee_base/src/fs/archive_obj.rs): this object from its vtable on is an
+    // EeFsArchiveObj
     FSFileSpec mArchiveFile;                            // +0x04
-    std::map<UString, ArchivedFile> mFAT;               // +0x4c (head +0x50, size +0x54); keys lower case
-    std::map<UWideString, UWideString> mTags;           // +0x58 (head +0x5c, size +0x60)
-    PlatFileMapping* mMapping;                          // +0x64 PlatFileMap (CreateFileMappingA in the original)
-    const unsigned char* mView;                         // +0x68 the mapped view
+    EeFsArchive* mTable;                                // the FAT and the tags (rust/crates/ee_base/src/fs/archive.rs)
+    PlatFileMapping* mMapping;                          // PlatFileMap (CreateFileMappingA in the original)
+    const unsigned char* mView;                         // the mapped view
+    unsigned long mViewLength;                          // the view's size (the file's length)
 };
 
 #endif

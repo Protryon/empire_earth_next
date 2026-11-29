@@ -45,19 +45,21 @@ DEFAULTS={175:'Random Map',177:'Small',179:'Continental',181:'Standard - High',1
 
 # Modal forms seen over the game and the deterministic action that closes each without a simulation input.
 # 0x23 (35): in-game civilization selection, pushed by EEProcessTimerExpired (0x67fa40) when the civ timer
-# (EEMCivTimerExpired, 300 game s) expires; its form-open event pauses the game. Control 0 is EEUIEPDCSCancel (UIManager
-# Pop only; no EEMCivUpgradesRequested), control 1 is Ok (would buy a civilization: a simulation input). Cancel.
+# (EEMCivTimerExpired, 300 game s) expires; its form-open event pauses the game. Control 0 is EE_SCREENS_PDCS_CANCEL
+# (ee_screens civ_choice.rs; the original's EEUIEPDCSCancel: UIManager Pop only, no EEMCivUpgradesRequested), control 1
+# is Ok (would buy a civilization: a simulation input). Cancel.
 # 7: the Civilization Builder, which the same timer opens in these offline random-map games (EEProcessTimerExpired's
 # gB531256 branch: Fn280FAF pauses the game, sets mBB4A so the timer does not open it again, and pushes form 7).
-# Seen at game ms 301875 (run1). Control 16 is EEUIECBCancelChanges (0x67cf3d: Fn27FF7C(false): unpause, no Apply, close);
+# Seen at game ms 301875 (run1). Control 16 is EE_SCREENS_CB_CANCEL_CHANGES (ee_screens civ_builder.rs; the original's
+# EEUIECBCancelChanges 0x67cf3d: Fn27FF7C(false): unpause, no Apply, close);
 # control 17 is AcceptChanges (would request the civilization's upgrades: a simulation input). Cancel.
 # An unknown form is recorded (form<id>.txt in the evidence) and, if it stalls physics for 90 s, fails the run.
 DISMISS={35:'click 35 0',7:'click 7 16'}
-OPTIONS=28                # in-game options (EEUIEMGDisplayOptions on main-form control 3); control 0 = EEUIEMGOEReturnToGame
+OPTIONS=28                # in-game options (EE_SCREENS_MG_DISPLAY_OPTIONS on main-form control 3); control 0 = EEUIEMGOEReturnToGame
 
 
 def parse_state(text):
-    out=dict(form=None,command=None,pid=None,stack=[],controls={},combos={},checks={})
+    out=dict(form=None,command=None,pid=None,stack=[],controls={},screens={},combos={},checks={})
     for line in text.splitlines():
         part=line.split(' ')
         try:
@@ -65,7 +67,9 @@ def parse_state(text):
             elif part[0]=='command':out['command']=int(part[1])
             elif part[0]=='pid':out['pid']=int(part[1])
             elif part[0]=='stack':out['stack']=[int(v) for v in part[1:]]
-            elif part[0]=='control':out['controls'][int(part[1])]=part[3]
+            elif part[0]=='control':
+                out['controls'][int(part[1])]=part[3]
+                if len(part)>=6 and part[4]=='screen':out['screens'][int(part[1])]=int(part[5],16)   # EEScreenEvent's code
             elif part[0]=='check':out['checks'][int(part[1])]=int(part[2])
             elif part[0]=='combo':
                 head,_,tail=line.partition(' lines ')
@@ -206,7 +210,7 @@ def run_ai_game(stage,evidence,addresses,options,ui,results,play_seconds):
         # The civilization timer (EEPhysics::CivilizationTimer) sends EEMCivTimerExpired at 240/270/300 game s through the
         # local input path, so the PT where it executes depends on wall time (hash agent: inputs counter and the computers'
         # mBB49 differ between two original runs from PT ~11214). Execute (0x4bd008) does nothing when the local player's
-        # mBB4A is set. Opening the civilization builder (main-form control 5, EEUIEMGDisplayCivBuilder) sets mBB4A (and
+        # mBB4A is set. Opening the civilization builder (main-form control 5, EE_SCREENS_MG_DISPLAY_CIV_BUILDER) sets mBB4A (and
         # the local mBB49) like a player who looks at it; Cancel sends nothing. Done at once so only those two flags of
         # the idle human change, early, on the UI thread.
         before=sample(pid,addresses,players=True)

@@ -4,10 +4,14 @@
 #define EE_EEMINIMAP_H
 
 #include <list>
-#include "lle/UList.h"
+#include <vector>
+#include "rust/game/gamecpp.h"
+#include "rust/game/rts.h"
+#include "rust/game/app.h"
 
 class GEScreen;
-class RTSPlayer;
+class EEPlayer;
+typedef EEPlayer RTSPlayer;
 class GESurface;
 class GE2DPoint;
 class GETexture;
@@ -25,10 +29,13 @@ struct RTSMiniMapCell {
 
 class RTSMiniMap {
 public:
-    RTSMiniMap(RTSPlayer* inPlayer, GEScreen* inScreen);   // 0x1240b3 (arguments inferred: the screen makes the surfaces)
-    virtual ~RTSMiniMap();                  // +0x00 (??_G 0x124418)
+    // 0x1240b3 (arguments inferred: the screen makes the surfaces)
+    RTSMiniMap(RTSPlayer* inPlayer, GEScreen* inScreen) { ee_rts_minimap_construct(this, inPlayer, inScreen); }
+    // +0x00 (??_G 0x124418)
+    virtual ~RTSMiniMap() { ee_rts_minimap_destruct(this); }
     virtual void RedrawAll() = 0;           // +0x04
-    void Ping(const GE2DPoint& inPoint);       // 0x124497: flags the cell under a world point (provisional name)
+    // 0x124497: flags the cell under a world point (provisional name)
+    void Ping(const GE2DPoint& inPoint) { ee_rts_minimap_ping(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint)); }
 
     // the view trapezoid's corners (EEMiniMap::Refresh 0x51fc62 passes &mCorner* to GETransformation::Apply)
     GE2DPoint mCorner0;                     // +0x04 bottom left
@@ -53,12 +60,6 @@ public:
     long mBattleFlagsHeight;                // +0x158 (= 0x40)
 };
 
-// One cell of the mini map's two 0x1000-cell tables (provisional name; the ctor zeroes both dwords)
-struct EEMiniMapCell {
-    long mA;
-    long mB;
-};
-
 // RTTI EEMiniMap > RTSMiniMap (vtable 0x441d44; ctor 0x11e3d4, sizeof 0x12188).
 class EEDoppelganger;
 class EEUnit;
@@ -68,6 +69,7 @@ class GEColor;
 class GEViewport;
 
 class EEPlayer;
+struct EeAppMiniMap;   // rust/ee_app.h
 class EEMiniMap : public RTSMiniMap {
 public:
 // A doppelganger's dot in one mini-map cell (EEMiniMap::mPlayerUnits's lists: UListNode 0x10). The
@@ -94,36 +96,40 @@ struct MMMapUnit {
 };
 
     EEMiniMap(GEScreen* inScreen, EEMap* inMap, EEPlayer* inPlayer);   // 0x11e3d4 (arguments inferred)
-    virtual ~EEMiniMap();                   // +0x00 (??_G 0x11e4da)
-    void RefreshView();                     // 0x11e7b1 (the editor's trigger screen after the view changes; provisional name)
-    virtual void RedrawAll();               // +0x04 0x1200df
-    virtual void RedrawRect(long, long, long, long);  // +0x08 0x120115 (EEMiniMap's own slot)
-    void UpdateWorldTexture();              // 0x11e7c0 (EEUIMiniMap::CopyData calls it first; provisional name)
-    void Refresh();                         // 0x11fc62 (after the camera jumps to a unit; provisional name)
-    void Redraw();                          // 0x11f743 (EEMMakeWorldVisible; provisional name)
-    void CountCellOff(long inX, long inY);  // 0x11e83a (EEPPlayerEvent::Deactivate; provisional name)
-    void CountCellOn(long inX, long inY);   // 0x11e8bf (EEPPlayerEvent::Activate; provisional name)
+    // Destroys the mini map (the base class frees its surfaces)
+    // +0x00 (??_G 0x11e4da)
+    virtual ~EEMiniMap() { ee_app_minimap_free(this->mRust); }
+    // 0x11e7b1 (the editor's trigger screen after the view changes; provisional name)
+    void RefreshView() { if (this->mL12174) this->Refresh(); }
+    // Recomputes every terrain pixel of the mini map and flags the terrain texture changed
+    // +0x04 0x1200df
+    virtual void RedrawAll() { ee_gamecpp_minimap_redraw_all(this); }
+    // Recomputes the terrain pixels covering a map rectangle and flags the terrain texture changed (the pixel
+    // rectangle: ee_app minimap.rs)
+    // +0x08 0x120115 (EEMiniMap's own slot)
+    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
+    // Recomputes the camera's view trapezoid on the mini map (camera tilted 30 degrees, at least height 5),
+    // shortening its sides to the width of its near edge (at least 32)
+    // (the trapezoid: ee_gfx minimap.rs)
+    // 0x11fc62 (after the camera jumps to a unit; provisional name)
+    void Refresh() { ee_gamecpp_minimap_refresh(this); }
     // 0x11e53b / 0x11e956: a doppelganger appears at / leaves tile (inX, inY) (EEDoppelgangerManager) (provisional
     // names)
-    void AddDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall);
-    void RemoveDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall);
-    void MoveUnit(EEUnit* inUnit, long inX, long inY, long inArg4, long inArg5);   // 0x1203b9 (EEUnit::Fn229D73; -10000, -10000) (provisional name)
+    // Adds a building's remembered image as a dot in its mini map cell; a wall also adds its next three segments
+    void AddDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall) { ee_gamecpp_minimap_doppelganger(this, inDoppelganger, inX, inY, inIsWall, true); }
+    // Removes a building image's dot from its mini map cell (and a wall's next three segments)
+    void RemoveDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall) { ee_gamecpp_minimap_doppelganger(this, inDoppelganger, inX, inY, inIsWall, false); }
     // EEMiniMap.cpp's other members in address order (provisional names)
-    void SetMap(EEMap* inMap);              // 0x11eb87: the four transformations from the map's size
-    void TellTileVisibility(EETile* inTile, long inX, long inY);  // 0x11f0db (Redraw: a tile's visibility)
-    void TellTile(EETile* inTile, long inX, long inY);   // 0x11f184 (Redraw: a tile's doppelgangers and units)
-    void GetPixelColor(long inX, long inY, GEColor& outColor);  // 0x11f272 (the terrain colour of a mini-map pixel)
-    void Recolor();                         // 0x11fa55 (the dots take the players' current colours)
-    void RedrawCell(long inX, long inY);    // 0x11fb2a (one cell's pixel)
-    static void ProjectToGround(const GEViewport& inViewport, const GE2DPoint& inPoint, float inZ, GE2DPoint& outPoint);  // 0x11ff72
-    void RedrawPixels(long inLeft, long inRight, long inBottom, long inTop);  // 0x1202f2 (the terrain texture's pixels)
+    // Attaches a map: builds the map/pixel and map/cell transformations (rotated 45 degrees, centred) and the
+    // map size of one pixel, then redraws the mini map
+    // (the transformations: ee_gfx minimap.rs; its translation adds are written `-x + m03` / `m13 - y`, as here)
+    // 0x11eb87: the four transformations from the map's size
+    void SetMap(EEMap* inMap) { ee_gamecpp_minimap_set_map(this, inMap); }
 
-    // +0x0015c / +0x0815c: UList<EEMiniMapDot>[0x1000] / UList<EEMiniMapUnitDot>[0x1000] in the original (the dots
-    // per 0x40 x 0x40 cell; EEMiniMap's ctor/dtor loops; the lists' template statics renumber every includer's
-    // `$E`)
-    UList<MMPlayerUnit> mPlayerUnits[0x1000];  // +0x0015c
-    UList<MMMapUnit> mMapUnits[0x1000]; // +0x0815c
-    unsigned short mU1015C[0x1000];         // +0x1015c per-cell visibility count (0: unexplored; the ctor zeroes it last)
+    // port: the original's dots per 0x40 x 0x40 cell (UList<MMPlayerUnit>[0x1000] at +0x0015c, UList<MMMapUnit>
+    // [0x1000] at +0x0815c) and the cells' sight counts (+0x1015c) are the Rust half's (ee_app minimap.rs; the dots
+    // are its EeAppMiniMapDot and EeAppMiniMapUnitDot records)
+    EeAppMiniMap* mRust;
     GE2DPoint mU1215C;                      // +0x1215c
     GE2DPoint mU12164;                      // +0x12164
     GE2DPoint mU1216C;                      // +0x1216c
@@ -143,6 +149,6 @@ inline bool EEMiniMap::MMMapUnit::operator==(const MMMapUnit& inOther) const
 typedef EEMiniMap::MMPlayerUnit EEMiniMapDot;
 typedef EEMiniMap::MMMapUnit EEMiniMapUnitDot;
 
-extern EEMiniMap* gMiniMap;                 // 0x564888 (provisional name)
+extern EEMiniMap* gMiniMap;
 
 #endif

@@ -8,11 +8,6 @@
 #include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSFileSpec.h"
-#include "lle/TSCriticalSection.h"
-#include "lle/TSScheduler.h"
-#include "lle/SESample.h"
-#include "lle/SESMInstanceNode.h"
 #include "lle/SESoundManager.h"
 
 #include "ee/RTSGraphics.h"
@@ -20,190 +15,153 @@
 #include "ee/EEMedia.h"
 #include "EEDatabase.h"
 #include "ee/EESoundObject.h"
+#include <algorithm>
+#include "ee/EEGraphicObject.h"
+#include "ee/EEGraphicEffect.h"
+#include "ee/EEMusicObject.h"
+#include "ee/EERules.h"
+#include "ee/EEPhysics.h"
 
-std::vector<EESoundObject*> gSoundObjects;        // 0x4e8678
+std::vector<EESoundObject*> gSoundObjects;
 
-// One record of db\dbsounds.dat (0x84 bytes, read whole). Layout inferred (only the fields LoadTable copies).
-struct EESoundRecord {
-    char mLabel[100];                       // +0x000 the row name (the game never reads it; the text's label)
-    int32_t mUnusedDatabaseID;              // +0x064 the database row id (not read)
-    int32_t mUnusedIndex;                   // +0x068 the 0-based row index (not read)
-    int32_t mMaxInstances;                  // +0x6c -> +0x1c
-    int32_t mCategory;                      // +0x70 -> +0x20
-    int32_t mUnusedPriority;                // +0x74 -> +0x24
-    bool mLooping;                          // +0x78 -> +0x2c (looping)
-    int32_t mVolume;                        // +0x7c: percent -> +0x14 (float, * 0.01)
-    char _gap80[4];
-};
-static_assert(sizeof(EESoundRecord) == 132, "on-disk record: 132 bytes on every target");
-
-// FUNCTION: EXE 0x4da600
-// Creates an empty, unloaded sound with no sample
-EESoundObject::EESoundObject()
+// A text into the Rust side's sink
+static void EEPreloadMediaText(int64_t inSink, const char* inText)
 {
-    this->mVolume = 0.0f;
-    this->mSampleID = 0;
-    this->mMaxInstances = 0;
-    this->mCategory = 0;
-    this->mL24 = 0;
-    this->mMediaCount = 0;
-    this->mLooping = false;
-    this->mIsLoading = false;
+    ee_preload_media_text_push((EePreloadMediaText*)inSink, (const uint8_t*)inText, strlen(inText));
 }
 
-// Compiler-generated: the ??_G of the virtual dtor (calls it out of line):
-// TEMPLATE: EXE 0x4da638
+extern std::vector<EEMedia*> gMediaTable;   // (EEGraphicObject.cpp)
+extern URandomIntegers gMusicRandom;        // (EEMusicObject.cpp)
+TSCriticalSection* EEMusicDatabaseLock();   // (EEMusicObject.cpp: that unit's sDatabaseLock)
 
-// FUNCTION: EXE 0x4da654
-// Destroys the sound, unloading its sample if it is loaded
-EESoundObject::~EESoundObject()
+// The graphic object's name slots in its table's order (preload_media.rs GraphicName)
+static UString** EEGraphicObjectName(EEGraphicObject* inObject, int64_t inSlot)
 {
-    if (this->mMediaCount > 0) {
-        this->mMediaCount = 1;
-        this->UnloadMedia();
+    return inSlot == 0 ? &inObject->mFileName : inSlot == 1 ? &inObject->mTextureName : inSlot == 30 ? &inObject->mShadowModelName : inSlot == 31 ? &inObject->mShadowTextureName : (inSlot & 1) == 0 ? &inObject->mTextureNames[(inSlot - 2) / 2] : &inObject->mModelNames[(inSlot - 2) / 2];
+}
+
+#define GO(x) static_cast<EEGraphicObject*>((EEMedia*)(x))
+#define GFX(x) ((EEGraphicEffect*)(x))
+#define SO(x) ((EESoundObject*)(x))
+#define SPEC(x) ((FSFileSpec*)(x))
+#define MO(x) ((EEMusicObject*)(x))
+
+// The media objects' calls (ee_game preload_media.rs EePreloadMediaCpp): p the object named, a the integers, f the
+// floats
+extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EePreloadMediaCpp O;
+    switch (inOp) {
+    case O::FilePrint: fprintf(*SPEC(p), "%s", (const char*)a[0]);
+        break;
+    case O::MediaTableLen: return (int64_t)gMediaTable.size();
+    case O::MediaTableAt: return (int64_t)(intptr_t)gMediaTable[(size_t)a[0]];
+    case O::MediaTableDelete: delete gMediaTable[(size_t)a[0]];
+        break;
+    case O::MediaTableClear: gMediaTable.resize(0);
+        break;
+    case O::GraphicMediaCount: return GO(p)->mMediaCount;
+    case O::GraphicFileName: EEPreloadMediaText(a[0], (const char*)*GO(p)->mFileName);
+        break;
+    case O::TurretCount: return (int64_t)((EEGraphicObject*)p)->mTurretParts.size();
+    case O::TurretModel: return (int64_t)(intptr_t)((EEGraphicObject*)p)->mTurretParts[(size_t)a[0]]->mModel;
+    case O::EffectSetLinked: *(a[0] == 0 ? &GFX(p)->mLinkedEffect1 : a[0] == 1 ? &GFX(p)->mLinkedEffect2 : &GFX(p)->mLinkedEffect3) = GFX(a[1]);
+        break;
+    case O::EffectId: return GFX(p)->mID;
+    case O::EffectDereference: GFX(p)->Dereference();
+        break;
+    case O::EffectGraphic: return (int64_t)(intptr_t)static_cast<EEMedia*>(GFX(p)->mGraphicObject);
+    case O::EffectKind: return GFX(p)->mKind;
+    case O::PhysicsRandom: return gPhysics->GetRandom((long)a[0], (long)a[1]);
+    case O::SoundCount: return (int64_t)gSoundObjects.size();
+    case O::SoundAt: return (int64_t)(intptr_t)gSoundObjects[(size_t)a[0]];
+    case O::SoundDelete: delete gSoundObjects[(size_t)a[0]];
+        break;
+    case O::SoundsClear: gSoundObjects.resize(0, NULL);
+        break;
+    case O::SoundMediaCount: return SO(p)->mMediaCount;
+    case O::SoundName: EEPreloadMediaText(a[0], (const char*)SO(p)->mName);
+        break;
+    case O::SoundLoad: return (int64_t)(SO(p)->mSampleID = gSoundManager->Load(SO(p)->mName, SO(p)->mCategory, SO(p)->mMaxInstances));
+    case O::SoundPlay: return (int64_t)gSoundManager->Play(SO(p)->mSampleID, f[0], f[1], f[2], false, NULL);
+    case O::SoundRegisterOneShot: gSoundManager->RegisterOneShotSound(SO(p)->mSampleID, (unsigned long)a[0]);
+        break;
+    case O::SoundUnload: gSoundManager->Unload(SO(p)->mSampleID);
+        break;
+    case O::SpecNew: return (int64_t)(intptr_t)new FSFileSpec;
+    case O::SpecDelete: delete SPEC(p);
+        break;
+    case O::SpecSetStartupVolume: SPEC(p)->SetVolume(gStartupVolume);
+        break;
+    case O::SpecSetMusicDirectory: SPEC(p)->SetDirectory(gStartupDirectory + "Data\Music\\");   // (sic: "\M" is an M)
+        break;
+    case O::SpecGetFirstFile: return SPEC(p)->GetFirstFile((const char*)a[0], *SPEC(a[1]));
+    case O::SpecOpenRead: return SPEC(p)->FOpen("r");
+    case O::SpecClose: return SPEC(p)->Close();
+    case O::ScanName: return fscanf((FILE*)*SPEC(p), "%255s\n", (char*)a[0]);
+    case O::ScanFloat: return fscanf((FILE*)*SPEC(p), "%f\n", (float*)a[0]);
+    case O::EpochCount: return (int64_t)EEGetRules().mEpochs.size();
+    case O::EpochMusicLen: return (int64_t)EEGetRules().mEpochs[(size_t)a[0]].mMusic.size();
+    case O::EpochMusicAt: return EEGetRules().mEpochs[(size_t)a[0]].mMusic[(size_t)a[1]];
+    case O::SongReference: ((EEMusicObject*)p)->Reference();
+        break;
+    case O::SongDereference: ((EEMusicObject*)p)->Dereference();
+        break;
+    // the tables' loads and the media uses
+    case O::FileOpenRead: return ((FSFile*)p)->Open(kFileAccessRead);
+    case O::FileClose: return ((FSFile*)p)->Close();
+    case O::NameNew: return (int64_t)(intptr_t)new UString;
+    case O::NameDelete: delete (UString*)p;
+        break;
+    case O::NameLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
+    case O::SoundsResize: gSoundObjects.resize((size_t)a[0], NULL);
+        break;
+    case O::SoundNew: return (int64_t)(intptr_t)new EESoundObject;
+    case O::SoundFields: return (int64_t)(intptr_t)static_cast<EeDataSoundFields*>(SO(p));
+    case O::SoundNameLoad: return SO(p)->mName.Load(*(FSFile*)a[0]);
+    case O::SoundSet: gSoundObjects[(size_t)a[0]] = SO(a[1]);
+        break;
+    case O::SoundUse: return (int64_t)(intptr_t)static_cast<EeDataMediaUse*>(SO(p));
+    case O::SoundSetSample: SO(p)->mSampleID = (unsigned long)a[0];
+        break;
+    case O::SoundLock: return (int64_t)(intptr_t)sDatabaseLock.mLock;
+    case O::MusicLock: return (int64_t)(intptr_t)EEMusicDatabaseLock();
+    case O::LockEnter: ((TSCriticalSection*)p)->Enter();
+        break;
+    case O::LockLeave: ((TSCriticalSection*)p)->Leave();
+        break;
+    case O::MediaTableResize: gMediaTable.resize((size_t)a[0], NULL);
+        break;
+    case O::MediaTableSet: gMediaTable[(size_t)a[0]] = (EEMedia*)a[1];
+        break;
+    case O::GraphicNew: return (int64_t)(intptr_t)static_cast<EEMedia*>(new EEGraphicObject);
+    case O::GraphicFields: return (int64_t)(intptr_t)static_cast<EeDataGraphicObjectFields*>(GO(p));
+    case O::GraphicName: *EEGraphicObjectName(GO(p), a[0]) = new UString((const char*)*(UString*)a[1]);
+        break;
+    case O::GraphicSetSound: (a[0] ? GO(p)->mSounds2 : GO(p)->mSounds1)[a[1]] = SO(a[2]);
+        break;
+    case O::GraphicNoFrames: (a[0] ? GO(p)->mSound2Frames : GO(p)->mSound1Frames)[a[1]] = -1;
+        break;
+    case O::GraphicMediaIndex: return GO(p)->mMediaIndex;
+    case O::EffectNew: return (int64_t)(intptr_t)new EEGraphicEffect(*(const EeDataGraphicEffectFields*)a[0], static_cast<EEGraphicObject*>(EEMedia::Get((unsigned long)a[1])));
+    case O::MusicNew: return (int64_t)(intptr_t)new EEMusicObject((const unsigned char*)a[0]);
+    case O::MusicSeed: gMusicRandom.SetSeed(TMGetTime());
+        break;
+    case O::RulesMusicFromFlags: EEGetRules().SetMusicFromFlags((long)a[0], (bool*)a[1], 14);
+        break;
+    case O::MusicUse: return (int64_t)(intptr_t)static_cast<EeDataMediaUse*>(MO(p));
+    case O::MusicLoadScore: return gConductor->GetConductor().LoadScore(MO(p)->mFileName, *(long*)a[0]);
+    case O::MusicSetScore: MO(p)->mScoreID = (long)a[0];
+        break;
+    case O::MusicUnloadScore: return gConductor->GetConductor().UnloadScore(MO(p)->mScoreID);
+    case O::GraphicNameDelete: delete *EEGraphicObjectName(GO(p), a[0]);
+        break;
+    case O::MediaForceUnload: return a[0] ? (SO(p)->mMediaCount = 1, SO(p)->UnloadMedia()) : (GO(p)->mMediaCount = 1, GO(p)->UnloadMedia());
+    case O::PartsCount: return a[0] == 0 ? GO(p)->mOrbitals.size() : a[0] == 1 ? GO(p)->mTurretParts.size() : GO(p)->mWheels.size();
+    case O::PartDelete: a[0] == 0 ? delete GO(p)->mOrbitals[a[1]] : a[0] == 1 ? delete GO(p)->mTurretParts[a[1]] : delete GO(p)->mWheels[a[1]];
+        break;
+    case O::PartsClear: a[0] == 0 ? GO(p)->mOrbitals.clear() : a[0] == 1 ? GO(p)->mTurretParts.clear() : GO(p)->mWheels.clear();
+        break;
     }
-}
-
-// FUNCTION: EXE 0x4da680
-// Reads the sound table (name, instance limit, category, looping, volume percent); returns the last read result
-long EESoundObject::LoadTable(FSFile* inFile)
-{
-    unsigned long theCount = 0;
-    unsigned long theRead = 0;
-    unsigned long i;
-    EESoundRecord theRecord;
-    inFile->Open(kFileAccessRead);
-    long theResult = inFile->Read(theCount);
-    if (theResult == kErrorOK) {
-        gSoundObjects.resize(theCount, NULL);
-        for (i = 0; i < theCount; i++) {
-            EESoundObject* theSound = new EESoundObject;
-            theSound->mName.Load(*inFile);
-            theResult = inFile->Read(reinterpret_cast<unsigned char*>(&theRecord), sizeof(theRecord), theRead);
-            theSound->mMaxInstances = theRecord.mMaxInstances;
-            theSound->mCategory = theRecord.mCategory;
-            theSound->mL24 = theRecord.mUnusedPriority;
-            theSound->mLooping = theRecord.mLooping;
-            theSound->mVolume = theRecord.mVolume * 0.01f;
-            gSoundObjects[i] = theSound;
-        }
-    }
-    inFile->Close();
-    return theResult;
-}
-
-// FUNCTION: EXE 0x4da747
-// Deletes every sound of the table and empties it
-void EESoundObject::UnloadTable()
-{
-    for (unsigned long i = 0; i < gSoundObjects.size(); i++)
-        delete gSoundObjects[i];
-    gSoundObjects.resize(0, NULL);
-}
-
-// FUNCTION: EXE 0x4da787
-// Writes to the file each sound that is still loaded, with its name and use count
-void EESoundObject::Dump(FSFileSpec& inFile)
-{
-    fprintf(inFile, "\n\n**********Sound Object Table*********\n\n");
-    for (unsigned long i = 0; i < gSoundObjects.size(); i++) {
-        EESoundObject* theSound = gSoundObjects[i];
-        if (theSound != NULL && theSound->mMediaCount > 0)
-            fprintf(inFile, "\t%s has a media count of %ld\n", (const char*)theSound->mName, theSound->mMediaCount);
-    }
-}
-
-// FUNCTION: EXE 0x4da7e6
-// Loads the sound's sample on first use (counting later uses, which wait for the load); returns 9 on failure
-long EESoundObject::LoadMedia()
-{
-    sDatabaseLock.mLock->Enter();
-    long theResult = 0;
-    if (this->mMediaCount == 0) {
-        this->mMediaCount = 1;
-        this->mIsLoading = true;
-        sDatabaseLock.mLock->Leave();
-        if (this->mName.GetLength() > 0) {
-            this->mSampleID = gSoundManager->Load(this->mName, this->mCategory, this->mMaxInstances);
-            theResult = !UIsNone32(this->mSampleID) ? 0 : 9;
-        } else {
-            theResult = 9;
-        }
-        sDatabaseLock.mLock->Enter();
-        this->mIsLoading = false;
-    } else {
-        this->mMediaCount++;
-        sDatabaseLock.mLock->Leave();
-        while (this->mIsLoading == true)
-            PlatSleep(1);
-        sDatabaseLock.mLock->Enter();
-    }
-    sDatabaseLock.mLock->Leave();
-    return theResult;
-}
-
-// ICF-FOLDED: EXE 0x4b62d3
-// Sets the sound's volume (folded with EEContagionHelper::SetFunctor in the original: the store to +0x14; a float
-// argument and a pointer argument are passed in different registers on x64)
-void EESoundObject::SetVolume(float inVolume)
-{
-    this->mVolume = inVolume;
-}
-
-// FUNCTION: EXE 0x4da891
-// Plays the sound once at full volume, centred, normal pitch
-void EESoundObject::Play()
-{
-    this->Play(1.0f, 0.0f, 1.0f);
-}
-
-// FUNCTION: EXE 0x4da8a9
-// Loads the sample and plays it once as a one-shot at the given volume, pan and pitch; returns 9 on failure
-long EESoundObject::Play(float inVolume, float inPan, float inPitch)
-{
-    long theResult = 0;
-    if (this->mName.GetLength() > 0) {
-        this->mSampleID = gSoundManager->Load(this->mName, this->mCategory, this->mMaxInstances);
-        if (UIsNone32(this->mSampleID))
-            theResult = 9;
-    } else
-        theResult = 9;
-    if (theResult == 0) {
-        unsigned long theHandle = gSoundManager->Play(this->mSampleID, inVolume, inPan, inPitch, false, NULL);
-        if (!UIsNone32(theHandle)) {
-            gSoundManager->RegisterOneShotSound(this->mSampleID, theHandle);
-        } else {
-            theResult = 9;
-            gSoundManager->Unload(this->mSampleID);
-        }
-    }
-    return theResult;
-}
-
-// FUNCTION: EXE 0x4da92e
-// Counts one use down; on the last use unloads the sample. Returns 0
-long EESoundObject::UnloadMedia()
-{
-    while (this->mIsLoading == true)
-        PlatSleep(1);
-    sDatabaseLock.mLock->Enter();
-    if (this->mMediaCount == 1) {
-        this->mMediaCount = 0;
-        gSoundManager->Unload(this->mSampleID);
-        this->mSampleID = 0;
-    } else if (this->mMediaCount > 1) {
-        this->mMediaCount--;
-    }
-    sDatabaseLock.mLock->Leave();
     return 0;
 }
-
-// The init chains (the scheduler critical section, then gSoundObjects: its dtor is guarded in the original):
-// SYNTHETIC: EXE 0x4da56d
-// SYNTHETIC: EXE 0x4da577
-// SYNTHETIC: EXE 0x4da58f
-// SYNTHETIC: EXE 0x4da59b
-// SYNTHETIC: EXE 0x4da5b6
-// SYNTHETIC: EXE 0x4da5c0
-// SYNTHETIC: EXE 0x4da5e6
-// SYNTHETIC: EXE 0x4da5f2

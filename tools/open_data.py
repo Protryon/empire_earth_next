@@ -1,4 +1,4 @@
-"""open_data: the game's data as one loose Data tree (open formats where they exist) and the bundle a playthrough needs.
+"""open_data: the game's data as one loose Data tree in open formats only, and the bundle a playthrough needs.
 
   python -I tools/open_data.py build OUT [--game DIR] [--base DIR] [--force]
         OUT/Data: every file of both data.ssa archives and of both installs' loose Data, merged in the game's search
@@ -30,7 +30,7 @@ The merge follows the original game's data path (EEShowSinglePlayerScreen; tools
 Data folder, the original game's Data folder, this install's data.ssa, the original game's data.ssa. The first place
 that has a name (compared without case) wins. The original game's folder therefore beats this install's archive; the
 build reports every such clash. Left out: Data\\dxm (a community mod), the data.ssa archives themselves, Bink movies
-(.bik; tools/make_play_dir.py --movies converts them) and the original game's own campaigns (its Data\\Campaigns:
+(.bik: the game has no movie player) and the original game's own campaigns (its Data\\Campaigns:
 Art of Conquest never lists them; merged in, they would appear as custom campaigns). The campaign archives (Data\\Campaigns\\*.ssa) stay archives: a
 campaign is a package by design (its name, description, author, password and required civilization are archive tags,
 the campaign editor writes .ssa files, built-in campaigns are checked against the archive's checksum and the progress
@@ -52,6 +52,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'tools' / 'eemodel'))
 sys.path.insert(0, str(ROOT / 'tools' / 'eedata'))
+sys.path.insert(0, str(ROOT / 'tools'))   # dls2sf2
 import sources   # noqa: E402  (tools/eemodel: the game's data path)
 import ssa       # noqa: E402
 
@@ -61,12 +62,13 @@ DB_TEXT = ROOT / 'data' / 'db'      # the db tables as text and the rules docume
 
 
 def converters_hash():
-    """A hash of the code that decides a tree's content (this tool and eemodel, the media's converters): a tree built
-    by other code is stale and the harness rebuilds it. tools/eedata is not in it: the tree's Data/db is the
+    """A hash of the code that decides a tree's content (this tool, eemodel and dls2sf2, the media's converters): a
+    tree built by other code is stale and the harness rebuilds it. tools/eedata is not in it: the tree's Data/db is the
     repository's data/db (db_hash; a converter change comes with a db-regen of data/db, eedata.py check (d))."""
     import hashlib
     h = hashlib.sha256()
-    for p in sorted([pathlib.Path(__file__).resolve(), *(ROOT / 'tools' / 'eemodel').glob('*.py')]):
+    for p in sorted([pathlib.Path(__file__).resolve(), ROOT / 'tools' / 'dls2sf2.py',
+                     *(ROOT / 'tools' / 'eemodel').glob('*.py')]):
         h.update(p.name.encode() + b'\0' + p.read_bytes().replace(b'\r\n', b'\n'))
     return h.hexdigest()[:16]
 
@@ -204,7 +206,34 @@ SKIP_DIRS = {'dxm'}                       # Data\dxm: a community mod
 # the original game's own campaigns: Art of Conquest never lists them (its campaign screen lists its own
 # Data\Campaigns; the original's were reachable only by name), merged in they would appear as custom campaigns
 BASE_ONLY_SKIP = {'campaigns'}
-SKIP_EXT = {'.bik'}                      # movies: converted by make_play_dir.py --movies
+SKIP_EXT = {'.bik'}                      # movies: the game has no movie player (2026-11-17)
+BINARY_EXT = ('.cem', '.sst', '.tga', '.dls')   # the binary forms the game no longer reads (RUST_PLAN D9), anywhere
+
+
+def binary_form(low):
+    """whether a file (its lower-case name in Data, backslashes) is a binary form the game does not read: a model,
+    texture or Targa picture, a DLS instrument bank (the music's banks are SoundFonts), or a db\\*.dat file (the
+    db tables are read as text only)"""
+    return low.endswith(BINARY_EXT) or (low.startswith('db\\') and low.endswith('.dat'))
+
+
+def lobby_page(low):
+    """whether a file is one of the lobby's text pages (shown as plain text: PORT_LEARNINGS "The lobby without
+    HTML"), Windows-1252 in the retail data; the lobby's .cfg files are UTF-16 and stay as they are"""
+    return low.startswith('wonlobby resources\\') and low.endswith(('.html', '.htm', '.txt'))
+
+
+def page_utf8(raw):
+    """a lobby page's bytes as UTF-8: Windows-1252 converted (the five undefined bytes as the C1 controls); a page
+    that already is UTF-8 is left alone"""
+    try:
+        raw.decode('utf-8')
+        return raw
+    except UnicodeDecodeError:
+        return ''.join(chr(b) if 0x80 <= b <= 0x9f and bytes([b]).decode('cp1252', 'ignore') == '' else
+                       bytes([b]).decode('cp1252') for b in raw).encode('utf-8')
+
+
 ROOT_FILES = ['WONLobby.cfg', 'zzWONVersion.cfg']
 # empty folders the game expects (it creates the user folders itself too)
 EMPTY_DIRS = ['Saved Games', 'Scenarios', 'Unit AI Scripts', 'Movies', 'Music']
@@ -219,7 +248,8 @@ What this is
   Data folder: the contents of both retail data.ssa archives (Art of Conquest and the original Empire Earth) and
   the original game's loose data, merged in the game's own search order. The database tables are text (CSV/YAML),
   the models glTF 2.0 and the textures PNG; sounds (.wav, .mp3), unit AI scripts (.tai), random map scripts (.rmv),
-  civilizations (.civ), the music (DirectMusic .sgt/.sty/.dls) and the campaign packages (.ssa) are as shipped.
+  civilizations (.civ), the music (DirectMusic .sgt/.sty) and the campaign packages (.ssa) are as shipped; the
+  music's instrument banks (DLS) are SoundFont 2 files (.sf2, made by tools/dls2sf2.py).
   Neither a data.ssa archive nor an installation of the original Empire Earth is needed.
 
 How to use it
@@ -229,7 +259,7 @@ How to use it
   tools/make_play_dir.py in the source repository prepares such a folder from this bundle.
 
 Not included
-  Movies (no .bik on the source installation; make_play_dir.py --movies converts them from a retail disc).
+  Movies (the game has no movie player: it skips the intro's and the scenarios' movies).
 
 Contents
   Data/            the game data (Data/db: tables as text; Data/Models: glTF; Data/Textures: PNG)
@@ -327,14 +357,59 @@ def db_tables():
     return spec
 
 
+BUILDING_STALE_S = 30 * 60   # a build folder untouched this long belongs to a builder that died
+
+
+def building_dir(tree):
+    """where a build of tree is made before it replaces tree (its existence: a build in progress)"""
+    tree = pathlib.Path(tree)
+    return tree.with_name(tree.name + '.building')
+
+
+def wait_for_build(tree, timeout=BUILDING_STALE_S):
+    """wait while another process builds tree (its .building folder exists and is fresh) -> True if one ran"""
+    b, waited, t0 = building_dir(tree), False, time.time()
+    while b.exists() and time.time() - b.stat().st_mtime < BUILDING_STALE_S and time.time() - t0 < timeout:
+        if not waited:
+            print(f'data: {tree} is being built by another process: waiting', flush=True)
+        waited = True
+        time.sleep(5)
+    return waited
+
+
 def cmd_build(a, out=None):
+    """Build the tree beside its place (OUT.building), then swap it in: a reader (tools/sim.py's stage, the
+    harness) never sees a half-built tree. Round 14's sim_editor --civbuilder failures were a stage copied from a
+    tree that the harness's rebuild had emptied (no Random Map Scripts yet)."""
     out = outside_repo(out or a.out)
     if out.exists():
         if not a.force:
             sys.exit(f'{out} exists: pass --force to replace it')
         if not (out / 'open_data.json').exists():
             sys.exit(f'{out} exists and was not made by this tool (no open_data.json): refusing to delete it')
-        shutil.rmtree(out)
+    tmp = building_dir(out)
+    if wait_for_build(out):
+        print(f'data: another process built {out}: building it again', flush=True)
+    if tmp.exists():   # a dead builder's
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+    _build_into(a, tmp)
+    old = out.with_name(out.name + f'.old-{os.getpid()}')
+    for attempt in range(20):   # (Windows: a scanner or indexer can hold the folder for a moment)
+        try:
+            if out.exists():
+                out.rename(old)
+            tmp.rename(out)
+            break
+        except OSError:
+            if attempt == 19:
+                raise
+            time.sleep(1)
+    shutil.rmtree(old, ignore_errors=True)   # (files a running stage holds stay until it exits)
+    return out
+
+
+def _build_into(a, out):
     t0 = time.time()
     dirs, plcs = places(a.game, a.base)
     if len(dirs) < 2:
@@ -383,13 +458,39 @@ def cmd_build(a, out=None):
             converted.add(low)
     report['models_gltf'] = len(models)
     report['textures_png'] = len(pngs)
+    # the music's DLS instrument banks -> SoundFont 2 (tools/dls2sf2.py: dmusic's own conversion, written out once),
+    # next to their segments and styles under the same name; a gm.dls (the general MIDI set) the same way, to gm.sf2
+    import dls2sf2
+    banks = 0
+    for low, p in sorted(winner.items()):
+        if not low.endswith('.dls'):
+            continue
+        raw = (p.folder / p.names[low].replace('\\', os.sep)).read_bytes() if p.folder is not None else p.read(low)
+        name = spell(p.names[low], spelled)
+        target = data / (name[:-4] + '.sf2').replace('\\', os.sep)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(dls2sf2.convert(raw, pathlib.PureWindowsPath(name).stem))
+        converted.add(low)
+        banks += 1
+    report['music_sf2'] = banks
+    # a binary form without an open one (a db file with no text form, a model that is not a model): left out
+    report['dropped'] = sorted(p.label + ':' + p.names[low] for low, p in winner.items()
+                               if low not in converted and binary_form(low))
+    for d in report['dropped']:
+        print(f'  dropped (binary form, no open form): {d}', flush=True)
     copied = collections.Counter()
     for low, p in sorted(winner.items()):
-        if low in converted:
+        if low in converted or binary_form(low):
             continue
         target = data / spell(p.names[low], spelled).replace('\\', os.sep)
         target.parent.mkdir(parents=True, exist_ok=True)
-        if p.folder is not None:
+        if lobby_page(low):
+            # the lobby's text pages (help, news, the message of the day) are Windows-1252 in the retail data: the
+            # game's text is UTF-8 (RUST_PLAN D6), so they are converted
+            raw = (p.folder / p.names[low].replace('\\', os.sep)).read_bytes() if p.folder is not None else p.read(low)
+            target.write_bytes(page_utf8(raw))
+            report['lobby_pages'] = report.get('lobby_pages', 0) + 1
+        elif p.folder is not None:
             shutil.copy2(p.folder / p.names[low].replace('\\', os.sep), target)
         else:
             target.write_bytes(p.read(low))
@@ -413,7 +514,6 @@ def cmd_build(a, out=None):
     for k, v in report['shadowed'].items():
         print(f'  shadowed: {v} files of {k}', flush=True)
     print(f'tree: {report["files"]} files in {time.time() - t0:.0f} s -> {out}', flush=True)
-    return out
 
 
 def cmd_db_regen(a):
@@ -484,6 +584,8 @@ def check_tree(root):
                 problems.append(f'{rel}: a data.ssa archive')
             if p.suffix.lower() == '.bik':
                 problems.append(f'{rel}: a Bink movie')
+            if low[0] == 'data' and binary_form('\\'.join(low[1:])):
+                problems.append(f'{rel}: a binary form (the game reads only the open forms)')
             stem = p.stem.lower()
             sib = p.with_suffix
             if p.suffix.lower() == '.cem' and (sib('.gltf').exists() or sib('.glb').exists()):

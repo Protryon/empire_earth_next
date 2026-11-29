@@ -1,28 +1,42 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GETransformation.h (RECONSTRUCTION). Requires GE2DPoint.h, GEVector.h,
-// GE3DPoint.h, GEOrientation.h. GETransformation.cpp sits at ~0x100349e4; the small members (0x1000d5a1..0x1000d9d3)
-// are emitted first by GE3DPoint.cpp, in the same pattern as the GE2DPoint.cpp block (see lle/GE2DPoint.h): they
-// look header-inline, but the plug-ins import Apply(GEVector) and the ctor, so they are defined in GE3DPoint.cpp.
+// C:\EEX\Low-Level Engine\Graphics Engine\GETransformation.h (RECONSTRUCTION). Requires GE2DPoint.h, GE3DPoint.h
+// (GEVector). GEOrientation (GEOrientation.h in the original) is here too (LLE/UI round 2). The matrix algorithms
+// are Rust (ee_base transform.rs, ee_render geval values.rs; lle/GERust.h): the simulation copies transformations
+// everywhere, as the sixteen floats as they are (bit for bit), and compares them as IEEE does (a NaN never equals).
 #ifndef LLE_GETRANSFORMATION_H
 #define LLE_GETRANSFORMATION_H
 
-class UString;
-class FSFile;
-class GE3DLine;
-class GE3DPlane;
+#include "lle/GERust.h"
 
-class LLE_API GETransformation {            // sizeof 0x40 (SizeOf 0xd98d): row-major 4x4, translation in column 3
+#include "lle/LLEForward.h"
+#include "rust/base/records.h"
+
+// C:\EEX\Low-Level Engine\Graphics Engine\GEOrientation.h (RECONSTRUCTION, minimal: what GETransformation's
+// orientation overloads read). Yaw/pitch/roll order from GETransformation::Rotate(const GEOrientation&) 0xd828.
+class GEOrientation : public EeGeOrientation {   // the Rust record (mYaw, mPitch, mRoll; rust/base/math.h)
 public:
-    GETransformation();                     // identity (imported by Default.dll)
+    GEOrientation() : EeGeOrientation{0.0f, 0.0f, 0.0f} {}
+    GEOrientation(float inYaw, float inPitch, float inRoll) : EeGeOrientation{inYaw, inPitch, inRoll} {}
+    float GetYaw() const { return this->mYaw; }  // exported 0x10011ec0 (ICF `fld [ecx]; ret`)
+    float GetPitch() const { return this->mPitch; }
+    float GetRoll() const { return this->mRoll; }
+    // yaw, pitch and roll from (to) an open file; kErrorNotOpen when it is not open
+    template <class F> long Load(F& inFile) { return ee_ge_orientation_load(GERust(*this), GERustFile(inFile)); }
+    template <class F> long Save(F& inFile) { return ee_ge_orientation_save(GERust(*this), GERustFile(inFile)); }
+    void SetPitch(float inPitch) { this->mPitch = inPitch; }
+    void SetRoll(float inRoll) { this->mRoll = inRoll; }
+    void SetYaw(float inYaw) { this->mYaw = inYaw; }
+};
+
+class GETransformation : public EeGeTransformation {   // the Rust record (mMatrix: row-major 4x4, the translation in
+public:                                                // column 3; rust/base/math.h)
+    GETransformation() { ee_ge_t_identity(GERust(*this)); }
     // inline (COMDAT 0x1000d5a1 in GE3DPoint.cpp's block): leaves the matrix uninitialized; Revolve/Rotate/Scale
     // (0x3513a..) construct their temporaries with no call, and no module imports it
     GETransformation(bool inInitialize) {}
-    GETransformation(const float inMatrix[4][4]);
-    // exported out of line (0x10034a36, ICF-folded with operator= and the matrix ctor); GEViewport's implicit
-    // copy ctor calls it
-    GETransformation(const GETransformation& inTransformation);
-    GETransformation& operator=(const GETransformation& inTransformation);   // out of line (0x10034a36)
-    bool operator==(const GETransformation& inTransformation);
-    bool operator==(const GE3DPoint& inPoint) const;
+    GETransformation(const float inMatrix[4][4]) { ee_ge_t_copy(GERust(*this), reinterpret_cast<const float(*)[4][4]>(inMatrix)); }
+    bool operator==(const GETransformation& inTransformation)   // all sixteen elements
+        { return ee_ge_t_equal(GERust(*this), GERust(inTransformation)); }
+    bool operator==(const GE3DPoint& inPoint) const { return ee_ge_t_at_point(GERust(*this), GERust(inPoint)); }
     void Apply(const GE2DPoint& inPoint, GE2DPoint& outPoint) const
     {
         outPoint.mX = inPoint.GetY() * this->mMatrix[0][1] + inPoint.GetX() * this->mMatrix[0][0] + this->mMatrix[0][3];
@@ -40,100 +54,54 @@ public:
         outVector.mY = inVector.GetX() * this->mMatrix[1][0] + inVector.GetZ() * this->mMatrix[1][2] + inVector.GetY() * this->mMatrix[1][1];
         outVector.mZ = inVector.GetX() * this->mMatrix[2][0] + inVector.GetZ() * this->mMatrix[2][2] + inVector.GetY() * this->mMatrix[2][1];
     }
-    void Apply(const GETransformation& inTransformation, GETransformation& outTransformation) const;
-    void Apply(const GE3DLine& inLine, GE3DLine& outLine) const;
-    void Apply(const GE3DPlane& inPlane, GE3DPlane& outPlane) const;
-    void ConvertToOrientation(GEOrientation& outOrientation) const;
-    float DistanceTo(const GE3DPoint& inPoint) const;
-    float DistanceTo(const GETransformation& inTransformation) const;
-    float DistanceSquaredTo(const GE3DPoint& inPoint) const;
-    float DistanceSquaredTo(const GETransformation& inTransformation) const;
-    void Dump() const;
-    unsigned long GetChecksum() const;
+    // this x other into outTransformation (the bottom row copied from the other)
+    void Apply(const GETransformation& inTransformation, GETransformation& outTransformation) const
+        { ee_ge_t_compose(GERust(*this), GERust(inTransformation), GERust(outTransformation)); }
+    void Apply(const GE3DLine& inLine, GE3DLine& outLine) const { ee_ge_t_apply_line(GERust(*this), GERust(inLine), GERust(outLine)); }
+    void Apply(const GE3DPlane& inPlane, GE3DPlane& outPlane) const   // its point and normal
+        { ee_ge_t_apply_plane(GERust(*this), GERust(inPlane), GERust(outPlane)); }
+    // yaw, pitch and roll from the rotation part
+    void ConvertToOrientation(GEOrientation& outOrientation) const { ee_ge_t_orientation(GERust(*this), GERust(outOrientation)); }
+    // the distances between positions: to a point with the full-precision square root, between transformations
+    // with the fast one
+    float DistanceTo(const GE3DPoint& inPoint) const { return ee_ge_t_distance_to_point(GERust(*this), GERust(inPoint)); }
+    float DistanceTo(const GETransformation& inTransformation) const { return ee_ge_t_distance_to(GERust(*this), GERust(inTransformation)); }
+    float DistanceSquaredTo(const GE3DPoint& inPoint) const { return ee_ge_t_distance_squared_to_point(GERust(*this), GERust(inPoint)); }
+    float DistanceSquaredTo(const GETransformation& inTransformation) const { return ee_ge_t_distance_squared_to(GERust(*this), GERust(inTransformation)); }
     // inline: the exported COMDAT sits in GE3DPoint.cpp's GETransformation block (0x1000d783); GEQuaternion
     // (0x10023219) reads every element through it (fld + faddp/fsubp, no memory operands)
     float GetElement(unsigned long inRow, unsigned long inColumn) const { return this->mMatrix[inRow][inColumn]; }
-    float GetPitch() const;
-    GE3DPoint GetPosition() const;
-    void GetPosition(GE3DPoint& outPosition) const;
-    float GetRoll() const;
+    GE3DPoint GetPosition() const { return GE3DPoint(this->GetX(), this->GetY(), this->GetZ()); }
+    void GetPosition(GE3DPoint& outPosition) const { outPosition = GE3DPoint(this->GetX(), this->GetY(), this->GetZ()); }
     float GetX() const { return this->mMatrix[0][3]; }  // exported, ICF-folded (0x10058d38)
     float GetY() const { return this->mMatrix[1][3]; }
-    float GetYaw() const;
-    float GetZ() const { return this->mMatrix[2][3]; }  // 0x1000d7c4
-    long Load(FSFile& inFile);
-    void MakeIdentity();
-    void MakeInverse(GETransformation& outInverse) const;
-    void MakeLookAtTransform(GE3DPoint& inEye, GE3DPoint& inTarget);
-    void Normalize();
-    void Revolve(const GEOrientation& inOrientation);
-    void Revolve(float inYaw, float inPitch, float inRoll);
-    void Rotate(const GEOrientation& inOrientation);
-    void Rotate(float inYaw, float inPitch, float inRoll);
-    long Save(FSFile& inFile) const;
+    float GetZ() const { return this->mMatrix[2][3]; }
+    // the sixteen elements from (to) a file, stopping at the first error
+    template <class F> long Load(F& inFile) { return ee_ge_t_load(GERust(*this), GERustFile(inFile)); }
+    void MakeIdentity() { ee_ge_t_identity(GERust(*this)); }
+    template <class F> long Save(F& inFile) const { return ee_ge_t_save(GERust(*this), GERustFile(inFile)); }
     // inline: EE-AOC.exe imports only Scale(x, y, z); GEPhysicalModel::Intersects expands it (GE3DPoint.cpp emits the
     // exported copy 0x1000d848)
     void Scale(float inScale) { this->Scale(inScale, inScale, inScale); }
-    void Scale(float inX, float inY, float inZ);
-    // inline: exported COMDAT in GE3DPoint.cpp's GETransformation block (0x1000d868)
-    void SetElement(unsigned long inRow, unsigned long inColumn, float inValue)
-        { this->mMatrix[inRow][inColumn] = inValue; }
-    void SetOrientationPRY(const GEOrientation& inOrientation);
-    void SetOrientationPRY(float inYaw, float inPitch, float inRoll);
-    void SetOrientationPYR(const GEOrientation& inOrientation);
-    void SetOrientationPYR(float inYaw, float inPitch, float inRoll);
-    void SetOrientationRPY(const GEOrientation& inOrientation);
-    void SetOrientationRPY(float inYaw, float inPitch, float inRoll);
-    void SetOrientationRYP(const GEOrientation& inOrientation);
-    void SetOrientationRYP(float inYaw, float inPitch, float inRoll);
-    void SetOrientationYPR(const GEOrientation& inOrientation);
-    void SetOrientationYPR(float inYaw, float inPitch, float inRoll);
-    void SetOrientationYRP(const GEOrientation& inOrientation);
-    void SetOrientationYRP(float inYaw, float inPitch, float inRoll);
-#ifdef LLE_EXE_HEADERS
-    // inline in the exe's view: the exe imports only SetPosition(MMM) and calls it where this inline's nested
-    // expansion is refused (EEE3DTeleport 0xfb9f6, EEE3DTimeWarp 0xfbec6)
-    void SetPosition(const GE3DPoint& inPosition)
-        { this->SetPosition(inPosition.GetX(), inPosition.GetY(), inPosition.GetZ()); }
-#else
-    void SetPosition(const GE3DPoint& inPosition);
-#endif
+    void Scale(float inX, float inY, float inZ) { ee_ge_t_scale(GERust(*this), inX, inY, inZ); }   // applied before it
+    // the rotation from yaw, pitch and roll applied in the order the name gives (the position kept)
+    void SetOrientationYPR(const GEOrientation& inO) { this->SetOrientationYPR(inO.GetYaw(), inO.GetPitch(), inO.GetRoll()); }
+    void SetOrientationYPR(float inYaw, float inPitch, float inRoll) { this->SetOrientation(4, inYaw, inPitch, inRoll); }
+    void SetOrientation(uint32_t inOrder, float inYaw, float inPitch, float inRoll) { ee_ge_t_set_orientation(GERust(*this), inOrder, inYaw, inPitch, inRoll); }
+    void SetPosition(const GE3DPoint& inPosition) { this->SetPosition(inPosition.GetX(), inPosition.GetY(), inPosition.GetZ()); }
     // inline: SetPosition(const GE3DPoint&) 0xd93d loads z, y, x (call arguments) then stores
     void SetPosition(float inX, float inY, float inZ) { mMatrix[0][3] = inX; mMatrix[1][3] = inY; mMatrix[2][3] = inZ; }
-    void SetScale(float inScale);
-    void SetScale(float inX, float inY, float inZ);
     void SetX(float inX) { this->mMatrix[0][3] = inX; }  // exported, ICF-folded
     void SetY(float inY) { this->mMatrix[1][3] = inY; }
     void SetZ(float inZ) { this->mMatrix[2][3] = inZ; }
-    unsigned long SizeOf();
-    void Translate(const GEVector& inVector);
-    void Translate(float inX, float inY, float inZ) { this->mMatrix[0][3] += inX; this->mMatrix[1][3] += inY; this->mMatrix[2][3] += inZ; }
-    bool Verify() const;
-    void ZeroOrientation();
-    void ZeroOrientation(GETransformation& outTransformation) const;
-
-    float mMatrix[4][4];                    // +0x00
-#ifdef LOWLEVELENGINE_EXPORTS
-    // Inferred guard: a class member (exported ?sTransformationStringID@GETransformation@@0VUString@@B), but every
-    // static data member a TU sees takes a VC6 $E number and the plug-ins' init-chain numbering shows they saw none
-private:
-    static const UString sTransformationStringID;
-#endif
 };
 
-#ifdef LLE_EXE_HEADERS
-// inline in the game's view (EE-AOC.exe imports neither and expands both: EEUGHealUnit's ctor 0x22531b reads the
-// matrix through one base register); the engine exports out-of-line copies (GE3DPoint.cpp 0x1000d794/0x1000d7ac)
-inline GE3DPoint GETransformation::GetPosition() const
+inline GE3DPoint::GE3DPoint(const GETransformation& inTransformation)
+    : EeGe3DPoint{inTransformation.GetX(), inTransformation.GetY(), inTransformation.GetZ()} {}
+inline bool GE3DPoint::operator==(const GETransformation& inTransformation) const
 {
-    return GE3DPoint(this->GetX(), this->GetY(), this->GetZ());
+    return this->GetX() == inTransformation.GetX() && this->GetY() == inTransformation.GetY() &&
+           this->GetZ() == inTransformation.GetZ();
 }
-inline void GETransformation::GetPosition(GE3DPoint& outPosition) const
-{
-    outPosition.mX = this->GetX();
-    outPosition.mY = this->GetY();
-    outPosition.mZ = this->GetZ();
-}
-#endif
 
 #endif

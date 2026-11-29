@@ -1,159 +1,82 @@
 // C:\EEX\Low-Level Engine\Sound Engine\SESoundManager.h (RECONSTRUCTION; SESoundManager.cpp 0x4f08e..0x532d9).
 // Loads sounds into categories and plays instances of them on a mixer's channels; a scavenger thread retires
-// finished instances. Member and type names are provisional unless an export or assert names them.
-// Requires lle/LowLevelEngine.h.
+// finished instances. Whole in Rust (rust/crates/ee_audio/src/sound managerobj.rs, the decisions manager.rs; LLE lane round
+// 6): an SESoundManager* is an EeSoundManager*, made by Create and deleted by Destroy (the original's constructor
+// and destructor); the members are inline forwarders (the C++ the Rust calls
+// back, ee_soundcpp_*, is in Sound Engine.cpp). Requires lle/LowLevelEngine.h.
 #ifndef LLE_SESOUNDMANAGER_H
 #define LLE_SESOUNDMANAGER_H
 
-#include <vector>
-#include <map>
-#include "lle/UMemoryPool.h"
-#include "lle/SESample.h"
+#include "lle/SEMixer.h"
+
+// a none (-1) or paused (-2) id or channel keeps all bits set on LP64, as the C++ stored it (`= -1`)
+inline unsigned long EeSoundWide(uint32_t inValue)
+{
+    return inValue >= 0xfffffffeu ? (unsigned long)(long)(int32_t)inValue : (unsigned long)inValue;
+}
 #include "lle/SESMInstanceNode.h"
 
-class FSPath;
-class TSThread;
-class TSEvent;
+#include "lle/LLEForward.h"
 
-struct SESMSound {                          // proven sizeof 0x18 (mSounds: index * 0x18)
-    UString mName;                          // +0x00 (vector<SESMSound>::_Tidy 0x4e201 destroys a UString per element)
-    std::vector<SESMInstanceNode*>* mInstances; // +0x10 (0: free slot)
-    unsigned long mLoadCount;               // +0x14 (Load: 1 on first load, ++ on reload)
-};
-
-struct SESMCategory {                       // (provisional name)
-    float mPercentage;                      // +0x00 (SetCategoryPercentage)
-    unsigned long mMaxInstances;            // +0x04
-    unsigned long mNumberOfInstances;       // +0x08
-    unsigned long mPriority;                // +0x0c
-};
-
-struct SESMOneShotSound {                   // proven sizeof 0xc (vector at +0x10); (provisional names)
-    SESample* mSample;                      // +0x00 (UpdateOneShotSounds: its mixer channel still playing?)
-    unsigned long mSampleID;                // +0x04 (Unload)
-    unsigned long mInstanceID;              // +0x08 (Stop)
-};
-
-class LLE_API SESoundManager {              // proven sizeof 0x98 (implicit copy ctor 0x4c54d)
-    friend class SESMInstanceNode;          // LastDereference returns the node to sSoundsPool
-    friend struct SESMPausedOrder;          // Scavenger's sort predicate (SESoundManager.cpp)
+class LLE_API SESoundManager : URustView {
 public:
-    SESoundManager(FSPath* inPath, SEMixer* inMixer, unsigned long inCategoryCount, unsigned long inChannelCount);
-    ~SESoundManager();
+    static SESoundManager* Create(FSPath* inPath, SEMixer* inMixer, unsigned long inCategoryCount,
+                                  unsigned long inChannelCount)
+    {
+        return reinterpret_cast<SESoundManager*>(ee_sound_manager_new(inPath, reinterpret_cast<EeSoundMixer*>(inMixer),
+                                                                      (uint32_t)inCategoryCount, (uint32_t)inChannelCount));
+    }
+    static void Destroy(SESoundManager* inManager) { ee_sound_manager_free(reinterpret_cast<EeSoundManager*>(inManager)); }
 
-    static void CleanupMemoryPoolAndDestroyCriticalSections();
-    static void DumpMemoryPoolInfo();
-    SESMInstanceNode* GetAndReferenceSoundInstance(unsigned long inInstanceID);
-    unsigned long GetAvailableChannels() const { return this->mAvailableChannels; }
-    TSCriticalSection* GetCriticalSection() const { return this->mLock; }
-    unsigned long GetHighestTimerDelay() const { return this->mMixer->GetHighestTimerDelay(); }
-    unsigned long GetInstanceID(SESMInstanceNode* inNode);
-    bool GetIsLooping(unsigned long inInstanceID);
-    bool GetIsLooping(SESMInstanceNode* inNode);
-    bool GetIsMuted() { return this->mIsMuted; }
-    bool GetIsPlaying(unsigned long inInstanceID);
-    bool GetIsPlaying(SESMInstanceNode* inNode);
-    float GetMasterVolume() const { return this->mMixer->GetVolume(); }
-    unsigned long GetMaxChannels() const { return this->mMixer->GetMaximumChannelCount(); }
-    float GetPan(unsigned long inInstanceID);
-    float GetPan(SESMInstanceNode* inNode);
-    FSPath* GetPath() const { return this->mPath; }
-    float GetPitch(unsigned long inInstanceID);
-    float GetPitch(SESMInstanceNode* inNode);
-    unsigned long GetSampleID(unsigned long inInstanceID);
-    unsigned long GetSampleID(SESMInstanceNode* inNode);
-    unsigned long GetSampleRate(unsigned long inSampleID);
-    long GetTimeLeftInMilli(unsigned long inInstanceID);
-    long GetTotalPlayTimeInMilli(unsigned long inInstanceID);
-    float GetVolume(unsigned long inInstanceID);
-    static void InitializeSoundsPool(unsigned long inChunkSize, unsigned long inMaxChunks, unsigned long inChunkCount);
-    unsigned long Load(const UString& inName, unsigned long inCategory, unsigned long inMaxInstances);
-    long MixAhead() { return this->mMixer->MixAhead(); }
+    static void DumpMemoryPoolInfo() {}     // empty in this build
+    unsigned long GetInstanceID(SESMInstanceNode* inNode) { return EeSoundWide(ee_sound_manager_node_instance_id(Rust(), Node(inNode))); }
+    bool GetIsLooping(unsigned long inInstanceID) { return ee_sound_manager_is_looping(Rust(), (uint32_t)inInstanceID); }
+    bool GetIsLooping(SESMInstanceNode* inNode) { return ee_sound_manager_node_is_looping(Rust(), Node(inNode)); }
+    bool GetIsPlaying(unsigned long inInstanceID) { return ee_sound_manager_is_playing(Rust(), (uint32_t)inInstanceID); }
+    bool GetIsPlaying(SESMInstanceNode* inNode) { return ee_sound_manager_node_is_playing(Rust(), Node(inNode)); }
+    float GetMasterVolume() const { return ee_sound_manager_master_volume(CRust()); }
+    unsigned long GetMaxChannels() const { return ee_sound_manager_mixer_value(CRust(), 1); }
+    unsigned long GetSampleID(unsigned long inInstanceID) { return EeSoundWide(ee_sound_manager_sample_id(Rust(), (uint32_t)inInstanceID)); }
+    unsigned long GetSampleID(SESMInstanceNode* inNode) { return EeSoundWide(ee_sound_manager_node_sample_id(Rust(), Node(inNode))); }
+    float GetVolume(unsigned long inInstanceID) { return ee_sound_manager_volume(Rust(), (uint32_t)inInstanceID); }
+    // the node pool's chunk sizes: the pool is Rust's, sized as it grows (kept for the interface)
+    static void InitializeSoundsPool(unsigned long inChunkSize, unsigned long inMaxChunks, unsigned long inChunkCount)
+        {}
+    unsigned long Load(const UString& inName, unsigned long inCategory, unsigned long inMaxInstances)
+    {
+        return EeSoundWide(ee_sound_manager_load(Rust(), (const char*)inName, (uint32_t)inCategory, (uint32_t)inMaxInstances));
+    }
     unsigned long Play(unsigned long inSampleID, float inVolume, float inPan, float inPitch, bool inLooping,
-                       char* inDebugName);
+                       char* inDebugName)
+    {
+        return EeSoundWide(ee_sound_manager_play(Rust(), (uint32_t)inSampleID, inVolume, inPan, inPitch, inLooping));
+    }
     SESMInstanceNode* PlayAndReturnReferencedNode(unsigned long inSampleID, float inVolume, float inPan, float inPitch,
-                                                  bool inLooping, char* inDebugName);
-    long RegisterOneShotSound(unsigned long inSampleID, unsigned long inInterval);
-    unsigned long SetCategoryPercentage(unsigned long inCategory, float inPercentage);
-    long SetCategoryPriority(unsigned long inCategory, unsigned long inPriority);
-    void SetIsMuted(bool inMuted) { this->mIsMuted = inMuted; }
-    long SetLatency(unsigned long inMilliseconds) { return this->mMixer->SetLatency(inMilliseconds); }
-    long SetMasterVolume(float inVolume);
-    long SetMaxChannels(unsigned long inCount);
-    long SetPan(unsigned long inInstanceID, float inPan);
-    long SetPan(SESMInstanceNode* inNode, float inPan);
-    void SetPath(FSPath* inPath);
-    long SetPitch(unsigned long inInstanceID, float inPitch);
-    long SetPitch(SESMInstanceNode* inNode, float inPitch);
-    long SetSoundParameters(unsigned long inInstanceID, float inVolume, float inPan, float inPitch);
-    long SetSoundParameters(SESMInstanceNode* inNode, float inVolume, float inPan, float inPitch);
-    long SetVolume(unsigned long inInstanceID, float inVolume);
-    long SetVolume(SESMInstanceNode* inNode, float inVolume);
-    long Stop(unsigned long inInstanceID, bool inImmediately);
-    long Stop(SESMInstanceNode* inNode, bool inImmediately);
-    long StopAllOneShotSounds();
-    long Unload(unsigned long inSampleID);
-protected:
-    static long CreateSoundPoolLock();
-    static void DestroySoundInstance(SESMInstanceNode* inNode);
-    unsigned long GetCategoryPriority(unsigned long inCategory);
-    static SESMInstanceNode* GetNewSoundInstance();
-    float GetVolume2(unsigned long inInstanceID);
-    float GetVolume2(SESMInstanceNode* inNode);
-private:
-    void AddInstanceToPausedQueue(SESMInstanceNode* inNode);
-    unsigned long AddNewSampleToPausedQueue(unsigned long inSampleID, float inVolume, float inPan, float inPitch,
-                                            SESMInstanceNode*& outNode);
-    void AddPrioritizedNodeToPausedQueue(SESMInstanceNode* inNode);
-    void DumpChannel(unsigned long inChannel);
-    unsigned long DumpLowerPrioritySample(unsigned long inPriority, bool inLooping);
-    unsigned long DumpNonPlayingChannels();
-    unsigned long GetCategory(unsigned long inSampleID);
-    unsigned long GetFreeChannel();
-    unsigned long GetMaxCategoryInstances(unsigned long inSampleID);
-    unsigned long GetMaxInstances(unsigned long inSampleID);
-    unsigned long GetNumberOfCategoryInstances(unsigned long inSampleID);
-    unsigned long GetNumberOfInstances(unsigned long inSampleID);
-    SESMInstanceNode* GetPausedInstance(unsigned long inInstanceID, unsigned long* outIndex);
-    SESMInstanceNode* GetPlayingInstance(unsigned long inInstanceID, unsigned long* outChannel);
-    unsigned long GetRandomOffset(SESample* inSample);
-    long GetTimeLeftInMilli(SESMInstanceNode* inNode);
-    long GetTotalPlayTimeInMilli(SESMInstanceNode* inNode);
-    unsigned long ReallyPlayIt(unsigned long inSampleID, unsigned long inChannel, float inVolume, float inPan,
-                               float inPitch, bool inLooping, SESMInstanceNode*& outNode);
-    unsigned long ReplaceCategoryInstance(unsigned long inSampleID);
-    unsigned long ReplaceNonLoopingInstance(unsigned long inSampleID);
-    static unsigned long Scavenger(void* inManager);
-    long SetPan2(unsigned long inInstanceID, float inPan);
-    long SetPan2(SESMInstanceNode* inNode, float inPan);
-    long SetPitch2(unsigned long inInstanceID, float inPitch);
-    long SetPitch2(SESMInstanceNode* inNode, float inPitch);
-    long SetVolume2(unsigned long inInstanceID, float inVolume);
-    long SetVolume2(SESMInstanceNode* inNode, float inVolume);
-    void UpdateOneShotSounds();
-
-    URandom mRandom;                        // +0x00
-    std::vector<SESMOneShotSound> mOneShotSounds;   // +0x10
-    std::vector<SESMInstanceNode*> mChannels;       // +0x20 one per available channel (GetFreeChannel)
-    std::vector<SESMInstanceNode*> mPaused;         // +0x30
-    std::vector<SESMSound> mSounds;                 // +0x40
-    std::vector<SESMCategory*> mCategories;         // +0x50
-    std::map<unsigned long, SESMInstanceNode*> mPausedInstances;   // +0x60 instance ID -> paused node (GetPausedInstance)
-    FSPath* mPath;                          // +0x6c (referenced)
-    SEMixer* mMixer;                        // +0x70
-    TSThread* mScavengerThread;             // +0x74
-    TSEvent* mScavengerThreadFinishedEvent; // +0x78 (ctor ESVERIFY text)
-    TSEvent* mScavengerThreadExitEvent;     // +0x7c (ctor ESVERIFY text)
-    TSCriticalSection* mLock;               // +0x80 (GetCriticalSection)
-    unsigned long mCategoryCount;           // +0x84
-    unsigned long mAvailableChannels;       // +0x88 (GetAvailableChannels)
-    unsigned long mSoundCount;              // +0x8c (Load: mSounds.size())
-    unsigned long mNextInstanceID;          // +0x90
-    bool mIsMuted;                          // +0x94
-
-    static UMemoryPool<SESMInstanceNode> sSoundsPool;   // 0x1012de90 (defined in SESoundManager.cpp)
-protected:
-    static TSCriticalSection* sSoundNodePoolLock;       // 0x1012dec8
+                                                  bool inLooping, char* inDebugName)
+    {
+        return reinterpret_cast<SESMInstanceNode*>(
+            ee_sound_manager_play_node(Rust(), (uint32_t)inSampleID, inVolume, inPan, inPitch, inLooping));
+    }
+    long RegisterOneShotSound(unsigned long inSampleID, unsigned long inInstanceID) { return ee_sound_manager_register_one_shot(Rust(), (uint32_t)inSampleID, (uint32_t)inInstanceID); }
+    unsigned long SetCategoryPercentage(unsigned long inCategory, float inPercent) { return ee_sound_manager_set_category_percentage(Rust(), (uint32_t)inCategory, inPercent); }
+    long SetCategoryPriority(unsigned long inCategory, unsigned long inPriority) { return ee_sound_manager_set_category_priority(Rust(), (uint32_t)inCategory, (uint32_t)inPriority); }
+    void SetIsMuted(bool inMuted) { ee_sound_manager_set_muted(Rust(), inMuted); }
+    long SetLatency(unsigned long inMilliseconds) { return ee_sound_manager_set_latency(Rust(), (uint32_t)inMilliseconds); }
+    long SetMasterVolume(float inVolume) { return ee_sound_manager_set_master_volume(Rust(), inVolume); }
+    long SetMaxChannels(unsigned long inCount) { return ee_sound_manager_set_max_channels(Rust(), (uint32_t)inCount); }
+    void SetPath(FSPath* inPath) { ee_sound_manager_set_path(Rust(), inPath); }
+    long SetSoundParameters(unsigned long inInstanceID, float inVolume, float inPan, float inPitch) { return ee_sound_manager_set_parameters(Rust(), (uint32_t)inInstanceID, inVolume, inPan, inPitch); }
+    long SetSoundParameters(SESMInstanceNode* inNode, float inVolume, float inPan, float inPitch) { return ee_sound_manager_node_set_parameters(Rust(), Node(inNode), inVolume, inPan, inPitch); }
+    long SetVolume(unsigned long inInstanceID, float inVolume) { return ee_sound_manager_set_volume(Rust(), (uint32_t)inInstanceID, inVolume); }
+    long SetVolume(SESMInstanceNode* inNode, float inVolume) { return ee_sound_manager_node_set(Rust(), Node(inNode), 0, inVolume); }
+    long Stop(unsigned long inInstanceID, bool inLetFinish) { return ee_sound_manager_stop(Rust(), (uint32_t)inInstanceID, inLetFinish); }
+    long Stop(SESMInstanceNode* inNode, bool inImmediately) { return ee_sound_manager_stop_node(Rust(), Node(inNode), inImmediately); }
+    long StopAllOneShotSounds() { return ee_sound_manager_stop_all_one_shots(Rust()); }
+    long Unload(unsigned long inSampleID) { return ee_sound_manager_unload(Rust(), (uint32_t)inSampleID); }
+    EeSoundManager* Rust() { return reinterpret_cast<EeSoundManager*>(this); }
+    const EeSoundManager* Rust() const { return reinterpret_cast<const EeSoundManager*>(this); }
+    const EeSoundManager* CRust() const { return reinterpret_cast<const EeSoundManager*>(this); }
+    static EeSoundNode* Node(SESMInstanceNode* inNode) { return reinterpret_cast<EeSoundNode*>(inNode); }
 };
 
 #endif

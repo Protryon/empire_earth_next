@@ -10,6 +10,7 @@
 // Requires ee/RTSWorld.h.
 #ifndef EE_EEWORLD_H
 #define EE_EEWORLD_H
+#include "ee/RTSWorld.h"
 
 class EEGhostUnit;
 class EEComplexUnit;
@@ -17,9 +18,9 @@ class EEComplexUnit;
 #include <deque>
 #include <map>
 #include <vector>
+#include "ee/EEDbList.h"               // gGameVariants
 #include "ee/EECameraControl.h"        // held by value (+0x9d0)
 #include "ee/EEGameOptions.h"          // held by value (+0x110, +0x51c)
-#include "ee/EEStatisticsHistory.h"    // held by value (+0xd8)
 #include "ee/EEVoting.h"               // held by value (+0xb5c)
 
 class EEContagionManager;
@@ -30,28 +31,32 @@ class EEInfluenceTable;
 class EEMap;
 class EEPlayer;
 class EEScenarioManager;
-class EETeam;
 class EEUnit;
 class FSPersistent;
 class TSCriticalSection;
 
 class EEGameVariant;
-extern std::vector<EEGameVariant*> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
+extern EEDbList<EEGameVariant, EeDataList::GameVariants> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
 
 class EEWorld : public RTSWorld {
 public:
-    EEWorld();                              // 0x137ba3
+    EEWorld();
     virtual ~EEWorld();                     // +0x00 (??_G 0x137e2c; dtor 0x137e48)
-    virtual void Clear();                   // +0x08 0x138551
-    void RestartUnits();                    // 0x1388ee (before a scenario starts; provisional name)
+    // +0x08 0x138551
+    virtual void Clear();
     virtual void GetChecksum(ESChecksum& ioChecksum);   // +0x0c 0x1394e7 (RTSWorld's slot)
-    virtual void Reset();                   // +0x10 0x13bba0
+    // +0x10 0x13bba0
+    virtual void Reset();
     virtual void ResortUnit(RTSUnit* inUnit);   // +0x14 0x13c105 (re-sorts the unit's complex unit in its column list; EEUnit::MoveTo)
     virtual void SetCameraTransformation(const GETransformation& inTransformation);  // +0x18 0x13c1d5 (RTSWorld's slot)
-    virtual void SetNumPlayers(unsigned long inNumPlayers);   // +0x1c 0x13c260 (RTSWorld's slot)
-    virtual void SetPopulationLimit(unsigned long inLimit);   // +0x20 0x13c21e
-    virtual void CameraChanged(const GETransformation& inTransformation);  // +0x24 (empty: ICF-folded `ret 4` 0x157269)
-    virtual void PlaceQueuedUnits();        // +0x28 0x13c445
+    // +0x1c 0x13c260 (RTSWorld's slot)
+    virtual void SetNumPlayers(unsigned long inNumPlayers);
+    // +0x20 0x13c21e
+    virtual void SetPopulationLimit(unsigned long inLimit);
+    // +0x24 (empty: ICF-folded `ret 4` 0x157269)
+    virtual void CameraChanged(class GETransformation const &) {  }
+    // +0x28 0x13c445
+    virtual void PlaceQueuedUnits();
     virtual void GameSpeedChanged();        // +0x2c 0x13cdb9
 
     // 0x139528: mCalamityHelper's +0xc (out of line)
@@ -59,9 +64,6 @@ public:
     // 0x139589: a test of map tile (inX, inY) (the teleport calamity refuses a location where it holds)
     // (provisional name)
     bool IsTileBlocked(unsigned long inX, unsigned long inY);
-    // 0x1396a9: a unit at tile (inX, inY) for inUnitID (EEComplexUnit::FindWaypointMarker's fallback) (provisional
-    // name)
-    EEComplexUnit* FindQueuedUnitAt(long inX, long inY, unsigned long inUnitID);
     // 0x138fe5 / 0x1396f3: inUnit leaves / joins a world list (EEComplexUnit::SetGatheredResource's mShadowScale)
     // (provisional name)
     void ReleaseResourceUser(EEUnit* inUnit);
@@ -70,75 +72,48 @@ public:
     // name)
     void ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint);
     EEUnit* GetUnit(unsigned long inUnitID);    // 0x14804f: by id (its top byte is the player); 0 if none
-    long GetPlayerIndex(EEPlayer* inPlayer);    // 0x148024: index in mPlayers[0..mNumPlayers), -1 if none
-    EEPlayer* GetPlayerBySlot(unsigned char inSlot);   // 0x139670: the player whose +0x464 is inSlot, 0 if none
+    // 0x139670: the player whose +0x464 is inSlot, 0 if none
+    EEPlayer* GetPlayerBySlot(unsigned char inSlot);
     // inline: the chat log evaluates it before the entry it is compared with (0x1d3608)
     EEPlayer* GetCurrentPlayer() { return this->mPlayers[this->mCurrentPlayer]; }
-    void RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID);  // 0x1391f2 (EEMResign: (0, player id); bool: the callee's `cmp byte`; provisional name)
-    void SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance);  // 0x1384dd (EEMSetDiplomaticStance; provisional name)
-    long PauseGame();                       // 0x13a7e8 (pauses a single-player game; 2: already paused; provisional name)
-    void RemoveDisconnectedPlayer(unsigned long inPlayer);  // 0x13bc4a (EEServer::ExecuteRemovePlayer: a player left; provisional name)
+    // 0x1391f2 (EEMResign: (0, player id); bool: the callee's `cmp byte`; provisional name)
+    void RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID);   // out of line: the test profile's harness hook
+    // 0x1384dd (EEMSetDiplomaticStance; provisional name)
+    void SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance);
+    // 0x13a7e8 (pauses a single-player game; 2: already paused; provisional name)
+    long PauseGame();
+    // 0x13bc4a (EEServer::ExecuteRemovePlayer: a player left; provisional name)
+    void RemoveDisconnectedPlayer(unsigned long inPlayer);
     // inline: EEMGameSpeed::Execute (0xbefb9) stores the speed and calls slot +0x2c through the vtable (provisional
     // name)
     void SetGameSpeed(float inSpeed) { this->mGameSpeed = inSpeed; this->GameSpeedChanged(); }
     // inline: EEPWorldHelper's world ctor copies it through the FPU (fld/fstp)
     float GetTimeOfDay() const { return this->mTimeOfDay; }
-    void SetTimeOfDay(float inTimeOfDay);   // 0x13c301 (stores +0xb74, then the sun's transformation; EEPhysics 0x152f45 passes 0.35f; provisional name)
     // inline: its COMDAT 0x1cedbe follows its first user EETechTreeEpoch::GetCost (the vector's operator[]
     // expanded) (provisional name)
     EEGameVariant* GetGameVariant() { return gGameVariants[this->mGameOptions.mVariant]; }
-    long UnpauseGame();                     // 0x13c964 (returns 0)
-    void StartGame(EEGameState* inState, bool inArg);  // 0x139749 (EEDataPreLoading::LoadGame; provisional name)
-    // the owning setters: delete the old object (through its vtable), then store
-    void SetEffectManager(EEEffectManager* inManager);           // 0x13a219 (+0xb1c)
-    // the ghost units (EEGhostUnit::Create; both take mGhostUnitsLock; provisional names)
-    void ClearGhostUnits();                 // 0x1390e8 (the list at +0x9c0)
-    // inline (out-of-line COMDAT 0xe4510 at the end of EEE2DMarchingIcons.cpp, after the unit's template COMDATs; 12
-    // callers call it) (provisional name)
-    unsigned long GetNumGhostUnits() { return this->mGhostUnits.size(); }
-    void AddGhostUnit(EEGhostUnit* inGhost);   // 0x137f68
-    void ActivateUnit(EEComplexUnit* inUnit);  // 0x13b8e8 (EEUnit::SetHitPoints: a dead unit of a +0x312 class) (provisional name)
-    void DeactivateUnit(EEComplexUnit* inUnit);  // 0x13b965 (EEUnit::Remove) (provisional name)
-    // 0x13c5ad (thiscall, ret 0x14: the 5th argument is unused; the body names gWorld; EEUIEMGEnterScenarioEditor)
-    // (provisional name)
-    void MovePlayerToSlot(unsigned char inSlot, char inNewSlot, unsigned char inPlayer, UWideString& inName, long inUnused);
-    unsigned long GetResourceUsers(EEUnit* inUnit); // 0x139532 (EEUGBuildRepair::FindNextWork: below 1, a gather goal) (provisional name)
+    // 0x13c964 (returns 0)
+    long UnpauseGame();
+    // 0x139749 (EEDataPreLoading::LoadGame; provisional name)
+    void StartGame(EEGameState* inState, bool inLocked);
+    EEGhostUnit* GetGhostUnit(size_t inIndex);   // NULL past the end
+    // 0x13b8e8 (EEUnit::SetHitPoints: a dead unit of a +0x312 class) (provisional name)
+    void ActivateUnit(EEComplexUnit* inUnit);
+    // 0x13b965 (EEUnit::Remove) (provisional name)
+    void DeactivateUnit(EEComplexUnit* inUnit);
+    // 0x139532 (EEUGBuildRepair::FindNextWork: below 1, a gather goal) (provisional name)
+    unsigned long GetResourceUsers(EEUnit* inUnit);
     void SetScenarioManager(EEScenarioManager* inManager);       // 0x13a237 (+0xb24; 0x1a594e: a new 0x23c-byte one)
     void SetEnvironmentManager(EEEnvironmentManager* inManager); // 0x13c1e3 (+0xb28; 0x1a596d: a new 0x5c-byte one)
-    void SetInfluenceTable(EEInfluenceTable* inTable);           // 0x13c201 (+0xb20; deleted through slot 0)
-    void UpdateActiveUnits();               // 0x13b6bc (EEPhysics::Tick, every tick) (provisional name)
-    long CheckGameOver();                   // 0x13c9b4 (EEPhysics::Tick: the game result, kept in the scenario manager's +0x200) (provisional name)
-    void SetCalamityHelper(FSPersistent* inObject);  // 0x13c1ad (+0xb2c; skips the delete when it is the same object)
     void CreateInfluenceTable(EEMap* inMap);    // 0x13a255: SetInfluenceTable(new EEInfluenceTable(inMap, mNumPlayers))
-    unsigned long GetNumTeams();            // 0x3f81e (mTeams.size(); EECPIntelligence 0x8120b calls it) (provisional name)
     // EEWorld.cpp's other members (provisional names)
-    void AddTeam(const std::vector<unsigned long>& inPlayers);   // 0x137f7b (merges the teams none of inPlayers is at war with)
-    void AddAlliance(long inPlayer1, long inPlayer2);   // 0x138185
     void ApplyShareBonus();                 // 0x138304 (the +0xb20 population bonus of the players)
-    void ReplacePlayer(unsigned long inIndex, unsigned long inMajorVersion, unsigned long inMinorVersion, EEMap* inMap);   // 0x138919 (a human player through an FSMemoryFile)
-    void RebuildTeams();                    // 0x138e5e
-    void RemoveAllUnits();                  // 0x13900d
-    void DumpMedia(FSFileSpec& inFile, bool inLeaks);   // 0x13913e
-    void AddComputerPlayers(EEGameState* inState);   // 0x139264 (fills the free slots up to 17)
-    void SetCamera(const GETransformation& inTransformation, bool inForce);   // 0x1394b2 (Virtual18's)
-    void CopyPlayers(std::vector<EEPlayer*>& outPlayers);  // 0x139631
     void SetMap(EEMap* inMap);              // 0x13a1fb (deletes the old map through its vtable)
-    void CreateMiniMap(EEGameState* inState);   // 0x13a285
-    void CreatePlayers(EEGameState* inState);   // 0x13a312
-    void LoadMedia();                       // 0x13a719 (the shared effects and sounds; mMediaLoaded)
+    void CreateMiniMap(EEGameState* inState);
     void RecordStatistics();                // 0x13a845 (the end-of-game scores into mStatistics)
-    void ClearContinents();                 // 0x13b6ab (gContinentManager.Clear(mMap))
-    void RebuildActiveUnits();              // 0x13b9db
-    void RefreshUnits();                    // 0x13bc1f
-    void RemovePlayerFromTeams(unsigned long inPlayer);  // 0x13bc81 (inPlayer leaves its teams)
-    void RemoveShareBonus();                // 0x13bd9d
-    void BreakAlliance(long inPlayer1, long inPlayer2);   // 0x13bf76
-    void NotifyPlayersLoaded(unsigned long inMajorVersion, unsigned long inMinorVersion);  // 0x13c0cb (each player's VirtualA0)
-    void MarkPlayerOut(unsigned long inPlayer);  // 0x13c2a2 (marks the player out: mObserverMode, its options slot type 2)
-    void UnloadMedia();                     // 0x13c772 (LoadMedia's twin)
-    void TeamsChanged();                    // (an empty member: ICF-folded into 0xe123d)
+    void RemoveShareBonus();
 
-    EEStatisticsHistory mStatistics;        // +0x0d8 (provisional name; Reset() again at the end of the ctor)
+    // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)
     EEGameOptions& GetGameOptions() { return this->mGameOptions; }
     // inline (the lobby reaches gGameOptions 0x53125c through it: GetPlayer(i - k) folds into `lea [eax + base -
     // k*0x38]` only with this from an accessor) (provisional name)
@@ -151,14 +126,14 @@ public:
     GEVector mMoonDirection;                // +0x980
     GEVector mSunDirection;                 // +0x98c
     GEVector mWindDirection;                // +0x998 (10 readers each of +0x998/+0x99c/+0x9a0)
-    std::map<EEUnit*, unsigned long> mResourceUsers; // +0x9a4 (unsigned: ReleaseResourceUser's `jbe`, GetResourceUsers's return) (keyed by the unit: ReleaseResourceUser/GetResourceUsers/AddResourceUser; dtor 0x13ce79)
-    std::vector<EETeam> mTeams;             // +0x9b0 ("TheTeams"; dtor 0x13dc94, element dtor 0x131b02)
-    std::vector<EEGhostUnit*> mGhostUnits;  // +0x9c0 the ghost units (EERenderObject 0x10c952; vector<long>'s _Buy/_Tidy are the ICF twins)
+    // +0x9a4 the resource users (a std::map by unit handle: ReleaseResourceUser/GetResourceUsers/AddResourceUser):
+    // Rust's (ee_game gamecpp world.rs RESOURCE_USERS)
+    // +0x9b0 the teams ("TheTeams", std::vector<EETeam>): Rust's (ee_sim app teams_ffi.rs)
+    // +0x9c0 the ghost units (std::vector<EEGhostUnit*>): Rust's (ee_sim app ghosts.rs; GetGhostUnit)
     EECameraControl mCameraControl;         // +0x9d0 (0x531710; wheel zoom, hot-key selection)
-    std::map<long, EEComplexUnit*> mActiveUnits;  // +0xad0 (unit id -> referenced unit: UpdateActiveUnits/RebuildActiveUnits; dtor 0x88750)
-    std::deque<EEComplexUnit*> mUpdateUnits;  // +0xadc (EEPhysics 0x15401e calls EEComplexUnit::Step on each; dtor 0x2003a4 for all three)
-    std::deque<EEComplexUnit*> mActivateQueue;  // +0xaf0 (units pushed and Reference()d by ActivateUnit)
-    std::deque<EEComplexUnit*> mDeactivateQueue;  // +0xb04 (DeactivateUnit)
+    // +0xad0 .. +0xb17 (mActiveUnits, mUpdateUnits, mActivateQueue, mDeactivateQueue): the active unit lists are one
+    // Rust object (ee_sim app active.rs; rust/sim/app.h ee_app_active_*): the stepped units' ids in their order, the
+    // queues, the stepped set; the units' references stay C++ (EEWorld.cpp's EEActiveRefs)
     TSCriticalSection* mGhostUnitsLock;     // +0xb18 (CreateCriticalSection in the ctor)
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }  // inline (callers load it before the arguments)
     EEEffectManager* mEffectManager;        // +0xb1c (0x53185c: what ee/EEEffectManager.h calls gEffectManager)
@@ -178,7 +153,6 @@ public:
     long mCollisionDetectionFlags;          // +0xb7c (= 15)
     long mUB80;                             // +0xb80 (= 0)
     long mCurrentPlayer;                    // +0xb84 the local player's index
-    unsigned long GetNumberOfWondersToWin() const { return this->mNumberOfWondersToWin; }
     unsigned long mNumberOfWondersToWin;    // +0xb88 ("TheNumberOfWondersToWin"; = 1)
     long mMaxPlayers;                       // +0xb8c (= 3)
     long mStartTime;                        // +0xb90 (= 0)
@@ -190,8 +164,6 @@ public:
     // inline accessor: one more inline expansion in EEUIECESendMessage::ProcessEvent makes VC6 refuse the
     // _Ptrit::operator+ of UIEditBox::GetText(0) as in the original (0x1d30a0); the GetMainGameForm() accessor
     // variant does the same, this one is the guess
-    bool GetCheatsEnabled() const { return this->mCheatsEnabled; }
-    bool GetTeamsLocked() const { return this->mTeamsLocked; }  // (the diplomacy form reads it through a temporary, EEUIEDSOpen 0x1d4165)
     bool mCheatsEnabled;                    // +0xb9a ("TheCheatCodesAllowed"; 0x5318da: the chat line is parsed for cheats)
     bool mUnitImprovementsAllowed;          // +0xb9b ("TheUnitImprovementsAllowed"; = true)
     bool mShowCollisionSpheres;             // +0xb9c
@@ -206,6 +178,6 @@ public:
     bool mUsingCarbon;                      // +0xba4 ("UsingCarbon")
 };
 
-extern EEWorld gWorld;                      // 0x530d40
+extern EEWorld gWorld;
 
 #endif

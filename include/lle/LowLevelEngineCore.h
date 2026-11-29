@@ -5,6 +5,7 @@
 // FSBasicFile and FSFileSpec (0x10001000..0x1000144b).
 #ifndef LLE_LOWLEVELENGINECORE_H
 #define LLE_LOWLEVELENGINECORE_H
+#include "rust/base/lle_enums.h"
 
 // The engine's own units are built with LOWLEVELENGINE_EXPORTS (VC6 DLL-wizard convention). EE_STATIC: everything is
 // linked into one exe, so the other units neither import nor export. The engine units still declare their classes
@@ -27,49 +28,71 @@
 #include <stdint.h>   // uintptr_t (USavedID)
 #include <vector>   // UString::Tokenize
 #include "platform/Platform.h"   // the platform layer (time, threads, ...): every engine and game unit sees it
+#include <stdarg.h>   // UFormat
+#include <stdio.h>    // vsnprintf (UFormat)
+// The free functions below are one-line inlines over Rust (LLE lane round 8): the Error System, the Time Manager, the
+// shutdown list and the UM math (rust/crates/ee_base: error, time, util, math)
+#include "rust/base/error.h"
+#include "rust/base/time.h"
+#include "rust/base/util.h"
+#include "rust/base/math.h"
 
 // ---- Error system (ES)
-// proven: "theResult == keseOK" assert text. Other values: codes returned by the Thread/Time System units;
-// names are provisional.
-enum ESError {
-    kErrorOK = 0,
-    keseOK = kErrorOK,  // spelled this way in the original's assert strings
-    kErrorNativeError = 1,                    // after ESRecordNativeError(GetLastError()) (TSEvent::Set 0x53d09)
-    kErrorNotSuspended = 2,                   // TSThread::Resume: ResumeThread returned 0
-    kErrorNotFound = 3,                       // TSScheduler::DestroyThread, TSThread::Receive (no message), TMTimer
-    kErrorBusy = 5,                           // TMTimer::Set* while running
-    kErrorAlreadyExists = 2,                  // FSFileSpec::Create (ERROR_FILE_EXISTS), CreateDirectory (ERROR_ALREADY_
-                                            // EXISTS), Lock/Unlock (already in that state); same value as
-                                            // kErrorNotSuspended: the real name of 2 is unknown
-    kErrorNotOpen = 4,                        // FSMemoryFile::Read with no buffer; FSFileSpec I/O on a closed file
-    kErrorNoMoreFiles = 7,                    // FSFileSpec::GetNextFile: ERROR_NO_MORE_FILES
-    kErrorBeyondEnd = 0xa,                    // FSFileSpec::SetPosition past the end of the file
-    kErrorNotWritable = 0xf,                  // FSFileSpec::Write/SetLength without write access
-    kErrorNotReadable = 0x10,                 // FSFileSpec::Read without read access
-    kErrorAlreadyOpen = 5,                    // FSBasicFile::Delete on an open file
-    kErrorOutOfMemory = 8,                    // operator new failed (TSScheduler::Create*)
-    kErrorFailed = 9,                         // TSInitialize: URegisterShutdown failed; FSMemoryFile's unsupported
-                                            // operations (DeleteDirectory, Lock, GetFirstFile, ...)
-    kErrorBadPath = 0xe,                      // FSBasicFile::Delete / FSFileSpec::Open: path longer than MAX_PATH
-    kErrorIOFailed = 0xe,                     // FSDebugFile::ReadText/WriteText: short fread/fwrite (same value as
-                                            // kErrorBadPath; real name unknown)
-    kErrorNotSupported = 0xd,                 // FSDebugFile::Copy
-    kErrorTimeout = 0x11,                     // TSEvent::Wait: WAIT_TIMEOUT
-    kErrorEndOfFile = 0x12                    // FSMemoryFile::Read past the end
+// ESError is Rust's (rust/base/lle_enums.h), one name per value; the names that share a value:
+enum {
+    keseOK = kErrorOK,                          // spelled this way in the original's assert strings
+    kErrorAlreadyExists = kErrorNotSuspended,   // FSFileSpec::Create (ERROR_FILE_EXISTS), CreateDirectory
+                                                // (ERROR_ALREADY_EXISTS), Lock/Unlock: the real name of 2 is unknown
+    kErrorAlreadyOpen = kErrorBusy,             // FSBasicFile::Delete on an open file
+    kErrorIOFailed = kErrorBadPath              // FSDebugFile::ReadText/WriteText: short fread/fwrite (real name unknown)
 };
 
-LLE_API void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression);
-LLE_API unsigned long ESRecordNativeError(unsigned long inError);
-LLE_API unsigned long ESGetNativeError();
-LLE_API void ESDebugOut(const char* inFormat, ...) PLAT_PRINTF_FORMAT(1, 2);   // proven ?ESDebugOut@@YAXPBDZZ (Default.dll)
-class FSFileSpec;
-LLE_API long ESBeginRecording(FSFileSpec& inSpec);    // proven ?ESBeginRecording@@YAJAAVFSFileSpec@@@Z (exe import)
-LLE_API long ESEndRecording();                        // proven ?ESEndRecording@@YAJXZ (exe import)
-LLE_API void ESInitialize(HINSTANCE inInstance);      // proven ?ESInitialize@@YAXPAUHINSTANCE__@@@Z (exe import)
-LLE_API void ESDumpStack(unsigned long inDepth);       // exported ?ESDumpStack@@YAXK@Z (empty; provisional parameter name)
-LLE_API void ESReportMessage(const char* inFormat, ...) PLAT_PRINTF_FORMAT(1, 2);   // exported ?ESReportMessage@@YAXPBDZZ (empty)
+#include "lle/LLEForward.h"
+LLE_API extern UString gStartupVolume;    // (below)
+LLE_API extern UString gStartupDirectory;
 
-class UString;
+// The Error System is Rust's (rust/crates/ee_base/src/error): ESVerify reports a failed verification (file, line,
+// expression) on stderr, breaks into the debugger and aborts (a nested failure is ignored); ESRecordNativeError
+// records a nonzero native error and returns it.
+inline void ESVerify(const char* inFile, unsigned long inLine, const char* inExpression) { ee_error_verify(inFile, inLine, inExpression); }
+// a float's bits and back (the hosts' intptr_t arguments)
+inline uint32_t UFloatBits(float inValue) { return __builtin_bit_cast(uint32_t, inValue); }
+inline float UBitsFloat(intptr_t inBits) { return __builtin_bit_cast(float, (uint32_t)inBits); }
+inline unsigned long ESRecordNativeError(unsigned long inError) { return ee_error_record_native(inError); }
+inline unsigned long ESGetNativeError() { return ee_error_native(); }
+// The engine's printf-style formatters (UString's and UWideString's sprintf, ESDebugOut) are variadic templates over
+// one C-variadic formatter, UFormat: it formats into a buffer the record gives for the text's size (grown when the text
+// does not fit: the original wrote past it), then ends the record over it; vsprintf's result. The format attribute
+// on a variadic template is clang's (it checks the arguments as printf's; GCC would want a C variadic function).
+#if defined(__clang__)
+#define LLE_PRINTF_TEMPLATE(f, a) __attribute__((format(printf, f, a)))
+#else
+#define LLE_PRINTF_TEMPLATE(f, a)
+#endif
+template <class S>
+inline long UFormat(S* inState, char* (*inBuffer)(S*, unsigned long), void (*inEnd)(S*, char*, unsigned long),
+                    const char* inFormat, ...)
+{
+    va_list theArguments, theCopy;
+    va_start(theArguments, inFormat);
+    va_copy(theCopy, theArguments);
+    int theNeeded = vsnprintf(NULL, 0, inFormat, theCopy);
+    va_end(theCopy);
+    unsigned long theSize = theNeeded < 0 ? 0 : (unsigned long)theNeeded + 1;
+    char* theBuffer = inBuffer(inState, theSize);
+    long theResult = vsprintf(theBuffer, inFormat, theArguments);
+    va_end(theArguments);
+    inEnd(inState, theBuffer, theSize);
+    return theResult;
+}
+// Formats a debug message (cut at 1023 characters: the original's vsprintf overran its buffer) and sends it to the
+// debugger when the startup directory's Filter.txt lets it through (ee_error_debug_end)
+inline void ESDebugEnd(void*, char* inText, unsigned long inSize) { ee_error_debug_end(inText, inSize, &gStartupVolume, &gStartupDirectory); }
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wgcc-compat"
+template <class... A> LLE_PRINTF_TEMPLATE(1, 2) inline void ESDebugOut(const char* inFormat, A... inArguments)
+    { UFormat<void>(NULL, ee_error_debug_buffer, ESDebugEnd, inFormat, inArguments...); }
+#pragma clang diagnostic pop
 
 // inferred: release-build verify macro; the call passes __FILE__, __LINE__ and the expression text
 #define ESVERIFY(expr) if (!(expr)) ESVerify(__FILE__, __LINE__, #expr)
@@ -78,69 +101,40 @@ class UString;
 #define ESVERIFY_AT(expr, line) if (!(expr)) ESVerify(__FILE__, line, #expr)
 
 // ---- Timing (TM): Time Manager unit 0x53701..0x53819 (folder/file name inferred)
-struct TMTime {                             // filled from the local time by TMGetTimeOfDay 0x5376c
-    unsigned long mMonth;                   // +0x00 0-based (wMonth - 1)
-    unsigned long mDay;                     // +0x04
-    unsigned long mYear;                    // +0x08
-    unsigned long mHour;                    // +0x0c
-    unsigned long mMinute;                  // +0x10
-    unsigned long mSecond;                  // +0x14
-};
-LLE_API long TMInitialize();
-LLE_API unsigned long TMGetTime();
-LLE_API int64_t TMGetMicroTime();
-LLE_API void TMGetTimeOfDay(TMTime& outTime);
+typedef EeTimeOfDay TMTime;                 // filled from the local time by TMGetTimeOfDay 0x5376c (rust/base/time.h)
+// The Time Manager is Rust's (rust/crates/ee_base/src/time; its start-up and microsecond clock have Rust callers
+// only): TMGetTime is milliseconds (a time pinned on this thread instead: EE-SIM's scripted editor, ee_time_pin);
+// TMGetTimeOfDay the local clock (month counted from 0)
+inline unsigned long TMGetTime() { return ee_time_get(); }
+inline void TMGetTimeOfDay(TMTime& outTime) { ee_time_of_day(&outTime); }
 // TMPoll.h / TMTimer.h are NOT included here: every static data member of a class a unit sees consumes a VC6
 // `$E` number (probe: one per member; extern objects consume none), and the plug-ins' $E numbering proves they
-// saw no engine-class static data members (TMPoll::sCounterFrequency is one). Engine units include them directly.
+// saw no engine-class static data members (TMPoll::sCounterFrequency was one; it is ee_time's state now). Engine units include them directly.
 
 // ---- Shutdown registry (Utilities): engine subsystems register cleanup functions
-LLE_API long URegisterShutdown(void (*inFunction)(bool));
-LLE_API void UShutdown(bool inForced, bool inTerminate);    // Utilities.cpp 0x83838; provisional parameter names
-LLE_API bool UShutdownInProgress();
-LLE_API unsigned short UGetOSLanguage();
-LLE_API unsigned long UGetOSType();                         // 1: 95, 2: 98/ME, 3: NT 5+, 4: NT 4 or older (inferred meanings)
+// (rust/crates/ee_base/src/util system.rs) URegisterShutdown: always kErrorOK; ee_util_shutdown calls every registered
+// function, last first, and with inTerminate ends the platform's services and exits (inForced: exit(0), else abort)
+inline long URegisterShutdown(void (*inFunction)(bool)) { return ee_util_register_shutdown(inFunction); }
+inline bool UShutdownInProgress() { return ee_util_shutdown_in_progress(); }
 
 // ---- Utility math (UM)
-LLE_API void UMSetFloatingPointPrecision(unsigned long inPrecision);
-LLE_API unsigned long UMGetFloatingPointPrecision();
-LLE_API void UMSetFloatingPointRoundingMode(unsigned long inMode);
-LLE_API unsigned long UMGetFloatingPointRoundingMode();
-LLE_API float UMArcTan2(float inY, float inX);  // proven ?UMArcTan2@@YAMMM@Z (Default.dll CMUSpreadTeams 0x3aa3)
-LLE_API float UMCos(float inAngle);             // proven ?UMCos@@YAMM@Z (Default.dll import)
-LLE_API float UMArcCos(float inValue);          // proven ?UMArcCos@@YAMM@Z (GETransformation::GetPitch 0xd7dd)
-LLE_API float UMArcTan(float inValue);          // proven ?UMArcTan@@YAMM@Z (GEViewport::ComputePlanes 0x37270)
-LLE_API float UMTan(float inAngle);             // proven ?UMTan@@YAMM@Z (GEViewport ctor 0x36aba)
-LLE_API bool UMQuadraticEquation(float inA, float inB, float inC, float& outRoot1, float& outRoot2);   // proven ?UMQuadraticEquation@@YA_NMMMAAM0@Z (exe import)
-// Provisional name: no UMSin export; GEQuaternion::Slerp (0x23526) computes sines as UMCos(pi/2 - x) inline
-// pi/2 is 1.5707964f (0x3fc90fdb) in every module: the engine's word 0x10097808, the exe's 0x43c008
-// (1.5707963f would be 0x3fc90fda, one ulp lower)
-inline float UMSin(float inAngle) { return UMCos(1.5707964f - inAngle); }
+// The FPU control (ee_util fp.rs: 53-bit precision without an x87) and the table trigonometry (ee_render um.rs:
+// UMCos wraps into -pi..pi; UMArcCos clamps below -1 and is 0 above 1)
+inline void UMSetFloatingPointPrecision(unsigned long inPrecision) { ee_util_fp_set_precision(inPrecision); }
+inline unsigned long UMGetFloatingPointPrecision() { return ee_util_fp_precision(); }
+inline void UMSetFloatingPointRoundingMode(unsigned long inMode) { ee_util_fp_set_rounding(inMode); }
+inline unsigned long UMGetFloatingPointRoundingMode() { return ee_util_fp_rounding(); }
 // Saved games keep an object's 32-bit id in the pointer field the object will fill: the loader reads the id into
 // the field and a fix-up pass (RepairPointers, Restore, ...) looks the object up. The id held by such a field (its
 // low 32 bits: the loader writes 4 bytes, whatever the pointer size). uint32_t on every data model, so the "none"
 // id compares equal to 0xffffffff and to -1, and (int32_t)USavedID(p) is -1 for it (a (long) cast would not be on
 // LP64, where long is 64-bit).
-template <class T> inline uint32_t USavedID(T* inField)
-{
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(inField));
-}
-// The pointer field's value for a saved id read as unsigned long, sign-extended: the id 0xffffffff ("none") is
-// (T*)-1 on both targets, as on x86, so the fix-up passes that skip a field equal to (T*)-1 still do on x64 (a
-// zero-extended 0x00000000ffffffff would not compare equal). USavedID gives the id back. The id is taken as its low
-// 32 bits, signed (an unsigned long holding 0xffffffff is -1 here on LP64 too).
-template <class T> inline T* USavedPointer(unsigned long inID)
-{
-    return reinterpret_cast<T*>(static_cast<intptr_t>(static_cast<int32_t>(inID)));
-}
+template <class T> inline uint32_t USavedID(T* inField) { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(inField)); }
 // The "none" id, index, channel or sample of an unsigned long (or long): all 32 bits set (written -1, (unsigned
 // long)-1 or 0xffffffff). On LP64 a value set to -1 in memory has 64 bits set while one read from a file or message
 // (4 bytes) has 32, so the test looks at the low 32 bits; both are "none" on every data model (on Windows this is
 // `inValue == 0xffffffff`).
-inline bool UIsNone32(unsigned long inValue)
-{
-    return static_cast<uint32_t>(inValue) == 0xffffffffu;
-}
+inline bool UIsNone32(unsigned long inValue) { return static_cast<uint32_t>(inValue) == 0xffffffffu; }
 // lrintf: the float rounded in the current rounding mode. On x86-64 a value well inside 32 bits is rounded by
 // cvtss2si, which rounds in MXCSR's mode, where the CRT's lrintf rounds too (_controlfp sets it; same result), but
 // without the UCRT's floating-point environment calls around it (12% of a late headless game). Other values and other
@@ -154,22 +148,10 @@ inline long UMRint(float inValue)
     return lrintf(inValue);
 }
 // Provisional name. Rounds in the current rounding mode (to nearest), as the VC6 build's fld/fistp did.
-inline long UMFloatToLong(float inValue)
-{
-    return UMRint(inValue);
-}
-// Provisional name (not exported: a free inline). Default.dll 0xc29f: `fld r; fld st0; fmul st1` (the
-// argument loaded once and squared), where `r * r` would give `fld r; fmul r`.
+inline long UMFloatToLong(float inValue) { return UMRint(inValue); }
 // Provisional name (not exported). Default.dll 0x41ca: `fcom [0.0]; jae; fchs` with no fabs call, re-evaluated
 // whole inside max().
-inline float UMAbs(float inValue)
-{
-    return inValue < 0.0f ? -inValue : inValue;
-}
-inline float UMSquare(float inValue)
-{
-    return inValue * inValue;
-}
+inline float UMAbs(float inValue) { return inValue < 0.0f ? -inValue : inValue; }
 // Provisional name. Default.dll (EEClumps 0x7ff1): the same fld/fistp, then `fild r; fcomp v; jbe; dec r`:
 // rounds down when the rounded value is above the input (floor under round-to-nearest).
 // Provisional name. Default.dll units 11/12 (0x15970, 0x16035, 0x16461, ...): the same floor, but the rounded
@@ -211,24 +193,6 @@ inline unsigned long UMCeilUnsigned(float inValue)
 }
 #endif
 
-// ---- Startup paths (mixer: volume + directory + "redist\win32" is the Miles redist directory)
-// (an extern object of the forward-declared UString; defined in File System.cpp's range)
-LLE_API extern UString gStartupVolume;
-LLE_API extern UString gStartupDirectory;
-
-// UMSetFloatingPointPrecision / UMGetFloatingPointPrecision: the float.h _PC_* precision-control value (_controlfp(x, _MCW_PC), UMath.cpp)
-enum UMFloatingPointPrecision {
-    kFPPrecision64 = 0,      // float.h _PC_64
-    kFPPrecision53 = 0x10000,  // float.h _PC_53
-    kFPPrecision24 = 0x20000,  // float.h _PC_24
-};
-
-// UGetOSType (Utilities.cpp 0x100837eb) results from GetVersion. Names are provisional.
-enum UOSType {
-    kOSWindows95 = 1,  // UGetOSType 0x100837eb returns 1 for Win32 platform, version 4.0..4.9 (95) (provisional name)
-    kOSWindows98 = 2,  // UGetOSType 0x100837eb returns 2 for Win32 platform, 4.10+ (98/ME) (provisional name)
-    kOSWindowsNT5 = 3,  // UGetOSType 0x100837eb returns 3 for NT platform, major >= 5 (2000/XP) (provisional name)
-    kOSWindowsNT4 = 4,  // UGetOSType 0x100837eb returns 4 for NT major < 5, or Win32s/major < 4 (provisional name)
-};
+// ---- Startup paths gStartupVolume, gStartupDirectory (above; File System.cpp defines them)
 
 #endif

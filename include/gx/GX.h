@@ -1,4 +1,6 @@
-// GX: the subset of DirectDraw 7 and Direct3D 7 the renderer uses, reimplemented on wgpu (webgpu.h). PORT.md
+// GX: the subset of DirectDraw 7 and Direct3D 7 the renderer uses, reimplemented on the wgpu crate
+// (rust/crates/ee_render/src/gx, docs/RUST_PLAN.md R4.1). These classes are C++ shims forwarding to its extern "C" functions; a
+// GXSurface*, GXDevice*, GXVertexBuffer* or GXDirectDraw* is an opaque handle owned by Rust. PORT.md
 // "Plan: DirectX -> wgpu". The renderer (DX7 Display Plug-ins) keeps its structure; its DirectX objects became the
 // GX classes below, which keep the COM-style method names and HRESULT-style results, with the constants renamed
 // D3D*/DD* -> GX* (same values as the DirectX 7 SDK, for comparison with the original).
@@ -18,8 +20,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef long GXRESULT;
-struct PlatWindow;   // platform/PlatWindow.h: the window the primary surface presents in
+struct PlatWindow;       // platform/PlatWindow.h: the window the primary surface presents in
+struct PlatFontTarget;   // platform/PlatFont.h: a text callback's target
+
+// the Rust implementation (rust/crates/ee_render/src/gx: abi.rs's structures and ffi.rs's functions, under their
+// DirectX 7 names): the classes below are handles to its objects and every method an inline forwarder
+#include "rust/render/gx.h"
 
 // ---- results
 #define GX_OK 0
@@ -162,275 +168,105 @@ enum GXIID { GXIID_Direct3D7 = 1, GXIID_HALDevice, GXIID_TnLHalDevice, GXIID_RGB
 #define GXMAKEFOURCC(a, b, c, d) ((unsigned long)(unsigned char)(a) | ((unsigned long)(unsigned char)(b) << 8) | \
                                   ((unsigned long)(unsigned char)(c) << 16) | ((unsigned long)(unsigned char)(d) << 24))
 
-// ---- structures (the DirectX 7 fields the renderer reads or writes)
-struct GXPIXELFORMAT {
-    unsigned long dwSize;
-    unsigned long dwFlags;
-    unsigned long dwFourCC;
-    unsigned long dwRGBBitCount;
-    unsigned long dwRBitMask;
-    unsigned long dwGBitMask;
-    unsigned long dwBBitMask;
-    unsigned long dwRGBAlphaBitMask;
-};
-struct GXSCAPS {
-    unsigned long dwCaps;
-    unsigned long dwCaps2;
-};
-struct GXCOLORKEY {
-    unsigned long dwColorSpaceLowValue;
-    unsigned long dwColorSpaceHighValue;
-};
-struct GXSURFACEDESC {
-    unsigned long dwSize;
-    unsigned long dwFlags;
-    unsigned long dwHeight;
-    unsigned long dwWidth;
-    long lPitch;
-    unsigned long dwBackBufferCount;
-    unsigned long dwMipMapCount;
-    unsigned long dwRefreshRate;
-    void* lpSurface;
-    GXCOLORKEY ddckCKSrcBlt;
-    GXPIXELFORMAT ddpfPixelFormat;
-    GXSCAPS ddsCaps;
-};
-struct GXCAPS {
-    unsigned long dwSize;
-    unsigned long dwCaps;
-    unsigned long dwFXCaps;
-};
-struct GXBLTFX {
-    unsigned long dwSize;
-    unsigned long dwFillColor;
-};
-struct GXDEVICEIDENTIFIER {
-    char szDescription[512];
-    unsigned long dwVendorId;
-    unsigned long dwDeviceId;
-};
-struct GXDEVICEDESC {
-    unsigned long dwDevCaps;
-    unsigned long dwDeviceRenderBitDepth;
-};
-struct GXVERTEXBUFFERDESC {
-    unsigned long dwSize;
-    unsigned long dwCaps;
-    unsigned long dwFVF;
-    unsigned long dwNumVertices;
-};
-struct GXVIEWPORT {
-    unsigned long dwX;
-    unsigned long dwY;
-    unsigned long dwWidth;
-    unsigned long dwHeight;
-    float dvMinZ;
-    float dvMaxZ;
-};
-struct GXRECT {
-    long x1, y1, x2, y2;
-};
-struct GXMATRIX {
-    float _11, _12, _13, _14;
-    float _21, _22, _23, _24;
-    float _31, _32, _33, _34;
-    float _41, _42, _43, _44;
-};
-struct GXCOLORVALUE {
-    float r, g, b, a;
-};
-struct GXVECTOR {
-    float x, y, z;
-};
-struct GXMATERIAL {   // the D3DMATERIAL7 unions: both spellings name the same member
-    union { GXCOLORVALUE dcvDiffuse; GXCOLORVALUE diffuse; };
-    union { GXCOLORVALUE dcvAmbient; GXCOLORVALUE ambient; };
-    union { GXCOLORVALUE dcvSpecular; GXCOLORVALUE specular; };
-    union { GXCOLORVALUE dcvEmissive; GXCOLORVALUE emissive; };
-    union { float dvPower; float power; };
-};
-struct GXLIGHT {
-    unsigned long dltType;
-    GXCOLORVALUE dcvDiffuse;
-    GXCOLORVALUE dcvSpecular;
-    GXCOLORVALUE dcvAmbient;
-    GXVECTOR dvPosition;
-    GXVECTOR dvDirection;
-    float dvRange;
-    float dvFalloff;
-    float dvAttenuation0;
-    float dvAttenuation1;
-    float dvAttenuation2;
-    float dvTheta;
-    float dvPhi;
-};
-// the untransformed, unlit vertex (D3DVERTEX: position, normal, one texture coordinate)
-struct GXVERTEX {
-    float x, y, z;
-    float nx, ny, nz;
-    float tu, tv;
-};
-
 class GXSurface;
 class GXDirectDraw;
 class GXDevice;
 class GXVertexBuffer;
-struct GXSurfaceData;
-struct GXDeviceData;
-typedef GXDirectDraw GXDirect3D;   // IDirect3D7 was a QueryInterface of the DirectDraw object; here it is the same
 
-typedef GXRESULT (CALLBACK* GXENUMMODESCALLBACK)(GXSURFACEDESC* inMode, void* inContext);
-typedef GXRESULT (CALLBACK* GXENUMDEVICESCALLBACK)(char* inDescription, char* inName, GXDEVICEDESC* inCaps,
-                                                   void* inContext);
-typedef GXRESULT (CALLBACK* GXENUMPIXELFORMATSCALLBACK)(GXPIXELFORMAT* inFormat, void* inContext);
-// inMonitor: an opaque token of the display (non-NULL: the primary display; DirectDraw's HMONITOR)
-typedef BOOL (WINAPI* GXDDENUMCALLBACKEX)(GUID* inGUID, char* inDescription, char* inName, void* inContext,
-                                          void* inMonitor);
+// the tools/harness/presentation_bridge.c hooks, found by map address: keep them in the image (lld-link on Windows; the
+// POSIX builds have no harness and link what the shim references)
+#if defined(_MSC_VER)
+#pragma comment(linker, "/include:GXTestSetPresentHook")
+#pragma comment(linker, "/include:GXTestReadFrame")
+#endif
 
 // The display device of one monitor (IDirectDraw7 + IDirect3D7)
 class GXDirectDraw {
 public:
-    unsigned long AddRef();
-    unsigned long Release();
-    GXRESULT QueryInterface(GXIID inIID, void** outObject);
-    GXRESULT GetCaps(GXCAPS* outCaps, GXCAPS* outHELCaps);
-    GXRESULT EnumDisplayModes(unsigned long inFlags, GXSURFACEDESC* inFilter, void* inContext,
-                              GXENUMMODESCALLBACK inCallback);
-    GXRESULT GetDisplayMode(GXSURFACEDESC* outMode);
-    GXRESULT SetDisplayMode(unsigned long inWidth, unsigned long inHeight, unsigned long inBitCount,
-                            unsigned long inRefreshRate, unsigned long inFlags);
-    GXRESULT SetCooperativeLevel(PlatWindow* inWindow, unsigned long inFlags);   // an HWND in DirectDraw
-    GXRESULT CreateSurface(GXSURFACEDESC* inDescription, GXSurface** outSurface, void* inOuter);
-    GXRESULT GetAvailableVidMem(GXSCAPS* inCaps, unsigned long* outTotal, unsigned long* outFree);
-    GXRESULT GetDeviceIdentifier(GXDEVICEIDENTIFIER* outIdentifier, unsigned long inFlags);
-    GXRESULT RestoreAllSurfaces();
-    GXRESULT TestCooperativeLevel();
-    GXRESULT FlipToGDISurface();
+    unsigned long Release() { return gx_direct_draw_release(this); }
+    GXRESULT SetDisplayMode(unsigned long inWidth, unsigned long inHeight, unsigned long inBitCount, unsigned long inRefreshRate,
+                            unsigned long inFlags)
+        { return gx_direct_draw_set_display_mode(this, inWidth, inHeight, inBitCount); }
+    GXRESULT SetCooperativeLevel(PlatWindow* inWindow, unsigned long inFlags) { return gx_direct_draw_set_cooperative_level(this, inWindow, inFlags); }   // an HWND in DirectDraw
+    GXRESULT CreateSurface(GXSURFACEDESC* inDescription, GXSurface** outSurface, void* inOuter) { return gx_direct_draw_create_surface(this, inDescription, reinterpret_cast<void**>(outSurface)); }
+    GXRESULT GetDeviceIdentifier(GXDEVICEIDENTIFIER* outIdentifier, unsigned long inFlags) { return gx_direct_draw_get_device_identifier(outIdentifier); }
     // IDirect3D7
-    GXRESULT EnumDevices(GXENUMDEVICESCALLBACK inCallback, void* inContext);
-    GXRESULT CreateDevice(GXIID inKind, GXSurface* inTarget, GXDevice** outDevice);
-    GXRESULT CreateVertexBuffer(GXVERTEXBUFFERDESC* inDescription, GXVertexBuffer** outBuffer, unsigned long inFlags);
+    GXRESULT CreateDevice(GXIID inKind, GXSurface* inTarget, GXDevice** outDevice) { return gx_direct_draw_create_device(inTarget, reinterpret_cast<void**>(outDevice)); }
+    GXRESULT CreateVertexBuffer(GXVERTEXBUFFERDESC* inDescription, GXVertexBuffer** outBuffer, unsigned long inFlags) { return gx_direct_draw_create_vertex_buffer(inDescription->dwFVF, inDescription->dwNumVertices, reinterpret_cast<void**>(outBuffer)); }
 
-    GXDirectDraw();
-private:
-    ~GXDirectDraw();
-    friend GXRESULT GXDirectDrawCreate(GUID* inGUID, GXDirectDraw** outDirectDraw);
-    unsigned long mReferences;
-    PlatWindow* mWindow;
-    unsigned long mCooperativeFlags;
-    unsigned long mModeWidth, mModeHeight, mModeBitCount;
+private:   // handles: Rust owns the objects
+    GXDirectDraw() = delete;
+    ~GXDirectDraw() = delete;
 };
 
-GXRESULT GXDirectDrawCreate(GUID* inGUID, GXDirectDraw** outDirectDraw);
-// reports one display device: the primary monitor (GUID NULL)
-GXRESULT GXDirectDrawEnumerateEx(GXDDENUMCALLBACKEX inCallback, void* inContext, unsigned long inFlags);
+inline GXRESULT GXDirectDrawCreate(GUID* inGUID, GXDirectDraw** outDirectDraw) { return gx_direct_draw_create(reinterpret_cast<void**>(outDirectDraw)); }
 
 // A DirectDraw surface: primary (the window), back buffer, offscreen plain, texture (+ mip levels), Z buffer
 class GXSurface {
 public:
-    unsigned long AddRef();
-    unsigned long Release();
-    GXRESULT AddAttachedSurface(GXSurface* inSurface);
-    GXRESULT DeleteAttachedSurface(unsigned long inFlags, GXSurface* inSurface);
-    GXRESULT GetAttachedSurface(GXSCAPS* inCaps, GXSurface** outSurface);
-    GXRESULT Blt(RECT* inDestination, GXSurface* inSource, RECT* inSourceRect, unsigned long inFlags, GXBLTFX* inFX);
-    GXRESULT Flip(GXSurface* inOverride, unsigned long inFlags);
-    GXRESULT Lock(RECT* inRect, GXSURFACEDESC* outDescription, unsigned long inFlags, HANDLE inEvent);
-    GXRESULT Unlock(RECT* inRect);
-    GXRESULT SetColorKey(unsigned long inFlags, GXCOLORKEY* inKey);
-    GXRESULT GetSurfaceDesc(GXSURFACEDESC* outDescription);
-    GXRESULT Restore();
-    GXRESULT IsLost();
+    unsigned long Release() { return gx_surface_release(this); }
+    GXRESULT AddAttachedSurface(GXSurface* inSurface) { return gx_surface_add_attached(this, inSurface); }
+    GXRESULT GetAttachedSurface(GXSCAPS* inCaps, GXSurface** outSurface) { return gx_surface_get_attached(this, inCaps, reinterpret_cast<void**>(outSurface)); }
+    GXRESULT Blt(RECT* inDestination, GXSurface* inSource, RECT* inSourceRect, unsigned long inFlags, GXBLTFX* inFX) { return gx_surface_blt(this, inDestination, inSource, inSourceRect, inFlags, inFX); }
+    GXRESULT Flip(GXSurface* inOverride, unsigned long inFlags) { return gx_surface_flip(this, inFlags); }
+    GXRESULT Lock(RECT* inRect, GXSURFACEDESC* outDescription, unsigned long inFlags, HANDLE inEvent) { return gx_surface_lock(this, inRect, outDescription, inFlags); }
+    GXRESULT Unlock(RECT* inRect) { return gx_surface_unlock(this); }
+    GXRESULT SetColorKey(unsigned long inFlags, GXCOLORKEY* inKey) { return gx_surface_set_color_key(this, inKey); }
 
     // GX extensions
-    // true when the GPU texture holds the newest pixels (a render target that was drawn into)
-    bool IsGPUResident() const;
-    // the GPU copy's pixels per surface pixel (GXRenderScale: a back buffer's; 1 for the others)
-    float GetRenderScale() const;
     // draws text (platform/PlatFont.h) inside inBounds: inDraw draws into a 32-bit BGRA target that covers inBounds
     // (surface pixel inOriginX + x, inOriginY + y is the target's x, y). On a GPU-resident surface the target starts
     // transparent and premultiplied (PLAT_FONT_TARGET_PREMULTIPLIED) and is blended onto the GPU copy without a
     // read-back; otherwise it holds the CPU copy's pixels and the changed ones are written back (DirectDraw's GetDC
     // and GDI text before). Not on the primary or a Z buffer.
     typedef bool (*TextCallback)(const struct PlatFontTarget& inTarget, long inOriginX, long inOriginY, void* inContext);
-    GXRESULT DrawText(const RECT& inBounds, TextCallback inDraw, void* inContext);
+    GXRESULT DrawText(const RECT& inBounds, TextCallback inDraw, void* inContext) { return gx_surface_draw_text(this, &inBounds, reinterpret_cast<GXTextCallback>(inDraw), inContext); }
 
-    GXSurfaceData* mData;
-private:
-    GXSurface();
-    ~GXSurface();
-    friend class GXDirectDraw;
-    friend struct GXSurfaceData;
+private:   // a handle: Rust owns the object
+    GXSurface() = delete;
+    ~GXSurface() = delete;
 };
 
 class GXVertexBuffer {
 public:
-    unsigned long AddRef();
-    unsigned long Release();
-    GXRESULT Lock(unsigned long inFlags, void** outData, unsigned long* outSize);
-    GXRESULT Unlock();
+    unsigned long Release() { return gx_vertex_buffer_release(this); }
+    GXRESULT Lock(unsigned long inFlags, void** outData, unsigned long* outSize) { return gx_vertex_buffer_lock(this, outData, outSize); }
+    GXRESULT Unlock() { return GX_OK; }
 
-    unsigned char* mVertices;
-    unsigned long mStride;
-    unsigned long mCount;
-private:
-    GXVertexBuffer();
-    ~GXVertexBuffer();
-    friend class GXDirectDraw;
-    unsigned long mReferences;
+private:   // a handle: Rust owns the object
+    GXVertexBuffer() = delete;
+    ~GXVertexBuffer() = delete;
 };
 
-// port: the display settings (EEApplyDisplaySettings, the settings form's video tab; config.yaml)
-// the render scale's share of the display's pixels, 50..100 percent (GXRenderScale)
-void GXSetRenderPercent(unsigned long inPercent);
-// 0 presents on v-sync, -1 as fast as possible, else at most that many frames a second (no v-sync)
-void GXSetFrameLimit(long inFramesPerSecond);
-// texture sampling: 0 as the game asks (bilinear), 1 trilinear mip maps, 2 trilinear and 8x anisotropic
-void GXSetTextureFiltering(unsigned long inMode);
-// a gamma applied when presenting (1 unchanged; above 1 brighter)
-void GXSetBrightness(float inGamma);
-// the game's resolution for a UI scale in percent (0: GXAutoUIScale) in full screen (the display's logical size
+// the game's resolution for a UI scale in percent (0: Auto, ee_gx gx_auto_ui_scale) in full screen (the display's logical size
 // divided by the scale) or windowed (a window of 80% of it); GX lists every such size as a display mode
+// (out of line, in EEPreferences.cpp: EEScreens.cpp and Empire Earth.cpp declare it without this header)
 void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidth, unsigned long* outHeight);
-// the UI scale "Auto" stands for: the display's logical height over 1080 lines, at least 100 percent
-unsigned long GXAutoUIScale();
 
 // A fixed-function 3D device rendering into a target surface (IDirect3DDevice7)
 class GXDevice {
 public:
-    unsigned long AddRef();
-    unsigned long Release();
-    GXRESULT GetCaps(GXDEVICEDESC* outCaps);
-    GXRESULT EnumTextureFormats(GXENUMPIXELFORMATSCALLBACK inCallback, void* inContext);
-    GXRESULT BeginScene();
-    GXRESULT EndScene();
-    GXRESULT SetRenderTarget(GXSurface* inTarget, unsigned long inFlags);
-    GXRESULT SetViewport(GXVIEWPORT* inViewport);
-    GXRESULT GetViewport(GXVIEWPORT* outViewport);
+    unsigned long Release() { return gx_device_release(this); }
+    GXRESULT BeginScene() { return gx_device_begin_scene(); }
+    GXRESULT EndScene() { return GX_OK; }
     GXRESULT Clear(unsigned long inCount, GXRECT* inRects, unsigned long inFlags, unsigned long inColor, float inZ,
-                   unsigned long inStencil);
-    GXRESULT SetTransform(GXTRANSFORMSTATETYPE inState, GXMATRIX* inMatrix);
-    GXRESULT GetTransform(GXTRANSFORMSTATETYPE inState, GXMATRIX* outMatrix);
-    GXRESULT SetRenderState(GXRENDERSTATETYPE inState, unsigned long inValue);
-    GXRESULT GetRenderState(GXRENDERSTATETYPE inState, unsigned long* outValue);
-    GXRESULT SetTextureStageState(unsigned long inStage, GXTEXTURESTAGESTATETYPE inState, unsigned long inValue);
-    GXRESULT SetTexture(unsigned long inStage, GXSurface* inTexture);
-    GXRESULT SetMaterial(GXMATERIAL* inMaterial);
-    GXRESULT SetLight(unsigned long inIndex, GXLIGHT* inLight);
-    GXRESULT GetLight(unsigned long inIndex, GXLIGHT* outLight);
-    GXRESULT LightEnable(unsigned long inIndex, BOOL inEnable);
-    GXRESULT ValidateDevice(unsigned long* outPasses);
-    GXRESULT DrawPrimitiveVB(GXPRIMITIVETYPE inType, GXVertexBuffer* inBuffer, unsigned long inStart,
-                             unsigned long inCount, unsigned long inFlags);
+                   unsigned long inStencil)
+        { return gx_device_clear(this, inCount, inRects, inFlags, inColor, inZ); }
+    GXRESULT SetTransform(GXTRANSFORMSTATETYPE inState, GXMATRIX* inMatrix) { return gx_device_set_transform(this, inState, inMatrix); }
+    GXRESULT SetRenderState(GXRENDERSTATETYPE inState, unsigned long inValue) { return gx_device_set_render_state(this, inState, inValue); }
+    GXRESULT SetTextureStageState(unsigned long inStage, GXTEXTURESTAGESTATETYPE inState, unsigned long inValue) { return gx_device_set_stage_state(this, inStage, inState, inValue); }
+    GXRESULT SetTexture(unsigned long inStage, GXSurface* inTexture) { return gx_device_set_texture(this, inStage, inTexture); }
+    GXRESULT SetMaterial(GXMATERIAL* inMaterial) { return gx_device_set_material(this, inMaterial); }
+    GXRESULT SetLight(unsigned long inIndex, GXLIGHT* inLight) { return gx_device_set_light(this, inIndex, inLight); }
+    GXRESULT LightEnable(unsigned long inIndex, BOOL inEnable) { return gx_device_light_enable(this, inIndex, inEnable); }
     GXRESULT DrawIndexedPrimitiveVB(GXPRIMITIVETYPE inType, GXVertexBuffer* inBuffer, unsigned long inStart,
                                     unsigned long inCount, unsigned short* inIndices, unsigned long inIndexCount,
-                                    unsigned long inFlags);
+                                    unsigned long inFlags)
+        { return gx_device_draw_indexed_primitive_vb(this, inType, inBuffer, inStart, inCount, inIndices, inIndexCount); }
 
-    GXDeviceData* mData;
-private:
-    GXDevice();
-    ~GXDevice();
-    friend class GXDirectDraw;
+private:   // a handle: Rust owns the object
+    GXDevice() = delete;
+    ~GXDevice() = delete;
 };
 
 #endif

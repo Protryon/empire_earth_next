@@ -6,15 +6,12 @@
 #include "lle/ISKeyboard.h"
 #include "lle/ISMouse.h"
 
-class GEWindow;
-class UResourceFile;
+#include "lle/LLEForward.h"
 
 LLE_API long ISInitialize(HINSTANCE inInstance, GEWindow* inWindow, UResourceFile* inResources,
                           unsigned long inFirstStringID, unsigned long inDoublePressTimeDelta);
-LLE_API void ISSetDoublePressTimeDelta(unsigned long inDelta);
 
-extern LLE_API ISKeyboard* gISKeyboard;     // 0x1012d94c
-extern LLE_API ISMouse* gISMouse;           // 0x1012d950
-extern LLE_API unsigned long gDoublePressTimeDelta;  // 0x100d9fec (= 250 ms)
+extern LLE_API ISKeyboard* gISKeyboard;
+extern LLE_API ISMouse* gISMouse;
 
 #endif

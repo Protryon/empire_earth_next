@@ -1,21 +1,20 @@
 // C:\EEX\Empire Earth\Scenario Editor\EESEUICCommandUnits.h (RECONSTRUCTION; file name inferred). The scenario
-// editor's right-drag control (RTTI EESEUICCommandUnits > EEUICCommandUnits; vtable 0x444950; ctor 0x197261,
-// ??_G 0x1972ac, dtor 0x1972c8): a drag rotates the selected units through an
-// EESEARotateUnits action (+0xd0), a right click deletes the unit under the mouse. Requires ee/EEUICCommandUnits.h,
-// ee/EESEARotateUnits.h.
+// editor's right-drag control (RTTI EESEUICCommandUnits > EEUICCommandUnits): a drag rotates the selected units
+// through a rotation action (an EESEARust), a right click without a drag deletes the unit under the mouse. Its
+// overrides are EEUICCommandUnits' own Rust (ee_screens command_units.rs, the record's mEditor); the class keeps the
+// rotation action and the ops that reach it (Scenario Editor Actions/EESEARust.cpp). Requires ee/EEUICCommandUnits.h,
+// ee/EESEARust.h.
 #ifndef EE_EESEUICCOMMANDUNITS_H
 #define EE_EESEUICCOMMANDUNITS_H
 
 class EESEUICCommandUnits : public EEUICCommandUnits {
 public:
     EESEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inListener);
-    virtual ~EESEUICCommandUnits();         // 0x1972c8
-    virtual void StartCommand(const GE2DPoint& inLocation);   // +0x88 0x19737c
+    virtual ~EESEUICCommandUnits() { this->mRotateAction->Dereference(); }
 protected:
-    virtual long MouseMove(const GE2DPoint& inLocation);    // +0x40 0x1972e6
-    virtual long MouseRButtonUp();          // +0x48 0x197316
+    virtual int64_t RustOp(uint32_t inOp, int64_t inA, int64_t inB, float* ioF);
 
-    EESEARotateUnits* mRotateAction;        // +0xd0 (new in the ctor, dereferenced by the dtor)
+    EESEARust* mRotateAction;              // new in the ctor, dereferenced by the dtor
 };
 
 #endif

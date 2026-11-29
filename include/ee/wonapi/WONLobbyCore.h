@@ -2,21 +2,20 @@
 #define EE_WONAPI_WONLOBBYCORE_H
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyResource.h"
+#include "rust/won_lobby/lobbytext.h"
 namespace WONAPI {
 class Component;
-int LobbyDoDialog(Component* inDialog); // 0x758e50
-WONStatus LobbyGetVersionStatus(); // 0x75b520 (status 70, or 100004 without a lobby)
+int LobbyDoDialog(Component* inDialog);
 int LobbyDoYesNoDialog(const GUIString& inTitle, const GUIString& inText, bool inPlaySound); // 0x758ef0 (callers pass true)
-void LobbyExit(int inScreen);     // 0x7627f0
-void LobbyShowCreateAccount(); // 0x7610d0
-void LobbyShowLostPassword(); // 0x7610f0
-void LobbyShowLostUsername(); // 0x761110
-void LobbySetVersionStatus(WONStatus inStatus); // 0x75b500
-ServerContext* LobbyGetAccountServers(); // 0x75b1f0
-ServerContext* LobbyGetAuthServers(); // 0x75b250
-ServerContext* LobbyGetFirewallDetectServers(); // 0x75b370
-ServerContext* LobbyGetPatchServers(); // 0x75b3d0
-void LobbyResetRoomDirServers(); // 0x75b430
+void LobbyExit(int inScreen);
+void LobbyShowCreateAccount();
+void LobbyShowLostPassword();
+void LobbyShowLostUsername();
+ServerContext* LobbyGetAccountServers();
+ServerContext* LobbyGetAuthServers();
+ServerContext* LobbyGetFirewallDetectServers();
+ServerContext* LobbyGetPatchServers();
+void LobbyResetRoomDirServers();
 class Container;
 class ChatCommandParser;
 class UDPManager;
@@ -35,7 +34,10 @@ AuthContext* GetLobbyAuthContext();
 const std::string& LobbyGetSysTOUPath();
 const std::string& LobbyGetGameTOUPath();
 void LobbyGetTOUTimes(long& outSystemTime, long& outGameTime);
-GUIString GetWONStatusString(WONStatus inStatus);
+// the player-facing text of a WON status (ee_won_lobby lobbytext.rs over statusstr.rs; WONStatusString.cpp until R6 WON
+// GUI round 40): the text adopted from its one reference
+inline GUIString GetWONStatusString(WONStatus inStatus)
+{ GUIStringData* d = (GUIStringData*)ee_won_lobby_status_string((int32_t)inStatus); GUIString s(d); d->Release(); return s; }
 IPAddr LobbyGetPublicAddress();
 bool LobbyOnLoginScreen();
 bool LobbyOnLanScreen();
@@ -50,7 +52,6 @@ ChatCommandParser* LobbyGetRoomChatParser(int inRoomSpec);
 void LobbyGameDisconnected(bool inShowError);
 void LobbySetClientBlocked(LobbyClient* inClient, bool inBlocked, unsigned int inRoomSpec);
 void LobbySetClientIgnored(LobbyClient* inClient, bool inIgnored, unsigned int inRoomSpec);
-bool LobbyIsValidEmail(const std::string& inEmail) throw(); // STAND-IN (owner 2026-11-06): no unwind state around the temporary in the caller 0x7ca0a0
 void LobbyKickClient(LobbyClient* inClient, bool inIsBan);
 int LobbyGetGameScreenType();
 class Window;
@@ -79,30 +80,21 @@ ColorScheme* LobbyGetColorScheme(); // Component::GetColorScheme 0x6f5970
 void LobbyAddLogicListener(Component* inComponent); // wraps AddListener 0x6f4b10
 void LobbyHandleStagingReadBuffer(ReadBuffer& inData, LobbyClient* inClient); // staging logic 0x7efb50
 unsigned short LobbyGetLobbyPort(); // the private state's 0xb8; 0 without a lobby
-Component* LobbyGetCurrentScreen(); // 0x760ea0
+Component* LobbyGetCurrentScreen();
 void LobbySetNetworkAdapter(long inAddress); // 0x75b9c0 (a numeric IPv4 address)
 ServerContext* LobbyGetDirServers(); // 0x75b2b0 (not owned; the private state's 0x60)
 ServerContext* LobbyGetRoomDirServers(); // 0x75b310 (not owned; the private state's 0x64)
-void LobbySetTOUTimes(long inSysTime, long inGameTime); // 0x75b5d0 (stores the private state's 0xbc / 0xc0)
-void LobbyLoadGlobalPrefs(); // checks the lobby exists, then Load 0x75f7b0
 void LobbyBindUDPPort(); // sets up the UDP port from the config
 void LobbySetLobbyPort(unsigned short inPort); // 0x761420 (stores the private state's 0xb8; nothing without a lobby)
 void LobbyShowInternetScreen();
 void LobbyRemoveEventHooks(); // 0x759040 (removes the lobby's event and timer hooks)
 bool LobbyUserCanceledLastStatusOp(); // 0x758f50 (the dialog logic's active-state byte)
 bool LobbyLogout(bool);   // 0x761330 (forwards to StagingLogic's Logout)
-struct LobbyUserInfo;
-LobbyUserInfo* LobbyGetCurrentUser(); // not owned; NULL when no record matches the file ID
-GUIString LobbyFormatString3(const GUIString& inFormat, const GUIString& inFirst,
-    const GUIString& inSecond, const GUIString& inThird);
 
 class LobbyServerList;
 class LobbyGroup;
 LobbyServerList* LobbyGetServerList(); // 0x75b6b0: the routing logic's mServerList (0x54)
 LobbyGroup* LobbyGetChatGroup(); // 0x75b6d0: the routing logic's mChatGroup (0x6c)
-GUIString LobbyFormatString2(const GUIString& inFormat, const GUIString& inFirst, const GUIString& inSecond);
-void LobbyResetFirewallTest();
 void LobbySetPublicAddress(const IPAddr& inAddress);
-void LobbySetBehindFirewall(bool inBehindFirewall);
 }
 #endif

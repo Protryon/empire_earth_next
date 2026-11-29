@@ -4,12 +4,12 @@
 // message loop (Empire Earth.cpp WinMain/WndProc, TSThread's message dispatch), DirectInput (the Input System) and
 // the IMM calls of the edit boxes.
 //
-// Implementation: src/Platform/SDL/PlatWindow.cpp (SDL3: Windows, Linux X11/Wayland, macOS Cocoa), on every system
-// (the game's window since PORT.md step 4.3).
+// Implementation: rust/crates/ee_base/src/plat_sdl (SDL3: Windows, Linux X11/Wayland, macOS Cocoa) with its logic in
+// rust/crates/ee_base/src/plat_ui, on every system (the game's window since PORT.md step 4.3).
 //
 // Keys are the game's numbering on every system (platform/PlatKeys.h): mScanCode is a DirectInput scan code
-// (DIK_*), mVirtualKey a Windows virtual-key code (VK_*). Text is Windows-1252 bytes (platform/PlatString.h);
-// characters outside it arrive as '?'. Coordinates are client-area pixels of the window, times PlatTimeMilliseconds.
+// (DIK_*), mVirtualKey a Windows virtual-key code (VK_*). Text is UTF-8 (platform/PlatString.h, decision D6;
+// whole characters only). Coordinates are client-area pixels of the window, times PlatTimeMilliseconds.
 #ifndef PLATFORM_PLATWINDOW_H
 #define PLATFORM_PLATWINDOW_H
 
@@ -81,6 +81,10 @@ int PlatWindowGetNative(PlatWindow* inWindow, PlatNativeWindow* outNative);
 typedef int (*PlatNativeMessageHook)(void* inWindow, uint32_t inMessage, uint64_t inWParam, int64_t inLParam);
 void PlatWindowSetNativeMessageHook(PlatNativeMessageHook inHook);
 
+// The game icon, off Windows (the exe's resource on Windows): inSize x inSize BGRA pixels, used in place for every
+// later window; src/Platform/SDL/PlatWindowIcon.c passes the generated icon at start-up (the POSIX game only).
+void PlatWindowSetIcon(const void* inBGRA, int inSize);
+
 // ---- events
 typedef enum PlatInputEventType {
     PLAT_EVENT_NONE = 0,
@@ -94,7 +98,7 @@ typedef enum PlatInputEventType {
     PLAT_EVENT_EXPOSED,                     // the window needs repainting
     PLAT_EVENT_KEY_DOWN,                    // mKey (mRepeat nonzero for auto-repeat)
     PLAT_EVENT_KEY_UP,
-    PLAT_EVENT_TEXT,                        // mText: committed text (WM_CHAR), Windows-1252
+    PLAT_EVENT_TEXT,                        // mText: committed text (WM_CHAR), UTF-8
     PLAT_EVENT_TEXT_EDITING,                // mText: the input method's composition, mCursor / mLength inside it
     PLAT_EVENT_MOUSE_MOVE,                  // mMouse mX, mY (client) and mDeltaX, mDeltaY (raw motion when relative)
     PLAT_EVENT_MOUSE_DOWN,                  // mMouse mButton (1 left, 2 middle, 3 right, 4, 5), mClicks (2: double)
@@ -183,12 +187,12 @@ int PlatOpenURL(const char* inURL);
 // confines the pointer to the window (ClipCursor) or frees it
 void PlatMouseConfine(PlatWindow* inWindow, int inConfine);
 
-// ---- clipboard (text, Windows-1252)
+// ---- clipboard (text, UTF-8)
 int PlatClipboardSetText(const char* inText);
 // -> a malloc'ed copy of the clipboard's text (free() it), NULL when it holds none
 char* PlatClipboardGetText(void);
 
-// ---- text input (WM_CHAR and the input method: UIEditBox, UIIMECandidate)
+// ---- text input (WM_CHAR and the input method: UIEditBox; the system draws the candidate list)
 // Starts delivering PLAT_EVENT_TEXT / TEXT_EDITING to inWindow; inX, inY, inWidth, inHeight is the edit area the
 // input method places its candidate window by.
 void PlatTextInputStart(PlatWindow* inWindow, int32_t inX, int32_t inY, int32_t inWidth, int32_t inHeight);

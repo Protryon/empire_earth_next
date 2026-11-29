@@ -3,30 +3,24 @@
 // EEAIArea serial of what EEAIContinentManager's lookup returns. Requires ee/EEAIArea.h, lle/U2DRectangle.h.
 #ifndef EE_EEAIRECTANGLEAREA_H
 #define EE_EEAIRECTANGLEAREA_H
+#include "ee/EEAIArea.h"
+#include "rust/sim/records.h"
 
-class EEAIRectangleArea : public EEAIArea {
+// Port: the members are the Rust record EeAStarRectRecord (ee_sim::astar area_kinds.rs), the private base: +0x68 the
+// rectangle, +0x78 the scenario area, +0x7c/+0x80/+0x84 the tiles by continent category (EECPCombatManager 0x47306c
+// walks the rectangle when its count is positive, unless +0x88 is the continent asked for), +0x88 the continent,
+// +0x8a its mRectangleAreas index (0x1f3a0)
+class EEAIRectangleArea : public EEAIArea, private EeAStarRectRecord {
 public:
-    // (EEAIRectangleArea.cpp 0x2c79f..0x2cc87): ctor 0x2c79f (init list, then the vptr), ??_G 0x2cc65
-    // (own vptr, then ~EEAIArea: a user-declared empty dtor)
-    EEAIRectangleArea();
-    virtual ~EEAIRectangleArea() {}
+    // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
     // +0x20 0x2c939: EEAIArea's random point; when its tile is off the map, a random one of the tiles on the map
-    virtual U2DPoint<long> GetRandomPoint();
-    // +0x2c 0x2c929 (ret 0xc: two ignored dword arguments): EEAIArea::GetRandomPoint() (provisional name)
-    virtual U2DPoint<long> GetBaseRandomPoint(long inArg1, long inArg2);
-    // 0x2c7df: counts the rectangle's tiles per continent kind (+0x7c/+0x80/+0x84); mW88 = the highest continent id
-    // seen; returns it (provisional name)
-    unsigned short UpdateContinents();
+    U2DPoint<long> GetRandomPoint() { return EEAIArea::PointOf(ee_astar_rect_random_point((uint64_t)(uintptr_t)this)); }
+    EeAStarRectRecord* Record() { return this; }
+    const EeAStarRectRecord* Record() const { return this; }
 
-    // EECPCombatManager 0x47306c walks mRect's tiles (x mLeft..mRight, y mTop..mBottom) when the count for
-    // its argument (+0x7c / +0x80 / +0x84) is positive, unless mW88 is the continent asked for. (provisional names)
-    U2DRectangle<long> mRect;               // +0x68
-    long mScenarioAreaID;                   // +0x78 (not read there)
-    long mNumLandTiles;                     // +0x7c
-    long mNumWaterTiles;                    // +0x80
-    long mNumSpaceTiles;                    // +0x84
-    unsigned short mContinentID;            // +0x88 a continent id (EEAIContinent::mID)
-    unsigned short mID;                     // +0x8a EEAIContinentManager::mRectangleAreas index (0x1f3a0)
+private:
+    EEAIRectangleArea();
+    ~EEAIRectangleArea();
 };
 
 #endif

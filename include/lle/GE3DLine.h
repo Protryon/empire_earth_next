@@ -1,55 +1,45 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GE3DLine.h (RECONSTRUCTION). Requires GE3DPoint.h, GEVector.h.
+// C:\EEX\Low-Level Engine\Graphics Engine\GE3DLine.h (RECONSTRUCTION). Requires GE3DPoint.h (GEVector).
 #ifndef LLE_GE3DLINE_H
 #define LLE_GE3DLINE_H
+#include "lle/GERust.h"
 
-class FSFile;
-class GE3DPlane;
+#include "lle/LLEForward.h"
+#include "rust/base/records.h"
 
-class LLE_API GE3DLine {                    // sizeof 0x18
+class GE3DLine : public EeGe3DLine {   // the Rust record (mStart, mDirection; rust/base/math.h)
 public:
-    GE3DLine() : mDirection(1.0f, 0.0f, 0.0f) {}   // inline (refused at every -O1 call site, 0x1000c5ba; a no-/Og caller still spends an inline-`this` slot on it: GEVector::GetQuantizedVersion)
-    GE3DLine(const GE3DPoint& inStart, const GE3DPoint& inEnd);
-    GE3DLine(const GE3DPoint& inStart, const GEVector& inDirection);
-#ifdef LOWLEVELENGINE_EXPORTS
-    GE3DLine(const GE3DLine& inLine);       // exported by the DLL; the exe has no import for it and copies a line inline (implicit memberwise copy: EEUCSpaceBuilding::Virtual08)
-#endif
-    ~GE3DLine() {}
-    GE3DLine& operator=(const GE3DLine& inLine);
-    // inline: EE-AOC.exe imports the private ComputeDirection it calls; GEPhysicalModel::Intersects 0x10020e84 expands
-    // it (GE2DPoint.cpp emits the exported copy 0x1000c695)
-    void Define(const GE3DPoint& inStart, const GE3DPoint& inEnd) { this->mStart = inStart; this->ComputeDirection(inEnd); }
-    void Define(const GE3DPoint& inStart, const GEVector& inDirection) { this->mStart = inStart; this->mDirection = inDirection; }
-    const GEVector& GetDirection() const { return this->mDirection; }
-#ifdef LLE_EXE_HEADERS
-    void GetPointAt(float inT, GE3DPoint& outPoint) const
-    {
-        outPoint.mX = this->mDirection.GetX() * inT + this->mStart.GetX();
-        outPoint.mY = this->mDirection.GetY() * inT + this->mStart.GetY();
-        outPoint.mZ = this->mDirection.GetZ() * inT + this->mStart.GetZ();
-    }
-#else
-    void GetPointAt(float inT, GE3DPoint& outPoint) const;
-#endif
-    const GE3DPoint& GetStart() const { return this->mStart; }
-    bool Intersects(const GE3DPoint& inPoint, float inTolerance, float& outT) const;
-    bool Intersects(const GE3DLine& inLine, float& outT, float& outLineT) const;
-    bool Intersects(const GE3DPlane& inPlane, float& outT) const;
-    bool IntersectsIn2D(const GE3DLine& inLine, float& outT, float& outLineT) const;
-    long Load(FSFile& inFile);
-    long Save(FSFile& inFile) const;
+    GE3DLine() : EeGe3DLine{{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f}} {}
+    // from a start to an end: the direction is the end less the start
+    GE3DLine(const GE3DPoint& inStart, const GE3DPoint& inEnd)
+        : EeGe3DLine{inStart, {inEnd.mX - inStart.mX, inEnd.mY - inStart.mY, inEnd.mZ - inStart.mZ}} {}
+    GE3DLine(const GE3DPoint& inStart, const GEVector& inDirection) : EeGe3DLine{inStart, inDirection} {}
+    void Define(const GE3DPoint& inStart, const GE3DPoint& inEnd) { *this = GE3DLine(inStart, inEnd); }
+    void Define(const GE3DPoint& inStart, const GEVector& inDirection) { *this = GE3DLine(inStart, inDirection); }
+    const GEVector& GetDirection() const { return GECpp(this->mDirection); }
+    const GE3DPoint& GetStart() const { return GECpp(this->mStart); }
+    template <class F> long Load(F& inFile) { return ee_ge_3d_line_load(GERust(*this), GERustFile(inFile)); }
+    template <class F> long Save(F& inFile) const { return ee_ge_3d_line_save(GERust(*this), GERustFile(inFile)); }
     void SetDirection(const GEVector& inDirection) { this->mDirection = inDirection; }
     void SetStart(const GE3DPoint& inStart) { this->mStart = inStart; }
-    bool SolveForX(float inX, float& outT) const;
-    bool SolveForX(float inX, float& outT, GE3DPoint& outPoint) const;
-    bool SolveForY(float inY, float& outT) const;
-    bool SolveForY(float inY, float& outT, GE3DPoint& outPoint) const;
-    bool SolveForZ(float inZ, float& outT) const;
-    bool SolveForZ(float inZ, float& outT, GE3DPoint& outPoint) const;
-private:
-    void ComputeDirection(const GE3DPoint& inEnd);
+    // the parameter (and the point) where the line reaches a given x, y or z; false when it runs parallel to it
+    bool SolveForZ(float inZ, float& outT) const { return ee_ge_line_solve(GERust(*this), 2, inZ, &outT, NULL); }
+    bool SolveForZ(float inZ, float& outT, GE3DPoint& outPoint) const { return ee_ge_line_solve(GERust(*this), 2, inZ, &outT, GERust(outPoint)); }
+};
 
-    GE3DPoint mStart;                       // +0x00
-    GEVector mDirection;                    // +0x0c
+// C:\EEX\Low-Level Engine\Graphics Engine\GE3DPlane.h (RECONSTRUCTION). (folded into GE3DLine.h in LLE/UI round 2)
+class GE3DPlane : public EeGe3DPlane {   // the Rust record (mPoint, mNormal; rust/base/math.h)
+public:
+    GE3DPlane() : EeGe3DPlane{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}} {}   // through the origin, facing +z
+    GE3DPlane(const GE3DPoint& inPoint1, const GE3DPoint& inPoint2, const GE3DPoint& inPoint3) : EeGe3DPlane{}
+        { this->Define(inPoint1, inPoint2, inPoint3); }
+    GE3DPlane(const GE3DPoint& inPoint, const GEVector& inNormal) : EeGe3DPlane{inPoint, inNormal} {}
+    // through three points: the first point and the unit normal of their cross product
+    void Define(const GE3DPoint& inPoint1, const GE3DPoint& inPoint2, const GE3DPoint& inPoint3)
+        { ee_ge_plane_define(GERust(inPoint1), GERust(inPoint2), GERust(inPoint3), GERust(*this)); }
+    void Define(const GE3DPoint& inPoint, const GEVector& inNormal) { *this = GE3DPlane(inPoint, inNormal); }
+    const GE3DPoint& GetPoint() const { return GECpp(this->mPoint); }
+    template <class F> long Load(F& inFile) { return ee_ge_3d_plane_load(GERust(*this), GERustFile(inFile)); }
+    template <class F> long Save(F& inFile) { return ee_ge_3d_plane_save(GERust(*this), GERustFile(inFile)); }
 };
 
 #endif

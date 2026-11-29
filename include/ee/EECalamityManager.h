@@ -7,27 +7,16 @@
 // Requires lle/LowLevelEngine.h, lle/USingleton.h, <stdio.h> (FILE).
 #ifndef EE_EECALAMITYMANAGER_H
 #define EE_EECALAMITYMANAGER_H
+#include "lle/USingleton.h"
 
 class EECalamity;
 class EECalamityClass;
-class EEGlobalCalamityClass;
-class EELocationCalamityClass;
 class EEPlayer;
-class EEUnitCalamityClass;
 class FSFileSpec;
 
-// A calamity class's enum (dbcalamity.dat +0x84; EECalamityClass::mClassEnum). Enum and enumerator names are
-// provisional: the
-// game's callers of GetCalamityClass(const&) pass converted temporaries (`x - 6`, the literal 7), so the parameter
-// is a distinct type, and EECalamity::Load's long picks the unsigned long overload. Values from the class switch in
-// LoadCalamityClasses (1, 2, 5, 6, 11, 12 have no class).
-enum EECalamityEnum {
-    kCalamityEarthquake = 3, kCalamityHurricane = 4, kCalamityPlague = 7, kCalamityLeprosy = 8,
-    kCalamityVolcano = 9, kCalamityFire = 10, kCalamityMorale = 13, kCalamityTimeWarp = 14,
-    kCalamityTeleport = 15, kCalamityAreaEffect = 16, kCalamityAEExtraDamage = 17, kCalamitySpecialAttack = 18,
-    kCalamityAEMindControl = 19, kCalamityConscription = 20, kCalamityLogicBomb = 21, kCalamityDropObject = 22,
-    kCalamityCloaking = 23, kCalamityMeteorStorm = 24, kCalamityLineOfSight = 25, kCalamitySpecialLocation = 26
-};
+// A calamity class's enum (EECalamityEnum; dbcalamity.dat +0x84, EECalamityClass::mClassEnum): Rust's enums (ee_sim game_ids.rs), emitted back as plain C++ enums with their evidence comments.
+#include "rust/sim/game_ids.h"
+#include "rust/game/gamecpp.h"
 
 // Deletes every element of ioList and empties it; the number deleted (cdecl template COMDATs 0xaea54, 0xaeb53 at
 // the end of EECalamityManager.cpp; name and file name inferred: not in the unit, whose first assert is on line 77)
@@ -42,59 +31,43 @@ template<class T> unsigned long DeleteVectorContents(T& ioList)
     return theCount;
 }
 
-class EEUnit;
-class GETransformation;
-
-// 0xaeb83 (EECalamityManager.cpp, after its template COMDATs): a new unit of class inUnitClass at inTransformation for
-// inPlayerNumber (-1: inCalamity's player); 0 if the class does not exist (provisional name)
-EEUnit* EECreateCalamityUnit(EECalamity* inCalamity, long inUnitClass, GETransformation& inTransformation,
-                             long inPlayerNumber);
-
 class EECalamityManager : public USingleton<EECalamityManager> {
 public:
-    EECalamityManager();                    // 0xadf97
+    EECalamityManager() {  }
     // +0x00: the implicit virtual destructor (0xadfe9, after the ??_G 0xadfcd)
-    virtual void DumpOutOfSynch(FILE* inFile);   // +0x04 0xae6df
-    virtual long GetOutOfSynchChecksum();   // +0x08 0xae7eb
+    // +0x04 0xae6df
+    virtual void DumpOutOfSynch(FILE* inFile) { ee_gamecpp_calamity_dump_all(this, inFile); }
+    // +0x08 0xae7eb
+    virtual long GetOutOfSynchChecksum() { return ee_gamecpp_calamity_checksum_all(this); }
 
-    void DestroyCalamities();               // 0xae00b
-    long LoadCalamityClasses(FSFileSpec* inFile);   // 0xae070 (db\dbcalamity.dat; EEWorld 0x141d95)
+    void DestroyCalamities() { ee_gamecpp_calamity_destroy_all(this); }
     // 0xae526/0xae5ac/0xae66b: a new calamity of class inClassEnum (false if the class or a unit is missing)
-    bool CreateGlobalCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inPlayerNumber);
-    bool CreateLocationCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, long inX, long inY,
-                                unsigned long inPlayerNumber);
-    bool CreateUnitCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inTargetUnitID,
-                            unsigned long inPlayerNumber);
-    void GetCalamities(std::vector<EECalamity*>*& outCalamities);   // 0xae711
-    EECalamityClass* GetCalamityClass(const EECalamityEnum& inClassEnum) const;   // 0xae71d: 0 past the end
-    bool GetCalamityIndex(EECalamity* inCalamity, long& outIndex);  // 0xae749
-    EECalamityClass* GetCalamityClass(unsigned long inClassEnum) const;   // 0xae774: 0 past the end
+    bool CreateGlobalCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 0, inClassEnum, inCasterUnitID, 0, 0, 0, inPlayerNumber); }
+    bool CreateLocationCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, long inX, long inY, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 1, inClassEnum, inCasterUnitID, 0, inX, inY, inPlayerNumber); }
+    bool CreateUnitCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inTargetUnitID, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 2, inClassEnum, inCasterUnitID, inTargetUnitID, 0, 0, inPlayerNumber); }
+    void GetCalamities(std::vector<EECalamity*>*& outCalamities) { outCalamities = &this->mCalamities; }
+    // 0xae71d: 0 past the end
+    EECalamityClass* GetCalamityClass(const EECalamityEnum& inClassEnum) const { return (EECalamityClass*)ee_gamecpp_calamity_class_of(const_cast<EECalamityManager*>(this), inClassEnum); }
+    // 0xae774: 0 past the end
+    EECalamityClass* GetCalamityClass(unsigned long inClassEnum) const { return (EECalamityClass*)ee_gamecpp_calamity_class_of(const_cast<EECalamityManager*>(this), inClassEnum); }
     unsigned long GetCalamityClassCount() const { return this->mCalamityClasses.size(); }  // inline (out-of-line COMDAT 0x138e4b, 33 callers; EESETSETGameCalamity::Virtual14; provisional name)
-    bool GetCalamityClassIndex(EECalamityClass* inClass, long& outIndex);   // 0xae79a
-    bool GetCalamityType(EECalamityEnum inClassEnum, long& outType);  // 0xae7c5 (the class's Virtual14)
-    bool IsCalamityActive(long inClassEnum);   // 0xae80e
-    void LoadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);   // 0xae834 (the class's Virtual28)
+    bool GetCalamityClassIndex(EECalamityClass* inClass, long& outIndex) { return ee_gamecpp_calamity_index(this, inClass, true, &outIndex); }
+    // 0xae7c5 (the class's Virtual14)
+    bool GetCalamityType(EECalamityEnum inClassEnum, long& outType) { return ee_gamecpp_calamity_type(this, inClassEnum, &outType); }
+    bool IsCalamityActive(long inClassEnum) { return ee_gamecpp_calamity_is_active(this, inClassEnum); }
+    // 0xae834 (the class's Virtual28)
+    void LoadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum) { ee_gamecpp_calamity_class_media(this, inPlayer, inClassEnum, true); }
     // 0xae869: takes over loaded calamities (games older than 0.30 drop their plagues, leprosy and fire)
-    void Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities);
-    void AddCalamity(EECalamity* inCalamity);   // 0xae8bc (kept only if its class starts it)
-    std::vector<EECalamity*>::iterator DestroyCalamity(std::vector<EECalamity*>::iterator inCalamity);   // 0xae8e1
-    void DestroyCalamityClasses(bool inShutdown);  // 0xae921
-    void UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum);   // 0xae966 (the class's Virtual34)
-    void Update(float inElapsedTime);       // 0xae999
+    void Restore(unsigned long inMajorVersion, unsigned long inMinorVersion, std::vector<EECalamity*>& inCalamities) { ee_gamecpp_calamity_restore(this, inMajorVersion, inMinorVersion, &inCalamities); }
+    // 0xae966 (the class's Virtual34)
+    void UnloadMedia(EEPlayer* inPlayer, const EECalamityEnum& inClassEnum) { ee_gamecpp_calamity_class_media(this, inPlayer, inClassEnum, false); }
+    void Update(float inElapsedTime) { ee_gamecpp_calamity_update_all(this, inElapsedTime); }
 
-    // the class of inClassEnum as a T (dynamic_cast; false if it is not one); COMDATs 0xaea85 (global), 0xaeaec
-    // (location), 0x66a89 (unit)
-    template<class T> bool GetCalamityClass(unsigned long inClassEnum, T*& outClass)
+    // the class of inClassEnum (false if there is none; the original's dynamic_cast to the volcano's base)
+    bool GetCalamityClass(unsigned long inClassEnum, EECalamityClass*& outClass)
     {
-        std::vector<long> theUnused;
-        bool theResult = false;
-        if (inClassEnum < this->mCalamityClasses.size()) {
-            EECalamityClass* theClass = this->mCalamityClasses[inClassEnum];
-            outClass = dynamic_cast<T*>(theClass);
-            if (outClass != NULL)
-                theResult = true;
-        }
-        return theResult;
+        outClass = this->GetCalamityClass(inClassEnum);
+        return outClass != NULL;
     }
 
     std::vector<EECalamity*> mCalamities;   // +0x04

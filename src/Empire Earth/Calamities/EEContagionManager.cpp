@@ -1,239 +1,150 @@
 // C:\EEX\Empire Earth\Calamities\EEContagionManager.cpp (file name inferred: no __FILE__; the class name). The world's
-// contagion helpers: 0xb662f..0xb6bd1 (the three save keys' init chains first, then EEContagionFunctor::CanInfect).
-// Unit flags: the exe's module set. The unit closes with its template COMDATs: vector<EEContagionHelper*>::push_back
-// (0xb6b74) and DeleteVectorContents<vector<EEContagionHelper*> > (0xb6ba0).
+// contagion helpers: 0xb662f..0xb6bd1 (the three save keys' init chains first, then EEContagionFunctor::CanInfect);
+// with the six contagion functors as one (ee/EEContagionFunctor.h; their units EE*Functor.cpp are gone).
+// Unit flags: the exe's module set. The manager and its helpers are Rust's (ee/EEContagionManager.h); here are the
+// functors and the world under the Rust (ee_contagion_world).
 #include <windows.h>
 #include <stdio.h>
+#include <string.h>
+#include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GEVector.h"
-#include "lle/GEColor.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GE3DPlane.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/FSRestorable.h"
 #include "lle/USingleton.h"
 
 #include "ee/EEEffectManager.h"
 #include "ee/EECalamity.h"
+#include "ee/EEVectorIO.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EECalamityManager.h"
+#include "ee/EECalamityUpdate.h"
 #include "ee/EEContagionFunctor.h"
-#include "ee/EEContagionHelper.h"
 #include "ee/EEContagionManager.h"
 #include "ee/EEUnit.h"
+#include "ee/EEMedia.h"
+#include "ee/EEGraphicEffect.h"
+#include "ee/EEPhysics.h"
+#include "ee/EEAreaUtilities.h"
+#include "ee/RTSWorld.h"
+#include "ee/EESaveGameFiles.h"
+#include "ee/EEPlayer.h"
+#include "rust/game/gamecpp.h"
 
-const UString EEContagionManager::mNumHelpersStringID("NumHelpers-StringID");
-const UString EEContagionManager::mCalamityHelperOffsetStringID("CalamityHelperOffset-StringID");
-const UString EEContagionManager::mHelperFunctorIDStringID("HelperFunctorID-StringID");
+// the effect generations' save key (FSLoadVector's; was EECalamity.cpp's EECalamity::mEffectGenerationStringID, the
+// one of the original's 21 keys 0xacb75..0xad0f4 ever read)
+static const UString sEffectGenerationStringID("EffectGenerationStringID");
 
-// FUNCTION: EXE 0x4b66f8
-// Tells whether the functor can infect the unit's category and type
-bool EEContagionFunctor::CanInfect(EEUnit* inUnit)
+
+// Destroys the functor, releasing the fire's burning effect
+EEContagionFunctor::~EEContagionFunctor()
 {
-    bool theResult = false;
-    long theCategory = inUnit->mUnitClass->GetCategory();
-    long theUnitType = inUnit->mUnitClass->GetUnitType();
-    if (this->CanInfectType(theCategory, theUnitType))
-        theResult = true;
-    return theResult;
+    if (this->mKind == EE_CALAMITY_FUNCTOR_FIRE)
+        this->mEffect->Dereference();
 }
 
-// FUNCTION: EXE 0x4b6723
-// Creates the contagion manager with no helpers
-EEContagionManager::EEContagionManager()
-{
-    this->mNextHelperID = 0;
-}
+// (CanInfect, the update's periods, Infect, Cure and Apply are gamecpp calamity_objects.rs', called by path)
 
-// SYNTHETIC: EXE 0x4b675e
-// (the scalar deleting destructor, emitted with the vtable)
-
-// FUNCTION: EXE 0x4b677a
-// Destroys the contagion manager (members only; the helpers are not deleted)
-EEContagionManager::~EEContagionManager()
-{
-}
-
-// FUNCTION: EXE 0x4b6795
-// Creates a helper for the calamity with the next id, infecting the target unit if given; returns the id
-long EEContagionManager::CreateContagionHelper(EEContagionFunctor* inFunctor, EECalamity* inCalamity,
-                                               EEUnit* inTargetUnit)
-{
-    EEContagionHelper* theHelper = NULL;
-    theHelper = new EEContagionHelper(inFunctor, inCalamity);
-    this->mNextHelperID++;
-    long theHelperID = this->mNextHelperID;
-    theHelper->SetHelperID(theHelperID);
-    if (inTargetUnit != NULL)
-        theHelper->AddUnit(inTargetUnit, true);
-    this->mHelpers.push_back(theHelper);
-    return theHelperID;
-}
-
-// FUNCTION: EXE 0x4b67f9
-// Deletes the helper with the id; does nothing while a loaded game awaits its pointers; always returns true
-bool EEContagionManager::DestroyContagionHelper(long inHelperID)
-{
-    if (this->mCalamityIndexes.size() != 0)
-        return true;
-    for (std::vector<EEContagionHelper*>::iterator theIterator = this->mHelpers.begin();
-         theIterator != this->mHelpers.end(); ++theIterator) {
-        EEContagionHelper* theHelper = *theIterator;
-        if (theHelper->mHelperID != inHelperID)
-            continue;
-        delete theHelper;
-        this->mHelpers.erase(theIterator);
-        break;
-    }
-    return true;
-}
-
-// FUNCTION: EXE 0x4b6851
-// Writes every helper and the next helper id to the out-of-sync dump
-void EEContagionManager::DumpOutOfSynch(FILE* inFile)
-{
-    fprintf(inFile, "\nOUT OF SYNCH DUMP:  Contangion Manager Dump\n");
-    fprintf(inFile, "\nOUT OF SYNCH DUMP:  Contangion Manager Help list size %zu\n", this->mHelpers.size());
-    for (unsigned long i = 0; i < this->mHelpers.size(); i++) {
-        EEContagionHelper*& theHelper = this->mHelpers[i];
-        theHelper->DumpOutOfSynch(inFile);
-    }
-    fprintf(inFile, "OUT OF SYNCH DUMP:  EEContagionManager-Unique Number is %ld\n", this->mNextHelperID);
-}
-
-// FUNCTION: EXE 0x4b68c3
-// Returns the calamity at the index in the list, NULL if out of range
-EECalamity* EEContagionManager::GetCalamity(std::vector<EECalamity*>& inCalamities, unsigned long inIndex)
-{
-    EECalamity* theCalamity = NULL;
-    if (inIndex < inCalamities.size())
-        theCalamity = inCalamities[inIndex];
-    return theCalamity;
-}
-
-// FUNCTION: EXE 0x4b68e8
-// Returns the sum of the helpers' sync checksums plus the last helper id
-long EEContagionManager::GetOutOfSynchChecksum()
-{
-    long theChecksum = 0;
-    for (unsigned long i = 0; i < this->mHelpers.size(); i++) {
-        EEContagionHelper*& theHelper = this->mHelpers[i];
-        theChecksum += theHelper->GetOutOfSynchChecksum();
-    }
-    return this->mNextHelperID + theChecksum;
-}
-
-// FUNCTION: EXE 0x4b691d
-// Returns the helper with the id, NULL if none
-EEContagionHelper* EEContagionManager::GetContagionHelper(long inHelperID)
-{
-    EEContagionHelper* theHelper = NULL;
-    for (std::vector<EEContagionHelper*>::iterator theIterator = this->mHelpers.begin(); theIterator != this->mHelpers.end();
-         ++theIterator)
-        if ((*theIterator)->mHelperID == inHelperID) {
-            theHelper = *theIterator;
-            break;
-        }
-    return theHelper;
-}
-
-// FUNCTION: EXE 0x4b6940
-// Deletes the helpers and reads them from a saved game with their calamity indexes; returns the first read error
-// (a helper's own load result is ignored)
+// Reads the helpers and their calamity indexes from a saved game (the last helper id from 0.273 on: ee/
+// EESaveGameFiles.h EESaveHasContagionCounter); the first read error (contagion_store.rs EeContagionManager::load)
 long EEContagionManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
 {
-    unsigned long theNumHelpers = 0;
-    EEContagionHelper* theHelper = NULL;
-    DeleteVectorContents(this->mHelpers);
-    this->mCalamityIndexes.clear();
-    long theResult = inFile.Read(theNumHelpers);
-    if (theResult == kErrorOK)
-        for (unsigned long i = 0; i < theNumHelpers && theResult == kErrorOK; i++) {
-            unsigned long theCalamityIndex;
-            theResult = inFile.Read(theCalamityIndex);
-            if (theResult != kErrorOK)
-                continue;
-            theHelper = new EEContagionHelper;
-            theHelper->Load(inMajorVersion, inMinorVersion, inFile);
-            this->mHelpers.push_back(theHelper);
-            this->mCalamityIndexes.push_back(theCalamityIndex);
-        }
-    return theResult;
+    return ee_contagion_manager_load(this->mRust, (uint64_t)(uintptr_t)&inFile, inMajorVersion, inMinorVersion,
+                                     EESaveHasContagionCounter(inMajorVersion, inMinorVersion));
 }
 
-// FUNCTION: EXE 0x4b69ef
-// Reconnects each loaded helper to its calamity and functor and its units, deletes helpers without a calamity, and
-// resumes ids after the highest
-long EEContagionManager::RestorePointers(std::vector<EECalamity*>& inCalamities)
-{
-    std::vector<long> theDeadHelpers;
-    this->mNextHelperID = 0;
-    std::vector<unsigned long>::iterator theIndex = this->mCalamityIndexes.begin();
-    for (std::vector<EEContagionHelper*>::iterator theIterator = this->mHelpers.begin(); theIterator != this->mHelpers.end();
-         ++theIterator, ++theIndex) {
-        EECalamity* theCalamity = this->GetCalamity(inCalamities, *theIndex);
-        if (theCalamity != NULL) {
-            (*theIterator)->SetCalamity(theCalamity);
-            (*theIterator)->SetFunctor(theCalamity->mClass->GetContagionFunctor());
-            (*theIterator)->RestorePointers();
-            long theHelperID = (*theIterator)->mHelperID;
-            this->mNextHelperID = max(this->mNextHelperID, theHelperID);
-        } else {
-            long theHelperID = (*theIterator)->mHelperID;
-            theDeadHelpers.push_back(theHelperID);
-        }
-    }
-    this->mCalamityIndexes.clear();
-    for (unsigned long i = 0; i < theDeadHelpers.size(); i++)
-        this->DestroyContagionHelper(theDeadHelpers[i]);
-    return kErrorOK;
-}
-
-// FUNCTION: EXE 0x4b6abe
-// Writes each helper with its calamity's index to the saved game; returns 9 if a calamity is not active, else the
-// first write error
+// Writes each helper with its calamity's index; 9 if a calamity is not active, else the first write error
 long EEContagionManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
 {
-    unsigned long theNumHelpers = this->mHelpers.size();
-    unsigned long theCalamityIndex = 0;
-    long theResult = outFile.Write(theNumHelpers);
-    if (theResult == kErrorOK)
-        for (std::vector<EEContagionHelper*>::iterator theIterator = this->mHelpers.begin();
-             theIterator != this->mHelpers.end() && theResult == kErrorOK; ++theIterator)
-            if (EECalamityManager::GetInstance()->GetCalamityIndex((*theIterator)->GetCalamity(),
-                                                                    (long&)theCalamityIndex)) {
-                theResult = outFile.Write(theCalamityIndex);
-                if (theResult == kErrorOK)
-                    theResult = (*theIterator)->Save(inMajorVersion, inMinorVersion, outFile);
-            } else
-                theResult = 9;
-    return theResult;
+    return ee_contagion_manager_save(this->mRust, (uint64_t)(uintptr_t)&outFile,
+                                     EESaveHasContagionCounter(inMajorVersion, inMinorVersion));
 }
 
-// FUNCTION: EXE 0x4b6b4f
-// Replaces the old unit by the new one in every helper
-void EEContagionManager::SwapUnit(EEUnit* inOldUnit, EEUnit* inNewUnit)
+// (the calamities' addresses as the Rust's 64-bit handles: every target is 64-bit)
+static_assert(sizeof(EECalamity*) == sizeof(uint64_t), "the calamities' handles");
+
+
+// ------------------------------------------------------------------------- round 9, lane B: the hosts' compound cases' C++
+
+int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);
+
+static_assert(kContagionNew == 4, "gamecpp calamity_hosts.rs");
+static_assert(sizeof(EETileArea) == 4 * sizeof(long), "gamecpp calamity_hosts.rs: the area by address");
+
+#define P64(x) ((int64_t)(intptr_t)(x))
+
+
+// ------------------------------------------------------------------------- round 11, lane C: the calamities' C++
+
+#define CAL ((EECalamity*)p)
+#define FNC ((EEContagionFunctor*)p)
+#define FSF (*(FSFile*)a[0])
+
+// The C++ calls and members of the contagion world's and the calamity record's compound cases in Rust (gamecpp
+// calamity_hosts.rs; EeGameCpp's lane B section, after EETile.cpp's EECore9OpB4): one statement each
+int64_t EECore9OpB5(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
-    for (std::vector<EEContagionHelper*>::iterator theIterator = this->mHelpers.begin(); theIterator != this->mHelpers.end();
-         ++theIterator)
-        (*theIterator)->SwapUnit(inOldUnit, inNewUnit);
+    typedef EeGameCpp O;
+    switch (inOp) {
+    case O::CgUnitReference: ((EEUnit*)p)->Reference();
+        break;
+    case O::CgUnitDereference: ((EEUnit*)p)->Dereference();
+        break;
+    case O::CgClassFlags: return ((EECalamity*)p)->mClass->mClassFlags;
+    case O::CgUnitsNew: return P64(new std::vector<EEComplexUnit*>);
+    case O::CgUnitsDelete: delete (std::vector<EEComplexUnit*>*)p;
+        break;
+    case O::CgUnitsCount: return (int64_t)((std::vector<EEComplexUnit*>*)p)->size();
+    case O::CgUnitsAt: return P64((*(std::vector<EEComplexUnit*>*)p)[a[0]]);
+    case O::CgUnitsInArea: EEGetUnitsInRectangle(*(const EETileArea*)a[0], *(std::vector<EEComplexUnit*>*)p, EEAnyUnit(), true);
+        break;
+    case O::CgCalamityIndex: return ee_gamecpp_calamity_index(EECalamityManager::GetInstance(), (EECalamity*)p, false, (long*)a[0]);
+    case O::CgWriteClassId: return ((FSFile*)a[0])->Write((unsigned long)((EECalamity*)p)->mClass->mID);
+    case O::CgFileReadLong: return ((FSFile*)p)->Read(*(long*)a[0]);
+    case O::CgFileWriteLong: return ((FSFile*)p)->Write((long)a[0]);
+    case O::CgSetClass: ((EECalamity*)p)->mClass = EECalamityManager::GetInstance()->GetCalamityClass((long)a[0]);
+        break;
+    case O::CgTileAddr: return P64(a[0] != 0 ? &((EECalamity*)p)->mTilePlaceHolder1.mY : &((EECalamity*)p)->mTilePlaceHolder1.mX);
+    // (EECore11OpC5) the C++ calls and members of the calamity record's I/O and of the contagion world (gamecpp calamity_io.rs; p the
+    // calamity or the functor; EEMessage.cpp's EECore11OpC4 default): one statement each
+    // the calamity record's parts (a0 the file)
+    case O::C11CalRectLoad: return CAL->mRectangle.Load(FSF);
+    case O::C11CalRectSave: return CAL->mRectangle.Save(FSF);
+    case O::C11CalTargetLoad: return CAL->mTargetLocation.Load(FSF);
+    case O::C11CalTargetSave: return CAL->mTargetLocation.Save(FSF);
+    case O::C11CalShakeLoad: return CAL->mShakeLocation.Load(FSF);
+    case O::C11CalShakeSave: return CAL->mShakeLocation.Save(FSF);
+    case O::C11CalGenerationLoad: return FSLoadVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
+    case O::C11CalGenerationSave: return FSSaveVector(FSF, CAL->mEffectGeneration, sEffectGenerationStringID);
+    case O::C11CalTargetId: return CAL->mTargetUnit != NULL ? CAL->mTargetUnit->GetUnitID() : -1;
+    case O::C11CalCasterId: return CAL->mCasterUnit != NULL ? CAL->mCasterUnit->GetUnitID() : -1;
+    case O::C11CalHandleRead: return FSF.Read(CAL->mEffectHandle.mValue);
+    case O::C11CalHandleWrite: return FSF.Write(CAL->mEffectHandle.mValue);
+    // the contagion world (a0, a1 the unit and the calamity unless noted)
+    case O::C11CgChecksum: return CAL->GetOutOfSynchChecksum();
+    case O::C11CgFunctor: return P64(CAL->mClass->GetContagionFunctor());
+    case O::C11CgDump: CAL->DumpOutOfSynch((FILE*)a[0]);
+        break;
+    case O::C11CgText: fputs((const char*)a[0], (FILE*)p);
+        break;
+    case O::C11CgUnknown: ESVERIFY_AT(false, 1);
+        break;
+    // a class's run (gamecpp calamity_io.rs class_run): its host made and deleted around it (were EETechTree.cpp's); p the
+    // class, a0 the calamity, a1 and a2 the sounds
+    case O::C11CalHostNew: return (int64_t)(intptr_t)(new EECalamityUpdateHost{(EECalamityClass*)p, (EECalamity*)a[0], {(EESoundObject*)a[1], (EESoundObject*)a[2]}, {}, NULL, {}, {}});
+    case O::C11CalHostDelete: delete (EECalamityUpdateHost*)p;
+        break;
+    default: return EEPWorldOp(inOp, p, a, f);
+    }
+    return 0;
 }
 
-// Compiler-generated for this unit (template COMDATs, in the original's order):
-// TEMPLATE: EXE 0x4b6b74
-// TEMPLATE: EXE 0x4b6ba0
-
-// SYNTHETIC: EXE 0x4b662f
-// SYNTHETIC: EXE 0x4b6639
-// SYNTHETIC: EXE 0x4b664a
-// SYNTHETIC: EXE 0x4b6656
-// SYNTHETIC: EXE 0x4b6672
-// SYNTHETIC: EXE 0x4b667c
-// SYNTHETIC: EXE 0x4b668d
-// SYNTHETIC: EXE 0x4b6699
-// SYNTHETIC: EXE 0x4b66b5
-// SYNTHETIC: EXE 0x4b66bf
-// SYNTHETIC: EXE 0x4b66d0
-// SYNTHETIC: EXE 0x4b66dc
+// the float answers: a random draw, two complex units' squared distance (p, a0)
+double EECore11OpC5F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeGameCpp O;
+    switch (inOp) {
+    case O::C11CgRandom: return gPhysics->mRandom.Generate();
+    case O::C11CgDistance: return ((EEComplexUnit*)p)->mPhysicalModel.GetLocation().DistanceSquaredTo(((EEComplexUnit*)a[0])->mPhysicalModel.GetLocation());
+    default: ESVERIFY_AT(inOp == EeGameCpp::CxEffectHeight, 1);   // the end of the chain
+    }
+    return 0.0;
+}

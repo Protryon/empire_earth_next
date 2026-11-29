@@ -1,11 +1,12 @@
-"""Build and run the GX self-test (gx_test.cpp + the renderer's GX layer) against the pinned wgpu-native.
+"""Build and run the GX self-test (gx_test.cpp + the shim classes) against ee_gx, the renderer's GX layer in Rust.
 
-The window comes from the platform layer on SDL3 (src/Platform/SDL/PlatWindow.cpp; tools/xbuild.py sdl3) and the
-text from PlatFont with the built-in fonts (src/Platform/Common; toolchain/fonts, embedded with #embed).
+The window comes from the platform layer on SDL3 (rust/crates/ee_base/src/plat_sdl, in ee_rust; tools/xbuild.py sdl3) and the
+text from PlatFont with the built-in fonts (rust/crates/ee_base/src/plat_ui, src/Platform/Common/PlatFontData.c; toolchain/fonts,
+embedded with #embed).
 
   python -I tools/gx_test/build.py [--run] [-- test arguments]
 
--> build/gx_test/x86_64/gx_test.exe (clang-cl, lld-link, static runtime as the game). Needs tools/fetch_wgpu.py.
+-> build/gx_test/x86_64/gx_test.exe (clang-cl, lld-link, static runtime as the game).
 """
 import argparse
 import os
@@ -16,30 +17,35 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "tools" / "wgpu_probe"))
 from ee import CLANG, LLD_LINK, TOOLCHAIN, modern_dirs, sdl3_dir   # noqa: E402
-from build import LIBS, TARGETS   # noqa: E402  (tools/wgpu_probe/build.py)
+import rust_build   # noqa: E402
 
-GX = ROOT / "src" / "Low-Level Engine" / "Graphics Engine" / "DX7 Display Plug-ins" / "GX"
+TARGETS = {"x86_64": ("x86_64-pc-windows-msvc", "x64", "X64")}
+# the static runtime, then what the Rust standard library and wgpu's DX12/Vulkan/GL backends link against
+LIBS = ["libcmt.lib", "libvcruntime.lib", "libucrt.lib", "oldnames.lib", "kernel32.lib", "user32.lib", "gdi32.lib",
+        "advapi32.lib", "ws2_32.lib", "iphlpapi.lib", "userenv.lib", "ntdll.lib", "bcrypt.lib", "ole32.lib", "oleaut32.lib",
+        "d3d12.lib", "dxgi.lib", "d3dcompiler.lib", "opengl32.lib", "propsys.lib", "runtimeobject.lib", "uuid.lib",
+        "synchronization.lib", "shell32.lib", "dwmapi.lib", "winmm.lib"]
+
 PLATFORM = ROOT / "src" / "Platform"
-SOURCES = [HERE / "gx_test.cpp", GX / "GX.cpp", GX / "GXDevice.cpp", PLATFORM / "SDL" / "PlatWindow.cpp",
-           *[PLATFORM / "Win32" / f for f in ("PlatMessage.cpp", "PlatString.cpp", "PlatThread.cpp", "PlatTime.cpp")],
-           PLATFORM / "Common" / "PlatFont.cpp", PLATFORM / "Common" / "PlatFontData.c"]
+# PlatMessage, PlatString, PlatTime and PlatSim come with the Rust library (rust/crates/ee_base/src/plat_core)
+SOURCES = [HERE / "gx_test.cpp",   # GX.h: inline shims over rust/render/gx.h
+           PLATFORM / "Common" / "PlatFontData.c"]   # the rest: ee_rust
 # what SDL3 (static) imports besides LIBS
 SDL_LIBS = ["setupapi.lib", "version.lib", "cfgmgr32.lib", "imm32.lib"]
 
 
 def build(arch):
     triple, libarch, machine = TARGETS[arch]
-    wgpu = TOOLCHAIN / "wgpu" / arch
+    rust_lib = rust_build.ensure("windows-x86_64")
     msvc, sdk_inc, sdk_lib, _ = modern_dirs()
     out = ROOT / "build" / "gx_test" / arch
     out.mkdir(parents=True, exist_ok=True)
     sdl3 = sdl3_dir()
     if not (sdl3 / "lib" / "SDL3-static.lib").exists():
         sys.exit(f"{sdl3} is missing: python -I tools/xbuild.py sdl3")
-    inc = os.pathsep.join([str(ROOT / "include"), str(GX), str(wgpu / "include"), str(sdl3 / "include"),
-                           str(ROOT / "src" / "ThirdParty" / "stb"), str(msvc / "include"),
+    inc = os.pathsep.join([str(ROOT / "include"), str(sdl3 / "include"),
+                           str(msvc / "include"),
                            str(sdk_inc / "ucrt"), str(sdk_inc / "um"), str(sdk_inc / "shared")])
     objs = []
     for src in SOURCES:
@@ -56,7 +62,7 @@ def build(arch):
         objs.append(obj)
     exe = out / "gx_test.exe"
     cmd = [str(LLD_LINK), "/nologo", f"/MACHINE:{machine}", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB", "/INCREMENTAL:NO",
-           "/OPT:REF", f"/OUT:{exe}", *map(str, objs), str(wgpu / "lib" / "wgpu_native.lib"),
+           "/OPT:REF", f"/OUT:{exe}", *map(str, objs), str(rust_lib),
            str(sdl3 / "lib" / "SDL3-static.lib"), "libcpmt.lib", *LIBS, *SDL_LIBS,
            f"/LIBPATH:{msvc / 'lib' / libarch}", f"/LIBPATH:{sdk_lib / 'ucrt' / libarch}",
            f"/LIBPATH:{sdk_lib / 'um' / libarch}"]

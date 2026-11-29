@@ -1,158 +1,61 @@
-// C:\EEX\Low-Level Engine\Utilities\U2DSparseArray.h (RECONSTRUCTION). Requires lle/LowLevelEngine.h, lle/U2DPoint.h.
+// C:\EEX\Low-Level Engine\Utilities\U2DSparseArray.h (RECONSTRUCTION). Requires lle/LowLevelEngine.h.
 // A set of integer points stored as one sorted run list per x column (U2DSparseArray.cpp, 0x100549b6..0x10056369).
-// Separate from the key headers (U2DRectangle/U2DPolygon): Default.dll's last unit (0x18ace..0x18af3) carries this
-// header's sNodePool init pair but no key initializers.
 //
-// The node class and the list header's ctor/dtor/GetIsEmpty are in-class inline: U2DSparseArray.cpp emits them
-// (in declaration order, the node's members alphabetical) right after the U2DPoint key chains, i.e. at the point the
-// header is included, and the callers expand the small ones. Exported members whose kept copy sits elsewhere are
-// ICF folds. The list header's inline dtor is also what makes every plug-in includer emit
-// UList<U2DSparseArrayPointContainerNode>::sNodePool with its guarded initializer/atexit pair (mixer
-// 0x10002205..0x1000239d; see lle/UList.h; probes/tstatic_member.cpp).
+// Port: the points live in Rust (ee_base::sparse, rust/base/sparse.h; docs/RUST_PLAN.md R5b.1): the class keeps its
+// name, vtable and members' API and owns a handle to them; the run node class, the column list header and their node
+// pool are gone (nothing outside the class used them). The members are inline forwarders to the handle
+// (U2DSparseArray.cpp is gone); rust/base/sparse.h names nothing else, so the 60 units that include this header do not
+// see the AI's A* interface.
 #ifndef LLE_U2DSPARSEARRAY_H
 #define LLE_U2DSPARSEARRAY_H
 
-#include "lle/UList.h"
+#include <stdint.h>
+#include <vector>
 
-class LLE_API U2DSparseArrayPointContainerNode {   // proven sizeof 8 (LLE ctor(long, long) 0x1000c158)
+#include "lle/U2DPoint.h"
+#include "rust/base/sparse.h"
+
+class LLE_API U2DSparseArrayPointContainer {   // was sizeof 0x1c (vptr, the column array, offset, count)
 public:
-    U2DSparseArrayPointContainerNode() : mStart(0), mEnd(0) {}
-    U2DSparseArrayPointContainerNode(long inStart, long inEnd) : mStart(inStart), mEnd(inEnd) {}
-    // user-declared: exported ??0U2DSparseArrayPointContainerNode@@QAE@ABV0@@Z (ICF-folded, 0x2fe8b)
-    U2DSparseArrayPointContainerNode(const U2DSparseArrayPointContainerNode& inNode)
-        : mStart(inNode.mStart), mEnd(inNode.mEnd) {}
-    ~U2DSparseArrayPointContainerNode() {}  // proven inline + empty: delete[] of UListNode<...> has no dtor loop
-
-    void Add(long inNumber)
+    U2DSparseArrayPointContainer() : mPoints(ee_sparse_new()) {}
+    // The original shared the column pointers with the source (and freed them twice when both died); the copy owns
+    // its own points
+    U2DSparseArrayPointContainer(const U2DSparseArrayPointContainer& inContainer)
+        : mPoints(ee_sparse_clone(inContainer.mPoints))
     {
-        if (inNumber + 1 == this->mStart)
-            this->mStart = inNumber;
-        else if (inNumber == this->mEnd + 1)
-            this->mEnd = inNumber;
     }
-    bool ConfirmPointsAreOk() const { return this->mStart <= this->mEnd; }
-    bool Contains(long inNumber) const { return inNumber >= this->mStart && inNumber <= this->mEnd; }
-    long GetEnd() const { return this->mEnd; }
-    bool GetIsEmpty() const { return this->mStart > this->mEnd; }
-    long GetStart() const { return this->mStart; }
-    bool Intersects(const U2DSparseArrayPointContainerNode& inNode)
-        { return this->mStart <= inNode.mEnd && this->mEnd >= inNode.mStart; }
-    void Merge(const U2DSparseArrayPointContainerNode& inNode)
-    {
-        this->mStart = this->mStart < inNode.mStart ? this->mStart : inNode.mStart;
-        this->mEnd = this->mEnd > inNode.mEnd ? this->mEnd : inNode.mEnd;
-    }
-    bool Remove(long inNumber)
-    {
-        bool theResult = false;
-        if (this->mStart == inNumber && this->mEnd == inNumber) {
-            this->mEnd--;
-            theResult = true;
-        } else if (this->mStart == inNumber) {
-            this->mStart++;
-            theResult = true;
-        } else if (this->mEnd == inNumber) {
-            this->mEnd--;
-            theResult = true;
-        }
-        return theResult;
-    }
-    void SetEnd(long inEnd) { this->mEnd = inEnd; }
-    void SetStart(long inStart) { this->mStart = inStart; }
-    bool ShouldAddNumber(long inNumber) { return inNumber + 1 >= this->mStart && inNumber <= this->mEnd + 1; }
-    bool ShouldMerge(const U2DSparseArrayPointContainerNode& inNode) const
-        { return this->mStart <= inNode.mEnd + 1 && this->mEnd + 1 >= inNode.mStart; }
-    long Size() const { return this->mEnd - this->mStart + 1; }
-    bool operator<(const U2DSparseArrayPointContainerNode& inNode) const { return mStart < inNode.mStart; }
-    bool operator>(const U2DSparseArrayPointContainerNode& inNode) const { return this->mEnd > inNode.mEnd; }
-    bool operator==(const U2DSparseArrayPointContainerNode& inNode) const
-        { return this->mStart == inNode.mStart && this->mEnd == inNode.mEnd; }
-    bool operator<(long inNumber) const { return mEnd < inNumber; }
-    bool operator<=(long inNumber) const { return this->mEnd <= inNumber; }
-    bool operator>(long inNumber) const { return this->mStart > inNumber; }
-    bool operator>=(long inNumber) const { return this->mStart >= inNumber; }
-
-    long mStart;                            // proven +0x00 (GetStart)
-    long mEnd;                              // proven +0x04 (GetEnd)
-};
-
-class LLE_API U2DSparseArrayPointContainerListHeader {   // proven sizeof 0xc (LLE ctor 0x10054b8f)
-public:
-#ifdef LLE_EXE_HEADERS   // EEUGExplore.cpp (0x2213dd) has no UList sNodePool init pair, so the exe's view has no
-                         // inline bodies here (the engine exports both)
-    U2DSparseArrayPointContainerListHeader();
-    ~U2DSparseArrayPointContainerListHeader();
-#else
-    U2DSparseArrayPointContainerListHeader() : mSize(0) {}
-    ~U2DSparseArrayPointContainerListHeader() {}   // proven: LLE's exported body is `jmp UList::Clear`
-#endif
-    bool GetIsEmpty() const { return this->mList.mHead == 0; }
-
-    void BuildPointList(long inX, std::vector<U2DPoint<long> >& outList, long inStep);
-    bool Contains(const U2DPoint<long>& inPoint) const;
-    long CountContainerNodes() const { return this->mList.mCount; }
-    U2DPoint<long> GetArrayElement(long inX, long inIndex) const;
-    void GetOnlyExtremeEdgePoints(long inX, std::vector<U2DPoint<long> >& outList);
-    U2DPoint<long> GetRandomPoint(long inX, URandom& inRandom);
-    long GetSize() const { return this->mSize; }
-    void Insert(const U2DPoint<long>& inPoint);
-    bool Remove(const U2DPoint<long>& inPoint);
-
-protected:
-    // the three GetRandom*Between are ICF-folded into one body (0x54d9c)
-    long GetRandomIntegerBetween(URandom& inRandom, long inMinimum, long inMaximum) const;
-    long GetRandomNumberBetween(URandom& inRandom, long inMinimum, long inMaximum) const;
-
-public:
-    UList<U2DSparseArrayPointContainerNode> mList;   // proven +0x00 (head), +0x04 (count)
-    long mSize;                                     // proven +0x08 (point count)
-};
-
-class LLE_API U2DSparseArrayPointContainer {   // proven sizeof 0x1c (??_E stride)
-public:
-    U2DSparseArrayPointContainer();
-    U2DSparseArrayPointContainer(const U2DSparseArrayPointContainer& inContainer);
-#if defined(LLE_EXE_HEADERS) || defined(LOWLEVELENGINE_EXPORTS)
-    // inline in the real header: the exe expands it (EEUGExplore's dtor 0x22147e, EEAIArea's 0x11123: the imported
-    // vptr, Clear(), mArray's _Tidy), and so does the engine's ??_E 0x10054c15; the exported COMDAT is 0x10054bd0.
-    // The renderers' view keeps the declaration (not re-proven there).
-    virtual ~U2DSparseArrayPointContainer() { this->Clear(); }
-#else
-    virtual ~U2DSparseArrayPointContainer();
-#endif
+    // no vtable (port): the AI's areas are Rust objects that hold the handle where this class is (ee_sim::astar
+    // objects.rs)
+    ~U2DSparseArrayPointContainer() { ee_sparse_free(this->mPoints); }
     // exported 0xd5a1 (ICF-folded `mov eax, ecx; ret 4`): copies nothing
     U2DSparseArrayPointContainer& operator=(const U2DSparseArrayPointContainer& inContainer) { return *this; }
 
-    void BuildPointList(std::vector<U2DPoint<long> >& outList, long inStep);
-    void Clear();
-    U2DPoint<long> ComputeCenterPoint(bool inMustBeInList);
-    bool Contains(const U2DPoint<long>& inPoint) const;
-    long CountContainerNodes();
-    void Create(const std::vector<U2DPoint<long> >& inPoints);
-    static void DumpPoolStats();
-    U2DPoint<long> GetClosestPoint(const U2DPoint<long>& inPoint);
-    void GetOnlyExtremeEdgePoints(std::vector<U2DPoint<long> >& outList);
-    U2DPoint<long> GetRandomPoint(URandom& inRandom);
-    void Insert(const U2DPoint<long>& inPoint);
-    void Insert(const std::vector<U2DPoint<long> >& inPoints);
-    bool Remove(const U2DPoint<long>& inPoint);
-    static bool SetPoolSize(unsigned long inChunkSize, unsigned long inMaxChunks, unsigned long inChunkCount);
-    long Size() const { return this->mCount; }  // exported 0x40127 (ICF)
-    U2DPoint<long> operator[](long inIndex) const;
+    // Rebuilds the list from every column's points (every inStep-th y), last column first
+    void BuildPointList(std::vector<U2DPoint<long> >& outList, long inStep) { List(false, inStep, outList); }
+    // Returns whether the set holds the point
+    bool Contains(const U2DPoint<long>& inPoint) const { return ee_sparse_contains(this->mPoints, (int32_t)inPoint.mX, (int32_t)inPoint.mY); }
+    // Returns the point itself if it is in the set, else the nearest point of the set (squared distance)
+    U2DPoint<long> GetClosestPoint(const U2DPoint<long>& inPoint)
+    {
+        return Point(ee_sparse_closest_point(this->mPoints, (int32_t)inPoint.mX, (int32_t)inPoint.mY));
+    }
+    // Returns the point count
+    long Size() const { return ee_sparse_size(this->mPoints); }
+    // Returns the point at the given index over all columns in order (default point when out of range)
+    U2DPoint<long> operator[](long inIndex) const { return Point(ee_sparse_get(this->mPoints, (int32_t)inIndex)); }
+    // New (port): where the handle is (ee_sim::astar cm_io.rs reads an area's tiles from its object)
+    EeSparseArray* const* GetHandleSlot() const { return &this->mPoints; }
 
-protected:
-    void ExpandArrayForPoint(const U2DPoint<long>& inPoint);
-    bool GetArrayBoundaryPoints(const std::vector<U2DPoint<long> >& inPoints, U2DPoint<long>& outMinimum,
-                                U2DPoint<long>& outMaximum);
-    long GetRandomIntegerBetween(URandom& inRandom, long inMinimum, long inMaximum) const;
-    void InsertIntoBucket(long inIndex, const U2DPoint<long>& inPoint);
-
-    std::vector<U2DSparseArrayPointContainerListHeader*> mArray;   // +0x04 one list per column
-    long mOffset;                           // +0x14 x of mArray[0]
-    long mCount;                            // +0x18 point count
-#ifdef LOWLEVELENGINE_EXPORTS
-    static bool sPoolSizeSet;               // exported 0x1012df30
-#endif
+    static U2DPoint<long> Point(EePoint inPoint) { return U2DPoint<long>(inPoint.x, inPoint.y); }
+    // The handle's point list (BuildPointList / GetOnlyExtremeEdgePoints) into outList, cleared first
+    void List(bool inExtremes, long inStep, std::vector<U2DPoint<long> >& outList)
+        { ee_sparse_points_into(this->mPoints, inExtremes, (int32_t)inStep, &outList, Resize<U2DPoint<long> >); }
+    // a vector Rust fills (ee_sparse_points_into): resized, its data as longs
+    template <class T> static long* Resize(void* inVector, size_t inCount)
+        { return reinterpret_cast<long*>((static_cast<std::vector<T>*>(inVector)->resize(inCount), static_cast<std::vector<T>*>(inVector)->data())); }
+    EeSparseArray* mPoints;                 // the points (ee_sparse_new)
 };
+static_assert(sizeof(EePoint) == 8, "EePoint");
+static_assert(sizeof(U2DPoint<long>) == 2 * sizeof(long), "a U2DPoint<long> is two longs (ee_sparse_points_into)");
 
 #endif

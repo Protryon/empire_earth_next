@@ -24,6 +24,10 @@ The stage's Data/ai and Data/db are always this checkout's data/ai and data/db, 
 --set doc.key=value overrides a rules document (db/<doc>.yaml); a value "[a, b]" replaces a list, e.g.
 --set "gameoptions.difficulties.hard.ai_cheats=[cost, reveal, epochs, extra, popband, catchup, retire]" (the original's cheats,
 for every computer player of that difficulty; EE_AI_CHEATS narrows them per player).
+
+--data: "open" (default) is build/open_data/tree (the main checkout's when this one has none); a directory names
+another open tree. Every stage gets this checkout's data/db and data/ai. The game reads only the open forms
+(RUST_PLAN D9): there is no binary tree.
 """
 import argparse
 import json
@@ -99,9 +103,21 @@ def stage_tree(tree, d):
     """Stage a data tree into d (once per tree and checkout data): Data's files hard-linked, the written folders, Users
     and the root files copied; then Data/ai and Data/db replaced by this checkout's data/ai and data/db (copies), so
     a run never plays a stale tree's tables or scripts."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import open_data  # noqa: E402
+    for attempt in range(3):
+        open_data.wait_for_build(tree)   # (a harness rebuilds a stale tree in place: never stage a half-built one)
+        made = (tree / "open_data.json").read_text() if (tree / "open_data.json").exists() else ""
+        _stage_tree(tree, d, made)
+        if made == ((tree / "open_data.json").read_text() if (tree / "open_data.json").exists() else ""):
+            return d
+        print(f"sim: {tree} was replaced while it was staged: staging it again", file=sys.stderr)
+    sys.exit(f"sim: {tree} keeps changing: cannot stage it")
+
+
+def _stage_tree(tree, d, made):
     marker = d / "sim_stage.json"
-    want = dict(tree=str(tree), made=(tree / "open_data.json").read_text() if (tree / "open_data.json").exists() else "",
-                checkout=overlay_hash(tree))
+    want = dict(tree=str(tree), made=made, checkout=overlay_hash(tree))
     if marker.exists() and json.loads(marker.read_text()) == want:
         return d
     if d.exists():
@@ -363,6 +379,9 @@ def main():
     ap.add_argument("--exe", type=pathlib.Path, default=DEFAULT_EXE)
     ap.add_argument("--ai-scripts", type=pathlib.Path, help="EE_AI_SCRIPTS: the next engine's scripts read from this "
                                                             "folder first (e.g. ai, the checkout's)")
+    ap.add_argument("--keep-stage", action="store_true",
+                    help="keep a named --slot's stage after the run (by default it is deleted when the game exits: "
+                         "the stages of the oracle's, captures' and saveload's per-run slots once filled the disk)")
     ap.add_argument("args", nargs=argparse.REMAINDER, help="EE-SIM.exe's options (after --)")
     a = ap.parse_args()
     args = a.args[1:] if a.args[:1] == ["--"] else a.args
@@ -374,7 +393,12 @@ def main():
     stage = prepare(a.data, a.slot, sets)
     cfg = stage / "config.yaml"
     cfg.unlink(missing_ok=True)   # a fresh config.yaml per run
-    sys.exit(subprocess.run(command(a.exe, stage, args, cfg)).returncode)
+    code = subprocess.run(command(a.exe, stage, args, cfg)).returncode
+    # a named slot is one run's (sim_oracle, sim_capture, saveload name theirs per run and seed); its outputs (traces,
+    # reports, captures, saves) are written outside it, so it goes with the run. "default" stays, as before.
+    if a.slot != "default" and not a.keep_stage and stage.resolve().parent == STAGES.resolve():
+        shutil.rmtree(stage, ignore_errors=True)
+    sys.exit(code)
 
 
 if __name__ == "__main__":

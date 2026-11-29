@@ -1,31 +1,39 @@
 // The main game form's unit-hack panel (RECONSTRUCTION; class and header names inferred: no RTTI, not polymorphic).
 // Owned by EEUIFMainGame (+0x4e8, new'd 0x2c bytes by its ctor 0x262e73, deleted by its dtor 0x2647e1);
-// all members are in EEUIFMainGame.cpp (0x2628e5..0x262e73). It lists the creatable unit classes by name in the form's
-// combo box 98 and sends EEMHackANewUnit (place a unit) / EEMLoadUnitData (reload a class). Requires <vector>,
-// lle/UWideString.h.
+// all members were in EEUIFMainGame.cpp (0x2628e5..0x262e73). It lists the creatable unit classes by name in the
+// form's combo box 98 and sends EEMHackANewUnit (place a unit) / EEMLoadUnitData (reload a class).
 #ifndef EE_EEUIFMGUNITHACK_H
 #define EE_EEUIFMGUNITHACK_H
+#include "rust/game/records.h"
+#include "rust/game/screens.h"
 
 class EEUIFMainGame;
-class GE2DPoint;
+struct EeScreensUnitHack;
 
-class EEUIFMGUnitHack {
+// Whole in Rust (ee_screens unit_hack.rs: the names, class ids and mode; the original's +0x00 mNames, +0x10
+// mClassIDs, +0x24 mMode, +0x28 mL28 are its record's): this shim holds the record and forwards.
+class EEUIFMGUnitHack : public EeScreensUnitHackFields {
 public:
     EEUIFMGUnitHack(EEUIFMainGame* inForm);     // 0x2628e5 (the sorted class names)
-    ~EEUIFMGUnitHack();                         // 0x262a91
-    void PlaceUnit(const GE2DPoint& inTile);    // 0x262aa5 (EEMHackANewUnit for the selected player)
-    void FillComboBox();                        // 0x262c6f
-    void LoadUnitData();                        // 0x262cdc (EEMLoadUnitData for the selected class)
-    void Update(const GE2DPoint& inLocation);   // 0x262d66 (the left mouse button over the game view)
-    unsigned long GetSelection();               // 0x262e29 (mMode 1: combo 98, 2: list 99)
-    void Fn157269(const GE2DPoint& inTile);    // (ICF-folded into 0x157269: an empty body; provisional name)
-    void FnE123D();                             // (ICF-folded into 0xe123d: an empty body; provisional name)
+    ~EEUIFMGUnitHack() { ee_screens_unit_hack_free(static_cast<EeScreensUnitHack*>(this->mRecord)); }
+    void PlaceUnit(const GE2DPoint& inTile)
+    {
+        ee_screens_unit_hack_call(static_cast<EeScreensUnitHack*>(this->mRecord), static_cast<EEUIFMainGame*>(this->mForm), EE_SCREENS_UH_PLACE_UNIT, inTile.GetX(), inTile.GetY());
+    }    // 0x262aa5 (EEMHackANewUnit for the selected player)
+    void FillComboBox()
+    {
+        ee_screens_unit_hack_call(static_cast<EeScreensUnitHack*>(this->mRecord), static_cast<EEUIFMainGame*>(this->mForm), EE_SCREENS_UH_FILL_COMBO_BOX, 0.0f, 0.0f);
+    }
+    void LoadUnitData()
+    {
+        ee_screens_unit_hack_call(static_cast<EeScreensUnitHack*>(this->mRecord), static_cast<EEUIFMainGame*>(this->mForm), EE_SCREENS_UH_LOAD_UNIT_DATA, 0.0f, 0.0f);
+    }                        // 0x262cdc (EEMLoadUnitData for the selected class)
+    void Update(const GE2DPoint& inLocation)
+    {
+        ee_screens_unit_hack_call(static_cast<EeScreensUnitHack*>(this->mRecord), static_cast<EEUIFMainGame*>(this->mForm), EE_SCREENS_UH_UPDATE, inLocation.GetX(), inLocation.GetY());
+    }   // 0x262d66 (the left mouse button over the game view)
+    void Fn157269(const GE2DPoint& inTile) {}   // (ICF-folded into 0x157269: an empty body; provisional name)
 
-    std::vector<UWideString> mNames;            // +0x00 the class names, sorted
-    std::vector<long> mClassIDs;                // +0x10 the gUnitClassTable index of each name
-    EEUIFMainGame* mForm;                       // +0x20
-    unsigned long mMode;                        // +0x24 (unsigned: `cmp 0; jbe`)
-    long mL28;                                  // +0x28 (= -1)
 };
 
 #endif

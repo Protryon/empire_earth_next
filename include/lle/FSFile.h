@@ -1,5 +1,5 @@
 // C:\EEX\Low-Level Engine\File System\FSFile.h (file name inferred): the abstract file interface.
-// Requires UString (lle/LowLevelEngine.h includes this after it).
+// Requires LLE_API (lle/LowLevelEngineCore.h).
 //
 // Vtable 0x10097390 (RTTI .?AVFSFile@@): every slot pure (_purecall) except Pop/PushIndentHint (an empty inline
 // body, ICF-folded at 0x1000c16a). VC6 lays overloaded virtuals out in REVERSE declaration order
@@ -12,95 +12,117 @@
 // float/double. Saved games, record files and network buffers are the same bytes on every platform.
 #ifndef LLE_FSFILE_H
 #define LLE_FSFILE_H
+#include "rust/base/lle_enums.h"
+#include "rust/base/fs.h"
 
 #include <stdint.h>
+#include <stdio.h>
+#include <type_traits>
+#include "platform/PlatFile.h"
+#include "lle/UString.h"       // their Load and Save (below)
+#include "lle/UWideString.h"
 
 static_assert(sizeof(short) == 2 && sizeof(float) == 4 && sizeof(double) == 8 && sizeof(bool) == 1,
               "FSFile value widths");
 
-// Open() access modes (names from NERecordPlayback.cpp's assert texts; values from its calls: Open(1) to read a
-// playback file, Open(2) to write a record file; FSBasicFile +0x34 stores the mode)
-enum FSFileAccess {
-    kFileAccessRead = 1,
-    kfsaRead = kFileAccessRead,  // spelled this way in the original's assert strings
-    kFileAccessWrite = 2,
-    kfsaWrite = kFileAccessWrite,  // spelled this way in the original's assert strings
-    kFileAccessReadWrite = 3,  // FSFileSpec::Open maps modes other than 1/2/4 to GENERIC_READ|GENERIC_WRITE; Read/Write test the 1/2 bits; GESurface::SaveAsJPG2 reopens with 3 (provisional name)
-    kFileAccessAppend = 4,   // FSFileSpec::Open: 4 -> GENERIC_WRITE, then SetFilePointer(FILE_END) when inAccess & 4; GESurface::SaveAsJPG opens with 4 (provisional name)
-};
+// (Open()'s access modes are FSFileAccess, rust/base/lle_enums.h: kFileAccessRead 1, kFileAccessWrite 2; the original's
+// assert texts spelled them kfsaRead and kfsaWrite.)
 
+#include "lle/LLEForward.h"
+
+// The file classes are one class (LLE round 12): FSFile holds what FSBasicFile (the names, access, version, open flag)
+// and FSFileSpec (a file on disk: the platform handle and stream) had, its members whole in Rust
+// (rust/crates/ee_base/src/fs/spec.rs) over the object from its vtable pointer on (EeFsSpec; the layout is pinned in
+// File System.cpp). FSFileSpec keeps its constructors (FSBasicFile went); FSMemoryFile overrides the virtuals. The
+// original's FSFile was abstract (every slot pure), its slot order the comments' offsets.
 class LLE_API FSFile {
 public:
-    // user-declared (public, exported ??0FSFile@@QAE@XZ 0x1279): the first unit emits it BEFORE the dtor (0x1282), and
-    // the implicit copy ctor (0x1289) after the declared members
-    FSFile() {}
     virtual ~FSFile() {}                                                            // +0x00 (0x1282)
-    virtual long Create() = 0;                                                      // +0x04
-    virtual long Close() = 0;                                                       // +0x08
-    virtual long Copy(const UString& inDestination, bool inOverwrite, bool inKeepTimes) = 0;   // +0x0c (provisional names)
-    virtual long Delete() = 0;                                                      // +0x10
-    virtual void GetDirectory(UString& outDirectory) const = 0;                     // +0x18
-    virtual const UString& GetDirectory() const = 0;                                // +0x14
-    virtual void GetFile(UString& outFile) const = 0;                               // +0x20
-    virtual const UString& GetFile() const = 0;                                     // +0x1c
-    virtual bool GetIsOpen() const = 0;                                             // +0x24
-    virtual void GetVolume(UString& outVolume) const = 0;                           // +0x2c
-    virtual const UString& GetVolume() const = 0;                                   // +0x28
-    virtual long Open(unsigned long inAccess) = 0;                                  // +0x30
-    virtual void PopIndentHint() {}                                                 // +0x34
-    virtual void PushIndentHint() {}                                                // +0x38
-    virtual long Read(unsigned char* outData, unsigned long inLength, unsigned long& outRead) = 0;   // +0x64
-    virtual long Read(char* outData, unsigned long inLength, unsigned long& outRead) = 0;            // +0x60
-    virtual long Read(uint32_t& outValue) = 0;                                      // +0x5c
-    virtual long Read(int32_t& outValue) = 0;                                       // +0x58
-    virtual long Read(unsigned short& outValue) = 0;                                // +0x54
-    virtual long Read(short& outValue) = 0;                                         // +0x50
-    virtual long Read(unsigned char& outValue) = 0;                                 // +0x4c
-    virtual long Read(signed char& outValue) = 0;                                   // +0x48
-    virtual long Read(float& outValue) = 0;                                         // +0x44
-    virtual long Read(double& outValue) = 0;                                        // +0x40
-    virtual long Read(bool& outValue) = 0;                                          // +0x3c
-    virtual void SetDirectory(const UString& inDirectory) = 0;                      // +0x68
-    virtual void SetFile(const UString& inFile) = 0;                                // +0x6c
-    virtual void SetVolume(const UString& inVolume) = 0;                            // +0x70
-    virtual long Write(const unsigned char* inData, unsigned long inLength, unsigned long& outWritten) = 0;  // +0x9c
-    virtual long Write(const char* inData, unsigned long inLength, unsigned long& outWritten) = 0;           // +0x98
-    virtual long Write(const uint32_t& inValue) = 0;                                // +0x94
-    virtual long Write(const int32_t& inValue) = 0;                                 // +0x90
-    virtual long Write(const unsigned short& inValue) = 0;                          // +0x8c
-    virtual long Write(const short& inValue) = 0;                                   // +0x88
-    virtual long Write(const unsigned char& inValue) = 0;                           // +0x84
-    virtual long Write(const signed char& inValue) = 0;                             // +0x80
-    virtual long Write(const float& inValue) = 0;                                   // +0x7c
-    virtual long Write(const double& inValue) = 0;                                  // +0x78
-    virtual long Write(const bool& inValue) = 0;                                    // +0x74
+    virtual long Delete() { return ee_fs_basic_delete(Rec()); }   // +0x10
+    virtual void GetDirectory(UString& outDirectory) const { outDirectory = this->mDirectory; }   // +0x18
+    virtual const UString& GetDirectory() const { return this->mDirectory; }                       // +0x14
+    virtual void GetFile(UString& outFile) const { outFile = this->mFile; }                       // +0x20
+    virtual const UString& GetFile() const { return this->mFile; }                                 // +0x1c
+    virtual void GetVolume(UString& outVolume) const { outVolume = this->mVolume; }               // +0x2c
+    virtual const UString& GetVolume() const { return this->mVolume; }                             // +0x28
+    virtual void SetDirectory(const UString& inDirectory) { this->mDirectory = inDirectory; }     // +0x68
+    virtual void SetFile(const UString& inFile) { this->mFile = inFile; }                         // +0x6c
+    virtual void SetVolume(const UString& inVolume) { this->mVolume = inVolume; }                 // +0x70
 
-    // long/unsigned long: 4 bytes in the file on every data model (see the top). The value goes through a 32-bit
-    // copy that starts as the old value and is stored back even when the read fails, so a short read leaves what
-    // the direct 4-byte read left on Windows. Derived classes bring these in with `using FSFile::Read/Write`.
-    long Read(long& outValue)
+    unsigned long GetFileAccess() const { return this->mFileAccess; }  // inline: GESurface/GETexture read +0x34 directly; export folded 0x4c365
+
+    // (the vtable slots are the original's)
+    virtual long Close() { return ee_fs_spec_close(Rec()); }                    // +0x08
+    virtual long Copy(const UString& inDestination, bool inOverwrite, bool inKeepTimes)   // +0x0c
+        { return ee_fs_spec_copy(Rec(), inDestination, inOverwrite, inKeepTimes); }
+    virtual long Create() { return ee_fs_spec_create(Rec()); }                  // +0x04
+    virtual long CreateDirectory() { return ee_fs_spec_create_directory(Rec()); }   // +0xa0
+    virtual long DeleteDirectory() { return ee_fs_spec_delete_directory(Rec()); }   // +0xa4
+    virtual long FOpen(char* inMode) { return ee_fs_spec_fopen(Rec(), inMode); }   // +0xa8
+    virtual long GetFirstFile(FSFileSpec& outFile) { return this->GetFirstFile(UString("*.*"), outFile); }   // +0xb0 0x13e8 (inline)
+    virtual long GetFirstFile(const UString& inPattern, FSFileSpec& outFile)   // +0xac
     {
-        int32_t theValue = static_cast<int32_t>(outValue);
-        long theResult = this->Read(theValue);
-        outValue = theValue;
-        return theResult;
+        return ee_fs_spec_first_file(Rec(), inPattern, Spec(&outFile), Startup(&gStartupVolume),
+                                     Startup(&gStartupDirectory));
     }
-    long Read(unsigned long& outValue)
-    {
-        uint32_t theValue = static_cast<uint32_t>(outValue);
-        long theResult = this->Read(theValue);
-        outValue = theValue;
-        return theResult;
-    }
+    virtual bool GetIsOpen() const { return this->mIsOpen; }                   // +0x24
+    virtual long GetLength(unsigned long& outLength) const { return ee_fs_spec_get_length(Rec(), &outLength); }   // +0xb4
+    virtual long GetNextFile(FSFileSpec& outFile) { return ee_fs_spec_next_file(Rec(), Spec(&outFile)); }   // +0xb8
+    virtual void GetParentDirectory(FSFileSpec& outDirectory) const { ee_fs_spec_parent(Rec(), Spec(&outDirectory)); }   // +0xbc
+    virtual long GetPosition(long& outPosition) const { return ee_fs_spec_get_position(Rec(), &outPosition); }   // +0xc0
+    virtual bool IsDirectory() const { return ee_fs_spec_is_directory(Rec()); }   // +0xc4
+    virtual long Lock() { return ee_fs_spec_lock(Rec()); }                      // +0xc8
+    virtual long Open(unsigned long inAccess) { return ee_fs_spec_open(Rec(), inAccess); }   // +0x30
+    virtual long Read(unsigned char* outData, unsigned long inLength, unsigned long& outRead)   // +0x64
+        { return ee_fs_spec_read(Rec(), outData, inLength, &outRead); }
+    virtual long Read(char* outData, unsigned long inLength, unsigned long& outRead)             // +0x60 0x1420
+        { return this->Read(reinterpret_cast<unsigned char*>(outData), inLength, outRead); }
+    virtual long SetLength(unsigned long& ioLength, bool inTruncate) { return ee_fs_spec_set_length(Rec(), ioLength); }   // +0xcc
+    virtual long SetPosition(long inOffset, unsigned long inOrigin, bool inExtend)   // +0xd0
+        { return ee_fs_spec_set_position(Rec(), inOffset, inOrigin, inExtend); }
+    virtual long Unlock() { return ee_fs_spec_unlock(Rec()); }                  // +0xd4
+    virtual long Write(const unsigned char* inData, unsigned long inLength, unsigned long& outWritten)   // +0x9c
+        { return ee_fs_spec_write(Rec(), inData, inLength, &outWritten); }
+    virtual long Write(const char* inData, unsigned long inLength, unsigned long& outWritten)           // +0x98 0x1434
+        { return this->Write(reinterpret_cast<const unsigned char*>(inData), inLength, outWritten); }
+    operator FILE*() const { return this->mStream; }  // exported ??BFSFileSpec@@QBEPAU_iobuf@@XZ (inline; ESFilterDebugOutput)
+
+    // The scalars (uint32_t, int32_t, unsigned short, short, unsigned char, signed char, float, double, bool): their
+    // bytes through ReadBytes/WriteBytes, a file's two scalar slots (the original's eighteen, one per type and
+    // direction: +0x3c..+0x5c, +0x74..+0x94; LLE/UI round 2); kErrorFailed on a short read. A value promoted to int (a
+    // char, an enum) is written as the int32_t, as the overloads chose.
+    template <class T> using Scalar = std::integral_constant<bool, std::is_same<T, uint32_t>::value ||
+        std::is_same<T, int32_t>::value || std::is_same<T, unsigned short>::value || std::is_same<T, short>::value ||
+        std::is_same<T, unsigned char>::value || std::is_same<T, signed char>::value || std::is_same<T, float>::value ||
+        std::is_same<T, double>::value || std::is_same<T, bool>::value>;
+    template <class T, typename std::enable_if<Scalar<T>::value, int>::type = 0> long Read(T& outValue) { return this->ReadBytes(&outValue, sizeof(T)); }
+    template <class T, typename std::enable_if<Scalar<T>::value, int>::type = 0> long Write(const T& inValue) { return this->WriteBytes(&inValue, sizeof(T)); }
+    long Write(const int32_t& inValue) { return this->WriteBytes(&inValue, sizeof(inValue)); }
+    virtual long ReadBytes(void* outValue, size_t inSize) { return ee_fs_spec_read_value(Rec(), static_cast<uint8_t*>(outValue), (unsigned long)inSize); }
+    virtual long WriteBytes(const void* inValue, size_t inSize) { return ee_fs_spec_write_value(Rec(), static_cast<const uint8_t*>(inValue), (unsigned long)inSize); }
+    long Read(long& outValue) { return ee_fs_read_long(this, &outValue); }   // (ee_base fs cppfile.rs)
+    long Read(unsigned long& outValue) { return ee_fs_read_ulong(this, &outValue); }
     long Write(const long& inValue) { return this->Write(static_cast<int32_t>(inValue)); }
     long Write(const unsigned long& inValue) { return this->Write(static_cast<uint32_t>(inValue)); }
+
+    FSFile() : mVolume(256), mDirectory(256), mFile(256) { ee_fs_basic_init(Rec()); }
+    // the names copied; access, version and the open flag reset; no handle or stream
+    FSFile(const FSFile& inFile) : mHandle(NULL), mStream(NULL) { ee_fs_basic_init_copy(Rec(), inFile.Rec()); }
+    EeFsSpec* Rec() { return reinterpret_cast<EeFsSpec*>(this); }
+    const EeFsSpec* Rec() const { return reinterpret_cast<const EeFsSpec*>(this); }
+    static EeFsSpec* Spec(FSFileSpec* inSpec) { return reinterpret_cast<EeFsSpec*>(inSpec); }
+    static const EeFsString* Startup(const UString* inPath) { return reinterpret_cast<const EeFsString*>(inPath); }
+
+    UString mVolume;                                  // +0x04
+    UString mDirectory;                               // +0x14
+    UString mFile;                                    // +0x24
+    unsigned long mFileAccess;                        // +0x34: Open(inAccess) stores it; 1 = read
+    unsigned long mVersion;                           // +0x38
+    bool mIsOpen;                                     // +0x3c
+    void* mHandle;                                    // +0x40: the open PlatFile*, or a search's PlatFind*
+                                                      // (a Win32 HANDLE in the original)
+    FILE* mStream;                                    // +0x44: FOpen's fopen stream (Close: fclose)
 };
 
-// FSFile::SetPosition inOrigin: FSFileSpec::SetPosition maps it to the SetFilePointer move method
-enum FSFileOrigin {
-    kFileOriginBegin = 0,  // FSFileSpec::SetPosition -> FILE_BEGIN
-    kFileOriginEnd = 1,    // FSFileSpec::SetPosition -> FILE_END
-    kFileOriginCurrent = 2,  // FSFileSpec::SetPosition -> FILE_CURRENT
-};
 
 #endif

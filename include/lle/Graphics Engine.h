@@ -1,18 +1,19 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\Graphics Engine.h (RECONSTRUCTION; Graphics Engine.cpp 0x38527..0x38abf).
-// Graphics Engine start-up (loads the rasterizer plug-ins) and pixel-format packing.
+// C:\EEX\Low-Level Engine\Graphics Engine\Graphics Engine.h (RECONSTRUCTION). The Graphics Engine's start-up and
+// pixel-format packing (GERasterizer.cpp: Graphics Engine.cpp was folded in R4.3 part 15).
 #ifndef LLE_GRAPHICSENGINE_H
 #define LLE_GRAPHICSENGINE_H
 
-class FSFileSpec;
-class GEColor;
+#include "lle/LLEForward.h"
+#include "lle/GEColor.h"
+#include "rust/render/ge.h"
 
-LLE_API long GEInitialize(FSFileSpec& inDirectory, HINSTANCE__* const inInstance);
-LLE_API unsigned long GEPackColor(unsigned long inFormat, const GEColor& inColor, float inAlpha);
-LLE_API unsigned long GEPackColor(unsigned long inFormat, unsigned long inRed, unsigned long inGreen,
-                                  unsigned long inBlue, unsigned long inAlpha);
-LLE_API unsigned char GEUnpackRed(unsigned long inFormat, unsigned long inColor);
-LLE_API unsigned char GEUnpackGreen(unsigned long inFormat, unsigned long inColor);
-LLE_API unsigned char GEUnpackBlue(unsigned long inFormat, unsigned long inColor);
-LLE_API unsigned char GEUnpackAlpha(unsigned long inFormat, unsigned long inColor);
+// Starts the graphics engine (the directory is not read; ee_render ge startup.rs)
+inline long GEInitialize(FSFileSpec&, HINSTANCE__* const inInstance) { return ee_ge_initialize(inInstance); }
+// The pixel formats (ee_ge pixel.rs): a colour and alpha (0..1 floats, or 8 bits each) packed into a pixel
+inline unsigned long GEPackColor(unsigned long inFormat, const GEColor& inColor, float inAlpha)
+    { return ee_ge_pack_color_float(inFormat, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue(), inAlpha); }
+inline unsigned long GEPackColor(unsigned long inFormat, unsigned long inRed, unsigned long inGreen,
+                                 unsigned long inBlue, unsigned long inAlpha)
+    { return ee_ge_pack_color(inFormat, inRed, inGreen, inBlue, inAlpha); }
 
 #endif

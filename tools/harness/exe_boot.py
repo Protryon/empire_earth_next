@@ -6,9 +6,9 @@ Settings + window:
     used. Every run writes a fresh config.yaml into the staged copy with the run's pins (config_set:
     "block.key=value", e.g. audio.music.enabled=true; config_yaml.py) and copies the file the game leaves behind to
     config_out. exe_boot.c refuses every registry write (a run that writes one STOPs).
-  - the run mode stages a copy of the game data (Data, Users, redist, *.cfg; copied once from the install, read
-    only, into build/boot/aoc_install_copy; or the unified open data, EE_HARNESS_OPEN_DATA), allows windows and the
-    renderer's initialisation, and captures the largest window at the STOP to build/boot/<stage>.run.bmp.
+  - the run mode stages the unified open data tree (tools/open_data.py: build/open_data/tree, or the tree
+    EE_HARNESS_OPEN_DATA names), allows windows and the renderer's initialisation, and captures the largest window
+    at the STOP to build/boot/<stage>.run.bmp.
 """
 import argparse
 import hashlib
@@ -118,7 +118,7 @@ def install_cache():
 OPEN_DATA = ROOT / "build" / "open_data"
 
 
-def data_tree(kind):
+def data_tree(kind="open"):
     """The unified data tree the runs stage (tools/open_data.py: both installs' data.ssa and loose data in one Data
     folder; the game needs neither an archive nor the original game): db text, glTF, PNG (build/open_data/tree, or
     the tree EE_HARNESS_OPEN_DATA names when that is a directory). Built once when missing. kind: "open", the only
@@ -131,6 +131,10 @@ def data_tree(kind):
     else:
         tree = OPEN_DATA / "tree"
     stale = False
+    if tree.parent == OPEN_DATA:   # another slot's harness may be rebuilding it (open_data.py build swaps it in)
+        sys.path.insert(0, str(ROOT / "tools"))
+        import open_data
+        open_data.wait_for_build(tree)
     if (tree / "open_data.json").exists() and tree.parent == OPEN_DATA:   # our own trees: rebuilt when stale
         sys.path.insert(0, str(ROOT / "tools"))
         import open_data

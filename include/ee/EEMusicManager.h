@@ -8,6 +8,7 @@
 #ifndef EE_EEMUSICMANAGER_H
 #define EE_EEMUSICMANAGER_H
 
+#include "rust/game/gamecpp.h"
 class EEMusicObject;
 class SEConductor;
 class TSEvent;
@@ -15,20 +16,18 @@ class TSThread;
 
 class EEMusicManager {
 public:
-    EEMusicManager(SEConductor* inConductor, long inThreadPriority);    // 0x131bde
-    virtual ~EEMusicManager();              // +0x00 0x131db4 (??_G 0x131d98)
+    EEMusicManager(SEConductor* inConductor, long inThreadPriority) : mConductor(inConductor) { ee_gamecpp_music_init(this, inThreadPriority); }
+    // +0x00 0x131db4 (??_G 0x131d98)
+    virtual ~EEMusicManager() { ee_gamecpp_music_destroy(this); }
 
-    static unsigned long MusicManagerMain(void* inThis);    // 0x131e0a (the thread function)
-    void Pause();                           // 0x131f67: mPause->Set()
-    void DoPause();                         // 0x131f70
+    // (MusicManagerMain 0x131e0a, the thread function: ee_game gamecpp music_io.rs)
+    // 0x131f67: mPause->Set()
+    void Pause() { this->mPause->Set(); }
     void SetIntensity(unsigned long inIntensity);   // 0x131f87 (then mSetIntensity->Set())
-    void DoSetIntensity();                  // 0x131fb7
-    void Start();                           // 0x132000: mStart->Set() (the settings turn the music on)
-    void DoStart();                         // 0x132009
-    void Stop();                            // 0x1321b1: mStop->Set() (the settings turn the music off)
-    void DoStop();                          // 0x1321ba
-    void NextSong();                        // 0x1321ef (the wait timed out while playing)
-    void Update(unsigned long inElapsedTime);   // 0x132410
+    // 0x132000: mStart->Set() (the settings turn the music on)
+    void Start() { this->mStart->Set(); }
+    // 0x1321b1: mStop->Set() (the settings turn the music off)
+    void Stop() { this->mStop->Set(); }
 
     URandom mRandom;                        // +0x04 (seeded with TMGetTime())
     SEConductor* mConductor;                // +0x14
@@ -49,6 +48,6 @@ public:
     unsigned long mRequestedIntensity;      // +0x50
 };
 
-extern EEMusicManager* gMusicManager;       // 0x531904
+extern EEMusicManager* gMusicManager;
 
 #endif

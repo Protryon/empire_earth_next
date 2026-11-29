@@ -2,1277 +2,325 @@
 // unit's doppelganger (what another player last saw of it), then EEComplexUnit's Load/FinishLoad/RepairPointers/Save
 // (0x1f2452..0x1f5180; the std template COMDATs close the unit at 0x1f5180..0x1f57d3). 0x1f1f19..0x1f57d3 (after
 // EEActiveGroup.cpp; EEComplexUnit.cpp follows).
+#include <memory>
 #include <windows.h>
 #include <stdio.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GE2DPoint.h"
-#include "lle/GE3DPoint.h"
-#include "lle/GEVector.h"
-#include "lle/GEColor.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GE3DPlane.h"
-#include "lle/GE3DLine.h"
-#include "lle/GEViewport.h"
-#include "lle/GETransformation.h"
-#include "lle/GEPhysicalModel.h"
 #include "lle/GETerrainMesh.h"
 #include "lle/GEModel.h"
-#include "lle/FSFile.h"
-#include "lle/FSRestorable.h"
 
+#include "ee/EESaveGameFiles.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicObject.h"
-#include "ee/EEDoppelganger.h"
 #include "ee/EEComplexDoppelganger.h"
 #include "ee/EEDoppelgangerManager.h"
 #include "ee/EEDataPreLoading.h"
 #include <string.h>
-#include "ee/EEUnitVectorItem.h"
-#include "ee/EEUnitAction.h"
-#include "ee/EEPPatrolGroup.h"
 #include <math.h>
 #include <algorithm>
 #include "lle/U2DSparseArray.h"
-#include "lle/U2DPolygon.h"
 #include "ee/EEAIArea.h"
 #include "ee/EEHerd.h"
 #include "ee/EEUnitBehavior.h"
 #include "ee/EEPathManager.h"
-#include "ee/EEUGAttackUnit.h"
-#include "ee/EEUGLocation.h"
-#include "ee/EEUGBuildRepair.h"
+#include "ee/EEUGRust.h"
+#include "rust/sim/units.h"
 
-// FUNCTION: EXE 0x5f1f19
-// Creates an empty complex doppelganger with no model, hit points or tile
-EEComplexDoppelganger::EEComplexDoppelganger()
+// port (save version 0.256): each loaded unit's contact (collision) list as saved, by unit id, head first. The load
+// makes its own contacts while it places the units, and EEPhysicsModel reads the list before it rebuilds it (a unit
+// without contacts skips its collision step), so the loaded units collided differently in their first tick. Put back
+// at the first tick in two passes over every unit (clear, then add): ClearContacts also removes the unit from its
+// contacts' lists, so a unit-by-unit rebuild would undo its neighbours'.
+static std::vector<std::pair<std::pair<EEComplexUnit*, unsigned long>, std::vector<unsigned long> > > sLoadedContacts;
+
+static EEComplexUnit* LoadedComplexUnit(unsigned long inID) { return EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(gWorld.GetUnit(inID))); }
+
+static void RestoreLoadedContacts() { ee_units_dop_body(EE_UNITS_DOP_DO_RESTORE_CONTACTS, NULL, NULL, 0, 0); }  // dop_file.rs
+
+// the load's scratch values: the build queue entry's second, the slot of the next held unit or unit variable
+static unsigned long sLoadSecond;
+static size_t sLoadSlot;
+
+// A unit's Load (inLoad) or Save: the Rust body (ee_units unit_load.rs, unit_save.rs) over the records of the unit's
+// parts (inDepth 0: RTSUnit's alone, 1: with EEUnit's, 2: with EEComplexUnit's, whose load has a stand-in goal queue
+// and whose versions name the live and running state) and EEUnitSaveOperation's parts
+long EEUnitFile(bool inLoad, RTSUnit* inUnit, int inDepth, unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& ioFile)
 {
-    this->Reset();
+    EEUnit* theUnit = inDepth >= 1 ? static_cast<EEUnit*>(inUnit) : NULL;
+    EEComplexUnit* theComplex = inDepth >= 2 ? static_cast<EEComplexUnit*>(inUnit) : NULL;
+    std::unique_ptr<EEUnitVectorItem> theGoals(inLoad && theComplex != NULL ? new EEUnitVectorItem(theComplex) : NULL);
+    EEUnitSaveContext theContext = {inUnit, &ioFile, inMajorVersion, inMinorVersion, theGoals.get()};
+    EeUnitsUnitSaveIn theIn = {(uint32_t)inMajorVersion, (uint32_t)inMinorVersion,
+                               (uint8_t)(theComplex != NULL && EESaveHasLiveState(inMajorVersion, inMinorVersion)),
+                               (uint8_t)(theComplex != NULL && EESaveHasRunningState(inMajorVersion, inMinorVersion))};
+    return inLoad ? ee_units_unit_load(&theContext, &EEUnitSaveOperation, inUnit, theUnit, theComplex, &theIn)
+                  : ee_units_unit_save(&theContext, &EEUnitSaveOperation, inUnit, theUnit, theComplex, &theIn);
 }
 
-// TEMPLATE: EXE 0x5f1f3b
-// (std::exception::what, emitted with the <stdexcept> vtables of the vector _Xlen paths)
+// RepairPointers's locals (the cargo and research kept, the new turret angles)
+static std::vector<EEComplexUnit*> sRepairCargo;
+static std::vector<EEProductionEntry> sRepairResearch;
+static float* sRepairTurrets;
 
-// FUNCTION: EXE 0x5f1f3f
-// Returns the remembered unit's animation state
-long EEComplexDoppelganger::GetAnimation()
+template <class T> static T* EEDopObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
+
+// an ignored target of dop_load.rs's six values (tile x, y, from x, y, unit id, time)
+static EEComplexUnitAttacker EEDopAttacker(const int64_t* inValues)
 {
-    return this->mAnimation;
+    return EEComplexUnitAttacker{(long)inValues[0], (long)inValues[1], (long)inValues[2], (long)inValues[3], (unsigned long)inValues[4], (unsigned long)inValues[5]};
 }
 
-// FUNCTION: EXE 0x5f1f43
-// Returns itself: this doppelganger is a complex one
-EEComplexDoppelganger* EEComplexDoppelganger::GetComplexDoppelganger()
-{
-    return this;
-}
+template <class T> static uint64_t EEDopHandle(T* inObject) { return (uint64_t)(uintptr_t)inObject; }
 
-// FUNCTION: EXE 0x5f1f46
-// Returns whether the remembered unit was fully built (the top bit of the packed hit points)
-bool EEComplexDoppelganger::IsBuilt()
-{
-    return (this->mPackedHitPoints & 0x80000000) > 0;
-}
+// dop_file.rs's scratch values: the loaded model id, the contacts being restored (the originals' locals)
+static long sDopModelID;
+static EeUnitsFinishLoadIn sDopMaxima;   // FinishLoad's maxima (dop_more.rs)
+static std::vector<std::pair<std::pair<EEComplexUnit*, unsigned long>, std::vector<unsigned long> > > sDopContacts;
 
-// FUNCTION: EXE 0x5f1f57
-// Returns the remembered animation frame
-long EEComplexDoppelganger::GetFrame()
+// The C++ of EEComplexUnit::RepairPointers's Rust body (ee_units dop_repair.rs; EE_UNITS_DOP_*): one statement of the
+// original each, in its order; inA an object, inB and inC values
+extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
 {
-    return this->mFrame;
-}
-
-// FUNCTION: EXE 0x5f1f5b
-// Returns the remembered model
-EEModel* EEComplexDoppelganger::GetModel()
-{
-    return this->mModel;
-}
-
-// FUNCTION: EXE 0x5f1f5f
-// Returns whether the remembered unit was a building foundation
-bool EEComplexDoppelganger::IsFoundation()
-{
-    return this->mIsFoundation;
-}
-
-// FUNCTION: EXE 0x5f1f63
-// Copies the remembered position and orientation into the caller's transformation
-void EEComplexDoppelganger::GetTransformation(GETransformation& outTransformation)
-{
-    outTransformation = this->mTransformation;
-}
-
-// FUNCTION: EXE 0x5f1f74
-// Returns the remembered scale
-float EEComplexDoppelganger::GetScale()
-{
-    return this->mScale;
-}
-
-// FUNCTION: EXE 0x5f1f78
-// Returns the remembered hit points (a resource's amount) without the built bit
-long EEComplexDoppelganger::GetHitPoints()
-{
-    return this->mPackedHitPoints & 0x7fffffff;
-}
-
-// FUNCTION: EXE 0x5f1f81
-// Returns the tile X the unit was seen on
-long EEComplexDoppelganger::GetTileX()
-{
-    return this->mTileX;
-}
-
-// FUNCTION: EXE 0x5f1f85
-// Returns the tile Y the unit was seen on
-long EEComplexDoppelganger::GetTileY()
-{
-    return this->mTileY;
-}
-
-// FUNCTION: EXE 0x5f1f89
-// Destroys the complex doppelganger, releasing its unit and model media
-EEComplexDoppelganger::~EEComplexDoppelganger()
-{
-    this->Clear();
-}
-
-// FUNCTION: EXE 0x5f1fa0
-// Forgets the model, hit points, frame, animation, scale and tile (-10000, off the map) without releasing anything
-void EEComplexDoppelganger::Reset()
-{
-    this->mScale = 0.0f;
-    this->mModel = NULL;
-    this->mPackedHitPoints = 0;
-    this->mFrame = 0;
-    this->mAnimation = 0;
-    this->mTileX = -10000;
-    this->mTileY = -10000;
-    this->mIsFoundation = false;
-}
-
-// FUNCTION: EXE 0x5f1fc2
-// Releases the remembered unit and the model's media, then resets
-void EEComplexDoppelganger::Clear()
-{
-    EEDoppelganger::Clear();
-    if (this->mModel != NULL)
-        this->mModel->UnloadMedia();
-    this->Reset();
-}
-
-// FUNCTION: EXE 0x5f1fdf
-// Remembers what a viewing player sees of a unit: model, frame, animation, hit points (a resource's amount),
-// built flag, position and scale (a unit with no complex part stands built at its tile centre), then loads the media
-void EEComplexDoppelganger::Initialize(EEUnit* inUnit, EEPlayer* inPlayer, RTSTile* inTile)
-{
-    EEUnitClass* theClass = inUnit->mUnitClass;
-    EEComplexUnit* theUnit = inUnit->mComplexUnit;
-    EEDoppelganger::Initialize(inUnit, inPlayer, inTile);
-    if (theClass->mCategory == kUnitCategoryResource)
-        this->mPackedHitPoints = inUnit->mResourceAmount | 0x80000000;
-    else
-        this->mPackedHitPoints = inUnit->mHitPoints;
-    if (theUnit != NULL) {
-        if (theUnit->IsFoundation() == true)
-            this->mModel = EEGetPlayerClassGraphic(theUnit->GetPlayer(), theClass);
-        else
-            this->mModel = inUnit->GetModel();
-        this->mFrame = theUnit->mPhysicalModel.GetFrame();
-        this->mAnimation = theUnit->mAnimation;
-        if (theUnit->mIsBuilt)
-            this->mPackedHitPoints |= 0x80000000;
-        this->mTransformation = theUnit->mPhysicalModel.GetLocation();
-        this->mScale = theUnit->mPhysicalModel.GetScale();
-        this->mIsFoundation = theUnit->IsFoundation();
-    } else {
-        this->mModel = inUnit->GetModel();
-        this->mFrame = 0;
-        this->mAnimation = 0;
-        this->mScale = theClass->GetScale();
-        this->mPackedHitPoints |= 0x80000000;
-        this->mIsFoundation = false;
-        this->mTransformation.MakeIdentity();
-        this->mTransformation.MakeIdentity();
-        float theHalf = inUnit->mUnitClass->mTileSize * 0.5f;
-        GE3DPoint thePosition(inUnit->mTileX + theHalf, inUnit->mTileY + theHalf, 0.0f);
-        thePosition.SetZ(::gWorld.mMap->mTerrainMesh.GetMeshZ(thePosition.GetX(), thePosition.GetY()));
-        this->mTransformation.SetPosition(thePosition);
+    EEComplexUnit* theUnit = static_cast<EEComplexUnit*>(inUnit);
+    EEUnitGoal* theGoal = EEDopObject<EEUnitGoal>(inA);
+    EEComplexUnit* theOther = EEDopObject<EEComplexUnit>(inA);
+    EEComplexDoppelganger* theDop = static_cast<EEComplexDoppelganger*>(inUnit);
+    FSFile* theFile = EEDopObject<FSFile>(inA);
+    EEUnit* theSeen = EEDopObject<EEUnit>(inA);
+    switch (inOp) {
+    case EE_UNITS_DOP_BASE_REPAIR: return theUnit->EEUnit::RepairPointers((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_BUILD_QUEUE_CLEAR: theUnit->mBuildQueue.clear(); return 0;
+    case EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR: theUnit->mCitizenBuildQueue.clear(); return 0;
+    case EE_UNITS_DOP_CARGO_CLEAR: theUnit->mCargo.clear(); return 0;
+    case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_ATTACKER_IS_OTHER: return static_cast<EEUGRust*>(theGoal)->GetAttacker() != theUnit;
+    case EE_UNITS_DOP_SET_ATTACKER: static_cast<EEUGRust*>(theGoal)->SetAttacker(theUnit); return 0;
+    case EE_UNITS_DOP_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
+    case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
+    case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue[(size_t)inB]))); return 0;
+    case EE_UNITS_DOP_CITIZEN_REFERENCE: theUnit->mCitizenBuildQueue[(size_t)inB]->Reference(); return 0;
+    case EE_UNITS_DOP_HAS_LOADED_ID: return theUnit->GetPlayer()->HasLoadedUnitID((unsigned long)inB);
+    case EE_UNITS_DOP_WORLD_COMPLEX: return EEDopHandle(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((unsigned long)inB)));
+    case EE_UNITS_DOP_REFERENCE: EEDopObject<RTSUnit>(inA)->Reference(); return 0;
+    case EE_UNITS_DOP_SCRATCH_CARGO_CLEAR: sRepairCargo.clear(); return 0;
+    case EE_UNITS_DOP_SCRATCH_CARGO_PUSH: sRepairCargo.push_back(theOther); return 0;
+    case EE_UNITS_DOP_CARGO_ASSIGN: theUnit->mCargo = sRepairCargo; return 0;
+    case EE_UNITS_DOP_ADD_REPATROL: ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_ADD_TO_REPATROL, (uint64_t)(int64_t)(uintptr_t)(void*)theUnit, 0, 0); return 0;
+    case EE_UNITS_DOP_LOCATION_AUTO: return EELocationGoalCast(theGoal)->GetIsAutoWaypoint() == true;
+    case EE_UNITS_DOP_BUILD_TECH: return static_cast<EEUGRust*>(theGoal)->GetBuildTechTreeID();
+    case EE_UNITS_DOP_PLAYER_PATROL_GROUP: return EEDopHandle(theUnit->GetPlayer()->GetPatrolGroup(USavedID(theUnit->mPatrolGroup)));
+    case EE_UNITS_DOP_HAS_CARGO_SELF: return theOther->HasCargo(theUnit);
+    case EE_UNITS_DOP_HAS_CARGO_ID: return theOther->HasCargo(reinterpret_cast<EEComplexUnit*>(theUnit->mUnitID));
+    case EE_UNITS_DOP_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
+    case EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR: sRepairResearch.clear(); return 0;
+    case EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH: sRepairResearch.push_back(theUnit->mBuildQueue[(size_t)inB]); return 0;
+    case EE_UNITS_DOP_BUILD_QUEUE_ASSIGN: theUnit->mBuildQueue = sRepairResearch; return 0;
+    case EE_UNITS_DOP_GATHERED_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mGatheredResource))));
+    case EE_UNITS_DOP_HAS_GHOSTS: return EESaveHasGhosts((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEFindLoadedGhost((unsigned long)inB));
+    case EE_UNITS_DOP_MINE_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mMine))));
+    case EE_UNITS_DOP_MODEL_PARTS: return (int64_t)theUnit->GetModel()->GetNumParts();
+    case EE_UNITS_DOP_SCRATCH_TURRETS_NEW: sRepairTurrets = inB == 0 ? NULL : new float[(size_t)inB]; return 0;
+    case EE_UNITS_DOP_SCRATCH_TURRET_SET: sRepairTurrets[(size_t)inB] = UBitsFloat((uint32_t)(inC)); return 0;
+    case EE_UNITS_DOP_TURRETS_DELETE: delete[] theUnit->mTurretAngles; return 0;
+    case EE_UNITS_DOP_TURRETS_ASSIGN: theUnit->mTurretAngles = sRepairTurrets; return 0;
+    case EE_UNITS_DOP_PAST_LAST_FRAME: return theUnit->GetStats()->mModel->mLastFrames[theUnit->mAnimation] <= theUnit->mPhysicalModel.GetFrame();
+    case EE_UNITS_DOP_RESTART_ANIMATION: ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, theUnit, NULL, (int64_t)(theUnit->mStats->mModel->mStartFrames[theUnit->mAnimation])); return 0;
+    case EE_UNITS_DOP_POST_LOAD_TECHNOLOGY: gDataPreLoading->PostLoadTechnology(theUnit->GetPlayer()->mPlayerID, (long)inB); return 0;
+    case EE_UNITS_DOP_OWN_TECH_NODE: return EEDopHandle(theUnit->GetTechTreeNode());
+    case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
+    case EE_UNITS_DOP_HELD_RESOLVE: theUnit->mHeldUnits[(size_t)inB] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(theUnit->mHeldUnits[(size_t)inB]))); return 0;
+    case EE_UNITS_DOP_HELD_ERASE: theUnit->mHeldUnits.erase(theUnit->mHeldUnits.begin() + (size_t)inB); return 0;
+    case EE_UNITS_DOP_ADD_STRANDED: theUnit->GetPlayer()->AddStrandedUnit(theUnit); return 0;
+    case EE_UNITS_DOP_HAS_LIVE_STATE: return EESaveHasLiveState((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_BEHAVIOR_GET: return EEDopHandle(EEUnitBehavior::Get((unsigned long)inB));
+    case EE_UNITS_DOP_DEFAULT_BEHAVIOR: return EEDopHandle(EEUnitBehavior::sTable[5]);
+    case EE_UNITS_DOP_TAGS_EXCEEDED: return theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation] != NULL && theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation]->GetNumTagPoints() <= theUnit->mWeaponTagPoint;
+    case EE_UNITS_DOP_LAST_RESOURCE_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mLastResource))));
+    case EE_UNITS_DOP_AREA_EFFECTS_CLEAR: theUnit->mAreaEffects.Clear(); return 0;
+    case EE_UNITS_DOP_AREA_EFFECTS_ITEMS_CLEAR: theUnit->mAreaEffects.mItems.clear(); return 0;
+    case EE_UNITS_DOP_MAKE_AREA_EFFECTS: ee_units_cu_body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, theUnit, 0, 0, 0); return 0;
+    case EE_UNITS_DOP_HAS_RUNNING_STATE: return EESaveHasRunningState((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL: return EELocationGoalCast(theGoal) != NULL && EELocationGoalCast(theGoal)->GetIsAutoWaypoint();
+    case EE_UNITS_DOP_FIRST_QUEUE_POP_BACK: theUnit->mGoalQueues[0].PopBack(); return 0;
+    // dop_file.rs's
+    case EE_UNITS_DOP_BASE_LOAD: return theDop->EEDoppelganger::Load((unsigned long)inB, (unsigned long)inC, *theFile);
+    case EE_UNITS_DOP_LOAD_TRANSFORMATION: theDop->mTransformation.Load(*theFile); return 0;
+    case EE_UNITS_DOP_READ_MODEL_ID: return theFile->Read(sDopModelID);
+    case EE_UNITS_DOP_SET_MODEL_FROM_ID: theDop->mModel = reinterpret_cast<EEModel*>(sDopModelID); return 0;
+    // (the fields' reads, writes and copies: Rust over the record, dop_file.rs)
+    case EE_UNITS_DOP_BASE_SAVE: return theDop->EEDoppelganger::Save((unsigned long)inB, (unsigned long)inC, *theFile);
+    case EE_UNITS_DOP_SAVE_TRANSFORMATION: theDop->mTransformation.Save(*theFile); return 0;
+    case EE_UNITS_DOP_WRITE_MODEL_ID: return theFile->Write((long)theDop->mModel->mMediaIndex);
+    case EE_UNITS_DOP_BASE_INITIALIZE: theDop->EEDoppelganger::Initialize(theSeen, EEDopObject<EEPlayer>((uint64_t)inB), EEDopObject<RTSTile>((uint64_t)inC)); return 0;
+    case EE_UNITS_DOP_SEEN_IS_FOUNDATION: return theOther->IsFoundation() == true;
+    case EE_UNITS_DOP_MODEL_FOUNDATION: theDop->mModel = EEGetPlayerClassGraphic(theOther->GetPlayer(), EEDopObject<EEUnit>((uint64_t)inB)->mUnitClass); return 0;
+    case EE_UNITS_DOP_MODEL_OF: theDop->mModel = theSeen->GetModel(); return 0;
+    case EE_UNITS_DOP_TRANSFORMATION_OF: theDop->mTransformation = theOther->mPhysicalModel.GetLocation(); return 0;
+    case EE_UNITS_DOP_FOUNDATION_OF: theDop->mIsFoundation = theOther->IsFoundation(); return 0;
+    case EE_UNITS_DOP_IDENTITY: theDop->mTransformation.MakeIdentity(); return 0;
+    case EE_UNITS_DOP_MESH_Z: return UFloatBits(::gWorld.mMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
+    case EE_UNITS_DOP_SET_POSITION: theDop->mTransformation.SetPosition(GE3DPoint(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC)), UBitsFloat((uint32_t)((int64_t)inA)))); return 0;
+    case EE_UNITS_DOP_LOAD_MEDIA: theDop->mModel->LoadMedia(); return 0;
+    case EE_UNITS_DOP_BASE_INITIALIZE_COPY: theDop->EEDoppelganger::Initialize(EEDopObject<EEDoppelganger>(inA), EEDopObject<EEPlayer>((uint64_t)inB), EEDopObject<RTSTile>((uint64_t)inC)); return 0;
+    case EE_UNITS_DOP_FIELDS: return (int64_t)EEDopHandle(static_cast<EeUnitsComplexDopFields*>(theDop));
+    case EE_UNITS_DOP_OTHER_FIELDS: return (int64_t)EEDopHandle(static_cast<EeUnitsComplexDopFields*>(dynamic_cast<EEComplexDoppelganger*>(EEDopObject<EEDoppelganger>(inA))));
+    case EE_UNITS_DOP_COPY_TRANSFORMATION: theDop->mTransformation = dynamic_cast<EEComplexDoppelganger*>(EEDopObject<EEDoppelganger>(inA))->mTransformation; return 0;
+    case EE_UNITS_DOP_CONTACTS_TAKE: sDopContacts.clear(); sDopContacts.swap(sLoadedContacts); return 0;
+    case EE_UNITS_DOP_CONTACTS_COUNT: return (int64_t)sDopContacts.size();
+    case EE_UNITS_DOP_CONTACTS_VALID: return static_cast<RTSUnit*>(sDopContacts[(size_t)inB].first.first) == gWorld.GetUnit(sDopContacts[(size_t)inB].first.second);
+    case EE_UNITS_DOP_CONTACTS_CLEAR: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_CONTACTS, sDopContacts[(size_t)inB].first.first, 0, 0, 0); return 0;
+    case EE_UNITS_DOP_CONTACTS_ID_COUNT: return (int64_t)sDopContacts[(size_t)inB].second.size();
+    case EE_UNITS_DOP_CONTACTS_UNIT: return EEDopHandle(LoadedComplexUnit(sDopContacts[(size_t)inB].second[(size_t)inC]));
+    case EE_UNITS_DOP_CONTACTS_ADD: ee_units_cu_body(EE_UNITS_CU_DO_ADD_CONTACT, sDopContacts[(size_t)inB].first.first, (int64_t)(uintptr_t)theOther, 0, 0); return 0;
+    // dop_load.rs's live state at the first tick
+    case EE_UNITS_DOP_IS_WORLD_UNIT: return static_cast<RTSUnit*>(theUnit) == gWorld.GetUnit((unsigned long)inB);
+    case EE_UNITS_DOP_IGNORED_TARGETS_CLEAR: theUnit->mIgnoredTargets.clear(); return 0;
+    case EE_UNITS_DOP_IGNORED_TARGETS_PUSH: theUnit->mIgnoredTargets.push_back(EEDopAttacker(EEDopObject<const int64_t>(inA))); return 0;
+    case EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR: theUnit->mBoundedPathTiles.clear(); return 0;
+    case EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH: theUnit->mBoundedPathTiles.push_back(U2DPoint<long>((long)inB, (long)inC)); return 0;
+    case EE_UNITS_DOP_SET_FRAME: theUnit->mPhysicalModel.SetFrame((unsigned long)inB); return 0;
+    case EE_UNITS_DOP_MODEL_PARTS_OR_ZERO: return theUnit->GetModel() != NULL ? (int64_t)theUnit->GetModel()->GetNumParts() : 0;
+    // dop_more.rs's (the doppelganger's Reset, Clear, RepairPointers; the unit's FinishLoad)
+    case EE_UNITS_DOPX_BASE_CLEAR: theDop->EEDoppelganger::Clear(); return 0;
+    case EE_UNITS_DOPX_UNLOAD_MODEL: theDop->mModel->UnloadMedia(); return 0;
+    case EE_UNITS_DOPX_BASE_REPAIR: return theDop->EEDoppelganger::RepairPointers((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOPX_MEDIA: return (int64_t)(uintptr_t)EEMedia::Get((unsigned long)inB);
+    case EE_UNITS_DOPX_LOAD_MEDIA: return EEDopObject<EEModel>(inA)->LoadMedia();
+    case EE_UNITS_DOPX_CLAMP_FRAME: theDop->mFrame = min(theDop->mFrame, EEDopObject<EEModel>(inA)->mModel->GetFrameCount() - 1); return 0;
+    case EE_UNITS_DOPX_ADD_TO_TILES: ee_units_dm_body(EE_UNITS_DM_DO_ADD_TO_TILES, static_cast<EEDoppelganger*>(theDop), theDop->mTileX, theDop->mTileY, theDop->mUnit->mUnitClass->GetUnitType() == kUnitTypeAirport); return 0;
+    case EE_UNITS_DOPX_FREE: gDoppelgangerManager.Free(theDop); return 0;
+    case EE_UNITS_DOPX_FINISH_FRACTIONS: ee_units_unit_finish_fractions(theUnit, &(sDopMaxima = EeUnitsFinishLoadIn{theUnit->mStats->mMaxHitPoints, theUnit->mStats->mFlightTime, theUnit->GetUnitClass()->mGarrisonCapacity, theUnit->mStats->mPower})); return 0;
+    case EE_UNITS_DOPX_OLD_FOUNDATION: return theUnit->mIsFoundation = theUnit->GetUnitClass()->IsLandBuilding() && theUnit->GetUnitClass()->GetUnitType() != kUnitTypeFarm && !theUnit->mIsBuilt && theUnit->GetHitPoints() == 1;
+    case EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA: theUnit->GetPlayer()->UnloadUnitClassMedia(theUnit->GetUnitClass()->GetUnitType()); return 0;
+    case EE_UNITS_DOPX_POST_LOAD_CLASS: gDataPreLoading->PostLoadUnitClass(theUnit->GetPlayer()->mPlayerID, theUnit->GetUnitClass()->GetUnitType()); return 0;
+    case EE_UNITS_DOPX_BASE_FINISH_LOAD: return theUnit->EEUnit::FinishLoad((long)inB, (long)inC);
+    default: return 0;
     }
-    this->mTileX = inUnit->mTileX;
-    this->mTileY = inUnit->mTileY;
-    this->mModel->LoadMedia();
 }
 
-// FUNCTION: EXE 0x5f212e
-// Copies another complex doppelganger's remembered view for a new viewing player
-void EEComplexDoppelganger::Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, RTSTile* inTile)
-{
-    EEComplexDoppelganger* theOther = dynamic_cast<EEComplexDoppelganger*>(inOther);
-    EEDoppelganger::Initialize(inOther, inPlayer, inTile);
-    this->mModel = theOther->mModel;
-    this->mFrame = theOther->mFrame;
-    this->mAnimation = theOther->mAnimation;
-    this->mPackedHitPoints = theOther->mPackedHitPoints;
-    this->mScale = theOther->mScale;
-    this->mTransformation = theOther->mTransformation;
-    this->mTileX = theOther->mTileX;
-    this->mTileY = theOther->mTileY;
-    this->mIsFoundation = theOther->mIsFoundation;
-}
+// The C++ parts of the units' saves (ee_units unit_save.rs): the file's primitives with the overload the original
+// called, the composite members' Save and Load, and the loads' sets that call a method. The ids, maxima, floats, the
+// vectors' and the contacts' sections and the loads' plain stores are read and written in place (ee_units
+// unit_save_views.rs); the deques' and goal queues' sections, the path goal, the herd, the location and path loads and
+// the compound sets are Rust (the units' lane, round 8: ee_units dop_save.rs), each statement an EE_UNITS_DOPS_* case
+// (the shared locals below stand for the original's)
+static U2DPoint<long> sSaveGoalTile;
+static GETransformation sLoadLocation(false);
+static EEComplexUnitWaypoint sLoadWaypoint;
 
-// FUNCTION: EXE 0x5f21a3
-// Reads the transformation, model index, hit points, frame, animation, scale and tile after the base data (the
-// foundation flag only from minor version 0xe6 on); returns the first read error
-long EEComplexDoppelganger::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
+int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsUnitSaveIo* io)
 {
-    long theResult;
-    if (inMajorVersion == 0 && inMinorVersion < 0xe6) {
-        theResult = EEDoppelganger::Load(inMajorVersion, inMinorVersion, inFile);
-        if (theResult != kErrorOK)
-            return theResult;
-        this->mTransformation.Load(inFile);
-        long theModel;
-        theResult = inFile.Read(theModel);
-        this->mModel = reinterpret_cast<EEModel*>(theModel);
-        if (theResult != kErrorOK)
-            return theResult;
-        theResult = inFile.Read(this->mPackedHitPoints);
-        if (theResult != kErrorOK)
-            return theResult;
-        theResult = inFile.Read(this->mFrame);
-        if (theResult != kErrorOK)
-            return theResult;
-        theResult = inFile.Read(this->mAnimation);
-        if (theResult != kErrorOK)
-            return theResult;
-        theResult = inFile.Read(this->mScale);
-        if (theResult != kErrorOK)
-            return theResult;
-        theResult = inFile.Read(this->mTileX);
-        if (theResult != kErrorOK)
-            return theResult;
-        return inFile.Read(this->mTileY);
-    }
-    theResult = EEDoppelganger::Load(inMajorVersion, inMinorVersion, inFile);
-    if (theResult != kErrorOK)
-        return theResult;
-    this->mTransformation.Load(inFile);
-    {
-        long theModel;
-        theResult = inFile.Read(theModel);
-        this->mModel = reinterpret_cast<EEModel*>(theModel);
-    }
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mPackedHitPoints);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mFrame);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mAnimation);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mScale);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mTileX);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = inFile.Read(this->mTileY);
-    if (theResult != kErrorOK)
-        return theResult;
-    return inFile.Read(this->mIsFoundation);
-}
-
-// FUNCTION: EXE 0x5f230c
-// Turns the loaded model index back into its media (clamping the frame) and puts the doppelganger on its tile; frees
-// it if the unit or model is gone; returns 0
-long EEComplexDoppelganger::RepairPointers(unsigned long inFirst, unsigned long inSecond)
-{
-    unsigned long theModel = USavedID(this->mModel);
-    this->mModel = NULL;
-    if (EEDoppelganger::RepairPointers(inFirst, inSecond) == kErrorOK) {
-        EEModel* theMedia = (EEModel*)EEMedia::Get(theModel);
-        if (theMedia != NULL && theMedia->LoadMedia() == kErrorOK) {
-            this->mModel = theMedia;
-            this->mFrame = min(this->mFrame, theMedia->mModel->GetFrameCount() - 1);
-            gDoppelgangerManager.AddToTiles(this, this->mTileX, this->mTileY, this->mUnit->mUnitClass->GetUnitType() == kUnitTypeAirport);
-            return kErrorOK;
+    EEUnitSaveContext& theContext = *static_cast<EEUnitSaveContext*>(inContext);
+    FSFile& outFile = *theContext.mFile;
+    FSFile& inFile = outFile;
+    EEUnit* theUnit = static_cast<EEUnit*>(theContext.mUnit);   // (the unit operations only)
+    EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);   // (the complex operations only)
+    if (EESaveIsPrimitive(inOp))
+        return EESavePrimitive(outFile, inOp, io);
+    switch (inOp) {
+    case EE_UNITS_UNIT_SAVE_PART:
+        switch (inIndex) {
+        case EE_UNITS_UNIT_SAVE_PART_PROJECTILE_START: return theComplex->mProjectileStart.Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_LOCATION: return theComplex->mPhysicalModel.GetLocation().Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_ANGULAR_VELOCITY: return theComplex->mAngularVelocity.Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_ORIENTATION: return theComplex->mOrientation.Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_U0DC: return theComplex->mU0DC.Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_COLOR: return theComplex->mColor.Save(outFile);
+        case EE_UNITS_UNIT_SAVE_PART_FIRE_EFFECT: return outFile.Write(theComplex->mFireEffect.mValue);
+        case EE_UNITS_UNIT_SAVE_PART_LAST_MAP_POSITION: return theComplex->mLastMapPosition.Save(outFile);
+        default: return 0;
         }
-    }
-    gDoppelgangerManager.Free(this);
-    return kErrorOK;
-}
-
-// FUNCTION: EXE 0x5f2392
-// Writes the transformation, model index, hit points, frame, animation, scale, tile and foundation flag after the base
-// data; returns the first write error
-long EEComplexDoppelganger::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    long theResult = EEDoppelganger::Save(inMajorVersion, inMinorVersion, outFile);
-    if (theResult != kErrorOK)
-        return theResult;
-    this->mTransformation.Save(outFile);
-    long theModel = this->mModel->mMediaIndex;
-    theResult = outFile.Write(theModel);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mPackedHitPoints);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mFrame);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mAnimation);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mScale);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mTileX);
-    if (theResult != kErrorOK)
-        return theResult;
-    theResult = outFile.Write(this->mTileY);
-    if (theResult != kErrorOK)
-        return theResult;
-    return outFile.Write(this->mIsFoundation);
-}
-
-static const float kUnsetHeading = -10000.0f;   // 0x446db0 (Load's mInitialContactHeading; provisional name)
-// FUNCTION: EXE 0x5f2452
-// Reads the complex unit's state from the saved game, keeping units and groups as ids for RepairPointers and queueing
-// its pending path; fields newer than the file get defaults; returns the read status
-long EEComplexUnit::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{
-    long i, j, k, p, q, n, r;
-    EEUnitVectorItem theGoals(this);
-    EEComplexUnitWaypoint theWaypoint;
-    GETransformation theLocation(false);
-    U2DPoint<long> theGoalTile;
-    unsigned long theValue;
-    unsigned long theSecond;
-    unsigned long theGoalCount;
-    long theCount;
-    long theFirst;
-    long theState;
-    unsigned long theAction;
-    long thePartsResult;
-    float theFraction;
-    float theScale;
-    bool theFlag;
-    bool theHasPath = false;
-    long theResult = EEUnit::Load(inMajorVersion, inMinorVersion, inFile);
-    if (theResult != 0)
-        goto LoadFinalVersions;
-    this->mInitialContactHeading = kUnsetHeading;
-    this->mBehavior = EEUnitBehavior::sTable[5];
-    this->mBuildQueue.clear();
-    theResult = inFile.Read(theCount);
-    for (i = 0; i < theCount && theResult == 0; i++) {
-        theResult = inFile.Read(theFirst);
-        if (theResult == 0) {
-            if (inMinorVersion < 0xf8)
-                theSecond = 0;
-            else
-                theResult = inFile.Read(theSecond);
-            if (theResult == 0) {
-                EEProductionEntry thePair = {theFirst, theSecond};
-                this->mBuildQueue.push_back(thePair);
-            }
+    // ---- dop_save.rs's statements
+    case EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE: io->i = (int64_t)theComplex->mCitizenBuildQueue.size(); return 0;
+    case EE_UNITS_DOPS_CITIZEN_VALID: io->i = theComplex->mCitizenBuildQueue[inIndex]->mIsValid; return 0;
+    case EE_UNITS_DOPS_CITIZEN_ID: io->i = (int64_t)theComplex->mCitizenBuildQueue[inIndex]->mUnitID; return 0;
+    case EE_UNITS_DOPS_WAYPOINT_COUNT: io->i = (int64_t)theComplex->mWaypoints.size(); return 0;
+    case EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION: return theComplex->mWaypoints[inIndex].mLocation.Save(outFile);
+    case EE_UNITS_DOPS_WAYPOINT_DISTANCE: io->f = theComplex->mWaypoints[inIndex].mDistance; return 0;
+    case EE_UNITS_DOPS_WAYPOINT_START_DISTANCE: io->f = theComplex->mWaypoints[inIndex].mStartDistance; return 0;
+    case EE_UNITS_DOPS_MODEL_PARTS: io->i = (int64_t)theComplex->GetModel()->GetNumParts(); return 0;
+    case EE_UNITS_DOPS_GOAL_QUEUE_SAVE: return theComplex->mGoalQueues[inIndex].Save(theContext.mMajorVersion, theContext.mMinorVersion, outFile);
+    case EE_UNITS_DOPS_IGNORED_COUNT: io->i = (int64_t)theComplex->mIgnoredTargets.size(); return 0;
+    case EE_UNITS_DOPS_IGNORED_TILE_X: io->i = theComplex->mIgnoredTargets[inIndex].mTileX; return 0;
+    case EE_UNITS_DOPS_IGNORED_TILE_Y: io->i = theComplex->mIgnoredTargets[inIndex].mTileY; return 0;
+    case EE_UNITS_DOPS_IGNORED_FROM_X: io->i = theComplex->mIgnoredTargets[inIndex].mFromX; return 0;
+    case EE_UNITS_DOPS_IGNORED_FROM_Y: io->i = theComplex->mIgnoredTargets[inIndex].mFromY; return 0;
+    case EE_UNITS_DOPS_IGNORED_UNIT_ID: io->i = (int64_t)theComplex->mIgnoredTargets[inIndex].mUnitID; return 0;
+    case EE_UNITS_DOPS_IGNORED_TIME: io->i = (int64_t)theComplex->mIgnoredTargets[inIndex].mTime; return 0;
+    case EE_UNITS_DOPS_PATH_GOAL: io->b = gPathManager.GetPathGoal(theComplex, sSaveGoalTile) ? 1 : 0; return 0;
+    case EE_UNITS_DOPS_TILE_SAVE: return sSaveGoalTile.Save(outFile);
+    case EE_UNITS_DOPS_TILE_RESET: sSaveGoalTile = U2DPoint<long>(); return 0;
+    case EE_UNITS_DOPS_HERD_HAS_UNIT: theComplex->mHerd->HasUnit(theComplex); return 0;
+    case EE_UNITS_DOPS_LOCATION_LOAD: return sLoadLocation.Load(inFile);
+    case EE_UNITS_DOPS_SET_LOCATION: theComplex->mPhysicalModel.SetLocation(sLoadLocation); return 0;
+    case EE_UNITS_DOPS_TILE_LOAD: return sSaveGoalTile.Load(inFile);
+    case EE_UNITS_DOPS_ADD_PENDING: gPathManager.AddPending(theComplex->mUnitID, sSaveGoalTile); return 0;
+    case EE_UNITS_DOPS_LOADING_SCENARIO: io->i = GetIsLoadingScenario() ? 1 : 0; return 0;
+    case EE_UNITS_DOPS_SET_SCALE: theComplex->mPhysicalModel.SetScale(io->f); return 0;
+    case EE_UNITS_DOPS_FINDS_ACTION: return theComplex->GetUnitClass()->FindAction((unsigned long)io->i) != NULL;
+    case EE_UNITS_DOPS_DEREFERENCE_LAST_ATTACKER: theComplex->mLastAttacker->Dereference(); return 0;
+    case EE_UNITS_DOPS_DEREFERENCE_OWNER: theComplex->mOwner->Dereference(); return 0;
+    case EE_UNITS_DOPS_WAYPOINTS_CLEAR: theComplex->mWaypoints.clear(); return 0;
+    case EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION: return sLoadWaypoint.mLocation.Load(inFile);
+    case EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE: sLoadWaypoint.mDistance = io->f; return 0;
+    case EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE: sLoadWaypoint.mStartDistance = io->f; return 0;
+    case EE_UNITS_DOPS_WAYPOINT_PUSH: theComplex->mWaypoints.push_back(sLoadWaypoint); return 0;
+    case EE_UNITS_DOPS_GOAL_QUEUE_LOAD: return theComplex->mGoalQueues[inIndex].Load(theContext.mMajorVersion, theContext.mMinorVersion, inFile);
+    case EE_UNITS_DOPS_SPARE_QUEUE_LOAD: return theContext.mGoals->Load(theContext.mMajorVersion, theContext.mMinorVersion, inFile);
+    case EE_UNITS_DOPS_READ_CONVERSION_EFFECT: return inFile.Read(theComplex->mConversionEffect.mValue);
+    case EE_UNITS_DOPS_READ_HEAL_EFFECT: return inFile.Read(theComplex->mHealEffect.mValue);
+    // ---- the loads (ee_units unit_load.rs)
+    case EE_UNITS_UNIT_LOAD_TURRET_ANGLE: return inFile.Read(theComplex->mTurretAngles[inIndex]);
+    case EE_UNITS_UNIT_LOAD_PART:
+        switch (inIndex) {
+        case EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START: return theComplex->mProjectileStart.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_ANGULAR_VELOCITY: return theComplex->mAngularVelocity.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_ORIENTATION: return theComplex->mOrientation.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_U0DC: return theComplex->mU0DC.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_COLOR: return theComplex->mColor.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT: return inFile.Read(theComplex->mFireEffect.mValue);
+        case EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION: return theComplex->mLastMapPosition.Load(inFile);
+        case EE_UNITS_UNIT_LOAD_PART_CONTACT_X: return inFile.Read(theComplex->mInitialContactLocation.mX);
+        case EE_UNITS_UNIT_LOAD_PART_CONTACT_Y: return inFile.Read(theComplex->mInitialContactLocation.mY);
+        case EE_UNITS_UNIT_LOAD_PART_CONTACT_Z: return inFile.Read(theComplex->mInitialContactLocation.mZ);
+        default: return 0;
         }
-    }
-    this->mCitizenBuildQueue.clear();
-    theResult = inFile.Read(theCount);
-    for (j = 0; j < theCount && theResult == 0; j++) {
-        theResult = inFile.Read(theValue);
-        if (theResult == 0) {
-            EEUnit* theUnit = reinterpret_cast<EEUnit*>(theValue);
-            this->mCitizenBuildQueue.push_back(theUnit);
+    case EE_UNITS_UNIT_LOAD_SET:
+        switch (inIndex) {
+        case EE_UNITS_UNIT_LOAD_SET_TURRETS: ee_units_cu_more(EE_UNITS_CUM_DO_RESIZE_TURRETS, theComplex, (int64_t)(unsigned long)((long)io->i), 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); return 0;
+        // dop_load.rs's sections
+        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR: theComplex->mBuildQueue.clear(); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND: sLoadSecond = (unsigned long)io->i; return 0;
+        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH: theComplex->mBuildQueue.push_back(EEProductionEntry{(long)io->i, sLoadSecond}); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR: theComplex->mCitizenBuildQueue.clear(); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH: theComplex->mCitizenBuildQueue.push_back(reinterpret_cast<EEUnit*>((unsigned long)io->i)); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR: theComplex->mCargo.clear(); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH: theComplex->mCargo.push_back(reinterpret_cast<EEComplexUnit*>((unsigned long)io->i)); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE: theComplex->mHeldUnits.resize((long)io->i, NULL); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_SLOT: sLoadSlot = (size_t)io->i; return 0;
+        case EE_UNITS_UNIT_LOAD_SET_HELD_UNIT: theComplex->mHeldUnits[sLoadSlot] = reinterpret_cast<EEComplexUnit*>((unsigned long)io->i); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE: theComplex->mUnitVariables[sLoadSlot] = (long)io->i; return 0;
+        case EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER:
+            EEAfterLoad([theSelf = theComplex, theID = (uint32_t)theComplex->mUnitID,
+                         theLive = std::shared_ptr<void>((void*)(uintptr_t)io->i, &ee_units_unit_live_free)]() { ee_units_unit_live_apply(theSelf, theID, theLive.get()); });
+            return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER: EEAfterLoad(RestoreLoadedContacts); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN: sLoadedContacts.push_back(std::make_pair(std::make_pair(theComplex, (unsigned long)theComplex->mUnitID), std::vector<unsigned long>())); return 0;
+        case EE_UNITS_UNIT_LOAD_SET_CONTACT_ID: sLoadedContacts.back().second.push_back((unsigned long)io->i); return 0;
+        default: return 0;
         }
-    }
-    this->mCargo.clear();
-    theResult = inFile.Read(theCount);
-    for (k = 0; k < theCount && theResult == 0; k++) {
-        theResult = inFile.Read(theValue);
-        if (theResult == 0) {
-            EEComplexUnit* theUnit = reinterpret_cast<EEComplexUnit*>(theValue);
-            this->mCargo.push_back(theUnit);
+    case EE_UNITS_UNIT_LOAD_GET:
+        switch (inIndex) {
+        case EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY: io->i = sLoadedContacts.empty(); return 0;
+        default: return 0;
         }
+    default: return 0;
     }
-    this->mWaypoints.clear();
-    theResult = inFile.Read(theCount);
-    for (p = 0; p < theCount; p++) {
-        if (theResult != 0)
-            goto LoadFlags;
-        theResult = theWaypoint.mLocation.Load(inFile);
-        if (theResult == 0 && (theResult = inFile.Read(theWaypoint.mDistance)) == 0
-            && (theResult = inFile.Read(theWaypoint.mStartDistance)) == 0)
-            this->mWaypoints.push_back(theWaypoint);
-    }
-    if (theResult != 0 || (theResult = this->mProjectileStart.Load(inFile)) != 0)
-        goto LoadFlags;
-    theResult = theLocation.Load(inFile);
-    if (theResult != 0)
-        goto LoadFlags;
-    this->mPhysicalModel.SetLocation(theLocation);
-    theResult = inFile.Read(theFlag);
-    this->mIsFiringHigh = theFlag;
-    if (theResult != 0 || (theResult = inFile.Read(theScale)) != 0)
-        goto LoadFlags;
-    if (GetIsLoadingScenario() || theScale == 0.0f) {
-        if (this->GetUnitClass() == NULL) {
-            if (theScale == 0.0f)
-                theScale = 1.0f;
-        } else
-            theScale = this->GetUnitClass()->GetScale();
-    }
-    this->mPhysicalModel.SetScale(theScale);
-    theResult = inFile.Read(theValue);
-    this->mPhysicalModel.SetFrame(theValue);
-    if (theResult != 0 || (theResult = this->mAngularVelocity.Load(inFile)) != 0 || (theResult = this->mOrientation.Load(inFile)) != 0)
-        goto LoadFlags;
-    inFile.Read(theState);
-    this->mCollisionTile.mX = theState;
-    theResult = inFile.Read(theState);
-    this->mCollisionTile.mY = theState;
-    if (theResult != 0 || (theResult = inFile.Read(theValue)) != 0)
-        goto LoadFlags;
-    this->mLauncherClass = theValue == 0 || UIsNone32(theValue) ? NULL : gUnitClassTable[theValue];
-    theResult = inFile.Read(theValue);
-    this->mPatrolGroup = USavedPointer<EEPPatrolGroup>(theValue);
-    if (theResult != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theValue);
-    this->mPreviousPart = reinterpret_cast<EEComplexUnit*>(theValue);
-    if (theResult != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theValue);
-    this->mNextPart = reinterpret_cast<EEComplexUnit*>(theValue);
-    if (theResult != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theValue);
-    this->mHomeBase = reinterpret_cast<EEComplexUnit*>(theValue);
-    if (theResult != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theValue);
-    this->mContainer = reinterpret_cast<EEComplexUnit*>(theValue);
-    if (theResult != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theAction);
-    if (this->GetUnitClass() != NULL && this->GetUnitClass()->FindAction(theAction) != NULL) {
-        if (theAction == 0)
-            theAction = 5000;
-        this->StartAction(theAction);
-    }
-    if (theResult != 0 || (thePartsResult = inFile.Read(theCount)) != 0)
-        goto LoadFlags;
-    this->ResizeTurretAngles(theCount);
-    this->mNumTurretAngles = theCount;
-    for (q = 0; q < theCount; q++) {
-        if (thePartsResult != 0)
-            goto LoadFlags;
-        thePartsResult = inFile.Read(this->mTurretAngles[q]);
-    }
-    if (thePartsResult != 0)
-        goto LoadFlags;
-    if ((theResult = inFile.Read(this->mHeight)) != 0
-        || (theResult = inFile.Read(this->mVelocity)) != 0
-        || (theResult = inFile.Read(this->mF220)) != 0
-        || (theResult = inFile.Read(this->mF21C)) != 0
-        || (theResult = inFile.Read(this->mCurrentResearch)) != 0
-        || (theResult = inFile.Read(this->mAnimation)) != 0
-        || (theResult = inFile.Read(this->mCurrentPhysicsAction)) != 0
-        || (theResult = inFile.Read(this->mCurrentPhysicsOrder)) != 0
-        || (theResult = inFile.Read(this->mFacing)) != 0
-        || (theResult = inFile.Read(this->mLaunchYaw)) != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theFraction);
-    memcpy(&this->mLastHitPoints, &theFraction, sizeof(theFraction));
-    if (theResult != 0)
-        goto LoadFlags;
-    if ((theResult = inFile.Read(this->mExitingUnitID)) != 0
-        || (theResult = inFile.Read(this->mCrewHitPoints)) != 0
-        || (theResult = inFile.Read(this->mProductionTime)) != 0)
-        goto LoadFlags;
-    theResult = inFile.Read(theFraction);
-    memcpy(&this->mFlightTime, &theFraction, sizeof(theFraction));
-    if (theResult != 0)
-        goto LoadFlags;
-    if ((theResult = inFile.Read(this->mReloadTimer)) != 0
-        || (theResult = inFile.Read(this->mCargoRoom)) != 0
-        || (theResult = inFile.Read(this->mRottingAwayTime)) != 0
-        || (theResult = inFile.Read(this->mTargetSearchTimer)) != 0
-        || (theResult = inFile.Read(this->mWorkTimer)) != 0
-        || (theResult = inFile.Read(this->mRegenerationTimer)) != 0
-        || (theResult = inFile.Read(this->mHealSearchTimer)) != 0
-        || (theResult = inFile.Read(this->mCollisionResolutionCount)) != 0
-        || (theResult = inFile.Read(this->mWakeTimer)) != 0
-        || (theResult = inFile.Read(this->mTrailEffectTimer)) != 0
-        || (theResult = inFile.Read(this->mAmmunition)) != 0
-        || (theResult = inFile.Read(this->mAnimationTime)) != 0
-        || (theResult = inFile.Read(theValue)) != 0
-        || (theResult = inFile.Read(this->mWeaponTagPoint)) != 0)
-        goto LoadFlags;
-    inFile.Read(this->mTimesUpdated);
-
-LoadFlags:
-    if ((theResult = inFile.Read(this->mConversionStartTime)) != 0
-        || (theResult = inFile.Read(this->mCollisionState)) != 0
-        || (theResult = inFile.Read(this->mIsDisabled)) != 0
-        || (theResult = inFile.Read(this->mIsDeletable)) != 0
-        || (theResult = inFile.Read(this->mIsCommandable)) != 0
-        || (theResult = inFile.Read(this->mIsAnimationPaused)) != 0
-        || (theResult = inFile.Read(this->mHasArrived)) != 0
-        || (theResult = inFile.Read(this->mIsPathDone)) != 0
-        || (theResult = inFile.Read(this->mIsClearanceGranted)) != 0)
-        goto LoadLegacy;
-    theResult = inFile.Read(this->mIsBuilt);
-LoadLegacy:
-    if (inMinorVersion <= 0x1b) {
-        if (theResult == 0)
-            theResult = inFile.Read(theFlag);
-        if (theResult == 0)
-            theResult = inFile.Read(theFlag);
-    } else {
-        if (theResult == 0)
-            theResult = inFile.Read(this->mOpacity);
-        if (theResult == 0)
-            theResult = inFile.Read(this->mIsCloaked);
-    }
-    if (theResult == 0) {
-        theResult = inFile.Read(theValue);
-        this->mGatheredResource = reinterpret_cast<EEUnit*>(theValue);
-        if (theResult == 0 && (theResult = inFile.Read(this->mNumAreaEffects)) == 0)
-            theResult = inFile.Read(this->mU2FC);
-    }
-    if (this->mLastAttacker != NULL)
-        this->mLastAttacker->Dereference();
-    this->mLastAttacker = NULL;
-    if (theResult == 0) {
-        theResult = inFile.Read(theValue);
-        this->mLastAttacker = reinterpret_cast<EEComplexUnit*>(theValue);
-    }
-    if (this->mOwner != NULL)
-        this->mOwner->Dereference();
-    this->mOwner = NULL;
-    if (theResult == 0) {
-        theResult = inFile.Read(theValue);
-        this->mOwner = USavedPointer<EEComplexUnit>(theValue);
-        if (theResult == 0) {
-            theResult = inFile.Read(theFraction);
-            memcpy(&this->mGarrisonCount, &theFraction, sizeof(theFraction));
-            if (theResult == 0 && (theResult = inFile.Read(this->mGarrisonPopulation)) == 0
-                && (theResult = inFile.Read(this->mIsPaidFor)) == 0)
-                theResult = inFile.Read(this->mNumBuilders);
-        }
-    }
-    theValue = (unsigned long)-1;
-    this->mMine = (EEUnit*)-1;
-    if (theResult == 0) {
-        theResult = inFile.Read(theValue);
-        this->mMine = USavedPointer<EEUnit>(theValue);
-        if (theResult == 0 && (theResult = this->mU0DC.Load(inFile)) == 0
-            && (theResult = inFile.Read(this->mIsDetachedFromAI)) == 0 && (theResult = this->mColor.Load(inFile)) == 0
-            && (theResult = inFile.Read(this->mIsTinted)) == 0 && (theResult = inFile.Read(this->mIsLocked)) == 0
-            && (theResult = inFile.Read(this->mGateDirection)) == 0 && (theResult = inFile.Read(this->mOpenFraction)) == 0) {
-            theResult = inFile.Read(theGoalCount);
-            for (unsigned long goal = 0; goal < theGoalCount; goal++)
-                if (theResult == 0)
-                    theResult = (goal < this->mGoalQueues.size() ? this->mGoalQueues[goal] : theGoals).Load(inMajorVersion, inMinorVersion, inFile);
-            if (theResult == 0 && (theResult = inFile.Read(this->mConversionEffect.mValue)) == 0)
-                theResult = inFile.Read(this->mHealEffect.mValue);
-        }
-    }
-    theValue = 0;
-    if (theResult == 0) {
-        theResult = inFile.Read(theValue);
-        this->mHerd = reinterpret_cast<EEHerd*>(theValue);
-    }
-    theValue = (unsigned long)-1;
-    if (theResult == 0) {
-        inFile.Read(theValue);
-        this->mHolder = USavedPointer<EEComplexUnit>(theValue);
-    }
-    theCount = 0;
-    theResult = inFile.Read(theCount);
-    this->mHeldUnits.resize(theCount, NULL);
-    for (n = 0; n < theCount; n++) {
-        if (theResult != 0)
-            goto LoadLateVersions;
-        theResult = inFile.Read(theValue);
-        this->mHeldUnits[n] = reinterpret_cast<EEComplexUnit*>(theValue);
-    }
-    if ((theResult = inFile.Read(this->mGrowth)) != 0
-        || (theResult = inFile.Read(this->mB34F)) != 0
-        || (theResult = inFile.Read(this->mIsRegrowing)) != 0
-        || (theResult = inFile.Read(this->mNumAttackers)) != 0
-        || (theResult = inFile.Read(this->mGrowTime)) != 0
-        || (theResult = inFile.Read(this->mGrazeTime)) != 0
-        || (theResult = inFile.Read(this->mFireEffect.mValue)) != 0)
-        goto LoadLateVersions;
-    theResult = inFile.Read(theHasPath);
-    if (theResult == 0)
-        theResult = theGoalTile.Load(inFile);
-    if (!theHasPath) {
-        EEPathManagerPending thePending;
-        thePending.mUnitID = this->mUnitID;
-        thePending.mTile.mX = theGoalTile.mX;
-        thePending.mTile.mY = theGoalTile.mY;
-        gPathManager.mPending.push_back(thePending);
-    }
-    if ((theResult = inFile.Read(this->mPositiveMorale)) != 0
-        || (theResult = inFile.Read(this->mNegativeMorale)) != 0)
-        goto LoadLateVersions;
-    theResult = inFile.Read(theFraction);
-    memcpy(&this->mPower, &theFraction, sizeof(theFraction));
-    if (theResult != 0)
-        goto LoadLateVersions;
-    if ((theResult = inFile.Read(this->mPowerRegenTimer)) != 0
-        || (theResult = inFile.Read(this->mIsCloakable)) != 0
-        || (theResult = inFile.Read(this->mInitialContactLocation.mX)) != 0
-        || (theResult = inFile.Read(this->mInitialContactLocation.mY)) != 0
-        || (theResult = inFile.Read(this->mInitialContactLocation.mZ)) != 0
-        || (theResult = inFile.Read(this->mInitialContactHeading)) != 0)
-        goto LoadLateVersions;
-    theResult = inFile.Read(theValue);
-    this->mBehavior = reinterpret_cast<EEUnitBehavior*>(theValue);
-    if (theResult == 0 && (theResult = inFile.Read(this->mExperience)) == 0) {
-        theResult = inFile.Read(theValue);
-        this->mLastResource = reinterpret_cast<EEUnit*>(theValue);
-    }
-LoadLateVersions:
-    if (inMinorVersion >= 0xc9 && theResult == 0 && (theResult = inFile.Read(this->mIsFoundation)) == 0
-        && (inMajorVersion != 0 || inMinorVersion >= 0xcd)) {
-        theResult = inFile.Read(theCount);
-        for (r = 0; r < theCount && theResult == 0; r++) {
-            theResult = inFile.Read(theState);
-            if (theResult == 0)
-                this->mUnitVariables[r] = theState;
-        }
-    }
-    if (inMinorVersion >= 0xd3 && theResult == 0 && (theResult = inFile.Read(this->mFormationRank)) == 0)
-        theResult = inFile.Read(this->mWaterState);
-    if (inMinorVersion >= 0xd5 && theResult == 0)
-        theResult = this->mLastMapPosition.Load(inFile);
-    if (inMinorVersion >= 0xe2 && theResult == 0)
-        theResult = inFile.Read(this->mCloaked);
-    if (inMinorVersion >= 0xe8 && theResult == 0)
-        theResult = inFile.Read(this->mCamouflageTimer);
-LoadFinalVersions:
-    if (inMajorVersion == 0 && inMinorVersion <= 0xea) {
-        this->mIsSpecialAttack = false;
-        this->mDisabledReason = 0;
-    } else if (theResult == 0 && (theResult = inFile.Read(this->mIsSpecialAttack)) == 0)
-        theResult = inFile.Read(this->mDisabledReason);
-    if (inMinorVersion < 0xf3)
-        this->mPlanetID = 0;
-    else if (theResult == 0)
-        theResult = inFile.Read(this->mPlanetID);
-    if (inMajorVersion == 0 && inMinorVersion < 0xf4)
-        this->mSight = 0.0f;
-    else if (theResult == 0)
-        theResult = inFile.Read(this->mSight);
-    if ((inMajorVersion != 0 || inMinorVersion >= 0xf5) && theResult == 0)
-        theResult = inFile.Read(this->mU32C);
-    return theResult;
-}
-
-// Load stores the saved fractions as floats in the longs.
-// FUNCTION: EXE 0x5f3395
-// Turns the saved hit point, flight, garrison and power fractions back into amounts (at least 1 if nonzero); marks an
-// old save's (<= 200) unbuilt land building at 1 hit point as a foundation, reloading its media
-long EEComplexUnit::FinishLoad(long inMajorVersion, long inMinorVersion)
-{
-    float theFraction;
-    memcpy(&theFraction, &this->mLastHitPoints, 4);
-    this->mLastHitPoints = (long)(this->mStats->mMaxHitPoints * theFraction + 0.00001f);
-    if (theFraction != 0.0f && this->mLastHitPoints == 0)
-        this->mLastHitPoints = 1;
-    memcpy(&theFraction, &this->mFlightTime, 4);
-    this->mFlightTime = (long)(theFraction * this->mStats->mFlightTime + 0.00001f);
-    if (theFraction != 0.0f && this->mFlightTime == 0)
-        this->mFlightTime = 1;
-    memcpy(&theFraction, &this->mGarrisonCount, 4);
-    this->mGarrisonCount = (long)(theFraction * this->GetUnitClass()->mGarrisonCapacity + 0.00001f);
-    if (theFraction != 0.0f && this->mGarrisonCount == 0)
-        this->mGarrisonCount = 1;
-    memcpy(&theFraction, &this->mPower, 4);
-    this->mPower = (long)(theFraction * this->mStats->mPower + 0.00001f);
-    if (theFraction != 0.0f && this->mPower == 0)
-        this->mPower = 1;
-    if (inMajorVersion == 0 && (unsigned long)inMinorVersion <= 200) {
-        this->mIsFoundation = this->GetUnitClass()->IsLandBuilding() && this->GetUnitClass()->GetUnitType() != kUnitTypeFarm && !this->mIsBuilt && this->GetHitPoints() == 1;
-        if (this->mIsFoundation == true) {
-            this->GetPlayer()->UnloadUnitClassMedia(this->GetUnitClass()->GetUnitType());
-            gDataPreLoading->PostLoadUnitClass(this->GetPlayer()->mPlayerID, this->GetUnitClass()->GetUnitType());
-        }
-    }
-    return EEUnit::FinishLoad(inMajorVersion, inMinorVersion);
-}
-
-// FUNCTION: EXE 0x5f353f
-// Turns the loaded ids back into units, groups, research and behaviour, dropping the missing ones; strands a unit whose
-// transport or owner vanished and clears goal queues that fail to repair; returns the last status
-long EEComplexUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion)
-{
-    std::vector<long> theUnused;
-    std::vector<EEComplexUnit*> theCargo;
-    std::vector<EEProductionEntry> theResearch;
-    bool theFailed = false;
-    bool theLostContainer = false;
-    bool theAutoWaypoint = false;
-    long theResult = EEUnit::RepairPointers(inMajorVersion, inMinorVersion);
-    if (theResult != 0)
-        return theResult;
-    if (this->mCommand == NULL && this->GetUnitClass() != NULL)
-        this->StartAction(kActionIdle);
-    if (this->GetUnitClass() == NULL) {
-        this->mPatrolGroup = NULL;
-        this->mCurrentResearch = kTechNone;
-        this->mBuildQueue.clear();
-        this->mCitizenBuildQueue.clear();
-        this->mCargo.clear();
-        this->mPreviousPart = NULL;
-        this->mNextPart = NULL;
-        this->mHomeBase = NULL;
-        this->mContainer = NULL;
-        this->mGatheredResource = NULL;
-        this->mLastResource = NULL;
-        this->mLastAttacker = NULL;
-        this->mOwner = NULL;
-        this->mMine = NULL;
-        this->mHolder = NULL;
-        this->mBehavior = NULL;
-        this->mHerd = NULL;
-        for (long empty = this->mHeldUnits.size() - 1; empty >= 0; empty--)
-            this->mHeldUnits[empty] = NULL;
-        for (unsigned long item = 0; item < this->mGoalQueues.size(); item++) {
-            theFailed = false;
-            for (unsigned long goal = 0; goal < this->mGoalQueues[item].mGoals.size(); goal++) {
-                EEUnitGoal* theGoal = this->mGoalQueues[item].mGoals[goal];
-                theResult = theGoal->RepairPointers(inMajorVersion, inMinorVersion);
-                if (theResult == 0 && theGoal->mKind == kGoalAttackUnit && inMajorVersion == 0 && inMinorVersion < 0xe0) {
-                    EEUGAttackUnit* theAttack = static_cast<EEUGAttackUnit*>(theGoal);
-                    if (theAttack->mAttacker != this)
-                        theAttack->mAttacker = this;
-                }
-                if (!theFailed)
-                    theFailed = theResult != 0;
-            }
-            if (theFailed)
-                this->mGoalQueues[item].Clear();
-        }
-        return theResult;
-    }
-    long theCount = this->mCitizenBuildQueue.size();
-    for (long unit = 0; unit < theCount; unit++) {
-        this->mCitizenBuildQueue[unit] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(this->mCitizenBuildQueue[unit])));
-        this->mCitizenBuildQueue[unit]->Reference();
-    }
-    theCount = this->mCargo.size();
-    for (long cargo = 0; cargo < theCount; cargo++) {
-        if (this->GetPlayer()->HasLoadedUnitID(USavedID(this->mCargo[cargo])))
-            continue;
-        EEComplexUnit* theUnit = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mCargo[cargo])));
-        theUnit->Reference();
-        theCargo.push_back(theUnit);
-    }
-    this->mCargo.clear();
-    this->mCargo = theCargo;
-    for (unsigned long item = 0; item < this->mGoalQueues.size(); item++) {
-        theFailed = false;
-        for (unsigned long goal = 0; goal < this->mGoalQueues[item].mGoals.size(); goal++) {
-            EEUnitGoal* theGoal = this->mGoalQueues[item].mGoals[goal];
-            theResult = theGoal->RepairPointers(inMajorVersion, inMinorVersion);
-            if (theResult == 0) {
-                if (theGoal->mKind == kGoalAttackUnit && inMajorVersion == 0 && inMinorVersion < 0xe0) {
-                    EEUGAttackUnit* theAttack = static_cast<EEUGAttackUnit*>(theGoal);
-                    if (theAttack->mAttacker != this)
-                        theAttack->mAttacker = this;
-                }
-            } else if (theGoal->mKind == kGoalPatrol)
-                this->GetPlayer()->AddUnitToRepatrol(this);
-            if (!theFailed)
-                theFailed = theResult != 0;
-            if (theGoal->mKind == kGoalLocation) {
-                EEUGLocation* theLocation = dynamic_cast<EEUGLocation*>(theGoal);
-                theAutoWaypoint = theLocation->mIsAutoWaypoint == true;
-            } else
-                theAutoWaypoint = false;
-            if (theResult == 0 && item == 0 && theGoal->mKind == kGoalBuildRepair)
-                this->mCurrentResearch = static_cast<EEUGBuildRepair*>(theGoal)->mTechTreeID;
-        }
-        if (!theFailed)
-            continue;
-        this->mGoalQueues[item].Clear();
-        if (item != 0 || this->GetUnitClass() == NULL || this->GetCommandType() == kActionDying)
-            continue;
-        this->StartAction(kActionIdle);
-        if (this->mCurrentPhysicsAction != 3)
-            this->mCurrentPhysicsAction = 3;
-    }
-    if (this->mPatrolGroup == (EEPPatrolGroup*)-1)
-        this->mPatrolGroup = NULL;
-    else {
-        this->mPatrolGroup = this->GetPlayer()->GetPatrolGroup(USavedID(this->mPatrolGroup));
-        if (this->mPatrolGroup != NULL)
-            this->mPatrolGroup->Reference();
-        else
-            theResult = 3;
-    }
-    this->mPreviousPart = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mPreviousPart)));
-    if (this->mPreviousPart != NULL)
-        this->mPreviousPart->Reference();
-    this->mNextPart = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mNextPart)));
-    if (this->mNextPart != NULL)
-        this->mNextPart->Reference();
-    this->mHomeBase = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mHomeBase)));
-    if (this->mHomeBase != NULL)
-        this->mHomeBase->Reference();
-    this->mContainer = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mContainer)));
-    if (this->mContainer != NULL) {
-        // A not-yet-repaired cargo vector still holds IDs; a repaired one holds actual unit pointers.
-        if (this->mContainer->mUnitClass->mTransportCapacity < 1
-            || (!this->mContainer->HasCargo(this) && !this->mContainer->HasCargo(reinterpret_cast<EEComplexUnit*>(this->mUnitID)))) {
-            this->mContainer = NULL;
-            theLostContainer = true;
-        } else
-            this->mContainer->Reference();
-    }
-    if (this->mCurrentResearch == kTechNone)
-        this->mProductionTime = 0;
-    else if (this->mCurrentResearch < 200000 && this->mPlayer->mTechnologies->Get(this->mCurrentResearch) == NULL) {
-        this->mCurrentResearch = kTechNone;
-        this->mProductionTime = 0;
-    }
-    if (this->GetUnitClass()->IsLandBuilding() && this->mCurrentResearch != kTechNone && this->mCurrentResearch < 200000) {
-        EETechTreeNode* theNode = this->mPlayer->mTechnologies->Get(this->mCurrentResearch);
-        if (theNode != NULL && (theNode->mData->mUnitClass < 0 || gUnitClassTable[theNode->mData->mUnitClass] == NULL))
-            theNode->mIsAllowed = false;
-    }
-    for (unsigned long research = 0; research < this->mBuildQueue.size(); research++) {
-        if (!(this->mBuildQueue[research].mTechnology < 200000))
-            continue;
-        EETechTreeNode* theNode = this->mPlayer->mTechnologies->Get(this->mBuildQueue[research].mTechnology);
-        if (theNode == NULL)
-            continue;
-        if (theNode->mData->mUnitClass < 0 || gUnitClassTable[theNode->mData->mUnitClass] == NULL)
-            theNode->mIsAllowed = false;
-        theResearch.push_back(this->mBuildQueue[research]);
-    }
-    this->mBuildQueue.clear();
-    this->mBuildQueue = theResearch;
-    EEUnit* theLink = dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(this->mGatheredResource)));
-    this->mGatheredResource = NULL;
-    if (theLink != NULL && (theLink->GetUnitID() != 0 || theLink->mResourceType != kResourceNone))
-        this->SetGatheredResource(theLink);
-    this->mLastAttacker = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mLastAttacker)));
-    if (this->mLastAttacker != NULL)
-        this->mLastAttacker->Reference();
-    if (this->mOwner == (EEComplexUnit*)-1 || this->mOwner == NULL)
-        this->mOwner = NULL;
-    else {
-        this->mOwner = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mOwner)));
-        if (this->mOwner != NULL)
-            this->mOwner->Reference();
-        else
-            theLostContainer = true;
-    }
-    if (this->mMine == (EEUnit*)-1 || this->GetUnitClass() == NULL)
-        this->mMine = NULL;
-    else {
-        this->mMine = dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(this->mMine)));
-        if (this->mMine != NULL)
-            this->mMine->Reference();
-    }
-    unsigned long theParts = this->GetModel()->GetNumParts();
-    if (theParts != this->mNumTurretAngles) {
-        float* theValues;
-        if (theParts == 0)
-            theValues = NULL;
-        else {
-            theValues = new float[theParts];
-            for (unsigned long part = 0; part < theParts; part++)
-                theValues[part] = part < (unsigned long)this->mNumTurretAngles ? this->mTurretAngles[part] : 0.0f;
-        }
-        delete[] this->mTurretAngles;
-        this->mTurretAngles = theValues;
-    }
-    if (this->GetStats()->mModel->mLastFrames[this->mAnimation] <= this->mPhysicalModel.GetFrame())
-        this->SetAnimationFrame(this->mStats->mModel->mStartFrames[this->mAnimation]);
-    if (this->mCurrentResearch != kTechNone)
-        gDataPreLoading->PostLoadTechnology(this->GetPlayer()->mPlayerID, this->mCurrentResearch);
-    EETechTreeNode* theTechnology = this->GetTechTreeNode();
-    if (theTechnology != NULL && theTechnology->mData->mKind == 4 && this->GetHitPoints() > 0 && this->mIsBuilt == true)
-        this->GetPlayer()->AddWonder(this, !(inMajorVersion == 0 && inMinorVersion < 0xe2));
-    this->mHerd = NULL;
-    for (long linked = this->mHeldUnits.size() - 1; linked >= 0; linked--) {
-        this->mHeldUnits[linked] = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mHeldUnits[linked])));
-        if (this->mHeldUnits[linked] != NULL)
-            this->mHeldUnits[linked]->Reference();
-        else
-            this->mHeldUnits.erase(this->mHeldUnits.begin() + linked);
-    }
-    if (this->mHolder == (EEComplexUnit*)-1)
-        this->mHolder = NULL;
-    else {
-        this->mHolder = dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(USavedID(this->mHolder)));
-        if (this->mHolder != NULL)
-            this->mHolder->Reference();
-    }
-    if (theLostContainer == true)
-        this->GetPlayer()->AddStrandedUnit(this);
-    unsigned long theBehavior = USavedID(this->mBehavior);
-    if (theBehavior < 8) {
-        if (theBehavior == 3 || theBehavior == 4)
-            this->mBehavior = NULL;
-        else
-            this->mBehavior = EEUnitBehavior::Get(theBehavior);
-    } else {
-        unsigned long behavior;
-        for (behavior = 0; behavior < 8; behavior++)
-            if (this->mBehavior == EEUnitBehavior::Get(behavior))
-                break;
-        if (behavior == 8)
-            this->mBehavior = NULL;
-    }
-    if (this->mBehavior == NULL) {
-        if (this->GetUnitClass() != NULL)
-            this->mBehavior = this->GetUnitClass()->mBehavior;
-        if (this->mBehavior == NULL)
-            this->mBehavior = EEUnitBehavior::sTable[5];
-    }
-    EETagPointList* theTags = this->mStats->mModel->mTagPoints[this->mAnimation];
-    if (this->GetPlayer() != NULL && theTags != NULL && theTags->GetNumTagPoints() <= this->mWeaponTagPoint)
-        this->mWeaponTagPoint = 0;
-    theLink = dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(this->mLastResource)));
-    this->mLastResource = NULL;
-    if (theLink != NULL && (theLink->GetUnitID() != 0 || theLink->mResourceType != kResourceNone))
-        this->SetLastResource(theLink);
-    if (this->GetHitPoints() < 1) {
-        this->mAreaEffects.Clear();
-        this->mAreaEffects.mItems.clear();
-    } else
-        this->MakeAreaEffects();
-    this->RefreshGoals();
-    this->RefreshActiveGoal();
-    if (theAutoWaypoint) {
-        for (long autoGoal = this->mGoalQueues[0].mGoals.size() - 1; autoGoal >= 0; autoGoal--) {
-            EEUnitGoal* theGoal = this->mGoalQueues[0].mGoals.back();
-            if (theGoal == NULL || dynamic_cast<EEUGLocation*>(theGoal) == NULL
-                || !dynamic_cast<EEUGLocation*>(theGoal)->mIsAutoWaypoint)
-                break;
-            this->mGoalQueues[0].PopBack();
-        }
-    }
-    if (this->GetUnitClass()->mRottingTime < this->mRottingAwayTime)
-        this->mRottingAwayTime = this->GetUnitClass()->mRottingTime;
-    if (inMajorVersion == 0 && inMinorVersion <= 0xca)
-        this->mIsDeletable = this->GetUnitClass()->mIsDeletable;
-    if ((this->GetUnitClass()->mCategory == kUnitCategoryLandCitizen || this->GetUnitClass()->mCategory == kUnitCategoryNavalCitizen) && this->mCommand->mType == kActionResourcesRotting && this->mResourceAmount != 0)
-        this->mResourceAmount = 0;
-    return theResult;
-}
-
-// RepairPointers's helper, out of line in this unit.
-// FUNCTION: EXE 0x5f414d
-// Shows the model of the unit's current animation state at the given frame
-void EEComplexUnit::SetAnimationFrame(unsigned long inFrame)
-{
-    unsigned long theState = this->mAnimation;
-    this->mPhysicalModel.SetModel(this->GetModel()->mModels[theState]);
-    this->mPhysicalModel.SetFrame(inFrame);
-}
-
-// FUNCTION: EXE 0x5f417e
-// Writes the complex unit's state to the saved game, units and groups as ids and hit points, flight time, garrison
-// and power as fractions of their maximum; returns the write status
-long EEComplexUnit::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{
-    std::vector<long> theUnused;
-    EEComplexUnitWaypoint theWaypoint;
-    U2DPoint<long> theGoalTile;
-    unsigned long theID;
-    unsigned long theCount;
-    unsigned long theBehavior;
-    unsigned long theZero = 0;
-    long q;
-    long theLength;
-    long theState;
-    float theFraction;
-    float theScale;
-    bool theHasPath;
-    long theResult = EEUnit::Save(inMajorVersion, inMinorVersion, outFile);
-    if (theResult != 0)
-        return theResult;
-
-    theLength = this->mBuildQueue.size();
-    theResult = outFile.Write(theLength);
-    for (long i = 0; i < theLength && theResult == 0; i++) {
-        long theFirst = this->mBuildQueue[i].mTechnology;
-        theResult = outFile.Write(theFirst);
-        if (theResult == 0) {
-            unsigned long theSecond = this->mBuildQueue[i].mFlag;
-            theResult = outFile.Write(theSecond);
-        }
-    }
-    theLength = 0;
-    long theQueued = this->mCitizenBuildQueue.size();
-    long j; for (j = 0; j < theQueued; j++)
-        if (this->mCitizenBuildQueue[j]->mIsValid)
-            theLength++;
-    theResult = outFile.Write(theLength);
-    for (j = 0; j < theQueued && theResult == 0; j++) {
-        if (this->mCitizenBuildQueue[j]->mIsValid) {
-            theID = this->mCitizenBuildQueue[j]->mUnitID;
-            theResult = outFile.Write(theID);
-        }
-    }
-    theLength = this->mCargo.size();
-    theResult = outFile.Write(theLength);
-    for (long k = 0; k < theLength && theResult == 0; k++) {
-        theID = this->mCargo[k]->mUnitID;
-        theResult = outFile.Write(theID);
-    }
-    theLength = this->mWaypoints.size();
-    theResult = outFile.Write(theLength);
-    for (long p = 0; p < theLength; p++) {
-        if (theResult != 0)
-            goto SaveGoals;
-        theWaypoint = this->mWaypoints[p];
-        theResult = theWaypoint.mLocation.Save(outFile);
-        if (theResult == 0) {
-            theResult = outFile.Write(theWaypoint.mDistance);
-            if (theResult == 0)
-                theResult = outFile.Write(theWaypoint.mStartDistance);
-        }
-    }
-    if (theResult != 0 || (theResult = this->mProjectileStart.Save(outFile)) != 0
-        || (theResult = this->mPhysicalModel.GetLocation().Save(outFile)) != 0
-        || (theResult = outFile.Write(this->mIsFiringHigh)) != 0)
-        goto SaveGoals;
-    theScale = this->mPhysicalModel.GetScale();
-    if ((theResult = outFile.Write(theScale)) != 0)
-        goto SaveGoals;
-    theID = this->mPhysicalModel.GetFrame();
-    if ((theResult = outFile.Write(theID)) != 0 || (theResult = this->mAngularVelocity.Save(outFile)) != 0
-        || (theResult = this->mOrientation.Save(outFile)) != 0)
-        goto SaveGoals;
-    theState = this->mCollisionTile.mX;
-    outFile.Write(theState);
-    theState = this->mCollisionTile.mY;
-    if ((theResult = outFile.Write(theState)) != 0)
-        goto SaveGoals;
-    theID = this->mLauncherClass == NULL ? 0 : this->mLauncherClass->GetUnitType();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mPatrolGroup == NULL ? (unsigned long)-1 : this->mPatrolGroup->mID;
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mPreviousPart == NULL ? (unsigned long)-1 : this->mPreviousPart->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mNextPart == NULL ? (unsigned long)-1 : this->mNextPart->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mHomeBase == NULL ? (unsigned long)-1 : this->mHomeBase->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mContainer == NULL || this->mContainer->mUnitClass->mTransportCapacity == 0
-        ? (unsigned long)-1 : this->mContainer->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mCommand == NULL ? 0 : this->mCommand->mType;
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theLength = this->GetModel()->GetNumParts();
-    theResult = outFile.Write(theLength);
-    for (q = 0; q < theLength; q++) {
-        if (theResult != 0)
-            goto SaveGoals;
-        theResult = outFile.Write(this->mTurretAngles[q]);
-    }
-    if (theResult != 0 || (theResult = outFile.Write(this->mHeight)) != 0
-        || (theResult = outFile.Write(this->mVelocity)) != 0 || (theResult = outFile.Write(this->mF220)) != 0
-        || (theResult = outFile.Write(this->mF21C)) != 0 || (theResult = outFile.Write(this->mCurrentResearch)) != 0
-        || (theResult = outFile.Write(this->mAnimation)) != 0 || (theResult = outFile.Write(this->mCurrentPhysicsAction)) != 0
-        || (theResult = outFile.Write(this->mCurrentPhysicsOrder)) != 0 || (theResult = outFile.Write(this->mFacing)) != 0
-        || (theResult = outFile.Write(this->mLaunchYaw)) != 0)
-        goto SaveGoals;
-    theFraction = this->mLastHitPoints < 1 || this->mStats->mMaxHitPoints < 1 ? 0.0f : (float)this->mLastHitPoints / this->mStats->mMaxHitPoints;
-    if ((theResult = outFile.Write(theFraction)) != 0 || (theResult = outFile.Write(this->mExitingUnitID)) != 0
-        || (theResult = outFile.Write(this->mCrewHitPoints)) != 0 || (theResult = outFile.Write(this->mProductionTime)) != 0)
-        goto SaveGoals;
-    theFraction = this->mFlightTime < 1 || this->mStats->mFlightTime < 1 ? 0.0f : (float)this->mFlightTime / this->mStats->mFlightTime;
-    if ((theResult = outFile.Write(theFraction)) != 0 || (theResult = outFile.Write(this->mReloadTimer)) != 0
-        || (theResult = outFile.Write(this->mCargoRoom)) != 0 || (theResult = outFile.Write(this->mRottingAwayTime)) != 0
-        || (theResult = outFile.Write(this->mTargetSearchTimer)) != 0 || (theResult = outFile.Write(this->mWorkTimer)) != 0
-        || (theResult = outFile.Write(this->mRegenerationTimer)) != 0 || (theResult = outFile.Write(this->mHealSearchTimer)) != 0
-        || (theResult = outFile.Write(this->mCollisionResolutionCount)) != 0 || (theResult = outFile.Write(this->mWakeTimer)) != 0
-        || (theResult = outFile.Write(this->mTrailEffectTimer)) != 0 || (theResult = outFile.Write(this->mAmmunition)) != 0
-        || (theResult = outFile.Write(this->mAnimationTime)) != 0 || (theResult = outFile.Write(theZero)) != 0
-        || (theResult = outFile.Write(this->mWeaponTagPoint)) != 0 || (theResult = outFile.Write(this->mTimesUpdated)) != 0
-        || (theResult = outFile.Write(this->mConversionStartTime)) != 0 || (theResult = outFile.Write(this->mCollisionState)) != 0
-        || (theResult = outFile.Write(this->mIsDisabled)) != 0 || (theResult = outFile.Write(this->mIsDeletable)) != 0
-        || (theResult = outFile.Write(this->mIsCommandable)) != 0 || (theResult = outFile.Write(this->mIsAnimationPaused)) != 0
-        || (theResult = outFile.Write(this->mHasArrived)) != 0 || (theResult = outFile.Write(this->mIsPathDone)) != 0
-        || (theResult = outFile.Write(this->mIsClearanceGranted)) != 0 || (theResult = outFile.Write(this->mIsBuilt)) != 0
-        || (theResult = outFile.Write(this->mOpacity)) != 0 || (theResult = outFile.Write(this->mIsCloaked)) != 0)
-        goto SaveGoals;
-    theID = this->mGatheredResource == NULL ? (unsigned long)-1 : this->mGatheredResource->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theState = this->mNumAreaEffects;
-    if ((theResult = outFile.Write(theState)) != 0 || (theResult = outFile.Write(this->mU2FC)) != 0)
-        goto SaveGoals;
-    theID = this->mLastAttacker == NULL ? (unsigned long)-1 : this->mLastAttacker->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theID = this->mOwner == NULL ? (unsigned long)-1 : this->mOwner->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0)
-        goto SaveGoals;
-    theFraction = this->mGarrisonCount < 1 || this->GetUnitClass()->mGarrisonCapacity < 1 ? 0.0f : (float)this->mGarrisonCount / this->GetUnitClass()->mGarrisonCapacity;
-    if ((theResult = outFile.Write(theFraction)) != 0 || (theResult = outFile.Write(this->mGarrisonPopulation)) != 0
-        || (theResult = outFile.Write(this->mIsPaidFor)) != 0 || (theResult = outFile.Write(this->mNumBuilders)) != 0)
-        goto SaveGoals;
-    theID = this->mMine == NULL ? (unsigned long)-1 : this->mMine->GetUnitID();
-    if ((theResult = outFile.Write(theID)) != 0 || (theResult = this->mU0DC.Save(outFile)) != 0
-        || (theResult = outFile.Write(this->mIsDetachedFromAI)) != 0 || (theResult = this->mColor.Save(outFile)) != 0
-        || (theResult = outFile.Write(this->mIsTinted)) != 0 || (theResult = outFile.Write(this->mIsLocked)) != 0
-        || (theResult = outFile.Write(this->mGateDirection)) != 0)
-        goto SaveGoals;
-    outFile.Write(this->mOpenFraction);
-
-SaveGoals:
-    theCount = this->mGoalQueues.size();
-    theResult = outFile.Write(theCount);
-    for (unsigned long item = 0; item < theCount; item++)
-        if (theResult == 0)
-            theResult = this->mGoalQueues[item].Save(inMajorVersion, inMinorVersion, outFile);
-    theState = this->mConversionEffect.mValue;
-    if (theResult == 0) {
-        theResult = outFile.Write(theState);
-        if (theResult == 0) {
-            theState = this->mHealEffect.mValue;
-            theResult = outFile.Write(theState);
-        }
-    }
-    theID = this->mHerd == NULL ? 0 : this->mHerd->mID;
-    if (theResult == 0)
-        theResult = outFile.Write(theID);
-    if (this->mHerd != NULL)
-        this->mHerd->HasUnit(this);
-    theID = this->mHolder == NULL ? (unsigned long)-1 : this->mHolder->GetUnitID();
-    if (theResult == 0)
-        outFile.Write(theID);
-    theLength = this->mHeldUnits.size();
-    theResult = outFile.Write(theLength);
-    for (long n = 0; n < theLength; n++) {
-        if (theResult != 0)
-            goto SaveFinalFields;
-        theID = this->mHeldUnits[n]->mUnitID;
-        theResult = outFile.Write(theID);
-    }
-    if (theResult != 0 || (theResult = outFile.Write(this->mGrowth)) != 0
-        || (theResult = outFile.Write(this->mB34F)) != 0 || (theResult = outFile.Write(this->mIsRegrowing)) != 0
-        || (theResult = outFile.Write(this->mNumAttackers)) != 0 || (theResult = outFile.Write(this->mGrowTime)) != 0
-        || (theResult = outFile.Write(this->mGrazeTime)) != 0 || (theResult = outFile.Write(this->mFireEffect.mValue)) != 0)
-        goto SaveFinalFields;
-    theHasPath = gPathManager.GetPathGoal(this, theGoalTile);
-    if ((theResult = outFile.Write(theHasPath)) != 0 || (theResult = theGoalTile.Save(outFile)) != 0
-        || (theResult = outFile.Write(this->mPositiveMorale)) != 0 || (theResult = outFile.Write(this->mNegativeMorale)) != 0)
-        goto SaveFinalFields;
-    theFraction = this->mStats->mPower < 1 ? 0.0f : (float)this->mPower / this->mStats->mPower;
-    if ((theResult = outFile.Write(theFraction)) != 0 || (theResult = outFile.Write(this->mPowerRegenTimer)) != 0
-        || (theResult = outFile.Write(this->mIsCloakable)) != 0)
-        goto SaveFinalFields;
-    theScale = this->mInitialContactLocation.GetX();
-    if ((theResult = outFile.Write(theScale)) != 0)
-        goto SaveFinalFields;
-    theScale = this->mInitialContactLocation.GetY();
-    if ((theResult = outFile.Write(theScale)) != 0)
-        goto SaveFinalFields;
-    theScale = this->mInitialContactLocation.GetZ();
-    if ((theResult = outFile.Write(theScale)) != 0 || (theResult = outFile.Write(this->mInitialContactHeading)) != 0)
-        goto SaveFinalFields;
-    for (theBehavior = 0; theBehavior < 8; theBehavior++)
-        if (EEUnitBehavior::sTable[theBehavior] == this->mBehavior)
-            break;
-    if ((theResult = outFile.Write(theBehavior)) != 0 || (theResult = outFile.Write(this->mExperience)) != 0)
-        goto SaveFinalFields;
-    theID = this->mLastResource == NULL ? (unsigned long)-1 : this->mLastResource->GetUnitID();
-    if ((theResult = outFile.Write(theID)) == 0)
-        outFile.Write(this->mIsFoundation);
-
-SaveFinalFields:
-    theLength = this->mUnitVariables.size();
-    theResult = outFile.Write(theLength);
-    for (long r = 0; r < theLength; r++) {
-        if (theResult != 0)
-            return theResult;
-        long theValue = this->mUnitVariables[r];
-        theResult = outFile.Write(theValue);
-    }
-    if (theResult == 0 && (theResult = outFile.Write(this->mFormationRank)) == 0
-        && (theResult = outFile.Write(this->mWaterState)) == 0 && (theResult = this->mLastMapPosition.Save(outFile)) == 0
-        && (theResult = outFile.Write(this->mCloaked)) == 0 && (theResult = outFile.Write(this->mCamouflageTimer)) == 0
-        && (theResult = outFile.Write(this->mIsSpecialAttack)) == 0 && (theResult = outFile.Write(this->mDisabledReason)) == 0
-        && (theResult = outFile.Write(this->mPlanetID)) == 0 && (theResult = outFile.Write(this->mSight)) == 0)
-        theResult = outFile.Write(this->mU32C);
-    return theResult;
-}
-
-// TEMPLATE: EXE 0x5f5180
-// std::vector<EETileCoordinate>::operator=
-
-// TEMPLATE: EXE 0x5f52a4
-// std::vector<EETileCoordinate>::push_back
-
-// TEMPLATE: EXE 0x5f52d0
-// std::deque<EEComplexUnitWaypoint>::push_back
-
-// TEMPLATE: EXE 0x5f5364
-// UReferenceContainer<EEAreaEffect*>::Clear
-
-// TEMPLATE: EXE 0x5f5388
-// std::vector<long>::end
-
-// TEMPLATE: EXE 0x5f5394
-// std::deque<EEComplexUnitWaypoint>::iterator::operator*
-
-// TEMPLATE: EXE 0x5f53c8
-// U2DPoint<float>::Load (mU0DC)
-
-// TEMPLATE: EXE 0x5f53fc
-// U2DPoint<float>::Save
-
-// (0x5f5430 EEUnitBehavior::Get: our RepairPointers/ResetEEComplexUnit still expand it inline; no marker yet)
-// TEMPLATE: EXE 0x5f543e
-// std::vector<EEPathManagerPending>::push_back (Load's gPathManager.mPending.push_back)
-
-// TEMPLATE: EXE 0x5f546a
-// std::vector<EEPathManagerPending>::insert(iterator, const T&)
-
-// TEMPLATE: EXE 0x5f54c4
-// std::vector<EEPathManagerPending>::insert(iterator, size_type, const T&)
-
-// TEMPLATE: EXE 0x5f5784
-// std::vector<EEPathManagerPending>::_Ufill: NOT emitted by our compile (our insert(n) expands it; Dinkum _Ufill inline budget, depth)
-
-// TEMPLATE: EXE 0x5f57ab
-// std::vector<EEPathManagerPending>::_Ucopy
-
-// ICF-FOLDED: EXE 0x418aa9
-// (no address of its own: folded into the shared `mov al, 1; ret` body the vtable slot points at)
-bool EEComplexDoppelganger::IsComplex()
-{
-    return true;
 }

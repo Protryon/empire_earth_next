@@ -1,374 +1,95 @@
 // C:\EEX\Low-Level Engine\Graphics Engine\GETerrainMesh.h (RECONSTRUCTION). The diamond-shaped terrain height field,
 // its tile/point rows and the per-frame visible polygon lists. GETerrainMesh.cpp (0x10026fde..0x10032ae2) holds the
-// out-of-line members; the inline members below are emitted first by GEBoundingBox.cpp (0x100125b7..0x10012ae4, in
-// declaration order), with the implicit copy ctor (0x12ae4) and operator= (0x12e85) after them. Offsets are proven
-// by those bodies, the ctor (0x273c9) and the dtor (0x2766d); member names are provisional unless an export names
-// them. Requires lle/LowLevelEngine.h, GE3DPoint.h, GEVector.h, GEColor.h, GETextureCoordinate.h, GE3DPlane.h.
+// out-of-line members; the inline members of the original header were emitted first by GEBoundingBox.cpp
+// (0x100125b7..0x10012ae4, in declaration order). The mesh is a whole Rust object now (rust/crates/ee_render/src/ge tmobj.rs,
+// R4.3 eleventh part): every member below forwards to it, and its only member is the object. Requires
+// lle/LowLevelEngine.h, GE3DPoint.h (GEVector), GEColor.h, GETextureCoordinate.h, GE3DLine.h (GE3DPlane).
 #ifndef LLE_GETERRAINMESH_H
 #define LLE_GETERRAINMESH_H
 
 // port: the visible area's point arrays, 101 x 101 in the original (enough for its closest-to-farthest zoom); larger
 // for the farther zoom-out (EECameraControl gCameraMaxZoom). UpdateVisibleTerrain keeps the view inside them.
-#define GETM_VISIBLE_POINTS 257
+#define GETM_VISIBLE_POINTS EE_GE_TM_SIDE   // 257 (ee_ge tmobj.rs)
 
+#include <stddef.h>
 #include <map>
 #include <vector>
 #include <utility>
-#include "lle/GETerrainMeshFlags.h"
+#include "rust/render/gestate.h"
+#include "lle/GERust.h"
+#include "rust/render/ge.h"
 
-class FSFile;
-class GE3DLine;
-class GETexture;
-class GETextureSet;
-class GETransformation;
-class GEViewport;
-class U2DFractal;
-template <class T> class U2DPoint;
+#include "lle/LLEForward.h"
+struct EeGeTerrainMesh;   // the mesh (rust/ee_ge.h, ee_ge tmobj.rs)
 
-class LLE_API GETerrainMesh {               // sizeof 0x1955b0
+class LLE_API GETerrainMesh {
 public:
-    // One map vertex: height, quantized normal, colour table index. sizeof 0xc
-    struct GETMPoint {
-        GETMPoint() : mZ(0.0f), mNormal(NULL), mColorTableIndex(0) {}
-
-        float mZ;                           // +0x00
-        GEVector* mNormal;                  // +0x04
-        unsigned char mColorTableIndex;     // +0x08
-    };
-
-    // One map tile. mWaterInfo: bit 0 water, bits 1..4 shoreline directions, bit 7 space. sizeof 4
-    struct GETMTile {
-        GETMTile() : mReferenceCount(0), mTextureSetID(0), mWaterInfo(0) {}
-
-        unsigned short mReferenceCount;     // +0x00
-        unsigned char mTextureSetID;        // +0x02
-        unsigned char mWaterInfo;           // +0x03
-    };
-
-    // A projected vertex the rasterizer fills in (TransformToCamera). sizeof 0x28
-    struct GETMRenderVertex {
-        GE3DPoint mPoint;                   // +0x00
-        GEColor mColor;                     // +0x0c
-        float mVisibility;                  // +0x18 fog of war (UpdateFogOfWar)
-        float mFog;                         // +0x1c
-        unsigned long mClipFlags;           // +0x20
-        float* mLinkedVisibility;           // +0x24 cliff vertices: the terrain vertex whose mVisibility they copy
-    };
-
-    // A visible triangle. sizeof 0x30
-    struct GETMPolygon {
-        GETMRenderVertex* mVertices[3];     // +0x00
-        float mAlpha[3];                    // +0x0c
-        GETextureCoordinate mUV[3];         // +0x18
-    };
-
-    // A tile's four corners, in the order the Add*Polys members index them. sizeof 0x40
-    struct GETMQuad {
-        GETMRenderVertex* mVertices[4];     // +0x00
-        float mAlpha[4];                    // +0x10
-        GETextureCoordinate mUV[4];         // +0x20
-    };
-
-    // The polygons drawn with one texture this frame. sizeof 0x34
-    struct GETMMaterial {
-        GETMMaterial() { this->mTexture = NULL; }
-        ~GETMMaterial() { this->mPolygons.clear(); }
-
-        GETexture* mTexture;                // +0x00
-        std::vector<GETMPolygon*> mPolygons;           // +0x04
-        // +0x14/+0x24: resized to polygon count + 2; NULL-terminated polygon lists whose last element holds the
-        // polygon count. DX7HRDisplay.dll's DrawWater (0x10006f40) passes both to DrawTerrainMaterial
-        // (?DrawTerrainMaterial@DX7Rasterizer@@MAEJPAVGEViewport@@AAV?$vector@PAUGETMPolygon@GETerrainMesh@@...),
-        // after turning D3D clipping off for +0x14 and on for +0x24. Names are provisional.
-        std::vector<GETMPolygon*> mIndices;            // +0x14
-        std::vector<GETMPolygon*> mStripIndices;       // +0x24
-    };
+    // A projected vertex the rasterizer fills in (TransformToCamera: the point, the colour, the fog of war's
+    // visibility, the fog, the clip flags; a cliff vertex's terrain visibility it copies) and a visible triangle:
+    // the Rust object's records (ee_ge tmobj.rs)
+    typedef EeGeTmRenderVertex GETMRenderVertex;
+    typedef EeGeTmPolygon GETMPolygon;
 
     GETerrainMesh();
-    virtual ~GETerrainMesh();
+    // the mesh's Rust object (the DX7 plug-in's terrain draws read its visible frame there: ee_dx7 draw_ffi.rs)
+    EeGeTerrainMesh* GetRust() const { return this->mRust; }
+    virtual ~GETerrainMesh() { ee_ge_tm_destroy(this->mRust); }
 
-    void ComputeShorelines(unsigned long inX, unsigned long inY);
-    void ComputeVertexNormal(unsigned long inX, unsigned long inY);
-    void CreateFlatMesh(long inWidth, long inHeight);
-    void DereferenceTile(unsigned long inX, unsigned long inY) { this->GetTile(inX, inY)->mReferenceCount--; }
-    const GE3DPlane& GetBackPlane() const { return this->mBackPlane; }
-    void GetClosestTile(const GE3DLine& inLine, long& outX, long& outY) const;
-    void GetClosestTile(const GE3DPoint& inPoint, long& outX, long& outY) const;
-    unsigned char GetColorTableIndex(unsigned long inX, unsigned long inY) const
-        { return this->mPointRows[inY].mPoints[inX - this->mPointRows[inY].mStart].mColorTableIndex; }
-    std::vector<GETMRenderVertex*>& GetEdgeRenderVertices() { return this->mEdgeRenderVertices; }
-    std::vector<GE3DPoint>& GetEdgeWorldPoints() { return this->mEdgeWorldPoints; }
-    std::vector<GETMRenderVertex*>& GetCliffRenderVertices() { return this->mCliffRenderVertices; }
-    std::vector<GE3DPoint>& GetCliffWorldPoints() { return this->mCliffWorldPoints; }
-    const GE3DPlane& GetFrontPlane() const { return this->mFrontPlane; }
-    unsigned long GetGlobalWaterSetID() const { return this->mGlobalWaterSetID; }
-    bool GetIsValidPoint(unsigned long inX, unsigned long inY) const
-        { return inY < this->mPointRowCount && inX - this->mPointRows[inY].mStart < this->mPointRows[inY].mCount; }
-    bool GetIsValidTile(unsigned long inX, unsigned long inY) const
-        { return inY < this->mTileRowCount && inX - this->mTileRows[inY].mStart < this->mTileRows[inY].mCount; }
-    bool GetIsWaterTile(unsigned long inX, unsigned long inY) const   // row reference: ComputeShorelines 0x1002795f
-    {
-        GETMTileRow& theRow = this->mTileRows[inY];
-        return (theRow.mTiles[inX - theRow.mStart].mWaterInfo & kWaterInfoWaterMask) != 0;
-    }
-    bool GetIsSpaceMap() const { return this->mSpaceTileCount > 0; }
-    bool GetIsSpaceTile(unsigned long inX, unsigned long inY) const;
-    bool GetIsEdgeTile(long inX, long inY) const
-    {
-        return inX + inY == this->mLeftEdge || inY - inX == this->mTopEdge || inX + inY == this->mRightEdge ||
-               inX - inY == this->mBottomEdge;
-    }
-    bool GetIsLeftEdgeTile(long inX, long inY) const { return inX + inY == this->mLeftEdge; }
-    bool GetIsTopEdgeTile(long inX, long inY) const { return inY - inX == this->mTopEdge; }
-    bool GetIsRightEdgeTile(long inX, long inY) const { return inX + inY == this->mRightEdge; }
-    bool GetIsBottomEdgeTile(long inX, long inY) const { return inX - inY == this->mBottomEdge; }
-    const GE3DPlane& GetLeftPlane() const { return this->mLeftPlane; }
-    float GetMaximumZ() const { return this->mMaximumZ; }
-    void GetMeshNormal(float inX, float inY, GEVector& outNormal) const;
-    float GetMeshZ(float inX, float inY) const;
-    float GetMinimumZ() const { return this->mMinimumZ; }
-    unsigned long GetNumVisibleTiles() const { return this->mNumVisibleTiles; }
-    unsigned long GetNumVisibleUnitTiles() const { return this->mNumVisibleTiles; }
-    unsigned long GetNumVisibleTileRows() const { return this->mVisibleTileRows.size(); }
-    GETextureSet* GetRegisteredTextureSet(unsigned long inID) const { return this->mRegisteredTextureSets[inID]; }
-    const GE3DPlane& GetRightPlane() const { return this->mRightPlane; }
-    unsigned long GetTerrainMaterialCount() const { return this->mTerrainMaterialList.size(); }
-    std::vector<GETMMaterial>& GetTerrainMaterialList() { return this->mTerrainMaterialList; }
-    std::map<GETexture*, unsigned long>& GetTerrainMaterialMap() { return this->mTerrainMaterialMap; }
-    bool (&GetTerrainPointVisibilityArray())[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS] { return this->mTerrainPointVisibility; }
-    GETMRenderVertex (&GetTerrainRenderVertexArray())[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS] { return this->mTerrainRenderVertices; }
+    void ComputeShorelines(unsigned long inX, unsigned long inY) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 7, 0); }
+    void ComputeVertexNormal(unsigned long inX, unsigned long inY) { ee_ge_tm_point_edit(this->mRust, inX, inY, 4, 0, 0.0f); }
+    void CreateFlatMesh(long inWidth, long inHeight) { ee_ge_tm_create_flat_mesh(this->mRust, inWidth, inHeight); }
+    void DereferenceTile(unsigned long inX, unsigned long inY) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 1, 0); }
+    const GE3DPlane& GetBackPlane() const { return *reinterpret_cast<const GE3DPlane*>(ee_ge_tm_plane(this->mRust, 1)); }
+    void GetClosestTile(const GE3DLine& inLine, long& outX, long& outY) const { ee_ge_tm_closest_tile_line(this->mRust, GERust(inLine), &outX, &outY); }
+    void GetClosestTile(const GE3DPoint& inPoint, long& outX, long& outY) const { ee_ge_tm_closest_tile_point(this->mRust, GERust(inPoint), &outX, &outY); }
+    const GE3DPlane& GetFrontPlane() const { return *reinterpret_cast<const GE3DPlane*>(ee_ge_tm_plane(this->mRust, 0)); }
+    unsigned long GetGlobalWaterSetID() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::GlobalWaterSetId); }
+    bool GetIsValidPoint(unsigned long inX, unsigned long inY) const { return ee_ge_tm_is_valid(this->mRust, inX, inY, false); }
+    bool GetIsValidTile(unsigned long inX, unsigned long inY) const { return ee_ge_tm_is_valid(this->mRust, inX, inY, true); }
+    bool GetIsWaterTile(unsigned long inX, unsigned long inY) const { return (ee_ge_tm_tile(this->mRust, inX, inY)->water_info & kWaterInfoWaterMask) != 0; }
+    bool GetIsSpaceMap() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::SpaceTileCount) > 0; }
+    bool GetIsSpaceTile(unsigned long inX, unsigned long inY) const { return ee_ge_tm_is_space_tile(this->mRust, inX, inY); }
+    const GE3DPlane& GetLeftPlane() const { return *reinterpret_cast<const GE3DPlane*>(ee_ge_tm_plane(this->mRust, 2)); }
+    float GetMeshZ(float inX, float inY) const { return ee_ge_tm_mesh_z(this->mRust, inX, inY); }
+    unsigned long GetNumVisibleTiles() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::NumVisibleTiles); }
+    unsigned long GetNumVisibleTileRows() const { return ee_ge_tm_get(this->mRust, EeGeTmVal::VisibleTileRows); }
+    GETextureSet* GetRegisteredTextureSet(unsigned long inID) const { return (GETextureSet*)ee_ge_tm_texture_set(this->mRust, inID); }
+    const GE3DPlane& GetRightPlane() const { return *reinterpret_cast<const GE3DPlane*>(ee_ge_tm_plane(this->mRust, 3)); }
     void GetTerrainVisibleBottomLeftIndices(unsigned long& outX, unsigned long& outY) const
-    {
-        outX = this->mVisibleBottomLeftX;
-        outY = this->mVisibleBottomLeftY;
-    }
+        { ee_ge_tm_get_pair(this->mRust, EeGeTmVal::BottomLeftX, EeGeTmVal::BottomLeftY, &outX, &outY); }
     void GetTerrainVisibleTileDimensions(unsigned long& outWidth, unsigned long& outHeight) const
-    {
-        outWidth = this->mVisibleTileWidth;
-        outHeight = this->mVisibleTileHeight;
-    }
-    unsigned long GetTextureSetID(unsigned long inX, unsigned long inY) const
-        { return this->mTileRows[inY].mTiles[inX - this->mTileRows[inY].mStart].mTextureSetID; }
-    void GetTileRowsInVolume(const std::vector<GE3DPoint>& inVolume,
-                             std::vector<std::pair<long, std::pair<long, long> > >& outRows,
-                             U2DPoint<long>& outMinimum, U2DPoint<long>& outMaximum);
+        { ee_ge_tm_get_pair(this->mRust, EeGeTmVal::VisibleTileWidth, EeGeTmVal::VisibleTileHeight, &outWidth, &outHeight); }
+    unsigned long GetTextureSetID(unsigned long inX, unsigned long inY) const { return ee_ge_tm_tile(this->mRust, inX, inY)->texture_set_id; }
     const GEColor& GetVertexColor(unsigned long inX, unsigned long inY) const
-        { return this->mColorTable[this->mPointRows[inY].mPoints[inX - this->mPointRows[inY].mStart].mColorTableIndex]; }
-    GEVector* GetVertexNormal(unsigned long inX, unsigned long inY) const
-        { return this->mPointRows[inY].mPoints[inX - this->mPointRows[inY].mStart].mNormal; }
-    unsigned long GetVisiblePolyCount() const { return this->mVisiblePolyCount; }
-    void GetVisibleTileRow(unsigned long inIndex, long& outY, long& outStartX, long& outEndX) const
-    {
-        outY = this->mVisibleTileRows[inIndex].first;
-        outStartX = this->mVisibleTileRows[inIndex].second.first;
-        outEndX = this->mVisibleTileRows[inIndex].second.second;
-    }
-    float GetVisibleSpaceTilePercentage() const { return this->mVisibleSpaceTilePercentage; }
-    float GetVisibleWaterTilePercentage() const { return this->mVisibleWaterTilePercentage; }
-    const GEColor& GetWaterColor(unsigned long inX, unsigned long inY) const { return this->mWaterColor; }
-    unsigned char GetWaterInfo(unsigned long inX, unsigned long inY) const
-        { return this->mTileRows[inY].mTiles[inX - this->mTileRows[inY].mStart].mWaterInfo; }
-    unsigned long GetWaterMaterialCount() const { return this->mWaterMaterialList.size(); }
-    std::vector<GETMMaterial>& GetWaterMaterialList() { return this->mWaterMaterialList; }
-    bool (&GetWaterPointVisibilityArray())[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS] { return this->mWaterPointVisibility; }
-    GETMRenderVertex (&GetWaterRenderVertexArray())[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS] { return this->mWaterRenderVertices; }
-    // through a row reference: the Generate*EdgePolygons loops (0x10027f81..) add the strength-reduced row offset
-    // to mPointRows, not the reverse
-    float GetZ(unsigned long inX, unsigned long inY) const
-    {
-        GETMPointRow& theRow = this->mPointRows[inY];
-        return theRow.mPoints[inX - theRow.mStart].mZ;
-    }
-    bool Intersects(const GE3DLine& inLine, float& outDistance) const;
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // row and tile references: the GetTile form is never inlined by the exe (EEPPlayerEvent::Activate 0x16e3c3
-    // expands it)
-    void ReferenceTile(unsigned long inX, unsigned long inY)
-    {
-        GETMTileRow& theRow = this->mTileRows[inY];
-        GETMTile& theTile = theRow.mTiles[inX - theRow.mStart];
-        if (theTile.mReferenceCount > 0)
-            theTile.mReferenceCount++;
-        else
-            theTile.mReferenceCount = 2;
-    }
-    long RegisterColorSet(std::vector<unsigned long>& inColorSet, unsigned long& outID);
-    long RegisterTextureSet(GETextureSet* inTextureSet, unsigned long& outID);
-    long Save(FSFile& inFile) const;
-    void SetColorFromColorTableIndex(unsigned long inX, unsigned long inY, unsigned char inIndex);
-    void SetColorSet(unsigned long inX, unsigned long inY, unsigned long inColorSetID);
-    void SetColorTable(std::vector<GEColor>& inColorTable);
+        { return *reinterpret_cast<const GEColor*>(ee_ge_tm_vertex_color(this->mRust, inX, inY)); }
+    GEVector* GetVertexNormal(unsigned long inX, unsigned long inY) const { return (GEVector*)ee_ge_tm_point(this->mRust, inX, inY)->normal; }
+    float GetVisibleSpaceTilePercentage() const { return ee_ge_tm_get_f(this->mRust, EeGeTmVal::VisibleSpacePercentage); }
+    float GetVisibleWaterTilePercentage() const { return ee_ge_tm_get_f(this->mRust, EeGeTmVal::VisibleWaterPercentage); }
+    float GetZ(unsigned long inX, unsigned long inY) const { return ee_ge_tm_point(this->mRust, inX, inY)->z; }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_ge_tm_load(this->mRust, &inFile); }
+    void ReferenceTile(unsigned long inX, unsigned long inY) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 0, 0); }
+    long RegisterColorSet(std::vector<unsigned long>& inColorSet, unsigned long& outID)
+        { return ee_ge_tm_register_color_set_out(this->mRust, inColorSet.data(), inColorSet.size(), &outID); }
+    long RegisterTextureSet(GETextureSet* inTextureSet, unsigned long& outID) { return ee_ge_tm_register_texture_set_out(this->mRust, inTextureSet, &outID); }
+    long Save(FSFile& inFile) const { return ee_ge_tm_save(this->mRust, &inFile); }
+    void SetColorFromColorTableIndex(unsigned long inX, unsigned long inY, unsigned char inIndex)
+        { ee_ge_tm_point_edit(this->mRust, inX, inY, 1, inIndex, 0.0f); }
+    void SetColorTable(std::vector<GEColor>& inColorTable)
+        { ee_ge_tm_set_color_table(this->mRust, reinterpret_cast<const float(*)[3]>(inColorTable.data()), inColorTable.size()); }
     void SetGlobalWaterState(unsigned long inWaterSetID, unsigned long inColorSetID, unsigned long inAnimationPeriod,
-                             float inTextureScale);
-    void SetIsSpace(unsigned long inX, unsigned long inY, bool inIsSpace);
-    void SetIsWater(unsigned long inX, unsigned long inY, bool inIsWater)
-    {
-        if (this->mSpaceTileCount <= 0) {
-            GETMTile* theTile = this->GetTile(inX, inY);
-            theTile->mWaterInfo &= kWaterInfoSpace;
-            if (inIsWater)
-                theTile->mWaterInfo |= kWaterInfoWater;
-        }
-    }
-    unsigned int NumSpaceCliffTextures() { return this->mSpaceCliffTextures.size(); }
-    void SetSpaceCliffTextures(std::vector<GETexture*>& inTextures) { this->mSpaceCliffTextures = inTextures; }
-    void SetTextureSet(unsigned long inX, unsigned long inY, unsigned long inTextureSetID)
-        { this->GetTile(inX, inY)->mTextureSetID = (unsigned char)inTextureSetID; }
-    void SetTileReferenceCount(unsigned long inX, unsigned long inY, unsigned long inCount)
-        { this->GetTile(inX, inY)->mReferenceCount = (unsigned short)inCount; }
-    void SetVisibleWaterTilePercentage(float inPercentage) { this->mVisibleWaterTilePercentage = inPercentage; }
-    void SetWaterColorSet(unsigned long inX, unsigned long inY);
-    void SetWaterInfo(unsigned long inX, unsigned long inY, unsigned char inWaterInfo)
-    {
-        GETMTile* theTile = this->GetTile(inX, inY);
-        theTile->mWaterInfo = (theTile->mWaterInfo & kWaterInfoSpace) | inWaterInfo;
-    }
-    void SetZ(unsigned long inX, unsigned long inY, float inZ)
-    {
-        this->mPointRows[inY].mPoints[inX - this->mPointRows[inY].mStart].mZ = inZ;
-        this->mMinimumZ = min(this->mMinimumZ, inZ);
-        this->mMaximumZ = max(this->mMaximumZ, inZ);
-    }
-    void UpdateFogOfWar(bool inVisible);
-    void UpdateVisibleTerrain(const GETransformation& inCamera, GEViewport& inViewport, unsigned long inWidth,
-                              unsigned long inHeight, unsigned long inScreen, bool inOrthographic);
-    void UpdateWaterAnimation();
+                             float inTextureScale)
+        { ee_ge_tm_set_global_water_state(this->mRust, inWaterSetID, inColorSetID, inAnimationPeriod, inTextureScale); }
+    void SetIsSpace(unsigned long inX, unsigned long inY, bool inIsSpace) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 6, inIsSpace); }
+    void SetIsWater(unsigned long inX, unsigned long inY, bool inIsWater) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 5, inIsWater); }
+    void SetSpaceCliffTextures(std::vector<GETexture*>& inTextures)
+        { ee_ge_tm_set_space_cliff_textures(this->mRust, (void* const*)inTextures.data(), inTextures.size()); }
+    void SetTextureSet(unsigned long inX, unsigned long inY, unsigned long inTextureSetID) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 3, inTextureSetID); }
+    void SetTileReferenceCount(unsigned long inX, unsigned long inY, unsigned long inCount) { ee_ge_tm_tile_edit(this->mRust, inX, inY, 2, inCount); }
+    void SetWaterColorSet(unsigned long inX, unsigned long inY) { ee_ge_tm_point_edit(this->mRust, inX, inY, 3, 0, 0.0f); }
+    void SetZ(unsigned long inX, unsigned long inY, float inZ) { ee_ge_tm_point_edit(this->mRust, inX, inY, 0, 0, inZ); }
+    void UpdateWaterAnimation() { ee_ge_tm_update_water_animation(this->mRust); }
 
-    // A row of points (start x, count, points). sizeof 0xc
-    struct LLE_API GETMPointRow {
-        GETMPointRow()
-        {
-            this->mPoints = NULL;
-            this->mStart = 0;
-            this->mCount = 0;
-        }
-        ~GETMPointRow() { this->DeallocateInternalData(); }
-        void DeallocateInternalData();
-        void Initialize(unsigned long inStart, unsigned long inEnd, GEVector* inNormal);
-
-        unsigned long mStart;               // +0x00
-        unsigned long mCount;               // +0x04
-        GETMPoint* mPoints;                 // +0x08
-    };
-
-    // A row of tiles (start x, count, tiles). sizeof 0xc
-    struct LLE_API GETMTileRow {
-        GETMTileRow()
-        {
-            this->mTiles = NULL;
-            this->mStart = 0;
-            this->mCount = 0;
-        }
-        ~GETMTileRow() { this->DeallocateInternalData(); }
-        void DeallocateInternalData();
-        void Initialize(unsigned long inStart, unsigned long inEnd);
-
-        unsigned long mStart;               // +0x00
-        unsigned long mCount;               // +0x04
-        GETMTile* mTiles;                   // +0x08
-    };
-
-private:
-    void AddCliffPolys(GETMPolygon*& ioPolygon, int inX, int inY, const float* inHeights, unsigned long inMaterial);
-    void AddDenormalizedPointToList(const GEViewport& inViewport, GE3DPoint& inPoint,
-                                    std::vector<U2DPoint<float> >& outPoints, bool inOrthographic);
-    void AddTilePolys(int inX, int inY, GETMQuad& inQuad, GETMPolygon*& ioPolygon, unsigned long inMaterial);
-    void AddWaterPolys(int inX, int inY, GETMQuad& inQuad, GETMPolygon*& ioPolygon, unsigned long inMaterial);
-    void CreateNewEdgeVertex(long inX, long inY, float inZ);
-    void DefineNewEdgePolygon(unsigned long inBase, unsigned long inVertex0, unsigned long inVertex1, unsigned long inVertex2,
-                              GETMPolygon*& ioPolygon);
-    bool DoesLineIntersectTile(const GE3DLine& inLine, unsigned long inX, unsigned long inY,
-                               float& outDistance) const;
-    void GenerateBackEdgePolygons(const GEViewport& inViewport, U2DPoint<long> (&ioEdge)[2],
-                                  GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateCornerBackLeftPolygons(const GEViewport& inViewport, U2DPoint<long> (&inEdgeA)[2], bool inHasEdgeA,
-                                        U2DPoint<long> (&inEdgeB)[2], bool inHasEdgeB, GETMPolygon*& ioPolygon,
-                                        unsigned long& ioVertexBase);
-    void GenerateCornerBackRightPolygons(const GEViewport& inViewport, U2DPoint<long> (&inEdgeA)[2],
-                                         bool inHasEdgeA, U2DPoint<long> (&inEdgeB)[2], bool inHasEdgeB,
-                                         GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateCornerFrontLeftPolygons(const GEViewport& inViewport, U2DPoint<long> (&inEdgeA)[2],
-                                         bool inHasEdgeA, U2DPoint<long> (&inEdgeB)[2], bool inHasEdgeB,
-                                         GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateCornerFrontRightPolygons(const GEViewport& inViewport, U2DPoint<long> (&inEdgeA)[2],
-                                          bool inHasEdgeA, U2DPoint<long> (&inEdgeB)[2], bool inHasEdgeB,
-                                          GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateFrontEdgePolygons(const GEViewport& inViewport, U2DPoint<long> (&ioEdge)[2],
-                                   GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateLeftEdgePolygons(const GEViewport& inViewport, U2DPoint<long> (&ioEdge)[2],
-                                  GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    void GenerateRightEdgePolygons(const GEViewport& inViewport, U2DPoint<long> (&ioEdge)[2],
-                                   GETMPolygon*& ioPolygon, unsigned long& ioVertexBase);
-    GETMTile* GetTile(unsigned long inX, unsigned long inY)
-        { return &this->mTileRows[inY].mTiles[inX - this->mTileRows[inY].mStart]; }
-    void InitializePlanes();
-
-    std::map<GETexture*, unsigned long> mTerrainMaterialMap;          // +0x04 texture -> mTerrainMaterialList index
-    std::vector<GETMMaterial> mTerrainMaterialList;                   // +0x10
-    std::vector<std::pair<long, std::pair<long, long> > > mVisibleTileRows;   // +0x20 (y, (first x, last x))
-    std::vector<GETMMaterial> mWaterAnimationMaterialList;            // +0x30 one per water texture frame
-    std::map<GETexture*, unsigned long> mWaterMaterialMap;            // +0x40
-    std::vector<GETMMaterial> mWaterMaterialList;                     // +0x4c
-    std::vector<GETextureSet*> mRegisteredTextureSets;                // +0x5c
-    std::vector<std::vector<unsigned long> > mRegisteredColorSets;    // +0x6c
-    std::vector<GETMRenderVertex*> mEdgeRenderVertices;               // +0x7c
-    std::vector<GE3DPoint> mEdgeWorldPoints;                          // +0x8c
-    std::vector<GETMRenderVertex*> mCliffRenderVertices;              // +0x9c
-    std::vector<GE3DPoint> mCliffWorldPoints;                         // +0xac
-    GEColor mWaterColor;                    // +0xbc
-    GEColor mColorTable[256];               // +0xc8
-    GE3DPlane mFrontPlane;                  // +0xcc8
-    GE3DPlane mBackPlane;                   // +0xce0
-    GE3DPlane mLeftPlane;                   // +0xcf8
-    GE3DPlane mRightPlane;                  // +0xd10
-    GETMPolygon mTerrainPolygons[12000];    // +0xd28
-    GETMRenderVertex mTerrainRenderVertices[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS];   // +0x8d728
-    GETMPolygon mWaterPolygons[5000];       // +0xf1110
-    GETMRenderVertex mWaterRenderVertices[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS];     // +0x12ba90
-    U2DFractal* mFractal;                   // +0x18f478 colour-set variation
-    GETMPointRow* mPointRows;               // +0x18f47c
-    GETMTileRow* mTileRows;                 // +0x18f480
-    unsigned long mSpaceTileCount;          // +0x18f484
-    float mWaterTextureScale;               // +0x18f488 1 / SetGlobalWaterState's scale
-    float mVisibleWaterTilePercentage;      // +0x18f48c
-    float mVisibleSpaceTilePercentage;      // +0x18f490
-    float mMinimumZ;                        // +0x18f494
-    float mMaximumZ;                        // +0x18f498
-    long mPlayableWidth;                    // +0x18f49c
-    long mPlayableHeight;                   // +0x18f4a0
-    long mLeftEdge;                         // +0x18f4a4 x + y on the left edge
-    long mTopEdge;                          // +0x18f4a8 y - x on the top edge
-    long mRightEdge;                        // +0x18f4ac x + y on the right edge
-    long mBottomEdge;                       // +0x18f4b0 x - y on the bottom edge
-    unsigned long mWaterTextureIndices[33][33];   // +0x18f4b4
-    unsigned long mVisibleTileWidth;        // +0x1905b8
-    unsigned long mVisibleTileHeight;       // +0x1905bc
-    unsigned long mVisibleBottomLeftX;      // +0x1905c0
-    unsigned long mVisibleBottomLeftY;      // +0x1905c4
-    unsigned long mWaterAnimationFrame;     // +0x1905c8
-    unsigned long mGlobalWaterSetID;        // +0x1905cc
-    unsigned long mWaterColorSetID;         // +0x1905d0
-    unsigned long mWaterAnimationPeriod;    // +0x1905d4
-    unsigned long mPointRowCount;           // +0x1905d8
-    unsigned long mTileRowCount;            // +0x1905dc
-    unsigned long mVisiblePolyCount;        // +0x1905e0
-    unsigned long mNumVisibleTiles;         // +0x1905e4
-    unsigned long mFractalSeed;             // +0x1905e8
-    bool mTerrainPointVisibility[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS];  // +0x1905ec
-    bool mWaterPointVisibility[GETM_VISIBLE_POINTS][GETM_VISIBLE_POINTS];    // +0x192dc5
-    std::vector<GETexture*> mSpaceCliffTextures;   // +0x1955a0
-
-    // GETerrainMesh.cpp-only visibility (scheme of GEVector.h/GEWindow.h): every class static data member a unit
-    // sees takes a VC6 $E number. Exported ?sPlayableWidthID@GETerrainMesh@@0VUString@@B etc.
-#ifdef LOWLEVELENGINE_EXPORTS
-    static const UString sPlayableWidthID;  // 0x1010fe50
-    static const UString sPlayableHeightID; // 0x1010fe38
-    static const UString sTextureSetID;     // 0x1010fe28
-    static const UString sWaterInfoID;      // 0x1010fe18
-    static const UString sZID;              // 0x1010fe08
-    static const UString sFractalSeedID;    // 0x1010fdf8
-    static const UString sColorLookupID;    // 0x1010fde8
-#endif
+    URust<EeGeTerrainMesh> mRust;                 // the whole mesh (ee_ge tmobj.rs)
 };
 
 #endif

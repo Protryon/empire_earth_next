@@ -31,6 +31,7 @@ GitHub.cli`, then `gh auth login`): `fetch_data.py` downloads the releases with 
 ```
 git clone https://github.com/Protryon/empire_earth_next && cd empire_earth_next
 python -I tools/fetch_wgpu.py               # the graphics library, into toolchain/
+python -I tools/fetch_posix.py fonts        # the built-in fonts (Liberation), into toolchain/
 python -I build.py -j 10                    # -> build\clang\exe\EE-AOC.exe (about 2 minutes)
 python -I tools/fetch_data.py               # the media releases into data\ (--without textures-4x: skip the 1.3 GB)
 set EE_DATA_ROOT=%CD%\build\data-root       # cmd; PowerShell: $env:EE_DATA_ROOT = "$PWD\build\data-root"
@@ -51,9 +52,9 @@ EE_DATA_ROOT=$PWD/build/data-root build/xbuild/<target>/game/ee-aoc
 
 `<target>` is `macos-arm64` or `linux-x86_64`.
 
-**Movies** (optional): the game plays the retail intro and campaign movies if they are converted from a retail
-disc's `.bik` files. `python -I tools/make_play_dir.py C:\EE-play --data build/data-root --movies DIR` (needs ffmpeg)
-makes a stand-alone play folder with them.
+**Movies:** none. The game has no movie player (2026-11-17): it skips the intro movies and the scenarios' movies, as
+the original did when a movie file was missing. `python -I tools/make_play_dir.py C:\EE-play --data build/data-root`
+makes a stand-alone play folder.
 
 **Staying up to date:**
 
@@ -70,22 +71,23 @@ nothing to copy.
 ## What it builds
 
 One statically linked x86_64 `EE-AOC.exe` with the static C runtime. The original's DLLs are linked into it: the engine
-(`Low-Level Engine.dll`, with libjpeg and the DCL), the TCP protocol, the mixer, the Default random map generator
+(`Low-Level Engine.dll`, with the DCL), the TCP protocol, the mixer, the Default random map generator
 and the DX7 hardware T&L renderer (the plug-ins are registered in `src/Low-Level Engine/PIMModule.cpp` instead of
 being loaded from DLLs), and the language strings of `Language.dll`. The non-T&L renderer `DX7HRDisplay.dll` is
-gone. The renderer draws through GX, its DirectDraw 7/Direct3D 7 subset reimplemented on wgpu (statically linked
-wgpu-native; DX12, or Vulkan where available, with WARP on machines without a GPU). Sound goes through miniaudio,
-music through dmusic and movies through pl_mpeg (all vendored, statically linked). The exe imports Windows system
+gone. The renderer draws through GX, its DirectDraw 7/Direct3D 7 subset reimplemented on the wgpu crate (in the
+Rust library, `ee_gx`; DX12, or Vulkan where available, with WARP on machines without a GPU). Sound goes through the Rust
+library (cpal for the device, symphonia for the decoders, rustysynth for the music; statically linked); there is no
+movie player. The exe imports Windows system
 DLLs only.
 
 | Module | Was | Source |
 |---|---|---|
-| `exe` | `EE-AOC.exe` (game; with libpng, zlib) | `src/Empire Earth/`, `src/RTS Engine/`, `src/ThirdParty/` |
-| `lle`, `jpeg` | `Low-Level Engine.dll` (engine core, libjpeg, the DCL) | `src/Low-Level Engine/`, `src/ThirdParty/` |
+| `exe` | `EE-AOC.exe` (game; its libpng and zlib are gone: PNG is ee_openformats' reader) | `src/Empire Earth/`, `src/RTS Engine/` |
+| `lle` | `Low-Level Engine.dll` (engine core, the DCL; its libjpeg is gone: JPEG is ee_base's decoder and the jpeg-encoder crate) | `src/Low-Level Engine/`, `src/ThirdParty/` |
 | `default` | `Default.dll` (random map generators) | `src/Empire Earth/Random Map/Random Map Generators/Default/` |
 | `dx7hrtnl` | `DX7HRTnLDisplay.dll` (T&L renderer; now on wgpu) | `src/Low-Level Engine/Graphics Engine/DX7 Display Plug-ins/` |
 | `tcp` | `TCP Protocol.dll` (network) | `src/Low-Level Engine/Network Engine/TCP Protocol/` |
-| `mixer` | `Miles Sound System Mixer.dll` (sound; now on miniaudio) | `src/Low-Level Engine/Sound Engine/Mixer/` |
+| `mixer` | `Miles Sound System Mixer.dll` (sound; now Rust on cpal and symphonia) | `src/Low-Level Engine/Sound Engine/Mixer/` |
 | (resources) | `Language.dll` | `src/Empire Earth/Language/Language.rc` |
 
 The WON online library (lobby, routing, the lobby's GUI toolkit; `src/Empire Earth/WONAPI`, module `won`) is built
@@ -102,8 +104,16 @@ Requirements (Windows 10/11):
   Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.Tools.x86.x64 --add
   Microsoft.VisualStudio.Component.Windows11SDK.22621"`
 - Python 3.12 (standard library only) and 7-Zip (`winget install 7zip.7zip`)
-- wgpu-native, the renderer's graphics library (static, sha256-pinned GitHub release download into `toolchain/`,
-  which is not tracked): `python -I tools/fetch_wgpu.py`
+- CMake and Ninja (`winget install Kitware.CMake Ninja-build.Ninja`): `build.py` builds SDL3, the static window
+  layer, from its pinned sources (`tools/xbuild.py sdl3`) the first time it is missing
+- the built-in fonts (Liberation Sans/Serif/Mono 2.1.5, SIL OFL; a sha256-pinned download into `toolchain/fonts`,
+  which PlatFontData.c embeds): `python -I tools/fetch_posix.py fonts`
+- Rust, through rustup (`winget install Rustlang.Rustup`): `rust/rust-toolchain.toml` pins the version and rustup
+  installs it on the first build. `build.py` builds the Rust library (`ee_game`, with GX and wgpu inside; about 3
+  minutes the first time, `python -I tools/rust_build.py gate` runs its tests).
+  Its C interface is generated by cbindgen (`python -I tools/rust_build.py header`), one header per module:
+  C++ includes `rust/<crate>/<module>.h` for the modules it calls (`rust/sim/units.h`, ...), never the umbrella
+  `rust/all.h`, so a module's interface change rebuilds only its own callers.
 
 Then:
 
@@ -114,16 +124,18 @@ python -I tools/clang_build.py      # compile only, with a ranked error census (
 
 The game reads its data as one loose `Data` folder in its own directory: the contents of both retail `data.ssa`
 archives (*Art of Conquest* and the original *Empire Earth*) and the original game's loose data, merged in the game's
-search order, with the db tables as text (CSV/YAML), the models as glTF and the textures as PNG. Neither a `data.ssa`
-nor an installation of the original game is needed.
+search order, with the db tables as text (CSV/YAML), the models as glTF and the textures and other pictures as PNG.
+These open forms are the only ones the game reads (docs/RUST_PLAN.md D9: no `.dat`, `.cem`, `.sst` or `.tga`). Neither
+a `data.ssa` nor an installation of the original game is needed.
 
 Two folders of that `Data` are in git: `data/db` is the game's `Data/db` (the db tables as text and the rules
 documents, what a mod tweaks) and `data/ai` is `Data/ai` (the computer players' Lua scripts and their manifest).
-`tools/open_data.py` makes the rest of the tree (the media) from the two installs (only read), copies `data/db` and
-`data/ai` into it, and packs it as a bundle (it is derived from the retail game):
+`tools/open_data.py` makes the rest of the tree (the media) from the two installs (only read; its converters read the
+retail binary forms), copies `data/db` and `data/ai` into it, and packs it as a bundle (it is derived from the retail
+game):
 
 ```
-python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes; --binary: unconverted)
+python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes)
 python -I tools/open_data.py sync build/open_data/tree        # Data/db and Data/ai from data/db and data/ai (seconds)
 python -I tools/open_data.py db-regen                         # data/db converted again from retail (tools/eedata)
 python -I tools/open_data.py pack build/ee-aoc-data.zip       # the bundle: the tree, fonts/, README.txt
@@ -139,11 +151,10 @@ and files, so a part already current is skipped and a newer one replaces only it
 and `.cfg` files: run the game with `EE_DATA_ROOT=build/data-root`, and its logs and settings land there, not in
 the repository. The `v*` release packages carry `Data/db` and `Data/ai`; there is no db release.
 
-To play, prepare a directory with the exe, that data and the movies converted for the build's player (`--movies DIR`
-points at `.bik` files, e.g. an extracted retail disc; ffmpeg):
+To play, prepare a directory with the exe and that data:
 
 ```
-python -I tools/make_play_dir.py C:\EE-play [--data TREE|BUNDLE.zip] [--movies DIR]   # then run C:\EE-play\EE-AOC.exe
+python -I tools/make_play_dir.py C:\EE-play [--data TREE|BUNDLE.zip]   # then run C:\EE-play\EE-AOC.exe
 ```
 
 The game keeps its settings in `config.yaml` in its directory (it creates the file; `EE_CONFIG` names another file).
@@ -154,11 +165,17 @@ Support/Empire Earth AoC`).
 The exe comes with its `.map` and `.pdb`. Sources are staged under `build/eex` in the checkout before they
 are compiled (the compiler names them `C:\EEX\...` in `__FILE__`, as the original build tree did). A full build takes about two minutes on a 12-core machine.
 
-The movies need converting once: `python -I tools/convert_movies.py <game directory>` (needs ffmpeg) writes an
-`.mpg` next to every `.bik` (`make_play_dir.py --movies` does it for a play directory).
+Builds are incremental through an object cache shared by every worktree of the machine (`tools/objcache.py`):
+a unit whose source, flags and every file it includes (by content) match an earlier compile copies that object
+instead of compiling; the summary line says how many (`1364/1364 units (1363 cached, store 101 MB) in 39 s`).
+The store is `C:\EEX-objcache-store` (`EE_OBJ_CACHE=<dir>` moves it, `EE_OBJ_CACHE=off` compiles everything),
+pruned to `EE_OBJ_CACHE_MAX_GB` (default 4) at the end of each build; `python -I tools/objcache.py stats|prune|clear`.
+Objects do not depend on the staging root or the worktree: every compile maps those paths to fixed names
+(`__FILE__` reads `C:\EEX\...` whatever `EE_ORIG_SRC_ROOT` is) and is `/Brepro`. The Rust library is cargo's: set
+`RUSTC_WRAPPER=sccache` (optional, if sccache is installed) to share its compiles too.
 
 Linux and macOS (in progress, PORT.md step 4): `tools/fetch_posix.py` fetches the pinned dependencies (a Debian
-sysroot for cross-compiling to Linux, wgpu-native, SDL3 sources, Liberation fonts) and `tools/xbuild.py` builds the
+sysroot for cross-compiling to Linux, SDL3 sources, Liberation fonts) and `tools/xbuild.py` builds the
 platform layer's tests, the window/text test programs and the compile census for `linux-x86_64`, `macos-arm64` and
 `macos-x86_64` (`python -I tools/xbuild.py targets` says what this machine can build).
 
@@ -166,11 +183,11 @@ platform layer's tests, the window/text test programs and the compile census for
 
 The game builds for Linux (x86_64; natively, or cross-compiled from Windows against the pinned Debian sysroot) and
 macOS (arm64; on a Mac only: the Xcode SDK may not leave Apple hardware). Requirements: clang and lld (Linux: e.g.
-`apt install clang lld cmake ninja-build` plus SDL3's X11/Wayland development packages, see
+`apt install clang lld cmake ninja-build libasound2-dev` (ALSA, the sound device) plus SDL3's X11/Wayland development packages, see
 `.github/workflows/posix.yml`), Python 3.12, CMake.
 
 ```
-python -I tools/fetch_posix.py wgpu sdl3 fonts     # wgpu-native, SDL3 sources, Liberation fonts (sha256-pinned)
+python -I tools/fetch_posix.py sdl3 fonts          # SDL3 sources, Liberation fonts (sha256-pinned)
 python -I tools/xbuild.py game -j 8                # -> build/xbuild/<target>/game/ee-aoc (macOS: also the .app)
 build/xbuild/<target>/game/ee-aoc --smoke-test     # window + wgpu device + 30 frames; needs no game data
 ```
@@ -182,7 +199,7 @@ configuration directory, see above). `tools/make_play_dir.py` prepares a complet
 the data tree or bundle):
 
 ```
-python -I tools/make_play_dir.py OUT --posix-exe build/xbuild/linux-x86_64/game/ee-aoc [--data BUNDLE.zip] [--movies DIR]
+python -I tools/make_play_dir.py OUT --posix-exe build/xbuild/linux-x86_64/game/ee-aoc [--data BUNDLE.zip]
 OUT/run.sh                                         # sets EE_DATA_ROOT=OUT
 ```
 
@@ -302,6 +319,11 @@ epoch, citizens, army, buildings, population and resources every `--sample-secon
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
+**The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
+`tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
+compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
+`src/Empire Earth/Empire Earth/EESimEditor.cpp`). No tour opens the editor: this is its only automated check.
+
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)
 and the next starts from the single player menu. A line holds the game's options (`--seed --ai --map-size --map-type
@@ -356,7 +378,8 @@ The `upstream` remote is the `empire_earth` reconstruction. Its `fixes-all` bran
 ## License
 
 No license is granted. Empire Earth is the property of its rights holders. The third-party libraries under
-`src/ThirdParty/` keep their own licenses.
+`src/ThirdParty/` keep their own licenses, as do the Rust crates the build fetches; among them Lua 5.5 (MIT; Lua.org,
+PUC-Rio), the computer players' script language, compiled from the `lua-src` crate's sources.
 
 The "Age of AI" computer player (`data/ai/ageofai/`) is a Lua port of Grille's
 [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI) (GPL-3.0, Copyright Grille and the Age

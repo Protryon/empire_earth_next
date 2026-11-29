@@ -30,7 +30,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import units
 import verify
-from ee import CLANG, FILE_PREFIX, ORIG_SRC_ROOT, ROOT
+from ee import CLANG, ORIG_SRC_ROOT, ROOT
 
 CLANG_FLAGS = ["--target=x86_64-pc-windows-msvc", "/nologo", "/c", "-fms-compatibility", "-fms-extensions",
                "-fms-compatibility-version=19.44", "/Zc:wchar_t", "-fdelayed-template-parsing", "/GS-",
@@ -82,11 +82,18 @@ def main_file_name(staged):
     return None, str(staged)
 
 
-def compile_to(src, flags, obj, opt, overlays=None, extra=()):
+def compile_to(src, flags, obj, opt, overlays=None, extra=(), cache=None):
     """Compile one source with clang-cl into obj -> (ok, log). overlays: {source path relative to src/: rules}
-    (apply_overlay) for a test profile; extra: more clang-cl arguments."""
+    (apply_overlay) for a test profile; extra: more clang-cl arguments; cache: an objcache.Cache to reuse objects
+    from (tools/objcache.py; build.py and this tool's compile_one pass the shared one).
+
+    Every compile is reproducible and independent of where it runs: /Brepro (no time stamp in the object) and the
+    staging root, the repository root and the toolchain directory mapped to fixed names in every embedded path
+    (objcache.prefix_map_flags: __FILE__ reads C:\\EEX\\... whatever EE_ORIG_SRC_ROOT is; a test profile's overlay
+    copy reads as the unit it replaces)."""
+    import objcache
     flags = verify.unit_flags(src, flags)
-    staged = verify.stage_source(src)
+    staged = orig = verify.stage_source(src)
     rules = overlays.get(str(units.rel_src(src))) if overlays else None
     iflags, inc = verify.include_paths(staged)
     obj = pathlib.Path(obj).resolve()
@@ -96,22 +103,54 @@ def compile_to(src, flags, obj, opt, overlays=None, extra=()):
         staged = apply_overlay(staged, rules, hashlib.sha256("/".join(below).lower().encode()).hexdigest()[:8])
     std = [] if str(src).lower().endswith(".c") else ["/std:c++17"]
     obj.parent.mkdir(parents=True, exist_ok=True)
+    args = [*CLANG_FLAGS, "/Brepro", *std, *clang_flags(flags, opt), *extra, *verify.DEFINES.split(), *iflags]
+    # the roots' fixed names (the key leaves them out: they follow from the roots, which it holds as tokens); the
+    # overlay copy's own name never reaches the object (nor the key: that holds the unit's staged name)
+    names = objcache.prefix_map_flags()
+    # the unit is given relative to a folder the same in every checkout (main_file_name: the anonymous namespaces'
+    # names); its relative top folder (eex, src) maps to the fixed name of its root as well
     cwd, name = main_file_name(staged)
-    # (a staged unit given as eex/...: its __FILE__ still reads C:\EEX\..., as from build/eex)
-    relmap = [f"/clang:-fmacro-prefix-map={ORIG_SRC_ROOT.name}={FILE_PREFIX}"] if cwd == ORIG_SRC_ROOT.parent else []
-    cmd = [str(CLANG), *CLANG_FLAGS, *std, *clang_flags(flags, opt), *extra, *verify.DEFINES.split(), *iflags,
-           *relmap, f"/Fo{obj}", name]
-    r = subprocess.run(cmd, env=dict(os.environ, INCLUDE=inc), capture_output=True, text=True, cwd=cwd,
-                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if cwd is not None:
+        top = pathlib.PurePath(name).parts[0]
+        canon = objcache.CANONICAL["stage"] if cwd == ORIG_SRC_ROOT.parent else objcache.CANONICAL["root"] + "\\" + top
+        names.append(f"/clang:-ffile-prefix-map={top}={canon}")
     if rules:
-        staged.unlink(missing_ok=True)
-    return r.returncode == 0, (r.stdout + r.stderr).strip()
+        names.insert(0, f"/clang:-ffile-prefix-map={name}={objcache.CANONICAL['stage']}\\"
+                     + str(units.rel_src(src)).replace("/", "\\"))
+    no_obj = any(a.lower() in ("/zs", "-zs", "-fsyntax-only", "/e", "/ep", "/p") for a in extra)
+    key = None
+    try:
+        if cache is not None and not no_obj:
+            key = cache.manifest_key(args, inc, str(orig), staged.read_bytes())
+            if cache.lookup(key, obj):
+                return True, ""
+        dep = obj.with_name(obj.name + ".d")
+        deps = ["/clang:-MD", f"/clang:-MF{dep}"] if key else []
+        obj.unlink(missing_ok=True)
+        r = subprocess.run([str(CLANG), *args, *names, *deps, f"/Fo{obj}", name], env=dict(os.environ, INCLUDE=inc),
+                           capture_output=True, text=True, cwd=cwd,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ok = r.returncode == 0
+        if key:
+            if ok:
+                cache.insert(key, obj, dep, staged, cwd)
+            else:
+                cache.note_uncached()
+            dep.unlink(missing_ok=True)
+        return ok, (r.stdout + r.stderr).strip()
+    finally:
+        if rules:
+            staged.unlink(missing_ok=True)
 
 
 def compile_one(job, out, opt, overlays=None, extra=()):
+    """Compile one (module, source, flags) job into <out>/obj through the shared object cache (tools/objcache.py;
+    EE_OBJ_CACHE=off compiles every unit)."""
+    import objcache
     mod, src, flags = job
     rel = units.rel_src(src)
-    ok, log = compile_to(src, flags, out / "obj" / mod / rel.with_suffix(".obj"), opt, overlays, extra)
+    ok, log = compile_to(src, flags, out / "obj" / mod / rel.with_suffix(".obj"), opt, overlays, extra,
+                         cache=objcache.get())
     logf = out / "log" / mod / rel.with_suffix(".log")
     if ok:
         logf.unlink(missing_ok=True)
@@ -182,7 +221,7 @@ def main():
         if a.out == str(ROOT / "build" / "clang"):
             a.out = str(ROOT / "build" / "clang-census")
     mods = a.names or units.MODULES
-    jobs = [j for m in mods for j in units.jobs_for(m)] + units.lib_jobs(mods)
+    jobs = [j for m in mods for j in units.jobs_for(m)]
     if a.only:
         jobs = [j for j in jobs if a.only in str(j[1])]
     out = pathlib.Path(a.out).resolve()
@@ -206,7 +245,8 @@ def main():
     for m, (ok, bad) in done.items():
         print(f"{m:9} {ok:4} compiled  {bad:3} failed")
     n_bad = sum(b for _, b in done.values())
-    print(f"{len(jobs) - n_bad}/{len(jobs)} units compiled in {time.time() - t0:.0f} s -> {out / 'obj'}")
+    import objcache
+    print(f"{len(jobs) - n_bad}/{len(jobs)} units{objcache.summary()} in {time.time() - t0:.0f} s -> {out / 'obj'}")
     if a.census:
         x64_census(out, logs)
     if errors:

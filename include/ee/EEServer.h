@@ -9,6 +9,7 @@
 #include <set>
 
 class EEGameOptionsPlayer;
+extern "C" uint8_t ee_gamecpp_server_send_to_slot(uint8_t lobby);   // gamecpp session_objs.rs
 
 class EEServer : public NESynchronousServer {
 public:
@@ -23,11 +24,9 @@ public:
                    inAllowNewConnections, inAnnounce) {}
 #endif
     virtual ~EEServer();                    // +0x00 0xcaa86 (??_G 0xcaa6a)
-    // the engine's pure callbacks, implemented by the game (vtable 0x43e384; EEServer.cpp 0xca90f..0xcd4f9; names by
+    // the engine's callbacks (NESynchronousServer::GameHost calls them by name; the original's vtable 0x43e384; EEServer.cpp 0xca90f..0xcd4f9; names by
     // base slot, signatures from the bodies)
     virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xcb8f6
-    virtual bool IsClient();                // +0x0c (ICF: 0xac9f3, false)
-    virtual bool IsServer();                // +0x10 (ICF: 0x18aa9, true: the server)
     virtual void BootPlayer(unsigned char inSlot, bool inWasBooted, bool inGameIsExiting);  // +0x24 0xcb405
     virtual bool ServerSlot28();            // +0x28 0xcbb41
     virtual bool IsMigrating();             // +0x2c 0xcbb65
@@ -52,23 +51,23 @@ public:
     void ProcessConnectionRequest(unsigned char inSlot, const EEGameOptionsPlayer& inPlayer,
                                   const UWideString& inVersion, unsigned long inChecksum);
     void RefuseClient(EEGameOptionsPlayer& inPlayer);  // 0xcb850 (the lobby's opened/closed slot 0x1db1ce)
-    unsigned char GetSendToSlot(unsigned char inPlayer);  // 0xcbc02 (mU214's value for inPlayer, 0xff if none)
-    unsigned char GetLobbySlot(unsigned char inValue);  // 0xcbc35 (the key whose mU214 value is inValue, 0 if none)
+    // New (LLE Network Engine round 6): the server's connection response (its error, the send-to slot it names, the
+    // lobby slot, 0xff for none). Sending it to a slot, taking a client's connection request, the fast selection's
+    // reset (0xcc9ce), a slot's full player information (0xcd144) and a ping statistic (0xcd1dc) are gamecpp
+    // session_objs.rs
+    NEMessage* NewConnectionResponse(long inError, unsigned char inSendToSlot, unsigned char inUISlot);
+    // 0xcbc02: a lobby slot's network slot, 0xff if none (the map at +0x214 and GetLobbySlot 0xcbc35, the key of a
+    // value, are Rust's: gamecpp session_objs.rs SEND_TO_SLOTS)
+    unsigned char GetSendToSlot(unsigned char inPlayer) { return ee_gamecpp_server_send_to_slot(inPlayer); }
     void HandleLobbyInput(NEMessage* inMessage);  // 0xcc34e (ProcessSystemMessage)
     bool StartVote(unsigned short inCount);  // 0xcc937 (FilterPlayerInput)
-    // 0xcc9ce: clears the fast-selection state (the ctor's last call; EEClient has the same member)
-    void ResetFastSelection();
     void SendPlayerSlotInfo();              // 0xcccc8 (EEMStartLoadingResponse: everybody has loaded)
     void CastVote(unsigned char inIndex, bool inYes, unsigned char inCount);  // 0xccfe7 (a vote on mU32C)
-    void SendFullPlayerInformation(unsigned char inPlayer, EEGameOptionsPlayer& inOptions);  // 0xcd144 (RefuseClient)
-    void SendPingStat(unsigned char inPlayer, float inPing);  // 0xcd1dc (ProcessSystemMessage: a ping statistic)
 
     // Layout from the ctor 0xca90f (the locks are named by its asserts). Other names are provisional.
     TSCriticalSection* mAttemptToRemovePlayerLock;   // +0x208
     TSCriticalSection* mSearchForSlotLock;  // +0x20c
     TSCriticalSection* mFastSelectionLock;  // +0x210 (EEMessage's selection executes hold it)
-    std::map<unsigned char, unsigned char> mSendToSlots;  // +0x214 (GetSendToSlot reads the mapped byte +0xd; cleared by
-                                            // ProcessConnectionRequest; provisional name)
     std::map<unsigned char, bool> mBehindFirewall;  // +0x220 (FilterPlayerInput: each client slot's NEMClientConnectionRequest
                                             //  firewall flag; its own _Tree COMDATs: a second map type)
     bool mVoted[256];                       // +0x22c (CastVote: who voted, by index; zeroed by one `rep stosd` of 0x40)
@@ -77,8 +76,6 @@ public:
     unsigned short mNoVotes;                // +0x330
     unsigned short mLagMask;                // +0x332
     unsigned char mNumVotes;                // +0x334 (CastVote: the votes so far)
-    void SetNumLoadResponses(unsigned char inValue) { this->mNumLoadResponses = inValue; }
-    void SetLoadState(unsigned char inValue) { this->mLoadState = inValue; }
     unsigned char mNumLoadResponses;        // +0x335 the lobby's Start clears it; the load responses so far (EEMStartLoadingResponse)
     unsigned char mLoadState;               // +0x336 the lobby's Start sets it; 2 when all have loaded, 0 at the start (EEMessage)
     unsigned char mNumDroppedLoaders;       // +0x337 (BootPlayer counts the dropped loaders)

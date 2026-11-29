@@ -1,72 +1,39 @@
 // C:\EEX\Empire Earth\Campaign\EECampaignProgress.cpp (file name inferred: no __FILE__). A player's
 // progress through a campaign, kept in the "Users\<player>\" archive: 0x28f39a..0x290514 (the four tag keys' init
-// chains, then the members). Unit flags: the exe's module set.
+// chains, then the members). Unit flags: the exe's module set. The progress is Rust's (ee_game campaign.rs, world lane
+// round 1).
 #include <windows.h>
 #include <mbstring.h>
 #include <stdlib.h>
 #include <set>
 #include <algorithm>
-
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
-#include "GEWindow.h"
-#include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
-#include "lle/GERasterizer.h"
 #include "lle/GERhombus.h"
-#include "lle/GEBitmap.h"
-#include "lle/FSFileSpec.h"
 #include "lle/FSArchive.h"
-#include "lle/FSMemoryFile.h"
 #include "lle/FSPath.h"
-#include "lle/TMPoll.h"
-#include "lle/TSCriticalSection.h"
-#include "lle/TSScheduler.h"
-#include "lle/SESample.h"
-#include "lle/SESMInstanceNode.h"
-#include "lle/SESoundManager.h"
-#include "lle/Input System.h"
-#include "lle/ISKeyboard.h"
-#include "lle/ISMouse.h"
-#include "lle/UIControl.h"
-#include "lle/UIEvent.h"
-#include "lle/UIEntityGroup.h"
-#include "lle/UIBackground.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIHotKey.h"
-#include "lle/UIIMECandidate.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/UIButton.h"
-#include "lle/NEMessage.h"
-#include "lle/NESynchronousCommunications.h"
-#include "lle/GELine.h"
 #include "lle/UITextLabel.h"
-#include "lle/UIEditBox.h"
-#include "lle/UIListBox.h"
-#include "lle/GEFont.h"
-#include "lle/GEText.h"
-#include "lle/UILBString.h"
-#include "lle/UIComboBox.h"
-#include "lle/UIFileComboBox.h"
 #include "lle/UIFormManager.h"
 #include "lle/UResourceFile.h"
-
 #include "ee/EmpireEarth.h"
-#include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/EECampaignProgress.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
-#include "ee/EECBEditableCivilization.h"
-#include "ee/EECivilization.h"
+#include "ee/EECivilizationBuilder.h"
+#include <memory>
+#include "ee/EEStringIDs.h"
+#include "lle/FSRestorable.h"
+#include "ee/EESMMediaStrings.h"
+#include "ee/EEPSaveGameHeader.h"
+#include "ee/EEScenarioManager.h"
+#include "ee/EESMEffect.h"
+#include "ee/EEPersistentTemplates.h"
+#include "rust/game/screens.h"
+#include "rust/sim/scenario.h"
+
+
+
 
 // UString globals used before their definitions (gU5656B8/gU5656C8 are defined at the end of this file, gU530B88 in
 // Empire Earth.cpp); no class/static/const owner is claimed (provisional names)
@@ -76,324 +43,188 @@ extern UString gU530B88; // existing Empire Earth.cpp archive extension object
 // cdecl civilization helpers (the original's callers push zero and two arguments; the second returns an error code)
 void CivBuilderEditCurrentCivilization();
 long CivBuilderSaveCivilization(const UString& inName, bool inCampaign);
-
-// the progress archive's tag keys (unguarded file-scope globals, 0x565720 down to 0x5656d8)
-const UWideString kEECampaignProgressChecksumKey("Checksum");
-const UWideString kEECampaignProgressNumScenariosCompletedKey("NumScenariosCompleted");
-const UWideString kEECampaignProgressNumCivPointsAvailableKey("NumCivPointsAvailable");
-const UWideString kEECampaignProgressScenarioNameKey("ScenarioName");
-
-// FUNCTION: EXE 0x68f462
-// Creates empty campaign progress: no completed scenarios
-EECampaignProgress::EECampaignProgress()
-{
-    this->mCivilizationKeys.clear();
-    this->mCompletedScenarios.clear();
-    this->mCivPointsAvailable.clear();
-    this->mNumScenariosCompleted = 0;
-}
-
-// FUNCTION: EXE 0x68f4b9
-// Destroys the campaign progress
-EECampaignProgress::~EECampaignProgress()
-{
-}
-
-// FUNCTION: EXE 0x68f4d5
-// Builds a saved-civilization key "<campaign>.<scenario>.<checksum>"
-void EECampaignProgress::MakeKey(UWideString& outKey, const UWideString& inCampaign, const UWideString& inScenario,
-                                 unsigned long inChecksum)
-{
-    sprintf(outKey, "%s.%s.%ld", (const char*)inCampaign, (const char*)inScenario, inChecksum);
-}
-
-// FUNCTION: EXE 0x68f4fc
-// Returns a copy of the completed scenario names
-void EECampaignProgress::GetCompletedScenarios(std::vector<UWideString>& outScenarios)
-{
-    outScenarios.clear();
-    outScenarios.resize(this->mCompletedScenarios.size());
-    for (long i = this->mCompletedScenarios.size() - 1; i >= 0; i--)
-        outScenarios[i] = this->mCompletedScenarios[i];
-}
-
-// The pooled empty byte string (referenced at 0x68f763)
-extern char gEmptyString[];
 // Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
 long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
 
-// FUNCTION: EXE 0x68f56d
-// Before a scenario of a user campaign, loads the player's progress and gives the current player the civilization
-// saved after the previous scenario, plus the civ points then available; returns the first error
-long EECampaignProgress::RestoreCivilization(const UWideString& inUser, const UWideString& inCampaign,
-                                  const UWideString& inScenario, unsigned long inChecksum)
+// A text into the Rust side's sink
+static void EECampaignText(int64_t inSink, const char* inText)
 {
-    std::vector<UWideString> theCompleted;
-    FSFileSpec theDirectory;
-    UWideString theKey;
-    UWideString theChecksum;
-    UWideString thePreviousScenario;
-    UString theDestination;
-    FSPath* thePath = new FSPath;
-    bool theExtracted = false;
-    long theResult;
-    unsigned long theAvailable;
-    FSFileSpec* theFile;
-    FSArchive* theArchive;
-    FSMemoryFile* theCivilization;
-    FSFileSpec* theTemporary;
-    std::vector<UWideString>::iterator theFound;
-
-    if (EECampaignFormManager::GetBuiltInCampaign(inCampaign) != 0) {
-        thePath->Dereference();
-        return kErrorOK;
-    }
-    theResult = this->Load(inUser, inCampaign, inChecksum, false);
-    if (theResult == kErrorOK) {
-        sprintf(theChecksum, "%ld", inChecksum);
-        theDirectory.SetVolume(gStartupVolume);
-        theDirectory.SetDirectory(gStartupDirectory + "Users\\" + (const char*)inUser + "\\");
-        thePath->AddDirectory(theDirectory, true);
-        theResult = thePath->FindFile(UString((const char*)(inCampaign + theChecksum + (const char*)gU530B88)),
-                                     theFile);
-        if (theResult == kErrorOK) {
-            theArchive = new FSArchive(*theFile);
-            theResult = theArchive->Open();
-            if (theResult == kErrorOK) {
-                theAvailable = 0;
-                thePreviousScenario = gEmptyString;
-                this->GetCompletedScenarios(theCompleted);
-                theFound = std::find(theCompleted.begin(), theCompleted.end(), inScenario);
-                if (theFound == theCompleted.end())
-                    theCompleted.push_back(inScenario);
-                for (unsigned long i = 0; i < theCompleted.size(); i++) {
-                    if (i > 0) {
-                        thePreviousScenario = theCompleted[i - 1];
-                        theAvailable = this->mCivPointsAvailable[i - 1];
-                    }
-                    if (PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)theCompleted[i]),
-                                  reinterpret_cast<const unsigned char*>((const char*)inScenario)) == 0)
-                        break;
-                }
-                if (thePreviousScenario.GetLength() > 0) {
-                    this->MakeKey(theKey, inCampaign, thePreviousScenario, inChecksum);
-                    theResult = theArchive->FindFile(gU5656B8 + "\\" + (const char*)theKey + gU5656C8,
-                                                    theCivilization);
-                    if (theResult == kErrorOK) {
-                        theDestination = gStartupVolume + gStartupDirectory + "Users\\" + (const char*)inUser
-                                         + "\\" + gU5656B8 + "\\" + (const char*)theKey + gU5656C8;
-                        theResult = theCivilization->Copy(theDestination, false, true);
-                        if (theResult == kErrorOK) {
-                            theExtracted = true;
-                            UString theName((const char*)theKey);   // named: the loader takes a non-const reference
-                            theResult = EEApplyCivilizationFile(theName, gWorld.GetCurrentPlayer());
-                            if (theResult == kErrorOK && theAvailable > 0)
-                                gWorld.GetCurrentPlayer()->mCivilization.AddPoints(theAvailable);
-                        }
-                    }
-                }
-            }
-            theArchive->Close();
-            delete theArchive;
-            delete theFile;
-        } else {
-            theResult = kErrorOK;
-        }
-        if (theExtracted) {
-            if (thePath->FindFile(gU5656B8 + "\\" + (const char*)theKey + gU5656C8, theTemporary) == kErrorOK) {
-                theTemporary->Delete();
-                delete theTemporary;
-            }
-        }
-    }
-    // The search path is released on every path (it was released only when a civilization was extracted).
-    thePath->Dereference();
-    return theResult;
+    ee_campaign_text_push((EeCampaignText*)inSink, (const uint8_t*)inText, strlen(inText));
 }
 
-// FUNCTION: EXE 0x68fb05
-// Reads a player's progress archive for a campaign: completed scenarios, their civ points and saved civilizations
-// (optionally extracted to the user's folder); clears the progress on error; a missing archive is no error
-long EECampaignProgress::Load(const UWideString& inUser, const UWideString& inCampaign,
-                              unsigned long inChecksum, bool inExtract)
+// A scenario name without its extension (the last four characters) at the campaign's list's end
+static void EECampaignPushStripped(EECampaign* inCampaign, const char* inScenario)
 {
-    // The original constructs and destroys an otherwise unused empty vector here. Its element spelling
-    // remains provisional: the shared empty-container lifetime alone does not establish that identity.
-    std::vector<UWideString> theUnused;
-    FSFileSpec theDirectory;
-    UString theDestination;
-    UWideString theChecksum;
-    UWideString theKey;
-    UWideString theScenario;
-    UWideString theTag;
-    UWideString thePoints;
-    FSArchive* theArchive = NULL;
-    FSPath* thePath = new FSPath;
-    FSFileSpec* theFile;
-    long theResult;
-    long theAvailable;
-
-    sprintf(theChecksum, "%ld", inChecksum);
-    theDirectory.SetVolume(gStartupVolume);
-    theDirectory.SetDirectory(gStartupDirectory + "Users\\" + (const char*)inUser + "\\");
-    thePath->AddDirectory(theDirectory, true);
-    theResult = thePath->FindFile(UString((const char*)(inCampaign + theChecksum + (const char*)gU530B88)), theFile);
-    if (theResult == kErrorOK) {
-        theArchive = new FSArchive(*theFile);
-        theResult = theArchive->Open();
-        if (theResult == kErrorOK) {
-            theArchive->GetTag(kEECampaignProgressNumScenariosCompletedKey, theScenario);
-            this->mNumScenariosCompleted = atoi((const char*)theScenario);
-            // the three lists run in parallel (RestoreCivilization/SaveCompletedScenario index them from 0)
-            this->mCompletedScenarios.clear();
-            this->mCivilizationKeys.clear();
-            this->mCivPointsAvailable.clear();
-            for (unsigned long i = 0; i < (unsigned long)this->mNumScenariosCompleted; i++) {
-                sprintf(theTag, "%s%.03ld", (const char*)kEECampaignProgressScenarioNameKey, i);
-                theArchive->GetTag(theTag, theScenario);
-                this->MakeKey(theKey, inCampaign, theScenario, inChecksum);
-                sprintf(theTag, "%s%.03ld", (const char*)kEECampaignProgressNumCivPointsAvailableKey, i);
-                theAvailable = theArchive->GetTag(theTag, thePoints) == kErrorOK ? atoi((const char*)thePoints) : 0;
-                this->mCompletedScenarios.push_back(theScenario);
-                this->mCivilizationKeys.push_back(theKey);
-                this->mCivPointsAvailable.push_back(theAvailable);
-                FSMemoryFile* theCivilization;
-                theResult = theArchive->FindFile(gU5656B8 + "\\" + (const char*)theKey + gU5656C8, theCivilization);
-                if (theResult != kErrorOK)
-                    break;
-                if (!inExtract)
-                    continue;
-                theDestination = gStartupVolume + gStartupDirectory + "Users\\" + (const char*)inUser + "\\"
-                                 + gU5656B8 + "\\" + (const char*)theKey + gU5656C8;
-                theResult = theCivilization->Copy(theDestination, false, true);
-                if (theResult != kErrorOK)
-                    break;
-            }
-        }
-        theArchive->Close();
-        delete theFile;
-    } else {
-        theResult = kErrorOK;
-    }
-    if (theResult != kErrorOK) {
-        this->mCivilizationKeys.clear();
-        this->mCompletedScenarios.clear();
-        this->mCivPointsAvailable.clear();
-        this->mNumScenariosCompleted = 0;
-    }
-    delete theArchive;
-    thePath->Dereference();
-    return theResult;
+    UWideString theScenario(inScenario);
+    if (theScenario.GetLength() > 4)
+        theScenario.InsertString("", theScenario.GetLength() - 4, true);
+    inCampaign->mScenarios.insert(inCampaign->mScenarios.end(), theScenario);
 }
 
-// FUNCTION: EXE 0x68ffed
-// Records a won scenario: saves the current civilization, then rewrites the player's progress archive with every
-// completed scenario, its civ points and civilization file; returns the first error
-long EECampaignProgress::SaveCompletedScenario(const UWideString& inUser, const UWideString& inCampaign,
-                                  const UWideString& inScenario, unsigned long inChecksum)
+// The built-in campaigns (EECampaignFormManager::GetBuiltInCampaign, ee_game campaign.rs built_in_campaign)
+static const UWideString* const kEECampaignBuiltIns[] = {&gCampaignAOCRoman, &gCampaignAOCPacific, &gCampaignAOCAsian, &gCampaignEEDemo, &gCampaignEELearning};
+static const long* const kEECampaignBuiltInChecksums[] = {&gAOCRomanChecksum, &gAOCPacificChecksum, &gAOCAsianChecksum, &gEEDemoChecksum, &gEELearningChecksum};
+
+// The progress' calls (ee_game campaign.rs EeCampaignCpp): p the object named, a the integers
+extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t* a)
 {
-    std::vector<UString> theTemporaryFiles;
-    std::vector<UString> theArchiveFiles;
-    FSFileSpec theDirectory;
-    UWideString theChecksum;
-    UWideString theKey;
-    UWideString theCount;
-    UWideString theTag;
-    UWideString thePoints;
-    UString theFileName;
-    FSPath* thePath = new FSPath;
-    bool theAlreadyCompleted = false;
-    long theResult;
-    FSFileSpec* theFile;
-
-    this->MakeKey(theKey, inCampaign, inScenario, inChecksum);
-    sprintf(theChecksum, "%ld", inChecksum);
-    theDirectory.SetVolume(gStartupVolume);
-    theDirectory.SetDirectory(gStartupDirectory + "Users\\" + (const char*)inUser + "\\");
-    thePath->AddDirectory(theDirectory, true);
-    long theAvailable = gWorld.GetCurrentPlayer()->mCivilization.GetAvailablePoints();
-    std::vector<UWideString>::iterator theFound = std::find(this->mCompletedScenarios.begin(), this->mCompletedScenarios.end(), inScenario);
-    if (theFound != this->mCompletedScenarios.end())
-        theAlreadyCompleted = true;
-    CivBuilderEditCurrentCivilization();
-    theResult = CivBuilderSaveCivilization(UString((const char*)theKey), true);
-    if (theResult == kErrorOK) {
-        if (!theAlreadyCompleted) {
-            this->mNumScenariosCompleted++;
-            this->mCompletedScenarios.push_back(inScenario);
-            this->mCivilizationKeys.push_back(theKey);
-            this->mCivPointsAvailable.push_back(theAvailable);
-        }
-        theDirectory.SetFile(UString((const char*)(inCampaign + theChecksum + (const char*)gU530B88)));
-        FSArchive* theArchive = new FSArchive(theDirectory);
-        sprintf(theCount, "%ld", this->mNumScenariosCompleted);
-        theArchive->SetTag(kEECampaignProgressChecksumKey, theChecksum);
-        theArchive->SetTag(kEECampaignProgressNumScenariosCompletedKey, theCount);
-        theArchiveFiles.clear();
-        theTemporaryFiles.clear();
-        bool theComplete = true;
-        for (unsigned long i = 0; i < (unsigned long)this->mNumScenariosCompleted; i++) {
-            sprintf(theTag, "%s%.03ld", (const char*)kEECampaignProgressScenarioNameKey, i);
-            theArchive->SetTag(theTag, this->mCompletedScenarios[i]);
-            sprintf(theTag, "%s%.03ld", (const char*)kEECampaignProgressNumCivPointsAvailableKey, i);
-            if (theAlreadyCompleted && PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)this->mCompletedScenarios[i]),
-                                               reinterpret_cast<const unsigned char*>((const char*)inScenario)) == 0)
-                sprintf(thePoints, "%ld", theAvailable);
-            else
-                sprintf(thePoints, "%ld", this->mCivPointsAvailable[i]);
-            theArchive->SetTag(theTag, thePoints);
-            theFileName = gU5656B8 + "\\" + (const char*)this->mCivilizationKeys[i] + gU5656C8;
-            if (thePath->FindFile(theFileName, theFile) != kErrorOK) {
-                theComplete = false;
-                break;
-            }
-            theArchiveFiles.push_back(theFileName);
-            theTemporaryFiles.push_back(theFileName);
-            delete theFile;
-        }
-        if (theComplete)
-            theResult = theArchive->Create(theDirectory, theArchiveFiles, 0x1000);
-        for (std::vector<UString>::iterator it = theTemporaryFiles.begin(); it != theTemporaryFiles.end(); ++it) {
-            if (thePath->FindFile(*it, theFile) == kErrorOK) {
-                theFile->Delete();
-                delete theFile;
-            }
-        }
-        thePath->Dereference();
-        theArchive->Close();
-        delete theArchive;
+    typedef EeCampaignCpp O;
+    switch (inOp) {
+    case O::StartupVolume: EECampaignText(a[0], (const char*)gStartupVolume);
+        break;
+    case O::StartupDirectory: EECampaignText(a[0], (const char*)gStartupDirectory);
+        break;
+    case O::ArchiveExtension: EECampaignText(a[0], (const char*)gU530B88);
+        break;
+    case O::PathNew: return (int64_t)(intptr_t)new FSPath;
+    case O::SelectForm: return (int64_t)(intptr_t)gUIManager->GetFormByID(kFormCampaignScenarioSelect);
+    case O::FormManager: return (int64_t)(intptr_t)((UIForm*)p)->GetFormManager();
+    case O::SetFormManager: ((UIForm*)p)->SetFormManager((UIFormManager*)a[0]);
+        break;
+    case O::NewFormManager: return (int64_t)(intptr_t)static_cast<UIFormManager*>(new EECampaignFormManager);
+    case O::PathDereference: ((FSPath*)p)->Dereference();
+        break;
+    case O::PathAddDirectory: ((FSPath*)p)->AddDirectory(*(FSFileSpec*)a[0], true);
+        break;
+    case O::PathFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::SpecDelete: delete (FSFileSpec*)p;
+        break;
+    case O::SpecRemove: ((FSFileSpec*)p)->Delete();
+        break;
+    case O::ArchiveNew: return (int64_t)(intptr_t)new FSArchive(*(FSFileSpec*)p);
+    case O::ArchiveOpen: return ((FSArchive*)p)->Open();
+    case O::ArchiveClose: ((FSArchive*)p)->Close();
+        break;
+    case O::ArchiveDelete: delete (FSArchive*)p;
+        break;
+    case O::ArchiveSetTag: return ((FSArchive*)p)->SetTag(UWideString((const char*)a[0]), UWideString((const char*)a[1]));
+    case O::ArchiveFindFile: return ((FSArchive*)p)->FindFile(UString((const char*)a[0]), *(FSMemoryFile**)a[1]);
+    case O::ArchiveCreate: return ((FSArchive*)p)->Create(*(FSFileSpec*)a[0], *(std::vector<UString>*)a[1], 0x1000);
+    case O::MemoryCopy: return ((FSMemoryFile*)p)->Copy(UString((const char*)a[0]), false, true);
+    case O::NamesNew: return (int64_t)(intptr_t)new std::vector<UString>;
+    case O::NamesPush: ((std::vector<UString>*)p)->push_back(UString((const char*)a[0]));
+        break;
+    case O::NamesDelete: delete (std::vector<UString>*)p;
+        break;
+    case O::WidePush: ((std::vector<UWideString>*)p)->push_back(UWideString((const char*)a[0]));
+        break;
+    case O::WideClear: ((std::vector<UWideString>*)p)->clear();
+        break;
+    case O::BuiltInCampaign: return EECampaignFormManager::GetBuiltInCampaign(UWideString((const char*)a[0]));
+    case O::AvailablePoints: return gWorld.GetCurrentPlayer()->mCivilization.GetAvailablePoints();
+    case O::AddPoints: gWorld.GetCurrentPlayer()->mCivilization.AddPoints((unsigned long)a[0]);
+        break;
+    case O::CivBuilderEdit: CivBuilderEditCurrentCivilization();
+        break;
+    case O::CivBuilderSave: return CivBuilderSaveCivilization(UString((const char*)a[0]), true);
+    case O::CivBuilderFree: ee_screens_cb_free_civilization();   // the edited civilization deleted (ee_screens civ_whole.rs)
+        break;
+    case O::ApplyCivilization: return EEApplyCivilizationFile(*(UString*)p, gWorld.GetCurrentPlayer());
+    // EECampaign::Load (p: the campaign, or the UWideString / file named)
+    case O::MemberRequiredCiv: return (int64_t)(intptr_t)&((EECampaign*)p)->mRequiredCiv;
+    case O::MemberBackgroundImage: return (int64_t)(intptr_t)&((EECampaign*)p)->mBackgroundImage;
+    case O::MemberCampaignName: return (int64_t)(intptr_t)&((EECampaign*)p)->mCampaignName;
+    case O::MemberDescription: return (int64_t)(intptr_t)&((EECampaign*)p)->mDescription;
+    case O::MemberAuthorName: return (int64_t)(intptr_t)&((EECampaign*)p)->mAuthorName;
+    case O::MemberAuthorEmail: return (int64_t)(intptr_t)&((EECampaign*)p)->mAuthorEmail;
+    case O::MemberPassword: return (int64_t)(intptr_t)&((EECampaign*)p)->mPassword;
+    case O::WideAssign: *(UWideString*)p = (const char*)a[0];
+        break;
+    case O::DataPathFindFile: return gDataPath->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::DataPathExists: return gDataPath->FindFile(UWideString((const char*)a[0])) == kErrorOK;
+    case O::ArchiveGetTagInto: return ((FSArchive*)p)->GetTag(UWideString((const char*)a[0]), *(UWideString*)a[1]);
+    case O::LineNew: return (int64_t)(intptr_t)new UString((const char*)a[0]);
+    case O::LineLoad: return ((UString*)p)->Load(*(FSMemoryFile*)a[0]);
+    case O::LineText: EECampaignText(a[0], (const char*)*(UString*)p);
+        break;
+    case O::LineDelete: delete (UString*)p;
+        break;
+    case O::MemoryDelete: delete (FSMemoryFile*)p;
+        break;
+    case O::ScenariosClear: ((EECampaign*)p)->mScenarios.clear();
+        break;
+    case O::ScenariosPushStripped: EECampaignPushStripped((EECampaign*)p, (const char*)a[0]);
+        break;
+    case O::ErrorReadingTag: gResource->GetString(IDS_THERE_WAS_ERROR_READING_TAG, *(UWideString*)p);
+        break;
+    case O::ErrorCouldntOpen: gResource->GetString(IDS_FILE_COULDNT_BE_OPENED, *(UWideString*)p);
+        break;
+    // the editor side (ee_game campaign.rs campaign_save, list_scenario_files; p the object named)
+    case O::WideText: EECampaignText(a[0], (const char*)*(UWideString*)p);
+        break;
+    case O::WideAppend: *(UWideString*)p += (const char*)a[0];
+        break;
+    case O::WideNew: return (int64_t)(intptr_t)new UWideString;
+    case O::WideDelete: delete (UWideString*)p;
+        break;
+    case O::MemberDirectory: return (int64_t)(intptr_t)&((EECampaign*)p)->mDirectory;
+    case O::MemberScenarios: return (int64_t)(intptr_t)&((EECampaign*)p)->mScenarios;
+    case O::WideListNew: return (int64_t)(intptr_t)new std::vector<UWideString>;
+    case O::WideListDelete: delete (std::vector<UWideString>*)p;
+        break;
+    case O::WideListLen: return (int64_t)((std::vector<UWideString>*)p)->size();
+    case O::WideListAt: EECampaignText(a[0], (const char*)(*(std::vector<UWideString>*)p)[(size_t)a[1]]);
+        break;
+    case O::WideListContains: return std::find(((std::vector<UWideString>*)p)->begin(), ((std::vector<UWideString>*)p)->end(), UWideString((const char*)a[0])) != ((std::vector<UWideString>*)p)->end();
+    case O::ScenarioExtension: EECampaignText(a[0], (const char*)gScenarioExtension);
+        break;
+    case O::CampaignExtension: EECampaignText(a[0], (const char*)gCampaignExtension);
+        break;
+    case O::ScenarioPrefix: EECampaignText(a[0], (const char*)gU52A280);
+        break;
+    case O::ResourceString: gResource->GetString((long)a[0], *(UWideString*)p);
+        break;
+    case O::Sprintf: sprintf(*(UWideString*)p, (const char*)*(UWideString*)a[0], (const char*)a[1], (const char*)a[2]);
+        break;
+    case O::SpecNew: return (int64_t)(intptr_t)new FSFileSpec;
+    case O::SpecSetStartupVolume: ((FSFileSpec*)p)->SetVolume(gStartupVolume);
+        break;
+    case O::SpecSetDirectory: ((FSFileSpec*)p)->SetDirectory(UString((const char*)a[0]));
+        break;
+    case O::SpecSetFile: ((FSFileSpec*)p)->SetFile(UString((const char*)a[0]));
+        break;
+    case O::SpecCreate: return ((FSFileSpec*)p)->Create();
+    case O::SpecOpenWrite: return ((FSFileSpec*)p)->Open(kFileAccessWrite);
+    case O::SpecClose: return ((FSFileSpec*)p)->Close();
+    case O::SpecCopy: return ((FSFileSpec*)p)->Copy(UString((const char*)a[0]), false, false);
+    case O::SpecPathText: EECampaignText(a[0], (const char*)(((FSFileSpec*)p)->GetVolume() + ((FSFileSpec*)p)->GetDirectory() + ((FSFileSpec*)p)->GetFile()));
+        break;
+    case O::LineSave: return UString((const char*)a[0]).Save(*(FSFileSpec*)p);
+    case O::ArchiveStatus: gDataPath->GetFileArchiveStatus(UWideString((const char*)a[0]), *(bool*)a[1]);
+        break;
+    case O::HeaderNew: return (int64_t)(intptr_t)new EEPSaveGameHeader;
+    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->LoadFromFile(*(FSFileSpec*)a[0]);
+    case O::HeaderListMedia: {
+        EESMMediaStrings theStrings(((EEPSaveGameHeader*)p)->mMediaStrings);
+        UWideString theDirectory((const char*)a[0]);
+        return ee_scenario_en_media_files(&theStrings, (void*)&theDirectory, (std::vector<UWideString>*)a[1], (UWideString*)a[2], a[3] != 0);
     }
-    delete gEditableCivilization;
-    gEditableCivilization = NULL;
-    return theResult;
+    case O::HeaderDelete: delete (EEPSaveGameHeader*)p;
+        break;
+    case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(FSPersistent**)a[1]);
+    case O::PersistentManager: return (int64_t)(intptr_t)(dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p) ? dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p)->mObject : NULL);
+    case O::ManagerEffects: return (int64_t)((EEScenarioManager*)p)->mEffects.size();
+    case O::ManagerEffect: return (int64_t)(intptr_t)((EEScenarioManager*)p)->mEffects[(size_t)a[0]];
+    case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
+    case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
+        break;
+    case O::PersistentFreeManager: delete std::exchange(dynamic_cast<EEPTPRestorable<EEScenarioManager>*>((FSPersistent*)p)->mObject, nullptr);
+        break;
+    case O::PersistentDelete: delete (FSPersistent*)p;
+        break;
+    // EECampaignFormManager (p: the manager)
+    case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;
+    case O::FormSetChecksum: ((EECampaignFormManager*)p)->mChecksum = (unsigned long)a[0];
+        break;
+    case O::FileChecksum: return EEGetFileChecksum(*(FSFileSpec*)p, UString((const char*)a[0]), 0);
+    case O::BuiltInName: EECampaignText(a[0], (const char*)*kEECampaignBuiltIns[a[1]]);
+        break;
+    case O::BuiltInChecksum: return *kEECampaignBuiltInChecksums[a[0]];
+    }
+    return 0;
 }
-
-// SYNTHETIC: EXE 0x68f39a
-// SYNTHETIC: EXE 0x68f3a4
-// SYNTHETIC: EXE 0x68f3b5
-// SYNTHETIC: EXE 0x68f3c1
-// SYNTHETIC: EXE 0x68f3cc
-// SYNTHETIC: EXE 0x68f3d6
-// SYNTHETIC: EXE 0x68f3e7
-// SYNTHETIC: EXE 0x68f3f3
-// SYNTHETIC: EXE 0x68f3fe
-// SYNTHETIC: EXE 0x68f408
-// SYNTHETIC: EXE 0x68f419
-// SYNTHETIC: EXE 0x68f425
-// SYNTHETIC: EXE 0x68f430
-// SYNTHETIC: EXE 0x68f43a
-// SYNTHETIC: EXE 0x68f44b
-// SYNTHETIC: EXE 0x68f457
 
 // The campaign civilizations' file name parts (their init chains 0x690514/0x690546 close the unit, so they are
 // defined after its last function)
 UString gU5656C8(".civ");
 UString gU5656B8("Civilizations");
-// SYNTHETIC: EXE 0x690514
-// SYNTHETIC: EXE 0x69051e
-// SYNTHETIC: EXE 0x69052f
-// SYNTHETIC: EXE 0x69053b
-// SYNTHETIC: EXE 0x690546
-// SYNTHETIC: EXE 0x690550
-// SYNTHETIC: EXE 0x690561
-// SYNTHETIC: EXE 0x69056d

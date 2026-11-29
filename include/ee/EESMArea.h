@@ -11,61 +11,52 @@
 #define EE_EESMAREA_H
 
 #include <vector>
-#include "lle/UWideString.h"
-#include "lle/U2DPoint.h"
 #include "ee/EEAreaUtilities.h"
+#include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 
 class EEUnit;
 
-class EESMArea {
+// the numbers (the anchor, the rectangle, the cached centre tile, the select mode, the tile time, the id, the two
+// flags) are the Rust record's (ee_scenario area_fields.rs), with GERectangle's and U2DPoint<long>'s layouts
+class EESMArea : public EeScenarioAreaFields {
 public:
-    EESMArea();                             // 0x1ba02f
-    ~EESMArea();                            // 0x1ba0ac
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x00 0x1ba670
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x04 0x1ba78e
-    // 0x1ba0d1: whether inUnit is in this area (EESMObject's 0x1c6458 asks; provisional name)
-    bool ContainsUnit(EEUnit* inUnit);
-    bool ContainsTile(const U2DPoint<long>& inTile);   // 0x1ba154 (provisional name)
-    void Copy(const EESMArea& inArea);      // 0x1ba2b2 (EEScenarioManager 0x1b12ff; provisional name)
-    U2DPoint<long> GetCenterTile();         // 0x1ba315: hidden-result ABI; by-value spelling inferred
-    void GetTiles(std::vector<U2DPoint<long> >& outTiles);   // 0x1ba495: real typed cache/output family
+    // Creates an unnamed rectangle-mode area with no rectangle or anchor and no cached centre tile
+    EESMArea() : EeScenarioAreaFields(ee_scenario_area_defaults()) {  }
+    // Destroys the area (members only)
+    ~EESMArea() {  }
+    // Reads the area's name, text, anchor (as floats), rectangle, flags, select mode, tile time and ID; returns the first
+    // error (ee_scenario save.rs area_load)
+    // +0x00 0x1ba670
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_area_io(this, &inFile, false); }
+    // Writes the area's name, text, anchor, rectangle, flags, select mode, tile time and ID; returns the first error
+    // +0x04 0x1ba78e
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_area_io(this, &outFile, true); }
+    // Returns whether a tile is in the area: inside the rectangle, on the anchor's continent, or inside the hull of a
+    // non-Gaia town that contains the anchor
+    bool ContainsTile(const U2DPoint<long>& inTile) { return ee_scenario_en_area_contains_tile(this, inTile.mX, inTile.mY); }
+    // Copies another area's name, text, rectangle, anchor, select mode and ID (not its tile cache)
+    // 0x1ba2b2 (EEScenarioManager 0x1b12ff; provisional name)
+    void Copy(const EESMArea& inArea) { ee_scenario_en_area_copy(this, (void*)&inArea); }
+    // Copies the area's tiles out, rebuilding the cache when empty or unused for 3000 ticks; every cached read
+    // restarts the timer
+    // 0x1ba495: real typed cache/output family
+    void GetTiles(std::vector<U2DPoint<long> >& outTiles) { ee_scenario_en_area_tiles(this, &outTiles); }
     const UWideString& GetName() const { return this->mName; }  // inline (DuplicateArea 0x5b120d)
-    bool IsUnset() const;                   // 0x1ba45e
-    bool IsOffMap() const;                  // 0x1ba473: the anchor has a negative coordinate (provisional name)
     // inline (COMDAT 0x17d381, first emitted by the editor's area screen; Reset 0x1afbb1 calls it) (provisional name)
-    void SetAnchor(const U2DPoint<long>& inAnchor)
-    {
-        this->mHasAnchor = true;
-        this->mAnchor = inAnchor;
-        this->mTiles.clear();
-        this->mCenterTile.mX = -10000;
-    }
+    void SetAnchor(const U2DPoint<long>& inAnchor) { ee_scenario_en_area_set_anchor(this, inAnchor.mX, inAnchor.mY); }
     // inline (COMDAT 0x17d34c, before SetAnchor's: the editor's area screen 0x17d272 calls both) (provisional name)
-    void SetRectangle(const GERectangle& inRectangle)
-    {
-        this->mHasRectangle = true;
-        this->mRect = inRectangle;
-        this->mTiles.clear();
-        this->mCenterTile.mX = -10000;
-    }
+    void SetRectangle(const GERectangle& inRectangle) { ee_scenario_en_area_set_rectangle(this, reinterpret_cast<const EeScenarioAreaRect*>(&inRectangle)); }
 
     const UWideString& GetText() const { return this->mText; }
-    const GERectangle& GetRect() const { return this->mRect; }
-    const U2DPoint<long>& GetAnchor() const { return this->mAnchor; }
+    const GERectangle& GetRect() const { return *reinterpret_cast<const GERectangle*>(&this->mRect); }
+    const U2DPoint<long>& GetAnchor() const { return *reinterpret_cast<const U2DPoint<long>*>(&this->mAnchor); }
     unsigned long GetSelectMode() const { return this->mSelectMode; }
     bool GetHasRectangle() const { return this->mHasRectangle; }
     bool GetHasAnchor() const { return this->mHasAnchor; }
-    UWideString mName;                     // +0x04 (ctor: assigned "")
-    UWideString mText;                      // +0x18
-    U2DPoint<long> mAnchor;                 // +0x2c
-    GERectangle mRect;                      // +0x34
-    std::vector<U2DPoint<long> > mTiles;   // +0x44 (`_Buy` 0x14823b; `_Tidy` 0xa9c2c in the dtor)
-    U2DPoint<long> mCenterTile;             // +0x54 (ctor: zeroed by its ctor, then (-10000, -10000); 0x1ba315 returns it)
-    unsigned long mSelectMode;              // +0x5c (Load/Save: unsigned long; 0x1ba154 switches on it: 0, 1, 2)
-    unsigned long mTilesTime;               // +0x60
-    unsigned long mID;                      // +0x64
-    bool mHasRectangle;                     // +0x68
-    bool mHasAnchor;                        // +0x69
+    UWideString mName;                     // (ctor: empty)
+    UWideString mText;
+    std::vector<U2DPoint<long> > mTiles;   // the tile cache (`_Buy` 0x14823b; `_Tidy` 0xa9c2c in the dtor)
 };
 
 #endif

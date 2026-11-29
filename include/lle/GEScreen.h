@@ -1,74 +1,58 @@
-// C:\EEX\Low-Level Engine\Graphics Engine\GEScreen.h (RECONSTRUCTION). Abstract (DX7HRDisplay DX7Screen 0x10470
-// gives the slot order); the protected virtual dtor is the last slot (0x4c). All non-virtual members are inline.
+// C:\EEX\Low-Level Engine\Graphics Engine\GEScreen.h (RECONSTRUCTION). Abstract in the original (DX7HRDisplay
+// DX7Screen 0x10470 implemented it); the game links one renderer, so it is DX7Screen itself.
 #ifndef LLE_GESCREEN_H
 #define LLE_GESCREEN_H
+#include "rust/render/dx7.h"
 
-class UString;
-class GE2DPoint;
-class GERectangle;
-class GESurface;
-class GETextureManager;
-class GEWindow;
-struct GESurfaceDescription;
+#include "lle/LLEForward.h"
 // A display mode (DX7HRDisplay: DX7Screen::EnumVideoModeCallback 0x1000dc67 fills it from a DDSURFACEDESC2, SetMode
 // 0x1000de5d and the ctor read it back; vector element stride 0x14). Names are provisional.
-struct GEVideoMode {
-    unsigned long mWidth;                   // +0x00
-    unsigned long mHeight;                  // +0x04
-    unsigned long mRefreshRate;             // +0x08
-    unsigned long mBitCount;                // +0x0c
-    unsigned long mPixelFormat;             // +0x10 GE pixel format index (14 when no known format matches)
-};
+typedef EeDx7VideoMode GEVideoMode;          // the record is Rust's (ee_render dx7 screen.rs)
 struct HINSTANCE__;
 
+class GXDirectDraw;
+
+// The game's one screen (LLE round 13: DX7Screen folded in, its virtuals gone), a GEScreen over one DirectDraw
+// device (one per monitor), whole in Rust (ee_render dx7 scrobj.rs: the modes, the desktop rectangle, the name, the
+// device, the flags and the screen list). The model store gate (tools/eemodel/storegate) links its own as the
+// ee_dx7sc_* functions.
 class LLE_API GEScreen {                    // sizeof 0xc (copy ctor 0xe331)
 public:
-    virtual long Capture(const GEWindow* inWindow, bool inToClipboard) = 0;
-    virtual long CreateSurface(GESurfaceDescription& inDescription, GESurface** outSurface) = 0;
-    virtual long CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
-                               UString& inClassName, UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
-                               GEWindow* inParent) = 0;
-#ifdef __clang__
-    // VC6 bound temporaries to the non-const reference parameters above; clang does not. These const overloads
-    // forward to them (clang build only; remove once the parameters themselves are const).
+    // Lists the device's display modes, finds the current one, probes 32-bit support and registers the screen
+    // (DX7Screen's private ctor 0x1000d271; DX7Rasterizer.cpp: the host is there)
+    GEScreen(void* inMonitor, GXDirectDraw* inDirectDraw, const UString& inName, bool inAttachedToDesktop,
+             bool inSharesPrimary);
+    ~GEScreen() { ee_dx7sc_destroy(this->mDX7); }
+    operator GXDirectDraw*() { return static_cast<GXDirectDraw*>(ee_dx7sc_direct_draw(this->mDX7)); }
+
+    long Capture(const GEWindow* inWindow, bool inToClipboard) { return ee_dx7sc_capture(this->mDX7, const_cast<GEWindow*>(inWindow), inToClipboard); }
+    long CreateSurface(GESurfaceDescription& inDescription, GESurface** outSurface)
+        { return ee_dx7sc_create_surface(this->mDX7, reinterpret_cast<EeDx7SurfaceDescription*>(&inDescription), reinterpret_cast<void**>(outSurface)); }
+    // Creates a window (a platform window: style 1 a framed, resizable window with an inWidth x inHeight client area,
+    // else a topmost borderless one at inOrigin; DX7Rasterizer.cpp). VC6 bound temporaries to non-const references:
+    // the strings are const here.
     long CreateAWindow(const GE2DPoint& inOrigin, unsigned long inWidth, unsigned long inHeight,
                        const UString& inClassName, const UString& inTitle, GEWindow*& outWindow, unsigned long inStyle,
-                       GEWindow* inParent)
-        { return CreateAWindow(inOrigin, inWidth, inHeight, const_cast<UString&>(inClassName),
-                               const_cast<UString&>(inTitle), outWindow, inStyle, inParent); }
-#endif
-    virtual bool Get32BitDeviceSupport() = 0;
-    virtual bool Get32BitTextureSupport() = 0;
-    virtual bool GetAttachedToDesktop() const = 0;
-    virtual bool GetCanMagFilterSurfaces() const = 0;
-    virtual bool GetCanMinFilterSurfaces() const = 0;
-    virtual const GEVideoMode& GetCurrentMode() const = 0;
-    virtual unsigned long GetCurrentModeIndex() const = 0;
-    virtual const GERectangle& GetDesktopRectangle() = 0;
-    virtual bool GetIsFullScreen() const = 0;
-    virtual const GEVideoMode& GetMode(unsigned long inIndex) const = 0;
-    virtual unsigned long GetModeCount() const = 0;
-    virtual const UString& GetName() const = 0;
-    virtual bool GetSharesPrimary() = 0;
-    virtual long Release(const GEWindow* inWindow) = 0;
-    virtual long RestoreAllSurfaces() = 0;
-    virtual long SetMode(unsigned long inIndex) = 0;
+                       GEWindow* inParent);
+    bool Get32BitDeviceSupport() { return ee_dx7sc_flag(this->mDX7, 5); }
+    bool Get32BitTextureSupport() { return ee_dx7sc_flag(this->mDX7, 6); }
+    const GEVideoMode& GetCurrentMode() const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_current_mode(this->mDX7)); }
+    unsigned long GetCurrentModeIndex() const { return ee_dx7sc_current_mode_index(this->mDX7); }
+    const GERectangle& GetDesktopRectangle() { return *reinterpret_cast<const GERectangle*>(ee_dx7sc_desktop_rectangle(this->mDX7)); }
+    bool GetIsFullScreen() const { return ee_dx7sc_flag(this->mDX7, 1); }
+    const GEVideoMode& GetMode(unsigned long inIndex) const { return *reinterpret_cast<const GEVideoMode*>(ee_dx7sc_mode(this->mDX7, inIndex)); }
+    unsigned long GetModeCount() const { return ee_dx7sc_mode_count(this->mDX7); }
+    const UString& GetName() const { return *static_cast<const UString*>(ee_dx7sc_name(this->mDX7)); }
+    long Release(const GEWindow* inWindow) { return ee_dx7sc_release(this->mDX7, const_cast<GEWindow*>(inWindow)); }
+    long RestoreAllSurfaces() { return ee_dx7sc_restore_all(this->mDX7); }
+    long SetMode(unsigned long inIndex) { return ee_dx7sc_set_mode(this->mDX7, inIndex); }
 
     GETextureManager* GetTextureManager() const { return this->mTextureManager; }
-    unsigned long GetRasterizerIndex() const { return this->mRasterizerIndex; }
-    void SetTextureManager(GETextureManager* inManager) { this->mTextureManager = inManager; }
-    void SetRasterizerIndex(unsigned long inIndex) { this->mRasterizerIndex = inIndex; }
-protected:
-    GEScreen() {}                           // 0xe311
-    virtual ~GEScreen() {}                  // 0xe31a, slot 0x4c
-    static HINSTANCE__* GetInstance() { return GEScreen::sInstance; }
-    static void SetInstance(HINSTANCE__* inInstance) { GEScreen::sInstance = inInstance; }
 
-    GETextureManager* mTextureManager;      // +0x04
-    unsigned long mRasterizerIndex;         // +0x08
-private:
-    friend LLE_API long GEInitialize(class FSFileSpec& inDirectory, HINSTANCE__* const inInstance);   // sets sInstance
-    static HINSTANCE__* sInstance;          // exported ?sInstance@GEScreen@@0PAUHINSTANCE__@@A
+    GETextureManager* mTextureManager = NULL;   // +0x04
+    unsigned long mRasterizerIndex = 0;     // +0x08
+    EeDx7Screen* mDX7;                      // the screen (ee_render dx7 scrobj.rs)
+    static HINSTANCE__* sInstance;          // (private in the original) GEInitialize sets it (ee_render ge startup.rs)
 };
 
 #endif

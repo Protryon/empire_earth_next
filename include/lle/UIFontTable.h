@@ -5,33 +5,21 @@
 #ifndef LLE_UIFONTTABLE_H
 #define LLE_UIFONTTABLE_H
 
-#include <vector>
+#include "rust/ui/fonttableobj.h"
+#include "rust/ui/lle_hosts.h"
+#include "lle/UIObjHost.h"
 
-class FSFileSpec;
-class GEFont;
-class UIManager;
 
+// Whole in Rust (rust/crates/ee_ui/src/fonttableobj.rs, R6 ui round 18): the records and the shared fonts are the
+// Rust statics; every member forwards.
 class LLE_API UIFontTable {
 public:
-    UIFontTable();
+    UIFontTable() { }
     virtual ~UIFontTable() {}
-    static long Create(FSFileSpec& inFile, UIManager* inManager);
-    // a font of the record's face and style whose point size fits inPixelHeight on the screen
-    static GEFont* CreateClosestFont(unsigned long inIndex, unsigned long inPixelHeight);
-    static void DeleteAll();
-    static GEFont* GetFont(unsigned long inIndex);
-    static GEFont* FindOrCreateFont(const UString& inName, unsigned long inStyle, unsigned long inQuality,
-                                    unsigned long inSize);
-protected:
-    UString mName;                          // +0x04
-    unsigned long mStyle;                   // +0x14
-    unsigned long mQuality;                 // +0x18
-    unsigned long mSize;                    // +0x1c
-private:
-#ifdef LOWLEVELENGINE_EXPORTS
-    static std::vector<GEFont*> sFont;              // 0x1012e610 every font handed out (referenced)
-    static std::vector<UIFontTable*> sFontTable;    // 0x1012e628 one per database record
-#endif
+    // Returns a shared font for a table entry scaled to a pixel height on the screen (NULL for an empty entry)
+    static GEFont* CreateClosestFont(unsigned long inIndex, unsigned long inPixelHeight) { return reinterpret_cast<GEFont*>( ee_ui_font_tables(EeUiFontsCall::CreateClosestFont, inIndex, inPixelHeight, 0, 0, ee_ui_font_table_host)); }
+    // Returns a shared font with the given face, style, quality and size, creating it on first use; adds a reference
+    static GEFont* FindOrCreateFont(const UString& inName, unsigned long inStyle, unsigned long inQuality, unsigned long inSize) { return reinterpret_cast<GEFont*>(ee_ui_font_tables(EeUiFontsCall::FindOrCreateFont, (intptr_t)&inName, inStyle, inQuality, inSize, ee_ui_font_table_host)); }
 };
 
 #endif

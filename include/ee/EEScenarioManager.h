@@ -12,7 +12,7 @@
 #include "ee/EESMMediaStrings.h"
 
 #include "ee/EESMDialogMessage.h"
-#include "ee/EESMIDMap.h"               // (the remap slots +0x20..+0x40)
+#include "rust/sim/records.h"
 
 class EESMArea;
 class FSFileSpec;
@@ -20,172 +20,102 @@ class EESMCondition;
 class EESMEffect;
 class EESMObject;
 class EESMTrigger;
-// the +0x164 vector's 0xc-byte elements (_Buy 0x150afb; +0 indexes mEffects; 0x1b005b builds one and stable-sorts the
-// vector by mTime; provisional names)
-struct EESMTimedEffect {
-    EESMTimedEffect(long inEffect, unsigned long inTime, bool inIsInCinematic) { this->mEffectIndex = inEffect; this->mTime = inTime; this->mIsInCinematic = inIsInCinematic; this->mHasRun = false; }
-    unsigned long mEffectIndex;             // +0x00 (an mEffects index; Load/Save: unsigned long)
-    unsigned long mTime;                    // +0x04 (the sort key)
-    bool mIsInCinematic;                    // +0x08
-    bool mHasRun;                           // +0x09
-};
-
 // One element of the +0xd4 vector (8 bytes): a player and a unit class whose media the scenario loaded; the dtor
 // 0x1afe66 and 0x1b28c0 unload each through gWorld.mPlayers[mPlayer]->mUnitClassUpgrades[mUnitClass] (0x23c24f); 0x1b2b43 appends
-// one (provisional names)
-struct EESMUnitClassMedia {
-    long mPlayer;                           // +0x00
-    long mUnitClass;                        // +0x04
-};
+// one (provisional names; the record is Rust's, ee_scenario manager.rs)
+typedef EeScenarioUnitClassMedia EESMUnitClassMedia;
 
-class EEScenarioManager : public FSPersistent {   // RTTI base; vtable 0x445fd8, sizeof 0x23c
+// element inIndex of a list, NULL past the end (the inline getters below, each the original's own COMDAT of this shape)
+template<class T> T* EESMAt(const std::vector<T*>& inList, unsigned long inIndex) { return inIndex < inList.size() ? inList[inIndex] : NULL; }
+
+// TEST ONLY (EE-SIM --scenario): the driver ends each shown dialog message at the next communications tick (as a
+// player who reads every one through), and the UI's end of a message (EEPhysics' message 0x508) is ignored: the
+// scenario's dialogs, and the cinematics that wait for them, then follow the game's ticks, not the wall clock
+extern bool gScenarioSimDialogs;
+
+// The numbers (+0x200..+0x238: the clocks, id counters, cinematic and dialog flags) are the Rust record
+// EeScenarioManagerFields (ee_scenario manager.rs), with the members' names and C++ types
+class EEScenarioManager : public FSPersistent, public EeScenarioManagerFields {   // RTTI base; vtable 0x445fd8, sizeof 0x23c
 public:
-    EEScenarioManager();                    // 0x1afa90
+    EEScenarioManager();
     // FSPersistent's slots (vtable 0x445fd8; EEPTPRestorable<EEScenarioManager> in Empire Earth.cpp needs the class
     // concrete)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x04 0x1b404a
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x0c 0x1b4d1a
-    virtual ~EEScenarioManager();           // +0x10 (??_G 0x1afb95)
-    virtual FSPersistent* CreateDefault() const;   // +0x14 0x1b0982
-    // own slots +0x1c..+0x48 (after FSPersistent::GetTagID +0x18): broadcast hooks that
-    // forward to the element classes' remap (EESMIDMap&) / renumber (old, new) slots. Names by offset (provisional
-    // name).
-    virtual void Prepare();                 // +0x1c 0x1b28c0 (unloads mUnitClassMedia's media, reloads the effects' media)
-    virtual void RemapAreas(EESMIDMap& inMap);  // +0x20 0x1b313b (mEffects/mObjects/mPendingEffects +0x08)
-    virtual void RenumberAreas(unsigned long inOld, unsigned long inNew);  // +0x24 0x1b3084 (mEffects/mObjects/mPendingEffects +0x0c)
-    virtual void RemapConditions(EESMIDMap& inMap);  // +0x28 0x1b2d21 (mTriggers +0x04)
-    virtual void RenumberConditions(unsigned long inOld, unsigned long inNew);  // +0x2c 0x1b2cdc (mTriggers +0x08)
-    virtual void RemapEffects(EESMIDMap& inMap);  // +0x30 0x1b2e33 (mTriggers +0x0c, mTimedEffects ids)
-    virtual void RenumberEffects(unsigned long inOld, unsigned long inNew);  // +0x34 0x1b2d62 (mTriggers +0x10, mTimedEffects)
-    virtual void RemapObjects(EESMIDMap& inMap);  // +0x38 0x1b2fa1 (conditions +0x04, effects/objects/mPendingEffects +0x10)
-    virtual void RenumberObjects(unsigned long inOld, unsigned long inNew);  // +0x3c 0x1b2eb2
-    virtual void RemapTriggers(EESMIDMap& inMap);  // +0x40 0x1b2c2f (conditions +0x0c, effects/mPendingEffects +0x18)
-    virtual void RenumberTriggers(unsigned long inOld, unsigned long inNew);  // +0x44 0x1b2b78
-    virtual void ReplaceUnit(long inOldUnit, long inNewUnit);  // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
-    void EndCinematic();                    // 0x1b1ae4 (no arguments; EEMEndCinematic::Execute 0xbdf7d)
-    void ShowDialogMessage();               // 0x1b481a (no arguments, `ret`; EEPhysics::HandleMessage's message 0x508; provisional name)
+    // Resets, then reads triggers, conditions, effects, objects, areas, timed and pending effects (dropped when loading
+    // a scenario), ID counters, clocks, media strings, start camera and dialog messages; returns the first error
+    // (after Reset, ee_scenario manager.rs load over the stream, the elements created and kept here: EEScenarioHost.cpp's
+    // stream callback; entry.rs adds the simulation capture's SMSV record)
+    // +0x04 0x1b404a
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_manager_load(this, &inFile, inMajorVersion, inMinorVersion); }
+    // Writes triggers, conditions, effects, objects and areas (not the built-ins), timed and pending effects, ID
+    // counters, clocks, media strings, start camera and dialog messages; returns the first write error (ee_scenario
+    // manager.rs save over the stream)
+    // +0x0c 0x1b4d1a
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_manager_save(this, &outFile, inMajorVersion, inMinorVersion); }
+    // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
+    // object, area and pending effect
+    // +0x10 (??_G 0x1afb95)
+    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); }
+    // Creates a new, default scenario manager (the persistent object factory)
+    // +0x14 0x1b0982
+    virtual FSPersistent* CreateDefault() const { return new EEScenarioManager; }
+    // own slots +0x1c..+0x48 (after FSPersistent::GetTagID +0x18); the remap and renumber slots +0x20..+0x44 are
+    // ee_scenario lists.rs
+    // Unloads the unit class media loaded before, then preloads the media of each unit class a Create Object effect
+    // makes for one fixed player (objects not selected on the map; which: ee_scenario lists.rs prepare_media)
+    // +0x1c 0x1b28c0 (unloads mUnitClassMedia's media, reloads the effects' media)
+    virtual void Prepare() { ee_scenario_en_manager(this, EE_SCENARIO_MN_PREPARE); }
+    // Replaces a unit ID with another in every scenario object
+    // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
+    virtual void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
+    // Shows the next queued dialog message (in a cinematic the next cinematic one), stopping one-shot sounds for a
+    // voiced one and moving the camera to its unit; none left: hides the messages; nothing while paused (ee_scenario
+    // round.rs show_dialog)
+    // 0x1b481a (no arguments, `ret`; EEPhysics::HandleMessage's message 0x508; provisional name)
+    void ShowDialogMessage() { ee_scenario_en_manager(this, EE_SCENARIO_MN_SHOW_DIALOG); }
     // the cinematic family (provisional names)
-    void ExitCinematic();                   // 0x1b1e47 (Update, once the end-of-cinematic fade is done)
-    void StartCinematic();                  // 0x1b1eee (EESMEffect 0x1bd86c)
-    void Update();                          // 0x1b20e6 (EEPhysics 0x153265: the per-tick clock and trigger update)
-    long ExportText(FSFileSpec& inFile);    // 0x1b23dc (EESEIAExport 0x16ffd0; `ret 4`)
-    void MoveCameraToStart();               // 0x1b5173 (Update, while mIsMovingCamera; `ret`)
-    // the trigger text import (EESEIAImport 0x170439; provisional names; `ret 0xc` each)
-    long ImportTriggerText(FSFileSpec& inFile, unsigned long inKind, bool inValidate);   // 0x1b3ae9
-    long ImportText(const std::vector<UString>& inLines, unsigned long inKind, const std::vector<UWideString>& inTexts);  // 0x1b4a95
-    long ValidateText(std::vector<UString>& inLines, unsigned long inKind, const std::vector<UWideString>& inTexts);    // 0x1b52bb (errors into mImportErrors)
+    // Runs a scenario tick (EEPhysics 0x153265): shows queued dialog, advances the clocks (tick / game speed in a
+    // cinematic); while a human plays, every 500 ms evaluates the triggers and runs the due timed effects (ee_scenario
+    // round.rs update)
+    // 0x1b20e6 (EEPhysics 0x153265: the per-tick clock and trigger update)
+    void Update() { ee_scenario_en_manager(this, EE_SCENARIO_MN_UPDATE); }
     // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
     // provisional names)
-    void GetAreaNames(std::vector<UWideString>& outNames);
-    void GetObjectNames(std::vector<UWideString>& outNames);
-    void GetTriggerNames(std::vector<UWideString>& outNames);   // 0x1b3a2a (the +0xe8 entries' names; EESETSCTTriggerAttribute; provisional name)
     // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end
-    EESMCondition* GetCondition(unsigned long inIndex)
-    {
-        EESMCondition* theCondition = NULL;
-        if (inIndex < this->mConditions.size())
-            theCondition = this->mConditions[inIndex];
-        return theCondition;
-    }
+    EESMCondition* GetCondition(unsigned long inIndex) { return EESMAt(this->mConditions, inIndex); }
     // inline (COMDAT 0x182d82, emitted by EESETSEffect.cpp; GetCondition's shape): effect inIndex, 0 past the end
-    EESMEffect* GetEffect(unsigned long inIndex)
-    {
-        EESMEffect* theEffect = NULL;
-        if (inIndex < this->mEffects.size())
-            theEffect = this->mEffects[inIndex];
-        return theEffect;
-    }
+    EESMEffect* GetEffect(unsigned long inIndex) { return EESMAt(this->mEffects, inIndex); }
     // the condition screen's slots call these with its +0x04 + 1 (provisional names by address)
-    void SortConditions();                  // 0x1b01a6 (EESETSCondition::Sort)
-    EESMCondition* NewCondition();          // 0x1b07d2 (EESETSCondition::New; returns the new condition)
-    void MoveConditionDown(unsigned long inIndex);  // 0x1b0c45 (Virtual0C)
-    bool DeleteCondition(unsigned long inIndex);  // 0x1b0f3f (Virtual10)
-    EESMCondition* DuplicateCondition(unsigned long inIndex);  // 0x1b1358 (Virtual18; duplicates condition inIndex)
-    void GetUserConditionNames(std::vector<UWideString>& outNames);  // 0x1b3656 (Virtual1C)
-    void MoveConditionUp(unsigned long inIndex);  // 0x1b3ea9 (Virtual30)
     // the effect screen's slots (provisional names by address)
-    void SortEffects();                     // 0x1b02f6 (EESETSEffect::Sort)
-    EESMEffect* NewEffect();                // 0x1b099c (EESETSEffect::New; returns the new effect)
-    void MoveEffectDown(unsigned long inIndex);  // 0x1b0cde (EESETSEffect::MoveDown)
-    bool DeleteEffect(unsigned long inIndex);   // 0x1b0fb5 (EESETSEffect::Delete; deletes effect inIndex)
-    EESMEffect* DuplicateEffect(unsigned long inIndex);  // 0x1b15a7 (EESETSEffect::Duplicate; duplicates effect inIndex)
-    void GetUserEffectNames(std::vector<UWideString>& outNames);    // 0x1b3726 (EESETSEffect::GetNames)
-    void MoveEffectUp(unsigned long inIndex);   // 0x1b3edd (EESETSEffect::MoveUp)
 
     // EEScenarioManager.cpp's own members (provisional names unless stated)
-    void Reset();                           // 0x1afbb1 (the ctor and Load 0x1b4081)
-    void AddMessage(const EESMDialogMessage& inMessage);    // 0x1afffb
-    void AddV134Effect(const EESMEffect& inEffect);   // 0x1b000d (not while mB234)
-    void AddTimedEffect(long inEffect, unsigned long inTime, bool inIsInCinematic);  // 0x1b005b (EESMTrigger 0x1c9c84)
-    void SortAreas();                       // 0x1b00c1 (by name, after the two default areas)
-    void SortObjects();                     // 0x1b041c (and the object conditions)
-    void SortTriggers();                    // 0x1b0674
-    EESMArea* NewArea();                    // 0x1b074c ("<Area %d>")
-    EESMObject* NewObject();                // 0x1b0a28 (and its object condition)
-    EESMTrigger* NewTrigger();              // 0x1b0b65 ("<Trigger %d>")
-    void MoveAreaDown(unsigned long inIndex);   // 0x1b0beb
-    void MoveObjectDown(unsigned long inIndex); // 0x1b0d37
-    void MoveTriggerDown(unsigned long inIndex);    // 0x1b0e71
-    bool DeleteArea(unsigned long inIndex);     // 0x1b0ec6
-    bool DeleteObject(unsigned long inIndex);   // 0x1b1033
-    bool DeleteTrigger(unsigned long inIndex);  // 0x1b10ed
-    void RemoveTimedEffects(long inEffect);  // 0x1b115a
-    void EraseTimedEffect(unsigned long inIndex);  // 0x1b11d1
-    EESMArea* DuplicateArea(unsigned long inIndex);     // 0x1b120d
-    EESMObject* DuplicateObject(unsigned long inIndex); // 0x1b1719
-    EESMTrigger* DuplicateTrigger(unsigned long inIndex);   // 0x1b1978
+    // Empties the scenario back to its defaults (an Always True condition, a Do Nothing effect, a None object, the
+    // Off Map and Previous Location areas); zeroes the clocks and ID counters, clears the timed and pending effects
+    // (ee_scenario entry.rs: the numbers and the timed effects, manager.rs reset; the lists and their built-ins, lists.rs
+    // reset)
+    // 0x1afbb1 (the ctor and Load 0x1b4081)
+    void Reset() { ee_scenario_en_manager(this, EE_SCENARIO_MN_RESET); }
+    void* NewEntry(unsigned long inList) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_NEW, inList, 0, 0, NULL); }
+    bool DeleteEntry(unsigned long inList, unsigned long inIndex) { return ee_scenario_en_list(this, EE_SCENARIO_LS_DELETE, inList, inIndex, 0, NULL) != 0; }
+    void* DuplicateEntry(unsigned long inList, unsigned long inIndex) { return (void*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_DUPLICATE, inList, inIndex, 0, NULL); }
+    // Schedules an effect (by index) to run at the given scenario time, keeping the timed effects sorted by time
+    // 0x1b005b (EESMTrigger 0x1c9c84)
+    void AddTimedEffect(long inEffect, unsigned long inTime, bool inIsInCinematic) { ee_scenario_timed_add(this->mTimedEffects, inEffect, inTime, inIsInCinematic); }
     // 0x1b260a: a scenario player choice (0 nature, 1/3 humans, 2/4 computers, 5/6 random, 7.. player n - 6) as one
     // player (the result, -1 if none) and the candidate list (provisional name)
-    long ChoosePlayer(long inType, std::vector<long>* outPlayers, bool inSingle);
-    EESMCondition* FindConditionByID(long inID);    // 0x1b322d (mID)
-    EESMEffect* FindEffectByID(long inID);  // 0x1b3269 (mID)
-    EESMObject* FindObjectByID(long inID);  // 0x1b32a8 (mL64)
-    long GetObjectIndex(EESMObject* inObject);  // 0x1b32e4 (-1 if none; EESMObject::SetName)
+    // 0x1b322d (mID)
+    EESMCondition* FindConditionByID(long inID) { return (EESMCondition*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_CONDITIONS, inID, 0, NULL); }
+    // 0x1b3269 (mID)
+    EESMEffect* FindEffectByID(long inID) { return (EESMEffect*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_EFFECTS, inID, 0, NULL); }
+    // 0x1b32a8 (mL64)
+    EESMObject* FindObjectByID(long inID) { return (EESMObject*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_OBJECTS, inID, 0, NULL); }
     // the editor's name lists ("[id]" prefixes while mShowDebugIDs; provisional names)
-    void GetUserAreaNames(std::vector<UWideString>& outNames);  // 0x1b3317 (from area 2)
-    void GetAllConditionNames(std::vector<UWideString>& outNames);  // 0x1b3496 (renames the object conditions)
-    void GetAllEffectNames(std::vector<UWideString>& outNames); // 0x1b37e9
-    void GetUserObjectNames(std::vector<UWideString>& outNames);    // 0x1b38ab (from object 1)
-    void MoveAreaUp(unsigned long inIndex);     // 0x1b3e75 (EESETSArea 0x17d1f3)
-    void MoveObjectUp(unsigned long inIndex);   // 0x1b3f11
-    void MoveTriggerUp(unsigned long inIndex);  // 0x1b4017
-    void SetTimedEffectHasRun(EESMEffect* inEffect, bool inFlag);  // 0x1b45cb (EESMEffect 0x1bd860)
-    // the trigger import's line parsers (0x1b4a95 / 0x1b52bb call them; 9 when the key is missing; provisional names)
-    long ParseConditionID(const UString& inLine, unsigned long inKind, long* outID, UWideString& outRest);   // 0x1b463b
-    long ParseEffectID(const UString& inLine, unsigned long inKind, long* outID, UWideString& outRest);  // 0x1b46bf
-    long ParsePlayerName(const UString& inLine, unsigned long inKind, long* outID, UWideString& outRest);    // 0x1b4796
-    EESMEffect* GetTimedEffect(unsigned long inIndex);     // 0x1b9f8f (mEffects[mTimedEffects[i].mEffectIndex], 0 past the end)
-    void ApplyPendingEffects();             // 0x1b286d (EEWorld 0x13a0e6; runs every mPendingEffects effect, clears mB234)
+    unsigned long GetNumTimedEffects() { return (unsigned long)ee_scenario_timed_count(this->mTimedEffects); }
+    EeScenarioTimedEntry GetTimedEntry(unsigned long inIndex) { return ee_scenario_timed_at(this->mTimedEffects, inIndex); }
     // inline (COMDATs 0x17da08 / 0x188edd / 0x18ef8a, emitted by the editor's area / object / trigger screens;
     // GetCondition's shape; provisional names)
-    EESMArea* GetArea(unsigned long inIndex)
-    {
-        EESMArea* theArea = NULL;
-        if (inIndex < this->mAreas.size())
-            theArea = this->mAreas[inIndex];
-        return theArea;
-    }
-    EESMObject* GetScenarioObject(unsigned long inIndex)
-    {
-        EESMObject* theObject = NULL;
-        if (inIndex < this->mObjects.size())
-            theObject = this->mObjects[inIndex];
-        return theObject;
-    }
-    EESMTrigger* GetTrigger(unsigned long inIndex)
-    {
-        EESMTrigger* theTrigger = NULL;
-        if (inIndex < this->mTriggers.size())
-            theTrigger = this->mTriggers[inIndex];
-        return theTrigger;
-    }
-    // inline (out-of-line COMDAT 0x1c5152, emitted by EESMEffect.cpp: Execute's inline budget refuses it)
-    // (provisional name)
-    unsigned long GetNumMessages() { return this->mMessages.size(); }
-    unsigned long GetNumObjects() { return this->mObjects.size(); }  // (0x59ccc0, 0x5b1ae4)
-    unsigned long GetNumConditions() { return this->mConditions.size(); }
-    unsigned long GetNumEffects() { return this->mEffects.size(); }
-    unsigned long GetNumTriggers() { return this->mTriggers.size(); }
+    EESMArea* GetArea(unsigned long inIndex) { return EESMAt(this->mAreas, inIndex); }
+    EESMObject* GetScenarioObject(unsigned long inIndex) { return EESMAt(this->mObjects, inIndex); }
+    EESMTrigger* GetTrigger(unsigned long inIndex) { return EESMAt(this->mTriggers, inIndex); }
     // Layout: the ctor 0x1afa90 (member ctors in order) and the Save/Load field census of
     // Vector element types are unproven unless stated (4-byte elements: `_Buy` ICF-folded with vector<long>'s);
     // member names by offset.
@@ -199,29 +129,13 @@ public:
     std::vector<EESMObject*> mObjects;      // +0x114 (virtual delete; Reset's default object 0x32c9)
     std::vector<EESMArea*> mAreas;          // +0x124 (Reset's two default areas 0x32ce/0x32cf)
     std::vector<EESMEffect*> mPendingEffects;  // +0x134 (0x1b000d appends new effects)
-    EESMDialogMessage& GetDialogMessage(unsigned long inIndex) { return this->mMessages[inIndex]; }
     std::vector<EESMDialogMessage> mMessages;    // +0x144 (0x40-byte elements by value)
     std::vector<UWideString> mImportErrors;  // +0x154 (_Buy 0x6ba94)
-    std::vector<EESMTimedEffect> mTimedEffects;  // +0x164
+    EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)
     EESMMediaStrings mMediaStrings;         // +0x174 (sizeof 0x8c)
-    long mGameResult;                       // +0x200
-    float mSavedZoom;                       // +0x204 (the camera zoom StartCinematic saves; fld/fstp)
-    float mStartX;                          // +0x208 (saved)
-    float mStartY;                          // +0x20c
-    float mTime;                            // +0x210
-    float mTriggerTimer;                    // +0x214
-    float mCinematicStartTime;              // +0x218 (Reset: fldz)
-    long mSavedCameraMode;                  // +0x21c
-    unsigned long mNextTriggerID;           // +0x220 (saved)
-    unsigned long mNextConditionID;         // +0x224
-    unsigned long mNextEffectID;            // +0x228
-    unsigned long mNextObjectID;            // +0x22c
-    unsigned long mNextAreaID;              // +0x230
-    bool mB234;                             // +0x234
-    bool mIsMovingCamera;                   // +0x235 (saved)
-    bool mShowDebugIDs;                     // +0x236 (saved; EESEEShowDebugIDs toggles it; provisional name)
-    bool mIsShowingDialog;                  // +0x237
-    bool mIsEndingCinematic;                // +0x238 (Reset: and byte)
+    // +0x200..+0x238: EeScenarioManagerFields (mGameResult, mSavedZoom, mStartX, mStartY, mTime, mTriggerTimer,
+    // mCinematicStartTime, mSavedCameraMode, mNext{Trigger,Condition,Effect,Object,Area}ID, mB234, mIsMovingCamera,
+    // mShowDebugIDs, mIsShowingDialog, mIsEndingCinematic)
 };
 
 #endif

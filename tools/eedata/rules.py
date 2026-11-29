@@ -1,6 +1,6 @@
 """The rules documents (docs/DATA_FORMATS.md 8.8): named settings that were literals in the game code, as YAML next
-to the db tables. The game reads them in src/Empire Earth/Database/EERules.cpp (ee/EERules.h), whose defaults are
-the original's values; this module writes the same values as the vanilla documents (references as ids) and
+to the db tables. The game reads them in Rust (rust/crates/ee_data/src/rules.rs, ee/EERules.h), whose defaults, from
+rules_schema.json, are the original's values; this module writes the same values as the vanilla documents (references as ids) and
 validates documents (every key known, every reference an id of its table). `eedata.py cppgate` checks that the C++
 defaults and the vanilla documents dump identically.
 
@@ -13,6 +13,7 @@ defaults and the vanilla documents dump identically.
 The code constants the vanilla values name (kUnitType*, kTech*, kSound*, kGraphicEffect*, IDS_*) are read from the
 C++ headers, so the two sides cannot name different rows.
 """
+import json
 import pathlib
 import re
 
@@ -24,18 +25,11 @@ INC = ROOT / 'include' / 'ee'
 
 DOCS = ['combat', 'gameoptions', 'civbuilder', 'civpowers', 'aipersonalities']
 
-CATEGORIES = ['ambient', 'resource', 'building', 'airplane', 'naval', 'land', 'land_citizen', 'helicopter', 'land8',
-              'projectile', 'submerged_naval', 'bomb', 'missile', 'land_priest', 'naval_priest', 'land15',
-              'land_transport', 'helicopter_transport', 'naval_transport', 'building19', 'torpedo', 'naval_building',
-              'naval_citizen', 'land_military_hero', 'mining_building', 'gate', 'helicopter_priest', 'sea_animal',
-              'air_animal', 'fortress', 'building_priest', 'spaceship', 'space_building', 'space_transport',
-              'planet_spaceship']
-STATS = ['attack', 'hit_points', 'reload_time', 'armor', 'range', 'line_of_sight', 'speed', 'flight_time',
-         'area_effect', 'gather_time', 'build_time', 'conversion', 'repair_rate', 'area_effect_scale', 'high_ground',
-         'population', 'cost', 'power']
-MODES = ['share', 'add', 'multiply']
-ACTIONS = ['research_if_researched', 'load_sound', 'load_effect', 'pulse_sight', 'set_mining_limit',
-           'enable_camouflage', 'allow_tech', 'disallow_tech']
+SCHEMA = json.loads((pathlib.Path(__file__).resolve().parent / 'rules_schema.json').read_text(encoding='utf-8'))
+CATEGORIES = SCHEMA['enums']['unit_category']['names']
+STATS = SCHEMA['enums']['stat']['names']
+MODES = SCHEMA['enums']['mode']['names']
+ACTIONS = SCHEMA['enums']['action']['names']
 WORLD_VALUE = re.compile(r'^([a-z][a-z0-9_]*)\.(F|F2|L|L2)$')
 
 
@@ -73,7 +67,7 @@ HEAD = '# {name}: Empire Earth: The Art of Conquest rules (tools/eedata/rules.py
 
 
 def combat(ids, spec):
-    ut = _consts('EEUnitClassIDs.h', 'kUnitType')
+    ut = _consts('../rust/sim/unit_ids.h', 'kUnitType')
     cats = lambda xs: '[' + ', '.join(xs) + ']'
     return HEAD.format(name='combat', format=spec['format'],
                        what='The damage function and its neighbours.') + f"""damage:                            # one function for a direct hit, splash damage and the trample
@@ -101,11 +95,11 @@ ticks:
 
 
 # the computer players' cheats (ee/EERules.h EEAICheat, by bit): a difficulty's ai_cheats lists the ones it keeps
-AI_CHEATS = ('cost', 'reveal', 'epochs', 'extra', 'popband', 'catchup', 'retire')
+AI_CHEATS = tuple(SCHEMA['enums']['ai_cheat']['names'])
 
 
 def gameoptions(ids, spec):
-    s = _consts('EEStringIDs.h', 'IDS_')
+    s = _consts('../../rust/crates/ee_base/src/string_ids.rs', 'IDS_')
     sizes = [('tiny', 42), ('small', 58), ('medium', 75), ('large', 105), ('huge', 160), ('gigantic', 220)]
     out = [HEAD.format(name='gameoptions', format=spec['format'],
                        what='The lobby\'s option lists and limits; an option is its entry\'s position.')]
@@ -170,7 +164,7 @@ CIV_ATTRIBUTES = [   # the original's switch (EECivilizationManager::ApplyUpgrad
 
 def attribute_ids():
     """{level: attribute id} of the vanilla attributes (the export names dbcivilization's levels by them)."""
-    pw = _consts('EECivPowerIDs.h', 'kCivPower')
+    pw = _consts('../rust/sim/tech_consts.h', 'kCivPower')
     out = {lv: aid for aid, lv, _ in CIV_ATTRIBUTES}
     out.update({pw['kCivPowerFlamingArrows'] + k: n for k, n in enumerate(POWER_IDS)})
     return out
@@ -196,8 +190,8 @@ POWER_IDS = ['flaming_arrows', 'slavery', 'priest_tower', 'crusaders', 'fanatici
 
 
 def civbuilder(ids, spec):
-    pw = _consts('EECivPowerIDs.h', 'kCivPower')
-    s = _consts('EEStringIDs.h', 'IDS_')
+    pw = _consts('../rust/sim/tech_consts.h', 'kCivPower')
+    s = _consts('../../rust/crates/ee_base/src/string_ids.rs', 'IDS_')
     out = [HEAD.format(name='civbuilder', format=spec['format'],
                        what='What each civilization builder attribute raises.')]
     out.append("""# An upgrade is a category (dbcivilization) and a level; the level is an attribute here, the category's
@@ -227,10 +221,10 @@ attributes:
 
 
 def civpowers(ids, spec):
-    t = _consts('EETechTreeTechID.h', 'kTech')
-    ut = _consts('EEUnitClassIDs.h', 'kUnitType')
-    snd = _consts('EESoundObject.h', 'kSound')
-    gfx = _consts('EEGraphicEffect.h', 'kGraphicEffect')
+    t = _consts('../rust/sim/tech_tree_ids.h', 'kTech')
+    ut = _consts('../rust/sim/unit_ids.h', 'kUnitType')
+    snd = _consts('../rust/sim/game_ids.h', 'kSound')
+    gfx = _consts('../rust/sim/game_ids.h', 'kGraphicEffect')
     out = [HEAD.format(name='civpowers', format=spec['format'],
                        what='What granting a civ power does, after its mTechnology is researched.')]
     out.append("""# effects: C++ primitives. research_if_researched (if_researched, tech), load_sound (sound), load_effect (effect),
@@ -445,7 +439,7 @@ def _check_entries(entries, w, what):
 
 def validate(name, text, content, spec):
     """Parses a rules document and checks every key and reference (tables.Content resolves the ids); raises
-    TextError naming the line. The game's reader (EERules.cpp) applies the same rules."""
+    TextError naming the line. The game's reader (ee_data rules.rs) applies the same rules."""
     try:
         doc = parse_yaml(text.decode('utf-8'))
     except UnicodeDecodeError as e:

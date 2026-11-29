@@ -58,18 +58,11 @@ def include_paths(src=None):
     incdir = pathlib.Path(os.environ.get("EE_INCLUDE", str(ROOT / "include")))
     dx7 = pathlib.Path(os.environ.get("EE_DX7SDK", str(TOOLCHAIN / "dx7sdk" / "include")))
     use_dx7 = src is not None and "dx7sdk" in unit_includes(src) and dx7.exists()
-    # the renderer's GX layer: wgpu-native's C headers (tools/fetch_wgpu.py; the headers must match the library that
-    # is linked)
     import ee
-    wgpu = [str(ee.wgpu_dir() / "include")] if src is not None and "DX7 Display Plug-ins" in str(src) \
-        else []
+    wgpu = []
     # the built-in fonts (#embed in src/Platform/Common/PlatFontData.c; tools/fetch_posix.py fonts)
     if src is not None and "Platform" in pathlib.Path(src).parts and "Common" in pathlib.Path(src).parts:
         flags.append(f"/clang:--embed-dir={TOOLCHAIN / 'fonts'}")
-        wgpu.append(str(ROOT / "src" / "ThirdParty" / "stb"))
-    # the built-in general MIDI set (#embed in src/Low-Level Engine/Sound Engine/SEGeneralMIDI.c; EE.sf2 next to it)
-    if src is not None and pathlib.Path(src).name == "SEGeneralMIDI.c":
-        flags.append(f"/clang:--embed-dir={ROOT / 'src' / 'Low-Level Engine' / 'Sound Engine'}")
     # the window layer's SDL3 headers (tools/xbuild.py sdl3), for its implementation only
     if src is not None and "Platform" in pathlib.Path(src).parts and "SDL" in pathlib.Path(src).parts:
         wgpu.append(str(ee.sdl3_dir() / "include"))
@@ -79,8 +72,8 @@ def include_paths(src=None):
         lib = THIRD_PARTY / pathlib.Path(src).resolve().relative_to(THIRD_PARTY).parts[0]
         if (lib / "include_dirs.txt").exists():
             own = [str(lib / d.strip()) for d in (lib / "include_dirs.txt").read_text().splitlines() if d.strip()]
-    # public headers of vendored libraries that live with their sources
-    public = [str(THIRD_PARTY / "dmusic" / "include")]
+    # public headers of vendored libraries that live with their sources (none now: dmusic's went with the library)
+    public = []
     # include/winsdk last: headers the Windows SDK dropped (the 2001 iphlpapi.h)
     inc = os.pathsep.join([*own, str(incdir), *public, *wgpu, *([str(dx7)] if use_dx7 else []),
                            str(msvc / "include"), str(sdk / "ucrt"), str(sdk / "um"), str(sdk / "shared"),

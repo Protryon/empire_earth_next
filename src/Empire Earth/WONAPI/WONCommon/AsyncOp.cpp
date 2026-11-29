@@ -1,214 +1,168 @@
 // AsyncOp: lifecycle, status, timeout and completion
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
-#include <string>
-#include <list>
-#include <map>
-#include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/WONRouting.h"
-#include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
-#include "ee/wonapi/WONStatus.h"
+#include "platform/PlatFile.h"
+#include "rust/won_net/apicore.h"
+#include "rust/won_net/hostop.h"
+// The socket error codes WON reports are Winsock's, the platform layer's numbering everywhere (checked by
+// ee_won_net status_codes.rs's the_socket_errors_are_winsocks_numbering)
 namespace WONAPI {
-// FUNCTION: WON 0x0069ef80
-// Creates an idle op with an infinite timeout, async run mode and no container or timer entry
-AsyncOp::AsyncOp()
+// The op is a Rust object (rust/crates/ee_won_net/src/opobj.rs EeWonAsyncOp): its state, lock, completion and
+// container, and every step below. These are the calls it makes back into the C++ (one table for every op and
+// AsyncOpTracker): the virtual hooks, WONAPICore's queue and timer, the completion's references and call, the op's
+// references and kill.
+static void HookRun(void* inOp) { static_cast<AsyncOp*>(inOp)->RunHook(); }
+static void HookCleanup(void* inOp) { static_cast<AsyncOp*>(inOp)->CleanupHook(); }
+static void HookCoreQueue(void* inOp) { WONAPICore::QueueOp(static_cast<AsyncOp*>(inOp)); }
+static void HookTimerAdd(void* inOp,uint32_t inTimeout) { WONAPICore::AddTimerOp(static_cast<AsyncOp*>(inOp),inTimeout); }
+static void HookTimerRemove(void* inOp) { WONAPICore::RemoveTimerOp(static_cast<AsyncOp*>(inOp)); }
+static void HookCompletionAddRef(void* inCompletion)
+{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->AddRef(); }
+static void HookCompletionRelease(void* inCompletion)
+{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Release(); }
+static void HookCompletionCall(void* inCompletion,void* inOp)
+{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Complete(static_cast<AsyncOp*>(inOp)); }
+static void HookOpAddRef(void* inOp) { static_cast<AsyncOp*>(inOp)->AddRef(); }
+static void HookOpRelease(void* inOp) { static_cast<AsyncOp*>(inOp)->Release(); }
+static void HookOpKill(void* inOp) { static_cast<AsyncOp*>(inOp)->Kill(true); }
+static void HookRefAdd(void* inObject) { static_cast<RefCount*>(inObject)->AddRef(); }
+static void HookRefRelease(void* inObject) { static_cast<RefCount*>(inObject)->Release(); }
+// a completion whose call is Rust's (ee_won opobj.rs EeWonCompletion): the tracker's and the op base's timers' and
+// repeating receives' (their C++ classes, TrackerCompletion and HostCompletion, are deleted)
+class RustCompletion : public CompletionBase<AsyncOpPtr> {
+    EeWonCompletion* mBody; // owned
+public:
+    explicit RustCompletion(EeWonCompletion* inBody) : mBody(inBody) {}
+    virtual ~RustCompletion() { ee_won_completion_free(this->mBody); }
+    virtual void Complete(AsyncOpPtr inOp) { ee_won_completion_run(this->mBody, inOp.get()); }
+};
+static void* HookNewCompletion(EeWonCompletion* inBody)
 {
-    this->mStartTime=0;
-    this->mTimeout=0xffffffff;
-    this->mRunMode=OP_MODE_ASYNC;
-    this->mStatus=WS_None;
-    this->mCompletionPending=false;
-    this->mKilled=false;
-    this->mRunAsyncImmediately=false;
-    this->mTimeoutMap=NULL;
-    this->mContainer=NULL;
+    return static_cast<CompletionBase<AsyncOpPtr>*>(new RustCompletion(inBody));
 }
-// FUNCTION: WON 0x0069f000
-// Destroys the op (members only)
-AsyncOp::~AsyncOp() {}
+static bool HookCallback(void* inOp,void* inChild,int32_t inParam)
+{
+    return static_cast<AsyncOp*>(inOp)->CallbackHook(static_cast<AsyncOp*>(inChild),inParam);
+}
+static const EeWonAsyncOpHooks kAsyncOpHooks={HookRun,HookCleanup,HookCoreQueue,HookTimerAdd,HookTimerRemove,
+                                             HookCompletionAddRef,HookCompletionRelease,HookCompletionCall,
+                                             HookOpAddRef,HookOpRelease,HookOpKill,HookRefAdd,HookRefRelease,
+                                             HookNewCompletion,HookCallback};
+const EeWonAsyncOpHooks* AsyncOpHooks() { return &kAsyncOpHooks; }
 
-void AsyncOp::RunHook() {}
-void AsyncOp::CleanupHook() {}
-// FUNCTION: WON 0x0069f080
-// Moves the op into the given timeout map under the given deadline
-void AsyncOp::AddToTimerMap(AsyncOpTimeoutMap& map,unsigned long deadline)
+// ---- the library's core table (ee_won cppcore.rs): what the Rust objects' own calls still need the C++ for
+// a C++ object's Rust object of the kind (NULL when it is not of the kind's class)
+static void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
 {
-    this->RemoveFromTimerMap(true);
-    this->mTimeoutMap=&map;
-    this->mTimeoutItr=map.insert(AsyncOpTimeoutMap::value_type(deadline,this));
+    RefCount* r=static_cast<RefCount*>(inObject);
+    if (WonRustRef* x=dynamic_cast<WonRustRef*>(r)) return x->Get(inKind); // the HTTP connections and sessions
+    switch(inKind) {
+#define EE_WON_CORE_OF(kind,cls,get) case EeWonCoreObject::kind: { cls* x=dynamic_cast<cls*>(r); return x ? (void*)x->get : NULL; }
+    EE_WON_CORE_OF(Op,AsyncOp,GetOpObject())
+    EE_WON_CORE_OF(SocketOp,SocketOp,GetSocketOpObject())
+    EE_WON_CORE_OF(Socket,AsyncSocket,GetSocketObject())
+    EE_WON_CORE_OF(Queue,QueueSocket,GetQueueObject())
+    EE_WON_CORE_OF(UdpManager,UDPManager,GetManagerObject())
+    EE_WON_CORE_OF(UdpRecv,UDPManagerRecvOp,GetUdpObject())
+    EE_WON_CORE_OF(UdpSendRecv,UDPManagerSendRecvOp,GetUdpObject())
+    EE_WON_CORE_OF(ServerConn,ServerConnection,GetConnObject())
+    EE_WON_CORE_OF(RouteOp,RoutingOp,mRust)
+    EE_WON_CORE_OF(RouteConn,RoutingConnection,GetRouteObject())
+    EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
+    EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
+    EE_WON_CORE_OF(Context,ServerContext,GetListObject())
+#undef EE_WON_CORE_OF
+    default: break;
+    }
+    return NULL;
 }
-// FUNCTION: WON 0x0069f160
-// Detaches the op from its timeout map, erasing its entry when asked
-void AsyncOp::RemoveFromTimerMap(bool erase)
+static void* CoreSocketOpDuplicate(void* inOp)
 {
-    if(this->mTimeoutMap!=NULL) {
-        if(erase) this->mTimeoutMap->erase(this->mTimeoutItr);
-        this->mTimeoutMap=NULL;
+    return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->Duplicate();
+}
+static void* CoreNewOp() { return static_cast<RefCount*>(new AsyncOp); }
+static void* CoreNewSocketOp(EeWonCoreSocketOp inKind,void* inSocket,void* inBytes,const EeWonIpAddr* inAddr,
+                             uint32_t inSize)
+{
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(new SocketOp(inKind,static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket)),
+                                static_cast<const ByteBuffer*>(static_cast<RefCount*>(inBytes)),inAddr,inSize)));
+}
+static void* CoreNewQueueSocket(int32_t inType,bool inBlocking)
+{ return static_cast<RefCount*>(inBlocking ? new BlockingSocket(inType) : new QueueSocket(inType)); }
+static void* CoreNewUdpRecvOp(const EeWonIpAddr* inAddr) { return static_cast<RefCount*>(new UDPManagerRecvOp(inAddr)); }
+static long CoreUdpCheck(void* inOp,const uint8_t* inData,size_t inLength,bool* outThrew)
+{
+    *outThrew=false;
+    try {
+        ReadBuffer aMessage(inData,static_cast<unsigned long>(inLength));
+        return static_cast<UDPManagerRecvOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->CheckMessage(aMessage);
+    }
+    catch(ReadBufferException&) {
+        *outThrew=true;
+        return 0;
     }
 }
-
-// FUNCTION: WON 0x0069f1b0
-// Sets the op's timeout unless the op is already running
-void AsyncOp::SetTimeout(unsigned long timeout)
-{ if(this->mStatus!=WS_Pending) this->mTimeout=timeout; }
-// FUNCTION: WON 0x0069f1d0
-// Sets whether an async run starts at once instead of being queued
-void AsyncOp::SetRunAsyncImmediately(bool flag) {this->mRunAsyncImmediately=flag;}
-// FUNCTION: WON 0x0069f1e0
-// Marks the op killed and, when asked, finishes it with the killed status
-void AsyncOp::Kill(bool finish)
+static long CoreBindLocal(void* inSocket,uint16_t inPort,bool inReuse)
 {
-    this->mKilled=true;
-    if(finish) this->Finish(WS_Killed);
+    return static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Fn2B0D90(inPort,inReuse);
 }
-// FUNCTION: WON 0x0069f200
-// Queues the op on its container, or on the global WONAPI core queue when it has none
-void AsyncOp::QueueInOpContainer()
+static const EeWonByteBuffer* CoreBytesOf(void* inBuffer)
 {
-    if(this->mContainer!=NULL) this->mContainer->QueueOp(this);
-    else WONAPICore::QueueOp(this);
+    return static_cast<const ByteBuffer*>(static_cast<RefCount*>(inBuffer))->mBytes;
 }
-// FUNCTION: WON 0x0069f220
-// Finishes a running op with the given status and queues its completion for async runs
-void AsyncOp::Finish(WONStatus status)
+// ---- the socket op base's and the socket's calls (SocketRunHooks.cpp and AsyncSocket.cpp are deleted)
+static SocketOp* SockOp(void* inOp) { return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp))); }
+static long CoreSocketOpStart(void* inOp) { return SockOp(inOp)->Start(); }
+static void CoreAddToSocketThread(void* inOp) { ee_won_api_socket_op(static_cast<void*>(SockOp(inOp)), true); } // WONAPICore's AddToSocketThread
+static void* CoreBytesAdopt(EeWonByteBuffer* inBytes) { return static_cast<RefCount*>(new ByteBuffer(inBytes)); } // (its first reference is Rust's)
+// the socket's virtual Duplicate (cppcore.rs n_accept: AsyncSocket::Accept is Rust's)
+static void* CoreSocketDuplicate(void* inSocket)
 {
-    AutoCrit lock(this->mLock);
-    if(this->mStatus!=WS_Pending) return;
-    this->mStatus=status;
-    this->mCompletionPending=true;
-    lock.Leave();
-    switch(this->mRunMode) {
-    case OP_MODE_ASYNC: this->QueueInOpContainer(); break;
+    return static_cast<RefCount*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Duplicate());
+}
+static void CoreSocketHook(void* inSocket,int32_t inWhich)
+{
+    AsyncSocket* aSocket=static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket));
+    if(inWhich==0) aSocket->OpenHook();
+    else if(inWhich==1) aSocket->CloseHook();
+    else aSocket->KillHook();
+}
+static void* CoreNewHttpConn() { return static_cast<RefCount*>(new WonRustRef(EeWonCoreObject::HttpConn)); }
+// the routing classes' (ee_won routecpp.rs): a new op on a connection, the connection's two virtuals
+static RoutingConnection* RouteConn(void* inConn)
+{ return static_cast<RoutingConnection*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inConn))); }
+static void* CoreNewRouteOp(void* inConn,int32_t inType)
+{
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(new RoutingOp(inConn!=NULL ? RouteConn(inConn) : NULL,inType)));
+}
+static void* CoreRouteVirtual(void* inConn,int32_t inWhich,void* inOp,uint8_t inType)
+{
+    if(inWhich==0) {
+        RouteConn(inConn)->RoutingOpCompleteHook(static_cast<RoutingOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp))));
+        return NULL;
     }
+    SmartPtr<RoutingOp> anOp=RouteConn(inConn)->GetUnsolicitedDerivedOp(inType);
+    if(anOp.get()==NULL) return NULL;
+    anOp->AddRef();
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(anOp.get()));
 }
-// FUNCTION: WON 0x0069f2f0
-// Finishes the op with the given status even when it already finished, unless a completion is pending
-void AsyncOp::ForceFinish(WONStatus status)
+static long CoreSocketOpContinue(void* inOp)
 {
-    if(this->mStatus==WS_Pending) {this->Finish(status);return;}
-    AutoCrit lock(this->mLock);
-    if(this->mCompletionPending) return;
-    this->mStatus=WS_Pending;
-    this->mKilled=false;
-    lock.Leave();
-    this->Finish(status);
+    return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->Continue();
 }
-// FUNCTION: WON 0x0069f3a0
-// Delivers a pending completion: drops the timer entry, runs the cleanup hook and calls the completion
-void AsyncOp::Complete()
-{
-    AutoCrit lock(this->mLock);
-    if(!this->mCompletionPending) return;
-    this->mCompletionPending=false;
-    if(this->mTimeoutMap!=NULL) {
-        lock.Leave();
-        WONAPICore::RemoveTimerOp(this);
-    } else lock.Leave();
-    this->CleanupHook();
-    SmartPtr<CompletionBase<AsyncOpPtr> > completion=this->mCompletion;
-    if(completion.get()!=NULL) completion->Complete(this);
-}
-// FUNCTION: WON 0x0069f4c0
-// Starts an async run: runs the hook and arms the timeout timer, or times out at once for a zero timeout
-void AsyncOp::StartRunAsync()
-{
-    this->RunHook();
-    if(this->mStatus!=WS_Pending) return;
-    if(this->mTimeout>0) {
-        if(this->mTimeout!=0xffffffff) WONAPICore::AddTimerOp(this,this->mTimeout);
-    } else this->Finish(WS_TimedOut);
-}
-// FUNCTION: WON 0x0069f500
-// Starts the op in the given mode and timeout (async queued/immediate, else blocking); returns its status
-WONStatus AsyncOp::Run(long mode,unsigned long timeout)
-{
-    AutoCrit lock(this->mLock);
-    if(this->mStatus==WS_Pending) return WS_Pending;
-    if(this->mCompletionPending) return WS_AwaitingCompletion;
-    this->mStatus=WS_Pending;
-    this->mKilled=false;
-    lock.Leave();
-    this->mStartTime=WONTickCount();
-    this->mTimeout=timeout;
-    this->mRunMode=mode;
-    if(mode==1) {
-        if(this->mRunAsyncImmediately) this->StartRunAsync();
-        else this->QueueInOpContainer();
-    } else {
-        this->RunHook();
-        this->Complete();
-    }
-    return this->mStatus;
-}
-// FUNCTION: WON 0x0069f610
-// Starts an idle op as a pure timer that fires after the given timeout
-void AsyncOp::RunAsTimer(unsigned long timeout)
-{
-    AutoCrit lock(this->mLock);
-    bool aRunning=this->mStatus==WS_Pending || this->mCompletionPending;
-    if(aRunning) return;
-    this->mStatus=WS_Pending;
-    this->mKilled=false;
-    lock.Leave();
-    this->mStartTime=WONTickCount();
-    this->mTimeout=timeout;
-    this->mRunMode=OP_MODE_ASYNC;
-    WONAPICore::AddTimerOp(this,timeout);
-}
-// FUNCTION: WON 0x0069f6d0
-// Runs the op asynchronously with the given timeout
-void AsyncOp::RunAsync(long timeout) { this->Run(1,timeout); }
-// FUNCTION: WON 0x0069f6e0
-// Runs the op blocking with the given timeout; returns true on success
-bool AsyncOp::RunBlock(unsigned long timeout) {return this->Run(2,timeout)==WS_Success;}
-// FUNCTION: WON 0x0069f700
-// Returns the time left before the op times out; 0 for async runs or once the timeout has passed
-unsigned long AsyncOp::TimeLeft()
-{
-    if(this->mRunMode==OP_MODE_ASYNC) return 0;
-    unsigned long elapsed=WONTickCount()-this->mStartTime;
-    if(elapsed>=this->mTimeout) return 0;
-    return this->mTimeout-elapsed;
-}
-}
+static const EeWonCoreHooks kCoreHooks={HookRefAdd,HookRefRelease,HookCompletionCall,CoreObjectOf,
+                                        CoreSocketOpDuplicate,CoreNewOp,HookNewCompletion,CoreNewSocketOp,
+                                        CoreNewQueueSocket,CoreNewUdpRecvOp,CoreUdpCheck,
+                                        reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse),
+                                        CoreBindLocal,CoreBytesOf,CoreSocketOpContinue,CoreSocketOpStart,
+                                        CoreAddToSocketThread,CoreBytesAdopt,NULL /* the transform: cppcore.rs n_transform */,
+                                        CoreSocketDuplicate,CoreSocketHook,CoreNewRouteOp,CoreRouteVirtual,CoreNewHttpConn};
+const EeWonCoreHooks* WonCore() { return &kCoreHooks; }
+// the Rust objects' maker of a Rust op's C++ op (cppcore.rs new_host_op: the peer auth and HTTP get ops a Rust op
+// makes, GameSpySupport's service lookup; ServerOp.cpp's until R6 WON lobby and network round 38)
+static void* NewHostOp(EeWonHostOp* inOp) { return static_cast<RefCount*>(static_cast<AsyncOp*>(new RustServerOp(inOp))); }
+[[maybe_unused]] static const bool sHostOpMaker = (ee_won_core_set_new_host_op(NewHostOp), true);
 
-// No original address identified: WON SDK AsyncOp::RealTimeLeft
-namespace WONAPI {
-DWORD AsyncOp::RealTimeLeft()
-{
-	int deltaTime = WONTickCount() - this->mStartTime;
-	if(deltaTime >= this->mTimeout)
-		return 0;
-	else
-		return this->mTimeout - deltaTime;
 }
-}
-
-// Compiler-generated and header-inline functions this unit emits:
-// TEMPLATE: WON 0x0069efe0
-// (public: virtual void * __thiscall WONAPI::AsyncOp::`scalar deleting destructor'(unsigned int)    [??_GAsyncOp@WONAPI@@UAEPAXI@Z])
-// TEMPLATE: WON 0x0069f070
-// (public: __thiscall WONAPI::CriticalSection::~CriticalSection(void)    [??1CriticalSection@WONAPI@@QAE@XZ])
-// TEMPLATE: WON 0x0069f2c0
-// (public: __thiscall WONAPI::AutoCrit::~AutoCrit(void)    [??1AutoCrit@WONAPI@@QAE@XZ])
-
-// Compiler-generated and header-inline functions this unit emits:
-// TEMPLATE: WON 0x006a8770
-// (public: class WONAPI::CompletionBase<class WONAPI::SmartPtr<class WONAPI::AsyncOp> > * __thiscall WONAPI::SmartPtr<class WONAPI::CompletionBase<class )
-// TEMPLATE: WON 0x006a8910
-// (public: class std::_Tree<unsigned long,struct std::pair<unsigned long const ,class WONAPI::SmartPtr<class WONAPI::AsyncOp> >,struct std::_Mmapk<unsign)
-// TEMPLATE: WON 0x006a8e00
-// (public: virtual __thiscall std::out_of_range::~out_of_range(void))
-// TEMPLATE: WON 0x006a8f10
-// (public: struct std::pair<class std::_Tree<unsigned long,struct std::pair<unsigned long const ,class WONAPI::SmartPtr<class WONAPI::AsyncOp> >,struct s)
-// TEMPLATE: WON 0x006a9490
-// (protected: class std::_Tree<unsigned long,struct std::pair<unsigned long const ,class WONAPI::SmartPtr<class WONAPI::AsyncOp> >,struct std::_Mmapk<uns)
-// TEMPLATE: WON 0x006a9790
-// (public: virtual __thiscall std::length_error::~length_error(void))
-// TEMPLATE: WON 0x006aa210
-// (void __cdecl std::_Construct(struct std::pair<unsigned long const ,class WONAPI::SmartPtr<class WONAPI::AsyncOp> > *,struct std::pair<unsigned long co)
-// TEMPLATE: WON 0x00769eb0
-// (protected: class std::_Tree<unsigned long,struct std::pair<unsigned long const ,class WONAPI::SmartPtr<class WONAPI::AsyncOp> >,struct std::_Mmapk<uns)

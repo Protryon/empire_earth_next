@@ -4,49 +4,40 @@
 // sizeof 0x3c (CreateDefault's `new`). Member types from the FSFile Read/Write overloads of Load/Save; names
 // are provisional (the keys suggest some: teams, wonders to win, time of day, water level, zoom, population limit,
 // game speed, victory, unit improvements, teams locked, cheat codes, town/herd id counters, carbon).
-// Requires lle/LowLevelEngine.h, lle/FSRestorable.h, lle/FSPersistent.h, ee/EETeam.h, <vector>.
+// Requires lle/LowLevelEngine.h, lle/FSRestorable.h, lle/FSPersistent.h.
 #ifndef EE_EEPWORLDHELPER_H
 #define EE_EEPWORLDHELPER_H
 
+#include "rust/game/gamecpp.h"
+#include "lle/FSPersistent.h"
 class EEGameState;
 class EEScenarioManager;
 class EEWorld;
 
 class EEPWorldHelper : public FSPersistent {
 public:
-    EEPWorldHelper();                                                           // 0x14c151
-    EEPWorldHelper(EEWorld& inWorld);                                           // 0x14c1e2
+    EEPWorldHelper();
+    EEPWorldHelper(EEWorld& inWorld);
     // implicit virtual dtor: ??_G +0x10 0x14c1bc
-    virtual void GetChecksum(ESChecksum& ioChecksum) const;                     // +0x00 (empty: ICF-folded 0x157269)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x04 0x14c2bd
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x0c 0x14c449
-    virtual FSPersistent* CreateDefault() const;                                // +0x14 0x14c2a6
-    // 0x14c3a7: hands the saved state to the game being loaded (the loader 0x14a0a4 dynamic_casts the helper)
-    void Restore(EEGameState& ioState);
-    // inline: Restore hands the floats over through the FPU (fld/fstp; provisional names from the keys)
-    float GetTimeOfDay() const { return this->mTimeOfDay; }
-    float GetZoom() const { return this->mZoom; }
-    float GetGameSpeed() const { return this->mGameSpeed; }
+    // Adds nothing to the checksum (empty: folded into a shared empty function)
+    // +0x00 (empty: ICF-folded 0x157269)
+    virtual void GetChecksum(ESChecksum& ioChecksum) const {  }
+    // Reads the teams, world settings and id counters (Carbon flag from version 0.239 on), the running state (from 0.254:
+    // world_save.rs), then the chat log and the main game form; returns only the main game form's error
+    // +0x04 0x14c2bd
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pwh_load(this, inMajorVersion, inMinorVersion, &inFile); }
+    // Writes the teams, world settings, id counters and Carbon flag, the running state (from 0.254: world_save.rs),
+    // then the chat log and the main game form; returns only the main game form's error
+    // +0x0c 0x14c449
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pwh_save(this, inMajorVersion, inMinorVersion, &outFile); }
+    // Creates an empty saved-world chunk (persistent factory)
+    // +0x14 0x14c2a6
+    virtual FSPersistent* CreateDefault() const { return new EEPWorldHelper; }
 
     // class static keys: guard byte 0x531c58 (bits 1..0x80), then 0x531bd0 (bits 1..0x40)
-    static const UString sTheScenarioManager;   // "EEWorldHelper-The Scenario Manager" (sic)
-    static const UString sTheTeams;
-    static const UString sTheNumberOfWondersToWin;
-    static const UString sTheTimeOfDay;
-    static const UString sTheWaterLevel;
-    static const UString sTheZoom;
-    static const UString sThePopulationLimit;
-    static const UString sTheGameSpeed;
-    static const UString sTheVictoryEnabled;
-    static const UString sTheUnitImprovementsAllowed;
-    static const UString sTheTeamsLocked;
-    static const UString sTheCheatCodesAllowed;
-    static const UString sTownIDCounter;
-    static const UString sHerdIDCounter;
-    static const UString sUsingCarbon;
 
     EEScenarioManager* mScenarioManager;    // +0x08 (0; Restore hands it to the game state when set)
-    std::vector<EETeam> mTeams;             // +0x0c
+    // +0x0c the teams (std::vector<EETeam>): Rust's (ee_game gamecpp teams.rs)
     float mTimeOfDay;                       // +0x1c
     float mZoom;                            // +0x20
     float mGameSpeed;                       // +0x24

@@ -1,147 +1,98 @@
 // C:\EEX\Low-Level Engine\Sound Engine\SEMixer.h (RECONSTRUCTION; SEMixer.cpp 0x4e8aa..0x4eef6). A loaded mixer
-// plug-in (SPIM): its entry points, resolved by name in the ctor, plus the conductor that plays scores through it.
-// The inline forwarders are emitted first by SEConductor.cpp (0x4bdbc..0x4c29a). Requires lle/LowLevelEngine.h.
+// plug-in (SPIM): its entry points, resolved by name when it is made, plus the conductor that plays scores through
+// it. Whole in Rust (rust/crates/ee_audio/src/sound mixerobj.rs, the decisions mixers.rs; LLE lane round 6): an SEMixer* is an
+// EeSoundMixer*, made by SEInitializeMixers and deleted by SEShutdown (ee_sound_shutdown); the registry and the active mixer are Rust's.
+// The members are inline forwarders. Requires lle/LowLevelEngine.h.
 #ifndef LLE_SEMIXER_H
 #define LLE_SEMIXER_H
 
-#include <vector>
-#include "lle/SEConductor.h"
-#include "lle/PIMModule.h"
+#include "rust/base/lle_enums.h"
+#include "rust/audio/sound.h"
+#include "rust/audio/mixer.h"
 
 struct IDirectSound;
-struct SEChannelDescription {               // filled by the plug-in's SPIMCreateChannels; sizeof 0xc (a local in
-    unsigned long mUnknown[3];              // SESoundManager::SetMaxChannels 0x51610)
-};
-class FSFileSpec;
-class GEWindow;
-class SESample;
+#include "lle/LLEForward.h"
 
-long SEInitializeMixers(const FSFileSpec& inDirectory, GEWindow* inWindow);   // Sound Engine.cpp; (provisional names)
-void SEShutdown(bool inForced);
-
-class LLE_API SEMixer {                     // proven sizeof 0x100
-    friend long SEInitializeMixers(const FSFileSpec& inDirectory, GEWindow* inWindow);   // creates the mixers
-    friend void SEShutdown(bool inForced);  // deletes them
-    friend class SESample;
-    friend class SESoundManager;
+// SEConductor (SEConductor.h, RECONSTRUCTION, merged here in LLE/UI round 2). Music score playback, on the music
+// engine (a DirectMusic performance in Rust: segments, styles, bands, played on rustysynth from SoundFonts converted
+// from the DLS banks; rust/crates/ee_audio/src/dmusic, ported from dmusic) instead of Microsoft's DirectMusic. The
+// performance renders into the mixer's output (SEMixer::SetMusicSource). Every SEMixer has one (SEMixer::GetConductor).
+// Whole in Rust (rust/crates/ee_audio/src/sound conductorobj.rs, the decisions conductor.rs; LLE lane round 6): an
+// SEConductor* is an EeSoundConductor* inside its mixer; the members are inline forwarders (SEConductor.cpp is gone).
+class LLE_API SEConductor : URustView {
 public:
-// Inferred: the renderers (built against newer engine headers, LLE_CURRENT_HEADERS) see the inline accessor and
-// the static: DX7HRDisplay.dll imports ?sActiveMixer@SEMixer@@0PAV1@A (DX7Movie::PlayBink 0x100026f8)
-#if defined(LOWLEVELENGINE_EXPORTS) || defined(LLE_CURRENT_HEADERS)
-    static SEMixer* GetActiveMixer() { return SEMixer::sActiveMixer; }
-#else
-    static SEMixer* GetActiveMixer();
-#endif
-    SEConductor& GetConductor() { return this->mConductor; }
-#ifdef LOWLEVELENGINE_EXPORTS
-    static unsigned long GetCount() { return SEMixer::sMixers.size(); }
-#else
-    static unsigned long GetCount();
-#endif
-    float GetCPUUsage() { return (*this->mGetCPUUsage)(); }
-    IDirectSound* GetDirectSoundInterface() { return (*this->mGetDirectSoundInterface)(); }
-    static long GetMixer(unsigned long inIndex, SEMixer*& outMixer);
-    const UString& GetName() { return this->mModule->GetName(); }
-    bool IsValid() { return this->mModule->IsValid(); }
-    bool ProcessMessage(unsigned long inMessage, void* inParameter1, void* inParameter2)
-        { return (*this->mProcessMessage)(inMessage, inParameter1, inParameter2); }
-    static long UseMixer(SEMixer* inMixer);
-    // this port's additions: the mixer's output rate, and the music (the conductor) and movie sound sources its
-    // device thread mixes in (interleaved stereo float frames added at the output rate)
-    unsigned long GetOutputRate() const { return this->mGetOutputRate ? (*this->mGetOutputRate)() : 0; }
-    void SetMusicSource(void (*inSource)(void*, float*, unsigned long), void* inContext)
-        { if (this->mSetMusicSource) (*this->mSetMusicSource)(inSource, inContext); }
-    void SetMovieSource(void (*inSource)(void*, float*, unsigned long), void* inContext)
-        { if (this->mSetMovieSource) (*this->mSetMovieSource)(inSource, inContext); }
-private:
-    long ActivateMixer() { return (*this->mActivateMixer)(); }
-    long CreateChannels(unsigned long inCount, SEChannelDescription* outChannels)
-        { return (*this->mCreateChannels)(inCount, outChannels); }
-    long DeactivateMixer() { return (*this->mDeactivateMixer)(); }
-    long DestroyChannels() { return (*this->mDestroyChannels)(); }
-    void DeleteWaveData(SESample* inSample) { (*this->mDeleteWaveData)(inSample); }
-    long DuplicateSample(const SESample& inSample, SESample*& outSample)
-        { return (*this->mDuplicateSample)(&inSample, &outSample); }
-    unsigned long GetChannelCount() const { return (*this->mGetChannelCount)(); }
-    unsigned long GetHighestTimerDelay() const { return (*this->mGetHighestTimerDelay)(); }
-    unsigned long GetMaximumChannelCount() const { return (*this->mGetMaximumChannelCount)(); }
-    long GetSamplePlayBackTime(SESample* inSample, long& outTotal, long& outRemaining)
-        { return (*this->mGetSamplePlayBackTime)(inSample, &outTotal, &outRemaining); }
-    unsigned long GetSampleOffset(SESample* inSample) { return (*this->mGetSampleOffset)(inSample); }
-    float GetVolume() const { return (*this->mGetVolume)(); }
-    void InitializeMixer(GEWindow* inWindow) { (*this->mInitializeMixer)(inWindow); }
-    long IsChannelBusyPlaying(unsigned long inChannel) { return (*this->mIsChannelBusyPlaying)(inChannel); }
-    long LoadWaveData(FSFileSpec* inSpec, SESample* ioSample) { return (*this->mLoadWaveData)(inSpec, ioSample); }
-    long MixAhead() { return (*this->mMixAhead)(); }
-    long PlayChannel(unsigned long inChannel) { return (*this->mPlayChannel)(inChannel); }
-    long SetChannelSample(unsigned long inChannel, SESample* inSample) { return (*this->mSetChannelSample)(inChannel, inSample); }
-    long SetLatency(unsigned long inMilliseconds) { return (*this->mSetLatency)(inMilliseconds); }
-    void SetSampleLooping(SESample* inSample, bool inLooping) { (*this->mSetSampleLooping)(inSample, inLooping); }
-    long SetSampleOffset(SESample* inSample, unsigned long inOffset) { return (*this->mSetSampleOffset)(inSample, inOffset); }
-    long SetSamplePan(SESample* inSample, float inPan) { return (*this->mSetSamplePan)(inSample, inPan); }
-    long SetSamplePitch(SESample* inSample, float inPitch) { return (*this->mSetSamplePitch)(inSample, inPitch); }
-    long SetSampleVolume(SESample* inSample, float inVolume) { return (*this->mSetSampleVolume)(inSample, inVolume); }
-    long SetVolume(float inVolume) { return (*this->mSetVolume)(inVolume); }
-    long StopAllChannels() { return (*this->mStopAllChannels)(); }
-    long StopChannel(unsigned long inChannel) { return (*this->mStopChannel)(inChannel); }
+    float GetVolume() const { return ee_sound_conductor_fields(Rust()).volume; }
 
-    SEMixer(PIMModule* inModule, GEWindow* inWindow);
-    ~SEMixer();
+    SEScore* GetScore(long inID) const
+    {
+        return reinterpret_cast<SEScore*>(ee_sound_conductor_score(Rust(), (int32_t)inID));
+    }
+    // a name already loaded only bumps its load count; while not running only the name is remembered
+    long LoadScore(const UWideString& inName, long& outID)
+    {
+        int32_t theID = (int32_t)outID;
+        long theResult = ee_sound_conductor_load_score(Rust(), (const char*)inName, &theID);
+        outID = theID;
+        return theResult;
+    }
+    long Play(long inID) { return ee_sound_conductor_play(Rust(), (int32_t)inID); }
+    long SetChannelGroupCount(unsigned long inCount)
+    {
+        return ee_sound_conductor_set_channel_group_count(Rust(), (uint32_t)inCount);
+    }
+    long SetConductorState(unsigned long inState) { return ee_sound_conductor_set_state(Rust(), (uint32_t)inState); }
+    long SetIntensity(unsigned long inIntensity, bool inImmediate)
+    {
+        return ee_sound_conductor_set_intensity(Rust(), (uint32_t)inIntensity, inImmediate);
+    }
+    // the folder without the name's last character (the trailing separator)
+    long SetMusicFolder(const UWideString& inFolder)
+    {
+        return ee_sound_conductor_set_music_folder(Rust(), (const char*)inFolder);
+    }
+    long SetReverb(unsigned long inReverb) { return ee_sound_conductor_set_reverb(Rust(), (uint32_t)inReverb); }
+    // each song's reverb style (input gain and mix in dB, decay time in ms, high-frequency decay ratio), applied in the
+    // reverb's current state
+    long SetReverbStyle(float inGain, float inHighFreqRTRatio, float inMix, float inTime)
+    {
+        return ee_sound_conductor_set_reverb_style(Rust(), inGain, inHighFreqRTRatio, inMix, inTime);
+    }
+    long SetVolume(float inVolume) { return ee_sound_conductor_set_volume(Rust(), inVolume); }
+    long Stop() { return ee_sound_conductor_stop(Rust()); }
+    long TransitionTo(long inID, unsigned long inCommand, unsigned long inFlags)
+    {
+        return ee_sound_conductor_transition_to(Rust(), (int32_t)inID, (uint32_t)inCommand);
+    }
+    long UnloadScore(long inID) { return ee_sound_conductor_unload_score(Rust(), (int32_t)inID); }
+    const EeSoundConductor* Rust() const { return reinterpret_cast<const EeSoundConductor*>(this); }
+};
 
-    SEConductor mConductor;                 // +0x00
-    PIMModule* mModule;                     // +0x84
-    // the plug-in's SPIM* entry points (+0x88..+0xfc)
-    long (*mActivateMixer)();
-    long (*mCreateChannels)(unsigned long, SEChannelDescription*);
-    long (*mDeactivateMixer)();
-    void (*mDeleteWaveData)(SESample*);
-    long (*mDestroyChannels)();
-    long (*mDuplicateSample)(const SESample*, SESample**);
-    unsigned long (*mGetChannelCount)();
-    float (*mGetCPUUsage)();
-    IDirectSound* (*mGetDirectSoundInterface)();
-    unsigned long (*mGetHighestTimerDelay)();
-    unsigned long (*mGetMaximumChannelCount)();
-    long (*mGetSamplePlayBackTime)(SESample*, long*, long*);
-    unsigned long (*mGetSampleOffset)(SESample*);
-    float (*mGetVolume)();
-    void (*mInitializeMixer)(GEWindow*);
-    long (*mIsChannelBusyPlaying)(unsigned long);
-    long (*mLoadWaveData)(FSFileSpec*, SESample*);
-    long (*mMixAhead)();                    // +0xcc
-    long (*mPlayChannel)(unsigned long);
-    bool (*mProcessMessage)(unsigned long, void*, void*);
-    long (*mSetChannelSample)(unsigned long, SESample*);
-    long (*mSetLatency)(unsigned long);
-    void (*mSetSampleLooping)(SESample*, bool);
-    long (*mSetSampleOffset)(SESample*, unsigned long);
-    long (*mSetSamplePan)(SESample*, float);
-    long (*mSetSamplePitch)(SESample*, float);
-    long (*mSetSampleVolume)(SESample*, float);
-    long (*mSetVolume)(float);
-    long (*mStopAllChannels)();
-    long (*mStopChannel)(unsigned long);    // +0xfc
-    // this port's additions (see GetOutputRate)
-    unsigned long (*mGetOutputRate)();
-    void (*mSetMusicSource)(void (*)(void*, float*, unsigned long), void*);
-    void (*mSetMovieSource)(void (*)(void*, float*, unsigned long), void*);
+// the mixer plug-in's name (PIMGetName; Mixer.cpp)
+const UString& SEMixerPlugInName();
 
-    // Inferred engine-only visibility: the mixer plug-in sees SEMixer through SESample (a static data member
-    // consumes a VC6 `$E` number in every unit that sees the class; see TSScheduler.h)
-#ifdef LOWLEVELENGINE_EXPORTS
-    static std::vector<SEMixer*> sMixers;   // 0x1012de70
-#endif
-#if defined(LOWLEVELENGINE_EXPORTS) || defined(LLE_CURRENT_HEADERS)
-    static SEMixer* sActiveMixer;           // 0x1012de80 (renderers: see GetActiveMixer)
-#endif
+class LLE_API SEMixer : URustView {
+public:
+    SEConductor& GetConductor() { return *reinterpret_cast<SEConductor*>(ee_sound_mixer_conductor(Rust())); }
+    static unsigned long GetCount() { return ee_sound_mixer_count(); }
+    const UString& GetName() { return SEMixerPlugInName(); }
+    EeSoundMixer* Rust() const { return reinterpret_cast<EeSoundMixer*>(const_cast<SEMixer*>(this)); }
 };
 
 // port: the audio settings, in the mixer plug-in (Mixer.cpp; EEApplyAudioSettings): the master volume (0..1) over
 // effects and music, the mute while the game is in the background, the output device by name (empty: the system's
 // default; taken when the mixer opens) and the names of the devices there are (-> their count)
-extern "C" void SPIMSetMasterVolume(float inVolume);
-extern "C" void SPIMSetMuted(bool inMuted);
-extern "C" void SPIMSetOutputDevice(const char* inName);
-extern "C" unsigned long SPIMGetOutputDevices(char (*outNames)[128], unsigned long inCapacity);
+// (SPIMSetMasterVolume, SPIMSetMuted, SPIMSetOutputDevice, SPIMGetOutputDevices: rust/audio/mixer.h)
+
+// C:\EEX\Low-Level Engine\Sound Engine\SEScore.h (RECONSTRUCTION). One music score: a DirectMusic segment (.sgt) as
+// loaded by the music engine (rust/crates/ee_audio/src/dmusic). The original also made a secondary score for every
+// motif of the segment's style; the engine has no motifs, and the game never plays them, so a score has no secondary scores. Whole
+// in Rust (rust/crates/ee_audio/src/sound objects.rs, LLE lane round 6): an SEScore* is an EeSoundScore*, made and deleted by
+// the conductor; the member is an inline forwarder.
+class LLE_API SEScore : URustView {
+public:
+    // how many times the score repeats (the game loops a score with a large count)
+    void SetRepeatCount(unsigned long inCount) { ee_sound_score_set_repeat_count(Rust(), (uint32_t)inCount); }
+    const EeSoundScore* Rust() const { return reinterpret_cast<const EeSoundScore*>(this); }
+};
 
 #endif

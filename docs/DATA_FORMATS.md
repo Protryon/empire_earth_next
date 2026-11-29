@@ -72,12 +72,14 @@ Counts are AoC retail (`data.ssa` Timestamp 4035612). The % columns are bytes pe
 Not loaded although they are present or referenced:
 
 * `db\dbterraingraytextures.dat` is in `data.ssa` (59 rows), but no AoC code opens it. Only the key
-  `kDbTerrainGrayTexturesFile` exists. Its layout is decoded from the data in section 3.39.
-* `db\dbrandommap.dat` is "loaded" by `EERandomMapTable::Load` (0x4da47b), but the loader frames it wrongly (see
+  `kDbTerrainGrayTexturesFile` existed (removed with RUST_PLAN D9). Its layout is decoded from the data in section 3.39.
+* `db\dbrandommap.dat` was "loaded" by `EERandomMapTable::Load` (0x4da47b), but the loader frames it wrongly (see
   3.38). It reads the first dword as a count of 0x84-byte records and throws every record away. The file's real
-  layout is decoded from the data.
+  layout is decoded from the data. The port no longer loads it (RUST_PLAN D9: the game reads no binary db file, and
+  nothing reads the table); neither file has a text form, and `open_data.py build` leaves both out of the tree.
 * `db\dbterrainColor.dat` and `db\dbfonts.dat` are keys only. Neither file exists. Terrain colours come from the
-  pixels of `textures\ColorPalette.tga` (`EETerrainColorTable::Load` 0x4daec4, 256 entries, 16 per row). The UI fonts
+  pixels of `textures\ColorPalette.tga` (`EETerrainColorTable::Load` 0x4daec4, 256 entries, 16 per row; the port
+  reads `textures\ColorPalette.png`). The UI fonts
   come from `DB\dbuifonts.dat`.
 * The base game's archive also has `db\converteroutput.log`, `db\converterverification.log` and `db\copy of
   dbgamevariant.dat`. These are left over from SSS's database-to-binary converter. The logs name every source table
@@ -98,7 +100,8 @@ Not loaded although they are present or referenced:
   glTF, textures as PNG). The original game's install is no longer on the path; a `Data\data.ssa` is mounted only
   when present. With no archive mounted the checksum below gets no `Timestamp` (0): peers with the same tree agree.
 * Multiplayer consistency: `Empire Earth.cpp` (around line 1067) sums `EEGetFileChecksum` over every loose
-  `Data\Db\*.dat`, `Data\Unit AI Scripts\*.tai` and `Data\Models\*.cem` (file contents, sorted by name). For an
+  `Data\Db\*.dat`, `Data\Unit AI Scripts\*.tai` and `Data\Models\*.cem` (file contents, sorted by name; the port
+  sums the db tables' `*.csv`/`*.yaml` in place of the `*.dat`, and the models' glTF files too). For an
   archive it adds only its `Timestamp` tag (`data.ssa`: "4035612"). The sum becomes `gBinaryChecksum` and the
   `.%04d` suffix of the game version string. So changed db files change the version suffix, and peers must have the
   same files.
@@ -212,7 +215,7 @@ u32   reserved = 0
 * Decompression is the standard DCL `explode`. zlib's `contrib/blast` is a compatible decoder; a 100-line Python port of it decoded every entry tried to its declared size: all 39 db files, all `.tai`
   and `.civ` files, a few models and textures, and a scenario.
 * **Round trip:** the compressed bytes cannot be reproduced exactly unless the same implode implementation and
-  dictionary size are used. The port ships its own implode (`src/ThirdParty/pkdcl`, documented as non-exact). That
+  dictionary size are used. The port ships its own implode (`rust/crates/ee_base/src/codec`, documented as non-exact). That
   does not matter: the loaders accept stored (uncompressed) data, and loose files need no compression at all.
 
 ### 2.4 Conventions shared by the db tables
@@ -327,7 +330,7 @@ are 1948 bytes, not 1960, and the row counts differ. A converter must be per-gam
 
 ### 3.1 `db\dbobjects.dat`: Unit classes
 
-* **Loader:** `EEUnitClass::CreateUnitClasses` 0x6358b1 -> `EEDatabase::Load` 0x4d60ae / `EEDbObject::Load` 0x4d689b (src/Empire Earth/Database/EEDatabase.cpp, EEDbObject.cpp); fields consumed by `EEUnitClass::EEUnitClass` 0x62f317 (src/Empire Earth/Units/EEUnitClass.cpp) and the `EEUC*` subclass ctors. Layout: include/ee/EEUnitClassRecord.h
+* **Loader:** `EEUnitClass::CreateUnitClasses` 0x6358b1 -> `EEDatabase::Load` 0x4d60ae / `EEDbObject::Load` 0x4d689b (src/Empire Earth/Database/EEDatabase.cpp, EEDbObject.cpp); fields consumed by `EEUnitClass::EEUnitClass` 0x62f317 (src/Empire Earth/Units/EEUnitClass.cpp) and the `EEUC*` subclass ctors. Layout: rust/crates/ee_data/src/tables.rs DbUnitClass
 * **Container:** `u32 count` + count x 1960-byte `EEUnitClassRecord` (read whole into `EEDbObject::mRecord[0x7a8]`).
 * **AoC data:** 848 records, 1,662,084 bytes unpacked. Bytes per record: read 80%, label 0%, unused 18%, padding 2%.
 * **Semantics:** Rows with `mIsEnabled == 0` or `mUnitType == -1` are skipped. The class factory switches on `mCategory` (0..0x22: ambient, resource, building, airplane, naval, land, citizen, helicopter, projectile, bomb, missile, priest, torpedo...). `gUnitClassTable[mUnitType]` is the class (0x367 slots). Bugs kept by the port: terrain slot 5 copies `mCanMoveOnLand` again, so `mUnusedFlag2`/`mUnusedFlag3` (+0x2e0/+0x2e1) are never read. +0x3b4..+0x47b (`mUnusedConverterScratch`, 200 bytes) is unread and holds stale converter heap values. In the "ctor ->" notes, the left side is the `EEUnitClass` member the field is copied into. Subclass ctors may read more fields.
@@ -984,7 +987,7 @@ are 1948 bytes, not 1960, and the row counts differ. A converter must be per-gam
 
 ### 3.6 `db\dbtechtree.dat`: Tech tree (epochs and nodes)
 
-* **Loader:** `EETechTree::Load` 0x5cbdf0 -> `EETechTreeEpoch::Load` 0x5ce10e -> `EETechTreeNode::Load` 0x5cf370 (src/Empire Earth/Tech Tree/); record in include/ee/EETechTreeRecord.h
+* **Loader:** `EETechTree::Load` 0x5cbdf0 -> `EETechTreeEpoch::Load` 0x5ce10e -> `EETechTreeNode::Load` 0x5cf370 (src/Empire Earth/Tech Tree/); record: ee_sim tech nodes.rs `EeTechTreeRecord`
 * **Container:** No global count. **15 epoch blocks**, each: `u32 nodeCount`, the epoch's own 268-byte record, `u32 n` + n x `u32` parent unit types, then nodeCount x (268-byte record + `u32 n` + n x `u32`). In AoC the epochs have 929/55/201/111/202/901/103/93/95/205/921/113/210/301/39 node slots (4,494 records in all). Only 793 are real: each epoch is a dense id range (e.g. epoch 0 ids 1004..1928), and the empty ids are 0xCC hole records with id 0.
 * **AoC data:** 4494 records, 1,226,932 bytes unpacked. Bytes per record: read 50%, label 39%, unused 11%, padding 0%.
 * **Semantics:** Nodes with `mID <= 15` (`kTechEpochAll`) are dropped. Node epoch = id / 1000 - 1. The trailing list is the unit types offering the node (the converter log calls them "Parents"); costs are scaled per parent by `mFactor1..4` (parents 2..5). The `mCost2..6` names follow the resource slots: Food=mCost2, Wood=mCost3, Stone=mCost4, Gold=mCost5, Iron=mCost6. The 0xCC words at `mUD4..mUE0`, `mUF8`, `mFirstNodeID` and in `mBB6/mBB7` appear in hole rows only.
@@ -1636,7 +1639,7 @@ are 1948 bytes, not 1960, and the row counts differ. A converter must be per-gam
 
 ### 3.28 `db\dbcpbehavior.dat`: Computer-player behaviour values
 
-* **Loader:** `EECPBehavior::Load` 0x4d5f97 (src/Empire Earth/Database/EECPBehaviorTable.cpp); record include/ee/EECPBehavior.h
+* **Loader:** `EECPBehavior::Load` 0x4d5f97 (src/Empire Earth/Database/EECPBehaviorTable.cpp); record: ee_data tables.rs `EeDataCpBehavior`
 * **Container:** `u32 count` + count x 56-byte `EECPBehavior` (**no name column**; +0x00 = dbId, +0x04 = slot index).
 * **AoC data:** 126 records, 7,060 bytes unpacked. Bytes per record: read 80%, label 0%, unused 14%, padding 5%.
 * **Semantics:** Stored into `gCPBehaviors[index]` (129 slots). The names come from Language.rc 28000+index and from the `EECPBehaviorID` enum (114 named ids). Slot 48 (maximum attack response range) is squared after loading.
@@ -2052,9 +2055,9 @@ The models and textures are described in full, with their open forms (glTF, PNG)
 | `campaigns\<name>.txt` (inside campaign `.ssa`) | campaign archives | `src/Empire Earth/Campaign/EECampaign*.cpp` | Not text despite the extension: a list of `UString`s (u32 len incl. NUL + chars) naming the scenarios in order. |
 | `.cem` model | `data.ssa: models\*.cem`, `Data\Models\` | `src/Low-Level Engine/Graphics Engine/GEModel Load.cpp` (writer `GEModel Save.cpp`) | Tag "SSMF", version 2.x (1.0-1.3 also accepted), then chunked model data: sub-models (named, e.g. "Scene Root", "turret_*", orbitals, wheels), frames, vertices, materials, tag points. In the multiplayer checksum. |
 | `.sst` texture | `data.ssa: textures\*.sst`, `Data\Textures\` | `GETexture.cpp` (`GETextureFileHeader`, packed 14 bytes) | `u8 isCompressed, u8 mipLevelCount, u32 frameCount, u32 width, u32 height`, then the frames. `.tga` files have no such header (`GESurface.cpp` reads the 18-byte `GETGAHeader`; type 2 = uncompressed true colour, descriptor bits 4/5 = mirrored/top-down). |
-| `.wav` / `.mp3` | sounds, music, campaign voice | sound engine (this port: miniaudio) | standard formats |
-| `.sgt` | DirectMusic segments named by `dbmusic.mFileName + ".sgt"` | `EEMusicObject` (this port: dmusic replacement) | DirectMusic RIFF |
-| `.bik` / `.mpg` movies, `.jpg` scenario images, `.ttf` | `Data\Movies`, scenarios | Bink / DX7 movie / image loaders | standard formats |
+| `.wav` / `.mp3` | sounds, music, campaign voice | sound engine (this port: symphonia) | standard formats |
+| `.sgt` | DirectMusic segments named by `dbmusic.mFileName + ".sgt"` | `EEMusicObject` (this port: the Rust DirectMusic engine, `ee_audio::dmusic`) | DirectMusic RIFF; the styles' and bands' DLS collections are converted to SoundFonts (`.sf2`, `tools/dls2sf2.py`) |
+| `.jpg` scenario images, `.ttf` (movies: none, the game has no movie player since 2026-11-17) | scenarios | image loaders | standard formats |
 | `Language.dll` | install root | `UResourceFile` (`gResource->GetString`) | Win32 STRINGTABLE; the source is `src/Empire Earth/Language/Language.rc`. Every `*NameID` in the db points here. |
 
 ---
@@ -2131,7 +2134,7 @@ and the owner's decision for clean text only (2026-11-04), is section 8.
    positions. Because the game indexes by row position, keep the numeric index authoritative and the name as a
    comment or a checked alias. Rows that share a name (e.g. "Grass Tufts" twice in dbrandommap, many "x ..." units)
    make names unusable as keys.
-7. **Encoding:** the strings are ASCII/CP-1252. Use UTF-8 in YAML/CSV and convert back to CP-1252. Fail on
+7. **Encoding:** the retail strings are ASCII/CP-1252, converted once when the retail files are read; the game's strings are UTF-8 (RUST_PLAN D6), in YAML/CSV and in the records. Fail on
    characters that cannot be encoded, and on names longer than 99 bytes (or the field size minus 1).
 8. **Write-back target:** loose `Data\db\*.dat` (directories win over the archive). Optionally repack `data.ssa`:
    the loaders accept stored entries, so no implode is needed.
@@ -2243,7 +2246,7 @@ YAML files have `eedata`, `format`, `rows` at the top and `records:` (dbtechtree
 nodes: [...]`). Arrays are YAML flow sequences (trailing zeros left out) or CSV columns `name[i]` (pairs
 `name[i][j]`). A missing key or an empty cell is zero. Values: integers in decimal (0x... accepted as the bit
 pattern); floats as the shortest decimal that rounds back to the same bits, `.inf`/`-.inf`/`.nan`, other NaNs as
-`0x<8 hex>`; bools 0/1 (true/false accepted); strings as CP-1252 text (the five undefined bytes as the C1 code points
+`0x<8 hex>`; bools 0/1 (true/false accepted); strings as UTF-8 text (retail's CP-1252 converted once, its five undefined bytes as the C1 code points
 of the same value). YAML subset: block mappings and sequences, one-line flow sequences, plain/single/double-quoted
 scalars, comments; no anchors, aliases, tags, block scalars, flow mappings or multi-line scalars; duplicate keys and
 tabs in indentation are errors (`tools/eedata/textio.py`).
@@ -2283,8 +2286,9 @@ checked; the only computed index is improvement kind + 57). 61 rows have a reade
 (F `mFloatValue`, F2 `mFloatValue2`, L `mLongValue`, L2 `mLongValue2`). Rows 0..20, 23, 24, 28..33, 38..41 and 73 have
 no reader: not in the text, zero. `+0x08` (database id), `+0x0c` (index) and `+0x18` are unread in every row.
 
-The code names a constant by its id: `include/ee/EEWorldConstants.h` (generated by `eedata.py cppgen` from the
-ids, checked by `eedata.py check` (c)) has `enum EEWorldConstant { kWorldUnitLimitRange = 26, ... }`, and the four
+The code names a constant by its id: `rust/crates/ee_data/src/world_constants.rs` (generated by `eedata.py cppgen`
+from the ids, checked by `eedata.py check` (c)) has `enum EEWorldConstant { kWorldUnitLimitRange = 26, ... }`, which
+cbindgen emits back to C++ (`include/rust/data/world_constants.h`, through `include/ee/EEWorldConstants.h`), and the four
 accessors (`gWorldTable.GetFloatValue/GetFloatValue2/GetLongValue/GetLongValue2`) take an `EEWorldConstant`, so a
 raw row number does not compile; the table's entries are private. The one computed index is
 `EEWorldImprovementTime(kind)` (improvement_time_area_effect + kind). All 120 reads go through the ids.
@@ -2362,7 +2366,7 @@ New names of read fields (record member: evidence):
 * dbgfxeffects: `mIntParam1..3` (the record's +0x90..+0x98 land in EEGraphicEffect::mIntParam1..3), `mFlag1/2`,
   `mEmitPositionSpread`, `mIsEmitFlat`, `mEndsWithUnitOrDuration` (the particle emitter is their only reader).
 * dbuicontrols: `mFitRectToText` (UITextLabel::SetFitRectToText), `mScaleToControl` (fonts scaled to the control;
-  check box bitmaps), `mLoopMovie` (CreateMovie's loop argument).
+  check box bitmaps), `mLoopMovie` (CreateMovie's loop argument; movie controls make no control since 2026-11-17).
 * dbaiunittargeting: `mPreferredUnitType` (a target of this unit type is taken at once: EEFOFindNewTargetNearOldTarget).
 * dbanimals: `mMinRestInterval`, `mMaxRestInterval` (the herd's random rest after an attack: EEHerd::UpdateAttacking).
 * dbcalamity: `mQuakeMinimumStrength`, `mQuakeStrength` (the earthquake is the only reader of +0x6c/+0x70).
@@ -2417,13 +2421,13 @@ Unused, with the evidence (all named `mUnused*`; the guessed meaning is in the n
 
 ### 8.5 The game reads the text
 
-`EEDbFindFile` (`src/Empire Earth/Database/EEDataTextFile.cpp`) replaces `FSPath::FindFile` at the 38 db lookups
-(EEInitializeDatabase, EEUnitClass::CreateUnitClasses, UIManager::LoadDatabase). When `db\<table>.csv|.yaml` is on
-the data path, `EEDataText.cpp` compiles it to the binary record stream and serves it as an `FSMemoryFile`; the
+`EEDbFindFile` (`src/Empire Earth/Database/EEDataTextFile.cpp`) replaces `FSPath::FindFile` at every db lookup
+(EEInitializeDatabase, EEUnitClass::CreateUnitClasses, UIManager::LoadDatabase). It finds `db\<table>.csv|.yaml` on
+the data path, `EEDataText.cpp` compiles it to the table's record stream and serves it as an `FSMemoryFile`; the
 loaders are unchanged. Every record starts from the struct's base record (zero plus the defaults of unread fields),
-an unlisted row is the table's hole record (both generated into `EEDataTextSpecs.h`). A loose `Data\db\` file wins
-over the archive. Since 2026-11-15 the game reads only the text: a `.dat` table is never opened, and a table whose
-text is not on the path stops the game with its name, as does a text that does not compile (file, row, field). `eedata.py install GAMEDIR` writes the text tables into a copy of the game. The multiplayer
+an unlisted row is the table's hole record (both generated into `EEDataTextSpecs.h`). The text is the only form the
+game reads (RUST_PLAN D9): it never opens a `.dat`, and a missing text table, a table with no text form or a text
+that does not compile stops the game with its message (file, row, field). `eedata.py install GAMEDIR` writes the text tables into a copy of the game. The multiplayer
 checksum adds the loose `Data\Db\*.csv`/`*.yaml` (clean text gives a different checksum than retail; every peer
 needs the same tables).
 
@@ -2459,8 +2463,8 @@ when it first needs its ids. A later mod merge step feeds the Content merged ent
 (checked against the previous importer); `cppgate`: 37/37 tables compile in C++ to the Python bytes, 137 parity cases
 (ids, dangling references, row numbers where an id belongs, duplicates, new rows) agree, and G1: the content dump
 (`EEDataDump.cpp`: every game-read field of every row, floats as bits, rows the loaders skip as skipped) of the retail
-.dat files equals the dump of the text tables. The game writes the same dump of every table it loads, text or
-binary, with `EE_DUMP_CONTENT=<file>` (test use).
+.dat files equals the dump of the text tables. The game writes the same dump of every table it loads (all text)
+with `EE_DUMP_CONTENT=<file>` (test use).
 
 Saves keep integer unit and tech ids: runtime keys are deterministic (vanilla keeps the retail numbers, new rows go
 above in file order), so a save made with the same tables loads; a save made with other tables is not protected.
@@ -2536,8 +2540,7 @@ Named settings that were literals in the game code are data: four YAML documents
 `epochs.yaml` entry (`music`, `citizen`). The game reads them in `src/Empire Earth/Database/EERules.cpp`
 (`ee/EERules.h`, `EEGetRules()`), through the same `EEDataText::Content` as the tables, at the start of
 `EEInitializeDatabase` (`EELoadRules`); references are ids of the tables' rows, resolved to their keys. Every value
-has the original's literal as its default (a key left out keeps it; a document that is not there keeps them all:
-the binary db tree plays with the defaults). `tools/eedata/rules.py` writes the vanilla documents (`eedata.py
+has the original's literal as its default (a key left out keeps it; a document that is not there keeps them all). `tools/eedata/rules.py` writes the vanilla documents (`eedata.py
 export`, `install`, `open_data.py build`: `tables.export_tree`) from the same code constants, which it reads from the
 C++ headers (`kUnitType*`, `kTech*`, `kSound*`, `kGraphicEffect*`, `IDS_*`), and validates documents (`check`,
 `import`, `cppgate`). The game rejects an unknown key, a bad value or a dangling id with the place

@@ -1,0 +1,1557 @@
+# The scripted scenario editor gate's script (tools/sim_editor.py; EE-SIM.exe --editor-script; the commands:
+# src/Empire Earth/Empire Earth/EESimEditor.cpp). Terrains are dbterrain ids, unit types dbobjects rows, technologies
+# dbtechtree mIDs; players 1 (the human) and 2 (a computer). A 40 x 40 blank map is a diamond in an 80 x 80 square:
+# its tiles lie around (40, 40).
+tab 0
+blank 40 40 3                      # grass
+digest blank
+tab 2
+terrain 20 32 45 38 40             # ice
+terrain 22 42 50 47 46             # dark cracked mud
+terrain 31 44 38 50 33             # beach: 15% ambients (the pinned clock)
+terrain 41 30 36 35 31             # forest maple: ambients only (trees)
+digest terrain
+tab 1
+elevation raise 3 34 52 38 48
+elevation hills 2 48 52 52 48
+elevation level 0 36 50 37 49
+digest elevation
+tab 3
+place 1 32 40.5 40.5 0             # citizen
+place 1 32 41.5 40.5 1.5
+place 2 20 44.5 38.5 3.14          # clubman
+place 1 37 36 42 0                 # house
+place 2 34 46 34 0                 # barracks
+digest place
+select @40,40
+add @41,40
+rotate 0.75
+digest rotate
+toggle @41,40
+delete 1 group
+digest delete
+pickup @44,38
+putdown 39 43 2.0
+digest move
+delete @46,34
+wall 1 3085 33 44 33 38            # palisade
+gate 1 3087 33 41 2                # along the wall (direction 2: y)
+digest wall
+tab 2
+bulldoze 30 36 33 33
+digest bulldoze
+area 35 36 41 44
+digest area
+quicksave gate
+savefile gate
+random 0 0
+digest random
+# the map tab's elevation file (EESEACreateBlankMap::CreateMap's heights), then placement through the ghosts
+tab 0
+elevfile ridge 64 48 40 4 12 150   # width height, water cutoff and depth, land height and cutoff
+blank 40 40 3
+digest elevation-file
+elevfile -
+tab 3
+ghost 1 37 38 42 0                 # house: snapped to its tiles
+placeghost 1
+ghost 1 209 42 40 0                # trojan horse
+placeghost 1
+ghost 1 32 44 41 1.0               # citizen, boarding the horse under the mouse
+placeghost 1 @42,40
+ghost 2 20 36 36 2.0               # clubman
+placeghost 2
+ghost 1 32 46 44 0                 # a second citizen
+placeghost 1
+digest ghost-place
+pickup @36,36                      # the clubman
+ghostat 40 46
+drop
+pickup @46,44                      # the second citizen, boarding the horse
+ghostat 43 40
+drop @42,40
+digest drop
+pickup @38,42                      # the house, then the move cancelled
+cancelmove
+digest cancel
+# the editor form's own events: the hide-UI box (EESEEHideUI posting EESEEChangeViewport), the quick save button
+check 0x12 0                       # unchecked: the UI hidden (the box shows the UI while checked, as the original); no views before tab 4
+view
+check 0x12 1                       # checked: the UI shown
+view
+click quicksave
+editorsave
+# the trigger tab (round 18): entering it sets the hide-UI box's two views; the condition and effect screens' events
+# with state (EESEECheckDisplay, EESEESliderChange, EESEEUseObjectArea) through their controls, then their digest
+tab 4
+view
+check 0x12 0                       # unchecked: the full view, the UI hidden
+view
+trigger 4                          # an area and an object: the effects' area/object lists
+newentry
+trigger 3
+newentry
+trigger 1                          # a game condition: its check boxes show their fields, the hour slider its label
+newentry
+ctype 6
+ui c
+ctl c check 0 1
+ctl c check 1 1
+ctl c check 2 1
+ctl c slide 0 13
+ui c
+ctl c check 1 0
+ctl c slide 0 23
+ui c
+trigger 2                          # game effects: the daylight hour's and the cinematic's sliders
+newentry
+etype 5 0
+ctl e slide 0 7
+ui e
+etype 5 4
+ctl e slide 0 17
+ui e
+etype 6 1                          # AI effects: a military group's area/object radios
+ctl e radio 1
+ui e
+ctl e radio 0
+ui e
+etype 6 0                          # a military target's
+ctl e radio 2
+ui e
+ctl e radio 3
+ui e
+ctl e radio 2                      # back to areas (the area control is this type's third radio)
+ui e
+# the effects' own events (round 18): the military group's object lists, the AI attribute combo, the dialogue's
+# camera scroll slider, the flare's and the camera script's area/object radios
+etype 6 1                          # create AI military group
+ctl e list 0 0                     # an object to the group
+ui e
+ctl e list 1 0                     # and back
+ui e
+etype 6 5                          # set AI attribute
+ctl e combo 1 2
+ui e
+ctl e combo 1 60
+ui e
+etype 4 2                          # send dialogue
+ctl e slide 0 5
+ui e
+etype 2 11                         # minimap flare
+ctl e radio 1
+ui e
+ctl e radio 0
+ui e
+etype 2 1                          # script camera: move to and face
+ctl e radio 1
+ctl e radio 3
+ui e
+ctl e radio 0
+ctl e radio 2
+ui e
+# round 19: the map tab's elevation file combo (EEUIFSEEMapType), the unit tab's sort (EEUIFSEESortUnitList), the
+# player tab's start epoch (EESEEChangeStartEpoch) and the game page's unit limit (EESEEGameUnitLimit)
+tab 0
+combo 0x75 1                       # an elevation file: its four boxes shown
+controls 0x7d 0x7c 0x79 0x78
+combo 0x75 0                       # none: hidden
+controls 0x7d 0x7c 0x79 0x78
+tab 3
+unitlist
+radio 0x3ef                        # by epoch
+unitlist
+radio 0x3ee                        # alphabetical
+unitlist
+radio 0x3ea                        # sea units
+unitlist
+radio 1000                         # world units
+unitlist
+tab 5
+epoch 1 0 14
+epoch 1 5 14
+epoch 1 5 3
+epoch 1 9 2
+epoch 0 3 14
+slider 0x160 300                   # the unit limit: per player
+controls 0x16a 0x162
+slider 0x160 1000
+controls 0x16a 0x162
+# round 20: the click's and the lasso's own code (EE-SIM draws nothing, so the picker finds no unit), a deletion
+# of a unit that does not exist
+tab 0
+blank 40 40 3
+tab 3
+place 1 32 40.5 40.5 0             # citizen
+place 1 32 41.5 40.5 1.5
+place 2 20 44.5 38.5 3.14          # clubman
+select @40,40
+add @41,40
+selection
+mouseclick 300 200 1               # while rotating: nothing
+selection
+mouseclick 300 200                 # nothing under the mouse: the selection cleared
+selection
+add @40,40
+add @41,40
+lasso add 0 0 1024 600
+selection
+lasso addremove 0 0 1024 600 32
+selection
+lassorect 0 0 1024 600
+selection
+lasso select 0 0 1024 600
+selection
+add @44,38
+add @40,40
+delete 99999
+selection
+delete 2 first
+units
+# R5b.5 sixth round: the scenario manager's lists as the trigger screens change them (sm: new, sort, up, down,
+# delete, dup; fill sets every element's references from its place, state prints them and the name lists)
+sm state
+sm new 4
+sm new 4
+sm new 4
+sm new 3
+sm new 3
+sm new 3
+sm new 1
+sm new 1
+sm new 1
+sm new 2
+sm new 2
+sm new 2
+sm new 2
+sm new 0
+sm new 0
+sm new 0
+sm fill
+sm state
+sm dup 4 2
+sm dup 3 1
+sm dup 3 2
+sm dup 1 1
+sm dup 2 1
+sm dup 0 0
+sm state
+sm sort 4
+sm sort 3
+sm sort 1
+sm sort 2
+sm sort 0
+sm state
+sm down 4 1
+sm down 4 2
+sm up 4 2
+sm up 4 4
+sm down 3 1
+sm up 3 3
+sm down 1 1
+sm down 1 2
+sm up 1 1
+sm up 1 3
+sm down 2 1
+sm up 2 3
+sm down 0 0
+sm up 0 2
+sm state
+sm down 4 5
+sm down 3 5
+sm down 1 3
+sm down 2 5
+sm down 0 3
+sm up 4 1
+sm up 0 0
+sm state
+sm delete 4 0
+sm delete 4 3
+sm delete 3 0
+sm delete 3 2
+sm delete 1 0
+sm delete 1 2
+sm delete 2 0
+sm delete 2 3
+sm delete 0 1
+sm state
+sm new 1
+sm new 3
+sm dup 3 1
+sm sort 3
+sm state
+sm text
+sm export
+sm import 0 1 1
+sm export
+sm import 1 1 1
+sm import 1 1 0
+sm import 2 0 1
+sm import 2 0 0
+sm import 3 1 1
+sm import 4 1 1
+sm import 4 1 0
+sm export
+# editor screens round 1: every control of the editor form as made (FormDigest), the players as the player tab
+# writes them; then the player tab driven: its pages, tech lists, diplomacy grid, rows, copy to all, player count
+tab 5
+form 0 99999
+players
+changesel 0x15c 2                  # 4 players (EESECBMaxPlayer::ChangeSelection: SetPlayerCount)
+radio 0x15d                        # player page 2 (EESETab::Check: SelectPage)
+form 0 99999 4
+radio 0x170                        # AI settings
+form 0 99999 4
+radio 0x12d                        # tech tree
+radio 0x14b                        # buildings (EESERBUnitTypes::Check: FillTechLists)
+check 0x15e 1                      # display epochs (RebuildTechLists)
+form 0 99999 5
+radio 0x15a                        # options: the diplomacy grid, wonders, teams locked
+buttonup 1245                      # players 1 and 2 allied
+buttonup 1260                      # players 2 and 3
+slider 0x164 5
+check 0x167 1
+form 0 99999 8
+radio 0x12c                        # page 1: all players' food cap and start epoch, copied to all (Set All Players)
+edit 400 777
+combo 406 3
+edit 427 Zed
+buttonup 0x144
+form 0 99999 4
+radio 0x170                        # AI settings: all players' cheat and citizens, copied to all
+check 409 1
+slider 416 40
+buttonup 0x144
+edit 442 1234                      # player 2's food cap
+tab 0                              # leave: Store, ApplyPlayerSettings
+players
+tab 5                              # Enter
+blank 40 40 3                      # a new map on the player tab: its Load
+form 0 99999 4
+players
+# editor screens round 2: the player combo's display mode after each player page (SelectPage shows it only on the
+# tech tree page)
+tab 5
+radio 0x12d                        # tech tree
+controls 0x149
+radio 0x15d                        # page 2
+controls 0x149
+radio 0x12d
+controls 0x149
+radio 0x170                        # AI settings
+controls 0x149
+radio 0x12d
+radio 0x12c                        # page 1
+controls 0x149
+radio 0x12d
+radio 0x15a                        # options
+controls 0x149
+# editor screens round 2: the trigger tab's object screen (EESETSObject, the form's controls 227..263): its two
+# modes, the generated names, the counts' clamp, the filter check boxes, two objects stored and loaded, the units
+# picked on the map, the list's buttons, the tab left and entered
+tab 4
+trigger 3
+form 227 263
+object
+tscreen new                        # the first object (none yet: the screen's group disabled)
+form 227 263
+object
+radio %229                        # object specification: owner, family, class, parent, counts
+form 227 263
+object
+changesel %238 3                   # a family (EESETSAComboBox::ChangeSelection: the generated name)
+object
+changesel %240 5                   # a class
+object
+changesel %236 2                   # an owner
+check %234 0                      # not dynamic
+changesel %240 0                   # any class: the family names it
+object
+changesel %238 0                   # any family: the owner names it
+object
+edit %231 3
+edit %233 2
+enter %233                        # Store (the counts clamped), the name
+form 230 234
+object
+buttonup %245                     # the filters: each check box's controls shown
+buttonup %247
+buttonup %250
+buttonup %258
+buttonup %260
+buttonup %262
+controls %245 %247 %250 %258 %260 %262
+form 245 263
+buttonup %250                     # a second click: the third state
+controls %250
+form 250 257
+changesel %251 4                   # an attribute, its range, percent
+edit %253 50
+edit %255 10
+check %257 1
+changesel %261 3                   # a state, the players
+changesel %259 1
+changesel %263 2
+changesel %248 2                   # near
+tscreen new                        # the first object stored, a second one
+object
+tscreen select 0                   # the first one loaded
+form 227 263
+object
+changesel %242 2                   # the second object as the parent: the name
+object
+tscreen select 1
+radio %228                        # select on map
+place 1 32 40.5 40.5 0
+place 1 32 41.5 40.5 1.5
+tsclick select @40,40              # EESETSAMouseClick: the unit list, the name
+form 243 244
+object
+tsclick add @41,40
+form 243 244
+object
+tscreen new                        # the units stored
+tscreen select 1
+form 227 263
+object
+tscreen dup
+object
+tscreen up
+object
+tscreen down
+object
+tscreen sort
+object
+tscreen name
+object
+tscreen delete
+object
+tab 0                              # left: Deactivate (the selection cleared)
+selection
+tab 4                              # entered: Activate
+form 227 263
+object
+# editor screens round 2: the trigger tab's trigger screen (EESETSTrigger, the form's controls 114..150): a trigger's
+# rows, operators (ChangeOperator), the rows' steps and removals, the timer, its store and load, the list's buttons
+tab 4
+trigger 0
+form 114 150
+triggerstate
+tscreen new
+form 114 150
+triggerstate
+changesel %128 2                   # the first condition, not, delay and effect (stored on the next change)
+check %126 1
+edit %132 15
+changesel %134 3
+check %146 1                       # on, the timer (its event shows the duration), looping, in cinematics
+check %147 1
+edit %148 30
+check %149 1
+check %150 1
+changesel %130 0                   # "and": ChangeOperator, a second condition row
+form 114 150
+triggerstate
+changesel %129 1
+check %127 1
+changesel %131 1                   # "or" on the second row: a third one, the rows one on
+form 114 150
+triggerstate
+changesel %136 1                   # the effects: "or", a second row, "and" on it
+changesel %135 2
+edit %133 7
+changesel %137 0
+form 114 150
+triggerstate
+fire %142                      # the condition rows one back
+form 119 125
+fire %143                      # and on
+fire %144
+fire %145
+form 114 150
+triggerstate
+fire %139                      # the second condition removed
+triggerstate
+fire %138                      # the first
+triggerstate
+fire %141                      # the effects
+fire %140
+form 114 150
+triggerstate
+check %147 0                       # the timer off: stored as 0
+tscreen new
+tscreen select 0
+form 114 150
+triggerstate
+tscreen dup
+triggerstate
+tscreen delete
+triggerstate
+tab 0
+tab 4
+form 114 150
+triggerstate
+# editor screens round 2: the unit tab (EESEUnit, the form's controls 55..73): the palettes, owners and sorts
+# relisting the classes (RefreshUnitList), the cargo of a selected transport (UpdateSelection, ShowCargo), the tab
+# left and entered
+tab 3
+form 55 73
+radio %60                       # air units (EEUIFSEBUnitType::Check, then the sort event)
+fire %60
+unitlist
+radio %62                       # structures
+fire %62
+unitlist
+radio %63                       # heroes
+fire %63
+unitlist
+radio %64                       # resources
+fire %64
+unitlist
+radio %56                          # world: the player combo hidden
+controls 0x149
+unitlist
+radio %61                       # naval units
+fire %61
+unitlist
+radio %57                          # players: the combo shown
+controls 0x149
+unitlist
+radio %68                          # by family
+unitlist
+radio %67                          # by epoch
+unitlist
+buttonup %59                       # land units
+unitlist
+radio %66                          # by name
+unitlist
+form 55 73
+blank 40 40 3
+ghost 1 209 42 40 0                # a trojan horse and two citizens boarding it
+placeghost 1
+ghost 1 32 44 41 1.0
+placeghost 1 @42,40
+ghost 1 32 44 42 1.0
+placeghost 1 @42,40
+select @42,40                      # the horse: its cargo listed
+form 55 73
+clear
+form 55 73
+tab 0                              # left
+controls 0x149
+tab 3                              # entered
+controls 0x149
+form 55 73
+# editor screens round 3: the unit tab's placement state (EESEUnit::SelectUnitType's unit, wall and gate tools, the
+# build tools' Build and Cancel calling PlaceWall/EndWall and PlaceGate/EndGate, a palette or owner change cancelling
+# them in RefreshUnitList, Leave ending the placement); the structures palette first
+tab 3
+radio %62
+fire %62
+unittab
+unitpick Airport                   # a plain structure: placing it
+unittab
+unitpick Palisades                 # a wall technology: the wall tool
+unittab
+unitbuild wall 36 44 36 38         # PlaceWall for the combo's player
+units
+unitbuild cancel                   # EndWall
+unittab
+unitpick Gate_-_Bamboo             # a gate: the gate tool
+unittab
+unitbuild gate 36 41 2             # PlaceGate on the wall
+units
+unitbuild cancel                   # EndGate
+unittab
+unitpick Barbed                    # a wall again, then the land palette: the tool cancelled, relisted
+unittab
+radio %59
+fire %59
+unittab
+unitlist
+unitpick 120mm                     # a land unit for the players
+unittab
+radio %56                          # World: relisted for gaia, the combo hidden
+controls 0x149
+unittab
+unitlist
+radio %64                          # resources for gaia
+fire %64
+unitlist
+unitpick B                         # the first resource starting with B
+unittab
+radio %57                          # Players again
+unittab
+tab 0                              # Leave: the placement ended
+unittab
+tab 3
+unittab
+form 55 73
+# editor screens round 3: the trigger tab itself (EESETriggerScreen): its list and sub-screens' selections after
+# each sub-tab, list button and Enter, a sub-tab through its radio's event, the hide-UI box (Disable, Enable), the
+# tab left and entered; then its own controls (the form's 97..113)
+tab 4
+tscreenstate
+trigger 0
+tscreenstate
+tscreen new
+tscreen new
+tscreenstate
+tscreen select 0
+tscreenstate
+tscreen down
+tscreenstate
+tscreen up
+tscreenstate
+tscreen up
+tscreenstate
+tscreen dup
+tscreenstate
+tscreen sort
+tscreenstate
+tscreen name
+tscreenstate
+tscreen delete
+tscreenstate
+trigger 1
+tscreenstate
+radio %101                         # the object sub-tab through its radio
+tscreenstate
+form 97 113
+tscreen new
+tscreenstate
+tscreen select 9
+tscreenstate
+check 0x12 1
+form 97 113
+check 0x12 0
+tscreenstate
+radio %99                          # the condition sub-tab
+tscreenstate
+tscreen new
+tscreen new
+tscreen new
+tscreenstate
+tscreen select 2                   # the last one deleted: the new last one selected
+tscreen delete
+tscreenstate
+tscreen select 0
+tscreen delete
+tscreenstate
+tscreen delete
+tscreenstate                       # empty: the name and buttons hidden
+form 103 113
+tab 0
+tscreenstate
+form 97 113
+tab 4
+tscreenstate
+form 97 113
+# round 4 of the editor lane: the effect types (EESETSET*). Every type and action on the first effect: its controls
+# (group 13) after the change, values typed, the name refreshed (UpdateName), stored by selecting the second effect
+# and loaded back (Store, VirtualC, Show, Load), the controls and every effect again
+tab 4
+trigger 2
+newentry
+newentry
+tscreenstate
+tscreen select 0                   # effect type 1 action 0
+etype 1 0
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 1
+etype 1 1
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 2
+etype 1 2
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 3
+etype 1 3
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 4
+etype 1 4
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 5
+etype 1 5
+form 0 999 13
+ectl scen 2 1
+ectl ecombo 1 3
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 6
+etype 1 6
+form 0 999 13
+ectl scen 3 1
+ectl ecombo 0 4
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 7
+etype 1 7
+form 0 999 13
+ectl ecombo 1 2
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 8
+etype 1 8
+form 0 999 13
+ectl ecombo 0 3
+ectl ecombo 1 1
+ectl edit 0 12
+ctl e check 0 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 9
+etype 1 9
+form 0 999 13
+ectl player 0 2
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 10
+etype 1 10
+form 0 999 13
+ectl text 0 Class_Y
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 11
+etype 1 11
+form 0 999 13
+ectl edit 0 45
+ctl e check 0 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 1 action 12
+etype 1 12
+form 0 999 13
+ectl ecombo 0 2
+ectl ecombo 1 1
+ectl edit 0 7
+ctl e check 0 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 0
+etype 2 0
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 1
+etype 2 1
+form 0 999 13
+ctl e radio 1
+ctl e radio 3
+ectl scen 1 1
+ctl e check 1 1
+ctl e slide 0 30
+ctl e slide 1 60
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 2
+etype 2 2
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 3
+etype 2 3
+form 0 999 13
+ectl player 1 3
+ectl ecombo 1 2
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 4
+etype 2 4
+form 0 999 13
+ectl ecombo 1 25
+ctl e combo 2 1
+ectl edit 0 300
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 5
+etype 2 5
+form 0 999 13
+ectl ecombo 1 5
+ctl e radio 3
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 6
+etype 2 6
+form 0 999 13
+ectl edit 0 9
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 7
+etype 2 7
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 8
+etype 2 8
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 9
+etype 2 9
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 10
+etype 2 10
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 2 action 11
+etype 2 11
+form 0 999 13
+ctl e radio 1
+ectl scen 1 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 3 action 0
+etype 3 0
+form 0 999 13
+ectl scen 0 0
+ectl ecombo 1 2
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 4 action 0
+etype 4 0
+form 0 999 13
+ectl text 0 boom.wav
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 4 action 1
+etype 4 1
+form 0 999 13
+ectl ecombo 1 1
+ctl e radio 1
+ectl text 0 a_line
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 4 action 2
+etype 4 2
+form 0 999 13
+ectl player 0 2
+ectl edit 0 5
+ectl edit2 1 hello
+ectl text 0 talk.mp3
+ctl e slide 0 4
+ectl scen 1 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 4 action 3
+etype 4 3
+form 0 999 13
+ectl player 0 1
+ectl edit 0 3
+ectl edit2 0 chat_text
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 0
+etype 5 0
+form 0 999 13
+ctl e slide 0 9
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 1
+etype 5 1
+form 0 999 13
+ectl edit 0 120
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 2
+etype 5 2
+form 0 999 13
+ctl e combo 1 2
+ctl e radio 1
+ctl e combo 2 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 3
+etype 5 3
+form 0 999 13
+ctl e combo 1 1
+ctl e radio 0
+ctl e combo 2 0
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 4
+etype 5 4
+form 0 999 13
+ctl e slide 0 12
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 5
+etype 5 5
+form 0 999 13
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 5 action 6
+etype 5 6
+form 0 999 13
+ctl e check 0 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 0
+etype 6 0
+form 0 999 13
+ctl e radio 1
+ctl e radio 3
+ctl e radio 5
+ectl scen 1 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 1
+etype 6 1
+form 0 999 13
+ctl e list 0 0
+ctl e list 0 0
+ctl e check 0 1
+ctl e radio 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 2
+etype 6 2
+form 0 999 13
+ectl scen 1 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 3
+etype 6 3
+form 0 999 13
+ectl scen 1 2
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 4
+etype 6 4
+form 0 999 13
+ctl e radio 1
+ctl e combo 1 3
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 5
+etype 6 5
+form 0 999 13
+ctl e combo 1 4
+ctl e slide 0 3
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+tscreen select 0                   # effect type 6 action 6
+etype 6 6
+form 0 999 13
+ctl e combo 1 1
+ctl e combo 2 2
+ctl e combo 3 1
+erefresh
+tscreen select 1
+tscreen select 0
+form 0 999 13
+effectstate
+# round 4: a sub-tab entered with its stored selection past its list (ShowTab's fallback to the list's last line):
+# three conditions, the last selected, the trigger sub-tab entered, the last deleted behind it, the condition sub-tab
+# entered by ShowTab; then the second selected and deleted behind the area and trigger sub-tabs, entered by its radio
+tab 4
+trigger 1
+tscreen new
+tscreen new
+tscreen new
+tscreen select 2
+tscreenstate
+trigger 0
+sm delete 1 3
+trigger 1
+tscreenstate
+form 97 113
+tscreen select 1
+trigger 4
+trigger 0
+sm delete 1 2
+radio %101
+radio %99
+tscreenstate
+form 97 113
+# round 5 of the editor lane: the condition types (EESETSCT*). Every type on the first condition: its controls
+# (group 12) after the change, values set, the name refreshed (RefreshControls), stored by selecting the second
+# condition and loaded back (Store, Hide, Show, Load), the controls and every condition again; then the sub-tab left
+# and entered (Activate)
+tab 4
+trigger 1
+newentry
+newentry
+tscreenstate
+tscreen select 0                   # condition type 2: player attribute
+ctype 2
+form 0 999 12
+cctl player 0 2
+cctl combo 0 23
+cctl combo 1 3
+cctl edit 0 150
+ctl c radio 1
+cctl player 1 3
+cctl combo 2 40
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 0                   # condition type 3: player research
+ctype 3
+form 0 999 12
+cctl player 0 3
+cctl combo 0 5
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 0                   # condition type 4: trigger attribute
+ctype 4
+form 0 999 12
+cctl scen 0 1
+ctl c check 0 1
+ctl c check 1 1
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 0                   # condition type 5: diplomacy
+ctype 5
+form 0 999 12
+cctl player 0 2
+cctl player 1 4
+cctl combo 0 2
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 0                   # condition type 6: game
+ctype 6
+form 0 999 12
+ctl c check 0 1
+cctl combo 0 1
+ctl c check 1 1
+cctl edit 0 300
+cctl edit 1 100
+ctl c check 2 1
+ctl c slide 0 15
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 0                   # condition type 7: chat message
+ctype 7
+form 0 999 12
+cctl text 0 hello_there
+ui c
+crefresh
+tscreen select 1
+tscreen select 0
+form 0 999 12
+conditionstate
+tscreen select 1                   # the second: its type shown, then the first's (Load's type switch)
+ctype 5
+tscreen select 0
+ui c
+conditionstate
+trigger 0
+trigger 1
+ui c
+tscreenstate
+# round 5: the AI attribute's float slider dragged (its UIESliderChange's modifier: 1 / the behaviour's scale)
+tab 4
+trigger 2
+etype 6 5
+ctl e combo 1 2
+ui e
+ctl e slide 2 500
+ui e
+ctl e slide 2 7
+ui e
+ctl e combo 1 60
+ctl e slide 2 3
+ui e
+ctl e combo 1 10
+ctl e slide 2 50
+ui e
+ctl e combo 1 11
+ctl e slide 2 50
+ui e
+ctl e combo 1 12
+ctl e slide 2 50
+ui e
+# round 5: the condition and effect screens' own slots: the list's buttons on each (New, Duplicate, Up, Down, Sort,
+# Delete), a name and a description typed and stored (Store's texts), the sub-tab left and entered
+tab 4
+trigger 1
+tscreen select 1
+edit 0x7db Named_condition
+edit 0x963 condition_text
+tscreen select 0
+tscreen select 1
+conditionstate
+tscreen dup
+tscreenstate
+conditionstate
+tscreen up
+tscreen down
+tscreen sort
+tscreenstate
+conditionstate
+tscreen delete
+tscreenstate
+conditionstate
+form 97 113
+trigger 2
+tscreen select 1
+edit 0x7db Named_effect
+edit 0x963 effect_text
+tscreen select 0
+tscreen select 1
+effectstate
+tscreen new
+tscreen dup
+tscreenstate
+effectstate
+tscreen up
+tscreen down
+tscreen sort
+tscreenstate
+effectstate
+tscreen delete
+tscreenstate
+effectstate
+form 97 113
+ui e
+trigger 0
+trigger 2
+ui e
+tscreenstate
+# round 6 of the editor lane: the area screen (EESETSArea). Three areas made, the first two given a rectangle and an
+# anchor through the scenario manager (a person paints them with the mouse), each loaded; the mode combo box
+# (EESEEAreaCheck: SetAreaMode) with and without the UI hidden, the centre button (EESEECenterCameraOnArea), a name
+# and a text stored, the list's buttons, the sub-tab left and entered
+tab 4
+trigger 4
+tscreenstate
+areastate
+form 0 999 11
+tscreen new
+tscreen new
+tscreen new
+tscreenstate
+areastate
+areaset 2 10 12 20 30
+areapoint 3 7 9
+areaset 4 5 6 15 16
+areapoint 4 8 8
+tscreen select 0
+areastate
+form 0 999 11
+tscreen select 1
+areastate
+form 0 999 11
+combo 0x898 1                      # point mode
+areastate
+form 0 999 11
+combo 0x898 0                      # rectangle mode
+areastate
+tscreen select 2
+areastate
+combo 0x898 1
+areastate
+fire 0x89a                         # centre the camera on the area
+areastate
+check 0x12 1                       # checked: the UI shown, so the mode switch sets the label and button
+combo 0x898 0
+areastate
+form 0 999 11
+check 0x12 0
+combo 0x898 1
+edit 0x7db Named_area
+edit 0x963 area_text
+tscreen select 0                   # the third stored: its name, text, mode and anchor
+areastate
+tscreen select 2
+areastate
+tscreen dup
+tscreenstate
+areastate
+tscreen up
+tscreen down
+tscreen sort
+tscreenstate
+areastate
+tscreen delete
+tscreenstate
+areastate
+form 0 999 11
+trigger 0
+areastate
+form 0 999 11
+trigger 4
+areastate
+form 0 999 11
+# round 6: round 5's gaps. The chat condition's Enter (its text box's event stores the condition); the labels'
+# alignments as one type is hidden and another shown (diplomacy, then player attribute, game, diplomacy, then the
+# sub-tab left and entered: Activate shows the type without a Load); the effect controls after the last effect is
+# deleted (no Load follows the delete)
+tab 4
+trigger 1
+tscreen select 0
+ctype 7
+cctl text 0 typed_chat
+enter 0x915
+conditionstate
+align c
+ctype 5
+align c
+ctype 2
+align c
+ctype 6
+align c
+ctype 5
+align c
+trigger 0
+trigger 1
+align c
+ui c
+trigger 2
+align e
+tscreen delete
+tscreen delete
+ui e
+align e
+tscreen delete
+tscreenstate
+ui e
+align e
+effectstate
+# round 6: the map tab (EEUIFSEMap): its kind radio buttons (UIRBMap::Check), the elevation file's boxes in each
+# kind, the create button (UIBMap: CreateMap) for a seeded random map, a blank map and a random map, the tab entered
+tab 0
+form 0 999 1
+radio 0x6f
+form 0 999 1
+radio 0x6d
+form 0 999 1
+edit 0x70 4321
+combo 0x72 0
+combo 0x6a 1
+buttonup 0x65
+seed
+digest mapseed
+radio 0x6e
+form 0 999 1
+combo 0x75 1
+form 0 999 1
+radio 0x6f
+combo 0x75 1
+controls 0x7d 0x7c 0x79 0x78 0x6c 0x67
+radio 0x6e
+controls 0x7d 0x7c 0x79 0x78 0x6c 0x67
+combo 0x75 0
+combo 0x6b 2
+combo 0x6c 3
+combo 0x69 1
+buttonup 0x65
+seed
+digest mapblank
+radio 0x6f
+buttonup 0x65
+seed
+form 0 999 1
+digest maprandom
+tab 3
+tab 0
+form 0 999 1
+# round 6: the instructions tab (EESEInstructions): its controls as made, texts typed, the tab left (Store) and the
+# scenario's media texts, the texts changed and the tab entered again (Enter, Load), a text box's Enter (EESEEFindText)
+tab 6
+form 0 9999 7
+media
+edit 0x453 Do_this_first
+edit 0x455 After_it_all
+edit %889 Hint_one
+edit %890 Long_ago
+tab 0
+media
+edit 0x453 changed
+edit %890 changed_too
+tab 6
+form 0 9999 7
+media
+enter 0x453
+form 0 9999 7
+tab 0
+media
+# editor screens round 7: the editor form (EEUIFScenarioEditor): the trigger-only save's report (Ctrl+S) as the
+# scenario stands, then over new entries and a fixed set of changes (TriggerReport); the form's state as the tabs
+# change, the load text, the game view, a store and a resume; its selection members called directly (a trojan horse
+# with cargo room, a citizen, a clubman)
+trigreport
+sm new 0
+sm new 0
+sm new 0
+sm new 1
+sm new 1
+sm new 2
+sm new 2
+sm new 2
+sm new 3
+sm new 3
+sm new 3
+sm new 4
+sm new 4
+sm state
+trigreport
+trigreport setup
+formstate
+tab 2
+formstate
+tab 5
+formstate
+tab 1
+formstate
+tab 3
+formstate
+loadtext Loading_the_terrain
+formstate
+loadtext -
+formstate
+gameview 0 0 1024 700 1
+formstate
+gameview 0 0 1024 606 0
+formstate
+formcall store
+formcall resume
+formstate
+blank 40 40 3
+ghost 1 209 42 40 0
+placeghost 1
+place 1 32 36.5 44.5 0
+place 2 20 44.5 44.5 0
+units
+fsel add @42,40
+formstate
+fsel add @36,44
+fsel add @44,44
+fsel add @42,40
+formstate
+unittab
+fsel remove @36,44
+formstate
+fsel first
+formstate
+unittab
+fsel remove @44,44
+formstate
+fsel add @36,44
+fsel add @42,40
+formstate
+fsel clear
+formstate
+unittab
+tab 0
+formstate
+# editor screens round 8: the terrain tab (its lists, the preview, the paint radios and action, the mouse, leaving and
+# entering), the brush group's highlight, the player tab's tech lists (Fill, the marked lines, the sorts)
+tab 2
+terrainstate
+terrainpick 3
+terrainstate
+terraincolor 5
+terrainstate
+terrainpaint 30 36 33 33
+terrainpick 0
+terraincolor 2
+terrainpaint 36 40 38 38
+digest terrain8
+radio 0xca                         # bulldozer: the terrain controls hidden
+terrainstate
+terrainpaint 34 36 36 34
+digest bulldoze8
+radio 0xc8
+terrainstate
+radio 4                            # a medium brush
+terrainmouse 10 10
+terrainstate
+terrainmouse 3000 3000
+terrainstate
+terrainmouse update
+terrainstate
+brushhl 10.3 20.7 0
+terrainstate
+brushhl 10.3 20.7 1
+terrainstate
+brushhl -3.6 5.5 1
+terrainstate
+terrainpick 7
+tab 0                              # Leave
+terrainstate
+tab 2                              # Enter
+terrainstate
+terrainpick 9999
+terrainstate
+tab 5
+radio 0x12d                        # tech tree
+radio 0x14b
+techstate
+techfill 0x154 0 2
+techstate
+techfill 0x155 1 1
+techstate
+radio 0x14d
+techstate
+check 0x15e 0
+techstate
+techfill 0x154 3 3
+techstate
+check 0x15e 1
+radio 0x14c
+techstate
+techfill 0x155 0 0
+techstate
+tab 0

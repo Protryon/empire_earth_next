@@ -234,7 +234,7 @@ def load_map(map_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__.split("\n", 2)[2])
-    ap.add_argument("--data", default="open")
+    ap.add_argument("--data", default="open", help="open (default: build/open_data/tree) or a tree directory")
     ap.add_argument("--slot", default="profile")
     ap.add_argument("--exe", type=pathlib.Path, default=sim.DEFAULT_EXE)
     ap.add_argument("--hz", type=float, default=250)

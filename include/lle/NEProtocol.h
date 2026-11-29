@@ -1,120 +1,66 @@
-// C:\EEX\Low-Level Engine\Network Engine\NEProtocol.h (RECONSTRUCTION; NEProtocol.cpp 0x4440f..0x44c71). A network
-// protocol plug-in (a PIMModule of type 'ntwk'): a table of its 30 NPIM* entry points (GetProcAddress'ed by the
-// ctor in alphabetical order, +0x00..+0x74) plus traffic counters. NEServer / NEConnection objects wrap the plug-in's
-// server / connection handles; the plug-in is handed a pointer to the wrapper (whose first member is the handle).
-// Inline members are exported COMDATs emitted by NEMessageManager.cpp (0x4027f..0x40369, declaration order).
+// C:\EEX\Low-Level Engine\Network Engine\NEProtocol.h (RECONSTRUCTION; NEProtocol.cpp 0x4440f..0x44c71). The network
+// protocol: the game's one, TCP/IP, over its plug-in (rust/crates/ee_net/src/net_tcp), with the registry of protocols and the
+// traffic counters. Whole in Rust (ee_net ffi_protocol.rs; PORT_LEARNINGS "LLE Network Engine, round 7"): a
+// NEProtocol* is the Rust protocol (the class has no data); the class keeps the members the game calls, each
+// forwarding. The Rust server and client call the protocol themselves.
+// A connection (NEConnection*) and a published server (NEServer*) are the plug-in's own handles (round 5).
 #ifndef LLE_NEPROTOCOL_H
 #define LLE_NEPROTOCOL_H
+#include "lle/LLEForward.h"
 
+#include <string.h>
+#include <string>
 #include <vector>
-#include "lle/PIMModule.h"
+#include "rust/net/net.h"
 
-class NEConnection;
-class NEProtocol;
-class NEProtocolConfiguration;
-class NEServer;
-class TSEvent;
+class NEConnection;                         // the plug-in's connection handle (ee_net_tcp's Connection), never defined
+class NEServer;                             // the plug-in's server handle (ee_net_tcp's Server), never defined
 
-LLE_API long NEInitialize(FSFileSpec& inDirectory);
-void NEShutdown(bool inForced);   // Network Engine.cpp's shutdown hook (deletes the protocols)
+// Registers the network protocol, TCP/IP (the original loaded every 'ntwk' plug-in in the directory; the one there
+// was is linked in, Rust: ee_net net_tcp) after the shutdown hook that frees the protocols; fails if its plug-in is
+// not usable (ee_net ffi_protocol.rs)
+inline long NEInitialize(FSFileSpec&) { return ee_net_initialize(); }
 
-class LLE_API NEProtocol {                 // proven sizeof 0x84 (NEInitialize: operator new(0x84); implicit
-    friend LLE_API long NEInitialize(FSFileSpec& inDirectory);   // operator= copies 0x21 dwords)
-    friend void NEShutdown(bool inForced);
-    friend class NEConnection;
-    friend class NEServer;
-    friend class NESynchronousServer;   // AllowNewPlayers/ResetXfer call the private members directly
+class LLE_API NEProtocol : URustView {
 public:
-    long Connect(const UString& inName, const UString& inHost, const UWideString& inAddress, unsigned long inPort,
-                 TSEvent* inEvent, NEConnection*& outConnection, unsigned long inTimeout);
-    long ConnectForXfer(const NEConnection*& inConnection, unsigned long inPort, TSEvent* inEvent,
-                        NEConnection*& outConnection);
+    static unsigned long GetCount() { return ee_net_pr_count(); }
+    // the registered protocol at an index, or a beyond-end error
+    static long GetProtocol(unsigned long inIndex, NEProtocol*& outProtocol)
+    {
+        return ee_net_pr_get((uint32_t)inIndex, reinterpret_cast<EeNetProtocol**>(&outProtocol));
+    }
+    // the network adapters' descriptions (the list cleared first) -> how many
     unsigned long EnumerateNetworkAdapters(std::vector<UWideString>& outAdapters)
-        { return (*this->mEnumerateNetworkAdapters)(outAdapters); }
-    unsigned long GetBytesReceived() { return this->mBytesReceived; }
-    unsigned long GetBytesSent() { return this->mBytesSent; }
-    long GetClientAddress(const NEServer* inServer, unsigned long inIndex, UWideString& outAddress)
-        { return (*this->mGetClientAddress)(inServer, inIndex, outAddress); }
-    long GetConfiguration(NEProtocolConfiguration*& outConfiguration)
-        { return (*this->mGetConfiguration)(outConfiguration); }
-    static unsigned long GetCount() { return NEProtocol::sProtocols.size(); }
-    long GetDetectedGame(unsigned long inIndex, UString& outName, UString& outHost, UWideString& outAddress)
-        { return (*this->mGetDetectedGame)(inIndex, outName, outHost, outAddress); }
-    unsigned long GetDetectedGameCount() { return (*this->mGetDetectedGameCount)(); }
-    UWideString& GetLocalAddress(unsigned long inAdapter) { return (*this->mGetLocalAddress)(inAdapter); }
-    const UString& GetName() const { return this->mModule->GetName(); }
-    static long GetProtocol(unsigned long inIndex, NEProtocol*& outProtocol);
-    unsigned long GetProtocolType() { return (*this->mGetProtocolType)(); }
-    long GetStatus(const UWideString& inName, unsigned long inPort) { return (*this->mGetStatus)(inName, inPort); }
-    long Publish(const UString& inName, const UWideString& inAddress, unsigned long inPort, TSEvent* inAcceptEvent,
-                 TSEvent* inReceiveEvent, TSEvent* inXferEvent, NEServer*& outServer, bool inAllowNewConnections,
-                 bool inAnnounce, unsigned long inMaxConnections);
-    void ResetClientConnection(const NEServer* inServer, unsigned long inIndex)
-        { (*this->mResetClientConnection)(inServer, inIndex); }
-    long SearchForGame(const UString& inHost, const UString& inName, bool inStart)
-        { return (*this->mSearchForGame)(inHost, inName, inStart); }
-    long SendSingle(const UString& inHost, unsigned short inPort, const unsigned char* inData, unsigned long inLength);
-    long SetConfiguration(NEProtocolConfiguration* inConfiguration) { return (*this->mSetConfiguration)(inConfiguration); }
-    long XferReceive(unsigned long inSize, unsigned char* outBuffer, unsigned long& outReceived);
+    {
+        outAdapters.clear();
+        return ee_net_pr_enumerate_adapters(this->Rust(), NEProtocol::AddTo, &outAdapters);
+    }
+    // an adapter's address, in a string the protocol keeps (the next call overwrites it)
+    UWideString& GetLocalAddress(unsigned long inAdapter)
+    {
+        static UWideString sAddress;
+        ee_net_pr_local_address(this->Rust(), (uint32_t)inAdapter, NEProtocol::SetTo<UWideString>, &sAddress);
+        return sAddress;
+    }
+    long GetStatus(const UWideString& inName, unsigned long inPort) { return ee_net_pr_status(this->Rust()); }
+    // one datagram to a host and port
+    long SendSingle(const UString& inHost, unsigned short inPort, const unsigned char* inData, unsigned long inLength)
+    {
+        return ee_net_pr_send_single(this->Rust(), reinterpret_cast<const uint8_t*>(static_cast<const char*>(inHost)),
+                                     inHost.GetLength(), inPort, inData, (uint32_t)inLength);
+    }
+    // the plug-in's text answers into the engine's strings (EeNetPrSink)
+    template <class T> static void SetTo(void* inContext, const uint8_t* inBytes, size_t inLength)
+    {
+        *static_cast<T*>(inContext) = std::string(reinterpret_cast<const char*>(inBytes), inLength).c_str();
+    }
+    static void AddTo(void* inContext, const uint8_t* inBytes, size_t inLength)
+    {
+        static_cast<std::vector<UWideString>*>(inContext)->push_back(
+            UWideString(std::string(reinterpret_cast<const char*>(inBytes), inLength).c_str()));
+    }
+    EeNetProtocol* Rust() const { return reinterpret_cast<EeNetProtocol*>(const_cast<NEProtocol*>(this)); }
 
-private:
-    NEProtocol(PIMModule* inModule);
-    ~NEProtocol();
-    long Accept(const NEServer* inServer, NEConnection*& outConnection);
-    long AcceptForXfer(const NEServer* inServer, NEConnection*& outConnection);
-    long Activate() { return (*this->mActivate)(); }
-    void AllowNewConnections(const NEServer* inServer, bool inAllow);
-    long Close(NEConnection* inConnection);
-    long Close(NEServer* inServer);
-    long Deactivate() { return (*this->mDeactivate)(); }
-    bool IsAlive(NEConnection* inConnection) { return (*this->mIsAlive)(inConnection); }
-    long Receive(NEConnection* inConnection, unsigned long inSize, unsigned char* outBuffer,
-                 unsigned long& outReceived);
-    long ReceiveFrom(NEServer* inServer, unsigned long inSize, unsigned char* outBuffer, unsigned long& outReceived,
-                     unsigned long& outIndex);
-    void ResetXfer(NEServer* inServer) { (*this->mResetXfer)(inServer); }
-    long Send(NEConnection* inConnection, const unsigned char* inData, unsigned long inLength);
-    long SendTo(NEServer* inServer, unsigned long inIndex, const unsigned char* inData, unsigned long inLength);
-    long XferSendTo(NEServer* inServer, unsigned long inIndex, const unsigned char* inData, unsigned long inLength);
-
-    // the plug-in's entry points (NPIM<name>), +0x00..+0x74
-    long (*mAccept)(const NEServer*, NEConnection*);
-    long (*mAcceptForXfer)(const NEServer*, NEConnection*);
-    long (*mActivate)();
-    void (*mAllowNewConnections)(const NEServer*, bool);
-    long (*mCloseConnection)(NEConnection*);
-    long (*mCloseServer)(NEServer*);
-    long (*mConnect)(const UString&, const UString&, const UWideString&, unsigned long, TSEvent*, NEConnection*,
-                     unsigned long);
-    long (*mConnectForXfer)(const NEConnection*, unsigned long, TSEvent*, NEConnection*);
-    long (*mDeactivate)();
-    unsigned long (*mEnumerateNetworkAdapters)(std::vector<UWideString>&);
-    long (*mGetClientAddress)(const NEServer*, unsigned long, UWideString&);
-    long (*mGetConfiguration)(NEProtocolConfiguration*&);
-    long (*mGetDetectedGame)(unsigned long, UString&, UString&, UWideString&);
-    unsigned long (*mGetDetectedGameCount)();
-    UWideString& (*mGetLocalAddress)(unsigned long);
-    unsigned long (*mGetProtocolType)();
-    long (*mGetStatus)(const UWideString&, unsigned long);
-    bool (*mIsAlive)(NEConnection*);
-    long (*mPublish)(const UString&, const UWideString&, unsigned long, TSEvent*, TSEvent*, TSEvent*, NEServer*, bool,
-                     bool, unsigned long);
-    long (*mReceive)(NEConnection*, unsigned long, unsigned char*, unsigned long&);
-    long (*mReceiveFrom)(NEServer*, unsigned long, unsigned char*, unsigned long&, unsigned long&);
-    void (*mResetClientConnection)(const NEServer*, unsigned long);
-    void (*mResetXfer)(NEServer*);
-    long (*mSearchForGame)(const UString&, const UString&, bool);
-    long (*mSend)(NEConnection*, const unsigned char*, unsigned long);
-    long (*mSendSingle)(const UString&, unsigned short, const unsigned char*, unsigned long);
-    long (*mSendTo)(NEServer*, unsigned long, const unsigned char*, unsigned long);
-    long (*mSetConfiguration)(NEProtocolConfiguration*);
-    long (*mXferSendTo)(NEServer*, unsigned long, const unsigned char*, unsigned long);   // +0x70
-    long (*mXferReceive)(unsigned long, unsigned char*, unsigned long&);                  // +0x74 (after SendTo)
-    PIMModule* mModule;                     // +0x78
-    unsigned long mBytesSent;               // +0x7c Send/SendSingle/SendTo/XferSendTo add the length
-    unsigned long mBytesReceived;           // +0x80 Receive/ReceiveFrom/XferReceive add the received size
-
-    static std::vector<NEProtocol*> sProtocols;   // exported ?sProtocols@NEProtocol@@0V?$vector@... (0x1012ddd8)
 };
 
 #endif

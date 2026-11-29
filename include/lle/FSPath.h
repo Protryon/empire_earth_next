@@ -1,42 +1,49 @@
 // C:\EEX\Low-Level Engine\File System\FSPath.h: a search path of archives and directories (reference counted).
-// FSPath.cpp 0xa843..0xbdb4; vtable 0x100977fc. Requires <vector>, <set>, lle/FSArchive.h.
+// Whole in Rust (LLE round 9: rust/crates/ee_base/src/fs path_obj.rs): the class keeps its vtable and reference count
+// and the Rust object; the archives and directories are C++ objects the Rust path makes and deletes through
+// FSPath.cpp's calls. Requires <set>, lle/FSArchive.h.
 #ifndef LLE_FSPATH_H
 #define LLE_FSPATH_H
 
 #include <set>
-#include <vector>
 // The base class. File System.cpp emits UReferenceCounter's inline block right before FSPath's (0x436c..0x43dd):
 // it is first included here.
 #include "lle/UReferenceCounter.h"
+#include "rust/base/fs.h"
 
-class LLE_API FSPath : public UReferenceCounter {   // sizeof 0x28 (vector deleting dtor stride)
+class LLE_API FSPath : public UReferenceCounter {
 public:
-    FSPath();                                                                   // 0xa843
-    FSPath(const FSPath& inPath);                                               // 0xa8da
-    FSPath& operator=(const FSPath& inPath);                                    // 0xa9a5
+    FSPath() { this->mRust = ee_fs_path_new(&kCalls); }
+    FSPath(const FSPath& inPath) { this->mRust = ee_fs_path_new_copy(inPath.mRust); }
+    FSPath& operator=(const FSPath& inPath) { ee_fs_path_assign(this->mRust, inPath.mRust); return *this; }
 
-    void AddArchive(const FSArchive& inArchive, bool inFirst);                  // 0xaa30 (provisional names)
-    void AddDirectory(const FSFileSpec& inDirectory, bool inFirst);             // 0xab27
-    long FindFile(const UString& inName);                                       // 0xab85
-    long FindFile(const UWideString& inName);                                   // 0xabcb
-    long FindFile(const UString& inName, FSFileSpec*& outFile);                 // 0xac15
-    long FindFile(const UString& inName, FSFileSpec*& outFile, FSFileSpec& outDirectory);   // 0xac48
-    const FSArchive& GetArchive(unsigned long inIndex) const;                   // 0xad7a
-    long GetArchive(unsigned long inIndex, FSArchive& outArchive) const;        // 0xad89
-    unsigned long GetArchiveCount() const { return this->mArchives.size(); }    // 0x43dd (inline)
-    long GetDirectory(unsigned long inIndex, FSFileSpec& outDirectory) const;   // 0xadc1
-    unsigned long GetDirectoryCount() const { return this->mDirectories.size(); }  // 0x43f3 (inline)
-    bool GetFileArchiveStatus(const UString& inName, bool& outArchived);        // 0xadfa
-    bool GetFileArchiveStatus(const UWideString& inName, bool& outArchived);    // 0xaea1
-    long ListFiles(const UString& inPattern, std::set<UString>& outFiles);      // 0xaed9
-    long RemoveArchive(unsigned long inIndex);                                  // 0xb0cd
-    long RemoveDirectory(unsigned long inIndex);                                // 0xb136 (exported as RemoveDirectoryA)
+    void AddArchive(const FSArchive& inArchive, bool inAppend)
+        { ee_fs_path_add_archive(this->mRust, reinterpret_cast<const EeFsArchiveObj*>(&inArchive), inAppend); }
+    void AddDirectory(const FSFileSpec& inDirectory, bool inAppend)
+        { ee_fs_path_add_directory(this->mRust, reinterpret_cast<const EeFsSpec*>(&inDirectory), inAppend); }
+    long FindFile(const UString& inName) { return ee_fs_path_has_file(this->mRust, inName); }
+    long FindFile(const UWideString& inName) { return ee_fs_path_has_file(this->mRust, inName); }
+    long FindFile(const UString& inName, FSFileSpec*& outFile)
+        { return ee_fs_path_find_file(this->mRust, Text(&inName), reinterpret_cast<EeFsSpec**>(&outFile), NULL); }
+    long FindFile(const UString& inName, FSFileSpec*& outFile, FSFileSpec& outDirectory)
+    {
+        return ee_fs_path_find_file(this->mRust, Text(&inName), reinterpret_cast<EeFsSpec**>(&outFile),
+                                    reinterpret_cast<EeFsSpec*>(&outDirectory));
+    }
+    const FSArchive& GetArchive(unsigned long inIndex) const { return *reinterpret_cast<const FSArchive*>(ee_fs_path_archive(this->mRust, inIndex)); }
+    long GetArchive(unsigned long inIndex, FSArchive& outArchive) const { return ee_fs_path_get(this->mRust, false, inIndex, &outArchive); }
+    unsigned long GetArchiveCount() const { return ee_fs_path_count(this->mRust, false); }
+    long GetDirectory(unsigned long inIndex, FSFileSpec& outDirectory) const { return ee_fs_path_get(this->mRust, true, inIndex, &outDirectory); }
+    unsigned long GetDirectoryCount() const { return ee_fs_path_count(this->mRust, true); }
+    bool GetFileArchiveStatus(const UString& inName, bool& outArchived) { return ee_fs_path_archive_status(this->mRust, inName, &outArchived); }
+    bool GetFileArchiveStatus(const UWideString& inName, bool& outArchived) { return ee_fs_path_archive_status(this->mRust, inName, &outArchived); }
+    long ListFiles(const UString& inPattern, std::set<UString>& outFiles) { return ee_fs_path_list_files(this->mRust, inPattern, &outFiles); }
 
-protected:
-    virtual ~FSPath();                                                          // 0xa984
+    virtual ~FSPath() { ee_fs_path_free(this->mRust); }
 
-    std::vector<FSArchive> mArchives;       // +0x08
-    std::vector<FSFileSpec> mDirectories;   // +0x18
+    static const EeFsString* Text(const UString* inText) { return reinterpret_cast<const EeFsString*>(inText); }
+    static const EeFsPathCalls kCalls;      // FSPath.cpp: the archives' and directories' C++ objects
+    EeFsPath* mRust;
 };
 
 #endif

@@ -2,111 +2,65 @@
 // text label. UIButton.cpp (0x1005e47c..0x1005ef4b) holds the ctor and the out-of-line members; the inline members
 // are emitted first by UIBlinkingButton.cpp (0x1005db0f..0x1005df23). Vtable 0x10098cac (37 slots: UIControl's
 // 34, then ButtonDown, ButtonUp, MouseOver). sizeof 0x104 (padded from the last bool at +0x102).
-// Requires lle/UIControl.h, lle/GEBitmap.h.
+//
+// The class is whole in Rust (rust/crates/ee_ui/src/buttonobj.rs, R6 ui round 11): its state (the text rectangle,
+// the bitmaps, the state, the texts, the sounds, the presses) and every method are the Rust object mRust; UIButton.cpp
+// holds the forwarders, the ctor and dtor and the host (the op switch). The virtuals stay virtual: the toolkit's and
+// the game's subclasses override them. Requires lle/UIControl.h, lle/GEBitmap.h.
 #ifndef LLE_UIBUTTON_H
 #define LLE_UIBUTTON_H
 
 #include "lle/UIControl.h"
-#include "lle/UIButtonState.h"
+#include "rust/ui/ids.h"   // UIButtonState (once lle/UIButtonState.h)
+#include "rust/ui/buttonobj.h"
+#include "rust/ui/lle_hosts.h"
 
-class GEBitmap;
-class GEText;
 
 class LLE_API UIButton : public UIControl {
 public:
+    // Creates a button with normal, focused and pressed bitmaps (pressed defaults to normal) and no text or sounds
     UIButton(unsigned long inId, GEBitmap* inNormalBitmap, GEBitmap* inFocusedBitmap, GEBitmap* inPressedBitmap,
-             const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness);
-    virtual ~UIButton();
-    virtual void ChangeFont(GEFont* inFont);
-    virtual long CopyData();
-    virtual long DrawPolygons();
-    virtual long DrawTextA();
-    unsigned long GetButtonDownSound() const { return this->mButtonDownSound; }
-    unsigned long GetButtonUpSound() const { return this->mButtonUpSound; }
-    GEBitmap* GetCurrentBitmap() const
-    {
-        GEBitmap* theBitmap = NULL;
-        switch (this->mState) {
-        case kButtonStateNormal:
-            theBitmap = this->mNormalBitmap;
-            break;
-        case kButtonStateFocused:
-            theBitmap = this->mFocusedBitmap;
-            break;
-        case kButtonStatePressed:
-            theBitmap = this->mPressedBitmap;
-            break;
-        }
-        return theBitmap;
-    }
-    GEBitmap* GetFocusedBitmap() const { return this->mFocusedBitmap; }
-    GEText* GetGEText() { return this->mText; }
-    bool GetIsButtonDown() const { return this->mMouseDown || this->mKeyDown; }
-    GEBitmap* GetNormalBitmap() const { return this->mNormalBitmap; }
-    GEBitmap* GetPressedBitmap() const { return this->mPressedBitmap; }
-    void SetBitmapDrawOffset(const GE2DPoint& inOffset) { this->mBitmapDrawOffset = inOffset; }
-    void SetButtonDownSound(const UString& inName);
-    void SetButtonUpSound(const UString& inName);
-    void SetFocusedBitmap(GEBitmap* inBitmap)
-    {
-        if (this->mFocusedBitmap)
-            this->mFocusedBitmap->Dereference();
-        this->mFocusedBitmap = inBitmap;
-        if (this->mFocusedBitmap)
-            this->mFocusedBitmap->Reference();
-        this->SetDirty(true);
-    }
-    void SetFocusedTextColor(const GEColor& inColor) { this->mFocusedTextColor = inColor; }
-    virtual void SetLocation(const GE2DPoint& inLocation);
-    void SetNormalBitmap(GEBitmap* inBitmap)
-    {
-        if (this->mNormalBitmap)
-            this->mNormalBitmap->Dereference();
-        this->mNormalBitmap = inBitmap;
-        if (this->mNormalBitmap)
-            this->mNormalBitmap->Reference();
-        this->SetDirty(true);
-    }
-    void SetPressedBitmap(GEBitmap* inBitmap)
-    {
-        if (this->mPressedBitmap)
-            this->mPressedBitmap->Dereference();
-        this->mPressedBitmap = inBitmap;
-        if (this->mPressedBitmap)
-            this->mPressedBitmap->Reference();
-        this->SetDirty(true);
-    }
-    void SetText(const UWideString& inText, GEFont* inFont);
-    virtual long UpdateKeyboard();
-protected:
-    virtual void ButtonDown();              // slot 0x88
-    virtual void ButtonUp();                // slot 0x8c
-    virtual long MouseLButtonDown();
-    virtual long MouseLButtonUp();
-    virtual long MouseMove(const GE2DPoint& inLocation);
-    virtual void MouseOver();               // slot 0x90
-    virtual long MouseRButtonDown() { return kErrorOK; }
-    virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void TabbedTo();
-    virtual void TabbedFrom();
+             const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
+        : UIControl(kControlTypeButton, inId, inRectangle, inForm, inIndex, inBorderThickness, 1),
+          mRust(ee_ui_button_new(this, ee_ui_button_host, inNormalBitmap, inFocusedBitmap, inPressedBitmap)) {}
+    virtual ~UIButton() { ee_ui_button_free(this->mRust); }
+    virtual long CopyData() { return (long)this->Call(EeUiButtonCall::VirtCopyData); }
+    virtual long DrawPolygons() { return (long)this->Call(EeUiButtonCall::VirtDrawPolygons); }
+    virtual long DrawTextA() { return (long)this->Call(EeUiButtonCall::DrawText); }
+    GE2DPoint GetBitmapLocation() const { return UIOut(ee_ui_button_call, this->mRust, EeUiButtonCall::BitmapLocation, (intptr_t)0, (intptr_t)0).Point(); }
+    unsigned long GetState() const { return (unsigned long)this->Call(EeUiButtonCall::State); } // UIButtonState
+    GEText* GetGEText() { return (GEText*)this->Call(EeUiButtonCall::Text); }
+    GEBitmap* GetNormalBitmap() const { return (GEBitmap*)this->Call(EeUiButtonCall::NormalBitmap); }
+    GEBitmap* GetPressedBitmap() const { return (GEBitmap*)this->Call(EeUiButtonCall::PressedBitmap); }
+    void SetBitmapDrawOffset(const GE2DPoint& inOffset) { this->CallF(EeUiButtonCall::SetBitmapDrawOffset, inOffset.GetX(), inOffset.GetY()); }
+    void SetButtonDownSound(const UString& inName) { this->Call(EeUiButtonCall::SetButtonDownSound, (intptr_t)&inName); }
+    void SetButtonUpSound(const UString& inName) { this->Call(EeUiButtonCall::SetButtonUpSound, (intptr_t)&inName); }
+    void SetFocusedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetFocusedBitmap, (intptr_t)inBitmap); }
+    void SetFocusedTextColor(const GEColor& inColor) { this->CallF(EeUiButtonCall::SetFocusedTextColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue()); }
+    virtual void SetLocation(const GE2DPoint& inLocation) { this->CallF(EeUiButtonCall::SetLocation, inLocation.GetX(), inLocation.GetY()); }
+    void SetNormalBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetNormalBitmap, (intptr_t)inBitmap); }
+    void SetPressedBitmap(GEBitmap* inBitmap) { this->Call(EeUiButtonCall::SetPressedBitmap, (intptr_t)inBitmap); }
+    void SetText(const UWideString& inText, GEFont* inFont) { this->Call(EeUiButtonCall::SetText, (intptr_t)&inText, (intptr_t)inFont); }
+    virtual long UpdateKeyboard() { return (long)this->Call(EeUiButtonCall::VirtUpdateKeyboard); }   // Fixed (kept): a key press on it
+    virtual void ButtonDown() { this->Call(EeUiButtonCall::VirtButtonDown); } // slot 0x88
+    virtual void ButtonUp() { this->Call(EeUiButtonCall::VirtButtonUp); }   // Fixed (kept): plays the button-up sound                // slot 0x8c
+    virtual long MouseLButtonDown() { return (long)this->Call(EeUiButtonCall::MouseLButtonDown); }
+    virtual long MouseLButtonUp() { return (long)this->Call(EeUiButtonCall::MouseLButtonUp); }
+    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)this->CallF(EeUiButtonCall::MouseMove, inLocation.GetX(), inLocation.GetY()); }
+    virtual void MouseOver() { this->Call(EeUiButtonCall::MouseOver); } // slot 0x90
+    // the right button: a dual button's presses and releases as the left; kErrorOK for the others (buttonobj.rs)
+    virtual long MouseRButtonDown() { return (long)this->Call(EeUiButtonCall::MouseRButtonDown); }
+    virtual long MouseRButtonUp() { return (long)this->Call(EeUiButtonCall::MouseRButtonUp); }
+    // false for a scroll bar's arrow (buttonobj.rs)
+    virtual bool GetTabable() const { return this->Call(EeUiButtonCall::Tabable) != 0; }
+    virtual void TabbedTo() { this->Call(EeUiButtonCall::TabbedTo); }
+    virtual void TabbedFrom() { this->Call(EeUiButtonCall::TabbedFrom); }
 
-    GERectangle mTextRectangle;             // +0xa0 mRectangle inset by the border thickness
-    GE2DPoint mBitmapLocation;              // +0xb0
-    GEBitmap* mPressedBitmap;               // +0xb8 (referenced)
-    GEBitmap* mNormalBitmap;                // +0xbc
-    GEBitmap* mFocusedBitmap;               // +0xc0
-    GEBitmap* mCopiedBitmap;                // +0xc4 the current bitmap as of the last CopyData
-    unsigned long mState;                   // +0xc8 0 normal, 1 focused, 2 pressed
-    GERectangle mCopiedTextRectangle;       // +0xcc
-    GE2DPoint mBitmapDrawOffset;            // +0xdc
-    GEColor mFocusedTextColor;              // +0xe4
-    unsigned long mButtonDownSound;         // +0xf0 sound manager sample id, -1 for none
-    unsigned long mButtonUpSound;           // +0xf4
-    GEText* mText;                          // +0xf8
-    GEText* mCopiedText;                    // +0xfc
-    bool mKeyDown;                          // +0x100
-    bool mMouseDown;                        // +0x101
-    bool mHasCopiedText;                    // +0x102
+    intptr_t Call(EeUiButtonCall c, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_button_call(this->mRust, c, a, b, f); }
+    intptr_t CallF(EeUiButtonCall c, float f0, float f1, float f2 = 0.0f, float f3 = 0.0f) const { return ee_ui_button_call(this->mRust, c, 0, 0, UIF4(f0, f1, f2, f3)); }
+    // the subclasses' calls (UIButtonRust::Call's)
+    intptr_t SubCall(EeUiButtonCall c, intptr_t a = 0, intptr_t b = 0, float f0 = 0.0f, float f1 = 0.0f, float f2 = 0.0f, float f3 = 0.0f) const { return ee_ui_button_call(this->mRust, c, a, b, UIF4(f0, f1, f2, f3)); }
+    EeUiButton* mRust;                      // the state (buttonobj.rs)
 };
 
 #endif

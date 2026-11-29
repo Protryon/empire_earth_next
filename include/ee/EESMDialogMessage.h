@@ -9,23 +9,24 @@
 #ifndef EE_EESMDIALOGMESSAGE_H
 #define EE_EESMDIALOGMESSAGE_H
 
-#include "lle/UWideString.h"
+#include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 
-class EESMDialogMessage {
+// the numbers (scroll speed, unit type, duration, unit id, cinematic flag) are the Rust record's (ee_scenario fields.rs)
+class EESMDialogMessage : public EeScenarioMessageFields {
 public:
-    EESMDialogMessage();                    // 0x1b9eb8
-    EESMDialogMessage(const EESMDialogMessage& inMessage);   // 0x1b9ee9
-    void operator=(const EESMDialogMessage& inMessage);   // 0x1b9f4a (void: its four callers discard eax, and its body returns no value)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // +0x00 0x1af92b
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);  // +0x04 0x1afa14
+    // Creates an empty dialog message: no unit or duration, no camera move (scroll speed -1), not for a cinematic
+    EESMDialogMessage() : EeScenarioMessageFields(ee_scenario_message_defaults()) {  }
+    // the copies are the implicit member-wise ones (the original's 0x1b9ee9 / 0x1b9f4a copied field by field)
+    // a dialog message's Load and Save (ee_scenario save.rs message_io): the text, unit type, sound, duration, unit,
+    // scroll speed, and (a save, or a load from version 0.200 on) the cinematic flag; the first error
+    // +0x00 0x1af92b
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_message_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
+    // +0x04 0x1afa14
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_message_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
 
     UWideString mText;                      // +0x04
     UWideString mSound;                     // +0x18
-    long mScrollSpeed;                      // +0x2c
-    unsigned long mUnitType;                // +0x30 unsigned: Load/Save 0x1af92b/0x1afa14 use FSFile Read/Write(unsigned long&)
-    unsigned long mDuration;                // +0x34 unsigned: Load/Save 0x1af92b/0x1afa14 use FSFile Read/Write(unsigned long&)
-    unsigned long mUnitID;                  // +0x38 unsigned: Load/Save 0x1af92b/0x1afa14 use FSFile Read/Write(unsigned long&)
-    bool mIsCinematic;                      // +0x3c
 };
 
 #endif

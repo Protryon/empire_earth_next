@@ -1,22 +1,9 @@
-// TEST ONLY: the in-process UI fixture of the POSIX test driver (tools/harness/posix_game.py). Port addition: the
-// Windows harness reaches the same engine methods through its debugger and presentation bridge
-// (tools/harness/presentation_bridge.c ui_test); on Linux and macOS there is no such debugger, so the game carries the
-// fixture itself. It does nothing unless EE_TEST_UI names a directory.
-//
-// Every 250 ms a thread of its own (never the render or UI thread) takes the UI manager's lock and
-//   - writes <dir>/ui-state.txt (atomically: .tmp + rename) in the bridge's format: "form <id> controls <n>",
-//     "command <seq>", "pid <pid>", "stack <ids>", "control <i>" (controls with a 0x3f0 trigger event),
-//     "combo <i> sel <s> lines <n> a|b|..", "check <i> <0|1>", "list <i> sel <s> lines <n> a|b|..",
-//     "window <w> <h>", "mouseover <i>" (the control under the game's pointer, -1 for none: the form's own hit test); plus the
-//     game telemetry: "game ms <t> ticks <n> over <0|1> players <n> map <0|1> local <i>" and one
-//     "player <i> observer <0|1> result <r> population <n> victory <n>" per world player;
-//   - executes the newest line of <dir>/test.command, "<seq> click|select|check|lselect <form> <control> [<k>]"
-//     (or "<seq> zoom <form> 0 <percent>", the camera zoom, or "<seq> pointer <form> <x> <y>", the game's pointer
-//     moved to a window position and the UI updated: hover through the controls' real hit test, or
-//     "<seq> lclick <form> <x> <y>", the same and then a left button press and release as the platform's mouse
-//     events deliver them (ISHandleEvent): a click through the real hit test),
-//     through the controls' own methods (the events go to the application's UI queue, as a player's input does),
-//     once per sequence number, only while <form> is on top; the verdict goes to stderr ("TEST UI ...").
+// TEST ONLY: the host of the in-process UI fixture (rust/crates/ee_game/src/fixture: the thread, the ui-state file,
+// the commands, the pointer hold, the box selection, the casts and the orders; tools/harness/fixture_game.py and
+// posix_game.py drive it). It does nothing unless EE_TEST_UI names a directory. Here: EEFixtureHost (the UI's
+// controls, the input devices, the game's messages and actions, the picker and the units' methods the fixture asks
+// for, one EeFixtureOp each), the hooks' trampolines, the WON lobby's walk (its own message loop), the debug output,
+// the fault handler and the legacy harness's communications mirror.
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,291 +11,282 @@
 #include <string.h>
 #include <string>
 #include <list>
-#include <thread>
-#include <chrono>
-#ifndef _WIN32
-#include <unistd.h>
-#else
-#include <process.h>
-#endif
+#include <map>
+#include <deque>
+#include <mutex>
+#include <atomic>
+#include <vector>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
-#include "GEWindow.h"
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
+#include "lle/U2DSparseArray.h"
 #include "lle/GERasterizer.h"
 #include "lle/GERhombus.h"
-#include "lle/GEBitmap.h"
-#include "lle/FSFileSpec.h"
-#include "lle/FSArchive.h"
-#include "lle/FSPath.h"
-#include "lle/TMPoll.h"
-#include "lle/TSCriticalSection.h"
-#include "lle/TSScheduler.h"
-#include "lle/SESample.h"
-#include "lle/SESMInstanceNode.h"
-#include "lle/SESoundManager.h"
 #include "lle/Input System.h"
-#include "lle/ISKeyboard.h"
-#include "lle/ISMouse.h"
-#include "lle/ISDeviceInput.h"
-#include "platform/PlatWindow.h"
-#include "lle/UIControl.h"
-#include "lle/UIEvent.h"
-#include "lle/UIEntityGroup.h"
-#include "lle/UIBackground.h"
-#include "lle/UIFontTable.h"
-#include "lle/UIHotKey.h"
-#include "lle/UIIMECandidate.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/UIButton.h"
 #include "lle/NEMessage.h"
 #include "lle/NESynchronousCommunications.h"
-#include "lle/GELine.h"
-#include "lle/UITextLabel.h"
 #include "lle/UIListBox.h"
-#include "lle/GEFont.h"
-#include "lle/GEText.h"
 #include "lle/UILBString.h"
-#include "lle/UIFormManager.h"
-#include "lle/UResourceFile.h"
 #include "lle/UIEditBox.h"
 #include "lle/UICheckBox.h"
 #include "lle/UIRadioButton.h"
-#include "lle/FSPath.h"
-#include "lle/UIScrollBar.h"
-#include "lle/UIFileListBox.h"
 #include "lle/UIComboBox.h"
-#include "lle/UIBlinkingButton.h"
-#include "lle/UIBitmap.h"
-#include "lle/UIBackground.h"
-#include "lle/NESynchronousServer.h"
-#include "lle/FSRestorable.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
-#include "ee/EEAction.h"
-#include "ee/EEARemovePlayer.h"
+#include "ee/EEARust.h"
 #include "ee/EEMessage.h"
 #include "ee/EECommunications.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
-#include "ee/EEServer.h"
-#include "ee/EEWonNet.h"
-#include "ee/EEGameOptions.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EEGamePreferences.h"
-#include "ee/EESMMediaStrings.h"
-#include "ee/EEPSaveGameHeader.h"
-#include "ee/EESaveGameFiles.h"
-#include "ee/EEGameVariant.h"
-#include "ee/EEDatabaseTables.h"
-#include "ee/EERandomMapGenerators.h"
-#include "ee/EEUICPing.h"
-#include "ee/EEUIELobbyEvents.h"
-#include "ee/EEUIEPostGameSummaryEvents.h"
-#include "ee/EEStartingResources.h"
-#include "ee/EEStringIDs.h"
-#include "ee/EETechTreeTechID.h"
+#include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEPhysics.h"
+#include "ee/wonapi/WONLobbyGUI.h"
+#include "rust/won_gui/gamewin.h" // ee_won_win_queue_input
+#include "ee/wonapi/WONLobbyCore.h"
+#include "ee/EEUnit.h"
+#include "lle/USingleton.h"
+#include "ee/EECalamity.h"
+#include "ee/EECalamityClass.h"
+#include "ee/EECalamityManager.h"
+#include "ee/EEUGRust.h"
+#include "ee/EEAIContinentManager.h"
+#include "ee/EEAIArea.h"
+#include "ee/EETown.h"
+#include "ee/EEUnitPicker.h"
+#include "ee/EEUIFMGStatusButton.h"
+#include "ee/EEUICSelectUnits.h"
+#include "ee/EEScreenEvent.h"
+#include <algorithm>
+#include "rust/game/fixture.h"
+#include "ee/EECombatGoals.h"
 
+bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
+
+// (the WON lobby (TEST ONLY): its walk, commands and snapshot are the Rust fixture's (lobby.rs), run on the lobby's
+// own message loop by a UserEvent: ee_fixture_lobby_work)
 namespace {
 
+// (the executed messages' hook and the debug output to stderr: ee_game fixture compound.rs)
+
+// (TEST ONLY: a fault under the fixture prints its code, place and return addresses on stderr, which the harness
+// keeps as game.log: sim_driver fault.rs, EE-SIM's own report)
+
 const unsigned long kTriggerEvent = 0x3f0;
-unsigned long sLastCommand = 0;
 
-void PrintText(FILE* outFile, const char* inText)
+template <class T> T* As(uint64_t inHandle)
 {
-    for (int k = 0; inText && inText[k] && k < 80; k++) {
-        unsigned char c = (unsigned char)inText[k];
-        if (c < 0x20 || c >= 0x7f || c == '|' || c == '\\')
-            fprintf(outFile, "\\x%02x", c);
-        else
-            fputc(c, outFile);
-    }
+    return reinterpret_cast<T*>((uintptr_t)inHandle);
 }
 
-void PrintLines(FILE* outFile, const UILBString* inList)
+int64_t Handle(const void* inObject)
 {
-    unsigned long theLines = inList ? inList->GetLineCount() : 0;
-    for (unsigned long k = 0; k < theLines && k < 64; k++) {
-        fputc(k ? '|' : ' ', outFile);
-        PrintText(outFile, (const char*)inList->GetData(k));
-    }
-    fputc('\n', outFile);
+    return (int64_t)(uintptr_t)inObject;
 }
 
-void WriteTelemetry(FILE* outFile)
-{
-    EEPhysics* thePhysics = gPhysics;
-    unsigned long thePlayers = gWorld.GetNumPlayers();
-    fprintf(outFile, "game ms %ld ticks %lu over %d players %lu map %d local %ld\n",
-            thePhysics ? (long)thePhysics->mGameTime : -1L, thePhysics ? (unsigned long)thePhysics->mNumTicksDone : 0UL,
-            thePhysics ? (int)thePhysics->mGameOver : 0, thePlayers, gWorld.mMap != NULL ? 1 : 0,
-            (long)gWorld.mCurrentPlayer);
-    for (unsigned long i = 0; i < thePlayers && i < 17; i++) {
-        EEPlayer* thePlayer = gWorld.GetPlayer(i);
-        if (thePlayer)
-            fprintf(outFile, "player %lu observer %d result %lu population %ld victory %ld\n", i,
-                    (int)thePlayer->mObserverMode, (unsigned long)thePlayer->mGameResult,
-                    (long)thePlayer->mPopulationCount, (long)thePlayer->mEndOfGameCount);
-    }
-}
+#define FORM As<UIForm>(c->h)
+#define CONTROL As<UIControl>(c->h)
+#define LIST As<UILBString>(c->h)
+#define GOAL static_cast<EEUGRust*>(As<EEUnitGoal>(c->h))
+#define BUTTON As<EEUIFMGStatusButton>(c->h)
+#define SELECT As<EEUICSelectUnits>(c->h)
+#define CAMERA gWorld.mCameraControl
+#define CALAMITIES EECalamityManager::GetInstance()
 
-void Execute(const std::string& inDirectory, UIForm* inForm, unsigned long inFormID)
-{
-    FILE* theCommand = fopen((inDirectory + "/test.command").c_str(), "r");
-    if (!theCommand)
-        return;
-    char theLine[200] = {0};
-    bool theRead = fgets(theLine, sizeof(theLine), theCommand) != NULL;
-    fclose(theCommand);
-    if (!theRead)
-        return;
-    unsigned long theSeq = 0, a = 0, b = 0, c = 0;
-    char theOp[32] = {0};
-    int theFields = sscanf(theLine, "%lu %31s %lu %lu %lu", &theSeq, theOp, &a, &b, &c);
-    if (theFields < 4 || theSeq <= sLastCommand)
-        return;
-    sLastCommand = theSeq;
-    const char* theVerdict = "rejected";
-    UIControl* theControl = (a == inFormID && b < inForm->GetControlCount()) ? inForm->GetControl(b) : NULL;
-    if (theControl && !strcmp(theOp, "click") && theControl->GetTriggerEvent(kTriggerEvent)) {
-        if (UIRadioButton* theRadio = dynamic_cast<UIRadioButton*>(theControl))
-            theRadio->Check();
-        theControl->FireTriggerEvent(kTriggerEvent);
-        theVerdict = "triggered";
-    } else if (theControl && !strcmp(theOp, "select") && theFields >= 5) {
-        UIComboBox* theCombo = dynamic_cast<UIComboBox*>(theControl);
-        if (theCombo && theCombo->GetListBox() && c < theCombo->GetListBox()->GetLineCount()) {
-            theCombo->SetCurrentSelection(c);
-            theVerdict = "selected";
-        }
-    } else if (theControl && !strcmp(theOp, "check") && theFields >= 5) {
-        if (UICheckBox* theCheck = dynamic_cast<UICheckBox*>(theControl)) {
-            theCheck->SetChecked(c != 0);
-            theVerdict = "checked";
-        }
-    } else if (!strcmp(theOp, "zoom") && theFields >= 5 && a == inFormID) {
-        // "<seq> zoom <form> 0 <percent>": the camera zoom (100 = the original's farthest)
-        gWorld.mCameraControl.SetZoom(c / 100.0f);
-        theVerdict = "zoomed";
-    } else if (!strcmp(theOp, "pointer") && theFields >= 5 && a == inFormID && gMouse) {
-        // "<seq> pointer <form> <x> <y>": the pointer where a player's mouse would put it (UIManager::UpdateUI
-        // hit-tests the form's controls at it on the next UI update)
-        gMouse->SetPosition(GE2DPoint((float)b, (float)c));
-        gUIManager->ForceUIUpdate();
-        theVerdict = "pointer-moved";
-    } else if (!strcmp(theOp, "lclick") && theFields >= 5 && a == inFormID && gMouse) {
-        gMouse->SetPosition(GE2DPoint((float)b, (float)c));
-        gUIManager->ForceUIUpdate();
-        std::thread([]() {   // not under the UI lock: the UI thread reads the button between the two
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
-            PlatInputEvent theEvent;
-            memset(&theEvent, 0, sizeof(theEvent));
-            theEvent.mType = PLAT_EVENT_MOUSE_DOWN;
-            theEvent.mMouse.mButton = 1;
-            ISHandleEvent(theEvent);
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
-            theEvent.mType = PLAT_EVENT_MOUSE_UP;
-            ISHandleEvent(theEvent);
-        }).detach();
-        theVerdict = "clicked";
-    } else if (theControl && !strcmp(theOp, "lselect") && theFields >= 5) {
-        UILBString* theList = dynamic_cast<UILBString*>(theControl);
-        if (theList && c < theList->GetLineCount()) {
-            theList->ChangeSelectionIndex(c, true, false);
-            theVerdict = "list-selected";
-        }
-    }
-    fprintf(stderr, "TEST UI %s %s control %lu value %lu on form %lu (seq %lu, top form %lu)\n", theVerdict, theOp, b, c,
-            a, theSeq, inFormID);
-}
+static_assert(kGoalGather == 6 && kGoalLocation == 1 && kGoalAttackUnit == 2 && kGoalAttackGround == 3 && kGoalPatrol == 9
+              && kGoalBuildRepair == 4 && kGoalExplore == 10, "ee_game fixture compound.rs FIXTURE_GOAL_KINDS");
 
-void Poll(const std::string& inDirectory)
+// One fixture call (rust/crates/ee_game/src/fixture/host.rs documents each operation's arguments and answers; the
+// compound ones are compound.rs's over the Fx operations): one statement each
+int64_t EEFixtureHost(EeFixtureCall* c)
 {
-    UIManager* theManager = gUIManager;
-    if (!theManager)
-        return;
-    theManager->LockUIForCopyData();
-    UIForm* theForm = theManager->GetCurrentForm();
-    std::string theTemporary = inDirectory + "/ui-state.tmp";
-    FILE* theState = fopen(theTemporary.c_str(), "w");
-    if (theState) {
-        unsigned long theFormID = theForm ? theForm->GetFormID() : 0;
-        unsigned long theCount = theForm ? theForm->GetControlCount() : 0;
-        fprintf(theState, "form %lu controls %lu\n", theFormID, theCount);
-        fprintf(theState, "command %lu\n", sLastCommand);
-#ifdef _WIN32
-        fprintf(theState, "pid %lu\n", (unsigned long)_getpid());
-#else
-        fprintf(theState, "pid %lu\n", (unsigned long)getpid());
-#endif
-        fprintf(theState, "stack");
-        for (unsigned long i = 0; i < theManager->GetFormCount() && i < 64; i++) {
-            UIForm* theStacked = theManager->GetStackedForm(i);
-            if (theStacked)
-                fprintf(theState, " %lu", theStacked->GetFormID());
-        }
-        fprintf(theState, "\n");
-        UIControl* theOver = theForm ? theForm->GetMouseOverControl() : NULL;
-        fprintf(theState, "mouseover %ld\n", theOver ? (long)theOver->GetIndex() : -1L);
-        GEWindow* theWindow = theManager->GetRasterizer()->GetWindow(theManager->GetScreen());
-        if (theWindow)   // the window's size in the game's (logical) pixels: the pointer's coordinates
-            fprintf(theState, "window %lu %lu\n", (unsigned long)theWindow->GetWidth(), (unsigned long)theWindow->GetHeight());
-        for (unsigned long i = 0; i < theCount && i < 2000; i++) {
-            UIControl* theControl = theForm->GetControl(i);
-            if (!theControl)
-                continue;
-            if (theControl->GetTriggerEvent(kTriggerEvent))
-                fprintf(theState, "control %lu event-rva 0\n", i);   // the bridge format (no RVA here)
-            if (UIComboBox* theCombo = dynamic_cast<UIComboBox*>(theControl)) {
-                unsigned long theSelection = 0xffffffffUL;
-                theCombo->GetCurrentSelection(theSelection);
-                const UILBString* theList = theCombo->GetListBox();
-                fprintf(theState, "combo %lu sel %ld lines %lu", i, (long)(int32_t)theSelection,
-                        theList ? theList->GetLineCount() : 0UL);
-                PrintLines(theState, theList);
-            } else if (UICheckBox* theCheck = dynamic_cast<UICheckBox*>(theControl)) {
-                fprintf(theState, "check %lu %d\n", i, theCheck->GetIsChecked() ? 1 : 0);
-            } else if (UILBString* theList = dynamic_cast<UILBString*>(theControl)) {
-                unsigned long theSelection = 0xffffffffUL;
-                theList->GetCurrentSelection(theSelection);
-                fprintf(theState, "list %lu sel %ld lines %lu", i, (long)(int32_t)theSelection, theList->GetLineCount());
-                PrintLines(theState, theList);
-            }
-        }
-        WriteTelemetry(theState);
-        fclose(theState);
-        rename(theTemporary.c_str(), (inDirectory + "/ui-state.txt").c_str());
-        if (theForm)
-            Execute(inDirectory, theForm, theFormID);
+    const int64_t* i = c->i;
+    EEComplexUnit* u = As<EEComplexUnit>(c->h);
+    switch (c->op) {
+    case EeFixtureOp::ScreenEvent:   // as a dialog's answer posts it (the editor exercise's "exit without saving")
+        ee_screens_event((uint32_t)i[0], As<UIForm>(c->h), NULL);
+        return 0;
+    case EeFixtureOp::Chat: gUserInterface->AddChatLogEntry(UWideString("TEST chat line: the chat display (EEUICChatLine)"), 0);
+        return 1;
+    case EeFixtureOp::UiUpdate: gUIManager->ForceUIUpdate();
+        return 0;
+    case EeFixtureOp::SelectControl:
+        return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? dynamic_cast<EEUICSelectUnits*>(FORM->GetControl(kMainGameSelectUnits)) : NULL);
+    case EeFixtureOp::PlayerUnit: return Handle(As<EEPlayer>(c->h)->GetUnit((unsigned long)i[0]));
+    case EeFixtureOp::CanDelete: return u->CanDelete() ? 1 : 0;
+    case EeFixtureOp::Distance: c->f[0] = u->DistanceSquared3D(GE3DPoint(c->f[0], c->f[1], c->f[2]));
+        return 0;
+    case EeFixtureOp::CanGather: return u->CanGather(As<EEUnit>(c->h2), i[0], i[1], i[2] != 0, i[3] != 0) ? 1 : 0;
+    case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
+    case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
+    case EeFixtureOp::PatrolAction: return u->mUnitClass->FindAction(kActionGetNextPatrolPoint) != NULL ? 1 : 0;
+    case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || u->mGoalQueues[0].mGoals.empty() ? 0 : Handle(u->mGoalQueues[0].mGoals.back());
+    case EeFixtureOp::SetHitPoints: u->mHitPoints = (long)i[0];
+        return 0;
+    case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
+    // ---- the compound operations' finer ones (compound.rs)
+    case EeFixtureOp::FxMessageType: return As<NEMessage>(c->h)->GetType();
+    case EeFixtureOp::FxMessageLocal: return gWorld.GetCurrentPlayer() != NULL && gWorld.GetPlayerBySlot(As<NEMessage>(c->h)->GetOriginatingSlot()) == gWorld.GetCurrentPlayer();
+    case EeFixtureOp::FxCurrentForm: return Handle(gUIManager->GetCurrentForm());
+    case EeFixtureOp::FxFormMouseOver: return Handle(FORM->GetMouseOverControl());
+    case EeFixtureOp::FxControlIndex: return (long)CONTROL->GetIndex();
+    case EeFixtureOp::FxUiScreen: return gUIManager->GetScreen();
+    case EeFixtureOp::FxScreenCount: return gUIManager->GetRasterizer()->GetScreenCount();
+    case EeFixtureOp::FxWindowAt: return Handle(gUIManager->GetRasterizer()->GetWindow((unsigned long)i[0]));
+    case EeFixtureOp::FxWindowWidth: return As<GEWindow>(c->h)->GetWidth();   // the game's (logical) pixels: the pointer's
+    case EeFixtureOp::FxWindowHeight: return As<GEWindow>(c->h)->GetHeight();
+    case EeFixtureOp::FxAsCheck: return Handle(dynamic_cast<UICheckBox*>(CONTROL));
+    case EeFixtureOp::FxAsRadio: return Handle(dynamic_cast<UIRadioButton*>(CONTROL));
+    case EeFixtureOp::FxAsStatusButton: return Handle(dynamic_cast<EEUIFMGStatusButton*>(CONTROL));
+    case EeFixtureOp::FxListLine: ee_fixture_sink_text(c->sink, (const char*)LIST->GetData((unsigned long)i[0]));
+        return 0;
+    case EeFixtureOp::FxAsEdit: return Handle(dynamic_cast<UIEditBox*>(CONTROL));
+    case EeFixtureOp::FxScreenEventOf: return dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent)) != NULL ? (int64_t)dynamic_cast<EEScreenEvent*>(CONTROL->GetTriggerEvent(kTriggerEvent))->mEvent : -1;
+    case EeFixtureOp::FxMousePresent: return gMouse != NULL;
+    case EeFixtureOp::FxMouseLock: gMouse->mInputLock->Enter();
+        return 0;
+    case EeFixtureOp::FxMouseUnlock: gMouse->mInputLock->Leave();
+        return 0;
+    case EeFixtureOp::FxMouseX: c->f[0] = gMouse->mPosition.GetX();
+        return 0;
+    case EeFixtureOp::FxMouseY: c->f[0] = gMouse->mPosition.GetY();
+        return 0;
+    case EeFixtureOp::FxModifierState: return gISKeyboard->GetModifierState() & (kModifierShift | kModifierControl);
+    case EeFixtureOp::FxShiftModifier: return kModifierShift;
+    case EeFixtureOp::FxSelectCaptured: return SELECT->GetForm()->GetIsMouseCaptured();
+    case EeFixtureOp::FxSelectDragging: return SELECT->GetIsDragging();
+    case EeFixtureOp::FxSelectDragX: c->f[0] = SELECT->GetDragEnd().GetX();
+        return 0;
+    case EeFixtureOp::FxSelectDragY: c->f[0] = SELECT->GetDragEnd().GetY();
+        return 0;
+    case EeFixtureOp::FxViewSide: c->f[0] = i[0] == 0 ? gViewport.GetViewRectangle().GetLeft() : i[0] == 1 ? gViewport.GetViewRectangle().GetTop() : i[0] == 2 ? gViewport.GetViewRectangle().GetRight() : gViewport.GetViewRectangle().GetBottom();
+        return 0;
+    case EeFixtureOp::FxMsgSelect: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageSelectTheseUnits, {std::vector<long>(c->ids, c->ids + c->n)})));
+    case EeFixtureOp::FxMsgKill: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageKillUnit, {(unsigned char)0})));   // the first selected unit
+    case EeFixtureOp::FxMsgPath: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessagePathTo, {0.0f, c->f[0], c->f[1], false, true, false, false})));
+    case EeFixtureOp::FxMsgStop: return Handle(static_cast<NEMessage*>(new EEMRecord(kMessageStopActiveGroup)));
+    case EeFixtureOp::FxNewCenterCamera: return Handle(new EEACenterCamera);
+    case EeFixtureOp::FxCenterCameraAt: As<EEACenterCamera>(c->h)->SetLocation(i[0], i[1]);
+        return 0;
+    case EeFixtureOp::FxActionDereference: As<EEAction>(c->h)->Dereference();
+        return 0;
+    case EeFixtureOp::FxStatusButtonShows: return BUTTON->mIsCommand && BUTTON->mButton == (unsigned long)i[0] && BUTTON->GetDisplayMode() == kDisplayModeShown;
+    case EeFixtureOp::FxStatusButtonCenter: c->f[0] = i[0] == 0 ? (BUTTON->GetRectangle().GetLeft() + BUTTON->GetRectangle().GetRight()) * 0.5f : (BUTTON->GetRectangle().GetTop() + BUTTON->GetRectangle().GetBottom()) * 0.5f;
+        return 0;
+    case EeFixtureOp::FxPhysicsValue: return i[0] == 0 ? (int64_t)(long)gPhysics->mGameTime : i[0] == 1 ? (int64_t)(unsigned long)gPhysics->mNumTicksDone : (gPhysics->mGameOver ? 1 : 0);
+    case EeFixtureOp::FxCommsPresent: return gCommunications != NULL;
+    case EeFixtureOp::FxCommsValue: return i[0] == 0 ? (int64_t)gCommunications->GetNumberOfCTsProcessedInPhysics() : i[0] == 1 ? (int64_t)(long)gCommunications->GetLastTickReceived() : i[0] == 2 ? (gCommunications->GetIsGamePaused() ? 1 : 0) : (gCommunications->GetIsMultiplayerSession() ? 1 : 0);
+    case EeFixtureOp::FxMapSize: return (long)gWorld.GetMap()->GetSize();
+    case EeFixtureOp::FxActiveGroup: return gWorld.GetCurrentPlayer() != NULL ? Handle(gWorld.GetCurrentPlayer()->mActiveGroup) : 0;
+    case EeFixtureOp::FxGroupUnitCount: return As<EEGroup>(c->h)->GetNumUnits();
+    case EeFixtureOp::FxGroupUnit: return Handle(As<EEGroup>(c->h)->GetUnit((unsigned long)i[0]));
+    case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
+    case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
+    case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
+    case EeFixtureOp::FxNearestTown: return Handle(u->FindNearestTown());
+    case EeFixtureOp::FxTownPatrolGroup: return Handle(As<EETown>(c->h)->mPatrolGroup);
+    case EeFixtureOp::FxUnitPatrolGroup: return Handle(u->mPatrolGroup);
+    case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
+    case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
+    case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());
+    case EeFixtureOp::FxGoalPatrolTarget: return Handle(GOAL->GetPatrolTarget());
+    case EeFixtureOp::FxGoalPatrolGroup: return Handle(GOAL->GetPatrolGroup());
+    case EeFixtureOp::FxGoalLocationAt: c->f[0] = i[0] == 0 ? GOAL->GetLocation().GetX() : GOAL->GetLocation().GetY();
+        return 0;
+    case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? GOAL->GetGroundTarget().GetX() : GOAL->GetGroundTarget().GetY();
+        return 0;
+    case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.size();
+    case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue[(size_t)i[0]]);
+    case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
+    case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
+    case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);
+        return 0;
+    case EeFixtureOp::FxCalamityClassAt: return Handle(CALAMITIES->GetCalamityClass((unsigned long)i[0]));
+    case EeFixtureOp::FxCalamityClassEnum: return (unsigned long)As<EECalamityClass>(c->h)->mClassEnum;
+    case EeFixtureOp::FxCalamityClassTarget: return As<EECalamityClass>(c->h)->GetTargetKind();
+    case EeFixtureOp::FxCastAtUnit: return CALAMITIES->CreateUnitCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[3], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastAtLocation: return CALAMITIES->CreateLocationCalamity((unsigned long)i[0], (unsigned long)i[1], (long)i[3], (long)i[4], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCastGlobal: return CALAMITIES->CreateGlobalCalamity((unsigned long)i[0], (unsigned long)i[1], (unsigned long)i[2]) ? 1 : 0;
+    case EeFixtureOp::FxCalamityCount: return (int64_t)CALAMITIES->mCalamities.size();
+    case EeFixtureOp::FxCalamityEnumAt: return (unsigned long)CALAMITIES->mCalamities[(size_t)i[0]]->mClass->mClassEnum;
+    case EeFixtureOp::FxCalamityTimeAlive: return (long)CALAMITIES->mCalamities[(size_t)i[0]]->GetTimeAlive();
+    // ---- the WON lobby's walk (lobby.rs)
+    case EeFixtureOp::FxLobbyOpen: return EEIsLobbyOpen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyManager: return Handle(WONAPI::GetLobbyWindow());
+    case EeFixtureOp::FxLobbyRootWindow: return Handle(WONAPI::LobbyGetRootWindow());
+    case EeFixtureOp::FxLobbyPostWork: As<WONAPI::WindowManager>(c->h)->PostEvent(WONAPI::NewUserEvent(ee_fixture_lobby_work, 0));
+        return 0;
+    case EeFixtureOp::FxWindowRoot: return Handle(As<WONAPI::Window>(c->h)->mRoot.get());
+    case EeFixtureOp::FxManagerModal: return Handle(As<WONAPI::WindowManager>(c->h)->GetModalComponent());
+    case EeFixtureOp::FxWindowMouse: { EeWonWinEvent e = {i[0] == 0 ? WONAPI::InputEvent_MouseMove : i[0] == 1 ? WONAPI::InputEvent_MouseDown : WONAPI::InputEvent_MouseUp, (int)i[1], (int)i[2], 0, 0, 0, 0, 0}; ee_won_win_queue_input(As<WONAPI::Window>(c->h), EeWonWinCall::HandleMouseEvent, &e); }
+        return 0;
+    case EeFixtureOp::FxWindowKeyChar: { EeWonWinEvent e = {WONAPI::InputEvent_KeyChar, 0, 0, 0, 0, (int)i[0], 0, 0}; ee_won_win_queue_input(As<WONAPI::Window>(c->h), EeWonWinCall::HandleKeyEvent, &e); }
+        return 0;
+    case EeFixtureOp::FxCompVisible: return As<WONAPI::Component>(c->h)->IsVisible() ? 1 : 0;
+    case EeFixtureOp::FxCompControlId: return As<WONAPI::Component>(c->h)->mControlId;
+    case EeFixtureOp::FxCompDisabled: return As<WONAPI::Component>(c->h)->IsDisabled() ? 1 : 0;
+    case EeFixtureOp::FxCompWidth: return As<WONAPI::Component>(c->h)->Width();
+    case EeFixtureOp::FxCompHeight: return As<WONAPI::Component>(c->h)->Height();
+    case EeFixtureOp::FxCompLocalToRoot: As<WONAPI::Component>(c->h)->LocalToRoot(*(int*)&c->i[0], *(int*)&c->i[1]);
+        return 0;
+    case EeFixtureOp::FxCompRootWindow: return Handle(As<WONAPI::Component>(c->h)->GetRootWindow());
+    case EeFixtureOp::FxCompNextSibling: return Handle(As<WONAPI::Component>(c->h)->GetNextSibling(true));
+    case EeFixtureOp::FxAsLabel: return Handle(dynamic_cast<WONAPI::Label*>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsButton: return Handle(dynamic_cast<WONAPI::Button*>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsListArea: return Handle(dynamic_cast<WONAPI::ListArea*>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxAsContainer: return Handle(dynamic_cast<WONAPI::Container*>(As<WONAPI::Component>(c->h)));
+    case EeFixtureOp::FxContainerFront: return Handle(As<WONAPI::Container>(c->h)->GetFrontChild());
+    case EeFixtureOp::FxLabelHasText: return As<WONAPI::Label>(c->h)->mWrappedText.get() != NULL;
+    case EeFixtureOp::FxLabelTextLen: return (int64_t)As<WONAPI::Label>(c->h)->mWrappedText->GetText().length();
+    case EeFixtureOp::FxLabelTextAt: return (unsigned short)As<WONAPI::Label>(c->h)->mWrappedText->GetText().at((int)i[0]);
+    case EeFixtureOp::FxButtonTextLen: return (int64_t)As<WONAPI::Button>(c->h)->GetText().length();
+    case EeFixtureOp::FxButtonTextAt: return (unsigned short)As<WONAPI::Button>(c->h)->GetText().at((int)i[0]);
+    case EeFixtureOp::FxButtonActivate: As<WONAPI::Button>(c->h)->Fn2F3440();   // Button::Activate
+        return 0;
+    case EeFixtureOp::FxListSelItem: return Handle(As<WONAPI::ListArea>(c->h)->GetSelItem());
+    case EeFixtureOp::FxListItemCount: return As<WONAPI::ListArea>(c->h)->GetNumItems();
+    case EeFixtureOp::FxListItemPos: return As<WONAPI::ListArea>(c->h)->GetItemPos(As<WONAPI::ListItem>(c->h2));
+    case EeFixtureOp::FxListSetSel: As<WONAPI::ListArea>(c->h)->SetSelItem((int)i[0], true);
+        return 0;
+    case EeFixtureOp::FxLobbyShown: return EELobbyIsShown() ? 1 : 0;
+    case EeFixtureOp::FxLobbyScreenType: return WONAPI::LobbyGetGameScreenType();
+    case EeFixtureOp::FxLobbyOnLan: return WONAPI::LobbyOnLanScreen() ? 1 : 0;
+    case EeFixtureOp::FxLobbyOnLogin: return WONAPI::LobbyOnLoginScreen() ? 1 : 0;
+    case EeFixtureOp::FxMyGame: return Handle(WONAPI::GetMyLobbyGame());
+    case EeFixtureOp::FxMyClient: return Handle(WONAPI::GetMyLobbyClient());
+    case EeFixtureOp::FxGameIsHost: return As<WONAPI::LobbyGame>(c->h)->GetIsHost() ? 1 : 0;
+    case EeFixtureOp::FxGameClientCount: return As<WONAPI::LobbyGame>(c->h)->GetClients().get() != NULL ? (int64_t)As<WONAPI::LobbyGame>(c->h)->GetClients()->GetCount() : 0;
+    // AreAllReady reads the client list: a just-joined game has none yet (a fixture-only crash at Join Game)
+    case EeFixtureOp::FxGameAllReady: return As<WONAPI::LobbyGame>(c->h)->GetClients().get() != NULL && As<WONAPI::LobbyGame>(c->h)->AreAllReady();
+    case EeFixtureOp::FxClientReady: return As<WONAPI::LobbyClient>(c->h)->IsReady() ? 1 : 0;
+    case EeFixtureOp::FxGameNameLen: return (int64_t)As<WONAPI::LobbyGame>(c->h)->GetName().length();
+    case EeFixtureOp::FxGameNameAt: return (unsigned short)As<WONAPI::LobbyGame>(c->h)->GetName().at((int)i[0]);
+    default:
+        break;
     }
-    theManager->UnlockUIForCopyData();
+    return 0;
 }
 
 }   // namespace
 
-// Starts the fixture's thread when EE_TEST_UI names a directory (EERun, after the engine is initialised)
-void EETestFixtureStart()
+// The test switches, when EE_TEST_UI names a directory (EERun, first, before the engine starts its clocks and
+// threads): EE_TEST_TIME_FACTOR, EE_TEST_SEED, EE_TEST_NO_HUMAN_DEFEAT, EE_TEST_PORT_OFFSET (the Rust fixture's
+// poll.rs); the debug output goes to stderr ("debugstring <text>")
+// (EERun calls it through gEETestFixtureConfigure, which this unit sets at static initialization, and starts the
+// fixture's thread itself: ee_fixture_start)
+static void EETestFixtureConfigure()
 {
-    const char* theDirectory = getenv("EE_TEST_UI");
-    if (!theDirectory || !*theDirectory)
-        return;
-    std::string theCopy(theDirectory);
-    fprintf(stderr, "TEST UI fixture on %s\n", theCopy.c_str());
-    std::thread([theCopy]() {
-        for (;;) {
-            Poll(theCopy);
-            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-        }
-    }).detach();
+    ee_fixture_configure(EEFixtureHost);
 }
+extern void (*gEETestFixtureConfigure)();   // EEGlobals.cpp
+static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFixtureConfigure, true);
+
+// TEST ONLY: the legacy debugger harness's communications mirror and its refresh are Rust's (fixture comms.rs),
+// kept in the link by name (the probe and the presentation bridge find them in the map)
+#if defined(_MSC_VER)
+#pragma comment(linker, "/include:EETestCommsRefresh")
+#pragma comment(linker, "/include:gEETestComms")
+#endif

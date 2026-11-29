@@ -3,29 +3,27 @@
 // EEAIArea serial of what EEAIContinentManager's lookup returns. Requires ee/EEAIArea.h.
 #ifndef EE_EEAIFOREST_H
 #define EE_EEAIFOREST_H
+#include "ee/EEAIArea.h"
+#include "rust/sim/records.h"
 
-class EEAIForest : public EEAIArea {
+// Port: the members are the Rust record EeAStarForestRecord (ee_sim::astar area_kinds.rs), the private base:
+// +0x68 the resource kind, +0x6c/+0x70/+0x74 the trees by kind 1/2/3, +0x78 (zeroed), +0x7c the next renewal
+// (unsigned deadline, 0x22a3fd), +0x80 its continent, +0x82 its id (the continent manager's mForests index)
+class EEAIForest : public EEAIArea, private EeAStarForestRecord {
 public:
-    // (EECPResourceManager 0x90195 / 0x90af3): +0x80 its continent, +0x82 its id (the continent manager's mForests
-    // index); +0x68..+0x80 not decoded
-    // (EEAIAStarPathAreaGoal::CreateAreas 0x17510): ctor 0x29bcd (out of line), UpdateResourceKind
-    // +0x6c/+0x70/+0x74 the resource tile counts by kind 1/3/2 (provisional names)
-    EEAIForest();                           // 0x29bcd
-    virtual ~EEAIForest() {}                // ??_G 0x29f35 (stores its own vptr: user-declared)
-    bool RegrowTrees(const U2DPoint<long>& inTile, long inRadius, long inCount);  // 0x29c01
-    void UpdateResourceKind();              // 0x29d69 (after the counts are set)
+    // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
+    bool RegrowTrees(const U2DPoint<long>& inTile, long inRadius, long inCount) { return ee_astar_forest_regrow((uint64_t)(uintptr_t)this, inTile.mX, inTile.mY, inRadius, inCount); }
     // +0x28 0x29e17: EEAIArea's, then the removed tile's resource kind (EEAIHasResourceUnit) leaves its count
-    virtual bool RemoveTile(const U2DPoint<long>& inPoint);
-    long mResourceKind;                     // +0x68 (EEAmbientWorldAnalyzer 0x124e99 keeps it) (provisional name)
-    long mNumResources1;                    // +0x6c
-    long mNumResources2;                    // +0x70
-    long mNumResources3;                    // +0x74
-    long mL78;                              // +0x78 (the ctor zeroes it)
-    unsigned long mNextRenewal;             // +0x7c (unsigned deadline, 0x22a3fd)
-    unsigned short GetContinentID() const { return this->mContinentID; }
-    unsigned short mContinentID;            // +0x80 (provisional name)
-    unsigned short GetID() const { return this->mID; }
-    unsigned short mID;                     // +0x82 (provisional name)
+    EeAStarForestRecord* Record() { return this; }
+    const EeAStarForestRecord* Record() const { return this; }
+    long GetResourceKind() const { return this->resource_kind; }
+    unsigned long GetNextRenewal() const { return this->next_renewal; }
+    void SetNextRenewal(unsigned long inTime) { this->next_renewal = inTime; }
+    unsigned short GetID() const { return this->id; }
+
+private:
+    EEAIForest();
+    ~EEAIForest();
 };
 
 #endif

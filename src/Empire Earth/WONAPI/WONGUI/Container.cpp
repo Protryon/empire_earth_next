@@ -1,4 +1,7 @@
-// Container painting, hit testing, mouse routing, child insertion and lookup (file name inferred)
+// Container (R6 WON round 26): the Rust Container's calls out (rust/crates/ee_won_gui/src/ctobj.rs, EeWonGuiOp's
+// container ops), its constructor and destructor. The original's Container.cpp, ContainerChildLifecycle.cpp,
+// ContainerInteraction.cpp, ContainerLifetime.cpp, ContainerOrdering.cpp, ContainerSetup.cpp, ContainerTimerCursor.cpp
+// and MouseAt are the Rust object; each op here is a run of their C++ statements with no decision between them.
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
 #include <string>
@@ -10,264 +13,246 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONComponentFlags.h"
+#include "rust/won_gui/ctobj.h"
+#include "rust/won_gui/guidraw.h"
+#include "rust/won_gui/guihost.h"
+#include <set>
+#include "rust/won_gui/rootobj.h"
+#include "rust/won_gui/compmem.h"
+#include "rust/won_gui/compobj.h"
+#include "rust/won_gui/guilayout.h"
+#include "rust/won_gui/gamewin.h"
+using namespace WONAPI;
+
+typedef EeWonGuiOp Op;
+typedef EeWonCtVirt V;
+
+static Component* Comp(intptr_t a) { return (Component*)a; }
+
+// a component's virtual (Component's own for the container, CtBase, and a child's Invalidate, RequestTimer and
+// RequestFocus are gamewin.rs common_op's in the game: R6 WON GUI round 38)
+static intptr_t CtVirtCall(Component* c, V v, intptr_t a, intptr_t b)
+{
+    switch (v) {
+    case V::NeedsPaint: return c->NeedsPaint() ? 1 : 0;
+    case V::PrePaint: c->PrePaint(*(Graphics*)a); return 0;
+    case V::Paint: c->Paint(*(Graphics*)a); return 0;
+    case V::EnableControlsById: c->EnableControlsById(*(const ControlIdSet*)a, b != 0); return 0;
+    case V::NotifyRootVisibility: c->NotifyRootVisibility(a != 0); return 0;
+    case V::HitTest: return c->HitTest((int)a, (int)b) ? 1 : 0;
+    case V::MouseEnter: c->MouseEnter((int)a, (int)b); return 0;
+    case V::MouseExit: c->MouseExit(); return 0;
+    case V::MouseMove: c->MouseMove((int)a, (int)b); return 0;
+    case V::MouseDrag: c->MouseDrag((int)a, (int)b); return 0;
+    case V::MouseWheel: return c->MouseWheel((int)a) ? 1 : 0;
+    case V::MouseHover: c->MouseHover((unsigned long)a); return 0;
+    case V::HandleBroadcastEvent: c->HandleBroadcastEvent((ComponentEvent*)a); return 0;
+    case V::AddedToParent: c->AddedToParent(); return 0;
+    case V::MarkInvalid: c->MarkInvalid(); return 0;
+    case V::ClearGrabBG: c->ClearGrabBG(); return 0;
+    case V::TabFocus: return c->TabFocus(a != 0, b != 0) ? 1 : 0;
+    case V::KeyDown: return c->KeyDown((int)a) ? 1 : 0;
+    case V::KeyChar: return c->KeyChar((int)a) ? 1 : 0;
+    case V::KeyUp: return c->KeyUp((int)a) ? 1 : 0;
+    case V::CanClose: return c->CanClose() ? 1 : 0;
+    case V::GotFocus: c->GotFocus(); return 0;
+    case V::LostFocus: c->LostFocus(); return 0;
+    case V::TimerEvent: return c->TimerEvent((int)a) ? 1 : 0;
+    case V::SetCursor: c->SetCursor((Cursor*)a); return 0;
+    case V::RemoveChild: static_cast<Container*>(c)->RemoveChild(Comp(a)); return 0; // (a container: the tab bar's)
+    default: return 0;
+    }
+}
+
+// a container's own virtuals (the subclasses' overrides)
+static intptr_t CtOwnCall(Container* t, V v, intptr_t a, intptr_t b)
+{
+    switch (v) {
+    case V::FindChildAt: return (intptr_t)t->FindChildAt((int)a, (int)b);
+    case V::SetCursor: t->SetCursor((Cursor*)a); return 0;
+    case V::TabFocus: return t->TabFocus(a != 0, b != 0) ? 1 : 0;
+    case V::RemoveChild: t->RemoveChild(Comp(a)); return 0;
+    case V::MouseMove: t->MouseMove((int)a, (int)b); return 0;
+    case V::SetFocusChild: t->SetFocusChild(Comp(a)); return 0;
+    case V::AddTimerChild: t->AddTimerChild(Comp(a)); return 0;
+    case V::ChildInvalidated: return t->ChildInvalidated(Comp(a)) ? 1 : 0;
+    case V::SizeChanged: t->Virtual08(); return 0;
+    default: return 0;
+    }
+}
+
 namespace WONAPI {
-// Container::SizeChanged in the SDK
-// FUNCTION: WON 0x006f62b0
-// Handles a size change: notifies the base, then reruns the child layout instructions
-void Container::Virtual08()
+// every container op, for the Rust Container (Component's and the container's own calls are gamewin.rs
+// common_op's in the game: R6 WON GUI round 37)
+intptr_t ContainerHostCall(Container* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
-    Component::Virtual08();
-    this->mChildLayout.ExecuteInstructions(this);
-}
-// FUNCTION: WON 0x006f62d0
-// Returns the size that just encloses every child (largest right and bottom edges)
-void Container::GetDesiredSize(int& width, int& height)
-{
-    int right = 0, bottom = 0;
-    for(std::list<SmartPtr<Component> >::iterator i=this->mChildList.begin(); i!=this->mChildList.end(); ++i)
-    {
-        Component* child = i->get();
-        if(child->Right() > right)
-            right = child->Left() + child->Width();
-        if(child->Bottom() > bottom)
-            bottom = child->Top() + child->Height();
-    }
-    width = right;
-    height = bottom;
-}
-
-// FUNCTION: WON 0x006f6340
-// Lets every child that needs painting capture its background, topmost first, then does its own
-void Container::PrePaint(Graphics& g)
-{
-    if(!this->mChildList.empty()) {
-        std::list<SmartPtr<Component> >::iterator i=this->mChildList.end();
-        do {
-            --i;
-            Component* child=i->get();
-            if(child->NeedsPaint()) {
-                g.Translate(child->Left(),child->Top());
-                child->PrePaint(g);
-                g.Translate(-child->Left(),-child->Top());
-            }
-        } while(i!=this->mChildList.begin());
-    }
-    Component::PrePaint(g);
-}
-
-// FUNCTION: WON 0x006f6480
-// Enables or disables the controls with the given ids in itself and every child
-void Container::EnableControlsById(const ControlIdSet& ids, bool enabled)
-{
-    Component::EnableControlsById(ids,enabled);
-    for(std::list<SmartPtr<Component> >::iterator i=this->mChildList.begin(); i!=this->mChildList.end(); ++i)
-        (*i)->EnableControlsById(ids,enabled);
-}
-
-// FUNCTION: WON 0x006f64d0
-// Records root visibility, resets the dialog-key state and passes it on to every visible child
-void Container::NotifyRootVisibility(bool visible)
-{
-    Component::NotifyRootVisibility(visible);
-    this->mHasUsedDialogKeys=false;
-    for(std::list<SmartPtr<Component> >::iterator i=this->mChildList.begin();i!=this->mChildList.end();++i) {
-        Component* child=i->get();
-        if(child->IsVisible()) child->NotifyRootVisibility(visible);
+    switch (op) {
+    case Op::CtChild: return CtVirtCall(Comp(a), (V)b, c, d);
+    case Op::CtChildMouseDown: Comp(a)->MouseDown((int)b, (int)c, (int)d); return 0;
+    case Op::CtChildMouseUp: Comp(a)->MouseUp((int)b, (int)c, (int)d); return 0;
+    case Op::CtParentCall:
+        if ((V)a == V::SetCursor) { t->mParent->SetCursor((Cursor*)b); return 0; }
+        return CtOwnCall(t->mParent, (V)a, (intptr_t)static_cast<Component*>(t), 0);
+    case Op::CtVirt: return CtOwnCall(t, (V)a, b, c);
+    case Op::CtDetach: Comp(a)->mParent->RemoveChild(Comp(a)); return 0;
+    // (a viewport whose area was never set: no area, not visible; the forwarder would read its object through NULL)
+    case Op::VpAreaRectVisible:
+        return a != 0 && static_cast<ScrollArea*>(Comp(a))->IsRectVisible(*(WONRectangle*)b) ? 1 : 0;
+    default: return 0;
     }
 }
+}
 
-// FUNCTION: WON 0x006f6520
-// Returns whether a point hits the container; with child-only input, only points on a child count
-bool Container::HitTest(int x,int y)
+extern "C" intptr_t ee_won_guicpp_ct_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
 {
-    if(!Component::HitTest(x,y)) return false;
-    if(this->mOnlyChildInput) {
-        std::list<SmartPtr<Component> >::iterator i=this->mChildList.end();
-        do {
-            --i; // No empty-list guard here (the original has none either)
-            Component* child=i->get();
-            if(child->Contains(x,y) && child->HitTest(x-child->Left(),y-child->Top())) return true;
-        } while(i!=this->mChildList.begin());
-        return false;
+    return ContainerHostCall(static_cast<Container*>((Component*)inComp), op, a, b, c, d);
+}
+
+// the layout objects' host (ChildLayouts.cpp)
+extern "C" intptr_t ee_won_guicpp_layout_call(void*, EeWonGuiOp, intptr_t, intptr_t, intptr_t, intptr_t);
+namespace WONAPI {
+bool Container::mMouseWheelGoesToFocusChildDef=false;
+// Creates an empty, focusable container (the Rust container: no child, no mouse or focus child, no cursor, no modal
+// state) with an empty child layout
+Container::Container()
+{ this->mCt=ee_won_ct_make(static_cast<Component*>(this),ee_won_guicpp_ct_call,ee_won_guicpp_layout_call,Container::mMouseWheelGoesToFocusChildDef); }
+static_assert(ComponentFlag_WantFocus == EE_WON_COMP_FLAG_WANT_FOCUS, "compobj.rs flags");
+// Destroys the container: the Rust container detaches the children, then releases the cursor, the child layout, the
+// timer children and the children
+Container::~Container() { ee_won_ct_free(this->mCt); this->mCt = NULL; }
+}
+
+// ---- RootContainer.cpp until R6 WON GUI round 39
+// RootContainer (R6 WON round 29): the Rust RootContainer (rust/crates/ee_won_gui/src/rootobj.rs: the invalid
+// rectangle, the queued backgrounds, the cursor's component, the window drag), its constructor and destructor. Its
+// own calls out are gamewin.rs root_op's (R6 WON GUI rounds 38-40); the container's are Container.cpp's.
+
+// Creates the top-level container of a window: arrow cursor, window dragging allowed, tab focus kept inside (the Rust
+// root: no invalid rectangle, no cursor component, no drag, no background)
+RootContainer::RootContainer(Window *theWindow)
+{
+	this->mRootObj = ee_won_root_new(static_cast<Component*>(this), ee_won_guicpp_ct_call, this->mCt);
+	this->mWindow = theWindow;
+	this->SetDefaultCursor(Cursor::GetStandardCursor(StandardCursor_Arrow));
+	this->SetComponentFlags(0x8 | 0x40000,true);
+	this->SetIsolateTabFocus(true);
+}
+
+// Destroys the root: the Rust root gives the queued backgrounds' images back (the implicit destructor in the original)
+RootContainer::~RootContainer() { ee_won_root_free(this->mRootObj); }
+
+// ---- ComponentLifetime.cpp until R6 WON GUI round 39
+// Component (R6 WON round 38): its methods are Rust (rust/crates/ee_won_gui/src/compobj.rs); this unit keeps the
+// constructor, the extra data and the destructors, the fonts (the root window's) and the host: each op a run of
+// the original's statements on a component, its parent, window, event, listener or background grabber.
+namespace WONAPI {
+static_assert(ComponentFlag_Invisible == EE_WON_COMP_FLAG_INVISIBLE && ComponentFlag_HasFocus == EE_WON_COMP_FLAG_HAS_FOCUS &&
+              ComponentFlag_Disabled == EE_WON_COMP_FLAG_DISABLED && ComponentFlag_GrabBG == EE_WON_COMP_FLAG_GRAB_BG &&
+              ComponentFlag_Translucent == EE_WON_COMP_FLAG_TRANSLUCENT && ComponentFlag_NoInput == EE_WON_COMP_FLAG_NO_INPUT &&
+              ComponentFlag_WantTabFocus == EE_WON_COMP_FLAG_WANT_TAB_FOCUS, "compobj.rs flags");
+static_assert(sizeof(WONRectangle) == sizeof(EeWonRect), "compobj.rs rectangles");
+// (the extra component state, ComponentExtra, is compobj.rs's EeWonCompExtraData: R6 WON GUI round 36)
+// Creates a component with no parent, no flags, no control id and no extra data
+Component::Component()
+{
+    this->mParent=NULL;
+    this->mComponentBits=0;
+    this->mInvalidState=0;
+    this->mControlId=0;
+    this->mTimerFlags=0;
+    this->mFocusId=0;
+    this->mExtraStuff=NULL;
+}
+// Destroys the component, deleting its extra state (emitted at 0x006f4a70)
+Component::~Component() { ee_won_comp_extra_free(this->mExtraStuff); }
+SmartPtr<Font> Component::GetFont(const FontDescriptor& descriptor) { return this->GetRoot()->GetFont(descriptor); }
+Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
+Font* Component::GetNamedFont(const std::string& name) { return this->GetRoot()->GetWindowManager()->GetNamedFont(name); }
+Font* Component::GetDefaultFontMod(int style,int size) { return this->GetRoot()->GetWindowManager()->GetDefaultFontMod(style,size); }
+
+// the Rust component's calls out (compobj.rs EeWonComp), each a run of the original's statements
+extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, intptr_t b, intptr_t c, intptr_t d)
+{
+    // Component's members as compmem.rs's block (EeWonCompMembers), at EE_WON_COMP_MEMBERS_AT (here: a friend)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#define EE_COMP_AT(m, f) (offsetof(Component, m) == EE_WON_COMP_MEMBERS_AT + offsetof(EeWonCompMembers, f))
+    static_assert(EE_COMP_AT(mParent, parent) && EE_COMP_AT(mBounds, bounds) && EE_COMP_AT(mComponentBits, bits) &&
+              EE_COMP_AT(mControlId, control_id) && EE_COMP_AT(mFocusId, focus_id) &&
+              EE_COMP_AT(mInvalidState, invalid) && EE_COMP_AT(mTimerFlags, timer) && EE_COMP_AT(mExtraStuff, extra) && EE_COMP_AT(mCt, ct) &&
+              offsetof(Cursor, mRust) == EE_WON_CURSOR_RUST_AT, "compmem.rs's block, a cursor's Rust cursor (gamewin.rs)");
+#undef EE_COMP_AT
+#pragma clang diagnostic pop
+    typedef EeWonComp K;
+    Component* t = (Component*)b;
+    Container* p = static_cast<Container*>(t);
+    Window* w = (Window*)b;
+    BackgroundGrabber* g = (BackgroundGrabber*)b;
+    if (op != EeWonGuiOp::Comp)
+        return 0;
+    switch ((K)k) {
+    // (AllocExtra, Extra and SetExtra are a driver world's: the game's extra data is compobj.rs's own)
+    case K::GNew: return (intptr_t)new BackgroundGrabber;
+    case K::GDelete: delete g; return 0;
+    case K::VPositionChanged: t->PositionChanged(); return 0;
+    case K::VSizeChanged: t->Virtual08(); return 0;
+    case K::VDesiredSize: t->GetDesiredSize(((int*)c)[0], ((int*)c)[1]); return 0;
+    case K::VHandleEvent: t->HandleComponentEvent((ComponentEvent*)c); return 0;
+    case K::VHandleBroadcast: t->HandleBroadcastEvent((ComponentEvent*)c); return 0;
+    case K::VInvalidateRect: t->InvalidateRect(*(WONRectangle*)c); return 0;
+    case K::VInvalidate: t->Invalidate(); return 0;
+    case K::VMarkInvalid: t->MarkInvalid(); return 0;
+    case K::VGotFocus: t->GotFocus(); return 0;
+    case K::VLostFocus: t->LostFocus(); return 0;
+    case K::VNotifyRootVisibility: t->NotifyRootVisibility(c != 0); return 0;
+    case K::VSetEnabled: t->SetEnabled(c != 0); return 0;
+    case K::VEnabledChanged: t->EnabledChanged(c != 0); return 0;
+    case K::VSetCursor: t->SetCursor((Cursor*)c); return 0;
+    case K::PSetFocusChild: p->SetFocusChild((Component*)c); return 0;
+    case K::PAddTimerChild: p->AddTimerChild((Component*)c); return 0;
+    case K::PChildStateChanged: p->ChildStateChanged((Component*)c); return 0;
+    case K::PChildInvalidated: p->ChildInvalidated((Component*)c); return 0;
+    case K::AsRoot: return (intptr_t)dynamic_cast<RootContainer*>(t);
+    case K::RootWin: return (intptr_t)((RootContainer*)b)->mWindow;
+    case K::RootAddBG: ((RootContainer*)b)->AddBG((BackgroundGrabber*)c); return 0;
+    case K::WOpenTip: {
+        const intptr_t* a = (const intptr_t*)c;
+        PopupParams params((Component*)a[0], PopupFlag_StandardTip, (Component*)a[1], (int)a[2], (int)a[3]);
+        w->OpenPopup(params);
+        return 0;
     }
-    return true;
-}
-// FUNCTION: WON 0x006f65b0
-// Returns the topmost child under a point, or NULL if that child is disabled or blocked by a modal child
-Component* Container::FindChildAt(int x,int y)
-{
-    if(this->mChildList.empty())
-        return NULL;
-    std::list<SmartPtr<Component> >::iterator i=this->mChildList.end();
-    do {
-        --i;
-        Component* child=i->get();
-        if(child->Contains(x,y) && child->HitTest(x-child->Left(),y-child->Top())) {
-            if(child->IsDisabled()) return NULL;
-            if(this->mModalCount>0 && !child->ComponentFlagSet(0x8000)) return NULL;
-            return child;
-        }
-    } while(i!=this->mChildList.begin());
-    return NULL;
-}
-
-// FUNCTION: WON 0x006f6650
-// Tracks which child is under the mouse, sending exit and enter and restoring the cursor on a change
-void Container::UpdateMouseChild(int x,int y)
-{
-    Component* aChild=this->FindChildAt(x,y);
-    if(aChild==this->mMouseChild)
-        return;
-    if(this->mMouseChild!=NULL) {
-        this->mMouseChild->MouseExit();
-        this->mMouseChild=aChild;
-        this->SetCursor(this->GetDefaultCursor());
-    } else this->mMouseChild=aChild;
-    if(aChild!=NULL) aChild->MouseEnter(x-aChild->Left(),y-aChild->Top());
-}
-
-// FUNCTION: WON 0x006f6700
-// Shows the default cursor, then enters the child under the mouse
-void Container::MouseEnter(int x,int y)
-{
-    Component::MouseEnter(x,y);
-    this->UpdateMouseChild(x,y);
-}
-// FUNCTION: WON 0x006f6730
-// Closes its tooltip, sends the exit on to the child under the mouse and forgets its cursor
-void Container::MouseExit()
-{
-    Component::MouseExit();
-    if(this->mMouseChild!=NULL)
-    {
-        this->mMouseChild->MouseExit();
-        this->mMouseChild=NULL;
+    case K::WClosePopup: w->ClosePopup((Component*)c); return 0;
+    case K::WScheme: return (intptr_t)w->GetWindowManager()->mColorScheme.get();
+    case K::WFontMod: {
+        FontDescriptor descriptor = ((Font*)c)->mDescriptor;
+        descriptor.mStyle = ((const int*)d)[0];
+        if (((const int*)d)[1] != 0) descriptor.mSize = ((const int*)d)[1];
+        return (intptr_t)w->GetFont(descriptor).get();
     }
-    this->mCurrentCursor=NULL;
-}
-// FUNCTION: WON 0x006f6780
-// Updates the child under the mouse and passes the move to it in its own coordinates
-void Container::MouseMove(int x,int y)
-{
-    this->UpdateMouseChild(x,y);
-    Component* aChild=this->mMouseChild;
-    if(aChild!=NULL) aChild->MouseMove(x-aChild->Left(),y-aChild->Top());
-}
-
-// FUNCTION: WON 0x006f6810
-// Passes a drag to the child under the mouse in its own coordinates
-void Container::MouseDrag(int x,int y)
-{
-    Component* aChild=this->mMouseChild;
-    if(aChild!=NULL) aChild->MouseDrag(x-aChild->Left(),y-aChild->Top());
-}
-
-// FUNCTION: WON 0x006f6840
-// Passes a button release to the child under the mouse, only if it also got the press
-void Container::MouseUp(int x,int y,int button)
-{
-    Component* anOld=this->mMouseChild;
-    this->UpdateMouseChild(x,y);
-    Component* aChild=this->mMouseChild;
-    if(aChild!=NULL && aChild==anOld) aChild->MouseUp(x-aChild->Left(),y-aChild->Top(),button);
-}
-
-// FUNCTION: WON 0x006f6880
-// Updates the child under the mouse and passes the button press to it
-void Container::MouseDown(int x,int y,int button)
-{
-    this->UpdateMouseChild(x,y);
-    Component* aChild=this->mMouseChild;
-    if(aChild!=NULL) aChild->MouseDown(x-aChild->Left(),y-aChild->Top(),button);
-}
-
-
-// FUNCTION: WON 0x006f69d0
-// FUNCTION: WON 0x006f6a40
-// Returns the insert position at or below the given one that stays under the always-on-top children
-std::list<SmartPtr<Component> >::iterator Container::FindTop(std::list<SmartPtr<Component> >::iterator i)
-{
-    if(i==this->mChildList.begin()) return this->mChildList.begin();
-    do {
-        --i;
-        if(!(*i)->ComponentFlagSet(ComponentFlag_AlwaysOnTop)) return ++i;
-    } while(i!=this->mChildList.begin());
-    return i;
-}
-
-
-std::list<SmartPtr<Component> >::iterator Container::FindTop()
-{
-    return this->FindTop(this->mChildList.end());
-}
-
-// FUNCTION: WON 0x006f6a60
-// Moves a component into this container, below any always-on-top children
-void Container::AddChild(Component* child)
-{
-    if(child->mParent!=NULL) child->mParent->RemoveChild(child);
-    child->mParent=this;
-    child->mChildListItr=this->mChildList.insert(this->FindTop(),SmartPtr<Component>(child));
-    child->AddedToParent();
-}
-
-// FUNCTION: WON 0x006f6b50
-// Moves a component into this container at a list position, kept below any always-on-top children
-void Container::AddChildEx(Component* child,int position)
-{
-    if(child->mParent!=NULL) child->mParent->RemoveChild(child);
-    child->mParent=this;
-    std::list<SmartPtr<Component> >::iterator i=this->mChildList.begin();
-    for(int n=0;n<position && i!=this->mChildList.end();++n) ++i;
-    child->mChildListItr=this->mChildList.insert(this->FindTop(i),SmartPtr<Component>(child));
-    child->AddedToParent();
-}
-
-// FUNCTION: WON 0x006f7320
-// Handles a broadcast event, then passes it to every child
-void Container::HandleBroadcastEvent(ComponentEvent* event)
-{
-    Component::HandleBroadcastEvent(event);
-    for(std::list<SmartPtr<Component> >::iterator i=this->mChildList.begin();i!=this->mChildList.end();++i)
-        (*i)->HandleBroadcastEvent(event);
-}
-
-// FUNCTION: WON 0x006f7770
-// Returns the first component with a control id in this container's tree, searched level by level, or NULL
-Component* Container::FindChildById(int inControlId)
-{
-    std::list<Component*> pending;
-    pending.push_back(this);
-    for (std::list<Component*>::iterator i=pending.begin(); i!=pending.end(); ++i) {
-        Component* component=*i;
-        if (component->mControlId==inControlId)
-            return component;
-        Container* container=dynamic_cast<Container*>(component);
-        if (container==NULL)
-            continue;
-        std::list<SmartPtr<Component> >::iterator child=container->mChildList.begin();
-        while(child!=container->mChildList.end()) {
-            pending.push_back(child->get());
-            ++child;
-        }
+    case K::EvNew: return (intptr_t)new ComponentEvent(t, (int)c);
+    case K::LHandle: ((ComponentListener*)b)->HandleComponentEvent((ComponentEvent*)c); return 0;
+    case K::GSizeChanged: g->SizeChanged((Component*)c); return 0;
+    case K::GPrePaint: g->PrePaint((Component*)c, *(Graphics*)d); return 0;
+    case K::GPaint: g->Paint((Component*)c, *(Graphics*)d); return 0;
+    case K::GClear: g->Clear(); return 0;
+    case K::GInvalidate: g->Invalidate((Component*)c); return 0;
+    case K::GNeedDrawBG: return g->NeedDrawBG();
+    case K::GTranslucent: g->SetTranslucentColor((int)c, (int)d); return 0;
+    case K::IdIn: return ((const ControlIdSet*)b)->find((long)c) != ((const ControlIdSet*)b)->end();
+    case K::VSetVisible: t->SetVisible(c != 0); return 0;
+    case K::VMouseChild: return (intptr_t)t->GetMouseChild();
+    case K::VMouseWheel: t->MouseWheel((int)c); return 0;
+    default: return 0;
     }
-    return NULL;
 }
-
+// the one component host every Rust object calls a component through (compobj.rs comp()); an event's record
+// (EeWonCompEventRec: its members, compobj.rs's in the game since R6 WON GUI round 39)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+[[maybe_unused]] static const bool sCompHost = (ee_won_comp_host_register(ee_won_guicpp_comp_call),
+                                                ee_won_comp_event_register(offsetof(ComponentEvent, mEv)), true);
+#pragma clang diagnostic pop
+// the Rust objects' references to the game's RefCount objects (gamewin.rs rf: every host's Hold and Release)
+static void RefOf(void* p, int32_t hold) { if (hold) ((RefCount*)p)->AddRef(); else ((RefCount*)p)->Release(); }
+[[maybe_unused]] static const bool sRefHost = (ee_won_gui_ref_register(RefOf), true);
 }
-
-// Compiler-generated and header-inline functions this unit emits:
-// TEMPLATE: WON 0x0071c2a0
-// (public: void __thiscall std::list<class WONAPI::Component *,class std::allocator<class WONAPI::Component *> >::_Insert(class std::list<class WONAPI::C)
-
-// Compiler-generated and header-inline functions this unit emits:
-// TEMPLATE: WON 0x0071ca10
-// (public: class std::list<class WONAPI::Component *,class std::allocator<class WONAPI::Component *> >::iterator __thiscall std::list<class WONAPI::Compo)
-// TEMPLATE: WON 0x0071ebb0
-// (protected: void __thiscall std::list<class WONAPI::Component *,class std::allocator<class WONAPI::Component *> >::_Incsize(unsigned int)    [?_Incsize)
-
-// Compiler-generated and header-inline functions this unit emits:
-// TEMPLATE: WON 0x0071dd00
-// (protected: void __thiscall std::list<class WONAPI::SmartPtr<class WONAPI::Component>,class std::allocator<class WONAPI::SmartPtr<class WONAPI::Compone)
-// TEMPLATE: WON 0x007241d0
-// (void __cdecl std::_Construct(class WONAPI::SmartPtr<class WONAPI::Component> *,class WONAPI::SmartPtr<class WONAPI::Component> const &))

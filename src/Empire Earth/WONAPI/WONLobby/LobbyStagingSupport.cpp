@@ -2,286 +2,180 @@
 // network logic (LAN or Internet)
 // UNIT-FLAGS: -O2 -MD -GR -GX -DEE_DINKUM_SXL233
 #include <windows.h>
-#include <string>
-#include <list>
-#include <map>
-#include <set>
-#include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/EEWonNet.h"
-#include "ee/wonapi/WONLobbyResource.h"
-#include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyCore.h"
-#include "ee/wonapi/WONLobbyAccountLogic.h"
-#include "ee/wonapi/WONLobbyDialogLogic.h"
 #include "ee/wonapi/WONLobbyLan.h"
-#include "ee/wonapi/WONLobbyRoutingLogic.h"
 #include "ee/wonapi/WONLobbyStaging.h"
-#include "ee/wonapi/WONLobbyPing.h"
-#include "ee/wonapi/WONLobbyParser.h"
-#include "ee/wonapi/WONLobbyLogic.h"
-#include "ee/wonapi/WONLobbyScreens.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
 #include "ee/wonapi/WONCRC16.h"
-#include "ee/wonapi/EELobbySound.h"
+#include "ee/wonapi/WONLobbyDialogs.h"
+#include "ee/wonapi/WONLobbyEvents.h"
+#include "rust/won_lobby/netdisp.h"
+#include "rust/won_lobby/lobbyprv.h"
 namespace WONAPI {
-// FUNCTION: WON 0x00761be0
-// Returns the network logic for a game type: LAN for LAN and direct-connect games, routing for Internet
-NetLogic* LobbyGetNetLogic(LobbyGameType type)
+// the network entry points' statements (netdisp.rs composes them, R6 WON round 32)
+static intptr_t NetHost(EeWonNetDispOp inOp, intptr_t a, intptr_t b, intptr_t c)
 {
-    if(gLobbyData.get()==NULL) return NULL;
-    switch(static_cast<int>(type)) {
-    case 1: case 3: return gLobbyData->mLanLogic.get();
-    case 2: return gLobbyData->mRoutingLogic.get();
-    default: return NULL;
+    typedef EeWonNetDispOp Op;
+    NetLogic* logic = reinterpret_cast<NetLogic*>(a);
+    switch (inOp) {
+    case Op::HasData: return gLobbyData.get() != NULL;
+    case Op::LanLogic: return (intptr_t) static_cast<NetLogic*>(gLobbyData->mLanLogic.get());
+    case Op::RoutingLogic: return (intptr_t) static_cast<NetLogic*>(gLobbyData->mRoutingLogic.get());
+    case Op::CurGameType: return (intptr_t)gLobbyData->mCurGameType;
+    case Op::SetCurGameType: gLobbyData->mCurGameType = static_cast<LobbyGameType>(a); return 0;
+    case Op::GameType: return (intptr_t)reinterpret_cast<LobbyGame*>(a)->GetGameType();
+    case Op::HostGame: return logic->HostGame(reinterpret_cast<LobbyGame*>(b)) ? 1 : 0;
+    case Op::JoinGame: return logic->JoinGame(reinterpret_cast<LobbyGame*>(b)) ? 1 : 0;
+    case Op::MyClient: return (intptr_t)logic->GetMyClient();
+    case Op::OnInternetScreen: return LobbyOnInternetScreen() ? 1 : 0;
+    case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
+    case Op::RoutingLogout: gLobbyData->mRoutingLogic->Logout(); return 0;
+    case Op::LanLogout: gLobbyData->mLanLogic->Logout(); return 0;
+    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
+    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
+    case Op::AdvertiseGame: logic->AdvertiseGame(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::MyLobbyClient: return (intptr_t)GetMyLobbyClient();
+    case Op::ClientPlayer: return (intptr_t)reinterpret_cast<LobbyClient*>(a)->GetPlayer().get();
+    case Op::SendToCaptain: logic->SendToCaptain(reinterpret_cast<const ByteBuffer*>(b)); return 0;
+    case Op::BroadcastToGame: logic->BroadcastToGame(reinterpret_cast<const ByteBuffer*>(b)); return 0;
+    case Op::SendToClient: logic->SendToClient(reinterpret_cast<LobbyClient*>(b), reinterpret_cast<const ByteBuffer*>(c)); return 0;
+    case Op::RemoveGameAdvertisement: logic->RemoveGameAdvertisement(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::LeaveGame: logic->LeaveGame(reinterpret_cast<LobbyGame*>(b)); return 0;
+    case Op::KickClient: logic->KickClient(reinterpret_cast<LobbyClient*>(b), c != 0); return 0;
+    case Op::SetGameInProgress: logic->SetGameInProgress(b != 0); return 0;
+    case Op::Suspend: logic->Suspend(); return 0;
+    case Op::Resume: logic->Resume(); return 0;
     }
+    return 0;
 }
-// FUNCTION: WON 0x00761c10
-// Returns the network logic for the current game type
-NetLogic* LobbyGetCurNetLogic()
-{
-    if(gLobbyData.get()==NULL) return NULL;
-    return LobbyGetNetLogic(gLobbyData->mCurGameType);
-}
-// FUNCTION: WON 0x00761c30
 // Makes the game's type current and hosts it on that network; returns whether hosting succeeded
-bool LobbyNetHostGame(LobbyGame* game)
-{
-    if(gLobbyData.get()==NULL)
-        return false;
-    gLobbyData->mCurGameType=static_cast<LobbyGameType>(game->mGameType);
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) return logic->HostGame(game);
-    return false;
-}
-// FUNCTION: WON 0x00761c60
+bool LobbyNetHostGame(LobbyGame* game) { return ee_won_netdisp_call(NetHost, EeWonNetDispCall::HostGame, (intptr_t)game, 0) != 0; }
 // Makes the game's type current and joins it on that network; returns whether joining succeeded
-bool LobbyNetJoinGame(LobbyGame* game)
-{
-    if(gLobbyData.get()==NULL)
-        return false;
-    gLobbyData->mCurGameType=static_cast<LobbyGameType>(game->mGameType);
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) return logic->JoinGame(game);
-    return false;
-}
-// FUNCTION: WON 0x00761c90
+bool LobbyNetJoinGame(LobbyGame* game) { return ee_won_netdisp_call(NetHost, EeWonNetDispCall::JoinGame, (intptr_t)game, 0) != 0; }
 // Returns our own client on the current network, or NULL
-LobbyClient* LobbyGetNetMyClient()
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic==NULL) return NULL;
-    return logic->GetMyClient();
-}
-// FUNCTION: WON 0x00761dd0
+LobbyClient* LobbyGetNetMyClient() { return (LobbyClient*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyClient, 0, 0); }
 // Logs out of the Internet lobby or the LAN, whichever screen is showing
-void LobbyNetLogout()
-{
-    if(gLobbyData.get()==NULL) return;
-    if(LobbyOnInternetScreen()) gLobbyData->mRoutingLogic->Logout();
-    else if(LobbyOnLanScreen()) gLobbyData->mLanLogic->Logout();
-}
-// FUNCTION: WON 0x007612d0
+void LobbyNetLogout() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Logout, 0, 0); }
 // Joins a game through the staging logic
-void LobbyJoinGame(LobbyGame* game) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->JoinGame(game); }
-// FUNCTION: WON 0x007612f0
+void LobbyJoinGame(LobbyGame* game) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::JoinGame, game); }
 // Hosts a new game through the staging logic
-void LobbyHostGame() { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HostGame(); }
-// FUNCTION: WON 0x00761330
+void LobbyHostGame() { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HostGame); }
 // Logs out through the staging logic; returns false when cancelled or without a lobby
-bool LobbyLogout(bool confirm) { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Logout(confirm):false; }
-// FUNCTION: WON 0x00761420
+bool LobbyLogout(bool confirm) { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::Logout, NULL, NULL, confirm)!=0:false; }
 // Sets the port the lobby uses
-void LobbySetLobbyPort(unsigned short port) { if(gLobbyData.get()!=NULL) gLobbyData->mLobbyPort=port; }
-// FUNCTION: WON 0x00761bc0
+void LobbySetLobbyPort(unsigned short port) { ee_won_lobbyprv_set(EeWonLobbyPrvField::LobbyPort, port); }
 // Kicks or bans a client from our game
-void LobbyKickClient(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->KickClient(client,ban); }
-// FUNCTION: WON 0x00761e10
+void LobbyKickClient(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::KickClient, NULL, client, ban); }
 // Passes a game room message from a client to the staging logic
-void LobbyHandleStagingMessage(const ByteBuffer* data,LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HandleMessageBuffer(data,client); }
-// FUNCTION: WON 0x00761e30
+void LobbyHandleStagingMessage(const ByteBuffer* data,LobbyClient* client) { if(gLobbyData.get()!=NULL && data!=NULL) StagingHandleBytes(gLobbyData->mStagingLogic.get(), ReadBuffer(data->data(), data->length()), client); }
 // Passes a game room message being read from a client to the staging logic
-void LobbyHandleStagingReadBuffer(ReadBuffer& data,LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HandleMessage(data,client); }
-// FUNCTION: WON 0x00761e50
+void LobbyHandleStagingReadBuffer(ReadBuffer& data,LobbyClient* client) { if(gLobbyData.get()!=NULL) StagingHandleMessage(gLobbyData->mStagingLogic.get(), data, client); }
 // Leaves the game after losing the connection, optionally telling the player
-void LobbyGameDisconnected(bool showError) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HandleDisconnect(showError); }
-// FUNCTION: WON 0x00761e70
+void LobbyGameDisconnected(bool showError) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleDisconnect, NULL, NULL, showError); }
 // Removes a departed client's player from the game
-void LobbyClientLeftGame(LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HandleClientLeft(client); }
-// FUNCTION: WON 0x00761e90
+void LobbyClientLeftGame(LobbyClient* client) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleClientLeft, NULL, client); }
 // Handles a client's kick or ban from the game
-void LobbyClientKicked(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->HandleKicked(client,ban); }
-// FUNCTION: WON 0x00761ed0
+void LobbyClientKicked(LobbyClient* client,bool ban) { if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::HandleKicked, NULL, client, ban); }
 // Enters the Internet lobby screen, optionally joining the default room
-void LobbyEnterInternetScreen(bool joinDefault) { if(gLobbyData.get()!=NULL) gLobbyData->mRoutingLogic->EnterInternetScreen(joinDefault); }
+void LobbyEnterInternetScreen(bool joinDefault) { if(gLobbyData.get()!=NULL) gLobbyData->mRoutingLogic->Call(EeWonRouteLogicCall::EnterInternet, joinDefault); }
 }
 
 namespace WONAPI {
-// FUNCTION: WON 0x00761260
 // Host: advertises our game on the current network
-void LobbyNetAdvertiseGame()
-{
-    if(!LobbyIAmCaptain()) return;
-    NetLogic* logic=LobbyGetCurNetLogic();
-    LobbyGame* game=GetMyLobbyGame();
-    if(logic!=NULL && game!=NULL) logic->AdvertiseGame(game);
-}
-// FUNCTION: WON 0x00761290
+void LobbyNetAdvertiseGame() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::AdvertiseGame, 0, 0); }
 // Clears every player's ready flag in our game
 void LobbyResetReadyFlags()
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->ResetReadyFlags();
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::ResetReadyFlags);
 }
-// FUNCTION: WON 0x007612b0
 // Marks our game as in progress or not
 void LobbySetGameInProgress(bool inProgress)
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->SetGameInProgress(inProgress);
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::SetGameInProgress, NULL, NULL, inProgress);
 }
-// FUNCTION: WON 0x00761310
 // Leaves the current game; returns false when cancelled or without a lobby
 bool LobbyLeaveGame(bool confirm)
 {
-    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->LeaveGame(confirm):false;
+    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::LeaveGame, NULL, NULL, confirm)!=0:false;
 }
-// FUNCTION: WON 0x00761370
 // Returns our own client in the current game, or NULL
 LobbyClient* GetMyLobbyClient()
 {
-    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->mMyClient.get():NULL;
+    return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyClient>(kStagingMyClient):NULL;
 }
-// FUNCTION: WON 0x007613e0
 // Tells the lobby screens that the game room changed
 void LobbyNotifyStagingChange()
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->NotifyStagingChange();
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyStagingChange);
 }
-// FUNCTION: WON 0x00761b60
 // Sends a game room message to the host
 void LobbySendToCaptain(const ByteBuffer* message)
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->SendToCaptain(message);
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::SendToCaptain, message, NULL);
 }
-// FUNCTION: WON 0x00761b80
 // Host: sends a game room message to everyone in the game
 void LobbyBroadcastToGame(const ByteBuffer* message)
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->BroadcastToGame(message);
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::BroadcastToGame, message, NULL);
 }
-// FUNCTION: WON 0x00761ba0
 // Host: sends a game room message to one client
 void LobbySendToClient(LobbyClient* client,const ByteBuffer* message)
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->SendToClient(client,message);
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->CallMessage(EeWonStagingCall::SendToClient, message, client);
 }
 }
 
 namespace WONAPI {
 // (SDK LobbyStaging::GetGame)
-// FUNCTION: WON 0x00761350
 // Returns the game we are in, or NULL
-LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->mGame.get():NULL; }
+LobbyGame* GetMyLobbyGame() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Slot<LobbyGame>(kStagingGame):NULL; }
 // (SDK LobbyStaging::IAmCaptain)
-// FUNCTION: WON 0x007613c0
 // Returns whether we host the current game
-bool LobbyIAmCaptain() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->IAmCaptain():false; }
+bool LobbyIAmCaptain() { return gLobbyData.get()!=NULL?gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmCaptain)!=0:false; }
 // (SDK LobbyStaging::IsBehindFirewall)
-// FUNCTION: WON 0x00761b20
 // Returns whether the firewall test found us behind a firewall
-bool LobbyIsBehindFirewall() { return gLobbyData.get()!=NULL?gLobbyData->mBehindFirewall:false; }
+bool LobbyIsBehindFirewall() { return ee_won_lobbyprv_get(EeWonLobbyPrvField::BehindFirewall) != 0; }
 // (SDK LobbyStaging::IsFirewallTestDone)
-// FUNCTION: WON 0x00761b40
 // Returns whether the firewall test has finished
-bool LobbyIsFirewallTestDone() { return gLobbyData.get()!=NULL?gLobbyData->mFirewallTestDone:false; }
+bool LobbyIsFirewallTestDone() { return ee_won_lobbyprv_get(EeWonLobbyPrvField::FirewallTestDone) != 0; }
 }
 
 namespace WONAPI {
 // (SDK LobbyStaging::GetMyPlayer)
-// FUNCTION: WON 0x00761390
 // Returns our own player in the current game, or NULL
-LobbyPlayer* GetMyLobbyPlayer()
-{
-    LobbyClient* client=GetMyLobbyClient();
-    return client!=NULL ? client->mPlayer.get() : NULL;
-}
+LobbyPlayer* GetMyLobbyPlayer() { return (LobbyPlayer*)ee_won_netdisp_call(NetHost, EeWonNetDispCall::MyPlayer, 0, 0); }
 // (SDK LobbyStaging::IAmReady)
-// FUNCTION: WON 0x007613a0
 // Returns whether our own player is ready
 bool LobbyIAmReady()
 {
-    return gLobbyData.get()!=NULL ? gLobbyData->mStagingLogic->IAmReady() : false;
+    return gLobbyData.get()!=NULL ? gLobbyData->mStagingLogic->Call(EeWonStagingCall::IAmReady) != 0 : false;
 }
 // (SDK LobbyStagingPrv network dispatch)
-// FUNCTION: WON 0x00761cb0
 // Sends a message to the host over the current network
-void LobbyNetSendToCaptain(const ByteBuffer* message)
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->SendToCaptain(message);
-}
-// FUNCTION: WON 0x00761cd0
+void LobbyNetSendToCaptain(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToCaptain, (intptr_t)message, 0); }
 // Sends a message to everyone in the game over the current network
-void LobbyNetBroadcastToGame(const ByteBuffer* message)
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->BroadcastToGame(message);
-}
-// FUNCTION: WON 0x00761cf0
+void LobbyNetBroadcastToGame(const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::BroadcastToGame, (intptr_t)message, 0); }
 // Sends a message to one client over the current network
-void LobbyNetSendToClient(LobbyClient* client,const ByteBuffer* message)
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->SendToClient(client,message);
-}
-// FUNCTION: WON 0x00761d10
+void LobbyNetSendToClient(LobbyClient* client,const ByteBuffer* message) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SendToClient, (intptr_t)client, (intptr_t)message); }
 // Withdraws a game's advertisement on its own network
-void LobbyNetRemoveGameAdvertisement(LobbyGame* game)
-{
-    NetLogic* logic=LobbyGetNetLogic(static_cast<LobbyGameType>(game->mGameType));
-    if(logic!=NULL) logic->RemoveGameAdvertisement(game);
-}
-// FUNCTION: WON 0x00761d30
+void LobbyNetRemoveGameAdvertisement(LobbyGame* game) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::RemoveGameAdvertisement, (intptr_t)game, 0); }
 // Leaves a game on its own network
-void LobbyNetLeaveGame(LobbyGame* game)
-{
-    NetLogic* logic=LobbyGetNetLogic(static_cast<LobbyGameType>(game->mGameType));
-    if(logic!=NULL) logic->LeaveGame(game);
-}
-// FUNCTION: WON 0x00761d50
+void LobbyNetLeaveGame(LobbyGame* game) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::LeaveGame, (intptr_t)game, 0); }
 // Kicks or bans a client over the current network
-void LobbyNetKickClient(LobbyClient* client,bool inBan)
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->KickClient(client,inBan);
-}
-// FUNCTION: WON 0x00761d70
+void LobbyNetKickClient(LobbyClient* client,bool inBan) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::KickClient, (intptr_t)client, inBan); }
 // Tells the current network whether our game is in progress
-void LobbyNetSetGameInProgress(bool inClose)
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->SetGameInProgress(inClose);
-}
-// FUNCTION: WON 0x00761d90
+void LobbyNetSetGameInProgress(bool inClose) { ee_won_netdisp_call(NetHost, EeWonNetDispCall::SetGameInProgress, inClose, 0); }
 // Suspends the current network logic
-void LobbyNetSuspend()
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->Suspend();
-}
-// FUNCTION: WON 0x00761db0
+void LobbyNetSuspend() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Suspend, 0, 0); }
 // Resumes the current network logic
-void LobbyNetResume()
-{
-    NetLogic* logic=LobbyGetCurNetLogic();
-    if(logic!=NULL) logic->Resume();
-}
+void LobbyNetResume() { ee_won_netdisp_call(NetHost, EeWonNetDispCall::Resume, 0, 0); }
 // (SDK LobbyStagingPrv::NotifyPingChange)
-// FUNCTION: WON 0x00761eb0
 // Reports our new ping to the host of a game we are in
 void LobbyNotifyPingChange(LobbyGame* game)
 {
-    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->NotifyPingChange(game);
+    if(gLobbyData.get()!=NULL) gLobbyData->mStagingLogic->Call(EeWonStagingCall::NotifyPingChange, game);
 }
 }
 

@@ -20,6 +20,8 @@ the fetch scripts, `include/dinkum/`) and the exe's link tables (`link/exe/*.tsv
 deleted here, keep them deleted) were rewritten or deleted here. When upstream changes one of them, keep this fork's version
 (`git checkout --ours <file>`) and port anything relevant by hand. Upstream's matching stand-ins
 (`include/LostDebug.h`, `EE_LOST_*`) are deleted here too: resolve new uses by dropping them.
+Upstream's sources still carry the original binaries' address markers (`// FUNCTION: EXE 0x...` and kin), which
+this fork no longer keeps: after a merge, run `python -I tools/strip_markers.py` and commit what it removes.
 
 ## Where the port stands (2026-11-04)
 
@@ -62,6 +64,10 @@ deleted here, keep them deleted) were rewritten or deleted here. When upstream c
   `tools/harness/vc6_layout.json.gz` serves the harness (VC6 offsets translated by member name).
 - Test-only builds (`--test-profile`, `--sanitize-null`) change only staged copies of a few units; `src/` is never
   edited by a build.
+- No address markers (owner, 2026-11-15: the port is past the original exe). Functions and globals carry no
+  `// FUNCTION:`/`TEMPLATE:`/`SYNTHETIC:`/`ICF-FOLDED:` line, mangled-name note or trailing `// 0x...` address; new
+  code adds none. `tools/strip_markers.py` removes them (idempotent; `--check` reports any left). The harness finds
+  functions by mangled name in the link map, not by markers.
 
 ## Next steps
 
@@ -215,7 +221,7 @@ Steps:
       **Done for Western text (branch xgame, 2026-11-05)**: no IMM call is left; the edit box shows the composition
       from TEXT_EDITING (SDL_HINT_IME_IMPLEMENTED_UI "composition"), the committed text is the result string, the
       system draws the candidate list, PlatTextInputCancel replaces CPS_CANCEL, the clipboard goes through
-      PlatClipboard*. CJK: not done (text is Windows-1252 through the window layer; the encoding decision is open),
+      PlatClipboard*. CJK input reaches the game as UTF-8 (decision D6, docs/RUST_PLAN.md; the built-in fonts have no CJK glyphs),
       and the IME paths are not exercised by the harness (no IME on the VM).
    7. **The POSIX game**: `xbuild.py game --target linux-x86_64|macos-arm64` links every unit with src/Platform/Posix,
       SDL and Common, SDL3 and wgpu (a macOS .app bundle: Contents/Resources is the data root); the platform
@@ -253,23 +259,27 @@ crate can replace.
    (until polymorphic `new[]`/`delete[]` are gone or clang emits vector deleting destructors on its own), the
    per-module header views (`tools/odr_check.py`: 28 inline functions with divergent copies, mostly older ODR
    clashes inside the game).
-2. **Audio output: miniaudio** (done). `src/Low-Level Engine/Sound Engine/Mixer/Mixer.cpp` mixes the game's channels
-   (volume, pan, pitch by resampling, loop, position) into one miniaudio playback device (WASAPI, DirectSound,
-   waveOut, else the null device); samples are decoded whole on load (WAV/MP3/FLAC). miniaudio 0.11.21 is vendored
-   (`include/miniaudio/`, options in `ee_miniaudio.h`, implementation `src/ThirdParty/miniaudio/miniaudio.c`).
-   `Mss32.dll`, the Miles headers and `redist\win32` are gone, and so is the harness's silent mixer (the null device
-   serves).
-3. **Music: GothicKit/dmusic** (done). Vendored at `src/ThirdParty/dmusic` (MIT; commit b73b270, with the changes
-   its README lists, each marked "(EE patch)" in the source: the repeat count and the groove level the game sets,
-   instrument selection by the whole bank, the volume curves, the reverb, the stop, the pattern choice, note timing
-   and a clock that keeps the tempo whatever the size of the blocks rendered). `SEConductor`/`SEScore` are
-   rewritten on it with their public interface unchanged; the performance renders at the mixer's rate into its
-   device thread (`SPIMGetOutputRate`, `SPIMSetMusicSource`). The general MIDI instruments six of the songs play
-   are not in the game's files (the original took them from the system's collection): they are built into the
-   program (`EE.sf2`, embedded by `SEGeneralMIDI.c`), and a `gm.dls` in the music folder takes their place. Not
-   carried over: motifs (dmusic has none; the game never plays them), notifications (the game registers none),
-   end-and-intro transitions (dmusic plays the end pattern). The DirectMusic COM code, its GUIDs and `dmusici.h` are
-   gone.
+2. **Audio output: cpal and symphonia** (done; miniaudio until 2026-11-17). `src/Low-Level Engine/Sound Engine/Mixer/Mixer.cpp`
+   keeps the plug-in's entry points over C++ objects; the mixing (volume, pan, pitch by resampling, loop, position),
+   the device and the decoder are Rust (`rust/crates/ee_audio/src/mixer`): one cpal playback stream (WASAPI, Core
+   Audio, ALSA) at the device's own rate and format, else a null device that pulls the mix in real time (the
+   headless simulation, machines without output); samples are decoded whole on load by symphonia (WAV, MP3, FLAC)
+   with miniaudio's sample conversions, so every WAV sample is bit for bit what miniaudio gave. `Mss32.dll`, the
+   Miles headers and `redist\win32` are gone, and so is the harness's silent mixer (the null device serves).
+3. **Music: the DirectMusic engine in Rust on rustysynth** (done; GothicKit/dmusic, vendored C, until 2026-11-17).
+   `rust/crates/ee_audio/src/dmusic` is a port of dmusic (MIT Modern Variant, commit b73b270) with every change the
+   game had made to it: the repeat count and the groove level the game sets, instrument selection by the whole bank,
+   the volume curves, the reverb, the stop, the pattern choice, note timing and a clock that keeps the tempo whatever
+   the size of the blocks rendered. The performance's calls into its synthesizer are dmusic's line for line
+   (`tests/sound/dm_golden.c`, `golden_dmusic.txt`); the synthesizer is rustysynth (SoundFont 2) instead of
+   TinySoundFont. The songs' DLS banks are converted once, when the data is built, into SoundFonts
+   (`tools/dls2sf2.py`, dmusic's own DLS mapping; `X.dls` is loaded as `X.sf2`). `SEConductor`/`SEScore` keep their
+   public interface; the performance renders at the mixer's rate into its device thread (`SPIMGetOutputRate`,
+   `SPIMSetMusicSource`). The general MIDI instruments six of the songs play are not in the game's files (the
+   original took them from the system's collection): they are built into the program (`EE.sf2`, in the crate), and a
+   `gm.sf2` in the music folder takes their place. Not carried over: motifs (the game never plays them),
+   notifications (the game registers none), end-and-intro transitions (the end pattern plays). The DirectMusic COM
+   code, its GUIDs and `dmusici.h` are gone.
 4. **Movies: pl_mpeg** (done). pl_mpeg (MIT, commit c871f2b) is vendored (`include/pl_mpeg/`,
    `src/ThirdParty/pl_mpeg/pl_mpeg.c`). `DX7Movie` decodes on its thread at pl_mpeg's clock, converts frames into
    the back buffer's pixel format, and its sound goes through a ring into the mixer (`SPIMSetMovieSource`,
@@ -278,6 +288,10 @@ crate can replace.
    scenario editor lists `.mpg` files. `binkw32.dll`, the Bink header and the mixer's DirectSound bridge are gone:
    the exe imports only Windows system DLLs. Fixed on the way: a movie created with a rectangle ignored it (the
    original reset the flag), and the playback thread started before its events existed.
+   **Removed on 2026-11-17** (owner's decision): no movies ship (the open tree's `Data/Movies` is empty), so pl_mpeg,
+   `DX7Movie` (ee_render's dx7 movie modules), `GEMovie`, `UIMovie`, the mixer's movie source, the graphics thread's
+   and the UI thread's movie messages and `tools/convert_movies.py` are deleted. Every place that played a movie (the
+   intro, the scenario intro's movie button) goes on as the original did when the file was missing.
 5. Then: DirectDraw/D3D7 and DirectInput (plan below), Winsock.
 
 Each step ends with the harness gates and a PORT_LEARNINGS.md entry.
@@ -404,11 +418,11 @@ harness's time shim hooks those imports), and is linked with the engine (`tools/
 
 | Header | Covers | Routed |
 |---|---|---|
-| PlatTime.h | millisecond clock, high-resolution counter, sleep, timer period, local time, system timers | Time Manager, TMPoll, TMTimer, all Sleep calls but RTSGraphics::Main's, GEModel Caching |
+| PlatTime.h | millisecond clock, high-resolution counter, sleep, timer period, local time, system timers | Time Manager, TMPoll, TMTimer, all Sleep calls but RTSGraphics::Main's |
 | PlatThread.h | recursive mutex, events (wait, wait-any), atomics, thread id, last native error, threads (create, priority, suspend/resume, exit code) | TSCriticalSection, TSEvent (+WaitAny), TSReadWriteLock, TSScheduler, TSThread (not its message queue), Thread System.cpp, the mixer lock, the NE/music/sound/TCP wait loops |
 | PlatString.h | _stricmp/_strnicmp/_itoa/_strdup and the 19 _mbs*/_ismb* multibyte functions | UString, UWideString, the UI text controls, the game (292 sites) |
 | PlatConfig.h | the settings file config.yaml (nested blocks of strings, integers and booleans; one implementation in src/Platform/Common) | UConfig (was URegistry; the registry is gone) |
-| PlatFile.h | files, directory search, attributes, temp files, read-only file mapping | FSFileSpec, FSBasicFile, FSDebugFile, FSMemoryFile, FSArchive, File System.cpp |
+| PlatFile.h | files, directory search, attributes, temp files, read-only file mapping | FSFileSpec, FSBasicFile, FSMemoryFile, FSArchive, File System.cpp |
 | PlatPath.h | game paths on the native file system (volumes, separators, case-insensitive lookup), the data root | (POSIX PlatFile; the POSIX game's start-up) |
 | PlatSocket.h | IPv4 sockets, readiness events (WSAEventSelect), name lookups, adapters; Winsock error numbers | not yet: TCP Protocol.cpp (step 4.2) |
 | PlatMessage.h | message box, debugger output | the three MessageBoxA, UMemoryPool::DumpStats |
@@ -459,14 +473,22 @@ State (2026-11-04):
    glTF structurally valid; 2792/2792 textures PNG -> game view equal; renders of the glTF match the game's transform
    composition.
 3. **The game reads them** (done, live gates pending): `GEOpenFormatsFile.cpp` serves a model's `.glb`/`.gltf` and a
-   texture's `.png` as the binary bytes the loaders already read (cgltf and stb_image vendored, C++ gate
-   `eemodel.py cppgate`). `eemodel.py install GAMEDIR` writes the open forms into a game copy.
+   texture's `.png` as the binary bytes the loaders already read (the conversion is Rust: `rust/crates/ee_render/src/openformats`,
+   gate `eemodel.py cppgate`). `eemodel.py install GAMEDIR` writes the open forms into a game copy.
 
-Next: the live gates (tour + an AI game on a copy with the installed open formats, screenshots against the binary
-data); then retire the binary readers' file paths from the game data (the converter keeps reading them); later, a
-native glTF loader once the engine's model class is rewritten (the in-memory conversion keeps the old loader as the
-only consumer for now). Not converted: the `.tga` files read outside the texture manager (pointers, palette, volcano,
-scenario pictures, backgrounds).
+4. **Open formats only** (owner, 2026-11-09: docs/RUST_PLAN.md D9). The game reads the open forms only. Done on the data
+   side (branch rust-d9-data): the db tables are read only as text (`EEDbFindFile` has no `.dat` fallback; the dead
+   `dbrandommap.dat` load is gone); the pictures read outside the texture manager (the 24 mouse pointers and the
+   texture pack's pointers, `ColorPalette`, `Volcano`, a scenario's map picture, the campaign map background) are
+   PNG files read by `GESurface::LoadPNG` (ee_openformats `png_to_picture`; `SaveAsTGA` and `GetTGAFileAttributes`
+   are deleted, `LoadTGA` stays for the texture manager's frames), pixel for pixel what `LoadTGA` made of the retail
+   `.tga`;
+   `tools/open_data.py` builds only the open tree (no `--binary`; no binary form goes into it), and the gates, the
+   simulation tools and the harness run on it. The converters keep reading the retail binary forms.
+   Left (another branch): the models and textures load natively (glTF -> GEModel, PNG -> texture) and the `.cem` and
+   `.sst`/`.tga` parsers of the model and texture managers are deleted; until then those managers still convert the
+   open files to the binary bytes in memory (`GEOpenFormatsFile.cpp`) and still find a binary file when no open one
+   is there.
 
 ## Other next steps
 

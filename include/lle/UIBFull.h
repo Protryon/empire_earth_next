@@ -1,34 +1,22 @@
 // C:\EEX\Low-Level Engine\User Interface\UIBFull.h (RECONSTRUCTION). A full-form background cut into a grid of
-// bitmaps, one texture file per cell (<name>_<row>_<column><ext>). UIBFull.cpp (0x1005c84e..0x1005d3a1) emits
-// UITextureBackground's and its own inline members first. Vtable 0x10098bd4 (UIBackground's 7 slots, then
-// SetBitmapTexture). sizeof 0x84 (??_E stride). Requires lle/UITextureBackground.h.
+// bitmaps, one texture file per cell (<name>_<row>_<column><ext>). Vtable 0x10098bd4 (UIBackground's 7 slots, then
+// SetBitmapTexture); the original's sizeof was 0x84 (??_E stride). Requires lle/UIBitmapBackground.h.
+// Whole in Rust (bgobj.rs, R6 ui round 20): the grid is the record's mBitmaps, mColumns, mRows.
 #ifndef LLE_UIBFULL_H
 #define LLE_UIBFULL_H
 
-#include "lle/UITextureBackground.h"
+#include "lle/UIBitmapBackground.h"   // UITextureBackground
 
-class GEBitmap;
-class GETexture;
 
 class LLE_API UIBFull : public UITextureBackground {
 public:
-    UIBFull(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription,
-            const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm,
-            unsigned long inDrawPriority, unsigned long inColumns, unsigned long inRows, bool inVisible);
-    virtual ~UIBFull();
-    virtual long DrawBackground(const GERectangle& inRectangle);
-    GEBitmap* GetBackgroundBitmap(unsigned long inColumn, unsigned long inRow) const
-        { return this->mBitmaps[this->mColumns * inRow + inColumn]; }
-    unsigned long GetNumberColumns() const { return this->mColumns; }
-    unsigned long GetNumberRows() const { return this->mRows; }
-    virtual long LoadBackground();
-    virtual void SetBitmapTexture(GETexture* inTexture, unsigned long inColumn, unsigned long inRow);   // slot 0x1c
-    void SetNumberColumnsAndRows(unsigned long inColumns, unsigned long inRows);
-    virtual long UnloadBackground();
-protected:
-    GEBitmap** mBitmaps;                    // +0x78 mColumns * mRows, row major
-    unsigned long mColumns;                 // +0x7c
-    unsigned long mRows;                    // +0x80
+    UIBFull(unsigned long inBackgroundID, const UString& inTextureFileName, const GETextureDescription& inDescription, const GERectangle& inTextureRectangle, const UILayoutUtility& inLayout, UIForm* inForm, unsigned long inDrawPriority, unsigned long inColumns, unsigned long inRows, bool inVisible) : UITextureBackground(inBackgroundID, inTextureFileName, inDescription, inTextureRectangle, inLayout, inForm, inDrawPriority, inVisible) { this->Call(EeUiBgCall::BFullInit, inColumns, inRows); }
+    virtual ~UIBFull() { this->Call(EeUiBgCall::BFullRelease); }
+    virtual long DrawBackground(const GERectangle& inRectangle) { return (long)this->CallRect(EeUiBgCall::BFullDraw, inRectangle); }
+    virtual long LoadBackground() { return (long)this->Call(EeUiBgCall::BFullLoad); }
+    virtual void SetBitmapTexture(GETexture* inTexture, unsigned long inColumn, unsigned long inRow) { this->Call(EeUiBgCall::BFullSetBitmapTexture, (intptr_t)inTexture, inColumn, UIF4(UIF4::Bits((int32_t)inRow))); } // slot 0x1c
+    void SetNumberColumnsAndRows(unsigned long inColumns, unsigned long inRows) { this->Call(EeUiBgCall::BFullSetGrid, inColumns, inRows); }
+    virtual long UnloadBackground() { return (long)this->Call(EeUiBgCall::BFullUnload); }
 };
 
 #endif

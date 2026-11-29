@@ -3,16 +3,20 @@
 // EEAIArea serial of what EEAIContinentManager's lookup returns. Requires ee/EEAIArea.h.
 #ifndef EE_EEAIHILL_H
 #define EE_EEAIHILL_H
+#include "ee/EEAIArea.h"
+#include "rust/sim/records.h"
 
-class EEAIHill : public EEAIArea {
+// Port: the members are the Rust record EeAStarHillRecord (ee_sim::astar area_kinds.rs), the private base: +0x68
+// its continent (the hill goal's +0x56), +0x6a its id (EEAIContinent::AddHillID 0x26e13 reads it)
+class EEAIHill : public EEAIArea, private EeAStarHillRecord {
 public:
-    // inline (EEAIAStarHillGoal::CreateHill 0x16d04 expands it: EEAIArea(), +0x68/+0x6a = 0, the vptr)
-    EEAIHill() : mContinentID(0), mID(0) {}
-    // inline, user-declared empty (??_G 0x1706b stores the own vptr, then ~EEAIArea)
-    virtual ~EEAIHill() {}
+    // a Rust object (ee_sim::astar objects.rs): made and freed there, never by a C++ constructor
+    EeAStarHillRecord* Record() { return this; }
+    const EeAStarHillRecord* Record() const { return this; }
 
-    unsigned short mContinentID;            // +0x68 (the hill goal's +0x56: every tile's continent)
-    unsigned short mID;                     // +0x6a (EEAIContinent::AddHillID 0x26e13 reads it)
+private:
+    EEAIHill();
+    ~EEAIHill();
 };
 
 #endif

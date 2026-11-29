@@ -24,7 +24,7 @@ sys.path.insert(0,str(HERE))
 import exe_boot as boot
 
 
-SEED_SYMBOL='?Execute@EEMStartLoading@@UEAAXXZ'
+SEED_SYMBOL='?EEStartLoading@@YAXPEAVEEMRecord@@@Z'   # the start's Execute (EEMStartLoading::Execute until messages round 5)
 SEED_RVA_ORIGINAL=0xc7cdc   # original/experimental layout (orig 0x4c7cdc)
 PHYSICS_SYMBOL='?gPhysics@@3PEAVEEPhysics@@EA'
 PHYSICS_VA_ORIGINAL=0x9318f0
@@ -75,14 +75,14 @@ def mutex_bypass_rva(image_bytes,linkmap):
     """RVA of the `test eax,eax` after EECreateInstanceMutex's GetLastError call (original layout fixed, full link by map
     name); the function body and its IAT slot are checked so the guard can only land on that instruction.
     A build by map (this fork's x64 builds): the instruction right after the one rip-relative `call [slot]` to the
-    GetLastError slot in the function's first 0x80 bytes: eax is the call's result there, whatever the compiler does
+    GetLastError slot in the function's first 0x400 bytes (the per-instance name's std::string comes first): eax is the call's result there, whatever the compiler does
     with it next (it may move eax away first)."""
     import pefile
     pe=pefile.PE(data=image_bytes,fast_load=True)
     start=linkmap.rva(MUTEX_SYMBOL) if linkmap else MUTEX_RVA_ORIGINAL
     slot=linkmap.address(MUTEX_GETLASTERROR) if linkmap else MUTEX_GETLASTERROR_ORIGINAL
     if linkmap:
-        body=pe.get_data(start,0x80);hits=[]
+        body=pe.get_data(start,0x400);hits=[]
         for k in range(len(body)-6):
             if body[k:k+2]!=b'\xff\x15':continue
             field=int.from_bytes(body[k+2:k+6],'little',signed=True)
@@ -110,7 +110,7 @@ def main():
     ap.add_argument('--trace-symbol',action='append',default=[],help='TEST ONLY: count entries of this map symbol (at most 8)')
     ap.add_argument('--seed',type=lambda v:int(v,0),
                     help='TEST ONLY (round 36): the harness debugger writes this fixed start seed into '
-                         'EEMStartLoading::[this+0x14] at each EEMStartLoading::Execute entry (replacing the lobby value '
+                         'the start record seed at each EEStartLoading entry (EEMStartLoading::Execute; replacing the lobby value '
                          'srand(TMGetTime()); rand() value); every write is logged and recorded in the session json')
     ap.add_argument('--pt-rate',type=int,
                     help='TEST ONLY (round 36): pin Min = Max PTs per Second to N in the snapshot-restored EE-AOC key '
@@ -125,6 +125,9 @@ def main():
                     help='TEST ONLY (round 39): parallel instance K (1..32): stage build/boot/windowed_{o,f,r}_K, logs '
                          'build/boot/windowed_*_K.session.*, the harness bypasses the single-instance mutex (logged; image '
                          'unpatched); the stage has its own config.yaml')
+    ap.add_argument('--slot',type=int,
+                    help='TEST ONLY: the harness slot K (default EE_HARNESS_SLOT; tools/harness/slot.py run sets it): '
+                         'runs as --instance K+1 (its ports +16*(K+1), as slot K of the fixture drivers)')
     ap.add_argument('--registry-managed-by-batch',action='store_true',
                     help='TEST ONLY (round 39, with --instance): run from tools/harness/game_batch.py (no effect: the game '
                          'uses no registry; every stage has its own config.yaml)')
@@ -133,6 +136,10 @@ def main():
     a=ap.parse_args()
     if a.seed is not None and not 0<=a.seed<=0xffffffff:ap.error('--seed must fit in 32 bits')
     if a.pt_rate is not None and not 1<=a.pt_rate<=1000:ap.error('--pt-rate out of range')
+    import slot as harness_slot
+    try:a.slot=harness_slot.current(a.slot)
+    except ValueError as error:ap.error(str(error))
+    if a.instance is None and a.slot is not None:a.instance=harness_slot.legacy_instance(a.slot)
     if a.instance is not None and not 1<=a.instance<=32:ap.error('--instance must be 1..32')
     if a.registry_managed_by_batch and a.instance is None:ap.error('--registry-managed-by-batch requires --instance')
     import hbuild
@@ -160,6 +167,10 @@ def main():
     addresses=dict(communications=int(g['?gCommunications@@3PEAVNESynchronousCommunications@@EA']['va'],16),
                    world=int(g['?gWorld@@3VEEWorld@@A']['va'],16),victory_detail=bool(a.trace_symbol),
                    image_base=linkmap0.base)   # game_state_probe relocates the VAs to the running image
+    try:   # the communications' numbers: EETestFixture.cpp's mirror (their state is Rust's, at no offset)
+        addresses['comms_mirror']=linkmap0.address('gEETestComms')
+    except (KeyError,ValueError):
+        pass
     activate,present=build.renderer_guards()
     harness_extra=('--image-base',f'{linkmap0.base:x}','--audio-entry',located['audio_entry_rva'],'--stack-scan','512',
                    '--renderer-guards',f'{activate:x}',f'{present:x}',*build.static_exe_args())
@@ -174,9 +185,11 @@ def main():
         trace_names={linkmap.rva(s):s for s in a.trace_symbol}
     if a.seed is not None:   # opt-in test intervention; the image is not patched
         seed_rva=(LinkMap(fulllink_map).rva(SEED_SYMBOL) if a.fulllink else SEED_RVA_ORIGINAL)
-        harness_extra=tuple(harness_extra)+('--seed-pin',f'{seed_rva:x}',f"{layout.off('EEMStartLoading',0x14):x}",str(a.seed))
+        # the seed: the start record's member 2, at record byte 1 (ee_netmsg records.rs; the hook's first argument)
+        seed_off=layout.field('EEMRecord','mRecord')+1
+        harness_extra=tuple(harness_extra)+('--seed-pin',f'{seed_rva:x}',f"{seed_off:x}",str(a.seed))
         print(f"TEST seed pin {a.seed} at {SEED_SYMBOL} rva {seed_rva:#x} [rcx+"
-              f"{layout.off('EEMStartLoading',0x14):#x}]",flush=True)
+              f"{seed_off:#x}]",flush=True)
     mutex_rva=None
     if a.instance is not None:   # round 39 opt-in: parallel instance; the image is not patched
         mutex_rva=mutex_bypass_rva((stage/'EE-AOC.exe').read_bytes(),LinkMap(fulllink_map) if a.fulllink else None)

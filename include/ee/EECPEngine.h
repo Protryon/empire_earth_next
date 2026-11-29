@@ -1,5 +1,6 @@
 // The computer player's engine, chosen per computer seat (docs/AI_LUA_PLAN.md §5 S0, "AI manifest"). New in this
-// port (no original address).
+// port (no original address). The manifest, the choices, the resolve, the folder's hash and the log are Rust's
+// (ee_game cp_engine.rs, since the game's leaves round 1); the seats' functions are EECPNext.cpp's.
 //
 // The lobby's choices for a computer slot (EEGameOptionsPlayer::mEngine, an index; the EEMPlayerInformation field
 // kPlayerInfoEngine carries it to every peer): 0 Classic (the manifest's "classic" AI), 1 random, 2 + k the AI
@@ -20,60 +21,50 @@
 #define EE_EECPENGINE_H
 
 #include <cstdint>
+#include <cstdio>
 #include <string>
-#include <vector>
+
+#include "rust/game/cp_engine.h"
+#include "ee/EECPNext.h"   // EECPNextAI
 
 class EEComputerPlayer;
 
-// EEComputerPlayer::mEngine: the engine a computer player plays with
-enum EECPEngineKind {
-    kEECPEngineClassic = 0,
-    kEECPEngineNext = 1,
-};
+// (EEComputerPlayer::mEngine's kinds, EECPEngineKind, and the lobby's choices, EECPEngineChoice: Rust's enums,
+// rust/game/cp_engine.h)
 
-// the lobby's choices (EEGameOptionsPlayer::mEngine; the engine box's lines, in this order)
-enum EECPEngineChoice {
-    kEECPChoiceClassic = 0,
-    kEECPChoiceRandom = 1,
-    kEECPChoiceFirstAI = 2,         // + k: the manifest's entry k
-};
-const unsigned long kEECPMaxAIs = 64;   // the manifest's entries past this are skipped
+// an AI of the manifest (Data/ai/ais.json "ais"; its texts live as long as the process): id ([a-z0-9_]+, unique),
+// name (the lobby's text, UTF-8), script (the Lua module: dots are folders under Data/ai), random (the lobby's
+// Random may pick it), sees_all, fills_garrison (the classic's cheats, docs/AI_LUA_UNITS.md §11), classic (the
+// lobby's Classic plays it)
+typedef EeCpAiEntry EECPAIEntry;
+inline std::string EECPAIText(const uint8_t* inText, size_t inLength) { return std::string((const char*)inText, inLength); }
+inline std::string EECPAIID(const EECPAIEntry* inAI) { return EECPAIText(inAI->id, inAI->id_len); }
 
-// an AI of the manifest (Data/ai/ais.json "ais")
-struct EECPAIEntry {
-    std::string mID;                // [a-z0-9_]+, unique; not classic, random or next
-    std::string mName;              // the lobby's text (UTF-8 in the file; Windows-1252 here, '?' for the rest)
-    std::string mScript;            // the Lua module (require's name: dots are folders under Data/ai)
-    std::string mDescription;
-    bool mRandom;                   // the lobby's Random may pick it
-    bool mSeesAll;                  // "sees_all": its queries may read through the fog (ai.enemy_near; the classic's
-                                    // information cheat, docs/AI_LUA_UNITS.md §11); false for every other AI
-    bool mFillsGarrison;            // "fills_garrison": ai.garrison_fill may top a building's garrison up with no
-                                    // citizens (the classic's FillGarrison cheat, docs/AI_LUA_UNITS.md §11)
-    bool mClassic;                  // "classic": the lobby's Classic (choice 0) plays this AI (the first so marked)
-};
-
-const std::vector<EECPAIEntry>& EECPAIManifest();   // read at the first call
-unsigned long EECPEngineChoiceCount();              // 2 + the manifest's entries
-const EECPAIEntry* EECPAIByChoice(unsigned long inChoice);   // NULL: random or out of range (choice 0: the "classic"
-                                                             // AI, NULL when the manifest marks none)
-const EECPAIEntry* EECPClassicAI();                 // the manifest's "classic" AI, NULL: none
-const EECPAIEntry* EECPAIByID(const std::string& inID);      // NULL: not in the manifest
-long EECPChoiceByName(const std::string& inName);    // classic, random, next (the first AI) or an id -> -1
-std::string EECPChoiceName(unsigned long inChoice);  // "classic", "random", the AI's id ("classic" out of range)
-// a hash of the AI folder's content (ais.json and every .lua by relative path; FNV-1a 32): part of the checksum a
-// joiner must match (EEInitializeNetwork), and logged at the start
-uint32_t EECPAIFolderHash();
+inline const EECPAIEntry* EECPAIByID(const std::string& inID)                  // NULL: not in the manifest
+{
+    return ee_cp_engine_by_id((const uint8_t*)inID.data(), inID.size());
+}
 
 // a log line "EE-AI engine <text>" (the debug output, the game log when open, EE-SIM's stderr)
-void EECPEngineLog(const char* inFormat, ...);
+template <class... A> inline void EECPEngineLog(const char* inFormat, A... inArguments)
+{
+    char theText[900];
+    snprintf(theText, sizeof(theText), inFormat, inArguments...);
+    ee_cp_engine_log(theText);
+}
 
 // the computer player's engine: kEECPEngineClassic or kEECPEngineNext
 long EECPEngine(const EEComputerPlayer* inPlayer);
-// what it plays: its AI's id ("none": a seat without one; the trace and the game log's engine=)
-std::string EECPEngineName(const EEComputerPlayer* inPlayer);
 // the next engine's AI id of a computer player ("" none)
-std::string EECPEngineAI(const EEComputerPlayer* inPlayer);
+inline std::string EECPEngineAI(const EEComputerPlayer* inPlayer)
+{
+    return EECPEngine(inPlayer) != kEECPEngineNext ? std::string() : EECPNextAI(inPlayer);
+}
+// what it plays: its AI's id ("none": a seat without one; the trace and the game log's engine=)
+inline std::string EECPEngineName(const EEComputerPlayer* inPlayer)
+{
+    return EECPEngineAI(inPlayer).empty() ? std::string("none") : EECPEngineAI(inPlayer);
+}
 // whether the seat's AI declares "sees_all" in the manifest (false for the classic and every other seat)
 bool EECPEngineSeesAll(const EEComputerPlayer* inPlayer);
 // whether the seat's AI declares "fills_garrison" in the manifest (false for the classic and every other seat)
@@ -81,16 +72,5 @@ bool EECPEngineFillsGarrison(const EEComputerPlayer* inPlayer);
 // gives a computer player its AI from a resolved choice (classic or 2 + k; none: the seat stands idle)
 void EECPEngineSet(EEComputerPlayer* inPlayer, unsigned long inChoice);
 
-// the choice a computer player of the lobby slot inSlot (0..15) plays with: the lobby's choice after EE_AI_ENGINE's
-// override for the player id, random resolved from the game's random seed and the slot (identical on every peer,
-// and independent of the game's other draws) uniformly among classic and the AIs marked random -> classic or 2 + k
-unsigned long EECPEngineResolve(unsigned long inChoice, unsigned long inSeed, unsigned long inSlot,
-                                unsigned long inPlayerID);
-
-// the next engine's tick (EEComputerPlayer::Update calls it instead of the managers' decisions)
-void EECPNextUpdate(EEComputerPlayer* inPlayer, unsigned long inTime);
-// the next engine's start (EEComputerPlayer::Update, the first tick): resolves the script and loads it -> false
-// when it cannot (logged), and the seat then stands idle
-bool EECPNextPrepare(EEComputerPlayer* inPlayer);
 
 #endif

@@ -1,0 +1,1723 @@
+//! The physics thread's own bodies (`EEPhysics`, world lane round 1): the tick, the input queue's drain, the
+//! out-of-synch checksum and its dump, the unit swaps, the civilization and resource timers, the weather, the
+//! messages, the autosave and the timing. The C++ class keeps its members, its vtable and its thread; each method is a
+//! one-statement forward to a body here, and each C++ call a body makes is one operation ([`EePhysCpp`]) answered by
+//! a one-statement case of `ee_physcpp` / `ee_physcpp_f` (`src/Empire Earth/Physics Thread/EEPhysics.cpp`).
+//!
+//! The saved block (`EeUnitsPhysicsSaved`, the record `EEPhysics` derives from) is read and written in place; a
+//! read or write is never held across a call back into the C++. Every C++ call that writes a capture record (the
+//! unit store check, the world view check, the executed message, the UI fixture's hook) is made in the C++'s place and
+//! order, and so is every random draw (RUST_PLAN 2.1).
+
+// the C++'s own casts (`long` and `unsigned long` are 32-bit here, 64-bit on LP64)
+#![allow(
+    clippy::unnecessary_cast,
+    clippy::excessive_precision,
+    clippy::collapsible_if,
+    clippy::neg_cmp_op_on_partial_ord
+)]
+
+use std::ffi::{c_char, c_long, c_ulong, c_void};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use ee_base::math::transform::RotationOrder;
+use ee_base::math::types::{GeTransformation, GeVector};
+use ee_base::math::um::lrintf;
+use ee_base::time::{ee_time_get, ee_time_of_day, EeTimeOfDay};
+use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+
+use crate::gamecpp as gc;
+use crate::gamecpp::message::{group_len, group_unit};
+use ee_net::net::ffi_comms::EeNetCommsField;
+use ee_sim::world::view::{PlayerView, UnitView, WorldRead, WorldView};
+
+/// The physics' calls (p: the `EEPhysics`, or the object a call names). See EEPhysics.cpp for each exact call.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EePhysCpp {
+    // ---- the physics (p: the EEPhysics)
+    /// `static_cast<EeUnitsPhysicsSaved*>(this)`
+    Rec = 1,
+    /// `RTSPhysics::Load(a1, a2, *(FSFile*)a0)`, `RTSPhysics::Save(a1, a2, *(FSFile*)a0)` (the base's part of a save)
+    RtsLoad,
+    RtsSave,
+    /// `TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK`
+    CreateSaveLock,
+    /// `mStartThreadMainLoop->Set()`
+    StartMainLoop,
+    /// `mSpeed` (float)
+    Speed,
+    SetSpeed,
+    TimerInterval,
+    TicksPerSecond,
+    TimerRunning,
+    /// `mRandom.Generate()` (float)
+    Random,
+    RandomSeed,
+    SetRandomSeed,
+    InputMessages,
+    SetInputMessages,
+    SetLastChecksum,
+    /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
+    ThreadPost,
+    RtsHandleMessage,
+    UnitStep,
+    PlayerUpdate,
+    /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
+    FixupRun,
+    /// `delete (std::function<void()>*)p`
+    FixupDelete,
+    /// `EEUnitOrderReset()`
+    UnitOrderReset,
+    ServerLockEnter,
+    ServerLockLeave,
+    ServerQueueSize,
+    ServerQueueFront,
+    ServerQueuePopFront,
+    SaveLockEnter,
+    SaveLockLeave,
+    LoadSaveCount,
+    LoadSaveAt,
+    LoadSaveSetNull,
+    LoadSaveClear,
+    LoadSavePush,
+    SwapCount,
+    SwapOld,
+    SwapNew,
+    SwapPush,
+    SwapClear,
+    // ---- a message (p: an NEMessage*)
+    MsgSetOriginatingSlot,
+    /// `static_cast<NEMRecord*>(p)->Get<bool>(a0)`
+    RecBool,
+    RecU8,
+    RecU32,
+    GameCast,
+    ExecuteSelection,
+    ExecuteGame,
+    /// `static_cast<EEMRecord*>(p)->mRecord`
+    RecordBytes,
+    /// `ExecuteRemovePlayer` with the record's player, out of synch, exiting and booted
+    RemovePlayer,
+    NewChecksumResponse,
+    NewReportStatistics,
+    NewExitShiftMode,
+    NewCivTimerExpired,
+    // ---- the captures
+    CaptureExecuted,
+    UnitStoreCheck,
+    TestHookCall,
+    // ---- the communications
+    /// `gCommunications != NULL && gCommunications->IsServer()`
+    ProcessLocalInput,
+    LogChecksumResponse,
+    LogResponse,
+    PauseGame,
+    // ---- the world
+    ScenarioResult,
+    SetScenarioResult,
+    ScenarioUpdate,
+    ScenarioShowingDialog,
+    ScenarioCanShowDialog,
+    ScenarioShowDialog,
+    ScenarioReplaceUnit,
+    /// `gWorld.GetGameSpeed()` (float)
+    /// `gWorld.mGameSpeed` (float)
+    /// (float)
+    TimeOfDay,
+    /// (float)
+    SetWindDirection,
+    EnvironmentTick,
+    UnitNext,
+    UnitChecksum,
+    UnitDump,
+    ContagionSwapUnit,
+    ContagionDump,
+    MapDump,
+    CampaignNameLength,
+    CanBuyCivilization,
+    CheckUnitList,
+    // ---- a player (p: an EEPlayer*)
+    PlayerAddPendingUnits,
+    /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
+    PlayerUnitsSwapped,
+    PlayerAvailablePoints,
+    PlayerSavedGroupLast,
+    CivBuilderBlink,
+    PlayerRunningGroups,
+    PlayerRunningGroup,
+    PlayerAirTraffic,
+    // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
+    // ---- a unit (p: an EEComplexUnit*)
+    UnitReference,
+    UnitDereference,
+    // ---- the other systems
+    PathManagerUpdate,
+    PathManagerDump,
+    AreaEffectsTick,
+    EffectManagerUpdate,
+    EffectReplaceUnit,
+    CalamityUpdate,
+    CalamityDump,
+    CalamityChecksum,
+    AiUpdate,
+    HasJitPower,
+    /// `new UWideString`
+    /// `gResource->GetString(a0, *(UWideString*)p)`
+    /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
+    IsMainGameForm,
+    OptionsButtonBlink,
+    CivTimerLimit,
+    CivTimerSecondWarning,
+    CivTimerFirstWarning,
+    /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
+    ShiftKey,
+    /// `((ISEntity*)p)->GetValue()`
+    EntityValue,
+    SetLastAutoSave,
+    /// `gSavedGameExtension` into the buffer a0 (room a1)
+    SavedGameExtension,
+    FileOpen,
+    FileClose,
+    ContinentChecksum,
+    /// the campaign user (a0 0), the game's campaign (1) or scenario (2) into the buffer a1 (room a2): its length
+    CampaignText,
+    Srand,
+    Rand,
+    Verify,
+}
+
+use EePhysCpp as O;
+
+/// cbindgen:ignore
+#[cfg(not(test))]
+mod sys {
+    use super::EePhysCpp;
+    extern "C" {
+        // EEPhysics.cpp
+        pub fn ee_physcpp(op: EePhysCpp, p: usize, a: *const i64, f: *const f32) -> i64;
+        pub fn ee_physcpp_f(op: EePhysCpp, p: usize, a: *const i64, f: *const f32) -> f64;
+    }
+}
+
+/// The tests run no C++: a call is a bug of the test.
+#[cfg(test)]
+mod sys {
+    use super::EePhysCpp;
+    pub unsafe fn ee_physcpp(op: EePhysCpp, _: usize, _: *const i64, _: *const f32) -> i64 {
+        panic!("no C++ in the tests ({op:?})")
+    }
+    pub unsafe fn ee_physcpp_f(op: EePhysCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
+        panic!("no C++ in the tests ({op:?})")
+    }
+}
+
+type P = usize;
+
+fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
+    let mut ai = [0i64; 6];
+    ai[..a.len()].copy_from_slice(a);
+    let mut fi = [0f32; 4];
+    fi[..f.len()].copy_from_slice(f);
+    // SAFETY: the host's operation over the C++ objects of the physics thread, on that thread
+    unsafe { sys::ee_physcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+}
+
+fn h(op: O, p: P, a: &[i64]) -> i64 {
+    hf(op, p, a, &[])
+}
+
+fn h0(op: O) -> i64 {
+    hf(op, 0, &[], &[])
+}
+
+fn hp(op: O, p: P, a: &[i64]) -> P {
+    h(op, p, a) as P
+}
+
+fn hd(op: O, p: P, a: &[i64]) -> f32 {
+    let mut ai = [0i64; 6];
+    ai[..a.len()].copy_from_slice(a);
+    let fi = [0f32; 4];
+    // SAFETY: as hf
+    unsafe { sys::ee_physcpp_f(op, p, ai.as_ptr(), fi.as_ptr()) as f32 }
+}
+
+/// `&gWorld` (constant: asked of the host once).
+fn world() -> P {
+    static WORLD: AtomicUsize = AtomicUsize::new(0);
+    let mut w = WORLD.load(Ordering::Relaxed);
+    if w == 0 {
+        w = crate::gamecpp::hp(crate::gamecpp::O::WorldAddr, 0, &[]);
+        WORLD.store(w, Ordering::Relaxed);
+    }
+    w
+}
+
+// ---- the world's, its players' and units' plain members, read through the world view (ee_sim world view.rs over
+// the world layout: no C++ call; were the host's one-statement cases)
+
+/// `f` over the world's view (the physics thread holds the world).
+fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
+    // SAFETY: the physics thread's reads of the world it runs, as the C++ cases made them
+    let token = unsafe { WorldRead::begin() };
+    f(&WorldView::global(&token).expect("the world's layout"))
+}
+
+/// `gWorld.mNumPlayers`.
+fn num_players() -> i64 {
+    view(|w| w.num_players() as c_ulong as i64)
+}
+
+/// `gWorld.mPlayers[i]`.
+fn player_at(i: i64) -> P {
+    view(|w| w.player(i as usize).map_or(0, |pl| pl.handle() as P))
+}
+
+/// `gWorld.GetCurrentPlayer()`.
+fn current_player() -> P {
+    view(|w| w.current_player().map_or(0, |pl| pl.handle() as P))
+}
+
+/// `f` over the live player `pl`'s view.
+fn player_view<R>(pl: P, f: impl FnOnce(PlayerView<'_>) -> R) -> R {
+    // SAFETY: as view
+    let token = unsafe { WorldRead::begin() };
+    // SAFETY: a live player of the world
+    f(unsafe { PlayerView::of(&token, pl as u64) }.expect("a player"))
+}
+
+/// `mPlayerID`, `mSlot` (`GetSlot()`), `mObserverMode`, `mGameResult`, `mCivilizationChosen`, `mShiftMode`.
+fn player_id(pl: P) -> i64 {
+    player_view(pl, |v| v.id() as c_ulong as i64)
+}
+fn player_slot(pl: P) -> i64 {
+    player_view(pl, |v| v.slot() as i64)
+}
+fn player_observer(pl: P) -> bool {
+    player_view(pl, |v| v.observer())
+}
+fn player_game_result(pl: P) -> i64 {
+    player_view(pl, |v| {
+        let r: c_ulong = ee_sim::world_field!(v.saved(), mGameResult);
+        r as i64
+    })
+}
+fn player_civ_chosen(pl: P) -> bool {
+    player_view(pl, |v| ee_sim::world_field!(v.saved(), mCivilizationChosen))
+}
+fn player_shift_mode(pl: P) -> bool {
+    player_view(pl, |v| ee_sim::world_field!(v.fields(), mShiftMode))
+}
+
+/// `f` over the live unit `u`'s view.
+fn unit_view<R>(u: P, f: impl FnOnce(UnitView<'_>) -> R) -> R {
+    // SAFETY: as view
+    let token = unsafe { WorldRead::begin() };
+    // SAFETY: a live unit of the world
+    f(unsafe { UnitView::of(&token, u as u64) }.expect("a unit"))
+}
+
+/// A complex unit's `GetPlayer()`, `mIsCitizen`; a unit's `mUnitID`.
+fn unit_player(u: P) -> P {
+    unit_view(u, |v| v.player().map_or(0, |pl| pl.handle() as P))
+}
+fn unit_is_citizen(u: P) -> bool {
+    unit_view(u, |v| ee_sim::world_field!(v.complex(), mIsCitizen))
+}
+fn unit_id(u: P) -> i64 {
+    unit_view(u, |v| v.id() as c_ulong as i64)
+}
+
+/// `gWorld.mGameOptions`' plain members (the world's options record).
+fn options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
+    // SAFETY: the world's options record, read before the next C++ call
+    unsafe { &*gc::rec(gc::O::WOptions, world()) }
+}
+
+/// The client's `mHasLeftGame` (gCommunications an `EEClient`).
+fn client_has_left() -> bool {
+    gc::session_objs::client_tail(gc::globals::get!(gCommunications) as P).has_left_game
+}
+
+/// The host's auto-save request to every client and itself (`SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame,
+/// {0, 1, CTs processed, TMGetTime(), 1, 0, name}), 15000, 12)`; the record's string a UWideString of `name`, a C
+/// string).
+fn send_auto_save(name: &[u8]) {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
+    let net = gc::net::global();
+    let text = gc::hp(gc::O::StrNew, 0, &[]);
+    gc::h(gc::O::StrAppendC, text, &[sa(name)]);
+    let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
+    let values = [
+        V::integer(0),
+        V::integer(1),
+        V::integer(cts),
+        V::integer(ee_time_get() as i64),
+        V::integer(1),
+        V::integer(0),
+        V::string(text),
+    ];
+    let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
+    gc::h(gc::O::StrFree, text, &[]);
+    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record as *mut c_void, 15000, 12);
+}
+
+/// `gGamePreferences.mSettings`' plain members.
+fn settings<'a>() -> &'a crate::app::settings::EeAppSettingsFields {
+    // SAFETY: the preferences' settings record (Rust's global object), read before the next C++ call
+    unsafe { &*gc::global_objects::settings() }
+}
+
+/// `gWorld.mWindYaw` (its address: the world's case).
+fn wind_yaw<'a>() -> &'a mut f32 {
+    // SAFETY: the world's float member, used before the next C++ call
+    unsafe { &mut *crate::gamecpp::rec::<f32>(crate::gamecpp::O::WWindYaw, world()) }
+}
+
+/// `EEPlayer::SetGameResult` (player_rest.rs).
+fn set_game_result(player: P, result: c_long) {
+    use ee_sim::units::player_rest as pr;
+    // SAFETY: a live player of the world, on the physics thread
+    unsafe {
+        pr::game::ee_units_player_rest(
+            player as *mut c_void,
+            pr::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+            0,
+            result as i64,
+            0,
+        )
+    };
+}
+
+fn b(op: O, p: P, a: &[i64]) -> bool {
+    h(op, p, a) != 0
+}
+
+/// A C string the C++ reads for the call.
+fn cstr(text: &str) -> Vec<u8> {
+    let mut bytes = text.as_bytes().to_vec();
+    bytes.push(0);
+    bytes
+}
+
+fn sa(bytes: &[u8]) -> i64 {
+    bytes.as_ptr() as usize as i64
+}
+
+/// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
+pub(crate) fn rec(p: P) -> *mut EeUnitsPhysicsSaved {
+    hp(O::Rec, p, &[]) as *mut EeUnitsPhysicsSaved
+}
+
+macro_rules! get {
+    ($r:expr, $f:ident) => {
+        // SAFETY: the physics' live record (rec), read now
+        unsafe { (*$r).$f }
+    };
+}
+
+macro_rules! set {
+    ($r:expr, $f:ident, $v:expr) => {{
+        let value = $v;
+        // SAFETY: the physics' live record (rec), written now
+        unsafe { (*$r).$f = value }
+    }};
+}
+
+fn time() -> u32 {
+    ee_time_get()
+}
+
+fn time_of_day() -> EeTimeOfDay {
+    let mut t = EeTimeOfDay::default();
+    // SAFETY: a live record
+    unsafe { ee_time_of_day(&mut t) };
+    t
+}
+
+const MESSAGE_PHYSICS_TICK: i64 = 0x28;
+const MESSAGE_REMOVE_PLAYER: i64 = 0x2b;
+/// The selection messages (kMessageSelectUnit .. kMessageSelectTheseUnits).
+const SELECTION_MESSAGES: [i64; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96];
+const SLOT_SERVER: i64 = 0xfe;
+const SLOT_NONE: i64 = 0xff;
+/// kWorldDeathmatchJitManufacturingDelay
+const WORLD_JIT_DELAY: i64 = 94;
+/// the area effects' period (ms)
+const AREA_EFFECT_INTERVAL: f32 = 2000.0;
+/// the wind direction's random walk step
+const WIND_DRIFT: f32 = 0.005;
+
+// ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
+/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's): C++ `std::function<void()>*`s, run at its first
+/// tick (R5a.2, "load equals continue").
+static AFTER_LOAD: Mutex<(Vec<P>, Vec<P>)> = Mutex::new((Vec::new(), Vec::new()));
+
+/// Queues a fixup (`last`: after every EEAfterLoad fixup of that tick).
+#[no_mangle]
+pub extern "C" fn ee_physics_after_load(last: bool, fixup: *mut c_void) {
+    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup as P);
+}
+
+/// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
+/// after the first list (R5b.4: as a fixup ordered them).
+fn run_after_load() {
+    for last in [false, true] {
+        let fixups = {
+            let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::take(if last { &mut lists.1 } else { &mut lists.0 })
+        };
+        if fixups.is_empty() {
+            continue;
+        }
+        for &fixup in &fixups {
+            h(O::FixupRun, fixup, &[]);
+        }
+        if !last {
+            h0(O::UnitOrderReset);
+        }
+        for &fixup in &fixups {
+            h(O::FixupDelete, fixup, &[]);
+        }
+    }
+}
+
+/// IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW (ee/EEStringIDs.h).
+const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
+
+/// A string of the resource file as a chat log line.
+fn chat(id: i64) {
+    let text = gc::hp(gc::O::StrNew, 0, &[]);
+    gc::h(gc::O::ResString, text, &[id]);
+    gc::h(gc::O::UiAddChat, text, &[0]);
+    gc::h(gc::O::StrFree, text, &[]);
+}
+
+/// The shift key is up (no keyboard: not).
+fn shift_key_up() -> bool {
+    let mut entity: P = 0;
+    h(O::ShiftKey, 0, &[&mut entity as *mut P as usize as i64]) == 0 && h(O::EntityValue, entity, &[]) == 0
+}
+
+/// The campaign texts (CampaignText's `which`) as bytes.
+fn campaign_text(which: i64) -> Vec<u8> {
+    let mut buffer = vec![0u8; 256];
+    loop {
+        let length = h(O::CampaignText, 0, &[which, buffer.as_mut_ptr() as usize as i64, buffer.len() as i64]) as usize;
+        if length < buffer.len() {
+            buffer.truncate(length);
+            return buffer;
+        }
+        buffer = vec![0u8; length + 1];
+    }
+}
+
+/// EndGame's won campaign scenario: the user's progress loaded, the scenario saved as completed.
+fn campaign_win() {
+    let (user, campaign, scenario) = (campaign_text(0), campaign_text(1), campaign_text(2));
+    let checksum = options().mCampaignChecksum;
+    let mut progress = crate::campaign::EeCampaignProgress::default();
+    if progress.load(&user, &campaign, checksum, true) == 0 {
+        progress.save_completed_scenario(&user, &campaign, &scenario, checksum);
+    }
+}
+
+/// The constructor's body: the save-game lock, the clocks and queues reset (`Init`), the thread's main loop started.
+#[no_mangle]
+pub extern "C" fn ee_physics_construct(p: *mut c_void) {
+    h(O::Verify, 0, &[h(O::CreateSaveLock, this(p), &[]), 281]);
+    ee_physics_init(p);
+    h(O::StartMainLoop, this(p), &[]);
+}
+
+/// A save's or load's file and version for [`save_operation`].
+struct SaveFile {
+    physics: P,
+    file: *mut c_void,
+    major: u32,
+    minor: u32,
+}
+
+/// ee_units physics_save.rs' calls: the base's part (RTSPhysics' Load or Save), else the file's primitives.
+unsafe extern "C" fn save_operation(
+    context: *mut c_void,
+    op: i32,
+    _: u32,
+    io: *mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
+) -> i32 {
+    // SAFETY: `load`'s or `save`'s local
+    let c = unsafe { &*(context as *const SaveFile) };
+    let a = [c.file as usize as i64, i64::from(c.major), i64::from(c.minor)];
+    match op {
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => h(O::RtsLoad, c.physics, &a) as i32,
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => h(O::RtsSave, c.physics, &a) as i32,
+        // SAFETY: the live file; io lives for the call
+        _ => unsafe { ee_sim::units::save_prim::game::ee_units_save_primitive(c.file, op, io) },
+    }
+}
+
+/// `EEPhysics::Load`: the record's two era bodies (ee_units physics_save.rs); the loaded seed comes back at the first
+/// tick.
+///
+/// # Safety
+/// `p` is the live physics; `file` a live `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
+    let p = this(p);
+    let c = SaveFile { physics: p, file, major, minor };
+    // SAFETY: the record is the physics'; `c` outlives the call
+    let result = unsafe {
+        ee_sim::units::physics_save::ee_units_physics_load(
+            &c as *const SaveFile as *mut c_void,
+            save_operation,
+            rec(p),
+            major,
+            minor,
+        )
+    };
+    if result == 0 {
+        ee_physics_loaded_seed(h(O::RandomSeed, p, &[]) as u32);
+    }
+    result as c_long
+}
+
+/// `EEPhysics::Save`: as [`ee_physics_load`].
+///
+/// # Safety
+/// As [`ee_physics_load`].
+#[no_mangle]
+pub unsafe extern "C" fn ee_physics_save(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
+    let p = this(p);
+    let c = SaveFile { physics: p, file, major, minor };
+    // SAFETY: as `ee_physics_load`
+    let result = unsafe {
+        ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, rec(p))
+    };
+    result as c_long
+}
+
+static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
+static LOADED_SEED_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// A loaded game's seed, put back at its first tick.
+#[no_mangle]
+pub extern "C" fn ee_physics_loaded_seed(seed: u32) {
+    LOADED_SEED.store(seed, Ordering::Relaxed);
+    LOADED_SEED_PENDING.store(true, Ordering::Relaxed);
+}
+
+/// `Init`: the clocks, tick counters and game flags reset; the queued server messages and load/save requests dropped.
+fn init(p: P) {
+    let r = rec(p);
+    set!(r, mCurrentTick, 0);
+    set!(r, mNumTicksDone, 0);
+    set!(r, mF84, 0.0);
+    set!(r, mTicksPerGameSecond, 0.0);
+    set!(r, mGameTime, 0);
+    set!(r, mTickSeconds, 0.0);
+    set!(r, mTickRandom, 0);
+    set!(r, mTimeOfDayStep, 0.0);
+    set!(r, mTickTime, 0.0);
+    set!(r, mGameClock, 0.0);
+    set!(r, mTickStartTime, time() as c_long);
+    set!(r, mPreviousTickStartTime, time() as c_long);
+    set!(r, mAreaEffectsClock, 0.0);
+    set!(r, mTickTimeMs, 0);
+    set!(r, mShiftModeClock, 0.0);
+    set!(r, mTicksToProcess, 0);
+    set!(r, mTickGapSum, 0);
+    set!(r, mTickGapCount, 0);
+    set!(r, mTickWorkSum, 0);
+    set!(r, mTickWorkCount, 0);
+    set!(r, mAveragePhysicsUpdateTime, 0);
+    set!(r, mAverageTimeBetweenPhysicsTicks, 0);
+    set!(r, mLD4, 0);
+    set!(r, mTimeOfDayRuns, false);
+    set!(r, mGameStarted, false);
+    set!(r, mBE2, false);
+    set!(r, mCivTimerRuns, true);
+    set!(r, mCivTimerFirstWarning, false);
+    set!(r, mCivTimerSecondWarning, false);
+    set!(r, mGameOver, false);
+    set!(r, mBE7, false);
+    set!(r, mResourceTimerPending, true);
+    clear_server_messages(p);
+    h(O::SaveLockEnter, p, &[]);
+    let mut i = 0;
+    while i < h(O::LoadSaveCount, p, &[]) {
+        gc::h(gc::O::LcMsgDereference, hp(O::LoadSaveAt, p, &[i]), &[]);
+        i += 1;
+    }
+    h(O::LoadSaveClear, p, &[]);
+    h(O::SaveLockLeave, p, &[]);
+    h(O::SetInputMessages, p, &[0]);
+    hf(O::SetSpeed, p, &[], &[hd(O::Speed, p, &[])]);
+}
+
+/// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
+fn clear_server_messages(p: P) {
+    h(O::ServerLockEnter, p, &[]);
+    while h(O::ServerQueueSize, p, &[]) > 0 {
+        let message = hp(O::ServerQueueFront, p, &[]);
+        h(O::ServerQueuePopFront, p, &[]);
+        gc::h(gc::O::LcMsgDereference, message, &[]);
+    }
+    h(O::ServerLockLeave, p, &[]);
+}
+
+/// `AutoSave`: with autosaves on, names the file "AutoSave <date - time>", records it in the preferences and sends
+/// every player the save request.
+fn auto_save(_p: P) {
+    if settings().mNumberOfAutoSaves > 0 {
+        let t = time_of_day();
+        let mut ext = [0u8; 64];
+        h(O::SavedGameExtension, 0, &[ext.as_mut_ptr() as usize as i64, ext.len() as i64]);
+        let ext_len = ext.iter().position(|&c| c == 0).unwrap_or(ext.len());
+        let name = format!(
+            "{} {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s{}",
+            "AutoSave",
+            t.mYear as c_long,
+            (t.mMonth as c_long).wrapping_add(1),
+            t.mDay as c_long,
+            t.mHour as c_long,
+            t.mMinute as c_long,
+            t.mSecond as c_long,
+            String::from_utf8_lossy(&ext[..ext_len])
+        );
+        let name = cstr(&name);
+        h(O::SetLastAutoSave, 0, &[sa(&name)]);
+        gc::h(gc::O::PrefSave, 0, &[]);
+        send_auto_save(&name);
+    }
+}
+
+/// `FlushWorld`: the queued placements, every player's pending units, the born units' deactivations, the queued unit
+/// swaps, then every player's killed units removed.
+fn flush_world(p: P) {
+    let players = num_players();
+    h0(O::CheckUnitList);
+    crate::gamecpp::world::rts_flush_queued(world());
+    for i in 0..players {
+        let player = player_at(i);
+        if player != 0 {
+            h(O::PlayerAddPendingUnits, player, &[]);
+        }
+    }
+    crate::gamecpp::world::ee_gamecpp_world_queue_born();
+    process_unit_swaps(p);
+    for i in 0..players {
+        let player = player_at(i);
+        if player != 0 {
+            crate::gamecpp::world::rts_remove_killed(player);
+        }
+    }
+}
+
+/// `EndGame`: every non-observer player but player 0 wins or loses, a won campaign scenario is recorded, the in-game
+/// options button blinks, the teams are cleared and a server pauses the game.
+fn end_game(p: P, victory: bool) {
+    crate::gamecpp::globals::set!(gB529065, true);
+    for i in 1..num_players() {
+        let player = player_at(i);
+        if !player_observer(player) {
+            crate::gamecpp::world::ee_gamecpp_world_remove_player(world() as *mut c_void, victory, i as c_ulong);
+            set_game_result(player_at(i), if victory { 1 } else { 2 });
+        }
+    }
+    if h0(O::CampaignNameLength) > 0 && options().mCampaignChecksum > 0 && player_game_result(current_player()) == 1 {
+        campaign_win();
+    }
+    if player_game_result(current_player()) != 0 {
+        h(O::CivBuilderBlink, 0, &[0]);
+        if h0(O::IsMainGameForm) != 0 {
+            h0(O::OptionsButtonBlink);
+        }
+    }
+    ee_sim::app::teams_ffi::ee_app_teams_clear();
+    if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
+        h0(O::PauseGame);
+    }
+    set!(rec(p), mGameOver, true);
+}
+
+/// One line of the out-of-synch dump.
+fn put(file: P, line: &str) {
+    let text = cstr(line);
+    gc::h(gc::O::C11CgText, file, &[sa(&text)]);
+}
+
+/// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
+fn dump_out_of_synch(p: P, flags: c_ulong) {
+    let t = time_of_day();
+    let name = format!(
+        "OOS {:4}.{:02}.{:02} - {:02}h.{:02}m.{:02}s.log",
+        t.mYear as c_long,
+        (t.mMonth as c_long).wrapping_add(1),
+        t.mDay as c_long,
+        t.mHour as c_long,
+        t.mMinute as c_long,
+        t.mSecond as c_long
+    );
+    let name = cstr(&name);
+    let file = hp(O::FileOpen, 0, &[sa(&name)]);
+    h(O::Verify, 0, &[(file != 0) as i64, 544]);
+    for i in 0..num_players() {
+        let player = player_at(i);
+        put(file, "\n");
+        put(
+            file,
+            &format!(
+                "OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n",
+                player_id(player) as c_long
+            ),
+        );
+        let group = gc::hp(gc::O::PlActiveGroup, player, &[]);
+        if group != 0 {
+            put(file, "\n");
+            let count = group_len(group);
+            put(
+                file,
+                &format!(
+                    "OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n",
+                    count as c_long
+                ),
+            );
+            for j in 0..count {
+                let id = unit_id(group_unit(group, j as c_long)) as c_ulong;
+                put(
+                    file,
+                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as c_long, id as c_long, id),
+                );
+            }
+        }
+        put(file, "\n");
+        let running = h(O::PlayerRunningGroups, player, &[]) as c_ulong;
+        put(
+            file,
+            &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as c_long),
+        );
+        for j in 0..running {
+            let group = hp(O::PlayerRunningGroup, player, &[j as i64]);
+            put(file, "\n");
+            let count = group_len(group);
+            put(
+                file,
+                &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as c_long, count as c_long),
+            );
+            for m in 0..count {
+                let id = unit_id(group_unit(group, m as c_long)) as c_ulong;
+                put(
+                    file,
+                    &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as c_long, id as c_long, id),
+                );
+            }
+        }
+        for k in 0..4 {
+            // SAFETY: the player's live air traffic control, the open dump file
+            unsafe {
+                ee_sim::units::atc::ee_units_atc_dump(
+                    hp(O::PlayerAirTraffic, player, &[k]) as *mut _,
+                    file as *mut c_void,
+                )
+            };
+        }
+    }
+    h(O::PathManagerDump, 0, &[file as i64]);
+    if flags & 4 != 0 {
+        h(O::MapDump, 0, &[file as i64]);
+    }
+    if flags & 0x10 != 0 {
+        h(O::CalamityDump, 0, &[file as i64]);
+        h(O::ContagionDump, 0, &[file as i64]);
+    }
+    let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+    while unit != 0 {
+        h(O::UnitDump, unit, &[file as i64, flags as i64]);
+        unit = hp(O::UnitNext, unit, &[]);
+    }
+    let r = rec(p);
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as c_long));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as c_long));
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
+            h0(O::ContinentChecksum) as c_long
+        ),
+    );
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
+            h(O::RandomSeed, p, &[]) as c_long
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
+            h(O::InputMessages, p, &[]) as c_long
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
+            h(O::ServerQueueSize, p, &[])
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
+            get!(r, mTicksToProcess) as c_long
+        ),
+    );
+    h(O::FileClose, file, &[]);
+}
+
+/// `GetOutOfSynchChecksum`: the world's out-of-synch checksum (`flags` picks the parts: map, calamities, air traffic,
+/// continents, selections); `dump` also writes everything to "OOS <date>.log". The units' flags 1 and 2 are the unit
+/// store's sums (R5b.4); the sums wrap and commute as the C++'s `unsigned long`.
+fn out_of_synch_checksum(p: P, dump: bool, flags: c_ulong) -> c_ulong {
+    if dump {
+        dump_out_of_synch(p, flags);
+    }
+    let mut sum: c_ulong = 0;
+    let add = |sum: &mut c_ulong, v: i64| *sum = sum.wrapping_add(v as c_ulong);
+    if flags & 1 != 0 {
+        add(&mut sum, ee_sim::units::ffi::ee_units_store_checksum_flag1() as i64);
+    }
+    if flags & 2 != 0 {
+        add(&mut sum, ee_sim::units::ffi::ee_units_store_checksum_flag2() as i64);
+    }
+    let unit_flags = flags & !3;
+    if unit_flags & (0x20 | 8) != 0 {
+        let mut unit = gc::hp(gc::O::PwChainFirst, 0, &[]);
+        while unit != 0 {
+            add(&mut sum, h(O::UnitChecksum, unit, &[unit_flags as i64]));
+            unit = hp(O::UnitNext, unit, &[]);
+        }
+    }
+    for i in 0..num_players() {
+        let player = player_at(i);
+        if flags & 0x200 != 0 {
+            let group = gc::hp(gc::O::PlActiveGroup, player, &[]);
+            if group != 0 {
+                let count = group_len(group);
+                for j in 0..count {
+                    let id = unit_id(group_unit(group, j as c_long)) as c_ulong;
+                    let player_id = player_id(player) as c_ulong;
+                    sum = sum.wrapping_add(id.wrapping_mul(player_id));
+                }
+            }
+        }
+        if flags & 0x40 == 0 {
+            continue;
+        }
+        for k in 0..4 {
+            // SAFETY: the player's live air traffic control
+            let atc =
+                unsafe { ee_sim::units::atc::ee_units_atc_checksum(hp(O::PlayerAirTraffic, player, &[k]) as *mut _) };
+            add(&mut sum, atc as i64);
+        }
+    }
+    let r = rec(p);
+    let tick_sum = (get!(r, mCurrentTick) as c_ulong)
+        .wrapping_add(h(O::RandomSeed, p, &[]) as c_ulong)
+        .wrapping_add(h(O::InputMessages, p, &[]) as c_ulong);
+    sum = sum.wrapping_add(tick_sum);
+    add(&mut sum, ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64);
+    if flags & 4 != 0 {
+        let map = crate::gamecpp::hp(crate::gamecpp::O::WMap, world(), &[]);
+        add(&mut sum, crate::gamecpp::map::ee_gamecpp_map_checksum(map as *mut c_void) as i64);
+    }
+    if flags & 0x100 != 0 {
+        add(&mut sum, h0(O::ContinentChecksum));
+    }
+    if flags & 0x10 != 0 {
+        add(&mut sum, h0(O::CalamityChecksum));
+    }
+    h(O::SetLastChecksum, p, &[sum as i64]);
+    sum
+}
+
+/// `GetTimeString`: the game speed and the elapsed game time ("<speed> hh:mm:ss"; three digits of hours past 99).
+fn time_string(p: P) -> String {
+    let time = get!(rec(p), mGameClock);
+    let hours: c_ulong =
+        if time >= 3600000.0 { ee_base::math::um::floor_unsigned(time * 2.7777778e-07) as c_ulong } else { 0 };
+    let mut minutes: c_ulong = 0;
+    if time >= 60000.0 {
+        minutes = ((time as c_ulong).wrapping_sub(hours.wrapping_mul(3600000))) / 60000;
+    }
+    let seconds =
+        ((time as c_ulong).wrapping_sub(hours.wrapping_mul(3600000)).wrapping_sub(minutes.wrapping_mul(60000))) / 1000;
+    let speed = view(|w| w.game_speed());
+    if hours < 100 {
+        format!("{:03.2} {:02}:{:02}:{:02}", speed, hours as c_long, minutes as c_long, seconds as c_long)
+    } else {
+        format!("{:03.2} {:03}:{:02}:{:02}", speed, hours as c_long, minutes as c_long, seconds as c_long)
+    }
+}
+
+/// `GetUnitSwapKind`: the unit's role in the queued unit swaps (the earliest wins): old 1, new 3; another owner 2 /
+/// 4; citizen to non-citizen 5 / 7, non-citizen to citizen 6 / 8; 0 when it is not swapped.
+fn unit_swap_kind(p: P, unit: P) -> c_long {
+    let mut result = 0;
+    let mut i = h(O::SwapCount, p, &[]) - 1;
+    while i >= 0 {
+        let old = hp(O::SwapOld, p, &[i]);
+        let new = hp(O::SwapNew, p, &[i]);
+        let is_old = old == unit;
+        if is_old || new == unit {
+            if (unit_player(old) as i64) == (unit_player(new) as i64) {
+                result = if is_old { 1 } else { 3 };
+                if unit_is_citizen(old) {
+                    if !unit_is_citizen(new) {
+                        result = if is_old { 5 } else { 7 };
+                    }
+                } else if unit_is_citizen(new) {
+                    result = if is_old { 6 } else { 8 };
+                }
+            } else {
+                result = if is_old { 2 } else { 4 };
+            }
+        }
+        i -= 1;
+    }
+    result
+}
+
+/// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
+/// autosave, a load/save request (queued with no lock), 0x50c; the rest to the base.
+fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
+    let r = rec(p);
+    match message {
+        0x404 => {
+            let now = time() as c_long;
+            set!(r, mTickStartTime, now);
+            set!(r, mPreviousTickStartTime, now);
+            h(O::RtsHandleMessage, p, &[0x404, parameter1 as i64, parameter2 as i64]);
+        }
+        0x502 => set!(r, mTimeOfDayRuns, !get!(r, mTimeOfDayRuns)),
+        0x503 => {
+            set!(r, mTimeOfDayRuns, false);
+            gc::h(gc::O::WorldWriteLock, 0, &[]);
+            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, 0.35);
+            gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+        }
+        0x508 => {
+            if h0(O::ScenarioCanShowDialog) != 0 {
+                h0(O::ScenarioShowDialog);
+            }
+        }
+        0x509 => init(p),
+        0x50a => auto_save(p),
+        0x50b => {
+            h(O::LoadSavePush, p, &[parameter1 as i64]);
+        }
+        0x50c => {
+            set!(r, mLD4, parameter1 as isize as c_long);
+            set!(r, mBE7, true);
+        }
+        _ => {
+            h(O::RtsHandleMessage, p, &[message as i64, parameter1 as i64, parameter2 as i64]);
+        }
+    }
+}
+
+/// `Idle`: with the free camera on, drains the input queue and flushes the world under the world's lock.
+fn idle(p: P) {
+    if !crate::gamecpp::globals::get!(gFreeCamera) {
+        return;
+    }
+    gc::h(gc::O::WorldWriteLock, 0, &[]);
+    drain_input(p);
+    flush_world(p);
+    gc::h(gc::O::WorldWriteUnlock, 0, &[]);
+}
+
+/// The unit loop's calls (ee_sim units tick.rs; was EEPhysics.cpp's tick host).
+struct UnitTick;
+
+impl ee_sim::units::tick::TickHost for UnitTick {
+    fn set_collision_period(&mut self, value: u32) {
+        crate::gamecpp::globals::set!(gCollisionPeriod, value as c_ulong);
+    }
+    fn update_player(&mut self, index: u32) {
+        let player = player_at(i64::from(index));
+        if player != 0 {
+            h(O::PlayerUpdate, player, &[]);
+        }
+    }
+    fn step(&mut self, _index: u32, id: u32) {
+        let unit = gc::hp(gc::O::PwComplexOfSavedId, 0, &[i64::from(id)]); // the stepped list's unit
+        crate::gamecpp::globals::set!(gPhysicsSteppingUnit, unit as *mut c_void); // TEST ONLY: named by EE-SIM's random-draw trace
+        h(O::UnitStep, unit, &[]);
+        ee_sim::units::notes::ee_units_note_update_commit(id); // TEST ONLY (USST kind 12)
+    }
+}
+
+/// `UpdateUnits`: the collision period set (the active units spread over `gCollisionDetectionUnit` ticks, at least
+/// 1), every player updated, then each stepped unit stepped (last first); the stepped units' count.
+fn update_units() -> u32 {
+    let players = num_players() as u32;
+    let detection_unit = crate::gamecpp::globals::get!(gCollisionDetectionUnit) as u32;
+    let count = ee_sim::units::tick::update_ordered_units(&mut UnitTick, players, detection_unit);
+    crate::gamecpp::globals::set!(gPhysicsSteppingUnit, std::ptr::null_mut());
+    // TEST ONLY: the step leaves' records (USTM, USST; ee_sim units/notes.rs)
+    let physics = crate::gamecpp::globals::get!(gPhysics) as P;
+    ee_sim::units::notes::ee_units_note_step_commit(if physics != 0 {
+        get!(rec(physics), mNumTicksDone) as u32
+    } else {
+        0
+    });
+    count
+}
+
+/// `Tick`: one physics tick (the game clock, the civilization and resource timers, the weather, the paths, the area
+/// effects, the units, the effects, the calamities, the AI, the scenario and the game over), then the timing averages
+/// and, on a server, the autosave clock.
+fn tick(p: P) {
+    if ee_sim::app::capture::ee_app_capture_active() {
+        // TEST ONLY: the unit store equals the objects; the world views' check
+        h(O::UnitStoreCheck, 0, &[0]);
+        let ticks = get!(rec(p), mNumTicksDone) as u32;
+        // SAFETY: the live world, on the physics thread
+        unsafe { ee_sim::world::check::ee_world_view_check(world() as u64, ticks) };
+    }
+    if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
+        // a loaded game goes on from the saved seed
+        h(O::SetRandomSeed, p, &[LOADED_SEED.load(Ordering::Relaxed) as i64]);
+    }
+    run_after_load();
+    report_statistics(p);
+    let r = rec(p);
+    if get!(r, mTicksToProcess) == 0 {
+        drain_input(p);
+        serve_load_save_requests(p);
+    }
+    if get!(r, mTicksToProcess) != 0
+        || gc::net::global().get(EeNetCommsField::IsGamePaused) != 0
+        || get!(r, mGameOver)
+        || crate::gamecpp::camera_io::unit(0) == 0
+    {
+        crate::gamecpp::camera_io::update(hd(O::Speed, p, &[]));
+    }
+    if !(get!(r, mTicksToProcess) > 0) {
+        return;
+    }
+    set!(r, mGameClock, get!(r, mTickTime) + get!(r, mGameClock));
+    set!(r, mGameTime, get!(r, mGameClock) as c_long);
+    set!(r, mTickRandom, lrintf(hd(O::Random, p, &[])) as c_long);
+    set!(r, mPreviousTickStartTime, get!(r, mTickStartTime));
+    set!(r, mTickStartTime, time() as c_long);
+    set!(r, mTicksToProcess, get!(r, mTicksToProcess).wrapping_sub(1));
+    if get!(r, mGameOver) {
+        return;
+    }
+    crate::gamecpp::world::ee_gamecpp_world_update_active();
+    if get!(r, mCivTimerRuns) {
+        update_civ_timer(p);
+    }
+    if get!(r, mResourceTimerPending) {
+        let resource_time = (gc::h(gc::O::WorldTableLong, 0, &[WORLD_JIT_DELAY]) as c_long).wrapping_mul(1000);
+        if resource_time as f32 <= get!(r, mGameClock) {
+            set!(r, mResourceTimerPending, false);
+            if options().mResources == 4 && h0(O::HasJitPower) != 0 {
+                chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
+            }
+        }
+    }
+    update_weather(p);
+    h0(O::PathManagerUpdate);
+    update_area_effects_clock(p);
+    check_shift_mode(p);
+    update_units();
+    h0(O::EffectManagerUpdate);
+    hf(O::CalamityUpdate, 0, &[], &[get!(r, mTickTime)]);
+    h0(O::AiUpdate);
+    let mut result = 0;
+    if (view(|w| w.in_cinematic()) as i64) == 0 {
+        result = h0(O::ScenarioResult);
+    }
+    h0(O::ScenarioUpdate);
+    let mut new_result = if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { h0(O::ScenarioResult) };
+    if new_result == 0 {
+        if (view(|w| w.in_cinematic()) as i64) == 0 {
+            new_result = ee_sim::units::game_over_host::ee_units_check_game_over(world() as u64) as c_long as i64;
+            if new_result != 0 {
+                h(O::SetScenarioResult, 0, &[new_result]);
+                end_game(p, new_result == 1);
+            }
+        }
+    } else if result == 0 {
+        end_game(p, new_result == 1);
+    }
+    flush_world(p);
+    let start = get!(r, mTickStartTime) as c_ulong;
+    set!(r, mTickWorkSum, get!(r, mTickWorkSum).wrapping_add((time() as c_ulong).wrapping_sub(start)));
+    set!(r, mTickWorkCount, get!(r, mTickWorkCount).wrapping_add(1));
+    if get!(r, mTickWorkSum) >= 1000 {
+        set!(r, mAveragePhysicsUpdateTime, (get!(r, mTickWorkSum) / get!(r, mTickWorkCount)) as c_long);
+        set!(r, mTickWorkSum, 0);
+        set!(r, mTickWorkCount, 0);
+    }
+    set!(
+        r,
+        mTickGapSum,
+        get!(r, mTickGapSum).wrapping_add(start.wrapping_sub(get!(r, mPreviousTickStartTime) as c_ulong))
+    );
+    set!(r, mTickGapCount, get!(r, mTickGapCount).wrapping_add(1));
+    if get!(r, mTickGapSum) >= 1000 {
+        set!(r, mAverageTimeBetweenPhysicsTicks, (get!(r, mTickGapSum) / get!(r, mTickGapCount)) as c_long);
+        set!(r, mTickGapSum, 0);
+        set!(r, mTickGapCount, 0);
+    }
+    set!(r, mNumTicksDone, get!(r, mNumTicksDone).wrapping_add(1));
+    if get!(r, mGameStarted) {
+        set!(r, mGameStarted, false);
+        if (h0(O::CampaignNameLength) > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
+            if h(O::PlayerAvailablePoints, current_player(), &[]) as c_ulong > 0 {
+                h(O::CivBuilderBlink, 0, &[1]);
+            }
+        }
+    }
+    if gc::h(gc::O::CommIsServer, 0, &[]) == 0 || !(settings().mAutoSaveInMilliseconds > 0) {
+        return;
+    }
+    set!(r, mAutoSaveClock, get!(r, mAutoSaveClock).wrapping_add(h(O::TimerInterval, p, &[]) as c_long));
+    if !(get!(r, mAutoSaveClock) as c_ulong > settings().mAutoSaveInMilliseconds)
+        || (view(|w| w.in_cinematic()) as i64) != 0
+        || h0(O::ScenarioShowingDialog) != 0
+    {
+        return;
+    }
+    set!(r, mAutoSaveClock, 0);
+    h(O::ThreadPost, p, &[0x50a]);
+    gc::net::global().current_ct();
+    gc::net::global().current_ct();
+}
+
+/// `EEPhysicsLog`: the game log's human orders and selections (TEST ONLY; ee_sim units order_log.rs).
+fn physics_log(message: P, time: c_long, select: u8) {
+    let player = if crate::game_log::ee_game_log_on() {
+        let slot = gc::h(gc::O::LcMsgOrigSlot, message, &[]) as u8;
+        crate::gamecpp::world::ee_gamecpp_world_player_by_slot(world() as *mut c_void, slot) as P
+    } else {
+        0
+    };
+    let record = if player != 0 { hp(O::GameCast, message, &[]) } else { 0 };
+    if player != 0 {
+        let bytes = if record != 0 { h(O::RecordBytes, record, &[]) } else { 0 };
+        let (group, kind) = (gc::h(gc::O::PlActiveGroup, player, &[]), gc::h(gc::O::LcMsgType, message, &[]));
+        // SAFETY: the message's record bytes (or null), the live player and group
+        unsafe {
+            ee_sim::units::order_log::ee_units_order_log(
+                player as u64,
+                group as u64,
+                kind as u8,
+                bytes as usize as *const u8,
+                time as u32,
+                select,
+            )
+        };
+    }
+}
+
+/// `DrainInput`: runs the queued physics tick messages (one while the timer runs): the world checksummed or dumped
+/// when asked, the owed ticks and the speed taken, the tick's player inputs executed; a stray message at the head is
+/// dropped.
+fn drain_input(p: P) {
+    h(O::ServerLockEnter, p, &[]);
+    while h(O::ServerQueueSize, p, &[]) > 0 {
+        if get!(rec(p), mTicksToProcess) != 0 && h(O::TimerRunning, p, &[]) != 0 {
+            break;
+        }
+        let message = hp(O::ServerQueueFront, p, &[]);
+        if gc::h(gc::O::LcMsgType, message, &[]) != MESSAGE_PHYSICS_TICK {
+            h(O::ServerQueuePopFront, p, &[]);
+            gc::h(gc::O::LcMsgDereference, message, &[]);
+            continue;
+        }
+        h(O::ServerQueuePopFront, p, &[]);
+        if b(O::RecBool, message, &[2])
+            && (gc::h(gc::O::CommIsServer, 0, &[]) != 0 || (gc::net::global().is_client() && !client_has_left()))
+        {
+            let dump = b(O::RecBool, message, &[3]);
+            let checksum = out_of_synch_checksum(p, dump, 1);
+            if !dump {
+                let tick = gc::h(gc::O::CommCTsProcessed, 0, &[]);
+                let response = hp(O::NewChecksumResponse, 0, &[tick, checksum as i64]);
+                h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
+                if gc::net::global().is_client() {
+                    h(O::ProcessLocalInput, response, &[SLOT_NONE]);
+                } else {
+                    h(O::LogChecksumResponse, response, &[]);
+                    gc::h(gc::O::LcMsgDereference, response, &[]);
+                }
+            }
+        }
+        gc::net::global().increment_cts();
+        let r = rec(p);
+        let net = gc::net::global();
+        net.set(EeNetCommsField::AveragePhysicsUpdateTime, get!(r, mAveragePhysicsUpdateTime) as c_ulong as u32);
+        net.set(
+            EeNetCommsField::AverageTimeBetweenPhysicsTicks,
+            get!(r, mAverageTimeBetweenPhysicsTicks) as c_ulong as u32,
+        );
+        let ticks = h(O::RecU8, message, &[1]) as c_ulong;
+        set!(r, mCurrentTick, get!(r, mCurrentTick).wrapping_add(ticks));
+        set!(r, mTicksToProcess, h(O::RecU8, message, &[1]) as c_ulong);
+        hf(O::SetSpeed, p, &[], &[1.0f32 / h(O::RecU8, message, &[4]) as u8 as f32]);
+        let mut count = h(O::RecU32, message, &[0]) as u32;
+        gc::h(gc::O::LcMsgDereference, message, &[]);
+        gc::h(gc::O::CommCTsProcessed, 0, &[]);
+        while count > 0 {
+            let input = hp(O::ServerQueueFront, p, &[]);
+            h(O::ServerQueuePopFront, p, &[]);
+            if gc::h(gc::O::LcMsgForSlot, input, &[]) == SLOT_NONE {
+                h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as c_long).wrapping_add(1) as i64]);
+            }
+            // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
+            h(O::CaptureExecuted, input, &[]);
+            if ee_sim::app::capture::ee_app_capture_active() {
+                h(O::UnitStoreCheck, 0, &[gc::h(gc::O::LcMsgType, input, &[])]);
+            }
+            if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
+                h(O::TestHookCall, input, &[0]);
+            }
+            let ty = gc::h(gc::O::LcMsgType, input, &[]);
+            let game_time = get!(rec(p), mGameTime);
+            if ty == MESSAGE_REMOVE_PLAYER {
+                h(O::RemovePlayer, input, &[]);
+            } else if SELECTION_MESSAGES.contains(&ty) {
+                h(O::ExecuteSelection, input, &[]);
+                physics_log(input, game_time, 1);
+            } else {
+                physics_log(input, game_time, 0);
+                let game = hp(O::GameCast, input, &[]);
+                if game != 0 {
+                    h(O::ExecuteGame, game, &[]);
+                } else {
+                    gc::h(gc::O::SsMsgExecute, 0, &[input as i64]);
+                }
+            }
+            if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
+                h(O::TestHookCall, input, &[1]);
+            }
+            gc::h(gc::O::LcMsgDereference, input, &[]);
+            count -= 1;
+        }
+    }
+    h(O::ServerLockLeave, p, &[]);
+}
+
+/// The two statistics the current player last reported, and the report clock (`ReportStatistics`' statics).
+struct Report {
+    last: Option<u32>,
+    period: u32,
+    first: c_ulong,
+    second: c_ulong,
+}
+
+static REPORT: Mutex<Report> = Mutex::new(Report { last: None, period: 0, first: 0, second: 0 });
+
+/// `ReportStatistics`: every 2.5 .. 5 s (a random period drawn once), the current player's two statistics to the
+/// others when they changed.
+fn report_statistics(_p: P) {
+    let (first, second) = {
+        let mut report = REPORT.lock().unwrap_or_else(|e| e.into_inner());
+        let last = match report.last {
+            Some(last) => last,
+            None => {
+                let now = time();
+                report.last = Some(now);
+                // the first call also draws the period
+                h(O::Srand, 0, &[time() as i64]);
+                report.period = (h0(O::Rand) as u32 % 2500).wrapping_add(2500);
+                now
+            }
+        };
+        let now = time();
+        if !(now.wrapping_sub(last) > report.period) {
+            return;
+        }
+        report.last = Some(now);
+        let player = current_player();
+        let first = h(O::PlayerSavedGroupLast, player, &[0x14]) as c_ulong;
+        let second = h(O::PlayerSavedGroupLast, player, &[0x15]) as c_ulong;
+        if first == report.first && second == report.second {
+            return;
+        }
+        report.first = first;
+        report.second = second;
+        (first, second)
+    };
+    let message = hp(O::NewReportStatistics, 0, &[first as i64, second as i64]);
+    h(O::ProcessLocalInput, message, &[SLOT_NONE]);
+}
+
+/// `QueueMessage`: a load/save request queued under the save-game lock, referenced.
+fn queue_message(p: P, message: P) {
+    h(O::SaveLockEnter, p, &[]);
+    h(O::LoadSavePush, p, &[message as i64]);
+    gc::h(gc::O::SsMsgReference, 0, &[message as i64]);
+    h(O::SaveLockLeave, p, &[]);
+}
+
+/// `SwapUnit`: the camera follows the new unit (or drops the old one); the contagions, the scenario and the effects
+/// switch to it.
+fn swap_unit(old: P, new: P) {
+    let unit_a = crate::gamecpp::camera_io::unit(0);
+    if crate::gamecpp::camera_io::unit(1) == old && unit_a == old {
+        crate::gamecpp::camera_io::follow_swapped(new);
+    } else {
+        if unit_a == old {
+            crate::gamecpp::camera_io::clear_unit_a();
+        }
+        if crate::gamecpp::camera_io::unit(1) == old {
+            crate::gamecpp::camera_io::clear_unit_b();
+        }
+    }
+    h(O::ContagionSwapUnit, 0, &[old as i64, new as i64]);
+    h(O::ScenarioReplaceUnit, 0, &[unit_id(old), unit_id(new)]);
+    h(O::EffectReplaceUnit, 0, &[old as i64, new as i64]);
+}
+
+/// `ProcessUnitSwaps`: every player but player 0 told, each pair swapped and both units released, the queue cleared.
+fn process_unit_swaps(p: P) {
+    if h(O::SwapCount, p, &[]) <= 0 {
+        return;
+    }
+    for i in 1..num_players() {
+        h(O::PlayerUnitsSwapped, player_at(i), &[p as i64]);
+    }
+    let mut k = 0;
+    while k < h(O::SwapCount, p, &[]) {
+        let old = hp(O::SwapOld, p, &[k]);
+        let new = hp(O::SwapNew, p, &[k]);
+        swap_unit(old, new);
+        h(O::UnitDereference, old, &[]);
+        h(O::UnitDereference, new, &[]);
+        k += 1;
+    }
+    h(O::SwapClear, p, &[]);
+}
+
+/// `UpdateTiming`: the ticks per game second and the tick's length (s and ms) from the tick rate and the game speed.
+fn update_timing(p: P) {
+    let r = rec(p);
+    set!(r, mTicksPerGameSecond, h(O::TicksPerSecond, p, &[]) as c_ulong as f32 / view(|w| w.game_speed()));
+    set!(r, mTickSeconds, 1.0f32 / get!(r, mTicksPerGameSecond));
+    set!(r, mTickTime, get!(r, mTickSeconds) * 1000.0f32);
+    set!(r, mTickTimeMs, lrintf(get!(r, mTickTime)) as c_long);
+}
+
+/// `QueueUnitSwap`: `old` replaced by `new` at the next flush, both referenced.
+fn queue_unit_swap(p: P, old: P, new: P) {
+    h(O::UnitReference, old, &[]);
+    h(O::UnitReference, new, &[]);
+    h(O::SwapPush, p, &[old as i64, new as i64]);
+}
+
+/// `UpdateAreaEffectsClock`: the area effects tick once per 2 s of game time.
+fn update_area_effects_clock(p: P) {
+    let r = rec(p);
+    set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) + get!(r, mTickTime));
+    if get!(r, mAreaEffectsClock) >= AREA_EFFECT_INTERVAL {
+        hf(O::AreaEffectsTick, 0, &[], &[AREA_EFFECT_INTERVAL]);
+        set!(r, mAreaEffectsClock, get!(r, mAreaEffectsClock) - AREA_EFFECT_INTERVAL);
+    }
+}
+
+/// `UpdateCivTimer`: on a server, the warnings at 240 s and 270 s and the expiry at 300 s, and the civilization
+/// builder's button blinks for a player with no civilization; elsewhere (or with no civilization to buy) the timer
+/// stops.
+fn update_civ_timer(p: P) {
+    let r = rec(p);
+    let current = || current_player();
+    if gc::net::present() && !gc::net::global().server.is_null() {
+        if h0(O::CanBuyCivilization) != 0 {
+            if get!(r, mTickWorkCount) == 0 && !player_civ_chosen(current()) && !player_observer(current()) {
+                h(O::CivBuilderBlink, 0, &[1]);
+            }
+            let game_time = get!(r, mGameTime) as c_ulong;
+            let message = if game_time > h0(O::CivTimerLimit) as c_ulong {
+                set!(r, mCivTimerRuns, false);
+                hp(O::NewCivTimerExpired, 0, &[0])
+            } else if game_time > h0(O::CivTimerSecondWarning) as c_ulong && !get!(r, mCivTimerSecondWarning) {
+                set!(r, mCivTimerSecondWarning, true);
+                hp(O::NewCivTimerExpired, 0, &[1])
+            } else if game_time > h0(O::CivTimerFirstWarning) as c_ulong && !get!(r, mCivTimerFirstWarning) {
+                set!(r, mCivTimerFirstWarning, true);
+                hp(O::NewCivTimerExpired, 0, &[1])
+            } else {
+                return;
+            };
+            if message != 0 {
+                h(O::ProcessLocalInput, message, &[SLOT_NONE]);
+            }
+        } else {
+            set!(r, mCivTimerRuns, false);
+        }
+    } else {
+        set!(r, mCivTimerRuns, false);
+        if h0(O::CanBuyCivilization) != 0 && !player_civ_chosen(current()) && !player_observer(current()) {
+            h(O::CivBuilderBlink, 0, &[1]);
+        }
+    }
+}
+
+/// `ServeLoadSaveRequests`: between ticks every queued load/save request runs (under the save-game lock) and one
+/// response carries the last result (logged on a server); with ticks owed it waits.
+fn serve_load_save_requests(p: P) {
+    h(O::SaveLockEnter, p, &[]);
+    if h(O::LoadSaveCount, p, &[]) > 0 {
+        if get!(rec(p), mTicksToProcess) == 0 {
+            let mut result = 0;
+            let mut i = 0;
+            while i < h(O::LoadSaveCount, p, &[]) {
+                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i]) as *mut c_void)
+                    as i64;
+                gc::h(gc::O::LcMsgDereference, hp(O::LoadSaveAt, p, &[i]), &[]);
+                h(O::LoadSaveSetNull, p, &[i]);
+                i += 1;
+            }
+            h(O::LoadSaveClear, p, &[]);
+            let response = crate::gamecpp::mrecord::new_record(
+                ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
+                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(result as std::ffi::c_long as i64)],
+            );
+            h(O::MsgSetOriginatingSlot, response, &[player_slot(current_player())]);
+            if gc::h(gc::O::CommIsServer, 0, &[]) != 0 {
+                h(O::LogResponse, response, &[]);
+                gc::h(gc::O::LcMsgDereference, response, &[]);
+            } else {
+                h(O::ProcessLocalInput, response, &[SLOT_SERVER]);
+            }
+        } else {
+            gc::h(gc::O::CommCTsProcessed, 0, &[]);
+            gc::net::global().current_ct();
+        }
+    }
+    h(O::SaveLockLeave, p, &[]);
+}
+
+/// `CheckShiftMode`: every 4 s of game time the current player leaves shift mode when the Shift key is up.
+fn check_shift_mode(p: P) {
+    let r = rec(p);
+    set!(r, mShiftModeClock, get!(r, mShiftModeClock) + get!(r, mTickTime));
+    if !(get!(r, mShiftModeClock) >= 4000.0) {
+        return;
+    }
+    set!(r, mShiftModeClock, get!(r, mShiftModeClock) - 4000.0);
+    if !player_shift_mode(current_player()) {
+        return;
+    }
+    if shift_key_up() {
+        let message = hp(O::NewExitShiftMode, 0, &[get!(r, mGameTime) as i64]);
+        h(O::ProcessLocalInput, message, &[SLOT_NONE]);
+    }
+}
+
+/// `UpdateWeather`: the day/night clock (when it runs) and the wind direction's random walk, then the environment.
+fn update_weather(p: P) {
+    let r = rec(p);
+    if get!(r, mTimeOfDayRuns) {
+        let mut t = get!(r, mTickSeconds) * 0.0016666667 + get!(r, mTimeOfDayStep);
+        if t >= 0.0 {
+            let mut time_of_day = t + hd(O::TimeOfDay, 0, &[]);
+            if time_of_day >= 1.0 {
+                time_of_day = 0.0;
+            }
+            crate::gamecpp::world::ee_gamecpp_world_set_time_of_day(world() as *mut c_void, time_of_day);
+            t = 0.0;
+        }
+        set!(r, mTimeOfDayStep, t);
+    }
+    let angle = *wind_yaw();
+    let elapsed = get!(r, mTickTime);
+    let yaw = ((hd(O::Random, p, &[]) * 2.0 - 1.0) * elapsed) * WIND_DRIFT + angle;
+    *wind_yaw() = yaw;
+    let yaw = *wind_yaw();
+    let mut transformation = GeTransformation::IDENTITY;
+    transformation.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+    let wind = transformation.apply_vector(GeVector::new(0.0, 0.001, 0.0));
+    hf(O::SetWindDirection, 0, &[], &[wind.x, wind.y, wind.z]);
+    h(O::EnvironmentTick, 0, &[get!(r, mGameTime) as i64]);
+}
+
+// ---- the C++ class's forwards (EEPhysics.cpp)
+
+fn this(p: *mut c_void) -> P {
+    p as P
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_init(p: *mut c_void) {
+    init(this(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_clear_server_messages(p: *mut c_void) {
+    clear_server_messages(this(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_flush_world(p: *mut c_void) {
+    flush_world(this(p))
+}
+
+/// `RunOwedTicks`: every owed tick, draining the input queue for more whenever none are left.
+#[no_mangle]
+pub extern "C" fn ee_physics_run_owed_ticks(p: *mut c_void) {
+    let p = this(p);
+    if get!(rec(p), mTicksToProcess) == 0 {
+        drain_input(p);
+    }
+    while get!(rec(p), mTicksToProcess) > 0 {
+        tick(p);
+        if get!(rec(p), mTicksToProcess) == 0 {
+            drain_input(p);
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_end_game(p: *mut c_void, victory: bool) {
+    end_game(this(p), victory)
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: c_ulong) -> c_ulong {
+    out_of_synch_checksum(this(p), dump, flags)
+}
+
+/// `GetTimeString` into `out` (room for `capacity` bytes, NUL-terminated).
+///
+/// # Safety
+/// `out` has room for `capacity` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
+    let text = time_string(this(p));
+    let n = text.len().min(capacity.saturating_sub(1));
+    // SAFETY: the caller's guarantee
+    unsafe {
+        std::ptr::copy_nonoverlapping(text.as_ptr(), out as *mut u8, n);
+        *out.add(n) = 0;
+    }
+}
+
+/// `GetMinutesAndSeconds`: a game time in ms (0: the current one) as whole minutes and the seconds past them.
+///
+/// # Safety
+/// Both outputs are writable.
+#[no_mangle]
+pub unsafe extern "C" fn ee_physics_minutes_and_seconds(
+    p: *mut c_void,
+    minutes: *mut c_ulong,
+    seconds: *mut c_ulong,
+    time: c_ulong,
+) {
+    let time = if time == 0 { get!(rec(this(p)), mGameTime) as c_ulong } else { time };
+    let m = time / 1000 / 60;
+    // SAFETY: the caller's guarantee
+    unsafe {
+        *minutes = m;
+        *seconds = time.wrapping_sub(m.wrapping_mul(60000)) / 1000;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> c_long {
+    unit_swap_kind(this(p), unit as P)
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_handle_message(
+    p: *mut c_void,
+    message: u32,
+    parameter1: *mut c_void,
+    parameter2: *mut c_void,
+) {
+    handle_message(this(p), message, parameter1 as usize, parameter2 as usize)
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_idle(p: *mut c_void) {
+    idle(this(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_tick(p: *mut c_void) {
+    tick(this(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
+    queue_message(this(p), message as P)
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_report_statistics(p: *mut c_void) {
+    report_statistics(this(p))
+}
+
+/// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics
+/// thread -> the post's result (0 with no thread).
+#[no_mangle]
+pub extern "C" fn ee_physics_post(p: *mut c_void, message: u32) -> c_long {
+    h(O::ThreadPost, this(p), &[message as i64]) as c_long
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_update_timing(p: *mut c_void) {
+    update_timing(this(p))
+}
+
+#[no_mangle]
+pub extern "C" fn ee_physics_queue_unit_swap(p: *mut c_void, old: *mut c_void, new: *mut c_void) {
+    queue_unit_swap(this(p), old as P, new as P)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_selection_messages_are_the_elevens() {
+        assert_eq!(SELECTION_MESSAGES.len(), 11);
+        assert!(SELECTION_MESSAGES.contains(&0x48) && SELECTION_MESSAGES.contains(&0x96));
+        assert!(!SELECTION_MESSAGES.contains(&MESSAGE_REMOVE_PLAYER));
+    }
+
+    #[test]
+    fn a_loaded_seed_is_pending_until_spent() {
+        ee_physics_loaded_seed(77);
+        assert!(LOADED_SEED_PENDING.load(Ordering::Relaxed));
+        assert_eq!(LOADED_SEED.load(Ordering::Relaxed), 77);
+        LOADED_SEED_PENDING.store(false, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn the_time_string_formats_as_sprintf() {
+        assert_eq!(format!("{:03.2}", 1.0f32), "1.00");
+        assert_eq!(format!("{:03.2} {:02}:{:02}:{:02}", 1.5f32, 1, 2, 3), "1.50 01:02:03");
+        assert_eq!(format!("{:4}", 7), "   7");
+        assert_eq!(format!("{:08x}", 0x1234u32), "00001234");
+    }
+
+    #[test]
+    fn the_wind_points_north_rotated_by_the_yaw() {
+        let mut t = GeTransformation::IDENTITY;
+        t.set_orientation(RotationOrder::Ypr, 0.0, 0.0, 0.0);
+        let wind = t.apply_vector(GeVector::new(0.0, 0.001, 0.0));
+        assert_eq!((wind.x, wind.y, wind.z), (0.0, 0.001, 0.0));
+    }
+}

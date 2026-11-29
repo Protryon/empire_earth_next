@@ -99,12 +99,6 @@ def split(text):
     return out
 
 
-def slots_index(slot):
-    """the slot's number (NAME-k -> k; a single slot -> 0)"""
-    tail = slot.rsplit("-", 1)[-1]
-    return int(tail) if tail.isdigit() else 0
-
-
 # ------------------------------------------------------------------------------------------------ the cache
 
 CACHE_FORMAT = 2   # 2: the tree hashed without its own Data/ai, Data/db (tree_hash)
@@ -341,10 +335,9 @@ def play(run, args, slot, port_offset, out, quiet=False, batch=None):
     cfg = stage / "config.yaml"
     cfg.unlink(missing_ok=True)
     opts += ["--report", str(report), "--trace", str(trace), "--wall-timeout", str(args.wall_timeout)]
-    # each slot its own TCP ports (sims picking a free pair at once could both take one, and the local server
-    # then failed to publish: a crash at the main menu)
-    if not any(o == "--port-offset" for o in args.sim_arg):
-        opts += ["--port-offset", str(port_offset)]
+    # no --port-offset (port_offset is not used): EE-SIM's local server binds ports the system picks free at the bind
+    # (any fixed pair, per slot or checked at start, could be taken by another bench or sim before the bind: a crash
+    # at the main menu); --sim-arg --port-offset N still fixes them
     t0 = time.monotonic()
     env = run_env(run)
     for attempt in range(2):   # one retry of a start-up fault: no report, or an error before the game ran
@@ -629,8 +622,6 @@ def main():
     ap.add_argument("--sample-seconds", type=int, default=30)
     ap.add_argument("--pt-rate", type=int, default=40)
     ap.add_argument("--wall-timeout", type=int, default=3600)
-    ap.add_argument("--port-base", type=int, default=2000,
-                    help="the first slot's port offset (64 more per slot); give benches run at the same time ranges apart, e.g. 2000 and 6000")
     ap.add_argument("--human-defeat", action="store_true", help="let the idle human be defeated")
     ap.add_argument("--batch", action="store_true",
                     help="each slot plays its games in one EE-SIM process, one after the other (EE-SIM --games; the "
@@ -638,7 +629,7 @@ def main():
     ap.add_argument("--normal-priority", action="store_true",
                     help="run the games at normal priority (default: below normal, so that a windowed game or the "
                          "gates keep their CPU while a bench runs; the game's results do not depend on it)")
-    ap.add_argument("--data", default="open")
+    ap.add_argument("--data", default="open", help="open (default: build/open_data/tree) or a tree directory")
     ap.add_argument("--exe", type=pathlib.Path, default=sim.DEFAULT_EXE)
     ap.add_argument("--sim-arg", action="append", default=[])
     ap.add_argument("--ai-scripts", type=pathlib.Path, help="EE_AI_SCRIPTS for every run (made absolute): the next "
