@@ -404,7 +404,6 @@ pub extern "C" fn ee_won_pane_new(component: *mut c_void, host: EeWonGuiHostFn) 
     made
 }
 
-
 /// # Safety
 /// `pane` came from `ee_won_pane_new` (or is NULL) and is not used again.
 #[no_mangle]
