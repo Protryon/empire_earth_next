@@ -147,6 +147,8 @@ const LIST_SEL_AT: usize = 152;
 /// Where a C++ `TextListItem` keeps its font and its image (`mFont`, `mImage`; LobbyNetCtrlHost.cpp asserts them).
 const ITEM_FONT_AT: usize = 48;
 const ITEM_IMAGE_AT: usize = 56;
+/// Where a C++ `ComboBox` keeps its list (`mListArea`; LobbyNetCtrlHost.cpp asserts it).
+const COMBO_LIST_AT: usize = 96;
 
 /// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
 fn member(obj: isize, at: usize) -> isize {
@@ -171,9 +173,18 @@ fn list_sel(list: isize) -> ee_won_gui::guidraw::EeWonSelColor {
     unsafe { *((list as usize + LIST_SEL_AT) as *const ee_won_gui::guidraw::EeWonSelColor) }
 }
 
+/// `Txt(data)`'s text: `data`, or the empty text for 0.
+fn text_or_empty(data: isize) -> isize {
+    if data != 0 {
+        data
+    } else {
+        ee_won_gui::guistrobj::ee_won_gstr_empty() as isize
+    }
+}
+
 /// `g->DrawString(GUIString(data), x, y)` on the game's Graphics `g` (`data` a live text, or 0: the empty text).
 fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
-    let data = if data != 0 { data } else { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize };
+    let data = text_or_empty(data);
     let n = crate::lobbytext::len(data) as i32;
     zero(gcall(g, ee_won_gui::gfxobj::EeWonGfxCall::DrawString, lo(xy), hi(xy), n, 0, &data as *const isize as isize))
 }
@@ -499,6 +510,30 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
         COp::GfxDrawText => Some(gfx_draw_text(a, b, c)),
         COp::GfxDrawResText => Some(gfx_draw_text(a, crate::lobbytext::res(b), c)),
         COp::GfxTextWidth => Some(gfx_text_width(a, b) as i32 as isize),
+        // `anEvent->GetItem<ListItem>() == ((ListArea*)anEvent->GetComponent())->GetSelItem()`
+        COp::EventIsSelectedItem => {
+            // SAFETY: the op's live event
+            let e = unsafe { *ee_won_gui::compobj::event_rec(a)? };
+            Some((e.item == list_call(e.comp, L::SelItem, 0, 0)?) as isize)
+        }
+        // a combo box's list's items, its items and text, its input box's selection
+        COp::ComboItem => list_call(member(a, COMBO_LIST_AT), L::GetItem, bi, 0),
+        COp::ComboCount => list_call(member(a, COMBO_LIST_AT), L::NumItems, 0, 0).map(|r| r as i32 as isize),
+        COp::ComboItemPos => list_call(member(a, COMBO_LIST_AT), L::GetItemPos, b, 0).map(|r| r as i32 as isize),
+        COp::ComboUpdateItem => Some(zero(combo(a)?.call(EeWonComboCall::UpdateItem, b, 0, 0))),
+        COp::ComboSetText | COp::ComboSetTextFlag => {
+            let text = text_or_empty(b);
+            let notify = op == COp::ComboSetText || c != 0;
+            Some(zero(combo(a)?.call(EeWonComboCall::SetText, &text as *const isize as isize, notify as isize, 0)))
+        }
+        COp::ComboAddString => {
+            let text = text_or_empty(b);
+            Some(combo(a)?.call(EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
+        }
+        COp::ComboSelectEnd => {
+            input(crate::lobbytext::combo_edit(a))?.select_range(-1, 0);
+            Some(0)
+        }
         // `aLabel->SetText(Txt(b), true)`, the resource strings' label and button texts
         COp::LabelSetData => label_set(a, b, true),
         COp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),

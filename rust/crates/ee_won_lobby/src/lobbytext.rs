@@ -767,7 +767,7 @@ pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, co
 }
 
 /// A combo box's `mEdit.get()` (0 outside the game).
-fn combo_edit(combo: isize) -> isize {
+pub(crate) fn combo_edit(combo: isize) -> isize {
     let at = COMBO_EDIT_AT.load(std::sync::atomic::Ordering::Acquire);
     if at == 0 || combo == 0 {
         return 0;
