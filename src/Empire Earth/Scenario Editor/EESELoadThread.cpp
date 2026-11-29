@@ -25,8 +25,6 @@
 #include "ee/EESEARust.h"
 
 
-void EESEImportTextAnswer(UIForm* inInfo);   // the questions' answers (EESEIAExport.cpp)
-void EESEExportTextAnswer(UIForm* inFile);
 
 namespace {
 
@@ -40,7 +38,8 @@ EEUIManager* M(const uintptr_t* p) { return static_cast<EEUIManager*>(reinterpre
 int64_t H(const void* inObject) { return (int64_t)(uintptr_t)inObject; }
 // the statement's text (p2, a2 bytes)
 UWideString Text(const uintptr_t* p, const int64_t* a) { return UWideString(std::string((const char*)p[2], (size_t)a[2]).c_str()); }
-EEUIFErrorCallback Answer(const int64_t* a) { return a[0] != 0 ? EESEImportTextAnswer : EESEExportTextAnswer; }
+// the questions' answers (ee_screens question_answers_ffi.rs: the export of the spec, the import of the info)
+EEUIFErrorCallback Answer(const int64_t* a) { return reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SEIA, a[0] != 0 ? 1 : 0))); }
 
 // a text into the caller's buffer (p2, a3 bytes): its whole length
 int64_t Write(const UWideString& inText, const uintptr_t* p, const int64_t* a) { return EESEWrite((void*)p[2], (int32_t)a[3], inText); }

@@ -4774,6 +4774,18 @@ constexpr static const uint32_t EE_SCREENS_SEFMX_REFERENCE = 5000;
 
 constexpr static const uint32_t EE_SCREENS_SEFMX_THREAD_POST = 5001;
 
+/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
+/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
+constexpr static const uint32_t EE_SCREENS_SEFMX_SEX = 6000;
+
+/// The elevation tab's statements made in C++ (editor_tabsx.rs `seelx`: this plus the `EE_SCREENS_SEELX_*` op, p1 the
+/// form): its paint control, its two sliders and the slider's label event, the mouse's x and y, the font's height.
+constexpr static const uint32_t EE_SCREENS_SEFMX_SEELX = 6200;
+
+/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
+/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
+constexpr static const uint32_t EE_SCREENS_SEFMX_OPEN_CIV_BUILDER = 6100;
+
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 constexpr static const uint32_t EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS = 117;
 
@@ -11807,6 +11819,12 @@ constexpr static const uint32_t EE_SCREENS_QA_CE_YES = 2;
 constexpr static const uint32_t EE_SCREENS_QA_CE_NO = 3;
 
 constexpr static const uint32_t EE_SCREENS_QA_BOOT = 4;
+
+/// The scenario editor's: the text export's and import's answers (`EESEExportTextAnswer`, `EESEImportTextAnswer`), the
+/// exit question's save and exit without saving.
+constexpr static const uint32_t EE_SCREENS_QA_SEIA = 5;
+
+constexpr static const uint32_t EE_SCREENS_QA_SE_EXIT = 6;
 
 /// The save form's activate event (clears the saved flag).
 constexpr static const uint32_t EE_SCREENS_SL_ACTIVATE = 769;

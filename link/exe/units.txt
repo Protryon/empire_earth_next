@@ -63,8 +63,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 16066d 16100f Empire Earth/Physics Thread/EEPPatrolGroup.cpp
 16100f 161825 RTS Engine/Physics/RTSPhysics.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
-16f892 16ff5f Empire Earth/Scenario Editor/EESEEvents.cpp
-16ff5f 1705a2 Empire Earth/Scenario Editor/EESEIAExport.cpp
 1705a2 172125 Empire Earth/Scenario Editor/EESEInstructions.cpp
 172125 172b0f Empire Earth/Scenario Editor/EESELoadThread.cpp
 173218 17acf6 Empire Earth/Scenario Editor/EESERBUnitTypes.cpp
@@ -75,7 +73,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 19393b 196ebe Empire Earth/Scenario Editor/EESETSTrigger.cpp
 199afd 19cc39 Empire Earth/Scenario Editor/EESEUnit.cpp
 19cc39 1a0315 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
-1a098e 1a1397 Empire Earth/Scenario Editor/EEUIFSEElevation.cpp
 1a18f1 1a3f10 Empire Earth/Scenario Editor/EEUIFSEMap.cpp
 1a4e99 1a5529 Empire Earth/Scenario Editor/EEUIFSEUpgradePanel.cpp
 1aaad4 1af2a9 Empire Earth/Scenario Editor/EEUIFSETerrain.cpp
