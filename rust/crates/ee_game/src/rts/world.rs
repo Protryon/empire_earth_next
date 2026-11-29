@@ -2,9 +2,10 @@
 //! teardown, the population limit split, the players' and the map's clearing, the checksum, the player and unit
 //! lookups, the placement queue and the player slots. Simulation code (the oracle's seeds run every one of them).
 //!
-//! The class stays C++ (`ee/RTSWorld.h`: EEWorld derives from it); its plain members are the Rust record
-//! `EeRtsWorldFields` (ee_sim records.rs, the class's first base, reached through RTSWorld.cpp's cast), the players'
-//! and the map's virtuals one-statement shims of `RTSWorld.cpp` ([`WorldCpp`]).
+//! The class is `EEWorld` (`ee/EEWorld.h`: the original's pair EEWorld > RTSWorld folded into one class with no
+//! virtuals, scenario/RTS lane round 3); RTSWorld's plain members are the Rust record `EeRtsWorldFields` (ee_sim
+//! records.rs, a base of the class, reached through the C++ cast), the players' and the map's virtuals one-statement
+//! shims of `Empire Earth.cpp` ([`WorldCpp`]); what were EEWorld's overrides are its Rust bodies, called directly.
 
 use core::ffi::{c_long, c_ulong, c_void};
 
@@ -22,10 +23,25 @@ ee_base::cpp_shims! {
     fn map_delete(map: usize) = ee_rtswcpp_map_delete;
     fn map_checksum(map: usize, checksum: usize) = ee_rtswcpp_map_checksum;
     fn checksum_add_world(checksum: usize, players: c_ulong) = ee_rtswcpp_checksum_add_world;
-    fn update_population_limit(world: usize, recount: bool) = ee_rtswcpp_update_population_limit;
-    fn place_queued_units(world: usize) = ee_rtswcpp_place_queued_units;
+    fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
+    fn place_queued_units(world: usize) = rust::place_queued_units;
     fn unit_reference(unit: usize) = ee_rtswcpp_unit_reference;
     fn unit_dereference(unit: usize) = ee_rtswcpp_unit_dereference;
+}
+
+/// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
+#[cfg(not(test))]
+mod rust {
+    use core::ffi::c_void;
+    /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
+    pub fn update_population_limit(world: usize, recount: bool) {
+        // SAFETY: the live world
+        unsafe { super::ffi::ee_rts_world_update_population_limit(world as *mut c_void, recount) }
+    }
+    /// `EEWorld::PlaceQueuedUnits`
+    pub fn place_queued_units(world: usize) {
+        crate::gamecpp::world::ee_gamecpp_world_place_queued(world as *mut c_void)
+    }
 }
 
 /// The players array's length (`mPlayers[17]`).
