@@ -20,6 +20,11 @@ using EeWonLayerFn = ptrdiff_t(*)(void *me,
 
 extern "C" {
 
+/// The Rust object of `kind` that the widget `comp` has, NULL when it has none: the kind test that replaced the C++
+/// `dynamic_cast`s on components (R6 WON GUI round 46: a widget's Rust objects are its classes, registry.rs).
+const void *ee_won_comp_kind_obj(const void *comp,
+                                 EeWonGuiKind kind);
+
 /// Pushes a C++ hook layer (`EE_WON_COMP_HOOKS`'s member).
 void ee_won_comp_layer_push(void *me, EeWonLayerFn f);
 

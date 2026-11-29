@@ -532,6 +532,10 @@ thread_local! {
 #[no_mangle]
 pub extern "C" fn ee_won_comp_host_register(host: EeWonGuiHostFn) {
     GAME_HOST.store(host.map_or(0, |f| f as usize), Ordering::Release);
+    // the game's C++ members' offsets (R6 WON GUI round 46: no registration of their own)
+    if host.is_some() {
+        crate::gamehost::register_game_layouts();
+    }
 }
 
 /// A world's component host on this thread (drivers and tests; NULL removes it).

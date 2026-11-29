@@ -163,6 +163,75 @@ constexpr static const int32_t EE_WON_CFG_KEYS_WONLISTCTRLCONFIG_VIRTUAL24_KEY =
 /// WONSkinConfig::Virtual24(theInstruction) in WONSkinConfig.cpp: instruction keys (exact).
 constexpr static const int32_t EE_WON_CFG_KEYS_WONSKINCONFIG_VIRTUAL24_THEINSTRUCTION = 90;
 
+/// The size of a C++ `Component` (RefCount's head and compmem.rs's block), which is also a `Container`'s and a
+/// `LayoutPoint`'s (no members of their own): where a subclass's first member is.
+constexpr static const size_t EE_WON_COMPONENT_SIZE = 72;
+
+/// The offset of `RootContainer::mWindow` (its first member).
+constexpr static const size_t EE_WON_ROOT_WINDOW_AT = 72;
+
+/// Where the game's C++ classes keep the members Rust reads in place (R6 WON GUI round 46: the C++ registrations at
+/// static initialisation went; the class headers assert each; gamehost.rs hands them to the objects in the game).
+/// `ImageButton::mImages` (five `SmartPtr<Image>`, then `mStretch`).
+constexpr static const size_t EE_WON_IMAGE_BUTTON_IMAGES_AT = 80;
+
+/// `ComboBox::mEdit` (then `mButton`, `mListBox`, `mListArea`: one SmartPtr each).
+constexpr static const size_t EE_WON_COMBO_PARTS_AT = 72;
+
+/// `TextListItem::mText` (then `mFont` and `mImage`, one pointer each).
+constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
+
+/// `MenuItem::mSubMenu`.
+constexpr static const size_t EE_WON_MENU_ITEM_SUB_MENU_AT = 72;
+
+/// `ListArea::mFont` (then `mSelColor`; `mSortFunc` at `EE_WON_LIST_AREA_SORT_FUNC_AT`).
+constexpr static const size_t EE_WON_LIST_AREA_FONT_AT = 144;
+
+/// `ListArea::mSortFunc`.
+constexpr static const size_t EE_WON_LIST_AREA_SORT_FUNC_AT = 168;
+
+/// `ScrollArea::mViewport` (then `mBackground`).
+constexpr static const size_t EE_WON_SCROLL_AREA_VIEWPORT_AT = 72;
+
+/// `ScrollArea::mPane`.
+constexpr static const size_t EE_WON_SCROLL_AREA_PANE_AT = 112;
+
+/// `Font::mRust`.
+constexpr static const size_t EE_WON_FONT_RUST_AT = 56;
+
+/// `ComponentListItem::mComponent`.
+constexpr static const size_t EE_WON_COMP_ITEM_COMPONENT_AT = 40;
+
+/// `Background::mImage` (then `mComponent`).
+constexpr static const size_t EE_WON_BACKGROUND_IMAGE_AT = 16;
+
+/// `ListAreaToolTip::mListArea` (then `mItem`).
+constexpr static const size_t EE_WON_TIP_LIST_AREA_AT = 72;
+
+/// `InputBox::mText` (then `mIcon`, `mFont`, `mSelColor`, `mBackground` at +40, `mDisabledBackground` at +72).
+constexpr static const size_t EE_WON_INPUT_TEXT_AT = 88;
+
+/// `Label::mWrappedText` (then `mBackground`).
+constexpr static const size_t EE_WON_LABEL_TEXT_AT = 72;
+
+/// `MSButtonBase::mText`.
+constexpr static const size_t EE_WON_MS_BUTTON_TEXT_AT = 80;
+
+/// `TextSegment::mText` (then `mColor`, `mFont`, `mLineBreak`; TextLink's `mPressed` at +32, `mDownColor` +36, `mNormalColor` +40).
+constexpr static const size_t EE_WON_SEGMENT_TEXT_AT = 16;
+
+/// `TextArea::mFont` (then `mLinkFont`, `mSelColor`).
+constexpr static const size_t EE_WON_TEXT_AREA_FONT_AT = 128;
+
+/// `TabCtrl::mContainerLayout`.
+constexpr static const size_t EE_WON_TAB_CONTAINER_LAYOUT_AT = 72;
+
+/// `BrowserComponent::mHTMLView`.
+constexpr static const size_t EE_WON_BROWSER_VIEW_AT = 72;
+
+/// `ColorScheme::mColors`.
+constexpr static const size_t EE_WON_SCHEME_COLORS_AT = 16;
+
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
@@ -1237,6 +1306,54 @@ enum class EeWonCfgArg : int32_t {
   StrLen = 9,
   /// The components' count (`nc`).
   CompCount = 10,
+};
+
+/// A Rust widget object's kind (the module that made it).
+enum class EeWonGuiKind : uint8_t {
+  /// inputobj.rs `EeWonInput`
+  Input = 1,
+  /// labelobj.rs `EeWonLabel`
+  Label,
+  /// btnobj.rs `EeWonButton`
+  Button,
+  /// msbtnobj.rs `EeWonMsButton`
+  MsButton,
+  /// comboobj.rs `EeWonComboBox`
+  Combo,
+  /// listobj.rs `EeWonList`
+  List,
+  /// multiobj.rs `EeWonMulti`
+  Multi,
+  /// treeobj.rs `EeWonTree`
+  Tree,
+  /// ctobj.rs `EeWonContainer`
+  Container,
+  /// dialogobj.rs `EeWonDialog`
+  Dialog,
+  /// textobj.rs `EeWonText`
+  Text,
+  /// menuobj.rs `EeWonMenu`
+  Menu,
+  /// wonbtnobj.rs `EeWonWonButton`
+  WonButton,
+  /// paneobj.rs `EeWonScrollPane`
+  Pane,
+  /// treeobj.rs `EeWonTNode` (a tree row, by its `TreeItem`)
+  TreeNode,
+  /// scrollerobj.rs `EeWonScroller`
+  Scroller,
+  /// barobj.rs `EeWonScrollbar`
+  Bar,
+  /// multiobj.rs `EeWonMHead`
+  MHead,
+  /// tabobj.rs `EeWonTabCtrl`
+  Tab,
+  /// shell.rs `EeWonShell` (a generic widget shell's kind)
+  Shell,
+  /// splitobj.rs `EeWonSplitter`
+  Splitter,
+  /// multiobj.rs `EeWonMRow` (a multi-column row, by its `MultiListItem`)
+  MRow,
 };
 
 /// The inward calls: Component's methods (`a`, `b`, `c` the arguments; pointers as `intptr_t`).
