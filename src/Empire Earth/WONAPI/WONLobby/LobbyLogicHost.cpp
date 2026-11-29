@@ -302,13 +302,8 @@ static intptr_t PingLogicHost(void* inObj, EeWonLogicOp inOp, intptr_t a, intptr
     switch (inOp) {
     case O::EventGame: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Game);
     case O::EventFlag: return LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Flag);
-    case O::GameIsHost: return GM(a)->GetIsHost();
-    case O::GameType: return (intptr_t)GM(a)->GetGameType();
-    case O::GameInProgress: return GM(a)->IsInProgress();
     case O::GameIsPinging: return GM(a)->IsPinging();
     case O::GameQueryingDetails: return GM(a)->IsQueryingDetails();
-    case O::GameSetPing: GM(a)->SetPing((unsigned short)b); return 0;
-    case O::GameSetPingReplied: GM(a)->SetPingReplied(true); return 0;
     case O::ConnectionSpeed: return LobbyGetConnectionSpeed();
     case O::ReplyNew: return (intptr_t)new WriteBuffer(3, true);
     case O::BufAppend: reinterpret_cast<WriteBuffer*>(a)->AppendBytes(reinterpret_cast<const void*>(b), (unsigned long)c); return 0;
@@ -377,34 +372,22 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     case Op::EndDialog: GetLobbyWindow()->EndDialog(-1, NULL, aComp); return 0;
     case Op::LobbyRoot: return (intptr_t)static_cast<Component*>(GetLobbyRoot());
     case Op::RootWindow: return (intptr_t)LobbyGetRootWindow();
-    case Op::Parent: return (intptr_t)static_cast<Component*>(aComp->mParent);
-    case Op::RemoveChild:
-        static_cast<Container*>(aComp)->RemoveChild(reinterpret_cast<Component*>(b));
-        return 0;
     case Op::WindowClose: aWindow->Close(); return 0;
-    case Op::Width: return aComp->Width();
-    case Op::Height: return aComp->Height();
     case Op::SetClientSize: aWindow->SetClientSize((int)b, (int)c); return 0;
     case Op::WindowRoot: return (intptr_t)static_cast<Component*>(aWindow->mRoot.get());
     case Op::WindowCenter: aWindow->Center(true); return 0;
     case Op::CenterLayout:
         CenterLayout::Center(static_cast<Container*>(aComp), reinterpret_cast<Component*>(b), true, true);
         return 0;
-    case Op::AddChild: static_cast<Container*>(aComp)->AddChild(reinterpret_cast<Component*>(b)); return 0;
     case Op::WindowShow: aWindow->Show(true); return 0;
     case Op::RunDialog: return aWindow->RunDialog(reinterpret_cast<Component*>(b));
     case Op::LobbySuspended: return LobbyIsSuspended() ? 1 : 0;
     case Op::StatusSetStartTick: static_cast<LobbyRustDialog*>(aComp)->LCall(EeWonLobbyDlgCall::SetStartTick, (intptr_t)WONTickCount()); return 0;
     case Op::SoundEffects: return LobbyGetLobbySoundEffects() ? 1 : 0;
     case Op::PlayErrorSound: LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_Error_Sound).get()); return 0;
-    case Op::RootWindowOf: return (intptr_t)aComp->GetRootWindow();
     // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes (WmPopups, Bounds,
     case Op::WmDefault: return (intptr_t)WONAPI::WindowManager::GetDefaultWindowManager();
     case Op::WmPopupsOf: return reinterpret_cast<WindowManager*>(a)->GetPopupsInOwnWindow() ? 1 : 0;
-    case Op::BoundsX: return aComp->GetBounds().x;
-    case Op::BoundsY: return aComp->GetBounds().y;
-    case Op::BoundsWidth: return aComp->GetBounds().width;
-    case Op::BoundsHeight: return aComp->GetBounds().height;
     case Op::NewWindowMake: sDlgNewWindow = CreateNativeWindow(); return 0;
     case Op::NewWindowOneComponent: sDlgNewWindow->SetOneComponentWindow(true); return 0;
     case Op::NewWindowGet: return (intptr_t)sDlgNewWindow.get();

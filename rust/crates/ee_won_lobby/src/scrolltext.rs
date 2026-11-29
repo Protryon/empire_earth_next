@@ -147,12 +147,74 @@ impl EeWonScrollText {
                 }
                 _ => {}
             }
+            if let Some(r) = self.game_op(op, a, b, [x, y, w, h]) {
+                return r;
+            }
         }
         match self.host {
             // SAFETY: the host is the C++ component's (or a test's), called with the component it was given for
             Some(f) => unsafe { f(self.comp, op, a, b, x, y, w, h) },
             None => 0,
         }
+    }
+
+    /// The game's answers (R6 WON lobby/net round 44): the component's members and calls and the paint's Graphics
+    /// calls, as the C++ host made them (`a` the game Graphics, `b` a line's GUIString).
+    fn game_op(&self, op: Op, a: isize, b: isize, r: [i32; 4]) -> Option<isize> {
+        use crate::widgets::gcall;
+        use ee_won_gui::compobj::EeWonCompCall as K;
+        use ee_won_gui::gfxobj::EeWonGfxCall as G;
+        /// `StandardColor_3DHilight`, `StandardColor_3DShadow`
+        const HILIGHT: i32 = 2;
+        const SHADOW: i32 = 3;
+        let c = self.comp as isize;
+        let [x, y, w, h] = r;
+        Some(match op {
+            Op::Width => ee_won_gui::compmem::width(c) as isize,
+            Op::Height => ee_won_gui::compmem::height(c) as isize,
+            Op::Invalidate => {
+                crate::widgets::kcall(c, K::Invalidate, 0, 0);
+                0
+            }
+            Op::RequestTimer => {
+                let comp = ee_won_gui::compobj::Comp::new(ee_won_gui::compobj::host());
+                comp.call(c, K::RequestTimer, (x != 0) as isize, 0, 0);
+                0
+            }
+            Op::BasePaint => {
+                // SAFETY: the live component; `a` its paint's Graphics
+                unsafe { ee_won_gui::compobj::ee_won_comp_base(self.comp, K::Paint, a, 0, 0) };
+                0
+            }
+            Op::SetColor => {
+                gcall(a, G::SetColor, x, 0, 0, 0, 0);
+                0
+            }
+            Op::SysHilight => {
+                gcall(a, G::SetSysColor, HILIGHT, 0, 0, 0, 0);
+                0
+            }
+            Op::SysShadow => {
+                gcall(a, G::SetSysColor, SHADOW, 0, 0, 0, 0);
+                0
+            }
+            Op::FillRect => {
+                gcall(a, G::FillRect, x, y, w, h, 0);
+                0
+            }
+            Op::DrawRect => {
+                gcall(a, G::DrawRect, x, y, w, h, 0);
+                0
+            }
+            Op::DrawString => {
+                let n = crate::lobbytext::len(crate::lobbytext::of(b)) as i32;
+                gcall(a, G::DrawString, x, y, n, 0, b);
+                0
+            }
+            // SAFETY: the game's Graphics (its record first)
+            Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
+            _ => return None,
+        })
     }
 
     fn me(&self, op: Op) -> i32 {
@@ -283,10 +345,28 @@ impl EeWonScrollText {
     }
 }
 
+/// The live scrolling texts by their C++ component (the credits dialog's ops on it answered in Rust, R6 WON
+/// lobby/net round 44).
+static BY_COMP: std::sync::Mutex<std::collections::BTreeMap<usize, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, usize>> {
+    BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The scrolling text of the C++ `ScrollingTextComponent*` `comp` (its `mScroll`), or None.
+pub(crate) fn of_comp<'a>(comp: isize) -> Option<&'a EeWonScrollText> {
+    let p = by_comp().get(&(comp as usize)).copied()? as *const EeWonScrollText;
+    // SAFETY: a live object (removed from the map before it is freed); the caller holds the component
+    unsafe { p.as_ref() }
+}
+
 /// A new scrolling text for the C++ component `comp`.
 #[no_mangle]
 pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> *mut EeWonScrollText {
-    Box::into_raw(Box::new(EeWonScrollText::new(comp, host)))
+    let made = Box::into_raw(Box::new(EeWonScrollText::new(comp, host)));
+    by_comp().insert(comp as usize, made as usize);
+    made
 }
 
 /// Frees the lines (front to back) and the object.
@@ -296,6 +376,7 @@ pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollText
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_scrolltext_free(st: *mut EeWonScrollText) {
     if !st.is_null() {
+        by_comp().retain(|_, o| *o != st as usize);
         // SAFETY: the contract
         unsafe { (*st).free_lines() };
         // SAFETY: the contract

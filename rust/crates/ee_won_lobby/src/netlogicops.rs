@@ -54,6 +54,31 @@ fn game_only_op(op: Op, a: isize, out: Out) -> Option<isize> {
     }
 }
 
+/// The ping logic's reads and writes of a lobby game's members in the game (R6 WON lobby/net round 44; the
+/// LobbyLogicHost.cpp cases `GM(a)->GetIsHost()` .. `SetPingReplied(true)`), while the network core is bound.
+pub(crate) fn game_model_op(op: Op, a: isize, b: isize) -> Option<isize> {
+    use crate::modelobj::{get, set, EeWonModelField as F};
+    if !ee_won_net::cppnet::bound() {
+        return None;
+    }
+    let flag = |f: F| (get(a, f) != 0) as isize;
+    Some(match op {
+        Op::GameIsHost => flag(F::GameIsHost),
+        Op::GameInProgress => flag(F::GameInProgress),
+        // `(long)MGet(GameType)`
+        Op::GameType => get(a, F::GameType) as i32 as isize,
+        Op::GameSetPing => {
+            set(a, F::GamePing, b as u16 as isize);
+            0
+        }
+        Op::GameSetPingReplied => {
+            set(a, F::GamePingReplied, 1);
+            0
+        }
+        _ => return None,
+    })
+}
+
 /// [`prv_op`] in the game only (as [`game_logic_op`]).
 pub(crate) fn game_prv_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
     if !ee_won_net::cppnet::bound() {
