@@ -14,6 +14,9 @@ use crate::units::cu_cargo::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_world::*;
+use crate::units::goal_more::{
+    EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, EE_UNITS_GOAL_HOST_X_RESET_EFFECT, EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT,
+};
 use crate::units::goal_split::*;
 use crate::units::rust_goal::*;
 use crate::units::uc_view::{complex_mut, stats_links, word};
@@ -21,13 +24,66 @@ use crate::world::layout::layout;
 use crate::world::unit_fields::EeUnitsUnitFields;
 use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use crate::world_field;
+use std::cell::Cell;
 use std::os::raw::{c_long, c_ulong, c_void};
 
 /// `kResourceAny`
 const RESOURCE_ANY: u64 = 1;
 
+thread_local! {
+    /// The statements' shared locals that were EEUGRust.cpp's file statics (units round 16): `CanCastAt`'s point (in
+    /// and out), the mining beam's effect, the line of fire's blocker and last tile.
+    static CAST: Cell<[f32; 3]> = const { Cell::new([0.0; 3]) };
+    static EFFECT: Cell<u32> = const { Cell::new(0) };
+    static BLOCKER: Cell<u64> = const { Cell::new(0) };
+    static BLOCK_TILE: Cell<[c_long; 2]> = const { Cell::new([0; 2]) };
+}
+
+/// A cell's address for the C++ statement that still writes it (`io.i[7]`, which those statements leave unused).
+fn addr<T>(cell: &'static std::thread::LocalKey<Cell<T>>) -> i64 {
+    cell.with(|c| c.as_ptr() as usize as i64)
+}
+
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
+    match op {
+        EE_UNITS_GOAL_HOST_CAN_CAST_AT => {
+            io.i[7] = addr(&CAST);
+            return None;
+        }
+        EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT => {
+            io.i[7] = addr(&EFFECT);
+            return None;
+        }
+        EE_UNITS_GOAL_HOST_X_RESET_EFFECT => {
+            EFFECT.set(0);
+            return Some(0);
+        }
+        EE_UNITS_GOAL_HOST_LINE_TO_UNIT_BLOCKED => {
+            let mut tile = BLOCK_TILE.get();
+            let [x, y] = &mut tile;
+            // SAFETY: the live unit and target; the cells
+            let blocked = unsafe {
+                crate::units::uu_line::game::ee_units_lf_line_blocked(a, b, BLOCKER.with(|c| c.as_ptr()), x, y)
+            };
+            BLOCK_TILE.set(tile);
+            return Some(i64::from(blocked != 0));
+        }
+        // units round 16 (fork C): the one-call statements
+        EE_UNITS_GOAL_HOST_REGROW => {
+            let w = crate::units::eu_more::EE_UNITS_EUM_DO_REGROW_FOREST;
+            // SAFETY: the live resource and unit
+            unsafe { crate::units::eu_more::game::ee_units_eu_more(w, a as usize as _, b as usize as _, 0, 0) };
+            return Some(0);
+        }
+        crate::combat::goal_heal::EE_COMBAT_G_RELEASE_HEAL_EFFECT => {
+            let w = crate::units::cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT;
+            // SAFETY: the live target
+            unsafe { crate::units::cu_small::game::ee_units_cu_small(w, a as usize as _, std::ptr::null_mut(), 0) };
+            return Some(0);
+        }
+        _ => {}
+    }
     // SAFETY: a goal body runs inside the C++ call that handed out the host, which holds the world; the handles are
     // the live objects the C++ dereferenced as such
     let t = unsafe { WorldRead::begin() };
@@ -48,8 +104,8 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_CLASS_TECHNOLOGY => unsafe { ClassView::of(&t, a) }?.technology(),
         EE_UNITS_GOAL_HOST_X_UNIT_PLAYER => u()?.player().map_or(0, |q| q.handle() as i64),
         EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => {
-            // SAFETY: a live player's pointer member
-            i64::from(unsafe { word(PlayerView::of(&t, a)?.handle(), layout().player_technologies) } != 0)
+            // SAFETY: a live player
+            i64::from(unsafe { PlayerView::of(&t, a) }?.tech_tree().is_some())
         }
         EE_UNITS_GOAL_HOST_X_CURRENT_PLAYER => {
             let w = WorldView::global(&t)?;
@@ -59,10 +115,7 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
             world_field!(stats_links(&u()?.stats()?), mCreationSound) as usize as i64
         }
         EE_UNITS_GOAL_HOST_X_NEXT_PART => u()?.next_part_handle() as i64,
-        EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => {
-            // SAFETY: the unit's player's pointer member
-            unsafe { word(u()?.player()?.handle(), layout().player_computer_player) as i64 }
-        }
+        EE_UNITS_GOAL_HOST_X_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_GOAL_HOST_X_GATHER_TIME => {
             let times: [c_long; 7] = world_field!(u()?.stats()?.fields(), mGatherTimes);
             *times.get(i0 as usize)? as i64
@@ -70,6 +123,11 @@ pub(crate) fn goal_view(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Opti
         EE_UNITS_GOAL_HOST_X_SET_WORK_TIMER => {
             // SAFETY: the unit's member
             unsafe { (*complex_mut(&u()?)).mWorkTimer = i0 as c_long };
+            0
+        }
+        EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT => {
+            // SAFETY: as above
+            unsafe { (*complex_mut(&u()?)).mFireEffect.mValue = EFFECT.get() };
             0
         }
         EE_UNITS_GOAL_HOST_X_ADD_RESOURCE_AMOUNT => {

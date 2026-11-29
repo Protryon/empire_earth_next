@@ -24,6 +24,10 @@ pub const RECORDS: &str = "records";
 /// The C++ value classes whose storage is a Rust mirror (the mirror's C name, the class, its header). A records
 /// header declares a member of a mirror's type with the class itself, includes the class's header and asserts that
 /// the two have one size and alignment; base's and render's do not, since the classes' headers include theirs.
+/// `GEBoundingBox` is not listed: since batch 32 it lives in `lle/GEModel.h`, which includes render's function
+/// headers (`rust/render/ge.h`, `rust/render/gestate.h`; the chain below brings only base's) and `<map>`, so every
+/// render FFI change would rebuild a records header's users. A member of that type stays `EeGeBoundingBox` (the
+/// class's base).
 pub const CPP_VALUES: &[(&str, &str, &str)] = &[
     ("EeGe2DPoint", "GE2DPoint", "lle/GE2DPoint.h"),
     ("EeGe3DPoint", "GE3DPoint", "lle/GE3DPoint.h"),
@@ -33,7 +37,6 @@ pub const CPP_VALUES: &[(&str, &str, &str)] = &[
     ("EeGeTransformation", "GETransformation", "lle/GETransformation.h"),
     ("EeGeOrientation", "GEOrientation", "lle/GETransformation.h"),
     ("EeGeQuaternion", "GEQuaternion", "lle/GEQuaternion.h"),
-    ("EeGeBoundingBox", "GEBoundingBox", "lle/GEModel.h"),
     ("EeGeRectangle", "GERectangle", "lle/GERectangle.h"),
     ("EeGeColor", "GEColor", "lle/GEColor.h"),
     ("EeU2DPointLong", "U2DPoint<long>", "lle/U2DPoint.h"),

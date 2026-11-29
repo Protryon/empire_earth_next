@@ -21,10 +21,8 @@ pub const EE_CP_HERD_FORM_DEREF: i32 = 72;
 pub const EE_CP_HERD_PASSABLE_BY: i32 = 73;
 pub const EE_CP_HERD_CAN_MOVE_ON: i32 = 74;
 pub const EE_CP_HERD_TILE_AT: i32 = 75;
-/// unit `a`'s `mLastAttacker = NULL`; `mHolder->ReleaseHeld(a)`; `mHolder = NULL`
-pub const EE_CP_HERD_ATTACKER_NULL: i32 = 76;
+/// `mHolder->ReleaseHeld(a)` (the two NULL stores, 76 and 78: herd_op over the record)
 pub const EE_CP_HERD_RELEASE_HELD: i32 = 77;
-pub const EE_CP_HERD_HOLDER_NULL: i32 = 78;
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
 pub const EE_CP_HERD_GOAL_AT: i32 = 79;
 pub const EE_CP_HERD_GOAL_IS_LOCATION: i32 = 80;
@@ -171,7 +169,9 @@ mod game {
                 if attacker != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, attacker, 0);
                 }
-                cpp0(herd, EE_CP_HERD_ATTACKER_NULL, a, 0);
+                // the unit's record (units round 15)
+                // SAFETY: the herd's live unit
+                unsafe { (*crate::units::rec::complex(a)).mLastAttacker = std::ptr::null_mut() };
                 0
             }
             EE_CP_HERD_RELEASE_HOLDER => {
@@ -180,7 +180,8 @@ mod game {
                 if holder != 0 {
                     cpp0(herd, EE_CP_HERD_DEREF, holder, 0);
                 }
-                cpp0(herd, EE_CP_HERD_HOLDER_NULL, a, 0);
+                // SAFETY: as above
+                unsafe { (*crate::units::rec::complex(a)).mHolder = std::ptr::null_mut() };
                 0
             }
             EE_CP_HERD_GOAL_LOCATION => {

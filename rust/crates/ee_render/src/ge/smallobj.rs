@@ -78,7 +78,8 @@ impl Host {
 
 /// The platform font, text and window calls (`PlatFontCreate`, `PlatFontDestroy`, `PlatFontGetMetrics`' height, the
 /// text functions' table, `PlatWindowDestroy`, `PlatWindowSetSize`, `PlatWindowGetPosition`: ee_base, Rust since the
-/// platform layer moved) made here rather than through the C++ host; a test's fake host answers them instead.
+/// platform layer moved) and the objects' strings' news and deletes (cppobj.rs `owned`) made here rather than
+/// through the C++ host; a test's fake host answers them instead.
 ///
 /// # Safety
 /// The operation's arguments are as `EeGeObjOp` describes.
@@ -125,6 +126,18 @@ unsafe fn platform_op(op: EeGeObjOp, obj: usize, a: isize, b: isize) -> Option<i
         }
         EeGeObjOp::PlatWindowPosition => {
             unsafe { plat_window::PlatWindowGetPosition(obj as *mut c_void, a as *mut i32, b as *mut i32) };
+            0
+        }
+        // the objects' own strings (cppobj.rs `owned`; were the C++ host's news and deletes)
+        EeGeObjOp::StrNew => cppobj::owned::str_new() as isize,
+        EeGeObjOp::StrCopy => unsafe { cppobj::owned::str_new_copy(a as usize) as isize },
+        EeGeObjOp::StrDelete => {
+            unsafe { cppobj::owned::str_delete(obj) };
+            0
+        }
+        EeGeObjOp::WStrNew => cppobj::owned::wstr_new(a as std::ffi::c_ulong) as isize,
+        EeGeObjOp::WStrDelete => {
+            unsafe { cppobj::owned::wstr_delete(obj) };
             0
         }
         _ => return None,
@@ -697,6 +710,23 @@ pub(crate) unsafe fn text_set_utf8(p: *mut EeGeText, utf8: *const std::ffi::c_ch
         let mut temp = std::mem::zeroed();
         ee_uwstring_init(&mut temp);
         ee_uwstring_assign_text(&mut temp, utf8);
+        ee_uwstring_assign(cppobj::wstr((*p).text), &temp);
+        ee_uwstring_free(&mut temp);
+        compute_extent(p);
+    }
+}
+
+/// `SetText(UWideString(text))` of a C string (the `UWideString(const char*)` constructor's temporary assigned,
+/// then freed; the extent measured again): the game's Rust callers' `text->SetText(EEShimText(...))`.
+///
+/// # Safety
+/// `p` is live; `text` is NUL-terminated.
+pub unsafe fn text_set_c_string(p: *mut EeGeText, text: *const std::ffi::c_char) {
+    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_free, ee_uwstring_init_text};
+    // SAFETY: the caller's contract; `temp` is a fresh record, freed once
+    unsafe {
+        let mut temp = std::mem::zeroed();
+        ee_uwstring_init_text(&mut temp, text);
         ee_uwstring_assign(cppobj::wstr((*p).text), &temp);
         ee_uwstring_free(&mut temp);
         compute_extent(p);

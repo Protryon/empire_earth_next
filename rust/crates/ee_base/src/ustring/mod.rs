@@ -1,7 +1,6 @@
 //! `UString` and `UWideString` (`wide.rs`) whole in Rust (LLE lane rounds 3-4). Round 3 moved its searches (`Find`, `FindBackwards`) and splits
-//! (`Tokenize`, `NestedTokenize`); round 4 its storage (`record.rs`): the C++ class holds an [`EeUString`] by value
-//! (the original's buffer, length and capacity, so every record embedding a `UString` keeps its layout and
-//! `operator const char*` stays an inline read) and every member forwards here. C++ keeps what touches C++: the
+//! (`Tokenize`, `NestedTokenize`); round 4 its storage (`record.rs`); round 5 made the C++ `UString` a handle, one
+//! pointer to its Rust-owned [`EeUString`] (`handle.rs`), and every member forwards here. C++ keeps what touches C++: the
 //! token vectors and `sprintf`'s varargs formatting (`Load`/`Save` are `fileio.rs`, over the C++ `FSFile`'s calls).
 //!
 //! A string is searched as its bytes up to its length (`mLength`); the comparisons are the original's `strncmp`, so
@@ -26,10 +25,12 @@ mod fileio;
 mod golden_store;
 #[cfg(test)]
 mod golden_wide;
+mod handle;
 mod record;
 mod wide;
 
 pub use fileio::*;
+pub use handle::*;
 pub use record::*;
 use std::ffi::{c_char, c_ulong, c_void};
 pub use wide::*;

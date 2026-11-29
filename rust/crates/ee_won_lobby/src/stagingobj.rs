@@ -113,6 +113,10 @@ impl EeWonStaging {
         }
     }
 
+    /// The C++ shell (the lobby's `RustLogic`) this object belongs to.
+    pub(crate) fn shell(&self) -> *mut c_void {
+        self.host.logic
+    }
     fn h(&self) -> &Host {
         &self.host
     }

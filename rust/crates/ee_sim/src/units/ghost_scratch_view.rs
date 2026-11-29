@@ -9,13 +9,18 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::cell::Cell;
-use std::os::raw::{c_long, c_ulong, c_void};
+use std::cell::{Cell, RefCell};
+use std::ffi::CStr;
+use std::os::raw::{c_char, c_long, c_ulong, c_void};
 
 use crate::units::ghost_body::game::ee_units_ghost_host;
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
 use crate::units::ghost_more::*;
+use crate::units::obj_fields::EeUnitsGhostFields;
+use crate::world::view::{PlayerView, WorldRead};
+use ee_base::error::checksum::EeErrorChecksum;
+use ee_base::math::types::GeTransformation;
 
 thread_local! {
     /// the fill square's position (`GE3DPoint(theGhost->mTransformation)`)
@@ -30,11 +35,47 @@ thread_local! {
     /// the load's and save's file (an `FSFile*`) and the value read
     static FILE: Cell<u64> = const { Cell::new(0) };
     static VALUE: Cell<c_ulong> = const { Cell::new(0) };
+    /// the gate part's turned copy of the ghost's transformation (units round 15: was `sGhostTransform`)
+    static TRANSFORM: Cell<GeTransformation> = Cell::new(GeTransformation::default());
+    /// the gate preview's tiles (units round 16: was `sGhostPoints`)
+    static POINTS: RefCell<Vec<[i32; 2]>> = const { RefCell::new(Vec::new()) };
+    /// the checksum entry's text (units round 16: was `sGhostText`)
+    static TEXT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The ghost's player's `mPlayerID` (`%ld`).
+fn player_id(ghost: u64) -> c_long {
+    let fields = (ghost as usize + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields;
+    // SAFETY: the live ghost's record and its live player, on the simulation thread
+    unsafe {
+        let t = WorldRead::begin();
+        PlayerView::of(&t, (*fields).mPlayer as usize as u64).map_or(0, |p| p.id() as c_long)
+    }
+}
+
+/// The ghost's `mTransformation`: the member after its record (EEGhostUnit.cpp asserts the offset).
+fn transform(ghost: u64) -> *mut GeTransformation {
+    (ghost as usize + std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
 }
 
 fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     // SAFETY: the C++ host's statement on the live ghost, with the cells' addresses
     unsafe { ee_units_ghost_host(op, ghost as usize as *mut c_void, a, b, c) }
+}
+
+/// ghost_more.rs's body `what` on the ghost (`b` its value)
+fn more(what: i32, ghost: u64, b: i64) -> i64 {
+    // SAFETY: the body on the live ghost
+    unsafe {
+        crate::units::ghost_more::game::ee_units_ghost_more(
+            what,
+            ghost as usize as *mut c_void,
+            std::ptr::null_mut(),
+            b,
+            0,
+        )
+    };
+    0
 }
 
 fn addr<T>(cell: &'static std::thread::LocalKey<Cell<T>>) -> u64 {
@@ -60,8 +101,82 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
         EE_UNITS_GHOST_SET_POSITION | EE_UNITS_GHOST_LOCATION_TO_TILE => host(op, ghost, addr(&POSITION), b, c),
         EE_UNITS_GHOST_POINT_TILE_XY => host(op, ghost, a, addr(&TILE) as i64, addr(&XY) as i64),
         EE_UNITS_GHOST_SCRATCH_XY => XY.get()[b as usize] as i64,
-        EE_UNITS_GHOST_WALL_PIECE_PART => host(op, ghost, addr(&PIECE), b, c),
+        EE_UNITS_GHOST_WALL_PIECE_PART => {
+            // SAFETY: the flag's cell (units round 15, fork D: the Rust body without the C++ case)
+            let part = unsafe {
+                crate::units::ucb_release::game::ee_units_ucb_wall_piece_part(
+                    b as c_long as i32,
+                    PIECE.with(|c| c.as_ptr()),
+                )
+            };
+            i64::from(part)
+        }
         EE_UNITS_GHOST_PIECE_FLAG => i64::from(PIECE.get()),
+        EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {
+            // SAFETY: the live ghost's member
+            TRANSFORM.set(unsafe { *transform(ghost) });
+            0
+        }
+        EE_UNITS_GHOST_TURN_GATE_PART => {
+            let mut t = TRANSFORM.get();
+            // SAFETY: a local transformation
+            let animation = unsafe { crate::units::ucn_noted::ee_units_ucn_turn_gate_part(&mut t, b as i32, c as i32) };
+            TRANSFORM.set(t);
+            more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, animation as i64)
+        }
+        EE_UNITS_GHOST_SCRATCH_TRANSFORM_SET => {
+            // SAFETY: as above
+            unsafe { *transform(ghost) = TRANSFORM.get() };
+            0
+        }
+        // units round 16: the C++ statements that were one Rust call
+        EE_UNITS_GHOST_SET_FARM_SLOT => more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, ghost, b),
+        EE_UNITS_GHOST_SET_ANIMATION => more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, b),
+        EE_UNITS_GHOST_ORIENT_WALL => {
+            // `EEOrientWallGhost`: the piece's facing on the ghost's transformation, then its animation
+            // SAFETY: the live ghost's member
+            let set =
+                unsafe { crate::units::uu_ffi::ee_units_uu_orient_wall_piece(transform(ghost), b as c_long as i32) };
+            more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, set as i64)
+        }
+        EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR => {
+            POINTS.with_borrow_mut(Vec::clear);
+            0
+        }
+        EE_UNITS_GHOST_GATE_TILES => {
+            POINTS.with_borrow_mut(|p| {
+                crate::units::ucn_noted::wall_gate_tiles_into(
+                    b as c_long as i32,
+                    c as c_long as i32,
+                    a as c_long as i32,
+                    p,
+                )
+            });
+            0
+        }
+        EE_UNITS_GHOST_SCRATCH_POINT => POINTS.with_borrow(|p| i64::from(p[b as usize][if c == 0 { 0 } else { 1 }])),
+        EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT => {
+            let text = format!("The Ghost Unit Player Number was: {}", player_id(ghost));
+            TEXT.set(text.into_bytes());
+            0
+        }
+        EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT => {
+            let name = host(EE_UNITS_GHOST_M_CLASS_NAME, ghost, a, b, c) as usize as *const c_char;
+            let mut text = b"The Object Type was ".to_vec();
+            // SAFETY: the live class's name, NUL ended
+            text.extend_from_slice(unsafe { CStr::from_ptr(name) }.to_bytes());
+            TEXT.set(text);
+            0
+        }
+        EE_UNITS_GHOST_M_CHECKSUM_ADD => {
+            // SAFETY: `a` is a live `ESChecksum` (its set pointer after the vtable pointer: EEGhostUnit.cpp asserts it)
+            let set = unsafe { *(a as usize as *const *mut EeErrorChecksum).add(1) };
+            #[allow(clippy::unnecessary_cast)] // the original's `(long)` into an `unsigned long`, kept in 32 bits
+            let value = b as c_long as c_ulong as u32;
+            // SAFETY: the live set
+            TEXT.with_borrow(|t| unsafe { (*set).add(t, value) });
+            0
+        }
         EE_UNITS_GHOST_M_SET_FILE => {
             FILE.set(a);
             0

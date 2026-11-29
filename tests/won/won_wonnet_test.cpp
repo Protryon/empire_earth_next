@@ -30,6 +30,7 @@
 #include "rust/won_net/routeop_types.h"
 #include "rust/won_lobby/wonnet.h"
 #include "rust/won_lobby/wonfront.h"
+#include "rust/won_lobby/records.h"
 #include "won_wonnet_world.h"
 
 namespace W { namespace Ori {
@@ -100,7 +101,33 @@ static bool KeyValid()
 }
 #include "ee/EEWonNetHost.inl"
 static int sOpHits[512];   // the host's ops the sequences reached
-static intptr_t WonNetHost(void* inCpp, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d) { sOpHits[(int)inOp & 511]++; return WonNetHostCall((EEWonNet*)inCpp, inOp, a, b, c, d); }
+// the routing connection's cases the game answers in Rust (wonnet.rs game_routing_op; EEWonNetHost.inl's until R6
+// WON lobby and network round 41), kept here as the driver's host
+static intptr_t WonNetRoutingHost(EEWonNet* w, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
+{
+    typedef EeWonNetOp Op;
+    EeWonNetObjects* o = ee_won_wonnet_objects(w->mRust);
+    switch (inOp) {
+    case Op::RoutingKill: Routing(o)->Kill(); return 0;
+    case Op::RoutingSetAuth: Routing(o)->SetAuth(User(o), AUTH_TYPE_PERSISTENT); return 0;
+    case Op::RoutingSetConnectCompletion: Routing(o)->SetConnectCompletion(Completion(a, false)); return 0;
+    case Op::RoutingSetCloseCompletion: Routing(o)->SetCloseCompletion(Completion(a, false)); return 0;
+    case Op::RoutingSetOpCompletion: Routing(o)->SetOpCompletion((int)a, Completion(b, true)); return 0;
+    case Op::RoutingSetDefaultOpCompletion: Routing(o)->SetDefaultOpCompletion(Completion(a, true)); return 0;
+    case Op::RoutingClearProductName: Routing(o)->ClearProductName(); return 0;
+    case Op::RoutingConnect: Routing(o)->ConnectAsync(*(IPAddr*)a, 15000); return 0;
+    case Op::RoutingMyClientId: return Routing(o)->GetMyClientId();
+    case Op::RoutingIgnoreClient: Routing(o)->IgnoreClient((unsigned short)a, b != 0); return 0;
+    case Op::DataLock: PlatMutexLock(Routing(o)->GetDataLock()); return 0;
+    case Op::DataUnlock: PlatMutexUnlock(Routing(o)->GetDataLock()); return 0;
+    case Op::StartGroupItr: Routing(o)->StartGroupItr(); return 0;
+    case Op::StartMemberItr: return Routing(o)->StartMemberItr((unsigned short)a);
+    case Op::SmartGet: return ee_won_smart_get(Routing(o)->mModel, (EeWonSmartGet)a, (unsigned short)b, 0, (EeWonSmartRecord*)c);
+    case Op::SmartFind: ee_won_smart_find(Routing(o)->mModel, (const wchar_t*)a, (size_t)b, (EeWonSmartRecord*)c, (bool*)d); return 0;
+    default: return WonNetHostCall(w, inOp, a, b, c, d);
+    }
+}
+static intptr_t WonNetHost(void* inCpp, EeWonNetOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d) { sOpHits[(int)inOp & 511]++; return WonNetRoutingHost((EEWonNet*)inCpp, inOp, a, b, c, d); }
 }}
 
 // ---- the screens (R6 WON round 32): the deleted C++ (won_wonfront_orig.h) and the forwards to the Rust
@@ -326,20 +353,20 @@ template <class G, class Rm, class S, class M> struct SideWorld {
                 } else if (f == kFormAvailableGames && i == kAvailableGamesAvalGamesListBox) {
                     G* g = mGames = new G(i, &sBaseFont, GE2DPoint(1.5f, 2.0f), 400, 300, form, 3, 1);
                     for (const GameKnob& k : sK.mGames)
-                        g->mData.push_back(EEUICWNGBLine{UWideString(k.mName.c_str()), k.mHumans, k.mPlayers, k.mHasPassword, k.mIsPrivate, k.mIsInProgress});
+                        g->mData.push_back(EEUICWNGBLine{{k.mHumans, k.mPlayers, k.mHasPassword, k.mIsPrivate, k.mIsInProgress}, UWideString(k.mName.c_str())});
                     g->mCopyLineArray = g->mData;
                     c = g;
                 } else if (f == kFormAvailableRooms && i == kAvailableRoomsAvailRoomsListBox) {
                     Rm* r = mRooms = new Rm(i, &sBaseFont, GE2DPoint(0.0f, 0.0f), 900, 200, form, 1, 0);
                     for (const RoomKnob& k : sK.mRooms)
-                        r->mData.push_back(EEUICWNRBLine{UWideString(k.mName.c_str()), UWideString(k.mDescription.c_str()), k.mNumPlayers, k.mNumGames});
+                        r->mData.push_back(EEUICWNRBLine{{k.mNumPlayers, k.mNumGames}, UWideString(k.mName.c_str()), UWideString(k.mDescription.c_str())});
                     r->mCopyLineArray = r->mData;
                     c = r;
                 } else if (f == kFormWonStats && (i == kWonStatsStatBox || i == kWonStatsMyStatsLine)) {
                     S* s = new S(i, &sBaseFont, GE2DPoint(4.0f, 8.0f), 990, 120, form, 2, 1);
                     (i == kWonStatsStatBox ? mStat : mMyStat) = s;
                     for (const StatKnob& k : sK.mStats)
-                        s->mCopyLineArray.push_back(EEUICWNSBStat{UWideString(k.mText.c_str()), k.mL14, k.mL18, k.mNumGames, k.mL20, k.mL24, k.mL28, k.mL2C, k.mTotalTime});
+                        s->mCopyLineArray.push_back(EEUICWNSBStat{{k.mL14, k.mL18, k.mNumGames, k.mL20, k.mL24, k.mL28, k.mL2C, k.mTotalTime}, UWideString(k.mText.c_str())});
                     c = s;
                 } else
                     c = new UIAnyControl(f, i);
@@ -882,7 +909,7 @@ int main(int argc, char** argv)
     }
     printf("rows: games %lld, players %lld, chat %lld + %lld\n", sRows[3], sRows[4], sRows[6], sRows[7]);
     int ops = 0, hit = 0;
-    for (int i = 0; i <= (int)EeWonNetOp::InfoSetRoom; i++) {
+    for (int i = 0; i <= (int)EeWonNetOp::InfoSetPassword; i++) {
         ops++;
         if (Rus::sOpHits[i]) hit++; else printf("host op %d not reached\n", i);
     }

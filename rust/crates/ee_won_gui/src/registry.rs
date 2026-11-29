@@ -86,6 +86,9 @@ pub fn register(widget: *const c_void, kind: EeWonGuiKind, object: *const c_void
         m.by_object.remove(&old);
     }
     m.by_object.insert(object as usize, key);
+    drop(m);
+    // the family's overrides: the widget's layer in the game (compkind.rs, R6 WON GUI round 45)
+    crate::compkind::push_game(widget as *mut c_void, crate::compkind::layer_of(kind), object);
 }
 
 /// Forgets `object` (its widget's entry too, if it is still this object's).
@@ -95,6 +98,8 @@ pub fn unregister(object: *const c_void) {
         if m.by_widget.get(&key) == Some(&(object as usize)) {
             m.by_widget.remove(&key);
         }
+        drop(m);
+        crate::compkind::pop_obj(key.0 as isize, object as isize);
     }
 }
 

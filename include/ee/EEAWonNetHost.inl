@@ -43,11 +43,11 @@ static intptr_t WonActionHost(EeWonActionOp inOp, intptr_t a, intptr_t b)
     case Op::GamesDeleteAll: aGames->DeleteAllEntries(); return 0;
     case Op::GamesSetLine: aGames->SetStartingDisplayLine((unsigned long)b); return 0;
     case Op::GamesSelect: aGames->ChangeSelectionIndex((unsigned long)b, true, false); return 0;
-    case Op::GamesAppend: aGames->AppendLine(EEUICWNGBLine{UWideString(aLine->name), aLine->humans, aLine->players, aLine->has_password, aLine->is_private, aLine->is_in_progress}); return 0;
+    case Op::GamesAppend: aGames->AppendLine(EEUICWNGBLine{{aLine->humans, aLine->players, aLine->has_password, aLine->is_private, aLine->is_in_progress}, UWideString(aLine->name)}); return 0;
     // the rooms box
     case Op::RoomsBox: return (intptr_t)dynamic_cast<EEUICWonNetRoomsBox*>(gUIManager->GetFormByID(kFormAvailableRooms)->GetControl(kAvailableRoomsAvailRoomsListBox));
     case Op::RoomsDeleteAll: aRooms->DeleteAllEntries(); return 0;
-    case Op::RoomsAppend: aRooms->AppendLine(EEUICWNRBLine{UWideString(aLine->name), UWideString(aLine->description), aLine->humans, aLine->players}); return 0;
+    case Op::RoomsAppend: aRooms->AppendLine(EEUICWNRBLine{{aLine->humans, aLine->players}, UWideString(aLine->name), UWideString(aLine->description)}); return 0;
     }
     return 0;
 }

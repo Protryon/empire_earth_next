@@ -33,12 +33,9 @@ public:
     // provisional name)
     void SetSensitivity(float inSensitivity) { this->mSensitivity = inSensitivity; }
     // inline (out-of-line COMDAT 0x140976 after its first user in Empire Earth.cpp 0x140306; 10 callers in 8 units)
-    void SetBounds(const GERectangle& inBounds) { this->mBounds = inBounds; this->ClampPosition(); }
+    void SetBounds(const GERectangle& inBounds) { this->mBounds = inBounds; ee_gfx_mouse_clamp(reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<const EeGeRectangle*>(&this->mBounds)); }
     // inline: Open 0x266038 loads gMouse once as `this` for the store and ClampPosition
-    void SetPosition(const GE2DPoint& inPosition) { this->mPosition = inPosition; this->ClampPosition(); }
-    // 0x11b31c: mPosition into mBounds (provisional name)
-    void ClampPosition()
-        { ee_gfx_mouse_clamp(reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<const EeGeRectangle*>(&this->mBounds)); }
+    void SetPosition(const GE2DPoint& inPosition) { this->mPosition = inPosition; ee_gfx_mouse_clamp(reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<const EeGeRectangle*>(&this->mBounds)); }
 
     GE2DPoint mPosition;                    // +0x04 (provisional name; the unit calamities pick the unit under it)
     // +0x14: the bounds the position is clamped to (SetBounds; GERectangle's operator= order top/left/bottom/right:

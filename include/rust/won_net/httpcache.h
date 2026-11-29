@@ -9,20 +9,13 @@
 
 extern "C" {
 
-/// `new HTTPCache(path, fullPath)`: a handle with one reference (released with the op base's `EE_WON_HOST_RELEASE`
-/// or [`ee_won_http_cache_release`]).
+/// `new HTTPCache(path, fullPath)`: a handle with one reference (released with the op base's `EE_WON_HOST_RELEASE`).
 ///
 /// # Safety
 /// `path` holds `len` bytes.
 void *ee_won_http_cache_new(const uint8_t *path,
                             size_t len,
                             bool full_path);
-
-/// A reference released (the cache's last one writes its index).
-///
-/// # Safety
-/// `cache` is NULL or a handle from [`ee_won_http_cache_new`] the caller holds a reference to.
-void ee_won_http_cache_release(void *cache);
 
 /// `HTTPCache::GetGlobalCache()`: the process's cache in `dir + "_wonHTTPCache"` (the WON directory with its
 /// separator), made at the first call; borrowed (the op base's setters take their own reference). Released at exit.

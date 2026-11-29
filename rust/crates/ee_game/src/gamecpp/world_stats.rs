@@ -12,8 +12,6 @@ use ee_sim::units::player_stats::{
     EeUnitsPlayerStats, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
 };
 
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
-
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, h, hd, hp, pa, ptr, rec, Owned, O, P};
@@ -37,11 +35,15 @@ unsafe extern "C" fn set(_: *mut c_void, slot: u32, series: c_long, value: c_lon
 }
 
 unsafe extern "C" fn cap(_: *mut c_void, slot: u32, resource: u32) -> c_long {
-    h(O::WsStatsCap, 0, &[slot as i64, resource as i64]) as c_long
+    // SAFETY: the world's player `slot`'s record
+    unsafe { (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] }
 }
 
 unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_long) {
-    h(O::WsStatsSetCap, 0, &[slot as i64, resource as i64, value as i64]);
+    // SAFETY: as cap
+    unsafe {
+        (*super::records::pl_saved(super::records::g_player(slot as usize))).mResourceCaps[resource as usize] = value
+    };
 }
 
 /// `EEPlayerStatistics::Record`'s gate: a shutdown, a saved game loading, the scenario editor outside the game
@@ -49,9 +51,11 @@ unsafe extern "C" fn set_cap(_: *mut c_void, slot: u32, resource: u32, value: c_
 fn record_flags(w: P) -> u32 {
     if ee_base::util::system::ee_util_shutdown_in_progress() {
         EE_UNITS_STATS_SHUTDOWN
-    } else if unsafe { *rec::<bool>(O::WLoadingSavedGame, w) } {
+    } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
         EE_UNITS_STATS_LOADING
-    } else if h(O::EoInScenarioEditor, 0, &[]) != 0 && !unsafe { *rec::<bool>(O::WGameScreenActive, w) } {
+    } else if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0
+        && !crate::gamecpp::records::world(w).mGameScreenActive
+    {
         EE_UNITS_STATS_EDITOR
     } else {
         0
@@ -60,19 +64,19 @@ fn record_flags(w: P) -> u32 {
 
 /// The record of the player in the world's slot `slot` (`mPlayers[slot]`), `o` its place's scores and flags.
 fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecord {
-    let pl = hp(O::WPlayer, w, &[o.slot as i64]);
+    let pl = crate::gamecpp::records::world_player(w, o.slot as usize);
     let statistics = hp(O::EwPlayerStatistics, pl, &[]);
     // SAFETY: the player's saved numbers and colour, copied; its live series
     let (saved, color, series) = unsafe {
         (
             *crate::gamecpp::records::pl_saved(pl),
-            [hd(O::EgColorRed, pl, &[], &[]), hd(O::EgColorGreen, pl, &[], &[]), hd(O::EgColorBlue, pl, &[], &[])],
+            super::pcolor(pl),
             (*rec::<EeUnitsPlayerStats>(O::EwStatsSeries, statistics)).clone(),
         )
     };
     let statistics_end_time = h(O::EwStatsEndTime, statistics, &[]) as c_ulong;
     let id = h(O::RoPlayerId, pl, &[]) as c_ulong;
-    let options = hp(O::WOptions, w, &[]);
+    let options = super::records::world_options_ptr(w);
     let mut name = get_text(hp(O::PlName, pl, &[]), true);
     name.extend_from_slice(world_stats_suffix(o.suffix).as_bytes());
     let mut resources = [0; 7];
@@ -89,7 +93,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
             result: saved.mGameResult as c_long,
             // SAFETY: the options' slot of the player, its plain members
             team: if id > 0 {
-                unsafe { (*(gobj::opt_slot(options, id as u32 - 1) as *const EeAppOptionsPlayerFields)).mTeam }
+                unsafe { (*super::records::opt_player_fields(gobj::opt_slot(options, id as u32 - 1))).mTeam }
             } else {
                 0
             },
@@ -111,16 +115,14 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     let w = world;
-    let options = hp(O::WOptions, w, &[]);
+    let options = super::records::world_options_ptr(w);
     // SAFETY: the options' plain members, copied
-    let fields = unsafe { *(options as *const EeAppOptionsFields) };
+    let fields = unsafe { *super::records::opt_fields(options) };
     let campaign = h(O::EpWideLength, options + gobj::OPT_CAMPAIGN_NAME, &[]) > 0 && fields.mCampaignChecksum > 0;
     let scenario = fields.mIsScenarioGame || campaign;
-    let end_time = h(O::DwGameTime, 0, &[]) as c_long;
-    // SAFETY (each): the world's plain members
-    let (start_time, victory_enabled, teams_locked) = unsafe {
-        (*rec::<c_long>(O::WStartTime, w), *rec::<bool>(O::WVictoryEnabled, w), *rec::<bool>(O::WTeamsLocked, w))
-    };
+    let end_time = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_long;
+    let world = crate::gamecpp::records::world(w);
+    let (start_time, victory_enabled, teams_locked) = (world.mStartTime, world.mVictoryEnabled, world.mTeamsLocked);
     let tile_count = h(O::WsTiles, w, &[]) as c_long;
     let campaign_name = if campaign { Some(get_text(options + gobj::OPT_CAMPAIGN_NAME, true)) } else { None };
     stats_history::with(|s| {
@@ -137,7 +139,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
     });
     let default_name = Owned::new(O::StrNew, O::StrFree);
     h(O::StrComputerName, default_name.0, &[]);
-    let count = h(O::WsNumPlayers, w, &[]) as usize;
+    let count = super::records::world_rts(w).mNumPlayers as usize;
     let mut players: Vec<EeAppStatsPlayer> = (0..count)
         .map(|_| EeAppStatsPlayer {
             id: 0,
@@ -153,7 +155,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         h(O::WsPlayer, w, &[i as i64, pa(default_name.0), ptr(player)]);
     }
     let mut stats_world = EeAppStatsWorld {
-        current: h(O::WsCurrent, w, &[]) as c_long,
+        current: super::records::world(w).mCurrentPlayer,
         is_scenario: scenario,
         end_time,
         ..Default::default()
@@ -180,7 +182,7 @@ pub extern "C" fn ee_gamecpp_world_record_statistics(world: P) {
         )
     };
     let mut records: Vec<StatsRecord> = order.iter().take(n).map(|o| record_of(w, o, end_time)).collect();
-    let (time, flags) = (h(O::DwGameTime, 0, &[]) as c_ulong, record_flags(w));
+    let (time, flags) = ((crate::gamecpp::records::g_physics_saved().mGameTime as i64) as c_ulong, record_flags(w));
     for (record, o) in records.iter_mut().zip(&order) {
         if o.has_play_time {
             record.statistics.set(0x18, o.play_time as c_ulong, time, flags);

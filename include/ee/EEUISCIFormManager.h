@@ -14,11 +14,9 @@
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
-    EEUISCIFormManager() { this->Clear(); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
+    EEUISCIFormManager() { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
     virtual ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
 
-    // Resets the scenario intro manager: no open files and every flag cleared
-    void Clear() { ee_screens_sci_clear((uintptr_t)this); }
     // Returns the scenario intro form's manager, creating and attaching it on first use
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }
     // Returns the scenario's briefing text
@@ -30,20 +28,14 @@ public:
     UWideString GetHistory() { return this->mMediaStrings.mHistory; }               // 0x1e7563 (mHistory)
     // Returns the scenario's hints text
     UWideString GetHints() { return this->mMediaStrings.mHints; }                 // 0x1e7578 (mW14)
-    // Opens the scenario's map picture, the scenario file or the sound and copies its file spec; returns whether it was
-    // found
-    bool GetMap(FSFileSpec& outSpec) { return ee_screens_sci_get_map((uintptr_t)this, (uintptr_t)&outSpec); }
-    bool GetSound(FSFileSpec& outSpec) { return ee_screens_sci_get_sound((uintptr_t)this, (uintptr_t)&outSpec); }
     // Starts or stops the main game's briefing button blinking, showing the large briefing alert while it blinks
     void SetBlinking(bool inBlinking) { ee_screens_sci_set_blinking(inBlinking); }      // 0x1e766a (the main game form's info button; 0x1be512, 0x26615a)
     // 0x1d2ae5 (out of line COMDAT; the SCL/SPL load events call it): owns the opened scenario file
-    void SetFile(FSFileSpec* inFile) { delete this->mFile; this->mFile = inFile; }
+    void SetFile(FSFileSpec* inFile) { delete static_cast<FSFileSpec*>(this->mFile); this->mFile = inFile; }
 
     EESMMediaStrings mMediaStrings;         // +0x04 (sizeof 0x8c)
-    FSFileSpec* mMap;                       // +0x90 (OpenMap)
-    // (+0x94: the original's movie file, OpenMovie's)
-    FSFileSpec* mFile;                      // +0x98 (SetFile; OpenScenario)
-    FSFileSpec* mSound;                     // +0x9c (OpenSound)
+    // (+0x90 mMap, +0x98 mFile, +0x9c mSound, FSFileSpec*: the record's, untyped; +0x94: the original's movie
+    // file, OpenMovie's)
 };
 
 #endif

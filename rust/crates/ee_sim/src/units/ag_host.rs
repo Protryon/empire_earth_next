@@ -721,7 +721,7 @@ fn goal_kind_of(goal: u64) -> i32 {
         return -1;
     }
     // SAFETY: a live group's goal (the C++ deletes it only through ClearGoal, which clears the member)
-    i32::from(unsafe { read_at::<u8>(goal, layout().goal_kind) })
+    i32::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
 }
 
 // (`c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there)

@@ -34,28 +34,17 @@ public:
     bool mPressed;
     int mDownColor,mNormalColor;
 };
-inline ComponentEvent* TextLinkActivatedEvent(Component* c, TextSegmentBase* link) { return new ComponentEvent(c, ComponentEvent_TextLinkActivated, link); }
 enum TextFlags {
     TextFlag_WordWrap=0x01,TextFlag_AllowSelection=0x02,TextFlag_ScrollOnBottom=0x04,
     TextFlag_ShowPartialLines=0x08,TextFlag_ScrollFullLine=0x10,TextFlag_DelayWordWrap=0x20
 };
 // TextArea: a ScrollArea whose virtuals go to the Rust TextArea (ee_won_text_call); the C++ keeps what the lobby
 // and the configs read and set (the fonts, the colours, the selection colours) and the C++ segments' making.
-class TextArea : public ScrollArea {
+// TextArea's mTextColor and mLinkColor are the record EeWonTextAreaRec (records.rs)
+class TextArea : public ScrollArea, public EeWonTextAreaRec {
 public:
     TextArea(); // at 0x007117c0 in the original
     virtual ~TextArea();
-    virtual void Virtual08() { this->Call(EeWonTextCall::SizeChanged); } // SizeChanged
-    virtual void MouseEnter(int x,int y) { this->Call(EeWonTextCall::MouseEnter,x,y); }
-    virtual void MouseExit() { this->Call(EeWonTextCall::MouseExit); }
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonTextCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->Call(EeWonTextCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x,int y) { this->Call(EeWonTextCall::MouseMove,x,y); }
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonTextCall::MouseDrag,x,y); }
-    virtual bool TimerEvent(int) { return this->Call(EeWonTextCall::TimerEvent)!=0; }
-    virtual bool KeyChar(int k) { return this->Call(EeWonTextCall::KeyChar,k)!=0; }
-    virtual bool KeyDown(int k) { return this->Call(EeWonTextCall::KeyDown,k)!=0; }
-    virtual void NotifyRootVisibility(bool v) { this->Call(EeWonTextCall::NotifyRootVisibility,v); }
     virtual void AdjustPosition(bool b) { this->Call(EeWonTextCall::AdjustPosition,b); }
     virtual void ScrollPaint(Graphics& g) { this->Call(EeWonTextCall::ScrollPaint,(intptr_t)&g); }
     void CheckSel(int x,int y,bool newStart) { this->Call(EeWonTextCall::CheckSel,x,y,newStart); }
@@ -73,7 +62,6 @@ public:
     void SetTextFlags(int flags,bool on) { this->Call(EeWonTextCall::SetTextFlags,flags,on); }
     bool TextFlagSet(int theFlag) { return (this->Call(EeWonTextCall::TextFlags)&theFlag)!=0; }
     SmartPtr<Font> mFont,mLinkFont; // retained
-    int mTextColor,mLinkColor;
     SelectionColor mSelColor;
     // (the link parameter, never read, and the text a copy gathers are gone: gamewin.rs, R6 WON GUI round 40)
     EeWonText* mRust;

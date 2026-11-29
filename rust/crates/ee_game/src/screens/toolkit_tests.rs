@@ -175,6 +175,7 @@ fn the_list_ops_reach_the_list_s_lines() {
         assign: line_assign,
         text: line_text,
         from_text: line_from_text,
+        wide: true,
     };
     let lines = [b"first\0".to_vec(), b"second\0".to_vec()];
     // SAFETY: the host answers every op; two lines of the ops' type

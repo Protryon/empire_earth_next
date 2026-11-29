@@ -26,7 +26,7 @@ inline GUIString EELobbyStr(intptr_t inData)
 // (EELobbyPlayerSlot: the game and the slot's number) is gone; a player names its slot by the two (EELobbyPlayer).
 
 // a saved game's transfer between the host and the clients (EELobbyFileTransfer.cpp 0x291463..; 0x68 bytes;
-// vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the
+// vtable 0x84c440) (provisional name). R6 WONLobby round 7: a shell over ee_won's eexfer.rs object (the path, the host file's name,
 // local and host file's size and checksum, the listening and clients' sockets, the progress time, every method and
 // completion callback); the host is EELobbyGameHost.cpp. The shell keeps what the lobby game hands it as C++ objects.
 class AsyncSocket;
@@ -38,7 +38,6 @@ public:
     virtual ~EELobbyFileTransfer();
 
     EeWonEeXfer* mRust;
-    GUIString mName;                        // +0x30 the host's file name (SetFileInfo)
     IPAddr mHost;                           // +0x3c (SetHost: fetch it from the host)
 };
 
@@ -60,25 +59,27 @@ public:
     virtual ~EELobbyColorButton();
     bool SetColor(int inColor);             // 0x2905e8 (0..15)
     int GetColor();                         // mColor (+0x44)
-    virtual void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
-    virtual bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
-    virtual void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
+    void Paint(Graphics& inGraphics);                  // +0x18 0x29060b
+    bool HandleActivate();          // +0xac 0x290669 (opens or closes the chooser)
+    void HandleComponentEvent(ComponentEvent* inEvent);    // +0x7c 0x290751
 
     EeWonEeColor* mRust;
+    EE_WON_COMP_HOOKS(EELobbyColorButton, EE_WCH_Paint EE_WCH_HandleComponentEvent EE_WCH_HandleActivate)
 };
 
 class EELobbyColorChooser : public Component {
 public:
     EELobbyColorChooser();
     virtual ~EELobbyColorChooser();
-    virtual void GetDesiredSize(int& outWidth, int& outHeight);   // 0x2908af (120 x 120)
-    virtual void Paint(Graphics& inGraphics);
-    virtual void MouseExit();
-    virtual void MouseDown(int inA, int inB, int inC);
-    virtual void MouseMove(int inX, int inY);
-    virtual void AddedToParent();
+    void GetDesiredSize(int& outWidth, int& outHeight);   // 0x2908af (120 x 120)
+    void Paint(Graphics& inGraphics);
+    void MouseExit();
+    void MouseDown(int inA, int inB, int inC);
+    void MouseMove(int inX, int inY);
+    void AddedToParent();
 
     EeWonEeColor* mRust;
+    EE_WON_COMP_HOOKS(EELobbyColorChooser, EE_WCH_GetDesiredSize EE_WCH_Paint EE_WCH_MouseExit EE_WCH_MouseDown EE_WCH_MouseMove EE_WCH_AddedToParent)
 };
 
 // R6 WON lobby and network round 37: the EE dialogs and controls are plain shells of their Rust kinds (the factories
@@ -101,8 +102,6 @@ void EELobbySetSlotConnected(unsigned char inSlot, bool inConnected);
 void EELobbyCancelConnectDialog();
 WONAPI::LobbyRustDialog* EELobbyGetFileDialog(); // the File kind
 
-// EELobbyResource.cpp
-WONAPI::ResourceConfigTablePtr EELobbyResource_Init(WONAPI::ResourceConfigTable* inCollection);
 // the strings (eeresource.rs's, each one GUIString): by table index, by the original global's name (its row)
 inline WONAPI::GUIString& EELobbyResource_GetString(int inID) { return *static_cast<WONAPI::GUIString*>(ee_won_eeresource_string((size_t)inID)); }
 inline void EELobbyResource_Destroy() { ee_won_eeresource_destroy(); }

@@ -94,14 +94,13 @@ public:
     // 0x19fcb4: the game view rectangle, the current group disabled while the UI is hidden (EESETriggerScreen)
     void SetGameView(const GERectangle& inRectangle, bool inIsUIHidden);
 
-    unsigned long GetSelectedUnitCount() const { return ee_screens_sefm_selected(this->mRust, -1); }
     EEUnit* GetSelectedUnit(unsigned long inIndex) const
     {
         EEUnit* theUnit;
         EEUnitHandleResolve(ee_screens_sefm_selected(this->mRust, (ptrdiff_t)inIndex), theUnit);
         return theUnit;
     }
-    EEUnit* GetFirstSelectedUnit() const { return this->GetSelectedUnitCount() == 0 ? NULL : this->GetSelectedUnit(0); }
+    EEUnit* GetFirstSelectedUnit() const { return (unsigned long)ee_screens_sefm_selected(this->mRust, -1) == 0 ? NULL : this->GetSelectedUnit(0); }
     size_t GetSlot(uint32_t inSlot) const { return ee_screens_sefm_get(this->mRust, inSlot); }
     // the tab groups (ee_screens editor_groups_ffi.rs; once EEUIFSEMainGroup and its seven subclasses) and their tabs'
     // Rust objects (kEditorTab*: an EeScreensSeMap* .. EeScreensSeInstructions*)

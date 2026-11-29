@@ -6,7 +6,7 @@
 
 use std::sync::Mutex;
 
-/// The folders, by `ee_combat_capture_fold`'s `which`.
+/// The folders, by `fold`'s `which`.
 pub const EE_COMBAT_FOLD_CONDITION: u32 = 0;
 pub const EE_COMBAT_FOLD_HOST_READS: u32 = 1;
 pub const EE_COMBAT_FOLD_SHOTS: u32 = 2;
@@ -107,19 +107,6 @@ mod game {
         if let Some(record) = s.1.add(data) {
             commit(folder.tag, &record);
         }
-    }
-
-    /// TEST ONLY: one call of the folder `which` (`size` bytes at `data`).
-    ///
-    /// # Safety
-    /// `data` points to `size` bytes.
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_combat_capture_fold(which: u32, data: *const u8, size: usize) {
-        if data.is_null() {
-            return;
-        }
-        // SAFETY: the caller's contract
-        fold(which, unsafe { std::slice::from_raw_parts(data, size) });
     }
 
     /// TEST ONLY: the condition record's call (`EECombatCaptureCondition`: the record's inputs, then its outputs).

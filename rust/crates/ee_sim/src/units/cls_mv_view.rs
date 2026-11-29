@@ -45,12 +45,32 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
             unsafe { (*p).mLastAttacker = std::ptr::null_mut() };
             0
         }
+        // a goal is its Rust record at offset 0 (goal_obj.rs)
+        EE_UNITS_CLS_MV_GOAL_FLAG | EE_UNITS_CLS_MV_GOAL_B1D => {
+            let g = b as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+            // SAFETY: the live goal's flag byte
+            let at = unsafe {
+                if op == EE_UNITS_CLS_MV_GOAL_FLAG {
+                    std::ptr::addr_of!((*g).b1c)
+                } else {
+                    std::ptr::addr_of!((*g).b1d)
+                }
+            };
+            // SAFETY: as above
+            i64::from(unsafe { crate::world::unit_fields::bool_byte(at) })
+        }
+        EE_UNITS_CLS_MV_PATH_ATTEMPTS => {
+            let g = b as usize as *mut crate::units::goal_obj::EeUnitsGoalBase;
+            // SAFETY: the live goal's member
+            unsafe { (*g).path_attempts = (*g).path_attempts.wrapping_add(c as c_long) };
+            0
+        }
         EE_UNITS_CLS_MV_GOAL_KIND => {
             if b == 0 {
                 return None;
             }
             // SAFETY: a live goal's kind byte
-            i64::from(unsafe { std::ptr::read((b as usize + layout().goal_kind as usize) as *const u8) })
+            i64::from(unsafe { crate::units::goal_obj::goal_kind_at(b as usize) })
         }
         EE_UNITS_CLS_MV_RESOURCE_IS_WOOD => i64::from(o()?.resource_type() == RESOURCE_WOOD),
         EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC => i64::from(air_traffic(&u()?)? != 0),

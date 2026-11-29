@@ -152,7 +152,7 @@ impl EeWonRoot {
         if let Some(r) = crate::gamewin::root_op(self.comp as isize, op, a, b, c) {
             return r;
         }
-        if let Some(r) = crate::gamewin::common_op(self.comp as isize, op, a, b, c) {
+        if let Some(r) = crate::gamewin::common_op4(self.comp as isize, op, a, b, c, d) {
             return r;
         }
         match self.host {

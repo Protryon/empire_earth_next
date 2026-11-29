@@ -5,13 +5,15 @@
 #ifndef EE_EESERVER_H
 #define EE_EESERVER_H
 
+#include "rust/sim/records.h"
 #include <map>
 #include <set>
 
 class EEGameOptionsPlayer;
 extern "C" uint8_t ee_gamecpp_server_send_to_slot(uint8_t lobby);   // gamecpp session_objs.rs
 
-class EEServer : public NESynchronousServer {
+// The plain tail (mVoted .. mHasLeftGame) is the Rust record EeServerFields (ee_sim records.rs), the second base.
+class EEServer : public NESynchronousServer, public EeServerFields {
 public:
     // 0xca90f (argument names are provisional; the SP random map: (UWideString("EEName"), gU5308A0, 0, 0, true, true))
     EEServer(UWideString& inName, unsigned long inNetworkAdapter, unsigned long inCurrentCommunicationsTick, unsigned long inCurrentPhysicsTick, bool inAllowNewConnections, bool inAnnounce);
@@ -70,22 +72,6 @@ public:
     TSCriticalSection* mFastSelectionLock;  // +0x210 (EEMessage's selection executes hold it)
     std::map<unsigned char, bool> mBehindFirewall;  // +0x220 (FilterPlayerInput: each client slot's NEMClientConnectionRequest
                                             //  firewall flag; its own _Tree COMDATs: a second map type)
-    bool mVoted[256];                       // +0x22c (CastVote: who voted, by index; zeroed by one `rep stosd` of 0x40)
-    unsigned short mVoteEdict;              // +0x32c
-    unsigned short mYesVotes;               // +0x32e
-    unsigned short mNoVotes;                // +0x330
-    unsigned short mLagMask;                // +0x332
-    unsigned char mNumVotes;                // +0x334 (CastVote: the votes so far)
-    unsigned char mNumLoadResponses;        // +0x335 the lobby's Start clears it; the load responses so far (EEMStartLoadingResponse)
-    unsigned char mLoadState;               // +0x336 the lobby's Start sets it; 2 when all have loaded, 0 at the start (EEMessage)
-    unsigned char mNumDroppedLoaders;       // +0x337 (BootPlayer counts the dropped loaders)
-    // the fast selection (ResetFastSelection clears +0x338..+0x34a; EEMessage 0xb8cf7/0xb8e86; provisional names)
-    unsigned char mFastSelection[16];       // +0x338 the last selection id of each player (indexed by player id)
-    unsigned char mU348;                    // +0x348
-    unsigned char mFastSelectionID;         // +0x349 the local player's
-    bool mIsExecutingSelection;             // +0x34a (some selection messages execute twice when set)
-    bool mIsMigrating;                      // +0x34b
-    bool mHasLeftGame;                      // +0x34c (sizeof 0x350: the SP random map's operator new)
 };
 
 // (CancelGameCallback, the callback after the host left: ee/EEClient.h)

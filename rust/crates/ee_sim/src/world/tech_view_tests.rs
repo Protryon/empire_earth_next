@@ -12,16 +12,15 @@ struct FakeData {
     fields: EeTechNodeDataFields,
 }
 
+/// A node's record at offset 0 (heads.rs `TechNodeHead`), `mData` the fake data
 #[repr(C)]
 struct FakeNode {
-    vptr: usize,
     fields: EeTechNodeFields,
-    data: usize,
 }
 
+/// A tree's record at offset 0 (heads.rs `TechTreeHead`)
 #[repr(C)]
 struct FakeTree {
-    vptr: usize,
     fields: EeTechTreeFields,
     epochs: [usize; 2],
     nodes: [usize; 3],
@@ -29,19 +28,21 @@ struct FakeTree {
 
 #[repr(C)]
 struct FakePlayer {
-    rts: [u8; 16],
-    tree: usize,
+    head: crate::world::player_fields::EePlayerHead,
     cp: EeCpFields,
+}
+
+/// A fake player whose `mTechnologies` is `tree`.
+fn fake_player(tree: usize, cp: EeCpFields) -> Box<FakePlayer> {
+    let mut head = crate::world::player_fields::EePlayerHead::default();
+    head.objects.mTechnologies = tree as *mut _;
+    Box::new(FakePlayer { head, cp })
 }
 
 fn layout_for(host: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        player_technologies: offset_of!(FakePlayer, tree) as u64,
         cp_fields: offset_of!(FakePlayer, cp) as u64,
-        tech_tree_fields: offset_of!(FakeTree, fields) as u64,
-        node_fields: offset_of!(FakeNode, fields) as u64,
-        node_data: offset_of!(FakeNode, data) as u64,
         tech_host: host as u64,
         ..Default::default()
     }
@@ -54,9 +55,9 @@ unsafe extern "C" fn fake_host(tree: *mut c_void, op: i32, io: *mut EeTechHostIo
     let io = &mut *io;
     let r = |at: usize| {
         let n = at as *mut FakeNode;
-        EeTechNodeRef { obj: n.cast(), node: std::ptr::addr_of_mut!((*n).fields), data: (*n).data as *mut _ }
+        EeTechNodeRef { obj: n.cast(), node: std::ptr::addr_of_mut!((*n).fields), data: (*n).fields.mData }
     };
-    let id = |at: usize| (*((*(at as *const FakeNode)).data as *const FakeData)).fields.mID as i32;
+    let id = |at: usize| (*((*(at as *const FakeNode)).fields.mData as *const FakeData)).fields.mID as i32;
     match op {
         EE_TECH_HOST_EPOCHS => io.v[0] = 2,
         EE_TECH_HOST_EPOCH => io.node = r(t.epochs[io.v[0] as usize]),
@@ -93,7 +94,8 @@ fn node(id: c_long, epoch: c_long, classes: &[c_ulong]) -> (Box<FakeNode>, Box<F
     let mut f = EeTechNodeFields { mEpoch: epoch, mObsoleteEpoch: 14, mIsResearched: id == 1001, ..Default::default() };
     f.mRequiredSOL = 7;
     f.mCurrentSOL = 3;
-    let n = Box::new(FakeNode { vptr: 0, fields: f, data: &mut *d as *mut FakeData as usize });
+    f.mData = &mut d.fields;
+    let n = Box::new(FakeNode { fields: f });
     (n, d, v)
 }
 
@@ -106,13 +108,12 @@ fn tree_and_nodes() {
     let c = node(1002, 1, &[0x99]);
     let at = |n: &(Box<FakeNode>, Box<FakeData>, Vec<c_ulong>)| &*n.0 as *const FakeNode as usize;
     let tree = Box::new(FakeTree {
-        vptr: 0,
         fields: EeTechTreeFields { mCurrentEpoch: 1, ..Default::default() },
         epochs: [at(&e0), at(&e1)],
         nodes: [at(&a), at(&b), at(&c)],
     });
     let cp = EeCpFields { mDifficulty: 2, ..Default::default() };
-    let player = Box::new(FakePlayer { rts: [0; 16], tree: &*tree as *const FakeTree as usize, cp });
+    let player = fake_player(&*tree as *const FakeTree as usize, cp);
     let _l = with_test_layout(layout_for(fake_host as *const () as usize));
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();
@@ -140,12 +141,12 @@ fn tree_and_nodes() {
 
 #[test]
 fn no_tree_no_data() {
-    let player = Box::new(FakePlayer { rts: [0; 16], tree: 0, cp: EeCpFields::default() });
+    let player = fake_player(0, EeCpFields::default());
     let _l = with_test_layout(layout_for(0));
     let t = unsafe { WorldRead::begin() };
     let p = unsafe { PlayerView::of(&t, &*player as *const FakePlayer as u64) }.unwrap();
     assert!(p.tech_tree().is_none());
-    let bare = Box::new(FakeNode { vptr: 0, fields: EeTechNodeFields::default(), data: 0 });
+    let bare = Box::new(FakeNode { fields: EeTechNodeFields::default() });
     let n = unsafe { NodeView::of(&t, &*bare as *const FakeNode as u64) }.unwrap();
     assert!(n.data().is_none());
     assert_eq!((n.id(), n.unit_classes_len(), n.unit_class(0)), (-1, 0, 0));

@@ -67,6 +67,12 @@ unsafe fn game(which: EeWonGuiSplitHost, comp: *mut c_void, op: Op, a: isize, b:
                 return r;
             }
         }
+        // (the items' virtuals and the sort by the item's kind: itemobj.rs, R6 WON GUI round 43)
+        if which == EeWonGuiSplitHost::List {
+            if let Some(r) = crate::itemobj::game_op(comp as isize, op, a, b, c, d) {
+                return r;
+            }
+        }
         // (the component services guisplit's own statements ask for: Component's and the children's, as every
         // Rust object's own calls; the manager is no component)
         if which != EeWonGuiSplitHost::Wm {

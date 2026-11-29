@@ -188,13 +188,14 @@ fn civ_digest(label: &str, civ: usize) -> String {
     if civ == 0 {
         return format!("  {label} none");
     }
+    let f = *crate::civilization::fields(civ);
     format!(
         "  {label} name={} points={} max={} unchanged={} nopoints={} bought={} deferred={}",
         quoted(&ht(O::CivName, civ, 0)),
-        h(O::CivAvailablePoints, civ, &[]) as c_ulong,
-        h(O::CivMaxPoints, civ, &[]) as c_ulong,
-        h(O::CivUnchanged, civ, &[]),
-        h(O::CivNoPointsAdded, civ, &[]),
+        f.mAvailablePoints,
+        f.mMaxPoints,
+        f.mUnchanged as i64,
+        f.mNoPointsAdded as i64,
         upgrades(&upgrade_list(O::CivPurchasedCount, O::CivPurchasedAt, civ)),
         upgrades(&upgrade_list(O::CivDeferredCount, O::CivDeferredAt, civ))
     )
@@ -398,10 +399,12 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                 if player != 0 { h(O::PlayerCivilization, player, &[]) as usize } else { 0 },
             ));
             if player != 0 {
+                // SAFETY: the current player's saved numbers
+                let saved = unsafe { *gc::records::pl_saved(player) };
                 out.push(format!(
                     "  chosen={} locked={} file={}",
-                    h(O::PlayerCivilizationChosen, player, &[]),
-                    h(O::PlayerCivilizationLocked, player, &[]),
+                    saved.mCivilizationChosen as i64,
+                    saved.mCivilizationLocked as i64,
                     quoted(&ht(O::PlayerCivilizationFile, player, 0))
                 ));
             }
@@ -469,7 +472,7 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
             gc::h(gc::O::StrFree, name, &[]);
         }
         "apply" => {
-            let player = gc::h(gc::O::WorldPlayer, 0, &[number(arg(2)) as i64]) as usize;
+            let player = crate::gamecpp::records::g_player(number(arg(2)) as usize);
             let name = hs(O::NarrowNew, 0, &word(arg(3))) as usize;
             out.push(format!("  apply -> {}", h(O::CivApply, player, &[name as i64]) as c_long));
             out.push(civ_digest("applied", h(O::PlayerCivilization, player, &[]) as usize));
@@ -483,8 +486,14 @@ pub fn step(w: &[String], out: &mut Vec<String>) -> bool {
                     crate::gamecpp::globals::set!(gFreeCamera, on != 0);
                     0
                 }
-                "custom" => h(O::SetAllowCustomCivs, 0, &[on]),
-                _ => h(O::SetScenarioGame, 0, &[on]),
+                "custom" => {
+                    super::sed_digest::world_options().mAllowCustomCivs = on != 0;
+                    0
+                }
+                _ => {
+                    super::sed_digest::world_options().mIsScenarioGame = on != 0;
+                    0
+                }
             };
         }
         "close" => {

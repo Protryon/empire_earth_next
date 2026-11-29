@@ -142,9 +142,8 @@ pub(crate) fn get(tree: P, id: c_long) -> P {
 
 /// The player's tree (`mTechnologies`; 0 without one).
 pub(crate) fn player_tree(player: P) -> P {
-    let at = player + ee_sim::world::layout::layout().player_technologies as P;
     // SAFETY: a live player's pointer member
-    unsafe { *(at as *const P) }
+    unsafe { (*ee_sim::world::player_fields::objects_of(player as u64)).mTechnologies as P }
 }
 
 /// The tree walks' host (`EETechHost`).

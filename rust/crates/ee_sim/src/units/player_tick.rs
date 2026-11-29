@@ -428,7 +428,8 @@ pub unsafe extern "C" fn ee_units_player_update(
     rec: *mut EeUnitsPlayerSaved,
     fields: *mut EeUnitsPlayerFields,
 ) {
-    let player = (fields as usize).wrapping_sub(crate::world::layout::layout().player_fields as usize) as u64;
+    let at = std::mem::offset_of!(crate::world::player_fields::EePlayerHead, fields);
+    let player = (fields as usize).wrapping_sub(at) as u64;
     // SAFETY: the caller's contract
     unsafe { update_player(&mut FnHost { ctx, f, player }, rec, fields) };
 }

@@ -56,25 +56,6 @@ struct EeWonHttpRequest {
   bool cache_ok;
 };
 
-/// A URL's results: the type, the absolute flag, the address and the path into `sink` (in that order).
-using EeWonUrlSink = void(*)(void *context,
-                             int32_t kind,
-                             bool absolute,
-                             const uint8_t *address,
-                             size_t address_len,
-                             const uint8_t *path,
-                             size_t path_len);
-
-/// A URL handed over: its type, absolute flag, address and path.
-struct EeWonUrl {
-  int32_t kind;
-  bool absolute;
-  const uint8_t *address;
-  size_t address_len;
-  const uint8_t *path;
-  size_t path_len;
-};
-
 extern "C" {
 
 /// `MakeInternetDateTime` into `sink`.
@@ -140,30 +121,6 @@ bool ee_won_http_up_to_date(bool append,
                             int64_t local_time,
                             int64_t last_modified,
                             bool close);
-
-/// `URL::URL` into `sink`; an unknown scheme gives the type `EE_WON_URL_NONE` (and the C++ assigns nothing else).
-///
-/// # Safety
-/// `text` holds `len` bytes; `sink` accepts `context`.
-void ee_won_url_parse(const uint8_t *text,
-                      size_t len,
-                      EeWonUrlSink sink,
-                      void *context);
-
-/// `URL::CalcRelativeTo` into `sink`.
-///
-/// # Safety
-/// `url` and `base` are valid; `sink` accepts `context`.
-void ee_won_url_relative(const EeWonUrl *url,
-                         const EeWonUrl *base,
-                         EeWonUrlSink sink,
-                         void *context);
-
-/// `URL::GetEntire` into `sink`.
-///
-/// # Safety
-/// `url` is valid; `sink` accepts `context`.
-void ee_won_url_entire(const EeWonUrl *url, EeWonByteSink sink, void *context);
 
 /// `URL()` (no text: `URLType_None`), or `URL(text)` when `text` is not NULL.
 ///

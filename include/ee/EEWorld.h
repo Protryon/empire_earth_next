@@ -38,7 +38,9 @@ class TSCriticalSection;
 class EEGameVariant;
 extern EEDbList<EEGameVariant, EeDataList::GameVariants> gGameVariants;   // 0x4e7f78 (declared in ee/EEGameVariant.h)
 
-class EEWorld : public RTSWorld {
+// The plain members (mGhostUnitsLock .. mUsingCarbon but the voting, then the six GE values .. mWindDirection) are the Rust record EeWorldFields (ee_sim
+// records.rs), the second base: C++ reads them by name, Rust typed (the world layout's world_fields offset).
+class EEWorld : public RTSWorld, public EeWorldFields {
 public:
     EEWorld();
     virtual ~EEWorld();                     // +0x00 (??_G 0x137e2c; dtor 0x137e48)
@@ -96,7 +98,6 @@ public:
     long UnpauseGame();
     // 0x139749 (EEDataPreLoading::LoadGame; provisional name)
     void StartGame(EEGameState* inState, bool inLocked);
-    EEGhostUnit* GetGhostUnit(size_t inIndex);   // NULL past the end
     // 0x13b8e8 (EEUnit::SetHitPoints: a dead unit of a +0x312 class) (provisional name)
     void ActivateUnit(EEComplexUnit* inUnit);
     // 0x13b965 (EEUnit::Remove) (provisional name)
@@ -120,12 +121,7 @@ public:
     EEGameOptions& GetLobbyOptions() { return this->mLobbyOptions; }  // (MGOE OpenOptionsScreen's inline budget)
     EEGameOptions mGameOptions;             // +0x110 (0x530e50; provisional name; 0x1397d7 copies 0x52f680 into it)
     EEGameOptions mLobbyOptions;            // +0x51c (0x53125c: what include/ee/EEGameOptions.h calls gGameOptions)
-    GEVector mU928;                         // +0x928 (GEVector or GE3DPoint: three fldz)
-    GEVector mU934;                         // +0x934
-    GETransformation mU940;                 // +0x940
-    GEVector mMoonDirection;                // +0x980
-    GEVector mSunDirection;                 // +0x98c
-    GEVector mWindDirection;                // +0x998 (10 readers each of +0x998/+0x99c/+0x9a0)
+    // +0x928 .. +0x9a3 (mU928, mU934, mU940, mMoonDirection, mSunDirection, mWindDirection): the record's (EeWorldFields)
     // +0x9a4 the resource users (a std::map by unit handle: ReleaseResourceUser/GetResourceUsers/AddResourceUser):
     // Rust's (ee_game gamecpp world.rs RESOURCE_USERS)
     // +0x9b0 the teams ("TheTeams", std::vector<EETeam>): Rust's (ee_sim app teams_ffi.rs)
@@ -134,48 +130,9 @@ public:
     // +0xad0 .. +0xb17 (mActiveUnits, mUpdateUnits, mActivateQueue, mDeactivateQueue): the active unit lists are one
     // Rust object (ee_sim app active.rs; rust/sim/app.h ee_app_active_*): the stepped units' ids in their order, the
     // queues, the stepped set; the units' references stay C++ (EEWorld.cpp's EEActiveRefs)
-    TSCriticalSection* mGhostUnitsLock;     // +0xb18 (CreateCriticalSection in the ctor)
     EEEffectManager* GetEffectManager() { return this->mEffectManager; }  // inline (callers load it before the arguments)
-    EEEffectManager* mEffectManager;        // +0xb1c (0x53185c: what ee/EEEffectManager.h calls gEffectManager)
-    EEInfluenceTable* mInfluenceTable;      // +0xb20
     EEScenarioManager* GetScenarioManager() const { return this->mScenarioManager; }
-    EEScenarioManager* mScenarioManager;    // +0xb24 ("The Scenario Manager"; 120 readers)
-    EEEnvironmentManager* mEnvironmentManager;   // +0xb28
-    FSPersistent* mCalamityHelper;          // +0xb2c (deleted through slot +0x10; its +0xc is the contagion manager)
-    long mUB30[10];                         // +0xb30 (all = 1: one `rep stosd`)
-    long mUB58;                             // +0xb58 (= 2)
     EEVoting mVoting;                       // +0xb5c (provisional name)
-    unsigned short mHerdIDCounter;          // +0xb68 ("HerdIDCounter")
-    long mTownIDCounter;                    // +0xb6c ("TownIDCounter")
-    float mSavedGameSpeed;                  // +0xb70 (= 0)
-    float mTimeOfDay;                       // +0xb74 ("TheTimeOfDay")
-    float mWindYaw;                         // +0xb78 (= 0)
-    long mCollisionDetectionFlags;          // +0xb7c (= 15)
-    long mUB80;                             // +0xb80 (= 0)
-    long mCurrentPlayer;                    // +0xb84 the local player's index
-    unsigned long mNumberOfWondersToWin;    // +0xb88 ("TheNumberOfWondersToWin"; = 1)
-    long mMaxPlayers;                       // +0xb8c (= 3)
-    long mStartTime;                        // +0xb90 (= 0)
-    unsigned short mLagStatus;              // +0xb94 (= 0)
-    bool mVictoryEnabled;                   // +0xb96 ("TheVictoryEnabled"; not set by the ctor)
-    bool mGameScreenActive;                 // +0xb97 (21 readers)
-    bool mLoadingSavedGame;                 // +0xb98 (34 readers)
-    bool mClearing;                         // +0xb99
-    // inline accessor: one more inline expansion in EEUIECESendMessage::ProcessEvent makes VC6 refuse the
-    // _Ptrit::operator+ of UIEditBox::GetText(0) as in the original (0x1d30a0); the GetMainGameForm() accessor
-    // variant does the same, this one is the guess
-    bool mCheatsEnabled;                    // +0xb9a ("TheCheatCodesAllowed"; 0x5318da: the chat line is parsed for cheats)
-    bool mUnitImprovementsAllowed;          // +0xb9b ("TheUnitImprovementsAllowed"; = true)
-    bool mShowCollisionSpheres;             // +0xb9c
-    bool mBB9D;                             // +0xb9d (= true)
-    bool mExecutingLocalSelection;          // +0xb9e
-    bool mTeamsLocked;                      // +0xb9f ("TheTeamsLocked")
-    bool mInCinematic;                      // +0xba0 (0x5318e0; set: the wheel/hot-key zoom skip the camera-mode reset;
-                                            // provisional name)
-    bool mMediaLoaded;                      // +0xba1
-    bool mUserPaused;                       // +0xba2
-    bool mLoadingPlayerMedia;               // +0xba3
-    bool mUsingCarbon;                      // +0xba4 ("UsingCarbon")
 };
 
 extern EEWorld gWorld;

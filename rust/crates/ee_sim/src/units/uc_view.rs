@@ -158,11 +158,15 @@ impl<'t> Ctx<'t> {
 
 /// `u->mPlayer->mAirTraffic[u->mUnitClass->mAirTrafficType - 1]` (an `EeUnitsAtc*`).
 pub(crate) fn air_traffic(u: &UnitView<'_>) -> Option<u64> {
-    let player = u.player()?.handle();
     let kind: c_long = world_field!(u.class()?.fields(), mAirTrafficType);
-    let at = layout().player_air_traffic.wrapping_add(((kind as i64 - 1) * std::mem::size_of::<usize>() as i64) as u64);
-    // SAFETY: the player's air traffic pointer for the class's kind (1..4: an airport class's)
-    Some(unsafe { word(player, at) })
+    Some(player_atc(u.player()?.handle(), kind as i64))
+}
+
+/// `player->mAirTraffic[kind - 1]` (an `EeUnitsAtc*`) of a live player (its objects record).
+pub(crate) fn player_atc(player: u64, kind: i64) -> u64 {
+    // SAFETY: the live player's objects record: its air traffic pointer for the kind (1..4: an airport class's)
+    let atc = unsafe { (*crate::world::player_fields::objects_of(player)).mAirTraffic };
+    usize::try_from(kind - 1).ok().and_then(|i| atc.get(i).copied()).map_or(0, |p| p as u64)
 }
 
 /// The statement `op` of a body's host `kind` when it is a plain one (`class` the class, `unit` its unit, `a` an
@@ -211,6 +215,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
             // SAFETY: the class under construction's member
             unsafe { (*links_mut(&cls()?)).mPhysicsModel = a as usize as *mut _ };
+            0
+        }
+        // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
+        EE_UNITS_UC_PENDING_PUSH => {
+            let o = crate::world::player_fields::objects_of(a);
+            // SAFETY: the live player the body was handed; its lists made by its constructors
+            unsafe { (*(*o).mLists).lists[crate::units::player_lists::EE_UNITS_LISTS_PENDING as usize].push(b as u64) };
             0
         }
         // SAFETY: the row the constructor was handed
@@ -416,8 +427,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_DEATH_EFFECT => obj(world_field!(links(&cls()?), mDeathEffect)),
         EE_UNITS_UC_DEATH_SOUND => obj(world_field!(stats_links(&u()?.stats()?), mDeathSound)),
         EE_UNITS_UC_UNIT_IS_WALL => i64::from(u()?.class()?.wall()),
-        // SAFETY: the unit's player's pointer member
-        EE_UNITS_UC_COMPUTER_PLAYER => unsafe { word(u()?.player()?.handle(), layout().player_computer_player) as i64 },
+        EE_UNITS_UC_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_UC_GOAL_STATE_SELF => u()?.goal_handle() as i64,
         EE_UNITS_UC_CAN_FLY => i64::from(world_field!(u()?.class()?.fields(), mCanFly)),
         EE_UNITS_UC_TILE_HEIGHT => {
@@ -471,7 +481,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             i64::from(u()?.player().map_or(0, |p| p.handle()) == current)
         }
         // SAFETY: the unit's pointer member
-        EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node) as i64 },
+        EE_UNITS_UC_TILE_NODE => unsafe { word(o()?.handle(), layout().unit_tile_node()) as i64 },
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         EE_UNITS_UC_TILE_HEIGHT_OF => {
             // SAFETY: an EEMapTile
@@ -505,6 +515,41 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             // SAFETY: the class's member
             unsafe { (*links_mut(&cls()?)).mAIScript = std::ptr::null_mut() };
             0
+        }
+        // the constructor's tables (the unit is the class's db row; a negative index is past the end: NULL)
+        EE_UNITS_UC_SET_IMPROVEMENTS => {
+            // SAFETY: the row the constructor was handed
+            let index = unsafe { (*row(unit)).mUpgradeTableIndex } as usize;
+            let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::Upgrades, index);
+            // SAFETY: the class under construction's member
+            unsafe { (*links_mut(&cls()?)).mImprovements = p.cast() };
+            0
+        }
+        EE_UNITS_UC_SET_CLASS_BEHAVIOR => {
+            // SAFETY: as above
+            let index = unsafe { (*row(unit)).mBehavior } as usize;
+            let p = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index);
+            // SAFETY: as above
+            unsafe { (*links_mut(&cls()?)).mBehavior = p.cast() };
+            0
+        }
+        EE_UNITS_UC_SET_TURRET_ANGLE => {
+            let angles: *mut f32 = world_field!(u()?.complex(), mTurretAngles);
+            // SAFETY: the unit's turret angle b (one per turret part)
+            unsafe { *angles.add(b as usize) = f[0] };
+            0
+        }
+        EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
+            let effect = world_field!(links(&cls()?), mRippleEffect) as usize;
+            let at =
+                (effect + layout().graphic_effect_fields as usize) as *const ee_data::tables::EeDataGraphicEffectFields;
+            // SAFETY: the class's live ripple effect's record
+            let r = unsafe { &*at };
+            if op == EE_UNITS_UC_RIPPLE_TIME1 {
+                ulong(r.mTime1)
+            } else {
+                long(r.mTime2)
+            }
         }
         EE_UNITS_UC_CLEAR_RELATED => {
             // SAFETY: the class's related slot b (below 6)
