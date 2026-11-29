@@ -675,6 +675,11 @@ mod game {
                     EE_UNITS_SR_TILE_X => (*rec::rts(unit)).mTileX as i64,
                     EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
                     EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
+                    // units round 18: a Rust-owned array of the unit's record
+                    EE_UNITS_SR_IGNORED_COUNT => {
+                        use crate::world::unit_arrays::RawArray;
+                        (*rec::complex(unit)).mIgnoredTargets.len() as i64
+                    }
                     _ => {
                         crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or_else(|| ee_units_sr_host(op, unit, a, c, f))
                     }

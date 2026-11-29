@@ -43,14 +43,10 @@ pub struct EeWorldLayout {
     pub complex_goal_queues: u64,
     pub complex_active_goal: u64,
     pub complex_herd: u64,
-    /// `mCargo`: a `std::vector<EEComplexUnit*>`, whose first two words are its begin and end (the C++ checks it)
-    pub complex_cargo: u64,
     /// `mPreviousPart`, `mNextPart` (a linked group's parts)
     pub complex_previous_part: u64,
     pub complex_next_part: u64,
-    /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-    /// `mTechnology` (a `long`)
-    pub complex_build_queue: u64,
+    /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
     pub build_entry_stride: u64,
     pub build_entry_technology: u64,
     // ---- behind the members
@@ -122,11 +118,6 @@ pub struct EeWorldLayout {
     pub complex_holder: u64,
     pub complex_behavior: u64,
     pub complex_last_resource: u64,
-    /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-    /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-    pub complex_held_units: u64,
-    pub complex_unit_variables: u64,
-    pub complex_bounded_path_tiles: u64,
     /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
     pub complex_waypoints: u64,
     /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and

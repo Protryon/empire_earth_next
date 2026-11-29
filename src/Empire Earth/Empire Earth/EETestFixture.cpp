@@ -199,8 +199,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxGoalGroundAt: c->f[0] = i[0] == 0 ? GOAL->GetGroundTarget().GetX() : GOAL->GetGroundTarget().GetY();
         return 0;
-    case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.size();
-    case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue[(size_t)i[0]]);
+    case EeFixtureOp::FxBuildQueueSize: return (int64_t)u->mCitizenBuildQueue.mCount;
+    case EeFixtureOp::FxBuildQueueAt: return Handle(u->mCitizenBuildQueue.mData[(size_t)i[0]]);
     case EeFixtureOp::FxMessageInt: return (int64_t)As<EEMRecord>(c->h)->Get<int32_t>((unsigned long)i[0]);
     case EeFixtureOp::FxMessageBool: return As<EEMRecord>(c->h)->Get<bool>((unsigned long)i[0]) ? 1 : 0;
     case EeFixtureOp::FxMessageFloat: c->f[0] = As<EEMRecord>(c->h)->Get<float>((unsigned long)i[0]);

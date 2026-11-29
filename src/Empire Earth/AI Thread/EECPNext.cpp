@@ -185,7 +185,7 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         ESDebugOut("%s", (const char*)(uintptr_t)a);
         return 0;
     case EE_AI_NEXT_HOST_CITIZEN_QUEUE:
-        return (int64_t)((EEComplexUnit*)(uintptr_t)a)->mCitizenBuildQueue.size();
+        return (int64_t)((EEComplexUnit*)(uintptr_t)a)->mCitizenBuildQueue.mCount;
     case EE_AI_NEXT_HOST_IS_HUMAN:
         return ((EEPlayer*)(uintptr_t)a)->IsHuman() ? 1 : 0;
     case EE_AI_NEXT_HOST_GAME_LOG_TICK: ee_game_log_tick((unsigned long)a);

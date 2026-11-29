@@ -346,7 +346,7 @@ public:
     // (EECPAttackSubGroupUnit::Flee's flee) (provisional name)
     bool IsOnOtherContinentThan(EEComplexUnit* inUnit);
     // inline (EEUCLandTransport::BadlyHurt 0x217017: const operator[], `lea; mov [eax]`) (provisional name)
-    EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo[inIndex]; }
+    EEComplexUnit* GetCargo(unsigned long inIndex) const { return this->mCargo.mData[inIndex]; }
     bool CanTake(EEComplexUnit* inCargo, unsigned long inValue) { return this->mResourceType == kResourceAny || this->mResourceType == inValue ? true : false; }    // 0x1f6a1a (mU38 is 1 or inValue) (provisional name)
     // inline in the real header (out-of-line COMDAT 0x1ed63b, first emitted by EEActiveGroup.cpp): the first goal queued
     // in mGoalQueues[inIndex], 0 if none; declared out of line here (provisional name)
@@ -395,8 +395,8 @@ public:
     void SetIsTinted(bool inValue) { if (this->mIsTinted != inValue) this->mIsTinted = inValue; }  // inline (the warped unit is away)
     void QueueGoal(EEUnitGoal* inGoal, long inItem);  // 0x3d416: queues inGoal in mGoalQueues[inItem]
     // inline (COMDAT 0xd5c5 after its first user EECPASGUSpaceCarrier::Retarget)
-    unsigned long GetNumCargoUnits() { return this->mCargo.size(); }
-    bool HasCargo(EEComplexUnit* inCargo) { return std::find(this->mCargo.begin(), this->mCargo.end(), inCargo) != this->mCargo.end(); }  // 0x46fc0 (EEMImmediateCargoUnload; provisional name)
+    unsigned long GetNumCargoUnits() { return this->mCargo.mCount; }
+    bool HasCargo(EEComplexUnit* inCargo) { return std::find(this->mCargo.mData, this->mCargo.mData + this->mCargo.mCount, inCargo) != this->mCargo.mData + this->mCargo.mCount; }  // 0x46fc0 (EEMImmediateCargoUnload; provisional name)
     // 0x229314: a free tile near inUnit for this unit (EEMPathTo; returns a distance; provisional name)
 
     // 0xc7486 (EEMessage.cpp's range; EEActiveGroup::SpreadAroundUnit/SpreadAroundResource call it): stats +0xd8 > 0 and the table
@@ -405,7 +405,7 @@ public:
     EETown* FindNearestTown();              // 0x1fa856 (the owner's town (EEPlayer +0x7d0) nearest the unit that contains it: EEMPatrol, EECPUnitManager, EECPCombatManager) (provisional name)
     float DistanceSquaredToTileXY(long inTileX, long inTileY);  // 0x4211d (EEPPatrolGroup::GetNearest; provisional name; u12a_small.rs)
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
-    unsigned long GetBuildQueueSize() { return this->mBuildQueue.size(); }
+    unsigned long GetBuildQueueSize() { return this->mBuildQueue.mCount; }
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
     // provisional name)
     unsigned long GetCommandType() const { return this->mCommand ? this->mCommand->mType : 0; }
@@ -420,7 +420,7 @@ public:
     void SetDisabled(bool inAway, long inReason);  // 0x1fe536 (logic bomb: (0, 0) on Stop, (1, 0x1c) on Update)
     // the RTSUnit/EEUnit slots EEComplexUnit overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85 unless
     // noted). Signatures as in the base classes
-    virtual ~EEComplexUnit() { this->FreeNode(); }               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
+    virtual ~EEComplexUnit();               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
     virtual void Invalidate();              // +0x04 0x1f6acb
     virtual void CopyFrom(RTSUnit* inUnit);    // +0x08 0x1f713d (cu_life.rs)
     virtual void SightOnHere() { this->SightOn(this->GetTileX(), this->GetTileY()); }             // +0x0c 0x1f5b5b: Virtual3C(tile)
@@ -477,8 +477,8 @@ public:
     void SetLocationXY(float inX, float inY, bool inUpdateTiles);  // 0x1fe73b: MoveToLocation, then the 2D location (provisional name)
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
-    EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue[inIndex]; }
-    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.begin(), this->mBuildQueue.end(), inTechnology) != this->mBuildQueue.end(); }  // 0x937dd (the main group's technology buttons) (provisional name)
+    EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue.mData[inIndex]; }
+    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.mData, this->mBuildQueue.mData + this->mBuildQueue.mCount, inTechnology) != this->mBuildQueue.mData + this->mBuildQueue.mCount; }  // 0x937dd (the main group's technology buttons) (provisional name)
     bool ReleaseHeld(EEComplexUnit* inUnit);  // 0x1fca95: removes inUnit from mHeldUnits
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
@@ -505,15 +505,13 @@ public:
     // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
     // 0x1fac37, the dtor 0x1f5ba7 (member dtors) and the slots' Load/Save (FSFile Read/Write overloads give the
     // scalar types). Container element types inferred unless a named COMDAT gives them.
-    std::vector<EEProductionEntry> mBuildQueue;  // +0x048 the production queue (8-byte elements: `_Buy` 0x14823b)
-    std::deque<EEUnit*> mCitizenBuildQueue;  // +0x058 (POD elements; dtor 0x2003a4)
-    std::vector<EEComplexUnit*> mCargo;            // +0x06c the cargo (EEUGUnloadTransport 0x2288ea: _Ptrit<EEUnit*>::operator+)
+    // +0x048 mBuildQueue: the record's (a Rust-owned array of EEProductionEntry, units round 18)
+    // +0x058 mCitizenBuildQueue, +0x0a0 mIgnoredTargets: the record's (Rust-owned arrays, units round 18; were deques)
+    // +0x06c mCargo: the record's (a Rust-owned array, units round 18)
     EEWaypointList mWaypoints;              // +0x07c the path (a Rust list)
     std::vector<EEUnitVectorItem> mGoalQueues;  // +0x090 (0x28-byte polymorphic elements: `_Buy` 0x10918a multiplies by 40, dtor 0x776bb)
-    std::deque<EEComplexUnitAttacker> mIgnoredTargets;  // +0x0a0 the attackers (IgnoreTarget)
-    std::vector<EEComplexUnit*> mHeldUnits;  // +0x0b4
+    // +0x0b4 mHeldUnits, +0x0cc mUnitVariables, +0x194 mBoundedPathTiles: the record's (Rust-owned arrays, units round 18)
     UList<EEComplexUnit*> mContacts;                // +0x0c4 (4-byte data: the node's next at +8; dtor 0x200d66)
-    std::vector<long> mUnitVariables;       // +0x0cc
     // +0x0dc mU0DC (U2DPoint<float>: Save is U2DPoint<float>::Save, COMDAT 0x5f53fc), +0x10c mProjectileStart,
     // +0x118 mInitialContactLocation, +0x124 mLastMapPosition, +0x17c mAngularVelocity, +0x188 mOrientation, +0x1ac
     // mColor and +0x1c4 mPatrolGroup: the record EeUnitsComplexUnitFields's (units round 17)
@@ -524,7 +522,6 @@ public:
     // source location; switching every reader to the accessor changed no row)
     // New (R5b.4): an EEUnitStoreModel (GEPhysicalModel's layout; its location setters report to the unit store)
     EEUnitStoreModel mPhysicalModel;        // +0x130
-    std::vector<U2DPoint<long> > mBoundedPathTiles;  // +0x194 (filled from EEGetUnitTiles's vector 0x2373bd; assigned with operator= 0x1a4f4 at 0x419ccb)
     // +0x1b8..+0x20c and +0x25c, the pointer members (mOrbitals, mWheels, mLauncherClass, mActiveGroup,
     // mPreviousPart, mNextPart, mHomeBase, mContainer, mLastAttacker, mOwner, mHolder, mCommand, mActiveGoal,
     // mGoalState, mLastResource, mGatheredResource, mMine, mHerd, mTurretAngles, mBehavior, mBlockingUnit, mSound):

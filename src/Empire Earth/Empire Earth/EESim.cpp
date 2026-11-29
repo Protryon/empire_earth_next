@@ -171,11 +171,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
         break;
     case O::ComplexSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), false, (int32_t)false);
         break;
-    case O::IgnoredSave: return P64(new std::deque<EEComplexUnitAttacker>(CX->mIgnoredTargets));
-    case O::IgnoredRestore: CX->mIgnoredTargets = *(std::deque<EEComplexUnitAttacker>*)a[0];
-        break;
-    case O::IgnoredFree: delete (std::deque<EEComplexUnitAttacker>*)p;
-        break;
     case O::SearchAlongList: EESearchTargetAlongList(CX, (long)a[0], (long)a[1], f[0]);
         break;
     case O::NewAttackUnit: return P64(EEUGRust::NewAttackUnit(CX, (EEComplexUnit*)a[0], false, false));

@@ -47,9 +47,6 @@ static EEComplexUnit* LoadedComplexUnit(unsigned long inID) { return EEUnitCast<
 
 static void RestoreLoadedContacts() { ee_units_dop_body(EE_UNITS_DOP_DO_RESTORE_CONTACTS, NULL, NULL, 0, 0); }  // dop_file.rs
 
-// the load's scratch values: the build queue entry's second, the slot of the next held unit or unit variable
-static unsigned long sLoadSecond;
-static size_t sLoadSlot;
 
 // A unit's Load (inLoad) or Save: the Rust body (ee_units unit_load.rs, unit_save.rs) over the records of the unit's
 // parts (inDepth 0: RTSUnit's alone, 1: with EEUnit's, 2: with EEComplexUnit's, whose load has a stand-in goal queue
@@ -68,17 +65,9 @@ long EEUnitFile(bool inLoad, RTSUnit* inUnit, int inDepth, unsigned long inMajor
 }
 
 // RepairPointers's locals (the cargo and research kept, the new turret angles)
-static std::vector<EEComplexUnit*> sRepairCargo;
-static std::vector<EEProductionEntry> sRepairResearch;
 static float* sRepairTurrets;
 
 template <class T> static T* EEDopObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
-
-// an ignored target of dop_load.rs's six values (tile x, y, from x, y, unit id, time)
-static EEComplexUnitAttacker EEDopAttacker(const int64_t* inValues)
-{
-    return EEComplexUnitAttacker{(long)inValues[0], (long)inValues[1], (long)inValues[2], (long)inValues[3], (unsigned long)inValues[4], (unsigned long)inValues[5]};
-}
 
 template <class T> static uint64_t EEDopHandle(T* inObject) { return (uint64_t)(uintptr_t)inObject; }
 
@@ -98,32 +87,14 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     EEUnit* theSeen = EEDopObject<EEUnit>(inA);
     switch (inOp) {
     case EE_UNITS_DOP_BASE_REPAIR: return theUnit->EEUnit::RepairPointers((unsigned long)inB, (unsigned long)inC);
-    case EE_UNITS_DOP_BUILD_QUEUE_CLEAR: theUnit->mBuildQueue.clear(); return 0;
-    case EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR: theUnit->mCitizenBuildQueue.clear(); return 0;
-    case EE_UNITS_DOP_CARGO_CLEAR: theUnit->mCargo.clear(); return 0;
     case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
-    case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
-    case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue[(size_t)inB]))); return 0;
-    case EE_UNITS_DOP_CITIZEN_REFERENCE: theUnit->mCitizenBuildQueue[(size_t)inB]->Reference(); return 0;
-    case EE_UNITS_DOP_HAS_LOADED_ID: return ee_units_lists_has(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_LOADED_IDS, (unsigned long)inB);
+    case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue.mData[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue.mData[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_WORLD_COMPLEX: return EEDopHandle(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((unsigned long)inB)));
-    case EE_UNITS_DOP_REFERENCE: EEDopObject<RTSUnit>(inA)->Reference(); return 0;
-    case EE_UNITS_DOP_SCRATCH_CARGO_CLEAR: sRepairCargo.clear(); return 0;
-    case EE_UNITS_DOP_SCRATCH_CARGO_PUSH: sRepairCargo.push_back(theOther); return 0;
-    case EE_UNITS_DOP_CARGO_ASSIGN: theUnit->mCargo = sRepairCargo; return 0;
-    case EE_UNITS_DOP_ADD_REPATROL: ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_ADD_TO_REPATROL, (uint64_t)(int64_t)(uintptr_t)(void*)theUnit, 0, 0); return 0;
     case EE_UNITS_DOP_LOCATION_AUTO: return EELocationGoalCast(theGoal)->GetIsAutoWaypoint() == true;
     case EE_UNITS_DOP_BUILD_TECH: return (long)static_cast<EEUGRust*>(theGoal)->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1);
-    case EE_UNITS_DOP_PLAYER_PATROL_GROUP: return EEDopHandle(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(theUnit->GetPlayer(), EE_UNITS_PLAYER_DO_PATROL_GROUP, (unsigned long)USavedID(theUnit->mPatrolGroup), 0, 0, 0.0f))));
-    case EE_UNITS_DOP_HAS_CARGO_SELF: return theOther->HasCargo(theUnit);
-    case EE_UNITS_DOP_HAS_CARGO_ID: return theOther->HasCargo(reinterpret_cast<EEComplexUnit*>(theUnit->mUnitID));
     case EE_UNITS_DOP_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
-    case EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR: sRepairResearch.clear(); return 0;
-    case EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH: sRepairResearch.push_back(theUnit->mBuildQueue[(size_t)inB]); return 0;
-    case EE_UNITS_DOP_BUILD_QUEUE_ASSIGN: theUnit->mBuildQueue = sRepairResearch; return 0;
     case EE_UNITS_DOP_GATHERED_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mGatheredResource))));
-    case EE_UNITS_DOP_HAS_GHOSTS: return EESaveHasGhosts((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEFindLoadedGhost((unsigned long)inB));
     case EE_UNITS_DOP_MINE_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mMine))));
     case EE_UNITS_DOP_MODEL_PARTS: return (int64_t)theUnit->GetModel()->GetNumParts();
@@ -136,18 +107,13 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_POST_LOAD_TECHNOLOGY: gDataPreLoading->PostLoadTechnology(theUnit->GetPlayer()->mPlayerID, (long)inB); return 0;
     case EE_UNITS_DOP_OWN_TECH_NODE: return EEDopHandle(theUnit->GetTechTreeNode());
     case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
-    case EE_UNITS_DOP_HELD_RESOLVE: theUnit->mHeldUnits[(size_t)inB] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(theUnit->mHeldUnits[(size_t)inB]))); return 0;
-    case EE_UNITS_DOP_HELD_ERASE: theUnit->mHeldUnits.erase(theUnit->mHeldUnits.begin() + (size_t)inB); return 0;
-    case EE_UNITS_DOP_ADD_STRANDED: ee_units_lists_add(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)static_cast<EEUnit*>(theUnit)); return 0;
-    case EE_UNITS_DOP_HAS_LIVE_STATE: return EESaveHasLiveState((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_HELD_RESOLVE: theUnit->mHeldUnits.mData[(size_t)inB] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(theUnit->mHeldUnits.mData[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_BEHAVIOR_GET: return EEDopHandle(EEUnitBehavior::Get((unsigned long)inB));
     case EE_UNITS_DOP_DEFAULT_BEHAVIOR: return EEDopHandle(EEUnitBehavior::sTable[5]);
     case EE_UNITS_DOP_TAGS_EXCEEDED: return theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation] != NULL && theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation]->GetNumTagPoints() <= theUnit->mWeaponTagPoint;
     case EE_UNITS_DOP_LAST_RESOURCE_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mLastResource))));
     case EE_UNITS_DOP_AREA_EFFECTS_CLEAR: theUnit->mAreaEffects.Clear(); return 0;
     case EE_UNITS_DOP_AREA_EFFECTS_ITEMS_CLEAR: theUnit->mAreaEffects.mItems.clear(); return 0;
-    case EE_UNITS_DOP_MAKE_AREA_EFFECTS: ee_units_cu_body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, theUnit, 0, 0, 0); return 0;
-    case EE_UNITS_DOP_HAS_RUNNING_STATE: return EESaveHasRunningState((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL: return EELocationGoalCast(theGoal) != NULL && EELocationGoalCast(theGoal)->GetIsAutoWaypoint();
     case EE_UNITS_DOP_FIRST_QUEUE_POP_BACK: (theUnit->mGoalQueues[0]).GoalOp(3, 0, NULL); return 0;
     // dop_file.rs's
@@ -179,10 +145,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_CONTACTS_ADD: ee_units_cu_body(EE_UNITS_CU_DO_ADD_CONTACT, (sDopContacts[(size_t)inB].first.first), (int64_t)(uintptr_t)theOther, 0, 0); return 0;
     // dop_load.rs's live state at the first tick
     case EE_UNITS_DOP_IS_WORLD_UNIT: return static_cast<RTSUnit*>(theUnit) == gWorld.GetUnit((unsigned long)inB);
-    case EE_UNITS_DOP_IGNORED_TARGETS_CLEAR: theUnit->mIgnoredTargets.clear(); return 0;
-    case EE_UNITS_DOP_IGNORED_TARGETS_PUSH: theUnit->mIgnoredTargets.push_back(EEDopAttacker(EEDopObject<const int64_t>(inA))); return 0;
-    case EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR: theUnit->mBoundedPathTiles.clear(); return 0;
-    case EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH: theUnit->mBoundedPathTiles.push_back(U2DPoint<long>((long)inB, (long)inC)); return 0;
     case EE_UNITS_DOP_SET_FRAME: theUnit->mPhysicalModel.SetFrame((unsigned long)inB); return 0;
     case EE_UNITS_DOP_MODEL_PARTS_OR_ZERO: return theUnit->GetModel() != NULL ? (int64_t)theUnit->GetModel()->GetNumParts() : 0;
     // dop_more.rs's (the doppelganger's Reset, Clear, RepairPointers; the unit's FinishLoad)
@@ -193,7 +155,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOPX_LOAD_MEDIA: return EEDopObject<EEModel>(inA)->LoadMedia();
     case EE_UNITS_DOPX_CLAMP_FRAME: theDop->mFrame = min(theDop->mFrame, EEDopObject<EEModel>(inA)->mModel->GetFrameCount() - 1); return 0;
     case EE_UNITS_DOPX_ADD_TO_TILES: ee_units_dm_body(EE_UNITS_DM_DO_ADD_TO_TILES, static_cast<EEDoppelganger*>(theDop), theDop->mTileX, theDop->mTileY, theDop->mUnit->mUnitClass->GetUnitType() == kUnitTypeAirport); return 0;
-    case EE_UNITS_DOPX_FREE: gDoppelgangerManager.Free(theDop); return 0;
     case EE_UNITS_DOPX_FINISH_FRACTIONS: ee_units_unit_finish_fractions(theUnit, &(sDopMaxima = EeUnitsFinishLoadIn{theUnit->mStats->mMaxHitPoints, theUnit->mStats->mFlightTime, theUnit->GetUnitClass()->mGarrisonCapacity, theUnit->mStats->mPower})); return 0;
     case EE_UNITS_DOPX_OLD_FOUNDATION: return theUnit->mIsFoundation = theUnit->GetUnitClass()->IsLandBuilding() && theUnit->GetUnitClass()->GetUnitType() != kUnitTypeFarm && !theUnit->mIsBuilt && theUnit->GetHitPoints() == 1;
     case EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA: theUnit->GetPlayer()->UnloadUnitClassMedia(theUnit->GetUnitClass()->GetUnitType()); return 0;
@@ -236,22 +197,12 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
         default: return 0;
         }
     // ---- dop_save.rs's statements
-    case EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE: io->i = (int64_t)theComplex->mCitizenBuildQueue.size(); return 0;
-    case EE_UNITS_DOPS_CITIZEN_VALID: io->i = theComplex->mCitizenBuildQueue[inIndex]->mIsValid; return 0;
-    case EE_UNITS_DOPS_CITIZEN_ID: io->i = (int64_t)theComplex->mCitizenBuildQueue[inIndex]->mUnitID; return 0;
     case EE_UNITS_DOPS_WAYPOINT_COUNT: io->i = (int64_t)theComplex->mWaypoints.size(); return 0;
     case EE_UNITS_DOPS_WAYPOINT_SAVE_LOCATION: return theComplex->mWaypoints[inIndex].mLocation.Save(outFile);
     case EE_UNITS_DOPS_WAYPOINT_DISTANCE: io->f = theComplex->mWaypoints[inIndex].mDistance; return 0;
     case EE_UNITS_DOPS_WAYPOINT_START_DISTANCE: io->f = theComplex->mWaypoints[inIndex].mStartDistance; return 0;
     case EE_UNITS_DOPS_MODEL_PARTS: io->i = (int64_t)theComplex->GetModel()->GetNumParts(); return 0;
     case EE_UNITS_DOPS_GOAL_QUEUE_SAVE: return theComplex->mGoalQueues[inIndex].Save(theContext.mMajorVersion, theContext.mMinorVersion, outFile);
-    case EE_UNITS_DOPS_IGNORED_COUNT: io->i = (int64_t)theComplex->mIgnoredTargets.size(); return 0;
-    case EE_UNITS_DOPS_IGNORED_TILE_X: io->i = theComplex->mIgnoredTargets[inIndex].mTileX; return 0;
-    case EE_UNITS_DOPS_IGNORED_TILE_Y: io->i = theComplex->mIgnoredTargets[inIndex].mTileY; return 0;
-    case EE_UNITS_DOPS_IGNORED_FROM_X: io->i = theComplex->mIgnoredTargets[inIndex].mFromX; return 0;
-    case EE_UNITS_DOPS_IGNORED_FROM_Y: io->i = theComplex->mIgnoredTargets[inIndex].mFromY; return 0;
-    case EE_UNITS_DOPS_IGNORED_UNIT_ID: io->i = (int64_t)theComplex->mIgnoredTargets[inIndex].mUnitID; return 0;
-    case EE_UNITS_DOPS_IGNORED_TIME: io->i = (int64_t)theComplex->mIgnoredTargets[inIndex].mTime; return 0;
     case EE_UNITS_DOPS_PATH_GOAL: io->b = gPathManager.GetPathGoal(theComplex, sSaveGoalTile) ? 1 : 0; return 0;
     case EE_UNITS_DOPS_TILE_SAVE: return sSaveGoalTile.Save(outFile);
     case EE_UNITS_DOPS_TILE_RESET: sSaveGoalTile = U2DPoint<long>(); return 0;
@@ -293,17 +244,6 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
         switch (inIndex) {
         case EE_UNITS_UNIT_LOAD_SET_TURRETS: ee_units_cu_more(EE_UNITS_CUM_DO_RESIZE_TURRETS, theComplex, (int64_t)(unsigned long)((long)io->i), 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); return 0;
         // dop_load.rs's sections
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR: theComplex->mBuildQueue.clear(); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND: sLoadSecond = (unsigned long)io->i; return 0;
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH: theComplex->mBuildQueue.push_back(EEProductionEntry{(long)io->i, sLoadSecond}); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR: theComplex->mCitizenBuildQueue.clear(); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH: theComplex->mCitizenBuildQueue.push_back(reinterpret_cast<EEUnit*>((unsigned long)io->i)); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR: theComplex->mCargo.clear(); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH: theComplex->mCargo.push_back(reinterpret_cast<EEComplexUnit*>((unsigned long)io->i)); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE: theComplex->mHeldUnits.resize((long)io->i, NULL); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_SLOT: sLoadSlot = (size_t)io->i; return 0;
-        case EE_UNITS_UNIT_LOAD_SET_HELD_UNIT: theComplex->mHeldUnits[sLoadSlot] = reinterpret_cast<EEComplexUnit*>((unsigned long)io->i); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE: theComplex->mUnitVariables[sLoadSlot] = (long)io->i; return 0;
         case EE_UNITS_UNIT_LOAD_SET_LIVE_REGISTER:
             EEAfterLoad([theSelf = theComplex, theID = (uint32_t)theComplex->mUnitID,
                          theLive = std::shared_ptr<void>((void*)(uintptr_t)io->i, &ee_units_unit_live_free)]() { ee_units_unit_live_apply(theSelf, theID, theLive.get()); });

@@ -131,8 +131,6 @@ void EEWorldLayoutRegister()
     theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
     theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
-    theLayout.complex_cargo = offsetof(EEComplexUnit, mCargo);
-    theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
@@ -160,9 +158,6 @@ void EEWorldLayoutRegister()
     theLayout.graphic_effect_fields = EERecordBaseOffset<EEGraphicEffect, EeDataGraphicEffectFields>();
     // the units' saves (the units' state lane: unit_save_views.rs)
     const size_t theModelAt = offsetof(EEComplexUnit, mPhysicalModel);
-    theLayout.complex_held_units = offsetof(EEComplexUnit, mHeldUnits);
-    theLayout.complex_unit_variables = offsetof(EEComplexUnit, mUnitVariables);
-    theLayout.complex_bounded_path_tiles = offsetof(EEComplexUnit, mBoundedPathTiles);
     theLayout.complex_waypoints = offsetof(EEComplexUnit, mWaypoints);
     theLayout.complex_contacts_head = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mHead);
     theLayout.complex_contacts_count = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mCount);

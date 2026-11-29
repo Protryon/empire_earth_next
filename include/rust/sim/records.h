@@ -2081,6 +2081,76 @@ struct EEEffectHandle {
   uint32_t mValue;
 };
 
+/// A Rust-owned array of `EEComplexUnit*` (units round 18: `mCargo`, `mHeldUnits`; were `std::vector`s): `mCount`
+/// elements at `mData` (NULL while nothing was allocated), room for `mCapacity` (world unit_arrays.rs).
+struct EeUnitsComplexUnitArray {
+  class EEComplexUnit **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
+/// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
+/// build entry stride and offsets are derived from it (layout.rs).
+struct EEProductionEntry {
+  long mTechnology;
+  long mFlag;
+};
+
+/// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsProductionArray {
+  EEProductionEntry *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of `long`s (units round 18: `mUnitVariables`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsLongArray {
+  long *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of tiles (units round 18: `mBoundedPathTiles`; was a `std::vector<U2DPoint<long> >`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsTileArray {
+  EeUnitsTilePoint *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsUnitArray {
+  class EEUnit **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
+/// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
+struct EEComplexUnitAttacker {
+  /// the attacked unit's tile
+  long mTileX;
+  long mTileY;
+  /// the attacker's tile
+  long mFromX;
+  long mFromY;
+  unsigned long mUnitID;
+  /// the game time the entry runs out (the tick's time plus 30000)
+  unsigned long mTime;
+};
+
+/// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsIgnoredArray {
+  EEComplexUnitAttacker *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
 /// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
@@ -2270,6 +2340,20 @@ struct EeUnitsComplexUnitFields {
   GEColor mColor;
   /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
   EeUnitsPatrolGroup *mPatrolGroup;
+  /// +0x06c the cargo
+  EeUnitsComplexUnitArray mCargo;
+  /// +0x048 the production queue
+  EeUnitsProductionArray mBuildQueue;
+  /// +0x0b4
+  EeUnitsComplexUnitArray mHeldUnits;
+  /// +0x0cc the script's unit variables (3 when made)
+  EeUnitsLongArray mUnitVariables;
+  /// +0x194 the tiles the path is bounded to
+  EeUnitsTileArray mBoundedPathTiles;
+  /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
+  EeUnitsUnitArray mCitizenBuildQueue;
+  /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
+  EeUnitsIgnoredArray mIgnoredTargets;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
@@ -2688,28 +2772,6 @@ struct EeUnitsUnitClassUpgradeLinks {
   class EESoundObject *mDeathSound;
   class EESoundObject *mAcknowledgeSounds[2];
   class EESoundObject *mSelectionSounds[2];
-};
-
-/// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
-/// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
-/// build entry stride and offsets are derived from it (layout.rs).
-struct EEProductionEntry {
-  long mTechnology;
-  long mFlag;
-};
-
-/// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
-/// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
-struct EEComplexUnitAttacker {
-  /// the attacked unit's tile
-  long mTileX;
-  long mTileY;
-  /// the attacker's tile
-  long mFromX;
-  long mFromY;
-  unsigned long mUnitID;
-  /// the game time the entry runs out (the tick's time plus 30000)
-  unsigned long mTime;
 };
 
 /// A template's numbers (`EEAreaEffectTemplate`'s members under their C++ names; its graphic effects and media are
