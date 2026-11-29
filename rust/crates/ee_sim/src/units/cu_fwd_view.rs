@@ -202,7 +202,7 @@ unsafe fn sight_here(unit: u64, on: bool) -> i64 {
 ///
 /// # Safety
 /// A live unit.
-unsafe fn is_foundation(unit: u64) -> i64 {
+pub(crate) unsafe fn is_foundation(unit: u64) -> i64 {
     // SAFETY: the caller's contract
     i64::from(unsafe { is_complex(unit) && *(std::ptr::addr_of!((*cx(unit)).mIsFoundation) as *const u8) != 0 })
 }

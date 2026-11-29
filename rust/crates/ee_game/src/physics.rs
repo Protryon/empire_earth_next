@@ -450,6 +450,7 @@ const WIND_DRIFT: f32 = 0.005;
 // ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
 /// A loaded game's fixup: a C++ `std::function<void()>*` (EEAfterLoad's) or a Rust body's (ee_sim's, through
 /// game_hooks.rs), in one queue so they run in the order they were queued.
+#[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
 enum Fixup {
     Cpp(P),
     Rust(Box<dyn FnOnce() + Send>),
@@ -471,6 +472,7 @@ pub extern "C" fn ee_physics_after_load(last: bool, fixup: *mut c_void) {
 }
 
 /// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
+#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
     queue_fixup(false, Fixup::Rust(fixup));
 }

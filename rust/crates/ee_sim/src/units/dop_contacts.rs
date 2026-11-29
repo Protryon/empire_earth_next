@@ -28,6 +28,7 @@ fn lock(m: &'static Mutex<Vec<Loaded>>) -> std::sync::MutexGuard<'static, Vec<Lo
 
 /// The load's statements on the lists and the fixups (`EE_UNITS_UNIT_LOAD_SET`'s and `_GET`'s) for the complex unit
 /// `unit` being read (None: not one of them).
+#[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
 pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64> {
     use crate::units::unit_load::EE_UNITS_UNIT_LOAD_SET;
     Some(match (op, index) {

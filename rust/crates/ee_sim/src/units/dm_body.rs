@@ -625,6 +625,11 @@ pub(crate) mod game {
                     }
                     return 0;
                 }
+                EE_UNITS_DM_IS_FOUNDATION => {
+                    // SAFETY: a live unit's complex unit's virtual IsFoundation
+                    let complex = unsafe { (*crate::units::rec::unit(a)).mComplexUnit } as usize as u64;
+                    return unsafe { crate::units::cu_fwd_view::is_foundation(complex) };
+                }
                 EE_UNITS_DM_DG_WRITE_BOOL => return i64::from(file.write_bool(b != 0)),
                 EE_UNITS_DM_DG_WRITE_ULONG => return i64::from(file.write_u32(b as std::os::raw::c_ulong as u32)),
                 EE_UNITS_DM_DG_REFERENCE => {

@@ -40,7 +40,7 @@ struct Context {
 thread_local! {
     /// the shared locals of the original's operations: the path goal's tile, the loaded location, the loaded waypoint
     static GOAL_TILE: Cell<U2DPointLong> = const { Cell::new(U2DPointLong { x: 0, y: 0 }) };
-    static LOCATION: Cell<GeTransformation> = Cell::new(GeTransformation::IDENTITY);
+    static LOCATION: Cell<GeTransformation> = const { Cell::new(GeTransformation::IDENTITY) };
     static WAYPOINT: Cell<crate::units::waypoints::EeUnitsWaypoint> =
         Cell::new(crate::units::waypoints::EeUnitsWaypoint::default());
 }
@@ -52,6 +52,7 @@ thread_local! {
 /// which includes no function header.)
 /// cbindgen:ignore
 #[no_mangle]
+#[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
 pub unsafe extern "C" fn ee_units_unit_file(
     load: bool,
     unit: *mut c_void,
@@ -108,6 +109,7 @@ unsafe extern "C" fn operation(ctx: *mut c_void, op: i32, index: u32, io: *mut E
 ///
 /// # Safety
 /// As [`operation`].
+#[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 unsafe fn statement(ctx: &Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
     let file = ctx.file;
     let mut f = CppFile(file);

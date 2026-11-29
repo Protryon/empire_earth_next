@@ -2519,6 +2519,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
 ///
 /// # Safety
 /// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.
+#[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) unsafe fn dop_view(
     op: i32,
     unit: u64,
@@ -2693,6 +2694,24 @@ pub(crate) unsafe fn dop_view(
                     power: (*stats).mPower,
                 };
                 crate::units::unit_load::ee_units_unit_finish_fractions(u.cx(), &input);
+                0
+            }
+            // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)
+            EE_UNITS_DOP_SEEN_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
+            EE_UNITS_DOP_FOUNDATION_OF => {
+                (*fields()).mIsFoundation = crate::units::cu_fwd_view::is_foundation(a) != 0;
+                0
+            }
+            EE_UNITS_DOPX_ADD_TO_TILES => {
+                let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit as usize as u64;
+                let airport = (*crate::units::rec::class(seen)).mUnitType == 66; // kUnitTypeAirport
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
+                    p(unit),
+                    (*fields()).mTileX as i64,
+                    (*fields()).mTileY as i64,
+                    i64::from(airport),
+                );
                 0
             }
             // units round 18 (fork B): the complex doppelganger's transformation, a record member now
