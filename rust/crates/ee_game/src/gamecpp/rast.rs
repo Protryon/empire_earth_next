@@ -14,13 +14,14 @@ use ee_render::dx7::draw_ffi::{
     ee_dx7r_draw_water, ee_dx7r_light_terrain, ee_dx7r_transform_to_camera,
 };
 use ee_render::dx7::rastobj::{
-    ee_dx7r_card_flag, ee_dx7r_clear, ee_dx7r_remove_all_lights, ee_dx7r_set, ee_dx7r_set_blending, ee_dx7r_set_color,
-    ee_dx7r_set_culling, ee_dx7r_set_float, ee_dx7r_set_fog_range, ee_dx7r_set_viewport, EeDx7RastColor, EeDx7RastSet,
-    EeDx7Rasterizer,
+    ee_dx7r_card_flag, ee_dx7r_clear, ee_dx7r_deactivate, ee_dx7r_remove_all_lights, ee_dx7r_set, ee_dx7r_set_blending,
+    ee_dx7r_set_color, ee_dx7r_set_culling, ee_dx7r_set_float, ee_dx7r_set_fog_range, ee_dx7r_set_viewport,
+    ee_dx7r_show_scene, ee_dx7r_video_memory, EeDx7RastColor, EeDx7RastSet, EeDx7Rasterizer,
 };
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
-    ee_ge_rast_screen, ee_ge_rast_screen_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRasterizer,
+    ee_ge_rast_activate, ee_ge_rast_get, ee_ge_rast_ripple_values, ee_ge_rast_screen, ee_ge_rast_screen_set,
+    ee_ge_rast_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
@@ -28,7 +29,7 @@ use ee_render::ge::tmobj::{ee_ge_tm_get, ee_ge_tm_mesh_z, ee_ge_tm_visible_row_p
 use ee_render::gestate::{GEBlendFactor, GECompareFunction, GECullMode, GEZBufferMode};
 use ee_render::geval::viewport::GeViewport;
 
-use super::{h, hp, O};
+use super::{hp, O};
 
 /// `kZBufferDisabled`.
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
@@ -51,11 +52,49 @@ pub(crate) struct Rast {
     screen: c_ulong,
 }
 
+/// `GERasterizer`'s members (lle/GERasterizer.h, whose static_assert checks this layout): `URust<EeGeRasterizer>
+/// mRust`, `EeDx7Rasterizer* mDX7`.
+#[repr(C)]
+struct GeRasterizerCxx {
+    ge: *mut EeGeRasterizer,
+    dx7: *mut EeDx7Rasterizer,
+}
+
+/// `gRasterizer`'s two Rust objects (`mRust`, `mDX7`); null before the start-up selects one.
+pub(crate) fn rasterizer_objects() -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
+    objects_of(super::globals::get!(gRasterizer))
+}
+
+/// A `GERasterizer*`'s two Rust objects (null for null).
+fn objects_of(rasterizer: *mut c_void) -> (*mut EeGeRasterizer, *mut EeDx7Rasterizer) {
+    let cxx = rasterizer as *const GeRasterizerCxx;
+    if cxx.is_null() {
+        return (std::ptr::null_mut(), std::ptr::null_mut());
+    }
+    // SAFETY: the live GERasterizer's two pointer members
+    unsafe { ((*cxx).ge, (*cxx).dx7) }
+}
+
+/// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
+pub(crate) fn screen_index() -> c_ulong {
+    super::records::settings().mScreenID as c_ulong
+}
+
 /// `gRasterizer` on `gScreenIndex`.
 pub(crate) fn rast() -> Rast {
-    let mut ge: *mut c_void = std::ptr::null_mut();
-    let dx7 = hp(O::RrObjects, 0, &[&mut ge as *mut *mut c_void as usize as i64]);
-    Rast { dx7: dx7 as *mut EeDx7Rasterizer, ge: ge as *mut EeGeRasterizer, screen: h(O::RrScreen, 0, &[]) as c_ulong }
+    rast_on(screen_index())
+}
+
+/// A `GERasterizer*` (one of `GERasterizer::GetRasterizer`'s) on a screen.
+pub(crate) fn rast_of(rasterizer: *mut c_void, screen: c_ulong) -> Rast {
+    let (ge, dx7) = objects_of(rasterizer);
+    Rast { dx7, ge, screen }
+}
+
+/// `gRasterizer` on a screen.
+pub(crate) fn rast_on(screen: c_ulong) -> Rast {
+    let (ge, dx7) = rasterizer_objects();
+    Rast { dx7, ge, screen }
 }
 
 impl Rast {
@@ -125,6 +164,85 @@ impl Rast {
     /// `SetLighting`.
     pub(crate) fn set_lighting(self, state: u32) {
         self.set(EeDx7RastSet::Lighting, state)
+    }
+    /// `SetColorKeying`.
+    pub(crate) fn set_color_keying(self, state: u32) {
+        self.set(EeDx7RastSet::ColorKeying, state)
+    }
+    /// `SetShading`.
+    pub(crate) fn set_shading(self, state: u32) {
+        self.set(EeDx7RastSet::Shading, state)
+    }
+    /// `SetSpecular`.
+    pub(crate) fn set_specular(self, state: u32) {
+        self.set(EeDx7RastSet::Specular, state)
+    }
+    /// `SetDithering`.
+    pub(crate) fn set_dithering(self, state: u32) {
+        self.set(EeDx7RastSet::Dithering, state)
+    }
+    /// `SetAntiAliasing`.
+    pub(crate) fn set_anti_aliasing(self, state: u32) {
+        self.set(EeDx7RastSet::AntiAliasing, state)
+    }
+    /// `SetAlphaTesting`.
+    pub(crate) fn set_alpha_testing(self, state: u32) {
+        self.set(EeDx7RastSet::AlphaTesting, state)
+    }
+    /// `SetAlphaTestingCompareState`.
+    pub(crate) fn set_alpha_compare(self, compare: u32) {
+        self.set(EeDx7RastSet::AlphaTestingCompareState, compare)
+    }
+    /// `SetWaitForVSync` (only recorded in the screen's state).
+    pub(crate) fn set_wait_for_vsync(self, state: bool) {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_screen_set(self.ge, self.screen, EeGeRastState::WaitForVSync, state as isize) }
+    }
+    /// `SetWaterRippleEffect`.
+    pub(crate) fn set_water_ripple(self, ripple: &[f32; 3]) {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_ripple_values(self.ge, ripple[0], ripple[1], ripple[2]) }
+    }
+    /// `ShowScene`.
+    pub(crate) fn show_scene(self) -> i32 {
+        // SAFETY: the live rasterizer
+        unsafe { ee_dx7r_show_scene(self.dx7, self.screen) }
+    }
+    /// `Activate`.
+    pub(crate) fn activate(self) -> i64 {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_activate(self.ge) as i64 }
+    }
+    /// `Deactivate`.
+    pub(crate) fn deactivate(self) -> i32 {
+        // SAFETY: the live rasterizer
+        unsafe { ee_dx7r_deactivate(self.dx7) }
+    }
+    /// `GetIsActivated`.
+    pub(crate) fn is_activated(self) -> bool {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::IsActivated) != 0 }
+    }
+    /// `GetScreenCount`.
+    pub(crate) fn screen_count(self) -> c_ulong {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_get(self.ge, EeGeRastVal::ScreenCount) as c_ulong }
+    }
+    /// `GetScreen(screen)`: the screen's `GEScreen*`.
+    pub(crate) fn screen_object(self) -> *mut c_void {
+        self.screen_state().screen
+    }
+    /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
+    pub(crate) fn total_video_memory(self) -> (i32, c_ulong) {
+        let mut bytes: c_ulong = 0;
+        // SAFETY: the live rasterizer; our output
+        let r = unsafe { ee_dx7r_video_memory(self.dx7, self.screen, true, &mut bytes) };
+        (r, bytes)
+    }
+    /// `SetScreenID`.
+    pub(crate) fn set_screen_id(self, id: c_ulong) {
+        // SAFETY: the live rasterizer
+        unsafe { ee_ge_rast_set(self.ge, EeGeRastVal::ScreenId, id as isize) }
     }
     /// `SetShadingColorSource`.
     pub(crate) fn set_shading_color_source(self, source: u32) {

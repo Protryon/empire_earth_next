@@ -42,12 +42,6 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { digest: FNV_OFFSET, calls: 0, tick: 0, kinds: [0; 128] });
 
-#[cfg(not(test))]
-extern "C" {
-    /// `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
-    fn ee_units_uu_host_ticks() -> u32;
-}
-
 /// "UUTL", the record's tag (the first letter in the low byte)
 const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 
@@ -57,8 +51,8 @@ const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 pub(crate) fn host(which: i32, a: u32, b: u32, c: u32, d: u32) -> u32 {
     match which {
         0 => u32::from(crate::app::capture::ee_app_capture_active()),
-        // SAFETY: a plain C++ read
-        1 => unsafe { ee_units_uu_host_ticks() },
+        // `gPhysics != NULL ? gPhysics->mNumTicksDone : 0`
+        1 => crate::units::uu_cases::views::ticks(),
         _ => {
             crate::app::capture::commit(UUTL, &record(a, b, c, d));
             0

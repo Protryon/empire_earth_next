@@ -395,6 +395,14 @@ ee_refs! {
 
 // ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
 
+/// `&gGameState`.
+pub fn state() -> usize {
+    addr_of_mut!(gGameState) as usize
+}
+
+/// `EEGameState::mGameOptions`.
+pub const STATE_OPTIONS: usize = offset_of!(GameStateM, mGameOptions);
+
 /// `&gGamePreferences`.
 pub fn prefs() -> usize {
     addr_of_mut!(gGamePreferences) as usize
@@ -403,6 +411,13 @@ pub fn prefs() -> usize {
 /// `gGamePreferences.mSettings`' plain members (its base, EeAppSettingsFields).
 pub fn settings() -> *mut EeAppSettingsFields {
     (prefs() + PREFS_SETTINGS) as *mut EeAppSettingsFields
+}
+
+/// The settings' plain members in place: the C++ preference globals (gAntiAliasing, gScreenIndex, gModelDetail, ...)
+/// are references into them, so a Rust read or write here is the C++ global's.
+pub fn pref() -> &'static mut EeAppSettingsFields {
+    // SAFETY: gGamePreferences' storage lives as long as the program; C++ and Rust use it on the same threads as before
+    unsafe { &mut *settings() }
 }
 
 /// `EEGamePreferences::mSettings`.

@@ -73,13 +73,28 @@ def run_cargo(args, target=None):
     return subprocess.run([cargo(), *args], cwd=RUST, env=cargo_env(target)).returncode
 
 
-def ensure(target=None):
-    """Builds ee_game for the target if it is out of date; returns the static library's path."""
+def ensure(target=None, features=()):
+    """Builds ee_game for the target if it is out of date; returns the static library's path. features: ee_game's
+    cargo features (tools/build.py --test-profile: test_profile); such a build's library is also linked as
+    ee_game-<features>.lib beside the default one (cargo copies each build's library to the same name: a later
+    default build must not change what a test-profile link reads)."""
     target = target or host_target()
-    code = run_cargo(["build", "--release", "-p", "ee_game", "--target", TRIPLES[target]], target)
+    args = ["build", "--release", "-p", "ee_game", "--target", TRIPLES[target]]
+    if features:
+        args += ["--features", ",".join(features)]
+    code = run_cargo(args, target)
     if code:
         sys.exit(f"cargo build for {target} failed ({code})")
-    return lib_path(target)
+    lib = lib_path(target)
+    if not features:
+        return lib
+    kept = lib.with_name(f"{lib.stem}-{'-'.join(features)}{lib.suffix}")
+    kept.unlink(missing_ok=True)
+    try:
+        os.link(lib, kept)
+    except OSError:
+        shutil.copy2(lib, kept)
+    return kept
 
 
 def fmt_packages():

@@ -48,8 +48,11 @@ enum {
 };
 
 #include "lle/LLEForward.h"
-LLE_API extern UString gStartupVolume;    // (below)
-LLE_API extern UString gStartupDirectory;
+#include "rust/base/ustring.h"
+// The startup volume and directory (FSInitialize sets them): Rust-owned strings (ee_base ustring handle.rs
+// ee_ustring_startup_path; File System.cpp's globals until LLE/UI round 7), the names bound to them
+inline UString& gStartupVolume = *reinterpret_cast<UString*>(ee_ustring_startup_path(false));
+inline UString& gStartupDirectory = *reinterpret_cast<UString*>(ee_ustring_startup_path(true));
 
 // The Error System is Rust's (rust/crates/ee_base/src/error): ESVerify reports a failed verification (file, line,
 // expression) on stderr, breaks into the debugger and aborts (a nested failure is ignored); ESRecordNativeError
@@ -192,6 +195,5 @@ inline unsigned long UMCeilUnsigned(float inValue)
 }
 #endif
 
-// ---- Startup paths gStartupVolume, gStartupDirectory (above; File System.cpp defines them)
 
 #endif

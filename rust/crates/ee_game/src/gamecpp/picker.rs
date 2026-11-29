@@ -222,7 +222,7 @@ fn facts(unit: P) -> EeGfxPickUnit {
 
 extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
     let unit = unit as P;
-    EeGfxPickFindUnit { facts: facts(unit), tile_x: h(O::PkUnitTileX, unit, &[]) as i32 }
+    EeGfxPickFindUnit { facts: facts(unit), tile_x: (crate::gamecpp::records::rts(unit).mTileX as i64) as i32 }
 }
 
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {
@@ -305,7 +305,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P 
         viewport: unsafe { *(hp(O::PzViewport, picker, &[]) as *const GeViewport) },
         orthographic: h(O::PzOrthographic, picker, &[]) != 0,
         show_hidden: h(O::PzShowHidden, picker, &[]) != 0,
-        free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
+        free_camera: super::globals::get!(gFreeCamera),
         window_width: h(O::PzWindowWidth, 0, &[]) as u32,
     };
     let (e, n) = entries(picker);
