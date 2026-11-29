@@ -413,6 +413,14 @@ mod game {
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
         en(op, p, a, 0) as usize as *mut c_void
     }
+    /// `gWorld.mScenarioManager`'s record (NULL without a manager): the editor's debug-ids flag.
+    pub fn manager_fields() -> *mut EeScenarioManagerFields {
+        let manager = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+        if manager.is_null() {
+            return std::ptr::null_mut();
+        }
+        en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, manager, 0) as *mut EeScenarioManagerFields
+    }
     fn active() -> bool {
         crate::app::capture::ee_app_capture_active()
     }

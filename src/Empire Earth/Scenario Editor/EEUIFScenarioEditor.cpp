@@ -383,6 +383,19 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_FORM_CLOSE: theForm->UIForm::Close();
         return 0;
+    // the editor events' statements made in C++ (editor_tabsx.rs sex; once EESEEvents.cpp's), the civilization builder
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_CENTER_UNIT: ee_screens_ga_set_unit(static_cast<EEARust*>(static_cast<EEAction*>(p[0])), theForm->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
+        return 0;
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_CENTER_LOCATION: static_cast<EEARust*>(static_cast<EEAction*>(p[0]))->SetLocation((long)i[0], (long)i[1]);
+        return 0;
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_SAVE_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_SAVE)));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_TEST_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_TEST)));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT:
+        gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 0))),
+                                       reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 1))));
+        return 0;
+    case EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: return (int32_t)gUserInterface->OpenCivilizationBuilder(&theForm->mC1A0, true);
     case EE_SCREENS_SEFMX_NEW_EXIT_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_EXIT)));
     case EE_SCREENS_SEFMX_POST_ACTION: gUserInterface->PostAction(static_cast<EEAction*>(p[0]));
         return 0;

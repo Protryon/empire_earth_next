@@ -181,6 +181,12 @@ pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
 /// the thread p0's `mThread->Post(i0, p2, NULL, true)`.
 pub const EE_SCREENS_SEFMX_REFERENCE: u32 = 5000;
 pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
+/// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
+/// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
+pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
+/// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
+/// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
+pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
 /// `gWorld.RebuildActiveUnits()`; `gUIManager->mInScenarioEditor == true`.
 pub const EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: u32 = 117;
 pub const EE_SCREENS_SEFMX_IN_EDITOR: u32 = 118;

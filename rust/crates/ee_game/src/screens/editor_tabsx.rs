@@ -930,7 +930,6 @@ mod sys {
         pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seelx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_sex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
     }
 }
@@ -948,7 +947,50 @@ macro_rules! statements {
 statements!(sempx, ee_screenscpp_sempx);
 statements!(seelx, ee_screenscpp_seelx);
 statements!(seupx, ee_screenscpp_seupx);
-statements!(sex, ee_screenscpp_sex);
+
+/// The editor events' statements (once EESEEvents.cpp's `ee_screenscpp_sex`): the debug-ids flag on the scenario
+/// manager's record, the place combo box's fill and first line, the tri-state check box's id and state on the
+/// toolkit's Rust objects; the actions made in C++ and the exit question are the form host's (`EE_SCREENS_SEFMX_SEX`
+/// plus the op).
+pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    use ee_ui::buttonobj::EeUiButtonCall;
+    use ee_ui::comboobj::EeUiComboCall;
+    use ee_ui::direct;
+    let by_id = |id: c_ulong| {
+        direct::form_call(p[1] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as isize, 0) as direct::Cpp
+    };
+    match op {
+        EE_SCREENS_SEX_DEBUG_IDS | EE_SCREENS_SEX_SET_DEBUG_IDS => {
+            let m = ee_sim::scenario::entry::manager_fields();
+            if m.is_null() {
+                return 0;
+            }
+            // SAFETY: the live scenario manager's record, no call out while it is read
+            unsafe {
+                if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
+                    (*m).mShowDebugIDs = i[0] != 0;
+                    0
+                } else {
+                    (*m).mShowDebugIDs as i32
+                }
+            }
+        }
+        EE_SCREENS_SEX_PLACE_FILL => {
+            let (label, combo) = (by_id(0x96d), by_id(0x999));
+            super::editor_trigx_ffi::ee_screens_trgx_fill_place(i[0] != 0, label, combo);
+            0
+        }
+        EE_SCREENS_SEX_PLACE_FIRST => {
+            direct::combo_call(by_id(0x999), EeUiComboCall::SetCurrentSelection, 0, 0);
+            0
+        }
+        EE_SCREENS_SEX_CHECK_ID => direct::with_fields(p[0] as direct::Cpp, |r| r.mId).unwrap_or(0) as i32,
+        EE_SCREENS_SEX_CHECK_STATE => {
+            direct::button_call(p[0] as direct::Cpp, EeUiButtonCall::TriCheckState, 0, 0).unwrap_or(0) as i32
+        }
+        _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
+    }
+}
 statements!(seex, ee_screenscpp_seex);
 
 /// The elevation tab's host (also the terrain tab's ops from 900): every op composed here.
