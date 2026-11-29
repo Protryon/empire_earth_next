@@ -1103,16 +1103,6 @@ size_t ee_ai_name_copy(uint8_t op,
                        uint8_t *buf,
                        size_t cap);
 
-extern int64_t ee_ai_next_host(int32_t op,
-                               void *player,
-                               int64_t a,
-                               int64_t b,
-                               int64_t c,
-                               void *out);
-
-/// appends to a C++ `std::string` (EECPNext.cpp)
-extern void ee_ai_next_string_append(void *string, const uint8_t *data, size_t len);
-
 /// Appends bytes to a `Vec<u8>` the host was given (`out` of the byte ops).
 ///
 /// # Safety
@@ -1183,14 +1173,6 @@ bool ee_ai_next_prepare(void *me);
 /// `me` is a live computer player with a placement and a tech tree; the simulation thread.
 void ee_ai_next_update(void *me,
                        unsigned long time);
-
-/// `EECPNextSaveState`: the state's bytes appended to `out` (a C++ `std::string`; nothing without a state) ->
-/// false when the script's memory could not be saved (logged; the rest of the block is written).
-///
-/// # Safety
-/// `me` is a live computer player, `out` a live `std::string`.
-bool ee_ai_next_save(void *me,
-                     void *out);
 
 /// `EECPNextLoadState`: the state from its bytes (made when missing) -> false when they are not a block.
 ///
@@ -1289,13 +1271,6 @@ void ee_ai_trace_profile(unsigned long player,
 /// `EECPOutOfSynchChecksum`: the computer players' share of the out-of-synch checksum (every player's resources;
 /// per computer player its pop cap, its town tile and its danger zones), in `unsigned long`.
 unsigned long ee_ai_out_of_synch_checksum();
-
-/// `EECPOutOfSynchDump` (TEST ONLY, EE-SIM's state dumps): the parts of the checksum per player and the computer
-/// players' own state, one line each, appended to `out` (a C++ `std::string`).
-///
-/// # Safety
-/// `out` is a live `std::string`.
-void ee_ai_out_of_synch_dump(void *out);
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace
 /// line ("EE-AI <ms> p0 sim hash ...").
@@ -1684,16 +1659,6 @@ int ee_ai_units_lua_find_site(void *l);
 /// `ai.shore(x, y, {sea, land, max})` -> x, y, sea, land: the nearest explored land tile, ring by ring, that
 /// touches water (of the water body `sea` when given) and lies on the land mass `land` when given
 int ee_ai_units_lua_shore(void *l);
-
-/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (a C++ `std::string`; nothing without a
-/// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
-/// that encodes to the same bytes).
-///
-/// # Safety
-/// `me` is a live computer player, `units` its per-unit state (or null), `out` a live `std::string`.
-void ee_ai_units_save(void *me,
-                      void *units,
-                      void *out);
 
 /// `EECPUnitsLoad`: the per-unit state from its bytes (made when missing; empty: none) -> false when they are not
 /// a block.

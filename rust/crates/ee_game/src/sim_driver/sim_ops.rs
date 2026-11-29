@@ -89,7 +89,6 @@ pub enum EeSimDriverSim {
     DmTownHullX,
     DmTownHullY,
 
-    DmCpDump,
     DmPathDump,
     DmUnitPlayerId,
     DmCxCommand,

@@ -3428,21 +3428,20 @@ pub unsafe extern "C" fn ee_ai_units_open(state: *mut c_void, player: *mut c_voi
 // The save (EECPUnitsSave, EECPUnitsLoad before; lane A, round 3): "EENU" (units_save.rs), saved with the computer
 // player from version 0.254
 
-/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (a C++ `std::string`; nothing without a
+/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (nothing without a
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
 ///
 /// # Safety
-/// `me` is a live computer player, `units` its per-unit state (or null), `out` a live `std::string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_save(me: *mut c_void, units: *mut c_void, out: *mut c_void) {
+/// `me` is a live computer player, `units` its per-unit state (or null).
+pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>) {
     if units.is_null() {
         return;
     }
     let n = ee_ai_units_state_save(units, std::ptr::null_mut(), 0);
     let mut bytes = vec![0u8; n];
     ee_ai_units_state_save(units, bytes.as_mut_ptr(), n);
-    crate::ai::next_game::string_append(out, &bytes);
+    out.extend_from_slice(&bytes);
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
         return;

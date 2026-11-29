@@ -24,9 +24,6 @@ void* EECPUnitsRust(const EEComputerPlayer* inPlayer);
 void EECPUnitsOnDealt(EEComputerPlayer* inPlayer, long inAmount, EEUnit* inVictim);
 void EECPUnitsOnAttackPlayer(EEComputerPlayer* inPlayer, long inPlayerID, bool inDefend);
 
-// the save (EEPPlayerHelper, from version 0.254): the held set, the pending events, the forwarding map, the reflex
-// switches, the enemy memory; empty: none
-void EECPUnitsSave(const EEComputerPlayer* inPlayer, std::string& outBytes);
 void EECPUnitsDelete(EEComputerPlayer* inPlayer);
 
 #endif

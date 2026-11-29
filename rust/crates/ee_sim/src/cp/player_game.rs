@@ -36,8 +36,6 @@ use crate::world::view::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 // ---- the player host's operations (EEComputerPlayer.cpp ee_cp_player_host; `a`, `b` units, players or C++ objects)
 /// `EEPlayer::AddResource(v0, v1)`
 pub const EE_CP_PLAYER_BASE_ADD_RESOURCE: i32 = 340;
-/// `EECPNextGetState(player)` (made when missing)
-pub const EE_CP_PLAYER_NEXT_STATE_GET: i32 = 342;
 /// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
 pub const EE_CP_PLAYER_BASE_CAN_PRODUCE: i32 = 344;
 /// `EEPlayer::UnitCompleted(a)`, `UnitPlaced(a)`, `UnitTaken(a, v0)`
@@ -102,17 +100,9 @@ pub const EE_CP_PLAYER_BASE_POP_LIMIT_OF: i32 = 392;
 pub const EE_CP_PLAYER_BASE_CAN_AFFORD: i32 = 393;
 /// `gWorld.mMap->ExploreUnseen(player)`
 pub const EE_CP_PLAYER_EXPLORE_UNSEEN: i32 = 397;
-/// `EECPEngineName(player)` appended to the `Vec<u8>` `a`; `EECPEngineSeesAll(player)`,
-/// `EECPEngineFillsGarrison(player)`
-pub const EE_CP_PLAYER_ENGINE_NAME: i32 = 398;
-pub const EE_CP_PLAYER_ENGINE_SEES_ALL: i32 = 399;
-pub const EE_CP_PLAYER_ENGINE_FILLS_GARRISON: i32 = 430;
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 pub const EE_CP_PLAYER_BEHAVIORS: i32 = 403;
 pub const EE_CP_PLAYER_AI_LEVEL: i32 = 404;
-/// `EECPNextDeleteState(player)`, `EECPUnitsDelete(player)`
-pub const EE_CP_PLAYER_NEXT_DELETE: i32 = 405;
-pub const EE_CP_PLAYER_UNITS_DELETE: i32 = 406;
 /// unit `a`'s goal queue 0's size; `GetGoalState()`'s kind (-1: none); `IsRepairable()`
 pub const EE_CP_PLAYER_GOAL_COUNT: i32 = 407;
 pub const EE_CP_PLAYER_GOAL_STATE_KIND: i32 = 408;
@@ -150,6 +140,25 @@ pub struct EeCpUnitSwap {
 }
 
 /// The kind-of-host dispatch ([`pg`]'s): the player's operations from 300, the centres' from 100, the placement's.
+/// The AI manifest's flags of a seat (ee_game ai_host.rs: the manifest is ee_game's).
+/// cbindgen:ignore
+mod manifest {
+    use std::ffi::c_void;
+    #[cfg(not(test))]
+    extern "C" {
+        pub(super) fn ee_cp_engine_sees_all(cp: *mut c_void) -> bool;
+        pub(super) fn ee_cp_engine_fills_garrison(cp: *mut c_void) -> bool;
+    }
+    #[cfg(test)]
+    pub(super) unsafe fn ee_cp_engine_sees_all(_cp: *mut c_void) -> bool {
+        false
+    }
+    #[cfg(test)]
+    pub(super) unsafe fn ee_cp_engine_fills_garrison(_cp: *mut c_void) -> bool {
+        false
+    }
+}
+
 fn call(ctx: &EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the C++ switches read the live objects the bodies hand them
     unsafe { pg::host_call(ctx, op, a, b, io) }
@@ -412,8 +421,13 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
     unsafe { pg::ee_cp_lists_free(&cp.ctx) };
     // SAFETY: the player's placement, made by `placement_new`
     unsafe { placement_delete(player) };
-    cp.q(EE_CP_PLAYER_NEXT_DELETE, 0, 0, &[]);
-    cp.q(EE_CP_PLAYER_UNITS_DELETE, 0, 0, &[]);
+    // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
+    let o = crate::cp::objects::objects_of(player);
+    // SAFETY: the player's own states, not used again
+    unsafe {
+        crate::ai::next_game::ee_ai_next_state_free(std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast());
+        crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1273,10 +1287,12 @@ fn trace_start(cp: &Cp) {
     let (difficulty, cheating, cost100, aggression) =
         (f.mDifficulty, i32::from(f.mIsCheating), f.scale_cost(100), f.mComputerAggression as c_long);
     let extra = if crate::ai::personality::cheat_on(id, ops::CHEAT_EXTRA as c_long) { f.mExtraResources } else { 0 };
-    let mut engine: Vec<u8> = Vec::new();
-    cp.q(EE_CP_PLAYER_ENGINE_NAME, &mut engine as *mut Vec<u8> as u64, 0, &[]);
-    let sees_all = if cp.on(EE_CP_PLAYER_ENGINE_SEES_ALL) { " sees_all=1" } else { "" };
-    let fills = if cp.on(EE_CP_PLAYER_ENGINE_FILLS_GARRISON) { " fills_garrison=1" } else { "" };
+    let me = cp.me() as usize as *mut c_void;
+    let engine = crate::ai::next_game::engine_name(me);
+    // SAFETY: the live computer player (the manifest's flags: ee_game ai_host.rs)
+    let (sees_all, fills) = unsafe { (manifest::ee_cp_engine_sees_all(me), manifest::ee_cp_engine_fills_garrison(me)) };
+    let sees_all = if sees_all { " sees_all=1" } else { "" };
+    let fills = if fills { " fills_garrison=1" } else { "" };
     // SAFETY: Rust's static experiment text
     let exp = unsafe { std::ffi::CStr::from_ptr(crate::ai::personality::ee_ai_experiment_names(id)) };
     let mut text = format!(
@@ -1296,7 +1312,7 @@ fn trace_start(cp: &Cp) {
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
 /// population cap), then the engine's tick.
 fn next_update(cp: &Cp, time: c_ulong) {
-    cp.q(EE_CP_PLAYER_NEXT_STATE_GET, 0, 0, &[]);
+    crate::ai::next_game::next_state_get(cp.me() as usize as *mut c_void);
     if cp.placement() == 0 || !cp.has_tree() {
         return;
     }

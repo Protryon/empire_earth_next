@@ -674,12 +674,11 @@ pub extern "C" fn ee_ai_out_of_synch_checksum() -> c_ulong {
 }
 
 /// `EECPOutOfSynchDump` (TEST ONLY, EE-SIM's state dumps): the parts of the checksum per player and the computer
-/// players' own state, one line each, appended to `out` (a C++ `std::string`).
+/// players' own state, one line each (ee_game sim_driver dump.rs writes it to the dump).
 ///
 /// # Safety
-/// `out` is a live `std::string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_out_of_synch_dump(out: *mut c_void) {
+/// On the simulation thread, with the world live.
+pub unsafe fn out_of_synch_dump() -> Vec<u8> {
     let mut text = Vec::new();
     // the continent manager's areas (serial/kind), its serial counter and its lists' sizes
     host_out(EE_AI_NEXT_HOST_AREAS, std::ptr::null_mut(), 0, 0, 0, &mut text);
@@ -710,7 +709,7 @@ pub unsafe extern "C" fn ee_ai_out_of_synch_dump(out: *mut c_void) {
             text.extend_from_slice(line.as_bytes());
         }
     }
-    ee_ai_next_string_append(out, text.as_ptr(), text.len());
+    text
 }
 
 /// `EECPTraceHash` (with the trace): every 10 game s, the parts of the out-of-synch checksum, as a compared trace

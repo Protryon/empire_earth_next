@@ -495,9 +495,6 @@ constexpr static const unsigned long HARD = 2;
 /// `EEPlayer::AddResource(v0, v1)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_ADD_RESOURCE = 340;
 
-/// `EECPNextGetState(player)` (made when missing)
-constexpr static const int32_t EE_CP_PLAYER_NEXT_STATE_GET = 342;
-
 /// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_PRODUCE = 344;
 
@@ -604,23 +601,10 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_AFFORD = 393;
 /// `gWorld.mMap->ExploreUnseen(player)`
 constexpr static const int32_t EE_CP_PLAYER_EXPLORE_UNSEEN = 397;
 
-/// `EECPEngineName(player)` appended to the `Vec<u8>` `a`; `EECPEngineSeesAll(player)`,
-/// `EECPEngineFillsGarrison(player)`
-constexpr static const int32_t EE_CP_PLAYER_ENGINE_NAME = 398;
-
-constexpr static const int32_t EE_CP_PLAYER_ENGINE_SEES_ALL = 399;
-
-constexpr static const int32_t EE_CP_PLAYER_ENGINE_FILLS_GARRISON = 430;
-
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 constexpr static const int32_t EE_CP_PLAYER_BEHAVIORS = 403;
 
 constexpr static const int32_t EE_CP_PLAYER_AI_LEVEL = 404;
-
-/// `EECPNextDeleteState(player)`, `EECPUnitsDelete(player)`
-constexpr static const int32_t EE_CP_PLAYER_NEXT_DELETE = 405;
-
-constexpr static const int32_t EE_CP_PLAYER_UNITS_DELETE = 406;
 
 /// unit `a`'s goal queue 0's size; `GetGoalState()`'s kind (-1: none); `IsRepairable()`
 constexpr static const int32_t EE_CP_PLAYER_GOAL_COUNT = 407;

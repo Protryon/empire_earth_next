@@ -56,7 +56,6 @@
 #include "ee/EECPTrace.h"
 #include "ee/EEEvent.h"
 #include "ee/EECPBehavior.h"
-#include "ee/EECPNext.h"
 #include "ee/EECPPlacement.h"
 #include "ee/EECPNextUnits.h"
 #include "ee/EECPASGFlags.h"
@@ -64,6 +63,7 @@
 #include "rust/sim/ai.h"   // ee_ai_units_*: the save block's format (units_save.rs), the bindings' Lua helpers (units_lua.rs)
 #include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
+#include "rust/game/ai_host.h"   // the manifest's flags (ee_cp_engine_sees_all, ee_cp_engine_fills_garrison)
 #include "ee/EEUnitRegions.h"
 #include "rust/sim/scenario.h"
 
@@ -109,11 +109,6 @@ void* EECPUnitsRust(const EEComputerPlayer* inPlayer)
 // marks). The state, its format and the save (with its TEST ONLY check) are Rust's (ee_ai units_state.rs,
 // units_save.rs, units_bind.rs ee_ai_units_save).
 
-void EECPUnitsSave(const EEComputerPlayer* inPlayer, std::string& outBytes)
-{
-    outBytes.clear();
-    ee_ai_units_save(const_cast<EEComputerPlayer*>(inPlayer), EECPUnitsRust(inPlayer), &outBytes);
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The host of the Rust bindings (ee_ai units_bind.rs EE_AI_UNITS_HOST_*): what the world views do not hold
@@ -203,7 +198,7 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_BEHAVIOR_OK:
         return a >= 0 && (unsigned long)a < EEUnitBehavior::sTable.size() && EEUnitBehavior::sTable[(unsigned long)a] != NULL;
     case EE_AI_UNITS_HOST_SEES_ALL:
-        return EECPEngineSeesAll(me) ? 1 : 0;
+        return ee_cp_engine_sees_all(me) ? 1 : 0;
     case EE_AI_UNITS_HOST_CAN_AFFORD:
         return me->CanAfford((EETechTreeNode*)(uintptr_t)a, 0x20, 1) ? 1 : 0;
     case EE_AI_UNITS_HOST_FLIES_OVER:
@@ -240,7 +235,7 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_ADD_GARRISON:
         return ((EEComplexUnit*)(uintptr_t)a)->AddGarrison((long)b, (long)c) ? 1 : 0;
     case EE_AI_UNITS_HOST_FILLS_GARRISON:
-        return EECPEngineFillsGarrison(me) ? 1 : 0;
+        return ee_cp_engine_fills_garrison(me) ? 1 : 0;
     case EE_AI_UNITS_HOST_GOAL_LOCATION: reinterpret_cast<EEUGRust*>((uintptr_t)a)->GetGoalLocation(*(GE3DPoint*)outRecord);
         return 0;
     case EE_AI_UNITS_HOST_MOVES:

@@ -497,5 +497,7 @@ pub mod campaign;
 pub mod path_host;
 // the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
 pub mod continent_host;
+// the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
+pub mod ai_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;

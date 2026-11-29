@@ -189,6 +189,7 @@ void EEWorldLayoutRegister()
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)
     theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();
     theLayout.physics_random = offsetof(EEPhysics, mRandom);   // units round 14 (the class hosts' draws, detail tests)
+    theLayout.physics_inputs = offsetof(EEPhysics, mInputMessagesProcessed);   // the next engine's sim hash
     theLayout.effect_detail = (uint64_t)(uintptr_t)&gEffectDetail;
     theLayout.graphic_effect_fields = EERecordBaseOffset<EEGraphicEffect, EeDataGraphicEffectFields>();
     // the units' saves (the units' state lane: unit_save_views.rs)

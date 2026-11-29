@@ -94,14 +94,7 @@ mod sys {
         pub(super) fn getenv(name: *const c_char) -> *const c_char;
     }
 
-    #[cfg(not(test))]
-    extern "C" {
-        /// `ESDebugOut("%s", text)` (EECPNext.cpp): the Error System's filters and the debugger.
-        pub(super) fn ee_cp_engine_debug_out(text: *const c_char);
-    }
 }
-#[cfg(not(test))]
-use sys::ee_cp_engine_debug_out;
 use sys::PLAT_ATTR_DIRECTORY;
 use sys::{fclose, ferror, fread, getenv, PlatFOpen, PlatFindClose, PlatFindData, PlatFindFirst, PlatFindNext};
 
@@ -188,11 +181,9 @@ pub fn log(text: &[u8]) {
     let text = &text[..text.len().min(899)];
     let mut line = cat(&[b"EE-AI engine ", text, b"\n"]);
     line.push(0);
+    // `ESDebugOut("%s", text)`: the Error System's filters and the debugger
     #[cfg(not(test))]
-    // SAFETY: a NUL-ended line
-    unsafe {
-        ee_cp_engine_debug_out(line.as_ptr().cast())
-    };
+    crate::gamecpp::h(crate::gamecpp::O::DuDebugOut, 0, &[line.as_ptr() as usize as i64]);
     if crate::game_log::ee_game_log_on() {
         // SAFETY: a NUL-ended line
         unsafe { crate::game_log::ee_game_log_line(line.as_ptr().cast()) };
