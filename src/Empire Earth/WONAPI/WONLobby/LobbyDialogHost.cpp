@@ -18,14 +18,14 @@
 #include "ee/wonapi/WONLobbyTextAreaConfig.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONGUIShell.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_lobby/dialogs.h"
+#include "ee/wonapi/WONLobbyGUI.h"
+#include "ee/wonapi/WONLobbyDialogs.h"
 #include "ee/wonapi/WONComponentFlags.h"
 #include "rust/won_gui/guiconf.h"
 #include "rust/won_lobby/scrolltext.h"
 
 using namespace WONAPI;
-
 
 // One player's line of the EE connect dialog (EELobbyConnectDialog.cpp's ConnectListItem): a Rust text row since
 // R6 WON round 34 (ee_won_lobby rows.rs Connect, made by dlgsplit.rs)
@@ -60,7 +60,6 @@ LobbyRustDialog::LobbyRustDialog(EeWonLobbyDlgKind inKind)
 {
     // the subclasses' constructors (the status dialog's start tick, the credits' scrolling text) are the Rust's
 }
-
 
 // the controls are released in reverse member order (the original SmartPtr members), before the Dialog base
 LobbyRustDialog::~LobbyRustDialog() { ee_won_lobbydlg_free(this->mLobbyDlg); }
@@ -239,7 +238,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     return 0;
 }
 
-
 // ---- the options popups (R6 WONLobby round 3): the shell and its host (each op the original's statements on the
 // menu, the popup, its subject, a font, the lobby's config or an event)
 
@@ -288,8 +286,6 @@ static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a
     case Op::MenuTitleNumber: aMenu->AddItem(GUIString(std::to_string((int)b).c_str()), 0)->mSelectable = false; return 0;
     case Op::MenuAddRes: aMenu->AddItem(gLobbyResources[b].mString, NULL, NULL, (int)c); return 0;
     case Op::MenuAddSeparator: aMenu->AddSeperator(); return 0;
-    case Op::Config: return (intptr_t)ee_won_lobbyconf_current();
-    case Op::ConfigNoPingInProgress: return ee_won_lobbyconf_num(reinterpret_cast<EeWonLobbyConf*>(a), EeWonLobbyConfNum::NoPingInProgress);
     case Op::ItemMenuId: return reinterpret_cast<MenuItem*>(a)->mMenuId;
     case Op::DeliverClient: aPopup->DeliverEvent(ClientActionEvent((int)a, (int)c, reinterpret_cast<LobbyClient*>(b)), false); return 0;
     case Op::DeliverGame: aPopup->DeliverEvent(GameActionEvent((int)a, reinterpret_cast<LobbyGame*>(b)), false); return 0;

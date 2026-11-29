@@ -1135,7 +1135,6 @@ void LobbyDrawFrame(Graphics& inGraphics, int inX, int inY, int inWidth, int inH
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
 // 0x361350: the game the local player is in (NULL when none)
-LobbyGame* GetMyLobbyGame();
 
 // WONAPI's message buffers (provisional names)
 
@@ -1145,7 +1144,6 @@ LobbyGame* GetMyLobbyGame();
 void LobbySendToCaptain(const ByteBuffer* inMessage);
 void LobbyBroadcastToGame(const ByteBuffer* inMessage);
 void LobbySendToClient(LobbyClient* inClient, const ByteBuffer* inMessage);
-void LobbyResetReadyFlags();
 
 // a rectangle
 
@@ -1449,11 +1447,6 @@ inline void LobbyGetNetAddresses(std::list<LobbyNetAddress>& outAddresses, bool 
 
 // 0x361390: the local player (NULL when none)
 LobbyPlayer* GetMyLobbyPlayer();
-void LobbySetGameInProgress(bool inFlag);   // 0x3612b0, SDK SetGameInProgress(bool)
-bool LobbyLeaveGame(bool inFlag);
-bool LobbyIAmCaptain();
-void LobbyNetAdvertiseGame();
-void LobbyNotifyStagingChange();
 
 class WindowEventBase : public RefCount {
 public:
@@ -1506,20 +1499,15 @@ public:
 
 // RTTI shows that GetClient's (0x3aa370) receiver is LobbyServer (declared in WONLobbyModel.h).
 class LobbyServer;
-LobbyServer* LobbyGetCurrentServer();       // 0x35b6f0; NULL outside a server
 
-unsigned short GetLobbyProductId();        // 0x35b580 (LobbyGame summary wire product id)
 
 // 0x361370 (cdecl): the local client
-LobbyClient* GetMyLobbyClient();
 // 0x361b20 (cdecl): EELobbyInterface 0x296d1e passes it as the connection request's flag
-bool LobbyIsBehindFirewall();
 
 // 0x359120 (cdecl): fires a component event of inType
 void LobbyBroadcastLobbyEvent(int inType, bool inFlag);
 // 0x359100 (cdecl): delivers inEvent to the lobby's components
 void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
-void LobbyKickClient(LobbyClient* inClient, bool inFlag);
 
 // 0x361250: default GUI manager (global 0x566270, assigned by WindowManager constructor).
 

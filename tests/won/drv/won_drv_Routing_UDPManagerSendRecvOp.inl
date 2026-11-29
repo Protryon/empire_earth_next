@@ -15,3 +15,5 @@ void SetUDPManager(UDPManager* theManager) { ee_won_udpsendrecvop_set_manager(th
 // the reply wait
 UDPManagerRecvOp* GetRecvOp() const
 { return static_cast<UDPManagerRecvOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(ee_won_udpsendrecvop_recv_op(this->mUdp)))); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+void SetDestAddr(const IPAddr& theAddr) { ee_won_udpsendrecvop_set_address(this->mUdp, theAddr.GetValue()); }

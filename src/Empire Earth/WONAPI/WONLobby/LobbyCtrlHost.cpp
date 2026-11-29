@@ -15,13 +15,15 @@
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "rust/won_gui/guiconf.h"
 #include "rust/won_lobby/rows.h"
+#include "ee/wonapi/WONLobbyCrossPromotion.h"
+#include "ee/wonapi/WONLobbyEvents.h"
+#include "ee/wonapi/WONGUIShell.h"
 #include <set>
 #include "ee/wonapi/WONLobbyResourceGlobals.h"
 #include "rust/won_lobby/resource.h"
 #include "rust/won_lobby/lobbyids.h"
 
 namespace WONAPI {
-bool LobbyIAmReady();
 
 // ---- the shell
 
@@ -144,12 +146,9 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
         return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, LobbyNetCtrlHost.cpp's)
-    case Op::MyGame: return (intptr_t)GetMyLobbyGame();
     case Op::GameCanReady: return aGame->CanReady() ? 1 : 0;
     case Op::GameMatchesSpec: return aGame->MatchesRoomSpec((int)b) ? 1 : 0;
-    case Op::IAmReady: return LobbyIAmReady() ? 1 : 0;
     case Op::ClientsAt: return (intptr_t)reinterpret_cast<LobbyClientList*>(a)->ClientAt((size_t)b);
-    case Op::KickClient: LobbyKickClient(aClient, b != 0); return 0;
     case Op::DeliverClientAction:
         aCtl->DeliverEvent(ClientActionEvent((int)a, (int)b, reinterpret_cast<LobbyClient*>(c)), false);
         return 0;
@@ -170,8 +169,6 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BroadcastDown: aComp->BroadcastEventDown(new LobbyEvent((int)b)); return 0;
     case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
-    case Op::FirewallTestDone: return LobbyIsFirewallTestDone() ? 1 : 0;
-    case Op::BehindFirewall: return LobbyIsBehindFirewall() ? 1 : 0;
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
     case Op::IconSetRes: reinterpret_cast<ImageComponent*>(a)->SetImage(gLobbyResources[b].mImage.get()); return 0;
     case Op::PublicAddressValid: return LobbyGetPublicAddress().IsValid() ? 1 : 0;
@@ -184,13 +181,11 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
     case Op::GameRust: return (intptr_t) aGame->mEE;
     case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
-    case Op::IAmCaptain: return LobbyIAmCaptain() ? 1 : 0;
     case Op::EventParam: return LobbyEvtGet(anEvent, LobbyEvtField::Value);
     // EELobbyPlayerOptionsCtrl
     case Op::ComboSetName: aCombo->SetText(EELobbyStr(b)); return 0;
     case Op::ComboSetTextColor: aCombo->mEdit->mTextColor = (unsigned long)b; return 0;
     case Op::MyPlayerReady: return GetMyLobbyPlayer()->GetReady() ? 1 : 0;
-    case Op::MyPlayer: return (intptr_t)GetMyLobbyPlayer();
     case Op::PlayerSlot: return reinterpret_cast<LobbyPlayer*>(a)->MGet(LobbyMF::PlayerSlot);
     case Op::ColorSetColor: reinterpret_cast<EELobbyColorButton*>(a)->SetColor((int)b); return 0;
     case Op::ColorGetColor: return reinterpret_cast<EELobbyColorButton*>(a)->GetColor();
@@ -201,58 +196,58 @@ static intptr_t LobbyCtrlHost(void* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, int
 }
 }
 
-// ---- WONLobbyResource.cpp until R6 WON GUI round 41 (the lobby's resource slots)
+// ---- CrossPromotionButton.cpp (merged here in R6 WON lobby and network round 42)
+// The instruction keys and the flag and value names this unit compares are ee_won's guiconf tables
+// (rust/crates/ee_won_gui/src/guiconf.rs); this unit keeps the reads, the objects and what each entry does.
 using namespace WONAPI;
-// The lobby's resources: their slots, the table by id, registration, load and unload. The 469 resources are the
-// rows of ee_won's table (rust/crates/ee_won_lobby/src/resource.rs: each one's section, key and kind in the original's load
-// order, EeWonLobbyRes their names); the original's named globals are one slot per row (LOBBY_STRING(name) etc.).
-
-// the original's globals (0x5663f4..0x566a9c) and its id table (0x566944..), one slot per row
-LobbyResourceSlot gLobbyResources[EE_WON_LOBBYRES_COUNT];
-
-// Registers the lobby's resource loader and control ids on the given (or a new) resource table and returns it
-ResourceConfigTablePtr LobbyResource_Init(ResourceConfigTable* theTable)
+namespace WONAPI {
+// Creates an image button with a text caption in the default font
+ImageTextButton::ImageTextButton(const GUIString& text) {
+    this->SetComponentFlags(ComponentFlag_GrabBG,true);
+    this->mFont=this->GetDefaultFont();
+    this->mText=text;
+}
+// Draws the button image, then its caption in black, shifted one pixel while the button is held down
+void ImageTextButton::Paint(Graphics& g) {
+    ImageButton::Paint(g);
+    int down=this->IsPressed()?1:0;
+    g.SetFont(this->mFont.get());
+    g.SetColor(0);
+    g.DrawString(this->mText,30+down,(this->Height()-this->mFont->GetHeight()-4)/2+down);
+}
+// Opens the button's web link in the browser when it has one; otherwise lets the click go on as usual
+bool ImageTextButton::HandleActivate() {
+    if(this->mBrowse.empty()) return true;
+    Browse(this->mBrowse);
+    return false;
+}
+// Shows the cross-promotion image and link from the event, or the default image and link when it has none
+void CrossPromotionButton::HandleSetCrossPromotion(ComponentEvent* event) {
+    if(Image* anImage=(Image*)LobbyEvtGet(event,LobbyEvtField::Image)) {
+        this->mImages[ImageButtonType_Normal]=anImage;
+        this->mBrowse=GUIString(LobbyEvtStr<std::string>(event,LobbyEvtField::Link));
+    } else {
+        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
+        this->mBrowse=this->mDefaultBrowse;
+    }
+    this->Invalidate();
+}
+// Sets the default promotion image and shows it if the button has no image yet
+void CrossPromotionButton::SetDefaultImage(Image* image) {
+    this->mDefaultImage=image;
+    if(!this->mImages[ImageButtonType_Normal].get())
+        this->mImages[ImageButtonType_Normal]=this->mDefaultImage;
+}
+// Handles set-cross-promotion broadcasts; passes every other event to the base component
+void CrossPromotionButton::HandleComponentEvent(ComponentEvent* event) {
+    if(event->mEv.kind==LobbyEvent_SetCrossPromotion) this->HandleSetCrossPromotion(event);
+    else Component::HandleComponentEvent(event);
+}
+// Creates the cross-promotion button with an empty caption, listening to lobby broadcasts
+CrossPromotionButton::CrossPromotionButton()
+    : ImageTextButton(GUIString(""))
 {
-    ResourceConfigTablePtr aTable=theTable;
-    if(theTable==NULL)
-        aTable=theTable=new ResourceConfigTable;
-    theTable->RegisterGlueResourceFunc(LobbyResource_SafeGlueResources);
-    // the controls by name, in the original's order (lobbyids.rs's rows)
-    int anId=0;
-    for(size_t i=0; const char* aName=ee_won_lobbyids_control(i,&anId); ++i)
-        theTable->RegisterControlId(aName,anId);
-    return aTable;
+    this->SubscribeToBroadcast(true);
 }
 
-// Loads every lobby string, image and sound from its section of the resource table (ee_won's rows in order: a
-// section is looked up again where it changes, as the original's statements did)
-void LobbyResource_SafeGlueResources(ResourceConfigTable* theTable)
-{
-    ResourceConfig* aConfig = NULL;
-    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) {
-        EeWonResource aRow;
-        if (!ee_won_resource_row(i, &aRow))
-            break;
-        LobbyResourceSlot& aSlot = gLobbyResources[i];
-        if (aRow.new_section)
-            aConfig = theTable->SafeGetConfig(aRow.section);
-        switch (aRow.kind) {
-        case EeWonResKind::String: aSlot.mString = aConfig->SafeGetString(aRow.key); break;
-        case EeWonResKind::Image: aSlot.mImage = aConfig->SafeGetImage(aRow.key); break;
-        case EeWonResKind::Sound: aSlot.mSound = aConfig->SafeGetSound(aRow.key); break;
-        }
-    }
-}
-
-// Releases every lobby image and sound and empties every lobby string (ee_won's rows in order)
-void LobbyResource_UnloadResources()
-{
-    for (size_t i = 0; i < EE_WON_LOBBYRES_COUNT; ++i) {
-        LobbyResourceSlot& aSlot = gLobbyResources[i];
-        switch (ee_won_lobbyres_kind((EeWonLobbyRes)i)) {
-        case EeWonResKind::String: aSlot.mString.erase(); break;
-        case EeWonResKind::Image: aSlot.mImage = NULL; break;
-        case EeWonResKind::Sound: aSlot.mSound = NULL; break;
-        }
-    }
 }

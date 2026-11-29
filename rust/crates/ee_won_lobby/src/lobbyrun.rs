@@ -166,16 +166,29 @@ fn call(call: EeWonRunCall, a: isize, op: &dyn Fn(Op, isize) -> isize) -> isize 
     }
 }
 
+/// The ops answered in the game over the lobby's ping logic (LobbyServiceSupport.cpp's forwards until R6 WON lobby and
+/// network round 41; `None`: the host's).
+fn game_run_op(o: Op) -> Option<isize> {
+    use crate::lobbyprv::{logic_call, Logic};
+    use crate::logics::EeWonLogicCall as LC;
+    match o {
+        Op::PingsToDo => logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
+        Op::KillPings => logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
+        _ => None,
+    }
+}
+
 /// One of the lobby's run functions over the host `host`.
 ///
 /// # Safety
 /// `host` answers the ops (RunHost).
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: isize) -> isize {
-    let op = |o: Op, a: isize| match host {
+    let op = |o: Op, a: isize| match (game_run_op(o), host) {
+        (Some(r), _) => r,
         // SAFETY: the contract
-        Some(f) => unsafe { f(o, a) },
-        None => 0,
+        (None, Some(f)) => unsafe { f(o, a) },
+        (None, None) => 0,
     };
     call(run, a, &op)
 }

@@ -17,3 +17,8 @@ bool Succeeded() { return this->GetStatus()==0 && !this->IsKilled(); }
 void RunAsTimer(unsigned long inTimeout) { ee_won_asyncop_run_as_timer(this->mOp,static_cast<uint32_t>(inTimeout)); }
 // whether an async run starts at once instead of being queued (0x29f1d0)
 void SetRunAsyncImmediately(bool inFlag) { ee_won_asyncop_set_run_async_immediately(this->mOp,inFlag); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+unsigned long GetTimeout() const { return ee_won_asyncop_timeout(this->mOp); }
+uint32_t GetStartTime() const { return ee_won_asyncop_start_time(this->mOp); }
+// the time before the time-out; 0 for async runs or once it passed (0x29f700)
+unsigned long TimeLeft() { return ee_won_asyncop_time_left(this->mOp); }
