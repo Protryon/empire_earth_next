@@ -64,9 +64,23 @@ fn goal_kind(goal: u64) -> Option<i64> {
     Some(i64::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) }))
 }
 
+/// `GE3DPoint(f[0], f[1], f[2])`.
+fn point(f: &[f32; 4]) -> ee_base::math::types::Ge3DPoint {
+    ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] }
+}
+
+/// `GEOrientation(f[0], f[1], f[2])`.
+pub(crate) fn orientation(f: &[f32; 4]) -> ee_base::math::types::GeOrientation {
+    ee_base::math::types::GeOrientation { yaw: f[0], pitch: f[1], roll: f[2] }
+}
+
 /// `unit->mInitialContactLocation = (f[0], f[1], f[2])`.
 fn set_contact(u: &UnitView<'_>, f: &[f32; 4]) {
-    let at = u.handle() as usize + layout().complex_contact_location as usize;
+    let at = u.handle() as usize
+        + crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mInitialContactLocation
+        )) as usize;
     // SAFETY: a live complex unit's GE3DPoint member (three floats)
     unsafe { std::ptr::write(at as *mut [f32; 3], [f[0], f[1], f[2]]) }
 }
@@ -131,6 +145,36 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCA_SET_HEIGHT_FIELD => {
             // SAFETY: the unit's member
             unsafe { (*complex_mut(&u()?)).mHeight = f[0] };
+            0
+        }
+        // units round 17 (fork A): the math members are the record's
+        EE_UNITS_UCA_SET_CONTACT => {
+            let r = complex_mut(&u()?);
+            let p = point(f);
+            // SAFETY: the unit's member (`if (m != p) m = p`)
+            unsafe {
+                if (*r).mInitialContactLocation != p {
+                    (*r).mInitialContactLocation = p;
+                }
+            }
+            0
+        }
+        // SAFETY: the unit's member
+        EE_UNITS_UCA_CONTACT_DIFFERS => i64::from(unsafe { (*complex_mut(&u()?)).mInitialContactLocation } != point(f)),
+        EE_UNITS_UCA_ANGULAR_VELOCITY => {
+            // SAFETY: the unit's member
+            let v = unsafe { (*complex_mut(&u()?)).mAngularVelocity };
+            f[..3].copy_from_slice(&[v.yaw, v.pitch, v.roll]);
+            0
+        }
+        EE_UNITS_UCA_SET_ANGULAR_VELOCITY => {
+            // SAFETY: the unit's member
+            unsafe { (*complex_mut(&u()?)).mAngularVelocity = orientation(f) };
+            0
+        }
+        EE_UNITS_UCA_SET_ORIENTATION => {
+            // SAFETY: the unit's member
+            unsafe { (*complex_mut(&u()?)).mOrientation = orientation(f) };
             0
         }
         EE_UNITS_UCA_SET_CONTACT_FIELD => {
@@ -453,6 +497,11 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UCS_IMPACT_TILE_X | EE_UNITS_UCS_TILE_X_OF => o()?.tile_xy().0,
         EE_UNITS_UCS_IMPACT_TILE_Y | EE_UNITS_UCS_TILE_Y_OF => o()?.tile_xy().1,
         EE_UNITS_UCS_IMPACT_TILE_SIZE | EE_UNITS_UCS_TILE_SIZE_OF => o()?.class()?.tile_size(),
+        EE_UNITS_UCS_START_Z => {
+            // SAFETY: the unit's member (units round 17: the record's)
+            f[0] = unsafe { (*complex_mut(&u()?)).mProjectileStart.z };
+            0
+        }
         EE_UNITS_UCS_SET_CONTACT_LOCATION => {
             set_contact(&u()?, f);
             0

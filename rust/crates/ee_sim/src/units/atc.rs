@@ -850,7 +850,7 @@ impl FfiHost {
 
 /// The airport's `mExitingUnitID` (a live complex unit's record).
 fn exiting_unit_id(unit: Unit) -> i64 {
-    let at = unit as usize + crate::world::layout::layout().complex_unit_fields as usize;
+    let at = unit as usize + crate::world::heads::COMPLEX_UNIT_FIELDS;
     // SAFETY: the live airport the control holds
     unsafe { (*(at as *const crate::world::unit_fields::EeUnitsComplexUnitFields)).mExitingUnitID as i64 }
 }
@@ -1046,7 +1046,7 @@ struct Tiles;
 impl AtcHost for Tiles {
     fn call(&mut self, op: i32, unit: Unit, _other: Unit, io: &mut EeUnitsAtcIo) -> i64 {
         if op == EE_UNITS_ATC_TILE {
-            let at = unit as usize + crate::world::layout::layout().rts_unit_fields as usize;
+            let at = unit as usize + crate::world::heads::RTS_UNIT_FIELDS;
             // SAFETY: a live unit's record (the caller's contract)
             let r = unsafe { &*(at as *const crate::world::unit_fields::EeUnitsRtsUnitFields) };
             io.a = r.mTileX as _;

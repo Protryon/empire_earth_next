@@ -164,6 +164,10 @@ impl AgGame {
         if let Some(v) = crate::units::dm_group_view::ag_plain(op, a, b, c) {
             return v;
         }
+        // SAFETY: the bodies hand over live objects (grp_fwd_view.rs: the members' Rust bodies)
+        if let Some(v) = unsafe { crate::units::grp_fwd_view::ag_fwd(op, a, c, d) } {
+            return v;
+        }
         // SAFETY: the C++ switch reads live objects the bodies hand it
         unsafe { ee_units_ag_host(op, a, b, c, d, io) }
     }
@@ -709,7 +713,7 @@ fn group_fields(g: u64) -> EeUnitsActiveGroupFields {
 /// A complex unit's record (`EeUnitsComplexUnitFields`), for one store.
 fn with_complex_fields(u: u64, f: impl FnOnce(&mut EeUnitsComplexUnitFields)) {
     // SAFETY: a live EEComplexUnit's record base; the borrow ends inside `f`
-    f(unsafe { &mut *((u as usize + layout().complex_unit_fields as usize) as *mut EeUnitsComplexUnitFields) })
+    f(unsafe { &mut *((u as usize + crate::world::heads::COMPLEX_UNIT_FIELDS) as *mut EeUnitsComplexUnitFields) })
 }
 
 /// `kGoalGather`

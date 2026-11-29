@@ -34,7 +34,24 @@ pub(crate) fn cls_mv_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUn
     let u = || unsafe { UnitView::of(&t, a) };
     // SAFETY: as above (`b` a unit)
     let o = || unsafe { UnitView::of(&t, b) };
+    // the unit's record, for a store
+    let cx = || Some(u()?.complex().ptr() as *mut EeUnitsComplexUnitFields);
+    let point = |p: [f32; 3]| ee_base::math::types::Ge3DPoint { x: p[0], y: p[1], z: p[2] };
     Some(match op {
+        // units round 17 (fork A): the math members are the record's
+        // SAFETY: the unit's member
+        EE_UNITS_CLS_MV_CONTACT_DIFFERS => i64::from(unsafe { (*cx()?).mInitialContactLocation } != point(io.p)),
+        EE_UNITS_CLS_MV_INITIAL_CONTACT => {
+            // SAFETY: the unit's member
+            unsafe { (*cx()?).mInitialContactLocation = point(io.p) };
+            0
+        }
+        EE_UNITS_CLS_CR_SET_ORIENTATION => {
+            let o = ee_base::math::types::GeOrientation { yaw: io.p[0], pitch: io.p[1], roll: io.p[2] };
+            // SAFETY: the unit's member
+            unsafe { (*cx()?).mOrientation = o };
+            0
+        }
         EE_UNITS_CLS_MV_GOAL | EE_UNITS_CLS_CR_GOAL => u()?.goal_handle() as i64,
         EE_UNITS_CLS_MV_ACTIVE_GOAL => u()?.active_goal_handle() as i64,
         EE_UNITS_CLS_MV_BLOCKING_UNIT => world_field!(u()?.complex(), mBlockingUnit) as usize as i64,

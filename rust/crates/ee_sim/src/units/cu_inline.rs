@@ -44,7 +44,7 @@ pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
     // SAFETY: the caller's contract
-    unsafe { outermost_carrier(unit, layout().complex_unit_fields) }
+    unsafe { outermost_carrier(unit, crate::world::heads::COMPLEX_UNIT_FIELDS as u64) }
 }
 
 /// `EEComplexUnit::SetVelocity`: `unit` and `cx` are the unit's two records, its `mStats` a live class upgrade.

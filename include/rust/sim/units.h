@@ -19730,8 +19730,6 @@ extern uint64_t ee_units_pm_host_gate_link(int32_t which, uint64_t obj);
 
 extern float ee_units_pm_host_launch_speed(uint64_t obj, uint8_t launcher);
 
-extern const float *ee_units_pm_host_projectile_start(uint64_t obj);
-
 extern void ee_units_pm_host_set_velocity(uint64_t obj, float v);
 
 extern void ee_units_pm_host_drop_target(uint64_t obj, float *out);

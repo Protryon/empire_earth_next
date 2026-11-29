@@ -132,6 +132,10 @@ impl SaveHost for CallbackHost {
             if let Some(r) = unsafe { crate::units::cu_view::save_view(self.unit, op, index, io) } {
                 return r;
             }
+            // SAFETY: as above
+            if let Some(r) = unsafe { crate::units::dop_fwd_view::save_fwd(self.unit, op, io) } {
+                return r;
+            }
         }
         // SAFETY: the C++ caller's callback and context
         unsafe { (self.f)(self.ctx, op, index, io) }
@@ -142,7 +146,9 @@ impl SaveHost for CallbackHost {
 /// base; 0 without the layout or for a unit that is not complex).
 pub(crate) fn complex_handle(rts: *const EeUnitsRtsUnitFields, complex: *const EeUnitsComplexUnitFields) -> u64 {
     match crate::world::layout::get() {
-        Some(l) if !rts.is_null() && !complex.is_null() => (rts as usize as u64).wrapping_sub(l.rts_unit_fields),
+        Some(_) if !rts.is_null() && !complex.is_null() => {
+            (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64)
+        }
         _ => 0,
     }
 }
@@ -607,7 +613,7 @@ pub unsafe extern "C" fn ee_units_unit_save(
     // the views answer the plain reads once the layout is registered (unit_save_views.rs); the unit's handle is its
     // RTSUnit*, the record's address less the record's base
     let unit_handle = match crate::world::layout::get() {
-        Some(l) if !rts.is_null() => (rts as usize as u64).wrapping_sub(l.rts_unit_fields),
+        Some(_) if !rts.is_null() => (rts as usize as u64).wrapping_sub(crate::world::heads::RTS_UNIT_FIELDS as u64),
         _ => 0,
     };
     if unit_handle == 0 {

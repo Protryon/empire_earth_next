@@ -15,6 +15,7 @@
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
 #include "lle/GEColor.h"
+#include "lle/U2DPoint.h"
 #include "lle/UString.h"
 #include "lle/UWideString.h"
 
@@ -23,8 +24,10 @@ static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == 
 static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
+static_assert(sizeof(GEOrientation) == sizeof(EeGeOrientation) && alignof(GEOrientation) == alignof(EeGeOrientation), "GEOrientation is its Rust mirror EeGeOrientation");
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
+static_assert(sizeof(U2DPoint<float>) == sizeof(EeU2DPointFloat) && alignof(U2DPoint<float>) == alignof(EeU2DPointFloat), "U2DPoint<float> is its Rust mirror EeU2DPointFloat");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
 static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
 
@@ -2087,8 +2090,8 @@ struct EEEffectHandle {
 
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
-/// 12) its collision tile and effect handles; its patrol group (the units module's type), points, orientations (C++ classes the generated header
-/// cannot name by value), containers and parts stay C++ members.
+/// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
+/// its containers and parts stay C++ members.
 struct EeUnitsComplexUnitFields {
   float mHeight;
   float mInitialContactHeading;
@@ -2258,6 +2261,22 @@ struct EeUnitsComplexUnitFields {
   EEEffectHandle mHealEffect;
   /// the fire functor's effect on the unit (saved; 0: none)
   EEEffectHandle mFireEffect;
+  /// +0x0dc (Set2DPosition; the teleport floors it; saved; -10000: none)
+  U2DPoint<float> mU0DC;
+  /// +0x10c provisional name (SetPosition; saved)
+  GE3DPoint mProjectileStart;
+  /// +0x118 (three fldz; not saved)
+  GE3DPoint mInitialContactLocation;
+  /// +0x124 (saved)
+  GE3DPoint mLastMapPosition;
+  /// +0x17c (saved)
+  GEOrientation mAngularVelocity;
+  /// +0x188 (saved)
+  GEOrientation mOrientation;
+  /// +0x1ac (1, 1, 1; saved)
+  GEColor mColor;
+  /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
+  EeUnitsPatrolGroup *mPatrolGroup;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++

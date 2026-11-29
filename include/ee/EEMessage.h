@@ -141,10 +141,6 @@ public:
     std::vector<unsigned char> mList;   // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB)
 };
 
-// New (game messages lane, round 4): the lobby's two messages that copy a whole object (the old EEMFullGameOptions
-// and EEMFullPlayerInformation constructors), as records
-EEMRecord* EENewFullGameOptions(const EEGameOptions& inOptions);
-EEMRecord* EENewFullPlayerInformation(const EEGameOptionsPlayer& inPlayer);
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of
 // inUnitType in inRectangle (EEUnitPicker), compressed
 EEMRecord* EENewSelectUnits(const GERectangle& inRectangle, long inUnitType, unsigned char inType);

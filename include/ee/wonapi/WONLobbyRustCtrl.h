@@ -1,7 +1,7 @@
 // The lobby screens' controls in Rust (R6 WONLobby round 4): GameBrowserCtrl, GameStagingCtrl, LobbyOptionsCtrl and
 // GameUserListCtrl are one ee_won lobbyctl.rs object each (the controls held, the flags, every rule); this shell
 // forwards InitComponent and HandleComponentEvent, and the four classes are its subclasses. The host is
-// WONLobby/LobbyCtrlHost.cpp.
+// WONLobby/LobbyNetCtrlHost.cpp.
 #ifndef EE_WONAPI_WONLOBBYRUSTCTRL_H
 #define EE_WONAPI_WONLOBBYRUSTCTRL_H
 #include "ee/wonapi/WONLobbyGUI.h"
