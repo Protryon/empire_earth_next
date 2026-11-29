@@ -697,8 +697,8 @@ fn game_op(op: EeWonModelOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::eegame::EeWonEeGameCall as G;
     use EeWonModelOp as O;
     Some(match op {
-        // (AddRef and Release stay the C++ host's: through the library's table they broke the LAN host's game
-        // creation, WON lobby/net 43)
+        // the references (ee_won_net rc.rs; WON lobby/net 43's crash was the rows' AddRef, not these: hostops.rs)
+        O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
         O::NameIgnored | O::CdKeyBlocked | O::FindFriend => crate::persistobj::game_model_op(op, a),
         // the base's IsTeammate (false), CopyFromHook (nothing), GetJoinStatusHook (joinable)
         O::PlayerIsTeammate | O::GameCopyFromHook | O::GameJoinStatusHook => 0,
@@ -2118,6 +2118,10 @@ pub unsafe extern "C" fn ee_won_model_free(m: *mut EeWonModel) {
     let host = m.host;
     drop(m);
     for p in held.into_iter().filter(|p| *p != 0) {
+        if ee_won_gui::compobj::is_game() {
+            crate::hostops::rc(false, p);
+            continue;
+        }
         // SAFETY: the host's contract
         unsafe { host(EeWonModelOp::Release, p, 0, 0) };
     }
@@ -3014,17 +3018,14 @@ pub(crate) fn set(shell: isize, f: EeWonModelField, v: isize) {
 /// A reference on a model object taken (its shell's `AddRef`, through its own host); NULL: none.
 pub(crate) fn hold(shell: isize) {
     if shell != 0 {
-        let host = must(shell).host;
-        // SAFETY: the host's contract
-        unsafe { host(EeWonModelOp::AddRef, shell, 0, 0) };
+        must(shell).op(EeWonModelOp::AddRef, shell, 0, 0);
     }
 }
 /// A reference on a model object given back (it may be deleted); NULL: none.
 pub(crate) fn release(shell: isize) {
     if shell != 0 {
-        let host = must(shell).host;
-        // SAFETY: the host's contract; nothing of the object is used after
-        unsafe { host(EeWonModelOp::Release, shell, 0, 0) };
+        // (nothing of the object is used after)
+        must(shell).op(EeWonModelOp::Release, shell, 0, 0);
     }
 }
 /// `SmartPtr<model object>::operator=`: the old one released, then the new one taken.
@@ -3194,14 +3195,7 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, 
         O::ClientsAt => m().list().clients.at(bb as usize),
         O::GameRust => shell_ee(a) as isize,
         O::PlayerSlot => m().get(EeWonModelField::PlayerSlot),
-        O::AddRef => {
-            ee_won_net::cppnet::ref_add(a as *mut c_void);
-            0
-        }
-        O::Release => {
-            ee_won_net::cppnet::ref_release(a as *mut c_void);
-            0
-        }
+        O::AddRef | O::Release => return crate::hostops::rc(op == O::AddRef, a),
         _ => return None,
     })
 }

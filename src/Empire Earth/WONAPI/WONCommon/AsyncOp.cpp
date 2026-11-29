@@ -25,9 +25,6 @@ static void HookTimerRemove(void* inOp) { WONAPICore::RemoveTimerOp(static_cast<
 static void HookCompletionCall(void* inCompletion,void* inOp)
 { static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Complete(static_cast<AsyncOp*>(inOp)); }
 static void HookOpKill(void* inOp) { static_cast<AsyncOp*>(inOp)->Kill(true); }
-// a completion's and an op's references too (each a RefCount at its own address: single inheritance)
-static void HookRefAdd(void* inObject) { static_cast<RefCount*>(inObject)->AddRef(); }
-static void HookRefRelease(void* inObject) { static_cast<RefCount*>(inObject)->Release(); }
 // a completion whose call is Rust's (ee_won opobj.rs EeWonCompletion): the tracker's and the op base's timers' and
 // repeating receives' (their C++ classes, TrackerCompletion and HostCompletion, are deleted)
 class RustCompletion : public CompletionBase<AsyncOpPtr> {
@@ -45,9 +42,10 @@ static bool HookCallback(void* inOp,void* inChild,int32_t inParam)
 {
     return static_cast<AsyncOp*>(inOp)->CallbackHook(static_cast<AsyncOp*>(inChild),inParam);
 }
+// (the completions' and ops' references are Rust's: ee_won rc.rs)
 static const EeWonAsyncOpHooks kAsyncOpHooks={HookRun,HookCleanup,HookCoreQueue,HookTimerAdd,HookTimerRemove,
-                                             HookRefAdd,HookRefRelease,HookCompletionCall,
-                                             HookRefAdd,HookRefRelease,HookOpKill,HookRefAdd,HookRefRelease,
+                                             ee_won_rc_add,ee_won_rc_release,HookCompletionCall,
+                                             ee_won_rc_add,ee_won_rc_release,HookOpKill,ee_won_rc_add,ee_won_rc_release,
                                              HookNewCompletion,HookCallback};
 const EeWonAsyncOpHooks* AsyncOpHooks() { return &kAsyncOpHooks; }
 
@@ -152,7 +150,7 @@ static long CoreSocketOpContinue(void* inOp)
 {
     return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->Continue();
 }
-static const EeWonCoreHooks kCoreHooks={HookRefAdd,HookRefRelease,HookCompletionCall,CoreObjectOf,
+static const EeWonCoreHooks kCoreHooks={ee_won_rc_add,ee_won_rc_release,HookCompletionCall,CoreObjectOf,
                                         CoreSocketOpDuplicate,CoreNewOp,HookNewCompletion,CoreNewSocketOp,
                                         CoreNewQueueSocket,CoreNewUdpRecvOp,CoreUdpCheck,
                                         reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse),

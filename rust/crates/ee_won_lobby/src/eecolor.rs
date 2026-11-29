@@ -570,6 +570,8 @@ fn game_op(op: Op, a: isize, b: isize, r: [isize; 3]) -> Option<isize> {
         0
     };
     Some(match op {
+        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        Op::Release | Op::ChooserAddRef => return crate::hostops::rc(op == Op::ChooserAddRef, a),
         Op::Invalidate => {
             kcall(a, K::Invalidate, 0, 0);
             0

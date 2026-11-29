@@ -365,10 +365,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
     switch (inOp) {
     case Op::FindOkCancel: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), false);
     case Op::FindStatus: return (intptr_t)FindDialog(reinterpret_cast<ComponentConfig*>(a), true);
-    case Op::ReleaseComponent: aComp->Release(); return 0;
-    case Op::AddRefComponent: aComp->AddRef(); return 0;
-    case Op::ReleaseWindow: aWindow->Release(); return 0;
-    case Op::AddRefWindow: aWindow->AddRef(); return 0;
     case Op::EndDialog: GetLobbyWindow()->EndDialog(-1, NULL, aComp); return 0;
     case Op::LobbyRoot: return (intptr_t)static_cast<Component*>(GetLobbyRoot());
     case Op::RootWindow: return (intptr_t)LobbyGetRootWindow();
@@ -541,7 +537,6 @@ extern "C" intptr_t ee_won_lobbycpp_call(void* inLogic, EeWonLobbyOp inOp, void*
     case EeWonLobbyOp::StClientModerated: LobbyBroadcastEvent(ClientModeratedEvent(cl, (int)inC, st->Slot<LobbyGame>(kStagingGame)->GetName(), (int)(inD >> 1), 0, (inD & 1) != 0, gEmptyGUIString), true); return 0;
     // a game
     case EeWonLobbyOp::GameHold: return Held(g);
-    case EeWonLobbyOp::GameRelease: g->Release(); return 0;
     case EeWonLobbyOp::GameCanReady: return g->CanReady();
     case EeWonLobbyOp::GameCanStartAndTry: return g->CanStartGame() && g->TryStartGame();
     case EeWonLobbyOp::GamePreNetCreate: return g->PreNetCreateGame();
@@ -737,8 +732,6 @@ static intptr_t ModelHost(EeWonModelOp inOp, intptr_t a, intptr_t b, intptr_t c)
     case O::NewServer: anObj = new LobbyServer; break;
     case O::NewGame: anObj = LobbyGame::CreateGame(static_cast<LobbyGameType>(a)); break;
     case O::NewPlayer: anObj = LobbyPlayer::CreatePlayer(); break;
-    case O::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case O::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     default: return 0;
     }
     anObj->AddRef();

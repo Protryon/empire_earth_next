@@ -182,10 +182,8 @@ static intptr_t ColorHost(void*, EeWonEeColorOp inOp, intptr_t a, intptr_t b, in
     case Op::ChooserRust: return (intptr_t)reinterpret_cast<EELobbyColorChooser*>(a)->mRust;
     case Op::AddListener: aComp->AddListener(ee_won_listener_comp(reinterpret_cast<Component*>(b))); return 0;
     case Op::ClosePopup: aComp->GetRoot()->ClosePopup(reinterpret_cast<Component*>(b)); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // the statements of ChooserNew and OpenPopup (eecolor.rs composes them, R6 WON round 35)
     case Op::ChooserAlloc: return (intptr_t) new EELobbyColorChooser;
-    case Op::ChooserAddRef: reinterpret_cast<EELobbyColorChooser*>(a)->AddRef(); return 0;
     case Op::PopupNew: return (intptr_t) new PopupParams(reinterpret_cast<Component*>(b), 0x23e7, aComp, (int)c, (int)d);
     case Op::PopupAvoidHeight: reinterpret_cast<PopupParams*>(b)->mAvoidRect.height = (int)c; return 0;
     case Op::PopupAvoidY: reinterpret_cast<PopupParams*>(b)->mAvoidRect.y = (int)c; return 0;
@@ -431,8 +429,6 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     EEGameOptionsPlayer* aPlayer = reinterpret_cast<EEGameOptionsPlayer*>(a);
     switch (inOp) {
     case Op::DialogRust: return (intptr_t)reinterpret_cast<LobbyRustDialog*>(a)->mLobbyDlg;
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     case Op::ListFontHeight: return reinterpret_cast<MultiListArea*>(a)->mFont->GetHeight();
     // the column's handlers are srvlistctl.rs's calls into this glue (LobbyNetCtrlHost.cpp's EeColumn)
     case Op::SetColumnHandlers: ee_won_lobbyctl_ee_column((int)a); return 0;
@@ -858,8 +854,6 @@ static intptr_t EELobbyGameHost(void* inGame, EeWonEeGameOp inOp, intptr_t a, in
     EELobbyFileTransfer* aTransfer = reinterpret_cast<EELobbyFileTransfer*>(a);
     switch (inOp) {
     // the references (also the Rust game's own answer; this one when the game is not the model's)
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     // a read past the message's end: the exception kept (WonGuard), kWonThrown answered, the shell rethrows it
     case Op::ReadByte: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadByte());
     case Op::ReadShort: return WON_GUARDED(reinterpret_cast<ReadBuffer*>(a)->ReadShort());

@@ -851,6 +851,12 @@ impl EeWonLobbyDlg {
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         let (op, b) = if self.model.get() { Self::game_op(op, b) } else { (op, b) };
         if self.model.get() {
+            // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+            if ee_won_net::cppnet::bound() {
+                if let Some(r) = crate::hostops::dlg_ref(op, a) {
+                    return r;
+                }
+            }
             if let Some(r) = comp_op(op, a, b, c) {
                 return r;
             }

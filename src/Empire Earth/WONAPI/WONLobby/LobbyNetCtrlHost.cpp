@@ -251,7 +251,6 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::EndOfString: return WON_GUARDED(c->EndOfString());
     case Op::FindNamed: return WON_GUARDED(c->Fn386860(std::string((const char*)a)));
     case Op::FindNamedText: return WON_GUARDED(c->Fn386860((std::string)Txt(a)));
-    case Op::TextRelease: ((GUIStringData*)a)->Release(); return 0;
     case Op::TextNameIndex: return (intptr_t)(ee_won_gui_cfg_name((int)b, ((GUIStringData*)a)->mText, ((GUIStringData*)a)->mLength, sizeof(wchar_t)));
     case Op::TextIsNoCase: return (Txt(a).CompareNoCase((const char*)b, 0) == 0) ? 1 : 0;
     case Op::Throw: return WON_GUARDED_V(throw ConfigObjectException(std::string((const char*)a)));
@@ -350,8 +349,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
         Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
         return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)dynamic_cast<Button*>(aFound);
     }
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;   // (when the Rust does not answer it)
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
     case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
     case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
@@ -679,7 +676,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         return 0;
     }
     // a held control (the end of the original's SmartPtr)
-    case Op::Release: aComp->Release(); return 0;
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
     case Op::LabelSetString: aLabel->SetText(EeString(b), true); return 0;
     case Op::ButtonSetString: aButton->SetText(EeString(b), true); return 0;
@@ -710,7 +706,6 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     case Op::AdapterSetAddress: aMulti->SetString(aMulti->GetNumItems() - 1, 1, IPAddr((long)b, 0).GetHostString(true), NULL); return 0;
     case Op::AdaptersFree: delete reinterpret_cast<std::vector<LobbyNetAddress>*>(a); return 0;
     // round 3: CreditsDialog
-    case Op::AddRef: aComp->AddRef(); return 0;
     case Op::CreditsPlace: aDialog->Fn2F6140(reinterpret_cast<Component*>(a), 0x5003, reinterpret_cast<Component*>(b), reinterpret_cast<Component*>(b)->mParent->Left(), reinterpret_cast<Component*>(b)->mParent->Top(), 0, 0, 0); return 0;
     case Op::DefaultFontStringWidth: return aDialog->GetDefaultFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(a), 0, reinterpret_cast<const GUIString*>(a)->length());
     // EELobbyConnectDialog
@@ -766,8 +761,6 @@ static intptr_t LobbyPopupHost(void* inPopup, EeWonLobbyPopupOp inOp, intptr_t a
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     switch (inOp) {
     case Op::MenuNew: return (intptr_t) new PopupMenu;
-    case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;
-    case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     case Op::MenuFont: return HeldOrNull(aMenu->mFont.get());
     case Op::PopupFontMod: return HeldOrNull(aPopup->GetFontMod(reinterpret_cast<Font*>(a), 1, 0));
     case Op::MenuFontMod: return HeldOrNull(aMenu->GetFontMod(reinterpret_cast<Font*>(b), 1, 0));

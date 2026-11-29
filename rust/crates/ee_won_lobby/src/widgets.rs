@@ -548,6 +548,9 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         return None;
     }
     Some(match op {
+        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        O::AddRefComponent | O::AddRefWindow => return crate::hostops::rc(true, a),
+        O::ReleaseComponent | O::ReleaseWindow => return crate::hostops::rc(false, a),
         O::Parent => m::parent(a),
         O::Width | O::BoundsWidth => m::width(a) as isize,
         O::Height | O::BoundsHeight => m::height(a) as isize,

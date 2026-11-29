@@ -716,8 +716,6 @@ static intptr_t LogicMgrHost(EeWonLogicMgrOp inOp, intptr_t a, intptr_t b)
     LobbyLogic* aLogic = reinterpret_cast<LobbyLogic*>(a);
     ComponentEvent* aClick = reinterpret_cast<ComponentEvent*>(a);
     switch (inOp) {
-    case Op::AddRef: aLogic->AddRef(); return 0;
-    case Op::Release: aLogic->Release(); return 0;
     case Op::InitComponent: return WON_GUARDED_V(aLogic->InitComponent(reinterpret_cast<ComponentConfig*>(b)));
     case Op::Kill: return WON_GUARDED_V(aLogic->Kill());
     case Op::HandleControlEvent: return WON_GUARDED_V(aLogic->HandleControlEvent((int)b));
@@ -765,7 +763,6 @@ static intptr_t ScreensHost(void* inContainer, EeWonLobbyScreensOp inOp, intptr_
     case Op::ShowMotd: static_cast<LoginScreen*>(Scr(a))->ShowMOTD(); return 0;
     case Op::OnLanTab: return static_cast<RootScreen*>(Scr(a))->OnLanTab() ? 1 : 0;
     case Op::OnDirectConnectTab: return static_cast<RootScreen*>(Scr(a))->OnDirectConnectTab() ? 1 : 0;
-    case Op::Release: Scr(a)->Release(); return 0;
     }
     return 0;
 }

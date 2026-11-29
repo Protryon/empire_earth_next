@@ -24,6 +24,7 @@ class UITextLabel;
 struct EeWonAuthCtx; // rust/ee_won.h (authobj.rs: AuthContext)
 #include "rust/won_net/ipobj.h" // IPAddr's value (ipobj.rs) and EeWonAddr (servctx.rs)
 #include "rust/won_gui/guistrobj.h" // RefCount::Release's texts
+#include "rust/won_net/rc.h" // RefCountFree's registration
 #include "rust/won_net/dirlist.h"
 #include "rust/won_lobby/records.h" // EEWonNetGameInfo's record
 #include "ee/wonapi/WONStringCompare.h" // WStringToString and the other string utilities
@@ -119,6 +120,14 @@ public:
 
     mutable volatile int32_t mRefCount;     // +0x04
 };
+// the last reference's free when Rust drops it (ee_won rc.rs: the Rust callers' AddRef and Release, R6 WON lobby
+// and network round 44): Release's tail
+inline void RefCountFree(void* inObject)
+{
+    RefCount* r = static_cast<RefCount*>(inObject);
+    if (*reinterpret_cast<void**>(r) != NULL) delete r; else ee_won_gstr_free(reinterpret_cast<EeWonGstr*>(r));
+}
+inline const bool sRefCountFree = (ee_won_rc_set_free(RefCountFree), true);
 
 // WONAPI's lock (no vtable: the lobby lock's `$E` ctor 0x297ef1 pushes the global's address straight to
 // InitializeCriticalSection; layout inferred; moved here from wonapi/WONLobbyResource.h: ServerContext

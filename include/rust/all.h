@@ -350,6 +350,7 @@
 #include "rust/won_net/perftimer.h"
 #include "rust/won_net/qsock.h"
 #include "rust/won_net/random.h"
+#include "rust/won_net/rc.h"
 #include "rust/won_net/records.h"
 #include "rust/won_net/regauth.h"
 #include "rust/won_net/regkey.h"

@@ -727,6 +727,10 @@ impl Host {
             return r;
         }
         if self.model {
+            // the game's release (ee_won_net rc.rs, R6 WON lobby and network round 44)
+            if let Some(r) = crate::hostops::lobby_ref(op, a as isize) {
+                return r;
+            }
             if let Some(r) = crate::modelobj::lobby_op(op, a as isize, b as isize, c) {
                 return r;
             }

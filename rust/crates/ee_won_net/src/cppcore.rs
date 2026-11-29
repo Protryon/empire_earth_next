@@ -277,6 +277,10 @@ pub(crate) fn ref_add(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_add) {
             // SAFETY: the table's contract: a live object
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // before the table is bound: the RefCount's own count (R6 WON lobby and network round 44)
+            // SAFETY: a live C++ RefCount (the C++ free is registered)
+            unsafe { crate::rc::add(o) };
         }
     }
 }
@@ -285,6 +289,9 @@ pub(crate) fn ref_release(o: *mut c_void) {
         if let Some(h) = core().and_then(|c| c.ref_release) {
             // SAFETY: the table's contract: a reference the caller held
             unsafe { h(o) };
+        } else if crate::rc::bound() {
+            // SAFETY: as ref_add's
+            unsafe { crate::rc::release(o) };
         }
     }
 }
