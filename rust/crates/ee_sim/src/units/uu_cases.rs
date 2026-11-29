@@ -24,17 +24,17 @@ fn rec<'a, T>(object: usize, offset: u64) -> &'a mut T {
 
 /// A unit's `EEUnit` record (`u` an `EEUnit*` or `EEComplexUnit*`).
 pub fn uf<'a>(u: usize) -> &'a mut EeUnitsUnitFields {
-    rec(u, layout().unit_fields)
+    rec(u, crate::world::heads::UNIT_FIELDS as u64)
 }
 
 /// A unit's `RTSUnit` record.
 pub fn rf<'a>(u: usize) -> &'a mut EeUnitsRtsUnitFields {
-    rec(u, layout().rts_unit_fields)
+    rec(u, crate::world::heads::RTS_UNIT_FIELDS as u64)
 }
 
 /// A complex unit's record.
 fn cf<'a>(cx: usize) -> &'a mut EeUnitsComplexUnitFields {
-    rec(cx, layout().complex_unit_fields)
+    rec(cx, crate::world::heads::COMPLEX_UNIT_FIELDS as u64)
 }
 
 /// A unit class's record (`c` an `EEUnitClass*`).
