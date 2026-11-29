@@ -1544,6 +1544,22 @@ void ee_astar_cm_build_regions_scenario(EeAStarCmRecord *r,
                                         long region,
                                         bool keep_continent_ids);
 
+/// `EEAIContinentManager::Clear(map)`: with the world's influence region size (0 without the table; was
+/// EEAIContinentSave.cpp's).
+///
+/// # Safety
+/// As `ee_astar_cm_clear`.
+void ee_astar_cm_clear_world(EeAStarCmRecord *r,
+                             uint64_t map);
+
+/// `EEAIContinentManager::BuildRegions(map)`: the world's region size; the continent ids are kept but in a small game
+/// (the map's `mL195610` under 0x4b, under 5 players and a population limit under 1000).
+///
+/// # Safety
+/// As `ee_astar_cm_build_regions_scenario`; `map` is the live `EEMap*`.
+void ee_astar_cm_build_regions_world(EeAStarCmRecord *r,
+                                     uint64_t map);
+
 /// The host the state's readers and writers call.
 void ee_astar_cm_set_host(EeAStarCmHostFn f, void *ctx);
 
@@ -1873,11 +1889,6 @@ bool ee_astar_cm_restore_regions(EeAStarCmRecord *r,
 /// # Safety
 /// `unit` a live unit.
 bool ee_astar_cm_can_get_to(uint64_t unit, long x, long y);
-
-/// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
-/// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
-extern uint32_t ee_astar_cm_unit_host(int32_t what,
-                                      uint64_t unit);
 
 /// `EEAIForest::RegrowTrees`: when the tile is in the forest, `count` trees (unit type 0x147) at random forest
 /// tiles within `radius` of it (11 tries each, else the tile), flagged as regrowing -> whether it is in the forest.
@@ -2238,6 +2249,14 @@ void ee_astar_object_delete(EeAStarCmTable t, uint64_t h);
 
 /// The size of table `t`'s object (the C++ headers check their classes against it at load: `sizeof` must match).
 size_t ee_astar_object_size(EeAStarCmTable t);
+
+/// The C++ classes are views of the objects (EEWorldLayout.cpp at start-up, as this compiler placed them): each
+/// class's size and its record's offset; false (each difference written to stderr, `EE-AI-OBJECTS`) otherwise.
+///
+/// # Safety
+/// `bases` points to `n` entries with NUL-terminated names.
+bool ee_astar_objects_check(const EeRecordBase *bases,
+                            size_t n);
 
 /// Appends a tile to a search's tile list (the host's `EE_PATH_BLOCKED_TILES`, `EE_PATH_UNIT_TILES`).
 ///

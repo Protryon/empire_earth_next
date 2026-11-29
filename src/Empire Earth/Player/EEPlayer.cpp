@@ -524,7 +524,10 @@ static int32_t EETownSaveHost(void* inContext, int32_t inOp, uint32_t inPlayer, 
     case EE_UNITS_TOWN_SET_COUNTER: gWorld.mTownIDCounter = (long)io->prim.i; return 0;
     case EE_UNITS_TOWN_X_CONTEXT_PLAYER: io->prim.i = (int64_t)(uintptr_t)theContext.mPlayer; return 0;
     case EE_UNITS_TOWN_X_AREA_CLEAR: theContext.mArea.clear(); return 0;
-    case EE_UNITS_TOWN_X_AREA_WRITE: EEWriteAreaBytes(*EEPlayerTownAt(io->prim.i), theContext.mArea); return 0;
+    case EE_UNITS_TOWN_X_AREA_WRITE:
+        ee_astar_cm_area_bytes_into((uint64_t)(uintptr_t)static_cast<EEAIArea*>(EEPlayerTownAt(io->prim.i)), &theContext.mArea,
+            [](void* inList, const uint8_t* inData, size_t inCount) { static_cast<std::vector<unsigned char>*>(inList)->assign(inData, inData + inCount); });
+        return 0;
     case EE_UNITS_TOWN_X_AREA_DATA: io->prim.i = (int64_t)(uintptr_t)theContext.mArea.data(); return 0;
     case EE_UNITS_TOWN_X_AREA_SIZE: io->prim.i = (int64_t)theContext.mArea.size(); return 0;
     case EE_UNITS_TOWN_X_FILE: io->prim.i = (int64_t)(uintptr_t)theContext.mFile; return 0;
@@ -818,7 +821,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_TOWN_NEW: return (int64_t)(uintptr_t)new EETown(thePlayer, (long)inB);
     case EE_UNITS_PLAYER_BODY_TOWN_DELETE: delete EEPlayerTownAt(inA);
         return 0;
-    case EE_UNITS_PLAYER_BODY_TOWN_READ_AREA: return EEReadAreaBytes(std::vector<unsigned char>(EEPlayerPtr<unsigned char>(inB), EEPlayerPtr<unsigned char>(inB) + inC), *EEPlayerTownAt(inA));
+    case EE_UNITS_PLAYER_BODY_TOWN_READ_AREA: return ee_astar_cm_read_area((uint64_t)(uintptr_t)static_cast<EEAIArea*>(EEPlayerTownAt(inA)), inC == 0 ? NULL : EEPlayerPtr<unsigned char>(inB), (size_t)inC);
     }
     return 0;
 }
