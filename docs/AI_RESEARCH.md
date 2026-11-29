@@ -6313,6 +6313,191 @@ second dock, the island granary): identical. 0 script errors.
 10), which the warships of §8.96 only partly cover; the second dock stops at three; a small home island has room for
 few farms, and the farms come from the granary's foundations only.
 
+### 8.98 classic_lua's epoch pace: the advance ordered sooner (2026-11-16, EE-SIM)
+
+**The question** (the coordinator): classic_lua reached the Bronze Age in 42 of 64 games (Hard, Small, 90 minutes,
+against Age of AI). Make the Copper, Bronze and Dark Ages come faster without losing games. Levers to try one at a
+time: an earlier save, citizens moved off low-value resources, research timing, houses and population, the reserve
+rule. Keep the reserve rule as the owner chose it (§8.88: the whole cost kept once the advance is ordered); bench the
+alternatives for his decision.
+
+**Where the time goes** (the trace's `epoch.advance` lines against the report's epoch times, 64 seeds):
+
+| advance | epoch reached -> advance ordered | ordered -> next epoch | binding resource at the end of the save |
+|---|---|---|---|
+| Stone | 9.0 min (stone_span 30 x start 0.3) | 18.8 | food (all 32 of the first half) |
+| Copper | 16.2 | 10.8 | iron 17, food 8, gold 7 (of 32) |
+| Bronze | 15.6 | 11.9 | gold 8, food 7, iron 6 |
+
+From the Stone Age, the epoch timer, not the save, holds the advance back. On Hard the timer's early start
+(epoch_pressure.start 0.3 of a 45-minute span) orders the next advance 6-21 minutes after an epoch is reached. Once
+it is ordered, the whole cost is kept and paid in about 11 minutes, 2.2 of them the research itself. Before the
+order, the stock does not cover the cost: on average it covers it 3.5 minutes after the order. Gold and iron go to
+the army and the research, and the gatherer split puts 2-6 citizens on gold until the advance enters its tier 2.
+
+**Two more findings, kept out of the change:**
+- **The building counts depend on stone.** The managers' rotation (main.lua enable_managers, the classic's
+  enable_stock_build) turns on the building counts only with wood and stone at 300 or more. Stone is spent on towers
+  and walls and stays below 300 for long stretches. The first granary, and with it the farms, came a median 12
+  minutes after the Copper Age, and up to 33. Food in the Copper Age is bushes, game and fish.
+- **The citizens past the gather capacity.** At 150-180 citizens, the split wants 80-100: gold and iron are capped by
+  their sites x mining_limit, food by the bushes and farms. The rest overflow to wood (60-90 citizens, a wood stock of
+  5,000-11,000).
+
+**The variants** (Hard, Small, 90 min, against Age of AI, seeds 2-33, the scripts of 1ba6afb3; W-L-C by the
+scorecard's body rule; no variant had a defeat):
+
+| variant | W-L-C | Stone | Copper | Bronze | Dark | note |
+|---|---|---|---|---|---|---|
+| baseline | 30-0-2 | 27.1 | 32 @ 55.0 | 21 @ 80.2 | 1 | |
+| **the advance due 5 min after an epoch** | 24-0-8 | 27.1 | 32 @ 51.1 | **28 @ 76.5** | 6 | army at 90 min 55 against 77 |
+| ... 10 min | 22-1-9 | 27.1 | 32 @ 52.8 | 26 @ 78.8 | 3 | |
+| the building counts on wood alone | 28-1-3 | 27.1 | 32 @ 54.0 | 24 @ 79.1 | 0 | granary 5.5 min after Copper (12.0) |
+| a granary at once in the Copper Age | 28-0-4 | 27.1 | 32 @ 55.0 | 22 @ 80.1 | 0 | granary at Copper |
+| 5 min + counts on wood + granary | 22-1-9 | 27.1 | 32 @ 52.2 | 27 @ 76.1 | 4 | as 5 min alone |
+| citizens capped at the gather capacity + 20 | 28-1-3 | 27.1 | 32 @ 55.0 | 19 @ 79.8 | 1 | citizens at 90 min 145 (165) |
+| the next epoch at half weight in the split before the order | 28-0-4 | 27.1 | 32 @ 56.1 | 20 @ 76.6 | 1 | |
+| citizens past the reserve below 35 workers in the Prehistoric (50) | 19-2-11 | **22.4** | 31 @ 52.6 | 23 @ 78.9 | 0 | |
+| 5 min + below 40 in the Prehistoric | 20-3-9 | 24.2 | 31 @ 50.8 | 25 @ 78.8 | 3 | |
+| the random research only from the stock above the next epoch's cost | 29-0-3 | 27.1 | 32 @ 55.0 | 19 @ 78.4 | 0 | |
+| no morale houses before the Bronze Age | 26-0-6 | 27.1 | 32 @ 56.5 | 18 @ 77.5 | 0 | |
+
+**The reserve rule** (the owner's decision, §8.88; the same bench, every other rule as shipped). FULL_ONCE_ORDERED is
+unchanged in the change below:
+
+| reserve once the advance is ordered | W-L-C | Stone | Copper | Bronze | Copper save (ordered -> reached) |
+|---|---|---|---|---|---|
+| **the whole cost, always (shipped)** | 30-0-2 | 27.1 | 32 @ 55.0 | **21 @ 80.2** | 10.3 min |
+| the whole cost only while an enemy is a whole epoch ahead, else the ramp | 28-1-3 | 28.3 | 31 @ 64.1 | 1 @ 87.3 | 22.9 |
+| at least half the cost (the whole while an enemy is ahead) | 27-3-2 | 27.0 | 31 @ 64.3 | 2 @ 87.5 | 23.1 |
+| the classic's ramp alone (epoch_pressure start -> full) | 26-1-5 | 28.3 | 31 @ 68.0 | 1 @ 87.3 | 23.3 |
+
+Against Age of AI, which rarely leaves the Stone and Copper Ages, "always" wins as many games as the alternatives and
+is the only one that reaches the Bronze Age. §8.88's result for "only behind" came against the C++ classic, which is
+gone.
+
+**The change** (civ.lua ORDER_AFTER_MS). From the Stone Age, the next advance is due at most 5 minutes after an epoch
+is reached, while the standing army is at its target (military.standing_army x the workers, as main.lua keeps it).
+Otherwise the timer stands as before. The army condition came after the first 5-minute bench, the one that cost the
+most wins (the scripts of 3f6a6a4f, seeds 2-33):
+
+| | W-L-C | Copper | Bronze | Dark |
+|---|---|---|---|---|
+| baseline | 30-0-2 | 32 @ 55.6 | 21 @ 80.9 | 0 |
+| 5 min | 23-1-8 | 32 @ 51.1 | 27 @ 76.0 | 4 |
+| **5 min while the army is at its target (kept)** | 27-1-4 | 32 @ 51.6 | 28 @ 74.6 | 4 |
+
+**Confirmed on 64 seeds** (2-65, the merged build of 158e3be7). Income is per minute over the game, citizens are the
+mean at 30/60/90 minutes:
+
+| | W-L-C | defeats (before Copper) | Stone | Copper | Bronze | Dark | income f/w/s/g/i | citizens |
+|---|---|---|---|---|---|---|---|---|
+| baseline | 54-2-8 | 0 (0) | 64 @ 27.8 | 63 @ 55.5 | 42 @ 82.8 | 0 | 190/146/45/71/73 | 56/130/162 |
+| **the change** | 44-6-14 | 0 (0) | 64 @ 27.8 | 63 @ 51.7 | **52 @ 76.7** | **9 @ 86.2** | 184/135/42/70/68 | 56/121/154 |
+| army at 1.5 x its target | 48-5-11 | 0 (0) | 64 @ 27.8 | 63 @ 54.3 | 50 @ 79.0 | 1 @ 86.2 | 188/139/43/70/71 | 56/128/157 |
+
+The Copper advance is now ordered 5.3 minutes after the Stone Age is reached (16.2 before) and the Bronze one 6.8 after
+the Copper Age (15.6). The save takes longer: 14.9 and 13.5 minutes, against 10.8 and 11.9, because the stock is lower
+at the order. The cost is the army: smaller at the end, so fewer of Age of AI's citizens are killed and more games end
+close by the body rule. No game is lost by defeat, and no seat is defeated before the Copper Age. The six score losses
+on 64 seeds are games where Age of AI ends with 1.5 times the bodies; classic_lua is still alive in all of them and an
+epoch ahead in most.
+
+**The other cells** (seeds 2-33, the merged build; no defeat against Age of AI):
+
+| cell | W-L-C | Copper | Bronze | Dark |
+|---|---|---|---|---|
+| Small Islands, baseline | 19-4-9 | 28 @ 61.6 | 10 @ 87.3 | 0 |
+| Small Islands, the change | 17-5-10 | 30 @ 55.5 | 16 @ 78.7 | 1 |
+| Continental Medium, baseline | 19-5-8 | 31 @ 59.7 | 12 @ 80.6 | 0 |
+| Continental Medium, the change | 11-7-14 | 32 @ 57.2 | 18 @ 74.8 | 0 |
+| classic_lua mirror (Small, 64 seats), baseline | 1 seat defeated, before Copper | 57 @ 54.4 | 26 @ 80.5 | 0 |
+| classic_lua mirror, the change | 1 seat defeated, before Copper | 59 @ 52.3 | 32 @ 74.9 | 3 |
+
+In the mirror the citizens lost per seat are 50.2 before and 47.8 after: the earlier advances do not open the towns to
+the other side's raids.
+
+Determinism (seed 2, `--repeat 2`): the traces are identical (21,865 lines). 0 script errors from classic_lua in every
+cell.
+
+**Still open:**
+- the win cost on Continental Medium (19 -> 11 wins, the losses 5 -> 7);
+- the building counts gated by stone (a granary 12 minutes late in the Copper Age);
+- the citizens past the gather capacity, on wood;
+- the Prehistoric save (18.8 minutes, food-bound, the citizens free below 50 workers: below 35 the Stone Age comes
+  at 22.4 but the games go 19-2-11).
+
+The owner took the 5-minute advance (2026-11-16): "an epoch up is a huge advantage, even if the enemy has more units".
+
+### 8.99 classic_lua: the building counts' stone gate and the citizens past the gather capacity (2026-11-17, EE-SIM)
+
+**The question** (the owner, after §8.98): fix the two leaks §8.98 found, then win back army and wins without slowing
+the epochs. The 5-minute advance stays, and so does the "always" reserve.
+
+**The two leaks:**
+- **The stone gate.** The building counts ran only with wood and stone both at 300 or more (main.lua
+  enable_managers, the classic's enable_stock_build). Every building the counts queue costs wood alone, except the
+  towers, the temple, the university and the hospital, which also take stone. So stone, which went to towers and walls,
+  held back the granary, the farms and the barracks. With the 5-minute advance, the first granary came a median 17.2
+  minutes after the Copper Age.
+- **The citizens past the room.** 60-90 of 150-180 citizens were on wood, with a wood stock of 5,000-11,000. Gold
+  and iron are capped by their sites x mining_limit, food by the bushes and farms.
+
+**The variants** (Hard, Small, 90 min, against Age of AI, all with the 5-minute advance). The baseline is §8.98's change
+on the same build. Army and Age of AI's citizens are the means at the end:
+
+| variant | seeds | W-L-C | Copper | Bronze | Dark | food income /min | granary after Copper | army / AoA citizens / wood stock |
+|---|---|---|---|---|---|---|---|---|
+| baseline | 64 | 44-6-14 | 63 @ 51.7 | 52 @ 76.7 | 9 @ 86.2 | 184 | 17.2 min | 56.3 / 86.5 / 2389 |
+| **A** the counts on wood or stone, a building queued when the stock pays it | 64 | 39-5-20 | 61 @ 51.6 | 53 @ 76.0 | 11 @ 86.0 | 189 | 8.2 | 60.6 / 95.3 / 2142 |
+| **B** spare gatherers to farms: a granary a minute while 10+ are spare and food is at its room | 64 | 45-5-14 | 63 @ 51.7 | 45 @ 76.9 | 14 @ 86.9 | 208 | 1.3 | 58.2 / 86.1 / 1314 |
+| **A + B (kept)** | 64 | **46-5-13** | 61 @ 51.6 | 51 @ **75.4** | 8 @ 85.6 | **208** | 3.6 | 54.7 / 93.2 / 1048 |
+| spare gatherers: one more gold or iron centre a minute while those are at their room | 32 | 24-1-7 | 32 @ 52.1 | 26 @ 76.8 | 5 | 190 | | 55.1 / 74.2 / 2428 |
+| A + that | 32 | 21-2-9 | 31 @ 53.2 | 26 @ 75.0 | 8 | 196 | 7.6 | 64.5 / 89.8 / 2123 |
+| fewer citizens: the target capped at the gather capacity + 20 | 32 | 20-3-9 | 32 @ 51.6 | 27 @ 74.8 | 6 | 190 | | 55.3 / 74.6 / 753 |
+
+On seeds 2-33 the baseline is 27-1-4, Bronze 28.
+
+- **Fewer citizens.** Capping the citizen target cleared the wood stock but did not help the army or the wins.
+- **More gold and iron sites.** One more centre while gold and iron were at their room seldom fired. On a small map
+  the other sites lie by the enemy, so the capacity leaves them out (§8.88).
+- **Farms.** Sending the spare citizens to farms takes food income up by 13% and halves the wood stock.
+- **A + B.** Together the two win back two games on 64 seeds and keep the Bronze Age's pace (median 75.4 against 76.7,
+  51 seats against 52, Dark 8 against 9). They do not win back the army: 54.7 against 56.3.
+
+**The stuck Stone Age** (seeds 19, 39 and 50; the baseline already has seed 39, and seed 50 reached Copper only at 84.5
+minutes). The Copper advance is ordered, but it costs 1584/844/844 as the player pays it. The only iron site the town
+may use (the others lie by the enemy) gives 6 gatherers. Then the site runs out, the reserve lets go (claim_needed: no
+gatherer on a short resource) and the army spends the iron. A centre by the enemy is never claimed. Variant A changes
+the games' course, and seeds 19 and 50 then stay in the Stone Age. Two fixes were tried on seed 50, and neither was it:
+- the epoch at the least busy producer when no town centre is idle (two town centres were training citizens);
+- the SOL buildings ordered again after the advance.
+
+**The other cells** (seeds 2-33, the baseline is §8.98's change):
+
+| cell | W-L-C | Stone | Copper | Bronze | Dark |
+|---|---|---|---|---|---|
+| Continental Medium, baseline | 11-7-14 | 32 @ 34.4 | 32 @ 57.2 | 18 @ 74.8 | 0 |
+| Continental Medium, A + B | **14-6-12** | 32 @ 32.1 | 31 @ 52.3 | **22** @ 76.2 | 1 |
+| Small Islands, baseline | 17-5-10 | 32 @ 34.7 | 30 @ 55.5 | 16 @ 78.7 | 1 |
+| Small Islands, A + B | 17-6-9 | 32 @ 37.0 | 29 @ 56.4 | 15 @ 79.5 | 0 |
+| classic_lua mirror (64 seats), baseline | 1 seat defeated | 61 @ 28.0 | 59 @ 52.3 | 32 @ 74.9 | 3 |
+| classic_lua mirror, A + B | no seat defeated | 63 @ 27.8 | 61 @ 51.8 | 38 @ 79.5 | 4 |
+
+- **Continental Medium:** three of §8.98's eight lost wins come back, and the Bronze Age comes in 4 more games.
+- **Small Islands:** the Stone Age is 2.3 minutes later. The counts now run in the Prehistoric too and spend the wood
+  sooner.
+- **Mirror:** the citizens lost per seat are 47.8 in both.
+
+No game was lost by defeat against Age of AI. Determinism (seed 2, `--repeat 2`): identical (17,848 lines). The
+committed scripts give the benched variant's traces byte for byte (seeds 2 and 3). 0 script errors from classic_lua.
+
+**Still open:**
+- the army (A + B do not win it back);
+- the iron-starved maps: the sites by the enemy, the reserve let go when the last site runs out;
+- the islands' later Stone Age with A;
+- the Prehistoric save.
+
 ### 8.9 Next
 
 Done since §8.5: 60-minute multi-seed benchmarks (`--jobs`), the gatherer, placement and stall trace, Q2, epoch
