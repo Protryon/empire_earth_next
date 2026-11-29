@@ -75,6 +75,17 @@ pub struct EeUnitsPlayerStatistics {
     pub mName: ee_base::ustring::EeUWideStringObj,
 }
 
+impl Default for EeUnitsPlayerStatistics {
+    /// no series, a null name handle (the test fakes' state; the C++ constructor makes them)
+    fn default() -> Self {
+        EeUnitsPlayerStatistics {
+            mStats: std::ptr::null_mut(),
+            mEndTime: 0,
+            mName: ee_base::ustring::EeUWideStringObj { rec: std::ptr::null_mut() },
+        }
+    }
+}
+
 /// The 31 series (the C++ `mStats`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeUnitsPlayerStats {

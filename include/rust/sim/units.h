@@ -7737,6 +7737,9 @@ constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_REFERENCE = 4;
 
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_DEREFERENCE = 5;
 
+/// The number of `EEPlayer::mUnitBuckets`.
+constexpr static const size_t EE_UNITS_PLAYER_UNIT_BUCKETS = 128;
+
 /// `gContinentManager.GetContinentID(b, c)`
 constexpr static const int32_t EE_UNITS_PLAYER_BODY_CONTINENT_ID = 200;
 

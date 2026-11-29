@@ -42,7 +42,6 @@ fn fake_player(tree: usize, cp: EeCpFields) -> Box<FakePlayer> {
 fn layout_for(host: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        cp_fields: offset_of!(FakePlayer, cp) as u64,
         tech_host: host as u64,
         ..Default::default()
     }

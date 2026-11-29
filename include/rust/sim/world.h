@@ -87,8 +87,6 @@ struct EeWorldLayout {
   uint64_t unit_node_next;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
-  /// `EeCpFields` in `EEComputerPlayer`
-  uint64_t cp_fields;
   /// `EEUnitClassUpgrade::mUnitClass` (an `EEUnitClass*`: the stats' own class) and `mButton` (an
   /// `EEButtonObject*`)
   uint64_t stats_unit_class;
@@ -158,14 +156,9 @@ struct EeWorldLayout {
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  /// `EEPlayer::mCivilization.mName` (a `UWideString` handle: player_rest.rs's result line; the player's own
-  /// name is its record `EeUnitsPlayerNames`)
-  uint64_t player_civ_name_text;
   /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
   uint64_t town_area;
   uint64_t herd_area;
-  /// `EEPlayer::mCivilization` (an `EECivilization`: `EeGameCivFields`, then its two `std::vector<EECivUpgrade>`)
-  uint64_t player_civilization;
 };
 
 extern "C" {

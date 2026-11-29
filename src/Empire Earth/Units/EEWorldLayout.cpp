@@ -79,9 +79,6 @@ void EEWorldLayoutRegister()
         || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
         || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
         Fail("a first base is not at offset 0");
-    // EeCpObjects right after EeCpFields (ee_sim cp objects.rs objects_of reads it there)
-    if (EERecordBaseOffset<EEComputerPlayer, EeCpObjects>() != EERecordBaseOffset<EEComputerPlayer, EeCpFields>() + sizeof(EeCpFields))
-        Fail("EeCpObjects does not follow EeCpFields in EEComputerPlayer");
     // EECPPlacement is its Rust record (cp placement.rs EeCpPlacementObj: Rust reads its members by their offsets)
     static_assert(std::is_standard_layout<EECPPlacement>::value && sizeof(EECPPlacement) == sizeof(EeCpPlacementObj), "EECPPlacement is EeCpPlacementObj");
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
@@ -98,6 +95,14 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerFields),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerObjects),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerNames),
+        // EEPlayer's members, each a record, and its size: the head is the whole class (player/tech round 8)
+        EeRecordBase{"EEPlayer", "EePlayerUnitBuckets", offsetof(EEPlayer, mUnitBuckets)},
+        EeRecordBase{"EEPlayer", "EeGameCivFields", offsetof(EEPlayer, mCivilization)},
+        EeRecordBase{"EEPlayer", "EeUnitsPlayerStatistics", offsetof(EEPlayer, mSavedGroups)},
+        EeRecordBase{"EEPlayer", "EeUnitsPlayerEventList", offsetof(EEPlayer, mEvents)},
+        EeRecordBase{"EEPlayer", "(size)", sizeof(EEPlayer)},
+        EE_RECORD_BASE(EEComputerPlayer, EeCpFields),
+        EE_RECORD_BASE(EEComputerPlayer, EeCpObjects),
         EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
@@ -155,7 +160,6 @@ void EEWorldLayoutRegister()
     theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
     theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
     theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
-    theLayout.cp_fields = EERecordBaseOffset<EEComputerPlayer, EeCpFields>();
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)
     theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();
@@ -188,8 +192,6 @@ void EEWorldLayoutRegister()
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
-    theLayout.player_civ_name_text = offsetof(EEPlayer, mCivilization) + offsetof(EECivilization, mName);
-    theLayout.player_civilization = offsetof(EEPlayer, mCivilization);   // player/tech round 4 (civ_direct.rs)
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }

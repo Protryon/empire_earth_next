@@ -2703,6 +2703,13 @@ struct EeAStarRectRecord {
   uint16_t id;
 };
 
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
+/// here, for [`EePlayerHead`]).
+struct EeRtsUnitBucket {
+  size_t first;
+  unsigned long count;
+};
+
 /// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
 struct EeUnitsGhostFields {
   /// the footprint's ground heights (Reset zeroes them)

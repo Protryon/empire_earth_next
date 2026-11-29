@@ -28,7 +28,6 @@ use crate::app::capture_record;
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
 };
-use crate::world::layout::layout;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
@@ -304,7 +303,6 @@ impl Cp {
 /// # Safety
 /// `player` is a live `EEComputerPlayer`'s `EEPlayer*`.
 pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let l = layout();
     // SAFETY: the caller's contract (its `EECPPlacement` is the record `EeCpPlacementObj`: EEWorldLayout.cpp checks
     // it); the layout's offsets are the build's
     unsafe {
@@ -319,7 +317,7 @@ pub unsafe fn ctx_of(player: u64) -> EeCpPlaceCtx {
         EeCpPlaceCtx {
             player,
             player_id,
-            fields: (player as usize + l.cp_fields as usize) as *mut EeCpFields,
+            fields: crate::cp::fields::fields_of(player as u64),
             town,
             placement: rust,
             capture: u8::from(capture_record::active()),
@@ -1799,7 +1797,7 @@ fn computer_fields(id: u32) -> *mut EeCpFields {
     if p == 0 {
         std::ptr::null_mut()
     } else {
-        (p as usize + layout().cp_fields as usize) as *mut EeCpFields
+        crate::cp::fields::fields_of(p as u64)
     }
 }
 

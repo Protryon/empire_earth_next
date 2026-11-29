@@ -1230,7 +1230,7 @@ pub(crate) fn cbh_player_civ(player: usize) -> usize {
     if player == 0 {
         return 0;
     }
-    player + layout().player_civilization as usize
+    player + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization)
 }
 
 /// `&player->mCivilization` (the civilization capture's).

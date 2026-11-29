@@ -115,6 +115,21 @@ impl Default for EeUnitsPlayerNames {
     }
 }
 
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
+/// here, for [`EePlayerHead`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EeRtsUnitBucket {
+    pub first: usize,
+    pub count: std::ffi::c_ulong,
+}
+
+/// `EEPlayer::mUnitBuckets`: the units whose id & 0x7f is the bucket's index (a head's member type: one name).
+pub type EePlayerUnitBuckets = [EeRtsUnitBucket; EE_UNITS_PLAYER_UNIT_BUCKETS];
+
+/// The number of `EEPlayer::mUnitBuckets`.
+pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
+
 /// Player `p`'s strings in place.
 pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
     (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames

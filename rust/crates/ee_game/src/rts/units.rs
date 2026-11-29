@@ -107,13 +107,7 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
     }
 }
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeRtsUnitBucket {
-    pub first: usize,
-    pub count: c_ulong,
-}
+pub use ee_sim::units::player_objects::EeRtsUnitBucket;
 
 /// The unit's record members the lists use (units round 15: `mTileNode`, `mNext`, `mPrevious`, `mTile` and `mPlayer`
 /// are `EeUnitsRtsUnitFields` members), each as its pointer-sized word.
