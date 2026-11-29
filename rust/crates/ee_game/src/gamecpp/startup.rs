@@ -740,11 +740,9 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in [
-        (O::PhysShutdown, O::PhysDelete),
-        (O::PreloadShutdown, O::PreloadDelete),
-        (O::GfxShutdown, O::GfxDelete),
-    ] {
+    for (shutdown, delete) in
+        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
+    {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }

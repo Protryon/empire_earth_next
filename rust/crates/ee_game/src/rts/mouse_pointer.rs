@@ -102,7 +102,11 @@ pub unsafe fn construct<C: PointerCpp, P: PointerPlat>(c: &mut C, p: &mut P, poi
         let r = p.event_new(addr_of_mut!((*pointer).done));
         p.verify(r == OK, 45, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
         let r = p.thread_new(addr_of_mut!((*pointer).thread), pointer as usize);
-        p.verify(r == OK, 54, b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK");
+        p.verify(
+            r == OK,
+            54,
+            b"TSScheduler::CreateThread(this->mThread, RTSMousePointer::Main, (void*)this) == keseOK",
+        );
         let thread = core::ptr::read_volatile(addr_of!((*pointer).thread));
         let r = p.thread_set_priority(thread, priority as i32);
         p.verify(r == OK, 55, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
@@ -196,7 +200,9 @@ pub fn exists() -> bool {
 pub fn post(message: u32, first: *mut c_void) {
     let pointer = current();
     // SAFETY: the live pointer's thread (the callers post only while it exists, as the C++ did)
-    unsafe { ee_base::ts::ee_ts_thread_post((*pointer).thread.cast(), message as c_ulong, first, core::ptr::null_mut(), true) };
+    unsafe {
+        ee_base::ts::ee_ts_thread_post((*pointer).thread.cast(), message as c_ulong, first, core::ptr::null_mut(), true)
+    };
 }
 
 /// `gMousePointer->mThread->Post(message, NULL, NULL, true)`.
@@ -256,7 +262,6 @@ pub fn delete() {
 pub extern "C" fn ee_rts_mouse_pointer_post(message: u32, surface: *mut c_void) {
     post(message, surface)
 }
-
 
 #[cfg(not(test))]
 mod ffi {
@@ -347,7 +352,6 @@ mod ffi {
             }
         }
     }
-
 
     /// `RTSMousePointer::Main` (the thread's function).
     ///
