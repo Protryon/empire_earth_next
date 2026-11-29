@@ -185,7 +185,9 @@ pub fn set_s2aw_id(m: usize, id: c_ulong) {
 pub fn is_response(m: usize, other: usize) -> bool {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::is_response(&mut super::netrecord::Native, m, other),
-        EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::ee_gamecpp_mrecord_is_response(m as *mut c_void, other as *mut c_void),
+        EE_NETMSG_KIND_GAME => {
+            crate::gamecpp::mrecord::ee_gamecpp_mrecord_is_response(m as *mut c_void, other as *mut c_void)
+        }
         _ => false,
     }
 }
@@ -248,7 +250,14 @@ use ee_base::fs::cppfile as f;
 /// # Safety
 /// The arguments as each op of `EeNetClOp` says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_client_host(_client: *mut c_void, op: EeNetClOp, a: usize, b: usize, c: usize, d: usize) -> isize {
+pub unsafe extern "C" fn ee_lle_ne_client_host(
+    _client: *mut c_void,
+    op: EeNetClOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    d: usize,
+) -> isize {
     use EeNetClOp as O;
     // SAFETY: the function's contract (each op's pointers)
     unsafe {
@@ -301,7 +310,14 @@ pub unsafe extern "C" fn ee_lle_ne_client_host(_client: *mut c_void, op: EeNetCl
 /// # Safety
 /// The arguments as each op of `EeNetSvOp` says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_server_host(_server: *mut c_void, op: EeNetSvOp, a: usize, b: usize, c: usize, _d: usize) -> isize {
+pub unsafe extern "C" fn ee_lle_ne_server_host(
+    _server: *mut c_void,
+    op: EeNetSvOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    _d: usize,
+) -> isize {
     use EeNetSvOp as O;
     // SAFETY: the function's contract (each op's pointers)
     unsafe {
@@ -355,7 +371,14 @@ pub unsafe extern "C" fn ee_lle_ne_server_host(_server: *mut c_void, op: EeNetSv
 /// # Safety
 /// `server` is the C++ `NESynchronousServer`; the arguments as each op of `EeNetMmOp` says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b: usize, _c: usize, _d: usize) -> isize {
+pub unsafe extern "C" fn ee_lle_ne_mm_host(
+    server: *mut c_void,
+    op: EeNetMmOp,
+    a: usize,
+    b: usize,
+    _c: usize,
+    _d: usize,
+) -> isize {
     use EeNetMmOp as O;
     // SAFETY: the function's contract (each op's pointers)
     unsafe {
@@ -378,8 +401,11 @@ pub unsafe extern "C" fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a
                     // NESynchronousCommunications' fields (its mComms, after the vtable pointer)
                     let comms = *((server as usize + core::mem::size_of::<usize>()) as *const *const c_void);
                     let get = |field| ee_net::net::ffi_comms::ee_net_comms_get(comms.cast(), field);
-                    let values =
-                        [get(EeNetCommsField::CtsProcessed), sent, get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32];
+                    let values = [
+                        get(EeNetCommsField::CtsProcessed),
+                        sent,
+                        get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
+                    ];
                     make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, values.as_ptr(), values.len())
                 } else {
                     let t = if a == NEMessageID::kNetMessageUnPauseGame as usize {
@@ -423,7 +449,14 @@ pub unsafe extern "C" fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a
 /// # Safety
 /// The arguments as each op of `EeNetQOp` says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_lle_ne_queue_host(_owner: *mut c_void, op: EeNetQOp, a: usize, b: usize, c: usize, _d: usize) -> isize {
+pub unsafe extern "C" fn ee_lle_ne_queue_host(
+    _owner: *mut c_void,
+    op: EeNetQOp,
+    a: usize,
+    b: usize,
+    c: usize,
+    _d: usize,
+) -> isize {
     use EeNetQOp as O;
     let file = a as *mut c_void;
     // SAFETY: the function's contract (each op's pointers)

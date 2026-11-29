@@ -128,7 +128,9 @@ impl RecordCpp for Native {
     }
     fn header_slots(&mut self, record: usize, slots: *mut EeNetMsgSlot) {
         // SAFETY: the header's four bytes; room for four slots
-        unsafe { ee_sim::netmsg::ne_records::ee_netmsg_header_slots((record + super::nemsg::TYPE_AT) as *mut u8, slots) }
+        unsafe {
+            ee_sim::netmsg::ne_records::ee_netmsg_header_slots((record + super::nemsg::TYPE_AT) as *mut u8, slots)
+        }
     }
     fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
         // SAFETY: a live string, a C text
@@ -525,8 +527,8 @@ pub unsafe fn build<C: RecordCpp>(c: &mut C, data: *mut u8) -> usize {
 
 #[cfg(not(test))]
 mod ffi {
-    use super::*;
     use super::Native as Ffi;
+    use super::*;
 
     /// `NEMRecord(inData)`'s body.
     ///
