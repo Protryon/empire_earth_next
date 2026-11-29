@@ -775,7 +775,15 @@ hung beside another lane's run of it and was stopped, then passed alone (4000 se
 (eef5f88a6, batch 34, merged in two steps: its units 16 merge c1c18facb first): both builds 0/0, resurrect_check PASS,
 oracle seeds 2-7 identical to batch 34's own EE-SIM (rust-batch34 e7e97a05f, the same tree plus the scenario fix);
 scenario_check 9/28 (batch 34's fall-through in the scenario statement cases, fixed by origin/rust 318d77d04);
-won_host_coverage PASS. On 5f3f46faa (318d77d04 merged): see the round's final report. Not run (lane
+won_host_coverage PASS. On 5f3f46faa (318d77d04 merged) and 056c5def8: both builds 0/0; headers current (380); resurrect
+check PASS; oracle seeds 2-7 identical to batch 34's EE-SIM; `cargo test --workspace` PASS (every crate), clippy PASS,
+rustfmt PASS after 39db9323e (the merge's records.rs); scenario_check 27/28 (AOC Pacific "Tooth and Nail" timed out
+waiting for its first form under load; its own run passed on the earlier tips); won_host_coverage PASS; saveload matrix
+PASS; captures oracle, late, missile and units PASS (units only after 056c5def8: the merge's diff3 resolution had
+dropped EE_UNITS_UCA_ATTACK_GROUND_GOAL, and the Continental seeds 2, 4, 6 diverged at 341 game s, found by a
+capture-record diff against batch 34's EE-SIM); gates.sh GATES PASS (tour; ai-game units [5, 33, 33], alive_computers
+[2, 3], classic_lua twice; lan-game); xbuild wontest: every program but won_persistobj_test (timed out under load at 1,200 s;
+alone it passes: 4000 sequences, 0 mismatches). Not run (lane
 check set): effects, calamity, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
 ## What is left (behaviour)

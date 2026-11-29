@@ -44099,4 +44099,11 @@ the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f a
   176 one-call cases were answered after review (plus 31 on the members the record took), the rest pass C++
   statics or call C++-only entry points.
 
+- **A diff3 resolver can drop a line ours kept**: the scratchpad resolver maps theirs' changed base lines onto ours; when
+  theirs replaced a block of base lines by a block of another length, every base line after the first was deleted, so
+  a case ours had kept unchanged (EE_UNITS_UCA_ATTACK_GROUND_GOAL) vanished from the host with no build error (the Rust
+  op then answered 0). The oracle stayed identical; only the units capture's Continental seeds diverged (an air unit's
+  attack-ground goal never set). Found by diffing the two capture files record by record (the first differing record
+  names the leaf) and then listing every op the Rust still asks whose case is in neither the C++ nor a Rust view.
+  After a resolver run, check that each host op Rust asks is answered somewhere.
 Measures, gates and what is left: docs/progress/units.md "Round 17".
