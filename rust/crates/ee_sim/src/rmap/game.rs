@@ -987,6 +987,44 @@ impl<'a> Game<'a> {
         }
     }
 
+    /// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
+    /// (north = snow, middle = grass, south = desert), deterministic by tile position. The real generator (continents,
+    /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
+    pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32) {
+        let size = self.s.grid_size;
+        let channel = (size / 8).max(2);
+        let mid = size / 2;
+        // sea channel down the middle: deep water, splitting the land into two continents (west and east)
+        for x in (mid.saturating_sub(channel / 2))..=(mid + channel / 2) {
+            for y in 0..size {
+                if x < size && y < size && host.mesh_valid_tile(x, y) {
+                    host.mesh_set_z(x, y, -2.0);
+                    host.mesh_set_is_water(x, y, true);
+                }
+            }
+        }
+        // biome texture pass: north = snow, middle = grass, south = desert
+        for x in 0..size {
+            for y in 0..size {
+                let Some(tile) = host.tile(x, y) else { continue };
+                if tile.height < 0.0 {
+                    continue;
+                }
+                let t = y as f32 / size as f32;
+                let tex = if t < 0.33 {
+                    if snow >= 0 { snow } else { grass }
+                } else if t > 0.66 {
+                    if desert >= 0 { desert } else { sand }
+                } else {
+                    if grass >= 0 { grass } else { sand }
+                };
+                if tex >= 0 {
+                    host.paint_terrain(x as i32, y as i32, tex);
+                }
+            }
+        }
+    }
+
     /// Creates a feature's unit (`PlaceFeatures`) and paints its resource terrain under it.
     fn create_feature_unit(&self, host: &mut impl GameHost, owner: u32, class: u32, x: f32, y: f32, angle: f32) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle);

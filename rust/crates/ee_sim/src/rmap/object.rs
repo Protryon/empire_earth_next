@@ -257,6 +257,11 @@ pub struct RandomMap {
     pub water_points: Vec<Point>,
     pub cliff_names: Vec<(Vec<u8>, i32)>,
     pub terrain_names: Vec<(Vec<u8>, i32)>,
+    /// Port: "Age of AI" biome texture indices (found in `initialize_values`), -1 when absent.
+    pub aoi_snow: i32,
+    pub aoi_grass: i32,
+    pub aoi_sand: i32,
+    pub aoi_desert: i32,
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -777,6 +782,18 @@ impl RandomMap {
             }
             self.terrain_names.push((name, i as i32));
         }
+        // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
+        let find = |needle: &[u8]| -> i32 {
+            self.terrain_names
+                .iter()
+                .find(|(n, _)| n.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)))
+                .map(|(_, t)| *t)
+                .unwrap_or(-1)
+        };
+        self.aoi_snow = find(b"Snow");
+        self.aoi_grass = find(b"Grass");
+        self.aoi_sand = find(b"Sand");
+        self.aoi_desert = find(b"Desert");
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
             let table = h(O::Cliff, 0, &[i]) as usize;
@@ -1154,6 +1171,13 @@ impl RandomMap {
             let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
             [middle, middle, views::tile_state(tile).1]
         };
+        // Port: "Age of AI" (mapgen.c) stage 2 slice: a sea channel splitting the map into two continents (west/east),
+        // plus a biome texture pass (north = snow, middle = grass, south = desert) so the map is visibly distinct.
+        // The real generator (blob shapes, rivers, islands, starts, resources) replaces this in later stages.
+        if script == b"Age of AI" {
+            let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
+            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert));
+        }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location
