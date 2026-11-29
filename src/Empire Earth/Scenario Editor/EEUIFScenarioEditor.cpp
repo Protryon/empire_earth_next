@@ -48,6 +48,7 @@
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEMusicManager.h"
 #include "ee/EEUIShell.h"
+#include "lle/UIESliderChange.h"
 #include "rust/game/gamecpp.h"
 
 static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) &&
@@ -395,6 +396,16 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 0))),
                                        reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 1))));
         return 0;
+    // the elevation tab's statements made in C++ (editor_tabsx.rs seelx; once EEUIFSEElevation.cpp's)
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), 1024.0f, 606.0f), theForm, (unsigned long)i[0], 0)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: return EESEOut(i, static_cast<UIControl*>(new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, (float)(unsigned long)f[2]), 1, theForm, (unsigned long)i[0], 2)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, f[2]), 1, theForm, (unsigned long)i[0], 2)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[2]), -4.0f, 0x28)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_MOUSE_X: f[0] = gMouse->mPosition.GetX();
+        return 0;
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_MOUSE_Y: f[0] = gMouse->mPosition.GetY();
+        return 0;
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_FONT_HEIGHT: return (int32_t)gSeplScreenFont->GetHeight();
     case EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: return (int32_t)gUserInterface->OpenCivilizationBuilder(&theForm->mC1A0, true);
     case EE_SCREENS_SEFMX_NEW_EXIT_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_EXIT)));
     case EE_SCREENS_SEFMX_POST_ACTION: gUserInterface->PostAction(static_cast<EEAction*>(p[0]));

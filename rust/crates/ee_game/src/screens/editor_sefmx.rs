@@ -184,6 +184,9 @@ pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
 /// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
 /// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
 pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
+/// The elevation tab's statements made in C++ (editor_tabsx.rs `seelx`: this plus the `EE_SCREENS_SEELX_*` op, p1 the
+/// form): its paint control, its two sliders and the slider's label event, the mouse's x and y, the font's height.
+pub const EE_SCREENS_SEFMX_SEELX: u32 = 6200;
 /// `gUserInterface->OpenCivilizationBuilder(&the form p1's mC1A0, true)` (the editor event's
 /// `EE_SCREENS_SE_OP_OPEN_CIV_BUILDER`).
 pub const EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: u32 = 6100;
