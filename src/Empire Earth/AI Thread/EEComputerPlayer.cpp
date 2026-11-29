@@ -178,7 +178,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return 0;
     case EE_CP_PLAYER_EPOCH_RESEARCH: if (EETechTreeNode* theNode = thePlayer->mTechnologies->Get((long)v[0])) if (theNode->mLists != 0) static_cast<EETechTreeEpoch*>(theNode)->ResearchKind(7, true);
         return 0;
-    case EE_CP_PLAYER_CIV_NAME: return (int64_t)(uintptr_t)(const char*)thePlayer->mCivilizationFile;
     case EE_CP_PLAYER_CIV_SET_NAME: sCivName = UString((const char*)(uintptr_t)inA);
         return 0;
     case EE_CP_PLAYER_CIV_APPLY: return EEApplyCivilizationFile(sCivName, thePlayer);

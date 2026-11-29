@@ -182,4 +182,9 @@ struct EeU2DPointFloat {
   float mY;
 };
 
+/// A C++ `UWideString` (lle/UWideString.h): its record's pointer.
+struct EeUWideStringObj {
+  EeUWideString *rec;
+};
+
 #endif  // EE_RUST_BASE_RECORDS_H

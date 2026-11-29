@@ -759,7 +759,6 @@ enum class EeGameCpp : uint32_t {
   PlCountQueuedImprovements,
   PlFlareReceived,
   PlIncrementEpic,
-  PlName,
   PlQueueImprovement,
   PlRefundDelete,
   PlRefundTechnology,

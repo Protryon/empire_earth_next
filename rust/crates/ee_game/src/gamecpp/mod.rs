@@ -847,7 +847,6 @@ pub enum EeGameCpp {
     PlCountQueuedImprovements,
     PlFlareReceived,
     PlIncrementEpic,
-    PlName,
     PlQueueImprovement,
     PlRefundDelete,
     PlRefundTechnology,
@@ -3046,6 +3045,15 @@ pub fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
 }
 
 /// An operation answering a pointer.
+/// `&player->mName` (its `UWideString` handle in the record `EeUnitsPlayerNames`; 0 for no player).
+pub fn player_name(pl: P) -> P {
+    if pl == 0 {
+        return 0;
+    }
+    // SAFETY: a live player's record (an address, not a read)
+    unsafe { std::ptr::addr_of!((*ee_sim::units::player_objects::names_of(pl as u64)).mName) as P }
+}
+
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
     h(op, p, a) as P
 }

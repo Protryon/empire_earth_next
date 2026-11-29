@@ -15,9 +15,13 @@
 #include "lle/GERectangle.h"
 #include "lle/GETransformation.h"
 #include "lle/GEColor.h"
+#include "lle/UString.h"
+#include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
+static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
+static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
 
 /// The list's alert sounds (under attack, garrison, flare, two more).
 constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
@@ -2468,6 +2472,17 @@ struct EeCpObjects {
 struct EeUnitsPlayerStatistics {
   EeUnitsPlayerStats *mStats;
   unsigned long mEndTime;
+};
+
+/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
+/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
+/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
+/// destructors run as the class's base does; Rust reads them as the handles.
+struct EeUnitsPlayerNames {
+  /// the player's name (saved; the chat log compares senders with it)
+  UWideString mName;
+  /// the civilization file it plays (saved)
+  UString mCivilizationFile;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

@@ -55,8 +55,7 @@ pub const EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED: i32 = 355;
 pub const EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED: i32 = 356;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// `mCivilizationFile`'s text; the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-pub const EE_CP_PLAYER_CIV_NAME: i32 = 358;
+/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
 pub const EE_CP_PLAYER_CIV_SET_NAME: i32 = 359;
 pub const EE_CP_PLAYER_CIV_APPLY: i32 = 360;
 pub const EE_CP_PLAYER_CIV_STORE: i32 = 361;
@@ -1245,7 +1244,8 @@ pub unsafe extern "C" fn ee_cp_pl_epoch_media(player: u64, epoch: c_long, loaded
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    let p = cp.q(EE_CP_PLAYER_CIV_NAME, 0, 0, &[]) as usize as *const c_char;
+    // SAFETY: the player's record (`mCivilizationFile`'s text, NULL for none)
+    let p = unsafe { &(*crate::units::player_objects::names_of(cp.me())).mCivilizationFile }.string() as *const c_char;
     if p.is_null() {
         return Vec::new();
     }

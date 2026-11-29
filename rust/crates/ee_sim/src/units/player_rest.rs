@@ -966,7 +966,9 @@ pub mod game {
                 let s = unsafe { &*((p as usize + at as usize) as *const ee_base::ustring::EeUWideStringObj) };
                 s.bytes().to_vec()
             };
-            (text(l.player_name_text), text(l.player_civ_name_text))
+            // SAFETY: as above (the player's record)
+            let name = unsafe { &(*crate::units::player_objects::names_of(p)).mName }.bytes().to_vec();
+            (name, text(l.player_civ_name_text))
         }
         fn c_string(&mut self, text: u64) -> Vec<u8> {
             if text == 0 {
