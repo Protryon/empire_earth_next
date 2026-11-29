@@ -1976,6 +1976,34 @@ protected:
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };
+
+// where the Rust objects read these classes' members in place in the game (records.rs's offsets, handed to them by
+// gamehost.rs: R6 WON GUI round 46; the members are one pointer each unless named)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#define EE_WON_AT(T, m, at) static_assert(offsetof(T, m) == (at), #T "::" #m " (records.rs)");
+#define EE_WON_P sizeof(void*)
+EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mBtn, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
+EE_WON_AT(ComboBox, mEdit, EE_WON_COMBO_PARTS_AT) EE_WON_AT(ComboBox, mButton, EE_WON_COMBO_PARTS_AT + EE_WON_P)
+EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(ComboBox, mListArea, EE_WON_COMBO_PARTS_AT + 3 * EE_WON_P)
+EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
+EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
+EE_WON_AT(ListArea, mFont, EE_WON_LIST_AREA_FONT_AT) EE_WON_AT(ListArea, mSelColor, EE_WON_LIST_AREA_FONT_AT + EE_WON_P)
+EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
+EE_WON_AT(ScrollArea, mViewport, EE_WON_SCROLL_AREA_VIEWPORT_AT) EE_WON_AT(ScrollArea, mBackground, EE_WON_SCROLL_AREA_VIEWPORT_AT + EE_WON_P)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
+EE_WON_AT(ListAreaToolTip, mListArea, EE_WON_TIP_LIST_AREA_AT) EE_WON_AT(ListAreaToolTip, mItem, EE_WON_TIP_LIST_AREA_AT + EE_WON_P)
+EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
+EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
+EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
+EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
+EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
+EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
+static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
+              "the members' sizes (records.rs)");
+#pragma clang diagnostic pop
 }
 
 #endif

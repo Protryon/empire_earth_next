@@ -55,12 +55,6 @@ ImageButton::ImageButton() : mStretch(false) { ee_won_btn_image_init(this->mBtn,
 ImageButton::~ImageButton() {}
 // (GetDesiredSize and Paint are leafpaint.rs's, the images and the stretch flag read in place, the base paint
 // compobj.rs's: R6 WON GUI round 44, no C++ host)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(sizeof(SmartPtr<Image>) == sizeof(void*) && offsetof(ImageButton, mStretch) == offsetof(ImageButton, mImages) + 5 * sizeof(void*),
-              "leafpaint.rs reads ImageButton's images and stretch flag");
-[[maybe_unused]] static const bool sImgBtnAt = (ee_won_leaf_imgbtn_register(offsetof(ImageButton, mImages)), true);
-#pragma clang diagnostic pop
 // Returns the largest width and height among the button's five state images
 void ImageButton::GetDesiredSize(int& outWidth,int& outHeight)
 {
@@ -125,11 +119,6 @@ extern "C" intptr_t ee_won_guicpp_combo_call(void* inComp, EeWonGuiOp op, intptr
 namespace WONAPI {
 // Creates a combo box that takes focus and passes input to its children (the Rust combo box: the list hidden, a
 // 200 x 150 list box)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-[[maybe_unused]] static const bool sComboAt = (ee_won_combo_parts_register(offsetof(ComboBox, mEdit), offsetof(ComboBox, mButton),
-                                                                        offsetof(ComboBox, mListBox), offsetof(ComboBox, mListArea)), true);
-#pragma clang diagnostic pop
 ComboBox::ComboBox() : mCombo(ee_won_combo_make(static_cast<Component*>(this),ee_won_guicpp_combo_call,this->mCt)) {}
 // Destroys the combo box, first detaching it from its list box's listeners (the Rust combo box)
 ComboBox::~ComboBox() { ee_won_combo_free(this->mCombo); }
@@ -222,13 +211,6 @@ extern "C" intptr_t ee_won_guicpp_skin_call(void* inMe, EeWonGuiOp op, intptr_t 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(ListItem, mSelected) == EE_WON_LIST_ITEM_AT, "records.rs's EeWonListItemRec");
-// where leafpaint.rs reads the text items', menu items', component items', backgrounds' and lists' members in the game
-// (R6 WON GUI round 40)
-static const EeWonLeafAt kTextItemAt = {offsetof(TextListItem, mText),
-    offsetof(TextListItem, mFont), offsetof(TextListItem, mImage), offsetof(MenuItem, mSubMenu),
-    offsetof(ListArea, mFont), offsetof(ListArea, mSelColor),
-    offsetof(ListArea, mPane), offsetof(Font, mRust), offsetof(ComponentListItem, mComponent),
-    offsetof(Background, mImage), offsetof(Background, mComponent)};
 // the items' records (records.rs), read and set in place in the game
 static_assert(offsetof(TextListItem, mColor) == EE_WON_TEXT_LIST_ITEM_AT, "records.rs's EeWonTextListItemRec");
 static_assert(offsetof(MenuItem, mMenuId) == EE_WON_MENU_ITEM_AT, "records.rs's EeWonMenuItemRec");
@@ -237,7 +219,6 @@ static_assert(offsetof(ListArea, mTextColor) == EE_WON_LIST_AREA_AT, "records.rs
 // Background's record EeWonBackgroundRec (records.rs), read in place in the game
 static_assert(offsetof(Background, mColor) == EE_WON_BACKGROUND_AT, "records.rs's EeWonBackgroundRec");
 #pragma clang diagnostic pop
-[[maybe_unused]] static const bool sTextItemAt = (ee_won_leaf_members_register(&kTextItemAt), true);
 // (TextListItem's, MenuItem's and ComponentListItem's measures, paints, compares and forwards are itemobj.rs's by
 // the item's kind: R6 WON GUI round 43; their draws and the component's virtuals leafpaint.rs game_paint_op's: round 44)
 
@@ -310,12 +291,6 @@ void Background::Paint(Graphics &g, int xpos, int ypos, int width, int height, i
 // (rust/crates/ee_won_gui/src/tipobj.rs: the paint, DoTip and EndTip); this is its host, each op one of the original's
 // statements (the class keeps the list and the item; R6 WON GUI round 44: the base paint too, no C++ host).
 static_assert(StandardColor_ToolTipBack == EE_WON_TIP_COLOR_BACK && StandardColor_ToolTipText == EE_WON_TIP_COLOR_TEXT, "tipobj.rs colours");
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(sizeof(SmartPtr<ListItem>) == sizeof(void*) && offsetof(ListAreaToolTip, mItem) == offsetof(ListAreaToolTip, mListArea) + sizeof(void*),
-              "tipobj.rs reads the tip's list and item");
-[[maybe_unused]] static const bool sTipAt = (ee_won_tip_register(offsetof(ListAreaToolTip, mListArea)), true);
-#pragma clang diagnostic pop
 
 // ---- Container.cpp until R6 WON GUI round 43
 // Container (R6 WON round 26): the Rust Container's calls out (rust/crates/ee_won_gui/src/ctobj.rs, EeWonGuiOp's
@@ -373,8 +348,6 @@ extern "C" intptr_t ee_won_guicpp_comp_call(void*, EeWonGuiOp op, intptr_t k, in
               EE_COMP_AT(mInvalidState, invalid) && EE_COMP_AT(mTimerFlags, timer) && EE_COMP_AT(mExtraStuff, extra) && EE_COMP_AT(mCt, ct) &&
               offsetof(Cursor, mRust) == EE_WON_CURSOR_RUST_AT, "compmem.rs's block, a cursor's Rust cursor (gamewin.rs)");
 #undef EE_COMP_AT
-    static_assert(offsetof(RootContainer, mWindow) == EE_WON_ROOT_WINDOW_AT && sizeof(Container) == EE_WON_COMPONENT_SIZE,
-                  "gamehost.rs reads the root's window");
 #pragma clang diagnostic pop
     typedef EeWonComp K;
     Component* t = (Component*)b;

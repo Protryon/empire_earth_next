@@ -21,5 +21,10 @@ public:
 // MiscUtil 0x006a30e0 (its pre-browse callback was never set): the system's handler opens the URL, not the
 // registry's .html command; whether it was opened
 inline bool Browse(const std::string& inURL) { return PlatOpenURL(inURL.c_str()) != 0; }
+// where leafpaint.rs reads the images and the stretch flag in place (records.rs, R6 WON GUI round 46)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+EE_WON_AT(ImageButton, mImages, EE_WON_IMAGE_BUTTON_IMAGES_AT) EE_WON_AT(ImageButton, mStretch, EE_WON_IMAGE_BUTTON_IMAGES_AT + 5 * EE_WON_P)
+#pragma clang diagnostic pop
 }
 #endif

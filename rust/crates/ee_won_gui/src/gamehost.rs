@@ -177,3 +177,74 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         _ => return None,
     })
 }
+
+/// The game's member offsets handed to the objects that read the C++ members in place (R6 WON GUI round 46: what
+/// Button.cpp and WindowManager.cpp registered at static initialisation; the class headers assert each offset).
+/// Called when the game registers its component host (only the game does).
+pub(crate) fn register_game_layouts() {
+    use crate::records::*;
+    const P: usize = std::mem::size_of::<usize>();
+    crate::leafpaint::ee_won_leaf_imgbtn_register(EE_WON_IMAGE_BUTTON_IMAGES_AT);
+    let c = EE_WON_COMBO_PARTS_AT;
+    crate::comboobj::ee_won_combo_parts_register(c, c + P, c + 2 * P, c + 3 * P);
+    crate::tipobj::ee_won_tip_register(EE_WON_TIP_LIST_AREA_AT);
+    crate::browserobj::ee_won_browser_view_register(EE_WON_BROWSER_VIEW_AT);
+    let leaf = crate::leafpaint::EeWonLeafAt {
+        text: EE_WON_TEXT_ITEM_TEXT_AT,
+        font: EE_WON_TEXT_ITEM_TEXT_AT + P,
+        image: EE_WON_TEXT_ITEM_TEXT_AT + 2 * P,
+        sub_menu: EE_WON_MENU_ITEM_SUB_MENU_AT,
+        list_font: EE_WON_LIST_AREA_FONT_AT,
+        list_sel: EE_WON_LIST_AREA_FONT_AT + P,
+        list_pane: EE_WON_SCROLL_AREA_PANE_AT,
+        font_rust: EE_WON_FONT_RUST_AT,
+        comp_item_component: EE_WON_COMP_ITEM_COMPONENT_AT,
+        bg_image: EE_WON_BACKGROUND_IMAGE_AT,
+        bg_component: EE_WON_BACKGROUND_IMAGE_AT + P,
+    };
+    let i = EE_WON_INPUT_TEXT_AT;
+    let input = crate::inputobj::EeWonInputAt {
+        text: i,
+        icon: i + P,
+        font: i + 2 * P,
+        sel_color: i + 3 * P,
+        font_rust: EE_WON_FONT_RUST_AT,
+        background: i + 5 * P,
+        disabled_background: i + 9 * P,
+    };
+    let wrap = crate::wrapobj::EeWonWrapAt {
+        label_text: EE_WON_LABEL_TEXT_AT,
+        msbtn_text: EE_WON_MS_BUTTON_TEXT_AT,
+        font_rust: EE_WON_FONT_RUST_AT,
+    };
+    let g = EE_WON_SEGMENT_TEXT_AT;
+    let seg = crate::gamewin::EeWonSegAt {
+        text: g,
+        color: g + P,
+        font: g + 2 * P,
+        line_break: g + 3 * P,
+        pressed: g + 4 * P,
+        down_color: g + 4 * P + 4,
+        normal_color: g + 5 * P,
+        font_rust: EE_WON_FONT_RUST_AT,
+    };
+    let area = crate::gamefwd::EeWonAreaAt {
+        list_sort_func: EE_WON_LIST_AREA_SORT_FUNC_AT,
+        text_font: EE_WON_TEXT_AREA_FONT_AT,
+        text_link_font: EE_WON_TEXT_AREA_FONT_AT + P,
+        text_sel: EE_WON_TEXT_AREA_FONT_AT + 2 * P,
+        pane_viewport: EE_WON_SCROLL_AREA_VIEWPORT_AT,
+        label_background: EE_WON_LABEL_TEXT_AT + P,
+        input_disabled_background: i + 9 * P,
+        tab_container_layout: EE_WON_TAB_CONTAINER_LAYOUT_AT,
+        pane_background: EE_WON_SCROLL_AREA_VIEWPORT_AT + P,
+    };
+    // SAFETY: each a live record of offsets (copied)
+    unsafe {
+        crate::leafpaint::ee_won_leaf_members_register(&leaf);
+        crate::inputobj::ee_won_input_members_register(&input);
+        crate::wrapobj::ee_won_wrap_register(&wrap);
+        crate::gamewin::ee_won_text_seg_register(&seg);
+        crate::gamefwd::ee_won_area_members_register(&area);
+    }
+}

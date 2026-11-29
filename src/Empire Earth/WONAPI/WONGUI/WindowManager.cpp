@@ -811,17 +811,6 @@ extern "C" intptr_t ee_won_guicpp_input_call(void* inComp, EeWonGuiOp op, intptr
 }
 
 namespace WONAPI {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonInputAt kInputAt = {offsetof(InputBox, mText), offsetof(InputBox, mIcon),
-                                      offsetof(InputBox, mFont),
-                                      offsetof(InputBox, mSelColor), offsetof(Font, mRust),
-                                      offsetof(InputBox, mBackground), offsetof(InputBox, mDisabledBackground)};
-// InputBox's record EeWonInputBoxRec (records.rs), read and set in place in the game
-static_assert(offsetof(InputBox, mUseDisabledColors) == EE_WON_INPUT_BOX_AT, "records.rs's EeWonInputBoxRec");
-#pragma clang diagnostic pop
-static_assert(sizeof(SmartPtr<Font>) == sizeof(void*) && sizeof(SelectionColor) == sizeof(EeWonSelColor), "inputobj.rs EeWonInputAt");
-[[maybe_unused]] static const bool sInputAt = (ee_won_input_members_register(&kInputAt), true);
 // Creates an empty input box with the InputBox font, system colours and the I-beam cursor (the Rust box holds the
 // rest: the 500 ms blink, the 100-entry input history, the padding)
 InputBox::InputBox() : EeWonInputBoxRec{}
@@ -1148,31 +1137,6 @@ void RectangleComponent3D::Paint(Graphics &g)
     ee_won_gui_split_register(EeWonGuiSplitHost::Label, ee_won_guicpp_label_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::Split, ee_won_guicpp_split_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
-// where wrapobj.rs reads its holders' wrapped texts (R6 WON GUI round 40; the text a Rust object since round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonWrapAt kWrapAt = {offsetof(Label, mWrappedText), offsetof(MSButtonBase, mText), offsetof(Font, mRust)};
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sWrapAt = (ee_won_wrap_register(&kWrapAt), true);
-// where the Rust area reads a segment's members (gamewin.rs text_host_op, R6 WON GUI round 40)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonSegAt kSegAt = {offsetof(TextSegment, mText), offsetof(TextSegment, mColor), offsetof(TextSegment, mFont),
-    offsetof(TextSegment, mLineBreak), offsetof(TextLink, mPressed), offsetof(TextLink, mDownColor),
-    offsetof(TextLink, mNormalColor), offsetof(Font, mRust)};
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sSegAt = (ee_won_text_seg_register(&kSegAt), true);
-// where gamefwd.rs writes the list's sort function and the text area's fonts and colours and reads a scroll area's
-// viewport (R6 WON GUI round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static const EeWonAreaAt kAreaAt = {offsetof(ListArea, mSortFunc), offsetof(TextArea, mFont), offsetof(TextArea, mLinkFont),
-    offsetof(TextArea, mSelColor), offsetof(ScrollArea, mViewport), offsetof(Label, mBackground),
-    offsetof(InputBox, mDisabledBackground), offsetof(TabCtrl, mContainerLayout), offsetof(ScrollArea, mBackground)};
-// TextArea's record EeWonTextAreaRec (records.rs), read and set in place in the game
-static_assert(offsetof(TextArea, mTextColor) == EE_WON_TEXT_AREA_AT, "records.rs's EeWonTextAreaRec");
-#pragma clang diagnostic pop
-[[maybe_unused]] static const bool sAreaAt = (ee_won_area_members_register(&kAreaAt), true);
 
 // ---- TextFormat.cpp until R6 WON GUI round 39
 // Formatted text for text areas: expands <n>, <cN>, <fN>, <sN> and <lN> commands
@@ -1221,10 +1185,6 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
 namespace WONAPI {
 // Creates the view: an empty, word-wrapped, read-only text area (the Rust record's constructor)
 // where browserobj.rs reads the view (R6 WON GUI round 41)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-[[maybe_unused]] static const bool sViewAt = (ee_won_browser_view_register(offsetof(BrowserComponent, mHTMLView)), true);
-#pragma clang diagnostic pop
 BrowserComponent::BrowserComponent() { this->mRust = ee_won_browser_new(this, ee_won_guicpp_browser_call, sizeof(wchar_t)); }
 BrowserComponent::~BrowserComponent() { ee_won_browser_free(this->mRust); }
 }
