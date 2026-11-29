@@ -929,9 +929,13 @@ mod sys {
     extern "C" {
         pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
+        #[cfg(not(test))]
         pub fn ee_screenscpp_ui_object_reference(object: *mut c_void);
+        #[cfg(not(test))]
         pub fn ee_screenscpp_see_wrap(event: *mut c_void) -> *mut c_void;
+        #[cfg(not(test))]
         pub fn ee_screenscpp_see_of(event: *mut c_void) -> *mut c_void;
+        #[cfg(not(test))]
         pub fn ee_screenscpp_sea_new(kind: u32, object: *mut c_void, args: *const i32) -> *mut c_void;
     }
 }
@@ -1174,7 +1178,10 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
             EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
                 use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
                 let args = [0i32; 4];
-                out(i, sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args.as_ptr()) as usize)
+                out(
+                    i,
+                    sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args.as_ptr()) as usize,
+                )
             }
             EE_SCREENS_SEEX_PRINT => {
                 let format = core::ffi::CStr::from_ptr(p[1] as *const core::ffi::c_char).to_bytes();
@@ -1187,7 +1194,11 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
                 0
             }
             EE_SCREENS_SEEX_FILL_SCENARIO => {
-                super::editor_trigx_ffi::ee_screens_trgx_fill_scenario(p[0] as *mut c_void, p[1] as *mut c_void, i[0] != 0);
+                super::editor_trigx_ffi::ee_screens_trgx_fill_scenario(
+                    p[0] as *mut c_void,
+                    p[1] as *mut c_void,
+                    i[0] != 0,
+                );
                 0
             }
             EE_SCREENS_SEEX_FILL_AREA_OBJECT => {
