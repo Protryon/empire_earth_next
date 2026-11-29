@@ -430,6 +430,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
     use ee_ui::formobj::EeUiFormCall as F;
     use ee_ui::groupobj::EeUiEntityGroupCall as G;
     use ee_ui::managerobj::EeUiManagerCall as M;
+    let _ = f;
     let cpp = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
     let field = |read: fn(&ee_ui::controlobj::EeUiControlFields) -> i64| ui::with_fields(cpp, |r| read(r)).unwrap_or(0);
@@ -537,6 +538,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             unsafe { sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, cpp, null, std::ptr::null_mut()) };
             0
         }
+        #[cfg(not(test))]
         O::BrushSetHighlight => {
             // SAFETY: the editor's live brush group (its Rust record)
             unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(cpp.cast(), f[0], f[1], a[0] != 0) };
@@ -544,7 +546,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
         O::SmGetNames => {
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_NAMES, a[0] as c_ulong as u32, 0, 0, a[1] as *mut c_void);
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_NAMES, a[0] as u32, 0, 0, a[1] as *mut c_void);
             0
         }
         O::SmObjectIndex => {
@@ -559,16 +561,18 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
             0
         }
         O::SmSortList => {
-            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_SORT, a[0] as c_ulong as u32, 0, 0, null);
+            en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_SORT, a[0] as u32, 0, 0, null);
             0
         }
         O::SmMoveEntry => {
-            let (list, from, up) = (a[0] as c_ulong as u32, a[1] as c_ulong as i64, (a[2] != 0) as i64);
+            let (list, from, up) = (a[0] as u32, a[1] as c_ulong as i64, (a[2] != 0) as i64);
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_MOVE, list, from, up, null);
             0
         }
         // the civilization builder (screens civ_whole_ffi.rs)
+        #[cfg(not(test))]
         O::CivEdit => crate::screens::civ_whole_ffi::ee_screens_cb_edit_civilization() as i64,
+        #[cfg(not(test))]
         O::CivBlink => crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking(a[0] != 0) as i64,
         _ => return None,
     };

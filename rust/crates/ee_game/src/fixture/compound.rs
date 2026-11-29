@@ -498,6 +498,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
         }
         Op::LobbySnapshot => super::lobby::snapshot(sink),
         // ---- the fine operations whose C++ was a forwarder to Rust or a read of a Rust record (was the C++ host's)
+        #[cfg(not(test))]
         Op::ScreenEvent => {
             // as a dialog's answer posts it (the editor exercise's "exit without saving")
             // SAFETY: a live form (or NULL), as the C++'s call
