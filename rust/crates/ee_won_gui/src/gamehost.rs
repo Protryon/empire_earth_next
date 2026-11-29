@@ -511,7 +511,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
 /// An image's width and height (`Image::GetWidth()`, `GetHeight()`: the Rust image's, as unsigned shorts).
 fn image_size(image: isize) -> (i32, i32) {
     // SAFETY: a live image handle: its Rust image at its offset
-    let r = unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
+    let r =
+        unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
     // SAFETY: the handle's live Rust image
     match unsafe { r.as_ref() } {
         Some(i) => (i.width() as u16 as i32, i.height() as u16 as i32),
@@ -522,7 +523,9 @@ fn image_size(image: isize) -> (i32, i32) {
 /// Runs a draw plan on the Graphics `g` with `slots`.
 fn draw(g: isize, ops: &[crate::guidraw::EeWonDrawOp], slots: &crate::gfxrun::EeWonDrawSlots) {
     // SAFETY: the paint's live Graphics (a Graphics is gfxrun.rs's record), the plan and its slots
-    unsafe { crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, ops.as_ptr(), ops.len(), slots) };
+    unsafe {
+        crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, ops.as_ptr(), ops.len(), slots)
+    };
 }
 
 /// ImageComponent's GetDesiredSize (the image's size, 10 x 10 without one) and Paint (the base's, then the image
@@ -586,7 +589,11 @@ pub(crate) unsafe extern "C" fn rect_layer(
     // SAFETY: the layer's live rectangle component: its two ints after Component's
     let (solid, outline) = unsafe { (*((c as usize + at) as *const i32), *((c as usize + at + 4) as *const i32)) };
     let r = crate::compmem::get(c).bounds;
-    draw(a, &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height), &crate::gfxrun::EeWonDrawSlots::default());
+    draw(
+        a,
+        &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height),
+        &crate::gfxrun::EeWonDrawSlots::default(),
+    );
     0
 }
 
@@ -630,7 +637,8 @@ small_layer!(tip_layer, |me, k, a| {
 small_layer!(viewport_layer, |me, k, a| {
     let ct = crate::compmem::get(me as isize).ct as *const crate::ctobj::EeWonContainer;
     // SAFETY: the viewport's live container
-    let call = |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
+    let call =
+        |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
     match k {
         KC::SetCursor => {
             let area = call(crate::ctobj::EeWonCtCall::GetField, crate::ctobj::EeWonCtField::ViewportArea as isize, 0);

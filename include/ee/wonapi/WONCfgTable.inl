@@ -39,6 +39,9 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     CfgTabFrame& a=*static_cast<CfgTabFrame*>(p);
     typedef EeWonCfgTabOp O;
     switch(op) {
+    // (the skin's slots, the radio flag, a shell's skin and the scroll area test are ee_won_gui cfggame.rs's in the
+    // game, R6 WON GUI round 48; the drivers' cases:)
+#include EE_WON_DRV(CfgTab_Op)
     case O::Int: return a.i[x];
     case O::IntCount: return a.ni;
     case O::PopInt: return a.i[--a.ni];
@@ -59,11 +62,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::CompSetSize: a.mConfig->mComponent.get()->SetSize((int)x,(int)y); return 0;
     case O::RequestFocus: a.mConfig->mComponent->RequestFocus(); return 0;
     case O::SafeWonButton: return CFG_G(SafeConfigGetComponent<WONButton*>(a.c[0],"WONButton"));
-    case O::SkinSet: WONSkinSet((EeWonSkinSlot)x,(int)y,(Component*)z); return 0;
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
-    case O::RadioFlag: ((WONButton*)x)->SetButtonFlags(8,true); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
-    case O::ShellSetSkin: WONShell::Op((Component*)x,EeWonShellOp::SetSkin,0); return 0;
     case O::FontStyleOf: return EE_CFG(FontConfig)->mDescriptor.mStyle;
     case O::SetFontStyle: EE_CFG(FontConfig)->mDescriptor.mStyle=(int)x; return 0;
     case O::PointConfigNew: return (intptr_t)new SmartPtr<ComponentConfig>(new ComponentConfig);
@@ -106,7 +106,6 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::FilterToParentS0: return CFG_GV(static_cast<ComponentConfig*>(a.mConfig->GetParentObject())->AddChildToConfigMap(a.s[0],((SmartPtr<ImageFilterConfig>*)z)->get()));
     case O::FilterFree: delete (SmartPtr<ImageFilterConfig>*)x; return 0;
     case O::ReadComp: return CFG_G(a.mConfig->ReadComponent());
-    case O::IsScrollArea: return WONCompCast<ScrollArea>((Component*)x)!=NULL;
     case O::PushScrollArea: a.c[a.nc++]=WONCompCast<ScrollArea>((Component*)x); return 0;
     case O::ReadImageHold: return CFG_G(new SmartPtr<Image>(a.mConfig->ReadImage(false)));
     case O::IsStretch: return dynamic_cast<StretchImage*>(((SmartPtr<Image>*)x)->get())!=NULL;
@@ -219,6 +218,10 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
 {
     const int* i=a.i; const GUIString* s=a.s; Component* const* c=a.c;
     switch(inSetter) {
+    // (the component's members and calls, the rectangle's and image component's members, the text colours, the page
+    // view's, the dialog's default button and the WON list control's list are ee_won_gui cfggame.rs's in the game, R6
+    // WON GUI round 48; the drivers' cases:)
+#include EE_WON_DRV(CfgTab_Set)
     case EE_CFG_KEY(BUTTON,1): EE_C(Button)->SetText(s[0],true); break;
     case EE_CFG_KEY(BUTTON,3): EE_C(Button)->SetClickSound(a.snd.get()); break;
     case EE_CFG_KEY(BUTTON,4): a.mConfig->HandleFitText(); break;
@@ -227,64 +230,39 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(PERCENT,0): EE_CFG(PercentLayoutConfig)->refs[i[0]]=c[0]; break;
     case EE_CFG_KEY(PERCENT,1): EE_CFG(PercentLayoutConfig)->params[i[0]]=i[1]; break;
     case EE_CFG_KEY(SCHEME,0): EE_CFG(ColorSchemeConfig)->mColorScheme.get()->SetStandardColor(i[0],(DWORD)i[1]); break;
-    case EE_CFG_KEY(RECT,0): EE_C(RectangleComponent)->SetSolidColor(i[0]); break;
-    case EE_CFG_KEY(RECT,1): EE_C(RectangleComponent)->SetOutlineColor(i[0]); break;
     case EE_CFG_KEY(RECT3D,0): EE_C(RectangleComponent3D)->SetSolidColor(i[0]); break;
     case EE_CFG_KEY(RECT3D,1): EE_C(RectangleComponent3D)->SetLightColor(i[0]); break;
     case EE_CFG_KEY(RECT3D,2): EE_C(RectangleComponent3D)->SetDarkColor(i[0]); break;
     case EE_CFG_KEY(RECT3D,3): EE_C(RectangleComponent3D)->SetIsUp(i[0]!=0); break;
     case EE_CFG_KEY(RECT3D,4): EE_C(RectangleComponent3D)->SetThickness(i[0]); break;
     case EE_CFG_KEY(IMAGECOMP,0): EE_C(ImageComponent)->SetImage(a.m[0]); break;
-    case EE_CFG_KEY(IMAGECOMP,1): EE_C(ImageComponent)->mTile=i[0]!=0; break;
-    case EE_CFG_KEY(IMAGECOMP,2): EE_C(ImageComponent)->mStretch=i[0]!=0; break;
     case EE_CFG_KEY(SCREEN,0): EE_C(ScreenContainer)->AddScreen(c[0]); break;
     case EE_CFG_KEY(SCREEN,1): EE_C(ScreenContainer)->ShowScreen(c[0],true); break;
     case EE_CFG_KEY(MULTILIST,4): EE_C(MultiListArea)->SetSortColumnFunc(i[0],ListArea::NumberSortFunc); break;
-    case EE_CFG_KEY(BROWSER,0): EE_C(BrowserComponent)->SetTransparent(true); break;
-    case EE_CFG_KEY(BROWSER,1): EE_C(BrowserComponent)->SetScroller(static_cast<Scroller*>(c[0])); break;
-    case EE_CFG_KEY(BROWSER,2): EE_C(BrowserComponent)->SetFontSize((HTMLFontSize)i[0]); break;
     case EE_CFG_KEY(COMBO,7): EE_C(ComboBox)->mEdit.get()->SetMaxChars(i[0]); break;
-    case EE_CFG_KEY(DIALOG,4): EE_C(Dialog)->SetDefaultButton(static_cast<Button*>(c[0])); break;
     case EE_CFG_KEY(IMAGEBUTTON,0): EE_C(ImageButton)->SetImage((ImageButtonType)i[0],a.m[0].get()); break;
     case EE_CFG_KEY(LABEL,0): EE_C(Label)->SetText(s[0],true); break;
     case EE_CFG_KEY(LABEL,1): EE_C(Label)->SetFont(a.f[0]); break;
     case EE_CFG_KEY(LABEL,3): EE_C(Label)->SetBackground(a.bg); break;
     case EE_CFG_KEY(LISTAREA,1): EE_C(ListArea)->InsertString(s[0],-1); break;
     case EE_CFG_KEY(LISTAREA,2): EE_C(ListArea)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(LISTAREA,3): EE_C(ListArea)->mTextColor=i[0]; break;
     case EE_CFG_KEY(LISTAREA,4): EE_C(ListArea)->mSelColor=a.sel; break;
     case EE_CFG_KEY(INPUT,5): EE_C(InputBox)->SetBackground(a.bg); break;
     case EE_CFG_KEY(INPUT,6): EE_C(InputBox)->SetDisabledBackground(a.bg); break;
     case EE_CFG_KEY(INPUT,7): EE_C(InputBox)->SetIcon(a.m[0].get()); break;
-    case EE_CFG_KEY(INPUT,8): EE_C(InputBox)->mTextColor=i[0]; break;
-    case EE_CFG_KEY(INPUT,9): EE_C(InputBox)->mDisabledTextColor=i[0]; break;
     case EE_CFG_KEY(INPUT,10): EE_C(InputBox)->mSelColor=a.sel; break;
-    case EE_CFG_KEY(INPUT,13): EE_C(InputBox)->mUseDisabledColors=i[0]!=0; break;
     case EE_CFG_KEY(TEXTAREA,1): EE_C(TextArea)->AddSegment(s[0],false); break;
     case EE_CFG_KEY(TEXTAREA,2): EE_C(TextArea)->AddFormatedText(s[0],false); break;
     case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(TEXTAREA,4): EE_C(TextArea)->mTextColor=i[0]; break;
     case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
     case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;
-    case EE_CFG_KEY(WLISTCTRL,1): static_cast<MultiListArea*>(EE_C(ScrollbarScroller)->GetScrollArea())->SetNumColumns(i[0]); break;
-    case EE_CFG_KEY(WLISTCTRL,2): static_cast<MultiListArea*>(EE_C(ScrollbarScroller)->GetScrollArea())->SetDynamicSizeColumn(i[0]); break;
-    case EE_CFG_KEY(WLISTCTRL,3): static_cast<ListArea*>(static_cast<MultiListArea*>(EE_C(ScrollbarScroller)->GetScrollArea()))->SetListFlags((unsigned long)i[1],i[0]!=0); break;
     case EE_CFG_KEY(WCOMBO,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WTABCTRL,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(SCROLLAREA,0): EE_C(ScrollArea)->SetBackground(a.bg); break;
     case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
     case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;
-    case EE_CFG_KEY(COMPONENT,2): a.mConfig->mComponent.get()->mControlId=i[0]; break;
-    case EE_CFG_KEY(COMPONENT,9): a.mConfig->mComponent->SetTranslucentColor(i[0],a.ni>1?i[1]:4); break;
-    case EE_CFG_KEY(COMPONENT,11): a.mConfig->mComponent->SetDesiredSize(i[0],i[1]); break;
-    case EE_CFG_KEY(COMPONENT,12): a.mConfig->mComponent.get()->SetDesiredWidth(i[0]); break;
-    case EE_CFG_KEY(COMPONENT,13): a.mConfig->mComponent.get()->SetDesiredHeight(i[0]); break;
-    case EE_CFG_KEY(COMPONENT,14): a.mConfig->mComponent->SetPosSize(i[0],i[1],i[2],i[3]); break;
-    case EE_CFG_KEY(COMPONENT,15): a.mConfig->mComponent->SetEnabled(i[0]!=0); break;
-    case EE_CFG_KEY(COMPONENT,16): a.mConfig->mComponent->SetVisible(i[0]!=0); break;
     case EE_CFG_KEY(COMPONENT,18): a.mConfig->mComponent->SetDefaultCursor(a.cur); break;
-    case EE_CFG_KEY(COMPONENT,19): a.mConfig->mComponent->SetComponentFlags(i[1],i[0]!=0); break;
     case EE_CFG_KEY(COMPONENT,20): Window::GetDefaultWindow()->SetSkipDecodeImages(!(i[0]!=0)); break;
     case EE_CFG_KEY(COMPONENT,21): gShowParseTime=i[0]!=0; break;
     case EE_CFG_KEY(COMPONENT,33): a.mConfig->SetDesiredSizeIfNecessary(); break;

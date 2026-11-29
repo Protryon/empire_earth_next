@@ -284,6 +284,10 @@ pub struct Cx {
 
 impl Cx {
     fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
+        // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
+        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
+            return Ok(r);
+        }
         let mut ok = true;
         let f = self.host.expect("compcfg: no host");
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
