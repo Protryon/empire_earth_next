@@ -248,16 +248,17 @@ not a Rust constant while it holds C++ objects).
 
 ## Round 7 (branch rust-playertech7, 2026-11-28): whole units first (the endgame plan)
 
-Main measure (tools/port_metrics.py): against origin/rust 165cf3ad9 (batch 33 + main; it lacks rounds 5 and 6 and
-LLE/UI 5) C++ lines -2,049, compiled files -11, logic -248, classes -2, extern_c -101; of that rust-lleui5 (merged
-here for its string handles) is -1,063 lines and -3 files. Against rust-lleui5: -964 lines, -8 files, logic -202. The
-round alone before the merges (against rust-playertech6 8461a401b): C++ lines -397, compiled files -8, logic -53.
-Behaviour unchanged (oracle seeds 2-7 identical after every step; after the merge of origin/rust against the shared
-reference retaken on 165cf3ad9). Three forks and the lead, one fork at a time.
+Main measure (tools/port_metrics.py, against origin/rust eef5f88a6, batch 34, merged at the end): C++ lines -372,
+compiled files -8, logic -56, shim -88, extern_c -5, layout +1, unsafe +34. Behaviour unchanged (oracle seeds 2-7
+identical after every step; after the merges against the shared reference taken on 165cf3ad9). rust-lleui5 was merged
+mid-round for its string handles (batch 34 carries it too). Four forks and the lead, one fork at a time; fork D
+merged batch 34 (37 conflicts: the round's deleted units' batch edits carried to their new places, batch 34's folded
+originals' round edits ported into the fold targets; batch 34's EEWorld flags record replaced the world_clearing
+layout entry).
 
 - **Units gone** (lead): EETown.cpp (the town host's last operations in town_world.rs: the tech node's kind, the
   FindAreaTile body by the unit's kind, the patrol group's points and owner list, the human owner, the map size, the
-  world's flags; EEWorld::mClearing is the new world_clearing layout entry), EEAIRectangleArea.cpp (EEAIArea's
+  world's flags; EEWorld::mClearing read from batch 34's world flags record), EEAIRectangleArea.cpp (EEAIArea's
   GetRandomPoint and Create dispatch by kind in Rust: ee_cp_area_random_point, ee_cp_area_create; the herd's area
   point, base point and map tile and the continent manager's herd create answered in Rust),
   EEAIAStarBoundedPathGoalModifiers.cpp (the unit references through the groups' host, the influence read in
