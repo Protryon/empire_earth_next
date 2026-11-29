@@ -14,12 +14,11 @@ public:
     // the lobby's ping meter (60x10; its bars made, placed and drawn by ee_screens ping.rs and hud_draw.rs, which set
     // the lit count: DrawPolygons and SetPing forward)
     EEUICPing(unsigned long inId, const GE2DPoint& inLocation, UIForm* inForm, unsigned long inIndex)
-        : EEUIRustControl(inId, GERectangle(inLocation, 60.0f, 10.0f), inForm, inIndex, 0), EeScreensPingFields()
+        : EEUIRustControl(inId, GERectangle(inLocation, 60.0f, 10.0f), inForm, inIndex, 0, EE_SCREENS_RC_PING), EeScreensPingFields()
     {
+        this->mFields = static_cast<EeScreensPingFields*>(this);
         ee_screens_ping_init(this, this->Host(), inLocation.GetX(), inLocation.GetY());
     }
-    virtual long DrawPolygons() { return ee_screens_ping_draw(this, this->Host()); }
-    virtual bool GetTabable() const { return false; }
     void SetPing(float inPing) { ee_screens_ping_set(this, this->Host(), inPing); }
 };
 
