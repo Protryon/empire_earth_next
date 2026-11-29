@@ -1211,6 +1211,16 @@ pub fn sound(row: usize) -> isize {
     unsafe { *((slot as usize + 2 * std::mem::size_of::<usize>()) as *const isize) }
 }
 
+/// Resource `row`'s image (its slot's `SmartPtr<Image>`, after the string; 0 unbound, out of the table or none).
+pub fn image(row: usize) -> isize {
+    let slot = string_slot(row);
+    if slot == 0 {
+        return 0;
+    }
+    // SAFETY: a bound slot: GUIString, SmartPtr<Image>, SmartPtr<Sound>, a pointer each
+    unsafe { *((slot as usize + std::mem::size_of::<usize>()) as *const isize) }
+}
+
 /// Resource string `row`'s units (none when unbound).
 pub fn text(row: usize) -> Vec<u32> {
     // SAFETY: a slot's string is a live `GUIStringData` (or NULL)

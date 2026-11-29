@@ -222,15 +222,25 @@ impl Disp<'_> {
 
 /// The ops answered in the game: `LobbyIAmCaptain()` over the game's staging logic (R6 WON lobby and network round
 /// 41; `None`: the host's).
-fn game_op(o: Op) -> Option<isize> {
+fn game_op(o: Op, a: isize) -> Option<isize> {
     use crate::stagingobj::EeWonStagingCall as SC;
     match o {
         Op::IAmCaptain => crate::lobbyprv::staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
         // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots)
         Op::MyGame => crate::lobbyprv::my_game(),
         Op::MyLobbyClient => crate::lobbyprv::my_client(),
+        // `((LobbyClient*)a)->GetPlayer().get()`, `((LobbyGame*)a)->GetGameType()`: the shells' members (R6 WON
+        // lobby/net round 44)
+        Op::ClientPlayer => shell(a, crate::modelobj::EeWonModelField::ClientPlayer),
+        Op::GameType => shell(a, crate::modelobj::EeWonModelField::GameType).map(|t| t as i32 as isize),
         _ => None,
     }
+}
+
+/// The game's shell `a`'s member `f` (`None` outside the game).
+fn shell(a: isize, f: crate::modelobj::EeWonModelField) -> Option<isize> {
+    // SAFETY: in the game the entry points pass live shells (or NULL: 0)
+    ee_won_gui::compobj::is_game().then(|| unsafe { crate::modelobj::shell_get(a, f) })
 }
 
 /// One of the network entry points over the host `host`.
@@ -245,7 +255,7 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
     b: isize,
 ) -> isize {
     let op = |o: Op, a: isize, b: isize, c: isize| {
-        let game = game_op(o);
+        let game = game_op(o, a);
         match (game, host) {
             (Some(r), _) => r,
             // SAFETY: the contract

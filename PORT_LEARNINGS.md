@@ -44397,3 +44397,36 @@ WindowManager.cpp (1,127 lines): the window manager's and windows' constructors 
   must become records with Rust-owned lists first (the EEScenarioManager/EESM* family).
 - **A `cfg(not(test))` host's `extern` declarations need the same cfg**, item by item inside the `extern` block,
   or clippy's dead-code lint fails the gate.
+
+## R6 WON lobby and network, round 44: references counted in Rust (the round 43 crash's cause), EEWonNet.cpp, AsyncOp.cpp, LobbyDialogHost.cpp and LobbyLogicHost.cpp deleted (ee_won_net rc.rs, opobj.rs RcCompletion; branch rust-wonnet44, forks rust-wonnet44-a and -b, 2026-11-29)
+
+- **The round 43 crash was a lost AddRef, not the table.** rows.rs (the lobby's Rust text rows) sends its `AddRef`
+  and `Release` straight to the controls' C++ host, registered as the rows' host, past modelobj.rs ctl_op, which
+  answers the controls' own references. Merging LobbyCtrlHost.cpp into LobbyNetCtrlHost.cpp dropped the C++
+  `AddRef` case "because Rust answers it"; the rows' references were lost while their releases still ran, and the
+  LAN host's client was freed while it made its game. The model's references, which round 43 put back in C++,
+  were never the problem: with the Rust answering them and the controls' C++ case present the LAN game passes;
+  with only that one C++ case removed the LAN host faults. A file probe in each host's reference case found it in
+  one LAN game (44 AddRefs from the rows reached the C++ host, no Release): cheaper than bisecting.
+- **One reference count in Rust.** ee_won_net rc.rs counts any RefCount (the vtable pointer, then the 32-bit count)
+  and hands the last reference to the C++ `RefCount::Release` tail, registered once by an inline variable in
+  ee/EEWonNet.h (`RefCountFree`). Every host's reference op is answered with it in the game (hostops.rs `rc`
+  and the per-enum `*_ref` functions won_host_coverage reads), so a pair can no longer take two paths. The core's
+  references fall back to it before the table is bound.
+- **A dead class's C++ side goes to its driver.** EEWonNet (gWonNet) is never created in AoC: gWonNet is now the
+  Rust object's pointer (its MSVC symbol changes with the type: globals.rs), the callers call ee_won_wonnet_call,
+  and the host's statements (and EEAWonNet's) moved to tests/won as the drivers' own .inl. The golden still runs
+  the very statements.
+- **Rust-made completions need the by-value SmartPtr's reference.** `Complete(AsyncOpPtr)` held the op for the
+  call; a Rust-made completion run without it shows one reference less inside the call (won_core_test's
+  "op refs 4, want 5"): run_rust_completion holds the op around the body. And look for a Rust-made object only
+  over the C++ classes (`rc::bound()`): the crates' own tests pass stand-in pointers (0x9) as completions.
+- **A unit's C++ that the drivers share can be header-inline.** AsyncOp.cpp's virtual-call hooks, news and RTTI
+  look-up are WONRouting.h's namespace WonHooks and ConfigObject's host WONLobbyConfig.h's: the game and every
+  driver use the same, no driver links a unit for them. A deleted unit with an original address leaves
+  link/<module>/units.txt (its range joins a neighbour's when one follows).
+- **Rust-made RefCount kinds share one space.** The GUI's are 0-11 (WON GUI 46 took 6-11 for its Rust-made
+  components); a network completion first took 6 and, after the merge, was freed as a component (the LAN host
+  faulted in compmade::free). The network's kinds start at 32; guistrobj.rs asserts the ranges apart.
+- **Don't overwrite a units.txt with printf.** link/won/units.txt held three units; writing one comment line built
+  fine (the other two became extra units) and would have hidden the loss.
