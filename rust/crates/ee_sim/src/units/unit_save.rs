@@ -132,6 +132,10 @@ impl SaveHost for CallbackHost {
             if let Some(r) = unsafe { crate::units::cu_view::save_view(self.unit, op, index, io) } {
                 return r;
             }
+            // SAFETY: as above
+            if let Some(r) = unsafe { crate::units::dop_fwd_view::save_fwd(self.unit, op, io) } {
+                return r;
+            }
         }
         // SAFETY: the C++ caller's callback and context
         unsafe { (self.f)(self.ctx, op, index, io) }
