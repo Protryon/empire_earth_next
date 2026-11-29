@@ -142,6 +142,8 @@ pub struct EeUiLineOps {
     pub text: unsafe extern "C" fn(*const c_void) -> *const c_char,
     /// `new UWideString(bytes)` (NULL for another line type).
     pub from_text: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    /// The line type is `UWideString` (a `UIListBox<UWideString>`: direct.rs `is_string_list`).
+    pub wide: bool,
 }
 
 /// An `InsertLine` predicate: `(*sort)(*a, *b)`.
@@ -348,6 +350,11 @@ impl EeUiList {
 
     fn ops(&self) -> EeUiLineOps {
         self.line_ops.expect("a list box made with its line type")
+    }
+
+    /// Whether the lines are `UWideString`s (`dynamic_cast<UIListBox<UWideString>*>`'s test).
+    pub fn is_wide(&self) -> bool {
+        self.line_ops.is_some_and(|o| o.wide)
     }
 
     /// `AppendLine(*line)` (the base class's body): the copy pushed, the box dirty, the scroll bar checked.

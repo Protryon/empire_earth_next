@@ -10,7 +10,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "fakes.h"
+#include "storegate.h"
 #include "lle/GEMaterial.h"
 #include "lle/GEModel.h"
 #include "rust/render/ge.h"
@@ -69,8 +69,10 @@ struct GEStoreDigest {
 static void HashSurface(Hash& ioHash, GESurface* inSurface)
 {
     for (unsigned long theLevel = 0; inSurface; theLevel++) {
-        StoreSurface* theSurface = StoreSurface::Of(inSurface);
-        const GESurfaceDescription& d = theSurface->mDescription;
+        EeDx7StoreSurface theMemory;
+        if (!ee_dx7sf_store(inSurface->mDX7, &theMemory))
+            break;
+        const GESurfaceDescription& d = inSurface->GetSurfaceDescription();
         ioHash.U(d.mType);
         ioHash.U(d.mPixelFormat);
         ioHash.U(d.mSurfaceVolatility);
@@ -83,11 +85,11 @@ static void HashSurface(Hash& ioHash, GESurface* inSurface)
         ioHash.U(d.mIsTransparencyEnabled);
         ioHash.U(d.mNoAlpha);
         ioHash.U(inSurface->GetLogicalShift());
-        ioHash.U(theSurface->mLocked);
-        ioHash.U(theSurface->mLockCount);
+        ioHash.U(theMemory.locked);
+        ioHash.U(theMemory.lock_count);
         ioHash.U(inSurface->GetReferenceCount());
-        ioHash.Bytes(theSurface->mPixels.data(), theSurface->mPixels.size());
-        inSurface = theSurface->mNext;
+        ioHash.Bytes(theMemory.pixels, theMemory.pixels_len);
+        inSurface = inSurface->GetAttachedSurface(0);   // the next MIP level (NULL past the chain)
     }
 }
 

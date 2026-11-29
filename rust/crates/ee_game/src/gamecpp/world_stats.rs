@@ -75,7 +75,7 @@ fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecor
     let statistics_end_time = unsafe { (*(statistics as *const EeUnitsPlayerStatistics)).mEndTime };
     let id = h(O::RoPlayerId, pl, &[]) as c_ulong;
     let options = hp(O::WOptions, w, &[]);
-    let mut name = get_text(hp(O::PlName, pl, &[]), true);
+    let mut name = get_text(crate::gamecpp::player_name(pl), true);
     name.extend_from_slice(world_stats_suffix(o.suffix).as_bytes());
     let mut resources = [0; 7];
     for r in 2..7 {

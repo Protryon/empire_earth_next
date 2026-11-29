@@ -14,8 +14,6 @@
 /// pointer tables until units round 11).
 constexpr static const size_t EE_UNIT_CLASS_EFFECTS = 29;
 
-constexpr static const size_t EE_UNIT_CLASS_RELATED = 6;
-
 /// The world's player slots (`RTSWorld::mPlayers`).
 constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 
@@ -199,8 +197,8 @@ struct EeWorldLayout {
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  /// `EEPlayer::mName`'s and `mCivilization.mName`'s records (`EeUWideString`: player_rest.rs's result line)
-  uint64_t player_name_text;
+  /// `EEPlayer::mCivilization.mName` (a `UWideString` handle: player_rest.rs's result line; the player's own
+  /// name is its record `EeUnitsPlayerNames`)
   uint64_t player_civ_name_text;
   /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
   uint64_t town_area;
@@ -240,12 +238,6 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
-
-/// `&class->` effect `i` (the constructor's order; EEUnitClass.cpp's host).
-///
-/// # Safety
-/// `links` is a live class's record; `i` below 29.
-class EEGraphicEffect **ee_units_uc_effect_slot(EeUnitsUnitClassLinks *links, int32_t i);
 
 /// `&class->` related class `k`.
 ///

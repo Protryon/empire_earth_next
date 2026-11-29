@@ -277,7 +277,7 @@ fn open(l: &mut Log) {
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         write(&format!(
             "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
-            narrow(&wide_text(hp(O::PlName, pl, &[]))),
+            narrow(&wide_text(crate::gamecpp::player_name(pl))),
             h(O::EgColorIndex, pl, &[]) as c_ulong,
             crate::gamecpp::pcolor(pl)[0],
             crate::gamecpp::pcolor(pl)[1],

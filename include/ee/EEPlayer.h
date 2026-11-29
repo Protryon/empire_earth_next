@@ -249,7 +249,8 @@ public:
 // traffic, the tech tree, the viewed units) are the fourth record EeUnitsPlayerObjects (ee_sim units
 // player_objects.rs; C++ names, types and order); Rust reads all four through its EePlayerHead (EEWorldLayout.cpp
 // checks the bases' places).
-class EEPlayer : public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields, public EeUnitsPlayerObjects {
+class EEPlayer : public EeUnitsRtsPlayerFields, public EeUnitsPlayerSaved, public EeUnitsPlayerFields, public EeUnitsPlayerObjects,
+                 public EeUnitsPlayerNames {
 public:
     // (EEHumanPlayer's ctors call them; its ??_G calls the dtor): the base player's reset (0x16f464; named: every
     // player but player 0 keeps a visibility map), then all state reset, the tech tree bound to a named player, the
@@ -403,7 +404,7 @@ public:
     // units (0x16f27f/0x16f35e Dereference the elements, KillUnit pushes an RTSUnit*; were vector<long>; the
     // _Buy/_Tidy/clear calls are ICF-folded vector<long>/<EECalamity*> copies)
     // +0x004 mKilledUnits, +0x014 mPendingUnits: the player's Rust lists (EE_UNITS_LISTS_KILLED, _PENDING in mLists)
-    UWideString mName;                      // +0x024 (the chat log compares senders with it)
+    // +0x024 mName (the chat log compares senders with it): the record EeUnitsPlayerNames
     // +0x038 the unit hash: the units whose id & 0x7f is the bucket's index, chained through RTSUnit::mNext (the first
     // unit, the count: ee_game rts units.rs; zeroed as the original's ctors did)
     EeRtsUnitBucket mUnitBuckets[128] = {};
@@ -420,7 +421,7 @@ public:
     // Load/Save. Container element types and every unnamed member are provisional.
     EECivilization mCivilization;           // +0x468 (ctor 0x12c57d; provisional name)
     EEPlayerStatistics mSavedGroups;        // +0x4a8 (the player's statistics; provisional name)
-    UString mCivilizationFile;              // +0x7ac (saved)
+    // +0x7ac mCivilizationFile (saved): the record EeUnitsPlayerNames
     // port (the game core lane, round 5): the private lists (the stranded units, the units to repatrol, the loaded
     // and saved ids, the media-loaded classes, the loaded media, the off-map records) are a Rust object
     // (ee_units player_lists.rs; made by the constructors, freed by the destructor). The towns by id (written,

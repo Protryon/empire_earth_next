@@ -17,6 +17,7 @@ pub mod scrobj;
 pub mod state;
 pub mod surface;
 pub mod surfobj;
+pub mod surfstore;
 /// the vertex layouts and arrays (ee_ge vertarr.rs since R4.3 part 17)
 pub use crate::ge::vertarr as vertex;
 

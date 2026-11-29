@@ -311,22 +311,6 @@ pub unsafe extern "C" fn ee_won_socketop_set_socket(o: *const EeWonSocketOp, soc
 pub unsafe extern "C" fn ee_won_socketop_in_socket_thread(o: *const EeWonSocketOp) -> bool {
     op!(o).in_socket_thread()
 }
-/// `mInSocketThread = on`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_in_socket_thread(o: *const EeWonSocketOp, on: bool) {
-    op!(o).set_in_socket_thread(on)
-}
-/// `mWaitForEvent[i]` (i < 3).
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_wait_for_event(o: *const EeWonSocketOp, i: i32) -> bool {
-    op!(o).wait_for_event(i as usize)
-}
 /// `mWaitForEvent[i] = on`.
 ///
 /// # Safety
@@ -334,22 +318,6 @@ pub unsafe extern "C" fn ee_won_socketop_wait_for_event(o: *const EeWonSocketOp,
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_socketop_set_wait_for_event(o: *const EeWonSocketOp, i: i32, on: bool) {
     op!(o).set_wait_for_event(i as usize, on)
-}
-/// `mEventIndex[i]`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_event_index(o: *const EeWonSocketOp, i: i32) -> i32 {
-    op!(o).event_index(i as usize)
-}
-/// `mEventIndex[i] = index`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_socketop_set_event_index(o: *const EeWonSocketOp, i: i32, index: i32) {
-    op!(o).set_event_index(i as usize, index)
 }
 /// `SocketOp::RunHook`.
 ///

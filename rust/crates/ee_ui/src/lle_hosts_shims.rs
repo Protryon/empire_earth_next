@@ -19,8 +19,6 @@ shims! {
     v ee_uicpp_combo_a_set_rectangle;
     r ee_uicpp_combo_a_add_string;
     v ee_uicpp_combo_a_change_selection;
-    r ee_uicpp_bar_create_button;
-    r ee_uicpp_bar_create_slider;
     v ee_uicpp_bar_part_button_down;
     r ee_uicpp_bg_bitmap_new;
     v ee_uicpp_bg_bitmap_release;
@@ -39,12 +37,10 @@ shims! {
     r ee_uicpp_bgt_make_user;
     r ee_uicpp_bgt_new;
     v ee_uicpp_button_down;
-    r ee_uicpp_button_label_create;
     v ee_uicpp_button_label_set_text;
     v ee_uicpp_button_mouse_move;
     v ee_uicpp_button_mouse_over;
     v ee_uicpp_button_radio_check;
-    r ee_uicpp_button_radio_of;
     v ee_uicpp_button_radio_un_check_at;
     r ee_uicpp_button_sound_load;
     v ee_uicpp_button_sound_play;
@@ -134,7 +130,6 @@ shims! {
     v ee_uicpp_hk_delete;
     r ee_uicpp_hk_new;
     v ee_uicpp_hk_process;
-    r ee_uicpp_label_create_scroll_bar;
     v ee_uicpp_label_string_assign;
     v ee_uicpp_label_string_delete;
     r ee_uicpp_label_string_new;
@@ -145,7 +140,6 @@ shims! {
     r ee_uicpp_lbs_draw_clipped;
     v ee_uicpp_lbs_text_at;
     v ee_uicpp_lbs_text_line;
-    r ee_uicpp_list_create_scroll_bar;
     v ee_uicpp_mgr_bitmap_release;
     v ee_uicpp_mgr_event_process;
     v ee_uicpp_mgr_form_activate;
@@ -200,12 +194,10 @@ shims! {
     r ee_uicpp_tbl_form_by_id;
     r ee_uicpp_tbl_font_height;
     r ee_uicpp_tbl_font_has_bitmap;
-    r ee_uicpp_tbl_string_length;
     v ee_uicpp_tbl_file_open;
     v ee_uicpp_tbl_file_close;
     r ee_uicpp_tbl_wrap;
     v ee_uicpp_tbl_delete;
-    v ee_uicpp_tbl_string_delete;
     v ee_uicpp_tbl_strings_delete;
     v ee_uicpp_tbl_font_release;
     v ee_uicpp_tbl_font_bitmap_new;

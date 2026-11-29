@@ -7,7 +7,7 @@ use ee_base::record_head::{self, EeRecordBase, RecordBase, UReferenceCounterHead
 
 use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
-use crate::units::player_objects::EeUnitsPlayerObjects;
+use crate::units::player_objects::{EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -39,8 +39,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields, EeUnitsPlayerObjects` (virtual: a
-    /// vtable first). Rust reads a player's records at these offsets (`PlayerView`, `objects_of`).
+    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields, EeUnitsPlayerObjects,
+    /// EeUnitsPlayerNames` (virtual: a vtable first). Rust reads a player's records at these offsets (`PlayerView`, `objects_of`).
     pub struct PlayerHead for "EEPlayer" {
         head { vptr: VTablePointer }
         records {
@@ -48,6 +48,7 @@ ee_base::record_head! {
             saved: EeUnitsPlayerSaved,
             fields: EeUnitsPlayerFields,
             objects: EeUnitsPlayerObjects,
+            names: EeUnitsPlayerNames,
         }
     }
 }
@@ -61,6 +62,7 @@ impl Default for PlayerHead {
             saved: Default::default(),
             fields: Default::default(),
             objects: Default::default(),
+            names: Default::default(),
         }
     }
 }

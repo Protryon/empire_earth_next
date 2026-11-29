@@ -1629,16 +1629,10 @@ void ee_astar_cm_apply_links(const EeAStarCmRecord *r, EeSubSectorLinks *links);
 /// As `remove_sub_sectors`; `r` the manager's record.
 void ee_astar_cm_remove_sub_sectors(EeAStarCmRecord *r, uint64_t sector);
 
-/// `Reset()`.
-///
-/// # Safety
-/// `r` the live record, not in use elsewhere.
-void ee_astar_cm_reset_all(EeAStarCmRecord *r);
-
 /// `Shutdown()` of the manager: `Reset`, then the four grids freed.
 ///
 /// # Safety
-/// As `ee_astar_cm_reset_all`.
+/// `r` the live record, not in use elsewhere.
 void ee_astar_cm_shutdown(EeAStarCmRecord *r);
 
 /// `~EEAIContinentManager`: `Shutdown` of the game's manager `global`, then this one's tables freed.

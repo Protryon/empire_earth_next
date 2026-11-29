@@ -15676,32 +15676,6 @@ struct EeScreensIconBitmap {
   void *mBitmap;
 };
 
-/// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
-/// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
-/// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-struct EeScreensBuildWallFields {
-  uint32_t mState;
-  EeScreensPoint mStart;
-  EeScreensPoint mEnd;
-  int32_t mTechnology;
-  int32_t mPlayer;
-  bool mEditor;
-};
-
-/// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
-/// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
-/// (`EESEUIBuildGate`).
-struct EeScreensBuildGateFields {
-  void *mUnitClass;
-  int32_t mTileX;
-  int32_t mTileY;
-  int32_t mTechnology;
-  int32_t mWallType;
-  int32_t mDirection;
-  int32_t mPlayer;
-  bool mEditor;
-};
-
 /// A slot's fields the random map sets (a closed slot: a new slot's, with `slot` 4, as the original's).
 struct EeScreensSinglePlayerSlot {
   /// `EE_SCREENS_SP_*`: whose slot (the human's and the computer's take their names; a closed one keeps a new
@@ -16065,6 +16039,12 @@ struct EeScreensCursorRead {
   void *mGroup;
   void *mFirst;
   void *mTarget;
+};
+
+/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
+/// and sounds), untyped; NULL until set.
+struct EeScreensShellSlots {
+  void *mSlots[4];
 };
 
 /// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,

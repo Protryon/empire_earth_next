@@ -53,11 +53,6 @@ fn node_data_of<'a>(node: usize) -> &'a ee_sim::tech::nodes::EeTechNodeDataField
     unsafe { &*node_data(node) }
 }
 
-/// `node->mButton` (the main group's).
-pub(crate) fn mg_node_object(n: usize) -> usize {
-    node(n).mButton as usize
-}
-
 /// `node->mIsAllowed` (the main group's).
 pub(crate) fn mg_node_allowed(n: usize) -> bool {
     node(n).mIsAllowed
@@ -97,11 +92,6 @@ pub(crate) fn pt_node_makes_unit(n: usize) -> bool {
 fn call_node(rec: usize) -> usize {
     // SAFETY: a live call record (EEUIFMGFormCall derives from it first)
     unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mNode as usize }
-}
-
-/// `R(rec)->mNode != NULL`.
-pub(crate) fn mf_has_node(rec: usize) -> bool {
-    call_node(rec) != 0
 }
 
 /// `R(rec)->mNode->mData->mCalamity`.

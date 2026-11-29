@@ -40,35 +40,11 @@ void ee_won_socketop_set_socket(const EeWonSocketOp *o, void *socket);
 /// As `ee_won_socketop_socket`.
 bool ee_won_socketop_in_socket_thread(const EeWonSocketOp *o);
 
-/// `mInSocketThread = on`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-void ee_won_socketop_set_in_socket_thread(const EeWonSocketOp *o, bool on);
-
-/// `mWaitForEvent[i]` (i < 3).
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-bool ee_won_socketop_wait_for_event(const EeWonSocketOp *o, int32_t i);
-
 /// `mWaitForEvent[i] = on`.
 ///
 /// # Safety
 /// As `ee_won_socketop_socket`.
 void ee_won_socketop_set_wait_for_event(const EeWonSocketOp *o, int32_t i, bool on);
-
-/// `mEventIndex[i]`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-int32_t ee_won_socketop_event_index(const EeWonSocketOp *o, int32_t i);
-
-/// `mEventIndex[i] = index`.
-///
-/// # Safety
-/// As `ee_won_socketop_socket`.
-void ee_won_socketop_set_event_index(const EeWonSocketOp *o, int32_t i, int32_t index);
 
 /// `SocketOp::RunHook`.
 ///

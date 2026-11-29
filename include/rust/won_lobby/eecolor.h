@@ -7,8 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-constexpr static const int32_t CHOOSER_SIZE = 120;
-
 /// The two objects.
 enum class EeWonEeColorKind : uint32_t {
   Button = 0,
@@ -152,12 +150,6 @@ ptrdiff_t ee_won_eecolor_call(const EeWonEeColor *p,
 
 /// The palette's colour `i` (0..15).
 uint32_t ee_won_eecolor_palette(uint32_t i);
-
-/// Sets the palette from `n` colours (0x00rrggbb; at most 16 are read).
-///
-/// # Safety
-/// `colors` holds `n` values.
-void ee_won_eecolor_set_palette(const uint32_t *colors, uint32_t n);
 
 /// The drivers' entry (won_ctl35_test): ChooserNew (its result) or OpenPopup (`a` the button, `b` the chooser, `c`
 /// and `d` the place) as the game composes them, over `host` with the object `obj`; `INTPTR_MIN` for another op.

@@ -14,8 +14,7 @@ class GXDirectDraw;
 
 // The game's one screen (LLE round 13: DX7Screen folded in, its virtuals gone), a GEScreen over one DirectDraw
 // device (one per monitor), whole in Rust (ee_render dx7 scrobj.rs: the modes, the desktop rectangle, the name, the
-// device, the flags and the screen list). The model store gate (tools/eemodel/storegate) links its own as the
-// ee_dx7sc_* functions.
+// device, the flags and the screen list; the model store gate's has no device: ee_render dx7 surfstore.rs).
 class LLE_API GEScreen {                    // sizeof 0xc (copy ctor 0xe331)
 public:
     // Lists the device's display modes, finds the current one, probes 32-bit support and registers the screen

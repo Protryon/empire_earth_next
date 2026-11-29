@@ -56,6 +56,8 @@ public:
     EEUIFMainGame(UIManager* inManager, const UIDbDataForms& inData)
         : UIForm(inManager, inData, true), EeScreensMainFormFields(), EeScreensMainFormObjects()
     {
+        this->mBuildWall = ee_screens_wall_new(false);   // (the placements: the objects record's)
+        this->mBuildGate = ee_screens_gate_new(false);
         ee_screens_main_form_new(EEUIFMGFormCall(this).Ptr(), static_cast<EeScreensMainFormFields*>(this));
     }
     // Destroys the main game form, its actions, panel groups, poll and unit hack
@@ -166,10 +168,8 @@ public:
     void HideAllBackgrounds() { this->Rust(EE_SCREENS_MF_DO_HIDE_BACKGROUNDS); }
 
     UWideString mStrings[0x24];             // +0x1a0 (CopyData copies them into control 0x1b's list while mStringsChanged)
-    EEUIBuildWall mBuildWall = ee_screens_wall_new(false);   // +0x494
-    EEUIBuildGate mBuildGate = ee_screens_gate_new(false);   // +0x4b4
-    // (+0x4d4 mUnitInfoBackground .. +0x518 mCalamity but the panel groups: the Rust record
-    // EeScreensMainFormObjects, untyped)
+    // (+0x494 mBuildWall, +0x4b4 mBuildGate (EEUIBuildWall, EEUIBuildGate), +0x4d4 mUnitInfoBackground .. +0x518
+    // mCalamity but the panel groups: the Rust record EeScreensMainFormObjects, the C++ objects untyped)
     // +0x4ec the panel groups (0: the main group, 1: statistics, 2: chat, 3: diplomacy, 4: options, 5: civilization
     // builder; CreateGroup 0x26522b): the main group's object; the other five are Rust's kinds (panel_groups.rs)
     EEUIFMGMainGroup* mMainGroup;

@@ -15,6 +15,7 @@
 #include "lle/GETransformation.h"
 #include "lle/GEQuaternion.h"
 
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
 static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
 static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == alignof(EeGe3DPlane), "GE3DPlane is its Rust mirror EeGe3DPlane");
@@ -26,6 +27,50 @@ struct EeScreensSeaPaint;
 
 /// An `EESEARust`'s action (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSewAction;
+
+/// `RTSMiniMap`'s members (`ee/EEMiniMap.h`), in the class's order: a base of the class.
+struct EeRtsMiniMapFields {
+  /// the view trapezoid's corners (bottom left, bottom right, top left, top right; EEMiniMap::Refresh)
+  GE2DPoint mCorner0;
+  GE2DPoint mCorner1;
+  GE2DPoint mCorner2;
+  GE2DPoint mCorner3;
+  GETransformation mMapToPixel;
+  GETransformation mPixelToMap;
+  GETransformation mMapToCell;
+  GETransformation mCellToMap;
+  /// the viewing player (`RTSPlayer` is EEPlayer; EEMiniMap's constructor passes gGameState's player)
+  class EEPlayer *mViewingPlayer;
+  class GETexture *mTerrainTexture;
+  class GETexture *mWorldTexture;
+  /// the unit layer (system memory)
+  class GESurface *mUnitSurface;
+  /// the 0x40 x 0x40 battle-flag grid (Rust's allocation)
+  uint8_t *mBattleFlags;
+  class TSCriticalSection *mTerrainCriticalSection;
+  class TSCriticalSection *mUnitCriticalSection;
+  /// the unit layer's locked pixels (EEMiniMap; untouched by the constructor)
+  uint16_t *mPixels;
+  long mPixelsPerRow;
+  /// the battle grid's row length and height (0x40)
+  long mBattleFlagsWidth;
+  long mBattleFlagsHeight;
+};
+
+/// `RTSMousePointer`'s members (`ee/RTSMousePointer.h`), in the class's order: a base of the class.
+struct EeRtsMousePointerFields {
+  /// the surface the pointer is drawn on (message 0x405)
+  class GESurface *mSurface;
+  class TSThread *mThread;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mThreadDone;
+  class RTSMouse *mMouse;
+  class GEWindow *mWindow;
+  /// drawing enabled (volatile: read by the other threads)
+  bool mIsShown;
+  /// message 0x401: the thread ends
+  bool mQuit;
+};
 
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
 struct EeAppAmbientFields {
@@ -486,6 +531,32 @@ struct EeScreensMainFormFields {
   bool mIsButtonBlinking;
 };
 
+/// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
+/// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
+/// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
+struct EeScreensBuildWallFields {
+  uint32_t mState;
+  EeScreensPoint mStart;
+  EeScreensPoint mEnd;
+  int32_t mTechnology;
+  int32_t mPlayer;
+  bool mEditor;
+};
+
+/// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
+/// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
+/// (`EESEUIBuildGate`).
+struct EeScreensBuildGateFields {
+  void *mUnitClass;
+  int32_t mTileX;
+  int32_t mTileY;
+  int32_t mTechnology;
+  int32_t mWallType;
+  int32_t mDirection;
+  int32_t mPlayer;
+  bool mEditor;
+};
+
 /// `EEUIFMGStatusBox`'s members (ee/EEUIFMGStatusBox.h) as the record the class is (its only base, at offset 0:
 /// the box's pointer is the record's): the attributes shown, the main game form's controls it fills (`UIControl*`s),
 /// its form, the counts (the UI cluster lane, round 1).
@@ -671,8 +742,8 @@ struct EeRtsUnitBucket {
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
-/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity). The panel groups stay
-/// the class's (the game's other lanes read them typed).
+/// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
+/// placements (LLE/UI round 4). The panel groups stay the class's (the game's other lanes read them typed).
 struct EeScreensMainFormObjects {
   /// the background 0x64 (Open)
   void *mUnitInfoBackground;
@@ -692,6 +763,10 @@ struct EeScreensMainFormObjects {
   void *mLasso;
   void *mBuild;
   void *mCalamity;
+  /// the wall and gate placements (`EEUIBuildWall`, `EEUIBuildGate`: the records; the constructor sets them,
+  /// `ee_screens_wall_new(false)`, `ee_screens_gate_new(false)`)
+  EeScreensBuildWallFields mBuildWall;
+  EeScreensBuildGateFields mBuildGate;
 };
 
 /// The improvement button's call record's pointers (the C++ `EEUIBUpgradeCall` derives from it; its held text and
@@ -794,7 +869,7 @@ struct EeScreensMiniMapFields {
   bool mFlareBlink;
 };
 
-/// `EEUISCIFormManager`'s flags (ee/EEUISCIFormManager.h).
+/// `EEUISCIFormManager`'s flags and its open files (ee/EEUISCIFormManager.h).
 struct EeScreensSciFormFields {
   /// (Clear)
   bool mBA0;
@@ -806,10 +881,15 @@ struct EeScreensSciFormFields {
   bool mIsCampaign;
   /// SIE Open sets it, Briefing scrolls to the end and clears it
   bool mScrollBriefingToEnd;
+  /// the open files, `FSFileSpec*` (the C++ casts them at its uses): the map picture (OpenMap), the scenario
+  /// (SetFile, OpenScenario), the sound (OpenSound)
+  void *mMap;
+  void *mFile;
+  void *mSound;
 };
 
-/// `EEUICPortrait`'s members but its unit (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
-/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars and the level shown.
+/// `EEUICPortrait`'s members (ee/EEUICPortrait.h): the level's `GEText*`, the face's `GEBitmap*`,
+/// the unit class's `EEButtonObject*` (loaded while shown), the level, the bars, the level shown and the unit's id.
 struct EeScreensPortraitFields {
   void *mText;
   void *mPortrait;
@@ -818,6 +898,8 @@ struct EeScreensPortraitFields {
   bool mShowFirstBar;
   bool mShowSecondBar;
   bool mShowLevel;
+  /// the unit shown, referenced (`EEUnitHandle<EEUnit>`'s id: 0xffffffff none; resolved through the registry)
+  uint32_t mUnitID;
 };
 
 /// `EEUIFMGAttribute`'s members (ee/EEUIFMGAttribute.h): the level's `GEText*`, the level shown.
@@ -837,7 +919,8 @@ struct EeScreensStatusButtonObjects {
   void *mBuildQueue;
 };
 
-/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags.
+/// `EEUIBGenericBackground`'s numbers (ee/EEUIBGenericBackground.h): the opacity, the scale, the frame flags, the
+/// tint.
 struct EeScreensBackgroundFields {
   float mOpacity;
   /// EEUIFError::Open: the game window's width / 1024 and height / 768
@@ -845,6 +928,8 @@ struct EeScreensBackgroundFields {
   float mScaleY;
   /// (3 from EEUIFError)
   unsigned long mFrameFlags;
+  /// the tint (a `GEColor`: red, green, blue; the constructor's)
+  float mColor[3];
 };
 
 /// `EEUIFMGUnitHack`'s members (ee/EEUIFMGUnitHack.h): its `EEUIFMainGame*` and its Rust record.

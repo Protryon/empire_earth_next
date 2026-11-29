@@ -778,19 +778,6 @@ pub unsafe extern "C" fn ee_won_getcert_free(op: *mut EeWonGetCert, hooks: *cons
     drop(unsafe { Box::from_raw(op) });
 }
 
-/// `SetAuthContext`.
-///
-/// # Safety
-/// `op` and `hooks` are valid; `context` is a `RefCount*` or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_getcert_set_context(
-    op: *mut EeWonGetCert,
-    hooks: *const EeWonGetCertHooks,
-    context: *mut c_void,
-) {
-    unsafe { with(op, hooks, |g, e| g.set_context(e, context)) }
-}
-
 /// `SetCreateAccount`.
 ///
 /// # Safety

@@ -524,9 +524,7 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED = 356;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_RESEARCH = 357;
 
-/// `mCivilizationFile`'s text; the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
-constexpr static const int32_t EE_CP_PLAYER_CIV_NAME = 358;
-
+/// the scratch name set to `(const char*)a`, applied (`EEApplyCivilizationFile`), stored
 constexpr static const int32_t EE_CP_PLAYER_CIV_SET_NAME = 359;
 
 constexpr static const int32_t EE_CP_PLAYER_CIV_APPLY = 360;

@@ -18,6 +18,7 @@ use crate::world::unit_fields::{
     EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
+use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -91,7 +92,35 @@ impl Default for EeUnitsPlayerObjects {
     }
 }
 
-/// The start of an `EEPlayer`: its vtable pointer, then the four record bases (world heads.rs `PlayerHead`, which
+/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
+/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
+/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
+/// destructors run as the class's base does; Rust reads them as the handles.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeUnitsPlayerNames {
+    /// the player's name (saved; the chat log compares senders with it)
+    pub mName: EeUWideStringObj,
+    /// the civilization file it plays (saved)
+    pub mCivilizationFile: EeUStringObj,
+}
+
+impl Default for EeUnitsPlayerNames {
+    /// null handles (no text: the test fakes' state; the C++ constructors make the records)
+    fn default() -> Self {
+        EeUnitsPlayerNames {
+            mName: EeUWideStringObj { rec: std::ptr::null_mut() },
+            mCivilizationFile: EeUStringObj { rec: std::ptr::null_mut() },
+        }
+    }
+}
+
+/// Player `p`'s strings in place.
+pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames
+}
+
+/// The start of an `EEPlayer`: its vtable pointer, then the five record bases (world heads.rs `PlayerHead`, which
 /// `EEWorldLayoutRegister` checks at start-up).
 pub use crate::world::heads::PlayerHead as EePlayerHead;
 
