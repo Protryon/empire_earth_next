@@ -77,6 +77,11 @@ long ee_uwstring_load_file(EeUWideString *s, void *file);
 /// As [`ee_uwstring_load_file`].
 long ee_uwstring_save_file(const EeUWideString *s, void *file);
 
+/// `gStartupVolume` (`directory` false) and `gStartupDirectory` (true): Rust-owned since LLE/UI round 7 (they were
+/// File System.cpp's `UString(256)` globals; lle/LowLevelEngineCore.h binds the C++ names to these), each made on
+/// its first ask and kept for the process.
+EeUStringObj *ee_ustring_startup_path(bool directory);
+
 /// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
 EeUString *ee_ustring_blank();
 

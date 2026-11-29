@@ -163,6 +163,58 @@ pub struct EeFsSpec {
     pub stream: *mut c_void,
 }
 
+// ---- the mixer's calls on a sound's C++ file (LLE/UI round 7: were File System.cpp's ee_mixercpp_* shims)
+
+/// `dynamic_cast<FSMemoryFile*>(spec)`: the memory file's contents (NULL for a file on disk).
+///
+/// # Safety
+/// `spec` is a live `FSFileSpec`.
+pub unsafe fn memory_contents(spec: *mut c_void) -> *mut crate::fs::memfile::EeFsMemFile {
+    // SAFETY: the function's contract
+    unsafe {
+        if (*(spec as *const EeFsSpec)).kind == EE_FS_KIND_MEMORY {
+            (*(spec as *const EeFsMemFileObj)).state
+        } else {
+            ptr::null_mut()
+        }
+    }
+}
+
+/// `spec->GetVolume() + spec->GetDirectory() + spec->GetFile()` into `out` (cut to `capacity` with its NUL, as
+/// `snprintf`'s `%s`).
+///
+/// # Safety
+/// `spec` is a live `FSFileSpec`, `out` writable for `capacity` bytes.
+pub unsafe fn full_path(spec: *const c_void, out: *mut c_char, capacity: usize) {
+    if capacity == 0 {
+        return;
+    }
+    // SAFETY: the function's contract
+    unsafe {
+        let s = &*(spec as *const EeFsSpec);
+        let mut at = 0;
+        for part in [s.volume.bytes(), s.directory.bytes(), s.file.bytes()] {
+            for &c in part {
+                if at + 1 >= capacity {
+                    break;
+                }
+                *out.add(at) = c as c_char;
+                at += 1;
+            }
+        }
+        *out.add(at) = 0;
+    }
+}
+
+/// `spec->GetFile()`'s text.
+///
+/// # Safety
+/// `spec` is a live `FSFileSpec`.
+pub unsafe fn file_name(spec: *const c_void) -> *const c_char {
+    // SAFETY: the function's contract
+    unsafe { (*(spec as *const EeFsSpec)).file.string() }
+}
+
 /// A temporary `FSFileSpec` of the original's (`FSFileSpec theSpec(thePath)`): its strings are freed on drop, it is
 /// never opened.
 pub struct TempSpec(pub EeFsSpec);

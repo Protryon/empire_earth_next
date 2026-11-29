@@ -58,7 +58,7 @@ struct EeFsArchiveObj {
   unsigned long view_length;
 };
 
-/// The C++ calls (File System.cpp): each the one call it names. `p` is an `FSPersistent*`.
+/// The C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h): each the one call it names. `p` is an `FSPersistent*`.
 struct EeFsCppCalls {
   /// `new FSMemoryFile(state, true)` (the memory file owns the state).
   void *(*new_mem_file)(EeFsMemFile *state);
@@ -97,7 +97,7 @@ using EeFsFatVisitor = void(*)(void *context,
 /// A name handed to `ListFiles`' sink (the C++ inserts it into its `std::set<UString>`).
 using EeFsPathNameSink = void(*)(void *context, const char *name);
 
-/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (FSPath.cpp), and the startup volume and
+/// The C++ objects an `FSPath` holds, made and deleted on the C++ side (`FSPath::kCalls`, lle/FSPath.h), and the startup volume and
 /// directory its searches start from.
 struct EeFsPathCalls {
   /// `&(*new FSArchive = *archive)`: a copy (the original's `push_back(FSArchive())` and `back() = inArchive`).
@@ -114,6 +114,8 @@ struct EeFsPathCalls {
   void (*set_clear)(void *set);
   /// `static_cast<std::set<UString>*>(set)->insert(UString(name))`.
   EeFsPathNameSink set_insert;
+  /// `delete path` (the `FSPath` object whose last reference went: [`path_dereference`]).
+  void (*path_delete)(void *path);
   /// `&gStartupVolume`, `&gStartupDirectory`.
   const EeFsString *startup_volume;
   const EeFsString *startup_directory;
@@ -246,7 +248,8 @@ long ee_fs_read_long(void *file,
 /// As [`ee_fs_read_long`].
 long ee_fs_read_ulong(void *file, unsigned long *value);
 
-/// Registers the C++ calls (File System.cpp's static initializer); returns true.
+/// Registers the C++ calls (the C++ entry points' first statement: `RegisterPersistent`, `SavePersistentToChunk`,
+/// `FSArchive::FindFile`); returns true.
 ///
 /// # Safety
 /// `calls` lives for the rest of the process.
