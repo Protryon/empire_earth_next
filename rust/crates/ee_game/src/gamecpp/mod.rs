@@ -730,7 +730,6 @@ pub enum EeGameCpp {
     WRemovePlayerFromGame,
     WSetDiplomaticStanceCall,
     // ---- the start-up and shutdown (startup.rs; Empire Earth.cpp's EEStartupOp)
-    CpOnAttackPlayer,
     WindowHide,
     MessageShowError,
     NewUserInterface,

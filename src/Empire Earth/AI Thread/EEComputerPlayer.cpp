@@ -30,7 +30,6 @@
 #include "ee/EEUGRust.h"
 #include "rust/game/gamecpp.h"   // the wonder victory (ee_game gamecpp civilization.rs)
 #include "ee/EECPBehavior.h"
-#include "ee/EECPNextUnits.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EECombatGoals.h"
 #include "rust/data/ffi.h"   // ee_data_rules_ai_level

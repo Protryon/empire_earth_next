@@ -640,7 +640,6 @@ enum class EeGameCpp : uint32_t {
   WCanBuyCivilization,
   WRemovePlayerFromGame,
   WSetDiplomaticStanceCall,
-  CpOnAttackPlayer,
   WindowHide,
   MessageShowError,
   NewUserInterface,

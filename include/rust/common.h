@@ -64,6 +64,9 @@ constexpr static const int32_t FAILED = 9;
 
 constexpr static const uint8_t GOAL_LOAD_GARRISON = 12;
 
+/// `kGoalGather`
+constexpr static const uint8_t GOAL_GATHER = 6;
+
 constexpr static const uint8_t GOAL_PATROL = 9;
 
 constexpr static const uint8_t GOAL_EXPLORE = 10;

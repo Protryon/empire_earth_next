@@ -3478,19 +3478,24 @@ pub unsafe extern "C" fn ee_ai_units_load(me: *mut c_void, data: *const u8, len:
 
 // the rest of the bindings (lane A round 2)
 #[path = "units_more.rs"]
-mod more;
+pub mod more;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 7; were EECPNextUnits.cpp's)
 #[path = "units_host.rs"]
-mod host_ops;
+pub mod host_ops;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 8; were EECPNextUnits.cpp's)
 #[path = "units_world.rs"]
-mod world_ops;
+pub mod world_ops;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 9; were EECPNextUnits.cpp's)
 #[path = "units_cases.rs"]
-mod case_ops;
+pub mod case_ops;
+
+// the host operations over the game's records (were EECPNextUnits.cpp's; ee_game ai_host.rs asks them first)
+#[cfg(not(test))]
+#[path = "units_native.rs"]
+pub mod native;
 
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]

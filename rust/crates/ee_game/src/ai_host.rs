@@ -193,10 +193,11 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             EE_AI_NEXT_HOST_RC_COUNT => {
                 ee_sim::cp::place_game::ee_cp_center_count(ee_sim::cp::fields::fields_of(me as u64)) as i64
             }
-            EE_AI_NEXT_HOST_RESOURCE_USERS => {
-                crate::gamecpp::world::ee_gamecpp_world_resource_users(std::ptr::null_mut(), a as usize as *mut c_void, 0)
-                    as i64
-            }
+            EE_AI_NEXT_HOST_RESOURCE_USERS => crate::gamecpp::world::ee_gamecpp_world_resource_users(
+                std::ptr::null_mut(),
+                a as usize as *mut c_void,
+                0,
+            ) as i64,
             EE_AI_NEXT_HOST_CONTINENT_OF => ee_sim::astar::world_view::cm().map_or(0, |r| {
                 i64::from(ee_sim::astar::cm_inline::ee_astar_cmq_unit_region_id(r, a as u64, PATH_LAND_MASS))
             }),
@@ -255,6 +256,149 @@ pub unsafe extern "C" fn ee_ai_next_host(op: i32, me: *mut c_void, a: i64, b: i6
             }
             EE_AI_NEXT_HOST_SIM_INPUTS => *((physics() + l.physics_inputs as usize) as *const c_long) as i64,
             _ => 0,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The per-unit interface's host (ee_sim::ai units_bind.rs `EE_AI_UNITS_HOST_*`; was EECPNextUnits.cpp's
+// `ee_ai_units_host_cpp`): the records' answers are ee_sim's (units_native.rs); here the world's units by id, a
+// command run as the human's message, the borrowed slot, the manifest's flags, a tech node's scaled cost, the purchase
+// test, the stance, the gate fit, the resources and the tribute.
+
+use ee_sim::ai::units_bind::case_ops::{EE_AI_UNITS_HOST_EXEC_RUN, EE_AI_UNITS_HOST_SLOT_IS_ME};
+use ee_sim::ai::units_bind::host_ops::EE_AI_UNITS_HOST_GATE_FITS;
+use ee_sim::ai::units_bind::more::{
+    EE_AI_UNITS_HOST_CAN_BUY, EE_AI_UNITS_HOST_FILLS_GARRISON, EE_AI_UNITS_HOST_NODE_COST, EE_AI_UNITS_HOST_STANCE,
+};
+use ee_sim::ai::units_bind::world_ops::{
+    EE_AI_UNITS_HOST_ADD_RESOURCE, EE_AI_UNITS_HOST_ADD_TRIBUTE, EE_AI_UNITS_HOST_TAKE_RESOURCE,
+};
+use ee_sim::ai::units_bind::{EeAiUnitsMessage, EE_AI_UNITS_HOST_SEES_ALL, EE_AI_UNITS_HOST_UNIT};
+
+/// A command's message as the human's (`EECPUnitsExec`): the record of type `kind` with the values (an integer, a
+/// float, a point; the C++ built the counts 0..5 and 7 only), run from slot `slot` (0: as it is), then freed.
+fn exec(kind: u8, m: &EeAiUnitsMessage, slot: u8) {
+    use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
+    if !matches!(m.count, 0..=5 | 7) {
+        return;
+    }
+    let values: Vec<EeGamecppMrValue> = m.values[..m.count as usize]
+        .iter()
+        .map(|v| match v.kind {
+            2 => EeGamecppMrValue { floats: [v.x, v.y, 0.0], is_float: true, ..EeGamecppMrValue::integer(0) },
+            1 => EeGamecppMrValue::float(v.x),
+            _ => EeGamecppMrValue::integer(v.i),
+        })
+        .collect();
+    let message = new_record(kind, &values);
+    if slot != 0 {
+        crate::physics::set_originating_slot(message, slot);
+    }
+    h(O::SsMsgExecute, 0, &[message as i64]);
+    h(O::LcMsgDereference, message, &[]);
+}
+
+/// The host of the per-unit interface: one operation of units_bind.rs's `EE_AI_UNITS_HOST_*` (0 for an unknown one).
+///
+/// # Safety
+/// The operation's objects are live; `out` is its record (or null).
+#[no_mangle]
+pub unsafe extern "C" fn ee_ai_units_host_cpp(
+    op: i32,
+    me: *mut c_void,
+    a: i64,
+    b: i64,
+    c: i64,
+    out: *mut c_void,
+) -> i64 {
+    // SAFETY (every arm): the bindings hand live objects of the operation, on the simulation thread
+    unsafe {
+        if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c, out) {
+            return r;
+        }
+        let world = layout().world_address as usize as *mut c_void;
+        match op {
+            EE_AI_UNITS_HOST_UNIT => {
+                if a > 0 {
+                    crate::rts::world::g_world_unit(a as c_ulong) as i64
+                } else {
+                    0
+                }
+            }
+            EE_AI_UNITS_HOST_EXEC_RUN => {
+                exec(a as u8, &*(out as *const EeAiUnitsMessage), b as u8);
+                0
+            }
+            EE_AI_UNITS_HOST_SLOT_IS_ME => {
+                i64::from(crate::gamecpp::world::ee_gamecpp_world_player_by_slot(world, a as u8) == me)
+            }
+            EE_AI_UNITS_HOST_SEES_ALL => i64::from(ee_cp_engine_sees_all(me)),
+            EE_AI_UNITS_HOST_FILLS_GARRISON => i64::from(ee_cp_engine_fills_garrison(me)),
+            EE_AI_UNITS_HOST_NODE_COST => {
+                let cost = crate::tech_tree::objects::ee_gamecpp_tech_obj_cost(
+                    a as usize as *mut c_void,
+                    b as c_long,
+                    c as c_long,
+                    1.0,
+                );
+                ee_sim::cp::ffi::ee_cp_scale_cost(ee_sim::cp::fields::fields_of(me as u64), cost) as i64
+            }
+            EE_AI_UNITS_HOST_CAN_BUY => {
+                i64::from(h(O::PlCanBuy, me as usize, &[a as c_long as i64, b as c_long as i64, 0]) != 0)
+            }
+            EE_AI_UNITS_HOST_STANCE => {
+                let id = (*ee_sim::world::player_fields::rts_of(me as u64)).mPlayerID;
+                crate::gamecpp::world::ee_gamecpp_world_set_stance(world, id, a as c_long, b as c_long);
+                0
+            }
+            // EEDoesWallGateFitOnUnit(a, b, c, units): the units into a fresh vector (read by no one)
+            EE_AI_UNITS_HOST_GATE_FITS => {
+                let (x, y) = {
+                    let t = ee_sim::world::WorldRead::begin();
+                    ee_sim::world::UnitView::of(&t, a as u64).map_or((0, 0), |u| u.tile_xy())
+                };
+                let units = crate::gamecpp::hp(O::VecUnitsNew, 0, &[]);
+                let fits = ee_sim::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+                    x as i32,
+                    y as i32,
+                    b as c_long as i32,
+                    c as c_long as u32,
+                    units as u64,
+                );
+                h(O::VecUnitsDelete, units, &[]);
+                i64::from(fits)
+            }
+            EE_AI_UNITS_HOST_TAKE_RESOURCE => {
+                h(O::PlTakeResource, a as usize, &[b as c_long as i64, c as c_long as i64]);
+                0
+            }
+            EE_AI_UNITS_HOST_ADD_RESOURCE => {
+                h(O::PlAddResource, a as usize, &[b as c_long as i64, c as c_long as i64]);
+                0
+            }
+            EE_AI_UNITS_HOST_ADD_TRIBUTE => {
+                h(O::PlAddTribute, a as usize, &[(b >> 32) as c_long as i64, b as i32 as i64, c as c_long as i64]);
+                0
+            }
+            _ => 0,
+        }
+    }
+}
+
+/// `EECPUnitsOnAttackPlayer`: the order to attack (or defend) a player, as the computer player's per-unit event.
+pub fn units_on_attack_player(cp: *mut c_void, player: c_long, defend: bool) {
+    let units = cp_objects(cp);
+    // SAFETY: the live computer player's per-unit state (or none)
+    unsafe {
+        if !(*units).mUnitsState.is_null() {
+            ee_sim::ai::units_bind::ee_ai_units_on_player(
+                (*units).mUnitsState,
+                if defend { 9 } else { 8 },
+                player,
+                0,
+                0,
+            );
         }
     }
 }

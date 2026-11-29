@@ -815,6 +815,35 @@ pub fn save_list<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &[c_ulong
 /// The C++ host: `(player, op, io) -> the answer`.
 pub type EeUnitsPlayerFn = unsafe extern "C" fn(*mut c_void, i32, *mut EeUnitsPlayerIo) -> i64;
 
+/// The C++ player host (`EEPlayerHost`, EEPlayer.cpp), registered by the players' constructors: [`refs_of`]'s.
+static PLAYER_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Registers the C++ player host (EEPlayer's constructors).
+#[no_mangle]
+pub extern "C" fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
+    PLAYER_HOST.store(host as usize, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `EEPlayerRefs(player)`: the player, the registered host, its records and its statistics' series (None before a
+/// player was made).
+pub fn refs_of(player: u64) -> Option<EeUnitsPlayerRefs> {
+    let host = PLAYER_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if host == 0 {
+        return None;
+    }
+    // SAFETY: a registered `EeUnitsPlayerFn`
+    let host = unsafe { std::mem::transmute::<usize, EeUnitsPlayerFn>(host) };
+    // SAFETY: a live player's statistics record
+    let stats = unsafe { (*crate::units::player_objects::statistics_of(player)).mStats };
+    Some(EeUnitsPlayerRefs {
+        player: player as usize as *mut c_void,
+        host,
+        saved: crate::world::player_fields::saved_of(player),
+        fields: crate::world::player_fields::fields_of(player),
+        stats,
+    })
+}
+
 /// What a call needs: the player (the host's context), the host, the records and the statistics.
 #[repr(C)]
 #[derive(Clone, Copy)]
