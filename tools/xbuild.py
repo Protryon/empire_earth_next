@@ -774,7 +774,7 @@ WON_TESTS = {
     # over a stand-in world (tests/won/won_eewindow_world.h)
     "won_eewindow_test": [],
     # the game's WON front end made whole Rust (ee_won_lobby wonnet.rs, R6 WON round 31) against the deleted
-    # EEWonNet.cpp over a stand-in world (tests/won/won_wonnet_world.h; the host's statements are ee/EEWonNetHost.inl)
+    # EEWonNet.cpp over a stand-in world (tests/won/won_wonnet_world.h; the host's statements are tests/won/won_wonnet_host.inl)
     "won_wonnet_test": [],
     # WONLobbyPrv's methods and the lobby model's buffer methods made Rust (ee_won_lobby lobbyprv.rs, modelbuf.rs, R6 WON
     # round 33) against the deleted bodies over a stand-in world (tests/won/won_lobby33_world.h)

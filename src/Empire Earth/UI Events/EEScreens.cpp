@@ -487,23 +487,23 @@ extern "C" void ee_screenscpp_post_action(uintptr_t inAction)
 extern "C" void ee_screenscpp_action_dereference(uintptr_t inAction)
 { reinterpret_cast<EEAction*>(inAction)->Dereference(); }
 extern "C" uintptr_t ee_screenscpp_won_net() { return (uintptr_t)gWonNet; }
-extern "C" void ee_screenscpp_won_clear_game_list() { gWonNet->ClearGameList(); }
-extern "C" bool ee_screenscpp_won_rejoin_room(bool inFlag) { return gWonNet->RejoinRoom(inFlag); }
-extern "C" void ee_screenscpp_won_leave_room() { gWonNet->LeaveRoom(); }
+extern "C" void ee_screenscpp_won_clear_game_list() { ee_won_wonnet_call(gWonNet, EeWonNetCall::ClearGameList, 0, 0, 0); }
+extern "C" bool ee_screenscpp_won_rejoin_room(bool inFlag) { return ee_won_wonnet_call(gWonNet, EeWonNetCall::RejoinRoom, inFlag, 0, 0) != 0; }
+extern "C" void ee_screenscpp_won_leave_room() { ee_won_wonnet_call(gWonNet, EeWonNetCall::LeaveRoom, 0, 0, 0); }
 extern "C" void ee_screenscpp_won_info_reset() { EEScratch<EEWonNetGameInfo>(kScratchWonInfo) = EEWonNetGameInfo(); }
 extern "C" void ee_screenscpp_lobby_start_time_now() { EEScratch<unsigned long>(kScratchLobbyStartTime) = TMGetTime(); }
 extern "C" void ee_screenscpp_server_allow_new_players(bool inAllow)
 { static_cast<EEServer*>(gCommunications)->AllowNewPlayers(inAllow); }
 extern "C" void ee_screenscpp_server_set_game_state(uint32_t inState)
 { static_cast<EEServer*>(gCommunications)->SetGameState(inState); }
-extern "C" void ee_screenscpp_won_info_load() { gWonNet->GetGameInfo(EEScratch<EEWonNetGameInfo>(kScratchWonInfo)); }
+extern "C" void ee_screenscpp_won_info_load() { ee_won_wonnet_call(gWonNet, EeWonNetCall::GetGameInfo, (intptr_t)&EEScratch<EEWonNetGameInfo>(kScratchWonInfo), 0, 0); }
 extern "C" uint32_t ee_screenscpp_won_info_flags() { return (uint32_t)EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mFlags; }
 extern "C" void ee_screenscpp_won_info_set_flags(uint32_t inFlags) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mFlags = inFlags; }
 extern "C" void ee_screenscpp_won_info_set_players(uint8_t inPlayers) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mPlayers = inPlayers; }
 extern "C" void ee_screenscpp_won_info_set_humans(uint8_t inHumans) { EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mHumans = inHumans; }
 extern "C" uint8_t ee_screenscpp_won_info_players() { return EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mPlayers; }
 extern "C" uint8_t ee_screenscpp_won_info_humans() { return EEScratch<EEWonNetGameInfo>(kScratchWonInfo).mHumans; }
-extern "C" void ee_screenscpp_won_info_store() { gWonNet->SetGameInfo(EEScratch<EEWonNetGameInfo>(kScratchWonInfo)); }
+extern "C" void ee_screenscpp_won_info_store() { ee_won_wonnet_call(gWonNet, EeWonNetCall::SetGameInfo, (intptr_t)&EEScratch<EEWonNetGameInfo>(kScratchWonInfo), 0, 0); }
 extern "C" void ee_screenscpp_server_reset_xfer() { static_cast<EEServer*>(gCommunications)->ResetXfer(); }
 extern "C" void ee_screenscpp_send_full_player(uint32_t inIndex)
 {
@@ -956,7 +956,7 @@ extern "C" void ee_screenscpp_sc_dsu_sound10() { EEScratch<EESoundObject*>(kScra
 extern "C" bool ee_screenscpp_sc_dsu_has_sound() { return EEScratch<EESoundObject*>(kScratchDebugSound) != NULL; }
 extern "C" void ee_screenscpp_sc_dsu_volume(float inVolume) { EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(inVolume); }
 extern "C" void ee_screenscpp_sc_won_net_clear() { gWonNet = NULL; }
-extern "C" void ee_screenscpp_sc_won_net_delete(uintptr_t inWon) { delete reinterpret_cast<EEWonNet*>(inWon); }
+extern "C" void ee_screenscpp_sc_won_net_delete(uintptr_t inWon) { ee_won_wonnet_free(reinterpret_cast<EeWonNet*>(inWon)); }
 extern "C" void ee_screenscpp_sc_send_player_information(uint32_t inA, uint32_t inB, int32_t inValue)
 { gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessagePlayerInformation, {(long)inValue, (long)inA, 0.0f, (long)inB}), kSlotNone); }
 extern "C" void ee_screenscpp_sc_send_game_option(int32_t inOption, int32_t inValue)
@@ -1209,8 +1209,8 @@ extern "C" bool ee_screenscpp_sci_has_history(uintptr_t inM)
 // holds the screens' host (ee/EEWonFrontHost.inl), set at static initialisation.
 static void OnGamePassword(const char* inPassword);
 // gWonNet's user and server list: the Rust object's slots (R6 WON lobby and network round 35)
-static WONAPI::AuthContext* WonNetUser() { return static_cast<WONAPI::AuthContext*>(ee_won_wonnet_objects(gWonNet->mRust)->user); }
-static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(ee_won_wonnet_objects(gWonNet->mRust)->servers); }
+static WONAPI::AuthContext* WonNetUser() { return static_cast<WONAPI::AuthContext*>(ee_won_wonnet_objects(gWonNet)->user); }
+static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(ee_won_wonnet_objects(gWonNet)->servers); }
 
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);

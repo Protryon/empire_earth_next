@@ -259,7 +259,7 @@ CHECKS = [
          allowed={"EventControlId": "R6 WON GUI round 40: rootscreen.rs's op reads it in the game (lobbytext.rs); the tests' hosts answer it"}),
     # the game's WON front end (R6 WON round 31: wonnet.rs; its host's statements are ee/EEWonNetHost.inl)
     dict(enum="EeWonNetOp", header="won_lobby/wonnet.h",
-         hosts=[ROOT / "include" / "ee" / "EEWonNetHost.inl"],
+         hosts=[ROOT / "tests" / "won" / "won_wonnet_host.inl"],
          # the routing connection's calls over its Rust objects (R6 WON lobby and network round 41)
          rust=[(RS / "ee_won_lobby" / "src" / "wonnet.rs", "game_routing_op")], allowed={}),
     # the WONGUI component hosts' one-statement cases (R6 WON round 32: guisplit.rs composes them; checked from the
@@ -285,7 +285,7 @@ CHECKS = [
     # the front end's screens (R6 WON round 32: wonfront.rs; its host's statements are ee/EEWonFrontHost.inl)
     # the front end's UI-thread action (R6 WON lobby and network round 37: wonaction.rs; ee/EEAWonNetHost.inl)
     dict(enum="EeWonActionOp", header="won_lobby/wonaction.h",
-         hosts=[ROOT / "include" / "ee" / "EEAWonNetHost.inl"], rust=[], allowed={}),
+         hosts=[ROOT / "tests" / "won" / "won_action_host.inl"], rust=[], allowed={}),
     dict(enum="EeWonFrontOp", header="won_lobby/wonfront.h",
          hosts=[ROOT / "include" / "ee" / "EEWonFrontHost.inl"], rust=[], allowed={}),
     # R6 WON round 33 (lobby): WONLobbyPrv (lobbyprv.rs), the model's buffers (modelbuf.rs), ChatCtrl's link

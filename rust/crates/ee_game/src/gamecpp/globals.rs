@@ -82,7 +82,7 @@ ee_globals! {
     ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
-    ptr gWonNet = "?gWonNet@@3PEAVEEWonNet@@EA";
+    ptr gWonNet = "?gWonNet@@3PEAUEeWonNet@@EA";
     ptr gArtificialIntelligence = "?gArtificialIntelligence@@3PEAVEEArtificialIntelligence@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     ptr gUIManager = "?gUIManager@@3PEAVEEUIManager@@EA";

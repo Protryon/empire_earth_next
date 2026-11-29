@@ -3,8 +3,9 @@
 #include "rust/won_net/reqdir.h"
 #include "rust/won_net/smartroute.h"
 // The WON front end's host (R6 WON round 31): every call the Rust EEWonNet (ee_won_lobby wonnet.rs) makes on a C++
-// object, one statement each, in the original's order (EeWonNetOp documents them). Included by EEWonNet.cpp and by
-// tests/won/won_wonnet_test.cpp (over its stand-ins), so both run these very statements. Needs, in scope: EEWonNet,
+// object, one statement each, in the original's order (EeWonNetOp documents them). Included by
+// tests/won/won_wonnet_test.cpp (over its stand-ins); the game has no EEWonNet (dead in AoC) and no copy of these
+// since R6 WON lobby and network round 44 (they were ee/EEWonNetHost.inl, EEWonNet.cpp's). Needs, in scope: EEWonNet,
 // the completions' `Completion(call, routing)`, `WonRequests`, the statics `sEntities`, `sEntity`, `sFile`,
 // `sProtocol`, `sRoomLine`, `sUpdateOp`, the sinks `WideOut`, `BytesOut`, `TextOut`, `DataOut`, `KeyValid`, and the
 // game's globals the statements name.
