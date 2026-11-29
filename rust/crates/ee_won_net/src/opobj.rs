@@ -986,8 +986,10 @@ pub unsafe extern "C" fn ee_won_completion_run(c: *const EeWonCompletion, op: *m
     unsafe { ((*c).call)(op) }
 }
 
-/// The kind of a Rust-made RefCount that is a completion (ee_won_gui compobj.rs lists the GUI's kinds 0-5).
-pub const EE_WON_RC_COMPLETION: u32 = 6;
+/// The kind of a Rust-made RefCount that is a completion: past the GUI's (ee_won_gui's kinds are 0-11: texts, events,
+/// sounds, wrapped texts, listeners, component events, the Rust-made components and text items; guistrobj.rs
+/// checks the two ranges apart). The network's own kinds start at 32.
+pub const EE_WON_RC_COMPLETION: u32 = 32;
 
 /// A completion made in Rust (R6 WON lobby and network round 44: the C++ `RustCompletion` and its maker are gone): a
 /// RefCount without a vtable (the kind in RefCount's padding), its call the body's. C++ holds and releases it as any
