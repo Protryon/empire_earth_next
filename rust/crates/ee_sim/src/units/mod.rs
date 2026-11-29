@@ -95,6 +95,7 @@ pub mod ghost_more;
 mod ghost_scratch_view;
 mod ghost_view;
 pub mod goal_calls;
+mod goal_fwd_view;
 pub mod goal_more;
 pub mod goal_obj;
 pub mod goal_spec;
