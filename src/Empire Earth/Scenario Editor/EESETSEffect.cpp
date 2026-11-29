@@ -39,13 +39,11 @@
 
 // ------------------------------------------------------------------------------------------------ the types' host
 
-// the place combo boxes (once EESEEvents.cpp's, EESETSETPlayer.cpp's and EESETSETGame.cpp's; the sequences are
+// the place combo boxes (once EESETSETPlayer.cpp's and EESETSETGame.cpp's; the sequences are
 // ee_screens editor_trigx.rs')
 void FillScenarioComboBox(UIComboBox* inComboBox, UITextLabel* inLabel, bool inAreas) { ee_screens_trgx_fill_scenario(inComboBox, inLabel, inAreas); }
 
 void FillAreaObjectComboBox(UITextLabel* inLabel, UIComboBox* inComboBox, bool inAreas) { ee_screens_trgx_fill_area_object(inLabel, inComboBox, inAreas); }
-
-void FillPlaceComboBox(bool inAreas, UITextLabel* inLabel, UIComboBox* inComboBox) { ee_screens_trgx_fill_place(inAreas, inLabel, inComboBox); }
 
 namespace {
 
