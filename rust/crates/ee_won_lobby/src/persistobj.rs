@@ -1587,7 +1587,9 @@ pub(crate) fn lobby_op(p: *mut EeWonPersist, op: crate::lobbyhost::EeWonLobbyOp)
         // WON lobby/net 43 (LanLogicHost.cpp's): the chat sound flag, the LAN broadcast port, the lobby's port
         O::ChatSoundEffects => flag(F::ChatSoundEffects),
         O::LanBroadcastPort => lan_broadcast_port(p),
-        O::LobbyPort => crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16 as isize,
+        O::LobbyPort => {
+            crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LobbyPort) as u16 as isize
+        }
         _ => return None,
     })
 }
