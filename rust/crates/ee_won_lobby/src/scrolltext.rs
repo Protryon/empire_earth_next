@@ -283,10 +283,28 @@ impl EeWonScrollText {
     }
 }
 
+/// The live scrolling texts by their C++ component (the credits dialog's ops on it answered in Rust, R6 WON
+/// lobby/net round 44).
+static BY_COMP: std::sync::Mutex<std::collections::BTreeMap<usize, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn by_comp() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, usize>> {
+    BY_COMP.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The scrolling text of the C++ `ScrollingTextComponent*` `comp` (its `mScroll`), or None.
+pub(crate) fn of_comp<'a>(comp: isize) -> Option<&'a EeWonScrollText> {
+    let p = by_comp().get(&(comp as usize)).copied()? as *const EeWonScrollText;
+    // SAFETY: a live object (removed from the map before it is freed); the caller holds the component
+    unsafe { p.as_ref() }
+}
+
 /// A new scrolling text for the C++ component `comp`.
 #[no_mangle]
 pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollTextHostFn) -> *mut EeWonScrollText {
-    Box::into_raw(Box::new(EeWonScrollText::new(comp, host)))
+    let made = Box::into_raw(Box::new(EeWonScrollText::new(comp, host)));
+    by_comp().insert(comp as usize, made as usize);
+    made
 }
 
 /// Frees the lines (front to back) and the object.
@@ -296,6 +314,7 @@ pub extern "C" fn ee_won_scrolltext_new(comp: *mut c_void, host: EeWonScrollText
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_scrolltext_free(st: *mut EeWonScrollText) {
     if !st.is_null() {
+        by_comp().retain(|_, o| *o != st as usize);
         // SAFETY: the contract
         unsafe { (*st).free_lines() };
         // SAFETY: the contract

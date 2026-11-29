@@ -3124,6 +3124,24 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: i
     })
 }
 
+/// The lobby dialogs' ops on a lobby game (lobbydlg.rs `EeWonLobbyDlgOp`; LobbyDialogHost.cpp's until R6 WON
+/// lobby/net round 44): its setters and reads (`a` the game's shell).
+pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, bb: isize) -> Option<isize> {
+    use crate::lobbydlg::EeWonLobbyDlgOp as O;
+    let f = match op {
+        O::GameIsHost => return Some(b(must(a).game().is_host.get())),
+        O::GameRust => return Some(shell_ee(a) as isize),
+        O::GameSetAskToJoin => EeWonModelField::GameAskToJoin,
+        O::GameSetInviteOnly => EeWonModelField::GameInviteOnly,
+        O::GameSetSkill => EeWonModelField::GameSkill,
+        _ => return None,
+    };
+    // `aGame->SetAskToJoin(b != 0)` .. `SetSkill((long)b)`
+    let v = if f == EeWonModelField::GameSkill { bb as i32 as isize } else { (bb != 0) as isize };
+    set(a, f, v);
+    Some(0)
+}
+
 /// The lobby controls' ops on the games and clients (lobbyctl.rs `EeWonLobbyCtlOp`; LobbyCtrlHost.cpp's).
 pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, bb: isize, c: isize) -> Option<isize> {
     use crate::lobbyctl::EeWonLobbyCtlOp as O;

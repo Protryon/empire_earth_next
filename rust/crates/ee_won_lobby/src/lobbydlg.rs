@@ -857,6 +857,9 @@ impl EeWonLobbyDlg {
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
                 return r;
             }
+            if let Some(r) = crate::modelobj::dlg_op(op, a, b) {
+                return r;
+            }
             if let Some(r) = crate::lobbytext::dlg_op(op, a, b) {
                 return r;
             }

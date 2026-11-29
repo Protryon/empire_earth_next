@@ -26,6 +26,7 @@ use ee_won_gui::registry::{get, EeWonGuiKind as Kind};
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
+use crate::scrolltext::EeWonScrollTextCall as ST;
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 
@@ -85,6 +86,41 @@ fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
     Comp::new(host()).call(c, k, x, y, 0)
 }
 
+/// Component's former virtual `k` on `c` (R6 WON GUI round 45: the C++ inline `KCall` into `ee_won_comp_call`,
+/// which runs the object's layers).
+fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
+    // SAFETY: the caller holds the live component; the game's component host answers its calls out
+    unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, 0) }
+}
+
+/// A Graphics call on the game's Graphics `g` (its record first), as the C++ inline `GCall` made it.
+#[allow(clippy::too_many_arguments)]
+fn gcall(g: isize, call: ee_won_gui::gfxobj::EeWonGfxCall, a: i32, b: i32, c: i32, d: i32, p: isize) -> isize {
+    // SAFETY: a live game Graphics; `p` the call's object (an image) or NULL
+    (unsafe {
+        ee_won_gui::gfxrun::ee_won_graphics_call(
+            g as *mut ee_won_gui::gfxrun::EeWonGraphics,
+            call,
+            a,
+            b,
+            c,
+            d,
+            0,
+            0,
+            0,
+            p as *const std::ffi::c_void,
+        )
+    }) as isize
+}
+
+/// The low and high 32 bits of a packed pair (the C++ host's `Lo`, `Hi`).
+fn lo(v: isize) -> i32 {
+    v as i32
+}
+fn hi(v: isize) -> i32 {
+    (v >> 32) as i32
+}
+
 /// `sprintf(aBuf, "%d", n)` as a text's units.
 fn number_units(n: i32) -> Vec<u32> {
     n.to_string().bytes().map(u32::from).collect()
@@ -117,6 +153,35 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
             (b != 0) as isize,
             0,
         ))),
+        // R6 WON lobby/net round 44: the former virtuals on a control or the dialog (single inheritance: its
+        // `Component*` is the same address), `Relayout` on the dialog's container, the clock, an adapter row's host
+        DOp::SetEnabled => Some(zero(kcall(a, K::SetEnabled, (b != 0) as isize, 0))),
+        DOp::SetVisible => Some(zero(kcall(a, K::SetVisible, (b != 0) as isize, 0))),
+        DOp::Invalidate => Some(zero(kcall(a, K::Invalidate, 0, 0))),
+        DOp::Relayout => {
+            container(dialog)?.relayout();
+            Some(0)
+        }
+        DOp::TickCount => Some(ee_won_net::ops::tick() as isize),
+        // SAFETY: the op's row is a NetworkAdapterListItem (its record at EE_WON_ADAPTER_ITEM_AT)
+        DOp::AdapterHost => Some(unsafe { (*ee_won_gui::records::adapter_item(a)).mHost } as isize),
+        // the credits' scrolling text (`((ScrollingTextComponent*)a)->Start()` ..: its Rust object)
+        DOp::ScrollStart => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Start, 0, 0))),
+        DOp::ScrollStop => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Stop, 0, 0))),
+        DOp::ScrollReset => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::Reset, 0, 0))),
+        DOp::ScrollAddLine => Some(zero(crate::scrolltext::of_comp(a)?.call(ST::AddLine, b, c as u32 as isize))),
+        // `aGame->SetName(((InputBox*)b)->GetText())`, `SetPassword(..)`: the box's real text set on the game
+        DOp::GameSetName | DOp::GameSetPassword => {
+            let field = if op == DOp::GameSetName {
+                crate::modelobj::EeWonModelField::GameName
+            } else {
+                crate::modelobj::EeWonModelField::GamePassword
+            };
+            // SAFETY: a live box; its real text a GUIString (one text pointer), read for the call
+            let text = unsafe { crate::lobbytext::of(ee_won_gui::inputobj::ee_won_input_real_text(input(b)?) as isize) };
+            crate::modelobj::set(a, field, text);
+            Some(0)
+        }
         DOp::Root => Some(comp(dialog, K::Root, 0, 0)),
         DOp::RootWindow => Some(comp(dialog, K::RootWindow, 0, 0)),
         // InputBox
@@ -188,7 +253,39 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
     if on_ctl && ctl == 0 {
         return None; // a row's op has no control
     }
+    use ee_won_gui::gfxobj::EeWonGfxCall as G;
     match op {
+        // R6 WON lobby/net round 44: the former virtuals, a container's layout, the game Graphics' calls
+        COp::SetEnabled => Some(zero(kcall(a, K::SetEnabled, (b != 0) as isize, 0))),
+        COp::SetVisible => Some(zero(kcall(a, K::SetVisible, (b != 0) as isize, 0))),
+        COp::Invalidate => Some(zero(kcall(a, K::Invalidate, 0, 0))),
+        COp::Relayout => {
+            container(a)?.relayout();
+            Some(0)
+        }
+        COp::EnableLayout => Some(zero(container(a)?.layout_call(
+            ee_won_gui::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
+            b as i32 as isize,
+            (c != 0) as isize,
+            0,
+        ))),
+        COp::GfxStandardColor => Some(gcall(a, G::StandardColor, b as i32, 0, 0, 0, 0) as u32 as isize),
+        COp::GfxSetColor => Some(zero(gcall(a, G::SetColor, b as i32, 0, 0, 0, 0))),
+        COp::GfxSetSysColor => Some(zero(gcall(a, G::SetSysColor, b as i32, 0, 0, 0, 0))),
+        COp::GfxFillRect => Some(zero(gcall(a, G::FillRect, lo(b), hi(b), lo(c), hi(c), 0))),
+        COp::GfxTranslate => Some(zero(gcall(a, G::Translate, b as i32, c as i32, 0, 0, 0))),
+        COp::GfxDrawLine => Some(zero(gcall(a, G::DrawLine, lo(b), hi(b), lo(c), hi(c), 0))),
+        COp::GfxDrawImage => Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, b))),
+        COp::GfxSetFont => {
+            // SAFETY: a live game Graphics; the font live or NULL
+            unsafe {
+                ee_won_gui::gfxrun::ee_won_graphics_set_font(
+                    a as *mut ee_won_gui::gfxrun::EeWonGraphics,
+                    b as *mut std::ffi::c_void,
+                )
+            };
+            Some(0)
+        }
         // the component members and Component's non-virtual calls
         COp::SetControlId => {
             m::set_control_id(a, b as i32);

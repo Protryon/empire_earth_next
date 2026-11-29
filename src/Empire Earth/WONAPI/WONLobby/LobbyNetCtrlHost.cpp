@@ -202,8 +202,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
         reinterpret_cast<BrowserComponent*>(a)->Go(ComponentConfig::GetResourceFile("help/loginhelp.html"), false, 0, -1);
         return 0;
     case Op::LabelSetData: aLabel->SetText(Txt(b), true); return 0;
-    case Op::EnableLayout: reinterpret_cast<Container*>(a)->EnableLayoutInstructions((int)b, c != 0); return 0;
-    case Op::Relayout: reinterpret_cast<Container*>(a)->Relayout(); return 0;
     case Op::HttpDocIsMotd: return reinterpret_cast<RustServerOp*>(a)->GetNum(EE_WON_HTTPDOC_TYPE) == HTTPDocType_MOTD ? 1 : 0;
     case Op::BrowserShowFiles: reinterpret_cast<BrowserComponent*>(a)->ShowFiles(std::string((const char*)reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->sys, reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->sys_len), std::string((const char*)reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->game, reinterpret_cast<const EeWonLobbyCtlFiles*>(b)->game_len), true); return 0;
     case Op::ScreenShow: reinterpret_cast<ScreenContainer*>(a)->ShowScreen(reinterpret_cast<Component*>(b), c != 0); return 0;
@@ -342,9 +340,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     }
     case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;   // (when the Rust does not answer it)
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
-    case Op::SetEnabled: aComp->SetEnabled(b != 0); return 0;
-    case Op::SetVisible: aComp->SetVisible(b != 0); return 0;
-    case Op::Invalidate: aComp->Invalidate(); return 0;
     case Op::EventIsSelectedItem: return anEvent->GetItem<ListItem>() == static_cast<ListArea*>(anEvent->GetComponent())->GetSelItem() ? 1 : 0;
     case Op::BrowserBackEnabled: return aBrowser->BackButtonEnabled() ? 1 : 0;
     case Op::BrowserForwardEnabled: return aBrowser->ForwardButtonEnabled() ? 1 : 0;
@@ -421,15 +416,9 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ResImageHeight: return gLobbyResources[a].mImage->GetHeight();
     case Op::ListDeliverPing: aList->DeliverEvent(PingGameEvent(reinterpret_cast<LobbyGame*>(b), true), true); return 0;
     case Op::ListTextColor: return aList->GetTextColor();
-    case Op::GfxStandardColor: return g->GetStandardColor((StandardColor)b);
     case Op::GfxSelFore:
         return reinterpret_cast<ListArea*>(b)->GetSelColor().GetForegroundColor(*g, (unsigned long)c);
     case Op::GfxSelBack: return reinterpret_cast<ListArea*>(b)->GetSelColor().GetBackgroundColor(*g);
-    case Op::GfxSetColor: g->SetColor((unsigned long)b); return 0;
-    case Op::GfxSetFont: g->SetFont(reinterpret_cast<Font*>(b)); return 0;
-    case Op::GfxSetSysColor: g->SetSysColor((StandardColor)b); return 0;
-    case Op::GfxFillRect: g->FillRect(Lo(b), Hi(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxTranslate: g->Translate((int)b, (int)c); return 0;
     case Op::GfxDrawResImage: g->DrawImage(ResImage(b), Lo(c), Hi(c)); return 0;
     case Op::GfxDrawText: g->DrawString(Txt(b), Lo(c), Hi(c)); return 0;
     case Op::GfxDrawResText: g->DrawString(ResText(b), Lo(c), Hi(c)); return 0;
@@ -453,8 +442,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::FileDialogGet: return (intptr_t)EELobbyGetFileDialog();
     case Op::FileDialogListSaves: reinterpret_cast<LobbyRustDialog*>(a)->LCall(EeWonLobbyDlgCall::FileListFiles, (intptr_t)std::string(EELobbyFn2988E9()).c_str(), (intptr_t)".ees");
         return 0;
-    case Op::GfxDrawLine: g->DrawLine(Lo(b), Hi(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawImage: g->DrawImage(reinterpret_cast<Image*>(b), Lo(c), Hi(c)); return 0;
     case Op::GameCompareAddress:
         return reinterpret_cast<LobbyGame*>(a)->GetAddress().StringCompare(reinterpret_cast<LobbyGame*>(b)->GetAddress());
     case Op::DeliverGameAction: inCtl->DeliverEvent(GameActionEvent(7, reinterpret_cast<LobbyGame*>(a)), false); return 0;

@@ -140,6 +140,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "comp_op"),
                # the widget ops through the widget registry (R6 WONLobby round 19)
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlg_op"),
+               # a lobby game's setters and reads (R6 WON lobby/net round 44)
+               (RS / "ee_won_lobby" / "src" / "modelobj.rs", "dlg_op"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
                (RS / "ee_won_lobby" / "src" / "dlgsplit.rs", "game_op"),
                # the texts and the events' members (R6 WON GUI round 40)
