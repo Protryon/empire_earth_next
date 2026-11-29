@@ -46,7 +46,7 @@ use super::effect_host::{
     ee_gamecpp_fx_storm_step_toward, ee_gamecpp_fx_tile_seen, ee_gamecpp_fx_volcano_build,
     ee_gamecpp_fx_wall_gate_posts, ee_gamecpp_fx_wall_piece, ee_gamecpp_fx_weapon_point,
 };
-use super::{cptr, h, hd, hf, hp, ptr, O, P};
+use super::{cptr, h, hd, hf, hp, O, P};
 
 // ---- the layout (ee_gfx effect_reads.rs EeGfxObjectLayout)
 
@@ -145,7 +145,7 @@ extern "C" fn unit_damaged(u: u64) {
     h(O::FwUnitDamaged, u as P, &[]);
 }
 extern "C" fn loading_saved_game() -> bool {
-    h(O::FwLoadingSaved, 0, &[]) != 0
+    super::records::g_fields().mLoadingSavedGame
 }
 extern "C" fn regions() -> *mut EeGfxEffectRegions {
     let map = super::map::world_map();
@@ -166,19 +166,19 @@ fn game_time_bits(game_time: i64) -> u32 {
 }
 
 extern "C" fn tick() -> EeGfxEffectTick {
-    let game_time = h(O::FwGameTime, 0, &[]);
-    let mut wind = Ge3DPoint::default();
-    h(O::FwWind, 0, &[ptr(&mut wind)]);
+    let game_time = crate::gamecpp::records::g_physics_saved().mGameTime as i64;
+    let w = crate::gamecpp::records::g_fields().mWindDirection;
+    let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
     EeGfxEffectTick {
         tick_seconds: hd(O::FwTickSeconds, 0, &[], &[]),
         tick_time: hd(O::FwTickTime, 0, &[], &[]),
         game_time_bits: game_time_bits(game_time),
         free_camera: super::globals::get!(gFreeCamera),
-        speed: hd(O::FwPhysicsSpeed, 0, &[], &[]),
+        speed: crate::gamecpp::records::g_physics_rts().mSpeed,
         world_speed: hd(O::FwWorldSpeed, 0, &[], &[]),
         game_time,
         game_clock: hd(O::FwGameClock, 0, &[], &[]),
-        game_over: h(O::FwGameOver, 0, &[]) != 0,
+        game_over: (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0,
         wind,
     }
 }
@@ -209,7 +209,7 @@ extern "C" fn storm_ground_z(_: *mut c_void, x: i32, y: i32) -> f32 {
 fn ask_complex(ask: *mut c_void) -> P {
     // SAFETY: the context of every answer is the live ask of the effect's call, its effect live
     let unit = unsafe { (*(*(ask as *const EeGfxEffectAsk)).effect).unit };
-    hp(O::UnComplex, unit as P, &[])
+    crate::gamecpp::records::un(unit as P).mComplexUnit as P
 }
 fn complex_fields<'a>(cx: P) -> &'a mut EeUnitsComplexUnitFields {
     // SAFETY: a live complex unit's record
@@ -321,10 +321,10 @@ pub(crate) extern "C" fn current() -> *mut EeGfxEffectManager {
     hp(O::FwManagerRust, 0, &[]) as *mut EeGfxEffectManager
 }
 extern "C" fn goal_current_player(_: *mut c_void) -> u32 {
-    h(O::FwCurrentPlayerIndex, 0, &[]) as u32
+    super::records::g_fields().mCurrentPlayer as u32
 }
 extern "C" fn goal_player_count(_: *mut c_void) -> u32 {
-    h(O::FwNumPlayers, 0, &[]) as u32
+    super::records::g_rts().mNumPlayers as u32
 }
 extern "C" fn memory_file() -> EeGfxEffectFile {
     file(hp(O::FwMemoryNew, 0, &[]) as *mut c_void)

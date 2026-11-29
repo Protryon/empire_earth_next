@@ -868,7 +868,7 @@ pub mod game {
             unsafe { &*crate::units::player_lists::player_lists(p) }.warnings.clone()
         }
         fn saved(&mut self, p: u64) -> *mut EeUnitsPlayerSaved {
-            (p as usize + layout().player_saved as usize) as *mut EeUnitsPlayerSaved
+            crate::world::player_fields::saved_of(p)
         }
         fn is_complex(&mut self, u: u64) -> bool {
             unit(u, |v| v.is_complex(), false)

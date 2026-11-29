@@ -35,7 +35,7 @@ pub const EE_UNITS_LF_REPAIRABLE: i32 = 36;
 pub const EE_UNITS_LF_HEAL_THRESHOLD: i32 = 37;
 /// unit `a`'s `mPlayer`
 pub const EE_UNITS_LF_PLAYER: i32 = 38;
-/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0`
+/// unit `a`'s `mPlayer->mEnemies[unit b's mPlayer->GetPlayerID()] == 0` (the game's host answers it from the records)
 pub const EE_UNITS_LF_ALLIED: i32 = 39;
 /// `gUnitSetManager.GetSize()`
 pub const EE_UNITS_LF_SET_COUNT: i32 = 40;

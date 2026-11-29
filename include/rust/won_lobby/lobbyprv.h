@@ -119,23 +119,24 @@ enum class EeWonLobbyPrvOp : uint32_t {
   ChatParserNew,
   /// `p->mUDPManager = new UDPManager`.
   UdpNew,
-  /// `p->mAccountServers = new ServerContext`.
+  /// `p->mAccountServers = new ServerContext`: the context's `RefCount*`.
   AccountServersNew,
-  /// `p->mAuthServers = new ServerContext`.
+  /// `p->mAuthServers = new ServerContext`: the context's `RefCount*`.
   AuthServersNew,
-  /// `p->mDirServers = new ServerContext`.
+  /// `p->mDirServers = new ServerContext`: the context's `RefCount*`.
   DirServersNew,
-  /// `p->mRoomDirServers = new ServerContext`.
+  /// `p->mRoomDirServers = new ServerContext`: the context's `RefCount*`.
   RoomDirServersNew,
-  /// `p->mFirewallDetectServers = new ServerContext`.
+  /// `p->mFirewallDetectServers = new ServerContext`: the context's `RefCount*`.
   FirewallServersNew,
-  /// `p->mPatchServers = new ServerContext`.
+  /// `p->mPatchServers = new ServerContext`: the context's `RefCount*`.
   PatchServersNew,
   /// `p->mAuthContext = new AuthContext`.
   AuthContextNew,
   /// `p->mAuthContext->SetServerContext(p->mAuthServers.get())`.
   AuthSetServers,
-  /// `p->mAccountLogic = new AccountLogic`.
+  /// `p->mAccountLogic = new AccountLogic` (this op and the six after it: the game's host answers the new logic's
+  /// `mRust`, which [`logic`] gives the game layers; a driver's 0).
   AccountLogicNew,
   /// `p->mDialogLogic = new DialogLogic`.
   DialogLogicNew,
@@ -277,6 +278,10 @@ enum class EeWonLobbyPrvCall : uint32_t {
 using EeWonLobbyPrvHostFn = ptrdiff_t(*)(void *prv, EeWonLobbyPrvOp op, ptrdiff_t a);
 
 extern "C" {
+
+/// The staging logic's slot `slot` for the game's C++ (`GetMyLobbyGame()`: 0, `GetMyLobbyClient()`: 1; null
+/// without a lobby).
+void *ee_won_lobbyprv_staging_slot(int32_t slot);
 
 /// A member's value (without a lobby: `WS_None` for the version status, else 0).
 int64_t ee_won_lobbyprv_get(EeWonLobbyPrvField f);

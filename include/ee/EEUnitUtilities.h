@@ -138,8 +138,6 @@ inline void EEGetTileLine(long inX1, long inY1, long inX2, long inY2, std::vecto
 // 0x2046fc (EEGhostUnit.cpp defines it): the wall ghosts of inTiles/inCorners for inPlayer
 void EEBuildWallGhosts(std::vector<EETileCoordinate>& inTiles, std::vector<long>& inCorners, long inTechnology, EEPlayer* inPlayer,
                 float inRotation);
-class EEGhostUnit;
-void EEOrientWallGhost(EEGhostUnit* inGhost, long inCorner, long inRaisedCorners);
 // Builds the text of a civilization upgrade ("category: attribute percent%"); false when a string is missing
 // The text of civilization upgrade inUpgrade ("<category>: <attribute> <percent>%"); false when a string is missing.
 // Its two function-local static strings' atexit dtors follow it (0x24e7c4 / 0x24e7cf).

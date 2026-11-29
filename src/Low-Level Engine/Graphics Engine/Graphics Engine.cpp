@@ -185,7 +185,7 @@ intptr_t GEModel::Host(void*, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t 
         ((GEModel*)inObj)->UReferenceCounter::Dereference();
         return 0;
     case EeGeModOp::ManagerRemove:
-        ((GEModelManager*)inObj)->RemoveModel((GEModel*)a);
+        ee_ge_modman_remove(((GEModelManager*)inObj)->mRust, (GEModel*)a);
         return 0;
     case EeGeModOp::TexLoad:
         return (intptr_t)((GETextureManager*)inObj)->LoadTexture(*(const UString*)a, *(const GETextureDescription*)b);
@@ -391,7 +391,7 @@ void ee_gecpp_set_instance(void* inInstance) { GEScreen::sInstance = static_cast
 void* ee_gecpp_tnl_rasterizer() { return DX7TnLRasterizer(); }
 long ee_gecpp_rast_activate(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->Activate(); }
 unsigned long ee_gecpp_rast_screen_count(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->GetScreenCount(); }
-void ee_gecpp_rast_deactivate(void* inRasterizer) { static_cast<GERasterizer*>(inRasterizer)->Deactivate(); }
+void ee_gecpp_rast_deactivate(void* inRasterizer) { (long)ee_dx7r_deactivate(static_cast<GERasterizer*>(inRasterizer)->mDX7); }
 }
 
 // ======== Graphics Engine/GETexture.cpp ========

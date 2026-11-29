@@ -39,6 +39,5 @@
 #ifndef EE_EESCENARIOCAPTURE_H
 #define EE_EESCENARIOCAPTURE_H
 
-#include "ee/EESimCapture.h"
 
 #endif

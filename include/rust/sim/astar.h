@@ -79,9 +79,6 @@ constexpr static const int32_t EE_ASTAR_CM_AREA_CREATE = 33;
 /// area `h0`'s `RemoveTile((i0, i1))` (1/0; a forest's own)
 constexpr static const int32_t EE_ASTAR_CM_AREA_REMOVE_TILE = 34;
 
-/// the town `h[0]`'s `mTownID`
-constexpr static const int32_t EE_ASTAR_CM_TOWN_ID = 41;
-
 /// `gContinentManager.Clear(gWorld.mMap)`, `.BuildRegions(gWorld.mMap)`
 constexpr static const int32_t EE_ASTAR_CM_CLEAR_MAP = 42;
 
@@ -1829,18 +1826,6 @@ void ee_astar_cmq_remove_forest_tile(EeAStarCmRecord *r,
 /// # Safety
 /// `r` a live record.
 void ee_astar_cntq_state(const EeAStarCmRecord *r);
-
-/// `AddArea(area)`: the serial table gets the area under its serial.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-void ee_astar_cm_add_object_area(EeAStarCmRecord *r, uint64_t area);
-
-/// `RemoveArea(area)`: its serial leaves the table; whether it was there.
-///
-/// # Safety
-/// `r` the live record; `area` a live area.
-bool ee_astar_cm_remove_object_area(EeAStarCmRecord *r, uint64_t area);
 
 /// `RemoveSectorTiles(sector)`: its pending tiles dropped.
 ///

@@ -1481,17 +1481,45 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::ub(op, a, c) {
                 return v;
             }
-            if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
-                return v;
+            use crate::units::rec;
+            // SAFETY: the body runs inside the C++ function that handed over its live objects (the record members
+            // first: units round 15)
+            unsafe {
+                match op {
+                    EE_UNITS_UB_MAX_HIT_POINTS => (*rec::stats(a)).mMaxHitPoints as i64,
+                    EE_UNITS_UB_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
+                    EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
+                    // units round 16 (fork B): `EEIsLineToUnitBlocked(a, b, c, d, e)`
+                    EE_UNITS_UB_LINE_TO_UNIT_BLOCKED => {
+                        let out = |v: i64| v as usize as *mut std::os::raw::c_long;
+                        let blocked = crate::units::uu_line::game::ee_units_lf_line_blocked(
+                            a,
+                            b,
+                            c as usize as *mut u64,
+                            out(d),
+                            out(e),
+                        );
+                        i64::from(blocked != 0)
+                    }
+                    // units round 16 (fork C): `EEGetDropTiles` into the tile vector `a`
+                    EE_UNITS_UB_DROP_TILES => {
+                        crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, a as usize as *mut _);
+                        0
+                    }
+                    _ => {
+                        if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
+                            return v;
+                        }
+                        ee_units_ub_host(op, a, b, c, d, e, f)
+                    }
+                }
             }
-            if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
-                return v;
-            }
-            if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
-                return v;
-            }
-            // SAFETY: the body runs inside the C++ function that handed over its live objects
-            unsafe { ee_units_ub_host(op, a, b, c, d, e, f) }
         }
     }
 

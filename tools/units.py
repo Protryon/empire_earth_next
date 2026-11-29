@@ -56,8 +56,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: the app and world lane's capture records (ee/EEAppCapture.h: CAMU)
-                       "Empire Earth/Empire Earth/EEAppCapture.cpp",
                        # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
                        "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
                        # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
@@ -70,16 +68,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Communications/EEMRecord.cpp",
                        # the world's layout for Rust's views (ee/EEWorldLayout.h; ee_sim world layout.rs)
                        "Empire Earth/Units/EEWorldLayout.cpp",
-                       # the world calls of the Rust decisions: groups as ids, goals as handles (ee_units host.rs)
-                       "Empire Earth/Units/EEUnitHost.cpp",
-                       # the host of the unit classes' Update sequences (ee/EEUnitUpdate.h; ee_units update.rs)
-                       "Empire Earth/Units/EEUnitUpdate.cpp",
-                       # the unit classes' kinds (the EEUC* classes until R5b.4 round 32)
-                       "Empire Earth/Units/EEUnitClassAir.cpp",
-                       "Empire Earth/Units/EEUnitClassBuildings.cpp",
-                       "Empire Earth/Units/EEUnitClassTransports.cpp",
-                       "Empire Earth/Units/EEUnitClassShots.cpp",
-                       "Empire Earth/Units/EEUnitClassPeople.cpp",
                        # the goals whose class moved whole to Rust: EEUGPatrol's range 0x227de8..0x2283bc,
                        # EEUGCastCalamity's 0x220986..0x2213dd, EEUGExplore's 0x2213dd..0x221d98,
                        # EEUGUnloadTransport's 0x2283bc..0x228c4c, the load goals' 0x22585a..0x227621

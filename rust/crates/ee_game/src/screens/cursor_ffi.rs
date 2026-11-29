@@ -44,7 +44,8 @@ pub unsafe extern "C" fn ee_screens_update_cursor_kind(form: *mut c_void) {
     // SAFETY: the contract
     unsafe {
         let player = sys::ee_screenscpp_cur_local_player();
-        let group = crate::screens::uit_direct::cur_selected_group(player);
+        // `player->mSelectedGroup`
+        let group = (*ee_sim::world::player_fields::objects_of(player as u64)).mSelectedGroup as *mut c_void;
         let mut read = crate::screens::hud_direct::EeScreensCursorRead::new(
             form,
             player,

@@ -522,8 +522,9 @@ mod game {
         }
     }
 
-    /// The record `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element` (sm_capture_game.rs).
-    pub(crate) fn element_record(op: u32, element: u64) -> u64 {
+    /// The record `EE_SCENARIO_EN_*_FIELDS` operation `op` names of the element `element` (sm_capture_game.rs, the
+    /// editor's object screen).
+    pub fn element_record(op: u32, element: u64) -> u64 {
         en(op, element as usize as *mut c_void, 0, 0) as u64
     }
 
@@ -532,8 +533,28 @@ mod game {
         en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id, 0) as u64
     }
 
-    /// A round operation: the world views' answer (world_views.rs round), else the C++ host's.
+    /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
+    /// host's.
     unsafe extern "C" fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
+        use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
+        use crate::scenario::fields::EeScenarioMessageFields;
+        use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_CINEMATIC};
+        if matches!(
+            op,
+            EE_SCENARIO_ROUND_MESSAGE_CINEMATIC | EE_SCENARIO_ROUND_MESSAGE_SCROLL | EE_SCENARIO_ROUND_MESSAGE_UNIT
+        ) {
+            // SAFETY: the manager's message `a` (`mMessages[a]`), live through the read
+            let m = unsafe {
+                &*(sys::ee_scenariocpp_round_op(ctx, EE_SCENARIO_ROUND_MESSAGE_AT, a, 0, 0.0) as usize
+                    as *const EeScenarioMessageFields)
+            };
+            return match op {
+                EE_SCENARIO_ROUND_MESSAGE_CINEMATIC => m.mIsCinematic as i64,
+                EE_SCENARIO_ROUND_MESSAGE_SCROLL => m.mScrollSpeed as i64,
+                // gWorld.GetUnit(mUnitID) != NULL
+                _ => (unit_by_id(m.mUnitID as i64) != 0) as i64,
+            };
+        }
         // SAFETY: the round host's contract, passed through
         unsafe {
             crate::scenario::world_views::round(op, a)
@@ -541,13 +562,65 @@ mod game {
         }
     }
 
-    /// A host read: the tech tree's are Rust's (tech_native.rs), the rest the C++'s.
+    /// A host write: a computer player's difficulty is stored in its record (`EeCpFields`), the player record's
+    /// members written in place (player.rs `EE_SCENARIO_WRITE_*`), the rest the C++'s.
+    unsafe extern "C" fn write(ctx: *mut c_void, op: u32, player: c_long, b: i64, c: i64, d: i64) {
+        use crate::scenario::player::EE_SCENARIO_WRITE_DIFFICULTY;
+        use crate::world::view::{WorldRead, WorldView};
+        if op == EE_SCENARIO_WRITE_DIFFICULTY {
+            // SAFETY: the world's player `player` (`gWorld.mPlayers[player]->mComputerPlayer`, as the C++ wrote it)
+            unsafe {
+                let t = WorldRead::begin();
+                let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
+                let pl = pl.map_or(0, |pl| pl.handle() as usize);
+                let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
+                let f = (cp + crate::world::layout::layout().cp_fields as usize) as *mut crate::cp::fields::EeCpFields;
+                (*f).mDifficulty = b as c_long as c_ulong;
+            }
+            return;
+        }
+        if crate::scenario::player::write_in_place(op, player, b, c) {
+            return;
+        }
+        // SAFETY: the host table's contract, passed through
+        unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
+    }
+
+    /// A host read: the tech tree's are Rust's (tech_native.rs), the world's population limit its record's, the
+    /// rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
         if let Some(v) = crate::scenario::tech_native::read(op, a) {
             return v;
         }
+        if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
+            // SAFETY: the world the scenario runs in, read in place
+            let t = unsafe { crate::world::view::WorldRead::begin() };
+            if let Some(w) = crate::world::view::WorldView::global(&t) {
+                let v: c_long = crate::world_field!(w.rts(), mPlayerPopulationLimit);
+                return v as i64;
+            }
+        }
         // SAFETY: the host table's contract
         unsafe { sys::ee_scenariocpp_host_read(ctx, op, a, b, c, d) }
+    }
+
+    /// A text host op: the player count is the world's record's (`gWorld.mNumPlayers`), the rest the C++'s.
+    unsafe extern "C" fn text_op(
+        ctx: *mut c_void,
+        op: u32,
+        slot: u32,
+        value: c_long,
+        element: *mut c_void,
+        text: *const c_char,
+        text2: *const c_char,
+    ) -> *mut c_void {
+        if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
+            // SAFETY: the world the text is written from, read in place
+            let t = unsafe { crate::world::view::WorldRead::begin() };
+            return crate::world::view::WorldView::global(&t).map_or(0, |w| w.num_players()) as usize as *mut c_void;
+        }
+        // SAFETY: the text host's contract, passed through
+        unsafe { sys::ee_scenariocpp_text_op(ctx, op, slot, value, element, text, text2) }
     }
 
     /// The host table over the context `ctx` (it must outlive the calls).
@@ -556,7 +629,7 @@ mod game {
             ctx,
             read,
             players: sys::ee_scenariocpp_host_players,
-            write: sys::ee_scenariocpp_host_write,
+            write,
             tiles: sys::ee_scenariocpp_host_tiles,
             world,
             object: sys::ee_scenariocpp_host_object,
@@ -1247,7 +1320,7 @@ mod game {
             let h = text::EeScenarioTextHost {
                 lists: l,
                 ctx: &mut ctx as *mut EeScenarioTextContext as *mut c_void,
-                op: sys::ee_scenariocpp_text_op,
+                op: text_op,
             };
             // SAFETY: as above
             unsafe {

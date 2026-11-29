@@ -199,7 +199,7 @@ impl EeWonComboBox {
         {
             return r;
         }
-        if let Some(r) = crate::gamewin::common_op(self.comp as isize, op, a, b, c) {
+        if let Some(r) = crate::gamewin::common_op4(self.comp as isize, op, a, b, c, d) {
             return r;
         }
         if let Some(r) = self.game_list_op(op, a, b) {
@@ -244,7 +244,7 @@ impl EeWonComboBox {
         }
         if op == Op::ComboItemWidth {
             // SAFETY: the game's live list item (the op's contract)
-            return Some(unsafe { (*crate::leafpaint::item_rec(a)).width } as isize);
+            return Some(unsafe { (*crate::records::list_item(a)).mWidth } as isize);
         }
         let area = self.part(PART_LIST_AREA);
         if matches!(op, Op::ComboListMetric | Op::ComboSetScroller) {

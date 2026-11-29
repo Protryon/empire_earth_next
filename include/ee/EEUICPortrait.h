@@ -35,11 +35,6 @@ public:
     {
         return ee_screens_portrait_help(const_cast<EEUICPortrait*>(this), &outString);
     }
-    // 0x258f82: shows inUnit (EEUIFMainGame 0x26bfe2, 0x26c38b)
-    // Shows a unit's portrait (button face), taking references, and updates the bars (ee_screens portrait.rs)
-    void SetUnit(EEUnit* inUnit) { ee_screens_portrait_set_unit(this, inUnit); }
-    // 0x259028: updates the bars and the level text from the unit (EEUIFMainGame 0x26d0a0)
-    void Update() { ee_screens_portrait_update(this); }
     // (the portrait's own ops are portrait_calls.rs': EEUIRustControl's RustOp; its shims read the members below)
     virtual long MouseLButtonDown() { return ee_screens_portrait_mouse_down(this); }        // +0x34 0x258d02
     // Updates the help text while the mouse moves over a portrait showing both bars

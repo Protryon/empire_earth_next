@@ -298,7 +298,7 @@ long EELoadCivilization(const UString& inName, const UString& inDirectory, UWide
 // upgrades, the player
 struct EECivFileContext {
     UString* mFile;
-    EEPlayer* mPlayer;
+    EEPlayer* mPlayer;   // the second word: player_direct.rs civf_purchased reads it
     unsigned char mPlayerIndex;
     UWideString mName;
     std::vector<EECivUpgrade> mUpgrades;
@@ -329,14 +329,13 @@ extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint6
 extern "C" void ee_screenscpp_civf_civ_set_name(uintptr_t inCtx)
 { CF(inCtx)->mPlayer->mCivilization.SetName(CF(inCtx)->mName); }
 extern "C" void ee_screenscpp_civf_civ_can_afford(uintptr_t inCtx, uint32_t inUpgrade)
-{ CF(inCtx)->mPlayer->mCivilization.CanAfford((EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost), NULL); }
+{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost), NULL); }
 extern "C" uint64_t ee_screenscpp_civf_cost() { return (uint64_t)EEScratch<unsigned long>(kScratchCFCost); }
 extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
 { return (uint64_t)CF(inCtx)->mPlayer->mCivilization.GetMaxPoints(); }
 extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
 { ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
 extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
-extern "C" bool ee_screenscpp_civf_purchased(uintptr_t inCtx) { return CF(inCtx)->mPlayer->mCivUpgradesPurchased; }
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
 { return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, &(CF(inCtx)->mUpgrades)); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
@@ -441,11 +440,11 @@ extern "C" void ee_screenscpp_civh_show_selection_areas(int32_t inPlayer)
 extern "C" uintptr_t ee_screenscpp_civh_sound(int64_t inKind) { return (uintptr_t)EESoundObject::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_sound_load(uintptr_t inSound) { ((EESoundObject*)inSound)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_sound(int32_t inPlayer, uintptr_t inSound)
-{ CIVH_P(inPlayer)->AddLoadedMedia((EESoundObject*)inSound); }
+{ ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EESoundObject*)inSound)); }
 extern "C" uintptr_t ee_screenscpp_civh_effect(int64_t inKind) { return (uintptr_t)EEGraphicEffect::Get((long)inKind); }
 extern "C" void ee_screenscpp_civh_effect_load(uintptr_t inEffect) { ((EEGraphicEffect*)inEffect)->LoadMedia(); }
 extern "C" void ee_screenscpp_civh_add_effect(int32_t inPlayer, uintptr_t inEffect)
-{ CIVH_P(inPlayer)->AddLoadedMedia((EEGraphicEffect*)inEffect); }
+{ ee_units_lists_add(CIVH_P(inPlayer)->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)static_cast<EEMedia*>((EEGraphicEffect*)inEffect)); }
 
 // ------------------------------------------------------------------------------------------------ the powers
 

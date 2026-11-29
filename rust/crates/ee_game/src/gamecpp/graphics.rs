@@ -135,14 +135,14 @@ fn mouse_frame(begin: bool) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
     let g = g as P;
-    let was_drawing = h(O::MousePointerShown, 0, &[]) != 0;
+    let was_drawing = crate::rts::mouse_pointer::shown();
     let result = h(O::RtsGfxRestoreSurfaces, g, &[]) as c_long;
     if result == 0 {
-        h(O::MousePointerPost, 0, &[0x402]);
-        while h(O::MousePointerShown, 0, &[]) != 0 {
+        crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
+        while crate::rts::mouse_pointer::shown() {
             ee_base::plat_core::time::PlatSleep(1);
         }
-        while h(O::MousePointerShown, 0, &[]) != 0 {
+        while crate::rts::mouse_pointer::shown() {
             ee_base::plat_core::time::PlatSleep(1);
         }
         h(O::WorldWriteLock, 0, &[]);
@@ -154,7 +154,7 @@ pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
         mouse_frame(false);
         h(O::WorldWriteUnlock, 0, &[]);
         if was_drawing {
-            h(O::MousePointerPost, 0, &[0x404]);
+            crate::rts::mouse_pointer::post(0x404, core::ptr::null_mut());
         }
     }
     result

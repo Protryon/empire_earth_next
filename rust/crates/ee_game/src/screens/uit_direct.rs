@@ -947,12 +947,10 @@ pub(crate) fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> 
     WorldView::global(&t).map_or(default, |w| f(&w))
 }
 
-/// `gWorld.mGameScreenActive = active` (the layout's member of the world object).
+/// `gWorld.mGameScreenActive = active` (the world's record).
 fn set_game_screen_active(active: bool) {
-    let l = ee_sim::world::layout::layout();
-    if l.world_address != 0 {
-        // SAFETY: the world object's bool member
-        unsafe { *((l.world_address + l.world_game_screen_active) as usize as *mut u8) = active as u8 }
+    if ee_sim::world::layout::layout().world_address != 0 {
+        crate::gamecpp::records::g_fields().mGameScreenActive = active;
     }
 }
 
@@ -993,13 +991,6 @@ pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
     with_rec!(call_form(rec), MainForm, MfF, |r| {
         usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
     })
-}
-/// The player's `mSelectedGroup` (the cursor's, cursor_ffi.rs).
-pub(crate) fn cur_selected_group(player: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
-    let t = token();
-    // SAFETY: the local player, live
-    unsafe { PlayerView::of(&t, player as u64) }
-        .map_or(core::ptr::null_mut(), |p| p.selected_group_handle() as *mut core::ffi::c_void)
 }
 
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the

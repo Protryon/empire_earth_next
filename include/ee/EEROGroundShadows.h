@@ -12,19 +12,13 @@ public:
     // Destroys the ground shadows' render object
     // +0x10 (??_G 0x111dc0; dtor 0x111ddc)
     virtual ~EEROGroundShadows() {  }
-    // Prepares the frame and fills the render lists of shadows and units
-    // +0x00 0x111de7: Fn10C036, then EERenderObject::Fn10EABE
-    virtual void FrameStarting()
-    {
-        ee_gamecpp_ro_fn10c036(static_cast<EERenderObject*>(this));
-        ee_gamecpp_ro_fill_render_lists(static_cast<EERenderObject*>(this));
-    }
+    virtual void FrameStarting();           // +0x00 0x111de7: Fn10C036, then EERenderObject::Fn10EABE
     // +0x04 (empty, ICF-shared 0xe123d)
     virtual void SceneStarting() {  }
     // Draws the static shadows and unit shadows (when ground shadows are on), then the effects' ground pass (queue 0)
     // per texture (gamecpp ro_views.rs over the frame's lists; ee_gfx shadows.rs)
     // +0x08 0x11207f: the shadows and the effects of queue [0]
-    virtual void RenderScene() { ee_gamecpp_gs_render_scene(); }
+    virtual void RenderScene();
     // +0x0c (empty, ICF-shared 0xe123d)
     virtual void FrameDone() {  }
 

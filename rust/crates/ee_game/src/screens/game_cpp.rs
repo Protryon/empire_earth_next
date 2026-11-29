@@ -221,9 +221,13 @@ macro_rules! shim_call {
 }
 
 #[cfg(not(test))]
+use crate::rts::mouse_pointer;
+#[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
 use crate::screens::obj_direct;
+#[cfg(not(test))]
+use crate::screens::player_direct;
 #[cfg(not(test))]
 use crate::screens::scr_direct;
 #[cfg(not(test))]
@@ -584,10 +588,10 @@ shims! {
     fn gfx_post_pause() = ee_screenscpp_gfx_post_pause;
     fn gfx_paused() -> bool = uit_direct::gfx_paused;
     fn sleep(milliseconds: u32) = ee_screenscpp_sleep;
-    fn pointer_shown() -> bool = ee_screenscpp_pointer_shown;
+    fn pointer_shown() -> bool = mouse_pointer::shown;
     fn game_window_width() -> u32 = obj_direct::game_window_width;
     fn game_window_height() -> u32 = obj_direct::game_window_height;
-    fn pointer_post(message: u32) = ee_screenscpp_pointer_post;
+    fn pointer_post(message: u32) = mouse_pointer::post_message;
     fn pointer_post_surface(message: u32) = ee_screenscpp_pointer_post_surface;
     fn change_game_screen(width: u32, height: u32, flag: bool) = ee_screens_change_game_screen;
     fn manager_relayout_all() = ee_screenscpp_manager_relayout_all;
@@ -700,7 +704,7 @@ shims! {
     fn ui_has_keyboard() -> bool = ee_screenscpp_ui_has_keyboard;
     fn ui_has_mouse() -> bool = ee_screenscpp_ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = ee_screenscpp_ui_has_window_and_mouse;
-    fn ui_has_pointer() -> bool = ee_screenscpp_ui_has_pointer;
+    fn ui_has_pointer() -> bool = mouse_pointer::exists;
     fn ui_has_window() -> bool = obj_direct::ui_has_window;
     fn ui_lobby_open() -> bool = ee_screenscpp_ui_lobby_open;
     fn ui_lobby_shutdown() = ee_screenscpp_ui_lobby_shutdown;
@@ -708,8 +712,8 @@ shims! {
     fn ui_set_master_volume(volume: f32) = ee_screenscpp_ui_set_master_volume;
     fn ui_mute(muted: bool) = ee_screenscpp_ui_mute;
     fn ui_center_mouse() = ee_screenscpp_ui_center_mouse;
-    fn ui_pointer_post(message: i64) = ee_screenscpp_ui_pointer_post;
-    fn ui_pointer_shown() -> bool = ee_screenscpp_ui_pointer_shown;
+    fn ui_pointer_post(message: u32) = mouse_pointer::post_message;
+    fn ui_pointer_shown() -> bool = mouse_pointer::shown;
     fn ui_mute_in_background() -> bool = uit_direct::ui_mute_in_background;
     fn ui_full_screen() -> bool = ee_screenscpp_ui_full_screen;
     fn ui_minimize() = ee_screenscpp_ui_minimize;
@@ -734,7 +738,7 @@ shims! {
     fn rasterizer_view_contains(x: f32, y: f32) -> bool = ee_screenscpp_rasterizer_view_contains;
     fn view_contains(x: f32, y: f32) -> bool = obj_direct::view_contains;
     fn picked_owned_by_current(rec: usize) -> bool = ee_screenscpp_picked_owned_by_current;
-    fn picked_owner_hostile(rec: usize) -> bool = ee_screenscpp_picked_owner_hostile;
+    fn picked_owner_hostile(rec: usize) -> bool = player_direct::picked_owner_hostile;
     fn picked_seen_by_current(rec: usize) -> bool = ee_screenscpp_picked_seen_by_current;
     fn mf_first_from_group(rec: usize) -> bool = ee_screenscpp_mf_first_from_group;
     fn mf_first_clear(rec: usize) = uit_direct::mf_first_clear;
@@ -2691,7 +2695,7 @@ shims! {
     fn civf_civ_buy(ctx: usize, upgrade: u32) = ee_screenscpp_civf_civ_buy;
     fn civf_civ_set_points(ctx: usize) = ee_screenscpp_civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
-    fn civf_purchased(ctx: usize) -> bool = ee_screenscpp_civf_purchased;
+    fn civf_purchased(ctx: usize) -> bool = player_direct::civf_purchased;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
     fn civf_scenario_game() -> bool = civ_direct::civf_scenario_game;
     fn civf_in_scenario_editor() -> bool = scr_direct::civf_in_scenario_editor;
@@ -2739,7 +2743,7 @@ shims! {
     fn aeh_current_player() -> usize = civ_direct::aeh_current_player;
     fn aeh_set_cloakable_own(t: usize) = ee_screenscpp_aeh_set_cloakable_own;
     fn aeh_minimap_hide(t: usize) = ee_screenscpp_aeh_minimap_hide;
-    fn aeh_owner(effect: usize) -> usize = ee_screenscpp_aeh_owner;
+    fn aeh_owner(effect: usize) -> usize = civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
     fn aeh_garrison_bonus(owner: usize) -> f32 = civ_direct::aeh_garrison_bonus;
@@ -2762,8 +2766,8 @@ shims! {
     fn aem_list_count(list: usize) -> usize = ee_screenscpp_aem_list_count;
     fn aem_list_at(list: usize, index: usize) -> usize = ee_screenscpp_aem_list_at;
     fn aem_unit_protected(unit: usize) -> bool = ee_screenscpp_aem_unit_protected;
-    fn aem_effect_radius(effect: usize) -> f32 = ee_screenscpp_aem_effect_radius;
-    fn aem_effect_kind(effect: usize) -> i64 = ee_screenscpp_aem_effect_kind;
+    fn aem_effect_radius(effect: usize) -> f32 = civ_direct::aem_effect_radius;
+    fn aem_effect_kind(effect: usize) -> i64 = civ_direct::aem_effect_kind;
     fn aem_covers(effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool = ee_screens_ae_covers;
     fn aem_affecting_add(unit: usize, effect: usize) = ee_screenscpp_aem_affecting_add;
     fn aem_applied_to(effect: usize, unit: usize) = ee_screens_ae_applied_to;
@@ -2864,14 +2868,14 @@ shims! {
     fn aes_affecting_count(unit: usize) -> usize = ee_screenscpp_aes_affecting_count;
     fn aes_affecting_at(unit: usize, index: usize) -> usize = ee_screenscpp_aes_affecting_at;
     fn aes_unit_id(unit: usize) -> u64 = civ_direct::aes_unit_id;
-    fn aes_effect_x(effect: usize) -> f32 = ee_screenscpp_aes_effect_x;
-    fn aes_effect_y(effect: usize) -> f32 = ee_screenscpp_aes_effect_y;
-    fn aes_set_x(effect: usize, v: f32) = ee_screenscpp_aes_set_x;
-    fn aes_set_y(effect: usize, v: f32) = ee_screenscpp_aes_set_y;
+    fn aes_effect_x(effect: usize) -> f32 = civ_direct::aes_effect_x;
+    fn aes_effect_y(effect: usize) -> f32 = civ_direct::aes_effect_y;
+    fn aes_set_x(effect: usize, v: f32) = civ_direct::aes_set_x;
+    fn aes_set_y(effect: usize, v: f32) = civ_direct::aes_set_y;
     fn aes_world_unit(id: u64) -> usize = ee_screenscpp_aes_world_unit;
     fn aes_affecting_clear(unit: usize) = ee_screenscpp_aes_affecting_clear;
-    fn aes_clear_effects() = ee_screenscpp_aes_clear_effects;
-    fn aes_add_active(effect: usize) = ee_screenscpp_aes_add_active;
+    fn aes_clear_effects() = civ_direct::aes_clear_effects;
+    fn aes_add_active(effect: usize) = civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ee_screenscpp_aes_debug_lost;
     fn aes_after_load(state: usize) = ee_screenscpp_aes_after_load;
     fn aes_file_open(file: usize) = ee_screenscpp_aes_file_open;
@@ -2894,7 +2898,7 @@ shims! {
     fn ael_modify(effect: usize, kind: i64, value: usize, out: usize) -> bool = ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = ee_screens_ae_show_on;
     fn ael_mark_dirty(effect: usize) = ee_screens_ae_mark_dirty;
-    fn ael_set_location(effect: usize, x: f32, y: f32) = ee_screenscpp_ael_set_location;
+    fn ael_set_location(effect: usize, x: f32, y: f32) = civ_direct::ael_set_location;
     fn ael_recount(effect: usize, value: f32) = ee_screens_ae_recount;
     fn ael_tick(effect: usize, unit: usize, elapsed: f32) = ee_screens_ae_tick;
     fn ael_t_effect(t: usize) -> usize = ee_screenscpp_ael_t_effect;
@@ -2905,13 +2909,13 @@ shims! {
     fn ael_media_load(media: usize) = ee_screenscpp_ael_media_load;
     fn ael_media_unload(media: usize) = ee_screenscpp_ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
-    fn ae_fields(effect: usize) -> usize = ee_screenscpp_ae_fields;
-    fn ae_template(effect: usize) -> usize = ee_screenscpp_ae_template;
-    fn ae_template_fields(t: usize) -> usize = ee_screenscpp_ae_template_fields;
-    fn ae_set_template(effect: usize, t: usize) = ee_screenscpp_ae_set_template;
+    fn ae_fields(effect: usize) -> usize = civ_direct::ae_fields;
+    fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
+    fn ae_template_fields(t: usize) -> usize = civ_direct::ae_template_fields;
+    fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
     fn ae_template_reference(t: usize) = ee_screenscpp_ae_template_reference;
     fn ae_template_dereference(t: usize) = ee_screenscpp_ae_template_dereference;
-    fn ae_set_unit(effect: usize, unit: usize) = ee_screenscpp_ae_set_unit;
+    fn ae_set_unit(effect: usize, unit: usize) = civ_direct::ae_set_unit;
     fn ae_unit_reference(unit: usize) = ee_screenscpp_ae_unit_reference;
     fn ae_unit_dereference(unit: usize) = ee_screenscpp_ae_unit_dereference;
     fn ae_morale_bonus() -> i64 = ee_screenscpp_ae_morale_bonus;
@@ -2936,7 +2940,7 @@ shims! {
     fn aem_template_at(manager: usize, index: usize) -> usize = ee_screenscpp_aem_template_at;
     fn aem_templates_clear(manager: usize) = ee_screenscpp_aem_templates_clear;
     fn aem_effect_new(t: usize) -> usize = ee_screenscpp_aem_effect_new;
-    fn aem_set_effect_player(effect: usize, unit: usize) = ee_screenscpp_aem_set_effect_player;
+    fn aem_set_effect_player(effect: usize, unit: usize) = civ_direct::aem_set_effect_player;
     fn ael_list_new() -> usize = ee_screenscpp_ael_list_new;
     fn ael_list_assign(list: usize, other: usize) = ee_screenscpp_ael_list_assign;
     fn ael_list_free(list: usize) = ee_screenscpp_ael_list_free;
@@ -2946,9 +2950,9 @@ shims! {
     fn aec_next_unit(unit: usize) -> usize = civ_direct::aec_next_unit;
     fn aec_cloakable(unit: usize) -> bool = civ_direct::aec_cloakable;
     fn aec_cloaked(unit: usize) -> bool = civ_direct::aec_cloaked;
-    fn aec_checksum(effect: usize) -> i64 = ee_screenscpp_aec_checksum;
-    fn aec_template_count() -> usize = ee_screenscpp_aec_template_count;
-    fn aec_template_at(index: usize) -> usize = ee_screenscpp_aec_template_at;
+    fn aec_checksum(effect: usize) -> i64 = civ_direct::aec_checksum;
+    fn aec_template_count() -> usize = civ_direct::aec_template_count;
+    fn aec_template_at(index: usize) -> usize = civ_direct::aec_template_at;
     fn aec_effect_index(effect: usize) -> i32 = ee_screenscpp_aec_effect_index;
     fn aec_media_count() -> u64 = ee_screenscpp_aec_media_count;
     fn aec_media_at(index: u64) -> usize = ee_screenscpp_aec_media_at;

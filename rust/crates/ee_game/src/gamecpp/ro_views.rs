@@ -255,8 +255,8 @@ pub extern "C" fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
     let frame = EeGfxTerrainFrame {
         time_of_day,
-        size: h(O::TeMapSize, 0, &[]) as i32,
-        width: h(O::RtMapL195614, 0, &[]) as i32,
+        size: (crate::gamecpp::records::world_map_rts().mSize as i64) as i32,
+        width: (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32,
         space_map: mesh_is_space(world_mesh()),
         cloud_offset,
         media: te_media(),
@@ -462,11 +462,11 @@ fn mesh_is_space(mesh: *const EeGeTerrainMesh) -> bool {
 /// render phase reads them after the world's lock is released.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_sn_take() {
-    // SAFETY: the world's camera (a GETransformation), read under the world's lock
-    let camera = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
-    let yaw = hd(O::EcWorldCameraYaw, 0, &[], &[]);
+    // the world's camera, read under the world's lock
+    let camera = super::records::g_rts().mTransformation;
+    let yaw = super::records::g_rts().mCameraYaw;
     let pitch = hd(O::SnCameraPitch, 0, &[], &[]);
-    let cinematic = h(O::RrCinematic, 0, &[]) != 0;
+    let cinematic = super::records::g_fields().mInCinematic;
     let map = super::map::world_map();
     let mesh = if map != 0 { mesh_of(map) } else { std::ptr::null() };
     let mut s = snapshot();
@@ -580,11 +580,14 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     }
     let mut f = lists_view();
     f.frame = frame;
-    f.ticks = if super::globals::have!(gPhysics) { h(O::RoPhysicsTicks, 0, &[]) as u32 } else { 0 };
+    f.ticks = if super::globals::have!(gPhysics) {
+        (crate::gamecpp::records::g_physics_rts().mTicksRun as i64) as u32
+    } else {
+        0
+    };
     f.sway = sway;
     f.yaw = yaw;
-    // SAFETY: gWorld.mTransformation
-    f.world_transformation = unsafe { *(hp(O::RoWorldTransformation, 0, &[]) as *const GeTransformation) };
+    f.world_transformation = super::records::g_rts().mTransformation;
     f.flags = (if crate::gamecpp::globals::get!(gFreeCamera) { 1 } else { 0 })
         | (if h(O::RoOrthographic, 0, &[]) != 0 { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });

@@ -17,15 +17,15 @@ use super::{h, O, P};
 
 /// `mPlayers[i] != NULL` (a player index past the table's 17 is absent).
 unsafe extern "C" fn present(_: *mut c_void, player: u32) -> bool {
-    player < 17 && h(O::EwPlayerAt, 0, &[i64::from(player)]) != 0
+    player < 17 && super::records::g_player(player as usize) != 0
 }
 
 unsafe extern "C" fn observer(_: *mut c_void, player: u32) -> bool {
-    h(O::C12PlayerObserver, h(O::EwPlayerAt, 0, &[i64::from(player)]) as P, &[]) != 0
+    unsafe { (*super::records::pl_rts(super::records::g_player(player as usize))).mObserverMode }
 }
 
 unsafe extern "C" fn enemy(_: *mut c_void, player: u32, other: u32) -> bool {
-    h(O::C12PlayerEnemy, h(O::EwPlayerAt, 0, &[i64::from(player)]) as P, &[i64::from(other)]) != 0
+    h(O::C12PlayerEnemy, super::records::g_player(player as usize), &[i64::from(other)]) != 0
 }
 
 /// The world's callbacks of the teams' changes.

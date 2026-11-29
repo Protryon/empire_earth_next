@@ -91,6 +91,18 @@ pub(crate) fn air_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -
             0
         }
         EE_UNITS_UCA_TILE_HEIGHT => set_f(f, u()?.tile()?.height()),
+        EE_UNITS_UCA_HOME_FACING => {
+            // SAFETY: the unit's live home base
+            let home = unsafe { crate::world::view::UnitView::of(x.t, u()?.home_base_handle()) }?;
+            i64::from(world_field!(home.complex(), mFacing) as u32)
+        }
+        EE_UNITS_UCA_TARGETS_ENEMIES => {
+            let behavior = u()?.behavior_handle() as usize as *const ee_data::tables::EeDataUnitBehaviorFields;
+            // SAFETY: the unit's behaviour (an EEUnitBehavior: its record is its only base)
+            i64::from(unsafe {
+                crate::world::unit_fields::bool_byte(std::ptr::addr_of!((*behavior).mCanTargetEnemies))
+            })
+        }
         EE_UNITS_UCA_FIGHTER_USABLE | EE_UNITS_UCA_FIGHTER_CLASS => host(x, op, x.a, b, FIGHTERS[c as usize], f),
         _ => return None,
     })

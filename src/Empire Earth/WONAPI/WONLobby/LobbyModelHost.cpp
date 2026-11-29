@@ -10,7 +10,6 @@
 #include "ee/wonapi/WONLobbyPersistence.h"
 #include "ee/wonapi/WONLobbyModel.h"
 #include "ee/wonapi/WONLobbyParser.h"
-#include "rust/won_lobby/lobbyconf.h"
 #include "rust/won_lobby/model.h"
 #include "rust/won_lobby/staging.h"
 #include "rust/won_lobby/modelbuf.h"
@@ -67,7 +66,7 @@ LobbyModelObject::~LobbyModelObject() { ee_won_model_free(this->mModel); }
 // listing by ee_won_lobby dirread.rs since R6 WON round 34, ReadDirEntity among it, on the model objects themselves
 // since R6 WON GUI round 40)
 
-void LobbyServerList::UpdateFromDirectory(const DirList& inEntities) { ee_won_lobby_dir_update(this, inEntities.get(), NULL); }
+void LobbyServerList::UpdateFromDirectory(const EeWonDirList* inEntities) { ee_won_lobby_dir_update(this, inEntities, NULL); }
 
 // ---- the game's buffers: their bodies are modelbuf.rs's (R6 WON round 33) over these statements
 
@@ -115,7 +114,6 @@ static intptr_t BufHost(void* inObj, EeWonModelBufOp inOp, intptr_t a, intptr_t 
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
     case Op::GameType: return (intptr_t)(g->GetGameType());
     case Op::GameAddressSixByte: memcpy(reinterpret_cast<void*>(a), g->GetAddress().GetSixByte(), 6); return 0;
-    case Op::ProductId: return (intptr_t)(GetLobbyProductId());
     case Op::InProgress: return (g->IsInProgress()) ? 1 : 0;
     case Op::HasPassword: return (g->GetPassword().length() != 0) ? 1 : 0;
     case Op::InviteOnly: return (g->GetInviteOnly()) ? 1 : 0;
@@ -132,8 +130,6 @@ static intptr_t BufHost(void* inObj, EeWonModelBufOp inOp, intptr_t a, intptr_t 
     case Op::Ping: return (intptr_t)(g->GetPing());
     case Op::JoinRequestHook: g->GetJoinGameRequestHook(*wb); return 0;
     case Op::IsFull: return (g->IsFull()) ? 1 : 0;
-    case Op::ConfigGet: return (intptr_t)ee_won_lobbyconf_current();
-    case Op::ConfigAllowDuplicates: return ee_won_lobbyconf_num(reinterpret_cast<EeWonLobbyConf*>(a), EeWonLobbyConfNum::AllowDuplicateNames);
     case Op::ClientsGet: return (intptr_t)(Held(g->GetClients().get()));
     case Op::ListCount: return (intptr_t)(reinterpret_cast<LobbyClientList*>(a)->GetCount());
     case Op::ListAt: return (intptr_t)(reinterpret_cast<LobbyClientList*>(a)->ClientAt((size_t)b));
@@ -166,7 +162,8 @@ static intptr_t BufHost(void* inObj, EeWonModelBufOp inOp, intptr_t a, intptr_t 
     }
     return 0;
 }
-static intptr_t Buf(void* inObj, EeWonModelBufCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_modelbuf_call(inObj, BufHost, inCall, a, b, c); }
+static intptr_t Buf(void* inObj, EeWonModelBufCall inCall, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) { return ee_won_modelbuf_game_call(inObj, BufHost, inCall, a, b, c); }
+[[maybe_unused]] static const bool sBufBound = (ee_won_modelbuf_bind(BufHost), true); // the game layers' summaries
 static ConstSmartPtr<ByteBuffer> AdoptBuffer(intptr_t inHeld)
 {
     ConstSmartPtr<ByteBuffer> aBuffer(reinterpret_cast<ByteBuffer*>(inHeld));

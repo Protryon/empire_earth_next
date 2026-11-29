@@ -34,6 +34,75 @@ pub(crate) fn game_lobby_op(op: Op, a: *mut c_void, b: *mut c_void, c: isize, d:
     if !ee_won_net::cppnet::bound() {
         return None;
     }
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    use crate::lobbyprv::{dlg_call, logic_call, run_with_status, staging_call, Logic as L};
+    use crate::logics::EeWonLogicCall as LC;
+    use crate::netdisp::EeWonNetDispCall as NC;
+    use crate::resource::string_slot;
+    use crate::stagingobj::EeWonStagingCall as SC;
+    match op {
+        Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
+        Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
+        Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
+        Op::DoCDKeyCheck => return Some(crate::lobbyconf::current().is_some_and(|c| c.cd_key_check) as isize),
+        // `GetMyLobbyGame()` (the staging logic's slot)
+        Op::LanMyGame => return crate::lobbyprv::my_game(),
+        // `LobbyGetChatCommandParser()`
+        Op::ChatParser => return crate::lobbyprv::chat_parser(),
+        // the network entry points (LobbyStagingSupport.cpp's Lobby* forwards, R6 WON lobby and network round 41)
+        Op::NetHostGame => return crate::netdisp::game_call(NC::HostGame, a as isize, 0).map(|r| (r != 0) as isize),
+        Op::NetJoinGame => return crate::netdisp::game_call(NC::JoinGame, a as isize, 0).map(|r| (r != 0) as isize),
+        Op::NetAdvertiseGame => return crate::netdisp::game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+        Op::NetLogout => return crate::netdisp::game_call(NC::Logout, 0, 0).map(|_| 0),
+        Op::NetLeaveGame => return crate::netdisp::game_call(NC::LeaveGame, a as isize, 0).map(|_| 0),
+        Op::NetRemoveGameAdvertisement => {
+            return crate::netdisp::game_call(NC::RemoveGameAdvertisement, a as isize, 0).map(|_| 0)
+        }
+        Op::NetKickClient => {
+            return crate::netdisp::game_call(NC::KickClient, b as isize, (c != 0) as isize).map(|_| 0)
+        }
+        Op::NetSetGameInProgress => {
+            return crate::netdisp::game_call(NC::SetGameInProgress, (c != 0) as isize, 0).map(|_| 0)
+        }
+        // the lobby's dialog, ping and init logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and network
+        // round 41): a box's or status wait's texts are resource rows (MessageBox's and YesNo's a text code)
+        Op::MessageBox | Op::MessageBoxRows | Op::YesNo => {
+            let rows = if op == Op::MessageBoxRows { c } else { crate::lobbyhost::lobby_text(c) };
+            let (title, details) =
+                (string_slot((rows & 0xffff) as usize), string_slot(((rows >> 16) & 0xffff) as usize));
+            if op == Op::YesNo {
+                return dlg_call(DC::ShowOkCancel, title, details, 1).map(|r| r as i32 as isize);
+            }
+            return dlg_call(DC::ShowError, title, details, 0).map(|_| 0);
+        }
+        Op::RunOpWithStatusMode => return run_with_status(a as isize, c & 0xffff, (c >> 16) & 0xffff, d, 500),
+        Op::RunOpWithStatusRows => return run_with_status(a as isize, c & 0xffff, (c >> 16) & 0xffff, 1, 0),
+        Op::KillPings => return logic_call(L::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
+        // `LobbyPingGame(g, false)`, `LobbyPingGame(g, true)`, `LobbyQueryGameDetails(g)`: PingGame(g, details, force)
+        Op::LanPingGame => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 0).map(|_| 0),
+        Op::LanPingGameNotify => return logic_call(L::Ping, LC::PingGame, a as isize, 0, 1).map(|_| 0),
+        Op::QueryGameDetails => return logic_call(L::Ping, LC::PingGame, a as isize, 1, 1).map(|_| 0),
+        Op::KillFirewallTest => return logic_call(L::Init, LC::InitKillFirewall, 0, 0, 0).map(|_| 0),
+        // the staging logic's: a client's leave, a kick from our game, the connection lost
+        Op::ClientLeftGame => return staging_call(SC::HandleClientLeft, 0, a as isize, 0).map(|_| 0),
+        Op::KickClientFromLobby => return staging_call(SC::KickClient, 0, a as isize, 0).map(|_| 0),
+        Op::LanGameDisconnected => return staging_call(SC::HandleDisconnect, 0, 0, 1).map(|_| 0),
+        // the game's summary appended to the sink `b`, made by the game's model host (LanLogicHost.cpp's
+        // GameWriteSummary and WbufSink until R6 WON lobby and network round 42)
+        Op::LanSummaryTake => {
+            if let Some(bytes) = crate::modelbuf::summary_bytes(a) {
+                // SAFETY: the logic's sink, live over the call
+                unsafe { crate::lobbyhost::ee_won_lobby_sink(b, bytes.as_ptr(), bytes.len()) };
+                return Some(0);
+            }
+        }
+        Op::ConfigAllowJoinWithoutPing => return Some(num_of(a as isize, N::AllowJoinGameWithoutPing)),
+        Op::ConfigLobbyPortTest => {
+            return Some(num_of(a as isize, N::LobbyPort) + crate::lobbyconf::test_port_offset() as isize)
+        }
+        _ => {}
+    }
     lobby_op(op, a, b, c, d, out)
 }
 

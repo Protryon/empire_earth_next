@@ -5,7 +5,6 @@
 #define EE_EECAMERACONTROL_H
 
 #include <vector>
-#include "lle/GEQuaternion.h"
 #include "ee/EEUnitHandle.h"
 #include "rust/game/records.h"
 
@@ -29,8 +28,6 @@ public:
     // false and zeros; provisional name and argument meanings)
     void MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration, EEUnit* inUnitB,
                   GE3DPoint inLocationB, bool inFlagB, float inZoom, float inTurnYaw, float inTurnPitch);
-    // 0x129a34 (EEMLoadMainScreen passes 1.0; provisional name)
-    void Update(float inElapsedTime);
     // inline (the grab scroll copies it to a temporary before its GetValue call, 0x1d9a5c)
     float GetZoom() const { return this->mZoom; }
     // port: the end offset as the C++ value class (the scenario's camera keys, the test fixture)
@@ -55,7 +52,6 @@ public:
     void SetZoom(float inZoom);
     // EEScenarioManager::EndCinematic 0x1b1ae4 restores the camera from its saved EECameraKey with these (provisional
     // names by address; arguments from `ret 8` and the pushes)
-    void ResetPath();
     // GetLocation's siblings (`ret 8`; StartCinematic 0x1b1eee saves the camera with mFraction as the step)
     void GetOffset(float inStep, GE3DPoint& outPoint);
     void GetViewTurn(float inStep, GETransformation& outTransformation);

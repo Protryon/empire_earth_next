@@ -13,7 +13,6 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 #[derive(Default)]
 struct Fake {
     rts: EeUnitsRtsUnitFields,
-    kind: u8,
     class: usize,
     stats: usize,
     unit: EeUnitsUnitFields,
@@ -57,10 +56,10 @@ struct Node {
     next: usize,
 }
 
+/// A herd's record (at the layout's `herd_fields`, 0 here)
 #[repr(C)]
 struct Herd {
-    pad: u16,
-    id: u16,
+    fields: crate::cp::herd::EeHerdFields,
 }
 
 fn layout() -> EeWorldLayout {
@@ -73,7 +72,6 @@ fn layout() -> EeWorldLayout {
         complex_unit_fields: offset_of!(Fake, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        unit_object_kind: offset_of!(Fake, kind) as u64,
         unit_class: offset_of!(Fake, class) as u64,
         unit_stats: offset_of!(Fake, stats) as u64,
         complex_container: offset_of!(Fake, container) as u64,
@@ -109,7 +107,6 @@ fn layout() -> EeWorldLayout {
         complex_frame: offset_of!(Fake, frame) as u64,
         complex_conversion_effect: offset_of!(Fake, effects) as u64,
         complex_heal_effect: offset_of!(Fake, effects) as u64 + 4,
-        herd_id: offset_of!(Herd, id) as u64,
         ..Default::default()
     }
 }
@@ -117,7 +114,7 @@ fn layout() -> EeWorldLayout {
 fn fake(id: c_ulong, kind: u8) -> Box<Fake> {
     let mut f = Box::<Fake>::default();
     f.rts.mUnitID = id;
-    f.kind = kind;
+    f.rts.mObjectKind.mValue = kind;
     f
 }
 
@@ -160,7 +157,9 @@ fn ids_from_pointer_members() {
     let mut tclass = Box::<FakeClass>::default();
     tclass.fields.mTransportCapacity = 4;
     transport.class = addr(&*tclass);
-    let herd = Box::new(Herd { pad: 0, id: 321 });
+    // SAFETY: the record is numbers and raw pointers: all zeroes is a valid value
+    let mut herd = Box::new(Herd { fields: unsafe { std::mem::zeroed() } });
+    herd.fields.mID = 321;
     u.ptrs[2] = addr(&*base);
     u.container = addr(&*transport);
     u.herd = addr(&*herd);

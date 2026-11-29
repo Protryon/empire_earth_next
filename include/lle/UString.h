@@ -30,9 +30,6 @@ public:
     bool EqualsIgnoreCase(const char* inString) const { return ee_ustring_equals_ignore_case(*this, inString, false, 0); }
     bool EqualsIgnoreCase(const char* inString, unsigned long inCount) const { return ee_ustring_equals_ignore_case(*this, inString, true, inCount); }
     unsigned long SizeOf() { return ee_ustring_size_of(this->mState); }   // 0x1220: mCapacity + 0xc
-    // port: the text is UTF-8 (decision D6), so the case change is the platform's (the original's byte-wise tolower/
-    // toupper would have broken a multi-byte character under a code-page locale)
-    void ToUpper() { ee_ustring_change_case(this->mState, true); }
     char operator[](int inIndex) const { return ee_ustring_at(this->mState, inIndex); }
     UString& operator+=(const UString& inString) { return this->Do(ee_ustring_append, inString.mState); }
     UString& operator+=(const char* inString) { return this->Do(ee_ustring_append_text, inString); }

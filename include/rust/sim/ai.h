@@ -46,9 +46,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_CLASSIC_AI = 13;
 /// the script of the manifest's AI `a` (a C string) appended to `out` -> 1, 0: not in the manifest
 constexpr static const int32_t EE_AI_NEXT_HOST_AI_SCRIPT = 14;
 
-/// the player's per-unit state (`mUnitsState->mRust`, 0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_UNITS_STATE = 15;
-
 /// the placement's town centre tile into `out` (two i64) -> 1, 0: no placement
 constexpr static const int32_t EE_AI_NEXT_HOST_TOWN = 16;
 
@@ -58,9 +55,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_POPULATION = 17;
 
 /// `EECPPendingEpoch(player)`
 constexpr static const int32_t EE_AI_NEXT_HOST_PENDING_EPOCH = 18;
-
-/// `mCanGather`
-constexpr static const int32_t EE_AI_NEXT_HOST_CAN_GATHER = 20;
 
 /// `GetNumResourceCenters()`
 constexpr static const int32_t EE_AI_NEXT_HOST_RC_COUNT = 21;
@@ -119,15 +113,10 @@ constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
 constexpr static const int32_t EE_AI_NEXT_HOST_MICRO_PLAYER = 44;
 
-/// `player->mNextState` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_STATE_OF = 45;
-
 /// `ESDebugOut("%s", a)`
 constexpr static const int32_t EE_AI_NEXT_HOST_DEBUG_OUT = 47;
 
 /// the player's `mPlayerID`
-constexpr static const int32_t EE_AI_NEXT_HOST_PLAYER_ID = 49;
-
 /// `mDangerZones.size()`
 constexpr static const int32_t EE_AI_NEXT_HOST_DANGER_COUNT = 25;
 
@@ -161,15 +150,9 @@ constexpr static const int32_t EE_AI_NEXT_HOST_FORMAT_F2 = 57;
 /// the complex unit `a`'s `DistanceSquaredToUnit(b)` (the float's bits)
 constexpr static const int32_t EE_AI_NEXT_HOST_DISTANCE2 = 58;
 
-/// the player `a`'s `mComputerPlayer` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_COMPUTER = 59;
-
 /// the dump's AREAS line (the continent manager's areas, its serial counter and its lists' sizes) appended to `out`:
 /// the one read of the continent manager's `mAreas` (Lane C re-points it)
 constexpr static const int32_t EE_AI_NEXT_HOST_AREAS = 60;
-
-/// the player's `mIsStarted`
-constexpr static const int32_t EE_AI_NEXT_HOST_STARTED = 61;
 
 /// the sim hash's parts into `out` (five i64): the tick, the units counted, the sum of their `GetChecksum(3)`, the
 /// shared random seed, the inputs processed
@@ -198,12 +181,10 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
 /// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
 constexpr static const int32_t EE_AI_NEXT_HOST_NEAREST_AREA = 75;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`; the computer player's `Update(a)`
+/// `EEGameLogTick(a)`; `gCPTraceHashOn`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_TICK = 66;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_HASH_ON = 67;
-
-constexpr static const int32_t EE_AI_NEXT_HOST_CP_UPDATE = 68;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 constexpr static const long THREAT_RANGE = 9;
@@ -605,19 +586,13 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_GOAL = 143;
 
 constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_RESOURCE = 144;
 
-/// the player's `mActiveGroup`; its `Clear()`
-constexpr static const int32_t EE_AI_UNITS_HOST_ACTIVE_GROUP = 145;
-
+/// the player's `mActiveGroup`'s `Clear()`
 constexpr static const int32_t EE_AI_UNITS_HOST_GROUP_CLEAR = 146;
 
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)
 constexpr static const int32_t EE_AI_UNITS_HOST_EXEC_RUN = 147;
 
 /// the player's `mSlot`; `mSlot = a`; `gWorld.GetPlayerBySlot(a) == me`
-constexpr static const int32_t EE_AI_UNITS_HOST_SLOT = 148;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_SET_SLOT = 149;
-
 constexpr static const int32_t EE_AI_UNITS_HOST_SLOT_IS_ME = 150;
 
 /// the player's `mTechnologies->Get(a)`; `CanAfford(a, 0x20, 1)`

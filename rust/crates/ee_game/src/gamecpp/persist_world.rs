@@ -11,6 +11,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::missing_safety_doc, clippy::absurd_extreme_comparisons)]
 
+use crate::gamecpp::pobj;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::ptr::addr_of_mut;
 
@@ -31,9 +32,7 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 use ee_sim::world::view::{ClassView, MapView, WorldRead};
 
 use super::persistent::{after_load, Longs, Pf, PF_BEYOND_END, PF_OK};
-use super::state::EeGameStateTail;
 use super::{h, hd, hp, pa, ptr, rec, O, P};
-use crate::app::game_options::EeAppOptionsFields;
 
 /// `EEPWorldHelper`'s members from `mTimeOfDay` (+0x1c) to `mUsingCarbon` (+0x3b), in the class's order.
 #[repr(C)]
@@ -108,7 +107,7 @@ fn put<T>(object: P, offset: u64, value: T) {
 
 /// `gWorld.mMap` (0: none).
 fn map() -> P {
-    at(super::message::world(), lay().world_map)
+    super::map::world_map()
 }
 
 /// The map's `mSize` (tiles per side).
@@ -125,7 +124,7 @@ fn map_tile_at(map: P, i: i64) -> P {
 }
 
 fn player(i: u64) -> P {
-    hp(O::WorldPlayer, 0, &[i as i64])
+    crate::gamecpp::records::g_player(i as usize)
 }
 
 fn unit_id(u: P) -> c_ulong {
@@ -162,23 +161,23 @@ pub extern "C" fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_v
     let f = fields(helper);
     // SAFETY: the helper's and the world's members, each read before the next C++ call
     unsafe {
-        (*f).mTimeOfDay = *(hp(O::WTimeOfDay, w, &[]) as *const f32);
+        (*f).mTimeOfDay = crate::gamecpp::records::world(w).mTimeOfDay;
         (*f).mZoom = super::camera_io::zoom();
         (*f).mGameSpeed = hd(O::PwWorldGameSpeed, w, &[], &[]);
-        (*f).mPopulationLimit = *(hp(O::PwWorldPopulationLimit, w, &[]) as *const c_long) as c_ulong;
-        (*f).mNumberOfWondersToWin = *(hp(O::WWondersToWin, w, &[]) as *const c_ulong);
+        (*f).mPopulationLimit = crate::gamecpp::records::world_rts(w).mPopulationLimit as c_ulong;
+        (*f).mNumberOfWondersToWin = crate::gamecpp::records::world(w).mNumberOfWondersToWin;
         (*f).mC36 = 0;
     }
     super::teams::helper_from_world(helper);
     // SAFETY: as above
     unsafe {
-        (*f).mVictoryEnabled = *(hp(O::WVictoryEnabled, w, &[]) as *const bool);
-        (*f).mUnitImprovementsAllowed = *(hp(O::WUnitImprovementsAllowed, w, &[]) as *const bool);
-        (*f).mTeamsLocked = *(hp(O::WTeamsLocked, w, &[]) as *const bool);
-        (*f).mCheatsEnabled = *(hp(O::WCheatsEnabled, w, &[]) as *const bool);
-        (*f).mTownIDCounter = *(hp(O::WTownIDCounter, w, &[]) as *const c_long);
-        (*f).mHerdIDCounter = *(hp(O::WHerdIDCounter, w, &[]) as *const u16);
-        (*f).mUsingCarbon = *(hp(O::WUsingCarbon, w, &[]) as *const bool);
+        (*f).mVictoryEnabled = crate::gamecpp::records::world(w).mVictoryEnabled;
+        (*f).mUnitImprovementsAllowed = crate::gamecpp::records::world(w).mUnitImprovementsAllowed;
+        (*f).mTeamsLocked = crate::gamecpp::records::world(w).mTeamsLocked;
+        (*f).mCheatsEnabled = crate::gamecpp::records::world(w).mCheatsEnabled;
+        (*f).mTownIDCounter = crate::gamecpp::records::world(w).mTownIDCounter;
+        (*f).mHerdIDCounter = crate::gamecpp::records::world(w).mHerdIDCounter;
+        (*f).mUsingCarbon = crate::gamecpp::records::world(w).mUsingCarbon;
     }
 }
 
@@ -279,8 +278,8 @@ pub extern "C" fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void
     // SAFETY: the helper's, the state's and its options' members, no C++ call between
     unsafe {
         let f = *fields(helper);
-        let t = &mut *rec::<EeGameStateTail>(O::StTail, st);
-        let o = &mut *rec::<EeAppOptionsFields>(O::OptFields, hp(O::StOptionsPtr, st, &[]));
+        let t = &mut *crate::gamecpp::records::state_fields(st);
+        let o = &mut *crate::gamecpp::records::opt_fields(hp(O::StOptionsPtr, st, &[]));
         o.mWondersForVictory = f.mNumberOfWondersToWin;
         t.mTimeOfDay = f.mTimeOfDay;
         t.mC4FA = f.mC36;
@@ -662,16 +661,17 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
             h(O::PwUnitSetPrevious, order[i], &[if i > 0 { pa(order[i - 1]) } else { 0 }]);
             h(O::PwUnitSetNext, order[i], &[if i + 1 < n { pa(order[i + 1]) } else { 0 }]);
         }
-        put(pl, lay().player_first_unit, if n == 0 { 0 } else { order[0] });
-        h(O::PwPlayerSetLastUnit, pl, &[if n == 0 { 0 } else { pa(order[n - 1]) }]);
+        let ends = pobj(pl);
+        ends.mFirstUnit = if n == 0 { 0 } else { order[0] } as *mut _;
+        ends.mLastUnit = if n == 0 { 0 } else { order[n - 1] } as *mut _;
         return 0;
     }
     let mut n = 0;
-    let mut owned = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+    let mut owned = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
     while owned != 0 {
         fill(io, n, owned as u64);
         n += 1;
-        owned = at(owned, lay().unit_next);
+        owned = at(owned, lay().unit_next());
     }
     n as i64
 }
@@ -699,21 +699,21 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
     let players = num_players();
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let attacker = if cx != 0 { cxf(cx).mLastAttacker as P } else { 0 };
             if !(attacker == 0 || world_unit(unit_id(attacker)) == attacker || dead.contains(&attacker)) {
                 dead.push(attacker);
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     for p in 0..players as u64 {
         let pl = player(p);
-        let mut u = if pl != 0 { at::<P>(pl, lay().player_first_unit) } else { 0 };
+        let mut u = if pl != 0 { pobj(pl).mFirstUnit as P } else { 0 };
         while u != 0 {
-            let cx = hp(O::UnComplex, u, &[]);
+            let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
             let queues = if cx != 0 { h(O::PwCxGoalQueueCount, cx, &[]) } else { 0 };
             for q in 0..queues {
                 let goals = h(O::FxQueueGoalCount, cx, &[q]);
@@ -731,7 +731,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
                     }
                 }
             }
-            u = at(u, lay().unit_next);
+            u = at(u, lay().unit_next());
         }
     }
     (dead, simple)
@@ -740,7 +740,7 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
 fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
     let r = *rts(u);
     io.v[0] = r.mUnitID as i64;
-    let class = hp(O::UnClass, u, &[]);
+    let class = crate::gamecpp::records::un(u).mUnitClass as P;
     // SAFETY: the class's record
     io.v[1] = if class != 0 { unsafe { (*crate::gamecpp::records::uc_fields(class)).mUnitType as i64 } } else { -1 };
     let pl = hp(O::UnPlayer, u, &[]);

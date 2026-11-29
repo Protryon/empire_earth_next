@@ -30,7 +30,6 @@ public:
     }
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    void DumpOutOfSynch(FILE* inFile) { ee_contagion_manager_dump(this->mRust, (uint64_t)(uintptr_t)inFile); }
     // the loaded helpers' calamities by index (helpers whose calamity is gone are destroyed)
     long RestorePointers(std::vector<EECalamity*>& inCalamities) { return ee_contagion_manager_restore(this->mRust, reinterpret_cast<const uint64_t*>(inCalamities.data()), inCalamities.size()); }
     // the new helper's id (the plague passes its target unit, the area effects none)
@@ -41,10 +40,6 @@ public:
     }
     bool DestroyContagionHelper(long inHelperID) { return ee_contagion_manager_destroy(this->mRust, inHelperID); }
     EEContagionHelper* GetContagionHelper(long inHelperID) { return ee_contagion_manager_helper(this->mRust, inHelperID); }
-    void SwapUnit(EEUnit* inOldUnit, EEUnit* inNewUnit)
-    {
-        ee_contagion_manager_swap_unit(this->mRust, (uint64_t)(uintptr_t)inOldUnit, (uint64_t)(uintptr_t)inNewUnit);
-    }
 
     EeContagionManager* mRust;
 };

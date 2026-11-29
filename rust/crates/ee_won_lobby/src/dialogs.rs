@@ -43,18 +43,9 @@ pub fn lan_port_ok(port: i32, game_port: u16) -> bool {
     port != i32::from(game_port) && port > 4999 && port < 65536
 }
 
-/// `NetworkAdapterListItem::Compare`: the default entry (host 0) first; `None` when the columns decide.
-pub fn adapter_order(host: i32, other: i32) -> Option<i32> {
-    if host == other {
-        Some(0)
-    } else if host == 0 {
-        Some(-1)
-    } else if other == 0 {
-        Some(1)
-    } else {
-        None
-    }
-}
+/// `NetworkAdapterListItem::Compare`: the default entry (host 0) first; `None` when the columns decide (the game's
+/// rows compare in ee_won_gui itemobj.rs, R6 WON GUI round 43).
+pub use ee_won_gui::itemobj::adapter_order;
 
 /// `GetSelectedAddress`: the selected adapter's host, or the local host when none is selected.
 pub fn selected_address(selected: Option<u32>, local_host: u32) -> u32 {

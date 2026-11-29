@@ -1277,10 +1277,7 @@ void ee_area_effect_mark_dirty(EeAreaEffectFields *e);
 ///
 /// # Safety
 /// `e` must be valid.
-long ee_area_effect_checksum(const EeAreaEffectFields *e,
-                             float location_x,
-                             float location_y,
-                             long unit_id);
+long ee_area_effect_checksum(const EeAreaEffectFields *e, long unit_id);
 
 /// A new, empty running state (the C++ fills it, then saves and frees it).
 EeAreaEffectRunning *ee_area_effect_running_new();

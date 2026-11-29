@@ -409,7 +409,7 @@ pub extern "C" fn ee_gamecpp_db_terrain_previews(load: bool) {
         }
         let class = crate::tech_tree::objects::class_at(h(O::DtTerrainClass0, t, &[]));
         if class != 0 {
-            let button = hp(O::DtClassButton, class, &[]);
+            let button = super::records::uc_links(class).mButton as usize;
             if load {
                 button_acquire(button);
             } else {

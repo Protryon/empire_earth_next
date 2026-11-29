@@ -17,15 +17,11 @@ public:
     void GetColorPerVertex(GEColor& outTopLeft, GEColor& outTopRight, GEColor& outBottomRight,
                            GEColor& outBottomLeft) const
         { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexGetColor, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
-    void GetOpacityPerVertex(float& outTopLeft, float& outTopRight, float& outBottomRight, float& outBottomLeft) const
-        { ee_ge_prim_opacities(this->mRust, &outTopLeft, &outTopRight, &outBottomRight, &outBottomLeft); }
     void SetColor(const GEColor& inColor) { this->SetColorPerVertex(inColor, inColor, inColor, inColor); }
     void SetColorPerVertex(const GEColor& inTopLeft, const GEColor& inTopRight, const GEColor& inBottomRight,
                            const GEColor& inBottomLeft)
         { ee_ge_prim_vertices4(this->mRust, EeGeBmpOp::VertexSetColor, &inTopLeft, &inTopRight, &inBottomRight, &inBottomLeft); }
-    void SetOpacity(float inOpacity) { this->SetOpacityPerVertex(inOpacity, inOpacity, inOpacity, inOpacity); }
-    void SetOpacityPerVertex(float inTopLeft, float inTopRight, float inBottomRight, float inBottomLeft)
-        { ee_ge_prim_set_opacities(this->mRust, 4, inTopLeft, inTopRight, inBottomRight, inBottomLeft); }
+    void SetOpacity(float inOpacity) { ee_ge_prim_set_opacities(this->mRust, 4, inOpacity, inOpacity, inOpacity, inOpacity); }
     void SetRectangle(const GERectangle& inRectangle) { ee_ge_prim_place(this->mRust, (const EeGeRectangle*)&inRectangle, 0.0f); }
     URust<EeGePrim> mRust;                        // the rhombus (ee_ge prim.rs)
 };

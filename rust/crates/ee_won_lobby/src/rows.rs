@@ -63,6 +63,9 @@ fn h(op: Op, a: isize, b: isize, c: isize) -> isize {
         Some(f) => f,
         None => {
             // the game's: the widget ops are the widgets' Rust objects (no control: a row's ops name their list)
+            if let Some(r) = text_row_op(op, a, b, c) {
+                return r;
+            }
             if let Some(r) = crate::widgets::ctl_op(0, op, a, b, c) {
                 return r;
             }
@@ -84,6 +87,19 @@ fn h(op: Op, a: isize, b: isize, c: isize) -> isize {
     };
     // SAFETY: the host answers its ops; no state is borrowed across the call
     unsafe { f(std::ptr::null_mut(), op, a, b, c) }
+}
+
+/// A text row's TextListItem virtuals in the game (`aText->TextListItem::Paint` ..: ee_won_gui itemobj.rs, R6 WON
+/// GUI round 43).
+fn text_row_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
+    use ee_won_gui::itemobj;
+    match op {
+        Op::RowTextPaint => itemobj::text_paint(a, b, c),
+        Op::RowTextCalc => itemobj::text_calc(a, b),
+        Op::RowTextCompare => return Some(itemobj::text_compare(a, b) as isize),
+        _ => return None,
+    }
+    Some(0)
 }
 
 fn pt(x: i32, y: i32) -> isize {

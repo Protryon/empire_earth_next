@@ -457,7 +457,7 @@ pub fn run<H: CkHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -494,6 +494,13 @@ mod game {
                         .unwrap_or(0)
                     }
                     EE_UNITS_CK_DESTROY_EFFECT => CK_HANDLE.store(c as u32, Ordering::Relaxed),
+                    EE_UNITS_CK_DOCK_FACING => {
+                        return i64::from(crate::units::ucn_noted::ee_units_ucn_facing(
+                            0,
+                            c as c_long as i32,
+                            d as c_long as i32,
+                        ))
+                    }
                     _ => {}
                 }
                 if let Some(v) = crate::units::cu_view::ck_view(op, a, c, d, f) {

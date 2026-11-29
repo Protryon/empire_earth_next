@@ -15,6 +15,7 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::tech::ftol;
+use crate::world::unit_fields::EeCxxComplexUnit;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use std::os::raw::{c_char, c_long};
@@ -128,10 +129,9 @@ pub struct EeAreaEffectTemplateFields {
     pub mColorBlue: f32,
 }
 
-/// An area effect's numbers (`EEAreaEffect` and its kinds' members; its location, template and owner unit are C++
-/// members).
+/// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAreaEffectFields {
     /// The template's kind when the effect was made: the original's class.
     pub mKind: c_long,
@@ -143,6 +143,33 @@ pub struct EeAreaEffectFields {
     pub mCount: c_long,
     /// The morale from buildings' recount flag.
     pub mDirty: bool,
+    /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
+    pub mLocation: Ge2DPoint,
+    /// The template (referenced; `EEE2DMarchingIcons` reads its kind and icon count).
+    pub mTemplate: *mut EeCxxAreaEffectTemplate,
+    /// The owner unit (referenced; NULL until `SetUnit`).
+    pub mUnit: *mut EeCxxComplexUnit,
+}
+
+impl Default for EeAreaEffectFields {
+    fn default() -> Self {
+        EeAreaEffectFields {
+            mKind: 0,
+            mPlayer: 0,
+            mMax: 0,
+            mCount: 0,
+            mDirty: false,
+            mLocation: Ge2DPoint::default(),
+            mTemplate: core::ptr::null_mut(),
+            mUnit: core::ptr::null_mut(),
+        }
+    }
+}
+
+/// `EEAreaEffectTemplate`, the C++ class the record's template points to: opaque to Rust, written `class
+/// EEAreaEffectTemplate` in the generated header (rust/cbindgen.toml's renames, like `EeCxxComplexUnit`).
+pub struct EeCxxAreaEffectTemplate {
+    _opaque: [u8; 0],
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, ticked, cloaked unit), "owner" the
@@ -684,14 +711,10 @@ pub unsafe extern "C" fn ee_area_effect_mark_dirty(e: *mut EeAreaEffectFields) {
 /// # Safety
 /// `e` must be valid.
 #[no_mangle]
-pub unsafe extern "C" fn ee_area_effect_checksum(
-    e: *const EeAreaEffectFields,
-    location_x: f32,
-    location_y: f32,
-    unit_id: c_long,
-) -> c_long {
+pub unsafe extern "C" fn ee_area_effect_checksum(e: *const EeAreaEffectFields, unit_id: c_long) -> c_long {
     // SAFETY: the caller's contract
-    checksum(unsafe { &*e }, Ge2DPoint { x: location_x, y: location_y }, unit_id)
+    let e = unsafe { &*e };
+    checksum(e, e.mLocation, unit_id)
 }
 
 #[cfg(test)]

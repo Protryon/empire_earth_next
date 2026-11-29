@@ -11,7 +11,7 @@
 
 #include "lle/U2DPoint.h"
 #include "rust/sim/records.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "lle/FSRestorable.h"
 class EECalamityClass;
 class EEUnit;
@@ -19,44 +19,36 @@ class SESMInstanceNode;
 
 // New (port): the plain members are the Rust record EeCalamityFields (ee_tech calamity_record.rs: Reset's numbers,
 // the checksum, Load and Save); the members below stay C++
-class EECalamity : public FSRestorable, public EeCalamityFields {
+// The pointer members and the effect handle are the Rust record EeCalamityLinks (ee_sim calamity_record.rs).
+class EECalamity : public FSRestorable, public EeCalamityFields, public EeCalamityLinks {
 public:
-    EECalamity() : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, NULL, NULL, false); }
-    EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit) : mEffectGeneration(6), mTilePlaceHolder1(0, 0) { ee_gamecpp_calamity_construct(this, inClass, inCasterUnit, true); }
+    EECalamity();
+    EECalamity(EECalamityClass* inClass, EEUnit* inCasterUnit);
     // +0x04 0xad618
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_calamity_io(this, &inFile, true); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // +0x0c 0xad85e
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_calamity_io(this, &outFile, false); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // +0x10 0xad218
-    virtual ~EECalamity() { ee_gamecpp_calamity_destruct(this); }
+    virtual ~EECalamity();
     // +0x14 0xad377 (provisional name)
-    virtual void DumpOutOfSynch(FILE* inFile) { ee_gamecpp_calamity_dump(this, inFile); }
+    virtual void DumpOutOfSynch(FILE* inFile);
     // +0x18 (empty: ICF-folded 0x157269)
     virtual void Virtual18(unsigned long) {  }
     // +0x1c 0xad50f: the sum of the dumped fields (provisional name)
-    virtual long GetOutOfSynchChecksum() { return ee_gamecpp_calamity_checksum(this); }
+    virtual long GetOutOfSynchChecksum();
     // +0x20 0xadaa3: mClass->Virtual2C(this)
-    virtual void PlaySound() { ee_gamecpp_calamity_play_sound(this); }
+    virtual void PlaySound();
 
     // 0xad267: stops mSound (provisional name)
-    void Reset() { ee_gamecpp_calamity_reset(this); }
+    void Reset();
     // 0xad5fc: mTargetUnit (0 and false if none)
     bool GetTargetUnit(EEUnit*& outUnit) { return (outUnit = this->mTargetUnit) != NULL; }
     // out of line in another unit (0xdfd80; EECalamity.cpp calls it): stops mSecondarySound (provisional name)
     float GetTimeAlive() const { return this->mTimeAlive; }  // inline (compared as an FP value, not a memory operand)
 
-    GERectangle mRectangle;                 // +0x04 (saved first, no key; provisional name)
-    GE3DPoint mTargetLocation;              // +0x14
-    GE3DPoint mShakeLocation;               // +0x20 (saved after the target location; provisional name)
+    // +0x04 mRectangle, +0x14 mTargetLocation, +0x20 mShakeLocation: the record's (EeCalamityLinks)
     std::vector<long> mEffectGeneration;    // +0x2c six entries (key "EffectGenerationStringID")
     U2DPoint<unsigned long> mTilePlaceHolder1;  // +0x3c (Load reads a long into a temporary, Save writes a (long) copy)
-    EEUnit* mTargetUnit;                    // +0x44 (GetTargetUnit 0xad5fc)
-    EEUnit* mCasterUnit;                    // +0x48 (EEEffectManager::CreateEffect's unit; the unit-calamity
-                                            // classes read its +0x18 and +0x2c; provisional name)
-    EECalamityClass* mClass;                // +0x4c (dump: "Class is %d" = mClass->mClassEnum)
-    SESMInstanceNode* mSound;               // +0x50 (SetSound/StopSound)
-    SESMInstanceNode* mSecondarySound;      // +0x54 (EECalamityClass +0x48 picks one of the two by its bool)
-    EEEffectHandle mEffectHandle;           // +0x74 (EEEffectManager handle; reset to kNoEffectHandle)
 };
 
 #endif

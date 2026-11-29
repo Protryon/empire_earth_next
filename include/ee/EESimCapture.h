@@ -11,7 +11,6 @@
 #include <stdint.h>
 #include <vector>
 
-#include "rust/sim/app.h"   // the writer (ee_sim app capture.rs)
 
 class EESimCaptureRecord {
 public:

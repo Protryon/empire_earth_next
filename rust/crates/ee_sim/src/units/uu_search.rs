@@ -25,7 +25,7 @@ use crate::combat::walks_ffi::TargetCallbacks;
 // ---- the statements (`unit` the searching complex unit, `a` an object, `c` a value or a pointer, `f` floats)
 /// unit `a`'s `mPlayer == unit->mPlayer`
 pub const EE_UNITS_SR_SAME_PLAYER: i32 = 1;
-/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0`
+/// `unit->mPlayer->mEnemies[unit a's mPlayer->GetPlayerID()] != 0` (the game's host answers it from the records)
 pub const EE_UNITS_SR_ENEMY: i32 = 2;
 /// complex unit `a`'s `mHitPoints`
 pub const EE_UNITS_SR_HIT_POINTS: i32 = 3;
@@ -641,17 +641,54 @@ mod game {
             if let Some(v) = crate::units::tech_cases::sr(op, unit, a) {
                 return v;
             }
-            if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
-                return v;
+            use crate::units::rec;
+            use std::ptr::addr_of;
+            // SAFETY (both): the search runs inside the C++ call that handed over its live objects (the record
+            // members first: units round 15)
+            if op == EE_UNITS_SR_ENEMY {
+                // the searching unit's player at war with unit `a`'s
+                return i64::from(unsafe { crate::units::cu_view::units_enemy_state(unit, a) } != 0);
             }
-            if let Some(v) = crate::units::uu_cases::calls::sr(op, unit, a, c) {
-                return v;
+            unsafe {
+                match op {
+                    EE_UNITS_SR_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
+                    // units round 16 (fork B): `EEIsLineToUnitBlocked(unit, a, &line->blocker, &line->x, &line->y)`
+                    EE_UNITS_SR_LINE_BLOCKED => {
+                        let line = c as usize as *mut EeUnitsSrLine;
+                        let (blocker, x, y) = (
+                            std::ptr::addr_of_mut!((*line).blocker),
+                            std::ptr::addr_of_mut!((*line).x),
+                            std::ptr::addr_of_mut!((*line).y),
+                        );
+                        i64::from(crate::units::uu_line::game::ee_units_lf_line_blocked(unit, a, blocker, x, y) != 0)
+                    }
+                    // `EEIsAttackReachable(unit, a, (U2DPoint<long>*)c)`
+                    EE_UNITS_SR_REACHABLE => {
+                        let tile = c as usize as *mut std::os::raw::c_long;
+                        i64::from(crate::combat::cg_query::ee_units_cgq_is_attack_reachable(unit, a, tile, tile.add(1)))
+                    }
+                    EE_UNITS_SR_DISABLED => rec::flag(addr_of!((*rec::complex(a)).mIsDisabled)),
+                    EE_UNITS_SR_LAUNCHER => i64::from(!(*rec::complex(a)).mLauncherClass.is_null()),
+                    EE_UNITS_SR_MELEE => rec::flag(addr_of!((*rec::class(unit)).mIsMelee)),
+                    EE_UNITS_SR_SHOOTS_HIGH => rec::flag(addr_of!((*rec::class(unit)).mShootsHigh)),
+                    EE_UNITS_SR_OVER_WALLS => rec::flag(addr_of!((*rec::stats(unit)).mCanFireOverWalls)),
+                    EE_UNITS_SR_TILE_X => (*rec::rts(unit)).mTileX as i64,
+                    EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
+                    EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
+                    _ => {
+                        if let Some(v) = crate::units::uu_cases::sr(op, unit, a, f) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::calls::sr(op, unit, a, c) {
+                            return v;
+                        }
+                        if let Some(v) = crate::units::uu_cases::views::sr(op, unit, a) {
+                            return v;
+                        }
+                        ee_units_sr_host(op, unit, a, c, f)
+                    }
+                }
             }
-            if let Some(v) = crate::units::uu_cases::views::sr(op, unit, a) {
-                return v;
-            }
-            // SAFETY: the search runs inside the C++ call that handed over its live objects
-            unsafe { ee_units_sr_host(op, unit, a, c, f) }
         }
         fn targetable(&mut self, unit: u64, class: u64) -> bool {
             crate::units::uu_ffi::ee_units_uu_targetable(unit, class, 1) != 0

@@ -16,6 +16,7 @@ pub mod ghosts;
 pub mod map;
 #[cfg(test)]
 mod map_tests;
+pub mod options_fields;
 pub mod player_capture;
 pub mod statistics;
 pub mod statistics_ffi;

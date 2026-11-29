@@ -130,6 +130,11 @@ impl EeWonTip {
         if let Some(r) = g.filter(|_| crate::compobj::is_game()).and_then(|g| crate::gfxrun::game_op(g, a, b)) {
             return r;
         }
+        // `Component::Paint(g)`, the base's (R6 WON GUI round 44: the host's last case)
+        if o == EeWonTipOp::BasePaint && crate::compobj::is_real_game() {
+            crate::compobj::comp().paint(self.me as isize, a);
+            return 0;
+        }
         if let Some(r) = self.game_op(o, a, b) {
             return r;
         }
@@ -186,7 +191,7 @@ impl EeWonTip {
         let kc = |x: isize, k: K, p: isize, q: isize| unsafe {
             crate::compobj::ee_won_comp_call(x as *mut c_void, crate::compobj::host(), k, p, q, 0)
         };
-        let rec = crate::leafpaint::item_rec(item);
+        let rec = crate::records::list_item(item);
         // SAFETY: the tip's live item (the Item ops are asked with one)
         Some(unsafe {
             match o {
@@ -204,9 +209,9 @@ impl EeWonTip {
                     }
                     0
                 }
-                ItemTop => (*rec).top as isize,
-                ItemWidth => (*rec).width as isize,
-                ItemHeight => (*rec).height as isize,
+                ItemTop => (*rec).mTop as isize,
+                ItemWidth => (*rec).mWidth as isize,
+                ItemHeight => (*rec).mHeight as isize,
                 ListWidth => crate::compmem::bounds(list).width as isize,
                 Width => crate::compmem::bounds(me).width as isize,
                 Height => crate::compmem::bounds(me).height as isize,

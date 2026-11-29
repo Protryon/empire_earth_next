@@ -1,6 +1,6 @@
 //! WONGUI's component objects' one outward call table (R6 WON round 21): every C++ call a Rust component object
 //! makes (its base class's virtuals and fields, the component's services, the fonts and segments it holds, the
-//! Graphics) is one op code of a single host function, `ee_won_guicpp_call` in `WONGUI/GuiHost.cpp`. As the lobby
+//! Graphics) is one op code of a single host function, `ee_won_guicpp_call` in `WONGUI/WindowManager.cpp` (GuiHost.cpp until R6 WON GUI round 43). As the lobby
 //! logic's table (`lobbyhost`), an op is a run of C++ statements with no decision between them, so the host stays a
 //! switch of short cases and the Rust keeps every branch and the call order.
 //!
@@ -926,9 +926,9 @@ pub enum EeWonGuiOp {
     SegFontAscent,
     /// the draw operation `b` on the Graphics `a` with the segment `c`'s font and text in the slots.
     TextDrawSeg,
-    /// `mInputFilter != NULL` (0 or 1).
+    /// `mInputFilter != NULL` (0 or 1; the game: the Rust box's numeric flag).
     InputHasFilter = 820,
-    /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's).
+    /// `mInputFilter(this, *(GUIString*)a)` (0 or 1; guisplit.rs's Filter, the text Rust's; the game: NumericFilter).
     InputFilterText,
     /// `IsDisabled()` (0 or 1).
     InputDisabled,

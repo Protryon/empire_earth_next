@@ -54,6 +54,20 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 16 (fork C): the one-call statements
+        EE_UNITS_CG_DISTANCE_SQUARED => {
+            // SAFETY: the live unit and target
+            f[0] = unsafe { crate::cp::place_world::ee_cp_distance_squared_to_unit(unit, a) };
+            0
+        }
+        EE_UNITS_CG_BORDERING => {
+            let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING;
+            // SAFETY: as above
+            let r =
+                unsafe { crate::units::cu_small::game::ee_units_cu_small(w, unit as usize as _, a as usize as _, 0) };
+            i64::from(r != 0)
+        }
+        EE_UNITS_CG_FIND_IMPACT => crate::units::ucn_noted::ee_units_ucn_impact_unit(unit) as i64,
         EE_UNITS_CG_TARGET_COMPLEX => o()?.complex_unit_handle() as i64,
         EE_UNITS_CG_STATS_SCALE => {
             f[0] = u()?.stats()?.scale();
@@ -165,6 +179,201 @@ pub(crate) fn query_plain_read(t: &WorldRead, code: i32, object: u64) -> Option<
                 .map_or(EE_COMBAT_Q_NONE, |k| k.category() as u32)
         }
         EE_COMBAT_Q_SPARKS_EFFECT => u32::from(!world_field!(links(&o()?.class()?), mImpactSparksEffect).is_null()),
+        // units round 16: the behaviour's flag (an EEUnitBehavior: its record is its only base)
+        EE_COMBAT_Q_TARGETS_ENEMIES => {
+            // SAFETY: a live complex unit with a behaviour, as the C++ read it
+            unsafe {
+                let behavior =
+                    (*crate::units::rec::complex(object)).mBehavior as *const ee_data::tables::EeDataUnitBehaviorFields;
+                crate::units::rec::flag(std::ptr::addr_of!((*behavior).mCanTargetEnemies)) as u32
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// The query and world hosts' context: EECombatGoals.cpp's `EEQueryContext`, whose first base is the record.
+fn context(ctx: *mut c_void) -> *mut EeUnitsQueryFields {
+    ctx.cast()
+}
+
+/// The player handle of the unit `unit` (`GetPlayer()`, 0 none).
+fn player_of(unit: u64) -> u64 {
+    // SAFETY: a live unit the C++ dereferenced
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |q| q.handle())
+}
+
+/// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
+/// call of a Rust entry point with the context's unit or class.
+///
+/// # Safety
+/// `ctx` is the C++ query host's live context; `object` the handle the C++ dereferenced.
+pub(crate) unsafe fn query_context_read(ctx: *mut c_void, code: i32, object: u64, arg: i32) -> Option<u32> {
+    // SAFETY: the caller's contract
+    let c = unsafe { *context(ctx) };
+    let unit = c.mUnit as usize as u64;
+    // SAFETY: (every call below) the context's live unit, goal or class and the live object, as the C++ had them;
+    // IsStillReachable's context has its attack goal
+    unsafe {
+        Some(match code {
+            crate::combat::reads::EE_COMBAT_Q_PATH_ATTEMPTS => {
+                (*crate::units::rec::goal(c.mGoal as usize as u64)).path_attempts as u32
+            }
+            EE_COMBAT_Q_TARGETABLE => {
+                let t = WorldRead::begin();
+                let class = UnitView::of(&t, object).and_then(|o| o.class()).map_or(0, |k| k.handle());
+                u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
+            }
+            EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(
+                crate::units::cu_small::game::ee_units_cu_small(
+                    crate::units::cu_small::EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
+                    p(unit),
+                    p(object),
+                    0,
+                ) != 0,
+            ),
+            EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(ee_units_cgq_attack_reachable_from_zero(unit, object)),
+            EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
+            EE_COMBAT_Q_HIT_DISTANCE_SQUARED => {
+                ee_units_cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits()
+            }
+            EE_COMBAT_Q_IN_RANGE_TO_HIT => {
+                let none = std::ptr::null_mut();
+                u32::from(ee_units_cgq_world(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, unit, object, 0, none, none) != 0)
+            }
+            EE_COMBAT_Q_BALLISTIC_HIT => {
+                let what = crate::units::uu_body::EE_UNITS_UB_DO_CAN_BALLISTIC_HIT;
+                u32::from(crate::units::uu_body::game::ee_units_ub_body(what, unit, object, 0, 0, 0) != 0)
+            }
+            EE_COMBAT_Q_CONTACT_RANGE => u32::from(ee_units_cgq_in_contact_range_bits(unit, object, arg)),
+            // `EEQueryShotClass(mClass)`: a projectile class, ammunition, a muzzle flash, a shot effect
+            EE_COMBAT_Q_SHOT_CLASS => shot_class(c.mClass as usize as u64)?,
+            _ => return None,
+        })
+    }
+}
+
+/// `EEQueryShotClass(class)`: what FireShot's class has (a projectile class, ammunition, a muzzle flash, a shot
+/// effect).
+fn shot_class(class: u64) -> Option<u32> {
+    // SAFETY: the call's live class
+    let t = unsafe { WorldRead::begin() };
+    // SAFETY: as above
+    let k = unsafe { ClassView::of(&t, class) }?;
+    let l = links(&k);
+    let uses: bool = world_field!(k.fields(), mUsesAmmunition);
+    let has = |b: bool, flag: u32| if b { flag } else { 0 };
+    Some(
+        has(!world_field!(l, mProjectileClass).is_null(), EE_COMBAT_SHOT_CLASS_PROJECTILE)
+            | has(uses, EE_COMBAT_SHOT_CLASS_AMMUNITION)
+            | has(!world_field!(l, mMuzzleFlashEffect).is_null(), EE_COMBAT_SHOT_CLASS_MUZZLE_FLASH)
+            | has(!world_field!(l, mShotEffect).is_null(), EE_COMBAT_SHOT_CLASS_SHOT_EFFECT),
+    )
+}
+
+/// `EEQueryHandle`'s statements on the call's context: its goal's attack target.
+///
+/// # Safety
+/// `ctx` is the C++ query host's live context.
+pub(crate) unsafe fn query_context_handle(ctx: *mut c_void, code: i32) -> Option<u64> {
+    Some(match code {
+        EE_COMBAT_H_TARGET => {
+            // SAFETY: the caller's contract
+            let goal = unsafe { (*context(ctx)).mGoal } as usize as u64;
+            crate::combat::goal_attack::ee_combat_attack_of(goal).target
+        }
+        _ => return None,
+    })
+}
+
+/// `EEWorldOp`'s statements on the call's context and the ones that were one call of a Rust entry point (units
+/// round 16).
+///
+/// # Safety
+/// `ctx` is the C++ world host's live context; `object`, `other` and the argument pointers live as the C++ had them.
+pub(crate) unsafe fn world_context(
+    ctx: *mut c_void,
+    code: i32,
+    object: u64,
+    other: u64,
+    a: &EeCombatWorldArgs,
+) -> Option<u64> {
+    let c = context(ctx);
+    // SAFETY: (every access and call below) the caller's contract
+    unsafe {
+        let class = p((*c).mClass as usize as u64);
+        let point = std::ptr::addr_of_mut!((*c).mPoint).cast::<[f32; 3]>();
+        Some(match code {
+            EE_COMBAT_W_UE_CLEAR => {
+                (*c).mEffect = std::ptr::null_mut();
+                0
+            }
+            EE_COMBAT_W_UE_HAS => u64::from(!(*c).mEffect.is_null()),
+            EE_COMBAT_W_UE_GET => {
+                let what = crate::units::cu_world::EE_UNITS_CU_DO_GET_EFFECT;
+                let effect = std::ptr::addr_of_mut!((*c).mEffect) as usize as i64;
+                u64::from(crate::units::cu_body::game::ee_units_cu_body(what, p(object), 3, effect, 0) != 0)
+            }
+            EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
+                let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;
+                crate::units::ucs_shots::game::ee_units_ucs_call(what, class, p(object), 0, std::ptr::null());
+                0
+            }
+            EE_COMBAT_W_RELOAD => {
+                let what = crate::units::cu_world::EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER;
+                crate::units::cu_body::game::ee_units_cu_body(what, p(object), a[0] as c_long as i64, 0, 0);
+                0
+            }
+            EE_COMBAT_W_FIND_DROP => ee_units_cgq_find_drop_location(object, 0, point),
+            EE_COMBAT_W_LINE_BLOCKED_AT => u64::from(
+                crate::units::uu_line::game::ee_units_lf_line_blocked(
+                    object,
+                    other,
+                    a[0] as usize as *mut u64,
+                    a[1] as usize as *mut c_long,
+                    a[2] as usize as *mut c_long,
+                ) != 0,
+            ),
+            EE_COMBAT_W_LAUNCH_SHOT | EE_COMBAT_W_LAUNCH_FROM_TURRET => {
+                let what = if code == EE_COMBAT_W_LAUNCH_SHOT {
+                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_SHOT
+                } else {
+                    crate::units::uc_create::EE_UNITS_UC_DO_LAUNCH_FROM_TURRET
+                };
+                let none = std::ptr::null();
+                crate::units::uc_create::game::ee_units_uc_call(what, class, p(object), other, 0, 0, point, none);
+                0
+            }
+            EE_COMBAT_W_ATTACK_REACHABLE => {
+                let [x, y] = &mut (*c).mTile;
+                u64::from(ee_units_cgq_is_attack_reachable(object, other, x, y))
+            }
+            crate::combat::leaves::EE_COMBAT_W_NEW_TARGET_NEAR_OLD => {
+                let what = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD;
+                crate::units::uu_body::game::ee_units_ub_body(what, object, other, 0, 0, 0);
+                0
+            }
+            EE_COMBAT_W_SEEN_BY_OWNER => u64::from(ee_units_cgq_is_seen_by(object, player_of(other), true)),
+            _ => return None,
+        })
+    }
+}
+
+/// `EEWorldOp`'s reads of the call's class (the host's `mClass`) and of the rules (units round 16).
+pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
+    let rules = &crate::tech::civ::rules().combat;
+    Some(match code {
+        EE_COMBAT_W_HC_SHOT_EFFECT => {
+            let links = (class as usize + crate::world::layout::layout().class_links as usize)
+                as *const crate::world::unit_class_fields::EeUnitsUnitClassLinks;
+            // SAFETY: the call's live class
+            u64::from(unsafe { !(*links).mShotEffect.is_null() })
+        }
+        // `EEGetRules().mCombat`'s `long`s (the C++ rules mirror the Rust ones: tech::civ::rules)
+        EE_COMBAT_W_RULE_MINIMUM_DAMAGE => rules.minimum_damage as c_long as i64 as u64,
+        EE_COMBAT_W_RULE_TRAMPLE_DAMAGE => rules.trample_damage as c_long as i64 as u64,
         _ => return None,
     })
 }
@@ -188,7 +397,7 @@ pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
             let slot = if code == EE_COMBAT_H_TILE_NEXT { 0 } else { std::mem::size_of::<usize>() };
             // SAFETY: the live unit's tile node (RTSUnitLink: mNext, then mPrev)
             unsafe {
-                let node = *at(object, crate::world::layout::layout().unit_tile_node as usize);
+                let node = *at(object, crate::world::layout::layout().unit_tile_node() as usize);
                 *at(node as u64, slot) as u64
             }
         }

@@ -55,99 +55,63 @@ pub fn send_to_erase(lobby: u8) {
     send_to_slots().remove(&lobby);
 }
 
-/// EEServer's plain members from `mVoted` to `mHasLeftGame` (EEServer.cpp asserts the offsets). Written field by
-/// field, never whole (its padding is not the server's).
-#[repr(C)]
-pub struct EeGamecppServerTail {
-    pub voted: [bool; 256],
-    pub vote_edict: u16,
-    pub yes_votes: u16,
-    pub no_votes: u16,
-    pub lag_mask: u16,
-    pub num_votes: u8,
-    pub num_load_responses: u8,
-    pub load_state: u8,
-    pub num_dropped_loaders: u8,
-    pub fast_selection: [u8; 16],
-    pub u348: u8,
-    pub fast_selection_id: u8,
-    pub is_executing_selection: bool,
-    pub is_migrating: bool,
-    pub has_left_game: bool,
-}
-
-/// EEClient's plain members from `mHasLeftGame` to `mWasBooted` (EEClient.cpp asserts the offsets).
-#[repr(C)]
-pub struct EeGamecppClientTail {
-    pub has_left_game: bool,
-    pub ui_slot_number: u8,
-    pub fast_selection: [u8; 16],
-    pub uf2: u8,
-    pub fast_selection_id: u8,
-    pub is_executing_selection: bool,
-    pub is_migrating: bool,
-    pub allow_server_migration: bool,
-    pub ignore_connection_timeout: bool,
-    pub is_server_lost: bool,
-    pub has_loaded: bool,
-    pub server_lost_after_loading: bool,
-    pub was_booted: bool,
-}
+/// EEServer's and EEClient's plain tails: their records (ee_sim records.rs).
+pub(crate) use ee_sim::records::{EeClientFields as EeGamecppClientTail, EeServerFields as EeGamecppServerTail};
 
 /// A live server's plain tail (no C++ call that changes it while the reference is used).
 pub fn server_tail(server: P) -> &'static mut EeGamecppServerTail {
     // SAFETY: the live server's members from mVoted on
-    unsafe { &mut *rec::<EeGamecppServerTail>(O::C11SvTail, server) }
+    unsafe { &mut *crate::gamecpp::records::server_fields(server) }
 }
 
 /// A live client's plain tail (as server_tail).
 pub fn client_tail(client: P) -> &'static mut EeGamecppClientTail {
     // SAFETY: the live client's members from mHasLeftGame on
-    unsafe { &mut *rec::<EeGamecppClientTail>(O::C11ClTail, client) }
+    unsafe { &mut *crate::gamecpp::records::client_fields(client) }
 }
 
 /// The constructor's members (the votes, the loads, the lag mask, the flags), in the C++'s order.
 pub fn server_members(t: &mut EeGamecppServerTail) {
-    t.vote_edict = 0;
-    t.voted = [false; 256];
-    t.yes_votes = 0;
-    t.no_votes = 0;
-    t.num_votes = 0;
-    t.num_load_responses = 0;
-    t.load_state = 0;
-    t.num_dropped_loaders = 0;
-    t.has_left_game = false;
-    t.lag_mask = 0;
-    t.is_migrating = false;
+    t.mVoteEdict = 0;
+    t.mVoted = [false; 256];
+    t.mYesVotes = 0;
+    t.mNoVotes = 0;
+    t.mNumVotes = 0;
+    t.mNumLoadResponses = 0;
+    t.mLoadState = 0;
+    t.mNumDroppedLoaders = 0;
+    t.mHasLeftGame = false;
+    t.mLagMask = 0;
+    t.mIsMigrating = false;
 }
 
 /// ResetFastSelection: no selection executing, id 0, empty table.
 pub fn server_reset_fast(t: &mut EeGamecppServerTail) {
-    t.is_executing_selection = false;
-    t.u348 = 0;
-    t.fast_selection_id = 0;
-    t.fast_selection = [0; 16];
+    t.mIsExecutingSelection = false;
+    t.mU348 = 0;
+    t.mFastSelectionID = 0;
+    t.mFastSelection = [0; 16];
 }
 
 /// The client's constructor's members: no lobby slot yet, server migration allowed.
 pub fn client_members(t: &mut EeGamecppClientTail) {
-    t.ui_slot_number = 0xff;
-    t.has_left_game = false;
-    t.is_migrating = false;
-    t.allow_server_migration = true;
-    t.ignore_connection_timeout = false;
-    t.is_server_lost = false;
-    t.has_loaded = false;
-    t.server_lost_after_loading = false;
-    t.was_booted = false;
+    t.mUISlotNumber = 0xff;
+    t.mHasLeftGame = false;
+    t.mIsMigrating = false;
+    t.mAllowServerMigration = true;
+    t.mIgnoreConnectionTimeout = false;
+    t.mIsServerLost = false;
+    t.mHasLoaded = false;
+    t.mServerLostAfterLoading = false;
+    t.mWasBooted = false;
 }
 
 /// EEClient::ResetFastSelection.
 pub fn client_reset_fast(t: &mut EeGamecppClientTail) {
-    t.is_executing_selection = false;
-    t.uf2 = 0;
-    t.fast_selection_id = 0;
-    t.fast_selection = [0; 16];
+    t.mIsExecutingSelection = false;
+    t.mUF2 = 0;
+    t.mFastSelectionID = 0;
+    t.mFastSelection = [0; 16];
 }
 
 /// The first player index below `max` whose world player is NULL (`present(i)` false), else 0xff.
@@ -161,7 +125,7 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
     let s = server as P;
     // SAFETY: the server's plain tail, no C++ call while written
     unsafe {
-        let t = &mut *rec::<EeGamecppServerTail>(O::C11SvTail, s);
+        let t = &mut *crate::gamecpp::records::server_fields(s);
         server_members(t);
         server_reset_fast(t);
     }
@@ -188,7 +152,7 @@ pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
     let c = client as P;
     // SAFETY: the client's plain tail, no C++ call while written
     unsafe {
-        let t = &mut *rec::<EeGamecppClientTail>(O::C11ClTail, c);
+        let t = &mut *crate::gamecpp::records::client_fields(c);
         client_members(t);
         client_reset_fast(t);
     }
@@ -207,7 +171,7 @@ pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
     // SAFETY: the client's plain tail
-    unsafe { client_reset_fast(&mut *rec::<EeGamecppClientTail>(O::C11ClTail, client as P)) }
+    unsafe { client_reset_fast(&mut *crate::gamecpp::records::client_fields(client as P)) }
 }
 
 /// The session host as ee_sim's host type.
@@ -275,7 +239,7 @@ pub fn register(f: P, r: i64) -> P {
 /// # Safety
 /// `player` is a live EEGameOptionsPlayer; no C++ call while the reference is held.
 unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
-    &mut *rec::<EeAppOptionsPlayerFields>(O::C11PlayerFields, player)
+    &mut *crate::gamecpp::records::opt_player_fields(player)
 }
 
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,
@@ -395,7 +359,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_server_free_player_slot(server: *mut c_void) -> u8 {
     let max = super::net::net(server).sv_get(ee_net::net::ffi_server::EeNetSvGet::MaxPlayers) as u8;
-    free_player_slot(max, |i| hp(O::WorldPlayer, 0, &[i as i64]) != 0)
+    free_player_slot(max, |i| crate::gamecpp::records::g_player(i as usize) != 0)
 }
 
 /// EEServer::PlayWarningSound: 1 out of sync, 2 resending.
@@ -452,41 +416,41 @@ mod tests {
 
     #[test]
     fn the_tails_have_the_cpp_offsets() {
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, vote_edict), 256);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, lag_mask), 262);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, num_votes), 264);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, num_dropped_loaders), 267);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, fast_selection), 268);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, u348), 284);
-        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, has_left_game), 288);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, ui_slot_number), 1);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, uf2), 18);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, is_executing_selection), 20);
-        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, was_booted), 27);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mVoteEdict), 256);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mLagMask), 262);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumVotes), 264);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mNumDroppedLoaders), 267);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mFastSelection), 268);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mU348), 284);
+        assert_eq!(std::mem::offset_of!(EeGamecppServerTail, mHasLeftGame), 288);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUISlotNumber), 1);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mUF2), 18);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mIsExecutingSelection), 20);
+        assert_eq!(std::mem::offset_of!(EeGamecppClientTail, mWasBooted), 27);
     }
 
     #[test]
     fn the_constructors_set_what_the_cpp_set() {
         let mut t: EeGamecppServerTail = unsafe { std::mem::zeroed() };
-        t.voted[7] = true;
-        t.vote_edict = 3;
-        t.has_left_game = true;
-        t.fast_selection[15] = 9;
-        t.is_executing_selection = true;
+        t.mVoted[7] = true;
+        t.mVoteEdict = 3;
+        t.mHasLeftGame = true;
+        t.mFastSelection[15] = 9;
+        t.mIsExecutingSelection = true;
         server_members(&mut t);
         server_reset_fast(&mut t);
-        assert!(!t.voted.iter().any(|&v| v));
+        assert!(!t.mVoted.iter().any(|&v| v));
         assert_eq!(
-            (t.vote_edict, t.has_left_game, t.fast_selection, t.is_executing_selection),
+            (t.mVoteEdict, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
             (0, false, [0; 16], false)
         );
         let mut c: EeGamecppClientTail = unsafe { std::mem::zeroed() };
-        c.was_booted = true;
-        c.fast_selection_id = 4;
+        c.mWasBooted = true;
+        c.mFastSelectionID = 4;
         client_members(&mut c);
         client_reset_fast(&mut c);
         assert_eq!(
-            (c.ui_slot_number, c.allow_server_migration, c.was_booted, c.fast_selection_id),
+            (c.mUISlotNumber, c.mAllowServerMigration, c.mWasBooted, c.mFastSelectionID),
             (0xff, true, false, 0)
         );
     }

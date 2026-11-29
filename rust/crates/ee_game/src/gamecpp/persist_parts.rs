@@ -10,6 +10,7 @@
 // the C++'s `inMajorVersion <= 0` on unsigned versions, kept as written
 #![allow(clippy::unnecessary_cast, clippy::absurd_extreme_comparisons)]
 
+use crate::gamecpp::{cpo, pobj};
 use std::ffi::{c_long, c_ulong, c_void, CStr};
 
 use ee_base::error::checksum::{
@@ -69,14 +70,14 @@ pub extern "C" fn ee_gamecpp_pph_init(helper: *mut c_void) {
 pub extern "C" fn ee_gamecpp_pph_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
     for i in 0..17 {
-        let pl = hp(O::WPlayer, w, &[i]);
+        let pl = crate::gamecpp::records::world_player(w, i as usize);
         if pl != 0 {
             h(O::PphPush, helper, &[pa(pl)]);
         }
     }
     // SAFETY: the world's long members
     let (current, max) =
-        unsafe { (*(hp(O::WCurrentPlayer, w, &[]) as *const c_long), *(hp(O::WMaxPlayers, w, &[]) as *const c_long)) };
+        (crate::gamecpp::records::world(w).mCurrentPlayer, crate::gamecpp::records::world(w).mMaxPlayers);
     let f = fields(helper);
     f.mIsForLoading = false;
     f.mLocalPlayerIndex = current as c_ulong;
@@ -209,13 +210,13 @@ fn load_player(helper: P, file: Pf, major: c_ulong, minor: c_ulong, v: [i64; 2])
     };
     // an unknown player type (a corrupt save) makes no player: the load fails instead of calling through NULL
     r = if pl == 0 { PF_FAILED } else { h(O::PphPlayerLoad, pl, &[v[0], v[1], pa(file.0)]) };
-    let cp = if pl != 0 { hp(O::EgComputer, pl, &[]) } else { 0 };
+    let cp = if pl != 0 { pobj(pl).mComputerPlayer as P } else { 0 };
     // port: a computer player's engine from 0.251, from 0.253 the next engine's AI id after it; an AI the manifest
     // no longer lists fails the load; a seat saved with the deleted C++ classic plays the manifest's "classic"
     if r == PF_OK && kind == 1 && cp != 0 && (major > 0 || minor >= 251) {
         let mut engine = PP_ENGINE_CLASSIC;
         r = file.read_u8(&mut engine);
-        h(O::PphCpSetEngineNext, cp, &[]);
+        cpo(cp).mEngine = PP_ENGINE_NEXT;
         if r == PF_OK && engine == PP_ENGINE_NEXT {
             let mut ai: Vec<u8> = b"boom".to_vec();
             if major > 0 || minor >= 253 {
@@ -325,12 +326,12 @@ pub extern "C" fn ee_gamecpp_pph_save(
         if r == PF_OK {
             r = h(O::PphPlayerSave, pl, &[major as i64, minor as i64, pa(file.0)]);
         }
-        let cp = hp(O::EgComputer, pl, &[]);
+        let cp = pobj(pl).mComputerPlayer as P;
         if r == PF_OK && kind == 1 {
             // port: the computer player's engine (Load: from 0.251)
-            r = file.write_u8(h(O::PphCpEngine, cp, &[]) as u8);
+            r = file.write_u8(cpo(cp).mEngine);
         }
-        if r == PF_OK && kind == 1 && h(O::PphCpEngine, cp, &[]) as u8 == PP_ENGINE_NEXT {
+        if r == PF_OK && kind == 1 && cpo(cp).mEngine == PP_ENGINE_NEXT {
             // port: the next engine's AI id (Load: from 0.253)
             let s = Owned::new(O::PphStrNew, O::PphStrDelete);
             h(O::PphCpEngineAi, cp, &[pa(s.0)]);
@@ -364,8 +365,8 @@ pub extern "C" fn ee_gamecpp_pph_save(
 
 /// GetPlayerType: 0 human, 1 computer, 3 both (asserts when neither).
 fn player_type(pl: P) -> c_long {
-    let computer = hp(O::EgComputer, pl, &[]) != 0;
-    let human = h(O::SsPlHasHuman, pl, &[]) != 0;
+    let computer = pobj(pl).mComputerPlayer as P != 0;
+    let human = !pobj(pl).mHumanPlayer.is_null();
     h(O::PphVerifyPlayerType, 0, &[(computer || human) as i64]);
     if computer && human {
         return 3;
@@ -620,7 +621,7 @@ pub extern "C" fn ee_gamecpp_pmh_save(major: c_ulong, minor: c_ulong, file: *mut
 
 fn cal<'a>(calamity: P) -> &'a mut EeCalamityFields {
     // SAFETY: a live calamity's record, used before the next C++ call that changes it
-    unsafe { &mut *rec(O::CalFields, calamity) }
+    unsafe { &mut *crate::gamecpp::records::cal_fields(calamity) }
 }
 
 /// `EEPCalamityHelper::Load`: the active calamities, then the contagion manager; the contagion manager's error.
@@ -658,7 +659,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     for i in 0..n {
         let calamity = hp(O::PchAt, helper, &[i]);
         let mut error = 0;
-        let class = hp(O::CalClass, calamity, &[]);
+        let class = super::records::cal_links(calamity).mClass as P;
         if class == 0 {
             error = 3;
         }
@@ -667,7 +668,7 @@ pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
         super::calamity_objects::ee_gamecpp_calamity_set_unit(calamity as *mut c_void, caster as *mut c_void, false);
         if caster == 0 {
             if caster_id as u32 == u32::MAX {
-                h(O::KlLoadMedia, class, &[pa(hp(O::WorldPlayer, 0, &[0])), 0]);
+                h(O::KlLoadMedia, class, &[pa(crate::gamecpp::records::g_player(0)), 0]);
             } else {
                 error = 9;
             }

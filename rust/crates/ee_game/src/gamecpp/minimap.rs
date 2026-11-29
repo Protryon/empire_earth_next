@@ -84,7 +84,7 @@ fn hides_units(category: c_ulong, unit_type: c_ulong, resource: c_long) -> bool 
 /// the units' dots after it (a wall's facing for its next three segments).
 fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     let unit = hp(O::MmDoppUnit, d, &[]);
-    let class = hp(O::UnClass, unit, &[]);
+    let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let c = *class_fields(class);
     let mut item = EeAppMiniMapItem { shown: c.mMiniMapColor != MM_NO_COLOR, ..Default::default() };
     if item.shown {
@@ -99,7 +99,9 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
     item.wall = wall;
     if wall {
         // SAFETY: the complex unit's record
-        item.facing = unsafe { (*crate::gamecpp::records::cx_fields(hp(O::UnComplex, unit, &[]))).mFacing } as c_long;
+        item.facing = unsafe {
+            (*crate::gamecpp::records::cx_fields(crate::gamecpp::records::un(unit).mComplexUnit as P)).mFacing
+        } as c_long;
     }
     item
 }
@@ -107,10 +109,10 @@ fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
 /// A unit's dot (none for a class without a mini map colour or another player's foundation): gaia's in its class
 /// colour, others' in the owner's.
 fn unit_item(u: P) -> EeAppMiniMapItem {
-    let c = *class_fields(hp(O::UnClass, u, &[]));
+    let c = *class_fields(crate::gamecpp::records::un(u).mUnitClass as P);
     // SAFETY: the unit's record
     let resource = unsafe { (*crate::gamecpp::records::un_fields(u)).mResourceType } as c_long;
-    let cx = hp(O::UnComplex, u, &[]);
+    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
     let pl = hp(O::UnPlayer, u, &[]);
     let mut item = EeAppMiniMapItem {
         shown: c.mMiniMapColor != MM_NO_COLOR
@@ -175,7 +177,8 @@ unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMa
                         && (h(O::MmDoppIsComplex, d, &[]) == 0 || h(O::MmDoppOnTile, d, &[pa(tile)]) != 0)
                     {
                         let unit = hp(O::MmDoppUnit, d, &[]);
-                        let airport = class_fields(hp(O::UnClass, unit, &[])).mUnitType == MM_TYPE_AIRPORT;
+                        let airport = class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType
+                            == MM_TYPE_AIRPORT;
                         ctx.items.push(building_item(d, airport));
                     }
                 }
@@ -363,8 +366,8 @@ pub extern "C" fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
     let mut colors = [0u16; 17];
     let players = super::map::num_players() as c_ulong;
     for i in 0..players as usize {
-        units[i] = h(O::MmPackPlayerColor, hp(O::WorldPlayer, 0, &[i as i64]), &[]) as u16;
-        colors[i] = h(O::MmPackShade, hp(O::WorldPlayer, 0, &[i as i64]), &[]) as u16;
+        units[i] = h(O::MmPackPlayerColor, crate::gamecpp::records::g_player(i), &[]) as u16;
+        colors[i] = h(O::MmPackShade, crate::gamecpp::records::g_player(i), &[]) as u16;
     }
     // SAFETY: the mini map's Rust half
     unsafe { ee_app_minimap_recolor(rust(mm as P), units.as_ptr(), colors.as_ptr()) };

@@ -1,48 +1,69 @@
-// C:\EEX\Empire Earth\Campaign\EECampaignProgress.cpp (file name inferred: no __FILE__). A player's
-// progress through a campaign, kept in the "Users\<player>\" archive: 0x28f39a..0x290514 (the four tag keys' init
-// chains, then the members). Unit flags: the exe's module set. The progress is Rust's (ee_game campaign.rs, world lane
-// round 1).
+// The Campaign folder's units as one unit (game core lane, round 19): each original unit a section under its own
+// comment, in link order, with one include list.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include <mbstring.h>
-#include <stdlib.h>
 #include <set>
 #include <algorithm>
+#include <stdlib.h>
+#include <memory>
+
 #include "lle/LowLevelEngine.h"
+#include "lle/UIFormManager.h"
+#include "ee/EmpireEarth.h"
+#include "ee/EECampaignFormManager.h"
 #include "lle/GERhombus.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/UITextLabel.h"
-#include "lle/UIFormManager.h"
 #include "lle/UResourceFile.h"
-#include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECampaignFormManager.h"
 #include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EECivilizationBuilder.h"
-#include <memory>
 #include "ee/EEStringIDs.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
+#include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
+// ==== EECampaignFormManager.cpp ===================================================================================
+// C:\EEX\Empire Earth\Campaign\EECampaignFormManager.cpp (file name inferred: no __FILE__). The
+// campaign selection form's manager (RTTI EECampaignFormManager > UIFormManager, vtable 0x44c060): 0x28f0cb..0x28f39a.
+// Unit flags: the exe's module set.
+// Creates the campaign selection form's manager at the current difficulty, with no campaign chosen
+EECampaignFormManager::EECampaignFormManager()
+    : mAllScenariosOpen(false)
+{
+    this->mDifficultyLevel = gDifficultyLevel;
+    this->mCampaignName = "";
+    this->mScenarioName = "";
+    this->mFirstScenario = "";
+    this->mChecksum = 0;
+}
 
+// (was EECampaign.cpp, 0x28befc..0x28d82d: a campaign, the archive "Campaigns\<name><gCampaignExtension>" with seven
+// tags and the scenario list, plus the scenario files and their media; its other members are Rust's)
+// Creates an empty campaign in the game's data directory, with no required civilization or background image
+EECampaign::EECampaign()
+{
+    this->mDirectory = (const char*)(gStartupDirectory + "data\\");
+    this->mRequiredCiv = "";
+    this->mBackgroundImage = "";
+}
 
-
+// ==== EECampaignProgress.cpp ======================================================================================
+// C:\EEX\Empire Earth\Campaign\EECampaignProgress.cpp (file name inferred: no __FILE__). A player's
+// progress through a campaign, kept in the "Users\<player>\" archive: 0x28f39a..0x290514 (the four tag keys' init
+// chains, then the members). Unit flags: the exe's module set. The progress is Rust's (ee_game campaign.rs, world lane
+// round 1).
 // UString globals used before their definitions (gU5656B8/gU5656C8 are defined at the end of this file, gU530B88 in
 // Empire Earth.cpp); no class/static/const owner is claimed (provisional names)
 extern UString gU5656B8; // original UString("Civilizations")
 extern UString gU5656C8; // original UString(".civ")
 extern UString gU530B88; // existing Empire Earth.cpp archive extension object
-// cdecl civilization helpers (the original's callers push zero and two arguments; the second returns an error code)
-void CivBuilderEditCurrentCivilization();
-long CivBuilderSaveCivilization(const UString& inName, bool inCampaign);
 // Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
 long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
 
