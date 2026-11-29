@@ -28,13 +28,12 @@ bool EEIsInContactRange(EEComplexUnit* inUnit, EEUnit* inTarget, float inDistanc
 // among theirs, then send inUnit there) (provisional names; types inferred)
 EEComplexUnit* EEFindFreeFarm(EEComplexUnit* inUnit, bool inFreeOnly, long* ioCount);  // bool: `cmp byte [ebp+0xc]`
 void EEWorkFarm(EEComplexUnit* inTarget, EEComplexUnit* inUnit);
-// EEUGAttackUnit.cpp's cdecl callees (provisional names; types inferred; the first is named by its assert)
-bool EEIsAttackReachable(EEComplexUnit* inUnit, EEComplexUnit* inTarget, U2DPoint<long>* outTile);
+// (EEIsAttackReachable and EEIsLineToUnitBlocked: the Rust hosts call ee_units_cgq_is_attack_reachable and
+// ee_units_lf_line_blocked, units round 16)
 // 0x24680c / 0x24240d (cdecl; EECPAttackSubGroupUnit::Flee's: a search window around inUnit; the heading from
 // inFrom to inTo) (provisional name)
 template <class T> class U2DRectangle;
 typedef U2DRectangle<long> EEAIAStarBounds;   // ee/EEAIAStarStorage.h
-bool EEIsLineToUnitBlocked(EEComplexUnit* inUnit, EEUnit* inTarget, EEUnit** outArg3, long* outArg4, long* outArg5);
 bool EEIsEnemyWithinRange(EEComplexUnit* inUnit);
 class GERectangle;
 long EEGetAttackFrameSet(EEComplexUnit* inUnit);

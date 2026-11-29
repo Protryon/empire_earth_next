@@ -38,10 +38,6 @@ public:
     // Copies another area's name, text, rectangle, anchor, select mode and ID (not its tile cache)
     // 0x1ba2b2 (EEScenarioManager 0x1b12ff; provisional name)
     void Copy(const EESMArea& inArea) { ee_scenario_en_area_copy(this, (void*)&inArea); }
-    // Copies the area's tiles out, rebuilding the cache when empty or unused for 3000 ticks; every cached read
-    // restarts the timer
-    // 0x1ba495: real typed cache/output family
-    void GetTiles(std::vector<U2DPoint<long> >& outTiles) { ee_scenario_en_area_tiles(this, &outTiles); }
     const UWideString& GetName() const { return this->mName; }  // inline (DuplicateArea 0x5b120d)
     // inline (COMDAT 0x17d381, first emitted by the editor's area screen; Reset 0x1afbb1 calls it) (provisional name)
     void SetAnchor(const U2DPoint<long>& inAnchor) { ee_scenario_en_area_set_anchor(this, inAnchor.mX, inAnchor.mY); }

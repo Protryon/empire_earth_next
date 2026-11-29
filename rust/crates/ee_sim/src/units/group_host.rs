@@ -163,6 +163,23 @@ impl GameGroups {
         if let Some(v) = crate::units::dm_group_view::group_plain(op, a, c) {
             return v;
         }
+        if op == EE_UNITS_GROUP_OP_SELECTABLE {
+            // the class's selectable body (units round 15, fork D; b the unit)
+            // SAFETY: the selection's live unit
+            return i64::from(
+                unsafe {
+                    crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
+                        (*crate::units::rec::unit(b)).mUnitClass as *mut _,
+                        std::ptr::null_mut(),
+                        b,
+                        0,
+                        0,
+                        std::ptr::null_mut(),
+                    )
+                } != 0,
+            );
+        }
         // SAFETY: the C++ switch reads live objects the bodies hand it
         unsafe { ee_units_group_host(op, a, b, c, d, io) }
     }
@@ -426,7 +443,7 @@ impl GroupHost for GameGroups {
     }
     fn goal_moves_together(&mut self, goal: u64) -> bool {
         // SAFETY: a live goal's kind byte
-        let kind = unsafe { *((goal as usize + layout().goal_kind as usize) as *const u8) };
+        let kind = unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) };
         kind == GOAL_LOCATION && crate::units::location::get(goal).group_movement
     }
     fn keeps(&mut self, test: u32, id: u32) -> bool {

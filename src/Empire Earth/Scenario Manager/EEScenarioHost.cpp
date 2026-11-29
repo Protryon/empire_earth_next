@@ -7,7 +7,6 @@
 #include <vector>
 #include "lle/LowLevelEngine.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEPhysics.h"
@@ -17,13 +16,9 @@
 #include "ee/EESMTrigger.h"
 #include "ee/EESMArea.h"
 #include "ee/EESMEffect.h"
-#include "ee/EEUnit.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EETown.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEScenarioCapture.h"
 #include "ee/EEScenarioHost.h"
 #include "ee/EESaveGameFiles.h"
 #include "lle/FSArchive.h"
@@ -52,8 +47,8 @@ extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_
     case EE_SCENARIO_READ_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(thePlayer), EE_UNITS_ECON_TOTAL_POPULATION, NULL, false, false, 0, 0, 0, 0.0f, NULL);
     case EE_SCENARIO_READ_POPULATION_LIMIT: return thePlayer->GetPopulationLimit(0);
     case EE_SCENARIO_READ_STATISTIC: return ee_units_stats_value(thePlayer->mSavedGroups.mStats, (unsigned long)inB, 1);
-    case EE_SCENARIO_READ_TIME: return EESMBits(gWorld.mScenarioManager->mTime);
-    case EE_SCENARIO_READ_TIME_OF_DAY: return EESMBits(gWorld.GetTimeOfDay());
+    case EE_SCENARIO_READ_TIME: return ee_scenario_f32_bits(gWorld.mScenarioManager->mTime);
+    case EE_SCENARIO_READ_TIME_OF_DAY: return ee_scenario_f32_bits(gWorld.GetTimeOfDay());
     case EE_SCENARIO_READ_DIFFICULTY: return gDifficultyLevel;
     case EE_SCENARIO_READ_CAPTURE_SEED: return ee_app_capture_active() ? ee_scenariocpp_capture(EE_SCENARIO_CAP_SEED, NULL, 0, 0) : -1;
     case EE_SCENARIO_READ_CONTINENT: return gContinentManager.GetContinentID(inA, inB);
@@ -61,7 +56,6 @@ extern "C" int64_t ee_scenariocpp_host_read(EESMHostContext* theContext, uint32_
     case EE_SCENARIO_READ_CATEGORY_IN_SET: return gUnitSetManager.Contains((long)inA, (unsigned long)inB);
     case EE_SCENARIO_READ_UNIT_SET_COUNT: return gUnitSetManager.GetSize();
     case EE_SCENARIO_READ_OBJECT_PICK: return ee_scenario_en_object_pick_unit_type(gWorld.mScenarioManager->GetScenarioObject((unsigned long)inA));
-    case EE_SCENARIO_READ_WORLD_POPULATION_LIMIT: return gWorld.mPlayerPopulationLimit;
     }
     return EESMObjectRead(theContext, inOp, inA, inB, inC, inD);   // the objects' and units' reads
 }
@@ -131,7 +125,7 @@ extern "C" int64_t ee_scenariocpp_world_read(EESMHostContext* inContext, uint32_
     switch (inOp) {
     case EE_SCENARIO_RX_OBJECT: return SMReadPtr(gWorld.mScenarioManager->GetScenarioObject((unsigned long)a[0]));
     case EE_SCENARIO_RX_FIND_OBJECT: return SMReadPtr(gWorld.mScenarioManager->FindObjectByID((long)a[0]));
-    case EE_SCENARIO_RX_OBJECT_EVALUATE: return SMReadOf<EESMObject>(a[0])->Evaluate(0);
+    case EE_SCENARIO_RX_OBJECT_EVALUATE: return ee_scenario_en_object_evaluate(SMReadOf<EESMObject>(a[0]), 0);
     case EE_SCENARIO_RX_OBJECT_UNIT_COUNT: return (int64_t)SMReadOf<EESMObject>(a[0])->mUnits.size();
     case EE_SCENARIO_RX_OBJECT_UNIT_AT: return (int64_t)SMReadOf<EESMObject>(a[0])->GetUnitAt((unsigned long)a[1]);
     case EE_SCENARIO_RX_OBJECT_ATTRIBUTE: return (int64_t)SMReadOf<EESMObject>(a[0])->GetAttribute();
@@ -147,7 +141,7 @@ extern "C" int64_t ee_scenariocpp_world_read(EESMHostContext* inContext, uint32_
     case EE_SCENARIO_RX_SET_CONTAINS: return SMReadOf<EEUnitSet>(a[0])->Contains((unsigned long)a[1]);
     case EE_SCENARIO_RX_CONDITION: return SMReadPtr(gWorld.mScenarioManager->GetCondition((unsigned long)a[0]));
     case EE_SCENARIO_RX_FIND_CONDITION: return SMReadPtr(gWorld.mScenarioManager->FindConditionByID((long)a[0]));
-    case EE_SCENARIO_RX_CONDITION_EVALUATE: return SMReadOf<EESMCondition>(a[0])->Evaluate();
+    case EE_SCENARIO_RX_CONDITION_EVALUATE: return ee_scenario_en_condition_evaluate(SMReadOf<EESMCondition>(a[0]));
     case EE_SCENARIO_RX_EFFECT_COPY:
         SMReadOf<EESMEffect>(a[0])->Copy(*inContext->mEffect);
         return 0;

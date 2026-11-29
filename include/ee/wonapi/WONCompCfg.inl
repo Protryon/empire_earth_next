@@ -110,11 +110,7 @@ static intptr_t CcHost(void* inFrame, EeWonCcOp op, void* c, intptr_t a, intptr_
 #include EE_WON_DRV(CompCfg_Sound)
     case O::BgReset: *(Background*)c = Background(); return 0;
     case O::BgImage: ((Background*)c)->mImage = (Image*)a; return 0;
-    case O::BgColor: ((Background*)c)->mColor = (int)a; return 0;
-    case O::BgBorder: ((Background*)c)->mBorderColor = (int)a; return 0;
-    case O::BgOffsets: ((Background*)c)->mUseOffsets = a != 0; return 0;
-    case O::BgStretch: ((Background*)c)->mStretchImage = a != 0; return 0;
-    case O::BgGrab: ((Background*)c)->mWantGrabBG = a != 0; return 0;
+    // (the background's plain members: compcfg.rs bg_out writes its record EeWonBackgroundRec, R6 WON GUI round 42)
     case O::AllocConfig: return CC_G(CcGive(SmartPtr<ConfigObject>(((ResourceConfigTable::ComponentConfigFactory)a)())));
     case O::AllocComp: return CC_G(CcGive(SmartPtr<Component>(((ResourceConfigTable::ComponentFactory)a)())));
     case O::Glue: return CC_GV(((ResourceConfigTable::GlueResourceFunc)a)((ResourceConfigTable*)c));

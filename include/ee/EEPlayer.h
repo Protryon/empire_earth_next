@@ -14,10 +14,6 @@
 #include "ee/EEResourceType.h"
 #include "rust/sim/records.h"
 class FSFile;
-// New (R5b.4, round 28): the Rust saves' file primitives (ee_units player_save.rs's READ_ULONG .. WRITE_BOOL and the
-// unsigned short's two, shared by the player's, the physics', the map's and the units' hosts; EEPlayer.cpp); -1 for
-// another operation
-int32_t EESavePrimitive(FSFile& inFile, int32_t inOp, EeUnitsPlayerSaveIo* io);
 // the same as a Rust host callback on an FSFile* context (the statistics', events' and queued improvements' saves)
 int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
 bool EESaveIsPrimitive(int32_t inOp);   // EEPlayer.cpp
@@ -158,7 +154,6 @@ public:
     void SetScenEditorObsoleted(bool inValue, bool inRecurse) { this->Walk(EeTechNodeOp::SetEditorObsoleted, inValue ? 1 : 0, inRecurse); }
     // obsolete (the obsolete event, unloading its unit media unless kept) or the flag cleared
     void SetObsolete(bool inValue, bool inKeepMedia) { this->Walk(EeTechNodeOp::SetObsolete, inValue ? 1 : 0, inKeepMedia); }
-    unsigned long GetNumUnitClasses() { return ee_tech_node_classes_count(this->mData); }
     int32_t Walk(EeTechNodeOp inOp, long inA = 0, bool inB = false, EEComplexUnit* inUnit = NULL);   // ee_tech_walk_node
 };
 typedef EETechTreeNode EETechnology;

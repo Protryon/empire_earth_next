@@ -81,6 +81,8 @@ pub enum EeWonCoreObject {
     HttpSession = 14,
     /// a `ServerContext*`'s [`ServerList`](crate::servctx::ServerList)
     Context = 15,
+    /// a `SmartRoutingConnection*`'s [`EeWonSmartRoute`](crate::smartroute::EeWonSmartRoute)
+    Smart = 16,
 }
 
 /// The socket op classes [`EeWonCoreHooks::new_socket_op`] makes.

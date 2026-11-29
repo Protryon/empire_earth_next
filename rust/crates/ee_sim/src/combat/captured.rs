@@ -181,40 +181,22 @@ pub unsafe extern "C" fn ee_combat_damage_effect_captured(input: *const EeCombat
     output
 }
 
-/// EEUnitClass::Regenerate, with its CBRG record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_regenerate_captured(input: *const EeCombatRegenerateIn) -> EeCombatRegenerateOut {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+/// EEUnitClass::Regenerate, with its CBRG record (no C++ caller: uc_scratch_view's).
+pub fn ee_combat_regenerate_captured(input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
     let output = regenerate(input);
     record(b"CBRG", input, &output);
     output
 }
 
-/// EEUnitClass::HealGarrison's timer, with its CBTM record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_timer_captured(input: *const EeCombatTimerIn) -> EeCombatTimerOut {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+/// EEUnitClass::HealGarrison's timer, with its CBTM record (no C++ caller: uc_scratch_view's).
+pub fn ee_combat_timer_captured(input: &EeCombatTimerIn) -> EeCombatTimerOut {
     let output = timer(input);
     record(b"CBTM", input, &output);
     output
 }
 
-/// a heal, with its CBHL record.
-///
-/// # Safety
-/// `input` must point to a valid record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_combat_heal_captured(input: *const EeCombatHealIn) -> EeCombatHealOut {
-    // SAFETY: the caller's contract
-    let input = unsafe { &*input };
+/// a heal, with its CBHL record (no C++ caller: uc_scratch_view's).
+pub fn ee_combat_heal_captured(input: &EeCombatHealIn) -> EeCombatHealOut {
     let output = heal(input);
     record(b"CBHL", input, &output);
     output

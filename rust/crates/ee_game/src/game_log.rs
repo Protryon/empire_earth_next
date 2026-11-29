@@ -42,7 +42,10 @@ fn physics() -> (u64, bool) {
     if ph == 0 {
         return (0, false);
     }
-    (h(O::EgGameTime, ph, &[]) as c_ulong as u64, h(O::EgGameOver, ph, &[]) != 0)
+    (
+        (crate::gamecpp::records::physics_saved(ph).mGameTime as c_ulong as i64) as c_ulong as u64,
+        (crate::gamecpp::records::physics_saved(ph).mGameOver as i64) != 0,
+    )
 }
 
 /// The log's file name in local time: "/game-%Y%m%d-%H%M%S.log".
@@ -431,7 +434,8 @@ fn gather_type(goal: P) -> u64 {
 
 /// Who took a unit: 0 a human's unit, 1 a computer player's, 2 none or the world's (player 0).
 fn killer(unit: P) -> usize {
-    let attacker = hp(O::EgLastAttacker, unit, &[]);
+    let attacker =
+        crate::gamecpp::records::cx(crate::gamecpp::records::un(unit).mComplexUnit as usize).mLastAttacker as usize;
     let owner = if attacker != 0 { hp(O::UnPlayer, attacker, &[]) } else { 0 };
     if owner == 0 || player_id(owner) == 0 {
         2

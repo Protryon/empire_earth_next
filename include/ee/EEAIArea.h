@@ -64,7 +64,6 @@ public:
     U2DPoint<long> GetHullClosestOutlinePoint(const U2DPoint<long>& inPoint)   // (HULL 2)
         { return EEAIArea::PointOf(ee_astar_area_hull_closest_outline_point(this, EEAIArea::HullPoint(inPoint))); }
     // the tiles' bounds in influence-table regions
-    void SetSerial(unsigned long inSerial) { this->serial = inSerial; }
     EeAStarAreaRecord* AreaRecord() { return this; }   // New (port): the record (ee_sim::astar cm_io.rs's layout)
 
 protected:

@@ -33,16 +33,11 @@ struct EeWorldLayout {
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
   uint64_t stats_fields;
-  /// `EeUnitsRtsMapFields` and `EeUnitsMapFields` in `EEMap`
-  uint64_t rts_map_fields;
+  /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
   uint64_t map_fields;
-  /// `mObjectKind` (a byte: ee_sim::units::kinds' `EE_OBJECT_*`)
-  uint64_t unit_object_kind;
-  /// `mTileNode` (the world's unit chain), `mNext` (the owner's list), `mTile`, `mPlayer`
-  uint64_t unit_tile_node;
-  uint64_t unit_next;
-  uint64_t unit_tile;
-  uint64_t unit_player;
+  /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
+  uint64_t rts_world_fields;
+  uint64_t world_fields;
   /// `mUnitClass`, `mComplexUnit`, `mStats`
   uint64_t unit_class;
   uint64_t unit_complex_unit;
@@ -68,34 +63,11 @@ struct EeWorldLayout {
   uint64_t complex_build_queue;
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
-  /// `EEUnitGoal::mKind` (a byte), `EEUnitGoal::mID` (an `unsigned long`), `EEUnitAction::mType` (a `uint32_t`)
-  uint64_t goal_kind;
-  uint64_t goal_id;
+  /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
+  /// `goal_kind_at`)
   uint64_t action_type;
-  /// `mPlayers` (17 pointers), `mMap`, `mNumPlayers` (an `unsigned long`), `EEWorld::mCurrentPlayer` (a `long`)
-  uint64_t world_players;
-  uint64_t world_map;
-  uint64_t world_num_players;
-  uint64_t world_current_player;
-  /// `RTSWorld::mGameSpeed` (a float), `mPopulationLimit` (a `long`); `EEWorld::mNumberOfWondersToWin` (an
-  /// `unsigned long`), `mGameOptions` (its address: an `EEGameOptions`)
-  uint64_t world_game_speed;
-  uint64_t world_population_limit;
-  uint64_t world_wonders_to_win;
+  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
   uint64_t world_game_options;
-  /// `EEWorld`'s flags (bools): `mVictoryEnabled`, `mGameScreenActive`, `mLoadingSavedGame`, `mCheatsEnabled`,
-  /// `mInCinematic`, `mUserPaused`, `mUsingCarbon`
-  uint64_t world_victory_enabled;
-  uint64_t world_game_screen_active;
-  uint64_t world_loading_saved_game;
-  uint64_t world_cheats_enabled;
-  uint64_t world_in_cinematic;
-  uint64_t world_user_paused;
-  uint64_t world_using_carbon;
-  /// `EEWorld::mTeamsLocked` (a bool)
-  uint64_t world_teams_locked;
-  /// `EEWorld::mClearing` (a bool: between the world's `Clear` and its end)
-  uint64_t world_clearing;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;
@@ -189,11 +161,12 @@ struct EeWorldLayout {
   uint64_t active_group_goal;
   /// `EeTownFields` in `EETown` (player_native.rs: the towns' save's counters and flags)
   uint64_t town_fields;
-  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`), `RTSUnit::mInUnitStore`
+  /// `RTSWorld::mUnits.mFirst` (the chain's first unit; a unit's next is its `mTileNode->mNext`)
   uint64_t world_units_first;
-  uint64_t unit_in_store;
   /// `EEFormation::mOrientation`: where the formation's `EeFormationFields` start (formations/units.rs; units round 14)
   uint64_t formation_fields;
+  /// `EeDataGraphicObjectFields` in `EEGraphicObject` (an `EEModel`)
+  uint64_t graphic_object_fields;
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;

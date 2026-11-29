@@ -203,11 +203,11 @@ fn world(kind: i32) -> World {
     for u in units.iter_mut() {
         u.class = addr(&*class);
         u.stats = addr(&*stats);
-        u.player = addr(&*player);
+        u.rts.mPlayer = addr(&*player) as *mut _;
         u.fields.mHitPoints = 40;
-        u.kind = 1;
+        u.rts.mObjectKind.mValue = 1;
     }
-    units[0].kind = 2;
+    units[0].rts.mObjectKind.mValue = 2;
     units[0].complex_unit = addr(&*units[0]);
     units[0].transform = moved(10.0, 20.0, 1.0);
     units[0].phys_scale = 0.5;

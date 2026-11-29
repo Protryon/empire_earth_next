@@ -49,11 +49,6 @@ inline EESEERust* EESEENewSliderChange(void* inLabel, const char* inFormat, floa
     return new EESEERust(ee_screens_see_new_slider(EE_SCREENS_SEE_SLIDER_CHANGE, inLabel, inFormat, inScale, inOffset));
 }
 
-// EESEECheckDisplay's mControls.push_back: a control shown while the check box is checked, else hidden
-inline void EESEEPushControl(EESEERust* inEvent, void* inControl)
-{
-    ee_screens_see_push_control(inEvent->mEvent, inControl);
-}
 
 // EESEEUseObjectArea(label, combo box, area control): the combo box refilled with the areas when the area control
 // is the one checked, else with the objects (FillScenarioComboBox), its first line picked

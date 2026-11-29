@@ -636,7 +636,7 @@ pub(crate) fn ug_timer_running() -> bool {
 // ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the
 // ee_sim views of their Rust records; a NULL object answers 0)
 
-use ee_sim::world::{ClassView, NodeView, StatsView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 use ee_sim::world_field;
 
 pub(crate) fn token() -> WorldRead {
@@ -774,6 +774,68 @@ pub(crate) fn unit_stats_button(unit: usize) -> usize {
     with_unit(unit, 0, |u| u.stats().map_or(0, |s| s.button_handle() as usize))
 }
 
+pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
+    node_data!(node, false, mMakesUnit)
+}
+/// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
+pub(crate) fn mf_node_calamity(rec: usize) -> i64 {
+    // SAFETY: the shim's contract: a live call record
+    let node = unsafe { (*form_call(rec)).mNode as usize };
+    node_data!(node, 0, mCalamity) as i64
+}
+pub(crate) fn sbt_node_kind(node: usize) -> i64 {
+    node_data!(node, 0, mKind) as i64
+}
+pub(crate) fn sbt_node_class(node: usize) -> i64 {
+    node_data!(node, 0, mUnitClass) as i64
+}
+pub(crate) fn sbt_node_makes_unit(node: usize) -> i64 {
+    node_data!(node, false, mMakesUnit) as i64
+}
+pub(crate) fn sbt_node_calamity(node: usize) -> i64 {
+    node_data!(node, 0, mCalamity) as i64
+}
+pub(crate) fn sbt_node_name_id(node: usize) -> i64 {
+    node_data!(node, 0, mNameID) as i64
+}
+pub(crate) fn mg_node_object(node: usize) -> usize {
+    with_node(node, 0, |n| world_field!(n.fields(), mButton) as usize)
+}
+pub(crate) fn mg_node_allowed(node: usize) -> bool {
+    with_node(node, false, |n| world_field!(n.fields(), mIsAllowed))
+}
+
+pub(crate) fn mg_player_observer(player: usize) -> bool {
+    let t = token();
+    // SAFETY: a live player or NULL
+    unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.observer())
+}
+pub(crate) fn mg_player_jit_on(player: usize) -> bool {
+    let t = token();
+    // SAFETY: as above
+    unsafe { PlayerView::of(&t, player as u64) }.is_some_and(|p| world_field!(p.fields(), mJITManufacturing))
+}
+
+/// `gWorld.mPlayers[gWorld.mCurrentPlayer]`'s saved numbers (NULL for none).
+fn current_player_saved() -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
+    let t = token();
+    WorldView::global(&t).and_then(|w| w.current_player()).map_or(core::ptr::null_mut(), |p| p.saved().ptr() as *mut _)
+}
+pub(crate) fn player_civilization_chosen() {
+    let s = current_player_saved();
+    if !s.is_null() {
+        // SAFETY: the current player's record
+        unsafe { (*s).mCivilizationChosen = true }
+    }
+}
+pub(crate) fn player_civilization_locked() {
+    let s = current_player_saved();
+    if !s.is_null() {
+        // SAFETY: as above
+        unsafe { (*s).mCivilizationLocked = true }
+    }
+}
+
 use crate::app::game_options::EeAppOptionsFields;
 
 /// `gWorld.mGameOptions`' record (its base, at the object's start) over `f` (`default` without a world).
@@ -817,9 +879,6 @@ pub(crate) fn mg_object_position(object: usize) -> i64 {
 }
 pub(crate) fn mg_object_id(object: usize) -> i64 {
     with_rec!(object, ButtonObject, ButtonF, |r| r.mID as i64)
-}
-pub(crate) fn mg_node_object(node: usize) -> usize {
-    with_node(node, 0, |n| world_field!(n.fields(), mButton) as usize)
 }
 
 /// `R(rec)->mMessage` (an `EESMDialogMessage*`).
@@ -888,12 +947,10 @@ pub(crate) fn with_world<R>(default: R, f: impl FnOnce(&WorldView<'_>) -> R) -> 
     WorldView::global(&t).map_or(default, |w| f(&w))
 }
 
-/// `gWorld.mGameScreenActive = active` (the layout's member of the world object).
+/// `gWorld.mGameScreenActive = active` (the world's record).
 fn set_game_screen_active(active: bool) {
-    let l = ee_sim::world::layout::layout();
-    if l.world_address != 0 {
-        // SAFETY: the world object's bool member
-        unsafe { *((l.world_address + l.world_game_screen_active) as usize as *mut u8) = active as u8 }
+    if ee_sim::world::layout::layout().world_address != 0 {
+        crate::gamecpp::records::g_fields().mGameScreenActive = active;
     }
 }
 

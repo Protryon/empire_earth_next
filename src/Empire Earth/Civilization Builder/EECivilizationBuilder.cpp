@@ -329,7 +329,7 @@ extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint6
 extern "C" void ee_screenscpp_civf_civ_set_name(uintptr_t inCtx)
 { CF(inCtx)->mPlayer->mCivilization.SetName(CF(inCtx)->mName); }
 extern "C" void ee_screenscpp_civf_civ_can_afford(uintptr_t inCtx, uint32_t inUpgrade)
-{ CF(inCtx)->mPlayer->mCivilization.CanAfford((EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost), NULL); }
+{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost), NULL); }
 extern "C" uint64_t ee_screenscpp_civf_cost() { return (uint64_t)EEScratch<unsigned long>(kScratchCFCost); }
 extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
 { return (uint64_t)CF(inCtx)->mPlayer->mCivilization.GetMaxPoints(); }

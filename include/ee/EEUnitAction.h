@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "rust/sim/units.h"   // the scripts' names (ee_units script.rs)
+#include "rust/sim/records.h"
 
 class UString;
 
@@ -15,7 +15,6 @@ class EEUnitAction {
 public:
     uint32_t mType;                         // the action id (5000 is the idle action)
 
-    static void* GetScript(const UString& inName) { return reinterpret_cast<void*>(static_cast<uintptr_t>(ee_units_script_get((const uint8_t*)(const char*)inName, inName.GetLength()))); }  // 0x22c7e0 (the script's handle; ee_units_script_find)
 
 private:
     EEUnitAction();                         // made only by the Rust scripts

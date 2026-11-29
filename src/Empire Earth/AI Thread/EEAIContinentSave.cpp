@@ -133,8 +133,6 @@ bool EEReadAreaBytes(const std::vector<unsigned char>& inBytes, EEAIArea& outAre
     return ee_astar_cm_read_area((uint64_t)(uintptr_t)&outArea, inBytes.empty() ? NULL : &inBytes[0], inBytes.size());
 }
 
-bool EERestoreContinentRegions() { return ee_astar_cm_restore_loaded(&gContinentManager.mRecord); }
-
 // ---------------------------------------------------------------------------------------------------------------
 // The continent manager's members that read the units' classes or the scenario manager (EEAIContinentManager.cpp
 // 0x1ed2c..0x29fcc was their unit; its passes, queries and objects are Rust: ee_sim::astar cm_passes.rs,

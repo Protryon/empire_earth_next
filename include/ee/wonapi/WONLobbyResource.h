@@ -212,7 +212,6 @@ private:
 
 // Server resources.
 
-extern unsigned long gLobbyAcceptTimeout; // DWORD, 20000 (provisional name)
 
 // Popup texts (declarations only).
 

@@ -29,6 +29,7 @@ use crate::tech::calamity_update::{
     kind, EeCalamityParams, EE_CALAMITY_BLOCKED_BY_IMMUNITY, EE_CALAMITY_EFFECT1, EE_CALAMITY_EFFECT2,
     EE_CALAMITY_SECONDARY_SOUND, EE_CALAMITY_SOUND,
 };
+use crate::world::unit_class_fields::{EeCxxGraphicEffect, EeCxxSoundObject};
 use std::os::raw::{c_long, c_ulong};
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
@@ -126,9 +127,10 @@ impl Default for EeCalamityData {
     }
 }
 
-/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order.
+/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
+/// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCalamityClassFields {
     pub mLifeTime: f32,
     pub mClassEnum: c_long,
@@ -197,6 +199,32 @@ pub struct EeCalamityClassFields {
     pub mMinimumInterval: f32,
     pub mMaximumInterval: f32,
     pub mSightBonus: f32,
+    /// the record's effects +0x94..+0xa0
+    pub mGraphicEffect1: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect2: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect3: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect4: *mut EeCxxGraphicEffect,
+    /// the record's sounds +0xd4, +0xd8
+    pub mSound: *mut EeCxxSoundObject,
+    pub mSecondarySound: *mut EeCxxSoundObject,
+    pub mFunctor: *mut EeCxxContagionFunctor,
+}
+
+impl Default for EeCalamityClassFields {
+    fn default() -> Self {
+        // SAFETY: every field is a number, a bool or a raw pointer: all zero is each one's default
+        unsafe { std::mem::zeroed() }
+    }
+}
+
+// SAFETY: the pointers are the C++ class's members, read and written only on the simulation thread
+unsafe impl Send for EeCalamityClassFields {}
+unsafe impl Sync for EeCalamityClassFields {}
+
+/// `EEContagionFunctor` (opaque; rust/cbindgen.toml's rename)
+#[repr(C)]
+pub struct EeCxxContagionFunctor {
+    _opaque: [u8; 0],
 }
 
 /// What the C++ knows of the class's effects and sounds when it asks: which are set

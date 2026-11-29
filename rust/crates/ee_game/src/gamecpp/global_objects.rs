@@ -276,11 +276,12 @@ struct ContinentManagerM {
     mRecord: EeAStarCmRecord,
 }
 
-/// `EEGameState`'s first members: the vtable pointer, the lock, the options.
+/// `EEGameState`'s first members: the vtable pointer, the lock, its record (`EeGameStateFields`), the options.
 #[repr(C)]
 struct GameStateM {
     vptr: *const c_void,
     mLock: *mut c_void,
+    fields: ee_sim::records::EeGameStateFields,
     mGameOptions: GameOptionsM,
 }
 

@@ -18,12 +18,7 @@ enum class EePhysCpp : uint32_t {
   CreateSaveLock,
   /// `mStartThreadMainLoop->Set()`
   StartMainLoop,
-  /// `mSpeed` (float)
-  Speed,
   SetSpeed,
-  TimerInterval,
-  TicksPerSecond,
-  TimerRunning,
   /// `mRandom.Generate()` (float)
   Random,
   RandomSeed,
@@ -83,10 +78,7 @@ enum class EePhysCpp : uint32_t {
   LogChecksumResponse,
   LogResponse,
   PauseGame,
-  ScenarioResult,
-  SetScenarioResult,
   ScenarioUpdate,
-  ScenarioShowingDialog,
   ScenarioCanShowDialog,
   ScenarioShowDialog,
   ScenarioReplaceUnit,
@@ -95,7 +87,6 @@ enum class EePhysCpp : uint32_t {
   /// (float)
   TimeOfDay,
   /// (float)
-  SetWindDirection,
   EnvironmentTick,
   UnitNext,
   UnitChecksum,

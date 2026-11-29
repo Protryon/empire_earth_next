@@ -70,12 +70,6 @@ inline bool EEGoalHasLocation(const EEUnitGoal* inGoal)
 {
     return inGoal != NULL && (inGoal->mKind == kGoalLocation || inGoal->mKind == kGoalHealUnit);
 }
-// such a goal's location goal members (ee_units goal_calls.rs): its location (GetLocation, SetLocation) and yaw
-// (GetYaw; a heal goal's is 0); 0, 0, 0 and 0 for another goal
-inline GE3DPoint EELocationGoalPoint(EEUnitGoal* inGoal) { return EEUnitGoal::PointOf(ee_units_goal_location_point_any(inGoal->Base())); }
-inline void EESetLocationGoalPoint(EEUnitGoal* inGoal, const GE3DPoint& inLocation)
-    { ee_units_goal_set_location_point_any(inGoal->Base(), inLocation.GetX(), inLocation.GetY(), inLocation.GetZ()); }
-inline float EELocationGoalYaw(EEUnitGoal* inGoal) { return ee_units_goal_location_yaw_any(inGoal->Base()); }
 // the old dynamic_cast<EEUGLoadTransport*>, <EEUGLoadGarrison*> and <EEUGLoadContainer*> (either)
 inline EEUGRust* EELoadTransportGoalCast(EEUnitGoal* inGoal)
 {

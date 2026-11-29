@@ -520,7 +520,7 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64, cc: 
             0
         }
         EE_SCREENS_UI_EV_POINTER_POST => {
-            c.ui_pointer_post(a);
+            c.ui_pointer_post(a as u32);
             0
         }
         EE_SCREENS_UI_EV_POINTER_SHOWN => c.ui_pointer_shown() as i64,

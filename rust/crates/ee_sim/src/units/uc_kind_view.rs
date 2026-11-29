@@ -61,7 +61,7 @@ fn goal_kind(goal: u64) -> Option<i64> {
         return None;
     }
     // SAFETY: a live goal's kind byte
-    Some(i64::from(unsafe { std::ptr::read((goal as usize + layout().goal_kind as usize) as *const u8) }))
+    Some(i64::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) }))
 }
 
 /// `unit->mInitialContactLocation = (f[0], f[1], f[2])`.

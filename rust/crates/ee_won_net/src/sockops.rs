@@ -80,12 +80,23 @@ pub struct RecvFromState {
     from: EeWonIpAddr,
 }
 
+/// A socket op's body from another crate (R6 WON lobby and network round 41: the lobby's `SendFileOp`, eexfer.rs):
+/// what the class's virtual `Start`, `Continue` and `CleanupHook` did, on this op (no borrow of its state is held
+/// over the calls).
+pub trait SocketBody {
+    fn start(&self, op: &EeWonSocketOp, timing: OpTiming) -> Status;
+    fn cont(&self, op: &EeWonSocketOp, timing: OpTiming) -> Status;
+    fn cleanup(&self);
+}
+
 /// An op's own state.
 #[derive(Default)]
 pub enum OpKind {
-    /// a socket op of a C++ class of its own (the lobby's `SendFileOp`, the tests' ops): its virtual `Continue`
+    /// a socket op of a C++ class of its own (the tests' ops): its virtual `Continue`
     #[default]
     Base,
+    /// a socket op whose class is a Rust body (no kind of its own: `class_kind` -1, no `Duplicate`)
+    Body(Box<dyn SocketBody>),
     /// `CloseOp`: its `Continue` closes the socket
     Close,
     /// the queue socket's queued close (`QueueCloseOp`): its `Continue` succeeds, with or without a socket
@@ -105,7 +116,7 @@ pub enum OpKind {
 /// The C++ object references a state holds (released with it).
 fn refs(kind: &OpKind) -> Vec<usize> {
     match kind {
-        OpKind::Base | OpKind::Close | OpKind::Nothing | OpKind::Connect(_) => vec![],
+        OpKind::Base | OpKind::Body(_) | OpKind::Close | OpKind::Nothing | OpKind::Connect(_) => vec![],
         OpKind::Send(s) => vec![s.data, s.message],
         OpKind::SendTo(s) => vec![s.data],
         OpKind::Recv(r) => vec![r.received, r.progress, r.message],
@@ -280,7 +291,7 @@ impl EeWonSocketOp {
     pub fn class_kind(&self) -> i32 {
         type K = EeWonCoreSocketOp;
         let k = match self.kind() {
-            OpKind::Base => return -1,
+            OpKind::Base | OpKind::Body(_) => return -1,
             OpKind::Close => K::Close,
             OpKind::Nothing => K::QueueClose,
             OpKind::Send(s) if s.is_msg => K::SendMsg,
@@ -312,6 +323,19 @@ impl EeWonSocketOp {
         crate::cppcore::new_socket_op(kind, self.socket(), null_mut(), std::ptr::null(), size)
     }
 
+    /// The body's object while the op holds it (its virtuals run through it, outside any borrow of the state).
+    fn body(&self) -> Option<*const dyn SocketBody> {
+        match self.kind() {
+            OpKind::Body(b) => Some(&**b as *const dyn SocketBody),
+            _ => None,
+        }
+    }
+
+    /// Makes the op one of a Rust body's class (its old state's references given back).
+    pub fn set_body(&self, body: Box<dyn SocketBody>) {
+        self.set_kind(OpKind::Body(body));
+    }
+
     fn set_kind(&self, kind: OpKind) {
         let old = std::mem::replace(self.kind(), kind);
         self.release_kind(old);
@@ -328,6 +352,10 @@ impl EeWonSocketOp {
 
     /// The virtual `Start` of the op's class.
     pub fn op_start(&self, timing: OpTiming) -> Status {
+        if let Some(b) = self.body() {
+            // SAFETY: the body lives as long as the op's state, which only the op's runner replaces
+            return unsafe { (*b).start(self, timing) };
+        }
         match self.kind() {
             OpKind::Send(s) if s.is_msg => self.send_msg_start(timing),
             OpKind::Send(s) => {
@@ -363,10 +391,14 @@ impl EeWonSocketOp {
         if matches!(self.kind(), OpKind::Nothing) {
             return WS_SUCCESS;
         }
+        if let Some(b) = self.body() {
+            // SAFETY: as `op_start`
+            return unsafe { (*b).cont(self, timing) };
+        }
         let Some(sock) = self.socket_object() else { return WS_ASYNC_SOCKET_INVALID_SOCKET };
         let left = || timing.time_left(ops::tick());
         match self.kind() {
-            OpKind::Base | OpKind::Nothing => WS_SUCCESS,
+            OpKind::Base | OpKind::Body(_) | OpKind::Nothing => WS_SUCCESS,
             OpKind::Close => {
                 sock.close();
                 WS_SUCCESS
@@ -1026,6 +1058,12 @@ pub unsafe extern "C" fn ee_won_socketop_cleanup(
     cpp_op: *mut c_void,
     status: std::ffi::c_long,
 ) {
+    // a body's class overrides it (SendFileOp's closed its file, without the base's)
+    if let Some(b) = op!(o).body() {
+        // SAFETY: as `op_start`
+        unsafe { (*b).cleanup() };
+        return;
+    }
     if op!(o).in_socket_thread() {
         // SAFETY: the op is live
         unsafe { crate::apicore::ee_won_api_socket_op(cpp_op, false) };

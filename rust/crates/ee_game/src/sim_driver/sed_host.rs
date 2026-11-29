@@ -118,7 +118,6 @@ pub enum EeSimDriverSed {
     UnitBuildGate,
     // the actions and messages
     SeaNew,
-    SeaAction,
     PaintNew,
     PaintSetArea,
     PostAction,
@@ -139,19 +138,6 @@ pub enum EeSimDriverSed {
     MapGetTile,
     TerrainColorType,
     ViewportRect,
-    WorldMaxPlayers,
-    WorldPopulationLimit,
-    WorldWondersToWin,
-    WorldVictoryEnabled,
-    WorldTeamsLocked,
-    WorldCheatsEnabled,
-    WorldImprovementsAllowed,
-    WorldUsingCarbon,
-    OptionsUnitLimit,
-    OptionsWondersForVictory,
-    OptionsVictory,
-    OptionsLockTeams,
-    OptionsCheatCodes,
     OptionsPlayerColor,
     OptionsPlayerB36,
     PlayerName,
@@ -159,18 +145,12 @@ pub enum EeSimDriverSed {
     PlayerResourceCap,
     PlayerEnemy,
     PlayerPurchasedUpgrades,
-    PlayerAvailablePoints,
     NodeUnitPlayer,
-    UnitIsEditorSelected,
     // the ghosts
     GhostsChanged,
     GhostCount,
     GhostAt,
     GhostCreate,
-    GhostSetTileX,
-    GhostSetTileY,
-    GhostTileX,
-    GhostTileY,
     GhostUnitType,
     GhostTileSize,
     GhostSetFarmSlot,
@@ -178,7 +158,6 @@ pub enum EeSimDriverSed {
     GhostSetTransformation,
     GhostFillSquare,
     GhostLocationToTile,
-    GhostSetCanPlace,
     // the scenario manager
     SmTriggerCount,
     SmTriggerAt,
@@ -195,13 +174,6 @@ pub enum EeSimDriverSed {
     SmTimedCount,
     SmTimedEffect,
     SmTimedTime,
-    SmNextTriggerId,
-    SmNextConditionId,
-    SmNextEffectId,
-    SmNextObjectId,
-    SmNextAreaId,
-    SmShowDebugIds,
-    SmSetShowDebugIds,
     SmGetNames,
     NamesNew,
     NamesCount,
@@ -228,7 +200,6 @@ pub enum EeSimDriverSed {
     SmMoveEntry,
     SmDeleteEntry,
     SmDuplicateEntry,
-    TriggerFields,
     TriggerName,
     TriggerText,
     TriggerConditionCount,
@@ -244,18 +215,10 @@ pub enum EeSimDriverSed {
     TriggerSetConditionDuration,
     TriggerSetName,
     TriggerSetText,
-    WrapperValue,
-    WrapperOperator,
-    WrapperIsNot,
-    WrapperDelay,
-    WrapperEffectIndex,
-    WrapperEffectOperator,
-    ConditionFields,
     ConditionName,
     ConditionText,
     ConditionChatText,
     ConditionSetChatText,
-    EffectFields,
     EffectName,
     EffectText,
     EffectMessage,
@@ -269,13 +232,11 @@ pub enum EeSimDriverSed {
     EffectObjectAt,
     EffectClearObjects,
     EffectPushObject,
-    ObjectFields,
     ObjectName,
     ObjectUnitCount,
     ObjectUnitAt,
     AreaName,
     AreaText,
-    AreaId,
     AreaSelectMode,
     AreaHasRectangle,
     AreaRect,
@@ -334,10 +295,6 @@ pub enum EeSimDriverSed {
     CivTimer,
     CivBlink,
     CivName,
-    CivAvailablePoints,
-    CivMaxPoints,
-    CivUnchanged,
-    CivNoPointsAdded,
     CivPurchasedCount,
     CivPurchasedAt,
     CivDeferredCount,
@@ -354,8 +311,6 @@ pub enum EeSimDriverSed {
     UpgradesAt,
     UpgradesFree,
     NarrowNew,
-    SetAllowCustomCivs,
-    SetScenarioGame,
     // the steps' action and end (sed_run.rs)
     C12ActionNew,
     C12DoneNew,
@@ -738,7 +693,8 @@ pub fn sea_new(kind: u32, object: usize, a: &[c_long]) -> usize {
 
 /// An EESEARust's Rust action (`mAction`).
 pub fn sea_action(action: usize) -> usize {
-    h(O::SeaAction, action, &[]) as usize
+    // SAFETY: the live action's record
+    unsafe { (*crate::screens::editor_seax::ga_fields(action)).mAction as usize }
 }
 
 /// `gUserInterface->PostAction`.
@@ -763,7 +719,7 @@ pub fn record(kind: i64, id: Option<c_ulong>) -> usize {
 
 /// The scenario manager.
 pub fn sm() -> usize {
-    gc::h(gc::O::PsWorldScenario, 0, &[]) as usize
+    gc::records::g_fields().mScenarioManager as usize
 }
 
 /// The scenario manager's name list `which` (GetNames).

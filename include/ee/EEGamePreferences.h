@@ -8,7 +8,6 @@
 // Requires ee/EEGameOptions.h (and lle/UString.h, lle/UWideString.h).
 #include "ee/EEGameOptions.h"
 #include "rust/game/records.h"
-#include "rust/game/gamecpp.h"
 
 // The preference values (sizeof 0x5e0 in the original): the ctor 0x1324f8 (the defaults: ee_app settings.rs) and the
 // dtor 0x132466 are out of line in Empire Earth's preferences unit; the copy ctor is implicit (the game settings unit's
@@ -27,7 +26,6 @@ public:
     long GetNetworkAdapter() const { return this->mNetworkAdapter; }
     long GetScreenID() const { return this->mScreenID; }  // inline (Empire Earth.cpp loads it into a register first; 0x14382b)
     long GetScreenMode() const { return this->mScreenMode; }  // inline (same sign: 0x14265e ActivateScreen)
-    float GetSideScrollSpeed() const { return this->mSideScrollSpeed; }  // inline (EEAScroll 0x478e loads it first)
     bool GetFullScreen() const { return this->mFullScreen; }  // inline (Empire Earth.cpp 0x140306/0x1444d0)
 
     EEGameOptions mGameOptions;             // +0x000 (the single-player random map starts from it)
@@ -71,11 +69,11 @@ public:
     // `lea eax, [ecx+4]` (provisional name)
     EEGameSettings& GetSettings() { return this->mSettings; }
     // Remembers the options of a new random-map game as the last game options, then saves the preferences
-    void SetLastGameOptions(const EEGameOptions& inOptions) { ee_gamecpp_prefs_set_last_options(this, &inOptions); }
+    void SetLastGameOptions(const EEGameOptions& inOptions);
     // Writes every game setting to config.yaml, then the game options; returns the first failure (0 when every value
     // was written)
     // 0x135943: writes the settings to config.yaml (the settings' Ok
-    long Save() { return ee_gamecpp_prefs_save(this); }
+    long Save();
                                             // returns its result)
     // (provisional names)
     long Load();                            // 0x1328dd: reads the settings from config.yaml (defaults where missing)

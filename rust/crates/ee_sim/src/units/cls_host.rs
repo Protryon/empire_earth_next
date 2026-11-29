@@ -134,8 +134,6 @@ pub const EE_UNITS_CLS_HOME_BASE: i32 = 20;
 pub const EE_UNITS_CLS_FLIGHT_TARGET: i32 = 21;
 /// unit `a`'s `DropPath()`
 pub const EE_UNITS_CLS_DROP_PATH: i32 = 22;
-/// class `b`'s `AddWaypointAt(unit a, io.p, c != 0)`
-pub const EE_UNITS_CLS_ADD_WAYPOINT: i32 = 23;
 /// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
 pub const EE_UNITS_CLS_PATH_TOWARD: i32 = 24;
 /// class `b`'s `FlyToGoal(io.p, unit a)`
@@ -154,10 +152,6 @@ pub const EE_UNITS_CLS_UNITS_NEAR: i32 = 30;
 pub const EE_UNITS_CLS_COMMAND_TYPE: i32 = 31;
 /// class `b`'s `GetGroundHeight(io.p, &io.f)`
 pub const EE_UNITS_CLS_GROUND_HEIGHT: i32 = 32;
-/// class `b`'s `IsBombOnTarget(unit a)`
-pub const EE_UNITS_CLS_BOMB_ON_TARGET: i32 = 33;
-/// class `b`'s `IsAwayFromGoal(unit a)`
-pub const EE_UNITS_CLS_AWAY_FROM_GOAL: i32 = 34;
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 pub const EE_UNITS_CLS_PROJECTILE_CATEGORY: i32 = 35;
 /// unit `a`'s attack goal has a target with hit points
@@ -546,8 +540,8 @@ impl FlightHost for ClsGame {
         let mut io = EeUnitsClsIo::default();
         self.call(EE_UNITS_CLS_DROP_PATH, unit, 0, 0, 0, &mut io);
     }
-    fn add_waypoint(&mut self, class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
-        self.point_op(EE_UNITS_CLS_ADD_WAYPOINT, unit, class, i64::from(snap), point, Ge3DPoint::default());
+    fn add_waypoint(&mut self, _class: u64, unit: u64, point: Ge3DPoint, snap: bool) {
+        crate::units::cls_move_host::ee_units_mv_add_waypoint_at(unit, point.x, point.y, point.z, u8::from(snap));
     }
     fn path_toward(&mut self, _class: u64, unit: u64, from: Ge3DPoint, to: Ge3DPoint, snap: bool) {
         // PathToward's one call
@@ -679,10 +673,10 @@ impl ConditionHost for ClsGame {
         height
     }
     fn bomb_on_target(&mut self, class: u64, unit: u64) -> bool {
-        self.ask(EE_UNITS_CLS_BOMB_ON_TARGET, unit, class) != 0
+        crate::units::ucn_noted::ee_units_ucn_bomb_on_target(class, unit)
     }
     fn away_from_goal(&mut self, class: u64, unit: u64) -> bool {
-        self.ask(EE_UNITS_CLS_AWAY_FROM_GOAL, unit, class) != 0
+        crate::units::ucn_noted::ee_units_ucn_away_from_goal(class, unit)
     }
     fn projectile_category(&mut self, class: u64) -> i32 {
         self.ask(EE_UNITS_CLS_PROJECTILE_CATEGORY, 0, class) as i32

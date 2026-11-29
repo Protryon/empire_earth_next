@@ -301,7 +301,7 @@ pub(crate) fn game_host() -> impl LfHost {
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
 
     extern "C" {
@@ -312,12 +312,20 @@ mod game {
 
     impl LfHost for Game {
         fn lf(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
-            // SAFETY (both): inside the C++ call that handed over its live objects
+            // SAFETY (both): inside the C++ call that handed over its live objects (the stats' wonder set: its record,
+            // units round 15)
             if op == crate::units::uu_fill::EE_UNITS_LF_ALLIED {
                 // unit `a`'s player not at war with unit `b`'s
                 return i64::from(unsafe { crate::units::cu_view::units_enemy_state(a, b) } == 0);
             }
-            unsafe { ee_units_lf_host(op, a, b, c, d, f) }
+            unsafe {
+                match op {
+                    crate::units::uu_fill::EE_UNITS_LF_WONDER_SET => {
+                        (*crate::units::rec::stats(a)).mWonderUnitSet as i64
+                    }
+                    _ => ee_units_lf_host(op, a, b, c, d, f),
+                }
+            }
         }
         fn tile_top_above(&mut self, x: i32, y: i32, height: f32, bare: bool) -> (bool, u64) {
             let mut wall = 0u64;

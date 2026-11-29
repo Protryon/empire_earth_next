@@ -65,6 +65,7 @@
 #include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
 #include "ee/EEUnitRegions.h"
+#include "rust/sim/scenario.h"
 
 // The state is Rust's (ee_ai units_state.rs: the held set, the events, the forwarding, the enemy memory, the reflexes,
 // the limits, the danger layers, the bindings' scratch, ai.wall_route's path requests; units_bind.rs, units_more.rs,
@@ -273,7 +274,7 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_EVENT_EFFECT:
         return EEEvent::Get((long)a)->GetEffect((unsigned long)b);
     case EE_AI_UNITS_HOST_EFFECT_FIELDS:
-        return EECPUnitsEffectBits(EEEvent::GetEventEffect((unsigned long)a));
+        return EECPUnitsEffectBits((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)a));
     case EE_AI_UNITS_HOST_TAKE_RESOURCE: ((EEPlayer*)(uintptr_t)a)->TakeResource((long)b, (long)c);
         return 0;
     case EE_AI_UNITS_HOST_ADD_RESOURCE: ((EEPlayer*)(uintptr_t)a)->AddResource((long)b, (long)c);

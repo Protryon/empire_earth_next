@@ -696,9 +696,6 @@ constexpr static const int32_t EE_UNITS_CZ_TILE_CONTINENT = 9;
 /// `gContinentManager.GetContinent(unit a, kAIPathLandMass)`
 constexpr static const int32_t EE_UNITS_CZ_UNIT_CONTINENT = 10;
 
-/// `EEBlockTakes(a, v0, v1, v2, v3, v3, 0)`
-constexpr static const int32_t EE_UNITS_CZ_BLOCK_TAKES = 11;
-
 /// `gWorld.mMap->GetTile(v0, v1)`
 constexpr static const int32_t EE_UNITS_CZ_TILE = 12;
 
@@ -947,120 +944,6 @@ constexpr static const int32_t EE_UNITS_COND_MINE_DEPLETED = 46;
 /// unit `a`'s goal (`GetGoal()`) is an attack goal whose target has hit points
 constexpr static const int32_t EE_UNITS_COND_SECONDARY_TARGET = 47;
 
-/// `EEUnitClass::ActionChanged`
-constexpr static const size_t EE_UNITS_BODY_ACTION_CHANGED = 0;
-
-/// `EEUnitClass::AddToRegion`
-constexpr static const size_t EE_UNITS_BODY_ADD_TO_REGION = 1;
-
-/// `EEUnitClass::AddToTile`
-constexpr static const size_t EE_UNITS_BODY_ADD_TO_TILE = 2;
-
-/// `EEUnitClass::AdjustPath`
-constexpr static const size_t EE_UNITS_BODY_ADJUST_PATH = 3;
-
-/// `EEUnitClass::BadlyHurt`
-constexpr static const size_t EE_UNITS_BODY_BADLY_HURT = 4;
-
-/// `EEUnitClass::CallParatroopPlane`
-constexpr static const size_t EE_UNITS_BODY_CALL_PARATROOP_PLANE = 5;
-
-/// `EEUnitClass::CanAttackMove`
-constexpr static const size_t EE_UNITS_BODY_CAN_ATTACK_MOVE = 6;
-
-/// `EEUnitClass::CargoAdded`
-constexpr static const size_t EE_UNITS_BODY_CARGO_ADDED = 7;
-
-/// `EEUnitClass::CargoRemoved`
-constexpr static const size_t EE_UNITS_BODY_CARGO_REMOVED = 8;
-
-/// `EEUnitClass::CargoUnloaded`
-constexpr static const size_t EE_UNITS_BODY_CARGO_UNLOADED = 9;
-
-/// `EEUnitClass::CheckGroundImpact`
-constexpr static const size_t EE_UNITS_BODY_CHECK_GROUND_IMPACT = 10;
-
-/// `EEUnitClass::CheckWaterImpact`
-constexpr static const size_t EE_UNITS_BODY_CHECK_WATER_IMPACT = 11;
-
-/// `EEUnitClass::CreateUnit`
-constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT = 12;
-
-/// `EEUnitClass::CreateUnitAt`
-constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT_AT = 13;
-
-/// `EEUnitClass::FliesOver`
-constexpr static const size_t EE_UNITS_BODY_FLIES_OVER = 14;
-
-/// `EEUnitClass::GateReplaced`
-constexpr static const size_t EE_UNITS_BODY_GATE_REPLACED = 15;
-
-/// `EEUnitClass::GetSoundParameters`
-constexpr static const size_t EE_UNITS_BODY_GET_SOUND_PARAMETERS = 16;
-
-/// `EEUnitClass::GetUnloadFailedTextID`
-constexpr static const size_t EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID = 17;
-
-/// `EEUnitClass::GroundLocation`
-constexpr static const size_t EE_UNITS_BODY_GROUND_LOCATION = 18;
-
-/// `EEUnitClass::HasSunk`
-constexpr static const size_t EE_UNITS_BODY_HAS_SUNK = 19;
-
-/// `EEUnitClass::IsBuilding`
-constexpr static const size_t EE_UNITS_BODY_IS_BUILDING = 20;
-
-/// `EEUnitClass::IsLandBuilding`
-constexpr static const size_t EE_UNITS_BODY_IS_LAND_BUILDING = 21;
-
-/// `EEUnitClass::IsPartLeftOut`
-constexpr static const size_t EE_UNITS_BODY_IS_PART_LEFT_OUT = 22;
-
-/// `EEUnitClass::IsPickable`
-constexpr static const size_t EE_UNITS_BODY_IS_PICKABLE = 23;
-
-/// `EEUnitClass::IsSelectable`
-constexpr static const size_t EE_UNITS_BODY_IS_SELECTABLE = 24;
-
-/// `EEUnitClass::LaunchProjectile`
-constexpr static const size_t EE_UNITS_BODY_LAUNCH_PROJECTILE = 25;
-
-/// `EEUnitClass::LoadMedia`
-constexpr static const size_t EE_UNITS_BODY_LOAD_MEDIA = 26;
-
-/// `EEUnitClass::LocationToTile`
-constexpr static const size_t EE_UNITS_BODY_LOCATION_TO_TILE = 27;
-
-/// `EEUnitClass::RemoveFromRegion`
-constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_REGION = 28;
-
-/// `EEUnitClass::RemoveFromTile`
-constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_TILE = 29;
-
-/// `EEUnitClass::SimpleUnitCreated`
-constexpr static const size_t EE_UNITS_BODY_SIMPLE_UNIT_CREATED = 30;
-
-/// `EEUnitClass::UnitCreated`
-constexpr static const size_t EE_UNITS_BODY_UNIT_CREATED = 31;
-
-/// `EEUnitClass::UnloadAt`
-constexpr static const size_t EE_UNITS_BODY_UNLOAD_AT = 32;
-
-/// `EEUnitClass::UnloadMedia`
-constexpr static const size_t EE_UNITS_BODY_UNLOAD_MEDIA = 33;
-
-/// `EEUnitClass::Update`
-constexpr static const size_t EE_UNITS_BODY_UPDATE = 34;
-
-/// `EEUnitClass::UpdateEffects`
-constexpr static const size_t EE_UNITS_BODY_UPDATE_EFFECTS = 35;
-
-/// `EEUnitClass::Virtual70`
-constexpr static const size_t EE_UNITS_BODY_VIRTUAL70 = 36;
-
-/// The number of dispatched virtuals.
-constexpr static const size_t EE_UNITS_BODY_COUNT = 37;
-
 /// `gContinentManager.IsNextToArea(c, d, a)`
 constexpr static const int32_t EE_UNITS_CLS_NEXT_TO_AREA = 1;
 
@@ -1127,9 +1010,6 @@ constexpr static const int32_t EE_UNITS_CLS_FLIGHT_TARGET = 21;
 /// unit `a`'s `DropPath()`
 constexpr static const int32_t EE_UNITS_CLS_DROP_PATH = 22;
 
-/// class `b`'s `AddWaypointAt(unit a, io.p, c != 0)`
-constexpr static const int32_t EE_UNITS_CLS_ADD_WAYPOINT = 23;
-
 /// class `b`'s `PathToward(unit a, io.p, io.q, c != 0)`
 constexpr static const int32_t EE_UNITS_CLS_PATH_TOWARD = 24;
 
@@ -1156,12 +1036,6 @@ constexpr static const int32_t EE_UNITS_CLS_COMMAND_TYPE = 31;
 
 /// class `b`'s `GetGroundHeight(io.p, &io.f)`
 constexpr static const int32_t EE_UNITS_CLS_GROUND_HEIGHT = 32;
-
-/// class `b`'s `IsBombOnTarget(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_BOMB_ON_TARGET = 33;
-
-/// class `b`'s `IsAwayFromGoal(unit a)`
-constexpr static const int32_t EE_UNITS_CLS_AWAY_FROM_GOAL = 34;
 
 /// class `b`'s `mProjectileClass`' `mCategory` (-1: none)
 constexpr static const int32_t EE_UNITS_CLS_PROJECTILE_CATEGORY = 35;
@@ -1274,9 +1148,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_PATH_ATTEMPTS = 50;
 /// goal `b`'s `GetSidestepCount()`
 constexpr static const int32_t EE_UNITS_CLS_MV_SIDESTEP = 51;
 
-/// goal `b`'s `SetGroupPathState(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_GROUP_PATH_STATE = 52;
-
 /// goal `b`'s `GetAttackTarget()->GetComplexUnit()`
 constexpr static const int32_t EE_UNITS_CLS_MV_ATTACK_TARGET = 53;
 
@@ -1360,9 +1231,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_GATHER_RESOURCE = 210;
 
 /// unit `b`'s `mResourceType == kResourceWood`
 constexpr static const int32_t EE_UNITS_CLS_MV_RESOURCE_IS_WOOD = 211;
-
-/// goal `b`'s `SetSidestepCount(c)`
-constexpr static const int32_t EE_UNITS_CLS_MV_SET_SIDESTEP = 212;
 
 /// `unit->mBoundedPathTiles.push_back((io.a, io.b))`
 constexpr static const int32_t EE_UNITS_CLS_MV_PUSH_BOUNDED = 213;
@@ -4532,12 +4400,6 @@ constexpr static const int32_t EE_UNITS_DOP_CONTACTS_UNIT = 343;
 /// the scratch contacts' entry `b`'s unit's `AddContact((EEComplexUnit*)a)`
 constexpr static const int32_t EE_UNITS_DOP_CONTACTS_ADD = 344;
 
-/// the doppelganger's `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_FIELDS = 10000;
-
-/// `dynamic_cast<EEComplexDoppelganger*>(a)`'s `EeUnitsComplexDopFields` base
-constexpr static const int32_t EE_UNITS_DOP_OTHER_FIELDS = 10001;
-
 /// `mTransformation = dynamic_cast<EEComplexDoppelganger*>(a)->mTransformation`
 constexpr static const int32_t EE_UNITS_DOP_COPY_TRANSFORMATION = 10002;
 
@@ -5918,9 +5780,6 @@ constexpr static const uint64_t TOWN_CENTER = 35;
 
 constexpr static const uint64_t CAPITOL = 41;
 
-/// the game options' `mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_GAME_OVER_SCENARIO = 1;
-
 /// the rules' `mGameOptions.mDefeatWithoutRecovery`
 constexpr static const int32_t EE_UNITS_GAME_OVER_DEFEAT_RULE = 2;
 
@@ -6289,6 +6148,9 @@ constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT = 4021;
 
 /// `sprintf(theText, "The Object Type was %s", mUnitClass->mName)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT = 4023;
+
+/// `(const char*)mUnitClass->mName` (units round 16: the text above is formatted in ghost_scratch_view.rs)
+constexpr static const int32_t EE_UNITS_GHOST_M_CLASS_NAME = 4040;
 
 /// checksum `a`'s `AddChecksum(theText, b)`
 constexpr static const int32_t EE_UNITS_GHOST_M_CHECKSUM_ADD = 4022;
@@ -6954,119 +6816,6 @@ constexpr static const uint32_t EE_UNITS_IMPROVEMENT_DO_UPGRADE_LOAD = 5;
 
 constexpr static const uint32_t EE_UNITS_IMPROVEMENT_DO_UPGRADE_SAVE = 6;
 
-/// The goal classes (`EEUG*`).
-constexpr static const uint32_t EE_GOAL_KIND_LOCATION = 1;
-
-constexpr static const uint32_t EE_GOAL_KIND_ATTACK_UNIT = 2;
-
-constexpr static const uint32_t EE_GOAL_KIND_ATTACK_GROUND = 4;
-
-constexpr static const uint32_t EE_GOAL_KIND_BUILD_REPAIR = 8;
-
-constexpr static const uint32_t EE_GOAL_KIND_GATHER = 16;
-
-constexpr static const uint32_t EE_GOAL_KIND_LOAD_CONTAINER = 32;
-
-constexpr static const uint32_t EE_GOAL_KIND_LOAD_TRANSPORT = 64;
-
-constexpr static const uint32_t EE_GOAL_KIND_UNLOAD_TRANSPORT = 128;
-
-constexpr static const uint32_t EE_GOAL_KIND_PATROL = 256;
-
-constexpr static const uint32_t EE_GOAL_KIND_EXPLORE = 512;
-
-constexpr static const uint32_t EE_GOAL_KIND_CAST_CALAMITY = 1024;
-
-constexpr static const uint32_t EE_GOAL_KIND_LOAD_GARRISON = 2048;
-
-constexpr static const uint32_t EE_GOAL_KIND_HEAL_UNIT = 4096;
-
-/// The unit classes (`EEUC*`).
-constexpr static const uint64_t EE_CLASS_KIND_AMBIENT = 1;
-
-constexpr static const uint64_t EE_CLASS_KIND_RESOURCE = 2;
-
-constexpr static const uint64_t EE_CLASS_KIND_BUILDING = 4;
-
-constexpr static const uint64_t EE_CLASS_KIND_LANDABLE = 8;
-
-constexpr static const uint64_t EE_CLASS_KIND_AIRPLANE = 16;
-
-constexpr static const uint64_t EE_CLASS_KIND_NAVAL = 32;
-
-constexpr static const uint64_t EE_CLASS_KIND_LAND = 64;
-
-constexpr static const uint64_t EE_CLASS_KIND_BASIC_CITIZEN = 128;
-
-constexpr static const uint64_t EE_CLASS_KIND_LAND_CITIZEN = 256;
-
-constexpr static const uint64_t EE_CLASS_KIND_NAVAL_CITIZEN = 512;
-
-constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER = 1024;
-
-constexpr static const uint64_t EE_CLASS_KIND_PROJECTILE = 2048;
-
-constexpr static const uint64_t EE_CLASS_KIND_BOMB = 4096;
-
-constexpr static const uint64_t EE_CLASS_KIND_MISSILE = 8192;
-
-constexpr static const uint64_t EE_CLASS_KIND_TORPEDO = 16384;
-
-constexpr static const uint64_t EE_CLASS_KIND_BASIC_PRIEST = 32768;
-
-constexpr static const uint64_t EE_CLASS_KIND_LAND_PRIEST = 65536;
-
-constexpr static const uint64_t EE_CLASS_KIND_NAVAL_PRIEST = 131072;
-
-constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_PRIEST = 262144;
-
-constexpr static const uint64_t EE_CLASS_KIND_NAVAL_BUILDING = 524288;
-
-constexpr static const uint64_t EE_CLASS_KIND_MINING_BUILDING = 1048576;
-
-constexpr static const uint64_t EE_CLASS_KIND_GATE = 2097152;
-
-constexpr static const uint64_t EE_CLASS_KIND_BUILDING_PRIEST = 4194304;
-
-constexpr static const uint64_t EE_CLASS_KIND_SPACE_BUILDING = 8388608;
-
-constexpr static const uint64_t EE_CLASS_KIND_SUBMERGED_NAVAL = 16777216;
-
-constexpr static const uint64_t EE_CLASS_KIND_SEA_ANIMAL = 33554432;
-
-constexpr static const uint64_t EE_CLASS_KIND_AIR_ANIMAL = 67108864;
-
-constexpr static const uint64_t EE_CLASS_KIND_TRANSPORT = 134217728;
-
-constexpr static const uint64_t EE_CLASS_KIND_LAND_TRANSPORT = 268435456;
-
-constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_TRANSPORT = 536870912;
-
-constexpr static const uint64_t EE_CLASS_KIND_NAVAL_TRANSPORT = 1073741824;
-
-constexpr static const uint64_t EE_CLASS_KIND_SPACE_TRANSPORT = 2147483648;
-
-constexpr static const uint64_t EE_CLASS_KIND_FORTRESS = 4294967296;
-
-constexpr static const uint64_t EE_CLASS_KIND_LAND_MILITARY_HERO = 8589934592;
-
-constexpr static const uint64_t EE_CLASS_KIND_SPACESHIP = 17179869184;
-
-constexpr static const uint64_t EE_CLASS_KIND_PLANET_SPACESHIP = 34359738368;
-
-/// The unit object classes (`EEUnit`, `EEComplexUnit`).
-constexpr static const uint32_t EE_OBJECT_KIND_UNIT = 1;
-
-constexpr static const uint32_t EE_OBJECT_KIND_COMPLEX_UNIT = 2;
-
-/// `RTSUnit::mObjectKind`'s values: an `RTSUnit` alone (only while its base part is built or destroyed), an
-/// `EEUnit`, an `EEComplexUnit`.
-constexpr static const uint8_t EE_OBJECT_RTS_UNIT = 0;
-
-constexpr static const uint8_t EE_OBJECT_UNIT = 1;
-
-constexpr static const uint8_t EE_OBJECT_COMPLEX_UNIT = 2;
-
 /// `kAIPathLandMass`
 constexpr static const int32_t LAND_MASS = 2;
 
@@ -7138,8 +6887,6 @@ constexpr static const int32_t EE_UNITS_PG_KILL = 2;
 constexpr static const int32_t EE_UNITS_PG_KILL_UNIT = 3;
 
 constexpr static const int32_t EE_UNITS_PG_REMOVE_GROUP = 4;
-
-constexpr static const int32_t EE_UNITS_PG_UNIT_ID = 5;
 
 constexpr static const int32_t EE_UNITS_PG_FIND_UNIT = 6;
 
@@ -16569,12 +16316,6 @@ struct EeUnitsClsListHandle;
 /// The lists a host operation fills.
 struct EeUnitsCzList;
 
-/// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
-struct EeUnitsGoalQueue;
-
-/// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
-struct EeUnitsWaypoints;
-
 /// `UpdateFanaticismColor`'s function statics: the effect's two colours, the colour, the time last computed
 /// (the original's file static `sU563238`).
 struct FanaticismColors;
@@ -17116,10 +16857,6 @@ struct EeUnitsUnitClassFillIn {
   uint64_t ai_script;
 };
 
-/// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
-/// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
-using EeUnitsUnitSaveIo = EeUnitsPlayerSaveIo;
-
 /// The host: `(ctx, op, index, io) -> the operation's result` (kErrorOK 0; a query's answer in `io`).
 using EeUnitsUnitSaveFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsUnitSaveIo*);
 
@@ -17167,16 +16904,6 @@ struct EeUnitsUuSoundView {
   float camera[3];
   float y_clip;
   float zoom;
-};
-
-/// One waypoint (`EEComplexUnitWaypoint`, 20 bytes).
-struct EeUnitsWaypoint {
-  /// `mLocation`
-  float location[3];
-  /// `mDistance`: the path's length up to this waypoint
-  float distance;
-  /// `mStartDistance`: the path's length up to the waypoint before
-  float start_distance;
 };
 
 /// The host: `(ctx, op, io) -> the answer`.
@@ -17442,6 +17169,18 @@ struct EeUnitsGoalContext {
   void *file;
   void *text;
   void *dump;
+};
+
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
+/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
+/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+struct EeUnitsDopFields {
+  /// the tile it stands on
+  class RTSTile *mTile;
+  /// referenced; its id between Load and RepairPointers
+  class EEUnit *mUnit;
+  /// the player who sees it; its index between Load and RepairPointers
+  class EEPlayer *mPlayer;
 };
 
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`

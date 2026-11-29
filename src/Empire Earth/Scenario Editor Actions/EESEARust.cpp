@@ -10,13 +10,8 @@
 // 0x1a86ff..0x1a8d3e and EESEAPaintTerrain.cpp 0x1a8d3e..0x1a9112 (their deque and std::sort COMDATs with them).
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/NEMessage.h"
-#include "lle/UITextLabel.h"
-#include "lle/GETerrainMesh.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -38,15 +33,11 @@
 #include "ee/EEMessage.h"
 #include "ee/EEUnitPicker.h"
 #include "ee/EESEARust.h"
-#include "ee/EESERBUnitTypes.h"   // gMaxPlayers
 #include "ee/EEUICCommandUnits.h"
 #include "ee/EESEUICCommandUnits.h"
 #include "ee/EEUIShell.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/sim/app.h"
-#include "rust/sim/units.h"
 
 // ------------------------------------------------------------------------------------------------ the classes' parts
 // The editor kinds' C++ (ee/EEARust.h): the load text's post from the load thread (the trigger tab's object
@@ -138,24 +129,22 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_PAINT_RECT: ee_gamecpp_mx_paint_rect(gWorld.mMap, i[0], i[1], i[2], i[3], i[4], i[5]); return 0;
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_UPDATE_CLIFFS: ee_gamecpp_mx_update_cliffs(gWorld.mMap, i[0], i[1], i[2], i[3]); return 0;
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_MINIMAP_RECT: gMiniMap->RedrawRect(i[0], i[1], i[2], i[3]); return 0;
-    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_MINIMAP_REFRESH: gMiniMap->Refresh(); return 0;
+    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_MINIMAP_REFRESH: ee_gamecpp_minimap_refresh(gMiniMap); return 0;
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_TERRAIN_CLASS: return (int32_t)EETerrainTable::Get(i[0])->GetUnitClass((unsigned long)(long)i[1]);
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_TIME: return (int32_t)TMGetTime();
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_REMOVE_FLAT_CLIFFS: ee_gamecpp_mx_remove_flat_cliffs(gWorld.mMap, (long)i[0], (long)i[1], (long)i[2], (long)i[3]); return 0;
     case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_STORE_MOUSE_TILE:
         EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(EE_SCREENS_SE_ELEVATION_PAINT), EE_SCREENS_SKOP_PAINT_STORE_TILE);
         return 0;
-    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_ELEVATION_CHANGED: gWorld.mEffectManager->ElevationChanged(i[0], i[1], i[2], i[3]); return 0;
+    case EE_SCREENS_SEAX_SEA + EE_SCREENS_SEA_ELEVATION_CHANGED: ee_gfx_manager_elevation_changed(gWorld.mEffectManager->mRust, (long)(i[0]), (long)(i[1]), (long)(i[2]), (long)(i[3])); return 0;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_POST: gUserInterface->PostAction(static_cast<EEAction*>(p)); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_REFERENCE: static_cast<EEAction*>(p)->Reference(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEREFERENCE: static_cast<EEAction*>(p)->Dereference(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_EXIT_EDITOR: gUIManager->GetScenarioEditorForm()->ExitEditor(i[0] != 0); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_REFRESH_GROUP: gUIManager->GetScenarioEditorForm()->RefreshCurrentGroup(); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_IN_EDITOR: return gUIManager->mInScenarioEditor == true;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_PREPARE_SAVE: gWorld.mMap->PrepareSave(); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_ROTATE: ee_screens_seu_rotate(f[0]); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_PLAYER_COUNT: return (int32_t)gWorld.GetNumPlayers();
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAP_SIZE: return (int32_t)gWorld.mMap->mSize;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_POINT: return gWorld.mMap->mTerrainMesh.GetIsValidPoint((unsigned long)(long)i[0], (unsigned long)(long)i[1]);
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_TILE: return gWorld.mMap->mTerrainMesh.GetIsValidTile((unsigned long)(long)i[0], (unsigned long)(long)i[1]);
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_GET_Z: f[0] = gWorld.mMap->mTerrainMesh.GetZ((unsigned long)(long)i[0], (unsigned long)(long)i[1]); break;
@@ -178,10 +167,8 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CAMERA: gWorld.mCameraControl.SetLocation(GE3DPoint(f[0], f[1], f[2]), true, true); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOCAL_PLAYER: return (int32_t)gWorld.GetCurrentPlayer()->mPlayerID;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEFAULT_TERRAIN: return (int32_t)gDefaultTerrain;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAX_PLAYERS: return (int32_t)gWorld.mMaxPlayers;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA: gWorld.mPlayers[i[0]]->SetUnitClassMedia(gTechTree.GetData(i[1])->mUnitClass, 0x7f); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_UNLOAD_MEDIA: gWorld.mPlayers[i[0]]->UnloadUnitClassMedia(gTechTree.GetData(i[1])->mUnitClass); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_SET_MAX_PLAYERS: gWorld.mMaxPlayers = (unsigned long)i[0]; break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE: gUIManager->GetScenarioEditorForm()->UnitCall(EE_SCREENS_SEUN_SELECT); break;
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_GHOST_COUNT: return (int32_t)(unsigned long)ee_app_ghost_count();
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_UNDER_MOUSE: return (int32_t)gUIManager->GetScenarioEditorForm()->GetUnitUnderMouse();
@@ -201,7 +188,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         EESEPUnit(i[0])->mComplexUnit->GetUnitClass()->LevelGround(&gWorld.mMap->mTerrainMesh, i[1], i[2], &f[0]);
         break;
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE: new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, i[0]); break;
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED_COUNT: return gUIManager->GetScenarioEditorForm()->GetSelectedUnitCount();
+    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED_COUNT: return (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(gUIManager->GetScenarioEditorForm())->mRust, -1);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED:
         return (intptr_t)(EEUnit*)gUIManager->GetScenarioEditorForm()->GetSelectedUnit((unsigned long)(intptr_t)q);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_FIRST_SELECTED: return (intptr_t)gUIManager->GetScenarioEditorForm()->GetFirstSelectedUnit();
@@ -213,7 +200,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_UNIT: return (intptr_t)gWorld.GetUnit((unsigned long)(intptr_t)q);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PLAYER_UNIT:
         return (intptr_t)static_cast<EEUnit*>(gWorld.GetPlayer((long)(intptr_t)p)->GetUnit((unsigned long)(intptr_t)q));
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_IS_SELECTED: return static_cast<EEUnit*>(p)->mIsEditorSelected ? 1 : 0;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_HAS_COMPLEX: return static_cast<EEUnit*>(p)->mComplexUnit != NULL ? 1 : 0;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_TURNS: return static_cast<EEUnit*>(p)->mUnitClass->mAngularAcceleration > 0.0f ? 1 : 0;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PATH_POINT: return static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType() == kUnitTypePathPoint ? 1 : 0;
@@ -223,8 +209,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PLAYER: return (intptr_t)static_cast<EEComplexUnit*>(p)->mPlayer;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CARGO_COUNT: return static_cast<EEComplexUnit*>(p)->GetNumCargoUnits();
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_KILL_CARGO: ee_units_cu_body(EE_UNITS_CU_DO_KILL_CARGO, static_cast<EEComplexUnit*>(p), 0, 0, 0); return 0;
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEXT_PART: return (intptr_t)static_cast<EEComplexUnit*>(p)->mNextPart;
-    case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CONTAINER: return (intptr_t)(EEComplexUnit*)static_cast<EEComplexUnit*>(p)->mContainer;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_CARGO: return (intptr_t)(EEUnit*)static_cast<EEComplexUnit*>(p)->GetCargo((unsigned long)(intptr_t)q);
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE: return static_cast<EEMessage*>(p)->GetType();
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT:   // Select Unit, the toggle, Always Add: records whose first member is the unit
@@ -264,7 +248,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_NODE_NEXT: return (intptr_t)static_cast<RTSTileUnitNode*>(p)->mNext;
     case EE_SCREENS_SEAX_NODE_UNIT: return (intptr_t)static_cast<EEUnit*>(static_cast<RTSTileUnitNode*>(p)->mUnit);
     case EE_SCREENS_SEAX_UNIT_ON_TILE: return static_cast<EEUnit*>(p)->mTileNode != NULL;
-    case EE_SCREENS_SEAX_UNIT_PREVIOUS_PART: return (intptr_t)static_cast<EEUnit*>(static_cast<EEUnit*>(p)->mComplexUnit->mPreviousPart);
     case EE_SCREENS_SEAX_UNIT_REFERENCE: static_cast<EEUnit*>(p)->Reference(); return 0;
     case EE_SCREENS_SEAX_UNIT_PATH_POINT: return static_cast<EEUnit*>(p)->GetUnitClass()->GetUnitType() == kUnitTypePathPoint;
     case EE_SCREENS_SEAX_UNIT_RESOURCE: return static_cast<EEUnit*>(p)->GetUnitClass()->GetCategory() == kUnitCategoryResource;
@@ -275,14 +258,12 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
     case EE_SCREENS_SEAX_EVENT_DEREFERENCE: static_cast<UIEvent*>(p)->Dereference(); return 0;
-    case EE_SCREENS_SEAX_QUICK_SAVE_NOT_LOAD: static_cast<EEAQuickSaveLoad*>(static_cast<EEAction*>(p))->mIsLoad = false; return 0;
-    case EE_SCREENS_SEAX_QUICK_SAVE_WRITE: static_cast<EEAQuickSaveLoad*>(static_cast<EEAction*>(p))->mWriteToFile = true; return 0;
+    case EE_SCREENS_SEAX_GA_FIELDS: return (intptr_t) static_cast<EeScreensGaFields*>(static_cast<EEARust*>(static_cast<EEAction*>(p)));
     case EE_SCREENS_SEAX_TECH_FILL: EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]), EE_SCREENS_SKOP_TECH_FILL, i[1], i[2]); return 0;
     case EE_SCREENS_SEAX_PAINT_AREA: gUIManager->GetScenarioEditorForm()->SetPaintArea(GERectangle((long)i[0], (long)i[1], (long)i[2], (long)i[3])); return 0;
     case EE_SCREENS_SEAX_PAUSE_POST: ee_rts_graphics_post_pause(gGraphics); return 0;
     case EE_SCREENS_SEAX_WORLD_WRITE_UNLOCK: gWorld.mLock->WriteUnlock(); return 0;
     case EE_SCREENS_SEAX_UI_UNLOCK: gUIManager->UnlockUIForCopyData(); return 0;
-    case EE_SCREENS_SEAX_GRAPHICS_PAUSED: return gGraphics->mIsPaused;
     case EE_SCREENS_SEAX_SLEEP: PlatSleep(1); return 0;
     case EE_SCREENS_SEAX_UI_LOCK: gUIManager->LockUIForCopyData(); return 0;
     case EE_SCREENS_SEAX_WORLD_WRITE_LOCK: gWorld.mLock->WriteLock(); return 0;
@@ -299,17 +280,15 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_PAINT_NEW:
         return (intptr_t)static_cast<EEAction*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], EETerrainTable::Get(i[0])->mColorType));
     case EE_SCREENS_SEAX_PAINT_SET_AREA: ee_screens_ga_paint_set_area(static_cast<EESEAPaint*>(static_cast<EEAction*>(p)), (int32_t)(i[0]), (int32_t)(i[1]), (int32_t)(i[2]), (int32_t)(i[3])); return 0;
-    case EE_SCREENS_SEAX_MINIMAP_SET_MAP: gMiniMap->SetMap(gWorld.mMap); return 0;
+    case EE_SCREENS_SEAX_MINIMAP_SET_MAP: ee_gamecpp_minimap_set_map(gMiniMap, gWorld.mMap); return 0;
     case EE_SCREENS_SEAX_MINIMAP_UPDATE: EEUIMiniMap::Update(gMiniMap); return 0;
     case EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL: gMiniMap->RedrawAll(); return 0;
     case EE_SCREENS_SEAX_MINIMAP_REDRAW: ee_gamecpp_minimap_redraw(gMiniMap); return 0;
-    case EE_SCREENS_SEAX_MINIMAP_REFRESH: gMiniMap->Refresh(); return 0;
+    case EE_SCREENS_SEAX_MINIMAP_REFRESH: ee_gamecpp_minimap_refresh(gMiniMap); return 0;
     case EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE: gGraphics->PostReleaseScene(); return 0;
     case EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE: gGraphics->PostInitialiseScene(); return 0;
     case EE_SCREENS_SEAX_GRAPHICS_RESUME: gGraphics->PostResume(); return 0;
     case EE_SCREENS_SEAX_OPTIONS_NEW: return (intptr_t)new EEGameOptions;
-    case EE_SCREENS_SEAX_OPTIONS_MAP_SIZE: static_cast<EEGameOptions*>(p)->mMapSize = (unsigned long)i[0]; return 0;
-    case EE_SCREENS_SEAX_OPTIONS_EPOCH: static_cast<EEGameOptions*>(p)->mEpochStart = i[0]; return 0;
     case EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: ee_gamecpp_options_map_dimensions(static_cast<EEGameOptions*>(p), &(sSeaxLong[0]), &(sSeaxLong[1])); return 0;
     case EE_SCREENS_SEAX_OPTIONS_DELETE: delete static_cast<EEGameOptions*>(p); return 0;
     case EE_SCREENS_SEAX_PLAYER: return (intptr_t)gWorld.mPlayers[i[0]];
@@ -343,7 +322,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_GHOST_COUNT:
         return (intptr_t)(unsigned long)ee_app_ghost_count();
     case EE_SCREENS_SEAX_GHOST:
-        return (intptr_t)gWorld.GetGhostUnit(i[0]);
+        return (intptr_t)(EEGhostUnit*)ee_app_ghost_at((size_t)(i[0]));
     case EE_SCREENS_SEAX_BUILD_GATE:
         EEBuildGate(sSeaxTile = EETileCoordinate(i[0], i[1]), i[2], i[3], i[4]);
         return 0;
@@ -364,29 +343,20 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SPEC_CLOSE: static_cast<FSFileSpec*>(p)->Close(); return 0;
     case EE_SCREENS_SEAX_SPEC_DELETE: delete static_cast<FSFileSpec*>(p); return 0;
     case EE_SCREENS_SEAX_EDIT_INT: return static_cast<UIEditBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetTextAsInt(0);
-    case EE_SCREENS_SEAX_GHOST_TYPE: return (intptr_t)static_cast<EEGhostUnit*>(p)->mUnitClass->mUnitType;
     case EE_SCREENS_SEAX_CLASS: return (intptr_t)gUnitClassTable[i[0]];
     case EE_SCREENS_SEAX_CLASS_SMALL: return static_cast<EEUnitClass*>(p)->mTileSize <= 1 && !static_cast<EEUnitClass*>(p)->IsLandBuilding();
     case EE_SCREENS_SEAX_CLASS_FLIES: return static_cast<EEUnitClass*>(p)->FliesOver() == true;
     case EE_SCREENS_SEAX_CLASS_CRUISE: f[0] = static_cast<EEUnitClass*>(p)->GetCruiseAltitude(); return 0;
-    case EE_SCREENS_SEAX_GHOST_TILE_X: return (int32_t)static_cast<EEGhostUnit*>(p)->mTileX;
-    case EE_SCREENS_SEAX_GHOST_TILE_Y: return (int32_t)static_cast<EEGhostUnit*>(p)->mTileY;
-    case EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE: return (int32_t)static_cast<EEGhostUnit*>(p)->mUnitClass->mTileSize;
-    case EE_SCREENS_SEAX_GHOST_ANIMATION: return (int32_t)static_cast<EEGhostUnit*>(p)->mAnimation;
     case EE_SCREENS_SEAX_GHOST_TRANSFORMATION: *reinterpret_cast<GETransformation*>(t) = static_cast<EEGhostUnit*>(p)->mTransformation; return 0;
-    case EE_SCREENS_SEAX_GHOST_CAN_PLACE: return static_cast<EEGhostUnit*>(p)->mCanPlace;
     case EE_SCREENS_SEAX_TILE_HEIGHT: f[0] = static_cast<EEMapTile*>(p)->mHeight; return 0;
     case EE_SCREENS_SEAX_SEP_UNIT: return (intptr_t)EESEPUnit(i[0]);
     case EE_SCREENS_SEAX_SEP_COMPLEX: return (intptr_t)EESEPComplexUnit(i[0]);
-    case EE_SCREENS_SEAX_UNIT_COMPLEX: return (intptr_t)static_cast<EEUnit*>(p)->mComplexUnit;
     case EE_SCREENS_SEAX_UNIT_PLAYER: return (intptr_t)static_cast<EEUnit*>(p)->mPlayer;
     case EE_SCREENS_SEAX_COMPLEX_PLAYER_IS: return static_cast<EEComplexUnit*>(p)->mPlayer == static_cast<EEPlayer*>(q);
     case EE_SCREENS_SEAX_UNIT_TRANSPORTS: return static_cast<EEUnit*>(p)->mUnitClass->mTransportCapacity > 0;
     case EE_SCREENS_SEAX_COMPLEX_ROOM_FOR: return static_cast<EEComplexUnit*>(p)->mCargoRoom >= static_cast<EEUnitClass*>(q)->mWeight;
     case EE_SCREENS_SEAX_CLASS_CAN_ENTER: return static_cast<EEUnitClass*>(p)->CanEnter(static_cast<EEComplexUnit*>(q)->mUnitClass);
     case EE_SCREENS_SEAX_COMPLEX_REFERENCE: static_cast<EEComplexUnit*>(p)->Reference(); return 0;
-    case EE_SCREENS_SEAX_COMPLEX_ID: return (int32_t)static_cast<EEComplexUnit*>(p)->mUnitID;
-    case EE_SCREENS_SEAX_CLASS_TYPE: return (intptr_t)static_cast<EEUnitClass*>(p)->mUnitType;
     case EE_SCREENS_SEAX_CREATE_AT: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(*reinterpret_cast<GETransformation*>(t), i[0], false, NULL);
     case EE_SCREENS_SEAX_CREATE_AT_WORLD: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(gWorld.mTransformation, i[0], false, NULL);
     case EE_SCREENS_SEAX_UNIT_CLOAKABLE: static_cast<EEUnit*>(p)->GetComplexUnit()->SetCloakableChain(true); return 0;
@@ -394,33 +364,25 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_CLOSEST_TILE:
         gWorld.mMap->GetClosestTile(&(sSeaxPoint = GE3DPoint(*reinterpret_cast<GETransformation*>(t))), &sSeaxLong[0], &sSeaxLong[1]);
         return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_TILE_X: static_cast<EEUnit*>(p)->mTileX = sSeaxLong[0]; return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_TILE_Y: static_cast<EEUnit*>(p)->mTileY = sSeaxLong[1]; return 0;
     case EE_SCREENS_SEAX_UNIT_UPDATE_TILE: ee_rts_unit_update_tile(static_cast<EEUnit*>(p), gWorld.mMap); return 0;
     case EE_SCREENS_SEAX_PLAYER_UNLOAD_MEDIA: static_cast<EEPlayer*>(p)->UnloadUnitClassMedia(i[0]); return 0;
     case EE_SCREENS_SEAX_CLASS_LAND_BUILDING: return static_cast<EEUnitClass*>(p)->IsLandBuilding();
     case EE_SCREENS_SEAX_UNIT_SET_BUILT: static_cast<EEUnit*>(p)->GetComplexUnit()->SetBuilt(1, 0, 1); return 0;
-    case EE_SCREENS_SEAX_UNIT_SET_ANIMATION: static_cast<EEUnit*>(p)->GetComplexUnit()->SetAnimation(i[0], -1, 0); return 0;
+    case EE_SCREENS_SEAX_UNIT_SET_ANIMATION: ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, static_cast<EEUnit*>(p)->GetComplexUnit(), (long)(i[0]), (long)(-1), 0); return 0;
     case EE_SCREENS_SEAX_UNIT_POWERED: return static_cast<EEUnit*>(p)->mStats->mPower > 0;
     case EE_SCREENS_SEAX_UNIT_SET_POWER: static_cast<EEUnit*>(p)->GetComplexUnit()->SetPower(static_cast<EEUnit*>(p)->mStats->mPower); return 0;
     case EE_SCREENS_SEAX_PLAYER_ADD_PENDING: static_cast<EEPlayer*>(p)->AddPendingUnits(0, 1); return 0;
     case EE_SCREENS_SEAX_COMPLEX_LOAD_UNIT: (long)ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, static_cast<EEComplexUnit*>(p), (int64_t)(uintptr_t)(static_cast<EEUnit*>(q)->GetComplexUnit()), false, 0); return 0;
-    case EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED: return static_cast<EEComplexUnit*>(p)->mIsEditorSelected;
     case EE_SCREENS_SEAX_EDITOR_SELECT_COMPLEX: gUIManager->GetScenarioEditorForm()->SelectUnit(static_cast<EEComplexUnit*>(p)); return 0;
     case EE_SCREENS_SEAX_EDITOR_UPDATE_SELECTION: gUIManager->GetScenarioEditorForm()->UnitCall(EE_SCREENS_SEUN_UPDATE_SELECTION); return 0;
     case EE_SCREENS_SEAX_COMPLEX_DEREFERENCE: static_cast<EEComplexUnit*>(p)->Dereference(); return 0;
-    case EE_SCREENS_SEAX_UNIT_ID: return (int32_t)static_cast<EEUnit*>(p)->mUnitID;
-    case EE_SCREENS_SEAX_COMPLEX_NEXT: return (intptr_t)static_cast<EEComplexUnit*>(p)->mNextPart;
     case EE_SCREENS_SEAX_UNIT_CLASS: return (intptr_t)static_cast<EEUnit*>(p)->GetUnitClass();
-    case EE_SCREENS_SEAX_CLASS_PITCHES: return static_cast<EEUnitClass*>(p)->mPitchesWithTerrain != 0;
     case EE_SCREENS_SEAX_COMPLEX_LOCATION: *reinterpret_cast<GETransformation*>(t) = static_cast<EEComplexUnit*>(p)->mPhysicalModel.GetLocation(); return 0;
     case EE_SCREENS_SEAX_COMPLEX_CLASS: return (intptr_t)static_cast<EEComplexUnit*>(p)->GetUnitClass();
     case EE_SCREENS_SEAX_COMPLEX_LOAD_COMPLEX: (long)ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, static_cast<EEComplexUnit*>(p), (int64_t)(uintptr_t)(static_cast<EEUnit*>(q)->mComplexUnit), false, 0); return 0;
     case EE_SCREENS_SEAX_COMPLEX_MOVE_TO: static_cast<EEComplexUnit*>(p)->MoveTo(i[0], i[1], true); return 0;
     case EE_SCREENS_SEAX_UNIT_MOVE_TO: static_cast<EEUnit*>(p)->MoveTo(i[0], i[1], true); return 0;
     case EE_SCREENS_SEAX_FACING_QUARTER: return (intptr_t)EEGetUnitFacingQuarter(static_cast<EEComplexUnit*>(p));
-    case EE_SCREENS_SEAX_FACING: return (intptr_t)static_cast<EEComplexUnit*>(p)->mFacing;
-    case EE_SCREENS_SEAX_SET_FACING: static_cast<EEComplexUnit*>(p)->mFacing = i[0]; return 0;
     case EE_SCREENS_SEAX_LEVEL_GROUND:
         static_cast<EEComplexUnit*>(p)->GetUnitClass()->LevelGround(&gWorld.mMap->mTerrainMesh, static_cast<EEComplexUnit*>(p)->mTileX, static_cast<EEComplexUnit*>(p)->mTileY, &f[0]);
         return 0;

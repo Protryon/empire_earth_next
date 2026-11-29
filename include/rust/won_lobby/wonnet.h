@@ -268,24 +268,14 @@ enum class EeWonNetOp {
   AccountNewsletter,
   /// `((RustServerOp*)a)->GetBytes(EE_WON_REQOP_ACCOUNT_EMAIL)` into the byte sink `b`
   AccountEmail,
-  /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..), its numbers,
-  /// and the setters `mGameName = (const char*)b` .. / `mHumans = b` ..
+  /// the C++ game info `a` (`EEWonNetGameInfo*`): its texts' bytes (`(const char*)mGameName` ..) and the setters
+  /// `mGameName = (const char*)b` ..; its numbers are its record's (records.rs `EeWonNetInfoFields`)
   InfoName,
   InfoAddress,
   InfoPassword,
-  InfoHumans,
-  InfoPlayers,
-  InfoHost,
-  InfoFlags,
-  InfoRoom,
   InfoSetName,
   InfoSetAddress,
   InfoSetPassword,
-  InfoSetHumans,
-  InfoSetPlayers,
-  InfoSetHost,
-  InfoSetFlags,
-  InfoSetRoom,
   /// `((RefCount*)a)->AddRef()` / `((RefCount*)a)->Release()`: a slot's reference (the members' SmartPtr)
   RefAdd,
   RefRelease,
@@ -444,6 +434,9 @@ ptrdiff_t ee_won_wonnet_call(const EeWonNet *obj,
                              ptrdiff_t a,
                              ptrdiff_t b,
                              ptrdiff_t c);
+
+/// Sets `gWonNet`'s Rust object (null: none).
+void ee_won_wonnet_set_current(EeWonNet *obj);
 
 /// A completion's Complete: nothing when `gWonNet` (`obj`) is gone; a routing completion only for an op of the
 /// front end's own routing connection; then the call with the op.

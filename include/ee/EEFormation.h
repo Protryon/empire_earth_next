@@ -22,7 +22,6 @@ public:
     // (Arrange and Place, the slots of a group's or a list's units: ee_sim formations units.rs over the members from
     // mOrientation on, its EeFormationFields; EEWorldLayout.cpp registers and checks their place)
 
-    void SetCenter(const GE3DPoint& inCenter) { this->mCenter = inCenter; }
     long GetType() const { return this->mType; }
 
     GETransformation mOrientation;
