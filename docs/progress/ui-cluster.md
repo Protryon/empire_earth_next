@@ -289,3 +289,10 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 - Units gone: Input System.cpp, RTSMousePointer.cpp, RTSMiniMap.cpp; tests/input/is_system_golden.cpp retired (159 test lines).
 - Measure: -363 C++ lines, -3 files for the round; against origin/rust 73a5c9141: 71,523 / 177 -> 70,442 / 174.
 - Left: the other RTS units, Sound Engine.cpp, string shims over std::vector and %g sprintf, the NE message ops, EEFOFindNewTargetNearOldTarget's host cases, dead exports.
+
+## Round 19 (LLE/UI round 6: branch `rust-lleui6`, forks `rust-lleui6-a` (unit utilities' record cases), `-b` (Graphics Thread host units), 2026-11-28)
+
+- Units gone (12): EERenderCapture, EEROUserInterface, EEROTerrain, EEMouse, EEOrbital, EEROGroundShadows, EEScreenEvent, Sound Engine, EEGraphics, EEROUnits, EEUnitPicker, EEEffectHost.
+- 87 + 28 + 15 unit-utility host cases in Rust (uu_cases.rs), 30 Graphics Thread host cases; EERenderObject.cpp holds the Graphics Thread's C++ remainder.
+- Measure: -445 C++ lines, -12 files for the round; against origin/rust 165cf3ad9: 71,527 / 177 -> 69,997 / 162.
+- Left: the strings step, NEMessage/Network Engine (NEMessage virtuals), File System.cpp, EEFOFindNewTargetNearOldTarget's C++ calls, EERenderObject.cpp, Graphics Engine.cpp, User Interface.cpp.
