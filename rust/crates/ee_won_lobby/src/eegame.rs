@@ -457,17 +457,58 @@ impl EeWonEeGame {
             if let Some(r) = crate::modelobj::eegame_op(op, self.game as isize, a, b) {
                 return r;
             }
+            // the network entry points (R6 WON lobby and network round 41)
+            use crate::lobbyprv::staging_call;
+            use crate::netdisp::{game_call, EeWonNetDispCall as NC};
+            use crate::stagingobj::EeWonStagingCall as SC;
+            let r = match op {
+                Op::MyPlayer => game_call(NC::MyPlayer, 0, 0),
+                Op::AdvertiseGame => game_call(NC::AdvertiseGame, 0, 0).map(|_| 0),
+                // `LobbyGetCurrentServer()` (LobbyServiceSupport.cpp's until R6 WON lobby and network round 41)
+                Op::CurrentServer => crate::lobbyprv::route_call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0),
+                // the staging logic's (LobbyIAmCaptain, LobbyNotifyStagingChange, LobbyResetReadyFlags, LobbyKickClient)
+                Op::IAmCaptain => staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+                Op::NotifyStagingChange => staging_call(SC::NotifyStagingChange, 0, 0, 0).map(|_| 0),
+                Op::ResetReadyFlags => staging_call(SC::ResetReadyFlags, 0, 0, 0).map(|_| 0),
+                Op::KickClient => staging_call(SC::KickClient, 0, a, 0).map(|_| 0),
+                _ => None,
+            };
+            if let Some(r) = r {
+                return r;
+            }
             if let Some(r) = crate::lobbytext::eegame_op(op, a, b) {
                 return r;
             }
         }
         // the compound cases' statements (R6 WON round 34), while the network core is bound
         if ee_won_net::cppnet::bound() {
-            if let Some(r) = crate::eesplit::game_op(op, a, b, c, d, &|o, w, x, y, z| self.host_op(o, w, x, y, z)) {
+            if let Some(r) = self.xfer_name_op(op, a, b) {
+                return r;
+            }
+            let out = |o, w, x, y, z| self.xfer_name_op(o, w, x).unwrap_or_else(|| self.host_op(o, w, x, y, z));
+            if let Some(r) = crate::eesplit::game_op(op, a, b, c, d, &out) {
                 return r;
             }
         }
         self.host_op(op, a, b, c, d)
+    }
+
+    /// The transfer `a`'s name, kept in its Rust record in the game (the shell's `mName` until R6 WON lobby and
+    /// network round 41; the drivers' hosts still see these ops): `mName = EELobbyStr(b)`, `mName.mData.get()`,
+    /// `SetPath(EELobbyFn2988E9() + mName)`.
+    fn xfer_name_op(&self, op: Op, a: isize, b: isize) -> Option<isize> {
+        let xfer = || {
+            let p = self.host_op(Op::TransferRust, a, 0, 0, 0) as *const crate::eexfer::EeWonEeXfer;
+            // SAFETY: the transfer's live Rust object (the shell's member)
+            unsafe { &*p }
+        };
+        match op {
+            Op::TransferSetName => xfer().set_name(b),
+            Op::TransferName => return Some(xfer().name()),
+            Op::TransferSetSavesPath => xfer().set_saves_path(),
+            _ => return None,
+        }
+        Some(0)
     }
 
     /// An op of the C++ host itself.

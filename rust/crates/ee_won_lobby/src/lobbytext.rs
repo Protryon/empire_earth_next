@@ -24,10 +24,9 @@ use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_gui::soundobj::EeWonSoundCall as SC;
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer, then `mColor`.
-pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 32;
-/// `offsetof(TextListItem, mColor)` (a C `long`).
-pub const EE_WON_TEXT_ITEM_COLOR_AT: usize = 40;
+/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
+/// record, ee_won_gui records.rs).
+pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 
@@ -264,9 +263,9 @@ fn item_text(item: isize) -> *mut *mut EeWonGstr {
     (item as usize + EE_WON_TEXT_ITEM_TEXT_AT) as *mut *mut EeWonGstr
 }
 
-fn item_rec(item: isize) -> &'static mut ee_won_gui::leafpaint::EeWonListItemRec {
+fn item_rec(item: isize) -> &'static mut ee_won_gui::records::EeWonListItemRec {
     // SAFETY: a live game list item (the hosts' argument)
-    unsafe { &mut *ee_won_gui::leafpaint::item_rec(item) }
+    unsafe { &mut *ee_won_gui::records::list_item(item) }
 }
 
 // ---- the C++ statics of the compound cases
@@ -473,37 +472,35 @@ pub(crate) fn ctl_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         Op::TextItemIs => isize::from(read(GRead::Compare, unsafe { *item_text(a) } as isize, b, 0, 0) == 0),
         // SAFETY: a live text row's colour
         // SAFETY: a live text row's colour
-        Op::ItemGetColor => {
-            (unsafe { *((a as usize + EE_WON_TEXT_ITEM_COLOR_AT) as *const std::ffi::c_long) }) as isize
-        }
+        Op::ItemGetColor => (unsafe { (*ee_won_gui::records::text_list_item(a)).mColor }) as isize,
         Op::ItemSetColor => {
             // SAFETY: as above
-            unsafe { *((a as usize + EE_WON_TEXT_ITEM_COLOR_AT) as *mut std::ffi::c_long) = b as std::ffi::c_long };
+            unsafe { (*ee_won_gui::records::text_list_item(a)).mColor = b as i32 };
             0
         }
-        Op::ItemGetHeight => item_rec(a).height as isize,
-        Op::ItemGetTop => item_rec(a).top as isize,
-        Op::ItemGetWidth => item_rec(a).width as isize,
-        Op::ItemGetSelected => item_rec(a).selected as isize,
-        Op::ItemGetSelectable => item_rec(a).selectable as isize,
+        Op::ItemGetHeight => item_rec(a).mHeight as isize,
+        Op::ItemGetTop => item_rec(a).mTop as isize,
+        Op::ItemGetWidth => item_rec(a).mWidth as isize,
+        Op::ItemGetSelected => isize::from(item_rec(a).mSelected),
+        Op::ItemGetSelectable => isize::from(item_rec(a).mSelectable),
         Op::ItemSetHeight => {
-            item_rec(a).height = b as i32;
+            item_rec(a).mHeight = b as i32;
             0
         }
         Op::ItemSetTop => {
-            item_rec(a).top = b as i32;
+            item_rec(a).mTop = b as i32;
             0
         }
         Op::ItemSetWidth => {
-            item_rec(a).width = b as i32;
+            item_rec(a).mWidth = b as i32;
             0
         }
         Op::ItemSetSelected => {
-            item_rec(a).selected = u8::from(b != 0);
+            item_rec(a).mSelected = b != 0;
             0
         }
         Op::ItemSetSelectable => {
-            item_rec(a).selectable = u8::from(b != 0);
+            item_rec(a).mSelectable = b != 0;
             0
         }
         _ => return None,
@@ -602,6 +599,8 @@ pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize) -> Op
     match op {
         P::EventItem => Some(ev(a)?.item),
         P::EventButton => Some(ev(a)?.button as isize),
+        // SAFETY: the game's live menu item `a` (the event's), its record (ee_won_gui records.rs)
+        P::ItemMenuId => Some(unsafe { (*ee_won_gui::records::menu_item(a)).mMenuId } as isize),
         _ => None,
     }
 }
@@ -749,18 +748,15 @@ pub(crate) fn route_op(op: crate::routelogic::EeWonRouteLogicOp, logic: isize, a
 static DLG_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(RustLogic, mDialog)`, the shell's dialog slots (`SmartPtr<LobbyRustDialog>[6]`).
 static LOGIC_DIALOGS_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// `offsetof(InputBox, mRealText)`, the text `GetText()` answers.
-static INPUT_TEXT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// `offsetof(ComboBox, mEdit)`, the combo box's input box (`SmartPtr<InputBox>`).
 static COMBO_EDIT_AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)`, `offsetof(InputBox,
-/// mRealText)` and `offsetof(ComboBox, mEdit)` (the game, at static initialisation).
+/// Registers `offsetof(LobbyRustDialog, mLobbyDlg)`, `offsetof(RustLogic, mDialog)` and `offsetof(ComboBox, mEdit)`
+/// (the game, at static initialisation).
 #[no_mangle]
-pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, input_text: usize, combo_edit: usize) {
+pub extern "C" fn ee_won_lobbytext_dialog_at(at: usize, logic_dialogs: usize, combo_edit: usize) {
     use std::sync::atomic::Ordering::Release;
     LOGIC_DIALOGS_AT.store(logic_dialogs, Release);
-    INPUT_TEXT_AT.store(input_text, Release);
     COMBO_EDIT_AT.store(combo_edit, Release);
     DLG_AT.store(at, Release);
 }
@@ -785,14 +781,12 @@ fn logic_dialog(logic: isize, k: usize) -> isize {
     unsafe { *((logic as usize + at + k * std::mem::size_of::<usize>()) as *const isize) }
 }
 
-/// An input box's `GetText()` (its `mRealText`'s text; the empty text for NULL).
+/// An input box's `GetText()` (its Rust box's real text; the empty text for NULL or outside the game).
 fn input_text(input: isize) -> isize {
-    let at = INPUT_TEXT_AT.load(std::sync::atomic::Ordering::Acquire);
-    if input == 0 || at == 0 {
+    if input == 0 {
         return ee_won_gstr_empty() as isize;
     }
-    // SAFETY: a live InputBox: its GUIString at the registered offset
-    of(input + at as isize)
+    ee_won_gui::inputobj::game_real_text(input).unwrap_or_else(|| ee_won_gstr_empty() as isize)
 }
 
 /// `L->mDialog[k]->InputText(member)` (`None` outside the game).

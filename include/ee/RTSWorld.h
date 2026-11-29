@@ -8,6 +8,7 @@
 
 #include <vector>
 #include "ee/RTSDummyHeader.h"
+#include "rust/sim/records.h"
 
 class ESChecksum;
 class EEMap;
@@ -16,7 +17,9 @@ class RTSUnit;
 class TSReadWriteLock;
 
 
-class RTSWorld {
+// The plain members (mPlayers .. mPlayerPopulationLimit, the camera's mTransformation and mLine) are the Rust record EeRtsWorldFields (ee_sim records.rs),
+// the first base: C++ reads them by name, Rust typed.
+class RTSWorld : public EeRtsWorldFields {
 public:
     RTSWorld();
     // RTSWorld.cpp's non-virtual members (provisional names unless stated)
@@ -57,22 +60,11 @@ public:
     // +0x04 the placement queue (std::vector<RTSWorldUnitEntry>, 8-byte unit/insert-after pairs): Rust's (ee_game
     // rts world.rs QUEUED)
     RTSDummyUnit mUnits;                    // +0x14 (provisional name)
-    GETransformation mTransformation;       // +0x1c
+    // +0x1c mTransformation, +0x5c mLine (the camera): the record's (EeRtsWorldFields)
     // inline: EEPWorldHelper's world ctor copies it through the FPU (fld/fstp)
     float GetGameSpeed() const { return this->mGameSpeed; }
 
-    GE3DLine mLine;                         // +0x5c
-    EEPlayer* mPlayers[17];                 // +0x74 (all zeroed by one `rep stosd` of 17 dwords; indexed by
-                                            // EEWorld::mCurrentPlayer; element type inferred: probably RTSPlayer*)
-    TSReadWriteLock* mLock;                 // +0xb8 (named by the ctor's CreateReadWriteLock assert)
-    EEMap* mMap;                            // +0xbc (deleted through its vtable slot +0x10 by the dtor)
-    float mGameSpeed;                       // +0xc0 (= 1.0; EEPWorldHelper's "TheGameSpeed")
-    float mCameraYaw;                       // +0xc4 (= 0)
-    float mCameraPitch;                     // +0xc8 (= 0)
     float GetCameraPitch() const { return this->mCameraPitch; }  // inline (with GetCameraYaw) (provisional name)
-    unsigned long mNumPlayers;              // +0xcc (= 0)
-    long mPopulationLimit;                  // +0xd0 (= 800; EEPWorldHelper's "ThePopulationLimit")
-    long mPlayerPopulationLimit;            // +0xd4 (not set by the ctor; read with fimul)
 };
 
 #endif

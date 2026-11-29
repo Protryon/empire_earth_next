@@ -547,6 +547,68 @@ pub unsafe extern "C" fn ee_won_modelbuf_call(
     call(which, a, b, c, &o)
 }
 
+/// The game's host (LobbyModelHost.cpp binds it at start-up, R6 WON lobby and network round 42; the drivers never
+/// do), for the game layers' summaries ([`summary_bytes`]).
+static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Binds the game's host.
+#[no_mangle]
+pub extern "C" fn ee_won_modelbuf_bind(host: EeWonModelBufHostFn) {
+    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Release);
+}
+
+/// The game `game`'s `WriteSummary` into a new `WriteBuffer(0, true)`: its bytes (None before the game's host is
+/// bound: the caller's host makes the buffer).
+pub(crate) fn summary_bytes(game: *mut c_void) -> Option<Vec<u8>> {
+    let h = GAME_HOST.load(std::sync::atomic::Ordering::Acquire);
+    if h == 0 || !ee_won_net::cppnet::bound() {
+        return None;
+    }
+    // SAFETY: a host bound by `ee_won_modelbuf_bind` (a function of that type)
+    let host: EeWonModelBufHostFn = Some(unsafe {
+        std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, Op, isize, isize, isize) -> isize>(h)
+    });
+    // SAFETY: the bound host answers the game's ops
+    let o = |op: Op, a: isize| unsafe { host.map_or(0, |f| f(game, op, a, 0, 0)) };
+    let buffer = o(Op::WriteNew, 0);
+    // SAFETY: as above
+    unsafe { ee_won_modelbuf_game_call(game, host, EeWonModelBufCall::WriteSummary, buffer, 0, 0) };
+    let held = o(Op::ToByteBuffer, buffer) as *mut c_void;
+    o(Op::WriteFree, buffer);
+    let bytes = ee_won_net::cppnet::buffer_bytes(held).map_or(Vec::new(), |b| b.to_vec());
+    ee_won_net::cppnet::ref_release(held);
+    Some(bytes)
+}
+
+/// As `ee_won_modelbuf_call`, the game's (LobbyModelHost.cpp): the config's ops answered from the lobby's record
+/// (lobbyconf.rs; the drivers' scripted hosts still see them through `ee_won_modelbuf_call`).
+///
+/// # Safety
+/// As `ee_won_modelbuf_call`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_modelbuf_game_call(
+    obj: *mut c_void,
+    host: EeWonModelBufHostFn,
+    which: EeWonModelBufCall,
+    a: isize,
+    b: isize,
+    c: isize,
+) -> isize {
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    let o = |op: Op, a: isize, b: isize, c: isize| match op {
+        Op::ConfigGet => crate::lobbyconf::ee_won_lobbyconf_current() as isize,
+        // `GetLobbyProductId()`
+        Op::ProductId => {
+            crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::LanProductId) as u16 as isize
+        }
+        Op::ConfigAllowDuplicates => num_of(a, N::AllowDuplicateNames),
+        // the texts are lobbytext.rs's in the game (R6 WON GUI round 40), as in `ee_won_modelbuf_call`
+        // SAFETY: the contract
+        _ => crate::lobbytext::buf_op(op, a, b).unwrap_or_else(|| host.map_or(0, |f| unsafe { f(obj, op, a, b, c) })),
+    };
+    call(which, a, b, c, &o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

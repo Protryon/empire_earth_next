@@ -533,6 +533,23 @@ pub extern "C" fn ee_units_ucn_wall_gate_tiles(x: i32, y: i32, direction: i32, t
     done(n);
 }
 
+/// `EEGetWallGateTiles` (note 33) appended to a Rust-owned list (the ghost preview's: units round 16, was
+/// EEGhostUnit.cpp's `sGhostPoints`).
+pub(crate) fn wall_gate_tiles_into(x: i32, y: i32, direction: i32, tiles: &mut Vec<[i32; 2]>) {
+    fn list(n: &mut Note, tiles: &[[i32; 2]]) {
+        n.i(tiles.len() as i64);
+        for t in tiles {
+            n.t(*t);
+        }
+    }
+    let mut n = note(33);
+    n.t([x, y]).i(i64::from(direction));
+    list(&mut n, tiles);
+    tiles.extend(crate::units::cls_building::wall_gate_tiles([x, y], direction));
+    list(&mut n, tiles);
+    done(n);
+}
+
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
 #[no_mangle]
 pub extern "C" fn ee_units_ucn_gate_near(class: u64, unit: u64, passers: bool) -> bool {

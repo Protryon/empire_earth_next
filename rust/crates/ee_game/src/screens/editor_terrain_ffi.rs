@@ -3,6 +3,7 @@
 //! shared control ops (below 100) are `ee_screenscpp_sepl` (`Scenario Editor/EESERBUnitTypes.cpp`), a control by id
 //! the map tab's `ee_screenscpp_semp` (500..), the mouse and the highlight the elevation tab's `ee_screenscpp_seel`
 //! (900..), the tab's own ops (1000..) and its statements `ee_screenscpp_setnx` (`Scenario Editor/EEUIFSETerrain.cpp`).
+#![allow(clippy::unnecessary_cast)] // c_long is 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
 
@@ -29,6 +30,10 @@ impl SeplHost for Host {
         let (p, i, f) = (p.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr());
         unsafe {
             match op {
+                // a terrain type's `mID` (its record at its address)
+                crate::screens::editor_terrain::EE_SCREENS_SETN_OP_COLOR_TYPE => {
+                    crate::gamecpp::records::terrain_type(*p as usize).mID as i32
+                }
                 1000.. => {
                     // the statement sequences composed in Rust (editor_setnx.rs) over the C++'s single statements
                     let mut x = statement;
@@ -71,6 +76,16 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
     unsafe {
         if let Some(r) = crate::screens::editor_setnx::ge_op(op, q, i) {
             return r;
+        }
+        // a terrain's record (p1 the terrain)
+        use crate::screens::editor_setnx::{
+            EE_SCREENS_SETNX_T_AMBIENTS, EE_SCREENS_SETNX_T_COLOR_TYPE, EE_SCREENS_SETNX_T_ID,
+        };
+        match op {
+            EE_SCREENS_SETNX_T_ID => return crate::gamecpp::records::terrain(q[1]).mID as i32,
+            EE_SCREENS_SETNX_T_COLOR_TYPE => return crate::gamecpp::records::terrain(q[1]).mColorType as i32,
+            EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,
+            _ => {}
         }
         let q = q.map(|v| v as *mut c_void);
         sys::ee_screenscpp_setnx(op, q.as_ptr(), i.as_mut_ptr(), f.as_mut_ptr())

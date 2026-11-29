@@ -4,6 +4,7 @@
 #define EE_WONAPI_WONLOBBYROOMSERVER_H
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyScreens.h"
+#include "rust/won_lobby/rootscreen.h"
 namespace WONAPI {
 class RoomLabelCtrl : public LobbyRustCtrl {
 public:
@@ -16,7 +17,7 @@ namespace WONAPI {
 class RectangleComponent3D : public Component {
 public:
     RectangleComponent3D(bool up=true,int thickness=2); // 0x7068f0; object size 0x44
-    virtual void Paint(Graphics&); // 0x706930, slot 0x18
+    void Paint(Graphics&); // 0x706930, slot 0x18
     // Implicit destructor: nothing of its own to free.
     int mSolidColor,mLightColor,mDarkColor; // 0x30, 0x34, 0x38 (set at 0x794c3b, 0x794c5f, 0x794c83)
     int mThickness; // 0x3c (set by RootScreen at 0x7c47fa)
@@ -26,6 +27,7 @@ public:
     void SetDarkColor(int c) { this->mDarkColor=c; }
     void SetThickness(int n) { this->mThickness=n; }
     void SetIsUp(bool up) { this->mUp=up; }
+    EE_WON_COMP_HOOKS(RectangleComponent3D, EE_WCH_Paint)
 };
 }
 
@@ -36,14 +38,14 @@ class RootScreen : public Container {
 public:
     RootScreen(bool);
     virtual ~RootScreen(); // writes its own vtable pointer (0x7c3d2f); frees ten members, then the base
-    virtual void InitComponent(ComponentInit&);
-    virtual void Virtual08(); // 0x7c46d0; slot 0x08 (SizeChanged)
-    virtual void HandleComponentEvent(ComponentEvent*);
+    void InitComponent(ComponentInit&);
+    void Virtual08(); // 0x7c46d0; slot 0x08 (SizeChanged)
+    void HandleComponentEvent(ComponentEvent*);
     bool OnDirectConnectTab();
     bool OnLanTab();
     void EnterGameTab(bool);
     void ShowLobbyTab();
-    bool mIsLan; // 0x84
+    EeWonRootScreenFields mFields = {}; // the scalar members (the flags, the tab ids): rootscreen.rs's record
     SmartPtr<TabCtrl> mTabCtrl; // 0x88
     GUIString mDefaultTabName; // 0x8c
     SmartPtr<GameBrowserCtrl> mHelpTab; // 0x90
@@ -54,14 +56,7 @@ public:
     SmartPtr<Component> mLowerBanner; // 0xa4
     SmartPtr<RectangleComponent3D> mLowerBannerFrame; // 0xa8
     SmartPtr<Component> mBackButton; // 0xac
-    bool mHideLowerControls; // 0xb0
-    bool mIsSwat; // 0xb1
-    int mLastJoinTab; // 0xb4
-    int mGameTab; // 0xb8, not initialized by the constructor
-    int mDirectConnectTab; // 0xbc
-    int mLanTab; // 0xc0
-    int mLobbyTab; // 0xc4
-    int mRoomSpecFlags; // 0xc8
+    EE_WON_COMP_HOOKS(RootScreen, EE_WCH_InitComponent EE_WCH_Virtual08 EE_WCH_HandleComponentEvent)
 };
 }
 
@@ -79,10 +74,11 @@ namespace WONAPI {
 class ServerListCtrl : public LobbyRustCtrl {
 public:
     ServerListCtrl() : LobbyRustCtrl(EeWonLobbyCtlKind::ServerList) {}
-    virtual bool TimerEvent(int inDelta) { return this->CCall(EeWonLobbyCtlCall::Timer, inDelta) != 0; }
+    bool TimerEvent(int inDelta) { return this->CCall(EeWonLobbyCtlCall::Timer, inDelta) != 0; }
     intptr_t Cfg(EeWonLobbyCtlCfg inCall, intptr_t a = 0, intptr_t b = 0)
     { return this->CCall(EeWonLobbyCtlCall::Cfg, (intptr_t)inCall, a, b); }
     LobbyGame* GetSelGame() { return (LobbyGame*)this->Cfg(EeWonLobbyCtlCfg::SelGame); }
+    EE_WON_COMP_HOOKS(ServerListCtrl, EE_WCH_TimerEvent)
 };
 }
 

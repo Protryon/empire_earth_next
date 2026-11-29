@@ -12,10 +12,7 @@ use std::ffi::{c_long, c_ulong, c_void};
 use ee_sim::netmsg::session::*;
 
 use super::message::prts;
-use super::session_objs::{
-    ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert, EeGamecppClientTail,
-    EeGamecppServerTail,
-};
+use super::session_objs::{ee_gamecpp_server_send_to_slot, send_to_clear, send_to_erase, send_to_insert};
 use super::{h, hp, net, ptr, session_objs, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::{EeNetSvGet, EeNetSvSet};
@@ -86,42 +83,42 @@ fn member(f: P, which: i64, index: i64, set: bool, v: i64) -> i64 {
     let comms = session_objs::frame_server(f);
     if server_member(which, || session_objs::frame(f).server) {
         // SAFETY: the server's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppServerTail>(O::C11SvTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::server_fields(comms) };
         match which {
             EE_NETMSG_SESS_SELF_VOTED => {
                 if set && index < 0 {
-                    t.voted = [false; 256];
+                    t.mVoted = [false; 256];
                     return 0;
                 }
-                rw_bool(&mut t.voted[(index & 0xff) as usize], set, v)
+                rw_bool(&mut t.mVoted[(index & 0xff) as usize], set, v)
             }
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.has_left_game, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.is_migrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.fast_selection_id, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.is_executing_selection, set, v),
-            EE_NETMSG_SESS_SELF_LOAD_STATE => rw_u8(&mut t.load_state, set, v),
-            EE_NETMSG_SESS_SELF_DROPPED_LOADERS => rw_u8(&mut t.num_dropped_loaders, set, v),
-            EE_NETMSG_SESS_SELF_VOTE_EDICT => rw_u16(&mut t.vote_edict, set, v),
-            EE_NETMSG_SESS_SELF_YES_VOTES => rw_u16(&mut t.yes_votes, set, v),
-            EE_NETMSG_SESS_SELF_NO_VOTES => rw_u16(&mut t.no_votes, set, v),
-            EE_NETMSG_SESS_SELF_NUM_VOTES => rw_u8(&mut t.num_votes, set, v),
-            _ => rw_u16(&mut t.lag_mask, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
+            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
+            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
+            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
+            EE_NETMSG_SESS_SELF_LOAD_STATE => rw_u8(&mut t.mLoadState, set, v),
+            EE_NETMSG_SESS_SELF_DROPPED_LOADERS => rw_u8(&mut t.mNumDroppedLoaders, set, v),
+            EE_NETMSG_SESS_SELF_VOTE_EDICT => rw_u16(&mut t.mVoteEdict, set, v),
+            EE_NETMSG_SESS_SELF_YES_VOTES => rw_u16(&mut t.mYesVotes, set, v),
+            EE_NETMSG_SESS_SELF_NO_VOTES => rw_u16(&mut t.mNoVotes, set, v),
+            EE_NETMSG_SESS_SELF_NUM_VOTES => rw_u8(&mut t.mNumVotes, set, v),
+            _ => rw_u16(&mut t.mLagMask, set, v),
         }
     } else {
         // SAFETY: the client's plain tail, no C++ call while used
-        let t = unsafe { &mut *super::rec::<EeGamecppClientTail>(O::C11ClTail, comms) };
+        let t = unsafe { &mut *crate::gamecpp::records::client_fields(comms) };
         match which {
-            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.has_left_game, set, v),
-            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.is_migrating, set, v),
-            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.fast_selection_id, set, v),
-            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.is_executing_selection, set, v),
-            EE_NETMSG_SESS_SELF_UI_SLOT => rw_u8(&mut t.ui_slot_number, set, v),
-            EE_NETMSG_SESS_SELF_ALLOW_MIGRATION => rw_bool(&mut t.allow_server_migration, set, v),
-            EE_NETMSG_SESS_SELF_IGNORE_TIMEOUT => rw_bool(&mut t.ignore_connection_timeout, set, v),
-            EE_NETMSG_SESS_SELF_SERVER_LOST => rw_bool(&mut t.is_server_lost, set, v),
-            EE_NETMSG_SESS_SELF_HAS_LOADED => rw_bool(&mut t.has_loaded, set, v),
-            EE_NETMSG_SESS_SELF_LOST_AFTER_LOADING => rw_bool(&mut t.server_lost_after_loading, set, v),
-            _ => rw_bool(&mut t.was_booted, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LEFT => rw_bool(&mut t.mHasLeftGame, set, v),
+            EE_NETMSG_SESS_SELF_MIGRATING => rw_bool(&mut t.mIsMigrating, set, v),
+            EE_NETMSG_SESS_SELF_FAST_ID => rw_u8(&mut t.mFastSelectionID, set, v),
+            EE_NETMSG_SESS_SELF_EXECUTING => rw_bool(&mut t.mIsExecutingSelection, set, v),
+            EE_NETMSG_SESS_SELF_UI_SLOT => rw_u8(&mut t.mUISlotNumber, set, v),
+            EE_NETMSG_SESS_SELF_ALLOW_MIGRATION => rw_bool(&mut t.mAllowServerMigration, set, v),
+            EE_NETMSG_SESS_SELF_IGNORE_TIMEOUT => rw_bool(&mut t.mIgnoreConnectionTimeout, set, v),
+            EE_NETMSG_SESS_SELF_SERVER_LOST => rw_bool(&mut t.mIsServerLost, set, v),
+            EE_NETMSG_SESS_SELF_HAS_LOADED => rw_bool(&mut t.mHasLoaded, set, v),
+            EE_NETMSG_SESS_SELF_LOST_AFTER_LOADING => rw_bool(&mut t.mServerLostAfterLoading, set, v),
+            _ => rw_bool(&mut t.mWasBooted, set, v),
         }
     }
 }
@@ -271,7 +268,9 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_FACT_WORLD_PLAYERS => return super::message::num_players() as i64,
         EE_NETMSG_SESS_FACT_TIME => O::SsTime,
         EE_NETMSG_SESS_FACT_WON => return super::globals::have!(gWonNet) as i64,
-        EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => return *super::message::wm::<bool>(O::WGameScreenActive) as i64,
+        EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
+            return crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
+        }
         EE_NETMSG_SESS_FACT_ENGINE_CHOICES => return crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64,
         EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => {
             // the form looked up first (v2 0) or the current form first
@@ -300,9 +299,8 @@ fn reg(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_REG_STORE_OPTIONS => h(O::SsRegStoreOptions, r, &[x]),
         EE_NETMSG_SESS_REG_STORE_LOBBY => h(O::SsRegStoreLobby, r, &[x]),
         EE_NETMSG_SESS_REG_GET | EE_NETMSG_SESS_REG_SET => {
-            let fields = hp(O::C11PlayerFields, r, &[]) as *mut EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members (EEGameOptionsPlayer's base), no C++ call while held
-            let fields = unsafe { &mut *fields };
+            let fields = unsafe { &mut *super::records::opt_player_fields(r) };
             player_field(fields, x, kind == EE_NETMSG_SESS_REG_SET, v[3])
         }
         EE_NETMSG_SESS_REG_NAME_CLEAR => h(O::SsRegNameClear, r, &[]),
@@ -527,10 +525,9 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             ee_net::net::ffi_client::ee_net_cl_disconnect(n(f).client);
         }
         _ => {
-            let player =
-                hp(O::C11PlayerFields, session_objs::register(f, v[2]), &[]) as *const EeAppOptionsPlayerFields;
             // SAFETY: the register's plain members
-            ee_gamecpp_client_slot_update(v[1] as u8, unsafe { &*player });
+            let player = unsafe { &*super::records::opt_player_fields(session_objs::register(f, v[2])) };
+            ee_gamecpp_client_slot_update(v[1] as u8, player);
         }
     }
     0
@@ -578,7 +575,7 @@ fn sound(f: P, v: &[i64; 8]) {
 fn world(f: P, v: &[i64; 8]) -> i64 {
     let pl = v[1] as P;
     match v[0] {
-        EE_NETMSG_SESS_WORLD_PLAYER => h(O::WorldPlayer, 0, &[v[1]]),
+        EE_NETMSG_SESS_WORLD_PLAYER => crate::gamecpp::records::g_player(v[1] as usize) as i64,
         EE_NETMSG_SESS_WORLD_PLAYER_BY_SLOT => super::message::player_by_slot(v[1]) as i64,
         EE_NETMSG_SESS_WORLD_IS_HUMAN => h(O::PlIsHuman, pl, &[]),
         EE_NETMSG_SESS_WORLD_SLOT => prts(pl).mSlot as i64,
@@ -692,12 +689,12 @@ fn start(f: P, v: &[i64; 8]) {
         h(O::SsProtocolStatus, f, &[protocol as i64]);
     } else if v[0] == EE_NETMSG_SESS_START_RESUME {
         super::globals::graphics_post_resume();
-        while h(O::GfxIsPaused, f, &[]) != 0 {
+        while (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0 {
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {
         h(O::SsPhysicsPostStart, f, &[]);
-        while h(O::PhysTimerRunning, f, &[]) == 0 {
+        while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) == 0 {
             ee_base::plat_core::time::PlatSleep(1);
         }
         h(O::SsMainGameUiState0, f, &[]);

@@ -43,14 +43,11 @@ jobs:
       - name: LLVM
         run: choco upgrade llvm -y --no-progress
 
-      - name: Cache wgpu-native
+      - name: Cache downloads
         uses: actions/cache@v4
         with:
           path: toolchain
-          key: wgpu-${{ hashFiles('tools/fetch_wgpu.py') }}
-
-      - name: Fetch wgpu-native
-        run: python -I tools/fetch_wgpu.py
+          key: toolchain-${{ hashFiles('tools/fetch_posix.py') }}
 
       - name: Fetch SDL3 and the fonts
         run: python -I tools/fetch_posix.py sdl3 fonts
@@ -88,7 +85,7 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld cmake ninja-build pkg-config \
+          sudo apt-get install -y --no-install-recommends clang libclang-dev lld cmake ninja-build pkg-config \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
             libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev \
             libibus-1.0-dev libdecor-0-dev
@@ -99,8 +96,8 @@ jobs:
           path: toolchain/dl
           key: posix-dl-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch wgpu-native, SDL3, fonts
-        run: python -I tools/fetch_posix.py wgpu sdl3 fonts
+      - name: Fetch SDL3 and the fonts
+        run: python -I tools/fetch_posix.py sdl3 fonts
 
       - name: SDL3 (static)
         run: python -I tools/xbuild.py sdl3 -j 4
@@ -147,8 +144,8 @@ jobs:
           path: toolchain/dl
           key: posix-dl-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch wgpu-native, SDL3, fonts
-        run: python -I tools/fetch_posix.py wgpu sdl3 fonts
+      - name: Fetch SDL3 and the fonts
+        run: python -I tools/fetch_posix.py sdl3 fonts
 
       - name: SDL3 (static)
         run: python -I tools/xbuild.py sdl3 -j 4

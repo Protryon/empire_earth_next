@@ -154,16 +154,6 @@ enum class EeWonCcOp : int32_t {
   BgReset,
   /// `((Background*)c)->mImage = (Image*)a`.
   BgImage,
-  /// `((Background*)c)->mColor = a`.
-  BgColor,
-  /// `((Background*)c)->mBorderColor = a`.
-  BgBorder,
-  /// `((Background*)c)->mUseOffsets = a != 0`.
-  BgOffsets,
-  /// `((Background*)c)->mStretchImage = a != 0`.
-  BgStretch,
-  /// `((Background*)c)->mWantGrabBG = a != 0`.
-  BgGrab,
   /// The config factory `a` called: its config with a reference (`ConfigObject*`, NULL for none).
   AllocConfig,
   /// The component factory `a` called: its component with a reference (NULL for none).

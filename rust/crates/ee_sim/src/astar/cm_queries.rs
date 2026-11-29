@@ -462,8 +462,7 @@ pub unsafe extern "C" fn ee_astar_cntq_state(r: *const EeAStarCmRecord) {
 ///
 /// # Safety
 /// `r` the live record; `area` a live area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_add_object_area(r: *mut EeAStarCmRecord, area: u64) {
+pub unsafe fn ee_astar_cm_add_object_area(r: *mut EeAStarCmRecord, area: u64) {
     let serial = cm_io::area(area).serial;
     (*r).tables_mut().add_area(serial, area);
 }
@@ -472,8 +471,7 @@ pub unsafe extern "C" fn ee_astar_cm_add_object_area(r: *mut EeAStarCmRecord, ar
 ///
 /// # Safety
 /// `r` the live record; `area` a live area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_cm_remove_object_area(r: *mut EeAStarCmRecord, area: u64) -> bool {
+pub unsafe fn ee_astar_cm_remove_object_area(r: *mut EeAStarCmRecord, area: u64) -> bool {
     let serial = cm_io::area(area).serial;
     (*r).tables_mut().remove_area(serial)
 }

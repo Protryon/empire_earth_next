@@ -13,7 +13,6 @@ use crate::world::unit_class_fields::EeUnitsUnitClassFields;
 #[derive(Default)]
 struct Fake {
     rts: EeUnitsRtsUnitFields,
-    kind: u8,
     class: usize,
     stats: usize,
     unit: EeUnitsUnitFields,
@@ -73,7 +72,6 @@ fn layout() -> EeWorldLayout {
         complex_unit_fields: offset_of!(Fake, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        unit_object_kind: offset_of!(Fake, kind) as u64,
         unit_class: offset_of!(Fake, class) as u64,
         unit_stats: offset_of!(Fake, stats) as u64,
         complex_container: offset_of!(Fake, container) as u64,
@@ -116,7 +114,7 @@ fn layout() -> EeWorldLayout {
 fn fake(id: c_ulong, kind: u8) -> Box<Fake> {
     let mut f = Box::<Fake>::default();
     f.rts.mUnitID = id;
-    f.kind = kind;
+    f.rts.mObjectKind.mValue = kind;
     f
 }
 

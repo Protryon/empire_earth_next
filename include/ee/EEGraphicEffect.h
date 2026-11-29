@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "rust/data/records.h"
-#include "rust/data/tables.h"
 #include "ee/EEMedia.h"
 
 class EEGraphicObject;
@@ -35,7 +34,6 @@ public:
     virtual long LoadMedia();               // EEMedia +0x04 0xd72a9
     virtual long UnloadMedia();             // EEMedia +0x08 0xd72b6
     static long LoadTable(FSFile* inFile);  // 0xd6e9e (db\dbgfxeffects.dat)
-    static void DumpIDs(FSFileSpec& inFile);    // 0xd6fe6 (fprintf to the spec's stream; EEWorld::DumpMedia)
     static void SortMediaByKind();
     void Load(bool inIsOnDemand);           // 0xd7100 (counts a use at +0x80) (provisional name)
     void Unload();

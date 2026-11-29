@@ -45,7 +45,6 @@ public:
     {
         ee_screens_ae_tick((uintptr_t)this, (uintptr_t)inUnit, inElapsed);
     }   // +0x48 (the healing 0x27ad56)
-    long GetLevel() { return (long)ee_screens_ae_level((uintptr_t)this); }                        // +0x4c of the morale kinds (0x27b2dc, 0x27b949, 0x27bf22)
 
 };
 

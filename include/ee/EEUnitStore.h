@@ -22,7 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "rust/sim/units.h"             // the entry points (ee_sim units us_fill.rs, us_check.rs)
+#include "rust/sim/records.h"
 
 class RTSUnit;
 class EEPlayer;

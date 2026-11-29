@@ -381,18 +381,18 @@ fn load_game(name: &[u8]) {
     if h(O::EntryOpenSavedGame, 0, &[pa(name.as_ptr() as P), ptr(&mut file)]) == ENTRY_OK {
         h(O::EntryOptionsWriteLock, 0, &[]);
         h(O::LobbyOptionsSetDefaults, 0, &[]);
-        h(O::EntryOptionsLoadType, 0, &[2]);
+        super::records::lobby_options().mLoadType = 2;
         h(O::EntryOptionsMapTypeOf, file, &[]);
         h(O::EntryOptionsWriteUnlock, 0, &[]);
         h(O::FxFileSpecDelete, file, &[]);
         h(O::EntryNotMultiplayer, 0, &[]);
         h(O::EntryNewServer, 0, &[]);
         h(O::EntryServerStartThreads, 0, &[]);
-        h(O::EntryServerNoLoadResponses, 0, &[]);
+        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mNumLoadResponses = 0;
         h(O::EntrySetGameStateLoadType, 0, &[2]);
         h(O::EntryServerStopPing, 0, &[]);
-        h(O::EntryServerLoadState, 0, &[1]);
-        h(O::EntryNotInEditor, 0, &[]);
+        super::session_objs::server_tail(super::globals::get!(gCommunications) as P).mLoadState = 1;
+        super::records::ui_manager().mInScenarioEditor = false;
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);

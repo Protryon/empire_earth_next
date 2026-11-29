@@ -57,21 +57,6 @@ struct EeRtsMiniMapFields {
   long mBattleFlagsHeight;
 };
 
-/// `RTSMousePointer`'s members (`ee/RTSMousePointer.h`), in the class's order: a base of the class.
-struct EeRtsMousePointerFields {
-  /// the surface the pointer is drawn on (message 0x405)
-  class GESurface *mSurface;
-  class TSThread *mThread;
-  class TSEvent *mThreadCreated;
-  class TSEvent *mThreadDone;
-  class RTSMouse *mMouse;
-  class GEWindow *mWindow;
-  /// drawing enabled (volatile: read by the other threads)
-  bool mIsShown;
-  /// message 0x401: the thread ends
-  bool mQuit;
-};
-
 /// `EEAmbientSoundManager`'s plain members (the analyzer, the generator and the sounds stay C++).
 struct EeAppAmbientFields {
   /// the day phase: 1 night .. 4 dawn (see [`phase`])
@@ -210,53 +195,6 @@ struct EeAppCameraIo {
   GE3DLine line;
   EeAppCameraPlanes planes;
   EeAppCameraKey key;
-};
-
-/// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
-struct EeAppOptionsPlayerFields {
-  /// 0/1 human, 2 computer, 3 closed
-  unsigned long mType;
-  long mLoadedType;
-  /// the lobby's ping meter
-  float mPing;
-  /// the slot index
-  unsigned long mSlot;
-  unsigned long mColor;
-  unsigned long mTeam;
-  unsigned long mStartingCitizens;
-  /// a transfer in progress when > 0
-  unsigned long mTransferID;
-  bool mIsLocal;
-  bool mIsReady;
-  bool mB36;
-  /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
-  unsigned long mEngine;
-};
-
-/// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
-struct EeAppOptionsFields {
-  unsigned long mGameSpeed;
-  /// 0 new game, 1 scenario, 2 saved game ... (< `load_types`)
-  unsigned long mLoadType;
-  unsigned long mMapSize;
-  long mEpochStart;
-  long mEpochEnd;
-  unsigned long mVariant;
-  unsigned long mResources;
-  unsigned long mUnitLimit;
-  unsigned long mWondersForVictory;
-  unsigned long mDifficulty;
-  unsigned long mCampaignChecksum;
-  bool mVictory;
-  bool mLockTeams;
-  bool mLockSpeed;
-  bool mRevealMap;
-  bool mCheatCodes;
-  bool mRecordGames;
-  bool mAllowCustomCivs;
-  bool mB407;
-  bool mIsMultiplayer;
-  bool mIsScenarioGame;
 };
 
 /// One host operation's arguments and answers.

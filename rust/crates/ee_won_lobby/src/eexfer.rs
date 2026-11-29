@@ -15,7 +15,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 
+use ee_won_gui::guistrobj::{data_units, gstr_ref, gstr_release, EeWonGstr, EE_WON_GSTR_WCHAR};
 use ee_won_net::status::{WS_FAILED_TO_OPEN_FILE, WS_SUCCESS, WS_TIMED_OUT};
+
+/// The saved games' directory (EELobbyFn2988E9's `sEELobbySavedGames`).
+const SAVED_GAMES: &[u8] = b"data\\Saved Games\\";
 
 /// The host's ops (`obj` the transfer's shell or the send op's).
 #[repr(u32)]
@@ -153,8 +157,11 @@ fn host_call(host: EeWonEeXferHostFn, obj: *mut c_void, op: EeWonEeXferOp, a: is
     if let Some(r) = crate::netops::xfer_op(op, a) {
         return r;
     }
-    // the compound cases' statements (R6 WON round 34), while the network core is bound
+    // the compound cases' statements (R6 WON round 34) and the send op (round 41), while the network core is bound
     if ee_won_net::cppnet::bound() {
+        if let Some(r) = game_xfer_op(op, a, b, c, host, obj) {
+            return r;
+        }
         if let Some(r) = crate::eesplit::xfer_op(op, a, b, c, &|o, x, y, z| host_call(host, obj, o, x, y, z)) {
             return r;
         }
@@ -163,6 +170,41 @@ fn host_call(host: EeWonEeXferHostFn, obj: *mut c_void, op: EeWonEeXferOp, a: is
         // SAFETY: the host's contract (an op on its own object)
         Some(h) => unsafe { h(obj, op, a, b, c) },
         None => 0,
+    }
+}
+
+/// The transfer's ops answered in the game (R6 WON lobby and network round 41; `None`: the host's).
+fn game_xfer_op(op: Op, a: isize, b: isize, c: isize, host: EeWonEeXferHostFn, obj: *mut c_void) -> Option<isize> {
+    use ee_won_net::cppcore::EeWonCoreSocketOp as Kind;
+    use std::ptr::null_mut;
+    match op {
+        // `((QueueSocket*)a)->QueueOp(new SendFileOp(path b, c bytes), -1)`: the send op a socket op of the body's
+        // class (its file reads the transfer's host's)
+        Op::QueueSendFile => {
+            let path = if b == 0 || c <= 0 {
+                &[][..]
+            } else {
+                // SAFETY: the transfer's own path bytes, live over the call
+                unsafe { std::slice::from_raw_parts(b as *const u8, c as usize) }
+            };
+            let send = EeWonEeXferSend::new(obj, host, path);
+            let o = ee_won_net::cppnet::new_body_socket_op(Box::new(send));
+            ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
+            Some(0)
+        }
+        // a progress chunk's bytes read; `aSocket->QueueOp(new SocketOp(Close), -1)`; `new SocketOp(RecvBytes)`
+        // `GetMyLobbyGame()` (the staging logic's slot)
+        Op::MyGame => crate::lobbyprv::my_game(),
+        Op::BytesRead => Some(ee_won_net::cppnet::chunk_bytes_read(a as *mut c_void) as isize),
+        Op::QueueCloseOp => {
+            let o = ee_won_net::cppnet::new_socket_op(Kind::Close, null_mut(), null_mut(), None, 0);
+            ee_won_net::cppnet::queue_op(a as *mut c_void, o, -1);
+            Some(0)
+        }
+        Op::NewRecvBytes => {
+            Some(ee_won_net::cppnet::new_socket_op(Kind::RecvBytes, null_mut(), null_mut(), None, 0) as isize)
+        }
+        _ => None,
     }
 }
 
@@ -185,6 +227,15 @@ pub struct EeWonEeXfer {
     size: Cell<u32>,
     checksum: Cell<u32>,
     last_progress: Cell<u32>,
+    /// `mName` (+0x30): the host's file name, one counted reference to its text (null: the empty text; the
+    /// shell's GUIString member until R6 WON lobby and network round 41)
+    name: Cell<*mut EeWonGstr>,
+}
+
+impl Drop for EeWonEeXfer {
+    fn drop(&mut self) {
+        self.set_name(0);
+    }
 }
 
 type Op = EeWonEeXferOp;
@@ -202,7 +253,45 @@ impl EeWonEeXfer {
             size: Cell::new(0),
             checksum: Cell::new(0),
             last_progress: Cell::new(0),
+            name: Cell::new(std::ptr::null_mut()),
         }
+    }
+
+    /// `mName = EELobbyStr(text)` (`text` a lobby text or 0, the empty text).
+    pub(crate) fn set_name(&self, text: isize) {
+        let p = text as *mut EeWonGstr;
+        if !p.is_null() {
+            // SAFETY: a live text (the caller's); the reference this now holds
+            unsafe { gstr_ref(p) };
+        }
+        let old = self.name.replace(p);
+        if !old.is_null() {
+            // SAFETY: the reference this held
+            unsafe { gstr_release(old) };
+        }
+    }
+
+    /// `mName.mData.get()` (borrowed).
+    pub(crate) fn name(&self) -> isize {
+        let p = self.name.get();
+        if p.is_null() {
+            ee_won_gui::guistrobj::ee_won_gstr_empty() as isize
+        } else {
+            p as isize
+        }
+    }
+
+    /// `SetPath(EELobbyFn2988E9() + mName)`: the saved games' directory (EELobbyGlueHost.cpp's sEELobbySavedGames)
+    /// and the file's name, as the game's narrow text.
+    pub(crate) fn set_saves_path(&self) {
+        let mut path = SAVED_GAMES.to_vec();
+        let p = self.name.get();
+        if !p.is_null() {
+            // SAFETY: the text this holds
+            let units = unsafe { data_units(p.cast()) };
+            path.extend(ee_won_gui::guistring::narrow(&units, EE_WON_GSTR_WCHAR as u32));
+        }
+        self.set_path(&path);
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -393,6 +482,9 @@ pub struct EeWonEeXferSend {
     buffer: RefCell<Box<[u8; CHUNK]>>,
     pos: Cell<u32>,
     len: Cell<u32>,
+    /// the socket op running it as its body, over a call (null: the C++ shell's, whose host waits and sends)
+    net: Cell<*const ee_won_net::sockop::EeWonSocketOp>,
+    timing: Cell<Option<ee_won_net::ops::OpTiming>>,
 }
 
 impl EeWonEeXferSend {
@@ -405,7 +497,57 @@ impl EeWonEeXferSend {
             buffer: RefCell::new(Box::new([0; CHUNK])),
             pos: Cell::new(0),
             len: Cell::new(0),
+            net: Cell::new(std::ptr::null()),
+            timing: Cell::new(None),
         }
+    }
+
+    /// `GetSocket()->WaitForWrite(TimeLeft())`, `GetSocket()->Send(data, sent)` and `TimeLeft()`: on the body's op
+    /// itself, or the host's.
+    fn wait_for_write(&self) {
+        match self.net_socket() {
+            Some((s, t)) => s.wait(ee_won_net::socket::WAIT_WRITE, t.time_left(ee_won_net::ops::tick())),
+            None => {
+                self.op(Op::WaitForWrite, 0, 0, 0);
+            }
+        }
+    }
+    fn send(&self, data: &[u8], sent: &mut i32) -> i64 {
+        match self.net_socket() {
+            Some((s, _)) => {
+                let mut n = -1;
+                let r = s.send(data, &mut n);
+                if n >= 0 {
+                    *sent = n;
+                }
+                r
+            }
+            None => self.op(Op::Send, data.as_ptr() as isize, data.len() as isize, sent as *mut i32 as isize) as i64,
+        }
+    }
+    fn time_left(&self) -> isize {
+        match (self.net.get().is_null(), self.timing.get()) {
+            (false, Some(t)) => t.time_left(ee_won_net::ops::tick()) as isize,
+            _ => self.op(Op::TimeLeft, 0, 0, 0),
+        }
+    }
+    fn net_socket(&self) -> Option<(&ee_won_net::sockobj::EeWonAsyncSocket, ee_won_net::ops::OpTiming)> {
+        // SAFETY: the op running this body is live over the call
+        let op = unsafe { self.net.get().as_ref() }?;
+        Some((op.socket_object()?, self.timing.get()?))
+    }
+    /// A step run as the body of `op`.
+    fn on_op(
+        &self,
+        op: &ee_won_net::sockop::EeWonSocketOp,
+        timing: ee_won_net::ops::OpTiming,
+        step: fn(&Self) -> i64,
+    ) -> i64 {
+        self.net.set(op);
+        self.timing.set(Some(timing));
+        let r = step(self);
+        self.net.set(std::ptr::null());
+        r
     }
 
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
@@ -448,16 +590,16 @@ impl EeWonEeXferSend {
     fn cont(&self) -> i64 {
         loop {
             if self.pos.get() < self.len.get() {
-                self.op(Op::WaitForWrite, 0, 0, 0);
+                self.wait_for_write();
                 let mut sent: i32 = 0;
-                let data = self.buffer.borrow().as_ptr() as isize + self.pos.get() as isize;
-                let status =
-                    self.op(Op::Send, data, (self.len.get() - self.pos.get()) as isize, &mut sent as *mut i32 as isize)
-                        as i64;
+                let status = {
+                    let buffer = self.buffer.borrow();
+                    self.send(&buffer[self.pos.get() as usize..self.len.get() as usize], &mut sent)
+                };
                 if sent > 0 {
                     self.pos.set(self.pos.get() + sent as u32);
                 }
-                if status == WS_TIMED_OUT && self.op(Op::TimeLeft, 0, 0, 0) == 0 {
+                if status == WS_TIMED_OUT && self.time_left() == 0 {
                     return WS_TIMED_OUT;
                 }
                 if status != WS_SUCCESS {
@@ -479,6 +621,19 @@ impl EeWonEeXferSend {
                 0
             }
         }) as i32
+    }
+}
+
+// the send op as a socket op's body in the game (its class's Start, Continue and CleanupHook)
+impl ee_won_net::sockops::SocketBody for EeWonEeXferSend {
+    fn start(&self, op: &ee_won_net::sockop::EeWonSocketOp, timing: ee_won_net::ops::OpTiming) -> i64 {
+        self.on_op(op, timing, Self::start)
+    }
+    fn cont(&self, op: &ee_won_net::sockop::EeWonSocketOp, timing: ee_won_net::ops::OpTiming) -> i64 {
+        self.on_op(op, timing, Self::cont)
+    }
+    fn cleanup(&self) {
+        self.close_file();
     }
 }
 

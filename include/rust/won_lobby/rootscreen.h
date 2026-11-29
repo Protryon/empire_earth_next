@@ -190,6 +190,21 @@ using EeWonRootScreenHostFn = ptrdiff_t(*)(void *screen,
                                            ptrdiff_t b,
                                            ptrdiff_t c);
 
+/// The screen's scalar members as the C++ class holds them (R6 WON lobby and network round 41: RootScreen's
+/// record, `mFields`), read and written here in the game (`ee_won_rootscreen_game_call`).
+struct EeWonRootScreenFields {
+  bool is_lan;
+  bool hide_lower_controls;
+  bool is_swat;
+  int32_t last_join_tab;
+  /// not set by the constructor (the original's left it uninitialized; the C++ record starts zeroed)
+  int32_t game_tab;
+  int32_t direct_connect_tab;
+  int32_t lan_tab;
+  int32_t lobby_tab;
+  int32_t room_spec_flags;
+};
+
 extern "C" {
 
 /// One call on the root screen `screen` with its host `host`.
@@ -201,6 +216,18 @@ ptrdiff_t ee_won_rootscreen_call(void *screen,
                                  EeWonRootScreenCall call,
                                  ptrdiff_t a,
                                  ptrdiff_t b);
+
+/// As `ee_won_rootscreen_call`, the game's (RootScreen's methods): the scalar members are the record `fields`
+/// (the drivers' hosts still see `FieldGet` / `FieldSet`).
+///
+/// # Safety
+/// As `ee_won_rootscreen_call`; `fields` is the screen's record.
+ptrdiff_t ee_won_rootscreen_game_call(void *screen,
+                                      EeWonRootScreenFields *fields,
+                                      EeWonRootScreenHostFn host,
+                                      EeWonRootScreenCall call,
+                                      ptrdiff_t a,
+                                      ptrdiff_t b);
 
 }  // extern "C"
 

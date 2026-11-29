@@ -10,7 +10,7 @@ use core::ffi::c_long;
 
 use ee_sim::tech::nodes::EeTechTreeFields;
 
-use crate::tech_tree::objects::{class_at, get, global_tree, node_data, node_fields, player_tree};
+use crate::tech_tree::objects::{class_at, get, global_tree, node_data, player_tree};
 
 /// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player() -> usize {
@@ -39,64 +39,6 @@ fn tree<'a>(tree: usize) -> &'a EeTechTreeFields {
 fn data<'a>(tree: usize, id: i64) -> &'a ee_sim::tech::nodes::EeTechNodeDataFields {
     // SAFETY: a live node's data (as above)
     unsafe { &*node_data(get(tree, id as c_long)) }
-}
-
-/// The node `node`'s record.
-fn node<'a>(node: usize) -> &'a ee_sim::tech::nodes::EeTechNodeFields {
-    // SAFETY: a live node (the C++ statement dereferenced it)
-    unsafe { &*node_fields(node) }
-}
-
-/// The node `node`'s data (`node->mData`).
-fn node_data_of<'a>(node: usize) -> &'a ee_sim::tech::nodes::EeTechNodeDataFields {
-    // SAFETY: a live node's data (the C++ statement dereferenced it)
-    unsafe { &*node_data(node) }
-}
-
-/// `node->mIsAllowed` (the main group's).
-pub(crate) fn mg_node_allowed(n: usize) -> bool {
-    node(n).mIsAllowed
-}
-
-/// `node->mData->mKind` (the status button's).
-pub(crate) fn sbt_node_kind(n: usize) -> i64 {
-    node_data_of(n).mKind as i64
-}
-
-/// `node->mData->mUnitClass`.
-pub(crate) fn sbt_node_class(n: usize) -> i64 {
-    node_data_of(n).mUnitClass as i64
-}
-
-/// `node->mData->mMakesUnit`.
-pub(crate) fn sbt_node_makes_unit(n: usize) -> i64 {
-    node_data_of(n).mMakesUnit as i64
-}
-
-/// `node->mData->mCalamity`.
-pub(crate) fn sbt_node_calamity(n: usize) -> i64 {
-    node_data_of(n).mCalamity as i64
-}
-
-/// `node->mData->mNameID`.
-pub(crate) fn sbt_node_name_id(n: usize) -> i64 {
-    node_data_of(n).mNameID as i64
-}
-
-/// `node->mData->mMakesUnit` (the portrait's).
-pub(crate) fn pt_node_makes_unit(n: usize) -> bool {
-    node_data_of(n).mMakesUnit
-}
-
-/// The main form's call record `rec`'s node (`R(rec)->mNode`).
-fn call_node(rec: usize) -> usize {
-    // SAFETY: a live call record (EEUIFMGFormCall derives from it first)
-    unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mNode as usize }
-}
-
-/// `R(rec)->mNode->mData->mCalamity`.
-pub(crate) fn mf_node_calamity(rec: usize) -> i64 {
-    node_data_of(call_node(rec)).mCalamity as i64
 }
 
 /// `gTechTree.Get(technology)->mData->mNameID`.

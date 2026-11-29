@@ -306,6 +306,17 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
         };
         return crate::scenario::run_state::op(state, op, a, &mut location);
     }
+    match op {
+        // a gate's part (a[0] the `EEComplexUnit*` GATE_SECOND / GATE_FOURTH answered): `mIsLocked`, its write
+        EE_SCENARIO_WX_PART_LOCKED => return b(by(a[0] as u64).is_some_and(|c| get!(c.complex(), mIsLocked))),
+        EE_SCENARIO_WX_PART_SET_LOCKED => return b(put!(by(a[0] as u64)?.complex(), mIsLocked, a[1] != 0)),
+        // the graphic effect's `mKind` (a[0] its record, which GFX_GET answered)
+        // SAFETY: the run's live graphic effect's record
+        EE_SCENARIO_WX_GFX_KIND => {
+            return Some(unsafe { (*(a[0] as usize as *const ee_data::tables::EeDataGraphicEffectFields)).mKind } as i64)
+        }
+        _ => {}
+    }
     let w = WorldView::global(&t)?;
     let node_of = |handle: i64| unsafe { NodeView::of(&t, handle as u64) };
     let tile_of = |handle: i64| unsafe { TileView::of(&t, handle as u64) };
@@ -446,6 +457,7 @@ pub unsafe fn answer(ctx: *mut c_void, op: u32, a: &[i64; 6], look: &dyn Lookups
             Some(bits(*m.get(a[1] as usize)?.get(a[2] as usize)?))
         }
         EE_SCENARIO_WX_TILE_EXISTS => b(tile(a[0], a[1]).is_some()),
+        EE_SCENARIO_WX_ENV_EXISTS => b(!get!(w.fields(), mEnvironmentManager).is_null()),
         EE_SCENARIO_WX_TILE_HEIGHT | EE_SCENARIO_WX_TILE_GET_HEIGHT => Some(bits(tile(a[0], a[1])?.height())),
         EE_SCENARIO_WX_TILE_WATER => {
             let terrain = tile(a[0], a[1])?.terrain_type();
@@ -813,6 +825,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
     let area = || unsafe { (record(EE_SCENARIO_EN_AREA_FIELDS, p) as *const EeScenarioAreaFields).as_ref() };
     let at = |v: &[c_ulong]| v.get(a as usize).map_or(0, |&x| x as i64);
     Some(match op {
+        EE_SCENARIO_CAP_MANAGER => get!(w.fields(), mScenarioManager) as i64,
         EE_SCENARIO_CAP_IN_CINEMATIC => w.in_cinematic() as i64,
         EE_SCENARIO_CAP_NUM_PLAYERS => w.num_players() as i64,
         EE_SCENARIO_CAP_PLAYER => w.player(a as usize).map_or(0, |p| p.handle() as i64),
@@ -834,7 +847,7 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TIME_OF_DAY_RUNS => w.physics().is_some_and(|r| get!(r, mTimeOfDayRuns)) as i64,
         // the unit's `mTileNode`, the complex unit's location's matrix (by the layout's offsets)
         // SAFETY: the operation's live unit
-        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node) },
+        EE_SCENARIO_CAP_UNIT_TILE_NODE => unsafe { member_at(p, crate::world::layout::layout().unit_tile_node()) },
         EE_SCENARIO_CAP_LOCATION => (p + crate::world::layout::layout().complex_location) as i64,
         EE_SCENARIO_CAP_UNIT_PLAYER => u().and_then(|u| u.player()).map_or(0, |p| p.handle() as i64),
         EE_SCENARIO_CAP_UNIT_HIT_POINTS => u().map_or(0, |u| u.hit_points()),
@@ -872,6 +885,32 @@ pub unsafe fn capture(op: u32, p: u64, a: i64, record: &dyn Fn(u32, u64) -> u64)
         EE_SCENARIO_CAP_TRIGGER_FIELDS => record(EE_SCENARIO_EN_TRIGGER_FIELDS, p) as i64,
         EE_SCENARIO_CAP_OBJECT_FIELDS => record(EE_SCENARIO_EN_OBJECT_FIELDS, p) as i64,
         EE_SCENARIO_CAP_EFFECT_FIELDS => record(EE_SCENARIO_EN_EFFECT_FIELDS, p) as i64,
+        // SAFETY (the computer player's reads): the operation's object is an EEComputerPlayer
+        EE_SCENARIO_CAP_COMPUTER_LAND => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteLandType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_SEA => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteSeaType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_AIR => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mFavoriteAirType) as i64)
+        }
+        EE_SCENARIO_CAP_COMPUTER_DIFFICULTY => {
+            pl().map_or(0, |c| get!(unsafe { c.computer_fields() }, mDifficulty) as i64)
+        }
+        // the operation's live goal (headed by its record)
+        EE_SCENARIO_CAP_GOAL_KIND => {
+            let goal = p as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
+            // SAFETY: as above
+            unsafe { (*goal).kind as i64 }
+        }
+        EE_SCENARIO_CAP_WEATHER => {
+            let m = get!(w.fields(), mEnvironmentManager) as u64;
+            // SAFETY: the world's live manager's record
+            (m != 0 && environment(m).is_some_and(|r| unsafe { (*r).mIsEnabled })) as i64
+        }
+        EE_SCENARIO_CAP_CAMERA_KEYS => camera(EE_SCENARIO_CAMERA_KEYS, 0)?,
+        EE_SCENARIO_CAP_CAMERA_PATH => camera(EE_SCENARIO_CAMERA_PATH_INDEX, 0)?,
         EE_SCENARIO_CAP_AREA_ID => area().map_or(0, |r| r.mID as i64),
         EE_SCENARIO_CAP_AREA_SELECT => area().map_or(0, |r| r.mSelectMode as i64),
         EE_SCENARIO_CAP_AREA_ANCHOR_X => area().map_or(0, |r| r.mAnchor.mX as i64),
@@ -934,6 +973,10 @@ pub const EE_SCENARIO_CAMERA_MODE: u32 = 7;
 pub const EE_SCENARIO_CAMERA_ZOOM: u32 = 8;
 /// `SetZoom(a's float)`.
 pub const EE_SCENARIO_CAMERA_SET_ZOOM: u32 = 9;
+/// `mKeys.size()`.
+pub const EE_SCENARIO_CAMERA_KEYS: u32 = 10;
+/// `mPathIndex`.
+pub const EE_SCENARIO_CAMERA_PATH_INDEX: u32 = 11;
 
 /// The world's camera's statement `op` (`EE_SCENARIO_CAMERA_*`) with the argument `a`.
 pub type EeScenarioCameraFn = fn(op: u32, a: i64) -> i64;
@@ -947,6 +990,20 @@ pub fn register_camera(f: EeScenarioCameraFn) {
 /// The camera's statement `op` (None before ee_game registered the camera).
 fn camera(op: u32, a: i64) -> Option<i64> {
     CAMERA.get().map(|f| f(op, a))
+}
+
+/// The weather manager's record (`static_cast<EeEnvironmentFields*>(manager)`).
+pub type EeScenarioEnvironmentFn = fn(manager: u64) -> *const crate::records::EeEnvironmentFields;
+static ENVIRONMENT: std::sync::OnceLock<EeScenarioEnvironmentFn> = std::sync::OnceLock::new();
+
+/// ee_game's cast to the weather manager's record (its first registration stands).
+pub fn register_environment(f: EeScenarioEnvironmentFn) {
+    let _ = ENVIRONMENT.set(f);
+}
+
+/// The manager `manager`'s record (None before ee_game registered the cast).
+fn environment(manager: u64) -> Option<*const crate::records::EeEnvironmentFields> {
+    ENVIRONMENT.get().map(|f| f(manager))
 }
 
 /// The camera statement a round's or an effect's operation `op` is (`(statement, argument)`), if it is one.
@@ -995,9 +1052,9 @@ pub unsafe fn round(op: u32, a: i64) -> Option<i64> {
         EE_SCENARIO_ROUND_PLAYER_EXISTS => player().is_some() as i64,
         EE_SCENARIO_ROUND_PLAYER_OBSERVER => player().is_some_and(|p| p.observer()) as i64,
         EE_SCENARIO_ROUND_SET_IN_CINEMATIC => {
-            let at = w.handle() as usize + crate::world::layout::layout().world_in_cinematic as usize;
-            // SAFETY: the world's bool member (the layout's), written on the simulation thread as the C++ did
-            unsafe { *(at as *mut bool) = a != 0 };
+            let at = w.fields().ptr() as *mut crate::records::EeWorldFields;
+            // SAFETY: the world's record's bool member, written on the simulation thread as the C++ did
+            unsafe { (*at).mInCinematic = a != 0 };
             (a != 0) as i64
         }
         _ => return None,

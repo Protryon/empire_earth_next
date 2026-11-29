@@ -128,8 +128,6 @@ enum class EeFixtureOp : uint32_t {
   LastQueued,
   /// unit h's citizen build queue's units (handles) into the sink
   BuildQueue,
-  /// unit h's hit points set to i0 (TEST ONLY, the world's write lock held)
-  SetHitPoints,
   /// message h's value i0 as i32 (i1 0), bool (i1 1) -> the value; as float (i1 2) -> f0
   MessageValue,
   /// the calamity classes -> their count

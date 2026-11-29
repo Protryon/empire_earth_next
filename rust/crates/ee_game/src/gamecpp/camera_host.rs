@@ -16,7 +16,7 @@ use ee_sim::app::capture_record::{self, Record};
 use crate::app::camera::{EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 use crate::app::camera_ffi::{ee_app_camera_set_clipping_distances, ee_app_camera_update, EeAppCameraFn};
 
-use super::{cptr, h, hd, hf, hp, ptr, O, P};
+use super::{cptr, h, hd, hf, ptr, O, P};
 
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
@@ -31,7 +31,7 @@ fn fields(_: P) -> *mut EeAppCameraFields {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
     let u = unit as P;
-    let cx = hp(O::UnComplex, u, &[]);
+    let cx = crate::gamecpp::records::un(u).mComplexUnit as P;
     if cx != 0 {
         let scale = hd(O::RrPhysicalScale, cx, &[], &[]);
         let mut offset = Ge3DPoint::default();

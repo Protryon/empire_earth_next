@@ -19,9 +19,241 @@
 #include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
+static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
+static_assert(sizeof(GEVector) == sizeof(EeGeVector) && alignof(GEVector) == alignof(EeGeVector), "GEVector is its Rust mirror EeGeVector");
+static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == alignof(EeGe3DLine), "GE3DLine is its Rust mirror EeGe3DLine");
+static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
+static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
 static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
+
+/// `EEUnitClass::ActionChanged`
+constexpr static const size_t EE_UNITS_BODY_ACTION_CHANGED = 0;
+
+/// `EEUnitClass::AddToRegion`
+constexpr static const size_t EE_UNITS_BODY_ADD_TO_REGION = 1;
+
+/// `EEUnitClass::AddToTile`
+constexpr static const size_t EE_UNITS_BODY_ADD_TO_TILE = 2;
+
+/// `EEUnitClass::AdjustPath`
+constexpr static const size_t EE_UNITS_BODY_ADJUST_PATH = 3;
+
+/// `EEUnitClass::BadlyHurt`
+constexpr static const size_t EE_UNITS_BODY_BADLY_HURT = 4;
+
+/// `EEUnitClass::CallParatroopPlane`
+constexpr static const size_t EE_UNITS_BODY_CALL_PARATROOP_PLANE = 5;
+
+/// `EEUnitClass::CanAttackMove`
+constexpr static const size_t EE_UNITS_BODY_CAN_ATTACK_MOVE = 6;
+
+/// `EEUnitClass::CargoAdded`
+constexpr static const size_t EE_UNITS_BODY_CARGO_ADDED = 7;
+
+/// `EEUnitClass::CargoRemoved`
+constexpr static const size_t EE_UNITS_BODY_CARGO_REMOVED = 8;
+
+/// `EEUnitClass::CargoUnloaded`
+constexpr static const size_t EE_UNITS_BODY_CARGO_UNLOADED = 9;
+
+/// `EEUnitClass::CheckGroundImpact`
+constexpr static const size_t EE_UNITS_BODY_CHECK_GROUND_IMPACT = 10;
+
+/// `EEUnitClass::CheckWaterImpact`
+constexpr static const size_t EE_UNITS_BODY_CHECK_WATER_IMPACT = 11;
+
+/// `EEUnitClass::CreateUnit`
+constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT = 12;
+
+/// `EEUnitClass::CreateUnitAt`
+constexpr static const size_t EE_UNITS_BODY_CREATE_UNIT_AT = 13;
+
+/// `EEUnitClass::FliesOver`
+constexpr static const size_t EE_UNITS_BODY_FLIES_OVER = 14;
+
+/// `EEUnitClass::GateReplaced`
+constexpr static const size_t EE_UNITS_BODY_GATE_REPLACED = 15;
+
+/// `EEUnitClass::GetSoundParameters`
+constexpr static const size_t EE_UNITS_BODY_GET_SOUND_PARAMETERS = 16;
+
+/// `EEUnitClass::GetUnloadFailedTextID`
+constexpr static const size_t EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID = 17;
+
+/// `EEUnitClass::GroundLocation`
+constexpr static const size_t EE_UNITS_BODY_GROUND_LOCATION = 18;
+
+/// `EEUnitClass::HasSunk`
+constexpr static const size_t EE_UNITS_BODY_HAS_SUNK = 19;
+
+/// `EEUnitClass::IsBuilding`
+constexpr static const size_t EE_UNITS_BODY_IS_BUILDING = 20;
+
+/// `EEUnitClass::IsLandBuilding`
+constexpr static const size_t EE_UNITS_BODY_IS_LAND_BUILDING = 21;
+
+/// `EEUnitClass::IsPartLeftOut`
+constexpr static const size_t EE_UNITS_BODY_IS_PART_LEFT_OUT = 22;
+
+/// `EEUnitClass::IsPickable`
+constexpr static const size_t EE_UNITS_BODY_IS_PICKABLE = 23;
+
+/// `EEUnitClass::IsSelectable`
+constexpr static const size_t EE_UNITS_BODY_IS_SELECTABLE = 24;
+
+/// `EEUnitClass::LaunchProjectile`
+constexpr static const size_t EE_UNITS_BODY_LAUNCH_PROJECTILE = 25;
+
+/// `EEUnitClass::LoadMedia`
+constexpr static const size_t EE_UNITS_BODY_LOAD_MEDIA = 26;
+
+/// `EEUnitClass::LocationToTile`
+constexpr static const size_t EE_UNITS_BODY_LOCATION_TO_TILE = 27;
+
+/// `EEUnitClass::RemoveFromRegion`
+constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_REGION = 28;
+
+/// `EEUnitClass::RemoveFromTile`
+constexpr static const size_t EE_UNITS_BODY_REMOVE_FROM_TILE = 29;
+
+/// `EEUnitClass::SimpleUnitCreated`
+constexpr static const size_t EE_UNITS_BODY_SIMPLE_UNIT_CREATED = 30;
+
+/// `EEUnitClass::UnitCreated`
+constexpr static const size_t EE_UNITS_BODY_UNIT_CREATED = 31;
+
+/// `EEUnitClass::UnloadAt`
+constexpr static const size_t EE_UNITS_BODY_UNLOAD_AT = 32;
+
+/// `EEUnitClass::UnloadMedia`
+constexpr static const size_t EE_UNITS_BODY_UNLOAD_MEDIA = 33;
+
+/// `EEUnitClass::Update`
+constexpr static const size_t EE_UNITS_BODY_UPDATE = 34;
+
+/// `EEUnitClass::UpdateEffects`
+constexpr static const size_t EE_UNITS_BODY_UPDATE_EFFECTS = 35;
+
+/// `EEUnitClass::Virtual70`
+constexpr static const size_t EE_UNITS_BODY_VIRTUAL70 = 36;
+
+/// The number of dispatched virtuals.
+constexpr static const size_t EE_UNITS_BODY_COUNT = 37;
+
+/// The goal classes (`EEUG*`).
+constexpr static const uint32_t EE_GOAL_KIND_LOCATION = 1;
+
+constexpr static const uint32_t EE_GOAL_KIND_ATTACK_UNIT = 2;
+
+constexpr static const uint32_t EE_GOAL_KIND_ATTACK_GROUND = 4;
+
+constexpr static const uint32_t EE_GOAL_KIND_BUILD_REPAIR = 8;
+
+constexpr static const uint32_t EE_GOAL_KIND_GATHER = 16;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_CONTAINER = 32;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_TRANSPORT = 64;
+
+constexpr static const uint32_t EE_GOAL_KIND_UNLOAD_TRANSPORT = 128;
+
+constexpr static const uint32_t EE_GOAL_KIND_PATROL = 256;
+
+constexpr static const uint32_t EE_GOAL_KIND_EXPLORE = 512;
+
+constexpr static const uint32_t EE_GOAL_KIND_CAST_CALAMITY = 1024;
+
+constexpr static const uint32_t EE_GOAL_KIND_LOAD_GARRISON = 2048;
+
+constexpr static const uint32_t EE_GOAL_KIND_HEAL_UNIT = 4096;
+
+/// The unit classes (`EEUC*`).
+constexpr static const uint64_t EE_CLASS_KIND_AMBIENT = 1;
+
+constexpr static const uint64_t EE_CLASS_KIND_RESOURCE = 2;
+
+constexpr static const uint64_t EE_CLASS_KIND_BUILDING = 4;
+
+constexpr static const uint64_t EE_CLASS_KIND_LANDABLE = 8;
+
+constexpr static const uint64_t EE_CLASS_KIND_AIRPLANE = 16;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL = 32;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND = 64;
+
+constexpr static const uint64_t EE_CLASS_KIND_BASIC_CITIZEN = 128;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_CITIZEN = 256;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_CITIZEN = 512;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER = 1024;
+
+constexpr static const uint64_t EE_CLASS_KIND_PROJECTILE = 2048;
+
+constexpr static const uint64_t EE_CLASS_KIND_BOMB = 4096;
+
+constexpr static const uint64_t EE_CLASS_KIND_MISSILE = 8192;
+
+constexpr static const uint64_t EE_CLASS_KIND_TORPEDO = 16384;
+
+constexpr static const uint64_t EE_CLASS_KIND_BASIC_PRIEST = 32768;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_PRIEST = 65536;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_PRIEST = 131072;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_PRIEST = 262144;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_BUILDING = 524288;
+
+constexpr static const uint64_t EE_CLASS_KIND_MINING_BUILDING = 1048576;
+
+constexpr static const uint64_t EE_CLASS_KIND_GATE = 2097152;
+
+constexpr static const uint64_t EE_CLASS_KIND_BUILDING_PRIEST = 4194304;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACE_BUILDING = 8388608;
+
+constexpr static const uint64_t EE_CLASS_KIND_SUBMERGED_NAVAL = 16777216;
+
+constexpr static const uint64_t EE_CLASS_KIND_SEA_ANIMAL = 33554432;
+
+constexpr static const uint64_t EE_CLASS_KIND_AIR_ANIMAL = 67108864;
+
+constexpr static const uint64_t EE_CLASS_KIND_TRANSPORT = 134217728;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_TRANSPORT = 268435456;
+
+constexpr static const uint64_t EE_CLASS_KIND_HELICOPTER_TRANSPORT = 536870912;
+
+constexpr static const uint64_t EE_CLASS_KIND_NAVAL_TRANSPORT = 1073741824;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACE_TRANSPORT = 2147483648;
+
+constexpr static const uint64_t EE_CLASS_KIND_FORTRESS = 4294967296;
+
+constexpr static const uint64_t EE_CLASS_KIND_LAND_MILITARY_HERO = 8589934592;
+
+constexpr static const uint64_t EE_CLASS_KIND_SPACESHIP = 17179869184;
+
+constexpr static const uint64_t EE_CLASS_KIND_PLANET_SPACESHIP = 34359738368;
+
+/// The unit object classes (`EEUnit`, `EEComplexUnit`).
+constexpr static const uint32_t EE_OBJECT_KIND_UNIT = 1;
+
+constexpr static const uint32_t EE_OBJECT_KIND_COMPLEX_UNIT = 2;
+
+/// `RTSUnit::mObjectKind`'s values: an `RTSUnit` alone (only while its base part is built or destroyed), an
+/// `EEUnit`, an `EEComplexUnit`.
+constexpr static const uint8_t EE_OBJECT_RTS_UNIT = 0;
+
+constexpr static const uint8_t EE_OBJECT_UNIT = 1;
+
+constexpr static const uint8_t EE_OBJECT_COMPLEX_UNIT = 2;
 
 /// The list's alert sounds (under attack, garrison, flare, two more).
 constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
@@ -242,6 +474,9 @@ struct EeTechTreeSaved;
 /// The class's state (`mSlots`, `mMaxCargo`, `mUsedCargo`).
 struct EeUnitsAtc;
 
+/// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (0: a null entry) and its timer.
+struct EeUnitsGoalQueue;
+
 /// A patrol group: its reference count (`UReferenceCounter`'s, 1 when made), its points (unit handles; between a
 /// load and `RepairPointers` the saved ids in their place) and its fields. Its handle is the box's address; the C++
 /// holders keep `EEPPatrolGroup*` (ee/EEPPatrolGroup.h: a name for this type).
@@ -267,8 +502,27 @@ struct EeUnitsPlayerWonders;
 /// The queued improvements: per unit type the running timer (`first`) and the improvements in order.
 struct EeUnitsQueued;
 
-/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them).
+/// The deque (`std::deque<EEComplexUnitWaypoint>` until this round).
+struct EeUnitsWaypoints;
+
+/// A unit object's C++ class as data (the C++ `RTSUnitObjectKind`, rust/cbindgen.toml's rename): each constructor
+/// sets its class's value first thing and each destructor its own on entry, as the vptr is.
+struct RTSUnitObjectKind {
+  uint8_t mValue;
+};
+
+/// `RTSUnit`'s plain members (ee/RTSUnit.h; RTSUnit.cpp's `Reset` sets them). Units round 15: the links, tile, owner,
+/// object kind and store flag joined the record (before them the C++ members of `RTSUnit`).
 struct EeUnitsRtsUnitFields {
+  /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
+  struct RTSUnitLink *mTileNode;
+  /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
+  class RTSUnit *mNext;
+  class RTSUnit *mPrevious;
+  /// +0x14 its tile (0: not selectable by the hot keys)
+  class RTSTile *mTile;
+  /// +0x18 its owner
+  class EEPlayer *mPlayer;
   /// the unit's tile (-10000: off the map)
   long mTileX;
   long mTileY;
@@ -282,6 +536,57 @@ struct EeUnitsRtsUnitFields {
   bool mIsNodeFreed;
   /// named by the asserts "this->mIsValid == true"
   bool mIsValid;
+  /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
+  RTSUnitObjectKind mObjectKind;
+  /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+  bool mInUnitStore;
+};
+
+/// `EEGameOptionsPlayer`'s plain members (its name stays a C++ `UWideString`), in the class's order.
+struct EeAppOptionsPlayerFields {
+  /// 0/1 human, 2 computer, 3 closed
+  unsigned long mType;
+  long mLoadedType;
+  /// the lobby's ping meter
+  float mPing;
+  /// the slot index
+  unsigned long mSlot;
+  unsigned long mColor;
+  unsigned long mTeam;
+  unsigned long mStartingCitizens;
+  /// a transfer in progress when > 0
+  unsigned long mTransferID;
+  bool mIsLocal;
+  bool mIsReady;
+  bool mB36;
+  /// a computer slot's engine choice (ee/EECPEngine.h: 0 classic, 1 random, 2 + k the manifest's entry k)
+  unsigned long mEngine;
+};
+
+/// `EEGameOptions`' plain members (the slots, strings and lock stay C++), in the class's order.
+struct EeAppOptionsFields {
+  unsigned long mGameSpeed;
+  /// 0 new game, 1 scenario, 2 saved game ... (< `load_types`)
+  unsigned long mLoadType;
+  unsigned long mMapSize;
+  long mEpochStart;
+  long mEpochEnd;
+  unsigned long mVariant;
+  unsigned long mResources;
+  unsigned long mUnitLimit;
+  unsigned long mWondersForVictory;
+  unsigned long mDifficulty;
+  unsigned long mCampaignChecksum;
+  bool mVictory;
+  bool mLockTeams;
+  bool mLockSpeed;
+  bool mRevealMap;
+  bool mCheatCodes;
+  bool mRecordGames;
+  bool mAllowCustomCivs;
+  bool mB407;
+  bool mIsMultiplayer;
+  bool mIsScenarioGame;
 };
 
 /// The map's numbers the bodies read (`RTSMap`'s and `EEMap`'s plain members, names kept).
@@ -1285,7 +1590,8 @@ struct EeAreaEffectFields {
   class EEComplexUnit *mUnit;
 };
 
-/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order.
+/// A calamity class's numbers (`EECalamityClass` derives from it). The base members first, in their order; then
+/// (units round 15) its effects, sounds and contagion functor (owned), each set as its class's Initialize set it.
 struct EeCalamityClassFields {
   float mLifeTime;
   long mClassEnum;
@@ -1354,6 +1660,15 @@ struct EeCalamityClassFields {
   float mMinimumInterval;
   float mMaximumInterval;
   float mSightBonus;
+  /// the record's effects +0x94..+0xa0
+  class EEGraphicEffect *mGraphicEffect1;
+  class EEGraphicEffect *mGraphicEffect2;
+  class EEGraphicEffect *mGraphicEffect3;
+  class EEGraphicEffect *mGraphicEffect4;
+  /// the record's sounds +0xd4, +0xd8
+  class EESoundObject *mSound;
+  class EESoundObject *mSecondarySound;
+  class EEContagionFunctor *mFunctor;
 };
 
 /// An active calamity's plain members (`EECalamity` derives from it).
@@ -2222,6 +2537,20 @@ struct EeUnitsRtsPlayerFields {
   bool mObserverMode;
 };
 
+/// One operation's values: a number (`long`/`unsigned long`/`unsigned short`/an id/a count), a float, a bool (0 or 1):
+/// the player's saves' io, so the file's primitives are `EESavePrimitive`'s (ee/EEPlayer.h).
+using EeUnitsUnitSaveIo = EeUnitsPlayerSaveIo;
+
+/// One waypoint (`EEComplexUnitWaypoint`, 20 bytes).
+struct EeUnitsWaypoint {
+  /// `mLocation`
+  float location[3];
+  /// `mDistance`: the path's length up to this waypoint
+  float distance;
+  /// `mStartDistance`: the path's length up to the waypoint before
+  float start_distance;
+};
+
 /// `EEUnitClass`'s pointer members (units round 11; were C++ members of ee/EEUnit.h), the third base of
 /// `class EEUnitClass : public UReferenceCounter, public EeUnitsUnitClassFields, public EeUnitsUnitClassLinks`, in
 /// the original's member order (+0x060 `mAIScript` .. +0x118 `mBehavior`). A record of its own: `fill` writes the
@@ -2483,6 +2812,233 @@ struct EeUnitsPlayerNames {
   UWideString mName;
   /// the civilization file it plays (saved)
   UString mCivilizationFile;
+};
+
+/// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
+struct EeRtsWorldFields {
+  /// the players by index (`mNumPlayers` used; the rest 0)
+  class EEPlayer *mPlayers[17];
+  /// made by the constructor (`CreateReadWriteLock`)
+  class TSReadWriteLock *mLock;
+  /// deleted through its vtable by the destructor
+  class EEMap *mMap;
+  /// 1.0 (EEPWorldHelper's "TheGameSpeed")
+  float mGameSpeed;
+  float mCameraYaw;
+  float mCameraPitch;
+  unsigned long mNumPlayers;
+  /// 800 (EEPWorldHelper's "ThePopulationLimit")
+  long mPopulationLimit;
+  /// the limit split among the active players (`UpdatePlayerPopulationLimit`)
+  long mPlayerPopulationLimit;
+  /// the camera (`SetCameraTransformation`; the original's +0x1c)
+  GETransformation mTransformation;
+  /// the camera's line of sight (the original's +0x5c)
+  GE3DLine mLine;
+};
+
+/// `EEWorld`'s plain members, their C++ names and types, in the class's order (ee/EEWorld.h; the original's
+/// +0xb18..+0xba5 but the voting).
+struct EeWorldFields {
+  /// `CreateCriticalSection` in the constructor
+  class TSCriticalSection *mGhostUnitsLock;
+  /// what ee/EEEffectManager.h calls gEffectManager
+  class EEEffectManager *mEffectManager;
+  class EEInfluenceTable *mInfluenceTable;
+  /// "The Scenario Manager"
+  class EEScenarioManager *mScenarioManager;
+  class EEEnvironmentManager *mEnvironmentManager;
+  /// deleted through slot +0x10; its +0xc is the contagion manager
+  class FSPersistent *mCalamityHelper;
+  /// all 1
+  long mUB30[10];
+  /// 2
+  long mUB58;
+  /// "HerdIDCounter"
+  uint16_t mHerdIDCounter;
+  /// "TownIDCounter"
+  long mTownIDCounter;
+  float mSavedGameSpeed;
+  /// "TheTimeOfDay"
+  float mTimeOfDay;
+  float mWindYaw;
+  /// 15
+  long mCollisionDetectionFlags;
+  long mUB80;
+  /// the local player's index
+  long mCurrentPlayer;
+  /// "TheNumberOfWondersToWin" (1)
+  unsigned long mNumberOfWondersToWin;
+  /// 3
+  long mMaxPlayers;
+  long mStartTime;
+  uint16_t mLagStatus;
+  /// "TheVictoryEnabled"
+  bool mVictoryEnabled;
+  bool mGameScreenActive;
+  bool mLoadingSavedGame;
+  bool mClearing;
+  /// "TheCheatCodesAllowed"
+  bool mCheatsEnabled;
+  /// "TheUnitImprovementsAllowed" (true)
+  bool mUnitImprovementsAllowed;
+  bool mShowCollisionSpheres;
+  /// true
+  bool mBB9D;
+  bool mExecutingLocalSelection;
+  /// "TheTeamsLocked"
+  bool mTeamsLocked;
+  /// the wheel/hot-key zoom skip the camera-mode reset
+  bool mInCinematic;
+  bool mMediaLoaded;
+  bool mUserPaused;
+  bool mLoadingPlayerMedia;
+  /// "UsingCarbon"
+  bool mUsingCarbon;
+  /// the original's +0x928 (a vector or point: three fldz)
+  GEVector mU928;
+  GEVector mU934;
+  GETransformation mU940;
+  /// the sky's directions (the time of day's transformation of the sun's and moon's)
+  GEVector mMoonDirection;
+  GEVector mSunDirection;
+  /// the wind (10 readers each of the original's +0x998/+0x99c/+0x9a0)
+  GEVector mWindDirection;
+};
+
+/// `EEGameState`'s plain members, their C++ names and types, in the class's order (ee/EEGameState.h; the
+/// original's +0x4c0..+0x503): the made game's objects and the numbers `Init`, `Create` and the loader set.
+struct EeGameStateFields {
+  /// `Create`: new EEMap
+  class EEMap *mMap;
+  class EEScenarioManager *mScenarioManager;
+  class EEEnvironmentManager *mEnvironmentManager;
+  class EEEffectManager *mEffectManager;
+  class EEPCalamityHelper *mCalamityHelper;
+  /// `Init`: 1.0
+  float mZoom;
+  /// `Init`: 0.35
+  float mTimeOfDay;
+  /// `Init`: 1.0
+  float mGameSpeed;
+  long mLocalPlayer;
+  long mRandomSeed;
+  long mMajorVersion;
+  unsigned long mMinorVersion;
+  /// `Init`: 3; `Create`: 0
+  long mNumPlayersMade;
+  long mTownIDCounter;
+  int16_t mHerdIDCounter;
+  /// EEPWorldHelper::Restore copies its signed char byte for byte
+  int8_t mC4FA;
+  bool mB4FB;
+  bool mIsLoadedGame;
+  bool mInScenarioEditor;
+  /// `Init`: true
+  bool mTeamsLocked;
+  /// `Init`: true
+  bool mUnitImprovementsAllowed;
+  bool mUsingCarbon;
+  bool mB501;
+  bool mRevealMap;
+  /// `Create`: the map's size * 0.5, z 0 (the loader's camera centre)
+  GE3DPoint mMapCenter;
+};
+
+/// An active calamity's pointer members and effect handle (`EECalamity`'s second record base, after
+/// [`EeCalamityFields`]): the units it holds a reference to, its class, its sound nodes.
+struct EeCalamityLinks {
+  /// referenced (`GetTargetUnit`)
+  class EEUnit *mTargetUnit;
+  /// referenced (EEEffectManager::CreateEffect's unit)
+  class EEUnit *mCasterUnit;
+  class EECalamityClass *mClass;
+  /// `SetSound`/`StopSound`
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mSecondarySound;
+  /// the effect manager's handle (`kNoEffectHandle` when reset)
+  EEEffectHandle mEffectHandle;
+  /// saved first, no key (provisional name)
+  GERectangle mRectangle;
+  GE3DPoint mTargetLocation;
+  /// saved after the target location (provisional name)
+  GE3DPoint mShakeLocation;
+};
+
+/// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
+/// loads, the lag mask, the fast selection ids and the session flags (the server's second base, after
+/// `NESynchronousServer`; gamecpp session_objs.rs `server_tail`).
+struct EeServerFields {
+  /// `CastVote`: who voted, by index
+  bool mVoted[256];
+  uint16_t mVoteEdict;
+  uint16_t mYesVotes;
+  uint16_t mNoVotes;
+  uint16_t mLagMask;
+  /// `CastVote`: the votes so far
+  uint8_t mNumVotes;
+  /// the load responses so far (`EEMStartLoadingResponse`); the lobby's Start clears it
+  uint8_t mNumLoadResponses;
+  /// 2 when all have loaded, 0 at the start; the lobby's Start sets it
+  uint8_t mLoadState;
+  /// `BootPlayer` counts the dropped loaders
+  uint8_t mNumDroppedLoaders;
+  /// the last selection id of each player (indexed by player id)
+  uint8_t mFastSelection[16];
+  uint8_t mU348;
+  /// the local player's
+  uint8_t mFastSelectionID;
+  /// some selection messages execute twice when set
+  bool mIsExecutingSelection;
+  bool mIsMigrating;
+  bool mHasLeftGame;
+};
+
+/// `EEClient`'s plain members, in the class's order (ee/EEClient.h; the original's +0xe0..+0xfc; the client's
+/// second base, after `NESynchronousClient`; gamecpp session_objs.rs `client_tail`).
+struct EeClientFields {
+  /// set once the local player has left
+  bool mHasLeftGame;
+  /// 0xff
+  uint8_t mUISlotNumber;
+  /// the last selection id of each player (indexed by player id)
+  uint8_t mFastSelection[16];
+  uint8_t mUF2;
+  /// the local player's
+  uint8_t mFastSelectionID;
+  /// some selection messages execute twice when set
+  bool mIsExecutingSelection;
+  bool mIsMigrating;
+  /// true
+  bool mAllowServerMigration;
+  bool mIgnoreConnectionTimeout;
+  bool mIsServerLost;
+  bool mHasLoaded;
+  bool mServerLostAfterLoading;
+  bool mWasBooted;
+};
+
+/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
+/// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
+struct EeEnvironmentFields {
+  long mState;
+  float mWind;
+  float mWindTarget;
+  float mWindRate;
+  /// 0.25
+  float mF40;
+  /// 0.75
+  float mF44;
+  unsigned long mNextStep;
+  /// 3
+  long mMaxStorms;
+  unsigned long mL50;
+  /// 5000
+  long mInterval;
+  bool mIsEnabled;
+  /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
+  GEColor mC18;
+  GEColor mC24;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

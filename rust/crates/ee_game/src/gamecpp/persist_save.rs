@@ -16,7 +16,7 @@ use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 
 use super::persistent::{PF_FAILED, PF_OK};
 use super::state::EeGameStateTail;
-use super::{h, hd, hf, hp, pa, ptr, rec, Owned, O, P};
+use super::{h, hd, hf, hp, pa, ptr, Owned, O, P};
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
 /// The string ids (ee/EEStringIDs.h, ee/EESaveLoad.h; EESaveLoad.cpp's static_assert).
@@ -62,7 +62,7 @@ static MUSIC_VOLUME: AtomicU32 = AtomicU32::new(0);
 
 fn tail<'a>(st: P) -> &'a mut EeGameStateTail {
     // SAFETY: the state's members from mMap on, used before the next C++ call that changes them
-    unsafe { &mut *rec(O::StTail, st) }
+    unsafe { &mut *crate::gamecpp::records::state_fields(st) }
 }
 
 fn major() -> i64 {
@@ -135,12 +135,14 @@ fn fill_header(name: P, header: P, list: &[P]) {
         let tag = h(O::PsPersistentTag, item, &[]);
         h(O::PsHdrTagsPush, header, &[tag]);
     }
-    if h(O::PsWorldScenario, 0, &[]) != 0 {
+    if !super::records::g_fields().mScenarioManager.is_null() {
         h(O::PsHdrMediaFromScenario, header, &[]);
     }
     h(O::PsHdrOptionsFromWorld, header, &[]);
     // SAFETY: the header's mL4E4, mNumPlayers, mChecksum
-    unsafe { *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = h(O::PsMaxPlayers, 0, &[]) as c_ulong };
+    unsafe {
+        *(hp(O::PsHdrNumbers, header, &[]) as *mut c_ulong).add(1) = super::records::g_fields().mMaxPlayers as c_ulong
+    };
 }
 
 /// `TrimAutoSaves`: the files matching a pattern in a directory deleted, lowest (FSFileSpec order) first, until at
@@ -356,12 +358,12 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
 /// LoadIntoGame: a saved game file loaded into a game state, or for a reload into the world, while the saved-game flag
 /// is set; the "save game invalid" message set on failure.
 fn load_into_game(file: P, reload: bool, state: P) -> i64 {
-    h(O::PsSetLoadingSavedGame, 0, &[1]);
+    super::records::g_fields().mLoadingSavedGame = true;
     let r = if !reload { load_game_state(state, file) } else { reload_saved_game(file) };
     if r != PF_OK {
         h(O::PsMessageStringVerify, 0, &[PS_KEESL_SAVE_GAME_INVALID]);
     }
-    h(O::PsSetLoadingSavedGame, 0, &[0]);
+    super::records::g_fields().mLoadingSavedGame = false;
     r
 }
 
@@ -455,7 +457,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
     let n_computers = h(O::PsWStrsCount, computers.0, &[]) as c_ulong;
     let n_lobby = h(O::PsWStrsCount, lobby.0, &[]) as c_ulong;
     // SAFETY: the current options' plain members
-    let load_type = unsafe { (*rec::<crate::app::game_options::EeAppOptionsFields>(O::OptFields, current)).mLoadType };
+    let load_type = unsafe { (*crate::gamecpp::records::opt_fields(current)).mLoadType };
     let push_string = |id: i64| {
         h(O::PsResourceString, message.0, &[id]);
         h(O::PsWStrsPush, missing, &[pa(message.0)]);
@@ -495,7 +497,7 @@ pub extern "C" fn ee_gamecpp_ps_check_saved_options(
 
 fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
     // SAFETY: an options' player slot's plain members
-    unsafe { &*rec(O::C11PlayerFields, hp(O::OptPlayer, options, &[i])) }
+    unsafe { &*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i])) }
 }
 
 /// `EEValidateSaveGameFile`: whether a file holds a save this build can load; on failure the error message set (the
@@ -619,7 +621,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     let mut result = false;
     h(O::PsStWriteLock, st, &[]);
     h(O::PsStInit, st, &[]);
-    if h(O::EoInScenarioEditor, 0, &[]) != 0 {
+    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0 {
         tail(st).mInScenarioEditor = true;
     }
     if header_load(header.0, header_file) == PF_OK {
@@ -707,11 +709,8 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 0 => r = 3,
                 c => {
                     if tail(st).mMinorVersion > 0x42 {
-                        // SAFETY: the chunk's point and the state's centre
-                        unsafe {
-                            *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) =
-                                *(hp(O::PsCameraChunkValue, c, &[]) as *const Ge3DPoint)
-                        };
+                        // SAFETY: the chunk's point
+                        tail(st).mMapCenter = unsafe { *(hp(O::PsCameraChunkValue, c, &[]) as *const Ge3DPoint) };
                     } else {
                         ee_gamecpp_st_default_map_center(st as *mut c_void);
                     }
@@ -775,14 +774,18 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_st_default_map_center(state: *mut c_void) {
     let st = state as P;
-    let map = tail(st).mMap;
+    let map = tail(st).mMap as P;
     if map == 0 {
         return;
     }
-    let mut center = (h(O::PsMapL195610, map, &[]) as c_long + h(O::PsMapL195614, map, &[]) as c_long) as f32 * 0.5;
+    let mut center = {
+        // SAFETY: the live map's record
+        let r = unsafe { &*super::map::map_rts(map) };
+        r.mL195610 + r.mL195614
+    } as f32
+        * 0.5;
     center += 0.5;
-    // SAFETY: the state's centre
-    unsafe { *(hp(O::StMapCenter, st, &[]) as *mut Ge3DPoint) = Ge3DPoint::new(center, center, 0.0) };
+    tail(st).mMapCenter = Ge3DPoint::new(center, center, 0.0);
 }
 
 /// `EEGameStateLoader::RestorePlayers`: the loaded players moved into the game state (players past the slot count
@@ -823,11 +826,8 @@ fn restore_players(st: P, helper: P) -> i64 {
                     let options = hp(O::StOptionsPtr, st, &[]);
                     // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)
                     unsafe {
-                        (*rec::<EeAppOptionsPlayerFields>(
-                            O::C11PlayerFields,
-                            hp(O::OptPlayer, options, &[i as i64 - 1]),
-                        ))
-                        .mType = 4
+                        (*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i as i64 - 1])))
+                            .mType = 4
                     };
                 } else {
                     super::state::player_set(i, pl);

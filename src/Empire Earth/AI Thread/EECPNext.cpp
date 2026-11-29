@@ -129,9 +129,9 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     EEComputerPlayer* me = (EEComputerPlayer*)inPlayer;
     int64_t* out = (int64_t*)outRecord;
     switch (inOp) {
-    case EE_AI_NEXT_HOST_SET_ATTACK: ((EEComplexUnit*)(uintptr_t)a)->SetGoal(EEUGRust::NewAttackUnit((EEComplexUnit*)(uintptr_t)a, (EEComplexUnit*)(uintptr_t)b, false, false), 0, 0);
+    case EE_AI_NEXT_HOST_SET_ATTACK: ee_units_unit_set_goal((uint64_t)(uintptr_t)((EEComplexUnit*)(uintptr_t)a), (uint64_t)(uintptr_t)(EEUGRust::NewAttackUnit((EEComplexUnit*)(uintptr_t)a, (EEComplexUnit*)(uintptr_t)b, false, false)), 0, (int32_t)0);
         return 0;
-    case EE_AI_NEXT_HOST_SET_LOCATION: ((EEComplexUnit*)(uintptr_t)a)->SetGoal(EEUGRust::NewLocation(GE2DPoint((float)b, (float)c), true, true, false, 0.0f, false, false), 0, 0);
+    case EE_AI_NEXT_HOST_SET_LOCATION: ee_units_unit_set_goal((uint64_t)(uintptr_t)((EEComplexUnit*)(uintptr_t)a), (uint64_t)(uintptr_t)(EEUGRust::NewLocation(GE2DPoint((float)b, (float)c), true, true, false, 0.0f, false, false)), 0, (int32_t)0);
         return 0;
     case EE_AI_NEXT_HOST_GAME_LOG_ON:
         return ee_game_log_on() ? 1 : 0;

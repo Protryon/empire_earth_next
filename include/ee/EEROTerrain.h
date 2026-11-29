@@ -19,11 +19,11 @@ public:
     // The frame (the sky colours, the clouds, the fog of war, the grid runs, the terrain's snapshot), the sky media and
     // the scene's draws: gamecpp ro_views.rs (ee_gfx ro_terrain.rs)
     // +0x00 0x112638
-    virtual void FrameStarting() { ee_gamecpp_te_frame_starting(this); }
+    virtual void FrameStarting();
     // +0x04 0xe123d trivial: ret (ICF)
     virtual void SceneStarting() {  }
     // +0x08 0x1131a4
-    virtual void RenderScene() { ee_gamecpp_te_render_scene(this); }
+    virtual void RenderScene();
     // +0x0c 0xe123d trivial: ret (ICF)
     virtual void FrameDone() {  }
 

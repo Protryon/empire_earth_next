@@ -231,7 +231,7 @@ constexpr static const int32_t EE_CP_HERD_CAN_MOVE_ON = 74;
 
 constexpr static const int32_t EE_CP_HERD_TILE_AT = 75;
 
-/// unit `a`'s `mHolder->ReleaseHeld(a)`
+/// `mHolder->ReleaseHeld(a)` (the two NULL stores, 76 and 78: herd_op over the record)
 constexpr static const int32_t EE_CP_HERD_RELEASE_HELD = 77;
 
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
@@ -1889,16 +1889,6 @@ bool ee_cp_town_remove_unit(void *town, void *area, EeTownFields *f, uint64_t un
 /// As [`ee_cp_town_add_unit`].
 bool ee_cp_town_can_take(void *town, void *area, EeTownFields *f, uint64_t unit);
 
-/// `EETown::Merge` of the town `other` (its record `o`).
-///
-/// # Safety
-/// As `with`; `other` a live `EETown*` with its record `o`.
-void ee_cp_town_merge(void *town,
-                      void *area,
-                      EeTownFields *f,
-                      uint64_t other,
-                      const EeTownFields *o);
-
 /// `EETown::Reset`.
 ///
 /// # Safety
@@ -1910,12 +1900,6 @@ void ee_cp_town_reset(void *town, void *area, EeTownFields *f);
 /// # Safety
 /// As `with`.
 bool ee_cp_town_update_near_water(void *town, void *area, EeTownFields *f);
-
-/// `EETown::RefreshPatrolGroup`.
-///
-/// # Safety
-/// As `with`.
-void ee_cp_town_refresh_patrol_group(void *town, void *area, EeTownFields *f);
 
 /// `EEAIArea::GetRandomPoint` (slot +0x20, by the area's kind: the town's, the herd's, the rectangle area's, else the
 /// area's own). Was EEAIRectangleArea.cpp's.

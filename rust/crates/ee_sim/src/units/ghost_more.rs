@@ -59,6 +59,8 @@ pub const EE_UNITS_GHOST_M_START_FRAME: i32 = 4020;
 pub const EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT: i32 = 4021;
 /// `sprintf(theText, "The Object Type was %s", mUnitClass->mName)`
 pub const EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT: i32 = 4023;
+/// `(const char*)mUnitClass->mName` (units round 16: the text above is formatted in ghost_scratch_view.rs)
+pub const EE_UNITS_GHOST_M_CLASS_NAME: i32 = 4040;
 /// checksum `a`'s `AddChecksum(theText, b)`
 pub const EE_UNITS_GHOST_M_CHECKSUM_ADD: i32 = 4022;
 
@@ -212,7 +214,7 @@ pub fn run<H: GhostHost + ?Sized>(h: &mut H, what: i32, g: u64, a: u64, b: i64, 
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::ghost_body::game::Game;
     use std::os::raw::c_void;

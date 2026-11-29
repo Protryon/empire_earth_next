@@ -65,7 +65,7 @@ fn ptr_at(object: usize, offset: u64) -> usize {
 
 /// A unit's `mPlayer`.
 fn unit_player(u: u64) -> Option<usize> {
-    Some(ptr_at(u as usize, l()?.unit_player))
+    Some(ptr_at(u as usize, l()?.unit_player()))
 }
 
 /// A unit's `mUnitClass`.

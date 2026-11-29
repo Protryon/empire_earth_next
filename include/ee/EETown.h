@@ -30,16 +30,12 @@ public:
     bool AddUnit(EEUnit* inUnit) { return ee_cp_town_add_unit(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), (uint64_t)(uintptr_t)inUnit); }
     // 0xabf8f: counters 0, mReach = 0x100, the patrol group released
     void Reset() { ee_cp_town_reset(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this)); }
-    // 0xabede: inOther's tiles and counters added
-    void Merge(EETown* inOther) { ee_cp_town_merge(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), (uint64_t)(uintptr_t)inOther, static_cast<EeTownFields*>(inOther)); }
     // 0xabfda: mNearWater/mNearMapEdge worked out; returns mNearWater
     bool UpdateNearWater() { return ee_cp_town_update_near_water(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this)); }
     // 0xac351: the mirror of AddUnit
     bool RemoveUnit(EEUnit* inUnit) { return ee_cp_town_remove_unit(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), (uint64_t)(uintptr_t)inUnit); }
     // 0xac6f7: whether inUnit belongs to this town
     bool CanTake(EEUnit* inUnit) { return ee_cp_town_can_take(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this), (uint64_t)(uintptr_t)inUnit); }
-    // 0xac4b6: mPatrolGroup found or made, its points the hull's
-    void RefreshPatrolGroup() { ee_cp_town_refresh_patrol_group(static_cast<void*>(this), static_cast<void*>(static_cast<EEAIArea*>(this)), static_cast<EeTownFields*>(this)); }
 };
 
 #endif

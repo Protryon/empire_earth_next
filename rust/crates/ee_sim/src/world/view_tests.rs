@@ -13,17 +13,13 @@ use super::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnits
 use super::view::{
     read_depth, ClassView, FieldRead, GroupView, MapView, PlayerView, TileView, UnitView, WorldRead, WorldView,
 };
+use crate::records::{EeRtsWorldFields, EeWorldFields};
 
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeUnit {
     pub(crate) vptr: usize,
-    pub(crate) tile_node: usize,
-    pub(crate) next: usize,
-    pub(crate) tile: usize,
-    pub(crate) player: usize,
     pub(crate) rts: EeUnitsRtsUnitFields,
-    pub(crate) kind: u8,
     pub(crate) class: usize,
     pub(crate) complex_unit: usize,
     pub(crate) stats: usize,
@@ -56,14 +52,8 @@ pub(crate) struct FakeStats {
     pub(crate) fields: EeUnitsUnitClassUpgradeFields,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct FakeGoal {
-    pub(crate) vptr: usize,
-    pub(crate) pad: [u8; 5],
-    pub(crate) kind: u8,
-    pub(crate) id: c_ulong,
-}
+/// a goal: its `EeUnitsGoalBase` (units round 15: the layout has no goal offsets)
+pub(crate) type FakeGoal = crate::units::goal_obj::EeUnitsGoalBase;
 
 #[repr(C)]
 #[derive(Default)]
@@ -100,24 +90,18 @@ pub(crate) struct FakeNode {
 #[derive(Default)]
 pub(crate) struct FakeMap {
     pub(crate) vptr: usize,
-    pub(crate) tiles: usize,
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
+    pub(crate) tiles: usize,
 }
 
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeWorld {
     pub(crate) vptr: usize,
-    pub(crate) players: [usize; 17],
-    pub(crate) map: usize,
-    pub(crate) num_players: c_ulong,
-    pub(crate) current: c_long,
-    pub(crate) speed: f32,
-    pub(crate) population_limit: c_long,
-    pub(crate) wonders: c_ulong,
+    pub(crate) rts: EeRtsWorldFields,
+    pub(crate) fields: EeWorldFields,
     pub(crate) options: [u8; 16],
-    pub(crate) flags: [bool; 8],
 }
 
 pub(crate) fn fake_layout() -> EeWorldLayout {
@@ -128,13 +112,7 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
-        rts_map_fields: offset_of!(FakeMap, rts) as u64,
         map_fields: offset_of!(FakeMap, fields) as u64,
-        unit_object_kind: offset_of!(FakeUnit, kind) as u64,
-        unit_tile_node: offset_of!(FakeUnit, tile_node) as u64,
-        unit_next: offset_of!(FakeUnit, next) as u64,
-        unit_tile: offset_of!(FakeUnit, tile) as u64,
-        unit_player: offset_of!(FakeUnit, player) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
@@ -151,26 +129,10 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
-        goal_kind: offset_of!(FakeGoal, kind) as u64,
-        goal_id: offset_of!(FakeGoal, id) as u64,
         action_type: 0,
-        world_players: offset_of!(FakeWorld, players) as u64,
-        world_map: offset_of!(FakeWorld, map) as u64,
-        world_num_players: offset_of!(FakeWorld, num_players) as u64,
-        world_current_player: offset_of!(FakeWorld, current) as u64,
-        world_game_speed: offset_of!(FakeWorld, speed) as u64,
-        world_population_limit: offset_of!(FakeWorld, population_limit) as u64,
-        world_wonders_to_win: offset_of!(FakeWorld, wonders) as u64,
+        rts_world_fields: offset_of!(FakeWorld, rts) as u64,
+        world_fields: offset_of!(FakeWorld, fields) as u64,
         world_game_options: offset_of!(FakeWorld, options) as u64,
-        world_victory_enabled: offset_of!(FakeWorld, flags) as u64,
-        world_game_screen_active: offset_of!(FakeWorld, flags) as u64 + 1,
-        world_loading_saved_game: offset_of!(FakeWorld, flags) as u64 + 2,
-        world_cheats_enabled: offset_of!(FakeWorld, flags) as u64 + 3,
-        world_in_cinematic: offset_of!(FakeWorld, flags) as u64 + 4,
-        world_user_paused: offset_of!(FakeWorld, flags) as u64 + 5,
-        world_using_carbon: offset_of!(FakeWorld, flags) as u64 + 6,
-        world_teams_locked: offset_of!(FakeWorld, flags) as u64 + 7,
-        world_clearing: offset_of!(FakeWorld, flags) as u64 + 7,
         world_address: 0,
         unit_class_table: 0,
         map_tiles: offset_of!(FakeMap, tiles) as u64,
@@ -260,7 +222,7 @@ pub(crate) fn fixture() -> Fixture {
     f.visibility[0] = 0x0002_0102;
     f.visibility[1] = 0x0000_00ff;
     // the units
-    f.tree.kind = 1;
+    f.tree.rts.mObjectKind.mValue = 1;
     f.tree.rts.mUnitID = 0x0100_0001;
     f.tree.rts.mTileX = 0;
     f.tree.rts.mTileY = 0;
@@ -269,7 +231,7 @@ pub(crate) fn fixture() -> Fixture {
     f.tree.unit.mResourceAmount = 300;
     f.tree.unit.mResourceType = 2;
     f.tree.unit.mHiddenFlags = 0x10;
-    f.soldier.kind = 2;
+    f.soldier.rts.mObjectKind.mValue = 2;
     f.soldier.rts.mUnitID = 0x0100_0002;
     f.soldier.rts.mTileX = 1;
     f.soldier.rts.mTileY = 1;
@@ -289,7 +251,7 @@ pub(crate) fn fixture() -> Fixture {
     f.soldier.command = addr(&*f.action);
     f.soldier.goal = addr(&*f.goal);
     f.soldier.container = addr(&*f.tree);
-    f.cargo.kind = 2;
+    f.cargo.rts.mObjectKind.mValue = 2;
     f.cargo.rts.mUnitID = 0x0100_0003;
     f.cargo.complex_unit = addr(&*f.cargo);
     f.cargo_list[0] = addr(&*f.cargo);
@@ -316,25 +278,27 @@ pub(crate) fn fixture() -> Fixture {
     f.player.head.objects.mViewedUnit = fake(0x55);
     f.player.head.objects.mSelectedViewedUnit = fake(0x66);
     f.player.head.objects.mFirstUnit = fake(addr(&*f.tree));
-    f.tree.next = addr(&*f.soldier);
+    f.tree.rts.mNext = addr(&*f.soldier) as *mut _;
     let player = addr(&*f.player);
-    f.tree.player = player;
-    f.soldier.player = player;
-    f.tree.tile = tile_addrs[0];
-    f.soldier.tile = tile_addrs[2];
+    f.tree.rts.mPlayer = player as *mut _;
+    f.soldier.rts.mPlayer = player as *mut _;
+    f.tree.rts.mTile = tile_addrs[0] as *mut _;
+    f.soldier.rts.mTile = tile_addrs[2] as *mut _;
     // tile 0 holds the tree and a node of no unit; tile 2 the soldier
     f.nodes[0].unit = addr(&*f.tree);
     f.nodes[0].next = addr(&f.nodes[1]);
     f.tiles[0].units = addr(&f.nodes[0]);
     // the world: slot 1 and the map
-    f.world.players[1] = player;
-    f.world.map = addr(&*f.map);
-    f.world.num_players = 2;
-    f.world.current = 1;
-    f.world.speed = 1.5;
-    f.world.population_limit = 800;
-    f.world.wonders = 1;
-    f.world.flags = [true, false, false, true, false, false, true, false];
+    f.world.rts.mPlayers[1] = player as *mut _;
+    f.world.rts.mMap = addr(&*f.map) as *mut _;
+    f.world.rts.mNumPlayers = 2;
+    f.world.fields.mCurrentPlayer = 1;
+    f.world.rts.mGameSpeed = 1.5;
+    f.world.rts.mPopulationLimit = 800;
+    f.world.fields.mNumberOfWondersToWin = 1;
+    f.world.fields.mVictoryEnabled = true;
+    f.world.fields.mCheatsEnabled = true;
+    f.world.fields.mUsingCarbon = true;
     f
 }
 
@@ -424,7 +388,7 @@ fn a_unit_view_reads_its_records_and_pointer_members() {
 fn debug_builds_refuse_an_object_of_no_unit_kind() {
     let _guard = with_test_layout(fake_layout());
     let mut u = Box::<FakeUnit>::default();
-    u.kind = 7;
+    u.rts.mObjectKind.mValue = 7;
     // SAFETY: a readable object
     let t = unsafe { WorldRead::begin() };
     // SAFETY: as above
@@ -569,11 +533,11 @@ fn a_unit_by_id_is_the_stores_object() {
 #[test]
 fn the_world_by_address_the_class_table_and_the_lane_s_members() {
     let mut w = Box::<FakeWorld>::default();
-    w.flags[7] = true;
-    w.num_players = 3;
+    w.fields.mTeamsLocked = true;
+    w.rts.mNumPlayers = 3;
     let mut p = Box::<FakePlayer>::default();
     p.head.objects.mComputerPlayer = fake(0x1234);
-    w.players[1] = addr(&*p);
+    w.rts.mPlayers[1] = addr(&*p) as *mut _;
     let classes = [Box::<FakeClass>::default(), Box::<FakeClass>::default()];
     let table: Vec<usize> = vec![addr(&*classes[0]), 0, addr(&*classes[1])];
     // the vector's first two words: begin and end (as EEWorldLayout.cpp checks the library's)

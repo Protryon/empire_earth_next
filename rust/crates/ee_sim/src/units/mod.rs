@@ -160,6 +160,7 @@ pub mod pm_note;
 #[cfg(test)]
 mod pm_tests;
 pub mod rally;
+pub mod rec;
 pub mod registry;
 pub mod research;
 pub mod rts_player_save;
@@ -224,6 +225,7 @@ pub mod unit_save;
 pub mod unit_save_views;
 pub mod unit_sweep;
 pub mod unload;
+pub(crate) mod upd_calls;
 pub mod upd_entry;
 pub mod upd_split;
 pub mod update;

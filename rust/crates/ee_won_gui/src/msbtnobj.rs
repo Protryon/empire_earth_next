@@ -177,6 +177,9 @@ impl EeWonMsButton {
         if let Some(r) = crate::wrapobj::wrap_host_op(crate::wrapobj::msbtn_text(self.comp as isize), op, a) {
             return r;
         }
+        if let Some(r) = self.game_paint(op, a, b) {
+            return r;
+        }
         match self.host {
             // SAFETY: the host was given with this object's component; no borrow of the state is live here
             Some(h) => unsafe { h(self.comp, op, a, b, c, 0) },
@@ -185,6 +188,42 @@ impl EeWonMsButton {
     }
     fn sb(&self, which: Sb, b: isize, c: isize) -> isize {
         self.op(Op::SkinBtn, which as isize, b, c)
+    }
+    /// The game's draws (R6 WON GUI round 44: MSButtonBase's host went): the check box's or radio button's default
+    /// painter (13 x 13, pressed and checked as the button is) and a draw with the wrapped text as its slot.
+    fn game_paint(&self, op: Op, a: isize, b: isize) -> Option<isize> {
+        if !crate::compobj::is_real_game() {
+            return None;
+        }
+        match op {
+            Op::SkinBoxPainter => {
+                use crate::mspaint::{
+                    EeWonMsPaint, EeWonMsPaintKind as P, EE_WON_MSPAINT_CHECKED, EE_WON_MSPAINT_PRESSED,
+                };
+                let mut flags = 0;
+                if self.sb(Sb::IsPressed, 0, 0) != 0 {
+                    flags |= EE_WON_MSPAINT_PRESSED;
+                }
+                if self.sb(Sb::IsChecked, 0, 0) != 0 {
+                    flags |= EE_WON_MSPAINT_CHECKED;
+                }
+                let kind = if b == EeWonMsBox::Checkbox as isize { P::Check } else { P::Radio };
+                let p = EeWonMsPaint { kind, flags, width: 13, height: 13, a: 0, b: 0, c: 0, d: 0, e: 0 };
+                // SAFETY: the live Graphics `a` (the op's contract)
+                unsafe { crate::gfxrun::ee_won_graphics_paint(a as *mut crate::gfxrun::EeWonGraphics, &p) };
+                Some(0)
+            }
+            Op::Draw => {
+                let slots = crate::gfxrun::EeWonDrawSlots {
+                    text: crate::wrapobj::msbtn_text(self.comp as isize)? as *mut std::ffi::c_void,
+                    ..Default::default()
+                };
+                // SAFETY: the live Graphics `a` and operation `b` (Draw's contract); the button's live wrapped text
+                unsafe { crate::leafpaint::draw_one(a, b, &slots) };
+                Some(0)
+            }
+            _ => None,
+        }
     }
     fn width(&self) -> i32 {
         self.op(Op::Get, F::Width as isize, 0, 0) as i32

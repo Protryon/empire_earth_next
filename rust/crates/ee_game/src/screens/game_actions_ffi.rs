@@ -70,6 +70,25 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
     use ee_sim::world_field;
     use std::ffi::{c_long, c_ulong};
 
+    // the globals' records (gMouse, gWorld.mLobbyOptions, gPhysics), answered before the world's views
+    match key {
+        EE_SCREENS_GA_OP_MOUSE_FROZEN => return Some(crate::gamecpp::records::g_mouse_rts().mIsFrozen as i64),
+        EE_SCREENS_GAH_N_OPT_MULTI => {
+            crate::gamecpp::records::lobby_options().mIsMultiplayer = true;
+            return Some(0);
+        }
+        EE_SCREENS_GAH_N_OPT_NO_CHEATS => {
+            crate::gamecpp::records::lobby_options().mCheatCodes = false;
+            return Some(0);
+        }
+        EE_SCREENS_GAH_E_NO_OWED => {
+            let physics = crate::gamecpp::records::g_physics_rts();
+            // SAFETY: the live physics' record; the member is volatile (the timer thread writes it)
+            unsafe { std::ptr::write_volatile(std::ptr::addr_of_mut!(physics.mTicksOwed), 0) };
+            return Some(0);
+        }
+        _ => {}
+    }
     let l = layout::get()?;
     // SAFETY: the actions run on the UI thread over the world the C++ cases read in place, as they did
     let token = unsafe { WorldRead::begin() };
@@ -244,8 +263,13 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
         _ if key == EE_SCREENS_GAH_N_SET_USER_PAUSED => {
-            // SAFETY: the world's bool member (the layout's offset)
-            unsafe { *((world.handle() as usize + l.world_user_paused as usize) as *mut bool) = i[1] != 0 };
+            // SAFETY: the world's record's bool member
+            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mUserPaused = i[1] != 0 };
+            0
+        }
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LAG_CLEAR) => {
+            // SAFETY: the world's record's member
+            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mLagStatus = 0 };
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {
@@ -288,18 +312,18 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             comms().set(EeNetCommsField::IsMultiplayerSession, 1);
             0
         }
-        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => client().has_left_game as i64,
-        _ if key == EE_SCREENS_GAH_N_FAST_ID => client().fast_selection_id as i64,
+        (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_HAS_LEFT) => client().mHasLeftGame as i64,
+        _ if key == EE_SCREENS_GAH_N_FAST_ID => client().mFastSelectionID as i64,
         _ if key == EE_SCREENS_GAH_N_CLIENT_MIGRATING => {
-            client().is_migrating = true;
+            client().mIsMigrating = true;
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_FAST_ID => {
-            server().fast_selection_id = i[1] as u8;
+            server().mFastSelectionID = i[1] as u8;
             0
         }
         _ if key == EE_SCREENS_GAH_N_SERVER_MIGRATING => {
-            server().is_migrating = true;
+            server().mIsMigrating = true;
             0
         }
         // the edge scroll's speed (the preferences' settings record: GetSideScrollSpeed)
