@@ -353,7 +353,8 @@ void LobbyBindUDPPort()
 
 // ---- LobbyNetworkAdapter.cpp (merged into this unit, R6 WON lobby and network round 38)
 // Network adapter selection for the lobby; the saved adapter changes only after a successful switch
-// Switches the local address to an adapter, saves the choice if new and rebinds the UDP port after a switch
+// Switches the local address to an adapter, saves the choice if new, and after a switch rebinds the UDP
+// port and refreshes the options' local address
 void LobbySetNetworkAdapter(long address)
 {
     bool changed=false;
@@ -362,7 +363,10 @@ void LobbySetNetworkAdapter(long address)
         if(!IPAddr::SetLocalHost(address,true)) return;
     }
     if(WONAPI::IPAddr::GetLocalHost()!=LobbyGetNetworkAdapter()) LobbySaveNetworkAdapter();
-    if(changed) LobbyBindUDPPort();
+    if(changed) {
+        LobbyBindUDPPort();
+        LobbyBroadcastLobbyEvent(100050,true); // not in the original (PR #5): the options' local-address label
+    }
 }
 
 // ---- LobbyClientFlags.cpp (merged into this unit, R6 WON lobby and network round 38)
