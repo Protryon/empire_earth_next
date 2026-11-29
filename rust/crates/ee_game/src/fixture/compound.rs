@@ -61,7 +61,7 @@ fn selection(op: S, h: u64) -> i64 {
     line as u32 as i32 as i64
 }
 
-/// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same C++ call; EESim.cpp is in both exes).
+/// EE-SIM's operation `op` on handle `h` (sim_driver sim_ops.rs: the same call; its C++ host, EETestFixture.cpp, is in both exes).
 fn sim_go(op: S, h: u64, i: &[i64]) -> i64 {
     sim::h(op, h as usize, i)
 }

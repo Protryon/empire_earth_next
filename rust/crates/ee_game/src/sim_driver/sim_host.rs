@@ -729,8 +729,7 @@ fn missile_sweep() {
                 if m == 0 {
                     continue;
                 }
-                // SAFETY: the unit's physical model's location (a GETransformation), copied
-                let mut start = unsafe { *(h(O::ComplexLocation, a, &[]) as *const GeTransformation) };
+                let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
                 gc::h(

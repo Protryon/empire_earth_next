@@ -21,8 +21,8 @@ staged copies of a few units (TEST_PROFILES, each refusing unless it matches its
 every function the harness hooks at its entry is kept out of line (HARNESS_HOOKS). src/ is never changed.
 
 --sim (TEST ONLY): also links <out>/exe/EE-SIM.exe, the headless simulation: the same objects as a console program
-whose entry is the Rust library's (ee_game sim_driver ffi.rs ee_sim_exe_main; EESim.cpp is its host,
-platform/PlatSim.h). tools/sim.py runs it.
+whose entry is the Rust library's (ee_game sim_driver ffi.rs ee_sim_exe_main; the C++ it still asks is
+EETestFixture.cpp's, platform/PlatSim.h). tools/sim.py runs it.
 
 --sanitize-null (TEST ONLY; out gains -nullsan): with the null-pointer and pointer-overflow
 UBSan checks in recover mode and tools/harness/ubsan_minimal.c's handlers in every image: each distinct site the
