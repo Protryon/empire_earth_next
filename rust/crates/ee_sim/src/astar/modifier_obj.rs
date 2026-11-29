@@ -44,13 +44,16 @@ struct InfluenceTableObject {
 pub(crate) unsafe fn ee_astar_mod_host_influence(region_size: *mut i32) -> *const c_void {
     // SAFETY: a read of the one world's record
     let t = unsafe { WorldRead::begin() };
-    let object = WorldView::global(&t).map_or(ptr::null(), |w| {
-        crate::world_field!(w.fields(), mInfluenceTable) as *const InfluenceTableObject
-    });
+    let object = WorldView::global(&t)
+        .map_or(ptr::null(), |w| crate::world_field!(w.fields(), mInfluenceTable) as *const InfluenceTableObject);
     // SAFETY: the world's live table (ee/EEInfluenceTable.h's layout), the caller's out pointer
     unsafe {
         *region_size = if object.is_null() { 0 } else { (*object).region_size as i32 };
-        if object.is_null() { ptr::null() } else { (*object).table }
+        if object.is_null() {
+            ptr::null()
+        } else {
+            (*object).table
+        }
     }
 }
 

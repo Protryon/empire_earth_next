@@ -72,5 +72,6 @@ pub extern "C" fn ee_path_after_load(fixup: extern "C" fn()) {
 
 #[no_mangle]
 pub extern "C" fn ee_path_after_load_last(fixup: extern "C" fn()) {
-    h(O::PvAfterLoadLast, 0, &[run_fixup as usize as i64, fixup as usize as i64]);
+    let run: extern "C" fn(usize) = run_fixup;
+    h(O::PvAfterLoadLast, 0, &[run as usize as i64, fixup as usize as i64]);
 }

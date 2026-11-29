@@ -281,8 +281,8 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord
     let small = {
         // SAFETY: a read of the world and the caller's map
         let t = unsafe { crate::world::WorldRead::begin() };
-        let side: c_long = unsafe { crate::world::MapView::of(&t, map) }
-            .map_or(0, |m| crate::world_field!(m.rts(), mL195610));
+        let side: c_long =
+            unsafe { crate::world::MapView::of(&t, map) }.map_or(0, |m| crate::world_field!(m.rts(), mL195610));
         crate::world::WorldView::global(&t)
             .is_some_and(|w| side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000)
     };
