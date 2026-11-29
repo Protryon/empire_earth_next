@@ -1,6 +1,5 @@
 //! The tech tree's views over fake objects laid out like the C++ classes, and a fake tree host.
 
-use std::mem::offset_of;
 use std::os::raw::{c_long, c_ulong, c_void};
 
 use super::*;
