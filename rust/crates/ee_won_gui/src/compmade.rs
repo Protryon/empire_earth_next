@@ -96,7 +96,16 @@ pub(crate) fn new_layout_point() -> isize {
     let c = make(EeWonMadeClass::LayoutPoint);
     let s = [0i32, 0];
     // SAFETY: the new component; the call re-enters through Component's entry
-    unsafe { crate::compobj::ee_won_comp_call(c as *mut c_void, crate::compobj::host(), K::SetPosSize, 0, 0, s.as_ptr() as isize) };
+    unsafe {
+        crate::compobj::ee_won_comp_call(
+            c as *mut c_void,
+            crate::compobj::host(),
+            K::SetPosSize,
+            0,
+            0,
+            s.as_ptr() as isize,
+        )
+    };
     c
 }
 

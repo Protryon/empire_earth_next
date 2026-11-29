@@ -130,7 +130,9 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         Op::DlgClick => z(obj::<EeWonButton>(a, G::Button)?.call(B::Click, 0, 0, 0)),
         // `t->Component::HandleComponentEvent(a)` from the control's override: below it
         // SAFETY: the game's live component
-        Op::ComponentHandleEvent => z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0) }),
+        Op::ComponentHandleEvent => {
+            z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::HandleEvent, a, 0, 0) })
+        }
         // `((ScrollArea*)a)->IsRectVisible(*b)` (a viewport whose area was never set: none, not visible)
         Op::VpAreaRectVisible => match obj::<crate::paneobj::EeWonScrollPane>(a, G::Pane) {
             Some(p) => isize::from(p.call(crate::paneobj::EeWonPaneCall::IsRectVisible, b, 0, 0) != 0),
@@ -148,7 +150,9 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             let ct = if p == 0 { 0 } else { crate::compmem::get(p).ct };
             if ct != 0 {
                 // SAFETY: the parent's live container
-                unsafe { crate::ctobj::ee_won_ct_call(ct as *const _, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0) };
+                unsafe {
+                    crate::ctobj::ee_won_ct_call(ct as *const _, crate::ctobj::EeWonCtCall::BringToTop, comp, 0, 0)
+                };
             }
             0
         }
@@ -181,7 +185,9 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         Op::TabAddLayoutPoint => {
             let ct = crate::compmem::get(comp).ct as *const crate::ctobj::EeWonContainer;
             // SAFETY: the control's live container
-            z(unsafe { crate::ctobj::ee_won_ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0) })
+            z(unsafe {
+                crate::ctobj::ee_won_ct_layout_call(ct, crate::layoutobj::EeWonLayoutMgrCall::AddLayoutPoint, a, 0, 0)
+            })
         }
         // `static_cast<Button*>(a)->GetText() == *(const GUIString*)b`
         Op::TabTextIs => isize::from(crate::guistring::compare(&text(kc(a, KC::ButtonText, 0, 0, 0)), &text(b)) == 0),
@@ -195,7 +201,9 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
             }
             let item = crate::compmade::new_text_item(a);
             // SAFETY: the list area's live Rust list
-            unsafe { crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0) }
+            unsafe {
+                crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0)
+            }
         }
         // ---- the parts the widgets make (GuiHost.cpp's)
         Op::NewComponent => crate::compmade::new_component(),
@@ -297,7 +305,13 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
     // SAFETY (the closures below): each the game's live widget's Rust object of its kind
     let area_of = |s: isize| {
         call(find(s, G::Scroller), &|o| unsafe {
-            crate::scrollerobj::ee_won_scroller_call(o as _, crate::scrollerobj::EeWonScrollerCall::GetScrollArea, 0, 0, 0)
+            crate::scrollerobj::ee_won_scroller_call(
+                o as _,
+                crate::scrollerobj::EeWonScrollerCall::GetScrollArea,
+                0,
+                0,
+                0,
+            )
         })
     };
     let bar_of = |s: isize, v: bool| {
@@ -313,7 +327,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
     };
     Some(match w {
         x if x == L::Part as isize => {
-            let scroll = [SK::MsScroll, SK::MsList, SK::WonScroll, SK::WonList, SK::WonListTextHeader, SK::WonListHeader];
+            let scroll =
+                [SK::MsScroll, SK::MsList, SK::WonScroll, SK::WonList, SK::WonListTextHeader, SK::WonListHeader];
             if !scroll.iter().any(|k| *k as isize == b) {
                 return Some(0);
             }
