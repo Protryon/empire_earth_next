@@ -1026,8 +1026,13 @@ pub(crate) unsafe fn run_rust_completion(c: *mut c_void, op: *mut c_void) -> boo
     if unsafe { !(*rc).vtable.is_null() || (*rc).kind != EE_WON_RC_COMPLETION } {
         return false;
     }
-    // SAFETY: a Rust-made completion's body
-    unsafe { ee_won_completion_run((*rc).body, op) };
+    // the op held for the call, as `Complete(AsyncOpPtr)`'s by-value parameter held it
+    // SAFETY: a Rust-made completion's body; the caller's live op
+    unsafe {
+        crate::rc::add(op);
+        ee_won_completion_run((*rc).body, op);
+        crate::rc::release(op);
+    }
     true
 }
 
