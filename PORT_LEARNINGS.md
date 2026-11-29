@@ -43203,3 +43203,77 @@ screens).
   SegIsLink (TextLink's and the lobby ChatLink's virtual); the constructions (NewView, NewScrollContainer,
   NewScrollbarScroller, CtorViewportNew, NewComponent, NewBase) and Fn2F6140 layouts; INPUT,9/13 and the config
   records (driver goldens).
+
+## R6 WON GUI, round 45: the component handle; Component, Container and Button without virtuals, the widgets' overrides as Rust layers (ee_won_gui compkind.rs, compobj.rs ee_won_comp_base, shell.rs shell_layer, gamewin.rs common_op4 and comp_virt; branch rust-wongui45, 2026-11-28)
+
+The round started from rust-wongui44 (7521dd740), which already held origin/rust batch 33 (73a5c9141). The lead
+alone (no fork: the handle is one design across every widget class, and the families' layers came out of one table).
+Step 1 of round 44's route; the design is docs/progress/r6-won-internet-code.md "Round 45 design".
+
+### What moved (`port_metrics.py`, cpp_lines)
+
+| Commit | What | cpp_lines |
+|---|---|---|
+| 92f1aadef | the design (docs) | 0 |
+| 64bf87f5f | the handle: Component's 39 and Container's 7 GUI virtuals non-virtual calls into `ee_won_comp_call`, which runs the object's layers (compkind.rs: per component, most derived last, each a function answering the calls its class overrides) before the root, container and component levels; `BaseCall` (`ee_won_comp_base`) resumes below the layer running on the object; every C++ override a hook layer (`EE_WON_COMP_HOOKS(Class, EE_WCH_...)`, a static switch and a member that pushes after the bases and pops before them); the shells' kinds a Rust layer (shell.rs shell_layer, the kind's mask; its base call `ee_won_comp_base`), so WSO/WSB, WONShell::BaseCall, Over, Virt and the shell host's Base case went; ScrollArea's four a Rust layer (its hook member had moved ListArea's and TextArea's records); the virtuals a container calls on a child, itself and its parent (CtChild, CtChildMouseDown/Up, CtVirt, CtParentCall, CtDetach) and the component host's 23 V*/P* cases answered by the dispatch in gamewin.rs (common_op4, comp_virt): CtVirtCall, CtOwnCall and those cases gone; 13 qualified base calls (`t->Component::HandleComponentEvent(e)`, `Container::Paint`, the lobby hosts' Base* ops) as `BaseCall` | -41 |
+| bef0b0e6e | the widget families' overrides as Rust layers (compkind.rs `comp_layer!`, pushed when the family's object registers in registry.rs, popped when it unregisters; TabBar's by its maker): Input, Label, Button, MSButtonBase, WONButton, ComboBox, Dialog, ListArea, TreeArea, PopupMenu, MultiListArea, MultiListHeader, TextArea, Scrollbar, Scroller, Splitter, TabCtrl, TabBar; 125 C++ forwards and their hook lines gone | -125 |
+| fe885a3c3 | won_host_coverage.py: the shells' Base op answered by the layers below (Sh::base) | 0 |
+| 6aac27b25 | Button without virtuals: HandleActivate, SetTextHook and GetText calls of the dispatch (EeWonCompCall's three; WONButton's in its layer, MSButtonBase's, EELobbyColorButton's and ImageTextButton's in hook layers); the button host's two cases and the base bodies gone | -2 |
+
+Round total (7521dd740 -> 6aac27b25): cpp_lines **-168**, cpp_files 0, logic -1, classes 0, extern_c +10, rust_hdrs +1
+(compkind.h), unsafe +20, layout 0. WONLobbyGUI.h's `virtual`s 239 -> 86 (the destructors, ChildLayoutInstructionBase's
+two, ListArea's, ScrollArea's, InputBox's and the config objects' own virtuals). Against origin/rust 73a5c9141 (rounds
+42-45, as the next batch sees them): cpp_lines **-560**, cpp_files **-3**, logic -110, classes -4. Test lines: 0 (no
+C++ driver covered a class whose C++ went; the handle keeps every class). Both targets missed (-1,500; Button.cpp
+deleted): reported with the reasons below.
+
+### Why the line yield is low, and what the handle now allows
+- The handle had to cover every class at once: a Component virtual made non-virtual is silently hidden, not
+  overridden, by any class still declaring it. The census was a compile with every Component and Container virtual
+  `final` (tools/clang_build.py --out, `-ferror-limit=0`): 289 overrides in 61 classes; overrides of an
+  intermediate class's override (TextArea::Virtual08 over ScrollArea's) do not trip `final` and were found by a
+  second scan of the class bodies. The lobby's 19 classes keep their methods and gain one hook line each.
+- The forwards were one line each, so moving them to Rust layers saves one line per override; the hosts left in
+  Button.cpp and WindowManager.cpp are mostly constructions (`new Component`, `new Button`, `new ScrollAreaViewport`,
+  ...), the configs' and skins' calls and the record offset registrations, which the handle does not remove by itself.
+- What it allows next: (1) the families' own virtuals (ListArea's 14, ScrollArea's AdjustPosition / ScrollSizeChanged
+  / ScrollPaint, Scroller's NotifyScrollChange, InputBox's, PopupMenu's) as EeWonCompCall values the same way, their
+  host `Virt*` cases with them; (2) the lobby's hook layers as Rust layers in ee_won_lobby (step 2, every one already
+  forwards to a Rust object); (3) with no virtual left but the destructor, Rust constructors returning the handle
+  (a Rust RefCount laid out as the class, as round 44's events) for the classes with no C++ member but the record,
+  which removes the hosts' constructions; `dynamic_cast` on a component (WONShell::Of, AsRoot, ScrollerAsBars) must
+  become a kind test first.
+
+### Problems met
+- A hook member in an intermediate class moves the records of its subclasses' later bases (ListArea's
+  EeWonListAreaRec and TextArea's EeWonTextAreaRec are fixed offsets, `EE_WON_*_AT`): ScrollArea's layer had to be
+  Rust from the first commit.
+- A base call written as a qualified call to a class whose override moved into a layer is the dispatch itself:
+  every `X::Method(...)` on a GUI class outside a definition was listed by a scan and turned into `BaseCall`. A
+  `BaseCall` with no layer of the object running (an override called by its C++ type, not through the dispatch)
+  resumes under every layer rather than at the top, so it cannot run the override twice.
+- A family object popped when it unregisters, at the start of its free: a call the destructor's body makes on the
+  object itself reaches the base's (none was seen; the C++ vtable reached the class's own during its body).
+- `rust_build.py header` must run before build.py after a new `EeWonCompCall` value (build.py does not regenerate
+  the headers); run while another lane's cargo holds the CPU it takes minutes.
+- Git Bash heredocs with `'''` and backslashes lose characters: the edit scripts went to files.
+
+### Gates
+On 6aac27b25 (logs in build/wongui45; the two later commits are rustfmt only, checked with `cargo fmt --check`):
+builds `--sim` and `--test-profile windowed-software` 0/0 (EE-AOC 215 inputs, EE-SIM 216); rust header current;
+oracle seeds 2-7 PASS; captures oracle PASS (598) and late PASS (598) (the WON GUI is not in EE-SIM: no other
+profile's tags cover it); saveload matrix PASS; scenario_check 27/27; won_host_coverage PASS after fe885a3c3; rust
+gate: tests and clippy PASS, rustfmt failed twice on compkind.rs and paneobj.rs (805259404, then the paneobj commit:
+`cargo fmt --all --check` clean); wontest 185 drivers exit 0 (round 44 retired won_leaf34: 186 -> 185); gates.sh
+GATES PASS (tour, ai-game [4, 34, 37] classic_lua x2, lan-game 2772/2780); the LAN game PASS on both exes and
+lan_capture_compare against origin/rust 73a5c9141's test exe built in this session: every lobby screen identical but
+the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f and bef0b0e6e) passed too.
+
+### Behaviour changes
+- None intended: each call reaches the same body as the vtable did (the most derived class's, its base calls the
+  next class down). The one difference is the destruction window above.
+
+### Left
+- The families' own virtuals, the lobby's 19 hook layers (step 2), the remaining GUI hook layers (ImageComponent,
+  RectangleComponent, ImageButton, ListAreaToolTip, ScrollAreaViewport, BrowserComponent, MSButtonBase's text pair),
+  the Rust constructors, Button.cpp's and WindowManager.cpp's hosts; the config object model (step 3).
