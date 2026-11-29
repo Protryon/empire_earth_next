@@ -535,15 +535,6 @@ pub unsafe extern "C" fn ee_won_auth_flow_peer_data(f: *const EeWonAuthFlow) -> 
     flow!(f).peer_data().map_or(std::ptr::null_mut(), peerobj::peer_ref)
 }
 
-/// `IsExpired(extra)` at `now`.
-///
-/// # Safety
-/// `f` a flow.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_auth_flow_is_expired(f: *const EeWonAuthFlow, extra: i64, now: i64) -> bool {
-    flow!(f).is_expired(extra, now)
-}
-
 /// # Safety
 /// `f` a flow, `op` the completing timer's `RefCount*`.
 #[no_mangle]

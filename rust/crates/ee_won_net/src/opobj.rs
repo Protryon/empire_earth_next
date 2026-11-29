@@ -848,16 +848,6 @@ pub unsafe extern "C" fn ee_won_asyncop_complete(o: *const EeWonAsyncOp) {
     unsafe { (*o).complete() }
 }
 
-/// `AsyncOp`'s start run async.
-///
-/// # Safety
-/// `o` is valid.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_asyncop_start_run_async(o: *const EeWonAsyncOp) {
-    // SAFETY: the caller's contract
-    unsafe { (*o).start_run_async() }
-}
-
 /// `AsyncOp`'s run as timer.
 ///
 /// # Safety

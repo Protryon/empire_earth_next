@@ -435,19 +435,11 @@ macro_rules! c {
     };
 }
 
-/// `StartKeepAlive`.
+/// `SetAuth(context, type)`.
 ///
 /// # Safety
 /// `c` is a live connection object (so for every `ee_won_servconn_` call); the objects passed are live C++ objects
 /// of the kinds named, or null where the C++ allowed it.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_start_keep_alive(c: *const EeWonServerConn) {
-    c!(c).start_keep_alive()
-}
-/// `SetAuth(context, type)`.
-///
-/// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_set_auth(c: *const EeWonServerConn, context: *mut c_void, auth_type: i32) {
     c!(c).set_auth(context, auth_type)
@@ -455,7 +447,7 @@ pub unsafe extern "C" fn ee_won_servconn_set_auth(c: *const EeWonServerConn, con
 /// `ConnectCallback(op)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_connect_callback(c: *const EeWonServerConn, op: *mut c_void) {
     c!(c).connect_callback(op as usize)
@@ -463,23 +455,15 @@ pub unsafe extern "C" fn ee_won_servconn_connect_callback(c: *const EeWonServerC
 /// `KeepAliveCallback(op)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_keep_alive_callback(c: *const EeWonServerConn, op: *mut c_void) {
     c!(c).keep_alive_callback(op as usize)
 }
-/// `SendNoOp`.
-///
-/// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_servconn_send_no_op(c: *const EeWonServerConn) {
-    c!(c).send_no_op()
-}
 /// `SetConnectCompletion(c)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_set_connect_completion(c: *const EeWonServerConn, completion: *mut c_void) {
     c!(c).set_connect_completion(completion)
@@ -487,7 +471,7 @@ pub unsafe extern "C" fn ee_won_servconn_set_connect_completion(c: *const EeWonS
 /// `SetKeepAlivePeriod(seconds)`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_set_keep_alive_period(c: *const EeWonServerConn, seconds: u32) {
     c!(c).set_keep_alive_period(seconds)
@@ -495,7 +479,7 @@ pub unsafe extern "C" fn ee_won_servconn_set_keep_alive_period(c: *const EeWonSe
 /// `CloseHook`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_close_hook(c: *const EeWonServerConn) {
     c!(c).close_hook()
@@ -503,7 +487,7 @@ pub unsafe extern "C" fn ee_won_servconn_close_hook(c: *const EeWonServerConn) {
 /// `KillHook`.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
     c!(c).kill_hook()
@@ -512,7 +496,7 @@ pub unsafe extern "C" fn ee_won_servconn_kill_hook(c: *const EeWonServerConn) {
 /// to `new_peer_auth` unread.
 ///
 /// # Safety
-/// As `ee_won_servconn_start_keep_alive`.
+/// As `ee_won_servconn_set_auth`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_servconn_connect_async(
     c: *const EeWonServerConn,

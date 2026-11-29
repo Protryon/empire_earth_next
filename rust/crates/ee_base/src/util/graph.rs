@@ -2,7 +2,7 @@
 //! post-game statistics fill and `UIGraph`/`UILineGraph` draw.
 //!
 //! The C++ classes keep their names and are views: `UGraphSeries` holds one [`EeUtilSeries`] pointer, `UGraph` an
-//! [`EeUtilGraph`] pointer and its three `UWideString`s (the title and the axis labels, C++ objects with a vtable).
+//! [`EeUtilGraph`] pointer and its three `UWideString`s (the title and the axis labels, C++ string handles).
 //! A graph's series are a `Vec` of series pointers, so `UGraph::GetSeries` hands out the address of one slot as a
 //! `const UGraphSeries&` (a class whose only member is that pointer), and `GetDataPoint` the address of a point,
 //! laid out as `U2DPoint<long>` (x, y as the build's `long`). Like the C++ vector's, such a reference lasts until

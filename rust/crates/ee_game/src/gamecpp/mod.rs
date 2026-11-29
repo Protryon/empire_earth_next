@@ -793,7 +793,6 @@ pub enum EeGameCpp {
     RastSetWaterRipple,
     CpOnAttackPlayer,
     RegisterShutdownMutex,
-    IsInitialize,
     WindowHide,
     MessageShowError,
     NewUserInterface,

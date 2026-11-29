@@ -3,10 +3,6 @@
 //! the port's C++ wrote it) and the relative path. The C++ `WONFile` keeps its strings, cache flags and the platform
 //! calls (attributes, size, time, the current directory); these are its algorithms, byte for byte.
 
-use std::ffi::c_void;
-
-use crate::ffi::{bytes, give, EeWonByteSink};
-use crate::ffi_parse::CrtCtype;
 use crate::parser::Ctype;
 
 /// The Windows separator every path is turned to (`WONFile::PATH_SEP`).
@@ -134,106 +130,6 @@ pub fn relative(directory: &[u8], sub: &[u8], ctype: &impl Ctype) -> Vec<u8> {
         }
     }
     sub.to_vec()
-}
-
-// ---- the C ABI (WONFile.cpp)
-
-/// `SetFilePath`'s separators.
-///
-/// # Safety
-/// `path` holds `length` bytes; `sink` receives the result during the call.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_given(path: *const u8, length: usize, sink: EeWonByteSink, context: *mut c_void) {
-    unsafe { give(sink, context, &given(bytes(path, length))) }
-}
-
-/// The last separator's index, or -1.
-///
-/// # Safety
-/// `path` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_directory_split(path: *const u8, length: usize) -> isize {
-    directory_split(unsafe { bytes(path, length) }).map_or(-1, |i| i as isize)
-}
-
-/// The last dot's index, or -1.
-///
-/// # Safety
-/// `name` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_extension_split(name: *const u8, length: usize) -> isize {
-    extension_split(unsafe { bytes(name, length) }).map_or(-1, |i| i as isize)
-}
-
-/// `NormalizePath`: 0 for an empty path (nothing given), 1 with the path given, 2 where the original threw.
-///
-/// # Safety
-/// As `ee_won_path_given`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_normalize(
-    path: *const u8,
-    length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    match normalize(unsafe { bytes(path, length) }) {
-        Ok(None) => 0,
-        Ok(Some(p)) => {
-            unsafe { give(sink, context, &p) };
-            1
-        }
-        Err(OutOfRange) => 2,
-    }
-}
-
-/// Whether the absolute path needs the current directory.
-///
-/// # Safety
-/// `path` holds `length` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_needs_current(path: *const u8, length: usize) -> bool {
-    needs_current(unsafe { bytes(path, length) })
-}
-
-/// `CalcFullPath`'s join and normalisation; `current` NULL when none is needed. 1 with the path given, 2 where
-/// the original threw.
-///
-/// # Safety
-/// `path` holds `length` bytes, `current` (when not NULL) `current_length`; `sink` as `ee_won_path_given`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_absolute(
-    path: *const u8,
-    length: usize,
-    current: *const u8,
-    current_length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) -> i32 {
-    let cur = if current.is_null() { None } else { Some(unsafe { bytes(current, current_length) }) };
-    match absolute(unsafe { bytes(path, length) }, cur) {
-        Ok(p) => {
-            unsafe { give(sink, context, &p) };
-            1
-        }
-        Err(OutOfRange) => 2,
-    }
-}
-
-/// `GetRelativePath`.
-///
-/// # Safety
-/// `directory` and `sub` hold their lengths' bytes; `sink` as `ee_won_path_given`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_won_path_relative(
-    directory: *const u8,
-    directory_length: usize,
-    sub: *const u8,
-    sub_length: usize,
-    sink: EeWonByteSink,
-    context: *mut c_void,
-) {
-    let out = relative(unsafe { bytes(directory, directory_length) }, unsafe { bytes(sub, sub_length) }, &CrtCtype);
-    unsafe { give(sink, context, &out) }
 }
 
 #[cfg(test)]

@@ -150,7 +150,7 @@ pub unsafe extern "C" fn ee_error_debug_out(
 ) {
     let volume = &*volume.cast::<crate::fs::spec::EeFsString>();
     let directory = &*directory.cast::<crate::fs::spec::EeFsString>();
-    if !ee_error_filters_loaded() && volume.length != 0 && directory.length != 0 {
+    if !ee_error_filters_loaded() && volume.length() != 0 && directory.length() != 0 {
         let found = crate::fs::spec::read_text_file(volume, directory, b"Filter.txt");
         filters().load(found.as_deref());
     }
