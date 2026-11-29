@@ -227,7 +227,7 @@ extern "C" int64_t ee_screenscpp_ga(uint32_t inOp, EeScreensGaFields* r, void* p
     case EE_SCREENS_GAH_N_CLEAR_NAME: GA_A->mName = UString(); return 0;
     case EE_SCREENS_GAH_N_RUN_OWED: ee_physics_run_owed_ticks(gPhysics); return 0;
     case EE_SCREENS_GAH_N_PLAYER_HUMAN: return gWorld.mPlayers[i[1]]->mHumanPlayer != 0;
-    case EE_SCREENS_GAH_N_RESET_FAST: GA_CLIENT->ResetFastSelection(); return 0;
+    case EE_SCREENS_GAH_N_RESET_FAST: ee_gamecpp_client_reset_fast(GA_CLIENT); return 0;
     case EE_SCREENS_GAH_N_KEEP_TEXT: GA_A->mText = gWorld.mPlayers[i[1]]->mName; return 0;
     case EE_SCREENS_GAH_N_KEEP_HUMAN: GA_A->mName = static_cast<EEHumanPlayer*>(gWorld.mPlayers[i[1]])->GetName(); return 0;
     case EE_SCREENS_GAH_N_KEEP_GAME_NAME: GA_A->mGameName = gWorld.mPlayers[i[1]]->mName; return 0;

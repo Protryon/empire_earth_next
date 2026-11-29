@@ -15,6 +15,11 @@ use super::*;
 #[repr(C)]
 #[derive(Default)]
 struct FakeUnit {
+    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
+    counter: [usize; 2],
+    rts: EeUnitsRtsUnitFields,
+    unit: EeUnitsUnitFields,
+    complex: EeUnitsComplexUnitFields,
     class: usize,
     complex_unit: usize,
     stats: usize,
@@ -25,10 +30,13 @@ struct FakeUnit {
     goal: usize,
     command: usize,
     location: [[f32; 4]; 4],
-    rts: EeUnitsRtsUnitFields,
-    unit: EeUnitsUnitFields,
-    complex: EeUnitsComplexUnitFields,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(FakeUnit, rts) == ee_sim::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, unit) == ee_sim::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, complex) == ee_sim::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 #[repr(C)]
 #[derive(Default)]
@@ -68,9 +76,6 @@ fn addr<T>(v: &T) -> usize {
 fn fake_layout(world: usize) -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        rts_unit_fields: offset_of!(FakeUnit, rts) as u64,
-        unit_fields: offset_of!(FakeUnit, unit) as u64,
-        complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
         unit_class: offset_of!(FakeUnit, class) as u64,

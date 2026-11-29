@@ -41,7 +41,6 @@ RTSUnit::~RTSUnit()
 
 // The shims units.rs calls (UnitsCpp: the unit's side)
 extern "C" {
-EeUnitsRtsUnitFields* ee_rtsucpp_unit_fields(RTSUnit* inUnit) { return inUnit; }
 RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
 RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
 RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }

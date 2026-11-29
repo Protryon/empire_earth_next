@@ -2,4 +2,3 @@
 2f3070 2f3962 WONGUI/Button.cpp
 32b660 33531e WONGUI/WindowManager.cpp
 3628c0 366167 WONLobby/WONLobbyPrv.cpp
-3aea90 3b1b38 WONConfig/ConfigObject.cpp

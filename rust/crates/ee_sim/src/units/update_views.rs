@@ -200,7 +200,11 @@ fn path_act(unit: u64, code: i32) {
 pub fn halt(u: &UnitView<'_>, action: Option<std::os::raw::c_ulong>) {
     let bc = u.stats().map_or(0.0, |s| world_field!(s.fields(), mBC));
     let cx = u.complex().ptr() as *mut crate::world::unit_fields::EeUnitsComplexUnitFields;
-    let at = (u.handle() as usize + crate::world::layout::layout().complex_angular_velocity as usize) as *mut [f32; 3];
+    let at = (u.handle() as usize
+        + crate::world::heads::complex_member(std::mem::offset_of!(
+            crate::world::unit_fields::EeUnitsComplexUnitFields,
+            mAngularVelocity
+        )) as usize) as *mut [f32; 3];
     // SAFETY: the live unit's record and member; no other reference to them is held across the stores
     unsafe {
         if let Some(a) = action {

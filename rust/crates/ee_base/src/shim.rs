@@ -130,12 +130,31 @@ impl ShimFake {
 /// The FFI implementation of a [`cpp_shims!`] trait: the C++ shims themselves.
 pub struct ShimFfi;
 
+/// One [`cpp_shims!`] call on [`ShimFfi`]: the C++ shim (a symbol), or the Rust function that answers it (a path).
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __cpp_shim_call {
+    ([$sym:ident] ($($arg:ident : $ty:ty),*) $(-> $ret:ty)?) => {{
+        extern "C" {
+            fn $sym($($arg: $ty),*) $(-> $ret)?;
+        }
+        // SAFETY: the shim's own contract: the pointers the moved body hands it are the C++ object's live
+        // members and objects, as the C++ body had them
+        unsafe { $sym($($arg),*) }
+    }};
+    ([$($path:ident)::+] ($($arg:ident : $ty:ty),*) $(-> $ret:ty)?) => {
+        $($path)::+($($arg),*)
+    };
+}
+
 /// `cpp_shims! { trait Name; fn name(args) -> ret = symbol; ... }`: the trait `Name`, its implementation on
 /// [`ShimFfi`] (`#[cfg(not(test))]` in the invoking crate: a test binary has no C++) and on [`ShimFake`]
-/// (`#[cfg(test)]`).
+/// (`#[cfg(test)]`). A call Rust answers itself names a path instead of a symbol (`= module::name`, two or more
+/// segments, resolved where the macro is invoked): [`ShimFfi`] calls that function with the same arguments, the fake
+/// records it like any other.
 #[macro_export]
 macro_rules! cpp_shims {
-    (trait $trait:ident; $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $sym:ident ; )*) => {
+    (trait $trait:ident; $( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? = $($sym:ident)::+ ; )*) => {
         /// The C++ shims (one statement each).
         #[allow(clippy::too_many_arguments, dead_code)]
         pub trait $trait {
@@ -146,12 +165,7 @@ macro_rules! cpp_shims {
         #[allow(clippy::too_many_arguments, clippy::not_unsafe_ptr_arg_deref)]
         impl $trait for $crate::shim::ShimFfi {
             $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
-                extern "C" {
-                    fn $sym($($arg: $ty),*) $(-> $ret)?;
-                }
-                // SAFETY: the shim's own contract: the pointers the moved body hands it are the C++ object's live
-                // members and objects, as the C++ body had them
-                unsafe { $sym($($arg),*) }
+                $crate::__cpp_shim_call!([$($sym)::+] ($($arg: $ty),*) $(-> $ret)?)
             } )*
         }
 

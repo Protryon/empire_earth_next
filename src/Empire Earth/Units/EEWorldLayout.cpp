@@ -87,6 +87,8 @@ void EEWorldLayoutRegister()
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
     const EeRecordBase theBases[] = {
         EE_RECORD_BASE(RTSUnit, EeUnitsRtsUnitFields),
+        EE_RECORD_BASE(EEUnit, EeUnitsUnitFields),
+        EE_RECORD_BASE(EEComplexUnit, EeUnitsComplexUnitFields),
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassFields),
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassLinks),
         EE_RECORD_BASE(EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks),
@@ -123,9 +125,6 @@ void EEWorldLayoutRegister()
 
     EeWorldLayout theLayout = {};
     theLayout.size = sizeof(EeWorldLayout);
-    theLayout.rts_unit_fields = EERecordBaseOffset<RTSUnit, EeUnitsRtsUnitFields>();
-    theLayout.unit_fields = EERecordBaseOffset<EEUnit, EeUnitsUnitFields>();
-    theLayout.complex_unit_fields = EERecordBaseOffset<EEComplexUnit, EeUnitsComplexUnitFields>();
     theLayout.unit_class_fields = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassFields>();
     theLayout.stats_fields = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeFields>();
     theLayout.map_fields = EERecordBaseOffset<EEMap, EeUnitsMapFields>();
@@ -162,7 +161,6 @@ void EEWorldLayoutRegister()
     theLayout.graphic_effect_fields = EERecordBaseOffset<EEGraphicEffect, EeDataGraphicEffectFields>();
     // the units' saves (the units' state lane: unit_save_views.rs)
     const size_t theModelAt = offsetof(EEComplexUnit, mPhysicalModel);
-    theLayout.complex_patrol_group = offsetof(EEComplexUnit, mPatrolGroup);
     theLayout.complex_held_units = offsetof(EEComplexUnit, mHeldUnits);
     theLayout.complex_unit_variables = offsetof(EEComplexUnit, mUnitVariables);
     theLayout.complex_bounded_path_tiles = offsetof(EEComplexUnit, mBoundedPathTiles);
@@ -171,11 +169,8 @@ void EEWorldLayoutRegister()
     theLayout.complex_contacts_count = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mCount);
     theLayout.contact_node_data = offsetof(UListNode<EEComplexUnit*>, mData);
     theLayout.contact_node_next = offsetof(UListNode<EEComplexUnit*>, mNext);
-    theLayout.complex_contact_location = offsetof(EEComplexUnit, mInitialContactLocation);
     theLayout.complex_scale = theModelAt + GEPhysicalModel::ScaleOffset();
     theLayout.complex_frame = theModelAt + GEPhysicalModel::FrameOffset();
-    theLayout.complex_angular_velocity = offsetof(EEComplexUnit, mAngularVelocity);
-    theLayout.complex_orientation = offsetof(EEComplexUnit, mOrientation);
     theLayout.class_links = EERecordBaseOffset<EEUnitClass, EeUnitsUnitClassLinks>();
     theLayout.active_group_fields = offsetof(EEActiveGroup, mFields);   // the group objects (group_obj.rs)
     theLayout.active_group_goal = offsetof(EEActiveGroup, mGoal);

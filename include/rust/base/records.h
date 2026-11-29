@@ -12,6 +12,10 @@ struct EeFsMemFile;
 /// One `U2DSparseArrayPointContainer`'s points (opaque to C++), with the scratch list its point lists come back in.
 struct EeSparseArray;
 
+/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
+/// platform's timer thread, so every field is atomic (the original raced on plain fields).
+struct EeTimeTimer;
+
 /// A `UString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUStringObj`]); opaque to
 /// C++.
 struct EeUString;
@@ -154,12 +158,10 @@ struct EeTimePoll {
   bool running;
 };
 
-/// A record base as the C++ compiler placed it (`EE_RECORD_BASE(Class, Record)` in `ee/EERecordBase.h`).
-struct EeRecordBase {
-  /// the class's and the record's names (NUL-terminated)
-  const char *class_;
-  const char *record;
-  uint64_t offset;
+/// `U2DPoint<float>` (x, y), declared as such in a records header.
+struct EeU2DPointFloat {
+  float mX;
+  float mY;
 };
 
 /// `GEColor` (sizeof 0xc): red, green, blue. The C++ class keeps its own members; a record member of this type is
@@ -170,16 +172,18 @@ struct EeGeColor {
   float mBlue;
 };
 
+/// A record base as the C++ compiler placed it (`EE_RECORD_BASE(Class, Record)` in `ee/EERecordBase.h`).
+struct EeRecordBase {
+  /// the class's and the record's names (NUL-terminated)
+  const char *class_;
+  const char *record;
+  uint64_t offset;
+};
+
 /// `U2DPoint<long>` (x, y; `long` is 32-bit on Windows, 64-bit on LP64), declared as such in a records header.
 struct EeU2DPointLong {
   long mX;
   long mY;
-};
-
-/// `U2DPoint<float>` (x, y), declared as such in a records header.
-struct EeU2DPointFloat {
-  float mX;
-  float mY;
 };
 
 #endif  // EE_RUST_BASE_RECORDS_H

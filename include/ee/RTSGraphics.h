@@ -33,7 +33,8 @@ public:
 
 // LLE round 8: the bodies are Rust (ee_game rts graphics.rs); the plain members are its record EeRtsGraphicsFields,
 // a base (mScreen, mShowOverdraw, mL50, mB54, mIsPaused, mIsPausePending, mIsResumePending, mIsQuitting, mIsWindowed,
-// mIsSlowPlayback and RenderLobby's mLobbySerial, mLobbySecondaryWidth/Height, mLobbyShownTime).
+// mIsSlowPlayback, RenderLobby's mLobbySerial, mLobbySecondaryWidth/Height, mLobbyShownTime, and the thread, the
+// events, the rasterizer, the mouse, the surfaces, the UI manager and the lobby frame).
 class RTSGraphics : public EeRtsGraphicsFields {
 public:
     // 0x11a1cc: creates the events, starts the thread (Main) at inThreadPriority, waits for it
@@ -77,19 +78,10 @@ public:
     // 0x11aaa2: waits for mIsPausePending, sets mIsResumePending, posts 0x403 (resume: mIsPaused = false) (provisional name)
     void PostResume() { ee_rts_graphics_post_resume(this); }
 
-    TSThread* mThread;                      // +0x04 (named by the ctor's asserts)
-    GERasterizer* mRasterizer;              // +0x08
     std::vector<RTSRenderObject*> mRenderObjects;   // +0x14
-    TSEvent* mRenderNow;                    // +0x24 (named by the ctor's asserts)
-    TSEvent* mThreadCreated;                // +0x28
-    TSEvent* mThreadDone;                   // +0x2c
-    RTSMouse* mMouse;                       // +0x30
-    GESurface* mSurface;                    // +0x34 (the screen's secondary surface)
-    GESurface* mU38;                        // +0x38
-    UIManager* mUIManager;                  // +0x3c
-    // (+0x40..+0x4c: the original's movie, its done event and the volumes saved while it played; no movie plays)
-    // port: RenderLobby's state (graphics thread only)
-    GESurface* mLobbyFrame = NULL;          // system memory, the lobby frame's size in the back buffer's format
+    // (the original's +0x04 mThread, +0x08 mRasterizer, +0x24..+0x2c the events, +0x30 mMouse, +0x34 mSurface, +0x38
+    // mU38, +0x3c mUIManager and the port's mLobbyFrame are the record's: ee_game rts graphics.rs; +0x40..+0x4c: the
+    // original's movie, its done event and the volumes saved while it played; no movie plays)
 };
 
 class SEMixer;

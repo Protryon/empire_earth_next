@@ -110,6 +110,67 @@ unsafe fn carrier_aircraft(carrier: *mut c_void, player: i64) -> i64 {
     done(unsafe { crate::units::uca_air::game::ee_units_uca_call(w, null_mut(), carrier, 0, player, 0, null_mut()) })
 }
 
+/// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
+fn xy(x: i64, y: i64) -> i64 {
+    (x as u32 as u64 | ((y as u32 as u64) << 32)) as i64
+}
+
+/// `class->CreateUnit(tile, player, foundation, creator)` (`ee_units_uck_dispatch`: the member's one call).
+///
+/// # Safety
+/// A live class; `creator` null or a live unit.
+pub(crate) unsafe fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foundation: bool) -> i64 {
+    let row = crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_units_uck_dispatch(row, p(class), null_mut(), creator, tile, player * 2 + i64::from(foundation), null_mut())
+    }
+}
+
+/// `class->CreateUnitAt(*m, player, foundation, creator)`.
+///
+/// # Safety
+/// As [`create_unit`]; `m` a live transformation.
+pub(crate) unsafe fn create_unit_at(class: u64, creator: u64, m: u64, player: i64, foundation: bool) -> i64 {
+    let row = crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT_AT;
+    // SAFETY: the caller's contract
+    unsafe {
+        ee_units_uck_dispatch(
+            row,
+            p(class),
+            null_mut(),
+            creator,
+            m as i64,
+            player * 2 + i64::from(foundation),
+            null_mut(),
+        )
+    }
+}
+
+/// The new unit's `mComplexUnit` (`GetComplexUnit()`, the member read; 0 for no unit).
+///
+/// # Safety
+/// `unit` 0 or a live unit.
+pub(crate) unsafe fn complex_of(unit: i64) -> i64 {
+    if unit == 0 {
+        return 0;
+    }
+    let fields =
+        (unit as usize + crate::world::heads::UNIT_FIELDS) as *const crate::world::unit_fields::EeUnitsUnitFields;
+    // SAFETY: the caller's contract
+    unsafe { (*fields).mComplexUnit as usize as i64 }
+}
+
+/// The class's `mCategory` (as `FindResourceOfKind` passes it: 32 bits).
+fn category(x: &Ctx<'_>) -> Option<u32> {
+    Some(crate::world_field!(x.cls()?.fields(), mCategory) as u32)
+}
+
+/// The class's `mPhysicsModel`.
+fn physics_model(x: &Ctx<'_>) -> Option<*mut crate::world::unit_class_fields::EeCxxPhysicsModel> {
+    Some(crate::world_field!(crate::units::uc_view::links(&x.cls()?), mPhysicsModel))
+}
+
 /// The live unit `h` the body handed over.
 fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> {
     // SAFETY: the live unit the body handed over
@@ -501,6 +562,79 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UCA_ATC_ADD_WEIGHT) => {
                 let atc = crate::units::uc_view::air_traffic(&x.u()?)?;
                 crate::units::atc::ee_units_atc_add_cargo_weight(p(atc) as *mut _, u);
+                0
+            }
+            // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
+            (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
+                let target = crate::combat::goal_heal::ee_combat_heal_target(a);
+                i64::from(crate::combat::cg_query::ee_units_cgq_heal_in_range(unit, target))
+            }
+            (_, EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND) => {
+                let category = category(x)?;
+                let (range, of_kind) = (f[0].to_bits() as i32, f[1].to_bits());
+                crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
+                    class, category, unit, a, b as u64, range, of_kind, c as u64, true,
+                ) as i64
+            }
+            (_, EE_UNITS_UC_R_HEIGHT_AT) | (_, EE_UNITS_UCX_HEIGHT_AT) | (_, EE_UNITS_UCA_HEIGHT_AT) => {
+                f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
+                0
+            }
+            (_, EE_UNITS_UC_CREATE_UNIT) => {
+                let player = i64::from(x.u()?.player()?.id());
+                complex_of(create_unit(a, 0, xy(long(b), long(c)), player, false))
+            }
+            (_, EE_UNITS_UC_CREATE_UNIT_FOR) => create_unit(a, 0, b, long(c), false),
+            (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
+            (_, EE_UNITS_UC_CREATE_AT_FOR) => create_unit_at(a, 0, b as u64, long(c), false),
+            (_, EE_UNITS_UC_CREATE_AT_BY) => create_unit_at(a, unit, b as u64, long(c), false),
+            (_, EE_UNITS_UCG_CREATE_PLANE) => complex_of(create_unit_at(a, unit, b as u64, 0, false)),
+            (_, EE_UNITS_UCA_CREATE_CARRIED) => complex_of(create_unit_at(a, unit, b as u64, long(c), false)),
+            (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
+                let max = x.o()?.stats()?.max_hit_points();
+                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, max, 0, 0))
+            }
+            (_, EE_UNITS_UCB_SET_HEALTH) => {
+                let max = x.o()?.stats()?.max_hit_points();
+                let hp = ((max as c_long as f32) * f[0]).round_ties_even() as c_long as i64;
+                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, hp, 0, 0))
+            }
+            (_, EE_UNITS_UCB_START_ACTION_OF) => {
+                let complex = x.o()?.complex_unit_handle();
+                done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(complex), long(b), 0, 0))
+            }
+            (_, EE_UNITS_UCB_NEXT_WAYPOINT) | (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
+                // SAFETY: the unit's waypoint list handle (its member's first word, never null)
+                let list = crate::units::uc_view::word(unit, crate::world::layout::layout().complex_waypoints);
+                let list = list as usize as *const crate::units::waypoints::EeUnitsWaypoints;
+                i64::from(crate::units::waypoints::ee_units_waypoints_start(list, f.as_mut_ptr(), null_mut()))
+            }
+            (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
+                let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
+                crate::units::goal_calls::ee_units_goal_explore_center(
+                    w,
+                    a as usize as *const _,
+                    f.as_mut_ptr().cast(),
+                );
+                0
+            }
+            (_, EE_UNITS_UCA_GROUND_TARGET) => {
+                let t = crate::combat::goal_objects::ee_combat_ground_target_point(a);
+                f[..3].copy_from_slice(&[t.x, t.y, t.z]);
+                0
+            }
+            (_, EE_UNITS_UCA_COMPUTE_ROLL) => {
+                let model = physics_model(x)?;
+                if model.is_null() {
+                    return None;
+                }
+                // EEPhysicsModel's one member, its kind (a long)
+                let kind = *(model as *const c_long) as i32;
+                let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
+                let me = crate::units::uc_view::complex_mut(&x.u()?);
+                if (*me).mF220 != roll {
+                    (*me).mF220 = roll;
+                }
                 0
             }
             _ => return None,

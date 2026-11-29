@@ -1,6 +1,6 @@
 // WONLobby data model: friends, groups (rooms and games), servers and game lists. Shells over their Rust objects
 // (R6 WONLobby round 10; rust/crates/ee_won_lobby/src/modelobj.rs, as WONLobbyModelObj.h's player, client and game); the
-// methods over the routing server's and directory's records are WONLobby/LobbyModelHost.cpp's.
+// routing server's and directory's records are read in Rust (modelobj.rs, dirread.rs).
 #ifndef EE_WONAPI_WONLOBBYMODEL_H
 #define EE_WONAPI_WONLOBBYMODEL_H
 #include <set>
@@ -8,6 +8,7 @@
 #include "ee/wonapi/WONRouting.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONDriver.h" // EE_WON_DRV
+#include "rust/won_lobby/dirread.h"
 namespace WONAPI {
 
 // LobbyFriend: a friend list entry; 0x50 bytes, the destructor is its only virtual function.
@@ -73,7 +74,7 @@ public:
 class LobbyServerList : public LobbyModelObject {
 public:
     LobbyServerList() : LobbyModelObject(EeWonModelKind::ServerList) {}
-    void UpdateFromDirectory(const EeWonDirList* inEntities); // dirread.rs (ReadDirEntity among it)
+    void UpdateFromDirectory(const EeWonDirList* inEntities) { ee_won_lobby_dir_update(this, inEntities, NULL); } // dirread.rs
     LobbyServer* FindServer(const IPAddr& inAddress) { return (LobbyServer*)this->M(LobbyMC::ServerListFind, (intptr_t)inAddress.GetValue()); }
     size_t GetCount() const { return (size_t)this->M(LobbyMC::ServerListCount); }
     bool IsEmpty() const { return this->GetCount() == 0; }
