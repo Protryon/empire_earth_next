@@ -17,7 +17,7 @@ GitHub releases:
 | Part | Where it comes from |
 |---|---|
 | `Data/db` (the tables and rules) and `Data/ai` (the computer players) | this repository: `data/db`, `data/ai` |
-| models, textures, sounds, music, fonts | the media release, [open-media-ddb67f1](https://github.com/Protryon/empire_earth_next/releases/tag/open-media-ddb67f1) (`ee_open_media-ddb67f1.zip`) |
+| models, textures, sounds, music, fonts | the media release, [open-media-38dc66f1e](https://github.com/Protryon/empire_earth_next/releases/tag/open-media-38dc66f1e) (`ee_open_media-38dc66f1e.zip`) |
 | the 4x textures (optional, 1.3 GB) | [open-textures-4x-cb74e27](https://github.com/Protryon/empire_earth_next/releases/tag/open-textures-4x-cb74e27) (`ee_textures_4x-cb74e27.zip`) |
 
 The links are the current media releases. A newer one replaces them when the models or textures change; the
@@ -25,18 +25,19 @@ The links are the current media releases. A newer one replaces them when the mod
 always takes the newest. Ignore the old `open-db-*`, `open-data-*`, `textures-4x-*` and `build-*` releases: the
 game no longer reads them.
 
-**Windows.** Install the requirements under [Building](#building), plus the GitHub CLI (`winget install
-GitHub.cli`, then `gh auth login`): `fetch_data.py` downloads the releases with it. Then:
+**Windows.** From a fresh clone, one command checks the requirements under [Building](#building) (and installs
+what is missing with winget), fetches the pinned SDL3 sources and fonts, builds the game, and pulls the media
+releases:
 
 ```
 git clone https://github.com/Protryon/empire_earth_next && cd empire_earth_next
-python -I tools/fetch_wgpu.py               # the graphics library, into toolchain/
-python -I tools/fetch_posix.py fonts        # the built-in fonts (Liberation), into toolchain/
-python -I build.py -j 10                    # -> build\clang\exe\EE-AOC.exe (about 2 minutes)
-python -I tools/fetch_data.py               # the media releases into data\ (--without textures-4x: skip the 1.3 GB)
+python -I setup.py                          # add --check to only report what is missing, --no-install to not install
 set EE_DATA_ROOT=%CD%\build\data-root       # cmd; PowerShell: $env:EE_DATA_ROOT = "$PWD\build\data-root"
 build\clang\exe\EE-AOC.exe
 ```
+
+`setup.py` also takes `--no-data` (do not download the media), `--4x` (also the optional 1.3 GB textures),
+`-j N`, and `--play-dir DIR` (a stand-alone play folder). The manual steps are under [Building](#building).
 
 `fetch_data.py` also makes `build/data-root`: its `Data` is a link to `data/` (the repository's db and ai plus the
 media), beside the `Users` folder and the `.cfg` files. The game's settings (`config.yaml`) and logs land there.
@@ -44,11 +45,11 @@ media), beside the `Users` folder and the `.cfg` files. The game's settings (`co
 **macOS (Apple Silicon) and Linux.** See [Linux and macOS](#linux-and-macos) for the requirements. Then:
 
 ```
-python3.12 -I tools/fetch_posix.py wgpu sdl3 fonts
-python3.12 -I tools/xbuild.py game -j 8      # -> build/xbuild/<target>/game/ee-aoc (macOS: also Empire Earth AoC.app)
-python3.12 -I tools/fetch_data.py
+python3.12 -I setup.py                       # checks/installs the tools, fetches data, builds the game
 EE_DATA_ROOT=$PWD/build/data-root build/xbuild/<target>/game/ee-aoc
 ```
+
+`setup.py` uses Homebrew on macOS and apt on Debian/Ubuntu; `--no-install` only reports missing packages.
 
 `<target>` is `macos-arm64` or `linux-x86_64`.
 
@@ -59,11 +60,13 @@ makes a stand-alone play folder.
 **Staying up to date:**
 
 ```
-git pull
-python -I tools/fetch_wgpu.py               # only downloads when its pin changed
-python -I build.py -j 10                    # macOS/Linux: python3.12 -I tools/xbuild.py game -j 8
-python -I tools/fetch_data.py               # only downloads a media part that has a newer release
+python -I update.py                         # git pull, refresh the pinned toolchain, rebuild, fetch changed media
 ```
+
+`update.py` pulls the current branch from its upstream (merge, never rebase), fetches the pinned SDL3 sources and
+fonts, refreshes `build/open_data/tree` when it exists, rebuilds, and downloads only the media release parts that
+are newer than the ones already in `data/`. Use `--no-pull`, `--no-build`, `--no-data`, `--4x`, `--remote NAME`
+and `--branch NAME` to narrow it.
 
 The db tables, rules and AI scripts come with `git pull`. The game reads them from `data/` directly, so there is
 nothing to copy.
@@ -75,10 +78,9 @@ One statically linked x86_64 `EE-AOC.exe` with the static C runtime. The origina
 and the DX7 hardware T&L renderer (the plug-ins are registered in `src/Low-Level Engine/PIMModule.cpp` instead of
 being loaded from DLLs), and the language strings of `Language.dll`. The non-T&L renderer `DX7HRDisplay.dll` is
 gone. The renderer draws through GX, its DirectDraw 7/Direct3D 7 subset reimplemented on the wgpu crate (in the
-Rust library, `ee_gx`; DX12, or Vulkan where available, with WARP on machines without a GPU). Sound goes through the Rust
-library (cpal for the device, symphonia for the decoders, rustysynth for the music; statically linked); there is no
-movie player. The exe imports Windows system
-DLLs only.
+Rust library's `ee_render`, module `gx`; DX12, or Vulkan where available, with WARP on machines without a GPU).
+Sound goes through `ee_audio` (cpal for the device, symphonia for the decoders, rustysynth for the music; statically
+linked); there is no movie player. The exe imports Windows system DLLs only.
 
 | Module | Was | Source |
 |---|---|---|
@@ -106,11 +108,13 @@ Requirements (Windows 10/11):
 - Python 3.12 (standard library only) and 7-Zip (`winget install 7zip.7zip`)
 - CMake and Ninja (`winget install Kitware.CMake Ninja-build.Ninja`): `build.py` builds SDL3, the static window
   layer, from its pinned sources (`tools/xbuild.py sdl3`) the first time it is missing
-- the built-in fonts (Liberation Sans/Serif/Mono 2.1.5, SIL OFL; a sha256-pinned download into `toolchain/fonts`,
-  which PlatFontData.c embeds): `python -I tools/fetch_posix.py fonts`
+- the SDL3 sources and the built-in fonts (Liberation Sans/Serif/Mono 2.1.5, SIL OFL; a sha256-pinned download
+  into `toolchain/`, which PlatFontData.c embeds): `python -I tools/fetch_posix.py sdl3 fonts` (`setup.py` does
+  this for you)
 - Rust, through rustup (`winget install Rustlang.Rustup`): `rust/rust-toolchain.toml` pins the version and rustup
-  installs it on the first build. `build.py` builds the Rust library (`ee_game`, with GX and wgpu inside; about 3
-  minutes the first time, `python -I tools/rust_build.py gate` runs its tests).
+  installs it on the first build. `build.py` builds the Rust library (`ee_game`, the one static library: `ee_render`'s
+  GX on wgpu, `ee_audio`, and the rest of the crates; about 3 minutes the first time, `python -I
+  tools/rust_build.py gate` runs its tests).
   Its C interface is generated by cbindgen (`python -I tools/rust_build.py header`), one header per module:
   C++ includes `rust/<crate>/<module>.h` for the modules it calls (`rust/sim/units.h`, ...), never the umbrella
   `rust/all.h`, so a module's interface change rebuilds only its own callers.
@@ -118,7 +122,8 @@ Requirements (Windows 10/11):
 Then:
 
 ```
-python -I build.py                  # -> build/clang/exe/EE-AOC.exe (x86_64, the only target)
+python -I setup.py                  # first time: tools, the pinned sources and fonts, the media, and the build
+python -I build.py                  # or just the build -> build/clang/exe/EE-AOC.exe (x86_64, the only target)
 python -I tools/clang_build.py      # compile only, with a ranked error census (--census: the pointer-size warnings)
 ```
 
@@ -174,10 +179,10 @@ Objects do not depend on the staging root or the worktree: every compile maps th
 (`__FILE__` reads `C:\EEX\...` whatever `EE_ORIG_SRC_ROOT` is) and is `/Brepro`. The Rust library is cargo's: set
 `RUSTC_WRAPPER=sccache` (optional, if sccache is installed) to share its compiles too.
 
-Linux and macOS (in progress, PORT.md step 4): `tools/fetch_posix.py` fetches the pinned dependencies (a Debian
-sysroot for cross-compiling to Linux, SDL3 sources, Liberation fonts) and `tools/xbuild.py` builds the
-platform layer's tests, the window/text test programs and the compile census for `linux-x86_64`, `macos-arm64` and
-`macos-x86_64` (`python -I tools/xbuild.py targets` says what this machine can build).
+Linux and macOS: `tools/fetch_posix.py` fetches the pinned dependencies (a Debian sysroot for cross-compiling to
+Linux, SDL3 sources, Liberation fonts) and `tools/xbuild.py` builds the game, the platform layer's tests, the
+window/text test programs and the compile census for `linux-x86_64`, `macos-arm64` and `macos-x86_64`
+(`python -I tools/xbuild.py targets` says what this machine can build).
 
 ## Linux and macOS
 
@@ -187,7 +192,8 @@ macOS (arm64; on a Mac only: the Xcode SDK may not leave Apple hardware). Requir
 `.github/workflows/posix.yml`), Python 3.12, CMake.
 
 ```
-python -I tools/fetch_posix.py sdl3 fonts          # SDL3 sources, Liberation fonts (sha256-pinned)
+python3.12 -I setup.py                             # tools, sources, fonts, media, and the build
+python -I tools/fetch_posix.py sdl3 fonts          # or fetch the pinned sources and fonts alone
 python -I tools/xbuild.py game -j 8                # -> build/xbuild/<target>/game/ee-aoc (macOS: also the .app)
 build/xbuild/<target>/game/ee-aoc --smoke-test     # window + wgpu device + 30 frames; needs no game data
 ```

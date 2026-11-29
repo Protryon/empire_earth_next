@@ -51,11 +51,25 @@ CACHE = main_checkout() / "build" / "data_cache"
 
 
 def repo():
-    """owner/name of the origin remote (gh would otherwise pick a repository itself: this checkout also has the
-    upstream remote, whose releases are not ours)"""
-    url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-    name = url.split("github.com")[-1].lstrip(":/")
-    return name[:-4] if name.endswith(".git") else name
+    """owner/name of the repository that holds the media releases.
+
+    The canonical checkout has origin = Protryon/empire_earth_next and usually upstream = the empire_earth
+    reconstruction (no releases of ours); a fork has origin = the fork and upstream = Protryon/empire_earth_next.
+    Prefer whichever remote is the canonical repository, then origin, so both layouts find the releases. gh would
+    otherwise pick a repository by itself."""
+    remotes = []
+    for remote in ("origin", "upstream"):
+        r = subprocess.run(["git", "remote", "get-url", remote], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            url = r.stdout.strip()
+            name = url.split("github.com")[-1].lstrip(":/")
+            name = name[:-4] if name.endswith(".git") else name
+            if name:
+                remotes.append(name)
+    for name in remotes:
+        if name.lower() == "protryon/empire_earth_next":
+            return name
+    return remotes[0] if remotes else "Protryon/empire_earth_next"
 
 
 def gh(*args):

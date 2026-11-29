@@ -486,13 +486,13 @@ constexpr static const int32_t EE_AI_UNITS_HOST_TUNING = 78;
 constexpr static const int32_t EE_AI_UNITS_HOST_SAY = 79;
 
 /// `a` is the player's new name (the UI's and the chat's).
-constexpr static const int32_t EE_AI_UNITS_HOST_NAME = 95;
+constexpr static const int32_t EE_AI_UNITS_HOST_NAME = 161;
 
 /// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
-constexpr static const int32_t EE_AI_UNITS_HOST_COLOR = 96;
+constexpr static const int32_t EE_AI_UNITS_HOST_COLOR = 162;
 
 /// `a` is the civilization name the game shows for the player (UTF-8).
-constexpr static const int32_t EE_AI_UNITS_HOST_CIV = 97;
+constexpr static const int32_t EE_AI_UNITS_HOST_CIV = 163;
 
 constexpr static const int32_t EE_AI_UNITS_MSG_IMPROVE = 27;
 
