@@ -27,8 +27,10 @@ INSTALL = pathlib.Path(r"C:\Program Files (x86)\Empire Earth\Empire Earth - The 
 TARGET_FILES = {"exe": "EE-AOC.exe"}
 THIRD_PARTY = []                                     # every library is linked into the exe
 BASE = 0x400000                                      # the exe's fixed base (the map gives its own)
-SHOWSCENE = "?ShowScene@DX7Rasterizer@@UEAAJK@Z"
-ACTIVATE = "?ActivateScreen@DX7Rasterizer@@UEAAJKPEAVGETextureManager@@PEAVGEWindow@@K_NK@Z"
+# the renderer's checkpoints: the Rust DX7 rasterizer's exports (ee_render dx7 rastobj.rs; #[no_mangle], so always
+# out of line; DX7Rasterizer's C++ methods went with the LLE lane's round 5)
+SHOWSCENE = "ee_dx7r_show_scene"
+ACTIVATE = "ee_dx7r_activate_screen"
 NATIVE_ERROR = "?ESRecordNativeError@@YAKK@Z"
 ABORT = "abort"                                     # the static runtime's
 RNG_GENERATE = "?Generate@URandom@@QEAAMXZ"
