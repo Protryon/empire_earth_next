@@ -2097,7 +2097,7 @@ pub unsafe extern "C" fn ee_path_manager_file(p: *mut EePathManager, what: i32, 
 
 #[cfg(not(test))]
 extern "C" {
-    /// `EEAfterLoad(fixup)` (EEPathManager.cpp).
+    /// `EEAfterLoad(fixup)` (ee_game path_host.rs).
     fn ee_path_after_load(f: extern "C" fn());
 }
 

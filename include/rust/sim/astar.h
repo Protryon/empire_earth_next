@@ -951,12 +951,6 @@ struct EeAStarPathSearchInfo {
   uint32_t storage_hash;
 };
 
-/// One host call's values: handles in `h`, the arguments and answers in `i`.
-struct EePathIo {
-  uint64_t h[4];
-  int64_t i[12];
-};
-
 /// The C++ host: `(context, op, io) -> the answer`.
 using EePathHostFn = int64_t(*)(void*, int32_t, EePathIo*);
 
@@ -2185,9 +2179,6 @@ const EePoint *ee_astar_flood_stale(EeAStarFlood *f, size_t *count);
 /// `search` a live graph search (a graph machine's handle); `out` writable.
 void ee_astar_graph_search_info(const void *search, EeAStarGraphSearchInfo *out);
 
-/// The world's influence table (its Rust table) and region size, NULL without one (EEPathManager.cpp).
-extern const void *ee_astar_mod_host_influence(int32_t *region_size);
-
 /// `EEAIPathSubSector::AreLinksBlocked(other, flags)` (0x2c219's flags form): true unless `other` is a neighbour
 /// (not `this`) with links to `this` and none of them has an end of a kind `flags` passes.
 ///
@@ -2299,9 +2290,6 @@ int32_t ee_path_manager_file(EePathManager *p,
                              bool load,
                              void *file);
 
-/// `EEAfterLoad(fixup)` (EEPathManager.cpp).
-extern void ee_path_after_load(void (*f)());
-
 /// A dump's text into `out` (up to `cap` bytes, no terminator); its length. `what` 0: `DumpSim`'s (TEST ONLY, EE-SIM's
 /// state dumps: the searches in progress, the pending requests, the timers, then the bounded machine's storage as
 /// a digest of its bytes); 1: `DumpOutOfSynch`'s (the sub sectors and the queued searches).
@@ -2383,9 +2371,6 @@ void ee_path_find_path_into(EePathManager *p,
 
 /// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
 void ee_path_resolve_graph_searches();
-
-/// `EEAfterLoadLast(f)` (EEPathManager.cpp's one statement)
-extern void ee_path_after_load_last(void (*f)());
 
 /// `Dereference()`.
 ///

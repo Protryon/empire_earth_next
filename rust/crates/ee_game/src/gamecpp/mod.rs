@@ -1508,6 +1508,7 @@ pub enum EeGameCpp {
     PfWriteBool,
     PfWriteChars,
     PvAfterLoad,
+    PvAfterLoadLast,
     PsPersistentTag,
     PsPersistentDelete,
     PsNewChecksumChunk,

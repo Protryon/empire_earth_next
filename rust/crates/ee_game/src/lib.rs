@@ -491,5 +491,7 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+// the path manager's host (was EEPathManager.cpp; player/tech round 8)
+pub mod path_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;
