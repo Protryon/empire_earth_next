@@ -77,6 +77,7 @@ fn no_wall_no_gate() {
 fn a_replaced_gate_piece_takes_its_four_pieces_along() {
     let mut h = Mock::default()
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 31, 33, 34])
+        .sequence(EE_UNITS_UCB_GET_PART, &[10, 11, 13, 14])
         .answer(EE_UNITS_UCB_COMMAND_TYPE_OF, 15002);
     gate_replaced(&mut h, 1, 2, 32);
     assert_eq!(h.args(EE_UNITS_UCB_GET_PART).iter().map(|e| e.1).collect::<Vec<_>>(), [0, 1, 3, 4]);
@@ -84,6 +85,34 @@ fn a_replaced_gate_piece_takes_its_four_pieces_along() {
     assert_eq!(links, [(34, 30), (30, 33), (33, 31), (31, 32)]);
     let actions: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_START_ACTION_OF).iter().map(|e| (e.0, e.1)).collect();
     assert_eq!(actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (33, 15002), (31, 15002)]);
+}
+
+#[test]
+fn a_missing_gate_piece_is_skipped() {
+    // door 3 gone (the divergence from the original, which replaced the null piece and faulted)
+    let mut h = Mock::default()
+        .sequence(EE_UNITS_UCB_GET_PART, &[10, 11, 0, 14])
+        .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 31, 34])
+        .answer(EE_UNITS_UCB_COMMAND_TYPE_OF, 15002);
+    gate_replaced(&mut h, 1, 2, 32);
+    assert_eq!(h.args(EE_UNITS_UCB_REPLACE_UNIT).iter().map(|e| e.0).collect::<Vec<_>>(), [10, 11, 14]);
+    let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
+    assert_eq!(links, [(34, 30), (31, 32)]);
+    let actions: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_START_ACTION_OF).iter().map(|e| (e.0, e.1)).collect();
+    assert_eq!(actions, [(34, ACTION_IDLE), (30, ACTION_IDLE), (31, 15002)]);
+}
+
+#[test]
+fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
+    // the complex (7) answered for part 1, part 0's piece again for part 4
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCB_COMPLEX_OF, 7)
+        .sequence(EE_UNITS_UCB_GET_PART, &[10, 7, 13, 10])
+        .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[30, 33]);
+    gate_replaced(&mut h, 1, 2, 32);
+    assert_eq!(h.args(EE_UNITS_UCB_REPLACE_UNIT).iter().map(|e| e.0).collect::<Vec<_>>(), [10, 13]);
+    let links: Vec<(u64, i64)> = h.args(EE_UNITS_UCB_LINK_PART).iter().map(|e| (e.0, e.1)).collect();
+    assert_eq!(links, [(30, 33)]);
 }
 
 #[test]

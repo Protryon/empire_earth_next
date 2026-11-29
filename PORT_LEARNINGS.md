@@ -43143,3 +43143,95 @@ one pointer). The record can turn into an owned Rust byte buffer behind the same
 and 5 are `sprintf` with %g; 57 string-only cases in other lanes' files are now answerable (build/lleui5/unblock.py).
 RTSTile, RTSPhysics, RTSWorld, RTSUnit, RTSMouse, RTSGraphics (its two empty rasterizer modes too), Sound Engine.cpp,
 the NE's message ops, EEFOFindNewTargetNearOldTarget.cpp's unit-host cases and the remaining dead exports were not done.
+
+## The merge of main 7cc02da3a into rust (classic_lua cl-epoch rounds 1-2, AI_RESEARCH 8.98-8.99), before rust becomes main (branch rust-mainmerge5, 2026-11-27)
+
+- **What came.** Nine commits of main: classic_lua's epoch pace (the next advance due 5 min after an epoch while the
+  army is at its target, civ.lua), the building counts on wood or stone and only when the stock pays (main.lua,
+  civ.lua), one more granary a minute for the spare gatherers (econ.lua), AI_RESEARCH 8.98-8.99. No code, no db, no
+  workflow: the merge had no conflict (AI_RESEARCH.md auto-merged), then origin/rust's batch 32 (9d7c720d7) was
+  merged on top, again without a conflict.
+- **The control proves the scripts alone.** The merged EE-SIM run with origin/rust's data/ai checked out
+  (`git checkout origin/rust -- data/ai`, restored after) plays the oracle identical to `ref` on seeds 2-7, on both
+  the batch 31 and the batch 32 merge. With main's scripts the trace's first line differs only by the AI folder hash
+  (EE-AI engine ... folder hash 7ac9f83e -> 917340fe); the first decision difference of every seed is classic_lua's
+  building manager queueing a guard tower on stone (seeds 2 and 4 at 32 s, the others at 64 s), every sim hash line
+  equal before it; the first divergent communications tick (`ticks`, control against merged) is CT 46-376.
+- **The new oracle reference** is `build/rust_oracle/mm5-ref` in the merge worktree (seeds 2-7 with the checksum
+  lines): copy it to the main checkout's `ref` when the merge lands.
+- **Goldens re-recorded** (their own commit): each profile twice, the gated digests equal; every profile changed
+  but placement (boom and Age of AI only). Scenario changed only CAMU of seeds 2-3. Compare runs by (seed, tag)
+  within the golden's scope: a broken run (oracle seed 5's second, one tag recorded) or an ungated tag (CAMU of
+  oracle seeds 6-7) shows up in a plain diff.
+- **CAMU is not always repeatable.** The app profile's CAMU differed on every seed in one of three runs (the other
+  two equal, every other tag equal in all three); the oracle's CAMU of seeds 6-7 (ungated) differed in one of three
+  runs too, seeds 2-3 never. Not traced: a timing input to the camera's state is the likely cause.
+- **A crash the original has: a gate upgraded with a piece missing.** Transport seed 7 (Small Islands, 90 min)
+  faults at about 4,450 game s in both runs (the same capture bytes): an epoch's unit replacement calls
+  `EEReplaceUnit` on a gate, whose `GateReplaced` (ucb_gate.rs `gate_replaced`, the original EEUCGate::GateReplaced
+  at 0x6104ef: the same loop) replaces the four other pieces from `GetPart(complex, i)` with no null test; a piece
+  is gone, so `make_unit_copy` reads the tile of a null unit (fault in `ee_units_ub_host`). The transport golden
+  gates seeds 2-3 only, so it is not in a golden. A fix (skip or rebuild the missing piece) changes the game: its
+  own round.
+- **Batch 32 notes one more Doppler call.** Units seed 6's UUTL (ungated) has the same record count on both
+  merges but 4 ticks (14575-14848) with one call more on batch 32; the per-kind counts (`EE-UU-COUNT` in the game
+  log) differ only in kind 83 (`EEGetDopplerPitch`); the game itself is equal (every other tag). The same pattern
+  as the units lane's "a shared noted utility is not a twin of an unnoted body": for the game core lane.
+- **saveload_expect re-read** (its own commit): `--settings all --seeds 2-3 --at 1000,1900` twice, the same 40
+  outcomes, 35 continuing identically. oracle 2 1900 END -> 74 and plains-medium-3ai 3 1900 END -> 46, both with the
+  AI hash equal at the parting tick (engine state a save misses, the next save gap to chase); calamity 2 reaches
+  1900 s now (END), calamity 3 ends before it (-).
+- **Media releases.** The latest media release (open-media-ddb67f1) predates rust's converters: it ships the 8 music
+  banks as `.dls` (the tree has `.sf2` since tools/dls2sf2.py), `Data/Models/amb_rock.cem` (a binary form
+  check_tree refuses) and the lobby's loginhelp.html in Windows-1252 (D6 converts the pages to UTF-8); every other
+  file is equal in name and size to a tree built by rust's open_data.py. Republish the media part when rust
+  becomes main; the 4x part (cb74e27) is current (tools/upscale changed only in two docstrings).
+
+## A new thread's slot published before the thread starts (ee_base ts/mod.rs `create_thread_into`; branch rust-tsrace, 2026-11-28)
+
+- Symptom: one EE-SIM oracle game (seed 4, on the main-merge tip) faulted at once: `c0000005` in
+  `ee_ts_thread_receive` + 0x1c, called from `ee_rts_mouse_pointer_main`, before the first game second. A null
+  thread object.
+- Cause: `ee_ts_thread_new` started the thread (`EeTsThread::start`, the OS thread runs at once unless suspended)
+  and stored `*out` only after `create_thread` returned. RTSMousePointer::Main receives on its `mThread` (the slot
+  `ee_ts_thread_new` fills) on its first pass, so a pointer thread that ran before its creator's store read NULL.
+  The original's `CreateThread(TSThread*& outThread, ...)` assigned the reference before the start.
+- Fix: `Scheduler::create_thread_into` stores the object in the caller's slot, then starts it; `create_thread` (the
+  golden's entry) calls it with a local slot; `ee_ts_thread_new` calls it with the caller's. The host calls are
+  unchanged (the TS golden's trace is the same).
+- Lesson: anything a new thread reads at once (its own object, its slot in the creator) is written before the
+  thread starts; a creator's store after `CreateThread` is a race the 32-bit original never had.
+
+## Two outside pull requests ported onto rust: the Linux LAN join (PR #5) and the retail campaigns (PR #4) (branch rust-prfix, 2026-11-27)
+
+Both PRs target main, whose C++ the rust branch has mostly replaced, so each fix was checked against the Rust code
+that now owns it and reimplemented there.
+
+- **PR #5, SendBytesOp built over a null buffer** (clang dropped ByteBuffer's null check; the joiner read 0x10):
+  already fixed on rust. The socket ops are Rust (ee_won_net sockops.rs): `SendMsgOp` inits with data 0, and
+  `hold` skips a null reference; no C++ `SendBytesOp` class remains.
+- **PR #5, the lobby checksum compared sign-extended**: already right on rust. eegame.rs reads ReadLong through
+  the host as an `isize` and compares `as u32` with the u32 checksum: only the low 32 bits.
+- **PR #5, 127.0.1.1 on Ubuntu**: ported. ee_won_net ipobj.rs `local_addr` lets a loopback answer (a loopback
+  choice, or the name resolving to 127.x) give way to the first non-loopback adapter; `set_local_host` also
+  accepts an adapter's address. The host name is still tried first when no adapter is chosen, so Windows (whose
+  name resolves to a LAN address) answers as before; the PR tried the adapters first. LobbySetNetworkAdapter
+  broadcasts the LAN options event after a switch, and lobbyctl.rs `refresh_lan_options` sets the local address
+  label too. **A deliberate divergence in a golden-checked control**: change the original's copy in the driver
+  (tests/won/won_lobbyctl_test.cpp) the same way, rebuild it (`xbuild.py wontest won_lobbyctl_test`) and rewrite
+  golden_lobbyctl.txt from its `--print` (CRLF -> LF): 14 lines here.
+- **PR #4, the computer players of retail files**: already on rust since AI lane B (ee_sim cp legacy_load.rs,
+  2026-11-17): the combat, civilization and exploration managers' blocks of 0.229-0.250 files are read and dropped,
+  the town centre tile kept (`EECPUMRequest::mContinent` read as an unsigned short there too).
+  scenario_check covers every campaign scenario and the corrupt teardown.
+- **PR #4, the dialog message's layout**: already on rust. The host reads the real `EESMDialogMessage`
+  (EEUIFMainGame.h's ShowInformation casts it) and main_form_calls.rs bounds the portrait's unit class.
+- **PR #4, a campaign scenario also extracted into Data\Scenarios** failed with "The file couldn't be opened.":
+  the intro form found the file on disk, the map type lost the archive's `scenarios\` directory, and the lookup
+  after the archive was added missed. Ported to gamecpp state.rs (a retry with `Scenarios\` in front). Reproduced
+  with EE-SIM `--campaign roman` and the Roman scenarios copied into the stage: without the fix EE-SIM sits on the
+  error box (no wall time-out short of an hour), with it the mission plays. scenario_check now has that case
+  (28 cases) and passes EE-SIM a wall time-out so a hang fails.
+- **PR #4, build prerequisites**: build.py stops early without toolchain/fonts (PlatFontData.c #embeds them);
+  xbuild.py `windows_env` puts the SDK's bin\<ver>\x64 on PATH (CMake's SDL3 compiler check needs mt.exe);
+  README lists CMake, Ninja and the fonts fetch.

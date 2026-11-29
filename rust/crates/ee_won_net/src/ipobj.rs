@@ -165,23 +165,46 @@ pub fn local_host() -> i32 {
     LOCAL_HOST.load(Relaxed)
 }
 
-/// `SetLocalHost`: with validation, an address this machine does not have is refused.
+/// A 127.x.x.x address (host order): Ubuntu puts the machine's own name on 127.0.1.1, which is no LAN interface.
+fn is_loopback(host: u32) -> bool {
+    host >> 24 == 127
+}
+
+/// `SetLocalHost`: with validation, an address this machine does not have is refused. Diverges from the original
+/// (PR #5): an address on one of the adapters is accepted too, not only the host name's addresses (on Linux those
+/// are 127.0.1.1, so the Wi-Fi address was refused and a LAN join failed the subnet check).
 pub fn set_local_host(host: i32, validate: bool) -> bool {
-    if validate && host != 0 && !ipaddr::local_addresses(false).iter().any(|&(_, a)| a == host as u32) {
+    let has = |details: bool| ipaddr::local_addresses(details).iter().any(|&(_, a)| a == host as u32);
+    if validate && host != 0 && !has(false) && !has(true) {
         return false;
     }
     LOCAL_HOST.store(host, Relaxed);
     true
 }
 
-/// `GetLocalAddr`: the chosen local interface (port 0), else this machine's name looked up, else invalid.
+/// `GetLocalAddr`: the chosen local interface (port 0), else this machine's name looked up, else invalid. Diverges
+/// from the original (PR #5): a loopback answer (a loopback interface chosen, or the name on 127.0.1.1 as Ubuntu
+/// has it) gives way to the first adapter that is not loopback, when there is one.
 pub fn local_addr() -> EeWonIpAddr {
     let mut a = EeWonIpAddr::default();
     let h = local_host();
-    if h != 0 {
+    if h != 0 && !is_loopback(h as u32) {
         a.set_host_order(h as u32, 0);
-    } else if let Some(name) = ipaddr::host_name() {
-        a.set_resolve(&name, 0);
+        return a;
+    }
+    let mut named = EeWonIpAddr::default();
+    if h == 0 {
+        if let Some(name) = ipaddr::host_name() {
+            if named.set_resolve(&name, 0) && !is_loopback(named.host()) {
+                return named;
+            }
+        }
+    }
+    let adapter = ipaddr::local_addresses(true).into_iter().map(|(_, x)| x).find(|&x| x != 0 && !is_loopback(x));
+    match adapter {
+        Some(x) => a.set_host_order(x, 0),
+        None if h != 0 => a.set_host_order(h as u32, 0),
+        None => return named,
     }
     a
 }
@@ -565,8 +588,17 @@ mod tests {
         assert!(set_local_host(0, true));
         assert_eq!(local_host(), 0);
         assert!(!set_local_host(0x0102_0304, true), "not this machine's");
+        assert!(set_local_host(0x0a00_0002, false));
+        assert_eq!(local_addr().host(), 0x0a00_0002);
+        // a loopback choice gives way to an adapter that is not loopback, when this machine has one
         assert!(set_local_host(0x7f00_0002, false));
-        assert_eq!(local_addr().host(), 0x7f00_0002);
+        let l = local_addr().host();
+        assert!(l == 0x7f00_0002 || !is_loopback(l), "{l:#x}");
+        let real = ipaddr::local_addresses(true).into_iter().map(|(_, x)| x).find(|&x| x != 0 && !is_loopback(x));
+        if let Some(x) = real {
+            assert_eq!(l, x);
+            assert!(set_local_host(x as i32, true), "an adapter's address is accepted");
+        }
         assert!(set_local_host(0, false));
     }
 }
