@@ -195,7 +195,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxDoppelgangerGet: return P64(gDoppelgangerManager.GetDoppelganger(static_cast<EETile*>(((EEUnit*)a[0])->mTile), (EEUnit*)a[0], (unsigned long)a[1]));
     case O::FxDoppelgangerIsBuilt: return ((EEDoppelganger*)p)->IsBuilt();
     case O::FxHasDoppelganger: return gDoppelgangerManager.HasDoppelganger((EEMapTile*)p, (EEUnit*)a[0], gWorld.mCurrentPlayer);
-    case O::FxFreeCamera: return gFreeCamera;
     case O::FxUnitOpacity: ee_units_ck_body(EE_UNITS_CK_DO_TRANSLUCENT, (uint64_t)(uintptr_t)FXCX, (uint64_t)a[0], 0, 0);
         break;
     case O::FxGeffObject: return P64(((EEGraphicEffect*)p)->mGraphicObject);
@@ -213,7 +212,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxGoalLoadContainer: return P64(((EEUGRust*)p)->GetLoadContainer());
     case O::FxGoalAttackTarget: return P64(((EEUGRust*)p)->GetAttackTarget());
-    case O::FxCxActiveGoal: return P64(FXCX->mActiveGoal);
     case O::FxCxFnE123D: FXCX->FnE123D();
         break;
     case O::FxCxGetAnimation: return FXCX->GetAnimation();
@@ -279,9 +277,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxModelSetTexture: ((GEModel*)p)->GetMaterial(0)->SetTexture(((EEGraphicObject*)a[0])->mTextures[0], gScreenIndex);
         break;
     // the manager's world, the memory files
-    case O::FxSetEffectDetail: gEffectDetail = (unsigned long)a[0];
-        break;
-    case O::FxEffectDetail: return gEffectDetail;
     case O::FxMemoryLength: ((FSMemoryFile*)p)->GetLength(*(unsigned long*)a[0]);
         break;
     case O::FxMemoryData: return P64(((FSMemoryFile*)p)->GetData());
@@ -298,10 +293,6 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FxBatchVerticesDelete: delete std::exchange(sEffectVertices[a[0]], nullptr);
         break;
     // the decals
-    case O::FxAmbientEffects: return gAmbientEffectsEnabled;
-    case O::FxDrawBlood: return gDrawBlood;
-    case O::FxShellHoleEffect: return P64(FXCX->mUnitClass->mShellHoleEffect);
-    case O::FxBloodStainEffect: return P64(FXCX->mUnitClass->mBloodStainEffect);
     // round 11, lane A: the effects' world tables (gamecpp fx_world.rs)
     // the layout ee_gfx effect_reads.rs and gobj_media.rs read
     case O::FwLayGobjFields: return FW_BASE(EEGraphicObject, EeDataGraphicObjectFields);
