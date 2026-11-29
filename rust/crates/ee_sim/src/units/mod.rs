@@ -85,6 +85,7 @@ pub mod eu_hit;
 pub mod eu_more;
 pub mod explore;
 pub mod ffi;
+mod fo_fwd_view;
 pub mod game_over;
 pub mod game_over_host;
 pub mod gather;

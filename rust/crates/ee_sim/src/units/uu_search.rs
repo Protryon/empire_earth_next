@@ -671,7 +671,9 @@ mod game {
                     EE_UNITS_SR_TILE_X => (*rec::rts(unit)).mTileX as i64,
                     EE_UNITS_SR_TILE_Y => (*rec::rts(unit)).mTileY as i64,
                     EE_UNITS_SR_TICK_RANDOM => rec::tick_random(),
-                    _ => ee_units_sr_host(op, unit, a, c, f),
+                    _ => {
+                        crate::units::fo_fwd_view::sr_fwd(op, a).unwrap_or_else(|| ee_units_sr_host(op, unit, a, c, f))
+                    }
                 }
             }
         }
