@@ -286,9 +286,9 @@ CHECKS = [
     # R6 WON round 34 (net): the model's directory reads (dirread.rs)
     dict(enum="EeWonDirReadOp", header="won_lobby/dirread.h", hosts=[LOBBY / "LobbyModelHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "dirread.rs", "game_op")], allowed={}),
-    # R6 WON lobby and network round 35: the typed config values' containers, the logic manager, the error screen
+    # R6 WON lobby and network round 35: the typed config values' containers (the drivers' C++ members since WON lobby/net 43), the logic manager, the error screen
     dict(enum="EeWonCfgValOp", header="won_lobby/cfgval.h",
-         hosts=[ROOT / "src" / "Empire Earth" / "WONAPI" / "WONConfig" / "ConfigObject.cpp"], rust=[], allowed={}),
+         hosts=[ROOT / "tests" / "won" / "drv" / "won_drv_Config_ConfigObject.inl"], rust=[], allowed={}),  # (the drivers' only)
     dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # R6 WON GUI round 35: the cursors' calls out (cursorobj.rs)
