@@ -261,6 +261,10 @@ constexpr static const uint32_t EE_APP_SETTINGS_LAST_GAME_FILE = 5;
 
 constexpr static const uint32_t EE_APP_SETTINGS_LAST_SCENARIO_FILE = 6;
 
+/// port: the AI id (`Data/ai/ais.json`) a scenario's or the scenario editor's computer player plays when the
+/// scenario names none; empty: the classic
+constexpr static const uint32_t EE_APP_SETTINGS_SCENARIO_AI = 7;
+
 /// `kErrorNotFound`: UConfig's failed read or write.
 constexpr static const int32_t EE_APP_SETTINGS_ERROR_NOT_FOUND = 3;
 

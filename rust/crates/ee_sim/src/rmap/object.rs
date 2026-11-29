@@ -1261,9 +1261,8 @@ pub fn initialize_generators() {
     }
     h(O::FindDelete, find, &[]);
     h(O::Verify, 0, &[(!list.is_empty()) as i64, 1652]);
-    // Port: the mod's own map type, "Age of AI" (mapgen.c): its own generator rather than a .rmv script.
-    // Stage 1: runs the Default generator (so the type is selectable and a game loads); later stages replace
-    // the generation with our own continents/biomes/starts. Registered here (before the sort) so the list stays sorted.
+    // Port: the mod's own map type, "Age of AI" (mapgen.c), made by our own generator rather than a .rmv script.
+    // Stage 1: it runs the Default generator (Continental's parameters) so the type is selectable and a game loads.
     list.push(Generator::new(b"Age of AI", b"Age of AI", b"Default"));
     sort_generators(&mut list);
     *generators() = list;
@@ -1389,6 +1388,8 @@ pub unsafe extern "C" fn ee_rmap_create_random_map(
     let found = {
         // SAFETY: the caller's guarantee
         let generator = unsafe { CStr::from_ptr(generator) }.to_bytes();
+        // port: the mod's "Age of AI" map type runs the Default generator (Continental's parameters) for now
+        let generator = if generator == b"Age of AI" { b"Continental".as_slice() } else { generator };
         let list = generators();
         // `PlatMbsICmp(mName, generator) == 0`
         list.iter().find(|g| utf8::compare_folded(Generator::text(&g.name), generator) == 0).cloned()
