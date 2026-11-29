@@ -36,22 +36,6 @@ unsigned long RTSGraphics::Main(void* inGraphics)
 extern "C" {
 unsigned long ee_rtsgcpp_main(void* inGraphics) { return RTSGraphics::Main(inGraphics); }
 EeRtsGraphicsFields* ee_rtsgcpp_fields(RTSGraphics* inGraphics) { return inGraphics; }
-void** ee_rtsgcpp_thread_slot(RTSGraphics* inGraphics) { return reinterpret_cast<void**>(&inGraphics->mThread); }
-void** ee_rtsgcpp_render_now_slot(RTSGraphics* inGraphics) { return reinterpret_cast<void**>(&inGraphics->mRenderNow); }
-void** ee_rtsgcpp_created_slot(RTSGraphics* inGraphics) { return reinterpret_cast<void**>(&inGraphics->mThreadCreated); }
-void** ee_rtsgcpp_done_slot(RTSGraphics* inGraphics) { return reinterpret_cast<void**>(&inGraphics->mThreadDone); }
-GERasterizer* ee_rtsgcpp_rasterizer(RTSGraphics* inGraphics) { return inGraphics->mRasterizer; }
-void ee_rtsgcpp_set_rasterizer(RTSGraphics* inGraphics, GERasterizer* inRasterizer) { inGraphics->mRasterizer = inRasterizer; }
-GESurface* ee_rtsgcpp_surface(RTSGraphics* inGraphics) { return inGraphics->mSurface; }
-void ee_rtsgcpp_set_surface_field(RTSGraphics* inGraphics, GESurface* inSurface) { inGraphics->mSurface = inSurface; }
-GESurface* ee_rtsgcpp_u38(RTSGraphics* inGraphics) { return inGraphics->mU38; }
-void ee_rtsgcpp_set_u38(RTSGraphics* inGraphics, GESurface* inSurface) { inGraphics->mU38 = inSurface; }
-RTSMouse* ee_rtsgcpp_mouse(RTSGraphics* inGraphics) { return inGraphics->mMouse; }
-void ee_rtsgcpp_set_mouse(RTSGraphics* inGraphics, RTSMouse* inMouse) { inGraphics->mMouse = inMouse; }
-UIManager* ee_rtsgcpp_ui_manager(RTSGraphics* inGraphics) { return inGraphics->mUIManager; }
-void ee_rtsgcpp_set_ui_manager(RTSGraphics* inGraphics, UIManager* inManager) { inGraphics->mUIManager = inManager; }
-GESurface* ee_rtsgcpp_lobby_frame(RTSGraphics* inGraphics) { return inGraphics->mLobbyFrame; }
-void** ee_rtsgcpp_lobby_frame_slot(RTSGraphics* inGraphics) { return reinterpret_cast<void**>(&inGraphics->mLobbyFrame); }
 const char* ee_rtsgcpp_thread_name() { return gGraphicsThreadName; }
 void ee_rtsgcpp_handle_message(RTSGraphics* inGraphics, unsigned long inMessage, void* inFirst, void* inSecond) { inGraphics->HandleMessage(inMessage, inFirst, inSecond); }
 void ee_rtsgcpp_render(RTSGraphics* inGraphics, bool inDrawMouse, bool inShowScene) { inGraphics->Render(inDrawMouse, inShowScene); }

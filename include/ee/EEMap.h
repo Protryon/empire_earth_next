@@ -46,17 +46,19 @@ class EETUnitList : public RTSTUnitList {
 
 class RTSTile {
 public:
-    RTSTile(float inHeight);                // 0x124684: +4/+8 = 0, +0x10 = inHeight, +0x14 = false
+    // 0x124684: +4/+8 = 0, +0x10 = inHeight, +0x14 = false
+    RTSTile(float inHeight) : mTerrainType(0), mUnits(NULL), mHeight(inHeight), mAIValue(false) {}
     // +0x00 (??_G 0x1246a1; 0x1246bd only stores the vptr)
     virtual ~RTSTile() {  }
-    // +0x04 0x124719: mTerrainType plus every player's visibility count (provisional name)
-    virtual long GetChecksum(unsigned long inPlayerCount) const;
+    // +0x04 0x124719: mTerrainType plus every player's visibility count (provisional name). The four bodies are
+    // ee_game rts tile.rs', which EETile's overrides call (gamecpp tile.rs): pure here
+    virtual long GetChecksum(unsigned long inPlayerCount) const = 0;
     // +0x08 0x124756: mHeight, then the visibility words (Read(char*, n, outRead) into mVisibility)
-    virtual long Load(unsigned long, unsigned long, FSFile& inFile, unsigned long inPlayerCount);
+    virtual long Load(unsigned long, unsigned long, FSFile& inFile, unsigned long inPlayerCount) = 0;
     // +0x0c 0x124793: fprintf of the visibility counts and the terrain type (provisional name)
-    virtual void Dump(FILE* inFile, unsigned long inPlayerCount) const;
+    virtual void Dump(FILE* inFile, unsigned long inPlayerCount) const = 0;
     // +0x10 0x124895: mHeight, then the visibility words (Write(const char*, n, outWritten))
-    virtual long Save(FSFile& outFile, unsigned long inPlayerCount);
+    virtual long Save(FSFile& outFile, unsigned long inPlayerCount) = 0;
     // +0x14 0x1248ec: mTerrainType = inTerrainType (EETile's override also marks the mesh's space tiles)
     virtual void SetTerrainType(long inValue, const EETileLocation&, RTSMap*) { this->mTerrainType = inValue; }
     // +0x18: inUnit enters the tile: a new node (pool 0x5297e0, inUnit referenced) in front of inNext

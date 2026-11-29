@@ -264,18 +264,6 @@ void ee_rts_physics_set_speed(void *physics, float speed);
 /// `physics` is the live `RTSPhysics*`.
 void ee_rts_physics_handle_message(void *physics, unsigned long message);
 
-/// `RTSTile::GetChecksum`.
-long ee_rts_tile_checksum(const void *tile, unsigned long players);
-
-/// `RTSTile::Load`.
-long ee_rts_tile_load(void *tile, void *file, unsigned long players);
-
-/// `RTSTile::Save`.
-long ee_rts_tile_save(void *tile, void *file, unsigned long players);
-
-/// `RTSTile::Dump`.
-void ee_rts_tile_dump(const void *tile, void *file, unsigned long players);
-
 /// `RTSTile::RemoveAllUnits`.
 ///
 /// # Safety

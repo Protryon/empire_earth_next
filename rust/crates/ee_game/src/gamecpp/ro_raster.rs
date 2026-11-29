@@ -112,10 +112,13 @@ extern "C" fn batch_draw(which: u32, count: u32, texture: EeGfxModel) -> i32 {
     h(O::RrBatchDraw, texture as P, &[which as i64, count as i64]) as i32
 }
 extern "C" fn screen() -> u32 {
-    h(O::RrScreen, 0, &[]) as u32
+    super::rast::screen_index() as u32
 }
 extern "C" fn rasterizer(base: *mut *mut c_void) -> *mut c_void {
-    hp(O::RrObjects, 0, &[base as usize as i64]) as *mut c_void
+    let (ge, dx7) = super::rast::rasterizer_objects();
+    // SAFETY: the caller's out pointer
+    unsafe { *base = ge.cast() };
+    dx7.cast()
 }
 
 /// The rasterizer as the Rust draws call it, on the current screen (was `gEERustRaster`).

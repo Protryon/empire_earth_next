@@ -168,9 +168,8 @@ public:
     // sActiveRasterizer); every call it makes on another object goes through GERasterizerHost (GERasterizer.cpp).
     URust<EeGeRasterizer> mRust;
     EeDx7Rasterizer* mDX7 = NULL;           // the DX7 rasterizer (ee_dx7 rastobj.rs; none in the store gate)
-
-    // the two Rust objects, for the graphics thread's Rust (EERenderObject.cpp)
-    static void* RustObjects(GERasterizer* inRasterizer, void** outBase) { return *outBase = inRasterizer->mRust, inRasterizer->mDX7; }
 };
+// the game's Rust reads the two members in place (ee_game gamecpp rast.rs GeRasterizerCxx)
+static_assert(sizeof(GERasterizer) == 2 * sizeof(void*) && offsetof(GERasterizer, mDX7) == sizeof(void*), "gamecpp rast.rs");
 
 #endif

@@ -58,6 +58,8 @@ struct EeWorldLayout {
   uint64_t action_type;
   /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
   uint64_t world_game_options;
+  /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
+  uint64_t world_lobby_options;
   /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
   /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
   uint64_t world_address;

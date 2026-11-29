@@ -823,7 +823,7 @@ fn restore_players(st: P, helper: P) -> i64 {
                             )
                         };
                     }
-                    let options = hp(O::StOptionsPtr, st, &[]);
+                    let options = crate::gamecpp::records::state_options_ptr(st);
                     // SAFETY: the slot's plain members (the original copies the slot, sets the type, copies it back)
                     unsafe {
                         (*crate::gamecpp::records::opt_player_fields(hp(O::OptPlayer, options, &[i as i64 - 1])))

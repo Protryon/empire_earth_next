@@ -60,14 +60,9 @@ long RTSMouse::Release()
 // The shims mouse.rs calls (MouseCpp)
 extern "C" {
 EeRtsMouseFields* ee_rtsmcpp_fields(RTSMouse* inMouse) { return inMouse; }
-void** ee_rtsmcpp_render_lock_slot(RTSMouse* inMouse) { return reinterpret_cast<void**>(&inMouse->mRenderLock); }
-void** ee_rtsmcpp_input_lock_slot(RTSMouse* inMouse) { return reinterpret_cast<void**>(&inMouse->mInputLock); }
-GE2DPoint* ee_rtsmcpp_position(RTSMouse* inMouse) { return &inMouse->mPosition; }
-GERectangle* ee_rtsmcpp_bounds(RTSMouse* inMouse) { return &inMouse->mBounds; }
 long ee_rtsmcpp_frame_call(RTSMouse* inMouse, uint32_t inOp, GESurface* inSurface, const GE2DPoint* inOrigin, bool inFlag) { return (long)ee_gfx_mouse_frame_call(inMouse->mFrame, &kMouseSurfaces, inOp, inSurface,
                                    reinterpret_cast<const EeGe2DPoint*>(inOrigin), (uint32_t)inMouse->mPointer,
                                    (uint32_t)inMouse->mOverlay, inFlag); }
-void** ee_rtsmcpp_slot(RTSMouse* inMouse, unsigned long inIndex) { return reinterpret_cast<void**>(reinterpret_cast<GESurface**>(ee_gfx_mouse_frame_slot(inMouse->mFrame, (uint32_t)inIndex))); }
 void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
 const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
 void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }

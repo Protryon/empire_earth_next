@@ -1131,7 +1131,9 @@ fn tick(p: P) {
         update_civ_timer(p);
     }
     if get!(r, mResourceTimerPending) {
-        let resource_time = (gc::h(gc::O::WorldTableLong, 0, &[WORLD_JIT_DELAY]) as c_long).wrapping_mul(1000);
+        let resource_time = (ee_data::tables::ee_data_world_entry(WORLD_JIT_DELAY as u32).mLongValue
+            as std::ffi::c_ulong as c_long)
+            .wrapping_mul(1000);
         if resource_time as f32 <= get!(r, mGameClock) {
             set!(r, mResourceTimerPending, false);
             if options().mResources == 4 && h0(O::HasJitPower) != 0 {

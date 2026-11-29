@@ -80,8 +80,8 @@ pub extern "C" fn ee_gamecpp_gu_scene_starting() {
     if crate::gamecpp::globals::get!(gFreeCamera) || h(O::GuMainUiState, 0, &[]) == GU_STATE_NO_PANELS {
         return;
     }
-    let width = h(O::GameWindowWidth, 0, &[]) as u32 as f32;
-    let height = h(O::GameWindowHeight, 0, &[]) as u32 as f32;
+    let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
+    let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
     let mut rectangle = GeRectangle {
         left: width * GU_RIGHT_PANEL_LEFT,
         top: height * GU_PANEL_TOP,

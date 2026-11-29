@@ -564,7 +564,7 @@ impl EeCampaignProgress {
             h(O::SpecDelete, spec, &[]);
         }
         // the edited civilization deleted (ee_screens civ_whole.rs)
-        h(O::CivBuilderFree, 0, &[]);
+        crate::screens::civ_whole::free_editable();
         result
     }
 }

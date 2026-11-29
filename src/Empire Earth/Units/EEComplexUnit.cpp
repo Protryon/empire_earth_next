@@ -99,7 +99,7 @@ void EEUnitStoreMoved(const void* inModel)
 #include "rust/game/rts.h"
 #include "rust/base/util.h"
 // Original cdecl sight-map family, retained as link calls (no helper implementations).
-bool gSightUpdatesEnabled = true;           // 0x4c76ec (.data = 1; just before this unit's 0x4c76f0 table; EEUserInterface/EEWorld/EEMap read it; provisional name)
+extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecpp globals.rs)
 
 extern char gEmptyString[];
 

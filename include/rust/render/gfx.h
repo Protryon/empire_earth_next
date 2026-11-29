@@ -396,9 +396,6 @@ struct EeGfxGoalMarkers;
 /// unload).
 struct EeGfxGraphicTags;
 
-/// The pointer's frame state (`RTSMouse` +0x0c, +0x24..+0x84, +0xa1, +0xa3 and `EEMouse` +0xa8).
-struct EeGfxMouseFrame;
-
 /// The tick facts the effects read besides their graphic effect's (`gPhysics`, `gWorld`, `gFreeCamera`).
 struct EeGfxEffectTick {
   float tick_seconds;

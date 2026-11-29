@@ -222,7 +222,7 @@ fn facts(unit: P) -> EeGfxPickUnit {
 
 extern "C" fn pick_find_unit(_: *mut c_void, unit: *mut c_void) -> EeGfxPickFindUnit {
     let unit = unit as P;
-    EeGfxPickFindUnit { facts: facts(unit), tile_x: h(O::PkUnitTileX, unit, &[]) as i32 }
+    EeGfxPickFindUnit { facts: facts(unit), tile_x: (crate::gamecpp::records::rts(unit).mTileX as i64) as i32 }
 }
 
 extern "C" fn pick_ask(_: *mut c_void, unit: *mut c_void, question: u32) -> bool {

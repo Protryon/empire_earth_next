@@ -1,0 +1,118 @@
+# The scenario/RTS lane
+
+Owns src/Empire Earth/Scenario Editor, src/Empire Earth/Scenario Manager and src/RTS Engine (the game headers
+lane's successor, 2026-11-28). Goal: whole files moved to Rust and deleted.
+
+## Round 1 (branch rust-scen1, 2026-11-28): three editor units, RTSTile, the RTS records' pointer members
+
+Base: rust-headers8 (f7b58b588; origin/rust 73a5c9141 in it). One fork (A, the Scenario Editor's small units),
+merged and removed.
+
+### What changed the plan
+
+- **Game core 20 folded the scenario folders** (rust-core20 cfb84c580, pending batch 34): all 16 Scenario Editor
+  units are one unit (EEUIFScenarioEditor.cpp), the Scenario Manager's four original units one
+  (EEScenarioManager.cpp). Per-file deletion targets there mean nothing after batch 34. A trial merge of rust-core20
+  into rust-scen1 met about 85 conflicts (round 8's include trims against the folds) and was aborted. Coordinator's
+  decision: rust-scen1 stays on rust-headers8; no more scenario C++ until batch 34 lands; then the scenario work is
+  whole classes moved out of the folded units.
+- **Batch 34's merge**: drop the EESEEvents, EESEIAExport and EEUIFSEElevation sections from core20's folded
+  EEUIFScenarioEditor.cpp and keep fork A's EE_SCREENS_SEFMX_* cases (the coordinator does this).
+- RTSMousePointer and RTSMiniMap are LLE/UI 5's (rust-lleui5); RTSUnit is units 17's; RTSWorld's records are game
+  core 20's (d06fdbe24): this round left those four alone.
+
+### What moved
+
+- **Fork A** (d4dc58950, 1e0a3c186, 2b84c3b3a): EESEEvents.cpp, EESEIAExport.cpp and EEUIFSEElevation.cpp deleted.
+  editor_tabsx.rs' `sex` and `seelx` answer the old statement hosts in Rust (the toolkit through ee_ui::direct, the
+  scenario manager's mShowDebugIDs through `ee_sim::scenario::entry::manager_fields()`, the brush group's record,
+  the ground and tile picks, the view test, the place combo fill); the text export/import and exit questions'
+  answers are question_answers_ffi.rs tables (EE_SCREENS_QA_SEIA, EE_SCREENS_QA_SE_EXIT). What only C++ can do
+  (`new`s of C++ actions and controls, the mouse, the font height, the civilization builder) is 15 one-line cases of
+  the form's host, EEUIFScenarioEditor.cpp (EE_SCREENS_SEFMX_SEX 6000, _OPEN_CIV_BUILDER 6100, _SEELX 6200).
+  FillPlaceComboBox went with them.
+- **cpp_shims!'s path form** (ee_base shim.rs): `fn name(args) -> ret = module::name;` (two or more segments) makes
+  ShimFfi call that Rust function; the trait and the tests' fake are unchanged. A body's C++ seam can shrink call by
+  call without touching the body or its tests.
+- **RTSTile.cpp deleted**: rts tile.rs reads the tile's members and its nodes at the world layout's offsets
+  (`ee_sim::world::layout`, the same entries the units' TileView reads), the file through ee_base's CppFile (the
+  `char*` overloads the original's Load and Save made), the dump through `fputs`. EETile's overrides call tile.rs'
+  checksum, load, dump and save directly (gamecpp tile.rs), so the four RTSTile virtuals are pure and EEMap.cpp's
+  O::TlRts* cases and four exports are gone; the ctor is inline. Left in C++ (RTSMap.cpp, the unit before it): the
+  node's free (EETile::FreeUnitNode, a virtual over the C++ pool) and RemoveAllUnits/RemoveUnit/HasUnit, which
+  other lanes' hosts call (EEUnitClass.cpp, EEFOFindNewTargetNearOldTarget.cpp, EEPPatrolGroup.cpp, ~EETile).
+- **The RTS records' pointer members**: EeRtsPhysicsFields takes the physics' graphics, thread, four events, timer
+  and lock; EeRtsGraphicsFields the graphics' thread, rasterizer, three events, mouse, surfaces, UI manager and lobby
+  frame; EeRtsMouseFields the mouse's position, bounds (C++ math values in the record), frame and locks. The pointers
+  are typed (rts/mod.rs' opaque `EeCxx*` classes, renamed `class X` in rust/cbindgen.toml), so C++ keeps
+  `gPhysics->mThread->Post(...)`. physics.rs, graphics.rs and mouse.rs answer the 31 slot shims on the record
+  (`fields` stays the one C++ call per class: the record follows the vtable pointer), the physics' saved state goes
+  through CppFile (five FSFile shims gone; ee_rtscpp_write_ulong stays for units.rs).
+
+### Measures
+
+port_metrics f7b58b588 -> 57ead4a67 (the round on rust-headers8, before batch 34):
+
+| part | cpp_lines | cpp_files |
+|---|---|---|
+| fork A (three editor units) | -145 | -3 |
+| RTSTile, RTS records | -99 | -1 |
+| **round** | **-244** | **-4** |
+
+code -144, shim -103, logic -41, classes 0, extern_c -2, rust_hdrs 0, unsafe +48 (the record answers' raw
+accesses), layout 0; Rust +560.
+
+port_metrics origin/rust (eef5f88a6, batch 34 repaired) -> the merged tip: cpp_lines **-205**, cpp_files **-1**
+(core 20 had already folded fork A's three units into EEUIFScenarioEditor.cpp, so they count as lines there), code
+-139, shim -100, logic -39, extern_c -2, unsafe +47, Rust +522. No test driver covered these files (0 test lines
+deleted). Targets (10 files, -1,500 lines) not met: the scenario folders were core 20's folds and frozen until batch
+34.
+
+### Merging batch 34
+
+The merge (4eb55bc71) took core 20's folded EEUIFScenarioEditor.cpp and removed from it the EESEEvents.cpp and
+EEUIFSEElevation.cpp sections (fork A's Rust answers them; the form's host keeps fork A's EE_SCREENS_SEFMX_* cases),
+the EESELoadThread section's two answer functions (the QA table) and the EESETSEffect section's FillPlaceComboBox;
+editor_tabsx.rs keeps fork A's `sex`/`seelx` (origin's `sex_record` went: `sex` reads the scenario manager's record
+itself). LLE/UI 5's opaque classes in rts/mod.rs (EeCxxTsThread, EeCxxTsEvent, EeCxxTsSection, EeCxxGeSurface,
+EeCxxRtsMouse) replaced this round's duplicates; the round's own (EeCxxRtsGraphics, EeCxxGeRasterizer,
+EeCxxUiManager, EeCxxGfxMouseFrame, EeCxxTimeTimer) joined them there, all `#[repr(C)]`. resurrect_check.py: PASS.
+
+### Gates (merged tip 4eb55bc71 + the fall-through fix 90fa98c3f + rustfmt; base origin/rust eef5f88a6)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (EE-AOC 134, EE-SIM 135, test 134 inputs) |
+| `rust_build.py header` / `gate` | current (380 headers) / PASS |
+| oracle seeds 2-7 vs the shared ref (165cf3ad9) | PASS (on 4eb55bc71; the fix touches scenario statements only) |
+| captures oracle, late | PASS (598, 594 digests; on 4eb55bc71) |
+| captures scenario, app, units, placement | PASS (113, 38, 505, 4) |
+| saveload matrix | PASS |
+| sim_editor, sim_editor --civbuilder | PASS (14448, 4062 lines) |
+| `scenario_check.py` | 28/28 |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS; every driver exit 0 |
+| editor tour (fixture_game --exercise editor) | RESULT PASS editor |
+| `gates.sh` | GATES PASS on the rerun alone: tour; ai-game time-cap units [5, 33, 32], alive_computers [2, 3], classic_lua x 2; lan-game (host 2776, joiner 2781). The first run's ai-game failed on a blank main-menu capture (the known flake) |
+
+Captures: oracle and late (always); scenario (the Scenario Editor/Manager units and the fall-through fix); app (the
+start-up order: the RTS records' members); units and placement (RTS tile/map code). The scenario capture found the
+fall-through crash: every scenario game died in ee_scenariocpp_world_atom on origin/rust eef5f88a6 (player/tech 6's
+bd2915d33 lost seven `return 0;` lines); fixed in 90fa98c3f, cherry-picked to origin/rust (318d77d04).
+
+### Left
+
+- After batch 34: the scenario work as whole classes inside the folded units (EESEUnit, EESELoadThread,
+  EEUIFSEBrushGroup, the trigger screens; EESMObject's, EEScenarioManager's records), each class's code moved to
+  Rust and removed from the folded file. Fork A's notes: EEUIFSETRBPaintType's epoch-name UWideStrings and sprintf,
+  EEUIFSEMap's and EEUIFSEUpgradePanel's `new`s of C++ toolkit classes (wait for Rust constructors from LLE/UI),
+  EESETSTrigger/EESETSArea need the trigger and wrapper records reachable from Rust.
+- RTSPhysics.cpp: its residue is the URandom, the server-message deque, the six virtuals (EEPhysics' Tick is
+  harness-hooked), two dynamic_casts and the communications' calls; RTSGraphics.cpp: the render objects' vector and
+  virtuals, the rasterizer's and surfaces' calls (LLE classes), the lobby; RTSMouse.cpp: the frame's surface table
+  and the texture files (LLE/UI 5 edits it). A `record_head!` for the three classes (an ee_game heads list and its
+  start-up check) would retire the three `fields` shims.
+- RTSMap.cpp: the map's mL1955EC, mTiles and its lock are not in EeUnitsRtsMapFields (units' record); the mesh, the
+  colour vectors and the tile factory virtuals are C++.
+- Phase 1 for the RTS records (census): the host cases and bridges reading EeRtsMouseFields, EeRtsGraphicsFields and
+  EeRtsPhysicsFields (gMouse->mPointer, gGraphics->mIsPaused, gPhysics->mTimerRunning ...) sit in game core's, UI's
+  and the screens' files; Rust needs the globals' records (one accessor each) before they go.

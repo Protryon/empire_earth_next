@@ -167,10 +167,10 @@ mod posix {
     }
 }
 
-/// EE-SIM's POSIX fault report (EESimMain, when the game goes on; nothing on Windows: ee_sim_driver_fault_install's).
-#[no_mangle]
-pub extern "C" fn ee_sim_driver_fault_install_posix() {
-    #[cfg(unix)]
+/// EE-SIM's POSIX fault report (EESimMain, when the game goes on: ffi.rs `sim_main`; Windows' is
+/// ee_sim_driver_fault_install's).
+#[cfg(unix)]
+pub fn install_posix() {
     posix::install();
 }
 

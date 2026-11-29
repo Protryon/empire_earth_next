@@ -1,12 +1,12 @@
 // TEST ONLY: the headless simulation's host (EE-SIM.exe; platform/PlatSim.h). Port addition, no original address.
 //
-// EE-SIM.exe is the game (every unit of EE-AOC.exe) with another entry (EESimMain.cpp: main -> EESimMain). It runs the
-// game's own start-up, menus, lobby, loading and simulation with the front end stubbed (platform/PlatSim.h: a hidden
-// window, no rendering, no sound) and, instead of a player, a driver. The driver is Rust (ee_game sim_driver: its
+// EE-SIM.exe is the game (every unit of EE-AOC.exe) with another entry (ee_game sim_driver ffi.rs: ee_sim_exe_main,
+// sim_main). It runs the game's own start-up, menus, lobby, loading and simulation with the front end stubbed
+// (platform/PlatSim.h: a hidden window, no rendering, no sound) and, instead of a player, a driver. The driver is Rust (ee_game sim_driver: its
 // options, the menus and the lobby as the harness drives them, the run on the physics thread's after-tick, the
 // samples, the end of the run, the JSON report, --games' batch; EE-SIM --help; the UI's and the world's reads and the
 // capture's sweeps, the world lock, the save's and the dump's hooks: sim_host.rs). This file is its host: the calls
-// and members the Rust reads (ee_simcpp_sim*: one case each, EeSimDriverSim) and EE-SIM's entry.
+// and members the Rust reads (ee_simcpp_sim*: one case each, EeSimDriverSim).
 #ifdef _WIN32
 #include <winsock2.h>
 #include <io.h>
@@ -80,34 +80,7 @@
 // library's environment, descriptors and streams, the quit and --rng-trace: sim_driver stdio.rs; the world lock, the
 // after-load dump, the extensions, the cancel and the wonder count: sim_host.rs)
 
-// (EESimPreferences is Empire Earth.cpp's, and EERun starts the driver's thread itself, ee_sim_driver_start: so the
-// game's start-up names no symbol of this driver)
-
-// EESimMain: EE-SIM.exe's entry (EESimMain.cpp's main): the driver's options and switches (ee_game sim_driver), the
-// debug strings and faults hooked, then the game's own WinMain. On POSIX the game's main calls it for "ee-aoc --sim
-// ..." and goes on with the game when it returns -1.
-int EESimMain(int argc, char** argv)
-{
-    // (the screens' events, the debug output, the Windows fault report and Linux's dummy video: sim_driver ffi.rs)
-    int theCode = ee_sim_driver_main(argc, argv);
-    if (theCode != EE_SIM_DRIVER_CONTINUE)
-        return theCode;
-#ifdef _WIN32
-    char theEmpty[1] = {0};
-    ee_sim_driver_game_ended(WinMain(GetModuleHandleA(NULL), NULL, theEmpty, SW_HIDE));   // (does not return)
-    return 4;
-#else
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
-#define EE_SIM_SANITIZED   // the sanitizer's own report is better
-#endif
-#endif
-#ifndef EE_SIM_SANITIZED
-    ee_sim_driver_fault_install_posix();   // sim_driver fault.rs
-#endif
-    return -1;   // the POSIX main goes on with the game (Empire Earth.cpp: ee-aoc --sim ...)
-#endif
-}
+// (EESimPreferences and EERun, which starts the driver's thread itself, are gamecpp entry.rs's)
 
 // ------------------------------------------------------------------------------------------------ the Rust's calls
 

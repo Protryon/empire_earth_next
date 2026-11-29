@@ -75,15 +75,8 @@ public:
     // +0x14 the loop tests
     std::deque<NEMessage*> mServerMessages;
     URandom mRandom;                        // +0x18 (seed 1; provisional name)
-    RTSGraphics* mGraphics;                 // +0x30 (the ctor's first argument; Main sets its +0x24 event)
-    TSThread* mThread;                      // +0x34 (CreateThread(this->mThread, RTSPhysics::Main, this); the game
-                                            // posts 0x502/0x503 through it: EEMToggleDayNight/EEMSnapToDaylight)
-    TSEvent* mThreadCreated;                // +0x38
-    TSEvent* mStartThreadMainLoop;          // +0x3c
-    TSEvent* mThreadDone;                   // +0x40
-    TSEvent* mTimerTick;                    // +0x44
-    EeTimeTimer* mTimer;                    // +0x48 (a ctor argument; provisional name)
-    TSCriticalSection* mServerMessageQueueLock;   // +0x4c
+    // (the original's +0x30 mGraphics, +0x34 mThread, +0x38..+0x44 the events, +0x48 mTimer and +0x4c
+    // mServerMessageQueueLock are the record's: ee_game rts physics.rs)
 };
 
 // New (R5b.4, round 28): the plain block +0x080 .. +0x0e8 (the clocks, tick counters, timing averages and the civ

@@ -100,66 +100,6 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/screens.h"
 
-// ==== EESEEvents.cpp ==============================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EESEEvents.cpp (file name inferred: no __FILE__; class prefix EESEE). The
-// scenario editor's UI events: 0x16f892..0x16ff5f. The trigger tab's events (0x16f892..0x16fd46: its buttons, the
-// object, area, condition, effect and trigger screens' events) are EEScreenEvent codes handled by ee_screens
-// scenario_editor.rs over this unit's host, ee_screenscpp_se (docs/RUST_PLAN.md "R6 game screens"); the events with
-// per-instance state (the slider's label, the check box's controls, the scenario combo box's refill) are EESEERust
-// events (ee_screens editor_events.rs, ee/EESEARust.h).
-// The host also serves the editor form's and its tabs' events (the toolbar, the hot keys, the elevation tool, the
-// player tab's epoch, the effects' radios, the instructions' "///" expansion: the units that newed them).
-// After RTSPlayer.cpp (..0x16f892), before EESEIAExport.cpp's Virtual4 0x16ff5f. Unit flags: the exe module set.
-void FillPlaceComboBox(bool inAreas, UITextLabel* inLabel, UIComboBox* inComboBox);   // EESETSEffect.cpp
-
-// ---- the host of the editor's events (ee_screens scenario_editor.rs): inForm is the scenario editor's form,
-// inEntity the event's control. The toolkit's ops and the texts are answered in Rust (editor_direct.rs), the calls
-// on the editor's Rust objects and the statement sequences composed there (editor_tabsx.rs, over
-// ee_screenscpp_sex's single statements); these are the ops left.
-
-// the exit question's answers (on the question's form)
-static void EESESaveBeforeExit(UIForm* inForm) { ee_screens_event(EE_SCREENS_SE_SAVE_BEFORE_EXIT, inForm, NULL); }
-static void EESEExitWithoutSaving(UIForm* inForm) { ee_screens_event(EE_SCREENS_SE_EXIT_WITHOUT_SAVING, inForm, NULL); }
-
-extern "C" uint32_t ee_screenscpp_se(void* inForm, void* inEntity, uint32_t inOp, uint32_t inA, uint32_t inB)
-{
-    EEUIFScenarioEditor* theEditor = static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(inForm));
-    switch (inOp) {
-    case EE_SCREENS_SE_OP_OPEN_CIV_BUILDER: return (uint32_t)gUserInterface->OpenCivilizationBuilder(&theEditor->mC1A0, true);
-    case EE_SCREENS_SE_OP_IN_EDITOR: return gUIManager->GetInScenarioEditor() == true;
-    }
-    return 0;
-}
-
-namespace {
-
-EEUIFScenarioEditor* SexEditor(void* const* p) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[1])); }
-
-}   // namespace
-
-// the events' single statements (ee_screens editor_tabsx.rs EE_SCREENS_SEX_*: p0 the object, p1 the editor)
-extern "C" int32_t ee_screenscpp_sex(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));
-    case EE_SCREENS_SEX_CENTER_UNIT: ee_screens_ga_set_unit(static_cast<EEARust*>(static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))), SexEditor(p)->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
-        return 0;
-    case EE_SCREENS_SEX_CENTER_LOCATION: static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))->SetLocation((long)i[0], (long)i[1]);
-        return 0;
-    case EE_SCREENS_SEX_PLACE_FILL: FillPlaceComboBox(i[0] != 0, static_cast<UITextLabel*>(SexEditor(p)->GetControlById(0x96d)), static_cast<UIComboBox*>(SexEditor(p)->GetControlById(0x999)));
-        return 0;
-    case EE_SCREENS_SEX_PLACE_FIRST: static_cast<UIComboBox*>(SexEditor(p)->GetControlById(0x999))->SetCurrentSelection(0);
-        return 0;
-    case EE_SCREENS_SEX_NEW_SAVE_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_SAVE)));
-    case EE_SCREENS_SEX_NEW_TEST_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_TEST)));
-    case EE_SCREENS_SEX_ASK_EXIT: gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, EESESaveBeforeExit, EESEExitWithoutSaving);
-        return 0;
-    case EE_SCREENS_SEX_CHECK_ID: return (int32_t)static_cast<UIControl*>(static_cast<UIEntity*>(p[0]))->GetId();
-    case EE_SCREENS_SEX_CHECK_STATE: return (int32_t)static_cast<UITriStateCheckBox*>(static_cast<UIEntity*>(p[0]))->GetCheckState();
-    }
-    return 0;
-}
-
 // ==== EESEInstructions.cpp ========================================================================================
 // C:\EEX\Empire Earth\Scenario Editor\EESEInstructions.cpp (__FILE__ in the ctor's ESVERIFYs). 0x1705a2..0x172125: the text
 // import answer and button (now in EESEIAExport.cpp with the other import and export classes), the instructions tab
@@ -269,10 +209,6 @@ extern "C" int32_t ee_screenscpp_seinx(uint32_t inOp, void* const* p, int32_t* i
 // dtor, the handlers, Main, HandleMessage, the posting wrappers). After EESEInstructions.cpp (..0x172125), before the
 // next unit's globals chain 0x172b0f. Unit flags: the exe module set. The bodies (and the text actions'
 // answers below) are Rust's (ee_game screens editor_selt.rs); this unit is their single statements.
-// the questions' answers (the callbacks DisplayQuestion takes; were EESEIAExport.cpp's, 0x16ff5f..0x1705a2): the export
-// of the spec, the import of the info (ee_screens editor_selt.rs)
-static void EESEExportTextAnswer(UIForm* inFile) { ee_screens_seia_answer(inFile, false); }
-static void EESEImportTextAnswer(UIForm* inInfo) { ee_screens_seia_answer(inInfo, true); }
 
 namespace {
 
@@ -286,7 +222,9 @@ EEUIManager* M(const uintptr_t* p) { return static_cast<EEUIManager*>(reinterpre
 int64_t H(const void* inObject) { return (int64_t)(uintptr_t)inObject; }
 // the statement's text (p2, a2 bytes)
 UWideString Text(const uintptr_t* p, const int64_t* a) { return UWideString(std::string((const char*)p[2], (size_t)a[2]).c_str()); }
-EEUIFErrorCallback Answer(const int64_t* a) { return a[0] != 0 ? EESEImportTextAnswer : EESEExportTextAnswer; }
+// the questions' answers (were EESEIAExport.cpp's, 0x16ff5f..0x1705a2; ee_screens question_answers_ffi.rs: the export of
+// the spec, the import of the info)
+EEUIFErrorCallback Answer(const int64_t* a) { return reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SEIA, a[0] != 0 ? 1 : 0))); }
 
 // a text into the caller's buffer (p2, a3 bytes): its whole length
 int64_t Write(const UWideString& inText, const uintptr_t* p, const int64_t* a) { return EESEWrite((void*)p[2], (int32_t)a[3], inText); }
@@ -1032,13 +970,11 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
 
 // ------------------------------------------------------------------------------------------------ the types' host
 
-// the place combo boxes (once EESEEvents.cpp's, EESETSETPlayer.cpp's and EESETSETGame.cpp's; the sequences are
+// the place combo boxes (once EESETSETPlayer.cpp's and EESETSETGame.cpp's; the sequences are
 // ee_screens editor_trigx.rs')
 void FillScenarioComboBox(UIComboBox* inComboBox, UITextLabel* inLabel, bool inAreas) { ee_screens_trgx_fill_scenario(inComboBox, inLabel, inAreas); }
 
 void FillAreaObjectComboBox(UITextLabel* inLabel, UIComboBox* inComboBox, bool inAreas) { ee_screens_trgx_fill_area_object(inLabel, inComboBox, inAreas); }
-
-void FillPlaceComboBox(bool inAreas, UITextLabel* inLabel, UIComboBox* inComboBox) { ee_screens_trgx_fill_place(inAreas, inLabel, inComboBox); }
 
 namespace {
 
@@ -1994,6 +1930,29 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_FORM_CLOSE: theForm->UIForm::Close();
         return 0;
+    // the editor events' statements made in C++ (editor_tabsx.rs sex; once EESEEvents.cpp's), the civilization builder
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_CENTER_UNIT: ee_screens_ga_set_unit(static_cast<EEARust*>(static_cast<EEAction*>(p[0])), theForm->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
+        return 0;
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_CENTER_LOCATION: static_cast<EEARust*>(static_cast<EEAction*>(p[0]))->SetLocation((long)i[0], (long)i[1]);
+        return 0;
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_SAVE_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_SAVE)));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_NEW_TEST_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_TEST)));
+    case EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT:
+        gUIManager->DisplayYesNoCancel(gSefxText, 1, NULL, reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 0))),
+                                       reinterpret_cast<EEUIFErrorCallback>(const_cast<void*>(ee_screens_question_answer(EE_SCREENS_QA_SE_EXIT, 1))));
+        return 0;
+    // the elevation tab's statements made in C++ (editor_tabsx.rs seelx; once EEUIFSEElevation.cpp's)
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), 1024.0f, 606.0f), theForm, (unsigned long)i[0], 0)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: return EESEOut(i, static_cast<UIControl*>(new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, (float)(unsigned long)f[2]), 1, theForm, (unsigned long)i[0], 2)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, f[2]), 1, theForm, (unsigned long)i[0], 2)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[2]), -4.0f, 0x28)));
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_MOUSE_X: f[0] = gMouse->mPosition.GetX();
+        return 0;
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_MOUSE_Y: f[0] = gMouse->mPosition.GetY();
+        return 0;
+    case EE_SCREENS_SEFMX_SEELX + EE_SCREENS_SEELX_FONT_HEIGHT: return (int32_t)gSeplScreenFont->GetHeight();
+    case EE_SCREENS_SEFMX_OPEN_CIV_BUILDER: return (int32_t)gUserInterface->OpenCivilizationBuilder(&theForm->mC1A0, true);
     case EE_SCREENS_SEFMX_NEW_EXIT_ACTION: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_EXIT)));
     case EE_SCREENS_SEFMX_POST_ACTION: gUserInterface->PostAction(static_cast<EEAction*>(p[0]));
         return 0;
@@ -2072,71 +2031,6 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_FORM_RUST: return EESEOut(i, theForm->mRust);
     case EE_SCREENS_SEFMX_MANAGER_EDITOR: return EESEOut(i, static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
-    }
-    return 0;
-}
-
-// ==== EEUIFSEElevation.cpp ========================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFSEElevation.cpp (file name inferred: no __FILE__; RTTI class
-// EEUIFSEElevation). The editor's elevation tab: 0x1a098e..0x1a1397 (the ctor, EEUIEElevationTool's ??_G, the tab's
-// ??_G, dtor and slots). After the form's unit (0x1a0315..: EEUIFSEBrushGroup), before EEUIFSEESElevation.cpp
-// (0x1a1397). Unit flags: the exe module set.
-//
-// The tab whole in Rust (ee_screens editor_elevation.rs): its group editor_groups_ffi.rs holds it (the class
-// EEUIFSEElevation is gone). This unit
-// is the tab's host (ee_screenscpp_seel): the controls only the tab makes and the world it reads.
-// ---- the tab's host (editor_elevation.rs: the ops from 900)
-
-namespace {
-
-UISlider* SeelxSlider(void* const* p) { return static_cast<UISlider*>(static_cast<UIControl*>(p[0])); }
-EEUIFSEBrushGroup* SeelxBrushes(void* const* p) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0]))->GetBrushGroup(); }
-EETile* sSeelxTile;      // EE_SCREENS_SEELX_POINT's and _TILE's
-GE3DPoint sSeelxPoint;   // EE_SCREENS_SEELX_POINT's
-long sSeelxX;            // EE_SCREENS_SEELX_TILE's
-long sSeelxY;
-
-}   // namespace
-
-// the tab's host whole in Rust (ee_screens editor_tabsx.rs composes the EE_SCREENS_SEEL_OP_* ops of these single
-// statements, EE_SCREENS_SEELX_*)
-extern "C" int32_t ee_screenscpp_seelx(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    UIForm* theForm = static_cast<UIForm*>(p[1]);
-    switch (inOp) {
-    case EE_SCREENS_SEELX_NEW_PAINT: return EESEOut(i, static_cast<UIControl*>(new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {(int64_t)static_cast<void* const*>(p[2])[0], (int64_t)static_cast<void* const*>(p[2])[1]}, EE_SCREENS_SE_ELEVATION_PAINT, GERectangle(GE2DPoint(0.0f, 0.0f), 1024.0f, 606.0f), theForm, (unsigned long)i[0], 0)));
-    case EE_SCREENS_SEELX_NEW_ELEVATION_SLIDER: return EESEOut(i, static_cast<UIControl*>(new EEUIShellSlider(EE_SCREENS_SK_ELEVATION_SLIDER, {}, EE_SCREENS_SE_ELEVATION_ELEVATION_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, (float)(unsigned long)f[2]), 1, theForm, (unsigned long)i[0], 2)));
-    case EE_SCREENS_SEELX_NEW_STRENGTH_SLIDER: return EESEOut(i, static_cast<UIControl*>(new UISlider(EE_SCREENS_SE_ELEVATION_STRENGTH_SLIDER, GERectangle(GE2DPoint(f[0], f[1]), 20.0f, f[2]), 1, theForm, (unsigned long)i[0], 2)));
-    case EE_SCREENS_SEELX_SLIDER_RANGE: SeelxSlider(p)->SetRange(0, i[0]);
-        return 0;
-    case EE_SCREENS_SEELX_SLIDER_MAX: return (int32_t)SeelxSlider(p)->GetMaxRange();
-    case EE_SCREENS_SEELX_SLIDER_SET: SeelxSlider(p)->SetCurrentRangeValue(i[0]);
-        return 0;
-    case EE_SCREENS_SEELX_SLIDER_VALUE: return (int32_t)SeelxSlider(p)->GetCurrentRangeValue();
-    case EE_SCREENS_SEELX_SLIDER_PAGE: SeelxSlider(p)->SetPageSize(1);
-        return 0;
-    case EE_SCREENS_SEELX_NEW_SLIDER_CHANGE: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[2]), -4.0f, 0x28)));
-    case EE_SCREENS_SEELX_MOUSE_X: f[0] = gMouse->mPosition.GetX();
-        return 0;
-    case EE_SCREENS_SEELX_MOUSE_Y: f[0] = gMouse->mPosition.GetY();
-        return 0;
-    case EE_SCREENS_SEELX_IS_CURRENT: return static_cast<UIForm*>(p[0]) == static_cast<UIForm*>(p[0])->GetManager()->GetCurrentForm();
-    case EE_SCREENS_SEELX_VIEW_HOLDS: return gViewport.GetViewRectangle().Contains(GE2DPoint(f[0], f[1]));
-    case EE_SCREENS_SEELX_HIGHLIGHT_SHOWN: SeelxBrushes(p)->mIsHighlightShown = i[0] != 0;
-        return 0;
-    case EE_SCREENS_SEELX_SET_HIGHLIGHT: ee_screens_sebr_group_highlight(reinterpret_cast<EeScreensSeBrushGroup*>(SeelxBrushes(p)), f[0], f[1], i[0] != 0);
-        return 0;
-    case EE_SCREENS_SEELX_POINT: EEPointUnitOrTile(GE2DPoint(f[0], f[1]), sSeelxTile, sSeelxPoint, false);
-        return 0;
-    case EE_SCREENS_SEELX_POINT_X: f[0] = sSeelxPoint.GetX();
-        return 0;
-    case EE_SCREENS_SEELX_POINT_Y: f[0] = sSeelxPoint.GetY();
-        return 0;
-    case EE_SCREENS_SEELX_TILE: EEPointUnitOrTileXY(GE2DPoint(f[0], f[1]), sSeelxTile, sSeelxX, sSeelxY, false);
-        return 0;
-    case EE_SCREENS_SEELX_TILE_X: return (int32_t)sSeelxX;
-    case EE_SCREENS_SEELX_TILE_Y: return (int32_t)sSeelxY;
-    case EE_SCREENS_SEELX_FONT_HEIGHT: return (int32_t)gSeplScreenFont->GetHeight();
     }
     return 0;
 }
