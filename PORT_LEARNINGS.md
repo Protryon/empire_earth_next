@@ -44072,3 +44072,64 @@ the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f a
 - The families' own virtuals, the lobby's 19 hook layers (step 2), the remaining GUI hook layers (ImageComponent,
   RectangleComponent, ImageButton, ListAreaToolTip, ScrollAreaViewport, BrowserComponent, MSButtonBase's text pair),
   the Rust constructors, Button.cpp's and WindowManager.cpp's hosts; the config object model (step 3).
+
+## The game core lane, round 21: the entry points in Rust (WinMain, the POSIX main, EE-SIM's), the test profile as a cargo feature, about 130 host cases of Empire Earth.cpp (branch rust-core21, 2026-11-28)
+
+The lead and two forks (A: the start-up's cases; B: the world's and game state's). port_metrics 1bdea2922 ->
+HEAD: against 318d77d04 (the last origin/rust merged): -384 C++ lines and -1 compiled
+  file (65,787 / 94 -> 65,403 / 93; code -281, shim -235, logic -46, extern_c +7, unsafe +43, Rust +438); the
+  round's own commits before the batch merges (1bdea2922 -> 0e23ae7c3): -388 lines, -1 file. Empire Earth.cpp
+  2,587 -> about 2,230 lines. Short of the brief's -1,500: what is left in the file calls C++ objects.
+
+- **Both exes' entry points are Rust.** EE-AOC.exe: `#[no_mangle] extern "system" fn WinMain` in gamecpp entry.rs;
+  lld-link's WinMainCRTStartup finds it in ee_game.lib like any other symbol. EE-SIM.exe: a console program whose
+  `main` is `ee_sim_exe_main` (`/ALTERNATENAME:main=ee_sim_exe_main /INCLUDE:ee_sim_exe_main`), so EESimMain.cpp and
+  its extra compile job are gone. POSIX: `ee_game_main`, linked as `main` by tools/xbuild.py (`-Wl,-u,ee_game_main
+  -Wl,--defsym=main=ee_game_main` on Linux, `-Wl,-e,_ee_game_main` on macOS). The library must not define `main`
+  itself: the test programs (wontest's drivers, tcp_test, the platform tests) link the same archive with their own,
+  and a member pulled in for another symbol would bring a second `main`.
+- **A test profile in Rust is a cargo feature.** The library is one build for both exes, so a C++ overlay cannot
+  reach Rust code. ee_game's `test_profile` feature (tools/build.py RUST_FEATURES) holds the TestPresentation.dll
+  load and the windowed, 32-bit display rules; build.py's Empire Earth.cpp overlay entries are gone. Cargo keeps one
+  library per feature set in deps/ (the metadata hash differs), so switching between the two builds recompiles
+  nothing after the first time, but both copy their library to the same release/ee_game.lib: rust_build.ensure
+  hard-links a feature build's library to ee_game-<features>.lib and build.py links that one.
+- **A function the legacy harness patches must call its import through the slot.** game_session.py finds the one
+  `call [rip+__imp_GetLastError]` (ff 15) in EECreateInstanceMutex's first 0x400 bytes. windows-sys' functions
+  compile to exactly that; a hand-declared `extern static` named `__imp_GetLastError` does not (rustc treats the
+  static as dllimport too and loads it through a second indirection: `mov rax,[rip+x]; call [rax]`). The
+  environment reads (std's GetEnvironmentVariableW wrapper calls GetLastError, and is generic: it can inline) sit
+  in an `#[inline(never)]` helper so the body keeps one call. The hooked Rust functions are `#[inline(never)]` in
+  every build (EECreateInstanceMutex, ee_gamecpp_startup_sounds: the audio guard's symbol now).
+- **A Rust function under a C++ symbol.** EELoadSound (five C++ callers in four lanes' files) and EEMenuWidth/Height
+  are exported under the C++ names (`export_name`: MSVC's from the link map on Windows, Itanium's from
+  `clang --target=x86_64-linux-gnu -S` elsewhere: `_Z11EELoadSoundRK7UStringmRmS2_m`), as the globals already were;
+  the header's declaration stays and no caller changes. `/// cbindgen:ignore` keeps them out of the generated header.
+- **Sanitizer detection without the C preprocessor.** EESimMain skipped the POSIX fault handler under ASan or TSan
+  (`__has_feature`); the Rust library is not built with the sanitizer, so sim_main asks the process:
+  `dlsym(RTLD_DEFAULT, "__asan_init")` / `"__tsan_init"` (the runtimes export them).
+- **Forks' sweep of the host cases** (A ~90, B ~42): a case goes when its C++ only forwards to a Rust export (the
+  GERasterizer setters forward to ee_dx7r_*/ee_ge_rast_* with the class's mDX7/mRust, now read in place with a
+  layout static_assert), reads a global or record field, or takes a member's address (LobbyOptions, StOptions: a
+  world layout field and a records helper). Callers that also compile under cfg(test), where the target is absent,
+  call through a `direct` module whose test build panics, as the host did.
+- **Behaviour**: none intended; the oracle is identical on every step. The POSIX instance lock keeps the plain name
+  (only Windows names the mutex per EE_TEST_INSTANCE).
+- **Gates** (logs in build/core21): both builds 0/0 (135 inputs); headers current (380); the Rust gate PASS (one
+  earlier run lost gx::gpu's bind-group test to a lagging GPU under load; alone: PASS); the oracle seeds 2-7
+  identical to the shared reference on every step; captures oracle (598), late (594), calamity (623), effects (18),
+  units (505) PASS, scenario (113) PASS on its rerun (one FAIL in the chain beside other lanes' load; the earlier
+  crash was batch 34's statement fall-through, fixed by 318d77d04); the saveload matrix PASS; scenario_check 28/28
+  (a chain run lost one AoC scenario to "timed out waiting for form 4"; alone 28/28); won_host_coverage PASS;
+  `xbuild.py wontest` exit 0; sim_editor plain and --civbuilder PASS; the harness self test ALL PASS; the editor tour
+  and `random-game --box-select --orders --seed 7` PASS; `gates.sh` GATES PASS (tour; ai-game time-cap units
+  [5, 32, 30] alive_computers [2, 3] engines classic_lua x 2; lan-game PT host=2987 joiner=2998; a first run's
+  ai-game had a blank main-menu capture); the Linux census 87/90 (the 3 failures are LLE's fog record and WON's list
+  item and lobby text asserts on LP64). `gates.sh --legacy` does not reach a game on this tip: hbuild.py's renderer
+  guard names `?ActivateScreen@DX7Rasterizer@@...`, which the LLE lane's merged rounds removed (not this round's);
+  the mutex bypass itself resolves on both builds (game_session.mutex_bypass_rva: one `call [__imp_GetLastError]`
+  in EECreateInstanceMutex), and so does the audio guard's symbol. Not run: missile, transport, placement, groups,
+  app, space captures, plain saveload, eedata (no table changed).
+- **Left**: see docs/progress/game-leaves.md "Next" (Empire Earth.cpp's C++-object cases and class forwarders;
+  the thread shutdowns; the unit list heads; EESim.cpp's host). The Linux and macOS links of ee_game_main are not
+  verified on this machine.
