@@ -1004,7 +1004,8 @@ pub extern "C" fn ee_gamecpp_fx_place_impact_decal(cx: *mut c_void, at: *const G
         return;
     }
     // SAFETY: a live unit's class
-    let geff = unsafe { (*crate::gamecpp::records::uc_links(unit_fields(cx as P).mUnitClass as P)).mShellHoleEffect } as P;
+    let geff =
+        unsafe { (*crate::gamecpp::records::uc_links(unit_fields(cx as P).mUnitClass as P)).mShellHoleEffect } as P;
     if geff != 0 {
         // SAFETY: the caller's point
         unsafe { ee_gfx_effects_decal_impact(geff as u64, *at) };

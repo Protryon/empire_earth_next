@@ -112,6 +112,24 @@ pub extern "C" fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1
     }
 }
 
+/// `RTSMouse::BeginFrame` (`begin`) or `EndFrame` on gMouse (an EEMouse, its RTSMouse base first).
+fn mouse_frame(begin: bool) {
+    #[cfg(not(test))]
+    {
+        let mouse = super::globals::get!(gMouse);
+        // SAFETY: gMouse is set before the graphics thread runs
+        unsafe {
+            if begin {
+                crate::rts::mouse::ffi::ee_rts_mouse_begin_frame(mouse)
+            } else {
+                crate::rts::mouse::ffi::ee_rts_mouse_end_frame(mouse)
+            }
+        }
+    }
+    #[cfg(test)]
+    let _ = begin;
+}
+
 /// EEGraphics::RestoreSurfaces: the lost surfaces restored, then the mouse pointer hidden, the UI redrawn (two more
 /// redraws posted), the cursor reloaded and the pointer shown again if it was; the restore's result.
 #[no_mangle]
@@ -131,14 +149,9 @@ pub extern "C" fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> c_long {
         h(O::UiRedrawAll, 0, &[]);
         h(O::GfxPostRedrawUI, g, &[]);
         h(O::GfxPostRedrawUI, g, &[]);
-        let mouse = super::globals::get!(gMouse);
-        // SAFETY: gMouse (an EEMouse, its RTSMouse base first) is set before the graphics thread runs
-        #[cfg(not(test))]
-        unsafe { crate::rts::mouse::ffi::ee_rts_mouse_begin_frame(mouse) };
+        mouse_frame(true);
         h(O::MouseLoadScreenIndex, 0, &[]);
-        // SAFETY: as above
-        #[cfg(not(test))]
-        unsafe { crate::rts::mouse::ffi::ee_rts_mouse_end_frame(mouse) };
+        mouse_frame(false);
         h(O::WorldWriteUnlock, 0, &[]);
         if was_drawing {
             h(O::MousePointerPost, 0, &[0x404]);

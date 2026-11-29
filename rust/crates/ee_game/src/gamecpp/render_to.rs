@@ -100,7 +100,11 @@ pub extern "C" fn ee_gamecpp_gfx_construct(g: *mut c_void) {
     let created = h(O::GtQueueDoneCreate, g, &[]);
     h(O::Verify, 0, &[created, 78]);
     // SAFETY: gViewport lives as long as the program
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(core::ptr::addr_of_mut!(super::global_objects::gViewport) as *mut _) };
+    unsafe {
+        ee_render::gfx::input_views::ee_gfx_main_viewport_set(
+            core::ptr::addr_of_mut!(super::global_objects::gViewport) as *mut _
+        )
+    };
 }
 
 /// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
