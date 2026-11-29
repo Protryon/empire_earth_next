@@ -83,11 +83,11 @@ pub const EE_AI_UNITS_HOST_TUNING: i32 = 78;
 /// simulation).
 pub const EE_AI_UNITS_HOST_SAY: i32 = 79;
 /// `a` is the player's new name (the UI's and the chat's).
-pub const EE_AI_UNITS_HOST_NAME: i32 = 95;
+pub const EE_AI_UNITS_HOST_NAME: i32 = 161;
 /// The player's new colour: `a`, `b`, `c` are the red, green and blue halves' bits (0..1).
-pub const EE_AI_UNITS_HOST_COLOR: i32 = 96;
+pub const EE_AI_UNITS_HOST_COLOR: i32 = 162;
 /// `a` is the civilization name the game shows for the player (UTF-8).
-pub const EE_AI_UNITS_HOST_CIV: i32 = 97;
+pub const EE_AI_UNITS_HOST_CIV: i32 = 163;
 
 /// `EE_AI_UNITS_HOST_IMPROVE_COST`'s answer.
 #[repr(C)]

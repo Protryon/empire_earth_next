@@ -798,15 +798,15 @@ impl RandomMap {
         self.aoi_desert = find(b"Desert");
         // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
         self.aoi_biome_tex = vec![
-            find(b"Snow"),           // 0: ice desert -> snow
-            find(b"Snow"),           // 1: tundra -> snow tufts (fallback snow)
-            find(b"Snow"),           // 2: taiga -> snow tufts (fallback snow)
-            find(b"Grass"),          // 3: steppe -> grass sparse (fallback grass)
-            find(b"Grass"),          // 4: grassland -> grass
-            find(b"Grass"),          // 5: woodland -> grass overgrown (fallback grass)
-            find(b"Desert"),         // 6: desert -> desert
-            find(b"Sand"),           // 7: savanna -> sand
-            find(b"Grass"),          // 8: tropics -> grass overgrown (fallback grass)
+            find(b"Snow"),   // 0: ice desert -> snow
+            find(b"Snow"),   // 1: tundra -> snow tufts (fallback snow)
+            find(b"Snow"),   // 2: taiga -> snow tufts (fallback snow)
+            find(b"Grass"),  // 3: steppe -> grass sparse (fallback grass)
+            find(b"Grass"),  // 4: grassland -> grass
+            find(b"Grass"),  // 5: woodland -> grass overgrown (fallback grass)
+            find(b"Desert"), // 6: desert -> desert
+            find(b"Sand"),   // 7: savanna -> sand
+            find(b"Grass"),  // 8: tropics -> grass overgrown (fallback grass)
         ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
@@ -962,11 +962,7 @@ impl RandomMap {
         // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
         // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
         // log and the lobby. Stage 2 replaces this with the real generator.
-        let effective = if script == b"Age of AI" {
-            b"Continental"
-        } else {
-            script
-        };
+        let effective = if script == b"Age of AI" { b"Continental" } else { script };
         self.set_random_map_values(effective);
         self.create_grids(world);
         self.create_valid_map(world);
