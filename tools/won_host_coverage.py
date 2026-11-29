@@ -59,7 +59,9 @@ CHECKS = [
          allowed=dict({v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
                        for v in ("Comp", "Btn", "MsBtn", "Call")},
                       # R6 WON GUI round 45: the kind's base call is the layers below the shell's (Sh::base)
-                      Base="the layers below the shell's answer it in the game (shell.rs Sh::base); a driver's host otherwise")),
+                      Base="the layers below the shell's answer it in the game (shell.rs Sh::base); a driver's host otherwise",
+                      # R6 WON GUI round 46: the skin layouts' calls are the game's before the host's
+                      SkinCall="gamehost.rs skin_op answers it in the game; a driver's host otherwise")),
     # the images' calls out (R6 WONLobby round 24: imgobj.rs): every one the images' host answers
     dict(enum="EeWonImageHost", header="won_gui/imgobj.h", hosts=[GUI / "WindowManager.cpp"],
          rust=[(RS / "ee_won_gui" / "src" / "imgobj.rs", "href", True),
@@ -232,7 +234,9 @@ CHECKS = [
               # R6 WON GUI round 41: the hosts' forwards to the widgets' Rust objects and the areas' members, in the game
               [(RS / "ee_won_gui" / "src" / "gamefwd.rs", fn) for fn in ("fwd_op", "area_op")] +
               # R6 WON GUI round 44: the widgets' own events made and delivered in Rust, in the game
-              [(RS / "ee_won_gui" / "src" / "gamewin.rs", "common_op")],
+              [(RS / "ee_won_gui" / "src" / "gamewin.rs", "common_op")] +
+              # R6 WON GUI round 46: the former C++ hosts' cases and the Rust-made parts, in the game
+              [(RS / "ee_won_gui" / "src" / "gamehost.rs", "gui_op")],
          allowed={"TextDrawSeg": "gamewin.rs text_host_op draws the segment before its match (R6 WON GUI round 44)"}),
     # the front end's screens (R6 WON round 32: wonfront.rs; its host's statements are ee/EEWonFrontHost.inl)
     # the front end's UI-thread action (R6 WON lobby and network round 37: wonaction.rs; ee/EEAWonNetHost.inl)
