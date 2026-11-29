@@ -1429,7 +1429,7 @@ shims! {
     fn cem_delete_directory() = ee_screenscpp_cem_delete_directory;
     fn cem_delete_file(text: EeScreensShimText) = ee_screenscpp_cem_delete_file;
     fn cem_delete() -> bool = ee_screenscpp_cem_delete;
-    fn cem_files_clear() = ee_screenscpp_cem_files_clear;
+    fn cem_files_clear() = str_direct::cem_files_clear;
     fn cem_spec_clear() = ee_screenscpp_cem_spec_clear;
     fn cem_file_clear() = ee_screenscpp_cem_file_clear;
     fn cem_path_new(index: u32) = ee_screenscpp_cem_path_new;
@@ -1438,8 +1438,8 @@ shims! {
     fn cem_directory_scenarios() = ee_screenscpp_cem_directory_scenarios;
     fn cem_directory_campaigns() = ee_screenscpp_cem_directory_campaigns;
     fn cem_path_add(index: u32) = ee_screenscpp_cem_path_add;
-    fn cem_list_scenario_files() = ee_screenscpp_cem_list_scenario_files;
-    fn cem_list_campaign_files() = ee_screenscpp_cem_list_campaign_files;
+    fn cem_list_scenario_files() = str_direct::cem_list_scenario_files;
+    fn cem_list_campaign_files() = str_direct::cem_list_campaign_files;
     fn cem_built_in(text: EeScreensShimText) -> u32 = ee_screenscpp_cem_built_in;
     fn cem_find_campaign() -> i64 = ee_screenscpp_cem_find_campaign;
     fn cem_archive_new() -> usize = ee_screenscpp_cem_archive_new;
@@ -1471,9 +1471,8 @@ shims! {
     fn cem_kept(out: EeScreensShimOut) = str_direct::cem_kept;
     fn cem_line_count() -> u32 = ee_screenscpp_cem_line_count;
     fn cem_line(index: u32, out: EeScreensShimOut) = ee_screenscpp_cem_line;
-    fn cem_files_snapshot() = ee_screenscpp_cem_files_snapshot;
-    fn cem_file_count() -> u32 = ee_screenscpp_cem_file_count;
-    fn cem_file_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_cem_file_name;
+    fn cem_file_count() -> u32 = str_direct::cem_file_count;
+    fn cem_file_name(index: u32, out: EeScreensShimOut) = str_direct::cem_file_name;
     fn cem_scenario_extension(out: EeScreensShimOut) = str_direct::cem_scenario_extension;
     fn cem_campaign_extension(out: EeScreensShimOut) = str_direct::cem_campaign_extension;
     // EEScreens.cpp's read views (game_view_calls.rs)
@@ -1879,17 +1878,16 @@ shims! {
     fn tt_spec_scan_server(spec: usize) = ee_screenscpp_tt_spec_scan_server;
     fn tt_server_host(out: EeScreensShimOut) = ee_screenscpp_tt_server_host;
     fn tt_server_port(out: EeScreensShimOut) = ee_screenscpp_tt_server_port;
-    fn tt_cf_files_clear() = ee_screenscpp_tt_cf_files_clear;
+    fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
     fn tt_cf_path_new() = ee_screenscpp_tt_cf_path_new;
     fn tt_cf_directory_reset() = ee_screenscpp_tt_cf_directory_reset;
     fn tt_cf_directory_volume() = ee_screenscpp_tt_cf_directory_volume;
     fn tt_cf_directory_campaigns() = ee_screenscpp_tt_cf_directory_campaigns;
     fn tt_cf_path_add() = ee_screenscpp_tt_cf_path_add;
-    fn tt_cf_list_campaigns() = ee_screenscpp_tt_cf_list_campaigns;
+    fn tt_cf_list_campaigns() = str_direct::tt_cf_list_campaigns;
     fn tt_cf_path_dereference() = ee_screenscpp_tt_cf_path_dereference;
-    fn tt_cf_snapshot() = ee_screenscpp_tt_cf_snapshot;
-    fn tt_lines_count() -> u32 = ee_screenscpp_tt_lines_count;
-    fn tt_line(index: u32, out: EeScreensShimOut) = ee_screenscpp_tt_line;
+    fn tt_lines_count() -> u32 = str_direct::tt_lines_count;
+    fn tt_line(index: u32, out: EeScreensShimOut) = str_direct::tt_line;
     fn tt_list_clear() = ee_screenscpp_tt_list_clear;
     fn tt_adapters_protocol_clear() = ee_screenscpp_tt_adapters_protocol_clear;
     fn tt_adapters_protocol() = ee_screenscpp_tt_adapters_protocol;
@@ -2049,11 +2047,10 @@ shims! {
     fn md_set_entity_group(rec: usize, group: i64) = ee_screenscpp_md_set_entity_group;
     fn md_gate_clear(rec: usize) = uit_direct::md_gate_clear;
     // EEUIShell.cpp's (shell_calls.rs)
-    fn sh_files_clear() = ee_screenscpp_sh_files_clear;
-    fn sh_files_list(path: usize, pattern: usize) = ee_screenscpp_sh_files_list;
-    fn sh_files_snapshot() = ee_screenscpp_sh_files_snapshot;
-    fn sh_files_count() -> u32 = ee_screenscpp_sh_files_count;
-    fn sh_text_from_file(index: u32) = ee_screenscpp_sh_text_from_file;
+    fn sh_files_clear() = str_direct::sh_files_clear;
+    fn sh_files_list(path: usize, pattern: usize) = str_direct::sh_files_list;
+    fn sh_files_count() -> u32 = str_direct::sh_files_count;
+    fn sh_text_from_file(index: u32) = str_direct::sh_text_from_file;
     fn sh_text_trim4() = str_direct::sh_text_trim4;
     fn sh_combo_append_text(control: usize) = ee_screenscpp_sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;

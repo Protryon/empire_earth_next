@@ -134,7 +134,8 @@ pub enum EeScreensScratch {
     kScratchCampaignEditorKept,
     /// EEScreens `std::vector<UWideString>` (sCampaignEditorLines): the last scenario list
     kScratchCampaignEditorLines,
-    /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's)
+    /// EEScreens `std::set<UString>` (sCampaignEditorFiles): Reset's listed files (one set for both lists, as Reset's;
+    /// LLE/UI round 7: a Rust name list, str_direct.rs)
     kScratchCampaignEditorFiles,
     /// EEScreens `FSPath*[2]` (sCampaignEditorPaths): Reset's campaign and scenario paths
     kScratchCampaignEditorPaths,
@@ -154,8 +155,6 @@ pub enum EeScreensScratch {
     kScratchCEMFormat,
     /// EEScreens `UWideString` (sCEMMessage): and the message
     kScratchCEMMessage,
-    /// EEScreens `std::vector<UString>` (sCEMFileList): the files' text (Reset's set in order)
-    kScratchCEMFileList,
     /// EEScreens `EEWonNetGameInfo` (sWonInfo): the lobby's WON game info between its shims (a local of the original
     /// cases)
     kScratchWonInfo,
@@ -177,14 +176,12 @@ pub enum EeScreensScratch {
     kScratchServerHost,
     /// EEScreens `char[20]` (sServerPort)
     kScratchServerPort,
-    /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' set, path, directory and the set in order
+    /// EEScreens `std::set<UString>` (sTextFiles): CAMPAIGN_FILES' files (a Rust name list, str_direct.rs), path, directory
     kScratchTextFiles,
     /// EEScreens `FSPath*` (sTextPath)
     kScratchTextPath,
     /// EEScreens `FSFileSpec` (sTextDirectory)
     kScratchTextDirectory,
-    /// EEScreens `std::vector<UString>` (sTextLines)
-    kScratchTextLines,
     /// EEScreens `std::vector<UWideString>` (sTextList): ADAPTERS', CS_SCENARIOS' and CS_COMPLETED's lists
     kScratchTextList,
     /// EEScreens `NEProtocol*` (sAdaptersProtocol)
@@ -312,10 +309,8 @@ pub enum EeScreensScratch {
     kScratchShimPoint,
     /// EEUIShell `EEMapTile*` (sShimMapTile): the map tile read's
     kScratchShimMapTile,
-    /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order, and the line
+    /// EEUIShell `std::set<UString>` (sShFiles): FILE_APPEND_LISTED's files, in order (a Rust name list, str_direct.rs)
     kScratchShFiles,
-    /// EEUIShell `std::vector<UString>` (sShLines)
-    kScratchShLines,
     /// EEUIShell `UWideString` (sShText)
     kScratchShText,
     /// EEUIShell `UWideString` (sShFormat): APPEND_NUMBERED's format

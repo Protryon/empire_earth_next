@@ -536,3 +536,111 @@ pub(crate) fn civl_string(string: usize, o: EeScreensShimOut) {
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
     assign_shim_text(wide_at(name as *const c_void), t);
 }
+
+// ---- the file lists (LLE/UI round 7): `FSPath::ListFiles` into a `std::set<UString>` scratch slot, copied to a
+// `std::vector<UString>` and read by index, was fifteen C++ shims; the slot is a Rust name list (ee_base fs
+// path_obj.rs `EeFsNameList`, in the set's order) the path lists into, read in place
+
+use ee_base::fs::path_obj::{list_names_of, EeFsNameList};
+
+/// `EEScratch<...>(slot)` as a name list (the zeros: empty).
+#[allow(clippy::mut_from_ref)]
+fn names(slot: S) -> &'static mut EeFsNameList {
+    // SAFETY: the slot holds a name list (zeroed until listed into); the screens' thread owns it
+    unsafe {
+        &mut *(ee_screens_scratch(slot, core::mem::size_of::<EeFsNameList>(), core::mem::align_of::<EeFsNameList>(), None)
+            as *mut EeFsNameList)
+    }
+}
+
+/// `EEScratch<FSPath*[count]>(slot)[index]`.
+fn path_slot(slot: S, count: usize, index: usize) -> *const c_void {
+    // SAFETY: a plain slot of `count` pointers
+    unsafe {
+        let p = ee_screens_scratch(
+            slot,
+            count * core::mem::size_of::<*const c_void>(),
+            core::mem::align_of::<*const c_void>(),
+            None,
+        ) as *const *const c_void;
+        *p.add(index)
+    }
+}
+
+/// `path->ListFiles(UString("*") + extension, list)`.
+fn list_with_extension(path: *const c_void, extension: *mut c_void, list: S) {
+    // SAFETY: a live global UString's text
+    let ext = unsafe { core::ffi::CStr::from_ptr(ee_ustring_text(g_ustring(extension))) };
+    let mut pattern = b"*".to_vec();
+    pattern.extend_from_slice(ext.to_bytes());
+    pattern.push(0);
+    // SAFETY: the slot's live C++ path, a C string
+    unsafe { list_names_of(path, pattern.as_ptr() as *const c_char, names(list)) };
+}
+
+/// `EEShimOut(out, list[index])`: the name up to its terminator.
+fn out_name(o: EeScreensShimOut, list: S, index: u32) {
+    let n = &names(list).names()[index as usize];
+    out_bytes(o, n.as_ptr(), n.as_bytes().len());
+}
+
+/// `EEScratch<std::set<UString>>(kScratchCampaignEditorFiles).clear()`.
+pub(crate) fn cem_files_clear() {
+    names(S::kScratchCampaignEditorFiles).clear();
+}
+/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[1]->ListFiles(UString("*") + gScenarioExtension, files)`.
+pub(crate) fn cem_list_scenario_files() {
+    let path = path_slot(S::kScratchCampaignEditorPaths, 2, 1);
+    list_with_extension(path, addr_of_mut!(gobj::gScenarioExtension).cast(), S::kScratchCampaignEditorFiles);
+}
+/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->ListFiles(UString("*") + gCampaignExtension, files)`.
+pub(crate) fn cem_list_campaign_files() {
+    let path = path_slot(S::kScratchCampaignEditorPaths, 2, 0);
+    list_with_extension(path, addr_of_mut!(gobj::gCampaignExtension).cast(), S::kScratchCampaignEditorFiles);
+}
+/// The files listed: their count.
+pub(crate) fn cem_file_count() -> u32 {
+    names(S::kScratchCampaignEditorFiles).names().len() as u32
+}
+/// `EEShimOut(out, files[index])`.
+pub(crate) fn cem_file_name(index: u32, o: EeScreensShimOut) {
+    out_name(o, S::kScratchCampaignEditorFiles, index);
+}
+
+/// `EEScratch<std::set<UString>>(kScratchTextFiles).clear()`.
+pub(crate) fn tt_cf_files_clear() {
+    names(S::kScratchTextFiles).clear();
+}
+/// `EEScratch<FSPath*>(kScratchTextPath)->ListFiles(UString("*") + gCampaignExtension, files)`.
+pub(crate) fn tt_cf_list_campaigns() {
+    let path = path_slot(S::kScratchTextPath, 1, 0);
+    list_with_extension(path, addr_of_mut!(gobj::gCampaignExtension).cast(), S::kScratchTextFiles);
+}
+/// The files listed: their count.
+pub(crate) fn tt_lines_count() -> u32 {
+    names(S::kScratchTextFiles).names().len() as u32
+}
+/// `EEShimOut(out, files[index])`.
+pub(crate) fn tt_line(index: u32, o: EeScreensShimOut) {
+    out_name(o, S::kScratchTextFiles, index);
+}
+
+/// `EEScratch<std::set<UString>>(kScratchShFiles).clear()`.
+pub(crate) fn sh_files_clear() {
+    names(S::kScratchShFiles).clear();
+}
+/// `((FSPath*)path)->ListFiles(UString((const char*)pattern), files)`.
+pub(crate) fn sh_files_list(path: usize, pattern: usize) {
+    // SAFETY: a live C++ path, a C string
+    unsafe { list_names_of(path as *const c_void, pattern as *const c_char, names(S::kScratchShFiles)) };
+}
+/// The files listed: their count.
+pub(crate) fn sh_files_count() -> u32 {
+    names(S::kScratchShFiles).names().len() as u32
+}
+/// `EEScratch<UWideString>(kScratchShText) = files[index]`.
+pub(crate) fn sh_text_from_file(index: u32) {
+    let n = names(S::kScratchShFiles).names()[index as usize].as_ptr();
+    // SAFETY: a live record, a C string
+    unsafe { ee_uwstring_assign_text(scratch(S::kScratchShText), n) };
+}

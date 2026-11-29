@@ -159,7 +159,6 @@ pub(crate) fn text(c: &mut impl Cpp, which: u32, arg: u32) -> Vec<u8> {
             }
         }
         EE_SCREENS_CEM_TEXT_FILES => {
-            c.cem_files_snapshot();
             for i in 0..c.cem_file_count() {
                 c.cem_file_name(i, o);
                 unsafe { (*(o.0 as *mut Vec<u8>)).push(0) };
