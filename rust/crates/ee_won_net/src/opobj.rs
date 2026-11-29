@@ -1015,8 +1015,12 @@ pub unsafe extern "C" fn ee_won_completion_new_rc(body: *mut EeWonCompletion) ->
 /// Runs a Rust-made completion `c` with the op; false for a C++ completion (its virtual `Complete` is the table's).
 ///
 /// # Safety
-/// `c` is a live completion (a `CompletionBase<AsyncOpPtr>*`).
+/// `c` is a live completion (a `CompletionBase<AsyncOpPtr>*`) once the C++ free is registered.
 pub(crate) unsafe fn run_rust_completion(c: *mut c_void, op: *mut c_void) -> bool {
+    // only over the C++ classes (the crates' own tests pass stand-in pointers that are no RefCount)
+    if c.is_null() || !crate::rc::bound() {
+        return false;
+    }
     let rc = c as *const RcCompletion;
     // SAFETY: the contract: a RefCount (a vtable pointer, then the count and the padding)
     if unsafe { !(*rc).vtable.is_null() || (*rc).kind != EE_WON_RC_COMPLETION } {
