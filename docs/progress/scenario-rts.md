@@ -92,7 +92,7 @@ EeCxxUiManager, EeCxxGfxMouseFrame, EeCxxTimeTimer) joined them there, all `#[re
 | `scenario_check.py` | 28/28 |
 | `won_host_coverage.py`, `xbuild.py wontest` | PASS; every driver exit 0 |
 | editor tour (fixture_game --exercise editor) | RESULT PASS editor |
-| `gates.sh` | see the report (first run: tour and lan-game PASS, ai-game a blank main-menu capture, the known flake; rerun alone) |
+| `gates.sh` | GATES PASS on the rerun alone: tour; ai-game time-cap units [5, 33, 32], alive_computers [2, 3], classic_lua x 2; lan-game (host 2776, joiner 2781). The first run's ai-game failed on a blank main-menu capture (the known flake) |
 
 Captures: oracle and late (always); scenario (the Scenario Editor/Manager units and the fall-through fix); app (the
 start-up order: the RTS records' members); units and placement (RTS tile/map code). The scenario capture found the
