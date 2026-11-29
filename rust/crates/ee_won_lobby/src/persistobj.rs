@@ -1332,6 +1332,19 @@ fn num_call(p: *mut EeWonPersist, call: EeWonPersistCall, a: i64, b: i64) -> isi
     unsafe { ee_won_persist_call(p, call, none, none, a, b, std::ptr::null_mut()) }
 }
 
+/// The model's reads of the saved settings (modelobj.rs's game ops; LobbyModelHost.cpp's until WON lobby/net 43):
+/// `LobbyIsNameIgnored(GUIString(a))`, `LobbyIsCDKeyBlocked(a)`, `LobbyFindFriend(a)` on the lobby's object or NULL.
+pub(crate) fn game_model_op(op: crate::modelobj::EeWonModelOp, a: isize) -> isize {
+    use crate::modelobj::EeWonModelOp as O;
+    use EeWonPersistCall as C;
+    let p = lobby();
+    match op {
+        O::NameIgnored => isize::from(text_call(p, C::IsIgnored, a, 0, 0, std::ptr::null_mut()) != 0),
+        O::CdKeyBlocked => isize::from(num_call(p, C::IsCDKeyBlocked, a as std::ffi::c_ulong as i64, 0) != 0),
+        _ => num_call(p, C::FindFriend, a as std::ffi::c_ulong as i64, 0),
+    }
+}
+
 /// [`ctl_op`] on the lobby's object, in the game only.
 pub(crate) fn game_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
     if in_game() {
