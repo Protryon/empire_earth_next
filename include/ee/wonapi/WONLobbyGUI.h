@@ -27,6 +27,10 @@
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_gui/compobj.h"
 #include "rust/won_gui/compkind.h" // the layers (EE_WON_COMP_HOOKS)
+#include "rust/won_gui/compmade.h" // the components Rust makes (WONCompCast)
+#include "rust/won_gui/compmem.h" // Component's block
+#include "rust/won_gui/cursorobj.h" // EE_WON_CURSOR_RUST_AT
+#include <type_traits>
 #include "rust/won_gui/ctobj.h"
 #include "rust/won_gui/dialogobj.h"
 #include "rust/won_gui/fontmap.h"
@@ -190,8 +194,21 @@ public:
 extern "C" intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
 class Component : public RefCount {
 public:
-    Component();                            // 0x2f49e0 (WONAPI)
-    virtual ~Component();                   // 0x2f4a70 (WONAPI)
+    // 0x2f49e0: no parent, no flags, no control id, no extra data (mBounds empty, mCt NULL); its members are compmem.rs's
+    // block (asserted here: the class is complete in its members' bodies)
+    Component() : mParent(NULL), mComponentBits(0), mControlId(0), mFocusId(0), mInvalidState(0), mTimerFlags(0), mExtraStuff(NULL)
+    {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#define EE_COMP_AT(m, f) (offsetof(Component, m) == EE_WON_COMP_MEMBERS_AT + offsetof(EeWonCompMembers, f))
+        static_assert(EE_COMP_AT(mParent, parent) && EE_COMP_AT(mBounds, bounds) && EE_COMP_AT(mComponentBits, bits) &&
+                      EE_COMP_AT(mControlId, control_id) && EE_COMP_AT(mFocusId, focus_id) && EE_COMP_AT(mInvalidState, invalid) &&
+                      EE_COMP_AT(mTimerFlags, timer) && EE_COMP_AT(mExtraStuff, extra) && EE_COMP_AT(mCt, ct), "compmem.rs's block");
+#undef EE_COMP_AT
+#pragma clang diagnostic pop
+    }
+    // 0x2f4a70: its extra state (compobj.rs's) and the layers its classes left
+    virtual ~Component() { ee_won_comp_extra_free(this->mExtraStuff); ee_won_comp_layers_drop(this); }
     void PositionChanged() { this->KCall(EeWonCompCall::PositionChanged); } // (empty in the base)
     void Virtual08() { this->KCall(EeWonCompCall::SizeChanged); }
     void GetDesiredSize(int& w, int& h) { this->KCall(EeWonCompCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
@@ -241,11 +258,11 @@ public:
     void FireBroadcastEvent(ComponentEvent* e, bool n) { this->KCall(EeWonCompCall::FireBroadcast,(intptr_t)e,n); }
     void BroadcastEventDown(ComponentEvent* e) { this->KCall(EeWonCompCall::BroadcastDown,(intptr_t)e); }
     void DeliverEvent(ComponentEvent* e, bool n) { this->KCall(EeWonCompCall::Deliver,(intptr_t)e,n); }
-    SmartPtr<Font> GetFont(const FontDescriptor&); // 0x2f5a00: the root window's font
+    inline SmartPtr<Font> GetFont(const FontDescriptor&); // 0x2f5a00: the root window's font
     Font* GetFontMod(Font* f, int s, int z) { return (Font*)this->KCall(EeWonCompCall::FontMod,(intptr_t)f,s,z); }
-    Font* GetDefaultFont();
-    Font* GetNamedFont(const std::string&); // 0x2f5b30: looks the font up in the window manager
-    Font* GetDefaultFontMod(int inStyle, int inSize);
+    inline Font* GetDefaultFont();
+    inline Font* GetNamedFont(const std::string&); // 0x2f5b30: looks the font up in the window manager
+    inline Font* GetDefaultFontMod(int inStyle, int inSize);
     // the listener: a Rust one (listenobj.rs ee_won_listener_comp, ee_won_listener_func; R6 WON GUI round 43)
     void AddListener(void* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
     void SetDesiredSize(int w, int h) { this->KCall(EeWonCompCall::SetDesiredSize,w,h); }
@@ -314,6 +331,21 @@ protected:
     friend intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
     intptr_t KCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_call(this,ee_won_guicpp_comp_call,k,a,b,c); }
 };
+
+// R6 WON GUI round 46: Rust makes some components (compmade.rs: the hosts' new Component, LayoutPoint, Container,
+// Button and TabBar; no vtable, the class their kind). dynamic_cast<T*> of a component that may be one is
+// WONCompCast<T>: a Rust-made one is a T when its class is T or derives from it.
+template<class T> struct WONMadeClassOf { static constexpr EeWonMadeClass k = EeWonMadeClass::None; };
+template<class T> T* WONCompCast(Component* c)
+{
+    if (c == NULL) return NULL;
+    if (*reinterpret_cast<void**>(c) != NULL) return dynamic_cast<T*>(c);
+    if constexpr (std::is_base_of_v<Component, T>)
+        return ee_won_comp_made_is(c, WONMadeClassOf<T>::k) ? static_cast<T*>(c) : NULL;
+    else
+        return NULL;
+}
+template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -386,12 +418,15 @@ public:
 // cursor, flags and modal count are the Rust Container (rust/crates/ee_won_gui/src/ctobj.rs); this is the type every
 // component holds and the base of every screen, dialog, list and control group, with the child layout manager. Its
 // virtuals and methods are forwarders; the calls the Rust makes are Container.cpp's host.
-// the container ops every container object's host falls back to (Container.cpp)
-intptr_t ContainerHostCall(Container* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
+// (its host's cases are the game's, gamehost.rs: R6 WON GUI round 46)
 class Container : public Component {
 public:
-    Container();                            // 0x2f5b70 (WONAPI, /GX)
-    virtual ~Container();                   // 0x2f5e80 (WONAPI, /GX)
+    // 0x2f5b70: an empty, focusable container (the Rust container: no child, no mouse or focus child, no cursor, no
+    // modal state, an empty child layout; the mouse wheel to the mouse child)
+    Container() { this->mCt = ee_won_ct_make(static_cast<Component*>(this), NULL, NULL, false); }
+    // 0x2f5e80: the Rust container detaches the children, then releases the cursor, the child layout, the timer
+    // children and the children
+    ~Container() { ee_won_ct_free(this->mCt); this->mCt = NULL; }
     // (its overrides of Component's virtuals are the Rust container's calls: Component's run them, R6 WON GUI round 37)
     // 0x2f6140 (ret 0x20): adds inChild laid out against inRef (EELobbyInterface 0x2972c6: the lobby screen, 3,
     // the root, 0, 0, 0, 0, 0; provisional name)
@@ -431,9 +466,11 @@ public:
     // the Rust container of a component that is a container, else 0 (the hosts' CtContainerOf)
     static intptr_t ObjectOf(Component* c) { return c != NULL ? (intptr_t)c->mCt : 0; }
 protected:
-    static bool mMouseWheelGoesToFocusChildDef; // 0x566234 (declaration only)
     intptr_t CCall(EeWonCtCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_ct_call(this->mCt,c,a,b,cc); }
 };
+
+template<> struct WONMadeClassOf<LayoutPoint> { static constexpr EeWonMadeClass k = EeWonMadeClass::LayoutPoint; };
+template<> struct WONMadeClassOf<Container> { static constexpr EeWonMadeClass k = EeWonMadeClass::Container; };
 
 // ScreenContainer (0x88 bytes); constructor 0x306a20, destructor 0x306a60; points at the current screen.
 class ScreenContainer : public Container {
@@ -462,7 +499,7 @@ public:
     ChildLayoutInstructionBase(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false) { this->Make(k,r0,r1,i0,i1,i2,h,v); }
     // an instruction of a record Rust made (Fn2F6140's child instruction, the percentage layout)
     explicit ChildLayoutInstructionBase(const EeWonLayoutInit& init) { this->Make(init); }
-    virtual ~ChildLayoutInstructionBase();
+    virtual ~ChildLayoutInstructionBase() { ee_won_layout_free(this->mLay); } // its Rust instruction (the list borrows its components)
     virtual void Execute(Component* p) { if (this->mLay) ee_won_layout_call(this->mLay,EeWonLayoutCall::Execute,(intptr_t)p,0); } // 0x30a800 (empty in the base)
     virtual bool UsesComponent(Component* c) { return this->mLay && ee_won_layout_call(this->mLay,EeWonLayoutCall::UsesComponent,(intptr_t)c,0)!=0; } // 0x3a90d0 (false in the base)
     EeWonLayout* mLay;
@@ -470,15 +507,18 @@ public:
     void AddComponent(Component* c) { ee_won_layout_call(this->mLay,EeWonLayoutCall::Add,(intptr_t)c,0); }
 protected:
     // a new instruction of the class: two references (components), three ints and the two flags
-    void Make(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false);
-    void Make(const EeWonLayoutInit& init);
+    // (the record's numbers are layoutobj.rs's; every op an instruction makes is gamehost.rs's in the game)
+    void Make(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false)
+    { this->mLay = ee_won_layout_new_basic(this, NULL, k, r0, r1, i0, i1, i2, h, v); }
+    void Make(const EeWonLayoutInit& init) { this->mLay = ee_won_layout_new(this, NULL, &init); }
 };
 class CenterLayout : public ChildLayoutInstructionBase {
 public:
     CenterLayout(Component* box,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); } // inline (0x388f6d..0x388fb3); the class is 0x20 bytes
     CenterLayout(Component* box,Component* first,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); this->Add(first); } // inline (0x3624e8..0x362530)
     CenterLayout* Add(Component* component) { this->AddComponent(component); return this; }
-    static void Center(Component* inParent, Component* inChild, bool inHorz, bool inVert); // 337690
+    // 337690: centres a child in its parent once (the original's temporary centre layout is the Rust's)
+    static void Center(Component* p, Component* c, bool h, bool v) { ee_won_layout_center(NULL, (intptr_t)p, (intptr_t)c, h, v); }
 };
 // the percentage layout (0x50 bytes in the original, used by ContainerConfig at 0x007885d0; WONPercentLayout.h until
 // R6 WON GUI round 37): PercentLayout(target, PercentLayoutParam(refs[0..3], params[0..7])) (R6 WON GUI round 35: the
@@ -496,10 +536,12 @@ inline void Container::Fn2F6140(Component* child,int flags,Component* reference,
 // from, with one-line forwarders (DialogBehavior.cpp is its host).
 class Dialog : public Container {
 public:
-    Dialog();                               // 0x2f7910 (WONAPI)
-    virtual ~Dialog();
+    // 0x2f7910: focusable, draggable, grabbing its background, kept inside the root window, ignoring Escape (the
+    // Rust dialog: no drag, the Escape result -1, no default button)
+    Dialog() : mDlg(ee_won_dlg_make(static_cast<Component*>(this), NULL, this->mCt)) {}
+    ~Dialog() { ee_won_dlg_free(this->mDlg); } // the Rust dialog gives the default button back
     void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
-    void SetDefaultButton(Button*); // 0x2f79c0: keeps the button (held)
+    inline void SetDefaultButton(Button*); // 0x2f79c0: keeps the button (held)
     bool ActivateDefaultButton() { return this->DCall(EeWonDlgCall::ActivateDefaultButton)!=0; }
     EeWonDialog* mDlg;
 private:
@@ -512,8 +554,9 @@ private:
 class Button : public Component {
 public:
     void Fn2F3440() { this->BCall(EeWonBtnCall::Click); } // 0x2f3440: the click activation (tests the enabled and checked states)
-    Button();                               // 0x2f3070 (WONAPI)
-    virtual ~Button();                      // 0x2f3100 (WONAPI)
+    // 0x2f3070: a button that takes focus (the Rust button: no flags, not pressed, no click sound)
+    Button() : mBtn(ee_won_btn_make(static_cast<Component*>(this), NULL)) {}
+    ~Button() { ee_won_btn_free(this->mBtn); } // 0x2f3100 (the click sound the Rust button's)
     // Button's own virtuals are calls too (R6 WON GUI round 45): a click lets the activation fire (true in the base),
     // the text's hook (empty), the text (empty)
     bool HandleActivate() { return this->KCall(EeWonCompCall::HandleActivate)!=0; } // +0xac (EELobbyColorButton 0x290669)
@@ -532,19 +575,21 @@ public:
     bool IsNoActivate() { return (GetButtonFlags() & 0x200) != 0; }
     bool IsDefaultOnFocus() { return (GetButtonFlags() & 0x400) != 0; }
     unsigned long GetButtonFlags() { return (unsigned long)this->BCall(EeWonBtnCall::GetField,(intptr_t)EeWonBtnField::Flags); }
-    SmartPtr<Sound> mClickSound; // at +0x3c
     EeWonButton* mBtn;
-    void CopyAttributes(Button*); //2f3310
+    // 2f3310: the flags and the click sound
+    void CopyAttributes(Button* f) { this->BCall(EeWonBtnCall::CopyAttributes,(intptr_t)f->mBtn); }
     void ButtonDown() { this->BCall(EeWonBtnCall::ButtonDown); } //2f3660
     void ButtonUp(bool a) { this->BCall(EeWonBtnCall::ButtonUp,a); } //2f36d0
     Button* GetNextRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetNextRadio,f)); } //2f34a0
     Button* GetEndRadio(bool f) { return static_cast<Button*>((Component*)this->BCall(EeWonBtnCall::GetEndRadio,f)); } //2f34e0
     bool IsMouseOver() { return this->BCall(EeWonBtnCall::IsMouseOver)!=0; } //2f3170
     bool IsDefaultButton() { return this->BCall(EeWonBtnCall::IsDefaultButton)!=0; } //2f31b0
-    void SetClickSound(Sound*); //2f3910
+    void SetClickSound(Sound* s) { this->BCall(EeWonBtnCall::SetClickSound,(intptr_t)s); } //2f3910 (held)
 private:
     intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
 };
+template<> struct WONMadeClassOf<Button> { static constexpr EeWonMadeClass k = EeWonMadeClass::Button; };
+inline void Dialog::SetDefaultButton(Button* b) { this->DCall(EeWonDlgCall::SetDefaultButton,(intptr_t)static_cast<Component*>(b)); }
 
 // WrappedText (R6 WON round 38): a whole Rust object since R6 WON GUI round 41 (rust/crates/ee_won_gui/src/wrapobj.rs
 // EeWonWrapRc: the text, the font, the breaks, the size, the maximum width, the wrap and centre settings, CalcWrap
@@ -570,8 +615,11 @@ public:
 // are declared separately below.
 class MSButtonBase : public Button {
 public:
-    MSButtonBase(); // 0x2fe6e0: allocates the WrappedText (0x30 bytes)
-    virtual ~MSButtonBase(); // 0x2fe910, out of line
+    // 0x2fe6e0: unwrapped centred text in the MSButton font, 2-pixel padding (the Rust button holds the colours,
+    // alignments, focus style and pads)
+    MSButtonBase() : mText(WrappedText::New()), mMsb(ee_won_msbtn_new(this, NULL))
+    { this->mText->SetWrap(false); this->mText->SetFont(this->GetNamedFont("MSButton")); }
+    ~MSButtonBase() { ee_won_msbtn_free(this->mMsb); } // 0x2fe910
     void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
     const GUIString& GetText() { return this->mText->GetText(); } //2fe850
     void AdjustHeightToFitText() { this->MCall(EeWonMsBtnCall::AdjustHeightToFitText); } //2fe980
@@ -726,16 +774,13 @@ public:
 // layout point stays a member (the configs and the skins read it).
 class TabCtrl;
 class LayoutPoint;
-class TabBar : public Container {
-public:
-    explicit TabBar(EeWonTabCtrl*); // the Rust control it is the bar of (NULL: none)
-    virtual ~TabBar(); // the implicit destructor (0x3081f0): the Rust bar gives the buttons back
-    EeWonTabBar* mBar;
-};
+// (TabBar is Rust-made: compmade.rs, R6 WON GUI round 46)
 class TabCtrl : public Container {
 public:
-    TabCtrl();
-    virtual ~TabCtrl(); // the implicit destructor (0x301340): the Rust control gives the arrows back
+    // 5-pixel padding and no tabs: the Rust control makes its tab bars and their containers, holds them, sets them up
+    // and adds them with the page area's layout point (tabobj.rs make_parts; its parts Rust-made, gamehost.rs)
+    TabCtrl() { ee_won_tab_make(static_cast<Component*>(this), NULL, this->mCt, &this->mTab); }
+    ~TabCtrl() { ee_won_tab_free(this->mTab); } // (0x301340) the Rust control gives the arrows back
     void CopyAttributes(TabCtrl* from) { this->TCall(EeWonTabCall::CopyAttributes,(intptr_t)from->mTab); }
     void SetTabArrows(Button* l,Button* r) { this->TCall(EeWonTabCall::SetTabArrows,(intptr_t)static_cast<Component*>(l),(intptr_t)static_cast<Component*>(r)); }
     void SetCurTab(int id,bool f) { this->TCall(EeWonTabCall::SetCurTab,id,f); }
@@ -812,8 +857,10 @@ public:
 class Scroller;
 class ComboBox : public Container {
 public:
-    ComboBox();
-    virtual ~ComboBox(); // 0x2f3a50: the Rust combo box leaves its list box's listeners
+    // takes focus and passes input to its children (the Rust combo box: the list hidden, a 200 x 150 list box; its
+    // parts read in place, records.rs; its host's cases gamehost.rs's)
+    ComboBox() : mCombo(ee_won_combo_make(static_cast<Component*>(this), NULL, this->mCt)) {}
+    ~ComboBox() { ee_won_combo_free(this->mCombo); } // 0x2f3a50: the Rust combo box leaves its list box's listeners
     ListItem* AddString(const GUIString& s,int pos=-1) { return (ListItem*)this->BCall(EeWonComboCall::AddString,(intptr_t)&s,pos); }
     void InsertItem(TextListItem* item,int pos=-1) { this->BCall(EeWonComboCall::InsertItem,(intptr_t)item,pos); }
     void DeleteItem(int pos) { this->BCall(EeWonComboCall::DeleteItem,pos); }
@@ -821,7 +868,8 @@ public:
     void Clear(bool input=true) { this->BCall(EeWonComboCall::Clear,input); }
     int GetSelItem() { return (int)this->BCall(EeWonComboCall::GetSelItem); }
     void SetSelItem(int pos,bool notify=false) { this->BCall(EeWonComboCall::SetSelItem,pos,notify); }
-    void SetListBox(Scroller* s);
+    // the popup list box; the list area attached to it if it is not already its scroll area
+    void SetListBox(Scroller* s) { this->BCall(EeWonComboCall::SetListBox,(intptr_t)static_cast<Component*>(s)); }
     void AddControls() { this->BCall(EeWonComboCall::AddControls); }
     void CalcListBoxSize() { this->BCall(EeWonComboCall::CalcListBoxSize); }
     void SetInputBoxToListSelection(bool active=false,bool fire=true) { this->BCall(EeWonComboCall::SetInputBoxToListSelection,active,fire); }
@@ -917,7 +965,7 @@ public:
 template<class T>
 T SafeConfigGetComponent(Component *theComponent, const char *theName)
 {
-	T aComp = dynamic_cast<T>(theComponent);
+	T aComp = WONCompCast<std::remove_pointer_t<T>>(theComponent);
 	if(aComp==NULL)
 		throw ConfigObjectException(std::string("Invalid ") + theName);
 
@@ -934,7 +982,7 @@ void ComponentConfigMissing(const std::string& inName, const char* inFile, int i
 template <class T> void SafeGetComponent(ComponentConfig* inConfig, SmartPtr<T>& outPtr, const char* inName,
                                          const char* inFile, int inLine)
 {
-    T* aComponent = dynamic_cast<T*>(ComponentConfigGet(inConfig, inName));
+    T* aComponent = WONCompCast<T>(ComponentConfigGet(inConfig, inName));
     if (aComponent == NULL)
         ComponentConfigMissing(inName, inFile, inLine);
     outPtr = aComponent;
@@ -1017,8 +1065,15 @@ private:
 // MouseEnter, which only called the container's.
 class RootContainer : public Container {
 public:
-    RootContainer(Window*);
-    virtual ~RootContainer();
+    // the top-level container of a window: arrow cursor, window dragging allowed, tab focus kept inside (the Rust
+    // root: no invalid rectangle, no cursor component, no drag, no background)
+    explicit RootContainer(Window* w) : mWindow(w), mRootObj(ee_won_root_new(static_cast<Component*>(this), NULL, this->mCt))
+    {
+        this->SetDefaultCursor(Cursor::GetStandardCursor(StandardCursor_Arrow));
+        this->SetComponentFlags(0x8 | 0x40000, true);
+        this->SetIsolateTabFocus(true);
+    }
+    ~RootContainer() { ee_won_root_free(this->mRootObj); } // the queued backgrounds' images given back
     // (its overrides of Component's virtuals and of RemoveChild are the Rust root's calls: Component's and the
     // container's entries run them through the container's link to it, R6 WON GUI round 38)
     void AddBG(BackgroundGrabber* g) { ee_won_root_call(this->mRootObj,EeWonRootCall::AddBG,(intptr_t)g,0,0); } //304510
@@ -1599,14 +1654,15 @@ class PopupMenu;
 class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
-    MenuItem(const GUIString&);
+    // an enabled menu item with the text and menu id 0 (its listener, never set, went: R6 WON GUI round 43)
+    MenuItem(const GUIString& text) : TextListItem(text), EeWonMenuItemRec{0, false} { this->mKind = EeWonListItemKind::Menu; }
     SmartPtr<PopupMenu> mSubMenu;            // +28
 };
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
 // ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
 class ComponentListItem : public ListItem, public EeWonCompListItemRec {
 protected:
-    virtual ~ComponentListItem(); // explicit destructor, at 0x006fdaa0
+    ~ComponentListItem() {} // explicit destructor, at 0x006fdaa0: its component released
 public:
     ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
         :EeWonCompListItemRec{sizable},mComponent(component) { this->mKind=EeWonListItemKind::Component; this->mSelectable=selectable; }
@@ -1681,7 +1737,8 @@ public:
     ListArea(); // at 0x006fa570 in the original
     virtual ~ListArea();
     typedef int (*SortFunc)(ListArea*, const ListItem*, const ListItem*);
-    static int NumberSortFunc(ListArea*,const ListItem*,const ListItem*);
+    // compares two text items by the numbers their texts start with
+    static int NumberSortFunc(ListArea*,const ListItem* l,const ListItem* r) { return ((const TextListItem*)l)->mText.ToInt(0)-((const TextListItem*)r)->mText.ToInt(0); }
     // (LineSortPred, DefaultSortFunc and GetSortFunc, the sort's order, are itemobj.rs's: R6 WON GUI round 43)
     virtual void AdjustPosition(bool b) { this->Call(EeWonListCall::AdjustPosition,b); }
     virtual void ScrollPaint(Graphics& g) { this->Call(EeWonListCall::ScrollPaint,(intptr_t)&g); }
@@ -1712,7 +1769,7 @@ public:
     void RewindSelections() { this->Call(EeWonListCall::RewindSelections); }
     bool HasMoreSelections() { return this->Call(EeWonListCall::HasMoreSelections)!=0; }
     ListItem* GetNextSelection() { return (ListItem*)this->Call(EeWonListCall::GetNextSelection); }
-    int GetTextColor(); //2fb520
+    int GetTextColor() { return this->mTextColor; } //2fb520
     ListItem* FindSelectableItem(int start,bool up,bool opposite=true) { return (ListItem*)this->Call(EeWonListCall::FindSelectableItem,start,up,opposite); }
     bool ListFlagSet(int flags) { return (this->Call(EeWonListCall::ListFlags)&flags)!=0; }
     ListItem* GetSelItem() { return (ListItem*)this->Call(EeWonListCall::SelItem); }
@@ -1785,8 +1842,18 @@ public:
     PopupMenu(); // 0x2fd150: default configuration
     virtual ~PopupMenu();
     virtual void ListSelChangedHook() { this->PCall(EeWonMenuCall::ListSelChangedHook); }
-    MenuItem* AddItem(const GUIString&,int); //2fd440,ret8
-    MenuItem* AddItem(const GUIString&,NativeImage*,int); //2fd480,ret10 (the listener, always NULL, went: R6 WON GUI round 43)
+    // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
+    MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
+    // 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
+    MenuItem* AddItem(const GUIString& t,NativeImage* icon,int id)
+    {
+        SmartPtr<MenuItem> item=new MenuItem(t);
+        item->mMenuId=id;
+        item->mImage=icon;
+        this->InsertItem(item.get());
+        this->SetSizeEqualToTotal(-1,-1);
+        return item.get();
+    }
     void AddSeperator(); //2fd8b0,ret0
     void EndSubMenu() { this->PCall(EeWonMenuCall::EndSubMenu); }
     void CheckSubMenu() { this->PCall(EeWonMenuCall::CheckSubMenu); }
@@ -1930,6 +1997,52 @@ protected:
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };
+
+// Component's fonts: the root window's (ComponentLifetime.cpp until R6 WON GUI round 46)
+inline SmartPtr<Font> Component::GetFont(const FontDescriptor& d) { return this->GetRoot()->GetFont(d); }
+inline Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
+inline Font* Component::GetNamedFont(const std::string& n) { return this->GetRoot()->GetWindowManager()->GetNamedFont(n); }
+inline Font* Component::GetDefaultFontMod(int s,int z) { return this->GetRoot()->GetWindowManager()->GetDefaultFontMod(s,z); }
+// Background's constructors over its record's defaults (Init, 0x335cb0; its paint WONLobbyBackground.h's): the standard colour 13, a tiled image, a fill and border colour, a painted component
+inline Background::Background() : EeWonBackgroundRec{(int)0x8000000d, -1, true, false, false} {}
+inline Background::Background(Image* i) : EeWonBackgroundRec{-1, -1, true, false, false}, mImage(i) {}
+inline Background::Background(int c, int b) : EeWonBackgroundRec{c, b, true, false, false} {}
+inline Background::Background(Component* c) : EeWonBackgroundRec{-1, -1, true, false, false}, mComponent(c) {}
+
+// where the Rust objects read these classes' members in place in the game (records.rs's offsets, handed to them by
+// gamehost.rs: R6 WON GUI round 46; the members are one pointer each unless named)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+#define EE_WON_AT(T, m, at) static_assert(offsetof(T, m) == (at), #T "::" #m " (records.rs)");
+#define EE_WON_P sizeof(void*)
+EE_WON_AT(Container, mCt, EE_WON_COMPONENT_SIZE - EE_WON_P) EE_WON_AT(Button, mBtn, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(RootContainer, mWindow, EE_WON_ROOT_WINDOW_AT)
+EE_WON_AT(ComboBox, mEdit, EE_WON_COMBO_PARTS_AT) EE_WON_AT(ComboBox, mButton, EE_WON_COMBO_PARTS_AT + EE_WON_P)
+EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(ComboBox, mListArea, EE_WON_COMBO_PARTS_AT + 3 * EE_WON_P)
+EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
+EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
+EE_WON_AT(ListArea, mFont, EE_WON_LIST_AREA_FONT_AT) EE_WON_AT(ListArea, mSelColor, EE_WON_LIST_AREA_FONT_AT + EE_WON_P)
+EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
+EE_WON_AT(ScrollArea, mViewport, EE_WON_SCROLL_AREA_VIEWPORT_AT) EE_WON_AT(ScrollArea, mBackground, EE_WON_SCROLL_AREA_VIEWPORT_AT + EE_WON_P)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
+EE_WON_AT(ListAreaToolTip, mListArea, EE_WON_TIP_LIST_AREA_AT) EE_WON_AT(ListAreaToolTip, mItem, EE_WON_TIP_LIST_AREA_AT + EE_WON_P)
+EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
+EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
+EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
+EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
+EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
+EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
+static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
+              "the members' sizes (records.rs)");
+static_assert(StandardColor_Text == 14, "msbtnobj.rs SYS_TEXT");
+static_assert(StandardColor_ToolTipBack == EE_WON_TIP_COLOR_BACK && StandardColor_ToolTipText == EE_WON_TIP_COLOR_TEXT, "tipobj.rs colours");
+EE_WON_AT(ListItem, mSelected, EE_WON_LIST_ITEM_AT) EE_WON_AT(TextListItem, mColor, EE_WON_TEXT_LIST_ITEM_AT)
+EE_WON_AT(MenuItem, mMenuId, EE_WON_MENU_ITEM_AT) EE_WON_AT(ComponentListItem, mIsSizable, EE_WON_COMP_LIST_ITEM_AT)
+EE_WON_AT(ListArea, mTextColor, EE_WON_LIST_AREA_AT) EE_WON_AT(Background, mColor, EE_WON_BACKGROUND_AT)
+static_assert(offsetof(Cursor, mRust) == EE_WON_CURSOR_RUST_AT && sizeof(WONRectangle) == sizeof(EeWonRect),
+              "a cursor's Rust cursor (gamewin.rs), the rectangles (compobj.rs)");
+#pragma clang diagnostic pop
 }
 
 #endif

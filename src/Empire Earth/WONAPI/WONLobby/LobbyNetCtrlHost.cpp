@@ -256,8 +256,8 @@ static intptr_t CfgRdHost(void* inCfg, EeWonLobbyCfgRdOp inOp, intptr_t a, intpt
     case Op::ServerPushColumn: return (intptr_t)(aList->Cfg(EeWonLobbyCtlCfg::PushColumn, a, b));
     case Op::ServerAddColumnText: return (intptr_t)(CfgAddColumn(aList, (std::string)Txt(a)));
     case Op::ServerAddGameOption: LobbyAddGameOption(Txt(a), Txt(b), false); return 0;
-    case Op::AsMultiList: return (intptr_t)(dynamic_cast<MultiListArea*>((Component*)a));
-    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = dynamic_cast<MultiListHeader*>((Component*)a));
+    case Op::AsMultiList: return (intptr_t)(WONCompCast<MultiListArea>((Component*)a));
+    case Op::ServerHeaderFrom: return (intptr_t)(sl->mHeader = WONCompCast<MultiListHeader>((Component*)a));
     case Op::ServerHeaderIsNull: return (sl->mHeader == NULL) ? 1 : 0;
     case Op::ReadCombo: return WON_GUARDED(SafeConfigGetComponent<ComboBox*>(c->ReadComponent(), "ComboBox"));
     case Op::ServerColumnsInc: ((MultiListArea*)a)->SetNumColumns(++sl->mNumColumns); return 0;
@@ -286,7 +286,7 @@ bool LobbyCfgNamed(ComponentConfig* c, const std::string& k, int& v) { return Wo
 // a control's slot looked up in its config as its type (the original's lookups)
 template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
 {
-    T* aComponent = dynamic_cast<T*>(ComponentConfigGet(inConfig, inSlot->name));
+    T* aComponent = WONCompCast<T>(ComponentConfigGet(inConfig, inSlot->name));
     if (aComponent == NULL)
         ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
     return aComponent;
@@ -338,7 +338,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::FindOptional: {
         const EeWonLobbyCtlSlot* aSlot = ee_won_lobbyctl_slot((uint32_t)b);
         Component* aFound = reinterpret_cast<ComponentConfig*>(a)->Fn386860(aSlot->name);
-        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)dynamic_cast<Button*>(aFound);
+        return aSlot->ty == EeWonLobbyCtlType::Component ? (intptr_t)aFound : (intptr_t)WONCompCast<Button>(aFound);
     }
     case Op::AddRef: reinterpret_cast<RefCount*>(a)->AddRef(); return 0;   // (when the Rust does not answer it)
     case Op::Release: reinterpret_cast<RefCount*>(a)->Release(); return 0;
@@ -369,7 +369,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BroadcastWhisper:
         LobbyBroadcastEvent(SetChatInputEvent(2, aClient->GetName(), (int)b, false), true);
         return 0;
-    case Op::ButtonOf: return (intptr_t)dynamic_cast<Button*>(aComp);
+    case Op::ButtonOf: return (intptr_t)WONCompCast<Button>(aComp);
     case Op::ComboShowTabSelect: aCombo->SetTextAndSel(LobbyGetTabSelect(), false); return 0;
     case Op::SaveTabSelect: LobbySetTabSelect(aCombo->mEdit->GetText()); return 0;
     case Op::SaveLanName: LobbySetLanName(aCombo->mEdit->GetText()); return 0;
@@ -388,8 +388,8 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::LabelSetPublicAddress: aLabel->SetText(LobbyGetPublicAddress().GetHostString(true), true); return 0;
     // EELobbyGameOptionsCtrl
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
-    case Op::IsButton: return dynamic_cast<Button*>(aComp) != NULL ? 1 : 0;
-    case Op::IsCombo: return dynamic_cast<ComboBox*>(aComp) != NULL ? 1 : 0;
+    case Op::IsButton: return WONCompCast<Button>(aComp) != NULL ? 1 : 0;
+    case Op::IsCombo: return WONCompCast<ComboBox>(aComp) != NULL ? 1 : 0;
     case Op::FillMapTypes: EELobbyFillMapTypeCombo(aCombo); return 0;
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
     case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
@@ -532,7 +532,7 @@ ImageTextButton::ImageTextButton(const GUIString& text) {
 }
 // Draws the button image, then its caption in black, shifted one pixel while the button is held down
 void ImageTextButton::Paint(Graphics& g) {
-    ImageButton::Paint(g);
+    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); // ImageButton's (its Rust layer, below this hook)
     int down=this->IsPressed()?1:0;
     g.SetFont(this->mFont.get());
     g.SetColor(0);

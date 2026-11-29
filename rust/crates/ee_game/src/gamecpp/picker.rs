@@ -305,7 +305,7 @@ fn find_unit(picker: P, point: *const Ge2DPoint, prefer_resources: c_long) -> P 
         viewport: unsafe { *(hp(O::PzViewport, picker, &[]) as *const GeViewport) },
         orthographic: h(O::PzOrthographic, picker, &[]) != 0,
         show_hidden: h(O::PzShowHidden, picker, &[]) != 0,
-        free_camera: h(O::FxFreeCamera, 0, &[]) != 0,
+        free_camera: super::globals::get!(gFreeCamera),
         window_width: h(O::PzWindowWidth, 0, &[]) as u32,
     };
     let (e, n) = entries(picker);

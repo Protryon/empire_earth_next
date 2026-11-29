@@ -183,6 +183,8 @@ struct WONShell {
 static intptr_t WONShellFrameOp(Component* c, EeWonShellOp, const WONFrame& f) { tr(P(c) + ".SetFrame(" + P(f) + ")"); return 0; }
 typedef Component Container; typedef Component Button; typedef Component Scroller; typedef Component MultiListArea;
 typedef Component ScrollArea; typedef Component ListArea; typedef Component InputBox; typedef Component Splitter;
+// the game's dynamic_cast of a component that Rust may have made (WONLobbyGUI.h, R6 WON GUI round 46): the stand-ins' own
+template<class T> T* WONCompCast(Component* c) { return dynamic_cast<T*>(c); }
 typedef Component WONButton; typedef Component WONSimpleButton; typedef Component WONHeaderButton; typedef Component WONScrollbar;
 typedef Component WONScrollContainer; typedef Component WONListCtrl; typedef Component WONTabCtrl; typedef Component WONComboBox;
 typedef Component WONFrameComponent;

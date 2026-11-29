@@ -223,7 +223,7 @@ pub fn control_with_event(form: u32, code: u32) -> c_long {
 
 /// The physics' clock and state.
 pub fn physics() -> EeSimDriverPhysics {
-    let mut p = EeSimDriverPhysics { present: gc::h(gc::O::RcPhysicsPresent, 0, &[]) != 0, ..Default::default() };
+    let mut p = EeSimDriverPhysics { present: gc::globals::have!(gPhysics), ..Default::default() };
     if !p.present {
         return p;
     }

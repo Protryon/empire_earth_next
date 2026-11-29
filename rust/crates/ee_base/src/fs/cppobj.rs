@@ -1,7 +1,7 @@
 //! The File System's C++ object calls (LLE round 13): what the moved bodies of `FSChunk` (its persistent loads and
 //! saves), `FSPersistentList` (the default objects, the registration) and `FSArchive::FindFile` (the member's new
-//! `FSMemoryFile`) make on C++ objects, as a table of one-statement C++ calls that File System.cpp registers once
-//! (`ee_fs_cpp_register`), as [`crate::fs::cppfile`]'s file calls are.
+//! `FSMemoryFile`) make on C++ objects, as a table of one-statement C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h)
+//! that the C++ entry points reaching them hand over first (`ee_fs_cpp_register`).
 
 #![allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 
@@ -17,7 +17,7 @@ use crate::fs::spec::EeFsString;
 use crate::fs::status;
 use crate::ustring::{ee_ustring_change_case, ee_ustring_init_copy};
 
-/// The C++ calls (File System.cpp): each the one call it names. `p` is an `FSPersistent*`.
+/// The C++ calls (`kFSCppCalls`, lle/FSMemoryFile.h): each the one call it names. `p` is an `FSPersistent*`.
 #[repr(C)]
 pub struct EeFsCppCalls {
     /// `new FSMemoryFile(state, true)` (the memory file owns the state).
@@ -36,7 +36,8 @@ pub struct EeFsCppCalls {
 
 static CALLS: AtomicPtr<EeFsCppCalls> = AtomicPtr::new(ptr::null_mut());
 
-/// Registers the C++ calls (File System.cpp's static initializer); returns true.
+/// Registers the C++ calls (the C++ entry points' first statement: `RegisterPersistent`, `SavePersistentToChunk`,
+/// `FSArchive::FindFile`); returns true.
 ///
 /// # Safety
 /// `calls` lives for the rest of the process.
