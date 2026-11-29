@@ -627,7 +627,7 @@ struct EeRtsPhysicsFields {
   class TSEvent *mThreadDone;
   class TSEvent *mTimerTick;
   /// the ctor's timer
-  EeTimeTimer *mTimer;
+  struct EeTimeTimer *mTimer;
   class TSCriticalSection *mServerMessageQueueLock;
 };
 

@@ -14,9 +14,8 @@ use core::ffi::{c_char, c_long, c_ulong, c_void};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
-use ee_base::time::EeTimeTimer;
 
-use crate::rts::cxx::{EeCxxRtsGraphics, EeCxxTsCriticalSection, EeCxxTsEvent, EeCxxTsThread};
+use crate::rts::cxx::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsCriticalSection, EeCxxTsEvent, EeCxxTsThread};
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -51,7 +50,7 @@ pub struct EeRtsPhysicsFields {
     pub mThreadDone: *mut EeCxxTsEvent,
     pub mTimerTick: *mut EeCxxTsEvent,
     /// the ctor's timer
-    pub mTimer: *mut EeTimeTimer,
+    pub mTimer: *mut EeCxxTimeTimer,
     pub mServerMessageQueueLock: *mut EeCxxTsCriticalSection,
 }
 
@@ -148,7 +147,7 @@ mod rust {
     }
     pub fn set_timer(physics: usize, timer: usize) {
         // SAFETY: as `thread_slot`
-        unsafe { (*f(physics)).mTimer = timer as *mut EeTimeTimer };
+        unsafe { (*f(physics)).mTimer = timer as *mut EeCxxTimeTimer };
     }
     pub fn timer(physics: usize) -> *mut c_void {
         // SAFETY: as `thread_slot`

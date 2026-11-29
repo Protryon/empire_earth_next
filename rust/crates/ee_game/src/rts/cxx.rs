@@ -49,3 +49,8 @@ pub struct EeCxxUiManager {
 pub struct EeCxxGfxMouseFrame {
     _opaque: [u8; 0],
 }
+/// ee_base time's `EeTimeTimer` (not `#[repr(C)]`), as the physics' record holds it (renamed `struct EeTimeTimer`).
+#[repr(C)]
+pub struct EeCxxTimeTimer {
+    _opaque: [u8; 0],
+}
