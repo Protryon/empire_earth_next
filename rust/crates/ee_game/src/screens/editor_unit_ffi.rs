@@ -33,7 +33,8 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
     // SAFETY: (every read) the live object's record, as the C++ statements read it
     unsafe {
         let node = || {
-            &*((*ee_sim::tech::tree_objects::node(p[1] as usize)).mData as *const ee_sim::tech::nodes::EeTechNodeDataFields)
+            &*((*ee_sim::tech::tree_objects::node(p[1] as usize)).mData
+                as *const ee_sim::tech::nodes::EeTechNodeDataFields)
         };
         const GATE: core::ffi::c_ulong = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as core::ffi::c_ulong;
         // `gUnitClassTable[k]` (None for an empty slot)

@@ -433,9 +433,9 @@ pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 pub(crate) mod icon_bar_ops;
 pub(crate) mod lobby_calls;
+pub(crate) mod obj_direct;
 #[cfg(not(test))]
 pub(crate) mod player_direct;
-pub(crate) mod obj_direct;
 pub(crate) mod portrait_calls;
 pub(crate) mod post_game_calls;
 pub(crate) mod sci_calls;
