@@ -17,7 +17,7 @@ ImageTextButton::ImageTextButton(const GUIString& text) {
 }
 // Draws the button image, then its caption in black, shifted one pixel while the button is held down
 void ImageTextButton::Paint(Graphics& g) {
-    ImageButton::Paint(g);
+    this->BaseCall(EeWonCompCall::Paint, (intptr_t)&g); // ImageButton's (its Rust layer, below this hook)
     int down=this->IsPressed()?1:0;
     g.SetFont(this->mFont.get());
     g.SetColor(0);

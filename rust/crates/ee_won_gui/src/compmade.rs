@@ -176,3 +176,65 @@ pub(crate) unsafe fn free(p: *mut c_void) {
     // SAFETY: the contract
     drop(unsafe { Box::from_raw(p as *mut Made) });
 }
+
+/// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
+pub const EE_WON_RC_TEXT_ITEM: u32 = 11;
+
+/// A Rust-made `TextListItem` (R6 WON GUI round 46: the combo box's `InsertString`): RefCount's head, ListItem's and
+/// TextListItem's records, then `mText`, `mFont` and `mImage` (one held pointer each), as the C++ class lays them out
+/// (records.rs's offsets, asserted by WONLobbyGUI.h). An item's virtuals are its kind's (itemobj.rs), so C++ and Rust
+/// read it as the class; a `dynamic_cast` of a list item is its kind's test.
+#[repr(C)]
+struct MadeTextItem {
+    vtable: *const c_void,
+    refs: i32,
+    kind: u32,
+    item: crate::records::EeWonListItemRec,
+    text_rec: crate::records::EeWonTextListItemRec,
+    text: isize,
+    font: isize,
+    image: isize,
+}
+const _: () = assert!(std::mem::offset_of!(MadeTextItem, item) == crate::records::EE_WON_LIST_ITEM_AT);
+const _: () = assert!(std::mem::offset_of!(MadeTextItem, text_rec) == crate::records::EE_WON_TEXT_LIST_ITEM_AT);
+const _: () = assert!(std::mem::offset_of!(MadeTextItem, text) == crate::records::EE_WON_TEXT_ITEM_TEXT_AT);
+
+/// `new TextListItem(*text)` (`text` a `const GUIString*`): unselected, selectable, the list's colour (-1), the
+/// text's data held, no font, no image; no reference to the item yet.
+pub(crate) fn new_text_item(text: isize) -> isize {
+    // SAFETY: a live GUIString: its one member, the held data
+    let data = unsafe { *(text as *const isize) };
+    if data != 0 {
+        crate::gamewin::rf(data, true);
+    }
+    let item = crate::records::EeWonListItemRec {
+        mSelectable: true,
+        mKind: crate::records::EeWonListItemKind::Text,
+        ..Default::default()
+    };
+    let t = MadeTextItem {
+        vtable: std::ptr::null(),
+        refs: 0,
+        kind: EE_WON_RC_TEXT_ITEM,
+        item,
+        text_rec: crate::records::EeWonTextListItemRec { mColor: -1 },
+        text: data,
+        font: 0,
+        image: 0,
+    };
+    Box::into_raw(Box::new(t)) as isize
+}
+
+/// A Rust-made text item freed at its last reference: its text, font and image given back.
+///
+/// # Safety
+/// `p` came from `new_text_item` and is not used again.
+pub(crate) unsafe fn free_text_item(p: *mut c_void) {
+    // SAFETY: the contract: made by Box
+    let t = unsafe { Box::from_raw(p as *mut MadeTextItem) };
+    for o in [t.text, t.font, t.image] {
+        if o != 0 {
+            crate::gamewin::rf(o, false);
+        }
+    }
+}

@@ -7,6 +7,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
+constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {

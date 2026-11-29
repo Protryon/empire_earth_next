@@ -680,8 +680,9 @@ static intptr_t LogicMgrHost(EeWonLogicMgrOp inOp, intptr_t a, intptr_t b)
     case Op::Reset: return WON_GUARDED_V(aLogic->Reset());
     case Op::ClickItem: return aClick->mEv.item;
     case Op::ClickButton: return aClick->mEv.button;
-    case Op::IsMenuItem: return dynamic_cast<MenuItem*>(reinterpret_cast<ListItem*>(a)) != NULL ? 1 : 0;
-    case Op::MenuId: return dynamic_cast<MenuItem*>(reinterpret_cast<ListItem*>(a))->mMenuId;
+    // (a list item's class is its kind: a Rust-made item has no vtable, R6 WON GUI round 46)
+    case Op::IsMenuItem: return a != 0 && reinterpret_cast<ListItem*>(a)->mKind == EeWonListItemKind::Menu ? 1 : 0;
+    case Op::MenuId: return static_cast<MenuItem*>(reinterpret_cast<ListItem*>(a))->mMenuId;
     case Op::ControlId: return reinterpret_cast<ComponentEvent*>(a)->GetControlId();
     }
     return 0;

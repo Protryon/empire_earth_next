@@ -122,6 +122,10 @@ struct Host {
 
 impl Host {
     fn op(&self, w: EeWonSkinLay, b: isize, c: isize, d: isize) -> isize {
+        // the game's own (R6 WON GUI round 46: SkinnedContainers.cpp's host went)
+        if let Some(r) = crate::gamehost::skin_op(self.me as isize, w as isize, b, c, d) {
+            return r;
+        }
         match self.host {
             // SAFETY: the host was given with this component
             Some(h) => unsafe { h(self.me, Op::SkinLay, w as isize, b, c, d) },

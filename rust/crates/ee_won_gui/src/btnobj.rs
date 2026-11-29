@@ -667,6 +667,38 @@ pub unsafe extern "C" fn ee_won_btn_image_init(btn: *const EeWonButton, componen
     let k = crate::compobj::comp();
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_FOCUS, true);
     k.set_flags(component as isize, crate::compobj::EE_WON_COMP_FLAG_WANT_TAB_FOCUS, false);
+    // its overrides, the size and the paint: its layer in the game (R6 WON GUI round 46: the C++ hook layer went)
+    crate::compkind::push_game(component, Some(imgbtn_layer), btn as *const c_void);
+}
+
+/// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
+#[no_mangle]
+pub extern "C" fn ee_won_btn_image_free(component: *mut c_void) {
+    crate::compkind::pop(component as isize, Some(imgbtn_layer));
+}
+
+/// ImageButton's overrides: `GetDesiredSize` (the largest of its five images) and `Paint` (the image of the state;
+/// leafpaint.rs over its members in place).
+unsafe extern "C" fn imgbtn_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: crate::compobj::EeWonCompCall,
+    a: isize,
+    b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    use crate::compobj::EeWonCompCall as K;
+    use crate::leafpaint::{ee_won_leaf_call, EeWonLeafCall as L};
+    // SAFETY: the layer's live image button; the calls' arguments as the dispatch passes them
+    unsafe {
+        match k {
+            K::DesiredSize => ee_won_leaf_call(me, None, L::ImageButtonSize, a, b),
+            K::Paint => ee_won_leaf_call(me, None, L::ImageButtonPaint, a, 0),
+            _ => *done = false,
+        }
+    }
+    0
 }
 
 /// Frees a Rust Button (the original's destructor had no statement).

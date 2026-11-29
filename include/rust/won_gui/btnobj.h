@@ -110,6 +110,9 @@ EeWonButton *ee_won_btn_make(void *component,
 void ee_won_btn_image_init(const EeWonButton *btn,
                            void *component);
 
+/// `ImageButton::~ImageButton`: its layer popped (calls made while its bases are destroyed reach theirs).
+void ee_won_btn_image_free(void *component);
+
 /// Frees a Rust Button (the original's destructor had no statement).
 ///
 /// # Safety

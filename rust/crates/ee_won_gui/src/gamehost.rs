@@ -42,7 +42,7 @@ unsafe fn member(c: isize, at: usize) -> isize {
 }
 
 /// The component host's ops in the game (compobj.rs `EeWonComp`, `b` the receiver).
-pub(crate) fn comp_op(k: K, b: isize, c: isize, _d: isize) -> Option<isize> {
+pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
     if !crate::compobj::is_real_game() {
         return None;
     }
@@ -66,6 +66,29 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, _d: isize) -> Option<isize> {
                 unsafe { crate::rootobj::ee_won_root_call(r, crate::rootobj::EeWonRootCall::AddBG, c, 0, 0) };
             }
             0
+        }
+        // a background grabber `b`'s methods: its Rust grabber's (`BackgroundGrabber::mRust`, after its image and
+        // debug window)
+        K::GSizeChanged | K::GPrePaint | K::GPaint | K::GClear | K::GInvalidate | K::GNeedDrawBG | K::GTranslucent => {
+            use crate::grabobj::{ee_won_grab_call, EeWonGrabCall as Gc};
+            // SAFETY: `b` a live grabber (the ops' contract): its third pointer member
+            let g = unsafe { member(b, 2 * std::mem::size_of::<usize>()) } as *const crate::grabobj::EeWonGrabber;
+            let (call, x, y) = match k {
+                K::GSizeChanged => (Gc::SizeChanged, c, 0),
+                K::GPrePaint => (Gc::PrePaint, c, d),
+                K::GPaint => (Gc::Paint, c, d),
+                K::GClear => (Gc::Clear, 0, 0),
+                K::GInvalidate => (Gc::Invalidate, c, 0),
+                K::GNeedDrawBG => (Gc::NeedDrawBG, 0, 0),
+                _ => (Gc::SetTranslucentColor, c, d),
+            };
+            // SAFETY: the grabber's live Rust grabber
+            let r = unsafe { ee_won_grab_call(g, call, x, y) };
+            if k == K::GNeedDrawBG {
+                isize::from(r != 0)
+            } else {
+                0
+            }
         }
         _ => return None,
     })
@@ -162,6 +185,18 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         }
         // `static_cast<Button*>(a)->GetText() == *(const GUIString*)b`
         Op::TabTextIs => isize::from(crate::guistring::compare(&text(kc(a, KC::ButtonText, 0, 0, 0)), &text(b)) == 0),
+        // ---- the combo box's (ComboBox.cpp's host)
+        // `mListArea->InsertString(*(const GUIString*)a, b)`: `InsertItem(new TextListItem(text), b)`
+        Op::ComboInsertString => {
+            let area = crate::comboobj::game_part(comp, crate::comboobj::PART_LIST_AREA)?;
+            let list = find(area, G::List);
+            if list.is_null() {
+                return Some(0);
+            }
+            let item = crate::compmade::new_text_item(a);
+            // SAFETY: the list area's live Rust list
+            unsafe { crate::listobj::ee_won_list_call(list as _, crate::listobj::EeWonListCall::InsertItem, item, b, 0) }
+        }
         // ---- the parts the widgets make (GuiHost.cpp's)
         Op::NewComponent => crate::compmade::new_component(),
         Op::NewButton => crate::compmade::new_button(),
@@ -247,4 +282,86 @@ pub(crate) fn register_game_layouts() {
         crate::gamewin::ee_won_text_seg_register(&seg);
         crate::gamefwd::ee_won_area_members_register(&area);
     }
+}
+
+/// The skins' layouts' calls in the game (skinlay.rs `EeWonSkinLay` `w` on the receiver `me`; SkinnedContainers.cpp's
+/// host until R6 WON GUI round 46): a scroll container's parts, the moves and sizes of the parts, an input box's pad,
+/// a list's count and width, a multi-column list's column width. The calls the kinds answer themselves (fields,
+/// headers, images) are 0, as the C++ host's were.
+pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Option<isize> {
+    use crate::skinlay::{EeWonSkinLay as L, EeWonSkinLayKind as SK, EeWonSkinPart as SP};
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let call = |o: *const c_void, f: &dyn Fn(*const c_void) -> isize| if o.is_null() { 0 } else { f(o) };
+    // SAFETY (the closures below): each the game's live widget's Rust object of its kind
+    let area_of = |s: isize| {
+        call(find(s, G::Scroller), &|o| unsafe {
+            crate::scrollerobj::ee_won_scroller_call(o as _, crate::scrollerobj::EeWonScrollerCall::GetScrollArea, 0, 0, 0)
+        })
+    };
+    let bar_of = |s: isize, v: bool| {
+        call(find(s, G::Scroller), &|o| unsafe {
+            crate::scrollerobj::ee_won_scroller_call(
+                o as _,
+                crate::scrollerobj::EeWonScrollerCall::GetScrollbar,
+                isize::from(v),
+                0,
+                0,
+            )
+        })
+    };
+    Some(match w {
+        x if x == L::Part as isize => {
+            let scroll = [SK::MsScroll, SK::MsList, SK::WonScroll, SK::WonList, SK::WonListTextHeader, SK::WonListHeader];
+            if !scroll.iter().any(|k| *k as isize == b) {
+                return Some(0);
+            }
+            match c {
+                p if p == SP::ScrollArea as isize => area_of(me),
+                p if p == SP::VertBar as isize => bar_of(me, true),
+                p if p == SP::HorzBar as isize => bar_of(me, false),
+                _ => 0,
+            }
+        }
+        x if x == L::SetPosSize as isize => {
+            // SAFETY: `c` is four ints (the op's contract)
+            let r = unsafe { *(c as *const [i32; 4]) };
+            let s = [r[2], r[3]];
+            kc(b, KC::SetPosSize, r[0] as isize, r[1] as isize, s.as_ptr() as isize);
+            0
+        }
+        x if x == L::DesiredSize as isize => {
+            let wh = c as *mut i32;
+            // SAFETY: `c` is two ints (the op's contract)
+            kc(b, KC::DesiredSize, wh as isize, unsafe { wh.add(1) } as isize, 0);
+            0
+        }
+        x if x == L::SetLeftPad as isize => {
+            call(find(b, G::Input), &|o| unsafe {
+                crate::inputobj::ee_won_input_call(o as _, crate::inputobj::EeWonInputCall::SetLeftPad, c, 0, 0)
+            });
+            0
+        }
+        x if x == L::ListCount as isize => call(find(b, G::List), &|o| unsafe {
+            crate::listobj::ee_won_list_call(o as _, crate::listobj::EeWonListCall::NumItems, 0, 0, 0)
+        }),
+        x if x == L::ListTotalWidth as isize => call(find(b, G::Pane), &|o| unsafe {
+            crate::paneobj::ee_won_pane_call(
+                o as _,
+                crate::paneobj::EeWonPaneCall::GetField,
+                crate::guihost::EeWonGuiField::TotalWidth as isize,
+                0,
+                0,
+            )
+        }) as i32 as isize,
+        x if x == L::SetColumnWidth as isize => {
+            let area = area_of(me);
+            call(find(area, G::Multi), &|o| unsafe {
+                crate::multiobj::ee_won_multi_call(o as _, crate::multiobj::EeWonMultiCall::SetColumnWidth, b, c, 0)
+            });
+            0
+        }
+        _ => 0,
+    })
 }
