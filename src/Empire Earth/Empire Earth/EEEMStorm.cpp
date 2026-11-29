@@ -28,6 +28,8 @@
 #include "ee/EEEnvironmentManager.h"
 #include "ee/EECPASGFlags.h"
 #include "ee/EEEffectManager.h"
+#include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // Constructs the storm's "Storm-Data" key at startup and destroys it at exit (wrapper, constructor, registrar,
 // destructor)
@@ -70,7 +72,7 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DsSetName: S->mName = EEEMStorm::GetTypeName((long)a[0]);
         break;
     case O::DsRandomPlayer: return P64(gWorld.mPlayers[gPhysics->GetRandom(1L, gWorld.mNumPlayers - 1)]);
-    case O::DsRandomTown: return P64(static_cast<EEAIArea*>(PL->GetTown(gPhysics->GetRandom(0L, (long)PL->GetNumTowns() - 1))));
+    case O::DsRandomTown: return P64(static_cast<EEAIArea*>(PL->GetTown(gPhysics->GetRandom(0L, (long)(unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_TOWNS) - 1))));
     case O::DsLargestLand: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryLand)]));
     case O::DsLargestAny: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryNone)]));
     case O::DsLargestWater: return P64(static_cast<EEAIArea*>(gContinentManager.GetContinents()[(unsigned short)gContinentManager.GetLargestContinent(kContinentCategoryWater)]));
@@ -91,7 +93,7 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::DsEffectRelease: ((EEE3DRust*)p)->Release();
         break;
-    case O::DsEffectBounds: S->mStorm->GetBounds(S->mArea);
+    case O::DsEffectBounds: ee_gamecpp_fx_storm_bounds(S->mStorm->mRecord, reinterpret_cast<EeGameCppTileBounds*>(&S->mArea));
         break;
     case O::DsEffectHandle: return ((EEE3DRust*)p)->GetHandle().mValue;
     case O::DsSustain: S->mStorm->mRecord->storm.sustained = a[0] != 0;
@@ -132,4 +134,12 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     }
     return 0;
 }
+
+
+// out of line from ee/EEEMStorm.h (its Rust function headers stay out of it)
+EEEMStorm::EEEMStorm(long inType, EEEnvironmentManager* inManager) : mManager(inManager) { ee_gamecpp_storm_init(this, inType); }
+EEEMStorm::~EEEMStorm() { ee_gamecpp_storm_release(this); }
+long EEEMStorm::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_storm_load(this, &inFile); }
+long EEEMStorm::Restore() { return ee_gamecpp_storm_restore(this); }
+long EEEMStorm::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_storm_save(this, &outFile); }
 

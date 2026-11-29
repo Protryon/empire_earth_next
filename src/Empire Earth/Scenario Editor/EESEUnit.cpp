@@ -10,18 +10,14 @@
 #include "lle/GETextureManager.h"
 #include "lle/GETexture.h"
 #include "lle/GEViewport.h"
-#include "lle/GERhombus.h"
 #include "lle/Input System.h"
-#include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EESEUnit.h"
 #include "ee/EEUIFScenarioEditor.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUnit.h"
@@ -47,7 +43,7 @@ bool EEFindGateWall(const EETileCoordinate& inTile, long& ioDirection);  // 0x21
 #include "ee/EEStringIDs.h"
 #include "ee/EEGraphics.h"
 #include "rust/game/gamecpp.h"
-#include "rust/sim/units.h"
+#include "rust/game/tech_tree.h"
 
 
 
@@ -106,7 +102,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUN_OP_TYPE_MODE: return ee_screens_shell_unit_type_mode();
     case EE_SCREENS_SEUN_OP_LIST_TOP: static_cast<UILBString*>(p[0])->SetScrollBarCurrentRange(0); return 0;
     case EE_SCREENS_SEUN_OP_CARGO_CLEAR: EEUIShell::Op(static_cast<UIControl*>(p[0]), EE_SCREENS_SKOP_CARGO_CLEAR); return 0;
-    case EE_SCREENS_SEUN_OP_SELECTED_COUNT: return (int32_t)SeunEditor(p[1])->GetSelectedUnitCount();
+    case EE_SCREENS_SEUN_OP_SELECTED_COUNT: return (int32_t)(unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(SeunEditor(p[1]))->mRust, -1);
     case EE_SCREENS_SEUN_OP_CARGO_ADD:
         EEUIShell::Op(static_cast<UIControl*>(p[0]), EE_SCREENS_SKOP_CARGO_ADD, (int64_t)SeunEditor(p[1])->GetSelectedUnit((unsigned long)i[0])->mComplexUnit->mCargo[(unsigned long)i[1]]);
         return 0;
@@ -134,7 +130,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         static_cast<GEBitmap*>(p[0])->SetTexture(static_cast<GETexture*>(p[1]), static_cast<UIForm*>(p[2])->GetManager()->GetScreen());
         return 0;
     case EE_SCREENS_SEUNX_BITMAP_RUST: EESEOutSlot(p) = static_cast<GEBitmap*>(p[1])->GetRust(); return 0;
-    case EE_SCREENS_SEUNX_BITMAP_SCALE: static_cast<GEBitmap*>(p[1])->SetXYScale(f[0], f[1]); return 0;
+    case EE_SCREENS_SEUNX_BITMAP_SCALE: ee_ge_bmp_set_xy_scale(static_cast<GEBitmap*>(p[1])->mRust, f[0], f[1]); return 0;
     case EE_SCREENS_SEUNX_TYPE_RADIO:   // i: index, id, checked; f the rectangle
         EESEOutSlot(p) = static_cast<UIRadioButton*>(new EEUIShellRadio(EE_SCREENS_SK_UNIT_TYPE_BUTTON, {}, i[1], UWideString(""), gU531930,
                                                                          EESERect(f), EESEForm(p), i[0], 0, true, i[2] != 0, false));
@@ -174,13 +170,13 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
         EESEOutSlot(p) = gTextureManager->LoadTexture("textures\\scenunit",
                                                GETextureDescription{1, 0, gTexturePixelDepth, 0, false, false, true, false});
         return 0;
-    case EE_SCREENS_SEUNX_TEX_FRAME: static_cast<GETexture*>(p[1])->SetFrame(0); return 0;
+    case EE_SCREENS_SEUNX_TEX_FRAME: ee_ge_tex_set_frame(static_cast<GETexture*>(p[1])->mRust, 0); return 0;
     case EE_SCREENS_SEUNX_TEX_ALPHA: static_cast<GETexture*>(p[1])->SetStageAlphaMode(kStageOpTexture, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_COLOR: static_cast<GETexture*>(p[1])->SetStageColorMode(kStageOpTexture, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_MIN: static_cast<GETexture*>(p[1])->SetStageMinFilterMode(0, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_MAG: static_cast<GETexture*>(p[1])->SetStageMagFilterMode(0, -1); return 0;
     case EE_SCREENS_SEUNX_TEX_MIP: static_cast<GETexture*>(p[1])->SetStageMipFilterMode(kMipFilterNone, -1); return 0;
-    case EE_SCREENS_SEUNX_TEX_BIAS: static_cast<GETexture*>(p[1])->SetStageMipMapBias(-1.0f, -1); return 0;
+    case EE_SCREENS_SEUNX_TEX_BIAS: ee_ge_tex_set_stage_bias(static_cast<GETexture*>(p[1])->mRust, -1.0f); return 0;
     case EE_SCREENS_SEUNX_TEX_WRAP: static_cast<GETexture*>(p[1])->SetStageTextureAddressingMode(kAddressingWrap, -1); return 0;
     case EE_SCREENS_SEUNX_BITMAP_TEXTURE_SCREEN: static_cast<GEBitmap*>(p[1])->SetTexture(static_cast<GETexture*>(p[2]), gScreenIndex); return 0;
     case EE_SCREENS_SEUNX_UPGRADE_PANEL:
@@ -253,7 +249,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_CLASS_IS_GATE: return static_cast<EEUnitClass*>(p[1])->mCategory == kUnitCategoryGate;
     case EE_SCREENS_SEUNX_NODE_KIND: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mKind;
     case EE_SCREENS_SEUNX_NODE_ID: return (int32_t)static_cast<EETechTreeNode*>(p[1])->mData->mID;
-    case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)static_cast<EETechTreeNode*>(p[1])->GetUnitClass(0);
+    case EE_SCREENS_SEUNX_NODE_UNIT_CLASS: return (int32_t)ee_gamecpp_tech_obj_unit_class(static_cast<EETechTreeNode*>(p[1]), 0);
     case EE_SCREENS_SEUNX_WALL_SET_TECH: SeunTab(p[1])->mBuildWall.mTechnology = i[0]; return 0;
     case EE_SCREENS_SEUNX_WALL_INITIALIZE: ee_screens_wall_initialize(&SeunTab(p[1])->mBuildWall, (int32_t)i[0]); return 0;
     case EE_SCREENS_SEUNX_GATE_SET_TECH: SeunTab(p[1])->mBuildGate.mTechnology = i[0]; return 0;
@@ -277,7 +273,7 @@ extern "C" int32_t ee_screenscpp_seunx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEUNX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEUNX_GET_UNIT: EESEOutSlot(p) = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
     case EE_SCREENS_SEUNX_GATE_TECH_OF_UNIT: SeunTab(p[1])->mBuildGate.mTechnology = static_cast<EEUnit*>(p[2])->mUnitClass->mTechnology; return 0;
-    case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = static_cast<EEUnit*>(p[2])->GetTechTreeNode()->GetUnitClass(0); return 0;
+    case EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT: SeunTab(p[1])->mBuildGate.mWallType = ee_gamecpp_tech_obj_unit_class(static_cast<EEUnit*>(p[2])->GetTechTreeNode(), 0); return 0;
     case EE_SCREENS_SEUNX_GATE_CLASS_OF_UNIT: SeunTab(p[1])->mBuildGate.mUnitClass = static_cast<EEUnit*>(p[2])->mUnitClass; return 0;
     case EE_SCREENS_SEUNX_UNIT_KILL: static_cast<EEUnit*>(p[1])->Kill(0, 0, 0); return 0;
     case EE_SCREENS_SEUNX_GATE_INITIALIZE_OF_UNIT:

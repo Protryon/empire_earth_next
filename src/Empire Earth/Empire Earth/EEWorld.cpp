@@ -78,6 +78,11 @@
 #include "rust/sim/ai.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/units.h"
+#include "rust/render/ge.h"
+#include "rust/render/gfx.h"
+#include "rust/sim/astar.h"
+#include "rust/sim/cp.h"
+#include "rust/game/gamecpp.h"
 
 // Unit-local declarations of functions and globals no header declares yet (provisional names)
 extern bool gLocalPlayerOut;                // 0x4e6099 (ee/EEMessage.h)
@@ -171,8 +176,8 @@ void EEWorld::CreateInfluenceTable(EEMap* inMap)
 void EEWorld::CreateMiniMap(EEGameState* inState)
 {
     delete gMiniMap;
-    gMiniMap = new EEMiniMap(GERasterizer::GetActiveRasterizer()->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
-    gMiniMap->SetMap(this->mMap);
+    gMiniMap = new EEMiniMap((static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen(gScreenIndex), 0, static_cast<EEPlayer*>(ee_gamecpp_state_player(inState->mLocalPlayer)));
+    ee_gamecpp_minimap_set_map(gMiniMap, this->mMap);
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
 }
 
@@ -506,7 +511,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::UnSightOffHere: UN->SightOffHere();
         break;
-    case O::UnLink: ((RTSUnit*)p)->Link((RTSUnit*)a[0]);
+    case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
         break;
     case O::UnUnlink: ee_rts_unit_unlink(((RTSUnit*)p));
         break;
@@ -544,7 +549,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::SightRevealScopeNew: return P64(new EESightScope(kSightRevealMap, NULL));   // TSGT (TEST ONLY)
     case O::SightScopeDelete: delete (EESightScope*)p;
         break;
-    case O::InfluenceAddUnit: ((EEInfluenceTable*)p)->AddUnit((EEUnit*)a[0], (long)a[1], (long)a[2]);
+    case O::InfluenceAddUnit: ee_cp_influence_unit(((EEInfluenceTable*)p)->mTable, true, (uint64_t)(uintptr_t)((EEUnit*)a[0]), (int32_t)((long)a[1]), (int32_t)((long)a[2]));
         break;
     case O::MiniMapDelete: delete gMiniMap;
         break;
@@ -552,7 +557,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PickerLock: gUnitPicker.GetLock()->Enter();
         break;
-    case O::PickerReset: gUnitPicker.Reset();
+    case O::PickerReset: ee_gamecpp_picker_reset(&gUnitPicker);
         break;
     case O::PickerUnlock: gUnitPicker.GetLock()->Leave();
         break;
@@ -568,7 +573,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UiSetRandomSeed: gUserInterface->mRandomSeed = (long)a[0];
         break;
     case O::DisplayWeatherEffects: return gDisplayWeatherEffects;
-    case O::EnvSetEnabled: ((EEEnvironmentManager*)p)->SetEnabled(a[0] != 0);
+    case O::EnvSetEnabled: ee_gamecpp_env_set_enabled(((EEEnvironmentManager*)p), a[0] != 0);
         break;
     case O::EnvFnE123D: ((EEEnvironmentManager*)p)->FnE123D();
         break;
@@ -578,9 +583,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PathRequestPending: gPathManager.RequestPendingPaths((EEMap*)a[0]);
         break;
-    case O::EffClearEffects: ((EEEffectManager*)p)->ClearEffects();
+    case O::EffClearEffects: ee_gfx_manager_clear(((EEEffectManager*)p)->mRust);
         break;
-    case O::AeClearEffects: gAEManager.ClearEffects();
+    case O::AeClearEffects: ee_screens_aem_clear_effects((uintptr_t)&gAEManager);
         break;
     case O::CalamitiesDestroy: USingleton<EECalamityManager>::GetInstance()->DestroyCalamities();
         break;
@@ -627,7 +632,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::ClientFastSelect: (static_cast<EEClient*>(gCommunications))->mFastSelectionID = static_cast<EEClient*>(gCommunications)->mFastSelection[(unsigned char)a[0]];
         break;
-    case O::ContinentRestoreRegions: EERestoreContinentRegions();
+    case O::ContinentRestoreRegions: ee_astar_cm_restore_loaded(&gContinentManager.mRecord);
         break;
     case O::ContinentBuildRegions: gContinentManager.BuildRegions((EEMap*)a[0]);
         break;
@@ -687,16 +692,16 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::DumpTerrain: EETerrainTable::DumpAllLoadedMedia(FILE_SPEC);
         break;
-    case O::DumpTextures: gTextureManager->DumpAllLoadedMedia(FILE_SPEC);
+    case O::DumpTextures: ee_ge_texman_dump(gTextureManager->mRust, &FILE_SPEC);
         break;
-    case O::DumpModels: gModelManager->DumpAllLoadedMedia(FILE_SPEC);
+    case O::DumpModels: ee_ge_modman_dump(gModelManager->mRust, &FILE_SPEC);
         break;
     case O::DumpLeakedUnits: EEDumpLeakedUnits(FILE_SPEC);
         break;
     case O::DumpLeakTitle: fprintf(FILE_SPEC, "REFERENCE COUNTED MEMORY LEAKS\n\n");   // the reference-leak report: its title (nothing tracks references)
         break;
     // RecordStatistics' C++ calls and members (gamecpp world_stats.rs; p the world)
-    case O::WsTiles: return W->mMap->GetTileCount();
+    case O::WsTiles: return ee_gamecpp_map_tile_count(W->mMap);
     case O::WsNumPlayers: return W->mNumPlayers;
     case O::WsPlayer: *(EeAppStatsPlayer*)a[2] = {PL0->GetPlayerID(), PL0->IsHuman(), PlatMbsCmp(reinterpret_cast<const unsigned char*>((const char*)PL0->mName), reinterpret_cast<const unsigned char*>((const char*)*(UWideString*)a[1])) == 0, PL0->mObserverMode, PL0->mDisconnected, PL0->mGameResult, PL0->mSavedGroups.mStats};
         break;
@@ -732,21 +737,13 @@ void EEWorld::SetPopulationLimit(unsigned long inLimit) { ee_gamecpp_world_set_c
 void EEWorld::PlaceQueuedUnits() { ee_gamecpp_world_place_queued(this); }
 void EEWorld::ReleaseResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, -1); }
 void EEWorld::AddResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, 1); }
-
-void EEWorld::ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint)
-{ ee_gamecpp_world_screen_to_world((const float(*)[2])&inPoint.mX, (float(*)[3])&outPoint.mX); }
-
-EEPlayer* EEWorld::GetPlayerBySlot(unsigned char inSlot)
-{ return (EEPlayer*)ee_gamecpp_world_player_by_slot(this, inSlot); }
-
-void EEWorld::SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance)
-{ ee_gamecpp_world_set_stance(this, inPlayerID, inOther, inStance); }
-
+void EEWorld::ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint) { ee_gamecpp_world_screen_to_world((const float(*)[2])&inPoint.mX, (float(*)[3])&outPoint.mX); }
+EEPlayer* EEWorld::GetPlayerBySlot(unsigned char inSlot) { return (EEPlayer*)ee_gamecpp_world_player_by_slot(this, inSlot); }
+void EEWorld::SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance) { ee_gamecpp_world_set_stance(this, inPlayerID, inOther, inStance); }
 long EEWorld::PauseGame() { return ee_gamecpp_world_pause(true); }
 void EEWorld::RemoveDisconnectedPlayer(unsigned long inPlayer) { ee_gamecpp_world_remove_disconnected(this, inPlayer); }
 long EEWorld::UnpauseGame() { return ee_gamecpp_world_pause(false); }
 void EEWorld::StartGame(EEGameState* inState, bool inLocked) { ee_gamecpp_world_start_game(this, inState, inLocked); }
-EEGhostUnit* EEWorld::GetGhostUnit(size_t inIndex) { return (EEGhostUnit*)ee_app_ghost_at(inIndex); }
 void EEWorld::ActivateUnit(EEComplexUnit* inUnit) { ee_gamecpp_world_activate(inUnit); }
 void EEWorld::DeactivateUnit(EEComplexUnit* inUnit) { ee_gamecpp_world_deactivate(inUnit); }
 unsigned long EEWorld::GetResourceUsers(EEUnit* inUnit) { return ee_gamecpp_world_resource_users(this, inUnit, 0); }

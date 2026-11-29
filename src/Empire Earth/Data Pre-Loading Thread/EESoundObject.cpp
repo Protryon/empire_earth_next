@@ -12,7 +12,6 @@
 
 #include "ee/RTSGraphics.h"
 #include "ee/EEGameSound.h"
-#include "ee/EEMedia.h"
 #include "EEDatabase.h"
 #include "ee/EESoundObject.h"
 #include <algorithm>

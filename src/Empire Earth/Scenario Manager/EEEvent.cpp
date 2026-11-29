@@ -5,7 +5,6 @@
 #include <set>
 #include "lle/LowLevelEngine.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -17,10 +16,7 @@
 #include "ee/EEGameVariant.h"
 #include "lle/UResourceFile.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEScenarioHost.h"
 #include "ee/EEUnitUtilities.h"   // EEReplaceQueuedTechnology
-#include "rust/game/rts.h"
-#include "rust/sim/units.h"
 
 // The pathfinding functor of attribute 42 (its step: ee_sim scenario event.rs)
 class EEUnitSetFunctorModifyPathfindingBehavior : public EEUnitSetFunctor {
@@ -107,23 +103,23 @@ extern "C" int64_t ee_scenariocpp_event(uint32_t inOp, const int64_t* a)
     case EE_SCENARIO_EV_SET_CONTAINS: return gUnitSetManager.GetSet(a[0])->Contains(a[1]);
     case EE_SCENARIO_EV_COPY_LEVELS: P(EEUnitClassUpgrade, 0)->CopyUpgradeLevels(P(EEUnitClassUpgrade, 1)); return 0;
     case EE_SCENARIO_EV_REPLACE_QUEUED: EEReplaceQueuedTechnology(P(EEPlayer, 0), P(EEUnitClass, 1), (long)a[2]); return 0;
-    case EE_SCENARIO_EV_MOVE_QUEUED: P(EEPlayer, 0)->MoveQueuedImprovements((unsigned long)a[1], (unsigned long)a[2]); return 0;
+    case EE_SCENARIO_EV_MOVE_QUEUED: ee_units_queued_op(P(EEPlayer, 0)->mQueued, 1, (unsigned long)a[1], (unsigned long)a[2]); return 0;
     case EE_SCENARIO_EV_REPLACE_UNIT: return R(EEReplaceUnit(static_cast<EEComplexUnit*>(P(EEUnit, 0)), (unsigned long)a[1], P(EEUnitClass, 2)));
     case EE_SCENARIO_EV_SET_BEHAVIOR: P(EEComplexUnit, 0)->SetBehavior(P(EEComplexUnit, 0)->GetClass()->mBehavior); return 0;
-    case EE_SCENARIO_EV_VARIANT_FACTOR: return EESMBits(gGameVariants[gWorld.mGameOptions.GetVariant()]->GetFactor(a[0]));
+    case EE_SCENARIO_EV_VARIANT_FACTOR: return ee_scenario_f32_bits(gGameVariants[gWorld.mGameOptions.GetVariant()]->GetFactor(a[0]));
     case EE_SCENARIO_EV_CLASSES_NEW: return R(new std::vector<EEUnitClass*>);
     case EE_SCENARIO_EV_CLASSES_IN_SET: EEUnitClass::GetClassesInSet((unsigned long)a[1], *P(std::vector<EEUnitClass*>, 0)); return 0;
     case EE_SCENARIO_EV_CLASSES_SIZE: return (int64_t)P(std::vector<EEUnitClass*>, 0)->size();
     case EE_SCENARIO_EV_CLASSES_AT: return R((*P(std::vector<EEUnitClass*>, 0))[(size_t)a[1]]);
     case EE_SCENARIO_EV_CLASSES_FREE: delete P(std::vector<EEUnitClass*>, 0); return 0;
-    case EE_SCENARIO_EV_SET_RANGE: P(EEUnitClassUpgrade, 0)->SetRange(EESMFloat(a[1])); return 0;
-    case EE_SCENARIO_EV_SET_MAX_VELOCITY: P(EEUnitClassUpgrade, 0)->SetMaxVelocity(EESMFloat(a[1])); return 0;
+    case EE_SCENARIO_EV_SET_RANGE: P(EEUnitClassUpgrade, 0)->SetRange(ee_scenario_bits_f32(a[1])); return 0;
+    case EE_SCENARIO_EV_SET_MAX_VELOCITY: P(EEUnitClassUpgrade, 0)->SetMaxVelocity(ee_scenario_bits_f32(a[1])); return 0;
     case EE_SCENARIO_EV_UNIT_SET: return R(gUnitSetManager.GetSet(a[0]));
     case EE_SCENARIO_EV_PATHFINDING:
         EEUnitSetFunctorModifyPathfindingBehavior(P(EEPlayer, 1), (long)a[2], a[3] != 0).ForEachIn(P(EEUnitSet, 0));
         return 0;
     case EE_SCENARIO_EV_NAME_TEXT:
-        gResource->GetString(UMFloatToLong(EESMFloat(a[0])), sEvText);
+        gResource->GetString(UMFloatToLong(ee_scenario_bits_f32(a[0])), sEvText);
         return 0;
     case EE_SCENARIO_EV_SET_NAME_TEXT:
         P(EEUnitClassUpgrade, 0)->SetName(sEvText);

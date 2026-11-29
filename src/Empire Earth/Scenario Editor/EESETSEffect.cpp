@@ -10,19 +10,13 @@
 #include <windows.h>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/UITextLabel.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESMEffect.h"
-#include "lle/USingleton.h"
 #include "ee/EECalamityClass.h"
 #include "ee/EECalamityManager.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUIShell.h"
 #include "ee/EESMCondition.h"
@@ -35,8 +29,6 @@
 #include "lle/UIESliderChange.h"
 #include "ee/EEScreenEvent.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/scenario.h"
-#include "rust/sim/tech.h"
 
 
 // The screen is whole in Rust (ee_screens editor_subscreens.rs) with its seven effect types (editor_effects.rs): the
@@ -112,7 +104,7 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     int32_t k = i[1];
     switch (inOp) {
     case EE_SCREENS_SEET_OP_SET_RECT: c.At(a, k)->SetRectangle(GERectangle(GE2DPoint(f[0], f[1]), GE2DPoint(f[2], f[3]))); return 0;
-    case EE_SCREENS_SEET_OP_EVENT_PUSH: EESEEPushControl(static_cast<EESEERust*>(static_cast<UIEvent*>(p[1])), c.At(a, k)); return 0;
+    case EE_SCREENS_SEET_OP_EVENT_PUSH: ee_screens_see_push_control((static_cast<EESEERust*>(static_cast<UIEvent*>(p[1])))->mEvent, static_cast<void*>(c.At(a, k))); return 0;
     case EE_SCREENS_SEET_OP_EVENT_PROCESS: static_cast<UIEvent*>(p[1])->ProcessEvent(gUIManager->GetScenarioEditorForm(), c.At(a, k)); return 0;
     case EE_SCREENS_SEET_OP_CHECK: c.At<UIRadioButton>(EE_SCREENS_SEET_A_RADIO, k)->Check(); return 0;
     case EE_SCREENS_SEET_OP_PLAYER: return (int32_t)EEUIShell::Op(c.At(EE_SCREENS_SEET_A_PLAYER, k), EE_SCREENS_SKOP_SELECTED_PLAYER);
@@ -125,7 +117,7 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
         c.At(EE_SCREENS_SEET_A_TEXT, 0)->GetForm()->GetControlById((unsigned long)i[2])->SetDisplayMode((unsigned long)i[3]);
         return 0;
     case EE_SCREENS_SEET_OP_SLIDER_MODIFIER:
-        static_cast<UIESliderChange*>(c.Slider(k)->GetTriggerEvent(kControlTriggerRangeChanged))->SetModifier(f[0]);
+        ee_ui_slider_change_set(static_cast<UIESliderChange*>(c.Slider(k)->GetTriggerEvent(kControlTriggerRangeChanged))->mRust, 0, f[0], 0);
         return 0;
     case EE_SCREENS_SEET_OP_EVENT_RELEASE: static_cast<UIEvent*>(p[1])->Dereference(); return 0;
     case EE_SCREENS_SEET_OP_SET_NAME_BOX: gUIManager->GetScenarioEditorForm()->GetTriggerBox(false)->SetText(SeetBytes(p[2], i[2])); return 0;

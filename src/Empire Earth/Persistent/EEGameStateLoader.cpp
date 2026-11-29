@@ -11,15 +11,10 @@
 #include <vector>
 #include <utility>
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 #include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/NESynchronousClient.h"
-#include "ee/EEMap.h"
 #include "ee/EEGameState.h"
-#include "ee/EEScenarioManager.h"
-#include "lle/FSArchive.h"
 #include "ee/EEGameStateLoader.h"
+#include "rust/game/gamecpp.h"
 
 void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 

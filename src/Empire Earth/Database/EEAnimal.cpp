@@ -10,6 +10,7 @@
 
 #include "ee/EEAnimal.h"
 #include "ee/EEMedia.h"
+#include "rust/game/gamecpp.h"
 
 extern std::vector<EEUnitClass*> gUnitClassTable;   // ee/EEUnit.h
 // 0x4e8448: the media table (its init chain is EEGraphicObject.cpp's, guarded: probably a class static of EEMedia;
@@ -51,3 +52,8 @@ EEMedia* EEMedia::Get(unsigned long inIndex)
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ANIMAL ((EEAnimal*)p)
 
+
+// out of line from ee/EEAnimal.h (its Rust function headers stay out of it)
+EEAnimal::~EEAnimal() { ee_gamecpp_db_animal_free(this, true); }
+long EEAnimal::Load(FSFileSpec* inFile) { return ee_gamecpp_db_animal_load(inFile); }
+void EEAnimal::Unload() { ee_gamecpp_db_animal_unload(); }

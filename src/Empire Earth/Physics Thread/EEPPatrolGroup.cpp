@@ -10,15 +10,13 @@
 #include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
 #include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 static uint64_t PGObject(const void* inPointer)
 {
@@ -72,7 +70,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
     EEComplexUnit* theUnit = PGUnit(inUnit);
     switch (inWhich) {
     case EE_UNITS_PG_SET_GROUP:
-        theUnit->SetPatrolGroup(PGGroup(inOther));
+        ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, theUnit, (int64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);
         return 0;
     case EE_UNITS_PG_GROUP_OF:
         return PGObject(theUnit->GetPatrolGroup());
@@ -80,7 +78,7 @@ extern "C" uint64_t ee_units_pg_host_unit(int32_t inWhich, uint64_t inUnit, uint
         theUnit->Kill(1, 0, 0);
         return 0;
     case EE_UNITS_PG_KILL_UNIT:
-        theUnit->GetPlayer()->KillUnit(theUnit, false);
+        ee_rts_player_kill_unit(theUnit->GetPlayer(), static_cast<RTSUnit*>(theUnit), false);
         return 0;
     case EE_UNITS_PG_REMOVE_GROUP:
         ee_units_player_rest(theUnit->GetPlayer(), EE_UNITS_PLAYER_REST_REMOVE_PATROL, (uint64_t)(uintptr_t)(PGGroup(inOther)), 0, 0);

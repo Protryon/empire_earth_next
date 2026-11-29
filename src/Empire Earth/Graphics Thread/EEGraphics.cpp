@@ -5,13 +5,9 @@
 #include <windows.h>
 #include <deque>
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
 #include "lle/GERasterizer.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
@@ -19,7 +15,7 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
 #include "ee/EEGraphics.h"
-#include "rust/game/rts.h"
+#include "rust/game/gamecpp.h"
 // the two file-scope objects of the chains at 0x50972b and 0x509738 (a bool; three deques and a bool): nothing read
 // them, so the port has neither
 
@@ -28,7 +24,7 @@
 EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
                        long inThreadPriority)
     : RTSGraphics(inRasterizer, inScreen, inMouse, inUIManager,
-                  inRasterizer->GetScreen(inScreen)->GetIsFullScreen(), inThreadPriority)
+                  ee_dx7sc_flag(static_cast<const GEScreen*>(inRasterizer->GetScreen(inScreen))->mDX7, 1), inThreadPriority)
 {
     ee_gamecpp_gfx_construct(this);
 }
@@ -126,7 +122,7 @@ int64_t EEGraphicsOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::RtWorldLine: *(GE3DLine*)a[0] = gWorld.mLine;
         break;
-    case O::RtCopyTo: gRasterizer->GetRenderTarget((unsigned long)a[0])->CopyTo(CAPTURE->mSurface, *(GERectangle*)a[1], *(GERectangle*)a[2], false);
+    case O::RtCopyTo: (long)ee_dx7sf_copy_to(gRasterizer->GetRenderTarget((unsigned long)a[0])->mDX7, CAPTURE->mSurface, reinterpret_cast<const float*>((GERectangle*)a[1]), reinterpret_cast<const float*>((GERectangle*)a[2]), false);
         break;
     default: return EECore9OpA(inOp, p, a, f);
     }
@@ -149,3 +145,12 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     default: return EECore10OpDF(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEGraphics.h (its Rust function headers stay out of it)
+EEGraphics::~EEGraphics() { ee_gamecpp_gfx_destruct(this); }
+long EEGraphics::RestoreSurfaces() { return ee_gamecpp_gfx_restore_surfaces(this); }
+void EEGraphics::HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2) { ee_gamecpp_gfx_handle_message(this, (uint32_t)inMessage, inParameter1, inParameter2); }
+void EEGraphics::FrameStarting() { ee_gamecpp_gfx_frame_starting(this); }
+void EEGraphics::FrameDone() { ee_gamecpp_gfx_frame_done(this); }
+void EEGraphics::SaveScreenShot(EEScreenCapture* inCapture) { ee_gamecpp_gfx_screenshot(this, inCapture); }
+void EEGraphics::RenderTo(EEScreenCapture* inCapture) { ee_gamecpp_gfx_render_to(this, inCapture); }

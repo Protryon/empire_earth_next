@@ -3,9 +3,9 @@
 // file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
 #include <windows.h>
 
-#include "lle/LowLevelEngine.h"
 
 #include "ee/EEMouse.h"
+#include "rust/game/gamecpp.h"
 
 // the extra mouse pointers' file table (0x4be124: 14 pointers in .data): gamecpp ro_views.rs
 
@@ -20,3 +20,7 @@ EEMouse::EEMouse()
 }
 
 // (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs)
+
+// out of line from ee/EEMouse.h (its Rust function headers stay out of it)
+long EEMouse::Load(GEScreen* inScreen) { return ee_gamecpp_mo_load(this, inScreen); }
+long EEMouse::Release() { return ee_gamecpp_mo_release(this); }

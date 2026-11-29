@@ -14,6 +14,7 @@
 
 #include "ee/EEPlayer.h"
 #include "ee/EEMiniMap.h"
+#include "rust/game/gamecpp.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
@@ -56,3 +57,9 @@ static_assert(offsetof(EEMiniMap, mPixelToMap) == offsetof(EEMiniMap, mMapToPixe
                   offsetof(EEMiniMap, mCorner2) == offsetof(EEMiniMap, mCorner1) + sizeof(GE2DPoint) &&
                   offsetof(EEMiniMap, mCorner3) == offsetof(EEMiniMap, mCorner2) + sizeof(GE2DPoint),
               "gamecpp minimap.rs: the transformations and corners in order");
+
+// out of line from ee/EEMiniMap.h (its Rust function headers stay out of it)
+void EEMiniMap::RefreshView() { if (this->mL12174) ee_gamecpp_minimap_refresh(this); }
+void EEMiniMap::RedrawAll() { ee_gamecpp_minimap_redraw_all(this); }
+void EEMiniMap::RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
+

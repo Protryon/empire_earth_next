@@ -5,12 +5,8 @@
 #include <windows.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
-#include "lle/NEMessage.h"
 #include "lle/NESynchronousClient.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -20,6 +16,7 @@
 #include "ee/EECommunications.h"
 #include "ee/EEClient.h"
 #include "ee/EEDataPreLoading.h"
+#include "rust/game/gamecpp.h"
 
 // The thread's bodies are Rust (ee_game preload.rs, world lane round 1: the loop, the messages, the queue and its two
 // flags, the media loads, the game's load); each C++ call they make is a case of ee_preloadcpp below.
@@ -76,8 +73,8 @@ extern "C" int64_t ee_preloadcpp(EePreloadCpp inOp, uintptr_t p, const int64_t* 
     case O::LoadType: return gWorld.mLobbyOptions.mLoadType;
     case O::SetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
-    case O::GameStateCreate: return gGameState.Create(*(EEGameOptions*)a[0], *(UWideString*)a[1]);
-    case O::GameStateReset: gGameState.Reset();
+    case O::GameStateCreate: return ee_gamecpp_state_create(&gGameState, (EEGameOptions*)a[0], (UWideString*)a[1]);
+    case O::GameStateReset: ee_gamecpp_state_reset(&gGameState);
         break;
     case O::ReleaseScene: gGraphics->PostReleaseScene();
         break;

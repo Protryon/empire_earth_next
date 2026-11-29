@@ -15,7 +15,6 @@
 #include "ee/EEDeleteVectorContents.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
@@ -25,15 +24,12 @@
 #include "GEWindow.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUserInterface.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEGameSound.h"
 #include "lle/NESynchronousCommunications.h"
 #include "ee/EECommunications.h"
 #include "ee/EEScenarioHost.h"
-#include "rust/game/app.h"
 #include "rust/sim/units.h"
 
 bool gScenarioSimDialogs = false;
@@ -55,15 +51,15 @@ static GE3DPoint sRoundStart;   // MoveCameraToStart's point (the original's loc
 extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32_t inOp, int64_t inA, int64_t inB, float inTime)
 {
     switch (inOp) {
-    case EE_SCENARIO_ROUND_TICK_SECONDS: return EESMBits(gPhysics->GetTickSeconds());
+    case EE_SCENARIO_ROUND_TICK_SECONDS: return ee_scenario_f32_bits(gPhysics->GetTickSeconds());
     case EE_SCENARIO_ROUND_MESSAGE_COUNT: return (int64_t)theManager->mMessages.size();
     case EE_SCENARIO_ROUND_DIALOG_PAUSED: return gCommunications == NULL || gCommunications->GetIsGamePaused();
     case EE_SCENARIO_ROUND_MESSAGE_CINEMATIC: return theManager->mMessages[(size_t)inA].mIsCinematic;
     case EE_SCENARIO_ROUND_MOVE_CAMERA: ee_scenario_en_round(theManager, EE_SCENARIO_MN_MOVE_CAMERA, NULL, 0, 0); return 0;
     case EE_SCENARIO_ROUND_TRIGGER_COUNT: return (int64_t)theManager->mTriggers.size();
-    case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: theManager->GetTrigger((unsigned long)inA)->Evaluate(inTime); return 0;
+    case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: ee_scenario_en_trigger_evaluate(theManager->GetTrigger((unsigned long)inA), inTime); return 0;
     case EE_SCENARIO_ROUND_EFFECT_EXISTS: return theManager->mEffects[(unsigned long)inA] != NULL;
-    case EE_SCENARIO_ROUND_EXECUTE: theManager->mEffects[(unsigned long)inA]->Execute(inB != 0); return 0;
+    case EE_SCENARIO_ROUND_EXECUTE: ee_scenario_en_effect_execute(theManager->mEffects[(unsigned long)inA], inB != 0); return 0;
     case EE_SCENARIO_ROUND_CLEAR_CHAT: theManager->mLastChatText.Clear(); return 0;
     case EE_SCENARIO_ROUND_CAPTURE_RECORD: ee_scenario_en_cap_update(theManager, inA != 0);   // TEST ONLY (SMUP)
         return 0;
@@ -91,10 +87,10 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_EFFECTS: return (int64_t)theManager->mEffects.size();
     case EE_SCENARIO_ROUND_EFFECT_AT: return (int64_t)(intptr_t)theManager->mEffects[(size_t)inA];
     case EE_SCENARIO_ROUND_LINE_START: return (int64_t)(intptr_t)&(sRoundStart = gWorld.mLine.GetStart());
-    case EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED: return EESMBits(gSideScrollSpeed);
+    case EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED: return ee_scenario_f32_bits(gSideScrollSpeed);
     case EE_SCENARIO_ROUND_CAMERA_SET_START: gWorld.mCameraControl.SetLocation(sRoundStart, false, true);
         return 0;
-    case EE_SCENARIO_ROUND_LETTERBOX: return EESMBits(gF4BE374);
+    case EE_SCENARIO_ROUND_LETTERBOX: return ee_scenario_f32_bits(gF4BE374);
     case EE_SCENARIO_ROUND_LATENCY: gSoundManager->SetLatency((long)inA);
         return 0;
     case EE_SCENARIO_ROUND_TRIGGER_FIELDS: return (int64_t)(uintptr_t)static_cast<EeScenarioTriggerFields*>(theManager->GetTrigger((unsigned long)inA));
@@ -107,7 +103,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_DELAY_WONDERS: ee_units_player_rest(gWorld.GetPlayer((unsigned long)inA), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, (long)inB, 0);
         return 0;
     case EE_SCENARIO_ROUND_PLAYER_HUMAN: return gWorld.GetPlayer((unsigned long)inA)->IsHuman();
-    case EE_SCENARIO_ROUND_UNSELECT: gWorld.GetPlayer((unsigned long)inA)->UnselectAllUnits();
+    case EE_SCENARIO_ROUND_UNSELECT: ee_units_player_body(gWorld.GetPlayer((unsigned long)inA), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0f);
         return 0;
     case EE_SCENARIO_ROUND_COPY_SELECTION:
         gWorld.GetPlayer((unsigned long)inA)->mSelectedGroup->CopySelection(gWorld.GetPlayer((unsigned long)inA)->mActiveGroup);
@@ -135,7 +131,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN: gWorld.mCameraControl.GetViewTurn(gWorld.mCameraControl.mFraction, theManager->mK008.mT00);
         return 0;
     case EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN: gWorld.mCameraControl.GetOffsetTurn(gWorld.mCameraControl.mFraction, theManager->mK008.mT40); return 0;
-    case EE_SCENARIO_ROUND_SAVE_GAME_SPEED: return EESMBits(gWorld.mSavedGameSpeed = gWorld.GetGameSpeed());
+    case EE_SCENARIO_ROUND_SAVE_GAME_SPEED: return ee_scenario_f32_bits(gWorld.mSavedGameSpeed = gWorld.GetGameSpeed());
     case EE_SCENARIO_ROUND_RESTORE_GAME_SPEED: gWorld.SetGameSpeed(gWorld.mSavedGameSpeed);
         return 0;
     case EE_SCENARIO_ROUND_CLOSE_MAIN_FORM: gUserInterface->CloseForm(gUIManager->GetMainGameForm());
@@ -144,7 +140,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_FORM_CURSOR_LOCK: return gUIManager->GetMainGameForm()->mIsCursorLocked = inA != 0;
     case EE_SCENARIO_ROUND_MOUSE_POINTER: return gMouse->mPointer = (long)inA;
-    case EE_SCENARIO_ROUND_MOUSE_CENTER: gMouse->SetPosition(GE2DPoint((float)(gGameWindow->GetWidth() / 2), (float)(gGameWindow->GetHeight() / 2))); return 0;
+    case EE_SCENARIO_ROUND_MOUSE_CENTER: gMouse->SetPosition(GE2DPoint((float)(ee_ge_win_size(gGameWindow->mRust, false) / 2), (float)(ee_ge_win_size(gGameWindow->mRust, true) / 2))); return 0;
     case EE_SCENARIO_ROUND_MESSAGE_VOICED: return theManager->mMessages[(size_t)inA].mSound.GetLength() > 0;
     case EE_SCENARIO_ROUND_POST_DIALOG: gUserInterface->PostDialogMessage(theManager->mMessages[(size_t)inA]);
         return 0;
@@ -161,7 +157,7 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_PENDING_COUNT: return (int64_t)theManager->mPendingEffects.size();
     case EE_SCENARIO_ROUND_PENDING_EXISTS: return theManager->mPendingEffects[(size_t)inA] != NULL;
-    case EE_SCENARIO_ROUND_PENDING_EXECUTE: theManager->mPendingEffects[(size_t)inA]->Execute(0);
+    case EE_SCENARIO_ROUND_PENDING_EXECUTE: ee_scenario_en_effect_execute(theManager->mPendingEffects[(size_t)inA], 0);
         return 0;
     case EE_SCENARIO_ROUND_MEDIA_COUNT: return (int64_t)theManager->mUnitClassMedia.size();
     case EE_SCENARIO_ROUND_MEDIA_UNLOAD:

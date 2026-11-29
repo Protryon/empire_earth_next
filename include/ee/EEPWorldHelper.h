@@ -8,7 +8,7 @@
 #ifndef EE_EEPWORLDHELPER_H
 #define EE_EEPWORLDHELPER_H
 
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "lle/FSPersistent.h"
 class EEGameState;
 class EEScenarioManager;
@@ -25,11 +25,11 @@ public:
     // Reads the teams, world settings and id counters (Carbon flag from version 0.239 on), the running state (from 0.254:
     // world_save.rs), then the chat log and the main game form; returns only the main game form's error
     // +0x04 0x14c2bd
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pwh_load(this, inMajorVersion, inMinorVersion, &inFile); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // Writes the teams, world settings, id counters and Carbon flag, the running state (from 0.254: world_save.rs),
     // then the chat log and the main game form; returns only the main game form's error
     // +0x0c 0x14c449
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pwh_save(this, inMajorVersion, inMinorVersion, &outFile); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // Creates an empty saved-world chunk (persistent factory)
     // +0x14 0x14c2a6
     virtual FSPersistent* CreateDefault() const { return new EEPWorldHelper; }

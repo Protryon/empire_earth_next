@@ -6,16 +6,12 @@
 #include <windows.h>
 #include <string>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/UIEntityGroup.h"
-#include "lle/UITextLabel.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIShell.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMiniMap.h"
 #include "ee/EEGraphics.h"

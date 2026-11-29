@@ -3,19 +3,14 @@
 // EESEACreateBlankMap.cpp (0x1a5529). Unit flags: the exe module set.
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/UICheckBox.h"
 
 
 #include "ee/EmpireEarth.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEUIFMGStatusBox.h"
-#include "ee/EEUIBUpgrade.h"
 #include "ee/EEUIFMGAttribute.h"
 #include "ee/EEUIFMGStatusBar.h"
 #include "ee/EEUICPortrait.h"
-#include "rust/game/screens.h"
 // the shared empty byte string (the original references it at 0x1a4eb4; no other string has its contents)
 
 // The panel whole in Rust (ee_screens editor_tabsx.rs SeupPanel: the status box and its controls as handles; once

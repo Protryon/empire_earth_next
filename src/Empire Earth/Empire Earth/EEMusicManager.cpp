@@ -17,6 +17,8 @@
 #include "ee/EEMedia.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEMusicManager.h"
+#include "rust/game/preload_media.h"
+#include "rust/game/gamecpp.h"
 
 // The C++ side of the Rust music manager: the members, the conductor, the songs, the world and the preferences
 static EEMusicManager* Of(void* inContext) { return static_cast<EEMusicManager*>(inContext); }
@@ -32,9 +34,9 @@ void ee_musiccpp_last_error() { PlatGetLastError(); }
 float ee_musiccpp_music_volume() { return gGamePreferences.mSettings.GetMusicVolume(); }
 void ee_musiccpp_sleep(uint32_t inMilliseconds) { PlatSleep(inMilliseconds); }
 void* ee_musiccpp_random_song(int32_t inEpoch) { return EEMusicObject::GetRandom(inEpoch); }
-void ee_musiccpp_song_load(void* inSong) { static_cast<EEMusicObject*>(inSong)->LoadScore(); }
+void ee_musiccpp_song_load(void* inSong) { ee_preload_music_load_score(static_cast<EEMusicObject*>(inSong)); }
 int32_t ee_musiccpp_song_score_id(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->mScoreID; }
-int32_t ee_musiccpp_song_unload(void* inSong) { return (int32_t)static_cast<EEMusicObject*>(inSong)->UnloadScore(); }
+int32_t ee_musiccpp_song_unload(void* inSong) { return (int32_t)ee_preload_music_unload_score(static_cast<EEMusicObject*>(inSong)); }
 // (ee_musiccpp_song_reverb: ee_game gamecpp music_io.rs)
 float ee_musiccpp_volume(void* inContext) { return Of(inContext)->mConductor->GetVolume(); }
 void ee_musiccpp_set_volume(void* inContext, float inVolume) { Of(inContext)->mConductor->SetVolume(inVolume); }
@@ -71,3 +73,7 @@ void EEMusicManager::SetIntensity(unsigned long inIntensity)
     ee_music_request_intensity(this, (uint32_t)inIntensity);
     this->mSetIntensity->Set();
 }
+
+// out of line from ee/EEMusicManager.h (its Rust function headers stay out of it)
+EEMusicManager::EEMusicManager(SEConductor* inConductor, long inThreadPriority) : mConductor(inConductor) { ee_gamecpp_music_init(this, inThreadPriority); }
+EEMusicManager::~EEMusicManager() { ee_gamecpp_music_destroy(this); }

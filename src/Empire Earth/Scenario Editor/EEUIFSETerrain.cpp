@@ -8,13 +8,10 @@
 #include "lle/GETexture.h"
 #include "lle/GEScreen.h"
 #include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEDatabaseTables.h"
-#include "lle/UIListBox.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESEARust.h"
 #include "lle/UIBitmap.h"

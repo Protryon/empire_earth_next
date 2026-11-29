@@ -106,7 +106,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_CAN_CONVERT: return ee_units_ucp_can_convert(theUnit, CondUnit(inB), &sCondFlag);
     case EE_UNITS_UAI_CONVERT_FLAG: return sCondFlag;
     case EE_UNITS_UAI_NEW_ATTACK: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewAttackUnit(theUnit, CondSimple(inB), false, false)));
-    case EE_UNITS_UAI_SET_GOAL: theUnit->SetGoal(CondGoal(inB), inC != 0, 0); return 0;
+    case EE_UNITS_UAI_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)theUnit, (uint64_t)(uintptr_t)(CondGoal(inB)), inC != 0, (int32_t)0); return 0;
     case EE_UNITS_UAI_NOTICE_FOREIGN: theUnit->mPlayer->NoticeForeignUnit(CondSimple(inB)); return 0;
     case EE_UNITS_UAI_CAN_TARGET_ENEMIES: return theUnit->mBehavior->mCanTargetEnemies;
     case EE_UNITS_UAI_CAN_FLEE: return theUnit->mBehavior->mCanFlee;
@@ -145,8 +145,8 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     // ---- EEComplexUnit::AIStep's calls (ee_units ai.rs; inA the unit; units round 14: EEUnitAction.cpp is gone)
     case EE_UNITS_AI_H_GOAL_ACTIVE: return theUnit->mGoalState->IsActive((unsigned long*)(uintptr_t)inB);
     case EE_UNITS_AI_H_CONDITION: return theUnit->mUnitClass->EvaluateCondition(theUnit, (long)inC);
-    case EE_UNITS_AI_H_START_ACTION: theUnit->StartAction((long)inC); return 0;
-    case EE_UNITS_AI_H_ACTION_CHANGED: theUnit->GetUnitClass()->ActionChanged(theUnit); return 0;
+    case EE_UNITS_AI_H_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theUnit, (long)inC, 0, 0); return 0;
+    case EE_UNITS_AI_H_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theUnit->GetUnitClass(), theUnit, 0, 0, 0, 0.0f); return 0;
     case EE_UNITS_AI_H_DROP_FINISHED_GOALS: ee_units_unit_drop_finished_goals((uint64_t)(uintptr_t)theUnit, false); return 0;
     case EE_UNITS_AI_H_UPDATE_CAMOUFLAGE: ee_units_cu_body(EE_UNITS_CU_DO_UPDATE_CAMOUFLAGE, theUnit, (long)inC, 0, 0); return 0;
     // ---- the unit AI script file's read (ee_units script.rs OpSource; inA the file spec, or the name and inB its length)
@@ -160,3 +160,6 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     }
     return 0;
 }
+
+// out of line from ee/EEUnitAction.h (its Rust function headers stay out of it)
+void* EEUnitAction::GetScript(const UString& inName) { return reinterpret_cast<void*>(static_cast<uintptr_t>(ee_units_script_get((const uint8_t*)(const char*)inName, inName.GetLength()))); }

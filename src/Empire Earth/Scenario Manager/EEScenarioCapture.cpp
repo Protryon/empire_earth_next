@@ -5,10 +5,8 @@
 #include <windows.h>
 #include <vector>
 #include "lle/LowLevelEngine.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMCondition.h"
@@ -21,7 +19,8 @@
 #include "ee/EEUnitBehavior.h"
 #include "ee/EECPTrace.h"
 #include "ee/EEEnvironmentManager.h"
-#include "rust/sim/ai.h"
+#include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
 
 namespace {
 
@@ -84,13 +83,13 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_OBJECT_UNIT: return (int64_t)(uint32_t)SO(inP)->mUnits[(size_t)inA];
     case EE_SCENARIO_CAP_WEATHER: return gWorld.mEnvironmentManager != NULL && gWorld.mEnvironmentManager->mIsEnabled;
     case EE_SCENARIO_CAP_LAST_SUM: return (int64_t)gPhysics->mLastOutOfSynchChecksum;
-    case EE_SCENARIO_CAP_SUM: return (int64_t)gPhysics->GetOutOfSynchChecksum(false, (unsigned long)inA);
+    case EE_SCENARIO_CAP_SUM: return (int64_t)ee_physics_out_of_synch_checksum(gPhysics, false, (unsigned long)inA);
     case EE_SCENARIO_CAP_SET_LAST_SUM: return (int64_t)(gPhysics->mLastOutOfSynchChecksum = (unsigned long)inA);
     case EE_SCENARIO_CAP_CP_SUM: return (int64_t)ee_ai_out_of_synch_checksum();
     case EE_SCENARIO_CAP_FIRST_UNIT: return P(static_cast<EEUnit*>(gWorld.mUnits.mFirst));
     case EE_SCENARIO_CAP_NEXT_UNIT: return P(static_cast<EEUnit*>(SU(inP)->mTileNode->mNext));
-    case EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS: return (int64_t)SP(inP)->GetNumPendingGroups();
-    case EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS: return (int64_t)SP(inP)->GetNumRunningGroups();
+    case EE_SCENARIO_CAP_PLAYER_PENDING_GROUPS: return (int64_t)ee_units_player_groups_len(SP(inP)->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING);
+    case EE_SCENARIO_CAP_PLAYER_RUNNING_GROUPS: return (int64_t)ee_units_player_groups_len(SP(inP)->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING);
     case EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE: return (int64_t)SP(inP)->mCivilization.mAvailablePoints;
     case EE_SCENARIO_CAP_PLAYER_CIV_MAX: return (int64_t)SP(inP)->mCivilization.mMaxPoints;
     case EE_SCENARIO_CAP_PLAYER_COMPUTER: return P(SP(inP)->mComputerPlayer);

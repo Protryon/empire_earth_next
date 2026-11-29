@@ -14,7 +14,6 @@
 #include <utility>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GETextureCoordinate.h"
 #include "lle/GETextureManager.h"
 #include "lle/GEScreen.h"
@@ -27,11 +26,9 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEGraphics.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGameSound.h"
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
@@ -48,9 +45,7 @@
 #include "ee/EEUGRust.h"
 #include "ee/EEAEManager.h"
 #include "ee/EESaveGameFiles.h"
-#include "rust/game/preload_media.h"
-#include "rust/sim/units.h"
-#include "rust/render/gfx.h"
+#include "rust/game/gamecpp.h"
 
 // The effects' meshes built in Rust (rust/crates/ee_render/src/gfx mesh.rs: the farm's, the volcano's) are stored
 // into a model's vertex and polygon arrays. Each record says which values its builder set; only those are stored
@@ -240,16 +235,16 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the volcano's image and model
     case O::FxCreateSurface: return gRasterizer->GetScreen(gScreenIndex)->CreateSurface(*(GESurfaceDescription*)a[0], (GESurface**)a[1]);
-    case O::FxFindTexture: return gTextureManager->GetTexturePath()->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
+    case O::FxFindTexture: return ((FSPath*)ee_ge_texman_path(gTextureManager->mRust))->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
     case O::FxSurfaceLoadPng: ((GESurface*)p)->Load(*(FSFileSpec*)a[0], kImageFilePNG);
         break;
     case O::FxFileSpecDelete: delete (FSFileSpec*)p;
         break;
-    case O::FxSurfaceLock: ((GESurface*)p)->Lock();
+    case O::FxSurfaceLock: (long)ee_dx7sf_lock(((GESurface*)p)->mDX7);
         break;
     case O::FxSurfaceMemory: return P64(((GESurface*)p)->GetMemoryAddress());
     case O::FxSurfaceBytesPerRow: return ((GESurface*)p)->GetBytesPerRow();
-    case O::FxSurfaceUnlock: ((GESurface*)p)->Unlock();
+    case O::FxSurfaceUnlock: (long)ee_dx7sf_unlock(((GESurface*)p)->mDX7);
         break;
     case O::FxSurfaceDereference: ((GESurface*)p)->Dereference();
         break;
@@ -266,13 +261,13 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::FxStoreMesh: EEStoreMesh((GEModel*)p, (const EeGfxMeshVertex*)a[0], (size_t)a[1], (const EeGfxMeshTriangle*)a[2], (size_t)a[3]);
         break;
-    case O::FxModelComputeNormals: ((GEModel*)p)->ComputeModelNormals();
+    case O::FxModelComputeNormals: ee_ge_mod_compute_normals(((GEModel*)p)->mRust);
         break;
-    case O::FxModelComputeBounds: ((GEModel*)p)->ComputeBoundingVolumes();
+    case O::FxModelComputeBounds: ee_ge_mod_compute_bounding_volumes(((GEModel*)p)->mRust);
         break;
     case O::FxModelSetPostTransform: ((GEModel*)p)->SetGraphicsPostModelTransform(*(GETransformation*)a[0]);
         break;
-    case O::FxModelPrepare: ((GEModel*)p)->PrepareTransforms();
+    case O::FxModelPrepare: ee_ge_mod_prepare_transforms(((GEModel*)p)->mRust);
         break;
     case O::FxModelCenter: FXPT(0) = ((GEModel*)p)->GetCenterPoint();
         break;
@@ -422,3 +417,13 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     default: return EEPWorldOpF(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEEffectManager.h (its Rust function headers stay out of it)
+long EEEffectManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_fw_load(this->mRust, &inFile, inMajorVersion, inMinorVersion); }
+long EEEffectManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_fw_save(this->mRust, &outFile, inMajorVersion, inMinorVersion); }
+long EEEffectManager::CreateUnitEffect(EEUnit* inUnit, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, bool inKeepsUnit, long inTagPoint, long inGoalIndex) { return ee_gamecpp_fw_unit_effect(this->mRust, inUnit, inEffect, reinterpret_cast<uint32_t*>(outHandle), inKeepsUnit, inTagPoint, inGoalIndex); }
+long EEEffectManager::CreateEffectBetweenUnits(EEUnit* inFrom, EEUnit* inTo, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_between_units(this->mRust, inFrom, inTo, inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+long EEEffectManager::CreateEffect(EEUnit* inUnit, const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle, long inGoalIndex) { return ee_gamecpp_fw_unit_to_point(this->mRust, inUnit, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle), inGoalIndex); }
+long EEEffectManager::CreatePlacedEffect(const GE3DPoint& inLocation, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_placed(this->mRust, reinterpret_cast<const EeGe3DPoint*>(&inLocation), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+long EEEffectManager::CreateWeatherEffect(const std::vector<EETileCoordinate>& inTiles, EEGraphicEffect* inEffect, EEEffectHandle* outHandle) { return ee_gamecpp_fw_weather(this->mRust, reinterpret_cast<const long*>(inTiles.data()), inTiles.size(), inEffect, reinterpret_cast<uint32_t*>(outHandle)); }
+

@@ -544,7 +544,7 @@ pub unsafe extern "C" fn ee_gamecpp_startup_game_view(rectangle: *const GeRectan
 pub extern "C" fn ee_gamecpp_startup_threads() {
     h(O::NewMusicManager, 0, &[]);
     verify(crate::gamecpp::globals::have!(gMusicManager), 2006);
-    h(O::NewMousePointer, 0, &[]);
+    crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
     h(O::NewGraphics, 0, &[]);
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
@@ -735,20 +735,19 @@ pub extern "C" fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     h(O::CommDelete, 0, &[]);
     h(O::WonNetDeleteDetached, 0, &[]);
-    h(O::MousePointerPost, 0, &[0x402]);
-    while h(O::MousePointerShown, 0, &[]) != 0 {
+    crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
+    while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
     }
     pause_graphics();
-    for (shutdown, delete) in [
-        (O::PhysShutdown, O::PhysDelete),
-        (O::PreloadShutdown, O::PreloadDelete),
-        (O::GfxShutdown, O::GfxDelete),
-        (O::MousePointerShutdown, O::MousePointerDelete),
-    ] {
+    for (shutdown, delete) in
+        [(O::PhysShutdown, O::PhysDelete), (O::PreloadShutdown, O::PreloadDelete), (O::GfxShutdown, O::GfxDelete)]
+    {
         h(shutdown, 0, &[]);
         h(delete, 0, &[]);
     }
+    crate::rts::mouse_pointer::shutdown();
+    crate::rts::mouse_pointer::delete();
     h(O::MusicManagerDelete, 0, &[]);
     h(O::UserInterfaceDelete, 0, &[]);
     h(O::PickerReset, 0, &[]);
@@ -770,8 +769,8 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
     let mut had_pointer = false;
     if crate::gamecpp::globals::have!(gMousePointer) {
         had_pointer = true;
-        h(O::MousePointerShutdown, 0, &[]);
-        h(O::MousePointerDelete, 0, &[]);
+        crate::rts::mouse_pointer::shutdown();
+        crate::rts::mouse_pointer::delete();
     }
     h(O::MouseRelease, 0, &[]);
     if h(O::RastIsActivated, 0, &[]) != 0 {
@@ -814,7 +813,7 @@ pub extern "C" fn ee_gamecpp_startup_change_screen(width: c_ulong, height: c_ulo
         h(O::UiLoadIcons, 0, &[]);
     }
     if had_pointer {
-        h(O::NewMousePointer, 0, &[]);
+        crate::rts::mouse_pointer::create();
         verify(crate::gamecpp::globals::have!(gMousePointer), 3094);
     }
     if crate::gamecpp::globals::have!(gMousePointer) {

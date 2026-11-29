@@ -175,7 +175,7 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_BASE_REPAIR: return thePlayer->EEPlayer::RepairPointers((unsigned long)v[0], (unsigned long)v[1]);
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theComplex, (long)v[0]) ? 1 : 0;
-    case EE_CP_PLAYER_ADD_STRANDED: thePlayer->AddStrandedUnit(theUnit);
+    case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
     case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
         return 0;
@@ -232,9 +232,9 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_REPAIRABLE: return theComplex->IsRepairable() ? 1 : 0;
     case EE_CP_PLAYER_CLEAR_GOALS: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, theComplex, 0, 0, 0);
         return 0;
-    case EE_CP_PLAYER_START_ACTION: theComplex->StartAction((long)v[0]);
+    case EE_CP_PLAYER_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theComplex, (long)v[0], 0, 0);
         return 0;
-    case EE_CP_PLAYER_ACTION_CHANGED: theComplex->mUnitClass->ActionChanged(theComplex);
+    case EE_CP_PLAYER_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theComplex->mUnitClass, theComplex, 0, 0, 0, 0.0f);
         return 0;
     case EE_CP_PLAYER_GROUP_REMOVE: theComplex->GetActiveGroup()->RemoveUnit(theComplex);
         return 0;

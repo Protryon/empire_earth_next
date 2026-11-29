@@ -6,13 +6,10 @@
 #include <utility>
 #include <vector>
 
-#include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
-#include "lle/USingleton.h"
 
 #include "ee/EECalamityManager.h"
 #include "ee/EEPCalamityHelper.h"
+#include "rust/game/gamecpp.h"
 
 // Deletes the calamity list
 void EEPCalamityHelper::ClearCalamities()
@@ -55,3 +52,10 @@ std::vector<EECalamity*>* EEActiveCalamities()
 // ------------------------------------------------------------------------- round 10, lane B: the chunk's own C++
 
 
+
+// out of line from ee/EEPCalamityHelper.h (its Rust function headers stay out of it)
+EEPCalamityHelper::EEPCalamityHelper() : FSPersistent(kPersistentCalamities) { ee_gamecpp_pch_reset(this, false, true); }
+long EEPCalamityHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pch_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPCalamityHelper::RepairPointers(unsigned long inFirst, unsigned long inSecond) { return ee_gamecpp_pch_repair(this); }
+long EEPCalamityHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pch_save(inMajorVersion, inMinorVersion, &outFile); }
+EEPCalamityHelper::~EEPCalamityHelper() { ee_gamecpp_pch_reset(this, true, false); }

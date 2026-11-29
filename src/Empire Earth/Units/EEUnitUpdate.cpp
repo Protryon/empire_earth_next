@@ -33,6 +33,7 @@
 #include "ee/EEUGRust.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/units.h"
+#include "rust/game/rts.h"
 
 namespace {
 
@@ -113,18 +114,18 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_ACT_HERD_UNIT_HIT: EEUpdateUnit(inContext)->mHerd->HandleUnitHit(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_ATTACKED: EEUpdateClass(inContext)->Attacked(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_FLEE_ATTACKER: EEUpdateClass(inContext)->FleeAttacker(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_RETURN_TO_CONTACT: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewLocation(&EEUpdateUnit(inContext)->mInitialContactLocation, false, false, true, EEUpdateUnit(inContext)->mInitialContactHeading, false, false), inA != 0, 0); break;
+    case EE_UNITS_UPD_X_RETURN_TO_CONTACT: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEUpdateUnit(inContext), (uint64_t)(uintptr_t)(EEUGRust::NewLocation(&EEUpdateUnit(inContext)->mInitialContactLocation, false, false, true, EEUpdateUnit(inContext)->mInitialContactHeading, false, false)), inA != 0, (int32_t)0); break;
     case EE_UNITS_ACT_RANDOM_ANIMATION_TIME:
         EEUpdateUnit(inContext)->SetAnimationTime(gPhysics->GetRandom(0L, (long)EEUpdateUnit(inContext)->mStats->mModel->mHoldTimes[EEUpdateUnit(inContext)->GetAnimation()]));
         break;
     case EE_UNITS_ACT_UNIT_GOAL_DONE: EEUpdateUnit(inContext)->mPlayer->UnitGoalDone(EEUpdateUnit(inContext)); break;
-    case EE_UNITS_UPD_X_ACTION_CHANGED_OF: EEObjectOf<EEComplexUnit>(inA)->mUnitClass->ActionChanged(EEObjectOf<EEComplexUnit>(inA)); break;
+    case EE_UNITS_UPD_X_ACTION_CHANGED_OF: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, EEObjectOf<EEComplexUnit>(inA)->mUnitClass, EEObjectOf<EEComplexUnit>(inA), 0, 0, 0, 0.0f); break;
     case EE_UNITS_ACT_UNIT_DIED: EEUpdateClass(inContext)->UnitDied(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_GOAL_STEP: EEUpdateUnit(inContext)->mGoalState->Step(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_DESELECT: EEUpdateUnit(inContext)->mPlayer->DeselectUnit(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_CLOAK_CHAIN: EEUpdateUnit(inContext)->SetCloakedChain(true); break;
     case EE_UNITS_ACT_KILL: EEUpdateUnit(inContext)->Kill(inA != 0, false, false); break;
-    case EE_UNITS_UPD_X_KILL_UNIT: EEUpdateUnit(inContext)->mPlayer->KillUnit(EEObjectOf<EEComplexUnit>(inA), false); break;
+    case EE_UNITS_UPD_X_KILL_UNIT: ee_rts_player_kill_unit(EEUpdateUnit(inContext)->mPlayer, static_cast<RTSUnit*>(EEObjectOf<EEComplexUnit>(inA)), false); break;
     case EE_UNITS_ACT_PATH_TO_GOAL: EEUpdateClass(inContext)->PathToGoal(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_MOVE_TO_TILE_CENTRE: EEUpdateClass(inContext)->MoveToTileCentre(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_FLEE: EEUpdateClass(inContext)->Flee(EEUpdateUnit(inContext)); break;
@@ -134,7 +135,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_ACT_FIND_PATH: EEUpdateClass(inContext)->FindPath(EEUpdateUnit(inContext)); break;
     case EE_UNITS_ACT_HEAL: ee_units_uc_body(EE_UNITS_UC_DO_HEAL, EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_FIND_HEALEE: return EEUpdateClass(inContext)->FindTargetNear(EEUpdateUnit(inContext), EEUpdateUnit(inContext)->mStats->GetLineOfSight(), &EEUpdateContextOf(inContext)->mHealee);
-    case EE_UNITS_UPD_X_SET_HEAL_GOAL: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewHealUnit(static_cast<EEComplexUnit*>(EEUpdateContextOf(inContext)->mHealee), false), inA != 0, 0); break;
+    case EE_UNITS_UPD_X_SET_HEAL_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEUpdateUnit(inContext), (uint64_t)(uintptr_t)(EEUGRust::NewHealUnit(static_cast<EEComplexUnit*>(EEUpdateContextOf(inContext)->mHealee), false)), inA != 0, (int32_t)0); break;
     case EE_UNITS_ACT_GOAL_START_TIME: EEUpdateUnit(inContext)->mGoalState->SetStartTime(gPhysics->mGameTime); break;
     case EE_UNITS_ACT_CALL_PARATROOP_PLANE: ee_units_uck_dispatch(EE_UNITS_BODY_CALL_PARATROOP_PLANE, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
     case EE_UNITS_ACT_PLACE_TRACK_DECAL: ee_gamecpp_fx_place_track_decal(EEUpdateUnit(inContext)); break;
@@ -145,7 +146,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
         ee_units_ucp_call(EE_UNITS_UCP_DO_HIDE_CONVERSION, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0);
         break;
     case EE_UNITS_UPD_X_FIND_STORAGE: return EEObj(EEUpdateClass(inContext)->FindStorage(EEUpdateUnit(inContext), inA != 0));
-    case EE_UNITS_UPD_X_GATHER_AT: EEUpdateUnit(inContext)->SetGoal(EEUGRust::NewGather(NULL, EEObjectOf<EEUnit>(inA), false), 0, 0); break;
+    case EE_UNITS_UPD_X_GATHER_AT: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEUpdateUnit(inContext), (uint64_t)(uintptr_t)(EEUGRust::NewGather(NULL, EEObjectOf<EEUnit>(inA), false)), 0, (int32_t)0); break;
     case EE_UNITS_UPD_X_ATTACK_GOAL: return EEObj(EEAttackUnitCast(EEUpdateUnit(inContext)->GetGoal()));
     case EE_UNITS_UPD_X_ATTACK_TARGET: return EEObj(EEObjectOf<EEUGRust>(inA)->GetAttackTarget());
     case EE_UNITS_UPD_X_NEAREST_TARGET_BUILDING: return EEObj(EEUpdateClass(inContext)->FindNearestTargetBuilding(EEObjectOf<EEUnit>(inA)));
@@ -155,7 +156,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_ACT_RELEASE_UNIT: EEUpdateClass(inContext)->ReleaseUnit(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_GATE_SOUND: return EEObj(EESoundObject::Get(kSoundGate));
     case EE_UNITS_UPD_X_PLAY_SOUND: EEObjectOf<EESoundObject>(inA)->Play(EEObjectOf<float>(inB)[0], EEObjectOf<float>(inB)[1], EEObjectOf<float>(inB)[2]); break;
-    case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return EEUpdateUnit(inContext)->GetNextWaypointPoint(*EEObjectOf<GE3DPoint>(inA));
+    case EE_UNITS_UPD_X_NEXT_WAYPOINT_POINT: return (long)ee_units_waypoints_start(EEUpdateUnit(inContext)->mWaypoints.mList, &(*EEObjectOf<GE3DPoint>(inA)).mX, NULL);
     case EE_UNITS_UPD_X_SET_HEIGHT_AT: EEUpdateUnit(inContext)->SetHeight(EEUpdateClass(inContext)->GetHeightAt(EEUpdateUnit(inContext), *EEObjectOf<GE3DPoint>(inA))); break;
     case EE_UNITS_ACT_RETURN_TO_AIRPORT: EEUpdateClass(inContext)->AirAnimalReturnToAirport(EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL: ee_units_uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
@@ -168,7 +169,7 @@ int64_t EEUpdateAct(void* inContext, int32_t inCode, int64_t inA, int64_t inB)
     case EE_UNITS_UPD_X_AIRPLANE_HOLDING: EEAirplaneHoldingPattern(EEUpdateClass(inContext), EEUpdateUnit(inContext)); break;
     case EE_UNITS_UPD_X_SPACESHIP_HOLDING: ee_units_uca_call(EE_UNITS_UCA_DO_SPACESHIP_HOLDING, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
     case EE_UNITS_ACT_FLY_OFF_MAP: ee_units_uca_call(EE_UNITS_UCA_DO_FLY_OFF_MAP, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, NULL); break;
-    case EE_UNITS_ACT_CLASS_ACTION_CHANGED: EEUpdateClass(inContext)->ActionChanged(EEUpdateUnit(inContext)); break;
+    case EE_UNITS_ACT_CLASS_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, EEUpdateClass(inContext), EEUpdateUnit(inContext), 0, 0, 0, 0.0f); break;
     default: break;
     }
     return 0;

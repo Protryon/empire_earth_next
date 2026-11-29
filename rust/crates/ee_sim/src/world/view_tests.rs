@@ -121,9 +121,9 @@ pub(crate) struct FakeNode {
 #[derive(Default)]
 pub(crate) struct FakeMap {
     pub(crate) vptr: usize,
-    pub(crate) tiles: usize,
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
+    pub(crate) tiles: usize,
 }
 
 #[repr(C)]
@@ -152,7 +152,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         rts_player_fields: offset_of!(FakePlayer, rts) as u64,
         player_saved: offset_of!(FakePlayer, saved) as u64,
         player_fields: offset_of!(FakePlayer, fields) as u64,
-        rts_map_fields: offset_of!(FakeMap, rts) as u64,
         map_fields: offset_of!(FakeMap, fields) as u64,
         unit_object_kind: offset_of!(FakeUnit, kind) as u64,
         unit_tile_node: offset_of!(FakeUnit, tile_node) as u64,

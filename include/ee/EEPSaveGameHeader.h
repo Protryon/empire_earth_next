@@ -9,7 +9,7 @@
 #include "lle/FSRestorable.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EESMMediaStrings.h"
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 class EEPSaveGameHeader : public FSRestorable {
 public:
     EEPSaveGameHeader();
@@ -18,13 +18,13 @@ public:
     virtual void GetChecksum(ESChecksum& ioChecksum) const {  }
     // Reads the header's name/version part, then its body; returns the first read error
     // +0x04 0x14b993
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_hdr_load(this, &inFile); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // Writes the header's name/version part, then its body; returns the first write error
     // +0x0c 0x14bb9a
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_hdr_save(this, &outFile); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
 
     // Opens a save file, copies it into memory and reads its header from there; returns the first error
-    long LoadFromFile(FSFile& inFile) { return ee_gamecpp_hdr_load_from_file(this, &inFile); }
+    long LoadFromFile(FSFile& inFile);
 
 
     // inline accessors (the SCL load event's inline budget needs these five expansions; provisional names)

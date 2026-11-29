@@ -61,6 +61,10 @@
 #include "ee/EEGameLog.h"
 #include "rust/game/physics.h"
 #include "rust/game/screens.h"
+#include "rust/game/rts.h"
+#include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
+#include "rust/base/ustring.h"
 
 extern EEGameOptions& gLobbyGameOptions;     // 0x53030c (SetDefaults starts from it)
 extern char gEmptyString[];                  // 0x4e5b98 (pooled "")
@@ -124,7 +128,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::EpNarrowCopy: *B_N = *(const UString*)a[0];
         break;
-    case O::EpNarrowUpper: B_N->ToUpper();
+    case O::EpNarrowUpper: ee_ustring_change_case(&B_N->mState, true);
         break;
     case O::EpStartupVolume: *B_N = UWideString(gStartupVolume);
         break;
@@ -142,7 +146,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EoWideLoad: return B_W->Load(*(FSFile*)a[0]);
     case O::EoWideSave: return B_W->Save(*(FSFile*)a[0]);
     case O::EoVariantKnown: return gGameVariants[a[0]] != NULL;
-    case O::EoPrimitive: return EESavePrimitive(*B_FILE, (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
+    case O::EoPrimitive: return ee_units_save_primitive(&(*B_FILE), (int32_t)a[0], (EeUnitsPlayerSaveIo*)a[1]);
     case O::EoMapSizes: return (int64_t)EEGetRules().mGameOptions.mMapSizes.size();
     case O::EoMapSizeDefault: return EEGetRules().mGameOptions.mMapSizeDefault;
     case O::EoMapSizeTiles: return EEGetRules().mGameOptions.mMapSizes[(size_t)a[0]].mTiles;
@@ -285,7 +289,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcActiveContains: return B_PL->mActiveGroup->Contains((EEComplexUnit*)a[0]);
     case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
         break;
-    case O::DcPlayerKillUnit: B_PL->KillUnit((EEUnit*)a[0], false);
+    case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
         break;
     case O::DcExplore: gWorld.mMap->ExploreUnseen(B_PL);
         break;
@@ -299,7 +303,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
     case O::DcApplyImprovement: B_PL->ApplyImprovement((long)a[0], (unsigned long)a[1], false);
         break;
-    case O::DcEraseQueued: B_PL->EraseQueuedImprovements((long)a[0]);
+    case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)((long)a[0]), 0);
         break;
     case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
         break;
@@ -310,7 +314,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // the app profile's cheat sweep (TEST ONLY)
     case O::DcParse: gCheatCodes->ParseCheatCode(UWideString((const char*)a[0]), *(long*)a[1], *(long*)a[2]);
         break;
-    case O::DcApply: gCheatCodes->ApplyCheatCode((long)a[0], (long)a[1], (long)a[2]);
+    case O::DcApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)a[1], (long)a[2]);
         break;
     case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
     case O::DvPurchased: return P64(&B_CV->mPurchasedUpgrades);
@@ -355,3 +359,7 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EECheatCodes.h (its Rust function headers stay out of it)
+void EECheatCodes::ParseCheatCode(const UWideString& inText, long& outCode, long& outParameter) { ee_gamecpp_cheats_parse(this->mRust, (const char*)inText, &outCode, &outParameter); }
+EECheatCodes::EECheatCodes() { this->mRust = ee_gamecpp_cheats_new(); }

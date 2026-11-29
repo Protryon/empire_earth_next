@@ -105,7 +105,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_CITIZEN_COUNT: return (int64_t)theUnit->mCitizenBuildQueue.size();
     case EE_UNITS_DOP_CITIZEN_RESOLVE: theUnit->mCitizenBuildQueue[(size_t)inB] = static_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mCitizenBuildQueue[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_CITIZEN_REFERENCE: theUnit->mCitizenBuildQueue[(size_t)inB]->Reference(); return 0;
-    case EE_UNITS_DOP_HAS_LOADED_ID: return theUnit->GetPlayer()->HasLoadedUnitID((unsigned long)inB);
+    case EE_UNITS_DOP_HAS_LOADED_ID: return ee_units_lists_has(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_LOADED_IDS, (unsigned long)inB);
     case EE_UNITS_DOP_WORLD_COMPLEX: return EEDopHandle(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((unsigned long)inB)));
     case EE_UNITS_DOP_REFERENCE: EEDopObject<RTSUnit>(inA)->Reference(); return 0;
     case EE_UNITS_DOP_SCRATCH_CARGO_CLEAR: sRepairCargo.clear(); return 0;
@@ -137,7 +137,7 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
     case EE_UNITS_DOP_HELD_RESOLVE: theUnit->mHeldUnits[(size_t)inB] = EEUnitCast<EEComplexUnit>(gWorld.GetUnit(USavedID(theUnit->mHeldUnits[(size_t)inB]))); return 0;
     case EE_UNITS_DOP_HELD_ERASE: theUnit->mHeldUnits.erase(theUnit->mHeldUnits.begin() + (size_t)inB); return 0;
-    case EE_UNITS_DOP_ADD_STRANDED: theUnit->GetPlayer()->AddStrandedUnit(theUnit); return 0;
+    case EE_UNITS_DOP_ADD_STRANDED: ee_units_lists_add(theUnit->GetPlayer()->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)static_cast<EEUnit*>(theUnit)); return 0;
     case EE_UNITS_DOP_HAS_LIVE_STATE: return EESaveHasLiveState((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_BEHAVIOR_GET: return EEDopHandle(EEUnitBehavior::Get((unsigned long)inB));
     case EE_UNITS_DOP_DEFAULT_BEHAVIOR: return EEDopHandle(EEUnitBehavior::sTable[5]);
@@ -223,7 +223,7 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
     EEUnit* theUnit = static_cast<EEUnit*>(theContext.mUnit);   // (the unit operations only)
     EEComplexUnit* theComplex = static_cast<EEComplexUnit*>(theUnit);   // (the complex operations only)
     if (EESaveIsPrimitive(inOp))
-        return EESavePrimitive(outFile, inOp, io);
+        return ee_units_save_primitive(&outFile, inOp, io);
     switch (inOp) {
     case EE_UNITS_UNIT_SAVE_PART:
         switch (inIndex) {

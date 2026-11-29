@@ -37,6 +37,9 @@
 #include "ee/EEClient.h"
 #include "ee/EEMap.h"
 #include "ee/EEARust.h"
+#include "rust/render/ge.h"
+#include "rust/game/gamecpp.h"
+#include "rust/render/dx7.h"
 
 
 // chain at 0x5482e4 (wrapper)
@@ -137,13 +140,13 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     // the display devices
     case O::DuPixelFormatA8R8G8B8: return kPixelFormatA8R8G8B8;
-    case O::DuActiveRasterizer: return P64(GERasterizer::GetActiveRasterizer());
+    case O::DuActiveRasterizer: return P64(static_cast<GERasterizer*>(ee_ge_rast_active()));
     case O::DuDevicesClear: gDisplayRasterizers.clear();
         break;
     case O::DuRasterizerCount: return GERasterizer::GetRasterizerCount();
     case O::DuRasterizerAt: return P64(GERasterizer::GetRasterizer((unsigned long)a[0]));
     case O::DuActivate: return RZ->Activate();
-    case O::DuDeactivate: RZ->Deactivate();
+    case O::DuDeactivate: (long)ee_dx7r_deactivate(RZ->mDX7);
         break;
     case O::DuPushRasterizer: gDisplayRasterizers.push_back(EEDisplayRasterizer{UWideString(RZ->GetName()), {}, (unsigned long)a[0]});
         break;
@@ -151,11 +154,11 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DuScreenAt: return P64(RZ->GetScreen((unsigned long)a[0]));
     case O::DuPushScreen: gDisplayRasterizers.back().mScreens.push_back(EEDisplayScreen{UWideString(SCR->GetName()), {}, (unsigned long)a[0]});
         break;
-    case O::DuVideoMemory: return RZ->GetTotalVideoMemory((unsigned long)a[0], *(unsigned long*)a[1]);
-    case O::DuModeCount: return SCR->GetModeCount();
+    case O::DuVideoMemory: return (long)ee_dx7r_video_memory(RZ->mDX7, (unsigned long)a[0], true, (unsigned long*)a[1]);
+    case O::DuModeCount: return ee_dx7sc_mode_count(static_cast<const GEScreen*>(SCR)->mDX7);
     case O::DuModeAt: *(GEVideoMode*)a[1] = SCR->GetMode((unsigned long)a[0]);
         break;
-    case O::Du32Bit: return SCR->Get32BitDeviceSupport();
+    case O::Du32Bit: return ee_dx7sc_flag(SCR->mDX7, 5);
     case O::DuPushMode: gDisplayRasterizers.back().mScreens.back().mModes.push_back(EEDisplayMode{UWideString((const char*)a[0]), *(const GEVideoMode*)a[1], (unsigned long)a[2]});
         break;
     // a graphic object's frame sound
@@ -177,7 +180,7 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DuCxPosition: ((EEComplexUnit*)p)->GetPosition(PT(0));
         break;
-    case O::DuSetLocal: ((EEEffect*)p)->SetLocalTo(::gWorld.GetCurrentPlayer()->mPlayerID);
+    case O::DuSetLocal: ee_gamecpp_fw_set_local(((EEEffect*)p)->mRecord, (long)(::gWorld.GetCurrentPlayer()->mPlayerID));
         break;
     case O::DuSelectedGroup: return P64(::gWorld.GetCurrentPlayer()->mSelectedGroup);
     case O::DuPickScreenTile: return P64(::gWorld.mMap->PickScreenTile(SP(0), *(long*)a[1], *(long*)a[2], a[3] != 0));

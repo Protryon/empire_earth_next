@@ -37,7 +37,6 @@ public:
     {
         return ee_screens_shell_op_at(inForm, inOp, inA, inB, ioF);
     }
-    const char* KindName() const { return ee_screens_shell_name(this->mState); }
     // the base class's virtual inVirtual (EE_SCREENS_SV_*), for the kind
     virtual int64_t BaseCall(uint32_t inVirtual, int64_t inA, int64_t inB, float* ioF) = 0;
     // the shell's own virtual inVirtual (through its vtable: a kind's override runs), and its keyboard capture

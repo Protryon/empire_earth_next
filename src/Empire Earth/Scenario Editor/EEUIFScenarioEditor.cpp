@@ -16,20 +16,16 @@
 #include "lle/GEScreen.h"
 #include "lle/GEViewport.h"
 #include "lle/GERasterizer.h"
-#include "lle/GERhombus.h"
 #include "lle/Input System.h"
 #include "lle/UIHotKey.h"
-#include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUserInterface.h"
-#include "ee/EECivilization.h"
 #include "ee/EESEUnit.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EESMEffect.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUIFSEBrushGroup.h"
@@ -47,15 +43,12 @@
 #include "lle/UIFullBackground.h"
 #include "ee/EEGamePreferences.h"
 #include "ee/EESELoadThread.h"
-#include "ee/EERenderObject.h"
 #include "ee/EEROTerrain.h"
 #include "ee/EEMiniMap.h"
 #include "ee/EEAmbientSoundManager.h"
 #include "ee/EEMusicManager.h"
 #include "ee/EEUIShell.h"
-#include "rust/game/app.h"
 #include "rust/game/gamecpp.h"
-#include "rust/game/screens.h"
 
 static_assert(sizeof(EEUIFSEBrushGroup) == sizeof(EeScreensSeBrushGroup) &&
                   offsetof(EEUIFSEBrushGroup, mButtons) == offsetof(EeScreensSeBrushGroup, buttons) &&
@@ -133,11 +126,11 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_NEW_POLL: return EESEOut(i, new TMPoll(500, 0, false));
     case EE_SCREENS_SEFMX_POLL_START: static_cast<TMPoll*>(p[0])->Start();
         return 0;
-    case EE_SCREENS_SEFMX_SCREEN_COUNT: return (int32_t)GERasterizer::GetActiveRasterizer()->GetScreenCount();
-    case EE_SCREENS_SEFMX_SCREEN_ACTIVATED: return GERasterizer::GetActiveRasterizer()->GetIsScreenActivated((unsigned long)i[0]);
-    case EE_SCREENS_SEFMX_SCREEN: return EESEOut(i, GERasterizer::GetActiveRasterizer()->GetScreen((unsigned long)i[0]));
+    case EE_SCREENS_SEFMX_SCREEN_COUNT: return (int32_t)(static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreenCount();
+    case EE_SCREENS_SEFMX_SCREEN_ACTIVATED: return (static_cast<GERasterizer*>(ee_ge_rast_active()))->GetIsScreenActivated((unsigned long)i[0]);
+    case EE_SCREENS_SEFMX_SCREEN: return EESEOut(i, (static_cast<GERasterizer*>(ee_ge_rast_active()))->GetScreen((unsigned long)i[0]));
     case EE_SCREENS_SEFMX_PART_TEXTURE: return EESEOut(i, static_cast<GEScreen*>(p[0])->GetTextureManager()->LoadTexture("textures\\scenpart", SefmDescription(16, false)));
-    case EE_SCREENS_SEFMX_TEXTURE_SETUP + 0: SefxTexture(p)->SetFrame(0);
+    case EE_SCREENS_SEFMX_TEXTURE_SETUP + 0: ee_ge_tex_set_frame(SefxTexture(p)->mRust, 0);
         return 0;
     case EE_SCREENS_SEFMX_TEXTURE_SETUP + 1: SefxTexture(p)->SetStageAlphaMode(kStageOpTexture, -1);
         return 0;
@@ -149,7 +142,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_TEXTURE_SETUP + 5: SefxTexture(p)->SetStageMipFilterMode(kMipFilterNone, -1);
         return 0;
-    case EE_SCREENS_SEFMX_TEXTURE_SETUP + 6: SefxTexture(p)->SetStageMipMapBias(-1.0f, -1);
+    case EE_SCREENS_SEFMX_TEXTURE_SETUP + 6: ee_ge_tex_set_stage_bias(SefxTexture(p)->mRust, -1.0f);
         return 0;
     case EE_SCREENS_SEFMX_TEXTURE_SETUP + 7: SefxTexture(p)->SetStageTextureAddressingMode(kAddressingWrap, -1);
         return 0;
@@ -357,7 +350,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_AMBIENT_PAUSE: gAmbientSoundManager.Pause();
         return 0;
-    case EE_SCREENS_SEFMX_SCROLL_EDGES: static_cast<EEAScroll*>(p[0])->mEdges = GERectangle(0.0f, 0.0f, (float)gGameWindow->GetWidth() - 1.0f, (float)gGameWindow->GetHeight() - 1.0f);
+    case EE_SCREENS_SEFMX_SCROLL_EDGES: static_cast<EEAScroll*>(p[0])->mEdges = GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false) - 1.0f, (float)ee_ge_win_size(gGameWindow->mRust, true) - 1.0f);
         return 0;
     case EE_SCREENS_SEFMX_FREE_CAMERA: gFreeCamera = i[0] != 0;
         return 0;
@@ -411,7 +404,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_MOUSE_Y: f[0] = theForm->GetMouseLocation().GetY();
         return 0;
-    case EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)gGameWindow->GetWidth(), (float)gGameWindow->GetHeight()));
+    case EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true)));
         return 0;
     case EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_TRIGGERS: return (int32_t)SefxManager()->mTriggers.size();
     case EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_CONDITIONS: return (int32_t)SefxManager()->mConditions.size();

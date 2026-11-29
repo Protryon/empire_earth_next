@@ -2,6 +2,7 @@
 // init chains first, then EEWUnitsOffMapInfo, EEPlayer in definition order, the selected-group and functor helpers it
 // defines, and its template COMDATs). Unit flags: the exe's module set. Data: the vtable 0x4429e0.
 #include <windows.h>
+#include "rust/game/gamecpp.h"
 #include "platform/PlatSim.h"
 #include <vector>
 #include <algorithm>
@@ -161,7 +162,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_UPDATE_JIT: gUserInterface->UpdateJITManufacturing();
         return 0;
     // the unit bookkeeping and the wonders (ee_units player_units.rs): the units as RTSUnit addresses
-    case EE_UNITS_PLAYER_STATE: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mGameScreenActive ? 2 : 0) | (gWorld.mClearing ? 4 : 0) | (UShutdownInProgress() ? 8 : 0) | (gWorld.mVictoryEnabled ? 16 : 0) | (gUserInterface != NULL ? 32 : 0);
+    case EE_UNITS_PLAYER_STATE: return (gWorld.mLoadingSavedGame ? 1 : 0) | (gWorld.mGameScreenActive ? 2 : 0) | (gWorld.mClearing ? 4 : 0) | (ee_util_shutdown_in_progress() ? 8 : 0) | (gWorld.mVictoryEnabled ? 16 : 0) | (gUserInterface != NULL ? 32 : 0);
     case EE_UNITS_PLAYER_RTS_ADD_UNIT: ee_rts_player_add_unit(thePlayer, theUnit, a[1] != 0);
         return 0;
     case EE_UNITS_PLAYER_ACTIVATE: gWorld.ActivateUnit(theComplex);
@@ -189,7 +190,7 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     case EE_UNITS_PLAYER_SLAVERY_SOUND: gSoundManager->Play(EESoundObject::Get(kSoundSlavery)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL);
         return 0;
     // the diplomacy and the shared sight (ee_units player_diplomacy.rs): the players as EEPlayer addresses, 0 this one
-    case EE_UNITS_PLAYER_REFRESH_TERRAIN: gWorld.GetCurrentPlayer()->RefreshTerrainVisibility();
+    case EE_UNITS_PLAYER_REFRESH_TERRAIN: ee_units_player_body(gWorld.GetCurrentPlayer(), EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, 0, 0, 0, 0.0f);
         return 0;
     // the compound operations' statements (ee_units player_split.rs): a[0] a unit or a player (0 this one)
     case EE_UNITS_PLAYER_X_SHARE_REMOVE: gWorld.RemoveShareBonus();
@@ -252,11 +253,11 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
         return 0;
     case EE_UNITS_PLAYER_X_HERD_DELETE: delete EEPlayerHerdAt(a[0]);
         return 0;
-    case EE_UNITS_PLAYER_X_POINT_UNPATROL: EEPlayerPtr<EEComplexUnit>(a[0])->SetPatrolGroup(NULL);
+    case EE_UNITS_PLAYER_X_POINT_UNPATROL: ee_units_cu_body(EE_UNITS_CU_DO_SET_PATROL_GROUP, EEPlayerPtr<EEComplexUnit>(a[0]), (int64_t)(uintptr_t)NULL, 0, 0);
         return 0;
     case EE_UNITS_PLAYER_X_POINT_KILL: EEPlayerPtr<EEComplexUnit>(a[0])->Kill(true, false, false);
         return 0;
-    case EE_UNITS_PLAYER_X_POINT_KILL_UNIT: EEPlayerPtr<EEComplexUnit>(a[0])->mPlayer->KillUnit(EEPlayerPtr<EEComplexUnit>(a[0]), false);
+    case EE_UNITS_PLAYER_X_POINT_KILL_UNIT: ee_rts_player_kill_unit(EEPlayerPtr<EEComplexUnit>(a[0])->mPlayer, static_cast<RTSUnit*>(EEPlayerPtr<EEComplexUnit>(a[0])), false);
         return 0;
     case EE_UNITS_PLAYER_X_PATROL_GOAL: return (int64_t)(uintptr_t)EEPatrolGoalCast(theComplex->mGoalState);
     case EE_UNITS_PLAYER_X_GOAL_PATROL_GROUP: return (int64_t)(uintptr_t)EEPlayerPtr<EEUGRust>(a[0])->GetPatrolGroup();
@@ -383,19 +384,10 @@ long EEPlayer::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, 
                                 (uint32_t)inMajorVersion, (uint32_t)inMinorVersion, &inFile);
 }
 
-// The C++ parts of the player's Load and Save (ee_units player_save.rs): the file's primitives with the overload the
-// original called (io holds the old value in, the read value out; a bool as 0 or 1) and the player's containers and
-// sub-objects by operation
-// The Rust saves' file primitives (ee/EEPlayer.h): the overload the original called; a read's io holds the old value
-// in and the read value out (a bool as 0 or 1)
-int32_t EESavePrimitive(FSFile& theFile, int32_t inOp, EeUnitsPlayerSaveIo* io)
-{
-    return ee_units_save_primitive(&theFile, inOp, io);   // ee_units save_prim.rs
-}
 
 int32_t EESaveFilePrimitive(void* inFile, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
 {
-    return EESavePrimitive(*static_cast<FSFile*>(inFile), inOp, io);
+    return ee_units_save_primitive(&(*static_cast<FSFile*>(inFile)), inOp, io);
 }
 
 static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io)
@@ -406,7 +398,7 @@ static int32_t EEPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t inI
     unsigned long theMajor = theContext.mMajorVersion;
     unsigned long theMinor = theContext.mMinorVersion;
     if (EESaveIsPrimitive(inOp))
-        return EESavePrimitive(theFile, inOp, io);
+        return ee_units_save_primitive(&theFile, inOp, io);
     switch (inOp) {
     // the load
     case EE_UNITS_PLAYER_SAVE_X_DUMMY_DELETE: delete theContext.mDummyUpgrade;
@@ -475,7 +467,7 @@ static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inI
 {
     EEPlayerSaveContext& c = *static_cast<EEPlayerSaveContext*>(inContext);
     if (EESaveIsPrimitive(inOp))
-        return EESavePrimitive(*c.mFile, inOp, io);
+        return ee_units_save_primitive(&(*c.mFile), inOp, io);
     EEUnitClass* theClass = (uint64_t)io->i < gUnitClassTable.size() ? gUnitClassTable[(size_t)io->i] : NULL;
     EEUnit* theUnit = static_cast<EEUnit*>(c.mUnit);
     EEUnit* theIt = static_cast<EEUnit*>(EEPlayerUnitAt(io->i));   // a unit the Rust holds (player_save_split.rs)
@@ -485,7 +477,7 @@ static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inI
     case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg(theClass->CreateUnitAtTile(c.mPlayer, -10000, -10000, NULL, 3.1415927f));
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD: return theIt->Load(c.mMajorVersion, c.mMinorVersion, *c.mFile);
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_KILL: c.mPlayer->KillUnit(theIt, true);
+    case EE_UNITS_PLAYER_SAVE_X_UNIT_KILL: ee_rts_player_kill_unit(c.mPlayer, static_cast<RTSUnit*>(theIt), true);
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW: io->i = EEPlayerUnitArg(EEComplexUnit::Create());
         return 0;
@@ -512,7 +504,7 @@ long EEPlayer::LoadUnit(unsigned long inMajorVersion, unsigned long inMinorVersi
 // Makes every town of the player recheck whether it is near water
 void EEPlayer::RestartTowns()
 {
-    for (long i = this->GetNumTowns() - 1; i >= 0; i--) {
+    for (long i = (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_TOWNS) - 1; i >= 0; i--) {
         if (this->GetTown(i) != NULL)
             this->GetTown(i)->UpdateNearWater();
     }
@@ -617,12 +609,13 @@ void EEPlayer::SuggestRecomputeAllAreaEffects()
 #include "ee/EEUnitGoal.h"
 #include "ee/EEUnitVectorItem.h"
 #include "rust/game/game_log.h"
-#include "rust/game/gamecpp.h"
 #include "rust/game/physics.h"
 #include "rust/sim/cp.h"
 #include "rust/sim/tech.h"
 #include "rust/game/rts.h"
 #include "rust/game/tech_tree.h"
+#include "rust/base/util.h"
+#include "rust/game/civilization.h"
 
 // The context of UpdatePlayer's operations: the player
 struct EEPlayerTickContext {
@@ -707,7 +700,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD: theMedia->UnloadMedia();
         return 0;
-    case EE_UNITS_PLAYER_BODY_CIV_REAPPLY: thePlayer->mCivilization.Reapply(thePlayer, (unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_PLAYER_BODY_CIV_REAPPLY: ee_gamecpp_civ_reapply(&thePlayer->mCivilization, thePlayer);
         return 0;
     case EE_UNITS_PLAYER_BODY_RTS_REPAIR: ee_rts_player_repair_pointers(thePlayer, (unsigned long)inB, (unsigned long)inC);
         return 0;
@@ -736,7 +729,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_KILL: static_cast<EEUnit*>(theUnit)->Kill(0, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_KILL_UNIT: thePlayer->KillUnit(theUnit, false);
+    case EE_UNITS_PLAYER_BODY_KILL_UNIT: ee_rts_player_kill_unit(thePlayer, theUnit, false);
         return 0;
     // the second batch (player_body.rs)
     case EE_UNITS_PLAYER_BODY_COMPLEX_SIGHT_OFF: static_cast<EEUnit*>(theUnit)->GetComplexUnit()->SightOffHere();
@@ -757,9 +750,9 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_CLOAKED_OFF: theComplex->SetCloakedChain(false);
         return 0;
     case EE_UNITS_PLAYER_BODY_IS_HUMAN: return thePlayer->IsHuman() == true;
-    case EE_UNITS_PLAYER_BODY_BUTTON_RELEASE: reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA))->Release();
+    case EE_UNITS_PLAYER_BODY_BUTTON_RELEASE: ee_gamecpp_db_button_release(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
         return 0;
-    case EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE: reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA))->Acquire();
+    case EE_UNITS_PLAYER_BODY_BUTTON_ACQUIRE: ee_gamecpp_db_button_acquire(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
         return 0;
     case EE_UNITS_PLAYER_BODY_TILE_VISIBILITY: gWorld.mMap->mTerrainMesh.SetTileReferenceCount((unsigned long)inB, (unsigned long)inC, gWorld.mMap->GetTile((unsigned long)inB, (unsigned long)inC)->GetVisibility(thePlayer->mPlayerID));
         return 0;
@@ -794,7 +787,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromRegion(static_cast<EEUnit*>(theUnit));
         return 0;
-    case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: gWorld.mInfluenceTable->RemoveUnit(static_cast<EEUnit*>(theUnit), (long)inB, (long)inC);
+    case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)(static_cast<EEUnit*>(theUnit)), (int32_t)((long)inB), (int32_t)((long)inC));
         return 0;
     case EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT: return gPlatSimNoHumanDefeat;
     case EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT: gPlatSimNoHumanDefeatHits++;
@@ -804,7 +797,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     // ReloadTechTree's (player_rest.rs)
     case EE_UNITS_PLAYER_BODY_WAYPOINTS: return (int64_t)theComplex->mWaypoints.size();
     case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return theComplex->NextWaypoint();
-    case EE_UNITS_PLAYER_BODY_PATH_START: return theComplex->GetPathStart(*EEPlayerPtr<GE3DPoint>(inB), *EEPlayerPtr<float>(inC));
+    case EE_UNITS_PLAYER_BODY_PATH_START: return (long)ee_units_waypoints_start(theComplex->mWaypoints.mList, &(*EEPlayerPtr<GE3DPoint>(inB)).mX, &(*EEPlayerPtr<float>(inC)));
     case EE_UNITS_PLAYER_BODY_MOVE_TO: theComplex->SetTransformation(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB)), true);
         return 0;
     case EE_UNITS_PLAYER_BODY_TILE_EMPTY: return gWorld.mMap->GetTile((long)inB, (long)inC) != NULL && gWorld.mMap->GetTile((long)inB, (long)inC)->mUnits == NULL;
@@ -812,9 +805,9 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
     case EE_UNITS_PLAYER_BODY_MESH_Z: return (uint32_t)UFloatBits(gWorld.mMap->mTerrainMesh.GetMeshZ(EEPlayerPtr<float>(inA)[0], EEPlayerPtr<float>(inA)[1]));
     case EE_UNITS_PLAYER_BODY_DROP_PATH: ee_units_waypoints_drop((uint64_t)(uintptr_t)theComplex);
         return 0;
-    case EE_UNITS_PLAYER_BODY_START_IDLE: theComplex->StartAction(kActionIdle);
+    case EE_UNITS_PLAYER_BODY_START_IDLE: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, theComplex, (long)(kActionIdle), 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_ACTION_CHANGED: theComplex->mUnitClass->ActionChanged(theComplex);
+    case EE_UNITS_PLAYER_BODY_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, theComplex->mUnitClass, theComplex, 0, 0, 0, 0.0f);
         return 0;
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_NEW: return (int64_t)(uintptr_t)new FSMemoryFile(1000, true, 1);
     case EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE: delete EEPlayerPtr<FSMemoryFile>(inA);
@@ -869,7 +862,7 @@ static int32_t RTSPlayerSaveOperation(void* inContext, int32_t inOp, uint32_t, E
     case EE_UNITS_RTS_PLAYER_SAVE_SAVE_UNITS:
         return ee_rts_player_save_units(thePlayer, theContext.mMajorVersion, theContext.mMinorVersion, &theFile);
     }
-    return EESavePrimitive(theFile, inOp, io);
+    return ee_units_save_primitive(&theFile, inOp, io);
 }
 
 // The shims units.rs calls (UnitsCpp: the player's side)
@@ -983,7 +976,7 @@ bool EEPPlayerEventList::GetNextEventSource(EETileLocation& outSource)
 void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
 {
     ee_units_stats_set(this->mStats, inOp, inSeries, inValue, gPhysics != NULL ? gPhysics->mGameTime : 0,
-                       UShutdownInProgress() ? EE_UNITS_STATS_SHUTDOWN : gWorld.mLoadingSavedGame ? EE_UNITS_STATS_LOADING
+                       ee_util_shutdown_in_progress() ? EE_UNITS_STATS_SHUTDOWN : gWorld.mLoadingSavedGame ? EE_UNITS_STATS_LOADING
                        : gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive ? EE_UNITS_STATS_EDITOR : 0);
 }
 
@@ -991,6 +984,7 @@ void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
 #include "ee/EEEvent.h"
 #include "ee/EEAEManager.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/scenario.h"
 
 static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
               IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
@@ -1053,7 +1047,7 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::TkEvent: return TK_P64(EEEvent::Get((long)a[0]));
     case O::TkEventEffects: return (int64_t)((EEEvent*)p)->GetNumEffects();
-    case O::TkEventEffect: return TK_P64(EEEvent::GetEventEffect(((EEEvent*)p)->GetEffect((long)a[0])));
+    case O::TkEventEffect: return TK_P64((EEEventEffect*)ee_scenario_ev_effect_at((unsigned long)(((EEEvent*)p)->GetEffect((long)a[0]))));
     case O::TkAeTemplateLoad: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], true);
         break;
     case O::TkAeTemplateUnload: ee_screens_aem_template_media((uintptr_t)&gAEManager, (unsigned long)a[0], false);
@@ -1065,17 +1059,10 @@ int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 }
 
 // out of line from ee/EEPlayer.h (its Rust function headers stay out of it)
-
-EEPPlayerEventList::EEPPlayerEventList() : mList(ee_units_events_new()), mSound(NULL), mPlayed(NULL)
-{ ee_units_events_sounds(this, &EEPPlayerEventList::Host, true); }
-
+EEPPlayerEventList::EEPPlayerEventList() : mList(ee_units_events_new()), mSound(NULL), mPlayed(NULL) { ee_units_events_sounds(this, &EEPPlayerEventList::Host, true); }
 EEPPlayerEventList::~EEPPlayerEventList() { ee_units_events_destroy(this->mList, this, &EEPPlayerEventList::Host); }
-
-long EEPPlayerEventList::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{ return ee_units_events_file(this->mList, &inFile, &EESaveFilePrimitive, false); }
-
-long EEPPlayerEventList::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{ return ee_units_events_file(this->mList, &outFile, &EESaveFilePrimitive, true); }
+long EEPPlayerEventList::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_events_file(this->mList, &inFile, &EESaveFilePrimitive, false); }
+long EEPPlayerEventList::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_events_file(this->mList, &outFile, &EESaveFilePrimitive, true); }
 
 long EEPPlayerEventList::RepairEvents(EEPlayer* inPlayer, unsigned long inMajorVersion, unsigned long inMinorVersion)
 {
@@ -1083,79 +1070,38 @@ long EEPPlayerEventList::RepairEvents(EEPlayer* inPlayer, unsigned long inMajorV
     return 0;
 }
 
-void EEPPlayerEventList::TickEvents(EEPlayer* inPlayer, float inElapsed)
-{ this->Call(inPlayer, EE_UNITS_EVENTS_TICK, inElapsed); }
-
+void EEPPlayerEventList::TickEvents(EEPlayer* inPlayer, float inElapsed) { this->Call(inPlayer, EE_UNITS_EVENTS_TICK, inElapsed); }
 void EEPPlayerEventList::ShowEvents(EEPlayer* inPlayer) { this->Call(inPlayer, EE_UNITS_EVENTS_SHOW_ALL, 0.0f); }
 void EEPPlayerEventList::HideEvents(EEPlayer* inPlayer) { this->Call(inPlayer, EE_UNITS_EVENTS_HIDE_ALL, 0.0f); }
 void EEPPlayerEventList::Clear(EEPlayer* inPlayer) { this->Call(inPlayer, EE_UNITS_EVENTS_CLEAR, 0.0f); }
-
-void EEPPlayerEventList::Call(EEPlayer* inPlayer, uint32_t inWhat, float inElapsed)
-{ ee_units_events_call(this->mList, this, inPlayer, &EEPPlayerEventList::Host, inWhat, inElapsed); }
-
+void EEPPlayerEventList::Call(EEPlayer* inPlayer, uint32_t inWhat, float inElapsed) { ee_units_events_call(this->mList, this, inPlayer, &EEPPlayerEventList::Host, inWhat, inElapsed); }
 void EEGroup::Add(EEComplexUnit* inUnit) { ee_units_group_do(this, 0, inUnit); }
 bool EEGroup::Contains(EEComplexUnit* inUnit) { return ee_units_group_contains(this, inUnit); }
-
-EEComplexUnit* EEGroup::GetUnit(long inIndex)
-{ return static_cast<EEComplexUnit*>(ee_units_group_unit(this, inIndex)); }
-
+EEComplexUnit* EEGroup::GetUnit(long inIndex) { return static_cast<EEComplexUnit*>(ee_units_group_unit(this, inIndex)); }
 unsigned long EEGroup::GetNumUnits() { return ee_units_group_len(this); }
-
-long EEGroup::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile)
-{ return ee_units_group_file(this, false, &inFile, &EESaveFilePrimitive); }
-
+long EEGroup::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_group_file(this, false, &inFile, &EESaveFilePrimitive); }
 void EEGroup::Clear() { ee_units_group_do(this, 2, NULL); }
 void EEGroup::RemoveUnit(EEComplexUnit* inUnit) { ee_units_group_do(this, 1, inUnit); }
-
-long EEGroup::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile)
-{ return ee_units_group_file(this, true, &outFile, &EESaveFilePrimitive); }
-
-void EEGroup::GetBounds(GERectangle& outBounds)
-{ ee_units_group_bounds(this, reinterpret_cast<float(*)[4]>(&outBounds)); }
-
+long EEGroup::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_group_file(this, true, &outFile, &EESaveFilePrimitive); }
+void EEGroup::GetBounds(GERectangle& outBounds) { ee_units_group_bounds(this, reinterpret_cast<float(*)[4]>(&outBounds)); }
 void EEGroup::Assign(EEGroup* inGroup) { ee_units_group_with(this, 3, inGroup); }
-
-EEComplexUnit* EEGroup::FindUnitOfCategory(long inCategory)
-{ return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(this, 3, inCategory))); }
-
-EEComplexUnit* EEGroup::FindUnitWithFlags(unsigned long inFlags)
-{ return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(this, 4, (int64_t)inFlags))); }
-
+EEComplexUnit* EEGroup::FindUnitOfCategory(long inCategory) { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(this, 3, inCategory))); }
+EEComplexUnit* EEGroup::FindUnitWithFlags(unsigned long inFlags) { return reinterpret_cast<EEComplexUnit*>(static_cast<uintptr_t>(ee_units_group_get(this, 4, (int64_t)inFlags))); }
 bool EEGroup::HasUnitType(long inKey) { return ee_units_group_get(this, 1, inKey) != 0; }
+EESelectedGroup& EESelectedGroup::CopySelection(EESelectedGroup* inGroup) { ee_units_group_with(this, 2, inGroup); return *this; }
+void EESelectedGroup::AddUnit(EEComplexUnit* inUnit, bool inNeedsSort) { ee_units_group_do(this, inNeedsSort ? 11 : 12, inUnit); }
 
-EESelectedGroup& EESelectedGroup::CopySelection(EESelectedGroup* inGroup)
-{ ee_units_group_with(this, 2, inGroup); return *this; }
 
-void EESelectedGroup::AddUnit(EEComplexUnit* inUnit, bool inNeedsSort)
-{ ee_units_group_do(this, inNeedsSort ? 11 : 12, inUnit); }
+EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer) { return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
 
-unsigned short EESelectedGroup::GetContinent() { return (unsigned short)ee_units_group_get(this, 5, 0); }
 
-EEActiveGroup* EEActiveGroup::New(EEPlayer* inPlayer)
-{ return static_cast<EEActiveGroup*>(static_cast<EEGroup*>(ee_units_group_new(2, inPlayer, 0))); }
-
-void EEActiveGroup::Finish() { ee_units_group_do(this, 15, NULL); }
-
-bool EEActiveGroup::IsReserved(const GE3DPoint& inLocation)
-{ return ee_units_ag_reserved(H(this), (const float(*)[3])&inLocation.mX, 0) != 0; }
-
-void EEActiveGroup::SplitCalamityCasters(EECalamityClass* inCalamity, EETechTreeNode* inNode, EEUnit* inTarget)
-{ ee_units_ag_split_calamity_casters(H(this), H(inCalamity), H(inNode), H(inTarget)); }
-
-void EEActiveGroup::SetGoal(EEUnitGoal* inGoal, bool inFlag) { ee_units_group_set_goal(this, inGoal, inFlag); }
+bool EEActiveGroup::IsReserved(const GE3DPoint& inLocation) { return ee_units_ag_reserved(H(this), (const float(*)[3])&inLocation.mX, 0) != 0; }
+void EEActiveGroup::SplitCalamityCasters(EECalamityClass* inCalamity, EETechTreeNode* inNode, EEUnit* inTarget) { ee_units_ag_split_calamity_casters(H(this), H(inCalamity), H(inNode), H(inTarget)); }
 void EEActiveGroup::Plan() { ee_units_ag_plan(H(this)); }
-
-void EEActiveGroup::SpreadAroundTile(long inTileX, long inTileY)
-{ ee_units_ag_spread_around_tile(H(this), (int32_t)inTileX, (int32_t)inTileY, 0); }
-
-void EEActiveGroup::SpreadAroundUnit(EEUnit* inTarget, long inTileX, long inTileY)
-{ ee_units_ag_spread_around_unit(H(this), H(inTarget), (int32_t)inTileX, (int32_t)inTileY); }
-
+void EEActiveGroup::SpreadAroundTile(long inTileX, long inTileY) { ee_units_ag_spread_around_tile(H(this), (int32_t)inTileX, (int32_t)inTileY, 0); }
+void EEActiveGroup::SpreadAroundUnit(EEUnit* inTarget, long inTileX, long inTileY) { ee_units_ag_spread_around_unit(H(this), H(inTarget), (int32_t)inTileX, (int32_t)inTileY); }
 void EEActiveGroup::KeepMobileUnits() { ee_units_ag_keep_mobile(H(this)); }
-
-void EEActiveGroup::TellGroup(EEComplexUnit* inUnit, const GE3DPoint& inLocation)
-{ ee_units_group_tell(this, inUnit, (const float(*)[3])&inLocation.mX); }
-
+void EEActiveGroup::TellGroup(EEComplexUnit* inUnit, const GE3DPoint& inLocation) { ee_units_group_tell(this, inUnit, (const float(*)[3])&inLocation.mX); }
 EEStatisticsSeries::EEStatisticsSeries() : mPoints(1, EeUnitsStatPoint{0, 0}), mMaxValue(0), mKeepHistory(false) {}
 EEPlayerStatistics::EEPlayerStatistics() : mStats(ee_units_stats_new()), mEndTime(0) {}
 
@@ -1178,14 +1124,9 @@ long EEPlayerStatistics::Save(unsigned long inMajorVersion, unsigned long inMino
     return theResult != 0 ? theResult : ee_units_stats_save(this->mStats, &outFile, &EESaveFilePrimitive, this->mEndTime);
 }
 
-unsigned long EEPlayerStatistics::GetValue(unsigned long inSeries)
-{ return ee_units_stats_value(this->mStats, inSeries, 0); }
-
-unsigned long EEPlayerStatistics::GetLastValue(unsigned long inSeries)
-{ return ee_units_stats_value(this->mStats, inSeries, 1); }
-
-void EEPlayerStatistics::Clear()
-{ this->mName = UWideString(); this->mEndTime = 0; ee_units_stats_clear(this->mStats); }
+unsigned long EEPlayerStatistics::GetValue(unsigned long inSeries) { return ee_units_stats_value(this->mStats, inSeries, 0); }
+unsigned long EEPlayerStatistics::GetLastValue(unsigned long inSeries) { return ee_units_stats_value(this->mStats, inSeries, 1); }
+void EEPlayerStatistics::Clear() { this->mName = UWideString(); this->mEndTime = 0; ee_units_stats_clear(this->mStats); }
 
 EEPlayerStatistics& EEPlayerStatistics::operator=(const EEPlayerStatistics& inStatistics)
 {
@@ -1206,8 +1147,7 @@ EEStatisticsSeries EEPlayerStatistics::GetSeries(unsigned long inSeries)
     return theSeries;
 }
 
-EEPlayer::EEPlayer()
-{ ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
+EEPlayer::EEPlayer() { ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
 
 EEPlayer::EEPlayer(const UWideString& inName, unsigned long inPlayerID)
 {
@@ -1226,145 +1166,57 @@ EEPlayer::~EEPlayer()
 
 void EEPlayer::Clear() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_CLEAR, 0, 0, 0, 0.0f); }
 void EEPlayer::RemovalsDone() { ee_units_groups_player(this, 3); }
-
-long EEPlayer::RepairPointers(unsigned long inFirst, unsigned long inSecond)
-{ return (long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_REPAIR_POINTERS, inFirst, (int64_t)inSecond, 0, 0.0f); }
-
-void EEPlayer::AddPendingUnits(bool inKeepID, bool inReleasePending)
-{ ee_rts_eeplayer_add_pending_units(this, this->mGroupLists, inKeepID, inReleasePending); }
-
+long EEPlayer::RepairPointers(unsigned long inFirst, unsigned long inSecond) { return (long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_REPAIR_POINTERS, inFirst, (int64_t)inSecond, 0, 0.0f); }
+void EEPlayer::AddPendingUnits(bool inKeepID, bool inReleasePending) { ee_rts_eeplayer_add_pending_units(this, this->mGroupLists, inKeepID, inReleasePending); }
 void EEPlayer::ReleasePendingUnits() { ee_rts_eeplayer_release_pending_units(this, this->mGroupLists); }
-
-void EEPlayer::GetChecksum(ESChecksum& ioChecksum)
-{ ee_units_player_rest(this, EE_UNITS_PLAYER_REST_CHECKSUM, (uint64_t)(uintptr_t)&ioChecksum, 0, 0); }
-
-void EEPlayer::UnitRemoved(RTSUnit* inUnit)
-{ ee_units_player_rest(this, EE_UNITS_PLAYER_REST_UNIT_REMOVED, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
-
-void EEPlayer::RemovingUnit(RTSUnit* inUnit)
-{ ee_units_player_rest(this, EE_UNITS_PLAYER_REST_REMOVING_UNIT, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
-
-void EEPlayer::RefundTechnology(EETechnology* inTechnology, long inUnitType, float inFraction)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_REFUND_TECHNOLOGY, inTechnology, inUnitType, 0, 0, 0, 0, inFraction, NULL); }
-
-long EEPlayer::GetHeroCount(bool inByClass, bool inRequests)
-{ return (long)this->Dispatch(EE_UNITS_PLAYER_HERO_COUNT, NULL, inByClass, inRequests); }
-
+void EEPlayer::GetChecksum(ESChecksum& ioChecksum) { ee_units_player_rest(this, EE_UNITS_PLAYER_REST_CHECKSUM, (uint64_t)(uintptr_t)&ioChecksum, 0, 0); }
+void EEPlayer::UnitRemoved(RTSUnit* inUnit) { ee_units_player_rest(this, EE_UNITS_PLAYER_REST_UNIT_REMOVED, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
+void EEPlayer::RemovingUnit(RTSUnit* inUnit) { ee_units_player_rest(this, EE_UNITS_PLAYER_REST_REMOVING_UNIT, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
+void EEPlayer::RefundTechnology(EETechnology* inTechnology, long inUnitType, float inFraction) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_REFUND_TECHNOLOGY, inTechnology, inUnitType, 0, 0, 0, 0, inFraction, NULL); }
+long EEPlayer::GetHeroCount(bool inByClass, bool inRequests) { return (long)this->Dispatch(EE_UNITS_PLAYER_HERO_COUNT, NULL, inByClass, inRequests); }
 long EEPlayer::ScaleCost(long inCost) { return (long)this->Dispatch(EE_UNITS_PLAYER_SCALE_COST, NULL, inCost, 0); }
-
 long EEPlayer::GetPopulationLimit(long inArg) { return (long)this->Dispatch(EE_UNITS_PLAYER_POPULATION_LIMIT, NULL, inArg, 0); }
-
-bool EEPlayer::CanProduce(long inTechnology, long inUnitClass, long inCount, bool inCheckCost, long inWonderMode, UWideString* outReason)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_PRODUCE, NULL, inTechnology, inUnitClass, inCount, inCheckCost, inWonderMode, 0.0f, outReason) != 0; }
-
-bool EEPlayer::CanAffordRepair(EEUnit* inUnit, EEUnit* inOther, unsigned long inValue)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_AFFORD_REPAIR, inUnit, (int64_t)reinterpret_cast<uintptr_t>(inOther), inValue, 0, 0, 0, 0.0f, NULL) != 0; }
-
-EEUnit* EEPlayer::GetNearestConstructionSite(EEComplexUnit* inUnit)
-{ return reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_NEAREST_SITE, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0.0f))); }
-
-bool EEPlayer::CanAfford(EETechnology* inTechnology, long inUnitType, long inCount)
-{ return this->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, inTechnology, inUnitType, inCount) != 0; }
-
-int64_t EEPlayer::Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase)
-{ return ee_units_player_virtual(EEPlayerRefs(this), inOp, inObject, inA, inB, inBase); }
-
-void EEPlayer::DamageTaken(long inPlayer, long inAmount, EEUnit* inUnit)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_DAMAGE, 0, inPlayer, inAmount, 0.0f); }
-
-void EEPlayer::PlayAcknowledgement(EEComplexUnit* inUnit)
-{ ee_units_selection(this, 9, inUnit, 0, NULL, 0, false, false); }
-
+bool EEPlayer::CanProduce(long inTechnology, long inUnitClass, long inCount, bool inCheckCost, long inWonderMode, UWideString* outReason) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_PRODUCE, NULL, inTechnology, inUnitClass, inCount, inCheckCost, inWonderMode, 0.0f, outReason) != 0; }
+bool EEPlayer::CanAffordRepair(EEUnit* inUnit, EEUnit* inOther, unsigned long inValue) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_AFFORD_REPAIR, inUnit, (int64_t)reinterpret_cast<uintptr_t>(inOther), inValue, 0, 0, 0, 0.0f, NULL) != 0; }
+EEUnit* EEPlayer::GetNearestConstructionSite(EEComplexUnit* inUnit) { return reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_NEAREST_SITE, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0.0f))); }
+bool EEPlayer::CanAfford(EETechnology* inTechnology, long inUnitType, long inCount) { return this->Dispatch(EE_UNITS_PLAYER_CAN_AFFORD, inTechnology, inUnitType, inCount) != 0; }
+int64_t EEPlayer::Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase) { return ee_units_player_virtual(EEPlayerRefs(this), inOp, inObject, inA, inB, inBase); }
+void EEPlayer::DamageTaken(long inPlayer, long inAmount, EEUnit* inUnit) { ee_units_player_body(this, EE_UNITS_PLAYER_DO_DAMAGE, 0, inPlayer, inAmount, 0.0f); }
+void EEPlayer::PlayAcknowledgement(EEComplexUnit* inUnit) { ee_units_selection(this, 9, inUnit, 0, NULL, 0, false, false); }
 void EEPlayer::RefreshTownGroups() { ee_units_player_rest(this, EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS, 0, 0, 0); }
-
-long EEPlayer::FinishUnitsLoad(long inMajorVersion, long inMinorVersion)
-{ return (long)ee_units_player_rest(this, EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD, 0, inMajorVersion, inMinorVersion); }
-
-void EEPlayer::PayImprovement(EEUnitClass* inClass, long inImprovement)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_PAY_IMPROVEMENT, inClass, inImprovement, 0, 0, 0, 0, 0.0f, NULL); }
-
-void EEPlayer::Pay(EETechnology* inTechnology, long inUnitType, float inFraction)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_PAY, inTechnology, inUnitType, 0, 0, 0, 0, inFraction, NULL); }
-
-void EEPlayer::UnitGoalDone(EEComplexUnit* inUnit)
-{ ee_units_player_rest(this, EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
-
-bool EEPlayer::AdvanceImprovement(unsigned long inUnitType)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_ADVANCE_IMPROVEMENT, NULL, (int32_t)inUnitType, 0, 0, 0, 0, 0.0f, NULL) != 0; }
-
+long EEPlayer::FinishUnitsLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_player_rest(this, EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD, 0, inMajorVersion, inMinorVersion); }
+void EEPlayer::PayImprovement(EEUnitClass* inClass, long inImprovement) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_PAY_IMPROVEMENT, inClass, inImprovement, 0, 0, 0, 0, 0.0f, NULL); }
+void EEPlayer::Pay(EETechnology* inTechnology, long inUnitType, float inFraction) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_PAY, inTechnology, inUnitType, 0, 0, 0, 0, inFraction, NULL); }
+void EEPlayer::UnitGoalDone(EEComplexUnit* inUnit) { ee_units_player_rest(this, EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0); }
+bool EEPlayer::AdvanceImprovement(unsigned long inUnitType) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_ADVANCE_IMPROVEMENT, NULL, (int32_t)inUnitType, 0, 0, 0, 0, 0.0f, NULL) != 0; }
 void EEPlayer::DeselectUnit(EEUnit* inUnit) { ee_units_selection(this, 7, inUnit, 0, NULL, 0, false, false); }
-void EEPlayer::EnableCamouflagePower() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_CAMOUFLAGE, 0, 1, 0, 0.0f); }
 
-unsigned long EEPlayer::GetNumTowns() const
-{ return (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_TOWNS); }
 
-EETown* EEPlayer::GetTown(unsigned long inIndex) const
-{ return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_lists_at(this->mLists, EE_UNITS_LISTS_TOWNS, inIndex))); }
+EETown* EEPlayer::GetTown(unsigned long inIndex) const { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_lists_at(this->mLists, EE_UNITS_LISTS_TOWNS, inIndex))); }
+void EEPlayer::ApplyImprovement(long inUnitType, long inImprovement, bool inFlag) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
 
-void EEPlayer::ApplyImprovement(long inUnitType, long inImprovement, bool inFlag)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
 
-EEWUnitsOffMapInfo* EEPlayer::GetOffMapInfo(EEComplexUnit* inUnit)
-{ return ee_units_off_map_info(this->mLists, (int64_t)(uintptr_t)(void*)inUnit); }
 
-void EEPlayer::UnselectAllUnits() { ee_units_player_body(this, EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0f); }
+EEPPatrolGroup* EEPlayer::GetPatrolGroup(unsigned long inID) { return reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_PATROL_GROUP, inID, 0, 0, 0.0f))); }
 
-EEPPatrolGroup* EEPlayer::GetPatrolGroup(unsigned long inID)
-{ return reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(this, EE_UNITS_PLAYER_DO_PATROL_GROUP, inID, 0, 0, 0.0f))); }
 
-void EEPlayer::AddPatrolGroup(EEPPatrolGroup* inGroup)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inGroup); }
+long EEPlayer::CountQueuedImprovements(unsigned long inUnitType, long inArg) const { return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)inUnitType, inArg, 0, 0, 0, 0.0f, NULL); }
+void EEPlayer::RemoveQueuedImprovement(long inUnitType, long inImprovement, bool inFlag) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_REMOVE_QUEUED, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
+bool EEPlayer::CanBuy(long inUnitType, long inImprovement, UWideString* outText) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_BUY, NULL, inUnitType, inImprovement, 0, 0, 0, 0.0f, outText) != 0; }
+void EEPlayer::QueueImprovement(unsigned long inUnitType, unsigned long inImprovement, bool inFront, bool inAlreadyPaid) { ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_QUEUE_IMPROVEMENT, NULL, (int32_t)inUnitType, (int32_t)inImprovement, inFront, inAlreadyPaid, 0, 0.0f, NULL); }
+bool EEPlayer::CanImprove(long inUnitType, long inImprovement, UWideString* outReason) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_IMPROVE, NULL, inUnitType, inImprovement, 0, 0, 0, 0.0f, outReason) != 0; }
+void EEPlayer::PulseSight(bool inByID, float inSight, long inID) { ee_units_player_body(this, EE_UNITS_PLAYER_DO_PULSE_SIGHT, (uint64_t)(int64_t)inID, inByID, 0, inSight); }
+unsigned long EEPlayer::GetTeamIndex() { return (unsigned long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_TEAM_INDEX, 0, 0, 0, 0.0f); }
 
-long EEPlayer::CountQueuedImprovements(unsigned long inUnitType, long inArg) const
-{ return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)inUnitType, inArg, 0, 0, 0, 0.0f, NULL); }
-
-void EEPlayer::RemoveQueuedImprovement(long inUnitType, long inImprovement, bool inFlag)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_REMOVE_QUEUED, NULL, inUnitType, inImprovement, inFlag, 0, 0, 0.0f, NULL); }
-
-bool EEPlayer::CanBuy(long inUnitType, long inImprovement, UWideString* outText)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_BUY, NULL, inUnitType, inImprovement, 0, 0, 0, 0.0f, outText) != 0; }
-
-void EEPlayer::QueueImprovement(unsigned long inUnitType, unsigned long inImprovement, bool inFront, bool inAlreadyPaid)
-{ ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_QUEUE_IMPROVEMENT, NULL, (int32_t)inUnitType, (int32_t)inImprovement, inFront, inAlreadyPaid, 0, 0.0f, NULL); }
-
-bool EEPlayer::CanImprove(long inUnitType, long inImprovement, UWideString* outReason)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_CAN_IMPROVE, NULL, inUnitType, inImprovement, 0, 0, 0, 0.0f, outReason) != 0; }
-
-void EEPlayer::PulseSight(bool inByID, float inSight, long inID)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_PULSE_SIGHT, (uint64_t)(int64_t)inID, inByID, 0, inSight); }
-
-unsigned long EEPlayer::GetTeamIndex()
-{ return (unsigned long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_TEAM_INDEX, 0, 0, 0, 0.0f); }
-
-void EEPlayer::EraseQueuedImprovements(unsigned long inUnitType)
-{ ee_units_queued_op(this->mQueued, 0, inUnitType, 0); }
-
-void EEPlayer::MoveQueuedImprovements(unsigned long inFrom, unsigned long inTo)
-{ ee_units_queued_op(this->mQueued, 1, inFrom, inTo); }
-
-long EEPlayer::GetResearchedImprovement(unsigned long inUnitType)
-{ return (long)ee_units_queued_op(this->mQueued, 2, inUnitType, 0); }
-
-float EEPlayer::GetImprovementProgress(unsigned long inUnitType)
-{ return ee_units_queued_timer(this->mQueued, inUnitType); }
 
 void EEPlayer::AssignHerds() { ee_units_player_areas(EEPlayerRefs(this), 5, NULL); }
 void EEPlayer::AssignTowns() { ee_units_player_areas(EEPlayerRefs(this), 4, NULL); }
 
-void EEPlayer::SetSelectedViewedUnit(RTSUnit* inUnit)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, (uint64_t)(int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0.0f); }
 
-void EEPlayer::ExecuteSelectionMessage(NEMessage* inMessage)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)inMessage, 0, 0, 0.0f); }
+void EEPlayer::ExecuteSelectionMessage(NEMessage* inMessage) { ee_units_player_body(this, EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)inMessage, 0, 0, 0.0f); }
+void EEPlayer::AddSightSharer(EEPlayer* inPlayer) { ee_units_player_diplomacy(EEPlayerRefs(this), 1, inPlayer, 0, false); }
+void EEPlayer::RemoveSightSharer(EEPlayer* inPlayer) { ee_units_player_diplomacy(EEPlayerRefs(this), 2, inPlayer, 0, false); }
 
-void EEPlayer::AddSightSharer(EEPlayer* inPlayer)
-{ ee_units_player_diplomacy(EEPlayerRefs(this), 1, inPlayer, 0, false); }
-
-void EEPlayer::RemoveSightSharer(EEPlayer* inPlayer)
-{ ee_units_player_diplomacy(EEPlayerRefs(this), 2, inPlayer, 0, false); }
-
-void EEPlayer::AddStrandedUnit(EEUnit* inUnit)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)inUnit); }
 
 void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)
 {
@@ -1372,45 +1224,22 @@ void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)
         ee_units_lists_add(this->mLists, EE_UNITS_LISTS_SITES, (uint64_t)(uintptr_t)(void*)inUnit);
 }
 
-void EEPlayer::RemoveOffMapUnit(RTSUnit* inUnit)
-{ ee_units_off_map(this->mLists, 1, (int64_t)(uintptr_t)(void*)inUnit, 0, 0, 0); }
 
-void EEPlayer::SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap)
-{ ee_units_player_diplomacy(EEPlayerRefs(this), 0, inOther, (unsigned long)inStance, inMap != NULL); }
+void EEPlayer::SetDiplomaticStance(EEPlayer* inOther, long inStance, EEMap* inMap) { ee_units_player_diplomacy(EEPlayerRefs(this), 0, inOther, (unsigned long)inStance, inMap != NULL); }
 
-void EEPlayer::RefreshTerrainVisibility()
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, 0, 0, 0, 0.0f); }
 
-void EEPlayer::SetSharedLOS(bool inFlag, EEMap* inArg)
-{ ee_units_player_diplomacy(EEPlayerRefs(this), 3, NULL, 0, inFlag); }
+void EEPlayer::SetSharedLOS(bool inFlag, EEMap* inArg) { ee_units_player_diplomacy(EEPlayerRefs(this), 3, NULL, 0, inFlag); }
 
-bool EEPlayer::HasLoadedUnitID(unsigned long inUnitID)
-{ return ee_units_lists_has(this->mLists, EE_UNITS_LISTS_LOADED_IDS, inUnitID); }
 
-long EEPlayer::GetCitizenPassability()
-{ return (long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY, 0, 0, 0, 0.0f); }
+long EEPlayer::GetCitizenPassability() { return (long)ee_units_player_body(this, EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY, 0, 0, 0, 0.0f); }
+long EEPlayer::GetTotalPopulation(bool inFirst, bool inSecond) { return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_TOTAL_POPULATION, NULL, inFirst, inSecond, 0, 0, 0, 0.0f, NULL); }
+long EEPlayer::GetImprovementLevel(unsigned long inUnitType, long inImprovement) const { return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_IMPROVEMENT_LEVEL, NULL, (int32_t)inUnitType, inImprovement, 0, 0, 0, 0.0f, NULL); }
+bool EEPlayer::IsImprovementMaxed(unsigned long inUnitType, long inImprovement) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_IS_IMPROVEMENT_MAXED, NULL, (int32_t)inUnitType, inImprovement, 0, 0, 0, 0.0f, NULL) != 0; }
 
-long EEPlayer::GetTotalPopulation(bool inFirst, bool inSecond)
-{ return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_TOTAL_POPULATION, NULL, inFirst, inSecond, 0, 0, 0, 0.0f, NULL); }
 
-long EEPlayer::GetImprovementLevel(unsigned long inUnitType, long inImprovement) const
-{ return (long)ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_IMPROVEMENT_LEVEL, NULL, (int32_t)inUnitType, inImprovement, 0, 0, 0, 0.0f, NULL); }
-
-bool EEPlayer::IsImprovementMaxed(unsigned long inUnitType, long inImprovement)
-{ return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_IS_IMPROVEMENT_MAXED, NULL, (int32_t)inUnitType, inImprovement, 0, 0, 0, 0.0f, NULL) != 0; }
-
-void EEPlayer::AddLoadedMedia(EEMedia* inMedia)
-{ ee_units_lists_add(this->mLists, EE_UNITS_LISTS_MEDIA, (uint64_t)(uintptr_t)inMedia); }
-
-long EEPlayer::GetWonderTime(long inIndex) const
-{ return (long)ee_units_player_rest(const_cast<EEPlayer*>(this), EE_UNITS_PLAYER_REST_WONDER_TIME, 0, inIndex, 0); }
-
-unsigned long EEPlayer::GetNumWonderUnits() const
-{ return (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_WONDERS); }
-
-void EEPlayer::SwapClassButtonMedia(unsigned long inUnitClass, EEButtonObject* inFirst, EEButtonObject* inSecond)
-{ ee_units_player_body(this, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, (uint64_t)(uintptr_t)inFirst, (int64_t)inUnitClass, (int64_t)(uintptr_t)inSecond, 0.0f); }
-
+long EEPlayer::GetWonderTime(long inIndex) const { return (long)ee_units_player_rest(const_cast<EEPlayer*>(this), EE_UNITS_PLAYER_REST_WONDER_TIME, 0, inIndex, 0); }
+unsigned long EEPlayer::GetNumWonderUnits() const { return (unsigned long)ee_units_lists_len(this->mLists, EE_UNITS_LISTS_WONDERS); }
+void EEPlayer::SwapClassButtonMedia(unsigned long inUnitClass, EEButtonObject* inFirst, EEButtonObject* inSecond) { ee_units_player_body(this, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, (uint64_t)(uintptr_t)inFirst, (int64_t)inUnitClass, (int64_t)(uintptr_t)inSecond, 0.0f); }
 RTSUnit* EEPlayer::GetUnit(unsigned long inUnitID) { return static_cast<RTSUnit*>(ee_rts_player_unit(this, inUnitID)); }
 
 void EEPlayer::SetColor(const GEColor& inColor)
@@ -1418,19 +1247,6 @@ void EEPlayer::SetColor(const GEColor& inColor)
     ee_units_player_set_color(reinterpret_cast<float(*)[3]>(&this->mColor), reinterpret_cast<float(*)[3]>(&this->mShadeColor), reinterpret_cast<const float(*)[3]>(&inColor));
 }
 
-void EEPlayer::KillUnit(RTSUnit* inUnit, bool inForce) { ee_rts_player_kill_unit(this, inUnit, inForce); }
-
-unsigned long EEPlayer::GetNumRunningGroups()
-{ return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING); }
-
-EEGroup* EEPlayer::GetRunningGroup(unsigned long inIndex)
-{ return static_cast<EEGroup*>(ee_units_player_groups_at(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_RUNNING, inIndex)); }
-
-unsigned long EEPlayer::GetNumPendingGroups()
-{ return ee_units_player_groups_len(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING); }
-
-void EEPlayer::AddPendingGroup(EEGroup* inGroup)
-{ ee_units_player_groups_push(this->mGroupLists, EE_UNITS_PLAYER_GROUPS_PENDING, inGroup); }
 
 
 bool EESaveIsPrimitive(int32_t inOp)
@@ -1442,26 +1258,14 @@ bool EESaveIsPrimitive(int32_t inOp)
 // out of line from ee/EEPlayer.h: the tech tree classes' bodies (were EETechTree.cpp's; its Rust function headers stay
 // out of the class header)
 
-long EETechTreeNode::GetCost(long inResource, long inUnitClass, float inScale)
-{ return ee_gamecpp_tech_obj_cost(this, inResource, inUnitClass, inScale); }
-
-void EETechTreeNode::LoadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, true); }
-void EETechTreeNode::UnloadMedia(EEPlayer* inPlayer) { ee_gamecpp_tech_obj_media(this, inPlayer, false); }
+long EETechTreeNode::GetCost(long inResource, long inUnitClass, float inScale) { return ee_gamecpp_tech_obj_cost(this, inResource, inUnitClass, inScale); }
 void EETechTreeNode::SetButton(unsigned long inButton) { ee_gamecpp_tech_node_set_button(this, inButton); }
-UIHotKey* EETechTreeNode::GetHotKey() { return (UIHotKey*)ee_gamecpp_tech_node_hot_key(this); }
-long EETechTreeNode::GetUnitClass(unsigned long inIndex) { return ee_gamecpp_tech_obj_unit_class(this, inIndex); }
-
-void EETechTreeEpoch::LoadMediaOfKind(long inKind)
-{ this->EpochWalk(EeTechEpochOp::MediaOfKind, inKind, true, (EEComplexUnit*)ee_gamecpp_tech_tree_player(this->mTree)); }
-
-void EETechTreeEpoch::UnloadMediaOfKind(long inKind)
-{ this->EpochWalk(EeTechEpochOp::MediaOfKind, inKind, false, (EEComplexUnit*)ee_gamecpp_tech_tree_player(this->mTree)); }
-
+void EETechTreeEpoch::LoadMediaOfKind(long inKind) { this->EpochWalk(EeTechEpochOp::MediaOfKind, inKind, true, (EEComplexUnit*)ee_gamecpp_tech_tree_player(this->mTree)); }
+void EETechTreeEpoch::UnloadMediaOfKind(long inKind) { this->EpochWalk(EeTechEpochOp::MediaOfKind, inKind, false, (EEComplexUnit*)ee_gamecpp_tech_tree_player(this->mTree)); }
 EETechTree::EETechTree() { ee_gamecpp_tech_tree_init(this); }
 EETechTree::~EETechTree() { ee_gamecpp_tech_tree_free(this); }
 EETechTreeNode* EETechTree::Get(long inID) { return (EETechTreeNode*)ee_gamecpp_tech_obj_get(this, inID); }
 long EETechTree::Load(FSFileSpec& inFile) { return ee_gamecpp_tech_load_file(this, &inFile); }
 EEPlayer* EETechTree::GetPlayer() { return (EEPlayer*)ee_gamecpp_tech_tree_player(this); }
 void EETechTree::UpdateInterface(bool inEpochChanged) { ee_gamecpp_tech_update_interface(this, inEpochChanged); }
-
 int32_t EETechHost(void* inTree, int32_t inOp, EeTechHostIo* io) { return ee_gamecpp_tech_host(inTree, inOp, io); }

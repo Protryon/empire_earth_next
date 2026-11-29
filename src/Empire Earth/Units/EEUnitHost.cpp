@@ -167,7 +167,7 @@ extern "C" void ee_units_host_unit_clear_build_targets(uint32_t inUnit)
 
 extern "C" void ee_units_host_unit_action_changed(uint32_t inUnit)
 {
-    ComplexOf(inUnit)->mUnitClass->ActionChanged(ComplexOf(inUnit));
+    ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, ComplexOf(inUnit)->mUnitClass, ComplexOf(inUnit), 0, 0, 0, 0.0f);
 }
 
 extern "C" void ee_units_host_unit_halt(uint32_t inUnit)
@@ -224,11 +224,11 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_TOWN_PATROL_GROUP: return EEObj(UhObject<EETown>(inB)->mPatrolGroup);
     case EE_UNITS_UH_ADD_BUILD_TARGET: ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, UnitOf(UhID(inA))->mComplexUnit, (int64_t)(uintptr_t)(UnitOf(UhID(inB))), 0, 0); return 0;
     case EE_UNITS_UH_ORDER_REPAIR: ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, UnitOf(UhID(inA))->mComplexUnit, (int64_t)(uintptr_t)(UnitOf(UhID(inB))), 0, 0); return 0;
-    case EE_UNITS_UH_START_ACTION: UnitOf(UhID(inA))->mComplexUnit->StartAction((long)inC); return 0;
-    case EE_UNITS_UH_ACTION_CHANGED: UnitOf(UhID(inA))->mComplexUnit->mUnitClass->ActionChanged(UnitOf(UhID(inA))->mComplexUnit); return 0;
-    case EE_UNITS_UH_C_START_ACTION: ComplexOf(UhID(inA))->StartAction((long)inC); return 0;
-    case EE_UNITS_UH_C_ACTION_CHANGED: ComplexOf(UhID(inA))->mUnitClass->ActionChanged(ComplexOf(UhID(inA))); return 0;
-    case EE_UNITS_UH_ADD_PATROL_GROUP: UhObject<EEPlayer>(inA)->AddPatrolGroup(UhObject<EEPPatrolGroup>(inB)); return 0;
+    case EE_UNITS_UH_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, UnitOf(UhID(inA))->mComplexUnit, (long)inC, 0, 0); return 0;
+    case EE_UNITS_UH_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, UnitOf(UhID(inA))->mComplexUnit->mUnitClass, UnitOf(UhID(inA))->mComplexUnit, 0, 0, 0, 0.0f); return 0;
+    case EE_UNITS_UH_C_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, ComplexOf(UhID(inA)), (long)inC, 0, 0); return 0;
+    case EE_UNITS_UH_C_ACTION_CHANGED: ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, ComplexOf(UhID(inA))->mUnitClass, ComplexOf(UhID(inA)), 0, 0, 0, 0.0f); return 0;
+    case EE_UNITS_UH_ADD_PATROL_GROUP: ee_units_lists_add(UhObject<EEPlayer>(inA)->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)(UhObject<EEPPatrolGroup>(inB))); return 0;
     case EE_UNITS_UH_PATROL_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEPatrolGoalCast(ComplexOf(UhID(inA))->GetGoal())));
     case EE_UNITS_UH_GOAL_PATROL_GROUP: return EEObj(UhGoal(inB)->GetPatrolGroup());
     case EE_UNITS_UH_CLOSEST_TILE: return EEObj(gWorld.GetMap()->GetClosestTile(&(sUhPoint = GE3DPoint(f[0], f[1], 0.0f)), &(sUhXY[0] = (long)inC), &(sUhXY[1] = (long)inD)));
@@ -264,7 +264,7 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_NEW_GARRISON_LOAD: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewLoad(kGoalLoadGarrison, ComplexOf(UhID(inA)), sUhUnits, true)));
     case EE_UNITS_UH_LOAD_VALID: return UhGoal(inB)->IsLoadGarrisonValid();
     case EE_UNITS_UH_DELETE_GOAL: delete UhGoal(inB); return 0;
-    case EE_UNITS_UH_SET_GOAL: ComplexOf(UhID(inA))->SetGoal(UhGoal(inB), 0, 0); return 0;
+    case EE_UNITS_UH_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)ComplexOf(UhID(inA)), (uint64_t)(uintptr_t)(UhGoal(inB)), 0, (int32_t)0); return 0;
     case EE_UNITS_UH_GOAL_CLONE: return EEObj(static_cast<EEUnitGoal*>(UhGoal(inB)->Clone()));
     case EE_UNITS_UH_LOAD_GOAL: return EEObj(ComplexOf(UhID(inA))->GetLoadGoal());
     case EE_UNITS_UH_ADD_LOAD_UNITS: UhGoal(inB)->AddLoadUnits(sUhUnits); return 0;

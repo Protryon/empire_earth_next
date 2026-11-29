@@ -10,7 +10,6 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "ee/EERenderObject.h"
 #include "ee/EEROGroundShadows.h"
 #include "rust/game/gamecpp.h"
 
@@ -22,3 +21,6 @@ void EEROGroundShadows::FrameStarting()
     ee_gamecpp_ro_fn10c036(static_cast<EERenderObject*>(this));
     ee_gamecpp_ro_fill_render_lists(static_cast<EERenderObject*>(this));
 }
+
+// out of line from ee/EEROGroundShadows.h (its Rust function headers stay out of it)
+void EEROGroundShadows::RenderScene() { ee_gamecpp_gs_render_scene(); }

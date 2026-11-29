@@ -49,53 +49,43 @@ public:
     // inline members in declaration order (the folded ones sit at other addresses)
     const GEBoundingBox& GetBoundingBox(unsigned long inLOD) const { return this->GetBoundingBoxes()[inLOD]; }
     float GetBoundingRadius(unsigned long inLOD) const { return this->GetBoundingRadii()[inLOD]; }
-    const GE3DPoint& GetCenterPoint() const { return *(const GE3DPoint*)this->Ptr(EeGeModPtr::Center); }
+    const GE3DPoint& GetCenterPoint() const { return *(const GE3DPoint*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Center); }
     bool GetClipToPlane(unsigned long inPlane) { return ee_ge_mod_clip(this->mRust, inPlane); }
-    unsigned long GetFrameCount() const { return this->Val(EeGeModVal::FrameCount); }
+    unsigned long GetFrameCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::FrameCount); }
     float GetFractionalFramePosition() const { return ee_ge_mod_getf(this->mRust, EeGeModFloat::FractionalFramePosition); }
-    unsigned long GetGraphicsCurrentFrame() const { return this->Val(EeGeModVal::CurrentFrame); }
-    unsigned long GetGraphicsNextFrame() const { return this->Val(EeGeModVal::NextFrame); }
-    const GETransformation& GetGraphicsPostModelTransform() const { return *(const GETransformation*)this->Ptr(EeGeModPtr::PostTransform); }
-    const GETransformation& GetGraphicsPreModelTransform() const { return *(const GETransformation*)this->Ptr(EeGeModPtr::PreTransform); }
+    unsigned long GetGraphicsCurrentFrame() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::CurrentFrame); }
+    unsigned long GetGraphicsNextFrame() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::NextFrame); }
+    const GETransformation& GetGraphicsPostModelTransform() const { return *(const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::PostTransform); }
+    const GETransformation& GetGraphicsPreModelTransform() const { return *(const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::PreTransform); }
     float GetGraphicsScale() const { return ee_ge_mod_getf(this->mRust, EeGeModFloat::GraphicsScale); }
-    const GETransformation& GetGraphicsTransform() const { return *(const GETransformation*)this->Ptr(EeGeModPtr::GraphicsTransform); }
+    const GETransformation& GetGraphicsTransform() const { return *(const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::GraphicsTransform); }
     const GETransformation& GetInternalTransform(unsigned long inFrame) const { return this->GetInternalTransforms()[inFrame]; }
-    unsigned long GetLODCount() const { return this->Val(EeGeModVal::LodCount); }
+    unsigned long GetLODCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::LodCount); }
     GEMaterial* GetMaterial(unsigned long inIndex) const { return this->GetMaterials()[inIndex]; }
-    unsigned long GetMaterialCount() const { return this->Val(EeGeModVal::MaterialCount); }
+    unsigned long GetMaterialCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::MaterialCount); }
     float GetModelOpacity() const { return ee_ge_mod_getf(this->mRust, EeGeModFloat::Opacity); }
-    const UString& GetName() const { return *(const UString*)this->Ptr(EeGeModPtr::Name); }
+    const UString& GetName() const { return *(const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Name); }
     GEModel* GetParentModel() const { return (GEModel*)ee_ge_mod_get(this->mRust, EeGeModVal::Parent); }
     GEPolygonArray* GetPolygonArray(unsigned long inLOD) { return this->GetPolygonArrays()[inLOD]; }
-    unsigned long GetPolygonCount() const { return this->Val(EeGeModVal::PolygonCount); }
+    unsigned long GetPolygonCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::PolygonCount); }
     unsigned long GetPolygonCount(unsigned long inLOD) const { return ee_ge_mod_polygon_count(this->mRust, inLOD); }
     GEVertexArray* GetVertexArray(unsigned long inFrame) { return this->GetVertexArrays()[inFrame]; }
-    unsigned long GetSubModelCount() const { return this->Val(EeGeModVal::SubModelCount); }
+    unsigned long GetSubModelCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::SubModelCount); }
     const GE3DPoint& GetTagPoint(unsigned long inIndex) const { return this->GetTagPointList()[inIndex]; }
     const GE3DPoint& GetTagPoint(unsigned long inIndex, unsigned long inFrame) const { return this->GetFrameTagPoints()[inFrame][inIndex]; }
-    unsigned long GetTagPointCount() const { return this->Val(EeGeModVal::TagPointCount); }
-    GE3DPoint* GetTagPointList() const { return (GE3DPoint*)this->Ptr(EeGeModPtr::TagPoints); }
+    unsigned long GetTagPointCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::TagPointCount); }
+    GE3DPoint* GetTagPointList() const { return (GE3DPoint*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::TagPoints); }
     void SetGraphicsPostModelTransform(const GETransformation& inTransform)
         { ee_ge_mod_set_transform(this->mRust, EeGeModXf::Post, 0, (const EeGeTransformation*)&inTransform); }
-    void SetGraphicsScale(float inScale) { ee_ge_mod_set_graphics_scale(this->mRust, inScale); }
 
     // vtable 0x10097adc: slot 0 the deleting dtor, slot 1 Load (0x1001c3b4, 'GEModel Load.cpp': the .cem reader,
     // retired under D9; GEModelManager::LoadModel stores a glTF's model with ee_ge_mod_store_loaded)
-    void ComputeBoundingVolumes() { ee_ge_mod_compute_bounding_volumes(this->mRust); }
-    // (ComputeLODReduction 0x1001ce5b, 'GEModel LOD.cpp', and the vertex cache optimiser of 'GEModel Caching.cpp'
-    // (ComputeOptimalDataOrdering 0x10017523, ComputeVertexCacheEfficiency 0x10017580,
-    // ComputeMemoryLocalityEfficiency 0x100173ba) had no caller in the game, the tools or the data path: deleted)
-    void ComputeModelNormals() { ee_ge_mod_compute_normals(this->mRust); }
     // Hides UReferenceCounter::Dereference: GEPhysicalModel calls this one, GEModelManager calls the base explicitly
     // (0x10004370) when it drops its own reference.
     // Releases a reference; when only the manager's (and one caller's) reference is left, removes it from the manager
     void Dereference() { ee_ge_mod_dereference(this->mRust); }
-    void PrepareTransforms() { ee_ge_mod_prepare_transforms(this->mRust); }
-    // (Save 0x1001e4e8 and SaveData 0x1001eb5a wrote .cem files: retired under D9)
-    void SetGraphicsCurrentFrame(unsigned long inFrame) { ee_ge_mod_set_current_frame(this->mRust, inFrame); }
     void SetTexture(GETexture* inTexture, unsigned long inIndex) { ee_ge_mod_set_texture(this->mRust, inTexture, inIndex); }
     unsigned long SizeOf() { return ee_ge_mod_size_of(this->mRust); }
-    bool Verify() const { return ee_ge_mod_verify(this->mRust); }
     // an empty model owned by a model manager, with one LOD and no data allocated
     GEModel(GEModelManager* inManager) { this->mRust = ee_ge_mod_new(&GEModel::Host, this, inManager); }
     // a named model with the counts and flags of CreateModel or CreateSubModel (EeGeManOp::ModelNew), its data
@@ -104,27 +94,23 @@ public:
         { this->mRust = ee_ge_mod_new_with_counts(&GEModel::Host, this, inArgs.counts, &inName, inArgs.flags, inManager); }
     // frees the vertex, polygon and tag point arrays (shared frames once), releases the materials and sub-models
     virtual ~GEModel() { ee_ge_mod_destroy(this->mRust); }
-    // (SetParentModel, RemoveModelScale 0x1001fc00, ComputeBoundingBoxes 0x1001f544 and AllocateInternalData
-    // 0x1001f080 are the Rust object's)
     // what the friends read (the store gate's digest), as accessors
-    unsigned long GetVertexCount() const { return this->Val(EeGeModVal::VertexCount); }
-    unsigned long GetSharedFrameCount() const { return this->Val(EeGeModVal::SharedFrameCount); }
+    unsigned long GetVertexCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::VertexCount); }
+    unsigned long GetSharedFrameCount() const { return (unsigned long)ee_ge_mod_get(this->mRust, EeGeModVal::SharedFrameCount); }
     void GetSharedFrame(unsigned long inIndex, unsigned long& outFrame, long& outOffset) const
         { ee_ge_mod_shared_frame(this->mRust, inIndex, &outFrame, &outOffset); }
-    const GETransformation* GetInternalTransforms() const { return (const GETransformation*)this->Ptr(EeGeModPtr::InternalTransforms); }
-    const GEBoundingBox* GetBoundingBoxes() const { return (const GEBoundingBox*)this->Ptr(EeGeModPtr::BoundingBoxes); }
-    const GEBoundingBox* GetGraphicsBoundingBoxPointer() const { return (const GEBoundingBox*)this->Ptr(EeGeModPtr::GraphicsBoundingBox); }
-    const float* GetBoundingRadii() const { return (const float*)this->Ptr(EeGeModPtr::BoundingRadii); }
-    GE3DPoint* const* GetFrameTagPoints() const { return (GE3DPoint* const*)this->Ptr(EeGeModPtr::FrameTagPoints); }
-    GEMaterial* const* GetMaterials() const { return (GEMaterial* const*)this->Ptr(EeGeModPtr::Materials); }
-    const UString* GetTextureFilenames() const { return (const UString*)this->Ptr(EeGeModPtr::TextureFilenames); }
-    const UString* GetTagPointNames() const { return (const UString*)this->Ptr(EeGeModPtr::TagPointNames); }
-    GEPolygonArray* const* GetPolygonArrays() const { return (GEPolygonArray* const*)this->Ptr(EeGeModPtr::PolygonArrays); }
-    GEVertexArray* const* GetVertexArrays() const { return (GEVertexArray* const*)this->Ptr(EeGeModPtr::VertexArrays); }
-    GEModel* const* GetSubModels() const { return (GEModel* const*)this->Ptr(EeGeModPtr::SubModels); }
+    const GETransformation* GetInternalTransforms() const { return (const GETransformation*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::InternalTransforms); }
+    const GEBoundingBox* GetBoundingBoxes() const { return (const GEBoundingBox*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::BoundingBoxes); }
+    const GEBoundingBox* GetGraphicsBoundingBoxPointer() const { return (const GEBoundingBox*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::GraphicsBoundingBox); }
+    const float* GetBoundingRadii() const { return (const float*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::BoundingRadii); }
+    GE3DPoint* const* GetFrameTagPoints() const { return (GE3DPoint* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::FrameTagPoints); }
+    GEMaterial* const* GetMaterials() const { return (GEMaterial* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::Materials); }
+    const UString* GetTextureFilenames() const { return (const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::TextureFilenames); }
+    const UString* GetTagPointNames() const { return (const UString*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::TagPointNames); }
+    GEPolygonArray* const* GetPolygonArrays() const { return (GEPolygonArray* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::PolygonArrays); }
+    GEVertexArray* const* GetVertexArrays() const { return (GEVertexArray* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::VertexArrays); }
+    GEModel* const* GetSubModels() const { return (GEModel* const*)ee_ge_mod_ptr(this->mRust, EeGeModPtr::SubModels); }
 
-    void* Ptr(EeGeModPtr inField) const { return ee_ge_mod_ptr(this->mRust, inField); }
-    unsigned long Val(EeGeModVal inField) const { return (unsigned long)ee_ge_mod_get(this->mRust, inField); }
     // The calls the model makes on other objects (EeGeModOp), in the original's statements
     static intptr_t Host(void* inOwner, EeGeModOp inOp, void* inObj, intptr_t a, intptr_t b, intptr_t c);
 

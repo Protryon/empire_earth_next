@@ -101,7 +101,6 @@ void EEWorldLayoutRegister()
     theLayout.rts_player_fields = EERecordBaseOffset<EEPlayer, EeUnitsRtsPlayerFields>();
     theLayout.player_saved = EERecordBaseOffset<EEPlayer, EeUnitsPlayerSaved>();
     theLayout.player_fields = EERecordBaseOffset<EEPlayer, EeUnitsPlayerFields>();
-    theLayout.rts_map_fields = EERecordBaseOffset<EEMap, EeUnitsRtsMapFields>();
     theLayout.map_fields = EERecordBaseOffset<EEMap, EeUnitsMapFields>();
     theLayout.unit_object_kind = offsetof(RTSUnit, mObjectKind);
     theLayout.unit_tile_node = offsetof(RTSUnit, mTileNode);

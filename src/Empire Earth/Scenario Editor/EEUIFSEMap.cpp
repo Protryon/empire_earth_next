@@ -9,7 +9,6 @@
 // (ee_screenscpp_semp): the controls only the tab makes and the world it reads and posts to.
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "lle/UResourceFile.h"
@@ -21,7 +20,6 @@
 #include "ee/EESEARust.h"
 #include "ee/EEStringIDs.h"
 #include "ee/EERules.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 
 void SeplLinePush(const UWideString& inLine);   // a line for the next combo box made with pending lines (the same)

@@ -16,9 +16,7 @@
 #include <stdio.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -156,13 +154,13 @@ extern "C" uint64_t ee_units_pm_host_goal(int32_t inWhich, uint64_t inGoal, floa
     case 7: static_cast<EEUGRust*>(theGoal)->GetCalamityTargetLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 8: theGoal->GetGoalLocation(*reinterpret_cast<GE3DPoint*>(outPoint)); return 0;
     case 9: return EEGoalHasLocation(theGoal) ? 1 : 0;
-    default: outPoint[0] = EELocationGoalYaw(theGoal); return 0;
+    default: outPoint[0] = ee_units_goal_location_yaw_any(theGoal->Base()); return 0;
     }
 }
 
 extern "C" void ee_units_pm_host_path_start(uint64_t inObject, float* outPoint, float* outLength)
 {
-    PMUnit(inObject)->GetPathStart(*reinterpret_cast<GE3DPoint*>(outPoint), *outLength);
+    (long)ee_units_waypoints_start(PMUnit(inObject)->mWaypoints.mList, &(*reinterpret_cast<GE3DPoint*>(outPoint)).mX, &(*outLength));
 }
 
 
@@ -197,7 +195,7 @@ extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float 
 
 extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, int32_t inB, uint8_t inPaused)
 {
-    PMUnit(inObject)->SetAnimation(inA, inB, inPaused != 0);
+    ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, PMUnit(inObject), (long)(inA), (long)(inB), inPaused != 0);
 }
 
 extern "C" void ee_units_pm_host_set_blocking_unit(uint64_t inObject, uint64_t inBlocker)
@@ -213,12 +211,12 @@ extern "C" void ee_units_pm_host_clear_goal_queue(uint64_t inObject)
 
 extern "C" void ee_units_pm_host_start_action(uint64_t inObject, int32_t inAction)
 {
-    PMUnit(inObject)->StartAction(inAction);
+    ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, PMUnit(inObject), (long)(inAction), 0, 0);
 }
 
 extern "C" void ee_units_pm_host_action_changed(uint64_t inObject)
 {
-    PMUnit(inObject)->mUnitClass->ActionChanged(PMUnit(inObject));
+    ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, PMUnit(inObject)->mUnitClass, PMUnit(inObject), 0, 0, 0, 0.0f);
 }
 
 extern "C" uint8_t ee_units_pm_host_can_stand_on(uint64_t inObject, int32_t inX, int32_t inY)
@@ -378,3 +376,7 @@ extern "C" uint32_t ee_units_pm_host_blocking_id(uint64_t inObject)
 {
     return PMUnit(inObject)->mBlockingUnit ? (uint32_t)PMUnit(inObject)->mBlockingUnit->mUnitID : 0xfffffffeu;
 }
+
+// out of line from ee/EEPhysicsModel.h (its Rust function headers stay out of it)
+void EEPhysicsModel::Step(EEComplexUnit* inUnit) { ee_units_pm_step((int32_t)this->mKind, inUnit); }
+

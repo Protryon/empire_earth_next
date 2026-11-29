@@ -6,7 +6,7 @@
 // Requires lle/LowLevelEngine.h (ESChecksum), lle/FSRestorable.h, lle/FSPersistent.h.
 #ifndef EE_EEPCHECKSUM_H
 #define EE_EEPCHECKSUM_H
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "ee/EEPersistentTag.h"
 #include "lle/FSPersistent.h"
 
@@ -19,10 +19,10 @@ public:
     virtual void GetChecksum(ESChecksum& ioChecksum) const;                     // FSPersistent +0x00 0x149d5f
     // Reads the verbose flag and the described checksum entries from a saved game; returns the first read error
     // +0x04 0x149d9b
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pc_load(static_cast<FSPersistent*>(this), &inFile); }
+    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
     // Writes the verbose flag and the described checksum entries to a save; returns the first write error
     // +0x0c 0x149e5c
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pc_save(static_cast<FSPersistent*>(this), &outFile); }
+    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
     // Creates an empty verbose saved checksum chunk (persistent factory)
     // +0x14 0x149d3c
     virtual FSPersistent* CreateDefault() const { return new EEPChecksum(true); }

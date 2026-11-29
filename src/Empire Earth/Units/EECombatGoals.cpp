@@ -43,7 +43,7 @@ extern "C" int64_t ee_units_cg_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     switch (inOp) {
     case EE_UNITS_CG_MODEL_PARTS: return (int32_t)EECgObject<EEComplexUnit>((int64_t)inUnit)->GetModel()->GetNumParts();
     case EE_UNITS_CG_HUMAN: return EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer != NULL && EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer->IsHuman();
-    case EE_UNITS_CG_ATTACK_IMPACT: EECgObject<EEComplexUnit>((int64_t)inUnit)->SetGoal(EEUGRust::NewAttackUnit(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA), false, false), 0, 0); return 0;
+    case EE_UNITS_CG_ATTACK_IMPACT: ee_units_unit_set_goal((uint64_t)(uintptr_t)EECgObject<EEComplexUnit>((int64_t)inUnit), (uint64_t)(uintptr_t)(EEUGRust::NewAttackUnit(EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA), false, false)), 0, (int32_t)0); return 0;
     case EE_UNITS_CG_IN_RANGE_TO_HIT: return EECombatWorld(EE_COMBAT_WORLD_IN_RANGE_TO_HIT, EECgObject<EEComplexUnit>((int64_t)inUnit), EECgObject<EEUnit>((int64_t)inA)) != 0;
     case EE_UNITS_CG_IN_REACH: return EECgObject<EEComplexUnit>((int64_t)inUnit)->IsInReach(EECgObject<EEUnit>((int64_t)inA));
     case EE_UNITS_CG_SEEN: return EECombatIsSeenBy(EECgObject<EEUnit>((int64_t)inA), EECgObject<EEComplexUnit>((int64_t)inUnit)->mPlayer, inB != 0);
@@ -205,7 +205,7 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_SEEN_BY_OWNER: return EECombatIsSeenBy(EEQueryComplex(inObject), EEQueryUnit(inOther)->GetPlayer(), true);
     case EE_COMBAT_W_AG_NEW_LOCATION: EEQueryContextOf(inContext)->mAttackedGoal = EEUGRust::NewLocation(EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetX(), EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetY(), 0.0f, false, false, false, 0.0f, false, 0); return 0;
     case EE_COMBAT_W_AG_NEW_ATTACK: EEQueryContextOf(inContext)->mAttackedGoal = EEUGRust::NewAttackUnit(EEQueryComplex(inObject), EEQueryComplex(inOther), false, false); return 0;
-    case EE_COMBAT_W_AG_SET_GOAL: EEQueryComplex(inObject)->SetGoal(EEQueryContextOf(inContext)->mAttackedGoal, 1, 0); return 0;
+    case EE_COMBAT_W_AG_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEQueryComplex(inObject), (uint64_t)(uintptr_t)(EEQueryContextOf(inContext)->mAttackedGoal), 1, (int32_t)0); return 0;
     case EE_COMBAT_W_NEAR_LIST: return (uint64_t)(uintptr_t)&EEQueryContextOf(inContext)->mNear;
     case EE_COMBAT_W_NEAR_UNIT: return EEQueryHandleOf(EEQueryContextOf(inContext)->mNear[(size_t)(*ioArgs)[0]]);
     case EE_COMBAT_W_CAN_ATTACK_CLASS: return EEQueryComplex(inObject)->CanAttackClass(EEQueryUnit(inOther)->GetUnitClass());
@@ -213,8 +213,8 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_ATTACK_REACHABLE: return EEIsAttackReachable(EEQueryComplex(inObject), EEQueryComplex(inOther), &EEQueryContextOf(inContext)->mTile);
     case EE_COMBAT_W_HELP_CLONE: EEQueryContextOf(inContext)->mHelpGoal = EEQueryContextOf(inContext)->mAttackedGoal->Clone(); return 0;
     case EE_COMBAT_W_HELP_HAS_ACTION: return EEQueryComplex(inObject)->GetClass()->FindAction(EEQueryContextOf(inContext)->mHelpGoal->GetStartAction()) != NULL;
-    case EE_COMBAT_W_HELP_SET_GOAL: EEQueryComplex(inObject)->SetGoal(EEQueryContextOf(inContext)->mHelpGoal, 1, 0); return 0;
-    case EE_COMBAT_W_HELP_START_ACTION: EEQueryComplex(inObject)->StartAction(EEQueryContextOf(inContext)->mHelpGoal->GetStartAction()); return 0;
+    case EE_COMBAT_W_HELP_SET_GOAL: ee_units_unit_set_goal((uint64_t)(uintptr_t)EEQueryComplex(inObject), (uint64_t)(uintptr_t)(EEQueryContextOf(inContext)->mHelpGoal), 1, (int32_t)0); return 0;
+    case EE_COMBAT_W_HELP_START_ACTION: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, EEQueryComplex(inObject), EEQueryContextOf(inContext)->mHelpGoal->GetStartAction(), 0, 0); return 0;
     case EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER: EEQueryComplex(inObject)->mLastAttacker->Dereference(); return 0;
     case EE_COMBAT_W_LAUNCH_STORED_MISSILE: EEQueryContextOf(inContext)->mClass->LaunchStoredMissile(EEQueryComplex(inObject)); return 0;
     case EE_COMBAT_W_RELOAD: ee_units_cu_body(EE_UNITS_CU_DO_SET_RANDOM_RELOAD_TIMER, EEQueryComplex(inObject), (long)(*ioArgs)[0], 0, 0); return 0;
@@ -245,7 +245,7 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
     case EE_COMBAT_W_UE_CREATE: gWorld.mEffectManager->CreateUnitEffect(EEQueryComplex(inObject), EEQueryContextOf(inContext)->mEffect, NULL, false, 0, 0); return 0;
     case EE_COMBAT_W_TAKE_HIT: EEQueryUnit(inObject)->TakeHit(EEQueryComplex(inOther), (long)(*ioArgs)[0], EEQueryComplex(inOther)->mPlayer->GetPlayerID(), 1); return 0;
     case EE_COMBAT_W_UNIT_DAMAGED: EEQueryUnit(inObject)->mUnitClass->UnitDamaged(EEQueryUnit(inObject)->GetComplexUnit(), EEQueryComplex(inOther), (long)(*ioArgs)[0]); return 0;
-    case EE_COMBAT_W_PATH_START_AT: EEQueryComplex(inObject)->GetPathStart(*EEObjectOf<GE3DPoint>((*ioArgs)[0]), *EEObjectOf<float>((*ioArgs)[1])); return 0;
+    case EE_COMBAT_W_PATH_START_AT: (long)ee_units_waypoints_start(EEQueryComplex(inObject)->mWaypoints.mList, &(*EEObjectOf<GE3DPoint>((*ioArgs)[0])).mX, &(*EEObjectOf<float>((*ioArgs)[1]))); return 0;
     case EE_COMBAT_W_NEW_TARGET_NEAR_OLD: EEFindNewTargetNearOld(EEQueryComplex(inObject), EEQueryComplex(inOther)); return 0;
     case EE_COMBAT_W_FOOTPRINT: ee_units_uu_unit_tiles(0, (uint64_t)(uintptr_t)(EEQueryUnit(inObject)), &EEQueryContextOf(inContext)->mFootprint); return EEQueryContextOf(inContext)->mFootprint.size();
     case EE_COMBAT_W_FOOTPRINT_X: return EEQueryContextOf(inContext)->mFootprint[(size_t)(*ioArgs)[0]].mX;

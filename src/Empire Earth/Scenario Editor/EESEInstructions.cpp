@@ -4,15 +4,12 @@
 #include <windows.h>
 #include <string>
 #include "ee/EEARust.h"
-#include "lle/GERhombus.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include "ee/EEUIShell.h"
 #include "ee/EESEARust.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EmpireEarth.h"   // gEmptyString
 

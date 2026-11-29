@@ -1293,7 +1293,7 @@ impl<'t> MapView<'t> {
     }
     /// `RTSMap`'s record (`EeUnitsRtsMapFields`)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {
-        Record::at(self.object, layout().rts_map_fields)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64)
     }
     /// `EEMap`'s record (`EeUnitsMapFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {

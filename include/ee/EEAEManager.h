@@ -10,8 +10,6 @@ class FSFile;
 
 class EEAEManager {
 public:
-    // Releases every template and empties the active effect list
-    void Clear() { ee_screens_aem_clear((uintptr_t)this); }    // original27b5d1 clears real manager-owned containers; no implementation credit
     // Reads the area-effect templates from the area-effect file (an empty slot for records with id 0); returns 3
     // when a template fails to initialize
     long Load(FSFile* inFile) { return ee_screens_aes_load_templates(this, inFile); } // original-backed 0x27b079; caller1414a3, FSFile IO proof
@@ -19,23 +17,13 @@ public:
     // 0x27adb0 (Empire Earth.cpp's chain)
     EEAEManager() {  }
     // Destroys the manager, releasing every template and effect
-    virtual ~EEAEManager() { this->Clear(); }
-    // Runs one area-effect tick: clear, apply, keep the strongest, update generators, rebuild the list, tick effects
-    void Tick(float inElapsed) { ee_screens_aem_tick((uintptr_t)this, inElapsed); }             // 0x27b634 (EEPhysics::Fn153C59 every 2000; provisional name)
+    virtual ~EEAEManager() { ee_screens_aem_clear((uintptr_t)this); }
     // 0x27b4f3: whether an area effect of inKind covers tile (inX, inY) for inPlayer
     // Tells whether an effect of the kind covers a tile and affects the player
     bool HasAreaEffect(long inKind, long inX, long inY, long inPlayer)
     {
         return this->EffectAtTile(inKind, inX, inY, inPlayer, false);
     }
-    // (EEAEManager.cpp; provisional names): mEffects emptied (0x27b064; the unit functor passes of Tick,
-    // ApplyGeneratedEffectsToOthers 0x27ae23, ClearAreaEffects 0x27b04d, RebuildAreaEffectRegionList 0x27b576,
-    // RemoveRedundantAreaEffects 0x27b5ba, UpdateGeneratedAreaEffects 0x27b673, UpdateAffectedByAreaEffects 0x27b693,
-    // are Rust's: ee_game screens area_effect_obj.rs), the
-    // effect of inKind at (inX, inY) for inPlayer (0x27b3d2; inMode: Virtual20 effects and the other relation test;
-    // inExclude's effects skipped), its tile form (0x27b4ce), template inIndex's Unload (0x27b60b)
-    // Empties the list of active area effects
-    void ClearEffects() { ee_screens_aem_clear_effects((uintptr_t)this); }
     // Tells whether an effect of the kind covers a tile for the player
     bool EffectAtTile(long inKind, long inX, long inY, long inPlayer, bool inMode)
     {

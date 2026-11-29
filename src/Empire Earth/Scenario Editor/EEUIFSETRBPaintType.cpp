@@ -3,17 +3,12 @@
 // Load/Save; the load screen event is a screen code, ee_screens save_load.rs). Unit flags: the exe module set.
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
-#include "lle/UIForm.h"
-#include "lle/UIEvent.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EESEARust.h"
 #include "lle/UResourceFile.h"
 #include "ee/EEUserInterface.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 
 // These are genuine original RTTI classes. Their original header placement is provisional;
@@ -24,18 +19,12 @@
 
 
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "lle/UIListBox.h"
-#include "lle/GEText.h"
-#include "ee/EESEUnit.h"
 
 
 
-#include "lle/UILBString.h"
 #include "lle/UIComboBox.h"
 #include "lle/UICheckBox.h"
-#include "rust/sim/tech.h"
 // 0x1ac48b..0x1af2a9 (the EEUIFSETRBPaintType ctor, EEUIFSETerrain's members and the unit's template COMDATs)
 // moved to EEUIFSETerrain.cpp (one translation unit; its UIListBox<vector<GEColor> > /
 // UIListBox<EESEUITTData> COMDATs are what that file compiles).

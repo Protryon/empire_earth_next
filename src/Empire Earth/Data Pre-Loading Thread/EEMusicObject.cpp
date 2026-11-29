@@ -10,7 +10,6 @@
 
 #include "lle/LowLevelEngine.h"
 
-#include "ee/EEMedia.h"
 #include "EEDatabase.h"
 #include "ee/EEMusicObject.h"
 #include "ee/EEDbRecords.h"

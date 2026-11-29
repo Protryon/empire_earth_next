@@ -5,12 +5,7 @@
 #include <deque>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGameState.h"
 #include "ee/EEPWorldHelper.h"
@@ -18,15 +13,10 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
-#include "lle/U2DSparseArray.h"
-#include "lle/U2DPolygon.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
 #include <algorithm>
 #include <memory>
@@ -38,7 +28,6 @@
 #include "ee/EEPPlayerHelper.h"
 #include "ee/EECPEngine.h"
 #include "ee/EECPNextUnits.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEPChecksum.h"
 #include <time.h>
@@ -58,18 +47,13 @@
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
 #include <functional>
-#include "ee/EEGameStateLoader.h"
 #include "ee/EEPersistentTemplates.h"
 #include <utility>
-#include "lle/USingleton.h"
 #include "ee/EECalamity.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEContagionManager.h"
-#include "rust/game/cp_engine.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
 #include "rust/game/tech_tree.h"
-#include "rust/sim/units.h"
+#include "rust/game/gamecpp.h"
 
 // The saved world's bodies are ee_game gamecpp persist_world.rs (game core lane, round 9): the constructors, Load,
 // Save, Restore, the teams' load and save, the host of ee_sim's world_save.rs (the running state from save 0.254 on),
@@ -431,11 +415,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PsChunkNew: return P64(new FSChunk);
     case O::PsChunkDelete: delete CHUNK;
         break;
-    case O::PsChunkLoadHeader: return CHUNK->LoadChunkHeader(*(FSFile*)a[0]);
-    case O::PsChunkGetSize: return CHUNK->GetChunkSize(*(unsigned long*)a[0]);
-    case O::PsChunkSkip: return CHUNK->SkipChunk(*(FSFile*)a[0]);
+    case O::PsChunkLoadHeader: return (long)ee_fs_chunk_load_header(&CHUNK->mState, (FSFile*)a[0]);
+    case O::PsChunkGetSize: return ee_fs_chunk_size(&static_cast<const FSChunk*>(CHUNK)->mState, (unsigned long*)a[0]);
+    case O::PsChunkSkip: return (long)ee_fs_chunk_skip(&CHUNK->mState, (FSFile*)a[0]);
     case O::PsChunkLoadFromFile: return CHUNK->LoadChunkFromFile(*(FSFile*)a[0]);
-    case O::PsChunkLoadPersistent: return CHUNK->LoadPersistentFromChunk(*(FSPersistent**)a[0]);
+    case O::PsChunkLoadPersistent: return ee_fs_chunk_load_persistent(&CHUNK->mState, reinterpret_cast<void**>(&(*(FSPersistent**)a[0])));
     case O::PsMemFileNew: return P64(new FSMemoryFile(0x400, true, 1000));
     case O::PsMemFileNew1000: return P64(new FSMemoryFile(1000, true, 1));
     case O::PsMemFileDelete: delete MEM;
@@ -468,11 +452,11 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsSetLoadingSavedGame: gWorld.mLoadingSavedGame = a[0] != 0;
         break;
-    case O::PsStClear: ST->Clear();
+    case O::PsStClear: ee_gamecpp_state_clear(ST);
         break;
-    case O::PsStReset: ST->Reset();
+    case O::PsStReset: ee_gamecpp_state_reset(ST);
         break;
-    case O::PsStInit: ST->Init();
+    case O::PsStInit: ee_gamecpp_state_init(ST);
         break;
     case O::PsStWriteLock: ST->WriteLock();
         break;
@@ -488,7 +472,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsStSetMap: ST->SetMap((EEMap*)a[0]);
         break;
-    case O::PsStSetEnvironmentManager: ST->SetEnvironmentManager((EEEnvironmentManager*)a[0]);
+    case O::PsStSetEnvironmentManager: ee_gamecpp_state_set_environment(ST, (EEEnvironmentManager*)a[0]);
         break;
     case O::PsRestorableOfEffects: return P64(static_cast<FSRestorable*>((EEEffectManager*)p));
     case O::PsRestorableOfCalamities: return P64(static_cast<FSRestorable*>((EEPCalamityHelper*)p));
@@ -539,3 +523,14 @@ double EEPWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     default: return EECore9OpD7F(inOp, p, a, f);
     }
 }
+
+// out of line from ee/EEPWorldHelper.h (its Rust function headers stay out of it)
+long EEPWorldHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pwh_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPWorldHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pwh_save(this, inMajorVersion, inMinorVersion, &outFile); }
+
+// out of line from ee/EEPPlayerHelper.h (its Rust function headers stay out of it)
+EEPPlayerHelper::EEPPlayerHelper() : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_init(this); }
+EEPPlayerHelper::EEPPlayerHelper(EEWorld& inWorld) : FSPersistent(kPersistentPlayers) { ee_gamecpp_pph_from_world(this, &inWorld); }
+void EEPPlayerHelper::GetChecksum(ESChecksum& ioChecksum) const { ee_gamecpp_pph_checksum(this, &ioChecksum); }
+long EEPPlayerHelper::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_pph_load(this, inMajorVersion, inMinorVersion, &inFile); }
+long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_pph_save(this, inMajorVersion, inMinorVersion, &outFile); }

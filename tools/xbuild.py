@@ -1061,6 +1061,58 @@ TEST_LINK_LOOSE = {"windows": ["/FORCE:UNRESOLVED"], "linux": ["-Wl,--unresolved
                    "macos": ["-Wl,-undefined,dynamic_lookup"]}
 
 
+def test_include_path(first_inc=None):
+    """The include path of a tests/won or tests/net program's game units."""
+    inc = [*([first_inc] if first_inc else []), ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
+    # the original units' copies (tests/net/orig_*) include the Rust headers by the names they had before the crate
+    # restructure: forwarding headers to the module headers, after the include path
+    inc.append(ROOT / "tests" / "net" / "rust_names")
+    # the WON classes' members only the drivers use (ee/wonapi/WONDriver.h: EE_WON_DRV)
+    inc.append(ROOT / "tests" / "won" / "drv")
+    return inc
+
+
+TEST_DEFINES = ["EE_STATIC", "WIN32", "NDEBUG", "_WINDOWS", "EE_WON_DRIVER"]
+LLE_SRC = ROOT / "src" / "Low-Level Engine"
+
+
+def test_unit_defines(src):
+    """A test program unit's defines: an engine unit gets the engine's module define (tools/ee.py MODULE_FLAGS "lle"),
+    as tcptest's do."""
+    return [*TEST_DEFINES, *(["LOWLEVELENGINE_EXPORTS"] if LLE_SRC in pathlib.Path(src).parents else [])]
+
+
+WIN_GAME_FLAGS = ["-fms-compatibility", "-fms-extensions", "-fms-compatibility-version=19.44", "/Zc:wchar_t",
+                  "-fdelayed-template-parsing", "-fno-strict-aliasing", "-fwrapv", "/GR", "/EHsc", "-Wno-everything"]
+
+
+def win_test_compile(t, src, inc, game=True):
+    """The clang-cl command (without /c and /Fo) of one Windows test program unit: a game unit (its source and the
+    units it links) in the game's dialect, else standard code."""
+    flags = WIN_CXX + (WIN_GAME_FLAGS if game else [])
+    if LLE_SRC in pathlib.Path(src).parents:   # no exported inline members of the classes it does not link
+        flags = flags + ["/Zc:dllexportInlines-"]
+    return [t.clang(), *flags, *[f"/I{i}" for i in inc], *[f"/D{d}" for d in test_unit_defines(src)], str(src)]
+
+
+def test_game_units():
+    """Every game unit the tests/won and tests/net programs compile, once: [(program, source, first_inc)]. The
+    include trims (tools/include_trim.py) count them among a header's users: the drivers compile game headers and
+    .inl hosts outside the exe's units."""
+    seen, res = set(), []
+    progs = [("won", n, u, None) for n, u in WON_TESTS.items()]
+    progs += [("net", n, *(u if isinstance(u, tuple) else (u, None))) for n, u in NET_TESTS.items()]
+    for folder, name, units, first_inc in progs:
+        if isinstance(units, str):
+            units = WON_TESTS[units]
+        for src in [ROOT / "tests" / folder / f"{name}.cpp", *units]:
+            key = (str(src).lower(), str(first_inc))
+            if key not in seen:
+                seen.add(key)
+                res.append((name, pathlib.Path(src), first_inc))
+    return res
+
+
 def build_won_test(t, name, units, folder="won", first_inc=None):
     """One tests/won (or tests/<folder>) program: its source and units in the game's dialect and include path (module
     won's defines), the platform layer as standard code -> the executable. first_inc: a directory searched before the
@@ -1069,29 +1121,15 @@ def build_won_test(t, name, units, folder="won", first_inc=None):
     out.mkdir(parents=True, exist_ok=True)
     exe = out / (name + t.exe_suffix)
     game = [ROOT / "tests" / folder / f"{name}.cpp", *units]
-    inc = [*([first_inc] if first_inc else []), ROOT / "include", *[ROOT / "src" / d for d in ee.EEX_INCLUDE_DIRS]]
-    # the original units' copies (tests/net/orig_*) include the Rust headers by the names they had before the crate
-    # restructure: forwarding headers to the module headers, after the include path
-    inc.append(ROOT / "tests" / "net" / "rust_names")
-    # the WON classes' members only the drivers use (ee/wonapi/WONDriver.h: EE_WON_DRV)
-    inc.append(ROOT / "tests" / "won" / "drv")
-    defs = ["EE_STATIC", "WIN32", "NDEBUG", "_WINDOWS", "EE_WON_DRIVER"]
-    # an engine unit gets the engine's module define (tools/ee.py MODULE_FLAGS "lle"), as tcptest's do
-    lle = ROOT / "src" / "Low-Level Engine"
-    unit_defs = lambda src: [*defs, *(["LOWLEVELENGINE_EXPORTS"] if lle in pathlib.Path(src).parents else [])]
+    inc = test_include_path(first_inc)
+    unit_defs = test_unit_defines
     objs = []
     if t.os == "windows":
         env = windows_env()
-        game_flags = ["-fms-compatibility", "-fms-extensions", "-fms-compatibility-version=19.44", "/Zc:wchar_t",
-                      "-fdelayed-template-parsing", "-fno-strict-aliasing", "-fwrapv", "/GR", "/EHsc",
-                      "-Wno-everything"]
         for src in [*game, *platform_sources(t)]:
             obj = out / (pathlib.Path(src).stem.replace(" ", "_") + ".obj")
-            flags = WIN_CXX + (game_flags if src in game else [])
-            if lle in pathlib.Path(src).parents:   # no exported inline members of the classes it does not link
-                flags = flags + ["/Zc:dllexportInlines-"]
-            run([t.clang(), *flags, "/c", *[f"/I{i}" for i in inc], *[f"/D{d}" for d in unit_defs(src)],
-                 f"/Fo{obj}", src], env=env)
+            cmd = win_test_compile(t, src, inc, src in game)
+            run([*cmd[:-1], "/c", f"/Fo{obj}", cmd[-1]], env=env)
             objs.append(obj)
         # the session drivers define Rust functions the engine's inlines call (their stand-ins): theirs come first
         multiple = ["/FORCE:MULTIPLE"] if name.startswith("ee_session") else []

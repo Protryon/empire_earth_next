@@ -11,16 +11,13 @@
 #include <string>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 
 #include "lle/UITriStateCheckBox.h"
 
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIShell.h"
@@ -60,7 +57,7 @@ extern "C" int32_t ee_screenscpp_sex(uint32_t inOp, void* const* p, int32_t* i, 
     case EE_SCREENS_SEX_SET_DEBUG_IDS: gWorld.mScenarioManager->mShowDebugIDs = i[0] != 0;
         return 0;
     case EE_SCREENS_SEX_NEW_CENTER: return EESEOut(i, static_cast<EEAction*>(new EEACenterCamera));
-    case EE_SCREENS_SEX_CENTER_UNIT: static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))->SetUnit(SexEditor(p)->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
+    case EE_SCREENS_SEX_CENTER_UNIT: ee_screens_ga_set_unit(static_cast<EEARust*>(static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))), SexEditor(p)->GetSelectedUnit((unsigned long)(uint32_t)i[0]));
         return 0;
     case EE_SCREENS_SEX_CENTER_LOCATION: static_cast<EEACenterCamera*>(static_cast<EEAction*>(p[0]))->SetLocation((long)i[0], (long)i[1]);
         return 0;

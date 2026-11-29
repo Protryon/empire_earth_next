@@ -13,14 +13,10 @@
 #include <string.h>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
 #include "ee/EEAreaUtilities.h"
-#include "ee/EEUnitVectorItem.h"
 #include "ee/EEGlobalConstants.h"   // kHeightEpsilon's extern declaration (its definition here)
 
 // 0x43bf0c (.rdata; both neighbours are this unit's constants): declared extern in ee/EEGlobalConstants.h

@@ -49,3 +49,7 @@ long EEGamePreferences::Load()
     this->mSettings.mFullScreen = this->mSettings.mWindowMode == 0;
     return theResult;
 }
+
+// out of line from ee/EEGamePreferences.h (its Rust function headers stay out of it)
+void EEGamePreferences::SetLastGameOptions(const EEGameOptions& inOptions) { ee_gamecpp_prefs_set_last_options(this, &inOptions); }
+long EEGamePreferences::Save() { return ee_gamecpp_prefs_save(this); }

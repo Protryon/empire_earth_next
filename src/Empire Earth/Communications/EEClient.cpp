@@ -14,6 +14,7 @@
 #include <list>
 #include <string>
 #include <mbstring.h>
+#include "rust/game/gamecpp.h"
 
 
 // Boots this client from the canceled game when the host's slot (0) has become open, else refreshes the slot's line
@@ -86,3 +87,10 @@ static_assert(offsetof(EEClient, mUISlotNumber) - offsetof(EEClient, mHasLeftGam
                   && offsetof(EEClient, mIsExecutingSelection) - offsetof(EEClient, mHasLeftGame) == 20
                   && offsetof(EEClient, mWasBooted) - offsetof(EEClient, mHasLeftGame) == 27,
               "gamecpp session_objs.rs EeGamecppClientTail");
+
+// out of line from ee/EEClient.h (its Rust function headers stay out of it)
+EEClient::EEClient() : NESynchronousClient(GameHost<EEClient>) { ee_gamecpp_client_init(this); }
+EEClient::~EEClient() { ee_gamecpp_client_drop(this); }
+FSFile* EEClient::CreateXferFile(const UWideString& inName, unsigned long inSize) { return (FSFile*)ee_gamecpp_client_xfer_file(&inName, inSize); }
+void EEClient::HandleConnectionTimeoutWarning(unsigned long inRemaining) { ee_gamecpp_client_timeout_warning(inRemaining); }
+void EEClient::ResetFastSelection() { ee_gamecpp_client_reset_fast(this); }

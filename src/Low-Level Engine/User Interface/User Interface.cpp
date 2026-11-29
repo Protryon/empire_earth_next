@@ -105,7 +105,7 @@ struct UIF8 {
 #define m (theForm->GetManager())
 #define s (m->GetScreen())
 #define theBitmap reinterpret_cast<GEBitmap*>(a)
-EE_UI_CASE(bg_window) { return a ? m->GetRasterizer()->GetWindow(s)->GetHeight() : m->GetRasterizer()->GetWindow(s)->GetWidth(); }
+EE_UI_CASE(bg_window) { return a ? ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, true) : ee_ge_win_size(m->GetRasterizer()->GetWindow(s)->mRust, false); }
 EE_UI_CASE(bg_virt_load) { return static_cast<UIBackground*>(r)->LoadBackground(); }
 EE_UI_CASE(bg_virt_unload) { return static_cast<UIBackground*>(r)->UnloadBackground(); }
 EE_UI_CASE(bg_bitmap_new) { return (intptr_t) new GEBitmap; }
@@ -241,7 +241,7 @@ extern "C" void ee_uicpp_list_change_selection(uintptr_t inList, uint32_t inInde
 #define CB_LIST CB->GetList()
 EE_UI_CASE(combo_q_line_count) { return CB_LIST->GetLineCount(); }
 EE_UI_CASE(combo_q_line) { return (intptr_t)(const char*)CB_LIST->GetData((unsigned long)a); }
-EE_UI_CASE(combo_q_window_height) { return CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->GetHeight(); }
+EE_UI_CASE(combo_q_window_height) { return ee_ge_win_size(CB->GetRasterizer()->GetWindow(CB->GetScreenIndex())->mRust, true); }
 EE_UI_VOID(combo_a_list_change_selection) { CB_LIST->ChangeSelectionIndex((unsigned long)b, (c & 1) != 0, (c & 2) != 0); }
 EE_UI_VOID(combo_a_list_insert_line) { CB_LIST->InsertLine(UWideString(reinterpret_cast<const char*>(b)), (unsigned long)c); }
 EE_UI_VOID(combo_a_list_delete_line) { CB_LIST->DeleteLine((unsigned long)b); }
@@ -281,7 +281,7 @@ EE_UI_VOID(ctl_virt_set_location) { ctl->SetLocation(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(ctl_tabbed_to) { ctl->TabbedTo(); }
 EE_UI_VOID(ctl_draw_copied_bg) { ctl->GetRasterizer()->Draw(ctl->CopiedBgRhombus(), ctl->GetScreenIndex()); }
 EE_UI_CASE(ctl_virt_mouse_down) { return ctl->MouseLButtonDown(); }
-EE_UI_VOID(ctl_bg_rhombus_opacity) { ctl->BgRhombus()->GetOpacityPerVertex(f[0], f[0], f[0], f[0]); }
+EE_UI_VOID(ctl_bg_rhombus_opacity) { ee_ge_prim_opacities(static_cast<const GERhombus*>(ctl->BgRhombus())->mRust, &(f[0]), &(f[0]), &(f[0]), &(f[0])); }
 #undef theForm
 #undef ctl
 
@@ -375,11 +375,11 @@ extern "C" void ee_uicpp_bitmap_stretch(uintptr_t inB, uintptr_t inRect, uintptr
 // selector): a is the form, font, file, string, bitmap, control or event the op names, d the manager where the op
 // needs one; rectangles and colours travel in f
 #define TM reinterpret_cast<UIManager*>(d)
-EE_UI_CASE(tbl_window_width) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetWidth(); }
-EE_UI_CASE(tbl_window_height) { return TM->GetRasterizer()->GetWindow(TM->GetScreen())->GetHeight(); }
+EE_UI_CASE(tbl_window_width) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, false); }
+EE_UI_CASE(tbl_window_height) { return ee_ge_win_size(TM->GetRasterizer()->GetWindow(TM->GetScreen())->mRust, true); }
 EE_UI_CASE(tbl_form_by_id) { return (intptr_t)TM->GetFormByID((unsigned long)a); }
 EE_UI_CASE(tbl_font_height) { return reinterpret_cast<GEFont*>(a)->GetHeight(); }
-EE_UI_CASE(tbl_font_has_bitmap) { return reinterpret_cast<GEFont*>(a)->GetFontBitmap() != NULL; }
+EE_UI_CASE(tbl_font_has_bitmap) { return static_cast<GEFontBitmap*>(ee_ge_font_bitmap(static_cast<const GEFont*>(reinterpret_cast<GEFont*>(a))->mRust)) != NULL; }
 EE_UI_CASE(tbl_string_length) { return reinterpret_cast<const UWideString*>(a)->GetLength(); }
 EE_UI_VOID(tbl_file_open) { reinterpret_cast<FSFileSpec*>(a)->Open(kFileAccessRead); }
 EE_UI_VOID(tbl_file_close) { reinterpret_cast<FSFileSpec*>(a)->Close(); }
@@ -548,7 +548,7 @@ EE_UI_CASE(font_name)
     return (intptr_t)theCopy;
 }
 EE_UI_VOID(font_name_delete) { delete reinterpret_cast<UString*>(a); }
-EE_UI_CASE(font_compare) { return theFont->CompareFont(theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
+EE_UI_CASE(font_compare) { return ee_ge_font_compare(theFont->mRust, &theName, (unsigned long)c, (unsigned long)(uint32_t)d, (unsigned long)((uint64_t)d >> 32)); }
 EE_UI_VOID(font_reference) { theFont->Reference(); }
 EE_UI_CASE(font_create) { return (intptr_t) new GEFont(*reinterpret_cast<const UString*>(a), (unsigned long)d, (unsigned long)b, (unsigned long)c); }
 EE_UI_VOID(font_release) { theFont->Dereference(); }
@@ -637,8 +637,8 @@ EE_UI_VOID(form_hot_key_delete) { delete theKey; }
 EE_UI_CASE(form_hot_key_new) { return (intptr_t) new UIHotKey; }
 EE_UI_CASE(form_event_process) { return theEvent->ProcessEvent(theForm, NULL); }
 EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEMouseWheelScroll; }
-EE_UI_CASE(form_window_width) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetWidth(); }
-EE_UI_CASE(form_window_height) { return theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->GetHeight(); }
+EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
+EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
 EE_UI_VOID(form_manager_delete) { delete reinterpret_cast<UIFormManager*>(a); }
 EE_UI_VOID(form_virt_help_location) { theForm->SetHelpTextPopupLocation(); }
@@ -731,9 +731,9 @@ extern "C" float ee_uicpp_window_origin_x(uintptr_t inW)
 extern "C" float ee_uicpp_window_origin_y(uintptr_t inW)
 { return reinterpret_cast<GEWindow*>(inW)->GetClientOrigin().GetY(); }
 extern "C" uint32_t ee_uicpp_window_width(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetWidth(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, false); }
 extern "C" uint32_t ee_uicpp_window_height(uintptr_t inW)
-{ return (uint32_t)reinterpret_cast<GEWindow*>(inW)->GetHeight(); }
+{ return (uint32_t)ee_ge_win_size(reinterpret_cast<GEWindow*>(inW)->mRust, true); }
 extern "C" void ee_uicpp_mgr_blending(uintptr_t inM, unsigned long* inSource, unsigned long* inDestination)
 { MGR(inM)->GetRasterizer()->GetBlending(*inSource, *inDestination, MGR(inM)->GetScreen()); }
 extern "C" void ee_uicpp_key_copy(uintptr_t inKey)
@@ -761,7 +761,7 @@ extern "C" void ee_uicpp_texture_stage_mag(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMagFilterMode(inMode, -1); }
 extern "C" void ee_uicpp_texture_stage_mip(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageMipFilterMode(inMode, -1); }
-extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { TEX(inT)->SetStageMipMapBias(inBias, -1); }
+extern "C" void ee_uicpp_texture_stage_bias(uintptr_t inT, float inBias) { ee_ge_tex_set_stage_bias(TEX(inT)->mRust, inBias); }
 extern "C" void ee_uicpp_texture_stage_address(uintptr_t inT, uint32_t inMode)
 { TEX(inT)->SetStageTextureAddressingMode(inMode, -1); }
 extern "C" uint32_t ee_uicpp_texture_width(uintptr_t inT) { return (uint32_t)TEX(inT)->GetWidth(); }
@@ -805,7 +805,7 @@ EE_UI_VOID(mgr_form_relayout) { FORM->RelayoutForm(UIManagerRect(f)); }
 EE_UI_VOID(mgr_event_process) { reinterpret_cast<UIEvent*>(a)->ProcessEvent(reinterpret_cast<UIForm*>(b), reinterpret_cast<UIEntity*>(c)); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }
-EE_UI_VOID(mgr_set_blending) { static_cast<UIManager*>(inObj)->GetRasterizer()->SetBlending((unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
+EE_UI_VOID(mgr_set_blending) { ee_dx7r_set_blending(static_cast<UIManager*>(inObj)->GetRasterizer()->mDX7, (unsigned long)a, (unsigned long)b, static_cast<UIManager*>(inObj)->GetScreen()); }
 EE_UI_VOID(mgr_texture_release) { reinterpret_cast<GETexture*>(a)->Dereference(); }
 EE_UI_VOID(mgr_bitmap_release) { reinterpret_cast<GEBitmap*>(a)->Dereference(); }
 EE_UI_VOID(mgr_sound_stop) { SOUNDS->Stop(INSTANCE, false); }

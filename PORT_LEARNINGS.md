@@ -43099,3 +43099,93 @@ that now owns it and reimplemented there.
 - **PR #4, build prerequisites**: build.py stops early without toolchain/fonts (PlatFontData.c #embeds them);
   xbuild.py `windows_env` puts the SDK's bin\<ver>\x64 on PATH (CMake's SDL3 compiler check needs mt.exe);
   README lists CMake, Ninja and the fonts fetch.
+
+## The game headers lane, round 6: the unit headers and the gamecpp.h headers off their function headers, the exact-type probe for same-named shims (build/hd6 inline6.py, probe6.py, compact.py; branch rust-headers6, 2026-11-27)
+
+- **A compiler-printed type is the cheapest exact-type probe**: `template <int N, class T> T&& EEHD6T(T&& o)
+  { static_assert(sizeof(T) == 0, "EEHD6T"); ... }` wrapped around each call site's object always fails, and the
+  note `in instantiation of function template specialization 'EEHD6T<17, EEPChecksum *&>'` names the object's static
+  type at every site in one compile (-ferror-limit=0 is clang_build's default). A shim whose name other classes'
+  members share is then inlined only at the sites typed as its class. build.py keeps the last 2,000 characters of a
+  failed unit's log: build/hd6/fullcompile.py prints the whole log (hundreds of notes per unit).
+- **`= delete` is the proof a shim has no caller left**: before deleting a member shim, compile it as
+  `Ret Name(params) = delete;`. A call the text scan missed (a macro, a derived object, an overload resolution that
+  would silently pick a base class's or another overload's member once the shim is gone) is then a compile error,
+  not a quiet rebind. Deleting the `= delete` declaration afterwards cannot change any other call: no call resolved
+  to it. clang says only "attempt to use a deleted function" at the call: map it by the names on that line.
+- **A declaration search by name must check the enclosing class**: the first pass found `Remove(...);` and
+  `SetPlayer(...);` in other classes and deleted those declarations (UReferenceContainer, RTSWorld); the build caught
+  it, but a dead declaration would have gone silently. `enclosing_class(mask, pos)` (the innermost class body around
+  the match) == the shim's class, and none for a free function.
+- **Sites outside build.py's units**: tools/ and tests/ are compiled by other tools (gx_test, storegate, the
+  goldens), so a shim with a site there stays (the first final pass had inlined 13 there, unchecked).
+- **Out-of-line bodies cost lines in the measure**: outline.py's `Head\n{ body }\n\n` form is three lines a body;
+  compact.py makes each one line as it was in its header (-466 on the unit headers' bodies). A header's out-of-line
+  move still costs about one line a body (the declaration stays).
+- **The units that had a function header through a class header** are found by the build: the template body in
+  EEDatabaseTables.h (LoadDamageTables) named rust/sim/combat.h through EEUnit.h; RTSUnit.h's
+  `EeUnitsUnitSaveIo` (a `using` alias, so no forward declaration: it went to sim's records.rs) came through
+  EEUnitStore.h; .cpp files whose class header they never included (EEROUserInterface.cpp, EECalamityManager.cpp)
+  got the out-of-line bodies and the include.
+- **The CAMU capture and sim_editor's view rectangles moved with the machine's display on 2026-11-27** (1536x781
+  against the goldens' 1382x783): the round's base wrote the same CAMU records bit for bit and other lanes' base runs
+  showed the same view; a capture tag that reads the viewport is environmental, so compare it against a base run on
+  the same machine before bisecting code.
+- **build/hd6/addinc.py put an include after the file's last #include**, which in EEPlayer.cpp and EEUIShell.cpp is
+  past the first use (they include mid-file): movinc.py moves it after the first include.
+
+## The game headers lane, round 7: batch 33 merged over round 6, include trims, census 2, the release workflows (build/hd7; branch rust-headers7, 2026-11-28)
+
+- Merging a lane whose round moved bodies out of line against a batch that inlined shims at their callers: most
+  hunks are one side's one-for-one line edits against the other's pure deletions. build/hd7/resolve.py takes the
+  edited lines minus the deleted ones; that left 19 of 81 hunks for hand work. Files the batch deleted or folded
+  into one unit get the round's -/+ line pairs re-applied wherever the old line now lives (port_ud.py); the
+  out-of-line definitions of members the batch removed show up as "does not match any declaration" at the compile.
+- The other way round: the batch's new code calls shims the round deleted ("no member named"), and names Rust
+  exports of a function header the round took off a class header ("undeclared identifier ee_gamecpp_*"). Both are
+  compile errors, so a compile-only pass after the merge lists them all; the fixes are the shim's body at the call
+  and the narrow rust/<crate>/<module>.h include in the unit.
+- A /Zs include trim proves only that a unit compiles. A unit with its own declaration of a function the dropped
+  header defined inline (EECampaignProgress.cpp's CivBuilderEditCurrentCivilization) compiles and fails at the link.
+  Link after every trim, and check that no dropped header defines a macro the unit tests in `#if` (none did).
+- htrim on class headers finds the records headers redundant wherever another include brings them; the records
+  pass wants a header that names a record to include its records header, so those drops are put back
+  (build/hd7/keeprec.py) and only function headers and class headers go.
+- `--compile-only` after a Rust-side merge conflict compiles the C++ against the old Rust library: a stale layout
+  field name (cu_view.rs's `rts_map_fields`) appears only when cargo builds the library (build.py without
+  --compile-only).
+- Two copies of one check script under one run name corrupt each other: a gates script stopped by the agent's
+  task stop kept running (the stop ended only the outer shell), and the restarted copy wrote the same
+  build/rust_oracle/<name> and build/sim_capture/<name>-* files. The symptoms: oracle traces cut short mid-game
+  (seeds 3 and 4: identical prefixes, then the end of the file) and `sim_capture.py check` failing with
+  `KeyError: 5`. Look for a second `bash ...gates*.sh` with `ps -ef` before rerunning, kill it, delete its runs.
+- The WON drivers (tests/won, `xbuild.py wontest`) compile game headers and .inl hosts outside the exe's units, so
+  an include trim checked against the exe's units (htrim.py, trim.py) cannot see them: round 5's narrowed headers
+  broke won_lobby33_world.h (ee_won_crc16_put undeclared) and won_gfxobj_test (its `#define Font` met the records
+  enum), and this round's first gate run hit the first one again before batch 33's fix arrived. After every
+  include chunk run `python -I tools/xbuild.py wontest --no-run` (compile and link the drivers, no run) before
+  committing; a trim tool that wants to be complete should add the drivers' translation units to each header's users.
+
+## The game headers lane, round 8 (rust-headers8, 2026-11-28): driver-aware include trims, a whole-class move
+
+- The include trims are a committed tool now, tools/include_trim.py (`scan`, `headers`, `units`). A header's users
+  are the exe's units and the game units of the tests/won and tests/net programs (xbuild.py `test_game_units`, the
+  drivers' compile line `win_test_compile`), so a trim can no longer break a driver the exe does not compile. The
+  scan leaves out a user that does not compile as it is: tests/net's session drivers (ee_session_test,
+  ee_session_orig and EEMessageCapture.cpp, which no longer exists) are stale, and nettest is off the gates.
+- A /Zs trial misses a lost external linkage: EECPEngineHelpers.cpp defines `const float kHeightEpsilon = 0.01f;`,
+  and only ee/EEGlobalConstants.h's `extern const float kHeightEpsilon;` gives it external linkage. Without the
+  include the unit compiles and the link is unresolved. include_trim.py's units mode keeps an include that declares
+  `extern const` a name the unit defines; a link after every chunk is still required.
+- A Rust export can be the answer of a screens shim with no C interface at all: game_cpp.rs's `shims!` takes a path
+  (`fn pointer_shown() -> bool = mouse_pointer::shown;`) and calls the Rust function, while the tests' fake still
+  records the call under the shim's name. Pointing the shim at a `#[no_mangle]` Rust symbol instead fails to compile
+  (E0428: the macro declares the symbol in its `sys` module, beside the definition).
+- A C++ class whose bodies are all Rust and whose objects only Rust makes (RTSMousePointer) moves whole: the object
+  becomes a Rust struct in the C++ global's Rust storage (gamecpp globals.rs keeps the mangled name, so nothing
+  else changes), the game ops that touched its fields go, and the few C++ calls its thread makes move to the unit of
+  the class they call (RTSMouse.cpp). The original's volatile flags are atomics. Remove the unit's line from
+  link/exe/units.txt with the file.
+- `cpp_shims!`'s ShimFfi has no implementation in a test build, so a public function that calls generic code with
+  ShimFfi (mouse_pointer.rs `create`, `delete`) needs a `#[cfg(test)]` twin when non-test-gated code (startup.rs)
+  calls it; startup.rs compiles in the tests because `h` panics there instead of calling C++.

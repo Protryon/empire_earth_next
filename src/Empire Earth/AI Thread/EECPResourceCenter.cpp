@@ -71,7 +71,7 @@ extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_CENTER_EFFECT_RECOUNT: ee_screens_ae_recount((uintptr_t)theEffect, (float)0);
         return 0;
     case EE_CP_CENTER_EFFECT_LEVEL:
-        return theEffect->GetLevel();
+        return (long)ee_screens_ae_level((uintptr_t)theEffect);
     case EE_CP_CENTER_EFFECT_MAX_LEVEL:
         return theEffect->mTemplate->mMaxLevel;
     case EE_CP_CENTER_UPGRADE:

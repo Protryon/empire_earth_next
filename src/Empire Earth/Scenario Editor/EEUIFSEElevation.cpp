@@ -9,18 +9,14 @@
 #include <windows.h>
 #include "lle/LowLevelEngine.h"
 #include "lle/GEViewport.h"
-#include "lle/GERhombus.h"
-#include "lle/UIForm.h"
 
 
 #include "ee/EmpireEarth.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEMouse.h"
 #include "lle/UIESliderChange.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EEUIShell.h"
-#include "rust/game/screens.h"
 
 // ---- the tab's host (editor_elevation.rs: the ops from 900)
 

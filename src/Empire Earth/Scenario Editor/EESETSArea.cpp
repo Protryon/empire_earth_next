@@ -13,25 +13,17 @@
 #include "lle/LowLevelEngine.h"
 #include "GEWindow.h"
 #include "lle/GEViewport.h"
-#include "lle/GERhombus.h"
-#include "lle/UIListBox.h"
-#include "lle/GEText.h"
-#include "lle/UILBString.h"
 #include "lle/UIComboBox.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
-#include "ee/EECivilization.h"
 #include "ee/EEUIFScenarioEditor.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEMap.h"
 #include "ee/EEMouse.h"
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESMArea.h"
 #include "ee/EESEARust.h"
-#include "rust/sim/scenario.h"
 
 
 // Sets the map rectangle the editor highlights
@@ -118,10 +110,10 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEARX_SET_EDGES: SearEditor()->GetEdgeScroll()->mEdges = GERectangle(f[0], f[1], f[2], f[3]);
         return 0;
-    case EE_SCREENS_SEARX_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)gGameWindow->GetWidth(), (float)gGameWindow->GetHeight())); return 0;
-    case EE_SCREENS_SEARX_WINDOW_WIDTH: f[0] = (float)gGameWindow->GetWidth();
+    case EE_SCREENS_SEARX_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true))); return 0;
+    case EE_SCREENS_SEARX_WINDOW_WIDTH: f[0] = (float)ee_ge_win_size(gGameWindow->mRust, false);
         return 0;
-    case EE_SCREENS_SEARX_WINDOW_HEIGHT: f[0] = (float)gGameWindow->GetHeight();
+    case EE_SCREENS_SEARX_WINDOW_HEIGHT: f[0] = (float)ee_ge_win_size(gGameWindow->mRust, true);
         return 0;
     case EE_SCREENS_SEARX_PAINT_AREA:   // (left, top, right, bottom)
         ee_screens_sew_area(static_cast<EESEARust*>(p[0])->mAction, i);

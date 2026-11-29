@@ -37,14 +37,11 @@
 #include "ee/EEStartingResources.h"
 #include "ee/EEGamePreferences.h"
 #include "rust/game/cp_engine.h"
+#include "rust/game/gamecpp.h"
 
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 extern long gDefaultTerrain;                // EETerrainTable.cpp
 
-bool EEGameState::Create(EEGameOptions& inOptions, UWideString& outErrorMessage)
-{
-    return ee_gamecpp_state_create(this, &inOptions, &outErrorMessage);
-}
 
 // Returns the colour of a player colour index (the default colour past the table's end)
 GEColor EEGetPlayerColor(unsigned long inIndex)
@@ -102,7 +99,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::StNewEnvironmentManager: ST->mEnvironmentManager = new EEEnvironmentManager;
         break;
-    case O::CalamityHelperReset: ((EEPCalamityHelper*)p)->Reset();
+    case O::CalamityHelperReset: ee_gamecpp_pch_reset(((EEPCalamityHelper*)p), true, true);
         break;
     // the options and their slots
     case O::OptFields: return P64(static_cast<EeAppOptionsFields*>(OPT));

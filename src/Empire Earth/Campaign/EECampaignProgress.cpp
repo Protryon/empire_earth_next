@@ -8,29 +8,21 @@
 #include <set>
 #include <algorithm>
 #include "lle/LowLevelEngine.h"
-#include "lle/GERhombus.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
-#include "lle/UITextLabel.h"
-#include "lle/UIFormManager.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEUIManager.h"
 #include "ee/EECampaignFormManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
-#include "ee/EECivilizationBuilder.h"
 #include <memory>
 #include "ee/EEStringIDs.h"
-#include "lle/FSRestorable.h"
-#include "ee/EESMMediaStrings.h"
 #include "ee/EEPSaveGameHeader.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EESMEffect.h"
 #include "ee/EEPersistentTemplates.h"
-#include "rust/game/screens.h"
-#include "rust/sim/scenario.h"
+#include "ee/EECivilizationBuilder.h"   // the civilization helpers (cdecl in the original)
 
 
 
@@ -40,9 +32,6 @@
 extern UString gU5656B8; // original UString("Civilizations")
 extern UString gU5656C8; // original UString(".civ")
 extern UString gU530B88; // existing Empire Earth.cpp archive extension object
-// cdecl civilization helpers (the original's callers push zero and two arguments; the second returns an error code)
-void CivBuilderEditCurrentCivilization();
-long CivBuilderSaveCivilization(const UString& inName, bool inCampaign);
 // Original cdecl scenario-civilization loader (EEAResetAllPlayerInfo, 0x2806e7).
 long EEApplyCivilizationFile(UString& inName, EEPlayer* inPlayer);
 

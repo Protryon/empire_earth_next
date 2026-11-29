@@ -17,6 +17,7 @@
 #include "ee/EEStringIDs.h"
 #include "ee/EEPlayer.h"            // EESavePrimitive
 #include <string>
+#include "rust/sim/units.h"
 
 // (R5b.4, round 28: the class's and the upgrade's fields are read and written in place, ee_units improve.rs over the
 // records; the step factors are the class's improvement table's, read there)
@@ -85,5 +86,5 @@ int32_t EEImprovementHost(void* inContext, int32_t inOp, uint32_t inIndex, EeUni
     case EE_UNITS_IMPROVEMENT_NAME_LOAD: return c.mUpgrade->mName.Load(*c.mFile);
     case EE_UNITS_IMPROVEMENT_NAME_SAVE: return c.mUpgrade->mName.Save(*c.mFile);
     }
-    return EESavePrimitive(*c.mFile, inOp, io);
+    return ee_units_save_primitive(&(*c.mFile), inOp, io);
 }
