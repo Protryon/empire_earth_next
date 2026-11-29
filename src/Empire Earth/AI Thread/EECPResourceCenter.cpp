@@ -62,8 +62,6 @@ extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp
         return (int64_t)static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems.size();
     case EE_CP_CENTER_EFFECT_AT:
         return (int64_t)EECPRCHandle(static_cast<EEComplexUnit*>(EECPRCObject<EEUnit>(inA))->mAreaEffects.mItems[(size_t)v[0]]);
-    case EE_CP_CENTER_EFFECT_KIND:
-        return theEffect->mKind;
     case EE_CP_CENTER_EFFECT_RADIUS: io->f[0] = ee_screens_ae_radius((uintptr_t)theEffect);
         return 0;
     case EE_CP_CENTER_EFFECT_DIRTY: theEffect->MarkDirty();
@@ -71,9 +69,7 @@ extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_CENTER_EFFECT_RECOUNT: ee_screens_ae_recount((uintptr_t)theEffect, (float)0);
         return 0;
     case EE_CP_CENTER_EFFECT_LEVEL:
-        return theEffect->GetLevel();
-    case EE_CP_CENTER_EFFECT_MAX_LEVEL:
-        return theEffect->mTemplate->mMaxLevel;
+        return (long)ee_screens_ae_level((uintptr_t)theEffect);
     case EE_CP_CENTER_UPGRADE:
         return (int64_t)EECPRCHandle(thePlayer->mUnitClassUpgrades[(long)v[0]]);
     }

@@ -321,6 +321,35 @@ sub_call!(
     slider_call, Kind::Slider, EeUiSlider, EeUiSliderCall, ee_ui_slider_call
 );
 
+/// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.
+pub fn button_call_f(control: Cpp, call: EeUiButtonCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
+    let o = find(Kind::Button, control) as *const EeUiButton;
+    if o.is_null() {
+        return None;
+    }
+    // SAFETY: a live button
+    Some(unsafe { ee_ui_button_call(o, call, a, b, f.as_mut_ptr()) })
+}
+
+/// `control->SetBgOpacity(v[0])` (`color` false) or `SetBgColor(GEColor(v[0], v[1], v[2]))`: the override of the
+/// control's kind, else UIControl's (the C++ inline's `ee_ui_control_virt`; only toolkit classes override them).
+/// (lle_chains.rs `virt_bg`'s dispatch: a combo box ignores both, a scroll bar has its own.)
+pub fn control_set_bg(control: Cpp, color: bool, mut v: [f32; 4]) {
+    use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as B};
+    if is(Kind::Combo, control) {
+        return;
+    }
+    if is(Kind::ScrollBar, control) {
+        let bar = find(Kind::ScrollBar, control) as *const EeUiScrollBar;
+        let call = if color { B::SetBgColor } else { B::SetBgOpacity };
+        // SAFETY: a live scroll bar
+        unsafe { ee_ui_scroll_bar_call(bar, call, 0, 0, v.as_mut_ptr()) };
+        return;
+    }
+    let call = if color { EeUiControlCall::SetBgColor } else { EeUiControlCall::SetBgOpacity };
+    control_call_f(control, call, 0, 0, &mut v);
+}
+
 /// One of `UITextLabel`'s methods with the float buffer `f`; `None` when `control` is not a label.
 pub fn label_call_f(control: Cpp, call: EeUiLabelCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
     let o = find(Kind::Label, control) as *const EeUiLabel;
@@ -425,6 +454,78 @@ pub fn with_graph<R>(control: Cpp, f: impl FnOnce(&EeUiGraph) -> R) -> Option<R>
     // SAFETY: a live graph (registered between its construction and destruction); a shared reference, as the
     // inward calls take it
     Some(f(unsafe { &*o }))
+}
+
+/// A toolkit control made by its class's constructor over `args` (the controls table's makers, `TblMake`; LLE/UI
+/// round 5): the C++ object (its `UIControl*`); NULL in a build without the C++.
+pub fn make(args: &crate::tableobj::EeUiTableMake) -> Cpp {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    {
+        let (a, null) = (args as *const crate::tableobj::EeUiTableMake as isize, core::ptr::null_mut());
+        // SAFETY: a live record of the kind's arguments (the makers read only it)
+        unsafe { crate::lle_hosts::table_make(null, a, 0, 0, 0, null as *mut f32) as Cpp }
+    }
+    #[cfg(any(test, feature = "no_cpp"))]
+    {
+        let _ = args;
+        core::ptr::null_mut()
+    }
+}
+
+/// `new UIHotKey` (`UIHotKey*`); NULL in a build without the C++.
+pub fn hot_key_new() -> Cpp {
+    #[cfg(not(any(test, feature = "no_cpp")))]
+    return crate::lle_hosts::makers::hot_key_new();
+    #[cfg(any(test, feature = "no_cpp"))]
+    core::ptr::null_mut()
+}
+
+// ---- the kind tests (the C++ `dynamic_cast`s of a control the toolkit made; LLE/UI round 5): each answered by the
+// control's Rust record, without a lookup check line (a test asks it of controls of every kind)
+
+/// The Rust object of `kind` the C++ object `cpp` has, or NULL (no check line).
+fn peek(kind: Kind, cpp: *const c_void) -> *mut c_void {
+    if cpp.is_null() {
+        return core::ptr::null_mut();
+    }
+    registry().by_cpp.get(&(cpp as usize, kind)).map_or(core::ptr::null_mut(), |&o| o as *mut c_void)
+}
+
+/// The Rust button of `control` when it is a `UIRadioButton` (its record a radio button's), else NULL.
+pub fn radio(control: Cpp) -> *const EeUiButton {
+    let o = peek(Kind::Button, control) as *const EeUiButton;
+    // SAFETY: a live button
+    if !o.is_null() && matches!(*unsafe { &*o }.sub.borrow(), crate::buttonobj::Sub::Radio(_)) {
+        o
+    } else {
+        core::ptr::null()
+    }
+}
+
+/// `dynamic_cast<UIRadioButton*>(control) != NULL`.
+pub fn is_radio(control: Cpp) -> bool {
+    !radio(control).is_null()
+}
+
+/// `dynamic_cast<UIBitmap*>(control) != NULL`: the control type only `UIBitmap`'s constructor gives.
+pub fn is_bitmap(control: Cpp) -> bool {
+    let r = peek(Kind::Control, control) as *const EeUiControlFields;
+    // SAFETY: a live control record
+    !r.is_null() && unsafe { (*r).mControlType } == crate::ids::UIControlType::kControlTypeBitmap as c_ulong
+}
+
+/// `dynamic_cast<UIListBox<UWideString>*>(control) != NULL`: a list box whose lines are `UWideString`s.
+pub fn is_string_list(control: Cpp) -> bool {
+    let o = peek(Kind::List, control) as *const EeUiList;
+    // SAFETY: a live list box
+    !o.is_null() && unsafe { (*o).is_wide() }
+}
+
+/// `dynamic_cast<UIFileComboBox*>(control) != NULL`: the file list record of a combo box.
+pub fn is_file_combo(control: Cpp) -> bool {
+    let o = peek(Kind::FileList, control) as *const crate::filelistobj::EeUiFileList;
+    // SAFETY: a live file list
+    !o.is_null() && unsafe { (*o).is_combo() }
 }
 
 /// `UITextLabel::SetText(long)`'s text: `PlatIToA(value, 10)` (the sign, then the decimal digits).

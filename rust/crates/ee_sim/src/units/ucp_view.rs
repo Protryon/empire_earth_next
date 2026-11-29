@@ -75,9 +75,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
             } else {
                 let goal = goals[b as usize];
                 // SAFETY: a live goal's kind byte
-                i64::from(unsafe {
-                    std::ptr::read((goal as usize + crate::world::layout::layout().goal_kind as usize) as *const u8)
-                })
+                i64::from(unsafe { crate::units::goal_obj::goal_kind_at(goal as usize) })
             }
         }
         EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => {

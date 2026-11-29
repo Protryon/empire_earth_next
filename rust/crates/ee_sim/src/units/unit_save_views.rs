@@ -294,7 +294,7 @@ fn load_set(unit: u64, index: u32, io: &EeUnitsUnitSaveIo) -> bool {
     let Some(l) = crate::world::layout::get() else { return false };
     // SAFETY: the unit being loaded is the C++ caller's live object; the views are read only, so the store reads
     // the kind byte itself
-    let kind: u8 = unsafe { std::ptr::read((unit as usize + l.unit_object_kind as usize) as *const u8) };
+    let kind: u8 = unsafe { std::ptr::read((unit as usize + l.unit_object_kind() as usize) as *const u8) };
     if kind != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
         return false;
     }

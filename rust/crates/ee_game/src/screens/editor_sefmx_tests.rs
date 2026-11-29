@@ -204,13 +204,11 @@ fn the_records_text_and_report() {
 
 #[test]
 fn text_copies_at_most_the_capacity() {
-    let mut w: crate::screens::hud_direct::CppWide = unsafe { core::mem::zeroed() };
-    let bytes = b"Trigger 1\0";
-    w.s.string = bytes.as_ptr() as *mut _;
-    w.s.byte_length = 9;
+    let mut w = crate::screens::hud_direct::CppWide::from_bytes(b"Trigger 1");
     let mut out = [0u8; 4];
     let n = unsafe { text(&w as *const _ as usize, out.as_mut_ptr() as usize, 4) };
     assert_eq!((n, &out), (9, b"Trig"));
+    unsafe { w.free() };
 }
 
 #[test]

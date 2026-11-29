@@ -42,12 +42,12 @@ public:
     void AllowNewPlayers(bool inAllow) { ee_net_sv_allow_new_players(this->mServer, inAllow); }
     long GetClientAddress(unsigned long inIndex, UWideString& outAddress)
     {
-        return ee_net_pr_client_address(this->Protocol(), this->Server(), (uint32_t)inIndex, NEProtocol::SetTo<UWideString>,
+        return ee_net_pr_client_address(this->Protocol(), ee_net_sv_server(this->mServer), (uint32_t)inIndex, NEProtocol::SetTo<UWideString>,
                                         &outAddress);
     }
     unsigned char GetGameState() const { return (unsigned char)ee_net_sv_get(this->mServer, EeNetSvGet::GameState); }
     bool GetGameWasPublished() const { return ee_net_sv_get(this->mServer, EeNetSvGet::GameWasPublished) != 0; }
-    void ResetXfer() { ee_net_pr_reset(this->Protocol(), this->Server(), true, 0); }
+    void ResetXfer() { ee_net_pr_reset(this->Protocol(), ee_net_sv_server(this->mServer), true, 0); }
     void SetGameState(unsigned char inState) { ee_net_sv_set(this->mServer, EeNetSvSet::GameState, inState); }
     void SetSendToSlotForPlayer(unsigned char inPlayer, unsigned char inSlot) { ee_net_sv_set_send_to_slot_for_player(this->mServer, inPlayer, inSlot); }
     void StartPing() { ee_net_sv_set(this->mServer, EeNetSvSet::Ping, 1); }
@@ -120,7 +120,6 @@ public:
     static ptrdiff_t MessageManagerHost(void* inServer, EeNetMmOp inOp, size_t a, size_t b, size_t c, size_t d);
 
     EeNetProtocol* Protocol() const { return static_cast<EeNetProtocol*>(ee_net_sv_protocol(this->mServer)); }   // protocol 0 (ee_net ffi_protocol.rs)
-    void* Server() const { return ee_net_sv_server(this->mServer); }   // the published server (the plug-in's handle)
     // the queues' common calls out (ee_net's EeNetQOp)
     static ptrdiff_t QueueHost(void* inServer, EeNetQOp inOp, size_t a, size_t b, size_t c, size_t d)
         { return NESynchronousCommunications::QueueHostCommon(inOp, a, b, c, d); }

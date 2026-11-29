@@ -26,6 +26,7 @@
 #include "rust/won_gui/cfgkind.h"
 #include "rust/won_gui/compcfg.h"
 #include "rust/won_gui/compobj.h"
+#include "rust/won_gui/compkind.h" // the layers (EE_WON_COMP_HOOKS)
 #include "rust/won_gui/ctobj.h"
 #include "rust/won_gui/dialogobj.h"
 #include "rust/won_gui/fontmap.h"
@@ -154,7 +155,6 @@ struct ComponentConfigInit : public ComponentInit {
 
 class Graphics;
 class RootContainer;
-class ComponentListener;
 
 // a GUI component (0x30 bytes: EELobbyColorChooser's members start at +0x30; vtable 0x84d71c, 43
 // slots). Unknown slots are named by vtable offset. The inline bodies are the COMDATs the first lobby unit
@@ -183,51 +183,53 @@ public:
     int height;                             // +0x0c
 };
 
-// Component (R6 WON round 38): every method is Rust (rust/crates/ee_won_gui/src/compobj.rs), the C++ keeping the members
-// and the vtable; the empty defaults stay inline. The fonts are the root window's (ComponentLifetime.cpp).
+// Component (R6 WON round 38): every method is Rust (rust/crates/ee_won_gui/src/compobj.rs), the C++ keeping the members.
+// R6 WON GUI round 45, the component handle: no GUI virtual; each former virtual is a call into ee_won_comp_call, which
+// runs the object's layers (its classes' overrides, compkind.rs), then the root, container and component levels.
+// The fonts are the root window's (ComponentLifetime.cpp).
 extern "C" intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
 class Component : public RefCount {
 public:
     Component();                            // 0x2f49e0 (WONAPI)
     virtual ~Component();                   // 0x2f4a70 (WONAPI)
-    virtual void PositionChanged() {}
-    virtual void Virtual08() { this->KCall(EeWonCompCall::SizeChanged); }
-    virtual void GetDesiredSize(int& w, int& h) { this->KCall(EeWonCompCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
-    virtual bool NeedsPaint() { return this->KCall(EeWonCompCall::NeedsPaint)!=0; }
-    virtual void PrePaint(Graphics& g) { this->KCall(EeWonCompCall::PrePaint,(intptr_t)&g); }
-    virtual void Paint(Graphics& g) { this->KCall(EeWonCompCall::Paint,(intptr_t)&g); } // +0x18 (0x2f5020)
-    virtual void InitComponent(ComponentInit& inInit) {} // empty inline (the vtable slot holds the shared ret 4 at 0x156dd8)
-    virtual bool HitTest(int x, int y) { return this->KCall(EeWonCompCall::HitTest,x,y)!=0; }
-    virtual void MouseEnter(int x, int y) { this->KCall(EeWonCompCall::MouseEnter,x,y); } // +0x24 (0x2f4cc0)
-    virtual void MouseExit() { this->KCall(EeWonCompCall::MouseExit); } // +0x28 (0x2f4ce0)
-    virtual void MouseDown(int x, int y, int b) { this->KCall(EeWonCompCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x, int y, int b) { this->KCall(EeWonCompCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x, int y) { this->KCall(EeWonCompCall::MouseMove,x,y); }
-    virtual void MouseDrag(int x, int y) { this->KCall(EeWonCompCall::MouseDrag,x,y); }
-    virtual bool MouseWheel(int n) { return this->KCall(EeWonCompCall::MouseWheel,n)!=0; }
-    virtual void MouseHover(unsigned long d) { this->KCall(EeWonCompCall::MouseHover,(intptr_t)d); }
-    virtual bool TimerEvent(int d) { return this->KCall(EeWonCompCall::TimerEvent,d)!=0; }
-    virtual void GotFocus() { this->KCall(EeWonCompCall::GotFocus); }
-    virtual void LostFocus() { this->KCall(EeWonCompCall::LostFocus); }
-    virtual bool KeyChar(int k) { return this->KCall(EeWonCompCall::KeyChar,k)!=0; }
-    virtual bool KeyDown(int k) { return this->KCall(EeWonCompCall::KeyDown,k)!=0; }
-    virtual bool KeyUp(int k) { return this->KCall(EeWonCompCall::KeyUp,k)!=0; }
-    virtual bool CanClose() { return this->KCall(EeWonCompCall::CanClose)!=0; }
-    virtual void InvalidateRect(WONRectangle& r) { this->KCall(EeWonCompCall::InvalidateRect,(intptr_t)&r); }
-    virtual void Invalidate() { this->KCall(EeWonCompCall::Invalidate); } // +0x64 (0x2f5110)
-    virtual void MarkInvalid() { this->KCall(EeWonCompCall::MarkInvalid); }
-    virtual void AddedToParent() { this->KCall(EeWonCompCall::AddedToParent); } // +0x6c (0x2f5160)
-    virtual void ClearGrabBG() { this->KCall(EeWonCompCall::ClearGrabBG); }
-    virtual void EnabledChanged(bool) {}
-    virtual void SetCursor(Cursor* c) { this->KCall(EeWonCompCall::SetCursor,(intptr_t)c); }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleEvent,(intptr_t)e); } // +0x7c (0x2f5550)
-    virtual void HandleBroadcastEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleBroadcast,(intptr_t)e); }
-    virtual void NotifyRootVisibility(bool v) { this->KCall(EeWonCompCall::NotifyRootVisibility,v); }
-    virtual bool TabFocus(bool f, bool i) { return this->KCall(EeWonCompCall::TabFocus,f,i)!=0; }
-    virtual void EnableControlsById(const ControlIdSet& ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)&ids,e); }
-    virtual void SetEnabled(bool e) { this->KCall(EeWonCompCall::SetEnabled,e); } // +0x90 (0x2f5610)
-    virtual void SetVisible(bool v) { this->KCall(EeWonCompCall::SetVisible,v); } // +0x94 (0x2f55b0)
-    virtual Component* GetMouseChild() { return (Component*)this->KCall(EeWonCompCall::MouseChild); }
+    void PositionChanged() { this->KCall(EeWonCompCall::PositionChanged); } // (empty in the base)
+    void Virtual08() { this->KCall(EeWonCompCall::SizeChanged); }
+    void GetDesiredSize(int& w, int& h) { this->KCall(EeWonCompCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
+    bool NeedsPaint() { return this->KCall(EeWonCompCall::NeedsPaint)!=0; }
+    void PrePaint(Graphics& g) { this->KCall(EeWonCompCall::PrePaint,(intptr_t)&g); }
+    void Paint(Graphics& g) { this->KCall(EeWonCompCall::Paint,(intptr_t)&g); } // +0x18 (0x2f5020)
+    void InitComponent(ComponentInit& i) { this->KCall(EeWonCompCall::InitComponent,(intptr_t)&i); } // (empty in the base)
+    bool HitTest(int x, int y) { return this->KCall(EeWonCompCall::HitTest,x,y)!=0; }
+    void MouseEnter(int x, int y) { this->KCall(EeWonCompCall::MouseEnter,x,y); } // +0x24 (0x2f4cc0)
+    void MouseExit() { this->KCall(EeWonCompCall::MouseExit); } // +0x28 (0x2f4ce0)
+    void MouseDown(int x, int y, int b) { this->KCall(EeWonCompCall::MouseDown,x,y,b); }
+    void MouseUp(int x, int y, int b) { this->KCall(EeWonCompCall::MouseUp,x,y,b); }
+    void MouseMove(int x, int y) { this->KCall(EeWonCompCall::MouseMove,x,y); }
+    void MouseDrag(int x, int y) { this->KCall(EeWonCompCall::MouseDrag,x,y); }
+    bool MouseWheel(int n) { return this->KCall(EeWonCompCall::MouseWheel,n)!=0; }
+    void MouseHover(unsigned long d) { this->KCall(EeWonCompCall::MouseHover,(intptr_t)d); }
+    bool TimerEvent(int d) { return this->KCall(EeWonCompCall::TimerEvent,d)!=0; }
+    void GotFocus() { this->KCall(EeWonCompCall::GotFocus); }
+    void LostFocus() { this->KCall(EeWonCompCall::LostFocus); }
+    bool KeyChar(int k) { return this->KCall(EeWonCompCall::KeyChar,k)!=0; }
+    bool KeyDown(int k) { return this->KCall(EeWonCompCall::KeyDown,k)!=0; }
+    bool KeyUp(int k) { return this->KCall(EeWonCompCall::KeyUp,k)!=0; }
+    bool CanClose() { return this->KCall(EeWonCompCall::CanClose)!=0; }
+    void InvalidateRect(WONRectangle& r) { this->KCall(EeWonCompCall::InvalidateRect,(intptr_t)&r); }
+    void Invalidate() { this->KCall(EeWonCompCall::Invalidate); } // +0x64 (0x2f5110)
+    void MarkInvalid() { this->KCall(EeWonCompCall::MarkInvalid); }
+    void AddedToParent() { this->KCall(EeWonCompCall::AddedToParent); } // +0x6c (0x2f5160)
+    void ClearGrabBG() { this->KCall(EeWonCompCall::ClearGrabBG); }
+    void EnabledChanged(bool e) { this->KCall(EeWonCompCall::EnabledChanged,e); } // (empty in the base)
+    void SetCursor(Cursor* c) { this->KCall(EeWonCompCall::SetCursor,(intptr_t)c); }
+    void HandleComponentEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleEvent,(intptr_t)e); } // +0x7c (0x2f5550)
+    void HandleBroadcastEvent(ComponentEvent* e) { this->KCall(EeWonCompCall::HandleBroadcast,(intptr_t)e); }
+    void NotifyRootVisibility(bool v) { this->KCall(EeWonCompCall::NotifyRootVisibility,v); }
+    bool TabFocus(bool f, bool i) { return this->KCall(EeWonCompCall::TabFocus,f,i)!=0; }
+    void EnableControlsById(const ControlIdSet& ids, bool e) { this->KCall(EeWonCompCall::EnableControlsById,(intptr_t)&ids,e); }
+    void SetEnabled(bool e) { this->KCall(EeWonCompCall::SetEnabled,e); } // +0x90 (0x2f5610)
+    void SetVisible(bool v) { this->KCall(EeWonCompCall::SetVisible,v); } // +0x94 (0x2f55b0)
+    Component* GetMouseChild() { return (Component*)this->KCall(EeWonCompCall::MouseChild); }
 
     void SetColorScheme(ColorScheme* s) { this->KCall(EeWonCompCall::SetColorScheme,(intptr_t)s); }
     ColorScheme* GetOwnColorScheme() { return (ColorScheme*)this->KCall(EeWonCompCall::OwnColorScheme); }
@@ -244,7 +246,8 @@ public:
     Font* GetDefaultFont();
     Font* GetNamedFont(const std::string&); // 0x2f5b30: looks the font up in the window manager
     Font* GetDefaultFontMod(int inStyle, int inSize);
-    void AddListener(ComponentListener* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
+    // the listener: a Rust one (listenobj.rs ee_won_listener_comp, ee_won_listener_func; R6 WON GUI round 43)
+    void AddListener(void* l) { this->KCall(EeWonCompCall::AddListener,(intptr_t)l); }
     void SetDesiredSize(int w, int h) { this->KCall(EeWonCompCall::SetDesiredSize,w,h); }
     void Fn2F5380(int inType, int inParam) { this->FireEvent(inType, inParam != 0); } // 0x2f5380: FireEvent's older name
     void FireEvent(int t, bool n=false) { this->KCall(EeWonCompCall::FireEvent,t,n); }
@@ -304,10 +307,65 @@ public:
     // a container's Rust container (ctobj.rs; NULL for a plain component): the virtuals Container overrode run its
     // call (compobj.rs ee_won_comp_call; R6 WON GUI round 37)
     EeWonContainer* mCt = NULL;
-private:
+    // the original's qualified Component::X() / Container::X() from an override: the layers below the one running on
+    // this object, then the root, container and component levels (compobj.rs ee_won_comp_base)
+    intptr_t BaseCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_base(this,k,a,b,c); }
+protected:
     friend intptr_t ee_won_guicpp_comp_call(void*,EeWonGuiOp,intptr_t,intptr_t,intptr_t,intptr_t);
     intptr_t KCall(EeWonCompCall k,intptr_t a=0,intptr_t b=0,intptr_t c=0) { return ee_won_comp_call(this,ee_won_guicpp_comp_call,k,a,b,c); }
 };
+
+// A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
+// EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
+// overrides (one EE_WCH_<method> each) and a member that pushes the layer after the bases and pops it before them.
+struct CompHookReg {
+    Component* mComp;
+    EeWonLayerFn mFn;
+    CompHookReg(Component* c, EeWonLayerFn f) : mComp(c), mFn(f) { ee_won_comp_layer_push(c, f); }
+    ~CompHookReg() { ee_won_comp_layer_pop(this->mComp, this->mFn); }
+    CompHookReg(const CompHookReg&) = delete;
+    CompHookReg& operator=(const CompHookReg&) = delete;
+};
+#define EE_WON_COMP_HOOKS(T, CASES) \
+public: \
+    static intptr_t EeWonHook(void* me, void*, EeWonCompCall k, intptr_t a, intptr_t b, intptr_t c, bool* done) \
+    { T* t = static_cast<T*>((Component*)me); (void)t; (void)a; (void)b; (void)c; \
+      switch (k) { CASES default: *done = false; return 0; } } \
+    CompHookReg mEeWonHookReg{this, &T::EeWonHook};
+#define EE_WCH_V0(N,K) case EeWonCompCall::K: t->N(); return 0;
+#define EE_WCH_Virtual08 EE_WCH_V0(Virtual08,SizeChanged)
+#define EE_WCH_PositionChanged EE_WCH_V0(PositionChanged,PositionChanged)
+#define EE_WCH_MouseExit EE_WCH_V0(MouseExit,MouseExit)
+#define EE_WCH_GotFocus EE_WCH_V0(GotFocus,GotFocus)
+#define EE_WCH_LostFocus EE_WCH_V0(LostFocus,LostFocus)
+#define EE_WCH_AddedToParent EE_WCH_V0(AddedToParent,AddedToParent)
+#define EE_WCH_GetDesiredSize case EeWonCompCall::DesiredSize: t->GetDesiredSize(*(int*)a,*(int*)b); return 0;
+#define EE_WCH_Paint case EeWonCompCall::Paint: t->Paint(*(Graphics*)a); return 0;
+#define EE_WCH_InitComponent case EeWonCompCall::InitComponent: t->InitComponent(*(ComponentInit*)a); return 0;
+#define EE_WCH_MouseEnter case EeWonCompCall::MouseEnter: t->MouseEnter((int)a,(int)b); return 0;
+#define EE_WCH_MouseMove case EeWonCompCall::MouseMove: t->MouseMove((int)a,(int)b); return 0;
+#define EE_WCH_MouseDrag case EeWonCompCall::MouseDrag: t->MouseDrag((int)a,(int)b); return 0;
+#define EE_WCH_MouseDown case EeWonCompCall::MouseDown: t->MouseDown((int)a,(int)b,(int)c); return 0;
+#define EE_WCH_MouseUp case EeWonCompCall::MouseUp: t->MouseUp((int)a,(int)b,(int)c); return 0;
+#define EE_WCH_MouseHover case EeWonCompCall::MouseHover: t->MouseHover((unsigned long)a); return 0;
+#define EE_WCH_B1(N) case EeWonCompCall::N: return t->N((int)a) ? 1 : 0;
+#define EE_WCH_MouseWheel EE_WCH_B1(MouseWheel)
+#define EE_WCH_TimerEvent EE_WCH_B1(TimerEvent)
+#define EE_WCH_KeyChar EE_WCH_B1(KeyChar)
+#define EE_WCH_KeyDown EE_WCH_B1(KeyDown)
+#define EE_WCH_KeyUp EE_WCH_B1(KeyUp)
+#define EE_WCH_CanClose case EeWonCompCall::CanClose: return t->CanClose() ? 1 : 0;
+#define EE_WCH_TabFocus case EeWonCompCall::TabFocus: return t->TabFocus(a != 0, b != 0) ? 1 : 0;
+#define EE_WCH_SetCursor case EeWonCompCall::SetCursor: t->SetCursor((Cursor*)a); return 0;
+#define EE_WCH_HandleComponentEvent case EeWonCompCall::HandleEvent: t->HandleComponentEvent((ComponentEvent*)a); return 0;
+#define EE_WCH_NotifyRootVisibility case EeWonCompCall::NotifyRootVisibility: t->NotifyRootVisibility(a != 0); return 0;
+#define EE_WCH_SetEnabled case EeWonCompCall::SetEnabled: t->SetEnabled(a != 0); return 0;
+#define EE_WCH_SetVisible case EeWonCompCall::SetVisible: t->SetVisible(a != 0); return 0;
+#define EE_WCH_ChildStateChanged case EeWonCompCall::ChildStateChanged: t->ChildStateChanged((Component*)a); return 0;
+#define EE_WCH_HandleActivate case EeWonCompCall::HandleActivate: return t->HandleActivate() ? 1 : 0;
+#define EE_WCH_SetTextHook case EeWonCompCall::SetTextHook: t->SetTextHook(*(const GUIString*)a); return 0;
+#define EE_WCH_GetText case EeWonCompCall::ButtonText: return (intptr_t)&t->GetText();
+#define EE_WCH_ChildInvalidated case EeWonCompCall::ChildInvalidated: return t->ChildInvalidated((Component*)a) ? 1 : 0;
 
 // SDK function template; the LayoutPoint* instance is at 0x3a1da0.
 // Declared only: the dynamic cast and the typed exception are in the original body.
@@ -362,13 +420,13 @@ public:
     void SetFocusToLastFocusChild() { this->CCall(EeWonCtCall::SetFocusToLastFocusChild); }
     void EnsureOnTopOf(Component* b,Component* t) { this->CCall(EeWonCtCall::EnsureOnTopOf,(intptr_t)b,(intptr_t)t); }
     void AddChild(Component* c) { this->CCall(EeWonCtCall::AddChild,(intptr_t)c); }
-    virtual Component* FindChildAt(int x, int y) { return (Component*)this->CCall(EeWonCtCall::FindChildAt,x,y); }
-    virtual void SetFocusChild(Component* c) { this->CCall(EeWonCtCall::SetFocusChild,(intptr_t)c); }
-    virtual void AddTimerChild(Component* c) { this->CCall(EeWonCtCall::AddTimerChild,(intptr_t)c); }
-    virtual void ChildStateChanged(Component* c) { this->CCall(EeWonCtCall::ChildStateChanged,(intptr_t)c); }
-    virtual bool ChildInvalidated(Component* c) { return this->CCall(EeWonCtCall::ChildInvalidated,(intptr_t)c)!=0; }
-    virtual void RemoveChild(Component* c) { this->CCall(EeWonCtCall::RemoveChild,(intptr_t)c); }
-    virtual Component* FindChildById(int id) { return (Component*)this->CCall(EeWonCtCall::FindChildById,id); }
+    Component* FindChildAt(int x, int y) { return (Component*)this->KCall(EeWonCompCall::FindChildAt,x,y); }
+    void SetFocusChild(Component* c) { this->KCall(EeWonCompCall::SetFocusChild,(intptr_t)c); }
+    void AddTimerChild(Component* c) { this->KCall(EeWonCompCall::AddTimerChild,(intptr_t)c); }
+    void ChildStateChanged(Component* c) { this->KCall(EeWonCompCall::ChildStateChanged,(intptr_t)c); }
+    bool ChildInvalidated(Component* c) { return this->KCall(EeWonCompCall::ChildInvalidated,(intptr_t)c)!=0; }
+    void RemoveChild(Component* c) { this->KCall(EeWonCompCall::RemoveChild,(intptr_t)c); }
+    Component* FindChildById(int id) { return (Component*)this->KCall(EeWonCompCall::FindChildById,id); }
 
     // the Rust container of a component that is a container, else 0 (the hosts' CtContainerOf)
     static intptr_t ObjectOf(Component* c) { return c != NULL ? (intptr_t)c->mCt : 0; }
@@ -440,19 +498,9 @@ class Dialog : public Container {
 public:
     Dialog();                               // 0x2f7910 (WONAPI)
     virtual ~Dialog();
-    virtual void Virtual08() { this->DCall(EeWonDlgCall::SizeChanged); }
-    virtual void MouseExit() { this->DCall(EeWonDlgCall::MouseExit); }
-    virtual void MouseDown(int x, int y, int b) { this->DCall(EeWonDlgCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x, int y, int b) { this->DCall(EeWonDlgCall::MouseUp,x,y,b); }
-    virtual void MouseDrag(int x, int y) { this->DCall(EeWonDlgCall::MouseDrag,x,y); }
-    virtual void GotFocus() { this->DCall(EeWonDlgCall::GotFocus); }
-    virtual void LostFocus() { this->DCall(EeWonDlgCall::LostFocus); }
-    virtual bool KeyDown(int k) { return this->DCall(EeWonDlgCall::KeyDown,k)!=0; }
-    virtual bool CanClose() { return this->DCall(EeWonDlgCall::CanClose)!=0; }
     void SetEndOnEscape(int id) { this->DCall(EeWonDlgCall::SetEndOnEscape,id); }
     void SetDefaultButton(Button*); // 0x2f79c0: keeps the button (held)
     bool ActivateDefaultButton() { return this->DCall(EeWonDlgCall::ActivateDefaultButton)!=0; }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->DCall(EeWonDlgCall::HandleComponentEvent,(intptr_t)e); }
     EeWonDialog* mDlg;
 private:
     intptr_t DCall(EeWonDlgCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_dlg_call(this->mDlg,c,a,b,cc); }
@@ -466,10 +514,12 @@ public:
     void Fn2F3440() { this->BCall(EeWonBtnCall::Click); } // 0x2f3440: the click activation (tests the enabled and checked states)
     Button();                               // 0x2f3070 (WONAPI)
     virtual ~Button();                      // 0x2f3100 (WONAPI)
-    virtual bool HandleActivate();          // +0xac (a click; EELobbyColorButton 0x290669)
-    virtual void SetTextHook(const GUIString&);
-    virtual void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); } // +0xb4 (0x2f3180)
-    virtual const GUIString& GetText() { return gEmptyGUIString; }   // +0xb8 0x2905a8
+    // Button's own virtuals are calls too (R6 WON GUI round 45): a click lets the activation fire (true in the base),
+    // the text's hook (empty), the text (empty)
+    bool HandleActivate() { return this->KCall(EeWonCompCall::HandleActivate)!=0; } // +0xac (EELobbyColorButton 0x290669)
+    void SetTextHook(const GUIString& t) { this->KCall(EeWonCompCall::SetTextHook,(intptr_t)&t); }
+    void SetText(const GUIString& t, bool inv) { this->BCall(EeWonBtnCall::SetText,(intptr_t)&t,inv); } // +0xb4 (0x2f3180)
+    const GUIString& GetText() { const GUIString* s = (const GUIString*)this->KCall(EeWonCompCall::ButtonText); return s ? *s : gEmptyGUIString; }
     void SetCheck(bool c, bool n = false) { this->BCall(EeWonBtnCall::SetCheck,c,n); }
     void SetButtonFlags(unsigned long f, bool s) { this->BCall(EeWonBtnCall::SetButtonFlags,(intptr_t)f,s); } // 0x2f3370 (EELobbyColorButton: 0x40, true)
 
@@ -492,18 +542,6 @@ public:
     bool IsMouseOver() { return this->BCall(EeWonBtnCall::IsMouseOver)!=0; } //2f3170
     bool IsDefaultButton() { return this->BCall(EeWonBtnCall::IsDefaultButton)!=0; } //2f31b0
     void SetClickSound(Sound*); //2f3910
-    virtual void AddedToParent() { this->BCall(EeWonBtnCall::AddedToParent); } //2f33c0
-    virtual void MouseEnter(int x,int y) { this->BCall(EeWonBtnCall::MouseEnter,x,y); } //2f35b0
-    virtual void MouseExit() { this->BCall(EeWonBtnCall::MouseExit); } //2f3620
-    virtual void MouseDown(int x,int y,int b) { this->BCall(EeWonBtnCall::MouseDown,x,y,b); } //2f35e0
-    virtual void MouseUp(int x,int y,int b) { this->BCall(EeWonBtnCall::MouseUp,x,y,b); } //2f3600
-    virtual void MouseDrag(int x,int y) { this->BCall(EeWonBtnCall::MouseDrag,x,y); } //2f3740
-    virtual void GotFocus() { this->BCall(EeWonBtnCall::GotFocus); } //2f37a0
-    virtual void LostFocus() { this->BCall(EeWonBtnCall::LostFocus); } //2f37d0
-    virtual bool KeyUp(int k) { return this->BCall(EeWonBtnCall::KeyUp,k)!=0; } // 0x2f38b0, vtable +0x58
-    virtual bool KeyDown(int k) { return this->BCall(EeWonBtnCall::KeyDown,k)!=0; }
-    virtual bool TimerEvent(int d) { return this->BCall(EeWonBtnCall::TimerEvent,d)!=0; }
-    virtual void MouseHover(unsigned long d) { this->BCall(EeWonBtnCall::MouseHover,(intptr_t)d); }
 private:
     intptr_t BCall(EeWonBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_btn_call(this->mBtn,c,a,b,cc); }
 };
@@ -534,10 +572,8 @@ class MSButtonBase : public Button {
 public:
     MSButtonBase(); // 0x2fe6e0: allocates the WrappedText (0x30 bytes)
     virtual ~MSButtonBase(); // 0x2fe910, out of line
-    virtual void Virtual08() { this->MCall(EeWonMsBtnCall::SizeChanged); } //2fea10
-    virtual void GetDesiredSize(int& w,int& h) { this->MCall(EeWonMsBtnCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); } //2fe8c0
-    virtual void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
-    virtual const GUIString& GetText() { return this->mText->GetText(); } //2fe850
+    void SetTextHook(const GUIString& t) { this->mText->SetText(t); this->MCall(EeWonMsBtnCall::TextSet); } //2fe880
+    const GUIString& GetText() { return this->mText->GetText(); } //2fe850
     void AdjustHeightToFitText() { this->MCall(EeWonMsBtnCall::AdjustHeightToFitText); } //2fe980
     void DrawButtonText(Graphics& g,int x,int y) { this->MCall(EeWonMsBtnCall::DrawButtonText,(intptr_t)&g,x,y); } //2fea40
     void SetFont(Font* f) { this->mText->SetFont(f); }
@@ -556,6 +592,7 @@ public:
 protected:
     intptr_t MCall(EeWonMsBtnCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_msbtn_call(this->mMsb,c,a,b,d); }
     void MSet(EeWonMsBtnField f,int v) { this->MCall(EeWonMsBtnCall::Set,(intptr_t)f,v); }
+    EE_WON_COMP_HOOKS(MSButtonBase, EE_WCH_SetTextHook EE_WCH_GetText)
 };
 // (MSGraphicsUtil, the SDK's static drawing class: its check box and radio circle are mspaint.rs plans the MS button
 // base's host asks for, MSButtonBase.cpp; the frames, arrows, tabs and close X the MS kinds draw too.)
@@ -569,9 +606,6 @@ class Label : public Component {
 public:
     Label(); // at 0x006f9d80 in the original
     virtual ~Label();
-    virtual void Virtual08() { this->Call(EeWonLabelCall::SizeChanged); } // SizeChanged
-    virtual void GetDesiredSize(int& w,int& h) { this->Call(EeWonLabelCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
-    virtual void Paint(Graphics& g) { this->Call(EeWonLabelCall::Paint,(intptr_t)&g); }
     void SetText(const GUIString& t,bool invalidate=true) { this->mWrappedText->SetText(t); this->Call(EeWonLabelCall::TextSet,invalidate); }
     void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
@@ -605,14 +639,14 @@ struct SelectionColor : EeWonSelColor {
 // Constructor 0x2f7fd0 and destructor 0x2f8270 are out of line.
 // InputBox (R6 WON round 22): its text, selection, scroll, cursor, padding, history and paint are the Rust
 // InputBox (rust/crates/ee_won_gui/src/inputobj.rs); this is the type the lobby holds and what its configs set.
-class InputBox : public Component {
+// Its plain members (mUseDisabledColors, mTextColor, mDisabledTextColor) are the record EeWonInputBoxRec (records.rs);
+// its input filter (only ever NumericFilter, 0x006f7f70) is the Rust box's flag (inputobj.rs set_numeric).
+class InputBox : public Component, public EeWonInputBoxRec {
 public:
     void SetFont(Font* f) { this->mFont=f; }
-    typedef bool (*InputFilter)(InputBox*,GUIString&);
-    static bool NumericFilter(InputBox*,GUIString&); // at 0x006f7f70 in the original
     InputBox(); // at 0x006f7fd0 in the original
     virtual ~InputBox();
-    const GUIString& GetText() const { return this->mRealText; }
+    const GUIString& GetText() const { return *(const GUIString*)ee_won_input_real_text(this->mRust); } // the Rust box's
     void SetText(const GUIString& t,bool send) { this->CallText(EeWonInputCall::SetText,t,send); }
     void Clear(bool send) { this->CallText(EeWonInputCall::SetText,gEmptyGUIString,send); }
     void AddInputHistory(const GUIString& t,bool clear) { this->CallText(EeWonInputCall::AddInputHistory,t,clear); }
@@ -627,26 +661,9 @@ public:
     void SetSelText(const GUIString& t,bool send=true) { this->CallText(EeWonInputCall::SetSelText,t,send); }
     void SetMaxChars(int n) { this->Call(EeWonInputCall::SetMaxChars,n); }
     void SetLeftPad(int n) { this->Call(EeWonInputCall::SetLeftPad,n); }
-    virtual void Virtual08() { this->Call(EeWonInputCall::SizeChanged); } // SizeChanged
-    virtual void GetDesiredSize(int& w,int& h) { this->Call(EeWonInputCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
-    virtual void GotFocus() { this->Call(EeWonInputCall::GotFocus); }
-    virtual void LostFocus() { this->Call(EeWonInputCall::LostFocus); }
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonInputCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->Call(EeWonInputCall::MouseUp,x,y,b); }
-    virtual void MouseExit() { this->Call(EeWonInputCall::MouseExit); }
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonInputCall::MouseDrag,x,y); }
-    virtual bool TimerEvent(int delta) { return this->Call(EeWonInputCall::TimerEvent,delta)!=0; }
-    virtual bool KeyChar(int k) { return this->Call(EeWonInputCall::KeyChar,k)!=0; }
-    virtual bool KeyDown(int k) { return this->Call(EeWonInputCall::KeyDown,k)!=0; }
-    virtual void Paint(Graphics& g) { this->Call(EeWonInputCall::Paint,(intptr_t)&g); }
     GUIString mText; // the shown text (the password characters for a password box): the Rust box's copy
-    GUIString mRealText; // GetText(): the Rust box's copy
     SmartPtr<Image> mIcon;
-    InputFilter mInputFilter;
-    bool mUseDisabledColors;
     SmartPtr<Font> mFont;
-    unsigned long mTextColor;
-    int mDisabledTextColor;
     SelectionColor mSelColor;
     Background mBackground;
     Background mDisabledBackground;
@@ -677,8 +694,8 @@ class ImageComponent : public Component {
 public:
     ImageComponent(Image* i = NULL,bool t = false); // 0x306b10 (inline, after Image)
     // Implicit virtual destructor: releases the image at +0x30, then Component's cleanup
-    virtual void GetDesiredSize(int& w, int& h); // 306cf0 (inline, after Image)
-    virtual void Paint(Graphics&);          // 306d30 (guidraw.rs image_component_paint; GuiHost.cpp)
+    void GetDesiredSize(int& w, int& h); // 306cf0 (inline, after Image)
+    void Paint(Graphics&);          // 306d30 (guidraw.rs image_component_paint; GuiHost.cpp)
     virtual void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
     virtual void SetImage(Image* i); // 306c10 (inline, after Image)
     void SetTile(bool doTile) { this->mTile = doTile; }
@@ -686,6 +703,7 @@ public:
     Image* GetImage() { return this->mImage.get(); }
     SmartPtr<Image> mImage; // at +0x30
     bool mTile,mStretch; // at +0x34, +0x35 (set at 0x394da6/0x394dd8)
+    EE_WON_COMP_HOOKS(ImageComponent, EE_WCH_GetDesiredSize EE_WCH_Paint)
 };
 // RectangleComponent (0x38 bytes): solid and outline colours (WONLobbySimpleConfig.h until R6 WON GUI round 37)
 class RectangleComponent : public Component {
@@ -695,7 +713,8 @@ public:
     RectangleComponent() : mSolidColor(-1),mOutlineColor(-1) {} // at 0x00706840: no fill, no outline
     void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
     void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880
-    virtual void Paint(Graphics&); // 0x706890 (guidraw.rs rectangle_paint; GuiHost.cpp)
+    void Paint(Graphics&); // 0x706890 (guidraw.rs rectangle_paint; GuiHost.cpp)
+    EE_WON_COMP_HOOKS(RectangleComponent, EE_WCH_Paint)
 };
 
 // a drop-down list (vtable 0x84d638; its list at +0x90)
@@ -711,19 +730,12 @@ class TabBar : public Container {
 public:
     explicit TabBar(EeWonTabCtrl*); // the Rust control it is the bar of (NULL: none)
     virtual ~TabBar(); // the implicit destructor (0x3081f0): the Rust bar gives the buttons back
-    virtual void HandleComponentEvent(ComponentEvent* e) { ee_won_tabbar_call(this->mBar,EeWonTabBarCall::HandleComponentEvent,(intptr_t)e); }
     EeWonTabBar* mBar;
 };
 class TabCtrl : public Container {
 public:
     TabCtrl();
     virtual ~TabCtrl(); // the implicit destructor (0x301340): the Rust control gives the arrows back
-    virtual void Virtual08() { this->TCall(EeWonTabCall::SizeChanged); } // SizeChanged 0x308f50
-    virtual void GetDesiredSize(int& w,int& h) { this->TCall(EeWonTabCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); }
-    virtual bool KeyDown(int k) { return this->TCall(EeWonTabCall::KeyDown,k)!=0; }
-    virtual void AddedToParent() { this->TCall(EeWonTabCall::AddedToParent); }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->TCall(EeWonTabCall::HandleComponentEvent,(intptr_t)e); }
-    virtual bool TabFocus(bool f,bool i) { return this->TCall(EeWonTabCall::TabFocus,f,i)!=0; }
     void CopyAttributes(TabCtrl* from) { this->TCall(EeWonTabCall::CopyAttributes,(intptr_t)from->mTab); }
     void SetTabArrows(Button* l,Button* r) { this->TCall(EeWonTabCall::SetTabArrows,(intptr_t)static_cast<Component*>(l),(intptr_t)static_cast<Component*>(r)); }
     void SetCurTab(int id,bool f) { this->TCall(EeWonTabCall::SetCurTab,id,f); }
@@ -747,12 +759,6 @@ class Scrollbar : public Container {
 public:
     Scrollbar(bool=true);
     virtual ~Scrollbar();
-    virtual void Virtual08() { this->Call(EeWonBarCall::SizeChanged); } //306380
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonBarCall::MouseDown,x,y,b); } //3064c0
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonBarCall::MouseDrag,x,y); } //306510
-    virtual void AddedToParent() { this->Call(EeWonBarCall::AddedToParent); } //305fe0
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->Call(EeWonBarCall::HandleEvent,(intptr_t)e); } //306690
-    virtual void SetEnabled(bool on) { this->Call(EeWonBarCall::SetEnabled,on); } // 0x3067e0, vtable +0x90
     void CopyAttributes(Scrollbar* from) { this->Call(EeWonBarCall::CopyAttributes,(intptr_t)from->mRust); }
     void AddControls() { this->Call(EeWonBarCall::AddControls); } //306000
     void LayoutThumb(bool changePos) { this->Call(EeWonBarCall::LayoutThumb,changePos); } //3061d0
@@ -778,8 +784,6 @@ class Scroller : public Container {
 public:
     Scroller();
     virtual ~Scroller(); // the implicit destructors (0x3001e0, ScrollbarScroller's 0x300060)
-    virtual void MouseDown(int x,int y,int b) { this->SCall(EeWonScrollerCall::MouseDown,x,y,b); } //305670
-    virtual bool MouseWheel(int n) { return this->SCall(EeWonScrollerCall::MouseWheel,n)!=0; } //3056c0
     virtual void NotifyScrollChange(bool) {} // empty inline (shared body at 0x30a800)
     ScrollArea* GetScrollArea() { return (ScrollArea*)this->SCall(EeWonScrollerCall::GetScrollArea); }
     // (a ScrollArea's Component is at its own address: single inheritance)
@@ -794,8 +798,6 @@ protected:
 // ScrollbarScroller (0x305700: both conditions Enable, in the Rust scroller)
 class ScrollbarScroller : public Scroller {
 public:
-    virtual void AddedToParent() { this->SCall(EeWonScrollerCall::AddedToParent); } //305840
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->SCall(EeWonScrollerCall::HandleEvent,(intptr_t)e); } //305a00
     virtual void NotifyScrollChange(bool b) { this->SCall(EeWonScrollerCall::NotifyScrollChange,b); } // 0x305a50, vtable +0xcc
     void SetScrollbar(Scrollbar* s) { this->SCall(EeWonScrollerCall::SetScrollbar,(intptr_t)static_cast<Component*>(s)); } //305760
     void AddControls() { this->SCall(EeWonScrollerCall::AddControls); } //305860
@@ -812,15 +814,6 @@ class ComboBox : public Container {
 public:
     ComboBox();
     virtual ~ComboBox(); // 0x2f3a50: the Rust combo box leaves its list box's listeners
-    virtual void Virtual08() { this->BCall(EeWonComboCall::SizeChanged); } //2f4010 SizeChanged
-    virtual void MouseDown(int x,int y,int b) { this->BCall(EeWonComboCall::MouseDown,x,y,b); } //2f4600
-    virtual bool MouseWheel(int n) { return this->BCall(EeWonComboCall::MouseWheel,n)!=0; } //2f4650
-    virtual void GotFocus() { this->BCall(EeWonComboCall::GotFocus); } //2f4090
-    virtual void LostFocus() { this->BCall(EeWonComboCall::LostFocus); } //2f40b0
-    virtual bool KeyDown(int k) { return this->BCall(EeWonComboCall::KeyDown,k)!=0; } //2f4680
-    virtual void AddedToParent() { this->BCall(EeWonComboCall::AddedToParent); } //2f3ef0
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->BCall(EeWonComboCall::HandleComponentEvent,(intptr_t)e); } //2f44e0
-    virtual void SetEnabled(bool e) { this->BCall(EeWonComboCall::SetEnabled,e); } //2f4800
     ListItem* AddString(const GUIString& s,int pos=-1) { return (ListItem*)this->BCall(EeWonComboCall::AddString,(intptr_t)&s,pos); }
     void InsertItem(TextListItem* item,int pos=-1) { this->BCall(EeWonComboCall::InsertItem,(intptr_t)item,pos); }
     void DeleteItem(int pos) { this->BCall(EeWonComboCall::DeleteItem,pos); }
@@ -982,29 +975,14 @@ public:
 
 // one item of a list (0x18 bytes: TextListItem's members start at +0x18; vtable 0x84dba4, 14 slots; the inline
 // bodies are the COMDATs EELobbyConnectDialog.cpp keeps, 0x290bb4..0x290bc4)
-class ListItem : public RefCount {
+// ListItem's members (mSelected, mSelectable, mTop, mWidth, mHeight) are the record EeWonListItemRec (records.rs)
+class ListItem : public RefCount, public EeWonListItemRec {
 protected:
     virtual ~ListItem() {} // protected inline destructor
 public:
     ListItem();
-    virtual void Paint(Graphics&, ListArea*);
-    virtual void CalcDimensions(ListArea*);
-    virtual void SetViewport(ListArea*, Container*);
-    virtual int Compare(const ListItem*, ListArea*) const;
-    virtual bool CanSelect(ListArea*, int, int) { return this->mSelectable; }
-    virtual void SetPos(int, int inTop) { this->mTop = inTop; }
-    virtual bool Contains(int, int inY) { return inY >= this->mTop && inY < this->mTop + this->mHeight; }
-    virtual void MouseEnter(ListArea*, int, int);
-    virtual void MouseExit(ListArea*);
-    virtual void MouseMove(ListArea*, int, int);
-    virtual void MouseDrag(ListArea*, int, int);
-    virtual void MouseDown(ListArea*, int, int, int);
-    virtual void MouseUp(ListArea*, int, int, int);
-    bool mSelected;                         // +08
-    bool mSelectable;                       // +09
-    int mTop;                               // +0c
-    int mWidth;                             // +10
-    int mHeight;                            // +14
+    // (the virtuals of ListItem and its subclasses, Paint .. MouseUp, are itemobj.rs's by the item's kind, mKind:
+    // R6 WON GUI round 43)
 };
 
 // the root of the lobby's components (runs the popups and modal dialogs; RTTI WONAPI::RootContainer; its base
@@ -1062,35 +1040,9 @@ struct PopupParams {
     int mx,my; //14/18
     WONRectangle mAvoidRect; // at +0x1c..0x2b; the struct is 0x2c bytes
 };
-// gets a component's events (vtable 0x84d...; 2 slots)
-class ComponentListener : public RefCount {
-public:
-    virtual void HandleComponentEvent(ComponentEvent*) {}   // the base listener ignores events
-};
-
-// Callback object (0x0c bytes): RTTI 0x451ad8, allocated at 0x359089.
-// Its slot 4 callback is 0x3590d0.
-class ComponentListenerFunc : public ComponentListener {
-public:
-    typedef void (*Callback)(ComponentEvent*);
-    ComponentListenerFunc(Callback callback) : mCallback(callback) {}
-    virtual void HandleComponentEvent(ComponentEvent* event) { this->mCallback(event); }
-    Callback mCallback; //08; implicit real base/member cleanup
-};
-
 // ComponentExtra (0x1c bytes; RTTI 0x4d5eb8, vtable 0x44d714; allocated by Component::AllocateExtraStuff, 0x2f4ac0):
 // the colour scheme, the listener, the default cursor (held), the background grabber (owned), the tool tip and its
 // flag are compobj.rs's EeWonCompExtraData since R6 WON GUI round 36; Component's destructor frees it.
-
-// a listener that hands the events on to a component (0x0c bytes; vtable 0x84c134: ??_G ICF-folded 0x291f6f,
-// +0x04 0x337bf0)
-class ComponentListenerComp : public ComponentListener {
-public:
-    ComponentListenerComp(Component* inComponent) : mComponent(inComponent) {}
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->mComponent->HandleComponentEvent(e); }
-
-    Component* mComponent;                  // +0x08
-};
 
 // WONAPI's drawing context (provisional method names; the original's was 0x38 bytes, vtable 0x450fe8). R6 WON GUI
 // round 35: the one Graphics is the platform's (MSGraphics and PlatGraphics folded in): the drawing answered on the
@@ -1135,7 +1087,6 @@ void LobbyDrawFrame(Graphics& inGraphics, int inX, int inY, int inWidth, int inH
 #include "ee/wonapi/WONLobbyModelObj.h" // LobbyPlayer, LobbyClient, LobbyClientList and its iterators, LobbyGame
 
 // 0x361350: the game the local player is in (NULL when none)
-LobbyGame* GetMyLobbyGame();
 
 // WONAPI's message buffers (provisional names)
 
@@ -1145,7 +1096,6 @@ LobbyGame* GetMyLobbyGame();
 void LobbySendToCaptain(const ByteBuffer* inMessage);
 void LobbyBroadcastToGame(const ByteBuffer* inMessage);
 void LobbySendToClient(LobbyClient* inClient, const ByteBuffer* inMessage);
-void LobbyResetReadyFlags();
 
 // a rectangle
 
@@ -1449,11 +1399,6 @@ inline void LobbyGetNetAddresses(std::list<LobbyNetAddress>& outAddresses, bool 
 
 // 0x361390: the local player (NULL when none)
 LobbyPlayer* GetMyLobbyPlayer();
-void LobbySetGameInProgress(bool inFlag);   // 0x3612b0, SDK SetGameInProgress(bool)
-bool LobbyLeaveGame(bool inFlag);
-bool LobbyIAmCaptain();
-void LobbyNetAdvertiseGame();
-void LobbyNotifyStagingChange();
 
 class WindowEventBase : public RefCount {
 public:
@@ -1474,7 +1419,8 @@ inline WindowEventBase* NewUserEvent(void (*inFunc)(int), int inParam) { return 
 
 // a component's event (slot +0x7c; type at +0x14: WONAPI's own ids, 100000 up for the game's). R6 WON GUI round 39:
 // its members and its GUI subclasses' (ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent,
-// TextLinkActivatedEvent: one class, made by the functions of those names) are compobj.rs's record, read and set in
+// TextLinkActivatedEvent: one class; R6 WON GUI round 44: the GUI's events Rust-made, compobj.rs EeWonCompEvent, laid
+// out as this class) are compobj.rs's record, read and set in
 // place by Rust in the game: the type, the broadcast flag, the component and the item (both held), a click's mouse
 // button, double click and place, a selection's active flag; its Deliver (broadcast through the manager, or bubbled
 // up from the component) is guisplit.rs's (the record's handler)
@@ -1490,12 +1436,10 @@ public:
     template <class T> T* GetItem() const { return static_cast<T*>((RefCount*)this->mEv.item); }
     EeWonCompEventRec mEv;
 };
-inline ComponentEvent* ListItemClickedEvent(Component* c, ListItem* i, int button, bool dbl, bool up, int x, int y)
-{
-    ComponentEvent* e = new ComponentEvent(c, up ? ComponentEvent_ListItemUpClicked : ComponentEvent_ListItemClicked, i);
-    e->mEv.button = button; e->mEv.flag = dbl; e->mEv.x = x; e->mEv.y = y;
-    return e;
-}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(ComponentEvent, mEv) == EE_WON_COMP_EVENT_AT, "compobj.rs EeWonCompEvent");
+#pragma clang diagnostic pop
 
 // LobbyEvent adds no members to ComponentEvent (0x20 bytes).
 // Derived lobby events are declared only in WONLobbyEvents.h, owned by core.
@@ -1506,20 +1450,15 @@ public:
 
 // RTTI shows that GetClient's (0x3aa370) receiver is LobbyServer (declared in WONLobbyModel.h).
 class LobbyServer;
-LobbyServer* LobbyGetCurrentServer();       // 0x35b6f0; NULL outside a server
 
-unsigned short GetLobbyProductId();        // 0x35b580 (LobbyGame summary wire product id)
 
 // 0x361370 (cdecl): the local client
-LobbyClient* GetMyLobbyClient();
 // 0x361b20 (cdecl): EELobbyInterface 0x296d1e passes it as the connection request's flag
-bool LobbyIsBehindFirewall();
 
 // 0x359120 (cdecl): fires a component event of inType
 void LobbyBroadcastLobbyEvent(int inType, bool inFlag);
 // 0x359100 (cdecl): delivers inEvent to the lobby's components
 void LobbyBroadcastEvent(ComponentEvent* inEvent, bool inFlag);
-void LobbyKickClient(LobbyClient* inClient, bool inFlag);
 
 // 0x361250: default GUI manager (global 0x566270, assigned by WindowManager constructor).
 
@@ -1625,18 +1564,15 @@ inline SmartPtr<RawImage> ImageTransparent(RawImage* i,DWORD c) { return i==NULL
 inline SmartPtr<NativeImage> MultiImageDecoder::Decode(DisplayContext* c,const char* p) { return WONImageAdopt<NativeImage>(this->Run(EeWonImgDecoderRun::Decode,c,p)); }
 inline SmartPtr<RawImage> MultiImageDecoder::DecodeRaw(const char* p) { return WONImageAdopt<RawImage>(this->Run(EeWonImgDecoderRun::DecodeRaw,NULL,p)); }
 
-class TextListItem : public ListItem {
+// TextListItem's mColor (a long, now 32 bits everywhere) is the record EeWonTextListItemRec (records.rs)
+class TextListItem : public ListItem, public EeWonTextListItemRec {
 public:
-    TextListItem() : mColor(-1) {}
-    TextListItem(const GUIString& text) : mText(text),mColor(-1) {} // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
-    TextListItem(const GUIString& inText, Image* inImage) : mText(inText), mColor(-1), mImage(inImage) {}
-    TextListItem(const GUIString& inText, Font* inFont) : mText(inText), mColor(-1), mFont(inFont) {}
+    TextListItem() : EeWonTextListItemRec{-1} { this->mKind=EeWonListItemKind::Text; }
+    TextListItem(const GUIString& text) : EeWonTextListItemRec{-1}, mText(text) { this->mKind=EeWonListItemKind::Text; } // inline (used by the menu constructor at 0x2fcd54..0x2fcd7a)
+    TextListItem(const GUIString& inText, Image* inImage) : EeWonTextListItemRec{-1}, mText(inText), mImage(inImage) { this->mKind=EeWonListItemKind::Text; }
+    TextListItem(const GUIString& inText, Font* inFont) : EeWonTextListItemRec{-1}, mText(inText), mFont(inFont) { this->mKind=EeWonListItemKind::Text; }
     virtual ~TextListItem() {}              // explicit inline destructor
-    virtual void Paint(Graphics&, ListArea*);
-    virtual void CalcDimensions(ListArea*);
-    virtual int Compare(const ListItem*, ListArea*) const;
     GUIString mText;                        // +18
-    long mColor;                            // +1c
     SmartPtr<Font> mFont;                   // +20
     SmartPtr<Image> mImage;                 // +24
 };
@@ -1645,63 +1581,36 @@ public:
 // ee_won_lobby's rows.rs). The text row keeps TextListItem's members, which the lists and the rows' ops read.
 class RustRow : public ListItem {
 public:
-    explicit RustRow(EeWonRow* r) : mRow(r) {}
+    explicit RustRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustRow; }
     virtual ~RustRow() { ee_won_row_free(this->mRow); }
-    virtual void Paint(Graphics& g,ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::Paint,this,l,(intptr_t)&g,0,0); }
-    virtual void CalcDimensions(ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::CalcDimensions,this,l,0,0,0); }
-    virtual int Compare(const ListItem* o,ListArea* l) const
-    { return (int)ee_won_row_call(this->mRow,EeWonRowCall::Compare,const_cast<RustRow*>(this),l,(intptr_t)static_cast<const RustRow*>(o)->mRow,(intptr_t)o,(intptr_t)(static_cast<const ListItem*>(this)-o)); }
-    virtual bool CanSelect(ListArea* l,int x,int y) { return ee_won_row_call(this->mRow,EeWonRowCall::CanSelect,this,l,x,y,0)!=0; }
-    virtual void MouseDown(ListArea* l,int x,int y,int b) { ee_won_row_call(this->mRow,EeWonRowCall::MouseDown,this,l,x,y,b); }
     EeWonRow* mRow;
 };
 class RustTextRow : public TextListItem {
 public:
-    explicit RustTextRow(EeWonRow* r) : mRow(r) {}
+    explicit RustTextRow(EeWonRow* r) : mRow(r) { this->mKind=EeWonListItemKind::RustTextRow; }
     virtual ~RustTextRow() { ee_won_row_free(this->mRow); }
-    virtual void Paint(Graphics& g,ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::Paint,this,l,(intptr_t)&g,0,0); }
-    virtual void CalcDimensions(ListArea* l) { ee_won_row_call(this->mRow,EeWonRowCall::CalcDimensions,this,l,0,0,0); }
-    virtual int Compare(const ListItem* o,ListArea* l) const
-    { return (int)ee_won_row_call(this->mRow,EeWonRowCall::Compare,const_cast<RustTextRow*>(this),l,(intptr_t)static_cast<const RustTextRow*>(o)->mRow,(intptr_t)o,0); }
     EeWonRow* mRow;
 };
-inline ComponentEvent* ComboSelChangedEvent(Component* c, TextListItem* i, bool active)
-{ ComponentEvent* e = new ComponentEvent(c, ComponentEvent_ComboSelChanged, i); e->mEv.flag = active; return e; }
 
 // MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
 // Constructor and implicit destructor out of line.
 class PopupMenu;
-class MenuItem : public TextListItem {
+// MenuItem's mMenuId and mDisabled are the record EeWonMenuItemRec (records.rs)
+class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
-    MenuItem(const GUIString&,ComponentListener*);
-    virtual void Paint(Graphics&,ListArea*);     // 0x2fcf10, vtable +0x04
-    virtual void CalcDimensions(ListArea*); // 0x2fcee0, vtable +0x08
+    MenuItem(const GUIString&);
     SmartPtr<PopupMenu> mSubMenu;            // +28
-    int mMenuId;                            // +2c
-    bool mDisabled; // at +0x30 (written at 0x2fcda4, read at 0x2fd018); +0x31..0x33 padding
-    SmartPtr<ComponentListener> mListener; // at +0x34
 };
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
-class ComponentListItem : public ListItem {
+// ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
+class ComponentListItem : public ListItem, public EeWonCompListItemRec {
 protected:
     virtual ~ComponentListItem(); // explicit destructor, at 0x006fdaa0
 public:
     ComponentListItem(Component* component,bool sizable=false,bool selectable=false)
-        :mComponent(component),mIsSizable(sizable) { this->mSelectable=selectable; }
-    virtual void Paint(Graphics&,ListArea*);     // at 0x006fa510
-    virtual void CalcDimensions(ListArea*); // at 0x006fa480
-    virtual void SetViewport(ListArea*,Container*); // at 0x006fa4a0
-    virtual void SetPos(int,int);    // at 0x006fa4c0
-    virtual bool Contains(int,int);  // at 0x006fa4e0
-    virtual void MouseEnter(ListArea*,int,int); // at 0x006fd970
-    virtual void MouseExit(ListArea*); // at 0x006fd9a0
-    virtual void MouseMove(ListArea*,int,int); // at 0x006fd9c0
-    virtual void MouseDrag(ListArea*,int,int); // at 0x006fd9f0
-    virtual void MouseDown(ListArea*,int,int,int); // at 0x006fda20
-    virtual void MouseUp(ListArea*,int,int,int);   // at 0x006fda50
+        :EeWonCompListItemRec{sizable},mComponent(component) { this->mKind=EeWonListItemKind::Component; this->mSelectable=selectable; }
     SmartPtr<Component> mComponent; //18
-    bool mIsSizable; //1c, natural1d..1f padding
 };
 
 // ScrollArea (R6 WON round 25): its offsets, content, padding, view, scroller (borrowed) and scroll amounts are the
@@ -1714,10 +1623,7 @@ public:
     virtual void AdjustPosition(bool b) { this->ACall(EeWonPaneCall::AdjustPosition,b); } // 305030
     virtual void ScrollSizeChanged() {} // 4142a0
     virtual void ScrollPaint(Graphics&) {} // 2fa500
-    virtual void Virtual08() { this->ACall(EeWonPaneCall::SizeChanged); } //3051c0 SizeChanged
-    virtual void GetDesiredSize(int& w,int& h) { this->ACall(EeWonPaneCall::DesiredSize,(intptr_t)&w,(intptr_t)&h); } //3054a0
-    virtual bool MouseWheel(int n) { return this->ACall(EeWonPaneCall::MouseWheel,n)!=0; } //305410
-    virtual void Paint(Graphics& g) { this->ACall(EeWonPaneCall::Paint,(intptr_t)&g); } // 0x3052d0 (override)
+    // (its SizeChanged, GetDesiredSize, MouseWheel and Paint are paneobj.rs pane_layer's: R6 WON GUI round 45)
     void SetDelegatePos() { this->ACall(EeWonPaneCall::SetDelegatePos); } //304fd0
     bool OnBottom() { return this->ACall(EeWonPaneCall::OnBottom)!=0; } //305190
     void SetBorderPadding(int l,int t,int r,int b) { int p[4]={l,t,r,b}; this->ACall(EeWonPaneCall::SetBorderPadding,(intptr_t)p); } //305270
@@ -1752,46 +1658,33 @@ private:
 // Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34; 43 vtable slots.
 // R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs) over the host's
 // one-statement ops (WONGUI/ListAreaToolTip.cpp)
-extern "C" intptr_t ee_won_guicpp_tip_call(void*,EeWonTipOp,intptr_t,intptr_t);
 class ListAreaToolTip : public Component {
 public:
     ListAreaToolTip(ListArea* area) : mListArea(area) {} // no item
-    virtual void Paint(Graphics& g) { this->TCall(EeWonTipCall::Paint,(intptr_t)&g); } // 0x2fb8d0, vtable +0x18
+    void Paint(Graphics& g) { this->TCall(EeWonTipCall::Paint,(intptr_t)&g); } // 0x2fb8d0, vtable +0x18
     void DoTip(ListItem* i) { this->TCall(EeWonTipCall::DoTip,(intptr_t)i); } //2fb9b0
     void EndTip() { this->TCall(EeWonTipCall::EndTip); } //2fbab0
     ListArea* mListArea; //30 borrowed
     SmartPtr<ListItem> mItem; // at +0x34
 private:
-    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,ee_won_guicpp_tip_call,c,a); }
+    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,NULL,c,a); }
+    EE_WON_COMP_HOOKS(ListAreaToolTip, EE_WCH_Paint)
 };
 // ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
 // ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
 // items and selection walk are the Rust ListArea (rust/crates/ee_won_gui/src/listobj.rs); this is the type the lobby
 // holds and the base of MultiListArea, TreeArea and PopupMenu, with what the configs and paints read (the font, the
 // colours, the selection colours, the sort function, the item tool tip). The items stay C++ data.
-class ListArea : public ScrollArea {
+// ListArea's mTextColor and mRust (the Rust list, untyped) are the record EeWonListAreaRec (records.rs)
+class ListArea : public ScrollArea, public EeWonListAreaRec {
 public:
     ListArea(); // at 0x006fa570 in the original
     virtual ~ListArea();
     typedef int (*SortFunc)(ListArea*, const ListItem*, const ListItem*);
     static int NumberSortFunc(ListArea*,const ListItem*,const ListItem*);
-    struct LineSortPred {
-        ListArea* mListArea; SortFunc mSortFunc; bool mAscending;
-        LineSortPred(ListArea* area,SortFunc func,int type):mListArea(area),mSortFunc(func),mAscending(type==0) {}
-        bool operator()(const ListItem* a,const ListItem* b) { if(this->mAscending) return this->mSortFunc(this->mListArea,a,b)<0; else return this->mSortFunc(this->mListArea,a,b)>0; }
-    };
-    static int DefaultSortFunc(ListArea* area,const ListItem* a,const ListItem* b) { return a->Compare(b,area); }
-    SortFunc GetSortFunc() { return this->mSortFunc==NULL ? ListArea::DefaultSortFunc : this->mSortFunc; }
+    // (LineSortPred, DefaultSortFunc and GetSortFunc, the sort's order, are itemobj.rs's: R6 WON GUI round 43)
     virtual void AdjustPosition(bool b) { this->Call(EeWonListCall::AdjustPosition,b); }
-    virtual void Virtual08() { this->Call(EeWonListCall::SizeChanged); } // SizeChanged
     virtual void ScrollPaint(Graphics& g) { this->Call(EeWonListCall::ScrollPaint,(intptr_t)&g); }
-    virtual void MouseEnter(int x,int y) { this->Call(EeWonListCall::MouseEnter,x,y); }
-    virtual void MouseExit() { this->Call(EeWonListCall::MouseExit); }
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonListCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->Call(EeWonListCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x,int y) { this->Call(EeWonListCall::MouseMove,x,y); }
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonListCall::MouseDrag,x,y); }
-    virtual bool KeyDown(int k) { return this->Call(EeWonListCall::KeyDown,k)!=0; }
     virtual void NotifyMouseItemGone() { this->Call(EeWonListCall::NotifyMouseItemGone); }
     virtual void ListSelChangedHook() {}
     virtual bool Sort() { return this->Call(EeWonListCall::Sort)!=0; }
@@ -1830,12 +1723,11 @@ public:
     ListSortType GetSortType() const { return static_cast<ListSortType>(const_cast<ListArea*>(this)->Call(EeWonListCall::SortType)); }
     SmartPtr<ListAreaToolTip> mItemToolTip; // made on the first item tip
     SmartPtr<Font> mFont;
-    int mTextColor;
     SelectionColor mSelColor;
     SortFunc mSortFunc;
-    EeWonList* mRust;
+    EeWonList* RustList() const { return static_cast<EeWonList*>(this->mRust); }
 private:
-    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->mRust,c,a,b,cc); }
+    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->RustList(),c,a,b,cc); }
 };
 
 
@@ -1848,18 +1740,6 @@ class TreeItem : public ListItem {
 public:
     TreeItem(); // 0x3140f0: a closed row at indent 0 with no parent and no index (the Rust row, GuiHost.cpp)
     virtual ~TreeItem();
-    virtual void Paint(Graphics& g,ListArea* l) { this->NCall(l,EeWonTNodeCall::Paint,(intptr_t)&g); }
-    virtual void CalcDimensions(ListArea* l) { this->NCall(l,EeWonTNodeCall::CalcDimensions); }
-    virtual void SetViewport(ListArea* l,Container* v) { this->NCall(l,EeWonTNodeCall::SetViewport,(intptr_t)v); }
-    virtual int Compare(const ListItem* o,ListArea* l) const { return (int)const_cast<TreeItem*>(this)->NCall(l,EeWonTNodeCall::Compare,(intptr_t)o); }
-    virtual bool CanSelect(ListArea* l,int x,int y) { return this->NCall(l,EeWonTNodeCall::CanSelect,x,y)!=0; }
-    virtual void SetPos(int x,int y) { this->NCall(NULL,EeWonTNodeCall::SetPos,x,y); }
-    virtual void MouseEnter(ListArea* l,int x,int y) { this->NCall(l,EeWonTNodeCall::MouseEnter,x,y); }
-    virtual void MouseExit(ListArea* l) { this->NCall(l,EeWonTNodeCall::MouseExit); }
-    virtual void MouseMove(ListArea* l,int x,int y) { this->NCall(l,EeWonTNodeCall::MouseMove,x,y); }
-    virtual void MouseDrag(ListArea* l,int x,int y) { this->NCall(l,EeWonTNodeCall::MouseDrag,x,y); }
-    virtual void MouseDown(ListArea* l,int x,int y,int b) { this->NCall(l,EeWonTNodeCall::MouseDown,x,y,b); }
-    virtual void MouseUp(ListArea* l,int x,int y,int b) { this->NCall(l,EeWonTNodeCall::MouseUp,x,y,b); }
     TreeItem* GetChild(int i) { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetChild,i); }
     TreeItem* GetNextNonChild() { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetNextNonChild); }
     void CloseAll() { this->NCall(NULL,EeWonTNodeCall::CloseAll); }
@@ -1871,13 +1751,11 @@ public:
 private:
     intptr_t NCall(ListArea* l,EeWonTNodeCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0);
 };
-inline ComponentEvent* TreeItemOpenedEvent(Component* c, TreeItem* i) { return new ComponentEvent(c, ComponentEvent_TreeItemOpened, i); }
 // TreeArea (0x174 bytes in the original); constructor 0x314ea0.
 class TreeArea : public ListArea {
 public:
     TreeArea(); // 0x314ea0: the root row, open; list flags 0x30 off and 0x200 on; tree flags 3
     virtual ~TreeArea();
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->TCall(EeWonTreeCall::HandleEvent,(intptr_t)e); }
     virtual void NotifyMouseItemGone() { this->TCall(EeWonTreeCall::NotifyMouseItemGone); }
     virtual bool Sort() { return false; }
     void Sort(TreeItem* i,bool recursive=false) { this->TCall(EeWonTreeCall::SortItem,(intptr_t)i,recursive); } // sorts the visible subtree
@@ -1906,15 +1784,9 @@ class PopupMenu : public ListArea {
 public:
     PopupMenu(); // 0x2fd150: default configuration
     virtual ~PopupMenu();
-    virtual void MouseDown(int x,int y,int b) { this->PCall(EeWonMenuCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->PCall(EeWonMenuCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x,int y) { this->PCall(EeWonMenuCall::MouseMove,x,y); }
-    virtual bool TimerEvent(int d) { return this->PCall(EeWonMenuCall::TimerEvent,d)!=0; }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->PCall(EeWonMenuCall::HandleEvent,(intptr_t)e); }
     virtual void ListSelChangedHook() { this->PCall(EeWonMenuCall::ListSelChangedHook); }
     MenuItem* AddItem(const GUIString&,int); //2fd440,ret8
-    MenuItem* AddItem(const GUIString&,ComponentListener*,int);
-    MenuItem* AddItem(const GUIString&,NativeImage*,ComponentListener*,int); //2fd480,ret10
+    MenuItem* AddItem(const GUIString&,NativeImage*,int); //2fd480,ret10 (the listener, always NULL, went: R6 WON GUI round 43)
     void AddSeperator(); //2fd8b0,ret0
     void EndSubMenu() { this->PCall(EeWonMenuCall::EndSubMenu); }
     void CheckSubMenu() { this->PCall(EeWonMenuCall::CheckSubMenu); }
@@ -1933,9 +1805,10 @@ class ScrollAreaViewport : public Container {
 public:
     ScrollAreaViewport(ScrollArea* area) { this->CCall(EeWonCtCall::SetViewportArea,(intptr_t)static_cast<Component*>(area)); } // inline (0x304e70..0x304e83)
     Component* GetScrollArea() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::ViewportArea); }
-    virtual void SetCursor(Cursor* c) { this->GetScrollArea()->SetCursor(c); } // vtable +0x78, 0x305de0: the area's
-    virtual void ChildStateChanged(Component*) {} // vtable +0xbc, 0x2fa500: ignored
-    virtual bool ChildInvalidated(Component* c) { return this->CCall(EeWonCtCall::VpChildInvalidated,(intptr_t)c)!=0; } // vtable +0xc0, 0x305d70
+    void SetCursor(Cursor* c) { this->GetScrollArea()->SetCursor(c); } // vtable +0x78, 0x305de0: the area's
+    void ChildStateChanged(Component*) {} // vtable +0xbc, 0x2fa500: ignored
+    bool ChildInvalidated(Component* c) { return this->CCall(EeWonCtCall::VpChildInvalidated,(intptr_t)c)!=0; } // vtable +0xc0, 0x305d70
+    EE_WON_COMP_HOOKS(ScrollAreaViewport, EE_WCH_SetCursor EE_WCH_ChildStateChanged EE_WCH_ChildInvalidated)
 };
 
 // MultiListArea, MultiListItem and MultiListHeader (R6 WON round 24): their columns, cells, header buttons, sort,
@@ -1957,7 +1830,6 @@ public:
     void SetDynamicSizeColumn(int c) { this->MCall(EeWonMultiCall::SetDynamicSizeColumn,c); }
     void SetSortColumnFunc(int c,SortFunc f) { this->MCall(EeWonMultiCall::SetSortColumnFunc,c,(intptr_t)f); }
     virtual void AdjustPosition(bool b) { this->MCall(EeWonMultiCall::AdjustPosition,b); }
-    virtual void Virtual08() { this->MCall(EeWonMultiCall::SizeChanged); } // 0x303be0 SizeChanged
     virtual void ScrollPaint(Graphics& g) { this->MCall(EeWonMultiCall::ScrollPaint,(intptr_t)&g); }
     MultiListItem* UpdateItem(MultiListItem* r) { return (MultiListItem*)this->MCall(EeWonMultiCall::UpdateItem,(intptr_t)r); }
     MultiListItem* SetCell(int r,int c,ListItem* i) { return (MultiListItem*)this->MCall(EeWonMultiCall::SetCell,r,c,(intptr_t)i); }
@@ -1978,19 +1850,6 @@ public:
     void InsertItem(ListItem* i) { this->RCall(NULL,EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
     void SetItem(ListItem* i,int c) { this->RCall(NULL,EeWonMRowCall::SetItem,(intptr_t)i,c); }
     ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(NULL,EeWonMRowCall::GetItem,c); }
-    virtual void Paint(Graphics& g,ListArea* l) { this->RCall(l,EeWonMRowCall::Paint,(intptr_t)&g); }
-    virtual void CalcDimensions(ListArea* l) { this->RCall(l,EeWonMRowCall::CalcDimensions); }
-    virtual void SetViewport(ListArea* l,Container* v) { this->RCall(l,EeWonMRowCall::SetViewport,(intptr_t)v); }
-    virtual int Compare(const ListItem* o,ListArea* l) const { return (int)const_cast<MultiListItem*>(this)->RCall(l,EeWonMRowCall::Compare,(intptr_t)o); }
-    virtual bool CanSelect(ListArea* l,int x,int y) { return this->RCall(l,EeWonMRowCall::CanSelect,x,y)!=0; }
-    virtual void SetPos(int x,int y) { this->RCall(NULL,EeWonMRowCall::SetPos,x,y); }
-    virtual bool Contains(int,int inY) { return inY>=this->mTop && inY<this->mTop+this->mHeight; }
-    virtual void MouseEnter(ListArea* l,int x,int y) { this->RCall(l,EeWonMRowCall::MouseEnter,x,y); }
-    virtual void MouseExit(ListArea* l) { this->RCall(l,EeWonMRowCall::MouseExit); }
-    virtual void MouseMove(ListArea* l,int x,int y) { this->RCall(l,EeWonMRowCall::MouseMove,x,y); }
-    virtual void MouseDrag(ListArea* l,int x,int y) { this->RCall(l,EeWonMRowCall::MouseDrag,x,y); }
-    virtual void MouseDown(ListArea* l,int x,int y,int b) { this->RCall(l,EeWonMRowCall::MouseDown,x,y,b); }
-    virtual void MouseUp(ListArea* l,int x,int y,int b) { this->RCall(l,EeWonMRowCall::MouseUp,x,y,b); }
     EeWonMRow* mRow;
 private:
     intptr_t RCall(ListArea* l,EeWonMRowCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0)
@@ -2003,13 +1862,6 @@ class MultiListHeader : public Container {
 public:
     MultiListHeader(MultiListArea* =NULL);
     virtual ~MultiListHeader();
-    virtual void Virtual08() { this->HCall(EeWonMHeadCall::SizeChanged); } // 0x302fb0 SizeChanged
-    virtual void MouseExit() { this->HCall(EeWonMHeadCall::MouseExit); }
-    virtual void MouseDown(int x,int y,int b) { this->HCall(EeWonMHeadCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->HCall(EeWonMHeadCall::MouseUp,x,y,b); }
-    virtual void MouseMove(int x,int y) { this->HCall(EeWonMHeadCall::MouseMove,x,y); }
-    virtual void MouseDrag(int x,int y) { this->HCall(EeWonMHeadCall::MouseDrag,x,y); }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->HCall(EeWonMHeadCall::HandleEvent,(intptr_t)e); }
     void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
     void SetMultiListArea(MultiListArea* a) { this->HCall(EeWonMHeadCall::SetMultiListArea,(intptr_t)a); }
     void NotifyColumnChange() { this->HCall(EeWonMHeadCall::NotifyColumnChange); }
@@ -2034,7 +1886,7 @@ class BrowserComponent : public Container {
 public:
     BrowserComponent();
     virtual ~BrowserComponent();
-    virtual void AddedToParent() { this->BCall(EeWonBrowserCall::AddedToParent); }
+    void AddedToParent() { this->BCall(EeWonBrowserCall::AddedToParent); }
     void SetTransparent(bool t) { this->BCall(EeWonBrowserCall::SetTransparent,t); }
     void SetScroller(Scroller* s) { this->BCall(EeWonBrowserCall::SetScroller,(intptr_t)s); }
     void SetFontSize(HTMLFontSize size) { this->BCall(EeWonBrowserCall::SetFontSize,size); }
@@ -2059,6 +1911,7 @@ public:
 private:
     intptr_t BCall(EeWonBrowserCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0,intptr_t d=0,intptr_t e=0)
     { return ee_won_browser_call(this->mRust,c,a,b,cc,d,e); }
+    EE_WON_COMP_HOOKS(BrowserComponent, EE_WCH_AddedToParent)
 };
 
 // Splitter (R6 WON round 22; WONLobbySplitterConfig.h until R6 WON GUI round 37): its panes, bars, maximise buttons, split, drag and percentages are the Rust Splitter
@@ -2074,11 +1927,6 @@ public:
     EeWonSplitter* mRust;
 protected:
     virtual ~Splitter();
-    virtual void Virtual08() { this->Call(EeWonSplitCall::SizeChanged); } // SizeChanged
-    virtual void MouseDown(int x,int y,int b) { this->Call(EeWonSplitCall::MouseDown,x,y,b); }
-    virtual void MouseUp(int x,int y,int b) { this->Call(EeWonSplitCall::MouseUp,x,y,b); }
-    virtual void MouseDrag(int x,int y) { this->Call(EeWonSplitCall::MouseDrag,x,y); }
-    virtual void HandleComponentEvent(ComponentEvent* e) { this->Call(EeWonSplitCall::HandleEvent,(intptr_t)e); }
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };

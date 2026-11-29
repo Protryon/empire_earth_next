@@ -54,6 +54,11 @@ impl EeUiFileList {
         EeUiFileList { host, full_names, extensions: RefCell::new(Vec::new()), path: Cell::new(0) }
     }
 
+    /// The combo box's list (`UIFileComboBox`'s; a `UIFileListBox`'s is not).
+    pub fn is_combo(&self) -> bool {
+        self.full_names
+    }
+
     fn op(&self, op: Op, a: isize, b: isize, c: isize) -> isize {
         self.host.op(op, a, b, c, 0)
     }

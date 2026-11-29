@@ -161,8 +161,8 @@ pub const EE_SCENARIO_WX_UNIT_GROUP_CREATE: u32 = 486;
 pub const EE_SCENARIO_WX_UNIT_GROUP_PEND: u32 = 487;
 /// `theGroup->AddMember(SMEComplex(a), true)`.
 pub const EE_SCENARIO_WX_GROUP_ADD_COMPLEX: u32 = 488;
-/// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts into `inRun->mPart` (`!= NULL`), its
-/// `mIsLocked`, `= a != 0`.
+/// `SMEComplex(a)->mIsLocked`, `= b != 0`; the gate's second and fourth parts (the `EEComplexUnit*`), a part's
+/// `mIsLocked` (a the part), `= b != 0` (world_views.rs answers the part's two).
 pub const EE_SCENARIO_WX_LOCKED: u32 = 489;
 pub const EE_SCENARIO_WX_SET_LOCKED: u32 = 490;
 pub const EE_SCENARIO_WX_GATE_SECOND: u32 = 491;
@@ -225,7 +225,8 @@ pub const EE_SCENARIO_WX_NODE_SEEN: u32 = 530;
 pub const EE_SCENARIO_WX_NODE_REFUSED: u32 = 531;
 pub const EE_SCENARIO_WX_NODE_CREATE: u32 = 532;
 pub const EE_SCENARIO_WX_NODE_MARK: u32 = 533;
-/// `(inRun->mGraphic = EEGraphicEffect::Get(a)) != NULL`, its `Load(false)`, its `mKind`.
+/// `inRun->mGraphic = EEGraphicEffect::Get(a)` (its record, `EeDataGraphicEffectFields*`, or null), its
+/// `Load(false)`, its record's `mKind` (a the record: world_views.rs answers it).
 pub const EE_SCENARIO_WX_GFX_GET: u32 = 534;
 pub const EE_SCENARIO_WX_GFX_LOAD: u32 = 535;
 pub const EE_SCENARIO_WX_GFX_KIND: u32 = 536;
@@ -754,8 +755,9 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
                 w(EE_SCENARIO_WX_SET_LOCKED, &[a[0], a[1]]);
             }
             for part in [EE_SCENARIO_WX_GATE_SECOND, EE_SCENARIO_WX_GATE_FOURTH] {
-                if w(part, &[a[0]]) != 0 && (w(EE_SCENARIO_WX_PART_LOCKED, &[]) != 0) != (a[1] != 0) {
-                    w(EE_SCENARIO_WX_PART_SET_LOCKED, &[a[1]]);
+                let p = w(part, &[a[0]]);
+                if p != 0 && (w(EE_SCENARIO_WX_PART_LOCKED, &[p]) != 0) != (a[1] != 0) {
+                    w(EE_SCENARIO_WX_PART_SET_LOCKED, &[p, a[1]]);
                 }
             }
             0
@@ -846,11 +848,12 @@ pub fn compose(cpp: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: [i64; 6]) 
             0
         }
         EE_SCENARIO_WORLD_GFX_BEGIN => {
-            if w(EE_SCENARIO_WX_GFX_GET, &[a[0]]) == 0 {
+            let graphic = w(EE_SCENARIO_WX_GFX_GET, &[a[0]]);
+            if graphic == 0 {
                 return Some(-1);
             }
             w(EE_SCENARIO_WX_GFX_LOAD, &[]);
-            let kind = w(EE_SCENARIO_WX_GFX_KIND, &[]);
+            let kind = w(EE_SCENARIO_WX_GFX_KIND, &[graphic]);
             let weather = matches!(kind, EFFECT_RAIN | EFFECT_SNOW);
             let pair =
                 matches!(kind, EFFECT_TRACERS | EFFECT_SHELLS | EFFECT_WINTER_BREATH | EFFECT_SMOKE_MUZZLE_BLAST);

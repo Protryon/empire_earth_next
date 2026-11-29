@@ -8,3 +8,6 @@ void SetUDPManager(UDPManager* theManager) { ee_won_udprecvop_set_manager(this->
 void SetSocket(QueueSocket* theSocket) { ee_won_udprecvop_set_socket(this->mUdp, static_cast<RefCount*>(theSocket)); }
 void SetMessageVerifier(WONStatus (*inVerifier)(ReadBuffer&, void*), void* inContext)
 { ee_won_udprecvop_set_verifier(this->mUdp, reinterpret_cast<void*>(inVerifier), inContext); }
+// cut from ee/wonapi/WONRouting.h in R6 WON lobby and network round 41 (no game user left)
+const ByteBuffer* GetMsg() const
+{ return static_cast<const ByteBuffer*>(static_cast<RefCount*>(ee_won_udprecvop_msg(this->mUdp))); }

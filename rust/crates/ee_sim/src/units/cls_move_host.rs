@@ -40,8 +40,6 @@ pub const EE_UNITS_CLS_MV_GOAL_FLAG: i32 = 49;
 pub const EE_UNITS_CLS_MV_PATH_ATTEMPTS: i32 = 50;
 /// goal `b`'s `GetSidestepCount()`
 pub const EE_UNITS_CLS_MV_SIDESTEP: i32 = 51;
-/// goal `b`'s `SetGroupPathState(c)`
-pub const EE_UNITS_CLS_MV_SET_GROUP_PATH_STATE: i32 = 52;
 /// goal `b`'s `GetAttackTarget()->GetComplexUnit()`
 pub const EE_UNITS_CLS_MV_ATTACK_TARGET: i32 = 53;
 /// unit `a`'s `IgnoreTarget(b)`
@@ -98,8 +96,6 @@ pub const EE_UNITS_CLS_MV_GATHER_GOAL: i32 = 209;
 pub const EE_UNITS_CLS_MV_GATHER_RESOURCE: i32 = 210;
 /// unit `b`'s `mResourceType == kResourceWood`
 pub const EE_UNITS_CLS_MV_RESOURCE_IS_WOOD: i32 = 211;
-/// goal `b`'s `SetSidestepCount(c)`
-pub const EE_UNITS_CLS_MV_SET_SIDESTEP: i32 = 212;
 /// `unit->mBoundedPathTiles.push_back((io.a, io.b))`
 pub const EE_UNITS_CLS_MV_PUSH_BOUNDED: i32 = 213;
 /// `unit->mInitialContactLocation != io.p`
@@ -263,7 +259,7 @@ impl MoveHost for ClsGame {
         self.mv(EE_UNITS_CLS_MV_SIDESTEP, 0, goal, 0).0 as u32
     }
     fn set_sidestep_count(&mut self, goal: u64, n: u32) {
-        self.mv(EE_UNITS_CLS_MV_SET_SIDESTEP, 0, goal, i64::from(n));
+        crate::combat::goal_attack::ee_combat_attack_set_field(goal, 1, u64::from(n));
     }
     fn attack_target(&mut self, goal: u64) -> u64 {
         self.mv(EE_UNITS_CLS_MV_ATTACK_TARGET, 0, goal, 0).0 as u64
@@ -275,7 +271,7 @@ impl MoveHost for ClsGame {
         self.mv(EE_UNITS_CLS_MV_GROUP_PATH_STATE, 0, goal, 0).0 as u8
     }
     fn set_group_path_state(&mut self, goal: u64, state: u8) {
-        self.mv(EE_UNITS_CLS_MV_SET_GROUP_PATH_STATE, 0, goal, i64::from(state));
+        crate::units::goal_calls::ee_units_location_goal_set_group(goal, 1, state);
     }
     fn gathers_wood(&mut self, goal: u64) -> bool {
         // the gather goal's resource is wood

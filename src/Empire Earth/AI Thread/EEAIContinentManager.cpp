@@ -9,10 +9,8 @@
 #include <math.h>
 #include <algorithm>
 #include "lle/LowLevelEngine.h"
-#include "lle/GETerrainMesh.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEAIContinentManager.h"

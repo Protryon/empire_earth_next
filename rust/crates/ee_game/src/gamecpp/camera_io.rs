@@ -59,6 +59,9 @@ fn scenario_camera(op: u32, a: i64) -> i64 {
         EE_SCENARIO_CAMERA_MODE => return unsafe { (*fields()).mMode } as i64,
         EE_SCENARIO_CAMERA_ZOOM => return zoom().to_bits() as i64,
         EE_SCENARIO_CAMERA_SET_ZOOM => set_zoom(f32::from_bits(a as u32)),
+        EE_SCENARIO_CAMERA_KEYS => return keys().len() as i64,
+        // SAFETY: as above
+        EE_SCENARIO_CAMERA_PATH_INDEX => return unsafe { (*fields()).mPathIndex } as i64,
         _ => {}
     }
     0
@@ -250,7 +253,7 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
     } else {
         0
     };
-    let complex = if unit != 0 { hp(O::UnComplex, unit, &[]) } else { 0 };
+    let complex = if unit != 0 { crate::gamecpp::records::un(unit).mComplexUnit as P } else { 0 };
     match op {
         EE_APP_CAMERA_OP_UNIT => io.id = slot_unit(io.slot),
         EE_APP_CAMERA_OP_SET_UNIT => {
@@ -268,14 +271,14 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             } else {
                 unit_state(
                     true,
-                    h(O::RoUnitHitPointsValue, unit, &[]) as c_long,
-                    h(O::EcTileXRaw, unit, &[]) as c_long,
+                    (crate::gamecpp::records::un(unit).mHitPoints as i64) as c_long,
+                    (crate::gamecpp::records::rts(unit).mTileX as i64) as c_long,
                     h(O::DkTileY, unit, &[]) as c_long,
                 )
             };
         }
         EE_APP_CAMERA_OP_CONTAINER => {
-            if complex != 0 && hp(O::EcContainer, complex, &[]) != 0 {
+            if complex != 0 && !crate::gamecpp::records::cx(complex).mContainer.is_null() {
                 io.id = h(O::EcContainerId, complex, &[]) as u32;
             }
         }
@@ -283,13 +286,16 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             ee_gamecpp_camera_unit_point(unit as *mut c_void, ptr(&mut io.point) as usize as *mut c_void)
         }
         EE_APP_CAMERA_OP_UNIT_LOCATION => {
-            io.flag = complex != 0 && h(O::EcFacesCamera, unit, &[]) == 0;
+            io.flag = complex != 0
+                && (crate::gamecpp::records::uc(crate::gamecpp::records::un(unit).mUnitClass as usize).mFacesCamera
+                    as i64)
+                    == 0;
             if io.flag {
                 h(O::EcLocation, complex, &[ptr(&mut io.t)]);
             }
         }
         EE_APP_CAMERA_OP_FOLLOW_RATE => {
-            io.flag = complex != 0 && !on(O::RrCinematic);
+            io.flag = complex != 0 && !super::records::g_fields().mInCinematic;
             if io.flag {
                 io.x = hd(O::EcVelocity, complex, &[], &[]) * hd(O::FwWorldSpeed, 0, &[], &[]);
             }
@@ -310,15 +316,15 @@ pub unsafe extern "C" fn ee_gamecpp_camera_host(context: *mut c_void, op: i32, i
             io.id = switches(
                 crate::gamecpp::globals::get!(gFreeCamera),
                 on(O::EcFarRearClipping),
-                on(O::RrCinematic),
+                super::records::g_fields().mInCinematic,
                 on(O::RoOrthographic),
-                on(O::EcHasMap),
+                !super::records::g_rts().mMap.is_null(),
             );
         }
         EE_APP_CAMERA_OP_WORLD_TRANSFORMATION => {
-            h(O::EcWorldTransformation, 0, &[ptr(&mut io.t)]);
+            io.t = super::records::g_rts().mTransformation;
         }
-        EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = hd(O::EcWorldCameraYaw, 0, &[], &[]),
+        EE_APP_CAMERA_OP_WORLD_CAMERA_YAW => io.x = super::records::g_rts().mCameraYaw,
         EE_APP_CAMERA_OP_VALID_TILE => io.flag = hf(O::EcValidTile, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_VALID_POINT => io.flag = hf(O::EcValidPoint, 0, &[], &[io.x, io.y]) != 0,
         EE_APP_CAMERA_OP_MESH_Z => io.z = hd(O::MeshZ, 0, &[], &[io.x, io.y]),
@@ -374,12 +380,6 @@ static KEYS: std::sync::Mutex<Vec<crate::app::camera::EeAppCameraKey>> = std::sy
 
 pub(crate) fn keys() -> std::sync::MutexGuard<'static, Vec<crate::app::camera::EeAppCameraKey>> {
     KEYS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The camera's key count (`mKeys.size()`: the scenario capture's SMCK).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_camera_key_count() -> usize {
-    keys().len()
 }
 
 #[cfg(test)]

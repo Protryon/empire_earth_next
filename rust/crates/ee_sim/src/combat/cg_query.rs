@@ -14,6 +14,24 @@ use crate::combat::damage::EeCombatDamageCall;
 use core::ffi::c_long;
 use std::cell::Cell;
 
+/// EECombatGoals.cpp's `EEQueryContext`'s plain members (units round 16: `struct EEQueryContext : EeUnitsQueryFields`,
+/// the record its first base; its two vectors stay C++ members): the call's unit, goal and class, Attacked's goal
+/// and its helper's clone, ApplyHit's unit effect, Attacked's reach tile and FireShot's drop point. The query and
+/// world hosts' `ctx` is this record (cg_view.rs answers its statements).
+#[repr(C)]
+#[allow(non_snake_case)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeUnitsQueryFields {
+    pub mUnit: *mut crate::world::unit_fields::EeCxxComplexUnit,
+    pub mGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
+    pub mClass: *mut crate::world::unit_fields::EeCxxUnitClass,
+    pub mAttackedGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
+    pub mHelpGoal: *mut crate::world::unit_fields::EeCxxUnitGoal,
+    pub mEffect: *mut crate::world::unit_class_fields::EeCxxGraphicEffect,
+    pub mTile: [c_long; 2],
+    pub mPoint: ee_base::math::types::Ge3DPoint,
+}
+
 /// `EECombatHostReadScope`'s slots
 const SLOTS: usize = 4;
 

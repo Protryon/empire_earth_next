@@ -54,7 +54,6 @@
 #include "ee/EEUIFSEBrushGroup.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/EEComputerPlayer.h"
 #include "ee/EESELoadThread.h"
 #include "ee/EECivilizationManager.h"
 #include "ee/EECBUIListBox.h"
@@ -64,6 +63,7 @@
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
 #include "rust/sim/units.h"
+#include "rust/render/ge.h"
 
 // the alignments the condition and effect types gave their labels (EESETSEffect.cpp, the types' host)
 extern std::map<const void*, unsigned long> gSeetAlignments;
@@ -130,7 +130,6 @@ std::string sText;                          // the last text answered (the UI th
 #define CO ((EESMCondition*)p)
 #define AR ((EESMArea*)p)
 #define PL ((EEPlayer*)p)
-#define CP ((EEComputerPlayer*)p)
 #define UN ((EEUnit*)p)
 #define GH ((EEGhostUnit*)p)
 #define SP ((FSFileSpec*)p)
@@ -225,7 +224,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::LabelGeText: return P64(static_cast<UITextLabel*>(CTL)->GetGEText());
     case O::LabelLineCount: return static_cast<UITextLabel*>(CTL)->GetLineCount();
     case O::TextFgColor: return P64(&((GEText*)p)->GetFgColor());
-    case O::TextIsTransparent: return ((GEText*)p)->GetIsTransparent();
+    case O::TextIsTransparent: return ee_ge_text_transparent(static_cast<const GEText*>(((GEText*)p))->mRust);
     case O::TextFont: return P64(((GEText*)p)->GetFont());
     case O::FontHeight: return ((GEFont*)p)->GetHeight();
     case O::BitmapGeBitmap: return P64(static_cast<UIBitmap*>(CTL)->GetBitmap());
@@ -269,7 +268,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SeaNew:
         return P64(static_cast<EEAction*>(
             new EESEARust((uint32_t)a[0], (void*)p, (int32_t)a[1], (int32_t)a[2], (int32_t)a[3], (int32_t)a[4])));
-    case O::SeaAction: return P64(static_cast<EESEARust*>(ACT)->mAction);
     case O::PaintNew: return P64(static_cast<EEAction*>(new EESEAPaintRust((uint32_t)a[0], (int32_t)a[1], (int32_t)a[2])));
     case O::PaintSetArea: return ee_screens_ga_paint_set_area(static_cast<EESEAPaint*>(ACT), (int32_t)((long)a[0]), (int32_t)((long)a[1]), (int32_t)((long)a[2]), (int32_t)((long)a[3]));
     case O::PostAction: gUserInterface->PostAction(ACT);
@@ -297,47 +295,18 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::NodeUnitPlayer: return P64(UN->GetPlayer());
     case O::TerrainColorType: return EETerrainTable::Get((long)a[0])->mColorType;
     case O::ViewportRect: return P64(&gViewport.GetViewRectangle());
-    case O::WorldMaxPlayers: return gWorld.mMaxPlayers;
-    case O::WorldPopulationLimit: return gWorld.mPopulationLimit;
-    case O::WorldWondersToWin: return gWorld.mNumberOfWondersToWin;
-    case O::WorldVictoryEnabled: return gWorld.mVictoryEnabled;
-    case O::WorldTeamsLocked: return gWorld.mTeamsLocked;
-    case O::WorldCheatsEnabled: return gWorld.mCheatsEnabled;
-    case O::WorldImprovementsAllowed: return gWorld.mUnitImprovementsAllowed;
-    case O::WorldUsingCarbon: return gWorld.mUsingCarbon;
-    case O::OptionsUnitLimit: return gWorld.mGameOptions.mUnitLimit;
-    case O::OptionsWondersForVictory: return gWorld.mGameOptions.mWondersForVictory;
-    case O::OptionsVictory: return gWorld.mGameOptions.mVictory;
-    case O::OptionsLockTeams: return gWorld.mGameOptions.mLockTeams;
-    case O::OptionsCheatCodes: return gWorld.mGameOptions.mCheatCodes;
     case O::OptionsPlayerColor: return gWorld.mGameOptions.mPlayers[a[0]].mColor;
     case O::OptionsPlayerB36: return gWorld.mGameOptions.mPlayers[a[0]].mB36;
-    case O::PlayerColor: return P64(&PL->mColor);
     case O::PlayerResourceCap: return PL->mResourceCaps[a[0]];
     case O::PlayerEnemy: return (long)PL->mEnemies[a[0]];
     case O::PlayerPurchasedUpgrades: return PL->mCivilization.mPurchasedUpgrades.size();
-    case O::ComputerActive: return CP->mActive;
-    case O::ComputerIsCheating: return CP->mIsCheating;
-    case O::ComputerCanAttack: return CP->mCanAttack;
-    case O::ComputerCanDefend: return CP->mCanDefend;
-    case O::ComputerCanBuild: return CP->mCanBuild;
-    case O::ComputerCanExplore: return CP->mCanExplore;
-    case O::ComputerIgnoreOthers: return CP->mIgnoreOthers;
-    case O::ComputerCanGather: return CP->mCanGather;
-    case O::UnitIsEditorSelected: return UN->mIsEditorSelected;
     // the ghosts
     case O::GhostsChanged: gGhostUnitsChanged = true;
         break;
     case O::GhostCount: return (unsigned long)ee_app_ghost_count();
-    case O::GhostAt: return P64(gWorld.GetGhostUnit(a[0]));
+    case O::GhostAt: return P64((EEGhostUnit*)ee_app_ghost_at((size_t)(a[0])));
     case O::GhostCreate: EEGhostUnit::Create(GE2DPoint(f[0], f[1]), (long)a[0], gWorld.mPlayers[a[1]], f[2], false);
         break;
-    case O::GhostSetTileX: GH->mTileX = (long)a[0];
-        break;
-    case O::GhostSetTileY: GH->mTileY = (long)a[0];
-        break;
-    case O::GhostTileX: return GH->mTileX;
-    case O::GhostTileY: return GH->mTileY;
     case O::GhostUnitType: return GH->mUnitClass->GetUnitType();
     case O::GhostTileSize: return GH->mUnitClass->GetTileSize();
     case O::GhostSetFarmSlot: EEGhostUnit::SetFarmSlotTile(GH, (long)a[0]);
@@ -349,8 +318,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostFillSquare: ee_units_ghost_body(EE_UNITS_GHOST_DO_FILL_SQUARE, GH, NULL, NULL);
         break;
     case O::GhostLocationToTile: GH->mUnitClass->LocationToTile(GE3DPoint(f[0], f[1], f[2]), GH->mTileX, GH->mTileY);
-        break;
-    case O::GhostSetCanPlace: GH->mCanPlace = a[0] != 0;
         break;
     // the scenario manager
     case O::SmTriggerCount: return SM->mTriggers.size();
@@ -365,17 +332,9 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmObjectAt: return P64(SM->mObjects[a[0]]);
     case O::SmAreaCount: return SM->mAreas.size();
     case O::SmAreaAt: return P64(SM->mAreas[a[0]]);
-    case O::SmTimedCount: return SM->GetNumTimedEffects();
-    case O::SmTimedEffect: return SM->GetTimedEntry((unsigned long)a[0]).mEffectIndex;
-    case O::SmTimedTime: return SM->GetTimedEntry((unsigned long)a[0]).mTime;
-    case O::SmNextTriggerId: return SM->mNextTriggerID;
-    case O::SmNextConditionId: return SM->mNextConditionID;
-    case O::SmNextEffectId: return SM->mNextEffectID;
-    case O::SmNextObjectId: return SM->mNextObjectID;
-    case O::SmNextAreaId: return SM->mNextAreaID;
-    case O::SmShowDebugIds: return SM->mShowDebugIDs;
-    case O::SmSetShowDebugIds: SM->mShowDebugIDs = a[0] != 0;
-        break;
+    case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);
+    case O::SmTimedEffect: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mEffectIndex;
+    case O::SmTimedTime: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mTime;
     case O::SmGetNames: ee_scenario_en_list(SM, EE_SCENARIO_LS_NAMES, (unsigned long)a[0], 0, 0, (std::vector<UWideString>*)a[1]);
         break;
     case O::NamesNew: return P64(new std::vector<UWideString>());
@@ -394,7 +353,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmClearImportErrors: SM->mImportErrors.clear();
         break;
     case O::SmImportErrorCount: return SM->mImportErrors.size();
-    case O::SmAddTimedEffect: SM->AddTimedEffect((long)a[0], (unsigned long)a[1], false);
+    case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
         break;
     case O::SmAddPendingCopy: ee_scenario_en_round(SM, EE_SCENARIO_MN_ADD_PENDING, (EESMEffect*)a[0], 0, 0);
         break;
@@ -407,7 +366,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmDeleteEntry: return SM->DeleteEntry((unsigned long)a[0], (unsigned long)a[1]);
     case O::SmDuplicateEntry: SM->DuplicateEntry((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::TriggerFields: return P64(static_cast<EeScenarioTriggerFields*>(TR));
     case O::TriggerConditionCount: return TR->mConditions.size();
     case O::TriggerConditionAt: return P64(TR->mConditions[a[0]]);
     case O::TriggerEffectCount: return TR->mEffects.size();
@@ -426,16 +384,8 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::TriggerSetText: TR->mText = UWideString(s);
         break;
-    case O::WrapperValue: return ((EESMTConditionWrapper*)p)->mValue;
-    case O::WrapperOperator: return ((EESMTConditionWrapper*)p)->mOperator;
-    case O::WrapperIsNot: return ((EESMTConditionWrapper*)p)->mIsNot;
-    case O::WrapperDelay: return ((EESMTEffectWrapper*)p)->mDelay;
-    case O::WrapperEffectIndex: return ((EESMTEffectWrapper*)p)->mEffectIndex;
-    case O::WrapperEffectOperator: return ((EESMTEffectWrapper*)p)->mOperator;
-    case O::ConditionFields: return P64(static_cast<EeScenarioConditionFields*>(CO));
     case O::ConditionSetChatText: CO->mChatText = s;
         break;
-    case O::EffectFields: return P64(static_cast<EeScenarioEffectFields*>(EF));
     case O::EffectSetDescription: EF->mDescription = s;
         break;
     case O::EffectSetMessage: EF->mMessage = s;
@@ -448,10 +398,8 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::EffectPushObject: EF->mObjects.push_back((unsigned long)a[0]);
         break;
-    case O::ObjectFields: return P64(static_cast<EeScenarioObjectFields*>((EESMObject*)p));
     case O::ObjectUnitCount: return ((EESMObject*)p)->GetUnitCount();
     case O::ObjectUnitAt: return ((EESMObject*)p)->GetUnitAt((unsigned long)a[0]);
-    case O::AreaId: return AR->mID;
     case O::AreaSelectMode: return AR->GetSelectMode();
     case O::AreaHasRectangle: return AR->GetHasRectangle();
     case O::AreaRect: return P64(&AR->GetRect());
@@ -517,18 +465,12 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::CivEdit: return ee_screens_cb_edit_civilization();
     case O::CivTimer: return EEProcessTimerExpired();
     case O::CivBlink: return ee_screens_cb_set_blinking(a[0] != 0);
-    case O::CivAvailablePoints: return CV->mAvailablePoints;
-    case O::CivMaxPoints: return CV->mMaxPoints;
-    case O::CivUnchanged: return CV->mUnchanged;
-    case O::CivNoPointsAdded: return CV->mNoPointsAdded;
     case O::CivPurchasedCount: return CV->mPurchasedUpgrades.size();
     case O::CivPurchasedAt: return (unsigned long)CV->mPurchasedUpgrades[a[0]];
     case O::CivDeferredCount: return CV->mDeferredUpgrades.size();
     case O::CivDeferredAt: return (unsigned long)CV->mDeferredUpgrades[a[0]];
     case O::EditorCivilization: return P64(&ED->mC1A0);
     case O::PlayerCivilization: return P64(&PL->mCivilization);
-    case O::PlayerCivilizationChosen: return PL->mCivilizationChosen;
-    case O::PlayerCivilizationLocked: return PL->mCivilizationLocked;
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::CivLoad:
         return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],
@@ -541,10 +483,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::UpgradesFree: delete UPG;
         break;
     case O::NarrowNew: return P64(new UString(s));
-    case O::SetAllowCustomCivs: gWorld.mGameOptions.mAllowCustomCivs = a[0] != 0;
-        break;
-    case O::SetScenarioGame: gWorld.mGameOptions.mIsScenarioGame = a[0] != 0;
-        break;
     default: break;
     }
     return 0;
@@ -600,8 +538,6 @@ extern "C" double ee_simcpp_sed_float(EeSimDriverSed inOp, uintptr_t p, const in
     typedef EeSimDriverSed O;
     switch (inOp) {
     case O::ControlBgOpacity: return CTL->GetBgOpacity();
-    case O::PlayerAvailablePoints: return (double)PL->mCivilization.mAvailablePoints;
-    case O::ComputerCitizens: return CP->mCitizenPercentage;
     default: break;
     }
     return 0.0;

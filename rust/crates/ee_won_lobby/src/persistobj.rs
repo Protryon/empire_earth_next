@@ -250,6 +250,17 @@ impl EeWonPersist {
     }
 
     fn op(&self, op: EeWonPersistOp, a: isize, b: isize, c: isize) -> isize {
+        // the game's answers (R6 WON lobby and network round 41: LobbyPersistentData.cpp's cases); the drivers'
+        // hosts answer them themselves
+        if in_game() {
+            match op {
+                EeWonPersistOp::AppendLanNumber => {
+                    return crate::lobbyconf::current().is_none_or(|c| c.append_number_to_default_lan_name) as isize
+                }
+                EeWonPersistOp::Now => return time_now() as isize,
+                _ => {}
+            }
+        }
         match self.host.op {
             // SAFETY: the host's contract
             Some(f) => unsafe { f(self.host.ctx, op, a, b, c) },
@@ -1291,6 +1302,11 @@ static LOBBY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::n
 #[no_mangle]
 pub extern "C" fn ee_won_persist_set_lobby(f: Option<extern "C" fn() -> *mut EeWonPersist>) {
     LOBBY.store(f.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `time(NULL)` as a `long` (the C++ `long`: 32 bits on Windows).
+fn time_now() -> c_long {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as c_long)
 }
 
 /// Whether the game gave its function (the drivers' hosts answer these ops themselves).

@@ -2210,11 +2210,9 @@ constexpr static const uint32_t EE_SCREENS_SEE_OP_MAX_PLAYERS = 28;
 /// The form p's label i0 set to the number i1 (`SetText(unsigned long)`).
 constexpr static const uint32_t EE_SCREENS_SEE_OP_LABEL_NUMBER = 29;
 
-/// `ee_screenscpp_seex`'s statements for the host's last ops (round 6): whether the editor's form exists,
-/// `gWorld.mMaxPlayers` (with `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
+/// `ee_screenscpp_seex`'s statement for the host's last ops (round 6): whether the editor's form exists (with
+/// `EE_SCREENS_SEEX_EPOCH_COUNT`, editor_tabsx.rs).
 constexpr static const uint32_t EE_SCREENS_SEEX_HAS_EDITOR = 4000;
-
-constexpr static const uint32_t EE_SCREENS_SEEX_MAX_PLAYERS = 4001;
 
 /// The terrain tab of the group p told of its list q's change i0 (`EE_SCREENS_SETN_TYPE_CHANGE` or
 /// `EE_SCREENS_SETN_COLOR_CHANGE`; `ee_screens_setn_call`, Rust).
@@ -4485,6 +4483,9 @@ constexpr static const uint32_t EE_SCREENS_SEAX_IDS_COUNT = 3180;
 
 constexpr static const uint32_t EE_SCREENS_SEAX_ID = 3181;
 
+/// The action p's record (`static_cast<EeScreensGaFields*>(EEARust*)`: the quick save's statements write it).
+constexpr static const uint32_t EE_SCREENS_SEAX_GA_FIELDS = 3182;
+
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,
 /// `kUnitTypeCameraObject`; the C++ static_asserts them).
 constexpr static const int32_t EE_SCREENS_SEAX_TYPE_AIRPORT = 66;
@@ -6064,8 +6065,8 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_RELEASE_EVENT = 48;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_DELETE_PANEL = 49;
 
-/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, player,
-/// state; its gate's tile x, y, technology, direction.
+/// The placement action p1's Rust action (`mAction`); the tab p1's wall start and end (f0, f1), technology, state;
+/// its gate's tile x, y, technology, direction.
 constexpr static const uint32_t EE_SCREENS_SEUNX_SEW_ACTION = 50;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_START = 51;
@@ -6073,8 +6074,6 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_START = 51;
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_END = 52;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_TECH = 53;
-
-constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_PLAYER = 54;
 
 constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_STATE = 55;
 
@@ -6262,6 +6261,12 @@ constexpr static const uint32_t EE_SCREENS_SEUNX_KEY_DOWN = 133;
 
 /// `new EESEARust(kSEADeleteUnit, NULL, -1, player i1, i0 != 0)`.
 constexpr static const uint32_t EE_SCREENS_SEUNX_DELETE_ACTION = 134;
+
+/// The tab p1's gate's and wall's records into the out slot p0 (`&mBuildGate`, `&mBuildWall`: editor_unit_ffi.rs
+/// answers their members' statements over them).
+constexpr static const uint32_t EE_SCREENS_SEUNX_GATE_FIELDS = 135;
+
+constexpr static const uint32_t EE_SCREENS_SEUNX_WALL_FIELDS = 136;
 
 /// Bitmap p1's Rust object (`EeGeBitmap`); Rust's own statement (`ge_op`): the bitmap p0's
 /// `SetTextureCoordinates((f0, f1), (f2, f1), (f0, f3), (f2, f3))` (the original's corner order).
@@ -7043,17 +7048,11 @@ constexpr static const uint32_t EE_SCREENS_SEOBX_TYPES_COUNT = 209;
 
 constexpr static const uint32_t EE_SCREENS_SEOBX_TYPES_AT = 210;
 
-/// The object p0's flag i0 (`SeobFlag`), its number field i0 (`SeobField`), the flag set to i1 != 0, the parent
-/// (`SetParent(i1)`), the number field set to `(unsigned long)(long)i1`.
-constexpr static const uint32_t EE_SCREENS_SEOBX_FLAG = 211;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_FIELD = 212;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_SET_FLAG = 213;
+/// The object p0's record (`EeScenarioObjectFields`, found: answered in Rust by the live adapter), its
+/// `SetParent(i1)`.
+constexpr static const uint32_t EE_SCREENS_SEOBX_RECORD = 211;
 
 constexpr static const uint32_t EE_SCREENS_SEOBX_SET_PARENT = 214;
-
-constexpr static const uint32_t EE_SCREENS_SEOBX_SET_FIELD = 215;
 
 /// The object p0's `SetName(the text)`, `SetUnits(p1's i0 ids)`.
 constexpr static const uint32_t EE_SCREENS_SEOBX_SET_NAME = 216;
@@ -15676,32 +15675,6 @@ struct EeScreensIconBitmap {
   void *mBitmap;
 };
 
-/// `EEUIBuildWall` (the C++ name is a typedef of this record; UI lane round 16: the class and its vtable gone): placing
-/// (0 no start, 1 dragging), the tile centres, the wall's technology and player; `editor` the scenario editor's
-/// placement (the original's `EESEUIBuildWall`, whose Cancel and Build were its own).
-struct EeScreensBuildWallFields {
-  uint32_t mState;
-  EeScreensPoint mStart;
-  EeScreensPoint mEnd;
-  int32_t mTechnology;
-  int32_t mPlayer;
-  bool mEditor;
-};
-
-/// `EEUIBuildGate` (a typedef of this record, as the wall's): the gate's class, the tile of the last build, the
-/// technology, the highlighted walls' type, the gate's direction, the player; `editor` the scenario editor's
-/// (`EESEUIBuildGate`).
-struct EeScreensBuildGateFields {
-  void *mUnitClass;
-  int32_t mTileX;
-  int32_t mTileY;
-  int32_t mTechnology;
-  int32_t mWallType;
-  int32_t mDirection;
-  int32_t mPlayer;
-  bool mEditor;
-};
-
 /// A slot's fields the random map sets (a closed slot: a new slot's, with `slot` 4, as the original's).
 struct EeScreensSinglePlayerSlot {
   /// `EE_SCREENS_SP_*`: whose slot (the human's and the computer's take their names; a closed one keeps a new
@@ -16065,6 +16038,12 @@ struct EeScreensCursorRead {
   void *mGroup;
   void *mFirst;
   void *mTarget;
+};
+
+/// `EEUIShellControl`'s slots (ee/EEUIShell.h): the C++ objects a kind's host cases need (the icon bar's bitmaps
+/// and sounds), untyped; NULL until set.
+struct EeScreensShellSlots {
+  void *mSlots[4];
 };
 
 /// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,

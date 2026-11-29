@@ -231,12 +231,8 @@ constexpr static const int32_t EE_CP_HERD_CAN_MOVE_ON = 74;
 
 constexpr static const int32_t EE_CP_HERD_TILE_AT = 75;
 
-/// unit `a`'s `mLastAttacker = NULL`; `mHolder->ReleaseHeld(a)`; `mHolder = NULL`
-constexpr static const int32_t EE_CP_HERD_ATTACKER_NULL = 76;
-
+/// `mHolder->ReleaseHeld(a)` (the two NULL stores, 76 and 78: herd_op over the record)
 constexpr static const int32_t EE_CP_HERD_RELEASE_HELD = 77;
-
-constexpr static const int32_t EE_CP_HERD_HOLDER_NULL = 78;
 
 /// unit `a`'s goal queue 0's goal `v0`; whether the goal `b` is a location goal; its `GetLocation()` into `f0..f2`
 constexpr static const int32_t EE_CP_HERD_GOAL_AT = 79;
@@ -472,11 +468,8 @@ constexpr static const int32_t EE_CP_PLAYER_KILL = 330;
 
 constexpr static const int32_t EE_CP_PLAYER_IS_TRANSPORT = 331;
 
-/// the town `a`'s `EeTownFields` (`static_cast<EeTownFields*>(town)`)
-constexpr static const int32_t EE_CP_PLACE_TOWN_FIELDS = 60;
-
 /// unit `a`'s morale-from-buildings effect (0: none); the effect `b`'s `GetRadius()` into `f0`, `MarkDirty()`,
-/// `Recount(0)`, `GetLevel()`, `mTemplate->mMaxLevel`
+/// `Recount(0)`, `GetLevel()` (its kind and template's `mMaxLevel` are its records', world heads.rs)
 constexpr static const int32_t EE_CP_CENTER_MORALE_EFFECT = 116;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_RADIUS = 117;
@@ -487,17 +480,13 @@ constexpr static const int32_t EE_CP_CENTER_EFFECT_RECOUNT = 119;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_LEVEL = 120;
 
-constexpr static const int32_t EE_CP_CENTER_EFFECT_MAX_LEVEL = 121;
-
 /// the player's `mUnitClassUpgrades[v0]`
 constexpr static const int32_t EE_CP_CENTER_UPGRADE = 122;
 
-/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`, an effect `b`'s `mKind`
+/// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
 constexpr static const int32_t EE_CP_CENTER_EFFECT_COUNT = 123;
 
 constexpr static const int32_t EE_CP_CENTER_EFFECT_AT = 124;
-
-constexpr static const int32_t EE_CP_CENTER_EFFECT_KIND = 125;
 
 constexpr static const unsigned long EASY = 0;
 
@@ -508,13 +497,8 @@ constexpr static const unsigned long HARD = 2;
 /// `EEPlayer::AddResource(v0, v1)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_ADD_RESOURCE = 340;
 
-/// the player's `mNextState` (0: none); `EECPNextGetState(player)` (made when missing)
-constexpr static const int32_t EE_CP_PLAYER_NEXT_STATE = 341;
-
+/// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_CP_PLAYER_NEXT_STATE_GET = 342;
-
-/// `EECPUnitsRust(player)` (0: no units state)
-constexpr static const int32_t EE_CP_PLAYER_UNITS_STATE = 343;
 
 /// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
 constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_PRODUCE = 344;
@@ -608,11 +592,6 @@ constexpr static const int32_t EE_CP_PLAYER_BASE_PAY = 383;
 
 constexpr static const int32_t EE_CP_PLAYER_BASE_PAY_IMPROVEMENT = 384;
 
-/// node `a`'s `mData->mID` (-1: no data); `mData->mUnitClass`
-constexpr static const int32_t EE_CP_PLAYER_TECH_ID = 385;
-
-constexpr static const int32_t EE_CP_PLAYER_TECH_UNIT_CLASS = 386;
-
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 constexpr static const int32_t EE_CP_PLAYER_CLASS_IS_BUILDING = 387;
 
@@ -646,9 +625,6 @@ constexpr static const int32_t EE_CP_PLAYER_ENGINE_NAME = 398;
 constexpr static const int32_t EE_CP_PLAYER_ENGINE_SEES_ALL = 399;
 
 constexpr static const int32_t EE_CP_PLAYER_ENGINE_FILLS_GARRISON = 430;
-
-/// `mComputerPlayer = player`
-constexpr static const int32_t EE_CP_PLAYER_SET_SELF = 402;
 
 /// `gCPBehaviors`; `EEDifficultyAILevel(gWorld.mLobbyOptions.mDifficulty)`
 constexpr static const int32_t EE_CP_PLAYER_BEHAVIORS = 403;
@@ -751,7 +727,7 @@ constexpr static const int32_t EE_CP_TOWN_UNIT = 101;
 /// `EETown::IsTownUnit(a)`
 constexpr static const int32_t EE_CP_TOWN_IS_TOWN_UNIT = 102;
 
-/// the town's `mPlayer`
+/// the town's `mPlayer` (the record's; the real host answers it from the record, town_world.rs)
 constexpr static const int32_t EE_CP_TOWN_PLAYER = 103;
 
 /// `GetNumTiles()`
@@ -796,7 +772,7 @@ constexpr static const int32_t EE_CP_TOWN_CONNECTED = 116;
 /// town)`: found into `v2`, the points into `v3..v6`
 constexpr static const int32_t EE_CP_TOWN_CONTINENT = 117;
 
-/// whether the town has a patrol group
+/// whether the town has a patrol group (the record's `mPatrolGroup`, as above)
 constexpr static const int32_t EE_CP_TOWN_HAS_PATROL = 118;
 
 /// `FindPatrolGroup` (0xac116: a group of an own path point on a hull vertex, referenced)
@@ -819,12 +795,8 @@ constexpr static const int32_t EE_CP_TOWN_NODE_KIND = 124;
 
 constexpr static const int32_t EE_CP_TOWN_AREA_TILE = 125;
 
-/// `mPatrolGroup = a`; `mPlayer->AddPatrolGroup(mPatrolGroup)`; `mPatrolGroup`
-constexpr static const int32_t EE_CP_TOWN_SET_PATROL_GROUP = 126;
-
+/// `mPlayer->AddPatrolGroup(mPatrolGroup)` (the group itself is the record's `mPatrolGroup`)
 constexpr static const int32_t EE_CP_TOWN_ADD_PATROL_GROUP = 127;
-
-constexpr static const int32_t EE_CP_TOWN_PATROL_GROUP = 128;
 
 /// unit `a`'s `mPlayer->mHumanPlayer != NULL`; `gMapWidth` (low word) and `gMapHeight` (high word)
 constexpr static const int32_t EE_CP_TOWN_HUMAN_OWNER = 129;
@@ -1965,16 +1937,6 @@ bool ee_cp_town_remove_unit(void *town, void *area, EeTownFields *f, uint64_t un
 /// As [`ee_cp_town_add_unit`].
 bool ee_cp_town_can_take(void *town, void *area, EeTownFields *f, uint64_t unit);
 
-/// `EETown::Merge` of the town `other` (its record `o`).
-///
-/// # Safety
-/// As `with`; `other` a live `EETown*` with its record `o`.
-void ee_cp_town_merge(void *town,
-                      void *area,
-                      EeTownFields *f,
-                      uint64_t other,
-                      const EeTownFields *o);
-
 /// `EETown::Reset`.
 ///
 /// # Safety
@@ -1986,12 +1948,6 @@ void ee_cp_town_reset(void *town, void *area, EeTownFields *f);
 /// # Safety
 /// As `with`.
 bool ee_cp_town_update_near_water(void *town, void *area, EeTownFields *f);
-
-/// `EETown::RefreshPatrolGroup`.
-///
-/// # Safety
-/// As `with`.
-void ee_cp_town_refresh_patrol_group(void *town, void *area, EeTownFields *f);
 
 /// `EETown::GetRandomPoint`.
 ///

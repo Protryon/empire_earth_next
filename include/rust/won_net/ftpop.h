@@ -38,15 +38,6 @@ constexpr static const int32_t EE_WON_FTPGET_REMOTE = 13;
 
 extern "C" {
 
-/// `new FTPGetOp(host, remotePath)`: the Rust op a `RustServerOp` runs.
-///
-/// # Safety
-/// The texts hold their lengths' bytes.
-EeWonHostOp *ee_won_ftpget_new(const uint8_t *host,
-                               size_t host_len,
-                               const uint8_t *path,
-                               size_t path_len);
-
 /// `new FTPGetOp(url, doExtractUserAndPassword)`: the Rust op a `RustServerOp` runs.
 ///
 /// # Safety

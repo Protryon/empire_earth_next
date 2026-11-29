@@ -36,6 +36,7 @@
 #include "rust/game/gamecpp.h"
 #include "rust/game/tech_tree.h"
 #include "rust/sim/tech.h"
+#include "rust/sim/units.h"
 
 
 
@@ -181,34 +182,16 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS: return gWorld.mGameOptions.mCheatCodes = i[0] != 0;
     case EE_SCREENS_SEPX_CAP: return (int32_t)SepxPlayer(i)->mResourceCaps[i[2]];
     case EE_SCREENS_SEPX_SET_CAP: return (int32_t)(SepxPlayer(i)->mResourceCaps[i[2]] = i[3]);
-    case EE_SCREENS_SEPX_LOS: return SepxPlayer(i)->mSharedLOS;
-    case EE_SCREENS_SEPX_SET_LOS: SepxPlayer(i)->SetSharedLOS(i[3] != 0, gWorld.mMap);
+    case EE_SCREENS_SEPX_SET_LOS: ee_units_player_diplomacy(EEPlayerRefs(SepxPlayer(i)), 3, NULL, 0, i[3] != 0);
         return 0;
     case EE_SCREENS_SEPX_OPTIONS_COLOR: return (int32_t)gWorld.mGameOptions.mPlayers[i[0] - 1].mColor;
     case EE_SCREENS_SEPX_SET_OPTIONS_COLOR: return (int32_t)(gWorld.mGameOptions.mPlayers[i[0] - 1].mColor = (unsigned long)i[3]);
     case EE_SCREENS_SEPX_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36;
     case EE_SCREENS_SEPX_SET_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36 = i[3] != 0;
-    case EE_SCREENS_SEPX_CITIZENS: f[0] = SepxAI(i)->mCitizenPercentage;
+    case EE_SCREENS_SEPX_SET_CITIZENS: ee_cp_pl_set_citizen_percentage((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), (float)i[3] * kHeightEpsilon);
         return 0;
-    case EE_SCREENS_SEPX_SET_CITIZENS: SepxAI(i)->SetCitizenPercentage((float)i[3] * kHeightEpsilon);
+    case EE_SCREENS_SEPX_AI_SET + 0: ee_cp_pl_set_active((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), i[3] != 0);
         return 0;
-    case EE_SCREENS_SEPX_AI_GET + 0: return SepxAI(i)->mActive;
-    case EE_SCREENS_SEPX_AI_GET + 1: return SepxAI(i)->mIsCheating;
-    case EE_SCREENS_SEPX_AI_GET + 2: return SepxAI(i)->mCanAttack;
-    case EE_SCREENS_SEPX_AI_GET + 3: return SepxAI(i)->mCanDefend;
-    case EE_SCREENS_SEPX_AI_GET + 4: return SepxAI(i)->mCanBuild;
-    case EE_SCREENS_SEPX_AI_GET + 5: return SepxAI(i)->mCanExplore;
-    case EE_SCREENS_SEPX_AI_GET + 6: return SepxAI(i)->mIgnoreOthers;
-    case EE_SCREENS_SEPX_AI_GET + 7: return SepxAI(i)->mCanGather;
-    case EE_SCREENS_SEPX_AI_SET + 0: SepxAI(i)->SetActive(i[3] != 0);
-        return 0;
-    case EE_SCREENS_SEPX_AI_SET + 1: return SepxAI(i)->mIsCheating = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 2: return SepxAI(i)->mCanAttack = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 3: return SepxAI(i)->mCanDefend = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 4: return SepxAI(i)->mCanBuild = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 5: return SepxAI(i)->mCanExplore = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 6: return SepxAI(i)->mIgnoreOthers = i[3] != 0;
-    case EE_SCREENS_SEPX_AI_SET + 7: return SepxAI(i)->mCanGather = i[3] != 0;
     case EE_SCREENS_SEPX_EVENT_START_EPOCH: return EESEOut(i, static_cast<UIEvent*>(new EESEERust(EE_SCREENS_SEE_START_EPOCH, p[1])));
     case EE_SCREENS_SEPX_EVENT_SLIDER: return EESEOut(i, static_cast<UIEvent*>(new UIESliderChange(static_cast<UITextLabel*>(p[1]), 1.0f, 0)));
     case EE_SCREENS_SEPX_EVENT_UNIT_LIMIT: return EESEOut(i, static_cast<UIEvent*>(EESEENewUnitLimit(static_cast<UITextLabel*>(p[1]), 1.0f, 0)));

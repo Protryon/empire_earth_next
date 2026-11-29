@@ -174,35 +174,7 @@ pub enum EeWonLeafOp {
 }
 
 /// The host: `me` the C++ object, `op`, two arguments.
-/// The offset of ListItem's members ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's head).
-pub const EE_WON_LIST_ITEM_AT: usize = 16;
-
-/// ListItem's members, in their C++ order (`mSelected` .. `mHeight`), read and written in place in the game (R6 WON
-/// GUI round 38; TextListItem.cpp asserts the layout). A driver's world answers the ops instead.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeWonListItemRec {
-    /// `mSelected` (a `bool`).
-    pub selected: u8,
-    /// `mSelectable` (a `bool`).
-    pub selectable: u8,
-    /// `mTop`.
-    pub top: i32,
-    /// `mWidth`.
-    pub width: i32,
-    /// `mHeight`.
-    pub height: i32,
-}
-const _: () = assert!(
-    std::mem::offset_of!(EeWonListItemRec, top) == 4
-        && std::mem::offset_of!(EeWonListItemRec, width) == 8
-        && std::mem::offset_of!(EeWonListItemRec, height) == 12
-);
-
-/// The members of the game's list item `item` (a `ListItem*`).
-pub fn item_rec(item: isize) -> *mut EeWonListItemRec {
-    (item as usize).wrapping_add(EE_WON_LIST_ITEM_AT) as *mut EeWonListItemRec
-}
+use crate::records::list_item as item_rec;
 
 /// The offset of `ImageButton::mImages` (five `SmartPtr<Image>`, each the image's pointer, then `mStretch`) in the
 /// C++ object (Button.cpp registers it; 0 in a driver's world).
@@ -220,37 +192,77 @@ pub extern "C" fn ee_won_leaf_imgbtn_register(at: usize) {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeWonLeafAt {
-    /// `TextListItem::mText` (a GUIString: its text's pointer)
+    /// `TextListItem::mText` (a GUIString: its text's pointer; the items' plain members are their records,
+    /// records.rs)
     pub text: usize,
-    /// `TextListItem::mColor` (a C `long`)
-    pub color: usize,
     /// `TextListItem::mFont`, `mImage` (SmartPtrs: one pointer each)
     pub font: usize,
     pub image: usize,
-    /// `MenuItem::mSubMenu` (a SmartPtr), `mDisabled` (a bool)
+    /// `MenuItem::mSubMenu` (a SmartPtr)
     pub sub_menu: usize,
-    pub disabled: usize,
-    /// `ListArea::mFont`, `mTextColor` (an int), `mSelColor` (an `EeWonSelColor`), `mRust`, `ScrollArea::mPane`
+    /// `ListArea::mFont`, `mSelColor` (an `EeWonSelColor`), `ScrollArea::mPane` (its text colour and Rust list
+    /// are its record, records.rs)
     pub list_font: usize,
-    pub list_text_color: usize,
     pub list_sel: usize,
-    pub list_rust: usize,
     pub list_pane: usize,
     /// `Font::mRust`
     pub font_rust: usize,
-    /// `ComponentListItem::mComponent` (a SmartPtr), `mIsSizable` (a bool)
+    /// `ComponentListItem::mComponent` (a SmartPtr)
     pub comp_item_component: usize,
-    pub comp_item_sizable: usize,
-    /// `Background::mImage`, `mComponent` (SmartPtrs), `mColor`, `mBorderColor` (ints), `mUseOffsets`,
-    /// `mStretchImage` (bools)
+    /// `Background::mImage`, `mComponent` (SmartPtrs; its plain members are its record, records.rs)
     pub bg_image: usize,
     pub bg_component: usize,
-    pub bg_color: usize,
-    pub bg_border_color: usize,
-    pub bg_use_offsets: usize,
-    pub bg_stretch: usize,
 }
 static LEAF_AT: std::sync::Mutex<Option<EeWonLeafAt>> = std::sync::Mutex::new(None);
+
+/// `bg->Paint(*(Graphics*)g, x, y, width, height, x_offset, y_offset)` on the game's Background `bg` (a widget's
+/// member; what Background::Paint calls; R6 WON GUI round 44: no C++ host, its component's Paint is
+/// game_paint_op's). None in a driver's world.
+pub(crate) fn game_background_paint(bg: isize, g: isize, area: [i32; 6]) -> Option<isize> {
+    if !crate::compobj::is_game() || bg == 0 {
+        return None;
+    }
+    EeWonLeaf::new(bg as *mut c_void, None).background_paint(g, area);
+    Some(0)
+}
+
+/// `*bg = Background(color, border)` on the game's Background `bg` (a widget's member): the record the constructor's
+/// (offsets on, no stretch, no grab), the image and component SmartPtrs emptied (the old ones given back). None in a
+/// driver's world.
+pub(crate) fn game_background_assign(bg: isize, color: i32, border: i32) -> Option<isize> {
+    if !crate::compobj::is_game() || bg == 0 {
+        return None;
+    }
+    let at = leaf_at()?;
+    // SAFETY: the game's live Background `bg` (the caller's), its record and SmartPtrs at the registered offsets
+    unsafe {
+        *crate::records::background(bg) = crate::records::EeWonBackgroundRec {
+            mColor: color,
+            mBorderColor: border,
+            mUseOffsets: true,
+            mStretchImage: false,
+            mWantGrabBG: false,
+        };
+        for off in [at.bg_image, at.bg_component] {
+            let old = std::ptr::replace((bg as usize + off) as *mut isize, 0);
+            if old != 0 {
+                crate::gamewin::rf(old, false)?;
+            }
+        }
+    }
+    Some(0)
+}
+
+/// `WONDrawOne(*(Graphics*)g, *(const EeWonDrawOp*)op, slots)`: the one operation run on the game's Graphics.
+///
+/// # Safety
+/// `g` a live game Graphics, `op` a live draw operation, the slots' objects live for the kinds that name them.
+pub(crate) unsafe fn draw_one(g: isize, op: isize, slots: &crate::gfxrun::EeWonDrawSlots) {
+    // SAFETY: the contract
+    unsafe {
+        crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, op as *const EeWonDrawOp, 1, slots)
+    };
+}
 
 /// The registered offsets (None before GuiHost.cpp's registration, so in a driver's world).
 pub(crate) fn leaf_at() -> Option<EeWonLeafAt> {
@@ -321,6 +333,9 @@ impl EeWonLeaf {
         if let Some(r) = self.game_op(o) {
             return r;
         }
+        if let Some(r) = self.game_paint_op(o, a, b) {
+            return r;
+        }
         if let Some(r) = self.image_button_op(o, a, b) {
             return r;
         }
@@ -335,6 +350,43 @@ impl EeWonLeaf {
             Some(h) => unsafe { h(self.me, o, a, b) },
             None => 0,
         }
+    }
+    /// The game's draws and component calls (R6 WON GUI round 44: the leaf hosts' last cases): a text item's slot
+    /// draw (`WONDrawOne(g, op, WONDrawSlots(mFont, &mText, mImage))`), a component item's and a background's
+    /// component's virtual `Paint` and `AddedToParent`, an image button's base `Component::Paint`. None in a driver's
+    /// world.
+    fn game_paint_op(&self, o: EeWonLeafOp, a: isize, b: isize) -> Option<isize> {
+        use EeWonLeafOp::*;
+        if !matches!(o, ItemDraw | CompItemAdded | CompItemPaint | BgCompPaint | BtnBasePaint)
+            || !crate::compobj::is_real_game()
+        {
+            return None;
+        }
+        let me = self.me as isize;
+        let comp = crate::compobj::comp();
+        if o == BtnBasePaint {
+            comp.paint(me, a);
+            return Some(0);
+        }
+        let at = (*LEAF_AT.lock().ok()?)?;
+        // SAFETY: the game's live item or background `me` (the ops' contracts), each member at its registered offset
+        let ptr = |off: usize| unsafe { word(me, off) };
+        match o {
+            ItemDraw => {
+                let mut slots = crate::gfxrun::EeWonDrawSlots {
+                    font: ptr(at.font) as *mut c_void,
+                    string: (me as usize + at.text) as *const c_void,
+                    ..Default::default()
+                };
+                slots.images[0] = ptr(at.image) as *mut c_void;
+                // SAFETY: the op's contract (the live Graphics `a`, the operation `b`); the item's live members
+                unsafe { draw_one(a, b, &slots) };
+            }
+            CompItemAdded => comp.v_added_to_parent(ptr(at.comp_item_component)),
+            CompItemPaint => comp.v_paint(ptr(at.comp_item_component), a),
+            _ => comp.v_paint(ptr(at.bg_component), a),
+        }
+        Some(0)
     }
     /// The game's answers that are no C++ statement (R6 WON GUI round 38): an image button's state (its component's
     /// members, its Rust button) and a list item's members in place. None in a driver's world.
@@ -370,11 +422,11 @@ impl EeWonLeaf {
             BtnWidth => crate::compmem::bounds(me).width as isize,
             BtnHeight => crate::compmem::bounds(me).height as isize,
             // SAFETY: the game's live list item (the Item ops' `t`)
-            ItemWidthAt => (unsafe { std::ptr::addr_of_mut!((*item).width) }) as isize,
+            ItemWidthAt => (unsafe { std::ptr::addr_of_mut!((*item).mWidth) }) as isize,
             // SAFETY: as above
-            ItemHeightAt => (unsafe { std::ptr::addr_of_mut!((*item).height) }) as isize,
+            ItemHeightAt => (unsafe { std::ptr::addr_of_mut!((*item).mHeight) }) as isize,
             // SAFETY: as above
-            _ => isize::from(unsafe { (*item).selected } != 0),
+            _ => isize::from(unsafe { (*item).mSelected }),
         })
     }
     /// A text list item's and a menu item's reads and the list's (`a` the `ListArea*`) in the game (R6 WON GUI round
@@ -414,7 +466,13 @@ impl EeWonLeaf {
         let image = || unsafe { crate::imgobj::image_of(word(me, at.image)) };
         // SAFETY: as above
         let list = |c: crate::listobj::EeWonListCall| unsafe {
-            crate::listobj::ee_won_list_call(word(a, at.list_rust) as *const crate::listobj::EeWonList, c, 0, 0, 0)
+            crate::listobj::ee_won_list_call(
+                (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
+                c,
+                0,
+                0,
+                0,
+            )
         };
         let sel = || {
             // SAFETY: as above; `b` the record the op fills
@@ -440,14 +498,11 @@ impl EeWonLeaf {
                 }
                 0
             }
-            // SAFETY: as above
-            ItemColor => (unsafe { *(m(at.color) as *const std::ffi::c_long) }) as isize,
+            // SAFETY: as above: the item's record
+            ItemColor => (unsafe { (*crate::records::text_list_item(me)).mColor }) as isize,
             ItemTakeListColor => {
                 // SAFETY: as above (`GetTextColor()` answers `mTextColor`)
-                unsafe {
-                    *(m(at.color) as *mut std::ffi::c_long) =
-                        *((a as usize + at.list_text_color) as *const i32) as std::ffi::c_long
-                };
+                unsafe { (*crate::records::text_list_item(me)).mColor = (*crate::records::list_area(a)).mTextColor };
                 0
             }
             // SAFETY: as above
@@ -472,8 +527,8 @@ impl EeWonLeaf {
             ItemListFlag => isize::from(list(crate::listobj::EeWonListCall::ListFlags) & b != 0),
             ItemListPaintWidth => list(crate::listobj::EeWonListCall::PaintWidth) as i32 as isize,
             ItemListSel | MenuListSel => sel(),
-            // SAFETY: as above
-            MenuDisabled => isize::from(unsafe { *m(at.disabled) } != 0),
+            // SAFETY: as above: the menu item's record
+            MenuDisabled => isize::from(unsafe { (*crate::records::menu_item(me)).mDisabled }),
             // SAFETY: as above
             MenuHasSubMenu => isize::from(unsafe { word(me, at.sub_menu) } != 0),
             _ => {
@@ -519,6 +574,7 @@ impl EeWonLeaf {
                 | BgBorderColor
                 | BgCompSetSize
                 | BgCompInvalidate
+                | BgDraw
         ) || !crate::compobj::is_game()
         {
             return None;
@@ -527,10 +583,6 @@ impl EeWonLeaf {
         let me = self.me as isize;
         // SAFETY (the reads below): the game's live item or background `me` (the ops' contracts), each member at its
         // registered offset; the component and image its SmartPtrs hold are live
-        let flag = |off: usize| isize::from(unsafe { *((me as usize + off) as *const u8) } != 0);
-        // SAFETY: as above
-        let int = |off: usize| (unsafe { *((me as usize + off) as *const i32) }) as isize;
-        // SAFETY: as above
         let ptr = |off: usize| unsafe { word(me, off) };
         // SAFETY: as above
         let image = || unsafe { crate::imgobj::image_of(ptr(at.bg_image)) };
@@ -558,19 +610,20 @@ impl EeWonLeaf {
             }
             CompItemBaseSetPos => {
                 // SAFETY: the item's own members (ListItem::SetPos sets the top alone)
-                unsafe { (*item_rec(me)).top = b as i32 };
+                unsafe { (*item_rec(me)).mTop = b as i32 };
                 0
             }
             CompItemSetPos => {
                 kc(item_comp(), crate::compobj::EeWonCompCall::SetPos, a, b);
                 0
             }
-            CompItemSizable => flag(at.comp_item_sizable),
+            // SAFETY: as above: the item's record
+            CompItemSizable => isize::from(unsafe { (*crate::records::comp_list_item(me)).mIsSizable }),
             CompItemListPaintWidth => {
                 // SAFETY: the game's live list `a` and its Rust list at the registered offset
                 let w = unsafe {
                     crate::listobj::ee_won_list_call(
-                        word(a, at.list_rust) as *const crate::listobj::EeWonList,
+                        (*crate::records::list_area(a)).mRust as *const crate::listobj::EeWonList,
                         crate::listobj::EeWonListCall::PaintWidth,
                         0,
                         0,
@@ -588,15 +641,28 @@ impl EeWonLeaf {
                 0
             }
             BgHasImage => isize::from(ptr(at.bg_image) != 0),
-            BgStretch => flag(at.bg_stretch),
-            BgUseOffsets => flag(at.bg_use_offsets),
+            // SAFETY: the game's live background `me` (the Bg ops' contract)
+            BgStretch => isize::from(unsafe { (*crate::records::background(me)).mStretchImage }),
+            // SAFETY: as above
+            BgUseOffsets => isize::from(unsafe { (*crate::records::background(me)).mUseOffsets }),
             BgHasComponent => isize::from(ptr(at.bg_component) != 0),
             BgImageWidth => image().map_or(0, |i| i.width() as u16 as isize),
             BgImageHeight => image().map_or(0, |i| i.height() as u16 as isize),
-            BgColor => int(at.bg_color),
-            BgBorderColor => int(at.bg_border_color),
+            // SAFETY: as above
+            BgColor => (unsafe { (*crate::records::background(me)).mColor }) as isize,
+            // SAFETY: as above
+            BgBorderColor => (unsafe { (*crate::records::background(me)).mBorderColor }) as isize,
             BgCompSetSize => {
                 kc(ptr(at.bg_component), crate::compobj::EeWonCompCall::SetSize, a, b);
+                0
+            }
+            // `WONDrawOne(*(Graphics*)a, *(const EeWonDrawOp*)b, WONDrawSlots(NULL, NULL, mImage))`
+            BgDraw => {
+                let mut images = [std::ptr::null_mut(); 4];
+                images[0] = ptr(at.bg_image) as *mut c_void;
+                let slots = crate::gfxrun::EeWonDrawSlots { images, ..Default::default() };
+                // SAFETY: the op's contract: the live Graphics `a` and operation `b`; the image the SmartPtr holds
+                unsafe { draw_one(a, b, &slots) };
                 0
             }
             _ => {

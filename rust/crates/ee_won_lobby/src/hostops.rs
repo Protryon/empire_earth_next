@@ -21,6 +21,38 @@ pub(crate) fn game_ctl_op(op: Op, a: isize, b: isize, c: isize, out: Out) -> Opt
     if !ee_won_net::cppnet::bound() {
         return None;
     }
+    use crate::dlglogic::EeWonDlgLogicCall as DC;
+    use crate::lobbyconf::{num_of, EeWonLobbyConfNum as N};
+    use crate::lobbyprv::{dlg_call, logic_call, route_call, staging_call, Logic};
+    use crate::logics::EeWonLogicCall as LC;
+    use crate::routelogic::EeWonRouteLogicCall as RC;
+    use crate::stagingobj::EeWonStagingCall as SC;
+    match op {
+        Op::LobbyConfigGet => return Some(crate::lobbyconf::ee_won_lobbyconf_current() as isize),
+        Op::FirewallTestDone => return Some(crate::lobbyprv::firewall_flag(false)),
+        Op::BehindFirewall => return Some(crate::lobbyprv::firewall_flag(true)),
+        Op::MyPlayer => return crate::netdisp::game_call(crate::netdisp::EeWonNetDispCall::MyPlayer, 0, 0),
+        // the lobby's routing, ping and dialog logics (LobbyServiceSupport.cpp's forwards until R6 WON lobby and
+        // network round 41): the server the player is on, the chat room, the pings, a dialog's modal run
+        Op::CurrentServer => return route_call(RC::Field, 0, 0),
+        Op::ChatGroup => return route_call(RC::Field, 1, 0),
+        Op::PingsToDo => return logic_call(Logic::Ping, LC::PingNumToDo, 0, 0, 0).map(|r| r as i32 as isize),
+        Op::KillPings => return logic_call(Logic::Ping, LC::PingKill, 0, 0, 0).map(|_| 0),
+        Op::DoDialog => return dlg_call(DC::DoDialog, a, 0, 0).map(|r| r as i32 as isize),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots), `LobbyGetServerList()` (the routing's)
+        Op::MyGame => return crate::lobbyprv::my_game(),
+        Op::MyClient => return crate::lobbyprv::my_client(),
+        Op::ServerListGet => return crate::lobbyprv::server_list(),
+        // `LobbyGetChatCommandParser()`
+        Op::ChatParser => return crate::lobbyprv::chat_parser(),
+        // the staging logic's: whether we host the game, whether we are ready, a kick or ban from our game
+        Op::IAmCaptain => return staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+        Op::IAmReady => return staging_call(SC::IAmReady, 0, 0, 0).map(|r| (r != 0) as isize),
+        Op::KickClient => return staging_call(SC::KickClient, 0, a, (b != 0) as isize).map(|_| 0),
+        Op::ConfigPingCeiling => return Some(num_of(a, N::PingCeiling)),
+        Op::ConfigPublic => return Some(num_of(a, N::Public)),
+        _ => {}
+    }
     ctl_op(op, a, b, c, out)
 }
 

@@ -186,8 +186,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PwPlayerGetUnit: return P64(PL->GetUnit((unsigned long)a[0]));
     case O::PwPlayerSetBucketFirst: PL->mUnitBuckets[a[0]].first = (size_t)a[1];
         break;
-    case O::PwPlayerSetLastUnit: PL->mLastUnit = (EEUnit*)a[0];
-        break;
     case O::PwUnitSetPrevious: RTS->mPrevious = (RTSUnit*)a[0];
         break;
     case O::PwUnitSetNext: RTS->mNext = (RTSUnit*)a[0];
@@ -228,9 +226,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphPlayerSave: return PL->Save((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
         break;
-    case O::PphCpSetEngineNext: CP->mEngine = kEECPEngineNext;
-        break;
-    case O::PphCpEngine: return CP->mEngine;
     case O::PphLogUnknownAi: EECPEngineLog("the saved game's player %lu plays the AI '%s', which Data/ai/ais.json does not list: the game cannot be loaded", PL->mPlayerID, BYTES.c_str());
         break;
     case O::PphCpSetAi: EECPNextSetAI(CP, BYTES);

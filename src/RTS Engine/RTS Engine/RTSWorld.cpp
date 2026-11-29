@@ -33,15 +33,7 @@ void RTSWorld::SetCameraTransformation(const GETransformation& inTransformation)
 
 // The shims world.rs calls (WorldCpp)
 extern "C" {
-EEPlayer** ee_rtswcpp_players(RTSWorld* inWorld) { return inWorld->mPlayers; }
-unsigned long* ee_rtswcpp_num_players(RTSWorld* inWorld) { return &inWorld->mNumPlayers; }
-long* ee_rtswcpp_population_limit(RTSWorld* inWorld) { return &inWorld->mPopulationLimit; }
-long* ee_rtswcpp_player_population_limit(RTSWorld* inWorld) { return &inWorld->mPlayerPopulationLimit; }
-EEMap** ee_rtswcpp_map_slot(RTSWorld* inWorld) { return &inWorld->mMap; }
-void** ee_rtswcpp_lock_slot(RTSWorld* inWorld) { return reinterpret_cast<void**>(&inWorld->mLock); }
-float* ee_rtswcpp_game_speed(RTSWorld* inWorld) { return &inWorld->mGameSpeed; }
-float* ee_rtswcpp_camera_yaw(RTSWorld* inWorld) { return &inWorld->mCameraYaw; }
-float* ee_rtswcpp_camera_pitch(RTSWorld* inWorld) { return &inWorld->mCameraPitch; }
+EeRtsWorldFields* ee_rtswcpp_fields(RTSWorld* inWorld) { return inWorld; }
 bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
 void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
 void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { delete inPlayer; }
@@ -62,10 +54,7 @@ void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 RTSWorld::RTSWorld() { ee_rts_world_construct(this); }
 RTSUnit* RTSWorld::GetUnit(unsigned long inUnitID) { return static_cast<RTSUnit*>(ee_rts_world_unit(this, inUnitID)); }
 void RTSWorld::FlushQueuedPlacements() { ee_rts_world_flush_queued_placements(this); }
-
-void RTSWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter)
-{ ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
-
+void RTSWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter) { ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
 void RTSWorld::SetPlayer(long inIndex, EEPlayer* inPlayer) { ee_rts_world_set_player(this, inIndex, inPlayer); }
 RTSWorld::~RTSWorld() { ee_rts_world_destruct(this); }
 void RTSWorld::UpdatePlayerPopulationLimit(bool inRecount) { ee_rts_world_update_population_limit(this, inRecount); }

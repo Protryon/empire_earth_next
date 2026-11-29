@@ -13,8 +13,9 @@ public:
     bool mStretch; //58
     ImageButton(); //2f7d70
     void SetImage(ImageButtonType type,Image* image) { this->mImages[type]=image; } // inline (used at 0x0078ad5d)
-    virtual void GetDesiredSize(int&,int&); //2f7e80, GetDesiredSize
-    virtual void Paint(Graphics&); //2f7ed0
+    void GetDesiredSize(int&,int&); //2f7e80, GetDesiredSize
+    void Paint(Graphics&); //2f7ed0
+    EE_WON_COMP_HOOKS(ImageButton, EE_WCH_GetDesiredSize EE_WCH_Paint)
 };
 
 // MiscUtil 0x006a30e0 (its pre-browse callback was never set): the system's handler opens the URL, not the

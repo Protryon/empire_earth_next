@@ -5,7 +5,7 @@
 
 #include <list>
 #include <vector>
-#include "rust/game/gamecpp.h"
+#include "rust/game/records.h"
 #include "rust/game/rts.h"
 #include "rust/game/app.h"
 
@@ -20,14 +20,11 @@ class TSCriticalSection;
 // C:\EEX\RTS Engine\Map\RTSMiniMap.h (file name inferred). RTTI RTSMiniMap (vtable 0x441dc4); RTSMiniMap.cpp: ctor
 // 0x1240b3 (its asserts name mTerrainTexture, mWorldTexture, mTerrainCriticalSection, mUnitCriticalSection,
 // mBattleFlags). sizeof 0x15c. Other names are provisional.
-// a cell of the 0x40 x 0x40 battle-flag grid (RTSMiniMap::Ping queues them; a 2-byte trivially copied struct:
-// list::_Insert copies it as one word). Names are provisional.
-struct RTSMiniMapCell {
-    unsigned char mX;
-    unsigned char mY;
-};
-
-class RTSMiniMap {
+// LLE/UI round 5: the members are the Rust record EeRtsMiniMapFields (ee_game rts minimap.rs: the corners, the four
+// transformations, the viewing player, the textures, the unit layer, the battle-flag grid, the locks, the locked
+// pixels; the original's +0x04..+0x15b), a base; the bodies are Rust and read it directly (RTSMiniMap.cpp is gone).
+// The original's list of pinged cells (+0x148, std::list<{uchar x, y}>) had no reader: it is gone.
+class RTSMiniMap : public EeRtsMiniMapFields {
 public:
     // 0x1240b3 (arguments inferred: the screen makes the surfaces)
     RTSMiniMap(RTSPlayer* inPlayer, GEScreen* inScreen) { ee_rts_minimap_construct(this, inPlayer, inScreen); }
@@ -36,28 +33,6 @@ public:
     virtual void RedrawAll() = 0;           // +0x04
     // 0x124497: flags the cell under a world point (provisional name)
     void Ping(const GE2DPoint& inPoint) { ee_rts_minimap_ping(this, reinterpret_cast<const EeGe2DPoint*>(&inPoint)); }
-
-    // the view trapezoid's corners (EEMiniMap::Refresh 0x51fc62 passes &mCorner* to GETransformation::Apply)
-    GE2DPoint mCorner0;                     // +0x04 bottom left
-    GE2DPoint mCorner1;                     // +0x0c bottom right
-    GE2DPoint mCorner2;                     // +0x14 top left
-    GE2DPoint mCorner3;                     // +0x1c top right
-    GETransformation mMapToPixel;           // +0x024
-    GETransformation mPixelToMap;           // +0x064
-    GETransformation mMapToCell;            // +0x0a4
-    GETransformation mCellToMap;            // +0x0e4
-    RTSPlayer* mViewingPlayer;              // +0x124 the viewing player (EEMiniMap's ctor passes gGameState's player)
-    GETexture* mTerrainTexture;             // +0x128
-    GETexture* mWorldTexture;               // +0x12c
-    GESurface* mUnitSurface;                // +0x130 (GEScreen::CreateSurface's out-parameter, then Clear)
-    unsigned char* mBattleFlags;            // +0x134 (new[]; element type inferred)
-    TSCriticalSection* mTerrainCriticalSection;   // +0x138
-    TSCriticalSection* mUnitCriticalSection;      // +0x13c
-    unsigned short* mPixels;                // +0x140 (untouched by the ctor; EEMiniMap: mUnitSurface's locked pixels)
-    long mPixelsPerRow;                     // +0x144 (untouched by the ctor)
-    std::list<RTSMiniMapCell> mBattleCells;  // +0x148 (Ping's cells: the node is 0xc, the value a word)
-    long mBattleFlagsWidth;                 // +0x154 (= 0x40: the battle grid's row length)
-    long mBattleFlagsHeight;                // +0x158 (= 0x40)
 };
 
 // RTTI EEMiniMap > RTSMiniMap (vtable 0x441d44; ctor 0x11e3d4, sizeof 0x12188).
@@ -100,31 +75,14 @@ struct MMMapUnit {
     // +0x00 (??_G 0x11e4da)
     virtual ~EEMiniMap() { ee_app_minimap_free(this->mRust); }
     // 0x11e7b1 (the editor's trigger screen after the view changes; provisional name)
-    void RefreshView() { if (this->mL12174) this->Refresh(); }
+    void RefreshView();
     // Recomputes every terrain pixel of the mini map and flags the terrain texture changed
     // +0x04 0x1200df
-    virtual void RedrawAll() { ee_gamecpp_minimap_redraw_all(this); }
+    virtual void RedrawAll();
     // Recomputes the terrain pixels covering a map rectangle and flags the terrain texture changed (the pixel
     // rectangle: ee_app minimap.rs)
     // +0x08 0x120115 (EEMiniMap's own slot)
-    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop) { ee_gamecpp_minimap_redraw_rect(this, inLeft, inRight, inBottom, inTop); }
-    // Recomputes the camera's view trapezoid on the mini map (camera tilted 30 degrees, at least height 5),
-    // shortening its sides to the width of its near edge (at least 32)
-    // (the trapezoid: ee_gfx minimap.rs)
-    // 0x11fc62 (after the camera jumps to a unit; provisional name)
-    void Refresh() { ee_gamecpp_minimap_refresh(this); }
-    // 0x11e53b / 0x11e956: a doppelganger appears at / leaves tile (inX, inY) (EEDoppelgangerManager) (provisional
-    // names)
-    // Adds a building's remembered image as a dot in its mini map cell; a wall also adds its next three segments
-    void AddDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall) { ee_gamecpp_minimap_doppelganger(this, inDoppelganger, inX, inY, inIsWall, true); }
-    // Removes a building image's dot from its mini map cell (and a wall's next three segments)
-    void RemoveDoppelganger(EEDoppelganger* inDoppelganger, long inX, long inY, bool inIsWall) { ee_gamecpp_minimap_doppelganger(this, inDoppelganger, inX, inY, inIsWall, false); }
-    // EEMiniMap.cpp's other members in address order (provisional names)
-    // Attaches a map: builds the map/pixel and map/cell transformations (rotated 45 degrees, centred) and the
-    // map size of one pixel, then redraws the mini map
-    // (the transformations: ee_gfx minimap.rs; its translation adds are written `-x + m03` / `m13 - y`, as here)
-    // 0x11eb87: the four transformations from the map's size
-    void SetMap(EEMap* inMap) { ee_gamecpp_minimap_set_map(this, inMap); }
+    virtual void RedrawRect(long inLeft, long inRight, long inBottom, long inTop);
 
     // port: the original's dots per 0x40 x 0x40 cell (UList<MMPlayerUnit>[0x1000] at +0x0015c, UList<MMMapUnit>
     // [0x1000] at +0x0815c) and the cells' sight counts (+0x1015c) are the Rust half's (ee_app minimap.rs; the dots

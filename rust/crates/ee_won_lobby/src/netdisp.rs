@@ -220,6 +220,19 @@ impl Disp<'_> {
     }
 }
 
+/// The ops answered in the game: `LobbyIAmCaptain()` over the game's staging logic (R6 WON lobby and network round
+/// 41; `None`: the host's).
+fn game_op(o: Op) -> Option<isize> {
+    use crate::stagingobj::EeWonStagingCall as SC;
+    match o {
+        Op::IAmCaptain => crate::lobbyprv::staging_call(SC::IAmCaptain, 0, 0, 0).map(|r| (r != 0) as isize),
+        // `GetMyLobbyGame()`, `GetMyLobbyClient()` (the staging logic's slots)
+        Op::MyGame => crate::lobbyprv::my_game(),
+        Op::MyLobbyClient => crate::lobbyprv::my_client(),
+        _ => None,
+    }
+}
+
 /// One of the network entry points over the host `host`.
 ///
 /// # Safety
@@ -231,12 +244,38 @@ pub unsafe extern "C" fn ee_won_netdisp_call(
     a: isize,
     b: isize,
 ) -> isize {
-    let op = |o: Op, a: isize, b: isize, c: isize| match host {
-        // SAFETY: the contract
-        Some(f) => unsafe { f(o, a, b, c) },
-        None => 0,
+    let op = |o: Op, a: isize, b: isize, c: isize| {
+        let game = game_op(o);
+        match (game, host) {
+            (Some(r), _) => r,
+            // SAFETY: the contract
+            (None, Some(f)) => unsafe { f(o, a, b, c) },
+            (None, None) => 0,
+        }
     };
     Disp { op: &op }.call(call, a, b)
+}
+
+/// The game's host (LobbyStagingSupport.cpp's NetHost, given once): the logics' net ops are answered here in the
+/// game (R6 WON lobby and network round 41: lobbyops.rs `game_lobby_op`).
+static GAME_HOST: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Gives the game's host.
+#[no_mangle]
+pub extern "C" fn ee_won_netdisp_set_host(host: EeWonNetDispHostFn) {
+    GAME_HOST.store(host.map_or(0, |f| f as usize), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// One entry point over the game's host (`None` before the game gave it: the drivers').
+pub(crate) fn game_call(call: EeWonNetDispCall, a: isize, b: isize) -> Option<isize> {
+    let h = GAME_HOST.load(std::sync::atomic::Ordering::Relaxed);
+    if h == 0 {
+        return None;
+    }
+    // SAFETY: the value stored by ee_won_netdisp_set_host (a function of the host type)
+    let f: EeWonNetDispHostFn = unsafe { std::mem::transmute::<usize, EeWonNetDispHostFn>(h) };
+    // SAFETY: the game's host answers the ops
+    Some(unsafe { ee_won_netdisp_call(f, call, a, b) })
 }
 
 #[cfg(test)]

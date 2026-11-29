@@ -72,7 +72,7 @@ pub extern "C" fn ee_screens_ui_resume_graphics() {
     // SAFETY: the game's graphics object (EEUserInterface.cpp's shims)
     unsafe {
         sys::ee_screenscpp_ui_graphics_post_resume();
-        while sys::ee_screenscpp_ui_graphics_paused() {
+        while crate::screens::uit_direct::ui_graphics_paused() {
             ee_base::plat_core::time::PlatSleep(1);
         }
     }
@@ -85,7 +85,6 @@ mod sys {
         pub fn ee_screenscpp_ui_event_reference(event: *mut c_void);
         pub fn ee_screenscpp_ui_object_reference(object: *mut c_void);
         pub fn ee_screenscpp_ui_graphics_post_resume();
-        pub fn ee_screenscpp_ui_graphics_paused() -> bool;
     }
 }
 

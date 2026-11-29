@@ -27,7 +27,6 @@ extern "C" {
     fn ee_units_uu_host_tiles_new() -> *mut c_void;
     fn ee_units_uu_host_tiles_delete(v: *mut c_void);
     fn ee_units_uu_host_container_continent(container: u64, unit: u64) -> u64;
-    fn ee_units_uu_host_reserved(group: u64, point: *const f32) -> u8;
     fn ee_units_uu_host_ground_point(point: *const f32, out: *mut f32);
     fn ee_units_uu_host_terrain_tilt(m: *const f32, roll: u8) -> f32;
     fn ee_units_uu_host_player(which: i32, player: u64, value: i32) -> i32;
@@ -303,7 +302,7 @@ impl UuHost for Game {
     }
     fn reserved(&mut self, group: u64, point: [f32; 3]) -> bool {
         // SAFETY: a live group; three floats
-        unsafe { ee_units_uu_host_reserved(group, point.as_ptr()) != 0 }
+        unsafe { crate::units::ag_host::ee_units_ag_reserved(group, &point, 0) != 0 }
     }
     fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
         let mut out = [0.0; 3];
@@ -516,9 +515,19 @@ impl uu_world_ops::UuOps for Ops {
     fn world_f(&mut self, which: i32, a: u64, b: u64, f: f32) -> f32 {
         world_f(which, a, b, f)
     }
+    // `c_long` is 64 bits off Windows: the cast is needed there
+    #[allow(clippy::unnecessary_cast)]
     fn spot(&mut self, which: i32, unit: u64, x: i32, y: i32, out: &mut [f32; 6]) -> i32 {
-        // SAFETY: the objects are live ones the C++ gave; six floats
-        unsafe { ee_units_uu_host_spot(which, unit, x, y, out.as_mut_ptr()) }
+        use crate::units::rec;
+        // SAFETY: the objects are live ones the C++ gave; six floats (the hit points and the complex unit: the
+        // record, units round 15)
+        unsafe {
+            match which {
+                4 => (*rec::unit(unit)).mHitPoints as i32,
+                5 => i32::from(rec::complex_unit(unit) != 0),
+                _ => ee_units_uu_host_spot(which, unit, x, y, out.as_mut_ptr()),
+            }
+        }
     }
     fn note_event(&mut self, a: i32, b: i32, c: i32) {
         crate::units::uu_note::ee_units_uu_note_event(a, b, c);
@@ -532,13 +541,50 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     if let Some(v) = crate::units::tech_cases::world(which, b) {
         return v;
     }
-    // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch)
-    unsafe { ee_units_uu_host_world(which, a, b, c, x, y, f) }
+    use crate::units::rec;
+    use std::ptr::addr_of;
+    // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch); the record
+    // members' questions are answered from the records (units round 15)
+    unsafe {
+        match which {
+            WORLD_LOADING => u64::from(rec::loading_saved_game()),
+            28 => (*rec::class(a)).mUnitType as u64,
+            29 => rec::flag(addr_of!((*rec::class(a)).mIsDeletable)) as u64,
+            30 => (*rec::unit(a)).mResourceAmount as i64 as u64,
+            31 => {
+                (*rec::unit(a)).mResourceAmount = 0;
+                0
+            }
+            39 => (*rec::class(a)).mTransportCapacity as i64 as u64,
+            40 => (*rec::complex(a)).mCargoRoom as i64 as u64,
+            49 => {
+                let class = rec::class(a);
+                u64::from(rec::flag(addr_of!((*class).mIsWall)) != 0 && rec::flag(addr_of!((*class).mIsTower)) == 0)
+            }
+            51 => (*rec::stats(a)).mMaxHitPoints as i64 as u64,
+            55 => rec::flag(addr_of!((*rec::complex(a)).mIsPaidFor)) as u64,
+            56 => {
+                (*rec::complex(a)).mIsPaidFor = true;
+                0
+            }
+            57 => (*rec::class(a)).mCategory as u64,
+            58 => rec::flag(addr_of!((*rec::complex(rec::complex_unit(a))).mIsBuilt)) as u64,
+            _ => ee_units_uu_host_world(which, a, b, c, x, y, f),
+        }
+    }
 }
 
 fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
+    use crate::units::rec;
     // SAFETY: as `world`
-    unsafe { ee_units_uu_host_world_f(which, a, b, f) }
+    unsafe {
+        match which {
+            6 => (*rec::stats(a)).mScale,
+            7 => (*rec::unit(rec::complex_unit(a))).mHitPoints as f32,
+            8 => (*rec::stats(rec::complex_unit(a))).mMaxHitPoints as f32,
+            _ => ee_units_uu_host_world_f(which, a, b, f),
+        }
+    }
 }
 
 impl UuWorld for Game {

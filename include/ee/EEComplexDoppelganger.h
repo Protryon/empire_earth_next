@@ -11,7 +11,7 @@
 
 class EEComplexDoppelganger : public EEDoppelganger, public EeUnitsComplexDopFields {
 public:
-    EEComplexDoppelganger() { this->Reset(); }
+    EEComplexDoppelganger() { ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, this, 0, 0); }
     virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_LOAD, this, &inFile, inMajorVersion, inMinorVersion); }   // +0x04 0x1f21a3
     virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond) { return (long)ee_units_dop_more(EE_UNITS_DOPX_DO_REPAIR_POINTERS, this, (int64_t)inFirst, (int64_t)inSecond); }   // +0x08 0x1f230c
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_SAVE, this, &outFile, inMajorVersion, inMinorVersion); }  // +0x0c 0x1f2392
@@ -32,7 +32,6 @@ public:
     virtual ~EEComplexDoppelganger() { this->Clear(); }       // +0x4c (??_E 0x20348e, EEDoppelgangerManager.cpp)
     virtual void Clear() { ee_units_dop_more(EE_UNITS_DOPX_DO_CLEAR, this, 0, 0); }                   // +0x50 0x1f1fc2
 
-    void Reset() { ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, this, 0, 0); }                           // 0x1f1fa0 (the ctor and Clear)
 
     GETransformation mTransformation;       // +0x10 (the unit's location; Initialize, Virtual34)
     // +0x50 mModel .. +0x6c mIsFoundation: the record EeUnitsComplexDopFields (ee_sim units obj_fields.rs)

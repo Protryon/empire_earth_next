@@ -808,8 +808,8 @@ pub unsafe extern "C" fn ee_fs_mem_close_disk(
         libc::fclose((*stream).cast());
         // Fixed: the stream pointer was kept, so a second Close (the destructor's) closed the same FILE again
         *stream = std::ptr::null_mut();
-        if (*temporary).length > 0 {
-            disk::PlatDeleteFile((*temporary).string);
+        if (*temporary).length() > 0 {
+            disk::PlatDeleteFile((*temporary).string());
         }
         result
     }
@@ -892,7 +892,7 @@ pub unsafe extern "C" fn ee_fs_mem_fopen_disk(
             && disk::PlatCreateTempFile(directory.as_ptr(), c"EE_".as_ptr(), name.as_mut_ptr()) != 0
         {
             crate::ustring::ee_ustring_assign_text((*temporary).us(), name.as_ptr());
-            *stream = disk::PlatFOpen((*temporary).string, c"w+b".as_ptr());
+            *stream = disk::PlatFOpen((*temporary).string(), c"w+b".as_ptr());
             if !(*stream).is_null() {
                 result = write_contents(file, *stream);
                 if result == status::OK {
@@ -900,7 +900,7 @@ pub unsafe extern "C" fn ee_fs_mem_fopen_disk(
                     ee_fs_mem_set_position(file, ee_fs_mem_length(file) as i64, 0);
                 }
                 libc::fclose((*stream).cast());
-                *stream = disk::PlatFOpen((*temporary).string, mode);
+                *stream = disk::PlatFOpen((*temporary).string(), mode);
                 if (*stream).is_null() {
                     ee_fs_mem_set_open(file, false);
                 } else {
@@ -945,7 +945,7 @@ mod disk_tests {
             assert_eq!(ee_fs_mem_close_disk(file, &mut stream, &temporary), status::OK);
             assert!(stream.is_null());
             assert!(!name.exists());
-            crate::ustring::ee_ustring_free(temporary.us());
+            temporary.free();
             ee_fs_mem_free(file);
         }
         crate::plat_core::test_remove_dir(&dir);
