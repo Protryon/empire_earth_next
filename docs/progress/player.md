@@ -248,10 +248,12 @@ not a Rust constant while it holds C++ objects).
 
 ## Round 7 (branch rust-playertech7, 2026-11-28): whole units first (the endgame plan)
 
-Main measure (tools/port_metrics.py): against origin/rust 73a5c9141 (which lacks rounds 5 and 6) C++ lines -985,
-compiled files -8, logic -203, classes -1, extern_c -4, layout -8, unsafe +113. The round alone (against
-rust-playertech6 8461a401b): C++ lines -397, compiled files -8, logic -53, extern_c -5, layout +1. Behaviour unchanged
-(oracle seeds 2-7 identical after every step). Two forks and the lead, one fork at a time.
+Main measure (tools/port_metrics.py): against origin/rust 165cf3ad9 (batch 33 + main; it lacks rounds 5 and 6 and
+LLE/UI 5) C++ lines -2,049, compiled files -11, logic -248, classes -2, extern_c -101; of that rust-lleui5 (merged
+here for its string handles) is -1,063 lines and -3 files. Against rust-lleui5: -964 lines, -8 files, logic -202. The
+round alone before the merges (against rust-playertech6 8461a401b): C++ lines -397, compiled files -8, logic -53.
+Behaviour unchanged (oracle seeds 2-7 identical after every step; after the merge of origin/rust against the shared
+reference retaken on 165cf3ad9). Three forks and the lead, one fork at a time.
 
 - **Units gone** (lead): EETown.cpp (the town host's last operations in town_world.rs: the tech node's kind, the
   FindAreaTile body by the unit's kind, the patrol group's points and owner list, the human owner, the map size, the
@@ -269,6 +271,12 @@ rust-playertech6 8461a401b): C++ lines -397, compiled files -8, logic -53, exter
   UWideString member.
 - **EEGroup's one-call members** (fork A): Add, Contains, GetUnit, GetNumUnits, Load, Clear, RemoveUnit, Save,
   GetFirstUnit and EESelectedGroup::AddUnit deleted; 45 call sites call the `ee_units_group_*` exports.
+- **The player's names** (fork C, after merging rust-lleui5, whose UString and UWideString are one pointer to a
+  Rust record): mName and mCivilizationFile are a fifth record base, EeUnitsPlayerNames (player_objects.rs; records.h
+  declares them as the C++ handle classes, split.rs CPP_VALUES); the player_name_text layout entry, O::PlName and
+  EE_CP_PLAYER_CIV_NAME gone. mCivilization (two vectors and a UWideString) still blocks player_civ_name_text,
+  player_civilization and cp_fields (EEPlayer's size is not yet a Rust constant). The merge's cbindgen.toml needed
+  rust-lleui5's seven `[export.rename]` entries restored by hand (cbunion2.py drops the rename table).
 - **Phase 1** (fork B): 9 of the lane's 21 field-only host cases gone (game time, sim tick, map flags, last attacker,
   unit id, an upgrade's maximum, the herd's attacker and holder resets).
 
