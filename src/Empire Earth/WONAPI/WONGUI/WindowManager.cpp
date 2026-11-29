@@ -711,9 +711,6 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 
 typedef EeWonGuiField Fd;
 
-// the standard cursor a host op names (guihost.rs over cursorobj.rs's table; NULL for none)
-static Cursor* CursorOf(intptr_t inCursor) { return (Cursor*)ee_won_gui_cursor(inCursor); }
-
 // (a component's services, its parent's cursor and the clipboard, are gamehost.rs's: R6 WON GUI round 47)
 static intptr_t ComponentOp(Component*, Op, intptr_t, intptr_t) { return 0; }
 
@@ -769,47 +766,8 @@ extern "C" intptr_t ee_won_guicpp_split_call(void* inComp, EeWonGuiOp op, intptr
 
 // ---- the scroll bar
 
-extern "C" intptr_t ee_won_guicpp_bar_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    Scrollbar* t = (Scrollbar*)inComp;
-    switch (op) {
-    // (NewButton is a Rust-made button: gamehost.rs, R6 WON GUI round 46)
-    default: return ContainerOp(t, op, a, b, c);
-    }
-}
-
-namespace WONAPI {
-// Creates an empty vertical or horizontal scrollbar (the Rust bar holds the line steps 10, the page step 50 and a
-// resizing thumb of at least 10)
-Scrollbar::Scrollbar(bool vertical) { this->mRust=ee_won_bar_new(this,ee_won_guicpp_bar_call,vertical); }
-// Destroys the scrollbar: the Rust bar gives the thumb, the track and the arrows back
-Scrollbar::~Scrollbar() { ee_won_bar_free(this->mRust); }
-}
-
-// ---- the scroller (`a` the scroll area or a bar)
-
-extern "C" intptr_t ee_won_guicpp_scroller_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    Scroller* t = (Scroller*)inComp;
-    ScrollArea* area = static_cast<ScrollArea*>(Comp(a));
-    switch (op) {
-    case Op::ComponentHandleEvent: t->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
-    case Op::VirtSizeChanged: t->Virtual08(); return 0;
-    case Op::VirtNotifyScrollChange: t->NotifyScrollChange(a != 0); return 0;
-    case Op::AreaAdjustPosition: area->AdjustPosition(b != 0); return 0;
-    case Op::AreaMouseWheel: return area->MouseWheel((int)b) ? 1 : 0;
-    default: return ContainerOp(t, op, a, b, c);
-    }
-}
-
-namespace WONAPI {
-// Creates a scroller with no scroll area (the Rust scroller; a ScrollbarScroller's bars start without, both
-// conditions Enable)
-Scroller::Scroller() { this->mRust=ee_won_scroller_new(this,ee_won_guicpp_scroller_call); }
-// Destroys the scroller: the Rust scroller gives the bars and the scroll area back (the implicit destructors
-// 0x003001e0 and 0x00300060)
-Scroller::~Scroller() { ee_won_scroller_free(this->mRust); }
-}
+// (the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round 48; their
+// constructors are WONLobbyGUI.h's)
 
 // ---- the scroll area
 
@@ -817,13 +775,7 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
 {
     ScrollArea* t = (ScrollArea*)inComp;
     switch (op) {
-    case Op::ContainerPaint: t->BaseCall(EeWonCompCall::Paint, a); return 0;
-    case Op::VirtAdjustPosition: t->AdjustPosition(a != 0); return 0;
-    case Op::VirtSizeChanged: t->Virtual08(); return 0;
-    case Op::VirtScrollSizeChanged: t->ScrollSizeChanged(); return 0;
-    case Op::VirtScrollPaint: t->ScrollPaint(*(Graphics*)a); return 0;
-    case Op::ScrollerNotify: static_cast<Scroller*>(Comp(a))->NotifyScrollChange(b != 0); return 0;
-    // (ScrollerAsBars is gamehost.rs's kind test: R6 WON GUI round 46)
+    // (the virtuals, the base paint and ScrollerAsBars are gamehost.rs's: R6 WON GUI rounds 46, 48)
     case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
     // the constructor's statements (guictor.rs)
     case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;
@@ -853,11 +805,7 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     switch (op) {
     // (the fields, the scroll pane's and Component's methods, the references and the items' members are gamewin.rs's
     // in the game: list_host_op, common_op; R6 WON GUI round 38)
-    case Op::VirtAdjustPosition: t->AdjustPosition(a != 0); return 0;
-    case Op::VirtSort: return t->Sort() ? 1 : 0;
-    case Op::VirtNotifyMouseItemGone: t->NotifyMouseItemGone(); return 0;
-    case Op::VirtListSelChangedHook: t->ListSelChangedHook(); return 0;
-    case Op::SetCursorDefault: t->SetCursor(t->GetDefaultCursor()); return 0;
+    // (the virtuals and the cursors are gamehost.rs's: R6 WON GUI round 48)
     // PointerOutside, TipShow, TipHide, QueueSubMenu and QueueMouseUp are guisplit.rs's over these (R6 WON round 33)
     case Op::TipNew: t->mItemToolTip = new ListAreaToolTip(t); return 0;
     case Op::TipDo: t->mItemToolTip->DoTip(Item(a)); return 0;
@@ -865,7 +813,6 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     case Op::TipEndCall: t->mItemToolTip->EndTip(); return 0;
     // (the items' virtuals, their compare and the sort are itemobj.rs's by the item's kind in the game: R6 WON GUI
     // round 43)
-    case Op::SetCursor: t->SetCursor(CursorOf(a)); return 0;
     case Op::NewViewport: return (intptr_t)new ScrollAreaViewport(t);
     // the tree list and its rows (treeobj.rs)
     case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
@@ -895,16 +842,7 @@ void PopupMenu::AddSeperator()
 
 
 
-extern "C" intptr_t ee_won_guicpp_mhead_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    MultiListHeader* t = (MultiListHeader*)inComp;
-    switch (op) {
-    case Op::RemoveChild: t->RemoveChild(Comp(a)); return 0;
-    case Op::SetCursor: t->SetCursor(CursorOf(a)); return 0;
-    default: return ContainerOp(t, op, a, b, c);
-    }
-}
-
+// (the header's host went: its cases are gamehost.rs's, R6 WON GUI round 48)
 namespace WONAPI {
 // Puts a text cell (the list's font and colour, an optional image) into a row's column; returns the row
 MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text,Image* image)
@@ -917,15 +855,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
     return this->SetCell(row,column,item.get());
 }
 
-// Creates a clipped list header with sort arrows on, no sort column, attached to a list area
-// (the Rust header: no drag, no sort column, sort arrows on)
-MultiListHeader::MultiListHeader(MultiListArea* area)
-{
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, ee_won_guicpp_mhead_call), this,
-                         ee_won_guicpp_mhead_call, EeWonGuiCtor::MultiListHeader, (intptr_t)area);
-}
-// Destroys the header: the Rust header goes (its buttons are the container's children)
-MultiListHeader::~MultiListHeader() { ee_won_mhead_free(this->mHead); }
 }
 
 // ---- the tree list and its rows (treeobj.rs)

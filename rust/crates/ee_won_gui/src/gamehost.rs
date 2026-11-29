@@ -250,8 +250,94 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
                 0
             }
         }
+        // ---- the scroll family's virtuals (R6 WON GUI round 48: ScrollArea's, ListArea's and Scroller's, by the
+        // widget's most derived class, its Rust objects)
+        Op::VirtAdjustPosition => z(scroll_virt(comp, ScrollVirt::AdjustPosition, isize::from(a != 0))),
+        Op::AreaAdjustPosition => z(scroll_virt(a, ScrollVirt::AdjustPosition, isize::from(b != 0))),
+        Op::VirtScrollPaint => z(scroll_virt(comp, ScrollVirt::ScrollPaint, a)),
+        Op::VirtNotifyMouseItemGone => z(scroll_virt(comp, ScrollVirt::NotifyMouseItemGone, 0)),
+        Op::VirtListSelChangedHook => z(scroll_virt(comp, ScrollVirt::ListSelChangedHook, 0)),
+        Op::VirtSort => isize::from(scroll_virt(comp, ScrollVirt::Sort, 0) != 0),
+        Op::VirtNotifyScrollChange => z(scroll_virt(comp, ScrollVirt::NotifyScrollChange, isize::from(a != 0))),
+        Op::ScrollerNotify => z(scroll_virt(a, ScrollVirt::NotifyScrollChange, isize::from(b != 0))),
+        // `ScrollSizeChanged()`: empty in ScrollArea, overridden by none
+        Op::VirtScrollSizeChanged => 0,
+        // `Virtual08()`, `a->MouseWheel(b)`, `Container::Paint(*a)` (the scroll area's base)
+        Op::VirtSizeChanged => z(kc(comp, KC::SizeChanged, 0, 0, 0)),
+        Op::AreaMouseWheel => isize::from(kc(a, KC::MouseWheel, b, 0, 0) != 0),
+        // SAFETY: the game's live component
+        Op::ContainerPaint => z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::Paint, a, 0, 0) }),
+        // `SetCursor(CursorOf(a))`, `SetCursor(GetDefaultCursor())`, `RemoveChild(a)` (the lists' and the header's)
+        Op::SetCursor => z(kc(comp, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0)),
+        Op::SetCursorDefault => z(kc(comp, KC::SetCursor, kc(comp, KC::DefaultCursor, 0, 0, 0), 0, 0)),
+        Op::RemoveChild => z(kc(comp, KC::RemoveChild, a, 0, 0)),
         _ => return None,
     })
+}
+
+/// The scroll family's virtuals (the C++ ScrollArea's, ListArea's and Scroller's until R6 WON GUI round 48).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScrollVirt {
+    AdjustPosition,
+    ScrollPaint,
+    NotifyMouseItemGone,
+    ListSelChangedHook,
+    Sort,
+    NotifyScrollChange,
+}
+
+/// The virtual `v` on the game's widget `c` (`a` its one argument): the override of its most derived class, the
+/// classes being its Rust objects. ScrollArea: AdjustPosition (its pane's); ListArea (TreeArea, PopupMenu): every
+/// one but NotifyScrollChange; MultiListArea: AdjustPosition, ScrollPaint, NotifyMouseItemGone; TextArea:
+/// AdjustPosition, ScrollPaint; TreeArea: NotifyMouseItemGone, Sort (false); PopupMenu: ListSelChangedHook;
+/// ScrollbarScroller (every scroller): NotifyScrollChange. The others are the bases' empty bodies.
+fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
+    use crate::listobj::{EeWonList, EeWonListCall as L};
+    use crate::multiobj::{EeWonMulti, EeWonMultiCall as M};
+    use ScrollVirt as V;
+    if c == 0 {
+        return 0;
+    }
+    let multi = obj::<EeWonMulti>(c, G::Multi);
+    let list = obj::<EeWonList>(c, G::List);
+    match v {
+        V::AdjustPosition | V::ScrollPaint => {
+            let adjust = v == V::AdjustPosition;
+            if let Some(m) = multi {
+                return m.call(if adjust { M::AdjustPosition } else { M::ScrollPaint }, a, 0, 0);
+            }
+            if let Some(t) = obj::<crate::textobj::EeWonText>(c, G::Text) {
+                use crate::textobj::EeWonTextCall as T;
+                return t.call(if adjust { T::AdjustPosition } else { T::ScrollPaint }, a, 0, 0);
+            }
+            if let Some(l) = list {
+                return l.call(if adjust { L::AdjustPosition } else { L::ScrollPaint }, a, 0, 0);
+            }
+            match obj::<crate::paneobj::EeWonScrollPane>(c, G::Pane) {
+                Some(p) if adjust => p.call(crate::paneobj::EeWonPaneCall::AdjustPosition, a, 0, 0),
+                _ => 0,
+            }
+        }
+        V::NotifyMouseItemGone => {
+            if let Some(m) = multi {
+                return m.call(M::NotifyMouseItemGone, 0, 0, 0);
+            }
+            if let Some(t) = obj::<crate::treeobj::EeWonTree>(c, G::Tree) {
+                return t.call(crate::treeobj::EeWonTreeCall::NotifyMouseItemGone, 0, 0, 0);
+            }
+            list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))
+        }
+        V::ListSelChangedHook => obj::<crate::menuobj::EeWonMenu>(c, G::Menu)
+            .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
+        V::Sort => {
+            if !find(c, G::Tree).is_null() {
+                return 0;
+            }
+            list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))
+        }
+        V::NotifyScrollChange => obj::<crate::scrollerobj::EeWonScroller>(c, G::Scroller)
+            .map_or(0, |s| s.call(crate::scrollerobj::EeWonScrollerCall::NotifyScrollChange, a, 0, 0)),
+    }
 }
 
 /// The game's member offsets handed to the objects that read the C++ members in place (R6 WON GUI round 46: what
