@@ -23,13 +23,14 @@ public:
             delete thePrototype;
     }
     // registers a prototype under its tag; for a tag already taken deletes it and returns kErrorAlreadyExists
-    static long RegisterPersistent(FSPersistent* inPersistent) { return ee_fs_persistent_register_object(inPersistent); }
+    static long RegisterPersistent(FSPersistent* inPersistent)
+        { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_persistent_register_object(inPersistent); }
 
     FSPersistentList() = delete;
 };
 
 // The class forwards to Rust (rust/crates/ee_base/src/fs/chunk.rs, cppobj.rs: the persistent's virtual calls through
-// File System.cpp's table).
+// kFSCppCalls, lle/FSMemoryFile.h).
 class LLE_API FSChunk {                     // sizeof 0x1c
 public:
     FSChunk() { ee_fs_chunk_init(&this->mState); }                // empty: no header or data loaded
@@ -42,7 +43,7 @@ public:
     long SaveChunkToFile(FSFile& outFile) { return ee_fs_chunk_save_to_file(&this->mState, &outFile); }
     // saves a persistent object into new compressed chunk data; the save's error when it fails
     long SavePersistentToChunk(unsigned long inMajorVersion, unsigned long inMinorVersion, FSPersistent* inPersistent)
-        { return ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
+        { return ee_fs_cpp_register(&kFSCppCalls), ee_fs_chunk_save_persistent(&this->mState, inMajorVersion, inMinorVersion, inPersistent); }
 
     // The debug-file hooks (a never-set static text mirror, FSDebugFile) and the four static UString labels only it
     // wrote are gone (LLE lane round 1)

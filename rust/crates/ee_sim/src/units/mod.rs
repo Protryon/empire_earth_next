@@ -243,6 +243,7 @@ pub mod us_fill;
 pub mod uu;
 pub mod uu_adapt;
 pub mod uu_body;
+pub mod uu_cases;
 pub mod uu_cloak;
 pub mod uu_direct;
 pub mod uu_ffi;

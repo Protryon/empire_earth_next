@@ -44323,3 +44323,56 @@ Both builds and the test profile 0/0; oracle seeds 2-7 identical to the shared r
 
 ### Left
 WindowManager.cpp (1,127 lines): the window manager's and windows' constructors and hosts, the images', cursors' and Graphics' hosts, the config objects (MediaConfig, CfgNewOfKind, the registration factories), the hosts of the text area, splitter, bars, scrollers, panes, lists, header, tree and menu (their `Virt*` cases call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollChange, which become dispatch calls first), the browser's and the shells' makers, RectangleComponent3D, the component host's residue.
+
+## The LLE and UI lane, round 6: whole units gone, the Graphics Thread's host links in one unit, the unit utilities' record cases in Rust (ee_sim units uu_cases.rs; ee_game gamecpp global_objects.rs pref, records.rs uc_links; branch rust-lleui6, forks rust-lleui6-a, -b, 2026-11-28)
+
+The brief: at least 10 .cpp files deleted, -1,500 C++ lines, the string record holding a Rust buffer. Before batch 34, **12 compiled
+files gone and -445 C++ lines** (port_metrics 6c5d820d6 -> 2d9391191). Batch 34 brought game core 20's fold of the
+Graphics Thread into one EEGraphics.cpp, the same units this round deleted, so after the merge the round's own share
+against origin/rust 318d77d04 is **-250 C++ lines, -3 files** (65,787 / 94 -> 65,537 / 91: EEScreenEvent.cpp, Sound
+Engine.cpp, EEEffectHost.cpp folded into EEGraphics.cpp; the case removals in the fold and EEFOFindNewTargetNearOldTarget.cpp).
+No test lines deleted (no driver covered the deleted units). The string step and the line target were not reached.
+
+### What moved
+
+- **Units with no code left or one body each**: EERenderCapture.cpp, EEROUserInterface.cpp, EEROTerrain.cpp (comments
+  only); EEMouse's constructor and EEROGroundShadows::FrameStarting inline in their headers; EEOrbital::Update's one
+  caller (EEUnitClass.cpp's orbital case) calls ee_gfx_orbital_update; EEScreenEvent.cpp's factory inline in
+  ee/EEScreenEvent.h, its toolkit calls in EEScreens.cpp (the duplicate ee_screenscpp_event_ref gone).
+- **Sound Engine.cpp**: SEInitialize's one call is ee_sound_initialize; SEMixer::GetName was never read; the file
+  calls the sound engine and the mixer make on the File System's objects are a section of File System.cpp.
+- **Fork A** (EEFOFindNewTargetNearOldTarget.cpp, 983 -> 819 lines): 87 unit-host cases that only read or write a
+  unit's, complex unit's, class's or upgrade's record answered in place (ee_sim units uu_cases.rs, hooked ahead of the
+  C++), 28 Rust -> C++ -> Rust round trips direct, 15 world reads through the world views; the never-constructed
+  location screen (ee/EEFOLocationScreenBase.h) and the wall helpers' wrappers gone.
+- **The merge of batch 34**: game core 20 had folded the Graphics Thread's units into EEGraphics.cpp; the fold is
+  kept with this round's case removals applied and EEEffectHost.cpp as its last section (EERenderObject.cpp, this
+  round's host, stays deleted; resurrect_check lists EEGraphics.cpp for the eef5f88a6 merge: it is the fold target,
+  deleted only on this branch). The units lane's record matches come first in the unit hosts, uu_cases.rs' hooks
+  after them, before the C++.
+- **Fork B** (before the merge): EEGraphics.cpp, EEROUnits.cpp, EEUnitPicker.cpp and EEEffectHost.cpp gone. 30 host cases in Rust (the
+  preference globals through global_objects.rs `pref()`, gPhysics/gMouse/gViewport from their Rust storage, the
+  picker's and the effect host's record reads, records.rs `uc_links`); the C++ that is left (virtual calls, the
+  rasterizer, std::vector globals, layout offsetofs) is sections of EERenderObject.cpp, the Graphics Thread's one
+  host unit now.
+
+### Lessons
+
+- `git grep` is the only fast search here: `grep -r` over rust/ (target directories) runs past two minutes.
+- A Rust case table that matches op constants by name needs `#![deny(non_snake_case, unreachable_patterns)]`: an
+  arm constant not in scope is a binding that silently matches every op (fork A met it twice).
+- tests/net links NEMessage.cpp alone (xbuild nettest), so it cannot fold into Network Engine.cpp; both are C++
+  virtual calls on NEMessage (the game's EEMessage classes derive from it) until the message becomes a Rust object.
+
+### Behaviour changes
+
+None intended; oracle traces identical.
+
+### Left
+
+The strings step (sprintf's %g and Load into Rust, the record a Rust buffer, std::vector<UWideString> as Rust lists);
+NEMessage.cpp and Network Engine.cpp (NEMessage's virtuals); File System.cpp (the FSFile virtuals Rust calls);
+EEFOFindNewTargetNearOldTarget.cpp's remaining C++ method calls and ~20 one-call wrappers whose callers are units-lane
+host cases; EERenderObject.cpp's host (EEUnitPicker's members as a record, FwGameTime/FwGameOver/FwPhysicsSpeed from
+the RTSPhysics record, the EERenderUnit layout cases); Graphics Engine.cpp, User Interface.cpp, EEUserInterface.cpp,
+EEScreens.cpp. Rust doc comments still name some deleted units.
