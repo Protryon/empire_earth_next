@@ -6,9 +6,24 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/net/records.h"
 
 /// The codec's slots: the header's 4 and the members'.
 constexpr static const size_t SLOTS = 12;
+
+/// The C++ calls a message needs (lle/NEMessage.h `kNECppCalls`, registered by `NEMessage::RegisterKnownMessages`).
+struct EeNeCppCalls {
+  /// `new NEMRecord(data)` (the factory's)
+  void *(*make_from)(uint8_t *data);
+  /// `new NEMRecord(type, values, count)` (the Rust server's and client's)
+  void *(*make_fixed)(uint8_t message_type, const uint32_t *values, size_t count);
+  /// `message->Dereference()`
+  void (*release)(void *message);
+  /// `new unsigned char[size]`
+  uint8_t *(*bytes_new)(size_t size);
+  /// `delete[] bytes`
+  void (*bytes_delete)(uint8_t *bytes);
+};
 
 extern "C" {
 
@@ -61,6 +76,9 @@ bool ee_ne_record_is_response(void *record, void *other);
 /// `AddPlayerInput`.
 long ee_ne_record_add_input(void *record, void *input);
 
+/// `GetNumberOfPlayerInputs`.
+unsigned long ee_ne_record_input_count(const void *record);
+
 /// `GetPlayerInput`.
 ///
 /// # Safety
@@ -87,6 +105,69 @@ void ee_ne_record_import(void *record, uint8_t *data);
 /// # Safety
 /// `data` holds a received message.
 void *ee_ne_record_build(uint8_t *data);
+
+/// Registers the C++ calls (`NEMessage::RegisterKnownMessages`).
+///
+/// # Safety
+/// `calls` lives as long as the program.
+void ee_ne_cpp_register(const EeNeCppCalls *calls);
+
+/// `NEMessage::ConvertMemoryToMessage(data)`: the registered builder's message (NULL for a type with none).
+///
+/// # Safety
+/// `data` holds a received message (NULL fails the check).
+void *ee_ne_convert_memory(uint8_t *data);
+
+/// The client's calls out to the engine (`NESynchronousClient::GameHost`'s default): the messages, the transfer's
+/// file; 0 for an op none of these answer.
+///
+/// # Safety
+/// The arguments as each op of `EeNetClOp` says.
+ptrdiff_t ee_lle_ne_client_host(void *_client,
+                                EeNetClOp op,
+                                size_t a,
+                                size_t b,
+                                size_t c,
+                                size_t d);
+
+/// The server's calls out to the engine (`NESynchronousServer::GameHost`'s default): the messages; 0 for an op
+/// none of these answer.
+///
+/// # Safety
+/// The arguments as each op of `EeNetSvOp` says.
+ptrdiff_t ee_lle_ne_server_host(void *_server,
+                                EeNetSvOp op,
+                                size_t a,
+                                size_t b,
+                                size_t c,
+                                size_t _d);
+
+/// The message manager's calls out that reach the engine (`NESynchronousServer::GameMessageManagerHost`'s default):
+/// the messages, the published server's responses, a transfer's file spec (the manager's own copy); 0 for an op
+/// none of these answer (ForceCt, LastCtMessageId, StartSendToAllAndWait and Time are the Rust server's; MsgSendTo,
+/// MsgTick, ResetClientConnection and XferSend its host's, ee_net ffi_server.rs; FileClone and FileFree: GameHost).
+///
+/// # Safety
+/// `server` is the C++ `NESynchronousServer`; the arguments as each op of `EeNetMmOp` says.
+ptrdiff_t ee_lle_ne_mm_host(void *server,
+                            EeNetMmOp op,
+                            size_t a,
+                            size_t b,
+                            size_t _c,
+                            size_t _d);
+
+/// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the
+/// client's): the messages and the recording's file (the clock, the events, the threads, Verify, FpuStart and
+/// FpuCheck are ee_net native.rs'; Deliver the owner's).
+///
+/// # Safety
+/// The arguments as each op of `EeNetQOp` says.
+ptrdiff_t ee_lle_ne_queue_host(void *_owner,
+                               EeNetQOp op,
+                               size_t a,
+                               size_t b,
+                               size_t c,
+                               size_t _d);
 
 }  // extern "C"
 

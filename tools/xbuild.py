@@ -1207,8 +1207,7 @@ NET_TESTS = {
     "ne_protocol_test": [],
     # the engine messages as their senders and the factory see them (golden: tests/net/golden_message.txt, made over
     # the original 28 classes)
-    "ne_message_test": [ROOT / "src" / "Low-Level Engine" / p for p in (
-        "Network Engine/NEMessage.cpp",)],
+    "ne_message_test": [],   # (NEMessage.cpp is gone: the class is inline over ee_game lle netrecord.rs, nemsg.rs)
     # (ee_session_test and ee_session_orig, the game's server and client over a stand-in world, retired in WON
     # lobby/net 43: their bodies are Rust, proven by the LAN game and the oracle)
 }

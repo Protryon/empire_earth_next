@@ -16,6 +16,7 @@
 #include "lle/NESynchronousCommunications.h"
 #include "lle/NEProtocol.h"
 #include "rust/net/net.h"
+#include "rust/game/lle.h"   // the engine's calls out (ee_game lle nemsg.rs)
 
 
 // (the slot values are NESlot, rust/net/msgid.h; 0xff, no slot, was knessPlayerSlotNotAvailable in the original's
@@ -30,7 +31,7 @@ public:
                         UWideString& inName, bool inAllowNewConnections, bool inAnnounce, unsigned long inNetworkAdapter)
         : NESynchronousCommunications(inCurrentCommunicationsTick)
     {
-        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, NESynchronousServer::QueueHost, this->mComms,
+        this->mServer = ee_net_sv_new_game(this, inHost, inMessageManagerHost, ee_lle_ne_queue_host, this->mComms,
                                            inMaxPlayers, inDefaultSendInterval, inPTsPerCT, inMaxPhysicsTicksPerSecond,
                                            inMinPhysicsTicksPerSecond, inPhysicsTickCostFactor, inMaxSendInterval,
                                            inSendIntervalIncrement, inSendIntervalDecrement, inCurrentCommunicationsTick,
@@ -99,7 +100,7 @@ public:
             As<Game>(inServer)->ReportLaggers(Temp(std::vector<unsigned char>((const unsigned char*)a, (const unsigned char*)a + b)), c != 0);
             return 0;
         case EeNetSvOp::ProcessSystemMessage: As<Game>(inServer)->ProcessSystemMessage(reinterpret_cast<NEMessage*>(a)); return 0;
-        default: return NESynchronousServer::Host(inServer, inOp, a, b, c, d);
+        default: return ee_lle_ne_server_host(inServer, inOp, a, b, c, d);   // the messages: ee_game lle nemsg.rs
         }
     }
     // the message manager's calls out to the game, then the engine's (MessageManagerHost)
@@ -109,20 +110,15 @@ public:
         switch (inOp) {
         case EeNetMmOp::ProcessSystemMessage: As<Game>(inServer)->ProcessSystemMessage(reinterpret_cast<NEMessage*>(a)); return 0;
         case EeNetMmOp::XferStatus: As<Game>(inServer)->HandleXferStatus(Temp((unsigned char)a), Temp((unsigned char)b), Temp((uint32_t)c), Temp((unsigned char)d)); return 0;
-        default: return NESynchronousServer::MessageManagerHost(inServer, inOp, a, b, c, d);
+        // a transfer's file spec, the manager's own copy (the copy constructor: the names, closed, read access)
+        case EeNetMmOp::FileClone: return reinterpret_cast<ptrdiff_t>(new FSFileSpec(*reinterpret_cast<FSFileSpec*>(a)));
+        case EeNetMmOp::FileFree: delete reinterpret_cast<FSFileSpec*>(a); return 0;
+        // the messages, the responses, the file's reads: ee_game lle nemsg.rs
+        default: return ee_lle_ne_mm_host(inServer, inOp, a, b, c, d);
         }
     }
 
-    // the server's calls out (ee_net's EeNetSvOp): the engine, the protocol and its server, the messages, the base
-    // class's fields
-    static ptrdiff_t Host(void* inServer, EeNetSvOp inOp, size_t a, size_t b, size_t c, size_t d);
-    // the message manager's calls out that reach the C++ (ee_net's EeNetMmOp): the messages, the server, the files
-    static ptrdiff_t MessageManagerHost(void* inServer, EeNetMmOp inOp, size_t a, size_t b, size_t c, size_t d);
-
     EeNetProtocol* Protocol() const { return static_cast<EeNetProtocol*>(ee_net_sv_protocol(this->mServer)); }   // protocol 0 (ee_net ffi_protocol.rs)
-    // the queues' common calls out (ee_net's EeNetQOp)
-    static ptrdiff_t QueueHost(void* inServer, EeNetQOp inOp, size_t a, size_t b, size_t c, size_t d)
-        { return NESynchronousCommunications::QueueHostCommon(inOp, a, b, c, d); }
 };
 
 #endif

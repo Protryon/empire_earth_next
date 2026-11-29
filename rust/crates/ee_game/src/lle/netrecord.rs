@@ -4,10 +4,10 @@
 //! allocation and filling, the members' reads, the send-to-all-and-wait id, the response rule, the players' inputs,
 //! and the export and import through the codec's slots.
 //!
-//! The class stays C++ (`lle/NEMessage.h`: the game's servers and clients make and read it); its members (the
-//! record's bytes, the two `UWideString`s, the inputs' vector of `NEMessage*`) are reached through one-statement shims
-//! of `NEMessage.cpp` ([`RecordCpp`]), the inputs' virtuals by call. Only the LAN game sends engine messages
-//! (single-player games hand objects straight to the physics).
+//! The class stays C++ (`lle/NEMessage.h`: the game's servers and clients make and read it); since LLE/UI round 7
+//! its members (the record's bytes, the two `UWideString`s, the inputs, now a Rust list) are read in place
+//! ([`Native`], NEMessage.cpp gone) and the inputs' calls go by their kind (nemsg.rs). Only the LAN game sends
+//! engine messages (single-player games hand objects straight to the physics).
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 
@@ -17,29 +17,188 @@ use ee_sim::netmsg::ne_records::{
     EE_NETMSG_NE_FIELD_INTEGER, EE_NETMSG_NE_FIELD_NONE, EE_NETMSG_NE_FIELD_STRING, EE_NETMSG_NE_NONE,
 };
 
-ee_base::cpp_shims! {
-    trait RecordCpp;
-    fn message_type(record: usize) -> u8 = ee_nemcpp_type;
-    fn set_type(record: usize, message_type: u8) = ee_nemcpp_set_type;
-    fn record_slot(record: usize) -> *mut *mut u8 = ee_nemcpp_record_slot;
-    fn bytes_new(size: usize) -> *mut u8 = ee_nemcpp_bytes_new;
-    fn bytes_delete(bytes: *mut u8) = ee_nemcpp_bytes_delete;
-    fn header_slots(record: usize, slots: *mut EeNetMsgSlot) = ee_nemcpp_header_slots;
-    fn string_set(record: usize, ordinal: u32, text: *const c_char) = ee_nemcpp_string_set;
-    fn string_chars(record: usize, ordinal: u32) -> *const c_char = ee_nemcpp_string_chars;
-    fn string_at(record: usize, ordinal: u32) -> usize = ee_nemcpp_string_at;
-    fn string_import(record: usize, ordinal: u32, data: *const u8) = ee_nemcpp_string_import;
-    fn inputs_size(record: usize) -> usize = ee_nemcpp_inputs_size;
-    fn inputs_at(record: usize, index: usize) -> usize = ee_nemcpp_inputs_at;
-    fn inputs_back(record: usize) -> usize = ee_nemcpp_inputs_back;
-    fn inputs_pop(record: usize) = ee_nemcpp_inputs_pop;
-    fn inputs_push(record: usize, input: usize) = ee_nemcpp_inputs_push;
-    fn message_type_of(message: usize) -> u8 = ee_nemcpp_type_of;
-    fn message_dereference(message: usize) = ee_nemcpp_dereference;
-    fn message_export(message: usize, data: *mut *mut u8, size: *mut c_ulong) = ee_nemcpp_export;
-    fn message_export_size(message: usize) -> c_ulong = ee_nemcpp_export_size;
-    fn message_from_memory(data: *const u8) -> usize = ee_nemcpp_from_memory;
-    fn record_new(data: *mut u8) -> usize = ee_nemcpp_record_new;
+/// The record's members and the messages it holds, as the class's statements reach them: [`Native`] in place (the
+/// C++ object's members, nemsg.rs' message calls), the unit tests' fake by log.
+macro_rules! record_calls {
+    ($( fn $name:ident ( $($arg:ident : $ty:ty),* ) $(-> $ret:ty)? ; )*) => {
+        /// The class's members and the calls on the messages it holds.
+        #[allow(clippy::too_many_arguments, dead_code)]
+        pub trait RecordCpp {
+            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)?; )*
+        }
+
+        #[cfg(test)]
+        #[allow(clippy::too_many_arguments, clippy::unused_unit)]
+        impl RecordCpp for ee_base::shim::ShimFake {
+            $( fn $name(&mut self, $($arg: $ty),*) $(-> $ret)? {
+                let args: Vec<String> = vec![$(format!("{:?}", $arg)),*];
+                $( ee_base::shim::ShimArg::fake($arg, stringify!($name), self); )*
+                self.log.push(format!("{}({})", stringify!($name), args.join(", ")));
+                let v = self.next(stringify!($name));
+                ee_base::shim::ShimFromFake::from_fake(v)
+            } )*
+        }
+    };
+}
+
+record_calls! {
+    fn message_type(record: usize) -> u8;
+    fn set_type(record: usize, message_type: u8);
+    fn record_slot(record: usize) -> *mut *mut u8;
+    fn bytes_new(size: usize) -> *mut u8;
+    fn bytes_delete(bytes: *mut u8);
+    fn header_slots(record: usize, slots: *mut EeNetMsgSlot);
+    fn string_set(record: usize, ordinal: u32, text: *const c_char);
+    fn string_chars(record: usize, ordinal: u32) -> *const c_char;
+    fn string_at(record: usize, ordinal: u32) -> usize;
+    fn string_import(record: usize, ordinal: u32, data: *const u8);
+    fn inputs_size(record: usize) -> usize;
+    fn inputs_at(record: usize, index: usize) -> usize;
+    fn inputs_back(record: usize) -> usize;
+    fn inputs_pop(record: usize);
+    fn inputs_push(record: usize, input: usize);
+    fn inputs_free(record: usize);
+    fn message_type_of(message: usize) -> u8;
+    fn message_dereference(message: usize);
+    fn message_export(message: usize, data: *mut *mut u8, size: *mut c_ulong);
+    fn message_export_size(message: usize) -> c_ulong;
+    fn message_from_memory(data: *const u8) -> usize;
+    fn record_new(data: *mut u8) -> usize;
+}
+
+/// `NEMRecord`'s members after `NEMessage` (lle/NEMessage.h; at nemsg.rs' `RECORD_FIELDS_AT`): the fixed members'
+/// block, the two strings (`UWideString` handles), the players' inputs (a Rust list, NULL while empty).
+#[repr(C)]
+struct Fields {
+    record: *mut u8,
+    strings: [*mut ee_base::ustring::EeUWideString; 2],
+    inputs: *mut Vec<usize>,
+}
+
+/// The class's members in place and the messages' calls by their kind (nemsg.rs).
+pub struct Native;
+
+fn fields(record: usize) -> *mut Fields {
+    (record + super::nemsg::RECORD_FIELDS_AT) as *mut Fields
+}
+
+#[allow(clippy::mut_from_ref)]
+fn inputs<'a>(record: usize) -> &'a mut Vec<usize> {
+    // SAFETY: a live record's list: made on first use, freed by the destructor
+    unsafe {
+        let f = fields(record);
+        if (*f).inputs.is_null() {
+            (*f).inputs = Box::into_raw(Box::default());
+        }
+        &mut *(*f).inputs
+    }
+}
+
+fn string_of(record: usize, ordinal: u32) -> *mut ee_base::ustring::EeUWideString {
+    // SAFETY: a live record's string handle
+    unsafe { (*fields(record)).strings[ordinal as usize] }
+}
+
+/// `GetNumberOfPlayerInputs()`.
+pub fn input_count(record: usize) -> usize {
+    Native.inputs_size(record)
+}
+
+/// `mPlayerInputs[index]`.
+pub fn input_at(record: usize, index: usize) -> usize {
+    Native.inputs_at(record, index)
+}
+
+impl RecordCpp for Native {
+    fn message_type(&mut self, record: usize) -> u8 {
+        super::nemsg::message_type(record)
+    }
+    fn set_type(&mut self, record: usize, message_type: u8) {
+        super::nemsg::set_message_type(record, message_type)
+    }
+    fn record_slot(&mut self, record: usize) -> *mut *mut u8 {
+        // SAFETY: a live record's member
+        unsafe { core::ptr::addr_of_mut!((*fields(record)).record) }
+    }
+    fn bytes_new(&mut self, size: usize) -> *mut u8 {
+        super::nemsg::bytes_new(size)
+    }
+    fn bytes_delete(&mut self, bytes: *mut u8) {
+        super::nemsg::bytes_delete(bytes)
+    }
+    fn header_slots(&mut self, record: usize, slots: *mut EeNetMsgSlot) {
+        // SAFETY: the header's four bytes; room for four slots
+        unsafe { ee_sim::netmsg::ne_records::ee_netmsg_header_slots((record + super::nemsg::TYPE_AT) as *mut u8, slots) }
+    }
+    fn string_set(&mut self, record: usize, ordinal: u32, text: *const c_char) {
+        // SAFETY: a live string, a C text
+        unsafe { ee_base::ustring::ee_uwstring_assign_text(string_of(record, ordinal), text) }
+    }
+    fn string_chars(&mut self, record: usize, ordinal: u32) -> *const c_char {
+        // SAFETY: a live string
+        unsafe { ee_base::ustring::ee_uwstring_text(string_of(record, ordinal)) }
+    }
+    fn string_at(&mut self, record: usize, ordinal: u32) -> usize {
+        // SAFETY: the member's address (a `UWideString` is its handle)
+        unsafe { core::ptr::addr_of!((*fields(record)).strings[ordinal as usize]) as usize }
+    }
+    fn string_import(&mut self, record: usize, ordinal: u32, data: *const u8) {
+        // SAFETY: a live string, received bytes
+        unsafe { ee_base::ustring::ee_uwstring_import(string_of(record, ordinal), data) };
+    }
+    fn inputs_size(&mut self, record: usize) -> usize {
+        // SAFETY: a live record's member, the list when there is one
+        unsafe {
+            let p = (*fields(record)).inputs;
+            if p.is_null() {
+                0
+            } else {
+                (*p).len()
+            }
+        }
+    }
+    fn inputs_at(&mut self, record: usize, index: usize) -> usize {
+        inputs(record)[index]
+    }
+    fn inputs_back(&mut self, record: usize) -> usize {
+        *inputs(record).last().expect("an input")
+    }
+    fn inputs_pop(&mut self, record: usize) {
+        inputs(record).pop();
+    }
+    fn inputs_push(&mut self, record: usize, input: usize) {
+        inputs(record).push(input)
+    }
+    fn inputs_free(&mut self, record: usize) {
+        // SAFETY: a live record's member: the list freed once
+        unsafe {
+            let f = fields(record);
+            if !(*f).inputs.is_null() {
+                drop(Box::from_raw((*f).inputs));
+                (*f).inputs = core::ptr::null_mut();
+            }
+        }
+    }
+    fn message_type_of(&mut self, message: usize) -> u8 {
+        super::nemsg::message_type(message)
+    }
+    fn message_dereference(&mut self, message: usize) {
+        super::nemsg::release(message)
+    }
+    fn message_export(&mut self, message: usize, data: *mut *mut u8, size: *mut c_ulong) {
+        // SAFETY: the caller's outs
+        unsafe { super::nemsg::export(message, data, size) }
+    }
+    fn message_export_size(&mut self, message: usize) -> c_ulong {
+        super::nemsg::export_size(message)
+    }
+    fn message_from_memory(&mut self, data: *const u8) -> usize {
+        // SAFETY: received bytes
+        unsafe { super::nemsg::ee_ne_convert_memory(data as *mut u8) as usize }
+    }
+    fn record_new(&mut self, data: *mut u8) -> usize {
+        super::nemsg::make_from(data)
+    }
 }
 
 /// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
@@ -60,7 +219,7 @@ fn verify(ok: bool, expression: &core::ffi::CStr) {
 }
 
 /// `ESVERIFY_AT` of NEMessage.cpp at the original's line (tests/net's golden_message.txt traces the factory's).
-fn verify_at(ok: bool, line: core::ffi::c_ulong, expression: &core::ffi::CStr) {
+pub(crate) fn verify_at(ok: bool, line: core::ffi::c_ulong, expression: &core::ffi::CStr) {
     if ok {
         return;
     }
@@ -176,6 +335,7 @@ pub fn destruct<C: RecordCpp>(c: &mut C, record: usize) {
         c.message_dereference(input);
         c.inputs_pop(record);
     }
+    c.inputs_free(record);
     // SAFETY: the record's member
     let bytes = unsafe { *c.record_slot(record) };
     c.bytes_delete(bytes);
@@ -366,7 +526,7 @@ pub unsafe fn build<C: RecordCpp>(c: &mut C, data: *mut u8) -> usize {
 #[cfg(not(test))]
 mod ffi {
     use super::*;
-    use ee_base::shim::ShimFfi as Ffi;
+    use super::Native as Ffi;
 
     /// `NEMRecord(inData)`'s body.
     ///
@@ -459,6 +619,12 @@ mod ffi {
         add_player_input(&mut Ffi, record as usize, input as usize)
     }
 
+    /// `GetNumberOfPlayerInputs`.
+    #[no_mangle]
+    pub extern "C" fn ee_ne_record_input_count(record: *const c_void) -> c_ulong {
+        Ffi.inputs_size(record as usize) as c_ulong
+    }
+
     /// `GetPlayerInput`.
     ///
     /// # Safety
@@ -545,6 +711,7 @@ mod tests {
                 "inputs_back(1)",
                 "message_dereference(6)",
                 "inputs_pop(1)",
+                "inputs_free(1)",
                 "record_slot(1)",
                 "bytes_delete(0x99)"
             ]

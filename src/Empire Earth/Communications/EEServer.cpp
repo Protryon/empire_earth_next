@@ -70,7 +70,8 @@ ptrdiff_t EEClient::Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, siz
     case EeNetClOp::HandleStartGame: Session(EE_NETMSG_SESS_DO_START_GAME, 0); return 0;
     case EeNetClOp::HandleStopGame: return 0;
     case EeNetClOp::HandleConnectionTimeoutWarning: ee_gamecpp_client_timeout_warning((unsigned long)a); return 0;
-    default: return NESynchronousClient::Host(inClient, inOp, a, b, c, d);
+    case EeNetClOp::FsFree: delete reinterpret_cast<FSFile*>(a); return 0;
+    default: return ee_lle_ne_client_host(inClient, inOp, a, b, c, d);   // the messages, the file: ee_game lle nemsg.rs
     }
 }
 
