@@ -940,18 +940,12 @@ static WONRectangle sRootWindowRect;
 static WONRectangle sRootClientRect;
 static Window* sRootWindow;
 
-static Component* RootPart(RootScreen* s, intptr_t inPart)
-{
-    switch ((EeWonRootScreenPart)inPart) {
-    case EeWonRootScreenPart::LowerLayoutPoint: return s->mLowerLayoutPoint.get();
-    case EeWonRootScreenPart::LowerDivider: return s->mLowerDivider.get();
-    case EeWonRootScreenPart::SierraLogo: return s->mSierraLogo.get();
-    case EeWonRootScreenPart::LowerBanner: return s->mLowerBanner.get();
-    case EeWonRootScreenPart::LowerBannerFrame: return s->mLowerBannerFrame.get();
-    case EeWonRootScreenPart::BackButton: return s->mBackButton.get();
-    }
-    return NULL;
-}
+// the lower bar's parts (the ops on them are rootscreen.rs's in the game, read at these offsets)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
+              offsetof(RectangleComponent3D, mThickness) == 84, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT");
+#pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
 {
@@ -964,17 +958,7 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::TabSetCurByPref: s->mTabCtrl->SetCurTabByName(LobbyGetTabSelect(), true); return 0;
     case RO::TabIdOfFound: return s->mTabCtrl->GetTabIdForContainer(sRootTab.get());
     case RO::TabFoundClear: sRootTab = NULL; return 0;
-    case RO::PartExists: return RootPart(s, a) != NULL;
-    case RO::PartSetVisible: RootPart(s, a)->SetVisible(b != 0); return 0;
-    case RO::PartHeight: return RootPart(s, a)->Height();
-    case RO::PartWidth: return RootPart(s, a)->Width();
-    case RO::PartLeft: return RootPart(s, a)->Left();
-    case RO::PartSetPos: RootPart(s, a)->SetPos((int)b, (int)c); return 0;
-    case RO::PartSetSize: RootPart(s, a)->SetSize((int)b, (int)c); return 0;
-    case RO::FrameThickness: return s->mLowerBannerFrame->mThickness;
     case RO::BaseSizeChanged: s->BaseCall(EeWonCompCall::SizeChanged); return 0;
-    case RO::Height: return s->Height();
-    case RO::Relayout: s->Relayout(); return 0;
     case RO::BaseEvent: s->BaseCall(EeWonCompCall::HandleEvent, a); return 0;
     case RO::EventFromTabs: return reinterpret_cast<ComponentEvent*>(a)->GetComponent() == s->mTabCtrl.get();
     case RO::GameMatches: return reinterpret_cast<LobbyGame*>(a)->MatchesRoomSpec((int)b) ? 1 : 0;
@@ -1473,8 +1457,6 @@ static intptr_t DialogLogicHost(void* inLogic, EeWonDlgLogicOp inOp, intptr_t a,
         return 0;
     case Op::WindowShow: aWindow->Show(true); return 0;
     case Op::RunDialog: return aWindow->RunDialog(reinterpret_cast<Component*>(b));
-    case Op::LobbySuspended: return LobbyIsSuspended() ? 1 : 0;
-    case Op::StatusSetStartTick: static_cast<LobbyRustDialog*>(aComp)->LCall(EeWonLobbyDlgCall::SetStartTick, (intptr_t)WONTickCount()); return 0;
     case Op::SoundEffects: return LobbyGetLobbySoundEffects() ? 1 : 0;
     case Op::PlayErrorSound: LobbyPlaySound(LOBBY_SOUND(LobbyGlobal_Error_Sound).get()); return 0;
     // R6 WON lobby and network round 35: the statements of the cases logicsplit.rs composes (WmPopups, Bounds,

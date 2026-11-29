@@ -137,6 +137,9 @@ static intptr_t HeldRef(RefCount* inObject)
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
+static_assert(offsetof(ListArea, mFont) == 144 && offsetof(ListArea, mSelColor) == 152 && offsetof(MultiListArea, mFont) == 144,
+              "widgets.rs LIST_FONT_AT, LIST_SEL_AT");
+static_assert(offsetof(TextListItem, mFont) == 48 && offsetof(TextListItem, mImage) == 56, "widgets.rs ITEM_FONT_AT, ITEM_IMAGE_AT");
 static_assert(offsetof(TextListItem, mText) == EE_WON_TEXT_ITEM_TEXT_AT &&
               offsetof(ChatCommandParser, mParser) == EE_WON_CHAT_PARSER_AT, "lobbytext.rs");
 #pragma clang diagnostic pop
@@ -407,25 +410,12 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
     case Op::RowShellNew: return b != 0 ? (intptr_t) static_cast<ListItem*>(new RustTextRow(reinterpret_cast<EeWonRow*>(a))) : (intptr_t) static_cast<ListItem*>(new RustRow(reinterpret_cast<EeWonRow*>(a)));
     // (RowTextPaint, RowTextCalc and RowTextCompare, TextListItem's own virtuals, are ee_won_gui itemobj.rs's: rows.rs)
-    case Op::ItemImage: return (intptr_t)aText->mImage.get();
-    case Op::ItemFont: return (intptr_t)aText->mFont.get();
     case Op::ItemTextWidth: return reinterpret_cast<Font*>(b)->GetStringWidth(aText->mText, 0, aText->mText.length());
     case Op::ItemTextDraw: reinterpret_cast<Graphics*>(b)->DrawString(aText->mText, Lo(c), Hi(c)); return 0;
-    case Op::ResImage: return (intptr_t)ResImage(a);
     case Op::DefaultFont: return (intptr_t)aComp->GetDefaultFont();
     case Op::DefaultFontMod: return (intptr_t)aComp->GetDefaultFontMod((int)b, (int)c);
-    case Op::ListFont: return (intptr_t)aList->mFont.get();
-    case Op::FontHeight: return reinterpret_cast<Font*>(a)->GetHeight();
-    case Op::ResImageHeight: return gLobbyResources[a].mImage->GetHeight();
     case Op::ListDeliverPing: aList->DeliverEvent(PingGameEvent(reinterpret_cast<LobbyGame*>(b), true), true); return 0;
     case Op::ListTextColor: return aList->GetTextColor();
-    case Op::GfxSelFore:
-        return reinterpret_cast<ListArea*>(b)->GetSelColor().GetForegroundColor(*g, (unsigned long)c);
-    case Op::GfxSelBack: return reinterpret_cast<ListArea*>(b)->GetSelColor().GetBackgroundColor(*g);
-    case Op::GfxDrawResImage: g->DrawImage(ResImage(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawText: g->DrawString(Txt(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxDrawResText: g->DrawString(ResText(b), Lo(c), Hi(c)); return 0;
-    case Op::GfxTextWidth: return g->GetFont()->GetStringWidth(Txt(b));
     // the statements of the cases hostops.rs answers (R6 WONLobby round 29: the ping bars, the rows' counts, the
     // summaries, the filter row, the room events, the event items, the numbers, the saved game dialog)
     case Op::LabelSetFormatRes: reinterpret_cast<Label*>(a)->SetText(LobbyFormatString(ResText(b), Txt(c)), true);
@@ -791,8 +781,6 @@ static intptr_t ScrollTextHost(void* inComp, EeWonScrollTextOp inOp, intptr_t a,
     Graphics& g = *reinterpret_cast<Graphics*>(a);
     switch (inOp) {
     case Op::SetDefaultFont: g.SetFont(aComp->GetDefaultFont()); return 0;
-    case Op::FontHeight: return g.GetFont()->GetHeight();
-    case Op::StringWidth: return g.GetFont()->GetStringWidth(*reinterpret_cast<const GUIString*>(b));
     }
     return 0;
 }

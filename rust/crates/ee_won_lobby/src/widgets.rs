@@ -76,6 +76,12 @@ fn container<'a>(a: isize) -> Option<&'a EeWonContainer> {
     unsafe { get(a, Kind::Container) }
 }
 
+/// `((Container*)c)->Relayout()` on the container's Rust object (`None` for another component).
+pub(crate) fn relayout(c: isize) -> Option<isize> {
+    container(c)?.relayout();
+    Some(0)
+}
+
 /// A void call's answer (the call made, 0).
 fn zero(_: isize) -> isize {
     0
@@ -133,6 +139,59 @@ fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
 
 /// Where a C++ `Font` keeps its platform font (`mRust`; LobbyNetCtrlHost.cpp asserts it).
 const FONT_RUST_AT: usize = 56;
+
+/// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
+/// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
+const LIST_FONT_AT: usize = 144;
+const LIST_SEL_AT: usize = 152;
+/// Where a C++ `TextListItem` keeps its font and its image (`mFont`, `mImage`; LobbyNetCtrlHost.cpp asserts them).
+const ITEM_FONT_AT: usize = 48;
+const ITEM_IMAGE_AT: usize = 56;
+
+/// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
+fn member(obj: isize, at: usize) -> isize {
+    // SAFETY: the caller's live object, a pointer-sized member at `at`
+    unsafe { *((obj as usize + at) as *const isize) }
+}
+
+/// `((Font*)font)->GetHeight()` (its platform font's height).
+fn font_height(font: isize) -> isize {
+    // SAFETY: a live C++ Font (the original dereferenced it too): its platform font at FONT_RUST_AT
+    (unsafe { ee_won_gui::platfont::ee_won_plat_font_metric(member(font, FONT_RUST_AT) as *const _, 0) }) as isize
+}
+
+/// `((ListArea*)list)->mFont->GetHeight()` (the glue's details height; the list's font set).
+pub(crate) fn list_font_height(list: isize) -> isize {
+    font_height(member(list, LIST_FONT_AT))
+}
+
+/// `((ListArea*)list)->GetSelColor()`.
+fn list_sel(list: isize) -> ee_won_gui::guidraw::EeWonSelColor {
+    // SAFETY: a live C++ ListArea: its selection colour at LIST_SEL_AT
+    unsafe { *((list as usize + LIST_SEL_AT) as *const ee_won_gui::guidraw::EeWonSelColor) }
+}
+
+/// `g->DrawString(GUIString(data), x, y)` on the game's Graphics `g` (`data` a live text, or 0: the empty text).
+fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
+    let data = if data != 0 { data } else { ee_won_gui::guistrobj::ee_won_gstr_empty() as isize };
+    let n = crate::lobbytext::len(data) as i32;
+    zero(gcall(g, ee_won_gui::gfxobj::EeWonGfxCall::DrawString, lo(xy), hi(xy), n, 0, &data as *const isize as isize))
+}
+
+/// `g->GetFont()->GetStringWidth(GUIString(data))` on the game's Graphics (`data` a live text, or 0).
+fn gfx_text_width(g: isize, data: isize) -> isize {
+    if data == 0 {
+        return 0;
+    }
+    graphics_string_width(g, &data as *const isize as isize)
+}
+
+/// `g->GetFont()->GetStringWidth(*(const GUIString*)s)` on the game's Graphics.
+pub(crate) fn graphics_string_width(g: isize, s: isize) -> isize {
+    // SAFETY: the game's Graphics (its record first) and its live font (the original dereferenced it too)
+    let font = unsafe { (*(g as *const ee_won_gui::gfxrun::EeWonGraphics)).font } as isize;
+    font_string_width(member(font, FONT_RUST_AT) as *const _, s)
+}
 
 /// `((Label*)label)->mWrappedText` and its call `which` (`c` its argument).
 fn label_wrap(label: isize, which: ee_won_gui::guihost::EeWonWbText, c: isize) -> isize {
@@ -424,6 +483,22 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
             };
             Some(0)
         }
+        // the text rows' font and image, the resources' images, a font's and a list's members (R6 WON lobby/net 44)
+        COp::ItemImage => Some(member(a, ITEM_IMAGE_AT)),
+        COp::ItemFont => Some(member(a, ITEM_FONT_AT)),
+        COp::ResImage => Some(crate::resource::image(a as usize)),
+        COp::ResImageHeight => {
+            Some(image_get(crate::resource::image(a as usize), ee_won_gui::imgobj::EeWonImageField::Height) as u16 as isize)
+        }
+        COp::FontHeight => Some(font_height(a) as i32 as isize),
+        COp::ListFont => Some(member(a, LIST_FONT_AT)),
+        // `((ListArea*)b)->GetSelColor().GetForegroundColor(*g, c)`, `GetBackgroundColor(*g)`
+        COp::GfxSelFore => Some(ee_won_gui::guidraw::sel_foreground(&list_sel(b), c as u32) as isize),
+        COp::GfxSelBack => Some(list_sel(b).background as isize),
+        COp::GfxDrawResImage => Some(zero(gcall(a, G::DrawImage, lo(c), hi(c), 0, 0, crate::resource::image(b as usize)))),
+        COp::GfxDrawText => Some(gfx_draw_text(a, b, c)),
+        COp::GfxDrawResText => Some(gfx_draw_text(a, crate::lobbytext::res(b), c)),
+        COp::GfxTextWidth => Some(gfx_text_width(a, b) as i32 as isize),
         // `aLabel->SetText(Txt(b), true)`, the resource strings' label and button texts
         COp::LabelSetData => label_set(a, b, true),
         COp::LabelSetRes => label_set(a, crate::lobbytext::res(b), true),
@@ -560,6 +635,7 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         O::AddChild => zero(container(a)?.call(EeWonCtCall::AddChild, b, 0, 0)),
         O::RemoveChild => zero(kcall(a, K::RemoveChild, b, 0)),
         O::RootWindowOf => kcall(a, K::RootWindow, 0, 0),
+        O::LobbySuspended => (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize,
         _ => return None,
     })
 }
