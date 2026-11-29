@@ -53,7 +53,6 @@ fn node_data_of<'a>(node: usize) -> &'a ee_sim::tech::nodes::EeTechNodeDataField
     unsafe { &*node_data(node) }
 }
 
-
 /// `node->mIsAllowed` (the main group's).
 pub(crate) fn mg_node_allowed(n: usize) -> bool {
     node(n).mIsAllowed
@@ -94,7 +93,6 @@ fn call_node(rec: usize) -> usize {
     // SAFETY: a live call record (EEUIFMGFormCall derives from it first)
     unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mNode as usize }
 }
-
 
 /// `R(rec)->mNode->mData->mCalamity`.
 pub(crate) fn mf_node_calamity(rec: usize) -> i64 {
