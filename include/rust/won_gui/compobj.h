@@ -41,6 +41,10 @@ constexpr static const size_t EE_WON_COMP_EVENT_AT = 64;
 /// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
 constexpr static const uint32_t EE_WON_RC_COMP_EVENT = 5;
 
+/// Where a Rust-made event keeps its subclass's member (the C++ subclass's first member after ComponentEvent's).
+/// (WONLobbyEvents.h checks `LobbyRustEvent::mEvt` there.)
+constexpr static const size_t EE_WON_COMP_EVENT_EXT_AT = 104;
+
 /// The host's calls (`EeWonGuiOp::Comp`; `b` the receiver, `c`, `d` the arguments; a component as `Component*`).
 enum class EeWonComp : uint32_t {
   /// `AllocateExtraStuff()`.

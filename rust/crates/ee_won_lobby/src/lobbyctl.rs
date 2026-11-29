@@ -1742,6 +1742,9 @@ impl EeWonLobbyCtl {
             if let Some(r) = crate::widgets::ctl_op(self.ctl as isize, op, a, b, c) {
                 return r;
             }
+            if let Some(r) = crate::ctlgame::ctl_op(self.ctl as isize, op, a, b, c) {
+                return r;
+            }
             if let Some(r) = crate::persistobj::game_ctl_op(op, a, b) {
                 return r;
             }

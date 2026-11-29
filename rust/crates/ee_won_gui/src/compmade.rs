@@ -210,7 +210,7 @@ const _: () = assert!(std::mem::offset_of!(MadeTextItem, text) == crate::records
 
 /// `new TextListItem(*text)` (`text` a `const GUIString*`): unselected, selectable, the list's colour (-1), the
 /// text's data held, no font, no image; no reference to the item yet.
-pub(crate) fn new_text_item(text: isize) -> isize {
+pub fn new_text_item(text: isize) -> isize {
     // SAFETY: a live GUIString: its one member, the held data
     let data = unsafe { *(text as *const isize) };
     if data != 0 {

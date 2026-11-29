@@ -34,6 +34,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "rows.rs", "text_row_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyevt.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "ctl_op"),
+               # the widgets', settings', strings' and events' cases (R6 WON lobby/net 45)
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "ctl_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_string_op"),
                (RS / "ee_won_lobby" / "src" / "lobbyctl.rs", "game_image_op"),
                # the cases whose statements are Rust (R6 WONLobby round 29)
@@ -144,6 +146,7 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "lobbydlg.rs", "comp_op"),
                # the widget ops through the widget registry (R6 WONLobby round 19)
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "dlg_op"),
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "dlg_op"),
                # a lobby game's setters and reads (R6 WON lobby/net round 44)
                (RS / "ee_won_lobby" / "src" / "modelobj.rs", "dlg_op"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
@@ -154,6 +157,7 @@ CHECKS = [
          hosts=[LOBBY / "LobbyNetCtrlHost.cpp"],
          rust=[(RS / "ee_won_lobby" / "src" / "modelobj.rs", "popup_op"),
                (RS / "ee_won_lobby" / "src" / "widgets.rs", "popup_op"),
+               (RS / "ee_won_lobby" / "src" / "ctlgame.rs", "popup_op"),
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "game_string_op"),
                # the lobby config's reads from its record (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "lobbypopup.rs", "op"),
