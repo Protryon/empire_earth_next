@@ -1,7 +1,8 @@
 //! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
 //! checksum, the load, the out-of-sync dump and the save, an image's removal, and the terrain type (deep and shallow
 //! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
-//! (EEMiniMap.cpp's `EECore9OpB3`); the methods forward here (`ee_gamecpp_tile_*`).
+//! (EEMiniMap.cpp's `EECore9OpB3`); the methods forward here (`ee_gamecpp_tile_*`). The RTSTile base's checksum,
+//! load, dump and save are rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
@@ -11,6 +12,8 @@ use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
 use super::{h, hd, hp, pa, ptr, O, P};
+use crate::rts::tile as rts_tile;
+use ee_base::shim::ShimFfi;
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace` (static_assert'd in EEEffectHost.cpp and
 /// EEMiniMap.cpp).
@@ -38,7 +41,7 @@ pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong
     for d in images(t) {
         sum = sum.wrapping_add(image_unit_id(d) as c_long);
     }
-    (h(O::TlRtsChecksum, t, &[players as i64]) as c_long).wrapping_add(sum)
+    rts_tile::checksum(&mut ShimFfi, t as usize, players).wrapping_add(sum)
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
@@ -52,7 +55,7 @@ pub extern "C" fn ee_gamecpp_tile_load(
 ) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
-    h(O::TlRtsLoad, t, &[major as i64, minor as i64, file_addr, players as i64]);
+    rts_tile::load(&mut ShimFfi, t as usize, file as usize, players);
     let mut count: c_ulong = 0;
     let result = h(O::MpFileReadUlong, file as P, &[ptr(&mut count)]) as c_long;
     if result == 0 {
@@ -73,7 +76,7 @@ pub extern "C" fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, p
     for (i, d) in images(t).into_iter().enumerate() {
         h(O::TlDumpImage, file as P, &[i as i64, image_unit_id(d) as c_long as i64]);
     }
-    h(O::TlRtsDump, t, &[file as usize as i64, players as i64]);
+    rts_tile::dump(&mut ShimFfi, t as usize, file as usize, players);
 }
 
 /// EETile::RemoveDoppelganger: the image removed from the tile, if it is there.
@@ -90,7 +93,7 @@ pub extern "C" fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_
 pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
-    let mut result = h(O::TlRtsSave, t, &[file_addr, players as i64]) as c_long;
+    let mut result = rts_tile::save(&mut ShimFfi, t as usize, file as usize, players);
     if result == 0 {
         let kept: Vec<P> = images(t)
             .into_iter()

@@ -36,7 +36,6 @@ dbcc8 dc682 Empire Earth/Database/EETerrainTypeTable.cpp
 121191 121c78 Empire Earth/Map/EETile.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
 1240b3 1245bb RTS Engine/Map/RTSMiniMap.cpp
-1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
 124ee2 1273d7 Empire Earth/Empire Earth/EEAmbientSoundManager.cpp
 127584 12a54a Empire Earth/Empire Earth/EECameraControl.cpp
 
