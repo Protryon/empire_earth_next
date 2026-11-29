@@ -185,6 +185,9 @@ public:
 
     EeWonWriteBuffer* mBuffer;
 };
+// modelbuf.rs reads a ReadBuffer as its state and a WriteBuffer's writer after the vtable pointer (its
+// GameWriteBuffer is this layout)
+static_assert(sizeof(ReadBuffer) == sizeof(EeWonReadBuffer) && sizeof(WriteBuffer) == 2 * sizeof(void*), "modelbuf.rs");
 
 }
 #endif

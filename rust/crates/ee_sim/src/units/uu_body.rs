@@ -1506,7 +1506,8 @@ pub(crate) mod game {
                         crate::units::uu_ffi::ee_units_uu_drop_tiles(c as i32, a as usize as *mut _);
                         0
                     }
-                    _ => ee_units_ub_host(op, a, b, c, d, e, f),
+                    _ => crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
+                        .unwrap_or_else(|| ee_units_ub_host(op, a, b, c, d, e, f)),
                 }
             }
         }

@@ -543,7 +543,7 @@ impl GameHost for PassHost<'_> {
                 unsafe {
                     (*record::<crate::world::unit_fields::EeUnitsComplexUnitFields>(
                         complex,
-                        layout().complex_unit_fields,
+                        crate::world::heads::COMPLEX_UNIT_FIELDS as u64,
                     ))
                     .mIsPaidFor = true
                 };

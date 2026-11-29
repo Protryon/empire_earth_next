@@ -44104,3 +44104,62 @@ the staging screen's caret (15 pixels). Two earlier LAN games (after 64bf87f5f a
   shim deletion that rewrote `case X: Call(); return 0;` pairs to one line dropped seven `return 0;` lines in
   EESMEffect.cpp's statement host (bd2915d33), so cases fell into the next one and every scenario game crashed.
   A scan for a `case` line whose statement neither returns nor breaks, followed by another `case`, finds them.
+
+## R6 WON lobby and network, round 43: whole files deleted (EEClient.cpp, EEMRecord.cpp, ConfigObject.cpp, LobbyModelHost.cpp, EELobbyGameHost.cpp, LanLogicHost.cpp, LobbyCtrlHost.cpp; branch rust-wonnet43, 2026-11-28)
+
+- **A whole file, not cases.** Each unit's content goes three ways: what runs on a Rust object is answered in Rust
+  (the Rust caller calls the Rust directly); what the drivers alone use goes to tests/won/drv (EE_WON_DRV); the C++
+  that must stay (constructors of C++ classes, completions, virtual calls, std:: containers) joins the closest file
+  that stays, merged into its switch so the second preamble goes. Port lines fall less than the files: -500 lines
+  for -7 files.
+- **The headers lane keeps rust/*.h out of class headers.** EEClient.h and EEMessage.h lost gamecpp.h in batch 34
+  (bodies out of line), so a body that would be a header inline goes to a .cpp that stays: EEClient's host to
+  EEServer.cpp, EEMRecord's to EEMessage.cpp.
+- **AddRef/Release through the library's table broke the LAN game.** LobbyModelHost.cpp's two cases answered in
+  Rust (modelobj.rs game_op, cppnet::ref_add / ref_release, the same AsyncOp.cpp hooks) made the LAN host crash
+  creating its game: "lobby model: not a Client", a NULL object, or an access violation in lobby_op's
+  GameBecomeHost (its client freed). The table was bound (a probe never fired); with the C++ host's two cases
+  (`EE_WN43_NO_REF` experiment) the game passed, twice. Kept in the C++ hosts (model, EE game, controls); the cause
+  is open. Bisect a LAN-only crash by building the fork's commits in a side worktree and passing `--exe` to
+  lan_game.py; map the FAULT frames with the exe's .map (scratchpad wn43/sym.py).
+- **A shim inliner that drops the next line.** Batch 34's one-line replacements of `X->Method(..);` followed by
+  `return 0;` lost the return in seven host cases (scenario world atoms, SEPX_SET_LOS): each fell into the next
+  case; 19 of 28 scenario_check cases crashed in ee_scenariocpp_world_atom. A scan for `case K: stmt;` followed
+  by another `case` (no return/break) between two revisions finds them.
+- **Session drivers retired.** tests/net's ee_session_test and ee_session_orig no longer compiled; their bodies are
+  Rust, proven by the oracle and the LAN game.
+
+## The units lane, round 17: record heads for the units, the complex record's math members, 207 host cases in Rust, four files folded
+
+- **A record that grows must keep its reset's survivors.** unit_bulk.rs `reset` rebuilt the whole complex record
+  from its defaults; once the math members joined the record, it zeroed `mU0DC` (wiping the reset's own earlier
+  -10000 stores) and `mInitialContactLocation` (which the original's reset leaves). The oracle stayed identical;
+  only the units capture's PMST digests (seeds 2-6) caught it. After moving members into a record, run the units
+  capture, not only the oracle.
+- **A virtual called from a host case can be answered in Rust when every override is Rust**: EEUnit and
+  EEComplexUnit are the only unit classes, so `Kill`, `SightOn`/`SightOff`, `SightMoved` and `IsFoundation` dispatch
+  on the unit's object kind byte (`mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT`), as the vtable would.
+- **A match arm naming a constant that is not in scope is a binding, not a pattern**: in a new view, a missing
+  import turned `EE_UNITS_CU_REFERENCE` into a catch-all, and rustc reported it only as "unreachable pattern"
+  warnings on every later arm (plus E0408 in an or-pattern). Build each new view with warnings read.
+- **Inserting a module line under a `#[cfg(not(test))]`** moves the attribute to the new line: `mod.rs` attributes
+  bind to the next item.
+- **The out-of-synch dump's lines can be Rust's**: `libc::fwrite` to the C++ `FILE*` (same CRT in the static
+  exe); `%6.6f` is `format!("{:6.6}", v as f64)` for finite values (the case falls back to the C++ for a NaN or an
+  infinity, whose C text differs).
+- **Never start a build with a shell `&` from the Bash tool**: the job outlives the call, and a second build then
+  runs in the same tree (two `build.py --sim` raced here; both were killed and the build rerun alone). Use the
+  tool's background mode, one build at a time.
+- **Finding one-call cases mechanically**: build/units17/tools/fwdcases.py lists host cases whose member call's
+  inline body (include/ee, include/lle) is one `ee_*` call and whose name is defined once; 188 candidates;
+  176 one-call cases were answered after review (plus 31 on the members the record took), the rest pass C++
+  statics or call C++-only entry points.
+
+- **A diff3 resolver can drop a line ours kept**: the scratchpad resolver maps theirs' changed base lines onto ours; when
+  theirs replaced a block of base lines by a block of another length, every base line after the first was deleted, so
+  a case ours had kept unchanged (EE_UNITS_UCA_ATTACK_GROUND_GOAL) vanished from the host with no build error (the Rust
+  op then answered 0). The oracle stayed identical; only the units capture's Continental seeds diverged (an air unit's
+  attack-ground goal never set). Found by diffing the two capture files record by record (the first differing record
+  names the leaf) and then listing every op the Rust still asks whose case is in neither the C++ nor a Rust view.
+  After a resolver run, check that each host op Rust asks is answered somewhere.
+Measures, gates and what is left: docs/progress/units.md "Round 17".

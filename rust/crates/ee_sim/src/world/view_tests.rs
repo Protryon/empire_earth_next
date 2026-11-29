@@ -18,12 +18,14 @@ use crate::records::{EeRtsWorldFields, EeWorldFields};
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeUnit {
-    pub(crate) vptr: usize,
+    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
+    pub(crate) counter: [usize; 2],
     pub(crate) rts: EeUnitsRtsUnitFields,
+    pub(crate) unit: EeUnitsUnitFields,
+    pub(crate) complex: EeUnitsComplexUnitFields,
     pub(crate) class: usize,
     pub(crate) complex_unit: usize,
     pub(crate) stats: usize,
-    pub(crate) unit: EeUnitsUnitFields,
     pub(crate) location: [[f32; 4]; 4],
     pub(crate) active_group: usize,
     pub(crate) container: usize,
@@ -35,8 +37,13 @@ pub(crate) struct FakeUnit {
     pub(crate) previous_part: usize,
     pub(crate) next_part: usize,
     pub(crate) build_queue: [usize; 3],
-    pub(crate) complex: EeUnitsComplexUnitFields,
 }
+
+const _: () = assert!(
+    std::mem::offset_of!(FakeUnit, rts) == crate::world::heads::RTS_UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, unit) == crate::world::heads::UNIT_FIELDS
+        && std::mem::offset_of!(FakeUnit, complex) == crate::world::heads::COMPLEX_UNIT_FIELDS
+);
 
 #[repr(C)]
 #[derive(Default)]
@@ -107,9 +114,6 @@ pub(crate) struct FakeWorld {
 pub(crate) fn fake_layout() -> EeWorldLayout {
     EeWorldLayout {
         size: std::mem::size_of::<EeWorldLayout>() as u64,
-        rts_unit_fields: offset_of!(FakeUnit, rts) as u64,
-        unit_fields: offset_of!(FakeUnit, unit) as u64,
-        complex_unit_fields: offset_of!(FakeUnit, complex) as u64,
         unit_class_fields: offset_of!(FakeClass, fields) as u64,
         stats_fields: offset_of!(FakeStats, fields) as u64,
         map_fields: offset_of!(FakeMap, fields) as u64,

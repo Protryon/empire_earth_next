@@ -44,6 +44,38 @@
 #include "rust/game/gamecpp.h"
 // (gDefaultPlayerColors, the 16 slots' default colours: gamecpp globals.rs)
 void EELobbyPostConnectStatus(bool inConnected);   // 0x295ce3 (EELobbyInit.cpp; provisional name)
+// ---- EEClient (ee/EEClient.h; EEClient.cpp's until WON lobby/net 43): its out-of-line members and its engine host
+EEClient::EEClient() : NESynchronousClient(EEClient::Host) { ee_gamecpp_client_init(this); }
+EEClient::~EEClient() { ee_gamecpp_client_drop(this); }
+void EEClient::ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting)
+{ ee_gamecpp_session(this, false, EE_NETMSG_SESS_DO_REMOVE, inPlayer, inWasBooted, inPlayerIsOOS, inGameIsExiting, NULL, NULL); }
+ptrdiff_t EEClient::Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d)
+{
+    EEClient* self = As<EEClient>(inClient);
+    auto Session = [self](uint32_t inWhat, size_t inA) { return ee_gamecpp_session(self, false, inWhat, (int64_t)inA, 0, 0, 0, NULL, NULL); };
+    switch (inOp) {
+    case EeNetClOp::CreateXferFile: {   // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
+        UWideString theName(reinterpret_cast<char*>(a));
+        return (ptrdiff_t)ee_gamecpp_client_xfer_file(&theName, (unsigned long)b);
+    }
+    case EeNetClOp::IsPlaybackRecordingSession: return self->mIsMigrating;   // a server migration in progress
+    case EeNetClOp::ConnectTimeout: return (ptrdiff_t)gNetworkAdapter;      // the global at 0x5308a0
+    case EeNetClOp::ClientSlot: return self->mUISlotNumber;                 // 0xff until the server accepts it
+    case EeNetClOp::IgnoreConnectionTimeout: return self->mIgnoreConnectionTimeout;   // set once booted
+    // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
+    case EeNetClOp::SetConnectionState: Session(EE_NETMSG_SESS_DO_CONNECTION_STATE, (size_t)(long)(int32_t)a); return 0;
+    case EeNetClOp::HandleMessage: Session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a); return 0;
+    case EeNetClOp::HandleUserInput: Session(EE_NETMSG_SESS_DO_LOCAL_INPUT, a); return 0;
+    case EeNetClOp::HandleConnectionLost: Session(EE_NETMSG_SESS_DO_CONNECTION_LOST, 0); return 0;
+    case EeNetClOp::HandleStartGame: Session(EE_NETMSG_SESS_DO_START_GAME, 0); return 0;
+    case EeNetClOp::HandleStopGame: return 0;
+    case EeNetClOp::HandleConnectionTimeoutWarning: ee_gamecpp_client_timeout_warning((unsigned long)a); return 0;
+    default: return NESynchronousClient::Host(inClient, inOp, a, b, c, d);
+    }
+}
+
+// 0xb7992 (cdecl, was EEClient.cpp's): the DisplayMessage callback after the host left (the argument is not read)
+static void EECancelGameCallback(void* inData) { gUserInterface->PostCancelGame(); }
 static unsigned long sSample = 0xffffffff;   // 0x4bb8b8 (ExecuteRemovePlayer: the last booted/out-of-synch sound)
 
 // Creates the game server with the lock-step rates from the game preferences, no vote or load running, and its locks
@@ -343,9 +375,9 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsRegNameIcmpPlayer: return PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)REG0.mName),
                                                     reinterpret_cast<const unsigned char*>((const char*)((EEPlayer*)a[0])->mName)) == 0;
     // the sends
-    case O::SsSendFullOptions: gCommunications->ProcessLocalUserInput(EENewFullGameOptions(gWorld.mLobbyOptions), (unsigned char)a[0]);
+    case O::SsSendFullOptions: gCommunications->ProcessLocalUserInput((NEMessage*)ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &gWorld.mLobbyOptions.mMapType), (unsigned char)a[0]);
         break;
-    case O::SsNewPlayerInfo: return P64(static_cast<NEMessage*>(EENewFullPlayerInformation(REG0)));
+    case O::SsNewPlayerInfo: return P64(ee_gamecpp_new_full_player(&REG0, &REG0.mName));
     case O::SsMsgSetOriginServer: MSG->SetOriginatingSlot(kSlotServer);
         break;
     case O::SsNewRecord0: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char)a[0])));
@@ -379,7 +411,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsNewBootClient: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)a[0])));
     case O::SsNewServerMigration: return P64(static_cast<EEAction*>(new EEAServerMigration));
     case O::SsNewPauseEvent: return P64(EECreateScreenEvent(EE_SCREENS_MG_PAUSE));
-    case O::SsDisplayMessage: gUIManager->DisplayMessage(WSTR(0), true, NULL, a[1] != 0 ? (EEUIFErrorCallback)CancelGameCallback : NULL, a[2] != 0);
+    case O::SsDisplayMessage: gUIManager->DisplayMessage(WSTR(0), true, NULL, a[1] != 0 ? (EEUIFErrorCallback)EECancelGameCallback : NULL, a[2] != 0);
         break;
     case O::SsSprintfName: sprintf(WSTR(0), WSTR(1), (const char*)((EEPlayer*)a[2])->mName);
         break;
@@ -389,7 +421,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::SsCancelGame: gUserInterface->PostCancelGame();
         break;
-    case O::SsCancelCallback: CancelGameCallback((void*)a[0]);
+    case O::SsCancelCallback: gUserInterface->PostCancelGame();
         break;
     case O::SsLobbyForm: gUserInterface->PostLobbyUpdateForm();
         break;

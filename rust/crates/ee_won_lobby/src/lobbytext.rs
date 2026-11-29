@@ -62,6 +62,11 @@ fn read(op: GRead, a: isize, other: isize, x: i32, y: i32) -> isize {
     unsafe { ee_won_gstr_read(op, a as *const EeWonGstr, other as *const c_void, x, y) as isize }
 }
 
+/// `GUIString(a) == GUIString(b)` of two texts.
+pub(crate) fn equal(a: isize, b: isize) -> bool {
+    read(GRead::Compare, a, b, 0, 0) == 0
+}
+
 /// `a.findNoCase(b, 0)` of two texts.
 pub(crate) fn find_no_case(a: isize, b: isize) -> isize {
     read(GRead::FindNoCase, a, b, 0, 0)

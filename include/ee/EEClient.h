@@ -8,7 +8,6 @@
 #include "rust/game/records.h"
 #include "rust/sim/records.h"
 #include "lle/NESynchronousClient.h"
-class EEGameOptionsPlayer;
 
 // The plain tail (mHasLeftGame .. mWasBooted) is the Rust record EeClientFields (ee_sim records.rs), the second base.
 class EEClient : public NESynchronousClient, public EeClientFields {
@@ -18,53 +17,14 @@ public:
     // Destroys the client, stopping its threads and releasing the fast-selection lock
     // +0x00 0xb7278 (??_G 0xb725c)
     virtual ~EEClient();
-    // the engine's pure callbacks, implemented by the game (vtable 0x43d054; bodies in EEClient.cpp, names by base
-    // slot; declared so that EEAJoinOrHostAGame.cpp can `new EEClient`)
+    // A player's removal: the host's starts the server migration, ours cancels the game, another's is announced
     virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting);   // +0x04 0xb7722
-    // Creates the local file for an incoming transfer in the directory of its extension (saved game, scenario, campaign)
-    // Returns NULL for a short name, an unknown extension or a file of the same size already there
-    // NEAR: SetFile takes the implicit UString from (const char*)inName, built in place; the original calls
-    // theFile->GetFile() at every exit and drops the result (a compiled-away trace; EE_LOST_TRACE does not make it
-    // exact, so it is not used); on the short-name exit theFile is NULL there, so the original crashes; exit tails differ
-    // +0x24 0xb743b
-    virtual FSFile* CreateXferFile(const UWideString& inName, unsigned long inSize);
-    // Returns whether a server migration is in progress
-    // +0x28 0xb799d
-    virtual bool IsPlaybackRecordingSession() { return this->mIsMigrating; }
-    virtual unsigned long GetConnectTimeout();   // +0x2c 0xb79a4
-    // Returns the client's lobby slot (0xff until the server accepts it)
-    // +0x30 0xb79aa
-    virtual unsigned char GetClientSlot() { return this->mUISlotNumber; }
-    // Returns whether connection timeouts are ignored (set once this client is booted)
-    // +0x3c 0xb7300
-    virtual bool IgnoreConnectionTimeout() { return this->mIgnoreConnectionTimeout; }
-    virtual void SetConnectionState(long inState);   // +0x40 0xb7307
-    virtual void HandleMessage(NEMessage* inMessage);   // +0x44 0xb79b1
-    virtual void HandleUserInput(NEMessage* inMessage);   // +0x48 0xb7ed4
-    virtual void HandleConnectionLost();    // +0x4c 0xb7fa5
-    virtual unsigned long HandleStartGame(unsigned long inParameter);   // +0x50 0xb843b
-    // +0x54 0xe123d
-    virtual void HandleStopGame() {  }
-    // Shows the server migration's countdown in the chat log (host not responding, %d seconds)
-    // +0x58 0xb8599
-    virtual void HandleConnectionTimeoutWarning(unsigned long inRemaining);
-    // 0xb8418: clears the fast-selection state (as EEServer::ResetFastSelection 0xcc9ce)
-    // Clears the fast-selection state (no selection executing, id 0, empty table)
-    void ResetFastSelection();
-    // 0xb729e: a lobby slot changed (the host's closed slot posts EEABootClientFromCanceledGame; provisional name)
-    void HandleSlotUpdate(unsigned char inSlot, EEGameOptionsPlayer& inPlayer);
-    void HandleLobbyInput(NEMessage* inMessage);  // 0xb80ef (HandleMessage's lobby messages; provisional name)
+    // WON lobby/net 43: the engine's calls out to the game (the original's vtable 0x43d054 slots +0x24..+0x58; the
+    // bodies were EEClient.cpp's), each one statement on the Rust session or the tail; it, the constructor, the
+    // destructor and ExecuteRemovePlayer are EEServer.cpp's (the Rust function headers stay out of this header)
+    static ptrdiff_t Host(void* inClient, EeNetClOp inOp, size_t a, size_t b, size_t c, size_t d);
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
 };
-
-// 0xb86cd (cdecl; EEClient.cpp's last function): hands a new command group to ... (the command messages call it after
-// SetGoal; provisional name and argument names)
-class EEGroup;
-class EEUnit;
-// 0xb7992 (cdecl): the DisplayMessage callback after the host left (gUserInterface's 0x27921e; the argument is
-// not read: the server and the client also call it with the address of a zeroed local; provisional name; types
-// inferred)
-void CancelGameCallback(void* inData);
 
 #endif
