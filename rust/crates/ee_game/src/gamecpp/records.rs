@@ -5,12 +5,12 @@
 //! `UnFields`, `CxFields`, `UcFields`, `PlRts`, `PlSaved` and `PlFields` cases: one cast each). A player's records
 //! are at its head's offsets (ee_sim world heads.rs `PlayerHead`), not layout entries.
 
-use ee_sim::world::heads;
 use crate::rts::physics::EeRtsPhysicsFields;
 use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
+use ee_sim::world::heads;
 use ee_sim::world::heads::{
     CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
 };
@@ -424,11 +424,7 @@ mod tests {
 
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
-        let _l = with_test_layout(EeWorldLayout {
-            unit_class_fields: 0x18,
-            cp_fields: 0x400,
-            ..Default::default()
-        });
+        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, cp_fields: 0x400, ..Default::default() });
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
