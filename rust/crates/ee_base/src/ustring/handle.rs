@@ -91,8 +91,8 @@ impl EeUStringObj {
 #[no_mangle]
 pub extern "C" fn ee_ustring_startup_path(directory: bool) -> *mut EeUStringObj {
     static PATHS: [std::sync::OnceLock<usize>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-    *PATHS[usize::from(directory)]
-        .get_or_init(|| Box::into_raw(Box::new(EeUStringObj::with_capacity(256))) as usize) as *mut EeUStringObj
+    *PATHS[usize::from(directory)].get_or_init(|| Box::into_raw(Box::new(EeUStringObj::with_capacity(256))) as usize)
+        as *mut EeUStringObj
 }
 
 /// A record to initialise (zeroed, no buffer): `UString(kUnset, ...)`'s, filled by an `ee_ustring_*` call.
