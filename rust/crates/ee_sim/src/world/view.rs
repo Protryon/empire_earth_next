@@ -584,11 +584,6 @@ impl<'t> UnitView<'t> {
         // SAFETY: an EEComplexUnit's pointer member (the layout's offset of one)
         unsafe { pointer(self.object, offset) }
     }
-    /// A `std::vector<T>` member's begin and end (its first two words) at `offset`.
-    fn complex_vector(&self, offset: u64) -> (usize, usize) {
-        let w = std::mem::size_of::<usize>() as u64;
-        (self.complex_pointer(offset), self.complex_pointer(offset + w))
-    }
     /// `mLauncherClass`, `mPatrolGroup`, `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`,
     /// `mHolder`, `mBehavior`, `mLastResource` (0: none)
     pub fn launcher_class_handle(&self) -> u64 {

@@ -298,6 +298,10 @@ pub struct EeUnitsComplexUnitFields {
     pub mUnitVariables: EeUnitsLongArray,
     /// +0x194 the tiles the path is bounded to
     pub mBoundedPathTiles: EeUnitsTileArray,
+    /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
+    pub mCitizenBuildQueue: EeUnitsUnitArray,
+    /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
+    pub mIgnoredTargets: EeUnitsIgnoredArray,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -379,6 +383,26 @@ pub struct EeUnitsLongArray {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsTileArray {
     pub mData: *mut EeUnitsTilePoint,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsUnitArray {
+    pub mData: *mut *mut EeCxxUnit,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsIgnoredArray {
+    pub mData: *mut EeUnitsIgnoredTarget,
     pub mCount: usize,
     pub mCapacity: usize,
 }

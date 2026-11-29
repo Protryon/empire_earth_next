@@ -107,6 +107,8 @@ raw_array!(EeUnitsComplexUnitArray, *mut EeCxxComplexUnit);
 raw_array!(EeUnitsProductionArray, EeUnitsProductionEntry);
 raw_array!(EeUnitsLongArray, std::os::raw::c_long);
 raw_array!(EeUnitsTileArray, EeUnitsTilePoint);
+raw_array!(EeUnitsUnitArray, *mut EeCxxUnit);
+raw_array!(EeUnitsIgnoredArray, EeUnitsIgnoredTarget);
 
 /// The constructor's: every array zeroed.
 pub fn init(f: &mut EeUnitsComplexUnitFields) {
@@ -115,6 +117,8 @@ pub fn init(f: &mut EeUnitsComplexUnitFields) {
     f.mHeldUnits.init();
     f.mUnitVariables.init();
     f.mBoundedPathTiles.init();
+    f.mCitizenBuildQueue.init();
+    f.mIgnoredTargets.init();
 }
 
 /// The destructor's: every array freed.
@@ -124,6 +128,8 @@ pub fn free(f: &mut EeUnitsComplexUnitFields) {
     f.mHeldUnits.free();
     f.mUnitVariables.free();
     f.mBoundedPathTiles.free();
+    f.mCitizenBuildQueue.free();
+    f.mIgnoredTargets.free();
 }
 
 /// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.

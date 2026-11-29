@@ -2121,6 +2121,36 @@ struct EeUnitsTileArray {
   size_t mCapacity;
 };
 
+/// A Rust-owned array of `EEUnit*` (units round 18: `mCitizenBuildQueue`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsUnitArray {
+  class EEUnit **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
+/// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
+struct EEComplexUnitAttacker {
+  /// the attacked unit's tile
+  long mTileX;
+  long mTileY;
+  /// the attacker's tile
+  long mFromX;
+  long mFromY;
+  unsigned long mUnitID;
+  /// the game time the entry runs out (the tick's time plus 30000)
+  unsigned long mTime;
+};
+
+/// A Rust-owned array of `EEComplexUnitAttacker` (units round 18: `mIgnoredTargets`; was a `std::deque`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsIgnoredArray {
+  EEComplexUnitAttacker *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
 /// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
@@ -2320,6 +2350,10 @@ struct EeUnitsComplexUnitFields {
   EeUnitsLongArray mUnitVariables;
   /// +0x194 the tiles the path is bounded to
   EeUnitsTileArray mBoundedPathTiles;
+  /// +0x058 the citizen's build targets (was a `std::deque<EEUnit*>`: pushed at either end, popped at the front)
+  EeUnitsUnitArray mCitizenBuildQueue;
+  /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
+  EeUnitsIgnoredArray mIgnoredTargets;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
@@ -2738,20 +2772,6 @@ struct EeUnitsUnitClassUpgradeLinks {
   class EESoundObject *mDeathSound;
   class EESoundObject *mAcknowledgeSounds[2];
   class EESoundObject *mSelectionSounds[2];
-};
-
-/// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
-/// rename): an attacker the unit ignores until a game time. All zero when made (`push_front(EEComplexUnitAttacker())`).
-struct EEComplexUnitAttacker {
-  /// the attacked unit's tile
-  long mTileX;
-  long mTileY;
-  /// the attacker's tile
-  long mFromX;
-  long mFromY;
-  unsigned long mUnitID;
-  /// the game time the entry runs out (the tick's time plus 30000)
-  unsigned long mTime;
 };
 
 /// A template's numbers (`EEAreaEffectTemplate`'s members under their C++ names; its graphic effects and media are

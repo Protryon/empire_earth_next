@@ -64,6 +64,15 @@ fn count(unit: u64) -> *mut c_ulong {
     unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UReferenceCounterHead)).reference_count) }
 }
 
+/// `UReferenceCounter::Reference()` on a unit (its head's counter)
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn unit_reference(unit: u64) {
+    // SAFETY: the caller's contract
+    unsafe { *count(unit) += 1 };
+}
+
 /// `RTSUnit::Dereference()` on a unit: the count down, or at the last reference the virtual `LastDereference` of
 /// its class (units round 18: the containers' dereferences)
 ///

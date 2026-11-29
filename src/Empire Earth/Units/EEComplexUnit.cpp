@@ -256,10 +256,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     // Invalidate's
     case EE_UNITS_CU_SOUND_STOP: gSoundManager->Stop(theUnit->mSound, false); return 0;
     case EE_UNITS_CU_SOUND_DEREFERENCE: theUnit->mSound->Dereference(); return 0;
-    case EE_UNITS_CU_BUILD_TARGET_COUNT: return theUnit->mCitizenBuildQueue.size();
-    case EE_UNITS_CU_BUILD_TARGET_DEREFERENCE: theUnit->mCitizenBuildQueue[(size_t)inB]->Dereference(); return 0;
-    case EE_UNITS_CU_BUILD_TARGETS_CLEAR: theUnit->mCitizenBuildQueue.clear(); return 0;
-    case EE_UNITS_CU_IGNORED_CLEAR: theUnit->mIgnoredTargets.clear(); return 0;
     case EE_UNITS_CU_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
     case EE_UNITS_CU_UNLOAD_BUTTONS: theUnit->mPlayer->UnloadUnitClassButtons(theUnit->GetUnitClass()->GetUnitType()); return 0;
     // StartProduction's
@@ -322,12 +318,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_TRANSPORT_CLASS: return (uint64_t)(uintptr_t)EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(theUnit->GetUnitClass());
     // the build queue's and contacts'
     case EE_UNITS_CU_BUILD_GOAL_TARGET: return (uint64_t)(uintptr_t)EEBuildRepairGoalCast(theUnit->GetGoal())->GetBuildTarget();
-    case EE_UNITS_CU_BUILD_QUEUE_PUSH_FRONT: theUnit->mCitizenBuildQueue.push_front(EECuObject<EEUnit>(inA)); return 0;
-    case EE_UNITS_CU_BUILD_QUEUE_PUSH_BACK: theUnit->mCitizenBuildQueue.push_back(EECuObject<EEUnit>(inA)); return 0;
-    case EE_UNITS_CU_CITIZEN_AT: return (int64_t)(uintptr_t)theUnit->mCitizenBuildQueue[(size_t)inB];
-    case EE_UNITS_CU_BUILD_QUEUE_ERASE_AT:
-        theUnit->mCitizenBuildQueue.erase(theUnit->mCitizenBuildQueue.begin() + (size_t)inB);   // (Dinkum deque erase(P))
-        return 0;
     case EE_UNITS_CU_CONTACT_ADD_HEAD: theUnit->mContacts.AddHead(theOther); return 0;
     // cu_misc.rs's (inA a part or a model, inB a player index)
     case EE_UNITS_CU_KEEP_MAP_POSITION: theUnit->GetPosition(theUnit->mLastMapPosition); return 0;
@@ -364,7 +354,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_ABANDON_GOAL: theUnit->mGoalQueues[0].GetGoalAt((unsigned long)inB)->Abandon(theUnit); return 0;
     case EE_UNITS_CU_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
     // cu_dump.rs's
-    case EE_UNITS_CU_DUMP_QUEUE_SIZE: return (int64_t)(inB == 0 ? theUnit->mBuildQueue.mCount : theUnit->mCitizenBuildQueue.size());
     case EE_UNITS_CU_DUMP_LOCATION_ELEMENT: f[0] = theUnit->mPhysicalModel.GetLocation().GetElement((unsigned long)inB, (unsigned long)inC); return 0;
     case EE_UNITS_CU_DUMP_PART: ee_units_complex_dump((uint32_t)inB, theUnit, theUnit, theUnit, theUnit->GetUnitClass(), theUnit->GetStats(), EECuObject<EeUnitsComplexDumpIn>((uint64_t)inC), &EEDumpWrite, theFile); return 0;
     case EE_UNITS_CU_DUMP_GROUP: fprintf(theFile, "OUT OF SYNCH DUMP:  This unit has an active group with an action of %ld\n", theUnit->GetComplexUnit()->mActiveGroup->mFields.mAction); return 0;
@@ -427,11 +416,8 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_COLLECT_EFFECTS: ::gAEManager.CollectEffects(UBitsFloat(inB), *reinterpret_cast<GE2DPoint*>(f) = GE2DPoint(theUnit->mPhysicalModel.GetLocation().GetX(), theUnit->mPhysicalModel.GetLocation().GetY()), (unsigned long)inC, &theUnit->mAreaEffects, theUnit); return 0;
     case EE_UNITS_CU_AFFECTING_KIND: return theUnit->mAffectingAreaEffects.mItems[(size_t)inB]->mTemplate->mKind;
     case EE_UNITS_CU_SET_OUT_EFFECT: *EECuObject<EEGraphicEffect*>(inA) = theUnit->mAffectingAreaEffects.mItems[(size_t)inB]->mTemplate->mGraphicEffect; return 0;
-    case EE_UNITS_CU_CITIZEN_FRONT: return (uint64_t)(uintptr_t)theUnit->mCitizenBuildQueue.front();
-    case EE_UNITS_CU_CITIZEN_POP_FRONT: theUnit->mCitizenBuildQueue.pop_front(); return 0;
     case EE_UNITS_CU_START_FANATICISM: theUnit->mCloaked = gPhysics->mGameTime + gWorldTable.GetLongValue(kWorldFanaticism); return 0;
     case EE_UNITS_CU_FANATICISM_COST: return UFloatBits(gWorldTable.GetFloatValue(kWorldFanaticism));
-    case EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE: theUnit->mCitizenBuildQueue.front()->Dereference(); return 0;
     case EE_UNITS_CU_CONTACT_DEREFERENCE: EECuObject<UListNode<EEComplexUnit*> >(inA)->mData->Dereference(); return 0;
     case EE_UNITS_CU_CONTACTS_CLEAR: theUnit->mContacts.Clear(); return 0;
     case EE_UNITS_CU_CONTACTS_REMOVE: theUnit->mContacts.Remove(EECuObject<UListNode<EEComplexUnit*> >(inA)); return 0;
@@ -462,7 +448,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_SELF_ASSIGN_AFFECTING: theOther->mAffectingAreaEffects = theOther->mAffectingAreaEffects; return 0;
     case EE_UNITS_CU_UNIT_COPY_FROM: theUnit->EEUnit::CopyFrom(EECuObject<RTSUnit>(inA)); return 0;
     // ResetEEComplexUnit's
-    case EE_UNITS_CU_RESET_CITIZEN_QUEUE: theUnit->mCitizenBuildQueue.clear(); return 0;
     case EE_UNITS_CU_RESET_WAYPOINTS: theUnit->mWaypoints.clear(); return 0;
     case EE_UNITS_CU_RESET_GOAL_QUEUES: theUnit->mGoalQueues.clear(); return 0;
     case EE_UNITS_CU_PM_CLEAR_MODEL: theUnit->mPhysicalModel.SetModel(NULL); return 0;
@@ -1068,7 +1053,6 @@ uint32_t EEQueryRead(void* inContext, int32_t inCode, uint64_t inObject, int32_t
     case EE_COMBAT_Q_DUMMY_HEAD: return EEQueryUnit(inObject) == NULL || RTSDummyHead(EEQueryUnit(inObject)) != NULL;
     case EE_COMBAT_Q_TAG_COUNT: return EEQueryTags(EEQueryComplex(inObject)) != NULL ? (uint32_t)EEQueryTags(EEQueryComplex(inObject))->GetNumTagPoints() : 0;
     // (EE_COMBAT_Q_REGION_COUNT and the region's units: ee_combat reads.rs region_units over the Rust table)
-    case EE_COMBAT_Q_IGNORED_COUNT: return (uint32_t)EEQueryComplex(inObject)->mIgnoredTargets.size();
     case EE_COMBAT_Q_DISTANCE_SQUARED: return UFloatBits(EEQueryContextOf(inContext)->mUnit->DistanceSquaredTo(EEQueryComplex(inObject)));
     case EE_COMBAT_Q_MOVES_FREELY: return EEQueryComplex(inObject)->mBehavior->CanMoveFreely(EEQueryComplex(inObject));
     case EE_COMBAT_Q_GOAL_B1C: return EEQueryComplex(inObject)->mGoalState->GetB1C();
@@ -1112,22 +1096,6 @@ uint64_t EEWorldOp(void* inContext, int32_t inCode, uint64_t inObject, uint64_t 
 {
     switch (inCode) {
     // (the compound cases are split in Rust, ee_sim combat cg_world.rs: each statement one case here, in order)
-    case EE_COMBAT_W_IGN_TILE_X: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mTileX;
-    case EE_COMBAT_W_IGN_TILE_Y: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mTileY;
-    case EE_COMBAT_W_IGN_FROM_X: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mFromX;
-    case EE_COMBAT_W_IGN_FROM_Y: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mFromY;
-    case EE_COMBAT_W_IGN_UNIT_ID: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mUnitID;
-    case EE_COMBAT_W_IGN_TIME: return EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mTime;
-    case EE_COMBAT_W_IGN_ERASE_TO_END: EEQueryComplex(inObject)->mIgnoredTargets.erase(EEQueryComplex(inObject)->mIgnoredTargets.begin() + (size_t)(*ioArgs)[0], EEQueryComplex(inObject)->mIgnoredTargets.end()); return 0;
-    case EE_COMBAT_W_IGN_ERASE_RANGE: EEQueryComplex(inObject)->mIgnoredTargets.erase(EEQueryComplex(inObject)->mIgnoredTargets.begin() + (size_t)(*ioArgs)[0], EEQueryComplex(inObject)->mIgnoredTargets.begin() + (size_t)(*ioArgs)[1]); return 0;
-    case EE_COMBAT_W_IGN_PUSH_FRONT: EEQueryComplex(inObject)->mIgnoredTargets.push_front(EEComplexUnitAttacker()); return 0;
-    case EE_COMBAT_W_IGN_SET_TILE_X: EEQueryComplex(inObject)->mIgnoredTargets[0].mTileX = (long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGN_SET_TILE_Y: EEQueryComplex(inObject)->mIgnoredTargets[0].mTileY = (long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGN_SET_FROM_X: EEQueryComplex(inObject)->mIgnoredTargets[0].mFromX = (long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGN_SET_FROM_Y: EEQueryComplex(inObject)->mIgnoredTargets[0].mFromY = (long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGN_SET_UNIT_ID: EEQueryComplex(inObject)->mIgnoredTargets[0].mUnitID = (unsigned long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGN_SET_TIME: EEQueryComplex(inObject)->mIgnoredTargets[0].mTime = (unsigned long)(*ioArgs)[0]; return 0;
-    case EE_COMBAT_W_IGNORED_TIME: EEQueryComplex(inObject)->mIgnoredTargets[(size_t)(*ioArgs)[0]].mTime = (unsigned long)(*ioArgs)[1]; return 0;
     // the reach tests' continent queries: Rust (world_views.rs reach_op)
     case EE_COMBAT_W_OTHER_CONTINENT: return EEQueryComplex(inObject)->IsOnOtherContinentThan(EEQueryComplex(inOther));
     case EE_COMBAT_W_AG_NEW_LOCATION: EEQueryContextOf(inContext)->mAttackedGoal = EEUGRust::NewLocation(EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetX(), EEQueryComplex(inOther)->mPhysicalModel.GetLocation().GetY(), 0.0f, false, false, false, 0.0f, false, 0); return 0;

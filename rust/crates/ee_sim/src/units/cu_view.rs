@@ -143,14 +143,6 @@ impl U {
         // SAFETY: the caller's contract
         U(unsafe { (*self.uf()).mComplexUnit } as u64, self.1)
     }
-    /// The `std::vector`'s begin and end at `offset` (its first two words).
-    ///
-    /// # Safety
-    /// A live unit whose vector member is there.
-    unsafe fn vector(self, offset: u64) -> (u64, u64) {
-        // SAFETY: the caller's contract
-        unsafe { (word(self.0, offset), word(self.0, offset + std::mem::size_of::<usize>() as u64)) }
-    }
     /// `mCargo.size()`
     ///
     /// # Safety
@@ -1159,6 +1151,46 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_RESIZE_UNIT_VARIABLES => {
                 (*u.cx()).mUnitVariables.with(|v| v.resize(3, 0));
+                0
+            }
+            // the citizen's build targets (a Rust-owned array; was a deque)
+            EE_UNITS_CU_BUILD_TARGET_COUNT => (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_CU_CITIZEN_AT => (*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as i64,
+            EE_UNITS_CU_CITIZEN_FRONT => (*u.cx()).mCitizenBuildQueue.as_slice()[0] as i64,
+            EE_UNITS_CU_BUILD_TARGET_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCitizenBuildQueue.as_slice()[0] as u64);
+                0
+            }
+            EE_UNITS_CU_BUILD_TARGETS_CLEAR | EE_UNITS_CU_RESET_CITIZEN_QUEUE => {
+                (*u.cx()).mCitizenBuildQueue.clear();
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_PUSH_FRONT => {
+                (*u.cx()).mCitizenBuildQueue.insert(0, a as usize as _);
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_PUSH_BACK => {
+                (*u.cx()).mCitizenBuildQueue.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_ERASE_AT => {
+                (*u.cx()).mCitizenBuildQueue.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_CITIZEN_POP_FRONT => {
+                (*u.cx()).mCitizenBuildQueue.remove(0);
+                0
+            }
+            EE_UNITS_CU_DUMP_QUEUE_SIZE => {
+                let c = &*u.cx();
+                (if b == 0 { c.mBuildQueue.len() } else { c.mCitizenBuildQueue.len() }) as i64
+            }
+            EE_UNITS_CU_IGNORED_CLEAR => {
+                (*u.cx()).mIgnoredTargets.clear();
                 0
             }
             EE_UNITS_CU_RESET_BOUNDED_PATH_TILES => {
@@ -2535,6 +2567,31 @@ pub(crate) unsafe fn dop_view(
                 REPAIR_RESEARCH.with_borrow(|v| (*u.cx()).mBuildQueue.assign(v));
                 0
             }
+            EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => {
+                (*u.cx()).mCitizenBuildQueue.clear();
+                0
+            }
+            EE_UNITS_DOP_CITIZEN_COUNT => (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_DOP_CITIZEN_REFERENCE => {
+                crate::units::cu_fwd_view::unit_reference((*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_DOP_IGNORED_TARGETS_CLEAR => {
+                (*u.cx()).mIgnoredTargets.clear();
+                0
+            }
+            EE_UNITS_DOP_IGNORED_TARGETS_PUSH => {
+                let v = std::slice::from_raw_parts(a as usize as *const i64, 6);
+                (*u.cx()).mIgnoredTargets.push(crate::world::unit_fields::EeUnitsIgnoredTarget {
+                    mTileX: v[0] as c_long,
+                    mTileY: v[1] as c_long,
+                    mFromX: v[2] as c_long,
+                    mFromY: v[3] as c_long,
+                    mUnitID: v[4] as c_ulong,
+                    mTime: v[5] as c_ulong,
+                });
+                0
+            }
             EE_UNITS_DOP_CARGO_CLEAR => {
                 (*u.cx()).mCargo.clear();
                 0
@@ -2874,6 +2931,7 @@ pub(crate) unsafe fn save_view(
 ) -> Option<i32> {
     use crate::units::dop_load::*;
     use crate::units::dop_save::*;
+    use crate::units::unit_load::EE_UNITS_UNIT_LOAD_SET;
     let l = layout();
     let u = U(unit, l);
     // SAFETY: the caller's contract: each statement reads or writes a member of the live unit, as its C++ did
@@ -2882,6 +2940,29 @@ pub(crate) unsafe fn save_view(
             EE_UNITS_DOPS_TURRET_ANGLE => io.f = *(*u.cx()).mTurretAngles.add(index as usize),
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT => io.i = goals::unit_queues(unit).len() as i64,
             EE_UNITS_DOPS_HAS_HERD => io.i = i64::from(!(*u.cx()).mHerd.is_null()),
+            // units round 18: the citizen queue and the ignored targets are Rust-owned arrays
+            EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE => io.i = (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_DOPS_CITIZEN_VALID => {
+                let target = (*u.cx()).mCitizenBuildQueue.as_slice()[index as usize] as u64;
+                io.i = i64::from((*U(target, l).rts()).mIsValid)
+            }
+            EE_UNITS_DOPS_CITIZEN_ID => {
+                let target = (*u.cx()).mCitizenBuildQueue.as_slice()[index as usize] as u64;
+                io.i = ulong((*U(target, l).rts()).mUnitID)
+            }
+            EE_UNITS_DOPS_IGNORED_COUNT => io.i = (*u.cx()).mIgnoredTargets.len() as i64,
+            EE_UNITS_DOPS_IGNORED_TILE_X => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTileX),
+            EE_UNITS_DOPS_IGNORED_TILE_Y => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTileY),
+            EE_UNITS_DOPS_IGNORED_FROM_X => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mFromX),
+            EE_UNITS_DOPS_IGNORED_FROM_Y => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mFromY),
+            EE_UNITS_DOPS_IGNORED_UNIT_ID => io.i = ulong((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mUnitID),
+            EE_UNITS_DOPS_IGNORED_TIME => io.i = ulong((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTime),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR => {
+                (*u.cx()).mCitizenBuildQueue.clear()
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH => {
+                (*u.cx()).mCitizenBuildQueue.push(io.i as c_ulong as usize as _)
+            }
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => (*u.cx()).mBuildQueue.clear(),
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => {
                 LOAD_SECOND.set(io.i as c_ulong)
