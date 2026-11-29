@@ -104,15 +104,18 @@ macro_rules! raw_array {
 }
 
 raw_array!(EeUnitsComplexUnitArray, *mut EeCxxComplexUnit);
+raw_array!(EeUnitsProductionArray, EeUnitsProductionEntry);
 
 /// The constructor's: every array zeroed.
 pub fn init(f: &mut EeUnitsComplexUnitFields) {
     f.mCargo.init();
+    f.mBuildQueue.init();
 }
 
 /// The destructor's: every array freed.
 pub fn free(f: &mut EeUnitsComplexUnitFields) {
     f.mCargo.free();
+    f.mBuildQueue.free();
 }
 
 /// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.

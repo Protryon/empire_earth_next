@@ -50,9 +50,7 @@ struct EeWorldLayout {
   /// `mPreviousPart`, `mNextPart` (a linked group's parts)
   uint64_t complex_previous_part;
   uint64_t complex_next_part;
-  /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-  /// `mTechnology` (a `long`)
-  uint64_t complex_build_queue;
+  /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
   /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs

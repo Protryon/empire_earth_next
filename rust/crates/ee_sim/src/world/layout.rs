@@ -46,9 +46,7 @@ pub struct EeWorldLayout {
     /// `mPreviousPart`, `mNextPart` (a linked group's parts)
     pub complex_previous_part: u64,
     pub complex_next_part: u64,
-    /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-    /// `mTechnology` (a `long`)
-    pub complex_build_queue: u64,
+    /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
     pub build_entry_stride: u64,
     pub build_entry_technology: u64,
     // ---- behind the members

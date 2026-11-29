@@ -48,7 +48,6 @@ static EEComplexUnit* LoadedComplexUnit(unsigned long inID) { return EEUnitCast<
 static void RestoreLoadedContacts() { ee_units_dop_body(EE_UNITS_DOP_DO_RESTORE_CONTACTS, NULL, NULL, 0, 0); }  // dop_file.rs
 
 // the load's scratch values: the build queue entry's second, the slot of the next held unit or unit variable
-static unsigned long sLoadSecond;
 static size_t sLoadSlot;
 
 // A unit's Load (inLoad) or Save: the Rust body (ee_units unit_load.rs, unit_save.rs) over the records of the unit's
@@ -68,7 +67,6 @@ long EEUnitFile(bool inLoad, RTSUnit* inUnit, int inDepth, unsigned long inMajor
 }
 
 // RepairPointers's locals (the cargo and research kept, the new turret angles)
-static std::vector<EEProductionEntry> sRepairResearch;
 static float* sRepairTurrets;
 
 template <class T> static T* EEDopObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
@@ -97,7 +95,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     EEUnit* theSeen = EEDopObject<EEUnit>(inA);
     switch (inOp) {
     case EE_UNITS_DOP_BASE_REPAIR: return theUnit->EEUnit::RepairPointers((unsigned long)inB, (unsigned long)inC);
-    case EE_UNITS_DOP_BUILD_QUEUE_CLEAR: theUnit->mBuildQueue.clear(); return 0;
     case EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR: theUnit->mCitizenBuildQueue.clear(); return 0;
     case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_GOAL_QUEUE_CLEAR: theUnit->mGoalQueues[(size_t)inB].Clear(); return 0;
@@ -112,9 +109,6 @@ extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, i
     case EE_UNITS_DOP_BUILD_TECH: return (long)static_cast<EEUGRust*>(theGoal)->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1);
     case EE_UNITS_DOP_PLAYER_PATROL_GROUP: return EEDopHandle(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(ee_units_player_body(theUnit->GetPlayer(), EE_UNITS_PLAYER_DO_PATROL_GROUP, (unsigned long)USavedID(theUnit->mPatrolGroup), 0, 0, 0.0f))));
     case EE_UNITS_DOP_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
-    case EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR: sRepairResearch.clear(); return 0;
-    case EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH: sRepairResearch.push_back(theUnit->mBuildQueue[(size_t)inB]); return 0;
-    case EE_UNITS_DOP_BUILD_QUEUE_ASSIGN: theUnit->mBuildQueue = sRepairResearch; return 0;
     case EE_UNITS_DOP_GATHERED_LINK: return EEDopHandle(dynamic_cast<EEUnit*>(gWorld.GetUnit(USavedID(theUnit->mGatheredResource))));
     case EE_UNITS_DOP_HAS_GHOSTS: return EESaveHasGhosts((unsigned long)inB, (unsigned long)inC);
     case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEFindLoadedGhost((unsigned long)inB));
@@ -286,9 +280,6 @@ int32_t EEUnitSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeU
         switch (inIndex) {
         case EE_UNITS_UNIT_LOAD_SET_TURRETS: ee_units_cu_more(EE_UNITS_CUM_DO_RESIZE_TURRETS, theComplex, (int64_t)(unsigned long)((long)io->i), 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL); return 0;
         // dop_load.rs's sections
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR: theComplex->mBuildQueue.clear(); return 0;
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND: sLoadSecond = (unsigned long)io->i; return 0;
-        case EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH: theComplex->mBuildQueue.push_back(EEProductionEntry{(long)io->i, sLoadSecond}); return 0;
         case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR: theComplex->mCitizenBuildQueue.clear(); return 0;
         case EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH: theComplex->mCitizenBuildQueue.push_back(reinterpret_cast<EEUnit*>((unsigned long)io->i)); return 0;
         case EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE: theComplex->mHeldUnits.resize((long)io->i, NULL); return 0;

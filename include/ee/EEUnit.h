@@ -405,7 +405,7 @@ public:
     EETown* FindNearestTown();              // 0x1fa856 (the owner's town (EEPlayer +0x7d0) nearest the unit that contains it: EEMPatrol, EECPUnitManager, EECPCombatManager) (provisional name)
     float DistanceSquaredToTileXY(long inTileX, long inTileY);  // 0x4211d (EEPPatrolGroup::GetNearest; provisional name; u12a_small.rs)
     // inline (out-of-line COMDAT 0x940eb, 26 callers)
-    unsigned long GetBuildQueueSize() { return this->mBuildQueue.size(); }
+    unsigned long GetBuildQueueSize() { return this->mBuildQueue.mCount; }
     // inline (the per-class EnabledChanged/B8 switches and EEUCGate::IsPartLeftOut read the current command through it;
     // provisional name)
     unsigned long GetCommandType() const { return this->mCommand ? this->mCommand->mType : 0; }
@@ -478,7 +478,7 @@ public:
     // 0x269137 (in EEUIFMGMainGroup.cpp after its first user Update, called out of line: defined there):
     // mCitizenBuildQueue[inIndex] (provisional name)
     EEUnit* GetCitizenBuildTarget(unsigned long inIndex) { return this->mCitizenBuildQueue[inIndex]; }
-    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.begin(), this->mBuildQueue.end(), inTechnology) != this->mBuildQueue.end(); }  // 0x937dd (the main group's technology buttons) (provisional name)
+    bool IsResearchQueued(long inTechnology) { return std::find(this->mBuildQueue.mData, this->mBuildQueue.mData + this->mBuildQueue.mCount, inTechnology) != this->mBuildQueue.mData + this->mBuildQueue.mCount; }  // 0x937dd (the main group's technology buttons) (provisional name)
     bool ReleaseHeld(EEComplexUnit* inUnit);  // 0x1fca95: removes inUnit from mHeldUnits
     void FnE123D() {}                         // an empty member (ICF-folded `ret` 0xe123d; EEE2DMarchingIcons::Virtual5C) (provisional name)
     void SetReloadTimer(long inValue) { if (this->mReloadTimer != inValue) this->mReloadTimer = inValue; }  // inline (SetRandomReloadTimer) (provisional name)
@@ -505,7 +505,7 @@ public:
     // Layout (no gaps): the ctor 0x1f5999 (member ctors), its init calls 0x23da8e/0x229706/
     // 0x1fac37, the dtor 0x1f5ba7 (member dtors) and the slots' Load/Save (FSFile Read/Write overloads give the
     // scalar types). Container element types inferred unless a named COMDAT gives them.
-    std::vector<EEProductionEntry> mBuildQueue;  // +0x048 the production queue (8-byte elements: `_Buy` 0x14823b)
+    // +0x048 mBuildQueue: the record's (a Rust-owned array of EEProductionEntry, units round 18)
     std::deque<EEUnit*> mCitizenBuildQueue;  // +0x058 (POD elements; dtor 0x2003a4)
     // +0x06c mCargo: the record's (a Rust-owned array, units round 18)
     EEWaypointList mWaypoints;              // +0x07c the path (a Rust list)

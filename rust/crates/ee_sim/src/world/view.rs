@@ -537,11 +537,9 @@ impl<'t> UnitView<'t> {
         v as i64
     }
     fn build_queue_range(&self) -> (usize, usize) {
-        self.need_complex();
-        let at = self.l().complex_build_queue;
-        let w = std::mem::size_of::<usize>() as u64;
-        // SAFETY: an EEComplexUnit's vector member (begin and end its first two words)
-        unsafe { (pointer(self.object, at), pointer(self.object, at + w)) }
+        let q = &self.complex_fields().mBuildQueue;
+        let begin = q.mData as usize;
+        (begin, begin + q.mCount * std::mem::size_of::<crate::world::unit_fields::EeUnitsProductionEntry>())
     }
     /// `GetBuildQueueSize()`
     pub fn build_queue_len(&self) -> usize {

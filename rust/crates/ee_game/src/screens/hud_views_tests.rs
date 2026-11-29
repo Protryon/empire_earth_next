@@ -23,7 +23,6 @@ struct FakeUnit {
     class: usize,
     complex_unit: usize,
     stats: usize,
-    build_queue: [usize; 3],
     container: usize,
     previous_part: usize,
     goal: usize,
@@ -80,7 +79,6 @@ fn fake_layout(world: usize) -> EeWorldLayout {
         unit_class: offset_of!(FakeUnit, class) as u64,
         unit_complex_unit: offset_of!(FakeUnit, complex_unit) as u64,
         unit_stats: offset_of!(FakeUnit, stats) as u64,
-        complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         complex_container: offset_of!(FakeUnit, container) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_goal_state: offset_of!(FakeUnit, goal) as u64,
@@ -159,7 +157,8 @@ fn hud_reads_over_the_views() {
     citizen.complex.mCargo =
         ee_sim::world::unit_fields::EeUnitsComplexUnitArray { mData: cb as *mut _, mCount: 1, mCapacity: 0 };
     let qb = queue.as_ptr() as usize;
-    citizen.build_queue = [qb, qb + 2 * 2 * std::mem::size_of::<c_long>(), 0];
+    citizen.complex.mBuildQueue =
+        ee_sim::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
     citizen.complex_unit = addr(&*citizen);
     let mut airport = Box::<FakeUnit>::default();
     airport.rts.mObjectKind.mValue = 1;

@@ -131,7 +131,6 @@ void EEWorldLayoutRegister()
     theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
     theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
-    theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);

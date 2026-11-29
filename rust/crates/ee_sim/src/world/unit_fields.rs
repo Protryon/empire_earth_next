@@ -290,6 +290,8 @@ pub struct EeUnitsComplexUnitFields {
     // grows, erases and frees them; the constructor zeroes them, the destructor frees them)
     /// +0x06c the cargo
     pub mCargo: EeUnitsComplexUnitArray,
+    /// +0x048 the production queue
+    pub mBuildQueue: EeUnitsProductionArray,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -341,6 +343,16 @@ pub struct EeUnitsIgnoredTarget {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EeUnitsComplexUnitArray {
     pub mData: *mut *mut EeCxxComplexUnit,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeUnitsProductionArray {
+    pub mData: *mut EeUnitsProductionEntry,
     pub mCount: usize,
     pub mCapacity: usize,
 }

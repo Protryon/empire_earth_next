@@ -24,7 +24,6 @@ struct Fake {
     herd: usize,
     previous_part: usize,
     next_part: usize,
-    build_queue: [usize; 3],
     ptrs: [usize; 10],
     held: [usize; 3],
     vars: [usize; 3],
@@ -82,7 +81,6 @@ fn layout() -> EeWorldLayout {
         complex_herd: offset_of!(Fake, herd) as u64,
         complex_previous_part: offset_of!(Fake, previous_part) as u64,
         complex_next_part: offset_of!(Fake, next_part) as u64,
-        complex_build_queue: offset_of!(Fake, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
         build_entry_flag: std::mem::size_of::<c_long>() as u64,
@@ -227,7 +225,11 @@ fn sections_write_with_the_original_overloads() {
     let held = Box::new([addr(&*a), addr(&*b)]);
     u.held = [addr(&held[0]), addr(&held[0]) + 2 * std::mem::size_of::<usize>(), 0];
     let queue: Box<[c_long; 4]> = Box::new([7, 1, 8, 0]);
-    u.build_queue = [addr(&queue[0]), addr(&queue[0]) + 4 * std::mem::size_of::<c_long>(), 0];
+    u.complex.mBuildQueue = crate::world::unit_fields::EeUnitsProductionArray {
+        mData: addr(&queue[0]) as *mut _,
+        mCount: 2,
+        mCapacity: 0,
+    };
     let n2 = Box::new(Node { data: addr(&*b), prev: 0, next: 0 });
     let n1 = Box::new(Node { data: addr(&*a), prev: 0, next: addr(&*n2) });
     u.contacts_head = addr(&*n1);

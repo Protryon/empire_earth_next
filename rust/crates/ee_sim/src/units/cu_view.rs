@@ -173,8 +173,7 @@ impl U {
     /// A live complex unit.
     unsafe fn queue_len(self) -> u64 {
         // SAFETY: the caller's contract
-        let (begin, end) = unsafe { self.vector(self.1.complex_build_queue) };
-        (end - begin) / self.1.build_entry_stride.max(1)
+        unsafe { (*self.cx()).mBuildQueue.len() as u64 }
     }
     /// `&mBuildQueue[i]`
     ///
@@ -182,7 +181,7 @@ impl U {
     /// A live complex unit.
     unsafe fn entry(self, i: u64) -> u64 {
         // SAFETY: the caller's contract
-        unsafe { self.vector(self.1.complex_build_queue).0 + i * self.1.build_entry_stride }
+        unsafe { (*self.cx()).mBuildQueue.mData as u64 + i * self.1.build_entry_stride }
     }
     /// `mCommand ? mCommand->mType : 0`
     ///
@@ -1156,6 +1155,36 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
                 crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCargo.as_slice()[b as usize] as u64);
+                0
+            }
+            // the build queue (units round 18: a Rust-owned array); an entry's flag is the C++ bool's 0 or 1
+            EE_UNITS_CU_QUEUE_POP_FRONT => {
+                (*u.cx()).mBuildQueue.remove(0);
+                0
+            }
+            EE_UNITS_CU_QUEUE_POP_BACK => {
+                let n = (*u.cx()).mBuildQueue.len();
+                (*u.cx()).mBuildQueue.remove(n - 1);
+                0
+            }
+            EE_UNITS_CU_QUEUE_CLEAR | EE_UNITS_CU_RESET_BUILD_QUEUE => {
+                (*u.cx()).mBuildQueue.clear();
+                0
+            }
+            EE_UNITS_CU_QUEUE_PUSH_BACK => {
+                (*u.cx()).mBuildQueue.push(production_entry(b, c));
+                0
+            }
+            EE_UNITS_CU_QUEUE_PUSH_FRONT => {
+                (*u.cx()).mBuildQueue.insert(0, production_entry(b, c));
+                0
+            }
+            EE_UNITS_CU_QUEUE_ERASE_AT => {
+                (*u.cx()).mBuildQueue.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_COPY_BUILD_QUEUE => {
+                (*u.cx()).mBuildQueue.assign((*o.cx()).mBuildQueue.as_slice());
                 0
             }
             EE_UNITS_CU_RESET_CARGO => {
@@ -2394,8 +2423,18 @@ const CU_VIEW_CATEGORY_RESOURCE: c_ulong = 1;
 
 thread_local! {
     /// `RepairPointers`' kept cargo (its local vector)
+    /// `RepairPointers`' kept research (its local vector)
+    static REPAIR_RESEARCH: std::cell::RefCell<Vec<crate::world::unit_fields::EeUnitsProductionEntry>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// the load's build queue entry's second (its scratch value)
+    static LOAD_SECOND: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
     static REPAIR_CARGO: std::cell::RefCell<Vec<*mut crate::world::unit_fields::EeCxxComplexUnit>> =
         const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `EEProductionEntry{technology, flag != 0}` (the host's EECuEntry)
+fn production_entry(technology: i64, flag: i64) -> crate::world::unit_fields::EeUnitsProductionEntry {
+    crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: technology as c_long, mFlag: c_long::from(flag != 0) }
 }
 
 /// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
@@ -2443,6 +2482,22 @@ pub(crate) unsafe fn dop_view(
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_null()),
             EE_UNITS_DOP_HAS_CLASS => i64::from(!(*u.uf()).mUnitClass.is_null()),
             // the cargo (units round 18: a Rust-owned array; RepairPointers' kept cargo a scratch list)
+            EE_UNITS_DOP_BUILD_QUEUE_CLEAR => {
+                (*u.cx()).mBuildQueue.clear();
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR => {
+                REPAIR_RESEARCH.with_borrow_mut(|v| v.clear());
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH => {
+                REPAIR_RESEARCH.with_borrow_mut(|v| v.push((*u.cx()).mBuildQueue.as_slice()[b as usize]));
+                0
+            }
+            EE_UNITS_DOP_BUILD_QUEUE_ASSIGN => {
+                REPAIR_RESEARCH.with_borrow(|v| (*u.cx()).mBuildQueue.assign(v));
+                0
+            }
             EE_UNITS_DOP_CARGO_CLEAR => {
                 (*u.cx()).mCargo.clear();
                 0
@@ -2778,6 +2833,16 @@ pub(crate) unsafe fn save_view(
             EE_UNITS_DOPS_TURRET_ANGLE => io.f = *(*u.cx()).mTurretAngles.add(index as usize),
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT => io.i = goals::unit_queues(unit).len() as i64,
             EE_UNITS_DOPS_HAS_HERD => io.i = i64::from(!(*u.cx()).mHerd.is_null()),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => (*u.cx()).mBuildQueue.clear(),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => {
+                LOAD_SECOND.set(io.i as c_ulong)
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH => {
+                (*u.cx()).mBuildQueue.push(crate::world::unit_fields::EeUnitsProductionEntry {
+                    mTechnology: io.i as c_long,
+                    mFlag: LOAD_SECOND.get() as c_long,
+                })
+            }
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => (*u.cx()).mCargo.clear(),
             EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH => {
                 (*u.cx()).mCargo.push(io.i as c_ulong as usize as _)

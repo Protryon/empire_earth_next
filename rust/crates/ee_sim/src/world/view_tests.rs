@@ -35,7 +35,6 @@ pub(crate) struct FakeUnit {
     pub(crate) herd: usize,
     pub(crate) previous_part: usize,
     pub(crate) next_part: usize,
-    pub(crate) build_queue: [usize; 3],
 }
 
 const _: () = assert!(
@@ -128,7 +127,6 @@ pub(crate) fn fake_layout() -> EeWorldLayout {
         complex_herd: offset_of!(FakeUnit, herd) as u64,
         complex_previous_part: offset_of!(FakeUnit, previous_part) as u64,
         complex_next_part: offset_of!(FakeUnit, next_part) as u64,
-        complex_build_queue: offset_of!(FakeUnit, build_queue) as u64,
         build_entry_stride: 2 * std::mem::size_of::<c_long>() as u64,
         build_entry_technology: 0,
         action_type: 0,
@@ -259,7 +257,8 @@ pub(crate) fn fixture() -> Fixture {
     f.cargo_list[0] = addr(&*f.cargo);
     let queue: &'static [c_long; 4] = Box::leak(Box::new([40, 1, 41, 0]));
     let qb = queue.as_ptr() as usize;
-    f.soldier.build_queue = [qb, qb + 4 * std::mem::size_of::<c_long>(), 0];
+    f.soldier.complex.mBuildQueue =
+        crate::world::unit_fields::EeUnitsProductionArray { mData: qb as *mut _, mCount: 2, mCapacity: 0 };
     f.soldier.next_part = addr(&*f.cargo);
     f.soldier.complex.mCurrentResearch = 40;
     f.class.fields.mTechnology = 12;

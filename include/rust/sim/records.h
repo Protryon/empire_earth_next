@@ -2089,6 +2089,22 @@ struct EeUnitsComplexUnitArray {
   size_t mCapacity;
 };
 
+/// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
+/// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
+/// build entry stride and offsets are derived from it (layout.rs).
+struct EEProductionEntry {
+  long mTechnology;
+  long mFlag;
+};
+
+/// A Rust-owned array of `EEProductionEntry` (units round 18: `mBuildQueue`; was a `std::vector`), as
+/// [`EeUnitsComplexUnitArray`].
+struct EeUnitsProductionArray {
+  EEProductionEntry *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// `EEComplexUnit`'s plain members (ee/EEUnit.h), in the class's order, then its pointer members (units round 10: the
 /// C++ reads them by name, typed `class X*`; the layout's offsets of them are derived here, layout.rs); then (units round
 /// 12) its collision tile and effect handles; then (units round 17) its points, orientations, color and patrol group;
@@ -2280,6 +2296,8 @@ struct EeUnitsComplexUnitFields {
   EeUnitsPatrolGroup *mPatrolGroup;
   /// +0x06c the cargo
   EeUnitsComplexUnitArray mCargo;
+  /// +0x048 the production queue
+  EeUnitsProductionArray mBuildQueue;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
@@ -2698,14 +2716,6 @@ struct EeUnitsUnitClassUpgradeLinks {
   class EESoundObject *mDeathSound;
   class EESoundObject *mAcknowledgeSounds[2];
   class EESoundObject *mSelectionSounds[2];
-};
-
-/// `EEComplexUnit::mBuildQueue`'s element (units round 11: the C++ `EEProductionEntry`, rust/cbindgen.toml's rename): a
-/// queued research or production order, its technology and its player flag (0x1f5f97 pushes the pair). The layout's
-/// build entry stride and offsets are derived from it (layout.rs).
-struct EEProductionEntry {
-  long mTechnology;
-  long mFlag;
 };
 
 /// `EEComplexUnit::mIgnoredTargets`' element (units round 11: the C++ `EEComplexUnitAttacker`, rust/cbindgen.toml's
