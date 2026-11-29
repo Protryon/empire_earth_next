@@ -17,7 +17,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 11ab55 11b54e RTS Engine/Graphics/RTSMouse.cpp
 11b844 121c78 Empire Earth/Map/EEMap.cpp
 121c78 1240b3 RTS Engine/Map/RTSMap.cpp
-1245bb 1248f6 RTS Engine/Map/RTSTile.cpp
 124ee2 1497f4 Empire Earth/Empire Earth/Empire Earth.cpp
 
 147dfd 148291 RTS Engine/RTS Engine/RTSWorld.cpp

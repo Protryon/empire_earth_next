@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "rust/base/records.h"
+#include "rust/render/records.h"
 #include "lle/LowLevelEngineCore.h"
 #include "lle/GE2DPoint.h"
 #include "lle/GE3DPoint.h"
@@ -21,6 +22,7 @@ static_assert(sizeof(GE3DLine) == sizeof(EeGe3DLine) && alignof(GE3DLine) == ali
 static_assert(sizeof(GE3DPlane) == sizeof(EeGe3DPlane) && alignof(GE3DPlane) == alignof(EeGe3DPlane), "GE3DPlane is its Rust mirror EeGe3DPlane");
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && alignof(GETransformation) == alignof(EeGeTransformation), "GETransformation is its Rust mirror EeGeTransformation");
 static_assert(sizeof(GEQuaternion) == sizeof(EeGeQuaternion) && alignof(GEQuaternion) == alignof(EeGeQuaternion), "GEQuaternion is its Rust mirror EeGeQuaternion");
+static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 
 /// A paint action's record (opaque to C++; the action's record holds it: `game_actions.rs`).
 struct EeScreensSeaPaint;
@@ -624,6 +626,17 @@ struct EeRtsPhysicsFields {
   bool mStopThread;
   /// (= true before the thread starts)
   bool mSlowPlayback;
+  /// the ctor's graphics (the loop sets its `mRenderNow`)
+  class RTSGraphics *mGraphics;
+  /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
+  class TSThread *mThread;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mStartThreadMainLoop;
+  class TSEvent *mThreadDone;
+  class TSEvent *mTimerTick;
+  /// the ctor's timer
+  struct EeTimeTimer *mTimer;
+  class TSCriticalSection *mServerMessageQueueLock;
 };
 
 /// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
@@ -653,6 +666,20 @@ struct EeRtsGraphicsFields {
   unsigned long mLobbySecondaryHeight;
   /// RenderLobby: `TMGetTime` of the last ShowScene
   unsigned long mLobbyShownTime;
+  /// (named by the ctor's asserts)
+  class TSThread *mThread;
+  class GERasterizer *mRasterizer;
+  /// (named by the ctor's asserts)
+  class TSEvent *mRenderNow;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mThreadDone;
+  class RTSMouse *mMouse;
+  /// the screen's secondary surface
+  class GESurface *mSurface;
+  class GESurface *mU38;
+  class UIManager *mUIManager;
+  /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
+  class GESurface *mLobbyFrame;
 };
 
 /// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
@@ -670,6 +697,16 @@ struct EeRtsMouseFields {
   bool mShiftMode;
   bool mBA2;
   bool mIsFrozen;
+  /// the unit calamities pick the unit under it
+  GE2DPoint mPosition;
+  /// the bounds the position is clamped to (SetBounds)
+  GERectangle mBounds;
+  /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
+  /// pictures, the in-frame and just-loaded flags)
+  struct EeGfxMouseFrame *mFrame;
+  /// (named by the ctor's asserts)
+  class TSCriticalSection *mRenderLock;
+  class TSCriticalSection *mInputLock;
 };
 
 /// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
