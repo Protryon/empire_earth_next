@@ -296,12 +296,20 @@ pub unsafe extern "C" fn ee_gamecpp_cheats_parse(
 
 // ---- the app profile's cheat sweep's C++ calls (TEST ONLY: ee_game app cheat_capture.rs)
 
+/// `gCheatCodes->mRust` (EECheatCodes has no vtable: its first member).
+pub(crate) fn game_cheats() -> *const EeAppCheats {
+    // SAFETY: the cheat codes global (made at start-up) and its first member
+    unsafe { *(*std::ptr::addr_of!(super::globals::gCheatCodes) as *const *const EeAppCheats) }
+}
+
 unsafe extern "C" fn sweep_parse(_: *mut c_void, line: *const c_char, code: *mut c_long, parameter: *mut c_long) {
-    h(O::DcParse, 0, &[line as usize as i64, code as usize as i64, parameter as usize as i64]);
+    // SAFETY: the sweep's text and outputs
+    unsafe { ee_gamecpp_cheats_parse(game_cheats(), line, code, parameter) };
 }
 
 unsafe extern "C" fn sweep_apply(_: *mut c_void, code: c_long, player: c_long, parameter: c_long) {
-    h(O::DcApply, 0, &[code as i64, player as i64, parameter as i64]);
+    // SAFETY: the game's cheats
+    unsafe { ee_gamecpp_cheats_apply(game_cheats(), code, player, parameter) };
 }
 
 unsafe extern "C" fn sweep_set_enabled(_: *mut c_void, on: bool) -> bool {

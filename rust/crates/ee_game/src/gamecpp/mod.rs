@@ -613,7 +613,6 @@ pub enum EeGameCpp {
     BehaviorAt,
     BuildGate,
     CanPlace,
-    CheatApply,
     CivRequestUpgrades,
     ClientFastLockEnter,
     ClientFastLockLeave,
@@ -2156,8 +2155,6 @@ pub enum EeGameCpp {
     DcMultiplayer,
     DcChatLog,
     DcClosestTile,
-    DcParse,
-    DcApply,
     DcSwapCheatsEnabled,
     // EECivilization.cpp (civilization.rs)
     DvListCount,

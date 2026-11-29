@@ -1132,7 +1132,16 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             }
         }
         EE_NETMSG_PACT_CHEAT => {
-            h(O::CheatApply, 0, &[i[1], prts(pl).mPlayerID as i64, i[2]]);
+            let cheats = super::cheats::game_cheats();
+            // SAFETY: the game's cheats
+            unsafe {
+                super::cheats::ee_gamecpp_cheats_apply(
+                    cheats,
+                    i[1] as c_long,
+                    prts(pl).mPlayerID as c_long,
+                    i[2] as c_long,
+                )
+            };
         }
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,

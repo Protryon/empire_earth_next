@@ -275,10 +275,6 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DcSetHitPoints: B_UN->SetHitPoints((long)a[0]);
         break;
     // the app profile's cheat sweep (TEST ONLY)
-    case O::DcParse: gCheatCodes->ParseCheatCode(UWideString((const char*)a[0]), *(long*)a[1], *(long*)a[2]);
-        break;
-    case O::DcApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)a[1], (long)a[2]);
-        break;
     case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
     case O::DvPurchased: return P64(&B_CV->mPurchasedUpgrades);
     case O::DvDeferred: return P64(&B_CV->mDeferredUpgrades);
