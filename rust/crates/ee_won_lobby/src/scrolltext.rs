@@ -211,6 +211,9 @@ impl EeWonScrollText {
                 gcall(a, G::DrawString, x, y, n, 0, b);
                 0
             }
+            // `g.GetFont()->GetHeight()`, `g.GetFont()->GetStringWidth(*(const GUIString*)b)`
+            Op::FontHeight => crate::widgets::graphics_font_height(a) as i32 as isize,
+            Op::StringWidth => crate::widgets::graphics_string_width(a, b) as i32 as isize,
             // SAFETY: the game's Graphics (its record first)
             Op::Color => (unsafe { (*(a as *const ee_won_gui::gfxrun::EeWonGraphics)).st.color }) as isize,
             _ => return None,

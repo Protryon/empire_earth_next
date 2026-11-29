@@ -1,6 +1,6 @@
 //! The lobby logic objects' one outward call table (R6 WON round 20): every C++ call a Rust lobby logic object
 //! makes (the model's objects, the events, the `Lobby*` helpers, the dialogs, the ops) is one op code of a single
-//! host function, `ee_won_lobbycpp_call` in `WONLobby/LobbyLogicHost.cpp`. An op is a run of C++ calls with no
+//! host function, `ee_won_lobbycpp_call` in `WONLobby/WONLobbyPrv.cpp`. An op is a run of C++ calls with no
 //! decision between them (the original's statements in order), so the host stays a switch of short cases.
 //!
 //! The object pointers the ops take and return (`LobbyGame*`, `LobbyClient*`, `ReadBuffer*`, events) are opaque
