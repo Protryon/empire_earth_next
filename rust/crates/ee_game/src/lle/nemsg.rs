@@ -57,6 +57,33 @@ pub unsafe extern "C" fn ee_ne_cpp_register(calls: *const EeNeCppCalls) {
     CPP.store(calls as *mut EeNeCppCalls, Ordering::Release);
 }
 
+/// A game message's export calls when they are not the game's (tests/net's ne_message_test stands in a game
+/// message of its own); NULL: `EEMRecord`'s (gamecpp mrecord.rs).
+#[repr(C)]
+pub struct EeNeGameCalls {
+    /// `ExportSize()`
+    pub export_size: unsafe extern "C" fn(message: *mut c_void) -> c_ulong,
+    /// `ExportMessage(out, size)`
+    pub export: unsafe extern "C" fn(message: *mut c_void, out: *mut *mut u8, size: *mut c_ulong),
+}
+
+static GAME: AtomicPtr<EeNeGameCalls> = AtomicPtr::new(core::ptr::null_mut());
+
+/// Registers a game message's export calls in place of `EEMRecord`'s (the drivers' stand-in game messages).
+///
+/// # Safety
+/// `calls` lives as long as the program.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ne_game_register(calls: *const EeNeGameCalls) {
+    GAME.store(calls as *mut EeNeGameCalls, Ordering::Release);
+}
+
+fn game() -> Option<&'static EeNeGameCalls> {
+    let g = GAME.load(Ordering::Acquire);
+    // SAFETY: a registered table lives as long as the program
+    (!g.is_null()).then(|| unsafe { &*g })
+}
+
 fn cpp() -> &'static EeNeCppCalls {
     let c = CPP.load(Ordering::Acquire);
     assert!(!c.is_null(), "NEMessage::RegisterKnownMessages has not run");
@@ -196,7 +223,11 @@ pub fn is_response(m: usize, other: usize) -> bool {
 pub fn export_size(m: usize) -> c_ulong {
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => super::netrecord::export_size(&mut super::netrecord::Native, m),
-        _ => crate::gamecpp::mrecord::ee_gamecpp_msg_export_size(m as *mut c_void),
+        _ => match game() {
+            // SAFETY: the registered call on a live message
+            Some(g) => unsafe { (g.export_size)(m as *mut c_void) },
+            None => crate::gamecpp::mrecord::ee_gamecpp_msg_export_size(m as *mut c_void),
+        },
     }
 }
 
@@ -209,7 +240,10 @@ pub unsafe fn export(m: usize, out: *mut *mut u8, size: *mut c_ulong) {
     unsafe {
         match kind(m) {
             EE_NETMSG_KIND_ENGINE => super::netrecord::export(&mut super::netrecord::Native, m, out, size),
-            _ => crate::gamecpp::mrecord::ee_gamecpp_msg_export(m as *mut c_void, out, size),
+            _ => match game() {
+                Some(g) => (g.export)(m as *mut c_void, out, size),
+                None => crate::gamecpp::mrecord::ee_gamecpp_msg_export(m as *mut c_void, out, size),
+            },
         }
     }
 }
