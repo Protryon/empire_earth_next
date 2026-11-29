@@ -19,16 +19,6 @@ UString gRTSPhysicsDataKey("RTSPhysics Data");
 // The shims physics.rs calls (PhysicsCpp)
 extern "C" {
 EeRtsPhysicsFields* ee_rtsphyscpp_fields(RTSPhysics* inPhysics) { return inPhysics; }
-void** ee_rtsphyscpp_thread_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mThread); }
-void** ee_rtsphyscpp_created_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mThreadCreated); }
-void** ee_rtsphyscpp_start_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mStartThreadMainLoop); }
-void** ee_rtsphyscpp_done_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mThreadDone); }
-void** ee_rtsphyscpp_tick_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mTimerTick); }
-void** ee_rtsphyscpp_lock_slot(RTSPhysics* inPhysics) { return reinterpret_cast<void**>(&inPhysics->mServerMessageQueueLock); }
-void ee_rtsphyscpp_set_graphics(RTSPhysics* inPhysics, RTSGraphics* inGraphics) { inPhysics->mGraphics = inGraphics; }
-void* ee_rtsphyscpp_render_now(RTSPhysics* inPhysics) { return inPhysics->mGraphics->mRenderNow; }
-void ee_rtsphyscpp_set_timer(RTSPhysics* inPhysics, EeTimeTimer* inTimer) { inPhysics->mTimer = inTimer; }
-void* ee_rtsphyscpp_timer(RTSPhysics* inPhysics) { return inPhysics->mTimer; }
 const char* ee_rtsphyscpp_thread_name() { return gPhysicsThreadName; }
 uint32_t ee_rtsphyscpp_random_seed(RTSPhysics* inPhysics) { return inPhysics->mRandom.GetSeed(); }
 void ee_rtsphyscpp_set_random_seed(RTSPhysics* inPhysics, uint32_t inSeed) { inPhysics->mRandom.SetSeed(inSeed); }
@@ -52,11 +42,6 @@ unsigned long ee_rtsphyscpp_cts_processed() { return gCommunications->GetNumberO
 unsigned long ee_rtsphyscpp_current_ct() { return gCommunications->GetCurrentCommunicationsTick(); }
 void ee_rtsphyscpp_debug_out(const char* inText) { ESDebugOut("%s", inText); }
 
-// an FSFile's typed reads and writes (the RTS Engine's Rust bodies)
-long ee_rtscpp_read_ulong(FSFile* inFile, unsigned long* outValue) { return inFile->Read(*outValue); }
-long ee_rtscpp_read_bool(FSFile* inFile, bool* outValue) { return inFile->Read(*outValue); }
-long ee_rtscpp_read_float(FSFile* inFile, float* outValue) { return inFile->Read(*outValue); }
+// an FSFile's write of an unsigned long (rts units.rs)
 long ee_rtscpp_write_ulong(FSFile* inFile, unsigned long inValue) { return inFile->Write(inValue); }
-long ee_rtscpp_write_bool(FSFile* inFile, bool inValue) { return inFile->Write(inValue); }
-long ee_rtscpp_write_float(FSFile* inFile, float inValue) { return inFile->Write(inValue); }
 }

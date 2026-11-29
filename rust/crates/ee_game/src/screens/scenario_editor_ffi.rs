@@ -6,15 +6,6 @@ use core::ffi::c_long;
 use crate::screens::menus_ffi::Form;
 use crate::screens::scenario_editor::SeHost;
 
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_void;
-
-    extern "C" {
-        pub fn ee_screenscpp_se(form: *mut c_void, entity: *mut c_void, op: u32, a: u32, b: u32) -> u32;
-    }
-}
-
 struct Editor<'a>(&'a mut Form);
 
 impl SeHost for Editor<'_> {
@@ -30,7 +21,18 @@ impl SeHost for Editor<'_> {
         {
             return r;
         }
-        unsafe { sys::ee_screenscpp_se(self.0 .0, self.0 .1, op, a, b) }
+        // (once EESEEvents.cpp's ee_screenscpp_se)
+        use crate::screens::scenario_editor::{EE_SCREENS_SE_OP_IN_EDITOR, EE_SCREENS_SE_OP_OPEN_CIV_BUILDER};
+        match op {
+            EE_SCREENS_SE_OP_IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as u32,
+            EE_SCREENS_SE_OP_OPEN_CIV_BUILDER => crate::screens::editor_sefmx::cpp(
+                crate::screens::editor_sefmx::EE_SCREENS_SEFMX_OPEN_CIV_BUILDER,
+                [0, form, 0],
+                &mut [0; 4],
+                &mut [0.0; 4],
+            ) as u32,
+            _ => 0,
+        }
     }
     fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
         crate::screens::editor_direct::se_text(self.0 .1, which, arg)

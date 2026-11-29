@@ -16,10 +16,14 @@ class TSCriticalSection;
 struct EeGfxMouseFrame;                      // ee_gfx mouse_frame.rs
 
 // LLE round 8: the bodies are Rust (ee_game rts mouse.rs); the plain members are its record EeRtsMouseFields, a base
-// (mSensitivity, mDesktopHeight, mDesktopWidth, mWheel, mPointer, mOverlay, mShiftMode, mBA2, mIsFrozen).
+// (mSensitivity, mDesktopHeight, mDesktopWidth, mWheel, mPointer, mOverlay, mShiftMode, mBA2, mIsFrozen, then the
+// original's +0x04 mPosition, +0x14 mBounds (GERectangle's operator= order top/left/bottom/right: +0x20/+0x18/+0x14/
+// +0x1c), the frame (ee_gfx mouse_frame.rs: the drawn position +0x0c, the save-under records +0x24/+0x38, the ten
+// pointer pictures +0x4c, the frame's pointer +0x74, the in-frame and just-loaded flags +0xa1, +0xa3) and +0x78
+// mRenderLock, +0x7c mInputLock).
 class RTSMouse : public EeRtsMouseFields {
 public:
-    RTSMouse() : mFrame(ee_gfx_mouse_frame_new()) { ee_rts_mouse_construct(this); }
+    RTSMouse() { this->mFrame = ee_gfx_mouse_frame_new(); ee_rts_mouse_construct(this); }
     virtual ~RTSMouse();                    // +0x00 (??_G 0x11acbe)
     // +0x04 0x11b02b (calls inScreen's GetCurrentMode; EEGraphics passes the game screen; returns the load result)
     virtual long Load(GEScreen* inScreen) { return ee_rts_mouse_load(this, inScreen); }
@@ -37,17 +41,6 @@ public:
     // inline: Open 0x266038 loads gMouse once as `this` for the store and ClampPosition
     void SetPosition(const GE2DPoint& inPosition) { this->mPosition = inPosition; ee_gfx_mouse_clamp(reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<const EeGeRectangle*>(&this->mBounds)); }
 
-    GE2DPoint mPosition;                    // +0x04 (provisional name; the unit calamities pick the unit under it)
-    // +0x14: the bounds the position is clamped to (SetBounds; GERectangle's operator= order top/left/bottom/right:
-    // +0x20/+0x18/+0x14/+0x1c) (provisional name)
-    GERectangle mBounds;
-    // port (R4.4, twenty-sixth round): the frame's state, ee_gfx mouse_frame.rs's: the drawn position (+0x0c), the two
-    // save-under records (+0x24/+0x38, each a rectangle and a 32x32 surface; BeginFrame swaps the current and
-    // previous, +0x80/+0x84), the ten pointer pictures (+0x4c; EEMouse's fourteen, +0xa8, after them), the frame's
-    // pointer (+0x74), the in-frame and just-loaded flags (+0xa1, +0xa3)
-    EeGfxMouseFrame* mFrame;
-    TSCriticalSection* mRenderLock;         // +0x78
-    TSCriticalSection* mInputLock;          // +0x7c
 };
 
 #endif

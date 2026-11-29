@@ -928,9 +928,7 @@ mod sys {
 
     extern "C" {
         pub fn ee_screenscpp_sempx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_seelx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seupx(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
-        pub fn ee_screenscpp_sex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
         pub fn ee_screenscpp_seex(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32;
     }
 }
@@ -945,25 +943,6 @@ fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
             EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
             _ => return None,
         }
-    }
-    Some(0)
-}
-
-/// The events' statements on the scenario's `mShowDebugIDs` (were `ee_screenscpp_sex` cases: read, set to i0 != 0).
-fn sex_record(op: u32, i: &[i32; 4]) -> Option<i32> {
-    use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER, EE_SCENARIO_EN_MANAGER_FIELDS};
-    if op != EE_SCREENS_SEX_DEBUG_IDS && op != EE_SCREENS_SEX_SET_DEBUG_IDS {
-        return None;
-    }
-    let m = element_record(EE_SCENARIO_EN_MANAGER, 0);
-    let f = element_record(EE_SCENARIO_EN_MANAGER_FIELDS, m) as usize
-        as *mut ee_sim::scenario::manager::EeScenarioManagerFields;
-    // SAFETY: the world's live scenario manager's record
-    unsafe {
-        if op == EE_SCREENS_SEX_DEBUG_IDS {
-            return Some((*f).mShowDebugIDs as i32);
-        }
-        (*f).mShowDebugIDs = i[0] != 0;
     }
     Some(0)
 }
@@ -984,9 +963,165 @@ macro_rules! statements {
     };
 }
 statements!(sempx, ee_screenscpp_sempx, sempx_record);
-statements!(seelx, ee_screenscpp_seelx);
 statements!(seupx, ee_screenscpp_seupx);
-statements!(sex, ee_screenscpp_sex, sex_record);
+
+/// The elevation tab's picks (once EEUIFSEElevation.cpp's sSeelxPoint, sSeelxX, sSeelxY): the ground point's x and
+/// y, the tile's.
+#[cfg(not(test))]
+static SEELX_PICK: std::sync::Mutex<(f32, f32, c_long, c_long)> = std::sync::Mutex::new((0.0, 0.0, 0, 0));
+
+/// The elevation tab's statements (once EEUIFSEElevation.cpp's `ee_screenscpp_seelx`): the sliders' range and value
+/// on the toolkit's Rust objects, the current form, the view's test, the brush group's highlight, the ground and
+/// tile picks (gamecpp utilities.rs); the controls made in C++, the mouse and the font are the form host's
+/// (`EE_SCREENS_SEFMX_SEELX` plus the op).
+#[cfg(not(test))]
+pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    use ee_ui::direct;
+    use ee_ui::sliderobj::EeUiSliderCall as S;
+    let slider = |call: S, a: isize| direct::slider_call(p[0] as direct::Cpp, call, a, 0).unwrap_or(0);
+    let brushes = |x: &mut Sefmx| {
+        let form = form_rust(x, p[0]);
+        // SAFETY: the editor form's Rust object
+        unsafe {
+            crate::screens::editor_form_ffi::ee_screens_sefm_get(
+                form as *const crate::screens::editor_form_ffi::EeScreensSeForm,
+                crate::screens::editor_form::EE_SCREENS_SEFM_BRUSH_GROUP,
+            ) as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup
+        }
+    };
+    let pick = || *SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
+    match op {
+        EE_SCREENS_SEELX_SLIDER_RANGE => {
+            direct::slider_call(p[0] as direct::Cpp, S::SetRange, 0, i[0] as c_ulong as isize);
+            0
+        }
+        EE_SCREENS_SEELX_SLIDER_MAX => slider(S::MaxRange, 0) as c_long as i32,
+        EE_SCREENS_SEELX_SLIDER_SET => {
+            slider(S::SetCurrentRangeValue, i[0] as c_ulong as isize);
+            0
+        }
+        EE_SCREENS_SEELX_SLIDER_VALUE => slider(S::CurrentRangeValue, 0) as c_long as i32,
+        EE_SCREENS_SEELX_SLIDER_PAGE => {
+            slider(S::SetPageSize, 1);
+            0
+        }
+        EE_SCREENS_SEELX_IS_CURRENT => {
+            let form = p[0] as direct::Cpp;
+            let current = direct::manager_call(
+                direct::manager_of(form),
+                ee_ui::managerobj::EeUiManagerCall::CurrentForm,
+                0,
+                0,
+                0,
+            );
+            (current as usize == p[0]) as i32
+        }
+        EE_SCREENS_SEELX_VIEW_HOLDS => {
+            let side = |op: u32| fl(&mut cpp, op, [0; 3], [0; 4]);
+            let (l, t) = (side(EE_SCREENS_SEFMX_VIEW_LEFT), side(EE_SCREENS_SEFMX_VIEW_TOP));
+            let (r, b) = (side(EE_SCREENS_SEFMX_VIEW_RIGHT), side(EE_SCREENS_SEFMX_VIEW_BOTTOM));
+            // GERectangle::Contains: the edges included
+            (f[0] >= l && f[0] <= r && f[1] >= t && f[1] <= b) as i32
+        }
+        EE_SCREENS_SEELX_HIGHLIGHT_SHOWN => {
+            let g = brushes(&mut cpp);
+            // SAFETY: the form's live brush group (its record)
+            unsafe { (*g).highlight_shown = i[0] != 0 };
+            0
+        }
+        EE_SCREENS_SEELX_SET_HIGHLIGHT => {
+            let g = brushes(&mut cpp);
+            // SAFETY: as above
+            unsafe { crate::screens::editor_seplx::ee_screens_sebr_group_highlight(g, f[0], f[1], i[0] != 0) };
+            0
+        }
+        EE_SCREENS_SEELX_POINT => {
+            let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
+            let mut tile = core::ptr::null_mut();
+            let mut point = ee_base::math::types::Ge3DPoint::default();
+            crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+                (&at as *const ee_base::math::types::Ge2DPoint).cast(),
+                &mut tile,
+                (&mut point as *mut ee_base::math::types::Ge3DPoint).cast(),
+                false,
+            );
+            let mut k = SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
+            (k.0, k.1) = (point.x, point.y);
+            0
+        }
+        EE_SCREENS_SEELX_POINT_X => {
+            f[0] = pick().0;
+            0
+        }
+        EE_SCREENS_SEELX_POINT_Y => {
+            f[0] = pick().1;
+            0
+        }
+        EE_SCREENS_SEELX_TILE => {
+            let at = ee_base::math::types::Ge2DPoint { x: f[0], y: f[1] };
+            let mut tile = core::ptr::null_mut();
+            let (mut x, mut y): (c_long, c_long) = (0, 0);
+            crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
+                (&at as *const ee_base::math::types::Ge2DPoint).cast(),
+                &mut tile,
+                &mut x,
+                &mut y,
+                false,
+            );
+            let mut k = SEELX_PICK.lock().unwrap_or_else(|e| e.into_inner());
+            (k.2, k.3) = (x, y);
+            0
+        }
+        EE_SCREENS_SEELX_TILE_X => pick().2 as i32,
+        EE_SCREENS_SEELX_TILE_Y => pick().3 as i32,
+        _ => cpp(EE_SCREENS_SEFMX_SEELX + op, p, i, f),
+    }
+}
+
+#[cfg(not(test))]
+/// The editor events' statements (once EESEEvents.cpp's `ee_screenscpp_sex`): the debug-ids flag on the scenario
+/// manager's record, the place combo box's fill and first line, the tri-state check box's id and state on the
+/// toolkit's Rust objects; the actions made in C++ and the exit question are the form host's (`EE_SCREENS_SEFMX_SEX`
+/// plus the op).
+pub fn sex(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    use ee_ui::buttonobj::EeUiButtonCall;
+    use ee_ui::comboobj::EeUiComboCall;
+    use ee_ui::direct;
+    let by_id = |id: c_ulong| {
+        direct::form_call(p[1] as direct::Cpp, ee_ui::formobj::EeUiFormCall::ControlById, id as isize, 0) as direct::Cpp
+    };
+    match op {
+        EE_SCREENS_SEX_DEBUG_IDS | EE_SCREENS_SEX_SET_DEBUG_IDS => {
+            let m = ee_sim::scenario::entry::manager_fields();
+            if m.is_null() {
+                return 0;
+            }
+            // SAFETY: the live scenario manager's record, no call out while it is read
+            unsafe {
+                if op == EE_SCREENS_SEX_SET_DEBUG_IDS {
+                    (*m).mShowDebugIDs = i[0] != 0;
+                    0
+                } else {
+                    (*m).mShowDebugIDs as i32
+                }
+            }
+        }
+        EE_SCREENS_SEX_PLACE_FILL => {
+            let (label, combo) = (by_id(0x96d), by_id(0x999));
+            super::editor_trigx_ffi::ee_screens_trgx_fill_place(i[0] != 0, label, combo);
+            0
+        }
+        EE_SCREENS_SEX_PLACE_FIRST => {
+            direct::combo_call(by_id(0x999), EeUiComboCall::SetCurrentSelection, 0, 0);
+            0
+        }
+        EE_SCREENS_SEX_CHECK_ID => direct::with_fields(p[0] as direct::Cpp, |r| r.mId).unwrap_or(0) as i32,
+        EE_SCREENS_SEX_CHECK_STATE => {
+            direct::button_call(p[0] as direct::Cpp, EeUiButtonCall::TriCheckState, 0, 0).unwrap_or(0) as i32
+        }
+        _ => cpp(EE_SCREENS_SEFMX_SEX + op, p, i, f),
+    }
+}
 statements!(seex, ee_screenscpp_seex);
 
 /// The elevation tab's host (also the terrain tab's ops from 900): every op composed here.
