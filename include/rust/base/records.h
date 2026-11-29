@@ -12,6 +12,10 @@ struct EeFsMemFile;
 /// One `U2DSparseArrayPointContainer`'s points (opaque to C++), with the scratch list its point lists come back in.
 struct EeSparseArray;
 
+/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
+/// platform's timer thread, so every field is atomic (the original raced on plain fields).
+struct EeTimeTimer;
+
 /// A texture's frames and the size of the surfaces they go into (frame 0's, or its "ee:surface" text).
 struct EeOfTexture;
 

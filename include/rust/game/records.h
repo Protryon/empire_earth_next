@@ -615,6 +615,17 @@ struct EeRtsPhysicsFields {
   bool mStopThread;
   /// (= true before the thread starts)
   bool mSlowPlayback;
+  /// the ctor's graphics (the loop sets its `mRenderNow`)
+  class RTSGraphics *mGraphics;
+  /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
+  class TSThread *mThread;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mStartThreadMainLoop;
+  class TSEvent *mThreadDone;
+  class TSEvent *mTimerTick;
+  /// the ctor's timer
+  EeTimeTimer *mTimer;
+  class TSCriticalSection *mServerMessageQueueLock;
 };
 
 /// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
@@ -644,6 +655,20 @@ struct EeRtsGraphicsFields {
   unsigned long mLobbySecondaryHeight;
   /// RenderLobby: `TMGetTime` of the last ShowScene
   unsigned long mLobbyShownTime;
+  /// (named by the ctor's asserts)
+  class TSThread *mThread;
+  class GERasterizer *mRasterizer;
+  /// (named by the ctor's asserts)
+  class TSEvent *mRenderNow;
+  class TSEvent *mThreadCreated;
+  class TSEvent *mThreadDone;
+  class RTSMouse *mMouse;
+  /// the screen's secondary surface
+  class GESurface *mSurface;
+  class GESurface *mU38;
+  class UIManager *mUIManager;
+  /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
+  class GESurface *mLobbyFrame;
 };
 
 /// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.

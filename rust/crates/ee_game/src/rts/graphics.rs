@@ -15,6 +15,8 @@ use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use ee_base::shim::ShimOut;
 
+use crate::rts::cxx::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread, EeCxxUiManager};
+
 /// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -44,27 +46,41 @@ pub struct EeRtsGraphicsFields {
     pub mLobbySecondaryHeight: c_ulong,
     /// RenderLobby: `TMGetTime` of the last ShowScene
     pub mLobbyShownTime: c_ulong,
+    /// (named by the ctor's asserts)
+    pub mThread: *mut EeCxxTsThread,
+    pub mRasterizer: *mut EeCxxGeRasterizer,
+    /// (named by the ctor's asserts)
+    pub mRenderNow: *mut EeCxxTsEvent,
+    pub mThreadCreated: *mut EeCxxTsEvent,
+    pub mThreadDone: *mut EeCxxTsEvent,
+    pub mMouse: *mut EeCxxRtsMouse,
+    /// the screen's secondary surface
+    pub mSurface: *mut EeCxxGeSurface,
+    pub mU38: *mut EeCxxGeSurface,
+    pub mUIManager: *mut EeCxxUiManager,
+    /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
+    pub mLobbyFrame: *mut EeCxxGeSurface,
 }
 
 ee_base::cpp_shims! {
     trait GraphicsCpp;
     fn fields(graphics: usize) -> *mut EeRtsGraphicsFields = ee_rtsgcpp_fields;
-    fn thread_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_thread_slot;
-    fn render_now_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_render_now_slot;
-    fn created_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_created_slot;
-    fn done_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_done_slot;
-    fn rasterizer(graphics: usize) -> usize = ee_rtsgcpp_rasterizer;
-    fn set_rasterizer(graphics: usize, rasterizer: usize) = ee_rtsgcpp_set_rasterizer;
-    fn surface(graphics: usize) -> usize = ee_rtsgcpp_surface;
-    fn set_surface_field(graphics: usize, surface: usize) = ee_rtsgcpp_set_surface_field;
-    fn u38(graphics: usize) -> usize = ee_rtsgcpp_u38;
-    fn set_u38(graphics: usize, surface: usize) = ee_rtsgcpp_set_u38;
-    fn mouse(graphics: usize) -> usize = ee_rtsgcpp_mouse;
-    fn set_mouse(graphics: usize, mouse: usize) = ee_rtsgcpp_set_mouse;
-    fn ui_manager(graphics: usize) -> usize = ee_rtsgcpp_ui_manager;
-    fn set_ui_manager(graphics: usize, manager: usize) = ee_rtsgcpp_set_ui_manager;
-    fn lobby_frame(graphics: usize) -> usize = ee_rtsgcpp_lobby_frame;
-    fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = ee_rtsgcpp_lobby_frame_slot;
+    fn thread_slot(graphics: usize) -> *mut *mut c_void = rust::thread_slot;
+    fn render_now_slot(graphics: usize) -> *mut *mut c_void = rust::render_now_slot;
+    fn created_slot(graphics: usize) -> *mut *mut c_void = rust::created_slot;
+    fn done_slot(graphics: usize) -> *mut *mut c_void = rust::done_slot;
+    fn rasterizer(graphics: usize) -> usize = rust::rasterizer;
+    fn set_rasterizer(graphics: usize, rasterizer: usize) = rust::set_rasterizer;
+    fn surface(graphics: usize) -> usize = rust::surface;
+    fn set_surface_field(graphics: usize, surface: usize) = rust::set_surface_field;
+    fn u38(graphics: usize) -> usize = rust::u38;
+    fn set_u38(graphics: usize, surface: usize) = rust::set_u38;
+    fn mouse(graphics: usize) -> usize = rust::mouse;
+    fn set_mouse(graphics: usize, mouse: usize) = rust::set_mouse;
+    fn ui_manager(graphics: usize) -> usize = rust::ui_manager;
+    fn set_ui_manager(graphics: usize, manager: usize) = rust::set_ui_manager;
+    fn lobby_frame(graphics: usize) -> usize = rust::lobby_frame;
+    fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void = rust::lobby_frame_slot;
     fn thread_name() -> *const c_char = ee_rtsgcpp_thread_name;
     fn handle_message(graphics: usize, message: c_ulong, first: usize, second: usize) = ee_rtsgcpp_handle_message;
     fn render(graphics: usize, draw_mouse: bool, show_scene: bool) = ee_rtsgcpp_render;
@@ -183,6 +199,81 @@ pub trait GraphicsPlat {
     fn time(&mut self) -> c_ulong;
     fn sleep(&mut self, milliseconds: u32);
     fn verify(&mut self, ok: bool, line: c_ulong, expression: &'static [u8]);
+}
+
+/// The calls [`GraphicsCpp`] answers in Rust: the record's pointer members (through the one C++ call, `fields`,
+/// that finds the record in the class).
+#[cfg(not(test))]
+mod rust {
+    use super::*;
+
+    fn f(graphics: usize) -> *mut EeRtsGraphicsFields {
+        GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics)
+    }
+    pub fn thread_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: the live object's record
+        unsafe { addr_of_mut!((*f(graphics)).mThread).cast() }
+    }
+    pub fn render_now_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mRenderNow).cast() }
+    }
+    pub fn created_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mThreadCreated).cast() }
+    }
+    pub fn done_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mThreadDone).cast() }
+    }
+    pub fn lobby_frame_slot(graphics: usize) -> *mut *mut c_void {
+        // SAFETY: as `thread_slot`
+        unsafe { addr_of_mut!((*f(graphics)).mLobbyFrame).cast() }
+    }
+    pub fn rasterizer(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mRasterizer as usize }
+    }
+    pub fn set_rasterizer(graphics: usize, rasterizer: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mRasterizer = rasterizer as *mut EeCxxGeRasterizer };
+    }
+    pub fn surface(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mSurface as usize }
+    }
+    pub fn set_surface_field(graphics: usize, surface: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mSurface = surface as *mut EeCxxGeSurface };
+    }
+    pub fn u38(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mU38 as usize }
+    }
+    pub fn set_u38(graphics: usize, surface: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mU38 = surface as *mut EeCxxGeSurface };
+    }
+    pub fn mouse(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mMouse as usize }
+    }
+    pub fn set_mouse(graphics: usize, mouse: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mMouse = mouse as *mut EeCxxRtsMouse };
+    }
+    pub fn ui_manager(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mUIManager as usize }
+    }
+    pub fn set_ui_manager(graphics: usize, manager: usize) {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mUIManager = manager as *mut EeCxxUiManager };
+    }
+    pub fn lobby_frame(graphics: usize) -> usize {
+        // SAFETY: as `thread_slot`
+        unsafe { (*f(graphics)).mLobbyFrame as usize }
+    }
 }
 
 const OK: c_long = 0;

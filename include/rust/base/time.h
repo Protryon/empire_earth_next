@@ -15,10 +15,6 @@ constexpr static const int EE_TIME_NOT_FOUND = 3;
 
 constexpr static const int EE_TIME_BUSY = 5;
 
-/// `TMTimer`: a system timer that calls a callback or sets an event, once or periodically. The procedure runs on the
-/// platform's timer thread, so every field is atomic (the original raced on plain fields).
-struct EeTimeTimer;
-
 /// `TMTime` (lle/LowLevelEngineCore.h): the local time of day, the month counted from 0.
 struct EeTimeOfDay {
   unsigned long mMonth;
