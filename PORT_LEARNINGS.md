@@ -44355,6 +44355,49 @@ makers (WONShellNew makes the C++ shell classes), the component host's residue (
 scheme and fonts, the id set). The hook layers of ImageComponent, RectangleComponent, ListAreaToolTip,
 ScrollAreaViewport, BrowserComponent and MSButtonBase's text pair; the lobby's 19 (round 47 with lobby/net).
 
+## R6 WON GUI, round 47: WindowManager.cpp's constructors inline, the component services and six classes' overrides Rust (ee_won_gui gamehost.rs; branch rust-wongui47, 2026-11-29)
+
+The round started from rust-wongui46 (86eddfa10). It first merged origin/rust 622ecc854 (WON lobby/net 43) as the commit the coordinator staged as round 46 (37abaf376): LobbyCtrlHost.cpp stays deleted, its WONCompCast sites and ImageTextButton's base paint moved to LobbyNetCtrlHost.cpp, where lobby/net 43 merged that host. The lead alone.
+
+### What moved (`port_metrics.py` 37abaf376 -> 2c3ed610f: cpp_lines -183, files 0, logic -59, classes -1)
+- b584b8969: the constructors and destructors over Rust hosts inline in their headers (InputBox, Label, Splitter, ListItem, ListArea, MultiListArea, MultiListItem, TreeItem, TreeArea, PopupMenu, TextArea, its segment adders, LobbyAppendFormattedText).
+- 96da6799b: the widgets' component services (`SetParentCursor`, `ClipboardText`, `ClipboardSetText`) in gamehost.rs; the input box's and the label's C++ hosts and registrations gone; the C++ `Clipboard` class gone. guisplit.rs's game host no longer requires a registered C++ host in the game.
+- 65d435807: ImageComponent's GetDesiredSize and Paint and RectangleComponent's Paint as Rust layers (gamehost.rs; `ee_won_paint_layer_push` from their constructors).
+- 2c3ed610f: ListAreaToolTip's Paint, ScrollAreaViewport's SetCursor / ChildStateChanged / ChildInvalidated, BrowserComponent's AddedToParent and MSButtonBase's SetTextHook / GetText as Rust layers.
+
+### Problems met and their fixes
+- **An `extern "C"` block in a module the header split reads breaks the split.** Declaring `PlatClipboardGetText`, `PlatClipboardSetText` and `free` in gamehost.rs made `rust_build.py header` fail with "won_net/records.h would include ui/lle_hosts.h, which is not a records header" (cbindgen took the foreign items as the crate's, and the type assignment went wrong elsewhere). Fix: the block inside a `/// cbindgen:ignore` module, as browserobj.rs's `stdio` (the C runtime's functions).
+- **`?` inside a block passed to a macro that assigns it** returns from the enclosing function, not the block: the small layers' bodies run in a closure.
+- **guisplit.rs's game host returned 0 when no C++ host was registered**, which was also its "not the game" test: the test is now `is_real_game`, the C++ host optional.
+
+### Gates on 2c3ed610f
+Both builds and the test profile 0/0; oracle seeds 2-7 identical to the shared reference; oracle and late captures PASS; saveload matrix PASS; scenario_check 28/28; won_host_coverage PASS; rust gate: tests, clippy and rustfmt pass but for ee_won_lobby's `lobbyrun::exit_suspend_resume_start` once (order-dependent: it passes alone and in two full runs of the crate; lobby/net's test, untouched); wontest exit 0 over 185 programs; the LAN game PASS with the base exe and with this build, lan_capture_compare identical but three 15-pixel staging carets; gates.sh GATES PASS (tour, AI game alive_computers [2, 3] on classic_lua, LAN game).
+
+### Left
+WindowManager.cpp (1,127 lines): the window manager's and windows' constructors and hosts, the images', cursors' and Graphics' hosts, the config objects (MediaConfig, CfgNewOfKind, the registration factories), the hosts of the text area, splitter, bars, scrollers, panes, lists, header, tree and menu (their `Virt*` cases call C++ virtuals: ListArea's 14, ScrollArea's three, Scroller's NotifyScrollChange, which become dispatch calls first), the browser's and the shells' makers, RectangleComponent3D, the component host's residue.
+
+## The scenario/RTS lane, round 2: the EEEvent and EEUIFSETRBPaintType sections (branch rust-scen2, 2026-11-29)
+
+- **A virtual FSFileSpec call is not a direct spec call.** EEEvent's `P(FSFileSpec, 0)->Open/GetLength` dispatch to
+  the memory file the db compiler hands out (`ee_gamecpp_db_find_file`). Fork A's first answer called
+  `ee_fs_spec_open`/`ee_fs_spec_get_length` directly: no event loaded, and every oracle game faulted at 900 s in a
+  units goal op, far from the cause. scenario_check and the scenario capture passed on that build; only the oracle
+  caught it. Keep `ee_screenscpp_civl_open`/`_length` (the virtuals) for any FSFileSpec that may be a memory file.
+- **A `std::vector<UWideString>` the toolkit copies can be a Rust slice.** UWideString is one record handle
+  (`EeUWideStringObj`), so `ee_ui_list_append_n(list, handles, n, 8)` is AppendStringArray over a Rust Vec of
+  `EeUWideStringObj::from_bytes` (freed after: the list clones). editor_direct.rs `combo_append_lines` wraps it with
+  the combo box's dirty and reopen.
+- **The C++ shells over Rust objects need makers, not hosts.** An `EESEERust` holds only its Rust event, an
+  `EESEARust` only its Rust action: three one-line makers (`ee_screenscpp_see_wrap`, `_see_of`, `_sea_new`,
+  EESEARust.cpp) let every editor statement that made one move to Rust; the same pattern (one maker over
+  `EeUiTableMake`) would retire the 25 `new EEUIShell*` cases of the editor.
+- **What blocks the scenario folds is the containers.** Every remaining section reads or grows a C++ vector of the
+  scenario classes (the manager's lists, the names through `std::vector<UWideString>`, EESMObject::mUnits,
+  EESMTrigger::mConditions/mEffects, the effect's mObjects): moving their hosts' cases only moves them. The classes
+  must become records with Rust-owned lists first (the EEScenarioManager/EESM* family).
+- **A `cfg(not(test))` host's `extern` declarations need the same cfg**, item by item inside the `extern` block,
+  or clippy's dead-code lint fails the gate.
+
 ## R6 WON lobby and network, round 44: references counted in Rust (the round 43 crash's cause), EEWonNet.cpp, AsyncOp.cpp, LobbyDialogHost.cpp and LobbyLogicHost.cpp deleted (ee_won_net rc.rs, opobj.rs RcCompletion; branch rust-wonnet44, forks rust-wonnet44-a and -b, 2026-11-29)
 
 - **The round 43 crash was a lost AddRef, not the table.** rows.rs (the lobby's Rust text rows) sends its `AddRef`
