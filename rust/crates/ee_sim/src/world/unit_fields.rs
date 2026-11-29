@@ -286,6 +286,11 @@ pub struct EeUnitsComplexUnitFields {
     pub mColor: GeColor,
     /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
     pub mPatrolGroup: *mut crate::units::patrol_group::EeUnitsPatrolGroup,
+    // ---- player/tech round 8: the area-effect lists (were `EEUnitAreaEffectList` members at +0x0e4, +0x0f8)
+    /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
+    pub mAreaEffects: crate::tech::area_effect::EeAreaEffectList,
+    /// the effects acting on the unit (likewise)
+    pub mAffectingAreaEffects: crate::tech::area_effect::EeAreaEffectList,
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).

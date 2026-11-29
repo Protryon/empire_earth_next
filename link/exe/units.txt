@@ -29,7 +29,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp
-27adb0 27b911 Empire Earth/Civilization Builder/EEAEManager.cpp
 27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp
 283b2e 28befc Empire Earth/Random Map/EERandomMap.cpp
 28f0cb 290578 Empire Earth/Campaign/EECampaignProgress.cpp

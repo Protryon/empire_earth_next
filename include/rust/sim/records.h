@@ -608,6 +608,29 @@ struct EeAppMapDims {
   unsigned long players;
 };
 
+/// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
+/// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
+/// `mItems[i]` and `mCount`.
+struct EeAreaEffectList {
+  class EEAreaEffect **mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// The manager's templates by index (referenced; an empty slot is null): a Rust `Vec`'s parts, as
+/// [`EeAreaEffectList`].
+struct EeAreaEffectTemplateList {
+  class EEAreaEffectTemplate **mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
+struct EeAreaEffectManagerFields {
+  EeAreaEffectTemplateList mTemplates;
+  EeAreaEffectList mEffects;
+};
+
 /// The calamity's members an update reads and writes (`EECalamity`).
 struct EeCalamityState {
   float time_alive;
@@ -2277,6 +2300,10 @@ struct EeUnitsComplexUnitFields {
   GEColor mColor;
   /// +0x1c4 (referenced; ee/EEPPatrolGroup.h names the type `EEPPatrolGroup`)
   EeUnitsPatrolGroup *mPatrolGroup;
+  /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
+  EeAreaEffectList mAreaEffects;
+  /// the effects acting on the unit (likewise)
+  EeAreaEffectList mAffectingAreaEffects;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
@@ -2763,6 +2790,22 @@ struct EeAreaEffectTemplateFields {
   float mColorRed;
   float mColorGreen;
   float mColorBlue;
+};
+
+/// The reference count of an area effect or a template, their first base (player/tech round 8: both are
+/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
+struct EeAreaEffectCount {
+  unsigned long mReferenceCount;
+};
+
+/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+struct EeAreaEffectTemplateLinks {
+  /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
+  class EEGraphicEffect *mGraphicEffect;
+  /// +0x18
+  class EEGraphicEffect *mGraphicEffect18;
+  /// +0x1c
+  class EEMedia *mMedia;
 };
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).

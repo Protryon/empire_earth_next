@@ -193,6 +193,11 @@ fn h(op: O, p: P, a: &[i64]) -> i64 {
     hf(op, p, a, &[])
 }
 
+/// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
+pub(crate) fn media_count() -> u64 {
+    h(O::MediaTableLen, 0, &[]) as u64
+}
+
 /// The text sink the C++ fills (`ee_preload_media_text_push`).
 pub struct EePreloadMediaText(Vec<u8>);
 
