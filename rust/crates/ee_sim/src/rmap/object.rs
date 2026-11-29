@@ -262,6 +262,8 @@ pub struct RandomMap {
     pub aoi_grass: i32,
     pub aoi_sand: i32,
     pub aoi_desert: i32,
+    /// Port: "Age of AI" 9-biome texture indices (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+    pub aoi_biome_tex: Vec<i32>,
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -794,6 +796,18 @@ impl RandomMap {
         self.aoi_grass = find(b"Grass");
         self.aoi_sand = find(b"Sand");
         self.aoi_desert = find(b"Desert");
+        // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
+        self.aoi_biome_tex = vec![
+            find(b"Snow"),           // 0: ice desert -> snow
+            find(b"Snow"),           // 1: tundra -> snow tufts (fallback snow)
+            find(b"Snow"),           // 2: taiga -> snow tufts (fallback snow)
+            find(b"Grass"),          // 3: steppe -> grass sparse (fallback grass)
+            find(b"Grass"),          // 4: grassland -> grass
+            find(b"Grass"),          // 5: woodland -> grass overgrown (fallback grass)
+            find(b"Desert"),         // 6: desert -> desert
+            find(b"Sand"),           // 7: savanna -> sand
+            find(b"Grass"),          // 8: tropics -> grass overgrown (fallback grass)
+        ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
             let table = h(O::Cliff, 0, &[i]) as usize;
@@ -1171,12 +1185,13 @@ impl RandomMap {
             let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
             [middle, middle, views::tile_state(tile).1]
         };
-        // Port: "Age of AI" (mapgen.c) stage 2 slice: a sea channel splitting the map into two continents (west/east),
-        // plus a biome texture pass (north = snow, middle = grass, south = desert) so the map is visibly distinct.
-        // The real generator (blob shapes, rivers, islands, starts, resources) replaces this in later stages.
+        // Port: "Age of AI" (mapgen.c) stage 3 slice: proper biomes with 9 biome types (temp x moist), trees/animals
+        // come in stage 5. The real generator (blob-shaped continents, rivers, islands, starts, resources) replaces
+        // this in later stages.
         if script == b"Age of AI" {
             let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
-            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert));
+            let biome_tex = self.aoi_biome_tex.clone();
+            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex));
         }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
