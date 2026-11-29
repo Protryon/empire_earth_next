@@ -448,7 +448,6 @@ enum class EeSimDriverSim : uint32_t {
   ComplexOnMap,
   ComplexAttack,
   ComplexIsPriest,
-  ComplexLocation,
   ComplexSetLocation,
   ComplexPosition,
   ComplexSetGoal,

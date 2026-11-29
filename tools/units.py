@@ -45,8 +45,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/AI Thread/EECPNextUnits.cpp",
                        # the game log: every game, human and computer players (ee/EEGameLog.h)
                        "Empire Earth/Empire Earth/EEGameLog.cpp",
-                       # TEST ONLY: the headless simulation's driver (EE-SIM.exe: build.py --sim links its entry)
-                       "Empire Earth/Empire Earth/EESim.cpp",
                        # TEST ONLY: the host of its scripted scenario editor and civilization builder steps
                        # (EE-SIM.exe --editor-script; ee_game sim_driver sed_steps.rs, sed_civ.rs)
                        "Empire Earth/Empire Earth/EESimEditor.cpp",

@@ -237,7 +237,7 @@ records telemetry, all on a GPU-less VM. See `tools/harness/README.md`.
 window, no rendering, no sound, the menus and lobby driven in-process the way the harness drives them, and the
 physics thread sending its own communications ticks back to back instead of waiting for the clock. A seeded 2-AI
 Hard Small game of 45 game minutes takes 13-17 s (4-7 s of it the game itself) instead of the harness's ~170 s,
-and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `src/Empire Earth/Empire Earth/EESim.cpp`):
+and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `rust/crates/ee_game/src/sim_driver`):
 
 ```
 python -I tools/sim.py -- --seed 3 --difficulty Hard --game-seconds 2700 --cheats none --report r.json --ai-trace --trace t.txt

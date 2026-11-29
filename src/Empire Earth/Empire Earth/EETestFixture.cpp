@@ -16,6 +16,7 @@
 #include <mutex>
 #include <atomic>
 #include <vector>
+#include <typeinfo>
 
 #include "lle/LowLevelEngine.h"
 #include "lle/GEScreen.h"
@@ -66,6 +67,20 @@
 #include "ee/EECombatGoals.h"
 #include "rust/render/ge.h"
 #include "rust/sim/tech.h"
+#include "lle/UIForm.h"
+#include "lle/UIManager.h"
+#include "ee/EEScenarioManager.h"
+#include "ee/EEPhysicsModel.h"
+#include "ee/EEUnitHost.h"
+#include "ee/EEMiniMap.h"
+#include "ee/EECPTrace.h"
+#include "ee/EEUIShell.h"
+#include "ee/EEUIFScenarioEditor.h"
+#include "ee/EEAreaEffect.h"
+#include "rust/game/sim_driver.h"
+#include "rust/sim/units.h"
+#include "rust/game/screens.h"
+#include "rust/game/app.h"
 
 bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
@@ -291,3 +306,122 @@ static const bool sEETestFixtureRegistered = (gEETestFixtureConfigure = EETestFi
 #pragma comment(linker, "/include:EETestCommsRefresh")
 #pragma comment(linker, "/include:gEETestComms")
 #endif
+
+// ------------------------------------------------------------------------------------------------ EE-SIM's host
+// TEST ONLY (was EESim.cpp): what EE-SIM's driver (ee_game sim_driver sim_ops.rs EeSimDriverSim) still asks of the
+// C++ objects, one case each: the dynamic_casts and typeid, the std containers (the goal queues, the waypoints, the
+// ignored targets, the area effects, the calamities), the members in no Rust record. The rest of the operations
+// are answered by sim_ops.rs itself (the toolkit's Rust objects, the records, the Rust bodies the C++ forwarded to).
+
+#define P64(x) ((int64_t)(intptr_t)(x))
+#define UF ((UIForm*)p)
+#define CTL ((UIControl*)p)
+#define PL ((EEPlayer*)p)
+#define UN ((EEUnit*)p)
+#define CX ((EEComplexUnit*)p)
+#define UC ((EEUnitClass*)p)
+
+// The driver's C++ calls and members (sim_ops.rs EeSimDriverSim): p the object, a and f the arguments, s a text
+extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t* a, const float* f, const char* s)
+{
+    typedef EeSimDriverSim O;
+    switch (inOp) {
+    // the user interface
+    case O::EditorForm: return P64(static_cast<UIForm*>(gUIManager->GetScenarioEditorForm()));
+    case O::FormShellOf: return P64(EEUIShell::Of(UF));
+    case O::ListOf: return P64(dynamic_cast<UILBString*>(CTL));
+    case O::ScreenEventOf: return P64(dynamic_cast<EEScreenEvent*>((UIEvent*)p));
+    case O::ScreenEventCode: return ((EEScreenEvent*)p)->mEvent;
+    // the physics and the world
+    case O::PlayerSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], 0, gWorld.GetMap() != NULL);
+        break;
+    case O::PlayerAddPendingUnits: PL->AddPendingUnits(false, true);
+        break;
+    // the platform switches
+    case O::SetScenarioDialogs: gScenarioSimDialogs = a[0] != 0;
+        break;
+    // the units
+    case O::ComplexSetLocation: CX->mPhysicalModel.SetLocation(*(const GETransformation*)a[0]);
+        break;
+    case O::IgnoredSave: return P64(new std::deque<EEComplexUnitAttacker>(CX->mIgnoredTargets));
+    case O::IgnoredRestore: CX->mIgnoredTargets = *(std::deque<EEComplexUnitAttacker>*)a[0];
+        break;
+    case O::IgnoredFree: delete (std::deque<EEComplexUnitAttacker>*)p;
+        break;
+    // the unit classes
+    case O::ClassStep: ee_units_pm_step0((int32_t)UC->mPhysicsModel->mKind, (EEComplexUnit*)a[0]);
+        break;
+    // the capture and its sweeps
+    case O::PhysicsRandom: return gPhysics != NULL ? P64(&gPhysics->mRandom) : 0;
+    case O::GroupCommandSweep: EEGroupCommandSweep();
+        break;
+    case O::MiniMapSnapshot: ee_app_capture_minimap_snapshot(gMiniMap->mRust, gMiniMap->mPixels, gMiniMap->mPixelsPerRow);
+        break;
+    case O::DialogShowing:
+        return gScenarioSimDialogs && gWorld.mScenarioManager != NULL && gWorld.mScenarioManager->mIsShowingDialog;
+    // the state dump (sim_driver dump.rs)
+    case O::DmPhysLastOos: return gPhysics->mLastOutOfSynchChecksum;
+    case O::DmPhysSetLastOos: gPhysics->mLastOutOfSynchChecksum = (unsigned long)a[0];
+        break;
+    case O::DmPhysInputs: return gPhysics->mInputMessagesProcessed;
+    case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
+    case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
+    case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
+    case O::DmCpDump: EECPOutOfSynchDump((FILE*)a[0]);
+        break;
+    case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
+    case O::DmCxWpCount: return CX->mWaypoints.size();
+    case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();
+    case O::DmCxQueues: return (long)CX->GetNumGoalQueues();
+    case O::DmCxQueueSize: return CX->GetQueueGoals((long)a[0]).size();
+    case O::DmCxGoal: return P64(CX->GetQueueGoals((long)a[0])[(size_t)a[1]]);
+    case O::DmGoalDump: ((EEUnitGoal*)p)->DumpOutOfSynch((FILE*)a[0]);
+        break;
+    case O::DmCxContactHead: return P64(CX->mContacts.mHead);
+    case O::DmNodeNext: return P64(((UListNode<EEComplexUnit*>*)p)->mNext);
+    case O::DmNodeUnitId: return ((UListNode<EEComplexUnit*>*)p)->mData != NULL ? (unsigned long)((UListNode<EEComplexUnit*>*)p)->mData->GetUnitID() : 0UL;
+    case O::DmCxAeCount: return CX->mAreaEffects.mItems.size();
+    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mItems.size();
+    case O::DmCxAffectingUnitId: return CX->mAffectingAreaEffects.mItems[a[0]]->mUnit != NULL ? (unsigned long)CX->mAffectingAreaEffects.mItems[a[0]]->mUnit->GetUnitID() : 0UL;
+    case O::DmCxSize: return sizeof(EEComplexUnit);
+    case O::DmUnitSize: return sizeof(EEUnit);
+    case O::DmCalCount: return ((EECalamityManager*)p)->mCalamities.size();
+    case O::DmCalClass: return ((EECalamity*)p)->mClass != NULL ? (long)((EECalamity*)p)->mClass->mClassEnum : -1L;
+    case O::DmCalTileX: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mX;
+    case O::DmCalTileY: return (unsigned long)((EECalamity*)p)->mTilePlaceHolder1.mY;
+    case O::DmMapRegions: return gWorld.mMap != NULL ? P64(gWorld.mMap->mUnitRegions) : 0;
+    default: break;
+    }
+    return 0;
+}
+
+// The driver's texts: copied into sText, valid until the next text
+extern "C" const char* ee_simcpp_sim_text(EeSimDriverSim inOp, uintptr_t p, int64_t a)
+{
+    typedef EeSimDriverSim O;
+    static std::string sText;
+    switch (inOp) {
+    case O::ShellKindName: return (sText = ee_screens_shell_name(((EEUIShell*)p)->mState)).c_str();
+    case O::FormTypeName: return (sText = typeid(*UF).name()).c_str();
+    default: break;
+    }
+    return NULL;
+}
+
+// The driver's floats
+extern "C" double ee_simcpp_sim_float(EeSimDriverSim inOp, uintptr_t p, const int64_t* a, const float* f)
+{
+    typedef EeSimDriverSim O;
+    switch (inOp) {
+    // the state dump (sim_driver dump.rs)
+    case O::DmCxWpX: return CX->mWaypoints[a[0]].mLocation.GetX();
+    case O::DmCxWpY: return CX->mWaypoints[a[0]].mLocation.GetY();
+    case O::DmCxWpZ: return CX->mWaypoints[a[0]].mLocation.GetZ();
+    case O::DmCxWpDistance: return CX->mWaypoints[a[0]].mDistance;
+    case O::DmCxWpStart: return CX->mWaypoints[a[0]].mStartDistance;
+    case O::DmCxAeX: return CX->mAreaEffects.mItems[a[0]]->mLocation.mX;
+    case O::DmCxAeY: return CX->mAreaEffects.mItems[a[0]]->mLocation.mY;
+    default: break;
+    }
+    return 0.0;
+}

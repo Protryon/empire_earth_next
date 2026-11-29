@@ -69,7 +69,9 @@ fn scoped(m: P, kind: u32, args: [c_long; 6], rect: [c_long; 4], edit: impl FnOn
     edit();
     let mesh = if m != 0 { super::rast::mesh_of(m) } else { std::ptr::null() };
     // SAFETY: a live map's mesh; the arguments live through the call
-    unsafe { crate::app::map_capture::ee_app_capture_map_leave(outer, m as u64, mesh, kind, args.as_ptr(), rect.as_ptr()) };
+    unsafe {
+        crate::app::map_capture::ee_app_capture_map_leave(outer, m as u64, mesh, kind, args.as_ptr(), rect.as_ptr())
+    };
 }
 
 fn edit(m: P, what: u32, a: [c_long; 6]) {
@@ -216,10 +218,22 @@ pub extern "C" fn ee_gamecpp_mx_sight(
     if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
         // MAPS (TEST ONLY): the world map's
         // SAFETY: a live player's record
-        let id = if player.is_null() { 0xffff_ffff } else { unsafe { (*super::records::pl_rts(player as P)).mPlayerID as u32 } };
+        let id = if player.is_null() {
+            0xffff_ffff
+        } else {
+            unsafe { (*super::records::pl_rts(player as P)).mPlayerID as u32 }
+        };
         // SAFETY: the world map's live mesh
         unsafe {
-            crate::app::map_capture::ee_app_capture_sight((!add) as u32, id, x, y, radius, shared, super::rast::mesh_of(world))
+            crate::app::map_capture::ee_app_capture_sight(
+                (!add) as u32,
+                id,
+                x,
+                y,
+                radius,
+                shared,
+                super::rast::mesh_of(world),
+            )
         };
     }
     if ee_app_sight_leave(outer) {
