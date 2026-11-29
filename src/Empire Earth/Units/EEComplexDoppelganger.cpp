@@ -110,16 +110,6 @@ static const bool sDopFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<E
     && reinterpret_cast<uintptr_t>(static_cast<EeUnitsComplexDopFields*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000 + ((sizeof(void*) + sizeof(EeUnitsDopFields) + alignof(EeUnitsComplexDopFields) - 1) / alignof(EeUnitsComplexDopFields)) * alignof(EeUnitsComplexDopFields))
     || (ESVerify(__FILE__, __LINE__, "the doppelganger's record follows its vtable pointer"), false);
 
-// Creates the manager with empty simple and complex doppelganger pools
-EEDoppelgangerManager::EEDoppelgangerManager()
-{
-}
-
-// Destroys the manager (the pools free themselves)
-EEDoppelgangerManager::~EEDoppelgangerManager()
-{
-}
-
 // EEDoppelganger's bodies that read its unit, the unit's class or its owner (EEDoppelganger.cpp's; the others are
 // inline in ee/EEDoppelganger.h)
 EEModel* EEDoppelganger::GetModel() { return this->GetPlayer()->mUnitClassUpgrades[this->mUnit->mUnitClass->mUnitType]->mModel; }  // the owner's model of the class
