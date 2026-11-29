@@ -22,7 +22,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 147dfd 148291 RTS Engine/RTS Engine/RTSWorld.cpp
 1497f4 14e839 Empire Earth/Persistent/EESaveLoad.cpp
 14e839 16100f Empire Earth/Physics Thread/EEPhysics.cpp
-16100f 161825 RTS Engine/Physics/RTSPhysics.cpp
 161825 16d346 Empire Earth/Player/EEPlayer.cpp
 16f892 1afa90 Empire Earth/Scenario Editor/EEUIFScenarioEditor.cpp
 1afa90 1cba2f Empire Earth/Scenario Manager/EEScenarioManager.cpp
