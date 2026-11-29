@@ -3014,7 +3014,22 @@ pub extern "C" fn ee_won_lobbyctl_new_model(
 ) -> *mut EeWonLobbyCtl {
     let c = EeWonLobbyCtl::new(ctl, kind, host);
     c.model.set(true);
-    Box::into_raw(Box::new(c))
+    let p = Box::into_raw(Box::new(c));
+    models().insert(ctl as usize, p as usize);
+    p
+}
+
+/// The game's controls' Rust objects by their C++ control (R6 WON lobby/net 45: the shells' `mLobbyCtl` read by the
+/// host's cases, `ListOwnerCtl`, `ListSelGame`).
+fn models() -> std::sync::MutexGuard<'static, std::collections::BTreeMap<usize, usize>> {
+    static M: std::sync::Mutex<std::collections::BTreeMap<usize, usize>> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    M.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The Rust object of the game's control `ctl` (`((LobbyRustCtrl*)ctl)->mLobbyCtl`), when it has one.
+pub(crate) fn of_ctl(ctl: isize) -> Option<*const EeWonLobbyCtl> {
+    models().get(&(ctl as usize)).map(|&p| p as *const EeWonLobbyCtl)
 }
 
 #[no_mangle]
@@ -3033,6 +3048,14 @@ pub extern "C" fn ee_won_lobbyctl_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_lobbyctl_free(p: *mut EeWonLobbyCtl) {
     if !p.is_null() {
+        {
+            let mut m = models();
+            // SAFETY: the contract (live until here)
+            let ctl = unsafe { (*p).ctl } as usize;
+            if m.get(&ctl) == Some(&(p as usize)) {
+                m.remove(&ctl);
+            }
+        }
         // SAFETY: the contract; the releases run through a shared reference before the box is dropped
         unsafe { (*p).release_all() };
         // SAFETY: the contract

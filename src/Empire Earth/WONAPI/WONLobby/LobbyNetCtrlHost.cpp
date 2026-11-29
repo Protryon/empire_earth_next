@@ -186,7 +186,6 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     case Op::AuthPassword: return Held(GUIString(reinterpret_cast<AuthContext*>(a)->GetPassword()));
     case Op::HttpDocIsMotd: return reinterpret_cast<RustServerOp*>(a)->GetNum(EE_WON_HTTPDOC_TYPE) == HTTPDocType_MOTD ? 1 : 0;
     case Op::ScreenShow: reinterpret_cast<ScreenContainer*>(a)->ShowScreen(reinterpret_cast<Component*>(b), c != 0); return 0;
-    case Op::ListSelGame: return (intptr_t)reinterpret_cast<ServerListCtrl*>(a)->GetSelGame();
     default: break;
     }
     return 0;
@@ -300,11 +299,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     // the shell (a LobbyRustCtrl or a LobbyRustDialogCtrl) as its Container
     Container* inCtl = static_cast<Container*>(inCtx);
     Component* aComp = reinterpret_cast<Component*>(a);
-    ListArea* aList = reinterpret_cast<ListArea*>(a);
-    Graphics* g = reinterpret_cast<Graphics*>(a);
-    ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
-    TextListItem* aText = static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a));
-    Label* aLabel = reinterpret_cast<Label*>(a);
     BrowserComponent* aBrowser = reinterpret_cast<BrowserComponent*>(a);
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     switch (inOp) {
@@ -336,7 +330,6 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ColorGetColor: return reinterpret_cast<EELobbyColorButton*>(a)->GetColor();
     // the model's ops are answered by its Rust objects (modelobj.rs) before the host
     // the game list's rows are rows.rs's: their control (the list's grandparent) and their game's address text
-    case Op::ListOwnerCtl: return (intptr_t) static_cast<LobbyRustCtrl*>(static_cast<ServerListCtrl*>(aList->mParent->mParent))->mLobbyCtl;
     // round 16: the lobby's rows (rows.rs; RustRow and RustTextRow over their Rust states)
     case Op::RowShellNew: return b != 0 ? (intptr_t) static_cast<ListItem*>(new RustTextRow(reinterpret_cast<EeWonRow*>(a))) : (intptr_t) static_cast<ListItem*>(new RustRow(reinterpret_cast<EeWonRow*>(a)));
     // (RowTextPaint, RowTextCalc and RowTextCompare, TextListItem's own virtuals, are ee_won_gui itemobj.rs's: rows.rs)
