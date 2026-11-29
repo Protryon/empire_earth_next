@@ -129,7 +129,9 @@ unsafe fn action_changed(unit: u64) -> i64 {
 /// A live unit.
 unsafe fn dispatch(row: usize, unit: u64) -> i64 {
     // SAFETY: the caller's contract
-    unsafe { crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class(unit)), null_mut(), unit, 0, 0, null_mut()) }
+    unsafe {
+        crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class(unit)), null_mut(), unit, 0, 0, null_mut())
+    }
 }
 
 /// The virtual `Kill(flags)` (bit 0 killed, 1 keep research, 2 other) of either unit class.
@@ -450,11 +452,8 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             }
             EE_UNITS_CU_DISTANCE_SQUARED_TO_TILE => {
                 let m = at::<[[f32; 4]; 4]>(unit, layout().complex_location as usize);
-                let d = crate::units::u12a_small::game::ee_units_cu_distance_squared_to_tile(
-                    m,
-                    b as c_long,
-                    c as c_long,
-                );
+                let d =
+                    crate::units::u12a_small::game::ee_units_cu_distance_squared_to_tile(m, b as c_long, c as c_long);
                 i64::from(d.to_bits())
             }
             // cu_dump.rs's lines (`a` the dump's file)
@@ -470,29 +469,20 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 put(a, &line)
             }
             EE_UNITS_CU_DUMP_NO_GROUP => put(a, "OUT OF SYNCH DUMP:  This unit has no active group\n"),
-            EE_UNITS_CU_DUMP_GOALS => {
-                put(a, "OUT OF SYNCH DUMP:  **************    GOALS        *************\n")
-            }
+            EE_UNITS_CU_DUMP_GOALS => put(a, "OUT OF SYNCH DUMP:  **************    GOALS        *************\n"),
             EE_UNITS_CU_DUMP_LOCATION => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (x): {}\n", f6(fl[0])?)),
-            EE_UNITS_CU_DUMP_LOCATION_Y => {
-                put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (y): {}\n", f6(fl[1])?))
-            }
-            EE_UNITS_CU_DUMP_LOCATION_Z => {
-                put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (z): {}\n", f6(fl[2])?))
-            }
+            EE_UNITS_CU_DUMP_LOCATION_Y => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (y): {}\n", f6(fl[1])?)),
+            EE_UNITS_CU_DUMP_LOCATION_Z => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (z): {}\n", f6(fl[2])?)),
             EE_UNITS_CU_DUMP_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n"),
-            EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT => {
-                put(a, "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n")
-            }
+            EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n"),
             EE_UNITS_CU_DUMP_GOAL_STATE => {
                 let goal = (*cx(unit)).mGoalState as usize;
                 let kind = crate::units::goal_obj::goal_kind_at(goal);
                 put(a, &format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32))
             }
-            EE_UNITS_CU_DUMP_AREA_HEADER => put(
-                a,
-                "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n",
-            ),
+            EE_UNITS_CU_DUMP_AREA_HEADER => {
+                put(a, "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n")
+            }
             EE_UNITS_CU_DUMP_AFFECTING_HEADER => put(
                 a,
                 "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
@@ -505,4 +495,3 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
         })
     }
 }
-

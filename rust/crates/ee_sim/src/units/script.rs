@@ -434,7 +434,7 @@ impl<O: ScriptOps + ?Sized> ScriptSource for OpSource<'_, O> {
 mod game {
     use super::*;
 
-    use crate::units::cls_host::ee_units_cls_cond_host;
+    use crate::units::cls_host::cond_host as ee_units_cls_cond_host;
 
     /// The read's locals the C++ statements write (units round 14: were EEUnitAction.cpp's statics): the file spec
     /// (`FSFileSpec*`), its length
