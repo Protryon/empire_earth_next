@@ -1004,12 +1004,25 @@ impl<'a> Game<'a> {
     /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
     pub fn aoi_stage2(&self, host: &mut impl GameHost, snow: i32, grass: i32, sand: i32, desert: i32, _biome_tex: &[i32]) {
         let size = self.s.grid_size;
-        let channel = (size / 8).max(2);
-        let mid = size / 2;
-        // sea channel down the middle: deep water, splitting the land into two continents (west and east)
-        for x in (mid.saturating_sub(channel / 2))..=(mid + channel / 2) {
+        // two continents (west/east), each a blob: land where inside either continent's ellipse; deep water elsewhere
+        let rng = self.s.seed ^ 0x6A09E667u32;
+        for x in 0..size {
             for y in 0..size {
-                if x < size && y < size && host.mesh_valid_tile(x, y) {
+                if !host.mesh_valid_tile(x, y) {
+                    continue;
+                }
+                let nx = x as f32 / size as f32;
+                let ny = y as f32 / size as f32;
+                // west continent centre 0.28, east 0.72; each 0.34 wide, 0.86 long; shores pushed by lattice noise
+                let west_e = ((nx - 0.28) / 0.28).powi(2) + ((ny - 0.5) / 0.42).powi(2);
+                let east_e = ((nx - 0.72) / 0.28).powi(2) + ((ny - 0.5) / 0.42).powi(2);
+                let warp = (Self::lattice_noise(x as i32, y as i32, rng) - 0.5) * 0.5;
+                let inside = west_e + warp < 1.0 || east_e + warp < 1.0;
+                if inside {
+                    let h = 0.2 + Self::lattice_noise(x as i32, y as i32, rng.wrapping_add(9)) * 0.3;
+                    host.mesh_set_z(x, y, h);
+                    host.mesh_set_is_water(x, y, false);
+                } else {
                     host.mesh_set_z(x, y, -2.0);
                     host.mesh_set_is_water(x, y, true);
                 }
@@ -1028,7 +1041,7 @@ impl<'a> Game<'a> {
                 let temp = (base_temp + temp_noise).clamp(0.0, 1.0);
                 // moisture: noise, wetter near the channel (water)
                 let moist_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(2)) * 0.5 + 0.5;
-                let dist_to_channel = ((x as i32 - mid as i32).abs() as f32) / (size as f32 * 0.5);
+                let dist_to_channel = ((x as i32 - (size / 2) as i32).abs() as f32) / (size as f32 * 0.5);
                 let moist = (moist_noise + (1.0 - dist_to_channel.min(1.0)) * 0.3).clamp(0.0, 1.0);
                 // 9 biomes: temp band (cold/mild/hot) x moist band (dry/mid/wet)
                 let temp_band = if temp < 0.33 { 0 } else if temp > 0.66 { 2 } else { 1 };
