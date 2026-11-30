@@ -41,7 +41,8 @@ public:
     // Creates a silent ambient sound with no sound object, full probability and normal pitch
     EEAmbientSound() : mSound(NULL), mInstance(NULL) { ee_app_ambient_sound_default(this); }
     // Destroys the ambient sound, unloading its sound object's media
-    virtual ~EEAmbientSound() { if (this->mSound != NULL) this->mSound->UnloadMedia(); }
+    // (port: not virtual, no class derives from it: the record at 0)
+    ~EEAmbientSound() { if (this->mSound != NULL) this->mSound->UnloadMedia(); }
     // (Init: ee_game gamecpp ambient_io.rs, the manager's Load)
     // inline (COMDATs 0x1272c6.. in EEAmbientSoundManager.cpp)
     void ReleaseInstance()

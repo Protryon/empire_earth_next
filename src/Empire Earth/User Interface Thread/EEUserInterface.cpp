@@ -1698,7 +1698,7 @@ extern "C" int64_t ee_screenscpp_um_move(uintptr_t inMoves)
 extern "C" void ee_screenscpp_um_save_form_set_activate(uintptr_t inManager, uintptr_t inEvent)
 { UMG(inManager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(reinterpret_cast<UIEvent*>(inEvent)); }
 extern "C" bool ee_screenscpp_comms_present() { return gCommunications != NULL; }
-extern "C" void ee_screenscpp_comms_delete() { delete gCommunications; }
+extern "C" void ee_screenscpp_comms_delete() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_clear_load_responses()
@@ -2018,12 +2018,13 @@ extern "C" int64_t ee_screenscpp_ug_load_scendefault()
 extern "C" void ee_screenscpp_ug_stop_one_shots() { gSoundManager->StopAllOneShotSounds(); }
 extern "C" bool ee_screenscpp_ug_can_buy_civ() { return ee_gamecpp_options_can_buy_civilization(&gWorld.mGameOptions); }
 
-// The action queues' host (actions_ffi.rs picks): an action's reference, release, run, undo and undoable flag
+// The action queues' host (actions_ffi.rs picks): an action's reference and release (the run and the undoable flag:
+// the Rust's, by the action's class: its head, then the class's members)
+static_assert(offsetof(EEAction, mClass) == offsetof(EEAction, mIsUndoable) + 1 && offsetof(EEAction, mIsUndoable) == sizeof(UReferenceCounter)
+                  && sizeof(EEAction) == sizeof(UReferenceCounter) + sizeof(void*) && offsetof(EEARust, mKind) == sizeof(EEAction),
+              "screens actions_ffi.rs ActionHead, RustAction");
 extern "C" void ee_screenscpp_action_reference(EEAction* inAction) { inAction->Reference(); }
 extern "C" void ee_screenscpp_action_release(EEAction* inAction) { inAction->Dereference(); }
-extern "C" void ee_screenscpp_action_run(EEAction* inAction) { inAction->Virtual4(); }
-extern "C" void ee_screenscpp_action_undo(EEAction* inAction) { inAction->Virtual8(); }
-extern "C" bool ee_screenscpp_action_undoable(EEAction* inAction) { return inAction->mIsUndoable; }
 
 // The UI thread's message host (EE_SCREENS_UI_OP_*): Rust's (ui_message_calls.rs and the modules before it) over
 // the one-statement shims below (UI lane round 11)

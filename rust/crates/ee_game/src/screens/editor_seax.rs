@@ -274,22 +274,10 @@ pub const EE_SCREENS_SEAX_IDS_CLEAR: u32 = 3178;
 pub const EE_SCREENS_SEAX_PICK: u32 = 3179;
 pub const EE_SCREENS_SEAX_IDS_COUNT: u32 = 3180;
 pub const EE_SCREENS_SEAX_ID: u32 = 3181;
-/// The action p's record (`static_cast<EeScreensGaFields*>(EEARust*)`: the quick save's statements write it).
-pub const EE_SCREENS_SEAX_GA_FIELDS: u32 = 3182;
 
-/// The action `action`'s record (an `EEARust`'s `EeScreensGaFields`, the statement's cast: `action` a live
-/// `EEAction*`).
+/// The action `action`'s record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEAction*`).
 pub(crate) fn ga_fields(action: usize) -> *mut crate::screens::game_actions::EeScreensGaFields {
-    use core::ffi::c_void;
-    extern "C" {
-        fn ee_screenscpp_seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize;
-    }
-    let n = core::ptr::null_mut();
-    // SAFETY: the cast reads no operand but p
-    let r = unsafe {
-        ee_screenscpp_seax(EE_SCREENS_SEAX_GA_FIELDS, action as *mut c_void, n, n.cast(), n.cast(), n.cast())
-    };
-    r as *mut crate::screens::game_actions::EeScreensGaFields
+    crate::screens::actions::ga_fields(action)
 }
 
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,

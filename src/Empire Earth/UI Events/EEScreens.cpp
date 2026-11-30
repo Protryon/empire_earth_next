@@ -405,7 +405,7 @@ extern "C" uintptr_t ee_screenscpp_screen_event_new(uint32_t inEvent)
 { return (uintptr_t)EECreateScreenEvent(inEvent); }
 extern "C" void ee_screenscpp_post_event(uintptr_t inEvent)
 { gUserInterface->PostEvent(reinterpret_cast<UIEvent*>(inEvent), NULL); }
-extern "C" uintptr_t ee_screenscpp_server_dynamic() { return (uintptr_t)dynamic_cast<EEServer*>(gCommunications); }
+extern "C" uintptr_t ee_screenscpp_server_dynamic() { return (uintptr_t)EEServerCast(gCommunications); }
 extern "C" bool ee_screenscpp_server_paused(uintptr_t inServer)
 { return reinterpret_cast<EEServer*>(inServer)->GetIsGamePaused(); }
 extern "C" void ee_screenscpp_server_pause(uintptr_t inServer) { reinterpret_cast<EEServer*>(inServer)->PauseGame(); }
@@ -453,7 +453,7 @@ extern "C" void ee_screenscpp_load_scenario_name_from_intro()
 { gLoadScenarioName = EEScreensScenario().GetFile().GetIndexedSubstring(0, EEScreensScenario().GetFile().GetLength() - 5); }
 extern "C" void ee_screenscpp_options_map_type_from_intro()
 { gWorld.mLobbyOptions.SetMapType((const char*)EEScreensScenario().GetFile()); }
-extern "C" void ee_screenscpp_delete_communications() { delete gCommunications; }
+extern "C" void ee_screenscpp_delete_communications() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_new_local_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_start_threads() { static_cast<EEServer*>(gCommunications)->StartThreads(); }
@@ -507,7 +507,7 @@ extern "C" int32_t ee_screenscpp_find_generator(uintptr_t inOptions, unsigned lo
 { return (int32_t)EERMFindGenerator(GOPT(inOptions)->GetMapType(), *inLine); }
 extern "C" uintptr_t ee_screenscpp_lobby_boot() { return (uintptr_t)EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot); }
 extern "C" void ee_screenscpp_server_refuse_boot(uintptr_t inServer)
-{ reinterpret_cast<EEServer*>(inServer)->RefuseClient(*EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
+{ ee_gamecpp_server_refuse(reinterpret_cast<EEServer*>(inServer), EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)); }
 extern "C" bool ee_screenscpp_lobby_has_file() { return EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile); }
 extern "C" void ee_screenscpp_server_abort_xfer(uint32_t inId)
 { static_cast<NESynchronousServer*>(gCommunications)->AbortXfer(inId); }
@@ -641,7 +641,7 @@ extern "C" void ee_screenscpp_settings_set_last_quick_save(EeScreensShimText inN
 { gGamePreferences.mSettings.mLastQuickSave = EEShimText(inName); }
 extern "C" bool ee_screenscpp_preferences_save() { return gGamePreferences.Save(); }
 extern "C" void ee_screenscpp_send_save_to_all(EeScreensShimText inName)
-{ dynamic_cast<NESynchronousServer*>(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
+{ EEServerCast(gCommunications)->SendToAllAndWait(new EEMRecord(kMessageLoadOrSaveGame, {0, 1, gCommunications->GetNumberOfCTsProcessedInPhysics(), TMGetTime(), 0, 0, EEShimText(inName)}), 15000, 12); }
 extern "C" uintptr_t ee_screenscpp_current_player() { return (uintptr_t)gWorld.GetCurrentPlayer(); }
 extern "C" uintptr_t ee_screenscpp_world_unit(uint64_t inId) { return (uintptr_t)gWorld.GetUnit((unsigned long)inId); }
 extern "C" uintptr_t ee_screenscpp_main_group_selected_unit()
@@ -700,10 +700,6 @@ extern "C" uintptr_t ee_screenscpp_civ_request_new()
 extern "C" bool ee_screenscpp_comms_multiplayer() { return gCommunications->GetIsMultiplayerSession(); }
 extern "C" void ee_screenscpp_send_to_server(uintptr_t inMessage)
 { gCommunications->ProcessLocalUserInput(reinterpret_cast<NEMessage*>(inMessage), kSlotServer); }
-extern "C" void ee_screenscpp_message_execute(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Execute(); }
-extern "C" void ee_screenscpp_message_dereference(uintptr_t inMessage)
-{ reinterpret_cast<NEMessage*>(inMessage)->Dereference(); }
 extern "C" bool ee_screenscpp_lobby_copy_exists() { return EEScratch<EEGameOptions*>(kScratchLobbyCopy) != NULL; }
 extern "C" void ee_screenscpp_lobby_copy_new() { EEScratch<EEGameOptions*>(kScratchLobbyCopy) = new EEGameOptions; }
 extern "C" void ee_screenscpp_lobby_copy_from_options() { *EEScratch<EEGameOptions*>(kScratchLobbyCopy) = gWorld.mLobbyOptions; }
@@ -826,12 +822,11 @@ extern "C" bool ee_screenscpp_gv_multiplayer_session() { return gCommunications-
 extern "C" uint32_t ee_screenscpp_gv_cts_processed()
 { return (uint32_t)gCommunications->GetNumberOfCTsProcessedInPhysics(); }
 extern "C" bool ee_screenscpp_gv_server_migrating()
-{ return static_cast<EEServer*>(gCommunications)->IsMigrating(); }
+{ return static_cast<EEServer*>(gCommunications)->mIsMigrating; }
 extern "C" bool ee_screenscpp_gv_client_playback()
 { return static_cast<EEClient*>(gCommunications)->mIsMigrating; }
 extern "C" uint32_t ee_screenscpp_gv_humans() { return (uint32_t)gCommunications->GetNumHumanPlayers(); }
 extern "C" bool ee_screenscpp_gv_lock_speed() { return gWorld.mGameOptions.GetLockSpeed() != false; }
-extern "C" float ee_screenscpp_gv_zoom() { return gWorld.mCameraControl.GetZoom(); }
 extern "C" bool ee_screenscpp_gv_scenario_game() { return gWorld.GetGameOptions().GetIsScenarioGame() == true; }
 extern "C" float ee_screenscpp_gv_speed_step() { return gWorldTable.GetFloatValue(kWorldGameSpeedStep); }
 extern "C" float ee_screenscpp_gv_speed_low() { return gWorldTable.GetFloatValue(kWorldGameSpeedRange); }
@@ -900,21 +895,12 @@ extern "C" void ee_screenscpp_sc_mg_set_hidden_mode(uint32_t inMode) { gHiddenUn
 extern "C" uintptr_t ee_screenscpp_sc_units_first() { return (uintptr_t)(EEUnit*)gWorld.mUnits.mFirst; }
 extern "C" uintptr_t ee_screenscpp_sc_unit_next(uintptr_t inUnit)
 { return (uintptr_t)static_cast<EEUnit*>(reinterpret_cast<EEUnit*>(inUnit)->mTileNode->mNext); }
-extern "C" void ee_screenscpp_sc_mg_set_camera_mode(uint32_t inMode) { gWorld.mCameraControl.SetMode((long)inMode); }
 extern "C" void ee_screenscpp_sc_mouse_entity_clear() { EEScratch<ISEntity*>(kScratchScreensMouse) = NULL; }
 extern "C" void ee_screenscpp_sc_mouse_entity_load(uint32_t inAxis)
 { gISMouse->GetEntity(kScreensAxes[inAxis & 3], EEScratch<ISEntity*>(kScratchScreensMouse)); }
 extern "C" bool ee_screenscpp_sc_mouse_entity_present() { return EEScratch<ISEntity*>(kScratchScreensMouse) != NULL; }
 extern "C" int64_t ee_screenscpp_sc_mouse_entity_value() { return (int64_t)EEScratch<ISEntity*>(kScratchScreensMouse)->GetValue(); }
 extern "C" int64_t ee_screenscpp_sc_mouse_entity_normalized() { return (int64_t)EEScratch<ISEntity*>(kScratchScreensMouse)->GetNormalizedValue(); }
-extern "C" void ee_screenscpp_sc_cam_revolve(float inX, float inY)
-{ gWorld.mCameraControl.Revolve(GE3DPoint(inX, inY, 0.0f)); }
-extern "C" void ee_screenscpp_sc_cam_rotate(float inX, float inY)
-{ gWorld.mCameraControl.Rotate(GE3DPoint(inX, inY, 0.0f)); }
-extern "C" void ee_screenscpp_sc_cam_scroll(float inX, float inY) { gWorld.mCameraControl.Scroll(inX, inY); }
-extern "C" void ee_screenscpp_sc_cam_reset_zoom() { gWorld.mCameraControl.ResetZoom(); }
-extern "C" void ee_screenscpp_sc_cam_changed() { ee_app_camera_set_changed(&gWorld.mCameraControl); }
-extern "C" void ee_screenscpp_sc_cam_set_zoom(float inZoom) { gWorld.mCameraControl.SetZoom(inZoom); }
 extern "C" void ee_screenscpp_sc_pgs_set_r(uint32_t inIndex, float inValue) { EEScratch<float[4]>(kScratchPgsRectangle)[inIndex & 3] = inValue; }
 extern "C" void ee_screenscpp_sc_pgs_apply_r(uintptr_t inForm, uint32_t inControl)
 { F(inForm)->GetControl(inControl)->SetRectangle(GERectangle(EEScratch<float[4]>(kScratchPgsRectangle)[0], EEScratch<float[4]>(kScratchPgsRectangle)[1], EEScratch<float[4]>(kScratchPgsRectangle)[2], EEScratch<float[4]>(kScratchPgsRectangle)[3])); }

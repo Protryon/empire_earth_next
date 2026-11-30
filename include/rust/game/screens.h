@@ -4484,9 +4484,6 @@ constexpr static const uint32_t EE_SCREENS_SEAX_IDS_COUNT = 3180;
 
 constexpr static const uint32_t EE_SCREENS_SEAX_ID = 3181;
 
-/// The action p's record (`static_cast<EeScreensGaFields*>(EEARust*)`: the quick save's statements write it).
-constexpr static const uint32_t EE_SCREENS_SEAX_GA_FIELDS = 3182;
-
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,
 /// `kUnitTypeCameraObject`; the C++ static_asserts them).
 constexpr static const int32_t EE_SCREENS_SEAX_TYPE_AIRPORT = 66;
