@@ -44674,3 +44674,51 @@ On 94610891a (origin/rust 05cc76fd6 merged): both builds and the test profile 0/
 
 ### Left
 WindowManager.cpp (806 lines): the window manager's decoder and font ops and its constructor, the windows (C++ `Window` with its font cache), the image handles' Wrap and offscreen images (the stretch images' `dynamic_cast` in WONCfgTable.inl must become kind tests first), the Graphics font host, BackgroundGrabber's debug window, the config classes (MediaConfig, ContainerConfig and the table and body hosts, ~180 lines with the .inl files' 650), RegHost's remaining C++ factories (Dialog, ImageButton, ListArea, MultiListArea, InputBox, TextArea, TabCtrl, TreeArea, ScreenContainer, WONButton), the browser's view and scroll container, the shells' makers and the message box. The scroll family's areas (TextArea, ListArea and its subclasses) are next: TextArea has no subclass (the browser's view and the configs make it), ListArea three.
+
+## A new thread's slot published before the thread starts (ee_base ts/mod.rs `create_thread_into`; branch rust-tsrace, 2026-11-28)
+
+- Symptom: one EE-SIM oracle game (seed 4, on the main-merge tip) faulted at once: `c0000005` in
+  `ee_ts_thread_receive` + 0x1c, called from `ee_rts_mouse_pointer_main`, before the first game second. A null
+  thread object.
+- Cause: `ee_ts_thread_new` started the thread (`EeTsThread::start`, the OS thread runs at once unless suspended)
+  and stored `*out` only after `create_thread` returned. RTSMousePointer::Main receives on its `mThread` (the slot
+  `ee_ts_thread_new` fills) on its first pass, so a pointer thread that ran before its creator's store read NULL.
+  The original's `CreateThread(TSThread*& outThread, ...)` assigned the reference before the start.
+- Fix: `Scheduler::create_thread_into` stores the object in the caller's slot, then starts it; `create_thread` (the
+  golden's entry) calls it with a local slot; `ee_ts_thread_new` calls it with the caller's. The host calls are
+  unchanged (the TS golden's trace is the same).
+- Lesson: anything a new thread reads at once (its own object, its slot in the creator) is written before the
+  thread starts; a creator's store after `CreateThread` is a race the 32-bit original never had.
+
+## LLE/UI round 9: UMemoryPool, USingleton, UIListBox and EEUIShell without vtables of their own (branch rust-lleui9, forks rust-lleui9-a and -b, 2026-11-29)
+
+- **A template's virtuals can be a kind in its Rust object.** UIListBox<T> is header-only and generic over the line
+  type, but its state was already one Rust object (listobj.rs EeUiList). A kind field there (EeUiListKind, set by
+  the class's constructor through a defaulted base-constructor argument) and one Rust entry for the once-virtual
+  members (`ee_ui_list_virtual`, a match on (kind, slot)) replace both UIListBox's own slots and every subclass's
+  overrides; the template needs no instantiation per line type.
+- **A lower crate reaches the game's kinds through one registered function.** ee_ui cannot depend on ee_game, so
+  the game's kinds (the civilization builder's list, the shells' string list, the WON boxes, the terrain lists) are
+  one `fn(kind, list, slot, ...) -> Option<isize>` ee_game registers in `ee_rust_init` (as ee_sim's game_hooks.rs
+  does). `None` runs the base's body in ee_ui. The registered module is `cfg(not(test))` like the ffi modules it
+  calls; its pointer argument needs `allow(clippy::not_unsafe_ptr_arg_deref)` (the registered type is a safe fn).
+- **A qualified base call becomes a recursion once the member dispatches.** `UIListBox<X>::CopyData()` in a host
+  case used to bypass the vtable; with the dispatch inside CopyData itself it re-enters the kind and loops. Every
+  such call (the WON host's three, the editor's four setnx cases, the civilization builder's ResetSelection, the
+  shell list's Extra) must name the base body (`ee_ui_list_call(..., CopyData)`, `BaseCopyData()`).
+- **C++ dispatch during destruction differs from a kind's.** While ~UIListBox runs, C++ already calls the base's
+  members; a kind still says the subclass. `ee_ui_list_free` resets the kind to Plain before the base's release.
+- **A golden of the C++ boundary shrinks with it.** The list's golden recorded the virtual round trips (op 192 then
+  `do 5` back into the base, ...). Answering them in Rust removes the op, the `do` and their `ret`/`=` lines while
+  the base's own lines stay in place; a script flattened 185 round trips (the variants' extra queries inside the
+  overrides went with them) and op 22 (ButtonUp) became the base's FireTriggerEvent op. The goldens' lines are
+  their world's, so GetNumLines still asks the host when the object has no line type.
+- **Two mixins can't share a member name.** EEUIShell::Virt and a new UIListBox::Virt made `Virt` ambiguous in
+  EEUIShellOf<UILBString>; the list's is ListVirt.
+- **A cross-cast works without a polymorphic target.** EEUIShell lost its vtable, but `dynamic_cast<EEUIShell*>`
+  from a UIControl* or UIForm* (polymorphic) still finds the mixin; the base tag then selects the concrete shell for
+  the static_cast.
+- **The class census cannot see `class LLE_API X`.** vtable_census.py's class regex skips a macro between `class`
+  and the name, so UIControl, UIForm, UILBString and the other exported toolkit classes are invisible; a family
+  rooted below them shows only the classes that add `virtual`/`override`. The overrides that still fill the
+  toolkit's slots (UIListBox<T>'s, the shells') are written without `virtual` and say so in their headers.

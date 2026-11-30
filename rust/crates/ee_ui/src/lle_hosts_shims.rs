@@ -137,6 +137,7 @@ shims! {
     v ee_uicpp_label_text_set_bytes;
     v ee_uicpp_label_virt_set_location;
     v ee_uicpp_label_virt_set_rectangle;
+    v ee_uicpp_lbs_copy_text;
     r ee_uicpp_lbs_draw_clipped;
     v ee_uicpp_lbs_text_at;
     v ee_uicpp_lbs_text_line;

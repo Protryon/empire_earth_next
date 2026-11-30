@@ -319,3 +319,39 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 - Twenty one-statement ee_screenscpp_* shims over Rust exports answered in Rust (screens cpp_direct.rs). -20 lines.
 - Measure: against origin/rust 47576781c, 60,016 / 56 -> 59,446 / 55 C++ lines / files (-570 / -1), classes 632 -> 621; code -289, shim -228, logic -61; extern_c +3, unsafe +34. Ten headers and one unit deleted.
 - Left: UIListBox, EEUIShell, the easy lle families (UMemoryPool, USingleton: their vtables are in other lanes' records), Graphics Engine.cpp, EEScreens.cpp, User Interface.cpp, EEUserInterface.cpp's other host cases, the Rust-only `extern "C"` exports the deleted classes left (gamecpp's ro_* and gfx_* now plain functions; more in screens).
+
+## Round 22 (LLE/UI round 9: branch `rust-lleui9`, forks `rust-lleui9-a` (EEUIShell), `rust-lleui9-b` (the list shells' host cases), 2026-11-29)
+
+- First: origin/rust 47576781c was already in round 8's tip; before the report 05cc76fd6 (player/tech 8: the builder's
+  list's constructor inline, which now passes its kind) merged (88208be47).
+- Gates: both builds 0/0 (and --sim), headers current, rust gate PASS (the round's tip and the merged tip), oracle 2-7
+  identical (both), captures oracle/late/app/units PASS, saveload matrix PASS, scenario_check 28/28, sim_editor and
+  --civbuilder (both tips), won_host_coverage, wontest, nettest; on the merged tip the editor and random-game (box
+  select, orders) tours, gates.sh GATES PASS and the harness self test.
+- The class families (common.md "Class families"; census rows before -> after in the round's report):
+  - UMemoryPool: **devirtualized** (its only virtual was the destructor; its users hold it by value).
+  - USingleton (with EECalamityManager): **devirtualized**. The singleton's destructor is plain (the one instance is
+    deleted as a T); EECalamityManager's two unoverridden virtuals went, EEPhysics calls their Rust bodies
+    (ee_gamecpp_calamity_dump_all, _checksum_all) directly.
+  - UIListBox (6, with UILBString, EECBUIListBox, EEUIShellList): **devirtualized**. A list box is of a kind
+    (ee_ui listobj.rs EeUiListKind, set through the base constructor's defaulted argument) and its once-virtual
+    members are one Rust entry, `ee_ui_list_virtual` (EeUiListSlot: CopyData, DrawPolygons, DrawTextA,
+    UpdateTranslatedKey, GetTabable, TabbedTo, AppendStringArray, ChangeSelectionIndex, DeleteLine, ButtonUp): the
+    plain and string lists' bodies in ee_ui, the game's kinds through one function ee_game registers in
+    `ee_rust_init` (screens list_kinds.rs). UIListBox's own slots (AppendLine .. ProcessUp) are plain; the Rust list
+    answers the ops UIListBoxRust<T>::Op answered (deleted: the list's host is ee_ui_list_host). The subclasses
+    keep constructors, destructors and members only. The base calls the kinds make are the Rust list's (the WON
+    host's BaseCopyData, the editor's four setnx base cases answered in Rust). golden_listobj.txt lost the virtual
+    round trips (185 flattened). UIListBox<T> still fills UIControl's slots (the toolkit's vtable).
+  - EEUIShell (12): **devirtualized** (fork A). EEUIShell's own slots (BaseCall, SelfCall, Keyboard, Text, the
+    destructor) are a base tag (mBase) and EEUIShellAs, which casts a control shell to its class; Keyboard is its
+    host case. The shells still fill their toolkit bases' slots (UIControl's, UIButton's, UIForm's...).
+- The list shells' host cases (EE_SCREENS_SH_LIST_*, SCROLL_CAPTURED) and the builder's as-list cast are Rust's
+  (shells_ffi.rs list_member, scr_direct.rs cbh_as_list over `direct::list_kind`); EEUIShellList::View is gone.
+- UIForm.h and UIManager.h lost three getters no caller named.
+- Measure: against origin/rust 05cc76fd6, 58,686 / 53 -> 58,626 / 53 C++ lines / files (-60), classes 621 -> 620;
+  code -50, shim -57, logic +7; extern_c +2, unsafe +13. The census: polymorphic classes 296 -> 274, hierarchies
+  96 -> 91; EEUIShell, UIListBox, EECBUIListBox, USingleton and UMemoryPool no longer listed.
+- Left: the lle toolkit's own vtables (UIControl, UIForm and the LLE_API classes: the census cannot see them),
+  Graphics Engine.cpp, EEScreens.cpp (571 one-statement shims), User Interface.cpp, EEUserInterface.cpp's other host
+  cases.

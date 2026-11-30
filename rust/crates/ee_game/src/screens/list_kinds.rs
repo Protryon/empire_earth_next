@@ -1,0 +1,77 @@
+//! The game's list box classes' overrides (LLE/UI round 9): `UIListBox<T>` and its subclasses have no virtuals of
+//! their own; each class is a kind of the Rust list (ee_ui listobj.rs `EeUiListKind`, set by its constructor) and
+//! its once-virtual members are this match, registered at start (`ee_rust_init`). `None` runs the base's (the
+//! string list's or the plain list's, listobj.rs). `list` is the C++ list box (its `UIControl*`).
+//!
+//! - the civilization builder's list (`EECBUIListBox`): its lines, selection, snapshot, draw and tabbing (civ_list.rs);
+//! - the shells' string list (`EEUIShellList`): `ButtonUp` and `ChangeSelectionIndex`, the kind's when its mask has
+//!   them (shells_ffi.rs);
+//! - the WON boxes (games, rooms, statistics): their snapshot and draw (ee_won_lobby wonfront.rs);
+//! - the editor's terrain lists (colour, type): their snapshot and draws (editor_setnx.rs).
+
+use core::ffi::c_void;
+
+use ee_ui::listobj::{EeUiListKind as K, EeUiListSlot as S};
+use ee_won_lobby::wonfront::{ee_won_front_call, EeWonFrontCall as W};
+
+use crate::screens::editor_setnx as setnx;
+use crate::screens::shells::{EE_SCREENS_SV_BUTTON_UP, EE_SCREENS_SV_CHANGE_SELECTION_INDEX};
+
+/// The kind's override of `slot`, `None` for the base's. (`list` is the live list box ee_ui's object was made for:
+/// the registered type is a safe fn, the pointer passed on to its class's members.)
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub(crate) fn virt(
+    kind: K,
+    list: *mut c_void,
+    slot: S,
+    a: isize,
+    b: isize,
+    c: isize,
+    _: &mut [f32; 4],
+) -> Option<isize> {
+    let l = list as usize;
+    let won = |call: W| Some(ee_won_front_call(call, list, 0));
+    // SAFETY: the live list box of the kind's class (its `this`)
+    let setlb =
+        |which: u32| Some(unsafe { crate::screens::editor_terrain_ffi::ee_screens_setlb_call(which, list) } as isize);
+    match (kind, slot) {
+        (K::CivBuilder, S::AppendStringArray) => {
+            crate::screens::hud_bodies_ffi::ee_screens_cbb_append(l, c as usize);
+            Some(0)
+        }
+        (K::CivBuilder, S::ChangeSelectionIndex) => {
+            crate::screens::civ_whole_ffi::ee_screens_cbl_change_selection(list, a as u32, b & 1 != 0, b & 2 != 0);
+            Some(0)
+        }
+        (K::CivBuilder, S::CopyData) => Some(crate::screens::hud_bodies_ffi::ee_screens_cbb_copy_data(l) as isize),
+        (K::CivBuilder, S::DeleteLine) => {
+            crate::screens::civ_whole_ffi::ee_screens_cbl_delete_line(list, a as u32);
+            Some(0)
+        }
+        (K::CivBuilder, S::DrawText) => Some(crate::screens::civ_whole_ffi::ee_screens_cbl_draw_text(list) as isize),
+        (K::CivBuilder, S::Tabable) => Some(crate::screens::civ_list_state::ee_screens_cbl_tabable(l) as isize),
+        (K::CivBuilder, S::TabbedTo) => {
+            crate::screens::civ_whole_ffi::ee_screens_cbl_tabbed_to(list);
+            Some(0)
+        }
+        (K::ShellList, S::ButtonUp) => {
+            crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_BUTTON_UP, 0, 0).map(|r| r as isize)
+        }
+        (K::ShellList, S::ChangeSelectionIndex) => {
+            crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_CHANGE_SELECTION_INDEX, a as i64, b as i64)
+                .map(|r| r as isize)
+        }
+        (K::WonGames, S::CopyData) => won(W::GamesCopyData),
+        (K::WonGames, S::DrawText) => won(W::GamesDrawText),
+        (K::WonRooms, S::CopyData) => won(W::RoomsCopyData),
+        (K::WonRooms, S::DrawText) => won(W::RoomsDrawText),
+        (K::WonStat, S::CopyData) => won(W::StatCopyData),
+        (K::WonStat, S::DrawText) => won(W::StatDrawText),
+        (K::TerrainColor, S::CopyData) => setlb(setnx::EE_SCREENS_SETLB_COLOR_COPY),
+        (K::TerrainColor, S::DrawPolygons) => setlb(setnx::EE_SCREENS_SETLB_COLOR_DRAW),
+        (K::TerrainType, S::CopyData) => setlb(setnx::EE_SCREENS_SETLB_TYPE_COPY),
+        (K::TerrainType, S::DrawPolygons) => setlb(setnx::EE_SCREENS_SETLB_TYPE_DRAW),
+        (K::TerrainType, S::DrawText) => setlb(setnx::EE_SCREENS_SETLB_TYPE_TEXT),
+        _ => None,
+    }
+}

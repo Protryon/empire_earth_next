@@ -17,7 +17,7 @@
 template <class T> class UMemoryPool {
 public:
     UMemoryPool() : mRust(ee_util_pool_new(sizeof(T), EeUtilPoolHost{&NewArray, &DeleteArray, &NewOne, &DeleteOne})) {}
-    virtual ~UMemoryPool() { ee_util_pool_free(this->mRust); }
+    ~UMemoryPool() { ee_util_pool_free(this->mRust); }   // (no vtable: the original's one slot, the deleting dtor, went with LLE/UI round 9)
 
     bool SetSize(unsigned long inChunkSize, unsigned long inMaxChunks, unsigned long inChunkCount) { return ee_util_pool_set_size(this->mRust, inChunkSize, inMaxChunks, inChunkCount); }
     T* New() { return static_cast<T*>(ee_util_pool_new_object(this->mRust)); }
