@@ -14,8 +14,6 @@ use std::ffi::c_ulong;
 use ee_sim::app::capture_record::{self, Record};
 use ee_sim::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
 
-use super::{h, O};
-
 /// The series of a player's statistics.
 const SERIES: usize = 31;
 
@@ -100,8 +98,19 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
         let (series, end_time) = unsafe { (&*(*s).mStats, (*s).mEndTime) };
         statistics(&mut r, series, end_time);
     }
-    r.u32(h(O::EwPhysicsSeed, 0, &[]) as c_ulong as u32);
+    r.u32(physics_seed());
     r.commit();
+}
+
+/// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
+/// `EwPhysicsSeed` case).
+pub(crate) fn physics_seed() -> u32 {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: the registered address of the gPhysics pointer, and the live physics' generator
+    unsafe {
+        let physics = *(l.physics_pointer as usize as *const usize);
+        (*((physics + l.physics_random as usize) as *const ee_base::random::EeURandom)).seed
+    }
 }
 
 #[cfg(test)]

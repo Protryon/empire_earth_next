@@ -157,6 +157,12 @@ struct EeWorldLayout {
   /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
   uint64_t town_area;
   uint64_t herd_area;
+  /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
+  /// upgrade's sixteen `int32_t` improvement levels)
+  uint64_t music_fields;
+  uint64_t upgrade_levels;
+  /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+  uint64_t sound_sample_id;
 };
 
 extern "C" {

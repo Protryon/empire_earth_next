@@ -817,7 +817,7 @@ pub fn sight_capture_sweep() {
     }
     if n > 1 {
         let last = crate::gamecpp::records::g_player((n - 1) as usize);
-        gc::h(gc::O::DcExplore, last, &[]);
+        crate::gamecpp::cheats::explore_unseen(last);
         h(O::MapFogSeen, last, &[]);
     }
     // two full cycles of the checksum's 64 x 64 windows

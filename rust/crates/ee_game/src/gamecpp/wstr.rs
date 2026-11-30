@@ -7,7 +7,8 @@ use std::ffi::{c_char, c_void};
 
 use ee_base::ustring::{
     ee_uwstring_append, ee_uwstring_assign, ee_uwstring_assign_text, ee_uwstring_delete, ee_uwstring_length,
-    ee_uwstring_new, ee_uwstring_new_characters, ee_uwstring_text, EeUWideString, EeUWideStringObj,
+    ee_uwstring_new, ee_uwstring_new_characters, ee_uwstring_new_text, ee_uwstring_text, EeUWideString,
+    EeUWideStringObj,
 };
 
 use super::P;
@@ -84,6 +85,12 @@ impl WStr {
     pub(crate) fn new() -> WStr {
         WStr::of(ee_uwstring_new())
     }
+    /// `UWideString(text)` (the text cut at its first NUL).
+    pub(crate) fn from_text(text: &[u8]) -> WStr {
+        let z = c_text(text);
+        // SAFETY: a NUL-terminated text
+        WStr::of(unsafe { ee_uwstring_new_text(z.as_ptr() as *const c_char) })
+    }
     /// `UWideString(characters)` (capacity for that many characters).
     pub(crate) fn with_characters(characters: u32) -> WStr {
         WStr::of(ee_uwstring_new_characters(characters as std::ffi::c_ulong))
@@ -97,6 +104,75 @@ impl Drop for WStr {
             let handle = Box::from_raw(self.0 as *mut EeUWideStringObj);
             ee_uwstring_delete(handle.rec);
         }
+    }
+}
+
+/// The narrow C++ `UString`s (lle/UString.h: one pointer to the Rust record, ee_base ustring), as the wide ones
+/// above (game core 24, fork E: were EEGameLog.cpp's `EpNarrow*` cases).
+pub(crate) mod narrow {
+    use std::ffi::c_char;
+
+    use ee_base::ustring::{
+        ee_ustring_assign, ee_ustring_assign_text, ee_ustring_change_case, ee_ustring_delete, ee_ustring_new,
+        ee_ustring_text, EeUString, EeUStringObj,
+    };
+
+    use super::P;
+
+    /// The record of a live C++ `UString` at `s` (its one member).
+    pub(crate) fn state(s: P) -> *mut EeUString {
+        // SAFETY: a live UString's member
+        unsafe { *(s as *const *mut EeUString) }
+    }
+
+    /// `(const char*)s`'s bytes up to the terminator.
+    pub(crate) fn bytes(s: P) -> Vec<u8> {
+        // SAFETY: a live string's record; its buffer NUL-terminated (or NULL)
+        let t = unsafe { ee_ustring_text(state(s)) };
+        if t.is_null() {
+            return Vec::new();
+        }
+        // SAFETY: as above
+        unsafe { std::ffi::CStr::from_ptr(t) }.to_bytes().to_vec()
+    }
+
+    /// `s = text` (the text cut at its first NUL).
+    pub(crate) fn assign(s: P, text: &[u8]) {
+        let z = super::c_text(text);
+        // SAFETY: a live string's record, a NUL-terminated text
+        unsafe { ee_ustring_assign_text(state(s), z.as_ptr() as *const c_char) }
+    }
+
+    /// `s = other` (two live strings: the other's capacity too).
+    pub(crate) fn assign_from(s: P, other: P) {
+        // SAFETY: two live strings' records
+        unsafe { ee_ustring_assign(state(s), state(other)) }
+    }
+
+    /// A `UString` Rust made (`UString()`: empty, the default capacity), deleted when it goes; `.0` is the C++
+    /// object's address (a boxed handle).
+    pub(crate) struct NStr(pub P);
+
+    impl NStr {
+        pub(crate) fn new() -> NStr {
+            NStr(Box::into_raw(Box::new(EeUStringObj { rec: ee_ustring_new() })) as P)
+        }
+    }
+
+    impl Drop for NStr {
+        fn drop(&mut self) {
+            // SAFETY: the handle and record this made, not used again
+            unsafe {
+                let handle = Box::from_raw(self.0 as *mut EeUStringObj);
+                ee_ustring_delete(handle.rec);
+            }
+        }
+    }
+
+    /// `ee_ustring_change_case(s, true)`: the string in upper case.
+    pub(crate) fn upper(s: P) {
+        // SAFETY: a live string's record
+        unsafe { ee_ustring_change_case(state(s), true) }
     }
 }
 
@@ -129,6 +205,11 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: u3
 /// not used: always 2).
 pub(crate) fn add_chat(text: P) {
     add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), chat_time().wrapping_mul(3), 2);
+}
+
+/// `gUserInterface->AddChatLogEntry(UWideString(text), kind)` (as [`add_chat`]).
+pub(crate) fn add_chat_text(text: &[u8]) {
+    add_chat_line([1.0, 1.0, 1.0], b" > ", text, chat_time().wrapping_mul(3), 2);
 }
 
 /// `AddChatLogEntry(GEColor(1, 1, 1), name, text, the display time * 2, 0)`: a game line in white.

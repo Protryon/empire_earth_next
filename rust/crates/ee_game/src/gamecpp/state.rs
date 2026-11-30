@@ -521,9 +521,9 @@ fn create_new(st: P, opt: P, l: &Locals) {
         i += 1;
     }
     // the speed option's factor (gameoptions.yaml speeds; an unknown option: the default speed's)
-    let speeds = h(O::EoSpeeds, 0, &[]) as c_ulong;
-    let speed =
-        if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { h(O::EoSpeedDefault, 0, &[]) as c_ulong };
+    let rules = super::options::option_rules();
+    let speeds = rules.speeds.len() as c_ulong;
+    let speed = if opts(opt).mGameSpeed < speeds { opts(opt).mGameSpeed } else { rules.speed_default as c_ulong };
     tail(st).mGameSpeed = hd(O::RulesSpeedFactor, 0, &[speed as i64], &[]);
     let (mut width, mut height): (c_long, c_long) = (0, 0);
     // SAFETY: the live options; our outputs
