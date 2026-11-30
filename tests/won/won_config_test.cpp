@@ -255,7 +255,9 @@ static void RunScenarios(const char* inLocale)
     }
     // a child's defines and warnings go to the root
     {
-        ConfigParser aRoot, aChild, aGrandChild;
+        WON_STACK_PARSER(aRoot);
+        WON_STACK_PARSER(aChild);
+        WON_STACK_PARSER(aGrandChild);
         aRoot.SetWarningsAsErrors(true);
         aChild.SetParent(&aRoot);
         aGrandChild.SetParent(&aChild);

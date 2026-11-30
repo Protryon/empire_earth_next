@@ -26,7 +26,7 @@ private:
     static void Take(void* c, const uint8_t* b, size_t n) { static_cast<std::string*>(c)->assign((const char*)b, n); }
     static const uint8_t* B(const std::string& s) { return (const uint8_t*)s.data(); }
 public:
-    EeWonCfgParser* Obj() { return reinterpret_cast<EeWonCfgParser*>(this); } // the Rust parser
+    EeWonCfgParser* Obj() const { return reinterpret_cast<EeWonCfgParser*>(const_cast<ConfigParser*>(this)); } // the Rust parser
     static ConfigParser* New() { return reinterpret_cast<ConfigParser*>(ee_won_cfgp_new()); }
     static void Free(ConfigParser* p) { ee_won_cfgp_free(p->Obj()); }
     // the process-wide line count (0x966b54) is ee_won's (rust/crates/ee_won_net/src/config.rs)
