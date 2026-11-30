@@ -36,9 +36,6 @@
 // GEViewport, GEVertexArray, the U2DPoint/U2DRectangle key statics, GERasterizer, the gone GE2DVertex), then GEBitmap's own
 // code (0x1000f3a4) and the map<UString, GETexture*> / vector<GERScreenState*> COMDATs.
 
-// The RNG trace hook (the draws are Rust: ee_base random)
-extern "C" void (*gURandomTraceHook)(URandom* inRandom) = NULL;   // port, TEST ONLY (lle/URandom.h)
-
 // ---- GEBitmap (0x1000f3a4..). Vertex order: 0 top left, 1 top right, 2 bottom left, 3 bottom right.
 //
 // port (R4.3, ninth part): the bitmap is a whole Rust object (ee_ge bmpobj.rs): the constructor's quad, the
@@ -254,22 +251,6 @@ intptr_t GEModelManager::Host(void* inOwner, EeGeManOp inOp, void* inObj, intptr
 // kLODFraction (0x10097b78) and ComputeTriangleBox (0x10021ebc), the model against model walk's, are Rust
 // (ee_ge physical_walk.rs, physical.rs)
 
-// The walks read the models through the game's table (ee_ge physical_walk.rs, ee_ge_physical_table): the handles are
-// the GEModel* the walks were given, read in place (their Rust objects; the exact retry a placed model of its own)
-const EeGePhysicalModels* GEPhysicalModelTable() { return ee_ge_physical_table(); }   // the unit picker's walks (ee_gfx pick_walk.rs)
-
-// Returns whether the placed model can be visible in a viewport: bounding sphere against the four planes and the
-// clip distances, or its box against the orthographic rectangle
-// (the test is Rust: ee_ge physical.rs, model_visible)
-bool GEPhysicalModel::Intersects(const GEViewport& inViewport, bool inOrthographic) const
-{
-    return ee_ge_physical_visible(GERust(this->mLocation), this->mScale,
-                                  GERust(this->mModel->GetInternalTransform(this->mFrame)),
-                                  GERust(this->mModel->GetCenterPoint()), this->mModel->GetBoundingRadius(this->mFrame),
-                                  GERust(this->mModel->GetBoundingBox(this->mFrame)), GERust(inViewport),
-                                  inOrthographic);
-}
-
 // vector<vector<GEBoundingBox> > / vector<GEBoundingBox> COMDATs (Intersects of two models)
 
 // UList<GELODVertex*>/<GELODPolygon*>/<GELODMetaVertex*>::sNodePool init wrapper and atexit registrars (GELOD.h via
@@ -381,20 +362,12 @@ GERasterizer::GERasterizer(const UString& inName, bool inTnL)
 
 // ---- the engine's start-up and pixel formats (Graphics Engine.cpp, folded in R4.3 part 15)
 
-HINSTANCE__* GEScreen::sInstance;
-
 // The renderer linked into the game: the T&L DX7 rasterizer (DX7Rasterizer.cpp; the plug-in boundary went in part 14)
 GERasterizer* DX7TnLRasterizer();
 
 // The start-up (GEInitialize, GEShutdown) is Rust's (ee_render ge startup.rs); its calls on the C++ objects
 extern "C" {
-bool ee_gecpp_fonts_register_builtin() { return PlatFontRegisterBuiltIn() != 0; }
-void ee_gecpp_fonts_missing() { ESVerify(__FILE__, __LINE__, "PlatFontRegisterBuiltIn() (the fonts built into the program: PlatFontData.c)"); }
-void ee_gecpp_set_instance(void* inInstance) { GEScreen::sInstance = static_cast<HINSTANCE__*>(inInstance); }
 void* ee_gecpp_tnl_rasterizer() { return DX7TnLRasterizer(); }
-long ee_gecpp_rast_activate(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->Activate(); }
-unsigned long ee_gecpp_rast_screen_count(void* inRasterizer) { return static_cast<GERasterizer*>(inRasterizer)->GetScreenCount(); }
-void ee_gecpp_rast_deactivate(void* inRasterizer) { (long)ee_dx7r_deactivate(static_cast<GERasterizer*>(inRasterizer)->mDX7); }
 }
 
 // ======== Graphics Engine/GETexture.cpp ========
@@ -552,8 +525,6 @@ static_assert(sizeof(std::pair<U2DPoint<long>, U2DPoint<long> >) == 4 * sizeof(l
 
 // ---- the screens, surfaces and movies (DX7Trampolines.cpp, folded here in R4.3 part 17): their objects' hosts and
 // constructors, and the layouts Rust fills
-
-extern "C" void ee_dx7cpp_record_native_error(long inError) { ESRecordNativeError((unsigned long)inError); }
 
 // --- GEScreen and GESurface (DX7Screen, DX7Surface): whole in Rust (ee_dx7 scrobj.rs, surfobj.rs); the calls they make on C++ objects ------
 static_assert(offsetof(GERectangle, mBottom) == 0 && offsetof(GERectangle, mLeft) == 4 && offsetof(GERectangle, mRight) == 8 &&
