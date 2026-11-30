@@ -41,11 +41,6 @@ pub struct EeCxxScenarioManager {
 pub struct EeCxxEnvironmentManager {
     _opaque: [u8; 0],
 }
-/// `class FSPersistent` (the calamity helper).
-#[repr(C)]
-pub struct EeCxxPersistent {
-    _opaque: [u8; 0],
-}
 /// `class EEPCalamityHelper` (the game state's saved calamities).
 #[repr(C)]
 pub struct EeCxxCalamityHelper {

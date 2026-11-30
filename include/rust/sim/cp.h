@@ -492,31 +492,11 @@ constexpr static const unsigned long MEDIUM = 1;
 
 constexpr static const unsigned long HARD = 2;
 
-/// `EEPlayer::AddResource(v0, v1)`
-constexpr static const int32_t EE_CP_PLAYER_BASE_ADD_RESOURCE = 340;
-
-/// `EEPlayer::CanProduce(v0, v1, v2, v3, v4, (UWideString*)a)`
-constexpr static const int32_t EE_CP_PLAYER_BASE_CAN_PRODUCE = 344;
-
-/// `EEPlayer::UnitCompleted(a)`, `UnitPlaced(a)`, `UnitTaken(a, v0)`
-constexpr static const int32_t EE_CP_PLAYER_BASE_UNIT_COMPLETED = 345;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_UNIT_PLACED = 346;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_UNIT_TAKEN = 347;
-
-/// `EEPlayer::DamageTaken(v0, v1, a)`
-constexpr static const int32_t EE_CP_PLAYER_BASE_DAMAGE_TAKEN = 348;
-
 /// `IsAlly((EEPlayer*)a)`
 constexpr static const int32_t EE_CP_PLAYER_IS_ALLY = 353;
 
-/// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded; `EEPlayer::EpochMediaLoaded(v0)`, `..Unloaded(v0)`
+/// the epoch `v0`'s kind-7 media loaded (`v1` 1) or unloaded
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_MEDIA = 354;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED = 355;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED = 356;
 
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_RESEARCH = 357;
@@ -531,14 +511,7 @@ constexpr static const int32_t EE_CP_PLAYER_CIV_STORE = 361;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 constexpr static const int32_t EE_CP_PLAYER_SPACE_MAP = 362;
 
-/// `EEPlayer::UnitsSwapped(*(std::vector<EEPUnitSwap>*)a)`; `EEPlayer::Clear()`
-constexpr static const int32_t EE_CP_PLAYER_BASE_UNITS_SWAPPED = 363;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_CLEAR = 364;
-
-/// `EEPlayer::RepairPointers(v0, v1)`; `gDeferComputerPlayerRestore`
-constexpr static const int32_t EE_CP_PLAYER_BASE_REPAIR = 365;
-
+/// `gDeferComputerPlayerRestore`
 constexpr static const int32_t EE_CP_PLAYER_DEFER_RESTORE = 366;
 
 /// unit `a`'s class `CanMoveOnTerrain(a, v0)`; `AddStrandedUnit(a)`
@@ -549,13 +522,8 @@ constexpr static const int32_t EE_CP_PLAYER_ADD_STRANDED = 368;
 /// unit `a`'s `QueueGoal(NewLocation(f0, f1, f2, false, true, false, 0, false, false), 0)`
 constexpr static const int32_t EE_CP_PLAYER_QUEUE_LOCATION = 369;
 
-/// `DetachUnitFromAI(a)` (the virtual)
-constexpr static const int32_t EE_CP_PLAYER_DETACH = 370;
-
-/// the tech tree's current epoch's `mCurrentSOL = 0`; `EEPlayer::EpochReached(v0)`
+/// the tech tree's current epoch's `mCurrentSOL = 0`
 constexpr static const int32_t EE_CP_PLAYER_RESET_SOL = 371;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_EPOCH_REACHED = 372;
 
 /// `mEpochEnd - mEpochStart + 1`; `gPhysics->GetRandom(v0, v1)`
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_SPAN = 373;
@@ -574,13 +542,6 @@ constexpr static const int32_t EE_CP_PLAYER_SAVE_PRIMITIVE = 379;
 
 /// `EEEpochCount()`
 constexpr static const int32_t EE_CP_PLAYER_EPOCH_COUNT = 380;
-
-/// `EEPlayer::TakeResource(v0, v1)`; `Pay((EETechnology*)a, v0, f0)`; `PayImprovement((EEUnitClass*)a, v0)`
-constexpr static const int32_t EE_CP_PLAYER_BASE_TAKE_RESOURCE = 382;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_PAY = 383;
-
-constexpr static const int32_t EE_CP_PLAYER_BASE_PAY_IMPROVEMENT = 384;
 
 /// class `a`'s `IsBuilding()`, `IsTransport()`, `IsDropSite()`, `IsPriest()`, `FliesOver()`
 constexpr static const int32_t EE_CP_PLAYER_CLASS_IS_BUILDING = 387;

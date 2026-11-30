@@ -61,8 +61,8 @@ class FSFileSpec;
 class EEUnitClassUpgrade : public EeUnitsUnitClassUpgradeLinks, public EeUnitsUnitClassUpgradeFields {
 public:
     EEUnitClassUpgrade(EEUnitClass* inUnitClass);   // 0x23b6ae (then Init)
-    virtual ~EEUnitClassUpgrade();  // +0x00 dtor 0x23b729 (??_G 0x23b70d)
-    virtual void CopyUpgradeLevels(EEUnitClassUpgrade* inOther) { this->mImprovement.CopyLevelsTo(inOther, inOther->GetImprovement()); }  // +0x04 0x23b7a4 (forwards to mImprovement)
+    ~EEUnitClassUpgrade();  // dtor 0x23b729 (??_G 0x23b70d; player/tech round 9: no vtable, nothing overrides it)
+    void CopyUpgradeLevels(EEUnitClassUpgrade* inOther) { this->mImprovement.CopyLevelsTo(inOther, inOther->GetImprovement()); }  // +0x04 0x23b7a4 (forwards to mImprovement)
 
     // the media bodies (ee_units upgrade_media.rs) over the eight media members (mButton .. mSelectionSounds[1],
     // contiguous), the busy flags and the record's counts

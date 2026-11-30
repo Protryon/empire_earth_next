@@ -28,9 +28,19 @@ struct Lists {
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs (`FSRestorable*`, each its base pointer; `true`: a
-    /// doppelganger, no `FSRestorable` since units round 19, repaired by its kind: ee_sim units dop_calls.rs)
-    restorables: Vec<(P, bool)>,
+    /// the loaded objects whose pointers StartGame repairs, in load order
+    restorables: Vec<Restorable>,
+}
+
+/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect and
+/// environment managers' kinds), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
+/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
+#[derive(Clone, Copy)]
+enum Restorable {
+    Cpp(P),
+    Calamities(P),
+    Doppelganger(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -78,13 +88,18 @@ pub fn loaded(i: usize) -> P {
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push((restorable as P, false)));
+    lists(|l| l.restorables.push(Restorable::Cpp(restorable as P)));
+}
+
+/// The loaded calamity helper among the restorables (its place in the load order).
+pub fn restorable_push_calamities(helper: P) {
+    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
 }
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
-    lists(|l| l.restorables.push((doppelganger as P, true)));
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -254,22 +269,28 @@ pub extern "C" fn ee_gamecpp_state_clear(st: *mut c_void) {
 pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     let st = st as P;
     let mut i = 0;
-    while let Some((r, doppelganger)) = lists(|l| l.restorables.get(i).copied()) {
+    while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
-        if doppelganger {
-            // SAFETY: a loaded doppelganger (its RepairPointers by kind)
-            unsafe {
-                ee_sim::units::dop_calls::ee_units_dop_call(
-                    ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
-                    r as *mut c_void,
-                    std::ptr::null_mut(),
-                    major as i64,
-                    minor as i64,
-                )
-            };
-        } else {
-            h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+        match r {
+            Restorable::Cpp(r) => {
+                h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+            }
+            Restorable::Calamities(helper) => {
+                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+            Restorable::Doppelganger(r) => {
+                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                        r as *mut c_void,
+                        std::ptr::null_mut(),
+                        major as i64,
+                        minor as i64,
+                    )
+                };
+            }
         }
         i += 1;
     }

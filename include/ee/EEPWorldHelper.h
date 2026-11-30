@@ -4,35 +4,22 @@
 // sizeof 0x3c (CreateDefault's `new`). Member types from the FSFile Read/Write overloads of Load/Save; names
 // are provisional (the keys suggest some: teams, wonders to win, time of day, water level, zoom, population limit,
 // game speed, victory, unit improvements, teams locked, cheat codes, town/herd id counters, carbon).
-// Requires lle/LowLevelEngine.h, lle/FSRestorable.h, lle/FSPersistent.h.
+// Player/tech round 9: no vtable (an EEPersistent: Load and Save are ee_game gamecpp persist_world.rs, matched on its
+// tag by EEPersistentCall: the teams, world settings, id counters, Carbon flag, the running state, the chat log and the
+// main game form).
 #ifndef EE_EEPWORLDHELPER_H
 #define EE_EEPWORLDHELPER_H
 
 #include "rust/game/records.h"
-#include "lle/FSPersistent.h"
+#include "ee/EEPersistentTag.h"
 class EEGameState;
 class EEScenarioManager;
 class EEWorld;
 
-class EEPWorldHelper : public FSPersistent {
+class EEPWorldHelper : public EEPersistent {
 public:
     EEPWorldHelper();
     EEPWorldHelper(EEWorld& inWorld);
-    // implicit virtual dtor: ??_G +0x10 0x14c1bc
-    // Adds nothing to the checksum (empty: folded into a shared empty function)
-    // +0x00 (empty: ICF-folded 0x157269)
-    virtual void GetChecksum(ESChecksum& ioChecksum) const {  }
-    // Reads the teams, world settings and id counters (Carbon flag from version 0.239 on), the running state (from 0.254:
-    // world_save.rs), then the chat log and the main game form; returns only the main game form's error
-    // +0x04 0x14c2bd
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // Writes the teams, world settings, id counters and Carbon flag, the running state (from 0.254: world_save.rs),
-    // then the chat log and the main game form; returns only the main game form's error
-    // +0x0c 0x14c449
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // Creates an empty saved-world chunk (persistent factory)
-    // +0x14 0x14c2a6
-    virtual FSPersistent* CreateDefault() const { return new EEPWorldHelper; }
 
     // class static keys: guard byte 0x531c58 (bits 1..0x80), then 0x531bd0 (bits 1..0x40)
 

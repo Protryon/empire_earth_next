@@ -232,8 +232,8 @@ pub(crate) fn ghost_scratch_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) ->
             0
         }
         EE_UNITS_GHOST_M_CHECKSUM_ADD => {
-            // SAFETY: `a` is a live `ESChecksum` (its set pointer after the vtable pointer: EEGhostUnit.cpp asserts it)
-            let set = unsafe { *(a as usize as *const *mut EeErrorChecksum).add(1) };
+            // SAFETY: `a` is a live `ESChecksum` (its set pointer first, no vtable: EEComplexUnit.cpp asserts it)
+            let set = unsafe { *(a as usize as *const *mut EeErrorChecksum) };
             #[allow(clippy::unnecessary_cast)] // the original's `(long)` into an `unsigned long`, kept in 32 bits
             let value = b as c_long as c_ulong as u32;
             // SAFETY: the live set
