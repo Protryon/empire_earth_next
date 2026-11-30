@@ -62,10 +62,7 @@ pub struct EeScenarioListContext {
 // the members (`ee_scenariocpp_entry(op, object, a, 0)`: an address, a the slot of a string)
 /// `static_cast<EeScenarioEffectFields*>(effect)`.
 pub const EE_SCENARIO_EN_EFFECT_FIELDS: u32 = 0;
-/// The effect's string `a` (Load's order: name, text, message, s64, s78, new name, file name, description).
-pub const EE_SCENARIO_EN_EFFECT_STRING: u32 = 1;
-/// `&effect->mObjects`.
-pub const EE_SCENARIO_EN_EFFECT_OBJECTS: u32 = 2;
+// (1 and 2, an effect's strings and objects, went: the effect is a Rust record, elements.rs)
 pub const EE_SCENARIO_EN_CONDITION_FIELDS: u32 = 3;
 // (4, a condition's string, went: the condition is a Rust record, elements.rs)
 pub const EE_SCENARIO_EN_OBJECT_FIELDS: u32 = 5;
@@ -292,7 +289,8 @@ mod game {
     use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{
-        self, EESMArea, EESMCondition, EESMDialogMessage, EESMObject, EeScenarioMessages, EeScenarioObjectUnits,
+        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EeScenarioMessages,
+        EeScenarioObjectUnits,
     };
     use crate::scenario::fields::{
         EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
@@ -500,6 +498,33 @@ mod game {
             }
         }
         {
+            use crate::scenario::ca_compose::{
+                EE_SCENARIO_WK_EFFECT_ADD, EE_SCENARIO_WK_EFFECT_FREE, EE_SCENARIO_WK_EFFECT_NEW,
+            };
+            use crate::scenario::read_compose::EE_SCENARIO_RX_EFFECT_COPY;
+            let effect = a[0] as usize as *mut EESMEffect;
+            match op {
+                EE_SCENARIO_WK_EFFECT_NEW => return EESMEffect::boxed() as usize as i64,
+                EE_SCENARIO_WK_EFFECT_ADD => {
+                    let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+                    ee_scenario_en_round(m, EE_SCENARIO_MN_ADD_PENDING, effect as *const c_void, 0, 0);
+                    return 0;
+                }
+                EE_SCENARIO_WK_EFFECT_FREE => {
+                    // SAFETY: the effect WK_EFFECT_NEW made, freed once
+                    unsafe { elements::ee_scenario_effect_free(effect) };
+                    return 0;
+                }
+                EE_SCENARIO_RX_EFFECT_COPY => {
+                    // `effect->Copy(*context->mEffect)`
+                    // SAFETY: the world call's context (a host context first) and its live effects
+                    unsafe { EESMEffect::copy(effect, (*(ctx as *const EeScenarioHostContext)).effect as *const _) };
+                    return 0;
+                }
+                _ => {}
+            }
+        }
+        {
             use crate::scenario::read_compose::*;
             let o = || object_of(a[0] as usize as *mut c_void);
             match op {
@@ -608,6 +633,18 @@ mod game {
     unsafe extern "C" fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
+        {
+            use crate::scenario::manager_compose::{EE_SCENARIO_ROUND_EFFECT_COPY, EE_SCENARIO_ROUND_EFFECT_NEW};
+            match op {
+                EE_SCENARIO_ROUND_EFFECT_NEW => return EESMEffect::boxed() as usize as i64,
+                EE_SCENARIO_ROUND_EFFECT_COPY => {
+                    // SAFETY: the round's two live effects
+                    unsafe { EESMEffect::copy(a as usize as *mut EESMEffect, b as usize as *const EESMEffect) };
+                    return 0;
+                }
+                _ => {}
+            }
+        }
         if let Some(v) = round_list_op(ctx, op, a, b, time)
             .or_else(|| record_round_op(ctx, op))
             .or_else(|| message_round_op(ctx, op, a))
@@ -746,6 +783,23 @@ mod game {
             }
             return std::ptr::null_mut();
         }
+        if get || op == text::EE_SCENARIO_TEXT_OP_SET {
+            // an effect's description, message or new name, the record's
+            // SAFETY: the text host's contract: `element` a live effect, `text` a C string for a set
+            unsafe {
+                let e = elements::of::<EESMEffect>(element);
+                let s = match slot {
+                    text::EE_SCENARIO_TEXT_MESSAGE => &mut e.mMessage,
+                    text::EE_SCENARIO_TEXT_NEW_NAME => &mut e.mNewName,
+                    _ => &mut e.mDescription,
+                };
+                if get {
+                    return s.string() as *mut c_void;
+                }
+                ee_uwstring_assign_text(s.rec, text);
+            }
+            return std::ptr::null_mut();
+        }
         if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
             // SAFETY: the world the text is written from, read in place
             let t = unsafe { crate::world::view::WorldRead::begin() };
@@ -831,7 +885,8 @@ mod game {
         f(&table)
     }
 
-    /// A stream operation whose id list is an object's Rust array (`EeScenarioObjectUnits`), else [`stream_io`]'s.
+    /// A stream operation whose id list is an object's or effect's Rust array (`EeScenarioObjectUnits`), else
+    /// [`stream_io`]'s.
     unsafe extern "C" fn units_stream_io(
         ctx: *mut c_void,
         op: u32,
@@ -956,6 +1011,10 @@ mod game {
         match kind {
             lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_copy(to, from),
             lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_copy(to, from),
+            // SAFETY: two live effects
+            lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => unsafe {
+                EESMEffect::copy(to as *mut EESMEffect, from as *const EESMEffect)
+            },
             _ => ee_scenario_en_condition_copy(to, from),
         }
     }
@@ -966,6 +1025,9 @@ mod game {
         match kind {
             lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_io(element, ctx.file, save),
             lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_io(element, ctx.file, ctx.major, ctx.minor, save),
+            lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => {
+                ee_scenario_en_effect_io(element, ctx.file, ctx.major, ctx.minor, save)
+            }
             _ => ee_scenario_en_condition_io(element, ctx.file, save),
         }
     }
@@ -1060,6 +1122,10 @@ mod game {
         Some(match op {
             EE_SCENARIO_CAP_SAVE_CONDITION => ee_scenario_en_condition_io(e, a as usize as *mut c_void, true) as i64,
             EE_SCENARIO_CAP_SAVE_AREA => ee_scenario_en_area_io(e, a as usize as *mut c_void, true) as i64,
+            EE_SCENARIO_CAP_SAVE_EFFECT => {
+                let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
+                ee_scenario_en_effect_io(e, a as usize as *mut c_void, major, minor, true) as i64
+            }
             EE_SCENARIO_CAP_SAVE_OBJECT => {
                 let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
                 ee_scenario_en_object_io(e, a as usize as *mut c_void, major, minor, true) as i64
@@ -1244,21 +1310,6 @@ mod game {
     }
     fn object_fields(o: *mut c_void) -> *mut EeScenarioObjectFields {
         &mut object_of(o).mFields
-    }
-
-    /// `object->SetUnits(units)`: the object's unit ids become the `count` ids at `units`.
-    ///
-    /// # Safety
-    /// `o` is a live object; `units` points to `count` ids (or `count` is 0).
-    #[no_mangle]
-    pub unsafe extern "C" fn ee_scenario_object_set_units(o: *mut c_void, units: *const c_ulong, count: usize) {
-        let ids = if count == 0 {
-            &[][..]
-        } else {
-            // SAFETY: the caller's contract
-            unsafe { std::slice::from_raw_parts(units, count) }
-        };
-        object_of(o).mUnits.assign(ids);
     }
 
     /// `EESMObject::Evaluate` (with the SMOB record).
@@ -1569,7 +1620,7 @@ mod game {
         }
     }
 
-    /// `EESMEffect::Load` / `Save` (the eight strings, the object list).
+    /// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_effect_io(
         e: *mut c_void,
@@ -1578,9 +1629,11 @@ mod game {
         minor: c_ulong,
         save: bool,
     ) -> i32 {
-        let objects = en_ptr(EE_SCENARIO_EN_EFFECT_OBJECTS, e, 0);
+        // SAFETY: the caller's live effect
+        let effect = unsafe { elements::of::<EESMEffect>(e) };
+        let objects = &mut effect.mObjects as *mut EeScenarioObjectUnits as *mut c_void;
         let fields = effect_fields(e);
-        with_stream(file, slots(EE_SCENARIO_EN_EFFECT_STRING, e, 8), objects, null(), null(), 0, 0, |t| {
+        with_stream_io(file, effect.strings(), objects, null(), null(), 0, 0, units_stream_io, |t| {
             // SAFETY: as above
             unsafe {
                 if save {

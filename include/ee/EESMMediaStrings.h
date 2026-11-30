@@ -31,7 +31,6 @@ private:
     friend struct EEScreensMedia;           // the campaign scenario select's Start (UI Events/EEScreens.cpp) prefixes
                                             // mSoundFile/mMapFile with the campaign's scenario prefix (0x1d2910)
     friend class EEUISCIFormManager;        // reads the strings (OpenMap/OpenSound, the Get* copies; 0x1e72cf..)
-    friend class EESMEffect;                // Execute 0x1be3eb..0x1be4e6 appends to / clears mW14, mHistory, mInstructions
     friend struct EESEInstructionsHost;     // the editor's instructions tab: Virtual1C 0x171f8b writes mAftermath..mMapFile, Virtual14 0x171ce3 reads them
     UWideString mAftermath;                // +0x00
     UWideString mHints;                     // +0x14

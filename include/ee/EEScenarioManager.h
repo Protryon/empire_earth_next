@@ -14,7 +14,6 @@
 #include "rust/sim/scenario.h"
 
 class FSFileSpec;
-class EESMEffect;
 class EESMTrigger;
 // One element of the +0xd4 vector (8 bytes): a player and a unit class whose media the scenario loaded; the dtor
 // 0x1afe66 and 0x1b28c0 unload each through gWorld.mPlayers[mPlayer]->mUnitClassUpgrades[mUnitClass] (0x23c24f); 0x1b2b43 appends

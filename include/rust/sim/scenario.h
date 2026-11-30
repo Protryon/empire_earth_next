@@ -818,21 +818,6 @@ constexpr static const int64_t EE_SCENARIO_GFX_PAIR = 2;
 /// A marching line (between any unit and the next).
 constexpr static const int64_t EE_SCENARIO_GFX_MARCHING = 4;
 
-/// Effect a's text k emptied (`= ""`); a's text k set to b's; a as its `EeScenarioEffectFields*`; a's `mObjects`
-/// cleared; set to b's.
-constexpr static const uint32_t EE_SCENARIO_EC_TEXT_CLEAR = 0;
-
-constexpr static const uint32_t EE_SCENARIO_EC_TEXT_COPY = 1;
-
-constexpr static const uint32_t EE_SCENARIO_EC_FIELDS = 2;
-
-constexpr static const uint32_t EE_SCENARIO_EC_OBJECTS_CLEAR = 3;
-
-constexpr static const uint32_t EE_SCENARIO_EC_OBJECTS_COPY = 4;
-
-/// The effect's texts: `mName`, `mText`, `mMessage`, `mS64`, `mS78`, `mNewName`, `mFileName`, `mDescription`.
-constexpr static const int64_t EE_SCENARIO_EC_TEXTS = 8;
-
 /// The context's effect as its `EeScenarioEffectFields*`.
 constexpr static const uint32_t EE_SCENARIO_WY_EFFECT_FIELDS = 810;
 
@@ -942,12 +927,6 @@ constexpr static const uint32_t EE_SCENARIO_WY_CU_KILL_UNIT = 853;
 
 /// `static_cast<EeScenarioEffectFields*>(effect)`.
 constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_FIELDS = 0;
-
-/// The effect's string `a` (Load's order: name, text, message, s64, s78, new name, file name, description).
-constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_STRING = 1;
-
-/// `&effect->mObjects`.
-constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_OBJECTS = 2;
 
 constexpr static const uint32_t EE_SCENARIO_EN_CONDITION_FIELDS = 3;
 
@@ -2345,12 +2324,6 @@ constexpr static const uint32_t EE_SCENARIO_LIST_OP_SET_ID = 12;
 
 /// The element's numbers (the condition's, effect's, object's or trigger's fields record; NULL for an area).
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_FIELDS = 13;
-
-/// An effect's `mObjects.size()`.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_OBJECT_COUNT = 14;
-
-/// An effect's `mObjects.data()`.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_OBJECTS = 15;
 
 /// A trigger's entry count: `list` 0 its condition entries, 1 its effect entries.
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_ENTRY_COUNT = 16;
@@ -4644,14 +4617,26 @@ void ee_scenario_unload_media(EeScenarioRoundHost host,
 /// `EEScenarioManager::ReplaceUnit`.
 void ee_scenario_replace_unit(EeScenarioRoundHost host, long old, long new_);
 
-/// One statement (EESMEffect.cpp).
-extern int64_t ee_scenariocpp_effect(uint32_t op, void *a, const void *b, int64_t k);
+/// `new EESMEffect` (a default effect, freed by [`ee_scenario_effect_free`]).
+EESMEffect *ee_scenario_effect_new();
 
-/// `EESMEffect::Reset` of the effect at `e` (the C++ object).
-void ee_scenario_effect_reset(void *e);
+/// `delete e` of an effect (NULL: nothing).
+///
+/// # Safety
+/// `e` is NULL or an effect [`ee_scenario_effect_new`] made, not used again.
+void ee_scenario_effect_free(EESMEffect *e);
 
-/// `EESMEffect::Copy`: `src` into `e` (the C++ objects).
-void ee_scenario_effect_copy(void *e, const void *src);
+/// An id list (an object's units, an effect's objects) becomes the `count` ids at `ids`.
+///
+/// # Safety
+/// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
+void ee_scenario_ids_assign(EeScenarioObjectUnits *list, const unsigned long *ids, size_t count);
+
+/// `list.push_back(id)`.
+///
+/// # Safety
+/// `list` is a live list.
+void ee_scenario_ids_push(EeScenarioObjectUnits *list, unsigned long id);
 
 /// `new EESMDialogMessage(*m)` (the UI's posted copy, freed by [`ee_scenario_message_free`]).
 ///
@@ -4773,7 +4758,7 @@ void ee_scenario_en_effect_expand_tokens(void *e,
                                          void *text,
                                          void *out);
 
-/// `EESMEffect::Load` / `Save` (the eight strings, the object list).
+/// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
 int32_t ee_scenario_en_effect_io(void *e,
                                  void *file,
                                  unsigned long major,

@@ -89,7 +89,6 @@
 #include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EESMEffect.h"
 #include "ee/EESMTrigger.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
@@ -686,11 +685,11 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::EffectSetNewName: EF->mNewName = s;
         break;
-    case O::EffectObjectCount: return EF->mObjects.size();
-    case O::EffectObjectAt: return EF->mObjects[a[0]];
-    case O::EffectClearObjects: EF->mObjects.clear();
+    case O::EffectObjectCount: return EF->mObjects.mCount;
+    case O::EffectObjectAt: return EF->mObjects.mData[a[0]];
+    case O::EffectClearObjects: ee_scenario_ids_assign(&EF->mObjects, NULL, 0);
         break;
-    case O::EffectPushObject: EF->mObjects.push_back((unsigned long)a[0]);
+    case O::EffectPushObject: ee_scenario_ids_push(&EF->mObjects, (unsigned long)a[0]);
         break;
     case O::ObjectUnitCount: return ((EESMObject*)p)->mUnits.mCount;
     case O::ObjectUnitAt: return ((EESMObject*)p)->mUnits.mData[a[0]];
