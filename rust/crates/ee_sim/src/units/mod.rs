@@ -72,6 +72,7 @@ pub mod cu_world;
 pub mod dm_body;
 pub mod dm_dop;
 mod dm_group_view;
+pub mod dop_calls;
 mod dop_contacts;
 pub mod dop_file;
 mod dop_fwd_view;

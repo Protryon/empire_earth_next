@@ -33,9 +33,9 @@ pub struct EeUnitsGhostFields {
     pub mU332: i16,
 }
 
-/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
-/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
-/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public EeUnitsDopFields`, the record at
+/// offset 0 (units round 19: no vtable, the FSRestorable base gone; EEComplexUnit.cpp asserts it). Every doppelganger
+/// handle is its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsDopFields {
@@ -45,20 +45,23 @@ pub struct EeUnitsDopFields {
     pub mUnit: *mut EeCxxUnit,
     /// the player who sees it; its index between Load and RepairPointers
     pub mPlayer: *mut EeCxxPlayer,
+    /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
+    /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
+    pub mIsComplex: bool,
 }
 
 impl EeUnitsDopFields {
     /// The record of the doppelganger `handle` (an `EEDoppelganger*`).
     pub fn of(handle: u64) -> *mut EeUnitsDopFields {
-        (handle as usize + std::mem::size_of::<usize>()) as *mut EeUnitsDopFields
+        handle as usize as *mut EeUnitsDopFields
     }
 }
 
 impl EeUnitsComplexDopFields {
     /// The record of the complex doppelganger `handle` (an `EEDoppelganger*`): the second base, right after
-    /// `EEDoppelganger` (its vtable pointer and [`EeUnitsDopFields`]; EEDoppelgangerManager.cpp asserts it).
+    /// `EEDoppelganger` (its [`EeUnitsDopFields`]; EEComplexUnit.cpp asserts it).
     pub fn of(handle: u64) -> *mut EeUnitsComplexDopFields {
-        let at = std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsDopFields>();
+        let at = std::mem::size_of::<EeUnitsDopFields>();
         (handle as usize + at.next_multiple_of(std::mem::align_of::<EeUnitsComplexDopFields>()))
             as *mut EeUnitsComplexDopFields
     }
@@ -123,7 +126,7 @@ mod tests {
         assert_eq!(offset_of!(EeUnitsGhostFields, mCanPlace), footprint + 144);
         assert_eq!(offset_of!(EeUnitsGhostFields, mU332), footprint + 146);
         assert_eq!(offset_of!(EeUnitsComplexDopFields, mAnimation), ptr);
-        assert_eq!((offset_of!(EeUnitsDopFields, mPlayer), size_of::<EeUnitsDopFields>()), (2 * ptr, 3 * ptr));
+        assert_eq!((offset_of!(EeUnitsDopFields, mPlayer), size_of::<EeUnitsDopFields>()), (2 * ptr, 4 * ptr));
         assert!(offset_of!(EeUnitsComplexDopFields, mIsFoundation) > offset_of!(EeUnitsComplexDopFields, mFrame));
     }
 

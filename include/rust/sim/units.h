@@ -4263,6 +4263,24 @@ constexpr static const int32_t EE_UNITS_DM_DG_DO_SAVE = 7;
 
 constexpr static const int32_t EE_UNITS_DM_DG_DO_MANAGER_RELEASE = 8;
 
+/// `Load(b, c, *a)` (`a` the `FSFile*`, `b`, `c` the versions)
+constexpr static const int32_t EE_UNITS_DC_LOAD = 1;
+
+/// `Save(b, c, *a)`
+constexpr static const int32_t EE_UNITS_DC_SAVE = 2;
+
+/// `RepairPointers(b, c)`
+constexpr static const int32_t EE_UNITS_DC_REPAIR_POINTERS = 3;
+
+/// `Initialize(EEUnit* a, EEPlayer* b, RTSTile* c)`
+constexpr static const int32_t EE_UNITS_DC_INITIALIZE = 4;
+
+/// `Initialize(EEDoppelganger* a, EEPlayer* b, RTSTile* c)`
+constexpr static const int32_t EE_UNITS_DC_INITIALIZE_COPY = 5;
+
+/// `Clear()`
+constexpr static const int32_t EE_UNITS_DC_CLEAR = 6;
+
 /// `EEDoppelganger::Load(b, c, *(FSFile*)a)`
 constexpr static const int32_t EE_UNITS_DOP_BASE_LOAD = 300;
 
@@ -17200,9 +17218,9 @@ struct EeUnitsGoalContext {
   void *dump;
 };
 
-/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public FSRestorable, public EeUnitsDopFields`,
-/// the record right after the vtable pointer (EEDoppelgangerManager.cpp asserts it). Every doppelganger handle is
-/// its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
+/// `EEDoppelganger`'s members (units round 15): `class EEDoppelganger : public EeUnitsDopFields`, the record at
+/// offset 0 (units round 19: no vtable, the FSRestorable base gone; EEComplexUnit.cpp asserts it). Every doppelganger
+/// handle is its `EEDoppelganger*` (the first base of `EEComplexDoppelganger`).
 struct EeUnitsDopFields {
   /// the tile it stands on
   class RTSTile *mTile;
@@ -17210,6 +17228,9 @@ struct EeUnitsDopFields {
   class EEUnit *mUnit;
   /// the player who sees it; its index between Load and RepairPointers
   class EEPlayer *mPlayer;
+  /// the kind tag (units round 19: was the vtable): an `EEComplexDoppelganger` (its constructor sets it, its
+  /// destructor clears it before `~EEDoppelganger`); dop_calls.rs matches it
+  bool mIsComplex;
 };
 
 /// `kWorldHighGroundHeight`, `kWorldLowGroundHeight`, `kWorldHighGroundAttackFactor`, `kWorldLowGroundAttackFactor`
@@ -17795,6 +17816,17 @@ int64_t ee_units_dm_body(int32_t what, void *a, int64_t b, int64_t c, int64_t d)
 /// # Safety
 /// The objects named are live, on the simulation thread.
 int64_t ee_units_dm_dop(int32_t what, void *d, void *a, void *b, void *c);
+
+/// The call `what` (`EE_UNITS_DC_*`) on the doppelganger `dop` with the arguments `a`..`c`, by its kind; its answer
+/// (0 for a call without one).
+///
+/// # Safety
+/// `dop` is a live doppelganger; the arguments are what the call's C++ member takes.
+int64_t ee_units_dop_call(int32_t what,
+                          void *dop,
+                          void *a,
+                          int64_t b,
+                          int64_t c);
 
 /// `EEComplexDoppelganger`'s body `what` (`EE_UNITS_DOP_DO_*`) on `dop` (`a` the file or the unit or other
 /// doppelganger, `b`, `c` the version or the player and tile).
