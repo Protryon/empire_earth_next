@@ -190,7 +190,8 @@ long EEAmbientSoundManager::Load(FSFile& inFile) { return ee_gamecpp_ambient_loa
 // The camera is whole in Rust (rust/crates/ee_game/src/app camera.rs, app and world lane round 1): its plain members are the
 // record EeAppCameraFields the class derives from, every body is Rust over the host (the followed units' handles,
 // the key list, the units, the terrain mesh, the viewport and the world's switches: ee_game gamecpp camera_io.rs,
-// camera_host.rs). This unit keeps the forwarders, EEIsSeen and the host's one-statement cases.
+// camera_host.rs). This unit keeps the constructor, MoveTo, EEIsSeen and the host's one-statement cases; callers call
+// the other members' Rust (rust/game/app.h ee_app_camera_*) directly.
 // the camera's Rust mirrors of the GE value classes (they share their storage: the static_assert below), its
 // followed units' ids and its host (ee_app camera_ffi.rs; the context is the camera)
 template <class R, class T> inline const R* EECameraRust(const T& inValue) { return reinterpret_cast<const R*>(&inValue); }
@@ -290,21 +291,6 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 }
 
 
-// out of line from ee/EECameraControl.h (its Rust function headers stay out of it)
-void EECameraControl::GetLocation(float inStep, GE3DPoint& outLocation) { ee_app_camera_point(this, 1, inStep, EECameraRust<EeGe3DPoint>(outLocation)); }
-void EECameraControl::SetLocation(const GE3DPoint& inLocation, bool inIsImmediate, bool inFollowTerrain) { ee_app_camera_set_location(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inLocation), inIsImmediate, inFollowTerrain); }
-void EECameraControl::SetMode(long inMode) { ee_app_camera_set_mode(EE_CAMERA_HOST, inMode); }
-void EECameraControl::ClearUnitA() { ee_app_camera_clear_unit_a(EE_CAMERA_HOST); }
-void EECameraControl::ClearUnitB() { ee_app_camera_clear_unit_b(EE_CAMERA_HOST); }
-void EECameraControl::SetZoom(float inZoom) { ee_app_camera_set_zoom(EE_CAMERA_HOST, inZoom); }
-void EECameraControl::GetOffset(float inStep, GE3DPoint& outPoint) { ee_app_camera_point(this, 0, inStep, EECameraRust<EeGe3DPoint>(outPoint)); }
-void EECameraControl::GetViewTurn(float inStep, GETransformation& outTransformation) { ee_app_camera_turn(this, 0, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
-void EECameraControl::GetOffsetTurn(float inStep, GETransformation& outTransformation) { ee_app_camera_turn(this, 1, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
-void EECameraControl::SetOffset(const GE3DPoint& inPoint, bool inFlag) { ee_app_camera_set_offset(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inPoint), inFlag); }
-void EECameraControl::SetViewTurn(const GETransformation& inTransformation, bool inFlag) { ee_app_camera_set_view_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
-void EECameraControl::SetOffsetTurn(const GETransformation& inTransformation, bool inFlag) { ee_app_camera_set_offset_turn(EE_CAMERA_HOST, EECameraRust<EeGeTransformation>(inTransformation), inFlag); }
-void EECameraControl::GetUnitTurn(EEUnit* inUnit, GETransformation& outTransformation) { ee_app_camera_unit_turn(EE_CAMERA_HOST, EECameraID(inUnit), EECameraRust<EeGeTransformation>(outTransformation)); }
-void EECameraControl::StartPath() { ee_app_camera_start_path(EE_CAMERA_HOST); }
 #undef EE_CAMERA_HOST
 #undef P64
 #undef CAM

@@ -142,7 +142,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_BUILD: gContinentManager.BuildRegions(gWorld.mMap); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_TERRAIN_AMBIENT: return EETerrainTable::Get(i[0])->mAmbientUnitChance > 0;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE: gWorld.CreateInfluenceTable(gWorld.mMap); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CAMERA: gWorld.mCameraControl.SetLocation(GE3DPoint(f[0], f[1], f[2]), true, true); break;
+    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CAMERA: ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOCAL_PLAYER: return (int32_t)gWorld.GetCurrentPlayer()->mPlayerID;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEFAULT_TERRAIN: return (int32_t)gDefaultTerrain;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA: gWorld.mPlayers[i[0]]->SetUnitClassMedia(gTechTree.GetData(i[1])->mUnitClass, 0x7f); break;

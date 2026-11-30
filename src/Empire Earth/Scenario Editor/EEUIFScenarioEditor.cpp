@@ -1854,11 +1854,11 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_REBUILD_ACTIVE_UNITS: ee_gamecpp_world_rebuild_active(&gWorld);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_MODE: gWorld.mCameraControl.SetMode(i[0]);
+    case EE_SCREENS_SEFMX_CAMERA_MODE: ee_app_camera_set_mode(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, i[0]);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED: gWorld.mCameraControl.SetMode(gGamePreferences.mSettings.mZoomStyle);
+    case EE_SCREENS_SEFMX_CAMERA_MODE_PREFERRED: ee_app_camera_set_mode(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, gGamePreferences.mSettings.mZoomStyle);
         return 0;
-    case EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN: gWorld.mCameraControl.SetOffsetTurn(sSefxTurn, i[0] != 0);
+    case EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN: ee_app_camera_set_offset_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(sSefxTurn), i[0] != 0);
         return 0;
     case EE_SCREENS_SEFMX_CAMERA_CHANGED: ee_app_camera_set_changed(&gWorld.mCameraControl);
         return 0;
@@ -1870,7 +1870,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_TURN_YPR: sSefxTurn.SetOrientationYPR(f[0], f[1], f[2]);
         return 0;
-    case EE_SCREENS_SEFMX_TURN_VIEW: gWorld.mCameraControl.SetViewTurn(sSefxTurn, false);
+    case EE_SCREENS_SEFMX_TURN_VIEW: ee_app_camera_set_view_turn(&gWorld.mCameraControl, &gWorld.mCameraControl, ee_gamecpp_camera_host, GERust(sSefxTurn), false);
         return 0;
     case EE_SCREENS_SEFMX_LOAD_BACKGROUND: static_cast<UIFullBackground*>(p[0])->LoadBackground(SefmDescription(gTexturePixelDepth, true));
         return 0;
