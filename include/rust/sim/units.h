@@ -9353,9 +9353,6 @@ constexpr static const int32_t EE_UNITS_SIGHT_U_HIT_POINTS = 4003;
 /// unit `a`'s `mIsBuilt`
 constexpr static const int32_t EE_UNITS_SIGHT_U_IS_BUILT = 4004;
 
-/// unit `a`'s `GetUnitClass()->IsLandBuilding()`
-constexpr static const int32_t EE_UNITS_SIGHT_U_LAND_BUILDING = 4005;
-
 /// unit `a`'s `GetUnitClass()->mTileSize`
 constexpr static const int32_t EE_UNITS_SIGHT_U_TILE_SIZE = 4006;
 
@@ -9379,9 +9376,6 @@ constexpr static const int32_t EE_UNITS_SIGHT_CURRENT = 5;
 
 /// player `a`'s `mSharedLOS`
 constexpr static const int32_t EE_UNITS_SIGHT_SHARED_LOS = 6;
-
-/// player `a`'s `IsAlliedWith(b)`
-constexpr static const int32_t EE_UNITS_SIGHT_ALLIED = 7;
 
 /// player `a`'s `mSightSharers.size()`
 constexpr static const int32_t EE_UNITS_SIGHT_SHARERS = 8;

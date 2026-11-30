@@ -700,13 +700,15 @@ pub mod game {
             unsafe { crate::world::PlayerView::of(&t, player.0 as u64) }
                 .map_or(0, |p| crate::world_field!(p.saved(), mNumCapitols) as i64)
         }
+        // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
+        #[allow(clippy::unnecessary_cast)]
         fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
             // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
             // SAFETY: a body runs inside the C++ call that holds the world; its players are live
             unsafe {
                 crate::units::player_kind::ee_units_player_can_produce(
-                    player.0 as *mut core::ffi::c_void,
-                    technology.into(),
+                    player.0,
+                    technology as std::os::raw::c_long,
                     0x20,
                     1,
                     true,

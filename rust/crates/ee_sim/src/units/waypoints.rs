@@ -261,6 +261,10 @@ mod game {
                     );
                     return 0;
                 }
+                // units round 20 (fork C): `GetPlayer()->IsHuman()` (the player's kind tag)
+                EE_UNITS_WP_IS_HUMAN => {
+                    return crate::units::cu_fwd_view::human(crate::units::cu_fwd_view::owner(unit));
+                }
                 _ => {}
             }
         }
