@@ -39,6 +39,7 @@ public:
                    inBorderThickness),
           EeScreensUpgradeFields{0, NULL, 0, 0, 0, inScenarioEditor, false}, mKind(inKind), mOver(ee_screens_upk_mask(inKind))
     {
+        this->mControlKind = ee_screens_upk_control_kind(inKind);
         ee_screens_upb_construct((uintptr_t)this);
     }
     // Snapshots the button and its cost label for drawing

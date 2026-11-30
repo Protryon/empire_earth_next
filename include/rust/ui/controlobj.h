@@ -8,6 +8,21 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
+/// The once-virtual members a control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) overrides of
+/// the toolkit members no toolkit class overrides.
+enum class EeUiControlSlot : uint32_t {
+  /// `UIRadioButton::Check()`.
+  Check = 0,
+  /// `UIRadioButton::UnCheck()`.
+  UnCheck = 1,
+  /// `UIComboBox::ChangeSelection()`.
+  ChangeSelection = 2,
+  /// `UISlider::ChangeRange(a)`.
+  ChangeRange = 3,
+  /// `UIEditBox::ProcessEnterKey()`.
+  ProcessEnterKey = 4,
+};
+
 /// The inward calls (the C++ class's methods that forward here).
 enum class EeUiControlCall : uint32_t {
   /// `UIControl::CopyData()` -> 0.
@@ -63,6 +78,22 @@ enum class EeUiControlCall : uint32_t {
 };
 
 extern "C" {
+
+/// A once-virtual member of the control `control` (its record `fields`) by its kind: whether the kind's override ran
+/// (false: the caller runs the toolkit class's body).
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`).
+bool ee_ui_control_kind_virt(const EeUiControlFields *fields,
+                             void *control,
+                             EeUiControlSlot slot,
+                             ptrdiff_t a);
+
+/// Whether the control (its record) is a `class` (`dynamic_cast`'s answer, by the kind).
+///
+/// # Safety
+/// `fields` a live control's record or NULL (false).
+bool ee_ui_control_is(const EeUiControlFields *fields, EeUiControlKind class_);
 
 /// The constructor's state of the record `rec` (the C++ control `cpp`'s base; its rhombi already made), the rectangle
 /// at `rect` (`GERectangle`'s four floats).

@@ -7,6 +7,62 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
+/// controls, the game's, and the shells over a toolkit control (`EEUIShell`: the kinds' virtuals the game's Rust
+/// answers). [`EeUiControlKind::is_a`] answers what `dynamic_cast` answered.
+enum class EeUiControlKind : uint8_t {
+  /// `UIControl` (no subclass constructor set one).
+  Plain = 0,
+  Button,
+  BlinkingButton,
+  CheckBox,
+  RadioButton,
+  TriStateCheckBox,
+  ComboBox,
+  FileComboBox,
+  EditBox,
+  TextLabel,
+  TLScrolling,
+  Slider,
+  Graph,
+  StatusBar,
+  ScrollBar,
+  Bitmap,
+  /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
+  ListBox,
+  LBString,
+  FileListBox,
+  /// The game's: `EEUIRustControl` and its subclasses.
+  RustControl,
+  CommandUnits,
+  Ping,
+  Portrait,
+  SelectUnits,
+  MiniMap,
+  /// `EEUIBUpgrade` and its subclasses.
+  Upgrade,
+  Attribute,
+  MgStatusBar,
+  StatusButton,
+  /// `EECBUIListBox` (a string list).
+  CivList,
+  /// The editor's terrain lists and the WON boxes (`UIListBox`s).
+  TerrainColorList,
+  TerrainTypeList,
+  WonGamesBox,
+  WonRoomsBox,
+  WonStatBox,
+  /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
+  ShellButton,
+  ShellRadio,
+  ShellCheck,
+  ShellCombo,
+  ShellList,
+  ShellEdit,
+  ShellSlider,
+  ShellControl,
+};
+
 /// The calls out of a whole object (numbered in ranges per class; the numbers appear in the goldens).
 enum class EeUiOp : uint32_t {
   /// `UIControl::CopyData()` -> its result.
@@ -1106,6 +1162,9 @@ struct EeUiControlFields {
   bool mUnknown9C;
   bool mHasBgOpacity;
   bool mAlwaysDirty;
+  /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
+  /// record's tail padding.
+  EeUiControlKind mControlKind;
 };
 
 /// `UIEvent`'s member (`include/lle/UIEvent.h`), the C++ class's private base.

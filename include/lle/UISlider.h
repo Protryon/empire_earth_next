@@ -17,7 +17,7 @@
 
 class LLE_API UISlider : public UIControl {
 public:
-    UISlider(unsigned long inId, const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeSlider, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mRust = ee_ui_slider_new(this, ee_ui_slider_host, inSliderStyle); }
+    UISlider(unsigned long inId, const GERectangle& inRectangle, unsigned long inSliderStyle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeSlider, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::Slider; this->mRust = ee_ui_slider_new(this, ee_ui_slider_host, inSliderStyle); }
     virtual ~UISlider() { ee_ui_slider_free(this->mRust); }
     virtual long CopyData() { return (long)this->Call(EeUiSliderCall::CopyData); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiSliderCall::DrawPolygons); }
@@ -31,7 +31,7 @@ public:
     virtual long UpdateKeyboard() { return kErrorOK; }
     virtual void ButtonDown() {}            // slot 0x88
     virtual void ButtonUp() { this->Call(EeUiSliderCall::ButtonUp); } // slot 0x8c
-    virtual void ChangeRange(unsigned long inValue) { this->Call(EeUiSliderCall::ChangeRange, inValue); } // slot 0x90
+    void ChangeRange(unsigned long inValue) { this->KindVirt(EeUiControlSlot::ChangeRange, inValue) || this->Call(EeUiSliderCall::ChangeRange, inValue); } // slot 0x90
     virtual long MouseLButtonDown() { return (long)this->Call(EeUiSliderCall::MouseLButtonDown); }
     virtual long MouseLButtonUp() { return (long)this->Call(EeUiSliderCall::MouseLButtonUp); }
     virtual long MouseMove(const GE2DPoint& inLocation) { return (long)(intptr_t)ee_ui_slider_call(static_cast<const UISlider*>(this)->mRust, EeUiSliderCall::MouseMove, 0, 0, UIF4(inLocation)); }

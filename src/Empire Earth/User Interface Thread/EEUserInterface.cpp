@@ -1450,6 +1450,7 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
                inTable.GetFormIndex(), 0),
       EeScreensStatusButtonFields(), EeScreensStatusButtonObjects()
 {
+    this->mControlKind = EeUiControlKind::StatusButton;
     ee_screens_status_button_fields(this, static_cast<EeScreensStatusButtonFields*>(this));
     ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
 }

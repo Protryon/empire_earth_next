@@ -25,7 +25,7 @@ inline void (*gEEUIShellDiplomacyShow)(UIButton* inButton, unsigned long inState
 class EEUIShell {
 public:
     // the shell of inControl (inForm), NULL for another control (form)
-    static EEUIShell* Of(UIControl* inControl) { return dynamic_cast<EEUIShell*>(inControl); }
+    static EEUIShell* Of(UIControl* inControl);   // (by the control's kind: below)
     static EEUIShell* Of(UIForm* inForm);   // (by the form's kind: below)
     // the kind's op on inControl (0 for a control that is not a shell: Rust finds the shell by the control's address,
     // the one each shell registered at its Make)
@@ -37,7 +37,8 @@ public:
     {
         return ee_screens_shell_op_at(inForm, inOp, inA, inB, ioF);
     }
-    // the toolkit base a shell is over (mBase): EEUIShellAs casts a control shell to its class by it. No vtable of its
+    // the toolkit base a shell is over (Make sets the control's kind by it: EEUIShellAs casts a control shell to its
+    // class by the kind). No vtable of its
     // own (LLE/UI round 9): BaseCall (the base class's virtual for the kind), SelfCall (the shell's own virtual: a
     // kind's override runs) and Text (the control's text: inWhich 0 its own GEText, 1 its label's) are each concrete
     // shell's plain members, reached through EEUIShellAs (a form shell's through static_cast<EEUIShellForm*>)
@@ -48,7 +49,7 @@ public:
     // the kind made, its override mask read and its constructor body run (ee_screens_shell_make)
     void Make(uint32_t inKind, Base inBase, void* inControl, const std::vector<int64_t>& inArgs)
     {
-        this->mBase = inBase;
+        if (inBase != kForm) static_cast<UIControl*>(inControl)->mControlKind = (EeUiControlKind)((uint32_t)EeUiControlKind::ShellButton + inBase);
         ee_screens_shell_make(&this->mState, &this->mOver, inKind, inControl, inArgs.data(), (uint32_t)inArgs.size());
     }
     bool Over(uint32_t inVirtual) const { return ((this->mOver >> inVirtual) & 1) != 0; }
@@ -64,7 +65,6 @@ public:
 
     EeScreensShell* mState = NULL;
     uint64_t mOver = 0;
-    Base mBase = kControl;
 };
 
 // The shell over the toolkit control B (D the most derived shell, whose constructor makes the kind): every override
@@ -168,12 +168,11 @@ public:
         this->Make(inKind, kRadio, static_cast<UIRadioButton*>(this), inArgs);
     }
     GEText* Text(int64_t inWhich) { return inWhich ? this->GetTextLabel()->GetGEText() : this->GetGEText(); }
-    void Check() { EE_SHELL_IS(CHECK) ? (void)EE_SHELL_TO(CHECK) : UIRadioButton::Check(); }
-    void UnCheck() { EE_SHELL_IS(UNCHECK) ? (void)EE_SHELL_TO(UNCHECK) : UIRadioButton::UnCheck(); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t inB, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHECK && !inSelf     ? (UIRadioButton::Check(), 0)
-               : inVirtual == EE_SCREENS_SV_UNCHECK && !inSelf ? (UIRadioButton::UnCheck(), 0)
+        // (Check and UnCheck: UIRadioButton's, which ask the kind; the base's bodies here)
+        return inVirtual == EE_SCREENS_SV_CHECK && !inSelf     ? this->SubCall(EeUiButtonCall::RadioCheck)
+               : inVirtual == EE_SCREENS_SV_UNCHECK && !inSelf ? this->SubCall(EeUiButtonCall::RadioUnCheck)
                                                                 : EEUIShellButtonOf::Extra(inVirtual, inA, inB, inSelf);
     }
 };
@@ -202,11 +201,10 @@ public:
         this->Make(inKind, kCombo, static_cast<UIComboBox*>(this), inArgs);
     }
     unsigned long Selection() const { return this->GetSelectionIndex(); }
-    void ChangeSelection() { EE_SHELL_IS(CHANGE_SELECTION) ? (void)EE_SHELL_TO(CHANGE_SELECTION) : UIComboBox::ChangeSelection(); }
     GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHANGE_SELECTION && !inSelf ? (UIComboBox::ChangeSelection(), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_CHANGE_SELECTION && !inSelf ? this->Call(EeUiComboCall::ChangeSelection) : 0;
     }
 };
 
@@ -246,11 +244,10 @@ public:
     {
         this->Make(inKind, kEdit, static_cast<UIEditBox*>(this), inArgs);
     }
-    void ProcessEnterKey() { EE_SHELL_IS(PROCESS_ENTER) ? (void)EE_SHELL_TO(PROCESS_ENTER) : UIEditBox::ProcessEnterKey(); }
     GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_PROCESS_ENTER && !inSelf ? (UIEditBox::ProcessEnterKey(), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_PROCESS_ENTER && !inSelf ? this->Call(EeUiEditCall::ProcessEnterKey) : 0;
     }
 };
 
@@ -263,10 +260,9 @@ public:
     {
         this->Make(inKind, kSlider, static_cast<UISlider*>(this), inArgs);
     }
-    void ChangeRange(unsigned long inValue) { EE_SHELL_IS(CHANGE_RANGE) ? (void)EE_SHELL_TO(CHANGE_RANGE, inValue) : UISlider::ChangeRange(inValue); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t, bool inSelf)
     {
-        return inVirtual == EE_SCREENS_SV_CHANGE_RANGE && !inSelf ? (UISlider::ChangeRange((unsigned long)inA), 0) : 0;
+        return inVirtual == EE_SCREENS_SV_CHANGE_RANGE && !inSelf ? this->Call(EeUiSliderCall::ChangeRange, inA) : 0;
     }
 };
 
@@ -382,20 +378,24 @@ inline long EEUIFileComboSelect(UIControl* inList, const UWideString& inName)
     return (long)EEUIShell::Op(inList, EE_SCREENS_SKOP_FILE_SELECT, (int64_t)&inName);
 }
 
-// f(the control shell inControl as its class), by its base (EEUIShell::mBase); 0 for a form shell
+// f(the control shell inControl as its class), by its kind (UIControl::GetKind); 0 for another control
 template <class F> int64_t EEUIShellAs(UIControl* inControl, F&& f)
 {
-    switch (EEUIShell::Of(inControl)->mBase) {
-    case EEUIShell::kButton: return (int64_t)f(static_cast<EEUIShellButton*>(inControl));
-    case EEUIShell::kRadio: return (int64_t)f(static_cast<EEUIShellRadio*>(inControl));
-    case EEUIShell::kCheck: return (int64_t)f(static_cast<EEUIShellCheck*>(inControl));
-    case EEUIShell::kCombo: return (int64_t)f(static_cast<EEUIShellCombo*>(inControl));
-    case EEUIShell::kList: return (int64_t)f(static_cast<EEUIShellList*>(inControl));
-    case EEUIShell::kEdit: return (int64_t)f(static_cast<EEUIShellEdit*>(inControl));
-    case EEUIShell::kSlider: return (int64_t)f(static_cast<EEUIShellSlider*>(inControl));
-    case EEUIShell::kControl: return (int64_t)f(static_cast<EEUIShellControl*>(inControl));
+    switch (inControl->GetKind()) {
+    case EeUiControlKind::ShellButton: return (int64_t)f(static_cast<EEUIShellButton*>(inControl));
+    case EeUiControlKind::ShellRadio: return (int64_t)f(static_cast<EEUIShellRadio*>(inControl));
+    case EeUiControlKind::ShellCheck: return (int64_t)f(static_cast<EEUIShellCheck*>(inControl));
+    case EeUiControlKind::ShellCombo: return (int64_t)f(static_cast<EEUIShellCombo*>(inControl));
+    case EeUiControlKind::ShellList: return (int64_t)f(static_cast<EEUIShellList*>(inControl));
+    case EeUiControlKind::ShellEdit: return (int64_t)f(static_cast<EEUIShellEdit*>(inControl));
+    case EeUiControlKind::ShellSlider: return (int64_t)f(static_cast<EEUIShellSlider*>(inControl));
+    case EeUiControlKind::ShellControl: return (int64_t)f(static_cast<EEUIShellControl*>(inControl));
     default: return 0;
     }
+}
+inline EEUIShell* EEUIShell::Of(UIControl* inControl)
+{
+    return inControl ? (EEUIShell*)EEUIShellAs(inControl, [](auto* inShell) { return static_cast<EEUIShell*>(inShell); }) : NULL;
 }
 
 #endif

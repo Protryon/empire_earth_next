@@ -17,7 +17,7 @@
 
 class LLE_API UIStatusBar : public UIControl {
 public:
-    UIStatusBar(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeStatusBar, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mRust = ee_ui_status_bar_new(this, ee_ui_status_bar_host, inBorderThickness); }
+    UIStatusBar(unsigned long inId, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness) : UIControl(kControlTypeStatusBar, inId, inRectangle, inForm, inIndex, inBorderThickness) { this->mControlKind = EeUiControlKind::StatusBar; this->mRust = ee_ui_status_bar_new(this, ee_ui_status_bar_host, inBorderThickness); }
     virtual ~UIStatusBar() { ee_ui_status_bar_free(this->mRust); }
     virtual long CopyData() { return (long)this->Call(EeUiStatusBarCall::CopyData); }
     virtual long DrawPolygons() { return (long)this->Call(EeUiStatusBarCall::DrawPolygons); }

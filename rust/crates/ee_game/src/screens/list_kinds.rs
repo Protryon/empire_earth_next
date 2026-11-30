@@ -158,3 +158,29 @@ pub(crate) fn form_virt(
     // SAFETY: the live form of the kind's class; f four live floats (ee_ui_form_virtual's)
     over.then(|| unsafe { ee_screenscpp_form_kind(form, kind, slot, a as i64, b as i64, f) } as isize)
 }
+
+/// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,
+/// `UISlider::ChangeRange` and `UIEditBox::ProcessEnterKey` are plain members that ask the control's kind, ee_ui
+/// controlobj.rs `EeUiControlKind`): a shell's are its Rust kind's when its override mask has them; whether the
+/// override ran (else the toolkit class's body runs).
+#[cfg(not(test))]
+pub(crate) fn control_virt(
+    kind: ee_ui::controlobj::EeUiControlKind,
+    control: *mut c_void,
+    slot: ee_ui::controlobj::EeUiControlSlot,
+    a: isize,
+) -> bool {
+    use crate::screens::shells as sh;
+    use ee_ui::controlobj::EeUiControlSlot as S;
+    if !kind.is_shell() {
+        return false;
+    }
+    let v = match slot {
+        S::Check => sh::EE_SCREENS_SV_CHECK,
+        S::UnCheck => sh::EE_SCREENS_SV_UNCHECK,
+        S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
+        S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
+        S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
+    };
+    crate::screens::shells_ffi::virt_of(control, v, a as i64, 0).is_some()
+}

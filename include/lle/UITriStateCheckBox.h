@@ -23,7 +23,7 @@ public:
                    UIButtonRust::Rect(ee_ui_button_box_rect(UIButtonRust::Rect(inRectangle), false)), inForm, inIndex,
                    inBorderThickness)
     {
-        Call(EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
+        this->mControlKind = EeUiControlKind::TriStateCheckBox; Call(EeUiButtonCall::TriInit, (intptr_t)&inText, (intptr_t)inFont, inRectangle.GetHeight());
     }
     // the dtor (0x100805c4) deleted the label: the Rust button's release does
     virtual long CopyData() { return (long)Call(EeUiButtonCall::TriCopyData); }

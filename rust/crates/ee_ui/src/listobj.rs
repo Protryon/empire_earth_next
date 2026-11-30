@@ -184,6 +184,24 @@ pub enum EeUiListKind {
     TerrainType = 8,
 }
 
+/// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
+/// `EeUiControlKind`; a file list's constructor its own after).
+#[no_mangle]
+pub extern "C" fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiControlKind {
+    use crate::controlobj::EeUiControlKind as C;
+    match kind {
+        EeUiListKind::Plain => C::ListBox,
+        EeUiListKind::String => C::LBString,
+        EeUiListKind::CivBuilder => C::CivList,
+        EeUiListKind::ShellList => C::ShellList,
+        EeUiListKind::WonGames => C::WonGamesBox,
+        EeUiListKind::WonRooms => C::WonRoomsBox,
+        EeUiListKind::WonStat => C::WonStatBox,
+        EeUiListKind::TerrainColor => C::TerrainColorList,
+        EeUiListKind::TerrainType => C::TerrainTypeList,
+    }
+}
+
 impl EeUiListKind {
     /// A `UILBString` (its draw, its type-to-find and its texts' copy).
     pub fn is_string(self) -> bool {
