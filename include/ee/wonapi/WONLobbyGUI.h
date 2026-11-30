@@ -913,15 +913,13 @@ public:
     Font* GetFont(); // 0x38a300; recalculates the font on demand
     void SetFont(Font*); //38a3e0
 };
-// the original config classes' names: the container kinds' (new ContainerConfig: the Container kind), the media kinds'
-class ContainerConfig : public ComponentConfig { public: explicit ContainerConfig(EeWonCfgKind k = EeWonCfgKind::Container) : ComponentConfig(k) {} };
-typedef ComponentConfig MediaConfig; typedef ComponentConfig ImageConfig; typedef ComponentConfig StretchImageConfig;
-typedef ComponentConfig StretchCenterImageConfig; typedef ComponentConfig ImageFilterConfig; typedef ComponentConfig FontConfig;
-typedef ComponentConfig PercentLayoutConfig; typedef ComponentConfig ColorSchemeConfig;
+// the original config classes' names (kinds of ComponentConfig: a container's is CfgNewOfKind(EeWonCfgKind::Container))
+typedef ComponentConfig ContainerConfig, ImageConfig, StretchImageConfig, StretchCenterImageConfig, ImageFilterConfig,
+    FontConfig, PercentLayoutConfig, ColorSchemeConfig;
 // a config or a component of a type for the resource table's allocators (the original's one-line CfgFactory and
 // CompFactory statics, one template each since R6 WONLobby round 25); a config of a kind (round 26)
 template<class C> ComponentConfig* NewConfigOf() { return new C; }
-ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a ContainerConfig for a container kind (ComponentConfigHost.cpp)
+ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
 template<EeWonCfgKind K> ComponentConfig* NewConfigOf() { return CfgNewOfKind(K); }
 template<class T> Component* NewComponentOf() { return new T; }
 
