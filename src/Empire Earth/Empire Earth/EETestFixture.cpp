@@ -64,7 +64,6 @@
 #include "ee/EEScreenEvent.h"
 #include <algorithm>
 #include "rust/game/fixture.h"
-#include "rust/game/gamecpp.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
 #include "rust/sim/units.h"
@@ -489,7 +488,6 @@ struct CivListAccess : UILBString {
 std::string sText;                          // the last text answered (the UI thread's, while a step runs)
 
 }   // namespace
-
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define ED ((EEUIFScenarioEditor*)p)
