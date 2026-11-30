@@ -27,10 +27,10 @@ struct EEUnitPickerEntry : public GEPhysicalModel {
 
 #endif
 
-class EEUnitPicker {                        // RTTI, vtable 0x441c48 (one slot)
+class EEUnitPicker {                        // RTTI, vtable 0x441c48 (one slot: the destructor; units round 19: no vtable)
 public:
     EEUnitPicker(unsigned long inCapacity);
-    virtual ~EEUnitPicker();  // +0x00 (??_G 0x118dbb; dtor 0x118e35)
+    ~EEUnitPicker();  // (??_G 0x118dbb; dtor 0x118e35)
     // 0x119540: the unit under inPoint (referenced; 0 if none) (provisional name). The caller holds the world's lock
     EEUnit* PickUnit(const GE2DPoint& inPoint, long inPreferResources);
     // port (R5a.3): PickUnit without the reference, for the frame's capture (the world's lock is held throughout)
