@@ -70,7 +70,13 @@ fn name(cv: P) -> *mut ee_base::ustring::EeUWideString {
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
 fn apply(upgrade: u32, player: c_long) -> bool {
-    h(O::DvApplyUpgrade, 0, &[upgrade as i64, player as i64]) != 0
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player);
+    #[cfg(test)]
+    {
+        let _ = (upgrade, player);
+        false
+    }
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
@@ -366,7 +372,17 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
             let pl = crate::gamecpp::records::g_player(id as usize);
             let mut j: c_ulong = 0;
             while j < wonder_count(pl) && j < needed {
-                entries.push((h(O::DwWonderTime, pl, &[j as i64]) as c_long as c_ulong, id));
+                // SAFETY: a live player
+                let time = unsafe {
+                    ee_sim::units::player_rest::game::ee_units_player_rest(
+                        pl as *mut c_void,
+                        ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_WONDER_TIME,
+                        0,
+                        j as i64,
+                        0,
+                    )
+                };
+                entries.push((time as c_long as c_ulong, id));
                 j += 1;
             }
         }

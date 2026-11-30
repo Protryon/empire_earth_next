@@ -640,7 +640,7 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --group-sweep          TEST ONLY: with EE_SIM_CAPTURE, only the end of the game records: every player's units
                          get real group commands, each one's outcome recorded (the capture's groups game: AGPL)
   --editor-script FILE   TEST ONLY: instead of a game, the scenario editor (main menu -> Editors -> Scenario
-                         Editor) and this script of its actions and digests (EESimEditor.cpp names the commands)
+                         Editor) and this script of its actions and digests (sed_steps.rs names the commands)
   --editor-out FILE      the script's steps and digests (default stdout)
   --quiet                no progress on stderr
   --games FILE           several games in a row in this process, one a line: the line's game options over the

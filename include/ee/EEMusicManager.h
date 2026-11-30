@@ -17,8 +17,9 @@ class TSThread;
 class EEMusicManager {
 public:
     EEMusicManager(SEConductor* inConductor, long inThreadPriority);
-    // +0x00 0x131db4 (??_G 0x131d98)
-    virtual ~EEMusicManager();
+    // 0x131db4 (??_G 0x131d98; port: not virtual, no class derives from it: the members start at 0, the Rust's
+    // record, ee_game gamecpp music_io.rs EeGamecppMusicMembers)
+    ~EEMusicManager();
 
     // (MusicManagerMain 0x131e0a, the thread function: ee_game gamecpp music_io.rs)
     // 0x131f67: mPause->Set()

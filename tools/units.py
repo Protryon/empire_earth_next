@@ -31,11 +31,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
                        # the game log: every game, human and computer players (ee/EEGameLog.h)
                        "Empire Earth/Empire Earth/EEGameLog.cpp",
-                       # TEST ONLY: the headless simulation's driver (EE-SIM.exe: build.py --sim links its entry)
-                       "Empire Earth/Empire Earth/EESim.cpp",
-                       # TEST ONLY: the host of its scripted scenario editor and civilization builder steps
-                       # (EE-SIM.exe --editor-script; ee_game sim_driver sed_steps.rs, sed_civ.rs)
-                       "Empire Earth/Empire Earth/EESimEditor.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
                        # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0; the editor's
@@ -46,8 +41,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
-                       "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
                        # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
                        "Empire Earth/Physics Thread/EEPhysicsSweep.cpp",
                        # TEST ONLY: the scenario manager's capture records (ee/EEScenarioCapture.h; RUST_PLAN R5b.5)

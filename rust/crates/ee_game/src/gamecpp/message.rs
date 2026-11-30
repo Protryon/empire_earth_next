@@ -541,8 +541,10 @@ fn set_diplomatic_stance(m: P) {
 }
 
 /// The loading started: the random generator seeded, the human player count and the multiplayer flag set (members:
-/// the humans, the seed). EEStartLoading (C++) runs it: the legacy harness's seed pin breaks there.
+/// the humans, the seed). Out of line: the legacy harness's seed pin breaks at its entry and writes the seed into the
+/// record (tools/harness/game_session.py SEED_SYMBOL).
 #[no_mangle]
+#[inline(never)]
 pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     let m = m as P;
     if h(O::SimSeedSet, 0, &[]) != 0 {
@@ -601,7 +603,7 @@ pub extern "C" fn ee_gamecpp_msg_body(index: i64, m: *mut c_void) {
         EE_NETMSG_BODY_SEND_FLARE => send_flare(m),
         EE_NETMSG_BODY_SET_DIPLOMATIC_STANCE => set_diplomatic_stance(m),
         11 => {
-            // EE_NETMSG_BODY_START_LOADING: through EEStartLoading (the harness's breakpoint)
+            // EE_NETMSG_BODY_START_LOADING (the legacy harness's seed pin breaks at its entry)
             ee_gamecpp_msg_start_loading(m as *mut c_void);
         }
         _ => change_formation(m),
@@ -1132,7 +1134,16 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             }
         }
         EE_NETMSG_PACT_CHEAT => {
-            h(O::CheatApply, 0, &[i[1], prts(pl).mPlayerID as i64, i[2]]);
+            let cheats = super::cheats::game_cheats();
+            // SAFETY: the game's cheats
+            unsafe {
+                super::cheats::ee_gamecpp_cheats_apply(
+                    cheats,
+                    i[1] as c_long,
+                    prts(pl).mPlayerID as c_long,
+                    i[2] as c_long,
+                )
+            };
         }
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
