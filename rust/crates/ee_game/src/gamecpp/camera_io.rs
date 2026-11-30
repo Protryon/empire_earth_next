@@ -134,6 +134,16 @@ pub fn scroll(dx: f32, dy: f32) {
     unsafe { ee_app_camera_scroll(fields(), cam(), ee_gamecpp_camera_host, dx, dy) }
 }
 
+/// `Revolve(GE3DPoint(yaw, pitch, 0))`.
+pub fn revolve(yaw: f32, pitch: f32) {
+    unsafe { ee_app_camera_revolve(fields(), cam(), ee_gamecpp_camera_host, yaw, pitch) }
+}
+
+/// `Rotate(GE3DPoint(yaw, pitch, 0))`.
+pub fn rotate(yaw: f32, pitch: f32) {
+    unsafe { ee_app_camera_rotate(fields(), cam(), ee_gamecpp_camera_host, yaw, pitch) }
+}
+
 /// `Update`.
 pub fn update(elapsed: f32) {
     unsafe { super::camera_host::ee_gamecpp_camera_update(cam(), elapsed) }

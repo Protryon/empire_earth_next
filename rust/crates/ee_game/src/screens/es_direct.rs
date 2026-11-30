@@ -895,3 +895,277 @@ pub fn sound_register_one_shot(sample: u32, id: u32) {
     // SAFETY: as sound_set_latency
     unsafe { ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, id) };
 }
+
+// ---- the settings' and the world table's values, the world's game options and lists
+
+/// `gGamePreferences.GetSettings().mLastOpenPostGameStatsPage`.
+pub fn gv_pgs_page() -> i32 {
+    records::settings().mLastOpenPostGameStatsPage as i32
+}
+
+/// `gGamePreferences.GetSettings().mTakeEndGameScreenshots`.
+pub fn gv_pgs_screenshots() -> bool {
+    records::settings().mTakeEndGameScreenshots
+}
+
+/// `gGamePreferences.mSettings.GetGrabScrollSpeed()`.
+pub fn gv_grab_scroll_speed() -> f32 {
+    records::settings().mGrabScrollSpeed
+}
+
+/// `EEShimOut(out, gGamePreferences.GetSettings().mRasterizerName)` (a UString).
+pub fn gt_rasterizer_name(out: EeScreensShimOut) {
+    let s = str_direct::ustring_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_RASTERIZER_NAME) as *const c_void);
+    str_direct::out_ustring(out, s);
+}
+
+/// `EEShimOut(out, UWideString(gGamePreferences.GetSettings().mAudioDevice))`.
+pub fn gt_audio_device(out: EeScreensShimOut) {
+    str_direct::out_wide_of_text(out, records::settings().mAudioDevice.as_ptr());
+}
+
+/// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
+fn world_entry(id: ee_data::world_constants::EEWorldConstant) -> ee_data::tables::EeDataWorldEntry {
+    ee_data::tables::ee_data_world_entry(id as u32)
+}
+
+/// `gWorldTable.GetFloatValue(kWorldGameSpeedStep)`.
+pub fn gv_speed_step() -> f32 {
+    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedStep).mFloatValue
+}
+
+/// `gWorldTable.GetFloatValue(kWorldGameSpeedRange)`.
+pub fn gv_speed_low() -> f32 {
+    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue
+}
+
+/// `gWorldTable.GetFloatValue2(kWorldGameSpeedRange)`.
+pub fn gv_speed_high() -> f32 {
+    world_entry(ee_data::world_constants::EEWorldConstant::kWorldGameSpeedRange).mFloatValue2
+}
+
+/// `gWorld.mGameOptions`' plain members.
+fn world_options<'a>() -> &'a mut crate::app::game_options::EeAppOptionsFields {
+    // SAFETY: the world's game options live for the process; their plain members head them
+    unsafe { &mut *(records::world_options_ptr(records::g_world()) as *mut crate::app::game_options::EeAppOptionsFields) }
+}
+
+/// `gWorld.mGameOptions.GetLockSpeed()`.
+pub fn gv_lock_speed() -> bool {
+    world_options().mLockSpeed
+}
+
+/// `gWorld.GetGameOptions().GetIsScenarioGame()`.
+pub fn gv_scenario_game() -> bool {
+    world_options().mIsScenarioGame
+}
+
+/// `gWorld.mGameOptions.mCampaignName.GetLength() > 0 && gWorld.mGameOptions.mCampaignChecksum > 0`.
+pub fn uh_is_campaign() -> bool {
+    let name = str_direct::wide_at(
+        (records::world_options_ptr(records::g_world()) + gobj::OPT_CAMPAIGN_NAME) as *const c_void,
+    );
+    // SAFETY: the options' live name
+    unsafe { ee_base::ustring::ee_uwstring_length(name) > 0 && world_options().mCampaignChecksum > 0 }
+}
+
+/// `gWorld.mScenarioManager != NULL`.
+pub fn uh_has_scenario() -> bool {
+    !records::g_fields().mScenarioManager.is_null()
+}
+
+/// `(EEUnit*)gWorld.mUnits.mFirst`.
+pub fn sc_units_first() -> usize {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: the world's live unit list head
+    unsafe { *((l.world_address as usize + l.world_units_first as usize) as *const usize) }
+}
+
+// ---- the mixer's conductor, the rasterizers, the output devices
+
+/// `&gConductor->GetConductor()`.
+pub fn gv_conductor() -> usize {
+    let mixer = get!(gConductor) as *mut ee_audio::sound::mixerobj::EeSoundMixer;
+    // SAFETY: the live mixer (the C++ object is its Rust object)
+    unsafe { ee_audio::sound::mixerobj::ee_sound_mixer_conductor(mixer) as usize }
+}
+
+/// `GERasterizer::GetRasterizer(index) == gRasterizer`.
+pub fn gv_rasterizer_is_current(index: u32) -> bool {
+    ee_render::ge::rastobj::ee_ge_rast_list(3, core::ptr::null_mut(), index as usize) == get!(gRasterizer)
+}
+
+/// `EEScratch<char[16][128]>(kScratchOutputNames)`.
+fn output_names() -> *mut [core::ffi::c_char; 128] {
+    plain::<[[core::ffi::c_char; 128]; 16]>(S::kScratchOutputNames) as *mut [core::ffi::c_char; 128]
+}
+
+/// `SPIMGetOutputDevices(names, 16)`.
+pub fn tt_output_devices() -> u32 {
+    // SAFETY: the slot holds 16 names of 128 bytes
+    unsafe { ee_audio::mixer::ffi::SPIMGetOutputDevices(output_names(), 16) as u32 }
+}
+
+/// `EEShimOutC(out, names[index])`.
+pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
+    // SAFETY: the slot's name `index` (NUL-terminated)
+    out_c_string(out, unsafe { (*output_names().add(index as usize)).as_ptr() });
+}
+
+/// `EEShimOutC(out, text)`: up to its NUL.
+fn out_c_string(out: EeScreensShimOut, text: *const core::ffi::c_char) {
+    // SAFETY: a NUL-terminated text
+    let length = unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len();
+    str_direct::out_bytes(out, text, length);
+}
+
+/// `EEShimOutC(out, EEScratch<char[32]>(kScratchServerHost))`.
+pub fn tt_server_host(out: EeScreensShimOut) {
+    out_c_string(out, plain::<[core::ffi::c_char; 32]>(S::kScratchServerHost) as *const core::ffi::c_char);
+}
+
+/// `EEShimOutC(out, EEScratch<char[20]>(kScratchServerPort))`.
+pub fn tt_server_port(out: EeScreensShimOut) {
+    out_c_string(out, plain::<[core::ffi::c_char; 20]>(S::kScratchServerPort) as *const core::ffi::c_char);
+}
+
+/// `EEScratch<float[4]>(kScratchPgsRectangle)[index & 3] = value`.
+pub fn sc_pgs_set_r(index: u32, value: f32) {
+    // SAFETY: the plain slot of four floats
+    unsafe { (*plain::<[f32; 4]>(S::kScratchPgsRectangle))[(index & 3) as usize] = value }
+}
+
+/// `ee_gamecpp_first_selected_unit(&EEScratch<EEComplexUnit*>(kScratchDsuUnit))`.
+pub fn sc_dsu_first_selected() -> bool {
+    crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(plain::<*mut c_void>(S::kScratchDsuUnit))
+}
+
+// ---- the settings' and the globals' strings set from a text
+
+/// `ustring = UString(text)` (the temporary made, assigned, freed).
+fn assign_ustring_from_shim(s: *mut ee_base::ustring::EeUString, text: EeScreensShimText) {
+    let text = str_direct::shim_c_text(text);
+    // SAFETY: a live record; the temporary is this call's own
+    unsafe {
+        let temp = ee_base::ustring::ee_ustring_new_text(text.as_ptr() as *const core::ffi::c_char);
+        ee_base::ustring::ee_ustring_assign(s, temp);
+        ee_base::ustring::ee_ustring_delete(temp);
+    }
+}
+
+/// A settings member's UString record.
+fn settings_ustring(offset: usize) -> *mut ee_base::ustring::EeUString {
+    str_direct::ustring_at((gobj::prefs() + gobj::PREFS_SETTINGS + offset) as *const c_void)
+}
+
+/// `gPlayerName = EEShimText(text)`.
+pub fn tp_player(text: EeScreensShimText) {
+    str_direct::assign_shim_text(str_direct::wide_at(gobj::gPlayerName.0 as *const c_void), text);
+}
+
+/// `gGamePreferences.GetSettings().mRasterizerName = std::string(text).c_str()`.
+pub fn tp_rasterizer_setting(text: EeScreensShimText) {
+    let text = str_direct::shim_c_text(text);
+    // SAFETY: the settings' live string; a C string
+    unsafe {
+        ee_base::ustring::ee_ustring_assign_text(
+            settings_ustring(gobj::SET_RASTERIZER_NAME),
+            text.as_ptr() as *const core::ffi::c_char,
+        )
+    }
+}
+
+/// `snprintf(settings.mAudioDevice, sizeof, "%s", text)`: the text cut to 127 bytes and terminated.
+pub fn tp_audio_device(text: EeScreensShimText) {
+    let text = str_direct::shim_c_text(text);
+    let bytes = &text[..text.len().saturating_sub(1)];
+    let device = &mut records::settings().mAudioDevice;
+    let n = bytes.len().min(device.len() - 1);
+    for (d, b) in device.iter_mut().zip(&bytes[..n]) {
+        *d = *b as core::ffi::c_char;
+    }
+    device[n] = 0;
+}
+
+/// `gGamePreferences.mSettings.SetLoadSavedGameName(EEShimString(text))`: `mLastGameFile = UString(text)`.
+pub fn tp_load_saved_name(text: EeScreensShimText) {
+    assign_ustring_from_shim(settings_ustring(gobj::SET_LAST_GAME_FILE), text);
+}
+
+/// `SetLoadScenarioName(EEShimString(text))`: `mLastScenarioFile = UString(text)`.
+pub fn tp_load_scenario_name(text: EeScreensShimText) {
+    assign_ustring_from_shim(settings_ustring(gobj::SET_LAST_SCENARIO_FILE), text);
+}
+
+/// `ee_screens_save_send(EEScratch<UIForm*>(kScratchSaveObject))`.
+pub fn rc_save_send() {
+    // SAFETY: the pending save's message
+    unsafe { crate::screens::question_answers_ffi::ee_screens_save_send(ptr_slot(S::kScratchSaveObject) as *mut c_void) }
+}
+
+/// `ee_screens_save_post(EEScratch<UIForm*>(kScratchSaveObject))`.
+pub fn rc_save_post() {
+    // SAFETY: the pending save's action
+    unsafe { crate::screens::question_answers_ffi::ee_screens_save_post(ptr_slot(S::kScratchSaveObject) as *mut c_void) }
+}
+
+// ---- the world's camera (`gWorld.mCameraControl`: gamecpp camera_io.rs's paths) and the selection
+
+use crate::gamecpp::camera_io as camera;
+
+/// `gWorld.mCameraControl.GetZoom()`.
+pub fn gv_zoom() -> f32 {
+    camera::zoom()
+}
+
+/// `.SetMode(mode)`.
+pub fn sc_mg_set_camera_mode(mode: u32) {
+    camera::set_mode(mode as c_long)
+}
+
+/// `.Revolve(GE3DPoint(x, y, 0))`.
+pub fn sc_cam_revolve(x: f32, y: f32) {
+    camera::revolve(x, y)
+}
+
+/// `.Rotate(GE3DPoint(x, y, 0))`.
+pub fn sc_cam_rotate(x: f32, y: f32) {
+    camera::rotate(x, y)
+}
+
+/// `.Scroll(x, y)`.
+pub fn sc_cam_scroll(x: f32, y: f32) {
+    camera::scroll(x, y)
+}
+
+/// `.ResetZoom()`: `SetZoom(1.0f)`.
+pub fn sc_cam_reset_zoom() {
+    camera::set_zoom(1.0)
+}
+
+/// `ee_app_camera_set_changed(&gWorld.mCameraControl)`.
+pub fn sc_cam_changed() {
+    camera::set_changed()
+}
+
+/// `.SetZoom(zoom)`.
+pub fn sc_cam_set_zoom(zoom: f32) {
+    camera::set_zoom(zoom)
+}
+
+/// `ee_units_selection(gWorld.GetCurrentPlayer(), 0, NULL, 0, NULL, 0, true, false)` (UpdateSelection).
+pub fn sc_hk_update_selection() {
+    // SAFETY: the live current player
+    unsafe {
+        ee_sim::units::group_host::ee_units_selection(
+            current_player() as *mut c_void,
+            0,
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null(),
+            0,
+            true,
+            false,
+        )
+    };
+}

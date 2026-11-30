@@ -352,7 +352,7 @@ pub mod post_game;
 #[cfg(not(test))]
 mod post_game_ffi;
 #[cfg(not(test))]
-mod question_answers_ffi;
+pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
 mod save_load_ffi;
