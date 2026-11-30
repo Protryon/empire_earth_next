@@ -1,27 +1,20 @@
 // C:\EEX\Empire Earth\Persistent\EEPSaveGameHeader.h (RECONSTRUCTION; provisional names). The header of a
 // saved game: name, description, save version, the game options, the scenario's media strings. EEPSaveGameHeader.cpp
 // is 0x14b7a5..0x14bd64 (vtable 0x4422a8: FSRestorable's four slots). sizeof 0x500. Names are provisional (the keys
-// and the default name strings give some).
-// Requires lle/LowLevelEngine.h, lle/FSRestorable.h, ee/EEGameOptions.h, ee/EESMMediaStrings.h, <vector>.
+// and the default name strings give some). Player/tech round 9: no vtable (never a registered persistent: Rust's
+// save and load call its bodies, ee_game gamecpp persist_parts.rs).
+// Requires lle/LowLevelEngine.h, ee/EEGameOptions.h, ee/EESMMediaStrings.h, <vector>.
 #ifndef EE_EEPSAVEGAMEHEADER_H
 #define EE_EEPSAVEGAMEHEADER_H
 
-#include "lle/FSRestorable.h"
 #include "ee/EEGameOptions.h"
 #include "ee/EESMMediaStrings.h"
 #include "rust/game/records.h"
-class EEPSaveGameHeader : public FSRestorable {
+class EEPSaveGameHeader {
 public:
     EEPSaveGameHeader();
-    // Adds nothing to the checksum (empty: folded into a shared empty function)
-    // +0x00 (empty: ICF-folded 0x157269)
-    virtual void GetChecksum(ESChecksum& ioChecksum) const {  }
-    // Reads the header's name/version part, then its body; returns the first read error
-    // +0x04 0x14b993
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // Writes the header's name/version part, then its body; returns the first write error
-    // +0x0c 0x14bb9a
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    // Reads the header's name/version part, then its body; returns the first read error (0x14b993)
+    long Load(FSFile& inFile);
 
     // Opens a save file, copies it into memory and reads its header from there; returns the first error
     long LoadFromFile(FSFile& inFile);

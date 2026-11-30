@@ -28,8 +28,17 @@ struct Lists {
     players: Vec<P>,
     /// a loaded game's players past the slots (deleted by StartGame)
     loaded: Vec<P>,
-    /// the loaded objects whose pointers StartGame repairs (`FSRestorable*`, each its base pointer)
-    restorables: Vec<P>,
+    /// the loaded objects whose pointers StartGame repairs, in load order
+    restorables: Vec<Restorable>,
+}
+
+/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect, environment
+/// and doppelganger managers' kinds) or the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round
+/// 9: its RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]).
+#[derive(Clone, Copy)]
+enum Restorable {
+    Cpp(P),
+    Calamities(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -77,7 +86,12 @@ pub fn loaded(i: usize) -> P {
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push(restorable as P));
+    lists(|l| l.restorables.push(Restorable::Cpp(restorable as P)));
+}
+
+/// The loaded calamity helper among the restorables (its place in the load order).
+pub fn restorable_push_calamities(helper: P) {
+    lists(|l| l.restorables.push(Restorable::Calamities(helper)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -250,7 +264,14 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
     while let Some(r) = lists(|l| l.restorables.get(i).copied()) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
-        h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+        match r {
+            Restorable::Cpp(r) => {
+                h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+            }
+            Restorable::Calamities(helper) => {
+                super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+        }
         i += 1;
     }
 }
