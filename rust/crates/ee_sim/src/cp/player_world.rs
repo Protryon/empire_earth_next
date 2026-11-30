@@ -107,6 +107,68 @@ fn cm() -> *const crate::astar::cm::EeAStarCmRecord {
     crate::astar::world_view::cm_ptr()
 }
 
+// ee_game's bodies the operations below call (resolved in the game's library: ee_game is above ee_sim)
+/// cbindgen:ignore
+mod game_calls {
+    use std::ffi::c_void;
+    use std::os::raw::c_long;
+    extern "C" {
+        #[link_name = "ee_gamecpp_wonder_enough"]
+        pub(super) fn g_gamecpp_wonder_enough(team: usize) -> bool;
+        #[link_name = "ee_gamecpp_tech_obj_obsolete"]
+        pub(super) fn g_gamecpp_tech_obj_obsolete(node: *mut c_void) -> bool;
+        #[link_name = "ee_gamecpp_tech_obj_get"]
+        pub(super) fn g_gamecpp_tech_obj_get(tree: *mut c_void, id: c_long) -> *mut c_void;
+        #[link_name = "ee_screens_civm_has_power"]
+        pub(super) fn g_screens_civm_has_power(player: usize, id: c_long) -> bool;
+        #[link_name = "ee_screens_ae_radius"]
+        pub(super) fn g_screens_ae_radius(effect: usize) -> f32;
+        #[link_name = "ee_screens_ae_recount"]
+        pub(super) fn g_screens_ae_recount(effect: usize, value: f32);
+        #[link_name = "ee_screens_ae_level"]
+        pub(super) fn g_screens_ae_level(effect: usize) -> i64;
+    }
+}
+
+/// Player/tech round 10 (fork C): the operations whose EEPlayer.cpp statement called ee_game's body or wrote a tech
+/// node's record (were `ee_cp_player_host`'s cases); None: not one of them.
+///
+/// # Safety
+/// As [`cpp_op`].
+unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64> {
+    use game_calls::*;
+    let v = io.v;
+    let tree = || {
+        // SAFETY: the player's live tree
+        unsafe { (*crate::units::player_objects::objects_of(me)).mTechnologies as usize as *mut c_void }
+    };
+    // SAFETY (every arm): the caller's contract
+    unsafe {
+        Some(match op {
+            EE_CP_PLAYER_TEAM_WONDERS => b(g_gamecpp_wonder_enough(v[0] as usize)),
+            EE_CP_PLAYER_NODE_OBSOLETE => b(g_gamecpp_tech_obj_obsolete(g_gamecpp_tech_obj_get(tree(), v[0] as c_long))),
+            EE_CP_PLACE_HAS_PATHFINDING => {
+                b(g_screens_civm_has_power(me as usize, crate::tech_consts::EECivPowerID::kCivPowerPathfinding as c_long))
+            }
+            EE_CP_PLAYER_RESET_SOL => {
+                let t = tree() as *mut crate::tech::nodes::EeTechTreeFields;
+                (*crate::tech::tree_objects::tree_get(t, (*t).mCurrentEpoch)).mCurrentSOL = 0;
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
+                io.f[0] = g_screens_ae_radius(b_ as usize);
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
+                g_screens_ae_recount(b_ as usize, 0.0);
+                0
+            }
+            super::place_world::EE_CP_CENTER_EFFECT_LEVEL => g_screens_ae_level(b_ as usize) as c_long as i64,
+            _ => return None,
+        })
+    }
+}
+
 /// The operation `op` in Rust (`None`: EEPlayer.cpp's `ee_cp_player_host`).
 ///
 /// # Safety
@@ -119,6 +181,9 @@ pub(crate) unsafe fn cpp_op(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b_: u64, 
     // SAFETY (every arm): the caller's contract: each statement runs the member's Rust body on live objects, as its
     // C++ did
     unsafe {
+        if let Some(r) = game_op(me, op, b_, io) {
+            return Some(r);
+        }
         Some(match op {
             // ---- the computer player's (EE_CP_PLAYER_*)
             EE_CP_PLAYER_BEHAVIOR_FLOAT => {
