@@ -147,7 +147,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
         return 0;
     case EE_CP_HERD_DAMAGE_FACTOR: io->f[0] = EEDamageFactor((long)v[0], (long)v[1]);
         return 0;
-    case EE_CP_HERD_HELD: return (int64_t)EEHerdHandle(theUnit->mHeldUnits[(size_t)v[0]]);
+    case EE_CP_HERD_HELD: return (int64_t)EEHerdHandle(theUnit->mHeldUnits.mData[(size_t)v[0]]);
     case EE_CP_HERD_WAYPOINT: memcpy(io->f, &theUnit->mWaypoints[(size_t)v[0]].mLocation.mX, 3 * sizeof(float));
         return 0;
     case EE_CP_HERD_POSITION: theUnit->GetPosition(*reinterpret_cast<GE3DPoint*>(io->f));

@@ -627,7 +627,7 @@ struct EeRtsPhysicsFields {
   /// (= true before the thread starts)
   bool mSlowPlayback;
   /// the ctor's graphics (the loop sets its `mRenderNow`)
-  class RTSGraphics *mGraphics;
+  class EEGraphics *mGraphics;
   /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
   class TSThread *mThread;
   class TSEvent *mThreadCreated;
@@ -639,7 +639,8 @@ struct EeRtsPhysicsFields {
   class TSCriticalSection *mServerMessageQueueLock;
 };
 
-/// `RTSGraphics`' plain members (`ee/RTSGraphics.h`), in the class's order: a base of the class.
+/// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
+/// the class's only base.
 struct EeRtsGraphicsFields {
   /// the rasterizer's screen
   unsigned long mScreen;
@@ -680,6 +681,14 @@ struct EeRtsGraphicsFields {
   class UIManager *mUIManager;
   /// RenderLobby: system memory, the lobby frame's size in the back buffer's format
   class GESurface *mLobbyFrame;
+  /// the render objects' kinds in draw order ([`super::render_objects`]; were a `std::vector<RTSRenderObject*>`,
+  /// changed by the messages 0x404..0x406)
+  uint8_t mRenderObjects[16];
+  size_t mRenderObjectCount;
+  /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
+  class TSEvent *mMessageQueueDone;
+  /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
+  long mLockMode;
 };
 
 /// `RTSMouse`' plain members (`ee/EEMouse.h`), in the class's order: the base of `EEMouse`.

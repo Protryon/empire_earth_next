@@ -191,7 +191,6 @@ extern "C" int64_t ee_units_sr_host(int32_t inOp, uint64_t inUnit, uint64_t inA,
     case EE_UNITS_SR_OTHER_CONTINENT: return EESrComplex(inUnit)->IsOnOtherContinentThan(EESrComplex(inA));
     case EE_UNITS_SR_PART_LEFT_OUT: return EESrUnit(inA)->GetUnitClass()->IsPartLeftOut(EESrComplex((uint64_t)inC));
     case EE_UNITS_SR_CAN_ATTACK_CLASS: return EESrComplex(inUnit)->CanAttackClass(UbObj<EEUnitClass>(inA));
-    case EE_UNITS_SR_IGNORED_COUNT: return (int64_t)EESrComplex(inUnit)->mIgnoredTargets.size();
     case EE_UNITS_SR_IS_IGNORED: return EESrComplex(inUnit)->IsTargetIgnored(EESrComplex(inA), inC != 0);
     case EE_UNITS_SR_GOAL: return UUHandle(EESrComplex(inA)->GetGoal());
     case EE_UNITS_SR_ATTACK_CAST: return UUHandle(EEAttackUnitCast(UbObj<EEUnitGoal>(inA)));
@@ -651,7 +650,6 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UB_UNLOAD_CLASS_MEDIA: UbObj<EEPlayer>(inA)->UnloadUnitClassMedia(UUUnit(inB)->GetUnitClass()->mUnitType); return 0;
     case EE_UNITS_UB_IS_LAND_BUILDING: return UbObj<EEUnitClass>(inA)->IsLandBuilding();
     case EE_UNITS_UB_BUILD_QUEUE_SIZE: return UbObj<EEComplexUnit>(inA)->GetBuildQueueSize();
-    case EE_UNITS_UB_BUILD_QUEUE_CLEAR: UbObj<EEComplexUnit>(inA)->mBuildQueue.clear(); return 0;
     case EE_UNITS_UB_SET_ANIMATION_OF: ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, UbObj<EEComplexUnit>(inA), (long)(UUUnit(inB)->GetComplexUnit()->mAnimation), (long)(-1), 0); return 0;
     case EE_UNITS_UB_START_COMMAND_OF:
         ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, UbObj<EEComplexUnit>(inA), (long)(UUUnit(inB)->GetComplexUnit()->mCommand != NULL ? UUUnit(inB)->GetComplexUnit()->mCommand->mType : 0), 0, 0);

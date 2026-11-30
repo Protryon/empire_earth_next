@@ -44,6 +44,14 @@ pub(crate) unsafe fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> 
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            EE_UNITS_UB_BUILD_QUEUE_CLEAR => {
+                use crate::world::unit_arrays::RawArray;
+                (*((a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *mut crate::world::unit_fields::EeUnitsComplexUnitFields))
+                    .mBuildQueue
+                    .clear();
+                0
+            }
             EE_UNITS_UB_IS_CRUSADER => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_CRUSADER)),
             EE_UNITS_UB_IS_PRIEST => i64::from(ee_units_uc_is(a, EE_UNITS_UC_IS_PRIEST)),
             EE_UNITS_UB_START_ACTION => start_action(a, c),

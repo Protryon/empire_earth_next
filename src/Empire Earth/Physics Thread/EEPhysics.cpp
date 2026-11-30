@@ -16,7 +16,6 @@
 #include "ee/EEPlayer.h"
 #include "rust/sim/units.h"
 #include "ee/EEPhysics.h"
-#include "ee/RTSGraphics.h"
 #include "ee/EEGraphics.h"
 #include "lle/NEMessage.h"
 #include "lle/Input System.h"
@@ -147,7 +146,7 @@ extern unsigned long& gContinentManagerChecksum;  // 0x530d10 (the continent man
 EEPhysics::EEPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer)
     : mRandom(1), mInputMessagesProcessed(0), mLastOutOfSynchChecksum(0)
 {
-    ee_rts_physics_construct(this, static_cast<RTSGraphics*>(inGraphics), inTimer, 1, 0xf);   // (rts physics.rs)
+    ee_rts_physics_construct(this, inGraphics, inTimer, 1, 0xf);   // (rts physics.rs)
     ee_physics_construct(this);   // (physics.rs)
 }
 

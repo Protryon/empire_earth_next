@@ -890,6 +890,61 @@ pub unsafe extern "C" fn ee_preload_music_unload_score(song: *mut c_void) -> c_l
     music_unload_score(song as P)
 }
 
+// ---- EEMedia's kinds (LLE/UI round 8: were its vtable's LoadMedia/UnloadMedia overrides)
+
+/// `EEGraphicObject` (the media table's).
+pub const EE_MEDIA_KIND_GRAPHIC: usize = 0;
+/// `EESoundObject`.
+pub const EE_MEDIA_KIND_SOUND: usize = 1;
+/// `EEMusicObject`.
+pub const EE_MEDIA_KIND_MUSIC: usize = 2;
+/// `EEGraphicEffect`.
+pub const EE_MEDIA_KIND_EFFECT: usize = 3;
+
+/// The media kinds' C++ loads (`EEDataPreLoading.cpp` registers them): each `inLoad ? LoadMedia() : UnloadMedia()`
+/// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
+#[repr(C)]
+pub struct EeMediaCppCalls {
+    pub graphic: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
+    pub music: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
+    pub effect: unsafe extern "C" fn(media: *mut c_void, load: bool) -> c_long,
+}
+
+static MEDIA_CALLS: std::sync::atomic::AtomicPtr<EeMediaCppCalls> =
+    std::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// The media kinds' C++ loads, registered once at static initialization.
+///
+/// # Safety
+/// `calls` lives as long as the program.
+#[no_mangle]
+pub unsafe extern "C" fn ee_media_register(calls: *const EeMediaCppCalls) {
+    MEDIA_CALLS.store(calls as *mut _, std::sync::atomic::Ordering::Release);
+}
+
+/// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
+/// member); a sound's is Rust (its `EEMedia` is its first base: the same address), the others the registered C++.
+///
+/// # Safety
+/// `media` is a live `EEMedia` of a registered kind.
+#[no_mangle]
+pub unsafe extern "C" fn ee_media_load(media: *mut c_void, load: bool) -> c_long {
+    // SAFETY: the caller's live object: its kind first
+    let kind = unsafe { *(media as *const usize) };
+    let calls = MEDIA_CALLS.load(std::sync::atomic::Ordering::Acquire);
+    // SAFETY: the registered table lives as long as the program; the object is the kind's
+    unsafe {
+        match kind {
+            EE_MEDIA_KIND_SOUND if load => sound_load_media(media as P),
+            EE_MEDIA_KIND_SOUND => sound_unload_media(media as P),
+            EE_MEDIA_KIND_GRAPHIC => ((*calls).graphic)(media, load),
+            EE_MEDIA_KIND_MUSIC => ((*calls).music)(media, load),
+            EE_MEDIA_KIND_EFFECT => ((*calls).effect)(media, load),
+            _ => 0,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

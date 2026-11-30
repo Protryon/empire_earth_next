@@ -598,7 +598,7 @@ pub extern "C" fn ee_gamecpp_ps_write_save(
 fn loader_load(state: P, file: P) -> bool {
     let memory = owned(O::PsMemFileNew1000, O::PsMemFileDelete);
     let mut result = false;
-    h(O::PsSetLoadingScenario, file, &[]);
+    ee_sim::world::game_hooks::set_loading_scenario(h(O::PsSetLoadingScenario, file, &[]) != 0);
     if (h(O::PsFileIsOpen, file, &[]) != 0 || h(O::PsSpecOpenAny, file, &[PS_READ]) == PF_OK)
         && h(O::PsMemFileLoad, memory.0, &[pa(file)]) == PF_OK
     {
@@ -607,6 +607,7 @@ fn loader_load(state: P, file: P) -> bool {
         h(O::PsFileCloseAny, memory.0, &[]);
     }
     h(O::PsClearLoadingScenario, 0, &[]);
+    ee_sim::world::game_hooks::set_loading_scenario(false);
     result
 }
 

@@ -14,7 +14,7 @@
 #include "rust/game/physics.h"
 
 class FSFile;
-class RTSGraphics;
+class EEGraphics;
 class EEGraphics;
 class EEUnit;
 class EEComplexUnit;

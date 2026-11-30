@@ -355,7 +355,7 @@ pub fn restore_loaded_contacts<H: DopHost + ?Sized>(h: &mut H) {
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::dop_repair::game::Game as World;
     use ee_base::fs::{CppFile, FsFile, FsWrite};

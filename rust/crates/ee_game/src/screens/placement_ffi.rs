@@ -19,7 +19,6 @@ mod sys {
         pub fn ee_screenscpp_pl_gate_unhighlight(player: i32, wall_type: i32);
         pub fn ee_screenscpp_pl_ghosts_enter();
         pub fn ee_screenscpp_pl_ghosts_leave();
-        pub fn ee_screenscpp_pl_ghosts_clear();
         pub fn ee_screenscpp_pl_gate_load_media(player: i32, unit_class: *mut c_void);
         pub fn ee_screenscpp_pl_gate_unload_media(player: i32, unit_class: *mut c_void);
         // the main game form's Cancel and Build (EEUIBuildWall.cpp), the scenario editor's (EESEUnit.cpp)
@@ -133,7 +132,7 @@ pub unsafe extern "C" fn ee_screens_gate_clear_ghosts(gate: *mut EeScreensBuildG
     unsafe {
         sys::ee_screenscpp_pl_gate_unhighlight((*gate).player, (*gate).wall_type);
         sys::ee_screenscpp_pl_ghosts_enter();
-        sys::ee_screenscpp_pl_ghosts_clear();
+        crate::screens::cpp_direct::world_clear_ghosts();
         sys::ee_screenscpp_pl_ghosts_leave();
     }
 }
