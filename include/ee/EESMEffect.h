@@ -31,16 +31,16 @@ public:
     // Reads the effect from a scenario file, renumbering player actions and unit attributes of older files; returns the
     // first read error (ee_scenario save.rs effect_load)
     // +0x00 0x1bfa67
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_effect_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_effect_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
     // Copies a message text, replacing each /#OA, /#PA or /#OC tag and its 4-digit id with an object's attribute value,
     // a player condition's current value or an object's unit count
     // (ee_scenario tokens.rs expand_tokens; entry.rs adds the simulation capture's SMTK record)
     // +0x04 0x1bef17
-    virtual void ExpandTokens(const UWideString& inText, UWideString& outText) { ee_scenario_en_effect_expand_tokens(this, (void*)&inText, &outText); }
+    void ExpandTokens(const UWideString& inText, UWideString& outText) { ee_scenario_en_effect_expand_tokens(this, (void*)&inText, &outText); }
     // Writes the effect to a scenario file (civ points from minor version 0x2a, mB193 from 0x14); returns the first write
     // error (ee_scenario save.rs effect_save)
     // +0x20 0x1c0134
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_effect_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_effect_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
     // inline (out-of-line COMDAT 0x1c577c `lea eax, [ecx + 0x8c]`: SetClassName's two SetName copies; provisional name)
     const UWideString& GetNewName() const { return this->mNewName; }
 

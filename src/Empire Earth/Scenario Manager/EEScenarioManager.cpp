@@ -268,10 +268,6 @@ unsigned long& EESMListID(EESMObject* inObject) { return inObject->mL64; }
 template<class T> unsigned long& EESMListID(T* inElement) { return inElement->mID; }
 void EESMListSetName(EESMObject* inObject, const char* inName) { inObject->SetName(inName); }
 template<class T> void EESMListSetName(T* inElement, const char* inName) { inElement->mName = inName; }
-void* EESMListFields(void*) { return NULL; }
-void* EESMListFields(EeScenarioConditionFields* inFields) { return inFields; }
-void* EESMListFields(EeScenarioEffectFields* inFields) { return inFields; }
-void* EESMListFields(EeScenarioObjectFields* inFields) { return inFields; }
 
 // One list's operations (EE_SCENARIO_LIST_OP_*)
 template<class T> void* EESMListEdit(std::vector<T*>& ioList, uint32_t inOp, size_t inIndex, void* inElement, const char* inText)
@@ -291,7 +287,6 @@ template<class T> void* EESMListEdit(std::vector<T*>& ioList, uint32_t inOp, siz
     case EE_SCENARIO_LIST_OP_SET_NAME: EESMListSetName(theElement, inText); break;
     case EE_SCENARIO_LIST_OP_ID: return (void*)(uintptr_t)EESMListID(theElement);
     case EE_SCENARIO_LIST_OP_SET_ID: EESMListID(theElement) = (unsigned long)inIndex; break;
-    case EE_SCENARIO_LIST_OP_FIELDS: return EESMListFields(theElement);
     }
     return NULL;
 }
@@ -401,7 +396,6 @@ extern "C" int64_t ee_scenariocpp_effect(uint32_t inOp, void* a, const void* b, 
         return 0;
     case EE_SCENARIO_EC_TEXT_COPY: SMEEffectOf(a)->*kSMETexts[k] = SMEEffectOf(b)->*kSMETexts[k];
         return 0;
-    case EE_SCENARIO_EC_FIELDS: return (int64_t)(intptr_t)static_cast<EeScenarioEffectFields*>(SMEEffectOf(a));
     case EE_SCENARIO_EC_OBJECTS_CLEAR: SMEEffectOf(a)->mObjects.clear();
         return 0;
     case EE_SCENARIO_EC_OBJECTS_COPY: SMEEffectOf(a)->mObjects = SMEEffectOf(b)->mObjects;

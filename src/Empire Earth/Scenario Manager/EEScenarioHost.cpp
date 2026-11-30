@@ -165,24 +165,18 @@ int64_t ENP(const void* p) { return (int64_t)(intptr_t)p; }
 extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64_t b)
 {
     switch (inOp) {
-    case EE_SCENARIO_EN_EFFECT_FIELDS: return ENP(static_cast<EeScenarioEffectFields*>(EN<EESMEffect>(p)));
     case EE_SCENARIO_EN_EFFECT_STRING: return ENP(&(EN<EESMEffect>(p)->*kSMETexts[a]));
     case EE_SCENARIO_EN_EFFECT_OBJECTS: return ENP(&EN<EESMEffect>(p)->mObjects);
-    case EE_SCENARIO_EN_CONDITION_FIELDS: return ENP(static_cast<EeScenarioConditionFields*>(EN<EESMCondition>(p)));
     case EE_SCENARIO_EN_CONDITION_STRING: return ENP(a == 0 ? &EN<EESMCondition>(p)->mName : a == 1 ? &EN<EESMCondition>(p)->mText : &EN<EESMCondition>(p)->mChatText);
-    case EE_SCENARIO_EN_OBJECT_FIELDS: return ENP(static_cast<EeScenarioObjectFields*>(EN<EESMObject>(p)));
     case EE_SCENARIO_EN_OBJECT_NAME: return ENP(&EN<EESMObject>(p)->mName);
     case EE_SCENARIO_EN_OBJECT_UNITS: return ENP(&EN<EESMObject>(p)->mUnits);
-    case EE_SCENARIO_EN_TRIGGER_FIELDS: return ENP(static_cast<EeScenarioTriggerFields*>(EN<EESMTrigger>(p)));
     case EE_SCENARIO_EN_TRIGGER_STRING: return ENP(a == 0 ? &EN<EESMTrigger>(p)->mName : &EN<EESMTrigger>(p)->mText);
     case EE_SCENARIO_EN_MEDIA_STRING: return ENP(EN<EESMMediaStrings>(p)->GetString((unsigned long)a));
     case EE_SCENARIO_EN_MANAGER_FIELDS: return ENP(static_cast<EeScenarioManagerFields*>(EN<EEScenarioManager>(p)));
     case EE_SCENARIO_EN_MANAGER_TIMED: return ENP(EN<EEScenarioManager>(p)->mTimedEffects);
     case EE_SCENARIO_EN_MANAGER_STRING: return ENP(a == 0 ? &EN<EEScenarioManager>(p)->mExportFileName : &EN<EEScenarioManager>(p)->mLastChatText);
     case EE_SCENARIO_EN_MANAGER_MEDIA: return ENP(&EN<EEScenarioManager>(p)->mMediaStrings);
-    case EE_SCENARIO_EN_MESSAGE_FIELDS: return ENP(static_cast<EeScenarioMessageFields*>(EN<EESMDialogMessage>(p)));
     case EE_SCENARIO_EN_MESSAGE_STRING: return ENP(a == 0 ? &EN<EESMDialogMessage>(p)->mText : &EN<EESMDialogMessage>(p)->mSound);
-    case EE_SCENARIO_EN_AREA_FIELDS: return ENP(static_cast<EeScenarioAreaFields*>(EN<EESMArea>(p)));
     case EE_SCENARIO_EN_AREA_STRING: return ENP(a == 0 ? &EN<EESMArea>(p)->mName : &EN<EESMArea>(p)->mText);
     case EE_SCENARIO_EN_AREA_TILES: return ENP(&EN<EESMArea>(p)->mTiles);
     case EE_SCENARIO_EN_MANAGER: return ENP(gWorld.mScenarioManager);

@@ -407,6 +407,19 @@ mod game {
                     .map_or(0, |r| crate::world_field!(r, mCurrentTick) as i64)
             };
         }
+        // an element's numbers: the EESM* classes have no vtable (scenario/RTS round 3), so each record is its
+        // class's first base, at the object's own address
+        if matches!(
+            op,
+            EE_SCENARIO_EN_EFFECT_FIELDS
+                | EE_SCENARIO_EN_CONDITION_FIELDS
+                | EE_SCENARIO_EN_OBJECT_FIELDS
+                | EE_SCENARIO_EN_TRIGGER_FIELDS
+                | EE_SCENARIO_EN_MESSAGE_FIELDS
+                | EE_SCENARIO_EN_AREA_FIELDS
+        ) {
+            return p as usize as i64;
+        }
         // SAFETY: the statement host's contract: `p` the live object its op names, `a` and `b` as the op names
         unsafe { sys::ee_scenariocpp_entry(op, p, a, b) }
     }
@@ -697,9 +710,27 @@ mod game {
             ctx: &mut ctx as *mut EeScenarioListContext as *mut c_void,
             manager: en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, manager, 0) as *mut EeScenarioManagerFields,
             timed: en_ptr(EE_SCENARIO_EN_MANAGER_TIMED, manager, 0) as *mut EeScenarioTimedQueue,
-            op: sys::ee_scenariocpp_list_op,
+            op: list_op,
         };
         f(&host)
+    }
+
+    /// A list operation: an element's numbers are the element itself (no vtable: its record is its first base), the
+    /// rest the C++'s.
+    unsafe extern "C" fn list_op(
+        ctx: *mut c_void,
+        op: u32,
+        list: u32,
+        index: usize,
+        element: *mut c_void,
+        text: *const c_char,
+    ) -> *mut c_void {
+        use crate::scenario::lists::EE_SCENARIO_LIST_OP_FIELDS;
+        if op == EE_SCENARIO_LIST_OP_FIELDS {
+            return element;
+        }
+        // SAFETY: the list host's contract, passed through
+        unsafe { sys::ee_scenariocpp_list_op(ctx, op, list, index, element, text) }
     }
 
     /// The round host over `manager` (`EESMRoundHost`).
