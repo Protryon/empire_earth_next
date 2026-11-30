@@ -100,6 +100,19 @@ pub(crate) fn op_of(ctl: Cpp, op: u32, a: i64, b: i64) -> Option<i64> {
     Some(s.kind.op(&Ctx { ctl: s.ctl, host: &CppHost }, op, a, b, &mut f))
 }
 
+/// The kind's override of the virtual `v` on the shell control `ctl` (`None`: `ctl` is no shell, or its kind does
+/// not override `v`; the shells' string list's once-virtual members: screens list_kinds.rs).
+pub(crate) fn virt_of(ctl: Cpp, v: u32, a: i64, b: i64) -> Option<i64> {
+    let s = shells().get(&(ctl as usize)).copied()? as *const EeScreensShell;
+    // SAFETY: a registered shell lives until its free
+    let s = unsafe { &*s };
+    if (s.kind.overrides() >> v) & 1 == 0 {
+        return None;
+    }
+    let mut f = [0.0f32; 4];
+    Some(s.kind.virt(&Ctx { ctl: s.ctl, host: &CppHost }, v, a, b, &mut f))
+}
+
 /// A shell's constructor: the kind `kind` of the control `ctl`, made from `args[0..n]`; NULL for an unknown kind.
 ///
 /// # Safety

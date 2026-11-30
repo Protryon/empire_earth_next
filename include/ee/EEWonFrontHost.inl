@@ -149,7 +149,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::GamesTextSetLabel: ((G*)a)->mCopiedText->SetText(FrontGamesLabel((G*)a, b)); return 0;
     case Op::GamesWidthGet: *(float*)c = FrontGamesWidth((G*)a, b); return 0;
     case Op::GamesWidthSet: FrontGamesWidth((G*)a, b) = *(const float*)c; return 0;
-    case Op::GamesBaseCopyData: return ((G*)a)->UIListBox<EEUICWNGBLine>::CopyData();
+    case Op::GamesBaseCopyData: return ((G*)a)->Call(EeUiListCall::CopyData);
     case Op::GamesCopyText: *((G*)a)->mCopiedText = *((G*)a)->mText; return 0;
     case Op::GamesDrawScrollBar: return ((G*)a)->FrontScrollBarText();
     case Op::GamesBaseDrawText: ((G*)a)->UIControl::DrawTextA(); return 0;
@@ -166,7 +166,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::RoomsSetText: ((R*)a)->mText = new GEText((GEFont*)b); return 0;
     case Op::RoomsSelectedBlack: ((R*)a)->GetSelectedBackground()->SetColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
     case Op::RoomsFocusBlack: ((R*)a)->SetFocusedRectColor(GEColor(0.0f, 0.0f, 0.0f)); return 0;
-    case Op::RoomsBaseCopyData: return ((R*)a)->UIListBox<EEUICWNRBLine>::CopyData();
+    case Op::RoomsBaseCopyData: return ((R*)a)->Call(EeUiListCall::CopyData);
     case Op::RoomsCopyText: *((R*)a)->mCopiedText = *((R*)a)->mText; return 0;
     case Op::RoomsDrawScrollBar: return ((R*)a)->FrontScrollBarText();
     case Op::RoomsBaseDrawText: ((R*)a)->UIControl::DrawTextA(); return 0;
@@ -181,7 +181,7 @@ static intptr_t WonFrontHost(EeWonFrontOp inOp, intptr_t a, intptr_t b, intptr_t
     case Op::StatSetRowHeight: ((S*)a)->mRowHeight = ((GEFont*)b)->GetHeight(); return 0;
     case Op::StatSetText: ((S*)a)->mText = new GEText((GEFont*)b); return 0;
     case Op::StatRowHeight: return (intptr_t)((S*)a)->mRowHeight;
-    case Op::StatBaseCopyData: return ((S*)a)->UIListBox<EEUICWNSBStat>::CopyData();
+    case Op::StatBaseCopyData: return ((S*)a)->Call(EeUiListCall::CopyData);
     case Op::StatLinesDisplayed: return (intptr_t)((S*)a)->GetNumberLinesDisplayed();
     case Op::StatClearCopiedSelection: ((S*)a)->FrontClearCopiedSelection(); return 0;
     case Op::StatDrawScrollBar: return ((S*)a)->FrontScrollBarText();

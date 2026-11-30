@@ -218,7 +218,7 @@ extern "C" int32_t ee_screenscpp_cbl_draw_clipped(uintptr_t inList, uintptr_t in
 EECBUIListBox::EECBUIListBox(UIControlsTable& inTable, unsigned long inId, std::vector<UWideString>& inData,
                              GEFont* inFont, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                              unsigned long inBorderThickness, bool inIsTabable)
-    : UILBString(inId, inData, inFont, true, inRectangle, inForm, inIndex, inBorderThickness)
+    : UILBString(inId, inData, inFont, true, inRectangle, inForm, inIndex, inBorderThickness, EeUiListKind::CivBuilder)
 {
     ee_screens_cbb_construct((uintptr_t)&inTable, (uintptr_t)static_cast<UIControl*>(this), inIsTabable);
 }

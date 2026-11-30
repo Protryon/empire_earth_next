@@ -668,13 +668,10 @@ EE_UI_VOID(hk_delete) { delete static_cast<UIHotKey*>(reinterpret_cast<EeUiHotKe
 // 0x10078251..0x100785cd: the U2D key init chains, then DrawTextA and UpdateTranslatedKey (both Rust's: ee_ui
 // listobj.rs); here the list boxes' shims. The class's inline members and every UIListBox<UWideString> member are
 // emitted first by UIComboBox.cpp. UILineGraph.cpp's key chains start at 0x100785cd.
-// The Rust list box's ops that do not depend on T (ee_ui listobj.rs; UIListBoxRust<T>::Op answers the rest):
-// UIControl's, the scroll bar's (a part by address), the polls', the selection rhombi's and the focus line's
-#define lst static_cast<UIControl*>(inObj)
-#undef lst
-
-// The string list's draw (ee_ui listobj.rs string_draw): its drawn text placed, given a drawn line, drawn clipped
+// The string list's draw (ee_ui listobj.rs string_draw): its drawn text placed, given a drawn line, drawn clipped;
+// its texts' copy (CopyData's first statement)
 #define LBS static_cast<UILBString*>(inObj)
+EE_UI_VOID(lbs_copy_text) { *LBS->mCopiedText = *LBS->mText; }
 EE_UI_VOID(lbs_text_at) { LBS->mCopiedText->SetLocation(GE2DPoint(f[0], f[1])); }
 EE_UI_VOID(lbs_text_line) { LBS->mCopiedText->SetText(LBS->mCopyLineArray[(size_t)a]); }
 EE_UI_CASE(lbs_draw_clipped) { return LBS->GetForm()->DrawClippedText(UIObjHost::Rect(f), LBS->mCopiedText, LBS); }

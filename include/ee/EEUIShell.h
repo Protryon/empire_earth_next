@@ -215,7 +215,8 @@ public:
     EEUIShellList(uint32_t inKind, const std::vector<int64_t>& inArgs, unsigned long inId,
                   const std::vector<UWideString>& inData, GEFont* inFont, bool inAutoSelect,
                   const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
-        : EEUIShellOf(inId, inData, inFont, inAutoSelect, inRectangle, inForm, inIndex, inBorderThickness)
+        : EEUIShellOf(inId, inData, inFont, inAutoSelect, inRectangle, inForm, inIndex, inBorderThickness,
+                      EeUiListKind::ShellList)
     {
         this->Make(inKind, kList, static_cast<UILBString*>(this), inArgs);
     }
@@ -228,19 +229,14 @@ public:
                                              (int64_t)(this->GetNumberLinesDisplayed() + this->GetDisplayLine()) << 32
                                        : (int64_t)this->GetNumLines() << 32;
     }
-    virtual void ButtonUp() { EE_SHELL_IS(BUTTON_UP) ? (void)EE_SHELL_TO(BUTTON_UP) : UILBString::ButtonUp(); }
-    virtual void ChangeSelectionIndex(unsigned long inIndex, bool inFireEvent, bool inScrollTo)
-    {
-        EE_SHELL_IS(CHANGE_SELECTION_INDEX)
-            ? (void)EE_SHELL_TO(CHANGE_SELECTION_INDEX, inIndex, (inFireEvent ? 1 : 0) | (inScrollTo ? 2 : 0))
-            : UILBString::ChangeSelectionIndex(inIndex, inFireEvent, inScrollTo);
-    }
+    // (ButtonUp and ChangeSelectionIndex: the kind's when its mask has them, EeUiListKind::ShellList; the base's
+    // bodies below for its BaseCall)
     GEText* Text(int64_t) { return this->GetGEText(); }
     int64_t Extra(uint32_t inVirtual, int64_t inA, int64_t inB, bool inSelf)
     {
         switch (inSelf ? 0 : inVirtual) {
-        case EE_SCREENS_SV_BUTTON_UP: UILBString::ButtonUp(); return 0;
-        case EE_SCREENS_SV_CHANGE_SELECTION_INDEX: UILBString::ChangeSelectionIndex((unsigned long)inA, (inB & 1) != 0, (inB & 2) != 0); return 0;
+        case EE_SCREENS_SV_BUTTON_UP: this->FireTriggerEvent(kControlTriggerButtonUp); return 0;
+        case EE_SCREENS_SV_CHANGE_SELECTION_INDEX: return this->Call(UIListBoxCall::ChangeSelectionIndex, inA, inB);
         default: return 0;
         }
     }
