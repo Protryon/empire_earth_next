@@ -193,7 +193,8 @@ pub extern "C" fn ee_net_initialize() -> i32 {
     }
     match ee_base::util::ee_util_register_shutdown(shutdown) {
         0 => ee_net_pr_initialize(),
-        e => e as i32,
+        // `as _`: a C long, i32 on Windows and i64 on LP64 (the list's errors are small)
+        e => e as _,
     }
 }
 

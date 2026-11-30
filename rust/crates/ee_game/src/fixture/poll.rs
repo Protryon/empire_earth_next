@@ -39,7 +39,8 @@ pub fn configure() {
     if let Some(factor) = var("EE_TEST_TIME_FACTOR") {
         let parsed = text::time_factor(&factor);
         let (num, den) = parsed.unwrap_or((0, 1));
-        if parsed.is_none() || ee_base::plat_core::time::PlatSimSetTimeFactor(num as u32, den as u32) == 0 {
+        // `as _`: C unsigned longs (u32 on Windows, u64 on LP64)
+        if parsed.is_none() || ee_base::plat_core::time::PlatSimSetTimeFactor(num as _, den as _) == 0 {
             host::stderr(&format!("TEST UI EE_TEST_TIME_FACTOR={factor} is not a factor in 1/1000..4096\n"));
             host::exit(3);
         }
