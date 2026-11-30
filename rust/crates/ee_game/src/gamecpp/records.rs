@@ -294,11 +294,11 @@ pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
     unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
 }
 
-/// `gGraphics`' `RTSGraphics` record.
+/// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
 pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields {
-    let graphics = super::globals::get!(gGraphics) as P;
-    // SAFETY: the live graphics' record (RTSGraphics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsgcpp_fields(graphics) }
+    let graphics = super::globals::get!(gGraphics) as *mut crate::rts::graphics::EeRtsGraphicsFields;
+    // SAFETY: the live graphics object
+    unsafe { &mut *graphics }
 }
 
 /// `gMouse`'s `RTSMouse` record.
@@ -382,8 +382,6 @@ mod sys {
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
         /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
         pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
-        /// `static_cast<EeRtsGraphicsFields*>(graphics)` (RTSGraphics.cpp)
-        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut crate::rts::graphics::EeRtsGraphicsFields;
         /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
         pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
     }

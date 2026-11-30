@@ -478,9 +478,6 @@ static ptrdiff_t RustSvHost(void*, EeNetSvOp inOp, size_t a, size_t b, size_t c,
         OpLine(theArgs + " " + MsgTok(a));
         VProcessSystemMessage(m);
         return Answer(0);
-    case EeNetSvOp::ProcessLocalUserInput:
-        OpLine(theArgs + " " + MsgTok(a) + " " + std::to_string(b));
-        return Answer(ee_net_sv_process_local_user_input(sRust, m, (uint8_t)b));
     }
     OpLine(theArgs);
     return Answer(0);

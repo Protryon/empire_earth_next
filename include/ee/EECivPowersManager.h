@@ -23,7 +23,6 @@ class EEPlayer;
 class EECivPowersManager {
 public:
     // Reads a civilization power's name from the string table
-    long GetName(long inID, UWideString& outName);   // 0x2831b3 (gResource->GetString(inID + 0x800c))
     // Reads the civilization power records (appended)
     long Load(FSFile* inFile) { return ee_screens_civm_load((uintptr_t)inFile, 2); } // original-backed 0x283124; caller1414a3, FSFile IO proof
     bool GetPower(long inID, EECivPower& outPower)

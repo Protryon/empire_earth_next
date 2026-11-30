@@ -34,7 +34,6 @@
 #include "ee/EEUnitPicker.h"
 #include "ee/EESEARust.h"
 #include "ee/EEUICCommandUnits.h"
-#include "ee/EESEUICCommandUnits.h"
 #include "ee/EEUIShell.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/app.h"
@@ -47,27 +46,6 @@ void EESEAChangeLoadText::Post(const UWideString& inText)
 {
     this->mText = inText;
     gUserInterface->PostAction(this);
-}
-
-// The editor's right-drag control (EESEUICCommandUnits.cpp 0x197261..0x197393, its overrides ee_screens
-// command_units.rs's editor path): its rotation action, and the rotation's and the deletion's ops
-EESEUICCommandUnits::EESEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex,
-                                         EEAMouseClick* inListener)
-    : EEUICCommandUnits(inForm, inId, inIndex, inListener)
-{
-    this->mEditor = true;
-    this->mRotateAction = new EESEARust(EE_SCREENS_SEW_ROTATE);
-}
-
-int64_t EESEUICCommandUnits::RustOp(uint32_t inOp, int64_t inA, int64_t inB, float* ioF)
-{
-    switch (inOp) {
-    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(this->mRotateAction->mAction, ioF[0]); return 0;
-    case EE_SCREENS_CU_PICK: return (int64_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
-    case EE_SCREENS_CU_DELETE: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, reinterpret_cast<EEUnit*>(inA)->mUnitID))->Dereference(); return 0;
-    case EE_SCREENS_CU_UNIT_RELEASE: reinterpret_cast<EEUnit*>(inA)->Dereference(); return 0;
-    }
-    return EEUICCommandUnits::RustOp(inOp, inA, inB, ioF);
 }
 
 // ------------------------------------------------------------------------------------------------ the host

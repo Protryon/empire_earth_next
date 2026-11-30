@@ -160,7 +160,7 @@ fn map(w: P) -> P {
 pub(super) fn set_ui_seed(seed: c_long) {
     if let Some(ui) = crate::screens::ui_objects::ui() {
         // SAFETY: the live interface's record
-        unsafe { (*ui).mRandomSeed = seed as u32 };
+        unsafe { (*ui).mRandomSeed = seed as std::ffi::c_ulong };
     }
 }
 

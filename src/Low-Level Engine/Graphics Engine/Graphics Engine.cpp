@@ -306,7 +306,10 @@ GETerrainMesh::GETerrainMesh() { this->mRust = ee_ge_tm_new(TerrainMeshHost, thi
 // records, the statics and every method below. The class keeps its vtable (the plug-in's base) and one member,
 // mRust; the methods forward, and GERasterizerHost makes the calls on other objects Rust asks for.
 
-static_assert(sizeof(EeGeRastFog) == 0x20 && sizeof(GEColor) == sizeof(EeGeRastColor), "fog");
+#if defined(_WIN32)
+static_assert(sizeof(EeGeRastFog) == 0x20, "fog");
+#endif
+static_assert(sizeof(GEColor) == sizeof(EeGeRastColor), "fog");
 // a placed model as Rust reads it (ee_ge modobj.rs PlacedModel: the location, the model, the scale, the frame)
 static_assert(offsetof(GEPhysicalModel, mModel) == sizeof(GETransformation) &&
               offsetof(GEPhysicalModel, mScale) == sizeof(GETransformation) + sizeof(void*), "PlacedModel");

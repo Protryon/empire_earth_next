@@ -80,7 +80,7 @@ pub fn cm_ptr() -> *mut EeAStarCmRecord {
     CM_RECORD.load(Ordering::Acquire)
 }
 
-pub(crate) fn cm() -> Option<&'static EeAStarCmRecord> {
+pub fn cm() -> Option<&'static EeAStarCmRecord> {
     let p = CM_RECORD.load(Ordering::Acquire);
     // SAFETY: the registered global record (it outlives every search)
     unsafe { p.as_ref() }

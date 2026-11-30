@@ -128,16 +128,6 @@ pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
 extern "C" {
     fn ee_ai_next_host(op: i32, player: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64;
-    /// appends to a C++ `std::string` (EECPNext.cpp)
-    fn ee_ai_next_string_append(string: *mut c_void, data: *const u8, len: usize);
-}
-
-/// Appends bytes to a C++ `std::string` (EECPNext.cpp `ee_ai_next_string_append`).
-///
-/// # Safety
-/// `out` is a live `std::string`.
-pub(crate) unsafe fn string_append(out: *mut c_void, bytes: &[u8]) {
-    ee_ai_next_string_append(out, bytes.as_ptr(), bytes.len());
 }
 
 /// Computer player `me`'s per-unit state (`mUnitsState`, null: none), read in place.
@@ -145,6 +135,52 @@ pub(crate) fn units_state_of(me: *mut c_void) -> *mut c_void {
     // SAFETY: a live computer player (the engine's callers hold it)
     unsafe { (*crate::cp::objects::objects_of(me as u64)).mUnitsState }
 }
+
+/// `EECPNextGetState`: computer player `me`'s next state, made when missing.
+pub fn next_state_get(me: *mut c_void) -> *mut c_void {
+    let o = crate::cp::objects::objects_of(me as u64);
+    // SAFETY: the live computer player's record (the engine's callers hold it)
+    unsafe {
+        if (*o).mNextState.is_null() {
+            (*o).mNextState = ee_ai_next_state_new().cast();
+        }
+        (*o).mNextState.cast()
+    }
+}
+
+/// `EECPEngineAI`: computer player `me`'s AI id (empty: not the next engine, or no state).
+pub fn engine_ai(me: *mut c_void) -> Vec<u8> {
+    if me.is_null() {
+        return Vec::new();
+    }
+    let o = crate::cp::objects::objects_of(me as u64);
+    // SAFETY: as above; the state's id bytes
+    unsafe {
+        if (*o).mEngine != ENGINE_NEXT || (*o).mNextState.is_null() {
+            return Vec::new();
+        }
+        let mut len = 0usize;
+        let ai = ee_ai_next_state_ai((*o).mNextState.cast(), &mut len);
+        if len == 0 {
+            Vec::new()
+        } else {
+            std::slice::from_raw_parts(ai, len).to_vec()
+        }
+    }
+}
+
+/// `EECPEngineName`: what computer player `me` plays (its AI's id; "none" for a seat without one).
+pub fn engine_name(me: *mut c_void) -> Vec<u8> {
+    let ai = engine_ai(me);
+    if ai.is_empty() {
+        b"none".to_vec()
+    } else {
+        ai
+    }
+}
+
+/// `kEECPEngineNext` (EeCpObjects::mEngine)
+const ENGINE_NEXT: u8 = 1;
 
 /// Computer player `me`'s next state (`mNextState`, null: none), read in place.
 pub(crate) fn next_state_of(me: *mut c_void) -> *mut NextState {
@@ -173,7 +209,7 @@ fn host_out<T>(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: &mut T) ->
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 7; were EECPNext.cpp's)
 #[path = "next_host.rs"]
-mod next_host;
+pub mod next_host;
 
 /// Appends bytes to a `Vec<u8>` the host was given (`out` of the byte ops).
 ///
@@ -2427,13 +2463,12 @@ unsafe fn save_check(me: *mut c_void, p: *mut NextState, bytes: &[u8]) {
     );
 }
 
-/// `EECPNextSaveState`: the state's bytes appended to `out` (a C++ `std::string`; nothing without a state) ->
-/// false when the script's memory could not be saved (logged; the rest of the block is written).
+/// `EECPNextSaveState`: the state's bytes appended to `out` (nothing without a state) -> false when the script's
+/// memory could not be saved (logged; the rest of the block is written).
 ///
 /// # Safety
-/// `me` is a live computer player, `out` a live `std::string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_next_save(me: *mut c_void, out: *mut c_void) -> bool {
+/// `me` is a live computer player.
+pub unsafe fn next_save(me: *mut c_void, out: &mut Vec<u8>) -> bool {
     let p = next_state_of(me);
     if p.is_null() {
         return true;
@@ -2453,7 +2488,7 @@ pub unsafe extern "C" fn ee_ai_next_save(me: *mut c_void, out: *mut c_void) -> b
         m
     };
     let bytes = next_save::encode(&(*p).to_save(&memory));
-    ee_ai_next_string_append(out, bytes.as_ptr(), bytes.len());
+    out.extend_from_slice(&bytes);
     trace(me, NEXT, "next.save", &format!("bytes={} memory={} hash={:08x}", bytes.len(), memory.len(), fnv32(&memory)));
     save_check(me, p, &bytes);
     ok

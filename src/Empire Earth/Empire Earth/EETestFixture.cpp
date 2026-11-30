@@ -110,7 +110,6 @@
 #include "ee/EECivilizationBuilder.h"
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
-#include "rust/sim/ai.h" // ee_ai_out_of_synch_dump
 
 bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
@@ -371,12 +370,6 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
-    case O::DmCpDump: {   // the computer players' parts (ee_ai next_trace.rs)
-        std::string theText;
-        ee_ai_out_of_synch_dump(&theText);
-        fputs(theText.c_str(), (FILE*)a[0]);
-        break;
-    }
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
     case O::DmCxWpCount: return CX->mWaypoints.size();
     case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();

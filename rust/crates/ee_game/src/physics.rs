@@ -21,6 +21,12 @@ use std::ffi::{c_char, c_long, c_ulong, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+/// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
+/// EEGetCivTimerSecondWarning 0x27ffba, EEGetCivTimerFirstWarning 0x27ffb4)
+const CIV_TIMER_LIMIT: c_ulong = 300_000;
+const CIV_TIMER_SECOND_WARNING: c_ulong = 270_000;
+const CIV_TIMER_FIRST_WARNING: c_ulong = 240_000;
+
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
@@ -155,9 +161,6 @@ pub enum EePhysCpp {
     /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
     IsMainGameForm,
     OptionsButtonBlink,
-    CivTimerLimit,
-    CivTimerSecondWarning,
-    CivTimerFirstWarning,
     /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
     ShiftKey,
     /// `((ISEntity*)p)->GetValue()`
@@ -215,6 +218,11 @@ fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     fi[..f.len()].copy_from_slice(f);
     // SAFETY: the host's operation over the C++ objects of the physics thread, on that thread
     unsafe { sys::ee_physcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+}
+
+/// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
+pub(crate) fn set_originating_slot(message: P, slot: u8) {
+    h(O::MsgSetOriginatingSlot, message, &[i64::from(slot)]);
 }
 
 fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -1491,13 +1499,13 @@ fn update_civ_timer(p: P) {
                 h(O::CivBuilderBlink, 0, &[1]);
             }
             let game_time = get!(r, mGameTime) as c_ulong;
-            let message = if game_time > h0(O::CivTimerLimit) as c_ulong {
+            let message = if game_time > CIV_TIMER_LIMIT {
                 set!(r, mCivTimerRuns, false);
                 hp(O::NewCivTimerExpired, 0, &[0])
-            } else if game_time > h0(O::CivTimerSecondWarning) as c_ulong && !get!(r, mCivTimerSecondWarning) {
+            } else if game_time > CIV_TIMER_SECOND_WARNING && !get!(r, mCivTimerSecondWarning) {
                 set!(r, mCivTimerSecondWarning, true);
                 hp(O::NewCivTimerExpired, 0, &[1])
-            } else if game_time > h0(O::CivTimerFirstWarning) as c_ulong && !get!(r, mCivTimerFirstWarning) {
+            } else if game_time > CIV_TIMER_FIRST_WARNING && !get!(r, mCivTimerFirstWarning) {
                 set!(r, mCivTimerFirstWarning, true);
                 hp(O::NewCivTimerExpired, 0, &[1])
             } else {

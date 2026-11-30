@@ -10,7 +10,7 @@
 #include "lle/NEMessage.h"
 #include "lle/NESynchronousServer.h"
 
-#include "ee/RTSGraphics.h"
+#include "ee/EEGraphics.h"
 #include "ee/EEPhysics.h"
 #include "ee/EECommunications.h"
 

@@ -264,7 +264,7 @@ pub(crate) fn rust_op(
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIMiniMap`'s constructor's body (`rect` the `GERectangle*`).

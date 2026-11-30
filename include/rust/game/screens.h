@@ -9412,6 +9412,49 @@ constexpr static const uint32_t EE_SCREENS_HC_WINDOW_WIDTH = 24;
 constexpr static const uint32_t EE_SCREENS_HC_CLASS = 64;
 
 /// `kDisplayModeHidden`, `kDisplayModeShown`.
+/// `EEUIRustControl`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_rc_virtual`'s
+/// match): none (the control shell's base, `EEUIShellControl`), the lobby's ping meter, the portrait, the selection
+/// box, the scenario editor's trigger selection box, the command control (the editor's too: its record's `mEditor`)
+/// and the mini map.
+constexpr static const uint32_t EE_SCREENS_RC_NONE = 0;
+
+constexpr static const uint32_t EE_SCREENS_RC_PING = 1;
+
+constexpr static const uint32_t EE_SCREENS_RC_PORTRAIT = 2;
+
+constexpr static const uint32_t EE_SCREENS_RC_SELECT_UNITS = 3;
+
+constexpr static const uint32_t EE_SCREENS_RC_TRIGGER_SELECT_UNITS = 4;
+
+constexpr static const uint32_t EE_SCREENS_RC_COMMAND_UNITS = 5;
+
+constexpr static const uint32_t EE_SCREENS_RC_MINI_MAP = 6;
+
+/// The toolkit virtuals a kind answers (`EEUIRustControl`'s overrides; bit n of [`rc_mask`]).
+constexpr static const uint32_t EE_SCREENS_RCV_COPY_DATA = 0;
+
+constexpr static const uint32_t EE_SCREENS_RCV_DRAW_POLYGONS = 1;
+
+constexpr static const uint32_t EE_SCREENS_RCV_DRAW_TEXT = 2;
+
+constexpr static const uint32_t EE_SCREENS_RCV_HELP_STRING = 3;
+
+constexpr static const uint32_t EE_SCREENS_RCV_GET_TABABLE = 4;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_DOWN = 5;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_UP = 6;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_L_DOUBLE = 7;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_MOVE = 8;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_R_DOWN = 9;
+
+constexpr static const uint32_t EE_SCREENS_RCV_MOUSE_R_UP = 10;
+
+constexpr static const uint32_t EE_SCREENS_RCV_SET_LOCATION = 11;
+
 constexpr static const int64_t EE_SCREENS_HC_HIDDEN = 0;
 
 constexpr static const int64_t EE_SCREENS_HC_SHOWN = 1;
@@ -14952,6 +14995,26 @@ constexpr static const int64_t EE_SCREENS_UP_FIELD_DISABLED = 3;
 
 constexpr static const int64_t EE_SCREENS_UP_FIELD_LAST_MESSAGE = 4;
 
+/// `EEUIBUpgrade`'s kinds (`mKind`; LLE/UI round 8: the subclasses' overrides are `ee_screens_upk_virtual`'s match):
+/// the improvement button itself, the main game form's attribute button (`EEUIFMGAttribute`: a level text) and the
+/// status bar button (`EEUIFMGStatusBar`: an icon, a bar and two value labels).
+constexpr static const uint32_t EE_SCREENS_UPK_UPGRADE = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPK_ATTRIBUTE = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPK_STATUS_BAR = 2;
+
+/// The toolkit virtuals a subclass kind overrides (bit n of [`upk_mask`]).
+constexpr static const uint32_t EE_SCREENS_UPV_COPY_DATA = 0;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_POLYGONS = 1;
+
+constexpr static const uint32_t EE_SCREENS_UPV_DRAW_TEXT = 2;
+
+constexpr static const uint32_t EE_SCREENS_UPV_MOUSE = 3;
+
+constexpr static const uint32_t EE_SCREENS_UPV_TABS = 4;
+
 /// The scratch objects: one slot per C++ object the shims keep between calls (each the type named), by the file
 /// that uses it.
 ///
@@ -17403,6 +17466,9 @@ uint32_t ee_screens_hot_key_unit_selection(int32_t unit_type,
                                            bool idle_military,
                                            bool select_all);
 
+/// `EEUIRustControl`'s override mask for `kind` (its constructor stores it).
+uint32_t ee_screens_rc_mask(uint32_t kind);
+
 extern int64_t ee_screenscpp_hud_ctl(void *ctl, uint32_t op, int64_t a, int64_t b, float *f);
 
 /// `EEUICPing`'s constructor part: the bars placed from the location (x, y).
@@ -17439,6 +17505,21 @@ void ee_screens_su_construct(void *box_);
 /// # Safety
 /// `box_` is the box being destroyed.
 void ee_screens_su_destroy(void *box_);
+
+/// `EEUIRustControl`'s overrides (LLE/UI round 8: the subclasses' virtuals, by the control's kind): the toolkit
+/// virtual `which` (`EE_SCREENS_RCV_*`, one the kind's mask has) on the control `ctl` with its record `rec` (the
+/// kind's `EeScreens*Fields`), the help string `a` (a `UWideString*`) or the location (x, y) where one is taken; its
+/// result.
+///
+/// # Safety
+/// `ctl` is the live control of kind `kind`; `rec` its record.
+int64_t ee_screens_rc_virtual(void *ctl,
+                              void *rec,
+                              uint32_t kind,
+                              uint32_t which,
+                              void *a,
+                              float x,
+                              float y);
 
 /// `EEUIRustControl`'s destructor: the control's draw objects freed (nothing for a control with none).
 void ee_screens_hud_draw_free(void *control);
@@ -18056,6 +18137,16 @@ void ee_screens_civc_load(const char *name,
 /// CVAF (`player` the `EEPlayer*`).
 void ee_screens_civc_apply_file(const char *name, size_t player, long result);
 
+/// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+float ee_screenscpp_civh_variant_factor(int64_t kind);
+
+/// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_open(size_t s);
+
+/// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_length(size_t s,
+                                  unsigned long *out);
+
 /// `EECBUIListBox::~EECBUIListBox`: the list's state dropped.
 void ee_screens_cbb_destroy(size_t list);
 
@@ -18341,6 +18432,9 @@ void ee_screens_unit_hack_call(EeScreensUnitHack *hack,
                                float x,
                                float y);
 
+/// `EEUIBUpgrade`'s override mask for `kind` (its constructor stores it).
+uint32_t ee_screens_upk_mask(uint32_t kind);
+
 /// `EEUIBUpgrade::ButtonUp` (the call's out text is the reason's).
 void ee_screens_upgrade_button_up(void *call);
 
@@ -18365,6 +18459,15 @@ void ee_screens_upgrade_update_cost(void *call);
 /// `EEUIFMGStatusBar`'s mouse handler `which` (`EE_SCREENS_UP_BAR_*`; the call's location is `MouseMove`'s).
 int64_t ee_screens_upgrade_bar_mouse(void *call,
                                      uint32_t which);
+
+/// `EEUIBUpgrade`'s overrides for its subclass kinds (LLE/UI round 8): the virtual `which` (`EE_SCREENS_UPV_*`, one
+/// the kind's mask has) on the button `button` of kind `kind`; `call` (an `EEUIBUpgradeCall`) and `bar` (an
+/// `EE_SCREENS_UP_BAR_*`) for the status bar's mouse; its result.
+int64_t ee_screens_upk_virtual(size_t button,
+                               uint32_t kind,
+                               uint32_t which,
+                               void *call,
+                               uint32_t bar);
 
 }  // extern "C"
 

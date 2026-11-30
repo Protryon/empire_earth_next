@@ -28,13 +28,13 @@ public:
     }
     // inline accessors: the calamity classes pass their values from registers and FP temporaries
     // the unit EESoundObject.cpp (0xda56d..0xda984)
-    EESoundObject() : EeDataSoundFields(), EeDataMediaUse() { this->mSampleID = 0; }
+    EESoundObject() : EEMedia(EE_MEDIA_KIND_SOUND), EeDataSoundFields(), EeDataMediaUse() { this->mSampleID = 0; }
     // ??_G 0xda638, dtor 0xda654 (unloads when still counted)
-    virtual ~EESoundObject() { ee_preload_sound_free(this); }
+    ~EESoundObject() { ee_preload_sound_free(this); }
     // EEMedia +0x04 0xda7e6 (counts a use; 9: no such sample)
-    virtual long LoadMedia() { return ee_preload_sound_load_media(this); }
+    long LoadMedia() { return ee_preload_sound_load_media(this); }
     // EEMedia +0x08 0xda92e
-    virtual long UnloadMedia() { return ee_preload_sound_unload_media(this); }
+    long UnloadMedia() { return ee_preload_sound_unload_media(this); }
     // 0xda680 (db\dbsounds.dat)
     static long LoadTable(FSFile* inFile) { return ee_preload_load_sounds(inFile); }
     bool GetLooping() const { return this->mLooping; }

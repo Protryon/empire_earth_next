@@ -266,7 +266,13 @@ fn open(l: &mut Log) {
         } else {
             "other"
         };
-        let of_ai = |op: O| if ai != 0 { text_from(op, ai) } else { "-".to_string() };
+        // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
+        let engine = if ai != 0 {
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void))
+                .into_owned()
+        } else {
+            "-".to_string()
+        };
         // the computer player's personality and cheats (ee_sim ai personality.rs)
         let (personality, cheats) = if ai != 0 {
             let id = u64::from(p.id());
@@ -288,7 +294,7 @@ fn open(l: &mut Log) {
             narrow(&civ),
             personality,
             cheats,
-            of_ai(O::EgEngineName)
+            engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
             l.civ[i] = narrow(&civ);

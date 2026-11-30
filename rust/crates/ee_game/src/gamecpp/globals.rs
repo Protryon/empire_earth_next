@@ -1,6 +1,6 @@
 //! The game's plain global pointers and scalars, stored by Rust (were EEGlobals.cpp's definitions; the C++ headers
 //! keep declaring them `extern`, so every C++ user reads the same symbol as before): the subsystem, manager, font
-//! and render object pointers, the TEST ONLY hooks, the campaigns' network checksums, the install checksum, the
+//! pointers, the TEST ONLY hooks, the campaigns' network checksums, the install checksum, the
 //! space units' heights, the collision period and its unit (were EEPhysicsModel.cpp's), gFreeCamera, sIconsLoaded, gEmptyString, gLocalPlayerOut (was EEMessage.cpp's), the default player colours (EEServer.cpp's) and the render flags, the grid phase and the letterbox zoom (were EERenderObject.cpp's),
 //! and the game's UI table (gEEGameUI: ee/EEGameUI.h; its members are function
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
@@ -35,11 +35,6 @@ macro_rules! ee_globals {
 ee_globals! {
     ptr gTextureManager = "?gTextureManager@@3PEAVGETextureManager@@EA";
     ptr gModelManager = "?gModelManager@@3PEAVGEModelManager@@EA";
-    ptr gU56535C = "?gU56535C@@3PEAVRTSRenderObject@@EA";
-    ptr gU565358 = "?gU565358@@3PEAVRTSRenderObject@@EA";
-    ptr gU565354 = "?gU565354@@3PEAVRTSRenderObject@@EA";
-    ptr gU565350 = "?gU565350@@3PEAVRTSRenderObject@@EA";
-    ptr gU565360 = "?gU565360@@3PEAVRTSRenderObject@@EA";
     ptr gFontArial8 = "?gFontArial8@@3PEAVGEFont@@EA";
     ptr gFontArial9 = "?gFontArial9@@3PEAVGEFont@@EA";
     ptr gU531930 = "?gU531930@@3PEAVGEFont@@EA";
@@ -88,7 +83,6 @@ ee_globals! {
     ptr gUIManager = "?gUIManager@@3PEAVEEUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gMiniMap = "?gMiniMap@@3PEAVEEMiniMap@@EA";
-    ptr gU56534C = "?gU56534C@@3PEAVRTSRenderObject@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gMusicManager = "?gMusicManager@@3PEAVEEMusicManager@@EA";
     ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
@@ -221,7 +215,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 99);
+        assert_eq!(NAMES.len(), 93);
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");
         }

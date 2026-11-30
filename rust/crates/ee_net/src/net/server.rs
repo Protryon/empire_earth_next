@@ -162,8 +162,6 @@ pub trait ServerHost: QHost {
     fn is_player_present(&self, player: u8) -> bool;
     fn report_laggers(&self, slots: &[u8], warning: bool);
     fn process_system_message(&self, m: Msg);
-    /// the virtual `ProcessLocalUserInput(message, player)` (this class's own unless the game overrides it)
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32;
 }
 
 /// A pointer back to the server for the objects it owns (it frees them first)
@@ -300,7 +298,7 @@ impl<H: ServerHost> TuneHost for Back<H> {
         let s = self.s();
         // the player; not out of sync, not exiting, booted
         let m = s.host.msg_new(MSG_REMOVE_PLAYER, &[slot as u32, 0, 0, 1]);
-        s.host.process_local_user_input(m, SLOT_NONE);
+        s.process_local_user_input(m, SLOT_NONE);
     }
 }
 
@@ -1129,7 +1127,7 @@ impl<H: ServerHost> Server<H> {
         let values = [player as u32, is_oos as u32, game_is_exiting as u32, was_booted as u32];
         let m = self.host.msg_new(MSG_REMOVE_PLAYER, &values);
         if m != 0 {
-            self.host.process_local_user_input(m, SLOT_NONE);
+            self.process_local_user_input(m, SLOT_NONE);
         }
     }
 
@@ -1169,7 +1167,7 @@ impl<H: ServerHost> Server<H> {
                 let now = self.host.time();
                 self.last_ping_time.store(now, SeqCst);
                 let m = self.host.msg_new(MSG_PLAYER_CONNECTION_CHECK, &[now]);
-                self.host.process_local_user_input(m, SLOT_NONE);
+                self.process_local_user_input(m, SLOT_NONE);
             }
         } else if !self.is_oos()
             && !self.processing_s2aw.load(SeqCst)

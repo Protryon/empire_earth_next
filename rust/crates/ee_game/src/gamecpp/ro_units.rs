@@ -128,7 +128,6 @@ extern "C" fn ru_units_effects(_: *mut c_void) {
 }
 
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
     let frame = lists_view();
     // SAFETY: the address of gU4E9330 (a float)
@@ -176,7 +175,6 @@ pub extern "C" fn ee_gamecpp_ru_draw(labels: bool) {
 }
 
 /// EEROUnits::FrameDone: the unit labels (not in cinematics), then the effects' pass 3.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ru_frame_done() {
     if !super::ro_views::snapshot().in_cinematic {
         ee_gamecpp_ru_draw(true);
@@ -187,7 +185,6 @@ pub extern "C" fn ee_gamecpp_ru_frame_done() {
 
 /// EEROUnits::LoadMedia: the bar rhombi (the back first), ee_gfx's textures and models (the ring segments by the
 /// model detail), and the line batch: green, in the line texture, u from 0 to 3.
-#[no_mangle]
 pub extern "C" fn ee_gamecpp_ru_load_media() {
     h(O::RuBarNew, 0, &[1]);
     h(O::RuBarNew, 0, &[0]);
