@@ -26,10 +26,24 @@ const NET_EXE: &CStr = c"";
 const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
-/// Stands in for the executable in the lobby checksum. The executable's bytes differ by architecture and by
-/// link, so an arm64 build and an x86_64 build of one source could never join. This value is the same on every
-/// platform. Bump it when networked play changes and the data files summed below would not show it.
-pub const EE_LOBBY_CODE: u32 = 1;
+/// The commit this game was built from (build.rs: `git rev-parse HEAD`, or `unknown` without a checkout).
+const ENTRY_COMMIT: &str = env!("EE_GIT_COMMIT");
+
+/// Stands in for the executable in the lobby checksum: the build's commit folded to 32 bits (FNV-1a over its
+/// text). The executable's bytes differ by architecture and by link, so an arm64 build and an x86_64 build of one
+/// source could never join; the commit is the same on every platform, and builds of different commits refuse each
+/// other with no constant to bump. Uncommitted changes do not change it.
+const fn entry_lobby_code(commit: &str) -> u32 {
+    let bytes = commit.as_bytes();
+    let mut hash: u32 = 0x811c_9dc5;
+    let mut i = 0;
+    while i < bytes.len() {
+        hash ^= bytes[i] as u32;
+        hash = hash.wrapping_mul(0x0100_0193);
+        i += 1;
+    }
+    hash
+}
 /// The file name the checksum skips, encrypted (was Empire Earth.cpp's `gU530BE0`, 0x530be0).
 const ENTRY_EXCLUDED: &[u8] = b"B7B226DDB7B226DDBCD9344624C93DE6C4A90DD4B7B20375";
 
@@ -222,7 +236,7 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
 }
 
 /// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
-/// lobby code, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
 /// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_entry_initialize_network() {
@@ -238,9 +252,9 @@ pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
-    // architecture and by link, so that sum cannot be a LAN check between machines. `EE_LOBBY_CODE` is
+    // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
     // the same on every platform. The data files below are what still have to match.
-    let mut checksum = EE_LOBBY_CODE;
+    let mut checksum = entry_lobby_code(ENTRY_COMMIT);
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.csv"));
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.yaml"));
@@ -738,9 +752,18 @@ mod tests {
     }
 
     #[test]
-    fn the_lobby_code_stands_in_for_the_executable() {
-        // A fixed value, not derived from the linked file, so arm64 and x86_64 of this source agree.
-        assert_eq!(EE_LOBBY_CODE, 1);
+    fn the_lobby_code_is_fnv1a_of_the_commit() {
+        // The published FNV-1a 32-bit values: the same on every platform, not std's seeded hasher.
+        assert_eq!(entry_lobby_code(""), 0x811c_9dc5);
+        assert_eq!(entry_lobby_code("a"), 0xe40c_292c);
+        assert_eq!(entry_lobby_code("foobar"), 0xbf9c_f968);
+        // commits that differ in one digit start different checksums
+        let a = "f6d283f42b8a0e1c3d5f7a9b2c4e6f8a0b1c2d3e";
+        let b = "f6d283f42b8a0e1c3d5f7a9b2c4e6f8a0b1c2d3f";
+        assert_ne!(entry_lobby_code(a), entry_lobby_code(b));
+        // build.rs sets the commit: 40 hex digits in a checkout, `unknown` without one
+        let hex = ENTRY_COMMIT.len() >= 40 && ENTRY_COMMIT.bytes().all(|c| c.is_ascii_hexdigit());
+        assert!(ENTRY_COMMIT == "unknown" || hex);
     }
 
     #[test]
