@@ -18807,12 +18807,6 @@ extern void ee_units_host_unload_warning(void *player, int64_t x, int64_t y);
 
 extern uint8_t ee_units_host_can_produce(void *player, int32_t technology);
 
-extern void ee_units_host_unit_add_farm_target(uint32_t unit, uint32_t target);
-
-extern void ee_units_host_unit_order_build(uint32_t unit, uint32_t target);
-
-extern void ee_units_host_unit_drop_gathered(uint32_t unit);
-
 extern void ee_units_host_work_farm(uint32_t farm, uint32_t unit);
 
 extern uint8_t ee_units_host_technology_contains(void *player,
@@ -18821,29 +18815,15 @@ extern uint8_t ee_units_host_technology_contains(void *player,
 
 extern int64_t ee_units_host_calamity_cost(void *class_);
 
-extern void ee_units_host_unit_clear_goals(uint32_t unit);
-
 extern uint8_t ee_units_host_unit_seen_by(uint32_t unit, void *player);
 
 extern uint8_t ee_units_host_unit_can_attack_class(uint32_t unit, uint32_t target);
 
-extern void ee_units_host_unit_clear_goal_queue(uint32_t unit, int64_t queue);
-
-extern void ee_units_host_unit_clear_all_goal_queues(uint32_t unit);
-
 extern void ee_units_host_unit_queue_goal(uint32_t unit, void *goal, int64_t queue);
-
-extern void ee_units_host_unit_clear_build_targets(uint32_t unit);
-
-extern void ee_units_host_unit_action_changed(uint32_t unit);
-
-extern void ee_units_host_unit_halt(uint32_t unit);
 
 extern void ee_units_host_player_event(void *player, int64_t x, int64_t y, int32_t code);
 
 extern uint8_t ee_units_host_scenario_game();
-
-extern void ee_units_host_unit_queue_research(uint32_t unit, int32_t technology, uint8_t front);
 
 extern float ee_units_host_player_class_scale(int64_t player_id, int32_t unit_type);
 
