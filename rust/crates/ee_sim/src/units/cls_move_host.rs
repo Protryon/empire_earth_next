@@ -290,7 +290,8 @@ impl MoveHost for ClsGame {
         // (unit, target), attack, unit, its tile, 1, target && target's class mIsWall, 1)`
         use crate::units::uu_search::{game::find_new_target_screened, TargetScreen};
         // SAFETY: the class bodies run inside the C++ call that handed over the live units
-        let range = unsafe { crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, target, -10000.0, -10000.0) };
+        let range =
+            unsafe { crate::combat::cg_query::ee_units_cgq_hit_distance_squared(unit, target, -10000.0, -10000.0) };
         let (x, y) = tile_of(unit);
         // SAFETY: as above; a live target has a class
         let wall = target != 0 && unsafe { (*crate::units::rec::class(target)).mIsWall };

@@ -19,7 +19,7 @@ use std::os::raw::c_long;
 
 /// The ghost's record (its first base, at offset 0: no vtable since units round 19).
 fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
-    (ghost != 0).then(|| ghost as usize as *mut EeUnitsGhostFields)
+    (ghost != 0).then_some(ghost as usize as *mut EeUnitsGhostFields)
 }
 
 /// The ghost host's statement `op` when it is a plain one (None for the C++ host's).
