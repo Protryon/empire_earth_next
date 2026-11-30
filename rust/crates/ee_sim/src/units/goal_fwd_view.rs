@@ -42,6 +42,33 @@ pub(crate) unsafe fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            // units round 20 (fork C): the unit's Dereference (its count, cu_fwd_view.rs) and the owner's patrol group
+            // (player_body.rs)
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_REFERENCE => {
+                crate::units::cu_fwd_view::unit_reference(a);
+                0
+            }
+            crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
+                let unit = (a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *const crate::world::unit_fields::EeUnitsComplexUnitFields;
+                let at = [io.f[0], io.f[1], io.f[2]];
+                crate::units::group_host::ee_units_group_tell((*unit).mActiveGroup.cast(), a as usize as *mut _, &at);
+                0
+            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference(a);
+                0
+            }
+            crate::units::rust_goal::EE_UNITS_GOAL_HOST_PLAYER_GROUP => {
+                crate::units::player_body::game::ee_units_player_body(
+                    crate::units::cu_fwd_view::owner(a) as usize as *mut std::ffi::c_void,
+                    crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
+                    b as std::os::raw::c_ulong as u64,
+                    0,
+                    0,
+                    0.0,
+                )
+            }
             EE_UNITS_GOAL_HOST_FACES_TARGET => {
                 i64::from(crate::units::ucn_noted::ee_units_ucn_faces_target(class_of(a), a, b, false))
             }

@@ -729,6 +729,14 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a, b, c) {
                     return v;
                 }
+                // units round 20 (fork C): the class's IsLandBuilding (uck_dispatch.rs)
+                if op == EE_UNITS_DOP_IS_LAND_BUILDING {
+                    let class = (*crate::units::rec::unit(unit)).mUnitClass as u64;
+                    return crate::units::cu_fwd_view::class_test(
+                        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+                        class,
+                    );
+                }
                 ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)
             }
         }

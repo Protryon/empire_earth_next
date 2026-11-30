@@ -54,6 +54,11 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
     // SAFETY: as above
     let o = || unsafe { UnitView::of(&t, a) };
     Some(match op {
+        // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records
+        // SAFETY: the goal's live unit
+        EE_UNITS_CG_HUMAN => crate::units::cu_fwd_view::human(unsafe { crate::units::cu_fwd_view::owner(unit) }),
+        // SAFETY: as above
+        EE_UNITS_CG_ATTACK_FRAME_SET => i64::from(unsafe { crate::units::cu_fwd_view::attack_frame_set(unit) }),
         // units round 17: members whose inline body is one Rust call
         EE_UNITS_CG_FACES => {
             let class = u()?.class()?.handle();

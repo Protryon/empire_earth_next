@@ -247,6 +247,116 @@ unsafe fn put(file: u64, text: &str) -> i64 {
     0
 }
 
+// ---- units round 20 (fork C): the owner's and the class's members whose bodies are Rust (player_kind.rs,
+// player_econ.rs, uck_dispatch.rs) and the plain reads of the player records, called here (the hosts' cases went)
+
+/// `mPlayer` (an `EEPlayer*`)
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn owner(unit: u64) -> u64 {
+    // SAFETY: the caller's contract
+    unsafe { (*rts(unit)).mPlayer as u64 }
+}
+
+/// `GetUnitClass()->GetUnitType()`
+///
+/// # Safety
+/// A live unit with a class.
+unsafe fn unit_type(unit: u64) -> c_long {
+    // SAFETY: the caller's contract
+    unsafe { (*class_fields(unit)).mUnitType as c_long }
+}
+
+/// `IsHuman()` (the player's kind tag; false for none)
+pub(crate) fn human(player: u64) -> i64 {
+    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+}
+
+/// A class member without arguments (`IsLandBuilding`, `FliesOver`: `ee_units_uck_dispatch(row, class, ...)`)
+///
+/// # Safety
+/// A live unit class.
+pub(crate) unsafe fn class_test(row: usize, class: u64) -> i64 {
+    // SAFETY: the caller's contract
+    let v = unsafe {
+        crate::units::uck_dispatch::game::ee_units_uck_dispatch(row, p(class), null_mut(), 0, 0, 0, null_mut())
+    };
+    i64::from(v != 0)
+}
+
+/// `IsAircraft()` of the class `class`
+///
+/// # Safety
+/// A live unit class.
+unsafe fn is_aircraft(class: u64) -> i64 {
+    use crate::unit_ids::EEUnitCategory::{kUnitCategoryNavalBuilding, kUnitCategorySpaceBuilding};
+    let f = at::<EeUnitsUnitClassFields>(class, layout().unit_class_fields as usize);
+    // SAFETY: the caller's contract
+    unsafe {
+        i64::from(
+            (*f).mAirTrafficType != 0
+                && class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class) == 0
+                && (*f).mCategory != kUnitCategoryNavalBuilding as c_ulong
+                && (*f).mCategory != kUnitCategorySpaceBuilding as c_ulong,
+        )
+    }
+}
+
+/// The player's economy member `kind` (`EE_UNITS_ECON_*`, as `EEPlayer`'s out-of-line members call it)
+///
+/// # Safety
+/// A live player; `object` the member's.
+unsafe fn econ(player: u64, kind: u32, object: u64, a: i64, f: f32) -> i64 {
+    let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
+    // SAFETY: the caller's contract
+    unsafe {
+        crate::units::player_econ::game::ee_units_player_econ(&refs, kind, p(object), a, 0, 0, 0, 0, f, null_mut())
+    }
+}
+
+/// The player's former virtual `op` (`EE_UNITS_PLAYER_*`, as `EEPlayer::Dispatch` calls it)
+///
+/// # Safety
+/// A live player; `object` the member's.
+unsafe fn player_virtual(player: u64, op: i32, object: u64, a: i64, b: i64) -> i64 {
+    let Some(refs) = crate::units::player::refs_of(player) else { return 0 };
+    // SAFETY: the caller's contract
+    unsafe { crate::units::player_econ::ee_units_player_virtual(&refs, op, p(object), a, b, false) }
+}
+
+/// The player's objects record (`mLists`, the groups, the viewed units)
+fn objects(player: u64) -> *mut crate::units::player_objects::EeUnitsPlayerObjects {
+    crate::world::player_fields::objects_of(player)
+}
+
+/// `EEGetAttackFrameSet(unit)` over the records (cu_wheel.rs)
+///
+/// # Safety
+/// A live complex unit with stats and a class.
+pub(crate) unsafe fn attack_frame_set(unit: u64) -> i32 {
+    // SAFETY: the caller's contract
+    unsafe {
+        let stats = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeFields>(
+            (*uf(unit)).mStats as u64,
+            layout().stats_fields as usize,
+        );
+        crate::units::cu_wheel::ee_units_cu_attack_frame_set(
+            (*cx(unit)).mIsSpecialAttack,
+            (*class_fields(unit)).mUnitType as u32,
+            (*stats).mCanFireOverWalls,
+            (*cx(unit)).mIsFiringHigh,
+        )
+    }
+}
+
+/// `gWorld.mClearing`
+fn world_clearing() -> i64 {
+    // SAFETY: the hosts run inside the C++ call that holds the world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::view::WorldView::global(&t).map_or(0, |w| i64::from(w.clearing()))
+}
+
 /// `%6.6f` of a float as the C formats a finite one (None: the C's own text for a NaN or an infinity)
 fn f6(v: f32) -> Option<String> {
     v.is_finite().then(|| format!("{:6.6}", v as f64))
@@ -262,6 +372,29 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
         Some(match op {
+            // units round 20 (fork C): the owner's members (player_kind.rs) and records
+            EE_UNITS_EU_UNIT_TAKEN => {
+                crate::units::player_kind::ee_units_player_unit_taken(p(owner(unit)), p(unit), b != 0);
+                0
+            }
+            EE_UNITS_EU_DAMAGE_TAKEN => {
+                crate::units::player_kind::ee_units_player_damage_taken(
+                    p(owner(unit)),
+                    b as c_ulong as c_long,
+                    c as c_long,
+                    p(unit),
+                );
+                0
+            }
+            EE_UNITS_EU_SELECTED => i64::from(crate::units::group_host::ee_units_group_contains(
+                (*objects(owner(unit))).mSelectedGroup.cast(),
+                (*uf(unit)).mComplexUnit.cast(),
+            )),
+            EE_UNITS_EU_REMOVE_OFF_MAP => {
+                crate::units::player_lists::ee_units_off_map((*objects(owner(unit))).mLists, 1, unit, 0, 0, 0);
+                0
+            }
+            EE_UNITS_EUM_CLEARING => world_clearing(),
             EE_UNITS_EU_HAS_UNDER_ATTACK => {
                 let complex = (*uf(unit)).mComplexUnit as u64;
                 i64::from(find_action(complex, ACTION_UNDER_ATTACK) != 0)
@@ -402,7 +535,127 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
 pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
     // SAFETY: the host's contract: each statement calls the member's Rust body on live objects, as its C++ did
     unsafe {
+        use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
+        use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
+        use crate::units::player_kind as pk;
+        // the host's `theClass`: the class `a`, else the unit's
+        let the_class = || if a != 0 { a } else { class(unit) };
         Some(match op {
+            // units round 20 (fork C): the owner's members (player_kind.rs, player_econ.rs)
+            EE_UNITS_CU_UNIT_TAKEN => {
+                pk::ee_units_player_unit_taken(p(owner(unit)), p(unit), b != 0);
+                0
+            }
+            EE_UNITS_CU_UPDATE_FREE_UNIT_POWER => {
+                // `UpdateFreeUnitPower()`: EEPlayerUnits(player, 12)
+                if let Some(refs) = crate::units::player::refs_of(a) {
+                    crate::units::player_units::ee_units_player_units(&refs, 12, null_mut(), false, false);
+                }
+                0
+            }
+            EE_UNITS_CU_CAN_PRODUCE => i64::from(pk::ee_units_player_can_produce(
+                p(owner(unit)),
+                b as c_long,
+                unit_type(unit),
+                1,
+                false,
+                2,
+                null_mut(),
+            )),
+            EE_UNITS_CU_REFUND_TECHNOLOGY | EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY => {
+                let fraction = f32::from_bits(b as u32);
+                econ(owner(unit), EE_UNITS_ECON_REFUND_TECHNOLOGY, a, unit_type(unit) as i64, fraction);
+                0
+            }
+            EE_UNITS_CU_REFUND_ONE => {
+                econ(owner(unit), EE_UNITS_ECON_REFUND_TECHNOLOGY, a, unit_type(unit) as i64, 1.0);
+                0
+            }
+            EE_UNITS_CU_PART_UNIT_COMPLETED => {
+                pk::ee_units_player_unit_completed(p(b as u64), p(a));
+                0
+            }
+            EE_UNITS_CU_PAY => {
+                pk::ee_units_player_pay(p(owner(unit)), p(a), unit_type(unit), 1.0);
+                0
+            }
+            EE_UNITS_CU_CAN_AFFORD => {
+                let v = player_virtual(owner(unit), EE_UNITS_PLAYER_CAN_AFFORD, a, unit_type(unit) as i64, 1);
+                i64::from(v != 0)
+            }
+            EE_UNITS_CU_HERO_COUNT => player_virtual(owner(unit), EE_UNITS_PLAYER_HERO_COUNT, 0, 1, 1) as c_long as i64,
+            EE_UNITS_CU_UNIT_IS_HUMAN => human(owner(a)),
+            EE_UNITS_CU_PLAYER_IS_HUMAN => human(owner(unit)),
+            EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
+            // the player's objects record
+            EE_UNITS_CU_OFF_MAP_INFO => {
+                crate::units::player_lists::ee_units_off_map_info((*objects(owner(a))).mLists, a) as usize as i64
+            }
+            EE_UNITS_CU_SET_OFF_MAP_REASON => {
+                (*(a as usize as *mut crate::units::player_lists::EeUnitsOffMapInfo)).mReason = b as c_long;
+                0
+            }
+            EE_UNITS_CU_ACTIVE_GROUP_HAS => i64::from(crate::units::group_host::ee_units_group_contains(
+                (*objects(owner(unit))).mActiveGroup.cast(),
+                p(a),
+            )),
+            EE_UNITS_CU_PLAYER_VIEWS => i64::from((*objects(b as u64)).mViewedUnit as u64 == a),
+            EE_UNITS_CU_PLAYER_SELECTED_VIEWS => i64::from((*objects(b as u64)).mSelectedViewedUnit as u64 == a),
+            EE_UNITS_CU_DESELECT => {
+                crate::units::group_host::ee_units_selection(
+                    p(owner(unit)),
+                    7,
+                    p(a),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    false,
+                    false,
+                );
+                0
+            }
+            EE_UNITS_CU_PLAYER_UPDATE_SELECTION => {
+                crate::units::group_host::ee_units_selection(
+                    p(b as u64),
+                    0,
+                    null_mut(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    true,
+                    false,
+                );
+                0
+            }
+            EE_UNITS_CU_PLAYER_CLEAR_SELECTED_VIEWED => {
+                crate::units::player_body::game::ee_units_player_body(
+                    p(b as u64),
+                    crate::units::player_body::EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED,
+                    0,
+                    0,
+                    0,
+                    0.0,
+                );
+                0
+            }
+            EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::ee_units_lists_len(
+                (*objects(owner(unit))).mLists,
+                crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
+            ) as c_ulong as i64,
+            EE_UNITS_CU_TOWN_AT => crate::units::player_lists::ee_units_lists_at(
+                (*objects(owner(unit))).mLists,
+                crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
+                b as c_ulong as usize,
+            ) as i64,
+            // the class's members (uck_dispatch.rs)
+            EE_UNITS_CU_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(unit)),
+            EE_UNITS_CU_PART_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(a)),
+            EE_UNITS_CU_FLIES_OVER => class_test(EE_UNITS_BODY_FLIES_OVER, the_class()),
+            EE_UNITS_CU_CLASS_IS_AIRCRAFT => is_aircraft(the_class()),
+            // the area-effect lists' sizes (the record's)
+            EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => (*cx(unit)).mAffectingAreaEffects.mCount as i64,
+            EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => (*cx(unit)).mAreaEffects.mCount as i64,
+            EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
             EE_UNITS_CU_T_CAPTURE_IN_REACH => {
                 let tag = (*cx(unit)).mWeaponTagPoint as u64 as u32;
                 crate::combat::cg_query::ee_combat_capture_read_of(
