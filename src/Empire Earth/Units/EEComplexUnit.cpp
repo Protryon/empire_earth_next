@@ -664,6 +664,7 @@ bool EEComplexUnit::SetPoolSize(unsigned long inChunkSize, unsigned long inMaxCh
 bool EEComplexUnit::HasEffect(long inKind) { return ee_units_cu_tiny(EE_UNITS_CU_T_DO_HAS_EFFECT, this, NULL, inKind, 0, 0.0f, 0.0f, 0.0f) != 0; }
 float EEComplexUnit::DistanceSquared3D(const GE3DPoint& inPoint) { return ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, this, 0, inPoint.mX, inPoint.mY, inPoint.mZ); }
 EEUnitGoal* EEComplexUnit::RefreshGoals() { return (EEUnitGoal*)(uintptr_t)ee_units_unit_refresh_goals((uint64_t)(uintptr_t)this); }
+void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem) { ee_units_unit_queue_goal((uint64_t)(uintptr_t)this, (uint64_t)(uintptr_t)inGoal, (uint32_t)inItem); }   // goals.rs
 void EEComplexUnit::SetCloakableChain(bool inValue) { ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(this), 0, inValue); }
 void EEComplexUnit::SetCloakedChain(bool inValue) { ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(this), 1, inValue); }
 bool EEComplexUnit::AddGarrison(long inAmount, long inGarrisonPopulation) { return ee_units_cu_body(EE_UNITS_CU_DO_ADD_GARRISON, this, inAmount, inGarrisonPopulation, 0) != 0; }

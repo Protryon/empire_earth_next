@@ -56,6 +56,9 @@
 #include "ee/EEAirTrafficControl.h"
 #include "ee/EEHerd.h"
 #include "ee/EEAnimal.h"              // the animal table's reads (ee_cp_animal_host)
+#include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
+#include "ee/EEAEManager.h"
+#include "ee/EEAreaEffectTemplate.h"
 #include "ee/EEVectorIO.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EEGameVariant.h"           // the wonder powers' hit point factors (EEPlayerHost)
@@ -124,6 +127,57 @@ extern "C" uint64_t ee_cp_animal_host(int32_t inOp, uint64_t inValue)
     case EE_CP_ANIMAL_MEDIA: return (uint64_t)(uintptr_t)theAnimal->mMedia;
     case EE_CP_ANIMAL_CLASS: return (uint64_t)(uintptr_t)theAnimal->GetUnitClass();
     case EE_CP_ANIMAL_ON_MAP: return EEHerd::IsAnimalOnMap(reinterpret_cast<EEUnit*>((uintptr_t)inValue)) ? 1 : 0;
+    }
+    return 0;
+}
+
+// The existing civilization-loader helper declared in EEAResetAllPlayerInfo.h (0x2806e7).
+long EEApplyCivilizationFile(UString& ioName, EEPlayer* inPlayer);
+static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
+
+// the scratch name of ChooseCivilization (EE_CP_PLAYER_CIV_*)
+static UString sCivName;
+
+// The computer player's, the placement's and the centres' operations whose callee is C++ (ee_sim::cp player_world.rs
+// answers the others; were EEComputerPlayer.cpp's three hosts): the civilization file, EEPlayer's own load and save,
+// the tech tree's epochs and obsolescence, the area effect manager, the civ powers, the map; one statement each
+extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp, uint64_t inA, uint64_t inB,
+    EeCpPlaceIo* io)
+{
+    EEComputerPlayer* thePlayer = static_cast<EEComputerPlayer*>(reinterpret_cast<EEPlayer*>((uintptr_t)inContext->player));
+    EEComplexUnit* theComplex = reinterpret_cast<EEComplexUnit*>((uintptr_t)inA);
+    const int64_t* v = io->v;
+    switch (inOp) {
+    case EE_CP_PLAYER_TEAM_WONDERS: return ee_gamecpp_wonder_enough((size_t)v[0]) ? 1 : 0;
+    case EE_CP_PLAYER_UNIT_OBSOLETE: return theComplex->GetTechTreeNode() != NULL && ee_gamecpp_tech_obj_obsolete(theComplex->GetTechTreeNode()) ? 1 : 0;
+    case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
+        return 0;
+    case EE_CP_PLAYER_EPOCH_RESEARCH: if (EETechTreeNode* theNode = thePlayer->mTechnologies->Get((long)v[0])) if (theNode->mLists != 0) static_cast<EETechTreeEpoch*>(theNode)->ResearchKind(7, true);
+        return 0;
+    case EE_CP_PLAYER_CIV_SET_NAME: sCivName = UString((const char*)(uintptr_t)inA);
+        return 0;
+    case EE_CP_PLAYER_CIV_APPLY: return EEApplyCivilizationFile(sCivName, thePlayer);
+    case EE_CP_PLAYER_CIV_STORE: thePlayer->mCivilizationFile = sCivName;
+        return 0;
+    case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
+    case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
+    case EE_CP_PLAYER_RESET_SOL: thePlayer->mTechnologies->Get(thePlayer->mTechnologies->mCurrentEpoch)->mCurrentSOL = 0;
+        return 0;
+    case EE_CP_PLAYER_BASE_LOAD: return thePlayer->EEPlayer::Load((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
+    case EE_CP_PLAYER_BASE_SAVE: return thePlayer->EEPlayer::Save((unsigned long)v[0], (unsigned long)v[1], *reinterpret_cast<FSFile*>((uintptr_t)inA));
+    case EE_CP_PLAYER_SAVE_PRIMITIVE: return (int64_t)(uintptr_t)&EESaveFilePrimitive;
+    case EE_CP_PLAYER_EXPLORE_UNSEEN: gWorld.mMap->ExploreUnseen(thePlayer);
+        return 0;
+    case EE_CP_PLAYER_NODE_OBSOLETE: return ee_gamecpp_tech_obj_obsolete(thePlayer->GetTechTree()->Get((long)v[0])) ? 1 : 0;
+    case EE_CP_PLACE_HAS_PATHFINDING: return gCivPowersManager.HasPower(thePlayer, kCivPowerPathfinding) ? 1 : 0;
+    case EE_CP_CENTER_HAS_AREA_EFFECT: return gAEManager.HasAreaEffect((long)v[0], (long)v[1], (long)v[2], (long)v[3]) ? 1 : 0;
+    case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates.mItems[(unsigned long)v[0]]->mRadius;
+        return 0;
+    case EE_CP_CENTER_EFFECT_RADIUS: io->f[0] = ee_screens_ae_radius((uintptr_t)inB);
+        return 0;
+    case EE_CP_CENTER_EFFECT_RECOUNT: ee_screens_ae_recount((uintptr_t)inB, (float)0);
+        return 0;
+    case EE_CP_CENTER_EFFECT_LEVEL: return (long)ee_screens_ae_level((uintptr_t)inB);
     }
     return 0;
 }

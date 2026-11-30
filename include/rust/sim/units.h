@@ -18581,6 +18581,12 @@ uint64_t ee_units_unit_refresh_goals(uint64_t unit);
 /// `RefreshActiveGoal()`.
 void ee_units_unit_refresh_active_goal(uint64_t unit);
 
+/// `QueueGoal(goal, index)` (EEComplexUnit::QueueGoal 0x3d416; player/tech round 10, was EEComputerPlayer.cpp's):
+/// the goal appended to queue `index`, its owner the queue's unit, the goals refreshed, then the active goal.
+void ee_units_unit_queue_goal(uint64_t unit,
+                              uint64_t goal,
+                              uint32_t index);
+
 /// `SetGoal(inGoal, inKeepCurrent, inIndex)`.
 void ee_units_unit_set_goal(uint64_t unit, uint64_t goal, bool keep, int32_t index);
 

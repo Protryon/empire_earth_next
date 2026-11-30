@@ -1746,21 +1746,33 @@ pub unsafe extern "C" fn ee_cp_pl_state_block(file: u64, what: u32, primitive: E
     }
 }
 
-extern "C" {
-    /// `EEAfterLoad([f, b]() { f(b); })` (EEComputerPlayer.cpp)
-    fn ee_cp_after_load(f: unsafe extern "C" fn(u64), b: u64);
-    /// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players)
-    fn ee_cp_computer_at(id: u32) -> u64;
+/// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players; was EEComputerPlayer.cpp's)
+///
+/// # Safety
+/// On the simulation thread.
+unsafe fn ee_cp_computer_at(id: u32) -> u64 {
+    // SAFETY: the caller's contract: a read of the live world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t)
+        .filter(|w| u64::from(id) < w.num_players())
+        .and_then(|w| w.player(id as usize))
+        .map_or(0, |p| p.computer_player_handle())
 }
 
-fn world_after_load(f: Box<dyn FnOnce()>) {
-    unsafe extern "C" fn run(f: u64) {
-        // SAFETY: the box world_after_load made, run once
-        let f = unsafe { Box::from_raw(f as usize as *mut Box<dyn FnOnce()>) };
-        f()
+/// A fixup the game's after-load queue runs on the simulation thread (it only crosses to that queue).
+struct Fixup(Box<dyn FnOnce()>);
+// SAFETY: queued and run on the simulation thread only (EEAfterLoad's list, run at the loaded game's first tick)
+unsafe impl Send for Fixup {}
+impl Fixup {
+    fn run(self) {
+        (self.0)()
     }
-    // SAFETY: the C++ queue keeps the box until the first tick
-    unsafe { ee_cp_after_load(run, Box::into_raw(Box::new(f)) as usize as u64) }
+}
+
+/// `EEAfterLoad(f)`: the game's first after-load list (ee_game physics.rs, the C++ fixups' list too)
+fn world_after_load(f: Box<dyn FnOnce()>) {
+    let f = Fixup(f);
+    crate::world::game_hooks::after_load(Box::new(move || f.run()));
 }
 
 /// The world's computer player `id` (its `EEPlayer*`; 0: none or past the players).

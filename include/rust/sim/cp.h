@@ -1265,19 +1265,8 @@ void ee_cp_scope_centers(EeCpPlaceScope *scope,
 /// capture is on.
 void ee_cp_capture_thread();
 
+/// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
 extern int64_t ee_cp_player_host(const EeCpPlaceCtx *ctx,
-                                 int32_t op,
-                                 uint64_t a,
-                                 uint64_t b,
-                                 EeCpPlaceIo *io);
-
-extern int64_t ee_cp_place_host(const EeCpPlaceCtx *ctx,
-                                int32_t op,
-                                uint64_t a,
-                                uint64_t b,
-                                EeCpPlaceIo *io);
-
-extern int64_t ee_cp_center_host(const EeCpPlaceCtx *ctx,
                                  int32_t op,
                                  uint64_t a,
                                  uint64_t b,
@@ -1742,12 +1731,6 @@ long ee_cp_pl_load(uint64_t player,
 long ee_cp_pl_state_block(uint64_t file,
                           uint32_t what,
                           EeUnitsPlayerSaveFn primitive);
-
-/// `EEAfterLoad([f, b]() { f(b); })` (EEComputerPlayer.cpp)
-extern void ee_cp_after_load(void (*f)(uint64_t), uint64_t b);
-
-/// `gWorld.mPlayers[id]`'s `mComputerPlayer` (0: none or past the players)
-extern uint64_t ee_cp_computer_at(uint32_t id);
 
 /// `GetHeroCount`: the player's heroes by class (`by_class`) plus what its land buildings make (`requests`).
 ///

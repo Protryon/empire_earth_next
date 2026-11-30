@@ -1296,9 +1296,6 @@ int64_t ee_ai_schedule_get(int64_t *next_player,
 /// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
 int64_t ee_ai_schedule_set(int64_t next_player, int64_t next_time);
 
-/// `gWorld.mLobbyOptions.mDifficulty` (EEComputerPlayer.cpp)
-extern uint32_t ee_ai_host_difficulty();
-
 /// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
 bool ee_ai_trace_on();
 

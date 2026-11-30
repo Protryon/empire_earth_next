@@ -35,7 +35,6 @@ UNITS = [
     ("exe", "Empire Earth/Communications/EEServer.cpp"),   # (the Network Engine's classes; its unit is gone)
     ("exe", "Empire Earth/Empire Earth/Empire Earth.cpp"),
     ("exe", "Empire Earth/Physics Thread/EEPhysics.cpp"),
-    ("exe", "Empire Earth/AI Thread/EEComputerPlayer.cpp"),
     ("exe", "Empire Earth/Units/EEComplexUnit.cpp"),
     ("exe", "Empire Earth/Player/EEPlayer.cpp"),
     ("exe", "Empire Earth/Communications/EEMessage.cpp"),

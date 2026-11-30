@@ -53,6 +53,7 @@ pub mod placement;
 mod placement_tests;
 pub mod player;
 pub mod player_game;
+pub mod player_world;
 /// cbindgen:ignore
 pub mod player_ops;
 pub mod resource_center;
