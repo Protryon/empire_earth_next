@@ -94,15 +94,10 @@ pub unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_v
                 crate::units::group_host::ee_units_group_do(group, what, unit);
                 0
             }
-            // EEPlayer::CanProduce(a, 0x20, 1, true, 3, NULL) (the base's: the computer player's host)
-            EE_AI_UNITS_HOST_CAN_PRODUCE => i64::from(
-                cp_op(
-                    me,
-                    crate::cp::player_game::EE_CP_PLAYER_BASE_CAN_PRODUCE,
-                    0,
-                    &[a as c_long as i64, 0x20, 1, 1, 3],
-                ) != 0,
-            ),
+            // EEPlayer::CanProduce(a, 0x20, 1, true, 3, NULL) (the player's own, not the computer player's)
+            EE_AI_UNITS_HOST_CAN_PRODUCE => {
+                i64::from(crate::units::player_kind::own_can_produce(me as u64, a as c_long, 0x20, 1, true, 3, 0))
+            }
             EE_AI_UNITS_HOST_CAN_PLACE => i64::from(
                 crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
                     me as u64,

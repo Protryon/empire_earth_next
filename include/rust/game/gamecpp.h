@@ -25,11 +25,6 @@ constexpr static const int64_t SS_IDS_HOST_IS_NOT_RESPONDING = 30621;
 
 constexpr static const int64_t SS_IDS_SECONDS = 30379;
 
-/// Stands in for the executable in the lobby checksum. The executable's bytes differ by architecture and by
-/// link, so an arm64 build and an x86_64 build of one source could never join. This value is the same on every
-/// platform. Bump it when networked play changes and the data files summed below would not show it.
-constexpr static const uint32_t EE_LOBBY_CODE = 1;
-
 /// `kSlotServer`.
 constexpr static const uint8_t SLOT_SERVER = 254;
 
@@ -60,11 +55,11 @@ constexpr static const size_t EE_GAME_SIZE_gTechTree = 88;
 
 constexpr static const size_t EE_GAME_SIZE_gToHitTable = 8;
 
-constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 8;
+constexpr static const size_t EE_GAME_SIZE_gAIUnitTargetingTable = 1;
 
 constexpr static const size_t EE_GAME_SIZE_gPathManager = 24;
 
-constexpr static const size_t EE_GAME_SIZE_gContinentManager = 144;
+constexpr static const size_t EE_GAME_SIZE_gContinentManager = 136;
 
 constexpr static const size_t EE_GAME_SIZE_gWorldTable = 32;
 
@@ -317,7 +312,6 @@ enum class EeGameCpp : uint32_t {
   PlRefreshTownGroups,
   PlReleasePending,
   PlRemoveOwnSight,
-  PlRepairPointers,
   PlRestartTowns,
   PlSaveTo,
   PlSetHackClassNone,
@@ -1265,8 +1259,6 @@ enum class EeGameCpp : uint32_t {
   PcSaveText,
   PphFields,
   PphPush,
-  PphPlayerChecksum,
-  PphChecksumLocal,
   PphNewComputer,
   PphVerifyType3,
   PphPlayerLoad,
@@ -1452,7 +1444,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetMap,
   PsStSetEnvironmentManager,
   PsRestorableOfEffects,
-  PsRestorableOfCalamities,
   PsRestorableOfEnvironment,
   PsDebugCorrupt,
   PsDataPathFind,
@@ -1555,10 +1546,7 @@ enum class EeGameCpp : uint32_t {
   TkPostShowEpochName,
   TkMainGameForm,
   TkRefreshGroup,
-  TkEpochReached,
   TkStatReset,
-  TkEpochMediaLoaded,
-  TkEpochMediaUnloaded,
   TkEventsEnabled,
   TkAssert,
   TkEvent,
@@ -3505,9 +3493,6 @@ void ee_gamecpp_pph_init(void *helper);
 void ee_gamecpp_pph_from_world(void *helper,
                                void *world);
 
-/// `EEPPlayerHelper::GetChecksum`: every player's checksum and the local player index.
-void ee_gamecpp_pph_checksum(const void *helper, void *checksum);
-
 /// `EEPPlayerHelper::GetLocalPlayerIndex`: the loaded local player index; 13 unless the chunk was loaded.
 ///
 /// # Safety
@@ -3703,7 +3688,7 @@ unsigned long ee_gamecpp_entry_file_checksum(void *directory,
                                              long use_file_times);
 
 /// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
-/// lobby code, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// build's commit, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
 /// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 void ee_gamecpp_entry_initialize_network();
 
