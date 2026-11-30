@@ -558,7 +558,7 @@ impl PhysicsPlat for Plat {
     }
     fn timer_start(&mut self, timer: *mut c_void) -> c_long {
         // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) }
+        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) as c_long }
     }
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: c_ulong) {
         // SAFETY: as timer_stop

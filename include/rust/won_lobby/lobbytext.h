@@ -10,7 +10,11 @@
 
 /// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 /// record, ee_won_gui records.rs).
+#if defined(_WIN32)
 constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 40;
+#else
+constexpr static const size_t EE_WON_TEXT_ITEM_TEXT_AT = 32;
+#endif
 
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 constexpr static const size_t EE_WON_CHAT_PARSER_AT = 16;

@@ -165,7 +165,11 @@ constexpr static const int32_t EE_WON_CFG_KEYS_WONSKINCONFIG_VIRTUAL24_THEINSTRU
 
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).
+#if defined(_WIN32)
 constexpr static const size_t EE_WON_LIST_ITEM_AT = 16;
+#else
+constexpr static const size_t EE_WON_LIST_ITEM_AT = 12;
+#endif
 
 /// The size of a C++ `ListItem` (RefCount's 16 bytes and the record): the unit of the pointer difference RustRow's
 /// Compare passes.
@@ -182,14 +186,26 @@ constexpr static const size_t EE_WON_BACKGROUND_AT = 0;
 constexpr static const size_t EE_WON_INPUT_BOX_AT = 72;
 
 /// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+#if defined(_WIN32)
 constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 32;
+#else
+constexpr static const size_t EE_WON_TEXT_LIST_ITEM_AT = 28;
+#endif
 
 /// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+#if defined(_WIN32)
 constexpr static const size_t EE_WON_MENU_ITEM_AT = 64;
+#else
+constexpr static const size_t EE_WON_MENU_ITEM_AT = 56;
+#endif
 
 /// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
 /// ListItem's).
+#if defined(_WIN32)
 constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 32;
+#else
+constexpr static const size_t EE_WON_COMP_LIST_ITEM_AT = 28;
+#endif
 
 /// The offset of ListArea's record ([`EeWonListAreaRec`]) in a C++ `ListArea` (after ScrollArea's).
 constexpr static const size_t EE_WON_LIST_AREA_AT = 120;

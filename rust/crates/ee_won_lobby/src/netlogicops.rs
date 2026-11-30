@@ -194,8 +194,8 @@ pub(crate) fn prv_op(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             unsafe { prv::ee_won_lobbyprv_tou_times(&mut system, &mut game) };
             // SAFETY: the op's two int32 outputs (the caller's locals)
             unsafe {
-                *(a as *mut i32) = system;
-                *(b as *mut i32) = game;
+                *(a as *mut i32) = system as i32;
+                *(b as *mut i32) = game as i32;
             }
         }
         _ => return None,

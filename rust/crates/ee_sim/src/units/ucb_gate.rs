@@ -555,7 +555,8 @@ pub fn space_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value
     }
     let mut p = [0.0f32; 3];
     s.point(EE_UNITS_UCB_NEXT_WAYPOINT, 0, 0, 0, &mut p);
-    s.s(EE_UNITS_UCB_SELF_TILE_X) as c_long == floor(p[0]) && s.s(EE_UNITS_UCB_SELF_TILE_Y) as c_long == floor(p[1])
+    s.s(EE_UNITS_UCB_SELF_TILE_X) as c_long == floor(p[0]) as c_long
+        && s.s(EE_UNITS_UCB_SELF_TILE_Y) as c_long == floor(p[1]) as c_long
 }
 
 impl<H: UcHost + ?Sized> S<'_, H> {

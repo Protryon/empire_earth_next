@@ -26,7 +26,10 @@ use ee_won_gui::soundobj::EeWonSoundCall as SC;
 
 /// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
 /// record, ee_won_gui records.rs).
+#[cfg(windows)]
 pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
+#[cfg(not(windows))]
+pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 32;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 
