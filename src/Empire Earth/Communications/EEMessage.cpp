@@ -149,9 +149,7 @@ void EESortFarms(std::vector<EEComplexUnit*>& ioFarms, long inX, long inY, bool 
 // screens') and the world's, the units' and the players' actions are Rust too (game core round 8: gamecpp message.rs,
 // over EEMessageOp below), and so is the host (gamecpp msg_host.rs, over EECore11OpC4's C11Nm cases: game core round
 // 11); the chat texts (EE_NETMSG_OP_CHAT_TEXT, EE_NETMSG_WACT_SHOW_CHAT):
-static const long kNetMsgTexts[] = {IDS_WARNING_YOU_ARE_RUNNING_OUT, IDS_CIVILIZATION_SELECTION_TIME_HAS_EXPIRED,
-                                    IDS_YOU_MAY_NOT_UNPACK_ALL_UNITS, IDS_SETUP_ALL, IDS_SETUP_ALLIES, IDS_SETUP_ENEMIES,
-                                    IDS_SETUP_CUSTOM, IDS_OBSERVERS};
+
 
 
 
@@ -213,45 +211,22 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 
     // the strings and the chat log
     // the players
-    case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);
-    case O::PlSavedGroupsSet: PL->mSavedGroups.Set((long)a[0], (long)a[1]);
-        break;
     case O::PlAddEvent: PL->mEvents.AddEvent(U2DPoint<long>((long)a[0], (long)a[1]), (long)a[2], (EEPlayer*)a[3], (long)a[4], a[5] != 0);
         break;
     case O::PlFlareReceived: PL->FlareReceived((EEPlayer*)a[0], U2DPoint<long>((long)a[1], (long)a[2]));
         break;
     case O::PlCivAddUpgrades: PL->mCivilization.AddUpgrades(*(std::vector<EECivUpgrade>*)a[0], (long)a[1], true);
         break;
-    case O::PlCanBuy: return ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_CAN_BUY, NULL, (long)a[0], (long)a[1], 0, 0, 0, 0.0f, (UWideString*)a[2]) != 0;
-    case O::PlQueueImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_QUEUE_IMPROVEMENT, NULL, (int32_t)(unsigned long)a[0], (int32_t)(unsigned long)a[1], false, false, 0, 0.0f, NULL);
-        break;
     case O::PlAddResource: PL->AddResource((long)a[0], (long)a[1]);
         break;
     case O::PlTakeResource: PL->TakeResource((long)a[0], (long)a[1]);
         break;
-    case O::PlAddTribute: PL->AddTribute((long)a[0], (long)a[1], (long)a[2]);
-        break;
-    case O::PlRefundTechnology: PL->RefundTechnology((EETechnology*)a[0], (long)a[1], f[0]);
-        break;
-    case O::PlRefundDelete: PL->RefundTechnology((EETechnology*)a[0], 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor));
-        break;
-    case O::PlIncrementEpic: PL->IncrementEpic();
-        break;
-    case O::PlCountQueuedImprovements: return (long)ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)(unsigned long)a[0], (long)a[1], 0, 0, 0, 0.0f, NULL);
-    case O::PlRemoveQueuedImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_REMOVE_QUEUED, NULL, (long)a[0], (long)a[1], a[2] != 0, 0, 0, 0.0f, NULL);
-        break;
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
         break;
-    case O::WCanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&((EEWorld*)p)->mGameOptions);
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
         break;
-    case O::WSetDiplomaticStanceCall: ((EEWorld*)p)->SetDiplomaticStance((unsigned long)a[0], (long)a[1], (long)a[2]);
-        break;
     // the groups and formations
-    case O::GroupFormationType: return ((EEGroup*)p)->GetFormation()->mType;
     case O::FormationCreate: return P64(EEFormation::Create((long)a[0]));
-    case O::FormationSetB5C: ((EEFormation*)p)->mB5C = a[0] != 0;
-        break;
     case O::FormationDereference: ((EEFormation*)p)->Dereference();
         break;
     // the units, their classes and goals
@@ -263,18 +238,9 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::NewLocationGoal2D: return P64(static_cast<EEUnitGoal*>(EEUGRust::NewLocation(GE2DPoint(long(a[0]), long(a[1])), false, false, false, 0.0f, false, false)));
     case O::GoalClone: return P64(GOAL->Clone());
-    case O::GoalCreationTime: return GOAL->GetCreationTime();
-    case O::GoalHasLocation: return EEGoalHasLocation(GOAL);
     case O::GoalLocation: GOAL->GetGoalLocation(*(GE3DPoint*)a[0]);
         break;
-    case O::GoalIsAttackUnit: return EEAttackUnitCast(GOAL) != NULL;
-    case O::GoalIsAttackGround: return EEAttackGroundCast(GOAL) != NULL;
-    case O::GoalIsBuildRepair: return EEBuildRepairGoalCast(GOAL) != NULL;
-    case O::GoalIsGather: return EEGatherGoalCast(GOAL) != NULL;
-    case O::GoalIsLoadGarrison: return EELoadGarrisonGoalCast(GOAL) != NULL;
-    case O::GoalAsUnload: return P64(EEUnloadGoalCast(GOAL));
     case O::UnloadGoalTransport: return P64(((EEUGRust*)p)->GetUnloadTransport());
-    case O::UnTreeTechnology: return P64(UN->GetPlayer()->GetTechTree()->Get(UN->GetUnitClass()->GetTechnology()));
     case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(UC), NULL, 0, 0, 0, NULL);
     case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(UC));
     case O::GateSecondPart: return P64(UC->GetSecondPart((EEComplexUnit*)a[0]));
@@ -305,14 +271,8 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::C11NmUnitAsComplex: return P64(EEUnitCast<EEComplexUnit>(static_cast<EEUnit*>(NM_U)));
     case O::C11NmUnitInSet: return gUnitSetManager.GetSet(NM_I[1])->Contains(NM_U->mUnitClass->mUnitType);
     case O::C11NmPlayerTradePrice: return EEGetTradePrice(NM_P, (long)NM_I[1], (unsigned char)NM_I[2]);
-    case O::C11NmMapType: gWorld.mLobbyOptions.mMapType = NM_M->mString;
-        break;
     // the factory (p the received buffer)
-    case O::C11MsgBuildVerify: ESVERIFY_AT(p != 0, 841);
-        break;
     case O::C11MsgNewRecord: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char*)p)));
-    case O::C11MsgBuildUndefined: ESVERIFY_AT("Undefined message type" == NULL, 1275);
-        break;
     // a box selection (p the record; the picked ids a C++ vector)
     case O::C11UlongsCount: return (int64_t)((std::vector<unsigned long>*)p)->size();
     case O::C11UlongsAt: return (int64_t)(*(std::vector<unsigned long>*)p)[a[0]];

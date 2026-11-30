@@ -250,3 +250,124 @@ pub(crate) fn scenario_set_last_chat(text: P) {
     let manager = records::g_fields().mScenarioManager as P;
     super::wstr::assign_from(manager + ee_sim::world::layout::layout().scenario_last_chat as usize, text);
 }
+
+// ---- the players (their records; the economy's Rust: ee_sim units player_econ.rs)
+
+/// `pl->mGroups[i]` (a hot-key group).
+pub(crate) fn saved_group(pl: P, i: i64) -> P {
+    super::pobj(pl).mGroups[i as usize] as P
+}
+
+/// `pl->mSavedGroups.Record(op, series, value)` (EEPlayerStatistics::Record, EEPlayer.cpp: op 0 Set, 1 raised, 2
+/// lowered; nothing while shutting down, loading a saved game, or in the scenario editor outside the game screen;
+/// at the physics' game time).
+pub(crate) fn statistics_record(pl: P, op: u32, series: c_long, value: c_long) {
+    use ee_sim::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
+    let time = if get!(gPhysics).is_null() { 0 } else { records::g_physics_saved().mGameTime as c_ulong };
+    let w = records::g_fields();
+    let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
+        EE_UNITS_STATS_SHUTDOWN
+    } else if w.mLoadingSavedGame {
+        EE_UNITS_STATS_LOADING
+    } else if crate::screens::ui_objects::in_scenario_editor() && !w.mGameScreenActive {
+        EE_UNITS_STATS_EDITOR
+    } else {
+        0
+    };
+    // SAFETY: the live player's statistics series
+    unsafe {
+        let stats = (*ee_sim::units::player_objects::statistics_of(pl as u64)).mStats;
+        ee_sim::units::player_stats::ee_units_stats_set(stats, op, series, value, time, flags)
+    }
+}
+
+/// `pl->AddTribute(direction, resource, amount)`: the tribute statistics (direction 0 paid, 1 received).
+pub(crate) fn add_tribute(pl: P, direction: c_long, resource: c_long, amount: c_long) {
+    // SAFETY: the live player's saved record
+    let saved = unsafe { &mut *records::pl_saved(pl) };
+    let at = (direction * 5 + resource - 2) as usize;
+    saved.mTributes[at] = saved.mTributes[at].wrapping_add(amount as c_ulong);
+    statistics_record(pl, 1, (direction != 0) as c_long + 0x11, amount);
+}
+
+/// `ee_units_player_econ(EEPlayerRefs(pl), kind, object, a, b, c, d, e, f, text)` (EEPlayer.cpp's forwarders).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn player_econ(pl: P, kind: u32, object: P, a: i64, b: i64, c: i64, f: f32, text: P) -> i64 {
+    #[cfg(not(test))]
+    {
+        let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
+        // SAFETY: a live player's refs; the object and text the caller's live C++ objects
+        unsafe {
+            ee_sim::units::player_econ::game::ee_units_player_econ(
+                &refs,
+                kind,
+                object as *mut c_void,
+                a,
+                b,
+                c,
+                0,
+                0,
+                f,
+                text as *mut c_void,
+            )
+        }
+    }
+    #[cfg(test)]
+    {
+        let _ = (pl, kind, object, a, b, c, f, text);
+        0
+    }
+}
+
+/// `pl->RefundTechnology(technology, unit type, fraction)` (EEPlayer's; no player class overrides it).
+pub(crate) fn refund_technology(pl: P, technology: P, unit_type: c_long, fraction: f32) {
+    use ee_sim::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;
+    player_econ(pl, EE_UNITS_ECON_REFUND_TECHNOLOGY, technology, unit_type as i64, 0, 0, fraction, 0);
+}
+
+/// `gWorld.mGameOptions` allows buying civilizations.
+pub(crate) fn can_buy_civilization() -> bool {
+    let options = records::g_world() + ee_sim::world::layout::layout().world_game_options as usize;
+    super::options::ee_gamecpp_options_can_buy_civilization(options as *mut c_void)
+}
+
+/// `group->GetFormation()->mType` (the group's formation: its record EeFormationFields).
+pub(crate) fn group_formation_type(group: P) -> c_long {
+    // SAFETY: a live group's record (at its address)
+    let formation = unsafe { (*(group as *const ee_sim::units::group_obj::EeUnitsGroup)).mFormation } as u64;
+    // SAFETY: the group's live formation
+    unsafe { ee_sim::formations::units::formation_fields(formation).mType }
+}
+
+/// `formation->mB5C = flag`.
+pub(crate) fn formation_set_b5c(formation: P, flag: bool) {
+    // SAFETY: a live formation
+    unsafe { ee_sim::formations::units::formation_fields(formation as u64).mB5C = flag };
+}
+
+// ---- the goals (their head: the record EeUnitsGoalBase at the goal's address)
+
+fn goal_kind(goal: P) -> u8 {
+    if goal == 0 {
+        return 0;
+    }
+    // SAFETY: a live goal's head
+    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).kind }
+}
+
+/// `goal->GetCreationTime()`.
+pub(crate) fn goal_creation_time(goal: P) -> c_ulong {
+    // SAFETY: a live goal's head
+    unsafe { (*(goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase)).creation_time }
+}
+
+/// `goal != NULL && goal->mKind == kind` (ee/EEUGRust.h's casts).
+pub(crate) fn goal_is(goal: P, kind: ee_sim::unit_ids::EEUnitGoalKind) -> bool {
+    goal != 0 && goal_kind(goal) == kind as u8
+}
+
+/// `EEGoalHasLocation(goal)`: a location or heal goal.
+pub(crate) fn goal_has_location(goal: P) -> bool {
+    use ee_sim::unit_ids::EEUnitGoalKind::{kGoalHealUnit, kGoalLocation};
+    goal_is(goal, kGoalLocation) || goal_is(goal, kGoalHealUnit)
+}

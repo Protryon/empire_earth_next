@@ -30,6 +30,10 @@ use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields,
 
 use super::session_objs::{client_tail, server_tail};
 use super::msg_direct as md;
+use ee_sim::unit_ids::EEUnitGoalKind as GK;
+use ee_sim::units::player_econ::{
+    EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
+};
 use super::wstr::{self, WStr};
 use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
@@ -318,7 +322,7 @@ fn chat_game_line(text: P) {
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup as P;
     let formation = hp(O::FormationCreate, 0, &[get::<i32>(m, 1) as i64]);
-    h(O::FormationSetB5C, formation, &[get_bool(m, 2) as i64]);
+    md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
     let saved = unsafe { (*self::group(group)).mSavedGroup } as P;
@@ -334,7 +338,7 @@ fn civ_upgrades_purchased(m: P) {
     let name = new_str();
     let index = get::<u8>(m, 1) as i64;
     let pl = world_player(index);
-    let apply = if h(O::WCanBuyCivilization, world(), &[]) != 0 { !psaved(pl).mCivUpgradesPurchased } else { true };
+    let apply = if md::can_buy_civilization() { !psaved(pl).mCivUpgradesPurchased } else { true };
     if apply {
         // name = m->mString
         unsafe {
@@ -517,7 +521,7 @@ fn saved_group_select(m: P) {
     let main_group = hp(O::MainFormGroup0, 0, &[]);
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
-    group_with(pobj(pl).mActiveGroup as P, 4, hp(O::PlSavedGroupAt, pl, &[get::<u8>(m, 1) as i64]));
+    group_with(pobj(pl).mActiveGroup as P, 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
         super::records::g_mouse_rts().mPointer = 0;
         md::game_ui_show_commands(main_group);
@@ -563,10 +567,11 @@ fn set_diplomatic_stance(m: P) {
     let is_now = new_str();
     let text = WStr::with_characters(0x400);
     let pl = sender(m);
-    h(
-        O::WSetDiplomaticStanceCall,
-        world(),
-        &[prts(pl).mPlayerID as i64, get::<i32>(m, 1) as i64, get::<i32>(m, 2) as i64],
+    super::world::ee_gamecpp_world_set_stance(
+        world() as *mut c_void,
+        prts(pl).mPlayerID,
+        get::<i32>(m, 1) as c_long,
+        get::<i32>(m, 2) as c_long,
     );
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
@@ -612,8 +617,9 @@ fn improve_unit(m: P) {
         let owner = hp(O::UnPlayer, unit, &[]);
         let kind = get::<i32>(m, 2) as i64;
         let unit_type = ucf(unit_class(unit)).mUnitType as i64;
-        if h(O::PlCanBuy, owner, &[unit_type, kind, pa(text.0)]) != 0 {
-            h(O::PlQueueImprovement, owner, &[ucf(unit_class(unit)).mUnitType as i64, kind]);
+        if md::player_econ(owner, EE_UNITS_ECON_CAN_BUY, 0, unit_type as c_long as i64, kind as c_long as i64, 0, 0.0, text.0) != 0 {
+            let unit_type = ucf(unit_class(unit)).mUnitType as i32 as i64;
+            md::player_econ(owner, EE_UNITS_ECON_QUEUE_IMPROVEMENT, 0, unit_type, kind as i32 as i64, 0, 0.0, 0);
         } else {
             if owner == current() {
                 let button = hp(O::SoundObjectGet, 0, &[SOUND_BUTTON2]);
@@ -1008,7 +1014,7 @@ pub extern "C" fn ee_gamecpp_msg_resource(pl: *mut c_void, how: i64, r: i64, amo
             *trade = trade.wrapping_add(amount as c_long);
         }
         _ => {
-            h(O::PlAddTribute, pl, &[from, r, amount]);
+            md::add_tribute(pl, from as c_long, r as c_long, amount as c_long);
         }
     }
 }
@@ -1022,7 +1028,7 @@ pub extern "C" fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor
     let (technology, unit_type) = (class.mTechnology, class.mUnitType);
     let tech =
         crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), technology as std::ffi::c_long);
-    hf(O::PlRefundTechnology, pl, &[pa(tech), unit_type as i64], &[factor]);
+    md::refund_technology(pl, tech, unit_type as c_long, factor);
     let effect = hp(O::GfxEffectGet, 0, &[EFFECT_DISBAND]);
     h(O::EffUnit, u, &[pa(effect), 0, 1, 0, 0]);
     h(O::UnKill, u, &[0, 0, 0]);
@@ -1032,9 +1038,17 @@ pub extern "C" fn ee_gamecpp_msg_disband(pl: *mut c_void, u: *mut c_void, factor
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_msg_delete_refund(u: *mut c_void) {
     let u = u as P;
-    let tech = hp(O::UnTreeTechnology, u, &[]);
+    // u->GetPlayer()->GetTechTree()->Get(u->GetUnitClass()->GetTechnology())
+    let owner = hp(O::UnPlayer, u, &[]);
+    let tree = crate::tech_tree::objects::player_tree(owner);
+    let tech = crate::tech_tree::objects::get(tree, ucf(unit_class(u)).mTechnology as c_long);
     if tech != 0 {
-        h(O::PlRefundDelete, hp(O::UnPlayer, u, &[]), &[pa(tech)]);
+        // RefundTechnology(tech, 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor))
+        let factor = ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor as u32,
+        )
+        .mFloatValue;
+        md::refund_technology(owner, tech, 0x20, factor);
     }
 }
 
@@ -1166,7 +1180,13 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             }
         }
         EE_NETMSG_PACT_INCREMENT_EPIC => {
-            h(O::PlIncrementEpic, pl, &[]);
+            // pl->mTechnologies->Walk(AdvanceEpoch)
+            crate::tech_tree::objects::tree_walk(
+                crate::tech_tree::objects::player_tree(pl),
+                ee_sim::tech::nodes::EeTechTreeOp::AdvanceEpoch,
+                0,
+                0,
+            );
         }
         EE_NETMSG_PACT_JIT | EE_NETMSG_PACT_UPDATE_JIT => {
             // (JIT falls through)
@@ -1192,15 +1212,15 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
         EE_NETMSG_PACT_CHAT_TYPE => psaved(pl).mChatType = i[1] as c_ulong,
         EE_NETMSG_PACT_SEND_CHAT => psaved(pl).mSendChatMessage[i[1] as usize] = i[2] != 0,
         EE_NETMSG_PACT_REPORT => {
-            h(O::PlSavedGroupsSet, pl, &[0x14, i[1]]);
-            h(O::PlSavedGroupsSet, pl, &[0x15, i[2]]);
+            md::statistics_record(pl, 0, 0x14, i[1] as c_long);
+            md::statistics_record(pl, 0, 0x15, i[2] as c_long);
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
             // SAFETY: the live player (EEPlayer::ClearSavedGroup)
             unsafe { player_body(pl, EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, i[1] as u8 as u64) };
         }
         EE_NETMSG_PACT_ASSIGN_SAVED => {
-            group_with(hp(O::PlSavedGroupAt, pl, &[i[1]]), 3, crate::gamecpp::pobj(pl).mActiveGroup as usize);
+            group_with(md::saved_group(pl, i[1]), 3, crate::gamecpp::pobj(pl).mActiveGroup as usize);
         }
         EE_NETMSG_PACT_ACKNOWLEDGE => {
             // SAFETY: the live player and unit (EEPlayer::PlayAcknowledgement)
@@ -1214,8 +1234,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             set_game_result(pl, 2);
         }
         EE_NETMSG_PACT_REMOVE_IMPROVEMENT => {
-            let queued = h(O::PlCountQueuedImprovements, pl, &[i[1], i[2]]) != 0;
-            h(O::PlRemoveQueuedImprovement, pl, &[i[1], i[2], queued as i64]);
+            let queued = md::player_econ(pl, EE_UNITS_ECON_COUNT_QUEUED, 0, i[1] as i32 as i64, i[2] as c_long as i64, 0, 0.0, 0) as c_long != 0;
+            md::player_econ(pl, EE_UNITS_ECON_REMOVE_QUEUED, 0, i[1] as c_long as i64, i[2] as c_long as i64, queued as i64, 0.0, 0);
         }
         EE_NETMSG_PACT_UPDATE_HELP => {
             let index = crate::gamecpp::records::world(world()).mCurrentPlayer as i64;
@@ -1336,7 +1356,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
     let mut location = Ge3DPoint::default();
     let mut ground = Ge3DPoint::default();
     let mut index = goal_queue as c_ulong;
-    let mut formation = h(O::GroupFormationType, group, &[]) as c_long;
+    let mut formation = md::group_formation_type(group);
     let mut best_time: c_ulong = 0;
     let mut markers: c_long = 0;
     let mut done = false;
@@ -1391,8 +1411,8 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
                     continue;
                 }
                 let queued = hp(O::CxQueueBack, unit, &[j as i64]);
-                if queued != 0 && best_time <= h(O::GoalCreationTime, queued, &[]) as c_ulong {
-                    best_time = h(O::GoalCreationTime, queued, &[]) as c_ulong;
+                if queued != 0 && best_time <= md::goal_creation_time(queued) {
+                    best_time = md::goal_creation_time(queued);
                     index = j;
                 }
                 j += 1;
@@ -1406,7 +1426,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             i += 1;
             continue;
         }
-        if command == 0xb8 && h(O::GoalHasLocation, goal, &[]) != 0 {
+        if command == 0xb8 && md::goal_has_location(goal) {
             h(O::GoalLocation, goal, &[ptr(&mut location)]);
             if hp(O::MapTile, 0, &[location.x as c_long as i64, location.y as c_long as i64]) != 0 {
                 ground = super::map::world_ground_point(&location);
@@ -1422,10 +1442,10 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             continue;
         }
         if command == 0xb9 {
-            if h(O::GoalIsAttackUnit, goal, &[]) != 0 {
+            if md::goal_is(goal, GK::kGoalAttackUnit) {
                 break;
             }
-            if h(O::GoalIsAttackGround, goal, &[]) != 0 {
+            if md::goal_is(goal, GK::kGoalAttackGround) {
                 h(O::GoalLocation, goal, &[ptr(&mut ground)]);
                 h(O::EffAt, 0, &[cptr(&ground), pa(attack_effect), ptr(&mut handle), index as i64]);
                 local(handle);
@@ -1435,7 +1455,7 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
         if command == 0xbb {
             h(O::GoalLocation, goal, &[ptr(&mut ground)]);
             if (crate::gamecpp::records::goal(goal).kind as i64) == MSG_GOAL_UNLOAD_TRANSPORT {
-                let unload = hp(O::GoalAsUnload, goal, &[]);
+                let unload = if md::goal_is(goal, GK::kGoalUnloadTransport) { goal } else { 0 };
                 if unload != 0 {
                     let transport = hp(O::UnloadGoalTransport, unload, &[]);
                     if transport != 0 && ucf(unit_class(transport)).mCategory == UNIT_CATEGORY_FORTRESS {
@@ -1455,9 +1475,9 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             continue;
         }
         if target != 0 {
-            if h(O::GoalIsBuildRepair, goal, &[]) != 0
-                || h(O::GoalIsGather, goal, &[]) != 0
-                || h(O::GoalIsLoadGarrison, goal, &[]) != 0
+            if md::goal_is(goal, GK::kGoalBuildRepair)
+                || md::goal_is(goal, GK::kGoalGather)
+                || md::goal_is(goal, GK::kGoalLoadGarrison)
             {
                 break;
             }
@@ -1487,8 +1507,8 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
         };
         if goal == 0
             || command == 0xb8
-            || ((command != 0xb9 || h(O::GoalHasLocation, goal, &[]) == 0)
-                && (command != 0xba || h(O::GoalHasLocation, goal, &[]) == 0))
+            || ((command != 0xb9 || !md::goal_has_location(goal))
+                && (command != 0xba || !md::goal_has_location(goal)))
         {
             i += 1;
             continue;

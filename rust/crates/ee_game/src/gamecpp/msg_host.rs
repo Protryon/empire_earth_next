@@ -205,7 +205,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
         // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)
         EE_NETMSG_OP_GROUP => pobj(a as P).mActiveGroup as i64,
-        EE_NETMSG_OP_SAVED_GROUP => h(O::PlSavedGroupAt, a as P, &[i[0]]),
+        EE_NETMSG_OP_SAVED_GROUP => super::msg_direct::saved_group(a as P, i[0]) as i64,
         EE_NETMSG_OP_GROUP_COUNT => group_len(a as P) as i64,
         EE_NETMSG_OP_GROUP_UNIT => group_unit(a as P, i[0] as c_long) as i64,
         EE_NETMSG_OP_GROUP_FIRST => group_unit(a as P, 0) as i64,
@@ -288,7 +288,9 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
         }
         EE_NETMSG_OP_OPTION => {
             if i[0] == 2 {
-                h(O::C11NmMapType, call, &[]);
+                // gWorld.mLobbyOptions.mMapType = the message's string
+                let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
+                super::wstr::assign_from(map_type, super::mrecord::string(m as P));
             } else {
                 option(super::records::lobby_options(), i[0], i[1]);
             }
