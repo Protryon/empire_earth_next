@@ -129,11 +129,39 @@ typedef EEUnitClassUpgrade EEUnitStats;
 // a tile Rust hands back packed (x in the low 32 bits, y in the high: FindAreaTile)
 inline EETileCoordinate EEUnpackTile(int64_t inPacked) { return EETileCoordinate((long)(int32_t)(uint32_t)inPacked, (long)(int32_t)(uint32_t)((uint64_t)inPacked >> 32)); }
 
-// New (R5b.4, round 26): the plain members (mResourceType, mHitPoints, mResourceAmount, mHiddenFlags: their names, types
-// and order) are the Rust record EeUnitsUnitFields (ee_units unit_fields.rs), the second base after RTSUnit (still at
-// offset 0). The unit store reads the record directly.
-class EEUnit : public RTSUnit, public EeUnitsUnitFields {
+// RTSUnit's plain members (mTileX, mTileY, mUnitID, mIsQueuedForDelete, mIsEditorSelected, mIsNodeFreed, mIsValid,
+// with mTileNode, mNext, mPrevious, mTile, mPlayer before them, the port's mObjectKind and mInUnitStore) are the Rust
+// record EeUnitsRtsUnitFields, EEUnit's (mResourceType, mHitPoints, mResourceAmount, mHiddenFlags, with mUnitClass,
+// mComplexUnit and mStats) EeUnitsUnitFields (ee_sim world unit_fields.rs); the unit store reads them directly.
+// Units round 19 (class families): RTSUnit (no other subclass) is folded in, and the class has no vtable: the
+// original's UReferenceCounter base is its count (RTSUnitReferenceCount, offset 0), every virtual a plain member
+// calling Rust's ee_units_unit_call (ee_sim units unit_calls.rs), which matches mObjectKind (1 EEUnit, 2
+// EEComplexUnit; 0 a destroyed unit) and runs the class's body as the vtable chose it. The destructors are not
+// virtual: a unit is deleted as its own class (EEUnit's LastDereference, the complex units' pool).
+class EEUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields, public EeUnitsUnitFields {
 public:
+    void Reference() { this->mReferenceCount++; }
+    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
+    // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
+    // the class's LastDereference); every caller still calls it out of line
+    void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
+    // RTSUnit's slots (+0x04.. of the original's vtable 0x449b10; the bodies by kind: unit_calls.rs)
+    void Invalidate();                      // +0x04 (RTSUnit's 0x23d93f: asserts mIsValid; unlinks; mIsValid = false)
+    void CopyFrom(RTSUnit* inUnit);         // +0x08 (EEUnit::CopyFrom 0x228ef5 calls RTSUnit's empty one last)
+    void SightOnHere();                     // +0x0c
+    void Describe(UWideString& ioString);   // +0x10 (RTSUnit's 0x23d9a8: "uid %d, at %d,%d:")
+    void DescribeLong(UWideString& ioString);  // +0x14 (RTSUnit's 0x23d9f6: "UnitID:%d\nTile:(%d,%d)\n")
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c (0x23db4f, the kind its depth)
+    void Clear();                           // +0x20 (RTSUnit's 0x23dd46: Reset, mIsValid = false)
+    void SightOffHere();                    // +0x24
+    long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
+    void FreeNode();                        // +0x30 (RTSUnit's 0x23d977: asserts !mIsValid; deletes the link)
+    void LastDereference();                 // +0x34 (RTSUnit::Dereference calls it at the last reference)
+    // RTSUnit's 0x23da54: Reset, mIsValid, a new RTSUnitLink unless inLinked == 0
+    void Initialize(long inLinked);
+    // RTSUnit's 0x23da8e: +0x24 = -1, +0x1c/+0x20 = -10000, the rest 0 (provisional name)
+    void Reset();
     unsigned long GetUnitID() const { return this->mUnitID; }
     // inline: the cloaking calamity loads both into registers before it pushes them (0xafd92)
     long GetTileX() const { return this->mTileX; }
@@ -165,7 +193,7 @@ public:
     // EEUnit's slots of the original's vtable 0x447a20 (EEUnit.cpp; RTSUnit's are RTSUnit's members): plain members
     // since units round 19, the bodies by kind (ee_sim units unit_calls.rs, ee/RTSUnit.h), the C++ ones in
     // EEComplexUnit.cpp
-    ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a)
+    ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a; RTSUnit's 0x23d909 asserts !mIsValid)
     // +0x38 0x228e7f: unloads the class media (now, or through gDataPreLoading when inArg and not shutting down),
     // hit points 0, the complex unit out of gWorld, RTSUnit::Invalidate (provisional name)
     void Remove(bool inUnloadInBackground);
@@ -194,7 +222,7 @@ public:
     void TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode);
     void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY);  // +0x78 (EEUnit: nothing)
 
-    EEUnit();                               // 0x228cd2: RTSUnit(), the vptr, Reset() twice over, then the count = 0
+    EEUnit();                               // 0x228cd2: RTSUnit() (0x23d8cc: Reset, +0x2b = 0, +0x2a = 1), the vptr, Reset() twice over, then the count = 0
     // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional
     // name)
     // (inArg4/inArg5 read as bytes: bool)

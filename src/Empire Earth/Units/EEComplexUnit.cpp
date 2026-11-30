@@ -843,7 +843,16 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
 
 
 // out of line from ee/EEUnit.h (its Rust function headers stay out of it)
-EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); }
+// EEUnit's, then RTSUnit's (0x23d909): an RTSUnit again (ee/EEUnitKind.h), asserts it was invalidated, out of the
+// unit store (it reads this object's records: none outlives it), the tile node deleted
+EEUnit::~EEUnit()
+{
+    ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0);
+    this->mObjectKind.mValue = 0;
+    ESVERIFY_AT(this->mIsValid == false, 62);
+    ee_units_store_remove_object((uint64_t)(uintptr_t)this);
+    delete this->mTileNode;
+}
 void EEUnit::Remove(bool inUnloadInBackground) { ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, this, NULL, inUnloadInBackground, 0); }
 bool EEUnit::UpdateHidden() { return ee_units_update_hidden((uint64_t)(uintptr_t)this); }
 void EEUnit::TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode) { ee_units_eu_take_hit(this, inAttacker, inDamage, (uint32_t)inPlayerNumber, inMode); }
@@ -858,7 +867,7 @@ EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpa
 void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_unit_call(EE_UNITS_VC_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0, 0); }
 void EEUnit::LoadMedia(bool inIsFoundation) { ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, this, inIsFoundation, 0, 0, 0); }
 long EEUnit::FinishLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD, this, inMajorVersion, inMinorVersion, 0, 0); }
-EEUnit::EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
+EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }   // RTSUnit's body, then EEUnit's
 bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount) { return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
 void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }
 void EEUnit::Init(EEUnitClass* inClass, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, this, inClass, 0, (int64_t)(uintptr_t)inPlayer); }
@@ -1141,3 +1150,47 @@ bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, 
     return ee_units_cgq_compute_damage(inForm, EEQueryHandleOf(inUnit), EEQueryHandleOf(inTarget), EEObj(inUnit->mUnitClass),
                                        inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
 }
+
+// ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__
+// 0x4ccf20). The lists' bodies are Rust (ee_game rts/units.rs); the shims below are the C++ calls those bodies make.
+// New (R5a.4): the unit registry behind EEUnitHandle (ee/EEUnitHandle.h) is Rust (ee_units): a lock-free radix
+// tree over the id's bits, so any thread may resolve a handle while another thread inserts a unit or runs its
+// last Dereference. Looked up only, never iterated.
+RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
+
+
+// A handle of a unit without an id resolves to nothing: reported once (such a holder must keep its pointer). The
+// typed halves are ee/EEUnitHandle.h's casts.
+uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(inUnit); }
+
+
+// Whether a tile chain's link is the world's dummy head (ee/RTSDummyHeader.h)
+bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
+
+// The shims units.rs calls (UnitsCpp: the unit's side)
+extern "C" {
+RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
+RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
+RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }
+void ee_rtsucpp_link_delete(RTSUnitLink* inLink) { delete inLink; }
+void ee_rtsucpp_store_linked(RTSUnit* inUnit) { ee_units_store_linked((uint64_t)(uintptr_t)inUnit); }
+void ee_rtsucpp_store_remove(RTSUnit* inUnit) { ee_units_store_remove_object((uint64_t)(uintptr_t)inUnit); }
+void ee_rtsucpp_unregister(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, false); }
+void ee_rtsucpp_register(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, true); }
+RTSTile* ee_rtsucpp_map_tile(EEMap* inMap, long inX, long inY) { return inMap->GetTile(inX, inY); }
+}
+
+// out of line from ee/RTSUnit.h (its Rust function headers stay out of it)
+// the slots by kind (ee_sim units unit_calls.rs; RTSUnit's own bodies are the Rust calls the hosts make)
+void EEUnit::Invalidate() { ee_units_unit_call(EE_UNITS_VC_INVALIDATE, this, 0, 0, 0, 0); }
+void EEUnit::CopyFrom(RTSUnit* inUnit) { ee_units_unit_call(EE_UNITS_VC_COPY_FROM, this, (int64_t)(uintptr_t)inUnit, 0, 0, 0); }
+void EEUnit::SightOnHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, this, 0, 0, 0, 0); }
+void EEUnit::SightOffHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, this, 0, 0, 0, 0); }
+void EEUnit::Describe(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void EEUnit::DescribeLong(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE_LONG, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void EEUnit::Clear() { ee_units_unit_call(EE_UNITS_VC_CLEAR, this, 0, 0, 0, 0); }
+long EEUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, this, inMajorVersion, inMinorVersion, 0, 0); }
+void EEUnit::FreeNode() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); }
+void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
+void EEUnit::Initialize(long inLinked) { ee_rts_unit_initialize(this, inLinked); }
+void EEUnit::Reset() { ee_rts_unit_reset(this); }

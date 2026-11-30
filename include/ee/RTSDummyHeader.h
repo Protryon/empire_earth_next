@@ -16,7 +16,8 @@ public:
     T* mFirst;                              // +0x04 (provisional name)
 };
 
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 
 class RTSDummyUnit : public RTSDummyHeader<RTSUnit> {
 };

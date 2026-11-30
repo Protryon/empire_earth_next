@@ -24,7 +24,6 @@ d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 205eda 20834c Empire Earth/Units/EEGroup.cpp
 22d95f 22f272 Empire Earth/Units/EEUnitAI.cpp
 22f272 23a5bf Empire Earth/Units/EEUnitClass.cpp
-23d7c0 23dd54 RTS Engine/Units/RTSUnit.cpp
 23dd54 2544e9 Empire Earth/User Interface Thread/EEFOFindNewTargetNearOldTarget.cpp
 254911 27aa0b Empire Earth/User Interface Thread/EEUserInterface.cpp
 27efca 27fdfe Empire Earth/Civilization Builder/EECivilizationBuilder.cpp

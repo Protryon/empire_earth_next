@@ -13,7 +13,8 @@
 class ESChecksum;
 class EEMap;
 class EEPlayer;
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 class TSReadWriteLock;
 
 

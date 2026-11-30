@@ -1,9 +1,9 @@
 //! The RTSUnit chain's calls without its vtable (units round 19, class families): `RTSUnit`, `EEUnit` and
-//! `EEComplexUnit` had 30 virtuals (25 overridden), every caller a C++ member. Each is now a plain member of the
-//! class that declares it (ee/RTSUnit.h, ee/EEUnit.h) calling [`ee_units_unit_call`], which matches the object's
-//! kind (`RTSUnit::mObjectKind`, ee/EEUnitKind.h: 1 `EEUnit`, 2 `EEComplexUnit`) and runs the class's body, as the
-//! vtable chose it. The destructors set the kind of their own class on entry (eu_more.rs `destroy`, `~RTSUnit`), so
-//! a call from a destructor runs the destroyed class's body, as a virtual call there did.
+//! `EEComplexUnit` had 30 virtuals (25 overridden), every caller a C++ member. Each is now a plain member of
+//! `EEUnit` (ee/EEUnit.h; RTSUnit is folded into it) calling [`ee_units_unit_call`], which matches the object's kind
+//! (`mObjectKind`, ee/EEUnitKind.h: 1 `EEUnit`, 2 `EEComplexUnit`) and runs the class's body, as the vtable chose
+//! it. The destructors set the kind of their own class on entry (eu_more.rs `destroy`), so a call from a destructor
+//! runs the destroyed class's body, as a virtual call there did.
 //!
 //! `EE_UNITS_VC_AS_UNIT` in `what` runs `EEUnit`'s body whatever the kind: the C++ hosts' `EEUnit::X()` base calls.
 //! `GetModel`, `GetPosition` and `IsFoundation` read C++ members (the physical model, the player's class graphic) and

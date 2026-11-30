@@ -46,8 +46,6 @@ void ee_rtswcpp_map_checksum(EEMap* inMap, ESChecksum* ioChecksum) { static_cast
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 void ee_rtswcpp_update_population_limit(RTSWorld* inWorld, bool inRecount) { inWorld->UpdatePlayerPopulationLimit(inRecount); }
 void ee_rtswcpp_place_queued_units(RTSWorld* inWorld) { inWorld->PlaceQueuedUnits(); }
-void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
-void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 }
 
 // out of line from ee/RTSWorld.h (its Rust function headers stay out of it)
