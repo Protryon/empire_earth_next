@@ -603,6 +603,7 @@ mod tests;
 
 /// `combo->ProcessDown()` / `ProcessUp()` (one arrow op: ICF-folded in the original; not virtual since LLE/UI
 /// round 10).
+#[cfg(not(any(test, feature = "no_cpp")))]
 pub(crate) fn combo_process_arrow(combo: usize) {
     combo_call(combo as Cpp, EeUiComboCall::ProcessArrow, 0, 0);
 }

@@ -260,7 +260,11 @@ pub unsafe extern "C" fn ee_ui_control_type(fields: *const EeUiControlFields) ->
 /// # Safety
 /// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
 #[no_mangle]
-pub unsafe extern "C" fn ee_ui_control_set_rectangle(fields: *mut EeUiControlFields, control: *mut c_void, f: *mut f32) {
+pub unsafe extern "C" fn ee_ui_control_set_rectangle(
+    fields: *mut EeUiControlFields,
+    control: *mut c_void,
+    f: *mut f32,
+) {
     // SAFETY: the contract
     if unsafe { (*fields).mControlKind }.is_a(EeUiControlKind::TextLabel) {
         // SAFETY: four floats
