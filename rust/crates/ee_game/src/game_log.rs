@@ -268,7 +268,8 @@ fn open(l: &mut Log) {
         };
         // what it plays (EECPEngineName: its AI's id, "none" for a seat without one)
         let engine = if ai != 0 {
-            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void)).into_owned()
+            String::from_utf8_lossy(&ee_sim::ai::next_game::engine_name(ai as usize as *mut std::ffi::c_void))
+                .into_owned()
         } else {
             "-".to_string()
         };

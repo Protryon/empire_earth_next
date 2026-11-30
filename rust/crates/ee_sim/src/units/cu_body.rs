@@ -1038,7 +1038,16 @@ pub mod game {
     /// `unit` is a live complex unit.
     pub unsafe fn citizen_queue_len(unit: u64) -> i64 {
         // SAFETY: the caller's contract
-        unsafe { ee_units_cu_host(EE_UNITS_CU_BUILD_TARGET_COUNT, unit as usize as *mut c_void, 0, 0, 0, std::ptr::null_mut()) }
+        unsafe {
+            ee_units_cu_host(
+                EE_UNITS_CU_BUILD_TARGET_COUNT,
+                unit as usize as *mut c_void,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+            )
+        }
     }
 
     /// the game's host (the other cu_* modules' extern functions use it too)

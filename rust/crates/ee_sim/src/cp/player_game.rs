@@ -425,7 +425,9 @@ pub unsafe extern "C" fn ee_cp_pl_destroy(player: u64) {
     let o = crate::cp::objects::objects_of(player);
     // SAFETY: the player's own states, not used again
     unsafe {
-        crate::ai::next_game::ee_ai_next_state_free(std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast());
+        crate::ai::next_game::ee_ai_next_state_free(
+            std::mem::replace(&mut (*o).mNextState, std::ptr::null_mut()).cast(),
+        );
         crate::ai::units_bind::ee_ai_units_state_free(std::mem::replace(&mut (*o).mUnitsState, std::ptr::null_mut()));
     }
 }

@@ -93,7 +93,6 @@ mod sys {
         pub(super) fn fclose(stream: *mut c_void) -> i32;
         pub(super) fn getenv(name: *const c_char) -> *const c_char;
     }
-
 }
 use sys::PLAT_ATTR_DIRECTORY;
 use sys::{fclose, ferror, fread, getenv, PlatFOpen, PlatFindClose, PlatFindData, PlatFindFirst, PlatFindNext};
