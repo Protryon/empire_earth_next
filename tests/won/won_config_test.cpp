@@ -20,6 +20,7 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "platform/PlatFile.h"
+#include "won_parser_box.h" // a stack ConfigParser (the game's is a view)
 
 using namespace WONAPI;
 
@@ -148,7 +149,7 @@ static void RunCase(const char* inLocale, int inCase, bool inUnicode)
 {
     std::string aHead = std::string(inLocale) + " " + Int(inCase) + (inUnicode ? "u" : "") + " ";
     for (int aPass = 0; aPass < 6; aPass++) {
-        ConfigParser aParser;
+        WON_STACK_PARSER(aParser);
         Defines(aParser);
         Open(aParser, inCase, inUnicode);
         bool aResult = false;
@@ -211,7 +212,7 @@ static void RunScenarios(const char* inLocale)
     std::string aHead = std::string(inLocale) + " s ";
     // define scopes, the narrow and the wide lookup
     {
-        ConfigParser aParser;
+        WON_STACK_PARSER(aParser);
         std::string aValue = "unset";
         std::wstring aWide = L"unset";
         bool f = aParser.GetDefine("A", aValue);
@@ -273,7 +274,7 @@ static void RunScenarios(const char* inLocale)
     }
     // group defines and saved states, across files
     {
-        ConfigParser aParser;
+        WON_STACK_PARSER(aParser);
         Open(aParser, 1, false);
         std::string aToken;
         aParser.ReadToken(aToken, false, false);
@@ -315,7 +316,7 @@ static void RunScenarios(const char* inLocale)
         f = aParser.SetState(aMissing);
         Line(aHead + "set-missing " + B(f) + " open " + B(aParser.IsFileOpen()) + " line " +
              Int(aParser.GetLineNum()));
-        ConfigParser aChild;
+        WON_STACK_PARSER(aChild);
         aChild.SetParent(&aParser);
         Open(aChild, 2, false);
         aChild.ReadToken(aToken, false, false);
@@ -327,7 +328,7 @@ static void RunScenarios(const char* inLocale)
     }
     // errors, warnings, reset
     {
-        ConfigParser aParser;
+        WON_STACK_PARSER(aParser);
         std::string anAbort = aParser.GetAbortReason();
         Line(aHead + "abort-empty " + Esc(anAbort));
         Open(aParser, 1, false);
@@ -360,7 +361,7 @@ static void RunScenarios(const char* inLocale)
         bool aRead = aParser.ReadToken(aToken, false, false);
         Line(aHead + "closed-unget eof " + B(anEof) + " peek " + Int(aPeek) + " get " + Int(aGet) + " read " +
              B(aRead));
-        ConfigParser aMissing;
+        WON_STACK_PARSER(aMissing);
         bool anOpen = aMissing.OpenFile("won_cfg_dir/none.cfg");
         Line(aHead + "open-missing " + B(anOpen) + " path " + Esc(aMissing.GetFilePath()) + " line " +
              Int(aMissing.GetLineNum()));
@@ -417,7 +418,7 @@ static void RunFiles(const std::string& inDir)
             }
             if (aName.size() < 4 || _stricmp(aName.c_str() + aName.size() - 4, ".cfg") != 0)
                 continue;
-            ConfigParser aParser;
+            WON_STACK_PARSER(aParser);
             aParser.OpenFile(aPath);
             unsigned short aCrc = 0;
             int aCount = 0;

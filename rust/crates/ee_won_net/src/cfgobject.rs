@@ -84,12 +84,6 @@ pub enum EeWonCfgoOp {
     ValSetDefault,
     /// `*(SmartPtr<ConfigObject>*)a = (ConfigObject*)b`
     GroupSet,
-    /// `new ConfigParser` (a C++ handle over a new Rust parser)
-    ParserNew,
-    /// `delete p` (a)
-    ParserFree,
-    /// the handle `a`'s Rust parser
-    ParserRust,
     /// the exception record x filled: a the kind (1 ConfigObjectException, 2 FileReaderException), b its flag, c d
     /// its text
     SetExc,
@@ -183,8 +177,63 @@ fn up_to_nul(b: &[u8]) -> &[u8] {
 
 impl Cx {
     pub(crate) fn op(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, d: isize) -> isize {
+        if let Some(r) = self.direct(op, o, a, b) {
+            return r;
+        }
         // SAFETY: the C++ host (its contract: every op on live objects)
         unsafe { (self.host)(op, o, a, b, c, d, self.x) }
+    }
+    /// The game's reference and value ops, answered here rather than by the C++ host that only forwarded them (R6
+    /// WON lobby and network round 46): a C++ group's references are its `RefCount`'s (rc.rs), a value is
+    /// cfgval.rs's. TitleConfig's host (titleobj.rs: Rust-owned groups) and the scripted hosts (no C++ free bound)
+    /// still see every op.
+    fn direct(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize) -> Option<isize> {
+        use crate::cfgval::{ee_won_cfgval_call as call, EeWonCfgValCall as V};
+        type Op = EeWonCfgoOp;
+        if !crate::rc::bound() || self.host as usize == crate::titleobj::title_host as usize {
+            return None;
+        }
+        let v = o as *mut crate::cfgval::EeWonCfgVal;
+        // SAFETY: the host's contract: `o` a live group (a C++ RefCount) or value, `a` and `b` as the op says
+        unsafe {
+            Some(match op {
+                Op::ObjAddRef => {
+                    crate::rc::add(o);
+                    0
+                }
+                Op::ObjRelease => {
+                    crate::rc::release(o);
+                    0
+                }
+                Op::ValAddRef => {
+                    call(v, V::AddRef, 0, 0);
+                    0
+                }
+                Op::ValRelease => {
+                    call(v, V::Release, 0, 0);
+                    0
+                }
+                Op::ValInit => {
+                    call(v, V::Init, 0, 0);
+                    0
+                }
+                Op::ValRead => call(v, V::Read, a, 0),
+                Op::ValWrite => {
+                    call(v, V::Write, a, b);
+                    0
+                }
+                Op::ValCopy => {
+                    call(v, V::Copy, a, 0);
+                    0
+                }
+                Op::ValIsDefault => call(v, V::IsDefault, 0, 0),
+                Op::ValSetDefault => {
+                    call(v, V::SetDefault, a, 0);
+                    0
+                }
+                _ => return None,
+            })
+        }
     }
     pub(crate) fn hook(&self, op: EeWonCfgoOp, o: *mut c_void, a: isize, b: isize, c: isize, d: isize) -> R<bool> {
         match self.op(op, o, a, b, c, d) {
@@ -196,11 +245,11 @@ impl Cx {
     fn rust(&self, o: *mut c_void) -> *mut EeWonCfgObject {
         self.op(EeWonCfgoOp::ObjRust, o, 0, 0, 0, 0) as *mut EeWonCfgObject
     }
+    /// A parser handle's parser: the C++ `ConfigParser*` is the Rust parser (a view since R6 WON lobby and network
+    /// round 46).
     pub(crate) fn parser<'a>(self, p: *mut c_void) -> &'a mut EeWonCfgParser {
-        // SAFETY: a live C++ parser's Rust parser; used only between host ops
-        unsafe {
-            &mut *(self.op(EeWonCfgoOp::ParserRust, std::ptr::null_mut(), p as isize, 0, 0, 0) as *mut EeWonCfgParser)
-        }
+        // SAFETY: a live parser; used only between host ops
+        unsafe { &mut *(p as *mut EeWonCfgParser) }
     }
     fn set_name(&self, o: *mut c_void, which: isize, text: &[u8]) {
         self.op(EeWonCfgoOp::ObjSetName, o, which, text.as_ptr() as isize, text.len() as isize, 0);
@@ -579,7 +628,7 @@ fn include_file(cx: Cx, o: *mut EeWonCfgObject, p: *mut c_void, path: &[u8], req
         let parser = cx.parser(p);
         include_path(path, parser.ignore_path_on_include(), parser.file_path())
     };
-    let included = cx.op(EeWonCfgoOp::ParserNew, std::ptr::null_mut(), 0, 0, 0, 0) as *mut c_void;
+    let included = crate::cfgparser::ee_won_cfgp_new() as *mut c_void;
     let r = (|| -> R<bool> {
         let parent: *mut EeWonCfgParser = cx.parser(p);
         unsafe { cx.parser(included).set_parent(parent) };
@@ -605,7 +654,8 @@ fn include_file(cx: Cx, o: *mut EeWonCfgObject, p: *mut c_void, path: &[u8], req
         }
         Ok(true)
     })();
-    cx.op(EeWonCfgoOp::ParserFree, std::ptr::null_mut(), included as isize, 0, 0, 0);
+    // SAFETY: made above, no reference left
+    unsafe { crate::cfgparser::ee_won_cfgp_free(included as *mut EeWonCfgParser) };
     r
 }
 
