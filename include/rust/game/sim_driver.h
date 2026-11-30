@@ -475,7 +475,6 @@ enum class EeSimDriverSim : uint32_t {
   DmTownHullCount,
   DmTownHullX,
   DmTownHullY,
-  DmCpDump,
   DmPathDump,
   DmUnitPlayerId,
   DmCxCommand,

@@ -334,11 +334,11 @@ pub extern "C" fn ee_gamecpp_startup_attack_players(player: c_long, flag: u8) {
     }
     // every computer player's Lua AI gets the order as an event (the original's combat managers took it)
     for &cp in enemies.iter().rev() {
-        h(O::CpOnAttackPlayer, cp, &[pid(pl) as i64, 0]);
+        crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as std::ffi::c_long, false);
     }
     if flag != 0 {
         for &cp in allies.iter().rev() {
-            h(O::CpOnAttackPlayer, cp, &[pid(pl) as i64, 1]);
+            crate::ai_host::units_on_attack_player(cp as *mut std::ffi::c_void, pid(pl) as std::ffi::c_long, true);
         }
     }
 }
