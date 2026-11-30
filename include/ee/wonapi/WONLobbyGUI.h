@@ -834,13 +834,6 @@ struct LobbyNetAddress {
     std::string mName;                      // +0x00
     long mHandle;                           // +0x10, numeric IPv4 adapter address
 };
-// ConfigObject (0x54 bytes) is declared in WONConfigObject.h via Resource.
-// A component's config. Since R6 WONLobby round 25 its readers, resource look-ups, map of named child configs, current
-// resource group, the parsers an instruction reads and its instructions are ee_won_gui's compcfg.rs object (mCfg);
-// these are the forwards (include/ee/wonapi/WONCompCfg.inl, compiled by ComponentConfigHost.cpp). The class keeps its
-// vtable, the component, the three flags the table programs set and the error text. Since round 26 the original's
-// config classes of each widget type (ButtonConfig, DialogConfig, the skins' configs, ...) are its kinds (ee_won_gui
-// cfgkind.rs: each kind's instructions, predefined children and named values); ContainerConfig keeps the layout state.
 // a font by its face, style and size
 struct FontDescriptor {
     std::string mFace;
@@ -853,6 +846,13 @@ struct FontDescriptor {
     { return ee_won_font_desc_same((const uint8_t*)this->mFace.data(), this->mFace.size(), this->mStyle, this->mSize, (const uint8_t*)o.mFace.data(), o.mFace.size(), o.mStyle, o.mSize); }
     bool operator!=(const FontDescriptor& o) const { return !(*this == o); } //326880
 };
+// ConfigObject (0x54 bytes) is declared in WONConfigObject.h via Resource.
+// A component's config. Since R6 WONLobby round 25 its readers, resource look-ups, map of named child configs, current
+// resource group, the parsers an instruction reads and its instructions are ee_won_gui's compcfg.rs object (mCfg);
+// these are the forwards (include/ee/wonapi/WONCompCfg.inl, compiled by ComponentConfigHost.cpp). The class keeps its
+// vtable, the component, the three flags the table programs set and the error text. Since round 26 the original's
+// config classes of each widget type (ButtonConfig, DialogConfig, the skins' configs, ...) are its kinds (ee_won_gui
+// cfgkind.rs: each kind's instructions, predefined children and named values).
 class ComponentConfig : public ConfigObject {
 public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
@@ -948,7 +948,7 @@ T SafeConfigGetComponent(Component *theComponent, const char *theName)
 
 
 // 0x38aa60 (cdecl): the component the resource names inName, 0x38ab30: reports a missing one
-Component* ComponentConfigGet(ComponentConfig* inConfig, const char* inName);
+inline Component* ComponentConfigGet(ComponentConfig* inConfig, const char* inName) { return inConfig->Fn386860(std::string(inName)); }
 void ComponentConfigMissing(const std::string& inName, const char* inFile, int inLine);
 
 // fetches a named component of the lobby's resources into outPtr (WONAPI header template; COMDATs 0x296948,

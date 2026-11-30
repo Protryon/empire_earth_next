@@ -491,11 +491,6 @@ void ComponentConfig::SetComponent(Component* component)
     if(ee_won_cfg_kind_is(this->mKind,EeWonCfgKind::Container) && this->mKind!=EeWonCfgKind::ScreenContainer) this->mContainer=static_cast<Container*>(component);
 }
 
-// The component configured under the name, or NULL when there is none
-Component* ComponentConfigGet(ComponentConfig* config,const char* name)
-{
-    return config->Fn386860(std::string(name));
-}
 void CfgSkinClickSound(ComponentConfig*); // below
 #include "ee/wonapi/WONCfgTable.inl"
 #include "ee/wonapi/WONCfgBody.inl" // the config subclasses' bodies (R6 WON round 34: cfgbody.rs)
