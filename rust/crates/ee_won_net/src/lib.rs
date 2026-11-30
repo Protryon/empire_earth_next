@@ -126,6 +126,7 @@ pub mod titleobj;
 pub mod udpmgr;
 pub mod udpops;
 pub mod userstatus;
+pub mod virt;
 pub mod verop;
 pub mod wire;
 pub mod wonfile;
