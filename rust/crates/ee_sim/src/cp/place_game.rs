@@ -156,9 +156,8 @@ pub const EE_CP_PLAYER_IS_TRANSPORT: i32 = 331;
 // (the context's placement pointer is opaque to the C++, which only hands it back)
 #[allow(improper_ctypes)]
 extern "C" {
+    /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     fn ee_cp_player_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
-    fn ee_cp_place_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
-    fn ee_cp_center_host(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: *mut EeCpPlaceIo) -> i64;
 }
 
 /// One host operation by its number's range: the player's from 300, the centres' from 100, the placement's.
@@ -174,21 +173,19 @@ pub(crate) unsafe fn host_call(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64
     unsafe { host_cpp(ctx, op, a, b, io) }
 }
 
-/// One C++ host operation (no Rust answer first): [`host_call`]'s, and the one-statement cases `place_world.rs`
-/// asks.
+/// One one-statement host operation (no multi-statement Rust answer first): [`host_call`]'s, and the cases
+/// `place_world.rs` asks: player_world.rs's in Rust, the rest EEPlayer.cpp's (player/tech round 10: the player's,
+/// the placement's and the centres' hosts were EEComputerPlayer.cpp's).
 ///
 /// # Safety
 /// As [`host_call`].
 pub(crate) unsafe fn host_cpp(ctx: *const EeCpPlaceCtx, op: i32, a: u64, b: u64, io: &mut EeCpPlaceIo) -> i64 {
     // SAFETY: the caller's contract
     unsafe {
-        if op >= 300 {
-            ee_cp_player_host(ctx, op, a, b, io)
-        } else if op >= 100 {
-            ee_cp_center_host(ctx, op, a, b, io)
-        } else {
-            ee_cp_place_host(ctx, op, a, b, io)
+        if let Some(r) = super::player_world::cpp_op(ctx, op, a, b, io) {
+            return r;
         }
+        ee_cp_player_host(ctx, op, a, b, io)
     }
 }
 
