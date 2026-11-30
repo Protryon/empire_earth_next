@@ -27,7 +27,7 @@ fn at_head<T>(object: P, offset: usize) -> *mut T {
     (object + offset) as *mut T
 }
 
-/// A calamity's plain members (`EeCalamityFields`, after `FSRestorable`'s vtable pointer).
+/// A calamity's plain members (`EeCalamityFields`, its first base).
 ///
 /// # Safety
 /// `c` is a live `EECalamity`.

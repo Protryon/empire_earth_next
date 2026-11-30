@@ -161,9 +161,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EECalamity : FSRestorable, EeCalamityFields, EeCalamityLinks` (FSRestorable is its vtable pointer).
+    /// `EECalamity : EeCalamityFields, EeCalamityLinks` (no vtable since units round 19).
     pub struct CalamityHead for "EECalamity" {
-        head { vptr: VTablePointer }
         records { fields: EeCalamityFields, links: EeCalamityLinks }
     }
 }
