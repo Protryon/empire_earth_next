@@ -27,7 +27,12 @@ fn unit_stranded(unit: u64) {
     let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
     drop(t);
     // SAFETY: a live player (or none) and its unit
-    unsafe { ee_sim::units::player_kind::ee_units_player_unit_stranded(player as usize as *mut c_void, unit as usize as *mut c_void) };
+    unsafe {
+        ee_sim::units::player_kind::ee_units_player_unit_stranded(
+            player as usize as *mut c_void,
+            unit as usize as *mut c_void,
+        )
+    };
 }
 
 /// The Rust manager's host (`EePathHostFn`): one operation of pm.rs's `EE_PATH_*`.

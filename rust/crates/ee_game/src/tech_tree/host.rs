@@ -108,7 +108,9 @@ fn media(player: P, what: i32, id: i32, load: bool) {
         EE_TECH_MEDIA_EPOCH => {
             // the player's EpochMediaLoaded / EpochMediaUnloaded (a computer player's only)
             // SAFETY: a live player
-            unsafe { ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as c_long, load) };
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_epoch_media(player as *mut c_void, id as c_long, load)
+            };
             return;
         }
         EE_TECH_MEDIA_SLEEP => {
@@ -215,7 +217,9 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             let player = tree_player(tree);
             if player != 0 {
                 // SAFETY: a live player
-                unsafe { ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as c_long) };
+                unsafe {
+                    ee_sim::units::player_kind::ee_units_player_epoch_reached(player as *mut c_void, v[0] as c_long)
+                };
                 h(O::TkStatReset, player, &[TK_STAT_EPOCHS]);
             }
         }

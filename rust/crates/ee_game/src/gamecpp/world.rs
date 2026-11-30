@@ -563,7 +563,13 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
     }
     load_unit_media(new, true);
     // SAFETY: the new live player
-    unsafe { ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as c_ulong, minor as c_ulong) };
+    unsafe {
+        ee_sim::units::player_kind::ee_units_player_repair_pointers(
+            new as *mut c_void,
+            major as c_ulong,
+            minor as c_ulong,
+        )
+    };
     h(O::MemFileDelete, file, &[]);
 }
 
@@ -1089,7 +1095,13 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
         while (i as usize) < super::state::players_len() {
             let pl = super::state::player(i as usize);
             // SAFETY: a live player
-            unsafe { ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as c_ulong, minor as c_ulong) };
+            unsafe {
+                ee_sim::units::player_kind::ee_units_player_repair_pointers(
+                    pl as *mut c_void,
+                    major as c_ulong,
+                    minor as c_ulong,
+                )
+            };
             let cp = pobj(pl).mComputerPlayer as P;
             if cp != 0 && cpf(cp).mReplaceOnLoad {
                 ee_gamecpp_world_replace_player(
@@ -1114,7 +1126,13 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
     while (i as usize) < super::state::loaded_len() {
         let pl = super::state::loaded(i as usize);
         // SAFETY: a live player
-        unsafe { ee_sim::units::player_kind::ee_units_player_repair_pointers(pl as *mut c_void, major as c_ulong, minor as c_ulong) };
+        unsafe {
+            ee_sim::units::player_kind::ee_units_player_repair_pointers(
+                pl as *mut c_void,
+                major as c_ulong,
+                minor as c_ulong,
+            )
+        };
         h(O::PlDelete, super::state::loaded(i as usize), &[]);
         i += 1;
     }

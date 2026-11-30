@@ -64,6 +64,7 @@ mod sys {
 // The player's own bodies (EEPlayer's), which a computer player's bodies call too
 
 #[cfg(not(test))]
+#[allow(clippy::too_many_arguments)] // ee_units_player_econ's own arguments
 fn econ(p: u64, kind: u32, object: u64, a: i64, b: i64, c: i64, d: i64, e: i64, f: f32, text: u64) -> i64 {
     match crate::units::player::refs_of(p) {
         // SAFETY: a live player's records; the member's live objects
