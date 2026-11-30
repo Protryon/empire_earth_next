@@ -886,7 +886,7 @@ public:
     virtual bool GetPredefinedComponent(const std::string&, ComponentConfig*&, Component*&);
     virtual bool GetNamedValue(const std::string&, int&);
     virtual bool CallNamedFunction(const std::string&, const std::vector<int>&, int&);
-    virtual void SetComponent(Component*);
+    virtual void SetComponent(Component* c) { ee_won_cfg_set_component(this, c); } // (compcfg.rs)
     GUIString ReadString(bool);
     int ReadColor();
     Component* Fn386860(const std::string& inName); // the named child config's component, borrowed
@@ -898,8 +898,8 @@ public:
     EeWonCfgKind mKind; // the original's class
     EeWonCompCfg* mCfg; // owned
     // R6 WON GUI round 50: the original's container config and media configs (images, stretch images, the filter, the
-    // font, the percent layout, the colour scheme) are kinds of this class (CfgNewOfKind, WindowManager.cpp's
-    // CfgKindHook); each kind uses its own members: the container's layout state (mContainer borrowed), the image (the
+    // font, the percent layout, the colour scheme) are kinds of this class (CfgNewOfKind, its constructor, compcfg.rs
+    // kind_body); each kind uses its own members: the container's layout state (mContainer borrowed), the image (the
     // stretch images' raw aliases of it), the filter's raw image, the font, the percent layout's (borrowed), the scheme
     Container* mContainer = NULL; Component* mLayoutRef = NULL; int mLayoutInstruction = 0; int mLayoutParams[4] = {}; int mCurLayoutId = 0;
     SmartPtr<Image> mImage; StretchImage* mStretchImage = NULL; StretchCenterImage* mStretchCenterImage = NULL;
@@ -913,15 +913,13 @@ public:
     Font* GetFont(); // 0x38a300; recalculates the font on demand
     void SetFont(Font*); //38a3e0
 };
-// the original config classes' names: the container kinds' (new ContainerConfig: the Container kind), the media kinds'
-class ContainerConfig : public ComponentConfig { public: explicit ContainerConfig(EeWonCfgKind k = EeWonCfgKind::Container) : ComponentConfig(k) {} };
-typedef ComponentConfig MediaConfig; typedef ComponentConfig ImageConfig; typedef ComponentConfig StretchImageConfig;
-typedef ComponentConfig StretchCenterImageConfig; typedef ComponentConfig ImageFilterConfig; typedef ComponentConfig FontConfig;
-typedef ComponentConfig PercentLayoutConfig; typedef ComponentConfig ColorSchemeConfig;
+// the original config classes' names (kinds of ComponentConfig: a container's is CfgNewOfKind(EeWonCfgKind::Container))
+typedef ComponentConfig ContainerConfig, ImageConfig, StretchImageConfig, StretchCenterImageConfig, ImageFilterConfig,
+    FontConfig, PercentLayoutConfig, ColorSchemeConfig;
 // a config or a component of a type for the resource table's allocators (the original's one-line CfgFactory and
 // CompFactory statics, one template each since R6 WONLobby round 25); a config of a kind (round 26)
 template<class C> ComponentConfig* NewConfigOf() { return new C; }
-ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a ContainerConfig for a container kind (ComponentConfigHost.cpp)
+ComponentConfig* CfgNewOfKind(EeWonCfgKind); // a config of a kind (WindowManager.cpp)
 template<EeWonCfgKind K> ComponentConfig* NewConfigOf() { return CfgNewOfKind(K); }
 template<class T> Component* NewComponentOf() { return new T; }
 
