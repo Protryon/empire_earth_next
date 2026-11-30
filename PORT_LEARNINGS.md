@@ -44897,3 +44897,41 @@ WindowManager.cpp (806 lines): the window manager's decoder and font ops and its
   lane's): oracle seeds 2-7 identical to an origin/rust 6b8bf9a91 EE-SIM built this session, oracle and late
   captures PASS, saveload matrix PASS, scenario_check 28/28 (27/28 once: a campaign scenario's form wait timed out
   under load; 28/28 on the rerun).
+
+## The LAN lobby checksum starts from the build's commit (ee_game build.rs, gamecpp/entry.rs; branch rust-lobbyhash, 2026-11-30)
+
+- PR #6 replaced the executable's bytes in the lobby checksum with a constant, `EE_LOBBY_CODE = 1`, so arm64 and
+  x86_64 builds of one source could join. A constant has to be bumped by hand whenever networked play changes; the
+  owner chose the commit instead.
+- ee_game's build.rs runs `git rev-parse --verify HEAD` and passes it as `EE_GIT_COMMIT`; entry.rs folds it with
+  FNV-1a 32 (a `const fn`, not std's seeded hasher) into the checksum's start. Builds of one commit agree on every
+  platform; builds of different commits are refused. The checksum's low 13 bits are the game version's suffix, so
+  the WON lobby's join says "Your game version does not match the host's version." Checked with lan_game.py, the
+  joiner at 31f54a57a and the host one commit later (a test-only wrapper staging a second exe): the joiner reached the
+  staging room, got that error and never became Ready; with one exe both ends, `RESULT PASS lan-game`.
+- Rerun: cargo only reruns a build script for the files it names. A worktree has a `.git` file, so the script asks
+  git for `--git-dir` (the worktree's HEAD) and `--git-common-dir` (the refs, shared with the main checkout) and
+  watches HEAD and the loose ref HEAD names; a ref that is only packed is watched through `packed-refs` and its
+  directory, where the next commit writes it loose. Only existing paths are named: a missing one reruns every build.
+- Without git or outside a checkout (a source zip) the commit is `unknown` (a cargo warning says so): such builds
+  join each other whatever their source. Release packages come from `actions/checkout` (depth 1 still has HEAD), so
+  they carry the real commit. Uncommitted changes do not change the hash: two dirty builds of one commit still join.
+
+## Player/tech round 9: the player area's class families without a vtable (branch rust-playertech9, fork rust-playertech9-a, 2026-11-30)
+
+- **The vtable census misses `class LLE_API X`.** Its class regex takes `LLE_API` for the name, so FSRestorable,
+  FSPersistent and ESChecksum are not polymorphic to it, and the saved-game helpers that override their virtuals
+  look "never overridden". Dropping `virtual` there would only hide the vtable from the census: the helpers had to
+  leave FSPersistent (a plain `EEPersistent { long mTagID; }` head, the tag the kind, kFSCppCalls a switch on it).
+  A `static_assert(!std::is_polymorphic<...>)` next to the change proves the result, not the census.
+- **A kind tag can take the vtable pointer's place.** EEPlayer's new first record base (EeUnitsPlayerKind: a u32
+  tag and a pad) is 8 bytes, so every other record base kept its offset and only the head's `vptr` became `kind`.
+  The tag has a third value, Plain, for construction and destruction: during the original's EEPlayer constructor and
+  destructor the vtable was EEPlayer's, so every override was off; the subclasses set their kind first in their
+  constructor body and reset it at the end of their destructor.
+- **Overrides that call their base: call the base body directly.** The computer player's Rust bodies reached
+  EEPlayer's own bodies through `EE_CP_PLAYER_BASE_*` host cases (`thePlayer->EEPlayer::X`). Once the match on the
+  kind is Rust, those bodies are Rust functions the computer player's code calls itself, and the host cases go.
+- **A Rust dispatcher that calls a `cfg(not(test))` module must be `cfg(not(test))` too** (ee_sim's game-only
+  exports): the lib test build fails with an unresolved import otherwise, which `build.py` never sees; only
+  `rust_build.py gate` does.

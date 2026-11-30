@@ -13,9 +13,9 @@ use super::atc::EeUnitsAtc;
 use super::group_obj::EeUnitsPlayerGroups;
 use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
+use crate::units::obj_fields::EeCxxPlayer;
 use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxHumanPlayer, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit,
-    EeCxxUnitClassUpgrade, EeCxxUnitSet,
+    EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
 use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
@@ -38,9 +38,10 @@ pub struct EeUnitsPlayerObjects {
     pub mGroupLists: *mut EeUnitsPlayerGroups,
     /// the saved (hot-key) groups, indexed by a byte
     pub mGroups: [*mut EeCxxGroup; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
-    /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+    /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
+    /// EEHumanPlayer is folded into EEPlayer)
     pub mComputerPlayer: *mut EeCxxComputerPlayer,
-    pub mHumanPlayer: *mut EeCxxHumanPlayer,
+    pub mHumanPlayer: *mut EeCxxPlayer,
     /// the selection the messages act on, the selected group
     pub mActiveGroup: *mut EeCxxSelectedGroup,
     pub mSelectedGroup: *mut EeCxxSelectedGroup,
@@ -103,6 +104,8 @@ pub struct EeUnitsPlayerNames {
     pub mName: EeUWideStringObj,
     /// the civilization file it plays (saved)
     pub mCivilizationFile: EeUStringObj,
+    /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
+    pub mHumanName: EeUWideStringObj,
 }
 
 impl Default for EeUnitsPlayerNames {
@@ -111,6 +114,7 @@ impl Default for EeUnitsPlayerNames {
         EeUnitsPlayerNames {
             mName: EeUWideStringObj { rec: std::ptr::null_mut() },
             mCivilizationFile: EeUStringObj { rec: std::ptr::null_mut() },
+            mHumanName: EeUWideStringObj { rec: std::ptr::null_mut() },
         }
     }
 }
@@ -169,7 +173,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_head_holds_the_bases_in_order_after_the_vtable_pointer() {
+    fn the_head_holds_the_bases_in_order_after_the_kind() {
         let w = size_of::<usize>();
         assert_eq!(std::mem::offset_of!(EePlayerHead, rts), w);
         assert!(std::mem::offset_of!(EePlayerHead, saved) >= w + size_of::<EeUnitsRtsPlayerFields>());

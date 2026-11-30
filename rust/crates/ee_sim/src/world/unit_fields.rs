@@ -516,9 +516,6 @@ pub struct EeCxxSelectedGroup {
 pub struct EeCxxComputerPlayer {
     _opaque: [u8; 0],
 }
-pub struct EeCxxHumanPlayer {
-    _opaque: [u8; 0],
-}
 pub struct EeCxxUnitSet {
     _opaque: [u8; 0],
 }
