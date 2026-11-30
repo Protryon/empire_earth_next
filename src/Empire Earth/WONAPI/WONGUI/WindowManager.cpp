@@ -20,7 +20,6 @@
 #include "ee/wonapi/WONLobbyConfig.h"
 #include "ee/wonapi/WONLobbyImageButton.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
-#include "ee/wonapi/WONLobbyWONSkinConfig.h"
 #include "ee/wonapi/WONPerfTimer.h"
 #include "ee/wonapi/WONGUIShell.h"
 #include "rust/won_gui/guireg.h"
@@ -675,7 +674,7 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
     case Bo::NewView: t->mHTMLView = new TextArea; return 0;
     case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
     case Bo::NewScrollContainer:
-        return (intptr_t)static_cast<Scroller*>(static_cast<ScrollbarScroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)static_cast<ScrollArea*>(t->mHTMLView.get()))));
+        return (intptr_t)static_cast<Scroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)static_cast<ScrollArea*>(t->mHTMLView.get())));
     // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
     // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
     default: return 0;

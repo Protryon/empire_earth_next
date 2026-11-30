@@ -53,7 +53,7 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::RightTextPad: return EE_C(WONButton)->GetRightTextPad();
     case O::SetHorzTextPad: EE_C(WONButton)->SetHorzTextPad((int)x,(int)y); return 0;
     case O::NewScrollRect: EE_C(Scrollbar)->SetScrollRect(new Button); return 0;
-    case O::ClearScrollFrame: WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,WONFrame()); return 0;
+    case O::ClearScrollFrame: WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,WONFrame()); return 0;
     case O::SafeWonButton: return CFG_G(SafeConfigGetComponent<WONButton*>(a.c[0],"WONButton"));
     case O::SkinSetType: ee_won_skin_set_type(WONSkinGlobal(),x!=0,&a.s[0],(Component*)y); return 0;
     case O::SafePart: return CFG_G(SafeConfigGetSkinPart(a.c[0],(const char*)x));
@@ -107,8 +107,8 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::TimerStart: PerfTimer::GlobalStart(NULL); return 0;
     case O::TimerStop: PerfTimer::GlobalStop(NULL); return 0;
     case O::KeepLinesParsed: gLinesParsed=ConfigParser::GetLineCount(); return 0;
-    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(new ComponentCursor(WONNewImageComponent(a.m[0].get())));
-    case O::SetStdCursor: Cursor::SetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
+    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(WONNewComponentCursor(WONNewImageComponent(a.m[0].get())));
+    case O::SetStdCursor: WONSetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
     case O::CursorFree: delete (SmartPtr<Cursor>*)x; return 0;
     case O::LaySpaceEvenly: a.lay=WONNewLayout(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;
     case O::LayClearRight: a.lay=WONNewLayout(EeWonLayoutKind::ClearRight,a.c[--a.nc],NULL,a.i[0]); return 0;
@@ -163,7 +163,7 @@ static intptr_t CfgTabPut(void* p,EeWonCfgRead inKind,intptr_t v)
     case EeWonCfgRead::Word: a.ns=1; return (intptr_t)&a.s[0];
     case EeWonCfgRead::SelColor: return (intptr_t)&a.sel;
     case EeWonCfgRead::RawImage: a.raw=(RawImage*)CcAdopt((Image*)v).get(); return 0;
-    case EeWonCfgRead::Cursor: a.cur=Cursor::GetStandardCursor((StandardCursor)v); return 0;
+    case EeWonCfgRead::Cursor: a.cur=WONStandardCursor((StandardCursor)v); return 0;
     default: return (intptr_t)&a.s[a.ns++]; // Str, Flag
     }
 }
@@ -242,7 +242,7 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;
     case EE_CFG_KEY(WCOMBO,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WTABCTRL,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
-    case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(ScrollbarScroller),EeWonShellOp::SetFrame,a.fr); break;
+    case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(SCROLLAREA,0): EE_C(ScrollArea)->SetBackground(a.bg); break;
     case EE_CFG_KEY(STRETCHCENTER,0): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetStretchImage(a.m[0].get()); break;
     case EE_CFG_KEY(STRETCHCENTER,1): EE_CFG(StretchCenterImageConfig)->mStretchCenterImage->SetCenterImage(a.m[0].get()); break;

@@ -59,11 +59,6 @@ public:
 }
 
 // RoomCtrl (the room list with Join and Create buttons) is its shell made with its kind (Room).
-namespace WONAPI {
-class ServerChangedEvent;
-class GroupChangedEvent;
-// TreeItem and TreeArea are declared in WONLobbyGUI.h.
-}
 
 // ServerListCtrl (R6 WONLobby round 13): the game list with filter combos and sortable columns, a lobbyctl.rs
 // object (srvlistctl.rs: the controls, the columns, the rows by game, the filters, the timer); the shell forwards
