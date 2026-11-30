@@ -28,17 +28,14 @@ use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUn
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
 use ee_sim::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
-use super::session_objs::{client_tail, server_tail};
 use super::msg_direct as md;
-use ee_sim::unit_ids::EEUnitGoalKind as GK;
-use ee_sim::units::player_econ::{
-    EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
-};
+use super::session_objs::{client_tail, server_tail};
 use super::wstr::{self, WStr};
 use super::{cptr, h, hf, hp, pa, ptr, Owned, O, P};
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
+use ee_sim::unit_ids::EEUnitGoalKind as GK;
 use ee_sim::units::cu_cargo::{
     EE_UNITS_CU_DO_REMOVE_RESEARCH, EE_UNITS_CU_DO_TOGGLE_JIT, EE_UNITS_CU_DO_UNLOAD_CARGO_NOW,
     EE_UNITS_CU_DO_UPDATE_JIT,
@@ -50,6 +47,9 @@ use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_body::game::ee_units_player_body;
 use ee_sim::units::player_body::{
     EE_UNITS_PLAYER_DO_CLEAR_SAVED_GROUP, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, EE_UNITS_PLAYER_DO_UNSELECT_ALL,
+};
+use ee_sim::units::player_econ::{
+    EE_UNITS_ECON_CAN_BUY, EE_UNITS_ECON_COUNT_QUEUED, EE_UNITS_ECON_QUEUE_IMPROVEMENT, EE_UNITS_ECON_REMOVE_QUEUED,
 };
 use ee_sim::units::player_rest::game::ee_units_player_rest;
 use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT;
@@ -617,7 +617,17 @@ fn improve_unit(m: P) {
         let owner = hp(O::UnPlayer, unit, &[]);
         let kind = get::<i32>(m, 2) as i64;
         let unit_type = ucf(unit_class(unit)).mUnitType as i64;
-        if md::player_econ(owner, EE_UNITS_ECON_CAN_BUY, 0, unit_type as c_long as i64, kind as c_long as i64, 0, 0.0, text.0) != 0 {
+        if md::player_econ(
+            owner,
+            EE_UNITS_ECON_CAN_BUY,
+            0,
+            unit_type as c_long as i64,
+            kind as c_long as i64,
+            0,
+            0.0,
+            text.0,
+        ) != 0
+        {
             let unit_type = ucf(unit_class(unit)).mUnitType as i32 as i64;
             md::player_econ(owner, EE_UNITS_ECON_QUEUE_IMPROVEMENT, 0, unit_type, kind as i32 as i64, 0, 0.0, 0);
         } else {
@@ -1234,8 +1244,27 @@ pub unsafe extern "C" fn ee_gamecpp_msg_player_act(i: *const i64, pl: *mut c_voi
             set_game_result(pl, 2);
         }
         EE_NETMSG_PACT_REMOVE_IMPROVEMENT => {
-            let queued = md::player_econ(pl, EE_UNITS_ECON_COUNT_QUEUED, 0, i[1] as i32 as i64, i[2] as c_long as i64, 0, 0.0, 0) as c_long != 0;
-            md::player_econ(pl, EE_UNITS_ECON_REMOVE_QUEUED, 0, i[1] as c_long as i64, i[2] as c_long as i64, queued as i64, 0.0, 0);
+            let queued = md::player_econ(
+                pl,
+                EE_UNITS_ECON_COUNT_QUEUED,
+                0,
+                i[1] as i32 as i64,
+                i[2] as c_long as i64,
+                0,
+                0.0,
+                0,
+            ) as c_long
+                != 0;
+            md::player_econ(
+                pl,
+                EE_UNITS_ECON_REMOVE_QUEUED,
+                0,
+                i[1] as c_long as i64,
+                i[2] as c_long as i64,
+                queued as i64,
+                0.0,
+                0,
+            );
         }
         EE_NETMSG_PACT_UPDATE_HELP => {
             let index = crate::gamecpp::records::world(world()).mCurrentPlayer as i64;
@@ -1500,15 +1529,11 @@ pub extern "C" fn ee_gamecpp_msg_group_command(
             i += 1;
             continue;
         }
-        let goal = if h(O::FxQueueGoalCount, unit, &[index as i64]) > 0 {
-            md::queue_back(unit, index as i64)
-        } else {
-            0
-        };
+        let goal =
+            if h(O::FxQueueGoalCount, unit, &[index as i64]) > 0 { md::queue_back(unit, index as i64) } else { 0 };
         if goal == 0
             || command == 0xb8
-            || ((command != 0xb9 || !md::goal_has_location(goal))
-                && (command != 0xba || !md::goal_has_location(goal)))
+            || ((command != 0xb9 || !md::goal_has_location(goal)) && (command != 0xba || !md::goal_has_location(goal)))
         {
             i += 1;
             continue;

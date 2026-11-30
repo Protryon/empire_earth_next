@@ -114,7 +114,9 @@ pub(crate) fn game_ui_show_commands(group: P) {
         let unit = crate::screens::main_group_ffi::selected_unit(group as *mut c_void);
         let f = get!(gEEGameUI)[1];
         // SAFETY: the `void (*)(EEUIFMGMainGroup*, EEUnit*)` the UI's static initialization stored
-        unsafe { core::mem::transmute::<*mut c_void, extern "C" fn(*mut c_void, *mut c_void)>(f)(group as *mut c_void, unit) };
+        unsafe {
+            core::mem::transmute::<*mut c_void, extern "C" fn(*mut c_void, *mut c_void)>(f)(group as *mut c_void, unit)
+        };
     }
     #[cfg(test)]
     let _ = group;
@@ -235,7 +237,12 @@ pub(crate) fn preload_post_class(load: bool, player: c_ulong, class: c_ulong) {
     let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
     // SAFETY: the live preloading object's first member
     let thread = unsafe { *preloading };
-    thread_post(thread, if load { 0x404 } else { 0x409 }, player as c_long as isize as usize, class as c_long as isize as usize);
+    thread_post(
+        thread,
+        if load { 0x404 } else { 0x409 },
+        player as c_long as isize as usize,
+        class as c_long as isize as usize,
+    );
 }
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).
