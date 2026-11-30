@@ -43,7 +43,7 @@ use crate::guistring;
 type WChar = u16;
 #[cfg(not(windows))]
 type WChar = u32;
-const WCHAR_SIZE: u32 = std::mem::size_of::<WChar>() as u32;
+pub(crate) const WCHAR_SIZE: u32 = std::mem::size_of::<WChar>() as u32;
 
 /// The host's ops, each one C++ statement (R6 WON round 34: the compound cases' decisions are the Rust's). `c` is a
 /// C++ object (a `ConfigObject*` for a config or resource group, an `Image*`, ...); texts are a pointer and a length;

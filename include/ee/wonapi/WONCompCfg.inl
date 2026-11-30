@@ -95,6 +95,10 @@ template<class T> static T CcGet(void* o, EeWonCcCall inCall, intptr_t b = 0, in
     return v;
 }
 typedef EeWonCcCall CcK;
+// a config kind's own hook (the game's: the original container and media config classes' overrides, R6 WON GUI round
+// 50; a world's answers -1): its answer, or -1 for the statements below
+enum class EeWonCfgHook { Init, PreParse, PostParse, NamedValue, Instruction };
+int CfgKindHook(ComponentConfig* c, EeWonCfgHook inHook, intptr_t a = 0, intptr_t b = 0);
 #define CC(k, ...) CcRun(this->mCfg, CcK::k, __VA_ARGS__)
 #define CC_GET(T, ...) CcGet<T>(this->mCfg, __VA_ARGS__)
 #define CC_P(s) (intptr_t)(s).data(), (intptr_t)(s).size()
@@ -104,7 +108,7 @@ static EeWonCcKey CcKey(const std::string& s) { EeWonCcKey k = {(const uint8_t*)
 template<class T> static intptr_t CcArg(const T& x) { return (intptr_t)&x; }
 
 ComponentConfig::ComponentConfig(EeWonCfgKind inKind) : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(false), mKind(inKind)
-{ this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost); }
+{ this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost); CfgKindHook(this, EeWonCfgHook::Init); }
 ComponentConfig::~ComponentConfig() { ee_won_cc_free(this->mCfg); }
 bool ComponentConfig::EndOfString() { return CC_GET(bool, CcK::EndOfString); }
 void ComponentConfig::EnsureComma() { CC(EnsureComma, 0); }
@@ -122,17 +126,19 @@ SmartPtr<RawImage> ComponentConfig::GetRawImageFromStr(const std::string& s) { r
 // lobby game list's NUMCOLUMNS first (its reader, LobbyNetCtrlHost.cpp, asks CfgOwnNamed for the rest)
 bool LobbyCfgNamed(ComponentConfig*, const std::string&, int&);
 bool CfgOwnNamed(ComponentConfig* c, const std::string& k, int& v) { return CcGet<bool>(c->mCfg, CcK::GetNamedValue, CC_P(k), (intptr_t)&v); }
-bool ComponentConfig::GetNamedValue(const std::string& k, int& v) { return this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
+bool ComponentConfig::GetNamedValue(const std::string& k, int& v)
+{ int r = CfgKindHook(this, EeWonCfgHook::NamedValue, (intptr_t)&k, (intptr_t)&v); return r >= 0 ? r != 0 : this->mKind == EeWonCfgKind::LobbyServerList ? LobbyCfgNamed(this, k, v) : CfgOwnNamed(this, k, v); }
 // the kind's predefined children (cfgkind.rs): a new config of the child's kind and the part
 bool ComponentConfig::GetPredefinedComponent(const std::string& n, ComponentConfig*& config, Component*& component)
 { return CC_GET(bool, CcK::Predefined, CcArg(CcKey(n)), (intptr_t)&config, (intptr_t)&component); }
 bool ComponentConfig::CallNamedFunction(const std::string& k, const std::vector<int>& p, int& v)
 { return CC_GET(bool, CcK::CallNamedFunction, CcArg(EeWonCcCallArgs{(const uint8_t*)k.data(), k.size(), p.empty() ? NULL : &p[0], p.size(), &v})); }
 // the base group included; a WON skin's config then makes the game's skin (the Windows look) when there is none
-bool ComponentConfig::PreParse(ConfigParser* p) { return CC_GET(bool, CcK::PreParse, (intptr_t)p); }
-bool ComponentConfig::PostParse(ConfigParser*) { this->SetDesiredSizeIfNecessary(); return true; }
+bool ComponentConfig::PreParse(ConfigParser* p) { int r = CfgKindHook(this, EeWonCfgHook::PreParse, (intptr_t)p); return r >= 0 ? r != 0 : CC_GET(bool, CcK::PreParse, (intptr_t)p); }
+bool ComponentConfig::PostParse(ConfigParser*) { if (CfgKindHook(this, EeWonCfgHook::PostParse) < 0) this->SetDesiredSizeIfNecessary(); return true; }
 void ComponentConfig::SetDesiredSizeIfNecessary() { CC(SetDesiredSize, 0); }
-bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t) { return CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
+bool ComponentConfig::HandleInstruction(ConfigParser* p, const std::string& t)
+{ int r = CfgKindHook(this, EeWonCfgHook::Instruction, (intptr_t)p, (intptr_t)&t); return r >= 0 ? r != 0 : CC_GET(bool, CcK::HandleInstruction, (intptr_t)p, CC_P(t)); }
 bool ComponentConfig::HandleValueInstruction(ConfigParser* p, const std::string& k, StringParser& v)
 { return CC_GET(bool, CcK::HandleValueInstruction, (intptr_t)p, CcArg(CcKey(k)), (intptr_t)&v); }
 Component* ComponentConfig::Fn386860(const std::string& n) { return (Component*)CC_GET(void*, CcK::ChildComponent, CC_P(n)); }
