@@ -1049,12 +1049,6 @@ EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
     return static_cast<EEUnit*>(static_cast<RTSUnit*>(ee_rts_world_unit(this, inUnitID)));
 }
 
-// RTSWorld's members (rts world.rs)
-void EEWorld::UpdatePlayerPopulationLimit(bool inRecount) { ee_rts_world_update_population_limit(this, inRecount); }
-void EEWorld::FlushQueuedPlacements() { ee_rts_world_flush_queued_placements(this); }
-void EEWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter) { ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
-void EEWorld::SetPlayer(long inIndex, EEPlayer* inPlayer) { ee_rts_world_set_player(this, inIndex, inPlayer); }
-
 // The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
 extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
@@ -1383,24 +1377,6 @@ double EEWorldOpF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     return 0.0;
 }
 
-// out of line from ee/EEWorld.h (its Rust function headers stay out of it)
-void EEWorld::Clear() { ee_gamecpp_world_clear(this); }
-void EEWorld::Reset() { ee_gamecpp_world_reset(this); }
-void EEWorld::SetNumPlayers(unsigned long inNumPlayers) { ee_gamecpp_world_set_count(this, false, inNumPlayers); }
-void EEWorld::SetPopulationLimit(unsigned long inLimit) { ee_gamecpp_world_set_count(this, true, inLimit); }
-void EEWorld::PlaceQueuedUnits() { ee_gamecpp_world_place_queued(this); }
-void EEWorld::ReleaseResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, -1); }
-void EEWorld::AddResourceUser(EEUnit* inUnit) { ee_gamecpp_world_resource_users(this, inUnit, 1); }
-void EEWorld::ScreenToWorld(const GE2DPoint& inPoint, GE3DPoint& outPoint) { ee_gamecpp_world_screen_to_world((const float(*)[2])&inPoint.mX, (float(*)[3])&outPoint.mX); }
-EEPlayer* EEWorld::GetPlayerBySlot(unsigned char inSlot) { return (EEPlayer*)ee_gamecpp_world_player_by_slot(this, inSlot); }
-void EEWorld::SetDiplomaticStance(unsigned long inPlayerID, long inOther, long inStance) { ee_gamecpp_world_set_stance(this, inPlayerID, inOther, inStance); }
-long EEWorld::PauseGame() { return ee_gamecpp_world_pause(true); }
-void EEWorld::RemoveDisconnectedPlayer(unsigned long inPlayer) { ee_gamecpp_world_remove_disconnected(this, inPlayer); }
-long EEWorld::UnpauseGame() { return ee_gamecpp_world_pause(false); }
-void EEWorld::StartGame(EEGameState* inState, bool inLocked) { ee_gamecpp_world_start_game(this, inState, inLocked); }
-void EEWorld::ActivateUnit(EEComplexUnit* inUnit) { ee_gamecpp_world_activate(inUnit); }
-void EEWorld::DeactivateUnit(EEComplexUnit* inUnit) { ee_gamecpp_world_deactivate(inUnit); }
-unsigned long EEWorld::GetResourceUsers(EEUnit* inUnit) { return ee_gamecpp_world_resource_users(this, inUnit, 0); }
 #undef P64
 #undef W
 #undef PL0
@@ -1841,8 +1817,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::WonNetDeleteDetached: ee_won_wonnet_free(std::exchange(gWonNet, nullptr));
         break;
     case O::UserInterfaceDelete: delete std::exchange(gUserInterface, nullptr);
-        break;
-    case O::WorldClear: gWorld.Clear();
         break;
     case O::GameStateClear: ee_gamecpp_state_clear(&gGameState);
         break;

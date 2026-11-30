@@ -1768,7 +1768,7 @@ shims! {
     fn sc_hk_reset_saved() = ee_screenscpp_sc_hk_reset_saved;
     fn sc_hk_group_button(form: usize, control: u32) = ee_screenscpp_sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
-    fn sc_cl_unpause() = ee_screenscpp_sc_cl_unpause;
+    fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     fn sc_mg_set_ui_state(form: usize, state: i32) = ee_screenscpp_sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
@@ -2837,7 +2837,7 @@ shims! {
     fn ug_prepare_save() = ee_screenscpp_ug_prepare_save;
     fn ug_save_scenario() -> i64 = ee_screenscpp_ug_save_scenario;
     fn ug_save_error() = ee_screenscpp_ug_save_error;
-    fn ug_max_players() = ee_screenscpp_ug_max_players;
+    fn ug_max_players() = cpp_direct::ug_max_players;
     fn ug_collect_computers() = ee_screenscpp_ug_collect_computers;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_state_clear() = cpp_direct::ug_state_clear;
@@ -2851,7 +2851,7 @@ shims! {
     fn ug_free_camera() -> bool = ee_screenscpp_ug_free_camera;
     fn ug_sim_run() -> bool = ee_screenscpp_ug_sim_run;
     fn ug_wait_preload() = cpp_direct::ug_wait_preload;
-    fn ug_world_clear() = ee_screenscpp_ug_world_clear;
+    fn ug_world_clear() = cpp_direct::ug_world_clear;
     fn ug_one_record() -> bool = ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = ee_screenscpp_ug_has_communications;
     fn ug_is_client() -> bool = ee_screenscpp_ug_is_client;

@@ -613,7 +613,6 @@ enum class EeGameCpp : uint32_t {
   MusicStop,
   SoundStopOneShots,
   CommDeleteDetached,
-  WorldClear,
   GameStateClear,
   WindowRaise,
   IsMouseResume,

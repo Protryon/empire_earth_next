@@ -698,7 +698,6 @@ pub enum EeGameCpp {
     MusicStop,
     SoundStopOneShots,
     CommDeleteDetached,
-    WorldClear,
     GameStateClear,
     WindowRaise,
     IsMouseResume,

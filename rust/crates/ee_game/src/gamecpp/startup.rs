@@ -680,7 +680,7 @@ pub extern "C" fn ee_gamecpp_startup_clear_game() {
     }
     let w = hp(O::WorldAddr, 0, &[]);
     h(O::WWriteLock, w, &[]);
-    h(O::WorldClear, 0, &[]);
+    super::world::clear_g_world();
     h(O::GameStateClear, 0, &[]);
     crate::physics::ee_physics_post(crate::gamecpp::globals::get!(gPhysics), 0x509);
     crate::gamecpp::records::g_fields().mGameScreenActive = false;
@@ -1262,7 +1262,7 @@ pub extern "C" fn ee_gamecpp_startup_delete_game_objects() {
     h(O::DeleteUIManager, 0, &[]);
     h(O::MouseRelease, 0, &[]);
     h(O::DeleteMouse, 0, &[]);
-    h(O::WorldClear, 0, &[]);
+    super::world::clear_g_world();
     if crate::gamecpp::globals::have!(gMiniMap) {
         h(O::MiniMapDelete, 0, &[]);
         super::globals::set!(gMiniMap, core::ptr::null_mut());

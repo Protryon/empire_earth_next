@@ -99,3 +99,19 @@ pub fn ug_state_clear() {
         core::ptr::addr_of_mut!(crate::gamecpp::global_objects::gGameState).cast(),
     );
 }
+
+/// `gWorld.UnpauseGame()` (game core 24: was EEScreens.cpp's shim).
+pub fn sc_cl_unpause() {
+    crate::gamecpp::world::ee_gamecpp_world_pause(false);
+}
+
+/// `gWorld.SetNumPlayers(gWorld.mMaxPlayers)` (game core 24: was EEUserInterface.cpp's shim).
+pub fn ug_max_players() {
+    let max = crate::gamecpp::records::world(world() as usize).mMaxPlayers;
+    crate::gamecpp::world::ee_gamecpp_world_set_count(world(), false, max as core::ffi::c_ulong);
+}
+
+/// `gWorld.Clear()` (game core 24: was EEUserInterface.cpp's shim).
+pub fn ug_world_clear() {
+    crate::gamecpp::world::clear_g_world();
+}

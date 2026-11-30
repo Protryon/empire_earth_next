@@ -407,6 +407,11 @@ pub extern "C" fn ee_gamecpp_world_destroy(w: *mut c_void) {
     h(O::WDeleteCalamityHelper, w, &[]);
 }
 
+/// `gWorld.Clear()` (game core 24: was the hosts' `WorldClear` cases).
+pub fn clear_g_world() {
+    ee_gamecpp_world_clear(core::ptr::addr_of_mut!(super::global_objects::gWorld).cast());
+}
+
 /// EEWorld::Clear: tears down the current game (the end statistics, the media, every unit, ghost, effect, calamity
 /// and manager, the minimap and active lists; campaign games back to the campaign screen).
 #[no_mangle]
