@@ -137,7 +137,6 @@ void EEPChecksum::GetChecksum(ESChecksum& ioChecksum) const
 // EESaveLoad 0x14d4fd use it), EELoadPersistent, the scenario flag GetIsLoadingScenario, EEGameState's map/effect/scenario
 // setters and the COMDATs first used here. EEPCalamityHelper.cpp / EEPChecksum.cpp come before it,
 // EEPMultiplayerHelper.cpp after. Unit flags: the exe module set.
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 // 0x531a40: set while Load reads a scenario (GetIsLoadingScenario's byte; provisional name)
 bool sLoadingScenario;
@@ -259,7 +258,6 @@ EEComplexUnit* EEFindLoadedGhost(unsigned long inID)
 int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EECommandLine.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // EEWorld.cpp
 extern bool sLoadingScenario;                                     // EEGameStateLoader.cpp
 std::vector<EECalamity*>* EEActiveCalamities();                   // EEPCalamityHelper.cpp
 void EEAfterLoadRust(void (*inRun)(uintptr_t), uintptr_t inData);  // EESaveLoad.cpp
@@ -381,8 +379,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrPlayerNamesSave: return HDR->mPlayerNames.Save(AFILE);
     case O::HdrDateLoad: return HDR->mDate.Load(AFILE);
     case O::HdrDateSave: return HDR->mDate.Save(AFILE);
-    case O::HdrOptionsLoad: return HDR->mGameOptions.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
+    case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
+    case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     // (EEPChecksumOp) The checksum's C++ calls and members (EEPCalamityHelper.cpp's EEPCalamityOp default; the end of lane C): one
@@ -704,7 +702,6 @@ long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVe
 UWideString gLoadSaveErrorMessage;
 
 
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);  // 0x148362 (EEWorld.cpp's prototype)
 
 #include "ee/EEStringIDs.h"
 #include "ee/EEPMultiplayerHelper.h"

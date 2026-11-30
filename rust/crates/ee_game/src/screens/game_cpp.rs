@@ -289,7 +289,7 @@ shims! {
     fn control_set_range_trigger(form: usize, control: u32, event: usize) = scr_direct::control_set_range_trigger;
     fn slider_event_add_string(event: usize, text: EeScreensShimText) = ee_screenscpp_slider_event_add_string;
     fn event_dereference(event: usize) = ee_screenscpp_event_dereference;
-    fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_set_game_view;
+    fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
     fn sound_object(id: u32) -> usize = ee_screenscpp_sound_object;
     fn sound_load_media(sound: usize) = ee_screenscpp_sound_load_media;
     fn sound_play(sound: usize) = ee_screenscpp_sound_play;
@@ -506,7 +506,7 @@ shims! {
     fn time_of_day(time: usize) = ee_screenscpp_time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = ee_screenscpp_settings_set_last_quick_save;
-    fn preferences_save() -> bool = ee_screenscpp_preferences_save;
+    fn preferences_save() -> bool = cpp_direct::preferences_save;
     fn send_save_to_all(name: EeScreensShimText) = ee_screenscpp_send_save_to_all;
     fn current_player() -> usize = ee_screenscpp_current_player;
     fn lead_unit_id(player: u64) -> u64 = scr_rec::lead_unit_id;
@@ -653,8 +653,8 @@ shims! {
     fn player_refresh_resource_centres(player: u32) = ee_screenscpp_player_refresh_resource_centres;
     fn player_refresh_town_groups(player: u32) = ee_screenscpp_player_refresh_town_groups;
     fn mini_map_redraw() = ee_screenscpp_mini_map_redraw;
-    fn ambient_enable_from_settings() = ee_screenscpp_ambient_enable_from_settings;
-    fn ambient_restart() = ee_screenscpp_ambient_restart;
+    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
+    fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
     fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
     fn world_options_set_map_type(name: EeScreensShimText) = ee_screenscpp_world_options_set_map_type;
     fn header_load_file(header: usize, file: usize) -> i32 = ee_screenscpp_header_load_file;
@@ -688,8 +688,8 @@ shims! {
     fn client_start_threads() = ee_screenscpp_client_start_threads;
     fn boot_client_new(id: i32) -> usize = ee_screenscpp_boot_client_new;
     fn music_pause() = ee_screenscpp_music_pause;
-    fn ambient_stop_sounds() = ee_screenscpp_ambient_stop_sounds;
-    fn ambient_pause() = ee_screenscpp_ambient_pause;
+    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
+    fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
     fn chat_log_clear() = uit_direct::chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = ee_screenscpp_civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
@@ -1768,7 +1768,7 @@ shims! {
     fn sc_hk_reset_saved() = ee_screenscpp_sc_hk_reset_saved;
     fn sc_hk_group_button(form: usize, control: u32) = ee_screenscpp_sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
-    fn sc_cl_unpause() = ee_screenscpp_sc_cl_unpause;
+    fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     fn sc_mg_set_ui_state(form: usize, state: i32) = ee_screenscpp_sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
@@ -1803,7 +1803,7 @@ shims! {
     fn sc_pgs_new_manager(form: usize) = ee_screenscpp_sc_pgs_new_manager;
     fn sc_pgs_is_bitmap(form: usize, control: u32) -> bool = obj_direct::sc_pgs_is_bitmap;
     fn sc_pgs_protocol() = ee_screenscpp_sc_pgs_protocol;
-    fn sc_preferences_save() -> i32 = ee_screenscpp_sc_preferences_save;
+    fn sc_preferences_save() -> i32 = cpp_direct::sc_preferences_save;
     fn sc_pdcs_fill(form: usize, control: u32) = ee_screenscpp_sc_pdcs_fill;
     // (the shim sweep: Rust called directly, by its symbol)
     fn world_pause(pause: bool) -> core::ffi::c_long = ee_gamecpp_world_pause;
@@ -1926,10 +1926,10 @@ shims! {
     fn rc_music_stop() = ee_screenscpp_rc_music_stop;
     fn rc_mouse_sensitivity(value: f32) = ee_screenscpp_rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_ui_manager_set_mouse_left_handed;
-    fn rc_apply_port() = ee_screenscpp_rc_apply_port;
+    fn rc_apply_port() = crate::gamecpp::preferences::apply_port_g_prefs;
     fn rc_mip_filter(mode: u32) = ee_screenscpp_rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
-    fn rc_ambient(enabled: bool) = ee_screenscpp_rc_ambient;
+    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = ee_screenscpp_rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = ee_screenscpp_rc_display_screens;
     fn rc_external_lobby() = ee_screenscpp_rc_external_lobby;
@@ -1949,7 +1949,7 @@ shims! {
     fn rc_le_bitmap_off(form: usize, control: u32) = ee_screenscpp_rc_le_bitmap_off;
     fn rc_le_ping(form: usize, control: u32, ping: f32) = ee_screenscpp_rc_le_ping;
     fn rc_le_disconnect() = ee_screenscpp_rc_le_disconnect;
-    fn rc_le_save_last_options() = ee_screenscpp_rc_le_save_last_options;
+    fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
     fn rc_le_start_ping() = ee_screenscpp_rc_le_start_ping;
     fn rc_le_rule(which: u32, arg: u32) -> u32 = ee_screenscpp_rc_le_rule;
     fn rc_go_request_pause() = ee_screenscpp_rc_go_request_pause;
@@ -2837,7 +2837,7 @@ shims! {
     fn ug_prepare_save() = ee_screenscpp_ug_prepare_save;
     fn ug_save_scenario() -> i64 = ee_screenscpp_ug_save_scenario;
     fn ug_save_error() = ee_screenscpp_ug_save_error;
-    fn ug_max_players() = ee_screenscpp_ug_max_players;
+    fn ug_max_players() = cpp_direct::ug_max_players;
     fn ug_collect_computers() = ee_screenscpp_ug_collect_computers;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
     fn ug_state_clear() = cpp_direct::ug_state_clear;
@@ -2851,7 +2851,7 @@ shims! {
     fn ug_free_camera() -> bool = ee_screenscpp_ug_free_camera;
     fn ug_sim_run() -> bool = ee_screenscpp_ug_sim_run;
     fn ug_wait_preload() = cpp_direct::ug_wait_preload;
-    fn ug_world_clear() = ee_screenscpp_ug_world_clear;
+    fn ug_world_clear() = cpp_direct::ug_world_clear;
     fn ug_one_record() -> bool = ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = ee_screenscpp_ug_has_communications;
     fn ug_is_client() -> bool = ee_screenscpp_ug_is_client;

@@ -327,8 +327,6 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::ScenarioReplaceUnit: gWorld.mScenarioManager->ReplaceUnit((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::EnvironmentTick: gWorld.mEnvironmentManager->Tick((unsigned long)a[0]);
-        break;
     case O::UnitNext: return P64(((RTSUnit*)p)->mTileNode->mNext);
     case O::UnitChecksum: return static_cast<EEUnit*>((RTSUnit*)p)->GetChecksum((unsigned long)a[0]);
     case O::UnitDump: static_cast<EEUnit*>((RTSUnit*)p)->OutOfSynchDump(FP(0), (unsigned long)a[1]);

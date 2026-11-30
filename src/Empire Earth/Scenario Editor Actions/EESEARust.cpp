@@ -142,7 +142,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_BUILD: gContinentManager.BuildRegions(gWorld.mMap); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_TERRAIN_AMBIENT: return EETerrainTable::Get(i[0])->mAmbientUnitChance > 0;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_INFLUENCE: gWorld.CreateInfluenceTable(gWorld.mMap); break;
-    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CAMERA: gWorld.mCameraControl.SetLocation(GE3DPoint(f[0], f[1], f[2]), true, true); break;
+    case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CAMERA: ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true); break;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOCAL_PLAYER: return (int32_t)gWorld.GetCurrentPlayer()->mPlayerID;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_DEFAULT_TERRAIN: return (int32_t)gDefaultTerrain;
     case EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_LOAD_MEDIA: gWorld.mPlayers[i[0]]->SetUnitClassMedia(gTechTree.GetData(i[1])->mUnitClass, 0x7f); break;
@@ -244,7 +244,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SLEEP: PlatSleep(1); return 0;
     case EE_SCREENS_SEAX_UI_LOCK: gUIManager->LockUIForCopyData(); return 0;
     case EE_SCREENS_SEAX_WORLD_WRITE_LOCK: gWorld.mLock->WriteLock(); return 0;
-    case EE_SCREENS_SEAX_WORLD_RESET: gWorld.Reset(); return 0;
+    case EE_SCREENS_SEAX_WORLD_RESET: ee_gamecpp_world_reset(&gWorld); return 0;
     case EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER: gWorld.SetScenarioManager(new EEScenarioManager); return 0;
     case EE_SCREENS_SEAX_NEW_ENVIRONMENT_MANAGER: gWorld.SetEnvironmentManager(new EEEnvironmentManager); return 0;
     case EE_SCREENS_SEAX_MAP_NEW: return (intptr_t)new EEMap(i[0], i[1], (unsigned long)i[2], i[3]);
@@ -282,7 +282,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_PLAYER_PENDING_COUNT: return (intptr_t)(unsigned long)ee_units_lists_len(static_cast<EEPlayer*>(p)->mLists, EE_UNITS_LISTS_PENDING);
     case EE_SCREENS_SEAX_PENDING: return (intptr_t)static_cast<EEUnit*>(static_cast<RTSUnit*>(ee_rts_player_pending_unit(static_cast<EEPlayer*>(p), i[0])));
     case EE_SCREENS_SEAX_UNIT_LOAD_MEDIA: static_cast<EEUnit*>(p)->LoadMedia(static_cast<EEUnit*>(p)->IsFoundation()); return 0;
-    case EE_SCREENS_SEAX_ADD_UNIT_ENTRY: gWorld.AddUnitEntry(static_cast<RTSUnit*>(ee_rts_player_pending_unit(static_cast<EEPlayer*>(p), i[0])), NULL); return 0;
+    case EE_SCREENS_SEAX_ADD_UNIT_ENTRY: ee_rts_world_add_unit_entry(&gWorld, ee_rts_player_pending_unit(static_cast<EEPlayer*>(p), i[0]), NULL); return 0;
     case EE_SCREENS_SEAX_UNIT_BUILT_LAND_BUILDING:
         return static_cast<EEUnit*>(p)->GetUnitClass()->IsLandBuilding() && static_cast<EEUnit*>(p)->GetComplexUnit()->mIsBuilt == true;
     case EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS: static_cast<EEPlayer*>(p)->LoadUnitClassButtons(static_cast<EEUnit*>(q)->GetUnitClass()->GetUnitType()); return 0;

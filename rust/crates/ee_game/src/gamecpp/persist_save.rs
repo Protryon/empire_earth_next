@@ -410,7 +410,7 @@ fn reload_saved_game(file: P) -> i64 {
         }
         // SAFETY: the game's preloading thread object
         crate::preload::ee_preload_wait_for_queue(unsafe { *std::ptr::addr_of!(super::globals::gDataPreLoading) });
-        h(O::WorldClear, 0, &[]);
+        super::world::clear_g_world();
         super::world::ee_gamecpp_world_start_game(hp(O::WorldAddr, 0, &[]) as *mut c_void, st as *mut c_void, true);
         h(O::PsStReset, st, &[]);
     }

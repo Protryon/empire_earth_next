@@ -698,7 +698,6 @@ pub enum EeGameCpp {
     MusicStop,
     SoundStopOneShots,
     CommDeleteDetached,
-    WorldClear,
     GameStateClear,
     WindowRaise,
     IsMouseResume,
@@ -736,7 +735,6 @@ pub enum EeGameCpp {
     Screen32BitDevice,
     Screen32BitTexture,
     GameSizeFromPreferences,
-    PrefSave,
     ScreenDesktopRect,
     PrefFullScreen,
     DisplayLogicalSize,
@@ -885,9 +883,6 @@ pub enum EeGameCpp {
     RoAmbientColor,
     RoAmbientCountTree,
     RoAmbientCountUnit,
-    RoAmbientFrameCountIncrement,
-    RoAmbientUpdate,
-    RoAmbientUpdateDue,
     RoBitmapDereference,
     RoCivilizationUnchanged,
     RoClassF170,
@@ -2166,7 +2161,6 @@ pub enum EeGameCpp {
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
     EwPhysicsSeed,
-    EwRecordStatistics,
     //
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,

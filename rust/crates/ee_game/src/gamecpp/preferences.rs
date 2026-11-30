@@ -215,6 +215,26 @@ pub extern "C" fn ee_gamecpp_prefs_load_options(prefs: *mut c_void) -> c_long {
     0
 }
 
+/// `&gGamePreferences`.
+fn g_prefs() -> *mut c_void {
+    core::ptr::addr_of_mut!(gobj::gGamePreferences).cast()
+}
+
+/// `gGamePreferences.Save()` (game core 24: was the hosts' `PrefSave` case and the screens' shims).
+pub fn save_g_prefs() -> c_long {
+    ee_gamecpp_prefs_save(g_prefs())
+}
+
+/// `EEApplyPortSettings(gGamePreferences.GetSettings())` (game core 24: was EEScreens.cpp's shim).
+pub fn apply_port_g_prefs() {
+    ee_gamecpp_prefs_apply_port((g_prefs() as P + gobj::PREFS_SETTINGS) as *mut c_void);
+}
+
+/// `gGamePreferences.SetLastGameOptions(gWorld.mLobbyOptions)` (game core 24: was EEScreens.cpp's shim).
+pub fn set_last_lobby_options() {
+    ee_gamecpp_prefs_set_last_options(g_prefs(), super::records::lobby_options_ptr() as *const c_void);
+}
+
 /// `Save`: every setting, then the game options -> the first failure (0 when every value was written).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_prefs_save(prefs: *mut c_void) -> c_long {

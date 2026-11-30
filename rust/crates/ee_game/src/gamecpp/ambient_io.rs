@@ -273,6 +273,29 @@ pub fn game_stop_sounds() {
     unsafe { ee_app_ambient_stop_sounds(m, c, x, ee_gamecpp_ambient_host, false) }
 }
 
+/// `gAmbientSoundManager.Pause()`: every sound stopped, the manager paused.
+pub fn game_pause() {
+    let (m, c, x) = game();
+    // SAFETY: as above
+    unsafe { ee_app_ambient_stop_sounds(m, c, x, ee_gamecpp_ambient_host, true) }
+}
+
+/// The render objects' frame (`++mFrameCount`), then whether an update is due (`IsUpdateDue`: the frame reached,
+/// enabled, not paused).
+pub fn game_count_frame() -> bool {
+    // SAFETY: the game's manager's record
+    let f = unsafe { &mut *game().0 };
+    f.mFrameCount = f.mFrameCount.wrapping_add(1);
+    f.mFrameCount >= f.mNextUpdateFrame && f.mIsEnabled && !f.mIsPaused
+}
+
+/// `gAmbientSoundManager.Update()`: one ambient update (the render objects' frame, when one is due).
+pub fn game_update() {
+    let (m, c, x) = game();
+    // SAFETY: as above
+    unsafe { ee_app_ambient_update(m, c, x, ee_gamecpp_ambient_host) }
+}
+
 /// `gAmbientSoundManager.Restart()`: unpaused, the next update straight away.
 pub fn game_restart() {
     // SAFETY: the game's manager's record
