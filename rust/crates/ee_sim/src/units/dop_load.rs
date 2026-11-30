@@ -395,7 +395,7 @@ pub fn live_apply<H: DopHost + ?Sized>(h: &mut H, unit: u64, id: i64, s: &EeUnit
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::dop_repair::game::Game;
     use std::os::raw::c_void;

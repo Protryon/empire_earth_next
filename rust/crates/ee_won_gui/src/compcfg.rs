@@ -275,6 +275,45 @@ fn msg<T>(parts: &[&[u8]]) -> R<T> {
     Err(CcErr::Msg(parts.concat()))
 }
 
+/// Where the game's configs keep the members the game's answers read (cfggame.rs; R6 WON GUI round 48: the offsets
+/// of the C++ classes, whose `std::string`s differ in size between the platforms' libraries).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct EeWonCfgAt {
+    /// `ConfigObject::mParent` (a `ConfigObject*`)
+    pub parent: usize,
+    /// `ComponentConfig::mComponent` (a SmartPtr: one pointer)
+    pub component: usize,
+    /// `ComponentConfig::mHasSetWidth` (then `mHasSetHeight`, `mHaveInitedComponents`: three bools)
+    pub flags: usize,
+    /// `ComponentConfig::mKind` (an `EeWonCfgKind`)
+    pub kind: usize,
+    /// `ContainerConfig::mContainer`, `mLayoutRef` (pointers), `mLayoutInstruction` and `mLayoutParams` (ints)
+    pub container: usize,
+    pub layout_ref: usize,
+    pub layout_instruction: usize,
+    pub layout_params: usize,
+}
+
+static CFG_AT: std::sync::Mutex<Option<EeWonCfgAt>> = std::sync::Mutex::new(None);
+
+/// Registers the game's config member offsets (WindowManager.cpp at static initialisation).
+///
+/// # Safety
+/// `at` points at the offsets.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_cfg_members_register(at: *const EeWonCfgAt) {
+    if let Ok(mut s) = CFG_AT.lock() {
+        // SAFETY: the contract
+        *s = Some(unsafe { *at });
+    }
+}
+
+/// The game's config member offsets, None before the registration (the drivers register none).
+pub(crate) fn cfg_at() -> Option<EeWonCfgAt> {
+    *CFG_AT.lock().ok()?
+}
+
 /// A host and the frame of the C++ call being answered.
 #[derive(Clone, Copy)]
 pub struct Cx {
@@ -284,6 +323,10 @@ pub struct Cx {
 
 impl Cx {
     fn op(&self, op: EeWonCcOp, c: *mut c_void, a: isize, b: isize, d: isize, e: isize) -> R<isize> {
+        // the host's one-statement cases on the game's objects (R6 WON GUI round 48)
+        if let Some(r) = crate::cfggame::cc_op(op, c, a, b, || self.call(EeWonCcOp::CompOf, c, 0, 0, 0, 0)) {
+            return Ok(r);
+        }
         let mut ok = true;
         let f = self.host.expect("compcfg: no host");
         // SAFETY: the host's contract (its objects are the C++ ones handed to us)
@@ -1080,6 +1123,8 @@ pub(crate) enum Make {
     Shell(crate::shell::EeWonShellKind, [isize; 3]),
     SkinTab,
     Skin(crate::skinobj::EeWonSkinGet),
+    /// A component Rust makes (compmade.rs: a plain Component, LayoutPoint or Container; the game's).
+    Made(crate::compmade::EeWonMadeClass),
 }
 
 fn control_ids() -> std::sync::MutexGuard<'static, NoCaseMap<i32>> {
@@ -1168,6 +1213,7 @@ fn allocate(cx: &Cx, ty: &[u8]) -> R<Option<[*mut c_void; 2]>> {
         Make::Fn(0) | Make::Kind(_) => Ok(0),
         Make::Fn(f) => cx.op(EeWonCcOp::AllocComp, std::ptr::null_mut(), f as isize, 0, 0, 0),
         Make::Shell(k, a) => shell(k, a),
+        Make::Made(k) => made(crate::compmade::new_of(k)),
         Make::SkinTab => {
             shell(crate::shell::EeWonShellKind::WonTabCtrl, [crate::skinobj::ee_won_skin_global() as isize, 0, 0])
         }

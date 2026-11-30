@@ -33,8 +33,8 @@ public:
     virtual void Clear() { ee_units_dop_more(EE_UNITS_DOPX_DO_CLEAR, this, 0, 0); }                   // +0x50 0x1f1fc2
 
 
-    GETransformation mTransformation;       // +0x10 (the unit's location; Initialize, Virtual34)
-    // +0x50 mModel .. +0x6c mIsFoundation: the record EeUnitsComplexDopFields (ee_sim units obj_fields.rs)
+    // mModel .. mIsFoundation and mTransformation (the unit's location; Initialize, Virtual34): the record
+    // EeUnitsComplexDopFields (ee_sim units obj_fields.rs)
 };
 
 #endif

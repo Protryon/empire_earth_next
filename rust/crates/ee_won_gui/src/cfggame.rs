@@ -1,0 +1,390 @@
+//! The game's answers to the config hosts' one-statement cases (R6 WON GUI round 48: WONCompCfg.inl's CcHost and
+//! CcPart, WONCfgTable.inl's setters): each the original statement on the game's live objects, through their Rust
+//! objects (registry.rs), Component's call (compobj.rs) and the members Rust lays out (compmem.rs, records.rs). The
+//! drivers' worlds keep those cases (tests/won/drv/won_drv_CompCfg_Game.inl, won_drv_CfgTab_Game.inl): everything
+//! here answers only in the game itself (`is_real_game`).
+
+use std::ffi::c_void;
+
+use crate::cfgkind::EeWonCfgPart as P;
+use crate::cfgset::EeWonCfgArg as A;
+use crate::cfgtab::*;
+use crate::compcfg::EeWonCcOp as O;
+use crate::compobj::EeWonCompCall as K;
+use crate::records::{EE_WON_BROWSER_VIEW_AT, EE_WON_COMPONENT_SIZE};
+use crate::registry::{find, EeWonGuiKind as G};
+
+const PTR: usize = std::mem::size_of::<usize>();
+
+/// The call `k` on the game's component `c` (its dispatch).
+fn kc(c: isize, k: K, a: isize, b: isize, cc: isize) -> isize {
+    // SAFETY: the game's live component (the ops' contracts); the call re-enters through Component's entry
+    unsafe { crate::compobj::ee_won_comp_call(c as *mut c_void, crate::compobj::host(), k, a, b, cc) }
+}
+
+/// `c`'s Rust object of `kind` as its type.
+fn obj<'a, T>(c: isize, kind: G) -> Option<&'a T> {
+    // SAFETY: the game's live widget `c`; `T` is the type `kind` names
+    unsafe { crate::registry::get::<T>(c, kind) }
+}
+
+/// A pointer member of the game's object `c` at `at`.
+fn member(c: isize, at: usize) -> isize {
+    // SAFETY: a live object with a pointer member there (the callers')
+    unsafe { *((c as usize + at) as *const isize) }
+}
+
+/// `WONShell::Op(c, op, a)`: 0 for a widget that is not a shell.
+fn shell_op(c: isize, op: crate::shell::EeWonShellOp, a: isize) -> isize {
+    let s = find(c, G::Shell) as *const crate::shell::EeWonShell;
+    if s.is_null() {
+        return 0;
+    }
+    // SAFETY: the widget's live shell
+    unsafe { crate::shell::ee_won_shell_op(s, op, a, 0) }
+}
+
+/// The part `p` of the game's component `c` (CcPart): a combo box's list and edit, a scrollbar's pieces, a tab
+/// control's page layout, a page view's text, a scroller's bars and area, a shell kind's header or label.
+fn part(c: isize, p: P) -> isize {
+    use crate::barobj::{EeWonBarCall as B, EeWonScrollbar};
+    use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as S};
+    let bar = |i: isize| obj::<EeWonScrollbar>(c, G::Bar).map_or(0, |b| b.call(B::GetPart, i, 0, 0));
+    let scroller = |s: S, a: isize| obj::<EeWonScroller>(c, G::Scroller).map_or(0, |x| x.call(s, a, 0, 0));
+    match p {
+        P::ComboList => crate::comboobj::game_part(c, crate::comboobj::PART_LIST_AREA).unwrap_or(0),
+        P::ComboEdit => crate::comboobj::game_part(c, 0).unwrap_or(0),
+        P::UpArrow => bar(0),
+        P::DownArrow => bar(1),
+        P::ScrollRect => bar(2),
+        P::Thumb => bar(3),
+        P::TabLayout => crate::gamefwd::member(c, |at| at.tab_container_layout).map_or(0, |m| member(m as isize, 0)),
+        P::HtmlView => member(c, EE_WON_BROWSER_VIEW_AT),
+        P::HorzBar => scroller(S::GetScrollbar, 0),
+        P::VertBar => scroller(S::GetScrollbar, 1),
+        P::ScrollAreaOf => scroller(S::GetScrollArea, 0),
+        P::Header => shell_op(c, crate::shell::EeWonShellOp::GetHeader, 0),
+        P::EtchedLabel => shell_op(c, crate::shell::EeWonShellOp::GetLabel, 0),
+    }
+}
+
+/// CcHost's op `op` in the game (`c` its object, `a`, `b` its arguments; `comp_of` the config's `mComponent`),
+/// None for an op the C++ host answers.
+pub(crate) fn cc_op(op: O, c: *mut c_void, a: isize, b: isize, comp_of: impl Fn() -> isize) -> Option<isize> {
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    let rf = |hold: bool| crate::gamewin::rf(c as isize, hold);
+    let z = |_: isize| 0;
+    Some(match op {
+        // the references (a config, an image, a font, a sound and a component are each a RefCount)
+        O::CfgAddRef | O::ImageAddRef | O::FontAddRef | O::SoundAddRef | O::CompAddRef => rf(true)?,
+        O::CfgRelease | O::ImageRelease | O::FontRelease | O::SoundRelease | O::CompRelease => rf(false)?,
+        // `c->mComponent->Left()` .. `Height()`: its bounds
+        O::CompLeft => crate::compmem::left(comp_of()) as isize,
+        O::CompRight => crate::compmem::right(comp_of()) as isize,
+        O::CompTop => crate::compmem::top(comp_of()) as isize,
+        O::CompBottom => crate::compmem::bottom(comp_of()) as isize,
+        O::CompWidth => crate::compmem::width(comp_of()) as isize,
+        O::CompHeight => crate::compmem::height(comp_of()) as isize,
+        // `GetDesiredSize(w, h)` into the ints at `a`, `SetSize(a, b)`, `SetWantGrabBG(true)`
+        O::CompDesired => z(kc(comp_of(), K::DesiredSize, a, a + 4, 0)),
+        O::CompSetSize => z(kc(comp_of(), K::SetSize, a, b, 0)),
+        O::CompWantGrab => z(kc(comp_of(), K::SetFlags, 0x100, 1, 0)),
+        O::CompPart => {
+            // SAFETY: an `EeWonCfgPart` the reader passed
+            part(c as isize, unsafe { std::mem::transmute::<i32, P>(a as i32) })
+        }
+        O::CompFrameBorder => shell_op(c as isize, crate::shell::EeWonShellOp::GetFrameBorder, a),
+        // the config's own members (`mParent`, `mKind`, the three flags, `mComponent`)
+        O::Parent => member(c as isize, at()?.parent),
+        O::SetParent => z(put(c as isize, at()?.parent, a)),
+        O::Kind => i32_at(c as isize, at()?.kind) as isize,
+        O::Flag => isize::from(flag(c as isize, a)?),
+        O::SetFlag => z(set_flag(c as isize, a, b != 0)?),
+        O::CompOf => member(c as isize, at()?.component),
+        // `static_cast<ConfigObject*>((ComponentConfig*)c)`: single inheritance
+        O::AsObject => c as isize,
+        _ => return None,
+    })
+}
+
+/// The game's config member offsets.
+fn at() -> Option<crate::compcfg::EeWonCfgAt> {
+    crate::compcfg::cfg_at()
+}
+/// `*(c + at) = v` (a pointer member).
+fn put(c: isize, at: usize, v: isize) -> isize {
+    // SAFETY: a live config's pointer member at its registered offset
+    unsafe { *((c as usize + at) as *mut isize) = v };
+    0
+}
+fn i32_at(c: isize, at: usize) -> i32 {
+    // SAFETY: a live config's int member at its registered offset
+    unsafe { *((c as usize + at) as *const i32) }
+}
+fn put_i32_at(c: isize, at: usize, v: i32) -> isize {
+    // SAFETY: as `i32_at`
+    unsafe { *((c as usize + at) as *mut i32) = v };
+    0
+}
+/// Config `c`'s flag `i` (0 `mHasSetWidth`, 1 `mHasSetHeight`, else `mHaveInitedComponents`).
+fn flag(c: isize, i: isize) -> Option<bool> {
+    let at = at()?.flags + if i == 0 || i == 1 { i as usize } else { 2 };
+    // SAFETY: a live config's bool member
+    Some(unsafe { *((c as usize + at) as *const bool) })
+}
+fn set_flag(c: isize, i: isize, v: bool) -> Option<isize> {
+    let at = at()?.flags + if i == 0 || i == 1 { i as usize } else { 2 };
+    // SAFETY: as `flag`
+    unsafe { *((c as usize + at) as *mut bool) = v };
+    Some(0)
+}
+
+/// The table setter `setter` (`table << 8 | n`) in the game over the host's frame: true when it is one of these and
+/// ran (the rest are the C++ host's apply).
+pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
+    if !crate::compobj::is_real_game() {
+        return false;
+    }
+    let arg = |w: A, s: i32| (host.arg)(host.ctx, w, s);
+    let i = |s: i32| arg(A::Int, s) as i32;
+    let comp = || arg(A::Component, 0);
+    let key = |t: i32, n: i32| t << 8 | n;
+    let s = setter;
+    let c = comp();
+    if c == 0 {
+        return false;
+    }
+    let on = |n: i32| isize::from(i(n) != 0);
+    let put_i32 = |at: usize, v: i32| {
+        // SAFETY: the configured component's own int member at `at` (its kind's class)
+        unsafe { *((c as usize + at) as *mut i32) = v };
+    };
+    let put_bool = |at: usize, v: bool| {
+        // SAFETY: as above, a bool
+        unsafe { *((c as usize + at) as *mut bool) = v };
+    };
+    let t = EE_WON_CFG_T_COMPONENT;
+    match s {
+        _ if s == key(t, 2) => crate::compmem::set_control_id(c, i(0)),
+        _ if s == key(t, 9) => {
+            let level = if arg(A::IntCount, 0) > 1 { i(1) } else { 4 };
+            kc(c, K::SetTranslucentColor, i(0) as isize, level as isize, 0);
+        }
+        _ if s == key(t, 11) => {
+            kc(c, K::SetDesiredSize, i(0) as isize, i(1) as isize, 0);
+        }
+        _ if s == key(t, 12) => {
+            kc(c, K::SetDesiredWidth, i(0) as isize, 0, 0);
+        }
+        _ if s == key(t, 13) => {
+            kc(c, K::SetDesiredHeight, i(0) as isize, 0, 0);
+        }
+        _ if s == key(t, 14) => {
+            let wh = [i(2), i(3)];
+            kc(c, K::SetPosSize, i(0) as isize, i(1) as isize, wh.as_ptr() as isize);
+        }
+        _ if s == key(t, 15) => {
+            kc(c, K::SetEnabled, on(0), 0, 0);
+        }
+        _ if s == key(t, 16) => {
+            kc(c, K::SetVisible, on(0), 0, 0);
+        }
+        _ if s == key(t, 19) => {
+            kc(c, K::SetFlags, i(1) as isize, on(0), 0);
+        }
+        // RectangleComponent's colours, ImageComponent's tile and stretch flags (their members after Component's)
+        _ if s == key(EE_WON_CFG_T_RECT, 0) => put_i32(EE_WON_COMPONENT_SIZE, i(0)),
+        _ if s == key(EE_WON_CFG_T_RECT, 1) => put_i32(EE_WON_COMPONENT_SIZE + 4, i(0)),
+        _ if s == key(EE_WON_CFG_T_IMAGECOMP, 1) => put_bool(EE_WON_COMPONENT_SIZE + PTR, i(0) != 0),
+        _ if s == key(EE_WON_CFG_T_IMAGECOMP, 2) => put_bool(EE_WON_COMPONENT_SIZE + PTR + 1, i(0) != 0),
+        // the text colours and the disabled-colour flag of the list, input box and text area records
+        // SAFETY (the three blocks): the configured widget of the kind's class
+        _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },
+        _ if s == key(EE_WON_CFG_T_INPUT, 8) => unsafe { (*crate::records::input_box(c)).mTextColor = i(0) as u32 },
+        _ if s == key(EE_WON_CFG_T_INPUT, 9) => unsafe { (*crate::records::input_box(c)).mDisabledTextColor = i(0) },
+        _ if s == key(EE_WON_CFG_T_INPUT, 13) => unsafe {
+            (*crate::records::input_box(c)).mUseDisabledColors = i(0) != 0
+        },
+        _ if s == key(EE_WON_CFG_T_TEXTAREA, 4) => unsafe { (*crate::records::text_area(c)).mTextColor = i(0) },
+        // the page view's record (its `mRust`, after the view)
+        _ if s == key(EE_WON_CFG_T_BROWSER, 0)
+            || s == key(EE_WON_CFG_T_BROWSER, 1)
+            || s == key(EE_WON_CFG_T_BROWSER, 2) =>
+        {
+            use crate::browserobj::EeWonBrowserCall as Bc;
+            let b = member(c, EE_WON_BROWSER_VIEW_AT + PTR) as *const crate::browserobj::EeWonBrowser;
+            let (call, a) = match s & 0xff {
+                0 => (Bc::SetTransparent, 1),
+                1 => (Bc::SetScroller, arg(A::Comp, 0)),
+                _ => (Bc::SetFontSize, i(0) as isize),
+            };
+            // SAFETY: the page view's live Rust record
+            unsafe { crate::browserobj::ee_won_browser_call(b, call, a, 0, 0, 0, 0) };
+        }
+        // `SetDefaultButton(static_cast<Button*>(c[0]))`
+        _ if s == key(EE_WON_CFG_T_DIALOG, 4) => {
+            let Some(d) = obj::<crate::dialogobj::EeWonDialog>(c, G::Dialog) else { return false };
+            d.call(crate::dialogobj::EeWonDlgCall::SetDefaultButton, arg(A::Comp, 0), 0, 0);
+        }
+        // the WON list control's list (its scroll area, a MultiListArea)
+        _ if s == key(EE_WON_CFG_T_WLISTCTRL, 1)
+            || s == key(EE_WON_CFG_T_WLISTCTRL, 2)
+            || s == key(EE_WON_CFG_T_WLISTCTRL, 3) =>
+        {
+            use crate::scrollerobj::{EeWonScroller, EeWonScrollerCall as Sc};
+            let Some(sc) = obj::<EeWonScroller>(c, G::Scroller) else { return false };
+            let area = sc.call(Sc::GetScrollArea, 0, 0, 0);
+            if s & 0xff == 3 {
+                let Some(l) = obj::<crate::listobj::EeWonList>(area, G::List) else { return false };
+                l.call(crate::listobj::EeWonListCall::SetListFlags, i(1) as isize, on(0), 0);
+            } else {
+                use crate::multiobj::EeWonMultiCall as M;
+                let Some(m) = obj::<crate::multiobj::EeWonMulti>(area, G::Multi) else { return false };
+                m.call(if s & 0xff == 1 { M::SetNumColumns } else { M::SetDynamicSizeColumn }, i(0) as isize, 0, 0);
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The table reader's frame-free ops (WONCfgTable.inl's CfgTabOp) in the game, None for the C++ host's.
+pub(crate) fn tab_op(
+    frame: *mut c_void,
+    op: crate::cfgcomp::EeWonCfgTabOp,
+    x: isize,
+    y: isize,
+    z: isize,
+) -> Option<isize> {
+    use crate::cfgcomp::EeWonCfgTabOp as T;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    // the frame's config (`CfgTabFrame::mConfig`, its first member), its component and (a container kind's) layout
+    // state
+    let cfg = || member(frame as isize, 0);
+    let comp = || Some(member(cfg(), at()?.component));
+    let zz = |_: isize| 0;
+    Some(match op {
+        T::CompLeft => crate::compmem::left(comp()?) as isize,
+        T::CompTop => crate::compmem::top(comp()?) as isize,
+        T::CompWidth => crate::compmem::width(comp()?) as isize,
+        T::CompHeight => crate::compmem::height(comp()?) as isize,
+        T::CompSetPos => zz(kc(comp()?, K::SetPos, x, y, 0)),
+        T::CompSetSize => zz(kc(comp()?, K::SetSize, x, y, 0)),
+        T::CompSizeAtLeast => zz(kc(comp()?, K::SetSizeAtLeast, x, y, 0)),
+        T::RequestFocus => zz(kc(comp()?, K::RequestFocus, 0, 0, 0)),
+        T::SetHasWidth => set_flag(cfg(), 0, x != 0)?,
+        T::SetHasHeight => set_flag(cfg(), 1, x != 0)?,
+        T::LayoutInstruction => i32_at(cfg(), at()?.layout_instruction) as isize,
+        T::SetLayoutInstruction => put_i32_at(cfg(), at()?.layout_instruction, x as i32),
+        T::LayoutParam => i32_at(cfg(), at()?.layout_params + 4 * x.clamp(0, 3) as usize) as isize,
+        T::SetLayoutParam => put_i32_at(cfg(), at()?.layout_params + 4 * x.clamp(0, 3) as usize, y as i32),
+        T::LayoutRef => member(cfg(), at()?.layout_ref),
+        // `mContainer->EnableLayoutInstructions(x, y != 0)`
+        T::EnableLayout => {
+            let ct = crate::compmem::get(member(cfg(), at()?.container)).ct as *const crate::ctobj::EeWonContainer;
+            // SAFETY: the config's container's live Rust container
+            zz(unsafe {
+                crate::ctobj::ee_won_ct_layout_call(
+                    ct,
+                    crate::layoutobj::EeWonLayoutMgrCall::EnableInstructions,
+                    x,
+                    isize::from(y != 0),
+                    0,
+                )
+            })
+        }
+        // `WONSkinSet((EeWonSkinSlot)x, (int)y, (Component*)z)`
+        T::SkinSet => {
+            let slot = u32::try_from(x).ok()?;
+            // SAFETY: a slot the reader names (`EeWonSkinSlot`, repr(u32))
+            let slot = unsafe { std::mem::transmute::<u32, crate::skinobj::EeWonSkinSlot>(slot) };
+            // SAFETY: the game's skin
+            unsafe {
+                crate::skinobj::ee_won_skin_set(crate::skinobj::ee_won_skin_global(), slot, y as i32, z as *mut c_void)
+            };
+            0
+        }
+        // `((WONButton*)x)->SetButtonFlags(8, true)`
+        T::RadioFlag => {
+            obj::<crate::btnobj::EeWonButton>(x, G::Button)?.call(crate::btnobj::EeWonBtnCall::SetButtonFlags, 8, 1, 0);
+            0
+        }
+        // `WONShell::Op((Component*)x, SetSkin, 0)`
+        T::ShellSetSkin => {
+            shell_op(x, crate::shell::EeWonShellOp::SetSkin, 0);
+            0
+        }
+        // `WONCompCast<ScrollArea>((Component*)x) != NULL`: every scroll area has its pane
+        T::IsScrollArea => isize::from(x != 0 && !find(x, G::Pane).is_null()),
+        _ => return None,
+    })
+}
+
+/// The config bodies' one-statement ops (WONCfgBody.inl's CfgBodyHost) in the game: `k` the config, `member` the
+/// host's member reads (its component, font and image); None for the C++ host's.
+pub(crate) fn body_op(
+    op: crate::cfgbody::EeWonCfgBodyOp,
+    k: isize,
+    x: isize,
+    y: isize,
+    host_member: impl Fn(crate::cfgbody::EeWonCfgBodyOp, isize) -> isize,
+) -> Option<isize> {
+    use crate::cfgbody::EeWonCfgBodyOp as B;
+    if !crate::compobj::is_real_game() {
+        return None;
+    }
+    // `((ComponentConfig*)x)->mParent` (single inheritance), `->mComponent.get()`
+    if op == B::CfgParent {
+        return Some(member(x, at()?.parent));
+    }
+    if op == B::CfgComponent {
+        return Some(member(x, at()?.component));
+    }
+    // the button kind's component (`k->mComponent.get()`)
+    let comp_at = at()?.component;
+    let btn = || member(k, comp_at);
+    let image = || {
+        // SAFETY: the image config's live image handle (or none)
+        unsafe { crate::imgobj::image_of(host_member(B::ImagePtr, 0)) }
+    };
+    Some(match op {
+        B::BtnWidth => crate::compmem::width(btn()) as isize,
+        B::BtnHeight => crate::compmem::height(btn()) as isize,
+        B::BtnDesired => {
+            kc(btn(), K::DesiredSize, x, x + 4, 0);
+            0
+        }
+        B::BtnSetSize => {
+            kc(btn(), K::SetSize, x, y, 0);
+            0
+        }
+        // `((Component*)x)->GetOwnColorScheme()`
+        B::OwnScheme => kc(x, K::OwnColorScheme, 0, 0, 0),
+        // the font config's font's height (its platform font, `Font::mRust`)
+        B::FontHeight => {
+            let f = host_member(B::FontPtr, 0);
+            let rust = member_at(f, crate::records::EE_WON_FONT_RUST_AT) as *const crate::platfont::EeWonPlatFont;
+            if rust.is_null() {
+                return Some(0);
+            }
+            // SAFETY: the config's live font's platform font
+            unsafe { crate::platfont::ee_won_plat_font_metric(rust, 0) as isize }
+        }
+        // the image config's image's size (`unsigned short`)
+        B::ImgWidth => image()?.width() as u16 as isize,
+        B::ImgHeight => image()?.height() as u16 as isize,
+        _ => return None,
+    })
+}
+
+/// A pointer member of the object `c` at `at` (0 for no object).
+fn member_at(c: isize, at: usize) -> isize {
+    if c == 0 {
+        return 0;
+    }
+    member(c, at)
+}

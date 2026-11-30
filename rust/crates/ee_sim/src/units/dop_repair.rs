@@ -734,6 +734,13 @@ pub(crate) mod game {
         }
     }
 
+    /// `GetModel()->GetNumParts()` of the live complex unit `unit` (the host's statement: the model's parts are a C++
+    /// vector).
+    pub(crate) fn model_parts(unit: u64) -> i64 {
+        // SAFETY: a live complex unit (the statement reads its model)
+        unsafe { ee_units_dop_host(EE_UNITS_DOP_MODEL_PARTS, unit as usize as *mut c_void, 0, 0, 0) }
+    }
+
     /// `EEComplexUnit::RepairPointers(major, minor)` on `unit`.
     ///
     /// # Safety

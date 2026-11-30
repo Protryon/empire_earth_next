@@ -149,6 +149,18 @@ fn calls(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> Opti
     // as the members passed them on
     unsafe {
         match op {
+            // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
+            EE_UNITS_CLS_MV_BOUNDED | EE_UNITS_CLS_MV_PUSH_BOUNDED => {
+                use crate::world::unit_arrays::RawArray;
+                let tiles = &mut (*((a as usize + crate::world::heads::COMPLEX_UNIT_FIELDS)
+                    as *mut EeUnitsComplexUnitFields))
+                    .mBoundedPathTiles;
+                if op == EE_UNITS_CLS_MV_BOUNDED {
+                    tiles.clear();
+                } else {
+                    tiles.push(crate::world::unit_fields::EeUnitsTilePoint { mX: io.a as c_long, mY: io.b as c_long });
+                }
+            }
             EE_UNITS_CLS_MV_IGNORE_TARGET => {
                 ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, u, o, 0);
             }

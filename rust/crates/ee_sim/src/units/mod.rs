@@ -72,6 +72,7 @@ pub mod cu_world;
 pub mod dm_body;
 pub mod dm_dop;
 mod dm_group_view;
+mod dop_contacts;
 pub mod dop_file;
 mod dop_fwd_view;
 pub mod dop_load;
@@ -227,6 +228,9 @@ pub mod uh_body;
 pub mod unit_bulk;
 pub mod unit_class_fields;
 pub mod unit_fields;
+/// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)
+/// cbindgen:ignore
+pub mod unit_file;
 pub mod unit_geom;
 pub mod unit_load;
 pub mod unit_save;
