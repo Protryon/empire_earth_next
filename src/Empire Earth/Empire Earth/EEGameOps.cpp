@@ -92,7 +92,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxClearGoals: ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, CX, (long)a[0], 0, 0);
         break;
-    case O::CxSetDisabled: CX->SetDisabled(a[0] != 0, (long)a[1]);
+    case O::CxSetDisabled: ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, CX, a[0] != 0, (long)a[1], 0);
         break;
     case O::CxStartAction: ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, CX, (long)a[0], 0, 0);
         break;
@@ -112,7 +112,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::CxIsCarried: return CX->IsCarried();
     case O::CxOutermostCarrier: return P64((EEComplexUnit*)ee_units_cu_outermost_carrier(CX));
     case O::CxWaypointCount: return (int64_t)CX->mWaypoints.size();
-    case O::CxNextWaypoint: return CX->NextWaypoint();
+    case O::CxNextWaypoint: return ee_units_waypoints_next((uint64_t)(uintptr_t)CX);
     case O::CxGetPathStart: return (long)ee_units_waypoints_start(CX->mWaypoints.mList, &(PT(0)).mX, (float*)a[1]);
     case O::CxDropPath: ee_units_waypoints_drop((uint64_t)(uintptr_t)CX);
         break;
@@ -127,7 +127,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::CxSetGoal: ee_units_unit_set_goal((uint64_t)(uintptr_t)CX, (uint64_t)(uintptr_t)((EEUnitGoal*)a[0]), a[1] != 0, (int32_t)((long)a[2]));
         break;
-    case O::CxSetVelocity: CX->SetVelocity(f[0]);
+    case O::CxSetVelocity: ee_units_cu_set_velocity(CX, CX, f[0]);
         break;
     case O::CxSetProjectileStart: CX->SetProjectileStart(PT(0));
         break;

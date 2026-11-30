@@ -337,8 +337,8 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_REFERENCE: static_cast<EEComplexUnit*>(p)->Reference(); return 0;
     case EE_SCREENS_SEAX_CREATE_AT: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(*reinterpret_cast<GETransformation*>(t), i[0], false, NULL);
     case EE_SCREENS_SEAX_CREATE_AT_WORLD: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(gWorld.mTransformation, i[0], false, NULL);
-    case EE_SCREENS_SEAX_UNIT_CLOAKABLE: static_cast<EEUnit*>(p)->GetComplexUnit()->SetCloakableChain(true); return 0;
-    case EE_SCREENS_SEAX_UNIT_CLOAKED: static_cast<EEUnit*>(p)->GetComplexUnit()->SetCloakedChain(true); return 0;
+    case EE_SCREENS_SEAX_UNIT_CLOAKABLE: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(static_cast<EEUnit*>(p)->GetComplexUnit()), 0, true); return 0;
+    case EE_SCREENS_SEAX_UNIT_CLOAKED: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(static_cast<EEUnit*>(p)->GetComplexUnit()), 1, true); return 0;
     case EE_SCREENS_SEAX_CLOSEST_TILE:
         gWorld.mMap->GetClosestTile(&(sSeaxPoint = GE3DPoint(*reinterpret_cast<GETransformation*>(t))), &sSeaxLong[0], &sSeaxLong[1]);
         return 0;

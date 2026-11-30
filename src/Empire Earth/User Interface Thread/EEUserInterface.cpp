@@ -873,7 +873,7 @@ extern "C" bool ee_screenscpp_mf_first_from_group(uintptr_t inRec)
 extern "C" bool ee_screenscpp_mf_first_selected(uintptr_t inRec)
 { return ee_gamecpp_first_selected_unit((void**)&(reinterpret_cast<EEComplexUnit*&>(R(inRec)->mFirst))) == true; }
 extern "C" float ee_screenscpp_first_distance_squared(uintptr_t inRec, float inX, float inY, float inZ)
-{ return static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit->DistanceSquared3D(GE3DPoint(inX, inY, inZ)); }
+{ return ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, static_cast<EEComplexUnit*>(R(inRec)->mFirst)->mComplexUnit, 0, inX, inY, inZ); }
 extern "C" float ee_screenscpp_first_min_range(uintptr_t inRec) { return static_cast<EEComplexUnit*>(R(inRec)->mFirst)->GetUnitClass()->mMinRange; }
 extern "C" void ee_screenscpp_player_add_event(int64_t inX, int64_t inY, int32_t inKind)
 { gWorld.GetCurrentPlayer()->mEvents.AddEvent(U2DPoint<long>((long)inX, (long)inY), 2, gWorld.GetCurrentPlayer(), inKind, false); }

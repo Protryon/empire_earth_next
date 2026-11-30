@@ -692,7 +692,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_RECOUNT_HEROES: EEPlayerUnits(thePlayer, 5);
         return 0;
-    case EE_UNITS_PLAYER_BODY_NEAREST_TOWN: return (int64_t)(uintptr_t)theComplex->FindNearestTown();
+    case EE_UNITS_PLAYER_BODY_NEAREST_TOWN: return ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, theComplex, 0, 0, 0);
     case EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL: return (int64_t)(uintptr_t)static_cast<EEUnitGoal*>(EEUGRust::NewPatrol(reinterpret_cast<EEPPatrolGroup*>(static_cast<uintptr_t>(inB)), theComplex, true));
     case EE_UNITS_PLAYER_BODY_KEEP_MOBILE: ee_units_ag_keep_mobile((uint64_t)(uintptr_t)static_cast<EEActiveGroup*>(theGroup));
         return 0;
@@ -716,9 +716,9 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_HAS_CAMOUFLAGE: return gCivPowersManager.HasPower(thePlayer, kCivPowerCamouflage);
     case EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET: return (int64_t)(uintptr_t)gUnitSetManager.GetSet((reinterpret_cast<EECivPower*>(ee_tech_civ_power_record((int32_t)(long)(kCivPowerCamouflage))))->mUnitSet);
-    case EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF: theComplex->SetCloakableChain(false);
+    case EE_UNITS_PLAYER_BODY_CLOAKABLE_OFF: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(theComplex), 0, false);
         return 0;
-    case EE_UNITS_PLAYER_BODY_CLOAKED_OFF: theComplex->SetCloakedChain(false);
+    case EE_UNITS_PLAYER_BODY_CLOAKED_OFF: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(theComplex), 1, false);
         return 0;
     case EE_UNITS_PLAYER_BODY_IS_HUMAN: return thePlayer->IsHuman() == true;
     case EE_UNITS_PLAYER_BODY_BUTTON_RELEASE: ee_gamecpp_db_button_release(reinterpret_cast<EEButtonObject*>(static_cast<uintptr_t>(inA)));
@@ -767,7 +767,7 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     // ReloadTechTree's (player_rest.rs)
     case EE_UNITS_PLAYER_BODY_WAYPOINTS: return (int64_t)theComplex->mWaypoints.size();
-    case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return theComplex->NextWaypoint();
+    case EE_UNITS_PLAYER_BODY_NEXT_WAYPOINT: return ee_units_waypoints_next((uint64_t)(uintptr_t)theComplex);
     case EE_UNITS_PLAYER_BODY_PATH_START: return (long)ee_units_waypoints_start(theComplex->mWaypoints.mList, &(*EEPlayerPtr<GE3DPoint>(inB)).mX, &(*EEPlayerPtr<float>(inC)));
     case EE_UNITS_PLAYER_BODY_MOVE_TO: theComplex->SetTransformation(EEPlayerMovedLocation(theComplex, EEPlayerPtr<float>(inB)), true);
         return 0;

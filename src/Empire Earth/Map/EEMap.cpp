@@ -200,7 +200,7 @@ int64_t EECore9OpB2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::MpCliffFirst: return EETerrainTable::sCliffTable[a[0]]->mFirstTerrain;
     case O::MpCliffLast: return EETerrainTable::sCliffTable[a[0]]->mLastTerrain;
     // the units, the players, the mini map
-    case O::MpPlaceOnGround: ((EEComplexUnit*)p)->PlaceOnGround(MPPT(0));
+    case O::MpPlaceOnGround: ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, (EEComplexUnit*)p, 0, 0, 0, MPPT(0).GetX(), MPPT(0).GetY(), MPPT(0).GetZ(), NULL, NULL);
         break;
     case O::MpPlAlliedWith: return ((EEPlayer*)p)->IsAlliedWith((EEPlayer*)a[0]);
     case O::MpAddSharedSight: ((EEPlayer*)p)->AddSharedSightAt(EETileLocation((long)a[0], (long)a[1]));

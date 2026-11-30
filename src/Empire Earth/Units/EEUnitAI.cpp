@@ -501,7 +501,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     // the world searches' queries (world.rs): unit lists into the sink, tiles as ee_units_goal_push_tile
     // the combat goals' operations (ee_combat EE_COMBAT_G_*, from 1000; TELL_GROUP, PATH_ATTEMPTS and the plain reads:
     // goal_objects.rs), each the original's statement
-    case EE_COMBAT_G_CAN_REACH_TILE: return ObjectOf<EEComplexUnit>(inA)->CanReachTile((long)ioArgs->i[0], (long)ioArgs->i[1]);
+    case EE_COMBAT_G_CAN_REACH_TILE: return ee_units_cu_body(EE_UNITS_CU_DO_CAN_REACH_TILE, ObjectOf<EEComplexUnit>(inA), (long)ioArgs->i[0], (long)ioArgs->i[1], 0) != 0;
     case EE_COMBAT_G_VERIFY_TARGET:
         ESVERIFY_AT(ee_units_uu_targetable(inA, (uint64_t)(uintptr_t)ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass(), 0) != 0, 729);
         ESVERIFY_AT(ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass()->GetWeapon() >= 0 && ObjectOf<EEUnit>((uint64_t)ioArgs->i[0])->GetClass()->GetWeapon() < keeucwTotal, 730);

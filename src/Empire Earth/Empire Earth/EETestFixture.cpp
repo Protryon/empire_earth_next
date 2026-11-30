@@ -157,8 +157,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::SelectControl:
         return Handle(kMainGameSelectUnits < FORM->GetControlCount() ? dynamic_cast<EEUICSelectUnits*>(FORM->GetControl(kMainGameSelectUnits)) : NULL);
     case EeFixtureOp::PlayerUnit: return Handle(As<EEPlayer>(c->h)->GetUnit((unsigned long)i[0]));
-    case EeFixtureOp::CanDelete: return u->CanDelete() ? 1 : 0;
-    case EeFixtureOp::Distance: c->f[0] = u->DistanceSquared3D(GE3DPoint(c->f[0], c->f[1], c->f[2]));
+    case EeFixtureOp::CanDelete: return ee_units_cu_body(EE_UNITS_CU_DO_CAN_DELETE, u, 0, 0, 0) != 0 ? 1 : 0;
+    case EeFixtureOp::Distance: c->f[0] = ee_units_uc_rest_f(EE_UNITS_UC_DO_R_DISTANCE_3D, NULL, u, 0, c->f[0], c->f[1], c->f[2]);
         return 0;
     case EeFixtureOp::CanGather: return u->CanGather(As<EEUnit>(c->h2), i[0], i[1], i[2] != 0, i[3] != 0) ? 1 : 0;
     case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
@@ -213,7 +213,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
-    case EeFixtureOp::FxNearestTown: return Handle(u->FindNearestTown());
+    case EeFixtureOp::FxNearestTown: return Handle(reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, u, 0, 0, 0))));
     case EeFixtureOp::FxGoalKind: return As<EEUnitGoal>(c->h)->mKind;
     case EeFixtureOp::FxGoalGatherResource: return Handle(GOAL->GetGatherResource());
     case EeFixtureOp::FxGoalAttackTarget: return Handle(GOAL->GetAttackTarget());

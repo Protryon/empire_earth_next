@@ -74,7 +74,7 @@ static int64_t EEATCHost(void* inContext, int32_t inOp, void* inUnit, void* inOt
     case EE_UNITS_ATC_REFERENCE: theUnit->Reference(); return 0;
     case EE_UNITS_ATC_DEREFERENCE: theUnit->Dereference(); return 0;
     case EE_UNITS_ATC_SET_CLEARANCE: theUnit->SetB342(io->a != 0); return 0;
-    case EE_UNITS_ATC_FIND_PASSENGER: return (int64_t)(intptr_t)theUnit->FindPassenger(io->a);
+    case EE_UNITS_ATC_FIND_PASSENGER: return ee_units_cu_body(EE_UNITS_CU_DO_FIND_PASSENGER, theUnit, (unsigned long)io->a, 0, 0);
     case EE_UNITS_ATC_CLEAR_EXITING: theUnit->SetExitingUnitID(-1); return 0;
     case EE_UNITS_ATC_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, theUnit, 1, 0, 0, 0); return 0;
     case EE_UNITS_ATC_SET_HOME_BASE: ee_units_cu_body(EE_UNITS_CU_DO_SET_HOME_BASE, theUnit, (int64_t)(uintptr_t)theOther, 0, 0); return 0;
@@ -523,7 +523,7 @@ extern "C" void ee_units_pm_host_set_location_point(uint64_t inObject, float inX
 
 extern "C" void ee_units_pm_host_set_location_xy(uint64_t inObject, float inX, float inY)
 {
-    PMUnit(inObject)->SetLocationXY(inX, inY, true);
+    ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_LOCATION_XY, PMUnit(inObject), NULL, true, 0, inX, inY, 0.0f);
 }
 
 extern "C" void ee_units_pm_host_update_tile(uint64_t inObject, float* ioMatrix, long* outTile)
@@ -593,7 +593,7 @@ extern "C" uint8_t ee_units_pm_host_is_swimming(uint64_t inObject)
 
 extern "C" void ee_units_pm_host_place_on_ground(uint64_t inObject, float inX, float inY, float inZ)
 {
-    PMUnit(inObject)->PlaceOnGround(GE3DPoint(inX, inY, inZ));
+    ee_units_cu_more(EE_UNITS_CUM_DO_PLACE_ON_GROUND, PMUnit(inObject), 0, 0, 0, inX, inY, inZ, NULL, NULL);
 }
 
 extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float inY, float inZ)
@@ -758,7 +758,7 @@ extern "C" float ee_units_pm_host_launch_speed(uint64_t inObject, uint8_t inLaun
 
 extern "C" void ee_units_pm_host_set_velocity(uint64_t inObject, float inVelocity)
 {
-    PMUnit(inObject)->SetVelocity(inVelocity);
+    ee_units_cu_set_velocity(PMUnit(inObject), PMUnit(inObject), inVelocity);
 }
 
 extern "C" void ee_units_pm_host_drop_target(uint64_t inObject, float* outPoint)
@@ -815,7 +815,7 @@ void EEPGSetPatrolPoints(EEPPatrolGroup* inGroup, const std::vector<U2DPoint<lon
 
 extern "C" float ee_units_pg_host_distance(uint64_t inUnit, int32_t inX, int32_t inY)
 {
-    return PGUnit(inUnit)->DistanceSquaredToTileXY(inX, inY);
+    return ee_units_cu_distance_squared_to_tile(&PGUnit(inUnit)->mPhysicalModel.GetLocation().mMatrix, inX, inY);
 }
 
 // the map's tile at ((long)x, (long)y) HasUnit(probe) (AddPoint's first point)
