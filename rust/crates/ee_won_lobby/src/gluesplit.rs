@@ -346,6 +346,32 @@ fn player_set(f: isize) -> Option<Op> {
     })
 }
 
+/// The game host layer's lobby calls (ee_game won_host.rs, R6 WON lobby and network round 45: EELobbyGlueHost.cpp's
+/// cases on the lobby's Rust objects).
+pub mod game {
+    /// `g->GetFont()->GetStringWidth(GUIString(data), 0, data->mLength)` on the game's Graphics `g`.
+    pub fn text_width(g: isize, data: isize) -> isize {
+        crate::widgets::graphics_string_width(g, &data as *const isize as isize)
+    }
+
+    /// A new text of the UTF-8 bytes (`GUIString(StringToWString(std::string(bytes), -1))`), one reference.
+    pub fn held_utf8(bytes: &[u8]) -> isize {
+        let units: Vec<u32> = String::from_utf8_lossy(bytes).chars().map(|c| c as u32).collect();
+        crate::lobbytext::held_units(&units)
+    }
+
+    /// `((ComboBox*)combo)->AddString(text)` (`text` a live text; None for another component).
+    pub fn combo_add(combo: isize, text: isize) -> Option<isize> {
+        let c = crate::widgets::combo(combo)?;
+        Some(c.call(ee_won_gui::comboobj::EeWonComboCall::AddString, &text as *const isize as isize, -1, 0))
+    }
+
+    /// One reference fewer on a text.
+    pub fn release(text: isize) {
+        crate::lobbytext::release(text);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

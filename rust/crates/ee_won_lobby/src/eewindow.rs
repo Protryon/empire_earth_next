@@ -228,6 +228,9 @@ mod tests {
 
     #[test]
     fn show_and_hide_scale_the_pointer_between_the_back_buffer_and_the_window() {
+        // the sizes are process-wide: eeglue_tests' replays reset them (EeWonEeGlueCall::Reset) under this lock,
+        // and one between this show and hide made the pointer (0, 0) (WON lobby/net 45)
+        let _l = crate::eegame::testgame::lock();
         super::reset();
         let g = EeWonEeGlue::new();
         let f: unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize = host;

@@ -497,7 +497,9 @@ pub unsafe extern "C" fn ee_won_udpmanager_new(
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonUdpManager {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonUdpManager::new(manager, &crate::cppcore::NATIVE_UDP)))
+    let m = Box::into_raw(Box::new(EeWonUdpManager::new(manager, &crate::cppcore::NATIVE_UDP)));
+    crate::objreg::enter(manager, crate::cppcore::EeWonCoreObject::UdpManager, m.cast());
+    m
 }
 /// Frees the object (its references go).
 ///
@@ -506,6 +508,7 @@ pub unsafe extern "C" fn ee_won_udpmanager_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_udpmanager_free(m: *mut EeWonUdpManager) {
     if !m.is_null() {
+        crate::objreg::leave(m as *const std::ffi::c_void);
         // SAFETY: the caller's contract
         drop(unsafe { Box::from_raw(m) });
     }

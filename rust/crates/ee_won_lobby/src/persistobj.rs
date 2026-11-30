@@ -1495,6 +1495,31 @@ pub(crate) fn game_call_texts(call: EeWonPersistCall, t1: isize, t2: isize, a: i
     Some(unsafe { ee_won_persist_call(lobby(), call, text_in(t1), text_in(t2), a, 0, std::ptr::null_mut()) })
 }
 
+/// `LobbyPCText(call, a, t ? &Txt(t) : NULL)` on the lobby's object: a held text (R6 WON lobby/net 45: the controls'
+/// host's combo and label cases); in the game only.
+pub(crate) fn game_text_out(call: EeWonPersistCall, a: i64, t: isize) -> Option<isize> {
+    if !in_game() {
+        return None;
+    }
+    let mut n = 0usize;
+    let u = text_call(lobby(), call, t, 0, a, &mut n) as *const u32;
+    // SAFETY: the answer's `n` units
+    Some(crate::lobbytext::held_units(if n != 0 && !u.is_null() {
+        unsafe { std::slice::from_raw_parts(u, n) }
+    } else {
+        &[]
+    }))
+}
+
+/// `LobbyUserText(user, which)`: a held text.
+pub(crate) fn user_text(user: isize, which: i32) -> isize {
+    let mut n = 0usize;
+    // SAFETY: a saved user's record (alive while saved)
+    let u = unsafe { ee_won_persist_user_text(user as *const EeWonPersistUser, which, &mut n) };
+    // SAFETY: its `n` units
+    crate::lobbytext::held_units(if n != 0 && !u.is_null() { unsafe { std::slice::from_raw_parts(u, n) } } else { &[] })
+}
+
 /// A text argument as the call's text (`LobbyPersistIn(Txt(t))`; NULL: the empty text).
 fn text_in(t: isize) -> EeWonPersistText {
     if t == 0 {
