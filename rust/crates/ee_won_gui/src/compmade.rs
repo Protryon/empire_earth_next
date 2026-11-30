@@ -29,6 +29,13 @@ pub enum EeWonMadeClass {
     Scroller = 15,
     /// `ListAreaToolTip` (round 49): `mListArea` and `mItem` (held) in the tail
     Tip = 16,
+    /// `RectangleComponent` (round 49): `mSolidColor`, `mOutlineColor` in the tail, its paint layer
+    Rectangle = 20,
+    /// `RectangleComponent3D` (round 49): the solid, light and dark colours, `mThickness` and `mUp` in the tail, its
+    /// paint layer
+    Rectangle3D = 21,
+    /// `ImageComponent` (round 49): `mImage` (held), `mTile`, `mStretch` in the tail, its paint layer
+    Image = 22,
 }
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -39,7 +46,7 @@ struct Made {
     refs: i32,
     class: u32,
     m: EeWonCompMembers,
-    tail: [isize; 2],
+    tail: [isize; 3],
 }
 const _: () = assert!(std::mem::offset_of!(Made, m) == crate::compmem::EE_WON_COMP_MEMBERS_AT);
 const _: () = assert!(std::mem::offset_of!(Made, tail) == crate::records::EE_WON_COMPONENT_SIZE);
@@ -55,16 +62,29 @@ fn class_of(c: isize) -> EeWonMadeClass {
     // SAFETY: a Rust RefCount: the kind after the count
     let k = unsafe { (*(c as *const Made)).class };
     use EeWonMadeClass as M;
-    [M::Component, M::LayoutPoint, M::Container, M::Button, M::TabBar, M::Viewport, M::Scroller, M::Tip]
-        .into_iter()
-        .find(|m| *m as u32 == k)
-        .unwrap_or(M::None)
+    [
+        M::Component,
+        M::LayoutPoint,
+        M::Container,
+        M::Button,
+        M::TabBar,
+        M::Viewport,
+        M::Scroller,
+        M::Tip,
+        M::Rectangle,
+        M::Rectangle3D,
+        M::Image,
+    ]
+    .into_iter()
+    .find(|m| *m as u32 == k)
+    .unwrap_or(M::None)
 }
 
 /// Whether the Rust RefCount `p` (one with no vtable) is a Rust-made component (guistrobj.rs's free asks).
 pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
         || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
+        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::Image as u32).contains(&kind)
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -88,7 +108,7 @@ fn make(class: EeWonMadeClass) -> isize {
         refs: 0,
         class: class as u32,
         m: EeWonCompMembers::default(),
-        tail: [0, 0],
+        tail: [0, 0, 0],
     }));
     m as isize
 }
@@ -98,6 +118,9 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
     match k {
         EeWonMadeClass::LayoutPoint => new_layout_point(),
         EeWonMadeClass::Container => new_container(),
+        EeWonMadeClass::Rectangle => new_rectangle(),
+        EeWonMadeClass::Rectangle3D => new_rectangle_3d(true, 2),
+        EeWonMadeClass::Image => new_image_component(0, false),
         _ => new_component(),
     }
 }
@@ -195,6 +218,78 @@ pub(crate) fn new_tip(area: isize) -> isize {
     c
 }
 
+/// `new RectangleComponent`: no fill, no outline (-1 both), its paint layer (gamehost.rs rect_layer).
+pub(crate) fn new_rectangle() -> isize {
+    let c = make(EeWonMadeClass::Rectangle);
+    // SAFETY: the new component's tail: the two colours
+    unsafe { *((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *mut [i32; 2]) = [-1, -1] };
+    crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Rectangle);
+    c
+}
+
+/// The members of a `RectangleComponent3D` after Component's (WONLobbyRoomServer.h).
+#[repr(C)]
+pub(crate) struct Rect3D {
+    pub solid: i32,
+    pub light: i32,
+    pub dark: i32,
+    pub thickness: i32,
+    pub up: bool,
+}
+const _: () = assert!(std::mem::size_of::<Rect3D>() <= 3 * std::mem::size_of::<isize>());
+
+/// `new RectangleComponent3D(up, thickness)`: unfilled, the scheme's highlight and shadow (`GetColorRef` of
+/// StandardColor_3DHilight and _3DShadow), its paint layer (gamehost.rs rect3d_layer).
+pub(crate) fn new_rectangle_3d(up: bool, thickness: i32) -> isize {
+    let c = make(EeWonMadeClass::Rectangle3D);
+    let r = Rect3D { solid: -1, light: 0x80000002u32 as i32, dark: 0x80000003u32 as i32, thickness, up };
+    // SAFETY: the new component's tail
+    unsafe { std::ptr::write((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *mut Rect3D, r) };
+    crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Rectangle3D);
+    c
+}
+
+/// `new ImageComponent(image, tile)`: the image held, the tile flag, not stretched, sized to a non-null image; its
+/// paint layer (gamehost.rs image_layer). No reference to it yet.
+pub(crate) fn new_image_component(image: isize, tile: bool) -> isize {
+    let c = make(EeWonMadeClass::Image);
+    crate::compkind::ee_won_paint_layer_push(c as *mut c_void, crate::compkind::EeWonPaintLayer::Image);
+    image_set(c, image, Some(tile));
+    c
+}
+
+/// ImageComponent's `SetImage(image)` and, with `tile`, `SetImageAndTile(image, tile)`: the image held, the
+/// component sized to it when it is not NULL.
+pub(crate) fn image_set(c: isize, image: isize, tile: Option<bool>) {
+    let at = c as usize + crate::records::EE_WON_COMPONENT_SIZE;
+    // SAFETY: a live image component's SmartPtr member
+    unsafe { crate::gamefwd::set_font(at as *mut isize, image) };
+    if let Some(t) = tile {
+        // SAFETY: its tile flag
+        unsafe { *((at + 8) as *mut bool) = t };
+    }
+    if image != 0 {
+        let (w, h) = crate::gamehost::image_size(image);
+        // SAFETY: the live component; the call re-enters through Component's entry
+        unsafe {
+            crate::compobj::ee_won_comp_call(
+                c as *mut c_void,
+                crate::compobj::host(),
+                K::SetSize,
+                w as isize,
+                h as isize,
+                0,
+            )
+        };
+    }
+}
+
+/// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
+#[no_mangle]
+pub extern "C" fn ee_won_image_comp_new(image: *mut c_void, tile: bool) -> *mut c_void {
+    new_image_component(image as isize, tile) as *mut c_void
+}
+
 /// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {
@@ -226,6 +321,10 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         // its item given back
         M::Tip if m.tail[1] != 0 => {
             crate::gamewin::rf(std::mem::take(&mut m.tail[1]), false);
+        }
+        // its image given back
+        M::Image if m.tail[0] != 0 => {
+            crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
         }
         _ => {}
     }

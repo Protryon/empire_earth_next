@@ -347,6 +347,10 @@ template<class T> T* WONCompCast(Component* c)
         return NULL;
 }
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
+class ImageComponent; class RectangleComponent; class RectangleComponent3D;
+template<> struct WONMadeClassOf<ImageComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Image; };
+template<> struct WONMadeClassOf<RectangleComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle; };
+template<> struct WONMadeClassOf<RectangleComponent3D> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle3D; };
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -731,15 +735,14 @@ public:
     WONFrame& operator=(const WONFrame& f) { this->Copy(f); return *this; }
     inline void Copy(const WONFrame& f);
 };
-// ImageComponent (0x38 bytes, 45 vtable slots): image at +0x30, tile flag +0x34, stretch flag +0x35.
-// Constructor and destructor are out of line.
+// ImageComponent (0x38 bytes): image at +0x30, tile flag +0x34, stretch flag +0x35. R6 WON GUI round 49: Rust-made
+// (compmade.rs new_image_component, WONNewImageComponent; its paint and desired size gamehost.rs image_layer); its two
+// setters, virtual with no override, are not: this is its view.
 class ImageComponent : public Component {
 public:
-    ImageComponent(Image* i = NULL,bool t = false); // 0x306b10 (inline, after Image)
-    // Implicit virtual destructor: releases the image at +0x30, then Component's cleanup
-    // (its GetDesiredSize, 306cf0, and Paint, 306d30, are its Rust layer's: gamehost.rs image_layer, R6 WON GUI round 47)
-    virtual void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
-    virtual void SetImage(Image* i); // 306c10 (inline, after Image)
+    ImageComponent() = delete;
+    void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
+    void SetImage(Image* i); // 306c10 (inline, after Image)
     void SetTile(bool doTile) { this->mTile = doTile; }
     bool GetTile() { return this->mTile; }
     Image* GetImage() { return this->mImage.get(); }
@@ -751,8 +754,9 @@ class RectangleComponent : public Component {
     int mSolidColor; // offset 0x30
     int mOutlineColor; // offset 0x34
 public:
-    // at 0x00706840: no fill, no outline; its Paint (0x706890) its Rust layer's (gamehost.rs rect_layer)
-    RectangleComponent() : mSolidColor(-1),mOutlineColor(-1) { ee_won_paint_layer_push(this, EeWonPaintLayer::Rectangle); }
+    // 0x00706840 (no fill, no outline; its Paint its Rust layer's, gamehost.rs rect_layer): Rust-made (compmade.rs, R6
+    // WON GUI round 49); this is its view
+    RectangleComponent() = delete;
     void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
     void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880
     friend struct WONRectangleAt;
@@ -1599,7 +1603,8 @@ inline void WONFrame::Copy(const WONFrame& f)
 }
 // ImageComponent's image setters (the component sized to a non-null image) and its desired size (the image's, or
 // 10 x 10 without one)
-inline ImageComponent::ImageComponent(Image* i,bool t) { ee_won_paint_layer_push(this, EeWonPaintLayer::Image); this->SetImageAndTile(i,t); this->mStretch=false; }
+// a new image component of the image (no reference yet; compmade.rs)
+inline Component* WONNewImageComponent(Image* i) { return (Component*)ee_won_image_comp_new(i, false); }
 inline void ImageComponent::SetImageAndTile(Image* i,bool t) { this->mImage=i; this->mTile=t; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 inline void ImageComponent::SetImage(Image* i) { this->mImage=i; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 typedef RawImage RawImage32;

@@ -14,11 +14,11 @@ public:
 }
 // Widgets used by RootScreen.
 namespace WONAPI {
+// R6 WON GUI round 49: Rust-made (compmade.rs new_rectangle_3d: up, thickness 2, unfilled, the scheme's highlight
+// and shadow; its Paint, 0x706930, gamehost.rs rect3d_layer); this is its view
 class RectangleComponent3D : public Component {
 public:
-    RectangleComponent3D(bool up=true,int thickness=2); // 0x7068f0; object size 0x44
-    void Paint(Graphics&); // 0x706930, slot 0x18
-    // Implicit destructor: nothing of its own to free.
+    RectangleComponent3D() = delete; // 0x7068f0
     int mSolidColor,mLightColor,mDarkColor; // 0x30, 0x34, 0x38 (set at 0x794c3b, 0x794c5f, 0x794c83)
     int mThickness; // 0x3c (set by RootScreen at 0x7c47fa)
     bool mUp; // 0x40 (set at 0x794ca7)
@@ -27,8 +27,12 @@ public:
     void SetDarkColor(int c) { this->mDarkColor=c; }
     void SetThickness(int n) { this->mThickness=n; }
     void SetIsUp(bool up) { this->mUp=up; }
-    EE_WON_COMP_HOOKS(RectangleComponent3D, EE_WCH_Paint)
 };
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE && offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16,
+              "compmade.rs Rect3D");
+#pragma clang diagnostic pop
 }
 
 // RootScreen (0xcc bytes): the internet or LAN lobby screen with its tabs (lobby, game, direct connect,
