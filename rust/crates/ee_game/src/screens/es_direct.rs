@@ -1169,3 +1169,8 @@ pub fn sc_hk_update_selection() {
         )
     };
 }
+
+/// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).
+pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
+    str_direct::out_wide(out, str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void));
+}

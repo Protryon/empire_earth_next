@@ -167,7 +167,6 @@ static void EEScreensCloseCampaign(UIForm* inForm) { ee_screens_event(EE_SCREENS
 // ---- the lobby's and its load screens' (lobby_form.rs)
 
 #define GOPT(inOptions) reinterpret_cast<EEGameOptions*>(inOptions)
-#define GOP(inPlayer) reinterpret_cast<EEGameOptionsPlayer*>(inPlayer)
 // the saved game checks' (lobby_calls.rs lobby_load; the original EEScreensLobbyLoad's locals): the start check's
 // file, the header's options, the lobby options with the load type, the missing lines
 
@@ -201,8 +200,6 @@ static uint32_t EEScreensLobbyRule(uint32_t inWhich, uint32_t inArg)
     }
     return 0;
 }
-
-static UWideString Text(const uint8_t* inText, size_t inLength) { return UWideString(std::string((const char*)inText, inLength).c_str()); }
 
 // The screens' events for ee_screens toolkit.rs (its event group): a new event of the code, an event's Dereference
 // (its Reference is EEUserInterface.cpp's ee_screenscpp_event_reference)
@@ -718,8 +715,6 @@ extern "C" void ee_screenscpp_gt_player_name_of(uintptr_t inPlayer, void* inOut)
 { EEShimOut(inOut, UWideString(reinterpret_cast<EEPlayer*>(inPlayer)->GetName())); }
 extern "C" void ee_screenscpp_gt_player_civilization(uintptr_t inPlayer, void* inOut)
 { EEShimOut(inOut, UWideString(reinterpret_cast<EEPlayer*>(inPlayer)->mCivilization.mName)); }
-extern "C" void ee_screenscpp_gt_map_type(uintptr_t inOptions, void* inOut)
-{ EEShimOut(inOut, UWideString(GOPT(inOptions)->mMapType)); }
 
 // ---- the post-game summary (post_game_calls.rs; each one statement; the records and series: gamecpp stats_history.rs)
 extern "C" void ee_screenscpp_pgs_graph_add_series(uintptr_t inForm, uintptr_t inPairs, uint32_t inCount, uint32_t inSeries, uint32_t inRecord)

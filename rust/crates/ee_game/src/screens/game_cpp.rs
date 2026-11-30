@@ -1564,7 +1564,7 @@ shims! {
     fn gt_world_campaign_name(out: EeScreensShimOut) = ee_screenscpp_gt_world_campaign_name;
     fn gt_record_count() -> u32 = ee_screenscpp_gt_record_count;
     fn gt_record_name(index: u32, out: EeScreensShimOut) = ee_screenscpp_gt_record_name;
-    fn gt_map_type(options: usize, out: EeScreensShimOut) = ee_screenscpp_gt_map_type;
+    fn gt_map_type(options: usize, out: EeScreensShimOut) = es_direct::gt_map_type;
     // EEUIFMGStatusBar.cpp's (status_bar_calls.rs)
     fn sba_set_pressed(bar: usize, pressed: bool) = uit_direct::sba_set_pressed;
     fn sba_border(bar: usize) -> f32 = obj_direct::sba_border;
