@@ -518,7 +518,7 @@ pub extern "C" fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void
             result = true;
             h(O::PsFileCloseAny, file, &[]);
             h(O::PsSpecOpen, file, &[PS_READ]);
-        } else if h(O::StrLength, message, &[]) == 0 {
+        } else if super::wstr::len(message) == 0 {
             // the generic text only when the header check left no specific one
             h(O::PsResourceStringVerify, message, &[PS_KEESL_SAVE_GAME_INVALID]);
         }

@@ -398,7 +398,7 @@ pub unsafe extern "C" fn ee_gamecpp_server_refuse(server: *mut c_void, player: *
 
 /// A human slot's connection quality sent to everyone (under the options' read lock).
 pub fn send_ping_stat(server: P, player: i64, ping: f32) {
-    h(O::LobbyReadLock, 0, &[]);
+    super::msg_direct::lobby_read_lock();
     // SAFETY: the options' slot's plain members, read under the lock
     let kind = unsafe { (*rec::<EeAppOptionsPlayerFields>(O::C11OptionsPlayerFields, player as P)).mType };
     if kind == 1 || kind == 2 {
@@ -415,7 +415,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
         super::net::net(server as *const c_void).local_input(message as *mut c_void, 0xff);
     }
-    h(O::LobbyReadUnlock, 0, &[]);
+    super::msg_direct::lobby_read_unlock();
 }
 
 /// EEServer::GetFreePlayerSlot: the first world player index below the maximum that holds no player, else 0xff.

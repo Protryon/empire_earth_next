@@ -153,7 +153,7 @@ fn world_record_fact(which: i64, message: P) -> Option<i64> {
         EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as c_ulong as i64,
         EE_NETMSG_WORLD_CURRENT_INDEX => w.current_player_index(),
         // the message's string's length (`mString.GetLength()`)
-        EE_NETMSG_WORLD_STRING_LENGTH => h(O::StrLength, super::mrecord::string(message), &[]),
+        EE_NETMSG_WORLD_STRING_LENGTH => super::wstr::len(super::mrecord::string(message)),
         _ => return None,
     })
 }

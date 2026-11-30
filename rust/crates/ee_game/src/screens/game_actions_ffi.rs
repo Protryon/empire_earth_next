@@ -383,9 +383,18 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GAH_N_OPT_LOCK => h(O::EntryOptionsWriteLock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_UNLOCK => h(O::EntryOptionsWriteUnlock, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_EVENT_RELEASE => h(O::EntryDereferenceEvent, p, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => h(O::UiUpdateJit, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => h(O::UiCloseForm, 0, &[]),
-        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => h(O::UiShowLoadSaveError, 0, &[]),
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_JIT) => {
+            crate::gamecpp::msg_direct::ui_update_jit();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_CLOSE_FORM) => {
+            crate::gamecpp::msg_direct::ui_close_form();
+            0
+        }
+        (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE_ERROR) => {
+            crate::gamecpp::msg_direct::ui_show_load_save_error();
+            0
+        }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => h(O::PsMemFileDelete, p, &[]),
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
         _ if key == EE_SCREENS_GAH_E_DELETE_SPEC => h(O::DxDelete, p, &[]),

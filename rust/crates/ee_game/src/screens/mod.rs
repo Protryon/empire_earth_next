@@ -313,7 +313,7 @@ pub mod lobby_options;
 pub mod main_form;
 pub(crate) mod main_form_calls;
 #[cfg(not(test))]
-mod main_form_ffi;
+pub(crate) mod main_form_ffi;
 pub mod main_form_fields;
 pub mod main_game;
 #[cfg(not(test))]
@@ -324,7 +324,7 @@ mod main_game_options_ffi;
 pub mod main_group;
 pub(crate) mod main_group_calls;
 #[cfg(not(test))]
-mod main_group_ffi;
+pub(crate) mod main_group_ffi;
 pub mod menus;
 pub(crate) mod mini_map_calls;
 pub mod mouse_modes;

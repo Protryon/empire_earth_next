@@ -372,7 +372,7 @@ fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
     let text = gc::hp(gc::O::StrNew, 0, &[]);
-    gc::h(gc::O::StrAppendC, text, &[sa(name)]);
+    gc::wstr::append(text, name);
     let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
         V::integer(0),
@@ -542,7 +542,7 @@ const IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW: i64 = 31891;
 fn chat(id: i64) {
     let text = gc::hp(gc::O::StrNew, 0, &[]);
     gc::h(gc::O::ResString, text, &[id]);
-    gc::h(gc::O::UiAddChat, text, &[0]);
+    gc::wstr::add_chat(text);
     gc::h(gc::O::StrFree, text, &[]);
 }
 
