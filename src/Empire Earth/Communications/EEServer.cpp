@@ -110,18 +110,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     switch (inOp) {
     // the session's frame (a0 the communications, a1 the server flag, a2 a join request's player, a3 its version)
     // the server's members and locks
-    case O::C11SvCreateSearchLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(SV->mSearchForSlotLock) == keseOK, 103);
-        break;
-    case O::C11SvCreateFastLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(SV->mFastSelectionLock) == keseOK, 106);
-        break;
-    case O::C11SvCreateAttemptLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(SV->mAttemptToRemovePlayerLock) == keseOK, 109);
-        break;
-    case O::C11SvDestroySearchLock: TSScheduler::DestroyCriticalSection(SV->mSearchForSlotLock);
-        break;
-    case O::C11SvDestroyFastLock: TSScheduler::DestroyCriticalSection(SV->mFastSelectionLock);
-        break;
-    case O::C11SvDestroyAttemptLock: TSScheduler::DestroyCriticalSection(SV->mAttemptToRemovePlayerLock);
-        break;
     // the sends
     // the connection response: its error, the version, the send-to slot it names, the current tick, the lobby slot
     case O::C11SvNewResponse: return P64(static_cast<NEMessage*>(new NEMRecord(kNetMessageClientConnectionRequestResponse, {(long)a[0], (unsigned char)a[2], (unsigned char)a[1], SV->GetCurrentCommunicationsTick()}, {gGameVersion})));
@@ -151,21 +139,12 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // p the session's communications object (the server or client), a register (an EEGameOptionsPlayer) for the
     // SsReg ops, or unused, one statement each
     // the locks
-    case O::SsSearchLock: return P64(SS->mSearchForSlotLock);
-    case O::SsAttemptLock: return P64(SS->mAttemptToRemovePlayerLock);
-    case O::SsServerFastLock: return P64(SS->mFastSelectionLock);
-    case O::SsClientFastLock: return P64(SC->mFastSelectionLock);
-    case O::SsSectionEnter: ((TSCriticalSection*)a[0])->Enter();
-        break;
-    case O::SsSectionLeave: ((TSCriticalSection*)a[0])->Leave();
-        break;
     case O::SsPhysicsQueueEnter: gPhysics->mServerMessageQueueLock->Enter();
         break;
     case O::SsPhysicsQueueLeave: gPhysics->mServerMessageQueueLock->Leave();
         break;
     // the facts
     case O::SsMultiplayerGame: return EEIsMultiplayerGame(true);
-    case O::SsCitizensDefault: return (long long)gWorldTable.GetLongValue(kWorldStartingCitizensDefault);
     case O::SsVersionMatch: return !(*(const UWideString*)p != gGameVersion);
     case O::SsFormById: return P64(gUIManager->GetFormByID(a[0]));
     case O::SsCurrentForm: return P64(gUIManager->GetCurrentForm());
@@ -196,8 +175,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsSendFullOptions: gCommunications->ProcessLocalUserInput((NEMessage*)ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &gWorld.mLobbyOptions.mMapType), (unsigned char)a[0]);
         break;
     case O::SsNewPlayerInfo: return P64(ee_gamecpp_new_full_player(&REG0, &REG0.mName));
-    case O::SsMsgSetOriginServer: MSG->SetOriginatingSlot(kSlotServer);
-        break;
     case O::SsNewRecord0: return P64(static_cast<NEMessage*>(new EEMRecord((unsigned char)a[0])));
     case O::SsClientAddress: SS->GetClientAddress((unsigned char)a[0], WSTR(1));
         break;
@@ -207,19 +184,12 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsConnectionCheckResponse: ((NESynchronousCommunications*)p)->ProcessLocalUserInput(new NEMRecord(kNetMessagePlayerConnectionCheckResponse, {(uint32_t)a[0]}), kSlotNone);
         break;
     // the messages (a0)
-    case O::SsMsgNeValue: return (long long)static_cast<NEMRecord*>(MSG)->Value((uint32_t)a[1]);
     case O::SsMsgRecord: memcpy((void*)a[1], static_cast<EEMRecord*>(MSG)->mRecord, sizeof(static_cast<EEMRecord*>(MSG)->mRecord));
-        break;
-    case O::SsMsgInputCount: return static_cast<NEMRecord*>(MSG)->GetNumberOfPlayerInputs();
-    case O::SsMsgInput: static_cast<NEMRecord*>(MSG)->GetPlayerInput((unsigned long)a[1], *(NEMessage**)a[2]);
-        break;
-    case O::SsMsgReference: MSG->Reference();
         break;
     case O::SsMsgExecute: MSG->Execute();
         break;
     case O::SsMsgSetFastId: static_cast<EEMessage*>(MSG)->mFastSelectionID = (unsigned char)a[1];
         break;
-    case O::SsMsgIsGame: return EEGameMessageCast(MSG) != NULL;
     case O::SsMsgQueue: gPhysics->QueueServerMessage(MSG);
         break;
     // the user interface
@@ -264,7 +234,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     case O::SsWonInfoHumans: return P64(&((EEWonNetGameInfo*)a[0])->mHumans);
     case O::SsWonInfoPlayers: return P64(&((EEWonNetGameInfo*)a[0])->mPlayers);
-    case O::SsWonJoined: break; // (EEWonNet::PlayerJoined: an empty body)
     case O::SsWonRejoinRoom: ee_won_wonnet_call(gWonNet, EeWonNetCall::RejoinRoom, 0, 0, 0);
         break;
     // the sounds (sSample: the server's last)
@@ -276,8 +245,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     // the world (p: an EEPlayer* for the Pl ops)
     case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>((EEPlayer*)p)->SetName(((EEMRecord*)a[0])->mString);
         break;
-    case O::SsWorldReconnect: gWorld.GetPlayer((unsigned long)a[0])->mSlot = (unsigned char)a[1];
-        break;
     case O::SsWorldRemove: gWorld.RemoveDisconnectedPlayer((unsigned long)a[0]);
         break;
     case O::SsExecuteSelection: ee_units_player_body(gWorld.GetCurrentPlayer(), EE_UNITS_PLAYER_DO_EXECUTE_SELECTION, (uint64_t)(uintptr_t)(NEMessage*)a[0], 0, 0, 0.0f);
@@ -287,8 +254,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsXferToClient: SS->XferFileToClient(*(FSFileSpec*)a[0], ((EEPSaveGameHeader*)a[1])->mChecksum, (unsigned char)a[2], *(unsigned long*)a[3], false);
         break;
     // the game start
-    case O::SsStartTimeFromMsg: gWorld.mStartTime = ((NEMRecord*)a[0])->Get<uint32_t>(0);
-        break;
     case O::SsPhysicsRandom: gPhysics->GetRandom(0L, 0x7fffffffL);
         break;
     case O::SsGetProtocol: NEProtocol::GetProtocol(0, *(NEProtocol**)a[0]);
@@ -301,10 +266,6 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
         break;
     // (EECore11OpC3) the C++ calls and members of the client's bodies in Rust (gamecpp session_objs.rs; EEServer.cpp's EECore11OpC2
     // default): p the client, one statement each
-    case O::C11ClCreateLock: ESVERIFY_AT(TSScheduler::CreateCriticalSection(CL->mFastSelectionLock) == keseOK, 67);
-        break;
-    case O::C11ClDestroyLock: TSScheduler::DestroyCriticalSection(CL->mFastSelectionLock);
-        break;
     // (EECore9OpD3) the C++ calls of the client's bodies in Rust (gamecpp server.rs; EEServer.cpp's EECore9OpD2 default): one statement
     // each
     case O::ClNewBootDefault: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame));

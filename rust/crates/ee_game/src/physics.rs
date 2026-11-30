@@ -1382,7 +1382,7 @@ fn report_statistics(_p: P) {
 fn queue_message(p: P, message: P) {
     h(O::SaveLockEnter, p, &[]);
     h(O::LoadSavePush, p, &[message as i64]);
-    gc::h(gc::O::SsMsgReference, 0, &[message as i64]);
+    crate::lle::nemsg::reference(message as usize);
     h(O::SaveLockLeave, p, &[]);
 }
 

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::ffi::{c_long, c_ulong, c_void};
 use std::sync::{Mutex, MutexGuard};
 
+use ee_base::ts::{ee_ts_section_free, ee_ts_section_new, EeTsSection};
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::app::teams_ffi::ee_app_teams_get;
 use ee_sim::netmsg::session::{
@@ -127,6 +128,53 @@ pub fn free_player_slot(max: u8, mut present: impl FnMut(u8) -> bool) -> u8 {
     (0..max).find(|&i| !present(i)).unwrap_or(0xff)
 }
 
+/// `EEServer`'s locks after its record (ee/EEServer.h: mAttemptToRemovePlayerLock, mSearchForSlotLock,
+/// mFastSelectionLock; the C++ asserts their offset).
+#[repr(C)]
+struct ServerObject {
+    head: ee_sim::world::heads::ServerHead,
+    attempt: *mut EeTsSection,
+    search: *mut EeTsSection,
+    fast: *mut EeTsSection,
+}
+
+/// `EEClient`'s lock after its record (ee/EEClient.h: mFastSelectionLock).
+#[repr(C)]
+struct ClientObject {
+    head: ee_sim::world::heads::ClientHead,
+    fast: *mut EeTsSection,
+}
+
+fn server_object<'a>(server: P) -> &'a mut ServerObject {
+    // SAFETY: a live EEServer (the callers'): its head and the three lock pointers
+    unsafe { &mut *(server as *mut ServerObject) }
+}
+
+fn client_object<'a>(client: P) -> &'a mut ClientObject {
+    // SAFETY: a live EEClient: its head and the lock pointer
+    unsafe { &mut *(client as *mut ClientObject) }
+}
+
+/// The server's `mSearchForSlotLock`.
+pub fn server_search_lock(server: P) -> *mut EeTsSection {
+    server_object(server).search
+}
+
+/// The server's `mAttemptToRemovePlayerLock`.
+pub fn server_attempt_lock(server: P) -> *mut EeTsSection {
+    server_object(server).attempt
+}
+
+/// The server's `mFastSelectionLock` (the selection executes hold it).
+pub fn server_fast_lock(server: P) -> *mut EeTsSection {
+    server_object(server).fast
+}
+
+/// The client's `mFastSelectionLock`.
+pub fn client_fast_lock(client: P) -> *mut EeTsSection {
+    client_object(client).fast
+}
+
 /// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
@@ -138,9 +186,10 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
         server_reset_fast(t);
     }
     send_to_clear();
-    h(O::C11SvCreateSearchLock, s, &[]);
-    h(O::C11SvCreateFastLock, s, &[]);
-    h(O::C11SvCreateAttemptLock, s, &[]);
+    let o = server_object(s);
+    o.search = ee_ts_section_new();
+    o.fast = ee_ts_section_new();
+    o.attempt = ee_ts_section_new();
 }
 
 /// EEServer's destructor body: the threads stopped, the three locks released.
@@ -148,9 +197,13 @@ pub extern "C" fn ee_gamecpp_server_init(server: *mut c_void) {
 pub extern "C" fn ee_gamecpp_server_drop(server: *mut c_void) {
     let s = server as P;
     ee_net::net::ffi_server::ee_net_sv_stop_threads(super::net::net(server).server);
-    h(O::C11SvDestroySearchLock, s, &[]);
-    h(O::C11SvDestroyFastLock, s, &[]);
-    h(O::C11SvDestroyAttemptLock, s, &[]);
+    let o = server_object(s);
+    // SAFETY: the locks the constructor made, not used again
+    unsafe {
+        ee_ts_section_free(o.search);
+        ee_ts_section_free(o.fast);
+        ee_ts_section_free(o.attempt);
+    }
     send_to_clear();
 }
 
@@ -164,7 +217,7 @@ pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
         client_members(t);
         client_reset_fast(t);
     }
-    h(O::C11ClCreateLock, c, &[]);
+    client_object(c).fast = ee_ts_section_new();
 }
 
 /// EEClient's destructor body.
@@ -172,7 +225,8 @@ pub extern "C" fn ee_gamecpp_client_init(client: *mut c_void) {
 pub extern "C" fn ee_gamecpp_client_drop(client: *mut c_void) {
     let c = client as P;
     ee_net::net::ffi_client::ee_net_cl_stop_threads(super::net::net(client).client);
-    h(O::C11ClDestroyLock, c, &[]);
+    // SAFETY: the lock the constructor made, not used again
+    unsafe { ee_ts_section_free(client_object(c).fast) };
 }
 
 /// EEClient::ResetFastSelection.
@@ -256,7 +310,7 @@ unsafe fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
 pub fn take_connection_request(server: P, request: P) {
     let player = Owned::new(O::OptionsPlayerNew, O::C11PlayerDelete);
     h(O::C11PlayerNameFromRequest, player.0, &[pa(request), 2]);
-    let citizens = h(O::SsCitizensDefault, 0, &[]);
+    let citizens = citizens_default();
     // SAFETY: the new player's plain members
     unsafe {
         let r = fields(player.0);
@@ -292,7 +346,7 @@ pub fn take_connection_request(server: P, request: P) {
 /// after it when `unregister`.
 pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, ui_slot: i64, unregister: bool) {
     let response = hp(O::C11SvNewResponse, server, &[error, send_to, ui_slot]);
-    h(O::SsMsgSetOriginServer, 0, &[pa(response)]);
+    crate::lle::nemsg::set_originating_slot(response as usize, SLOT_SERVER);
     let engine = super::net::net(server as *const c_void).server;
     ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response as *mut c_void, true);
     h(O::LcMsgDereference, response, &[]);
@@ -410,6 +464,15 @@ fn player_present(player: u8) -> bool {
     (player as c_ulong) < crate::gamecpp::records::g_rts().mNumPlayers
         && crate::gamecpp::records::g_player(player as usize) != 0
 }
+
+/// `gWorldTable.GetLongValue(kWorldStartingCitizensDefault)`.
+pub fn citizens_default() -> i64 {
+    let row = ee_data::world_constants::EEWorldConstant::kWorldStartingCitizensDefault as u32;
+    ee_data::tables::ee_data_world_entry(row).mLongValue as c_ulong as i64
+}
+
+/// `kSlotServer`.
+pub const SLOT_SERVER: u8 = 0xfe;
 
 /// `GetPlayerSendToSlot`: a world player's network slot, 0xff when the player is not present.
 pub fn player_send_to_slot(player: u8) -> u8 {

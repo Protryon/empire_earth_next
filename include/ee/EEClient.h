@@ -22,5 +22,9 @@ public:
 
     TSCriticalSection* mFastSelectionLock;  // +0xdc (named by the ctor's assert)
 };
+// the lock where gamecpp session_objs.rs ClientObject reads it: after the record (no vtable)
+static_assert(sizeof(NESynchronousClient) == 3 * sizeof(void*)
+                  && offsetof(EEClient, mFastSelectionLock) == (3 * sizeof(void*) + sizeof(EeClientFields) + 7) / 8 * 8,
+              "gamecpp session_objs.rs ClientObject");
 
 #endif

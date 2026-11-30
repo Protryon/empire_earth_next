@@ -149,6 +149,16 @@ fn kind(m: usize) -> u8 {
     ee_netmsg_message_kind(message_type(m))
 }
 
+/// `SetOriginatingSlot(slot)`.
+pub fn set_originating_slot(m: usize, slot: u8) {
+    set_byte(m, TYPE_AT + 2, slot)
+}
+
+/// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
+pub fn is_game(m: usize) -> bool {
+    kind(m) == EE_NETMSG_KIND_GAME
+}
+
 /// `Reference()`.
 pub fn reference(m: usize) {
     // SAFETY: a live message's count

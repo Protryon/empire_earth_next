@@ -42,6 +42,11 @@ public:
     std::map<unsigned char, bool> mBehindFirewall;  // +0x220 (FilterPlayerInput: each client slot's NEMClientConnectionRequest
                                             //  firewall flag; its own _Tree COMDATs: a second map type)
 };
+// the locks where gamecpp session_objs.rs ServerObject reads them: after the record (no vtable)
+static_assert(sizeof(NESynchronousServer) == 3 * sizeof(void*)
+                  && offsetof(EEServer, mAttemptToRemovePlayerLock) == (3 * sizeof(void*) + sizeof(EeServerFields) + 7) / 8 * 8
+                  && offsetof(EEServer, mFastSelectionLock) == offsetof(EEServer, mAttemptToRemovePlayerLock) + 2 * sizeof(void*),
+              "gamecpp session_objs.rs ServerObject");
 
 // (CancelGameCallback, the callback after the host left: ee/EEClient.h)
 class NEProtocol;
