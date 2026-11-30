@@ -918,12 +918,7 @@ pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record, `out` writable for `length` bytes, `read` writable.
-pub unsafe fn ee_fs_spec_read(
-    s: *const EeFsSpec,
-    out: *mut u8,
-    length: c_ulong,
-    read: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_spec_read(s: *const EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;
@@ -987,12 +982,7 @@ pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_lo
 ///
 /// # Safety
 /// `s` is a live record.
-pub unsafe fn ee_fs_spec_set_position(
-    s: *const EeFsSpec,
-    offset: c_long,
-    origin: c_ulong,
-    extend: bool,
-) -> c_long {
+pub unsafe fn ee_fs_spec_set_position(s: *const EeFsSpec, offset: c_long, origin: c_ulong, extend: bool) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;
@@ -1031,12 +1021,7 @@ pub unsafe fn ee_fs_spec_set_position(
 ///
 /// # Safety
 /// `s` is a live record, `data` readable for `length` bytes, `written` writable.
-pub unsafe fn ee_fs_spec_write(
-    s: *const EeFsSpec,
-    data: *const u8,
-    length: c_ulong,
-    written: *mut c_ulong,
-) -> c_long {
+pub unsafe fn ee_fs_spec_write(s: *const EeFsSpec, data: *const u8, length: c_ulong, written: *mut c_ulong) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;

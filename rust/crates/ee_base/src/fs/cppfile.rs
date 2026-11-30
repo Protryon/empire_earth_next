@@ -450,7 +450,12 @@ pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c
 /// # Safety
 /// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
+pub unsafe extern "C" fn ee_fs_file_read(
+    s: *mut EeFsSpec,
+    out: *mut u8,
+    length: c_ulong,
+    read: *mut c_ulong,
+) -> c_long {
     // SAFETY: the function's contract
     unsafe { file_read(s.cast(), out, length, read) as c_long }
 }

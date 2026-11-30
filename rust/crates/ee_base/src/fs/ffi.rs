@@ -191,12 +191,7 @@ pub unsafe extern "C" fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
 ///
 /// # Safety
 /// `file` is live, `out` valid for `length` bytes, `out_read` null (the scalar reads) or valid for a write.
-pub unsafe fn ee_fs_mem_read(
-    file: *mut EeFsMemFile,
-    out: *mut u8,
-    length: usize,
-    out_read: *mut c_ulong,
-) -> i32 {
+pub unsafe fn ee_fs_mem_read(file: *mut EeFsMemFile, out: *mut u8, length: usize, out_read: *mut c_ulong) -> i32 {
     let mut empty = [];
     let slice = if length == 0 {
         &mut empty[..]
@@ -832,11 +827,7 @@ pub unsafe extern "C" fn ee_fs_mem_finish(
 ///
 /// # Safety
 /// `file` is live, `destination` a C string.
-pub unsafe fn ee_fs_mem_copy_disk(
-    file: *mut EeFsMemFile,
-    destination: *const c_char,
-    fail_if_exists: bool,
-) -> i32 {
+pub unsafe fn ee_fs_mem_copy_disk(file: *mut EeFsMemFile, destination: *const c_char, fail_if_exists: bool) -> i32 {
     // SAFETY: the caller's contract
     unsafe {
         let existing = if fail_if_exists { disk::PlatFOpen(destination, c"r".as_ptr()) } else { std::ptr::null_mut() };
