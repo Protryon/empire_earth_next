@@ -98,8 +98,7 @@ pub unsafe extern "C" fn ee_fs_mem_compress(file: *mut EeFsMemFile, level: u32, 
 ///
 /// # Safety
 /// `file` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_delete(file: *mut EeFsMemFile) -> i32 {
+pub unsafe fn ee_fs_mem_delete(file: *mut EeFsMemFile) -> i32 {
     // SAFETY: the function's contract
     unsafe { (*file).delete() }
 }
@@ -118,8 +117,7 @@ pub unsafe extern "C" fn ee_fs_mem_length(file: *const EeFsMemFile) -> u32 {
 ///
 /// # Safety
 /// `file` is live, `out` valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut c_ulong) -> i32 {
+pub unsafe fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mut c_ulong) -> i32 {
     // SAFETY: the function's contract
     unsafe { *out = (*file).length() as c_ulong };
     status::OK
@@ -129,8 +127,7 @@ pub unsafe extern "C" fn ee_fs_mem_get_length(file: *const EeFsMemFile, out: *mu
 ///
 /// # Safety
 /// `file` is live, `out` valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_get_position(file: *const EeFsMemFile, out: *mut c_long) -> i32 {
+pub unsafe fn ee_fs_mem_get_position(file: *const EeFsMemFile, out: *mut c_long) -> i32 {
     // SAFETY: the function's contract
     unsafe { *out = (*file).position() as i32 as c_long };
     status::OK
@@ -175,8 +172,7 @@ pub unsafe extern "C" fn ee_fs_mem_position(file: *const EeFsMemFile) -> i32 {
 ///
 /// # Safety
 /// `file` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_open(file: *mut EeFsMemFile) -> i32 {
+pub unsafe fn ee_fs_mem_open(file: *mut EeFsMemFile) -> i32 {
     // SAFETY: the function's contract
     unsafe { (*file).open() }
 }
@@ -195,8 +191,7 @@ pub unsafe extern "C" fn ee_fs_mem_data(file: *const EeFsMemFile) -> *const u8 {
 ///
 /// # Safety
 /// `file` is live, `out` valid for `length` bytes, `out_read` null (the scalar reads) or valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_read(
+pub unsafe fn ee_fs_mem_read(
     file: *mut EeFsMemFile,
     out: *mut u8,
     length: usize,
@@ -222,8 +217,7 @@ pub unsafe extern "C" fn ee_fs_mem_read(
 ///
 /// # Safety
 /// `file` is live, `data` valid for `length` bytes, `out_written` null (the scalar writes) or valid for a write.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_write(
+pub unsafe fn ee_fs_mem_write(
     file: *mut EeFsMemFile,
     data: *const u8,
     length: usize,
@@ -242,8 +236,7 @@ pub unsafe extern "C" fn ee_fs_mem_write(
 ///
 /// # Safety
 /// `file` is live.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_set_position(file: *mut EeFsMemFile, offset: i64, origin: u32) -> i32 {
+pub unsafe fn ee_fs_mem_set_position(file: *mut EeFsMemFile, offset: i64, origin: u32) -> i32 {
     // SAFETY: the function's contract
     unsafe { (*file).set_position(offset, origin) }
 }
@@ -793,8 +786,7 @@ unsafe fn write_contents(file: *mut EeFsMemFile, stream: *mut c_void) -> i32 {
 ///
 /// # Safety
 /// `file` is live; `stream` is the object's `mStream`, `temporary` its `mTemporaryFileName`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_close_disk(
+pub unsafe fn ee_fs_mem_close_disk(
     file: *mut EeFsMemFile,
     stream: *mut *mut c_void,
     temporary: *const EeFsString,
@@ -840,8 +832,7 @@ pub unsafe extern "C" fn ee_fs_mem_finish(
 ///
 /// # Safety
 /// `file` is live, `destination` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_copy_disk(
+pub unsafe fn ee_fs_mem_copy_disk(
     file: *mut EeFsMemFile,
     destination: *const c_char,
     fail_if_exists: bool,
@@ -873,8 +864,7 @@ pub unsafe extern "C" fn ee_fs_mem_copy_disk(
 ///
 /// # Safety
 /// `file` is live; `stream` is the object's `mStream`, `temporary` its `mTemporaryFileName`; `mode` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_mem_fopen_disk(
+pub unsafe fn ee_fs_mem_fopen_disk(
     file: *mut EeFsMemFile,
     mode: *const c_char,
     stream: *mut *mut c_void,

@@ -218,7 +218,7 @@ intptr_t GEOpenFormatsHost(EeOfFileOp inOp, void* inObj, intptr_t a, intptr_t b)
     case EeOfFileOp::FileRead:
         return ((FSFileSpec*)inObj)->Read((unsigned char*)a, (unsigned long)b, theRead) == kErrorOK ? (intptr_t)theRead : -1;
     case EeOfFileOp::FileClose: return ((FSFileSpec*)inObj)->Close();
-    case EeOfFileOp::FileDelete: delete ((FSFileSpec*)inObj); return 0;
+    case EeOfFileOp::FileDelete: FSDeleteFile((FSFileSpec*)inObj); return 0;
     case EeOfFileOp::Verify: ESVerify(__FILE__, __LINE__, (const char*)a); return 0;   // a file that does not decode
     }
     return 0;

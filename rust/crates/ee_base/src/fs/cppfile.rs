@@ -13,7 +13,7 @@ use std::ffi::{c_char, c_long, c_ulong, c_void};
 
 use crate::fs::file::{FsFile, FsWrite};
 use crate::fs::memfile::EeFsMemFile;
-use crate::fs::spec::{EeFsMemFileObj, EeFsSpec, EE_FS_KIND_MEMORY};
+use crate::fs::spec::{EeFsMemFileObj, EeFsSpec, EeFsString, EE_FS_KIND_MEMORY};
 
 /// A C++ `FSFile`'s calls: each the one virtual call it names; the counts are the C++ `unsigned long` out
 /// arguments.
@@ -62,7 +62,7 @@ pub struct EeFsFileCalls {
 /// The memory file's contents, if `file` is an `FSMemoryFile`.
 ///
 /// # Safety
-/// `file` is a live C++ `FSFile` (its record from the vtable pointer on).
+/// `file` is a live C++ `FSFile` (its record from its first word on).
 unsafe fn memory(file: *mut c_void) -> Option<*mut EeFsMemFile> {
     // SAFETY: the function's contract
     unsafe {
@@ -219,6 +219,293 @@ pub unsafe fn file_length(file: *mut c_void, out: *mut c_ulong) -> c_long {
 pub unsafe fn file_name(file: *mut c_void) -> *const c_char {
     // SAFETY: the function's contract: the record's name string
     unsafe { (*(file as *const EeFsSpec)).file.string() }
+}
+
+// ---- the C++ classes' members by kind (game core round 24: FSFile, FSFileSpec and FSMemoryFile have no vtable;
+// each former virtual is a one-line C++ member calling one of these, which runs the body the object's class had: an
+// `FSFileSpec`'s (spec.rs) or an `FSMemoryFile`'s (memfile.rs over its contents)
+
+/// kErrorFailed, the memory file's answer to the disk-only members.
+const FAILED: c_long = crate::lle_enums::ESError::kErrorFailed as c_long;
+
+/// The memory file's object (its contents and temporary file), if `s` is an `FSMemoryFile`.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+unsafe fn memory_obj(s: *mut EeFsSpec) -> Option<*mut EeFsMemFileObj> {
+    // SAFETY: the function's contract
+    unsafe { ((*s).kind == EE_FS_KIND_MEMORY).then_some(s as *mut EeFsMemFileObj) }
+}
+
+/// `FSFile::Delete()` by kind (a memory file: emptied and closed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_delete(s: *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_delete(s.cast()) }
+}
+
+/// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_close(s: *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_close(s.cast()) }
+}
+
+/// `FSFile::Copy(destination, overwrite, keepTimes)` by kind (a memory file's contents to a disk file).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `destination` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_copy(
+    s: *mut EeFsSpec,
+    destination: *const c_char,
+    overwrite: bool,
+    keep_times: bool,
+) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(o) => crate::fs::ffi::ee_fs_mem_copy_disk((*o).state, destination, overwrite) as c_long,
+            None => crate::fs::spec::ee_fs_spec_copy(s, destination, overwrite, keep_times),
+        }
+    }
+}
+
+/// `FSFile::Create()` by kind.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_create(s: *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_create(s.cast()) }
+}
+
+/// `FSFile::DeleteDirectory()` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_delete_directory(s: *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(_) => FAILED,
+            None => crate::fs::spec::ee_fs_spec_delete_directory(s),
+        }
+    }
+}
+
+/// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `mode` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(o) => crate::fs::ffi::ee_fs_mem_fopen_disk(
+                (*o).state,
+                mode,
+                &mut (*o).spec.stream,
+                &mut (*o).temporary_file_name,
+            ) as c_long,
+            None => crate::fs::spec::ee_fs_spec_fopen(s, mode),
+        }
+    }
+}
+
+/// `FSFile::GetFirstFile(pattern, out)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` and `out` are live C++ files (different ones), `pattern` a C string, the startup strings as
+/// [`crate::fs::spec::ee_fs_spec_init`].
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_first_file(
+    s: *mut EeFsSpec,
+    pattern: *const c_char,
+    out: *mut EeFsSpec,
+    startup_volume: *const EeFsString,
+    startup_directory: *const EeFsString,
+) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(_) => FAILED,
+            None => crate::fs::spec::ee_fs_spec_first_file(s, pattern, out, startup_volume, startup_directory),
+        }
+    }
+}
+
+/// `FSFile::GetIsOpen()` by kind (a memory file is always open).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_is_open(s: *const EeFsSpec) -> bool {
+    // SAFETY: the function's contract
+    unsafe { is_open(s as *mut c_void) }
+}
+
+/// `FSFile::GetLength(out)` by kind (a memory file: the written length).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_length(s as *mut c_void, out) }
+}
+
+/// `FSFile::GetNextFile(out)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` and `out` are live C++ files.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(_) => FAILED,
+            None => crate::fs::spec::ee_fs_spec_next_file(s, out),
+        }
+    }
+}
+
+/// `FSFile::GetParentDirectory(out)` by kind (a memory file: nothing).
+///
+/// # Safety
+/// `s` and `out` are live C++ files.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_parent(s: *const EeFsSpec, out: *mut EeFsSpec) {
+    // SAFETY: the function's contract
+    unsafe {
+        if (*s).kind != EE_FS_KIND_MEMORY {
+            crate::fs::spec::ee_fs_spec_parent(s, out);
+        }
+    }
+}
+
+/// `FSFile::GetPosition(out)` by kind (a memory file: -1 closed or empty).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s as *mut EeFsSpec) {
+            Some(o) => crate::fs::ffi::ee_fs_mem_get_position((*o).state, out) as c_long,
+            None => crate::fs::spec::ee_fs_spec_get_position(s, out),
+        }
+    }
+}
+
+/// `FSFile::IsDirectory()` by kind (a memory file: false).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_is_directory(s: *const EeFsSpec) -> bool {
+    // SAFETY: the function's contract
+    unsafe { (*s).kind != EE_FS_KIND_MEMORY && crate::fs::spec::ee_fs_spec_is_directory(s) }
+}
+
+/// `FSFile::Lock()` (`unlock` false) or `Unlock()` (true) by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_lock(s: *const EeFsSpec, unlock: bool) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match ((*s).kind == EE_FS_KIND_MEMORY, unlock) {
+            (true, _) => FAILED,
+            (false, false) => crate::fs::spec::ee_fs_spec_lock(s),
+            (false, true) => crate::fs::spec::ee_fs_spec_unlock(s),
+        }
+    }
+}
+
+/// `FSFile::Open(access)` by kind.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_open(s.cast(), access) }
+}
+
+/// `FSFile::Read(unsigned char*, length, read)` by kind (also the `char*` overload); `read` NULL: the scalars'
+/// `ReadBytes`, whose short read is a failure.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `out` valid for `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_read(s: *mut EeFsSpec, out: *mut u8, length: c_ulong, read: *mut c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_read(s.cast(), out, length, read) as c_long }
+}
+
+/// `FSFile::SetLength(ioLength, truncate)` by kind (a memory file: kErrorFailed).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_set_length(s: *const EeFsSpec, length: c_ulong) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        if (*s).kind == EE_FS_KIND_MEMORY {
+            FAILED
+        } else {
+            crate::fs::spec::ee_fs_spec_set_length(s, length)
+        }
+    }
+}
+
+/// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`.
+#[no_mangle]
+#[allow(clippy::unnecessary_cast)] // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
+pub unsafe extern "C" fn ee_fs_file_set_position(
+    s: *mut EeFsSpec,
+    offset: c_long,
+    origin: c_ulong,
+    extend: bool,
+) -> c_long {
+    // SAFETY: the function's contract
+    unsafe {
+        match memory_obj(s) {
+            Some(o) => crate::fs::ffi::ee_fs_mem_set_position((*o).state, offset as i64, origin as u32) as c_long,
+            None => crate::fs::spec::ee_fs_spec_set_position(s, offset, origin, extend),
+        }
+    }
+}
+
+/// `FSFile::Write(const unsigned char*, length, written)` by kind (also the `char*` overload); `written` NULL: the
+/// scalars' `WriteBytes`.
+///
+/// # Safety
+/// `s` is a live C++ `FSFile`, `data` valid for `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ee_fs_file_write(
+    s: *mut EeFsSpec,
+    data: *const u8,
+    length: c_ulong,
+    written: *mut c_ulong,
+) -> c_long {
+    // SAFETY: the function's contract
+    unsafe { file_write(s.cast(), data, length, written) as c_long }
 }
 
 unsafe extern "C" fn read_value<T>(file: *mut c_void, value: *mut T) -> i32 {

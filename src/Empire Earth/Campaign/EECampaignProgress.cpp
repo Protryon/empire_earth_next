@@ -107,7 +107,7 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::PathAddDirectory: ((FSPath*)p)->AddDirectory(*(FSFileSpec*)a[0], true);
         break;
     case O::PathFindFile: return ((FSPath*)p)->FindFile(UString((const char*)a[0]), *(FSFileSpec**)a[1]);
-    case O::SpecDelete: delete (FSFileSpec*)p;
+    case O::SpecDelete: FSDeleteFile((FSFileSpec*)p);
         break;
     case O::SpecRemove: ((FSFileSpec*)p)->Delete();
         break;

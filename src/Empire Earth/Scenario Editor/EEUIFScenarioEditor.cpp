@@ -358,7 +358,7 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_SPEC_NEW: return H(new FSFileSpec);
     case EE_SCREENS_SELTX_SPEC_COPY: return H(new FSFileSpec(*S(p)));
-    case EE_SCREENS_SELTX_SPEC_DELETE: delete S(p);
+    case EE_SCREENS_SELTX_SPEC_DELETE: FSDeleteFile(S(p));
         return 0;
     case EE_SCREENS_SELTX_SPEC_VOLUME: S(p)->SetVolume(gStartupVolume);
         return 0;
@@ -1996,7 +1996,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_FILE_OPEN_READ: return (int32_t)SefxFile(p)->Open(kFileAccessRead);
     case EE_SCREENS_SEFMX_FILE_CLOSE: SefxFile(p)->Close();
         return 0;
-    case EE_SCREENS_SEFMX_FILE_DELETE: delete SefxFile(p);
+    case EE_SCREENS_SEFMX_FILE_DELETE: FSDeleteFile(SefxFile(p));
         return 0;
     case EE_SCREENS_SEFMX_SM_SAVE: SefxManager()->Save(kSaveGameMajorVersion, kSaveGameMinorVersion, *SefxFile(p));
         return 0;

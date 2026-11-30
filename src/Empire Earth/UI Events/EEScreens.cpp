@@ -351,7 +351,7 @@ extern "C" void ee_screenscpp_cem_differs_show() { gUIManager->DisplayMessage(EE
 extern "C" void ee_screenscpp_cem_file_close() { EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile)->Close(); }
 extern "C" void ee_screenscpp_cem_file_delete() { delete EEScratch<FSMemoryFile*>(kScratchCampaignEditorFile); }
 extern "C" void ee_screenscpp_cem_path_dereference(uint32_t inIndex) { EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[inIndex]->Dereference(); }
-extern "C" void ee_screenscpp_cem_spec_delete() { delete EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec); }
+extern "C" void ee_screenscpp_cem_spec_delete() { FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec)); }
 extern "C" void ee_screenscpp_cem_name(void* inOut) { EEShimOut(inOut, CEC.GetCampaignName()); }
 extern "C" void ee_screenscpp_cem_author(void* inOut) { EEShimOut(inOut, CEC.GetAuthorName()); }
 extern "C" void ee_screenscpp_cem_email(void* inOut) { EEShimOut(inOut, CEC.GetAuthorEmail()); }
@@ -415,7 +415,7 @@ extern "C" void ee_screenscpp_intro_get_sound(uintptr_t inSpec)
 extern "C" uintptr_t ee_screenscpp_spec_new() { return (uintptr_t)new FSFileSpec; }
 extern "C" void ee_screenscpp_spec_file(uintptr_t inSpec, void* inOut)
 { EEShimOut(inOut, reinterpret_cast<FSFileSpec*>(inSpec)->GetFile()); }
-extern "C" void ee_screenscpp_spec_delete(uintptr_t inSpec) { delete reinterpret_cast<FSFileSpec*>(inSpec); }
+extern "C" void ee_screenscpp_spec_delete(uintptr_t inSpec) { FSDeleteFile(reinterpret_cast<FSFileSpec*>(inSpec)); }
 extern "C" void ee_screenscpp_sound_set_latency(uint32_t inMilliseconds) { gSoundManager->SetLatency(inMilliseconds); }
 extern "C" void ee_screenscpp_load_sound(EeScreensShimText inFile, unsigned long* inSample, unsigned long* inId)
 { EELoadSound(EEShimString(inFile), 0x31, *inSample, *inId, 0); }
@@ -1117,9 +1117,9 @@ extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }
 
 // ---- the shims (sci_calls.rs), each one statement on the manager (inM) or the main game form
 #define SCI(inM) reinterpret_cast<EEUISCIFormManager*>(inM)
-extern "C" void ee_screenscpp_sci_delete_map(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mMap); }
-extern "C" void ee_screenscpp_sci_delete_file(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mFile); }
-extern "C" void ee_screenscpp_sci_delete_sound(uintptr_t inM) { delete static_cast<FSFileSpec*>(SCI(inM)->mSound); }
+extern "C" void ee_screenscpp_sci_delete_map(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mMap)); }
+extern "C" void ee_screenscpp_sci_delete_file(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mFile)); }
+extern "C" void ee_screenscpp_sci_delete_sound(uintptr_t inM) { FSDeleteFile(static_cast<FSFileSpec*>(SCI(inM)->mSound)); }
 extern "C" uintptr_t ee_screenscpp_sci_form_manager(uintptr_t inForm)
 { return (uintptr_t)static_cast<EEUISCIFormManager*>(reinterpret_cast<UIForm*>(inForm)->GetFormManager()); }
 extern "C" uintptr_t ee_screenscpp_sci_new() { return (uintptr_t)new EEUISCIFormManager; }

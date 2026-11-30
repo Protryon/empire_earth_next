@@ -1,16 +1,17 @@
 //! `FSBasicFile` and `FSFileSpec` whole in Rust (LLE lane round 5): a file named by volume, directory and file name,
 //! opened through the platform layer's files (`include/platform/PlatFile.h`), searched with its directory search.
 //!
-//! The C++ classes keep their vtables and members (`UString`s, the access, version and open flag, the handle and the
-//! stream: `FSMemoryFile` derives from `FSFileSpec` and `sizeof(FSFileSpec)` is in every embedding class), and each
-//! member is a one-line forwarder handing this record (`EeFsSpec`, the object from its vtable pointer on) to a
-//! function here. The strings are worked on through `ee_ustring`'s record functions in the original's order (an
-//! `operator+` is a fresh record, `operator=` an assignment), so capacities and the bytes past a terminator are the
-//! original's.
+//! The C++ classes keep their members (`UString`s, the access, version and open flag, the handle and the stream:
+//! `FSMemoryFile` derives from `FSFileSpec` and `sizeof(FSFileSpec)` is in every embedding class) and, since game core
+//! round 24, no vtable (the first word is kept: `EeFsSpec::reserved`); each member is a one-line forwarder handing
+//! this record (`EeFsSpec`, the object from its first word on) to a function here, or to its by-kind twin in
+//! cppfile.rs when an `FSMemoryFile` had overridden it. The strings are worked on through `ee_ustring`'s record
+//! functions in the original's order (an `operator+` is a fresh record, `operator=` an assignment), so capacities
+//! and the bytes past a terminator are the original's.
 //!
 //! Each function is the original member's steps: the same platform calls in the same order with the same arguments,
-//! the same native errors recorded. Two members stay C++ because they call the object's virtuals, which
-//! `FSMemoryFile` overrides: `operator<` (Open/Close) and `GetLengthFromClosedFile` (Open/GetLength/Close).
+//! the same native errors recorded. (`operator<` and `GetLengthFromClosedFile`, which called the object's virtuals,
+//! are gone: LLE round 13.)
 
 // (c_ulong and c_long are 32 bits on Windows, 64 on LP64: their casts to the platform layer's u32/i32 are real there)
 #![allow(clippy::unnecessary_cast)]
@@ -132,7 +133,7 @@ pub const EE_FS_KIND_SPEC: u8 = 0;
 /// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
 pub const EE_FS_KIND_MEMORY: u8 = 1;
 
-/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its vtable pointer on: the spec, the temporary file's name, the
+/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its first word on: the spec, the temporary file's name, the
 /// contents (memfile.rs) and whether the object owns them.
 #[repr(C)]
 pub struct EeFsMemFileObj {
@@ -142,10 +143,12 @@ pub struct EeFsMemFileObj {
     pub owns_state: bool,
 }
 
-/// `FSFileSpec` (and its base `FSBasicFile`) from the vtable pointer on, as the C++ object lays it out.
+/// `FSFileSpec` (and its base `FSBasicFile`) from its first word on, as the C++ object lays it out.
 #[repr(C)]
 pub struct EeFsSpec {
-    pub vtable: *const c_void,
+    /// `mReserved`: the original's vtable pointer's word (the classes have none since game core round 24), kept so
+    /// that this record and every record embedding it keep their offsets; null
+    pub reserved: *const c_void,
     pub volume: EeFsString,
     pub directory: EeFsString,
     pub file: EeFsString,
@@ -155,7 +158,7 @@ pub struct EeFsSpec {
     pub is_open: bool,
     /// `mKind` (new, LLE/UI round 7: in the padding after `mIsOpen`): which class the object is,
     /// [`EE_FS_KIND_SPEC`] or [`EE_FS_KIND_MEMORY`] (`FSMemoryFile`'s constructors set it), so Rust reads and writes
-    /// any C++ file without its vtable (cppfile.rs)
+    /// any C++ file by it (cppfile.rs; the classes have no vtable)
     pub kind: u8,
     /// `mHandle`: the open `PlatFile*`, or a search's `PlatFind*`
     pub handle: *mut c_void,
@@ -223,7 +226,7 @@ impl TempSpec {
     /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed (no handle or stream yet).
     pub fn new() -> Self {
         TempSpec(EeFsSpec {
-            vtable: ptr::null(),
+            reserved: ptr::null(),
             volume: EeFsString::with_capacity(256),
             directory: EeFsString::with_capacity(256),
             file: EeFsString::with_capacity(256),
@@ -370,8 +373,7 @@ pub unsafe extern "C" fn ee_fs_basic_init_copy(s: *mut EeFsSpec, from: *const Ee
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_basic_delete(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_basic_delete(s: *const EeFsSpec) -> c_long {
     let s = &*s;
     if s.is_open {
         return code::ALREADY_OPEN as c_long;
@@ -494,8 +496,7 @@ pub unsafe extern "C" fn ee_fs_spec_close_search(s: *mut EeFsSpec) {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> c_long {
     let s = &mut *s;
     let name = s.file.bytes();
     let invalid = name.iter().position(|c| b":*?\"<>|".contains(c)).unwrap_or(name.len()) as c_ulong;
@@ -544,8 +545,7 @@ pub unsafe extern "C" fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> c_lo
 ///
 /// # Safety
 /// `s` is a live record (when open without a handle its stream is a live `FILE*`).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_close(s: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> c_long {
     let s = &mut *s;
     if !s.is_open {
         return status::OK as c_long;
@@ -570,8 +570,7 @@ pub unsafe extern "C" fn ee_fs_spec_close(s: *mut EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record, `destination` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_copy(
+pub unsafe fn ee_fs_spec_copy(
     s: *const EeFsSpec,
     destination: *const c_char,
     fail_if_exists: bool,
@@ -596,8 +595,7 @@ pub unsafe extern "C" fn ee_fs_spec_copy(
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_delete_directory(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_delete_directory(s: *const EeFsSpec) -> c_long {
     let s = &*s;
     if !fits(&[&s.volume, &s.directory]) {
         return code::BAD_PATH as c_long;
@@ -648,8 +646,7 @@ pub(crate) unsafe fn read_text_file(volume: &EeFsString, directory: &EeFsString,
 ///
 /// # Safety
 /// `s` is a live record, `mode` a C string.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
+pub unsafe fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> c_long {
     let s = &mut *s;
     s.is_open = true;
     if !fits(&[&s.volume, &s.directory, &s.file]) {
@@ -692,8 +689,7 @@ fn dots(data: &PlatFindData) -> bool {
 /// # Safety
 /// `s` and `out` are live records (different ones), `pattern` a C string, the startup strings as
 /// [`ee_fs_spec_init`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_first_file(
+pub unsafe fn ee_fs_spec_first_file(
     s: *mut EeFsSpec,
     pattern: *const c_char,
     out: *mut EeFsSpec,
@@ -732,8 +728,7 @@ pub unsafe extern "C" fn ee_fs_spec_first_file(
 ///
 /// # Safety
 /// `s` and `out` are live records (different ones); `s`'s handle is a search's or NULL.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> c_long {
     if !(ee_fs_spec_is_directory(s) && !(*s).handle.is_null()) {
         return status::FAILED as c_long;
     }
@@ -768,8 +763,7 @@ pub unsafe extern "C" fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSp
 ///
 /// # Safety
 /// `s` is a live record, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut c_ulong) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;
@@ -790,8 +784,7 @@ pub unsafe extern "C" fn ee_fs_spec_get_length(s: *const EeFsSpec, out: *mut c_u
 ///
 /// # Safety
 /// `s` and `out` are live records (different ones).
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_parent(s: *const EeFsSpec, out: *mut EeFsSpec) {
+pub unsafe fn ee_fs_spec_parent(s: *const EeFsSpec, out: *mut EeFsSpec) {
     let (s, out) = (&*s, &mut *out);
     if equals(&s.directory, b"\\") {
         ee_ustring_assign(out.volume.us(), s.volume.usc());
@@ -815,8 +808,7 @@ pub unsafe extern "C" fn ee_fs_spec_parent(s: *const EeFsSpec, out: *mut EeFsSpe
 ///
 /// # Safety
 /// `s` is a live record, `out` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
+pub unsafe fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c_long) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;
@@ -837,8 +829,7 @@ pub unsafe extern "C" fn ee_fs_spec_get_position(s: *const EeFsSpec, out: *mut c
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_is_directory(s: *const EeFsSpec) -> bool {
+pub unsafe fn ee_fs_spec_is_directory(s: *const EeFsSpec) -> bool {
     let s = &*s;
     if s.file.length() != 0 || !fits(&[&s.volume, &s.directory]) {
         return false;
@@ -874,8 +865,7 @@ unsafe fn lock(s: &EeFsSpec, on: bool) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_lock(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_lock(s: *const EeFsSpec) -> c_long {
     lock(&*s, true)
 }
 
@@ -883,8 +873,7 @@ pub unsafe extern "C" fn ee_fs_spec_lock(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_unlock(s: *const EeFsSpec) -> c_long {
+pub unsafe fn ee_fs_spec_unlock(s: *const EeFsSpec) -> c_long {
     lock(&*s, false)
 }
 
@@ -892,8 +881,7 @@ pub unsafe extern "C" fn ee_fs_spec_unlock(s: *const EeFsSpec) -> c_long {
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c_long {
     let s = &mut *s;
     s.is_open = true;
     s.file_access = access;
@@ -930,8 +918,7 @@ pub unsafe extern "C" fn ee_fs_spec_open(s: *mut EeFsSpec, access: c_ulong) -> c
 ///
 /// # Safety
 /// `s` is a live record, `out` writable for `length` bytes, `read` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_read(
+pub unsafe fn ee_fs_spec_read(
     s: *const EeFsSpec,
     out: *mut u8,
     length: c_ulong,
@@ -964,8 +951,7 @@ pub unsafe extern "C" fn ee_fs_spec_read(
 ///
 /// # Safety
 /// As [`ee_fs_spec_read`], `out` writable for `size` bytes.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8, size: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8, size: c_ulong) -> c_long {
     let mut read: c_ulong = 0;
     let result = ee_fs_spec_read(s, out, size, &mut read);
     if read != size && result == status::OK as c_long {
@@ -978,8 +964,7 @@ pub unsafe extern "C" fn ee_fs_spec_read_value(s: *const EeFsSpec, out: *mut u8,
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulong) -> c_long {
     let s = &*s;
     if !s.is_open {
         return status::NOT_OPEN as c_long;
@@ -1002,8 +987,7 @@ pub unsafe extern "C" fn ee_fs_spec_set_length(s: *const EeFsSpec, length: c_ulo
 ///
 /// # Safety
 /// `s` is a live record.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_set_position(
+pub unsafe fn ee_fs_spec_set_position(
     s: *const EeFsSpec,
     offset: c_long,
     origin: c_ulong,
@@ -1047,8 +1031,7 @@ pub unsafe extern "C" fn ee_fs_spec_set_position(
 ///
 /// # Safety
 /// `s` is a live record, `data` readable for `length` bytes, `written` writable.
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_write(
+pub unsafe fn ee_fs_spec_write(
     s: *const EeFsSpec,
     data: *const u8,
     length: c_ulong,
@@ -1078,8 +1061,7 @@ pub unsafe extern "C" fn ee_fs_spec_write(
 ///
 /// # Safety
 /// As [`ee_fs_spec_write`].
-#[no_mangle]
-pub unsafe extern "C" fn ee_fs_spec_write_value(s: *const EeFsSpec, data: *const u8, size: c_ulong) -> c_long {
+pub unsafe fn ee_fs_spec_write_value(s: *const EeFsSpec, data: *const u8, size: c_ulong) -> c_long {
     let mut written: c_ulong = 0;
     ee_fs_spec_write(s, data, size, &mut written)
 }

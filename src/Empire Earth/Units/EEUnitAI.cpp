@@ -171,7 +171,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_SCRIPT_H_GET_LENGTH: ((FSFileSpec*)(uintptr_t)inA)->GetLength(*(unsigned long*)(uintptr_t)inB); return 0;
     case EE_UNITS_SCRIPT_H_READ: ((FSFileSpec*)(uintptr_t)inA)->Read((char*)(uintptr_t)inB, (unsigned long)inC, *(unsigned long*)(uintptr_t)inD); return 0;
     case EE_UNITS_SCRIPT_H_CLOSE: ((FSFileSpec*)(uintptr_t)inA)->Close(); return 0;
-    case EE_UNITS_SCRIPT_H_DELETE: delete (FSFileSpec*)(uintptr_t)inA; return 0;
+    case EE_UNITS_SCRIPT_H_DELETE: FSDeleteFile((FSFileSpec*)(uintptr_t)inA); return 0;
     }
     return 0;
 }
