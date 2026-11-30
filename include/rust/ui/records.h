@@ -506,9 +506,10 @@ enum class EeUiOp : uint32_t {
   FormMouseEntity = 294,
   /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
   FormMouseAsk = 295,
-  /// The virtual `SetHelpTextPopupLocation()`.
+  /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
+  /// dispatches by kind, formobj.rs EeUiForm::virt).
   FormVirtHelpLocation = 296,
-  /// The virtual `DrawBackground(f)` -> its result.
+  /// The once-virtual `DrawBackground(f)` -> its result (likewise).
   FormVirtDrawBackground = 297,
   /// Bitmap `a`'s `SetTextureCoordinates`: top-left `(f[0], f[1])`, top-right `(f[2], f[1])`, bottom-left `(f[0], f[3])`, bottom-right `(f[2], f[3])`.
   FormBitmapSetTexCoords = 298,
@@ -740,9 +741,10 @@ enum class EeUiOp : uint32_t {
   BgRedraw = 545,
   /// The manager's `AddDirtyRectangle(f, the form)`.
   BgDirty = 546,
-  /// The virtual `LoadBackground()` -> its result.
+  /// The once-virtual `LoadBackground()` -> its result (the goldens' test host only since LLE/UI round 10: the game
+  /// dispatches by kind, bgobj.rs Bg::virt).
   BgVirtLoad = 547,
-  /// The virtual `UnloadBackground()` -> its result.
+  /// The once-virtual `UnloadBackground()` -> its result (likewise).
   BgVirtUnload = 548,
   /// *Wide*: the virtual `DrawStrectchedBackground(f[0..4], f[4..8])` -> its result.
   BgVirtStretched = 549,
@@ -921,6 +923,22 @@ enum class EeUiOp : uint32_t {
   StringListCopyText = 908,
 };
 
+/// A background's class (`UIBackground`'s family: the kind its most derived constructor sets).
+enum class EeUiBgKind : uint32_t {
+  /// `UIBitmapBackground`.
+  Bitmap = 0,
+  /// `UITiledBackground`.
+  Tiled = 1,
+  /// `UIBFull`.
+  BFull = 2,
+  /// `UIFullBackground` (a root class of its own).
+  Full = 3,
+  /// The game's `EEUIBGenericBackground` (a `UIBitmapBackground`): its `DrawBackground` and `Open`.
+  Generic = 4,
+  /// The game's `EEUIBMapBackground` (a `UIBFull`): its `LoadBackground`.
+  Map = 5,
+};
+
 /// Which edge `offset` moves (`OffsetLeft`, `OffsetRight`, `OffsetTop`, `OffsetBottom`).
 enum class EeUiEdge {
   Left = 0,
@@ -1016,6 +1034,9 @@ struct EeUiBackgroundFields {
   float mHorizontalCount;
   float mVerticalCount;
   bool mIsVisible;
+  /// The class (LLE/UI round 10: the family has no vtable; each constructor sets its class's kind and the once-virtual
+  /// members are [`Bg::virt`]'s match).
+  EeUiBgKind mKind;
 };
 
 /// `GEColor`: red, green, blue.

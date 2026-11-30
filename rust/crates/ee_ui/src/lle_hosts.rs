@@ -281,31 +281,35 @@ unsafe fn combo_shim(
 /// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
 unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    let r: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) -> isize = match b {
-        6 => ee_uicpp_mgr_form_copy,
-        7 => ee_uicpp_mgr_form_draw_polygons,
-        8 => ee_uicpp_mgr_form_draw_text,
-        9 => ee_uicpp_mgr_form_update_keyboard,
-        10 => ee_uicpp_mgr_form_update_mouse,
+    use crate::formobj::EeUiFormSlot as S;
+    // the form a's once-virtual members by its kind (formobj.rs EeUiForm::virt), its clears, its delete (C++)
+    let slot = match b {
+        0 => S::Open,
+        1 => S::Close,
+        2 => S::Activate,
+        3 => S::Deactivate,
+        // SAFETY: the contract
+        4 => return unsafe { chains::mgr_form_clear_clips(o, a, b, c, d, f) },
+        // SAFETY: the contract
+        5 => return unsafe { chains::mgr_form_all_dirty(o, a, b, c, d, f) },
+        6 => S::CopyData,
+        7 => S::DrawPolygons,
+        8 => S::DrawText,
+        9 => S::UpdateKeyboard,
+        10 => S::UpdateMouse,
         _ => {
-            let v: unsafe extern "C" fn(*mut c_void, isize, isize, isize, isize, *mut f32) = match b {
-                0 => ee_uicpp_mgr_form_open,
-                1 => ee_uicpp_mgr_form_close,
-                2 => ee_uicpp_mgr_form_activate,
-                3 => ee_uicpp_mgr_form_deactivate,
-                // SAFETY: the contract
-                4 => return unsafe { chains::mgr_form_clear_clips(o, a, b, c, d, f) },
-                // SAFETY: the contract
-                5 => return unsafe { chains::mgr_form_all_dirty(o, a, b, c, d, f) },
-                _ => ee_uicpp_mgr_form_delete,
-            };
             // SAFETY: the contract
-            unsafe { v(o, a, b, c, d, f) };
+            unsafe { ee_uicpp_mgr_form_delete(o, a, b, c, d, f) };
             return 0;
         }
     };
-    // SAFETY: the contract
-    unsafe { r(o, a, b, c, d, f) }
+    // SAFETY: the contract: `a` a live form
+    let r = unsafe { crate::formobj::ee_ui_form_virtual(a as *mut c_void, slot, 0, 0, core::ptr::null_mut()) };
+    if b >= 6 {
+        r
+    } else {
+        0
+    }
 }
 
 /// The manager's form calls with a rectangle or a point in `f` (`b`: managerobj.rs R_ADD_DIRTY .. R_MOUSE_LOCATION).
@@ -313,7 +317,7 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
 /// # Safety
 /// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+unsafe fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
@@ -321,8 +325,16 @@ unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: is
         1 => F::RedrawIntersectControls,
         2 => F::AddClipRectangle,
         3 => {
-            // SAFETY: the contract
-            unsafe { ee_uicpp_mgr_form_relayout(o, a, b, c, d, f) };
+            // SAFETY: the contract: `a` a live form, `f` its rectangle
+            unsafe {
+                crate::formobj::ee_ui_form_virtual(
+                    a as *mut c_void,
+                    crate::formobj::EeUiFormSlot::RelayoutForm,
+                    0,
+                    0,
+                    f,
+                )
+            };
             return 0;
         }
         _ => F::UpdateMouseLocation,

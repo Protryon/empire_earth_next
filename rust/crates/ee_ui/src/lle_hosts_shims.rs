@@ -24,8 +24,6 @@ shims! {
     v ee_uicpp_bg_bitmap_release;
     v ee_uicpp_bg_bitmap_set_texture;
     r ee_uicpp_bg_bitmap_texture;
-    r ee_uicpp_bg_virt_load;
-    r ee_uicpp_bg_virt_unload;
     r ee_uicpp_bg_window;
     v ee_uicpp_bgt_delete;
     v ee_uicpp_bgt_file_close;
@@ -91,12 +89,7 @@ shims! {
     v ee_uicpp_font_release;
     v ee_uicpp_font_tbl_file_close;
     v ee_uicpp_font_tbl_file_open;
-    v ee_uicpp_form_bg_close;
     v ee_uicpp_form_bg_delete;
-    r ee_uicpp_form_bg_draw;
-    v ee_uicpp_form_bg_load;
-    v ee_uicpp_form_bg_open;
-    v ee_uicpp_form_bg_unload;
     r ee_uicpp_form_ctl_entity_type;
     v ee_uicpp_form_ctl_set_dirty;
     r ee_uicpp_form_ctl_tabable;
@@ -119,8 +112,6 @@ shims! {
     r ee_uicpp_form_part_draw_text;
     v ee_uicpp_form_part_set_location;
     v ee_uicpp_form_rhombus_label_color;
-    r ee_uicpp_form_virt_draw_background;
-    v ee_uicpp_form_virt_help_location;
     r ee_uicpp_form_wheel_event_new;
     r ee_uicpp_form_window_height;
     r ee_uicpp_form_window_width;
@@ -143,17 +134,7 @@ shims! {
     v ee_uicpp_lbs_text_line;
     v ee_uicpp_mgr_bitmap_release;
     v ee_uicpp_mgr_event_process;
-    v ee_uicpp_mgr_form_activate;
-    v ee_uicpp_mgr_form_close;
-    r ee_uicpp_mgr_form_copy;
-    v ee_uicpp_mgr_form_deactivate;
     v ee_uicpp_mgr_form_delete;
-    r ee_uicpp_mgr_form_draw_polygons;
-    r ee_uicpp_mgr_form_draw_text;
-    v ee_uicpp_mgr_form_open;
-    v ee_uicpp_mgr_form_relayout;
-    r ee_uicpp_mgr_form_update_keyboard;
-    r ee_uicpp_mgr_form_update_mouse;
     v ee_uicpp_mgr_set_blending;
     r ee_uicpp_mgr_sound_load;
     v ee_uicpp_mgr_sound_parameters;
