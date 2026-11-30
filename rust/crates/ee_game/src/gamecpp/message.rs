@@ -553,9 +553,9 @@ fn set_diplomatic_stance(m: P) {
 #[inline(never)]
 pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
     let m = m as P;
-    if h(O::SimSeedSet, 0, &[]) != 0 {
+    if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = h(O::SimSeed, 0, &[]) as i32;
+        let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
         // SAFETY: the record's member 2 (an int32)
         unsafe { (super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32).write_unaligned(seed) };
     }

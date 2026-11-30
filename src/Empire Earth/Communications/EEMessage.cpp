@@ -330,8 +330,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PhysSetSeed: gPhysics->mRandom.SetSeed((long)a[0]);
         break;
-    case O::SimSeedSet: return gPlatSimSeedSet;
-    case O::SimSeed: return (int64_t)gPlatSimSeed;
     case O::ScenarioSetLastChat: gWorld.mScenarioManager->mLastChatText = MSG->mString;
         break;
     case O::GfxPostSetFlag5B: gGraphics->PostSetFlag5B(a[0] != 0);

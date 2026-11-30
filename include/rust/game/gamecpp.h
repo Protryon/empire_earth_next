@@ -599,8 +599,6 @@ enum class EeGameCpp : uint32_t {
   ScenarioSetLastChat,
   ServerFastLockEnter,
   ServerFastLockLeave,
-  SimSeed,
-  SimSeedSet,
   SoundObjectPlay,
   StrAppendC,
   StrAppendSpace,

@@ -683,8 +683,6 @@ pub enum EeGameCpp {
     ScenarioSetLastChat,
     ServerFastLockEnter,
     ServerFastLockLeave,
-    SimSeed,
-    SimSeedSet,
     SoundObjectPlay,
     StrAppendC,
     StrAppendSpace,
