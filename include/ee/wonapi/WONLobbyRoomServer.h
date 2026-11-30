@@ -14,8 +14,7 @@ public:
 }
 // Widgets used by RootScreen.
 namespace WONAPI {
-// R6 WON GUI round 49: Rust-made (compmade.rs new_rectangle_3d: up, thickness 2, unfilled, the scheme's highlight
-// and shadow; its Paint, 0x706930, gamehost.rs rect3d_layer); this is its view
+// the view of a Rust-made 3D frame (compmade.rs new_rectangle_3d; its Paint gamehost.rs rect3d_layer; R6 WON GUI round 49)
 class RectangleComponent3D : public Component {
 public:
     RectangleComponent3D() = delete; // 0x7068f0
@@ -28,11 +27,6 @@ public:
     void SetThickness(int n) { this->mThickness=n; }
     void SetIsUp(bool up) { this->mUp=up; }
 };
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE && offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16,
-              "compmade.rs Rect3D");
-#pragma clang diagnostic pop
 }
 
 // RootScreen (0xcc bytes): the internet or LAN lobby screen with its tabs (lobby, game, direct connect,

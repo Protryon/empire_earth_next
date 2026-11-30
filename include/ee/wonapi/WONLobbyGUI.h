@@ -347,12 +347,8 @@ template<class T> T* WONCompCast(Component* c)
         return NULL;
 }
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
-class ImageComponent; class RectangleComponent; class RectangleComponent3D;
-template<> struct WONMadeClassOf<ImageComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Image; };
-template<> struct WONMadeClassOf<RectangleComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle; };
-template<> struct WONMadeClassOf<RectangleComponent3D> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle3D; };
-class Label;
-template<> struct WONMadeClassOf<Label> { static constexpr EeWonMadeClass k = EeWonMadeClass::Label; };
+#define EE_WON_MADE(T, K) class T; template<> struct WONMadeClassOf<T> { static constexpr EeWonMadeClass k = EeWonMadeClass::K; };
+EE_WON_MADE(ImageComponent, Image) EE_WON_MADE(RectangleComponent, Rectangle) EE_WON_MADE(RectangleComponent3D, Rectangle3D) EE_WON_MADE(Label, Label)
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -646,8 +642,7 @@ protected:
 
 // Label (R6 WON round 22): its colour, alignments, padding, fit to text and paint are the Rust Label
 // (rust/crates/ee_won_gui/src/labelobj.rs); the C++ keeps the wrapped text (the fixture and the lobby read it) and the
-// background. R6 WON GUI round 49: Rust-made (compmade.rs new_label, ee_won_label_made_new: 0x006f9d80's empty,
-// clipped label in the Label font, no wrapping, no background colour); this is its view.
+// background. R6 WON GUI round 49: the view of a Rust-made label (compmade.rs new_label, 0x006f9d80).
 class Label : public Component {
 public:
     Label() = delete;
@@ -735,9 +730,8 @@ public:
     WONFrame& operator=(const WONFrame& f) { this->Copy(f); return *this; }
     inline void Copy(const WONFrame& f);
 };
-// ImageComponent (0x38 bytes): image at +0x30, tile flag +0x34, stretch flag +0x35. R6 WON GUI round 49: Rust-made
-// (compmade.rs new_image_component, WONNewImageComponent; its paint and desired size gamehost.rs image_layer); its two
-// setters, virtual with no override, are not: this is its view.
+// ImageComponent (0x38 bytes): image at +0x30, tile flag +0x34, stretch flag +0x35. R6 WON GUI round 49: the view of
+// a Rust-made one (compmade.rs new_image_component; its layer gamehost.rs image_layer); its setters no longer virtual.
 class ImageComponent : public Component {
 public:
     ImageComponent() = delete;
@@ -754,8 +748,7 @@ class RectangleComponent : public Component {
     int mSolidColor; // offset 0x30
     int mOutlineColor; // offset 0x34
 public:
-    // 0x00706840 (no fill, no outline; its Paint its Rust layer's, gamehost.rs rect_layer): Rust-made (compmade.rs, R6
-    // WON GUI round 49); this is its view
+    // 0x00706840: Rust-made (compmade.rs new_rectangle, its layer gamehost.rs rect_layer; R6 WON GUI round 49)
     RectangleComponent() = delete;
     void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
     void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880

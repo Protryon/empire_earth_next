@@ -658,9 +658,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
 
 }
 
-// (the image and rectangle components are Rust-made, their paints Rust layers: compmade.rs, gamehost.rs; R6 WON GUI
-// round 49)
-
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
@@ -728,7 +725,6 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
     // game: R6 WON GUI round 41)
     // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
-    // (a stretched image component is shell.rs game_host_op's: Rust-made, R6 WON GUI round 49)
     case SH::NewMsImage: return (intptr_t)WONNewMsImage((unsigned char)a, (unsigned char)b, (int)c, (int)d);
     // MSMessageBox::Msg's making of the box and its window and its kind op (shell_msgbox.rs ee_won_msgbox_run; the
     // window's calls and the focus are gamewin.rs msgbox_op's since R6 WON GUI round 38)

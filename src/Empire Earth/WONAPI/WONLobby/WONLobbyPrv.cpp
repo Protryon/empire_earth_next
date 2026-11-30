@@ -945,7 +945,8 @@ static Window* sRootWindow;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
-              offsetof(RectangleComponent3D, mThickness) == 84, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT");
+              offsetof(RectangleComponent3D, mThickness) == 84 && offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE &&
+              offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT, compmade.rs Rect3D");
 #pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
