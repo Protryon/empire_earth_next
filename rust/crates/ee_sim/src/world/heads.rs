@@ -292,6 +292,8 @@ mod tests {
         assert_eq!(TechNodeHead::BASES[0].offset, 0);
         assert_eq!(TechTreeHead::BASES[0].offset, 0);
         assert_eq!(RtsUnitHead::BASES[0].offset, 16, "after UReferenceCounter's vtable pointer and count");
-        assert_eq!(PlayerHead::BASES[0].offset, 8);
+        // player/tech round 9: the kind first, in the vtable pointer's 8 bytes
+        assert_eq!(PlayerHead::BASES[0].offset, 0);
+        assert_eq!(PlayerHead::BASES[1].offset, 8);
     }
 }
