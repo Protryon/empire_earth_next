@@ -898,8 +898,8 @@ public:
     EeWonCfgKind mKind; // the original's class
     EeWonCompCfg* mCfg; // owned
     // R6 WON GUI round 50: the original's container config and media configs (images, stretch images, the filter, the
-    // font, the percent layout, the colour scheme) are kinds of this class (CfgNewOfKind, WindowManager.cpp's
-    // CfgKindHook); each kind uses its own members: the container's layout state (mContainer borrowed), the image (the
+    // font, the percent layout, the colour scheme) are kinds of this class (CfgNewOfKind, its constructor, compcfg.rs
+    // kind_body); each kind uses its own members: the container's layout state (mContainer borrowed), the image (the
     // stretch images' raw aliases of it), the filter's raw image, the font, the percent layout's (borrowed), the scheme
     Container* mContainer = NULL; Component* mLayoutRef = NULL; int mLayoutInstruction = 0; int mLayoutParams[4] = {}; int mCurLayoutId = 0;
     SmartPtr<Image> mImage; StretchImage* mStretchImage = NULL; StretchCenterImage* mStretchCenterImage = NULL;

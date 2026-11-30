@@ -432,39 +432,19 @@ intptr_t CfgBodyCall(ComponentConfig* inConfig, EeWonCfgBody inBody, intptr_t a 
 template<class T> bool WONCfgIs(ConfigObject* inConfig, EeWonCfgKind inKind)
 { ComponentConfig* m = dynamic_cast<ComponentConfig*>(inConfig); return m != NULL && ee_won_cfg_kind_is(m->mKind, inKind); }
 #include "ee/wonapi/WONCompCfg.inl"
-// a config kind's own hooks (R6 WON GUI round 50: the overrides of the original's container and media config classes,
-// which are kinds of ComponentConfig): the answer, or -1 for the base's statements (WONCompCfg.inl)
-static ComponentConfig* sCfgBase; // the config whose next HandleInstruction is the base's (CfgBaseInstruction)
-int CfgKindHook(ComponentConfig* c, EeWonCfgHook inHook, intptr_t a, intptr_t b)
+// a config of a kind: a stretch image config makes its empty image (0x38b4e0, 0x38bf90), a scheme its own scheme; the
+// image kinds and the font make no child components (0x788260). Its other hooks are compcfg.rs kind_body's (R6 WON GUI
+// round 51; the overrides of the original's container and media config classes, which are kinds of ComponentConfig)
+ComponentConfig::ComponentConfig(EeWonCfgKind k)
+    : mHasSetWidth(false), mHasSetHeight(false), mHaveInitedComponents(ee_won_cfg_kind_is(k, EeWonCfgKind::Image) || k == EeWonCfgKind::Font), mKind(k)
 {
-    typedef EeWonCfgKind K;
-    const K k = c->mKind;
-    switch (inHook) {
-    case EeWonCfgHook::Init: // a stretch image config makes its empty image (0x38b4e0, 0x38bf90), a scheme its own scheme
-        c->mHaveInitedComponents = ee_won_cfg_kind_is(k, K::Image) || k == K::Font; // (0x788260); the image kinds and the font make no child components
-        if (k == K::StretchImage) c->mImage = c->mStretchImage = new StretchImage(NULL, 0, 0, 0, 0);
-        if (k == K::StretchCenterImage) c->mImage = c->mStretchCenterImage = new StretchCenterImage;
-        if (k == K::ColorScheme) c->mColorScheme = new ColorScheme;
-        return 0;
-    case EeWonCfgHook::PreParse: // the percent layout's and the scheme's own
-        if (k == K::PercentLayout) return CfgBodyCall(c, EeWonCfgBody::PercentPreParse, a) != 0;
-        if (k == K::ColorScheme) return CfgBodyCall(c, EeWonCfgBody::SchemePreParse, a) != 0;
-        return -1;
-    case EeWonCfgHook::PostParse: // the media kinds: no desired size (0x3099f0, 0x7099f0, 0x787ff0)
-        return ee_won_cfg_kind_is(k, K::Image) || k == K::Font || k == K::PercentLayout || k == K::ColorScheme ? 1 : -1;
-    case EeWonCfgHook::NamedValue: // the font's SIZE or HEIGHT (0x38a580), the images' WIDTH or HEIGHT (0x38b370)
-        if (k == K::Font) return CfgBodyCall(c, EeWonCfgBody::FontNamed, (intptr_t)((const std::string*)a)->data(), (intptr_t)((const std::string*)a)->size(), b) != 0;
-        if (ee_won_cfg_kind_is(k, K::Image)) return CfgBodyCall(c, EeWonCfgBody::ImageNamed, (intptr_t)((const std::string*)a)->data(), (intptr_t)((const std::string*)a)->size(), b) != 0;
-        return -1;
-    case EeWonCfgHook::Instruction: // a container's PERCENTLAYOUT and COLORSCHEME groups (cfgbody.rs), else the base's
-        if (sCfgBase == c) { sCfgBase = NULL; return -1; }
-        if (!ee_won_cfg_kind_is(k, K::Container)) return -1;
-        return CfgBodyCall(c, EeWonCfgBody::ContainerInstruction, a, (intptr_t)((const std::string*)b)->data(), (intptr_t)((const std::string*)b)->size()) != 0;
-    }
-    return -1;
+    this->mCfg = ee_won_cc_new(static_cast<ConfigObject*>(this), CcHost);
+    if (k == EeWonCfgKind::StretchImage) this->mImage = this->mStretchImage = new StretchImage(NULL, 0, 0, 0, 0);
+    if (k == EeWonCfgKind::StretchCenterImage) this->mImage = this->mStretchCenterImage = new StretchCenterImage;
+    if (k == EeWonCfgKind::ColorScheme) this->mColorScheme = new ColorScheme;
 }
 // the base HandleInstruction of a container's body (the original's qualified call)
-bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { sCfgBase = k; return k->ComponentConfig::HandleInstruction(p, t); }
+bool CfgBaseInstruction(ComponentConfig* k, ConfigParser* p, const std::string& t) { return CcGet<bool>(k->mCfg, CcK::HandleInstructionBase, (intptr_t)p, (intptr_t)t.data(), (intptr_t)t.size()); }
 
 SmartPtr<ResourceConfigTable> ComponentConfig::mResourceConfigTable;
 // where the game's answers read a config's members (compcfg.rs EeWonCfgAt, cfggame.rs; R6 WON GUI round 48)
@@ -498,7 +478,7 @@ void CfgSkinClickSound(ComponentConfig*); // below
 // What the handlers' units kept besides their instructions (ButtonConfig.cpp's FITTEXT, WONSkinConfig's click sound);
 // since R6 WONLobby round 26 the bindings, predefined children and named values of the deleted config classes are their
 // kinds' (ee_won_gui cfgkind.rs, WONCompCfg.inl).
-// A config of a kind (its kind's members made by CfgKindHook)
+// A config of a kind (its kind's members made by its constructor)
 ComponentConfig* CfgNewOfKind(EeWonCfgKind inKind) { return new ComponentConfig(inKind); }
 // Grows the button to fit the largest of a comma-separated list of texts, keeping its current text (cfgbody.rs)
 void ComponentConfig::HandleFitText() { CfgBodyCall(this, EeWonCfgBody::FitText); }
