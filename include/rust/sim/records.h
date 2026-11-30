@@ -16,6 +16,8 @@
 #include "lle/GETransformation.h"
 #include "lle/GEColor.h"
 #include "lle/U2DPoint.h"
+#include "lle/UString.h"
+#include "lle/UWideString.h"
 
 static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && alignof(GE2DPoint) == alignof(EeGe2DPoint), "GE2DPoint is its Rust mirror EeGe2DPoint");
 static_assert(sizeof(GE3DPoint) == sizeof(EeGe3DPoint) && alignof(GE3DPoint) == alignof(EeGe3DPoint), "GE3DPoint is its Rust mirror EeGe3DPoint");
@@ -26,6 +28,8 @@ static_assert(sizeof(GEOrientation) == sizeof(EeGeOrientation) && alignof(GEOrie
 static_assert(sizeof(GERectangle) == sizeof(EeGeRectangle) && alignof(GERectangle) == alignof(EeGeRectangle), "GERectangle is its Rust mirror EeGeRectangle");
 static_assert(sizeof(GEColor) == sizeof(EeGeColor) && alignof(GEColor) == alignof(EeGeColor), "GEColor is its Rust mirror EeGeColor");
 static_assert(sizeof(U2DPoint<float>) == sizeof(EeU2DPointFloat) && alignof(U2DPoint<float>) == alignof(EeU2DPointFloat), "U2DPoint<float> is its Rust mirror EeU2DPointFloat");
+static_assert(sizeof(UString) == sizeof(EeUStringObj) && alignof(UString) == alignof(EeUStringObj), "UString is its Rust mirror EeUStringObj");
+static_assert(sizeof(UWideString) == sizeof(EeUWideStringObj) && alignof(UWideString) == alignof(EeUWideStringObj), "UWideString is its Rust mirror EeUWideStringObj");
 
 /// `EEUnitClass::ActionChanged`
 constexpr static const size_t EE_UNITS_BODY_ACTION_CHANGED = 0;
@@ -253,6 +257,9 @@ constexpr static const uint8_t EE_OBJECT_RTS_UNIT = 0;
 constexpr static const uint8_t EE_OBJECT_UNIT = 1;
 
 constexpr static const uint8_t EE_OBJECT_COMPLEX_UNIT = 2;
+
+/// The list's alert sounds (under attack, garrison, flare, two more).
+constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 constexpr static const size_t EE_UNITS_PLAYER_HOT_KEY_GROUPS = 20;
@@ -601,6 +608,29 @@ struct EeAppMapDims {
   unsigned long players;
 };
 
+/// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
+/// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
+/// `mItems[i]` and `mCount`.
+struct EeAreaEffectList {
+  class EEAreaEffect **mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// The manager's templates by index (referenced; an empty slot is null): a Rust `Vec`'s parts, as
+/// [`EeAreaEffectList`].
+struct EeAreaEffectTemplateList {
+  class EEAreaEffectTemplate **mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
+struct EeAreaEffectManagerFields {
+  EeAreaEffectTemplateList mTemplates;
+  EeAreaEffectList mEffects;
+};
+
 /// The calamity's members an update reads and writes (`EECalamity`).
 struct EeCalamityState {
   float time_alive;
@@ -752,6 +782,12 @@ struct EeNetMsgSlot {
   uint32_t size;
   uint32_t count;
   uint32_t offset;
+};
+
+/// One host call's values: handles in `h`, the arguments and answers in `i`.
+struct EePathIo {
+  uint64_t h[4];
+  int64_t i[12];
 };
 
 /// `RTSMap`'s plain members (ee/EEMap.h), in the class's order.
@@ -2354,6 +2390,10 @@ struct EeUnitsComplexUnitFields {
   EeUnitsUnitArray mCitizenBuildQueue;
   /// +0x0a0 the attackers the unit ignores (`IgnoreTarget`; was a `std::deque`: the newest first)
   EeUnitsIgnoredArray mIgnoredTargets;
+  /// the unit's own area effects (ee_game area_effect_store.rs owns the array; freed by `~EEComplexUnit`)
+  EeAreaEffectList mAreaEffects;
+  /// the effects acting on the unit (likewise)
+  EeAreaEffectList mAffectingAreaEffects;
 };
 
 /// `EEUnitGoal`'s members (the original's +0x04..+0x1d after its vptr), the head of every goal object. The C++
@@ -2570,6 +2610,38 @@ struct EeUnitsPlayerRefs {
   const EeUnitsPlayerStats *stats;
 };
 
+/// A civilization's upgrade list: its elements (a Rust `Vec<u32>`'s buffer: null when it never had one), count and
+/// capacity. C++ reads `mItems[i]` and `mCount`; it changes a list only through [`ee_civ_upgrades_clear`].
+struct EeCivUpgradeList {
+  uint32_t *mItems;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EECivilization`'s members (their C++ names; the class's only base, so a civilization's address is its record's).
+struct EeGameCivFields {
+  /// the bought upgrades (saved)
+  EeCivUpgradeList mPurchasedUpgrades;
+  /// the bought upgrades of the deferred kind a loaded game applies at its first tick (`Reapply`, `ApplyDeferred`)
+  EeCivUpgradeList mDeferredUpgrades;
+  /// the civilization's name (saved)
+  UWideString mName;
+  /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
+  unsigned long mAvailablePoints;
+  unsigned long mMaxPoints;
+  bool mNoPointsAdded;
+  bool mUnchanged;
+};
+
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+struct EeUnitsPlayerEventList {
+  EeUnitsPlayerEvents *mList;
+  class SESMInstanceNode *mSound;
+  class SESMInstanceNode *mPlayed;
+  class EESoundObject *mSounds[EE_UNITS_EVENTS_SOUNDS];
+};
+
 /// One event (`EEPPlayerEvent`'s members).
 struct EeUnitsPlayerEvent {
   /// `mSource` (the tile the event is about: the camera jumps there)
@@ -2719,6 +2791,13 @@ struct EeAStarRectRecord {
   uint16_t continent_id;
   /// `mID`
   uint16_t id;
+};
+
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
+/// here, for [`EePlayerHead`]).
+struct EeRtsUnitBucket {
+  size_t first;
+  unsigned long count;
 };
 
 /// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
@@ -3087,6 +3166,43 @@ struct EeCpObjects {
   struct EECPNextState *mNextState;
   /// the per-unit Lua interface's state (ee_ai units_state.rs; null until used)
   void *mUnitsState;
+};
+
+/// The reference count of an area effect or a template, their first base (player/tech round 8: both are
+/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
+struct EeAreaEffectCount {
+  unsigned long mReferenceCount;
+};
+
+/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+struct EeAreaEffectTemplateLinks {
+  /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
+  class EEGraphicEffect *mGraphicEffect;
+  /// +0x18
+  class EEGraphicEffect *mGraphicEffect18;
+  /// +0x1c
+  class EEMedia *mMedia;
+};
+
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
+struct EeUnitsPlayerStatistics {
+  EeUnitsPlayerStats *mStats;
+  unsigned long mEndTime;
+  UWideString mName;
+};
+
+/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
+/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
+/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
+/// destructors run as the class's base does; Rust reads them as the handles.
+struct EeUnitsPlayerNames {
+  /// the player's name (saved; the chat log compares senders with it)
+  UWideString mName;
+  /// the civilization file it plays (saved)
+  UString mCivilizationFile;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

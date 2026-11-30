@@ -30,10 +30,6 @@ use ee_base::math::um;
 // ---------------------------------------------------------------------------------------------------------------
 // The host (EECPNext.cpp ee_ai_next_host)
 
-/// `gPhysics->mGameTime`
-pub const EE_AI_NEXT_HOST_NOW: i32 = 1;
-/// `gCPTraceOn`
-pub const EE_AI_NEXT_HOST_TRACE_ON: i32 = 2;
 /// `EEGameLogOn()`
 pub const EE_AI_NEXT_HOST_GAME_LOG_ON: i32 = 4;
 /// `EEGameLogLine(a)`
@@ -93,10 +89,6 @@ pub const EE_AI_NEXT_HOST_NODE_COST: i32 = 35;
 pub const EE_AI_NEXT_HOST_NODE_TEST: i32 = 36;
 /// `EEEpochCount()`
 pub const EE_AI_NEXT_HOST_EPOCH_COUNT: i32 = 37;
-/// `gWorld.mGameOptions.mEpochEnd`
-pub const EE_AI_NEXT_HOST_EPOCH_END: i32 = 38;
-/// the complex unit `a`'s `mLastAttacker` (0: none)
-pub const EE_AI_NEXT_HOST_LAST_ATTACKER: i32 = 40;
 /// `EECPNextGetState(player)` (made when missing)
 pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
@@ -216,11 +208,13 @@ fn cstr(b: &[u8]) -> CString {
 }
 
 fn now() -> c_ulong {
-    host(EE_AI_NEXT_HOST_NOW, std::ptr::null_mut(), 0, 0, 0) as c_ulong
+    // gPhysics->mGameTime
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()) as c_ulong
 }
 
 fn trace_on() -> bool {
-    host(EE_AI_NEXT_HOST_TRACE_ON, std::ptr::null_mut(), 0, 0, 0) != 0
+    crate::ai::personality::trace_on()
 }
 
 /// `EE_CP_TRACE(player, event, "%s", text)` under `manager` (None: the current one); the caller tests the trace.
@@ -276,7 +270,7 @@ fn class_name(t: c_long) -> Vec<u8> {
 }
 
 fn experiment(me: *mut c_void, name: &CStr) -> bool {
-    super::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
+    crate::ai::personality::experiment(player_id(me) as u64, name.to_str().unwrap_or(""))
 }
 
 fn in_danger(me: *mut c_void, x: c_long, y: c_long) -> bool {
@@ -1069,7 +1063,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut v = View::default();
     let current = tree.as_ref().map_or(0, |t| t.current_epoch() as c_long);
     let epochs = host(EE_AI_NEXT_HOST_EPOCH_COUNT, me, 0, 0, 0) as c_long;
-    let epoch_end = host(EE_AI_NEXT_HOST_EPOCH_END, me, 0, 0, 0) as c_long;
+    let epoch_end = crate::world::view::world_options(false).mEpochEnd;
     v.player = g.id() as c_long;
     v.time = now as c_long;
     v.epoch = current;
@@ -1772,7 +1766,7 @@ pub unsafe extern "C" fn ee_ai_next_trace_death(me: *mut c_void, unit: u64) {
     let now = now() as c_long;
     with_losses(id as usize, now, |_| ());
     let (x, y) = xy(&u);
-    let killer = g.unit(host(EE_AI_NEXT_HOST_LAST_ATTACKER, me, c.handle() as i64, 0, 0) as u64);
+    let killer = g.unit(c.last_attacker_handle());
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as c_long, -1 as c_long, -1 as c_long, '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
         kp = k.player().map_or(-1, |p| p.id() as c_long);

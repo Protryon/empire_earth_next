@@ -129,10 +129,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
     EEComputerPlayer* me = (EEComputerPlayer*)inPlayer;
     int64_t* out = (int64_t*)outRecord;
     switch (inOp) {
-    case EE_AI_NEXT_HOST_NOW:
-        return (int64_t)gPhysics->mGameTime;
-    case EE_AI_NEXT_HOST_TRACE_ON:
-        return gCPTraceOn ? 1 : 0;
     case EE_AI_NEXT_HOST_SET_ATTACK: ee_units_unit_set_goal((uint64_t)(uintptr_t)((EEComplexUnit*)(uintptr_t)a), (uint64_t)(uintptr_t)(EEUGRust::NewAttackUnit((EEComplexUnit*)(uintptr_t)a, (EEComplexUnit*)(uintptr_t)b, false, false)), 0, (int32_t)0);
         return 0;
     case EE_AI_NEXT_HOST_SET_LOCATION: ee_units_unit_set_goal((uint64_t)(uintptr_t)((EEComplexUnit*)(uintptr_t)a), (uint64_t)(uintptr_t)(EEUGRust::NewLocation(GE2DPoint((float)b, (float)c), true, true, false, 0.0f, false, false)), 0, (int32_t)0);
@@ -175,10 +171,6 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(gWorld.GetUnit((unsigned long)a));
     case EE_AI_NEXT_HOST_NODE_COST:
         return me->ScaleCost(ee_gamecpp_tech_obj_cost((EETechTreeNode*)(uintptr_t)a, (long)b, (long)c, 1.0f));
-    case EE_AI_NEXT_HOST_EPOCH_END:
-        return gWorld.mGameOptions.mEpochEnd;
-    case EE_AI_NEXT_HOST_LAST_ATTACKER:
-        return (int64_t)(uintptr_t)static_cast<RTSUnit*>(((EEComplexUnit*)(uintptr_t)a)->mLastAttacker);
     case EE_AI_NEXT_HOST_STATE:
         return (int64_t)(uintptr_t)EECPNextGetState(me);
     case EE_AI_NEXT_HOST_DEBUG_OUT:
@@ -190,16 +182,12 @@ extern "C" int64_t ee_ai_next_host(int32_t inOp, void* inPlayer, int64_t a, int6
         return ((EEPlayer*)(uintptr_t)a)->IsHuman() ? 1 : 0;
     case EE_AI_NEXT_HOST_GAME_LOG_TICK: ee_game_log_tick((unsigned long)a);
         return 0;
-    case EE_AI_NEXT_HOST_TRACE_HASH_ON:
-        return gCPTraceHashOn ? 1 : 0;
     case EE_AI_NEXT_HOST_SIM_FIRST_UNIT:
         return (int64_t)(uintptr_t)gWorld.mUnits.mFirst;
     case EE_AI_NEXT_HOST_SIM_NEXT_UNIT:
         return (int64_t)(uintptr_t)((RTSUnit*)(uintptr_t)a)->mTileNode->mNext;
     case EE_AI_NEXT_HOST_SIM_CHECKSUM:   // hit points, tiles, positions, commands
         return (int64_t)(unsigned long)static_cast<EEUnit*>((RTSUnit*)(uintptr_t)a)->GetChecksum(3);
-    case EE_AI_NEXT_HOST_SIM_TICK:
-        return (int64_t)(unsigned long)gPhysics->mCurrentTick;
     case EE_AI_NEXT_HOST_SIM_SEED:
         return (int64_t)(unsigned long)gPhysics->mRandom.GetSeed();
     case EE_AI_NEXT_HOST_SIM_INPUTS:

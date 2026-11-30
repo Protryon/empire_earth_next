@@ -1195,6 +1195,13 @@ impl<'t> WorldView<'t> {
             core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
         )
     }
+    /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
+    pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
+        Record::at(
+            self.object + layout().world_lobby_options as usize,
+            core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
+        )
+    }
     /// The ghost units' count and the ghost `i` (an `EEGhostUnit*`, 0 past the end): the list is Rust's
     /// (ee_sim app ghosts.rs); the ghosts' own lock (`mGhostUnitsLock`) is the caller's to hold
     pub fn ghost_units_len(&self) -> usize {
@@ -1226,6 +1233,10 @@ impl<'t> WorldView<'t> {
     }
     pub fn teams_locked(&self) -> bool {
         crate::world_field!(self.fields(), mTeamsLocked)
+    }
+    /// `mClearing`
+    pub fn clearing(&self) -> bool {
+        crate::world_field!(self.fields(), mClearing)
     }
     /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`, a base of `EEPhysics`; None before the physics exists)
     pub fn physics(&self) -> Option<Record<'t, EeUnitsPhysicsSaved>> {
@@ -1261,6 +1272,36 @@ impl<'t> WorldView<'t> {
         let map = crate::world_field!(self.rts(), mMap) as usize;
         (map != 0).then_some(MapView { object: map, _t: PhantomData })
     }
+}
+
+/// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
+/// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
+pub fn world_options(lobby: bool) -> EeAppOptionsFields {
+    #[cfg(test)]
+    if let Some(o) = TEST_OPTIONS.with(|t| t.get()) {
+        return o;
+    }
+    if crate::world::layout::get().is_none() {
+        return EeAppOptionsFields::default();
+    }
+    // SAFETY: a read of the one live world's members
+    let t = unsafe { WorldRead::begin() };
+    WorldView::global(&t).map_or_else(EeAppOptionsFields::default, |w| {
+        let r = if lobby { w.lobby_options() } else { w.game_options() };
+        // SAFETY: the live world's options record (plain members)
+        unsafe { *r.ptr() }
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_OPTIONS: std::cell::Cell<Option<EeAppOptionsFields>> = const { std::cell::Cell::new(None) };
+}
+
+/// The options [`world_options`] answers on this test thread (`None`: the world's again).
+#[cfg(test)]
+pub fn set_test_options(options: Option<EeAppOptionsFields>) {
+    TEST_OPTIONS.with(|t| t.set(options));
 }
 
 /// The map (`EEMap`; its handle is the `RTSMap*`'s address, which is the `EEMap*`'s).

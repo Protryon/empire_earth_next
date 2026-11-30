@@ -12,7 +12,7 @@ use std::os::raw::{c_long, c_ulong};
 /// checks the base at offset 0): the Rust callers that read or write a computer player's plain members take this
 /// (no host case, no bridge).
 pub fn fields_of(cp: u64) -> *mut EeCpFields {
-    (cp as usize).wrapping_add(crate::world::layout::layout().cp_fields as usize) as *mut EeCpFields
+    (cp as usize).wrapping_add(crate::world::heads::CP_FIELDS) as *mut EeCpFields
 }
 
 /// `EEComputerPlayer`'s plain members, `mLBD4` (+0xbd4) to `mAttackStarted` (+0xf56), in the class's order.

@@ -641,7 +641,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GROUP_CLEAR_GOAL: ee_units_group_do(inRun->mGroup, 16, NULL);
         return 0;
     case EE_SCENARIO_WX_GOAL_GATHER: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(SMEUnit(a[0]), NULL, true));
-    case EE_SCENARIO_WX_GOAL_ATTACK: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewAttackUnit(inRun->mGroup->GetFirstUnit(), SMEUnit(a[0]), true, false));
+    case EE_SCENARIO_WX_GOAL_ATTACK: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewAttackUnit(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0)), SMEUnit(a[0]), true, false));
     case EE_SCENARIO_WX_GOAL_DROPOFF: return SMEPtr(inRun->mGroupGoal = EEUGRust::NewGather(NULL, SMEUnit(a[0])->GetComplexUnit(), true));
     case EE_SCENARIO_WX_GOAL_TILE:
         return SMEPtr(inRun->mGroupGoal = EEUGRust::NewLocation(GE2DPoint((float)(long)a[0], (float)(long)a[1]), true, true, false, 0.0f, false, 0));
@@ -682,8 +682,8 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_SET_RUN_GOAL_CLONE: ee_units_unit_set_goal((uint64_t)(uintptr_t)SMEComplex(a[0]), (uint64_t)(uintptr_t)(inRun->mGoal->Clone()), 0, (int32_t)0);
         return 0;
-    case EE_SCENARIO_WX_GROUP_UNIT_IS_NOT: return inRun->mGroup->GetUnit((unsigned long)a[0]) != SMEUnit(a[1]);
-    case EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT: inRun->mLoad.push_back(inRun->mGroup->GetUnit((unsigned long)a[0]));
+    case EE_SCENARIO_WX_GROUP_UNIT_IS_NOT: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])) != SMEUnit(a[1]);
+    case EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT: inRun->mLoad.push_back(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])));
         return 0;
     case EE_SCENARIO_WX_FILTER_LOADABLE:
         EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(SMEUnit(a[0])->GetUnitClass())->FilterLoadable(&inRun->mLoad, SMEUnit(a[0])->GetComplexUnit(), &inRun->mRejected);
@@ -694,15 +694,15 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         return 0;
     case EE_SCENARIO_WX_ORDER_REPAIR: ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, SMEComplex(a[0]), (int64_t)(uintptr_t)(SMEUnit(a[1])), 0, 0);
         return 0;
-    case EE_SCENARIO_WX_ACKNOWLEDGE: ee_gamecpp_play_for_local(SMEPlayer(a[0]), inRun->mGroup->GetFirstUnit()->GetStats()->GetAcknowledgeSound(-1)); return 0;
-    case EE_SCENARIO_WX_FIRST_TILE_X: return inRun->mGroup->GetFirstUnit()->GetTileX();
-    case EE_SCENARIO_WX_FIRST_TILE_Y: return inRun->mGroup->GetFirstUnit()->GetTileY();
+    case EE_SCENARIO_WX_ACKNOWLEDGE: ee_gamecpp_play_for_local(SMEPlayer(a[0]), static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetStats()->GetAcknowledgeSound(-1)); return 0;
+    case EE_SCENARIO_WX_FIRST_TILE_X: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX();
+    case EE_SCENARIO_WX_FIRST_TILE_Y: return static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY();
     case EE_SCENARIO_WX_PATROL_ADD_FIRST:
-        ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), (float)inRun->mGroup->GetFirstUnit()->GetTileX(), (float)inRun->mGroup->GetFirstUnit()->GetTileY(), (uint32_t)a[0]);
+        ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileX(), (float)static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetTileY(), (uint32_t)a[0]);
         return 0;
     case EE_SCENARIO_WX_PATROL_ADD: ee_units_pg_add_point(inRun->mGroupGoal->GetPatrolGroup(), ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2]), (uint32_t)a[0]);
         return 0;
-    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(inRun->mGroup->GetFirstUnit()->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inRun->mGroupGoal->GetPatrolGroup());
+    case EE_SCENARIO_WX_FIRST_ADD_PATROL: ee_units_lists_add(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0))->GetPlayer()->mLists, EE_UNITS_LISTS_PATROLS, (uint64_t)(uintptr_t)inRun->mGroupGoal->GetPatrolGroup());
         return 0;
     case EE_SCENARIO_WX_QUEUE_LOCATION:
         SMEComplex(a[0])->QueueGoal(EEUGRust::NewLocation(GE2DPoint(ee_scenario_bits_f32(a[1]), ee_scenario_bits_f32(a[2])), true, a[3] != 0, false, 0.0f, false, 0), (unsigned long)a[4]);
@@ -836,7 +836,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
         ee_units_atc_add_airport(SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mAirTraffic[SMEUnit(a[0])->GetUnitClass()->mAirTrafficType - 1], SMEUnit(a[0])->GetComplexUnit());
         return 0;
     case EE_SCENARIO_WX_SELECTED_LOCALLY:
-        return SMEUnit(a[0])->GetComplexUnit()->GetPlayer() == gWorld.GetCurrentPlayer() && SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mActiveGroup->Contains(SMEUnit(a[0])->GetComplexUnit());
+        return SMEUnit(a[0])->GetComplexUnit()->GetPlayer() == gWorld.GetCurrentPlayer() && ee_units_group_contains(SMEUnit(a[0])->GetComplexUnit()->GetPlayer()->mActiveGroup, SMEUnit(a[0])->GetComplexUnit());
     case EE_SCENARIO_WX_POST_424: ee_screens_ui_post_icon_bar_once(gUserInterface);
         return 0;
     case EE_SCENARIO_WX_TAKE_OFF_MAP: ee_units_cu_body(EE_UNITS_CU_DO_TAKE_OFF_MAP, SMEUnit(a[0])->GetComplexUnit(), 0, 0, 0);
@@ -965,9 +965,9 @@ extern "C" int64_t ee_scenariocpp_host_world(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WORLD_RUN_SET_UNITS: inRun->mObject->SetUnits(inRun->mCreatedUnits); return 0;
     // (the AI military effects' calls went with the C++ attack groups in main's stage 5: ee_scenario effect_ai.rs)
     case EE_SCENARIO_WORLD_GROUP_ADD: ee_units_group_do(inRun->mGroup, true ? 13 : 14, SMEUnit(a[0])->mComplexUnit); return 0;
-    case EE_SCENARIO_WORLD_GROUP_COUNT: return (int64_t)inRun->mGroup->GetNumUnits();
-    case EE_SCENARIO_WORLD_GROUP_UNIT: return SMEID(inRun->mGroup->GetUnit((unsigned long)a[0]));
-    case EE_SCENARIO_WORLD_GROUP_FIRST: return SMEID(inRun->mGroup->GetFirstUnit());
+    case EE_SCENARIO_WORLD_GROUP_COUNT: return (int64_t)ee_units_group_len(inRun->mGroup);
+    case EE_SCENARIO_WORLD_GROUP_UNIT: return SMEID(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])));
+    case EE_SCENARIO_WORLD_GROUP_FIRST: return SMEID(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, 0)));
     case EE_SCENARIO_WORLD_GROUP_KEEP_MOBILE: ee_units_ag_keep_mobile((uint64_t)(uintptr_t)inRun->mGroup); return 0;
     case EE_SCENARIO_WORLD_CAN_HEAL: return EECanHeal(SMEComplex(a[0]), SMEComplex(a[1]));
     case EE_SCENARIO_WORLD_LOAD_CLEAR: inRun->mLoad.clear(); return 0;
@@ -1081,7 +1081,7 @@ int64_t SMWzPtr(const void* inObject) { return (int64_t)(intptr_t)inObject; }
 extern "C" int64_t ee_scenariocpp_world_object(EESMHostContext* inContext, uint32_t inOp, const int64_t* a)
 {
     switch (inOp) {
-    case EE_SCENARIO_WZ_GROUP_CONTAINS: return SMWzOf<EEPlayer>(a[0])->mActiveGroup->Contains(SMWzOf<EEUnit>(a[1])->mComplexUnit);
+    case EE_SCENARIO_WZ_GROUP_CONTAINS: return ee_units_group_contains(SMWzOf<EEPlayer>(a[0])->mActiveGroup, SMWzOf<EEUnit>(a[1])->mComplexUnit);
     case EE_SCENARIO_WZ_AREA: return SMWzPtr(gWorld.mScenarioManager->GetArea((unsigned long)a[0]));
     case EE_SCENARIO_WZ_AREA_CONTAINS_UNIT: return ee_scenario_en_area_contains_unit(SMWzOf<EESMArea>(a[0]), SMWzOf<EEUnit>(a[1]));
     case EE_SCENARIO_WZ_FOOTPRINT_DISTANCE:
@@ -1183,132 +1183,3 @@ extern "C" int64_t ee_scenariocpp_trigger(uint32_t inOp, EESMTrigger* t, int64_t
     return 0;
 }
 
-// ==== EEEvent.cpp =================================================================================================
-// C:\EEX\Empire Earth\Scenario Manager\EEEvent.cpp (file name inferred: no __FILE__): 0x1ca4ee..0x1cba2f,
-// the data-driven events and event effects. Unit flags: the exe module set.
-// The pathfinding functor of attribute 42 (its step: ee_sim scenario event.rs)
-class EEUnitSetFunctorModifyPathfindingBehavior : public EEUnitSetFunctor {
-public:
-    EEUnitSetFunctorModifyPathfindingBehavior(EEPlayer* inPlayer, long inType, bool inEnabled)
-        : mPlayer(inPlayer), mType(inType), mEnabled(inEnabled) {}
-    virtual bool Execute(long inUnitType) { return ee_scenario_ev_pathfinding(this->mPlayer, this->mType, this->mEnabled, inUnitType); }
-    void ForEachIn(EEUnitSet* inSet) { inSet->ForEach(this); }
-    EEPlayer* mPlayer;
-    long mType;
-    bool mEnabled;
-};
-
-// this unit's global (ee/EEEvent.h): the switch (.data 0x4c5a84 = 1, between EESMObject's and EETechTree's data); the
-// effect and event tables are ee_sim scenario event.rs'
-bool gEventsEnabled = true;
-
-// chain at 0x5ca4ee (wrapper)
-//   object 0x95cf80  ctor ??0EEEvent@@QAE@XZ  dtor ??1EEEvent@@UAE@XZ
-//   guarded dtor (byte ptr [0x95cf78], 1): a class static data member (statics of one class share the guard byte, one bit each) unless the ctor is guarded too (template static)
-//   object bound as ?sEvents@EEEvent@@2PAV1@A
-
-// (EEUnloadBuiltInGraphicObjects 0x1ca6d9 unloaded four graphic objects outside the media table: nothing ever set
-// them, so it is gone with them; data lane round 3)
-
-namespace {
-
-unsigned long sEvRead = 0;   // a read's byte count (LoadEvents' theRead)
-char sEvName[100];           // an event's name (read and dropped)
-
-UWideString sEvText;         // an upgrade's new name (EE_SCENARIO_EV_NAME_TEXT)
-
-}   // namespace
-
-#define P(T, k) reinterpret_cast<T*>((uintptr_t)a[k])
-#define R(x) (int64_t)(uintptr_t)(x)
-
-// the events' single statements (ee_sim scenario event.rs EE_SCENARIO_EV_*: the Rust composes the effects)
-extern "C" int64_t ee_scenariocpp_event(uint32_t inOp, const int64_t* a)
-{
-    switch (inOp) {
-    case EE_SCENARIO_EV_EVENTS_ENABLED: return gEventsEnabled;
-    case EE_SCENARIO_EV_MAKE_AREA_EFFECTS:
-        ee_units_cu_body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, P(EEUnit, 0)->mComplexUnit, 0, 0, 0);
-        return 0;
-    case EE_SCENARIO_EV_SIGHT_OFF:
-        P(EEUnit, 0)->SightOffHere();
-        return 0;
-    case EE_SCENARIO_EV_SIGHT_ON:
-        P(EEUnit, 0)->SightOnHere();
-        return 0;
-    case EE_SCENARIO_EV_SET_FLIGHT:
-        P(EEUnit, 0)->mComplexUnit->SetFlightTime((long)a[1]);
-        return 0;
-    case EE_SCENARIO_EV_SET_HIT_POINTS:
-        P(EEUnit, 0)->SetHitPoints((long)a[1]);
-        return 0;
-    case EE_SCENARIO_EV_NODE_SET_BUTTON:
-        ee_gamecpp_tech_node_set_button(P(EETechTreeNode, 0), (unsigned long)a[1]);
-        return 0;
-    case EE_SCENARIO_EV_BUTTON: return R(EEButtonObject::Get((unsigned long)a[0]));
-    case EE_SCENARIO_EV_SET_CLASS_BUTTON: P(EEPlayer, 0)->SetClassButton((unsigned long)a[1], P(EEButtonObject, 2)); return 0;
-    case EE_SCENARIO_EV_GROUP_FIRST: return R(P(EEPlayer, 0)->mGroups[a[1]]->GetFirstUnit());
-    case EE_SCENARIO_EV_UI_EXISTS: return gUserInterface != NULL;
-    case EE_SCENARIO_EV_POST_REFRESH_GROUP:
-        gUserInterface->PostRefreshSavedGroup(a[0]);
-        return 0;
-    case EE_SCENARIO_EV_POST_BACKGROUND:
-        gUserInterface->PostUpdateBackgroundMedia();
-        return 0;
-    case EE_SCENARIO_EV_MEDIA: return R(static_cast<EEGraphicObject*>(EEMedia::Get(a[0])));
-    case EE_SCENARIO_EV_UPGRADE_MODEL: return R(P(EEUnitClassUpgrade, 0)->mModel);
-    case EE_SCENARIO_EV_SET_CLASS_MODEL: P(EEPlayer, 0)->SetClassModel((unsigned long)a[1], P(EEGraphicObject, 2)); return 0;
-    case EE_SCENARIO_EV_SWAP_GRAPHIC: ee_units_cu_body(EE_UNITS_CU_DO_SWAP_GRAPHIC, P(EEComplexUnit, 0), (int64_t)(uintptr_t)(P(EEGraphicObject, 1)), (int64_t)(uintptr_t)(P(EEGraphicObject, 2)), 0); return 0;
-    case EE_SCENARIO_EV_SOUND: return R(EESoundObject::Get(a[0]));
-    case EE_SCENARIO_EV_SET_ACKNOWLEDGE: P(EEPlayer, 0)->SetClassAcknowledgeSound((unsigned long)a[1], P(EESoundObject, 2), (long)a[3]); return 0;
-    case EE_SCENARIO_EV_SET_CREATION: P(EEPlayer, 0)->SetClassCreationSound((unsigned long)a[1], P(EESoundObject, 2)); return 0;
-    case EE_SCENARIO_EV_SET_DEATH: P(EEPlayer, 0)->SetClassDeathSound((unsigned long)a[1], P(EESoundObject, 2)); return 0;
-    case EE_SCENARIO_EV_SET_SELECTION: P(EEPlayer, 0)->SetClassSelectionSound((unsigned long)a[1], P(EESoundObject, 2), (long)a[3]); return 0;
-    case EE_SCENARIO_EV_PLAY: P(EESoundObject, 0)->Play(); return 0;
-    case EE_SCENARIO_EV_MAKE_OBSOLETE: P(EEPlayer, 0)->mTechnologies->MakeObsolete(a[1]); return 0;
-    case EE_SCENARIO_EV_SET_PREREQUISITE: P(EEPlayer, 0)->mTechnologies->SetPrerequisite(a[1], a[2]); return 0;
-    case EE_SCENARIO_EV_SET_CONTAINS: return gUnitSetManager.GetSet(a[0])->Contains(a[1]);
-    case EE_SCENARIO_EV_COPY_LEVELS: P(EEUnitClassUpgrade, 0)->CopyUpgradeLevels(P(EEUnitClassUpgrade, 1)); return 0;
-    case EE_SCENARIO_EV_REPLACE_QUEUED: EEReplaceQueuedTechnology(P(EEPlayer, 0), P(EEUnitClass, 1), (long)a[2]); return 0;
-    case EE_SCENARIO_EV_MOVE_QUEUED: ee_units_queued_op(P(EEPlayer, 0)->mQueued, 1, (unsigned long)a[1], (unsigned long)a[2]); return 0;
-    case EE_SCENARIO_EV_REPLACE_UNIT: return R(EEReplaceUnit(static_cast<EEComplexUnit*>(P(EEUnit, 0)), (unsigned long)a[1], P(EEUnitClass, 2)));
-    case EE_SCENARIO_EV_SET_BEHAVIOR: P(EEComplexUnit, 0)->SetBehavior(P(EEComplexUnit, 0)->GetClass()->mBehavior); return 0;
-    case EE_SCENARIO_EV_VARIANT_FACTOR: return ee_scenario_f32_bits(gGameVariants[gWorld.mGameOptions.GetVariant()]->GetFactor(a[0]));
-    case EE_SCENARIO_EV_CLASSES_NEW: return R(new std::vector<EEUnitClass*>);
-    case EE_SCENARIO_EV_CLASSES_IN_SET: EEUnitClass::GetClassesInSet((unsigned long)a[1], *P(std::vector<EEUnitClass*>, 0)); return 0;
-    case EE_SCENARIO_EV_CLASSES_SIZE: return (int64_t)P(std::vector<EEUnitClass*>, 0)->size();
-    case EE_SCENARIO_EV_CLASSES_AT: return R((*P(std::vector<EEUnitClass*>, 0))[(size_t)a[1]]);
-    case EE_SCENARIO_EV_CLASSES_FREE: delete P(std::vector<EEUnitClass*>, 0); return 0;
-    case EE_SCENARIO_EV_SET_RANGE: P(EEUnitClassUpgrade, 0)->SetRange(ee_scenario_bits_f32(a[1])); return 0;
-    case EE_SCENARIO_EV_SET_MAX_VELOCITY: P(EEUnitClassUpgrade, 0)->SetMaxVelocity(ee_scenario_bits_f32(a[1])); return 0;
-    case EE_SCENARIO_EV_UNIT_SET: return R(gUnitSetManager.GetSet(a[0]));
-    case EE_SCENARIO_EV_PATHFINDING:
-        EEUnitSetFunctorModifyPathfindingBehavior(P(EEPlayer, 1), (long)a[2], a[3] != 0).ForEachIn(P(EEUnitSet, 0));
-        return 0;
-    case EE_SCENARIO_EV_NAME_TEXT:
-        gResource->GetString(UMFloatToLong(ee_scenario_bits_f32(a[0])), sEvText);
-        return 0;
-    case EE_SCENARIO_EV_SET_NAME_TEXT:
-        P(EEUnitClassUpgrade, 0)->SetName(sEvText);
-        return 0;
-    case EE_SCENARIO_EV_FILE_OPEN: return P(FSFileSpec, 0)->Open(kFileAccessRead);
-    case EE_SCENARIO_EV_FILE_LENGTH_INTO: return P(FSFileSpec, 0)->GetLength(*P(unsigned long, 1));
-    case EE_SCENARIO_EV_EFFECTS_READ:
-        return P(FSFileSpec, 0)->Read(P(char, 1), (unsigned long)a[2], sEvRead);   // (the Rust table's bytes: event.rs)
-    case EE_SCENARIO_EV_READ_NAME: return P(FSFileSpec, 0)->Read(sEvName, 100, sEvRead);
-    case EE_SCENARIO_EV_READ_EFFECTS:
-        return P(FSFileSpec, 0)->Read(reinterpret_cast<char*>(P(EEEvent, 1)->mEffects), P(EEEvent, 1)->mNumEffects * 4, sEvRead);
-    }
-    return 0;
-}
-
-#undef P
-#undef R
-
-// Returns the button object with the given index, or NULL when out of range
-EEButtonObject* EEButtonObject::Get(unsigned long inIndex)
-{
-    if (inIndex < EEButtonObject::sTable.size())
-        return EEButtonObject::sTable[inIndex];
-    return NULL;
-}

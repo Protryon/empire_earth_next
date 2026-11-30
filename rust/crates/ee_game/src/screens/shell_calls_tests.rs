@@ -125,7 +125,7 @@ fn the_rest_of_the_shells_round_9() {
     run(&mut f, EE_SCREENS_SH_FILE_APPEND_LISTED, 0x10, 0x20, [0.0; 4]);
     assert_eq!(
         f.calls(),
-        "sh_files_clear()\nsh_files_list(16, 32)\nsh_files_snapshot()\nsh_files_count()\nsh_text_from_file(0)\n\
+        "sh_files_clear()\nsh_files_list(16, 32)\nsh_files_count()\nsh_text_from_file(0)\n\
          sh_text_trim4()\nsh_combo_append_text(128)\nsh_text_from_file(1)\nsh_text_trim4()\nsh_combo_append_text(128)"
     );
     let mut f = Fake::default();

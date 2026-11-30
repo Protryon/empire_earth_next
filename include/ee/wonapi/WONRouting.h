@@ -42,6 +42,7 @@
 #include "rust/won_net/userstatus.h"
 #include "rust/won_net/servctx.h"
 #include "rust/won_net/hostop.h"
+#include "rust/won_net/apicore.h" // the op table's queue and timer (WonHooks)
 #include "rust/won_net/httpengine.h"
 #include "rust/won_net/routeop.h"
 #include "rust/won_net/smartroute.h"
@@ -70,10 +71,10 @@ inline uint32_t WONTickCount() { return (uint32_t)PlatTimeMilliseconds64(); }
 template <class T> class CompletionBase;
 
 class AsyncOp;
-// the library's one table of C++ calls (AsyncOp.cpp): what the Rust objects still need the C++ for (references,
+// the library's one table of C++ calls (WonHooks below): what the Rust objects still need the C++ for (references,
 // virtual calls, the classes' news); every other call of theirs is answered in Rust (ee_won cppcore.rs)
-const EeWonCoreHooks* WonCore();
-const EeWonAsyncOpHooks* AsyncOpHooks(); // the ops' own table (AsyncOp.cpp: the virtual hooks, the core's queue and timer)
+inline const EeWonCoreHooks* WonCore();
+inline const EeWonAsyncOpHooks* AsyncOpHooks(); // the ops' own table (below: the virtual hooks, the completions' call)
 
 // AsyncOp: 0x44 bytes in the original (ctor 29ef80, dtor 29f000, three vtable slots). A Rust object since round 13
 // (rust/crates/ee_won_net/src/opobj.rs EeWonAsyncOp: the run state, the lock, the completion's reference, the
@@ -734,6 +735,150 @@ public:
 protected:
     virtual ~SmartRoutingConnection() { ee_won_smart_free(this->mModel); }
 };
+
+// The C++ the Rust objects call back (AsyncOp.cpp's until R6 WON lobby and network round 44, when the unit went:
+// what is left is the classes' virtual calls, news and the RTTI look-up, here for the game and the drivers alike)
+namespace WonHooks {
+// ---- the C++ hooks the Rust objects call (AsyncOp.cpp's until R6 WON lobby and network round 44): AsyncOp's
+// virtual hooks and its completions' Complete; the references, WONAPICore's queue and timer, the kill and the
+// completions' maker are Rust's (ee_won rc.rs, apicore.rs, cppcore.rs, opobj.rs: a completion is a Rust-made
+// RefCount, the C++ RustCompletion is gone). The op is a Rust object (opobj.rs EeWonAsyncOp).
+inline void HookRun(void* inOp) { static_cast<AsyncOp*>(inOp)->RunHook(); }
+inline void HookCleanup(void* inOp) { static_cast<AsyncOp*>(inOp)->CleanupHook(); }
+inline void HookCompletionCall(void* inCompletion,void* inOp)
+{ static_cast<CompletionBase<AsyncOpPtr>*>(inCompletion)->Complete(static_cast<AsyncOp*>(inOp)); }
+inline bool HookCallback(void* inOp,void* inChild,int32_t inParam)
+{
+    return static_cast<AsyncOp*>(inOp)->CallbackHook(static_cast<AsyncOp*>(inChild),inParam);
+}
+inline const EeWonAsyncOpHooks* Ops()
+{
+    static const EeWonAsyncOpHooks k={HookRun,HookCleanup,ee_won_api_queue_op,ee_won_api_add_timer_op,ee_won_api_remove_timer_op,
+                                      ee_won_rc_add,ee_won_rc_release,HookCompletionCall,
+                                      ee_won_rc_add,ee_won_rc_release,ee_won_cpp_op_kill,ee_won_rc_add,ee_won_rc_release,
+                                      ee_won_completion_new_rc,HookCallback};
+    return &k;
+}
+
+// ---- the library's core table (ee_won cppcore.rs): what the Rust objects' own calls still need the C++ for
+// a C++ object's Rust object of the kind (NULL when it is not of the kind's class)
+inline void* CoreObjectOf(void* inObject,EeWonCoreObject inKind)
+{
+    RefCount* r=static_cast<RefCount*>(inObject);
+    if (*reinterpret_cast<void**>(r)==NULL) return NULL; // a Rust-made RefCount (a completion, a GUI text or event)
+    if (WonRustRef* x=dynamic_cast<WonRustRef*>(r)) return x->Get(inKind); // the HTTP connections and sessions
+    switch(inKind) {
+#define EE_WON_CORE_OF(kind,cls,get) case EeWonCoreObject::kind: { cls* x=dynamic_cast<cls*>(r); return x ? (void*)x->get : NULL; }
+    EE_WON_CORE_OF(Op,AsyncOp,GetOpObject())
+    EE_WON_CORE_OF(SocketOp,SocketOp,GetSocketOpObject())
+    EE_WON_CORE_OF(Socket,AsyncSocket,GetSocketObject())
+    EE_WON_CORE_OF(Queue,QueueSocket,GetQueueObject())
+    EE_WON_CORE_OF(UdpManager,UDPManager,GetManagerObject())
+    EE_WON_CORE_OF(UdpRecv,UDPManagerRecvOp,GetUdpObject())
+    EE_WON_CORE_OF(UdpSendRecv,UDPManagerSendRecvOp,GetUdpObject())
+    EE_WON_CORE_OF(ServerConn,ServerConnection,GetConnObject())
+    EE_WON_CORE_OF(RouteOp,RoutingOp,mRust)
+    EE_WON_CORE_OF(RouteConn,RoutingConnection,GetRouteObject())
+    EE_WON_CORE_OF(AuthCtx,AuthContext,Core())
+    EE_WON_CORE_OF(HostOp,RustServerOp,GetRustOp())
+    EE_WON_CORE_OF(Context,ServerContext,GetListObject())
+    EE_WON_CORE_OF(Smart,SmartRoutingConnection,mModel)
+#undef EE_WON_CORE_OF
+    default: break;
+    }
+    return NULL;
+}
+inline void* CoreSocketOpDuplicate(void* inOp)
+{
+    return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->Duplicate();
+}
+inline void* CoreNewOp() { return static_cast<RefCount*>(new AsyncOp); }
+inline void* CoreNewSocketOp(EeWonCoreSocketOp inKind,void* inSocket,void* inBytes,const EeWonIpAddr* inAddr,
+                             uint32_t inSize)
+{
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(new SocketOp(inKind,static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket)),
+                                static_cast<const ByteBuffer*>(static_cast<RefCount*>(inBytes)),inAddr,inSize)));
+}
+inline void* CoreNewQueueSocket(int32_t inType,bool inBlocking)
+{ return static_cast<RefCount*>(inBlocking ? new BlockingSocket(inType) : new QueueSocket(inType)); }
+inline void* CoreNewUdpRecvOp(const EeWonIpAddr* inAddr) { return static_cast<RefCount*>(new UDPManagerRecvOp(inAddr)); }
+inline long CoreUdpCheck(void* inOp,const uint8_t* inData,size_t inLength,bool* outThrew)
+{
+    *outThrew=false;
+    try {
+        ReadBuffer aMessage(inData,static_cast<unsigned long>(inLength));
+        return static_cast<UDPManagerRecvOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->CheckMessage(aMessage);
+    }
+    catch(ReadBufferException&) {
+        *outThrew=true;
+        return 0;
+    }
+}
+inline long CoreBindLocal(void* inSocket,uint16_t inPort,bool inReuse)
+{
+    return static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Fn2B0D90(inPort,inReuse);
+}
+static const EeWonByteBuffer* CoreBytesOf(void* inBuffer)
+{
+    return static_cast<const ByteBuffer*>(static_cast<RefCount*>(inBuffer))->mBytes;
+}
+// ---- the socket op base's and the socket's calls (SocketRunHooks.cpp and AsyncSocket.cpp are deleted)
+inline SocketOp* SockOp(void* inOp) { return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp))); }
+inline long CoreSocketOpStart(void* inOp) { return SockOp(inOp)->Start(); }
+inline void* CoreBytesAdopt(EeWonByteBuffer* inBytes) { return static_cast<RefCount*>(new ByteBuffer(inBytes)); } // (its first reference is Rust's)
+// the socket's virtual Duplicate (cppcore.rs n_accept: AsyncSocket::Accept is Rust's)
+inline void* CoreSocketDuplicate(void* inSocket)
+{
+    return static_cast<RefCount*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket))->Duplicate());
+}
+inline void CoreSocketHook(void* inSocket,int32_t inWhich)
+{
+    AsyncSocket* aSocket=static_cast<AsyncSocket*>(static_cast<RefCount*>(inSocket));
+    if(inWhich==0) aSocket->OpenHook();
+    else if(inWhich==1) aSocket->CloseHook();
+    else aSocket->KillHook();
+}
+inline void* CoreNewHttpConn() { return static_cast<RefCount*>(new WonRustRef(EeWonCoreObject::HttpConn)); }
+// the routing classes' (ee_won routecpp.rs): a new op on a connection, the connection's two virtuals
+inline RoutingConnection* RouteConn(void* inConn)
+{ return static_cast<RoutingConnection*>(static_cast<AsyncSocket*>(static_cast<RefCount*>(inConn))); }
+inline void* CoreNewRouteOp(void* inConn,int32_t inType)
+{
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(new RoutingOp(inConn!=NULL ? RouteConn(inConn) : NULL,inType)));
+}
+inline void* CoreRouteVirtual(void* inConn,int32_t inWhich,void* inOp,uint8_t inType)
+{
+    if(inWhich==0) {
+        RouteConn(inConn)->RoutingOpCompleteHook(static_cast<RoutingOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp))));
+        return NULL;
+    }
+    SmartPtr<RoutingOp> anOp=RouteConn(inConn)->GetUnsolicitedDerivedOp(inType);
+    if(anOp.get()==NULL) return NULL;
+    anOp->AddRef();
+    return static_cast<RefCount*>(static_cast<AsyncOp*>(anOp.get()));
+}
+inline long CoreSocketOpContinue(void* inOp)
+{
+    return static_cast<SocketOp*>(static_cast<AsyncOp*>(static_cast<RefCount*>(inOp)))->Continue();
+}
+inline const EeWonCoreHooks* Core()
+{
+    static const EeWonCoreHooks k={ee_won_rc_add,ee_won_rc_release,HookCompletionCall,CoreObjectOf,
+                                        CoreSocketOpDuplicate,CoreNewOp,ee_won_completion_new_rc,CoreNewSocketOp,
+                                        CoreNewQueueSocket,CoreNewUdpRecvOp,CoreUdpCheck,
+                                        reinterpret_cast<void*>(&UDPManagerSendRecvOp::StaticCheckResponse),
+                                        CoreBindLocal,CoreBytesOf,CoreSocketOpContinue,CoreSocketOpStart,
+                                        ee_won_cpp_socket_thread_add,CoreBytesAdopt,NULL /* the transform: cppcore.rs n_transform */,
+                                        CoreSocketDuplicate,CoreSocketHook,CoreNewRouteOp,CoreRouteVirtual,CoreNewHttpConn};
+    return &k;
+}
+// the Rust objects' maker of a Rust op's C++ op (cppcore.rs new_host_op: the peer auth and HTTP get ops a Rust op
+// makes, GameSpySupport's service lookup; ServerOp.cpp's until R6 WON lobby and network round 38)
+inline void* NewHostOp(EeWonHostOp* inOp) { return static_cast<RefCount*>(static_cast<AsyncOp*>(new RustServerOp(inOp))); }
+inline const bool sHostOpMaker = (ee_won_core_set_new_host_op(NewHostOp), true);
+}
+inline const EeWonAsyncOpHooks* AsyncOpHooks() { return WonHooks::Ops(); }
+inline const EeWonCoreHooks* WonCore() { return WonHooks::Core(); }
 
 #include EE_WON_DRV(Routing_ns) // the drivers' functions
 }

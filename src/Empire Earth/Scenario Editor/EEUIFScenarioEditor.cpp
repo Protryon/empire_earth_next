@@ -671,7 +671,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_FILES_COUNT: return (int32_t)sSepxFiles.size();
     case EE_SCREENS_SEPX_FILE_STEM: return SepxWrite(UWideString(SepxFile(i).GetIndexedSubstring(0, SepxFile(i).GetLength() - 5)), p, i);
     case EE_SCREENS_SEPX_PLAYER_CIV: return SepxWrite(UWideString((const char*)SepxPlayer(i)->mCivilizationFile), p, i);
-    case EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: SepxPlayer(i)->mCivilization.mPurchasedUpgrades.clear();
+    case EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: ee_civ_upgrades_clear(&SepxPlayer(i)->mCivilization.mPurchasedUpgrades);
         return 0;
     case EE_SCREENS_SEPX_PLAYER_CIV_POINTS: SepxPlayer(i)->mCivilization.mAvailablePoints = SepxPlayer(i)->mCivilization.mMaxPoints;
         return 0;
@@ -969,12 +969,6 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
 // RefreshControls, Show and Hide are its slots; the class forwards.
 
 // ------------------------------------------------------------------------------------------------ the types' host
-
-// the place combo boxes (once EESETSETPlayer.cpp's and EESETSETGame.cpp's; the sequences are
-// ee_screens editor_trigx.rs')
-void FillScenarioComboBox(UIComboBox* inComboBox, UITextLabel* inLabel, bool inAreas) { ee_screens_trgx_fill_scenario(inComboBox, inLabel, inAreas); }
-
-void FillAreaObjectComboBox(UITextLabel* inLabel, UIComboBox* inComboBox, bool inAreas) { ee_screens_trgx_fill_area_object(inLabel, inComboBox, inAreas); }
 
 namespace {
 
@@ -2382,65 +2376,3 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     }
     return 0;
 }
-
-// ==== EEUIFSETRBPaintType.cpp =====================================================================================
-// C:\EEX\Empire Earth\Scenario Editor\EEUIFSETRBPaintType.cpp (file name inferred: no __FILE__). 0x1ac48b..0x1afa90,
-// with the functions of EEUIESLLoadScreen.cpp folded in (the editor's tool bar events, EESMDialogMessage's
-// Load/Save; the load screen event is a screen code, ee_screens save_load.rs). Unit flags: the exe module set.
-// These are genuine original RTTI classes. Their original header placement is provisional;
-// first construction is in the editor toolbar builder 0x19f0b1 (CreateToolbarButtons, EEUIFScenarioEditor.cpp).
-// All three are sizeof(UIEvent) = 0x0c, with no additional fields.
-
-
-// 0x1ac48b..0x1af2a9 (the EEUIFSETRBPaintType ctor, EEUIFSETerrain's members and the unit's template COMDATs)
-// moved to EEUIFSETerrain.cpp (one translation unit; its UIListBox<vector<GEColor> > /
-// UIListBox<EESEUITTData> COMDATs are what that file compiles).
-
-// The host of the editor form's events whole in Rust (EE_SCREENS_SEE_OP_*; EESEERust in ee/EESEARust.h)
-void FillScenarioComboBox(UIComboBox* inComboBox, UITextLabel* inLabel, bool inAreas);   // EESETSEffect.cpp
-void FillAreaObjectComboBox(UITextLabel* inLabel, UIComboBox* inComboBox, bool inAreas);   // EESETSEffect.cpp
-
-// (the host's ops, EE_SCREENS_SEE_OP_*, are Rust's: the toolkit's in editor_direct.rs, the sequences and the Rust
-// objects' calls in editor_tabsx.rs, the rest over ee_screenscpp_seex below: editor_whole_ffi.rs)
-
-namespace {
-
-std::vector<UWideString> sSeexNames;   // EE_SCREENS_SEEX_NAMES_*'s epoch titles
-
-}   // namespace
-
-// the events' single statements (ee_screens editor_tabsx.rs EE_SCREENS_SEEX_*: p0 the object, p1 a second)
-extern "C" int32_t ee_screenscpp_seex(uint32_t inOp, void* const* p, int32_t* i, float* f)
-{
-    switch (inOp) {
-    case EE_SCREENS_SEEX_REFERENCE: static_cast<EEAction*>(p[0])->Reference();
-        return 0;
-    case EE_SCREENS_SEEX_NEW_VIEWPORT: return EESEOut(i, static_cast<UIEvent*>(new EESEERust(EE_SCREENS_SEE_CHANGE_VIEWPORT)));
-    case EE_SCREENS_SEEX_EVENT_RUST: return EESEOut(i, static_cast<EESEERust*>(static_cast<UIEvent*>(p[0]))->mEvent);
-    case EE_SCREENS_SEEX_POST_EVENT: return (int32_t)gUserInterface->PostEvent(static_cast<UIEvent*>(p[0]), NULL);
-    case EE_SCREENS_SEEX_NEW_QUICK_SAVE: return EESEOut(i, static_cast<EEAction*>(new EESEARust(EE_SCREENS_SEW_QUICK_SAVE, static_cast<EEAction*>(p[0]))));
-    case EE_SCREENS_SEEX_PRINT: sprintf(gSefxText, static_cast<const char*>(p[1]), (double)f[0]);
-        return 0;
-    case EE_SCREENS_SEEX_LABEL_TEXT: static_cast<UITextLabel*>(p[0])->SetText(gSefxText);
-        return 0;
-    case EE_SCREENS_SEEX_FILL_SCENARIO: FillScenarioComboBox(static_cast<UIComboBox*>(p[0]), static_cast<UITextLabel*>(p[1]), i[0] != 0);
-        return 0;
-    case EE_SCREENS_SEEX_FILL_AREA_OBJECT: FillAreaObjectComboBox(static_cast<UITextLabel*>(static_cast<UIForm*>(p[0])->GetControlById(i[0])), static_cast<UIComboBox*>(static_cast<UIForm*>(p[0])->GetControlById(i[1])), i[2] != 0);
-        return 0;
-    case EE_SCREENS_SEEX_NAMES_CLEAR: sSeexNames.clear();
-        return 0;
-    case EE_SCREENS_SEEX_EPOCH_TITLE: gResource->GetString((long)ee_tech_epoch_title_id((int32_t)(long)((unsigned long)i[0])), gSefxText);
-        return 0;
-    case EE_SCREENS_SEEX_NAMES_PUSH: sSeexNames.push_back(gSefxText);
-        return 0;
-    case EE_SCREENS_SEEX_COMBO_CLEAR: static_cast<UIComboBox*>(p[0])->DeleteAllEntries();
-        return 0;
-    case EE_SCREENS_SEEX_COMBO_APPEND: static_cast<UIComboBox*>(p[0])->AppendStringArray(sSeexNames);
-        return 0;
-    case EE_SCREENS_SEEX_EPOCH_COUNT: return (int32_t)(long)ee_tech_epoch_count();
-    case EE_SCREENS_SEEX_HAS_EDITOR: return gUIManager->GetScenarioEditorForm() != NULL;
-    }
-    return 0;
-}
-
-// (EESMDialogMessage::Load and Save: Scenario Manager/EEScenarioManager.cpp, with its constructors)

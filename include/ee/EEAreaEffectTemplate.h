@@ -5,8 +5,7 @@
 // area-effect type and takes its icon count.
 //
 // port (calamities lane, round 3): the numbers are the Rust record EeAreaEffectTemplateFields (ee_tech
-// area_effect.rs: the ctor's defaults, Init, the player and area tests); the graphic effects and media stay here.
-// Requires lle/LowLevelEngine.h.
+// area_effect.rs: the ctor's defaults, Init, the player and area tests).
 #ifndef EE_EEAREAEFFECTTEMPLATE_H
 #define EE_EEAREAEFFECTTEMPLATE_H
 
@@ -30,15 +29,13 @@ typedef EeAreaEffectData EEAreaEffectData;
 // type), mShape +0x24 (1 a square, 2 a circle), mMode +0x28 (AffectsPlayer's relation), mRadius +0x2c, mColorAlpha
 // +0x30, mID +0x34 (EEE2DMarchingIcons::mIconCount), mUnitSet +0x38, mMaxLevel +0x3c, mLevel +0x40, mL44..mL4C, mRed
 // .. mAlpha +0x50.., mF60, mB64..mB68, and the color (+0x08 GEColor) as mColorRed, mColorGreen, mColorBlue.
-class EEAreaEffectTemplate : public UReferenceCounter, public EeAreaEffectTemplateFields {
+// port (player/tech round 8): a Rust-owned object (ae_direct.rs aes_template_new, ae_template_dereference), its
+// first base the reference count; the graphic effects (+0x14 referenced: EEComplexUnit::GetEffect 0x1f9df3 hands
+// it out, EEAreaEffect::ShowOn plays it on a unit; +0x18 referenced) and the media (+0x1c, EEMedia::Get; not
+// dereferenced) are the record EeAreaEffectTemplateLinks.
+class EEAreaEffectTemplate : public EeAreaEffectCount, public EeAreaEffectTemplateFields, public EeAreaEffectTemplateLinks {
 public:
-    EEAreaEffectTemplate() { ee_screens_aet_construct((uintptr_t)this); }
-    virtual ~EEAreaEffectTemplate() { ee_screens_aet_destroy((uintptr_t)this); }        // 0x27c199 (??_G 0x27c17d): dereferences both graphic effects
-
-    // +0x14 (referenced; EEComplexUnit::GetEffect 0x1f9df3 hands it out, EEAreaEffect::ShowOn plays it on a unit)
-    EEGraphicEffect* mGraphicEffect;
-    EEGraphicEffect* mGraphicEffect18;      // +0x18 (referenced)
-    EEMedia* mMedia;                        // +0x1c (EEMedia::Get; not dereferenced)
+    EEAreaEffectTemplate() = delete;   // made by Rust (EEAEManager::Load)
 };
 
 #endif

@@ -184,8 +184,15 @@ static unsigned long LocalPerSecond(NEMessage* inPhysicsTick)
 {
     return static_cast<NEMRecord*>(inPhysicsTick)->Get<unsigned char>(4);   // mPhysicsTicksPerSecond (not on the wire)
 }
+// the stand-in game message's exports, in place of the game's EEMRecord (ee_game lle nemsg.rs asks a game message
+// by its kind)
+static const EeNeGameCalls kTGameCalls = {
+    [](void* inMessage) -> unsigned long { return static_cast<NEMessage*>(inMessage)->ExportSize(); },
+    [](void* inMessage, uint8_t** outData, unsigned long* outSize) { static_cast<NEMessage*>(inMessage)->ExportMessage(outData, *outSize); },
+};
 static void RegisterGame()
 {
+    ee_ne_game_register(&kTGameCalls);
     NEMessage::RegisterKnownMessages();
     NEMessage::RegisterBuilder(0x41, 0x41, BuildTGame);
 }

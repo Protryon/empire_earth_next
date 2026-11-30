@@ -177,7 +177,7 @@ static std::string OrigStatics(bool inReset)
 
 // ---- the Rust, over the game's host
 namespace New {
-#include "ee/EEAWonNetHost.inl"
+#include "won_action_host.inl" // (ee/EEAWonNetHost.inl until R6 WON lobby and network round 44)
 }
 static int sSkip = -1;         // the op skipped (the mutation pass)
 static int sHits[64];

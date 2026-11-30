@@ -298,6 +298,8 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
+    // the continent manager's host: its map passes, players, randoms and regrown trees (continent_host.rs)
+    ee_sim::astar::cm_io::ee_astar_cm_set_host(continent_host::host, std::ptr::null_mut());
     // the random map's loading progress on the loading screen (ee_sim rmap object.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
@@ -503,5 +505,9 @@ pub mod preload_media;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
+// the path manager's host (was EEPathManager.cpp; player/tech round 8)
+pub mod path_host;
+// the continent manager's host (was EEAIContinentSave.cpp; player/tech round 8)
+pub mod continent_host;
 // the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
 pub mod won_glue;

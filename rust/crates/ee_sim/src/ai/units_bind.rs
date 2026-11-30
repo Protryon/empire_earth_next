@@ -63,8 +63,6 @@ pub const EE_AI_UNITS_HOST_IS_HUMAN: i32 = 16;
 // (17..20, the teams: ee_sim app teams_ffi.rs, read directly)
 /// The complex unit `a`'s gather goal's resource id, when it has one and it is valid (0: none).
 pub const EE_AI_UNITS_HOST_GATHER_TARGET: i32 = 21;
-/// `gCPTraceOn`.
-pub const EE_AI_UNITS_HOST_TRACE_ON: i32 = 22;
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
 /// base, the terrain it crosses, its stance.
@@ -225,7 +223,7 @@ fn unit_handle(id: c_long) -> u64 {
 }
 
 fn trace(me: *mut c_void, event: &CStr, text: &str) {
-    if host(EE_AI_UNITS_HOST_TRACE_ON, me, 0, 0, 0) == 0 {
+    if !crate::ai::personality::trace_on() {
         return;
     }
     let text = CString::new(text).unwrap_or_default();
@@ -2119,7 +2117,7 @@ fn own_units(g: &Game<'_>, s: &mut UnitsState, inside: bool, test: Test) -> c_lo
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
 fn trace_cmd(g: &Game<'_>, s: &UnitsState, verb: &str, reason: c_long, count: c_long, a: c_long, b: c_long) {
-    if host(EE_AI_UNITS_HOST_TRACE_ON, g.me_ptr, 0, 0, 0) == 0 {
+    if !crate::ai::personality::trace_on() {
         return;
     }
     let mut hash: std::ffi::c_ulong = 2166136261;

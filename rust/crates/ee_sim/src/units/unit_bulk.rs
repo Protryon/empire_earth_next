@@ -39,9 +39,10 @@ pub struct EeUnitsComplexResetIn {
 
 /// `ResetEEComplexUnit`'s record members: every one but `mU356`, `mDisabledReason` and `mU35E`, which it leaves, and
 /// the members that joined the record in units round 17 (the points, orientations, color and patrol group: the
-/// reset's own statements set them, in the original's order, or leave them, as `mInitialContactLocation`), and the
-/// containers that joined it in units round 18 (Rust-owned arrays: the reset's own statements clear and size them,
-/// before this; zeroing them here lost the unit variables' three slots and leaked every array).
+/// reset's own statements set them, in the original's order, or leave them, as `mInitialContactLocation`), the
+/// area-effect lists (their own statements clear them) and the containers that joined it in units round 18 (Rust-owned
+/// arrays: the reset's own statements clear and size them, before this; zeroing them here lost the unit variables'
+/// three slots and leaked every array).
 pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
     *cx = EeUnitsComplexUnitFields {
         mU356: cx.mU356,
@@ -62,6 +63,8 @@ pub fn reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnitsComplexResetIn) {
         mBoundedPathTiles: cx.mBoundedPathTiles,
         mCitizenBuildQueue: cx.mCitizenBuildQueue,
         mIgnoredTargets: cx.mIgnoredTargets,
+        mAreaEffects: cx.mAreaEffects,
+        mAffectingAreaEffects: cx.mAffectingAreaEffects,
         mInitialContactHeading: EE_UNITS_NO_HEADING,
         mIsCollidable: 1,
         mF220: input.heading,

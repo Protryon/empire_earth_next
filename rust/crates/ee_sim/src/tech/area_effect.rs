@@ -15,10 +15,11 @@
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
 use crate::tech::ftol;
+use crate::world::unit_class_fields::EeCxxGraphicEffect;
 use crate::world::unit_fields::EeCxxComplexUnit;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
-use std::os::raw::{c_char, c_long};
+use std::os::raw::{c_char, c_long, c_ulong};
 
 /// `kAreaEffectHealing` (ee/EEAreaEffectKindIDs.h).
 pub const EE_AREA_EFFECT_HEALING: c_long = 1;
@@ -170,6 +171,137 @@ impl Default for EeAreaEffectFields {
 /// EEAreaEffectTemplate` in the generated header (rust/cbindgen.toml's renames, like `EeCxxComplexUnit`).
 pub struct EeCxxAreaEffectTemplate {
     _opaque: [u8; 0],
+}
+
+/// `EEAreaEffect`, the class a list holds (opaque; `class EEAreaEffect` in the generated header).
+pub struct EeCxxAreaEffect {
+    _opaque: [u8; 0],
+}
+
+/// `EEMedia`, a template's sound media (opaque; `class EEMedia`).
+pub struct EeCxxMedia {
+    _opaque: [u8; 0],
+}
+
+/// The reference count of an area effect or a template, their first base (player/tech round 8: both are
+/// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeAreaEffectCount {
+    pub mReferenceCount: c_ulong,
+}
+
+/// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
+/// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
+/// `mItems[i]` and `mCount`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeAreaEffectList {
+    pub mItems: *mut *mut EeCxxAreaEffect,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+/// The manager's templates by index (referenced; an empty slot is null): a Rust `Vec`'s parts, as
+/// [`EeAreaEffectList`].
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeAreaEffectTemplateList {
+    pub mItems: *mut *mut EeCxxAreaEffectTemplate,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+impl Default for EeAreaEffectList {
+    fn default() -> Self {
+        EeAreaEffectList { mItems: core::ptr::null_mut(), mCount: 0, mCapacity: 0 }
+    }
+}
+
+impl Default for EeAreaEffectTemplateList {
+    fn default() -> Self {
+        EeAreaEffectTemplateList { mItems: core::ptr::null_mut(), mCount: 0, mCapacity: 0 }
+    }
+}
+
+/// A Rust-owned array of pointers in a record (a `Vec`'s parts).
+macro_rules! pointer_array {
+    ($t:ty, $item:ty) => {
+        impl $t {
+            /// The items (a copy of the pointers).
+            pub fn items(&self) -> &[*mut $item] {
+                if self.mItems.is_null() {
+                    &[]
+                } else {
+                    // SAFETY: the record's own Vec parts
+                    unsafe { core::slice::from_raw_parts(self.mItems, self.mCount) }
+                }
+            }
+
+            /// `f` on the array as a `Vec` (the record reads empty meanwhile), then the parts written back.
+            pub fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<*mut $item>) -> R) -> R {
+                let mut v = if self.mItems.is_null() {
+                    Vec::new()
+                } else {
+                    // SAFETY: the parts of a Vec this record took over (the last `with_vec`)
+                    unsafe { Vec::from_raw_parts(self.mItems, self.mCount, self.mCapacity) }
+                };
+                *self = Self::default();
+                let r = f(&mut v);
+                let mut v = core::mem::ManuallyDrop::new(v);
+                if v.capacity() != 0 {
+                    self.mItems = v.as_mut_ptr();
+                    self.mCount = v.len();
+                    self.mCapacity = v.capacity();
+                } else {
+                    // SAFETY: an empty Vec owns nothing
+                    unsafe { core::mem::ManuallyDrop::drop(&mut v) };
+                }
+                r
+            }
+
+            /// The array freed (its items must already be released).
+            pub fn free(&mut self) {
+                self.with_vec(|v| *v = Vec::new());
+            }
+        }
+
+        // SAFETY: the C++ objects' lists, used on the thread that owns them (as the C++ vectors were)
+        unsafe impl Send for $t {}
+        unsafe impl Sync for $t {}
+    };
+}
+pointer_array!(EeAreaEffectList, EeCxxAreaEffect);
+pointer_array!(EeAreaEffectTemplateList, EeCxxAreaEffectTemplate);
+
+/// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EeAreaEffectTemplateLinks {
+    /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
+    pub mGraphicEffect: *mut EeCxxGraphicEffect,
+    /// +0x18
+    pub mGraphicEffect18: *mut EeCxxGraphicEffect,
+    /// +0x1c
+    pub mMedia: *mut EeCxxMedia,
+}
+
+impl Default for EeAreaEffectTemplateLinks {
+    fn default() -> Self {
+        EeAreaEffectTemplateLinks {
+            mGraphicEffect: core::ptr::null_mut(),
+            mGraphicEffect18: core::ptr::null_mut(),
+            mMedia: core::ptr::null_mut(),
+        }
+    }
+}
+
+/// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeAreaEffectManagerFields {
+    pub mTemplates: EeAreaEffectTemplateList,
+    pub mEffects: EeAreaEffectList,
 }
 
 /// The host calls. "Target" is the unit the slot was given (the covered, ticked, cloaked unit), "owner" the
