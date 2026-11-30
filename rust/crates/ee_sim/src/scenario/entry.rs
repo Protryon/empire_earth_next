@@ -68,8 +68,7 @@ pub const EE_SCENARIO_EN_CONDITION_FIELDS: u32 = 3;
 pub const EE_SCENARIO_EN_OBJECT_FIELDS: u32 = 5;
 // (6 and 7, an object's name and units, went: the object is a Rust record, elements.rs)
 pub const EE_SCENARIO_EN_TRIGGER_FIELDS: u32 = 8;
-/// The trigger's string `a` (name, text).
-pub const EE_SCENARIO_EN_TRIGGER_STRING: u32 = 9;
+// (9, a trigger's string, went: the trigger is a Rust record, elements.rs)
 /// The media strings' string `a` (aftermath, hints, history, movie file, sound file, instructions, map file).
 pub const EE_SCENARIO_EN_MEDIA_STRING: u32 = 10;
 pub const EE_SCENARIO_EN_MANAGER_FIELDS: u32 = 11;
@@ -289,7 +288,7 @@ mod game {
     use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{
-        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EeScenarioMessages,
+        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioMessages,
         EeScenarioObjectUnits,
     };
     use crate::scenario::fields::{
@@ -1011,6 +1010,16 @@ mod game {
         match kind {
             lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_copy(to, from),
             lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_copy(to, from),
+            lists::EE_SCENARIO_LIST_TRIGGERS => {
+                trigger_members::ee_scenario_trigger_member(
+                    to,
+                    trigger_members::EE_SCENARIO_TRM_COPY,
+                    0,
+                    from as usize as i64,
+                    0,
+                    0,
+                );
+            }
             // SAFETY: two live effects
             lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => unsafe {
                 EESMEffect::copy(to as *mut EESMEffect, from as *const EESMEffect)
@@ -1028,6 +1037,7 @@ mod game {
             lists::EE_SCENARIO_LIST_EFFECTS | lists::EE_SCENARIO_LIST_PENDING => {
                 ee_scenario_en_effect_io(element, ctx.file, ctx.major, ctx.minor, save)
             }
+            lists::EE_SCENARIO_LIST_TRIGGERS => ee_scenario_en_trigger_io(element, ctx.file, save),
             _ => ee_scenario_en_condition_io(element, ctx.file, save),
         }
     }
@@ -1072,6 +1082,10 @@ mod game {
                     let m = &mut messages_of(c.manager).as_mut_slice()[index as usize] as *mut EESMDialogMessage;
                     let save = op == EE_SCENARIO_IO_MESSAGE_SAVE;
                     return Some(ee_scenario_en_message_io(m as *mut c_void, c.file, c.major, c.minor, save));
+                }
+                EE_SCENARIO_IO_TRIGGER => {
+                    *(value as *mut *mut c_void) = c.trigger;
+                    return Some(0);
                 }
                 EE_SCENARIO_IO_CONDITION_OBJECT_ZERO => {
                     let f = &elements::of::<EESMCondition>(value).mFields;
@@ -1122,6 +1136,11 @@ mod game {
         Some(match op {
             EE_SCENARIO_CAP_SAVE_CONDITION => ee_scenario_en_condition_io(e, a as usize as *mut c_void, true) as i64,
             EE_SCENARIO_CAP_SAVE_AREA => ee_scenario_en_area_io(e, a as usize as *mut c_void, true) as i64,
+            EE_SCENARIO_CAP_SAVE_TRIGGER => ee_scenario_en_trigger_io(e, a as usize as *mut c_void, true) as i64,
+            // SAFETY: the capture's live trigger
+            EE_SCENARIO_CAP_TRIGGER_CONDITIONS => unsafe { elements::of::<EESMTrigger>(e).mConditions.len() as i64 },
+            // SAFETY: as above
+            EE_SCENARIO_CAP_TRIGGER_EFFECTS => unsafe { elements::of::<EESMTrigger>(e).mEffects.len() as i64 },
             EE_SCENARIO_CAP_SAVE_EFFECT => {
                 let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
                 ee_scenario_en_effect_io(e, a as usize as *mut c_void, major, minor, true) as i64
@@ -1522,8 +1541,10 @@ mod game {
     /// `EESMTrigger::Load` / `Save` (the name, the text, the entries through the trigger).
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_trigger_io(t: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        let fields = en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t, 0) as *mut EeScenarioTriggerFields;
-        with_stream(file, slots(EE_SCENARIO_EN_TRIGGER_STRING, t, 2), null(), t, null(), 0, 0, |s| {
+        // SAFETY: the caller's live trigger
+        let trigger = unsafe { elements::of::<EESMTrigger>(t) };
+        let fields = &mut trigger.mFields as *mut EeScenarioTriggerFields;
+        with_stream(file, trigger.strings(), null(), t, null(), 0, 0, |s| {
             // SAFETY: as above
             unsafe {
                 if save {

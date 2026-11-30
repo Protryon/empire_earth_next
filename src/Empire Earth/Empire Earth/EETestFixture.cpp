@@ -89,7 +89,6 @@
 #include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EESMTrigger.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
 #include "ee/EESEARust.h"
@@ -659,21 +658,21 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmDeleteEntry: return SM->DeleteEntry((unsigned long)a[0], (unsigned long)a[1]);
     case O::SmDuplicateEntry: SM->DuplicateEntry((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::TriggerConditionCount: return TR->mConditions.size();
-    case O::TriggerConditionAt: return P64(TR->mConditions[a[0]]);
-    case O::TriggerEffectCount: return TR->mEffects.size();
-    case O::TriggerEffectAt: return P64(TR->mEffects[a[0]]);
-    case O::TriggerGetConditionCount: return TR->GetConditionCount();
-    case O::TriggerGetConditionAt: return P64(TR->GetConditionAt((unsigned long)a[0]));
-    case O::TriggerGetEffectCount: return TR->GetEffectCount();
-    case O::TriggerGetEffectAt: return P64(TR->GetEffectAt((unsigned long)a[0]));
-    case O::TriggerSetIsOn: TR->SetIsOn(a[0] != 0);
+    case O::TriggerConditionCount: return TR->mConditions.mCount;
+    case O::TriggerConditionAt: return P64(TR->mConditions.mData[a[0]]);
+    case O::TriggerEffectCount: return TR->mEffects.mCount;
+    case O::TriggerEffectAt: return P64(TR->mEffects.mData[a[0]]);
+    case O::TriggerGetConditionCount: return TR->mConditions.mCount;
+    case O::TriggerGetConditionAt: return P64(TR->mConditions.mData[a[0]]);
+    case O::TriggerGetEffectCount: return TR->mEffects.mCount;
+    case O::TriggerGetEffectAt: return P64(TR->mEffects.mData[a[0]]);
+    case O::TriggerSetIsOn: TR->mFields.mIsOn = a[0] != 0;
         break;
-    case O::TriggerSetIsLooping: TR->SetIsLooping(a[0] != 0);
+    case O::TriggerSetIsLooping: TR->mFields.mIsLooping = a[0] != 0;
         break;
-    case O::TriggerSetConditionDuration: TR->SetConditionDuration((unsigned long)a[0]);
+    case O::TriggerSetConditionDuration: TR->mFields.mConditionDuration = (unsigned long)a[0];
         break;
-    case O::TriggerSetName: TR->SetName(UWideString(s));
+    case O::TriggerSetName: TR->mName = UWideString(s);
         break;
     case O::TriggerSetText: TR->mText = UWideString(s);
         break;

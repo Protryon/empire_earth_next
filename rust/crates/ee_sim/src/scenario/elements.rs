@@ -16,11 +16,12 @@ use ee_base::ustring::{
 use crate::scenario::area_fields::{EeScenarioAreaFields, EeScenarioAreaPoint};
 use crate::scenario::fields::{
     condition_defaults, effect_defaults, object_defaults, EeScenarioConditionFields, EeScenarioEffectFields,
-    EeScenarioMessageFields, EeScenarioObjectFields,
+    EeScenarioMessageFields, EeScenarioObjectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
+    EeScenarioTriggerFields,
 };
 use crate::scenario::lists::{
     EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
-    EE_SCENARIO_LIST_PENDING,
+    EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
 };
 use crate::world::unit_arrays::RawArray;
 
@@ -307,6 +308,92 @@ pub unsafe extern "C" fn ee_scenario_ids_push(list: *mut EeScenarioObjectUnits, 
     unsafe { (*list).push(id) };
 }
 
+/// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): a Rust-owned
+/// array of boxed entries (an entry's address stays the same while the editor holds it).
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeScenarioConditionEntries {
+    pub mData: *mut *mut EeScenarioTConditionWrapper,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+impl RawArray for EeScenarioConditionEntries {
+    type T = *mut EeScenarioTConditionWrapper;
+    fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
+        (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
+    }
+    fn data(&self) -> (*mut Self::T, usize) {
+        (self.mData, self.mCount)
+    }
+}
+
+/// A trigger's effect entries (`std::vector<EESMTEffectWrapper*>` until scenario/RTS round 4), as the conditions'.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeScenarioEffectEntries {
+    pub mData: *mut *mut EeScenarioTEffectWrapper,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+impl RawArray for EeScenarioEffectEntries {
+    type T = *mut EeScenarioTEffectWrapper;
+    fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
+        (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
+    }
+    fn data(&self) -> (*mut Self::T, usize) {
+        (self.mData, self.mCount)
+    }
+}
+
+/// One trigger of the scenario (`EESMTrigger`): its numbers, its name and text, and its condition and effect entries
+/// (trigger_members.rs works on them).
+#[repr(C)]
+#[derive(Debug)]
+pub struct EESMTrigger {
+    pub mFields: EeScenarioTriggerFields,
+    pub mName: EeUWideStringObj,
+    pub mText: EeUWideStringObj,
+    pub mConditions: EeScenarioConditionEntries,
+    pub mEffects: EeScenarioEffectEntries,
+}
+
+impl EESMTrigger {
+    /// The constructor's: an enabled, non-looping trigger with one empty condition entry and one empty effect entry
+    /// (trigger_members.rs `construct`).
+    pub fn boxed() -> *mut EESMTrigger {
+        let t = Box::into_raw(Box::new(EESMTrigger {
+            mFields: EeScenarioTriggerFields::default(),
+            mName: wide(),
+            mText: wide(),
+            mConditions: EeScenarioConditionEntries { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+            mEffects: EeScenarioEffectEntries { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+        }));
+        crate::scenario::trigger_members::construct(&mut crate::scenario::trigger_members::game, t as usize as i64);
+        t
+    }
+    /// The strings in the save's order (name, text).
+    pub fn strings(&mut self) -> Vec<*mut c_void> {
+        [&mut self.mName, &mut self.mText].map(|s| s as *mut EeUWideStringObj as *mut c_void).to_vec()
+    }
+    /// # Safety
+    /// As [`EESMCondition::delete`].
+    unsafe fn delete(p: *mut EESMTrigger) {
+        // every entry freed, the last first (the destructor's)
+        crate::scenario::trigger_members::destroy(&mut crate::scenario::trigger_members::game, p as usize as i64);
+        // SAFETY: the caller's contract
+        let mut b = unsafe { Box::from_raw(p) };
+        // SAFETY: the record's own strings, freed once
+        unsafe {
+            b.mName.free();
+            b.mText.free();
+        }
+        b.mConditions.free();
+        b.mEffects.free();
+    }
+}
+
 /// `IDS_NONE` (Language.rc "<NONE>"): a new object's name.
 const IDS_NONE: u16 = 13001;
 
@@ -496,12 +583,12 @@ pub unsafe fn of<'a, T>(p: *mut c_void) -> &'a mut T {
     unsafe { &mut *(p as *mut T) }
 }
 
-/// Whether the elements of list `kind` (`EE_SCENARIO_LIST_*`) are Rust records (the others are still C++ objects,
-/// made and freed by the C++ host).
+/// Whether `kind` names a list of elements (`EE_SCENARIO_LIST_*`: every element is a Rust record).
 pub fn is_record(kind: u32) -> bool {
     matches!(
         kind,
-        EE_SCENARIO_LIST_CONDITIONS
+        EE_SCENARIO_LIST_TRIGGERS
+            | EE_SCENARIO_LIST_CONDITIONS
             | EE_SCENARIO_LIST_AREAS
             | EE_SCENARIO_LIST_OBJECTS
             | EE_SCENARIO_LIST_EFFECTS
@@ -516,6 +603,7 @@ pub fn new(kind: u32) -> *mut c_void {
         EE_SCENARIO_LIST_AREAS => EESMArea::boxed() as *mut c_void,
         EE_SCENARIO_LIST_OBJECTS => EESMObject::boxed() as *mut c_void,
         EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::boxed() as *mut c_void,
+        EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::boxed() as *mut c_void,
         _ => std::ptr::null_mut(),
     }
 }
@@ -535,6 +623,7 @@ pub unsafe fn free(kind: u32, p: *mut c_void) {
             EE_SCENARIO_LIST_AREAS => EESMArea::delete(p as *mut EESMArea),
             EE_SCENARIO_LIST_OBJECTS => EESMObject::delete(p as *mut EESMObject),
             EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => EESMEffect::delete(p as *mut EESMEffect),
+            EE_SCENARIO_LIST_TRIGGERS => EESMTrigger::delete(p as *mut EESMTrigger),
             _ => {}
         }
     }
@@ -551,6 +640,7 @@ pub unsafe fn name<'a>(kind: u32, p: *mut c_void) -> &'a mut EeUWideStringObj {
             EE_SCENARIO_LIST_AREAS => &mut of::<EESMArea>(p).mName,
             EE_SCENARIO_LIST_OBJECTS => &mut of::<EESMObject>(p).mName,
             EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut of::<EESMEffect>(p).mName,
+            EE_SCENARIO_LIST_TRIGGERS => &mut of::<EESMTrigger>(p).mName,
             _ => &mut of::<EESMCondition>(p).mName,
         }
     }
@@ -567,6 +657,7 @@ pub unsafe fn id<'a>(kind: u32, p: *mut c_void) -> &'a mut c_ulong {
             EE_SCENARIO_LIST_AREAS => &mut of::<EESMArea>(p).mFields.mID,
             EE_SCENARIO_LIST_OBJECTS => &mut of::<EESMObject>(p).mFields.mL64,
             EE_SCENARIO_LIST_EFFECTS | EE_SCENARIO_LIST_PENDING => &mut of::<EESMEffect>(p).mFields.mID,
+            EE_SCENARIO_LIST_TRIGGERS => &mut of::<EESMTrigger>(p).mFields.mID,
             _ => &mut of::<EESMCondition>(p).mFields.mID,
         }
     }
@@ -639,6 +730,32 @@ mod tests {
             assert_eq!(c.mFields.mID, 6);
             free(EE_SCENARIO_LIST_EFFECTS, p);
             free(EE_SCENARIO_LIST_PENDING, q);
+        }
+    }
+
+    #[test]
+    fn a_trigger_starts_with_one_entry_of_each_and_copies() {
+        use crate::scenario::trigger_members::{member, EE_SCENARIO_TRM_COPY, EE_SCENARIO_TRM_SET_OPERATOR};
+        let p = new(EE_SCENARIO_LIST_TRIGGERS);
+        let q = new(EE_SCENARIO_LIST_TRIGGERS);
+        // SAFETY: the triggers just made
+        unsafe {
+            let t = of::<EESMTrigger>(p);
+            assert!(t.mFields.mIsOn && !t.mFields.mIsLooping && t.mFields.mID == 0);
+            assert_eq!((t.mConditions.len(), t.mEffects.len()), (1, 1));
+            assert_eq!(*t.mConditions.as_slice()[0], EeScenarioTConditionWrapper::default());
+            // an operator on the last effect entry appends one
+            let g = &mut crate::scenario::trigger_members::game;
+            member(g, p as usize as i64, EE_SCENARIO_TRM_SET_OPERATOR, 1, 0, 1, 0);
+            assert_eq!(t.mEffects.len(), 2);
+            ee_uwstring_assign_text(t.mName.rec, c"Start".as_ptr());
+            *id(EE_SCENARIO_LIST_TRIGGERS, p) = 5;
+            member(g, q as usize as i64, EE_SCENARIO_TRM_COPY, 0, p as usize as i64, 0, 0);
+            let c = of::<EESMTrigger>(q);
+            assert_eq!((c.mName.bytes(), c.mFields.mID, c.mEffects.len()), (&b"Start"[..], 5, 2));
+            assert_eq!((*c.mEffects.as_slice()[0]).mOperator, 1);
+            free(EE_SCENARIO_LIST_TRIGGERS, p);
+            free(EE_SCENARIO_LIST_TRIGGERS, q);
         }
     }
 

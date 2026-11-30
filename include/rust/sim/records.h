@@ -2851,6 +2851,23 @@ struct EeRtsUnitBucket {
   unsigned long count;
 };
 
+/// One condition entry of a trigger (`EESMTConditionWrapper`; elements.rs `EESMTrigger` boxes it
+/// value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
+/// the operator to the next entry, the negation.
+struct EeScenarioTConditionWrapper {
+  unsigned long mValue;
+  long mOperator;
+  bool mIsNot;
+};
+
+/// One effect entry of a trigger (`EESMTEffectWrapper`; boxed value-initialized
+/// as the condition's): the operator to the next entry, the delay, the effect's index.
+struct EeScenarioTEffectWrapper {
+  long mOperator;
+  unsigned long mDelay;
+  unsigned long mEffectIndex;
+};
+
 /// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
 /// record).
 struct EeUnitsGhostFields {
@@ -3317,6 +3334,31 @@ struct EESMObject {
   UWideString mName;
   /// the unit ids (Load reads them as unsigned long)
   EeScenarioObjectUnits mUnits;
+};
+
+/// A trigger's condition entries (`std::vector<EESMTConditionWrapper*>` until scenario/RTS round 4): a Rust-owned
+/// array of boxed entries (an entry's address stays the same while the editor holds it).
+struct EeScenarioConditionEntries {
+  EeScenarioTConditionWrapper **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// A trigger's effect entries (`std::vector<EESMTEffectWrapper*>` until scenario/RTS round 4), as the conditions'.
+struct EeScenarioEffectEntries {
+  EeScenarioTEffectWrapper **mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One trigger of the scenario (`EESMTrigger`): its numbers, its name and text, and its condition and effect entries
+/// (trigger_members.rs works on them).
+struct EESMTrigger {
+  EeScenarioTriggerFields mFields;
+  UWideString mName;
+  UWideString mText;
+  EeScenarioConditionEntries mConditions;
+  EeScenarioEffectEntries mEffects;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

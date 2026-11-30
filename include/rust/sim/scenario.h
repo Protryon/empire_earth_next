@@ -934,9 +934,6 @@ constexpr static const uint32_t EE_SCENARIO_EN_OBJECT_FIELDS = 5;
 
 constexpr static const uint32_t EE_SCENARIO_EN_TRIGGER_FIELDS = 8;
 
-/// The trigger's string `a` (name, text).
-constexpr static const uint32_t EE_SCENARIO_EN_TRIGGER_STRING = 9;
-
 /// The media strings' string `a` (aftermath, hints, history, movie file, sound file, instructions, map file).
 constexpr static const uint32_t EE_SCENARIO_EN_MEDIA_STRING = 10;
 
@@ -2324,13 +2321,6 @@ constexpr static const uint32_t EE_SCENARIO_LIST_OP_SET_ID = 12;
 
 /// The element's numbers (the condition's, effect's, object's or trigger's fields record; NULL for an area).
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_FIELDS = 13;
-
-/// A trigger's entry count: `list` 0 its condition entries, 1 its effect entries.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_ENTRY_COUNT = 16;
-
-/// The index in a trigger's entry: `index` the entry, `list` 0 a condition entry's `mValue`, 1 an effect entry's
-/// `mEffectIndex` (a pointer to the `unsigned long`).
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_ENTRY = 17;
 
 /// `gResource->GetString(index, the host's text)` (`index` a string id: [`EE_SCENARIO_STRING_IDS`]).
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_RESOURCE = 18;
@@ -4571,29 +4561,12 @@ struct EeScenarioTextContext {
   void *file;
 };
 
-/// One condition entry of a trigger (`EESMTConditionWrapper`, ee/EESMTrigger.h's typedef of this record; the C++ news
-/// it value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
-/// the operator to the next entry, the negation.
-struct EeScenarioTConditionWrapper {
-  unsigned long mValue;
-  long mOperator;
-  bool mIsNot;
-};
-
 /// `EEScenarioManager`'s numbers, in the class's order.
 /// One unit class whose media the scenario loaded (`EESMUnitClassMedia`, ee/EEScenarioManager.h's typedef of this
 /// record; the manager's `mUnitClassMedia`): the player and the unit class type.
 struct EeScenarioUnitClassMedia {
   long mPlayer;
   long mUnitClass;
-};
-
-/// One effect entry of a trigger (`EESMTEffectWrapper`, ee/EESMTrigger.h's typedef of this record; value-initialized
-/// as the condition's): the operator to the next entry, the delay, the effect's index.
-struct EeScenarioTEffectWrapper {
-  long mOperator;
-  unsigned long mDelay;
-  unsigned long mEffectIndex;
 };
 
 extern "C" {
@@ -4682,12 +4655,6 @@ int32_t ee_scenario_en_condition_io(void *c, void *file, bool save);
 
 /// `EESMCondition::Copy`: the name, text and chat text, then every number.
 void ee_scenario_en_condition_copy(void *c, void *from);
-
-/// `object->SetUnits(units)`: the object's unit ids become the `count` ids at `units`.
-///
-/// # Safety
-/// `o` is a live object; `units` points to `count` ids (or `count` is 0).
-void ee_scenario_object_set_units(void *o, const unsigned long *units, size_t count);
 
 /// `EESMObject::Evaluate` (with the SMOB record).
 bool ee_scenario_en_object_evaluate(void *o, bool include_dead);

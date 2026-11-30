@@ -10,7 +10,6 @@
 
 #include "lle/LowLevelEngine.h"
 #include "ee/EEScenarioManager.h"
-#include "ee/EESMTrigger.h"
 #include "lle/UResourceFile.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEWorld.h"
@@ -103,15 +102,6 @@ EEScenarioManager::EEScenarioManager()
     this->Reset();
 }
 
-// every element of list inList deleted (as their class), the list emptied
-template<class T> int64_t EESMDeleteAll(EEScenarioManager* inManager, uint32_t inList)
-{
-    for (unsigned long i = 0; i < inManager->GetCount(inList); i++)
-        delete static_cast<T*>(inManager->GetEntry(inList, i));
-    ee_scenario_lists_clear(inManager->mLists, inList);
-    return 0;
-}
-
 static GE3DPoint sRoundStart;   // MoveCameraToStart's point (the original's local; manager_compose.rs)
 
 // Update's world (ee_scenario round.rs): each operation the original's statement at its place
@@ -124,7 +114,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_CLEAR_CHAT: theManager->mLastChatText.Clear(); return 0;
     case EE_SCENARIO_ROUND_CAPTURE_RECORD: ee_scenario_en_cap_update(theManager, inA != 0);   // TEST ONLY (SMUP)
         return 0;
-    case EE_SCENARIO_ROUND_DELETE_TRIGGERS: return EESMDeleteAll<EESMTrigger>(theManager, EE_SCENARIO_LIST_TRIGGERS);
     case EE_SCENARIO_ROUND_TIMED_FREE: ee_scenario_timed_free(theManager->mTimedEffects);
         return 0;
     case EE_SCENARIO_ROUND_TIMED_FORGET: theManager->mTimedEffects = NULL;
@@ -206,25 +195,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     return 0;
 }
 
-namespace {
-
-// (the list's KEEP and COUNT are the Rust's: entry.rs stream_io)
-template<class T> int32_t EESMListIO(EESMStream* inStream, uint32_t inOp, uint32_t inKind, unsigned long inIndex, void* ioValue)
-{
-    switch (inOp) {
-    case EE_SCENARIO_IO_ELEMENT_NEW: *static_cast<void**>(ioValue) = new T;
-        return 0;
-    case EE_SCENARIO_IO_ELEMENT_READ: return (int32_t)static_cast<T*>(ioValue)->Load(inStream->mMajor, inStream->mMinor, *inStream->mFile);
-    case EE_SCENARIO_IO_ELEMENT_FREE: delete static_cast<T*>(ioValue);
-        return 0;
-    case EE_SCENARIO_IO_ELEMENT_SAVE:
-        return (int32_t)static_cast<T*>(inStream->mManager->GetEntry(inKind, inIndex))->Save(inStream->mMajor, inStream->mMinor, *inStream->mFile);
-    }
-    return 0;
-}
-
-}   // namespace
-
 int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsigned long inIndex, void* ioValue)
 {
     EEScenarioManager* theManager = inStream->mManager;
@@ -233,9 +203,6 @@ int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsi
     case EE_SCENARIO_IO_MEDIA: return (int32_t)theManager->mMediaStrings.Load(inStream->mMajor, inStream->mMinor, theFile);
     case EE_SCENARIO_IO_MEDIA_SAVE: return (int32_t)theManager->mMediaStrings.Save(inStream->mMajor, inStream->mMinor, theFile);
     case EE_SCENARIO_IO_LOADING_SCENARIO: return GetIsLoadingScenario();
-    }
-    switch (inSlot) {
-    case EE_SCENARIO_ELEMENT_TRIGGERS: return EESMListIO<EESMTrigger>(inStream, inOp, inSlot, inIndex, ioValue);
     }
     return 0;
 }
@@ -247,25 +214,6 @@ int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsi
 
 namespace {
 thread_local UWideString sSMListText;   // a resource string read for the lists (the original's local)
-
-
-// One list's operations (EE_SCENARIO_LIST_OP_*)
-// (the list itself is the Rust's: entry.rs list_op)
-template<class T> void* EESMListEdit(EEScenarioManager* inManager, uint32_t inList, uint32_t inOp, size_t inIndex, void* inElement, const char* inText)
-{
-    T* theElement = static_cast<T*>(inElement);
-    switch (inOp) {
-    case EE_SCENARIO_LIST_OP_CREATE: return new T;
-    case EE_SCENARIO_LIST_OP_COPY: theElement->Copy(*static_cast<T*>(inManager->GetEntry(inList, (unsigned long)inIndex))); break;
-    case EE_SCENARIO_LIST_OP_DESTROY: delete theElement; break;
-    case EE_SCENARIO_LIST_OP_NAME: return (void*)(const char*)theElement->mName;
-    case EE_SCENARIO_LIST_OP_SET_NAME: theElement->mName = inText; break;
-    case EE_SCENARIO_LIST_OP_ID: return (void*)(uintptr_t)theElement->mID;
-    case EE_SCENARIO_LIST_OP_SET_ID: theElement->mID = (unsigned long)inIndex; break;
-    }
-    return NULL;
-}
-
 }   // namespace
 
 // (inContext the list host's context: the manager, the name list out)
@@ -273,10 +221,6 @@ extern "C" void* ee_scenariocpp_list_op(EeScenarioListContext* inContext, uint32
 {
     EEScenarioManager* m = static_cast<EEScenarioManager*>(inContext->manager);
     switch (inOp) {
-    case EE_SCENARIO_LIST_OP_ENTRY_COUNT:
-        return (void*)(uintptr_t)(inList ? static_cast<EESMTrigger*>(inElement)->mEffects.size() : static_cast<EESMTrigger*>(inElement)->mConditions.size());
-    case EE_SCENARIO_LIST_OP_ENTRY:
-        return inList ? (void*)&static_cast<EESMTrigger*>(inElement)->mEffects[inIndex]->mEffectIndex : (void*)&static_cast<EESMTrigger*>(inElement)->mConditions[inIndex]->mValue;
     case EE_SCENARIO_LIST_OP_RESOURCE: gResource->GetString((unsigned long)inIndex, sSMListText);
         return NULL;
     case EE_SCENARIO_LIST_OP_TEXT: return (void*)(const char*)sSMListText;
@@ -285,9 +229,6 @@ extern "C" void* ee_scenariocpp_list_op(EeScenarioListContext* inContext, uint32
     case EE_SCENARIO_LIST_OP_MEDIA_KEEP: m->mUnitClassMedia.push_back({(long)inList, (long)inIndex});
         return NULL;
     case EE_SCENARIO_LIST_OP_OUT_NAME: static_cast<std::vector<UWideString>*>(inContext->names)->push_back(UWideString(inText)); return NULL;
-    }
-    switch (inList) {
-    case EE_SCENARIO_LIST_TRIGGERS: return EESMListEdit<EESMTrigger>(m, inList, inOp, inIndex, inElement, inText);
     }
     return NULL;
 }
@@ -1030,53 +971,6 @@ extern "C" int64_t ee_scenariocpp_world_object(EESMHostContext* inContext, uint3
 
 // (EEChangeUnit, the effects' unit change, is ee_scenario entry.rs ee_scenario_en_change_unit, called by path)
 
-// ---- the trigger's members (ee_scenario trigger_members.rs: each a forward; the vectors and strings stay here, reached
-// by ee_scenariocpp_trigger's single statements)
-
-// the trigger members' single statements (trigger_members.rs EE_SCENARIO_TR_*): on trigger inTrigger, entry i, value v
-extern "C" int64_t ee_scenariocpp_trigger(uint32_t inOp, EESMTrigger* t, int64_t i, int64_t v)
-{
-    switch (inOp) {
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_COUNT: return (int64_t)t->mConditions.size();
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_PUSH_NEW: t->mConditions.push_back(new EESMTConditionWrapper());
-        return 0;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_BACK_EXISTS: return t->mConditions.back() != NULL;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_DELETE_BACK: delete t->mConditions.back();
-        return 0;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_POP: t->mConditions.pop_back();
-        return 0;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_DELETE_AT: delete t->mConditions[(size_t)i];
-        return 0;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_ERASE: t->mConditions.erase(t->mConditions.begin() + (size_t)i);
-        return 0;
-    case EE_SCENARIO_TR_CONDITIONS + EE_SCENARIO_TR_AT: return (int64_t)(intptr_t)t->mConditions[(size_t)i];
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_COUNT: return (int64_t)t->mEffects.size();
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_PUSH_NEW: t->mEffects.push_back(new EESMTEffectWrapper());
-        return 0;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_BACK_EXISTS: return t->mEffects.back() != NULL;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_DELETE_BACK: delete t->mEffects.back();
-        return 0;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_POP: t->mEffects.pop_back();
-        return 0;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_DELETE_AT: delete t->mEffects[(size_t)i];
-        return 0;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_ERASE: t->mEffects.erase(t->mEffects.begin() + (size_t)i);
-        return 0;
-    case EE_SCENARIO_TR_EFFECTS + EE_SCENARIO_TR_AT: return (int64_t)(intptr_t)t->mEffects[(size_t)i];
-    case EE_SCENARIO_TR_NAME_EMPTY: t->SetName("");
-        return 0;
-    case EE_SCENARIO_TR_TEXT_EMPTY: t->SetText("");
-        return 0;
-    case EE_SCENARIO_TR_COPY_NAME: t->mName = static_cast<EESMTrigger*>((void*)(intptr_t)i)->mName;
-        return 0;
-    case EE_SCENARIO_TR_COPY_TEXT: t->mText = static_cast<EESMTrigger*>((void*)(intptr_t)i)->mText;
-        return 0;
-    case EE_SCENARIO_TR_ADD_TIMED: ee_scenario_timed_add(gWorld.mScenarioManager->mTimedEffects, (long)i, (unsigned long)v, t->mIsInCinematic);
-        return 0;
-    }
-    return 0;
-}
-
 // ==== EEScenarioHost.cpp ============================================================================================
 // New (port): the scenario logic's host (ee_scenario, docs/RUST_PLAN.md R5b.5; ee/EEScenarioHost.h). The Rust
 // conditions, player choices and triggers read the world through one callback by operation code
@@ -1157,8 +1051,6 @@ extern "C" int32_t ee_scenariocpp_stream_io(EESMStream* theStream, uint32_t inOp
     case EE_SCENARIO_IO_WRITE_BOOL: return (int32_t)theFile.Write(*static_cast<const bool*>(ioValue));
     case EE_SCENARIO_IO_LOAD_STRING: return (int32_t)theStream->mStrings[inSlot]->Load(theFile);
     case EE_SCENARIO_IO_SAVE_STRING: return (int32_t)theStream->mStrings[inSlot]->Save(theFile);
-    case EE_SCENARIO_IO_TRIGGER: *static_cast<EESMTrigger**>(ioValue) = theStream->mTrigger;
-        return 0;
     }
     // the manager's lists, media strings and dialog messages (EEScenarioManager.cpp)
     return inOp >= EE_SCENARIO_IO_ELEMENT_SAVE ? EESMManagerIO(theStream, inOp, inSlot, inIndex, ioValue) : 0;
@@ -1207,7 +1099,6 @@ int64_t ENP(const void* p) { return (int64_t)(intptr_t)p; }
 extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64_t b)
 {
     switch (inOp) {
-    case EE_SCENARIO_EN_TRIGGER_STRING: return ENP(a == 0 ? &EN<EESMTrigger>(p)->mName : &EN<EESMTrigger>(p)->mText);
     case EE_SCENARIO_EN_MEDIA_STRING: return ENP(EN<EESMMediaStrings>(p)->GetString((unsigned long)a));
     case EE_SCENARIO_EN_MANAGER_FIELDS: return ENP(static_cast<EeScenarioManagerFields*>(EN<EEScenarioManager>(p)));
     case EE_SCENARIO_EN_MANAGER_TIMED: return ENP(EN<EEScenarioManager>(p)->mTimedEffects);
@@ -1248,7 +1139,6 @@ extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64
 namespace {
 
 EEScenarioManager* SM(const void* p) { return (EEScenarioManager*)p; }
-EESMTrigger* ST(const void* p) { return (EESMTrigger*)p; }
 EEUnit* SU(const void* p) { return (EEUnit*)p; }
 EEComplexUnit* SX(const void* p) { return (EEComplexUnit*)p; }
 EEPlayer* SP(const void* p) { return (EEPlayer*)p; }
@@ -1265,7 +1155,6 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
 {
     switch (inOp) {
     case EE_SCENARIO_CAP_SEED: return gPhysics != NULL ? (unsigned int)gPhysics->mRandom.GetSeed() : 0u;
-    case EE_SCENARIO_CAP_SAVE_TRIGGER: return ST(inP)->Save(Major(inB), Minor(inB), SF(inA));
     case EE_SCENARIO_CAP_SAVE_MANAGER: return SM(inP)->Save(Major(inB), Minor(inB), SF(inA));
     case EE_SCENARIO_CAP_SAVE_GROUPS: return SP(inP)->mSavedGroups.Save(Major(inB), Minor(inB), SF(inA));
     case EE_SCENARIO_CAP_FILE_NEW: return P(new FSMemoryFile((EeFsMemFile*)inP, false));
@@ -1275,8 +1164,6 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
     case EE_SCENARIO_CAP_MEDIA_SECTION: return P((const char*)SM(inP)->mMediaStrings.GetSection((unsigned long)inA));
     case EE_SCENARIO_CAP_MESSAGES: return (int64_t)SM(inP)->mMessages.mCount;
     case EE_SCENARIO_CAP_TIMED: return P(SM(inP)->mTimedEffects);
-    case EE_SCENARIO_CAP_TRIGGER_CONDITIONS: return (int64_t)ST(inP)->mConditions.size();
-    case EE_SCENARIO_CAP_TRIGGER_EFFECTS: return (int64_t)ST(inP)->mEffects.size();
     case EE_SCENARIO_CAP_LAST_SUM: return (int64_t)gPhysics->mLastOutOfSynchChecksum;
     case EE_SCENARIO_CAP_SUM: return (int64_t)ee_physics_out_of_synch_checksum(gPhysics, false, (unsigned long)inA);
     case EE_SCENARIO_CAP_SET_LAST_SUM: return (int64_t)(gPhysics->mLastOutOfSynchChecksum = (unsigned long)inA);

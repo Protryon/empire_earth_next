@@ -60,7 +60,6 @@
 #include "ee/EECalamityManager.h"
 #include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
-#include "ee/EESMTrigger.h"
 #include "ee/EECPBehavior.h"
 #include "ee/EEUICSelectUnits.h"
 #include "ee/EEUICSelectUnits.h"
@@ -1316,18 +1315,18 @@ extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETR_OP_GET_NAMES: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_TRIGGERS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0]))); return 0;
     case EE_SCREENS_SETR_OP_NEW_EVENT: *static_cast<UIEvent**>(p[0]) = EECreateScreenEvent(EE_SCREENS_SE_TRIGGER_OPERATOR); return 0;
     case EE_SCREENS_SETR_OP_RELEASE_EVENT: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SETRX_SET_NAME: t->SetName(SetrBytes(p[1], i[0])); return 0;
-    case EE_SCREENS_SETRX_SET_TEXT: t->SetText(SetrBytes(p[1], i[0])); return 0;
+    case EE_SCREENS_SETRX_SET_NAME: t->mName = SetrBytes(p[1], i[0]); return 0;
+    case EE_SCREENS_SETRX_SET_TEXT: t->mText = SetrBytes(p[1], i[0]); return 0;
     case EE_SCREENS_SETRX_NAME: return EESEWrite(p[2], i[3], t->mName);
     case EE_SCREENS_SETRX_TEXT: return EESEWrite(p[2], i[3], t->mText);
-    case EE_SCREENS_SETRX_CONDITION: *theOut = t->GetCondition((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETRX_CONDITION_VALUE: return (int32_t) static_cast<EESMTConditionWrapper*>(p[0])->mValue;
-    case EE_SCREENS_SETRX_CONDITION_OPERATOR: return (int32_t) static_cast<EESMTConditionWrapper*>(p[0])->mOperator;
-    case EE_SCREENS_SETRX_EFFECT: *theOut = t->GetEffect((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SETRX_EFFECT_INDEX: return (int32_t) static_cast<EESMTEffectWrapper*>(p[0])->mEffectIndex;
-    case EE_SCREENS_SETRX_EFFECT_OPERATOR: return (int32_t) static_cast<EESMTEffectWrapper*>(p[0])->mOperator;
+    case EE_SCREENS_SETRX_CONDITION: *theOut = (void*)(intptr_t)ee_scenario_trigger_member(t, EE_SCENARIO_TRM_GET, 0, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
+    case EE_SCREENS_SETRX_CONDITION_VALUE: return (int32_t) static_cast<EeScenarioTConditionWrapper*>(p[0])->mValue;
+    case EE_SCREENS_SETRX_CONDITION_OPERATOR: return (int32_t) static_cast<EeScenarioTConditionWrapper*>(p[0])->mOperator;
+    case EE_SCREENS_SETRX_EFFECT: *theOut = (void*)(intptr_t)ee_scenario_trigger_member(t, EE_SCENARIO_TRM_GET, 1, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
+    case EE_SCREENS_SETRX_EFFECT_INDEX: return (int32_t) static_cast<EeScenarioTEffectWrapper*>(p[0])->mEffectIndex;
+    case EE_SCREENS_SETRX_EFFECT_OPERATOR: return (int32_t) static_cast<EeScenarioTEffectWrapper*>(p[0])->mOperator;
     case EE_SCREENS_SETRX_SET_CONDITION_OPERATOR: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET_OPERATOR, 0, (int64_t)((unsigned long)i[0]), (long)i[1], 0); return 0;
-    case EE_SCREENS_SETRX_SET_EFFECT_OPERATOR: t->SetEffectOperator((unsigned long)i[0], (long)i[1]); return 0;
+    case EE_SCREENS_SETRX_SET_EFFECT_OPERATOR: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET_OPERATOR, 1, (int64_t)((unsigned long)i[0]), (long)i[1], 0); return 0;
     case EE_SCREENS_SETRX_DELETE_CONDITION: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_DELETE, 0, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
     case EE_SCREENS_SETRX_DELETE_EFFECT: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_DELETE, 1, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
     case EE_SCREENS_SETRX_FORMAT_REMOVE:
@@ -1340,12 +1339,12 @@ extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETRX_TRIGGER_TAB: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerTab(); return 0;
     case EE_SCREENS_SETRX_RADIO_CHECK: static_cast<UIRadioButton*>(p[0])->Check(); return 0;
     case EE_SCREENS_SETRX_COMBO_LABEL_TEXT: static_cast<UITextLabel*>(static_cast<UIComboBox*>(p[0])->GetTextLabel())->SetText(SetrBytes(p[1], i[0])); return 0;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS: return (int32_t)t->GetConditionCount();
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS: return (int32_t)t->GetEffectCount();
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON: t->SetIsOn(i[0] != 0); return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION: t->SetConditionDuration((unsigned long)(long)i[0]); return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING: t->SetIsLooping(i[0] != 0); return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC: t->SetIsInCinematic(i[0] != 0); return 0;
+    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS: return (int32_t)t->mConditions.mCount;
+    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS: return (int32_t)t->mEffects.mCount;
+    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON: t->mFields.mIsOn = i[0] != 0; return 0;
+    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION: t->mFields.mConditionDuration = (unsigned long)(long)i[0]; return 0;
+    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING: t->mFields.mIsLooping = i[0] != 0; return 0;
+    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC: t->mFields.mIsInCinematic = i[0] != 0; return 0;
     case EE_SCREENS_SETRX_SET_CONDITION: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET, 0, (int64_t)((unsigned long)i[0]), i[1] != 0, (int64_t)((unsigned long)i[2])); return 0;
     case EE_SCREENS_SETRX_SET_EFFECT: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET, 1, (int64_t)((unsigned long)i[0]), (int64_t)(unsigned long)((long)i[1]), (int64_t)((unsigned long)i[2])); return 0;
     }
@@ -1959,7 +1958,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_EFFECTS:
     case EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_OBJECTS:
     case EE_SCREENS_SEFMX_SM_COUNT + EE_SCREENS_SEFM_LIST_AREAS: return (int32_t)SefxManager()->GetCount((unsigned long)(inOp - EE_SCREENS_SEFMX_SM_COUNT));
-    case EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_TRIGGERS: return EESEOut(i, static_cast<EeScenarioTriggerFields*>(SefxManager()->GetTrigger((unsigned long)i[1])));
+    case EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_TRIGGERS: return EESEOut(i, &SefxManager()->GetTrigger((unsigned long)i[1])->mFields);
     case EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_CONDITIONS: return EESEOut(i, &SefxManager()->GetCondition((unsigned long)i[1])->mFields);
     case EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_EFFECTS: return EESEOut(i, &SefxManager()->GetEffect((unsigned long)i[1])->mFields);
     case EE_SCREENS_SEFMX_SM_RECORD + EE_SCREENS_SEFM_LIST_OBJECTS: return EESEOut(i, &SefxManager()->GetScenarioObject((unsigned long)i[1])->mFields);
@@ -1975,14 +1974,14 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEFMX_SM_TRIGGER_TEXT: return EESEOut(i, &SefxManager()->GetTrigger((unsigned long)i[1])->mText);
     case EE_SCREENS_SEFMX_SM_EFFECT_OBJECTS: return (int32_t)SefxManager()->GetEffect((unsigned long)i[1])->mObjects.mCount;
     case EE_SCREENS_SEFMX_SM_EFFECT_OBJECT: return (int32_t)SefxManager()->GetEffect((unsigned long)i[1])->mObjects.mData[(unsigned long)i[2]];
-    case EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mConditions.size();
-    case EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mEffects.size();
-    case EE_SCREENS_SEFMX_SM_CONDITION_NOT: return SefxManager()->GetTrigger((unsigned long)i[1])->GetCondition((unsigned long)i[2])->mIsNot ? 1 : 0;
-    case EE_SCREENS_SEFMX_SM_CONDITION_VALUE: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->GetCondition((unsigned long)i[2])->mValue;
-    case EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->GetCondition((unsigned long)i[2])->mOperator;
-    case EE_SCREENS_SEFMX_SM_EFFECT_DELAY: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->GetEffect((unsigned long)i[2])->mDelay;
-    case EE_SCREENS_SEFMX_SM_EFFECT_INDEX: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->GetEffect((unsigned long)i[2])->mEffectIndex;
-    case EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->GetEffect((unsigned long)i[2])->mOperator;
+    case EE_SCREENS_SEFMX_SM_TRIGGER_CONDITIONS: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mConditions.mCount;
+    case EE_SCREENS_SEFMX_SM_TRIGGER_EFFECTS: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mEffects.mCount;
+    case EE_SCREENS_SEFMX_SM_CONDITION_NOT: return SefxManager()->GetTrigger((unsigned long)i[1])->mConditions.mData[(unsigned long)i[2]]->mIsNot ? 1 : 0;
+    case EE_SCREENS_SEFMX_SM_CONDITION_VALUE: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mConditions.mData[(unsigned long)i[2]]->mValue;
+    case EE_SCREENS_SEFMX_SM_CONDITION_OPERATOR: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mConditions.mData[(unsigned long)i[2]]->mOperator;
+    case EE_SCREENS_SEFMX_SM_EFFECT_DELAY: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mEffects.mData[(unsigned long)i[2]]->mDelay;
+    case EE_SCREENS_SEFMX_SM_EFFECT_INDEX: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mEffects.mData[(unsigned long)i[2]]->mEffectIndex;
+    case EE_SCREENS_SEFMX_SM_EFFECT_OPERATOR: return (int32_t)SefxManager()->GetTrigger((unsigned long)i[1])->mEffects.mData[(unsigned long)i[2]]->mOperator;
     case EE_SCREENS_SEFMX_FILE_NEW: return EESEOut(i, new FSFileSpec);
     case EE_SCREENS_SEFMX_FILE_VOLUME: SefxFile(p)->SetVolume(gStartupVolume);
         return 0;
