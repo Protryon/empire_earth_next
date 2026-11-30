@@ -10,7 +10,8 @@
 use crate::world::unit_fields::{EeCxxRtsTile, EeCxxUnit, EeCxxUnitClass};
 use std::os::raw::{c_long, c_ulong};
 
-/// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
+/// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
+/// record).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeUnitsGhostFields {

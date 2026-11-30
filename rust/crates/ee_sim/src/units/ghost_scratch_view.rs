@@ -56,7 +56,7 @@ fn player_id(ghost: u64) -> c_long {
 
 /// The ghost's `mTransformation`: the member after its record (EEGhostUnit.cpp asserts the offset).
 fn transform(ghost: u64) -> *mut GeTransformation {
-    (ghost as usize + std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
+    (ghost as usize + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
 }
 
 fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
