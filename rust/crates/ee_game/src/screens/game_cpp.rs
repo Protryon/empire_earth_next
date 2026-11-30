@@ -653,8 +653,8 @@ shims! {
     fn player_refresh_resource_centres(player: u32) = ee_screenscpp_player_refresh_resource_centres;
     fn player_refresh_town_groups(player: u32) = ee_screenscpp_player_refresh_town_groups;
     fn mini_map_redraw() = ee_screenscpp_mini_map_redraw;
-    fn ambient_enable_from_settings() = ee_screenscpp_ambient_enable_from_settings;
-    fn ambient_restart() = ee_screenscpp_ambient_restart;
+    fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
+    fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
     fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
     fn world_options_set_map_type(name: EeScreensShimText) = ee_screenscpp_world_options_set_map_type;
     fn header_load_file(header: usize, file: usize) -> i32 = ee_screenscpp_header_load_file;
@@ -688,8 +688,8 @@ shims! {
     fn client_start_threads() = ee_screenscpp_client_start_threads;
     fn boot_client_new(id: i32) -> usize = ee_screenscpp_boot_client_new;
     fn music_pause() = ee_screenscpp_music_pause;
-    fn ambient_stop_sounds() = ee_screenscpp_ambient_stop_sounds;
-    fn ambient_pause() = ee_screenscpp_ambient_pause;
+    fn ambient_stop_sounds() = crate::gamecpp::ambient_io::game_stop_sounds;
+    fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
     fn chat_log_clear() = uit_direct::chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = ee_screenscpp_civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
@@ -1929,7 +1929,7 @@ shims! {
     fn rc_apply_port() = ee_screenscpp_rc_apply_port;
     fn rc_mip_filter(mode: u32) = ee_screenscpp_rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
-    fn rc_ambient(enabled: bool) = ee_screenscpp_rc_ambient;
+    fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;
     fn rc_display_rasterizers() -> u32 = ee_screenscpp_rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = ee_screenscpp_rc_display_screens;
     fn rc_external_lobby() = ee_screenscpp_rc_external_lobby;

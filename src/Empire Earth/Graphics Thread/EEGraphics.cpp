@@ -629,11 +629,6 @@ int64_t EECore9OpA(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::RoAmbientCountTree: ee_gamecpp_ambient_count_tree(&gAmbientSoundManager.mAnalyzer, RO_UN);
         break;
-    case O::RoAmbientFrameCountIncrement: gAmbientSoundManager.mFrameCount++;
-        break;
-    case O::RoAmbientUpdateDue: return gAmbientSoundManager.IsUpdateDue();
-    case O::RoAmbientUpdate: gAmbientSoundManager.Update();
-        break;
     // the terrain, the viewport, the rasterizer
     case O::RoMeshSetCliffTextures: gWorld.mMap->mTerrainMesh.SetSpaceCliffTextures(gU4E8EF0);
         break;

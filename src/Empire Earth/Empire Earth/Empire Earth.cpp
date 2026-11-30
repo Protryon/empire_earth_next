@@ -115,7 +115,7 @@
 // sounds' and the analyzer's plain members are records the classes derive from, every decision is Rust over the host
 // (the sound objects and instances, the random generator, the world's reads; ee_game gamecpp ambient_io.rs, game
 // core lane round 11, with Load and the analyzer's counting of the rendered units). This unit keeps the
-// constructors and the forwarders.
+// constructor and the destructor; callers call the members' Rust (ambient_io.rs game_*) directly.
 // 0x524a88..0x524b34: the original's two EE-level trigonometry caller logs ("UMCos EE-Level", "UMSin EE-Level",
 // ESCallerLog, never called), deleted with the class (LLE lane round 1)
 
@@ -135,32 +135,8 @@ EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1)
 // Destroys the manager, stopping and discarding every ambient sound
 EEAmbientSoundManager::~EEAmbientSoundManager()
 {
-    this->StopSounds();
-    this->ClearSounds();
-}
-
-// Stops every ambient sound and pauses the manager
-void EEAmbientSoundManager::Pause()
-{
-    ee_app_ambient_stop_sounds(EE_AMBIENT_HOST, true);
-}
-
-// Runs one ambient update: day phase, terrain and animal sounds, the fades, then resets the world counters
-void EEAmbientSoundManager::Update()
-{
-    ee_app_ambient_update(EE_AMBIENT_HOST);
-}
-
-// Enables or disables the ambient sounds: loads every sound object, or stops and unloads them (slot 0 is skipped)
-void EEAmbientSoundManager::SetEnabled(bool inEnabled)
-{
-    ee_app_ambient_set_enabled(EE_AMBIENT_HOST, inEnabled);
-}
-
-// Stops every ambient sound
-void EEAmbientSoundManager::StopSounds()
-{
     ee_app_ambient_stop_sounds(EE_AMBIENT_HOST, false);
+    this->ClearSounds();
 }
 
 // Discards every ambient sound
@@ -169,15 +145,6 @@ void EEAmbientSoundManager::ClearSounds()
     this->mSounds.clear();
 }
 
-// Unpauses the manager, running the next update straight away
-void EEAmbientSoundManager::Restart()
-{
-    this->mIsPaused = false;
-    this->mFrameCount = this->mNextUpdateFrame;
-}
-
-// out of line from ee/EEAmbientSoundManager.h (its Rust function headers stay out of it)
-long EEAmbientSoundManager::Load(FSFile& inFile) { return ee_gamecpp_ambient_load(this, &inFile); }
 #undef EE_AMBIENT_HOST
 
 // ==== EECameraControl.cpp =========================================================================================

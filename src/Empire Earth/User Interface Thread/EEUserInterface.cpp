@@ -2146,9 +2146,6 @@ extern "C" void ee_screenscpp_player_refresh_resource_centres(uint32_t inPlayer)
 { gWorld.mPlayers[inPlayer]->mComputerPlayer->RefreshResourceCenters(); }
 extern "C" void ee_screenscpp_player_refresh_town_groups(uint32_t inPlayer)
 { gWorld.mPlayers[inPlayer]->RefreshTownGroups(); }
-extern "C" void ee_screenscpp_ambient_enable_from_settings()
-{ gAmbientSoundManager.SetEnabled(gGamePreferences.mSettings.mAmbientSounds); }
-extern "C" void ee_screenscpp_ambient_restart() { gAmbientSoundManager.Restart(); }
 extern "C" void ee_screenscpp_world_options_set_map_type(EeScreensShimText inName)
 { gWorld.mGameOptions.mMapType = EEShimText(inName); }
 extern "C" int32_t ee_screenscpp_header_load_file(uintptr_t inHeader, uintptr_t inFile)
@@ -2177,8 +2174,6 @@ extern "C" void ee_screenscpp_client_start_threads() { static_cast<EEClient*>(gC
 extern "C" uintptr_t ee_screenscpp_boot_client_new(int32_t inId)
 { return (uintptr_t)static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)inId, true)); }
 extern "C" void ee_screenscpp_music_pause() { gMusicManager->Pause(); }
-extern "C" void ee_screenscpp_ambient_stop_sounds() { gAmbientSoundManager.StopSounds(); }
-extern "C" void ee_screenscpp_ambient_pause() { gAmbientSoundManager.Pause(); }
 extern "C" void ee_screenscpp_civ_builder_button_blinking(bool inBlinking)
 { ee_screens_cb_set_blinking(inBlinking); }
 extern "C" void ee_screenscpp_event_process(uintptr_t inEvent, uintptr_t inEntity)

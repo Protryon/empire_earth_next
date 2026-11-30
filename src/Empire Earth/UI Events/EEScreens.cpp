@@ -1066,7 +1066,6 @@ extern "C" void ee_screenscpp_rc_music_stop() { gMusicManager->Stop(); }
 extern "C" void ee_screenscpp_rc_mouse_sensitivity(float inValue) { gMouse->SetSensitivity(inValue); }
 extern "C" void ee_screenscpp_rc_apply_port() { EEApplyPortSettings(gGamePreferences.GetSettings()); }
 extern "C" void ee_screenscpp_rc_mip_filter(uint32_t inMode) { ee_ge_texman_update_mip_filter(gTextureManager->mRust, (unsigned long)(inMode)); }
-extern "C" void ee_screenscpp_rc_ambient(bool inEnabled) { gAmbientSoundManager.SetEnabled(inEnabled); }
 extern "C" uint32_t ee_screenscpp_rc_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
 extern "C" uint32_t ee_screenscpp_rc_display_screens(uint32_t inRasterizer)
 { return (uint32_t)gDisplayRasterizers[inRasterizer].mScreens.size(); }
