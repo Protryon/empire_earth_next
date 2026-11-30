@@ -102,6 +102,17 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
     r.commit();
 }
 
+/// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
+/// `EwPhysicsSeed` case).
+pub(crate) fn physics_seed() -> u32 {
+    let l = ee_sim::world::layout::layout();
+    // SAFETY: the registered address of the gPhysics pointer, and the live physics' generator
+    unsafe {
+        let physics = *(l.physics_pointer as usize as *const usize);
+        (*((physics + l.physics_random as usize) as *const ee_base::random::EeURandom)).seed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,16 +127,5 @@ mod tests {
         t.victory_enabled = true;
         t.is_scenario = true;
         assert_eq!(history_flags(&t), 15);
-    }
-}
-
-/// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
-/// `EwPhysicsSeed` case).
-pub(crate) fn physics_seed() -> u32 {
-    let l = ee_sim::world::layout::layout();
-    // SAFETY: the registered address of the gPhysics pointer, and the live physics' generator
-    unsafe {
-        let physics = *(l.physics_pointer as usize as *const usize);
-        (*((physics + l.physics_random as usize) as *const ee_base::random::EeURandom)).seed
     }
 }
