@@ -505,7 +505,7 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_UI_ACTION_MIGRATION => post(hp(O::SsNewServerMigration, f, &[])),
         EE_NETMSG_SESS_UI_PAUSE_EVENT => {
             let event = hp(O::SsNewPauseEvent, f, &[]);
-            h(O::UiPostEvent, event, &[]);
+            super::msg_direct::ui_post_event(event);
             h(O::EntryDereferenceEvent, event, &[]);
         }
         EE_NETMSG_SESS_UI_DISPLAY => display(f, v[1], v[2] != 0, v[3] != 0),
@@ -517,15 +517,15 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             h(O::ResString, format.0, &[v[1]]);
             h(O::SsSprintfName, f, &[text.0 as i64, format.0 as i64, v[2]]);
             h(O::ResString, name.0, &[SS_IDS_MSG_GAME]);
-            h(O::UiAddChatGameLine, text.0, &[name.0 as i64]);
+            super::wstr::add_chat_game_line(text.0, name.0);
         }
         EE_NETMSG_SESS_UI_CHAT_TEXT => {
             let text = Owned::new(O::StrNew, O::StrFree);
             h(O::ResString, text.0, &[v[1]]);
-            h(O::UiAddChat, text.0, &[v[2]]);
+            super::wstr::add_chat(text.0);
         }
         EE_NETMSG_SESS_UI_CLOSE_FORM => {
-            h(O::UiCloseForm, f, &[]);
+            super::msg_direct::ui_close_form();
         }
         EE_NETMSG_SESS_UI_OPEN_FORM => {
             h(O::SsOpenForm, f, &[v[1]]);
@@ -571,7 +571,7 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             if v[2] == EE_NETMSG_SESS_LEAVE_BOOT {
                 post(hp(O::SsNewBootClient, f, &[v[1]]));
             } else if v[2] != EE_NETMSG_SESS_LEAVE_QUIET {
-                h(O::UiCloseForm, f, &[]);
+                super::msg_direct::ui_close_form();
                 h(O::ResString, format.0, &[v[1]]);
                 let versions = v[2] == EE_NETMSG_SESS_LEAVE_SHOW_VERSIONS;
                 if versions {
@@ -834,7 +834,7 @@ pub extern "C" fn ee_gamecpp_client_timeout_warning(remaining: c_ulong) {
     h(O::ResString, seconds.0, &[SS_IDS_SECONDS]);
     h(O::ClTimeoutFormat, 0, &[format.0 as i64, text.0 as i64, seconds.0 as i64]);
     h(O::ClSprintfSeconds, 0, &[text.0 as i64, format.0 as i64, (remaining / 1000) as i64]);
-    h(O::UiAddChat, text.0, &[1]);
+    super::wstr::add_chat(text.0);
 }
 
 /// The session host (ee_sim `EeNetSessHostFn`; `call` an `EeNetSessCall`: the frame and the values).

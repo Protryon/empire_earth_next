@@ -401,7 +401,16 @@ extern "C" int64_t ee_units_uh_host(int32_t inOp, uint64_t inA, uint64_t inB, in
     case EE_UNITS_UH_UNITS_PUSH: sUhUnits.push_back(ComplexOf(UhID(inA))); return 0;
     case EE_UNITS_UH_UNITS_SIZE: return (int64_t)sUhUnits.size();
     case EE_UNITS_UH_UNITS_ID: return (uint32_t)sUhUnits[(size_t)inC]->mUnitID;
-    case EE_UNITS_UH_SORT_FARMS: EESortFarms(sUhUnits, (long)inC, (long)inD, inB != 0); return 0;
+    case EE_UNITS_UH_SORT_FARMS: {
+        // the farm sorts of EEMBuildUnit and EEMSmartFarmers (inB: the farther first) around the tile (inC, inD): the
+        // order is gamecpp msg_objs.rs's, the sort the C++'s (was EEMessage.cpp's EESortFarms)
+        long theX = (long)inC, theY = (long)inD;
+        bool theGreater = inB != 0;
+        std::sort(sUhUnits.begin(), sUhUnits.end(), [=](EEComplexUnit* inFirst, EEComplexUnit* inSecond) {
+            return ee_gamecpp_farm_order(theX, theY, inFirst, inSecond, theGreater);
+        });
+        return 0;
+    }
     case EE_UNITS_UH_LOAD_GATHER_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEGatherGoalCast(ComplexOf(UhID(inA))->GetLoadGoal())));
     case EE_UNITS_UH_GATHER_RESOURCE: return EEObj(UhGoal(inB)->GetGatherResource());
     case EE_UNITS_UH_CAN_TAKE: return ComplexOf(UhID(inA))->CanTake(ComplexOf(UhID(inB)), ComplexOf(UhID(inB))->mResourceType);

@@ -280,7 +280,7 @@ fn pause_graphics() {
 
 /// Stops the physics' timer (message 0x402) and waits for it.
 fn stop_physics_timer() {
-    h(O::PhysPost, 0, &[0x402]);
+    super::msg_direct::physics_post(0x402);
     while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0 {
         ee_base::plat_core::time::PlatSleep(1);
     }

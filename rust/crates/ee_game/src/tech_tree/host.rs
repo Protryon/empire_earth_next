@@ -222,7 +222,7 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
         EE_TECH_HOST_STATISTIC => {
             if v[0] == 2 {
                 let player = load::player_pointer(tree);
-                h(O::PlSavedGroupsSet, player, &[v[1] as i64, v[2] as i64]);
+                crate::gamecpp::msg_direct::statistics_record(player, 0, v[1] as c_long, v[2] as c_long);
             } else {
                 let player = if v[0] == 0 { load::player_pointer(tree) } else { tree_player(tree) };
                 h(O::TkStatReset, player, &[v[1] as i64]);

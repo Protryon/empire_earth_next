@@ -11,6 +11,7 @@
 #include "ee/EEUnitGoal.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
+#include "ee/EEScenarioManager.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEMedia.h"
@@ -167,6 +168,8 @@ void EEWorldLayoutRegister()
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
     theLayout.world_lobby_options = offsetof(EEWorld, mLobbyOptions);
+    theLayout.world_voting = offsetof(EEWorld, mVoting);
+    theLayout.scenario_last_chat = offsetof(EEScenarioManager, mLastChatText);
     theLayout.world_address = (uint64_t)(uintptr_t)&gWorld;
     theLayout.unit_class_table = (uint64_t)(uintptr_t)&gUnitClassTable;
     theLayout.map_tiles = offsetof(EEMap, mTiles);

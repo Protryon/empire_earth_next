@@ -33,6 +33,18 @@ unsafe fn select_ids(data: *const u8, size: usize) -> Vec<i32> {
     ids[..n.min(SELECT_IDS)].to_vec()
 }
 
+/// `ESVERIFY_AT(expression, line)`'s failure, at the file it was EEMessage.cpp's.
+fn verify(line: std::ffi::c_ulong, expression: &std::ffi::CStr) {
+    // SAFETY: C strings
+    unsafe {
+        ee_base::error::ee_error_verify(
+            c"C:\\EEX\\Empire Earth\\Communications\\EEMessage.cpp".as_ptr(),
+            line,
+            expression.as_ptr(),
+        )
+    };
+}
+
 /// EEMessage::BuildEEMessage: the game message object of a received buffer from its type byte (a record; NULL and
 /// an assert for an unknown type), then the capture's NMIM record (TEST ONLY).
 ///
@@ -42,11 +54,13 @@ unsafe fn select_ids(data: *const u8, size: usize) -> Vec<i32> {
 pub unsafe extern "C" fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
     let m = memory as P;
     let kind = *(memory as *const u8).add(1);
-    h(O::C11MsgBuildVerify, m, &[]);
+    if m == 0 {
+        verify(841, c"p != 0");
+    }
     let message = if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
         hp(O::C11MsgNewRecord, m, &[])
     } else {
-        h(O::C11MsgBuildUndefined, m, &[]);
+        verify(1275, c"\"Undefined message type\" == NULL");
         0
     };
     // TEST ONLY: NMIM

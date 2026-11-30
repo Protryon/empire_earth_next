@@ -60,6 +60,10 @@ pub struct EeWorldLayout {
     pub world_game_options: u64,
     /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
     pub world_lobby_options: u64,
+    /// `EEWorld::mVoting` (its address: the record `EeAppVoting`) and `EEScenarioManager::mLastChatText` (a
+    /// `UWideString`; game core round 24)
+    pub world_voting: u64,
+    pub scenario_last_chat: u64,
     /// `&gWorld` (an address, not an offset: the one world's handle) and `&gUnitClassTable` (the address of the
     /// `std::vector<EEUnitClass*>`; its begin and end are its first two words)
     pub world_address: u64,
