@@ -10,6 +10,7 @@ pub mod browserobj;
 pub mod btnobj;
 pub mod cfgbody;
 pub mod cfgcomp;
+pub(crate) mod cfggame;
 pub mod cfgimg;
 pub mod cfgkind;
 pub mod cfgload;
