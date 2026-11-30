@@ -27,25 +27,14 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # the EE lobby glue's shells and hosts (R6 WONLobby round 6; ee_won eecolor.rs, eeglue.rs): the
                        # game's code, built as the GameCode units it replaced were
                        "Empire Earth/WONAPI/WONLobby/EELobbyGlueHost.cpp",
-                       # the computer-player decision trace and cheat switches (docs/AI_RESEARCH.md stage 0)
-                       "Empire Earth/AI Thread/EECPTrace.cpp",
                        # the next computer player's tactics layer (docs/AI_LUA_PLAN.md §2, stage S1; ee/EECPNext.h)
-                       "Empire Earth/AI Thread/EECPNext.cpp", "Empire Earth/AI Thread/EECPPlacement.cpp",
-                       # engine helpers that lived in the combat units stage 5 deleted (docs/AI_RESEARCH.md §8.90)
-                       "Empire Earth/AI Thread/EECPEngineHelpers.cpp",
+                       "Empire Earth/AI Thread/EECPNext.cpp",
                        # EESaveLoad.cpp's data path lookup, a leaf (PORT_LEARNINGS "Cycle cuts"; ee/EESaveGameFiles.h)
                        "Empire Earth/Persistent/EEOpenSaveGameFile.cpp",
-                       # the continent manager's regions in a saved game (save version 0.263; ee/EESaveGameFiles.h)
-                       "Empire Earth/AI Thread/EEAIContinentSave.cpp",
                        # its per-unit Lua queries and human-level commands (docs/AI_LUA_UNITS.md)
                        "Empire Earth/AI Thread/EECPNextUnits.cpp",
                        # the game log: every game, human and computer players (ee/EEGameLog.h)
                        "Empire Earth/Empire Earth/EEGameLog.cpp",
-                       # TEST ONLY: the headless simulation's driver (EE-SIM.exe: build.py --sim links its entry)
-                       "Empire Earth/Empire Earth/EESim.cpp",
-                       # TEST ONLY: the host of its scripted scenario editor and civilization builder steps
-                       # (EE-SIM.exe --editor-script; ee_game sim_driver sed_steps.rs, sed_civ.rs)
-                       "Empire Earth/Empire Earth/EESimEditor.cpp",
                        # the hosts of the scenario editor's actions whole in Rust (EEARust kinds, ee/EEARust.h): the
                        # paints' ranges 0x1a830a..0x1a9112 (EESEAPaintRust; ee_screens editor_actions.rs), the
                        # deletion's 0x1a6b45..0x1a7331, the lasso's and the click's 0x1a7358..0x1a75e0; the editor's
@@ -56,8 +45,6 @@ EXTRA_UNITS = {"lle": PLATFORM_UNITS,
                        # Actions units' ranges 0x1000..0x52f3 but EEAWonNet's, EEAQuickSaveLoad's 0x1a5529..0x1a5881
                        # and EESEAQuickSaveLoad's 0x1aa70e..0x1aa723
                        "Empire Earth/Actions/EEARust.cpp",
-                       # TEST ONLY: its map, mini map, cheat and storm records and the --app-sweep (MAPS ... STRM)
-                       "Empire Earth/Empire Earth/EEAppCaptureWorld.cpp",
                        # TEST ONLY: the units sweep of EE-SIM --unit-sweep (the capture's units profile)
                        "Empire Earth/Physics Thread/EEPhysicsSweep.cpp",
                        # TEST ONLY: the scenario manager's capture records (ee/EEScenarioCapture.h; RUST_PLAN R5b.5)

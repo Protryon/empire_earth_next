@@ -21,32 +21,9 @@
 #include "ee/EERules.h"
 #include "rust/sim/ai.h"   // ee_ai_new_game, ee_ai_out_of_synch_checksum (next_trace.rs)
 
-class EEComputerPlayer;
-
-extern bool gCPTraceHashOn;                 // EE_AI_TRACE set: the sim hash lines too (EEArtificialIntelligence)
-extern bool gCPTraceOn;                     // EE_AI_TRACE set (read at the first EECPTraceInit)
-
-void EECPTraceOut(EEComputerPlayer* inPlayer, const char* inEvent, const char* inFormat, ...)
-#if defined(__clang__) || defined(__GNUC__)
-    __attribute__((format(printf, 3, 4)))
-#endif
-    ;
-
-#define EE_CP_TRACE(player, event, ...) \
-    do { if (gCPTraceOn) EECPTraceOut((player), (event), __VA_ARGS__); } while (0)
-
-// TEST ONLY (EE-SIM's state dumps): its parts per player and the computer players' own timers, one line each
-void EECPOutOfSynchDump(FILE* inFile);
-
-// the computer player's personality (aipersonalities.yaml; ee/EERules.h). TEST ONLY: EE_AI_PERSONALITY in the
-// environment names one for every computer player, or a comma list they take in turn by player id
-const EEAIPersonalityRule& EECPPersonality(const EEComputerPlayer* inPlayer);
-// TEST ONLY: EE_AI_EXP names experiments, "a,b" for every computer player or "set/set/..." in turn from player 1
-// (as EE_AI_CHEATS): code behind EECPExperiment(player, "a") is tried head to head before it becomes data
-bool EECPExperiment(const EEComputerPlayer* inPlayer, const char* inName);
-// the personality's switches (military.militia, economy.forage_patches, ...) with their experiments, the claim range
-// (kEECPClaimRange 25), the cheats that stay on (the difficulty's ai_cheats narrowed by EE_AI_CHEATS): ee_ai
-// personality.rs, which the Rust bodies call
-const char* EECPCheatNames(const EEComputerPlayer* inPlayer);               // the cheats that are on, for the trace ("cost,reveal,..." or "none")
+// Port (player/tech round 7): the trace's flags (ee_ai_trace_on), its lines (ee_ai_trace_out), the out-of-synch dump
+// (ee_ai_out_of_synch_dump, EE-SIM's), the personality (aipersonalities.yaml; TEST ONLY EE_AI_PERSONALITY), the
+// experiments (TEST ONLY EE_AI_EXP: ee_ai_experiment(player id, "a")) and the cheats are Rust's (ee_ai personality.rs,
+// trace_line.rs, next_trace.rs); EECPTrace.cpp went.
 
 #endif

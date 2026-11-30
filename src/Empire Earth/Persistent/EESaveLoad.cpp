@@ -367,8 +367,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphFields: return P64(&PPH->mLocalPlayerIndex);
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
-    case O::PphCopyPlayers: *(std::vector<EEPlayer*>*)a[0] = PPH->mPlayers;
-        break;
     case O::PphPlayerChecksum: PL->GetChecksum(*(ESChecksum*)a[0]);
         break;
     case O::PphChecksumLocal: ((ESChecksum*)p)->AddChecksum("EEPPlayerHelper::mLocalPlayerIndex", (unsigned long)a[0]);
@@ -418,8 +416,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EECore11OpC8) the scenario extension's text (gamecpp persist_text.rs; EETechTree.cpp's EECore11OpC7 default)
     case O::C11ScenarioExtension: return (int64_t)(intptr_t)(const char*)gScenarioExtension;
     // (EEPLoaderOp) The loader's C++ (EEPWorldHelper.cpp's EEPWorldOp default): one statement each
-    case O::PsSetLoadingScenario: sLoadingScenario = ee_gamecpp_is_scenario_file(((FSFile*)p)->GetFile());
-        break;
+    case O::PsSetLoadingScenario: return sLoadingScenario = ee_gamecpp_is_scenario_file(((FSFile*)p)->GetFile());
     case O::PsClearLoadingScenario: sLoadingScenario = false;
         break;
     // (EECore10OpB8) the chunk's constructor's, destructor's, Reset's and copy's C++ (gamecpp persist_more.rs; p the chunk): one
@@ -478,6 +475,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PfWriteBool: return FILE_.Write(*(const bool*)a[0]);
     case O::PfWriteChars: return FILE_.Write((const char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
     case O::PvAfterLoad: EEAfterLoadRust((void (*)(uintptr_t))a[0], (uintptr_t)a[1]);
+        break;
+    case O::PvAfterLoadLast: EEAfterLoadLast([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
         break;
     case O::PsPersistentTag: return PERSISTENT->GetTagID();
     case O::PsPersistentDelete: delete PERSISTENT;

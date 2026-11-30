@@ -50,7 +50,7 @@ impl<'t> PlayerView<'t> {
     /// # Safety
     /// The player object is an `EEComputerPlayer`.
     pub unsafe fn computer_fields(&self) -> Record<'t, EeCpFields> {
-        Record::at_offset(self.handle() as usize, layout().cp_fields)
+        Record::at_offset(self.handle() as usize, crate::world::heads::CP_FIELDS as u64)
     }
 }
 

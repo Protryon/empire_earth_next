@@ -31,9 +31,9 @@ use super::map::{
     ee_gamecpp_map_save_tile, ee_gamecpp_map_screen_line, ee_gamecpp_map_set_terrain_type, ee_gamecpp_map_sight,
     ee_gamecpp_map_sight_record,
 };
-use super::{cptr, h, hf, hp, pa, ptr, O, P};
+use super::{cptr, h, hp, pa, ptr, O, P};
 
-/// ee/EEAppCapture.h's MAPC kinds (static_assert'd in EEMap.cpp).
+/// The MAPC kinds (tools/sim_capture.py reads them as numbers).
 const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
 const MX_MAPC_REMOVE_FLAT_CLIFFS: u32 = 2;
 const MX_MAPC_PAINT_TERRAIN: u32 = 3;
@@ -61,13 +61,17 @@ fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     unsafe { &mut *super::map::map_fields(m) }
 }
 
-// ---- the MAPC scope (ee/EEAppCapture.h EEAppMapScope: Enter at its start, Leave at its end)
+// ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(m: P, kind: u32, args: [c_long; 6], rect: [c_long; 4], edit: impl FnOnce()) {
-    let outer = h(O::MxScopeEnter, 0, &[]) != 0;
+    let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit();
-    h(O::MxScopeLeave, m, &[outer as i64, kind as i64, cptr(&args), cptr(&rect)]);
+    let mesh = if m != 0 { super::rast::mesh_of(m) } else { std::ptr::null() };
+    // SAFETY: a live map's mesh; the arguments live through the call
+    unsafe {
+        crate::app::map_capture::ee_app_capture_map_leave(outer, m as u64, mesh, kind, args.as_ptr(), rect.as_ptr())
+    };
 }
 
 fn edit(m: P, what: u32, a: [c_long; 6]) {
@@ -210,7 +214,28 @@ pub extern "C" fn ee_gamecpp_mx_sight(
 ) {
     let outer = ee_app_sight_enter(); // TSGT (TEST ONLY)
     ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
-    hf(O::MxCaptureSight, player as P, &[(!add) as i64, shared as i64], &[x, y, radius]); // MAPS (TEST ONLY)
+    let world = super::map::world_map();
+    if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
+        // MAPS (TEST ONLY): the world map's
+        // SAFETY: a live player's record
+        let id = if player.is_null() {
+            0xffff_ffff
+        } else {
+            unsafe { (*super::records::pl_rts(player as P)).mPlayerID as u32 }
+        };
+        // SAFETY: the world map's live mesh
+        unsafe {
+            crate::app::map_capture::ee_app_capture_sight(
+                (!add) as u32,
+                id,
+                x,
+                y,
+                radius,
+                shared,
+                super::rast::mesh_of(world),
+            )
+        };
+    }
     if ee_app_sight_leave(outer) {
         let kind = if add { MX_SIGHT_MAP_ADD } else { MX_SIGHT_MAP_REMOVE };
         let args = [x, y, 0.0, 0.0, radius];

@@ -321,7 +321,7 @@ extern "C" uintptr_t ee_screenscpp_civf_upgrade_count(uintptr_t inCtx) { return 
 extern "C" void ee_screenscpp_civf_name_string(uintptr_t inCtx, int64_t inId)
 { gResource->GetString((long)inId, CF(inCtx)->mName); }
 extern "C" void ee_screenscpp_civf_civ_clear(uintptr_t inCtx)
-{ CF(inCtx)->mPlayer->mCivilization.mPurchasedUpgrades.clear(); }
+{ ee_civ_upgrades_clear(&CF(inCtx)->mPlayer->mCivilization.mPurchasedUpgrades); }
 extern "C" void ee_screenscpp_civf_civ_points_to_max(uintptr_t inCtx)
 { CF(inCtx)->mPlayer->mCivilization.mAvailablePoints = CF(inCtx)->mPlayer->mCivilization.mMaxPoints; }
 extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint64_t inPoints)
@@ -329,7 +329,7 @@ extern "C" void ee_screenscpp_civf_civ_set_points_and_max(uintptr_t inCtx, uint6
 extern "C" void ee_screenscpp_civf_civ_set_name(uintptr_t inCtx)
 { CF(inCtx)->mPlayer->mCivilization.SetName(CF(inCtx)->mName); }
 extern "C" void ee_screenscpp_civf_civ_can_afford(uintptr_t inCtx, uint32_t inUpgrade)
-{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost), NULL); }
+{ ee_gamecpp_civ_can_afford(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, &EEScratch<unsigned long>(kScratchCFCost)); }
 extern "C" uint64_t ee_screenscpp_civf_cost() { return (uint64_t)EEScratch<unsigned long>(kScratchCFCost); }
 extern "C" uint64_t ee_screenscpp_civf_civ_max_points(uintptr_t inCtx)
 { return (uint64_t)CF(inCtx)->mPlayer->mCivilization.GetMaxPoints(); }
@@ -337,7 +337,7 @@ extern "C" void ee_screenscpp_civf_civ_buy(uintptr_t inCtx, uint32_t inUpgrade)
 { ee_gamecpp_civ_buy(&CF(inCtx)->mPlayer->mCivilization, (EECivUpgrade)inUpgrade, (long)(CF(inCtx)->mPlayer->mPlayerID), true); }
 extern "C" void ee_screenscpp_civf_civ_set_points(uintptr_t inCtx) { CF(inCtx)->mPlayer->mCivilization.SetPoints(0); }
 extern "C" bool ee_screenscpp_civf_can_afford_all(uintptr_t inCtx)
-{ return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, &(CF(inCtx)->mUpgrades)); }
+{ return ee_gamecpp_civ_can_afford_all(&CF(inCtx)->mPlayer->mCivilization, CF(inCtx)->mUpgrades.data(), CF(inCtx)->mUpgrades.size()); }
 extern "C" uintptr_t ee_screenscpp_civf_grant_new(uintptr_t inCtx, int64_t inPoints)
 { return (uintptr_t) new EEMRecord(kMessageCivUpgradesPurchased, {CF(inCtx)->mPlayerIndex, (long)inPoints, CF(inCtx)->mUpgrades, CF(inCtx)->mName}); }
 extern "C" void ee_screenscpp_civf_send(uintptr_t inMessage)

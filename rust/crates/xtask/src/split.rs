@@ -41,6 +41,9 @@ pub const CPP_VALUES: &[(&str, &str, &str)] = &[
     ("EeGeColor", "GEColor", "lle/GEColor.h"),
     ("EeU2DPointLong", "U2DPoint<long>", "lle/U2DPoint.h"),
     ("EeU2DPointFloat", "U2DPoint<float>", "lle/U2DPoint.h"),
+    // the string handles (LLE/UI round 5: one pointer to a Rust-owned record)
+    ("EeUStringObj", "UString", "lle/UString.h"),
+    ("EeUWideStringObj", "UWideString", "lle/UWideString.h"),
 ];
 
 /// The lle math headers a records header that uses a C++ value class includes first, in the engine's order (they

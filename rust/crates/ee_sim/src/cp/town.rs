@@ -3,7 +3,7 @@
 //! public EEAIArea, public EeTownFields`, ee/EETown.h, the original's names and meanings); the owner and the patrol
 //! group stay the class's typed members, reached through the host. Every body is here over the town's world
 //! ([`TownHost`]: the units, the area the town is, the continent manager, the patrol groups; the game's host is
-//! `ee_cp_town_host`, EETown.cpp), in the original's order of calls.
+//! town_game.rs over town_world.rs, Rust's whole), in the original's order of calls.
 
 #![allow(non_snake_case)]
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere

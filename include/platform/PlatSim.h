@@ -1,4 +1,4 @@
-// Platform layer: the switches of the headless simulation (EE-SIM.exe, src/Empire Earth/Empire Earth/EESim.cpp).
+// Platform layer: the switches of the headless simulation (EE-SIM.exe, rust/crates/ee_game/src/sim_driver).
 // TEST ONLY. The simulation runs the game's own code with its front end stubbed: no visible window, no rendering, no
 // sound, the menus driven in-process, and the physics thread producing its own communications ticks back to back
 // instead of waiting for the wall clock. Everything here is off (zero) in EE-AOC.exe; the game's units test the

@@ -162,7 +162,7 @@ pub mod civ_edit;
 pub mod civ_list;
 pub mod civ_whole;
 #[cfg(not(test))]
-mod civ_whole_ffi;
+pub(crate) mod civ_whole_ffi;
 pub mod command_panel;
 mod command_panel_ffi;
 pub mod command_units;
@@ -330,7 +330,7 @@ pub(crate) mod mini_map_calls;
 pub mod mouse_modes;
 // imports the C++ host's toolkit and game calls (UI Events/EEScreens.cpp), absent from a test binary
 #[cfg(not(test))]
-mod menus_ffi;
+pub(crate) mod menus_ffi;
 pub mod mini_map;
 #[cfg(not(test))]
 mod mini_map_ffi;
@@ -407,6 +407,8 @@ pub mod status_button;
 #[cfg(not(test))]
 mod status_button_ffi;
 // the screens' toolkit ops on the toolkit's Rust objects (ee_ui direct.rs), before menus_ffi's C++ hop
+#[cfg(not(test))]
+pub(crate) mod ae_direct;
 pub(crate) mod area_effect_capture;
 #[cfg(not(test))]
 mod area_effect_ffi;
@@ -426,7 +428,7 @@ pub mod civ_list_state;
 pub(crate) mod civ_load;
 pub(crate) mod civ_manager_calls;
 #[cfg(not(test))]
-mod civ_manager_ffi;
+pub(crate) mod civ_manager_ffi;
 pub(crate) mod civ_manager_obj;
 pub(crate) mod command_units_ops;
 pub(crate) mod cursor_calls;

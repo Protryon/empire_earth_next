@@ -44504,3 +44504,85 @@ On 967859b2f: both builds and the test profile 0/0; headers current; rust gate P
 
 ### Left
 WindowManager.cpp (913 lines): the C++ objects' makers (windows, display contexts, fonts, images and their decoders, cursors, ImageComponent, the shells' classes, TextArea, ScrollbarScroller, TreeItem, ScrollAreaViewport, ListAreaToolTip, BackgroundGrabber), the config classes (MediaConfig, ContainerConfig) and their table and body hosts, the browser and message box. Each goes only with its class: the next rounds should take whole classes Rust-made (the compmade.rs pattern: DisplayContext, Cursor, the segments, the tool tip, the viewport) rather than cases.
+
+## Units round 18: EEComplexUnit's containers as Rust-owned arrays, ee_sim's game hooks, the units' Load/Save in Rust
+
+- **A std::vector or std::deque member becomes a Rust-owned array** (ee_sim world unit_arrays.rs: pointer, count,
+  capacity in the record; `clear` keeps the capacity as std::vector did; the owner's destructor frees it). A deque's
+  push_front is an insert at 0: the order is the same, and nothing in the game depended on the deque's addresses.
+  Other lanes' C++ readers change by a token (`.mData[i]`, `.mCount`). Seven containers moved; five layout entries went.
+- **A deleted host case can still be asked for**: after the citizen queue moved, EE_UNITS_CU_BUILD_QUEUE_FIND still
+  asked the C++ host for the queue's size, whose case had gone, so it read 0 and the oracle's seeds diverged. After
+  deleting a case, grep the Rust side for its constant, not only the C++.
+- **An unimported constant in a Rust match arm is a binding, not a pattern**: `EE_UNITS_UNIT_LOAD_SET if index == ..`
+  without the `use` matched every op. Clippy's warnings on such arms are worth reading before suppressing them.
+- **ee_sim cannot call ee_game, but ee_game can register functions at start** (ee_rust_init, as the loading
+  progress did): ee_sim world game_hooks.rs takes `gWorld.GetUnit`, the after-load fixups and the loading-scenario
+  flag. That freed every host case that only looked a unit up by id.
+- **What still blocks deleting EEComplexDoppelganger.cpp (163 lines)**: the model's data (EEGraphicObject/GEModel:
+  parts, frames, tag points, media), the turret angles' new[]/delete[], EEUnit's virtual RepairPointers/FinishLoad,
+  the goals' virtual RepairPointers, other lanes' C++ (AddWonder, the preloading, behaviours, area effects, the mesh
+  height), and the manager's UMemoryPools. A Rust view of EEGraphicObject would free most of the dop host.
+- **A record's reset that rebuilds the record (`*cx = Record { kept.., ..Default }`) must keep every member that
+  joins the record later**: ResetEEComplexUnit's record reset ran after the statements that clear and size the
+  containers, so it zeroed the new arrays (and leaked them). The oracle and the saveload matrix did not see it (no
+  normal game reads the unit variables); every campaign scenario's load panicked at its first unit variable
+  (scenario_check 0/28). When a member moves into a record, grep for whole-record assignments.
+
+## The player/tech lane, round 7: whole units first (ee_sim cp town_world.rs, town_game.rs, herd_world.rs, ai personality.rs, units uc_view.rs; branch rust-playertech7, 2026-11-28)
+
+- **A host unit goes whole when each of its cases has a Rust reader**: EETown.cpp's last eight cases were a tech node's
+  kind (`tree_get(player_tree(player), class technology)`), a virtual call (`FindAreaTile`: call the Rust body for the
+  unit's kind, `UnitView::is_complex()` choosing `ee_units_cu_body` or `ee_units_eu_body`), a list add on the player's
+  record, a pointer test on the player's objects, the map size (the continent manager's record holds gMapWidth and
+  gMapHeight) and two world flags (one new layout entry, `world_clearing`, for `EEWorld::mClearing`).
+- **A C++ dispatch by kind moves to Rust as one export**: EEAIArea's GetRandomPoint and Create switched on the area's
+  kind to the kinds' inline forwarders; `ee_cp_area_random_point` and `ee_cp_area_create` switch on `area_type` and
+  call the Rust bodies (the records at the registered offsets), and the kinds' exports become `pub(crate)` functions.
+  The Rust hosts that asked the C++ for a random point now call the export directly.
+- **A C++ global flag Rust writes becomes a Rust static**: gCPTraceOn and gCPTraceHashOn were C++ bools Rust filled
+  through a pointer at its first read; as `AtomicBool`s in personality.rs the four host cases that read them back go,
+  and the one C++ reader calls `ee_ai_trace_on()`. Keep the first-read semantics: the read itself does not trigger the
+  environment's read.
+- **Consolidating a host into its class's last unit** deletes a compiled file at no risk (EECPPlacement.cpp and
+  EECPResourceCenter.cpp into EEComputerPlayer.cpp, EEAIContinentManager.cpp into EEAIContinentSave.cpp); a unit in
+  link/exe/units.txt is simply dropped from the list, one in tools/units.py EXTRA_UNITS from that list.
+- **Shell pitfalls met**: a Python script in a heredoc lost its tail (write edit scripts with the Write tool); Python's
+  `read_text`/`write_text` on Windows turn LF sources into CRLF (read and write bytes).
+
+## The game core lane, round 22: EESim.cpp, EESimEditor.cpp and EEAppCaptureWorld.cpp deleted, the music trampolines in Rust, EEMusicManager and EECheatCodes devirtualized (branch rust-core22, 2026-11-29)
+
+The lead and two forks, one at a time (A: EESim.cpp; B: EESimEditor.cpp and the fixture's cases). port_metrics
+origin/rust (7a92a3ff6) -> HEAD: -451 C++ lines and -3 compiled files (62,117 / 70 -> 61,666 / 67; code -267, shim -226,
+logic -41, classes -2, extern_c +19, unsafe +61, Rust +677). Empire Earth.cpp about 2,180 lines, EETestFixture.cpp 842. Short of the brief's -1,500 and of "Empire Earth.cpp under 1,500": what
+is left in the lane's units calls C++ objects.
+
+- **ee_ui::direct reaches the UI from Rust.** The test hosts' form, control, combo box, list, edit and button cases
+  (GetFormID, GetControl, GetTriggerEvent, FireTriggerEvent, the selections and lines) were C++ only because the
+  callers held C++ pointers; ee_ui's `direct` functions take those pointers and answer from the controls' Rust
+  records, so sim_ops.rs, sed_host.rs and the fixture's compound.rs answer them before calling their host.
+- **Deleting a host unit by its residue.** What has no Rust path (dynamic_cast and typeid with no Rust kind tag,
+  std::deque/vector copies, members in no record, EEAction/UIEvent subclasses) moved unchanged into EETestFixture.cpp
+  under the same extern "C" names, so the Rust interfaces stay; the TEST ONLY hosts are one unit now.
+- **A trampoline table in C++ can be Rust #[no_mangle] functions in another crate.** ee_audio's music_ffi.rs
+  declares `ee_musiccpp_*` extern; ee_game defines them (it knows EEMusicManager's members' record), so ee_audio
+  keeps no dependency on ee_game and the C++ defines only the two song trampolines that read EEMusicObject's C++
+  members.
+- **A destructor-only class loses its vtable by removing one word.** EEMusicManager and EECheatCodes are created
+  and deleted by their own type only, so `virtual` went; their first member is then at the object's address, and
+  the Rust reads it there (asserted with offsetof == 0) instead of through a host case that returned the member's
+  address.
+- **The legacy harness keys checkpoints by Rust exports.** hbuild.py's ActivateScreen/ShowScene guards named
+  DX7Rasterizer's C++ methods, which the LLE lane removed; `ee_dx7r_activate_screen` and `ee_dx7r_show_scene`
+  are #[no_mangle] (never inlined away) and return the same result in eax, so exe_boot.c's result check is unchanged.
+- **gates.sh --legacy had three dead keys, not one.** After the renderer guards, `--static-exe` named
+  ESRecordNativeError (an inline over ee_error_record_native now) and URandom::NextInSeries (inline: no symbol), and
+  the seed pin named EEStartLoading, which the messages' Rust no longer called (dead-stripped). The native-error
+  guard keys ee_error_record_native; the RNG trace's entries pass 0 when the exe has no such symbol (--rng-trace is
+  then unavailable); the seed pin keys `ee_gamecpp_msg_start_loading` (`#[inline(never)]`, same first argument),
+  and EEStartLoading and its HARNESS_HOOKS entry are gone. A harness key on a one-line C++ forwarder breaks as soon
+  as a caller calls the Rust directly: key the Rust export and keep it out of line.
+- **A test build must not name a module cfg'd out of it.** civilization.rs called screens::civ_manager_ffi, which a
+  test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
+- **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
+  possible here (alsa-sys); the owner checks the macOS build starts.

@@ -47,20 +47,17 @@ struct EeWorldLayout {
   uint64_t complex_goal_queues;
   uint64_t complex_active_goal;
   uint64_t complex_herd;
-  /// `mCargo`: a `std::vector<EEComplexUnit*>`, whose first two words are its begin and end (the C++ checks it)
-  uint64_t complex_cargo;
   /// `mPreviousPart`, `mNextPart` (a linked group's parts)
   uint64_t complex_previous_part;
   uint64_t complex_next_part;
-  /// `mBuildQueue`: a `std::vector<EEProductionEntry>` (begin and end its first two words); an entry's size and its
-  /// `mTechnology` (a `long`)
-  uint64_t complex_build_queue;
+  /// `mBuildQueue`'s entry's size and its `mTechnology` (a `long`; the queue is the record's array)
   uint64_t build_entry_stride;
   uint64_t build_entry_technology;
   /// `EEUnitAction::mType` (a `uint32_t`; a goal's `mKind` and `mID` are its `EeUnitsGoalBase`'s: goal_obj.rs
   /// `goal_kind_at`)
   uint64_t action_type;
-  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`)
+  /// `EEWorld::mGameOptions` (its address: an `EEGameOptions`) and `EEWorld::mLobbyOptions` (`gGameOptions`: the
+  /// lobby's; player/tech round 8)
   uint64_t world_game_options;
   /// `EEWorld::mLobbyOptions` (its address: an `EEGameOptions`, the lobby's)
   uint64_t world_lobby_options;
@@ -89,8 +86,6 @@ struct EeWorldLayout {
   uint64_t unit_node_next;
   /// `&EETechHost` (an address: the tree walks' host, whose lookups the tree view makes)
   uint64_t tech_host;
-  /// `EeCpFields` in `EEComputerPlayer`
-  uint64_t cp_fields;
   /// `EEUnitClassUpgrade::mUnitClass` (an `EEUnitClass*`: the stats' own class) and `mButton` (an
   /// `EEButtonObject*`)
   uint64_t stats_unit_class;
@@ -116,11 +111,6 @@ struct EeWorldLayout {
   uint64_t complex_holder;
   uint64_t complex_behavior;
   uint64_t complex_last_resource;
-  /// the vectors `mHeldUnits` (`EEComplexUnit*`), `mUnitVariables` (`long`), `mBoundedPathTiles`
-  /// (`U2DPoint<long>`: two `long`s); begin and end their first two words
-  uint64_t complex_held_units;
-  uint64_t complex_unit_variables;
-  uint64_t complex_bounded_path_tiles;
   /// `mWaypoints` (an `EEWaypointList`: its first word the Rust list's handle, ee_sim::units waypoints.rs)
   uint64_t complex_waypoints;
   /// `mContacts` (a `UList<EEComplexUnit*>`): its `mHead` and `mCount` (an `unsigned long`); a node's `mData` and
@@ -160,14 +150,9 @@ struct EeWorldLayout {
   /// `EEPlayer::mUnitClassUpgrades` (a `std::vector<EEUnitClassUpgrade*>`: its begin and end pointers first)
   /// `EeHerdFields` in `EEHerd` (player_native.rs, player_rest.rs; the town's patrol group is its record's)
   uint64_t herd_fields;
-  /// `EEPlayer::mName` and `mCivilization.mName` (`UWideString` handles: player_rest.rs's result line)
-  uint64_t player_name_text;
-  uint64_t player_civ_name_text;
   /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
   uint64_t town_area;
   uint64_t herd_area;
-  /// `EEPlayer::mCivilization` (an `EECivilization`: `EeGameCivFields`, then its two `std::vector<EECivUpgrade>`)
-  uint64_t player_civilization;
 };
 
 extern "C" {
@@ -201,6 +186,12 @@ void ee_world_view_check(uint64_t world,
 /// `bases` points to `count` records with NUL-terminated names.
 bool ee_world_record_bases_check(const EeRecordBase *bases,
                                  size_t count);
+
+/// `EEComplexUnit::~EEComplexUnit`'s (after its FreeNode): the containers' storage freed.
+///
+/// # Safety
+/// `unit` is a live `EEComplexUnit` (as `RTSUnit*`).
+void ee_units_cu_arrays_free(void *unit);
 
 /// `&class->` related class `k`.
 ///

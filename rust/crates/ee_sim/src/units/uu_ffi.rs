@@ -1480,7 +1480,7 @@ fn collector_unit(unit: u64) -> ([i32; 2], u32, i32) {
 }
 
 /// The units of the world map's unit regions under `rect` that `keep` holds for (the collector, unique).
-pub(crate) fn collect_units(rect: uu_reads::TileRect, keep: impl FnMut(u64) -> bool, out: &mut Vec<u64>) -> i32 {
+pub fn collect_units(rect: uu_reads::TileRect, keep: impl FnMut(u64) -> bool, out: &mut Vec<u64>) -> i32 {
     // SAFETY: the utility's caller holds the world
     let t = unsafe { WorldRead::begin() };
     let Some(map) = crate::world::WorldView::global(&t).and_then(|w| w.map()) else { return out.len() as i32 };

@@ -648,16 +648,20 @@ fn list_search_sweep() {
         let all = armed_units(player, false, true);
         let first = all.len().saturating_sub(64);
         for &a in &all[first..] {
-            let ignored = h(O::IgnoredSave, a, &[]) as usize;
+            use ee_sim::world::unit_arrays::RawArray;
+            let ignored = || cx_fields(a).cast_mut();
+            // SAFETY: the live complex unit's record (its ignored targets, a Rust-owned array)
+            let saved = unsafe { (*ignored()).mIgnoredTargets.as_slice().to_vec() };
             let (x, y) =
                 ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x, y], &[1.0]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
             let (x, y) =
                 ((crate::gamecpp::records::rts(a).mTileX as i64), (crate::gamecpp::records::rts(a).mTileY as i64));
             hf(O::SearchAlongList, a, &[x + 2, y - 2], &[1.5]);
-            h(O::IgnoredRestore, a, &[ignored as i64]);
-            h(O::IgnoredFree, ignored, &[]);
+            // SAFETY: as above
+            unsafe { (*ignored()).mIgnoredTargets.assign(&saved) };
         }
     }
     capture_only(0);
@@ -729,8 +733,7 @@ fn missile_sweep() {
                 if m == 0 {
                     continue;
                 }
-                // SAFETY: the unit's physical model's location (a GETransformation), copied
-                let mut start = unsafe { *(h(O::ComplexLocation, a, &[]) as *const GeTransformation) };
+                let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
                 h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
                 gc::h(

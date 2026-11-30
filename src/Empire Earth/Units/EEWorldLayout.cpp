@@ -20,6 +20,14 @@
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
 #include "ee/EEAIArea.h"
+#include "ee/EEAIContinent.h"
+#include "ee/EEAIPathArea.h"
+#include "ee/EEAIForest.h"
+#include "ee/EEAIHill.h"
+#include "ee/EEAIChokePoint.h"
+#include "ee/EEAIRectangleArea.h"
+#include "ee/EEAIPathSector.h"
+#include "ee/EEAIPathSubSector.h"
 #include "ee/EEHerd.h"
 #include "ee/EEFormation.h"
 #include "ee/EETown.h"
@@ -79,9 +87,6 @@ void EEWorldLayoutRegister()
         || EERecordBaseOffset<EESelectedGroup, EEGroup>() != 0
         || EERecordBaseOffset<EEComputerPlayer, EEPlayer>() != 0)
         Fail("a first base is not at offset 0");
-    // EeCpObjects right after EeCpFields (ee_sim cp objects.rs objects_of reads it there)
-    if (EERecordBaseOffset<EEComputerPlayer, EeCpObjects>() != EERecordBaseOffset<EEComputerPlayer, EeCpFields>() + sizeof(EeCpFields))
-        Fail("EeCpObjects does not follow EeCpFields in EEComputerPlayer");
     // EECPPlacement is its Rust record (cp placement.rs EeCpPlacementObj: Rust reads its members by their offsets)
     static_assert(std::is_standard_layout<EECPPlacement>::value && sizeof(EECPPlacement) == sizeof(EeCpPlacementObj), "EECPPlacement is EeCpPlacementObj");
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
@@ -97,11 +102,23 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerSaved),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerFields),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerObjects),
+        EE_RECORD_BASE(EEPlayer, EeUnitsPlayerNames),
+        // EEPlayer's members, each a record, and its size: the head is the whole class (player/tech round 8)
+        EeRecordBase{"EEPlayer", "EePlayerUnitBuckets", offsetof(EEPlayer, mUnitBuckets)},
+        EeRecordBase{"EEPlayer", "EeGameCivFields", offsetof(EEPlayer, mCivilization)},
+        EeRecordBase{"EEPlayer", "EeUnitsPlayerStatistics", offsetof(EEPlayer, mSavedGroups)},
+        EeRecordBase{"EEPlayer", "EeUnitsPlayerEventList", offsetof(EEPlayer, mEvents)},
+        EeRecordBase{"EEPlayer", "(size)", sizeof(EEPlayer)},
+        EE_RECORD_BASE(EEComputerPlayer, EeCpFields),
+        EE_RECORD_BASE(EEComputerPlayer, EeCpObjects),
         EE_RECORD_BASE(RTSMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
+        EE_RECORD_BASE(EEAreaEffect, EeAreaEffectCount),
         EE_RECORD_BASE(EEAreaEffect, EeAreaEffectFields),
+        EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectCount),
         EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectTemplateFields),
+        EE_RECORD_BASE(EEAreaEffectTemplate, EeAreaEffectTemplateLinks),
         EE_RECORD_BASE(EECalamity, EeCalamityFields),
         EE_RECORD_BASE(EECalamity, EeCalamityLinks),
         EE_RECORD_BASE(EEEnvironmentManager, EeEnvironmentFields),
@@ -114,6 +131,22 @@ void EEWorldLayoutRegister()
     };
     if (!ee_world_record_bases_check(theBases, sizeof(theBases) / sizeof(theBases[0])))
         Fail("a record base is not where its Rust head puts it (EE-RECORD-BASES above)");
+    // the continent manager's classes, views of the Rust objects (ee_sim::astar objects.rs): their sizes and records
+    // (player/tech round 8; was EEAIContinentSave.cpp's check at the manager's construction)
+    const EEAIArea* theArea = reinterpret_cast<const EEAIArea*>(static_cast<uintptr_t>(0x10000));
+#define EE_AI_OBJECT(Class) EeRecordBase{#Class, "(size)", sizeof(Class)},         EeRecordBase{#Class, "(record)", reinterpret_cast<uintptr_t>(reinterpret_cast<Class*>(static_cast<uintptr_t>(0x10000))->Record()) - 0x10000}
+    const EeRecordBase theAIObjects[] = {
+        EeRecordBase{"EEAIArea", "(size)", sizeof(EEAIArea)},
+        EeRecordBase{"EEAIArea", "(record)", reinterpret_cast<uintptr_t>(const_cast<EEAIArea*>(theArea)->AreaRecord()) - 0x10000},
+        EeRecordBase{"EEAIArea", "(tiles)", reinterpret_cast<uintptr_t>(theArea->GetTileSet().GetHandleSlot()) - 0x10000},
+        EeRecordBase{"EEAIContinent", "(area)", EERecordBaseOffset<EEAIContinent, EEAIArea>()},
+        EE_AI_OBJECT(EEAIContinent), EE_AI_OBJECT(EEAIPathArea), EE_AI_OBJECT(EEAIForest), EE_AI_OBJECT(EEAIHill),
+        EE_AI_OBJECT(EEAIChokePoint), EE_AI_OBJECT(EEAIRectangleArea), EE_AI_OBJECT(EEAIPathSector),
+        EE_AI_OBJECT(EEAIPathSubSector),
+    };
+#undef EE_AI_OBJECT
+    if (!ee_astar_objects_check(theAIObjects, sizeof(theAIObjects) / sizeof(theAIObjects[0])))
+        Fail("a continent manager class is not its Rust object (EE-AI-OBJECTS above)");
     // the library's vector: its begin and end are its first two words (MSVC's _Myfirst, _Mylast; libc++'s __begin_,
     // __end_; libstdc++'s _M_start, _M_finish)
     std::vector<EEComplexUnit*> theProbe(2);
@@ -131,8 +164,6 @@ void EEWorldLayoutRegister()
     theLayout.rts_world_fields = EERecordBaseOffset<EEWorld, EeRtsWorldFields>();
     theLayout.world_fields = EERecordBaseOffset<EEWorld, EeWorldFields>();
     theLayout.complex_location = offsetof(EEComplexUnit, mPhysicalModel) + theLocation;
-    theLayout.complex_cargo = offsetof(EEComplexUnit, mCargo);
-    theLayout.complex_build_queue = offsetof(EEComplexUnit, mBuildQueue);
     theLayout.complex_goal_queues = offsetof(EEComplexUnit, mGoalQueues);
     theLayout.action_type = offsetof(EEUnitAction, mType);
     theLayout.world_game_options = offsetof(EEWorld, mGameOptions);
@@ -152,7 +183,6 @@ void EEWorldLayoutRegister()
     theLayout.unit_node_unit = offsetof(RTSTUnitList, mUnit);
     theLayout.unit_node_next = offsetof(RTSTUnitList, mNext);
     theLayout.tech_host = (uint64_t)(uintptr_t)&EETechHost;
-    theLayout.cp_fields = EERecordBaseOffset<EEComputerPlayer, EeCpFields>();
     theLayout.stats_links = EERecordBaseOffset<EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks>();
     theLayout.physics_pointer = (uint64_t)(uintptr_t)&gPhysics;   // the units' round 1 (the game time, the tick)
     theLayout.physics_saved = EERecordBaseOffset<EEPhysics, EeUnitsPhysicsSaved>();
@@ -161,9 +191,6 @@ void EEWorldLayoutRegister()
     theLayout.graphic_effect_fields = EERecordBaseOffset<EEGraphicEffect, EeDataGraphicEffectFields>();
     // the units' saves (the units' state lane: unit_save_views.rs)
     const size_t theModelAt = offsetof(EEComplexUnit, mPhysicalModel);
-    theLayout.complex_held_units = offsetof(EEComplexUnit, mHeldUnits);
-    theLayout.complex_unit_variables = offsetof(EEComplexUnit, mUnitVariables);
-    theLayout.complex_bounded_path_tiles = offsetof(EEComplexUnit, mBoundedPathTiles);
     theLayout.complex_waypoints = offsetof(EEComplexUnit, mWaypoints);
     theLayout.complex_contacts_head = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mHead);
     theLayout.complex_contacts_count = offsetof(EEComplexUnit, mContacts) + offsetof(UList<EEComplexUnit*>, mCount);
@@ -185,9 +212,6 @@ void EEWorldLayoutRegister()
     theLayout.herd_fields = EERecordBaseOffset<EEHerd, EeHerdFields>();
     theLayout.town_area = EERecordBaseOffset<EETown, EEAIArea>();
     theLayout.herd_area = EERecordBaseOffset<EEHerd, EEAIArea>();
-    theLayout.player_name_text = offsetof(EEPlayer, mName);
-    theLayout.player_civ_name_text = offsetof(EEPlayer, mCivilization) + offsetof(EECivilization, mName);
-    theLayout.player_civilization = offsetof(EEPlayer, mCivilization);   // player/tech round 4 (civ_direct.rs)
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }

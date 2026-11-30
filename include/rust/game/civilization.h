@@ -26,14 +26,13 @@ long ee_gamecpp_civ_load(void *civilization,
 long ee_gamecpp_civ_save(void *civilization, void *file);
 
 /// `CanAfford`: whether the upgrade is affordable (always, with custom civilizations off) and its cost into
-/// `out_cost` (when not null), counted against `list` (null: the purchased upgrades): ee_sim tech civilization.rs.
+/// `out_cost` (when not null), counted against the purchased upgrades: ee_sim tech civilization.rs.
 bool ee_gamecpp_civ_can_afford(void *civilization,
                                uint32_t upgrade,
-                               unsigned long *out_cost,
-                               void *list);
+                               unsigned long *out_cost);
 
-/// `CanAffordAll`: every upgrade of the list affordable in turn.
-bool ee_gamecpp_civ_can_afford_all(void *civilization, void *list);
+/// `CanAffordAll`: every upgrade of the list (`count` at `items`) affordable in turn.
+bool ee_gamecpp_civ_can_afford_all(void *civilization, const uint32_t *items, size_t count);
 
 /// `Buy`: an upgrade applied to a player, first paid for and recorded when buying; whether it applied.
 bool ee_gamecpp_civ_buy(void *civilization,
@@ -41,8 +40,13 @@ bool ee_gamecpp_civ_buy(void *civilization,
                         long player,
                         bool purchase);
 
-/// `AddUpgrades`: a list's upgrades bought in turn for a player, stopping at the first that fails.
-void ee_gamecpp_civ_add_upgrades(void *civilization, void *list, long player, bool purchase);
+/// `AddUpgrades`: a list's upgrades (`count` at `items`, copied first: the list may be the civilization's own)
+/// bought in turn for a player, stopping at the first that fails.
+void ee_gamecpp_civ_add_upgrades(void *civilization,
+                                 const uint32_t *items,
+                                 size_t count,
+                                 long player,
+                                 bool purchase);
 
 /// `ApplyLevel21ToWorld`: the purchased upgrades of the deferred kind applied to player 0.
 void ee_gamecpp_civ_apply_level21(void *civilization);

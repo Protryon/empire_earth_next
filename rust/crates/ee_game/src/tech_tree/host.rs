@@ -182,7 +182,13 @@ pub unsafe extern "C" fn ee_gamecpp_tech_host(tree: *mut c_void, op: i32, io: *m
             return all.len() as i32;
         }
         EE_TECH_HOST_PLAYER_INDEX => v[0] = load::player_index(tree) as i64 as i32,
-        EE_TECH_HOST_UNIT_ID => v[0] = if unit != 0 { h(O::TkUnitId, unit, &[]) as i32 } else { -1 },
+        EE_TECH_HOST_UNIT_ID => {
+            // the complex unit's mUnitID
+            let t = unsafe { ee_sim::world::WorldRead::begin() };
+            // SAFETY: the host's live unit
+            let id = unsafe { ee_sim::world::UnitView::of(&t, unit as u64) }.map(|u| u.id());
+            v[0] = if unit != 0 { id.unwrap_or(0) as i32 } else { -1 };
+        }
         EE_TECH_HOST_NODE => {
             let found = ob::get(tree, v[0] as c_long);
             if found == 0 {
