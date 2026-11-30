@@ -2800,7 +2800,8 @@ struct EeRtsUnitBucket {
   unsigned long count;
 };
 
-/// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
+/// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
+/// record).
 struct EeUnitsGhostFields {
   /// the footprint's ground heights (Reset zeroes them)
   float mHeights[144];

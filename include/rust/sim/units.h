@@ -1155,8 +1155,6 @@ constexpr static const int32_t EE_UNITS_CLS_MV_ATTACK_TARGET = 53;
 constexpr static const int32_t EE_UNITS_CLS_MV_IGNORE_TARGET = 54;
 
 /// `EEFindNewTarget` over `EEFOFindNewTargetInMeleeRange(a, b)` with attack goal `c` from `a`'s tile
-constexpr static const int32_t EE_UNITS_CLS_MV_MELEE_RETARGET = 55;
-
 /// unit `a`'s `SetBlockingUnit(b)`
 constexpr static const int32_t EE_UNITS_CLS_MV_SET_BLOCKING = 56;
 
@@ -15374,11 +15372,8 @@ constexpr static const int32_t EE_UNITS_UB_FIRST_UNIT = 158;
 /// unit `a`'s `mNext`
 constexpr static const int32_t EE_UNITS_UB_NEXT_UNIT = 159;
 
-/// functor `a`'s `ApplyToUnit(unit b)`
-constexpr static const int32_t EE_UNITS_UB_APPLY_TO_UNIT = 160;
-
-/// functor `a`'s `Apply(complex b)`
-constexpr static const int32_t EE_UNITS_UB_APPLY = 161;
+/// `ee_screens_ael_mark_dirty(&complex a->mAreaEffects)` (was EEPSuggestRecomputeAllAreaEffects' `Apply`)
+constexpr static const int32_t EE_UNITS_UB_MARK_AREA_EFFECTS = 161;
 
 /// player `a`'s `GetNumPendingUnits()`
 constexpr static const int32_t EE_UNITS_UB_NUM_PENDING = 162;
@@ -15550,9 +15545,7 @@ constexpr static const int32_t EE_UNITS_UB_DO_WAITING_GATHERER = 12;
 
 constexpr static const int32_t EE_UNITS_UB_DO_UPGRADE_HIT_POINTS = 13;
 
-constexpr static const int32_t EE_UNITS_UB_DO_FOR_EACH_UNIT_OF = 15;
-
-constexpr static const int32_t EE_UNITS_UB_DO_FOR_EACH_PLAYERS_UNIT = 16;
+constexpr static const int32_t EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS = 15;
 
 constexpr static const int32_t EE_UNITS_UB_DO_MOVE_PASSENGERS = 17;
 
@@ -16047,7 +16040,7 @@ constexpr static const int32_t EE_UNITS_SR_POSITION_Y = 49;
 /// `gWorld.mMap->mUnitRegions`
 constexpr static const int32_t EE_UNITS_SR_UNIT_REGIONS = 50;
 
-/// screen `a`'s `Virtual08(complex unit c)`
+/// screen `a` (a [`TargetScreen`]) passes complex unit `c` (was the C++ screen's `Virtual08`)
 constexpr static const int32_t EE_UNITS_SR_SCREEN = 51;
 
 /// `EERetargetAttack(unit, goal a, complex unit c)`
@@ -21437,16 +21430,6 @@ uint64_t ee_units_sr_search_along_list(uint64_t unit, int32_t x, int32_t y, floa
 
 /// `EEGetPursuerOf`
 uint64_t ee_units_sr_pursuer_of(uint64_t unit);
-
-/// `EEFindNewTarget`
-uint8_t ee_units_sr_find_new_target(uint64_t screen,
-                                    uint64_t goal,
-                                    uint64_t unit,
-                                    int32_t x,
-                                    int32_t y,
-                                    int32_t radius,
-                                    uint8_t skip_kind,
-                                    int32_t ignore_argument);
 
 /// A new empty list.
 EeUnitsWaypoints *ee_units_waypoints_new();

@@ -27,7 +27,7 @@ fn at_head<T>(object: P, offset: usize) -> *mut T {
     (object + offset) as *mut T
 }
 
-/// A calamity's plain members (`EeCalamityFields`, after `FSRestorable`'s vtable pointer).
+/// A calamity's plain members (`EeCalamityFields`, its first base).
 ///
 /// # Safety
 /// `c` is a live `EECalamity`.
@@ -174,12 +174,13 @@ pub unsafe fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
     player_fields::fields_of(pl as u64)
 }
 
-/// An `EEGhostUnit`'s record (its first base, after the vtable pointer: EEGhostUnit.cpp checks the offset).
+/// An `EEGhostUnit`'s record (its first base, at offset 0 since units round 19 took its vtable: EEComplexUnit.cpp
+/// checks the offset).
 ///
 /// # Safety
 /// `g` is a live ghost.
 pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
-    (g + core::mem::size_of::<usize>()) as *mut EeUnitsGhostFields
+    g as *mut EeUnitsGhostFields
 }
 
 /// A computer player's record (`EeCpFields`, at the layout's offset in `EEComputerPlayer`).
@@ -260,10 +261,10 @@ pub fn saved<'a>(pl: P) -> &'a mut EeUnitsPlayerSaved {
     unsafe { &mut *pl_saved(pl) }
 }
 
-/// An `EEGhostUnit`'s record (right after its vtable pointer: EEGhostUnit.cpp checks it).
+/// An `EEGhostUnit`'s record (its first base, at offset 0: [`ghost_fields`]).
 pub fn ghost<'a>(g: P) -> &'a EeUnitsGhostFields {
     // SAFETY: the caller's live ghost
-    unsafe { &*((g + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields) }
+    unsafe { &*ghost_fields(g) }
 }
 
 /// An `EETown`'s record (`EeTownFields`).
@@ -458,7 +459,7 @@ mod tests {
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
             assert_eq!(cp_fields(o) as P, 0x1000 + ee_sim::world::heads::CP_FIELDS);
-            assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
+            assert_eq!(ghost_fields(o) as P, 0x1000);
         }
     }
 
