@@ -342,6 +342,10 @@ EEPlayerStatistics' Load/Save/Clear, EECivilization's inline members, EEPPlayerE
 
 Scored by the coordinator's vtable census (scratchpad vtable_census.py): every class of the lane's two families is
 gone from it (census at the round's base: 296 polymorphic classes; at its end: 281).
+Measure against origin/rust ac6947fe2 (tools/port_metrics.py): C++ lines -177, files +0, shim -106, logic +14,
+extern_c +19, unsafe +59, layout +1. Behaviour unchanged: oracle seeds 2-7 identical; oracle, late, units and
+calamity captures, the saveload matrix, sim_editor (both), scenario_check 28/28, won_host_coverage, wontest and
+gates.sh pass.
 
 - **The census misses `class LLE_API X`** (FSRestorable, FSPersistent, ESChecksum): the saved-game helpers looked
   never-overridden but overrode FSPersistent's virtuals, dispatched by kFSCppCalls (the persistent registry's
