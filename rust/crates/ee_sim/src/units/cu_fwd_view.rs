@@ -367,6 +367,24 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 crate::world::game_hooks::rts_initialize(unit, b as c_long as i64);
                 0
             }
+            EE_UNITS_EUM_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
+            // `ee_units_uck_sound(mUnitClass, this, mStats->mDeathSound, the three floors at a)`
+            EE_UNITS_EU_DEATH_SOUND_PARAMETERS => {
+                let links = at::<crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
+                    (*uf(unit)).mStats as u64,
+                    layout().stats_links as usize,
+                );
+                let f = a as usize as *mut f32;
+                crate::units::uck_dispatch::game::ee_units_uck_sound(
+                    p(class(unit)),
+                    p(unit),
+                    (*links).mDeathSound.cast(),
+                    f,
+                    f.add(1),
+                    f.add(2),
+                );
+                0
+            }
             EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER => {
                 unit_dereference((*cx(unit)).mLastAttacker as u64);
                 0
@@ -573,6 +591,16 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 (*cx(u)).mLastMapPosition = ee_base::math::types::Ge3DPoint { x, y, z };
                 0
             }
+            EE_UNITS_CU_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
+            // `ee_units_uck_sound(class, this, sound a, &f[0], &f[1], &f[2])`
+            EE_UNITS_CU_SOUND_PARAMETERS => {
+                let f = fl.as_mut_ptr();
+                crate::units::uck_dispatch::game::ee_units_uck_sound(p(class(unit)), p(unit), p(a), f, f.add(1), f.add(2));
+                0
+            }
+            // `UMFloor(b's float)`, `UMFloatToLong(b's float)` (ee_base um.rs: the same rounding)
+            EE_UNITS_CU_UM_FLOOR => i64::from(ee_base::math::um::floor(f32::from_bits(b as u32))),
+            EE_UNITS_CU_FLOAT_TO_LONG => i64::from(ee_base::math::um::lrintf(f32::from_bits(b as u32))),
             // cu_dump.rs's lines (`a` the dump's file)
             EE_UNITS_CU_DUMP_ACTION => {
                 let command = (*cx(unit)).mCommand as u64;

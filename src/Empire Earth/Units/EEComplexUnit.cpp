@@ -237,7 +237,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_UPDATE_FREE_UNIT_POWER: thePlayer->UpdateFreeUnitPower(); return 0;
     case EE_UNITS_CU_DEBUG_DEAD_CITIZEN: ESDebugOut("EEComplexUnit::Kill - Increment dead citizen count - type - %ld\n", theUnit->GetUnitClass()->GetUnitType()); return 0;
     case EE_UNITS_CU_ACTIVATE: ::gWorld.ActivateUnit(theUnit); return 0;
-    case EE_UNITS_CU_SHUTDOWN: return ee_util_shutdown_in_progress();
     case EE_UNITS_CU_SWAP_KIND: return ee_physics_unit_swap_kind(gPhysics, theUnit);
     case EE_UNITS_CU_STATS_RESET: theUnit->mPlayer->mSavedGroups.Reset((long)inB, 1); return 0;
     case EE_UNITS_CU_STATS_LOWER: theUnit->mPlayer->mSavedGroups.Lower((long)inB, 1); return 0;
@@ -276,7 +275,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING: gSoundManager->Stop(theUnit->mSound, !gSoundManager->GetIsLooping(theUnit->mSound)); return 0;
     case EE_UNITS_CU_MODEL_SOUND1: return (uint64_t)(uintptr_t)theModel->mSounds1[inB];
     case EE_UNITS_CU_MODEL_SOUND2: return (uint64_t)(uintptr_t)theModel->mSounds2[inB];
-    case EE_UNITS_CU_SOUND_PARAMETERS: ee_units_uck_sound(theUnit->GetUnitClass(), theUnit, EECuObject<EESoundObject>(inA), &f[0], &f[1], &f[2]); return 0;
     case EE_UNITS_CU_PLAY_FRAME_SOUND: ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, theUnit, (gSoundManager->PlayAndReturnReferencedNode( EECuObject<EESoundObject>(inA)->GetSampleID(), f[0], f[1], f[2], EECuObject<EESoundObject>(inA)->GetLooping(), const_cast<char*>((const char*)theUnit->GetUnitClass()->mName))), 0); return 0;
     // PayInsurance's (inA the player)
     case EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY: theUnit->mPlayer->RefundTechnology(theNode, theUnit->GetUnitClass()->GetUnitType(), UBitsFloat(inB)); return 0;
@@ -456,7 +454,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_GOAL_SUITS: return EECuObject<EEUnitGoal>(inA)->Suits(theUnit);
     case EE_UNITS_CU_GOAL_START: EECuObject<EEUnitGoal>(inA)->Start(theUnit); return 0;
     // SwapGraphic's
-    case EE_UNITS_CU_FLOAT_TO_LONG: return UMFloatToLong(UBitsFloat(inB));
     case EE_UNITS_CU_GRAPHIC_NUM_PARTS: return (int64_t)EECuObject<EEGraphicObject>(inA)->GetNumParts();
     case EE_UNITS_CU_SCRATCH_ANGLES_NEW: return (int64_t)(uintptr_t)new float[(size_t)inB];
     case EE_UNITS_CU_SCRATCH_ANGLE_COPY: EECuObject<float>(inA)[inB] = (unsigned long)inB < (unsigned long)inC ? theUnit->mTurretAngles[inB] : 0.0f; return 0;
@@ -486,7 +483,6 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     // Init's
     case EE_UNITS_CU_INIT_COLLIDABLE: theUnit->mIsCollidable = theClass->mIsCollidable && (!(theClass->mDomains & kMovementAir) || theClass->FliesOver()) && !theClass->mIsProjectile && theClass->mUnitType != kUnitTypeWaypoint; return 0;
     case EE_UNITS_CU_INIT_CAN_BE_HIDDEN: theUnit->mCanBeHidden = (!(theClass->mDomains & kMovementAir) && !theClass->mIsObstacle && !theClass->mIsProjectile && theClass->mMaxVelocity > 0.0f) || theClass->mFamily == kUnitFamilyAABuilding; return 0;
-    case EE_UNITS_CU_UM_FLOOR: return UMFloor(UBitsFloat(inB));
     case EE_UNITS_CU_CREATE_AREA_EFFECT: return (uint64_t)(uintptr_t)(EEAreaEffect*)ee_screens_aem_create((uintptr_t)&gAEManager, (unsigned long)((long)inB), (uintptr_t)theUnit);
     case EE_UNITS_CU_AREA_EFFECTS_ADD: ee_screens_ael_add(&theUnit->mAreaEffects, EECuObject<EEAreaEffect>(inA)); return 0;
     case EE_UNITS_CU_EFFECT_DEREFERENCE: ee_screens_ae_dereference(EECuObject<EEAreaEffect>(inA)); return 0;
@@ -774,7 +770,6 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_HAS_DOPPELGANGER: return gDoppelgangerManager.GetDoppelganger(EEEuObject<EETile>(inA), theUnit, theUnit->mPlayer->mPlayerID) != NULL;
     case EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN: ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, EEEuObject<EETile>(inA), theUnit->mTileX, theUnit->mTileY, (int64_t)(uintptr_t)theUnit->mPlayer); return 0;
     case EE_UNITS_EU_DEATH_EFFECT: gWorld.mEffectManager->CreateUnitEffect(theUnit, theUnit->mUnitClass->mDeathEffect, NULL, 0, 0, 0); return 0;
-    case EE_UNITS_EU_DEATH_SOUND_PARAMETERS: ee_units_uck_sound(theUnit->mUnitClass, theUnit, theUnit->mStats->mDeathSound, &EEEuObject<float>(inA)[0], &EEEuObject<float>(inA)[1], &EEEuObject<float>(inA)[2]); return 0;
     case EE_UNITS_EU_DEATH_SOUND_PLAY: gSoundManager->Play(theUnit->mStats->mDeathSound->mSampleID, EEEuObject<float>(inA)[0], EEEuObject<float>(inA)[1], EEEuObject<float>(inA)[2], theUnit->mStats->mDeathSound->mLooping, NULL); return 0;
     case EE_UNITS_EU_CAMERA_UNIT_IS_THIS: return EEUnitHandleResolved<EEUnit>(ee_app_camera_unit((uint32_t)inB)) == theUnit;
     case EE_UNITS_EU_CLEAR_CAMERA_UNIT: gWorld.mCameraControl.ClearUnitA(); return 0;
@@ -788,7 +783,6 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_CONTINENT_BY_ID: return (uint64_t)(uintptr_t)gContinentManager.GetContinentByID((unsigned short)inB);
     case EE_UNITS_EU_KILL_UNIT: ee_rts_player_kill_unit(theUnit->mPlayer, static_cast<RTSUnit*>(theUnit), false); return 0;
     // eu_more.rs's
-    case EE_UNITS_EUM_SHUTDOWN: return ee_util_shutdown_in_progress();
     case EE_UNITS_EUM_CLEARING: return gWorld.mClearing;
     case EE_UNITS_EUM_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theUnit->mPlayer->mPlayerID, theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
@@ -1224,11 +1218,9 @@ static const bool sDopFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<E
 // EEDoppelganger's bodies that read its unit, the unit's class or its owner (EEDoppelganger.cpp's; the others are
 // inline in ee/EEComplexDoppelganger.h): a complex one's model and scale are its record's, a simple one's the owner's
 // model of the class and the class's scale
-EEModel* EEDoppelganger::GetModel() { return this->mIsComplex ? this->GetComplexDoppelganger()->mModel : this->GetPlayer()->mUnitClassUpgrades[this->mUnit->mUnitClass->mUnitType]->mModel; }
+EEModel* EEDoppelganger::GetModel() { return this->mIsComplex ? static_cast<EEComplexDoppelganger*>(this)->mModel : this->GetPlayer()->mUnitClassUpgrades[this->mUnit->mUnitClass->mUnitType]->mModel; }
 
-float EEDoppelganger::GetScale() { return this->mIsComplex ? this->GetComplexDoppelganger()->mScale : this->mUnit->mUnitClass->mScale; }
-
-bool EEDoppelganger::GetIsValid() { return this->mUnit->mIsValid; }
+float EEDoppelganger::GetScale() { return this->mIsComplex ? static_cast<EEComplexDoppelganger*>(this)->mScale : this->mUnit->mUnitClass->mScale; }
 
 EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
 

@@ -83,12 +83,12 @@ fn hides_units(category: c_ulong, unit_type: c_ulong, resource: c_long) -> bool 
 /// A building image's dot: gaia's in its class colour, others' in the owner's shade; a resource heading the cell keeps
 /// the units' dots after it (a wall's facing for its next three segments).
 fn building_item(d: P, wall: bool) -> EeAppMiniMapItem {
-    let unit = hp(O::MmDoppUnit, d, &[]);
+    let unit = crate::gamecpp::records::dop::unit(d);
     let class = crate::gamecpp::records::un(unit).mUnitClass as P;
     let c = *class_fields(class);
     let mut item = EeAppMiniMapItem { shown: c.mMiniMapColor != MM_NO_COLOR, ..Default::default() };
     if item.shown {
-        let pl = hp(O::MmDoppPlayer, d, &[]);
+        let pl = crate::gamecpp::records::dop::player(d);
         let id = player_id(pl);
         let color = if id == 0 { h(O::MmPackDark, 0, &[c.mMiniMapColor as i64]) } else { h(O::MmPackShade, pl, &[]) };
         item.player = id as u16;
@@ -173,10 +173,10 @@ unsafe extern "C" fn host_op(context: *mut c_void, op: i32, io: *mut EeAppMiniMa
                 let count = h(O::MmTileDoppCount, tile, &[]) as c_ulong;
                 for i in 0..count {
                     let d = hp(O::MmTileDopp, tile, &[i as i64]);
-                    if player == hp(O::MmDoppPlayerField, d, &[])
-                        && (h(O::MmDoppIsComplex, d, &[]) == 0 || h(O::MmDoppOnTile, d, &[pa(tile)]) != 0)
+                    if player == crate::gamecpp::records::dop::viewer(d)
+                        && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
                     {
-                        let unit = hp(O::MmDoppUnit, d, &[]);
+                        let unit = crate::gamecpp::records::dop::unit(d);
                         let airport = class_fields(crate::gamecpp::records::un(unit).mUnitClass as P).mUnitType
                             == MM_TYPE_AIRPORT;
                         ctx.items.push(building_item(d, airport));
