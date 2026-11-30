@@ -15,7 +15,6 @@
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EEComplexDoppelganger.h"

@@ -21,9 +21,9 @@ public:
     // a dialog message's Load and Save (ee_scenario save.rs message_io): the text, unit type, sound, duration, unit,
     // scroll speed, and (a save, or a load from version 0.200 on) the cinematic flag; the first error
     // +0x00 0x1af92b
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_message_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_message_io(this, &inFile, inMajorVersion, inMinorVersion, false); }
     // +0x04 0x1afa14
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_message_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_message_io(this, &outFile, inMajorVersion, inMinorVersion, true); }
 
     UWideString mText;                      // +0x04
     UWideString mSound;                     // +0x18

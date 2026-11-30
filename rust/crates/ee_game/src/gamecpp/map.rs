@@ -122,6 +122,19 @@ pub(crate) fn node_next(node: P) -> P {
     unsafe { *((node + ee_sim::world::layout::layout().unit_node_next as usize) as *const P) }
 }
 
+/// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
+pub(crate) fn rts_create(m: P, width: c_long, height: c_long, players: c_ulong, create_tiles: bool) {
+    #[cfg(not(test))]
+    // SAFETY: the live map
+    unsafe {
+        crate::rts::map::create(&mut ee_base::shim::ShimFfi, m, width, height, players, create_tiles)
+    }
+    #[cfg(test)]
+    {
+        let _ = (m, width, height, players, create_tiles);
+    }
+}
+
 /// `gWorld.GetUnit(id)` (0: none).
 pub(crate) fn world_unit(id: i64) -> P {
     #[cfg(not(test))]
@@ -370,7 +383,7 @@ pub extern "C" fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_create_map(map: *mut c_void, width: c_long, height: c_long, players: c_ulong) {
     let m = map as P;
-    h(O::MpRtsCreate, m, &[width as i64, height as i64, players as i64]);
+    rts_create(m, width, height, players, true);
     make_regions(m);
     ee_gamecpp_map_edit(map, 1, 0, 0, 0, 0, 0, 0);
 }

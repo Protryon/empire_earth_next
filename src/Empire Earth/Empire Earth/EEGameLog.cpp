@@ -19,7 +19,6 @@
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPhysics.h"

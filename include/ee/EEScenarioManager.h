@@ -12,6 +12,7 @@
 
 #include "ee/EESMDialogMessage.h"
 #include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 
 class EESMArea;
 class FSFileSpec;
@@ -24,8 +25,6 @@ class EESMTrigger;
 // one (provisional names; the record is Rust's, ee_scenario manager.rs)
 typedef EeScenarioUnitClassMedia EESMUnitClassMedia;
 
-// element inIndex of a list, NULL past the end (the inline getters below, each the original's own COMDAT of this shape)
-template<class T> T* EESMAt(const std::vector<T*>& inList, unsigned long inIndex) { return inIndex < inList.size() ? inList[inIndex] : NULL; }
 
 // TEST ONLY (EE-SIM --scenario): the driver ends each shown dialog message at the next communications tick (as a
 // player who reads every one through), and the UI's end of a message (EEPhysics' message 0x508) is ignored: the
@@ -53,7 +52,7 @@ public:
     // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
     // object, area and pending effect
     // +0x10 (??_G 0x1afb95)
-    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); }
+    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); }
     // Creates a new, default scenario manager (the persistent object factory)
     // +0x14 0x1b0982
     virtual FSPersistent* CreateDefault() const { return new EEScenarioManager; }
@@ -69,9 +68,9 @@ public:
     // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
     // provisional names)
     // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end
-    EESMCondition* GetCondition(unsigned long inIndex) { return EESMAt(this->mConditions, inIndex); }
+    EESMCondition* GetCondition(unsigned long inIndex) { return (EESMCondition*)this->GetEntry(EE_SCENARIO_LIST_CONDITIONS, inIndex); }
     // inline (COMDAT 0x182d82, emitted by EESETSEffect.cpp; GetCondition's shape): effect inIndex, 0 past the end
-    EESMEffect* GetEffect(unsigned long inIndex) { return EESMAt(this->mEffects, inIndex); }
+    EESMEffect* GetEffect(unsigned long inIndex) { return (EESMEffect*)this->GetEntry(EE_SCENARIO_LIST_EFFECTS, inIndex); }
     // the condition screen's slots call these with its +0x04 + 1 (provisional names by address)
     // the effect screen's slots (provisional names by address)
 
@@ -95,9 +94,13 @@ public:
     EESMObject* FindObjectByID(long inID) { return (EESMObject*)(intptr_t)ee_scenario_en_list(this, EE_SCENARIO_LS_FIND, EE_SCENARIO_LIST_OBJECTS, inID, 0, NULL); }
     // inline (COMDATs 0x17da08 / 0x188edd / 0x18ef8a, emitted by the editor's area / object / trigger screens;
     // GetCondition's shape; provisional names)
-    EESMArea* GetArea(unsigned long inIndex) { return EESMAt(this->mAreas, inIndex); }
-    EESMObject* GetScenarioObject(unsigned long inIndex) { return EESMAt(this->mObjects, inIndex); }
-    EESMTrigger* GetTrigger(unsigned long inIndex) { return EESMAt(this->mTriggers, inIndex); }
+    EESMArea* GetArea(unsigned long inIndex) { return (EESMArea*)this->GetEntry(EE_SCENARIO_LIST_AREAS, inIndex); }
+    EESMObject* GetScenarioObject(unsigned long inIndex) { return (EESMObject*)this->GetEntry(EE_SCENARIO_LIST_OBJECTS, inIndex); }
+    EESMTrigger* GetTrigger(unsigned long inIndex) { return (EESMTrigger*)this->GetEntry(EE_SCENARIO_LIST_TRIGGERS, inIndex); }
+    // the element lists are Rust's (mLists, ee_scenario manager.rs EeScenarioLists; once six std::vectors at +0x0e4 ..
+    // +0x134): list inList's (EE_SCENARIO_LIST_*) size and element inIndex (NULL past the end)
+    unsigned long GetCount(unsigned long inList) const { return (unsigned long)ee_scenario_lists_len(this->mLists, inList); }
+    void* GetEntry(unsigned long inList, unsigned long inIndex) const { return ee_scenario_lists_at(this->mLists, inList, inIndex); }
     // Layout: the ctor 0x1afa90 (member ctors in order) and the Save/Load field census of
     // Vector element types are unproven unless stated (4-byte elements: `_Buy` ICF-folded with vector<long>'s);
     // member names by offset.
@@ -105,12 +108,6 @@ public:
     UWideString mExportFileName;            // +0x0ac
     UWideString mLastChatText;              // +0x0c0
     std::vector<EESMUnitClassMedia> mUnitClassMedia;  // +0x0d4 (_Buy 0x14823b, ICF)
-    std::vector<EESMTrigger*> mTriggers;    // +0x0e4 (Reset 0x1afbb1: deleted through the dtor 0x1c98dd)
-    std::vector<EESMCondition*> mConditions;    // +0x0f4 (GetCondition)
-    std::vector<EESMEffect*> mEffects;      // +0x104 (GetEffect; 0x1b9f8f returns mEffects[mTimedEffects[i] +0])
-    std::vector<EESMObject*> mObjects;      // +0x114 (virtual delete; Reset's default object 0x32c9)
-    std::vector<EESMArea*> mAreas;          // +0x124 (Reset's two default areas 0x32ce/0x32cf)
-    std::vector<EESMEffect*> mPendingEffects;  // +0x134 (0x1b000d appends new effects)
     std::vector<EESMDialogMessage> mMessages;    // +0x144 (0x40-byte elements by value)
     std::vector<UWideString> mImportErrors;  // +0x154 (_Buy 0x6ba94)
     EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)

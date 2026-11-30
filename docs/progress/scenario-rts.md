@@ -175,3 +175,94 @@ section). Targets (-1,500 lines, six sections) not met: the containers above.
 
 Captures: oracle and late (always), scenario (the Scenario Manager's events, the editor's events), app (the editor
 events' shells made at the editor's start).
+
+## Round 3 (branch rust-scen3, 2026-11-29): the class families (the EESM* classes, the engine pairs)
+
+Base: rust-scen2 (717dfb2c3), origin/rust merged twice (4b8d3fef7 in b72b10479, c1490ead0: game core 22;
+resurrect_check PASS on both). Two forks (B: three engine pairs; C: RTSMap), one at a time, merged and removed.
+
+### Families
+
+| Family | Result | C++ lines |
+|---|---|---|
+| EESMObject, EESMTrigger, EESMArea, EESMCondition, EESMEffect, EESMDialogMessage | devirtualized (no vtable; each record is its class's first base) | -12 |
+| EEScenarioManager's element lists | the six `std::vector`s Rust-owned (`EeScenarioLists`) | -53 |
+| EEScenarioHost.cpp, EEScenarioCapture.cpp (+ their headers) | folded into EEScenarioManager.cpp (files deleted) | -103 |
+| RTSPhysics -> EEPhysics, RTSWorld -> EEWorld, RTSMouse -> EEMouse (fork B) | folded: no virtuals; RTSPhysics.cpp, RTSWorld.cpp, RTSMouse.cpp, ee/RTSMouse.h deleted | -175 |
+| RTSMap -> EEMap (fork C) | folded: FSPersistent's vtable only; RTSMap.cpp and ee/RTSWorld.h deleted | -111 |
+
+### What moved
+
+- **The EESM* classes devirtualized** (aab0193d8): none of their virtuals (Load, Save, ReplaceUnit, ExpandTokens,
+  the dtors) was overridden or called through a base. Without the vtable each Rust record is at the object's own
+  address, so the entry, list and effect-copy hosts' `*_FIELDS` operations are answered in Rust (entry.rs `en`,
+  `list_op`; effect_copy.rs `cpp`). No head existed for these classes; the UI's EE_REC table follows by itself.
+- **The manager's element lists Rust-owned** (358cd8de1): `EeScenarioManagerFields::mLists` points to
+  `EeScenarioLists` (manager.rs: six `Vec<usize>` of the elements' addresses, made by the constructor, freed by
+  the destructor; `ee_scenario_lists_new/_free/_len/_at/_push/_clear`). Rust answers the lists' own operations of
+  the list host (count, at, set, insert, erase, push), the round host (the triggers' evaluation, the effects' and
+  pending effects' runs, the object count and ReplaceUnit), the stream (an element kept, a list's count), the
+  entry host (the areas, the pending clear) and the capture (EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT). C++ keeps
+  the typed new/delete/Load/Save/Copy of the elements and two getters, `GetCount` and `GetEntry` (the old
+  `GetTrigger` etc. over them). The sim editor's digest (`sm_list`) and the campaign's sound list read the lists in
+  Rust (`entry::manager_list`); twelve sim-editor ops and two campaign ops went.
+- **EEScenarioHost.cpp and EEScenarioCapture.cpp** (5f38acda4) are sections of EEScenarioManager.cpp; the host
+  contexts of ee/EEScenarioHost.h moved in with them, and the cross-unit declarations and the empty
+  ee/EEScenarioCapture.h went.
+- **Fork B** (5ed6830d5, a6b9ecc81, f9c896219; build/scen3/FORK_B_REPORT.md): `EEPhysics : EeRtsPhysicsFields,
+  EeUnitsPhysicsSaved`, `EEWorld : EeRtsWorldFields, EeWorldFields`, `EEMouse : EeRtsMouseFields`, each with no
+  vtable; EEPhysics::Tick stays out of line (the test profile hooks it by its declaration in build.py
+  HARNESS_HOOKS). The pass-through shims went (physics.rs and world.rs call the Rust bodies directly); the shims
+  C++ still needs moved to EEPhysics.cpp, Empire Earth.cpp and EEGraphics.cpp.
+- **Fork C** (cd6ef8792, 488820834; build/scen3/FORK_C_REPORT.md): `EEMap : FSPersistent, EeUnitsRtsMapFields,
+  EeUnitsMapFields`; the five pure slots are plain members or Rust calls; heads.rs `MapHead for "EEMap"` replaces
+  RtsMapHead (`EeWorldLayout::map_fields` dropped); RTSMap.cpp's C++ is EEMap.cpp's last section.
+  ee/RTSWorld.h's 35 includers already included ee/EEWorld.h.
+
+### Merging origin/rust c1490ead0 (game core 22)
+
+Game core 22 deleted EESim.cpp, EESimEditor.cpp, EEAIContinentSave.cpp, EECPPlacement.cpp, EECPResourceCenter.cpp,
+EETown.cpp and EEAEManager.cpp (folded elsewhere): the deletions were taken and this round's edits to them
+re-applied where their code went (EETestFixture.cpp: the twelve list ops, `RTSMap::GetTile`). records.rs,
+heads.rs, EEGameOps.cpp, EEComplexDoppelganger.cpp and EEGroup.cpp came back as whole-file conflicts because
+origin turned them to CRLF; merged with `git merge-file` on LF copies, written in origin's endings. heads.rs and
+EEWorldLayout.cpp: player/tech 8's EEPlayer heads with fork C's MapHead.
+
+### Measures
+
+port_metrics origin/rust (c1490ead0) -> the round's tip: cpp_lines **-447**, cpp_files **-6** (RTSPhysics.cpp,
+RTSWorld.cpp, RTSMouse.cpp, RTSMap.cpp, EEScenarioHost.cpp, EEScenarioCapture.cpp; headers ee/RTSMouse.h,
+ee/RTSWorld.h, ee/EEScenarioHost.h, ee/EEScenarioCapture.h), code -212, shim -164, logic -48, classes -4,
+extern_c +8, rust_hdrs 0, unsafe +32, layout 0, Rust +379. Test lines deleted: 0 (no C++ driver covered these).
+Targets: EESM* devirtualized (met), the two scenario units deleted (met, by folding), engine pairs (four folded:
+met); -1,500 lines not met.
+
+### Gates (merged tip a40b33f3d; base origin/rust c1490ead0)
+
+| Gate | Result |
+|---|---|
+| `build.py -j 10 --sim`, `--test-profile windowed-software` | 0 unresolved, 0 duplicates (92 inputs each) |
+| `rust_build.py header` / `gate` | current (385) / PASS |
+| oracle seeds 2-7 vs the shared ref | PASS |
+| captures oracle, late, scenario, app, units | PASS (598, 594, 113, 38, 505 digests) |
+| saveload matrix | PASS |
+| sim_editor, --civbuilder | PASS (14448, 4062 lines) |
+| `scenario_check.py` | 28/28 |
+| `won_host_coverage.py`, `xbuild.py wontest` | PASS; 185 drivers, every one exit 0 |
+| editor tour | RESULT PASS editor |
+| `gates.sh` | GATES PASS: tour; ai-game time-cap units [5, 33, 33], alive_computers [2, 3], classic_lua x 2; lan-game (host 2979, joiner 2979) |
+
+Captures: oracle and late (always), scenario (the scenario family), app (the start-up order: the folded
+constructors), units (the map and tile code of the RTSMap fold). Fork B and C ran oracle, app (and C units and the
+saveload matrix) on their own commits.
+
+### Left
+
+- The elements' own containers: EESMObject::mUnits, EESMEffect::mObjects, EESMArea::mTiles, EESMTrigger's
+  wrapper vectors, the manager's mMessages/mImportErrors/mUnitClassMedia, and the classes' UWideString members
+  (Rust reads them through the EN_*_STRING ops). With no vtable the class layout is the record then the members, so a
+  Rust head per class (record + `EeUWideStringObj` handles + list handles) would let Rust read them directly; then
+  new/delete in Rust and the C++ classes become records.
+- The trigger-tab hosts (setsx/sets, setrx, searx, seinx, seobx, seetx/seet/sect): wait for the toolkit's Rust
+  constructors and the generic shell maker (`ee_screenscpp_shell_new`, not started).
+- RTSTile -> EETile (the last engine pair of this lane); the MapCpp shims (members not yet in records).

@@ -674,7 +674,7 @@ struct EeRtsGraphicsFields {
   class TSEvent *mRenderNow;
   class TSEvent *mThreadCreated;
   class TSEvent *mThreadDone;
-  class RTSMouse *mMouse;
+  class EEMouse *mMouse;
   /// the screen's secondary surface
   class GESurface *mSurface;
   class GESurface *mU38;
@@ -691,7 +691,7 @@ struct EeRtsGraphicsFields {
   long mLockMode;
 };
 
-/// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
+/// `RTSMouse`' plain members (`ee/EEMouse.h`), in the class's order: the base of `EEMouse`.
 struct EeRtsMouseFields {
   float mSensitivity;
   /// the desktop's height (unsigned: Update divides by it)

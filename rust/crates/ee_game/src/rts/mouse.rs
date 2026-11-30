@@ -2,12 +2,13 @@
 //! the pointer pictures' loads (the texture pack's first), the save-under surfaces, the frame's start and end, and
 //! `Update`'s axes.
 //!
-//! The class stays C++ (`ee/RTSMouse.h`: EEMouse derives from it); its plain members are the record
-//! [`EeRtsMouseFields`], a base of the class; the position and the bounds stay C++ value classes (their storage is
-//! `ee_base::math`'s mirrors). The frame (the drawn position, the save-under records, the pointer slots) was Rust
-//! already (ee_render gfx mouse_frame.rs); the move's arithmetic too (gfx mouse.rs). Every other C++ call (the
-//! screen, the surfaces, the file system, the input devices) is a one-statement shim ([`MouseCpp`]); the surface
-//! reads are `EEGraphics.cpp`'s (graphics.rs).
+//! The class is `EEMouse` (`ee/EEMouse.h`: the original's pair EEMouse > RTSMouse folded into one class with no
+//! virtuals, scenario/RTS lane round 3); RTSMouse's plain members are the record [`EeRtsMouseFields`], its base;
+//! the position and the bounds stay C++ value classes (their storage is `ee_base::math`'s mirrors). The frame (the
+//! drawn position, the save-under records, the pointer slots) was Rust already (ee_render gfx mouse_frame.rs); the
+//! move's arithmetic too (gfx mouse.rs). Every other C++ call (the screen, the surfaces, the file system, the input
+//! devices) is a one-statement shim of `EEGraphics.cpp` ([`MouseCpp`]); the surface reads are `EEGraphics.cpp`'s
+//! (graphics.rs).
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 use core::ptr::{addr_of, read_volatile};
@@ -18,7 +19,7 @@ use ee_base::shim::ShimOut;
 
 use crate::rts::{EeCxxGfxMouseFrame, EeCxxTsSection};
 
-/// `RTSMouse`' plain members (`ee/RTSMouse.h`), in the class's order: a base of the class.
+/// `RTSMouse`' plain members (`ee/EEMouse.h`), in the class's order: the base of `EEMouse`.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsMouseFields {
