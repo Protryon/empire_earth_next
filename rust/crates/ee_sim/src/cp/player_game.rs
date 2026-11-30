@@ -25,10 +25,10 @@ use super::player_ops::{self as ops, cpev, plce, FavoriteClass};
 use super::save::{self, EeCpLoaded};
 use super::timers::{EE_CP_STATE_PUSH_PLAYER, EE_CP_STATE_PUSH_ZONE, EE_CP_STATE_ZONE, EE_CP_STATE_ZONES};
 use crate::app::capture_record;
+use crate::units::player_kind as pk;
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_WRITE_LONG,
 };
-use crate::units::player_kind as pk;
 use crate::world::player_fields::EeUnitsPlayerSaved;
 use crate::world::tech_view::NodeView;
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
@@ -818,7 +818,7 @@ pub unsafe extern "C" fn ee_cp_pl_units_swapped(player: u64, swaps: *const EeCpU
             unsafe { pg::ee_cp_centers_adopt(&cp.ctx, w.new) };
         }
     }
-    pk::own_units_swapped(player, swaps.as_ptr(), swaps.len(), vector);
+    pk::own_units_swapped(player, swaps.as_ptr() as *const c_void, swaps.len(), vector);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.

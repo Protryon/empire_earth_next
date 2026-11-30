@@ -15,8 +15,7 @@ use super::player_lists::EeUnitsPlayerLists;
 use crate::tech::nodes::EeCxxTechTree;
 use crate::units::obj_fields::EeCxxPlayer;
 use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit,
-    EeCxxUnitClassUpgrade, EeCxxUnitSet,
+    EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
 use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
