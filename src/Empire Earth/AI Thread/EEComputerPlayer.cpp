@@ -63,23 +63,6 @@ const UString EEComputerPlayer::sCPUOnlyFlag("EEComputerPlayer-CPU Only Flag");
 
 static_assert(sizeof(EeCpBehavior) == sizeof(EECPBehavior), "ee_sim::cp::init reads gCPBehaviors as EeCpBehavior");
 
-void EEComputerPlayer::DetachUnitFromAI(EEComplexUnit* inUnit) { ee_cp_pl_detach_unit(EECP_UNIT(inUnit)); }
-
-void EEComputerPlayer::UnitCompleted(EEComplexUnit* inUnit) { ee_cp_pl_unit_completed(EECP_THIS, EECP_UNIT(inUnit)); }
-
-
-void EEComputerPlayer::DamageTaken(long inPlayer, long inAmount, EEUnit* inUnit) { ee_cp_pl_damage_taken(EECP_THIS, inPlayer, inAmount, EECP_UNIT(inUnit)); }
-
-void EEComputerPlayer::FlareReceived(EEPlayer* inFrom, const U2DPoint<long>& inTile)
-{
-    ee_cp_pl_flare(EECP_THIS, (uint64_t)(uintptr_t)inFrom, inTile.mX, inTile.mY);
-}
-
-void EEComputerPlayer::UnitsSwapped(std::vector<EEPUnitSwap>& ioSwaps)
-{
-    ee_cp_pl_units_swapped(EECP_THIS, reinterpret_cast<const EeCpUnitSwap*>(ioSwaps.data()), ioSwaps.size(), (uint64_t)(uintptr_t)&ioSwaps);
-}
-
 // port: set by EEWorld::CreatePlayers while it repairs the players of a loaded game from save version 0.260 on; the
 // computer players' managers are then restored after every player's RepairPointers, not after their own (seed 3's
 // 1350 s save: player 3's attack sub group lost its task's town, player 2 having been repaired first)
@@ -96,16 +79,6 @@ void EEComplexUnit::QueueGoal(EEUnitGoal* inGoal, long inItem)
     this->RefreshGoals();
     ee_units_unit_refresh_active_goal((uint64_t)(uintptr_t)this);
 }
-
-void EEComputerPlayer::UnitStranded(EEComplexUnit* inUnit) { ee_cp_pl_unit_stranded(EECP_THIS, EECP_UNIT(inUnit)); }
-
-void EEComputerPlayer::UnitPlaced(EEComplexUnit* inUnit) { ee_cp_pl_unit_placed(EECP_THIS, EECP_UNIT(inUnit)); }
-
-void EEComputerPlayer::UnitTaken(RTSUnit* inUnit, bool inSwapped) { ee_cp_pl_unit_taken(EECP_THIS, EECP_UNIT(inUnit), inSwapped); }
-
-void EEComputerPlayer::UnitGoalDone(EEComplexUnit* inUnit) { ee_cp_pl_unit_goal_done(EECP_THIS, EECP_UNIT(inUnit)); }
-
-bool EEComputerPlayer::AvoidsEnemies(EEComplexUnit* inUnit) { return ee_cp_pl_avoids_enemies(EECP_THIS, EECP_UNIT(inUnit)); }
 
 // the after-load fixups of player_game.rs: inCall(inBox) at the loaded game's first tick
 // the lobby's difficulty (ee_ai personality.rs: the cheats it keeps; was EECPTrace.cpp's)
@@ -154,24 +127,8 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_KILL: theComplex->Kill(true, false, false);
         return 0;
     case EE_CP_PLAYER_IS_TRANSPORT: return theUnit->mUnitClass->IsTransport() ? 1 : 0;
-    case EE_CP_PLAYER_BASE_ADD_RESOURCE: thePlayer->EEPlayer::AddResource((long)v[0], (long)v[1]);
-        return 0;
-    case EE_CP_PLAYER_BASE_CAN_PRODUCE:
-        return thePlayer->EEPlayer::CanProduce((long)v[0], (long)v[1], (long)v[2], v[3] != 0, (long)v[4], reinterpret_cast<UWideString*>((uintptr_t)inA)) ? 1 : 0;
-    case EE_CP_PLAYER_BASE_UNIT_COMPLETED: thePlayer->EEPlayer::UnitCompleted(theComplex);
-        return 0;
-    case EE_CP_PLAYER_BASE_UNIT_PLACED: thePlayer->EEPlayer::UnitPlaced(theComplex);
-        return 0;
-    case EE_CP_PLAYER_BASE_UNIT_TAKEN: thePlayer->EEPlayer::UnitTaken(static_cast<RTSUnit*>(theUnit), v[0] != 0);
-        return 0;
-    case EE_CP_PLAYER_BASE_DAMAGE_TAKEN: thePlayer->EEPlayer::DamageTaken((long)v[0], (long)v[1], theUnit);
-        return 0;
     case EE_CP_PLAYER_IS_ALLY: return thePlayer->IsAlly(reinterpret_cast<EEPlayer*>((uintptr_t)inA)) ? 1 : 0;
     case EE_CP_PLAYER_EPOCH_MEDIA: static_cast<EETechTreeEpoch*>(thePlayer->mTechnologies->Get((long)v[0]))->EpochWalk(EeTechEpochOp::MediaOfKind, 7, v[1] != 0, (EEComplexUnit*)ee_gamecpp_tech_tree_player(thePlayer->mTechnologies->Get((long)v[0])->mTree));
-        return 0;
-    case EE_CP_PLAYER_BASE_EPOCH_MEDIA_LOADED: thePlayer->EEPlayer::EpochMediaLoaded((long)v[0]);
-        return 0;
-    case EE_CP_PLAYER_BASE_EPOCH_MEDIA_UNLOADED: thePlayer->EEPlayer::EpochMediaUnloaded((long)v[0]);
         return 0;
     case EE_CP_PLAYER_EPOCH_RESEARCH: if (EETechTreeNode* theNode = thePlayer->mTechnologies->Get((long)v[0])) if (theNode->mLists != 0) static_cast<EETechTreeEpoch*>(theNode)->ResearchKind(7, true);
         return 0;
@@ -181,22 +138,13 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_CIV_STORE: thePlayer->mCivilizationFile = sCivName;
         return 0;
     case EE_CP_PLAYER_SPACE_MAP: return gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
-    case EE_CP_PLAYER_BASE_UNITS_SWAPPED: thePlayer->EEPlayer::UnitsSwapped(*reinterpret_cast<std::vector<EEPUnitSwap>*>((uintptr_t)inA));
-        return 0;
-    case EE_CP_PLAYER_BASE_CLEAR: thePlayer->EEPlayer::Clear();
-        return 0;
-    case EE_CP_PLAYER_BASE_REPAIR: return thePlayer->EEPlayer::RepairPointers((unsigned long)v[0], (unsigned long)v[1]);
     case EE_CP_PLAYER_DEFER_RESTORE: return gDeferComputerPlayerRestore ? 1 : 0;
     case EE_CP_PLAYER_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theComplex, (long)v[0]) ? 1 : 0;
     case EE_CP_PLAYER_ADD_STRANDED: ee_units_lists_add(static_cast<EEPlayer*>(thePlayer)->mLists, EE_UNITS_LISTS_STRANDED, (int64_t)(uintptr_t)(void*)theUnit);
         return 0;
     case EE_CP_PLAYER_QUEUE_LOCATION: theComplex->QueueGoal(EEUGRust::NewLocation(io->f[0], io->f[1], io->f[2], false, true, false, 0.0f, false, false), 0);
         return 0;
-    case EE_CP_PLAYER_DETACH: thePlayer->DetachUnitFromAI(theComplex);
-        return 0;
     case EE_CP_PLAYER_RESET_SOL: thePlayer->mTechnologies->Get(thePlayer->mTechnologies->mCurrentEpoch)->mCurrentSOL = 0;
-        return 0;
-    case EE_CP_PLAYER_BASE_EPOCH_REACHED: thePlayer->EEPlayer::EpochReached((long)v[0]);
         return 0;
     case EE_CP_PLAYER_EPOCH_SPAN: return gWorld.mGameOptions.mEpochEnd - gWorld.mGameOptions.mEpochStart + 1;
     case EE_CP_PLAYER_RANDOM_RANGE: return gPhysics->GetRandom((long)v[0], (long)v[1]);
@@ -205,12 +153,6 @@ extern "C" int64_t ee_cp_player_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_PLAYER_FILE_OPEN: return reinterpret_cast<FSFile*>((uintptr_t)inA)->GetIsOpen() ? 1 : 0;
     case EE_CP_PLAYER_SAVE_PRIMITIVE: return (int64_t)(uintptr_t)&EESaveFilePrimitive;
     case EE_CP_PLAYER_EPOCH_COUNT: return (long)ee_tech_epoch_count();
-    case EE_CP_PLAYER_BASE_TAKE_RESOURCE: thePlayer->EEPlayer::TakeResource((long)v[0], (long)v[1]);
-        return 0;
-    case EE_CP_PLAYER_BASE_PAY: thePlayer->EEPlayer::Pay(reinterpret_cast<EETechnology*>((uintptr_t)inA), (long)v[0], io->f[0]);
-        return 0;
-    case EE_CP_PLAYER_BASE_PAY_IMPROVEMENT: thePlayer->EEPlayer::PayImprovement(reinterpret_cast<EEUnitClass*>((uintptr_t)inA), (long)v[0]);
-        return 0;
     case EE_CP_PLAYER_CLASS_IS_BUILDING: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsBuilding() ? 1 : 0;
     case EE_CP_PLAYER_CLASS_IS_TRANSPORT: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsTransport() ? 1 : 0;
     case EE_CP_PLAYER_CLASS_IS_DROP_SITE: return reinterpret_cast<EEUnitClass*>((uintptr_t)inA)->IsDropSite() ? 1 : 0;

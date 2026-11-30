@@ -339,7 +339,7 @@ extern "C" int64_t ee_physcpp(EePhysCpp inOp, uintptr_t p, const int64_t* a, con
     // a player
     case O::PlayerAddPendingUnits: PL->AddPendingUnits(0, 1);
         break;
-    case O::PlayerUnitsSwapped: PL->UnitsSwapped(((EEPhysics*)a[0])->mUnitSwaps);
+    case O::PlayerUnitsSwapped: ee_units_player_units_swapped_kind(PL, ((EEPhysics*)a[0])->mUnitSwaps.data(), ((EEPhysics*)a[0])->mUnitSwaps.size(), &((EEPhysics*)a[0])->mUnitSwaps);
         break;
     case O::PlayerAvailablePoints: return static_cast<unsigned long>(PL->mCivilization.GetAvailablePoints());
     case O::PlayerSavedGroupLast: return ee_units_stats_value(PL->mSavedGroups.mStats, (unsigned long)a[0], 1);

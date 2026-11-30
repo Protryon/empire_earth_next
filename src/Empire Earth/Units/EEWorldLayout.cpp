@@ -98,6 +98,7 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassLinks),
         EE_RECORD_BASE(EEUnitClassUpgrade, EeUnitsUnitClassUpgradeLinks),
         EE_RECORD_BASE(EEUnitClassUpgrade, EeUnitsUnitClassUpgradeFields),
+        EE_RECORD_BASE(EEPlayer, EeUnitsPlayerKind),
         EE_RECORD_BASE(EEPlayer, EeUnitsRtsPlayerFields),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerSaved),
         EE_RECORD_BASE(EEPlayer, EeUnitsPlayerFields),

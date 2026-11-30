@@ -177,7 +177,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcLastLinked: return P64(UC->GetLastLinked((EEComplexUnit*)a[0]));
     // the players
     case O::PlCanAfford: return PL->CanAfford((EETechnology*)a[0], (long)a[1], (long)a[2]);
-    case O::PlPay: PL->Pay((EETechnology*)a[0], (long)a[1], f[0]);
+    case O::PlPay: ee_units_player_pay(PL, (EETechnology*)a[0], (long)a[1], f[0]);
         break;
     case O::PlAddWonder: PL->AddWonder((EEComplexUnit*)a[0], a[1] != 0);
         break;

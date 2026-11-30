@@ -254,7 +254,7 @@ static EETechTreeNode* NodeOf(void* inPlayer, int32_t inTechnology) { return sta
 
 extern "C" uint8_t ee_units_host_can_produce(void* inPlayer, int32_t inTechnology)
 {
-    return static_cast<EEPlayer*>(inPlayer)->CanProduce(inTechnology, 0x20, 1, true, 3, NULL) ? 1 : 0;
+    return ee_units_player_can_produce(static_cast<EEPlayer*>(inPlayer), inTechnology, 0x20, 1, true, 3, NULL) ? 1 : 0;
 }
 
 extern "C" void ee_units_host_unit_add_farm_target(uint32_t inUnit, uint32_t inTarget)

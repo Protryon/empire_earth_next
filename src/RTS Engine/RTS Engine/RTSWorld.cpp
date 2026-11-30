@@ -36,8 +36,7 @@ extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(RTSWorld* inWorld) { return inWorld; }
 bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
 void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
-void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { delete inPlayer; }
-void ee_rtswcpp_player_clear(EEPlayer* inPlayer) { inPlayer->Clear(); }
+void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
 void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
 RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }

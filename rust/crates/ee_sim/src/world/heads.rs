@@ -21,6 +21,7 @@ use crate::tech::area_effect::{
 use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
 use crate::units::player_civ::EeGameCivFields;
 use crate::units::player_events::EeUnitsPlayerEventList;
+use crate::units::player_kind::EeUnitsPlayerKind;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
 use crate::world::map_fields::EeUnitsRtsMapFields;
@@ -82,14 +83,15 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEPlayer : EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields, EeUnitsPlayerObjects,
-    /// EeUnitsPlayerNames` (virtual: a vtable first), then its four members, each a record (player/tech round 8:
+    /// `EEPlayer : EeUnitsPlayerKind, EeUnitsRtsPlayerFields, EeUnitsPlayerSaved, EeUnitsPlayerFields,
+    /// EeUnitsPlayerObjects, EeUnitsPlayerNames` (player/tech round 9: no vtable, its kind where the vtable pointer
+    /// was), then its four members, each a record (player/tech round 8:
     /// `mUnitBuckets`, `mCivilization`, `mSavedGroups`, `mEvents`): the whole class, so `size_of::<PlayerHead>()` is
     /// `sizeof(EEPlayer)` ([`PLAYER_SIZE`], checked at start-up). Rust reads a player's records at these offsets
     /// (`PlayerView`, `objects_of`).
     pub struct PlayerHead for "EEPlayer" {
-        head { vptr: VTablePointer }
         records {
+            kind: EeUnitsPlayerKind,
             rts: EeUnitsRtsPlayerFields,
             saved: EeUnitsPlayerSaved,
             fields: EeUnitsPlayerFields,
@@ -104,10 +106,10 @@ ee_base::record_head! {
 }
 
 impl Default for PlayerHead {
-    /// a null vtable pointer and default records (the test fakes embed a head at offset 0)
+    /// a plain kind and default records (the test fakes embed a head at offset 0)
     fn default() -> Self {
         PlayerHead {
-            vptr: VTablePointer(std::ptr::null()),
+            kind: Default::default(),
             rts: Default::default(),
             saved: Default::default(),
             fields: Default::default(),

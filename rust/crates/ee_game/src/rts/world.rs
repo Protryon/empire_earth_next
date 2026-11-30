@@ -16,7 +16,7 @@ ee_base::cpp_shims! {
     fn player_is_active(player: usize) -> bool = ee_rtswcpp_player_is_active;
     fn player_recount(player: usize) = ee_rtswcpp_player_recount;
     fn player_delete(player: usize) = ee_rtswcpp_player_delete;
-    fn player_clear(player: usize) = ee_rtswcpp_player_clear;
+    fn player_clear(player: usize) = ee_units_player_clear;
     fn player_checksum(player: usize, checksum: usize) = ee_rtswcpp_player_checksum;
     fn player_unit(player: usize, id: c_ulong) -> usize = ee_rtswcpp_player_unit;
     fn map_delete(map: usize) = ee_rtswcpp_map_delete;
