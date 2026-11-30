@@ -1,6 +1,6 @@
 //! The kinds of every Rust-made RefCount (R6 WON lobby and network round 45): the 32 bits after the count in a
 //! RefCount whose vtable pointer is NULL, read by `ee_won_gstr_free` (ee_won_gui guistrobj.rs) to free it by its
-//! maker. The GUI's kinds (0-11) and the network's (from 32) were constants in seven modules of two crates, kept
+//! maker. The GUI's kinds (0-25) and the network's (from 32) were constants in seven modules of two crates, kept
 //! apart by an assert; one network completion once took the GUI's kind 6 and was freed as a component. They are
 //! one enum here, in the lower crate both read: two kinds with the same number fail the build (E0081).
 
@@ -28,6 +28,27 @@ pub enum EeWonRcKind {
     TabBar = 10,
     /// a Rust-made text list item (ee_won_gui compmade.rs)
     TextItem = 11,
+    /// a Rust-made layout (ee_won_gui layoutobj.rs, R6 WON GUI round 49)
+    Layout = 12,
+    /// a Rust-made text segment (ee_won_gui compmade.rs)
+    Segment = 13,
+    /// Rust-made component classes (compmade.rs `EeWonMadeClass`, R6 WON GUI round 49)
+    Viewport = 14,
+    Scroller = 15,
+    Tip = 16,
+    /// a Rust-made tree item (ee_won_gui compmade.rs)
+    TreeItem = 17,
+    /// a cursor handle (ee_won_gui cursorobj.rs)
+    Cursor = 18,
+    /// a native image's display context (ee_won_gui imgobj.rs)
+    Context = 19,
+    /// more Rust-made component classes (compmade.rs `EeWonMadeClass`)
+    Rectangle = 20,
+    Rectangle3D = 21,
+    Image = 22,
+    Label = 23,
+    Splitter = 24,
+    MultiListHeader = 25,
     /// a network completion (opobj.rs)
     Completion = 32,
 }

@@ -53,6 +53,15 @@ const _: () = {
     assert!(EeWonMadeClass::Container as u32 == K::Container.raw());
     assert!(EeWonMadeClass::Button as u32 == K::Button.raw());
     assert!(EeWonMadeClass::TabBar as u32 == K::TabBar.raw());
+    assert!(EeWonMadeClass::Viewport as u32 == K::Viewport.raw());
+    assert!(EeWonMadeClass::Scroller as u32 == K::Scroller.raw());
+    assert!(EeWonMadeClass::Tip as u32 == K::Tip.raw());
+    assert!(EeWonMadeClass::Rectangle as u32 == K::Rectangle.raw());
+    assert!(EeWonMadeClass::Rectangle3D as u32 == K::Rectangle3D.raw());
+    assert!(EeWonMadeClass::Image as u32 == K::Image.raw());
+    assert!(EeWonMadeClass::Label as u32 == K::Label.raw());
+    assert!(EeWonMadeClass::Splitter as u32 == K::Splitter.raw());
+    assert!(EeWonMadeClass::MultiListHeader as u32 == K::MultiListHeader.raw());
 };
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -519,7 +528,7 @@ pub(crate) unsafe fn free_text_item(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
-pub const EE_WON_RC_SEGMENT: u32 = 13;
+pub const EE_WON_RC_SEGMENT: u32 = ee_won_net::rckind::EeWonRcKind::Segment.raw();
 
 /// A Rust-made `TextSegment`: RefCount's head, then `mText` (the held text), `mColor`, `mFont` (held) and
 /// `mLineBreak` at the offsets the text area reads (gamewin.rs `EeWonSegAt`). With no vtable it is no link: the only
@@ -572,7 +581,7 @@ pub(crate) unsafe fn free_segment(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
-pub const EE_WON_RC_TREE_ITEM: u32 = 17;
+pub const EE_WON_RC_TREE_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TreeItem.raw();
 
 /// A Rust-made `TreeItem`: RefCount's head, ListItem's record, then `mNode` (its Rust row), as the class.
 #[repr(C)]
