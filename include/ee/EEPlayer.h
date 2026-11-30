@@ -277,8 +277,6 @@ public:
     // EEHumanPlayer.cpp, the first unit in link order that emits EEPlayer's vtable without overriding them)
     // +0x50 (EEComplexUnit::QueueResearch compares GetHeroCount(1, 1) with mHeroLimit: a count) (provisional name)
     long GetHeroCount(bool inByClass, bool inRequests);    // (bools: 0x164223 reads bytes; EEComputerPlayer 0x2e248 stores them as bytes)
-    void NoticeTargetPlayer(EEPlayer* inPlayer, bool inFlag) {}  // +0x58 0x163d6f (EESMEffect 0x1be94e passes (another player, false); 0x55cee tests a byte; ret 8: EEComputerPlayer 0x2dca6 forwards both)
-    void Virtual60() {}               // +0x60
     long ScaleCost(long inCost);  // +0x6c 0xa549a (its own: the cost)
     // +0x70 0x164bea (ret 0xc): reads inUnit's mStats/mUnitClass and inOther's class, then 0x16542e (provisional name)
     bool CanAffordRepair(EEUnit* inUnit, EEUnit* inOther, unsigned long inValue);  // (bool: EEUGBuildRepair::EvaluateCondition tests al)
@@ -289,7 +287,6 @@ public:
     // inline: inPlayer is this player or not at war with it (EECPCombatManager::IsValidTarget 0x473684 compares the
     // result as a byte: `cmp al, bl` for `== false`) (provisional name)
     bool IsAlly(EEPlayer* inPlayer) { return inPlayer == this || this->mEnemies[inPlayer->mPlayerID] == 0; }
-    long GetExtraPopulation(long inUnitClass) { return 1; }  // +0x78 0xa54a1 (`push 1; pop eax; ret 4`: a long, not a bool)
     // +0x7c 0x16528b (its own: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit; EECPCombatStrategy 0x771be)
     long GetPopulationLimit(long inArg);
     // +0x80 (conscription 0xafe5f) (provisional name)
@@ -300,9 +297,7 @@ public:
     int64_t Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t inB, bool inBase = false);
     void PlayAcknowledgement(EEComplexUnit* inUnit);  // +0x8c 0x167f10 (a unit of the group the messages act on)
     void UpdatePlayer();            // +0x94
-    long FinishUnitsLoad(long inMajorVersion, long inMinorVersion);  // +0xa0 0x1690a5 (each unit's slot +0x6c; returns 0)
     void SuggestRecomputeAllAreaEffects();  // +0xbc
-    void WonderStarted(EEComplexUnit* inUnit) {}  // +0xd4 (ret 4: EEComputerPlayer 0x3f7ba)
     bool AdvanceImprovement(unsigned long inUnitType);  // +0xd8 0x16964a (ret 4; ComputeLoadDistance passes mQueuedImprovements's key, tests al)
 
     // 0x16ae11: with inUnit and inFlag set, calls slot 0x24 of +0x9ac; the hot-key events call it with (0, true)

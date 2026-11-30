@@ -1117,8 +1117,6 @@ int64_t EEPlayer::Dispatch(int32_t inOp, void* inObject, int64_t inA, int64_t in
 
 void EEPlayer::PlayAcknowledgement(EEComplexUnit* inUnit) { ee_units_selection(this, 9, inUnit, 0, NULL, 0, false, false); }
 
-long EEPlayer::FinishUnitsLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_player_rest(this, EE_UNITS_PLAYER_REST_FINISH_UNITS_LOAD, 0, inMajorVersion, inMinorVersion); }
-
 bool EEPlayer::AdvanceImprovement(unsigned long inUnitType) { return ee_units_player_econ(EEPlayerRefs(this), EE_UNITS_ECON_ADVANCE_IMPROVEMENT, NULL, (int32_t)inUnitType, 0, 0, 0, 0, 0.0f, NULL) != 0; }
 
 void EEPlayer::AddConstructionSite(EEComplexUnit* inUnit)

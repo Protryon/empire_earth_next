@@ -307,7 +307,7 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_HEAL_BETWEEN: return ::gWorld.GetEffectManager()->CreateEffectBetweenUnits(theUnit, EEUcObject<EEUGRust>((uint64_t)inB)->GetHealTarget(), EEUcObject<EEGraphicEffect>(inA), EEUcObject<EEEffectHandle>((uint64_t)inC)) != 0;
     case EE_UNITS_UC_HEAL_ON_TARGET: return ::gWorld.GetEffectManager()->CreateUnitEffect(EEUcObject<EEUGRust>((uint64_t)inB)->GetHealTarget(), EEUcObject<EEGraphicEffect>(inA), EEUcObject<EEEffectHandle>((uint64_t)inC), false, 0, 0) != 0;
     // ProduceUnit's (uc_produce.rs; inA a class, a goal or a unit)
-    case EE_UNITS_UC_EXTRA_POPULATION: return theUnit->GetPlayer()->GetExtraPopulation((long)inB);
+    case EE_UNITS_UC_EXTRA_POPULATION: return 1;   // EEPlayer::GetExtraPopulation (player/tech round 9: never overridden, always 1)
     case EE_UNITS_UC_POPULATION_LIMIT: return theUnit->GetPlayer()->GetPopulationLimit(0);
     case EE_UNITS_UC_TOTAL_POPULATION: return (long)ee_units_player_econ(EEPlayerRefs(theUnit->GetPlayer()), EE_UNITS_ECON_TOTAL_POPULATION, NULL, true, false, 0, 0, 0, 0.0f, NULL);
     case EE_UNITS_UC_CLASS_IS_AIRCRAFT: return EEUcObject<EEUnitClass>(inA)->IsAircraft();
