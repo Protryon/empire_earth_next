@@ -425,6 +425,11 @@ mod tests {
     #[test]
     #[should_panic(expected = "no C++")]
     fn the_host_is_the_cpp() {
-        Host.multiplayer();
+        Host.string(1);
+    }
+
+    #[test]
+    fn no_communications_is_no_multiplayer_session() {
+        assert!(!Host.multiplayer());
     }
 }
