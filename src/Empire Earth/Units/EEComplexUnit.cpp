@@ -889,7 +889,7 @@ bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUni
 
 extern GEViewport gViewport;
 
-// ghost_view.rs reads and stores the ghost's record one pointer past the ghost (after the vtable pointer)
+// ghost_view.rs reads and stores the ghost's record at the ghost's address (its first base, no vtable)
 static const bool sGhostFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsGhostFields*>(reinterpret_cast<EEGhostUnit*>(0x1000))) == 0x1000) || (ESVerify(__FILE__, __LINE__, "the ghost's record is at its start"), false);
 
 template <class T> static T* EEGhostObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
@@ -932,7 +932,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
     case EE_UNITS_GHOST_VIEW_CONTAINS: return gViewport.GetViewRectangle().Contains(*theLocation);
     case EE_UNITS_GHOST_SET_CHANGED: gGhostUnitsChanged = inB != 0; return 0;
-    case EE_UNITS_GHOST_GHOST_AT: return (uint64_t)(uintptr_t)(EEGhostUnit*)ee_app_ghost_at((size_t)inB);
     case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
     case EE_UNITS_GHOST_GET_MODEL: theGhost->GetModel(); return 0;
     case EE_UNITS_GHOST_AIRPORT_TILE_SIZE: return EEUnitClassOfKind<EE_CLASS_KIND_BUILDING>(gUnitClassTable[kUnitTypeAirport])->GetTileSize();
@@ -955,7 +954,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_M_FREE_CAMERA: return gFreeCamera;
     case EE_UNITS_GHOST_M_SET_CLASS_MEDIA: theGhost->mPlayer->SetUnitClassMedia((long)inB, 0x7f); return 0;
     case EE_UNITS_GHOST_M_POST_LOAD: gDataPreLoading->PostLoadUnitClass(EEGhostObject<EEPlayer>(inA)->mPlayerID, (long)inB); return 0;
-    case EE_UNITS_GHOST_M_SHUTTING_DOWN: return ee_util_shutdown_in_progress() == true;
     case EE_UNITS_GHOST_M_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theGhost->mPlayer->mPlayerID, theGhost->mUnitClass->GetUnitType()); return 0;
     case EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA: theGhost->mPlayer->UnloadUnitClassMedia(theGhost->mUnitClass->GetUnitType()); return 0;
     case EE_UNITS_GHOST_M_READ_ULONG: return EEGhostObject<FSFile>(inA)->Read(*EEGhostObject<unsigned long>((uint64_t)inB));
