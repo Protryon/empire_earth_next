@@ -307,7 +307,8 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
 
 ## Round 21 (LLE/UI round 8: branch `rust-lleui8`, fork `rust-lleui8-a` (the UI control families), 2026-11-29)
 
-- First: origin/rust 7a92a3ff6 (WON lobby/net 44) merged; before the report origin/rust c1490ead0 (game core 22, player/tech 8, scenario 3).
+- First: origin/rust 7a92a3ff6 (WON lobby/net 44) merged; then c1490ead0 (game core 22, player/tech 8, scenario 3) and, before the report, 47576781c (units 18, WON GUI 48).
+- Gates on the tip: both builds 0/0, headers current, rust gate, gates.sh, oracle 2-7 identical, captures oracle/late/app/units PASS, saveload matrix PASS, scenario_check 28/28, sim_editor (re-baselined: two RTTI names) and --civbuilder, won_host_coverage, wontest, nettest, the editor and random-game (box select, orders) tours, harness self test.
 - The class families (common.md "Class families"):
   - RTSGraphics -> EEGraphics: **folded**. One class with no virtuals (ee/EEGraphics.h); its only base is the record EeRtsGraphicsFields (rts graphics.rs: RTSGraphics' members, then EEGraphics' mMessageQueueDone and mLockMode, and the render objects' list as kinds). The six overridden slots are direct Rust calls (gamecpp graphics.rs -> rts graphics.rs); EEGraphicsOp's member cases (lock mode, queue-done event, posts, the base calls) are record reads and ee_base ts calls. RTSGraphics.h and RTSGraphics.cpp are gone (Main and the GraphicsCpp shims are EEGraphics.cpp's; the harness's frame cap names `?Main@EEGraphics@@SAKPEAX@Z`). -529 C++ lines with the render objects.
   - RTSRenderObject's passes (EERenderObject and EEROEffects, EEROTerrain, EEROGroundShadows, EEROUnits, EEROWater, EEROUserInterface): **deleted**, a kind list (rts render_objects.rs: each pass a match on (kind, slot) over gamecpp's bodies; the terrain's grid mode and the UI's manager its state). The six render object globals (gU56534C..gU565360) are gone; the screens' and the editor's graphics posts are Rust (screens gfx_direct.rs, editor_sefmx.rs `record`), their 17 C++ shims and 5 host cases gone.
@@ -316,5 +317,5 @@ GEBitmap` into a record's pointer, and the game-state shims (gWorld, players, un
   - EEUIBUpgrade (3): **devirtualized** (fork A: upgrade_ffi.rs ee_screens_upk_virtual). +13 lines.
   - UIListBox (6) and EEUIShell (12): not this round (UIListBox<T> is a template over the line type, its base virtuals are called qualified by the WON and editor hosts, and lle cannot reach ee_game without a registration).
 - Twenty one-statement ee_screenscpp_* shims over Rust exports answered in Rust (screens cpp_direct.rs). -20 lines.
-- Measure: against origin/rust c1490ead0, 60,673 / 56 -> 60,103 / 55 C++ lines / files (-570 / -1), classes 633 -> 622.
+- Measure: against origin/rust 47576781c, 60,016 / 56 -> 59,446 / 55 C++ lines / files (-570 / -1), classes 632 -> 621; code -289, shim -228, logic -61; extern_c +3, unsafe +34. Ten headers and one unit deleted.
 - Left: UIListBox, EEUIShell, the easy lle families (UMemoryPool, USingleton: their vtables are in other lanes' records), Graphics Engine.cpp, EEScreens.cpp, User Interface.cpp, EEUserInterface.cpp's other host cases, the Rust-only `extern "C"` exports the deleted classes left (gamecpp's ro_* and gfx_* now plain functions; more in screens).
