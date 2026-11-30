@@ -45,7 +45,8 @@ thread_local! {
 
 /// The ghost's player's `mPlayerID` (`%ld`).
 fn player_id(ghost: u64) -> c_long {
-    let fields = (ghost as usize + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields;
+    // the record is the ghost's first base, at offset 0 (units round 19: no vtable)
+    let fields = ghost as usize as *const EeUnitsGhostFields;
     // SAFETY: the live ghost's record and its live player, on the simulation thread
     unsafe {
         let t = WorldRead::begin();

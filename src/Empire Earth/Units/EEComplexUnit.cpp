@@ -890,7 +890,7 @@ bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUni
 extern GEViewport gViewport;
 
 // ghost_view.rs reads and stores the ghost's record one pointer past the ghost (after the vtable pointer)
-static const bool sGhostFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsGhostFields*>(reinterpret_cast<EEGhostUnit*>(0x1000))) == 0x1000 + sizeof(void*)) || (ESVerify(__FILE__, __LINE__, "the ghost's record follows its vtable pointer"), false);
+static const bool sGhostFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsGhostFields*>(reinterpret_cast<EEGhostUnit*>(0x1000))) == 0x1000) || (ESVerify(__FILE__, __LINE__, "the ghost's record is at its start"), false);
 
 template <class T> static T* EEGhostObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
@@ -909,7 +909,7 @@ void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UN
 
 // ghost_scratch_view.rs keeps the scratch values (the gate preview's tiles, the turned transformation, the checksum
 // text): it reads mTransformation right after the record and the checksum's Rust set after its vtable pointer
-static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(void*) + sizeof(EeUnitsGhostFields), "the transformation follows the record");
+static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "the transformation follows the record");
 static_assert(offsetof(ESChecksum, mRust) == sizeof(void*), "the checksum's set follows its vtable pointer");
 
 // The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
