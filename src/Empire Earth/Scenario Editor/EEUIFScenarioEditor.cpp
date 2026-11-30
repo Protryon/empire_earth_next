@@ -861,11 +861,6 @@ namespace {
 
 EEUIFScenarioEditor* SearEditor() { return gUIManager->GetScenarioEditorForm(); }
 
-UWideString SearBytes(const void* inBytes, int32_t inLength)
-{
-    return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
-}
-
 // the point a pick or ground read takes, its tile's coordinates, the screen line and its ground location (the
 // originals' locals)
 GE2DPoint sSearPoint;
@@ -882,7 +877,6 @@ float sSearT = 0.0f;
 extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     void** theOut = static_cast<void**>(p[2]);
-    EESMArea* theArea = static_cast<EESMArea*>(p[0]);
     switch (inOp) {
     case EE_SCREENS_SEAR_OP_NAMES: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_AREAS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0]))); return 0;
     case EE_SCREENS_SEAR_OP_HIGHLIGHT: SearEditor()->GetBrushGroup()->SetIsHighlightShown(i[0] != 0); return 0;
@@ -891,22 +885,7 @@ extern "C" int32_t ee_screenscpp_searx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEAR_OP_IN_VIEW: return gViewport.GetViewRectangle().Contains(i[0] ? gMouse->mPosition : GE2DPoint(f[0], f[1]));
     case EE_SCREENS_SEAR_OP_PAINT_CORNER: ee_screens_sew_area_corner(static_cast<EESEARust*>(p[0])->mAction, i[0], i[1]); return 0;
     case EE_SCREENS_SEAR_OP_PAINT_RELEASE: static_cast<EESEARust*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SEARX_AREA: *theOut = gWorld.mScenarioManager->GetArea((unsigned long)i[0]); return 0;
-    case EE_SCREENS_SEARX_NAME: return EESEWrite(p[2], i[3], theArea->mName);
-    case EE_SCREENS_SEARX_TEXT: return EESEWrite(p[2], i[3], theArea->mText);
-    case EE_SCREENS_SEARX_RECT + 0: f[0] = theArea->mFields.mRect.mLeft; return 0;
-    case EE_SCREENS_SEARX_RECT + 1: f[0] = theArea->mFields.mRect.mTop; return 0;
-    case EE_SCREENS_SEARX_RECT + 2: f[0] = theArea->mFields.mRect.mRight; return 0;
-    case EE_SCREENS_SEARX_RECT + 3: f[0] = theArea->mFields.mRect.mBottom; return 0;
-    case EE_SCREENS_SEARX_ANCHOR_X: return (int32_t)theArea->mFields.mAnchor.mX;
-    case EE_SCREENS_SEARX_ANCHOR_Y: return (int32_t)theArea->mFields.mAnchor.mY;
-    case EE_SCREENS_SEARX_HAS: return (theArea->mFields.mHasRectangle ? 1 : 0) | (theArea->mFields.mHasAnchor ? 2 : 0);
-    case EE_SCREENS_SEARX_SELECT_MODE: return (int32_t)theArea->mFields.mSelectMode;
-    case EE_SCREENS_SEARX_SET_NAME: theArea->mName = SearBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEARX_SET_TEXT: theArea->mText = SearBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEARX_GET_SELECTION: static_cast<UIComboBox*>(p[1])->GetCurrentSelection(theArea->mFields.mSelectMode); return 0;
-    case EE_SCREENS_SEARX_SET_RECT: ee_scenario_en_area_set_rectangle(theArea, f[0], f[1], f[2], f[3]); return 0;
-    case EE_SCREENS_SEARX_SET_ANCHOR: ee_scenario_en_area_set_anchor(theArea, i[0], i[1]); return 0;
+    case EE_SCREENS_SEARX_GET_SELECTION: static_cast<UIComboBox*>(p[1])->GetCurrentSelection(static_cast<EESMArea*>(p[0])->mFields.mSelectMode); return 0;
     case EE_SCREENS_SEARX_POINT: sSearPoint = i[0] != 0 ? gMouse->mPosition : GE2DPoint(f[0], f[1]); return 0;
     case EE_SCREENS_SEARX_XY_RESET: sSearX = sSearY = 0; return 0;
     case EE_SCREENS_SEARX_LOCATION_RESET: sSearLocation = GE3DPoint(); return 0;
@@ -1058,13 +1037,10 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
 // effect's objects, the effects' names
 extern "C" int32_t ee_screenscpp_seet(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
-    EESMEffect* theEffect = static_cast<EESMEffect*>(p[1]);
     switch (inOp) {
     case EE_SCREENS_SEET_OP_GET_NAMES:
         ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_USER_EFFECTS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[1])));
         return 0;
-    case EE_SCREENS_SEET_OP_OBJECT_COUNT: return (int32_t)theEffect->mObjects.mCount;
-    case EE_SCREENS_SEET_OP_OBJECT: return (int32_t)theEffect->mObjects.mData[(size_t)i[2]];
     }
     return SeetOp(inOp, SeetC{p[0], false}, p, i, f);
 }
@@ -1122,10 +1098,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_FORMAT_NUMBER: sprintf(sSeetText, SeetBytes(p[1], i[0]), (unsigned long)(uint32_t)i[1]); return 0;
     case EE_SCREENS_SEETX_FORMAT_FLOAT: sprintf(sSeetText, static_cast<const char*>(p[0]), (double)f[0]); return 0;
     case EE_SCREENS_SEETX_KEPT_TEXT: return EESEWrite(p[2], i[3], sSeetText);
-    case EE_SCREENS_SEETX_OBJECT: *theOut = gWorld.mScenarioManager->GetScenarioObject((unsigned long)(uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_OBJECT_NAME: return EESEWrite(p[2], i[3], static_cast<EESMObject*>(p[0])->mName);
-    case EE_SCREENS_SEETX_TRIGGER: *theOut = gWorld.mScenarioManager->GetTrigger((unsigned long)(uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_TRIGGER_NAME: return EESEWrite(p[2], i[3], static_cast<EESMTrigger*>(p[0])->mName);
     case EE_SCREENS_SEETX_CALAMITY: *theOut = EECalamityManager::GetInstance()->GetCalamityClass((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEETX_GRAPHIC: *theOut = EEGraphicEffect::Get((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_SETTABLE: return gCPBehaviors[i[0]].mIsSettable == true ? 1 : 0;
@@ -1152,36 +1124,6 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_CLASS_NAME_ID: return (int32_t)gUnitClassTable[i[0]]->mNameStringID;
     case EE_SCREENS_SEETX_TRIGGER_CALL: gUIManager->GetScenarioEditorForm()->TriggerCall((uint32_t)i[0]); return 0;
     case EE_SCREENS_SEETX_TRIGGER_BOX: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerBox(i[0] != 0); return 0;
-    case EE_SCREENS_SEETX_EFFECT_ENTRY: *theOut = gWorld.mScenarioManager->GetEffect((unsigned long)(uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_EFFECT_FIELDS: *theOut = &static_cast<EESMEffect*>(p[0])->mFields; return 0;
-    case EE_SCREENS_SEETX_CONDITION_ENTRY: *theOut = gWorld.mScenarioManager->GetCondition((unsigned long)(uint32_t)i[0]); return 0;
-    case EE_SCREENS_SEETX_CONDITION_FIELDS: *theOut = &static_cast<EESMCondition*>(p[0])->mFields; return 0;
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 0: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mNewName);
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 1: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mMessage);
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 2: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mFileName);
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 3: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mDescription);
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 4: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mText);
-    case EE_SCREENS_SEETX_EFFECT_TEXT + 5: return EESEWrite(p[2], i[3], static_cast<EESMEffect*>(p[0])->mName);
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 0: static_cast<EESMEffect*>(p[0])->mNewName = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 1: static_cast<EESMEffect*>(p[0])->mMessage = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 2: static_cast<EESMEffect*>(p[0])->mFileName = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 3: static_cast<EESMEffect*>(p[0])->mDescription = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 4: static_cast<EESMEffect*>(p[0])->mText = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_EFFECT_TEXT + 5: static_cast<EESMEffect*>(p[0])->mName = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_CONDITION_TEXT + 0: return EESEWrite(p[2], i[3], static_cast<EESMCondition*>(p[0])->mChatText);
-    case EE_SCREENS_SEETX_CONDITION_TEXT + 1: return EESEWrite(p[2], i[3], static_cast<EESMCondition*>(p[0])->mText);
-    case EE_SCREENS_SEETX_CONDITION_TEXT + 2: return EESEWrite(p[2], i[3], static_cast<EESMCondition*>(p[0])->mName);
-    case EE_SCREENS_SEETX_SET_CONDITION_TEXT + 0: static_cast<EESMCondition*>(p[0])->mChatText = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_CONDITION_TEXT + 1: static_cast<EESMCondition*>(p[0])->mText = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2: static_cast<EESMCondition*>(p[0])->mName = SeetBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SEETX_SET_OBJECTS:
-        ee_scenario_ids_assign(&static_cast<EESMEffect*>(p[0])->mObjects, std::vector<unsigned long>(static_cast<const uint32_t*>(p[1]), static_cast<const uint32_t*>(p[1]) + i[0]).data(), (size_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEETX_SM_SORT: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_SORT, (unsigned long)i[0], 0, 0, NULL); return 0;
-    case EE_SCREENS_SEETX_SM_MOVE: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_MOVE, (unsigned long)i[0], (unsigned long)(uint32_t)i[1], i[2] != 0, NULL); return 0;
-    case EE_SCREENS_SEETX_SM_DELETE: gWorld.mScenarioManager->DeleteEntry((unsigned long)i[0], (unsigned long)(uint32_t)i[1]); return 0;
-    case EE_SCREENS_SEETX_SM_DUPLICATE: gWorld.mScenarioManager->DuplicateEntry((unsigned long)i[0], (unsigned long)(uint32_t)i[1]); return 0;
-    case EE_SCREENS_SEETX_SM_NEW: gWorld.mScenarioManager->NewEntry((unsigned long)i[0]); return 0;
     case EE_SCREENS_SEETX_SHELL_OP: return (int32_t)EEUIShell::Op(static_cast<UIControl*>(p[0]), (uint32_t)i[0], (uint32_t)i[1]);
     case EE_SCREENS_SEETX_CLASS_CATEGORY: return (int32_t)gUnitClassTable[i[0]]->mCategory;
     case EE_SCREENS_SEETX_CLASS_SELECTABLE_AT: return gUnitClassTable[i[0]]->mIsScenarioSelectable == true;
@@ -1218,13 +1160,7 @@ namespace {
 
 EEUIFScenarioEditor* SeobEditor(void* inControl) { return static_cast<EEUIFScenarioEditor*>(static_cast<UIControl*>(inControl)->GetForm()); }
 
-UWideString SeobBytes(const void* inBytes, int32_t inLength)
-{
-    return UWideString(std::string(static_cast<const char*>(inBytes), (size_t)(inLength > 0 ? inLength : 0)).c_str());
-}
-
 std::vector<unsigned long> sSeobTypes;   // EE_SCREENS_SEOB_OP_UNIT_TYPES' kept unit types
-std::vector<unsigned long> sSeobUnits;   // EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS' kept units
 
 }   // namespace
 
@@ -1233,7 +1169,6 @@ std::vector<unsigned long> sSeobUnits;   // EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNI
 extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     void** theOut = static_cast<void**>(p[2]);
-    EESMObject* o = static_cast<EESMObject*>(p[0]);
     switch (inOp) {
     case EE_SCREENS_SEOB_OP_UNIT_SET_COUNT: return (int32_t)gUnitSetManager.GetSize();
     case EE_SCREENS_SEOB_OP_UNIT_SET_SHOWN: return gUnitSetManager.GetSet(i[0]) != NULL && gUnitSetManager.GetSet(i[0])->ShowInEditor() == true;
@@ -1259,14 +1194,6 @@ extern "C" int32_t ee_screenscpp_seobx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEOBX_TYPES_SORT: std::sort(sSeobTypes.begin(), sSeobTypes.end(), EESETSOUnitTypeNameLess()); return 0;
     case EE_SCREENS_SEOBX_TYPES_COUNT: return (int32_t)sSeobTypes.size();
     case EE_SCREENS_SEOBX_TYPES_AT: return (int32_t)sSeobTypes[(size_t)i[0]];
-    case EE_SCREENS_SEOBX_SET_PARENT: ee_scenario_en_object_set_parent(o, (long)i[1]); return 0;
-    case EE_SCREENS_SEOBX_SET_NAME: ee_scenario_en_object_set_name(o, &static_cast<const UWideString&>(SeobBytes(p[1], i[0]))); return 0;
-    case EE_SCREENS_SEOBX_SET_UNITS:
-        ee_scenario_ids_assign(&o->mUnits, std::vector<unsigned long>(static_cast<const uint32_t*>(p[1]), static_cast<const uint32_t*>(p[1]) + i[0]).data(), (size_t)i[0]);
-        return 0;
-    case EE_SCREENS_SEOBX_UNITS_GET: sSeobUnits.assign(o->mUnits.mData, o->mUnits.mData + o->mUnits.mCount); return 0;
-    case EE_SCREENS_SEOBX_UNITS_COUNT: return (int32_t)sSeobUnits.size();
-    case EE_SCREENS_SEOBX_UNITS_AT: return (int32_t)sSeobUnits[(size_t)i[0]];
     case EE_SCREENS_SEOBX_WORLD_UNIT: *theOut = static_cast<EEUnit*>(gWorld.GetUnit((unsigned long)(uint32_t)i[0])); return 0;
     case EE_SCREENS_SEOBX_SELECT_UNIT: SeobEditor(p[0])->SelectUnit(static_cast<EEUnit*>(p[1])); return 0;
     case EE_SCREENS_SEOBX_SELECTED_COUNT: return (int32_t) (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(static_cast<EEUIFScenarioEditor*>(static_cast<UIForm*>(p[0])))->mRust, -1);
@@ -1310,43 +1237,17 @@ UWideString sSetrText;   // the kept remove button's text (EE_SCREENS_SETRX_FORM
 extern "C" int32_t ee_screenscpp_setrx(uint32_t inOp, void* const* p, int32_t* i, float* f)
 {
     void** theOut = static_cast<void**>(p[2]);
-    EESMTrigger* t = static_cast<EESMTrigger*>(p[0]);
     switch (inOp) {
     case EE_SCREENS_SETR_OP_GET_NAMES: ee_scenario_en_list(gWorld.mScenarioManager, EE_SCENARIO_LS_NAMES, (unsigned long)(EE_SCENARIO_NAMES_TRIGGERS), 0, 0, &(*static_cast<std::vector<UWideString>*>(p[0]))); return 0;
     case EE_SCREENS_SETR_OP_NEW_EVENT: *static_cast<UIEvent**>(p[0]) = EECreateScreenEvent(EE_SCREENS_SE_TRIGGER_OPERATOR); return 0;
     case EE_SCREENS_SETR_OP_RELEASE_EVENT: static_cast<UIEvent*>(p[0])->Dereference(); return 0;
-    case EE_SCREENS_SETRX_SET_NAME: t->mName = SetrBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SETRX_SET_TEXT: t->mText = SetrBytes(p[1], i[0]); return 0;
-    case EE_SCREENS_SETRX_NAME: return EESEWrite(p[2], i[3], t->mName);
-    case EE_SCREENS_SETRX_TEXT: return EESEWrite(p[2], i[3], t->mText);
-    case EE_SCREENS_SETRX_CONDITION: *theOut = (void*)(intptr_t)ee_scenario_trigger_member(t, EE_SCENARIO_TRM_GET, 0, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
-    case EE_SCREENS_SETRX_CONDITION_VALUE: return (int32_t) static_cast<EeScenarioTConditionWrapper*>(p[0])->mValue;
-    case EE_SCREENS_SETRX_CONDITION_OPERATOR: return (int32_t) static_cast<EeScenarioTConditionWrapper*>(p[0])->mOperator;
-    case EE_SCREENS_SETRX_EFFECT: *theOut = (void*)(intptr_t)ee_scenario_trigger_member(t, EE_SCENARIO_TRM_GET, 1, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
-    case EE_SCREENS_SETRX_EFFECT_INDEX: return (int32_t) static_cast<EeScenarioTEffectWrapper*>(p[0])->mEffectIndex;
-    case EE_SCREENS_SETRX_EFFECT_OPERATOR: return (int32_t) static_cast<EeScenarioTEffectWrapper*>(p[0])->mOperator;
-    case EE_SCREENS_SETRX_SET_CONDITION_OPERATOR: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET_OPERATOR, 0, (int64_t)((unsigned long)i[0]), (long)i[1], 0); return 0;
-    case EE_SCREENS_SETRX_SET_EFFECT_OPERATOR: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET_OPERATOR, 1, (int64_t)((unsigned long)i[0]), (long)i[1], 0); return 0;
-    case EE_SCREENS_SETRX_DELETE_CONDITION: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_DELETE, 0, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
-    case EE_SCREENS_SETRX_DELETE_EFFECT: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_DELETE, 1, (int64_t)((unsigned long)i[0]), 0, 0); return 0;
     case EE_SCREENS_SETRX_FORMAT_REMOVE:
         sprintf(sSetrText, "%s %s", (const char*)SetrBytes(p[1], i[0]), (const char*)static_cast<UITextLabel*>(p[0])->GetText(0));
         return 0;
     case EE_SCREENS_SETRX_BUTTON_KEPT_TEXT: static_cast<UIButton*>(p[0])->SetText(sSetrText, gU531934); return 0;
-    case EE_SCREENS_SETRX_CONDITION_IS_OBJECT:
-        return gWorld.mScenarioManager->GetCondition((unsigned long)(uint32_t)i[0])->mFields.mType == EE_SCENARIO_SM_CONDITION_OBJECT;
-    case EE_SCREENS_SETRX_CONDITION_COUNT: return (int32_t)gWorld.mScenarioManager->GetCount(EE_SCENARIO_LIST_CONDITIONS);
     case EE_SCREENS_SETRX_TRIGGER_TAB: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerTab(); return 0;
     case EE_SCREENS_SETRX_RADIO_CHECK: static_cast<UIRadioButton*>(p[0])->Check(); return 0;
     case EE_SCREENS_SETRX_COMBO_LABEL_TEXT: static_cast<UITextLabel*>(static_cast<UIComboBox*>(p[0])->GetTextLabel())->SetText(SetrBytes(p[1], i[0])); return 0;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_CONDITIONS: return (int32_t)t->mConditions.mCount;
-    case EE_SCREENS_SETRX_GET + EE_SCREENS_SETR_V_EFFECTS: return (int32_t)t->mEffects.mCount;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_ON: t->mFields.mIsOn = i[0] != 0; return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_DURATION: t->mFields.mConditionDuration = (unsigned long)(long)i[0]; return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_LOOPING: t->mFields.mIsLooping = i[0] != 0; return 0;
-    case EE_SCREENS_SETRX_SET + EE_SCREENS_SETR_V_CINEMATIC: t->mFields.mIsInCinematic = i[0] != 0; return 0;
-    case EE_SCREENS_SETRX_SET_CONDITION: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET, 0, (int64_t)((unsigned long)i[0]), i[1] != 0, (int64_t)((unsigned long)i[2])); return 0;
-    case EE_SCREENS_SETRX_SET_EFFECT: ee_scenario_trigger_member(t, EE_SCENARIO_TRM_SET, 1, (int64_t)((unsigned long)i[0]), (int64_t)(unsigned long)((long)i[1]), (int64_t)((unsigned long)i[2])); return 0;
     }
     return 0;
 }

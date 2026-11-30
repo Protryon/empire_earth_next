@@ -16,6 +16,7 @@
 
 use core::ffi::{c_long, c_ulong, c_void};
 
+use ee_sim::scenario::elements::EESMEffect;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::comboobj::EeUiComboCall;
 use ee_ui::controlobj::EeUiControlCall;
@@ -285,6 +286,18 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 }
             }
             0
+        }
+        // the effect's objects (the effect screen's only: its record's list)
+        EE_SCREENS_SEET_OP_OBJECT_COUNT if !condition => {
+            // SAFETY: p1 is the live effect
+            unsafe { ee_sim::scenario::elements::of::<EESMEffect>(p[1] as *mut c_void) }.mObjects.mCount as i32
+        }
+        EE_SCREENS_SEET_OP_OBJECT if !condition => {
+            // SAFETY: p1 is the live effect; i2 indexes its objects
+            unsafe {
+                *ee_sim::scenario::elements::of::<EESMEffect>(p[1] as *mut c_void).mObjects.mData.add(i[2] as usize)
+                    as i32
+            }
         }
         EE_SCREENS_SEET_OP_DISPLAY => {
             direct::control_virtual(at(), EeUiOp::SetDisplayMode, i[2] as c_ulong as isize, 0, &mut [0.0; 4]);
