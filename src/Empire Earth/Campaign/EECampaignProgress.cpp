@@ -221,14 +221,14 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     }
     case O::HeaderDelete: delete (EEPSaveGameHeader*)p;
         break;
-    case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(EEPersistent**)a[1]);
-    case O::PersistentManager: return (int64_t)(intptr_t)(((EEPersistent*)p)->mTagID == kPersistentScenario ? static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject : NULL);
+    case O::PersistentLoad: {   // EELoadPersistent 0x14a61f
+        const UString theFile((const char*)a[0]);
+        return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
+    }
     case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
     case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
         break;
     case O::PersistentFreeManager: delete std::exchange(static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject, nullptr);
-        break;
-    case O::PersistentDelete: EEPersistentCall(kPersistentOpDelete, (EEPersistent*)p);
         break;
     // EECampaignFormManager (p: the manager)
     case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;

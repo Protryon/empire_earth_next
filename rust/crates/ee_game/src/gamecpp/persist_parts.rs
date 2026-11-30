@@ -44,7 +44,7 @@ const PP_STATE_LIMIT: c_ulong = 64 << 20;
 /// The error of a helper not loaded (GetLocalPlayerIndex, GetPlayers).
 const PP_NOT_LOADED: i64 = 13;
 
-fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
+pub(super) fn fields<'a>(helper: P) -> &'a mut EePPlayerHelperFields {
     // SAFETY: the helper's plain members, used before the next C++ call that changes them
     unsafe { &mut *rec(O::PphFields, helper) }
 }
@@ -619,7 +619,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
 ) -> c_long {
     let (helper, file) = (helper as P, Pf(file as P));
     h(O::PchClearCalamities, helper, &[]);
-    if h(O::PchCalamities, helper, &[]) == 0 {
+    if pch(helper).calamities == 0 {
         h(O::PchNewCalamities, helper, &[]);
     }
     let mut count: c_long = 0;
@@ -637,7 +637,7 @@ pub extern "C" fn ee_gamecpp_pch_load(
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pch_repair(helper: *mut c_void) -> c_long {
     let helper = helper as P;
-    if h(O::PchCalamities, helper, &[]) == 0 {
+    if pch(helper).calamities == 0 {
         return 0;
     }
     let n = h(O::PchCount, helper, &[]);
@@ -713,8 +713,23 @@ pub extern "C" fn ee_gamecpp_pch_save(major: c_ulong, minor: c_ulong, file: *mut
 
 // ---------------------------------------------------------------------------------------------- the checksum
 
+/// `EEPCalamityHelper`'s members (after the tag; EESaveLoad.cpp's static_assert).
+#[repr(C)]
+pub(super) struct PchRecord {
+    tag: c_long,
+    pub calamities: P,
+    pub contagion: P,
+}
+
+/// A live calamity helper's members, used before the next C++ call that changes them.
+pub(super) fn pch<'a>(helper: P) -> &'a PchRecord {
+    // SAFETY: the callers' live helper
+    unsafe { &*(helper as *const PchRecord) }
+}
+
 fn checksum_set(chunk: P) -> *mut EeErrorChecksum {
-    hp(O::PcRust, chunk, &[]) as *mut EeErrorChecksum
+    // SAFETY: a live checksum chunk's ESChecksum::mRust (after the tag; EESaveLoad.cpp's static_assert)
+    unsafe { *(chunk as *const *mut EeErrorChecksum).add(1) }
 }
 
 /// `EEPChecksum::Load`: the verbose flag and the described checksum entries; the first read error.

@@ -375,7 +375,9 @@ fn create_loaded(st: P, opt: P, err: P, file: &mut P, l: &Locals) -> bool {
     let error = if *file != 0 { h(O::DxOpen, *file, &[]) as c_long } else { 9 };
     if error == 0 {
         if h(O::ValidateSaveGameFile, *file, &[pa(err)]) != 0 {
-            if h(O::LoaderLoad, l.loader.0, &[pa(*file)]) != 0 {
+            // (EEGameStateLoader(&gGameState).Load(*file))
+            let game_state = h(O::PsGameState, 0, &[]) as *mut c_void;
+            if super::persist_save::ee_gamecpp_loader_load(game_state, *file as *mut c_void) {
                 result = true;
             } else {
                 h(O::ResStringVerify, err, &[KEESL_SAVE_GAME_INVALID, 759]);
@@ -646,7 +648,6 @@ fn create_new(st: P, opt: P, l: &Locals) {
 /// Create's C++ locals (made before the first call, as the C++'s were).
 struct Locals {
     players: Owned,
-    loader: Owned,
     slot: Owned,
     other: Owned,
     archive: Owned,
@@ -663,7 +664,6 @@ pub extern "C" fn ee_gamecpp_state_create(st: *mut c_void, opt: *mut c_void, err
     let (st, opt, err) = (st as P, opt as P, err as P);
     let l = Locals {
         players: Owned::new(O::VecPlayersNew, O::VecPlayersDelete),
-        loader: Owned::new(O::LoaderNew, O::LoaderDelete),
         slot: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         other: Owned::new(O::OptionsPlayerNew, O::OptionsPlayerDelete),
         archive: Owned::new(O::ArchiveNew, O::ArchiveDelete),
