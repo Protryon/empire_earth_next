@@ -819,6 +819,11 @@ passes alone (identical, 1943 ticks); captures oracle, late, units, groups, plac
 ignored targets moved) PASS; gates.sh GATES PASS (tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua
 twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects, calamity, space,
 app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
+On d469c12fa (origin/rust 8e67e9cd5 merged: player/tech 8's area-effect lists joined the same record, resolved by
+keeping both sides' members and their reset): both builds 0/0; headers current (385); resurrect_check PASS; the
+conflicted files' switch cases equal both sides' union less each side's deletions; oracle seeds 2-7 identical to
+ref18; scenario_check 28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle, late and units PASS;
+gates.sh GATES PASS (ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua twice; lan-game); rust gate PASS.
 
 ## What is left (behaviour)
 
