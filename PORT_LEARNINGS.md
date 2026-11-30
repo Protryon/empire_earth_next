@@ -44924,3 +44924,24 @@ WindowManager.cpp (806 lines): the window manager's decoder and font ops and its
   re-export of `EE_WON_TEXT_ITEM_TEXT_AT` private; fork A's ctlgame.rs used it, so the merged tip's cargo build
   failed (E0603) while build.py's log only lost its `exe:` lines and the sims ran the previous exe. Check the
   builds' `exe: ok` lines before reading any run after a merge.
+
+## Scenario/RTS round 4: RTSTile folded, the six EESM* classes Rust records, EEMap and EEScenarioManager without vtables (branch rust-scen4, forks rust-scen4-a .. -d, 2026-11-30)
+
+- A whole C++ class becomes a Rust record with its own name: a `#[repr(C)]` struct named `EESMObject` exported by
+  cbindgen into records.h needs no typedef; C++ keeps `obj->mName` and `obj->mFields.mX`. A record no exported
+  function names must be listed in cbindgen `[export] include`, or `header` fails ("records.rs lists X, which its
+  crate's headers do not declare").
+- Keep the old numbers record as the new record's first member (`mFields`): every Rust cast of the element's address
+  to its `*Fields` stays valid, and the EE_REC table's base offset becomes 0.
+- A record holding `EeUWideStringObj` members can be embedded in a C++ class as `T mData = {};`: C++ constructs and
+  destroys the `UWideString` members, Rust frees only its arrays. Records Rust makes itself build the handles with
+  `ee_uwstring_new` and free them with `EeUWideStringObj::free`.
+- An entry the editor holds across edits (the trigger's condition and effect entries) goes into a Rust array of
+  boxes, not of values, so its address survives a push.
+- A host case over a Rust record goes fastest by answering its op in the Rust adapter before the C++ call: the
+  composers and their mocked-op goldens stay as they are.
+- FSPersistent bases (EEMap, EEScenarioManager) go once the saved-game helpers call by type (player/tech 9's
+  EEPTPRestorable<T> has no vtable): CreateDefault was never called, the template makes its own object.
+- `git stash push -- <paths>` during an uncommitted merge resets those paths to HEAD (the pre-merge side): the merge
+  commit then silently lacks the other side's changes to them. Commit the merge first, or amend it from a
+  `git merge-file` of the three versions (done here for EEScenarioManager.h/.cpp).
