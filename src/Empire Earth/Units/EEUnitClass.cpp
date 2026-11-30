@@ -48,7 +48,6 @@
 #include "ee/EEDbObject.h"
 #include "ee/EEDatabase.h"
 #include "ee/EEUnitClassKinds.h"
-#include "ee/EEFOFindNewTargetInMeleeRange.h"
 #include "lle/UIForm.h"
 #include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
@@ -141,12 +140,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     case EE_UNITS_CLS_MV_GATHER_GOAL: return EEObj(EEGatherGoalCast(theGoal));
     case EE_UNITS_CLS_MV_GATHER_RESOURCE: return EEObj(static_cast<EEUGRust*>(theGoal)->GetGatherResource());
     case EE_UNITS_CLS_MV_ATTACK_TARGET: return EEObj(theGoal->GetAttackTarget()->GetComplexUnit());
-    case EE_UNITS_CLS_MV_MELEE_RETARGET: {
-        EETileCoordinate theTile = inUnit->GetTile();
-        EEFOFindNewTargetInMeleeRange theScreen(inUnit, theOther);
-        return EEFindNewTarget(&theScreen, (EEUnitGoal*)(uintptr_t)inC, inUnit, &theTile, 1,
-                               theOther != NULL ? theOther->mUnitClass->mIsWall : false, 1);
-    }
     // the waypoints' operations: Rust (cls_host.rs waypoint_op)
     // PathToGoal's request: Rust (cls_move_host.rs) but the player's virtual
     case EE_UNITS_CLS_MV_AVOIDS_ENEMIES: return inUnit->mPlayer->AvoidsEnemies(inUnit);
@@ -182,19 +175,6 @@ int64_t EEUnitClassMoveOp(int32_t inOp, EEComplexUnit* inUnit, uint64_t inB, int
     }
     return 0;
 }
-
-// Creates a target screen that accepts units closer to the attacker than its current target
-EEFOFindNewTargetInMeleeRange::EEFOFindNewTargetInMeleeRange(EEComplexUnit* inUnit, EEUnit* inTarget)
-    : mUnit(inUnit), mTarget(inTarget)
-{
-    this->mRange = EECombatHitDistanceSquared(inUnit, inTarget, -10000.0f, -10000.0f);
-}
-
-// Returns whether a candidate is alive and closer to the attacker than its current target (units round 12: Rust,
-// combat/screen.rs ee_units_melee_screen, with its CBFS capture record)
-bool EEFOFindNewTargetInMeleeRange::Virtual04(EEComplexUnit* inUnit) { return ee_units_melee_screen(EECombatObj(this->mUnit), EECombatObj(inUnit), (int32_t)inUnit->mHitPoints, this->mRange); }
-
-bool EEFOFindNewTargetInMeleeRange::Virtual08(EEComplexUnit* inUnit) { return ee_units_melee_screen(EECombatObj(this->mUnit), EECombatObj(inUnit), (int32_t)inUnit->mHitPoints, this->mRange); }
 
 // (Attacked and its CBXA record: ucn_noted.rs, inline in ee/EEUnit.h)
 

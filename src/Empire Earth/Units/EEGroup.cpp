@@ -256,21 +256,6 @@ extern "C" uint8_t ee_units_host_can_produce(void* inPlayer, int32_t inTechnolog
     return static_cast<EEPlayer*>(inPlayer)->CanProduce(inTechnology, 0x20, 1, true, 3, NULL) ? 1 : 0;
 }
 
-extern "C" void ee_units_host_unit_add_farm_target(uint32_t inUnit, uint32_t inTarget)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_ADD_BUILD_TARGET, ComplexOf(inUnit), (int64_t)(uintptr_t)(UnitOf(inTarget)), 0, 0);
-}
-
-extern "C" void ee_units_host_unit_order_build(uint32_t inUnit, uint32_t inTarget)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_ORDER_REPAIR, ComplexOf(inUnit), (int64_t)(uintptr_t)(UnitOf(inTarget)), 0, 0);
-}
-
-extern "C" void ee_units_host_unit_drop_gathered(uint32_t inUnit)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_SET_GATHERED_RESOURCE, (ComplexOf(inUnit)), (int64_t)(uintptr_t)NULL, 0, 0);
-}
-
 extern "C" void ee_units_host_work_farm(uint32_t inFarm, uint32_t inUnit)
 {
     EEWorkFarm(ComplexOf(inFarm), ComplexOf(inUnit));
@@ -288,11 +273,6 @@ extern "C" int64_t ee_units_host_calamity_cost(void* inClass)
     return (int64_t)static_cast<EECalamityClass*>(inClass)->GetCost();
 }
 
-extern "C" void ee_units_host_unit_clear_goals(uint32_t inUnit)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOALS, ComplexOf(inUnit), 0, 0, 0);
-}
-
 // the reads below are made on the objects
 extern "C" uint8_t ee_units_host_unit_seen_by(uint32_t inUnit, void* inPlayer)
 {
@@ -304,34 +284,9 @@ extern "C" uint8_t ee_units_host_unit_can_attack_class(uint32_t inUnit, uint32_t
     return ComplexOf(inUnit)->CanAttackClass(UnitOf(inTarget)->mUnitClass) ? 1 : 0;
 }
 
-extern "C" void ee_units_host_unit_clear_goal_queue(uint32_t inUnit, int64_t inQueue)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_GOAL_QUEUE, ComplexOf(inUnit), (unsigned long)inQueue, 0, 0);
-}
-
-extern "C" void ee_units_host_unit_clear_all_goal_queues(uint32_t inUnit)
-{
-    ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, ComplexOf(inUnit), NULL, 0);
-}
-
 extern "C" void ee_units_host_unit_queue_goal(uint32_t inUnit, void* inGoal, int64_t inQueue)
 {
     ComplexOf(inUnit)->QueueGoal(static_cast<EEUnitGoal*>(inGoal), (long)inQueue);
-}
-
-extern "C" void ee_units_host_unit_clear_build_targets(uint32_t inUnit)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, ComplexOf(inUnit), 0, 0, 0);
-}
-
-extern "C" void ee_units_host_unit_action_changed(uint32_t inUnit)
-{
-    ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, ComplexOf(inUnit)->mUnitClass, ComplexOf(inUnit), 0, 0, 0, 0.0f);
-}
-
-extern "C" void ee_units_host_unit_halt(uint32_t inUnit)
-{
-    ee_units_cu_body(EE_UNITS_CU_DO_HALT, ComplexOf(inUnit), 0, 0, 0);
 }
 
 extern "C" void ee_units_host_player_event(void* inPlayer, int64_t inX, int64_t inY, int32_t inCode)
@@ -342,11 +297,6 @@ extern "C" void ee_units_host_player_event(void* inPlayer, int64_t inX, int64_t 
 extern "C" uint8_t ee_units_host_scenario_game()
 {
     return gWorld.mGameOptions.mIsScenarioGame ? 1 : 0;
-}
-
-extern "C" void ee_units_host_unit_queue_research(uint32_t inUnit, int32_t inTechnology, uint8_t inFront)
-{
-    ee_units_cu_more(EE_UNITS_CUM_DO_QUEUE_RESEARCH, ComplexOf(inUnit), (long)(inTechnology), inFront != 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL);
 }
 
 extern "C" float ee_units_host_player_class_scale(int64_t inPlayerID, int32_t inUnitType)

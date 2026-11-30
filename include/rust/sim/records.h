@@ -525,8 +525,8 @@ struct EeUnitsRtsUnitFields {
   /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
   struct RTSUnitLink *mTileNode;
   /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
-  class RTSUnit *mNext;
-  class RTSUnit *mPrevious;
+  class EEUnit *mNext;
+  class EEUnit *mPrevious;
   /// +0x14 its tile (0: not selectable by the hot keys)
   class RTSTile *mTile;
   /// +0x18 its owner
@@ -2343,7 +2343,7 @@ struct EeUnitsComplexUnitFields {
   /// store reads it
   class EEUnitGoal *mGoalState;
   /// +0x1f4
-  class RTSUnit *mLastResource;
+  class EEUnit *mLastResource;
   /// +0x1f8 (SetGatheredResource: referenced, its +0x2b tested)
   class EEUnit *mGatheredResource;
   /// +0x1fc (a unit: the mining building tests its +0x2b/+0x40; provisional name)
@@ -2357,7 +2357,7 @@ struct EeUnitsComplexUnitFields {
   /// EEUnitBehavior::sTable[i])
   class EEUnitBehavior *mBehavior;
   /// +0x20c
-  class RTSUnit *mBlockingUnit;
+  class EEUnit *mBlockingUnit;
   /// +0x25c
   class SESMInstanceNode *mSound;
   /// the tile of the last collision (-10000: none; units round 12, with the handles below)
@@ -2808,7 +2808,8 @@ struct EeRtsUnitBucket {
   unsigned long count;
 };
 
-/// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
+/// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
+/// record).
 struct EeUnitsGhostFields {
   /// the footprint's ground heights (Reset zeroes them)
   float mHeights[144];
@@ -3151,8 +3152,8 @@ struct EeUnitsPlayerObjects {
   /// its tech tree
   class EETechTree *mTechnologies;
   /// the unit the interface views, and the selected one (referenced)
-  class RTSUnit *mViewedUnit;
-  class RTSUnit *mSelectedViewedUnit;
+  class EEUnit *mViewedUnit;
+  class EEUnit *mSelectedViewedUnit;
   /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
   GEColor mColor;
   GEColor mShadeColor;

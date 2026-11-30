@@ -303,6 +303,8 @@ pub enum EeWonPaintLayer {
     Browser,
     /// MSButtonBase: the text's hook and the text, its wrapped text's (`mText`)
     MsText,
+    /// RectangleComponent3D: its paint (no base), the members compmade.rs `Rect3D` at the component's end
+    Rectangle3D,
 }
 
 /// Pushes the layer of the plain component `comp` (its class's constructor; `~Component` drops it).
@@ -315,6 +317,7 @@ pub extern "C" fn ee_won_paint_layer_push(comp: *mut c_void, kind: EeWonPaintLay
         EeWonPaintLayer::Viewport => crate::gamehost::viewport_layer,
         EeWonPaintLayer::Browser => crate::gamehost::browser_layer,
         EeWonPaintLayer::MsText => crate::gamehost::ms_text_layer,
+        EeWonPaintLayer::Rectangle3D => crate::gamehost::rect3d_layer,
     });
     push_game(comp, f, std::ptr::null());
 }

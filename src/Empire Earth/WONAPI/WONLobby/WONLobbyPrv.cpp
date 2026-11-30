@@ -650,7 +650,7 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::DialogNew: sErrDialog = new Dialog; return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = new Label; return 0;
+    case Op::LabelNew: sErrLabel = (Label*)ee_won_label_made_new(); return 0;
     case Op::LabelWrap: sErrLabel->SetWrap(true); return 0;
     case Op::LabelCenter: sErrLabel->SetHorzAlign(HorzAlign_Center); return 0;
     case Op::LabelFit: sErrLabel->SetAdjustHeightToFitText(true); return 0;
@@ -943,7 +943,8 @@ static Window* sRootWindow;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
-              offsetof(RectangleComponent3D, mThickness) == 84, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT");
+              offsetof(RectangleComponent3D, mThickness) == 84 && offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE &&
+              offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT, compmade.rs Rect3D");
 #pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
@@ -1914,7 +1915,6 @@ static Image* ResImage(intptr_t inRes) { return gLobbyResources[inRes].mImage.ge
 class ChatLink : public TextLink {
 public:
     explicit ChatLink(const EeWonLobbyCtlLink& l); // the original's five constructors, by kind (chatlink.rs)
-    virtual bool IsLink() { return this->mEnabled; } // whether the link can still be clicked
     int mKind; // 0x48: kind (0 room, 1 accept, 2 reject, 3 client, 4 friend, 5 friend's location)
     IPAddr mAddress; // 0x4c..0x74: server or friend's address
     unsigned short mGroupId; // 0x74: room (group) id
@@ -1968,6 +1968,7 @@ static intptr_t HeldRef(RefCount* inObject)
 // GUI round 40, the text rows' text and colour and the parser's Rust object read in place)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
+static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT, "the link's IsLink (gamewin.rs SegIsLink)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
 static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");

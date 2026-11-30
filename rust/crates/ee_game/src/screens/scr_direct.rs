@@ -560,6 +560,15 @@ pub(crate) fn cbh_as_file_list(control: usize) -> usize {
     }
 }
 
+/// `dynamic_cast<EECBUIListBox*>(control)`: a list box of the builder's kind.
+pub(crate) fn cbh_as_list(control: usize) -> usize {
+    if direct::list_kind(ui(control)) == Some(ee_ui::listobj::EeUiListKind::CivBuilder) {
+        control
+    } else {
+        0
+    }
+}
+
 /// `list->AddValidExtension(UString(".civ"))`.
 pub(crate) fn cbh_fl_add_extension(list: usize) {
     file_list(ui(list), EeUiFileListCall::AddExtension, c".civ".as_ptr() as isize);

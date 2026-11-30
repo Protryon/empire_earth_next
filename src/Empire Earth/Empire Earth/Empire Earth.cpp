@@ -112,6 +112,10 @@
 
 // the host (ee_app ambient_ffi.rs): ee_game gamecpp ambient_io.rs; the context is the manager
 #define EE_AMBIENT_HOST this, &this->mAnalyzer, this, ee_gamecpp_ambient_host
+// no vtables: the manager's record at 0, the analyzer's counts next, a sound's record at 0 (ambient_io.rs)
+static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused)
+                  && offsetof(EEAmbientSound, mSoundID) == 0,
+              "gamecpp ambient_io.rs");
 
 // Creates the ambient sound manager, disabled and unpaused, updating every 10 frames
 EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1)
@@ -205,11 +209,6 @@ EECameraControl::EECameraControl()
     ee_gamecpp_camera_new(this, this);
 }
 
-// Destroys the camera controller (members only)
-EECameraControl::~EECameraControl()
-{
-}
-
 void EECameraControl::MoveTo(EEUnit* inUnitA, GE3DPoint inLocationA, bool inFlagA, float inDuration,
                                EEUnit* inUnitB, GE3DPoint inLocationB, bool inFlagB, float inZoom, float inTurnYaw,
                                float inTurnPitch)
@@ -284,13 +283,10 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 
 // out of line from ee/EECameraControl.h (its Rust function headers stay out of it)
 void EECameraControl::GetLocation(float inStep, GE3DPoint& outLocation) { ee_app_camera_point(this, 1, inStep, EECameraRust<EeGe3DPoint>(outLocation)); }
-void EECameraControl::Revolve(const GE3DPoint& inAngles) { ee_app_camera_revolve(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
-void EECameraControl::Rotate(const GE3DPoint& inAngles) { ee_app_camera_rotate(EE_CAMERA_HOST, inAngles.GetX(), inAngles.GetY()); }
 void EECameraControl::SetLocation(const GE3DPoint& inLocation, bool inIsImmediate, bool inFollowTerrain) { ee_app_camera_set_location(EE_CAMERA_HOST, EECameraRust<EeGe3DPoint>(inLocation), inIsImmediate, inFollowTerrain); }
 void EECameraControl::SetMode(long inMode) { ee_app_camera_set_mode(EE_CAMERA_HOST, inMode); }
 void EECameraControl::ClearUnitA() { ee_app_camera_clear_unit_a(EE_CAMERA_HOST); }
 void EECameraControl::ClearUnitB() { ee_app_camera_clear_unit_b(EE_CAMERA_HOST); }
-void EECameraControl::Scroll(float inDX, float inDY) { ee_app_camera_scroll(EE_CAMERA_HOST, inDX, inDY); }
 void EECameraControl::SetZoom(float inZoom) { ee_app_camera_set_zoom(EE_CAMERA_HOST, inZoom); }
 void EECameraControl::GetOffset(float inStep, GE3DPoint& outPoint) { ee_app_camera_point(this, 0, inStep, EECameraRust<EeGe3DPoint>(outPoint)); }
 void EECameraControl::GetViewTurn(float inStep, GETransformation& outTransformation) { ee_app_camera_turn(this, 0, inStep, EECameraRust<EeGeTransformation>(outTransformation)); }
@@ -339,7 +335,7 @@ int64_t EECommandLineOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const flo
         break;
     case O::EntryClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
         break;
-    case O::EntryDeleteCommunicationsKeep: delete gCommunications;
+    case O::EntryDeleteCommunicationsKeep: EEDeleteCommunications(gCommunications);
         break;
     case O::EntrySetPlayerName: gPlayerName = UWideString((const char*)a[0]);
         break;
@@ -999,8 +995,6 @@ void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { in
 RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
-void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
-void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 }
 
 // ------------------------------------------------------------------------- the world bodies' C++ (gamecpp world.rs)
@@ -1241,7 +1235,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::CommIsServer: return gCommunications->IsServer();
     case O::CommCTsProcessed: return gCommunications->GetNumberOfCTsProcessedInPhysics();
-    case O::CommServer: return P64(dynamic_cast<EEServer*>(gCommunications));
+    case O::CommServer: return P64(EEServerCast(gCommunications));
     case O::ServerIsPaused: return ((EEServer*)p)->GetIsGamePaused();
     case O::ServerPause: ((EEServer*)p)->PauseGame();
         break;
@@ -1258,10 +1252,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::MusicSetIntensity: gMusicManager->SetIntensity((long)a[0]);
         break;
     case O::MusicStart: gMusicManager->Start();
-        break;
-    case O::AmbientEnable: gAmbientSoundManager.SetEnabled(gAmbientSoundEnabled);
-        break;
-    case O::AmbientRestart: gAmbientSoundManager.Restart();
         break;
     case O::CampaignProgressNew: return P64(new EECampaignProgress);
     case O::CampaignProgressDelete: delete (EECampaignProgress*)p;
@@ -1771,9 +1761,9 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PhysDelete: delete std::exchange(gPhysics, nullptr);
         break;
-    case O::CommDelete: delete gCommunications;
+    case O::CommDelete: EEDeleteCommunications(gCommunications);
         break;
-    case O::CommDeleteDetached: delete std::exchange(gCommunications, nullptr);
+    case O::CommDeleteDetached: EEDeleteCommunications(std::exchange(gCommunications, nullptr));
         break;
     case O::WonNetDeleteDetached: ee_won_wonnet_free(std::exchange(gWonNet, nullptr));
         break;
@@ -1831,12 +1821,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UStrHasSoundExtension: return USTR.GetLength() > 4 && (USTR.GetSubstring(USTR.GetLength() - 4, 4).EqualsIgnoreCase(".wav", 4) || USTR.GetSubstring(USTR.GetLength() - 4, 4).EqualsIgnoreCase(".mp3", 4));
     case O::UStrWithExtension: USTR = *(const UString*)a[0] + (a[1] ? ".mp3" : ".wav");
         break;
-    case O::AmbientStop: gAmbientSoundManager.StopSounds();
-        break;
-    case O::AmbientSetEnabled: gAmbientSoundManager.SetEnabled(a[0] != 0);
-        break;
-    case O::AmbientLoad: gAmbientSoundManager.Load(*SPEC);
-        break;
     case O::AmbientClearSounds: gAmbientSoundManager.ClearSounds();
         break;
     // the database
@@ -1851,8 +1835,6 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::DbLoadTerrain: return EETerrainTable::Load(SPEC);
     case O::DbLoadTerrainType: return EETerrainTypeTable::Load(SPEC);
     case O::DbLoadCliffTerrain: return EECliffTerrainTable::Load(SPEC);
-    case O::DbLoadCivPowers: return gCivPowersManager.Load(SPEC);
-    case O::DbLoadCivilization: return gCivilizationManager.Load(SPEC);
     case O::DbLoadWeaponToHit: return EEToHitTable::Load(SPEC);
     case O::DbLoadCalamity: return ee_gamecpp_calamity_load_classes(EECalamityManager::GetInstance(), SPEC);
     case O::DbLoadUnitSet: return gUnitSetManager.Load(SPEC);
@@ -2143,8 +2125,6 @@ int64_t EECore10OpD(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     // leaving the game
     case O::DuIsClient: return gCommunications->IsClient() == true;
     case O::DuClientConnected: return static_cast<EEClient*>(gCommunications)->GetConnection() != NULL;
-    case O::DuRemoveSelf: gCommunications->ExecuteRemovePlayer(::gWorld.mCurrentPlayer, false, false, true);
-        break;
     case O::DuNotifyDisconnect: gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {true}), kSlotNone);
         break;
     case O::DuServerState: return static_cast<NESynchronousServer*>(gCommunications)->GetGameState();

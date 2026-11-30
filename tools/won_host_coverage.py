@@ -328,8 +328,9 @@ CHECKS = [
     dict(enum="EeWonLogicMgrOp", header="won_lobby/logicmgr.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[(RS / "ee_won_lobby" / "src" / "hostops.rs", "logicmgr_ref")], allowed={}),
     dict(enum="EeWonErrScreenOp", header="won_lobby/errscreen.h", hosts=[LOBBY / "WONLobbyPrv.cpp"], rust=[], allowed={}),
     # R6 WON GUI round 35: the cursors' calls out (cursorobj.rs)
-    dict(enum="EeWonCursorOp", header="won_gui/cursorobj.h", hosts=[GUI / "WindowManager.cpp"],
-         rust=[(RS / "ee_won_gui" / "src" / "cursorobj.rs", "host", True)], allowed={}),
+    # R6 WON GUI round 49: the game's host is Rust's (cursorobj.rs ee_won_cursor_game_host; the handles Rust-made)
+    dict(enum="EeWonCursorOp", header="won_gui/cursorobj.h", hosts=[],
+         rust=[(RS / "ee_won_gui" / "src" / "cursorobj.rs", "ee_won_cursor_game_host")], allowed={}),
 ]
 
 

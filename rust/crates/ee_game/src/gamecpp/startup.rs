@@ -661,8 +661,8 @@ pub extern "C" fn ee_gamecpp_startup_stop_sounds() {
     if crate::gamecpp::globals::have!(gMusicManager) {
         h(O::MusicStop, 0, &[]);
     }
-    h(O::AmbientStop, 0, &[]);
-    h(O::AmbientSetEnabled, 0, &[0]);
+    super::ambient_io::game_stop_sounds();
+    super::ambient_io::game_set_enabled(false);
     h(O::SoundStopOneShots, 0, &[]);
 }
 
@@ -1067,6 +1067,30 @@ unsafe extern "C" fn load_animals(file: *mut c_void) -> c_long {
     super::db_media::ee_gamecpp_db_animal_load(file)
 }
 
+/// `gCivPowersManager.Load` (the powers' records).
+unsafe extern "C" fn load_civ_powers(file: *mut c_void) -> c_long {
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
+}
+
+/// `gCivilizationManager.Load` (the categories, then the powers' category).
+unsafe extern "C" fn load_civilizations(file: *mut c_void) -> c_long {
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
+}
+
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
 /// (after the terrain colours) the third.
 const TABLES_1: [(Load, i64); 10] = [
@@ -1090,8 +1114,8 @@ const TABLES_2: [(Load, i64); 4] = [
 const TABLES_3: [(Load, i64); 12] = [
     (Host(O::DbLoadTerrainType), 1042),
     (Host(O::DbLoadCliffTerrain), 1050),
-    (Host(O::DbLoadCivPowers), 1058),
-    (Host(O::DbLoadCivilization), 1066),
+    (Load::Rust(load_civ_powers), 1058),
+    (Load::Rust(load_civilizations), 1066),
     (Host(O::DbLoadWeaponToHit), 1082),
     (Host(O::DbLoadCalamity), 1090),
     (Host(O::DbLoadUnitSet), 1098),
@@ -1157,7 +1181,7 @@ pub extern "C" fn ee_gamecpp_startup_database() {
     let r = super::db_text::find_in_data_path(super::db_text::DB_AMBIENT_SOUNDS_FILE, &mut file);
     verify(r == KESE_OK, 0x4b3);
     verify(file != 0, 0x4b4);
-    h(O::AmbientLoad, file, &[]);
+    super::ambient_io::game_load(file as P);
     h(O::FxFileSpecDelete, file, &[]);
     let alarm = hp(O::SoundObjectGet, 0, &[SOUND_HOT_KEY_ALARM]);
     if alarm != 0 {

@@ -14,11 +14,10 @@ public:
 }
 // Widgets used by RootScreen.
 namespace WONAPI {
+// the view of a Rust-made 3D frame (compmade.rs new_rectangle_3d; its Paint gamehost.rs rect3d_layer; R6 WON GUI round 49)
 class RectangleComponent3D : public Component {
 public:
-    RectangleComponent3D(bool up=true,int thickness=2); // 0x7068f0; object size 0x44
-    void Paint(Graphics&); // 0x706930, slot 0x18
-    // Implicit destructor: nothing of its own to free.
+    RectangleComponent3D() = delete; // 0x7068f0
     int mSolidColor,mLightColor,mDarkColor; // 0x30, 0x34, 0x38 (set at 0x794c3b, 0x794c5f, 0x794c83)
     int mThickness; // 0x3c (set by RootScreen at 0x7c47fa)
     bool mUp; // 0x40 (set at 0x794ca7)
@@ -27,7 +26,6 @@ public:
     void SetDarkColor(int c) { this->mDarkColor=c; }
     void SetThickness(int n) { this->mThickness=n; }
     void SetIsUp(bool up) { this->mUp=up; }
-    EE_WON_COMP_HOOKS(RectangleComponent3D, EE_WCH_Paint)
 };
 }
 

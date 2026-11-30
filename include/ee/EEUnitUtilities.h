@@ -18,9 +18,7 @@ class EEUnit;
 class EEUnitClass;
 class EEPlayer;
 class EEUnitGoal;
-class EEUUUnitFunctor;
 typedef EEUnitGoal EEUGRust;
-class EEFOFindNewTargetScreenBase;
 class EEUnitClassUpgrade;
 class GE2DPoint;
 class GE3DPoint;
@@ -48,14 +46,6 @@ inline void EERetargetAttack(EEComplexUnit* inUnit, EEUnitGoal* inGoal, EEComple
 inline void EEFindNewTargetNearOld(EEComplexUnit* inUnit, EEComplexUnit* inTarget)
 {
     ee_units_ub_body(EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD, EEUUHandle(inUnit), EEUUHandle(inTarget), 0, 0, 0);   // uu_body.rs
-}
-// 0x245dd6: the nearest unit around inTile that passes inScreen; inUnit's goal attacks it (false: none)
-// Gives a unit's goal the first enemy near a tile that passes a screen; false when none
-// (uu_search.rs over ee_combat's units_in_area and choose_target)
-inline bool EEFindNewTarget(EEFOFindNewTargetScreenBase* inScreen, EEUnitGoal* inGoal, EEComplexUnit* inUnit,
-                EETileCoordinate* inTile, long inRadius, bool inArg6, long inArg7)
-{
-    return ee_units_sr_find_new_target(EEUUHandle(inScreen), EEUUHandle(inGoal), EEUUHandle(inUnit), inTile->GetX(), inTile->GetY(), inRadius, inArg6, inArg7) != 0;
 }
 // Tells whether a unit can hit a target from its attach point (a clear line to the drop location)
 inline bool EECanBallisticHit(EEComplexUnit* inUnit, EEUnit* inTarget)
@@ -103,8 +93,6 @@ inline void EECreateSpaceGateEnergyWall(EEComplexUnit* inUnit) { ee_units_ub_bod
 // Returns the nearest unit that attacks or gathers from the unit
 // (uu_search.rs over ee_combat's pursuer_of)
 inline EEComplexUnit* EEGetPursuerOf(EEComplexUnit* inUnit) { return (EEComplexUnit*)(uintptr_t)ee_units_sr_pursuer_of(EEUUHandle(inUnit)); }  // uu_search.rs
-// Runs a functor over the units of every player but nature
-inline void EEForEachPlayersUnit(EEUUUnitFunctor* inFunctor) { ee_units_ub_body(EE_UNITS_UB_DO_FOR_EACH_PLAYERS_UNIT, EEUUHandle(inFunctor), 0, 0, 0, 0); }  // uu_body.rs
 // Returns the world position of a unit's current attach point; false (half a tile up) without one
 // The world position of inUnit's current tag point (its model part's list, the unit's frame), scaled by its size;
 // false (and the point half a tile up) when the part has no tag points (new: ee_combat's attach_point)

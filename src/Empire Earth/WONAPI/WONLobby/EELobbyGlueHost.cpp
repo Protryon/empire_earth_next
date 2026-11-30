@@ -208,11 +208,11 @@ public:
 // the game's actions the lobby posts to the user interface: one function to call (vtable 0x84c6c4)
 class EEALobbyAction : public EEAction {
 public:
-    EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) {}
-    virtual void Virtual4() { this->mFunc(); }  // +0x04 0x2972c3
-    virtual void Virtual8() {}              // +0x08 (ICF-folded 0x1720c6)
+    EEALobbyAction(void (*inFunc)()) : mFunc(inFunc) { this->mClass = kEEActionLobbyCall; }
+    // (+0x04 0x2972c3 called mFunc: the queue's Rust does, actions_ffi.rs LobbyAction)
     void (*mFunc)();                        // +0x0c
 };
+static_assert(offsetof(EEALobbyAction, mFunc) == sizeof(EEAction), "screens actions_ffi.rs LobbyAction");
 
 // port: EEUserInterface::ProcessActions holds the UI manager's copy lock and the world's write lock around every
 // action, and the lobby runs inside one; the graphics thread presents the lobby (RTSGraphics::RenderLobby), so the run
@@ -462,7 +462,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::HostMe: return (intptr_t)&sEELobbyHostMe;
     case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
-    case Op::CommDelete: delete gCommunications;
+    case Op::CommDelete: EEDeleteCommunications(gCommunications);
         return 0;
     case Op::CommIsServer: return gCommunications->IsServer() == true;
     case Op::ServerNew: gCommunications = new EEServer(UWideString("TestGame"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, false, false);
@@ -476,7 +476,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::ClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
         return 0;
-    case Op::ClientStartThreadsDynamic: dynamic_cast<EEClient*>(gCommunications)->StartThreads();
+    case Op::ClientStartThreadsDynamic: EEClientCast(gCommunications)->StartThreads();
         return 0;
     case Op::JoinSetService: sEELobbyJoinService = "EEService";
         return 0;

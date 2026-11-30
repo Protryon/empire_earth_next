@@ -1,6 +1,6 @@
 //! The placement ghosts' host's plain statements (the units' lane, round 13, second leg): each `EE_UNITS_GHOST_*`
 //! statement of EEGhostUnit.cpp's `ee_units_ghost_host` that reads or stores one member of the ghost's record
-//! (`EeUnitsGhostFields`, the first base of `EEGhostUnit` after its vtable pointer: EEGhostUnit.cpp checks the
+//! (`EeUnitsGhostFields`, the first base of `EEGhostUnit`, at offset 0: EEComplexUnit.cpp checks the
 //! offset at start-up), of a unit's, a class's or a tile node's, answered here before the C++ host is asked
 //! (ghost_body.rs `Game`); their cases left the C++. `ghost` the ghost, `a` an object, `b` and `c` values.
 #![cfg(not(test))]
@@ -17,9 +17,9 @@ use crate::world::view::{ClassView, UnitView, WorldRead, WorldView};
 use crate::world_field;
 use std::os::raw::c_long;
 
-/// The ghost's record (after its vtable pointer).
+/// The ghost's record (its first base, at offset 0: no vtable since units round 19).
 fn fields(ghost: u64) -> Option<*mut EeUnitsGhostFields> {
-    (ghost != 0).then(|| (ghost as usize + std::mem::size_of::<usize>()) as *mut EeUnitsGhostFields)
+    (ghost != 0).then_some(ghost as usize as *mut EeUnitsGhostFields)
 }
 
 /// The ghost host's statement `op` when it is a plain one (None for the C++ host's).
@@ -187,6 +187,9 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
             map.tile(b as c_long as i64, c as c_long as i64)
                 .map_or(0, |k| unsafe { word(k.handle(), layout().tile_units) } as i64)
         }
+        // units round 19: the world's ghost list and the shutdown flag are Rust's
+        EE_UNITS_GHOST_GHOST_AT => crate::app::ghosts::ee_app_ghost_at(b as usize) as usize as i64,
+        EE_UNITS_GHOST_M_SHUTTING_DOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         _ => return None,
     })
 }

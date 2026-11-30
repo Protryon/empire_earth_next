@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include "rust/base/records.h"
 #include "rust/game/records.h"
+#include "rust/net/records.h"
 #include "rust/render/records.h"
 #include "rust/sim/records.h"
 
@@ -28,6 +29,9 @@ constexpr static const int64_t SS_IDS_SECONDS = 30379;
 /// link, so an arm64 build and an x86_64 build of one source could never join. This value is the same on every
 /// platform. Bump it when networked play changes and the data files summed below would not show it.
 constexpr static const uint32_t EE_LOBBY_CODE = 1;
+
+/// `kSlotServer`.
+constexpr static const uint8_t SLOT_SERVER = 254;
 
 /// A storage holds this many times its `EE_GAME_SIZE_*` bytes (ee/EEGlobalStorage.h's static_assert reads it).
 constexpr static const size_t EE_GAME_STORAGE_FACTOR = 2;
@@ -245,8 +249,6 @@ enum class EeGameCpp : uint32_t {
   CxIsColor,
   CxSetColor,
   AeClearEffects,
-  AmbientEnable,
-  AmbientRestart,
   CalamitiesDestroy,
   CalamitiesRestore,
   CampaignProgressDelete,
@@ -564,12 +566,8 @@ enum class EeGameCpp : uint32_t {
   MouseGetPosition,
   MouseSetPosition,
   MouseUpdate,
-  MsgField,
   MsgLoadSavedGame,
-  MsgOrigin,
   MsgSaveGame,
-  MsgSetOrigin,
-  MsgString,
   NewChatAction,
   NewLocationGoal2D,
   NewStartGameRecord,
@@ -601,13 +599,10 @@ enum class EeGameCpp : uint32_t {
   ScenarioSetLastChat,
   ServerFastLockEnter,
   ServerFastLockLeave,
-  SimSeed,
-  SimSeedSet,
   SoundObjectPlay,
   StrAppendC,
   StrAppendSpace,
   StrAppendStr,
-  StrAssignMsg,
   StrFormatS,
   StrFormatSS,
   StrFormatSSS,
@@ -691,8 +686,6 @@ enum class EeGameCpp : uint32_t {
   RastSecondaryClear,
   DebugVideoModeChanged,
   MusicStop,
-  AmbientStop,
-  AmbientSetEnabled,
   SoundStopOneShots,
   CommDeleteDetached,
   WorldClear,
@@ -769,8 +762,6 @@ enum class EeGameCpp : uint32_t {
   DbLoadTerrain,
   DbLoadTerrainType,
   DbLoadCliffTerrain,
-  DbLoadCivPowers,
-  DbLoadCivilization,
   DbLoadWeaponToHit,
   DbLoadCalamity,
   DbLoadUnitSet,
@@ -783,7 +774,6 @@ enum class EeGameCpp : uint32_t {
   FileSpecIsDirectory,
   FileSpecCreateDirectory,
   FileSpecSetUserCivilizationsDir,
-  AmbientLoad,
   GfxEffectsSortMedia,
   TileSetUnitListPool,
   SoundsPoolInit,
@@ -1497,22 +1487,13 @@ enum class EeGameCpp : uint32_t {
   PsSprintfTwoNumbers,
   PsMasterVolume,
   PsMusicVolume,
-  SsSearchLock,
-  SsAttemptLock,
-  SsServerFastLock,
-  SsClientFastLock,
-  SsSectionEnter,
-  SsSectionLeave,
   SsPhysicsQueueEnter,
   SsPhysicsQueueLeave,
   SsMultiplayerGame,
-  SsCitizensDefault,
   SsVersionMatch,
-  SsTime,
   SsFormById,
   SsCurrentForm,
   SsFormVisible,
-  SsPlayerSendToSlot,
   SsRegLoadOptions,
   SsRegLoadLobby,
   SsRegLoadReg,
@@ -1526,21 +1507,10 @@ enum class EeGameCpp : uint32_t {
   SsRegNameIcmpPlayer,
   SsSendFullOptions,
   SsNewPlayerInfo,
-  SsMsgSetOriginServer,
   SsNewRecord0,
   SsClientAddress,
   SsSlotInfoServer,
   SsSlotInfoRecord,
-  SsNewPhysicsTick,
-  SsConnectionCheckResponse,
-  SsMsgNeValue,
-  SsMsgRecord,
-  SsMsgInputCount,
-  SsMsgInput,
-  SsMsgReference,
-  SsMsgExecute,
-  SsMsgSetFastId,
-  SsMsgIsGame,
   SsMsgQueue,
   SsLobbyUpdatePlayer,
   SsNewRemovePlayer,
@@ -1565,18 +1535,15 @@ enum class EeGameCpp : uint32_t {
   SsWonSetInfo,
   SsWonInfoHumans,
   SsWonInfoPlayers,
-  SsWonJoined,
   SsWonRejoinRoom,
   SsSoundLoadServer,
   SsSoundPlayServer,
   SsLoadSound,
   SsPlNameFromMsg,
-  SsWorldReconnect,
   SsWorldRemove,
   SsExecuteSelection,
   SsOpenSaveGame,
   SsXferToClient,
-  SsStartTimeFromMsg,
   SsPhysicsRandom,
   SsGetProtocol,
   SsProtocolStatus,
@@ -1829,38 +1796,10 @@ enum class EeGameCpp : uint32_t {
   DcCount,
   DcAt,
   DcSet,
-  LcWideText,
   LcLongVecNew,
   LcLongVecDelete,
   LcLongVecSize,
   LcLongVecAt,
-  LcMsgType,
-  LcMsgForSlot,
-  LcMsgOrigSlot,
-  LcMsgIsGame,
-  LcMsgExportSize,
-  LcMsgExport,
-  LcBytesDelete,
-  LcMsgCodecSlots,
-  LcMsgBuildGame,
-  LcMsgBuildEngine,
-  LcMsgDereference,
-  LcNeString,
-  LcNeRecord,
-  LcWideLength,
-  LcEmCodecSlots,
-  LcBytesNew,
-  LcMrRecord,
-  LcMrFastId,
-  LcMrHeaderSlots,
-  LcMrSetString,
-  LcMrStringText,
-  LcMrStringImport,
-  LcMrListAppend,
-  LcMrListAssign,
-  LcMrListClear,
-  LcMrListData,
-  LcMrListSize,
   DuPlaySound,
   DuNewChecksum,
   DuWorldChecksum,
@@ -1901,7 +1840,6 @@ enum class EeGameCpp : uint32_t {
   DuMapHeight,
   DuIsClient,
   DuClientConnected,
-  DuRemoveSelf,
   DuNotifyDisconnect,
   DuServerState,
   DuNewRemoveAll,
@@ -2213,7 +2151,6 @@ enum class EeGameCpp : uint32_t {
   EaSetParameters,
   EaSoundAt,
   EaSoundCount,
-  EaSoundFields,
   EaStart,
   EaStop,
   EaTimeOfDay,
@@ -2246,10 +2183,6 @@ enum class EeGameCpp : uint32_t {
   C11UlongsCount,
   C11UlongsAt,
   C11PickUnits,
-  C11MsgListAssign,
-  C11MsgListData,
-  C11MsgListSize,
-  C11MsgSetRectangle,
   C11CalHostNew,
   C11CalHostDelete,
   C11CalRectLoad,
@@ -2271,19 +2204,10 @@ enum class EeGameCpp : uint32_t {
   C11CgUnknown,
   C11CgRandom,
   C11CgDistance,
-  C11ClCreateLock,
-  C11ClDestroyLock,
-  C11SvCreateSearchLock,
-  C11SvCreateFastLock,
-  C11SvCreateAttemptLock,
-  C11SvDestroySearchLock,
-  C11SvDestroyFastLock,
-  C11SvDestroyAttemptLock,
   C11SvNewResponse,
-  C11SvXferStatus,
+  C11SvFileClone,
   C11RequestFirewall,
   C11RequestString,
-  C11RequestChecksum,
   C11PlayerDelete,
   C11PlayerNameCopy,
   C11PlayerNameFromRequest,
@@ -2874,6 +2798,9 @@ void ee_gamecpp_startup_delete_database(bool shutdown);
 
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 void ee_gamecpp_state_restorable_push(void *restorable);
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
+void ee_gamecpp_state_doppelganger_push(void *doppelganger);
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
 void *ee_gamecpp_state_player(long i);
@@ -4035,6 +3962,18 @@ void *ee_gamecpp_pch_assign(void *helper,
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 void ee_gamecpp_tech_capture_sweep();
 
+/// `EEMRecord::ListBytes`: the list's bytes and their count.
+///
+/// # Safety
+/// `message` is a live game record; `size` is writable.
+const uint8_t *ee_gamecpp_mrecord_list(const void *message, size_t *size);
+
+/// `~EEMRecord`: the list freed.
+///
+/// # Safety
+/// `message` is a game record being destroyed.
+void ee_gamecpp_mrecord_list_free(void *message);
+
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
 ///
 /// # Safety
@@ -4840,6 +4779,41 @@ void ee_gamecpp_server_xfer_status(void *server,
 
 /// EEServer::ServerSlot48: message 0x12 posted to the UI thread (two zero parameters).
 void ee_gamecpp_server_post_12();
+
+/// The server's calls out to the game (`EeNetSvHostFn`, the context the `EEServer`), then the engine's
+/// (ee_lle_ne_server_host).
+///
+/// # Safety
+/// `server` is the live `EEServer`; the arguments as each op of `EeNetSvOp` says.
+ptrdiff_t ee_gamecpp_server_game_host(void *server,
+                                      EeNetSvOp op,
+                                      size_t a,
+                                      size_t b,
+                                      size_t c,
+                                      size_t d);
+
+/// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine's (ee_lle_ne_mm_host).
+///
+/// # Safety
+/// As [`ee_gamecpp_server_game_host`], with `EeNetMmOp`'s arguments.
+ptrdiff_t ee_gamecpp_server_mm_host(void *server,
+                                    EeNetMmOp op,
+                                    size_t a,
+                                    size_t b,
+                                    size_t c,
+                                    size_t d);
+
+/// The client's calls out to the game (`EeNetClHostFn`, the context the `EEClient`), then the engine's
+/// (ee_lle_ne_client_host).
+///
+/// # Safety
+/// `client` is the live `EEClient`; the arguments as each op of `EeNetClOp` says.
+ptrdiff_t ee_gamecpp_client_game_host(void *client,
+                                      EeNetClOp op,
+                                      size_t a,
+                                      size_t b,
+                                      size_t c,
+                                      size_t d);
 
 /// The POSIX entry point (was Empire Earth.cpp's `main`): EE-SIM's run (`ee-aoc --sim ...`, or an executable named
 /// `ee-sim*`), else the game; the arguments' test, the command line, the data root's check and entry and

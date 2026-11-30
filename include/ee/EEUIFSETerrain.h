@@ -31,14 +31,11 @@ public:
                          bool inAutoSelect, const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                          unsigned long inBorderThickness)
         : UIListBox<std::vector<GEColor> >(inId, inData, inLineHeight, inAutoSelect, inRectangle, inForm, inIndex,
-                                            inBorderThickness)
+                                            inBorderThickness, EeUiListKind::TerrainColor)
     {
     }
-    virtual ~EESEUITerrainColorLB() {}      // +0x00 (??_G 0x1ac32e: its own vptr first)
-    // +0x14 0x1ac31d (inline COMDAT): the base's, the copied focus set
-    virtual long CopyData() { return ee_screens_setlb_call(EE_SCREENS_SETLB_COLOR_COPY, this); }
-    // +0x18 0x1aaad4 (each line's colours as rhombi)
-    virtual long DrawPolygons() { return ee_screens_setlb_call(EE_SCREENS_SETLB_COLOR_DRAW, this); }
+    // CopyData (+0x14 0x1ac31d, inline COMDAT: the base's, the copied focus set) and DrawPolygons (+0x18 0x1aaad4: each
+    // line's colours as rhombi) are its kind's, EeUiListKind::TerrainColor (ee_game screens list_kinds.rs)
 };
 
 // the terrain type list (RTTI EESEUITerrainTypeLB > UIListBox<EESEUITTData>; vtable 0x445c2c, sizeof 0x144)
@@ -48,17 +45,14 @@ public:
     EESEUITerrainTypeLB(unsigned long inId, GEFont* inFont, std::vector<EESEUITTData>& inData,
                         const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
                         unsigned long inBorderThickness)
-        : UIListBox<EESEUITTData>(inId, inData, 0x10, false, inRectangle, inForm, inIndex, inBorderThickness),
+        : UIListBox<EESEUITTData>(inId, inData, 0x10, false, inRectangle, inForm, inIndex, inBorderThickness,
+                                  EeUiListKind::TerrainType),
           mText(new GEText(inFont)), mCopyText(new GEText(inFont)), mBitmap(new GEBitmap), mIsSelectionFramed(false) {}
     // inline (COMDAT 0x1ac40d; ??_G 0x1ac3f1): the copied lines' textures released, the bitmap, the texts
     // (editor_setnx.rs type_free)
-    virtual ~EESEUITerrainTypeLB() { ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_FREE, this); }
-    // +0x14 0x1aacf2
-    virtual long CopyData() { return ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_COPY, this); }
-    // +0x18 0x1aade1 (each line's texture)
-    virtual long DrawPolygons() { return ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_DRAW, this); }
-    // +0x1c 0x1ab1a2 (the names)
-    virtual long DrawTextA() { return ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_TEXT, this); }
+    ~EESEUITerrainTypeLB() { ee_screens_setlb_call(EE_SCREENS_SETLB_TYPE_FREE, this); }
+    // CopyData (+0x14 0x1aacf2), DrawPolygons (+0x18 0x1aade1: each line's texture) and DrawTextA (+0x1c 0x1ab1a2: the
+    // names) are its kind's, EeUiListKind::TerrainType
 
     GEText* mText;                          // +0x134
     GEText* mCopyText;                      // +0x138
