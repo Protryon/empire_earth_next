@@ -671,3 +671,227 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
     let w = str_direct::wide_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_LAST_QUICK_SAVE) as *const c_void);
     str_direct::assign_shim_text(w, name);
 }
+
+// ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
+
+/// `EEScratch<T*>(slot)`'s pointer.
+fn ptr_slot(slot: S) -> usize {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(slot) }
+}
+
+/// `EEScratch<T*>(slot) = NULL`.
+fn clear_slot(slot: S) {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(slot) = 0 }
+}
+
+/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)`.
+pub fn lobby_boot() -> usize {
+    ptr_slot(S::kScratchLobbyBoot)
+}
+
+pub fn lobby_boot_clear() {
+    clear_slot(S::kScratchLobbyBoot)
+}
+
+pub fn lobby_file_clear() {
+    clear_slot(S::kScratchLobbyFile)
+}
+
+pub fn lobby_file() -> usize {
+    ptr_slot(S::kScratchLobbyFile)
+}
+
+pub fn lobby_header() -> usize {
+    ptr_slot(S::kScratchLobbyHeader)
+}
+
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) != NULL`.
+pub fn gv_has_header() -> bool {
+    lobby_header() != 0
+}
+
+/// `EEScratch<EEPSaveGameHeader*>(kScratchLobbyHeader) && EEScratch<FSFileSpec*>(kScratchLobbyFile)`.
+pub fn lobby_has_file() -> bool {
+    lobby_header() != 0 && lobby_file() != 0
+}
+
+pub fn lobby_copy() -> usize {
+    ptr_slot(S::kScratchLobbyCopy)
+}
+
+pub fn lobby_copy_exists() -> bool {
+    lobby_copy() != 0
+}
+
+pub fn cem_spec_clear() {
+    clear_slot(S::kScratchCampaignEditorSpec)
+}
+
+pub fn cem_file_clear() {
+    clear_slot(S::kScratchCampaignEditorFile)
+}
+
+pub fn protocol_clear() {
+    clear_slot(S::kScratchShimProtocol)
+}
+
+pub fn ll_check_clear() {
+    clear_slot(S::kScratchLLCheck)
+}
+
+pub fn ll_check_file() -> usize {
+    ptr_slot(S::kScratchLLCheck)
+}
+
+pub fn tt_adapters_protocol_clear() {
+    clear_slot(S::kScratchAdaptersProtocol)
+}
+
+pub fn tt_adapters_has_protocol() -> bool {
+    ptr_slot(S::kScratchAdaptersProtocol) != 0
+}
+
+pub fn sc_mouse_entity_clear() {
+    clear_slot(S::kScratchScreensMouse)
+}
+
+pub fn sc_mouse_entity_present() -> bool {
+    ptr_slot(S::kScratchScreensMouse) != 0
+}
+
+pub fn sc_dsu_clear() {
+    clear_slot(S::kScratchDebugSound)
+}
+
+pub fn sc_dsu_unit_clear() {
+    clear_slot(S::kScratchDsuUnit)
+}
+
+pub fn sc_dsu_has_sound() -> bool {
+    ptr_slot(S::kScratchDebugSound) != 0
+}
+
+/// `EEScratch<EECampaignFormManager*>(kScratchPgsCampaign) = EECampaignFormManager::Get()`.
+pub fn tp_pgs_campaign_get() {
+    // SAFETY: the plain slot
+    unsafe { *plain::<usize>(S::kScratchPgsCampaign) = crate::campaign::ee_campaign_form_manager() as usize }
+}
+
+/// `EEScratch<unsigned char>(kScratchCEMByte)`.
+pub fn cem_file_byte() -> u32 {
+    // SAFETY: the plain slot
+    unsafe { *plain::<u8>(S::kScratchCEMByte) as u32 }
+}
+
+// ---- the chat log's colour (`EEScratch<GEColor>(kScratchChatLogColour)`, made white as GEColor() makes it)
+
+/// `EEScratchMake<GEColor>`: `GEColor()`, white.
+unsafe extern "C" fn make_colour(at: *mut c_void) {
+    // SAFETY: the slot's fresh memory, sized and aligned for three floats
+    unsafe { *(at as *mut [f32; 3]) = [1.0; 3] };
+}
+
+/// The colour's red, green and blue.
+fn colour() -> *mut [f32; 3] {
+    // SAFETY: the colour's slot (three floats), made white
+    unsafe { ee_screens_scratch(S::kScratchChatLogColour, 12, 4, Some(make_colour)) as *mut [f32; 3] }
+}
+
+pub fn cl_red() -> f32 {
+    // SAFETY: the live slot
+    unsafe { (*colour())[0] }
+}
+
+pub fn cl_green() -> f32 {
+    // SAFETY: the live slot
+    unsafe { (*colour())[1] }
+}
+
+pub fn cl_blue() -> f32 {
+    // SAFETY: the live slot
+    unsafe { (*colour())[2] }
+}
+
+pub fn cl_set_red(v: f32) {
+    // SAFETY: the live slot
+    unsafe { (*colour())[0] = v }
+}
+
+pub fn cl_set_green(v: f32) {
+    // SAFETY: the live slot
+    unsafe { (*colour())[1] = v }
+}
+
+pub fn cl_set_blue(v: f32) {
+    // SAFETY: the live slot
+    unsafe { (*colour())[2] = v }
+}
+
+// ---- the world, the settings, the tables, the campaign manager, the rasterizers, the sound manager
+
+/// `gWorld.GetCurrentPlayer()`.
+pub fn current_player() -> usize {
+    records::world_current_player(records::g_world())
+}
+
+/// `gWorld.GetUnit(id)`.
+pub fn world_unit(id: u64) -> usize {
+    crate::rts::world::g_world_unit(id as c_ulong)
+}
+
+/// `gGamePreferences.GetSettings().mWindowMode`.
+pub fn settings_window_mode() -> u32 {
+    records::settings().mWindowMode as u32
+}
+
+/// `gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints)`.
+pub fn civ_builder_points() -> i32 {
+    ee_data::tables::ee_data_world_entry(ee_data::world_constants::EEWorldConstant::kWorldCivilizationBuilderPoints as u32)
+        .mLongValue
+}
+
+/// `ee_campaign_update_checksum(EECampaignFormManager::Get())`.
+pub fn campaign_update_checksum() {
+    // SAFETY: the live manager
+    unsafe { crate::campaign::ee_campaign_update_checksum(crate::campaign::ee_campaign_form_manager()) }
+}
+
+pub fn rc_campaign_update_checksum() {
+    campaign_update_checksum()
+}
+
+/// `EECampaignFormManager::GetBuiltInCampaign(EEShimText(text))`.
+pub fn cem_built_in(text: EeScreensShimText) -> u32 {
+    let name = str_direct::shim_c_text(text);
+    // SAFETY: a C string
+    unsafe { crate::campaign::ee_campaign_built_in(name.as_ptr() as *const core::ffi::c_char) as u32 }
+}
+
+pub fn tp_campaign_built_in(text: EeScreensShimText) -> u32 {
+    cem_built_in(text)
+}
+
+/// `GERasterizer::GetRasterizerCount()`.
+pub fn rasterizer_count() -> u32 {
+    ee_render::ge::rastobj::ee_ge_rast_list(2, core::ptr::null_mut(), 0) as usize as u32
+}
+
+pub fn gv_rasterizer_count() -> u32 {
+    rasterizer_count()
+}
+
+/// `gSoundManager->SetLatency(milliseconds)`.
+pub fn sound_set_latency(milliseconds: u32) {
+    let manager = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+    // SAFETY: the live sound manager (the C++ object is its Rust object)
+    unsafe { ee_audio::sound::managerobj::ee_sound_manager_set_latency(manager, milliseconds) };
+}
+
+/// `gSoundManager->RegisterOneShotSound(sample, id)`.
+pub fn sound_register_one_shot(sample: u32, id: u32) {
+    let manager = get!(gSoundManager) as *const ee_audio::sound::managerobj::EeSoundManager;
+    // SAFETY: as sound_set_latency
+    unsafe { ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(manager, sample, id) };
+}
