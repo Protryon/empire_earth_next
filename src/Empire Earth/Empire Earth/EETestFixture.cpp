@@ -495,10 +495,6 @@ std::string sText;                          // the last text answered (the UI th
 #define ACT ((EEAction*)p)
 #define RUST static_cast<EEARust*>(ACT)
 #define SM ((EEScenarioManager*)p)
-#define TR ((EESMTrigger*)p)
-#define EF ((EESMEffect*)p)
-#define CO ((EESMCondition*)p)
-#define AR ((EESMArea*)p)
 #define PL ((EEPlayer*)p)
 #define UN ((EEUnit*)p)
 #define GH ((EEGhostUnit*)p)
@@ -636,72 +632,9 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostLocationToTile: GH->mUnitClass->LocationToTile(GE3DPoint(f[0], f[1], f[2]), GH->mTileX, GH->mTileY);
         break;
     // the scenario manager
-    case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);
-    case O::SmTimedEffect: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mEffectIndex;
-    case O::SmTimedTime: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mTime;
     case O::NamesNew: return P64(new std::vector<UWideString>());
     case O::NamesCount: return NM->size();
     case O::NamesFree: delete NM;
-        break;
-    case O::SmFindCondition: return P64(SM->FindConditionByID((long)a[0]));
-    case O::SmFindEffect: return P64(SM->FindEffectByID((long)a[0]));
-    case O::SmFindObject: return P64(SM->FindObjectByID((long)a[0]));
-    case O::SmGetTrigger: return P64(SM->GetTrigger((unsigned long)a[0]));
-    case O::SmGetObject: return P64(SM->GetScenarioObject((unsigned long)a[0]));
-    case O::SmGetArea: return P64(SM->GetArea((unsigned long)a[0]));
-    case O::SmClearImportErrors: ee_scenario_strings_clear(&SM->mData.mImportErrors);
-        break;
-    case O::SmImportErrorCount: return SM->mData.mImportErrors.mCount;
-    case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
-        break;
-    case O::SmNewEntry: SM->NewEntry((unsigned long)a[0]);
-        break;
-    case O::SmDeleteEntry: return SM->DeleteEntry((unsigned long)a[0], (unsigned long)a[1]);
-    case O::SmDuplicateEntry: SM->DuplicateEntry((unsigned long)a[0], (unsigned long)a[1]);
-        break;
-    case O::TriggerConditionCount: return TR->mConditions.mCount;
-    case O::TriggerConditionAt: return P64(TR->mConditions.mData[a[0]]);
-    case O::TriggerEffectCount: return TR->mEffects.mCount;
-    case O::TriggerEffectAt: return P64(TR->mEffects.mData[a[0]]);
-    case O::TriggerGetConditionCount: return TR->mConditions.mCount;
-    case O::TriggerGetConditionAt: return P64(TR->mConditions.mData[a[0]]);
-    case O::TriggerGetEffectCount: return TR->mEffects.mCount;
-    case O::TriggerGetEffectAt: return P64(TR->mEffects.mData[a[0]]);
-    case O::TriggerSetIsOn: TR->mFields.mIsOn = a[0] != 0;
-        break;
-    case O::TriggerSetIsLooping: TR->mFields.mIsLooping = a[0] != 0;
-        break;
-    case O::TriggerSetConditionDuration: TR->mFields.mConditionDuration = (unsigned long)a[0];
-        break;
-    case O::TriggerSetName: TR->mName = UWideString(s);
-        break;
-    case O::TriggerSetText: TR->mText = UWideString(s);
-        break;
-    case O::ConditionSetChatText: CO->mChatText = s;
-        break;
-    case O::EffectSetDescription: EF->mDescription = s;
-        break;
-    case O::EffectSetMessage: EF->mMessage = s;
-        break;
-    case O::EffectSetNewName: EF->mNewName = s;
-        break;
-    case O::EffectObjectCount: return EF->mObjects.mCount;
-    case O::EffectObjectAt: return EF->mObjects.mData[a[0]];
-    case O::EffectClearObjects: ee_scenario_ids_assign(&EF->mObjects, NULL, 0);
-        break;
-    case O::EffectPushObject: ee_scenario_ids_push(&EF->mObjects, (unsigned long)a[0]);
-        break;
-    case O::ObjectUnitCount: return ((EESMObject*)p)->mUnits.mCount;
-    case O::ObjectUnitAt: return ((EESMObject*)p)->mUnits.mData[a[0]];
-    case O::AreaSelectMode: return AR->mFields.mSelectMode;
-    case O::AreaHasRectangle: return AR->mFields.mHasRectangle;
-    case O::AreaRect: return P64(&AR->mFields.mRect);
-    case O::AreaHasAnchor: return AR->mFields.mHasAnchor;
-    case O::AreaAnchorX: return AR->mFields.mAnchor.mX;
-    case O::AreaAnchorY: return AR->mFields.mAnchor.mY;
-    case O::AreaSetRectangle: ee_scenario_en_area_set_rectangle(AR, f[0], f[1], f[2], f[3]);
-        break;
-    case O::AreaSetAnchor: ee_scenario_en_area_set_anchor(AR, (long)a[0], (long)a[1]);
         break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
@@ -782,23 +715,7 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
     case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmImportError: return (sText = (const char*)SM->mData.mImportErrors.mData[a]).c_str();
     case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
-    case O::SmExportFileName: return (sText = (const char*)SM->mData.mExportFileName).c_str();
-    case O::TriggerName: return (sText = (const char*)TR->mName).c_str();
-    case O::TriggerText: return (sText = (const char*)TR->mText).c_str();
-    case O::ConditionName: return (sText = (const char*)CO->mName).c_str();
-    case O::ConditionText: return (sText = (const char*)CO->mText).c_str();
-    case O::ConditionChatText: return (sText = (const char*)CO->mChatText).c_str();
-    case O::EffectName: return (sText = (const char*)EF->mName).c_str();
-    case O::EffectText: return (sText = (const char*)EF->mText).c_str();
-    case O::EffectMessage: return (sText = (const char*)EF->mMessage).c_str();
-    case O::EffectNewName: return (sText = (const char*)EF->mNewName).c_str();
-    case O::EffectFileName: return (sText = (const char*)EF->mFileName).c_str();
-    case O::EffectDescription: return (sText = (const char*)EF->mDescription).c_str();
-    case O::ObjectName: return (sText = (const char*)((EESMObject*)p)->mName).c_str();
-    case O::AreaName: return (sText = (const char*)AR->mName).c_str();
-    case O::AreaText: return (sText = (const char*)AR->mText).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();
