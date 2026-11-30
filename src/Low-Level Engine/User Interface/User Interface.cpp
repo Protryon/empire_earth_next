@@ -614,7 +614,8 @@ EE_UI_CASE(form_wheel_event_new) { return (intptr_t) new UIEMouseWheelScroll; }
 EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, false); }
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
-EE_UI_VOID(form_manager_delete) { delete reinterpret_cast<UIFormManager*>(a); }
+void (*gUIFormManagerDelete)(UIFormManager* inManager) = NULL;
+EE_UI_VOID(form_manager_delete) { if (gUIFormManagerDelete) gUIFormManagerDelete(reinterpret_cast<UIFormManager*>(a)); }
 EE_UI_VOID(form_virt_help_location) { theForm->SetHelpTextPopupLocation(); }
 EE_UI_CASE(form_virt_draw_background) { return theForm->DrawBackground(UIFormRect(f)); }
 EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLabel*>(reinterpret_cast<UIControl*>(b))->GetGEText()->GetFgColor()); }

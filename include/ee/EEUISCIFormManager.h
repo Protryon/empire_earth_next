@@ -14,8 +14,8 @@
 
 class EEUISCIFormManager : public UIFormManager, public EeScreensSciFormFields {
 public:
-    EEUISCIFormManager() { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
-    virtual ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
+    EEUISCIFormManager() : UIFormManager(kUIFormManagerScenarioIntro) { ee_screens_sci_clear((uintptr_t)this); }  // inline (Get: UIFormManager's vptr, the media strings, then Clear)
+    ~EEUISCIFormManager() { ee_screens_sci_delete_objects((uintptr_t)this); }  // inline (the ??_G 0x1e83cb expands it)
 
     // Returns the scenario intro form's manager, creating and attaching it on first use
     static EEUISCIFormManager* Get() { return reinterpret_cast<EEUISCIFormManager*>(ee_screens_sci_get()); }

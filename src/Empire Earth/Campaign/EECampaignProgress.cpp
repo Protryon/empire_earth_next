@@ -34,7 +34,7 @@
 // Unit flags: the exe's module set.
 // Creates the campaign selection form's manager at the current difficulty, with no campaign chosen
 EECampaignFormManager::EECampaignFormManager()
-    : mAllScenariosOpen(false)
+    : UIFormManager(kUIFormManagerCampaign), mAllScenariosOpen(false)
 {
     this->mDifficultyLevel = gDifficultyLevel;
     this->mCampaignName = "";

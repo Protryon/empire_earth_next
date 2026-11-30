@@ -1165,5 +1165,18 @@ static WONAPI::DirList& WonNetServers() { return *static_cast<WONAPI::DirList*>(
 #include "ee/EEWonFrontHost.inl"
 static const bool sWonFrontHostSet = (ee_won_front_set_host(WonFrontHost), true);
 
+// The forms' managers deleted by their kind (lle/UIFormManager.h: no vtable since game core round 24)
+static void EEDeleteFormManager(UIFormManager* inManager)
+{
+    switch (inManager ? inManager->mKind : 0) {
+    case kUIFormManagerPostGame: delete static_cast<EEPGSFormManager*>(inManager); break;
+    case kUIFormManagerScenarioIntro: delete static_cast<EEUISCIFormManager*>(inManager); break;
+    case kUIFormManagerCampaign: delete static_cast<EECampaignFormManager*>(inManager); break;
+    case kUIFormManagerWonGames: delete static_cast<EEWonNetAvailableGameFormManager*>(inManager); break;
+    default: break;
+    }
+}
+static const bool sFormManagerDeleteSet = (gUIFormManagerDelete = EEDeleteFormManager, true);
+
 // the password prompt's callback: joins the selected WON game with the password typed
 static void OnGamePassword(const char* inPassword) { ee_won_front_call(EeWonFrontCall::AgOnGamePassword, NULL, (intptr_t)inPassword); }

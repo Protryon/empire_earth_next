@@ -2215,7 +2215,7 @@ extern "C" void ee_screenscpp_ui_object_reference(void* inObject) { static_cast<
 // 0x41b, the resource reference parser; the flare effect, the selection and tile lookups and EEExitGame, which the
 // rest of the game calls, are Empire Earth/EEGameUtilities.cpp's). The helpers' names are provisional. Unit flags: the exe module set.
 // Creates the WON available-games form manager with a 3-second refresh poll
-EEWonNetAvailableGameFormManager::EEWonNetAvailableGameFormManager()
+EEWonNetAvailableGameFormManager::EEWonNetAvailableGameFormManager() : UIFormManager(kUIFormManagerWonGames)
 {
     this->mPoll = new TMPoll(3000, 0, false);
 }
