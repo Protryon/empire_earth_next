@@ -542,7 +542,9 @@ void ee_sim_driver_combat_sweep(const EeSimDriverCombatSweep *input);
 /// `prefix` is a NUL-ended text.
 void ee_sim_driver_fault_install(const char *prefix);
 
+#if defined(_WIN32)
 extern int32_t _write(int32_t fd, const void *buffer, uint32_t count);
+#endif
 
 extern int backtrace(void **buffer, int size);
 
@@ -557,6 +559,7 @@ extern void backtrace_symbols_fd(void *const *buffer, int size, int fd);
 int ee_sim_driver_main(int argc,
                        const char *const *argv);
 
+#if defined(_WIN32)
 /// EE-SIM.exe's entry (Windows; was EESimMain.cpp's `main`): tools/build.py --sim links EE-SIM.exe as a console
 /// program whose `main` is this (`/ALTERNATENAME:main=ee_sim_exe_main`).
 ///
@@ -564,6 +567,7 @@ int ee_sim_driver_main(int argc,
 /// `argv` holds `argc` NUL-ended arguments.
 int ee_sim_exe_main(int argc,
                     const char *const *argv);
+#endif
 
 /// The driver's thread started (EERun, after the engine and the threads are up, before the UI loop).
 void ee_sim_driver_start();
