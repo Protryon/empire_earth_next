@@ -595,7 +595,7 @@ extern "C" int64_t ee_scenariocpp_world_create(EESMEffectRun* inRun, uint32_t in
     case EE_SCENARIO_WC_PIECES_FIRST: return SMEPtr(*inRun->mWallPieces.begin());
     case EE_SCENARIO_WC_PIECES_CLEAR: inRun->mWallPieces.clear();
         return 0;
-    case EE_SCENARIO_WC_CREATE: return SMEPtr(SMEClassOf(a[0])->CreateUnit((long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetX(), (long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetY(), (long)a[1], false, NULL));
+    case EE_SCENARIO_WC_CREATE: return SMEPtr((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (SMEClassOf(a[0])), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetX()) | (int64_t)((uint64_t)(uint32_t)((long)SMEGe<GE2DPoint>(inRun->mCreateLocation).GetY()) << 32), (int64_t)((long)a[1]) * 2 + false, NULL));
     case EE_SCENARIO_WC_SET_BUILT: SMEUnitOf(a[0])->GetComplexUnit()->SetBuilt(1, 0, 1);
         return 0;
     case EE_SCENARIO_WC_REFUEL: SMEUnitOf(a[0])->GetComplexUnit()->SetFlightTime(SMEUnitOf(a[0])->GetStats()->mFlightTime);
@@ -694,7 +694,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_LOAD_PUSH_GROUP_UNIT: inRun->mLoad.push_back(static_cast<EEComplexUnit*>(ee_units_group_unit(inRun->mGroup, (unsigned long)a[0])));
         return 0;
     case EE_SCENARIO_WX_FILTER_LOADABLE:
-        EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(SMEUnit(a[0])->GetUnitClass())->FilterLoadable(&inRun->mLoad, SMEUnit(a[0])->GetComplexUnit(), &inRun->mRejected);
+        ee_units_ucn_filter_loadable(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(SMEUnit(a[0])->GetUnitClass()))), EEUnitClass::H((&inRun->mLoad)), EEUnitClass::H((SMEUnit(a[0])->GetComplexUnit())), EEUnitClass::H((&inRun->mRejected)));
         return 0;
     case EE_SCENARIO_WX_GROUP_FINISH: ee_units_group_do(inRun->mGroup, 15, NULL);
         return 0;
@@ -754,9 +754,9 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_GROUP_ADD_COMPLEX: ee_units_group_do(inRun->mGroup, true ? 13 : 14, SMEComplex(a[0]));
         return 0;
     case EE_SCENARIO_WX_GATE_SECOND:
-        return SMEPtr(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetSecondPart(SMEComplex(a[0])));
+        return SMEPtr((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, (EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())), NULL, EEUnitClass::H((SMEComplex(a[0]))), 0, 0, NULL));
     case EE_SCENARIO_WX_GATE_FOURTH:
-        return SMEPtr(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())->GetFourthPart(SMEComplex(a[0])));
+        return SMEPtr((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, (EEUnitClassOfKind<EE_CLASS_KIND_GATE>(SMEComplex(a[0])->GetUnitClass())), NULL, EEUnitClass::H((SMEComplex(a[0]))), 0, 0, NULL));
     case EE_SCENARIO_WX_TOWN_FIND: return SMEPtr(inRun->mTown = reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, SMEComplex(a[0]), 0, 0, 0))));
     case EE_SCENARIO_WX_TOWN_PATROL: return SMEPtr(inRun->mPatrol = inRun->mTown->mPatrolGroup);
     case EE_SCENARIO_WX_PATROL_NEAREST:
@@ -876,7 +876,7 @@ extern "C" int64_t ee_scenariocpp_world_atom(EESMEffectRun* inRun, uint32_t inOp
     case EE_SCENARIO_WX_TECH_LOAD_MEDIA:
         SMEPlayer(a[0])->SetUnitClassMedia(SMEPlayer(a[0])->GetTechTree()->Get(inRun->mEffect->mTechnology)->mData->mUnitClass, 0x7f);
         return 0;
-    case EE_SCENARIO_WX_CLASS_FLIES_OVER: return gUnitClassTable[a[0]]->FliesOver();
+    case EE_SCENARIO_WX_CLASS_FLIES_OVER: return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (gUnitClassTable[a[0]]), NULL, 0, 0, 0, NULL) != 0;
     }
     return 0;
 }

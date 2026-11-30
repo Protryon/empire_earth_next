@@ -472,7 +472,7 @@ bool EEComplexUnit::IsSwimming()
 // Returns whether the unit can move on terrain kind 1 and its model has more than one frame of animation 2
 bool EEComplexUnit::HasSwimAnimation()
 {
-    return this->mUnitClass->CanMoveOnTerrain(this, 1) && this->GetModel()->mFrameCounts[2] > 1;
+    return ee_units_cls_can_move_on_terrain(this->mUnitClass, this != NULL ? this->mStats : NULL, (int32_t)1) != 0 && this->GetModel()->mFrameCounts[2] > 1;
 }
 
 // ---- the C++ the Rust models call (ee_units pm_host.rs; each the original statement it replaces)
@@ -578,12 +578,12 @@ extern "C" void ee_units_pm_host_path_start(uint64_t inObject, float* outPoint, 
 // the class flies over (a class method)
 extern "C" uint8_t ee_units_pm_host_flies_over(uint64_t inUnit)
 {
-    return reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inUnit))->mUnitClass->FliesOver() == true ? 1 : 0;
+    return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (reinterpret_cast<EEUnit*>(static_cast<uintptr_t>(inUnit))->mUnitClass), NULL, 0, 0, 0, NULL) != 0 == true ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_has_arrived(uint64_t inObject, float inDistance)
 {
-    return PMUnit(inObject)->mUnitClass->HasArrived(PMUnit(inObject), inDistance) ? 1 : 0;
+    return ee_units_ucn_has_arrived(EEUnitClass::H((PMUnit(inObject)->mUnitClass)), EEUnitClass::H((PMUnit(inObject))), inDistance) ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_is_swimming(uint64_t inObject)
@@ -598,7 +598,7 @@ extern "C" void ee_units_pm_host_place_on_ground(uint64_t inObject, float inX, f
 
 extern "C" float ee_units_pm_host_height_at(uint64_t inObject, float inX, float inY, float inZ)
 {
-    return PMUnit(inObject)->GetUnitClass()->GetHeightAt(PMUnit(inObject), GE3DPoint(inX, inY, inZ));
+    return ee_units_ucn_height_at(EEUnitClass::H((PMUnit(inObject)->GetUnitClass())), EEUnitClass::H((PMUnit(inObject))), inX, inY, inZ);
 }
 
 extern "C" void ee_units_pm_host_set_animation(uint64_t inObject, int32_t inA, int32_t inB, uint8_t inPaused)
@@ -668,7 +668,7 @@ extern "C" uint8_t ee_units_pm_host_is_edge_tile(int32_t inX, int32_t inY)
 
 extern "C" uint8_t ee_units_pm_host_can_move_on_terrain(uint64_t inObject, int32_t inTerrain)
 {
-    return PMUnit(inObject)->mUnitClass->CanMoveOnTerrain(PMUnit(inObject), inTerrain) ? 1 : 0;
+    return ee_units_cls_can_move_on_terrain((PMUnit(inObject)->mUnitClass), (PMUnit(inObject)) != NULL ? (PMUnit(inObject))->mStats : NULL, (int32_t)inTerrain) != 0 ? 1 : 0;
 }
 
 extern "C" uint8_t ee_units_pm_host_passable_by(uint64_t inUnit, uint64_t inObject)
@@ -740,7 +740,7 @@ extern "C" uint64_t ee_units_pm_host_carrier(int32_t inWhich, uint64_t inOf, int
 // OrientOnCarrier's last call: the class's RouteDockWaypoint(unit)
 extern "C" void ee_units_pm_host_route_dock_waypoint(uint64_t inObject)
 {
-    PMUnit(inObject)->mUnitClass->RouteDockWaypoint(PMUnit(inObject));
+    ee_units_ucn_route_dock_waypoint(EEUnitClass::H((PMUnit(inObject)->mUnitClass)), EEUnitClass::H((PMUnit(inObject))));
 }
 
 // a gate's last linked carrier and last linked part (pm_host.rs gate_links)
@@ -827,7 +827,7 @@ extern "C" uint8_t ee_units_pg_host_tile_has(float inX, float inY, uint64_t inPr
 // a path point of the player's at (x, y) (patrol_group.rs create_point gives it the group)
 extern "C" uint64_t ee_units_pg_host_create_point(float inX, float inY, uint32_t inPlayerID)
 {
-    return PGObject(gUnitClassTable[kUnitTypePathPoint]->CreateUnit((long)inX, (long)inY, (long)inPlayerID, 0, NULL));
+    return PGObject((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (gUnitClassTable[kUnitTypePathPoint]), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)inX) | (int64_t)((uint64_t)(uint32_t)((long)inY) << 32), (int64_t)((long)inPlayerID) * 2 + 0, NULL));
 }
 
 // the unit-side calls: patrol_group.rs EE_UNITS_PG_*

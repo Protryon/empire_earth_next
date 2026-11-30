@@ -441,7 +441,7 @@ static int32_t EEPlayerUnitOperation(void* inContext, int32_t inOp, uint32_t inI
     switch (inOp) {
     case EE_UNITS_PLAYER_SAVE_UNIT_SAVE: return theUnit->Save(c.mMajorVersion, c.mMinorVersion, *c.mFile);
     // the compound operations' statements (ee_units player_save_split.rs)
-    case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg(theClass->CreateUnitAtTile(c.mPlayer, -10000, -10000, NULL, 3.1415927f));
+    case EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE: io->i = EEPlayerUnitArg((EEUnit*)ee_units_uc_create_at(theClass, c.mPlayer, (float)(unsigned long)-10000 + 0.5f, (float)(unsigned long)-10000 + 0.5f, (uint32_t)-10000, (uint32_t)-10000, NULL, 3.1415927f));
         return 0;
     case EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD: return theIt->Load(c.mMajorVersion, c.mMinorVersion, *c.mFile);
     case EE_UNITS_PLAYER_SAVE_X_UNIT_KILL: ee_rts_player_kill_unit(c.mPlayer, static_cast<RTSUnit*>(theIt), true);
@@ -730,18 +730,18 @@ extern "C" int64_t ee_units_player_body_host(int32_t inOp, void* inPlayer, uint6
         return 0;
     case EE_UNITS_PLAYER_BODY_FINISH_LOAD: ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD, theUnit, (long)inB, (long)inC, 0, 0);
         return 0;
-    case EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: gUnitClassTable[(size_t)inB]->UnloadClassMedia();
+    case EE_UNITS_PLAYER_BODY_CLASS_UNLOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_UNLOAD_CLASS_MEDIA, (gUnitClassTable[(size_t)inB]), NULL, 0, 0, 0, NULL, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT: return (int64_t)reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->GetMediaCount();
-    case EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mUnitClass->LoadClassMedia();
+    case EE_UNITS_PLAYER_BODY_STATS_LOAD_MEDIA: ee_units_uc_call(EE_UNITS_UC_DO_LOAD_CLASS_MEDIA, (reinterpret_cast<EEUnitStats*>(static_cast<uintptr_t>(inA))->mUnitClass), NULL, 0, 0, 0, NULL, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_GOALS0_SIZE: return (int64_t)theComplex->mGoalQueues[0].mGoals.size();
     case EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE: return (int64_t)theComplex->mCitizenBuildQueue.mCount;
     case EE_UNITS_PLAYER_BODY_GROUP_REMOVE: ee_units_group_do(theGroup, 1, EEPlayerUnitAt(inB));
         return 0;
-    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromTile(static_cast<EEUnit*>(theUnit));
+    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_TILE: ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_TILE, (static_cast<EEUnit*>(theUnit)->mUnitClass), NULL, EEUnitClass::H((static_cast<EEUnit*>(theUnit))), 0, 0, NULL);
         return 0;
-    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: static_cast<EEUnit*>(theUnit)->mUnitClass->RemoveFromRegion(static_cast<EEUnit*>(theUnit));
+    case EE_UNITS_PLAYER_BODY_REMOVE_FROM_REGION: ee_units_uck_dispatch(EE_UNITS_BODY_REMOVE_FROM_REGION, (static_cast<EEUnit*>(theUnit)->mUnitClass), NULL, EEUnitClass::H((static_cast<EEUnit*>(theUnit))), 0, 0, NULL);
         return 0;
     case EE_UNITS_PLAYER_BODY_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)(static_cast<EEUnit*>(theUnit)), (int32_t)((long)inB), (int32_t)((long)inC));
         return 0;

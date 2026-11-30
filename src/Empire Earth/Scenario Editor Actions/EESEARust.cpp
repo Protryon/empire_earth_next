@@ -163,7 +163,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
         EESEPUnit(i[0])->mComplexUnit->mPhysicalModel.SetLocation(*reinterpret_cast<GETransformation*>(t));
         break;
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_LEVEL:
-        EESEPUnit(i[0])->mComplexUnit->GetUnitClass()->LevelGround(&gWorld.mMap->mTerrainMesh, i[1], i[2], &f[0]);
+        ee_units_lv_level_ground(EEUnitClass::H((EESEPUnit(i[0])->mComplexUnit->GetUnitClass())), EEUnitClass::H((&gWorld.mMap->mTerrainMesh)), i[1], i[2], (&f[0]));
         break;
     case EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE: new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, i[0]); break;
     case EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SELECTED_COUNT: return (unsigned long)ee_screens_sefm_selected(static_cast<const EEUIFScenarioEditor*>(gUIManager->GetScenarioEditorForm())->mRust, -1);
@@ -216,7 +216,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES: return (int32_t)EETerrainTable::Get(i[0])->GetNumUnitClasses();
     case EE_SCREENS_SEAX_TERRAIN_CHANCE: return (int32_t)EETerrainTable::Get(i[0])->mAmbientUnitChance;
     case EE_SCREENS_SEAX_PLANT_CAN_PLACE: return ee_units_uu_can_place_unit_on_tile((uint64_t)(uintptr_t)gWorld.mPlayers[0], 0, i[0], i[1], i[2], 0, 0, NULL);
-    case EE_SCREENS_SEAX_PLANT_CREATE: gUnitClassTable[i[0]]->CreateUnit(i[1], i[2], gWorld.mPlayers[0]->mPlayerID, false, NULL); return 0;
+    case EE_SCREENS_SEAX_PLANT_CREATE: (EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (gUnitClassTable[i[0]]), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)i[1] | (int64_t)((uint64_t)(uint32_t)i[2] << 32), (int64_t)gWorld.mPlayers[0]->mPlayerID * 2 + false, NULL); return 0;
     case EE_SCREENS_SEAX_RADIO_CHECKED: return static_cast<UIRadioButton*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetIsChecked() == true;
     case EE_SCREENS_SEAX_LONG_SET: sSeaxLong[i[0]] = i[1]; return 0;
     case EE_SCREENS_SEAX_LONG_GET: return (int32_t)sSeaxLong[i[0]];
@@ -322,7 +322,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_EDIT_INT: return static_cast<UIEditBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetTextAsInt(0);
     case EE_SCREENS_SEAX_CLASS: return (intptr_t)gUnitClassTable[i[0]];
     case EE_SCREENS_SEAX_CLASS_SMALL: return static_cast<EEUnitClass*>(p)->mTileSize <= 1 && !static_cast<EEUnitClass*>(p)->IsLandBuilding();
-    case EE_SCREENS_SEAX_CLASS_FLIES: return static_cast<EEUnitClass*>(p)->FliesOver() == true;
+    case EE_SCREENS_SEAX_CLASS_FLIES: return ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, (static_cast<EEUnitClass*>(p)), NULL, 0, 0, 0, NULL) != 0 == true;
     case EE_SCREENS_SEAX_CLASS_CRUISE: f[0] = static_cast<EEUnitClass*>(p)->GetCruiseAltitude(); return 0;
     case EE_SCREENS_SEAX_GHOST_TRANSFORMATION: *reinterpret_cast<GETransformation*>(t) = static_cast<EEGhostUnit*>(p)->mTransformation; return 0;
     case EE_SCREENS_SEAX_TILE_HEIGHT: f[0] = static_cast<EEMapTile*>(p)->mHeight; return 0;
@@ -332,10 +332,10 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_COMPLEX_PLAYER_IS: return static_cast<EEComplexUnit*>(p)->mPlayer == static_cast<EEPlayer*>(q);
     case EE_SCREENS_SEAX_UNIT_TRANSPORTS: return static_cast<EEUnit*>(p)->mUnitClass->mTransportCapacity > 0;
     case EE_SCREENS_SEAX_COMPLEX_ROOM_FOR: return static_cast<EEComplexUnit*>(p)->mCargoRoom >= static_cast<EEUnitClass*>(q)->mWeight;
-    case EE_SCREENS_SEAX_CLASS_CAN_ENTER: return static_cast<EEUnitClass*>(p)->CanEnter(static_cast<EEComplexUnit*>(q)->mUnitClass);
+    case EE_SCREENS_SEAX_CLASS_CAN_ENTER: return ee_units_cls_can_enter((static_cast<EEUnitClass*>(p)), (static_cast<EEComplexUnit*>(q)->mUnitClass)) != 0;
     case EE_SCREENS_SEAX_COMPLEX_REFERENCE: static_cast<EEComplexUnit*>(p)->Reference(); return 0;
-    case EE_SCREENS_SEAX_CREATE_AT: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(*reinterpret_cast<GETransformation*>(t), i[0], false, NULL);
-    case EE_SCREENS_SEAX_CREATE_AT_WORLD: return (intptr_t)static_cast<EEUnitClass*>(p)->CreateUnitAt(gWorld.mTransformation, i[0], false, NULL);
+    case EE_SCREENS_SEAX_CREATE_AT: return (intptr_t)(EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, (static_cast<EEUnitClass*>(p)), NULL, EEUnitClass::H(NULL), (int64_t)EEUnitClass::H(&(*reinterpret_cast<GETransformation*>(t))), (int64_t)i[0] * 2 + false, NULL);
+    case EE_SCREENS_SEAX_CREATE_AT_WORLD: return (intptr_t)(EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, (static_cast<EEUnitClass*>(p)), NULL, EEUnitClass::H(NULL), (int64_t)EEUnitClass::H(&gWorld.mTransformation), (int64_t)i[0] * 2 + false, NULL);
     case EE_SCREENS_SEAX_UNIT_CLOAKABLE: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(static_cast<EEUnit*>(p)->GetComplexUnit()), 0, true); return 0;
     case EE_SCREENS_SEAX_UNIT_CLOAKED: ee_units_cloak_chain((uint64_t)(uintptr_t)static_cast<RTSUnit*>(static_cast<EEUnit*>(p)->GetComplexUnit()), 1, true); return 0;
     case EE_SCREENS_SEAX_CLOSEST_TILE:
@@ -361,7 +361,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_UNIT_MOVE_TO: static_cast<EEUnit*>(p)->MoveTo(i[0], i[1], true); return 0;
     case EE_SCREENS_SEAX_FACING_QUARTER: return (intptr_t)EEGetUnitFacingQuarter(static_cast<EEComplexUnit*>(p));
     case EE_SCREENS_SEAX_LEVEL_GROUND:
-        static_cast<EEComplexUnit*>(p)->GetUnitClass()->LevelGround(&gWorld.mMap->mTerrainMesh, static_cast<EEComplexUnit*>(p)->mTileX, static_cast<EEComplexUnit*>(p)->mTileY, &f[0]);
+        ee_units_lv_level_ground(EEUnitClass::H((static_cast<EEComplexUnit*>(p)->GetUnitClass())), EEUnitClass::H((&gWorld.mMap->mTerrainMesh)), (static_cast<EEComplexUnit*>(p)->mTileX), (static_cast<EEComplexUnit*>(p)->mTileY), (&f[0]));
         return 0;
     case EE_SCREENS_SEAX_T_FROM_LOCATION: sSeaxT = static_cast<EEUnit*>(p)->mComplexUnit->mPhysicalModel.GetLocation(); return 0;
     case EE_SCREENS_SEAX_T_YPR: sSeaxT.SetOrientationYPR(f[0], 0.0f, 0.0f); return 0;

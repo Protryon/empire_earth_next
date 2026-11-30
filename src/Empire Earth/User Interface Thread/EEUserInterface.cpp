@@ -816,9 +816,9 @@ extern "C" bool ee_screenscpp_cur_in_view() { return gRasterizer->GetViewport(gS
 extern "C" void ee_screenscpp_cur_release(uintptr_t inCtx) { CRT(inCtx)->Dereference(); }
 extern "C" bool ee_screenscpp_cur_seen(uintptr_t inCtx) { return EECombatIsSeenBy(CRT(inCtx), static_cast<EEPlayer*>(CR(inCtx)->mPlayer), true); }
 extern "C" bool ee_screenscpp_cur_can_heal(uintptr_t inCtx) { return EECanHeal(static_cast<EEComplexUnit*>(CR(inCtx)->mFirst), CRT(inCtx)->mComplexUnit); }
-extern "C" bool ee_screenscpp_cur_sel_air_base(uintptr_t inCtx, uint32_t inA) { return CRU(inCtx, inA)->GetUnitClass()->IsAirBase(); }
-extern "C" bool ee_screenscpp_cur_sel_crusader(uintptr_t inCtx, uint32_t inA) { return CRU(inCtx, inA)->mUnitClass->IsCrusader(); }
-extern "C" bool ee_screenscpp_cur_sel_priest(uintptr_t inCtx, uint32_t inA) { return CRU(inCtx, inA)->mUnitClass->IsPriest(); }
+extern "C" bool ee_screenscpp_cur_sel_air_base(uintptr_t inCtx, uint32_t inA) { return ee_units_uc_is(EEUnitClass::H((CRU(inCtx, inA)->GetUnitClass())), EE_UNITS_UC_IS_AIR_BASE); }
+extern "C" bool ee_screenscpp_cur_sel_crusader(uintptr_t inCtx, uint32_t inA) { return ee_units_uc_is(EEUnitClass::H((CRU(inCtx, inA)->mUnitClass)), EE_UNITS_UC_IS_CRUSADER); }
+extern "C" bool ee_screenscpp_cur_sel_priest(uintptr_t inCtx, uint32_t inA) { return ee_units_uc_is(EEUnitClass::H((CRU(inCtx, inA)->mUnitClass)), EE_UNITS_UC_IS_PRIEST); }
 extern "C" bool ee_screenscpp_cur_sel_can_attack(uintptr_t inCtx, uint32_t inA)
 { return CRU(inCtx, inA)->GetComplexUnit()->CanAttackClass(CRT(inCtx)->GetUnitClass()); }
 extern "C" bool ee_screenscpp_cur_cargo_can_attack(uintptr_t inCtx, uint32_t inA, uint32_t inB)
@@ -1497,7 +1497,7 @@ extern "C" uintptr_t ee_screenscpp_sbt_unit(int64_t inIndex)
 { return (uintptr_t)static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, inIndex)); }
 extern "C" int64_t ee_screenscpp_sbt_unit_get_power(uintptr_t inUnit) { return SBU(inUnit)->GetPower(); }
 extern "C" bool ee_screenscpp_sbt_unit_cloaked(uintptr_t inUnit) { return SBU(inUnit)->IsCloaked(); }
-extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return SBU(inUnit)->GetUnitClass()->IsPriest(); }
+extern "C" bool ee_screenscpp_sbt_unit_is_priest(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((SBU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_PRIEST); }
 extern "C" int64_t ee_screenscpp_sbt_conversion_cost(uintptr_t inUnit)
 { return EEGetConversionCost(SBU(inUnit)->mComplexUnit); }
 extern "C" int64_t ee_screenscpp_sbt_unload_cost() { return gFortressUnloadCost; }
@@ -2284,8 +2284,8 @@ int64_t EEUIRustControl::HostOp(EEUIRustControl* inControl, uint32_t inOp, int64
 #define IB(p) static_cast<EEUIShellControl*>((EEUIRustControl*)(p))
 #define IB_CU(u) ((EEComplexUnit*)(u))
 extern "C" bool ee_screenscpp_ib_class_transport(uintptr_t inUnit)
-{ return IB_CU(inUnit)->GetUnitClass()->IsTransport(); }
-extern "C" bool ee_screenscpp_ib_class_air_base(uintptr_t inUnit) { return IB_CU(inUnit)->GetUnitClass()->IsAirBase(); }
+{ return ee_units_uc_is(EEUnitClass::H((IB_CU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_TRANSPORT); }
+extern "C" bool ee_screenscpp_ib_class_air_base(uintptr_t inUnit) { return ee_units_uc_is(EEUnitClass::H((IB_CU(inUnit)->GetUnitClass())), EE_UNITS_UC_IS_AIR_BASE); }
 extern "C" bool ee_screenscpp_ib_class_paratrooper_bomber(uintptr_t inUnit)
 { return IB_CU(inUnit)->GetUnitClass()->mIsParatrooperBomber; }
 extern "C" int64_t ee_screenscpp_ib_class_family(uintptr_t inUnit)

@@ -37,7 +37,7 @@ extern "C" int64_t ee_units_sweep_host(int32_t inOp, uint64_t inA, uint64_t inB,
     case EE_UNITS_SWEEP_OP_IS_LAND_BUILDING: return Of<EEUnitClass>(inA)->IsLandBuilding() ? 1 : 0;
     case EE_UNITS_SWEEP_OP_IS_AIRCRAFT: return Of<EEUnitClass>(inA)->IsAircraft() ? 1 : 0;
     case EE_UNITS_SWEEP_OP_MODEL_KIND: return Of<EEUnitClass>(inA)->mPhysicsModel != NULL ? Of<EEUnitClass>(inA)->mPhysicsModel->mKind : 0xff;
-    case EE_UNITS_SWEEP_OP_CREATE_UNIT: return (int64_t)(uintptr_t)Of<EEUnitClass>(inA)->CreateUnit((long)inC, (long)inD, Of<EEPlayer>(inB)->GetPlayerID(), false, NULL);
+    case EE_UNITS_SWEEP_OP_CREATE_UNIT: return (int64_t)(uintptr_t)(EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, (Of<EEUnitClass>(inA)), NULL, EEUnitClass::H(NULL), (int64_t)(uint32_t)((long)inC) | (int64_t)((uint64_t)(uint32_t)((long)inD) << 32), (int64_t)(Of<EEPlayer>(inB)->GetPlayerID()) * 2 + false, NULL);
     case EE_UNITS_SWEEP_OP_ADD_PENDING: Of<EEPlayer>(inA)->AddPendingUnits(false, true); return 0;
     case EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS: gWorld.FlushQueuedPlacements(); return 0;
     case EE_UNITS_SWEEP_OP_SET_BUILT: Of<EEUnit>(inA)->GetComplexUnit()->SetBuilt(1, 0, 1); return 0;

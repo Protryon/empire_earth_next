@@ -302,9 +302,9 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::UnTreeTechnology: return P64(UN->GetPlayer()->GetTechTree()->Get(UN->GetUnitClass()->GetTechnology()));
     case O::UcUnloadFailedText: return (long)ee_units_uck_dispatch(EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID, EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(UC), NULL, 0, 0, 0, NULL);
     case O::UcAsGate: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>(UC));
-    case O::GateSecondPart: return P64(UC->GetSecondPart((EEComplexUnit*)a[0]));
-    case O::GateFourthPart: return P64(UC->GetFourthPart((EEComplexUnit*)a[0]));
-    case O::UcReplantFarm: UC->ReplantFarm((EEComplexUnit*)a[0], (EEPlayer*)a[1]);
+    case O::GateSecondPart: return P64((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_SECOND_PART, UC, NULL, EEUnitClass::H(((EEComplexUnit*)a[0])), 0, 0, NULL));
+    case O::GateFourthPart: return P64((EEComplexUnit*)(uintptr_t)ee_units_uc_rest(EE_UNITS_UC_DO_R_FOURTH_PART, UC, NULL, EEUnitClass::H(((EEComplexUnit*)a[0])), 0, 0, NULL));
+    case O::UcReplantFarm: ee_units_uc_call(EE_UNITS_UC_DO_REPLANT_FARM, UC, ((EEComplexUnit*)a[0]), EEUnitClass::H(((EEPlayer*)a[1])), 0, 0, NULL, NULL);
         break;
     case O::ReplaceUnit: return P64(EEReplaceUnit(CX, (unsigned long)a[0], (EEUnitClass*)a[1]));
     case O::PlaceUnit: EEPlaceUnit(CX, (EEUnitClass*)a[0], (EEPlayer*)a[1], U2DPoint<long>((long)a[2], (long)a[3]), true);

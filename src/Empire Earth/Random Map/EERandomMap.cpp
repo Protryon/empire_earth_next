@@ -21,6 +21,7 @@
 #include "ee/EERandomMapClass.h"
 #include "ee/EERules.h"
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 
 // The world a random map is made in (ee_rmap_cpp's p)
 struct EERMWorld {
@@ -93,8 +94,8 @@ extern "C" int64_t ee_rmap_cpp(EeRmapCpp inOp, uintptr_t p, const int64_t* a, co
     case O::ClassName: EERMText(a[0], UC->mName);
         break;
     case O::ClassIsLandCitizen: return EEUnitClassOfKind<EE_CLASS_KIND_LAND_CITIZEN>(UC) != NULL;
-    case O::ClassCreateAtPoint: return P64(UC->CreateUnitAtPoint((EEPlayer*)a[0], f[0], f[1], (EEMap*)a[1], f[2]));
-    case O::ClassCreateAtTile: return P64(UC->CreateUnitAtTile((EEPlayer*)a[0], (long)a[1], (long)a[2], (EEMap*)a[3], f[0]));
+    case O::ClassCreateAtPoint: return P64((EEUnit*)ee_units_uc_create_at(UC, ((EEPlayer*)a[0]), f[0], f[1], UMFloorUnsigned(f[0]), UMFloorUnsigned(f[1]), ((EEMap*)a[1]), f[2]));
+    case O::ClassCreateAtTile: return P64((EEUnit*)ee_units_uc_create_at(UC, ((EEPlayer*)a[0]), (float)(unsigned long)((long)a[1]) + 0.5f, (float)(unsigned long)((long)a[2]) + 0.5f, (uint32_t)((long)a[1]), (uint32_t)((long)a[2]), ((EEMap*)a[3]), f[0]));
     case O::TerrainCount: return EETerrainTable::GetNumTables();
     case O::Terrain: return P64(EETerrainTable::Get((unsigned long)a[0]));
     case O::TerrainName: EERMText(a[0], TT->mName);

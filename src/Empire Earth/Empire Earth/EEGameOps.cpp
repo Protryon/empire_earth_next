@@ -169,7 +169,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UcIsLandBuilding: return UC->IsLandBuilding();
     case O::UcGroundLocation: ee_units_uck_dispatch(EE_UNITS_BODY_GROUND_LOCATION, UC, NULL, 0, 0, 0, &(PT(0)).mX);
         break;
-    case O::UcCreateUnit: return P64(UC->CreateUnit((long)a[0], (long)a[1], (long)a[2], a[3] != 0, (EEUnit*)a[4]));
+    case O::UcCreateUnit: return P64((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT, UC, NULL, EEUnitClass::H(((EEUnit*)a[4])), (int64_t)(uint32_t)((long)a[0]) | (int64_t)((uint64_t)(uint32_t)((long)a[1]) << 32), (int64_t)((long)a[2]) * 2 + (a[3] != 0), NULL));
     case O::UcPlayCreationEffect: UC->PlayCreationEffect((EEComplexUnit*)a[0]);
         break;
     case O::UcLastLinkedCarrier: return P64(UC->GetLastLinkedCarrier((EEComplexUnit*)a[0]));
@@ -293,7 +293,7 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::FnSetEffect3: ((EEContagionFunctor*)p)->mEffect3 = (EEGraphicEffect*)a[0];
         break;
-    case O::UcCreateUnitAt: return P64(UC->CreateUnitAt(TR(0), (long)a[1], 0, NULL));
+    case O::UcCreateUnitAt: return P64((EEUnit*)(uintptr_t)ee_units_uck_dispatch(EE_UNITS_BODY_CREATE_UNIT_AT, UC, NULL, EEUnitClass::H(NULL), (int64_t)EEUnitClass::H(&(TR(0))), (int64_t)((long)a[1]) * 2 + 0, NULL));
     case O::EffGet: return P64(gWorld.mEffectManager->GetEffect(EEEffectHandle{(uint32_t)a[0]}));
     case O::EffKindOf: return ((EEEffect*)p)->GetKind();
     case O::EffFinishDamaged: ((EEEffect*)p)->mRecord->damaged.finished = true;   // the damage controller (0x3e, on EEE2DRust)
@@ -356,7 +356,7 @@ extern "C" double ee_gamecpp_f(EeGameCpp inOp, uintptr_t p, const int64_t* a, co
     switch (inOp) {
     case O::CxEffectHeight: return ee_units_cu_more(EE_UNITS_CUM_DO_EFFECT_HEIGHT, CX, a[0] != 0, 0, 0, 0.0f, 0.0f, 0.0f, NULL, NULL);
     case O::CxMaxVelocity: return CX->GetMaxVelocity();
-    case O::UcHeightAt: return UC->GetHeightAt((EEComplexUnit*)a[0], PT(1));
+    case O::UcHeightAt: return ee_units_ucn_height_at(EEUnitClass::H(UC), EEUnitClass::H(((EEComplexUnit*)a[0])), (PT(1)).mX, (PT(1)).mY, (PT(1)).mZ);
     case O::TileHeight: return ((EEMapTile*)p)->mHeight;
     case O::MeshZ: return ::gWorld.mMap->mTerrainMesh.GetMeshZ(f[0], f[1]);
     case O::MeshGetZ: return ::gWorld.mMap->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
