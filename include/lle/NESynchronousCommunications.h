@@ -21,10 +21,6 @@ public:
     // 0; the destructor gives up the base's reference (the Rust server or client, freed first, held its own)
     NESynchronousCommunications(unsigned long inNumberOfCTsProcessedInPhysics = 0)   // default arg: ??_F 0x4021b
         : mComms(ee_net_comms_new((uint32_t)inNumberOfCTsProcessedInPhysics)) {}
-    virtual ~NESynchronousCommunications() { ee_net_comms_free(this->mComms); }
-    // a player left (EEServer 0xcb8f6 / EEClient 0xb7722: the player, then three flags; slot 1, provisional name):
-    // the one virtual member left (the original's slots 2..8 are the members below, LLE round 13)
-    virtual void ExecuteRemovePlayer(unsigned char inPlayer, bool inWasBooted, bool inPlayerIsOOS, bool inGameIsExiting) = 0;
     // the server's and the client's members, on whichever Rust object the subclass made
     unsigned long GetCurrentCommunicationsTick() const
     {
@@ -63,18 +59,21 @@ public:
     void SetNumHumanPlayers(unsigned char inNumHumanPlayers) { this->Set(EeNetCommsField::NumHumanPlayers, inNumHumanPlayers); }
     void SetPlayerNumber(unsigned long inPlayerNumber) { this->Set(EeNetCommsField::PlayerNumber, inPlayerNumber); }
     // (the calls out of the lag simulator and the recorder that do not reach their owner: ee_game lle nemsg.rs
-    // ee_lle_ne_queue_host, which reads mComms after the vtable pointer for the server's responses)
-    // a temporary as the lvalue an out or in-out reference parameter takes (the hosts' calls; it lives to the end of
-    // the full expression)
-    template <class T> static T& Temp(T&& inValue) { return inValue; }
+    // ee_lle_ne_queue_host, which reads mComms at the object's address for the server's responses)
 
     URust<EeNetComms> mComms;                     // the fields (the subclass hands them to its Rust server or client)
-                                                  // (nemsg.rs reads it after the vtable pointer)
+                                                  // (no vtable: at 0, where gamecpp net.rs and nemsg.rs read it)
     EeNetServer* mServer = NULL;            // NESynchronousServer's Rust object (ee_net server.rs), else NULL
     EeNetClient* mClient = NULL;            // NESynchronousClient's (ee_net client.rs), else NULL
 
     uint32_t Get(EeNetCommsField inField) const { return ee_net_comms_get(this->mComms, inField); }
     void Set(EeNetCommsField inField, unsigned long inValue) { ee_net_comms_set(this->mComms, inField, (uint32_t)inValue); }
+
+protected:
+    // (port: no vtable. The original's slot 0 (the destructor) and slot 1 (ExecuteRemovePlayer, EEServer 0xcb8f6 /
+    // EEClient 0xb7722) dispatched to the game's server or client: the game deletes its communications by kind
+    // (ee/EECommunications.h) and a removal is gamecpp session_objs.rs remove_player)
+    ~NESynchronousCommunications() { ee_net_comms_free(this->mComms); }
 };
 
 #endif

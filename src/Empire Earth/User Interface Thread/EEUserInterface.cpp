@@ -1690,7 +1690,7 @@ extern "C" int64_t ee_screenscpp_um_move(uintptr_t inMoves)
 extern "C" void ee_screenscpp_um_save_form_set_activate(uintptr_t inManager, uintptr_t inEvent)
 { UMG(inManager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(reinterpret_cast<UIEvent*>(inEvent)); }
 extern "C" bool ee_screenscpp_comms_present() { return gCommunications != NULL; }
-extern "C" void ee_screenscpp_comms_delete() { delete gCommunications; }
+extern "C" void ee_screenscpp_comms_delete() { EEDeleteCommunications(gCommunications); }
 extern "C" void ee_screenscpp_um_new_server()
 { gCommunications = new EEServer(UWideString("EEName"), gGamePreferences.mSettings.GetNetworkAdapter(), 0, 0, true, true); }
 extern "C" void ee_screenscpp_server_clear_load_responses()

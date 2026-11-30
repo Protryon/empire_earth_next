@@ -93,8 +93,6 @@ pub enum EePhysCpp {
     ExecuteGame,
     /// `static_cast<EEMRecord*>(p)->mRecord`
     RecordBytes,
-    /// `ExecuteRemovePlayer` with the record's player, out of synch, exiting and booted
-    RemovePlayer,
     NewChecksumResponse,
     NewReportStatistics,
     NewExitShiftMode,
@@ -1306,7 +1304,13 @@ fn drain_input(p: P) {
             let ty = gc::h(gc::O::LcMsgType, input, &[]);
             let game_time = get!(rec(p), mGameTime);
             if ty == MESSAGE_REMOVE_PLAYER {
-                h(O::RemovePlayer, input, &[]);
+                // ExecuteRemovePlayer with the record's player, booted (3), out of synch (1) and exiting (2)
+                crate::gamecpp::session_objs::remove_player(
+                    h(O::RecU8, input, &[0]) as u8,
+                    b(O::RecBool, input, &[3]),
+                    b(O::RecBool, input, &[1]),
+                    b(O::RecBool, input, &[2]),
+                );
             } else if SELECTION_MESSAGES.contains(&ty) {
                 h(O::ExecuteSelection, input, &[]);
                 physics_log(input, game_time, 1);
@@ -1378,7 +1382,7 @@ fn report_statistics(_p: P) {
 fn queue_message(p: P, message: P) {
     h(O::SaveLockEnter, p, &[]);
     h(O::LoadSavePush, p, &[message as i64]);
-    gc::h(gc::O::SsMsgReference, 0, &[message as i64]);
+    crate::lle::nemsg::reference(message as usize);
     h(O::SaveLockLeave, p, &[]);
 }
 

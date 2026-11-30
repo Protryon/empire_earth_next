@@ -596,7 +596,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
     case Op::SetPlayerNameFromClient: gPlayerName = EELobbyToWideString(static_cast<LobbyClient*>(ee_won_lobbyprv_staging_slot(1))->GetName());
         return 0;
     case Op::CommExists: return gCommunications != NULL;
-    case Op::CommDelete: delete gCommunications;
+    case Op::CommDelete: EEDeleteCommunications(gCommunications);
         return 0;
     case Op::CommClear: gCommunications = NULL;
         return 0;
@@ -612,7 +612,7 @@ static intptr_t GlueHost(EeWonEeGlueOp inOp, intptr_t a, intptr_t b, intptr_t c,
         return 0;
     case Op::ClientStartThreads: static_cast<EEClient*>(gCommunications)->StartThreads();
         return 0;
-    case Op::ClientStartThreadsDynamic: dynamic_cast<EEClient*>(gCommunications)->StartThreads();
+    case Op::ClientStartThreadsDynamic: EEClientCast(gCommunications)->StartThreads();
         return 0;
     case Op::JoinSetService: sEELobbyJoinService = "EEService";
         return 0;

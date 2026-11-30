@@ -35,7 +35,7 @@ void ee_rtsphyscpp_idle(RTSPhysics* inPhysics) { inPhysics->Idle(); }
 void ee_rtsphyscpp_update_timing(RTSPhysics* inPhysics) { inPhysics->UpdateTiming(); }
 EEPhysics* ee_rtsphyscpp_ee_physics(RTSPhysics* inPhysics) { return dynamic_cast<EEPhysics*>(inPhysics); }
 unsigned long ee_rtsphyscpp_ticks_to_process(EEPhysics* inPhysics) { return inPhysics->mTicksToProcess; }
-NESynchronousServer* ee_rtsphyscpp_sim_server() { return dynamic_cast<NESynchronousServer*>(gCommunications); }
+NESynchronousServer* ee_rtsphyscpp_sim_server() { return gCommunications != NULL && gCommunications->IsServer() ? static_cast<NESynchronousServer*>(gCommunications) : NULL; }
 void ee_rtsphyscpp_sim_communications_tick(NESynchronousServer* inServer) { inServer->SimCommunicationsTick(); }
 void (*ee_rtsphyscpp_after_tick_hook())() { return gPhysicsAfterTickHook; }
 unsigned long ee_rtsphyscpp_cts_processed() { return gCommunications->GetNumberOfCTsProcessedInPhysics(); }

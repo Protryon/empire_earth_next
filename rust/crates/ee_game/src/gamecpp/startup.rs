@@ -1079,12 +1079,26 @@ unsafe extern "C" fn load_animals(file: *mut c_void) -> c_long {
 
 /// `gCivPowersManager.Load` (the powers' records).
 unsafe extern "C" fn load_civ_powers(file: *mut c_void) -> c_long {
-    crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2)
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 2);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
 }
 
 /// `gCivilizationManager.Load` (the categories, then the powers' category).
 unsafe extern "C" fn load_civilizations(file: *mut c_void) -> c_long {
-    crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0)
+    // (the screens' civilization FFI is out of the test build)
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_load(file as usize, 0);
+    #[cfg(test)]
+    {
+        let _ = file;
+        0
+    }
 }
 
 /// The db tables in start-up order with the original's lines: the first group, then (after the events) the second,
