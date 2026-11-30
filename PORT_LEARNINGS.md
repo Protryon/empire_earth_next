@@ -44540,3 +44540,25 @@ is left in the lane's units calls C++ objects.
   test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
 - **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
   possible here (alsa-sys); the owner checks the macOS build starts.
+
+## The scenario/RTS lane, round 3: the EESM* classes devirtualized, the manager's lists Rust's, four engine pairs folded
+
+- **A root class with no overridden virtual drops its vtable for free when nothing reads it at a fixed offset.**
+  The EESM* classes had no record head, and the one table that located a record in them (EEUserInterface.cpp's
+  EE_REC offsets) is computed by the compiler, so dropping `virtual` needed no layout edit. The win is that each
+  record is the object's own address: the `*_FIELDS` operations become identity answers in Rust.
+- **Answer a list's operations in the Rust wrapper of a host, not at every Rust call site.** The list, round,
+  stream and capture hosts are function tables with fakes in the tests; wrapping the real C++ function pointer
+  (`list_op`, `round_list_op`, `stream_io`) with the Rust answers moved the six vectors without touching the
+  traits, the logic or its tests. Only the C++ side's typed parts (new, delete, Load, Save, Copy) stay behind.
+- **A raw pointer in a record loses `#[derive(Default)]`**: EeScenarioManagerFields got a hand-written Default
+  for its `mLists`. Keep an owned handle out of records that are copied whole (`*fields = f`, `Copy(other)`): the
+  manager's record is never copied between managers, but an element's would alias its list.
+- **Python on Windows writes CRLF in text mode.** `open(p).read()` / `open(p, 'w').write()` turned eight LF files
+  into CRLF (whole-file diffs). Use binary I/O or `newline=''`; check `git diff --stat` before committing.
+- **A merge whose other side changed a file's line endings conflicts on the whole file.** origin/rust turned
+  records.rs, heads.rs and three unit files to CRLF; `git merge-file` on LF copies of the three stages, then
+  written in origin's endings, left only the real conflicts.
+- **A deleted file's edits must follow its code.** Game core 22 deleted EESimEditor.cpp after folding it into
+  EETestFixture.cpp; this round's removal of its list ops and fork C's `RTSMap::GetTile` had to be re-applied there
+  (the build found the first, a grep for the removed members the rest).
