@@ -395,7 +395,7 @@ extern "C" intptr_t ee_won_guicpp_grab_call(void* inMe, EeWonGuiOp op, intptr_t 
     case Gb::DebugStyle: t->mDebugWindow->SetStyle(0x40); return 0;
     case Gb::DebugCreateAt: t->mDebugWindow->Create(WONRectangle(0, 0, (int)c, (int)d)); return 0;
     case Gb::DebugRemoveAll: t->mDebugWindow->mRoot.get()->RemoveAllChildren(); return 0;
-    case Gb::DebugAddImage: t->mDebugWindow->AddComponent(new ImageComponent(t->mBGImage.get())); return 0;
+    case Gb::DebugAddImage: t->mDebugWindow->AddComponent((Component*)ee_won_image_comp_new(t->mBGImage.get(), false)); return 0;
     case Gb::ScreenRect: comp->GetRoot()->GetRect(*(WONRectangle*)c, false); return 0;
     case Gb::DebugPos: t->mDebugWindow->SetPosSize((int)c, (int)d, -1, -1); return 0;
     case Gb::DebugInvalidate: t->mDebugWindow->mRoot.get()->Invalidate(); return 0;
@@ -579,7 +579,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::Label: return (intptr_t)NewComponentOf<Label>;
     case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
     case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
     case E::MultiListHeader: return (intptr_t)NewComponentOf<MultiListHeader>;
@@ -588,9 +587,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     case E::TextArea: return (intptr_t)NewComponentOf<TextArea>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;
-    case E::RectangleComponent: return (intptr_t)NewComponentOf<RectangleComponent>;
-    case E::RectangleComponent3D: return (intptr_t)NewComponentOf<RectangleComponent3D>;
-    case E::ImageComponent: return (intptr_t)NewComponentOf<ImageComponent>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
@@ -662,21 +658,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
 
 }
 
-// The image and rectangle components' paints (R6 WON round 37 draw plans; ImageComponent.cpp folded in, round 38)
-namespace WONAPI {
-// Creates a raised or sunken 3D frame of the given thickness in the scheme's highlight and shadow, unfilled
-RectangleComponent3D::RectangleComponent3D(bool up, int theThickness) : mSolidColor(-1),
-    mLightColor(ColorScheme::GetColorRef(StandardColor_3DHilight)), mDarkColor(ColorScheme::GetColorRef(StandardColor_3DShadow)),
-    mThickness(theThickness), mUp(up) {}
-// Draws a raised or sunken 3D frame of the given thickness over an optional solid fill
-void RectangleComponent3D::Paint(Graphics &g)
-{
-    static_assert(COLOR_INVALID==0xffffffff,"guidraw.rs rectangle_3d_paint compares with -1");
-    WONDrawRun(g,WONDrawOps([&](EeWonDrawOp* o, size_t n) { return ee_won_gui_draw_rectangle_3d(this->mUp,this->mThickness,
-        this->mSolidColor,this->mLightColor,this->mDarkColor,this->Width(),this->Height(),o,n); }),WONDrawSlots());
-}
-}
-
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
@@ -726,7 +707,7 @@ static Component* NewBase(EeWonShellBaseNew k)
     case EeWonShellBaseNew::MultiListArea: return new MultiListArea;
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
-    default: return new Label;
+    default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
     }
 }
 
@@ -744,7 +725,6 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
     // game: R6 WON GUI round 41)
     // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
-    case SH::NewStretchImage: { ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a); return (intptr_t)static_cast<Component*>(i); }
     case SH::NewMsImage: return (intptr_t)WONNewMsImage((unsigned char)a, (unsigned char)b, (int)c, (int)d);
     // MSMessageBox::Msg's making of the box and its window and its kind op (shell_msgbox.rs ee_won_msgbox_run; the
     // window's calls and the focus are gamewin.rs msgbox_op's since R6 WON GUI round 38)

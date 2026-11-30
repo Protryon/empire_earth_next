@@ -107,7 +107,7 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::TimerStart: PerfTimer::GlobalStart(NULL); return 0;
     case O::TimerStop: PerfTimer::GlobalStop(NULL); return 0;
     case O::KeepLinesParsed: gLinesParsed=ConfigParser::GetLineCount(); return 0;
-    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(new ComponentCursor(new ImageComponent(a.m[0].get())));
+    case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(new ComponentCursor(WONNewImageComponent(a.m[0].get())));
     case O::SetStdCursor: Cursor::SetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
     case O::CursorFree: delete (SmartPtr<Cursor>*)x; return 0;
     case O::LaySpaceEvenly: a.lay=WONNewLayout(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;

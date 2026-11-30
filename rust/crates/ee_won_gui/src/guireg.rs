@@ -321,13 +321,18 @@ const ENTRIES: [(EeWonGuiReg, EeWonCfgKind, Make); 66] = [
 const CPP: Make = Make::Fn(usize::MAX);
 
 /// The Rust-made class of an entry whose component is a plain Component, LayoutPoint or Container (the WON skin's
-/// group a Component).
+/// group a Component), a RectangleComponent, RectangleComponent3D or ImageComponent.
 fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
     use crate::compmade::EeWonMadeClass as M;
     Some(match e {
         EeWonGuiReg::Component | EeWonGuiReg::WONSkin => M::Component,
         EeWonGuiReg::LayoutPoint => M::LayoutPoint,
         EeWonGuiReg::Container => M::Container,
+        // R6 WON GUI round 49
+        EeWonGuiReg::RectangleComponent => M::Rectangle,
+        EeWonGuiReg::RectangleComponent3D => M::Rectangle3D,
+        EeWonGuiReg::ImageComponent => M::Image,
+        EeWonGuiReg::Label => M::Label,
         _ => return None,
     })
 }

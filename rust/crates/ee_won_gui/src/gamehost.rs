@@ -559,7 +559,7 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
 }
 
 /// An image's width and height (`Image::GetWidth()`, `GetHeight()`: the Rust image's, as unsigned shorts).
-fn image_size(image: isize) -> (i32, i32) {
+pub(crate) fn image_size(image: isize) -> (i32, i32) {
     // SAFETY: a live image handle: its Rust image at its offset
     let r =
         unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
@@ -644,6 +644,31 @@ pub(crate) unsafe extern "C" fn rect_layer(
         &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height),
         &crate::gfxrun::EeWonDrawSlots::default(),
     );
+    0
+}
+
+/// RectangleComponent3D's Paint (its override called no base): the fill when set, then the frames (guidraw.rs
+/// rectangle_3d_paint; R6 WON GUI round 49: WindowManager.cpp's).
+pub(crate) unsafe extern "C" fn rect3d_layer(
+    me: *mut c_void,
+    _obj: *mut c_void,
+    k: KC,
+    a: isize,
+    _b: isize,
+    _c: isize,
+    done: *mut bool,
+) -> isize {
+    if k != KC::Paint {
+        // SAFETY: the dispatch's flag
+        unsafe { *done = false };
+        return 0;
+    }
+    let c = me as isize;
+    // SAFETY: the layer's live 3D rectangle: its members after Component's
+    let r = unsafe { &*((c as usize + crate::records::EE_WON_COMPONENT_SIZE) as *const crate::compmade::Rect3D) };
+    let b = crate::compmem::get(c).bounds;
+    let ops = crate::guidraw::rectangle_3d_paint(r.up, r.thickness, r.solid, r.light, r.dark, b.width, b.height);
+    draw(a, &ops, &crate::gfxrun::EeWonDrawSlots::default());
     0
 }
 

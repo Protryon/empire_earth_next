@@ -650,7 +650,7 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::DialogNew: sErrDialog = new Dialog; return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = new Label; return 0;
+    case Op::LabelNew: sErrLabel = (Label*)ee_won_label_made_new(); return 0;
     case Op::LabelWrap: sErrLabel->SetWrap(true); return 0;
     case Op::LabelCenter: sErrLabel->SetHorzAlign(HorzAlign_Center); return 0;
     case Op::LabelFit: sErrLabel->SetAdjustHeightToFitText(true); return 0;
@@ -945,7 +945,8 @@ static Window* sRootWindow;
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
-              offsetof(RectangleComponent3D, mThickness) == 84, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT");
+              offsetof(RectangleComponent3D, mThickness) == 84 && offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE &&
+              offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT, compmade.rs Rect3D");
 #pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
