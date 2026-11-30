@@ -44889,3 +44889,28 @@ alive_computers [2, 3] classic_lua x2, lan-game).
 - **A Rust dispatcher that calls a `cfg(not(test))` module must be `cfg(not(test))` too** (ee_sim's game-only
   exports): the lib test build fails with an unresolved import otherwise, which `build.py` never sees; only
   `rust_build.py gate` does.
+## R6 WON GUI, round 50: the views go (the eleven Rust-made classes of round 49 without C++ class bodies; the text segments folded into the chat's link; TextArea Rust-made; the configs' media and container classes kinds of ComponentConfig) (ee_won_gui compmade.rs, cfggame.rs; branch rust-wongui50, 2026-11-30)
+
+The round started from rust-wongui49 (b1a8e5225) and merged origin/rust 3dd914f2f (game core 23) in 1f89a0356 and f6d283f42 (units 19) in 60261e3c3. The lead and one fork (A: the configs). The rule this round: a class counts when its C++ view (the class body C++ callers read) leaves its header.
+
+### What moved (`port_metrics.py` f6d283f42 -> HEAD: cpp_lines -256, files 0, logic -72, classes -17, extern_c +6, unsafe +24, layout -1; test lines +30, none deleted)
+- c531291da: ScrollAreaViewport, ListAreaToolTip, TreeItem and ScrollbarScroller lose their views (the members that held them are Component or Container handles; TreeArea's forwarders had no caller; the scroll container shell derives from Scroller: every scroller is a ScrollbarScroller). Cursor is an opaque RefCount like Sound: the standard cursors' table and a component cursor are three inline calls into cursorobj.rs (`WONStandardCursor`, `WONSetStandardCursor`, `WONNewComponentCursor`: a Rust-made handle over `ee_won_cursor_new_component`); ComponentCursor and WONLobbyWONSkinConfig.h are gone.
+- 4d600408b: Label, ImageComponent, RectangleComponent, RectangleComponent3D and Splitter lose their views. C++ callers call compmade.rs by the handle (`ee_won_label_made_set_text`, `_call`, `_text`, `ee_won_image_comp_set`); a config slot of such a class is found by its made class (`WONMadeCast`, `SafeGetMade`, the lobby's `FindMade`). The config table's setters of the 3D frame, the image component's image and the label's text and font are cfggame.rs's in the game (the drivers keep theirs in won_drv_CfgTab_Set.inl); the label's background is `WONLabelSetBackground`.
+- f4ed2929b: **TextSegmentBase, TextSegment and TextLink folded into ChatLink** (LobbyNetCtrlHost.cpp): a plain segment has been Rust-made since round 49, so the chat's link was the only C++ segment; its bases' members are its own, laid out as before.
+- 4b19787b6: **TextArea Rust-made** (compmade.rs `new_text_area`: Container's, ScrollArea's and TextArea's statements, its members in the made component's tail as the classes laid them out; freed by its class) and its view gone. The table's text area setters are cfggame.rs's (`text_area_set`; the selection colour through the host's `put`), the C++ asks `ee_won_text_area_op` (the chat output's fonts, segments, line breaks and reset; the page view's scroll to the top; the formatted text's colour and font), the page view holds it as a Component and guireg.rs makes it (RegHost's case gone). `WONCompCast<ScrollArea>` answers a Rust-made text area (`EeWonMadeClass::ScrollArea`, a query class). The made component's tail grew from 6 to 12 words.
+- fork A (ec78342c7..be5713fb8, merged in 31bbc7d9f): the stretch images' `dynamic_cast` in WONCfgTable.inl a kind test (`WONStretchOf`); ContainerConfig and MediaConfig kinds of ComponentConfig (their members ComponentConfig's, their overrides one hook `CfgKindHook`; ContainerConfig a one-line constructor the lobby's `new ContainerConfig` keeps, the media classes typedefs); ComponentConfigGet inline.
+
+### Problems met and their fixes
+- **Folding a base class's members into the derived class moves them** under the MSVC ABI: a base's tail padding is never reused, so TextSegment's `mLineBreak` (one bool) left seven bytes before TextLink's `mPressed`, and TextLink's end padding four before ChatLink's `mKind`. Folded, both packed up (`mEnabled` 104 -> 96). `alignas(8)` on the first member of each former class keeps the layout; assert every member the Rust reads.
+- **A `static_assert` of several `&&` terms reports only that it failed**; to find a member's offset, assert one arithmetic expression (`offsetof(A)*1000 + offsetof(B)`) against a wrong value: clang's note prints the value.
+- **A test driver may use the game header's view directly**: won_cfgset_test built the real Label, Splitter and TreeArea (`TCall`); the driver now declares its own views.
+- **A view's removal needs the made-class test where the view's `dynamic_cast` was** (`WONCompCast<T>` needs a complete `T`): `WONMadeCast(c, class)` and `SafeGetMade` replace it.
+
+### Gates
+GATES
+
+### Left
+- ListArea and its subclasses (MultiListArea, TreeArea, PopupMenu) and ScrollArea: still C++ classes and views. Their holders: LobbyNetCtrlHost.cpp's dialogs, popup menu and adapter list (`aList`, `aMulti`, `aMenu`, `FindAs<ListArea>`, `FindHeld<MultiListArea>`), the fixture (`FxListSelItem` ..), ComboBox's `mListArea`, MenuItem's `mSubMenu`, WONCfgTable.inl's LISTAREA/MULTILIST/SCROLLAREA setters, the shells' NewBase and RegHost. The made tail (12 words) fits a ListArea's members plus one subclass word only after a 13th.
+- MultiListHeader keeps its view (WONShellHeader derives from it), InputBox too (WONShellInput).
+- The config .inl files (~660 lines) stay: ConfigObject's hooks are C++ virtuals and its errors C++ exceptions; `CfgKindHook` into Rust and the one-line ContainerConfig next.
+- WONLobbyGUI.h 1,914 lines (target 1,600), WindowManager.cpp 753 (target 500).
