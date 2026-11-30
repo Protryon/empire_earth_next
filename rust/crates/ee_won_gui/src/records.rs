@@ -29,11 +29,16 @@ pub const EE_WON_IMAGE_BUTTON_IMAGES_AT: usize = 80;
 /// `ComboBox::mEdit` (then `mButton`, `mListBox`, `mListArea`: one SmartPtr each).
 pub const EE_WON_COMBO_PARTS_AT: usize = 72;
 /// `TextListItem::mText` (then `mFont` and `mImage`, one pointer each).
+#[cfg(windows)]
 pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
+#[cfg(not(windows))]
+pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 32;
 /// `MenuItem::mSubMenu`.
 pub const EE_WON_MENU_ITEM_SUB_MENU_AT: usize = 72;
 /// `ListArea::mFont` (then `mSelColor`; `mSortFunc` at `EE_WON_LIST_AREA_SORT_FUNC_AT`).
 pub const EE_WON_LIST_AREA_FONT_AT: usize = 144;
+/// `ListArea::mItemToolTip` (held; made on the first item tip).
+pub const EE_WON_LIST_AREA_TIP_AT: usize = 136;
 /// `ListArea::mSortFunc`.
 pub const EE_WON_LIST_AREA_SORT_FUNC_AT: usize = 168;
 /// `ScrollArea::mViewport` (then `mBackground`).
@@ -42,6 +47,8 @@ pub const EE_WON_SCROLL_AREA_VIEWPORT_AT: usize = 72;
 pub const EE_WON_SCROLL_AREA_PANE_AT: usize = 112;
 /// `Font::mRust`.
 pub const EE_WON_FONT_RUST_AT: usize = 56;
+/// `Font::mDescriptor.mStyle` (then `mSize`; `mRust` after them).
+pub const EE_WON_FONT_STYLE_AT: usize = EE_WON_FONT_RUST_AT - 8;
 /// `ComponentListItem::mComponent`.
 pub const EE_WON_COMP_ITEM_COMPONENT_AT: usize = 40;
 /// `Background::mImage` (then `mComponent`).
@@ -56,18 +63,25 @@ pub const EE_WON_LABEL_TEXT_AT: usize = 72;
 pub const EE_WON_MS_BUTTON_TEXT_AT: usize = 80;
 /// `TextSegment::mText` (then `mColor`, `mFont`, `mLineBreak`; TextLink's `mPressed` at +32, `mDownColor` +36, `mNormalColor` +40).
 pub const EE_WON_SEGMENT_TEXT_AT: usize = 16;
+/// The chat's `ChatLink::mEnabled` (the lobby's TextLink: whether it can still be clicked, its `IsLink`).
+pub const EE_WON_CHAT_LINK_ENABLED_AT: usize = 104;
 /// `TextArea::mFont` (then `mLinkFont`, `mSelColor`).
 pub const EE_WON_TEXT_AREA_FONT_AT: usize = 128;
 /// `TabCtrl::mContainerLayout`.
 pub const EE_WON_TAB_CONTAINER_LAYOUT_AT: usize = 72;
 /// `BrowserComponent::mHTMLView`.
 pub const EE_WON_BROWSER_VIEW_AT: usize = 72;
+/// `Window::mDisplayContext` (held).
+pub const EE_WON_WINDOW_CONTEXT_AT: usize = 32;
 /// `ColorScheme::mColors`.
 pub const EE_WON_SCHEME_COLORS_AT: usize = 16;
 
 /// The offset of ListItem's record ([`EeWonListItemRec`]) in a C++ `ListItem` (after RefCount's vtable pointer and
 /// count).
+#[cfg(windows)]
 pub const EE_WON_LIST_ITEM_AT: usize = 16;
+#[cfg(not(windows))]
+pub const EE_WON_LIST_ITEM_AT: usize = 12;
 
 /// Which of the game's closed ListItem hierarchy an item is (`ListItem::mKind`, set by each class's constructor): the
 /// game's list hosts answer an item's virtuals by it (itemobj.rs, R6 WON GUI round 43).
@@ -169,7 +183,10 @@ pub fn input_box(me: isize) -> *mut EeWonInputBoxRec {
 }
 
 /// The offset of TextListItem's record ([`EeWonTextListItemRec`]) in a C++ `TextListItem` (after ListItem's).
+#[cfg(windows)]
 pub const EE_WON_TEXT_LIST_ITEM_AT: usize = 32;
+#[cfg(not(windows))]
+pub const EE_WON_TEXT_LIST_ITEM_AT: usize = 28;
 
 /// TextListItem's plain member (`class TextListItem : public ListItem, public EeWonTextListItemRec`): `mColor`, a
 /// C `long` (32 bits on Windows).
@@ -185,7 +202,10 @@ pub fn text_list_item(item: isize) -> *mut EeWonTextListItemRec {
 }
 
 /// The offset of MenuItem's record ([`EeWonMenuItemRec`]) in a C++ `MenuItem` (after TextListItem's).
+#[cfg(windows)]
 pub const EE_WON_MENU_ITEM_AT: usize = 64;
+#[cfg(not(windows))]
+pub const EE_WON_MENU_ITEM_AT: usize = 56;
 
 /// MenuItem's plain members (`class MenuItem : public TextListItem, public EeWonMenuItemRec`).
 #[repr(C)]
@@ -202,7 +222,10 @@ pub fn menu_item(item: isize) -> *mut EeWonMenuItemRec {
 
 /// The offset of ComponentListItem's record ([`EeWonCompListItemRec`]) in a C++ `ComponentListItem` (after
 /// ListItem's).
+#[cfg(windows)]
 pub const EE_WON_COMP_LIST_ITEM_AT: usize = 32;
+#[cfg(not(windows))]
+pub const EE_WON_COMP_LIST_ITEM_AT: usize = 28;
 
 /// ComponentListItem's plain member (`class ComponentListItem : public ListItem, public EeWonCompListItemRec`).
 #[repr(C)]

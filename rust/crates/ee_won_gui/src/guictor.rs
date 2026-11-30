@@ -71,7 +71,7 @@ fn steps(kind: EeWonGuiCtor) -> &'static [(Op, isize)] {
         EeWonGuiCtor::PopupMenu => &[
             (Op::CtorMenuFont, 0),
             (Op::CtorMenuListFlags, 0),
-            (Op::CtorMenuBackground, 0),
+            // (the popup background: the C++ constructor's, after these, R6 WON GUI round 49)
             (Op::CtorMenuTextColor, 0),
             (Op::CtorMenuBorderPadding, 0),
         ],

@@ -23,6 +23,7 @@ mod tests {
         fn fread(buffer: *mut c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
         fn fclose(stream: *mut c_void) -> i32;
         fn fseek(stream: *mut c_void, offset: std::ffi::c_long, origin: i32) -> i32;
+        fn ftell(stream: *mut c_void) -> std::ffi::c_long;
     }
 
     fn cp(text: &str) -> *const c_char {
@@ -370,6 +371,17 @@ mod tests {
             assert_eq!(fseek(stream, 0, 0), 0); // rewind
             let n = fread(buffer.as_mut_ptr().cast(), 1, 4, stream);
             assert_eq!(&buffer[..n], b"one\n");
+            // a partial read leaves stdio readahead; rewind and SEEK_END must still land
+            assert_eq!(fseek(stream, 0, 0), 0);
+            let n = fread(buffer.as_mut_ptr().cast(), 1, 2, stream);
+            assert_eq!(&buffer[..n], b"on");
+            // SEEK_END: POSIX's filtered buffer is the LF text (8 bytes); the Windows CRT's text mode reports the
+            // file's own length, CR LF and all (10)
+            assert_eq!(fseek(stream, 0, 2), 0);
+            assert_eq!(ftell(stream), if cfg!(windows) { 10 } else { 8 });
+            assert_eq!(fseek(stream, 0, 0), 0);
+            let n = fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
+            assert_eq!(&buffer[..n], b"one\ntwo\n");
             assert_eq!(fclose(stream), 0);
 
             let stream: *mut c_void = PlatFOpen(cp(&file), cp("rb")).cast();

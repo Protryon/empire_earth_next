@@ -157,7 +157,7 @@ mod rust {
         unsafe { (*f(physics)).mTimer.cast() }
     }
     pub fn message_dereference(message: usize) {
-        crate::gamecpp::h(crate::gamecpp::O::LcMsgDereference, message, &[]);
+        crate::lle::nemsg::release(message)
     }
     pub fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) {
         crate::physics::ee_physics_handle_message(
@@ -713,7 +713,7 @@ impl PhysicsPlat for Plat {
     }
     fn timer_start(&mut self, timer: *mut c_void) -> c_long {
         // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) }
+        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) as c_long }
     }
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: c_ulong) {
         // SAFETY: as timer_stop

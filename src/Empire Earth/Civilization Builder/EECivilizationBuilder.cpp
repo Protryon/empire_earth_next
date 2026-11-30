@@ -108,8 +108,6 @@ static void EECBAnswerAccept(UIForm* inForm)
 
 static const EEUIFErrorCallback kCBAnswers[3] = {EECBAnswerWrite, EECBAnswerDelete, EECBAnswerAccept};
 
-extern "C" uintptr_t ee_screenscpp_cbh_as_list(uintptr_t inControl)
-{ return (uintptr_t)dynamic_cast<EECBUIListBox*>((UIControl*)inControl); }
 extern "C" int32_t ee_screenscpp_cbh_close_form() { return gUserInterface->CloseForm(NULL); }
 extern "C" void ee_screenscpp_cbh_print_float(float inValue) { sprintf(EEScratch<UWideString>(kScratchCBString), EEScratch<UWideString>(kScratchCBFormat), inValue); }
 extern "C" void ee_screenscpp_cbh_print_text(EeScreensShimText inText)

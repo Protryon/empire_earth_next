@@ -746,6 +746,7 @@ template <class T> struct UIListBox : UIControl {
     unsigned long GetNumberLinesDisplayed() const { return sK.mLinesDisplayed; }
     void SetCopiedHasSelection(bool b) { Log("list " + S() + " copied selection " + N(b)); }
     long CopyData() { Log("list " + S() + " base copy"); return sK.mBaseCopy; }
+    long BaseCopyData() { return CopyData(); }   // (the real one's base, not a kind's)
     long DrawPolygons() { Log("list " + S() + " base polygons"); return 0; }
     long DrawScrollBarText() { Log("list " + S() + " scroll bar text"); return sK.mScrollBar; }
     unsigned long GetDrawCount() const { return sK.mDrawCount < mCopyLineArray.size() ? sK.mDrawCount : (unsigned long)mCopyLineArray.size(); }

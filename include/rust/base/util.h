@@ -87,11 +87,17 @@ void ee_util_fp_set_rounding(unsigned long mode);
 /// round-to-nearest, each set only when it is not the current one.
 void ee_util_fp_check();
 
+#if defined(_WIN32)
 extern uint32_t _controlfp(uint32_t new_, uint32_t mask);
+#endif
 
+#if !defined(_WIN32)
 extern int fegetround();
+#endif
 
+#if !defined(_WIN32)
 extern int fesetround(int mode);
+#endif
 
 /// `U2DFractal(dimension)`: an uncomputed map (all 0).
 EeUtilFractal *ee_util_fractal_new(unsigned long dimension);

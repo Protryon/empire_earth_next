@@ -2305,7 +2305,6 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_PAINT_TERRAIN: EESEOutSlot(p) = static_cast<EESEAPaint*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_TERRAIN, i[0], i[1])); return 0;
     case EE_SCREENS_SETNX_PAINT_BULLDOZER: EESEOutSlot(p) = static_cast<EESEAPaint*>(new EESEAPaintRust(EE_SCREENS_SEA_PAINT_BULLDOZER)); return 0;
     // the list boxes (p1 the list, as its own class passed it)
-    case EE_SCREENS_SETNX_C_BASE_COPY: return (int32_t)SetlbColors(p[1])->UIListBox<std::vector<GEColor> >::CopyData();
     case EE_SCREENS_SETNX_C_FOCUS_ON: SetlbColors(p[1])->SetCopiedHasFocus(true); return 0;
     case EE_SCREENS_SETNX_C_COPY_COUNT: return (int32_t)SetlbColors(p[1])->mCopyLineArray.size();
     case EE_SCREENS_SETNX_C_LINE_SIZE: return (int32_t)SetlbColors(p[1])->mCopyLineArray[(size_t)i[0]].size();
@@ -2318,13 +2317,11 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
         SetlbColors(p[1])->GetRasterizer()->Draw(static_cast<GERhombus*>(p[2]), SetlbColors(p[1])->GetScreenIndex());
         return 0;
     case EE_SCREENS_SETNX_RHOMBUS_DELETE: delete static_cast<GERhombus*>(p[1]); return 0;
-    case EE_SCREENS_SETNX_C_BASE_DRAW: return (int32_t)SetlbColors(p[1])->UIListBox<std::vector<GEColor> >::DrawPolygons();
     case EE_SCREENS_SETNX_T_COPY_COUNT: return (int32_t)SetlbTypes(p[1])->mCopyLineArray.size();
     case EE_SCREENS_SETNX_T_COPY_HAS_TEXTURE: return SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture != NULL;
     case EE_SCREENS_SETNX_T_COPY_RELEASE: SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture->Dereference(); return 0;
     case EE_SCREENS_SETNX_T_COPY_CLEAR: SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture = NULL; return 0;
     case EE_SCREENS_SETNX_T_COPY_REFERENCE: SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture->Reference(); return 0;
-    case EE_SCREENS_SETNX_T_BASE_COPY: return (int32_t)SetlbTypes(p[1])->UIListBox<EESEUITTData>::CopyData();
     case EE_SCREENS_SETNX_T_BITMAP_RELEASE: SetlbTypes(p[1])->mBitmap->Dereference(); return 0;
     case EE_SCREENS_SETNX_T_TEXT_DELETE: delete SetlbTypes(p[1])->mText; return 0;
     case EE_SCREENS_SETNX_T_COPY_TEXT_DELETE: delete SetlbTypes(p[1])->mCopyText; return 0;
@@ -2338,7 +2335,6 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
         EESEOutSlot(p) = new GELine(GE2DPoint(), GE2DPoint(), SetlbTypes(p[1])->GetCopiedFocusedRectColor(),
                              SetlbTypes(p[1])->GetCopiedFocusedRectColor(), 1.0f);
         return 0;
-    case EE_SCREENS_SETNX_T_BASE_DRAW: return (int32_t)SetlbTypes(p[1])->UIListBox<EESEUITTData>::DrawPolygons();
     case EE_SCREENS_SETNX_T_COPY_TEXTURE: EESEOutSlot(p) = SetlbTypes(p[1])->mCopyLineArray[(size_t)i[0]].mTexture; return 0;
     case EE_SCREENS_SETNX_T_BITMAP_TEXTURE: SetlbTypes(p[1])->mBitmap->SetTexture(static_cast<GETexture*>(p[2]), SetlbTypes(p[1])->GetScreenIndex()); return 0;
     case EE_SCREENS_SETNX_T_COPY_RECT: *static_cast<GERectangle*>(p[2]) = SetlbTypes(p[1])->GetCopyTextRectangle(); return 0;

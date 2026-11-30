@@ -51,14 +51,15 @@ static std::string Hex(const unsigned char* inData, size_t inSize)
     return theHex.empty() ? "-" : theHex;
 }
 
-// ---- a game message stand-in (type 0x41: the factory's registered builder makes it; its destructor is traced)
+// ---- a game message stand-in (type 0x41: the factory's registered builder makes it; its destructor is traced). No
+// vtable: the engine reaches its members through the calls it registers (kTGameCalls)
 
 class TGame : public NEMessage {
 public:
     TGame(unsigned char inValue) : NEMessage(0x41), mValue(inValue) {}
     TGame(unsigned char* inData) { this->ImportMessage(inData); }
-    virtual ~TGame() { Line("  game message %02x freed", this->mValue); }
-    virtual void ExportMessage(unsigned char** outData, unsigned long& outSize)
+    ~TGame() { Line("  game message %02x freed", this->mValue); }
+    void ExportMessage(unsigned char** outData, unsigned long& outSize)
     {
         *outData = new unsigned char[5];
         (*outData)[0] = this->mReserved;
@@ -68,8 +69,8 @@ public:
         (*outData)[4] = this->mValue;
         outSize = 5;
     }
-    virtual unsigned long ExportSize() { return 5; }
-    virtual void ImportMessage(unsigned char* inData)
+    unsigned long ExportSize() { return 5; }
+    void ImportMessage(unsigned char* inData)
     {
         this->mReserved = inData[0];
         this->mType = inData[1];
@@ -77,8 +78,7 @@ public:
         this->mOriginatingSlot = inData[3];
         this->mValue = inData[4];
     }
-    virtual void Execute() {}
-    virtual char* GetMessageLabel() const { return (char*)"Test Game Message"; }
+    const char* GetMessageLabel() const { return "Test Game Message"; }
 
     unsigned char mValue;
 };
@@ -184,11 +184,14 @@ static unsigned long LocalPerSecond(NEMessage* inPhysicsTick)
 {
     return static_cast<NEMRecord*>(inPhysicsTick)->Get<unsigned char>(4);   // mPhysicsTicksPerSecond (not on the wire)
 }
-// the stand-in game message's exports, in place of the game's EEMRecord (ee_game lle nemsg.rs asks a game message
-// by its kind)
+// the stand-in game message's calls, in place of the game's EEMRecord (ee_game lle nemsg.rs asks a game message
+// by its kind): its export, label and deletion
+static TGame* AsTGame(void* inMessage) { return static_cast<TGame*>(static_cast<NEMessage*>(inMessage)); }
 static const EeNeGameCalls kTGameCalls = {
-    [](void* inMessage) -> unsigned long { return static_cast<NEMessage*>(inMessage)->ExportSize(); },
-    [](void* inMessage, uint8_t** outData, unsigned long* outSize) { static_cast<NEMessage*>(inMessage)->ExportMessage(outData, *outSize); },
+    [](void* inMessage) -> unsigned long { return AsTGame(inMessage)->ExportSize(); },
+    [](void* inMessage, uint8_t** outData, unsigned long* outSize) { AsTGame(inMessage)->ExportMessage(outData, *outSize); },
+    [](void* inMessage) -> const char* { return AsTGame(inMessage)->GetMessageLabel(); },
+    [](void* inMessage) { delete AsTGame(inMessage); },
 };
 static void RegisterGame()
 {

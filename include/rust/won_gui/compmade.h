@@ -10,6 +10,12 @@
 /// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
 constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
 
+/// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
+constexpr static const uint32_t EE_WON_RC_SEGMENT = 13;
+
+/// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
+constexpr static const uint32_t EE_WON_RC_TREE_ITEM = 17;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {
@@ -20,6 +26,26 @@ enum class EeWonMadeClass : uint32_t {
   Container = 8,
   Button = 9,
   TabBar = 10,
+  /// `ScrollAreaViewport` (R6 WON GUI round 49): a container, its scroll area in its Rust container
+  Viewport = 14,
+  /// `ScrollbarScroller` (round 49): a container, its Rust scroller in `mRust` (the tail's first word)
+  Scroller = 15,
+  /// `ListAreaToolTip` (round 49): `mListArea` and `mItem` (held) in the tail
+  Tip = 16,
+  /// `RectangleComponent` (round 49): `mSolidColor`, `mOutlineColor` in the tail, its paint layer
+  Rectangle = 20,
+  /// `RectangleComponent3D` (round 49): the solid, light and dark colours, `mThickness` and `mUp` in the tail, its
+  /// paint layer
+  Rectangle3D = 21,
+  /// `ImageComponent` (round 49): `mImage` (held), `mTile`, `mStretch` in the tail, its paint layer
+  Image = 22,
+  /// `Label` (round 49): `mWrappedText` (held), `mBackground` (its record, image and component held) and `mRust`
+  /// in the tail
+  Label = 23,
+  /// `Splitter` (round 49): a container, its Rust splitter in `mRust` (the tail's first word)
+  Splitter = 24,
+  /// `MultiListHeader` (round 49): a container, its Rust header in `mHead` (the tail's first word)
+  MultiListHeader = 25,
 };
 
 extern "C" {
@@ -28,6 +54,13 @@ extern "C" {
 /// it: a Button and a TabBar are Components, a TabBar a Container, a LayoutPoint a Component).
 bool ee_won_comp_made_is(const void *c,
                          EeWonMadeClass class_);
+
+/// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
+void *ee_won_image_comp_new(void *image,
+                            bool tile);
+
+/// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
+void *ee_won_label_made_new();
 
 }  // extern "C"
 

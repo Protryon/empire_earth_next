@@ -24,9 +24,9 @@ use crate::lobbyctl::EeWonLobbyCtlOp as Op;
 use crate::resource::EeWonLobbyRes as R;
 use ee_won_gui::soundobj::EeWonSoundCall as SC;
 
-/// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
-/// record, ee_won_gui records.rs).
-pub const EE_WON_TEXT_ITEM_TEXT_AT: usize = 40;
+// `offsetof(TextListItem, mText)` (LobbyNetCtrlHost.cpp asserts it): the item's text pointer (its colour is its
+// record): ee_won_gui records.rs's, one per platform.
+use ee_won_gui::records::EE_WON_TEXT_ITEM_TEXT_AT;
 /// `offsetof(ChatCommandParser, mParser)` (LobbyNetCtrlHost.cpp asserts it): the parser's Rust object.
 pub const EE_WON_CHAT_PARSER_AT: usize = 16;
 

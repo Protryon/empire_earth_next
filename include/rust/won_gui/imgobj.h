@@ -15,6 +15,9 @@ constexpr static const size_t EE_WON_IMAGE_RUST_AT = 16;
 /// The offset of a DisplayContext's members ([`EeWonDisplayContextRec`]) in the C++ object (after RefCount's head).
 constexpr static const size_t EE_WON_CONTEXT_AT = 16;
 
+/// The kind of a Rust-made `DisplayContext` (R6 WON GUI round 49: the game's `new DisplayContext(surface, scale)`).
+constexpr static const uint32_t EE_WON_RC_CONTEXT = 19;
+
 /// An image's value (`ee_won_image_get`).
 enum class EeWonImageField : int32_t {
   Width = 0,

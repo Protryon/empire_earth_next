@@ -9,7 +9,10 @@
 // selection record, scroll bar, key-repeat polls and selection rhombi, every method, and (UI round 15) the lines
 // themselves: mData and its drawn copy mCopyLineArray are Rust-owned boxed Ts, made, copied and freed through
 // UILineOps<T>; here the members are one call each and mData/mCopyLineArray are views (UILines<T>: size() and [i]).
-// UIListBoxRust<T>::Op answers the virtuals (a subclass's override runs); the rest go to ee_ui_list_host.
+// LLE/UI round 9: no virtuals of its own and none in its subclasses. The class is a kind of the Rust list
+// (EeUiListKind, set by the subclass's constructor) and the once-virtual members are a match on it in Rust
+// (EeUiListSlot: listobj.rs `virt`, the game's kinds ee_game screens list_kinds.rs). The members below without
+// `virtual` that UIControl declares fill UIControl's slots (its vtable, the toolkit's); the class adds none.
 // Requires lle/UIControl.h, lle/UIScrollBar.h, lle/GERhombus.h, <vector>.
 #ifndef LLE_UILISTBOX_H
 #define LLE_UILISTBOX_H
@@ -67,29 +70,34 @@ public:
     typedef EeUiListCall UIListBoxCall;
     intptr_t Call(UIListBoxCall inCall, intptr_t a = 0, intptr_t b = 0, float* f = NULL) const { return ee_ui_list_call(this->mRust, inCall, a, b, f); }
     intptr_t CallF(UIListBoxCall inCall, float f0, float f1 = 0.0f, float f2 = 0.0f) const { return ee_ui_list_call(this->mRust, inCall, 0, 0, UIF4(f0, f1, f2)); }
+    // the kind's override of a once-virtual member, else the base's (listobj.rs `virt`)
+    intptr_t ListVirt(EeUiListSlot inSlot, intptr_t a = 0, intptr_t b = 0, intptr_t c = 0) const { return ee_ui_list_virtual(this->mRust, inSlot, a, b, c, NULL); }
     GEColor Color(UIListBoxCall inCall) const { return UIOut(ee_ui_list_call, this->mRust, inCall, (intptr_t)0, (intptr_t)0).Color(); }
     UIListBox(unsigned long inId, const std::vector<T>& inData, unsigned long inLineHeight, bool inAutoSelect,
-              const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness)
+              const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex, unsigned long inBorderThickness,
+              EeUiListKind inKind = EeUiListKind::Plain)
         : UIControl(kControlTypeListBox, inId, inRectangle, inForm, inIndex, inBorderThickness),
-          mRust(ee_ui_list_new(this, UIListBoxRust<T>::Op, &UILineOps<T>::kOps, inData.data(), inData.size(), sizeof(T),
+          mRust(ee_ui_list_new(this, ee_ui_list_host, &UILineOps<T>::kOps, inData.data(), inData.size(), sizeof(T),
                                inLineHeight, inAutoSelect, inBorderThickness)),
           mData(mRust, 0), mCopyLineArray(mRust, 1)
     {
         this->CheckScrollBar();
+        ee_ui_list_set_kind(this->mRust, inKind);
     }
-    virtual ~UIListBox() { ee_ui_list_free(this->mRust); }
-    virtual void AppendLine(const T& inLine) { ee_ui_list_append(this->mRust, &inLine); }
-    virtual void AppendStringArray(std::vector<T>& inLines) { ee_ui_list_append_n(this->mRust, inLines.data(), inLines.size(), sizeof(T)); }
-    virtual void ChangeSelectionIndex(unsigned long inIndex, bool inFireEvent, bool inScrollTo)
+    ~UIListBox() { ee_ui_list_free(this->mRust); }
+    void AppendLine(const T& inLine) { ee_ui_list_append(this->mRust, &inLine); }
+    void AppendStringArray(std::vector<T>& inLines) { this->ListVirt(EeUiListSlot::AppendStringArray, (intptr_t)inLines.data(), inLines.size(), (intptr_t)&inLines); }
+    void ChangeSelectionIndex(unsigned long inIndex, bool inFireEvent, bool inScrollTo)
     {
-        this->Call(UIListBoxCall::ChangeSelectionIndex, inIndex, (inFireEvent ? 1 : 0) | (inScrollTo ? 2 : 0));
+        this->ListVirt(EeUiListSlot::ChangeSelectionIndex, inIndex, (inFireEvent ? 1 : 0) | (inScrollTo ? 2 : 0));
     }
-    virtual void ClearSelection() { this->Call(UIListBoxCall::ClearSelection); }
-    virtual long CopyData() { return (long)this->Call(UIListBoxCall::CopyData); }
-    virtual void DeleteAllEntries() { ee_ui_list_delete_all(this->mRust); }
-    virtual void DeleteLine(unsigned long inLine) { ee_ui_list_delete_line(this->mRust, inLine); }
-    virtual long DrawPolygons() { return (long)this->Call(UIListBoxCall::DrawPolygons); }
-    virtual long DrawTextA() { return (long)this->Call(UIListBoxCall::DrawText); }
+    void ClearSelection() { this->Call(UIListBoxCall::ClearSelection); }
+    long CopyData() { return (long)this->ListVirt(EeUiListSlot::CopyData); }
+    long BaseCopyData() { return (long)this->Call(UIListBoxCall::CopyData); }   // the base's (a kind's own CopyData)
+    void DeleteAllEntries() { ee_ui_list_delete_all(this->mRust); }
+    void DeleteLine(unsigned long inLine) { this->ListVirt(EeUiListSlot::DeleteLine, inLine); }
+    long DrawPolygons() { return (long)this->ListVirt(EeUiListSlot::DrawPolygons); }
+    long DrawTextA() { return (long)this->ListVirt(EeUiListSlot::DrawText); }
     long GetCurrentSelection(unsigned long& outSelection) const { return ee_ui_list_current_selection(this->mRust, &outSelection); }
     unsigned long GetDisplayLine() const { return (unsigned long)this->Call(UIListBoxCall::DisplayLine); }
     GERhombus* GetSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::SelectedBackground)); }
@@ -97,6 +105,7 @@ public:
     unsigned long GetNumberLinesDisplayed() const { return (unsigned long)this->Call(UIListBoxCall::NumberLinesDisplayed); }
     const UIScrollBar* GetScrollBar() const { return reinterpret_cast<const UIScrollBar*>(this->Call(UIListBoxCall::ScrollBar)); }
     bool GetScrollBarCaptured() const { return this->Call(UIListBoxCall::ScrollBarCaptured) != 0; }
+    bool GetTabable() const { return this->ListVirt(EeUiListSlot::Tabable) != 0; }
     const T& GetData(unsigned long inIndex) const { return this->mData[inIndex]; }
     bool GetHasSelection() const { return this->Call(UIListBoxCall::HasSelection) != 0; }
     bool FindString(const T& inString, unsigned long& outIndex) const { return ee_ui_list_find(this->mRust, &inString, UILineOps<T>::Equal, &outIndex); }
@@ -110,7 +119,7 @@ public:
     {
         this->CallF(UIListBoxCall::SetFocusedRectColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue());
     }
-    virtual void SetLocation(const GE2DPoint& inLocation) { this->CallF(UIListBoxCall::SetLocation, inLocation.GetX(), inLocation.GetY()); }
+    void SetLocation(const GE2DPoint& inLocation) { this->CallF(UIListBoxCall::SetLocation, inLocation.GetX(), inLocation.GetY()); }
     void SetScrollBarBgOpacity(float inOpacity) { this->CallF(UIListBoxCall::SetScrollBarBgOpacity, inOpacity); }
     void SetScrollBarBgColor(const GEColor& inColor)
     {
@@ -118,9 +127,10 @@ public:
     }
     void SetScrollBarCurrentRange(unsigned long inValue) { this->Call(UIListBoxCall::SetScrollValue, inValue); }
     void SetStartingDisplayLine(unsigned long inLine) { this->Call(UIListBoxCall::SetScrollValue, inLine); }
-    virtual long UpdateKeyboard() { return (long)this->Call(UIListBoxCall::UpdateKeyboard); }
-    virtual void ButtonDown() { this->Call(UIListBoxCall::ButtonDown); }   // slot 0xa0
-    virtual void ButtonUp() { this->FireTriggerEvent(kControlTriggerButtonUp); }
+    long UpdateKeyboard() { return (long)this->Call(UIListBoxCall::UpdateKeyboard); }
+    long UpdateTranslatedKey(const char* inKey, short inRepeat) { return (long)this->ListVirt(EeUiListSlot::TranslatedKey, (intptr_t)inKey, inRepeat); }
+    void ButtonDown() { this->Call(UIListBoxCall::ButtonDown); }
+    void ButtonUp() { this->ListVirt(EeUiListSlot::ButtonUp); }
     long DrawScrollBarText() { return (long)this->Call(UIListBoxCall::DrawScrollBarText); }
     const GERectangle& GetCopyTextRectangle() const { return *reinterpret_cast<const GERectangle*>(this->Call(UIListBoxCall::CopyTextRectangle)); }
     unsigned long GetDrawCount() const { return (unsigned long)this->Call(UIListBoxCall::DrawCount); }
@@ -138,44 +148,22 @@ public:
         this->CallF(UIListBoxCall::SetCopiedFocusedRectColor, inColor.GetRed(), inColor.GetGreen(), inColor.GetBlue());
     }
     GERhombus* GetCopiedSelectedBackground() const { return reinterpret_cast<GERhombus*>(this->Call(UIListBoxCall::CopiedSelectedBackground)); }
-    virtual unsigned long GetNumLines() const { return this->mData.size(); }  // slot 0xa8
-    virtual long MouseLButtonDown() { return (long)this->Call(UIListBoxCall::MouseLButtonDown); }
-    virtual long MouseLButtonUp() { return (long)this->Call(UIListBoxCall::MouseLButtonUp); }
-    virtual long MouseLButtonDoublePressed() { return (long)this->Call(UIListBoxCall::MouseDoublePressed); }
-    virtual long MouseMove(const GE2DPoint& inLocation) { return (long)this->Call(UIListBoxCall::MouseMove, 0, 0, UIF4(inLocation)); }
-    virtual long MouseRButtonDown() { return kErrorOK; }
-    virtual long MouseRButtonUp() { return kErrorOK; }
-    virtual void ProcessDown() { this->Call(UIListBoxCall::ProcessDown); }
-    virtual void ProcessUp() { this->Call(UIListBoxCall::ProcessUp); }
-    virtual void TabbedFrom() { this->Call(UIListBoxCall::TabbedFrom); }
-    virtual void TabbedTo() { this->SetDirty(true); }
+    unsigned long GetNumLines() const { return this->mData.size(); }
+    long MouseLButtonDown() { return (long)this->Call(UIListBoxCall::MouseLButtonDown); }
+    long MouseLButtonUp() { return (long)this->Call(UIListBoxCall::MouseLButtonUp); }
+    long MouseLButtonDoublePressed() { return (long)this->Call(UIListBoxCall::MouseDoublePressed); }
+    long MouseMove(const GE2DPoint& inLocation) { return (long)this->Call(UIListBoxCall::MouseMove, 0, 0, UIF4(inLocation)); }
+    long MouseRButtonDown() { return kErrorOK; }
+    long MouseRButtonUp() { return kErrorOK; }
+    void ProcessDown() { this->Call(UIListBoxCall::ProcessDown); }
+    void ProcessUp() { this->Call(UIListBoxCall::ProcessUp); }
+    void TabbedFrom() { this->Call(UIListBoxCall::TabbedFrom); }
+    void TabbedTo() { this->ListVirt(EeUiListSlot::TabbedTo); }
     void CheckScrollBar() { this->Call(UIListBoxCall::CheckScrollBar); }
 
     EeUiList* mRust;                        // the state and the lines (listobj.rs; first: the views are made from it)
     UILines<T> mData;                       // the lines
     UILines<T> mCopyLineArray;              // the visible lines as of the last CopyData
-};
-
-// The Rust list box's ops that need the instantiation: the virtuals (a subclass's override runs); the rest go to
-// ee_ui_list_host (lle_hosts.rs)
-template <class T> struct UIListBoxRust {
-    static intptr_t Op(void* inList, EeUiOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d, float* f)
-    {
-        UIListBox<T>* l = static_cast<UIListBox<T>*>(inList);
-        switch (inOp) {
-        case EeUiOp::ListNumLines: return l->GetNumLines();
-        case EeUiOp::ListChangeSelection: l->ChangeSelectionIndex((unsigned long)a, b != 0, c != 0); break;
-        case EeUiOp::ListClearSelection: l->ClearSelection(); break;
-        case EeUiOp::ListProcessDown: l->ProcessDown(); break;
-        case EeUiOp::ListProcessUp: l->ProcessUp(); break;
-        case EeUiOp::ButtonDown: l->ButtonDown(); break;
-        case EeUiOp::ButtonUp: l->ButtonUp(); break;
-        case EeUiOp::ListAppendLine: l->AppendLine(*reinterpret_cast<const T*>(a)); break;
-        case EeUiOp::ListDeleteAll: l->DeleteAllEntries(); break;
-        default: return ee_ui_list_host(l, inOp, a, b, c, d, f);
-        }
-        return 0;
-    }
 };
 
 
