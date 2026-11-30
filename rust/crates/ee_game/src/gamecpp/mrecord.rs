@@ -24,7 +24,7 @@ use ee_sim::netmsg::records::{
 
 use crate::screens::game_actions::{EeScreensGaValue, EE_SCREENS_GA_VALUE_FLOAT, EE_SCREENS_GA_VALUE_POINT};
 
-use super::{h, hp, ptr, O, P};
+use super::{h, hp, O, P};
 
 /// The codec's slots a message hands over (kNetMsgMaxSlots).
 const MR_MAX_SLOTS: usize = 32;
@@ -55,7 +55,7 @@ fn verify(ok: bool, line: i64) {
 }
 
 fn message_type(m: P) -> u8 {
-    h(O::LcMsgType, m, &[]) as u8
+    crate::lle::nemsg::message_type(m)
 }
 
 fn record(m: P) -> *mut u8 {
@@ -69,12 +69,39 @@ fn c_text(text: P) -> (*mut u8, u32) {
     (text as *mut u8, n as u32)
 }
 
-// ---- EEMessage's codec (p the message: its virtual GetCodecSlots)
+// ---- EEMessage's codec (p the message: its slots, EEMRecord's)
 
 fn codec_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32, usize) {
     let mut class: u32 = 0;
-    let n = h(O::LcEmCodecSlots, m, &[slots.as_mut_ptr() as usize as i64, ptr(&mut class)]) as usize;
+    // SAFETY: room for the 32 slots
+    let n = unsafe { ee_gamecpp_mrecord_slots(m as *mut c_void, slots.as_mut_ptr(), &mut class) };
     (class, n)
+}
+
+/// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1), `ExecuteMessage` (2): the
+/// type's body (ee_netmsg bodies.rs) over the record and its list (was EEMessage.cpp's EENetMsgExecute).
+pub fn execute(m: P, framing: u8) {
+    let fast = hp(O::LcMrFastId, m, &[]) as *const u8;
+    let list = hp(O::LcMrListData, m, &[]) as *const u8;
+    let len = h(O::LcMrListSize, m, &[]) as usize;
+    // SAFETY: a live game record: its selection id, record and list
+    unsafe {
+        // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
+        let host = core::mem::transmute::<unsafe extern "C" fn(u32, *mut c_void) -> i64, ee_sim::netmsg::bodies::EeNetMsgHostFn>(
+            super::msg_host::ee_gamecpp_netmsg_host,
+        );
+        ee_sim::netmsg::bodies::ee_netmsg_execute(
+            host,
+            m as *mut c_void,
+            message_type(m),
+            crate::lle::nemsg::originating_slot(m),
+            *fast,
+            record(m),
+            list,
+            len,
+            framing,
+        )
+    }
 }
 
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
@@ -88,7 +115,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_export(message: *mut c_void, out: *mut *
     let (class, n) = codec_slots(m, &mut slots);
     // SAFETY: the message's slots
     let size = unsafe { ee_netmsg_export_size(class, slots.as_ptr(), n) };
-    let data = hp(O::LcBytesNew, 0, &[size as i64]) as *mut u8;
+    let data = crate::lle::nemsg::bytes_new(size as usize);
     // SAFETY: the caller's out values; the block of `size` bytes
     unsafe {
         *out = data;
