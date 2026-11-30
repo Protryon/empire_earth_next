@@ -126,30 +126,30 @@ struct RTSMapTileRun {
 };
 
 
-// The game map: RTTI EEMap > RTSMap, with an FSPersistent base at +0x195624 (secondary vtable 0x441c9c, tag 4).
+// The game map: RTTI EEMap > RTSMap, with an FSPersistent base at +0x195624 (secondary vtable 0x441c9c, tag 4: since
+// the scenario/RTS lane's round 4 no base and no vtable; EEPTPRestorable<EEMap> is the persistent, calling the map's
+// Load, Save, GetChecksum and dtor by its type).
 // Ctors 0x11b844 / 0x11b8d9 (both out of line), sizeof 0x195664 (new sites). The original's engine half, RTSMap (RTTI
 // RTSMap > FSRestorable; vtable 0x441d94; RTSMap.cpp 0x121c78..0x1240b3: the three key chains, ctor 0x121d41, its
 // assert names mCriticalSectionForColoredRectangles; sizeof 0x195624), is folded in (scenario/RTS lane round 3): only
-// EEMap was ever made, so its one vtable is FSPersistent's (the persistence slots) and RTSMap's five pure slots are
-// plain members or Rust calls. RTSMap's plain block (+0x1955f4 .. +0x195620) and EEMap's (+0x19564c .. +0x195660) are
+// EEMap was ever made, so RTSMap's five pure slots are plain members or Rust calls. RTSMap's plain block (+0x1955f4 .. +0x195620) and EEMap's (+0x19564c .. +0x195660) are
 // the Rust records EeUnitsRtsMapFields and EeUnitsMapFields (ee_units map_save.rs; names, types and order kept), the
-// bases after FSPersistent (ee_sim world heads.rs MapHead); the Load and Save are Rust over them. The plain pointers
+// first bases (ee_sim world heads.rs MapHead); the Load and Save are Rust over them. The plain pointers
 // (the lock, the tile table and tiles, the visibility words, the unit regions) are the last base, EeMapObjects
 // (ee_sim world map_fields.rs).
 struct EeGfxEffectRegions;               // rust/render/gfx.h (ee_gfx effect_obj.rs)
-class EEMap : public FSPersistent, public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
+class EEMap : public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
 public:
     EEMap();                                // 0x11b844 (EEPTPRestorable<EEMap>::CreateDefault)
     // 0x11b8d9: a new map of inWidth x inHeight for inPlayerCount players in inTerrain (provisional name)
     EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain);
-    // FSPersistent's slots (vtable 0x441cbc: +0x04 0x11ca0d, +0x0c 0x11df3f; slot +0x00, RTSMap's empty GetChecksum
-    // 0x11c531, is FSRestorable's empty body; the persistent templates call them through EEMap*)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // +0x10 (??_G 0x11b8bd; EEWorld deletes the map through it)
-    virtual ~EEMap();
-    // the FSPersistent base's +0x14 (secondary vtable 0x441c9c)
-    virtual FSPersistent* CreateDefault() const { return new EEMap; }
+    // were FSPersistent's slots (vtable 0x441cbc: +0x00 RTSMap's empty GetChecksum 0x11c531, +0x04 Load 0x11ca0d,
+    // +0x0c Save 0x11df3f, +0x10 the dtor, ??_G 0x11b8bd; the secondary vtable's CreateDefault was never called):
+    // EEPTPRestorable<EEMap> (ee/EEPersistentTemplates.h), EEWorld and EEGameState call them through EEMap*
+    void GetChecksum(ESChecksum& ioChecksum) const {}
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
+    ~EEMap();
 
     // inline (the volcano's Virtual4C 0xb523e; bool return: push 1; pop edx; fourth test reuses +0x195610)
     bool IsEdgeTile(long inX, long inY) const

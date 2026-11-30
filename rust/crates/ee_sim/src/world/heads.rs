@@ -139,10 +139,9 @@ pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
 
 ee_base::record_head! {
-    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in).
-    /// The views read a map's records at these offsets (`MapView`).
+    /// `EEMap : EeUnitsRtsMapFields, EeUnitsMapFields, EeMapObjects` (the original's RTSMap folded in; no vtable since
+    /// FSPersistent left it). The views read a map's records at these offsets (`MapView`).
     pub struct MapHead for "EEMap" {
-        head { persistent: FSPersistentHead }
         records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields, objects: EeMapObjects }
     }
 }

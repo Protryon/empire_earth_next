@@ -121,7 +121,6 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
-    persistent: [usize; 2], // FSPersistent's vtable pointer and tag (heads.rs MapHead: the records after it)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,

@@ -53,7 +53,7 @@ const float kMapTileSize = 0.40824828f;     // 0x441ce8 (RTSMap's ctor argument;
 
 // Creates an empty map on the default terrain (the engine's members first: rts map.rs)
 EEMap::EEMap()
-    : FSPersistent(kPersistentMap), mRandom(1)
+    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     ee_gamecpp_mx_construct_empty(this);
@@ -61,7 +61,7 @@ EEMap::EEMap()
 
 // Creates a map of the given size and player count, filled with the given terrain
 EEMap::EEMap(long inWidth, long inHeight, unsigned long inPlayerCount, long inTerrain)
-    : FSPersistent(kPersistentMap), mRandom(1)
+    : mRandom(1)
 {
     ee_rts_map_construct(this, kMapTileSize);
     ee_gamecpp_mx_construct(this, inWidth, inHeight, inPlayerCount, inTerrain);

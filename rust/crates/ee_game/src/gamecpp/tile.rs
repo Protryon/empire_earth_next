@@ -124,13 +124,7 @@ pub fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulo
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
 /// deep, else shallow water unless three of its corners are dry.
-pub fn ee_gamecpp_tile_set_terrain_type(
-    tile: *mut c_void,
-    kind: c_long,
-    x: c_long,
-    y: c_long,
-    map: *mut c_void,
-) {
+pub fn ee_gamecpp_tile_set_terrain_type(tile: *mut c_void, kind: c_long, x: c_long, y: c_long, map: *mut c_void) {
     let t = tile as P;
     let m = map as P;
     let mut kind = kind;
