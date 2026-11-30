@@ -125,3 +125,10 @@ pub fn preferences_save() -> bool {
 pub fn sc_preferences_save() -> i32 {
     crate::gamecpp::preferences::save_g_prefs() as i32
 }
+
+/// `EESetGameViewRectangle(GERectangle(left, top, right, bottom))` (game core 24: was EEScreens.cpp's shim).
+pub fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) {
+    let r = ee_base::math::types::GeRectangle { bottom, left, right, top };
+    // SAFETY: a live rectangle for the call
+    unsafe { crate::gamecpp::startup::ee_gamecpp_startup_game_view(&r) };
+}

@@ -289,7 +289,7 @@ shims! {
     fn control_set_range_trigger(form: usize, control: u32, event: usize) = scr_direct::control_set_range_trigger;
     fn slider_event_add_string(event: usize, text: EeScreensShimText) = ee_screenscpp_slider_event_add_string;
     fn event_dereference(event: usize) = ee_screenscpp_event_dereference;
-    fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = ee_screenscpp_set_game_view;
+    fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
     fn sound_object(id: u32) -> usize = ee_screenscpp_sound_object;
     fn sound_load_media(sound: usize) = ee_screenscpp_sound_load_media;
     fn sound_play(sound: usize) = ee_screenscpp_sound_play;
@@ -1926,7 +1926,7 @@ shims! {
     fn rc_music_stop() = ee_screenscpp_rc_music_stop;
     fn rc_mouse_sensitivity(value: f32) = ee_screenscpp_rc_mouse_sensitivity;
     fn rc_left_handed(left: bool) = ee_ui_manager_set_mouse_left_handed;
-    fn rc_apply_port() = ee_screenscpp_rc_apply_port;
+    fn rc_apply_port() = crate::gamecpp::preferences::apply_port_g_prefs;
     fn rc_mip_filter(mode: u32) = ee_screenscpp_rc_mip_filter;
     fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
     fn rc_ambient(enabled: bool) = crate::gamecpp::ambient_io::game_set_enabled;

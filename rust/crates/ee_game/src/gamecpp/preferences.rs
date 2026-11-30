@@ -225,6 +225,11 @@ pub fn save_g_prefs() -> c_long {
     ee_gamecpp_prefs_save(g_prefs())
 }
 
+/// `EEApplyPortSettings(gGamePreferences.GetSettings())` (game core 24: was EEScreens.cpp's shim).
+pub fn apply_port_g_prefs() {
+    ee_gamecpp_prefs_apply_port((g_prefs() as P + gobj::PREFS_SETTINGS) as *mut c_void);
+}
+
 /// `gGamePreferences.SetLastGameOptions(gWorld.mLobbyOptions)` (game core 24: was EEScreens.cpp's shim).
 pub fn set_last_lobby_options() {
     ee_gamecpp_prefs_set_last_options(g_prefs(), super::records::lobby_options_ptr() as *const c_void);

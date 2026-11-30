@@ -54,9 +54,6 @@ public:
 };
 
 
-// port: puts a settings' modern display and audio settings into effect (camera, GX, mixer; EEPreferences.cpp)
-void EEApplyPortSettings(const EEGameSettings& inSettings);
-
 class EEGamePreferences {
 public:
     // out of line (Empire Earth.cpp's chain 0x13eaeb jumps to them; the vptr is URegistry's, not modelled)

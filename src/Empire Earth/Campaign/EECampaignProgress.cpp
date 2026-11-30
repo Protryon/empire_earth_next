@@ -234,7 +234,7 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::FormCampaignName: return (int64_t)(intptr_t)&((EECampaignFormManager*)p)->mCampaignName;
     case O::FormSetChecksum: ((EECampaignFormManager*)p)->mChecksum = (unsigned long)a[0];
         break;
-    case O::FileChecksum: return EEGetFileChecksum(*(FSFileSpec*)p, UString((const char*)a[0]), 0);
+    case O::FileChecksum: { const UString thePattern((const char*)a[0]); return ee_gamecpp_entry_file_checksum((FSFileSpec*)p, &thePattern, 0); }
     case O::BuiltInName: EECampaignText(a[0], (const char*)*kEECampaignBuiltIns[a[1]]);
         break;
     case O::BuiltInChecksum: return *kEECampaignBuiltInChecksums[a[0]];

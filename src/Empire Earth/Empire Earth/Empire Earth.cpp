@@ -811,7 +811,6 @@ void GXGameSize(unsigned long inPercent, bool inWindowed, unsigned long* outWidt
 EEGameSettings EEGamePreferences::sDefaultSettings;
 
 // port: see EEGamePreferences.h (the camera's farthest zoom, the renderer's and the mixer's settings)
-void EEApplyPortSettings(const EEGameSettings& inSettings) { ee_gamecpp_prefs_apply_port(const_cast<EEGameSettings*>(&inSettings)); }
 
 // Creates the default game settings (Direct3D, volumes, scroll speeds, display, network and game options): the plain
 // members' are ee_app settings.rs's, the strings empty
@@ -844,7 +843,6 @@ extern UWideString& gWonPlayerName;          // 0x53077c (the WON player name)
 extern UString gDefaultCampaignUser;        // 0x52a170 ("default"; defined below, its init chain mid-file)
 extern char gEmptyString[];                 // 0x4e5b98 (pooled "")
 void EEDumpLeakedUnits(FSFileSpec& inFile);
-void EEReportLoadFailure(const UString& inMessage, bool inArg, ESChecksum* inChecksum);
 void EEUpgradeHitPoints(EEUnitClassUpgrade* inUpgrade, long inType, float inFactor, EEPlayer* inPlayer);
 
 // Takes a player out of the game: marks them out, drops them from their teams, reveals the map to them (except a lost
@@ -1097,7 +1095,7 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::StReadUnlock: ST->ReadUnlock();
         break;
     case O::StPlayerIsLocalName: return PlatMbsICmp(reinterpret_cast<const unsigned char*>((const char*)PL->mName), reinterpret_cast<const unsigned char*>((const char*)(a[0] ? gWonPlayerName : gPlayerName))) == 0;
-    case O::ReportGameLoaded: EEReportLoadFailure(UString("Game loaded."), false, &ST->mChecksum);
+    case O::ReportGameLoaded: ee_gamecpp_report_load_failure("Game loaded.", false, &ST->mChecksum);
         break;
     // the players
     case O::PlReleasePending: PL->ReleasePendingUnits();
@@ -1476,11 +1474,6 @@ struct EEFileNameSorter {
     }
 };
 
-unsigned long EEGetFileChecksum(FSFileSpec& inDirectory, const UString& inPattern, long inUseFileTimes)
-{
-    return ee_gamecpp_entry_file_checksum(&inDirectory, &inPattern, inUseFileTimes);
-}
-
 #include "ee/EEMessage.h"
 
 #include "lle/UIFontTable.h"
@@ -1512,13 +1505,6 @@ EEGameState::~EEGameState()
 }
 
 // the game view in 1600 x 1200 layout units -> the window (reloaded at each use: named consts; 0x44217c, 0x4413bc)
-
-// Sets the viewport to the rectangle (given in 1600x1200 layout units, scaled to the window unless the camera is
-// free) and stops camera following
-void EESetGameViewRectangle(const GERectangle& inRectangle)
-{
-    ee_gamecpp_startup_game_view(reinterpret_cast<const EeGeRectangle*>(&inRectangle));
-}
 
 
 // Database shutdown is defined with the startup family below.
@@ -1993,13 +1979,6 @@ std::vector<EEDisplayRasterizer> gDisplayRasterizers;
 
 // (the bodies: ee_game gamecpp utilities.rs)
 
-// Shows a load or sync failure message in the main game form; with a checksum, appends the game state's checksum
-// and whether it matches (logging the differences in verbose mode), taking the world's read lock when asked
-void EEReportLoadFailure(const UString& inMessage, bool inLock, ESChecksum* inChecksum)
-{
-    ee_gamecpp_report_load_failure((const char*)inMessage, inLock, inChecksum);
-}
-
 // Starts, restarts or updates the sound of a graphic object's animation frame at a location; returns the
 // referenced sound instance now playing (the given one when nothing changes)
 SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObject* inGraphicObject, long inAnimation,
@@ -2011,12 +1990,6 @@ SESMInstanceNode* PlayAnimationSound(const GE3DPoint& inLocation, EEGraphicObjec
 // ---- the game's helpers the actions, the ghosts and the data loading thread use (they were
 // EEWonNetAvailableGameFormManager.cpp's: in the UI's unit they put the actions and the ghost units in one
 // dependency cycle with the UI; tools/cpp_deps.py, PORT_LEARNINGS "Cycle cuts, round 3")
-
-// Creates the local-only click confirmation effect on a unit or on the ground
-void EEMakeCalamityEffect(const GE3DPoint& inLocation, EEUnit* inUnit)
-{
-    ee_gamecpp_make_click_effect(&inLocation, inUnit);
-}
 
 // Finds the tile under a screen point (picking the visible tile first); false when only the plain map lookup hit
 bool EEPointUnitOrTileXY(const GE2DPoint& inPoint, EETile*& outTile, long& outX, long& outY, bool inFlag)
