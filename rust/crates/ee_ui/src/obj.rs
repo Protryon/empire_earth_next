@@ -545,7 +545,11 @@ pub enum EeUiOp {
     FormMouseEntity = 294,
     /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
     FormMouseAsk = 295,
-    // (296, 297: the virtual SetHelpTextPopupLocation, DrawBackground(f), gone in LLE/UI round 10: formobj.rs EeUiForm::virt)
+    /// The once-virtual `SetHelpTextPopupLocation()` (the goldens' test host only since LLE/UI round 10: the game
+    /// dispatches by kind, formobj.rs EeUiForm::virt).
+    FormVirtHelpLocation = 296,
+    /// The once-virtual `DrawBackground(f)` -> its result (likewise).
+    FormVirtDrawBackground = 297,
     /// Bitmap `a`'s `SetTextureCoordinates`: top-left `(f[0], f[1])`, top-right `(f[2], f[1])`, bottom-left `(f[0], f[3])`, bottom-right `(f[2], f[3])`.
     FormBitmapSetTexCoords = 298,
     /// The rasterizer's `Draw(bitmap a, the manager's screen)` -> its result.
@@ -790,7 +794,11 @@ pub enum EeUiOp {
     BgRedraw = 545,
     /// The manager's `AddDirtyRectangle(f, the form)`.
     BgDirty = 546,
-    // (547, 548: the virtual LoadBackground, UnloadBackground, gone in LLE/UI round 10: bgobj.rs Bg::virt)
+    /// The once-virtual `LoadBackground()` -> its result (the goldens' test host only since LLE/UI round 10: the game
+    /// dispatches by kind, bgobj.rs Bg::virt).
+    BgVirtLoad = 547,
+    /// The once-virtual `UnloadBackground()` -> its result (likewise).
+    BgVirtUnload = 548,
     /// *Wide*: the virtual `DrawStrectchedBackground(f[0..4], f[4..8])` -> its result.
     BgVirtStretched = 549,
     /// *Wide*: the virtual `DrawTiledBackground(f[0..4], a, b, c, d, f[4], f[5])` -> its result.

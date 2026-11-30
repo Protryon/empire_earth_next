@@ -732,8 +732,14 @@ impl EeUiForm {
         self.op(Op::FormLockEnter, lock, 0);
         let mut i = 0;
         while let Some(r) = self.with(|s| s.copies.get(i).copied()) {
-            let mut f = rect_buf(r);
-            self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr());
+            // (the goldens' test host keeps the op: its drivers' forms answered the virtual themselves)
+            #[cfg(test)]
+            self.op_rect(Op::FormVirtDrawBackground, 0, r);
+            #[cfg(not(test))]
+            {
+                let mut f = rect_buf(r);
+                self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr());
+            }
             i += 1;
         }
         self.with(|s| s.copies.clear());
@@ -1254,6 +1260,9 @@ impl EeUiForm {
         }
         if self.with(|s| s.use_tool_tips) {
             if self.with(|s| s.popup) == 0 {
+                #[cfg(test)]
+                self.op(Op::FormVirtHelpLocation, 0, 0);
+                #[cfg(not(test))]
                 self.virt(EeUiFormSlot::SetHelpTextPopupLocation, 0, 0, core::ptr::null_mut());
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollStop, poll, 0);
