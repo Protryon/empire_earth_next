@@ -44851,3 +44851,22 @@ On 94610891a (origin/rust 05cc76fd6 merged): both builds and the test profile 0/
 
 ### Left
 WindowManager.cpp (806 lines): the window manager's decoder and font ops and its constructor, the windows (C++ `Window` with its font cache), the image handles' Wrap and offscreen images (the stretch images' `dynamic_cast` in WONCfgTable.inl must become kind tests first), the Graphics font host, BackgroundGrabber's debug window, the config classes (MediaConfig, ContainerConfig and the table and body hosts, ~180 lines with the .inl files' 650), RegHost's remaining C++ factories (Dialog, ImageButton, ListArea, MultiListArea, InputBox, TextArea, TabCtrl, TreeArea, ScreenContainer, WONButton), the browser's view and scroll container, the shells' makers and the message box. The scroll family's areas (TextArea, ListArea and its subclasses) are next: TextArea has no subclass (the browser's view and the configs make it), ListArea three.
+
+## The LAN lobby checksum starts from the build's commit (ee_game build.rs, gamecpp/entry.rs; branch rust-lobbyhash, 2026-11-30)
+
+- PR #6 replaced the executable's bytes in the lobby checksum with a constant, `EE_LOBBY_CODE = 1`, so arm64 and
+  x86_64 builds of one source could join. A constant has to be bumped by hand whenever networked play changes; the
+  owner chose the commit instead.
+- ee_game's build.rs runs `git rev-parse --verify HEAD` and passes it as `EE_GIT_COMMIT`; entry.rs folds it with
+  FNV-1a 32 (a `const fn`, not std's seeded hasher) into the checksum's start. Builds of one commit agree on every
+  platform; builds of different commits are refused. The checksum's low 13 bits are the game version's suffix, so
+  the WON lobby's join says "Your game version does not match the host's version." Checked with lan_game.py, the
+  joiner at 31f54a57a and the host one commit later (a test-only wrapper staging a second exe): the joiner reached the
+  staging room, got that error and never became Ready; with one exe both ends, `RESULT PASS lan-game`.
+- Rerun: cargo only reruns a build script for the files it names. A worktree has a `.git` file, so the script asks
+  git for `--git-dir` (the worktree's HEAD) and `--git-common-dir` (the refs, shared with the main checkout) and
+  watches HEAD and the loose ref HEAD names; a ref that is only packed is watched through `packed-refs` and its
+  directory, where the next commit writes it loose. Only existing paths are named: a missing one reruns every build.
+- Without git or outside a checkout (a source zip) the commit is `unknown` (a cargo warning says so): such builds
+  join each other whatever their source. Release packages come from `actions/checkout` (depth 1 still has HEAD), so
+  they carry the real commit. Uncommitted changes do not change the hash: two dirty builds of one commit still join.
