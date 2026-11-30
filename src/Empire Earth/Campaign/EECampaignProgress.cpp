@@ -212,15 +212,11 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     case O::LineSave: return UString((const char*)a[0]).Save(*(FSFileSpec*)p);
     case O::ArchiveStatus: gDataPath->GetFileArchiveStatus(UWideString((const char*)a[0]), *(bool*)a[1]);
         break;
-    case O::HeaderNew: return (int64_t)(intptr_t)new EEPSaveGameHeader;
-    case O::HeaderLoad: return ((EEPSaveGameHeader*)p)->LoadFromFile(*(FSFileSpec*)a[0]);
     case O::HeaderListMedia: {
         EESMMediaStrings theStrings(((EEPSaveGameHeader*)p)->mMediaStrings);
         UWideString theDirectory((const char*)a[0]);
         return ee_scenario_en_media_files(&theStrings, (void*)&theDirectory, (std::vector<UWideString>*)a[1], (UWideString*)a[2], a[3] != 0);
     }
-    case O::HeaderDelete: delete (EEPSaveGameHeader*)p;
-        break;
     case O::PersistentLoad: {   // EELoadPersistent 0x14a61f
         const UString theFile((const char*)a[0]);
         return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);

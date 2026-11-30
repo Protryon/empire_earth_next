@@ -660,11 +660,11 @@ fn world(f: P, v: &[i64; 8]) -> i64 {
 /// A header's versions set to the game's (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`).
 fn set_header_versions(header: P) {
     let (major, minor) = (h(O::FwSaveMajor, 0, &[]) as c_ulong, h(O::FwSaveMinor, 0, &[]) as c_ulong);
-    let v = hp(O::PsHdrVersions, header, &[]) as *mut c_ulong;
-    // SAFETY: the live header's mMajorVersion, mMinorVersion
+    let f = super::persist_parts::hdr(header);
+    // SAFETY: the live header's record
     unsafe {
-        *v = major;
-        *v.add(1) = minor;
+        (*f).mMajorVersion = major;
+        (*f).mMinorVersion = minor;
     }
 }
 
@@ -806,7 +806,7 @@ pub extern "C" fn ee_gamecpp_client_xfer_file(name: *const c_void, size: c_ulong
         set_header_versions(header.0);
         super::persist_parts::ee_gamecpp_hdr_load_from_file(header.0 as *mut c_void, file as P as *mut c_void);
         // SAFETY: the live header's mL4E4, mNumPlayers, mChecksum
-        if unsafe { *(hp(O::PsHdrNumbers, header.0, &[]) as *const c_ulong).add(2) } == size {
+        if unsafe { (*super::persist_parts::hdr(header.0)).mChecksum } == size {
             false
         } else {
             h(O::ClFileDeleteOnDisk, 0, &[file]);

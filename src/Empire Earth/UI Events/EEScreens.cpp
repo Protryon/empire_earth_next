@@ -540,8 +540,6 @@ extern "C" void ee_screenscpp_archive_delete(uintptr_t inArchive) { delete reint
 extern "C" uintptr_t ee_screenscpp_header_new() { return (uintptr_t)new EEPSaveGameHeader; }
 extern "C" void ee_screenscpp_header_delete(uintptr_t inHeader)
 { delete reinterpret_cast<EEPSaveGameHeader*>(inHeader); }
-extern "C" int32_t ee_screenscpp_header_load(uintptr_t inHeader, uintptr_t inSpec)
-{ return (int32_t)reinterpret_cast<EEPSaveGameHeader*>(inHeader)->LoadFromFile(*S(inSpec)); }
 extern "C" void ee_screenscpp_header_set_major(uintptr_t inHeader)
 { reinterpret_cast<EEPSaveGameHeader*>(inHeader)->SetMajorVersion(kSaveGameMajorVersion); }
 extern "C" void ee_screenscpp_header_set_minor(uintptr_t inHeader)
