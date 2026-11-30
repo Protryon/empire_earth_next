@@ -818,21 +818,6 @@ constexpr static const int64_t EE_SCENARIO_GFX_PAIR = 2;
 /// A marching line (between any unit and the next).
 constexpr static const int64_t EE_SCENARIO_GFX_MARCHING = 4;
 
-/// Effect a's text k emptied (`= ""`); a's text k set to b's; a as its `EeScenarioEffectFields*`; a's `mObjects`
-/// cleared; set to b's.
-constexpr static const uint32_t EE_SCENARIO_EC_TEXT_CLEAR = 0;
-
-constexpr static const uint32_t EE_SCENARIO_EC_TEXT_COPY = 1;
-
-constexpr static const uint32_t EE_SCENARIO_EC_FIELDS = 2;
-
-constexpr static const uint32_t EE_SCENARIO_EC_OBJECTS_CLEAR = 3;
-
-constexpr static const uint32_t EE_SCENARIO_EC_OBJECTS_COPY = 4;
-
-/// The effect's texts: `mName`, `mText`, `mMessage`, `mS64`, `mS78`, `mNewName`, `mFileName`, `mDescription`.
-constexpr static const int64_t EE_SCENARIO_EC_TEXTS = 8;
-
 /// The context's effect as its `EeScenarioEffectFields*`.
 constexpr static const uint32_t EE_SCENARIO_WY_EFFECT_FIELDS = 810;
 
@@ -943,20 +928,11 @@ constexpr static const uint32_t EE_SCENARIO_WY_CU_KILL_UNIT = 853;
 /// `static_cast<EeScenarioEffectFields*>(effect)`.
 constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_FIELDS = 0;
 
-/// The effect's string `a` (Load's order: name, text, message, s64, s78, new name, file name, description).
-constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_STRING = 1;
-
-/// `&effect->mObjects`.
-constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_OBJECTS = 2;
-
 constexpr static const uint32_t EE_SCENARIO_EN_CONDITION_FIELDS = 3;
 
 constexpr static const uint32_t EE_SCENARIO_EN_OBJECT_FIELDS = 5;
 
 constexpr static const uint32_t EE_SCENARIO_EN_TRIGGER_FIELDS = 8;
-
-/// The trigger's string `a` (name, text).
-constexpr static const uint32_t EE_SCENARIO_EN_TRIGGER_STRING = 9;
 
 /// The media strings' string `a` (aftermath, hints, history, movie file, sound file, instructions, map file).
 constexpr static const uint32_t EE_SCENARIO_EN_MEDIA_STRING = 10;
@@ -966,8 +942,8 @@ constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_FIELDS = 11;
 /// `manager->mTimedEffects`.
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_TIMED = 12;
 
-/// The manager's string `a` (export file name, last chat text).
-constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_STRING = 13;
+/// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
+constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_DATA = 13;
 
 /// `&manager->mMediaStrings`.
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_MEDIA = 14;
@@ -2345,19 +2321,6 @@ constexpr static const uint32_t EE_SCENARIO_LIST_OP_SET_ID = 12;
 
 /// The element's numbers (the condition's, effect's, object's or trigger's fields record; NULL for an area).
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_FIELDS = 13;
-
-/// An effect's `mObjects.size()`.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_OBJECT_COUNT = 14;
-
-/// An effect's `mObjects.data()`.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_OBJECTS = 15;
-
-/// A trigger's entry count: `list` 0 its condition entries, 1 its effect entries.
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_ENTRY_COUNT = 16;
-
-/// The index in a trigger's entry: `index` the entry, `list` 0 a condition entry's `mValue`, 1 an effect entry's
-/// `mEffectIndex` (a pointer to the `unsigned long`).
-constexpr static const uint32_t EE_SCENARIO_LIST_OP_ENTRY = 17;
 
 /// `gResource->GetString(index, the host's text)` (`index` a string id: [`EE_SCENARIO_STRING_IDS`]).
 constexpr static const uint32_t EE_SCENARIO_LIST_OP_RESOURCE = 18;
@@ -4598,31 +4561,6 @@ struct EeScenarioTextContext {
   void *file;
 };
 
-/// One condition entry of a trigger (`EESMTConditionWrapper`, ee/EESMTrigger.h's typedef of this record; the C++ news
-/// it value-initialized: every field 0, the operator `EE_SCENARIO_SM_TRIGGER_OPERATOR_END`): the condition's index,
-/// the operator to the next entry, the negation.
-struct EeScenarioTConditionWrapper {
-  unsigned long mValue;
-  long mOperator;
-  bool mIsNot;
-};
-
-/// `EEScenarioManager`'s numbers, in the class's order.
-/// One unit class whose media the scenario loaded (`EESMUnitClassMedia`, ee/EEScenarioManager.h's typedef of this
-/// record; the manager's `mUnitClassMedia`): the player and the unit class type.
-struct EeScenarioUnitClassMedia {
-  long mPlayer;
-  long mUnitClass;
-};
-
-/// One effect entry of a trigger (`EESMTEffectWrapper`, ee/EESMTrigger.h's typedef of this record; value-initialized
-/// as the condition's): the operator to the next entry, the delay, the effect's index.
-struct EeScenarioTEffectWrapper {
-  long mOperator;
-  unsigned long mDelay;
-  unsigned long mEffectIndex;
-};
-
 extern "C" {
 
 /// `EEScenarioManager::EndCinematic`.
@@ -4644,14 +4582,26 @@ void ee_scenario_unload_media(EeScenarioRoundHost host,
 /// `EEScenarioManager::ReplaceUnit`.
 void ee_scenario_replace_unit(EeScenarioRoundHost host, long old, long new_);
 
-/// One statement (EESMEffect.cpp).
-extern int64_t ee_scenariocpp_effect(uint32_t op, void *a, const void *b, int64_t k);
+/// `new EESMEffect` (a default effect, freed by [`ee_scenario_effect_free`]).
+EESMEffect *ee_scenario_effect_new();
 
-/// `EESMEffect::Reset` of the effect at `e` (the C++ object).
-void ee_scenario_effect_reset(void *e);
+/// `delete e` of an effect (NULL: nothing).
+///
+/// # Safety
+/// `e` is NULL or an effect [`ee_scenario_effect_new`] made, not used again.
+void ee_scenario_effect_free(EESMEffect *e);
 
-/// `EESMEffect::Copy`: `src` into `e` (the C++ objects).
-void ee_scenario_effect_copy(void *e, const void *src);
+/// An id list (an object's units, an effect's objects) becomes the `count` ids at `ids`.
+///
+/// # Safety
+/// `list` is a live list; `ids` points to `count` ids (or `count` is 0).
+void ee_scenario_ids_assign(EeScenarioObjectUnits *list, const unsigned long *ids, size_t count);
+
+/// `list.push_back(id)`.
+///
+/// # Safety
+/// `list` is a live list.
+void ee_scenario_ids_push(EeScenarioObjectUnits *list, unsigned long id);
 
 /// `new EESMDialogMessage(*m)` (the UI's posted copy, freed by [`ee_scenario_message_free`]).
 ///
@@ -4670,6 +4620,24 @@ void ee_scenario_message_free(EESMDialogMessage *m);
 /// # Safety
 /// `m` is the manager's live array.
 void ee_scenario_messages_free(EeScenarioMessages *m);
+
+/// `list.push_back(UWideString(text))`.
+///
+/// # Safety
+/// `list` is a live list, `text` a C string.
+void ee_scenario_strings_push_text(EeScenarioStrings *list, const char *text);
+
+/// `list.clear()`.
+///
+/// # Safety
+/// `list` is a live list.
+void ee_scenario_strings_clear(EeScenarioStrings *list);
+
+/// The manager's destructor's: the two arrays freed (the strings are the C++ member's).
+///
+/// # Safety
+/// `d` is the manager's live record.
+void ee_scenario_manager_data_free(EeScenarioManagerData *d);
 
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();
@@ -4697,12 +4665,6 @@ int32_t ee_scenario_en_condition_io(void *c, void *file, bool save);
 
 /// `EESMCondition::Copy`: the name, text and chat text, then every number.
 void ee_scenario_en_condition_copy(void *c, void *from);
-
-/// `object->SetUnits(units)`: the object's unit ids become the `count` ids at `units`.
-///
-/// # Safety
-/// `o` is a live object; `units` points to `count` ids (or `count` is 0).
-void ee_scenario_object_set_units(void *o, const unsigned long *units, size_t count);
 
 /// `EESMObject::Evaluate` (with the SMOB record).
 bool ee_scenario_en_object_evaluate(void *o, bool include_dead);
@@ -4773,7 +4735,7 @@ void ee_scenario_en_effect_expand_tokens(void *e,
                                          void *text,
                                          void *out);
 
-/// `EESMEffect::Load` / `Save` (the eight strings, the object list).
+/// `EESMEffect::Load` / `Save` (the eight strings, the object list: the record's).
 int32_t ee_scenario_en_effect_io(void *e,
                                  void *file,
                                  unsigned long major,

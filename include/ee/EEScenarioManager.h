@@ -14,12 +14,6 @@
 #include "rust/sim/scenario.h"
 
 class FSFileSpec;
-class EESMEffect;
-class EESMTrigger;
-// One element of the +0xd4 vector (8 bytes): a player and a unit class whose media the scenario loaded; the dtor
-// 0x1afe66 and 0x1b28c0 unload each through gWorld.mPlayers[mPlayer]->mUnitClassUpgrades[mUnitClass] (0x23c24f); 0x1b2b43 appends
-// one (provisional names; the record is Rust's, ee_scenario manager.rs)
-typedef EeScenarioUnitClassMedia EESMUnitClassMedia;
 
 
 // TEST ONLY (EE-SIM --scenario): the driver ends each shown dialog message at the next communications tick (as a
@@ -48,7 +42,7 @@ public:
     // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
     // object, area and pending effect
     // +0x10 (??_G 0x1afb95)
-    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); }
+    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
     // Creates a new, default scenario manager (the persistent object factory)
     // +0x14 0x1b0982
     virtual FSPersistent* CreateDefault() const { return new EEScenarioManager; }
@@ -101,11 +95,10 @@ public:
     // Vector element types are unproven unless stated (4-byte elements: `_Buy` ICF-folded with vector<long>'s);
     // member names by offset.
     EECameraKey mK008;                      // +0x008 (ctor 0x12883b)
-    UWideString mExportFileName;            // +0x0ac
-    UWideString mLastChatText;              // +0x0c0
-    std::vector<EESMUnitClassMedia> mUnitClassMedia;  // +0x0d4 (_Buy 0x14823b, ICF)
+    // the export file name (+0x0ac), the last chat text (+0x0c0), the unit classes whose media Prepare loaded
+    // (+0x0d4) and the trigger text import's errors (+0x154): a Rust record (ee_scenario elements.rs)
+    EeScenarioManagerData mData = {};
     EeScenarioMessages mMessages = {};      // +0x144 (0x40-byte elements by value; a Rust array, ee_scenario elements.rs)
-    std::vector<UWideString> mImportErrors;  // +0x154 (_Buy 0x6ba94)
     EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)
     EESMMediaStrings mMediaStrings;         // +0x174 (sizeof 0x8c)
     // +0x200..+0x238: EeScenarioManagerFields (mGameResult, mSavedZoom, mStartX, mStartY, mTime, mTriggerTimer,

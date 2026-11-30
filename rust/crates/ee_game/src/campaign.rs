@@ -133,10 +133,6 @@ pub enum EeCampaignCpp {
     PersistentLoad,
     /// the restorable's scenario manager, or 0
     PersistentManager,
-    /// a media effect that plays a sound or sends a dialogue
-    EffectIsSound,
-    /// the effect's file name into the sink a0
-    EffectFileName,
     /// the restorable's manager deleted (its pointer cleared)
     PersistentFreeManager,
     PersistentDelete,
@@ -866,10 +862,18 @@ pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
 /// `ListEffectSound`: a play-sound or dialogue effect's sound (.wav or .mp3, optionally prefixed) into the list
 /// unless archived or listed; false with its name as the error when the sound is missing.
 fn list_effect_sound(effect: P, files: P, error: &mut Vec<u8>, prefixed: bool) -> bool {
-    if h(O::EffectIsSound, effect, &[]) == 0 {
+    use ee_sim::scenario::ids::{
+        EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
+    };
+    // SAFETY: a live effect of the loaded manager (a Rust record), read at once
+    let e = unsafe { &*(effect as *const ee_sim::scenario::elements::EESMEffect) };
+    let action = e.mFields.mMediaAction as i32;
+    if e.mFields.mType as i32 != EE_SCENARIO_SM_EFFECT_MEDIA
+        || (action != EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND && action != EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE)
+    {
         return true;
     }
-    let sound = text(O::EffectFileName, effect, &[]);
+    let sound = e.mFileName.bytes().to_vec();
     if sound.is_empty() {
         return true;
     }

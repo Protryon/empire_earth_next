@@ -130,10 +130,6 @@ enum class EeCampaignCpp : uint32_t {
   PersistentLoad,
   /// the restorable's scenario manager, or 0
   PersistentManager,
-  /// a media effect that plays a sound or sends a dialogue
-  EffectIsSound,
-  /// the effect's file name into the sink a0
-  EffectFileName,
   /// the restorable's manager deleted (its pointer cleared)
   PersistentFreeManager,
   PersistentDelete,

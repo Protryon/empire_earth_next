@@ -89,8 +89,6 @@
 #include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EESMEffect.h"
-#include "ee/EESMTrigger.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
 #include "ee/EESEARust.h"
@@ -650,9 +648,9 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmGetTrigger: return P64(SM->GetTrigger((unsigned long)a[0]));
     case O::SmGetObject: return P64(SM->GetScenarioObject((unsigned long)a[0]));
     case O::SmGetArea: return P64(SM->GetArea((unsigned long)a[0]));
-    case O::SmClearImportErrors: SM->mImportErrors.clear();
+    case O::SmClearImportErrors: ee_scenario_strings_clear(&SM->mData.mImportErrors);
         break;
-    case O::SmImportErrorCount: return SM->mImportErrors.size();
+    case O::SmImportErrorCount: return SM->mData.mImportErrors.mCount;
     case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
         break;
     case O::SmNewEntry: SM->NewEntry((unsigned long)a[0]);
@@ -660,21 +658,21 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmDeleteEntry: return SM->DeleteEntry((unsigned long)a[0], (unsigned long)a[1]);
     case O::SmDuplicateEntry: SM->DuplicateEntry((unsigned long)a[0], (unsigned long)a[1]);
         break;
-    case O::TriggerConditionCount: return TR->mConditions.size();
-    case O::TriggerConditionAt: return P64(TR->mConditions[a[0]]);
-    case O::TriggerEffectCount: return TR->mEffects.size();
-    case O::TriggerEffectAt: return P64(TR->mEffects[a[0]]);
-    case O::TriggerGetConditionCount: return TR->GetConditionCount();
-    case O::TriggerGetConditionAt: return P64(TR->GetConditionAt((unsigned long)a[0]));
-    case O::TriggerGetEffectCount: return TR->GetEffectCount();
-    case O::TriggerGetEffectAt: return P64(TR->GetEffectAt((unsigned long)a[0]));
-    case O::TriggerSetIsOn: TR->SetIsOn(a[0] != 0);
+    case O::TriggerConditionCount: return TR->mConditions.mCount;
+    case O::TriggerConditionAt: return P64(TR->mConditions.mData[a[0]]);
+    case O::TriggerEffectCount: return TR->mEffects.mCount;
+    case O::TriggerEffectAt: return P64(TR->mEffects.mData[a[0]]);
+    case O::TriggerGetConditionCount: return TR->mConditions.mCount;
+    case O::TriggerGetConditionAt: return P64(TR->mConditions.mData[a[0]]);
+    case O::TriggerGetEffectCount: return TR->mEffects.mCount;
+    case O::TriggerGetEffectAt: return P64(TR->mEffects.mData[a[0]]);
+    case O::TriggerSetIsOn: TR->mFields.mIsOn = a[0] != 0;
         break;
-    case O::TriggerSetIsLooping: TR->SetIsLooping(a[0] != 0);
+    case O::TriggerSetIsLooping: TR->mFields.mIsLooping = a[0] != 0;
         break;
-    case O::TriggerSetConditionDuration: TR->SetConditionDuration((unsigned long)a[0]);
+    case O::TriggerSetConditionDuration: TR->mFields.mConditionDuration = (unsigned long)a[0];
         break;
-    case O::TriggerSetName: TR->SetName(UWideString(s));
+    case O::TriggerSetName: TR->mName = UWideString(s);
         break;
     case O::TriggerSetText: TR->mText = UWideString(s);
         break;
@@ -686,11 +684,11 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::EffectSetNewName: EF->mNewName = s;
         break;
-    case O::EffectObjectCount: return EF->mObjects.size();
-    case O::EffectObjectAt: return EF->mObjects[a[0]];
-    case O::EffectClearObjects: EF->mObjects.clear();
+    case O::EffectObjectCount: return EF->mObjects.mCount;
+    case O::EffectObjectAt: return EF->mObjects.mData[a[0]];
+    case O::EffectClearObjects: ee_scenario_ids_assign(&EF->mObjects, NULL, 0);
         break;
-    case O::EffectPushObject: EF->mObjects.push_back((unsigned long)a[0]);
+    case O::EffectPushObject: ee_scenario_ids_push(&EF->mObjects, (unsigned long)a[0]);
         break;
     case O::ObjectUnitCount: return ((EESMObject*)p)->mUnits.mCount;
     case O::ObjectUnitAt: return ((EESMObject*)p)->mUnits.mData[a[0]];
@@ -783,9 +781,9 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
     case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmImportError: return (sText = (const char*)SM->mImportErrors[a]).c_str();
+    case O::SmImportError: return (sText = (const char*)SM->mData.mImportErrors.mData[a]).c_str();
     case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
-    case O::SmExportFileName: return (sText = (const char*)SM->mExportFileName).c_str();
+    case O::SmExportFileName: return (sText = (const char*)SM->mData.mExportFileName).c_str();
     case O::TriggerName: return (sText = (const char*)TR->mName).c_str();
     case O::TriggerText: return (sText = (const char*)TR->mText).c_str();
     case O::ConditionName: return (sText = (const char*)CO->mName).c_str();
