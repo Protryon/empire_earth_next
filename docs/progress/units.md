@@ -786,6 +786,14 @@ capture-record diff against batch 34's EE-SIM); gates.sh GATES PASS (tour; ai-ga
 alone it passes: 4000 sequences, 0 mismatches). Not run (lane
 check set): effects, calamity, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
+On 5406e6d59 (origin/rust 6b8bf9a91, then ac6947fe2 merged: scenario/RTS 3 folded RTSWorld into EEWorld and moved the
+RTSWorld.cpp shims this round deletes; player/tech 8's civ_direct2.rs called the deleted sight shims): both builds
+0/0; headers current (386); resurrect_check PASS on both merges; oracle seeds 2-7 identical to ref18; scenario_check
+28/28; won_host_coverage PASS; saveload matrix PASS; captures oracle and units PASS; gates.sh GATES PASS (ai-game
+units [5, 32, 32], alive_computers [2, 3], classic_lua twice; lan-game); `rust_build.py gate` PASS. Measure against
+origin/rust ac6947fe2: cpp_lines -333 (57,648 -> 57,315), files 47 -> 45, code -151, shim -132, logic -19, classes -7,
+extern_c +1, unsafe +13, layout -8, Rust lines +439.
+
 ## Round 18 (branch `rust-units18`, from round 17's tip 75ad0ff2a with origin/rust ce1ef80f7, then 622ecc854 and 4b8d3fef7, 2026-11-29)
 
 The brief asked for whole classes (no folds). EEComplexDoppelganger.cpp was the first; it went from 413 to 163
