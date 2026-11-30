@@ -28,10 +28,10 @@ public:
     // Reads the area's name, text, anchor (as floats), rectangle, flags, select mode, tile time and ID; returns the first
     // error (ee_scenario save.rs area_load)
     // +0x00 0x1ba670
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_area_io(this, &inFile, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_area_io(this, &inFile, false); }
     // Writes the area's name, text, anchor, rectangle, flags, select mode, tile time and ID; returns the first error
     // +0x04 0x1ba78e
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_area_io(this, &outFile, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_area_io(this, &outFile, true); }
     // Returns whether a tile is in the area: inside the rectangle, on the anchor's continent, or inside the hull of a
     // non-Gaia town that contains the anchor
     bool ContainsTile(const U2DPoint<long>& inTile) { return ee_scenario_en_area_contains_tile(this, inTile.mX, inTile.mY); }

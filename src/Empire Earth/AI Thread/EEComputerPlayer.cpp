@@ -24,7 +24,6 @@
 #include "ee/EECPEngine.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEUGRust.h"

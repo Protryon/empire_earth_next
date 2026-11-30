@@ -25,7 +25,6 @@
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEUIBMapBackground.h"
 #include "ee/EEScreensShims.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"

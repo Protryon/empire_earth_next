@@ -11,14 +11,10 @@
 enum class EePhysCpp : uint32_t {
   /// `static_cast<EeUnitsPhysicsSaved*>(this)`
   Rec = 1,
-  /// `RTSPhysics::Load(a1, a2, *(FSFile*)a0)`, `RTSPhysics::Save(a1, a2, *(FSFile*)a0)` (the base's part of a save)
-  RtsLoad,
-  RtsSave,
   /// `TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK`
   CreateSaveLock,
   /// `mStartThreadMainLoop->Set()`
   StartMainLoop,
-  SetSpeed,
   /// `mRandom.Generate()` (float)
   Random,
   RandomSeed,
@@ -28,7 +24,6 @@ enum class EePhysCpp : uint32_t {
   SetLastChecksum,
   /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
   ThreadPost,
-  RtsHandleMessage,
   UnitStep,
   PlayerUpdate,
   /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
@@ -158,7 +153,7 @@ long ee_physics_load(void *p,
 ///
 /// # Safety
 /// As [`ee_physics_load`].
-long ee_physics_save(void *p, void *file, uint32_t major, uint32_t minor);
+long ee_physics_save(void *p, void *file, uint32_t _major, uint32_t _minor);
 
 /// A loaded game's seed, put back at its first tick.
 void ee_physics_loaded_seed(uint32_t seed);
@@ -193,7 +188,7 @@ void ee_physics_minutes_and_seconds(void *p,
 
 long ee_physics_unit_swap_kind(void *p, void *unit);
 
-void ee_physics_handle_message(void *p, uint32_t message, void *parameter1, void *parameter2);
+void ee_physics_handle_message(void *p, uint32_t message, void *parameter1, void *_parameter2);
 
 void ee_physics_idle(void *p);
 

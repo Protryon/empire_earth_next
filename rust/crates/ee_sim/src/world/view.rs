@@ -1323,13 +1323,13 @@ impl<'t> MapView<'t> {
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
-    /// `RTSMap`'s record (`EeUnitsRtsMapFields`)
+    /// The engine half's record (`EeUnitsRtsMapFields`, the original's RTSMap)
     pub fn rts(&self) -> Record<'t, EeUnitsRtsMapFields> {
-        Record::at(self.object, std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64)
     }
     /// `EEMap`'s record (`EeUnitsMapFields`)
     pub fn fields(&self) -> Record<'t, EeUnitsMapFields> {
-        Record::at(self.object, layout().map_fields)
+        Record::at(self.object, std::mem::offset_of!(crate::world::heads::MapHead, fields) as u64)
     }
     /// `mSize` (tiles per side)
     pub fn size(&self) -> i64 {

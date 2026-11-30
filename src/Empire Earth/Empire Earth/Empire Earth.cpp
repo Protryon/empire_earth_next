@@ -43,6 +43,9 @@
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEPhysics.h"
 #include "ee/EEPlayer.h"
+#include "ee/RTSUnit.h"
+#include "rust/base/math.h"
+#include "rust/game/rts.h"
 #include "ee/EEAIHill.h"
 #include "ee/EETown.h"
 #include "ee/EEAIContinent.h"
@@ -821,17 +824,21 @@ void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)
     ee_gamecpp_world_remove_player(this, inHasWon, inPlayerID);
 }
 
-// Creates the game world with default settings (time of day 0.35, cheats and unit improvements allowed), no managers
-// and empty statistics
+// Creates the game world: the engine's part first (the lock, no players or map, normal game speed and view, a
+// population limit of 800: the original's RTSWorld ctor, rts world.rs), then the default settings (time of day 0.35,
+// cheats and unit improvements allowed), no managers and empty statistics
 EEWorld::EEWorld()
 {
+    ee_rts_world_construct(this);
     ee_gamecpp_world_init(this);   // the members (ee_game gamecpp world.rs)
 }
 
-// Destroys the world, deleting its influence table, ghost units and effect, scenario, environment and calamity managers
+// Destroys the world, deleting its influence table, ghost units and effect, scenario, environment and calamity
+// managers, then the engine's part (the lock, then the map: the original's RTSWorld dtor)
 EEWorld::~EEWorld()
 {
     ee_gamecpp_world_destroy(this);   // (gamecpp world.rs)
+    ee_rts_world_destruct(this);
 }
 
 // Grants each player the wonder power 4 population share bonus when they hold it with no enemy holder or only allies
@@ -844,7 +851,7 @@ void EEWorld::ApplyShareBonus()
 // Adds the world's state and the game's random seed to a sync checksum
 void EEWorld::GetChecksum(ESChecksum& ioChecksum)
 {
-    RTSWorld::GetChecksum(ioChecksum);
+    ee_rts_world_checksum(this, &ioChecksum);   // the players' and the map's (rts world.rs)
     unsigned long theSeed = gUserInterface->mRandomSeed;
     ioChecksum.AddChecksum("EEWorld", theSeed);
 }
@@ -912,11 +919,20 @@ void EEWorld::ResortUnit(RTSUnit* inUnit)
     ee_gamecpp_world_resort(static_cast<EEUnit*>(inUnit));
 }
 
-// Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced)
+// Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced): the
+// world's camera (RTSWorld's 0x14810b) takes the transformation, its view line, yaw and pitch
 void EEWorld::SetCameraTransformation(const GETransformation& inTransformation)
 {
     if (this->mScenarioManager == NULL || !this->mScenarioManager->mIsMovingCamera) {
-        RTSWorld::SetCameraTransformation(inTransformation);
+        GEVector theForward(0.0f, 1.0f, 0.0f);
+        GEVector theDirection;
+        this->mTransformation = inTransformation;
+        GE3DPoint thePosition(inTransformation.GetX(), inTransformation.GetY(), inTransformation.GetZ());
+        inTransformation.Apply(theForward, theDirection);
+        this->mLine.SetStart(thePosition);
+        this->mLine.SetDirection(theDirection);
+        this->mCameraYaw = ee_ge_um_arctan2(-theDirection.GetX(), theDirection.GetY());
+        this->mCameraPitch = ee_ge_um_arccos(-theDirection.GetZ()) - 1.5707964f;
         gViewport.SetCamera(inTransformation);
     }
 }
@@ -959,7 +975,28 @@ void EEWorld::GameSpeedChanged()
 // Returns the unit with the id (its top byte is the player), 0 if none
 EEUnit* EEWorld::GetUnit(unsigned long inUnitID)
 {
-    return static_cast<EEUnit*>(this->RTSWorld::GetUnit(inUnitID));
+    return static_cast<EEUnit*>(static_cast<RTSUnit*>(ee_rts_world_unit(this, inUnitID)));
+}
+
+// RTSWorld's members (rts world.rs)
+void EEWorld::UpdatePlayerPopulationLimit(bool inRecount) { ee_rts_world_update_population_limit(this, inRecount); }
+void EEWorld::FlushQueuedPlacements() { ee_rts_world_flush_queued_placements(this); }
+void EEWorld::AddUnitEntry(RTSUnit* inUnit, RTSUnit* inInsertAfter) { ee_rts_world_add_unit_entry(this, inUnit, inInsertAfter); }
+void EEWorld::SetPlayer(long inIndex, EEPlayer* inPlayer) { ee_rts_world_set_player(this, inIndex, inPlayer); }
+
+// The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
+extern "C" {
+EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
+bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
+void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
+void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { delete inPlayer; }
+void ee_rtswcpp_player_clear(EEPlayer* inPlayer) { inPlayer->Clear(); }
+void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
+RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
+void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
+void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
+void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
+void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 }
 
 // ------------------------------------------------------------------------- the world bodies' C++ (gamecpp world.rs)
@@ -1039,14 +1076,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::WOptionsPlayerGet: *(EEGameOptionsPlayer*)a[1] = W->mGameOptions.mPlayers[a[0]];
         break;
     case O::WOptionsPlayerSet: W->mGameOptions.mPlayers[a[0]] = *(EEGameOptionsPlayer*)a[1];
-        break;
-    case O::RtsClear: W->RTSWorld::Clear();
-        break;
-    case O::RtsReset: W->RTSWorld::Reset();
-        break;
-    case O::RtsSetPopulationLimit: W->RTSWorld::SetPopulationLimit((unsigned long)a[0]);
-        break;
-    case O::RtsSetNumPlayers: W->RTSWorld::SetNumPlayers((unsigned long)a[0]);
         break;
     case O::WorldLayoutRegister: EEWorldLayoutRegister();   // port: where Rust's views read the world's objects (ee/EEWorldLayout.h)
         break;

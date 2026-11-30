@@ -16,7 +16,6 @@
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnitClassKinds.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"                // EEGameOptions
 #include "ee/EEDatabaseTables.h"
 #include "ee/EERandomMapClass.h"
