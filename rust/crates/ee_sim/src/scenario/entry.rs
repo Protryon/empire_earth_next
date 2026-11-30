@@ -1187,7 +1187,7 @@ mod game {
     }
 
     /// The manager `m`'s strings and lists (a Rust record), borrowed until the next call back into the C++.
-    fn data_of<'a>(m: *mut c_void) -> &'a mut EeScenarioManagerData {
+    pub fn data_of<'a>(m: *mut c_void) -> &'a mut EeScenarioManagerData {
         // SAFETY: the live manager's member
         unsafe { &mut *(en_ptr(EE_SCENARIO_EN_MANAGER_DATA, m, 0) as *mut EeScenarioManagerData) }
     }
