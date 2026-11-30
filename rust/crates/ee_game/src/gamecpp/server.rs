@@ -380,7 +380,8 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
         // new NEMRecord(kNetMessagePhysicsTick, {the five members})
         EE_NETMSG_SESS_SEND_PHYSICS_TICK => {
             let values = [v[1] as u32, v[2] as u32, v[3] as u32, v[4] as u32, v[5] as u32];
-            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, values.as_ptr(), values.len()) as i64
+            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, values.as_ptr(), values.len())
+                as i64
         }
         // ProcessLocalUserInput(new NEMRecord(kNetMessagePlayerConnectionCheckResponse, {id}), kSlotNone)
         _ => {
@@ -409,7 +410,9 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             // GetPlayerInput(index, out): out set when it is found
             let mut input = 0usize;
             let index = v[2] as c_ulong;
-            if crate::lle::netrecord::player_input(&mut crate::lle::netrecord::Native, m as usize, index, &mut input) != 0 {
+            if crate::lle::netrecord::player_input(&mut crate::lle::netrecord::Native, m as usize, index, &mut input)
+                != 0
+            {
                 input = 0;
             }
             input as i64

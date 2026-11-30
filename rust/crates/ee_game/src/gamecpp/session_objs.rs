@@ -537,7 +537,15 @@ pub unsafe extern "C" fn ee_gamecpp_server_game_host(
         S::IsPlayerPresent => player_present(a as u8) as isize,
         // the slots (a, b of them) and the warning flag
         S::ReportLaggers => {
-            session(s, true, EE_NETMSG_SESS_DO_LAGGERS, if b == 0 { 0 } else { a as i64 }, b as i64, (c != 0) as i64, 0);
+            session(
+                s,
+                true,
+                EE_NETMSG_SESS_DO_LAGGERS,
+                if b == 0 { 0 } else { a as i64 },
+                b as i64,
+                (c != 0) as i64,
+                0,
+            );
             0
         }
         S::ProcessSystemMessage => {
@@ -610,8 +618,10 @@ pub unsafe extern "C" fn ee_gamecpp_client_game_host(
             // SAFETY: the transfer's NUL-terminated name
             let name = unsafe { std::ffi::CStr::from_ptr(a as *const std::ffi::c_char) };
             let mut wide = EeUWideStringObj::from_bytes(name.to_bytes());
-            let file =
-                super::server::ee_gamecpp_client_xfer_file(&wide as *const EeUWideStringObj as *const c_void, b as c_ulong);
+            let file = super::server::ee_gamecpp_client_xfer_file(
+                &wide as *const EeUWideStringObj as *const c_void,
+                b as c_ulong,
+            );
             // SAFETY: the name made above, not kept by the call
             unsafe { wide.free() };
             file as isize
