@@ -122,7 +122,9 @@ pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
 }
 
 /// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
-/// has handled every earlier message; the post's result.
+/// has handled every earlier message; the post's result. (`g` is gGraphics, live while the game runs: only Rust
+/// calls it.)
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> c_long {
     #[cfg(not(test))]
     // SAFETY: the live graphics object and its event
