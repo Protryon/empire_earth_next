@@ -112,6 +112,7 @@ impl Fixture {
                 forest_tree_types_len: 0,
                 available_animals: std::ptr::null(),
                 available_animals_len: 0,
+                aoi: 0,
             },
         }
     }
@@ -553,6 +554,28 @@ fn ambient_units_go_on_unclaimed_cells_away_from_the_edge() {
         n.generate_int(0, 1);
     }
     assert_eq!((f.state.random_seed, f.state.random_integers_seed), (r.seed, n.seed));
+}
+
+#[test]
+fn age_of_ai_maps_place_no_ambient_units_or_inherited_walls() {
+    let mut f = Fixture::new(8);
+    let mut h = Fake::new(8);
+    one_terrain(&mut f);
+    h.ambient = Some(EeRmapGameTerrainInfo { unit_count: 2, ambient_chance: 100 });
+    h.classes = vec![None, class(1), class(1)];
+    f.state.aoi = 1;
+    f.run(&mut h, |g, h| g.paint_tiles(h));
+    // the terrain is still painted, but no Gaia ambient unit (a building in some data sets) is created
+    assert_eq!(h.painted.len(), 64);
+    assert!(h.at_tile.is_empty());
+    assert!(f.claimed.rows.iter().all(|row| row.iter().all(|&cell| cell == 0)));
+    // a wall from the borrowed script is not placed either
+    f.players = vec![EeRmapGamePlayer { position: Point::new(4.0, 4.0), index: 2, is_neutral: 0 }];
+    f.unit_names = vec![EeRmapGameUnitName { unit_class: 2, size: 1 }];
+    f.walls = vec![EeRmapGameWall { start_x: 1, start_y: 1, end_x: 3, end_y: 1, unit_type: 0 }];
+    h.classes[2] = Some(EeRmapGameClass { tile_size: 1, is_land_citizen: 0, is_wall: 1 });
+    f.run(&mut h, |g, h| g.place_features(h));
+    assert!(h.walls.is_empty());
 }
 
 #[test]

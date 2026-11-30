@@ -264,6 +264,8 @@ pub struct RandomMap {
     pub aoi_desert: i32,
     /// Port: "Age of AI" 9-biome texture indices (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
     pub aoi_biome_tex: Vec<i32>,
+    /// Port: this map is the mod's "Age of AI" type (the default generator's ambient units and walls are off)
+    pub aoi: bool,
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -962,7 +964,8 @@ impl RandomMap {
         // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
         // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
         // log and the lobby. Stage 2 replaces this with the real generator.
-        let effective = if script == b"Age of AI" { b"Continental" } else { script };
+        self.aoi = script == b"Age of AI";
+        let effective = if self.aoi { b"Continental" } else { script };
         self.set_random_map_values(effective);
         self.create_grids(world);
         self.create_valid_map(world);
@@ -1069,6 +1072,7 @@ impl RandomMap {
             forest_tree_types_len: forest_tree_types.len() as u32,
             available_animals: animals.as_ptr(),
             available_animals_len: animals.len() as u32,
+            aoi: self.aoi as u8,
         };
         let mut host = PassHost { world, water_points: &mut self.water_points };
         // SAFETY: the state's pointers are the buffers above and the object's grids and lists, alive and otherwise

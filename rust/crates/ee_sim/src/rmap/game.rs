@@ -197,6 +197,8 @@ pub struct EeRmapGameState {
     pub forest_tree_types_len: u32,
     pub available_animals: *const u32,
     pub available_animals_len: u32,
+    /// Port: the "Age of AI" map type: no ambient units and no inherited script walls from the generator it borrows.
+    pub aoi: u8,
 }
 
 /// A map tile as the passes read it (`EETile`).
@@ -430,6 +432,8 @@ pub struct Game<'a> {
     pub forests: &'a [EeRmapGameForest],
     pub forest_tree_types: &'a [u32],
     pub available_animals: &'a [u32],
+    /// The borrowed generator's ambient units and walls are off for "Age of AI": they can be buildings (space walls).
+    pub aoi: bool,
     /// `mRandom`.
     pub random: URandom,
     /// `mRandomIntegers`.
@@ -468,6 +472,7 @@ impl<'a> Game<'a> {
                 forests: slice(s.forests, s.forests_len),
                 forest_tree_types: slice(s.forest_tree_types, s.forest_tree_types_len),
                 available_animals: slice(s.available_animals, s.available_animals_len),
+                aoi: s.aoi != 0,
                 random: URandom { seed: s.random_seed },
                 random_integers: URandom { seed: s.random_integers_seed },
             }
@@ -895,6 +900,11 @@ impl<'a> Game<'a> {
         texture: i32,
         info: EeRmapGameTerrainInfo,
     ) {
+        // "Age of AI" shapes its own terrain and places its own resources. The borrowed generator's ambient list can
+        // hold buildings (space walls), which scattered the map with them.
+        if self.aoi {
+            return;
+        }
         if !(info.unit_count > 0)
             || self.claimed_tiles.get(x, y) != 0
             || !(self.random.generate() <= info.ambient_chance as f32 * HEIGHT_EPSILON)
@@ -1269,20 +1279,23 @@ impl<'a> Game<'a> {
                 let owner = if f.is_world_unit != 0 { 0 } else { player };
                 self.create_feature_unit(host, owner, class_index, x, y, f.angle);
             }
-            for w in self.walls {
-                let Some(entry) = self.unit_name(w.unit_type) else { continue };
-                if entry.unit_class as u32 >= class_count {
-                    continue;
+            // the borrowed script's start walls are not part of an "Age of AI" map (they can be space walls)
+            if !self.aoi {
+                for w in self.walls {
+                    let Some(entry) = self.unit_name(w.unit_type) else { continue };
+                    if entry.unit_class as u32 >= class_count {
+                        continue;
+                    }
+                    let class_index = entry.unit_class as u32;
+                    if !host.unit_class(class_index).is_some_and(|c| c.is_wall != 0) {
+                        continue;
+                    }
+                    let (fx, fy) = (floor(px), floor(py));
+                    let start =
+                        Point::new(fx.wrapping_add(w.start_x) as f32 + 0.5, fy.wrapping_add(w.start_y) as f32 + 0.5);
+                    let end = Point::new(fx.wrapping_add(w.end_x) as f32 + 0.5, fy.wrapping_add(w.end_y) as f32 + 0.5);
+                    host.place_wall(class_index, start, end, player);
                 }
-                let class_index = entry.unit_class as u32;
-                if !host.unit_class(class_index).is_some_and(|c| c.is_wall != 0) {
-                    continue;
-                }
-                let (fx, fy) = (floor(px), floor(py));
-                let start =
-                    Point::new(fx.wrapping_add(w.start_x) as f32 + 0.5, fy.wrapping_add(w.start_y) as f32 + 0.5);
-                let end = Point::new(fx.wrapping_add(w.end_x) as f32 + 0.5, fy.wrapping_add(w.end_y) as f32 + 0.5);
-                host.place_wall(class_index, start, end, player);
             }
         }
         for f in self.features {
