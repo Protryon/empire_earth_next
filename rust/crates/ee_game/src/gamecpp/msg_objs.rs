@@ -77,7 +77,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     let values =
         [size as u8 as i64, 0, 0, unit_type as std::ffi::c_long as i64].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind as u8, &values);
-    super::mrecord::list_assign(message, buffer.as_ptr(), usize::from(size));
+    // SAFETY: the new record; the buffer's `size` bytes
+    unsafe { super::mrecord::list_assign(message, buffer.as_ptr(), usize::from(size)) };
     // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
     // SAFETY: the record's member and the caller's rectangle
     unsafe {

@@ -113,14 +113,20 @@ pub fn list_bytes(m: P) -> (*mut u8, usize) {
 }
 
 /// `mList.assign(from, from + count)`.
-pub fn list_assign(m: P, from: *const u8, count: usize) {
-    let l = list_mut(m);
-    l.clear();
-    list_append(m, from, count);
+///
+/// # Safety
+/// `m` is a live game record; `from` holds `count` bytes.
+pub unsafe fn list_assign(m: P, from: *const u8, count: usize) {
+    list_mut(m).clear();
+    // SAFETY: the function's contract
+    unsafe { list_append(m, from, count) };
 }
 
 /// `mList.insert(mList.end(), from, from + count)`.
-pub fn list_append(m: P, from: *const u8, count: usize) {
+///
+/// # Safety
+/// As [`list_assign`].
+pub unsafe fn list_append(m: P, from: *const u8, count: usize) {
     if count != 0 {
         // SAFETY: the caller's `count` bytes
         list_mut(m).extend_from_slice(unsafe { std::slice::from_raw_parts(from, count) });
@@ -185,9 +191,10 @@ pub fn execute(m: P, framing: u8) {
     // SAFETY: a live game record: its selection id, record and list
     unsafe {
         // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
-        let host = core::mem::transmute::<unsafe extern "C" fn(u32, *mut c_void) -> i64, ee_sim::netmsg::bodies::EeNetMsgHostFn>(
-            super::msg_host::ee_gamecpp_netmsg_host,
-        );
+        let host = core::mem::transmute::<
+            unsafe extern "C" fn(u32, *mut c_void) -> i64,
+            ee_sim::netmsg::bodies::EeNetMsgHostFn,
+        >(super::msg_host::ee_gamecpp_netmsg_host);
         ee_sim::netmsg::bodies::ee_netmsg_execute(
             host,
             m as *mut c_void,
@@ -308,7 +315,7 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
                 verify(!v.string.is_null(), 111);
-                // mString = *v.string
+                // mString = *v.string (SAFETY: the record's string, the sender's)
                 unsafe { ee_base::ustring::ee_uwstring_assign(wide_state(string(m)), wide_state(v.string as P)) };
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
@@ -316,7 +323,8 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *
                 for k in 0..v.list_count {
                     // SAFETY: the sender's list element
                     let element = unsafe { v.list.add(k * v.list_element) };
-                    list_append(m, element, f.size as usize);
+                    // SAFETY: the element's member bytes
+                    unsafe { list_append(m, element, f.size as usize) };
                 }
             }
             _ => {
@@ -481,7 +489,12 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_slots(
         std::slice::from_raw_parts_mut(slots, MR_MAX_SLOTS)
     };
     // SAFETY: the message's header bytes; room for the four slots
-    unsafe { ee_sim::netmsg::ne_records::ee_netmsg_header_slots((m + crate::lle::nemsg::TYPE_AT) as *mut u8, slots.as_mut_ptr()) };
+    unsafe {
+        ee_sim::netmsg::ne_records::ee_netmsg_header_slots(
+            (m + crate::lle::nemsg::TYPE_AT) as *mut u8,
+            slots.as_mut_ptr(),
+        )
+    };
     slots[4] = EeNetMsgSlot { data: fast_id(m), size: 1, count: 0, offset: 0 };
     let rec = record(m);
     let mut n = 5;
@@ -539,10 +552,12 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *
                 unsafe { ee_base::ustring::ee_uwstring_import(wide_state(string(m)), from) };
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
-                list_assign(m, from, (slots[i].count * f.size) as usize);
+                // SAFETY: the list's received records
+                unsafe { list_assign(m, from, (slots[i].count * f.size) as usize) };
             }
             EE_NETMSG_RECORD_FIELD_BLOB => {
-                list_assign(m, from, slots[i].count as usize);
+                // SAFETY: the blob's received bytes
+                unsafe { list_assign(m, from, slots[i].count as usize) };
             }
             _ => {}
         }

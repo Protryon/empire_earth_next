@@ -229,7 +229,8 @@ pub(super) fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
 
 /// A record's member `i` (1 = the first after the selection id) as T.
 fn get<T: Copy>(m: P, i: i64) -> T {
-    let at = super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, i as u32, std::mem::size_of::<T>()) as *const T;
+    let at =
+        super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, i as u32, std::mem::size_of::<T>()) as *const T;
     // SAFETY: the record's bytes of the member (its size verified by the C++)
     unsafe { at.read_unaligned() }
 }
@@ -557,7 +558,9 @@ pub extern "C" fn ee_gamecpp_msg_start_loading(m: *mut c_void) {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
         // SAFETY: the record's member 2 (an int32)
-        unsafe { (super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32).write_unaligned(seed) };
+        unsafe {
+            (super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32).write_unaligned(seed)
+        };
     }
     h(O::LobbyReadLock, 0, &[]);
     h(O::LobbyReadUnlock, 0, &[]);

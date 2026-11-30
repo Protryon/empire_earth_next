@@ -449,7 +449,10 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_MSG_SEND_ALL => {
             crate::lle::nemsg::set_originating_slot(m as usize, session_objs::SLOT_SERVER);
             ee_net::net::ffi_server::ee_net_sv_send_message_to_all(n(f).server, m as P as *mut c_void, false);
-            { crate::lle::nemsg::release(m as P); 0 }
+            {
+                crate::lle::nemsg::release(m as P);
+                0
+            }
         }
         _ => {
             session_objs::take_connection_request(session_objs::frame_server(f), m as P);
