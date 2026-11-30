@@ -15,13 +15,13 @@
 #include "rust/data/tables.h"   // ee_data_world_entry
 #include "rust/game/screens.h"   // EeScreensUserInterfaceFields, the posts, the actions
 #include "ee/EEWorldConstants.h"
-#include "ee/EESMDialogMessage.h"
+#include "rust/sim/records.h"
+#include "rust/sim/scenario.h"
 #include "ee/EEGraphics.h"
 #include "platform/PlatWindow.h"
 #include "lle/UIEvent.h"
 
 class EEAction;
-class EESMDialogMessage;
 struct EEUIFErrorCallbackData;               // ee/EEUIManager.h
 class EECivilization;
 class FSFileSpec;
@@ -85,7 +85,7 @@ public:
         this->Post(0x41b, new EEScreenCapture{inX, NULL, NULL, inFlag2}, (void*)inFlag1);
     }
     // 0x422 (a copy)
-    void PostDialogMessage(const EESMDialogMessage& inMessage) { this->Post(0x422, new EESMDialogMessage(inMessage), NULL); }
+    void PostDialogMessage(const EESMDialogMessage& inMessage) { this->Post(0x422, ee_scenario_message_clone(&inMessage), NULL); }
     // Posts loading a saved game file (message 0x408)
     void PostLoadSavedGame(const FSFileSpec& inSpec) { this->Post(0x408, new FSFileSpec(inSpec), NULL); }   // 0x408 (a copy; EEUserInterface.cpp)
     // 0x418: a new chat line (the original's EEChatLogEntry: the Rust EeScreensChatEntry, ee_screens chat_log_ffi.rs)

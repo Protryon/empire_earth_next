@@ -67,12 +67,9 @@ pub const EE_SCENARIO_EN_EFFECT_STRING: u32 = 1;
 /// `&effect->mObjects`.
 pub const EE_SCENARIO_EN_EFFECT_OBJECTS: u32 = 2;
 pub const EE_SCENARIO_EN_CONDITION_FIELDS: u32 = 3;
-/// The condition's string `a` (name, text, chat text).
-pub const EE_SCENARIO_EN_CONDITION_STRING: u32 = 4;
+// (4, a condition's string, went: the condition is a Rust record, elements.rs)
 pub const EE_SCENARIO_EN_OBJECT_FIELDS: u32 = 5;
-pub const EE_SCENARIO_EN_OBJECT_NAME: u32 = 6;
-/// `&object->mUnits`.
-pub const EE_SCENARIO_EN_OBJECT_UNITS: u32 = 7;
+// (6 and 7, an object's name and units, went: the object is a Rust record, elements.rs)
 pub const EE_SCENARIO_EN_TRIGGER_FIELDS: u32 = 8;
 /// The trigger's string `a` (name, text).
 pub const EE_SCENARIO_EN_TRIGGER_STRING: u32 = 9;
@@ -86,13 +83,10 @@ pub const EE_SCENARIO_EN_MANAGER_STRING: u32 = 13;
 /// `&manager->mMediaStrings`.
 pub const EE_SCENARIO_EN_MANAGER_MEDIA: u32 = 14;
 pub const EE_SCENARIO_EN_MESSAGE_FIELDS: u32 = 15;
-/// The dialog message's string `a` (text, sound).
-pub const EE_SCENARIO_EN_MESSAGE_STRING: u32 = 16;
+/// `&manager->mMessages` (the dialog messages, a Rust array: elements.rs `EeScenarioMessages`).
+pub const EE_SCENARIO_EN_MANAGER_MESSAGES: u32 = 16;
 pub const EE_SCENARIO_EN_AREA_FIELDS: u32 = 17;
-/// The area's string `a` (name, text).
-pub const EE_SCENARIO_EN_AREA_STRING: u32 = 18;
-/// `&area->mTiles`.
-pub const EE_SCENARIO_EN_AREA_TILES: u32 = 19;
+// (18 and 19, an area's strings and tiles, went: the area is a Rust record, elements.rs)
 // the single statements
 /// `gWorld.mScenarioManager`.
 pub const EE_SCENARIO_EN_MANAGER: u32 = 20;
@@ -117,24 +111,11 @@ pub const EE_SCENARIO_EN_STRING_TEXT: u32 = 29;
 pub const EE_SCENARIO_EN_STRING_SET_TEXT: u32 = 30;
 /// `*string = *(const UWideString*)a`.
 pub const EE_SCENARIO_EN_STRING_ASSIGN: u32 = 31;
-/// An id list's (`std::vector<unsigned long>`) size.
-pub const EE_SCENARIO_EN_UNITS_COUNT: u32 = 32;
-/// An id list's element `a`.
-pub const EE_SCENARIO_EN_UNITS_AT: u32 = 33;
-/// An id list's element `a` set to `b`.
-pub const EE_SCENARIO_EN_UNITS_SET: u32 = 34;
-/// An id list assigned list `a`.
-pub const EE_SCENARIO_EN_UNITS_ASSIGN: u32 = 35;
+// (32 .. 35, an id list's size, element, set and assignment, went with the object's list)
 /// `gPhysics->mCurrentTick`.
 pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
-/// A tile list's (`std::vector<U2DPoint<long>>`) size.
-pub const EE_SCENARIO_EN_TILES_COUNT: u32 = 37;
-/// A tile list cleared.
-pub const EE_SCENARIO_EN_TILES_CLEAR: u32 = 38;
-/// Tile list `a` assigned the list.
-pub const EE_SCENARIO_EN_TILES_COPY_TO: u32 = 39;
-/// A tile list's data (`(const long*)data()`, x and y of each tile).
-pub const EE_SCENARIO_EN_TILES_DATA: u32 = 40;
+/// A tile list (`std::vector<U2DPoint<long>>`) assigned the `b` tiles at `a` (x and y of each, as longs).
+pub const EE_SCENARIO_EN_TILES_ASSIGN: u32 = 37;
 
 /// `manager->mPendingEffects.clear()`.
 pub const EE_SCENARIO_EN_PENDING_CLEAR: u32 = 41;
@@ -308,19 +289,25 @@ mod game {
     use std::os::raw::{c_long, c_ulong};
 
     use super::*;
-    use crate::scenario::area::{self, EE_SCENARIO_WRITE_TILE};
+    use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
+    use crate::scenario::elements::{
+        self, EESMArea, EESMCondition, EESMDialogMessage, EESMObject, EeScenarioMessages, EeScenarioObjectUnits,
+    };
     use crate::scenario::fields::{
         EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
     };
-    use crate::scenario::host::{EeScenarioHost, Host};
+    use crate::scenario::host::EeScenarioHost;
     use crate::scenario::lists::{self, EeScenarioListHost};
     use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::EeScenarioCapVersion;
     use crate::scenario::sm_capture_game as cap;
     use crate::scenario::stream::EeScenarioStream;
-    use crate::scenario::{cinematic, ffi, placement, save, text, trigger_members};
+    use crate::scenario::{cinematic, ffi, objeval, placement, save, text, trigger_members};
+    use crate::world::unit_arrays::RawArray;
+    use ee_base::ustring::EeUWideStringObj;
+    use ee_base::ustring::{ee_uwstring_assign, ee_uwstring_assign_text};
 
     mod sys {
         use crate::scenario::host::EeScenarioTiles;
@@ -491,6 +478,38 @@ mod game {
         if let Some(v) = crate::scenario::tech_native::world(op, a, tech) {
             return v;
         }
+        {
+            use crate::scenario::effect_text::{
+                EE_SCENARIO_WY_MSG_ADD, EE_SCENARIO_WY_MSG_FREE, EE_SCENARIO_WY_MSG_NEW,
+            };
+            let message = a[0] as usize as *mut EESMDialogMessage;
+            match op {
+                EE_SCENARIO_WY_MSG_NEW => return Box::into_raw(Box::new(EESMDialogMessage::new())) as usize as i64,
+                EE_SCENARIO_WY_MSG_ADD => {
+                    // `gWorld.mScenarioManager->mMessages.push_back(*message)`
+                    // SAFETY: the effect's live message
+                    messages_of(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0)).push_copy(unsafe { &*message });
+                    return 0;
+                }
+                EE_SCENARIO_WY_MSG_FREE => {
+                    // SAFETY: the message MSG_NEW made, freed once
+                    unsafe { elements::ee_scenario_message_free(message) };
+                    return 0;
+                }
+                _ => {}
+            }
+        }
+        {
+            use crate::scenario::read_compose::*;
+            let o = || object_of(a[0] as usize as *mut c_void);
+            match op {
+                EE_SCENARIO_RX_OBJECT_UNIT_COUNT => return o().mUnits.len() as i64,
+                EE_SCENARIO_RX_OBJECT_UNIT_AT => return o().mUnits.as_slice()[a[1] as usize] as i64,
+                EE_SCENARIO_RX_OBJECT_ATTRIBUTE => return o().mFields.mAttribute as i64,
+                EE_SCENARIO_RX_OBJECT_ATTRIBUTE_PERCENT => return o().mFields.mIsAttributePercent as i64,
+                _ => {}
+            }
+        }
         // the reads the world views answer (world_views.rs)
         // SAFETY: the host table's contract: six arguments, `ctx` the operation's live context
         if let Some(value) =
@@ -588,20 +607,18 @@ mod game {
     /// host's.
     unsafe extern "C" fn round_op(ctx: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> i64 {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
-        use crate::scenario::fields::EeScenarioMessageFields;
-        use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_CINEMATIC};
-        if let Some(v) = round_list_op(ctx, op, a, b, time) {
+        use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
+        if let Some(v) = round_list_op(ctx, op, a, b, time)
+            .or_else(|| record_round_op(ctx, op))
+            .or_else(|| message_round_op(ctx, op, a))
+        {
             return v;
         }
         if matches!(
             op,
             EE_SCENARIO_ROUND_MESSAGE_CINEMATIC | EE_SCENARIO_ROUND_MESSAGE_SCROLL | EE_SCENARIO_ROUND_MESSAGE_UNIT
         ) {
-            // SAFETY: the manager's message `a` (`mMessages[a]`), live through the read
-            let m = unsafe {
-                &*(sys::ee_scenariocpp_round_op(ctx, EE_SCENARIO_ROUND_MESSAGE_AT, a, 0, 0.0) as usize
-                    as *const EeScenarioMessageFields)
-            };
+            let m = messages_of(ctx).as_mut_slice()[a as usize].mFields;
             return match op {
                 EE_SCENARIO_ROUND_MESSAGE_CINEMATIC => m.mIsCinematic as i64,
                 EE_SCENARIO_ROUND_MESSAGE_SCROLL => m.mScrollSpeed as i64,
@@ -636,14 +653,62 @@ mod game {
         if crate::scenario::player::write_in_place(op, player, b, c) {
             return;
         }
+        if (objeval::EE_SCENARIO_WRITE_OBJ_CLEAR..=objeval::EE_SCENARIO_WRITE_OBJ_TRUNCATE).contains(&op) {
+            // SAFETY: the host context's object (objeval.rs: the object an evaluation changes)
+            object_write(ctx, unsafe { (*(ctx as *mut EeScenarioHostContext)).object }, op, b);
+            return;
+        }
         // SAFETY: the host table's contract, passed through
         unsafe { sys::ee_scenariocpp_host_write(ctx, op, player, b, c, d) }
+    }
+
+    /// Evaluate's change `op` (objeval.rs `EE_SCENARIO_WRITE_OBJ_*`) of the object `o`'s unit list (`ctx` the host
+    /// context: the shuffle's random draws).
+    fn object_write(ctx: *mut c_void, o: *mut c_void, op: u32, b: i64) {
+        use crate::scenario::objeval::*;
+        let units = &mut object_of(o).mUnits;
+        match op {
+            EE_SCENARIO_WRITE_OBJ_CLEAR => units.clear(),
+            EE_SCENARIO_WRITE_OBJ_COPY_PARENT => {
+                let parent = manager_list(en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0), lists::EE_SCENARIO_LIST_OBJECTS)
+                    .get(b as usize)
+                    .map_or(Vec::new(), |&p| object_of(p as *mut c_void).mUnits.as_slice().to_vec());
+                units.assign(&parent);
+            }
+            EE_SCENARIO_WRITE_OBJ_ERASE => units.remove(b as usize),
+            EE_SCENARIO_WRITE_OBJ_PUSH => units.push(b as u32 as c_ulong),
+            EE_SCENARIO_WRITE_OBJ_SHUFFLE => {
+                let mut h = table(ctx);
+                crate::scenario::condition::shuffle(&mut h, units.as_mut_slice());
+            }
+            _ => units.with(|v| v.truncate(b as usize)),
+        }
+    }
+
+    /// The object reads of the record (objeval.rs, placement.rs): a unit count and id of the context's object or of
+    /// the manager's object `a`; else None.
+    fn object_read(ctx: *mut c_void, op: u32, a: i32, b: i32) -> Option<i64> {
+        use crate::scenario::objeval::{EE_SCENARIO_READ_OBJ_UNIT_AT, EE_SCENARIO_READ_OBJ_UNIT_COUNT};
+        use crate::scenario::placement::{EE_SCENARIO_READ_OBJECT_UNIT_AT, EE_SCENARIO_READ_OBJECT_UNIT_COUNT};
+        let indexed = |i: i32| {
+            let m = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
+            manager_lists(m).list(lists::EE_SCENARIO_LIST_OBJECTS)[i as usize] as *mut c_void
+        };
+        // SAFETY: the host context record (`host`)
+        let context = || unsafe { (*(ctx as *mut EeScenarioHostContext)).object };
+        Some(match op {
+            EE_SCENARIO_READ_OBJ_UNIT_COUNT => object_of(context()).mUnits.len() as i64,
+            EE_SCENARIO_READ_OBJ_UNIT_AT => object_of(context()).mUnits.as_slice()[a as usize] as u32 as i64,
+            EE_SCENARIO_READ_OBJECT_UNIT_COUNT => object_of(indexed(a)).mUnits.len() as i64,
+            EE_SCENARIO_READ_OBJECT_UNIT_AT => object_of(indexed(a)).mUnits.as_slice()[b as usize] as u32 as i64,
+            _ => return None,
+        })
     }
 
     /// A host read: the tech tree's are Rust's (tech_native.rs), the world's population limit its record's, the
     /// rest the C++'s.
     unsafe extern "C" fn read(ctx: *mut c_void, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
-        if let Some(v) = crate::scenario::tech_native::read(op, a) {
+        if let Some(v) = crate::scenario::tech_native::read(op, a).or_else(|| object_read(ctx, op, a, b)) {
             return v;
         }
         if op == crate::scenario::host::EE_SCENARIO_READ_WORLD_POPULATION_LIMIT {
@@ -668,6 +733,19 @@ mod game {
         text: *const c_char,
         text2: *const c_char,
     ) -> *mut c_void {
+        let get = op == text::EE_SCENARIO_TEXT_OP_GET;
+        if slot == text::EE_SCENARIO_TEXT_CHAT && (get || op == text::EE_SCENARIO_TEXT_OP_SET) {
+            // a condition's chat text, the record's
+            // SAFETY: the text host's contract: `element` a live condition, `text` a C string for a set
+            unsafe {
+                let chat = &mut elements::of::<EESMCondition>(element).mChatText;
+                if get {
+                    return chat.string() as *mut c_void;
+                }
+                ee_uwstring_assign_text(chat.rec, text);
+            }
+            return std::ptr::null_mut();
+        }
         if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
             // SAFETY: the world the text is written from, read in place
             let t = unsafe { crate::world::view::WorldRead::begin() };
@@ -712,14 +790,17 @@ mod game {
         run_op(run, EE_SCENARIO_WORLD_RUN_FREE, 0);
     }
 
-    /// `f` over a stream table of `file`, the strings `strings` (the member op's slots 0..count of `object`), the
-    /// list, trigger and manager (null for none) and the version.
+    /// The strings of `object` the member op `strings` answers, slots 0..count.
+    fn slots(strings: u32, object: *mut c_void, count: u32) -> Vec<*mut c_void> {
+        (0..count).map(|k| en_ptr(strings, object, k as i64)).collect()
+    }
+
+    /// `f` over a stream table of `file`, the strings `slots` (each a `UWideString`'s address), the list, trigger and
+    /// manager (null for none) and the version.
     #[allow(clippy::too_many_arguments)]
     fn with_stream<R>(
         file: *mut c_void,
-        object: *mut c_void,
-        strings: u32,
-        count: u32,
+        slots: Vec<*mut c_void>,
         list: *mut c_void,
         trigger: *mut c_void,
         manager: *mut c_void,
@@ -727,10 +808,54 @@ mod game {
         minor: c_ulong,
         f: impl FnOnce(&EeScenarioStream) -> R,
     ) -> R {
-        let slots: Vec<*mut c_void> = (0..count).map(|k| en_ptr(strings, object, k as i64)).collect();
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
         let table = EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io: stream_io };
         f(&table)
+    }
+
+    /// [`with_stream`] with the stream callback `io`.
+    #[allow(clippy::too_many_arguments)]
+    fn with_stream_io<R>(
+        file: *mut c_void,
+        slots: Vec<*mut c_void>,
+        list: *mut c_void,
+        trigger: *mut c_void,
+        manager: *mut c_void,
+        major: c_ulong,
+        minor: c_ulong,
+        io: unsafe extern "C" fn(*mut c_void, u32, u32, c_ulong, *mut c_void) -> i32,
+        f: impl FnOnce(&EeScenarioStream) -> R,
+    ) -> R {
+        let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
+        let table = EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io };
+        f(&table)
+    }
+
+    /// A stream operation whose id list is an object's Rust array (`EeScenarioObjectUnits`), else [`stream_io`]'s.
+    unsafe extern "C" fn units_stream_io(
+        ctx: *mut c_void,
+        op: u32,
+        slot: u32,
+        index: c_ulong,
+        value: *mut c_void,
+    ) -> i32 {
+        use crate::scenario::stream::*;
+        if (EE_SCENARIO_IO_LIST_CLEAR..=EE_SCENARIO_IO_LIST_AT).contains(&op) {
+            // SAFETY: the stream's context record (with_stream_io) naming the object's units; `value` an id's word
+            unsafe {
+                let units = &mut *((*(ctx as *mut EeScenarioStreamContext)).list as *mut EeScenarioObjectUnits);
+                let v = value as *mut c_ulong;
+                match op {
+                    EE_SCENARIO_IO_LIST_CLEAR => units.clear(),
+                    EE_SCENARIO_IO_LIST_PUSH => units.push(*v),
+                    EE_SCENARIO_IO_LIST_COUNT => *v = units.len() as c_ulong,
+                    _ => *v = units.as_slice()[index as usize],
+                }
+            }
+            return 0;
+        }
+        // SAFETY: the stream host's contract, passed through
+        unsafe { stream_io(ctx, op, slot, index, value) }
     }
 
     /// The list host over `manager` (`names` the name list out, null for none).
@@ -773,8 +898,201 @@ mod game {
             }
             return std::ptr::null_mut();
         }
+        if op == EE_SCENARIO_LIST_OP_ANCHOR {
+            // `SetAnchor(U2DPoint<long>(list, index))` on the area
+            ee_scenario_en_area_set_anchor(element, list as i32 as c_long, index as isize as c_long);
+            return std::ptr::null_mut();
+        }
+        if (EE_SCENARIO_LIST_OP_CREATE..=EE_SCENARIO_LIST_OP_SET_ID).contains(&op) && elements::is_record(list) {
+            // SAFETY: the list host's context record (with_lists); the element a live one of `list`
+            unsafe {
+                let m = (*(ctx as *mut EeScenarioListContext)).manager;
+                return record_list_op(m, op, list, index, element, text);
+            }
+        }
         // SAFETY: the list host's contract, passed through
         unsafe { sys::ee_scenariocpp_list_op(ctx, op, list, index, element, text) }
+    }
+
+    /// A list operation (`EE_SCENARIO_LIST_OP_CREATE` .. `_SET_ID`) on an element of a Rust record kind
+    /// (elements.rs) of the manager `m`'s list `list`.
+    ///
+    /// # Safety
+    /// `element` is NULL or a live element of `list` (as each op needs it), `text` a C string for `SET_NAME`.
+    unsafe fn record_list_op(
+        m: *mut c_void,
+        op: u32,
+        list: u32,
+        index: usize,
+        element: *mut c_void,
+        text: *const c_char,
+    ) -> *mut c_void {
+        use crate::scenario::lists::*;
+        // SAFETY: the caller's contract
+        unsafe {
+            match op {
+                EE_SCENARIO_LIST_OP_CREATE => return elements::new(list),
+                EE_SCENARIO_LIST_OP_COPY => {
+                    record_copy(list, element, manager_lists(m).list(list)[index] as *mut c_void)
+                }
+                EE_SCENARIO_LIST_OP_DESTROY => elements::free(list, element),
+                EE_SCENARIO_LIST_OP_NAME => return elements::name(list, element).string() as *mut c_void,
+                EE_SCENARIO_LIST_OP_SET_NAME if list == EE_SCENARIO_LIST_OBJECTS => {
+                    // `SetName` (it renames the object's conditions)
+                    let mut name = EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new_text(text) };
+                    ee_scenario_en_object_set_name(element, &name as *const EeUWideStringObj as *const c_void);
+                    name.free();
+                }
+                EE_SCENARIO_LIST_OP_SET_NAME => ee_uwstring_assign_text(elements::name(list, element).rec, text),
+                EE_SCENARIO_LIST_OP_ID => return *elements::id(list, element) as usize as *mut c_void,
+                _ => *elements::id(list, element) = index as c_ulong,
+            }
+        }
+        std::ptr::null_mut()
+    }
+
+    /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
+    fn record_copy(kind: u32, to: *mut c_void, from: *mut c_void) {
+        match kind {
+            lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_copy(to, from),
+            lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_copy(to, from),
+            _ => ee_scenario_en_condition_copy(to, from),
+        }
+    }
+
+    /// `element->Load` (or `Save`) of an element of the Rust record kind `kind` on the stream context `ctx`'s file
+    /// and version.
+    fn record_io(kind: u32, element: *mut c_void, ctx: &EeScenarioStreamContext, save: bool) -> i32 {
+        match kind {
+            lists::EE_SCENARIO_LIST_AREAS => ee_scenario_en_area_io(element, ctx.file, save),
+            lists::EE_SCENARIO_LIST_OBJECTS => ee_scenario_en_object_io(element, ctx.file, ctx.major, ctx.minor, save),
+            _ => ee_scenario_en_condition_io(element, ctx.file, save),
+        }
+    }
+
+    /// A stream operation on the elements of the Rust record kinds (elements.rs) and on the strings, else None.
+    ///
+    /// # Safety
+    /// `ctx` is the stream's context record (with_stream), `value` as the op names it.
+    unsafe fn record_stream_io(
+        ctx: *mut c_void,
+        op: u32,
+        slot: u32,
+        index: c_ulong,
+        value: *mut c_void,
+    ) -> Option<i32> {
+        use crate::scenario::ids::EE_SCENARIO_SM_CONDITION_OBJECT;
+        use crate::scenario::manager_compose::*;
+        use crate::scenario::stream::*;
+        use ee_base::ustring::{ee_uwstring_load_file, ee_uwstring_save_file, EeUWideStringObj};
+        // SAFETY: the caller's contract
+        let c = unsafe { &*(ctx as *const EeScenarioStreamContext) };
+        // SAFETY: the caller's contract: the string slots are the element's `UWideString`s
+        unsafe {
+            match op {
+                EE_SCENARIO_IO_LOAD_STRING | EE_SCENARIO_IO_SAVE_STRING => {
+                    let s = (*(*c.strings.add(slot as usize) as *mut EeUWideStringObj)).rec;
+                    return Some(if op == EE_SCENARIO_IO_LOAD_STRING {
+                        ee_uwstring_load_file(s, c.file)
+                    } else {
+                        ee_uwstring_save_file(s, c.file)
+                    } as i32);
+                }
+                EE_SCENARIO_IO_MESSAGES_COUNT => {
+                    *(value as *mut c_ulong) = messages_of(c.manager).mCount as c_ulong;
+                    return Some(0);
+                }
+                EE_SCENARIO_IO_MESSAGES_RESIZE => {
+                    messages_of(c.manager).resize(*(value as *const c_ulong) as usize);
+                    return Some(0);
+                }
+                EE_SCENARIO_IO_MESSAGE_LOAD | EE_SCENARIO_IO_MESSAGE_SAVE => {
+                    let m = &mut messages_of(c.manager).as_mut_slice()[index as usize] as *mut EESMDialogMessage;
+                    let save = op == EE_SCENARIO_IO_MESSAGE_SAVE;
+                    return Some(ee_scenario_en_message_io(m as *mut c_void, c.file, c.major, c.minor, save));
+                }
+                EE_SCENARIO_IO_CONDITION_OBJECT_ZERO => {
+                    let f = &elements::of::<EESMCondition>(value).mFields;
+                    return Some((f.mType == EE_SCENARIO_SM_CONDITION_OBJECT as c_ulong && f.mObjectIndex == 0) as i32);
+                }
+                _ => {}
+            }
+            if !elements::is_record(slot) {
+                return None;
+            }
+            match op {
+                EE_SCENARIO_IO_ELEMENT_NEW => *(value as *mut *mut c_void) = elements::new(slot),
+                EE_SCENARIO_IO_ELEMENT_READ => return Some(record_io(slot, value, c, false)),
+                EE_SCENARIO_IO_ELEMENT_FREE => elements::free(slot, value),
+                EE_SCENARIO_IO_ELEMENT_SAVE => {
+                    let e = manager_lists(c.manager).list(slot)[index as usize] as *mut c_void;
+                    return Some(record_io(slot, e, c, true));
+                }
+                _ => return None,
+            }
+        }
+        Some(0)
+    }
+
+    /// `EE_SCENARIO_ROUND_DELETE_*` of a Rust record kind: every element of the manager `m`'s list freed, the list
+    /// emptied; else None.
+    fn record_round_op(m: *mut c_void, op: u32) -> Option<i64> {
+        use crate::scenario::manager_compose::{EE_SCENARIO_ROUND_DELETE_PENDING, EE_SCENARIO_ROUND_DELETE_TRIGGERS};
+        if !(EE_SCENARIO_ROUND_DELETE_TRIGGERS..=EE_SCENARIO_ROUND_DELETE_PENDING).contains(&op) {
+            return None;
+        }
+        let kind = op - EE_SCENARIO_ROUND_DELETE_TRIGGERS;
+        if !elements::is_record(kind) {
+            return None;
+        }
+        for e in std::mem::take(manager_lists(m).list_mut(kind)) {
+            // SAFETY: the list's own elements, each freed once
+            unsafe { elements::free(kind, e as *mut c_void) };
+        }
+        Some(0)
+    }
+
+    /// The capture's reads of the Rust record elements (sm_capture_game.rs), else None: an element's save into the
+    /// memory file `a`, a condition's chat text.
+    pub fn record_capture(op: u32, p: u64, a: i64, b: i64) -> Option<i64> {
+        use crate::scenario::sm_capture::*;
+        let e = p as usize as *mut c_void;
+        Some(match op {
+            EE_SCENARIO_CAP_SAVE_CONDITION => ee_scenario_en_condition_io(e, a as usize as *mut c_void, true) as i64,
+            EE_SCENARIO_CAP_SAVE_AREA => ee_scenario_en_area_io(e, a as usize as *mut c_void, true) as i64,
+            EE_SCENARIO_CAP_SAVE_OBJECT => {
+                let (major, minor) = ((b >> 32) as c_ulong, b as u32 as c_ulong);
+                ee_scenario_en_object_io(e, a as usize as *mut c_void, major, minor, true) as i64
+            }
+            EE_SCENARIO_CAP_OBJECT_UNITS => object_of(e).mUnits.len() as i64,
+            EE_SCENARIO_CAP_OBJECT_UNIT => object_of(e).mUnits.as_slice()[a as usize] as u32 as i64,
+            // SAFETY: the capture's live condition
+            EE_SCENARIO_CAP_CONDITION_CHAT => unsafe { elements::of::<EESMCondition>(e).mChatText.string() as i64 },
+            _ => return None,
+        })
+    }
+
+    /// The manager `m`'s dialog messages (Rust's), borrowed until the next call back into the C++.
+    fn messages_of<'a>(m: *mut c_void) -> &'a mut EeScenarioMessages {
+        // SAFETY: the live manager's member
+        unsafe { &mut *(en_ptr(EE_SCENARIO_EN_MANAGER_MESSAGES, m, 0) as *mut EeScenarioMessages) }
+    }
+
+    /// The round's operations on the manager `m`'s dialog messages, else None.
+    fn message_round_op(m: *mut c_void, op: u32, a: i64) -> Option<i64> {
+        use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_ERASE, EE_SCENARIO_ROUND_MESSAGE_VOICED};
+        use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_COUNT};
+        let list = messages_of(m);
+        Some(match op {
+            EE_SCENARIO_ROUND_MESSAGE_COUNT => list.mCount as i64,
+            EE_SCENARIO_ROUND_MESSAGE_AT => &mut list.as_mut_slice()[a as usize].mFields as *mut _ as usize as i64,
+            EE_SCENARIO_ROUND_MESSAGE_ERASE => {
+                list.erase(a as usize);
+                0
+            }
+            EE_SCENARIO_ROUND_MESSAGE_VOICED => !list.as_mut_slice()[a as usize].mSound.bytes().is_empty() as i64,
+            _ => return None,
+        })
     }
 
     /// A round operation on the manager `m`'s element lists (Rust's), else None.
@@ -848,6 +1166,10 @@ mod game {
             }
             return 0;
         }
+        // SAFETY: the stream host's contract
+        if let Some(r) = unsafe { record_stream_io(ctx, op, slot, index, value) } {
+            return r;
+        }
         // SAFETY: the stream host's contract, passed through
         unsafe { sys::ee_scenariocpp_stream_io(ctx, op, slot, index, value) }
     }
@@ -886,8 +1208,10 @@ mod game {
     /// `EESMCondition::Load` / `Save`.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_condition_io(c: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        let fields = en_ptr(EE_SCENARIO_EN_CONDITION_FIELDS, c, 0) as *mut EeScenarioConditionFields;
-        with_stream(file, c, EE_SCENARIO_EN_CONDITION_STRING, 3, null(), null(), null(), 0, 0, |t| {
+        // SAFETY: the C++ hands a live condition
+        let record = unsafe { elements::of::<EESMCondition>(c) };
+        let fields = &mut record.mFields as *mut EeScenarioConditionFields;
+        with_stream(file, record.strings(), null(), null(), null(), 0, 0, |t| {
             // SAFETY: as above
             unsafe {
                 if save {
@@ -902,21 +1226,39 @@ mod game {
     /// `EESMCondition::Copy`: the name, text and chat text, then every number.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_condition_copy(c: *mut c_void, from: *mut c_void) {
-        for k in 0..3 {
-            let s = en(EE_SCENARIO_EN_CONDITION_STRING, from, k, 0);
-            en(EE_SCENARIO_EN_STRING_ASSIGN, en_ptr(EE_SCENARIO_EN_CONDITION_STRING, c, k), s, 0);
+        // SAFETY: two live conditions (a copy onto itself copies nothing: ee_uwstring_assign)
+        unsafe {
+            let (to, from) = (elements::of::<EESMCondition>(c), elements::of::<EESMCondition>(from));
+            ee_uwstring_assign(to.mName.rec, from.mName.rec);
+            ee_uwstring_assign(to.mText.rec, from.mText.rec);
+            ee_uwstring_assign(to.mChatText.rec, from.mChatText.rec);
+            to.mFields = from.mFields;
         }
-        let (to, from) = (
-            en_ptr(EE_SCENARIO_EN_CONDITION_FIELDS, c, 0) as *mut EeScenarioConditionFields,
-            en_ptr(EE_SCENARIO_EN_CONDITION_FIELDS, from, 0) as *const EeScenarioConditionFields,
-        );
-        // SAFETY: two live conditions' records
-        unsafe { *to = *from };
     }
 
     // ------------------------------------------------------------------------------------------ the object
+    /// The object `o` (a Rust record, elements.rs).
+    fn object_of(o: *mut c_void) -> &'static mut EESMObject {
+        // SAFETY: the object is live for the entry's call; each use ends before the next call back into the C++
+        unsafe { elements::of::<EESMObject>(o) }
+    }
     fn object_fields(o: *mut c_void) -> *mut EeScenarioObjectFields {
-        en_ptr(EE_SCENARIO_EN_OBJECT_FIELDS, o, 0) as *mut EeScenarioObjectFields
+        &mut object_of(o).mFields
+    }
+
+    /// `object->SetUnits(units)`: the object's unit ids become the `count` ids at `units`.
+    ///
+    /// # Safety
+    /// `o` is a live object; `units` points to `count` ids (or `count` is 0).
+    #[no_mangle]
+    pub unsafe extern "C" fn ee_scenario_object_set_units(o: *mut c_void, units: *const c_ulong, count: usize) {
+        let ids = if count == 0 {
+            &[][..]
+        } else {
+            // SAFETY: the caller's contract
+            unsafe { std::slice::from_raw_parts(units, count) }
+        };
+        object_of(o).mUnits.assign(ids);
     }
 
     /// `EESMObject::Evaluate` (with the SMOB record).
@@ -1013,9 +1355,9 @@ mod game {
         minor: c_ulong,
         save: bool,
     ) -> i32 {
-        let units = en_ptr(EE_SCENARIO_EN_OBJECT_UNITS, o, 0);
+        let units = &mut object_of(o).mUnits as *mut EeScenarioObjectUnits as *mut c_void;
         let fields = object_fields(o);
-        with_stream(file, o, EE_SCENARIO_EN_OBJECT_NAME, 1, units, null(), null(), 0, 0, |t| {
+        with_stream_io(file, object_of(o).strings(), units, null(), null(), 0, 0, units_stream_io, |t| {
             // SAFETY: as above
             unsafe {
                 if save {
@@ -1030,14 +1372,13 @@ mod game {
     /// `EESMObject::ReplaceUnit`.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_object_replace_unit(o: *mut c_void, old: c_long, new: c_long) {
-        let units = en_ptr(EE_SCENARIO_EN_OBJECT_UNITS, o, 0);
-        let count = en(EE_SCENARIO_EN_UNITS_COUNT, units, 0, 0) as usize;
+        let units = object_of(o).mUnits.as_mut_slice();
+        let count = units.len();
+        let units = std::cell::RefCell::new(units);
         replace_ids(
             count,
-            &mut |i| en(EE_SCENARIO_EN_UNITS_AT, units, i as i64, 0) as u64,
-            &mut |i, v| {
-                en(EE_SCENARIO_EN_UNITS_SET, units, i as i64, v as i64);
-            },
+            &mut |i| units.borrow()[i] as u64,
+            &mut |i, v| units.borrow_mut()[i] = v as c_ulong,
             old as c_ulong as u64,
             new as c_ulong as u64,
         );
@@ -1046,28 +1387,21 @@ mod game {
     /// `EESMObject::Copy`: the name, every number, the units when selected on the map.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_object_copy(o: *mut c_void, from: *mut c_void) {
-        en(
-            EE_SCENARIO_EN_STRING_ASSIGN,
-            en_ptr(EE_SCENARIO_EN_OBJECT_NAME, o, 0),
-            en(EE_SCENARIO_EN_OBJECT_NAME, from, 0, 0),
-            0,
-        );
-        let (to, src) = (object_fields(o), object_fields(from));
-        // SAFETY: two live objects' records
-        let selected = unsafe {
-            *to = *src;
-            (*to).mIsSelectOnMap
-        };
-        if selected {
-            let list = en(EE_SCENARIO_EN_OBJECT_UNITS, from, 0, 0);
-            en(EE_SCENARIO_EN_UNITS_ASSIGN, en_ptr(EE_SCENARIO_EN_OBJECT_UNITS, o, 0), list, 0);
+        let (to, src) = (object_of(o), object_of(from));
+        // SAFETY: two live objects' names (a copy onto itself copies nothing)
+        unsafe { ee_uwstring_assign(to.mName.rec, src.mName.rec) };
+        to.mFields = src.mFields;
+        if to.mFields.mIsSelectOnMap && !std::ptr::eq(to, src) {
+            let units = src.mUnits.as_slice().to_vec();
+            to.mUnits.assign(&units);
         }
     }
 
     /// `EESMObject::SetName` (the manager renames the conditions that use the object).
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_object_set_name(o: *mut c_void, name: *const c_void) {
-        en(EE_SCENARIO_EN_STRING_ASSIGN, en_ptr(EE_SCENARIO_EN_OBJECT_NAME, o, 0), name as usize as i64, 0);
+        // SAFETY: the C++ hands a live `UWideString`
+        unsafe { ee_uwstring_assign(object_of(o).mName.rec, (*(name as *const EeUWideStringObj)).rec) };
         let manager = en_ptr(EE_SCENARIO_EN_MANAGER, null(), 0);
         if !manager.is_null() {
             ee_scenario_en_list(manager, EE_SCENARIO_LS_OBJECT_CHANGED, 0, 0, 0, o);
@@ -1138,7 +1472,7 @@ mod game {
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_trigger_io(t: *mut c_void, file: *mut c_void, save: bool) -> i32 {
         let fields = en_ptr(EE_SCENARIO_EN_TRIGGER_FIELDS, t, 0) as *mut EeScenarioTriggerFields;
-        with_stream(file, t, EE_SCENARIO_EN_TRIGGER_STRING, 2, null(), t, null(), 0, 0, |s| {
+        with_stream(file, slots(EE_SCENARIO_EN_TRIGGER_STRING, t, 2), null(), t, null(), 0, 0, |s| {
             // SAFETY: as above
             unsafe {
                 if save {
@@ -1246,7 +1580,7 @@ mod game {
     ) -> i32 {
         let objects = en_ptr(EE_SCENARIO_EN_EFFECT_OBJECTS, e, 0);
         let fields = effect_fields(e);
-        with_stream(file, e, EE_SCENARIO_EN_EFFECT_STRING, 8, objects, null(), null(), 0, 0, |t| {
+        with_stream(file, slots(EE_SCENARIO_EN_EFFECT_STRING, e, 8), objects, null(), null(), 0, 0, |t| {
             // SAFETY: as above
             unsafe {
                 if save {
@@ -1262,7 +1596,7 @@ mod game {
     /// `EESMMediaStrings::Load` / `Save` (the seven strings).
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_media_io(m: *mut c_void, file: *mut c_void, save: bool) -> i32 {
-        with_stream(file, m, EE_SCENARIO_EN_MEDIA_STRING, 7, null(), null(), null(), 0, 0, |t| {
+        with_stream(file, slots(EE_SCENARIO_EN_MEDIA_STRING, m, 7), null(), null(), null(), 0, 0, |t| {
             // SAFETY: as above
             unsafe { ffi::ee_scenario_strings_io(t, 7, save) }
         })
@@ -1277,7 +1611,9 @@ mod game {
         minor: c_ulong,
         save: bool,
     ) -> i32 {
-        let f = en_ptr(EE_SCENARIO_EN_MESSAGE_FIELDS, m, 0) as *mut EeScenarioMessageFields;
+        // SAFETY: the caller's live message
+        let message = unsafe { elements::of::<EESMDialogMessage>(m) };
+        let f = &mut message.mFields as *mut EeScenarioMessageFields;
         // SAFETY: the message's record is live; the pointers live through the call
         let numbers = unsafe {
             save::EeScenarioMessageNumbers {
@@ -1288,7 +1624,7 @@ mod game {
                 cinematic: &mut (*f).mIsCinematic,
             }
         };
-        with_stream(file, m, EE_SCENARIO_EN_MESSAGE_STRING, 2, null(), null(), null(), 0, 0, |t| {
+        with_stream(file, message.strings(), null(), null(), null(), 0, 0, |t| {
             // SAFETY: as above
             unsafe { ffi::ee_scenario_message_io(t, &numbers, major, minor, save) }
         })
@@ -1325,7 +1661,7 @@ mod game {
     fn manager_io(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong, save: bool) -> i32 {
         let fields = en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, m, 0) as *mut EeScenarioManagerFields;
         let timed = en_ptr(EE_SCENARIO_EN_MANAGER_TIMED, m, 0) as *mut EeScenarioTimedQueue;
-        with_stream(file, m, EE_SCENARIO_EN_MANAGER_STRING, 2, null(), null(), m, major, minor, |t| {
+        with_stream(file, slots(EE_SCENARIO_EN_MANAGER_STRING, m, 2), null(), null(), m, major, minor, |t| {
             // SAFETY: as above
             unsafe {
                 if save {
@@ -1535,40 +1871,40 @@ mod game {
     }
 
     // -------------------------------------------------------------------------------------------- the area
+    /// The area `a` (a Rust record, elements.rs).
+    fn area_of(a: *mut c_void) -> &'static mut EESMArea {
+        // SAFETY: the area is live for the entry's call; each use ends before the next call back into the C++
+        unsafe { elements::of::<EESMArea>(a) }
+    }
     fn area_fields_of(a: *mut c_void) -> &'static mut EeScenarioAreaFields {
-        // SAFETY: the area's record is live for the entry's call (the C++ object outlives it); each use ends before
-        // the next call back into the C++
-        unsafe { &mut *(en_ptr(EE_SCENARIO_EN_AREA_FIELDS, a, 0) as *mut EeScenarioAreaFields) }
+        &mut area_of(a).mFields
     }
 
     /// `EESMArea::SetAnchor`.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_area_set_anchor(a: *mut c_void, x: c_long, y: c_long) {
         area_fields_of(a).set_anchor(x, y);
-        en(EE_SCENARIO_EN_TILES_CLEAR, en_ptr(EE_SCENARIO_EN_AREA_TILES, a, 0), 0, 0);
+        area_of(a).mTiles.clear();
     }
 
-    /// `EESMArea::SetRectangle` (`r` a `GERectangle`: bottom, left, right, top).
-    ///
-    /// # Safety
-    /// `r` points to four floats.
+    /// `EESMArea::SetRectangle` (as `GERectangle(left, top, right, bottom)`).
     #[no_mangle]
-    pub unsafe extern "C" fn ee_scenario_en_area_set_rectangle(a: *mut c_void, r: *const EeScenarioAreaRect) {
-        // SAFETY: the caller's contract
-        let r = unsafe { *r };
-        area_fields_of(a).set_rectangle(r);
-        en(EE_SCENARIO_EN_TILES_CLEAR, en_ptr(EE_SCENARIO_EN_AREA_TILES, a, 0), 0, 0);
+    pub extern "C" fn ee_scenario_en_area_set_rectangle(a: *mut c_void, left: f32, top: f32, right: f32, bottom: f32) {
+        area_fields_of(a).set_rectangle(EeScenarioAreaRect { mBottom: bottom, mLeft: left, mRight: right, mTop: top });
+        area_of(a).mTiles.clear();
     }
 
     /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_area_copy(a: *mut c_void, from: *mut c_void) {
-        for k in 0..2 {
-            let s = en(EE_SCENARIO_EN_AREA_STRING, from, k, 0);
-            en(EE_SCENARIO_EN_STRING_ASSIGN, en_ptr(EE_SCENARIO_EN_AREA_STRING, a, k), s, 0);
+        let (to, src) = (area_of(a), area_of(from));
+        // SAFETY: two live areas' strings (a copy onto itself copies nothing)
+        unsafe {
+            ee_uwstring_assign(to.mName.rec, src.mName.rec);
+            ee_uwstring_assign(to.mText.rec, src.mText.rec);
         }
-        let src = *area_fields_of(from);
-        area_fields_of(a).copy_from(&src);
+        let src = src.mFields;
+        to.mFields.copy_from(&src);
     }
 
     /// `EESMArea::ContainsUnit` (with the SMAR record kind 0).
@@ -1632,25 +1968,26 @@ mod game {
     /// every read restarting the timer, copied out to `out` (a `std::vector<U2DPoint<long>>`).
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
-        let tiles = en_ptr(EE_SCENARIO_EN_AREA_TILES, a, 0);
+        use crate::scenario::area_fields::EeScenarioAreaPoint;
         let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0, 0) as c_ulong;
-        let count = en(EE_SCENARIO_EN_TILES_COUNT, tiles, 0, 0) as usize;
+        let count = area_of(a).mTiles.len();
         if area_fields_of(a).tiles_stale(count, tick) {
-            en(EE_SCENARIO_EN_TILES_CLEAR, tiles, 0, 0);
-            let mut ctx = EeScenarioHostContext { tiles, ..Default::default() };
+            area_of(a).mTiles.clear();
+            let mut ctx = EeScenarioHostContext::default();
             let mut h = host(&mut ctx);
             let record = area_fields_of(a).record();
-            for (x, y) in area::tiles(&mut h, &record) {
-                h.write(EE_SCENARIO_WRITE_TILE, 0, x as i64, y as i64, 0);
-            }
+            let tiles: Vec<EeScenarioAreaPoint> = area::tiles(&mut h, &record)
+                .into_iter()
+                .map(|(x, y)| EeScenarioAreaPoint { mX: x as c_long, mY: y as c_long })
+                .collect();
+            area_of(a).mTiles.with(|v| v.extend_from_slice(&tiles));
         }
         area_fields_of(a).mTilesTime = tick;
-        en(EE_SCENARIO_EN_TILES_COPY_TO, tiles, out as usize as i64, 0);
+        let (data, n) = area_of(a).mTiles.data();
+        en(EE_SCENARIO_EN_TILES_ASSIGN, out, data as usize as i64, n as i64);
         if active() {
-            let n = en(EE_SCENARIO_EN_TILES_COUNT, out, 0, 0) as usize;
-            let data = en(EE_SCENARIO_EN_TILES_DATA, out, 0, 0) as usize as *const c_long;
-            // SAFETY: the list's `n` tiles
-            let hash = unsafe { crate::scenario::object_reads::ee_scenario_tiles_hash(data, n) };
+            // SAFETY: the cache's `n` tiles
+            let hash = unsafe { crate::scenario::object_reads::ee_scenario_tiles_hash(data as *const c_long, n) };
             let time = area_fields_of(a).mTilesTime as c_long;
             cap::ee_scenario_cap_area(a, 3, time, 0, n as c_long, 0, hash);
         }
@@ -1660,7 +1997,7 @@ mod game {
     #[no_mangle]
     pub extern "C" fn ee_scenario_en_area_io(a: *mut c_void, file: *mut c_void, save: bool) -> i32 {
         let mut record = area_fields_of(a).save_record();
-        let r = with_stream(file, a, EE_SCENARIO_EN_AREA_STRING, 2, null(), null(), null(), 0, 0, |t| {
+        let r = with_stream(file, area_of(a).strings(), null(), null(), null(), 0, 0, |t| {
             // SAFETY: as above
             unsafe { ffi::ee_scenario_area_io(t, &mut record, save) }
         });
