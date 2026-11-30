@@ -336,6 +336,41 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             }
             EE_UNITS_EUM_CX_RESET_COMPLEX => body(EE_UNITS_CU_DO_RESET, unit, 1, 0, 0),
             EE_UNITS_EUM_RESET_EE_UNIT => more(EE_UNITS_EUM_DO_RESET, unit, 0),
+            // units round 20: the statements that called a former virtual or a one-call member
+            EE_UNITS_EU_PART_TAKE_HIT => {
+                let args = &*(b as usize as *const [i64; 4]);
+                crate::units::eu_hit::game::ee_units_eu_take_hit(
+                    p(a),
+                    p(args[0] as u64),
+                    args[1] as c_long as i64,
+                    args[2] as c_ulong as u32,
+                    args[3] as c_long as i64,
+                );
+                0
+            }
+            EE_UNITS_EUM_FREE_NODE => {
+                crate::units::unit_calls::game::ee_units_unit_call(
+                    crate::units::unit_calls::EE_UNITS_VC_FREE_NODE,
+                    p(unit),
+                    0,
+                    0,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_EUM_RTS_RESET => {
+                crate::world::game_hooks::rts_reset(unit);
+                0
+            }
+            EE_UNITS_EUM_INITIALIZE => {
+                crate::world::game_hooks::rts_initialize(unit, b as c_long as i64);
+                0
+            }
+            EE_UNITS_EUM_DEREFERENCE_LAST_ATTACKER => {
+                unit_dereference((*cx(unit)).mLastAttacker as u64);
+                0
+            }
             _ => return None,
         })
     }
@@ -482,6 +517,61 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 let d =
                     crate::units::u12a_small::game::ee_units_cu_distance_squared_to_tile(m, b as c_long, c as c_long);
                 i64::from(d.to_bits())
+            }
+            // units round 20: the statements that called a former virtual or a one-call member
+            EE_UNITS_CU_DEREFERENCE => {
+                unit_dereference(a);
+                0
+            }
+            EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE => {
+                unit_dereference((*cx(a)).mContainer as u64);
+                0
+            }
+            // `mHolder->ReleaseHeld(this)`
+            EE_UNITS_CU_HOLDER_RELEASE => body(EE_UNITS_CU_DO_RELEASE_HELD, (*cx(unit)).mHolder as u64, unit as i64, 0, 0),
+            // `UnloadCargoAt(index b, location a)`: the unloaded unit
+            EE_UNITS_CU_UNLOAD_CARGO_AT | EE_UNITS_CU_UNLOAD_CARGO_AT_INDEX => {
+                crate::units::cu_body::game::ee_units_cu_body(
+                    EE_UNITS_CU_DO_UNLOAD_CARGO_AT,
+                    p(unit),
+                    b as c_ulong as i64,
+                    a as i64,
+                    0,
+                )
+            }
+            EE_UNITS_CU_UNIT_FREE_NODE => {
+                crate::world::game_hooks::rts_free_node(unit);
+                0
+            }
+            EE_UNITS_CU_S_RESET => {
+                crate::world::game_hooks::rts_reset(unit);
+                0
+            }
+            EE_UNITS_CU_UNIT_COPY_FROM => {
+                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, p(unit), p(a), 0, 0);
+                0
+            }
+            // `EEUnit::Init(class a (0: the unit's), player b)`
+            EE_UNITS_CU_UNIT_INIT => {
+                let class = if a != 0 { a } else { class(unit) };
+                crate::units::eu_more::game::ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, p(unit), p(class), 0, b);
+                0
+            }
+            // EEUnit::GetChecksum's 0; the area-effect lists' items after their Clear: empty
+            EE_UNITS_CU_UNIT_CHECKSUM | EE_UNITS_CU_AFFECTING_ITEMS_CLEAR | EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR => 0,
+            // `SetNextFrame(b)`
+            EE_UNITS_CU_SET_NEXT_FRAME => {
+                if (*cx(unit)).mNextFrame != b as c_long {
+                    (*cx(unit)).mNextFrame = b as c_long;
+                }
+                0
+            }
+            // `GetPosition(mLastMapPosition)` of the unit or of its part `a`
+            EE_UNITS_CU_KEEP_MAP_POSITION | EE_UNITS_CU_PART_KEEP_MAP_POSITION => {
+                let u = if op == EE_UNITS_CU_KEEP_MAP_POSITION { unit } else { a };
+                let [x, y, z] = location(u);
+                (*cx(u)).mLastMapPosition = ee_base::math::types::Ge3DPoint { x, y, z };
+                0
             }
             // cu_dump.rs's lines (`a` the dump's file)
             EE_UNITS_CU_DUMP_ACTION => {

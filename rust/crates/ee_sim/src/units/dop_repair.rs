@@ -726,7 +726,7 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::cu_view::dop_view(op, unit, a, b, c, &mut fields) {
                     return v;
                 }
-                if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a) {
+                if let Some(v) = crate::units::dop_fwd_view::dop_fwd(op, unit, a, b, c) {
                     return v;
                 }
                 ee_units_dop_host(op, unit as usize as *mut c_void, a, b, c)

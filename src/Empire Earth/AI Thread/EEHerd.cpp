@@ -104,7 +104,7 @@ extern "C" int64_t ee_cp_herd_host(void* inHerd, int32_t inOp, uint64_t inA, uin
     case EE_CP_HERD_FORM_NEW: return (int64_t)EEHerdHandle(EEFormation::Create(6));
     case EE_CP_HERD_FORM_DEREF: theFormation->Dereference();
         return 0;
-    case EE_CP_HERD_PASSABLE_BY: return reinterpret_cast<EEUnit*>((uintptr_t)inB)->IsPassableBy(theUnit) ? 1 : 0;
+    case EE_CP_HERD_PASSABLE_BY: return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, (void*)(uintptr_t)inB, (int64_t)(uintptr_t)theUnit, 0, 0, 0) != 0 ? 1 : 0;
     case EE_CP_HERD_CAN_MOVE_ON: return theUnit->GetUnitClass()->CanMoveOnTerrain(theUnit, (long)v[0]) ? 1 : 0;
     case EE_CP_HERD_TILE_AT: return (int64_t)EEHerdHandle(gWorld.mMap->GetTileAtLocation(U2DPoint<long>((long)v[0], (long)v[1])));
     case EE_CP_HERD_RELEASE_HELD: theUnit->mHolder->ReleaseHeld(theUnit);

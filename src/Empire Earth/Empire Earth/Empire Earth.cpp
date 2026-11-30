@@ -1157,11 +1157,11 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::UnTileNext: return P64(static_cast<EEUnit*>(UN->mTileNode->mNext));
     case O::UnTilePrev: return P64(static_cast<EEUnit*>(UN->mTileNode->mPrev));
     case O::UnIsFoundation: return UN->IsFoundation();
-    case O::UnLoadMedia: UN->LoadMedia(a[0] != 0);
+    case O::UnLoadMedia: ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, UN, a[0] != 0, 0, 0, 0);
         break;
-    case O::UnSightOnHere: UN->SightOnHere();
+    case O::UnSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, UN, 0, 0, 0, 0);
         break;
-    case O::UnSightOffHere: UN->SightOffHere();
+    case O::UnSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, UN, 0, 0, 0, 0);
         break;
     case O::UnLink: ee_rts_unit_link(((RTSUnit*)p), (RTSUnit*)a[0]);
         break;

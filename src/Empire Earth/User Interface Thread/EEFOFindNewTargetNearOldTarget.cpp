@@ -384,7 +384,7 @@ extern "C" float ee_units_uu_host_mesh_ground(float inX, float inY) { return ::g
 
 extern "C" uint8_t ee_units_uu_host_passable_by(uint64_t inUnit, uint64_t inBy)
 {
-    return UUUnit(inUnit)->IsPassableBy(inBy != 0 ? static_cast<EEComplexUnit*>(UUUnit(inBy)) : NULL);
+    return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, UUUnit(inUnit), (int64_t)(uintptr_t)(inBy != 0 ? static_cast<EEComplexUnit*>(UUUnit(inBy)) : NULL), 0, 0, 0) != 0;
 }
 extern "C" uint8_t ee_units_uu_host_is_foundation(uint64_t inUnit) { return UUUnit(inUnit)->IsFoundation(); }
 extern "C" uint8_t ee_units_uu_host_can_move_on_terrain(uint64_t inClass, uint64_t inUnit, int32_t inTerrain)
@@ -521,7 +521,7 @@ extern "C" uint64_t ee_units_uu_host_world(int32_t inWhich, uint64_t inA, uint64
     case 25: UUTile(inA)->mUnits = UUTile(inA)->AddUnit(UUUnit(inB), UUTile(inA)->mUnits); return 0;
     case 26: UUTile(inA)->RemoveUnit(UUUnit(inB)); return 0;
     case 27: return EEUnitClassOfKind<EE_CLASS_KIND_AMBIENT>(UUUnit(inA)->mUnitClass) != NULL;
-    case 32: UUUnit(inA)->Kill(false, false, false); return 0;
+    case 32: ee_units_unit_call(EE_UNITS_VC_KILL, UUUnit(inA), 0, 0, 0, 0); return 0;
     case 33: ee_rts_player_kill_unit(UUUnit(inA)->mPlayer, static_cast<RTSUnit*>(UUUnit(inA)), false); return 0;
     case 34: static_cast<EEComplexUnit*>(UUUnit(inA))->StepAside((EEPlayer*)(uintptr_t)inB, (EEUnitClass*)(uintptr_t)inC, inX, inY, inF != 0.0f); return 0;
     case 35: return (uint64_t)(int64_t)gUIManager->GetScenarioEditorForm()->GetUnitUnderMouse();
@@ -638,7 +638,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
         ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, UbObj<EEComplexUnit>(inA), (long)(UUUnit(inB)->GetComplexUnit()->mCommand != NULL ? UUUnit(inB)->GetComplexUnit()->mCommand->mType : 0), 0, 0);
         return 0;
     case EE_UNITS_UB_QUEUE_SWAP: ee_physics_queue_unit_swap(gPhysics, UbObj<EEComplexUnit>(inA), UbObj<EEComplexUnit>(inB)); return 0;
-    case EE_UNITS_UB_KILL: UbObj<EEComplexUnit>(inA)->Kill((inC & 1) != 0, (inC & 2) != 0, (inC & 4) != 0); return 0;
+    case EE_UNITS_UB_KILL: ee_units_unit_call(EE_UNITS_VC_KILL, UbObj<EEComplexUnit>(inA), inC & 7, 0, 0, 0); return 0;
     case EE_UNITS_UB_STATS_RESET: UbObj<EEPlayer>(inA)->mSavedGroups.Reset((long)inC, 1); return 0;
     case EE_UNITS_UB_ADD_DEAD_STATISTIC: return ee_units_dead_unit_statistic((uint64_t)(uintptr_t)static_cast<RTSUnit*>(UbObj<EEComplexUnit>(inA)));
     case EE_UNITS_UB_UNIT_STATS_LOWER: UUUnit(inA)->GetPlayer()->mSavedGroups.Lower((long)inC, 1); return 0;
@@ -650,7 +650,7 @@ extern "C" int64_t ee_units_ub_host(int32_t inOp, uint64_t inA, uint64_t inB, in
         return 0;
     // EEMakeUnitCopy's, EEReplaceUnit's, EEMakeBuilding's
     case EE_UNITS_UB_IS_FOUNDATION: return UUUnit(inA)->IsFoundation();
-    case EE_UNITS_UB_COPY_FROM: UUUnit(inA)->CopyFrom(UUUnit(inB)); return 0;
+    case EE_UNITS_UB_COPY_FROM: ee_units_unit_call(EE_UNITS_VC_COPY_FROM, UUUnit(inA), (int64_t)(uintptr_t)UUUnit(inB), 0, 0, 0); return 0;
     case EE_UNITS_UB_GROUP_AT: return UUHandle(UbObj<EEPlayer>(inA)->mGroups[inC]);
     case EE_UNITS_UB_GROUP_NUM_UNITS: return ee_units_group_len(UbObj<EEGroup>(inA));
     case EE_UNITS_UB_GROUP_UNIT: return UUHandle(static_cast<EEComplexUnit*>(ee_units_group_unit(UbObj<EEGroup>(inA), (unsigned long)inC)));

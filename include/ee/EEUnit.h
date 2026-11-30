@@ -145,23 +145,11 @@ public:
     // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
     // the class's LastDereference); every caller still calls it out of line
     void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
-    // RTSUnit's slots (+0x04.. of the original's vtable 0x449b10; the bodies by kind: unit_calls.rs)
-    void Invalidate();                      // +0x04 (RTSUnit's 0x23d93f: asserts mIsValid; unlinks; mIsValid = false)
-    void CopyFrom(RTSUnit* inUnit);         // +0x08 (EEUnit::CopyFrom 0x228ef5 calls RTSUnit's empty one last)
-    void SightOnHere();                     // +0x0c
-    void Describe(UWideString& ioString);   // +0x10 (RTSUnit's 0x23d9a8: "uid %d, at %d,%d:")
-    void DescribeLong(UWideString& ioString);  // +0x14 (RTSUnit's 0x23d9f6: "UnitID:%d\nTile:(%d,%d)\n")
+    // RTSUnit's and EEUnit's slots (the original's vtables 0x449b10, 0x447a20): their callers call Rust's
+    // ee_units_unit_call (ee_sim units unit_calls.rs, by kind; units round 20: the members went); these three stay
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c (0x23db4f, the kind its depth)
-    void Clear();                           // +0x20 (RTSUnit's 0x23dd46: Reset, mIsValid = false)
-    void SightOffHere();                    // +0x24
-    long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
-    void FreeNode();                        // +0x30 (RTSUnit's 0x23d977: asserts !mIsValid; deletes the link)
     void LastDereference();                 // +0x34 (RTSUnit::Dereference calls it at the last reference)
-    // RTSUnit's 0x23da54: Reset, mIsValid, a new RTSUnitLink unless inLinked == 0
-    void Initialize(long inLinked);
-    // RTSUnit's 0x23da8e: +0x24 = -1, +0x1c/+0x20 = -10000, the rest 0 (provisional name)
-    void Reset();
     unsigned long GetUnitID() const { return this->mUnitID; }
     // inline: the cloaking calamity loads both into registers before it pushes them (0xafd92)
     long GetTileX() const { return this->mTileX; }
@@ -190,37 +178,11 @@ public:
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
 
-    // EEUnit's slots of the original's vtable 0x447a20 (EEUnit.cpp; RTSUnit's are RTSUnit's members): plain members
-    // since units round 19, the bodies by kind (ee_sim units unit_calls.rs, ee/RTSUnit.h), the C++ ones in
-    // EEComplexUnit.cpp
     ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a; RTSUnit's 0x23d909 asserts !mIsValid)
-    // +0x38 0x228e7f: unloads the class media (now, or through gDataPreLoading when inArg and not shutting down),
-    // hit points 0, the complex unit out of gWorld, RTSUnit::Invalidate (provisional name)
-    void Remove(bool inUnloadInBackground);
-    void SightOn(unsigned long inX, unsigned long inY);    // +0x3c (EEUnit: nothing)
-    bool UpdateHidden();                    // +0x40 (EERenderObject 0x10f44f tests al; both classes' body: ee_units hidden.rs)
-    void OutOfSynchDump(FILE* inFile, unsigned long inFlags);  // +0x44 (the out-of-synch dump: EEPhysics 0x15234c)
-    // +0x48 0x2292c9 (`ret 4`, returns bool; reads the argument's mStats +0x160 bit 14): EEMPathTo pushes a unit and
-    // tests al; EEComplexUnit's 0x1f9e81. Name is provisional
-    bool IsPassableBy(EEComplexUnit* inUnit);
-    long GetChecksum(unsigned long inFlags);  // +0x4c (EEUnit: 0)
-    // +0x50 0x229550: the unit's tile, or for a class bigger than one tile not on a continent with mCategory == inFlag,
-    // the first tile within inRange of its square that is (inferred types)
-    EETileCoordinate FindAreaTile(bool inFlag, long inRange);
     // +0x54: mStats's +0x68 (EEComplexUnit 0x1fa473: a foundation's is the player's foundation graphic) (provisional name)
     EEModel* GetModel();
     bool IsFoundation();                    // +0x58 (EEUnit: false; EEComplexUnit 0x1f5b67: mIsFoundation)
     void GetPosition(GE3DPoint& outPosition);  // +0x5c (the calamities read the caster's)
-    void Kill(bool inKilled, bool inKeepResearch, bool inOther);  // +0x60 0x22975a (the teleport calamity: (1, 0, 0) when no place is found)
-    // +0x64 0x22971e: loads the class media (now, or through gDataPreLoading when inArg) (provisional name)
-    void LoadMedia(bool inIsFoundation);
-    void SightOff(unsigned long inX, unsigned long inY);   // +0x68 (EEUnit: nothing)
-    // +0x6c 0x229973 (2 arguments: EEPlayer::FinishUnitsLoad 0x1690a5): after Load, the saved hit-point
-    // fraction (Load memcpy's the float into mHitPoints) back to hit points; returns 0
-    long FinishLoad(long inMajorVersion, long inMinorVersion);
-    // +0x74: damage from inAttacker for player inPlayerNumber (the contagion functors; provisional names)
-    void TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode);
-    void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY);  // +0x78 (EEUnit: nothing)
 
     EEUnit();                               // 0x228cd2: RTSUnit() (0x23d8cc: Reset, +0x2b = 0, +0x2a = 1), the vptr, Reset() twice over, then the count = 0
     // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional

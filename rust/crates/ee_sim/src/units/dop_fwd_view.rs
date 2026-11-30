@@ -10,8 +10,26 @@ use crate::units::dop_save::EE_UNITS_DOPS_FINDS_ACTION;
 use crate::units::unit_save::EeUnitsUnitSaveIo;
 
 /// The answer of the repair host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn dop_fwd(op: i32, unit: u64, a: u64) -> Option<i64> {
+pub(crate) fn dop_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
+        // EEUnit::RepairPointers's 0; the area effects' items after their Clear: empty (units round 20)
+        crate::units::dop_repair::EE_UNITS_DOP_BASE_REPAIR
+        | crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_ITEMS_CLEAR => 0,
+        // `EEUnit::FinishLoad(b, c)` on the complex unit
+        crate::units::dop_more::EE_UNITS_DOPX_BASE_FINISH_LOAD => {
+            use crate::units::unit_calls::{EE_UNITS_VC_AS_UNIT, EE_UNITS_VC_FINISH_LOAD};
+            // SAFETY: the host's live complex unit
+            unsafe {
+                crate::units::unit_calls::game::ee_units_unit_call(
+                    EE_UNITS_VC_FINISH_LOAD | EE_UNITS_VC_AS_UNIT,
+                    unit as usize as *mut std::os::raw::c_void,
+                    b,
+                    c,
+                    0,
+                    0,
+                )
+            }
+        }
         // `(EEComplexUnit*)theGoal->Attack().attacker != theUnit`
         EE_UNITS_DOP_ATTACKER_IS_OTHER => {
             i64::from(crate::combat::goal_attack::ee_combat_attack_of(a).attacker != unit)

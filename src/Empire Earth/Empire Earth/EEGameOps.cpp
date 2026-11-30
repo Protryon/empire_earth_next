@@ -75,9 +75,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
     case O::UnPosition: UN->GetPosition(PT(0));
         break;
     case O::UnGetModel: return P64(UN->GetModel());
-    case O::UnKill: UN->Kill(a[0] != 0, a[1] != 0, a[2] != 0);
+    case O::UnKill: ee_units_unit_call(EE_UNITS_VC_KILL, UN, (a[0] != 0) | (a[1] != 0) << 1 | (a[2] != 0) << 2, 0, 0, 0);
         break;
-    case O::UnTakeHit: UN->TakeHit((EEUnit*)a[0], (long)a[1], (unsigned long)a[2], (long)a[3]);
+    case O::UnTakeHit: ee_units_eu_take_hit(UN, (EEUnit*)a[0], (long)a[1], (uint32_t)(unsigned long)a[2], (long)a[3]);
         break;
     case O::UnTechNode: return P64(UN->GetTechTreeNode());
     case O::UnCastComplex: return P64(EEUnitCast<EEComplexUnit>(UN));
@@ -143,9 +143,9 @@ extern "C" int64_t ee_gamecpp(EeGameCpp inOp, uintptr_t p, const int64_t* a, con
         break;
     case O::PlayUnitEffect: ee_units_ucp_call(EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT, NULL, CX, 0, (long)a[0]);
         break;
-    case O::CxSightOffHere: CX->SightOffHere();
+    case O::CxSightOffHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, CX, 0, 0, 0, 0);
         break;
-    case O::CxSightOnHere: CX->SightOnHere();
+    case O::CxSightOnHere: ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, CX, 0, 0, 0, 0);
         break;
     case O::CxSetSight: CX->SetSight(f[0]);
         break;
