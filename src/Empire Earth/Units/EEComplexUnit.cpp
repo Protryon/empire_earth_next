@@ -796,7 +796,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EU_INFLUENCE_REMOVE: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, false, (uint64_t)(uintptr_t)theUnit, (int32_t)theUnit->mTileX, (int32_t)theUnit->mTileY); return 0;
     case EE_UNITS_EU_INFLUENCE_ADD: ee_cp_influence_unit(gWorld.mInfluenceTable->mTable, true, (uint64_t)(uintptr_t)theUnit, (int32_t)((long)inB), (int32_t)((long)inC)); return 0;
     case EE_UNITS_EU_ACTIVATE_COMPLEX: ee_gamecpp_world_activate(theComplex); return 0;
-    case EE_UNITS_EU_RESORT: gWorld.ResortUnit(theUnit); return 0;
+    case EE_UNITS_EU_RESORT: ee_gamecpp_world_resort(theUnit); return 0;
     case EE_UNITS_EU_HAS_DOPPELGANGER: return gDoppelgangerManager.GetDoppelganger(EEEuObject<EETile>(inA), theUnit, theUnit->mPlayer->mPlayerID) != NULL;
     case EE_UNITS_EU_DOPPELGANGER_TILE_SHOWN: ee_units_dm_body(EE_UNITS_DM_DO_TILE_SHOWN, EEEuObject<EETile>(inA), theUnit->mTileX, theUnit->mTileY, (int64_t)(uintptr_t)theUnit->mPlayer); return 0;
     case EE_UNITS_EU_DEATH_EFFECT: gWorld.mEffectManager->CreateUnitEffect(theUnit, theUnit->mUnitClass->mDeathEffect, NULL, 0, 0, 0); return 0;

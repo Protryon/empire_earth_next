@@ -929,25 +929,10 @@ void EEWorld::CreateMiniMap(EEGameState* inState)
     gEEGameUI.mMiniMapUpdate(gMiniMap);   // EEUIMiniMap::Update (ee/EEGameUI.h)
 }
 
-// Builds the post-game statistics: the history's fields here, the scores, the computers' top-ups, the records' order
-// and flags and the computers' play times in Rust (ee_sim app statistics.rs), then the records filled
-extern "C" void ee_gamecpp_world_record_statistics(uintptr_t inWorld);   // gamecpp world_stats.rs (cbindgen:ignore: its
-                                                                        // statistics imports name a generic)
-void EEWorld::RecordStatistics()
-{
-    ee_gamecpp_world_record_statistics((uintptr_t)this);
-}
-
 // Undoes the wonder power 4 population share bonus ApplyShareBonus gave or took for every player
 void EEWorld::RemoveShareBonus()
 {
     EEPlayerShareBonus(true);   // (ee_units player_units.rs)
-}
-
-// Moves a unit to its place in the world's unit list, which is sorted by tile x
-void EEWorld::ResortUnit(RTSUnit* inUnit)
-{
-    ee_gamecpp_world_resort(static_cast<EEUnit*>(inUnit));
 }
 
 // Moves the world and viewport camera unless a scenario camera move is running (SetCamera 0x1394b2 unforced): the

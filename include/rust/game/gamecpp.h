@@ -2017,7 +2017,6 @@ enum class EeGameCpp : uint32_t {
   EgGatherResource,
   EgLobbyOptions,
   EwPhysicsSeed,
-  EwRecordStatistics,
   C11ScenarioExtension,
   C11MsgNewRecord,
   C11UlongsCount,

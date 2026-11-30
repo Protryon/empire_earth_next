@@ -63,9 +63,8 @@ public:
     // PlaceQueuedUnits 0x13c445, ReleaseResourceUser 0x138fe5, AddResourceUser 0x1396f3 and GetResourceUsers 0x139532
     // (resource_users), ScreenToWorld 0x1395cf, GetPlayerBySlot 0x139670, SetDiplomaticStance 0x1384dd, PauseGame
     // 0x13a7e8 and UnpauseGame 0x13c964 (pause), RemoveDisconnectedPlayer 0x13bc4a, StartGame 0x139749, ActivateUnit
-    // 0x13b8e8, DeactivateUnit 0x13b965.
+    // 0x13b8e8, DeactivateUnit 0x13b965, ResortUnit 0x13c105 (resort), RecordStatistics 0x13a845 (gamecpp world_stats.rs).
     void GetChecksum(ESChecksum& ioChecksum);   // 0x1394e7 (RTSWorld's 0x147faf: "RTSWorld", mNumPlayers)
-    void ResortUnit(RTSUnit* inUnit);       // 0x13c105 (re-sorts the unit's complex unit in its column list; EEUnit::MoveTo)
     void SetCameraTransformation(const GETransformation& inTransformation);  // 0x13c1d5 (RTSWorld's 0x14810b: mTransformation, mLine)
     void GameSpeedChanged();                // 0x13cdb9
     // RTSWorld's non-virtual members (provisional names unless stated)
@@ -107,7 +106,6 @@ public:
     void ApplyShareBonus();                 // 0x138304 (the +0xb20 population bonus of the players)
     void SetMap(EEMap* inMap);              // 0x13a1fb (deletes the old map through its vtable)
     void CreateMiniMap(EEGameState* inState);
-    void RecordStatistics();                // 0x13a845 (the end-of-game scores into mStatistics)
     void RemoveShareBonus();
 
     // +0x0d8 the statistics history (the end-of-game records): Rust's (ee_game gamecpp stats_history.rs)

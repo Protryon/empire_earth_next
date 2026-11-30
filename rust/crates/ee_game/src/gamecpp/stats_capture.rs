@@ -50,7 +50,7 @@ pub extern "C" fn ee_gamecpp_capture_statistics_sweep() {
     if !capture_record::active() || super::records::g_rts().mMap.is_null() {
         return;
     }
-    h(O::EwRecordStatistics, 0, &[]);
+    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world());
     let history = super::stats_history::with(|s| s.clone());
     let t = history.tail;
     let mut r = Record::new(u32::from_le_bytes(*b"WSTA"));
