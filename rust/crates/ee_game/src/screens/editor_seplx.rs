@@ -576,6 +576,11 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     const OPT_VICTORY: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY as u32;
     const OPT_TEAMS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_TEAMS as u32;
     const OPT_CHEATS: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS as u32;
+    const SET_LIMIT: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_UNIT_LIMIT as u32;
+    const SET_WONDERS: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_WONDERS as u32;
+    const SET_VICTORY: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_VICTORY as u32;
+    const SET_TEAMS: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_TEAMS as u32;
+    const SET_CHEATS: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_OPT_CHEATS as u32;
     const WORLD_FIRST: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_POPULATION as u32;
     const WORLD_LAST: u32 = EE_SCREENS_SEPX_WORLD_GET + EE_SCREENS_SEPL_WORLD_CARBON as u32;
     const WORLD_SET_FIRST: u32 = EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_WONDERS as u32;
@@ -586,7 +591,9 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     // SAFETY: (every read and store) the world's live options, player i0 and its computer player, as the C++
     // statements read them
     unsafe {
-        let o = || &*world_options();
+        let o = || &mut *world_options();
+        // player i0's resource caps (its saved record)
+        let caps = || &mut (*pl_saved(crate::gamecpp::records::g_player(i[0] as usize))).mResourceCaps;
         let flag = |k: u32| -> &mut bool {
             let c = &mut *cp_fields(world_computer(i[0] as usize));
             match k {
@@ -608,6 +615,32 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
             OPT_VICTORY => o().mVictory as i32,
             OPT_TEAMS => o().mLockTeams as i32,
             OPT_CHEATS => o().mCheatCodes as i32,
+            // the options set (the C++'s assignments' values)
+            SET_LIMIT => {
+                o().mUnitLimit = i[0] as core::ffi::c_ulong;
+                o().mUnitLimit as i32
+            }
+            SET_WONDERS => {
+                o().mWondersForVictory = i[0] as core::ffi::c_ulong;
+                o().mWondersForVictory as i32
+            }
+            SET_VICTORY => {
+                o().mVictory = i[0] != 0;
+                o().mVictory as i32
+            }
+            SET_TEAMS => {
+                o().mLockTeams = i[0] != 0;
+                o().mLockTeams as i32
+            }
+            SET_CHEATS => {
+                o().mCheatCodes = i[0] != 0;
+                o().mCheatCodes as i32
+            }
+            EE_SCREENS_SEPX_CAP => caps()[i[2] as usize] as i32,
+            EE_SCREENS_SEPX_SET_CAP => {
+                caps()[i[2] as usize] = i[3] as core::ffi::c_long;
+                caps()[i[2] as usize] as i32
+            }
             EE_SCREENS_SEPX_LOS => {
                 let t = ee_sim::world::view::WorldRead::begin();
                 let pl = ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(i[0] as usize));
