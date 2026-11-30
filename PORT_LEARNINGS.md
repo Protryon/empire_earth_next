@@ -44670,9 +44670,9 @@ is left in the lane's units calls C++ objects.
 ## The game core lane, round 23: the server, message and action families without vtables, seven destructor-only managers devirtualized (branch rust-core23, 2026-11-29)
 
 The lead and two forks, one at a time: A did the server family, B the message family. port_metrics origin/rust
-(47576781c) -> HEAD: -423 C++ lines and the compiled files unchanged (60,016 / 56 -> 59,593 / 56). The other measures:
-code -303, shim -273, logic -30, extern_c +26, unsafe +86, layout +5, Rust +778. EEServer.cpp went from 522 to 287
-lines, EEMessage.cpp from 563 to 476, EETestFixture.cpp from 836 to 835. The round fell short of the brief's -1,500,
+(6b8bf9a91) -> HEAD: -416 C++ lines and the compiled files unchanged (58,243 / 47 -> 57,827 / 47). The other measures:
+code -297, shim -267, logic -30, extern_c +26, unsafe +86, layout +5, Rust +778. EEServer.cpp went from 521 to 286
+lines, EEMessage.cpp from 562 to 475, EETestFixture.cpp from 816 to 815. The round fell short of the brief's -1,500,
 and neither EEMessage.cpp nor EEServer.cpp was deleted: what is left in both are host cases on C++ objects. The
 families this round took:
 
@@ -44713,7 +44713,7 @@ What the round learned:
   clippy (items_after_test_module).
 - **Behaviour**: none intended. The oracle is identical, and the LAN game and nettest pass.
 
-Gates on 90df9e2c0, the round merged with origin/rust 47576781c:
+The full set on 90df9e2c0 (the round merged with origin/rust 47576781c):
 
 | Check | Result |
 |---|---|
@@ -44758,6 +44758,15 @@ Gates on 90df9e2c0, the round merged with origin/rust 47576781c:
   typeid name, so folding a subclass into its base (EESEUICCommandUnits, EESEUICTriggerSelectUnits) changes exactly
   those lines: re-baseline expected.txt after checking that a name swap is the only difference. A globals count
   test (globals.rs symbols_are_msvc_names) likewise counts the exported pointers.
+
+
+Then origin/rust moved twice (0c8aff4d9: PR #6 and LLE/UI 8; 6b8bf9a91: scenario/RTS 3) and was merged again; two
+callers on its side of host ops this round removed (ai_host.rs SsMsgExecute/LcMsgDereference, rts physics.rs
+LcMsgDereference) now call nemsg.rs, and its unused `cpp_direct::sc_cam_cos` went. On that tip: the headers current,
+both builds 0 unresolved / 0 duplicates, the oracle seeds 2-7 identical, the rust gate PASS (one run failed
+ee_won_lobby `lobbyrun::tests::exit_suspend_resume_start`, a test-order flake: the package passed alone, the rerun
+passed), sim_editor PASS, nettest 7/7 exit 0 with both goldens equal, gates.sh GATES PASS (tour, ai-game time-cap
+alive_computers [2, 3] classic_lua x2, lan-game).
 
 ## The player/tech lane, round 8: the area effects, the civilization and the Lua AI's hosts in Rust (ee_game screens ae_direct.rs, civ_direct2.rs, path_host.rs, continent_host.rs, ai_host.rs; ee_sim units player_civ.rs, ai units_native.rs; branch rust-playertech8, 2026-11-29)
 
