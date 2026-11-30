@@ -41,7 +41,6 @@ public:
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::RadioIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
     virtual bool GetTabable() const { return this->SubCall(EeUiButtonCall::RadioTabable) != 0; } // 0x1005fc88: not a push button
-    virtual unsigned long GetType() const { return kControlTypeRadioButton; }
     // Sets the pressed bitmap shown while checked
     void SetDownCheckedBitmap(GEBitmap* inBitmap) { this->SubCall(EeUiButtonCall::RadioSetDownChecked, (intptr_t)inBitmap); }
     // Sets the pressed bitmap shown while unchecked

@@ -54,7 +54,6 @@ public:
         return ee_screens_upgrade_help(EEUIBUpgradeCall(const_cast<EEUIBUpgrade*>(this), &outString).Ptr());
     }
     // Marks the button and its cost label dirty
-    virtual void SetDirty(bool inDirty) { ee_screens_upb_set_dirty((uintptr_t)this, inDirty); }
     void UpdateCost(const UWideString& inText) { ee_screens_upgrade_update_cost(EEUIBUpgradeCall(this, const_cast<UWideString*>(&inText)).Ptr()); }
     // Presses the button unless the improvement is unavailable, and updates the help text
     virtual void ButtonDown() { ee_screens_upb_button_down((uintptr_t)this); }

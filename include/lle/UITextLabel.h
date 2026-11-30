@@ -36,7 +36,6 @@ public:
     void SetAlignment(unsigned long inAlignment) { this->Call(EeUiLabelCall::SetAlignment, inAlignment); }
     void SetFitRectToText(bool inFit) { this->Call(EeUiLabelCall::SetFitRectToText, inFit); }
     virtual void SetLocation(const GE2DPoint& inLocation) { this->Call(EeUiLabelCall::SetLocation, 0, 0, inLocation.GetX(), inLocation.GetY()); }
-    virtual void SetRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiLabelCall::SetRectangle, inRectangle); }
     void SetStartingDisplayLine(unsigned long inLine) { this->Call(EeUiLabelCall::SetStartingDisplayLine, inLine); }
     void SetScrollBarBgOpacity(float inOpacity) { this->Call(EeUiLabelCall::SetScrollBarBgOpacity, 0, 0, inOpacity); }
     void SetText(const UWideString& inText) { this->SetText(inText, true); }

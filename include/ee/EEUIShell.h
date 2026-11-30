@@ -91,7 +91,6 @@ public:
     {
         return EE_SHELL_IS(MOUSE_MOVE) ? (long)EE_SHELL_TO(MOUSE_MOVE, 0, 0, PointF(inLocation).f) : B::MouseMove(inLocation);
     }
-    void SetDirty(bool inDirty) { EE_SHELL_IS(SET_DIRTY) ? (void)EE_SHELL_TO(SET_DIRTY, inDirty) : B::SetDirty(inDirty); }
     bool GetTabable() const { return EE_SHELL_IS(GET_TABABLE) ? EE_SHELL_TO(GET_TABABLE) != 0 : B::GetTabable(); }
     bool GetHelpString(UWideString& outString) const
     {
@@ -112,7 +111,7 @@ public:
         case EE_SCREENS_SV_TABBED_TO: B::TabbedTo(); return 0;
         case EE_SCREENS_SV_TABBED_FROM: B::TabbedFrom(); return 0;
         case EE_SCREENS_SV_MOUSE_MOVE: return B::MouseMove(GE2DPoint(ioF[0], ioF[1]));
-        case EE_SCREENS_SV_SET_DIRTY: B::SetDirty(inA != 0); return 0;
+        case EE_SCREENS_SV_SET_DIRTY: this->UIControl::Call(EeUiControlCall::SetDirty, inA != 0); return 0;
         case EE_SCREENS_SV_GET_TABABLE: return B::GetTabable();
         case EE_SCREENS_SV_HELP_STRING: return B::GetHelpString(*reinterpret_cast<UWideString*>(inA));
         default: return static_cast<D*>(this)->Extra(inVirtual, inA, inB, false);

@@ -173,14 +173,19 @@ impl EeUiControlKind {
         false
     }
 
+    /// Whether the control is the game's (a game class or a shell: the game's Rust may override its members).
+    pub fn is_game(self) -> bool {
+        self as u8 >= EeUiControlKind::RustControl as u8
+    }
+
     /// Whether the control is a shell (`EEUIShell`).
     pub fn is_shell(self) -> bool {
         self as u8 >= EeUiControlKind::ShellButton as u8
     }
 }
 
-/// The once-virtual members a control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) overrides of
-/// the toolkit members no toolkit class overrides.
+/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
+/// game's controls' overrides of toolkit members.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiControlSlot {
@@ -194,6 +199,8 @@ pub enum EeUiControlSlot {
     ChangeRange = 3,
     /// `UIEditBox::ProcessEnterKey()`.
     ProcessEnterKey = 4,
+    /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
+    SetDirty = 5,
 }
 
 /// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the C++
@@ -221,7 +228,50 @@ pub unsafe extern "C" fn ee_ui_control_kind_virt(
 ) -> bool {
     // SAFETY: the contract
     let kind = unsafe { (*fields).mControlKind };
-    kind.is_shell() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
+    kind.is_game() && CONTROL_KINDS.get().is_some_and(|f| f(kind, control, slot, a))
+}
+
+/// `UIControl::GetType()` by the kind (once a virtual: the check boxes and the radio button answered their own type;
+/// LLE/UI round 10).
+///
+/// # Safety
+/// `fields` a live control's record.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_type(fields: *const EeUiControlFields) -> c_ulong {
+    use crate::ids::UIControlType as T;
+    use EeUiControlKind as K;
+    // SAFETY: the contract
+    let r = unsafe { &*fields };
+    let k = r.mControlKind;
+    if k.is_a(K::TriStateCheckBox) {
+        T::kControlTypeTriStateCheckBox as c_ulong
+    } else if k.is_a(K::CheckBox) {
+        T::kControlTypeCheckBox as c_ulong
+    } else if k.is_a(K::RadioButton) {
+        T::kControlTypeRadioButton as c_ulong
+    } else {
+        r.mControlType
+    }
+}
+
+/// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the
+/// rectangle in `UIF4`'s order.
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
+#[no_mangle]
+pub unsafe extern "C" fn ee_ui_control_set_rectangle(fields: *mut EeUiControlFields, control: *mut c_void, f: *mut f32) {
+    // SAFETY: the contract
+    if unsafe { (*fields).mControlKind }.is_a(EeUiControlKind::TextLabel) {
+        // SAFETY: four floats
+        let mut v = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
+        let label = crate::labelobj::EeUiLabelCall::SetRectangle;
+        if crate::direct::label_call_f(control, label, 0, 0, &mut v).is_some() {
+            return;
+        }
+    }
+    // SAFETY: the contract
+    unsafe { ee_ui_control_call(fields, EeUiControlCall::SetRectangle, 0, 0, f) };
 }
 
 /// Whether the control (its record) is a `class` (`dynamic_cast`'s answer, by the kind).

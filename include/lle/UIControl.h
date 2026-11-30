@@ -64,7 +64,8 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     unsigned long GetStringTableID() const { return this->mStringTableID; }
     virtual bool GetTabable() const { return true; }
     UIEvent* GetTriggerEvent(unsigned long inEvent) { return (UIEvent*)this->Call(EeUiControlCall::TriggerEvent, inEvent); }
-    virtual unsigned long GetType() const { return this->mControlType; }
+    // the control's type (by its kind: the check boxes and the radio button answer their own, ee_ui controlobj.rs)
+    unsigned long GetType() const { return ee_ui_control_type(this); }
     unsigned long GetWidth() const { return UMFloor(this->GetRectangle().GetWidth() + 1.0f); }
     virtual long MouseLButtonDown() = 0;    // slot 0x34
     virtual long MouseLButtonUp() = 0;
@@ -83,10 +84,12 @@ public:   // (public: the toolkit's shims, UIControl.cpp)
     static void SetBorderColors(const GEColor& inDark, const GEColor& inLight) { ee_ui_set_border_colors(UIF4(inDark), UIF4(inLight)); }
     void SetBorderOpacity(float inOpacity) { this->mBorderOpacity = inOpacity; }
     void SetBorderThickness(unsigned long inThickness) { this->Call(EeUiControlCall::SetBorderThickness, inThickness); }
-    virtual void SetDirty(bool inDirty) { this->Call(EeUiControlCall::SetDirty, inDirty); }
+    // (the upgrade buttons' and the shells' their own: by the kind)
+    void SetDirty(bool inDirty) { this->KindVirt(EeUiControlSlot::SetDirty, inDirty) || this->Call(EeUiControlCall::SetDirty, inDirty); }
     void SetDisplayMode(unsigned long inMode) { this->Call(EeUiControlCall::SetDisplayMode, inMode); }
     virtual void SetLocation(const GE2DPoint& inLocation) { this->Call(EeUiControlCall::SetLocation, 0, 0, UIF4(inLocation)); }
-    virtual void SetRectangle(const GERectangle& inRectangle) { this->CallRect(EeUiControlCall::SetRectangle, inRectangle); }
+    // (a text label's its own: by the kind, ee_ui controlobj.rs)
+    void SetRectangle(const GERectangle& inRectangle) { ee_ui_control_set_rectangle(this, this, UIF4(inRectangle)); }
     void SetStringTableID(unsigned long inID) { this->mStringTableID = inID; }
     void SetTriggerEvent(unsigned long inEvent, UIEvent* inTriggerEvent) { this->Call(EeUiControlCall::SetTrigger, inEvent, (intptr_t)inTriggerEvent); }
     // Returns whether Shift is held or was just pressed

@@ -160,9 +160,9 @@ pub(crate) fn form_virt(
 }
 
 /// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,
-/// `UISlider::ChangeRange` and `UIEditBox::ProcessEnterKey` are plain members that ask the control's kind, ee_ui
-/// controlobj.rs `EeUiControlKind`): a shell's are its Rust kind's when its override mask has them; whether the
-/// override ran (else the toolkit class's body runs).
+/// `UISlider::ChangeRange`, `UIEditBox::ProcessEnterKey` and `UIControl::SetDirty` are plain members that ask the
+/// control's kind, ee_ui controlobj.rs `EeUiControlKind`): the upgrade buttons' `SetDirty`, and a shell's are its
+/// Rust kind's when its override mask has them; whether the override ran (else the toolkit class's body runs).
 #[cfg(not(test))]
 pub(crate) fn control_virt(
     kind: ee_ui::controlobj::EeUiControlKind,
@@ -172,6 +172,11 @@ pub(crate) fn control_virt(
 ) -> bool {
     use crate::screens::shells as sh;
     use ee_ui::controlobj::EeUiControlSlot as S;
+    use ee_ui::controlobj::EeUiControlKind as K;
+    if slot == S::SetDirty && kind.is_a(K::Upgrade) {
+        crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(control as usize, a != 0);
+        return true;
+    }
     if !kind.is_shell() {
         return false;
     }
@@ -181,6 +186,7 @@ pub(crate) fn control_virt(
         S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
         S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
         S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
+        S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
     };
     crate::screens::shells_ffi::virt_of(control, v, a as i64, 0).is_some()
 }

@@ -8,8 +8,8 @@
 #include <stddef.h>
 #include "rust/ui/records.h"
 
-/// The once-virtual members a control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) overrides of
-/// the toolkit members no toolkit class overrides.
+/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
+/// game's controls' overrides of toolkit members.
 enum class EeUiControlSlot : uint32_t {
   /// `UIRadioButton::Check()`.
   Check = 0,
@@ -21,6 +21,8 @@ enum class EeUiControlSlot : uint32_t {
   ChangeRange = 3,
   /// `UIEditBox::ProcessEnterKey()`.
   ProcessEnterKey = 4,
+  /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
+  SetDirty = 5,
 };
 
 /// The inward calls (the C++ class's methods that forward here).
@@ -88,6 +90,22 @@ bool ee_ui_control_kind_virt(const EeUiControlFields *fields,
                              void *control,
                              EeUiControlSlot slot,
                              ptrdiff_t a);
+
+/// `UIControl::GetType()` by the kind (once a virtual: the check boxes and the radio button answered their own type;
+/// LLE/UI round 10).
+///
+/// # Safety
+/// `fields` a live control's record.
+unsigned long ee_ui_control_type(const EeUiControlFields *fields);
+
+/// `UIControl::SetRectangle(f)` by the kind (once a virtual: the text label's sets its own; LLE/UI round 10). `f` the
+/// rectangle in `UIF4`'s order.
+///
+/// # Safety
+/// `fields` the live control's record, `control` the control (`UIControl*`), `f` four floats.
+void ee_ui_control_set_rectangle(EeUiControlFields *fields,
+                                 void *control,
+                                 float *f);
 
 /// Whether the control (its record) is a `class` (`dynamic_cast`'s answer, by the kind).
 ///

@@ -34,7 +34,6 @@ public:
     virtual long DrawTextA() { return (long)this->SubCall(EeUiButtonCall::CheckDrawText); }
     bool GetIsChecked() const { return this->SubCall(EeUiButtonCall::CheckIsChecked) != 0; }
     UITextLabel* GetTextLabel() const { return (UITextLabel*)this->SubCall(EeUiButtonCall::TextLabel); }
-    virtual unsigned long GetType() const { return kControlTypeCheckBox; }
     // Checks or unchecks the box (unless disabled), swapping its bitmaps and firing the checked or unchecked trigger
     void SetChecked(bool inChecked) { this->SubCall(EeUiButtonCall::CheckSetChecked, inChecked); }
     // Moves the check box and its label
