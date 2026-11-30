@@ -25,7 +25,8 @@
 #include <stdint.h>
 #include <stddef.h>
 
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 class EEUnit;
 class EEComplexUnit;
 
@@ -37,7 +38,6 @@ RTSUnit* RTSResolveUnitID(uint32_t inUnitID);  // NULL for none (0xffffffff) or 
 // address is its RTSUnit's and the incomplete classes cast without their definitions. T: RTSUnit, EEUnit or
 // EEComplexUnit only.
 uint32_t EEUnitHandleID(const RTSUnit* inUnit);
-inline uint32_t EEUnitHandleID(const EEUnit* inUnit) { return EEUnitHandleID(reinterpret_cast<const RTSUnit*>(inUnit)); }
 inline uint32_t EEUnitHandleID(const EEComplexUnit* inUnit) { return EEUnitHandleID(reinterpret_cast<const RTSUnit*>(inUnit)); }
 template <class T> T* EEUnitHandleResolved(uint32_t inUnitID) { return reinterpret_cast<T*>(RTSResolveUnitID(inUnitID)); }
 template <class T> void EEUnitHandleResolve(uint32_t inUnitID, T*& outUnit) { outUnit = EEUnitHandleResolved<T>(inUnitID); }

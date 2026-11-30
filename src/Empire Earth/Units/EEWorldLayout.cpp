@@ -89,7 +89,7 @@ void EEWorldLayoutRegister()
     static_assert(std::is_standard_layout<EECPPlacement>::value && sizeof(EECPPlacement) == sizeof(EeCpPlacementObj), "EECPPlacement is EeCpPlacementObj");
     // the Rust heads (ee_sim world heads.rs): every record base one declares, as this compiler placed it
     const EeRecordBase theBases[] = {
-        EE_RECORD_BASE(RTSUnit, EeUnitsRtsUnitFields),
+        EE_RECORD_BASE(EEUnit, EeUnitsRtsUnitFields),
         EE_RECORD_BASE(EEUnit, EeUnitsUnitFields),
         EE_RECORD_BASE(EEComplexUnit, EeUnitsComplexUnitFields),
         EE_RECORD_BASE(EEUnitClass, EeUnitsUnitClassFields),

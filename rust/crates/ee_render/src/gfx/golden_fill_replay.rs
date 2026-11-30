@@ -44,8 +44,8 @@ where
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FUnit {
-    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
-    pub(crate) counter: [usize; 2],
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    pub(crate) counter: usize,
     pub(crate) rts: EeUnitsRtsUnitFields,
     pub(crate) fields: EeUnitsUnitFields,
     pub(crate) complex: EeUnitsComplexUnitFields,

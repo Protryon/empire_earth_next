@@ -995,8 +995,6 @@ void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { in
 RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
-void ee_rtswcpp_unit_reference(RTSUnit* inUnit) { inUnit->Reference(); }
-void ee_rtswcpp_unit_dereference(RTSUnit* inUnit) { inUnit->Dereference(); }
 }
 
 // ------------------------------------------------------------------------- the world bodies' C++ (gamecpp world.rs)

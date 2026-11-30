@@ -96,6 +96,10 @@ void EEUnitStoreMoved(const void* inModel)
 #include "rust/sim/cp.h"
 #include "rust/game/rts.h"
 #include "rust/base/util.h"
+#include "ee/EESaveGameFiles.h"
+#include "ee/EEComplexDoppelganger.h"
+#include "ee/EEAIArea.h"
+#include "ee/EEHerd.h"
 // Original cdecl sight-map family, retained as link calls (no helper implementations).
 extern bool gSightUpdatesEnabled;           // 0x4c76ec (storage: ee_game gamecpp globals.rs)
 
@@ -366,7 +370,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_AFFECTING_SIZE: return (int64_t)theUnit->mAffectingAreaEffects.mCount;
     case EE_UNITS_CU_DUMP_AFFECTING: ee_screens_ae_dump(theUnit->mAffectingAreaEffects.mItems[(size_t)inB], theFile); return 0;
     case EE_UNITS_CU_DUMP_AREA_EFFECT: ee_screens_ae_dump(theUnit->mAreaEffects.mItems[(size_t)inB], theFile); return 0;
-    case EE_UNITS_CU_DESCRIBE_BASE: theUnit->EEUnit::Describe(sCuText = UWideString()); return 0;
+    case EE_UNITS_CU_DESCRIBE_BASE: ee_units_eu_describe(theUnit, &(sCuText = UWideString()), false); return 0;
     case EE_UNITS_CU_DESCRIBE_APPEND: *EECuObject<UWideString>(inA) += sCuText; return 0;
     case EE_UNITS_CU_DESCRIBE_ACTION: sprintf(sCuText, "act %s:", (const char*)ee_units_script_action_name((uint32_t)theUnit->mCommand->mType)); return 0;
     case EE_UNITS_CU_DESCRIBE_COLLISION: sprintf(sCuText, "coll %d", theUnit->mCollisionState); return 0;
@@ -444,7 +448,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_COPY_WAYPOINTS: theUnit->mWaypoints = theOther->mWaypoints; return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: ee_screens_ael_assign(&theOther->mAreaEffects, &theOther->mAreaEffects); return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AFFECTING: ee_screens_ael_assign(&theOther->mAffectingAreaEffects, &theOther->mAffectingAreaEffects); return 0;
-    case EE_UNITS_CU_UNIT_COPY_FROM: theUnit->EEUnit::CopyFrom(EECuObject<RTSUnit>(inA)); return 0;
+    case EE_UNITS_CU_UNIT_COPY_FROM: ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, theUnit, EECuObject<RTSUnit>(inA), 0, 0); return 0;
     // ResetEEComplexUnit's
     case EE_UNITS_CU_RESET_WAYPOINTS: theUnit->mWaypoints.clear(); return 0;
     case EE_UNITS_CU_RESET_GOAL_QUEUES: theUnit->mGoalQueues.clear(); return 0;
@@ -459,7 +463,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_DELETE_ORBITALS: delete[] theUnit->mOrbitals; return 0;
     case EE_UNITS_CU_DELETE_WHEEL: delete theUnit->mWheels[inB]; return 0;
     case EE_UNITS_CU_DELETE_WHEELS: delete[] theUnit->mWheels; return 0;
-    case EE_UNITS_CU_UNIT_FREE_NODE: theUnit->EEUnit::FreeNode(); return 0;
+    case EE_UNITS_CU_UNIT_FREE_NODE: ee_rts_unit_free_node(theUnit); return 0;
     // ClearGoals'
     case EE_UNITS_CU_QUEUE_ABANDON_FRONT: theUnit->mGoalQueues[(size_t)inB].GetFront()->Abandon(theUnit); return 0;
     case EE_UNITS_CU_QUEUE_POP_FRONT_GOAL: (theUnit->mGoalQueues[(size_t)inB]).GoalOp(4, 0, NULL); return 0;
@@ -493,7 +497,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_AFFECTING_CHECKSUM: return ee_screens_ae_checksum(theUnit->mAffectingAreaEffects.mItems[(size_t)inB]);
     case EE_UNITS_CU_AREA_EFFECT_COUNT: return (int64_t)theUnit->mAreaEffects.mCount;
     case EE_UNITS_CU_AREA_EFFECT_CHECKSUM: return ee_screens_ae_checksum(theUnit->mAreaEffects.mItems[(size_t)inB]);
-    case EE_UNITS_CU_UNIT_CHECKSUM: return theUnit->EEUnit::GetChecksum((unsigned long)inB);
+    case EE_UNITS_CU_UNIT_CHECKSUM: return 0;   // EEUnit::GetChecksum
     // Init's
     case EE_UNITS_CU_UNIT_INIT: theUnit->EEUnit::Init(theClass, EECuObject<EEPlayer>((uint64_t)inB)); return 0;
     case EE_UNITS_CU_INIT_COLLIDABLE: theUnit->mIsCollidable = theClass->mIsCollidable && (!(theClass->mDomains & kMovementAir) || theClass->FliesOver()) && !theClass->mIsProjectile && theClass->mUnitType != kUnitTypeWaypoint; return 0;
@@ -648,23 +652,6 @@ void EEComplexUnit::SetBuilt(long inIsBuilt, long inUpdateSight, long inLoadButt
 EETown* EEComplexUnit::FindNearestTown() { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, this, 0, 0, 0))); }
 float EEComplexUnit::DistanceSquaredToTileXY(long inTileX, long inTileY) { return ee_units_cu_distance_squared_to_tile(&this->mPhysicalModel.GetLocation().mMatrix, inTileX, inTileY); }
 void EEComplexUnit::SetDisabled(bool inAway, long inReason) { ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, this, inAway, inReason, 0); }
-void EEComplexUnit::Invalidate() { ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, this, 0, 0, 0); }
-void EEComplexUnit::CopyFrom(RTSUnit* inUnit) { ee_units_cu_body(EE_UNITS_CU_DO_COPY_FROM, this, (int64_t)(uintptr_t)EEUnitCast<EEComplexUnit>(inUnit), (int64_t)(uintptr_t)inUnit, 0); }
-void EEComplexUnit::Describe(UWideString& ioString) { ee_units_cu_describe(this, &ioString); }
-void EEComplexUnit::Clear() { ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, this, NULL, 0); }
-long EEComplexUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)ee_units_dop_repair_pointers(this, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-void EEComplexUnit::FreeNode() { ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, this, 0, 0, 0); }
-void EEComplexUnit::LastDereference() { ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, this, NULL, 0); }
-void EEComplexUnit::SightOn(unsigned long inX, unsigned long inY) { ee_units_sight((uint64_t)(uintptr_t)this, (uint32_t)inX, (uint32_t)inY, 1); }
-void EEComplexUnit::OutOfSynchDump(FILE* inFile, unsigned long inFlags) { ee_units_cu_out_of_synch_dump(this, inFile); }
-bool EEComplexUnit::IsPassableBy(EEComplexUnit* inUnit) { return ee_units_cu_body(EE_UNITS_CU_DO_IS_PASSABLE_BY, this, (int64_t)(uintptr_t)inUnit, 0, 0) != 0; }
-long EEComplexUnit::GetChecksum(unsigned long inFlags) { return (long)ee_units_cu_body(EE_UNITS_CU_DO_GET_CHECKSUM, this, inFlags, 0, 0); }
-EETileCoordinate EEComplexUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, this, inFlag, inRange, 0)); }
-void EEComplexUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_cu_body(EE_UNITS_CU_DO_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0); }
-void EEComplexUnit::LoadMedia(bool inIsFoundation) { ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, this, inIsFoundation, 0, 0); }
-void EEComplexUnit::SightOff(unsigned long inX, unsigned long inY) { ee_units_sight((uint64_t)(uintptr_t)this, (uint32_t)inX, (uint32_t)inY, 0); }
-long EEComplexUnit::FinishLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, this, inMajorVersion, inMinorVersion); }
-void EEComplexUnit::SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY) { ee_units_cu_sight_moved(this, (long)inOldX, (long)inOldY, (long)inNewX, (long)inNewY); }
 EEComplexUnit::EEComplexUnit() { this->mAreaEffects = EeAreaEffectList(); this->mAffectingAreaEffects = EeAreaEffectList(); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, static_cast<EEUnit*>(this), NULL, 0, 0); }
 EEComplexUnit::~EEComplexUnit() { this->FreeNode(); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); }   // the area-effect lists, the containers' storage (Rust arrays)
 
@@ -745,17 +732,23 @@ EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPla
     return theUnit;
 }
 
-// Returns the centre of the unit's tile at ground height
-void EEUnit::GetPosition(GE3DPoint& outPosition) { outPosition = GE3DPoint(this->mTileX + 0.5f, this->mTileY + 0.5f, this->mTile->mHeight); }
-
-// Turns the loaded health fraction into hit points (at least 1 if the fraction was not 0; port, R5b.4 round 27:
-// ee_units unit_load.rs finish_hit_points over the record); returns 0
-long EEUnit::FinishLoad(long, long)
+// The unit's position: a complex unit's model's, else the centre of its tile at ground height
+void EEUnit::GetPosition(GE3DPoint& outPosition)
 {
-    if (this->mUnitClass != NULL)
-        ee_units_unit_finish_hit_points(this, this->mStats->mMaxHitPoints);
-    return 0;
+    if (EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this))
+        theComplex->mPhysicalModel.GetLocation().GetPosition(outPosition);
+    else
+        outPosition = GE3DPoint(this->mTileX + 0.5f, this->mTileY + 0.5f, this->mTile->mHeight);
 }
+
+// The unit's model: a complex foundation's is its player's foundation graphic
+EEModel* EEUnit::GetModel()
+{
+    EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this);
+    return theComplex != NULL && theComplex->mIsFoundation ? EEGetPlayerClassGraphic(this->GetPlayer(), this->GetUnitClass()) : this->mStats->mModel;
+}
+
+bool EEUnit::IsFoundation() { EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this); return theComplex != NULL && theComplex->mIsFoundation; }
 
 // Describe's and DescribeLong's text (their theString; TakeHit's and Kill's locals are the Rust bodies')
 static UWideString sEuText;
@@ -819,7 +812,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EUM_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theUnit->mPlayer->mPlayerID, theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_DEACTIVATE: gWorld.DeactivateUnit(theUnit->mComplexUnit); return 0;
-    case EE_UNITS_EUM_RTS_INVALIDATE: theUnit->RTSUnit::Invalidate(); return 0;
+    case EE_UNITS_EUM_RTS_INVALIDATE: ee_rts_unit_invalidate(theUnit); return 0;
     case EE_UNITS_EUM_INITIALIZE: theUnit->Initialize((long)inB); return 0;
     case EE_UNITS_EUM_FOREST: return EEObj(gContinentManager.GetForestAt(theUnit));
     case EE_UNITS_EUM_FOREST_DUE: return EEEuObject<EEAIForest>(inA)->GetNextRenewal() <= gPhysics->mGameTime;
@@ -835,13 +828,13 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EUM_DELETE: delete theUnit; return 0;
     // eu_describe.rs's (sEuText: the originals' theString)
     case EE_UNITS_EUM_TEXT_NEW: sEuText = UWideString(); return 0;
-    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE: theUnit->RTSUnit::Describe(sEuText); return 0;
+    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE: sEuText += ee_rts_unit_describe(theUnit, false); return 0;
     case EE_UNITS_EUM_TEXT_APPEND: *EEEuObject<UWideString>(inA) += sEuText; return 0;
     case EE_UNITS_EUM_TEXT_RESOURCE: sprintf(sEuText, "res %ld / %ld:", theUnit->mResourceType, theUnit->mResourceAmount); return 0;
     case EE_UNITS_EUM_TEXT_OBJECT: sprintf(sEuText, "obj %ld:", theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_TEXT_HIT_POINTS: sprintf(sEuText, "hp %ld:", theUnit->mHitPoints); return 0;
     case EE_UNITS_EUM_TEXT_SIMPLE: sprintf(sEuText, "\n======] SIMPLE UNIT [======\n"); return 0;
-    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG: theUnit->RTSUnit::DescribeLong(sEuText); return 0;
+    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG: sEuText += ee_rts_unit_describe(theUnit, true); return 0;
     case EE_UNITS_EUM_TEXT_CLASS: sprintf(sEuText, "Object Type and Name: %ld, %s\n", theUnit->mUnitClass->mUnitType, (const char*)theUnit->mUnitClass->mName); return 0;
     case EE_UNITS_EUM_TEXT_RESOURCE_LONG: sprintf(sEuText, "Resource Type/Amount:%ld / %ld\n", theUnit->mResourceType, theUnit->mResourceAmount); return 0;
     case EE_UNITS_EUM_TEXT_HEALTH: sprintf(sEuText, "Health: %ld / %ld (%.2f%%)\n", theUnit->mHitPoints, theUnit->mStats->mMaxHitPoints, (float)theUnit->mHitPoints / (float)theUnit->mStats->mMaxHitPoints); return 0;
@@ -849,26 +842,33 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     }
 }
 
-// Returns whether inUnit may pass the unit: non-blocking units, dead non-resources, and wood for forest-crossing units
-bool EEUnit::IsPassableBy(EEComplexUnit* inUnit)
-{
-    return !this->mUnitClass->mBlocksTile || (this->mHitPoints == 0 && this->mUnitClass->mCategory != kUnitCategoryResource) || (this->mUnitClass->mResourceType == kResourceWood && inUnit != NULL && (bool)((inUnit->mStats->mTerrainMask >> 14) & 1));
-}
 
 // out of line from ee/EEUnit.h (its Rust function headers stay out of it)
-EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); }
-void EEUnit::CopyFrom(RTSUnit* inUnit) { ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, this, inUnit, 0, 0); }
-void EEUnit::Describe(UWideString& ioString) { ee_units_eu_describe(this, &ioString, false); }
-void EEUnit::DescribeLong(UWideString& ioString) { ee_units_eu_describe(this, &ioString, true); }
-void EEUnit::Clear() { ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, this, NULL, 0, 0); }
-void EEUnit::LastDereference() { ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, this, NULL, 0, 0); }
+// EEUnit's, then RTSUnit's (0x23d909): an RTSUnit again (ee/EEUnitKind.h), asserts it was invalidated, out of the
+// unit store (it reads this object's records: none outlives it), the tile node deleted
+EEUnit::~EEUnit()
+{
+    ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0);
+    this->mObjectKind.mValue = 0;
+    ESVERIFY_AT(this->mIsValid == false, 62);
+    ee_units_store_remove_object((uint64_t)(uintptr_t)this);
+    delete this->mTileNode;
+}
 void EEUnit::Remove(bool inUnloadInBackground) { ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, this, NULL, inUnloadInBackground, 0); }
 bool EEUnit::UpdateHidden() { return ee_units_update_hidden((uint64_t)(uintptr_t)this); }
-EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, this, inFlag, inRange, 0)); }
-void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_eu_body(EE_UNITS_EU_DO_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0); }
-void EEUnit::LoadMedia(bool inIsFoundation) { ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, this, NULL, inIsFoundation, 0); }
 void EEUnit::TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode) { ee_units_eu_take_hit(this, inAttacker, inDamage, (uint32_t)inPlayerNumber, inMode); }
-EEUnit::EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
+// the slots by kind (ee_sim units unit_calls.rs; RTSUnit's in RTSUnit.cpp)
+void EEUnit::SightOn(unsigned long inX, unsigned long inY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_ON, this, inX, inY, 0, 0); }
+void EEUnit::SightOff(unsigned long inX, unsigned long inY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF, this, inX, inY, 0, 0); }
+void EEUnit::SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_MOVED, this, inOldX, inOldY, inNewX, inNewY); }
+void EEUnit::OutOfSynchDump(FILE* inFile, unsigned long inFlags) { ee_units_unit_call(EE_UNITS_VC_OUT_OF_SYNCH_DUMP, this, (int64_t)(uintptr_t)inFile, inFlags, 0, 0); }
+bool EEUnit::IsPassableBy(EEComplexUnit* inUnit) { return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, this, (int64_t)(uintptr_t)inUnit, 0, 0, 0) != 0; }
+long EEUnit::GetChecksum(unsigned long inFlags) { return (long)ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, this, inFlags, 0, 0, 0); }
+EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, this, inFlag, inRange, 0, 0)); }
+void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_unit_call(EE_UNITS_VC_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0, 0); }
+void EEUnit::LoadMedia(bool inIsFoundation) { ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, this, inIsFoundation, 0, 0, 0); }
+long EEUnit::FinishLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD, this, inMajorVersion, inMinorVersion, 0, 0); }
+EEUnit::EEUnit() { ee_rts_unit_construct(this); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }   // RTSUnit's body, then EEUnit's
 bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount) { return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
 void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }
 void EEUnit::Init(EEUnitClass* inClass, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_COMPLEX, this, inClass, 0, (int64_t)(uintptr_t)inPlayer); }
@@ -886,8 +886,8 @@ bool gGhostUnitsChanged;                    // 0x563240 (.bss after EEComplexUni
 
 extern GEViewport gViewport;
 
-// ghost_view.rs reads and stores the ghost's record one pointer past the ghost (after the vtable pointer)
-static const bool sGhostFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsGhostFields*>(reinterpret_cast<EEGhostUnit*>(0x1000))) == 0x1000 + sizeof(void*)) || (ESVerify(__FILE__, __LINE__, "the ghost's record follows its vtable pointer"), false);
+// ghost_view.rs reads and stores the ghost's record at the ghost's address (its first base, no vtable)
+static const bool sGhostFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsGhostFields*>(reinterpret_cast<EEGhostUnit*>(0x1000))) == 0x1000) || (ESVerify(__FILE__, __LINE__, "the ghost's record is at its start"), false);
 
 template <class T> static T* EEGhostObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
 
@@ -906,7 +906,7 @@ void EEPreviewPlacement(const GE2DPoint& inLocation) { ee_units_ghost_body(EE_UN
 
 // ghost_scratch_view.rs keeps the scratch values (the gate preview's tiles, the turned transformation, the checksum
 // text): it reads mTransformation right after the record and the checksum's Rust set after its vtable pointer
-static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(void*) + sizeof(EeUnitsGhostFields), "the transformation follows the record");
+static_assert(offsetof(EEGhostUnit, mTransformation) == sizeof(EeUnitsGhostFields), "the transformation follows the record");
 static_assert(offsetof(ESChecksum, mRust) == sizeof(void*), "the checksum's set follows its vtable pointer");
 
 // The C++ of EEGhostUnit's Rust bodies (ee_units ghost_body.rs; EE_UNITS_GHOST_*): one statement of the originals
@@ -929,7 +929,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_LOCK_LEAVE: gWorld.mGhostUnitsLock->Leave(); return 0;
     case EE_UNITS_GHOST_VIEW_CONTAINS: return gViewport.GetViewRectangle().Contains(*theLocation);
     case EE_UNITS_GHOST_SET_CHANGED: gGhostUnitsChanged = inB != 0; return 0;
-    case EE_UNITS_GHOST_GHOST_AT: return (uint64_t)(uintptr_t)(EEGhostUnit*)ee_app_ghost_at((size_t)inB);
     case EE_UNITS_GHOST_POINT_UNIT_OR_TILE: return EEPointUnitOrTile(*theLocation, *EEGhostObject<EETile*>((uint64_t)inB), *EEGhostObject<GE3DPoint>((uint64_t)inC), true);
     case EE_UNITS_GHOST_GET_MODEL: theGhost->GetModel(); return 0;
     case EE_UNITS_GHOST_AIRPORT_TILE_SIZE: return EEUnitClassOfKind<EE_CLASS_KIND_BUILDING>(gUnitClassTable[kUnitTypeAirport])->GetTileSize();
@@ -952,7 +951,6 @@ extern "C" int64_t ee_units_ghost_host(int32_t inOp, void* inGhost, uint64_t inA
     case EE_UNITS_GHOST_M_FREE_CAMERA: return gFreeCamera;
     case EE_UNITS_GHOST_M_SET_CLASS_MEDIA: theGhost->mPlayer->SetUnitClassMedia((long)inB, 0x7f); return 0;
     case EE_UNITS_GHOST_M_POST_LOAD: gDataPreLoading->PostLoadUnitClass(EEGhostObject<EEPlayer>(inA)->mPlayerID, (long)inB); return 0;
-    case EE_UNITS_GHOST_M_SHUTTING_DOWN: return ee_util_shutdown_in_progress() == true;
     case EE_UNITS_GHOST_M_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theGhost->mPlayer->mPlayerID, theGhost->mUnitClass->GetUnitType()); return 0;
     case EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA: theGhost->mPlayer->UnloadUnitClassMedia(theGhost->mUnitClass->GetUnitType()); return 0;
     case EE_UNITS_GHOST_M_READ_ULONG: return EEGhostObject<FSFile>(inA)->Read(*EEGhostObject<unsigned long>((uint64_t)inB));
@@ -1152,4 +1150,173 @@ bool EECombatComputeDamage(int inForm, EEComplexUnit* inUnit, EEUnit* inTarget, 
 {
     return ee_units_cgq_compute_damage(inForm, EEQueryHandleOf(inUnit), EEQueryHandleOf(inTarget), EEObj(inUnit->mUnitClass),
                                        inAttack, inAmmo, inWeapon, inFriendlyFactor, &outAmount);
+}
+
+// ---- was RTSUnit.cpp (RTSUnit folded into EEUnit, units round 19): C:\EEX\RTS Engine\Units\RTSUnit.cpp (__FILE__
+// 0x4ccf20). The lists' bodies are Rust (ee_game rts/units.rs); the shims below are the C++ calls those bodies make.
+// New (R5a.4): the unit registry behind EEUnitHandle (ee/EEUnitHandle.h) is Rust (ee_units): a lock-free radix
+// tree over the id's bits, so any thread may resolve a handle while another thread inserts a unit or runs its
+// last Dereference. Looked up only, never iterated.
+RTSUnit* RTSResolveUnitID(uint32_t inUnitID) { return static_cast<RTSUnit*>(ee_rts_unit_resolve(inUnitID)); }
+
+
+// A handle of a unit without an id resolves to nothing: reported once (such a holder must keep its pointer). The
+// typed halves are ee/EEUnitHandle.h's casts.
+uint32_t EEUnitHandleID(const RTSUnit* inUnit) { return ee_rts_unit_handle_id(inUnit); }
+
+
+// Whether a tile chain's link is the world's dummy head (ee/RTSDummyHeader.h)
+bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
+
+// The shims units.rs calls (UnitsCpp: the unit's side)
+extern "C" {
+RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
+RTSUnit** ee_rtsucpp_head_first_slot(RTSDummyUnit* inHead) { return &inHead->mFirst; }
+RTSUnitLink* ee_rtsucpp_link_new() { return new RTSUnitLink; }
+void ee_rtsucpp_link_delete(RTSUnitLink* inLink) { delete inLink; }
+void ee_rtsucpp_store_linked(RTSUnit* inUnit) { ee_units_store_linked((uint64_t)(uintptr_t)inUnit); }
+void ee_rtsucpp_store_remove(RTSUnit* inUnit) { ee_units_store_remove_object((uint64_t)(uintptr_t)inUnit); }
+void ee_rtsucpp_unregister(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, false); }
+void ee_rtsucpp_register(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, true); }
+EETile* ee_rtsucpp_map_tile(EEMap* inMap, long inX, long inY) { return inMap->GetTile(inX, inY); }
+}
+
+// out of line from ee/RTSUnit.h (its Rust function headers stay out of it)
+// the slots by kind (ee_sim units unit_calls.rs; RTSUnit's own bodies are the Rust calls the hosts make)
+void EEUnit::Invalidate() { ee_units_unit_call(EE_UNITS_VC_INVALIDATE, this, 0, 0, 0, 0); }
+void EEUnit::CopyFrom(RTSUnit* inUnit) { ee_units_unit_call(EE_UNITS_VC_COPY_FROM, this, (int64_t)(uintptr_t)inUnit, 0, 0, 0); }
+void EEUnit::SightOnHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, this, 0, 0, 0, 0); }
+void EEUnit::SightOffHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, this, 0, 0, 0, 0); }
+void EEUnit::Describe(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void EEUnit::DescribeLong(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE_LONG, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void EEUnit::Clear() { ee_units_unit_call(EE_UNITS_VC_CLEAR, this, 0, 0, 0, 0); }
+long EEUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, this, inMajorVersion, inMinorVersion, 0, 0); }
+void EEUnit::FreeNode() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); }
+void EEUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
+void EEUnit::Initialize(long inLinked) { ee_rts_unit_initialize(this, inLinked); }
+void EEUnit::Reset() { ee_rts_unit_reset(this); }
+
+// ---- was EEComplexDoppelganger.cpp (units round 19: the doppelgangers without a vtable; folded in): C:\EEX\Empire
+// Earth\Units\EEComplexDoppelganger.cpp (file name inferred: no __FILE__; the class name), 0x1f1f19..0x1f57d3 (after
+// EEActiveGroup.cpp; EEComplexUnit.cpp follows): a complex unit's doppelganger, then EEComplexUnit's
+// Load/FinishLoad/RepairPointers/Save; and EEDoppelgangerManager.cpp's.
+// RepairPointers's locals (the cargo and research kept, the new turret angles)
+static float* sRepairTurrets;
+
+template <class T> static T* EEDopObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
+
+template <class T> static uint64_t EEDopHandle(T* inObject) { return (uint64_t)(uintptr_t)inObject; }
+
+
+// The C++ of EEComplexUnit::RepairPointers's Rust body (ee_units dop_repair.rs; EE_UNITS_DOP_*): one statement of the
+// original each, in its order; inA an object, inB and inC values
+extern "C" int64_t ee_units_dop_host(int32_t inOp, void* inUnit, uint64_t inA, int64_t inB, int64_t inC)
+{
+    EEComplexUnit* theUnit = static_cast<EEComplexUnit*>(inUnit);
+    EEUnitGoal* theGoal = EEDopObject<EEUnitGoal>(inA);
+    EEComplexUnit* theOther = EEDopObject<EEComplexUnit>(inA);
+    EEComplexDoppelganger* theDop = static_cast<EEComplexDoppelganger*>(inUnit);
+    FSFile* theFile = EEDopObject<FSFile>(inA);
+    EEUnit* theSeen = EEDopObject<EEUnit>(inA);
+    switch (inOp) {
+    case EE_UNITS_DOP_BASE_REPAIR: return 0;   // EEUnit::RepairPointers
+    case EE_UNITS_DOP_GOAL_REPAIR: return theGoal->RepairPointers((unsigned long)inB, (unsigned long)inC);
+    case EE_UNITS_DOP_LOCATION_AUTO: return EELocationGoalCast(theGoal)->GetIsAutoWaypoint() == true;
+    case EE_UNITS_DOP_BUILD_TECH: return (long)static_cast<EEUGRust*>(theGoal)->Field(EE_UNITS_GOAL_BUILD_FIELDS, 1);
+    case EE_UNITS_DOP_IS_LAND_BUILDING: return theUnit->GetUnitClass()->IsLandBuilding();
+    case EE_UNITS_DOP_FIND_LOADED_GHOST: return EEDopHandle(EEFindLoadedGhost((unsigned long)inB));
+    case EE_UNITS_DOP_MODEL_PARTS: return (int64_t)theUnit->GetModel()->GetNumParts();
+    case EE_UNITS_DOP_SCRATCH_TURRETS_NEW: sRepairTurrets = inB == 0 ? NULL : new float[(size_t)inB]; return 0;
+    case EE_UNITS_DOP_SCRATCH_TURRET_SET: sRepairTurrets[(size_t)inB] = UBitsFloat((uint32_t)(inC)); return 0;
+    case EE_UNITS_DOP_TURRETS_DELETE: delete[] theUnit->mTurretAngles; return 0;
+    case EE_UNITS_DOP_TURRETS_ASSIGN: theUnit->mTurretAngles = sRepairTurrets; return 0;
+    case EE_UNITS_DOP_PAST_LAST_FRAME: return theUnit->GetStats()->mModel->mLastFrames[theUnit->mAnimation] <= theUnit->mPhysicalModel.GetFrame();
+    case EE_UNITS_DOP_RESTART_ANIMATION: ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, theUnit, NULL, (int64_t)(theUnit->mStats->mModel->mStartFrames[theUnit->mAnimation])); return 0;
+    case EE_UNITS_DOP_POST_LOAD_TECHNOLOGY: gDataPreLoading->PostLoadTechnology(theUnit->GetPlayer()->mPlayerID, (long)inB); return 0;
+    case EE_UNITS_DOP_OWN_TECH_NODE: return EEDopHandle(theUnit->GetTechTreeNode());
+    case EE_UNITS_DOP_ADD_WONDER: theUnit->GetPlayer()->AddWonder(theUnit, inB != 0); return 0;
+    case EE_UNITS_DOP_BEHAVIOR_GET: return EEDopHandle(EEUnitBehavior::Get((unsigned long)inB));
+    case EE_UNITS_DOP_DEFAULT_BEHAVIOR: return EEDopHandle(EEUnitBehavior::sTable[5]);
+    case EE_UNITS_DOP_TAGS_EXCEEDED: return theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation] != NULL && theUnit->mStats->mModel->mTagPoints[theUnit->mAnimation]->GetNumTagPoints() <= theUnit->mWeaponTagPoint;
+    case EE_UNITS_DOP_AREA_EFFECTS_CLEAR: ee_screens_ael_clear(&theUnit->mAreaEffects); return 0;
+    case EE_UNITS_DOP_AREA_EFFECTS_ITEMS_CLEAR: return 0;   // (after the Clear: empty)
+    case EE_UNITS_DOP_IS_AUTO_WAYPOINT_GOAL: return EELocationGoalCast(theGoal) != NULL && EELocationGoalCast(theGoal)->GetIsAutoWaypoint();
+    // dop_file.rs's
+    // (the fields' reads, writes and copies: Rust over the record, dop_file.rs)
+    case EE_UNITS_DOP_WRITE_MODEL_ID: return theFile->Write((long)theDop->mModel->mMediaIndex);
+    case EE_UNITS_DOP_MODEL_FOUNDATION: theDop->mModel = EEGetPlayerClassGraphic(theOther->GetPlayer(), EEDopObject<EEUnit>((uint64_t)inB)->mUnitClass); return 0;
+    case EE_UNITS_DOP_MODEL_OF: theDop->mModel = theSeen->GetModel(); return 0;
+    case EE_UNITS_DOP_MESH_Z: return UFloatBits(::gWorld.mMap->mTerrainMesh.GetMeshZ(UBitsFloat((uint32_t)(inB)), UBitsFloat((uint32_t)(inC))));
+    case EE_UNITS_DOP_LOAD_MEDIA: theDop->mModel->LoadMedia(); return 0;
+    // dop_load.rs's live state at the first tick
+    case EE_UNITS_DOP_MODEL_PARTS_OR_ZERO: return theUnit->GetModel() != NULL ? (int64_t)theUnit->GetModel()->GetNumParts() : 0;
+    // dop_more.rs's (the doppelganger's Reset, Clear, RepairPointers; the unit's FinishLoad)
+    case EE_UNITS_DOPX_UNLOAD_MODEL: theDop->mModel->UnloadMedia(); return 0;
+    case EE_UNITS_DOPX_MEDIA: return (int64_t)(uintptr_t)EEMedia::Get((unsigned long)inB);
+    case EE_UNITS_DOPX_LOAD_MEDIA: return EEDopObject<EEModel>(inA)->LoadMedia();
+    case EE_UNITS_DOPX_CLAMP_FRAME: theDop->mFrame = min(theDop->mFrame, EEDopObject<EEModel>(inA)->mModel->GetFrameCount() - 1); return 0;
+    case EE_UNITS_DOPX_OLD_FOUNDATION: return theUnit->mIsFoundation = theUnit->GetUnitClass()->IsLandBuilding() && theUnit->GetUnitClass()->GetUnitType() != kUnitTypeFarm && !theUnit->mIsBuilt && theUnit->GetHitPoints() == 1;
+    case EE_UNITS_DOPX_UNLOAD_CLASS_MEDIA: theUnit->GetPlayer()->UnloadUnitClassMedia(theUnit->GetUnitClass()->GetUnitType()); return 0;
+    case EE_UNITS_DOPX_POST_LOAD_CLASS: gDataPreLoading->PostLoadUnitClass(theUnit->GetPlayer()->mPlayerID, theUnit->GetUnitClass()->GetUnitType()); return 0;
+    case EE_UNITS_DOPX_BASE_FINISH_LOAD: return ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD | EE_UNITS_VC_AS_UNIT, theUnit, inB, inC, 0, 0);
+    default: return 0;
+    }
+}
+
+// ---- EEDoppelgangerManager.cpp (folded in, units round 16): the doppelganger pools and their tiles, 0x201fd9..0x20360e
+// (after EEDoppelganger.cpp; EEGhostUnit.cpp follows). vtable 0x446ed8; the pools' template members,
+// EEDoppelganger's/EEComplexDoppelganger's ??_E and the chunk ctors close that unit in first-reference order.
+// obj_fields.rs reads a doppelganger's record at its address (units round 19: no vtable); the complex one's
+// EEDoppelganger is its first base and its own record follows it
+static const bool sDopFieldsChecked = (reinterpret_cast<uintptr_t>(static_cast<EeUnitsDopFields*>(reinterpret_cast<EEDoppelganger*>(0x1000))) == 0x1000
+    && reinterpret_cast<uintptr_t>(static_cast<EEDoppelganger*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000
+    && reinterpret_cast<uintptr_t>(static_cast<EeUnitsComplexDopFields*>(reinterpret_cast<EEComplexDoppelganger*>(0x1000))) == 0x1000 + ((sizeof(EeUnitsDopFields) + alignof(EeUnitsComplexDopFields) - 1) / alignof(EeUnitsComplexDopFields)) * alignof(EeUnitsComplexDopFields))
+    || (ESVerify(__FILE__, __LINE__, "the doppelganger's records are at offset 0 and after it"), false);
+
+// EEDoppelganger's bodies that read its unit, the unit's class or its owner (EEDoppelganger.cpp's; the others are
+// inline in ee/EEComplexDoppelganger.h): a complex one's model and scale are its record's, a simple one's the owner's
+// model of the class and the class's scale
+EEModel* EEDoppelganger::GetModel() { return this->mIsComplex ? this->GetComplexDoppelganger()->mModel : this->GetPlayer()->mUnitClassUpgrades[this->mUnit->mUnitClass->mUnitType]->mModel; }
+
+float EEDoppelganger::GetScale() { return this->mIsComplex ? this->GetComplexDoppelganger()->mScale : this->mUnit->mUnitClass->mScale; }
+
+bool EEDoppelganger::GetIsValid() { return this->mUnit->mIsValid; }
+
+EEPlayer* EEDoppelganger::GetPlayer() { return this->mUnit->mPlayer; }
+
+template <class T> static T* EEDmObject(uint64_t inHandle) { return reinterpret_cast<T*>(static_cast<uintptr_t>(inHandle)); }
+
+// The C++ of EEDoppelgangerManager's Rust bodies (ee_units dm_body.rs; EE_UNITS_DM_*): one statement of the
+// originals each, in their order; inA an object (a doppelganger, a tile, a unit, a player), inB and inC values or a
+// second object. The manager is gDoppelgangerManager, the one there is.
+extern "C" int64_t ee_units_dm_host(int32_t inOp, uint64_t inA, int64_t inB, int64_t inC)
+{
+    EEDoppelgangerManager& theManager = gDoppelgangerManager;
+    EEDoppelganger* theDoppelganger = EEDmObject<EEDoppelganger>(inA);
+    EEMapTile* theTile = EEDmObject<EEMapTile>(inA);
+    EEUnit* theUnit = EEDmObject<EEUnit>(inA);
+    switch (inOp) {
+    case EE_UNITS_DM_NEW: return (uint64_t)(uintptr_t)(inB != 0 ? static_cast<EEDoppelganger*>(theManager.mComplexPool.New()) : theManager.mPool.New());
+    case EE_UNITS_DM_RESTORABLE: ee_gamecpp_state_doppelganger_push(theDoppelganger); return 0;
+    case EE_UNITS_DM_COMPLEX_POOL_DELETE: theManager.mComplexPool.Delete(static_cast<EEComplexDoppelganger*>(theDoppelganger)); return 0;
+    case EE_UNITS_DM_POOL_DELETE: theManager.mPool.Delete(theDoppelganger); return 0;
+    case EE_UNITS_DM_NUM_DOPPELGANGERS: return (int64_t)theTile->GetNumDoppelgangers();
+    case EE_UNITS_DM_DOPPELGANGER_AT: return (uint64_t)(uintptr_t)theTile->mDoppelgangers[(size_t)inB];
+    case EE_UNITS_DM_TILE_ADD: theTile->AddDoppelganger(EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_TILE_REMOVE: ee_gamecpp_tile_remove_image(theTile, EEDmObject<EEDoppelganger>((uint64_t)inB)); return 0;
+    case EE_UNITS_DM_IS_LAND_BUILDING: return theUnit->mUnitClass->IsLandBuilding();
+    case EE_UNITS_DM_MINIMAP_ADD: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, EEDmObject<EEUnit>((uint64_t)inB)->mTileX, EEDmObject<EEUnit>((uint64_t)inB)->mTileY, inC != 0, true); return 0;
+    case EE_UNITS_DM_IS_WONDER: return EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode() != NULL && EEDmObject<EEComplexUnit>(inA)->GetTechTreeNode()->mData->mKind == 4;
+    case EE_UNITS_DM_IS_SEEN_BY: return EECombatIsSeenBy(EEDmObject<EEComplexUnit>(inA), EEDmObject<EEPlayer>((uint64_t)inB), true);
+    case EE_UNITS_DM_MINIMAP_REMOVE: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, false, false); return 0;
+    case EE_UNITS_DM_MINIMAP_REMOVE_WALL: ee_gamecpp_minimap_doppelganger(gMiniMap, theDoppelganger, (long)inB, (long)inC, true, false); return 0;
+    // EEDoppelganger's (dm_dop.rs)
+    case EE_UNITS_DM_DG_LOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->LoadMedia(); return 0;
+    case EE_UNITS_DM_DG_UNLOAD_MEDIA: theDoppelganger->mUnit->mStats->mModel->UnloadMedia(); return 0;
+    case EE_UNITS_DM_DG_POOL_DUMP: theManager.mPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_POOL_RELEASE: theManager.mPool.Release(); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_DUMP: theManager.mComplexPool.DumpStats(false); return 0;
+    case EE_UNITS_DM_DG_COMPLEX_POOL_RELEASE: theManager.mComplexPool.Release(); return 0;
+    default: return 0;
+    }
 }

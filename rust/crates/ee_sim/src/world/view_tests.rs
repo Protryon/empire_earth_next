@@ -18,8 +18,8 @@ use crate::records::{EeRtsWorldFields, EeWorldFields};
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeUnit {
-    /// laid out as `ComplexUnitHead` (world heads.rs): UReferenceCounter, then the three records
-    pub(crate) counter: [usize; 2],
+    /// laid out as `ComplexUnitHead` (world heads.rs): the reference count, then the three records
+    pub(crate) counter: usize,
     pub(crate) rts: EeUnitsRtsUnitFields,
     pub(crate) unit: EeUnitsUnitFields,
     pub(crate) complex: EeUnitsComplexUnitFields,

@@ -30,18 +30,11 @@ use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLi
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 ee_base::record_head! {
-    /// `RTSUnit : UReferenceCounter, EeUnitsRtsUnitFields`.
-    pub struct RtsUnitHead for "RTSUnit" {
-        head { counter: UReferenceCounterHead }
-        records { fields: EeUnitsRtsUnitFields }
-    }
-}
-
-ee_base::record_head! {
-    /// `EEUnit : RTSUnit, EeUnitsUnitFields` (RTSUnit has no members outside its record).
+    /// `EEUnit : RTSUnitReferenceCount, EeUnitsRtsUnitFields, EeUnitsUnitFields` (units round 19: RTSUnit folded in,
+    /// no vtable; the count was UReferenceCounter's, a C `unsigned long`).
     pub struct UnitHead for "EEUnit" {
-        head { rts: RtsUnitHead }
-        records { fields: EeUnitsUnitFields }
+        head { reference_count: core::ffi::c_ulong }
+        records { rts: EeUnitsRtsUnitFields, fields: EeUnitsUnitFields }
     }
 }
 
@@ -53,8 +46,8 @@ ee_base::record_head! {
     }
 }
 
-/// `EeUnitsRtsUnitFields` in every unit object (`RTSUnit`, `EEUnit`, `EEComplexUnit`: RTSUnit is at offset 0).
-pub const RTS_UNIT_FIELDS: usize = std::mem::offset_of!(RtsUnitHead, fields);
+/// `EeUnitsRtsUnitFields` in every unit object (`EEUnit`, `EEComplexUnit`).
+pub const RTS_UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, rts);
 /// `EeUnitsUnitFields` in an `EEUnit` (or `EEComplexUnit`).
 pub const UNIT_FIELDS: usize = std::mem::offset_of!(UnitHead, fields);
 /// `EeUnitsComplexUnitFields` in an `EEComplexUnit`.
@@ -161,9 +154,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EECalamity : FSRestorable, EeCalamityFields, EeCalamityLinks` (FSRestorable is its vtable pointer).
+    /// `EECalamity : EeCalamityFields, EeCalamityLinks` (no vtable since units round 19).
     pub struct CalamityHead for "EECalamity" {
-        head { vptr: VTablePointer }
         records { fields: EeCalamityFields, links: EeCalamityLinks }
     }
 }
@@ -239,7 +231,6 @@ ee_base::record_head! {
 
 /// Every head's record bases.
 pub const HEADS: &[&[RecordBase]] = &[
-    RtsUnitHead::BASES,
     UnitHead::BASES,
     ComplexUnitHead::BASES,
     UnitClassHead::BASES,
@@ -288,7 +279,7 @@ mod tests {
     fn a_class_without_a_vtable_has_its_first_record_at_zero() {
         assert_eq!(TechNodeHead::BASES[0].offset, 0);
         assert_eq!(TechTreeHead::BASES[0].offset, 0);
-        assert_eq!(RtsUnitHead::BASES[0].offset, 16, "after UReferenceCounter's vtable pointer and count");
+        assert_eq!(UnitHead::BASES[0].offset, 8, "after the reference count (units round 19: no vtable)");
         assert_eq!(PlayerHead::BASES[0].offset, 8);
     }
 }

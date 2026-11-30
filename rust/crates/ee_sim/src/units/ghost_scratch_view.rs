@@ -45,7 +45,8 @@ thread_local! {
 
 /// The ghost's player's `mPlayerID` (`%ld`).
 fn player_id(ghost: u64) -> c_long {
-    let fields = (ghost as usize + std::mem::size_of::<usize>()) as *const EeUnitsGhostFields;
+    // the record is the ghost's first base, at offset 0 (units round 19: no vtable)
+    let fields = ghost as usize as *const EeUnitsGhostFields;
     // SAFETY: the live ghost's record and its live player, on the simulation thread
     unsafe {
         let t = WorldRead::begin();
@@ -55,7 +56,7 @@ fn player_id(ghost: u64) -> c_long {
 
 /// The ghost's `mTransformation`: the member after its record (EEGhostUnit.cpp asserts the offset).
 fn transform(ghost: u64) -> *mut GeTransformation {
-    (ghost as usize + std::mem::size_of::<usize>() + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
+    (ghost as usize + std::mem::size_of::<EeUnitsGhostFields>()) as *mut GeTransformation
 }
 
 fn host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {

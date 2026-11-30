@@ -2,7 +2,7 @@
 // provisional.
 // A doppelganger of a complex unit (RTTI EEComplexDoppelganger > EEDoppelganger > FSRestorable; vtable 0x446d5c;
 // sizeof 0x70: EEDoppelgangerManager's pool; ctor 0x1f1f19; Units/EEComplexDoppelganger.cpp 0x1f1f19..0x1f57d3).
-// +0x10 is a GETransformation (the ctor's member ctor).
+// Units round 19: no vtable (ee/EEDoppelganger.h): its slots are EEDoppelganger's members, by the kind tag.
 #ifndef EE_EECOMPLEXDOPPELGANGER_H
 #define EE_EECOMPLEXDOPPELGANGER_H
 
@@ -11,30 +11,23 @@
 
 class EEComplexDoppelganger : public EEDoppelganger, public EeUnitsComplexDopFields {
 public:
-    EEComplexDoppelganger() { ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, this, 0, 0); }
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_LOAD, this, &inFile, inMajorVersion, inMinorVersion); }   // +0x04 0x1f21a3
-    virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond) { return (long)ee_units_dop_more(EE_UNITS_DOPX_DO_REPAIR_POINTERS, this, (int64_t)inFirst, (int64_t)inSecond); }   // +0x08 0x1f230c
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_SAVE, this, &outFile, inMajorVersion, inMinorVersion); }  // +0x0c 0x1f2392
-    virtual void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE_COPY, this, inOther, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x14 0x1f212e
-    virtual void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE, this, inUnit, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x10 0x1f1fdf
-    virtual long GetAnimation() { return this->mAnimation; }            // +0x18 0x1f1f3f (mL54)
-    virtual EEComplexDoppelganger* GetComplexDoppelganger() { return this; }  // +0x1c 0x1f1f43 (this)
-    virtual bool IsBuilt() { return (this->mPackedHitPoints & 0x80000000) > 0; }                 // +0x20 0x1f1f46
-    virtual long GetFrame() { return this->mFrame; }                // +0x24 0x1f1f57 (mL68)
-    virtual EEModel* GetModel() { return this->mModel; }            // +0x28 0x1f1f5b (mModel)
-    virtual bool IsFoundation() { return this->mIsFoundation; }            // +0x2c 0x1f1f5f (mB6C)
-    virtual bool IsComplex() { return true; }               // +0x30 (ICF-folded 0x18aa9: true)
-    virtual void GetTransformation(GETransformation& outTransformation) { outTransformation = this->mTransformation; }  // +0x34 0x1f1f63
-    virtual float GetScale() { return this->mScale; }               // +0x38 0x1f1f74 (mF58)
-    virtual long GetHitPoints() { return this->mPackedHitPoints & 0x7fffffff; }            // +0x3c 0x1f1f78 (mL5C & 0x7fffffff)
-    virtual long GetTileX() { return this->mTileX; }                // +0x44 0x1f1f81 (mL60)
-    virtual long GetTileY() { return this->mTileY; }                // +0x48 0x1f1f85 (mL64)
-    virtual ~EEComplexDoppelganger() { this->Clear(); }       // +0x4c (??_E 0x20348e, EEDoppelgangerManager.cpp)
-    virtual void Clear() { ee_units_dop_more(EE_UNITS_DOPX_DO_CLEAR, this, 0, 0); }                   // +0x50 0x1f1fc2
-
-
-    // mModel .. mIsFoundation and mTransformation (the unit's location; Initialize, Virtual34): the record
+    EEComplexDoppelganger() { this->mIsComplex = true; ee_units_dop_more(EE_UNITS_DOPX_DO_RESET, this, 0, 0); }   // 0x1f1f19
+    // (??_E 0x20348e): cleared, then a plain doppelganger again for ~EEDoppelganger's Clear (as the vtable was)
+    ~EEComplexDoppelganger() { this->Clear(); this->mIsComplex = false; }
+    // mModel .. mIsFoundation and mTransformation (the unit's location; Initialize, GetTransformation): the record
     // EeUnitsComplexDopFields (ee_sim units obj_fields.rs)
 };
+
+// EEDoppelganger's getters by kind (EEComplexDoppelganger's: 0x1f1f3f..0x1f1f85; GetModel's and GetScale's simple
+// halves read the unit's class and owner: EEComplexUnit.cpp)
+inline EEComplexDoppelganger* EEDoppelganger::GetComplexDoppelganger() { return this->mIsComplex ? static_cast<EEComplexDoppelganger*>(this) : NULL; }
+inline long EEDoppelganger::GetAnimation() { return this->mIsComplex ? (long)this->GetComplexDoppelganger()->mAnimation : 0; }
+inline bool EEDoppelganger::IsBuilt() { return !this->mIsComplex || (this->GetComplexDoppelganger()->mPackedHitPoints & 0x80000000) > 0; }
+inline long EEDoppelganger::GetFrame() { return this->mIsComplex ? (long)this->GetComplexDoppelganger()->mFrame : 0; }
+inline bool EEDoppelganger::IsFoundation() { return this->mIsComplex && this->GetComplexDoppelganger()->mIsFoundation; }
+inline void EEDoppelganger::GetTransformation(GETransformation& outTransformation) { if (this->mIsComplex) outTransformation = this->GetComplexDoppelganger()->mTransformation; }
+inline long EEDoppelganger::GetHitPoints() { return this->mIsComplex ? this->GetComplexDoppelganger()->mPackedHitPoints & 0x7fffffff : -1; }
+inline long EEDoppelganger::GetTileX() { return this->mIsComplex ? this->GetComplexDoppelganger()->mTileX : -10000; }
+inline long EEDoppelganger::GetTileY() { return this->mIsComplex ? this->GetComplexDoppelganger()->mTileY : -10000; }
 
 #endif
