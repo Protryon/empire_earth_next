@@ -61,6 +61,12 @@ struct PwCtx {
     minor: c_ulong,
 }
 
+/// `EEPWorldHelper::mScenarioManager` (after the tag; EESaveLoad.cpp's static_assert).
+fn scenario_of<'a>(helper: P) -> &'a mut P {
+    // SAFETY: a live helper's member, used before the next C++ call that changes it
+    unsafe { &mut *(helper as *mut P).add(1) }
+}
+
 fn fields(helper: P) -> *mut EePWorldHelperFields {
     // SAFETY: the helper's plain members (one address case)
     unsafe { rec(O::PwhFields, helper) }
@@ -139,7 +145,7 @@ fn world_unit(id: c_ulong) -> P {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pwh_init(helper: *mut c_void) {
     let helper = helper as P;
-    h(O::PwhSetScenario, helper, &[0]);
+    *scenario_of(helper) = 0;
     super::teams::helper_new(helper);
     // SAFETY: the helper's members
     unsafe {
@@ -157,7 +163,7 @@ pub extern "C" fn ee_gamecpp_pwh_init(helper: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pwh_from_world(helper: *mut c_void, world: *mut c_void) {
     let (helper, w) = (helper as P, world as P);
-    h(O::PwhSetScenario, helper, &[0]);
+    *scenario_of(helper) = 0;
     let f = fields(helper);
     // SAFETY: the helper's and the world's members, each read before the next C++ call
     unsafe {
@@ -270,9 +276,9 @@ pub extern "C" fn ee_gamecpp_pwh_save(
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
     let (helper, st) = (helper as P, state as P);
-    let scenario = h(O::PwhScenario, helper, &[]);
+    let scenario = *scenario_of(helper);
     if scenario != 0 {
-        h(O::PwStSetScenario, st, &[scenario]);
+        super::persist_save::set_scenario(st, scenario);
     }
     super::teams::helper_to_state(helper);
     // SAFETY: the helper's, the state's and its options' members, no C++ call between
@@ -826,7 +832,7 @@ fn tree_ids(pl: P) -> (P, Vec<c_long>) {
     let tree = if pl != 0 { crate::tech_tree::objects::player_tree(pl) } else { 0 };
     let ids = Longs::new();
     if tree != 0 {
-        h(O::PwTreeNodeIds, tree, &[pa(ids.0)]);
+        crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree as *mut c_void, true, 0, ids.0 as *mut c_void);
     }
     (tree, ids.to_vec())
 }

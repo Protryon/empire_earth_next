@@ -18,8 +18,6 @@ public:
     ~EEPCalamityHelper();                   // 0x149826 (the original's ??_G)
     // 0x1498c2 (ret 4, returns this; the original's vtable slot +0x20)
     EEPCalamityHelper& operator=(const EEPCalamityHelper& inOther);
-    void ClearCalamities();                 // 0x149860 (deletes mL08; provisional name)
-    void ClearContagionManager();           // 0x149880 (deletes mContagionManager; provisional name)
 
     std::vector<EECalamity*>* mCalamities = nullptr;   // +0x08 (EEWorld::StartGame passes *mL08 to EECalamityManager::Restore when non-zero)
     EEContagionManager* mContagionManager;  // +0x0c (provisional name)

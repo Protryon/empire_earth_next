@@ -683,7 +683,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::CampaignFileName: *(UWideString*)p = UWideString("Campaigns\\") + ((EEGameOptions*)a[0])->mCampaignName + gCampaignExtension;
         break;
     case O::CampaignLoad: return ((EECampaign*)p)->Load(WSTR(0), WSTR(1), false);
-    case O::ValidateSaveGameFile: return EEValidateSaveGameFile(*(FSFileSpec*)p, WSTR(0));
+    case O::ValidateSaveGameFile: return ee_gamecpp_ps_validate(static_cast<FSFile*>((FSFileSpec*)p), &WSTR(0));
     case O::LoaderNew: return P64(new EEGameStateLoader(&gGameState));
     case O::LoaderDelete: delete (EEGameStateLoader*)p;
         break;

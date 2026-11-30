@@ -221,7 +221,10 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
     }
     case O::HeaderDelete: delete (EEPSaveGameHeader*)p;
         break;
-    case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(EEPersistent**)a[1]);
+    case O::PersistentLoad: {   // EELoadPersistent 0x14a61f
+        const UString theFile((const char*)a[0]);
+        return ee_gamecpp_ps_load_persistent(&theFile, 6, (void**)a[1]);
+    }
     case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
     case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
         break;

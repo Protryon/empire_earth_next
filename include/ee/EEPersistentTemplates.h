@@ -52,9 +52,6 @@ public:
     bool mOwned;                            // +0x0c
 };
 
-// 0x14a61f (cdecl; a Persistent unit, 0x14a009..0x14ac35): reads the saved game or scenario inFile and returns its
-// persistent of tag inTagID (EECampaign::ListEffectSounds 0x28d219 passes 6, the scenario manager); keseOK when
-// found. Name is provisional.
-long EELoadPersistent(const UString& inFile, long inTagID, EEPersistent*& outPersistent);
+// (EELoadPersistent 0x14a61f: gamecpp persist_save.rs's ee_gamecpp_ps_load_persistent)
 
 #endif
