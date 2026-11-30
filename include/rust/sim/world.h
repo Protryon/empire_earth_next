@@ -161,6 +161,8 @@ struct EeWorldLayout {
   /// upgrade's sixteen `int32_t` improvement levels)
   uint64_t music_fields;
   uint64_t upgrade_levels;
+  /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+  uint64_t sound_sample_id;
 };
 
 extern "C" {

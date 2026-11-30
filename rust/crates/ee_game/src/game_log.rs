@@ -527,6 +527,15 @@ pub unsafe extern "C" fn ee_game_log_line(text: *const c_char) {
     write(&text);
 }
 
+/// `void EEGameLogIncome(EEPlayer*, long, long)` itself, under its C++ symbol (ee/EEPlayer.h's inline AddResource
+/// calls it; game core 24: was EEGameLog.cpp's forwarder): [`ee_game_log_income`].
+/// cbindgen:ignore
+#[cfg_attr(windows, export_name = "?EEGameLogIncome@@YAXPEAVEEPlayer@@JJ@Z")]
+#[cfg_attr(not(windows), export_name = "_Z15EEGameLogIncomeP8EEPlayerll")]
+pub extern "C" fn ee_game_log_income_cpp(player: *mut std::ffi::c_void, resource: c_long, amount: c_long) {
+    ee_game_log_income(player as usize as u64, resource, amount);
+}
+
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
 #[no_mangle]
 pub extern "C" fn ee_game_log_income(player: u64, resource: c_long, amount: c_long) {

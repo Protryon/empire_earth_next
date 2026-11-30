@@ -1868,8 +1868,6 @@ pub enum EeGameCpp {
     DeStormDelete,
     DeStormResize,
     DeStormSet,
-    DeColorLoad,
-    DeColorSave,
     DeStormClear,
     // EECheatCodes.cpp (cheats.rs)
     // EECivilization.cpp (civilization.rs)
@@ -2060,33 +2058,7 @@ pub enum EeGameCpp {
     EcValidTile,
     EcVelocity,
     // EEAmbientSoundManager.cpp (ambient_io.rs)
-    EaFileClose,
-    EaFileOpen,
-    EaFileReadBytes,
-    EaForestAt,
-    EaForestKind,
-    EaForgetSound,
-    EaGetSound,
-    EaHasInstance,
-    EaHasSound,
-    EaLoadMedia,
-    EaLooping,
-    EaPlay,
-    EaRandom,
-    EaReleaseInstance,
     EaResize,
-    EaSeed,
-    EaSetParameters,
-    EaSoundAt,
-    EaSoundCount,
-    EaStart,
-    EaStop,
-    EaTimeOfDay,
-    EaTownHullContains,
-    EaUnloadMedia,
-    EaVisibleSpace,
-    EaVisibleTiles,
-    EaVisibleWater,
     // EEMusicManager.cpp (music_io.rs)
     // EEGameLog.cpp (game_log.rs)
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)

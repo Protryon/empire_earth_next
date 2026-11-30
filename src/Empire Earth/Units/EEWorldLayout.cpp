@@ -18,6 +18,7 @@
 #include "ee/EEGraphicEffect.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EEMusicObject.h"
+#include "ee/EESoundObject.h"
 #include "ee/EEUnitClassImprovement.h"
 #include "ee/EmpireEarth.h"
 #include "lle/U2DSparseArray.h"
@@ -220,6 +221,7 @@ void EEWorldLayoutRegister()
     theLayout.music_fields = EERecordBaseOffset<EEMusicObject, EeDataMusicFields>();   // game core 24
     static_assert(sizeof(((EEUnitClassImprovement*)0)->mLevels) == 16 * sizeof(int32_t), "sixteen int32_t levels");
     theLayout.upgrade_levels = offsetof(EEUnitClassUpgrade, mImprovement) + offsetof(EEUnitClassImprovement, mLevels);
+    theLayout.sound_sample_id = offsetof(EESoundObject, mSampleID);
     if (!ee_world_set_layout(&theLayout))
         Fail("Rust refused the layout (a stale rust/sim/world.h, or a second, different layout)");
 }

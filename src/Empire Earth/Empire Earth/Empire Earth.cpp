@@ -125,6 +125,18 @@
 static_assert(offsetof(EEAmbientSoundManager, mAnalyzer) == (sizeof(EeAppAmbientFields) + alignof(EeAppAmbientCounts) - 1) / alignof(EeAppAmbientCounts) * alignof(EeAppAmbientCounts) && offsetof(EEAmbientSoundManager, mIsPaused) == offsetof(EeAppAmbientFields, mIsPaused)
                   && offsetof(EEAmbientSound, mSoundID) == 0,
               "gamecpp ambient_io.rs");
+// the sounds and the generator Rust reads in place (ambient_io.rs SoundM, AmbientHead: the vector's begin and end first)
+struct EEAmbientSoundMirror { EeAppAmbientSoundFields mFields; void* mSound; void* mInstance; };
+struct EEAmbientManagerMirror { EeAppAmbientFields mFields; EeAppAmbientCounts mCounts; uint32_t mRandom[4]; void* mSounds[3]; };
+static_assert(sizeof(EEAmbientSound) == sizeof(EEAmbientSoundMirror) && offsetof(EEAmbientSound, mSound) == offsetof(EEAmbientSoundMirror, mSound)
+                  && offsetof(EEAmbientSound, mInstance) == offsetof(EEAmbientSoundMirror, mInstance)
+                  && offsetof(EEAmbientSoundManager, mRandom) == offsetof(EEAmbientManagerMirror, mRandom) && sizeof(URandom) == 16
+                  && offsetof(EEAmbientSoundManager, mSounds) == offsetof(EEAmbientManagerMirror, mSounds),
+              "gamecpp ambient_io.rs");
+// the members the Rust reads in place (gamecpp music_io.rs EeGamecppMusicMembers: the manager's address)
+static_assert(offsetof(EEMusicManager, mRandom) == 0 && offsetof(EEMusicManager, mRequestedIntensity) == 16 + 10 * sizeof(void*) + 5 * sizeof(long),
+              "gamecpp music_io.rs");
+static_assert(kUnitCategoryResource == 1 && kTechEpochPrehistoric == 0, "gamecpp cheats.rs");
 
 // Creates the ambient sound manager, disabled and unpaused, updating every 10 frames
 EEAmbientSoundManager::EEAmbientSoundManager() : mRandom(1)
@@ -204,7 +216,7 @@ bool EEIsSeen(EEUnit* inUnit)
 
 // ------------------------------------------------------------------------- round 10, lane D: the camera
 
-int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEGameLog.cpp
+int64_t EECore11OpC7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEPlayer.cpp
 
 #define P64(x) ((int64_t)(intptr_t)(x))
 #define CAM ((EECameraControl*)p)
@@ -240,12 +252,12 @@ int64_t EECore10OpD7(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::EcScreenLine: gWorld.GetMap()->GetScreenLine(GE2DPoint(f[0], f[1]), *(GE3DLine*)a[0]);
         break;
     case O::EcLocationOnLine: return gWorld.mMap->GetLocationOnLine(*(GE3DLine*)a[0], *(GE3DPoint*)a[1], true) != NULL;
-    default: return EECore11OpB(inOp, p, a, f);
+    default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
 }
 
-double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEGameLog.cpp
+double EECore11OpC5F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f);   // EEContagionManager.cpp
 double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
 {
     typedef EeGameCpp O;
@@ -253,7 +265,7 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
     case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
     case O::EcVelocity: return CX->GetVelocity();
-    default: return EECore11OpBF(inOp, p, a, f);
+    default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
 
@@ -742,6 +754,25 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::SsNewBootClient: return P64(static_cast<EEAction*>(new EEABootClientFromCanceledGame((long)a[0])));
     case O::SsNewServerMigration: return P64(static_cast<EEAction*>(new EEAServerMigration));
     case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>(PL)->SetName(((EEMRecord*)a[0])->mString);
+        break;
+    // game core round 24, fork E (were EEGameLog.cpp's; gamecpp ambient_io.rs, weather.rs): the ambient sounds'
+    // std::vector and the environment manager's storms (C++ objects and a std::vector of them)
+    case O::EaResize: ((EEAmbientSoundManager*)p)->mSounds.resize((size_t)a[0]);
+        break;
+    case O::DeNewStorm: return P64(new EEEMStorm((long)a[0], (EEEnvironmentManager*)p));
+    case O::DeStormPush: ((EEEnvironmentManager*)p)->mStorms.push_back((EEEMStorm*)a[0]);
+        break;
+    case O::DeStormCount: return (int64_t)((EEEnvironmentManager*)p)->mStorms.size();
+    case O::DeStormAt: return P64(((EEEnvironmentManager*)p)->mStorms[a[0]]);
+    case O::DeStormSet: ((EEEnvironmentManager*)p)->mStorms[a[0]] = (EEEMStorm*)a[1];
+        break;
+    case O::DeStormErase: ((EEEnvironmentManager*)p)->mStorms.erase(((EEEnvironmentManager*)p)->mStorms.begin() + a[0]);
+        break;
+    case O::DeStormResize: ((EEEnvironmentManager*)p)->mStorms.resize((size_t)a[0], 0);
+        break;
+    case O::DeStormClear: ((EEEnvironmentManager*)p)->mStorms.clear();
+        break;
+    case O::DeStormDelete: delete (EEEMStorm*)p;
         break;
     default: return EEStartupOp(inOp, p, a, f);   // the start-up's (below)
     }

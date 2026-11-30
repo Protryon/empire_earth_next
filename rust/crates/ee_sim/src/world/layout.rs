@@ -173,6 +173,8 @@ pub struct EeWorldLayout {
     /// upgrade's sixteen `int32_t` improvement levels)
     pub music_fields: u64,
     pub upgrade_levels: u64,
+    /// `EESoundObject::mSampleID` (an `unsigned long`: the ambient sounds' plays)
+    pub sound_sample_id: u64,
 }
 
 /// `RTSUnit`'s members in a unit object: the record's base (its head's) plus the member's place in
