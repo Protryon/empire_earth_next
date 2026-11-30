@@ -17,21 +17,18 @@ public:
                      unsigned long inId, const GEColor& inTextColor, bool inScenarioEditor,
                      unsigned long inBorderThickness)
         : EEUIBUpgrade(inId, inRectangle.GetTopLeft(), (unsigned long)inRectangle.GetWidth(),
-                       (unsigned long)inRectangle.GetHeight(), inForm, inIndex, inScenarioEditor, inBorderThickness),
+                       (unsigned long)inRectangle.GetHeight(), inForm, inIndex, inScenarioEditor, inBorderThickness,
+                       EE_SCREENS_UPK_ATTRIBUTE),
           EeScreensAttributeFields()
     {
         ee_screens_att_construct((uintptr_t)this, (uintptr_t)inFont, (uintptr_t)&inTextColor);
     }
     virtual ~EEUIFMGAttribute();
-    // Snapshots the button; shows the number of queued upgrades as its level text (ee_screens hud_more.rs)
-    virtual long CopyData() { return (long)ee_screens_att_copy_data((uintptr_t)this); }
-    // Draws the button and, when shown, the level text in its corner (ee_screens hud_more.rs)
-    virtual long DrawTextA() { return (long)ee_screens_att_draw_text((uintptr_t)this); }
+    // CopyData (the number of queued upgrades as its level text), DrawTextA (the button and, when shown, the level
+    // text in its corner; ee_screens hud_more.rs) and the inert tab slots and keyboard: the kind's (EEUIBUpgrade's
+    // overrides)
     // 0x267a6b: the rectangle the status box stretches the button's bitmaps to (EEUIFMGStatusBox 0x26ae16)
     GERectangle GetIconRectangle() const;
-    virtual void TabbedTo() {}
-    virtual void TabbedFrom() {}
-    virtual long UpdateKeyboard() { return 0; }
 };
 
 #endif

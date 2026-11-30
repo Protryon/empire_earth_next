@@ -369,13 +369,26 @@ extern "C" void ee_screenscpp_upb_button_down(uintptr_t inButton) { EEUIBUpgrade
 // Creates the main game view's right-drag command control, hidden, with its facing arrow: a textured quad model
 // (CreateModel) and the "Unit Facing Arrow" texture, clamped and alpha-blended (LoadTexture; command_units_calls.rs)
 EEUICCommandUnits::EEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex,
-                                     EEAMouseClick* inListener)
-    : EEUIRustControl(inId, GERectangle(gViewport.GetViewRectangle().GetTopLeft(), 2.0f, 2.0f), inForm, inIndex, 0),
+                                     EEAMouseClick* inListener, bool inEditor)
+    : EEUIRustControl(inId, GERectangle(gViewport.GetViewRectangle().GetTopLeft(), 2.0f, 2.0f), inForm, inIndex, 0,
+                      EE_SCREENS_RC_COMMAND_UNITS),
       EeScreensCommandUnitsFields(), EeScreensCommandUnitsObjects()
 {
+    this->mFields = static_cast<EeScreensCommandUnitsFields*>(this);
     this->Rust(EE_SCREENS_CU_DO_INIT);
     this->StoreDisplayMode(kDisplayModeHidden);
     ee_screens_cu_construct((uintptr_t)this, (uintptr_t)inListener);   // (command_units_calls.rs)
+    if (inEditor) {   // the editor's (EESEUICCommandUnits.cpp 0x197261): its rotation action
+        this->mEditor = true;
+        this->mRotateAction = new EESEARust(EE_SCREENS_SEW_ROTATE);
+    }
+}
+
+EEUICCommandUnits::~EEUICCommandUnits()
+{
+    if (this->mRotateAction != NULL)
+        this->mRotateAction->Dereference();
+    ee_screens_cu_destroy((uintptr_t)this);
 }
 
 // The class's own ops (the arrow's draw, the ground point, the pick, the group's centre, the click: the old RustOp)
@@ -558,11 +571,17 @@ extern "C" void ee_screenscpp_pt_bitmap_release(uintptr_t inP) { static_cast<GEB
 // the exe module set.
 // Creates the main game view's drag-selection box (its eight lines: ee_screens hud_draw.rs), hidden
 EEUICSelectUnits::EEUICSelectUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex, EEAMouseClick* inClick,
-                                   EEALasso* inLasso)
-    : EEUIRustControl(inId, GERectangle(GE2DPoint(gViewport.GetViewRectangle().GetTopLeft()), 2.0f, 2.0f), inForm, inIndex, 0),
+                                   EEALasso* inLasso, bool inTrigger)
+    : EEUIRustControl(inId, GERectangle(GE2DPoint(gViewport.GetViewRectangle().GetTopLeft()), 2.0f, 2.0f), inForm, inIndex, 0,
+                      inTrigger ? EE_SCREENS_RC_TRIGGER_SELECT_UNITS : EE_SCREENS_RC_SELECT_UNITS),
       EeScreensSelectUnitsFields(), EeScreensSelectUnitsObjects{inClick, inLasso}
 {
+    this->mFields = static_cast<EeScreensSelectUnitsFields*>(this);
     ee_screens_su_construct(this);   // (hud_ctl_ffi.rs: hidden, the handlers referenced, always dirty)
+    if (inTrigger) {
+        this->mTrigger = true;
+        this->mRightButton = false;
+    }
 }
 
 // the constructor's and destructor's calls (hud_ctl_ffi.rs)
@@ -2259,7 +2278,7 @@ extern "C" void ee_screenscpp_uh_intro_media_copy() { EEUISCIFormManager::Get()-
 
 // ==== EEUIRustControl.cpp ===========================================================================================
 // New (port): the host of the game's controls whose logic is Rust (ee/EEUIRustControl.h; ee_screens hud_ctl.rs):
-// any control's ops here, the class's own in its RustOp.
+// any control's ops, and the scenario editor's command control's (its rotation, the pick, the deletion; command_units.rs).
 extern "C" int64_t ee_screenscpp_hud_ctl(void* inControl, uint32_t inOp, int64_t inA, int64_t inB, float* ioF)
 {
     return EEUIRustControl::HostOp(static_cast<EEUIRustControl*>(inControl), inOp, inA, inB, ioF);
@@ -2280,7 +2299,10 @@ int64_t EEUIRustControl::HostOp(EEUIRustControl* inControl, uint32_t inOp, int64
     case EE_SCREENS_HC_MOUSE_BOUNDS_WINDOW: gMouse->SetBounds(GERectangle(0.0f, 0.0f, (float)ee_ge_win_size(gGameWindow->mRust, false), (float)ee_ge_win_size(gGameWindow->mRust, true))); break;
     case EE_SCREENS_HC_VIEW_HAS_MOUSE: return gViewport.GetViewRectangle().Contains(inControl->GetMouseLocation());
     case EE_SCREENS_HC_WINDOW_WIDTH: return ee_ge_win_size(gGameWindow->mRust, false);
-    default: return inControl->RustOp(inOp, inA, inB, ioF);
+    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(static_cast<EEUICCommandUnits*>(inControl)->mRotateAction->mAction, ioF[0]); break;
+    case EE_SCREENS_CU_PICK: return (int64_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
+    case EE_SCREENS_CU_DELETE: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, reinterpret_cast<EEUnit*>(inA)->mUnitID))->Dereference(); break;
+    case EE_SCREENS_CU_UNIT_RELEASE: reinterpret_cast<EEUnit*>(inA)->Dereference(); break;
     }
     return 0;
 }

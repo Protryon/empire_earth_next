@@ -333,7 +333,7 @@ pub mod mouse_modes;
 mod menus_ffi;
 pub mod mini_map;
 #[cfg(not(test))]
-mod mini_map_ffi;
+pub(crate) mod mini_map_ffi;
 pub mod panel_groups;
 #[cfg(not(test))]
 mod panel_groups_ffi;
@@ -347,7 +347,7 @@ mod placement_ffi;
 // the screens' question answers (the C++ question shims' callbacks), absent from a test binary
 pub mod portrait;
 #[cfg(not(test))]
-mod portrait_ffi;
+pub(crate) mod portrait_ffi;
 pub mod post_game;
 #[cfg(not(test))]
 mod post_game_ffi;
@@ -378,7 +378,7 @@ pub(crate) mod hud_bodies;
 pub(crate) mod hud_bodies_ffi;
 pub(crate) mod hud_more;
 #[cfg(not(test))]
-mod hud_more_ffi;
+pub(crate) mod hud_more_ffi;
 pub(crate) mod shell_calls;
 pub(crate) mod shell_factories;
 // the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
