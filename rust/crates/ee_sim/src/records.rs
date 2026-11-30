@@ -21,7 +21,8 @@ pub use crate::cp::objects::EeCpObjects;
 pub use crate::cp::town::EeTownFields;
 pub use crate::scenario::area_fields::EeScenarioAreaFields;
 pub use crate::scenario::elements::{
-    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioMessages,
+    EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
+    EeScenarioMessages,
 };
 pub use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioMessageFields, EeScenarioObjectFields,

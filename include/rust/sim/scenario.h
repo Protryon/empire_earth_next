@@ -942,8 +942,8 @@ constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_FIELDS = 11;
 /// `manager->mTimedEffects`.
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_TIMED = 12;
 
-/// The manager's string `a` (export file name, last chat text).
-constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_STRING = 13;
+/// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
+constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_DATA = 13;
 
 /// `&manager->mMediaStrings`.
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_MEDIA = 14;
@@ -4561,14 +4561,6 @@ struct EeScenarioTextContext {
   void *file;
 };
 
-/// `EEScenarioManager`'s numbers, in the class's order.
-/// One unit class whose media the scenario loaded (`EESMUnitClassMedia`, ee/EEScenarioManager.h's typedef of this
-/// record; the manager's `mUnitClassMedia`): the player and the unit class type.
-struct EeScenarioUnitClassMedia {
-  long mPlayer;
-  long mUnitClass;
-};
-
 extern "C" {
 
 /// `EEScenarioManager::EndCinematic`.
@@ -4628,6 +4620,24 @@ void ee_scenario_message_free(EESMDialogMessage *m);
 /// # Safety
 /// `m` is the manager's live array.
 void ee_scenario_messages_free(EeScenarioMessages *m);
+
+/// `list.push_back(UWideString(text))`.
+///
+/// # Safety
+/// `list` is a live list, `text` a C string.
+void ee_scenario_strings_push_text(EeScenarioStrings *list, const char *text);
+
+/// `list.clear()`.
+///
+/// # Safety
+/// `list` is a live list.
+void ee_scenario_strings_clear(EeScenarioStrings *list);
+
+/// The manager's destructor's: the two arrays freed (the strings are the C++ member's).
+///
+/// # Safety
+/// `d` is the manager's live record.
+void ee_scenario_manager_data_free(EeScenarioManagerData *d);
 
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();

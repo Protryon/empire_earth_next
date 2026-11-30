@@ -74,8 +74,8 @@ pub const EE_SCENARIO_EN_MEDIA_STRING: u32 = 10;
 pub const EE_SCENARIO_EN_MANAGER_FIELDS: u32 = 11;
 /// `manager->mTimedEffects`.
 pub const EE_SCENARIO_EN_MANAGER_TIMED: u32 = 12;
-/// The manager's string `a` (export file name, last chat text).
-pub const EE_SCENARIO_EN_MANAGER_STRING: u32 = 13;
+/// `&manager->mData` (its strings and lists, a Rust record: elements.rs `EeScenarioManagerData`).
+pub const EE_SCENARIO_EN_MANAGER_DATA: u32 = 13;
 /// `&manager->mMediaStrings`.
 pub const EE_SCENARIO_EN_MANAGER_MEDIA: u32 = 14;
 pub const EE_SCENARIO_EN_MESSAGE_FIELDS: u32 = 15;
@@ -288,8 +288,8 @@ mod game {
     use crate::scenario::area;
     use crate::scenario::area_fields::{self, EeScenarioAreaRect};
     use crate::scenario::elements::{
-        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioMessages,
-        EeScenarioObjectUnits,
+        self, EESMArea, EESMCondition, EESMDialogMessage, EESMEffect, EESMObject, EESMTrigger, EeScenarioManagerData,
+        EeScenarioMessages, EeScenarioObjectUnits,
     };
     use crate::scenario::fields::{
         EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
@@ -633,8 +633,20 @@ mod game {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::round::EE_SCENARIO_ROUND_MESSAGE_CINEMATIC;
         {
+            use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MEDIA_CLEAR, EE_SCENARIO_ROUND_MEDIA_COUNT};
             use crate::scenario::manager_compose::{EE_SCENARIO_ROUND_EFFECT_COPY, EE_SCENARIO_ROUND_EFFECT_NEW};
+            use crate::scenario::round::EE_SCENARIO_ROUND_CLEAR_CHAT;
             match op {
+                EE_SCENARIO_ROUND_CLEAR_CHAT => {
+                    // SAFETY: the manager's live string
+                    unsafe { ee_base::ustring::ee_uwstring_clear(data_of(ctx).mLastChatText.rec) };
+                    return 0;
+                }
+                EE_SCENARIO_ROUND_MEDIA_COUNT => return data_of(ctx).mUnitClassMedia.len() as i64,
+                EE_SCENARIO_ROUND_MEDIA_CLEAR => {
+                    data_of(ctx).mUnitClassMedia.clear();
+                    return 0;
+                }
                 EE_SCENARIO_ROUND_EFFECT_NEW => return EESMEffect::boxed() as usize as i64,
                 EE_SCENARIO_ROUND_EFFECT_COPY => {
                     // SAFETY: the round's two live effects
@@ -799,6 +811,11 @@ mod game {
             }
             return std::ptr::null_mut();
         }
+        if op == text::EE_SCENARIO_TEXT_OP_CLEAR_ERRORS {
+            // SAFETY: the text host's context record (the manager)
+            data_of(unsafe { (*(ctx as *mut EeScenarioTextContext)).manager }).mImportErrors.clear();
+            return std::ptr::null_mut();
+        }
         if op == text::EE_SCENARIO_TEXT_OP_PLAYERS {
             // SAFETY: the world the text is written from, read in place
             let t = unsafe { crate::world::view::WorldRead::begin() };
@@ -950,6 +967,17 @@ mod game {
                 EE_SCENARIO_LIST_OP_ERASE => drop(l.remove(index)),
                 _ => l.push(e),
             }
+            return std::ptr::null_mut();
+        }
+        if op == EE_SCENARIO_LIST_OP_MEDIA_KEEP {
+            // `mUnitClassMedia.push_back({player, class})`
+            // SAFETY: the list host's context record (with_lists)
+            let m = unsafe { (*(ctx as *mut EeScenarioListContext)).manager };
+            let media = crate::scenario::manager::EeScenarioUnitClassMedia {
+                mPlayer: list as i32 as c_long,
+                mUnitClass: index as c_long,
+            };
+            data_of(m).mUnitClassMedia.push(media);
             return std::ptr::null_mut();
         }
         if op == EE_SCENARIO_LIST_OP_ANCHOR {
@@ -1136,6 +1164,7 @@ mod game {
         Some(match op {
             EE_SCENARIO_CAP_SAVE_CONDITION => ee_scenario_en_condition_io(e, a as usize as *mut c_void, true) as i64,
             EE_SCENARIO_CAP_SAVE_AREA => ee_scenario_en_area_io(e, a as usize as *mut c_void, true) as i64,
+            EE_SCENARIO_CAP_LAST_CHAT => data_of(e).mLastChatText.string() as i64,
             EE_SCENARIO_CAP_SAVE_TRIGGER => ee_scenario_en_trigger_io(e, a as usize as *mut c_void, true) as i64,
             // SAFETY: the capture's live trigger
             EE_SCENARIO_CAP_TRIGGER_CONDITIONS => unsafe { elements::of::<EESMTrigger>(e).mConditions.len() as i64 },
@@ -1155,6 +1184,12 @@ mod game {
             EE_SCENARIO_CAP_CONDITION_CHAT => unsafe { elements::of::<EESMCondition>(e).mChatText.string() as i64 },
             _ => return None,
         })
+    }
+
+    /// The manager `m`'s strings and lists (a Rust record), borrowed until the next call back into the C++.
+    fn data_of<'a>(m: *mut c_void) -> &'a mut EeScenarioManagerData {
+        // SAFETY: the live manager's member
+        unsafe { &mut *(en_ptr(EE_SCENARIO_EN_MANAGER_DATA, m, 0) as *mut EeScenarioManagerData) }
     }
 
     /// The manager `m`'s dialog messages (Rust's), borrowed until the next call back into the C++.
@@ -1735,7 +1770,12 @@ mod game {
     fn manager_io(m: *mut c_void, file: *mut c_void, major: c_ulong, minor: c_ulong, save: bool) -> i32 {
         let fields = en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, m, 0) as *mut EeScenarioManagerFields;
         let timed = en_ptr(EE_SCENARIO_EN_MANAGER_TIMED, m, 0) as *mut EeScenarioTimedQueue;
-        with_stream(file, slots(EE_SCENARIO_EN_MANAGER_STRING, m, 2), null(), null(), m, major, minor, |t| {
+        let d = data_of(m);
+        let strings = vec![
+            &mut d.mExportFileName as *mut EeUWideStringObj as *mut c_void,
+            &mut d.mLastChatText as *mut EeUWideStringObj as *mut c_void,
+        ];
+        with_stream(file, strings, null(), null(), m, major, minor, |t| {
             // SAFETY: as above
             unsafe {
                 if save {

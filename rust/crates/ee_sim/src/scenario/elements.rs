@@ -23,6 +23,7 @@ use crate::scenario::lists::{
     EE_SCENARIO_LIST_AREAS, EE_SCENARIO_LIST_CONDITIONS, EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS,
     EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
 };
+use crate::scenario::manager::EeScenarioUnitClassMedia;
 use crate::world::unit_arrays::RawArray;
 
 /// `UWideString()`.
@@ -574,6 +575,129 @@ pub unsafe extern "C" fn ee_scenario_messages_free(m: *mut EeScenarioMessages) {
     unsafe { (*m).with(|v| *v = Vec::new()) };
 }
 
+/// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS
+/// round 4): a Rust-owned array.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeScenarioMediaList {
+    pub mData: *mut EeScenarioUnitClassMedia,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+impl RawArray for EeScenarioMediaList {
+    type T = EeScenarioUnitClassMedia;
+    fn parts(&mut self) -> (&mut *mut Self::T, &mut usize, &mut usize) {
+        (&mut self.mData, &mut self.mCount, &mut self.mCapacity)
+    }
+    fn data(&self) -> (*mut Self::T, usize) {
+        (self.mData, self.mCount)
+    }
+}
+
+/// A list of strings (`std::vector<UWideString>` until scenario/RTS round 4): a Rust-owned array of Rust-made
+/// string handles.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeScenarioStrings {
+    pub mData: *mut EeUWideStringObj,
+    pub mCount: usize,
+    pub mCapacity: usize,
+}
+
+impl EeScenarioStrings {
+    /// `f` on the strings as a `Vec` (its storage kept or handed back; the handles are moved, never dropped).
+    fn with<R>(&mut self, f: impl FnOnce(&mut Vec<EeUWideStringObj>) -> R) -> R {
+        let mut v = if self.mData.is_null() || self.mCapacity == 0 {
+            Vec::new()
+        } else {
+            // SAFETY: the parts of a Vec this function made
+            unsafe { Vec::from_raw_parts(self.mData, self.mCount, self.mCapacity) }
+        };
+        let r = f(&mut v);
+        let mut v = std::mem::ManuallyDrop::new(v);
+        self.mCapacity = v.capacity();
+        self.mCount = v.len();
+        self.mData = if self.mCapacity == 0 { std::ptr::null_mut() } else { v.as_mut_ptr() };
+        r
+    }
+    /// The strings.
+    pub fn as_slice(&self) -> &[EeUWideStringObj] {
+        if self.mData.is_null() || self.mCount == 0 {
+            return &[];
+        }
+        // SAFETY: `mCount` live handles at `mData`
+        unsafe { std::slice::from_raw_parts(self.mData, self.mCount) }
+    }
+    /// `push_back(UWideString(text))`.
+    pub fn push(&mut self, text: &[u8]) {
+        let s = EeUWideStringObj::from_bytes(text);
+        self.with(|v| v.push(s));
+    }
+    /// `clear()` (every string freed; the storage kept).
+    pub fn clear(&mut self) {
+        self.with(|v| {
+            for mut s in v.drain(..) {
+                // SAFETY: a handle leaving the list, freed once
+                unsafe { s.free() };
+            }
+        });
+    }
+    /// The strings and the storage freed.
+    pub fn free(&mut self) {
+        self.clear();
+        self.with(|v| *v = Vec::new());
+    }
+}
+
+/// `list.push_back(UWideString(text))`.
+///
+/// # Safety
+/// `list` is a live list, `text` a C string.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_strings_push_text(list: *mut EeScenarioStrings, text: *const std::ffi::c_char) {
+    // SAFETY: the caller's contract
+    unsafe { (*list).push(std::ffi::CStr::from_ptr(text).to_bytes()) };
+}
+
+/// `list.clear()`.
+///
+/// # Safety
+/// `list` is a live list.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_strings_clear(list: *mut EeScenarioStrings) {
+    // SAFETY: the caller's contract
+    unsafe { (*list).clear() };
+}
+
+/// The scenario manager's strings and lists (were `EEScenarioManager`'s members until scenario/RTS round 4): the
+/// export file name and the last chat line (C++-made `UWideString`s: the manager's member constructs and destroys
+/// them), the unit classes whose media `Prepare` loaded, the trigger text import's errors (Rust arrays, freed by
+/// [`ee_scenario_manager_data_free`]).
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeScenarioManagerData {
+    /// the editor's trigger text file name (the manager's save, string 0)
+    pub mExportFileName: EeUWideStringObj,
+    /// the last chat line (the Chat Contains condition's; the manager's save, string 1)
+    pub mLastChatText: EeUWideStringObj,
+    pub mUnitClassMedia: EeScenarioMediaList,
+    pub mImportErrors: EeScenarioStrings,
+}
+
+/// The manager's destructor's: the two arrays freed (the strings are the C++ member's).
+///
+/// # Safety
+/// `d` is the manager's live record.
+#[no_mangle]
+pub unsafe extern "C" fn ee_scenario_manager_data_free(d: *mut EeScenarioManagerData) {
+    // SAFETY: the caller's contract
+    unsafe {
+        (*d).mUnitClassMedia.free();
+        (*d).mImportErrors.free();
+    }
+}
+
 /// The element at `p` as its record (`T` the list's), borrowed until the next call that may free it.
 ///
 /// # Safety
@@ -757,6 +881,28 @@ mod tests {
             free(EE_SCENARIO_LIST_TRIGGERS, p);
             free(EE_SCENARIO_LIST_TRIGGERS, q);
         }
+    }
+
+    #[test]
+    fn the_manager_s_lists_grow_and_free() {
+        let mut d = EeScenarioManagerData {
+            mExportFileName: wide(),
+            mLastChatText: wide(),
+            mUnitClassMedia: EeScenarioMediaList { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+            mImportErrors: EeScenarioStrings { mData: std::ptr::null_mut(), mCount: 0, mCapacity: 0 },
+        };
+        d.mImportErrors.push(b"bad line");
+        d.mUnitClassMedia.push(EeScenarioUnitClassMedia { mPlayer: 2, mUnitClass: 7 });
+        assert_eq!(d.mImportErrors.as_slice()[0].bytes(), b"bad line");
+        d.mImportErrors.clear();
+        assert_eq!((d.mImportErrors.mCount, d.mUnitClassMedia.len()), (0, 1));
+        // SAFETY: the record's own arrays and strings, freed once
+        unsafe {
+            ee_scenario_manager_data_free(&mut d);
+            d.mExportFileName.free();
+            d.mLastChatText.free();
+        }
+        assert!(d.mUnitClassMedia.mData.is_null() && d.mImportErrors.mData.is_null());
     }
 
     #[test]

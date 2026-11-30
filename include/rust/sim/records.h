@@ -1560,6 +1560,43 @@ struct EeScenarioMessages {
   size_t mCapacity;
 };
 
+/// A list of strings (`std::vector<UWideString>` until scenario/RTS round 4): a Rust-owned array of Rust-made
+/// string handles.
+struct EeScenarioStrings {
+  UWideString *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// `EEScenarioManager`'s numbers, in the class's order.
+/// One unit class whose media the scenario loaded (`EESMUnitClassMedia`, ee/EEScenarioManager.h's typedef of this
+/// record; the manager's `mUnitClassMedia`): the player and the unit class type.
+struct EeScenarioUnitClassMedia {
+  long mPlayer;
+  long mUnitClass;
+};
+
+/// The manager's unit classes whose media the scenario loaded (`std::vector<EESMUnitClassMedia>` until scenario/RTS
+/// round 4): a Rust-owned array.
+struct EeScenarioMediaList {
+  EeScenarioUnitClassMedia *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// The scenario manager's strings and lists (were `EEScenarioManager`'s members until scenario/RTS round 4): the
+/// export file name and the last chat line (C++-made `UWideString`s: the manager's member constructs and destroys
+/// them), the unit classes whose media `Prepare` loaded, the trigger text import's errors (Rust arrays, freed by
+/// [`ee_scenario_manager_data_free`]).
+struct EeScenarioManagerData {
+  /// the editor's trigger text file name (the manager's save, string 0)
+  UWideString mExportFileName;
+  /// the last chat line (the Chat Contains condition's; the manager's save, string 1)
+  UWideString mLastChatText;
+  EeScenarioMediaList mUnitClassMedia;
+  EeScenarioStrings mImportErrors;
+};
+
 /// `U2DPoint<long>`.
 struct EeScenarioAreaPoint {
   long mX;

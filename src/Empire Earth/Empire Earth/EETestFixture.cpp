@@ -648,9 +648,9 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::SmGetTrigger: return P64(SM->GetTrigger((unsigned long)a[0]));
     case O::SmGetObject: return P64(SM->GetScenarioObject((unsigned long)a[0]));
     case O::SmGetArea: return P64(SM->GetArea((unsigned long)a[0]));
-    case O::SmClearImportErrors: SM->mImportErrors.clear();
+    case O::SmClearImportErrors: ee_scenario_strings_clear(&SM->mData.mImportErrors);
         break;
-    case O::SmImportErrorCount: return SM->mImportErrors.size();
+    case O::SmImportErrorCount: return SM->mData.mImportErrors.mCount;
     case O::SmAddTimedEffect: ee_scenario_timed_add(SM->mTimedEffects, (long)a[0], (unsigned long)a[1], false);
         break;
     case O::SmNewEntry: SM->NewEntry((unsigned long)a[0]);
@@ -781,9 +781,9 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::PlayerName: return (sText = (const char*)PL->mName).c_str();
     case O::PlayerCivilizationFile: return (sText = (const char*)PL->mCivilizationFile).c_str();
     case O::NamesAt: return (sText = (const char*)(*NM)[a]).c_str();
-    case O::SmImportError: return (sText = (const char*)SM->mImportErrors[a]).c_str();
+    case O::SmImportError: return (sText = (const char*)SM->mData.mImportErrors.mData[a]).c_str();
     case O::SmMediaSection: return (sText = (const char*)SM->mMediaStrings.GetSection((unsigned long)a)).c_str();
-    case O::SmExportFileName: return (sText = (const char*)SM->mExportFileName).c_str();
+    case O::SmExportFileName: return (sText = (const char*)SM->mData.mExportFileName).c_str();
     case O::TriggerName: return (sText = (const char*)TR->mName).c_str();
     case O::TriggerText: return (sText = (const char*)TR->mText).c_str();
     case O::ConditionName: return (sText = (const char*)CO->mName).c_str();
