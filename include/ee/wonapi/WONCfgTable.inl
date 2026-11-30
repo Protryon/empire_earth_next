@@ -110,10 +110,10 @@ static intptr_t CfgTabOp(void* p,EeWonCfgTabOp op,intptr_t x,intptr_t y,intptr_t
     case O::CursorNew: return (intptr_t)new SmartPtr<Cursor>(new ComponentCursor(new ImageComponent(a.m[0].get())));
     case O::SetStdCursor: Cursor::SetStandardCursor((StandardCursor)a.i[0],((SmartPtr<Cursor>*)x)->get()); return 0;
     case O::CursorFree: delete (SmartPtr<Cursor>*)x; return 0;
-    case O::LaySpaceEvenly: a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;
-    case O::LayClearRight: a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::ClearRight,a.c[--a.nc],NULL,a.i[0]); return 0;
-    case O::LaySizeAtLeast: a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::SizeAtLeast,a.c[--a.nc],NULL,a.i[0],a.i[1]); return 0;
-    case O::LayNoOverlap: a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::NoOverlap,a.c[1],a.c[0],a.i[2],a.i[0],a.i[1]); return 0;
+    case O::LaySpaceEvenly: a.lay=WONNewLayout(EeWonLayoutKind::SpaceEvenly,a.c[--a.nc],NULL,a.i[0],a.i[1],0,x!=0); return 0;
+    case O::LayClearRight: a.lay=WONNewLayout(EeWonLayoutKind::ClearRight,a.c[--a.nc],NULL,a.i[0]); return 0;
+    case O::LaySizeAtLeast: a.lay=WONNewLayout(EeWonLayoutKind::SizeAtLeast,a.c[--a.nc],NULL,a.i[0],a.i[1]); return 0;
+    case O::LayNoOverlap: a.lay=WONNewLayout(EeWonLayoutKind::NoOverlap,a.c[1],a.c[0],a.i[2],a.i[0],a.i[1]); return 0;
     case O::SetCompCount: a.nc=(int)x; return 0;
     default: return 0;
     }
@@ -265,12 +265,12 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(CONTAINER,1): EE_CFG(ContainerConfig)->mContainer->AddLayoutPoint(static_cast<LayoutPoint*>(c[--a.nc])); break;
     case EE_CFG_KEY(CONTAINER,4): EE_CFG(ContainerConfig)->mCurLayoutId=i[0]; break;
     case EE_CFG_KEY(CONTAINER,6): EE_CFG(ContainerConfig)->mContainer->Relayout(); break;
-    case EE_CFG_KEY(CONTAINER,9): a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,true); break;
-    case EE_CFG_KEY(CONTAINER,10): a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,false); break;
-    case EE_CFG_KEY(CONTAINER,11): a.lay=new ChildLayoutInstructionBase(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,false,true); break;
-    case EE_CFG_KEY(CONTAINER,12): a.lay=new CenterLayout(c[--a.nc],true,true); break;
-    case EE_CFG_KEY(CONTAINER,13): a.lay=new CenterLayout(c[--a.nc],true,false); break;
-    case EE_CFG_KEY(CONTAINER,14): a.lay=new CenterLayout(c[--a.nc],false,true); break;
+    case EE_CFG_KEY(CONTAINER,9): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,true); break;
+    case EE_CFG_KEY(CONTAINER,10): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,true,false); break;
+    case EE_CFG_KEY(CONTAINER,11): a.lay=WONNewLayout(EeWonLayoutKind::SameSize,NULL,NULL,0,0,0,false,true); break;
+    case EE_CFG_KEY(CONTAINER,12): a.lay=WONNewCenterLayout(c[--a.nc],true,true); break;
+    case EE_CFG_KEY(CONTAINER,13): a.lay=WONNewCenterLayout(c[--a.nc],true,false); break;
+    case EE_CFG_KEY(CONTAINER,14): a.lay=WONNewCenterLayout(c[--a.nc],false,true); break;
     case EE_CFG_KEY(CONTAINER,20): a.lay->AddComponent(c[--a.nc]); break;
     case EE_CFG_KEY(CONTAINER,21): EE_CFG(ContainerConfig)->mContainer->AddChildLayout(a.lay.get(),EE_CFG(ContainerConfig)->mCurLayoutId); break;
     case EE_CFG_KEY(CONTAINER,22): EE_CFG(ContainerConfig)->mContainer->AddChildLayout(a.lay.get()); break;

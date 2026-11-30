@@ -279,6 +279,19 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
         Op::SetCursor => z(kc(comp, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0)),
         Op::SetCursorDefault => z(kc(comp, KC::SetCursor, kc(comp, KC::DefaultCursor, 0, 0, 0), 0, 0)),
         Op::RemoveChild => z(kc(comp, KC::RemoveChild, a, 0, 0)),
+        // `((Container*)a)->Fn2F6140(b, 3, a, 0, 0, 0, 0, 0)`: the splitter's drag handle laid over its container (a
+        // Rust-made instruction the container keeps, group 0)
+        Op::ChildLayoutDrag => {
+            let init = crate::layoutobj::ee_won_layout_init_child(3, b as _, a as _, 0, 0, 0, 0);
+            // SAFETY: a live record; the container's live Rust container and the new instruction's own
+            unsafe {
+                let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
+                let ct = crate::compmem::get(a).ct as *const crate::ctobj::EeWonContainer;
+                let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
+                crate::ctobj::ee_won_ct_layout_call(ct, call, l, crate::layoutobj::rc_lay(l) as isize, 0)
+            };
+            0
+        }
         _ => return None,
     })
 }

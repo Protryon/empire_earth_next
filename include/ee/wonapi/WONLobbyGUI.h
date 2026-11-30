@@ -488,49 +488,40 @@ public:
 };
 
 
-// Child layout instructions (six concrete classes below)
 // The child layout instructions (R6 WON round 31): each class's numbers, its component list, its group and its enabled
-// flag are one Rust instruction (rust/crates/ee_won_gui/src/layoutobj.rs, `EeWonLayoutKind` the class); the C++ classes
-// are the reference-counted shells the lobby makes, their constructors handing the numbers over. Only the classes
-// below derive from the base, and none overrides Execute or UsesComponent: the Rust runs each class's statements.
+// flag are one Rust instruction (rust/crates/ee_won_gui/src/layoutobj.rs, `EeWonLayoutKind` the class). R6 WON GUI
+// round 48: the instruction is a Rust RefCount laid out as this class (no vtable: its only virtuals were the
+// destructor and two no class overrode), made by WONNewLayout and freed by Release (layoutobj.rs ee_won_layout_rc).
 class ChildLayoutInstructionBase : public RefCount {
 public:
-    ChildLayoutInstructionBase() : mLay(NULL) {} // a subclass makes its Rust instruction (Make)
-    // an instruction of class `k` (R6 WON GUI round 35: the clear-right, space-evenly, no-overlap and size-at-least
-    // classes were this constructor's callers; see EeWonLayoutKind for each class's numbers)
-    ChildLayoutInstructionBase(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false) { this->Make(k,r0,r1,i0,i1,i2,h,v); }
-    // an instruction of a record Rust made (Fn2F6140's child instruction, the percentage layout)
-    explicit ChildLayoutInstructionBase(const EeWonLayoutInit& init) { this->Make(init); }
-    virtual ~ChildLayoutInstructionBase() { ee_won_layout_free(this->mLay); } // its Rust instruction (the list borrows its components)
-    virtual void Execute(Component* p) { if (this->mLay) ee_won_layout_call(this->mLay,EeWonLayoutCall::Execute,(intptr_t)p,0); } // 0x30a800 (empty in the base)
-    virtual bool UsesComponent(Component* c) { return this->mLay && ee_won_layout_call(this->mLay,EeWonLayoutCall::UsesComponent,(intptr_t)c,0)!=0; } // 0x3a90d0 (false in the base)
+    ChildLayoutInstructionBase() = delete;
     EeWonLayout* mLay;
     // a subclass's Add (public: the config table reader adds to the layout it made, WONCfgTable.inl)
     void AddComponent(Component* c) { ee_won_layout_call(this->mLay,EeWonLayoutCall::Add,(intptr_t)c,0); }
-protected:
-    // a new instruction of the class: two references (components), three ints and the two flags
-    // (the record's numbers are layoutobj.rs's; every op an instruction makes is gamehost.rs's in the game)
-    void Make(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false)
-    { this->mLay = ee_won_layout_new_basic(this, NULL, k, r0, r1, i0, i1, i2, h, v); }
-    void Make(const EeWonLayoutInit& init) { this->mLay = ee_won_layout_new(this, NULL, &init); }
 };
+// a new instruction of class `k`: two references (components), three ints and the two flags (no reference yet), or
+// of a record Rust made (Fn2F6140's child instruction, the percentage layout)
+inline ChildLayoutInstructionBase* WONNewLayout(EeWonLayoutKind k,Component* r0,Component* r1=NULL,int i0=0,int i1=0,int i2=0,bool h=false,bool v=false)
+{ return (ChildLayoutInstructionBase*)ee_won_layout_rc_basic(k,r0,r1,i0,i1,i2,h,v); }
+inline ChildLayoutInstructionBase* WONNewLayout(const EeWonLayoutInit& init) { return (ChildLayoutInstructionBase*)ee_won_layout_rc(&init); }
 class CenterLayout : public ChildLayoutInstructionBase {
 public:
-    CenterLayout(Component* box,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); } // inline (0x388f6d..0x388fb3); the class is 0x20 bytes
-    CenterLayout(Component* box,Component* first,bool horz,bool vert) { this->Make(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert); this->Add(first); } // inline (0x3624e8..0x362530)
     CenterLayout* Add(Component* component) { this->AddComponent(component); return this; }
     // 337690: centres a child in its parent once (the original's temporary centre layout is the Rust's)
     static void Center(Component* p, Component* c, bool h, bool v) { ee_won_layout_center(NULL, (intptr_t)p, (intptr_t)c, h, v); }
 };
+// a centre layout of the box (0x388f6d..0x388fb3), with its first component (0x3624e8..0x362530)
+inline CenterLayout* WONNewCenterLayout(Component* box,bool horz,bool vert) { return static_cast<CenterLayout*>(WONNewLayout(EeWonLayoutKind::Center,box,NULL,0,0,0,horz,vert)); }
+inline CenterLayout* WONNewCenterLayout(Component* box,Component* first,bool horz,bool vert) { return WONNewCenterLayout(box,horz,vert)->Add(first); }
 // the percentage layout (0x50 bytes in the original, used by ContainerConfig at 0x007885d0; WONPercentLayout.h until
 // R6 WON GUI round 37): PercentLayout(target, PercentLayoutParam(refs[0..3], params[0..7])) (R6 WON GUI round 35: the
 // param's SetBorders, percentages and padding and the layout's numbers are layoutobj.rs's ee_won_layout_init_percent;
 // its Execute is the param's DoCalc, 0x00737430 / 0x00737580)
-inline ChildLayoutInstructionBase* WONNewPercentLayout(Component* target,Component* const* refs,const int* params) { return new ChildLayoutInstructionBase(ee_won_layout_init_percent(target,(void* const*)refs,params)); }
+inline ChildLayoutInstructionBase* WONNewPercentLayout(Component* target,Component* const* refs,const int* params) { return WONNewLayout(ee_won_layout_init_percent(target,(void* const*)refs,params)); }
 // 0x2f61d0: the group (a byte), group 0 enabled and run at once before the manager holds it, any other disabled
 inline void Container::AddChildLayout(ChildLayoutInstructionBase* l,int id) { ee_won_ct_layout_call(this->mCt,EeWonLayoutMgrCall::AddChildLayout,(intptr_t)l,(intptr_t)l->mLay,id); }
 // the SDK's AddChildLayout overload for one child placed against a reference (flags, offsets, size)
-inline void Container::Fn2F6140(Component* child,int flags,Component* reference,int x,int y,int width,int height,int groupId) { this->AddChildLayout(new ChildLayoutInstructionBase(ee_won_layout_init_child(flags,child,reference,x,y,width,height)),groupId); }
+inline void Container::Fn2F6140(Component* child,int flags,Component* reference,int x,int y,int width,int height,int groupId) { this->AddChildLayout(WONNewLayout(ee_won_layout_init_child(flags,child,reference,x,y,width,height)),groupId); }
 
 // a modal or popup dialog (0x98 bytes in the original: EELobbyConnectDialog's members start at +0x98).
 // Dialog (R6 WON round 26): its drag, Escape result and default button are the Rust Dialog

@@ -626,18 +626,8 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 }
 
 // ---- GuiHost.cpp until R6 WON GUI round 43
-// WONGUI's component objects in Rust (R6 WON rounds 21-22): the one outward call table, ee_won_guicpp_call
-// (rust/crates/ee_won_gui/src/guihost.rs EeWonGuiOp), and the C++ left of the classes that moved: the TextArea's
-// constructor and destructor and the segments it makes (the Rust TextArea is textobj.rs); the InputBox's
-// constructor and destructor (the Rust InputBox is inputobj.rs); the Label's constructor and
-// destructor (the Rust Label is labelobj.rs); the Splitter's (splitobj.rs); the Scrollbar's (barobj.rs); the Scroller's (scrollerobj.rs); the ScrollArea's (paneobj.rs); the ListArea's and its items'
-// defaults (listobj.rs). Each op is a run of the
+// The C++ left of WONGUI's component hosts (guihost.rs EeWonGuiOp): what makes C++ objects. Each op is a run of the
 // original's C++ statements with no decision between them.
-
-typedef EeWonGuiField Fd;
-
-// (a component's services, its parent's cursor and the clipboard, are gamehost.rs's: R6 WON GUI round 47)
-static intptr_t ComponentOp(Component*, Op, intptr_t, intptr_t) { return 0; }
 
 static TextSegment* Seg(intptr_t a) { return (TextSegment*)a; }
 // a font's descriptor with the underline style (the text area's link font)
@@ -659,40 +649,14 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
     // gamefwd.rs area_op's in the game: R6 WON GUI round 41)
     case Op::CtorLinkFontUnderline: t->SetLinkFont(t->GetFont(Underlined(t->mFont->GetDescriptor()))); return 0;
     case Op::SegNew: return (intptr_t)new TextSegment;
-    default: return ComponentOp(t, op, a, b);
+    default: return 0;
     }
 }
-
 
 // (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
 
-
-// ---- the splitter
-
-extern "C" intptr_t ee_won_guicpp_split_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d);
-static Component* Comp(intptr_t a) { return (Component*)a; }
-
-// a container's children (`a` a child `Component*`), the same for the splitter and the scroll bar
-static intptr_t ContainerOp(Container* t, Op op, intptr_t a, intptr_t b, intptr_t c)
-{
-    switch (op) {
-    // (the children's references, size and parent are gamewin.rs common_op's in the game: R6 WON GUI round 38)
-    // (NewComponent is a Rust-made component: gamehost.rs, R6 WON GUI round 46)
-    case Op::ChildLayoutDrag: ((Container*)Comp(a))->Fn2F6140(Comp(b), 3, (Container*)Comp(a), 0, 0, 0, 0, 0); return 0;
-    default: return ComponentOp(t, op, a, b);
-    }
-}
-
-
-extern "C" intptr_t ee_won_guicpp_split_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    return ContainerOp((Splitter*)inComp, op, a, b, c); // (the buttons' calls are gamefwd.rs's: R6 WON GUI round 41)
-}
-
-// ---- the scroll bar
-
-// (the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round 48; their
-// constructors are WONLobbyGUI.h's)
+// (the splitter's, the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round
+// 48; their constructors are WONLobbyGUI.h's)
 
 // ---- the scroll area
 
@@ -704,7 +668,7 @@ extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_
     case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
     // the constructor's statements (guictor.rs)
     case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;
-    default: return ContainerOp(t, op, a, b, c);
+    default: return 0;
     }
 }
 
@@ -743,7 +707,7 @@ intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, in
     case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
     // the constructors' statements (guictor.rs: the list area's, the multi-column list's, the menu's)
     case Op::CtorMenuBackground: static_cast<PopupMenu*>(t)->SetBackground(WONShellNew(EeWonShellKind::MsPopup)); return 0;
-    default: return ComponentOp(t, op, a, b);
+    default: return 0;
     }
 }
 }
@@ -765,8 +729,6 @@ void PopupMenu::AddSeperator()
 
 // ---- the multi-column list, its rows and header (multiobj.rs)
 
-
-
 // (the header's host went: its cases are gamehost.rs's, R6 WON GUI round 48)
 namespace WONAPI {
 // Puts a text cell (the list's font and colour, an optional image) into a row's column; returns the row
@@ -780,18 +742,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
     return this->SetCell(row,column,item.get());
 }
 
-}
-
-// ---- the tree list and its rows (treeobj.rs)
-
-
-
-namespace WONAPI {
-}
-
-// ---- the popup menu (menuobj.rs)
-
-namespace WONAPI {
 }
 
 // The image and rectangle components' paints (R6 WON round 37 draw plans; ImageComponent.cpp folded in, round 38)
@@ -811,9 +761,7 @@ void RectangleComponent3D::Paint(Graphics &g)
 
 // the hosts behind the game's (guisplit.rs ee_won_gui_text_game ..)
 [[maybe_unused]] static const bool sSplitHosts = (ee_won_gui_split_register(EeWonGuiSplitHost::Text, ee_won_guicpp_text_call),
-    ee_won_gui_split_register(EeWonGuiSplitHost::Split, ee_won_guicpp_split_call),
     ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
-
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
@@ -873,30 +821,14 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     Component* t = s ? s->mComp : NULL; // (the skin's calls have no shell: skinobj.rs)
     switch (op) {
     // (the MS buttons' wrapped texts are wrapobj.rs's in the game: R6 WON GUI round 40)
-    case SH::SameSize: {
-        SmartPtr<ChildLayoutInstructionBase> l = new ChildLayoutInstructionBase(EeWonLayoutKind::SameSize, NULL, NULL, 0, 0, 0, true, true);
-        for (intptr_t x : {a, b, c}) l->AddComponent((Component*)x);
-        l->Execute(static_cast<Container*>(t));
-        return 0;
-    }
-    case SH::CenterLayout: {
-        SmartPtr<CenterLayout> l = new CenterLayout(t, (Component*)a, true, false);
-        if (b) l->Add((Component*)b);
-        if (c) l->Add((Component*)c);
-        static_cast<Container*>(t)->AddChildLayout(l.get());
-        return 0;
-    }
+    // (the layouts, Component's calls and the buttons' copy and click sound are shell.rs game_host_op's: R6 WON GUI
+    // round 48)
     case SH::New: return (intptr_t)WONShellNew((EeWonShellKind)a, b, c, d);
     case SH::NewBase: return (intptr_t)NewBase((EeWonShellBaseNew)a);
-    case SH::SelfVirt: t->Virtual08(); return 0;
-    case SH::Layout: { const int* r = (const int*)d; static_cast<Container*>(t)->Fn2F6140((Component*)a, (int)b, (Component*)c, r[0], r[1], r[2], r[3], r[4]); return 0; }
     // (a combo box's parts are comboobj.rs's in place: R6 WON GUI round 41)
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
     // game: R6 WON GUI round 41)
     // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
-    case SH::BtnCopy: static_cast<Button*>((Component*)a)->CopyAttributes(static_cast<Button*>((Component*)b)); return 0;
-    case SH::ClickSound: static_cast<Button*>((Component*)a)->SetClickSound((Sound*)b); return 0;
-    case SH::VDesiredSize: { int* wh = (int*)b; ((Component*)a)->GetDesiredSize(wh[0], wh[1]); return 0; }
     case SH::NewStretchImage: { ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a); return (intptr_t)static_cast<Component*>(i); }
     case SH::NewMsImage: return (intptr_t)WONNewMsImage((unsigned char)a, (unsigned char)b, (int)c, (int)d);
     // MSMessageBox::Msg's making of the box and its window and its kind op (shell_msgbox.rs ee_won_msgbox_run; the
