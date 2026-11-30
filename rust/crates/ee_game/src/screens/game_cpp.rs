@@ -225,6 +225,8 @@ use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::civ_direct;
 #[cfg(not(test))]
+use crate::screens::cpp_direct;
+#[cfg(not(test))]
 use crate::screens::gfx_direct;
 #[cfg(not(test))]
 use crate::screens::obj_direct;
@@ -407,7 +409,7 @@ shims! {
     fn archive_new() -> usize = ee_screenscpp_archive_new;
     fn archive_set(archive: usize, spec: usize) = ee_screenscpp_archive_set;
     fn data_add_archive(archive: usize) = ee_screenscpp_data_add_archive;
-    fn set_data_paths() = ee_screenscpp_set_data_paths;
+    fn set_data_paths() = cpp_direct::set_data_paths;
     fn archive_delete(archive: usize) = ee_screenscpp_archive_delete;
     fn scenario_extension(out: EeScreensShimOut) = str_direct::scenario_extension;
     fn header_new() -> usize = ee_screenscpp_header_new;
@@ -485,7 +487,7 @@ shims! {
     fn form_add_hot_key(form: usize, key: usize) = scr_direct::form_add_hot_key;
     fn hot_key_delete(key: usize) = ee_screenscpp_hot_key_delete;
     fn ghosts_lock_enter() = ee_screenscpp_ghosts_lock_enter;
-    fn world_clear_ghosts() = ee_screenscpp_world_clear_ghosts;
+    fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn ghosts_lock_leave() = ee_screenscpp_ghosts_lock_leave;
     fn spec_delete_file(spec: usize) -> i32 = ee_screenscpp_spec_delete_file;
     fn spec_create(spec: usize) = ee_screenscpp_spec_create;
@@ -674,9 +676,9 @@ shims! {
     fn camera_update(seconds: f32) = ee_screenscpp_camera_update;
     fn gfx_release_scene() = gfx_direct::release_scene;
     fn gfx_wait_50a() = gfx_direct::wait_50a;
-    fn physics_post_init() = ee_screenscpp_physics_post_init;
-    fn physics_run_owed_ticks() = ee_screenscpp_physics_run_owed_ticks;
-    fn physics_init() = ee_screenscpp_physics_init;
+    fn physics_post_init() = cpp_direct::physics_post_init;
+    fn physics_run_owed_ticks() = cpp_direct::physics_run_owed_ticks;
+    fn physics_init() = cpp_direct::physics_init;
     fn communications() -> usize = ee_screenscpp_communications;
     fn new_client() = ee_screenscpp_new_client;
     fn client_start_threads() = ee_screenscpp_client_start_threads;
@@ -1269,7 +1271,7 @@ shims! {
     fn mm_rect_right(rect: usize) -> f32 = ee_screenscpp_mm_rect_right;
     fn mm_rect_bottom(rect: usize) -> f32 = ee_screenscpp_mm_rect_bottom;
     fn mm_flare_on() -> bool = ee_screenscpp_mm_flare_on;
-    fn mm_update_world_texture() = ee_screenscpp_mm_update_world_texture;
+    fn mm_update_world_texture() = cpp_direct::mm_update_world_texture;
     fn mm_corner_x(corner: u32) -> f32 = ee_screenscpp_mm_corner_x;
     fn mm_corner_y(corner: u32) -> f32 = ee_screenscpp_mm_corner_y;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
@@ -1484,7 +1486,7 @@ shims! {
     fn gv_rasterizer_count() -> u32 = ee_screenscpp_gv_rasterizer_count;
     fn gv_rasterizer_is_current(index: u32) -> bool = ee_screenscpp_gv_rasterizer_is_current;
     fn gv_display_rasterizers() -> u32 = ee_screenscpp_gv_display_rasterizers;
-    fn gv_not_korean() -> bool = ee_screenscpp_gv_not_korean;
+    fn gv_not_korean() -> bool = cpp_direct::gv_not_korean;
     fn gv_pgs_page() -> i32 = ee_screenscpp_gv_pgs_page;
     fn gv_pgs_screenshots() -> bool = ee_screenscpp_gv_pgs_screenshots;
     fn gv_grab_scroll_speed() -> f32 = ee_screenscpp_gv_grab_scroll_speed;
@@ -1766,7 +1768,7 @@ shims! {
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
     fn sc_mg_set_ui_state(form: usize, state: i32) = ee_screenscpp_sc_mg_set_ui_state;
     fn sc_mg_pointer(pointer: i32) = uit_direct::mouse_set_pointer;
-    fn sc_mg_show_dialog() -> u32 = ee_screenscpp_sc_mg_show_dialog;
+    fn sc_mg_show_dialog() -> u32 = cpp_direct::sc_mg_show_dialog;
     fn sc_mg_entity_group(form: usize, group: u32) = ee_screenscpp_sc_mg_entity_group;
     fn sc_mg_set_hidden_mode(mode: u32) = ee_screenscpp_sc_mg_set_hidden_mode;
     fn sc_units_first() -> usize = ee_screenscpp_sc_units_first;
@@ -1788,7 +1790,7 @@ shims! {
     fn sc_cam_reset_zoom() = ee_screenscpp_sc_cam_reset_zoom;
     fn sc_cam_changed() = ee_screenscpp_sc_cam_changed;
     fn sc_cam_set_zoom(zoom: f32) = ee_screenscpp_sc_cam_set_zoom;
-    fn sc_cam_cos(angle: f32) -> f32 = ee_screenscpp_sc_cam_cos;
+    fn sc_cam_cos(angle: f32) -> f32 = cpp_direct::sc_cam_cos;
     fn sc_ds_button_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_button_number;
     fn sc_ds_label_number(form: usize, control: u32) -> u32 = scr_direct::sc_ds_label_number;
     fn sc_pgs_set_page(page: i32) = scr_rec::sc_pgs_set_page;
@@ -1827,7 +1829,7 @@ shims! {
     fn sc_ce_is_list(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_list;
     fn sc_ce_is_combo(form: usize, control: u32) -> bool = obj_direct::sc_ce_is_combo;
     fn sc_won_net_clear() = ee_screenscpp_sc_won_net_clear;
-    fn sc_won_net_delete(won: usize) = ee_screenscpp_sc_won_net_delete;
+    fn sc_won_net_delete(won: usize) = cpp_direct::sc_won_net_delete;
     fn sc_send_player_information(a: u32, b: u32, value: i32) = ee_screenscpp_sc_send_player_information;
     fn sc_send_game_option(option: i32, value: i32) = ee_screenscpp_sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = ee_screenscpp_sc_send_start_loading;
@@ -1922,7 +1924,7 @@ shims! {
     fn rc_left_handed(left: bool) = ee_ui_manager_set_mouse_left_handed;
     fn rc_apply_port() = ee_screenscpp_rc_apply_port;
     fn rc_mip_filter(mode: u32) = ee_screenscpp_rc_mip_filter;
-    fn rc_texture_resolution(value: i32) = ee_screenscpp_rc_texture_resolution;
+    fn rc_texture_resolution(value: i32) = cpp_direct::rc_texture_resolution;
     fn rc_ambient(enabled: bool) = ee_screenscpp_rc_ambient;
     fn rc_display_rasterizers() -> u32 = ee_screenscpp_rc_display_rasterizers;
     fn rc_display_screens(rasterizer: u32) -> u32 = ee_screenscpp_rc_display_screens;
@@ -1931,7 +1933,7 @@ shims! {
     fn rc_create_editor(manager: usize) = ee_screens_um_create_editor;
     fn rc_start_editor(manager: usize) = ee_screenscpp_rc_start_editor;
     fn rc_forget_main_form() = ee_screenscpp_rc_forget_main_form;
-    fn rc_show_single_player() = ee_screenscpp_rc_show_single_player;
+    fn rc_show_single_player() = cpp_direct::rc_show_single_player;
     fn rc_campaign_all_open(open: bool) = ee_screenscpp_rc_campaign_all_open;
     fn rc_save_send() = ee_screenscpp_rc_save_send;
     fn rc_save_post() = ee_screenscpp_rc_save_post;
@@ -1947,7 +1949,7 @@ shims! {
     fn rc_le_start_ping() = ee_screenscpp_rc_le_start_ping;
     fn rc_le_rule(which: u32, arg: u32) -> u32 = ee_screenscpp_rc_le_rule;
     fn rc_go_request_pause() = ee_screenscpp_rc_go_request_pause;
-    fn rc_go_exit() = ee_screenscpp_rc_go_exit;
+    fn rc_go_exit() = cpp_direct::rc_go_exit;
     // EEUIFMainGame.cpp's host whole (main_form_calls.rs)
     fn mf_gate_direction(rec: usize) -> i64 = uit_direct::mf_gate_direction;
     fn mf_set_gate_direction(rec: usize, value: i64) = uit_direct::mf_set_gate_direction;
@@ -1963,7 +1965,7 @@ shims! {
     fn mf_tile_x(x: i64) = ee_screenscpp_mf_tile_x;
     fn mf_tile_y(y: i64) = ee_screenscpp_mf_tile_y;
     fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool = ee_screenscpp_mf_find_gate_wall;
-    fn mf_clear_ghosts() = ee_screenscpp_mf_clear_ghosts;
+    fn mf_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn mf_tiles_clear() = ee_screenscpp_mf_tiles_clear;
     fn mf_tiles_add() = ee_screenscpp_mf_tiles_add;
     fn mf_preview_wall_call(rec: usize) = ee_screenscpp_mf_preview_wall_call;
@@ -2822,7 +2824,7 @@ shims! {
     fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     fn ug_path_reset() = ee_screenscpp_ug_path_reset;
     fn ug_sight_on() = ee_screenscpp_ug_sight_on;
-    fn ug_restart_units() = ee_screenscpp_ug_restart_units;
+    fn ug_restart_units() = cpp_direct::ug_restart_units;
     fn ug_land_continents() = ee_screens_update_land_continents;
     fn ug_resize_game(ui: usize, a: bool, b: bool) = ee_screenscpp_ug_resize_game;
     fn ug_resize_menu(ui: usize, a: bool, b: bool) = ee_screenscpp_ug_resize_menu;
@@ -2834,7 +2836,7 @@ shims! {
     fn ug_max_players() = ee_screenscpp_ug_max_players;
     fn ug_collect_computers() = ee_screenscpp_ug_collect_computers;
     fn ug_timer_running() -> bool = uit_direct::ug_timer_running;
-    fn ug_state_clear() = ee_screenscpp_ug_state_clear;
+    fn ug_state_clear() = cpp_direct::ug_state_clear;
     fn ug_stop_sounds() = ee_gamecpp_startup_stop_sounds;
     fn ug_options_defaults() = ee_screenscpp_ug_options_defaults;
     fn ug_file_name_length(file: usize) -> u64 = ee_screenscpp_ug_file_name_length;
@@ -2844,7 +2846,7 @@ shims! {
     fn ug_update_interface(ui: usize) = ee_screenscpp_ug_update_interface;
     fn ug_free_camera() -> bool = ee_screenscpp_ug_free_camera;
     fn ug_sim_run() -> bool = ee_screenscpp_ug_sim_run;
-    fn ug_wait_preload() = ee_screenscpp_ug_wait_preload;
+    fn ug_wait_preload() = cpp_direct::ug_wait_preload;
     fn ug_world_clear() = ee_screenscpp_ug_world_clear;
     fn ug_one_record() -> bool = ee_screenscpp_ug_one_record;
     fn ug_has_communications() -> bool = ee_screenscpp_ug_has_communications;
@@ -2852,7 +2854,7 @@ shims! {
     fn ug_server_lost_after_loading() -> bool = ee_screenscpp_ug_server_lost_after_loading;
     fn ug_unload_media() = ee_gamecpp_startup_unload_media;
     fn ug_lobby_open() -> bool = ee_screenscpp_ug_lobby_open;
-    fn ug_create_editor() = ee_screenscpp_ug_create_editor;
+    fn ug_create_editor() = cpp_direct::ug_create_editor;
     fn ug_load_scendefault() -> i64 = ee_screenscpp_ug_load_scendefault;
     fn ug_stop_one_shots() = ee_screenscpp_ug_stop_one_shots;
     fn ug_graphics_paused() -> bool = uit_direct::ug_graphics_paused;
@@ -3024,7 +3026,7 @@ shims! {
     fn mfb_background_contains(background: usize, x: f32, y: f32) -> bool = ee_screenscpp_mfb_background_contains;
     fn mfb_view_contains(x: f32, y: f32) -> bool = obj_direct::mfb_view_contains;
     fn mfb_grab_scroll_dereference(form: usize) = ee_screenscpp_mfb_grab_scroll_dereference;
-    fn mfb_release_grab_scroll() = ee_screenscpp_mfb_release_grab_scroll;
+    fn mfb_release_grab_scroll() = cpp_direct::mfb_release_grab_scroll;
     fn mfb_wheel_zoom_dereference(form: usize) = ee_screenscpp_mfb_wheel_zoom_dereference;
     fn mfb_scroll_dereference(form: usize) = ee_screenscpp_mfb_scroll_dereference;
     fn mfb_mouse_click_dereference(form: usize) = ee_screenscpp_mfb_mouse_click_dereference;
