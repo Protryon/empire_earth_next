@@ -565,7 +565,7 @@ pub extern "C" fn ee_gamecpp_map_load_tile(
             ee_gamecpp_map_set_tile_terrain(map, x, y, fields(m).mU195650 as c_long, true);
         }
     }
-    h(O::MpTileLoad, tile, &[major as i64, minor as i64, file as usize as i64, rts(m).mU19561C as i64]);
+    super::tile::ee_gamecpp_tile_load(tile as *mut c_void, major, minor, file, rts(m).mU19561C);
     tile as *mut c_void
 }
 
@@ -660,7 +660,7 @@ pub extern "C" fn ee_gamecpp_map_save_tile(map: *mut c_void, file: *mut c_void, 
     if tile == 0 {
         return 0;
     }
-    h(O::MpTileSave, tile, &[file as usize as i64, rts(m).mU19561C as i64]) as i32
+    super::tile::ee_gamecpp_tile_save(tile as *mut c_void, file, rts(m).mU19561C) as i32
 }
 
 /// PICK_DEFAULT: the load's default terrain (the map's base terrain when saved, made valid; else the default).
@@ -709,7 +709,8 @@ pub extern "C" fn ee_gamecpp_map_save_terrain_type(
 /// SET_TYPE (and the map host's SET_TERRAIN_TYPE): the tile's terrain type.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_set_terrain_type(map: *mut c_void, x: c_long, y: c_long, kind: c_long) -> i32 {
-    h(O::MpTileSetTerrainType, map as P, &[x as i64, y as i64, kind as i64]);
+    let tile = map_tile(map as P, x as i64, y as i64);
+    super::tile::ee_gamecpp_tile_set_terrain_type(tile as *mut c_void, kind, x, y, map);
     0
 }
 

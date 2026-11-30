@@ -45,17 +45,9 @@ public:
     EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
     // (??_G 0x11bba9)
     ~EETile() { this->RemoveAllUnits(); }
-    // 0x12124e (RTSTile's 0x124719 inside: mTerrainType plus every player's visibility count)
-    long GetChecksum(unsigned long inPlayerCount) const;
-    // 0x12128d (RTSTile's 0x124756 inside: mHeight, then the visibility words)
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, unsigned long inPlayerCount);
-    // 0x1212ec (RTSTile's 0x124793 inside: the visibility counts and the terrain type)
-    void Dump(FILE* inFile, unsigned long inPlayerCount) const;
-    // 0x12139e (RTSTile's 0x124895 inside: mHeight, then the visibility words)
-    long Save(FSFile& outFile, unsigned long inPlayerCount);
-    // 0x1214bf: the mesh's space flag (type 12); a tile under water becomes type 1, or 10 when fewer than 3 of
-    // its corners are above water
-    void SetTerrainType(long inTerrainType, const EETileLocation& inLocation, EEMap* inMap);
+    // GetChecksum 0x12124e, Load 0x12128d, Dump 0x1212ec, Save 0x12139e and SetTerrainType 0x1214bf (RTSTile's
+    // 0x124719 .. 0x1248ec inside) are Rust's, called from Rust: ee_game gamecpp tile.rs (ee_gamecpp_tile_*) over
+    // rts tile.rs
     // (FreeUnitNode 0x12122a is EEMap.cpp's ee_rtstcpp_free_node: the node's unit dereferenced, the node back to
     // the pool)
     // 0x1211f4: inUnit enters the tile: a new node (the pool, inUnit referenced) in front of inNext

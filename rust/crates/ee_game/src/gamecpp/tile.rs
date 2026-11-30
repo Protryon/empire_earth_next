@@ -1,8 +1,9 @@
 //! A map tile's game side in Rust (game core lane, round 9; was EETile.cpp): the building images' part of the
 //! checksum, the load, the out-of-sync dump and the save, an image's removal, and the terrain type (deep and shallow
 //! water from the tile's height and its corners). Each C++ call or member is a case of the lane B chain
-//! (EEMiniMap.cpp's `EECore9OpB3`); the methods forward here (`ee_gamecpp_tile_*`). The RTSTile base's checksum,
-//! load, dump and save are rts tile.rs', called directly.
+//! (EEMiniMap.cpp's `EECore9OpB3`). The map's Rust calls these bodies directly (`ee_gamecpp_tile_*`; EETile's C++
+//! forwards are gone since the scenario/RTS lane's round 4), and an image's removal from C++. The RTSTile part of the
+//! checksum, load, dump and save is rts tile.rs', called directly.
 //!
 //! Simulation code (RUST_PLAN 2.1): the terrain type's comparisons are the C++'s.
 
@@ -45,8 +46,7 @@ fn image_unit_id(d: P) -> c_ulong {
 }
 
 /// EETile::GetChecksum: the tile's base checksum plus the unit ids of its building images.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong) -> c_long {
+pub fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let mut sum: c_long = 0;
     for d in images(t) {
@@ -56,8 +56,7 @@ pub extern "C" fn ee_gamecpp_tile_checksum(tile: *const c_void, players: c_ulong
 }
 
 /// EETile::Load: the tile and its building images from the saved game; the image count's read result.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_load(
+pub fn ee_gamecpp_tile_load(
     tile: *mut c_void,
     major: c_ulong,
     minor: c_ulong,
@@ -81,8 +80,7 @@ pub extern "C" fn ee_gamecpp_tile_load(
 }
 
 /// EETile::Dump: the building images' unit ids, then the base state, to the out-of-sync dump.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, players: c_ulong) {
+pub fn ee_gamecpp_tile_dump(tile: *const c_void, file: *mut c_void, players: c_ulong) {
     let t = tile as P;
     for (i, d) in images(t).into_iter().enumerate() {
         h(O::TlDumpImage, file as P, &[i as i64, image_unit_id(d) as c_long as i64]);
@@ -100,8 +98,7 @@ pub extern "C" fn ee_gamecpp_tile_remove_image(tile: *mut c_void, image: *mut c_
 }
 
 /// EETile::Save: the tile and its valid building images that belong to it (or to none); the first error.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
+pub fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, players: c_ulong) -> c_long {
     let t = tile as P;
     let file_addr = file as usize as i64;
     let mut result = base(|c| rts_tile::save(c, t as usize, file as usize, players));
@@ -127,8 +124,7 @@ pub extern "C" fn ee_gamecpp_tile_save(tile: *mut c_void, file: *mut c_void, pla
 
 /// EETile::SetTerrainType: the terrain type and the mesh's space flag; a tile below sea level becomes deep water when
 /// deep, else shallow water unless three of its corners are dry.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_tile_set_terrain_type(
+pub fn ee_gamecpp_tile_set_terrain_type(
     tile: *mut c_void,
     kind: c_long,
     x: c_long,
