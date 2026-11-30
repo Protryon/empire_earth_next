@@ -1836,7 +1836,7 @@ int32_t EEUIFScenarioEditor::Statement(uint32_t inOp, void* const* p, int32_t* i
         return 0;
     case EE_SCREENS_SEFMX_UNIT_DEREFERENCE: static_cast<EEUnit*>(p[0])->Dereference();
         return 0;
-    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->GetTileNode() != NULL;
+    case EE_SCREENS_SEFMX_UNIT_PLACED: return static_cast<EEUnit*>(p[0])->mTileNode != NULL;
     case EE_SCREENS_SEFMX_UNIT_CARGO_ROOM: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->mCargoRoom > 0;
     case EE_SCREENS_SEFMX_UNIT_CARGO_COUNT: return static_cast<EEUnit*>(p[0])->GetComplexUnit()->GetNumCargoUnits() > 0;
     case EE_SCREENS_SEFMX_GAME_VIEW: EESetGameViewRectangle(GERectangle(f[0], f[1], f[2], f[3]));

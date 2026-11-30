@@ -2,6 +2,7 @@
 // comment, in link order, with one include list.
 #include <windows.h>
 #include "rust/game/gamecpp.h"
+#include "rust/sim/units.h"
 #include <deque>
 #include <vector>
 #include <utility>
@@ -711,8 +712,8 @@ double EECore9OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::RoSpaceStationHeight: return gSpaceStationHeight;
     case O::RoUnitStatsScale: return RO_UN->mStats->GetScale();
     case O::RoUnitPhysicalScale: return RO_CX->mPhysicalModel.GetScale();
-    case O::RoClassShadowScale: return RO_UC->GetShadowScale();
-    case O::RoClassF170: return RO_UC->GetF170();
+    case O::RoClassShadowScale: return RO_UC->mShadowScale;
+    case O::RoClassF170: return RO_UC->mL170;
     case O::RoDoppelScale: return RO_DG->GetScale();
     case O::RoGhostScale: return RO_GH->GetScale();
     // round 11, lane A (gamecpp ro_raster.rs)
@@ -973,7 +974,7 @@ int64_t EEPickOps::Op(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::PkUnitReference: PK_UN->Reference();
         break;
-    case O::PkClassPickable: return PK_UN->mUnitClass->IsPickable();
+    case O::PkClassPickable: return ee_units_uck_dispatch(EE_UNITS_BODY_IS_PICKABLE, PK_UN->mUnitClass, NULL, 0, 0, 0, NULL) != 0;
     case O::PkCurrentPlayerAllied: return gWorld.GetCurrentPlayer()->IsAlly(PK_UN->GetPlayer());
     case O::PkGroupNonEmpty: return ee_units_group_len(gWorld.GetCurrentPlayer()->mSelectedGroup) != 0;
     case O::PkPushId: ((std::vector<unsigned long>*)p)->push_back((unsigned long)a[0]);
@@ -1240,7 +1241,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     // the units, their classes, players and goals
     case O::FxCxGetClass: return P64(FXCX->GetClass());
-    case O::FxGatePart: return P64(EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p)->GetPart((EEComplexUnit*)a[0], (long)a[1]));
+    case O::FxGatePart: return P64((EEComplexUnit*)(uintptr_t)ee_units_ucn_gate_part(EEUnitClass::H((EEUnitClassOfKind<EE_CLASS_KIND_GATE>((EEUnitClass*)p))), EEUnitClass::H(((EEComplexUnit*)a[0])), ((long)a[1])));
     case O::FxDynComplex: return P64(EEUnitCast<EEComplexUnit>(FXUN));
     case O::FxIsFoundation: return FXCX->IsFoundation();
     case O::FxCxIsSidePart: return FXCX->GetClass()->IsSidePart(FXCX);
@@ -1402,7 +1403,7 @@ int64_t EECore9OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::FwMediaLoad: return (int32_t)((EEGraphicObject*)p)->LoadMedia();
     case O::FwMediaUnload: ((EEGraphicObject*)p)->UnloadMedia();
         break;
-    case O::FwUnitDamaged: ((EEUnit*)p)->mUnitClass->UnitDamaged(((EEUnit*)p)->mComplexUnit, NULL, 0);
+    case O::FwUnitDamaged: ee_units_st_unit_damaged(EEUnitClass::H((((EEUnit*)p)->mUnitClass)), EEUnitClass::H((((EEUnit*)p)->mComplexUnit)));
         break;
     case O::FwMapEffectRegions: return P64(((EEMap*)p)->mEffectRegions);
     case O::FwViewport: return P64(&gViewport);

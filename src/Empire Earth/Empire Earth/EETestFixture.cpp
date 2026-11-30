@@ -164,7 +164,7 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::CanGather: return u->CanGather(As<EEUnit>(c->h2), i[0], i[1], i[2] != 0, i[3] != 0) ? 1 : 0;
     case EeFixtureOp::CanGetTo: return gContinentManager.CanGetTo(u, i[0], i[1]) ? 1 : 0;
     case EeFixtureOp::SeenBy: return EECombatIsSeenBy(As<EEUnit>(c->h), As<EEPlayer>(c->h2), true) ? 1 : 0;
-    case EeFixtureOp::PatrolAction: return u->mUnitClass->FindAction(kActionGetNextPatrolPoint) != NULL ? 1 : 0;
+    case EeFixtureOp::PatrolAction: return reinterpret_cast<EEUnitAction*>(static_cast<uintptr_t>( ee_units_script_find(reinterpret_cast<uintptr_t>(u->mUnitClass->mAIScript), (int32_t)kActionGetNextPatrolPoint))) != NULL ? 1 : 0;
     case EeFixtureOp::LastQueued: return u->mGoalQueues.empty() || u->mGoalQueues[0].mGoals.empty() ? 0 : Handle(u->mGoalQueues[0].mGoals.back());
     case EeFixtureOp::CalamityCount: return CALAMITIES != NULL ? (int64_t)CALAMITIES->GetCalamityClassCount() : 0;
     // ---- the compound operations' finer ones (compound.rs)
@@ -638,7 +638,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::GhostSetTransformation: GH->mTransformation = *(const GETransformation*)a[0];
         break;
-    case O::GhostLocationToTile: GH->mUnitClass->LocationToTile(GE3DPoint(f[0], f[1], f[2]), GH->mTileX, GH->mTileY);
+    case O::GhostLocationToTile: { GE3DPoint theAt(f[0], f[1], f[2]); ee_units_uck_dispatch(EE_UNITS_BODY_LOCATION_TO_TILE, GH->mUnitClass, NULL, EEUnitClass::H(&theAt), (int64_t)EEUnitClass::H(&GH->mTileX), (int64_t)EEUnitClass::H(&GH->mTileY), NULL); }
         break;
     // the scenario manager
     case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);

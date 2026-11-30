@@ -273,8 +273,8 @@ double EECore10OpD7F(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     typedef EeGameCpp O;
     switch (inOp) {
     case O::DkModelHeight: return CX->mPhysicalModel.GetModel()->GetBoundingBox(0).GetHeight();
-    case O::DkCameraFocus: return CX->mStats->GetCameraFocus();
-    case O::EcVelocity: return CX->GetVelocity();
+    case O::DkCameraFocus: return CX->mStats->mCameraFocus;
+    case O::EcVelocity: return CX->mVelocity;
     default: return EECore11OpBF(inOp, p, a, f);
     }
 }
@@ -1095,9 +1095,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
         break;
-    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->LoadMedia(PL, (long)a[1]);
+    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, (long)a[1], PL, NULL);
         break;
-    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->UnloadMedia(PL);
+    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;
@@ -1164,9 +1164,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::DummyHead: return P64(RTSDummyHead((RTSUnit*)p));
     case O::RefUnitDereference: ((RTSUnit*)p)->Dereference();
         break;
-    case O::UcAddToTile: UC->AddToTile((EEUnit*)a[0]);
+    case O::UcAddToTile: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_TILE, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
         break;
-    case O::UcAddToRegion: UC->AddToRegion((EEUnit*)a[0]);
+    case O::UcAddToRegion: ee_units_uck_dispatch(EE_UNITS_BODY_ADD_TO_REGION, UC, NULL, EEUnitClass::H(((EEUnit*)a[0])), 0, 0, NULL);
         break;
     case O::LogSkipRemoved: fprintf(stderr, "EE-UNITLIST: placement skips a removed unit (id %08lx, %s, tile %ld,%ld)\n", UN->mUnitID, (const char*)UN->mUnitClass->mName, UN->mTileX, UN->mTileY);
         break;
@@ -1856,7 +1856,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::ReportLeakingUnits: EEReportLeakingUnits();
         break;
-    case O::ReleaseUnitClasses: EEUnitClass::ReleaseUnitClasses();
+    case O::ReleaseUnitClasses: ee_units_uc_rest(EE_UNITS_UC_DO_R_RELEASE_CLASSES, NULL, NULL, 0, 0, 0, NULL);
         break;
     case O::CalamityClassesDestroy: ee_gamecpp_calamity_destroy_classes(EECalamityManager::GetInstance());
         break;
@@ -1906,7 +1906,7 @@ int64_t EEStartupOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::MouseSetSensitivityPref: gMouse->SetSensitivity(SETTINGS.mMouseSensitivity);
         break;
-    case O::CreateUnitClasses: EEUnitClass::CreateUnitClasses();
+    case O::CreateUnitClasses: ee_units_uc_class(EE_UNITS_UC_DO_CREATE_UNIT_CLASSES, NULL, NULL, 0, NULL);
         break;
     case O::NewUIManager: gUIManager = gEEGameUI.mNewManager(gRasterizer, SETTINGS.GetScreenMode() + 1, SCREEN_ID, "db\\");
         break;

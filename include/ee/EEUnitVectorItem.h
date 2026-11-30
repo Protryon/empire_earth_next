@@ -14,7 +14,6 @@
 class EEUnitGoal;
 
 class EEComplexUnit;
-class FSFile;
 
 // New (units behaviour, round 3): the goal queue is a Rust object (ee_units goals.rs EeUnitsGoalQueue: its unit, its
 // goals, its timer); this is its deque's interface over it (size, the elements, push_back: what
@@ -50,21 +49,11 @@ public:
     EEUnitVectorItem(const EEUnitVectorItem& inItem);
     ~EEUnitVectorItem();   // +0x00 0x205768 (its goals deleted)
     EEUnitVectorItem& operator=(const EEUnitVectorItem& inItem);
-    void Clear();   // 0x2057a7: every goal deleted, the timer stopped
-    EEComplexUnit* GetUnit() const;  // mUnit (+0x18: the goals' owner)
-    // 0x205807: the game time left on the timer (0 when it is not running)
-    unsigned long GetTimeLeft();
-    // 0x205821: starts the timer at the game time the first time, then adds inTime (EEMIncrementRallyTimer 60000,
-    // EEMScrambleAircraft 1000)
-    void AddTime(long inTime);
     // 0x205843: inserts a goal at a position (appending past the end), the unit its owner
     void Insert(unsigned long inIndex, EEUnitGoal* inGoal) { this->GoalOp(2, inIndex, inGoal); }
     void Add(EEUnitGoal* inGoal) { this->GoalOp(0, 0, inGoal); }       // 0x1ed61b: appended, the unit its owner
     EEUnitGoal* GetFront() { return this->mGoals.front(); }             // 0x1f8a26 (EEUICUnitIconBar 0x25ad15)
     EEUnitGoal* GetGoalAt(unsigned long inIndex) { return this->mGoals[inIndex]; }
-    // the goals (kind, then data) and the timer from and to the saved game; the first error (ee_units goals.rs)
-    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
 
     void GoalOp(int32_t inOp, unsigned long inIndex, EEUnitGoal* inGoal);
 
