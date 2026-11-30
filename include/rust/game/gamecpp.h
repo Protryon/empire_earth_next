@@ -3820,9 +3820,9 @@ unsigned long ee_gamecpp_entry_file_checksum(void *directory,
                                              const void *pattern,
                                              long use_file_times);
 
-/// EEInitializeNetwork: the network engine started and its message types registered, then the checksum of the exe,
-/// the db tables, the unit AI scripts, the models, the computer players' AIs and the archives' timestamps, its low 13
-/// bits appended to the game version.
+/// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
+/// lobby code, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 void ee_gamecpp_entry_initialize_network();
 
 /// EEParseCommandLine: the command line's commands run in order; without one a client and the main menu. False when
