@@ -73,7 +73,7 @@ exclude = ["ee_path_after_load", "ee_astar_cm_unit_host", "ee_path_after_load_la
 # the RTS Engine records' C++ pointers (ee_game rts cxx.rs)
 "EeCxxTsThread" = "class TSThread"
 "EeCxxTsEvent" = "class TSEvent"
-"EeCxxRtsGraphics" = "class RTSGraphics"
+"EeCxxRtsGraphics" = "class EEGraphics"
 "EeCxxRtsMouse" = "class RTSMouse"
 "EeCxxGeRasterizer" = "class GERasterizer"
 "EeCxxGeSurface" = "class GESurface"

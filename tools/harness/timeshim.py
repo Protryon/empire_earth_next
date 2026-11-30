@@ -83,12 +83,12 @@ def rename_import(engine):
     raise ValueError(f'{engine}: no WINMM.dll import')
 
 
-RENDER_MAIN = '?Main@RTSGraphics@@SAKPEAX@Z'
+RENDER_MAIN = '?Main@EEGraphics@@SAKPEAX@Z'   # (RTSGraphics::Main before LLE/UI round 8's fold)
 RENDER_MAIN_ORIGINAL = (0x51a3d5, 0x51a4c9)   # analysis/exe/names.txt 0x11a3d5; next function 0x11a4c9
 
 
 def render_main_extent(fulllink_map=None):
-    """RTSGraphics::Main's extent as RVAs of the exe (the shim compares return addresses minus the exe's load base)."""
+    """EEGraphics::Main's extent as RVAs of the exe (the shim compares return addresses minus the exe's load base)."""
     if fulllink_map is None:
         return tuple(va - 0x400000 for va in RENDER_MAIN_ORIGINAL)
     sys.path.insert(0, str(HERE))
@@ -106,7 +106,7 @@ def image_arch(path):
 
 def stage_timeshim(stage, factor=1, null_render=False, key_ms=1000, frame_ms=0, fulllink_map=None):
     """null_render: skip the 3D device's rasterising calls (one keyframe scene every key_ms real ms; 0 = none);
-    frame_ms: RTSGraphics::Main renders at most one frame per frame_ms real ms (its Sleep(1), exe IAT, caller-checked)."""
+    frame_ms: EEGraphics::Main renders at most one frame per frame_ms real ms (its Sleep(1), exe IAT, caller-checked)."""
     stage = pathlib.Path(stage).resolve()
     if stage.parent != (ROOT/'build/boot').resolve():
         raise ValueError('time shim stages only into build/boot/<stage>')
@@ -137,7 +137,7 @@ def stage_timeshim(stage, factor=1, null_render=False, key_ms=1000, frame_ms=0, 
                     scope='staged engine only: timeGetTime/timeSetEvent/timeKillEvent (EETMS.dll) and KERNEL32 '
                           'QueryPerformanceCounter/Sleep/WaitForSingleObject/WaitForMultipleObjects (IAT, in memory); '
                           'null render: GX (the wgpu renderer) skips its 3D draws and clears (EE_GX_NULL3D); '
-                          'frame cap: the exe Sleep IAT slot, acting only for calls from RTSGraphics::Main')
+                          'frame cap: the exe Sleep IAT slot, acting only for calls from EEGraphics::Main')
     (stage/'EETMS.timeshim.json').write_text(json.dumps(manifest, indent=2)+'\n', encoding='utf-8')
     return manifest
 

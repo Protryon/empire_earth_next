@@ -148,7 +148,7 @@ pub(crate) fn draw_text(c: &mut impl Cpp, bar: usize) -> i64 {
 }
 
 #[cfg(not(test))]
-mod ffi {
+pub(crate) mod ffi {
     use crate::screens::game_cpp::Ffi;
 
     /// `EEUIFMGStatusBar`'s constructor's body (`rect` the `GERectangle*`, `form` the `UIForm*`).

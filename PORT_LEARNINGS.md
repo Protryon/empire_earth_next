@@ -44586,3 +44586,32 @@ is left in the lane's units calls C++ objects.
   test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
 - **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
   possible here (alsa-sys); the owner checks the macOS build starts.
+
+## LLE/UI round 8: RTSGraphics folded into EEGraphics, the render objects and EEMedia as kinds, two UI control families devirtualized (branch rust-lleui8, fork rust-lleui8-a, 2026-11-29)
+
+- **An engine pair folds through its shim trait.** RTSGraphics' bodies were already Rust behind a cpp_shims trait;
+  its virtual hops (HandleMessage, Render, RestoreSurfaces, the four frame passes) were trait entries naming C++
+  shims that called the virtuals. Pointing those entries at `rust::` functions (the game's bodies in gamecpp
+  graphics.rs, which call the engine's back) removed the vtable without touching the logic or its tests (the fake
+  still logs the same names). The game's member ops (the lock mode, the queue-done event, the posts) became record
+  reads once EEGraphics' three members joined the record.
+- **A record the C++ `new`s is not zeroed.** `new EEGraphics(...)` runs a user constructor, so the record base is
+  uninitialised: a field the C++ class used to construct (the render objects' std::vector) must be set by the Rust
+  construct before anything reads it (here: before the graphics thread starts). The first build left the list's
+  count to the heap.
+- **A kind tag can take the vtable pointer's slot.** EEMedia had nothing but its vptr; a pointer-sized mMediaKind in
+  its place keeps every later base (the records EeDataGraphicObjectFields, EeDataSoundFields, ...) at its offset, so
+  no record head moves. Typed callers keep the subclass's own (now non-virtual) LoadMedia; an EEMedia* caller goes
+  through the Rust match. A delete through the base pointer must become typed first (the media table's).
+- **Renaming a harness-hooked function moves two tool entries.** RTSGraphics::Main is the frame cap's range
+  (tools/harness/timeshim.py RENDER_MAIN, the MSVC name) and a test-profile no-inline hook (build.py HARNESS_HOOKS:
+  unit and declaration). Both now name EEGraphics::Main in EEGraphics.cpp; the harness self test reads the symbol
+  from timeshim.py.
+- **build.py does not write a new export's header before compiling the C++.** A C++ header that calls a new Rust
+  export fails until `rust_build.py header` has run; run it first after adding exports.
+- **A whole-file conflict can be line endings.** origin/rust's preload_media.rs arrived as CRLF (an area-effects
+  round), so the merge conflicted on every line; taking theirs and re-applying the round's one block resolved it.
+- **A deleted class's RTTI name is in the editor's dump.** sim_editor's form-state dump prints each control's
+  typeid name, so folding a subclass into its base (EESEUICCommandUnits, EESEUICTriggerSelectUnits) changes exactly
+  those lines: re-baseline expected.txt after checking that a name swap is the only difference. A globals count
+  test (globals.rs symbols_are_msvc_names) likewise counts the exported pointers.

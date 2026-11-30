@@ -18,7 +18,6 @@ class EEGraphicObject;
 class GETexture;
 
 class EEUnitClass;
-class RTSRenderObject;
 
 
 // one drawn unit (the original's 0x148 bytes; ctor 0x1118e9, dtor 0x111997): 0x200 of them in EERenderLists. Port
@@ -112,14 +111,7 @@ extern float gSpaceStationHeight;
 extern bool& gMusicFollowsBattle;            // 0x5308e0 (the music follows the battle intensity) (provisional name)
 extern bool& gUnitLighting;                  // 0x5308e3 (the second light set: SetMapObjectLighting..DimUnitLighting) (provisional name)
 extern float& gZoomLock;                     // 0x530840 (SetSceneFog's fog band) (provisional name)
-// the game's render objects (0x565350..0x565360; Empire Earth.cpp creates them; EEPostGraphicsAll/EEResetGraphicsValues push them)
-// (provisional names)
-extern RTSRenderObject* gU565350;
-extern RTSRenderObject* gU565354;
-extern RTSRenderObject* gU565358;
-extern RTSRenderObject* gU56535C;
-extern RTSRenderObject* gU565360;
-extern RTSRenderObject* gU56534C;           // 0x56534c (the user interface's)
+// (the game's render objects 0x565350..0x565360 and the user interface's 0x56534c are kinds: rts render_objects.rs)
 
 
 #endif
