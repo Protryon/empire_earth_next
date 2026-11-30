@@ -264,6 +264,7 @@ struct SkinMap {
 // the image configs' raw images and filters (R6 WON round 41): every one made, copied and filtered is traced
 static int sNextRaw;
 SmartPtr<RawImage> RawImage::Duplicate() { RawImage* r = new RawImage(sNextRaw++, w, h); tr("raw#" + P((long long)id) + ".Duplicate -> #" + P((long long)r->id)); return r; }
+inline StretchImage* WONStretchOf(Image* i) { return dynamic_cast<StretchImage*>(i); } // the game's kind test
 void StretchImage::SetImage(RawImage* r) { tr("stretch#" + P((long long)id) + ".SetImage(" + P(r) + ")"); }
 void StretchImage::SetTile(bool a, bool b) { tr("stretch#" + P((long long)id) + ".SetTile(" + P(a) + "," + P(b) + ")"); }
 void StretchImage::SetBorders(int a, int b, int c, int d) { tr("stretch#" + P((long long)id) + ".SetBorders(" + Args(a, b, c, d) + ")"); }

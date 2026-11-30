@@ -698,6 +698,7 @@ private:
 };
 
 class StretchImage;
+class StretchCenterImage;
 // WONFrame (R6 WONLobby round 23): the configs' frame value (four borders and a held image). The skin's widgets hold
 // their frames as Rust records (rust/crates/ee_won_gui/src/shell_won.rs FrameRec) and take this one as an
 // EeWonFrameIn (WONGUIShell.h WONFrameArg). A copy duplicates the image (WONFrame::Copy, 0x3177c0).
@@ -833,13 +834,25 @@ struct LobbyNetAddress {
     std::string mName;                      // +0x00
     long mHandle;                           // +0x10, numeric IPv4 adapter address
 };
+// a font by its face, style and size
+struct FontDescriptor {
+    std::string mFace;
+    int mStyle;
+    int mSize;
+    FontDescriptor() : mStyle(0), mSize(0) { } // the descriptor is 0x18 bytes
+    FontDescriptor(const std::string& theFace, int theStyle, int theSize) : mFace(theFace), mStyle(theStyle), mSize(theSize) { }
+    // the same size, style and face without case (fontmap.rs, whose key order was operator<; R6 WON GUI round 35)
+    bool operator==(const FontDescriptor& o) const //326840
+    { return ee_won_font_desc_same((const uint8_t*)this->mFace.data(), this->mFace.size(), this->mStyle, this->mSize, (const uint8_t*)o.mFace.data(), o.mFace.size(), o.mStyle, o.mSize); }
+    bool operator!=(const FontDescriptor& o) const { return !(*this == o); } //326880
+};
 // ConfigObject (0x54 bytes) is declared in WONConfigObject.h via Resource.
 // A component's config. Since R6 WONLobby round 25 its readers, resource look-ups, map of named child configs, current
 // resource group, the parsers an instruction reads and its instructions are ee_won_gui's compcfg.rs object (mCfg);
 // these are the forwards (include/ee/wonapi/WONCompCfg.inl, compiled by ComponentConfigHost.cpp). The class keeps its
 // vtable, the component, the three flags the table programs set and the error text. Since round 26 the original's
 // config classes of each widget type (ButtonConfig, DialogConfig, the skins' configs, ...) are its kinds (ee_won_gui
-// cfgkind.rs: each kind's instructions, predefined children and named values); ContainerConfig keeps the layout state.
+// cfgkind.rs: each kind's instructions, predefined children and named values).
 class ComponentConfig : public ConfigObject {
 public:
     bool ReadConfig_Unsafe(Component*,const char*,ResourceConfigTable*,ConfigParser*);
@@ -884,7 +897,27 @@ public:
     bool mHasSetWidth,mHasSetHeight,mHaveInitedComponents;
     EeWonCfgKind mKind; // the original's class
     EeWonCompCfg* mCfg; // owned
+    // R6 WON GUI round 50: the original's container config and media configs (images, stretch images, the filter, the
+    // font, the percent layout, the colour scheme) are kinds of this class (CfgNewOfKind, WindowManager.cpp's
+    // CfgKindHook); each kind uses its own members: the container's layout state (mContainer borrowed), the image (the
+    // stretch images' raw aliases of it), the filter's raw image, the font, the percent layout's (borrowed), the scheme
+    Container* mContainer = NULL; Component* mLayoutRef = NULL; int mLayoutInstruction = 0; int mLayoutParams[4] = {}; int mCurLayoutId = 0;
+    SmartPtr<Image> mImage; StretchImage* mStretchImage = NULL; StretchCenterImage* mStretchCenterImage = NULL;
+    SmartPtr<RawImage> mRawImage; bool mImageIsRawImage = false;
+    SmartPtr<Font> mFont; FontDescriptor mDescriptor; bool mNeedRecalcFont = true;
+    Component* target = NULL; Component* refs[4] = {}; int params[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    SmartPtr<ColorScheme> mColorScheme;
+    Image* GetImage(); // an image kind's (the filter's 0x38cc80 builds its native image)
+    RawImage* GetRawImage() { return this->mKind==EeWonCfgKind::ImageFilter ? this->mRawImage.get() : NULL; }
+    void SetRawImage(RawImage*); //38c6e0 (the filter)
+    Font* GetFont(); // 0x38a300; recalculates the font on demand
+    void SetFont(Font*); //38a3e0
 };
+// the original config classes' names: the container kinds' (new ContainerConfig: the Container kind), the media kinds'
+class ContainerConfig : public ComponentConfig { public: explicit ContainerConfig(EeWonCfgKind k = EeWonCfgKind::Container) : ComponentConfig(k) {} };
+typedef ComponentConfig MediaConfig; typedef ComponentConfig ImageConfig; typedef ComponentConfig StretchImageConfig;
+typedef ComponentConfig StretchCenterImageConfig; typedef ComponentConfig ImageFilterConfig; typedef ComponentConfig FontConfig;
+typedef ComponentConfig PercentLayoutConfig; typedef ComponentConfig ColorSchemeConfig;
 // a config or a component of a type for the resource table's allocators (the original's one-line CfgFactory and
 // CompFactory statics, one template each since R6 WONLobby round 25); a config of a kind (round 26)
 template<class C> ComponentConfig* NewConfigOf() { return new C; }
@@ -915,7 +948,7 @@ T SafeConfigGetComponent(Component *theComponent, const char *theName)
 
 
 // 0x38aa60 (cdecl): the component the resource names inName, 0x38ab30: reports a missing one
-Component* ComponentConfigGet(ComponentConfig* inConfig, const char* inName);
+inline Component* ComponentConfigGet(ComponentConfig* inConfig, const char* inName) { return inConfig->Fn386860(std::string(inName)); }
 void ComponentConfigMissing(const std::string& inName, const char* inFile, int inLine);
 
 // fetches a named component of the lobby's resources into outPtr (WONAPI header template; COMDATs 0x296948,
@@ -943,18 +976,6 @@ inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, 
     outPtr = c;
 }
 
-// ContainerConfig: the container kinds' config; the layout state the table programs read and write
-class ContainerConfig : public ComponentConfig {
-public:
-    explicit ContainerConfig(EeWonCfgKind inKind = EeWonCfgKind::Container);
-    virtual bool HandleInstruction(ConfigParser*, const std::string&); // PERCENTLAYOUT, COLORSCHEME
-    virtual void SetComponent(Component*); // the container (none for a ScreenContainer, as the original's)
-    Container* mContainer;                  // +78, borrowed
-    Component* mLayoutRef;                  // +7c, borrowed
-    int mLayoutInstruction;                // +80
-    int mLayoutParams[4];                  // +84..90
-    int mCurLayoutId;                      // +94
-};
 
 // the lobby's configuration (WONLobby.cfg; the game's EELobbyConfig): its values, LOBBYDEFINE lines and checks are
 // ee_won_lobby lobbyconf.rs's record (R6 WON lobby and network round 40), read there; the class keeps the two
@@ -1264,17 +1285,6 @@ WindowManager* GetLobbyWindow();
 // surface has no window icons. winobj.rs keeps Window::Create's default-icon step and IconChanged.)
 
 
-struct FontDescriptor {
-    std::string mFace;
-    int mStyle;
-    int mSize;
-    FontDescriptor() : mStyle(0), mSize(0) { } // the descriptor is 0x18 bytes
-    FontDescriptor(const std::string& theFace, int theStyle, int theSize) : mFace(theFace), mStyle(theStyle), mSize(theSize) { }
-    // the same size, style and face without case (fontmap.rs, whose key order was operator<; R6 WON GUI round 35)
-    bool operator==(const FontDescriptor& o) const //326840
-    { return ee_won_font_desc_same((const uint8_t*)this->mFace.data(), this->mFace.size(), this->mStyle, this->mSize, (const uint8_t*)o.mFace.data(), o.mFace.size(), o.mStyle, o.mSize); }
-    bool operator!=(const FontDescriptor& o) const { return !(*this == o); } //326880
-};
 
 // Window (0xb8 bytes): constructor and destructor out of line;
 // nothing here copies one.
