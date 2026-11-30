@@ -579,7 +579,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::Label: return (intptr_t)NewComponentOf<Label>;
     case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
     case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
     case E::MultiListHeader: return (intptr_t)NewComponentOf<MultiListHeader>;
@@ -711,7 +710,7 @@ static Component* NewBase(EeWonShellBaseNew k)
     case EeWonShellBaseNew::MultiListArea: return new MultiListArea;
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
-    default: return new Label;
+    default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
     }
 }
 

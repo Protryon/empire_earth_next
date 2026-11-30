@@ -332,6 +332,7 @@ fn made_class(e: EeWonGuiReg) -> Option<crate::compmade::EeWonMadeClass> {
         EeWonGuiReg::RectangleComponent => M::Rectangle,
         EeWonGuiReg::RectangleComponent3D => M::Rectangle3D,
         EeWonGuiReg::ImageComponent => M::Image,
+        EeWonGuiReg::Label => M::Label,
         _ => return None,
     })
 }

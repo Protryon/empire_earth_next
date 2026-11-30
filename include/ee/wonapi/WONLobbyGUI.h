@@ -351,6 +351,8 @@ class ImageComponent; class RectangleComponent; class RectangleComponent3D;
 template<> struct WONMadeClassOf<ImageComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Image; };
 template<> struct WONMadeClassOf<RectangleComponent> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle; };
 template<> struct WONMadeClassOf<RectangleComponent3D> { static constexpr EeWonMadeClass k = EeWonMadeClass::Rectangle3D; };
+class Label;
+template<> struct WONMadeClassOf<Label> { static constexpr EeWonMadeClass k = EeWonMadeClass::Label; };
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -644,13 +646,11 @@ protected:
 
 // Label (R6 WON round 22): its colour, alignments, padding, fit to text and paint are the Rust Label
 // (rust/crates/ee_won_gui/src/labelobj.rs); the C++ keeps the wrapped text (the fixture and the lobby read it) and the
-// background.
+// background. R6 WON GUI round 49: Rust-made (compmade.rs new_label, ee_won_label_made_new: 0x006f9d80's empty,
+// clipped label in the Label font, no wrapping, no background colour); this is its view.
 class Label : public Component {
 public:
-    // 0x006f9d80: empty, clipped, the Label font, no wrapping, no background colour (the Rust label: the colour, the
-    // top-left alignment, the zero padding)
-    Label() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_label_new(this, ee_won_gui_label_game), this, ee_won_gui_label_game, EeWonGuiCtor::Label, 0); }
-    ~Label() { ee_won_label_free(this->mRust); }
+    Label() = delete;
     void SetText(const GUIString& t,bool invalidate=true) { this->mWrappedText->SetText(t); this->Call(EeWonLabelCall::TextSet,invalidate); }
     void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
@@ -2017,6 +2017,7 @@ EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_W
 EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
+EE_WON_AT(Label, mRust, EE_WON_LABEL_TEXT_AT + 5 * EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
 EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
 EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)

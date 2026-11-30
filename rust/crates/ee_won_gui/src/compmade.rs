@@ -36,6 +36,9 @@ pub enum EeWonMadeClass {
     Rectangle3D = 21,
     /// `ImageComponent` (round 49): `mImage` (held), `mTile`, `mStretch` in the tail, its paint layer
     Image = 22,
+    /// `Label` (round 49): `mWrappedText` (held), `mBackground` (its record, image and component held) and `mRust`
+    /// in the tail
+    Label = 23,
 }
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -46,7 +49,7 @@ struct Made {
     refs: i32,
     class: u32,
     m: EeWonCompMembers,
-    tail: [isize; 3],
+    tail: [isize; 6],
 }
 const _: () = assert!(std::mem::offset_of!(Made, m) == crate::compmem::EE_WON_COMP_MEMBERS_AT);
 const _: () = assert!(std::mem::offset_of!(Made, tail) == crate::records::EE_WON_COMPONENT_SIZE);
@@ -74,6 +77,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::Rectangle,
         M::Rectangle3D,
         M::Image,
+        M::Label,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -84,7 +88,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
 pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
         || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
-        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::Image as u32).contains(&kind)
+        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::Label as u32).contains(&kind)
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -108,7 +112,7 @@ fn make(class: EeWonMadeClass) -> isize {
         refs: 0,
         class: class as u32,
         m: EeWonCompMembers::default(),
-        tail: [0, 0, 0],
+        tail: [0; 6],
     }));
     m as isize
 }
@@ -121,6 +125,7 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Rectangle => new_rectangle(),
         EeWonMadeClass::Rectangle3D => new_rectangle_3d(true, 2),
         EeWonMadeClass::Image => new_image_component(0, false),
+        EeWonMadeClass::Label => new_label(),
         _ => new_component(),
     }
 }
@@ -290,6 +295,42 @@ pub extern "C" fn ee_won_image_comp_new(image: *mut c_void, tile: bool) -> *mut 
     new_image_component(image as isize, tile) as *mut c_void
 }
 
+/// `new Label`: Background's defaults (the standard colour 13, no border, tiled), the Rust label made into `mRust`,
+/// then the constructor's statements through the label's game host (guictor.rs: the wrapped text, the Label font, no
+/// wrapping, clipped, no background colour). No reference to it yet.
+pub(crate) fn new_label() -> isize {
+    let c = make(EeWonMadeClass::Label);
+    let at = c as usize + crate::records::EE_WON_LABEL_TEXT_AT;
+    let bg = crate::records::EeWonBackgroundRec {
+        mColor: 0x8000000du32 as i32,
+        mBorderColor: -1,
+        mUseOffsets: true,
+        ..Default::default()
+    };
+    // SAFETY: the new component's tail: the background's record after the wrapped text
+    unsafe { *((at + 8) as *mut crate::records::EeWonBackgroundRec) = bg };
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_label_game);
+    let l = crate::labelobj::ee_won_label_new(c as *mut c_void, host);
+    // SAFETY: the new label's `mRust` slot, its Rust label and its game host
+    unsafe {
+        crate::guictor::ee_won_gui_construct(
+            (at + 40) as *mut *mut c_void,
+            l as *mut c_void,
+            c as *mut c_void,
+            host,
+            crate::guictor::EeWonGuiCtor::Label,
+            0,
+        )
+    };
+    c
+}
+
+/// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
+#[no_mangle]
+pub extern "C" fn ee_won_label_made_new() -> *mut c_void {
+    new_label() as *mut c_void
+}
+
 /// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {
@@ -325,6 +366,16 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         // its image given back
         M::Image if m.tail[0] != 0 => {
             crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
+        }
+        // ~Label: its Rust label, then the background's component and image, then the wrapped text
+        M::Label => {
+            // SAFETY: its own Rust label
+            unsafe { crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel) };
+            for i in [4, 3, 0] {
+                if m.tail[i] != 0 {
+                    crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+                }
+            }
         }
         _ => {}
     }

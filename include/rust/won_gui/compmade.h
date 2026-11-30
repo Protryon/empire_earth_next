@@ -39,6 +39,9 @@ enum class EeWonMadeClass : uint32_t {
   Rectangle3D = 21,
   /// `ImageComponent` (round 49): `mImage` (held), `mTile`, `mStretch` in the tail, its paint layer
   Image = 22,
+  /// `Label` (round 49): `mWrappedText` (held), `mBackground` (its record, image and component held) and `mRust`
+  /// in the tail
+  Label = 23,
 };
 
 extern "C" {
@@ -51,6 +54,9 @@ bool ee_won_comp_made_is(const void *c,
 /// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
 void *ee_won_image_comp_new(void *image,
                             bool tile);
+
+/// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
+void *ee_won_label_made_new();
 
 }  // extern "C"
 

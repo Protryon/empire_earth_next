@@ -650,7 +650,7 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::DialogNew: sErrDialog = new Dialog; return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = new Label; return 0;
+    case Op::LabelNew: sErrLabel = (Label*)ee_won_label_made_new(); return 0;
     case Op::LabelWrap: sErrLabel->SetWrap(true); return 0;
     case Op::LabelCenter: sErrLabel->SetHorzAlign(HorzAlign_Center); return 0;
     case Op::LabelFit: sErrLabel->SetAdjustHeightToFitText(true); return 0;
