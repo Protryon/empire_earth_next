@@ -452,7 +452,7 @@ pub struct EeWonCompEventRec {
 pub const EE_WON_COMP_EVENT_AT: usize = 64;
 /// The kind of a Rust-made RefCount that is a component event (guistrobj.rs's texts are 0, wmobj.rs's window events
 /// 1, soundobj.rs's sounds 2, wrapobj.rs's wrapped texts 3, listenobj.rs's listeners 4).
-pub const EE_WON_RC_COMP_EVENT: u32 = 5;
+pub const EE_WON_RC_COMP_EVENT: u32 = ee_won_net::rckind::EeWonRcKind::CompEvent.raw();
 
 /// A component event made in Rust (R6 WON GUI round 44: `new ComponentEvent(..)` and the makers of its GUI
 /// subclasses, ListItemClickedEvent, ComboSelChangedEvent, TreeItemOpenedEvent and TextLinkActivatedEvent): a C++

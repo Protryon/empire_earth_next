@@ -25,6 +25,16 @@ pub enum EeWonMadeClass {
     TabBar = 10,
 }
 
+// the classes are their RefCount kinds (ee_won_net rckind.rs numbers every Rust-made RefCount)
+const _: () = {
+    use ee_won_net::rckind::EeWonRcKind as K;
+    assert!(EeWonMadeClass::Component as u32 == K::Component.raw());
+    assert!(EeWonMadeClass::LayoutPoint as u32 == K::LayoutPoint.raw());
+    assert!(EeWonMadeClass::Container as u32 == K::Container.raw());
+    assert!(EeWonMadeClass::Button as u32 == K::Button.raw());
+    assert!(EeWonMadeClass::TabBar as u32 == K::TabBar.raw());
+};
+
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
 /// pointer member (Button's `mBtn`, TabBar's `mBar`; unused for the others) and a spare.
 #[repr(C)]
@@ -187,7 +197,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
-pub const EE_WON_RC_TEXT_ITEM: u32 = 11;
+pub const EE_WON_RC_TEXT_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TextItem.raw();
 
 /// A Rust-made `TextListItem` (R6 WON GUI round 46: the combo box's `InsertString`): RefCount's head, ListItem's and
 /// TextListItem's records, then `mText`, `mFont` and `mImage` (one held pointer each), as the C++ class lays them out
