@@ -62,7 +62,7 @@ WON_SHELL_CLASS(WONShellContainer,Container,())
 WON_SHELL_CLASS(WONShellCombo,ComboBox,())
 WON_SHELL_CLASS(WONShellBar,Scrollbar,(a != 0))
 WON_SHELL_CLASS(WONShellScroller,Scroller,())
-WON_SHELL_CLASS(WONShellHeader,MultiListHeader,((MultiListArea*)a))
+WON_SHELL_CLASS(WONShellHeader,MultiListHeader,((Component*)a))
 WON_SHELL_CLASS(WONShellTab,TabCtrl,())
 WON_SHELL_CLASS(WONShellDialog,Dialog,())
 // WONButton (R6 WONLobby round 24): the shell kind WonButton over Button (shell_won.rs) and the shell of the

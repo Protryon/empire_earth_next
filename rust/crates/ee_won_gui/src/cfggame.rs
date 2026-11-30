@@ -236,6 +236,23 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
             let font = if matches!(s & 0xff, 3 | 6) { arg(A::Font, 0) } else { 0 };
             return crate::compmade::text_area_set(c, s & 0xff, str_at, units, len, font, sel);
         }
+        // ListArea's InsertString, SetFont and mSelColor, MultiListArea's number sort and ScrollArea's SetBackground (R6
+        // WON GUI round 51: their views went)
+        _ if [key(EE_WON_CFG_T_LISTAREA, 1), key(EE_WON_CFG_T_LISTAREA, 2), key(EE_WON_CFG_T_LISTAREA, 4)].contains(&s)
+            || s == key(EE_WON_CFG_T_MULTILIST, 4)
+            || s == key(EE_WON_CFG_T_SCROLLAREA, 0) =>
+        {
+            use crate::compmade::EeWonListSet as L;
+            let (what, v) = match (s >> 8, s & 0xff) {
+                (EE_WON_CFG_T_LISTAREA, 1) => (L::InsertString, arg(A::StrPtr, 0)),
+                (EE_WON_CFG_T_LISTAREA, 2) => (L::Font, arg(A::Font, 0)),
+                (EE_WON_CFG_T_LISTAREA, _) => (L::SelColor, host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0))),
+                (EE_WON_CFG_T_MULTILIST, _) => (L::NumberSort, i(0) as isize),
+                _ => (L::Background, arg(A::Background, 0)),
+            };
+            // SAFETY: the configured component; the frame's value the set takes
+            unsafe { crate::compmade::ee_won_list_made_set(c as *mut c_void, what, v) };
+        }
         // the text colours and the disabled-colour flag of the list, input box and text area records
         // SAFETY (the three blocks): the configured widget of the kind's class
         _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },

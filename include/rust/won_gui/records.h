@@ -1343,6 +1343,8 @@ enum class EeWonCfgArg : int32_t {
   StrLen = 9,
   /// The components' count (`nc`).
   CompCount = 10,
+  /// `&bg` (a `Background*`).
+  Background = 11,
 };
 
 /// A Rust widget object's kind (the module that made it).

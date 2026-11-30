@@ -499,11 +499,8 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
-    case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
     case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
-    case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
@@ -524,55 +521,27 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // (the splitter's, the scroll bar's and the scroller's hosts went: their cases are gamehost.rs's, R6 WON GUI round
 // 48; their constructors are WONLobbyGUI.h's)
 
-// ---- the scroll area
-
-// (the scroll area's host went: its viewport and scroller are Rust-made, gamehost.rs; R6 WON GUI round 49)
+// ---- the lists (R6 WON GUI round 51: ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu are Rust-made,
+// compmade.rs new_list_area; their hosts went in round 49)
 namespace WONAPI {
-// Creates an empty scroll area with its viewport as its child (the Rust area holds the scroll amounts 10 and every
-// other number 0, no scroller; no host)
-ScrollArea::ScrollArea()
+// 0x2fd150: the Rust-made menu, then its popup background
+Component* WONNewPopupMenu() { return (Component*)ee_won_list_made_new(EeWonMadeClass::PopupMenu, (intptr_t)WONShellNew(EeWonShellKind::MsPopup)); }
+// 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
+MenuItem* WONMenuAddItem(Component* m, const GUIString& t, NativeImage* icon, int id)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, NULL), this, NULL, EeWonGuiCtor::ScrollArea, 0);
+    SmartPtr<MenuItem> item = new MenuItem(t);
+    item->mMenuId = id;
+    item->mImage = icon;
+    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)item.get());
+    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, -1, -1, 0);
+    return item.get();
 }
-// Destroys the scroll area: the Rust area goes (the implicit destructor 0x002fa790)
-ScrollArea::~ScrollArea() { ee_won_pane_free(this->mPane); }
-}
-
-// ---- the list (its host went: the item tip, the column viewports and the tree rows are Rust-made, gamehost.rs; R6
-// WON GUI round 49)
-
-namespace WONAPI {
-// 0x2fd150: the menu font and colours, 4-pixel padding (the Rust menu: no submenu, mouse mode), then its popup
-// background (after the Rust statements since R6 WON GUI round 49: none of them reads it)
-PopupMenu::PopupMenu()
+// 2fd8b0: a separator line, the menu resized to fit (at least 100 pixels wide)
+void WONMenuAddSeparator(Component* m)
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
-    this->SetBackground(WONShellNew(EeWonShellKind::MsPopup));
+    WONListCall(m, EeWonListCall::InsertItem, (intptr_t)new ComponentListItem(WONShellNew(EeWonShellKind::MsSeperator, 6), true, false));
+    ee_won_pane_call((EeWonScrollPane*)ee_won_comp_kind_obj(m, EeWonGuiKind::Pane), EeWonPaneCall::SetSizeEqualToTotal, 100, -1, 0);
 }
-
-// Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
-void PopupMenu::AddSeperator()
-{
-    this->InsertItem(new ComponentListItem(WONShellNew(EeWonShellKind::MsSeperator,6),true,false));
-    this->SetSizeEqualToTotal(100,-1);
-}
-}
-
-// ---- the multi-column list, its rows and header (multiobj.rs)
-
-// (the header's host went: its cases are gamehost.rs's, R6 WON GUI round 48)
-namespace WONAPI {
-// Puts a text cell (the list's font and colour, an optional image) into a row's column; returns the row
-MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text,Image* image)
-{
-    SmartPtr<TextListItem> item=new TextListItem;
-    item->mText=text;
-    item->mColor=this->mTextColor;
-    item->mFont=this->mFont;
-    item->mImage=image;
-    return this->SetCell(row,column,item.get());
-}
-
 }
 
 
@@ -620,8 +589,8 @@ static Component* NewBase(EeWonShellBaseNew k)
 {
     switch (k) {
     case EeWonShellBaseNew::InputBox: return new InputBox;
-    case EeWonShellBaseNew::ListArea: return new ListArea;
-    case EeWonShellBaseNew::MultiListArea: return new MultiListArea;
+    case EeWonShellBaseNew::ListArea: return (Component*)ee_won_list_made_new(EeWonMadeClass::ListArea, 0);
+    case EeWonShellBaseNew::MultiListArea: return (Component*)ee_won_list_made_new(EeWonMadeClass::MultiListArea, 0);
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
     default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)

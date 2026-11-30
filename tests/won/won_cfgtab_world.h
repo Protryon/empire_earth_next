@@ -1,6 +1,7 @@
 #include "rust/won_gui/shell.h"
 #include "rust/won_gui/skinobj.h"
 #include "rust/won_gui/cfgkind.h"
+#include "rust/won_gui/compmade.h" // the made classes the game's statements test
 // The stand-in world of won_cfgtab_test.cpp, included once in each of its two namespaces (Orig: the handlers as they
 // were, won_cfgtab_orig.h; Shell: the port, WONCfgTable.inl over ee_won's cfgtab.rs). Every read, call and field
 // write is appended to the namespace's trace.
@@ -360,6 +361,8 @@ template<class T> T SafeConfigGetComponent(Component* c, const char* name)
     if (c == NULL || !(c->mask & bit)) throw ConfigObjectException(std::string("Invalid ") + name);
     return (T)c;
 }
+static Component* SafeConfigGetMade(Component* c, EeWonMadeClass, const char* name) { return SafeConfigGetComponent<Component*>(c, name); }
+static Component* WONMadeCast(Component* c, EeWonMadeClass) { return c; } // (the game's made-class test: any stand-in)
 
 // The reads: a cursor over the value text. A token runs to the next comma (or whitespace for a flag); a token
 // starting with '!' makes a read throw.

@@ -129,9 +129,6 @@ class Container;
 class ComponentConfig;
 class ComponentEvent;
 class BackgroundGrabber;
-class ListArea;
-class MultiListArea;
-class ScrollArea;
 class Scroller;
 class LobbyClient;
 class LobbyPlayer;
@@ -782,9 +779,8 @@ public:
     // NotifyScrollChange, ScrollbarScroller's override, is gamehost.rs's); it gives the bars and the area back
     Scroller() : mRust(ee_won_scroller_new(this,NULL)) {}
     ~Scroller() { ee_won_scroller_free(this->mRust); }
-    ScrollArea* GetScrollArea() { return (ScrollArea*)this->SCall(EeWonScrollerCall::GetScrollArea); }
-    // (a ScrollArea's Component is at its own address: single inheritance)
-    void SetScrollArea(ScrollArea* a) { this->SCall(EeWonScrollerCall::SetScrollArea,(intptr_t)a); }
+    Component* GetScrollArea() { return (Component*)this->SCall(EeWonScrollerCall::GetScrollArea); }
+    void SetScrollArea(Component* a) { this->SCall(EeWonScrollerCall::SetScrollArea,(intptr_t)a); }
     void SetOffsets(int h,int v) { this->SCall(EeWonScrollerCall::SetOffsets,h,v); } //3055e0 horizontal then vertical
     void SetVertOffset(int v) { this->SCall(EeWonScrollerCall::SetVertOffset,v); } //305630
     void SetHorzOffset(int h) { this->SCall(EeWonScrollerCall::SetHorzOffset,h); } //305650
@@ -821,7 +817,7 @@ public:
     SmartPtr<InputBox> mEdit; //84
     SmartPtr<Button> mButton; //88
     SmartPtr<Scroller> mListBox; //8c
-    SmartPtr<ListArea> mListArea; //90
+    SmartPtr<Component> mListArea; //90 (a Rust-made list)
     EeWonComboBox* mCombo;
 private:
     intptr_t BCall(EeWonComboCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_combo_call(this->mCombo,c,a,b,cc); }
@@ -966,6 +962,9 @@ template <class T> void SafeGetComponent(ComponentConfig* inConfig, SmartPtr<T>&
     SafeGetComponent(inConfig, outPtr, inName, inFile, inLine);
     outPtr->mControlId = inControlId;
 }
+// SafeConfigGetComponent of a Rust-made class without a view (its class k)
+inline Component* SafeConfigGetMade(Component* c,EeWonMadeClass k,const char* name)
+{ if (!ee_won_comp_made_is(c,k)) throw ConfigObjectException(std::string("Invalid ") + name); return c; }
 // SafeGetComponent of a Rust-made class without a view: the named component must be one of class k
 inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, EeWonMadeClass k, const char* inName, const char* inFile, int inLine)
 {
@@ -1601,15 +1600,18 @@ public:
 
 // MenuItem (0x38 bytes, allocated at 0x2fd49c): TextListItem (0x28) base.
 // Constructor and implicit destructor out of line.
-class PopupMenu;
 // MenuItem's mMenuId and mDisabled are the record EeWonMenuItemRec (records.rs)
 class MenuItem : public TextListItem, public EeWonMenuItemRec {
 public:
     // Implicit virtual destructor (0x2fcde0)
     // an enabled menu item with the text and menu id 0 (its listener, never set, went: R6 WON GUI round 43)
     MenuItem(const GUIString& text) : TextListItem(text), EeWonMenuItemRec{0, false} { this->mKind = EeWonListItemKind::Menu; }
-    SmartPtr<PopupMenu> mSubMenu;            // +28
+    SmartPtr<Component> mSubMenu;            // +28 (a Rust-made popup menu)
 };
+// a popup menu (Rust-made, R6 WON GUI round 51), its items and separators (WindowManager.cpp)
+Component* WONNewPopupMenu();
+MenuItem* WONMenuAddItem(Component* m,const GUIString& t,NativeImage* icon,int id);
+void WONMenuAddSeparator(Component* m);
 // ComponentListItem (WONLobbyComponentListItem.h until R6 WON GUI round 37): 0x20 bytes, vtable 0x0084df70: ListItem (0x18) + owned component at +0x18 + sizable flag at +0x1c.
 // ComponentListItem's mIsSizable is the record EeWonCompListItemRec (records.rs)
 class ComponentListItem : public ListItem, public EeWonCompListItemRec {
@@ -1621,191 +1623,23 @@ public:
     SmartPtr<Component> mComponent; //18
 };
 
-// ScrollArea (R6 WON round 25): its offsets, content, padding, view, scroller (borrowed) and scroll amounts are the
-// Rust ScrollArea (rust/crates/ee_won_gui/src/paneobj.rs); this is the type the lists, text areas, scrollers and configs
-// hold. The viewport and the background stay C++ members.
-class ScrollArea;
-template<> struct WONMadeClassOf<ScrollArea> { static constexpr EeWonMadeClass k = EeWonMadeClass::ScrollArea; }; // a text area
-class ScrollArea : public Container {
-public:
-    ScrollArea(); // 0x304df0: viewport setup
-    virtual ~ScrollArea(); // the implicit destructor (0x2fa790)
-    // (its SizeChanged, GetDesiredSize, MouseWheel and Paint are paneobj.rs pane_layer's: R6 WON GUI round 45; its
-    // AdjustPosition, ScrollSizeChanged and ScrollPaint and the lists' and text area's overrides gamehost.rs
-    // scroll_virt's, round 48)
-    void SetDelegatePos() { this->ACall(EeWonPaneCall::SetDelegatePos); } //304fd0
-    bool OnBottom() { return this->ACall(EeWonPaneCall::OnBottom)!=0; } //305190
-    void SetBorderPadding(int l,int t,int r,int b) { int p[4]={l,t,r,b}; this->ACall(EeWonPaneCall::SetBorderPadding,(intptr_t)p); } //305270
-    void ScrollTranslate(int& x,int& y) { this->ACall(EeWonPaneCall::ScrollTranslate,(intptr_t)&x,(intptr_t)&y); } //305390
-    void ScrollUntranslate(int& x,int& y) { this->ACall(EeWonPaneCall::ScrollUntranslate,(intptr_t)&x,(intptr_t)&y); } //3053d0
-    void SetSizeEqualToTotal(int w,int h) { this->ACall(EeWonPaneCall::SetSizeEqualToTotal,w,h); } //305450
-    bool IsRectVisible(const WONRectangle& r) { return this->ACall(EeWonPaneCall::IsRectVisible,(intptr_t)&r)!=0; } //3054f0
-    void SetScrollDimension(int w,int h) { this->ACall(EeWonPaneCall::SetScrollDimension,w,h); } // sets the content dimensions
-    void SetScrollbar(Scrollbar* s) { this->ACall(EeWonPaneCall::SetScrollbar,(intptr_t)static_cast<Component*>(s)); } // selects a scrollbar scroller
-    void SetScroller(Scroller* s) { this->ACall(EeWonPaneCall::SetScroller,(intptr_t)static_cast<Component*>(s)); } // 0x305010; not owned
-    void SetVertOffset(int v) { this->ACall(EeWonPaneCall::SetVertOffset,v); } //305130
-    void SetOffsets(int h,int v) { this->ACall(EeWonPaneCall::SetOffsets,h,v); } //305150, horizontal then vertical
-    // the fields the lists, text areas, scrollers and lobby controls read and set
-    int GetField(EeWonGuiField f) { return (int)this->ACall(EeWonPaneCall::GetField,(intptr_t)f); }
-    void SetField(EeWonGuiField f,int v) { this->ACall(EeWonPaneCall::SetField,(intptr_t)f,v); }
-    int GetTotalWidth() { return this->GetField(EeWonGuiField::TotalWidth); }
-    int GetLeftPad() { return this->GetField(EeWonGuiField::LeftPad); }
-    int GetRightPad() { return this->GetField(EeWonGuiField::RightPad); }
-    int GetTopPad() { return this->GetField(EeWonGuiField::TopPad); }
-    int GetVertOffset() { return this->GetField(EeWonGuiField::VertOffset); }
-    int GetViewWidth() { return this->GetField(EeWonGuiField::ScrollWidth); }
-    SmartPtr<Container> mViewport; // at +0x84: a Rust-made viewport (compmade.rs new_viewport)
-    Background mBackground;
-    void SetBackground(const Background& theBackground) { this->mBackground=theBackground; }
-    EeWonScrollPane* mPane;
-private:
-    intptr_t ACall(EeWonPaneCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_pane_call(this->mPane,c,a,b,cc); }
-};
-
-// ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
-// ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
-// items and selection walk are the Rust ListArea (rust/crates/ee_won_gui/src/listobj.rs); this is the type the lobby
-// holds and the base of MultiListArea, TreeArea and PopupMenu, with what the configs and paints read (the font, the
-// colours, the selection colours, the sort function, the item tool tip). The items stay C++ data.
-// ListArea's mTextColor and mRust (the Rust list, untyped) are the record EeWonListAreaRec (records.rs)
-class ListArea : public ScrollArea, public EeWonListAreaRec {
-public:
-    // 0x006fa570: empty, unsorted, the ListArea font, 2-pixel padding, focus (the Rust list: highlighted icons,
-    // full-row select, partial lines shown)
-    ListArea() : EeWonListAreaRec{} { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_list_new(this, ee_won_gui_list_game), this, ee_won_gui_list_game, EeWonGuiCtor::ListArea, 0); }
-    // an open item tip closed first; the Rust list gives its items back
-    ~ListArea() { ee_won_gui_list_game(this, EeWonGuiOp::TipEnd, 0, 0, 0, 0); ee_won_list_free(this->RustList()); }
-    typedef int (*SortFunc)(ListArea*, const ListItem*, const ListItem*);
-    // compares two text items by the numbers their texts start with
-    static int NumberSortFunc(ListArea*,const ListItem* l,const ListItem* r) { return ((const TextListItem*)l)->mText.ToInt(0)-((const TextListItem*)r)->mText.ToInt(0); }
-    // (LineSortPred, DefaultSortFunc and GetSortFunc, the sort's order, are itemobj.rs's: R6 WON GUI round 43)
-    void BeginUpdate() { this->Call(EeWonListCall::BeginUpdate); }
-    void EndUpdate() { this->Call(EeWonListCall::EndUpdate); }
-    void Clear(bool fire) { this->Call(EeWonListCall::Clear,fire); }
-    ListItem* GetItem(int i) { return (ListItem*)this->Call(EeWonListCall::GetItem,i); }
-    ListItem* InsertItem(ListItem* item,int pos=-1) { return (ListItem*)this->Call(EeWonListCall::InsertItem,(intptr_t)item,pos); }
-    void RefreshItem(ListItem* item) { this->Call(EeWonListCall::RefreshItem,(intptr_t)item); }
-    void DeleteItem(int pos) { this->Call(EeWonListCall::DeleteItem,pos); }
-    void SetListFlags(unsigned long flags,bool on) { this->Call(EeWonListCall::SetListFlags,(intptr_t)(int)flags,on); }
-    void RemoveItem(ListItem* item) { this->Call(EeWonListCall::RemoveItem,(intptr_t)item); }
-    ListItem* InsertString(const GUIString& text,int pos=-1) { return this->InsertItem(new TextListItem(text),pos); }
-    int GetNumItems() const { return (int)const_cast<ListArea*>(this)->Call(EeWonListCall::NumItems); }
-    int GetItemPos(ListItem* item) { return (int)this->Call(EeWonListCall::GetItemPos,(intptr_t)item); }
-    void SetSelItem(int index,bool fire=true) { this->Call(EeWonListCall::SetSelItemAt,index,fire); }
-    void EnsureVisible(ListItem* item) { this->Call(EeWonListCall::EnsureVisible,(intptr_t)item); }
-    void ClearSelection(bool fire=true) { this->Call(EeWonListCall::ClearSelection,fire); }
-    bool SetSelItem(ListItem* item,bool add,bool fire) { return this->Call(EeWonListCall::SetSelItem,(intptr_t)item,add,fire)!=0; }
-    void SelectRange(int start,int end) { this->Call(EeWonListCall::SelectRange,start,end); }
-    ListItem* FindItemAt(int y) { return (ListItem*)this->Call(EeWonListCall::FindItemAt,y); }
-    bool IsItemVisible(ListItem* item) { return this->Call(EeWonListCall::IsItemVisible,(intptr_t)item)!=0; }
-    void EnforceInvariants() { this->Call(EeWonListCall::EnforceInvariants); }
-    void DeleteRange(int start,int end) { this->Call(EeWonListCall::DeleteRange,start,end); }
-    void RewindSelections() { this->Call(EeWonListCall::RewindSelections); }
-    bool HasMoreSelections() { return this->Call(EeWonListCall::HasMoreSelections)!=0; }
-    ListItem* GetNextSelection() { return (ListItem*)this->Call(EeWonListCall::GetNextSelection); }
-    int GetTextColor() { return this->mTextColor; } //2fb520
-    ListItem* FindSelectableItem(int start,bool up,bool opposite=true) { return (ListItem*)this->Call(EeWonListCall::FindSelectableItem,start,up,opposite); }
-    bool ListFlagSet(int flags) { return (this->Call(EeWonListCall::ListFlags)&flags)!=0; }
-    ListItem* GetSelItem() { return (ListItem*)this->Call(EeWonListCall::SelItem); }
-    ListItem* GetMouseItem() { return (ListItem*)this->Call(EeWonListCall::MouseItem); }
-    const SelectionColor& GetSelColor() { return this->mSelColor; } // inline
-    void SetFont(Font* theFont) { this->mFont=theFont; }
-    int GetPaintWidth() const { return (int)const_cast<ListArea*>(this)->Call(EeWonListCall::PaintWidth); } // the layout width the items paint to
-    ListSortType GetSortType() const { return static_cast<ListSortType>(const_cast<ListArea*>(this)->Call(EeWonListCall::SortType)); }
-    SmartPtr<Component> mItemToolTip; // made on the first item tip: a Rust-made ListAreaToolTip (compmade.rs new_tip)
-    SmartPtr<Font> mFont;
-    SelectionColor mSelColor;
-    SortFunc mSortFunc;
-    EeWonList* RustList() const { return static_cast<EeWonList*>(this->mRust); }
-private:
-    intptr_t Call(EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_list_call(this->RustList(),c,a,b,cc); }
-};
-
-
-// TreeArea (R6 WON round 24): the rows (TreeItem, Rust-made: compmade.rs new_tree_item) and every method are the
-// Rust objects of rust/crates/ee_won_gui/src/treeobj.rs; this is the type the configs make (0x174 bytes in the
-// original; constructor 0x314ea0).
-class TreeArea : public ListArea {
-public:
-    // 0x314ea0: the root row, open; list flags 0x30 off and 0x200 on; tree flags 3 (the Rust tree)
-    TreeArea() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mTree), ee_won_tree_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::TreeArea, 0); }
-    ~TreeArea() { ee_won_tree_free(this->mTree); }
-    EeWonTree* mTree;
-};
-
-// PopupMenu (R6 WON round 24): the open submenu and its item, the swallowed first release, the submenu timer, the last
-// mouse place, the keyboard mode and the input methods are the Rust PopupMenu (rust/crates/ee_won_gui/src/menuobj.rs);
-// this is the type the lobby and the window manager hold, with its constructor's look (font, flags, background,
-// colour, padding) and the item adders, with one-line forwarders.
-class PopupMenu : public ListArea {
-public:
-    PopupMenu(); // 0x2fd150 (WindowManager.cpp)
-    ~PopupMenu() { ee_won_menu_free(this->mMenu); }
-    // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
-    MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
-    // 2fd480: a menu item with text, icon and menu id, the menu resized to fit (the listener went: R6 WON GUI round 43)
-    MenuItem* AddItem(const GUIString& t,NativeImage* icon,int id)
-    {
-        SmartPtr<MenuItem> item=new MenuItem(t);
-        item->mMenuId=id;
-        item->mImage=icon;
-        this->InsertItem(item.get());
-        this->SetSizeEqualToTotal(-1,-1);
-        return item.get();
-    }
-    void AddSeperator(); //2fd8b0,ret0
-    void EndSubMenu() { this->PCall(EeWonMenuCall::EndSubMenu); }
-    void CheckSubMenu() { this->PCall(EeWonMenuCall::CheckSubMenu); }
-    bool TryKeyDown(int k) { return this->PCall(EeWonMenuCall::TryKeyDown,k)!=0; } // the keys, the submenu's first
-    void Reset() { this->PCall(EeWonMenuCall::Reset); }
-    EeWonMenu* mMenu;
-private:
-    intptr_t PCall(EeWonMenuCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_menu_call(this->mMenu,c,a,b,cc); }
-};
-
-// MultiListArea, MultiListItem and MultiListHeader (R6 WON round 24): their columns, cells, header buttons, sort,
-// paint and drags are the Rust objects of rust/crates/ee_won_gui/src/multiobj.rs; these are the types the lobby, the
-// configs and the adapter list hold, with one-line forwarders.
-class MultiListItem;
-class MultiListHeader;
-// MultiListArea (0x1a4 bytes in the original).
-class MultiListArea : public ListArea {
-public:
-    // the column count, no sort (the Rust list: 5-pixel column border, no dynamic column, no width cap, no auto grow)
-    MultiListArea(int columns=1) { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMulti), ee_won_multi_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::MultiListArea, columns); }
-    ~MultiListArea() { ee_won_multi_free(this->mMulti); } // the Rust list gives its columns' viewports back
-    void SetNumColumns(int n) { this->MCall(EeWonMultiCall::SetNumColumns,n); }
-    void SetColumnSizeMode(int c,unsigned char m) { this->MCall(EeWonMultiCall::SetColumnSizeMode,c,m); }
-    void SetColumnWidth(int c,int w,bool fromSize) { this->MCall(EeWonMultiCall::SetColumnWidth,c,w,fromSize); }
-    int GetColumnPaintContext() { return (int)this->MCall(EeWonMultiCall::PaintContext); }
-    int GetSortColumn() { return (int)this->MCall(EeWonMultiCall::SortColumn); }
-    void SetDynamicSizeColumn(int c) { this->MCall(EeWonMultiCall::SetDynamicSizeColumn,c); }
-    void SetSortColumnFunc(int c,SortFunc f) { this->MCall(EeWonMultiCall::SetSortColumnFunc,c,(intptr_t)f); }
-    MultiListItem* UpdateItem(MultiListItem* r) { return (MultiListItem*)this->MCall(EeWonMultiCall::UpdateItem,(intptr_t)r); }
-    MultiListItem* SetCell(int r,int c,ListItem* i) { return (MultiListItem*)this->MCall(EeWonMultiCall::SetCell,r,c,(intptr_t)i); }
-    int GetColumnAt(int x) { return (int)this->MCall(EeWonMultiCall::ColumnAt,x); }
-    int GetColumnPos(int c) { return (int)this->MCall(EeWonMultiCall::ColumnPos,c); }
-    int GetColumnWidth(int c) { return (int)this->MCall(EeWonMultiCall::ColumnWidth,c); }
-    MultiListItem* InsertItem(MultiListItem* r,int pos=-1);
-    MultiListItem* SetString(int,int,const GUIString&,Image* =NULL);
-    EeWonMulti* mMulti;
-private:
-    intptr_t MCall(EeWonMultiCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_multi_call(this->mMulti,c,a,b,cc); }
-};
-
+// ScrollArea, ListArea, MultiListArea, TreeArea and PopupMenu (R6 WON GUI round 51) are Rust-made (compmade.rs
+// new_list_area: ee_won_list_made_new), their members in the made component as the classes laid them out; the
+// C++ calls their Rust objects by the component (the list, its multi-column list, tree or menu).
+inline intptr_t WONListCall(Component* l,EeWonListCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_list_call(ee_won_list_made_list(l),c,a,b,d); }
+inline intptr_t WONMultiCall(Component* l,EeWonMultiCall c,intptr_t a=0,intptr_t b=0,intptr_t d=0) { return ee_won_multi_call((EeWonMulti*)ee_won_list_made_sub(l),c,a,b,d); }
+// MultiListItem (R6 WON round 24): its cells are the Rust row of rust/crates/ee_won_gui/src/multiobj.rs
 class MultiListItem : public ListItem {
 public:
     MultiListItem() { this->mKind=EeWonListItemKind::MultiRow; this->mRow=ee_won_mrow_new(this,NULL); } // 0x3fa110: the Rust row
     ~MultiListItem() { ee_won_mrow_free(this->mRow); } // 0x00703db0: the Rust row gives its cells back
-    void InsertItem(ListItem* i) { this->RCall(NULL,EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
-    void SetItem(ListItem* i,int c) { this->RCall(NULL,EeWonMRowCall::SetItem,(intptr_t)i,c); }
-    ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(NULL,EeWonMRowCall::GetItem,c); }
+    void InsertItem(ListItem* i) { this->RCall(EeWonMRowCall::InsertItem,(intptr_t)i); } // appends a cell
+    void SetItem(ListItem* i,int c) { this->RCall(EeWonMRowCall::SetItem,(intptr_t)i,c); }
+    ListItem* GetItem(int c) const { return (ListItem*)const_cast<MultiListItem*>(this)->RCall(EeWonMRowCall::GetItem,c); }
     EeWonMRow* mRow;
 private:
-    intptr_t RCall(ListArea* l,EeWonMRowCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0)
-    { return ee_won_mrow_call(this->mRow,l ? static_cast<MultiListArea*>(l)->mMulti : NULL,c,a,b,cc); }
+    intptr_t RCall(EeWonMRowCall c,intptr_t a=0,intptr_t b=0) { return ee_won_mrow_call(this->mRow,NULL,c,a,b,0); }
 };
-inline MultiListItem* MultiListArea::InsertItem(MultiListItem* r,int pos) { ListArea::InsertItem(r,pos); return r; }
 
 // MultiListHeader (0xac bytes in the original, the 51 vtable slots of Container; ten overrides).
 class MultiListHeader : public Container {
@@ -1813,11 +1647,11 @@ public:
     // a clipped header with sort arrows on, no sort column, attached to a list area (the Rust header: no drag; no
     // host); its buttons are the container's children. A config's is Rust-made (compmade.rs new_multi_header, R6 WON
     // GUI round 49); this constructor is the shells' base (WONShellHeader)
-    MultiListHeader(MultiListArea* area)
+    MultiListHeader(Component* area)
     { ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, NULL), this, NULL, EeWonGuiCtor::MultiListHeader, (intptr_t)area); }
     ~MultiListHeader() { ee_won_mhead_free(this->mHead); }
     void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
-    void SetMultiListArea(MultiListArea* a) { this->HCall(EeWonMHeadCall::SetMultiListArea,(intptr_t)a); }
+    void SetMultiListArea(Component* a) { this->HCall(EeWonMHeadCall::SetMultiListArea,(intptr_t)a); }
     void NotifyColumnChange() { this->HCall(EeWonMHeadCall::NotifyColumnChange); }
     void SetSortColumn(int c,ListSortType t) { this->HCall(EeWonMHeadCall::SetSortColumn,c,t); }
     int GetColumnIndex(Component* c) { return (int)this->HCall(EeWonMHeadCall::ColumnIndex,(intptr_t)c); }
@@ -1887,9 +1721,6 @@ EE_WON_AT(ComboBox, mEdit, EE_WON_COMBO_PARTS_AT) EE_WON_AT(ComboBox, mButton, E
 EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(ComboBox, mListArea, EE_WON_COMBO_PARTS_AT + 3 * EE_WON_P)
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
-EE_WON_AT(ListArea, mFont, EE_WON_LIST_AREA_FONT_AT) EE_WON_AT(ListArea, mSelColor, EE_WON_LIST_AREA_FONT_AT + EE_WON_P)
-EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ListArea, mItemToolTip, EE_WON_LIST_AREA_TIP_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
-EE_WON_AT(ScrollArea, mViewport, EE_WON_SCROLL_AREA_VIEWPORT_AT) EE_WON_AT(ScrollArea, mBackground, EE_WON_SCROLL_AREA_VIEWPORT_AT + EE_WON_P)
 EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
 EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
@@ -1904,7 +1735,7 @@ static_assert(StandardColor_Text == 14, "msbtnobj.rs SYS_TEXT");
 static_assert(StandardColor_ToolTipBack == EE_WON_TIP_COLOR_BACK && StandardColor_ToolTipText == EE_WON_TIP_COLOR_TEXT, "tipobj.rs colours");
 EE_WON_AT(ListItem, mSelected, EE_WON_LIST_ITEM_AT) EE_WON_AT(TextListItem, mColor, EE_WON_TEXT_LIST_ITEM_AT)
 EE_WON_AT(MenuItem, mMenuId, EE_WON_MENU_ITEM_AT) EE_WON_AT(ComponentListItem, mIsSizable, EE_WON_COMP_LIST_ITEM_AT)
-EE_WON_AT(ListArea, mTextColor, EE_WON_LIST_AREA_AT) EE_WON_AT(Background, mColor, EE_WON_BACKGROUND_AT)
+EE_WON_AT(Background, mColor, EE_WON_BACKGROUND_AT)
 static_assert(sizeof(WONRectangle) == sizeof(EeWonRect), "the rectangles (compobj.rs)");
 #pragma clang diagnostic pop
 }
