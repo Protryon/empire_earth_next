@@ -18,8 +18,8 @@ constexpr static const size_t EE_UNIT_CLASS_EFFECTS = 29;
 constexpr static const size_t EE_WORLD_PLAYER_SLOTS = 17;
 
 /// The byte offsets of the records and members the views read, from the start of their object (an `RTSUnit*`,
-/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `RTSMap*`
-/// (= `EEMap*`), `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
+/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `EEMap*`,
+/// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
 struct EeWorldLayout {
   /// `sizeof(EeWorldLayout)` as the C++ compiled it (a stale header is refused)
   uint64_t size;
@@ -27,8 +27,6 @@ struct EeWorldLayout {
   uint64_t unit_class_fields;
   /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
   uint64_t stats_fields;
-  /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
-  uint64_t map_fields;
   /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
   uint64_t rts_world_fields;
   uint64_t world_fields;
@@ -98,6 +96,8 @@ struct EeWorldLayout {
   /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
   /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
   uint64_t physics_random;
+  /// `EEPhysics::mInputMessagesProcessed` (a `long`: the next engine's sim hash; player/tech round 8)
+  uint64_t physics_inputs;
   uint64_t effect_detail;
   uint64_t graphic_effect_fields;
   /// `EEComplexUnit`'s pointer members `mLauncherClass` (an `EEUnitClass*`), `mHomeBase`, `mGatheredResource`, `mLastAttacker`, `mOwner`, `mMine`, `mHolder`,

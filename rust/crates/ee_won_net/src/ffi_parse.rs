@@ -43,6 +43,10 @@ impl Text for RawText {
     }
 }
 
+/// The C runtime's own: C++ has them from <ctype.h> (Apple's declares them inline, so a second extern "C"
+/// declaration would clash).
+///
+/// cbindgen:ignore
 #[cfg(not(test))]
 mod crt {
     use std::ffi::c_int;

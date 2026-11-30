@@ -160,7 +160,7 @@ fn map(w: P) -> P {
 pub(super) fn set_ui_seed(seed: c_long) {
     if let Some(ui) = crate::screens::ui_objects::ui() {
         // SAFETY: the live interface's record
-        unsafe { (*ui).mRandomSeed = seed as u32 };
+        unsafe { (*ui).mRandomSeed = seed as std::ffi::c_ulong };
     }
 }
 
@@ -226,6 +226,24 @@ mod rts {
         unsafe { world::ee_rts_world_add_unit_entry(w as *mut c_void, u as *mut c_void, std::ptr::null_mut()) };
     }
 
+    /// `RTSWorld::Clear`: the players and the map deleted.
+    pub fn clear(w: P) {
+        // SAFETY: the live world
+        unsafe { world::ee_rts_world_clear(w as *mut c_void) };
+    }
+
+    /// `RTSWorld::Reset`.
+    pub fn reset(w: P) {
+        // SAFETY: the live world
+        unsafe { world::ee_rts_world_reset(w as *mut c_void) };
+    }
+
+    /// `RTSWorld::SetNumPlayers`.
+    pub fn set_num_players(w: P, n: core::ffi::c_ulong) {
+        // SAFETY: the live world
+        unsafe { world::ee_rts_world_set_num_players(w as *mut c_void, n) };
+    }
+
     /// `RTSPlayer::KillUnit(unit, false)`.
     pub fn kill_unit(pl: P, u: P) {
         units::ee_rts_player_kill_unit(pl as *mut c_void, u as *mut c_void, false);
@@ -244,6 +262,15 @@ mod rts {
         panic!("no host in the tests")
     }
     pub fn add_unit_entry(_: P, _: P) {
+        panic!("no host in the tests")
+    }
+    pub fn clear(_: P) {
+        panic!("no host in the tests")
+    }
+    pub fn reset(_: P) {
+        panic!("no host in the tests")
+    }
+    pub fn set_num_players(_: P, _: core::ffi::c_ulong) {
         panic!("no host in the tests")
     }
     pub fn kill_unit(_: P, _: P) {
@@ -436,7 +463,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
         }
         h(O::PlSetHackClassNone, player(w, i), &[]);
     }
-    h(O::RtsClear, w, &[]);
+    rts::clear(w);
     if crate::gamecpp::globals::have!(gUserInterface) {
         h(O::UiPostUpdateBackground, 0, &[]);
     }
@@ -1268,7 +1295,7 @@ pub extern "C" fn ee_gamecpp_world_reset(w: *mut c_void) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     h(O::WDeleteEnvironment, w, &[]);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
-    h(O::RtsReset, w, &[]);
+    rts::reset(w);
 }
 
 /// EEWorld::RemoveDisconnectedPlayer: flagged disconnected (unless observing), off its teams, out, its slot freed.
@@ -1351,7 +1378,12 @@ pub extern "C" fn ee_gamecpp_world_resort(u: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: c_ulong) {
     let w = w as P;
-    h(if population { O::RtsSetPopulationLimit } else { O::RtsSetNumPlayers }, w, &[value as i64]);
+    if population {
+        // RTSWorld::SetPopulationLimit
+        wrts(w).mPopulationLimit = value as _;
+    } else {
+        rts::set_num_players(w, value);
+    }
     for i in 1..17 {
         let pl = player(w, i);
         if pl != 0 {

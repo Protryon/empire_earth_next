@@ -14,13 +14,20 @@
 #include "lle/UIForm.h"
 #include "rust/render/gfx.h"
 #include "lle/UIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEUnit.h"
 #include "ee/EEUIManager.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMouse.h"
+#include "platform/PlatWindow.h"
+#include "lle/GEColor.h"
+#include "lle/FSArchive.h"
+#include "lle/FSPath.h"
+#include "lle/Input System.h"
+#include "GEWindow.h"
+#include "rust/render/ge.h"
+#include "rust/render/dx7.h"
 #include "ee/EEGraphics.h"
 #include "lle/LowLevelEngine.h"
 #include "rust/render/gfx.h"
@@ -66,7 +73,7 @@
 
 // Creates the game's graphics thread object for a screen (full screen as the screen is), with the frame lock
 // mode 0 and the message-queue-done event (rts graphics.rs, then gamecpp render_to.rs)
-EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
+EEGraphics::EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
                        long inThreadPriority)
 {
     ee_rts_graphics_construct(this, inRasterizer, inScreen, inMouse, inUIManager,
@@ -139,11 +146,11 @@ void ee_rtsgcpp_lobby_surface_size(int* outWidth, int* outHeight) { EELobbyGetSu
 void ee_rtsgcpp_lobby_set_presentation(float inScale, float inLeft, float inTop, float inWidth, float inHeight) { EELobbySetPresentation(inScale, inLeft, inTop, inWidth, inHeight); }
 bool ee_rtsgcpp_lobby_lock_frame(EeRtsLobbyFrame* outFrame) { return EELobbyLockFrame(outFrame->pixels, outFrame->width, outFrame->height, outFrame->pitch, outFrame->logical_width, outFrame->logical_height, outFrame->serial); }
 void ee_rtsgcpp_lobby_unlock_frame() { EELobbyUnlockFrame(); }
-void ee_rtsgcpp_mouse_begin_frame(RTSMouse* inMouse) { ee_rts_mouse_begin_frame(inMouse); }
-void ee_rtsgcpp_mouse_save_under(RTSMouse* inMouse, GESurface* inSurface) { inMouse->SaveUnder(inSurface, GE2DPoint(0.0f, 0.0f)); }
-void ee_rtsgcpp_mouse_draw(RTSMouse* inMouse, GESurface* inSurface) { inMouse->Draw(inSurface, GE2DPoint(0.0f, 0.0f)); }
-void ee_rtsgcpp_mouse_restore_under(RTSMouse* inMouse, GESurface* inSurface) { inMouse->RestoreUnder(inSurface, GE2DPoint(0.0f, 0.0f), true); }
-void ee_rtsgcpp_mouse_end_frame(RTSMouse* inMouse) { ee_rts_mouse_end_frame(inMouse); }
+void ee_rtsgcpp_mouse_begin_frame(EEMouse* inMouse) { ee_rts_mouse_begin_frame(inMouse); }
+void ee_rtsgcpp_mouse_save_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->SaveUnder(inSurface, GE2DPoint(0.0f, 0.0f)); }
+void ee_rtsgcpp_mouse_draw(EEMouse* inMouse, GESurface* inSurface) { inMouse->Draw(inSurface, GE2DPoint(0.0f, 0.0f)); }
+void ee_rtsgcpp_mouse_restore_under(EEMouse* inMouse, GESurface* inSurface) { inMouse->RestoreUnder(inSurface, GE2DPoint(0.0f, 0.0f), true); }
+void ee_rtsgcpp_mouse_end_frame(EEMouse* inMouse) { ee_rts_mouse_end_frame(inMouse); }
 }
 
 // ------------------------------------------------------------------------- the graphics bodies' C++ (gamecpp graphics.rs)
@@ -237,17 +244,92 @@ double EECore10OpAF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
 // file table 0x4be124 is this unit's .data. Unit flags: the exe's module set.
 // the extra mouse pointers' file table (0x4be124: 14 pointers in .data): gamecpp ro_views.rs
 
-// Creates the game's mouse with none of its 14 extra pointer images loaded (the frame's slots 10..23); port: its
+// Creates the game's mouse: the engine's part (the frame, the locks, the desktop's size, the defaults: the original's
+// RTSMouse ctor, rts mouse.rs), with none of its 14 extra pointer images loaded (the frame's slots 10..23); port: its
 // members are registered for the Rust readers (ee_gfx input_views.rs: the UI's)
 EEMouse::EEMouse()
 {
+    this->mFrame = ee_gfx_mouse_frame_new();
+    ee_rts_mouse_construct(this);
     EeGfxMouseView theView = {reinterpret_cast<EeGe2DPoint*>(&this->mPosition), reinterpret_cast<EeGeRectangle*>(&this->mBounds),
                               &this->mWheel, const_cast<long*>(&this->mPointer), const_cast<long*>(&this->mOverlay),
                               &this->mIsFrozen, const_cast<bool*>(&this->mShiftMode), &this->mSensitivity};
     ee_gfx_input_mouse_set(&theView);
 }
 
-// (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs)
+// Drops the members' registration, then the engine's part (the locks (Rust), then the frame: the original's RTSMouse
+// dtor)
+EEMouse::~EEMouse()
+{
+    ee_gfx_input_mouse_set(NULL);
+    ee_rts_mouse_destruct(this);
+    ee_gfx_mouse_frame_free(this->mFrame);
+}
+
+// (the pointer loads and the frame's calls are Rust's: ee_game rts mouse.rs; the C++ they need follows, was
+// RTSMouse.cpp's)
+static_assert(sizeof(GE2DPoint) == sizeof(EeGe2DPoint) && sizeof(GERectangle) == sizeof(EeGeRectangle), "GE mirrors");
+static_assert(sizeof(GEVideoMode) == sizeof(EeRtsVideoMode) && sizeof(GESurfaceDescription) == sizeof(EeGeSurfaceDescription), "mirrors");
+
+// 0x5297a8: the pointer textures' transparent colour (blue)
+static GEColor sTransparencyColor(0.0f, 0.0f, 1.0f);
+
+// The frame's one surface call of the C++ (ee_gfx mouse_frame.rs: the sizes, copies and references are Rust's)
+static void EEMouseDereference(void* inSurface) { static_cast<GESurface*>(inSurface)->Dereference(); }
+static const EeGfxMouseSurfaces kMouseSurfaces = {EEMouseDereference};
+
+
+void EEMouse::SaveUnder(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 1, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, false); }
+long EEMouse::RestoreUnder(GESurface* inSurface, const GE2DPoint& inOrigin, bool inIsWindowed) { return (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 3, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, inIsWindowed); }
+void EEMouse::Draw(GESurface* inSurface, const GE2DPoint& inOrigin) { (long)ee_gfx_mouse_frame_call(this->mFrame, &kMouseSurfaces, 2, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>((&inOrigin)), (uint32_t)this->mPointer,
+                                   (uint32_t)this->mOverlay, false); }
+// The shims mouse.rs calls (MouseCpp)
+extern "C" {
+EeRtsMouseFields* ee_rtsmcpp_fields(EEMouse* inMouse) { return inMouse; }
+long ee_rtsmcpp_frame_call(EEMouse* inMouse, uint32_t inOp, GESurface* inSurface, const GE2DPoint* inOrigin, bool inFlag) { return (long)ee_gfx_mouse_frame_call(inMouse->mFrame, &kMouseSurfaces, inOp, inSurface,
+                                   reinterpret_cast<const EeGe2DPoint*>(inOrigin), (uint32_t)inMouse->mPointer,
+                                   (uint32_t)inMouse->mOverlay, inFlag); }
+void ee_rtsmcpp_display_size(int32_t* outWidth, int32_t* outHeight) { PlatWindowGetDisplaySize(NULL, outWidth, outHeight); }
+const void* ee_rtsmcpp_is_mouse() { return gISMouse; }
+void ee_rtsmcpp_debug_out_long(const char* inFormat, long inValue) { ESDebugOut(inFormat, inValue); }
+void ee_rtsmcpp_screen_mode(GEScreen* inScreen, EeRtsVideoMode* outMode) { *reinterpret_cast<GEVideoMode*>(outMode) = inScreen->GetCurrentMode(); }
+long ee_rtsmcpp_screen_create_surface(GEScreen* inScreen, GESurfaceDescription* inDescription, GESurface** ioSurface) { return inScreen->CreateSurface(*inDescription, ioSurface); }
+long ee_rtsmcpp_pack_shift() { return GETextureManager::GetTexturePackLogicalShift(); }
+long ee_rtsmcpp_pack_drop() { return ee_ge_texpack_mip_levels_to_drop(); }
+UString* ee_rtsmcpp_text_new() { return new UString; }
+void ee_rtsmcpp_text_delete(UString* inText) { delete inText; }
+const char* ee_rtsmcpp_text_chars(UString* inText) { return *inText; }
+bool ee_rtsmcpp_pack_name(const char* inFile, UString* outName) { return GETextureManager::GetTexturePackName(UString(inFile), *outName); }
+long ee_rtsmcpp_find_text(GEScreen* inScreen, UString* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(*inName, *outFile); }
+long ee_rtsmcpp_find_file(GEScreen* inScreen, const char* inName, FSFileSpec** outFile) { return ((FSPath*)ee_ge_texman_path(inScreen->GetTextureManager()->mRust))->FindFile(UString(inName), *outFile); }
+long ee_rtsmcpp_file_open_read(FSFileSpec* inFile) { return inFile->Open(kFileAccessRead); }
+long ee_rtsmcpp_file_png_attributes(FSFileSpec* inFile, unsigned long* outWidth, unsigned long* outHeight, unsigned long* outDepth) { return GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, *outWidth, *outHeight, *outDepth); }
+long ee_rtsmcpp_file_rewind(FSFileSpec* inFile) { return inFile->SetPosition(0, kFileOriginBegin, true); }
+long ee_rtsmcpp_file_close(FSFileSpec* inFile) { return inFile->Close(); }
+void ee_rtsmcpp_file_delete(FSFileSpec* inFile) { delete inFile; }
+long ee_rtsmcpp_surf_load_png(GESurface* inSurface, FSFileSpec* inFile) { return inSurface->Load(*inFile, kImageFilePNG); }
+unsigned long ee_rtsmcpp_surf_logical_shift(GESurface* inSurface) { return inSurface->GetLogicalShift(); }
+void ee_rtsmcpp_surf_set_logical_shift(GESurface* inSurface, unsigned long inShift) { inSurface->SetLogicalShift(inShift); }
+void ee_rtsmcpp_surf_set_transparency(GESurface* inSurface) { ee_dx7sf_set_transparency_color(inSurface->mDX7, reinterpret_cast<const float*>(&sTransparencyColor)); }
+}
+
+// The mouse pointer thread's C++ calls (ee_game rts mouse_pointer.rs PointerCpp; the thread was RTSMousePointer.cpp's
+// class, game headers round 8)
+extern UString gMousePointerThreadName;    // 0x52a240 (the thread's name; provisional name)
+extern "C" {
+const char* ee_rtsmpcpp_thread_name() { return gMousePointerThreadName; }
+void ee_rtsmpcpp_mouse_position(EEMouse* inMouse, EeGe2DPoint* outPosition) { *reinterpret_cast<GE2DPoint*>(outPosition) = inMouse->mPosition; }
+bool ee_rtsmpcpp_full_screen(GESurface* inSurface) { return ee_dx7sc_flag(static_cast<const GEScreen*>(inSurface->GetParentScreen())->mDX7, 1); }
+void ee_rtsmpcpp_client_origin(GEWindow* inWindow, EeGe2DPoint* outOrigin) { *reinterpret_cast<GE2DPoint*>(outOrigin) = inWindow->GetClientOrigin(); }
+void ee_rtsmpcpp_mouse_restore_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->RestoreUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin), false); }
+void ee_rtsmpcpp_mouse_save_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->SaveUnder(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
+void ee_rtsmpcpp_mouse_draw_at(EEMouse* inMouse, GESurface* inSurface, const EeGe2DPoint* inOrigin) { inMouse->Draw(inSurface, *reinterpret_cast<const GE2DPoint*>(inOrigin)); }
+}
 
 // out of line from ee/EEMouse.h (its Rust function headers stay out of it)
 long EEMouse::Load(GEScreen* inScreen) { return ee_gamecpp_mo_load(this, inScreen); }

@@ -358,42 +358,61 @@ pub unsafe extern "C" fn PlatFileOpen(path: *const c_char, access: u32) -> *mut 
 
 // ---- PlatFOpen's text mode: CR LF -> LF through a FILE* wrapper (see text_mode.rs). Writing is unchanged (LF lines,
 // which the game reads back alike).
+//
+// The whole file is filtered once. stdio then seeks this buffer the way the Windows CRT seeks a text file:
+// rewind, ftell, SEEK_END for the length, and the relative backup macOS uses to drop its readahead. A streaming
+// filter cannot answer those, and the lobby's config reader aborts when the backup fails.
 
 struct TextReader {
     base: *mut libc::FILE,
-    filter: CrLfFilter,
-    position: i64, // bytes delivered (ftell)
+    data: Vec<u8>,
+    position: i64, // next filtered byte to hand to stdio
+}
+
+/// Reads `base` to EOF and collapses CR LF to LF. `base` stays open for `close_text`.
+unsafe fn load_text(base: *mut libc::FILE) -> Vec<u8> {
+    let mut filter = CrLfFilter::default();
+    let mut data = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = filter.read(&mut buf, || {
+            let c = libc::fgetc(base);
+            (c != libc::EOF).then_some(c as u8)
+        });
+        if n == 0 {
+            break;
+        }
+        data.extend_from_slice(&buf[..n]);
+    }
+    data
 }
 
 unsafe fn read_text(reader: *mut TextReader, data: *mut c_char, size: usize) -> isize {
-    let base = (*reader).base;
-    let out = std::slice::from_raw_parts_mut(data.cast::<u8>(), size);
-    let n = (*reader).filter.read(out, || {
-        let c = libc::fgetc(base);
-        (c != libc::EOF).then_some(c as u8)
-    });
-    (*reader).position += n as i64;
-    if libc::ferror(base) != 0 && n == 0 {
-        -1
-    } else {
-        n as isize
+    let start = (*reader).position.max(0) as usize;
+    let available = (*reader).data.len().saturating_sub(start);
+    let n = available.min(size);
+    if n > 0 {
+        std::ptr::copy_nonoverlapping((*reader).data.as_ptr().add(start), data.cast(), n);
+        (*reader).position += n as i64;
     }
+    n as isize
 }
 
-/// Rewind (SEEK_SET 0) and ftell (SEEK_CUR 0) only: a text stream's other offsets have no portable meaning.
+/// A position in the filtered bytes, or -1. `SEEK_CUR` includes the negative backup stdio uses to discard
+/// readahead; the new position is what `fseek` and `ftell` treat as the cookie's offset.
 unsafe fn seek_text(reader: *mut TextReader, offset: i64, whence: c_int) -> i64 {
-    if whence == libc::SEEK_SET && offset == 0 {
-        if libc::fseek((*reader).base, 0, libc::SEEK_SET) != 0 {
-            return -1;
-        }
-        (*reader).filter = CrLfFilter::default();
-        (*reader).position = 0;
-        return 0;
+    let len = (*reader).data.len() as i64;
+    let next = match whence {
+        libc::SEEK_SET => offset,
+        libc::SEEK_CUR => (*reader).position.saturating_add(offset),
+        libc::SEEK_END => len.saturating_add(offset),
+        _ => return -1,
+    };
+    if next < 0 || next > len {
+        return -1;
     }
-    if whence == libc::SEEK_CUR && offset == 0 {
-        return (*reader).position;
-    }
-    -1
+    (*reader).position = next;
+    next
 }
 
 unsafe fn close_text(reader: *mut TextReader) -> c_int {
@@ -485,7 +504,8 @@ pub unsafe extern "C" fn PlatFOpen(path: *const c_char, mode: *const c_char) -> 
     if !text_read {
         return stream;
     }
-    let reader = Box::into_raw(Box::new(TextReader { base: stream, filter: CrLfFilter::default(), position: 0 }));
+    let data = load_text(stream);
+    let reader = Box::into_raw(Box::new(TextReader { base: stream, data, position: 0 }));
     let wrapped = text_stream::wrap(reader);
     if wrapped.is_null() {
         libc::fclose(stream);

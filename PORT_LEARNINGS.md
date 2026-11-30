@@ -44643,3 +44643,39 @@ is left in the lane's units calls C++ objects.
   RTSUnit` is an error, and cbindgen's rename (`EeCxxRtsUnit = "class RTSUnit"`) is one of them.
 - **An FSRestorable base can go when only one list holds the objects**: the game state's restorables list now tags a
   doppelganger and repairs it by kind; the other restorables (effects, calamities, environment) keep theirs.
+
+## The scenario/RTS lane, round 3: the EESM* classes devirtualized, the manager's lists Rust's, four engine pairs folded
+
+- **A root class with no overridden virtual drops its vtable for free when nothing reads it at a fixed offset.**
+  The EESM* classes had no record head, and the one table that located a record in them (EEUserInterface.cpp's
+  EE_REC offsets) is computed by the compiler, so dropping `virtual` needed no layout edit. The win is that each
+  record is the object's own address: the `*_FIELDS` operations become identity answers in Rust.
+- **Answer a list's operations in the Rust wrapper of a host, not at every Rust call site.** The list, round,
+  stream and capture hosts are function tables with fakes in the tests; wrapping the real C++ function pointer
+  (`list_op`, `round_list_op`, `stream_io`) with the Rust answers moved the six vectors without touching the
+  traits, the logic or its tests. Only the C++ side's typed parts (new, delete, Load, Save, Copy) stay behind.
+- **A raw pointer in a record loses `#[derive(Default)]`**: EeScenarioManagerFields got a hand-written Default
+  for its `mLists`. Keep an owned handle out of records that are copied whole (`*fields = f`, `Copy(other)`): the
+  manager's record is never copied between managers, but an element's would alias its list.
+- **Python on Windows writes CRLF in text mode.** `open(p).read()` / `open(p, 'w').write()` turned eight LF files
+  into CRLF (whole-file diffs). Use binary I/O or `newline=''`; check `git diff --stat` before committing.
+- **A merge whose other side changed a file's line endings conflicts on the whole file.** origin/rust turned
+  records.rs, heads.rs and three unit files to CRLF; `git merge-file` on LF copies of the three stages, then
+  written in origin's endings, left only the real conflicts.
+- **A deleted file's edits must follow its code.** Game core 22 deleted EESimEditor.cpp after folding it into
+  EETestFixture.cpp; this round's removal of its list ops and fork C's `RTSMap::GetTile` had to be re-applied there
+  (the build found the first, a grep for the removed members the rest).
+
+## The player/tech lane, round 8: the area effects, the civilization and the Lua AI's hosts in Rust (ee_game screens ae_direct.rs, civ_direct2.rs, path_host.rs, continent_host.rs, ai_host.rs; ee_sim units player_civ.rs, ai units_native.rs; branch rust-playertech8, 2026-11-29)
+
+- A C++ shim another crate calls through its own `extern "C"` (ee_sim's scenario events called EEAEManager.cpp's and
+  EECivilizationBuilder.cpp's `ee_screenscpp_*`): deleting the .cpp leaves the symbol unresolved only at the exe's
+  link (the Rust compiles). Grep every crate for the shim's name before deleting it, and give it a `#[no_mangle]`
+  export in ee_game where ee_sim cannot reach the implementation.
+- An ee_sim `extern "C"` declaration that ee_game now defines is declared twice in the generated headers unless the
+  name is in cbindgen.toml's exclude list (or the extern sits in a `cbindgen:ignore` module).
+- Objects that move to Rust allocation (the area effects) lose the pool's zeroing assumptions: EEComplexUnit's
+  constructor must empty its Rust lists before the Rust reset, which clears (frees) them first.
+- Merging origin/rust: files the lanes edit with mixed CRLF/LF lines conflicted whole-file; a three-way merge of the
+  three versions with the CRs stripped (`git merge-file`, then the theirs side's line ending) resolved them. Check
+  the result against the side that deleted a section: one merge-file result kept a deleted section's lines.

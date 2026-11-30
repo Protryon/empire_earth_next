@@ -470,6 +470,11 @@ struct EeAppCheats;
 /// (`mMedia`, `EEMedia*`), a loaded game's area tiles (from Load to RepairPointers; the original's side table).
 struct EeHerdLists;
 
+/// The manager's element lists (once its six `std::vector`s of C++ objects): by `EE_SCENARIO_LIST_*`
+/// (lists.rs), the elements' addresses in order. Opaque to C++, which reaches them through
+/// `ee_scenario_lists_*`.
+struct EeScenarioLists;
+
 /// The saved game's lists of a tree (`EETechTree`'s `mResearchedIDs`, `mObsoleteIDs`, `mScenEditorObsoletedIDs`,
 /// `mSavedSOLs`), applied by `ApplySavedState`.
 struct EeTechTreeSaved;
@@ -1412,6 +1417,9 @@ struct EeTownFields {
 };
 
 struct EeScenarioManagerFields {
+  /// The element lists (`mTriggers` .. `mPendingEffects`), Rust-owned ([`EeScenarioLists`]; the constructor makes
+  /// them, the destructor frees them).
+  EeScenarioLists *mLists;
   long mGameResult;
   /// The camera zoom `StartCinematic` saves.
   float mSavedZoom;
@@ -2893,7 +2901,7 @@ struct EeAreaEffectTemplateFields {
   float mColorBlue;
 };
 
-/// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
+/// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
 struct EeRtsWorldFields {
   /// the players by index (`mNumPlayers` used; the rest 0)
   class EEPlayer *mPlayers[17];

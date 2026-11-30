@@ -464,7 +464,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             let [engine, seed, slot, id] =
                 [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as c_ulong as u64);
             let choice = crate::cp_engine::ee_cp_engine_resolve(engine, seed, slot, id) as c_ulong as i64;
-            h(O::CpEngineSet, computer, &[choice]);
+            crate::ai_host::engine_set(computer as usize as *mut std::ffi::c_void, choice as u64);
             engines[i as usize] = choice as c_ulong as c_long;
             pl = computer;
         } else {

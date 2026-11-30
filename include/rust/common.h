@@ -46,6 +46,8 @@ constexpr static const uint32_t CATEGORY_NAVAL_CITIZEN = 22;
 
 constexpr static const uint32_t TYPE_PATH_POINT = 223;
 
+constexpr static const long PATH_LAND_MASS = 2;
+
 constexpr static const uint8_t MOVEMENT_SEA = 4;
 
 constexpr static const uint8_t MOVEMENT_SEA_OR_SPACE = (4 | 8);
@@ -61,6 +63,9 @@ constexpr static const int32_t OK = 0;
 constexpr static const int32_t FAILED = 9;
 
 constexpr static const uint8_t GOAL_LOAD_GARRISON = 12;
+
+/// `kGoalGather`
+constexpr static const uint8_t GOAL_GATHER = 6;
 
 constexpr static const uint8_t GOAL_PATROL = 9;
 
@@ -141,6 +146,10 @@ uint32_t ee_rust_abi_version();
 /// call.
 void ee_rust_init(void (*log)(const char *line));
 
+extern void ee_rtsucpp_sight_on(size_t unit);
+
+extern void ee_rtsucpp_sight_off(size_t unit);
+
 extern uint32_t PlatGetLastError();
 
 void ee_musiccpp_last_error();
@@ -174,12 +183,6 @@ void gx_set_texture_filtering(unsigned long mode);
 void gx_set_brightness(float gamma);
 
 extern float ee_units_pm_host_random();
-
-extern int isspace(int c);
-
-extern int toupper(int c);
-
-extern int tolower(int c);
 
 }  // extern "C"
 

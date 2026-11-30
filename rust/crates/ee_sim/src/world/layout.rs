@@ -9,8 +9,8 @@
 use std::sync::OnceLock;
 
 /// The byte offsets of the records and members the views read, from the start of their object (an `RTSUnit*`,
-/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `RTSMap*`
-/// (= `EEMap*`), `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
+/// `EEUnitClass*`, `EEUnitClassUpgrade*`, `RTSPlayer*` (= `EEPlayer*`), `RTSWorld*` (= `EEWorld*`), `EEMap*`,
+/// `RTSTile*` (= `EETile*`), `RTSTUnitList*`, `EEUnitGoal*` or `EEUnitAction*` address).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeWorldLayout {
@@ -21,8 +21,6 @@ pub struct EeWorldLayout {
     pub unit_class_fields: u64,
     /// `EeUnitsUnitClassUpgradeFields` in `EEUnitClassUpgrade` (the stats)
     pub stats_fields: u64,
-    /// `EeUnitsMapFields` in `EEMap` (its `EeUnitsRtsMapFields`: heads.rs `RtsMapHead`, RTSMap being EEMap's first base)
-    pub map_fields: u64,
     /// `EeRtsWorldFields` and `EeWorldFields` in `EEWorld` (ee_sim records.rs)
     pub rts_world_fields: u64,
     pub world_fields: u64,
@@ -105,6 +103,8 @@ pub struct EeWorldLayout {
     /// `EEPhysics::mRandom` (an `EeURandom`; units round 14: the class hosts' draws), `&gEffectDetail` (an
     /// `unsigned long`) and `EeDataGraphicEffectFields` in `EEGraphicEffect` (the ripple and trail detail tests)
     pub physics_random: u64,
+    /// `EEPhysics::mInputMessagesProcessed` (a `long`: the next engine's sim hash; player/tech round 8)
+    pub physics_inputs: u64,
     pub effect_detail: u64,
     pub graphic_effect_fields: u64,
     // ---- the units' saves (the units' state lane, round 1: unit_save_views.rs)

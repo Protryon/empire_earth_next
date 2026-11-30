@@ -23,7 +23,7 @@ use crate::units::player_civ::EeGameCivFields;
 use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_objects::{EePlayerUnitBuckets, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 use crate::units::player_stats::EeUnitsPlayerStatistics;
-use crate::world::map_fields::EeUnitsRtsMapFields;
+use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
@@ -132,10 +132,11 @@ pub const CP_FIELDS: usize = std::mem::offset_of!(ComputerPlayerHead, fields);
 pub const CP_OBJECTS: usize = std::mem::offset_of!(ComputerPlayerHead, objects);
 
 ee_base::record_head! {
-    /// `RTSMap : FSRestorable, EeUnitsRtsMapFields` (FSRestorable is its vtable pointer).
-    pub struct RtsMapHead for "RTSMap" {
-        head { vptr: VTablePointer }
-        records { fields: EeUnitsRtsMapFields }
+    /// `EEMap : FSPersistent, EeUnitsRtsMapFields, EeUnitsMapFields` (the original's RTSMap folded in). The views read
+    /// a map's records at these offsets (`MapView`).
+    pub struct MapHead for "EEMap" {
+        head { persistent: FSPersistentHead }
+        records { rts: EeUnitsRtsMapFields, fields: EeUnitsMapFields }
     }
 }
 
@@ -238,7 +239,7 @@ pub const HEADS: &[&[RecordBase]] = &[
     PlayerHead::BASES,
     &[RecordBase { class: "EEPlayer", record: "(size)", offset: PLAYER_SIZE }],
     ComputerPlayerHead::BASES,
-    RtsMapHead::BASES,
+    MapHead::BASES,
     TechNodeHead::BASES,
     TechTreeHead::BASES,
     CalamityHead::BASES,

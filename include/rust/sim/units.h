@@ -5814,9 +5814,6 @@ constexpr static const int32_t EE_UNITS_GAME_OVER_SET_RESULT = 9;
 /// player a can train a citizen: no citizen node, or `EEPlayer::CanAfford(node, citizen, 1)`
 constexpr static const int32_t EE_UNITS_GAME_OVER_CAN_TRAIN = 10;
 
-/// `kGoalGather`
-constexpr static const uint8_t GOAL_GATHER = 6;
-
 /// `mUnitClass->GetUnitType()`
 constexpr static const int32_t EE_UNITS_GHOST_UNIT_TYPE = 1;
 
@@ -18930,20 +18927,6 @@ int32_t ee_units_map_save(void *ctx,
                           EeUnitsRtsMapFields *rts,
                           EeUnitsMapFields *map);
 
-/// `RTSMap::Load` over its record (the virtual slot; `EEMap::Load` runs it inside [`ee_units_map_load`]).
-///
-/// # Safety
-/// As [`ee_units_map_load`] (`map` is not read).
-int32_t ee_units_rts_map_load(void *ctx,
-                              EeUnitsPlayerSaveFn f,
-                              EeUnitsRtsMapFields *rts);
-
-/// `RTSMap::Save` over its record.
-///
-/// # Safety
-/// As [`ee_units_rts_map_load`].
-int32_t ee_units_rts_map_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsMapFields *rts);
-
 /// `EEUnitStepNote(kind, id, words, count)`
 ///
 /// # Safety
@@ -19169,6 +19152,9 @@ void ee_units_select_pick_sweep();
 
 /// TEST ONLY: the fill sweep (`EEFillSweep`).
 void ee_units_fill_sweep();
+
+/// Registers the C++ player host (EEPlayer's constructors).
+void ee_units_player_set_host(EeUnitsPlayerFn host);
 
 /// The improvement decisions on unit type `unit_type` and improvement `improvement`: `what` 0
 /// `GetImprovementLevel`, 1 `CountQueuedImprovements`, 2 `CanImprove`, 3 `CanBuy(reason)`, 4 `IsImprovementMaxed`,
