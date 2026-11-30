@@ -166,7 +166,8 @@ pub extern "C" fn ee_gamecpp_pph_load(
             let pj = hp(O::PsPphPlayerAt, helper, &[j]);
             // SAFETY: the player's record
             if j != i
-                && h(O::MpPlAlliedWith, pj, &[pa(pi)]) != 0
+                // SAFETY: the helper's live players
+                && unsafe { ee_sim::world::player_fields::allied_with(pj as u64, pi as u64) }
                 && unsafe { (*crate::gamecpp::records::pl_saved(pj)).mSharedLOS }
             {
                 player_op(pj as u64, EE_UNITS_LISTS_ALLIES, ListOp::Add(pi as u64));

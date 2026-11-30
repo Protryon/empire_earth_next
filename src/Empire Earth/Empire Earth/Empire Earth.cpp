@@ -688,7 +688,7 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
         break;
     case O::NewWorldPlayer: return P64(EEPlayer::NewHuman(UWideString("World"), 0));
     case O::NewHumanPlayerNamed: return P64(EEPlayer::NewHuman(SLOT->mName, (unsigned long)a[0]));
-    case O::PlSetCivilizationPoints: PL->SetCivilizationPoints((long)a[0]);
+    case O::PlSetCivilizationPoints: PL->mCivilization.SetPointsAndMax((long)a[0]);
         break;
     case O::ResourceLevelAmount: return EEGetResourceLevel((long)a[0])->mAmounts[a[1]];
     case O::VecPlayersNew: return P64(new std::vector<EEPlayer*>);
@@ -981,11 +981,7 @@ void EEWorld::SetPlayer(long inIndex, EEPlayer* inPlayer) { ee_rts_world_set_pla
 // The C++ calls of RTSWorld's bodies (ee_game rts world.rs WorldCpp; were RTSWorld.cpp's)
 extern "C" {
 EeRtsWorldFields* ee_rtswcpp_fields(EEWorld* inWorld) { return inWorld; }
-bool ee_rtswcpp_player_is_active(EEPlayer* inPlayer) { return inPlayer->IsActive() == true; }
-void ee_rtswcpp_player_recount(EEPlayer* inPlayer) { inPlayer->RecountPopulation(); }
 void ee_rtswcpp_player_delete(EEPlayer* inPlayer) { EEPlayer::Delete(inPlayer); }
-void ee_rtswcpp_player_checksum(EEPlayer* inPlayer, ESChecksum* ioChecksum) { inPlayer->GetChecksum(*ioChecksum); }
-RTSUnit* ee_rtswcpp_player_unit(EEPlayer* inPlayer, unsigned long inUnitID) { return inPlayer->GetUnit(inUnitID); }
 void ee_rtswcpp_map_delete(EEMap* inMap) { delete inMap; }
 void ee_rtswcpp_checksum_add_world(ESChecksum* ioChecksum, unsigned long inPlayers) { ioChecksum->AddChecksum("RTSWorld", inPlayers); }
 }
@@ -1081,8 +1077,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::ReportGameLoaded: EEReportLoadFailure(UString("Game loaded."), false, &ST->mChecksum);
         break;
     // the players
-    case O::PlReleasePending: PL->ReleasePendingUnits();
-        break;
     case O::PlAddPendingUnits: PL->AddPendingUnits(a[0] != 0, a[1] != 0);
         break;
     case O::PlNumPending: return (unsigned long)ee_units_lists_len(PL->mLists, EE_UNITS_LISTS_PENDING);
@@ -1100,8 +1094,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlUnloadClassButtons: PL->UnloadUnitClassButtons((unsigned long)a[0]);
         break;
-    case O::PlSetHackClassNone: PL->SetHackUnitClass(kNoUnitClass);
-        break;
     case O::PlSetStance: ee_units_player_diplomacy(EEPlayerRefs(PL), 0, (EEPlayer*)a[0], (unsigned long)(long)a[1], (EEMap*)a[2] != NULL);
         break;
     case O::PlColorIsPlayerColor: return EEGetPlayerColor((unsigned long)a[0]) == PL->mColor;
@@ -1114,12 +1106,6 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
     case O::PlCivSetName: PL->mCivilization.SetName(*(UWideString*)a[0]);
         break;
     case O::PlRefreshTownGroups: ee_units_player_refresh_town_groups(PL);
-        break;
-    case O::PlAddOwnSight: PL->AddOwnSight((EEMapTile*)a[0], (long)a[1], (long)a[2]);
-        break;
-    case O::PlRemoveOwnSight: PL->RemoveOwnSight((EEMapTile*)a[0]);
-        break;
-    case O::PlRestartTowns: PL->RestartTowns();
         break;
     case O::PlIsHuman: return PL->IsHuman();
     case O::HumanGetName: *(UWideString*)a[0] = PL->mHumanName;

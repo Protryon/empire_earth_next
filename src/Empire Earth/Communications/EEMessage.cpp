@@ -263,7 +263,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::PlRefundDelete: PL->RefundTechnology((EETechnology*)a[0], 0x20, gWorldTable.GetFloatValue(kWorldDeleteRefundFactor));
         break;
-    case O::PlIncrementEpic: PL->IncrementEpic();
+    case O::PlIncrementEpic: PL->mTechnologies->Walk(EeTechTreeOp::AdvanceEpoch);
         break;
     case O::PlCountQueuedImprovements: return (long)ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)(unsigned long)a[0], (long)a[1], 0, 0, 0, 0.0f, NULL);
     case O::PlRemoveQueuedImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_REMOVE_QUEUED, NULL, (long)a[0], (long)a[1], a[2] != 0, 0, 0, 0.0f, NULL);

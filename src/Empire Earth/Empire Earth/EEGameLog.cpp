@@ -255,7 +255,7 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)(long)a[0], 0);
         break;
-    case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
+    case O::DcSetEpoch: B_PL->mTechnologies->SetEpoch((long)a[0]);
         break;
     case O::DcSetHitPoints: B_UN->SetHitPoints((long)a[0]);
         break;

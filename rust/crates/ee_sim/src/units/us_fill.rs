@@ -178,7 +178,7 @@ pub fn enemy_words<H: UsOps + ?Sized>(h: &mut H, player: u64) -> [u32; EE_UNITS_
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
+pub mod game {
     use super::*;
     use crate::units::us_check::game::Game;
 

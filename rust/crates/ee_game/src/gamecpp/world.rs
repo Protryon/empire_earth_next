@@ -253,6 +253,11 @@ mod rts {
     pub fn remove_killed(pl: P) {
         units::ee_rts_player_remove_killed_units(pl as *mut c_void);
     }
+
+    /// `EEPlayer::ReleasePendingUnits`.
+    pub fn release_pending(pl: P) {
+        units::player_calls::release_pending(pl as usize);
+    }
 }
 
 #[cfg(test)]
@@ -279,9 +284,12 @@ mod rts {
     pub fn remove_killed(_: P) {
         panic!("no host in the tests")
     }
+    pub fn release_pending(_: P) {
+        panic!("no host in the tests")
+    }
 }
 
-use rts::{add_unit_entry as rts_add_unit_entry, kill_unit as rts_kill_unit};
+use rts::{add_unit_entry as rts_add_unit_entry, kill_unit as rts_kill_unit, release_pending as rts_release_pending};
 pub(crate) use rts::{flush_queued as rts_flush_queued, remove_killed as rts_remove_killed};
 
 /// EEWorld::RemovePlayerFromTeams.
@@ -320,7 +328,7 @@ fn kill_units(pl: P) {
         u = next;
     }
     rts_remove_killed(pl);
-    h(O::PlReleasePending, pl, &[]);
+    rts_release_pending(pl);
 }
 
 /// The queued placements' units dereferenced and the queue emptied.
@@ -461,7 +469,7 @@ pub extern "C" fn ee_gamecpp_world_clear(w: *mut c_void) {
                 h(O::PlUnloadClassButtons, pj, &[hack]);
             }
         }
-        h(O::PlSetHackClassNone, player(w, i), &[]);
+        pfields(player(w, i)).mHackUnitClass = 0xffff_ffff; // kNoUnitClass
     }
     rts::clear(w);
     if crate::gamecpp::globals::have!(gUserInterface) {
@@ -556,7 +564,7 @@ pub extern "C" fn ee_gamecpp_world_replace_player(
         rts_add_unit_entry(w, u);
         k += 1;
     }
-    h(O::PlReleasePending, new, &[]);
+    rts_release_pending(new);
     h(O::TechApplySaved, tech, &[]);
     if !media_loaded(w) && prts(new).mPlayerID > 0 {
         load_foundations(new);
@@ -895,8 +903,28 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                 h(O::MeshReferenceTile, 0, &[x as i64, y as i64]);
                 h(O::MeshDereferenceTile, 0, &[x as i64, y as i64]);
                 for p in 1..num_players(w) {
-                    h(O::PlAddOwnSight, player(w, p), &[pa(tile), x as i64, y as i64]);
-                    h(O::PlRemoveOwnSight, player(w, p), &[pa(tile)]);
+                    use ee_sim::units::tile_sight_host as ts;
+                    let pl = player(w, p) as u64;
+                    ts::ee_units_tile_sight_player(
+                        w as u64,
+                        ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN,
+                        1,
+                        0,
+                        pl,
+                        tile as u64,
+                        x as i64,
+                        y as i64,
+                    );
+                    ts::ee_units_tile_sight_player(
+                        w as u64,
+                        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN,
+                        0,
+                        0,
+                        pl,
+                        tile as u64,
+                        -1,
+                        -1,
+                    );
                 }
                 x += 1;
             }
@@ -994,7 +1022,8 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
     }
     for i in 0..num_players(w) {
         if player(w, i) != 0 {
-            h(O::PlRestartTowns, player(w, i), &[]);
+            // SAFETY: a live player of the world
+            unsafe { ee_sim::units::player_native::restart_towns(player(w, i) as u64) };
             player_body(player(w, i), pb::EE_UNITS_PLAYER_DO_RESTORE_PATROLS);
         }
     }
@@ -1051,7 +1080,7 @@ pub extern "C" fn ee_gamecpp_world_create_players(w: *mut c_void, st: *mut c_voi
             j += 1;
         }
         if sf(st).mIsLoadedGame {
-            h(O::PlReleasePending, pl, &[]);
+            rts_release_pending(pl);
         } else {
             h(O::PlAddPendingUnits, pl, &[0, 1]);
         }
