@@ -212,6 +212,8 @@ CHECKS = [
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "op"),
                # the transfer's file name on its Rust record (R6 WON lobby and network round 41)
                (RS / "ee_won_lobby" / "src" / "eegame.rs", "xfer_name_op"),
+               # the game's map types and checksum (R6 WON lobby and network round 46)
+               (RS / "ee_game" / "src" / "won_glue.rs", "eegame_layer"),
                # the compound cases composed in Rust over one-statement cases (R6 WON round 34)
                (RS / "ee_won_lobby" / "src" / "eesplit.rs", "game_op"),
                (RS / "ee_won_lobby" / "src" / "lobbytext.rs", "eegame_op")], allowed={}),
@@ -236,7 +238,9 @@ CHECKS = [
                (RS / "ee_game" / "src" / "won_glue.rs", "field"),
                (RS / "ee_game" / "src" / "won_glue.rs", "set"),
                # the cases on the game's Rust objects, ahead of the C++ host (R6 WON lobby and network round 45)
-               (RS / "ee_game" / "src" / "won_glue.rs", "host")],
+               (RS / "ee_game" / "src" / "won_glue.rs", "host"),
+               # the options, locks, players, communications, UI thread and surfaces (R6 WON lobby and network round 46)
+               (RS / "ee_game" / "src" / "won_glue.rs", "game_host")],
          allowed={v: "R6 WON GUI round 40: the game's StringUnits reads the units in place (gluesplit.rs); won_split32's world answers it"
                   for v in ("StringLength", "StringUnitAt")}),
     dict(enum="EeWonDlgLogicOp", header="won_lobby/dlglogic.h",
