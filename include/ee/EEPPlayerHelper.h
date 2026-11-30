@@ -2,30 +2,21 @@
 // new-site size, ctor 0x14b339 exact in EEPPlayerHelper.cpp; member names are provisional). The saved players
 // (RTTI EEPPlayerHelper > FSPersistent; vtable 0x442288, tag 5). EEPPlayerHelper.cpp is 0x14b22d..0x14b7a5
 // (__FILE__ 0x4c17c0). sizeof 0x24 (CreateDefault's `new`). Names are provisional (the checksum key
-// names mLocalPlayerIndex).
-// Requires lle/LowLevelEngine.h, lle/FSRestorable.h, lle/FSPersistent.h, <vector>.
+// names mLocalPlayerIndex). Player/tech round 9: no vtable (an EEPersistent: Load and Save are ee_game gamecpp
+// persist_parts.rs, matched on its tag by EEPersistentCall). Requires <vector>.
 #ifndef EE_EEPPLAYERHELPER_H
 #define EE_EEPPLAYERHELPER_H
 
 #include "rust/game/records.h"
-#include "lle/FSPersistent.h"
+#include "ee/EEPersistentTag.h"
 class EEPlayer;
 class EEWorld;
 class EEGameState;
 
-class EEPPlayerHelper : public FSPersistent {
+class EEPPlayerHelper : public EEPersistent {
 public:
     EEPPlayerHelper();
     EEPPlayerHelper(EEWorld& inWorld);
-    // implicit virtual dtor: ??_G +0x10 0x14b380
-    // +0x00 0x14b446
-    virtual void GetChecksum(ESChecksum& ioChecksum) const;
-    // +0x04 0x14b4e1
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);
-    // +0x0c 0x14b6d0
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);
-    // +0x14 0x14b42f
-    virtual FSPersistent* CreateDefault() const { return new EEPPlayerHelper; }
 
     // class static keys (guard byte 0x531b00, bits 1..8)
 
