@@ -207,6 +207,11 @@ pub(crate) fn add_chat(text: P) {
     add_chat_line([1.0, 1.0, 1.0], b" > ", &bytes(text), chat_time().wrapping_mul(3), 2);
 }
 
+/// `gUserInterface->AddChatLogEntry(UWideString(text), kind)` (as [`add_chat`]).
+pub(crate) fn add_chat_text(text: &[u8]) {
+    add_chat_line([1.0, 1.0, 1.0], b" > ", text, chat_time().wrapping_mul(3), 2);
+}
+
 /// `AddChatLogEntry(GEColor(1, 1, 1), name, text, the display time * 2, 0)`: a game line in white.
 pub(crate) fn add_chat_game_line(text: P, name: P) {
     add_chat_line([1.0, 1.0, 1.0], &bytes(name), &bytes(text), chat_time().wrapping_mul(2), 0);

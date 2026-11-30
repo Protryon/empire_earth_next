@@ -168,6 +168,11 @@ pub struct EeWorldLayout {
     /// `EEAIArea` in `EETown` (ee_cp's town bodies take it: player_native.rs) and in `EEHerd`
     pub town_area: u64,
     pub herd_area: u64,
+    // ---- game core round 24 (fork E)
+    /// `EeDataMusicFields` in `EEMusicObject` (a song's reverb) and `EEUnitClassUpgrade::mImprovement.mLevels` (the
+    /// upgrade's sixteen `int32_t` improvement levels)
+    pub music_fields: u64,
+    pub upgrade_levels: u64,
 }
 
 /// `RTSUnit`'s members in a unit object: the record's base (its head's) plus the member's place in

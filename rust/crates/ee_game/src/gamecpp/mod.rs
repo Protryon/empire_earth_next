@@ -1872,29 +1872,8 @@ pub enum EeGameCpp {
     DeColorSave,
     DeStormClear,
     // EECheatCodes.cpp (cheats.rs)
-    DcStrBytes,
-    DcIsViewed,
-    DcActiveContains,
-    DcCxKill,
-    DcPlayerKillUnit,
-    DcClassCount,
-    DcCanImprove,
-    DcUpgradeLevel,
-    DcApplyImprovement,
-    DcEraseQueued,
-    DcExplore,
-    DcSetOriginatingSlot,
-    DcProcessInput,
-    DcSetEpoch,
-    DcSetHitPoints,
-    DcMultiplayer,
-    DcChatLog,
-    DcClosestTile,
-    DcSwapCheatsEnabled,
     // EECivilization.cpp (civilization.rs)
-    DvUStrLoad,
     // EEVCWonder.cpp (civilization.rs)
-    DwVictoryTime,
     // EECameraControl.cpp (camera_host.rs)
     DkModelCenter,
     DkModelHeight,
@@ -2109,19 +2088,9 @@ pub enum EeGameCpp {
     EaVisibleTiles,
     EaVisibleWater,
     // EEMusicManager.cpp (music_io.rs)
-    EmConductorIntensity,
-    EmReverbGain,
-    EmReverbHighFreqRatio,
-    EmReverbMix,
-    EmReverbTime,
     // EEGameLog.cpp (game_log.rs)
-    EgCivilizationName,
-    EgColorIndex,
-    EgGatherResource,
-    EgLobbyOptions,
     // EEEnvironmentManager.cpp (weather.rs' ee_gamecpp_env_init; the cases in EECore10OpD3)
     // EEAppCaptureWorld.cpp (stats_capture.rs)
-    EwPhysicsSeed,
     //
     // ---- round 11, lane C (EECore11OpC's cases)
     C11ScenarioExtension,

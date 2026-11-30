@@ -442,7 +442,7 @@ fn load_or_save_game(m: P) {
     let text = new_str();
     let format = new_str();
     let result;
-    if get::<u8>(m, 1) != 0 && h(O::CommIsServer, 0, &[]) != 0 && h(O::DcMultiplayer, 0, &[]) == 0 {
+    if get::<u8>(m, 1) != 0 && h(O::CommIsServer, 0, &[]) != 0 && !super::cheats::multiplayer_session() {
         res(&format, IDS_LOADING);
         format_s(text.0, format.0, super::mrecord::string(m));
         chat(text.0, 0);
@@ -477,7 +477,9 @@ fn load_unit_data(m: P) {
         let preload = |load: bool, pl: P| {
             for i in 1..num_players() {
                 let hack = pfields(pl).mHackUnitClass;
-                if (hack as i64) < h(O::DcClassCount, 0, &[]) && crate::tech_tree::objects::class_at(hack as i64) != 0 {
+                if (hack as i64) < crate::tech_tree::objects::class_count()
+                    && crate::tech_tree::objects::class_at(hack as i64) != 0
+                {
                     md::preload_post_class(load, prts(world_player(i as i64)).mPlayerID, hack);
                 }
             }

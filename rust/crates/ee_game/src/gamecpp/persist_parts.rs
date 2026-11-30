@@ -738,7 +738,10 @@ pub extern "C" fn ee_gamecpp_pc_load(chunk: *mut c_void, file: *mut c_void) -> c
     let description = Owned::new(O::UStrNew, O::UStrFree);
     let mut i = 0;
     while i < count && r == PF_OK {
-        r = h(O::DvUStrLoad, description.0, &[pa(file.0)]);
+        // SAFETY: a live string and the load's live file
+        r = unsafe {
+            ee_base::ustring::ee_ustring_load_file(super::wstr::narrow::state(description.0), file.0 as *mut c_void)
+        } as _;
         if r != PF_OK {
             i += 1;
             continue;

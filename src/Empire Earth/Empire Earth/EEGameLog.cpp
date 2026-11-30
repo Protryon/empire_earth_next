@@ -144,16 +144,8 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EaForestAt: return P64(gContinentManager.GetForestAt((EEUnit*)a[0]));
     case O::EaForestKind: return ((EEAIForest*)p)->GetResourceKind();
     // the music manager (music_io.rs)
-    case O::EmConductorIntensity: B_MUS->mConductor->SetIntensity((unsigned long)a[0], true);
-        break;
     // the game log (game_log.rs)
-    case O::EgColorIndex: return EEColorTable::FindIndex(B_PL->mColor);
-    case O::EgCivilizationName: B_TEXT((const char*)B_PL->mCivilization.GetName());
-        break;
-    case O::EgGatherResource: return P64(static_cast<EEUGRust*>((EEUnitGoal*)p)->GetGatherResource());
-    case O::EgLobbyOptions: return P64(&gWorld.mLobbyOptions);
     // the statistics sweep (stats_capture.rs)
-    case O::EwPhysicsSeed: return gPhysics->mRandom.GetSeed();
     // round 10, lane D: the environment manager (gamecpp weather.rs) and the wonder victory (civilization.rs)
     case O::DeNewStorm: return P64(new EEEMStorm((long)a[0], B_EM));
     case O::DeStormPush: B_EM->mStorms.push_back((EEEMStorm*)a[0]);
@@ -172,39 +164,8 @@ int64_t EECore11OpB(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
         break;
     case O::DeColorLoad: return ((GEColor*)p)->Load(*(FSFile*)a[0]);
     case O::DeColorSave: return ((GEColor*)p)->Save(*(FSFile*)a[0]);
-    case O::DwVictoryTime: return gWorldTable.GetLongValue(kWorldWonderVictoryTime);
     // round 10, lane D: the cheats (cheats.rs) and the civilization (civilization.rs)
-    case O::DcStrBytes: return P64((const char*)*(UWideString*)p);
-    case O::DcMultiplayer: return gCommunications->GetIsMultiplayerSession();
-    case O::DcChatLog: gUserInterface->AddChatLogEntry(UWideString((const char*)a[0]), 0);
-        break;
-    case O::DcClosestTile: return gWorld.mMap != NULL && gWorld.mMap->GetClosestTile((GE3DPoint*)a[0], (long*)a[1], (long*)a[2]) != NULL;
-    case O::DcIsViewed: return B_PL->mViewedUnit == (EEUnit*)a[0];
-    case O::DcActiveContains: return ee_units_group_contains(B_PL->mActiveGroup, (EEComplexUnit*)a[0]);
-    case O::DcCxKill: ((EEComplexUnit*)p)->Kill(0, 0, 0);
-        break;
-    case O::DcPlayerKillUnit: ee_rts_player_kill_unit(B_PL, static_cast<RTSUnit*>((EEUnit*)a[0]), false);
-        break;
-    case O::DcExplore: gWorld.mMap->ExploreUnseen(B_PL);
-        break;
-    case O::DcSetOriginatingSlot: ((EEMRecord*)p)->SetOriginatingSlot(((EEPlayer*)a[0])->mSlot);
-        break;
-    case O::DcProcessInput: gCommunications->ProcessLocalUserInput((EEMRecord*)p, kSlotNone);
-        break;
-    case O::DcClassCount: return EEUnitClassCount();
-    case O::DcCanImprove: return ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_CAN_IMPROVE, NULL, (long)a[0], (long)(unsigned long)a[1], 0, 0, 0, 0.0f, NULL) != 0;
-    case O::DcUpgradeLevel: return ((EEUnitClassUpgrade*)p)->mImprovement.GetLevel((unsigned long)a[0]);
-    case O::DcApplyImprovement: ee_units_player_econ(EEPlayerRefs(B_PL), EE_UNITS_ECON_APPLY_IMPROVEMENT, NULL, (long)a[0], (long)(unsigned long)a[1], false, 0, 0, 0.0f, NULL);
-        break;
-    case O::DcEraseQueued: ee_units_queued_op(B_PL->mQueued, 0, (unsigned long)(long)a[0], 0);
-        break;
-    case O::DcSetEpoch: B_PL->SetEpoch((long)a[0]);
-        break;
-    case O::DcSetHitPoints: B_UN->SetHitPoints((long)a[0]);
-        break;
     // the app profile's cheat sweep (TEST ONLY)
-    case O::DcSwapCheatsEnabled: return std::exchange(gWorld.mCheatsEnabled, a[0] != 0);
-    case O::DvUStrLoad: return ((UString*)p)->Load(*(FSFile*)a[0]);
     default: return EECore11OpC7(inOp, p, a, f);
     }
     return 0;
@@ -219,10 +180,6 @@ double EECore11OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::EaTimeOfDay: return gWorld.GetTimeOfDay();
     case O::EaVisibleWater: return gWorld.mMap->mTerrainMesh.GetVisibleWaterTilePercentage();
     case O::EaVisibleSpace: return gWorld.mMap->mTerrainMesh.GetVisibleSpaceTilePercentage();
-    case O::EmReverbGain: return ((EEMusicObject*)p)->GetReverbGain();
-    case O::EmReverbHighFreqRatio: return ((EEMusicObject*)p)->GetReverbHighFreqRTRatio();
-    case O::EmReverbMix: return ((EEMusicObject*)p)->GetReverbMix();
-    case O::EmReverbTime: return ((EEMusicObject*)p)->GetReverbTime();
     default: return EECore11OpC5F(inOp, p, a, f);
     }
 }
