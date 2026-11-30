@@ -318,7 +318,6 @@ extern "C" int64_t ee_units_uc_host(int32_t inOp, void* inClass, void* inUnit, u
     case EE_UNITS_UC_R_TABLE_SET: gUnitClassTable[(size_t)inB] = EEUcObject<EEUnitClass>(inA); return 0;
     case EE_UNITS_UC_R_TYPES_PUSH: EEUnitClass::sUnitTypes.push_back((unsigned long)inB); return 0;
     case EE_UNITS_UC_R_SET_GONE_TIME: theClass->mLastUnitGoneTime = TMGetTime(); return 0;
-    case EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY: f[0] = EEUcObject<EEActiveGroup>(inA)->GetInverseMaxVelocity(theUnit); return 0;
     case EE_UNITS_UC_R_CAN_HEAL: return EECanHeal(theUnit, theOther);
     case EE_UNITS_UC_R_CONTINENT_OF: return EEObj(gContinentManager.GetContinentAt(theOther));
     case EE_UNITS_UC_R_TILES_CLEAR: sUcTiles9.clear(); return 0;
@@ -843,12 +842,7 @@ extern "C" int64_t ee_units_cz_host(int32_t inOp, uint64_t inA, uint64_t inB, Ee
     EEUnit* theUnit = (EEUnit*)(uintptr_t)inA;
     const int64_t* v = io->v;
     switch (inOp) {
-    case EE_UNITS_CZ_MAP_SIZE: io->v[0] = gMapWidth; io->v[1] = gMapHeight; return 0;
-    case EE_UNITS_CZ_TILE_CONTINENT: return gContinentManager.GetContinent(EETileCoordinate((long)v[0], (long)v[1]), kAIPathLandMass);
-    case EE_UNITS_CZ_UNIT_CONTINENT: return gContinentManager.GetContinent(theUnit, kAIPathLandMass);
     case EE_UNITS_CZ_CAN_GATHER: return ((EEComplexUnit*)theUnit)->CanGather((EEUnit*)(uintptr_t)inB, (long)v[0], (long)v[1], false, false);
-    case EE_UNITS_CZ_CAN_GET_TO_UNIT: return gContinentManager.CanGetToUnit(theUnit, (EEUnit*)(uintptr_t)inB);
-    case EE_UNITS_CZ_PATH_AREA: return gContinentManager.GetPathAreaIDAt(EETileLocation((long)v[0], (long)v[1]));
     case EE_UNITS_CZ_CAN_TAKE: return ((EEComplexUnit*)theUnit)->CanTake((EEComplexUnit*)(uintptr_t)inB, (unsigned long)v[0]);
     }
     return 0;

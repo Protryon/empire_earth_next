@@ -76,6 +76,19 @@ pub(crate) fn physics_generate() -> f32 {
     }
 }
 
+/// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
+/// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
+pub(crate) fn physics_random_range(min: std::os::raw::c_long, max: std::os::raw::c_long) -> std::os::raw::c_long {
+    let limit = max.wrapping_add(1);
+    let value = physics_generate() * limit.wrapping_sub(min) as f32 + min as f32;
+    let result = ee_base::math::um::lrintf(value) as std::os::raw::c_long;
+    if result == limit {
+        max
+    } else {
+        result
+    }
+}
+
 /// `effect->mDetailLevel <= gEffectDetail` (a `long` with an `unsigned long`: unsigned) for a live effect.
 pub(crate) fn effect_detailed(effect: u64) -> bool {
     let l = layout();
@@ -347,6 +360,21 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_R_ACTIVE_GROUP => u()?.active_group_handle() as i64,
         EE_UNITS_UC_R_STATS_INVERSE_VELOCITY => {
             f[0] = world_field!(u()?.stats()?.fields(), mInverseMaxVelocity);
+            0
+        }
+        EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY => {
+            // `EEActiveGroup::GetInverseMaxVelocity(unit)`: the group's when it moves together, else the unit's
+            // stats' (units round 20: was EEGroup.cpp's)
+            // SAFETY: a live active group's record (the layout's offset)
+            let g = unsafe {
+                &*((a as usize + layout().active_group_fields as usize)
+                    as *const crate::units::ag_fields::EeUnitsActiveGroupFields)
+            };
+            f[0] = if g.mMovesTogether {
+                g.mInverseSpeed
+            } else {
+                world_field!(u()?.stats()?.fields(), mInverseMaxVelocity)
+            };
             0
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(world_field!(u()?.complex(), mCamouflageTimer)),

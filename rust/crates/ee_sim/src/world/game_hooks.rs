@@ -13,6 +13,9 @@ pub struct GameHooks {
     pub after_load: fn(Box<dyn FnOnce() + Send>),
     /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
     pub rts_free_node: fn(u64),
+    /// `EESendGroupCommand(group, target, player id, command, queue)` (ee_game gamecpp message.rs
+    /// `ee_gamecpp_msg_group_command`; units round 20: were EEGroup.cpp's)
+    pub msg_group_command: fn(u64, u64, u32, i32, i32),
 }
 
 static HOOKS: OnceLock<GameHooks> = OnceLock::new();
@@ -38,6 +41,13 @@ pub fn after_load(f: Box<dyn FnOnce() + Send>) {
 pub fn rts_free_node(unit: u64) {
     if let Some(h) = HOOKS.get() {
         (h.rts_free_node)(unit);
+    }
+}
+
+/// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
+pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
+    if let Some(h) = HOOKS.get() {
+        (h.msg_group_command)(group, target, player_id, command, queue);
     }
 }
 
