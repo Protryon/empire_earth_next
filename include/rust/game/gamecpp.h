@@ -468,7 +468,6 @@ enum class EeGameCpp : uint32_t {
   StDeleteEffects,
   StDeleteCalamity,
   StDeleteEnvironment,
-  StRestorableRepair,
   StNewMap,
   StNewScenarioManager,
   StNewEffectManager,
@@ -1376,8 +1375,6 @@ enum class EeGameCpp : uint32_t {
   PsStSetEffectManager,
   PsStSetMap,
   PsStSetEnvironmentManager,
-  PsRestorableOfEffects,
-  PsRestorableOfEnvironment,
   PsDebugCorrupt,
   PsDataPathFind,
   PsPphMaxPlayers,
@@ -2514,9 +2511,6 @@ void ee_gamecpp_startup_delete_game_objects();
 /// EEDeleteDatabase: every db table and its media unloaded, the calamity manager and the language resources
 /// deleted, the pools freed.
 void ee_gamecpp_startup_delete_database(bool shutdown);
-
-/// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
-void ee_gamecpp_state_restorable_push(void *restorable);
 
 /// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
 void ee_gamecpp_state_doppelganger_push(void *doppelganger);
@@ -3933,9 +3927,6 @@ void ee_gamecpp_env_step(void *manager,
 /// read error.
 long ee_gamecpp_env_load(void *manager,
                          void *file);
-
-/// `RepairPointers`: the loaded storms reconnected, the ones that fail deleted; 0.
-long ee_gamecpp_env_repair(void *manager);
 
 /// `Save`: as `Load`; the first write error.
 long ee_gamecpp_env_save(void *manager, void *file);

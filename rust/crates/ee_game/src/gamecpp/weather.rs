@@ -686,8 +686,7 @@ pub extern "C" fn ee_gamecpp_env_load(manager: *mut c_void, file: *mut c_void) -
 }
 
 /// `RepairPointers`: the loaded storms reconnected, the ones that fail deleted; 0.
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_env_repair(manager: *mut c_void) -> c_long {
+pub fn ee_gamecpp_env_repair(manager: *mut c_void) -> c_long {
     let m = manager as P;
     let mut i = storms(m) - 1;
     while i >= 0 {

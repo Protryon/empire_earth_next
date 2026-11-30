@@ -700,9 +700,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 c => {
                     let manager = hp(O::PsEffectsChunkObject, c, &[]);
                     h(O::PsStSetEffectManager, st, &[pa(manager)]);
-                    super::state::ee_gamecpp_state_restorable_push(
-                        hp(O::PsRestorableOfEffects, manager, &[]) as *mut c_void
-                    );
+                    super::state::restorable_push_effects(manager);
                     h(O::PsEffectsChunkUnown, c, &[]);
                 }
             },
@@ -754,9 +752,7 @@ fn restore_persistents(st: P, tags: &[c_long], file: P) -> i64 {
                 c => {
                     let manager = hp(O::PsEnvironmentChunkObject, c, &[]);
                     h(O::PsStSetEnvironmentManager, st, &[pa(manager)]);
-                    super::state::ee_gamecpp_state_restorable_push(
-                        hp(O::PsRestorableOfEnvironment, manager, &[]) as *mut c_void
-                    );
+                    super::state::restorable_push_environment(manager);
                     h(O::PsEnvironmentChunkUnown, c, &[]);
                 }
             },

@@ -164,9 +164,8 @@ ee_base::record_head! {
 }
 
 ee_base::record_head! {
-    /// `EEEnvironmentManager : FSPersistent, EeEnvironmentFields`.
+    /// `EEEnvironmentManager : EeEnvironmentFields` (no vtable since game core round 24).
     pub struct EnvironmentManagerHead for "EEEnvironmentManager" {
-        head { persistent: FSPersistentHead }
         records { fields: EeEnvironmentFields }
     }
 }

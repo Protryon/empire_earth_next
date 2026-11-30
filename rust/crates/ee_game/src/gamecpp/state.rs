@@ -32,13 +32,15 @@ struct Lists {
     restorables: Vec<Restorable>,
 }
 
-/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect and
-/// environment managers' kinds), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// A loaded object whose pointers StartGame repairs: the effect manager (`EEEffectManager*`; its Rust object's
+/// repair), the environment manager (`EEEnvironmentManager*`; no vtable since game core round 24: its RepairPointers
+/// is [`super::weather::ee_gamecpp_env_repair`]), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
 /// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
 /// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
 #[derive(Clone, Copy)]
 enum Restorable {
-    Cpp(P),
+    Effects(P),
+    Environment(P),
     Calamities(P),
     Doppelganger(P),
 }
@@ -85,10 +87,14 @@ pub fn loaded(i: usize) -> P {
     lists(|l| l.loaded.get(i).copied().unwrap_or(0))
 }
 
-/// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
-#[no_mangle]
-pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
-    lists(|l| l.restorables.push(Restorable::Cpp(restorable as P)));
+/// `mRestorables.push_back(m)` for the loaded effect manager (`m` an `EEEffectManager*`).
+pub fn restorable_push_effects(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Effects(manager)));
+}
+
+/// `mRestorables.push_back(m)` for the loaded environment manager (`m` an `EEEnvironmentManager*`).
+pub fn restorable_push_environment(manager: P) {
+    lists(|l| l.restorables.push(Restorable::Environment(manager)));
 }
 
 /// The loaded calamity helper among the restorables (its place in the load order).
@@ -273,8 +279,13 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
         let t = tail(st);
         let (major, minor) = (t.mMajorVersion, t.mMinorVersion);
         match r {
-            Restorable::Cpp(r) => {
-                h(O::StRestorableRepair, r, &[major as i64, minor as i64]);
+            Restorable::Effects(m) => {
+                // SAFETY: a loaded EEEffectManager: its one member, mRust, at offset 0 (no vtable)
+                let rust = unsafe { *(m as *const *mut ee_render::gfx::ffi_manager::EeGfxEffectManager) };
+                ee_render::gfx::ffi_manager::ee_gfx_manager_repair(rust);
+            }
+            Restorable::Environment(m) => {
+                super::weather::ee_gamecpp_env_repair(m as *mut c_void);
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);

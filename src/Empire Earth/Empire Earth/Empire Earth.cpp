@@ -483,7 +483,6 @@ int64_t EECore10OpD2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
 // Creates the weather manager, disabled, with no storms, calm wind and at most three storms at a time (the wind's
 // limits: ee_game gamecpp weather.rs)
 EEEnvironmentManager::EEEnvironmentManager()
-    : FSPersistent(kPersistentEnvironment)
 {
     ee_gamecpp_env_init(this);
 }
@@ -492,7 +491,6 @@ EEEnvironmentManager::EEEnvironmentManager()
 
 // out of line from ee/EEEnvironmentManager.h (its Rust function headers stay out of it)
 long EEEnvironmentManager::Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_gamecpp_env_load(this, &inFile); }
-long EEEnvironmentManager::RepairPointers(unsigned long inFirst, unsigned long inSecond) { return ee_gamecpp_env_repair(this); }
 long EEEnvironmentManager::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_gamecpp_env_save(this, &outFile); }
 EEEnvironmentManager::~EEEnvironmentManager() { ee_gamecpp_env_delete_storms(this); }
 
@@ -595,8 +593,6 @@ int64_t EEGameStateOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float
     case O::StDeleteCalamity: delete ST->mCalamityHelper;
         break;
     case O::StDeleteEnvironment: delete ST->mEnvironmentManager;
-        break;
-    case O::StRestorableRepair: ((FSRestorable*)p)->RepairPointers((long)a[0], (unsigned long)a[1]);
         break;
     case O::StNewMap: ST->mMap = new EEMap((long)a[0], (long)a[1], (unsigned long)a[2], gDefaultTerrain);
         break;
