@@ -59,6 +59,12 @@ impl ShellHost for CppHost {
             | crate::screens::shells_tech::EE_SCREENS_SH_LIST_LINE_COUNT
             | crate::screens::shells_tech::EE_SCREENS_SH_LIST_START_LINE
             | crate::screens::shells_tech::EE_SCREENS_SH_LIST_SELECT_SCROLL) => list_member(ctl, op, a as isize),
+            // the form's control of an id (and a string list's line count by its id)
+            crate::screens::shells_tech::EE_SCREENS_SH_FORM_CONTROL => form_control(ctl, a) as i64,
+            crate::screens::shells_editor::EE_SCREENS_SH_LIST_COUNT => {
+                ee_ui::direct::list_op(form_control(ctl, a), ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0)
+                    .map_or(0, |r| r.0 as i64)
+            }
             crate::screens::shells_tech::EE_SCREENS_SH_KIND_OP => {
                 op_of(a as Cpp, (b >> 32) as u32, b & 0xffff_ffff, 0).unwrap_or(0)
             }
@@ -68,6 +74,16 @@ impl ShellHost for CppHost {
                 .unwrap_or_else(|| unsafe { cpp_shell(ctl, op, a, b, f) }),
         }
     }
+}
+
+/// `ctl->GetForm()->GetControlById(id)`.
+fn form_control(ctl: Cpp, id: i64) -> Cpp {
+    let form = ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
+    if form.is_null() {
+        return core::ptr::null_mut();
+    }
+    ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as core::ffi::c_ulong as isize, 0)
+        as Cpp
 }
 
 /// A string list shell's member `op` (`a` its argument) on its Rust list (0 for a control that is no list).
