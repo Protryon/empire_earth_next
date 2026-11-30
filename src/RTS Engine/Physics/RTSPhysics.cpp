@@ -26,7 +26,6 @@ float ee_rtsphyscpp_random(RTSPhysics* inPhysics) { return inPhysics->mRandom.Ge
 size_t ee_rtsphyscpp_messages_size(RTSPhysics* inPhysics) { return inPhysics->mServerMessages.size(); }
 NEMessage* ee_rtsphyscpp_messages_front(RTSPhysics* inPhysics) { return inPhysics->mServerMessages.front(); }
 void ee_rtsphyscpp_messages_pop_front(RTSPhysics* inPhysics) { inPhysics->mServerMessages.pop_front(); }
-void ee_rtsphyscpp_message_dereference(NEMessage* inMessage) { inMessage->Dereference(); }
 void ee_rtsphyscpp_handle_message(RTSPhysics* inPhysics, unsigned long inMessage, void* inFirst, void* inSecond) { inPhysics->HandleMessage(inMessage, inFirst, inSecond); }
 void ee_rtsphyscpp_lock(RTSPhysics* inPhysics) { inPhysics->Lock(); }
 void ee_rtsphyscpp_unlock(RTSPhysics* inPhysics) { inPhysics->Unlock(); }
