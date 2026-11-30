@@ -375,8 +375,10 @@ mod tests {
             assert_eq!(fseek(stream, 0, 0), 0);
             let n = fread(buffer.as_mut_ptr().cast(), 1, 2, stream);
             assert_eq!(&buffer[..n], b"on");
-            assert_eq!(fseek(stream, 0, 2), 0); // SEEK_END
-            assert_eq!(ftell(stream), 8);
+            // SEEK_END: POSIX's filtered buffer is the LF text (8 bytes); the Windows CRT's text mode reports the
+            // file's own length, CR LF and all (10)
+            assert_eq!(fseek(stream, 0, 2), 0);
+            assert_eq!(ftell(stream), if cfg!(windows) { 10 } else { 8 });
             assert_eq!(fseek(stream, 0, 0), 0);
             let n = fread(buffer.as_mut_ptr().cast(), 1, 32, stream);
             assert_eq!(&buffer[..n], b"one\ntwo\n");
