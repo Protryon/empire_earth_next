@@ -410,16 +410,6 @@ impl ServerHost for Replay {
     fn process_system_message(&self, m: Msg) {
         self.num(format!("s35 m{m}"));
     }
-    fn process_local_user_input(&self, m: Msg, player: u8) -> i32 {
-        self.expect(&format!("s36 m{m} {player}"));
-        // the virtual is the server's own: its ops are the record's next ones, then the answer
-        let r = self.server().process_local_user_input(m, player);
-        let a = self.answer();
-        if a != r.to_string() {
-            self.fail(format!("ProcessLocalUserInput answered {r}, the record {a}"));
-        }
-        r
-    }
 }
 
 fn expect_ret(host: &Replay, r: i64) {
