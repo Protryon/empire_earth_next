@@ -6,7 +6,7 @@
 #ifndef EE_EESCENARIOMANAGER_H
 #define EE_EESCENARIOMANAGER_H
 
-#include "lle/FSPersistent.h"
+#include "lle/FSFile.h"
 #include "ee/EECameraKey.h"          // (the layout below needs the complete types)
 #include "ee/EESMMediaStrings.h"
 
@@ -23,38 +23,37 @@ extern bool gScenarioSimDialogs;
 
 // The numbers (+0x200..+0x238: the clocks, id counters, cinematic and dialog flags) are the Rust record
 // EeScenarioManagerFields (ee_scenario manager.rs), with the members' names and C++ types
-class EEScenarioManager : public FSPersistent, public EeScenarioManagerFields {   // RTTI base; vtable 0x445fd8, sizeof 0x23c
+// No vtable (scenario/RTS round 4): the original's FSPersistent base (vtable 0x445fd8) and its own slots were only
+// ever called through EEScenarioManager* (EEPTPRestorable<EEScenarioManager>, the world, the physics), so they are
+// plain members; the original's sizeof 0x23c
+class EEScenarioManager : public EeScenarioManagerFields {
 public:
     EEScenarioManager();
-    // FSPersistent's slots (vtable 0x445fd8; EEPTPRestorable<EEScenarioManager> in Empire Earth.cpp needs the class
-    // concrete)
+    // were FSPersistent's slots (vtable 0x445fd8; EEPTPRestorable<EEScenarioManager> calls them by type)
     // Resets, then reads triggers, conditions, effects, objects, areas, timed and pending effects (dropped when loading
     // a scenario), ID counters, clocks, media strings, start camera and dialog messages; returns the first error
     // (after Reset, ee_scenario manager.rs load over the stream, the elements created and kept here: EEScenarioHost.cpp's
     // stream callback; entry.rs adds the simulation capture's SMSV record)
     // +0x04 0x1b404a
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_manager_load(this, &inFile, inMajorVersion, inMinorVersion); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_manager_load(this, &inFile, inMajorVersion, inMinorVersion); }
     // Writes triggers, conditions, effects, objects and areas (not the built-ins), timed and pending effects, ID
     // counters, clocks, media strings, start camera and dialog messages; returns the first write error (ee_scenario
     // manager.rs save over the stream)
     // +0x0c 0x1b4d1a
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_manager_save(this, &outFile, inMajorVersion, inMinorVersion); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_manager_save(this, &outFile, inMajorVersion, inMinorVersion); }
     // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
     // object, area and pending effect
     // +0x10 (??_G 0x1afb95)
-    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
-    // Creates a new, default scenario manager (the persistent object factory)
-    // +0x14 0x1b0982
-    virtual FSPersistent* CreateDefault() const { return new EEScenarioManager; }
+    ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); ee_scenario_manager_data_free(&this->mData); }
     // own slots +0x1c..+0x48 (after FSPersistent::GetTagID +0x18); the remap and renumber slots +0x20..+0x44 are
     // ee_scenario lists.rs
     // Unloads the unit class media loaded before, then preloads the media of each unit class a Create Object effect
     // makes for one fixed player (objects not selected on the map; which: ee_scenario lists.rs prepare_media)
     // +0x1c 0x1b28c0 (unloads mUnitClassMedia's media, reloads the effects' media)
-    virtual void Prepare() { ee_scenario_en_manager(this, EE_SCENARIO_MN_PREPARE); }
+    void Prepare() { ee_scenario_en_manager(this, EE_SCENARIO_MN_PREPARE); }
     // Replaces a unit ID with another in every scenario object
     // +0x48 0x1b31e8 (mObjects +0x18; EEPhysics 0x153430)
-    virtual void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
+    void ReplaceUnit(long inOldUnit, long inNewUnit) { ee_scenario_en_round(this, EE_SCENARIO_MN_REPLACE_UNIT, NULL, inOldUnit, inNewUnit); }
     // 0x1b33d7 / 0x1b396b: fill outNames with the scenario's area / object names (EESEEvents' combo helper;
     // provisional names)
     // inline (COMDAT 0x17cadf, emitted by EESETriggerScreen.cpp): condition inIndex, 0 past the end

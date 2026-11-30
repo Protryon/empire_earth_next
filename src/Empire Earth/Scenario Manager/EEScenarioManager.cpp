@@ -95,7 +95,7 @@ extern float& gSideScrollSpeed;               // 0x530828 (MoveCameraToStart's c
 
 // Creates a scenario holding only the default entries (see Reset)
 EEScenarioManager::EEScenarioManager()
-    : FSPersistent(kPersistentScenario), EeScenarioManagerFields()
+    : EeScenarioManagerFields()
 {
     this->mTimedEffects = ee_scenario_timed_new();
     this->mLists = ee_scenario_lists_new();
