@@ -44886,3 +44886,14 @@ On 94610891a (origin/rust 05cc76fd6 merged): both builds and the test profile 0/
 
 ### Left
 WindowManager.cpp (806 lines): the window manager's decoder and font ops and its constructor, the windows (C++ `Window` with its font cache), the image handles' Wrap and offscreen images (the stretch images' `dynamic_cast` in WONCfgTable.inl must become kind tests first), the Graphics font host, BackgroundGrabber's debug window, the config classes (MediaConfig, ContainerConfig and the table and body hosts, ~180 lines with the .inl files' 650), RegHost's remaining C++ factories (Dialog, ImageButton, ListArea, MultiListArea, InputBox, TextArea, TabCtrl, TreeArea, ScreenContainer, WONButton), the browser's view and scroll container, the shells' makers and the message box. The scroll family's areas (TextArea, ListArea and its subclasses) are next: TextArea has no subclass (the browser's view and the configs make it), ListArea three.
+- **Two more order-dependent tests.** won_opcore_test read the op's count while the core's thread still held it
+  around a completion's body (1 run in 40 read 2): it pumps until the op is alone first. eewindow's show/hide test
+  read the back buffer size another test's Reset had zeroed between its show and hide: it takes the glue tests'
+  lock. And WON GUI 49's new Rust-made kinds (12-25) went into rckind.rs at the merge.
+- **Checks** on 0915330e8 (origin/rust f6d283f42 merged): both builds and the test profile 0/0, headers current,
+  rust gate PASS, won_host_coverage PASS, wontest 185 programs exit 0, the LAN game PASS, lan_capture_compare
+  identical but the 15-pixel staging caret, gates.sh GATES PASS (tour, AI game alive_computers [2, 3] on
+  classic_lua, LAN game). On 0179adb6b (origin/rust 6b8bf9a91 merged; the merge after it touched no sim code of the
+  lane's): oracle seeds 2-7 identical to an origin/rust 6b8bf9a91 EE-SIM built this session, oracle and late
+  captures PASS, saveload matrix PASS, scenario_check 28/28 (27/28 once: a campaign scenario's form wait timed out
+  under load; 28/28 on the rerun).
