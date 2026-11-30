@@ -633,7 +633,7 @@ WONLobbyPrv::~WONLobbyPrv() { ee_won_lobbyprv_drop(this); }
 // the error dialog's locals (errscreen.rs builds it over these statements)
 static SmartPtr<Dialog> sErrDialog;
 static SmartPtr<Component> sErrBackground;
-static SmartPtr<Label> sErrLabel;
+static SmartPtr<Component> sErrLabel;
 static GUIString sErrText;
 static GUIString sErrOkText;
 static SmartPtr<Button> sErrButton;
@@ -650,13 +650,13 @@ static intptr_t ErrorScreenHost(EeWonErrScreenOp inOp)
     case Op::DialogNew: sErrDialog = new Dialog; return 0;
     case Op::DialogNoEscape: sErrDialog->SetEndOnEscape(0); return 0;
     case Op::BackgroundNew: sErrBackground = WONShellNew(EeWonShellKind::MsDlgBack); return 0;
-    case Op::LabelNew: sErrLabel = (Label*)ee_won_label_made_new(); return 0;
-    case Op::LabelWrap: sErrLabel->SetWrap(true); return 0;
-    case Op::LabelCenter: sErrLabel->SetHorzAlign(HorzAlign_Center); return 0;
-    case Op::LabelFit: sErrLabel->SetAdjustHeightToFitText(true); return 0;
+    case Op::LabelNew: sErrLabel = (Component*)ee_won_label_made_new(); return 0;
+    case Op::LabelWrap: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetWrap, 1); return 0;
+    case Op::LabelCenter: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetHorzAlign, HorzAlign_Center); return 0;
+    case Op::LabelFit: WONLabelCall(sErrLabel.get(), EeWonLabelCall::SetAdjustHeightToFitText, 1); return 0;
     case Op::TextNew: sErrText = GUIString("Lobby Error\n\n"); return 0;
     case Op::TextAppendError: sErrText.append(gLobbyInitError); return 0;
-    case Op::LabelSetText: sErrLabel->SetText(sErrText, true); return 0;
+    case Op::LabelSetText: WONLabelSetText(sErrLabel.get(), sErrText, true); return 0;
     case Op::OkTextNew: sErrOkText = GUIString("Ok"); return 0;
     case Op::ButtonNew: sErrButton = static_cast<Button*>(WONShellNew(EeWonShellKind::MsButton, (intptr_t)&sErrOkText)); return 0;
     case Op::ButtonFlags: sErrButton->SetButtonFlags(0x100, true); return 0;
@@ -944,9 +944,7 @@ static Window* sRootWindow;
 // the lower bar's parts (the ops on them are rootscreen.rs's in the game, read at these offsets)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
-static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176 &&
-              offsetof(RectangleComponent3D, mThickness) == 84 && offsetof(RectangleComponent3D, mSolidColor) == EE_WON_COMPONENT_SIZE &&
-              offsetof(RectangleComponent3D, mUp) == EE_WON_COMPONENT_SIZE + 16, "rootscreen.rs ROOT_PARTS_AT, RECT3D_THICKNESS_AT, compmade.rs Rect3D");
+static_assert(offsetof(RootScreen, mLowerLayoutPoint) == 136 && offsetof(RootScreen, mBackButton) == 176, "rootscreen.rs ROOT_PARTS_AT");
 #pragma clang diagnostic pop
 
 static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, intptr_t b, intptr_t c)
@@ -977,7 +975,7 @@ static intptr_t RootHost(void* inScreen, EeWonRootScreenOp inOp, intptr_t a, int
     case RO::FindLowerDivider: SafeGetShell(aConfig, s->mLowerDivider, EeWonShellKind::MsSeperator, "LowerDivider", kRootScreenFile, 81); return 0;
     case RO::FindSierraLogo: SafeGetComponent(aConfig, s->mSierraLogo, "SierraLogo", kRootScreenFile, 82); return 0;
     case RO::FindLowerBanner: SafeGetComponent(aConfig, s->mLowerBanner, "LowerBanner", kRootScreenFile, 83); return 0;
-    case RO::FindLowerBannerFrame: SafeGetComponent(aConfig, s->mLowerBannerFrame, "LowerBannerFrame", kRootScreenFile, 84); return 0;
+    case RO::FindLowerBannerFrame: SafeGetMade(aConfig, s->mLowerBannerFrame, EeWonMadeClass::Rectangle3D, "LowerBannerFrame", kRootScreenFile, 84); return 0;
     case RO::FindBackButton: SafeGetComponent(aConfig, s->mBackButton, "BackButton", kRootScreenFile, 85); return 0;
     case RO::FindHelpTab: SafeGetComponent(aConfig, s->mHelpTab, "HelpTab", kRootScreenFile, 86); return 0;
     case RO::FindGameTab: SafeGetComponent(aConfig, sRootTab, "GameTab", kRootScreenFile, 89); return 0;

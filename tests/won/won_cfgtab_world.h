@@ -237,6 +237,7 @@ struct ComponentCursor : Cursor { ComponentCursor(Component* c) : Cursor(c->id) 
 inline void WONSetStandardCursor(StandardCursor t, Cursor* c) { Cursor::SetStandardCursor(t, c); } // the game's names
 inline Cursor* WONStandardCursor(StandardCursor t) { return Cursor::GetStandardCursor(t); }
 inline Cursor* WONNewComponentCursor(Component* c) { return new ComponentCursor(c); }
+inline void WONLabelSetBackground(Component* c, const Background& b) { c->SetBackground(b); }
 struct Window {
     static Window* GetDefaultWindow() { static Window w; return &w; }
     void SetSkipDecodeImages(bool b) { tr("window.SetSkipDecodeImages(" + P(b) + ")"); }

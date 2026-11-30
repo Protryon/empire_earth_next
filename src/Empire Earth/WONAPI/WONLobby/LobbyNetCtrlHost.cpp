@@ -135,7 +135,6 @@ static intptr_t HeldRef(RefCount* inObject)
 #pragma clang diagnostic ignored "-Winvalid-offsetof"
 static_assert(offsetof(ChatLink, mEnabled) == EE_WON_CHAT_LINK_ENABLED_AT, "the link's IsLink (gamewin.rs SegIsLink)");
 static_assert(offsetof(Image, mRust) == 16, "widgets.rs IMAGE_RUST_AT");
-static_assert(offsetof(Label, mWrappedText) == 72, "widgets.rs LABEL_WRAP_AT");
 static_assert(offsetof(Font, mRust) == 56, "widgets.rs FONT_RUST_AT");
 static_assert(offsetof(ListArea, mFont) == 144 && offsetof(ListArea, mSelColor) == 152 && offsetof(MultiListArea, mFont) == 144,
               "widgets.rs LIST_FONT_AT, LIST_SEL_AT");
@@ -193,7 +192,7 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     TextListItem* aText = reinterpret_cast<TextListItem*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     InputBox* anInput = reinterpret_cast<InputBox*>(a);
-    Label* aLabel = reinterpret_cast<Label*>(a);
+    Component* aLabel = reinterpret_cast<Component*>(a);
     switch (inOp) {
     case Op::DeliverQueryGroups:
         inCtl->DeliverEvent(QueryServerGroupsEvent(IPAddr::FromValue(ee_won_ipaddr_clone((const EeWonIpAddr*)a))), false);
@@ -201,7 +200,7 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     case Op::ItemSetImageRes: aText->mImage = b < 0 ? NULL : ResImage(b); return 0;
     case Op::ItemSetFont: aText->mFont = reinterpret_cast<Font*>(b); return 0;
     case Op::LabelSetUserWelcome:
-        aLabel->SetText(LobbyFormatString(LOBBY_STRING(InternetQuickPlay_UserWelcome_String), LobbyUserText(reinterpret_cast<LobbyUserInfo*>(b), 0)), true);
+        WONLabelSetText(aLabel, LobbyFormatString(LOBBY_STRING(InternetQuickPlay_UserWelcome_String), LobbyUserText(reinterpret_cast<LobbyUserInfo*>(b), 0)), true);
         return 0;
     case Op::DeliverQuickPlay: inCtl->DeliverEvent(QuickPlayEvent((int)a), false); return 0;
     case Op::ComboAddUserName: return (intptr_t)aCombo->AddString(LobbyGetUserNameAt((size_t)b), -1);
@@ -222,7 +221,7 @@ static intptr_t SmallOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intp
     case Op::ScreenShow: reinterpret_cast<ScreenContainer*>(a)->ShowScreen(reinterpret_cast<Component*>(b), c != 0); return 0;
     case Op::ListSelGame: return (intptr_t)reinterpret_cast<ServerListCtrl*>(a)->GetSelGame();
     case Op::DeliverDirectConnect: inCtl->DeliverEvent(ChangeDirectConnectEvent((int)a, reinterpret_cast<LobbyGame*>(b)), false); return 0;
-    case Op::LabelSetFormat3: aLabel->SetText(LobbyFormatString3(Txt(b), Txt(reinterpret_cast<const intptr_t*>(c)[0]), Txt(reinterpret_cast<const intptr_t*>(c)[1]), Txt(reinterpret_cast<const intptr_t*>(c)[2])), true); return 0;
+    case Op::LabelSetFormat3: WONLabelSetText(aLabel, LobbyFormatString3(Txt(b), Txt(reinterpret_cast<const intptr_t*>(c)[0]), Txt(reinterpret_cast<const intptr_t*>(c)[1]), Txt(reinterpret_cast<const intptr_t*>(c)[2])), true); return 0;
     default: break;
     }
     return 0;
@@ -304,17 +303,26 @@ template <class T> static Component* FindAs(ComponentConfig* inConfig, const EeW
     return aComponent;
 }
 
+// the slot as a Rust-made component of class k (a class without a view)
+template <class S> static Component* FindMade(ComponentConfig* inConfig, const S* inSlot, EeWonMadeClass k)
+{
+    Component* aComponent = WONMadeCast(ComponentConfigGet(inConfig, inSlot->name), k);
+    if (aComponent == NULL)
+        ComponentConfigMissing(inSlot->name, inSlot->file, inSlot->line);
+    return aComponent;
+}
+
 static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* inSlot)
 {
     typedef EeWonLobbyCtlType T;
     switch (inSlot->ty) {
     case T::Button: return FindAs<Button>(inConfig, inSlot);
-    case T::Label: return FindAs<Label>(inConfig, inSlot);
+    case T::Label: return FindMade(inConfig, inSlot, EeWonMadeClass::Label);
     case T::Combo: return FindAs<ComboBox>(inConfig, inSlot);
     case T::Input: return FindAs<InputBox>(inConfig, inSlot);
     case T::Browser: return FindAs<BrowserComponent>(inConfig, inSlot);
     case T::MultiList: return FindAs<MultiListArea>(inConfig, inSlot);
-    case T::Image: return FindAs<ImageComponent>(inConfig, inSlot);
+    case T::Image: return FindMade(inConfig, inSlot, EeWonMadeClass::Image);
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
     case T::ColorButton: return FindAs<EELobbyColorButton>(inConfig, inSlot);
@@ -340,7 +348,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     Graphics* g = reinterpret_cast<Graphics*>(a);
     ComboBox* aCombo = reinterpret_cast<ComboBox*>(a);
     TextListItem* aText = static_cast<TextListItem*>(reinterpret_cast<ListItem*>(a));
-    Label* aLabel = reinterpret_cast<Label*>(a);
+    Component* aLabel = reinterpret_cast<Component*>(a);
     BrowserComponent* aBrowser = reinterpret_cast<BrowserComponent*>(a);
     LobbyClient* aClient = reinterpret_cast<LobbyClient*>(a);
     switch (inOp) {
@@ -364,7 +372,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::BrowserStop: aBrowser->Stop(); return 0;
     case Op::BrowserRefresh: aBrowser->Refresh(); return 0;
     case Op::LabelSetBrowserStatus:
-        aLabel->SetText(reinterpret_cast<BrowserComponent*>(b)->GetCurStatus(), true);
+        WONLabelSetText(aLabel, reinterpret_cast<BrowserComponent*>(b)->GetCurStatus(), true);
         return 0;
     // ButtonSetText / LabelSetText: their strings come as resource rows (lobbyctl.rs string_row: ButtonSetRes,
     // LabelSetRes, below)
@@ -379,7 +387,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::SaveLanName: LobbySetLanName(aCombo->mEdit->GetText()); return 0;
     case Op::ComboAddLanName: aCombo->AddString(LobbyGetLanNameAt((size_t)b), -1); return 0;
     case Op::ComboShowLanName: aCombo->SetTextAndSel(LobbyGetLanName(), true); return 0;
-    case Op::LabelSetLocalAddress: aLabel->SetText(IPAddr::GetLocalAddr().GetHostString(true), true); return 0;
+    case Op::LabelSetLocalAddress: WONLabelSetText(aLabel, IPAddr::GetLocalAddr().GetHostString(true), true); return 0;
     case Op::BroadcastLobbyEvent: LobbyBroadcastLobbyEvent((int)a, b != 0); return 0;
     case Op::ResetNetworkAdapter: LobbySetNetworkAdapter(LobbyGetNetworkAdapter()); return 0;
     case Op::CurrentScreen: return (intptr_t)LobbyGetCurrentScreen();
@@ -387,14 +395,14 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::OnLoginScreen: return LobbyOnLoginScreen() ? 1 : 0;
     case Op::OnLanScreen: return LobbyOnLanScreen() ? 1 : 0;
     // IconSetImage: its picture comes as a resource row (rows.rs icon_res)
-    case Op::IconSetRes: reinterpret_cast<ImageComponent*>(a)->SetImage(gLobbyResources[b].mImage.get()); return 0;
+    case Op::IconSetRes: ee_won_image_comp_set(reinterpret_cast<Component*>(a), gLobbyResources[b].mImage.get()); return 0;
     case Op::PublicAddressValid: return LobbyGetPublicAddress().IsValid() ? 1 : 0;
-    case Op::LabelSetPublicAddress: aLabel->SetText(LobbyGetPublicAddress().GetHostString(true), true); return 0;
+    case Op::LabelSetPublicAddress: WONLabelSetText(aLabel, LobbyGetPublicAddress().GetHostString(true), true); return 0;
     // EELobbyGameOptionsCtrl
     case Op::ReportInvalidType: ComponentConfigMissing(std::string("Invalid type for ") + ee_won_lobbyctl_slot((uint32_t)a)->name, ee_won_lobbyctl_slot((uint32_t)a)->file, 89); return 0;
     case Op::FillMapTypes: EELobbyFillMapTypeCombo(aCombo); return 0;
     case Op::ComboHasSel: return aCombo->mListArea->GetSelItem() != NULL ? 1 : 0;
-    case Op::LabelSetName: aLabel->SetText(EELobbyStr(b)); return 0;
+    case Op::LabelSetName: WONLabelSetText(aLabel, EELobbyStr(b)); return 0;
     // EELobbyPlayerOptionsCtrl
     case Op::ComboSetName: aCombo->SetText(EELobbyStr(b)); return 0;
     case Op::ComboSetTextColor: aCombo->mEdit->mTextColor = (unsigned long)b; return 0;
@@ -416,9 +424,9 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::ListTextColor: return aList->GetTextColor();
     // the statements of the cases hostops.rs answers (R6 WONLobby round 29: the ping bars, the rows' counts, the
     // summaries, the filter row, the room events, the event items, the numbers, the saved game dialog)
-    case Op::LabelSetFormatRes: reinterpret_cast<Label*>(a)->SetText(LobbyFormatString(ResText(b), Txt(c)), true);
+    case Op::LabelSetFormatRes: WONLabelSetText(reinterpret_cast<Component*>(a), LobbyFormatString(ResText(b), Txt(c)), true);
         return 0;
-    case Op::LabelSetFormat2Res: reinterpret_cast<Label*>(a)->SetText(LobbyFormatString2(ResText(b), Txt(reinterpret_cast<const intptr_t*>(c)[0]), Txt(reinterpret_cast<const intptr_t*>(c)[1])), true);
+    case Op::LabelSetFormat2Res: WONLabelSetText(reinterpret_cast<Component*>(a), LobbyFormatString2(ResText(b), Txt(reinterpret_cast<const intptr_t*>(c)[0]), Txt(reinterpret_cast<const intptr_t*>(c)[1])), true);
         return 0;
     case Op::ComboAddFilterValue: aCombo->AddString(LobbyGetFilterValueAt(Txt(b), (size_t)c), -1);
         return 0;
@@ -428,7 +436,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
         return 0;
     case Op::DeliverCreateRoomAny: inCtl->DeliverEvent(CreateRoomEvent(IPAddr()), false);
         return 0;
-    case Op::LabelSetPercentText: reinterpret_cast<Label*>(a)->SetText(LobbyFormatString(EE_LOBBY_STRING(gEELobbyPlayerOptionsCtrl_TransferPercent), Txt(b)));
+    case Op::LabelSetPercentText: WONLabelSetText(reinterpret_cast<Component*>(a), LobbyFormatString(EE_LOBBY_STRING(gEELobbyPlayerOptionsCtrl_TransferPercent), Txt(b)));
         return 0;
     case Op::FileDialogGet: return (intptr_t)EELobbyGetFileDialog();
     case Op::FileDialogListSaves: reinterpret_cast<LobbyRustDialog*>(a)->LCall(EeWonLobbyDlgCall::FileListFiles, (intptr_t)std::string(EELobbyFn2988E9()).c_str(), (intptr_t)".ees");
@@ -631,7 +639,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // the dialog itself (the Rust passes the pointer it was made with) or a held control
     Component* aComp = a == (intptr_t)inDialog ? static_cast<Component*>(aDialog) : reinterpret_cast<Component*>(a);
     Button* aButton = reinterpret_cast<Button*>(a);
-    Label* aLabel = reinterpret_cast<Label*>(a);
+    Component* aLabel = reinterpret_cast<Component*>(a);
     ListArea* aList = reinterpret_cast<ListArea*>(a);
     MultiListArea* aMulti = reinterpret_cast<MultiListArea*>(a);
     switch (inOp) {
@@ -641,7 +649,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
         switch (aSlot->ty) {
         case EeWonLobbyDlgType::Input: return (intptr_t)FindHeld<InputBox>(aConfig, aSlot);
         case EeWonLobbyDlgType::Button: return (intptr_t)FindHeld<Button>(aConfig, aSlot);
-        case EeWonLobbyDlgType::Label: return (intptr_t)FindHeld<Label>(aConfig, aSlot);
+        case EeWonLobbyDlgType::Label: return HeldOrNull(FindMade(aConfig, aSlot, EeWonMadeClass::Label));
         case EeWonLobbyDlgType::Combo: return (intptr_t)FindHeld<ComboBox>(aConfig, aSlot);
         case EeWonLobbyDlgType::Component: return (intptr_t)FindHeld<Component>(aConfig, aSlot);
         case EeWonLobbyDlgType::Frame: { // a WONFrameComponent kind
@@ -658,7 +666,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     }
     // a held control (the end of the original's SmartPtr)
     // the lobby's strings come as resource rows (lobbydlg.rs string_row), the EE game's two as strings
-    case Op::LabelSetString: aLabel->SetText(EeString(b), true); return 0;
+    case Op::LabelSetString: WONLabelSetText(aLabel, EeString(b), true); return 0;
     case Op::ButtonSetString: aButton->SetText(EeString(b), true); return 0;
     case Op::GameCreate: return HeldOrNull(LobbyGame::CreateGame(static_cast<LobbyGameType>(b)));
     // round 2: the status and OK/Cancel boxes' sizing (the Component base's reads and calls: lobbydlg.rs comp_op; the

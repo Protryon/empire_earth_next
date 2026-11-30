@@ -380,6 +380,62 @@ pub extern "C" fn ee_won_label_made_new() -> *mut c_void {
     new_label() as *mut c_void
 }
 
+/// A Rust-made label's wrapped text (`mWrappedText`, the tail's first word) and Rust label (`mRust`, its sixth).
+fn label_parts(c: isize) -> Option<(isize, *const crate::labelobj::EeWonLabel)> {
+    if class_of(c) != EeWonMadeClass::Label {
+        return None;
+    }
+    // SAFETY: a live Rust-made label
+    let m = unsafe { &*(c as *const Made) };
+    Some((m.tail[0], m.tail[5] as *const crate::labelobj::EeWonLabel))
+}
+
+/// `Label::SetText(*text, invalidate)` for the C++ (R6 WON GUI round 50: Label has no view): the wrapped text set,
+/// then the Rust label refits (and repaints with `invalidate`). Nothing for a component that is not a label.
+///
+/// # Safety
+/// `c` is NULL or a live component; `text` a live `GUIString`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_label_made_set_text(c: *mut c_void, text: *const c_void, invalidate: bool) {
+    let Some((wrap, label)) = label_parts(c as isize) else { return };
+    // SAFETY: the label's own wrapped text and Rust label (the contract)
+    unsafe {
+        crate::wrapobj::ee_won_wrapt_call(wrap as *mut c_void, crate::guihost::EeWonWbText::SetText, text as isize);
+        crate::labelobj::ee_won_label_call(label, crate::labelobj::EeWonLabelCall::TextSet, isize::from(invalidate), 0, 0);
+    }
+}
+
+/// A Rust-made label's call `call` (its Rust label's), 0 for a component that is not a label.
+///
+/// # Safety
+/// `c` is NULL or a live component; the call's arguments as `ee_won_label_call` takes them.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_label_made_call(
+    c: *mut c_void,
+    call: crate::labelobj::EeWonLabelCall,
+    a: isize,
+    b: isize,
+) -> isize {
+    let Some((_, label)) = label_parts(c as isize) else { return 0 };
+    // SAFETY: the label's own Rust label (the contract)
+    unsafe { crate::labelobj::ee_won_label_call(label, call, a, b, 0) }
+}
+
+/// A Rust-made label's wrapped text (`mWrappedText`: borrowed), NULL for a component that is not a label.
+#[no_mangle]
+pub extern "C" fn ee_won_label_made_text(c: *mut c_void) -> *mut c_void {
+    label_parts(c as isize).map_or(std::ptr::null_mut(), |(w, _)| w as *mut c_void)
+}
+
+/// `ImageComponent::SetImage(image)` for the C++ (R6 WON GUI round 50: no view): nothing for a component that is not
+/// a Rust-made image component.
+#[no_mangle]
+pub extern "C" fn ee_won_image_comp_set(c: *mut c_void, image: *mut c_void) {
+    if class_of(c as isize) == EeWonMadeClass::Image {
+        image_set(c as isize, image as isize, None);
+    }
+}
+
 /// A Rust-made tab bar's Rust bar (`TabBar::mBar`), NULL for any other component.
 pub(crate) fn tab_bar_of(c: isize) -> isize {
     if class_of(c) != EeWonMadeClass::TabBar {

@@ -341,8 +341,9 @@ template<class T> T* WONCompCast(Component* c)
 }
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
 #define EE_WON_MADE(T, K) class T; template<> struct WONMadeClassOf<T> { static constexpr EeWonMadeClass k = EeWonMadeClass::K; };
-EE_WON_MADE(ImageComponent, Image) EE_WON_MADE(RectangleComponent, Rectangle) EE_WON_MADE(RectangleComponent3D, Rectangle3D) EE_WON_MADE(Label, Label)
-EE_WON_MADE(Splitter, Splitter) EE_WON_MADE(MultiListHeader, MultiListHeader)
+EE_WON_MADE(MultiListHeader, MultiListHeader)
+// a Rust-made component of class k (or derived from it) by its handle, NULL for any other (the classes without a view)
+inline Component* WONMadeCast(Component* c, EeWonMadeClass k) { return ee_won_comp_made_is(c, k) ? c : NULL; }
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -635,25 +636,12 @@ protected:
 // MS3DFrame, ...) are shell kinds (ee/wonapi/WONGUIShell.h, ee_won_gui shell_ms.rs).
 
 // Label (R6 WON round 22): its colour, alignments, padding, fit to text and paint are the Rust Label
-// (rust/crates/ee_won_gui/src/labelobj.rs); the C++ keeps the wrapped text (the fixture and the lobby read it) and the
-// background. R6 WON GUI round 49: the view of a Rust-made label (compmade.rs new_label, 0x006f9d80).
-class Label : public Component {
-public:
-    Label() = delete;
-    void SetText(const GUIString& t,bool invalidate=true) { this->mWrappedText->SetText(t); this->Call(EeWonLabelCall::TextSet,invalidate); }
-    void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
-    void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
-    void SetAdjustHeightToFitText(bool a) { this->Call(EeWonLabelCall::SetAdjustHeightToFitText,a); }
-    void SetVertPad(int inTop,int inBottom) { this->Call(EeWonLabelCall::SetVertPad,inTop,inBottom); }
-    void SetFont(Font* theFont) { this->mWrappedText->SetFont(theFont); }
-    int GetTextColor() { return (int)this->Call(EeWonLabelCall::TextColor); }
-    void SetBackground(const Background& theBackground) { this->mBackground=theBackground; }
-    SmartPtr<WrappedText> mWrappedText;
-    Background mBackground;
-    EeWonLabel* mRust;
-private:
-    intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); }
-};
+// (rust/crates/ee_won_gui/src/labelobj.rs); a label is Rust-made (compmade.rs new_label, 0x006f9d80; R6 WON GUI round
+// 49) with its wrapped text and background, and has no view (round 50): SetText (the wrapped text set, then refit),
+// its Rust label's calls and its wrapped text by its handle.
+inline void WONLabelSetText(Component* l, const GUIString& t, bool invalidate = true) { ee_won_label_made_set_text(l, &t, invalidate); }
+inline intptr_t WONLabelCall(Component* l, EeWonLabelCall c, intptr_t a = 0, intptr_t b = 0) { return ee_won_label_made_call(l, c, a, b); }
+inline void WONLabelSetBackground(Component* l, const Background& b) { *reinterpret_cast<Background*>(reinterpret_cast<char*>(l) + EE_WON_LABEL_TEXT_AT + sizeof(void*)) = b; }
 
 
 
@@ -724,34 +712,6 @@ public:
     WONFrame& operator=(const WONFrame& f) { this->Copy(f); return *this; }
     inline void Copy(const WONFrame& f);
 };
-// ImageComponent (0x38 bytes): image at +0x30, tile flag +0x34, stretch flag +0x35. R6 WON GUI round 49: the view of
-// a Rust-made one (compmade.rs new_image_component; its layer gamehost.rs image_layer); its setters no longer virtual.
-class ImageComponent : public Component {
-public:
-    ImageComponent() = delete;
-    void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
-    void SetImage(Image* i); // 306c10 (inline, after Image)
-    void SetTile(bool doTile) { this->mTile = doTile; }
-    bool GetTile() { return this->mTile; }
-    Image* GetImage() { return this->mImage.get(); }
-    SmartPtr<Image> mImage; // at +0x30
-    bool mTile,mStretch; // at +0x34, +0x35 (set at 0x394da6/0x394dd8)
-};
-// RectangleComponent (0x38 bytes): solid and outline colours (WONLobbySimpleConfig.h until R6 WON GUI round 37)
-class RectangleComponent : public Component {
-    int mSolidColor; // offset 0x30
-    int mOutlineColor; // offset 0x34
-public:
-    // 0x00706840: Rust-made (compmade.rs new_rectangle, its layer gamehost.rs rect_layer; R6 WON GUI round 49)
-    RectangleComponent() = delete;
-    void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
-    void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880
-    friend struct WONRectangleAt;
-};
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Winvalid-offsetof"
-struct WONRectangleAt { static constexpr size_t kSolid = offsetof(RectangleComponent, mSolidColor); };
-#pragma clang diagnostic pop
 
 // a drop-down list (vtable 0x84d638; its list at +0x90)
 // TabBar and TabCtrl (R6 WON round 27): the bar's buttons, selected tab and overlap and the control's padding, offsets,
@@ -974,6 +934,13 @@ template <class T> void SafeGetComponent(ComponentConfig* inConfig, SmartPtr<T>&
 {
     SafeGetComponent(inConfig, outPtr, inName, inFile, inLine);
     outPtr->mControlId = inControlId;
+}
+// SafeGetComponent of a Rust-made class without a view: the named component must be one of class k
+inline void SafeGetMade(ComponentConfig* inConfig, SmartPtr<Component>& outPtr, EeWonMadeClass k, const char* inName, const char* inFile, int inLine)
+{
+    Component* c = WONMadeCast(ComponentConfigGet(inConfig, inName), k);
+    if (c == NULL) ComponentConfigMissing(inName, inFile, inLine);
+    outPtr = c;
 }
 
 // ContainerConfig: the container kinds' config; the layout state the table programs read and write
@@ -1579,12 +1546,8 @@ inline void WONFrame::Copy(const WONFrame& f)
     else this->mImage=f.mImage->Duplicate();
     this->mLeft=f.mLeft; this->mTop=f.mTop; this->mRight=f.mRight; this->mBottom=f.mBottom;
 }
-// ImageComponent's image setters (the component sized to a non-null image) and its desired size (the image's, or
-// 10 x 10 without one)
 // a new image component of the image (no reference yet; compmade.rs)
 inline Component* WONNewImageComponent(Image* i) { return (Component*)ee_won_image_comp_new(i, false); }
-inline void ImageComponent::SetImageAndTile(Image* i,bool t) { this->mImage=i; this->mTile=t; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
-inline void ImageComponent::SetImage(Image* i) { this->mImage=i; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 typedef RawImage RawImage32;
 inline SmartPtr<Image> Image::Duplicate() { return WONImageAdopt<Image>(this->Call(EeWonImageCall::Duplicate)); }
 inline SmartPtr<NativeImage> Image::GetNative(DisplayContext* c) { return WONImageAdopt<NativeImage>(this->Call(EeWonImageCall::Native,(intptr_t)c)); }
@@ -1893,23 +1856,6 @@ private:
     { return ee_won_browser_call(this->mRust,c,a,b,cc,d,e); }
 };
 
-// Splitter (R6 WON round 22; WONLobbySplitterConfig.h until R6 WON GUI round 37): its panes, bars, maximise buttons, split, drag and percentages are the Rust Splitter
-// (rust/crates/ee_won_gui/src/splitobj.rs); this is the type the configs build.
-// R6 WON GUI round 49: Rust-made (compmade.rs new_splitter: 0x00707060, empty, clipping; the Rust splitter 50% / 50%,
-// no minimum pane sizes, its buttons and drag handles given back at the end); this is its view
-class Splitter : public Container {
-public:
-    Splitter() = delete;
-    enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
-        Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
-    enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
-        Splitter_LeftRight_Bottom=0x25,Splitter_UpDown_Left=0x4a,Splitter_UpDown_Right=0x8a,Splitter_Center=0x10f };
-    bool CheckMaxButton(ComponentEvent* e) { return this->Call(EeWonSplitCall::CheckMaxButton,(intptr_t)e)!=0; }
-    EeWonSplitter* mRust;
-private:
-    intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
-};
-
 // Component's fonts: the root window's (ComponentLifetime.cpp until R6 WON GUI round 46)
 inline SmartPtr<Font> Component::GetFont(const FontDescriptor& d) { return this->GetRoot()->GetFont(d); }
 inline Font* Component::GetDefaultFont() { return this->GetRoot()->mManager->GetDefaultFont(); }
@@ -1941,12 +1887,9 @@ EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, 
 EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
 EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
-EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
-EE_WON_AT(Label, mRust, EE_WON_LABEL_TEXT_AT + 5 * EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
-EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
-EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)
-static_assert(WONRectangleAt::kSolid == EE_WON_COMPONENT_SIZE, "gamehost.rs rect_layer reads the colours"); EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
+EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P)
+EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,
               "the members' sizes (records.rs)");
 static_assert(StandardColor_Text == 14, "msbtnobj.rs SYS_TEXT");

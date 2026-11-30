@@ -6,6 +6,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "rust/won_gui/records.h"
 
 /// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
 constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
@@ -61,6 +62,29 @@ void *ee_won_image_comp_new(void *image,
 
 /// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
 void *ee_won_label_made_new();
+
+/// `Label::SetText(*text, invalidate)` for the C++ (R6 WON GUI round 50: Label has no view): the wrapped text set,
+/// then the Rust label refits (and repaints with `invalidate`). Nothing for a component that is not a label.
+///
+/// # Safety
+/// `c` is NULL or a live component; `text` a live `GUIString`.
+void ee_won_label_made_set_text(void *c,
+                                const void *text,
+                                bool invalidate);
+
+/// A Rust-made label's call `call` (its Rust label's), 0 for a component that is not a label.
+///
+/// # Safety
+/// `c` is NULL or a live component; the call's arguments as `ee_won_label_call` takes them.
+ptrdiff_t ee_won_label_made_call(void *c, EeWonLabelCall call, ptrdiff_t a, ptrdiff_t b);
+
+/// A Rust-made label's wrapped text (`mWrappedText`: borrowed), NULL for a component that is not a label.
+void *ee_won_label_made_text(void *c);
+
+/// `ImageComponent::SetImage(image)` for the C++ (R6 WON GUI round 50: no view): nothing for a component that is not
+/// a Rust-made image component.
+void ee_won_image_comp_set(void *c,
+                           void *image);
 
 }  // extern "C"
 

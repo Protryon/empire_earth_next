@@ -12,22 +12,6 @@ public:
     void SetField(int inField, intptr_t inValue) { this->CCall(EeWonLobbyCtlCall::SetField, inField, inValue); }
 };
 }
-// Widgets used by RootScreen.
-namespace WONAPI {
-// the view of a Rust-made 3D frame (compmade.rs new_rectangle_3d; its Paint gamehost.rs rect3d_layer; R6 WON GUI round 49)
-class RectangleComponent3D : public Component {
-public:
-    RectangleComponent3D() = delete; // 0x7068f0
-    int mSolidColor,mLightColor,mDarkColor; // 0x30, 0x34, 0x38 (set at 0x794c3b, 0x794c5f, 0x794c83)
-    int mThickness; // 0x3c (set by RootScreen at 0x7c47fa)
-    bool mUp; // 0x40 (set at 0x794ca7)
-    void SetSolidColor(int c) { this->mSolidColor=c; }
-    void SetLightColor(int c) { this->mLightColor=c; }
-    void SetDarkColor(int c) { this->mDarkColor=c; }
-    void SetThickness(int n) { this->mThickness=n; }
-    void SetIsUp(bool up) { this->mUp=up; }
-};
-}
 
 // RootScreen (0xcc bytes): the internet or LAN lobby screen with its tabs (lobby, game, direct connect,
 // LAN, help, news).
@@ -52,7 +36,7 @@ public:
     SmartPtr<Component> mLowerDivider; // 0x9c (an MSSeperator kind)
     SmartPtr<Component> mSierraLogo; // 0xa0
     SmartPtr<Component> mLowerBanner; // 0xa4
-    SmartPtr<RectangleComponent3D> mLowerBannerFrame; // 0xa8
+    SmartPtr<Component> mLowerBannerFrame; // 0xa8 (a Rust-made RectangleComponent3D: compmade.rs Rect3D)
     SmartPtr<Component> mBackButton; // 0xac
     EE_WON_COMP_HOOKS(RootScreen, EE_WCH_InitComponent EE_WCH_Virtual08 EE_WCH_HandleComponentEvent)
 };

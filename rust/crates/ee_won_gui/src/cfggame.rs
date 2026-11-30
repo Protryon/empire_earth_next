@@ -199,6 +199,35 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
         _ if s == key(EE_WON_CFG_T_RECT, 1) => put_i32(EE_WON_COMPONENT_SIZE + 4, i(0)),
         _ if s == key(EE_WON_CFG_T_IMAGECOMP, 1) => put_bool(EE_WON_COMPONENT_SIZE + PTR, i(0) != 0),
         _ if s == key(EE_WON_CFG_T_IMAGECOMP, 2) => put_bool(EE_WON_COMPONENT_SIZE + PTR + 1, i(0) != 0),
+        // RectangleComponent3D's colours, flag and thickness (compmade.rs Rect3D), ImageComponent's `SetImage`, Label's
+        // `SetText(s[0], true)` and its wrapped text's `SetFont(f[0])` (R6 WON GUI round 50: their views went)
+        _ if s >> 8 == EE_WON_CFG_T_RECT3D && (0..5).contains(&(s & 0xff)) => {
+            if crate::compmade::ee_won_comp_made_is(c as *const c_void, crate::compmade::EeWonMadeClass::Rectangle3D) {
+                // SAFETY: a live Rust-made 3D frame's members after Component's
+                let r = unsafe { &mut *((c as usize + EE_WON_COMPONENT_SIZE) as *mut crate::compmade::Rect3D) };
+                match s & 0xff {
+                    0 => r.solid = i(0),
+                    1 => r.light = i(0),
+                    2 => r.dark = i(0),
+                    3 => r.up = i(0) != 0,
+                    _ => r.thickness = i(0),
+                }
+            }
+        }
+        _ if s == key(EE_WON_CFG_T_IMAGECOMP, 0) => {
+            crate::compmade::ee_won_image_comp_set(c as *mut c_void, arg(A::Image, 0) as *mut c_void)
+        }
+        // SAFETY (both): the configured label and the frame's string
+        _ if s == key(EE_WON_CFG_T_LABEL, 0) => unsafe {
+            crate::compmade::ee_won_label_made_set_text(c as *mut c_void, arg(A::StrPtr, 0) as *const c_void, true)
+        },
+        _ if s == key(EE_WON_CFG_T_LABEL, 1) => {
+            let w = crate::compmade::ee_won_label_made_text(c as *mut c_void);
+            if !w.is_null() {
+                // SAFETY: the label's live wrapped text
+                unsafe { crate::wrapobj::ee_won_wrapt_call(w, crate::guihost::EeWonWbText::SetFont, arg(A::Font, 0)) };
+            }
+        }
         // the text colours and the disabled-colour flag of the list, input box and text area records
         // SAFETY (the three blocks): the configured widget of the kind's class
         _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },
