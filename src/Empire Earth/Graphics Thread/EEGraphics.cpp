@@ -1462,9 +1462,6 @@ double EECore9OpBF(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::MpViewYCenter: return gViewport.GetYCenter();
     case O::MpViewFrontClip: return gViewport.GetFrontClippingDistance();
     case O::MpViewRearClip: return gViewport.GetRearClippingDistance();
-    case O::TlHeight: return ((EETile*)p)->GetHeight();
-    case O::TlMapTileSize: return gMapTileSize;
-    case O::TlMeshZ: return ((EEMap*)p)->mTerrainMesh.GetZ((long)a[0], (long)a[1]);
     default: return EEPWorldOpF(inOp, p, a, f);
     }
 }

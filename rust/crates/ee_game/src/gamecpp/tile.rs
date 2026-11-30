@@ -11,7 +11,9 @@
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
-use super::{h, hd, hp, pa, ptr, O, P};
+use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_point, ee_ge_tm_tile_edit, EeGeTerrainMesh};
+
+use super::{h, hp, pa, ptr, O, P};
 use crate::rts::tile as rts_tile;
 
 /// The RTSTile base's bodies (rts tile.rs) over the FFI (a test build has no C++: its fake)
@@ -136,16 +138,19 @@ pub extern "C" fn ee_gamecpp_tile_set_terrain_type(
     let t = tile as P;
     let m = map as P;
     let mut kind = kind;
-    h(O::TlSetIsSpace, m, &[x as i64, y as i64, (kind == TL_SPACE) as i64]);
-    let height = hd(O::TlHeight, t, &[], &[]);
+    let mesh = super::rast::mesh_of(m) as *mut EeGeTerrainMesh;
+    // SAFETY: the live map's mesh (GETerrainMesh::SetIsSpace)
+    unsafe { ee_ge_tm_tile_edit(mesh, x as c_ulong, y as c_ulong, 6, (kind == TL_SPACE) as c_ulong) };
+    let height = super::map::tile_height(t) as f64;
     if height < 0.0 {
-        if height < -(hd(O::TlMapTileSize, 0, &[], &[]) * 0.75) {
+        if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
             kind = TL_DEEP_WATER;
         } else {
             let mut count: c_long = 0;
             for (cx, cy) in [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)] {
-                if h(O::TlValidPoint, m, &[cx as i64, cy as i64]) != 0
-                    && hd(O::TlMeshZ, m, &[cx as i64, cy as i64], &[]) >= 0.0
+                // SAFETY: as above (GetIsValidPoint, GetZ)
+                if unsafe { ee_ge_tm_is_valid(mesh, cx as c_ulong, cy as c_ulong, false) }
+                    && unsafe { (*ee_ge_tm_point(mesh, cx as c_ulong, cy as c_ulong)).z } >= 0.0
                 {
                     count += 1;
                 }

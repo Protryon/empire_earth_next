@@ -111,6 +111,7 @@ void EEWorldLayoutRegister()
         EE_RECORD_BASE(EEComputerPlayer, EeCpObjects),
         EE_RECORD_BASE(EEMap, EeUnitsRtsMapFields),
         EE_RECORD_BASE(EEMap, EeUnitsMapFields),
+        EE_RECORD_BASE(EEMap, EeMapObjects),
         EE_RECORD_BASE(EETechTreeNode, EeTechNodeFields),
         EE_RECORD_BASE(EETechTree, EeTechTreeFields),
         EE_RECORD_BASE(EEAreaEffect, EeAreaEffectCount),

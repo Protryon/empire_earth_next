@@ -19,11 +19,11 @@ use ee_base::math::um;
 use ee_render::ge::tmobj::{ee_ge_tm_is_valid, ee_ge_tm_mesh_z, EeGeTerrainMesh};
 use ee_render::gfx::effect_obj::ee_gfx_effect_regions_new;
 use ee_sim::app::map::{tile_count, EeAppMapDims};
-use ee_sim::combat::regions::ee_combat_regions_new;
+use ee_sim::combat::regions::{ee_combat_regions_free, ee_combat_regions_new};
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::tile_sight_host::{ee_units_map_words_free, ee_units_map_words_new, ee_units_map_words_resize};
 use ee_sim::units::uu_ffi::ee_units_uu_get_tiles_near_point;
-use ee_sim::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
+use ee_sim::world::map_fields::{EeMapObjects, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::app::map_ffi::{
@@ -52,6 +52,17 @@ fn rts<'a>(m: P) -> &'a mut EeUnitsRtsMapFields {
 fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     // SAFETY: a live map's record
     unsafe { &mut *super::map::map_fields(m) }
+}
+
+fn objects<'a>(m: P) -> &'a mut EeMapObjects {
+    // SAFETY: a live map's record
+    unsafe { &mut *crate::rts::map::objects_of(m) }
+}
+
+/// The map's unit regions freed (`ee_combat_regions_free(mUnitRegions)`; the pointer is set again after).
+fn free_unit_regions(m: P) {
+    // SAFETY: the map's table (Rust's) or null
+    unsafe { ee_combat_regions_free(objects(m).mUnitRegions) };
 }
 
 /// `gWorld.mMap` (0 before the world has one), from the world views.
@@ -127,7 +138,7 @@ pub(crate) fn rts_create(m: P, width: c_long, height: c_long, players: c_ulong, 
     #[cfg(not(test))]
     // SAFETY: the live map
     unsafe {
-        crate::rts::map::create(&mut ee_base::shim::ShimFfi, m, width, height, players, create_tiles)
+        crate::rts::map::create_map(m, width, height, players, create_tiles)
     }
     #[cfg(test)]
     {
@@ -177,6 +188,11 @@ pub(crate) fn map_tile_at(m: P, i: i64) -> P {
 pub(crate) fn map_rts_tile(m: P, i: i64) -> P {
     // SAFETY: the map's tile pointer array, i below mSize * mSize
     unsafe { *((*at(m, lay().map_tiles) + i as usize * std::mem::size_of::<P>()) as *const P) }
+}
+
+pub(crate) fn tile_height(t: P) -> f32 {
+    // SAFETY: a live tile's float member
+    unsafe { *(at(t, lay().tile_height) as *const f32) }
 }
 
 pub(crate) fn tile_set_height(t: P, height: f32) {
@@ -264,10 +280,9 @@ pub(crate) fn world_ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 /// The unit and effect region tables made again for the map's size.
 fn make_regions(m: P) {
     let size = rts(m).mSize;
-    h(O::MpUnitRegionsFree, m, &[]);
+    free_unit_regions(m);
     h(O::MpEffectRegionsFree, m, &[]);
-    let units = ee_combat_regions_new(ceil_unsigned(size as f32 / 3.0) as u32, 3);
-    h(O::MpSetUnitRegions, m, &[units as i64]);
+    objects(m).mUnitRegions = ee_combat_regions_new(ceil_unsigned(size as f32 / 3.0) as u32, 3);
     let effects = ee_gfx_effect_regions_new(ceil_unsigned(size as f32 / 10.0) as u32, 10);
     h(O::MpSetEffectRegions, m, &[effects as i64]);
 }
@@ -290,7 +305,7 @@ fn dims(m: P) -> EeAppMapDims {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_map_destroy(map: *mut c_void) {
     let m = map as P;
-    h(O::MpUnitRegionsFree, m, &[]);
+    free_unit_regions(m);
     h(O::MpEffectRegionsFree, m, &[]);
     h(O::MpDeleteTiles, m, &[]);
     // SAFETY: the map's words (Rust's)
@@ -331,12 +346,11 @@ pub extern "C" fn ee_gamecpp_map_reserve_tiles(map: *mut c_void, count: c_ulong)
         h(O::MpDeleteTiles, m, &[]);
         // SAFETY: the map's words (Rust's)
         unsafe { ee_units_map_words_free(map_words(m) as *mut u32) };
-        h(O::MpSetTiles, m, &[0]);
-        h(O::MpSetWords, m, &[0]);
+        objects(m).mTileArray = std::ptr::null_mut();
+        objects(m).mVisibilityWords = std::ptr::null_mut();
     }
     h(O::MpNewTiles, m, &[count as i64]);
-    let w = ee_units_map_words_new(words.wrapping_mul(count) as u64);
-    h(O::MpSetWords, m, &[w as i64]);
+    objects(m).mVisibilityWords = ee_units_map_words_new(words.wrapping_mul(count) as u64);
     fields(m).mNextTile = 0;
     fields(m).mTileArrayCount = count;
 }
@@ -350,8 +364,8 @@ pub extern "C" fn ee_gamecpp_map_set_player_count(map: *mut c_void, players: c_u
     let words = map_words(m) as *mut u32;
     let tiles = tile_count(&dims(m));
     // SAFETY: the map's own words
-    let w = unsafe { ee_units_map_words_resize(m as u64, words, tiles as u64, old as u64, new as u64) };
-    h(O::MpSetWords, m, &[w as i64]);
+    objects(m).mVisibilityWords =
+        unsafe { ee_units_map_words_resize(m as u64, words, tiles as u64, old as u64, new as u64) };
     rts(m).mU19561C = players;
 }
 
@@ -497,10 +511,10 @@ pub extern "C" fn ee_gamecpp_map_initialize(map: *mut c_void) {
     let m = map as P;
     fields(m).mU195650 = 0;
     h(O::MpSeedRandom, m, &[]);
-    h(O::MpSetUnitRegions, m, &[0]);
+    objects(m).mUnitRegions = std::ptr::null_mut();
     h(O::MpSetEffectRegions, m, &[0]);
-    h(O::MpSetTiles, m, &[0]);
-    h(O::MpSetWords, m, &[0]);
+    objects(m).mTileArray = std::ptr::null_mut();
+    objects(m).mVisibilityWords = std::ptr::null_mut();
     let f = fields(m);
     f.mNextTile = 0;
     f.mTileArrayCount = 0;

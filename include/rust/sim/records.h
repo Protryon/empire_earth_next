@@ -466,6 +466,9 @@ struct EeAStarSubSectorLists;
 /// The cheat table (`mCodes`, `mIsSinglePlayerOnly`).
 struct EeAppCheats;
 
+/// The unit regions of a map.
+struct EeCombatUnitRegions;
+
 /// The herd's lists (Rust's): the units (`mUnits`, unit handles in the original's order), the looks by unit id
 /// (`mMedia`, `EEMedia*`), a loaded game's area tiles (from Load to RepairPointers; the original's side table).
 struct EeHerdLists;
@@ -3211,6 +3214,26 @@ struct EeUnitsPlayerNames {
   UWideString mName;
   /// the civilization file it plays (saved)
   UString mCivilizationFile;
+};
+
+/// The map's plain pointers and their counts (ee/EEMap.h; the scenario/RTS lane's round 4: were `RTSMap`'s +0x14,
+/// +0x1955ec, +0x1955f0 and `EEMap`'s +0x195640 .. +0x195648 members), the last record base. Not saved.
+struct EeMapObjects {
+  /// the coloured rectangles' lock (named by the original ctor's assert; ee_base ts's section, made by
+  /// ee_game rts map.rs `construct`)
+  class TSCriticalSection *mCriticalSectionForColoredRectangles;
+  /// (+0x1955ec; = 0 by the ctor)
+  long mL1955EC;
+  /// the tile table, row-major `mSize` x `mSize` (0 where the map's diamond has no tile): Rust's
+  /// (ee_game rts map.rs `create`), `mTileTableLength` pointers
+  class EETile **mTiles;
+  size_t mTileTableLength;
+  /// the units per region (ee_sim combat regions.rs; null before the map has them)
+  EeCombatUnitRegions *mUnitRegions;
+  /// the tiles (C++'s `new EETile[n]`: ReserveTiles; CreateTile hands them out)
+  class EETile *mTileArray;
+  /// the tiles' visibility words, (players + 1) / 2 per tile (ee_sim units tile_sight_host.rs)
+  uint32_t *mVisibilityWords;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

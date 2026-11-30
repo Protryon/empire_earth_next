@@ -123,22 +123,6 @@ struct RTSColoredRectangle {
     long mL20;                              // +0x20
 };
 
-// An element of RTSMap::mVertexColors (0x14 bytes): a rectangle of colour-table indices for the terrain vertices,
-// x in [mLeft, mRight), y in [mBottom, mTop), row-major (0x122b06 applies and clears them; the element's dtor is
-// `delete[] mIndices`: _Destroy 0x124064). The copy 0x6c5ce (top, left, bottom, right, indices) is out of line.
-// Names are provisional (the offsets are U2DRectangle<long>'s)
-struct RTSMapVertexColors {
-    ~RTSMapVertexColors() { delete[] this->mIndices; }
-    // (its copy 0x6c5ce, out of line: top, left, bottom, right, then the indices; the implicit one copies the same
-    // members)
-
-    long mBottom;                           // +0x00 first y
-    long mLeft;                             // +0x04 first x
-    long mRight;                            // +0x08 end x
-    long mTop;                              // +0x0c end y
-    unsigned char* mIndices;                // +0x10
-};
-
 // An element of RTSMap::mU1955DC (0x10 bytes): a straight run of tiles from mStart to mEnd (0x123e36 splits a span at
 // continent changes). Its two-point ctor is out of line (0xa016f, in the AI range, first used by 0x9d9e9; RTSMap.cpp
 // calls it); trivially destructible (the map's dtor `_Tidy` is ICF-folded 0xa9c2c). Name is provisional.
@@ -149,10 +133,6 @@ struct RTSMapTileRun {
     U2DPoint<long> mEnd;                    // +0x08
 };
 
-// 0x52988c: set from mF1955F4 by the map's ctor (RTSMap's in the original), read by EETile::Virtual14 0x1214bf (in
-// RTSTile.cpp's .bss range, after its three keys). An extern here (a static data member would cost every includer a
-// `$E` number); (provisional name and owner)
-extern float gMapTileSize;
 
 // The game map: RTTI EEMap > RTSMap, with an FSPersistent base at +0x195624 (secondary vtable 0x441c9c, tag 4).
 // Ctors 0x11b844 / 0x11b8d9 (both out of line), sizeof 0x195664 (new sites). The original's engine half, RTSMap (RTTI
@@ -161,10 +141,11 @@ extern float gMapTileSize;
 // EEMap was ever made, so its one vtable is FSPersistent's (the persistence slots) and RTSMap's five pure slots are
 // plain members or Rust calls. RTSMap's plain block (+0x1955f4 .. +0x195620) and EEMap's (+0x19564c .. +0x195660) are
 // the Rust records EeUnitsRtsMapFields and EeUnitsMapFields (ee_units map_save.rs; names, types and order kept), the
-// bases after FSPersistent (ee_sim world heads.rs MapHead); the Load and Save are Rust over them.
+// bases after FSPersistent (ee_sim world heads.rs MapHead); the Load and Save are Rust over them. The plain pointers
+// (the lock, the tile table and tiles, the visibility words, the unit regions) are the last base, EeMapObjects
+// (ee_sim world map_fields.rs).
 struct EeGfxEffectRegions;               // rust/render/gfx.h (ee_gfx effect_obj.rs)
-struct EeCombatUnitRegions;               // rust/ee_combat.h (ee/EEUnitRegions.h)
-class EEMap : public FSPersistent, public EeUnitsRtsMapFields, public EeUnitsMapFields {
+class EEMap : public FSPersistent, public EeUnitsRtsMapFields, public EeUnitsMapFields, public EeMapObjects {
 public:
     EEMap();                                // 0x11b844 (EEPTPRestorable<EEMap>::CreateDefault)
     // 0x11b8d9: a new map of inWidth x inHeight for inPlayerCount players in inTerrain (provisional name)
@@ -250,23 +231,17 @@ public:
     void DumpOutOfSynch(FILE* inFile);
 
     // RTSMap's members (its +0x04 ..; its +0x1955f4 mF1955F4 .. +0x195620 mB195620 are the record EeUnitsRtsMapFields)
+    // (the lock +0x14 mCriticalSectionForColoredRectangles, +0x1955ec mL1955EC and the tile table +0x1955f0 mTiles
+    // are the record EeMapObjects; the queued vertex colours +0x1955cc, which nothing queued, are gone)
     std::vector<RTSColoredRectangle> mColoredRectangles;   // +0x04 (0x24-byte elements; provisional name)
-    TSCriticalSection* mCriticalSectionForColoredRectangles;   // +0x14 (named by the ctor's assert)
     long mL18;                              // +0x18 (untouched by the ctor)
     GETerrainMesh mTerrainMesh;             // +0x1c (GetMeshZ)
-    std::vector<RTSMapVertexColors> mVertexColors;   // +0x1955cc (0x14-byte elements: `_Buy` 0x6ba94)
     // +0x1955dc (0x10-byte elements: `_Buy` 0x88ba6; 0x123e36 pushes runs built by 0xa016f)
     std::vector<RTSMapTileRun> mU1955DC;
-    long mL1955EC;                          // +0x1955ec
-    EEMapTile** mTiles;                     // +0x1955f0 row-major, mSize x mSize
-    // EEMap's members
+    // EEMap's members (+0x195640 mUnitRegions, +0x195644 mTileArray and +0x195648 mVisibilityWords are the record
+    // EeMapObjects)
     URandom mRandom;                        // +0x19562c (seed 1; provisional name)
     EeGfxEffectRegions* mEffectRegions;     // +0x19563c (the effects per region, ee_gfx effect_obj.rs; was RTSRegionTable<EEEffect*>; +0x19563c..+0x195660 zeroed by 0x11c9a3) (provisional name)
-    // +0x195640 (ctor 0x11e05e; the units per region; EEAIArea 0xdcbe/0xde7f; was RTSRegionTable<EEComplexUnit*>: now
-    // ee_combat regions.rs's table, ee/EEUnitRegions.h) (provisional name)
-    EeCombatUnitRegions* mUnitRegions;
-    EETile* mTileArray;                     // +0x195644 (new EETile[n]: Virtual1C; Virtual18/24 hand them out) (provisional name)
-    uint32_t* mVisibilityWords;             // +0x195648 (the tiles' visibility words, (players + 1) / 2 per tile) (provisional name)
     // +0x19564c mMapCharacteristics .. +0x195660 mChecksumCursor: the record EeUnitsMapFields (the base above)
 };
 
