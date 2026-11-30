@@ -173,6 +173,8 @@ unsafe fn read_map(state: &EeRmapState) -> Map {
             resource_slots: slice(state.resource_slots, state.resource_slots_len).to_vec(),
             spacing_rules: slice(state.spacing_rules, state.spacing_rules_len).to_vec(),
             player_order: slice(state.player_order, state.player_order_len).to_vec(),
+            aoi: false,
+            aoi_opts: [0, -1, 1, 1, 1],
         }
     }
 }

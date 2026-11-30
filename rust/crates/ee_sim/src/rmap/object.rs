@@ -266,6 +266,8 @@ pub struct RandomMap {
     pub aoi_biome_tex: Vec<i32>,
     /// Port: this map is the mod's "Age of AI" type (the default generator's ambient units and walls are off)
     pub aoi: bool,
+    /// Port: the "Age of AI" map options ([layout, rotation, land, climate, rivers])
+    pub aoi_opts: [i32; 5],
     pub features: Vec<Feature>,
     pub walls: Vec<EeRmapScriptWall>,
     pub terrains: Vec<EeRmapScriptTerrain>,
@@ -406,6 +408,8 @@ impl RandomMap {
             resource_slots: self.resource_slots.clone(),
             spacing_rules: self.spacing_rules.clone(),
             player_order: std::mem::take(&mut self.player_order),
+            aoi: self.aoi,
+            aoi_opts: self.aoi_opts,
         };
         run_step(&mut map, step);
         self.random = map.random;
@@ -798,17 +802,27 @@ impl RandomMap {
         self.aoi_grass = find(b"Grass");
         self.aoi_sand = find(b"Sand");
         self.aoi_desert = find(b"Desert");
+        // the first of the names that exists (the scripts' names have their spaces dropped)
+        let pick = |names: &[&[u8]], fallback: i32| -> i32 {
+            for name in names {
+                let texture = find(name);
+                if texture >= 0 {
+                    return texture;
+                }
+            }
+            fallback
+        };
         // 9 biomes: (ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics)
         self.aoi_biome_tex = vec![
-            find(b"Snow"),   // 0: ice desert -> snow
-            find(b"Snow"),   // 1: tundra -> snow tufts (fallback snow)
-            find(b"Snow"),   // 2: taiga -> snow tufts (fallback snow)
-            find(b"Grass"),  // 3: steppe -> grass sparse (fallback grass)
-            find(b"Grass"),  // 4: grassland -> grass
-            find(b"Grass"),  // 5: woodland -> grass overgrown (fallback grass)
-            find(b"Desert"), // 6: desert -> desert
-            find(b"Sand"),   // 7: savanna -> sand
-            find(b"Grass"),  // 8: tropics -> grass overgrown (fallback grass)
+            pick(&[b"Snow"], self.aoi_snow),
+            pick(&[b"Snow-Tufts", b"Snow"], self.aoi_snow),
+            pick(&[b"Snow-GrassPatches", b"Snow"], self.aoi_snow),
+            pick(&[b"Grass-Sparse", b"Grass"], self.aoi_grass),
+            self.aoi_grass,
+            pick(&[b"Grass-Patches", b"Grass"], self.aoi_grass),
+            self.aoi_desert,
+            pick(&[b"Sand-Medium", b"Sand"], self.aoi_sand),
+            pick(&[b"Grass-Overgrown", b"Grass"], self.aoi_grass),
         ];
         self.cliff_names.clear();
         for i in 0..h(O::CliffCount, 0, &[]) {
@@ -961,10 +975,12 @@ impl RandomMap {
     /// `SetUp`: the state from the game, the script's values, then the grids, the valid map and the teams.
     pub fn set_up(&mut self, world: World, script: &[u8], seed: u32) {
         self.initialize_values(world, seed);
-        // Port: "Age of AI" (mapgen.c) has no .rmv of its own yet (stage 1): it runs the Default generator
-        // with Continental's parameters so a game loads and plays, while the type stays "Age of AI" in the
-        // log and the lobby. Stage 2 replaces this with the real generator.
+        // Port: "Age of AI" (Grille's mapgen) has no .rmv of its own: it borrows the Default generator's script
+        // for the settings (Continental) and shapes its own map inside the pipeline (land at `PlayerLandWater`,
+        // rivers after `SmoothHeights`, biomes after `PaintTiles`).
         self.aoi = script == b"Age of AI";
+        self.aoi_opts =
+            if self.aoi { crate::rmap::game::Game::aoi_options(&self.script_directory) } else { [0, -1, 1, 1, 1] };
         let effective = if self.aoi { b"Continental" } else { script };
         self.set_random_map_values(effective);
         self.create_grids(world);
@@ -1139,6 +1155,10 @@ impl RandomMap {
         }
         progress(0.38);
         self.pass(world, |g, host| g.smooth_heights(host));
+        if self.aoi {
+            // "Age of AI": the rivers, after the smoothing (which would fill a one-tile channel) and before the mesh
+            self.run_step(Step::AoiRivers);
+        }
         h(O::MapSetCliffTexture, c, &[self.sc.cliff_texture as i64]);
         self.pass(world, |g, host| g.apply_heights(host));
         if !self.players_connected(world) {
@@ -1146,6 +1166,12 @@ impl RandomMap {
         }
         let start = ee_base::time::ee_time_get();
         self.pass(world, |g, host| g.paint_tiles(host));
+        if self.aoi {
+            // "Age of AI": the biomes over the painted land, before the resources paint their own ground
+            let biome_tex = self.aoi_biome_tex.clone();
+            let opts = self.aoi_opts;
+            self.pass(world, |g, host| g.aoi_biomes(host, &biome_tex, opts));
+        }
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::PaintTiles Processing completed in {:6.2} s\n", elapsed as f64));
         h(O::MapUpdateCliffs, c, &[]);
@@ -1188,18 +1214,9 @@ impl RandomMap {
             let tile = views::tile(world.map, (size / 2) as i64, (size / 2) as i64);
             [middle, middle, views::tile_state(tile).1]
         };
-        // Port: "Age of AI" (mapgen.c) stage 3 slice: proper biomes with 9 biome types (temp x moist), trees/animals
-        // come in stage 5. The real generator (blob-shaped continents, rivers, islands, starts, resources) replaces
-        // this in later stages.
-        if script == b"Age of AI" {
-            let (snow, grass, sand, desert) = (self.aoi_snow, self.aoi_grass, self.aoi_sand, self.aoi_desert);
-            let biome_tex = self.aoi_biome_tex.clone();
-            let opts = crate::rmap::game::Game::aoi_options(&self.script_directory);
-            self.pass(world, |g, host| g.aoi_stage2(host, snow, grass, sand, desert, &biome_tex, opts));
-            // stage 5+6: resource units near starts + a meandering river
-            let resource_types: Vec<i32> = self.resource_kinds.iter().map(|k| k.unit_type).collect();
-            self.pass(world, |g, host| g.aoi_stage5_6(host, &resource_types));
-        }
+        // Port: an "Age of AI" map is shaped inside the pipeline (land at `PlayerLandWater`, rivers after
+        // `SmoothHeights`, biomes after `PaintTiles`): all of the generator's own work (shorelines, cliffs, tile
+        // heights, trees, resources, features) is already built on that shape, so nothing is done after it here.
         let elapsed = (ee_base::time::ee_time_get()).wrapping_sub(start) as f32 * 0.001f32;
         debug_out(&format!("EERandomMap::CreateRandomMap processing completed in {:6.2} s\n", elapsed as f64));
         location

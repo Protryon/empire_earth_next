@@ -9,6 +9,7 @@
 //! Simulation input: every float operation is the C++'s, in its order (RUST_PLAN 2.1); unsigned arithmetic wraps as
 //! the C++'s `unsigned long` did.
 
+use crate::rmap::generator::aoi_noise;
 use crate::rmap::map::{Feature, Object, Rect};
 use crate::rmap::math::{floor, floor_unsigned, lrintf, um_cos, um_sin, Point};
 use ee_base::random::URandom;
@@ -997,17 +998,6 @@ impl<'a> Game<'a> {
         }
     }
 
-    fn lattice_noise(x: i32, y: i32, seed: u32) -> f32 {
-        let h =
-            (x as u32).wrapping_mul(0x9E3779B1) ^ (y as u32).wrapping_mul(0x85EBCA77) ^ seed.wrapping_mul(0xC2B2AE3D);
-        let h = h ^ (h >> 15);
-        let h = h.wrapping_mul(0x2C1B3C6D);
-        let h = h ^ (h >> 12);
-        let h = h.wrapping_mul(0x297A2D39);
-        let h = h ^ (h >> 15);
-        (h >> 8) as f32 * (1.0 / 16777216.0)
-    }
-
     /// Stage 7 slice: read "Age of AI" map options from a text file, and use them to shape the generator.
     /// The file is `Data/Random Map Scripts/AgeOfAI Options.txt` with one `key value` per line; absent file = defaults.
     /// Returns [layout, rotation, land, climate, rivers]; defaults [0, -1, 1, 1, 1].
@@ -1037,166 +1027,65 @@ impl<'a> Game<'a> {
         opts
     }
 
-    /// Stage 2 slice: a biome texture pass on top of the Default land, so an "Age of AI" map is visibly distinct
-    /// (north = snow, middle = grass, south = desert), deterministic by tile position. The real generator (continents,
-    /// rivers, islands, starts, resources) replaces the whole pipeline in later stages.
-    #[allow(clippy::too_many_arguments)]
-    pub fn aoi_stage2(
-        &self,
-        host: &mut impl GameHost,
-        snow: i32,
-        grass: i32,
-        sand: i32,
-        desert: i32,
-        _biome_tex: &[i32],
-        opts: [i32; 5],
-    ) {
-        let size = self.s.grid_size;
-        // two continents (west/east), each a blob: land where inside a continent's ellipse; deep water elsewhere.
-        // Layout 0 = two blobs, 1 = one central blob, 2 = Old World strip + New World blob. `land` scales the size.
-        let rng = self.s.seed ^ 0x6A09E667u32;
-        let layout = opts[0].clamp(0, 2);
-        let land_scale = [0.85f32, 1.0, 1.12][opts[2].clamp(0, 2) as usize];
-        for x in 0..size {
-            for y in 0..size {
-                if !host.mesh_valid_tile(x, y) {
-                    continue;
-                }
-                let nx = x as f32 / size as f32;
-                let ny = y as f32 / size as f32;
-                let warp = (Self::lattice_noise(x as i32, y as i32, rng) - 0.5) * 0.5;
-                let inside = match layout {
-                    1 => {
-                        ((nx - 0.5) / (0.42 * land_scale)).powi(2) + ((ny - 0.5) / (0.42 * land_scale)).powi(2) + warp
-                            < 1.0
-                    }
-                    2 => {
-                        ((nx - 0.85) / (0.13 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
-                            || ((nx - 0.4) / (0.42 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
-                    }
-                    _ => {
-                        ((nx - 0.28) / (0.28 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
-                            || ((nx - 0.72) / (0.28 * land_scale)).powi(2) + ((ny - 0.5) / 0.42).powi(2) + warp < 1.0
-                    }
-                };
-                if inside {
-                    let h = 0.2 + Self::lattice_noise(x as i32, y as i32, rng.wrapping_add(9)) * 0.3;
-                    host.mesh_set_z(x, y, h);
-                    host.mesh_set_is_water(x, y, false);
-                } else {
-                    host.mesh_set_z(x, y, -2.0);
-                    host.mesh_set_is_water(x, y, true);
-                }
-            }
+    /// "Age of AI": the biomes, a 9-biome map (3 temperature bands x 3 moisture bands) painted over the land. The
+    /// latitude runs from cold in the north to hot in the south, the noise breaks the bands up and the climate
+    /// option biases the temperature. It runs after `PaintTiles` (its fractal terrain) and before the resources
+    /// paint their own ground.
+    pub fn aoi_biomes(&self, host: &mut impl GameHost, biome_tex: &[i32], opts: [i32; 5]) {
+        let extent = self.s.maximum_y;
+        if extent < 16 {
+            return;
         }
-        // biome texture pass: temperature (north cold, south hot) + moisture noise -> 9 biomes mapped to 4 terrains
-        for x in 0..size {
-            for y in 0..size {
-                let Some(tile) = host.tile(x, y) else { continue };
-                if tile.height < 0.0 {
-                    continue;
-                }
-                // temperature: north cold, south hot, perturbed by lattice noise
-                let base_temp = y as f32 / size as f32;
-                let temp_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(1)) * 0.3;
-                let temp = (base_temp + temp_noise).clamp(0.0, 1.0);
-                // moisture: noise, wetter near the channel (water)
-                let moist_noise = Self::lattice_noise(x as i32, y as i32, self.s.seed.wrapping_add(2)) * 0.5 + 0.5;
-                let dist_to_channel = ((x as i32 - (size / 2) as i32).abs() as f32) / (size as f32 * 0.5);
-                let moist = (moist_noise + (1.0 - dist_to_channel.min(1.0)) * 0.3).clamp(0.0, 1.0);
-                // 9 biomes: temp band (cold/mild/hot) x moist band (dry/mid/wet)
-                let temp_band = if temp < 0.33 {
-                    0
-                } else if temp > 0.66 {
-                    2
-                } else {
-                    1
-                };
-                let moist_band = if moist < 0.33 {
-                    0
-                } else if moist > 0.66 {
-                    2
-                } else {
-                    1
-                };
-                // biome index = temp_band * 3 + moist_band (0..8)
-                // map to 4 terrains: cold->snow, mild dry->sand, mild wet->grass, hot dry->desert, hot wet->sand
-                let tex = match (temp_band, moist_band) {
-                    (0, _) => {
-                        if moist_band > 1 {
-                            grass
-                        } else {
-                            snow
-                        }
-                    } // cold: snow (dry) / grass (wet)
-                    (1, 0) => sand,   // mild dry: sand
-                    (1, _) => grass,  // mild: grass
-                    (2, 0) => desert, // hot dry: desert
-                    (2, _) => sand,   // hot wet: sand
-                    _ => grass,
-                };
-                if tex >= 0 {
-                    host.paint_terrain(x as i32, y as i32, tex);
-                }
-            }
-        }
-    }
-
-    /// Stage 5+6 slice: ensure each player start has basic resources (mines, forage) nearby, and carve a river/lake
-    /// into the blobs. Deterministic by seed and tile position; the real generator replaces this in later stages.
-    pub fn aoi_stage5_6(&self, host: &mut impl GameHost, resource_types: &[i32]) {
-        let size = self.s.grid_size;
+        let e = extent as f32;
         let seed = self.s.seed;
-        // Stage 5: for each real player start, place a few mines and forage within 6 tiles on land
-        for p in self.players {
-            if p.is_neutral != 0 {
-                continue;
-            }
-            let (sx, sy) = (p.position.x, p.position.y);
-            let owner = p.index;
-            for (i, &class) in resource_types.iter().enumerate() {
-                if class < 0 {
+        // two smooth noises, one value per 8 cells: the temperature and the moisture
+        let dim = (((extent / 8) | 1).next_power_of_two()).max(4);
+        let mut temperature = EeUtilFractal::new(dim);
+        temperature.compute(0.5, 1.0, seed ^ 0xA01F_0002);
+        let mut moisture = EeUtilFractal::new(dim);
+        moisture.compute(0.5, 1.0, seed ^ 0xA01F_0003);
+        let noise_scale = dim as f32 / e;
+        let climate = match opts[3].clamp(0, 2) {
+            0 => -0.18,
+            2 => 0.18,
+            _ => 0.0,
+        };
+        for x in 0..=extent {
+            for y in 0..=extent {
+                let Some(tile) = host.tile(x, y) else { continue };
+                if tile.height < 0.0 || tile.terrain_type == TERRAIN_SPACE {
                     continue;
                 }
-                // a spot 3-6 tiles from the start, chosen deterministically (no libm trig: integer lattice offsets)
-                let a = Self::lattice_noise(sx as i32, sy as i32, seed.wrapping_add(10 + i as u32)) - 0.5;
-                let b = Self::lattice_noise(sx as i32, sy as i32, seed.wrapping_add(20 + i as u32)) - 0.5;
-                let dx = ((a * 10.0) as i32).clamp(-5, 5);
-                let dy = ((b * 10.0) as i32).clamp(-5, 5);
-                let tx = sx as i32 + dx;
-                let ty = sy as i32 + dy;
-                if tx < 0 || ty < 0 || tx >= size as i32 || ty >= size as i32 {
-                    continue;
-                }
-                if let Some(tile) = host.tile(tx as u32, ty as u32) {
-                    if tile.height >= 0.0 {
-                        host.create_unit_at_tile(owner, class as u32, tx, ty, 0.0);
+                let t = (1.0 - y as f32 / e
+                    + (aoi_noise(&temperature, dim, x as f32 * noise_scale, y as f32 * noise_scale) - 0.5) * 0.5
+                    + climate)
+                    .clamp(0.0, 1.0);
+                let m = (aoi_noise(&moisture, dim, x as f32 * noise_scale, y as f32 * noise_scale) * 1.3 - 0.15)
+                    .clamp(0.0, 1.0);
+                let temp_band = if t < 0.34 {
+                    0
+                } else if t < 0.68 {
+                    1
+                } else {
+                    2
+                };
+                let moist_band = if m < 0.34 {
+                    0
+                } else if m < 0.68 {
+                    1
+                } else {
+                    2
+                };
+                // ice desert, tundra, taiga, steppe, grassland, woodland, desert, savanna, tropics
+                if let Some(&tex) = biome_tex.get(temp_band * 3 + moist_band) {
+                    if tex >= 0 {
+                        host.paint_terrain(x as i32, y as i32, tex);
                     }
-                }
-            }
-        }
-        // Stage 6: carve a meandering river from north to south across each continent (shallow water + fords)
-        for x in 0..size {
-            let river_x =
-                ((size as f32 * 0.28) + Self::lattice_noise(x as i32, 0, seed.wrapping_add(30)) * 6.0 - 3.0) as u32;
-            let east_x =
-                ((size as f32 * 0.72) + Self::lattice_noise(x as i32, 1, seed.wrapping_add(31)) * 6.0 - 3.0) as u32;
-            for &rx in &[river_x.min(size - 1), east_x.min(size - 1)] {
-                for y in 0..size {
-                    if !host.mesh_valid_tile(rx, y) {
-                        continue;
-                    }
-                    // fords: every ~12 tiles leave a shallow crossing (walkable shallows)
-                    let ford = y % 12 < 2;
-                    let depth = if ford { -0.3 } else { -1.0 };
-                    host.mesh_set_z(rx, y, depth);
-                    host.mesh_set_is_water(rx, y, true);
                 }
             }
         }
     }
 
-    /// Creates a feature's unit (`PlaceFeatures`) and paints its resource terrain under it.
     fn create_feature_unit(&self, host: &mut impl GameHost, owner: u32, class: u32, x: f32, y: f32, angle: f32) {
         let resource = host.create_unit_at_point(owner, class, x, y, angle);
         if let Some(texture) = self.resource_texture(resource) {

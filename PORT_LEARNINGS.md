@@ -44889,3 +44889,22 @@ WindowManager.cpp (806 lines): the window manager's decoder and font ops and its
 - **A Rust dispatcher that calls a `cfg(not(test))` module must be `cfg(not(test))` too** (ee_sim's game-only
   exports): the lib test build fails with an unresolved import otherwise, which `build.py` never sees; only
   `rust_build.py gate` does.
+## "Age of AI" mapgen: shape the generator's state, not the finished mesh (branch ai-voice-civ, 2026-11-30)
+
+- **Post-processing a generated map cannot work.** The first "Age of AI" slice rewrote the mesh's heights and water
+  after `Generate` had run `ApplyHeights`, `PaintTiles`, `MarkFeatures`, `Resources`, `Trees` and `PlaceFeatures`,
+  so the tile heights, shorelines, cliffs, forests and units stayed those of the Continental map underneath: the
+  terrain changed and nothing on it did (the report: "just a broken continental map"). Shape the state the steps
+  read instead: the land/water mask in `PlayerLandWater`, the rivers into `heights` after `SmoothHeights`, the
+  biome textures right after `PaintTiles` (the resources still paint their own ground on top).
+- **`mGridSize` is the working grid, not the map.** `CreateGrids` sets `mMaximumX/Y = tiles << 1` and the grids to
+  the power of two above that, but only `0..=mMaximumX` is valid (`MeshValidPoint`). Using `mGridSize` as the map's
+  extent (the first slice did) puts a third of the map out of reach: every start looked "west", the west continent
+  became one blob around the mean and its eastern twin was centred off the map.
+- **`SmoothHeights` fills a one-tile channel.** It raises the low corners of every tile that straddles the sea
+  level, so a river carved before it disappears; carve after it and before `ApplyHeights` (which keeps a dip below
+  -0.25 elevation and flattens -0.25..0 to land, the fords' trick).
+- **The land mask is `mTiles` with the owner in the low bits**: `p.index + 1` for a player, `index + 0x400` for a
+  neutral (`0x8000` a moon). The flat-area grower tests exactly those values (`is_tile_of_type`), and the resources
+  and forests also need each player's `tiles`, `tile_count` and `clump_centers`: a mask written without them
+  leaves players with no resources and no forests.
