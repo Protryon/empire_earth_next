@@ -1095,9 +1095,9 @@ int64_t EEWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f)
         break;
     case O::PlLoadFrom: PL->EEPlayer::Load((unsigned long)a[0], (unsigned long)a[1], *(FSMemoryFile*)a[2]);
         break;
-    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->LoadMedia(PL, (long)a[1]);
+    case O::PlUpgradeLoadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_LOAD, (long)a[1], PL, NULL);
         break;
-    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->UnloadMedia(PL);
+    case O::PlUpgradeUnloadMedia: PL->mUnitClassUpgrades[a[0]]->Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, PL, NULL);
         break;
     case O::PlLoadButtons: PL->LoadUnitClassButtons((long)a[0]);
         break;

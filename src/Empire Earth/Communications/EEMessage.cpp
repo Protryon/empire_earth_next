@@ -265,7 +265,7 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PlCountQueuedImprovements: return (long)ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_COUNT_QUEUED, NULL, (int32_t)(unsigned long)a[0], (long)a[1], 0, 0, 0, 0.0f, NULL);
     case O::PlRemoveQueuedImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_REMOVE_QUEUED, NULL, (long)a[0], (long)a[1], a[2] != 0, 0, 0, 0.0f, NULL);
         break;
-    case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
+    case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, reinterpret_cast<EESoundObject*>((((EEComplexUnit*)a[0])->mStats)->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1, NULL, NULL)));
         break;
     case O::WCanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&((EEWorld*)p)->mGameOptions);
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);

@@ -235,8 +235,8 @@ static int64_t EEPlayerHost(void* inPlayer, int32_t inOp, EeUnitsPlayerIo* io)
     // the world lane, round 2: the compound operations' statements (ee_units player_split_more.rs)
     case EE_UNITS_PLAYER_X_CLASS_POPULATION: return EEPlayerPtr<EEUnitClass>(a[0])->GetPopulationCost();
     case EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS: return (int64_t)(uintptr_t)EEPlayerPtr<EEUnitClass>(a[0])->mImprovements;
-    case EE_UNITS_PLAYER_X_UP_CAN_UPGRADE: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.CanUpgrade(EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mUnitClass, (long)a[1]) == true;
-    case EE_UNITS_PLAYER_X_UP_COST: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.GetCost((long)a[1]);
+    case EE_UNITS_PLAYER_X_UP_CAN_UPGRADE: return ee_units_improve_can_upgrade_class((EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mUnitClass), (int32_t)((long)a[1])) == true;
+    case EE_UNITS_PLAYER_X_UP_COST: return ee_units_improve_cost((int32_t)(long)a[1]);
     case EE_UNITS_PLAYER_X_UP_TOTAL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.mTotalCost;
     case EE_UNITS_PLAYER_X_UP_LEVEL: return EEPlayerPtr<EEUnitClassUpgrade>(a[0])->mImprovement.GetLevel((long)a[1]);
     case EE_UNITS_PLAYER_X_PAY_IMPROVEMENT: ee_units_player_pay_improvement(thePlayer, EEPlayerPtr<EEUnitClass>(a[0]), (long)a[1]);
@@ -309,10 +309,10 @@ static EEUnitStats* EEPlayerClassStats(EEPlayer* inPlayer, unsigned long inUnitC
 #define EE_PLAYER_CLASS_SET(inCall) if (EEUnitStats* theStats = EEPlayerClassStats(this, inUnitClass)) theStats->inCall
 // the class media loads: the player's upgrade of the unit class, if it has one (the class setters EEEvent called are
 // ee_sim scenario event_native.rs')
-void EEPlayer::LoadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(LoadButtons(this)); }
-void EEPlayer::SetUnitClassMedia(long inUnitClass, long inMediaFlags) { EE_PLAYER_CLASS_SET(LoadMedia(this, inMediaFlags)); }
-void EEPlayer::UnloadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(UnloadButtons(this)); }
-void EEPlayer::UnloadUnitClassMedia(long inUnitClass) { EE_PLAYER_CLASS_SET(UnloadMedia(this)); }
+void EEPlayer::LoadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, 0, this, NULL)); }
+void EEPlayer::SetUnitClassMedia(long inUnitClass, long inMediaFlags) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_LOAD, inMediaFlags, this, NULL)); }
+void EEPlayer::UnloadUnitClassButtons(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS, 0, this, NULL)); }
+void EEPlayer::UnloadUnitClassMedia(long inUnitClass) { EE_PLAYER_CLASS_SET(Media(EE_UNITS_UPGRADE_MEDIA_UNLOAD, 0, this, NULL)); }
 
 // Marks the player as having met another player when it first sees a unit of a non-gaia player
 void EEPlayer::NoticeForeignUnit(EEUnit* inUnit)

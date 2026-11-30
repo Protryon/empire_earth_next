@@ -68,13 +68,6 @@ public:
     // contiguous), the busy flags and the record's counts
     uint64_t Media(int32_t inOp, long inArg, EEPlayer* inPlayer, void* inValue);
     void SetName(UWideString inName) { this->mName = inName; }  // inline COMDAT 0x1bcb00
-    void Init();  // 0x23b891 (the fields below from mUnitClass)
-    EESoundObject* GetSelectionSound(long inIndex);  // 0x23b82b (one of mSelectionSounds; EEMSavedGroupSelect passes -1 for EEPlayForLocalPlayer; provisional name)
-    EESoundObject* GetAcknowledgeSound(long inIndex);  // 0x23b806 (one of mAcknowledgeSounds; EEPlayer::PlayAcknowledgement passes -1 for EEPlayForLocalPlayer; provisional name)
-    // the per-class forwarders' targets (EEPlayer 0x163db9..0x163e71; provisional names)
-    void LoadButtons(EEPlayer* inPlayer);  // 0x23bc29 (EEPlayer::LoadUnitClassButtons; provisional name)
-    void LoadMedia(EEPlayer* inPlayer, long inMediaFlags);  // 0x23bcc3 (EEPlayer::SetUnitClassMedia; provisional name)
-    void UnloadButtons(EEPlayer* inPlayer);  // 0x23c1ef (EEPlayer::UnloadUnitClassButtons; provisional name)
     // EEUnitClassUpgrade.cpp (provisional names)
     EEUnitClassImprovement* GetImprovement() { return &this->mImprovement; }  // 0x23b827 (&mImprovement; defined after its first user Virtual04, so called)
     void DumpMediaCount(FSFileSpec& inFile);  // 0x23b7c1 (the media-count dump line)
@@ -82,15 +75,8 @@ public:
     long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile);   // 0x23bbf9 (mName, then mImprovement)
     void SetMaxVelocity(float inValue);    // 0x23c005 (EEUnitClassImprovement::ChangeLevel: improvement 14) (provisional name)
     void SetRange(float inValue);          // 0x23c101 (EEUnitClassImprovement::ChangeLevel: improvement 11) (provisional name)
-    void UnloadMedia(EEPlayer* inPlayer);  // 0x23c24f (EEPlayer::UnloadUnitClassMedia; provisional name)
     EEUnitClass* GetUnitClass() { return this->mUnitClass; }  // 0x1f1f81 (mUnitClass; ICF-shared; EEScenarioManager::Prepare's trace) (provisional name)
     long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile);   // 0x23be43 (EEPlayer::Save; provisional name)
-    void SetAcknowledgeSound(EESoundObject* inSound, long inIndex);  // 0x23be6f (mAcknowledgeSounds[inIndex])
-    void SetCreationSound(EESoundObject* inSound);  // 0x23bed9 (mCreationSound)
-    void SetDeathSound(EESoundObject* inSound);  // 0x23bf3d (mDeathSound)
-    void SetModel(EEModel* inModel);  // 0x23bfa1 (mModel)
-    void SetButton(EEButtonObject* inButton);  // 0x23c09d (sets the button +0x64: Release on the old, Acquire on the new)
-    void SetSelectionSound(EESoundObject* inSound, long inIndex);  // 0x23c185 (mSelectionSounds[inIndex])
     // the improvement button's help text (EEUIBUpgrade 0x256c83; provisional names)
     void GetImprovementName(UWideString& outName, long inImprovement) { this->mImprovement.GetName(this->mUnitClass, inImprovement, outName); }
     void GetImprovementGainText(UWideString& outText, long inImprovement, long inLevel) { this->mImprovement.GetGainText(this, inLevel, inImprovement, outText); }
