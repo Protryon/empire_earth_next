@@ -1626,6 +1626,8 @@ public:
 // ScrollArea (R6 WON round 25): its offsets, content, padding, view, scroller (borrowed) and scroll amounts are the
 // Rust ScrollArea (rust/crates/ee_won_gui/src/paneobj.rs); this is the type the lists, text areas, scrollers and configs
 // hold. The viewport and the background stay C++ members.
+class ScrollArea;
+template<> struct WONMadeClassOf<ScrollArea> { static constexpr EeWonMadeClass k = EeWonMadeClass::ScrollArea; }; // a text area
 class ScrollArea : public Container {
 public:
     ScrollArea(); // 0x304df0: viewport setup
@@ -1830,7 +1832,6 @@ private:
 
 // Keyboard.h modifiers; the exe tests bits 1 and 2.
 enum { KEYMOD_SHIFT=0x0001,KEYMOD_ALT=0x0002,KEYMOD_CTRL=0x0004 };
-class TextArea;
 // The lobby's page view (layout type BrowserComponent; WONGUI/BrowserComponent.cpp). WON's HTML rendering is not
 // ported (docs/RUST_PLAN.md D8): a page is plain text in a TextArea, an HTML page with its tags dropped and entities
 // decoded (ee_won's plaintext.rs). There are no links, so no history: back, forward and stop stay disabled.
@@ -1857,9 +1858,8 @@ public:
     // the readable ones of two page files, with a blank line between (the MOTD's and the terms of use's pages)
     void ShowFiles(const std::string& inFirst,const std::string& inSecond,bool inSkipFirstCharIfText)
     { this->BCall(EeWonBrowserCall::ShowFiles,(intptr_t)inFirst.data(),(intptr_t)inFirst.size(),(intptr_t)inSecond.data(),(intptr_t)inSecond.size(),inSkipFirstCharIfText); }
-    TextArea* GetHTMLView() { return this->mHTMLView.get(); }
     const GUIString& GetCurStatus() { return gEmptyGUIString; } // (never set)
-    SmartPtr<TextArea> mHTMLView; // (the scroller is the Rust record's)
+    SmartPtr<Component> mHTMLView; // a Rust-made TextArea (the scroller is the Rust record's)
     EeWonBrowser* mRust;
 private:
     intptr_t BCall(EeWonBrowserCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0,intptr_t d=0,intptr_t e=0)

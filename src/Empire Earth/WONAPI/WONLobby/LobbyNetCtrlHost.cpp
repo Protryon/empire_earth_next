@@ -166,7 +166,7 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
 {
     typedef EeWonLobbyCtlOp Op;
     ChatLink* aLink = reinterpret_cast<ChatLink*>(a);
-    TextArea* anOutput = reinterpret_cast<TextArea*>(a);
+    void* anOutput = reinterpret_cast<void*>(a); // a Rust-made text area
     switch (inOp) {
     // EvGet's chat link of a WONGUI event (lobbyevt.rs reads the lobby events' members; hostops.rs picks the field)
     case Op::EvTlaLink: return (intptr_t)dynamic_cast<ChatLink*>(reinterpret_cast<ComponentEvent*>(a)->GetItem<RefCount>());
@@ -180,11 +180,11 @@ static intptr_t ChatOp(Container* inCtl, EeWonLobbyCtlOp inOp, intptr_t a, intpt
     case Op::LinkSetEnabled: aLink->mEnabled = b != 0; return 0;
     case Op::LinkSetNext: aLink->mNext = reinterpret_cast<ChatLink*>(b); return 0;
     case Op::LinkSetPrevious: aLink->mPrevious = reinterpret_cast<ChatLink*>(b); return 0;
-    case Op::TextAreaFont: return (intptr_t)anOutput->mFont.get();
-    case Op::TextAreaLinkFont: return (intptr_t)anOutput->mLinkFont.get();
-    case Op::TextAreaAddSegment: anOutput->AddSegment(Txt(b), (int)c, true); return 0;
-    case Op::TextAreaLineBreak: anOutput->LineBreak((int)b); return 0;
-    case Op::TextAreaReset: anOutput->Reset(b != 0); return 0;
+    case Op::TextAreaFont: return ee_won_text_area_op(anOutput, EeWonTextAreaOp::Font, 0, 0, 0);
+    case Op::TextAreaLinkFont: return ee_won_text_area_op(anOutput, EeWonTextAreaOp::LinkFont, 0, 0, 0);
+    case Op::TextAreaAddSegment: return ee_won_text_area_op(anOutput, EeWonTextAreaOp::AddSegment, (intptr_t)&Txt(b), (int)c, 1);
+    case Op::TextAreaLineBreak: return ee_won_text_area_op(anOutput, EeWonTextAreaOp::LineBreak, (int)b, 0, 0);
+    case Op::TextAreaReset: return ee_won_text_area_op(anOutput, EeWonTextAreaOp::Reset, b != 0, 0, 0);
     case Op::RoomChatParser: return (intptr_t)LobbyGetRoomChatParser((int)a);
     case Op::DeliverFriendAction: inCtl->DeliverEvent(FriendActionEvent((int)a, reinterpret_cast<LobbyFriend*>(b), (int)c), false); return 0;
     case Op::DeliverJoinFriendsRoom: inCtl->DeliverEvent(JoinFriendsRoomEvent(reinterpret_cast<LobbyFriend*>(a)), false); return 0;
@@ -337,7 +337,7 @@ static Component* FindSlot(ComponentConfig* inConfig, const EeWonLobbyCtlSlot* i
     case T::Container: return FindAs<Container>(inConfig, inSlot);
     case T::Component: return FindAs<Component>(inConfig, inSlot);
     case T::ColorButton: return FindAs<EELobbyColorButton>(inConfig, inSlot);
-    case T::TextArea: return FindAs<TextArea>(inConfig, inSlot);
+    case T::TextArea: return FindMade(inConfig, inSlot, EeWonMadeClass::TextArea);
     case T::TreeArea: return FindAs<TreeArea>(inConfig, inSlot);
     case T::ListArea: return FindAs<ListArea>(inConfig, inSlot);
     case T::ScreenContainer: return FindAs<ScreenContainer>(inConfig, inSlot);
@@ -468,7 +468,7 @@ static intptr_t LobbyCtrlHost(void* inCtx, EeWonLobbyCtlOp inOp, intptr_t a, int
     case Op::FmtSetLink: sEELobbyFmtLinks[a] = reinterpret_cast<ChatLink*>(b); return 0;
     case Op::FmtSetFont: sEELobbyFmtFonts[a] = reinterpret_cast<Font*>(b); return 0;
     case Op::FmtLinks: return (intptr_t)sEELobbyFmtLinks;
-    case Op::FmtAppend: LobbyAppendFormattedText(reinterpret_cast<TextArea*>(Fmt(a)->output), Txt(Fmt(a)->format), reinterpret_cast<const GUIString* const*>(b), Fmt(a)->num_strings, Fmt(a)->colors, 9, sEELobbyFmtFonts, 3, reinterpret_cast<RefCount* const*>(c), Fmt(a)->num_links, Fmt(a)->line_break != 0); return 0;
+    case Op::FmtAppend: LobbyAppendFormattedText(reinterpret_cast<Component*>(Fmt(a)->output), Txt(Fmt(a)->format), reinterpret_cast<const GUIString* const*>(b), Fmt(a)->num_strings, Fmt(a)->colors, 9, sEELobbyFmtFonts, 3, reinterpret_cast<RefCount* const*>(c), Fmt(a)->num_links, Fmt(a)->line_break != 0); return 0;
     case Op::EvCreateAccountNew: sEELobbyEvent = CreateAccountEvent(); return 0;
     case Op::EvSetWide: LobbyEvtSetStr(sEELobbyEvent.get(), (LobbyEvtField)a, (std::wstring)reinterpret_cast<InputBox*>(b)->GetText()); return 0;
     case Op::EvSetNarrow: LobbyEvtSetStr(sEELobbyEvent.get(), (LobbyEvtField)a, (std::string)reinterpret_cast<InputBox*>(b)->GetText()); return 0;
@@ -687,7 +687,7 @@ static intptr_t LobbyDialogHost(void* inDialog, EeWonLobbyDlgOp inOp, intptr_t a
     // round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     // as text (WON's HTML rendering is not ported)
     case Op::BrowserShowTou: reinterpret_cast<BrowserComponent*>(a)->ShowFiles(LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false); return 0;
-    case Op::BrowserTop: reinterpret_cast<BrowserComponent*>(a)->GetHTMLView()->SetOffsets(0, 0); return 0;
+    case Op::BrowserTop: ee_won_text_area_op(reinterpret_cast<BrowserComponent*>(a)->mHTMLView.get(), EeWonTextAreaOp::SetOffsets, 0, 0, 0); return 0;
     case Op::HttpDocType: return ((RustServerOp*)LobbyEvtGet(reinterpret_cast<ComponentEvent*>(a), LobbyEvtField::Op))->GetNum(EE_WON_HTTPDOC_TYPE);
     case Op::IdsClear: reinterpret_cast<std::list<unsigned long>*>(a)->clear(); return 0;
     case Op::IdsPush: reinterpret_cast<std::list<unsigned long>*>(a)->push_back((unsigned long)b); return 0;

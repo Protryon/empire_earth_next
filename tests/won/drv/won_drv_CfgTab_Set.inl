@@ -33,3 +33,8 @@
     case EE_CFG_KEY(IMAGECOMP,0): EE_C(ImageComponent)->SetImage(a.m[0]); break;
     case EE_CFG_KEY(LABEL,0): EE_C(Label)->SetText(s[0],true); break;
     case EE_CFG_KEY(LABEL,1): EE_C(Label)->SetFont(a.f[0]); break;
+    case EE_CFG_KEY(TEXTAREA,1): EE_C(TextArea)->AddSegment(s[0],false); break;
+    case EE_CFG_KEY(TEXTAREA,2): EE_C(TextArea)->AddFormatedText(s[0],false); break;
+    case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
+    case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
+    case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;

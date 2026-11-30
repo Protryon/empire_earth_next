@@ -227,11 +227,6 @@ static void CfgTabSet(CfgTabFrame& a,int inSetter)
     case EE_CFG_KEY(INPUT,6): EE_C(InputBox)->SetDisabledBackground(a.bg); break;
     case EE_CFG_KEY(INPUT,7): EE_C(InputBox)->SetIcon(a.m[0].get()); break;
     case EE_CFG_KEY(INPUT,10): EE_C(InputBox)->mSelColor=a.sel; break;
-    case EE_CFG_KEY(TEXTAREA,1): EE_C(TextArea)->AddSegment(s[0],false); break;
-    case EE_CFG_KEY(TEXTAREA,2): EE_C(TextArea)->AddFormatedText(s[0],false); break;
-    case EE_CFG_KEY(TEXTAREA,3): EE_C(TextArea)->SetFont(a.f[0]); break;
-    case EE_CFG_KEY(TEXTAREA,5): EE_C(TextArea)->mSelColor=a.sel; break;
-    case EE_CFG_KEY(TEXTAREA,6): EE_C(TextArea)->SetLinkFont(a.f[0]); break;
     case EE_CFG_KEY(WCOMBO,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WTABCTRL,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;
     case EE_CFG_KEY(WSCROLLCONT,2): WONShellFrameOp(EE_C(Component),EeWonShellOp::SetFrame,a.fr); break;

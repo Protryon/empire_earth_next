@@ -228,6 +228,14 @@ pub(crate) fn set(host: &EeWonCfgTabHost, setter: i32) -> bool {
                 unsafe { crate::wrapobj::ee_won_wrapt_call(w, crate::guihost::EeWonWbText::SetFont, arg(A::Font, 0)) };
             }
         }
+        // TextArea's AddSegment, AddFormatedText, SetFont, mSelColor and SetLinkFont (round 50: its view went)
+        _ if s >> 8 == EE_WON_CFG_T_TEXTAREA && matches!(s & 0xff, 1 | 2 | 3 | 5 | 6) => {
+            let sel = if s & 0xff == 5 { host.put.map_or(0, |p| p(host.ctx, EeWonCfgRead::SelColor, 0)) } else { 0 };
+            let str_at = arg(A::StrPtr, 0);
+            let (units, len) = if s & 0xff == 2 { (arg(A::StrUnits, 0), arg(A::StrLen, 0)) } else { (0, 0) };
+            let font = if matches!(s & 0xff, 3 | 6) { arg(A::Font, 0) } else { 0 };
+            return crate::compmade::text_area_set(c, s & 0xff, str_at, units, len, font, sel);
+        }
         // the text colours and the disabled-colour flag of the list, input box and text area records
         // SAFETY (the three blocks): the configured widget of the kind's class
         _ if s == key(EE_WON_CFG_T_LISTAREA, 3) => unsafe { (*crate::records::list_area(c)).mTextColor = i(0) },

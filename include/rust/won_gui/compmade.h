@@ -17,6 +17,33 @@ constexpr static const uint32_t EE_WON_RC_SEGMENT = 13;
 /// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
 constexpr static const uint32_t EE_WON_RC_TREE_ITEM = 17;
 
+/// `ScrollArea::mViewport` (held)
+constexpr static const size_t VIEWPORT = 0;
+
+/// `ScrollArea::mBackground`: its record (two words), then `mImage` and `mComponent` (held)
+constexpr static const size_t BACKGROUND = 1;
+
+constexpr static const size_t BACKGROUND_IMAGE = 3;
+
+constexpr static const size_t BACKGROUND_COMPONENT = 4;
+
+/// `ScrollArea::mPane` (the Rust scroll area)
+constexpr static const size_t PANE = 5;
+
+/// TextArea's record (`mTextColor`, `mLinkColor`)
+constexpr static const size_t REC = 6;
+
+/// `mFont`, `mLinkFont` (held)
+constexpr static const size_t FONT = 7;
+
+constexpr static const size_t LINK_FONT = 8;
+
+/// `mSelColor` (three ints)
+constexpr static const size_t SEL_COLOR = 9;
+
+/// `mRust` (the Rust text area)
+constexpr static const size_t RUST = 11;
+
 /// The class of a Rust-made component (its kind as a Rust RefCount: guistrobj.rs's texts are 0, ..., compobj.rs's
 /// component events 5).
 enum class EeWonMadeClass : uint32_t {
@@ -47,6 +74,28 @@ enum class EeWonMadeClass : uint32_t {
   Splitter = 24,
   /// `MultiListHeader` (round 49): a container, its Rust header in `mHead` (the tail's first word)
   MultiListHeader = 25,
+  /// `TextArea` (R6 WON GUI round 50): ScrollArea's and TextArea's members in the tail (`text_at`)
+  TextArea = 26,
+  /// (a query only, `WONCompCast<ScrollArea>`: a Rust-made class derived from ScrollArea)
+  ScrollArea = 27,
+};
+
+/// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
+enum class EeWonTextAreaOp : uint32_t {
+  /// `mFont` (borrowed)
+  Font,
+  /// `mLinkFont` (borrowed)
+  LinkFont,
+  /// `mTextColor`
+  TextColor,
+  /// `AddSegment(*(GUIString*)a, b, cc != 0)`: a segment in colour `b` and the area's font
+  AddSegment,
+  /// `LineBreak(a)`
+  LineBreak,
+  /// `Reset(a != 0)`
+  Reset,
+  /// `SetOffsets(a, b)` (horizontal, vertical: its scroll area's)
+  SetOffsets,
 };
 
 extern "C" {
@@ -59,6 +108,15 @@ bool ee_won_comp_made_is(const void *c,
 /// `new ImageComponent(image)` for the C++ (the grabber's debug window, a config's cursor): no reference yet.
 void *ee_won_image_comp_new(void *image,
                             bool tile);
+
+/// `new TextArea` for the C++ (the page view's): no reference yet.
+void *ee_won_text_area_new();
+
+/// The op `op` on the component `c`: 0 for a component that is not a Rust-made text area.
+///
+/// # Safety
+/// `c` is NULL or a live component; `a` a live `GUIString` for `AddSegment`.
+ptrdiff_t ee_won_text_area_op(void *c, EeWonTextAreaOp op, ptrdiff_t a, ptrdiff_t b, ptrdiff_t cc);
 
 /// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
 void *ee_won_label_made_new();

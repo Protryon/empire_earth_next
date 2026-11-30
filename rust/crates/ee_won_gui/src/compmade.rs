@@ -43,17 +43,24 @@ pub enum EeWonMadeClass {
     Splitter = 24,
     /// `MultiListHeader` (round 49): a container, its Rust header in `mHead` (the tail's first word)
     MultiListHeader = 25,
+    /// `TextArea` (R6 WON GUI round 50): ScrollArea's and TextArea's members in the tail (`text_at`)
+    TextArea = 26,
+    /// (a query only, `WONCompCast<ScrollArea>`: a Rust-made class derived from ScrollArea)
+    ScrollArea = 27,
 }
 
+/// The words of a Rust-made component after Component's: its class's members (the text area's twelve the most).
+const TAIL: usize = 12;
+
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
-/// pointer member (Button's `mBtn`, TabBar's `mBar`; unused for the others) and a spare.
+/// members (Button's `mBtn`, TabBar's `mBar`, ...; unused for the others).
 #[repr(C)]
 struct Made {
     vtable: *const c_void,
     refs: i32,
     class: u32,
     m: EeWonCompMembers,
-    tail: [isize; 6],
+    tail: [isize; TAIL],
 }
 const _: () = assert!(std::mem::offset_of!(Made, m) == crate::compmem::EE_WON_COMP_MEMBERS_AT);
 const _: () = assert!(std::mem::offset_of!(Made, tail) == crate::records::EE_WON_COMPONENT_SIZE);
@@ -84,6 +91,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::Label,
         M::Splitter,
         M::MultiListHeader,
+        M::TextArea,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -94,7 +102,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
 pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
         || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
-        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::MultiListHeader as u32).contains(&kind)
+        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::TextArea as u32).contains(&kind)
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -107,8 +115,12 @@ pub extern "C" fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -
         M::None => false,
         M::Component => k != M::None,
         M::Container => {
-            matches!(k, M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader)
+            matches!(
+                k,
+                M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader | M::TextArea
+            )
         }
+        M::ScrollArea => k == M::TextArea,
         _ => k == class,
     }
 }
@@ -120,7 +132,7 @@ fn make(class: EeWonMadeClass) -> isize {
         refs: 0,
         class: class as u32,
         m: EeWonCompMembers::default(),
-        tail: [0; 6],
+        tail: [0; TAIL],
     }));
     m as isize
 }
@@ -136,6 +148,7 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Label => new_label(),
         EeWonMadeClass::Splitter => new_splitter(),
         EeWonMadeClass::MultiListHeader => new_multi_header(),
+        EeWonMadeClass::TextArea => new_text_area(),
         _ => new_component(),
     }
 }
@@ -367,11 +380,223 @@ unsafe fn made_construct(
     host: crate::guihost::EeWonGuiHostFn,
     kind: crate::guictor::EeWonGuiCtor,
 ) {
-    // SAFETY: the contract: the tail's first word is the class's Rust object
+    // SAFETY: the contract
+    unsafe { made_construct_at(c, 0, made, host, kind) };
+}
+
+/// As `made_construct`, the Rust object into the tail's word `at`.
+///
+/// # Safety
+/// As `made_construct`; `at` the class's member for its Rust object.
+unsafe fn made_construct_at(
+    c: isize,
+    at: usize,
+    made: *mut c_void,
+    host: crate::guihost::EeWonGuiHostFn,
+    kind: crate::guictor::EeWonGuiCtor,
+) {
+    // SAFETY: the contract: the tail's word `at` is the class's Rust object
     unsafe {
-        let slot = std::ptr::addr_of_mut!((*(c as *mut Made)).tail[0]) as *mut *mut c_void;
+        let slot = std::ptr::addr_of_mut!((*(c as *mut Made)).tail[at]) as *mut *mut c_void;
         crate::guictor::ee_won_gui_construct(slot, made, c as *mut c_void, host, kind, 0)
     };
+}
+
+/// The words of a Rust-made `TextArea` after Component's: ScrollArea's members, then TextArea's, as the classes laid
+/// them out (records.rs's offsets, asserted below).
+mod text_at {
+    /// `ScrollArea::mViewport` (held)
+    pub const VIEWPORT: usize = 0;
+    /// `ScrollArea::mBackground`: its record (two words), then `mImage` and `mComponent` (held)
+    pub const BACKGROUND: usize = 1;
+    pub const BACKGROUND_IMAGE: usize = 3;
+    pub const BACKGROUND_COMPONENT: usize = 4;
+    /// `ScrollArea::mPane` (the Rust scroll area)
+    pub const PANE: usize = 5;
+    /// TextArea's record (`mTextColor`, `mLinkColor`)
+    pub const REC: usize = 6;
+    /// `mFont`, `mLinkFont` (held)
+    pub const FONT: usize = 7;
+    pub const LINK_FONT: usize = 8;
+    /// `mSelColor` (three ints)
+    pub const SEL_COLOR: usize = 9;
+    /// `mRust` (the Rust text area)
+    pub const RUST: usize = 11;
+}
+const _: () = {
+    use crate::records::*;
+    const fn w(i: usize) -> usize {
+        EE_WON_COMPONENT_SIZE + 8 * i
+    }
+    assert!(w(text_at::VIEWPORT) == EE_WON_SCROLL_AREA_VIEWPORT_AT && w(text_at::PANE) == EE_WON_SCROLL_AREA_PANE_AT);
+    assert!(w(text_at::BACKGROUND_IMAGE) == EE_WON_SCROLL_AREA_VIEWPORT_AT + 8 + EE_WON_BACKGROUND_IMAGE_AT);
+    assert!(w(text_at::REC) == EE_WON_TEXT_AREA_AT && w(text_at::FONT) == EE_WON_TEXT_AREA_FONT_AT);
+    assert!(w(text_at::SEL_COLOR) == EE_WON_TEXT_AREA_FONT_AT + 16 && text_at::RUST < TAIL);
+};
+
+/// The address of the made component `c`'s tail word `i`.
+fn tail_at(c: isize, i: usize) -> usize {
+    c as usize + crate::records::EE_WON_COMPONENT_SIZE + 8 * i
+}
+
+/// ScrollArea's constructor on the new component `c` after Container's: Background's defaults (the standard colour
+/// 13, no border, tiled), then its Rust scroll area (no host: the viewport made and added through the game's ops).
+fn scroll_area(c: isize) {
+    container(c);
+    let bg = crate::records::EeWonBackgroundRec {
+        mColor: 0x8000000du32 as i32,
+        mBorderColor: -1,
+        mUseOffsets: true,
+        ..Default::default()
+    };
+    // SAFETY: the new component's tail: the background's record
+    unsafe { *(tail_at(c, text_at::BACKGROUND) as *mut crate::records::EeWonBackgroundRec) = bg };
+    let p = crate::paneobj::ee_won_pane_new(c as *mut c_void, None);
+    // SAFETY: the new component's `mPane` and its Rust scroll area
+    unsafe { made_construct_at(c, text_at::PANE, p as *mut c_void, None, crate::guictor::EeWonGuiCtor::ScrollArea) };
+}
+
+/// `new TextArea` (0x007117c0): a scroll area, SelectionColor's defaults, then its Rust text area and the
+/// constructor's statements through its game host (guictor.rs: empty, word wrap and selection on, the TextArea and
+/// TextAreaLink fonts). No reference to it yet.
+pub(crate) fn new_text_area() -> isize {
+    let c = make(EeWonMadeClass::TextArea);
+    scroll_area(c);
+    let sel = crate::guidraw::EeWonSelColor { background: 0x80000007, foreground: 0x80000008, mode: 2 };
+    // SAFETY: the new component's tail: its selection colours
+    unsafe { *(tail_at(c, text_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) = sel };
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_text_game);
+    let t = crate::textobj::ee_won_text_new(c as *mut c_void, host);
+    // SAFETY: the new component's `mRust` and its Rust text area
+    unsafe { made_construct_at(c, text_at::RUST, t as *mut c_void, host, crate::guictor::EeWonGuiCtor::TextArea) };
+    c
+}
+
+/// `new TextArea` for the C++ (the page view's): no reference yet.
+#[no_mangle]
+pub extern "C" fn ee_won_text_area_new() -> *mut c_void {
+    new_text_area() as *mut c_void
+}
+
+/// What the C++ asks of a Rust-made text area (R6 WON GUI round 50: TextArea has no view).
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EeWonTextAreaOp {
+    /// `mFont` (borrowed)
+    Font,
+    /// `mLinkFont` (borrowed)
+    LinkFont,
+    /// `mTextColor`
+    TextColor,
+    /// `AddSegment(*(GUIString*)a, b, cc != 0)`: a segment in colour `b` and the area's font
+    AddSegment,
+    /// `LineBreak(a)`
+    LineBreak,
+    /// `Reset(a != 0)`
+    Reset,
+    /// `SetOffsets(a, b)` (horizontal, vertical: its scroll area's)
+    SetOffsets,
+}
+
+/// The op `op` on the component `c`: 0 for a component that is not a Rust-made text area.
+///
+/// # Safety
+/// `c` is NULL or a live component; `a` a live `GUIString` for `AddSegment`.
+#[no_mangle]
+pub unsafe extern "C" fn ee_won_text_area_op(
+    c: *mut c_void,
+    op: EeWonTextAreaOp,
+    a: isize,
+    b: isize,
+    cc: isize,
+) -> isize {
+    use EeWonTextAreaOp as O;
+    let c = c as isize;
+    if class_of(c) != EeWonMadeClass::TextArea {
+        return 0;
+    }
+    // SAFETY: a live Rust-made text area's tail words
+    let word = |i: usize| unsafe { *(tail_at(c, i) as *const isize) };
+    let text = word(text_at::RUST) as *const crate::textobj::EeWonText;
+    match op {
+        O::Font => word(text_at::FONT),
+        O::LinkFont => word(text_at::LINK_FONT),
+        // SAFETY: its record's first int
+        O::TextColor => unsafe { *(tail_at(c, text_at::REC) as *const i32) as isize },
+        O::AddSegment => {
+            // SAFETY: its game host; the text the caller's
+            unsafe {
+                crate::guictor::ee_won_gui_add_segment(
+                    c as *mut c_void,
+                    Some(crate::guisplit::ee_won_gui_text_game),
+                    a as *const c_void,
+                    b,
+                    word(text_at::FONT) as *mut c_void,
+                    cc != 0,
+                )
+            };
+            0
+        }
+        // SAFETY (both): its own Rust text area
+        O::LineBreak => unsafe {
+            crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::LineBreak, a, 0, 0)
+        },
+        O::Reset => unsafe { crate::textobj::ee_won_text_call(text, crate::textobj::EeWonTextCall::Reset, a, 0, 0) },
+        // SAFETY: its own Rust scroll area
+        O::SetOffsets => unsafe {
+            crate::paneobj::ee_won_pane_call(
+                word(text_at::PANE) as *const crate::paneobj::EeWonScrollPane,
+                crate::paneobj::EeWonPaneCall::SetOffsets,
+                a,
+                b,
+                0,
+            )
+        },
+    }
+}
+
+/// A Rust-made text area's config setters (cfggame.rs): `AddSegment(s, false)` in its colour and font (1),
+/// `AddFormatedText(s, false)` (2), `SetFont` (3), `mSelColor = *sel` (5) and `SetLinkFont` (6); false for any other
+/// component or setter.
+pub(crate) fn text_area_set(c: isize, n: i32, s: isize, units: isize, len: isize, font: isize, sel: isize) -> bool {
+    if class_of(c) != EeWonMadeClass::TextArea {
+        return false;
+    }
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_text_game);
+    // SAFETY: a live Rust-made text area's tail words; the frame's values (the setter's contract)
+    unsafe {
+        match n {
+            1 => {
+                let color = *(tail_at(c, text_at::REC) as *const i32) as isize;
+                let f = *(tail_at(c, text_at::FONT) as *const isize);
+                crate::guictor::ee_won_gui_add_segment(
+                    c as *mut c_void,
+                    host,
+                    s as *const c_void,
+                    color,
+                    f as *mut c_void,
+                    false,
+                )
+            }
+            2 => crate::guitext::ee_won_gui_add_formatted(
+                c as *mut c_void,
+                host,
+                s as *const c_void,
+                units as *const c_void,
+                len as u16,
+                crate::compcfg::WCHAR_SIZE,
+                false,
+            ),
+            3 => crate::gamefwd::set_font(tail_at(c, text_at::FONT) as *mut isize, font),
+            6 => crate::gamefwd::set_font(tail_at(c, text_at::LINK_FONT) as *mut isize, font),
+            5 if sel != 0 => {
+                *(tail_at(c, text_at::SEL_COLOR) as *mut crate::guidraw::EeWonSelColor) =
+                    std::ptr::read(sel as *const crate::guidraw::EeWonSelColor)
+            }
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
@@ -485,6 +710,24 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         M::MultiListHeader => unsafe {
             crate::multiobj::ee_won_mhead_free(m.tail[0] as *mut crate::multiobj::EeWonMHead)
         },
+        // ~TextArea: its Rust text area, then the fonts; ~ScrollArea: its Rust scroll area, then the background's
+        // component and image and the viewport
+        M::TextArea => {
+            // SAFETY: its own Rust text area and Rust scroll area, freed once
+            unsafe { crate::textobj::ee_won_text_free(m.tail[text_at::RUST] as *mut crate::textobj::EeWonText) };
+            for i in [text_at::LINK_FONT, text_at::FONT] {
+                if m.tail[i] != 0 {
+                    crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+                }
+            }
+            // SAFETY: as above
+            unsafe { crate::paneobj::ee_won_pane_free(m.tail[text_at::PANE] as *mut crate::paneobj::EeWonScrollPane) };
+            for i in [text_at::BACKGROUND_COMPONENT, text_at::BACKGROUND_IMAGE, text_at::VIEWPORT] {
+                if m.tail[i] != 0 {
+                    crate::gamewin::rf(std::mem::take(&mut m.tail[i]), false);
+                }
+            }
+        }
         M::Label => {
             // SAFETY: its own Rust label
             unsafe { crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel) };
@@ -496,7 +739,10 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         _ => {}
     }
-    if matches!(class, M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader) {
+    if matches!(
+        class,
+        M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader | M::TextArea
+    ) {
         // SAFETY: its Rust container
         unsafe { crate::ctobj::ee_won_ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer) };
         m.m.ct = 0;

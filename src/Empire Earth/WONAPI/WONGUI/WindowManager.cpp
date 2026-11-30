@@ -530,7 +530,6 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
     case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
     case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
-    case E::TextArea: return (intptr_t)NewComponentOf<TextArea>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
@@ -620,10 +619,10 @@ extern "C" intptr_t ee_won_guicpp_browser_call(void* inMe, EeWonBrowserOp op, in
     BrowserComponent* t = (BrowserComponent*)inMe;
     Scroller* s = (Scroller*)a;
     switch (op) {
-    case Bo::NewView: t->mHTMLView = new TextArea; return 0;
+    case Bo::NewView: t->mHTMLView = (Component*)ee_won_text_area_new(); return 0;
     case Bo::SameSize: t->Fn2F6140(s, 3, t, 0, 0, 0, 0, 0); return 0; // CLI_SameSize = 3
     case Bo::NewScrollContainer:
-        return (intptr_t)static_cast<Scroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)static_cast<ScrollArea*>(t->mHTMLView.get())));
+        return (intptr_t)static_cast<Scroller*>(WONShellNew(EeWonShellKind::MsScrollContainer, (intptr_t)t->mHTMLView.get()));
     // (the scroller, the references and Invalidate are browserobj.rs's: R6 WON GUI round 40; the view's and the
     // scroller's calls, round 41; the base AddedToParent and the view's background, round 43)
     default: return 0;
