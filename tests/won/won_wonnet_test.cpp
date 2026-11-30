@@ -99,7 +99,7 @@ static bool KeyValid()
     CDKey theKey(kWonProductName);
     return theKey.LoadFromRegistry() && theKey.mValid;
 }
-#include "ee/EEWonNetHost.inl"
+#include "won_wonnet_host.inl" // (ee/EEWonNetHost.inl until R6 WON lobby and network round 44: the driver's only)
 static int sOpHits[512];   // the host's ops the sequences reached
 // the routing connection's cases the game answers in Rust (wonnet.rs game_routing_op; EEWonNetHost.inl's until R6
 // WON lobby and network round 41), kept here as the driver's host

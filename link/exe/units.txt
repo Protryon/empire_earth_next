@@ -2,8 +2,7 @@
 a1910 a543d Empire Earth/AI Thread/EEHerd.cpp
 b662f b6bd1 Empire Earth/Calamities/EEContagionManager.cpp
 0b8cda 0ca90f Empire Earth/Communications/EEMessage.cpp
-0ca90f 0cd4ee Empire Earth/Communications/EEServer.cpp
-0cd4ee d3ff4 Empire Earth/Communications/EEWonNet.cpp
+0ca90f d3ff4 Empire Earth/Communications/EEServer.cpp   # (and EEWonNet.cpp 0cd4ee..d3ff4: R6 WON lobby and network round 44)
 d3ff4 da984 Empire Earth/Data Pre-Loading Thread/EEDataPreLoading.cpp
 d490f dc682 Empire Earth/Database/EETerrainTable.cpp
 10972b 11a1cc Empire Earth/Graphics Thread/EEGraphics.cpp

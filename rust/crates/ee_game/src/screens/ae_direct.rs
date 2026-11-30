@@ -711,6 +711,14 @@ pub(crate) fn aec_media_at(index: u64) -> usize {
     h(O::DanMediaGet, 0, &[index as c_ulong as i64]) as usize
 }
 
+/// `EEMedia::Get(index)` for the scenario events' media effect (ee_sim scenario event_native.rs: was EEAEManager.cpp's
+/// shim)
+#[cfg(not(test))]
+#[no_mangle]
+pub extern "C" fn ee_screenscpp_aec_media_at(index: u64) -> usize {
+    aec_media_at(index)
+}
+
 pub(crate) fn aec_mem_new() -> usize {
     h(O::MemFileNewDefault, 0, &[]) as usize
 }

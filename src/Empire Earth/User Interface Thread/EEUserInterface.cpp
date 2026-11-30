@@ -540,7 +540,6 @@ extern "C" void ee_screenscpp_pt_name_node(uintptr_t inNode)
 { gResource->GetString(PT_N(inNode)->mData->mNameID, EEScratch<UWideString>(kScratchPTName)); }
 extern "C" void ee_screenscpp_pt_name_improvement(uintptr_t inP)
 { PT_UNIT(inP)->mStats->GetImprovementName(EEScratch<UWideString>(kScratchPTName), (long)ee_units_queued_op(PT_UNIT(inP)->GetPlayer()->mQueued, 2, PT_UNIT(inP)->GetUnitClass()->GetUnitType(), 0)); }
-extern "C" void ee_screenscpp_pt_help_print() { sprintf(*EEScratch<UWideString*>(kScratchPortraitHelp), EEScratch<UWideString>(kScratchPTFormat), (const char*)EEScratch<UWideString>(kScratchPTName)); }
 extern "C" void ee_screenscpp_pt_sound()
 { gSoundManager->Play(EESoundObject::Get(kSoundButton1)->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL); }
 extern "C" void ee_screenscpp_pt_new_bitmap(uintptr_t inP) { PT(inP)->mPortrait = new GEBitmap; }
@@ -2503,16 +2502,8 @@ extern "C" float ee_screenscpp_shell_mouse_y(uintptr_t inControl)
 // cases' locals (EEShellTree and EEShellRotate are Rust's)
 #define TREE(inTree) reinterpret_cast<EETechTree*>(inTree)
 static const unsigned long kShKeys[] = {kKeyComma, kKeyPeriod, kKeySpace};
-extern "C" void ee_screenscpp_sh_files_clear() { EEScratch<std::set<UString>>(kScratchShFiles).clear(); }
-extern "C" void ee_screenscpp_sh_files_list(uintptr_t inPath, uintptr_t inPattern)
-{ reinterpret_cast<FSPath*>(inPath)->ListFiles(UString(reinterpret_cast<const char*>(inPattern)), EEScratch<std::set<UString>>(kScratchShFiles)); }
-extern "C" void ee_screenscpp_sh_files_snapshot() { EEScratch<std::vector<UString>>(kScratchShLines).assign(EEScratch<std::set<UString>>(kScratchShFiles).begin(), EEScratch<std::set<UString>>(kScratchShFiles).end()); }
-extern "C" uint32_t ee_screenscpp_sh_files_count() { return (uint32_t)EEScratch<std::vector<UString>>(kScratchShLines).size(); }
-extern "C" void ee_screenscpp_sh_text_from_file(uint32_t inIndex) { EEScratch<UWideString>(kScratchShText) = EEScratch<std::vector<UString>>(kScratchShLines)[inIndex]; }
 extern "C" void ee_screenscpp_sh_combo_append_text(uintptr_t inControl)
 { static_cast<UIComboBox*>(C(inControl))->AppendLine(EEScratch<UWideString>(kScratchShText)); }
-extern "C" void ee_screenscpp_sh_numbered_print(uint32_t inNumber)
-{ sprintf(EEScratch<UWideString>(kScratchShText), EEScratch<UWideString>(kScratchShFormat), (unsigned long)inNumber); }
 extern "C" void ee_screenscpp_sh_editor_player(unsigned long* inSelection)
 { gUIManager->GetScenarioEditorForm()->GetPlayerComboBox()->GetCurrentSelection(*inSelection); }
 extern "C" void ee_screenscpp_sh_tech_tree_move(int32_t inA, int32_t inB, int32_t inC, bool inFlag)

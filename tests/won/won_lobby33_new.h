@@ -1,4 +1,4 @@
-// the hosts' statements R6 WON round 33 added (by tests/won/won_lobby33_gen.py from the working tree), over
+// the hosts' statements R6 WON round 33 added (written once by the generator tests/won/won_lobby33_gen.py from the working tree; the generator, whose hosts are deleted, went in R6 WON lobby and network round 44: this file is the golden now), over
 // won_lobby33_world.h's stand-ins
 #ifndef WON_LOBBY33_NEW_H
 #define WON_LOBBY33_NEW_H

@@ -263,7 +263,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             // the files path a lists with pattern b (bytes), their last four characters (the extension) cut
             c.sh_files_clear();
             c.sh_files_list(a as usize, b as usize);
-            c.sh_files_snapshot();
             for i in 0..c.sh_files_count() {
                 c.sh_text_from_file(i);
                 c.sh_text_trim4();

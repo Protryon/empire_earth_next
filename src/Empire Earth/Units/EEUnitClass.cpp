@@ -1142,6 +1142,21 @@ uint64_t EEUnitClassUpgrade::Media(int32_t inOp, long inArg, EEPlayer* inPlayer,
     return ee_units_upgrade_media(&theMedia, inOp, inArg, inValue);
 }
 
+// the upgrade's members the scenario events name (ee_sim scenario event_native.rs; were EEEvent.cpp's statements and
+// EEPlayer's class setters): 0 media slot inArg set to inValue, 1 CopyUpgradeLevels(inValue), 2 SetName(*inValue)
+extern "C" uint64_t ee_units_upgrade_call(int32_t inOp, void* inUpgrade, long inArg, void* inValue)
+{
+    EEUnitClassUpgrade* theUpgrade = static_cast<EEUnitClassUpgrade*>(inUpgrade);
+    switch (inOp) {
+    case 0: return theUpgrade->Media(EE_UNITS_UPGRADE_MEDIA_SET, inArg, NULL, inValue);
+    case 1: theUpgrade->CopyUpgradeLevels(static_cast<EEUnitClassUpgrade*>(inValue));
+        return 0;
+    case 2: theUpgrade->SetName(*static_cast<const UWideString*>(inValue));
+        return 0;
+    }
+    return 0;
+}
+
 void EEUnitClassUpgrade::Init() { ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, (uint64_t)(uintptr_t)this, 0, 0, NULL); }
 EESoundObject* EEUnitClassUpgrade::GetSelectionSound(long inIndex) { return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, inIndex, NULL, NULL)); }
 EESoundObject* EEUnitClassUpgrade::GetAcknowledgeSound(long inIndex) { return reinterpret_cast<EESoundObject*>(this->Media(EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND, inIndex, NULL, NULL)); }

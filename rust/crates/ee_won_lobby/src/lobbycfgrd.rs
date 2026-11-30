@@ -484,6 +484,8 @@ pub unsafe extern "C" fn ee_won_lobbycfgrd_call(
     d: isize,
 ) -> isize {
     let o = |op: Op, a: isize, b: isize, c: isize| match host {
+        // a text's release in the game (ee_won_net rc.rs, R6 WON lobby and network round 44)
+        _ if ee_won_gui::compobj::is_game() && crate::hostops::cfgrd_ref(op, a).is_some() => 0,
         // SAFETY: the contract
         Some(f) => unsafe { f(config, op, a, b, c) },
         None => 0,

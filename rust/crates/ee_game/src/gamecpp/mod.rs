@@ -2014,8 +2014,6 @@ pub enum EeGameCpp {
     LcMsgBuildGame,
     LcMsgBuildEngine,
     LcMsgDereference,
-    LcNeInputs,
-    LcNeInputAt,
     LcNeString,
     LcNeRecord,
     LcWideLength,
