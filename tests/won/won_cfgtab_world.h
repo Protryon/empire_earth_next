@@ -234,6 +234,10 @@ struct Cursor : Obj {
     static Cursor* GetStandardCursor(StandardCursor) { return NULL; } // (the game's CfgTabPut: never reached over the world)
 };
 struct ComponentCursor : Cursor { ComponentCursor(Component* c) : Cursor(c->id) {} };
+inline void WONSetStandardCursor(StandardCursor t, Cursor* c) { Cursor::SetStandardCursor(t, c); } // the game's names
+inline Cursor* WONStandardCursor(StandardCursor t) { return Cursor::GetStandardCursor(t); }
+inline Cursor* WONNewComponentCursor(Component* c) { return new ComponentCursor(c); }
+inline void WONLabelSetBackground(Component* c, const Background& b) { c->SetBackground(b); }
 struct Window {
     static Window* GetDefaultWindow() { static Window w; return &w; }
     void SetSkipDecodeImages(bool b) { tr("window.SetSkipDecodeImages(" + P(b) + ")"); }
@@ -260,6 +264,7 @@ struct SkinMap {
 // the image configs' raw images and filters (R6 WON round 41): every one made, copied and filtered is traced
 static int sNextRaw;
 SmartPtr<RawImage> RawImage::Duplicate() { RawImage* r = new RawImage(sNextRaw++, w, h); tr("raw#" + P((long long)id) + ".Duplicate -> #" + P((long long)r->id)); return r; }
+inline StretchImage* WONStretchOf(Image* i) { return dynamic_cast<StretchImage*>(i); } // the game's kind test
 void StretchImage::SetImage(RawImage* r) { tr("stretch#" + P((long long)id) + ".SetImage(" + P(r) + ")"); }
 void StretchImage::SetTile(bool a, bool b) { tr("stretch#" + P((long long)id) + ".SetTile(" + P(a) + "," + P(b) + ")"); }
 void StretchImage::SetBorders(int a, int b, int c, int d) { tr("stretch#" + P((long long)id) + ".SetBorders(" + Args(a, b, c, d) + ")"); }
