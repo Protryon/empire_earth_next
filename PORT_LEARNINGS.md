@@ -44503,3 +44503,40 @@ WindowManager.cpp (1,127 lines): the window manager's and windows' constructors 
   faulted in compmade::free). The network's kinds start at 32; guistrobj.rs asserts the ranges apart.
 - **Don't overwrite a units.txt with printf.** link/won/units.txt held three units; writing one comment line built
   fine (the other two became extra units) and would have hidden the loss.
+
+## The game core lane, round 22: EESim.cpp, EESimEditor.cpp and EEAppCaptureWorld.cpp deleted, the music trampolines in Rust, EEMusicManager and EECheatCodes devirtualized (branch rust-core22, 2026-11-29)
+
+The lead and two forks, one at a time (A: EESim.cpp; B: EESimEditor.cpp and the fixture's cases). port_metrics
+origin/rust (7a92a3ff6) -> HEAD: -451 C++ lines and -3 compiled files (62,117 / 70 -> 61,666 / 67; code -267, shim -226,
+logic -41, classes -2, extern_c +19, unsafe +61, Rust +677). Empire Earth.cpp about 2,180 lines, EETestFixture.cpp 842. Short of the brief's -1,500 and of "Empire Earth.cpp under 1,500": what
+is left in the lane's units calls C++ objects.
+
+- **ee_ui::direct reaches the UI from Rust.** The test hosts' form, control, combo box, list, edit and button cases
+  (GetFormID, GetControl, GetTriggerEvent, FireTriggerEvent, the selections and lines) were C++ only because the
+  callers held C++ pointers; ee_ui's `direct` functions take those pointers and answer from the controls' Rust
+  records, so sim_ops.rs, sed_host.rs and the fixture's compound.rs answer them before calling their host.
+- **Deleting a host unit by its residue.** What has no Rust path (dynamic_cast and typeid with no Rust kind tag,
+  std::deque/vector copies, members in no record, EEAction/UIEvent subclasses) moved unchanged into EETestFixture.cpp
+  under the same extern "C" names, so the Rust interfaces stay; the TEST ONLY hosts are one unit now.
+- **A trampoline table in C++ can be Rust #[no_mangle] functions in another crate.** ee_audio's music_ffi.rs
+  declares `ee_musiccpp_*` extern; ee_game defines them (it knows EEMusicManager's members' record), so ee_audio
+  keeps no dependency on ee_game and the C++ defines only the two song trampolines that read EEMusicObject's C++
+  members.
+- **A destructor-only class loses its vtable by removing one word.** EEMusicManager and EECheatCodes are created
+  and deleted by their own type only, so `virtual` went; their first member is then at the object's address, and
+  the Rust reads it there (asserted with offsetof == 0) instead of through a host case that returned the member's
+  address.
+- **The legacy harness keys checkpoints by Rust exports.** hbuild.py's ActivateScreen/ShowScene guards named
+  DX7Rasterizer's C++ methods, which the LLE lane removed; `ee_dx7r_activate_screen` and `ee_dx7r_show_scene`
+  are #[no_mangle] (never inlined away) and return the same result in eax, so exe_boot.c's result check is unchanged.
+- **gates.sh --legacy had three dead keys, not one.** After the renderer guards, `--static-exe` named
+  ESRecordNativeError (an inline over ee_error_record_native now) and URandom::NextInSeries (inline: no symbol), and
+  the seed pin named EEStartLoading, which the messages' Rust no longer called (dead-stripped). The native-error
+  guard keys ee_error_record_native; the RNG trace's entries pass 0 when the exe has no such symbol (--rng-trace is
+  then unavailable); the seed pin keys `ee_gamecpp_msg_start_loading` (`#[inline(never)]`, same first argument),
+  and EEStartLoading and its HARNESS_HOOKS entry are gone. A harness key on a one-line C++ forwarder breaks as soon
+  as a caller calls the Rust directly: key the Rust export and keep it out of line.
+- **A test build must not name a module cfg'd out of it.** civilization.rs called screens::civ_manager_ffi, which a
+  test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
+- **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
+  possible here (alsa-sys); the owner checks the macOS build starts.

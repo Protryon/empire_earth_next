@@ -134,6 +134,16 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | EECreateInstanceMutex, EEReleaseInstanceMutex, CoInitialize/CoUninitialize, EEInitializeDisplay, EEInitializeSounds, EELoadSound, EEGamePreferences::Load, EEMenuWidth/Height | gamecpp `entry.rs` (the mutex #[no_mangle] and out of line: the legacy harness's bypass), `startup.rs` (EELoadSound and the menu sizes under their C++ symbols: MSVC's on Windows, Itanium's elsewhere) | game_session.py names EECreateInstanceMutex and ee_gamecpp_startup_sounds |
 | about 130 host cases of EEStartupOp, EEWorldOp, EEGameStateOp and EECore10Op* that forwarded to Rust or read a global or record field (forks A and B): the rasterizer's setters (GERasterizer's mRust/mDX7 read in place), the db tables, the options (LobbyOptions/StOptions by address), gInstance and five more globals' storage | gamecpp `rast.rs`, `startup.rs`, `world.rs` `direct`, `globals.rs`, `records.rs` | what is left calls C++ methods, containers, UStrings or new/delete |
 
+| **Round 22** (branch `rust-core22`; whole units, two forks one at a time) | | |
+| EEAppCaptureWorld.cpp and ee/EEAppCapture.h (the map captures' hook pointers and EEAppMapScope) | gamecpp map_more.rs calls ee_app_capture_map_enter/leave and ee_app_capture_sight itself (the world map's mesh, the player's record id); EEMap.cpp's MxScopeEnter/Leave/CaptureSight cases gone | |
+| EESim.cpp (fork A): 54 of its 107 EeSimDriverSim cases | sim_driver sim_ops.rs answers them before the host: ee_ui::direct (forms, controls, combos, lists), the records, the Rust bodies the C++ forwarded to, existing gamecpp ops | the other 53 (dynamic_cast/typeid, std containers, members in no record) moved unchanged into EETestFixture.cpp |
+| EESimEditor.cpp (fork B): 63 EeSimDriverSed cases and the float host; 17 EEFixtureHost cases | sim_driver sed_host.rs, fixture compound.rs (ee_ui::direct, the scenario manager's lists, the records) | the step classes (EEAction/UIEvent vtables), the *Access structs and the C++-only cases moved into EETestFixture.cpp (842 lines: the one TEST ONLY host) |
+| the music manager's trampolines ee_musiccpp_* (but the songs' random pick and score id) | gamecpp music_io.rs (#[no_mangle]): the members' record, the Rust conductor, the settings record, PlatSleep | |
+| EEMusicManager and EECheatCodes devirtualized (destructor-only families) | music_io.rs reads the members at the manager's address (EmMembers gone); cheats.rs `game_cheats()` reads gCheatCodes' first member (DcParse, DcApply, CheatApply gone) | |
+| DvApplyUpgrade, DwWonderTime, DcEndGame, EoDifficultyLevel, EoPrimitive; the unused UnGetClass, PphCopyPlayers, RunSqrtTable | the callers call ee_screens_civm_apply_upgrade, ee_units_player_rest, ee_physics_end_game, ee_units_save_primitive and read the settings record | |
+| the legacy harness's keys (gates.sh --legacy reaches a game again) | tools/harness/hbuild.py: the renderer checkpoints ee_dx7r_activate_screen / ee_dx7r_show_scene, the native-error guard ee_error_record_native, the RNG trace's entries 0 when absent; game_session.py's seed pin ee_gamecpp_msg_start_loading (#[inline(never)]); EEStartLoading gone | |
+
+
 ## Left, and why
 
 - **What round 11 left** (the forks' reports, PORT_LEARNINGS "The game core lane, round 11"): lane A: EETile's pool
@@ -223,7 +233,18 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 21's "Left" (PORT_LEARNINGS "The game core lane, round 21"): Empire Earth.cpp (about 2,240 lines) is now host
+Round 22's "Left" (PORT_LEARNINGS "The game core lane, round 22"): EETestFixture.cpp (842 lines) is now the one TEST
+ONLY host: the WON GUI walk (no Rust readers), the dynamic_casts with no Rust kind test, the units', goals' and
+calamities' C++ methods and containers, the EEMRecord/EEAction constructions and the sim/editor residue. Empire
+Earth.cpp (about 2,180 lines) and EEGameLog.cpp, EEGameOps.cpp are host cases on C++ objects (the surfaces, the
+managers' new/delete, the db tables, UStrings, std containers, the sound objects and ambient sounds' vector). The
+class families (common.md): EEMusicManager and EECheatCodes devirtualized; next the other destructor-only managers
+(EEAmbientSoundManager, EEAmbientWorldAnalyzer, EECivilizationManager, EECivPowersManager, EEDoppelgangerManager,
+EEPathManager, EECameraControl) with their record heads, then EEAction and EEMessage/EEMRecord. POSIX: the Linux
+census compiles the C++; the link of ee_game_main is not verified here (alsa-sys); the owner checks it on macOS
+(`xbuild.py game`, the app starts and reaches the menu).
+
+Older: Round 21's "Left" (PORT_LEARNINGS "The game core lane, round 21"): Empire Earth.cpp (about 2,240 lines) is now host
 cases on C++ objects (the rasterizer's surfaces, the managers' new/delete, the db tables the C++ reads, UStrings,
 std containers), the class forwarders of EEWorld, EEGameState, EEGameOptions, EECameraControl, EEEnvironmentManager,
 EEMusicManager and EEAmbientSoundManager, and the globals' storage: it goes class by class as those classes move.
