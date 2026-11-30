@@ -386,6 +386,14 @@ unsafe fn transport_class(unit: u64) -> u64 {
     }
 }
 
+/// `gWorld.mGameOptions.mIsScenarioGame`
+fn scenario_game() -> i64 {
+    // SAFETY: the hosts run inside the C++ call that holds the world
+    let t = unsafe { crate::world::WorldRead::begin() };
+    crate::world::view::WorldView::global(&t)
+        .map_or(0, |w| i64::from(crate::world_field!(w.game_options(), mIsScenarioGame)))
+}
+
 /// `gWorld.mClearing`
 fn world_clearing() -> i64 {
     // SAFETY: the hosts run inside the C++ call that holds the world
@@ -714,11 +722,7 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => (*cx(unit)).mAffectingAreaEffects.mCount as i64,
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => (*cx(unit)).mAreaEffects.mCount as i64,
             EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
-            EE_UNITS_CU_SCENARIO_GAME => {
-                let t = crate::world::WorldRead::begin();
-                crate::world::view::WorldView::global(&t)
-                    .map_or(0, |w| i64::from(crate::world_field!(w.game_options(), mIsScenarioGame)))
-            }
+            EE_UNITS_CU_SCENARIO_GAME => scenario_game(),
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
             EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as c_ulong as usize) as usize as i64,
