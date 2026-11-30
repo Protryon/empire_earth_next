@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
-/// The kind of a Rust-made RefCount that is a game WrappedText (guistrobj.rs's texts are 0, wmobj.rs's events 1,
-/// soundobj.rs's sounds 2).
-constexpr static const uint32_t EE_WON_RC_WRAP = 3;
-
 /// The Rust WrappedText (the original's members but the text and font).
 struct EeWonWrapText;
 

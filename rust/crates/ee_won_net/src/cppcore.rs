@@ -228,8 +228,13 @@ pub(crate) fn object_of(object: *mut c_void, kind: EeWonCoreObject) -> *mut c_vo
     if object.is_null() {
         return null_mut();
     }
-    // SAFETY: the table's contract: a live C++ object of the kind
-    core().and_then(|c| c.object_of).map_or(null_mut(), |h| unsafe { h(object, kind) })
+    match core().and_then(|c| c.object_of) {
+        // SAFETY: the table's contract: a live C++ object of the kind (the drivers' C++ look-up)
+        Some(h) => unsafe { h(object, kind) },
+        // the game's: the Rust objects entered under their C++ objects (objreg.rs), no RTTI
+        None if crate::rc::bound() => crate::objreg::object_of(object, kind),
+        None => null_mut(),
+    }
 }
 
 /// The Rust op of a C++ `RoutingOp` (its `RefCount*`; none for NULL or another class), for the lobby's readers

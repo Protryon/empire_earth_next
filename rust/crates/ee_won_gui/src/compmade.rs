@@ -45,6 +45,25 @@ pub enum EeWonMadeClass {
     MultiListHeader = 25,
 }
 
+// the classes are their RefCount kinds (ee_won_net rckind.rs numbers every Rust-made RefCount)
+const _: () = {
+    use ee_won_net::rckind::EeWonRcKind as K;
+    assert!(EeWonMadeClass::Component as u32 == K::Component.raw());
+    assert!(EeWonMadeClass::LayoutPoint as u32 == K::LayoutPoint.raw());
+    assert!(EeWonMadeClass::Container as u32 == K::Container.raw());
+    assert!(EeWonMadeClass::Button as u32 == K::Button.raw());
+    assert!(EeWonMadeClass::TabBar as u32 == K::TabBar.raw());
+    assert!(EeWonMadeClass::Viewport as u32 == K::Viewport.raw());
+    assert!(EeWonMadeClass::Scroller as u32 == K::Scroller.raw());
+    assert!(EeWonMadeClass::Tip as u32 == K::Tip.raw());
+    assert!(EeWonMadeClass::Rectangle as u32 == K::Rectangle.raw());
+    assert!(EeWonMadeClass::Rectangle3D as u32 == K::Rectangle3D.raw());
+    assert!(EeWonMadeClass::Image as u32 == K::Image.raw());
+    assert!(EeWonMadeClass::Label as u32 == K::Label.raw());
+    assert!(EeWonMadeClass::Splitter as u32 == K::Splitter.raw());
+    assert!(EeWonMadeClass::MultiListHeader as u32 == K::MultiListHeader.raw());
+};
+
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
 /// pointer member (Button's `mBtn`, TabBar's `mBar`; unused for the others) and a spare.
 #[repr(C)]
@@ -447,7 +466,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
-pub const EE_WON_RC_TEXT_ITEM: u32 = 11;
+pub const EE_WON_RC_TEXT_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TextItem.raw();
 
 /// A Rust-made `TextListItem` (R6 WON GUI round 46: the combo box's `InsertString`): RefCount's head, ListItem's and
 /// TextListItem's records, then `mText`, `mFont` and `mImage` (one held pointer each), as the C++ class lays them out
@@ -470,7 +489,7 @@ const _: () = assert!(std::mem::offset_of!(MadeTextItem, text) == crate::records
 
 /// `new TextListItem(*text)` (`text` a `const GUIString*`): unselected, selectable, the list's colour (-1), the
 /// text's data held, no font, no image; no reference to the item yet.
-pub(crate) fn new_text_item(text: isize) -> isize {
+pub fn new_text_item(text: isize) -> isize {
     // SAFETY: a live GUIString: its one member, the held data
     let data = unsafe { *(text as *const isize) };
     if data != 0 {
@@ -509,7 +528,7 @@ pub(crate) unsafe fn free_text_item(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
-pub const EE_WON_RC_SEGMENT: u32 = 13;
+pub const EE_WON_RC_SEGMENT: u32 = ee_won_net::rckind::EeWonRcKind::Segment.raw();
 
 /// A Rust-made `TextSegment`: RefCount's head, then `mText` (the held text), `mColor`, `mFont` (held) and
 /// `mLineBreak` at the offsets the text area reads (gamewin.rs `EeWonSegAt`). With no vtable it is no link: the only
@@ -562,7 +581,7 @@ pub(crate) unsafe fn free_segment(p: *mut c_void) {
 }
 
 /// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
-pub const EE_WON_RC_TREE_ITEM: u32 = 17;
+pub const EE_WON_RC_TREE_ITEM: u32 = ee_won_net::rckind::EeWonRcKind::TreeItem.raw();
 
 /// A Rust-made `TreeItem`: RefCount's head, ListItem's record, then `mNode` (its Rust row), as the class.
 #[repr(C)]

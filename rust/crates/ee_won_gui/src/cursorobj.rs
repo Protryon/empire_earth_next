@@ -324,7 +324,7 @@ pub unsafe extern "C" fn ee_won_cursor_install_standard(host: EeWonCursorHost, f
 }
 
 /// The kind of a Rust-made cursor handle (R6 WON GUI round 49: the game's `new Cursor((EeWonCursor*)a)`).
-pub const EE_WON_RC_CURSOR: u32 = 18;
+pub const EE_WON_RC_CURSOR: u32 = ee_won_net::rckind::EeWonRcKind::Cursor.raw();
 
 /// A Rust-made `Cursor` handle: RefCount's head, then `mRust` (owned), as the class.
 #[repr(C)]

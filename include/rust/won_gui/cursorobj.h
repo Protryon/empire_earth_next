@@ -12,9 +12,6 @@
 /// Container.cpp).
 constexpr static const size_t EE_WON_CURSOR_RUST_AT = 16;
 
-/// The kind of a Rust-made cursor handle (R6 WON GUI round 49: the game's `new Cursor((EeWonCursor*)a)`).
-constexpr static const uint32_t EE_WON_RC_CURSOR = 18;
-
 /// What a cursor asks of the C++ (`a` a `Cursor*` unless said).
 enum class EeWonCursorOp {
   /// `((Cursor*)a)->AddRef()`.

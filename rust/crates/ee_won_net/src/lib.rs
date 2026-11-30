@@ -76,6 +76,7 @@ pub mod miscops;
 pub mod multiping;
 /// cbindgen:ignore
 pub mod netstats;
+pub mod objreg;
 pub mod opobj;
 pub mod ops;
 pub mod parser;
@@ -89,6 +90,7 @@ pub mod plaintext;
 pub mod qsock;
 pub mod random;
 pub mod rc;
+pub mod rckind;
 /// The records C++ classes derive from or embed (include/rust/won_net/records.h, declaring no function).
 pub mod records;
 pub mod regauth;
@@ -127,6 +129,7 @@ pub mod udpmgr;
 pub mod udpops;
 pub mod userstatus;
 pub mod verop;
+pub mod virt;
 pub mod wire;
 pub mod wonfile;
 
