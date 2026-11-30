@@ -7,9 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// The kind of a Rust-made RefCount (the 32 bits after its count) that is a sound.
-constexpr static const uint32_t EE_WON_RC_SOUND = 2;
-
 /// The descriptor's muted flag (`Sound::SetMuted`, `GetMuted`).
 constexpr static const int32_t EE_WON_SOUND_MUTED = 4;
 

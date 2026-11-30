@@ -592,7 +592,9 @@ pub unsafe extern "C" fn ee_won_udprecvop_new(
     addr: *const EeWonIpAddr,
 ) -> *mut EeWonUdpRecvOp {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonUdpRecvOp::new(op, &crate::cppcore::NATIVE_UDP_OP, addr_of(addr))))
+    let r = Box::into_raw(Box::new(EeWonUdpRecvOp::new(op, &crate::cppcore::NATIVE_UDP_OP, addr_of(addr))));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::UdpRecv, r.cast());
+    r
 }
 /// Frees the object, its references given back.
 ///
@@ -601,6 +603,7 @@ pub unsafe extern "C" fn ee_won_udprecvop_new(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_udprecvop_free(r: *mut EeWonUdpRecvOp) {
     if !r.is_null() {
+        crate::objreg::leave(r as *const std::ffi::c_void);
         // SAFETY: the caller's object
         drop(unsafe { Box::from_raw(r) });
     }
@@ -745,7 +748,9 @@ pub unsafe extern "C" fn ee_won_udpsendrecvop_new(
     core: *const crate::cppcore::EeWonCoreHooks,
 ) -> *mut EeWonUdpSendRecvOp {
     crate::cppcore::bind(core);
-    Box::into_raw(Box::new(EeWonUdpSendRecvOp::new(op, &crate::cppcore::NATIVE_UDP_OP)))
+    let r = Box::into_raw(Box::new(EeWonUdpSendRecvOp::new(op, &crate::cppcore::NATIVE_UDP_OP)));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::UdpSendRecv, r.cast());
+    r
 }
 /// A request op's object with a Rust body, its address and manager set (the deleted subclasses' constructors).
 ///
@@ -765,7 +770,9 @@ pub unsafe extern "C" fn ee_won_udpsendrecvop_new_body(
     // SAFETY: the caller's value
     r.set_address(unsafe { &*addr });
     r.set_manager(manager as usize);
-    Box::into_raw(Box::new(r))
+    let r = Box::into_raw(Box::new(r));
+    crate::objreg::enter(op, crate::cppcore::EeWonCoreObject::UdpSendRecv, r.cast());
+    r
 }
 /// The body's members of a C++ op (`RefCount*`) when it is a request with a body of `kind`; null for a null op,
 /// another class (the core table's `dynamic_cast`) or another body.
@@ -798,6 +805,7 @@ pub unsafe extern "C" fn ee_won_udpsendrecvop_set_outgoing_bytes(
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_udpsendrecvop_free(r: *mut EeWonUdpSendRecvOp) {
     if !r.is_null() {
+        crate::objreg::leave(r as *const std::ffi::c_void);
         // SAFETY: the caller's object
         drop(unsafe { Box::from_raw(r) });
     }

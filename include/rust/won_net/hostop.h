@@ -436,11 +436,6 @@ constexpr static const int64_t EE_WON_HOST_OP_RECV_CR_MSG = 6;
 /// `RecvBytesFromOp(num1)`
 constexpr static const int64_t EE_WON_HOST_OP_RECV_BYTES_FROM = 7;
 
-/// The kind of a Rust-made RefCount that is a completion: past the GUI's (ee_won_gui's kinds are 0-11: texts, events,
-/// sounds, wrapped texts, listeners, component events, the Rust-made components and text items; guistrobj.rs
-/// checks the two ranges apart). The network's own kinds start at 32.
-constexpr static const uint32_t EE_WON_RC_COMPLETION = 32;
-
 /// `ThreadPriority_Normal` (the enum: Highest, High, Normal, Low, Lowest).
 constexpr static const int32_t EE_WON_THREAD_PRIORITY_NORMAL = 2;
 

@@ -17,6 +17,7 @@ extern "C" {
 /// `core` is the library's static table; `obj` outlives the object.
 void *ee_won_rustref_new(EeWonCoreObject kind,
                          void *obj,
+                         void *lock,
                          const EeWonCoreHooks *core);
 
 /// The reference's destructor: the connection's socket, queues and completions, or the session's map.

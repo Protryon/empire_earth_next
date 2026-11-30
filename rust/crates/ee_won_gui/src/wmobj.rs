@@ -261,7 +261,7 @@ pub struct EeWonWmEventRec {
 /// The offset of the record in an event (`WindowEventBase::mRec`, after RefCount's head; WindowManager.cpp checks it).
 pub const EE_WON_WM_EVENT_REC_AT: usize = 16;
 /// The kind of a Rust-made RefCount (the 32 bits after its count; guistrobj.rs's texts are 0) that is a window event.
-pub const EE_WON_RC_EVENT: u32 = 1;
+pub const EE_WON_RC_EVENT: u32 = ee_won_net::rckind::EeWonRcKind::WindowEvent.raw();
 
 /// A window event made in Rust (R6 WON GUI round 40: the C++ InputEvent, MouseEvent, KeyEvent, SizeEvent and
 /// DoPopupEvent went): a C++ RefCount without a vtable (`RefCount::Release` gives its last reference to

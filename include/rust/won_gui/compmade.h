@@ -8,15 +8,6 @@
 #include <stddef.h>
 #include "rust/won_gui/records.h"
 
-/// The kind of a Rust-made text list item (`new TextListItem(text)`; after the component classes).
-constexpr static const uint32_t EE_WON_RC_TEXT_ITEM = 11;
-
-/// The kind of a Rust-made `TextSegment` (R6 WON GUI round 49: a text area's `new TextSegment`).
-constexpr static const uint32_t EE_WON_RC_SEGMENT = 13;
-
-/// The kind of a Rust-made `TreeItem` (R6 WON GUI round 49: a tree's `new TreeItem`).
-constexpr static const uint32_t EE_WON_RC_TREE_ITEM = 17;
-
 /// `ScrollArea::mViewport` (held)
 constexpr static const size_t VIEWPORT = 0;
 
