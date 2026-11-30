@@ -440,7 +440,10 @@ impl EeWonImage {
         let surf = crate::surface::ee_won_surface_new(crate::surface::EE_WON_SURFACE_32);
         // SAFETY: the new surface
         unsafe { (*surf).create(plat_pixels(w, scale).max(0), plat_pixels(h, scale).max(0)) };
-        let context = host(EeWonImageHost::NewContext, surf as isize, &scale as *const f32 as isize, 0, 0);
+        // (the game's context is Rust-made: gfxrun.rs image_host_op, R6 WON GUI round 49)
+        let (a, b) = (surf as isize, &scale as *const f32 as isize);
+        let context = crate::gfxrun::image_host_op(EeWonImageHost::NewContext, a, b, 0, 0)
+            .unwrap_or_else(|| host(EeWonImageHost::NewContext, a, b, 0, 0));
         Self::boxed(
             host,
             w,
