@@ -12,13 +12,8 @@ shims! {
     r ee_uicpp_combo_a_part_mouse_move;
     r ee_uicpp_combo_a_part_update_keyboard;
     r ee_uicpp_combo_a_part_translated_key;
-    v ee_uicpp_combo_a_part_set_rectangle;
     v ee_uicpp_combo_a_part_set_location;
     r ee_uicpp_combo_a_part_copy_data;
-    v ee_uicpp_combo_a_set_dirty;
-    v ee_uicpp_combo_a_set_rectangle;
-    r ee_uicpp_combo_a_add_string;
-    v ee_uicpp_combo_a_change_selection;
     v ee_uicpp_bar_part_button_down;
     r ee_uicpp_bg_bitmap_new;
     v ee_uicpp_bg_bitmap_release;
@@ -38,7 +33,6 @@ shims! {
     v ee_uicpp_button_label_set_text;
     v ee_uicpp_button_mouse_move;
     v ee_uicpp_button_mouse_over;
-    v ee_uicpp_button_radio_check;
     v ee_uicpp_button_radio_un_check_at;
     r ee_uicpp_button_sound_load;
     v ee_uicpp_button_sound_play;
@@ -46,9 +40,7 @@ shims! {
     v ee_uicpp_button_up;
     v ee_uicpp_ctl_bg_rhombus_opacity;
     v ee_uicpp_ctl_draw_copied_bg;
-    v ee_uicpp_ctl_form_ctl_set_dirty;
     v ee_uicpp_ctl_help_string;
-    v ee_uicpp_ctl_set_dirty;
     v ee_uicpp_ctl_tabbed_to;
     r ee_uicpp_ctl_virt_mouse_down;
     v ee_uicpp_ctl_virt_set_location;
@@ -56,8 +48,6 @@ shims! {
     r ee_uicpp_edit_text_font_height;
     v ee_uicpp_edit_text_input_cancel;
     v ee_uicpp_edit_text_set_bytes;
-    v ee_uicpp_edit_virt_process_enter_key;
-    v ee_uicpp_edit_virt_set_rectangle;
     v ee_uicpp_event_bgt_file_close;
     v ee_uicpp_event_bgt_file_open;
     r ee_uicpp_event_bgt_file_read;
@@ -91,11 +81,9 @@ shims! {
     v ee_uicpp_font_tbl_file_open;
     v ee_uicpp_form_bg_delete;
     r ee_uicpp_form_ctl_entity_type;
-    v ee_uicpp_form_ctl_set_dirty;
     r ee_uicpp_form_ctl_tabable;
     v ee_uicpp_form_ctl_tabbed_from;
     v ee_uicpp_form_ctl_tabbed_to;
-    r ee_uicpp_form_ctl_type;
     r ee_uicpp_form_ctl_update_keyboard;
     v ee_uicpp_form_delete_part;
     r ee_uicpp_form_event_process;
@@ -117,7 +105,6 @@ shims! {
     r ee_uicpp_form_window_width;
     v ee_uicpp_graph_text_set_bytes;
     r ee_uicpp_group_is_button;
-    v ee_uicpp_group_set_dirty;
     v ee_uicpp_hk_delete;
     r ee_uicpp_hk_new;
     v ee_uicpp_hk_process;
@@ -127,7 +114,6 @@ shims! {
     r ee_uicpp_label_text_font_height;
     v ee_uicpp_label_text_set_bytes;
     v ee_uicpp_label_virt_set_location;
-    v ee_uicpp_label_virt_set_rectangle;
     v ee_uicpp_lbs_copy_text;
     r ee_uicpp_lbs_draw_clipped;
     v ee_uicpp_lbs_text_at;
@@ -155,15 +141,12 @@ shims! {
     r ee_uicpp_obj_part_mouse_move;
     r ee_uicpp_obj_part_mouse_up;
     v ee_uicpp_obj_part_set_location;
-    v ee_uicpp_obj_part_set_rectangle;
-    v ee_uicpp_obj_set_dirty;
     r ee_uicpp_obj_string_length;
     r ee_uicpp_obj_tabable;
     r ee_uicpp_obj_text_length;
     v ee_uicpp_obj_text_set_text;
     v ee_uicpp_slider_button_down;
     v ee_uicpp_slider_button_up;
-    v ee_uicpp_slider_change_range;
     v ee_uicpp_slider_drag_bar_scale;
     v ee_uicpp_status_rhombus_copy;
     r ee_uicpp_status_rhombus_draw;
@@ -212,6 +195,5 @@ shims! {
     v ee_uicpp_tbl_set_list_selected_bg;
     v ee_uicpp_tbl_set_list_selection;
     v ee_uicpp_tbl_set_status_text;
-    v ee_uicpp_tbl_set_set_rectangle;
     r ee_uicpp_tbl_text_list;
 }

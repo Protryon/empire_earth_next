@@ -1270,6 +1270,8 @@ setters! {
     tbl_set_label_fit => |a, c, d, f| label(p(a), Lb::SetFitRectToText, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetAlwaysDirty(c != 0)` (any control).
     tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
+    /// `SetRectangle(rect f)` (by the kind: a text label's own).
+    tbl_set_set_rectangle => |a, c, d, f| virt_set_rect(p(a), f);
     /// `SetTriggerEvent(c, d)`.
     tbl_set_set_trigger => |a, c, d, f| ctl_call2(p(a), C::SetTrigger, ul(c), d);
 }
@@ -1383,4 +1385,85 @@ pub(crate) fn label_text(l: usize) -> usize {
 /// `edit->GetGEText()`.
 pub(crate) fn edit_text(e: usize) -> usize {
     edit_text_of(e as Cpp) as usize
+}
+
+// ---- the once-virtual members a control's kind answers (LLE/UI round 10: UIControl's family keeps its vtable, but
+// these members ask the kind, controlobj.rs `EeUiControlKind`): the C++ shims that only called them are gone
+
+use crate::controlobj::{ee_ui_control_kind_virt, EeUiControlSlot as Ks};
+
+/// `c->X()` for a member the kind may override: whether the game kind's override ran.
+fn kind_virt(c: Cpp, slot: Ks, a: isize) -> bool {
+    let r = direct::fields(c);
+    // SAFETY: a live control's record
+    !r.is_null() && unsafe { ee_ui_control_kind_virt(r, c, slot, a) }
+}
+/// `c->SetDirty(dirty)`: the kind's, else UIControl's.
+pub(crate) fn virt_set_dirty(c: Cpp, dirty: bool) {
+    if !kind_virt(c, Ks::SetDirty, dirty as isize) {
+        ctl_call(c, C::SetDirty, dirty as isize);
+    }
+}
+/// `c->SetRectangle(rect f)`: a text label's own, else UIControl's.
+///
+/// # Safety
+/// `f` four floats (the rectangle in `UIF4`'s order).
+pub(crate) unsafe fn virt_set_rect(c: Cpp, f: *mut f32) {
+    let r = direct::fields(c);
+    if !r.is_null() {
+        // SAFETY: a live control's record; the contract
+        unsafe { crate::controlobj::ee_ui_control_set_rectangle(r, c, f) };
+    }
+}
+
+ops! {
+    /// `ctl->SetDirty(a)`.
+    ctl_set_dirty => |o, a, b, f| { virt_set_dirty(o, a != 0); 0 };
+    /// `((UIControl*)a)->SetDirty(b)`.
+    ctl_form_ctl_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), b != 0); 0 };
+    /// `((UIControl*)a)->SetDirty(true)` (a group's control).
+    group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
+    /// `CB->SetDirty(true)`.
+    combo_a_set_dirty => |o, a, b, f| { virt_set_dirty(o, true); 0 };
+    /// `o->SetRectangle(rect f)`.
+    obj_virt_set_rectangle => |o, a, b, f| { virt_set_rect(o, f); 0 };
+    /// `((UIControl*)a)->SetRectangle(rect f)`.
+    obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
+    /// `CB->PartOf(b)->SetRectangle(rect f)`.
+    combo_a_part_set_rectangle => |o, a, b, f| { virt_set_rect(part_of(o, b), f); 0 };
+    /// `CB->AddString()`.
+    combo_a_add_string => |o, a, b, f| direct::combo_call(o, Cb::AddString, 0, 0).unwrap_or(0) as core::ffi::c_long as isize;
+    /// `CB->ChangeSelection()`: the kind's, else the combo box's.
+    combo_a_change_selection => |o, a, b, f| {
+        if !kind_virt(o, Ks::ChangeSelection, 0) {
+            direct::combo_call(o, Cb::ChangeSelection, 0, 0);
+        }
+        0
+    };
+    /// `e->ProcessEnterKey()`: the kind's, else the edit box's.
+    edit_virt_process_enter_key => |o, a, b, f| {
+        if !kind_virt(o, Ks::ProcessEnterKey, 0) {
+            direct::edit_call(o, crate::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
+        }
+        0
+    };
+    /// `s->ChangeRange(a)`: the kind's, else the slider's.
+    slider_change_range => |o, a, b, f| {
+        if !kind_virt(o, Ks::ChangeRange, a) {
+            direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as c_ulong as isize, 0);
+        }
+        0
+    };
+    /// `((UIRadioButton*)s)->Check()`: the kind's, else the radio button's.
+    button_radio_check => |o, a, b, f| {
+        if !kind_virt(o, Ks::Check, 0) {
+            direct::button_call(o, Bt::RadioCheck, 0, 0);
+        }
+        0
+    };
+    /// `((UIControl*)a)->GetType()`.
+    form_ctl_type => |o, a, b, f| {
+        let r = direct::fields(p(a));
+        if r.is_null() { 0 } else { crate::controlobj::ee_ui_control_type(r) as isize }
+    };
 }
