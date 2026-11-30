@@ -16,6 +16,7 @@
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIShell.h"
 #include "rust/game/screens.h"
+#include "rust/game/ai_host.h"
 #include "ee/EESEARust.h"
 #include "lle/FSArchive.h"
 #include "lle/FSPath.h"
@@ -505,6 +506,13 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36;
     case EE_SCREENS_SEPX_SET_OPTIONS_CPU: return gWorld.mGameOptions.mPlayers[i[0] - 1].mB36 = i[3] != 0;
     case EE_SCREENS_SEPX_SET_CITIZENS: ee_cp_pl_set_citizen_percentage((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), (float)i[3] * kHeightEpsilon);
+        return 0;
+    case EE_SCREENS_SEPX_OPTIONS_ENGINE: return (int32_t)gWorld.mGameOptions.mPlayers[i[0] - 1].mEngine;
+    case EE_SCREENS_SEPX_SET_OPTIONS_ENGINE: return (int32_t)(gWorld.mGameOptions.mPlayers[i[0] - 1].mEngine = (unsigned long)i[3]);
+    case EE_SCREENS_SEPX_APPLY_ENGINE:
+        if (i[0] >= 1 && i[0] <= 16 && gWorld.mPlayers[i[0]] != NULL && gWorld.mPlayers[i[0]]->mComputerPlayer != NULL) {
+            ee_ai_host_engine_set(gWorld.mPlayers[i[0]]->mComputerPlayer, (uint64_t)i[3]);
+        }
         return 0;
     case EE_SCREENS_SEPX_AI_SET + 0: ee_cp_pl_set_active((uint64_t)(uintptr_t)static_cast<EEPlayer*>(SepxAI(i)), i[3] != 0);
         return 0;
