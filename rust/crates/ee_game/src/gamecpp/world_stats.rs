@@ -9,12 +9,12 @@ use ee_sim::app::statistics_ffi::{
 };
 
 use ee_sim::units::player_stats::{
-    EeUnitsPlayerStats, EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
+    EeUnitsStatsRecordTail, EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN,
 };
 
 use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
-use super::{global_objects as gobj, h, hd, hp, pa, ptr, rec, Owned, O, P};
+use super::{global_objects as gobj, h, hd, pa, ptr, Owned, O, P};
 
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: c_long) -> String {
@@ -65,19 +65,15 @@ fn record_flags(w: P) -> u32 {
 /// The record of the player in the world's slot `slot` (`mPlayers[slot]`), `o` its place's scores and flags.
 fn record_of(w: P, o: &EeAppStatsRecord, history_end_time: c_long) -> StatsRecord {
     let pl = crate::gamecpp::records::world_player(w, o.slot as usize);
-    let statistics = hp(O::EwPlayerStatistics, pl, &[]);
+    let statistics = ee_sim::units::player_objects::statistics_of(pl as u64);
     // SAFETY: the player's saved numbers and colour, copied; its live series
-    let (saved, color, series) = unsafe {
-        (
-            *crate::gamecpp::records::pl_saved(pl),
-            super::pcolor(pl),
-            (*rec::<EeUnitsPlayerStats>(O::EwStatsSeries, statistics)).clone(),
-        )
-    };
-    let statistics_end_time = h(O::EwStatsEndTime, statistics, &[]) as c_ulong;
+    let (saved, color, series) =
+        unsafe { (*crate::gamecpp::records::pl_saved(pl), super::pcolor(pl), (*(*statistics).mStats).clone()) };
+    // SAFETY: the player's live statistics (its record at its address)
+    let statistics_end_time = unsafe { (*statistics).mEndTime };
     let id = h(O::RoPlayerId, pl, &[]) as c_ulong;
     let options = super::records::world_options_ptr(w);
-    let mut name = get_text(hp(O::PlName, pl, &[]), true);
+    let mut name = get_text(crate::gamecpp::player_name(pl), true);
     name.extend_from_slice(world_stats_suffix(o.suffix).as_bytes());
     let mut resources = [0; 7];
     for r in 2..7 {

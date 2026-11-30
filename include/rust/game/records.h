@@ -709,12 +709,6 @@ struct EeRtsMouseFields {
   class TSCriticalSection *mInputLock;
 };
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
-struct EeRtsUnitBucket {
-  size_t first;
-  unsigned long count;
-};
-
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
@@ -926,15 +920,6 @@ struct EeScreensCommandUnitsObjects {
   void *mListener;
   void *mModel;
   void *mTexture;
-};
-
-/// `EECivilization`'s plain members, its base (at the object's start: the class has no other base and no virtual).
-struct EeGameCivFields {
-  /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
-  unsigned long mAvailablePoints;
-  unsigned long mMaxPoints;
-  bool mNoPointsAdded;
-  bool mUnchanged;
 };
 
 #endif  // EE_RUST_GAME_RECORDS_H

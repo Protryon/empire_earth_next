@@ -144,7 +144,7 @@ fn soldier_lost(g: &G<'_>, u: &UnitView<'_>, c: &UnitView<'_>) {
         }
     }
     let goal = unit_goal_name(c);
-    let killer = g.unit(host(EE_AI_NEXT_HOST_LAST_ATTACKER, me, c.handle() as i64, 0, 0) as u64);
+    let killer = g.unit(c.last_attacker_handle());
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as c_long, -1 as c_long, -1 as c_long, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
     if let Some((k, kclass)) = killer.as_ref().and_then(|k| Some((k, k.class()?))) {
@@ -220,7 +220,7 @@ pub unsafe extern "C" fn ee_ai_trace_unit_lost(me: *mut c_void, unit: u64) {
     }
     let category = k.category();
     if category == CAT_LAND_CITIZEN || category == CAT_NAVAL_CITIZEN {
-        let killer = g.unit(host(EE_AI_NEXT_HOST_LAST_ATTACKER, me, c.handle() as i64, 0, 0) as u64);
+        let killer = g.unit(c.last_attacker_handle());
         let by = match killer {
             None => 2,
             Some(k) if k.player().is_some_and(|p| p.id() != 0) => 0,

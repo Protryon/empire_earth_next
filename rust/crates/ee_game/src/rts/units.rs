@@ -34,7 +34,7 @@ ee_base::cpp_shims! {
     fn register(unit: usize) = ee_rtsucpp_register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
-    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_rtspcpp_buckets;
+    fn buckets(player: usize) -> *mut EeRtsUnitBucket = ee_sim::units::player_objects::buckets_of;
     fn add_unit_virtual(player: usize, unit: usize, keep_id: bool) = ee_rtspcpp_add_unit;
     fn release_pending_virtual(player: usize) = ee_rtspcpp_release_pending;
     fn removing_unit(player: usize, unit: usize) = ee_rtspcpp_removing_unit;
@@ -107,13 +107,7 @@ impl PlayerRecords for ee_base::shim::ShimFfi {
     }
 }
 
-/// `RTSUnitBucket`: the first unit of the bucket's chain and its count.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeRtsUnitBucket {
-    pub first: usize,
-    pub count: c_ulong,
-}
+pub use ee_sim::units::player_objects::EeRtsUnitBucket;
 
 /// The unit's record members the lists use (units round 15: `mTileNode`, `mNext`, `mPrevious`, `mTile` and `mPlayer`
 /// are `EeUnitsRtsUnitFields` members), each as its pointer-sized word.

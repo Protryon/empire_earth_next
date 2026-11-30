@@ -7,12 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// `gPhysics->mGameTime`
-constexpr static const int32_t EE_AI_NEXT_HOST_NOW = 1;
-
-/// `gCPTraceOn`
-constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_ON = 2;
-
 /// `EEGameLogOn()`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_ON = 4;
 
@@ -101,12 +95,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_NODE_TEST = 36;
 /// `EEEpochCount()`
 constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_COUNT = 37;
 
-/// `gWorld.mGameOptions.mEpochEnd`
-constexpr static const int32_t EE_AI_NEXT_HOST_EPOCH_END = 38;
-
-/// the complex unit `a`'s `mLastAttacker` (0: none)
-constexpr static const int32_t EE_AI_NEXT_HOST_LAST_ATTACKER = 40;
-
 /// `EECPNextGetState(player)` (made when missing)
 constexpr static const int32_t EE_AI_NEXT_HOST_STATE = 43;
 
@@ -172,8 +160,6 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_NEXT_UNIT = 70;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_CHECKSUM = 71;
 
-constexpr static const int32_t EE_AI_NEXT_HOST_SIM_TICK = 72;
-
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_SEED = 73;
 
 constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
@@ -181,10 +167,8 @@ constexpr static const int32_t EE_AI_NEXT_HOST_SIM_INPUTS = 74;
 /// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
 constexpr static const int32_t EE_AI_NEXT_HOST_NEAREST_AREA = 75;
 
-/// `EEGameLogTick(a)`; `gCPTraceHashOn`
+/// `EEGameLogTick(a)`
 constexpr static const int32_t EE_AI_NEXT_HOST_GAME_LOG_TICK = 66;
-
-constexpr static const int32_t EE_AI_NEXT_HOST_TRACE_HASH_ON = 67;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 constexpr static const long THREAT_RANGE = 9;
@@ -292,9 +276,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_IS_HUMAN = 16;
 
 /// The complex unit `a`'s gather goal's resource id, when it has one and it is valid (0: none).
 constexpr static const int32_t EE_AI_UNITS_HOST_GATHER_TARGET = 21;
-
-/// `gCPTraceOn`.
-constexpr static const int32_t EE_AI_UNITS_HOST_TRACE_ON = 22;
 
 /// The selection (`mActiveGroup`) cleared (0: the player has none).
 constexpr static const int32_t EE_AI_UNITS_HOST_SELECT_BEGIN = 30;
@@ -542,15 +523,8 @@ constexpr static const int32_t EE_AI_UNITS_HOST_GATE_FITS = 100;
 /// unit `a` is a living piece of the player's finished wall (`GetIsWall()`, `GetHitPoints() > 0`, its player, built)
 constexpr static const int32_t EE_AI_UNITS_HOST_GATE_WALL = 124;
 
-/// ai.tuning's C++ values: `IsDeathmatch()`, the game options' resources, epoch start, epoch end, the space map
-constexpr static const int32_t EE_AI_UNITS_HOST_T_DEATHMATCH = 101;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_RESOURCES = 102;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_START = 103;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_T_EPOCH_END = 104;
-
+/// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
+/// `world_options`)
 constexpr static const int32_t EE_AI_UNITS_HOST_T_SPACE = 105;
 
 /// `EEPlayer::GetPopulationLimit(0)`
@@ -611,8 +585,6 @@ constexpr static const int32_t EE_AI_UNITS_HOST_NODE_COST_AT = 155;
 /// `gUnitClassTable[a]->mImprovements`; the table `a`'s `GetMaxLevel()`, its `mEntries[b].mCostFactor` (a float into
 /// `out`); the player's `GetImprovementLevel(a, b)`; the upgrade `a`'s `mCostScale` (a float into `out`)
 constexpr static const int32_t EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS = 156;
-
-constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_MAX = 157;
 
 constexpr static const int32_t EE_AI_UNITS_HOST_IMPROVE_FACTOR = 158;
 
@@ -1349,19 +1321,11 @@ int64_t ee_ai_schedule_get(int64_t *next_player,
 /// A load's schedule (`EE_UNITS_WORLD_AI_SET_SCHEDULE`) -> 0.
 int64_t ee_ai_schedule_set(int64_t next_player, int64_t next_time);
 
-/// `EECPTraceInit()` (EECPTrace.cpp: `ee_ai_trace_init` over the C++'s trace flags)
-extern void ee_ai_host_trace_init();
-
-/// `gWorld.mLobbyOptions.mDifficulty` (EECPTrace.cpp)
+/// `gWorld.mLobbyOptions.mDifficulty` (EEComputerPlayer.cpp)
 extern uint32_t ee_ai_host_difficulty();
 
-/// `EECPTraceInit`: EE_AI_TRACE ("" and "0": off) into `on` and `hash` (each may be null), and the TEST ONLY
-/// switches; once (later calls do nothing).
-///
-/// # Safety
-/// `on` and `hash` are null or writable.
-void ee_ai_trace_init(bool *on,
-                      bool *hash);
+/// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
+bool ee_ai_trace_on();
 
 /// `EECPPersonality`'s position in the rules' list (the C++'s `mPersonalities`); -1: none (no list).
 long ee_ai_personality_index(uint64_t id);

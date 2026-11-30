@@ -951,12 +951,6 @@ struct EeAStarPathSearchInfo {
   uint32_t storage_hash;
 };
 
-/// One host call's values: handles in `h`, the arguments and answers in `i`.
-struct EePathIo {
-  uint64_t h[4];
-  int64_t i[12];
-};
-
 /// The C++ host: `(context, op, io) -> the answer`.
 using EePathHostFn = int64_t(*)(void*, int32_t, EePathIo*);
 
@@ -1550,6 +1544,22 @@ void ee_astar_cm_build_regions_scenario(EeAStarCmRecord *r,
                                         long region,
                                         bool keep_continent_ids);
 
+/// `EEAIContinentManager::Clear(map)`: with the world's influence region size (0 without the table; was
+/// EEAIContinentSave.cpp's).
+///
+/// # Safety
+/// As `ee_astar_cm_clear`.
+void ee_astar_cm_clear_world(EeAStarCmRecord *r,
+                             uint64_t map);
+
+/// `EEAIContinentManager::BuildRegions(map)`: the world's region size; the continent ids are kept but in a small game
+/// (the map's `mL195610` under 0x4b, under 5 players and a population limit under 1000).
+///
+/// # Safety
+/// As `ee_astar_cm_build_regions_scenario`; `map` is the live `EEMap*`.
+void ee_astar_cm_build_regions_world(EeAStarCmRecord *r,
+                                     uint64_t map);
+
 /// The host the state's readers and writers call.
 void ee_astar_cm_set_host(EeAStarCmHostFn f, void *ctx);
 
@@ -1880,11 +1890,6 @@ bool ee_astar_cm_restore_regions(EeAStarCmRecord *r,
 /// `unit` a live unit.
 bool ee_astar_cm_can_get_to(uint64_t unit, long x, long y);
 
-/// 0: the terrain mesh's `GetIsSpaceMap()`; 1: complex unit `unit`'s `mPlanetID`, given its land continent
-/// (`EEGetLandContinentOf`, with the original's trace) when 0 (EEAIContinentManager.cpp)
-extern uint32_t ee_astar_cm_unit_host(int32_t what,
-                                      uint64_t unit);
-
 /// `EEAIForest::RegrowTrees`: when the tile is in the forest, `count` trees (unit type 0x147) at random forest
 /// tiles within `radius` of it (11 tries each, else the tile), flagged as regrowing -> whether it is in the forest.
 ///
@@ -1895,20 +1900,6 @@ bool ee_astar_forest_regrow(uint64_t forest,
                             long y,
                             long radius,
                             long count);
-
-/// `EEAIArea::AreaRandomPoint`: a random tile of the area from the physics' stream (`URandom::Generate` draws, as
-/// the tile set's `GetRandomPoint(gPhysics->mRandom)`), (0, 0) when it is empty.
-///
-/// # Safety
-/// `area` a live area.
-EeHullPoint ee_astar_area_random_point(uint64_t area);
-
-/// `EEAIRectangleArea::GetRandomPoint`: the area's random tile; when the map has no tile there, a random on-map tile
-/// of the area instead (`cm_inline::rect_on_map_point`; unchanged when there is none).
-///
-/// # Safety
-/// `area` a live rectangle area.
-EeHullPoint ee_astar_rect_random_point(uint64_t area);
 
 /// The record of a new continent: no lists, counts zero, category 0, id 0 (the ctor 0x41d846).
 ///
@@ -2199,10 +2190,6 @@ const EePoint *ee_astar_flood_stale(EeAStarFlood *f, size_t *count);
 /// `search` a live graph search (a graph machine's handle); `out` writable.
 void ee_astar_graph_search_info(const void *search, EeAStarGraphSearchInfo *out);
 
-extern void ee_astar_mod_host_unit_reference(uint64_t unit, bool add);
-
-extern const void *ee_astar_mod_host_influence(int32_t *region_size);
-
 /// `EEAIPathSubSector::AreLinksBlocked(other, flags)` (0x2c219's flags form): true unless `other` is a neighbour
 /// (not `this`) with links to `this` and none of them has an end of a kind `flags` passes.
 ///
@@ -2263,6 +2250,14 @@ void ee_astar_object_delete(EeAStarCmTable t, uint64_t h);
 /// The size of table `t`'s object (the C++ headers check their classes against it at load: `sizeof` must match).
 size_t ee_astar_object_size(EeAStarCmTable t);
 
+/// The C++ classes are views of the objects (EEWorldLayout.cpp at start-up, as this compiler placed them): each
+/// class's size and its record's offset; false (each difference written to stderr, `EE-AI-OBJECTS`) otherwise.
+///
+/// # Safety
+/// `bases` points to `n` entries with NUL-terminated names.
+bool ee_astar_objects_check(const EeRecordBase *bases,
+                            size_t n);
+
 /// Appends a tile to a search's tile list (the host's `EE_PATH_BLOCKED_TILES`, `EE_PATH_UNIT_TILES`).
 ///
 /// # Safety
@@ -2313,9 +2308,6 @@ int32_t ee_path_manager_file(EePathManager *p,
                              int32_t what,
                              bool load,
                              void *file);
-
-/// `EEAfterLoad(fixup)` (EEPathManager.cpp).
-extern void ee_path_after_load(void (*f)());
 
 /// A dump's text into `out` (up to `cap` bytes, no terminator); its length. `what` 0: `DumpSim`'s (TEST ONLY, EE-SIM's
 /// state dumps: the searches in progress, the pending requests, the timers, then the bounded machine's storage as
@@ -2398,9 +2390,6 @@ void ee_path_find_path_into(EePathManager *p,
 
 /// The resolve at the loaded game's first tick (`EEAfterLoadLast`'s fix-up): the game's manager's call 19.
 void ee_path_resolve_graph_searches();
-
-/// `EEAfterLoadLast(f)` (EEPathManager.cpp's one statement)
-extern void ee_path_after_load_last(void (*f)());
 
 /// `Dereference()`.
 ///

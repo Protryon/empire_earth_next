@@ -6,7 +6,7 @@
 #ifndef EE_EEUNIT_H
 #define EE_EEUNIT_H
 
-#include "ee/EEAreaEffect.h"            // EEComplexUnit holds an EEUnitAreaEffectList by value
+#include "ee/EEAreaEffect.h"            // the destructor frees the area-effect lists (ee_screens_ael_clear)
 #include "ee/EEEffectManager.h"         // EEComplexUnit holds an EEEffectHandle by value (+0x310)
 #include <deque>
 #include <algorithm>
@@ -161,7 +161,6 @@ public:
     // inline in the real header (out-of-line COMDAT 0x9d5e: mPlayer->mTechnologies->Get(mUnitClass's +0x1e4)); body not
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
-    bool IsPathMarker();                    // 0x708c9 (EECPCivilizationManager.cpp; every caller out of line): unit type 0x104 or 0xdf (provisional name)
 
     // the RTSUnit slots EEUnit overrides (EEUnit.cpp)
     virtual ~EEUnit();                      // +0x00 0x228d36 (calls Virtual30; ??_G 0x228d1a)
@@ -420,7 +419,7 @@ public:
     void SetDisabled(bool inAway, long inReason);  // 0x1fe536 (logic bomb: (0, 0) on Stop, (1, 0x1c) on Update)
     // the RTSUnit/EEUnit slots EEComplexUnit overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85 unless
     // noted). Signatures as in the base classes
-    virtual ~EEComplexUnit() { this->FreeNode(); }               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
+    virtual ~EEComplexUnit() { this->FreeNode(); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); }               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
     virtual void Invalidate();              // +0x04 0x1f6acb
     virtual void CopyFrom(RTSUnit* inUnit);    // +0x08 0x1f713d (cu_life.rs)
     virtual void SightOnHere() { this->SightOn(this->GetTileX(), this->GetTileY()); }             // +0x0c 0x1f5b5b: Virtual3C(tile)
@@ -496,7 +495,7 @@ public:
     void SetB342(bool inValue) { if (this->mIsClearanceGranted != inValue) this->mIsClearanceGranted = inValue; }  // (EEAirTrafficControl::ClearAirportQueue: cmp then store through the address)
     // (provisional names; types inferred)
     static void ReleasePool();              // 0x1f8be7 (cdecl; 0x144295): the pool's stats, then Release
-    void UpdateAreaEffects(unsigned long inValue) { this->mAreaEffects.MoveAndUpdate(GE2DPoint(this->mPhysicalModel.GetLocation().GetX(), this->mPhysicalModel.GetLocation().GetY()), (float)inValue); }  // 0x1ff7f8 (EEAEManager 0x27b693): the area effects at the unit's 2D location (provisional name)
+    // 0x1ff7f8 UpdateAreaEffects (EEAEManager 0x27b693: the area effects at the unit's 2D location): ae_direct.rs
     bool HasSwimAnimation();                // 0x1566e5 (out of line, EEPhysicsModel's range; MoveToLocation) (provisional name)
     bool IsSwimming();                      // 0x156681 (likewise: the model part 2 / 0xd switch) (provisional name)
     void SetNextFrame(long inValue) { if (this->mNextFrame != inValue) this->mNextFrame = inValue; }  // inline (SetAnimation: cmp, lea, store)
@@ -517,8 +516,8 @@ public:
     // +0x0dc mU0DC (U2DPoint<float>: Save is U2DPoint<float>::Save, COMDAT 0x5f53fc), +0x10c mProjectileStart,
     // +0x118 mInitialContactLocation, +0x124 mLastMapPosition, +0x17c mAngularVelocity, +0x188 mOrientation, +0x1ac
     // mColor and +0x1c4 mPatrolGroup: the record EeUnitsComplexUnitFields's (units round 17)
-    EEUnitAreaEffectList mAreaEffects;      // +0x0e4
-    EEUnitAreaEffectList mAffectingAreaEffects;  // +0x0f8
+    // +0x0e4 mAreaEffects, +0x0f8 mAffectingAreaEffects: the record EeUnitsComplexUnitFields's (Rust-owned arrays;
+    // player/tech round 8; the destructor frees them, the affecting list first as the original's member order did)
     // +0x130..+0x17c: the ctor runs GEPhysicalModel's inline ctor (GETransformation(), mModel = 0, mScale = 1,
     // mFrame = 0), the dtor calls ~GEPhysicalModel. Its position is mPhysicalModel.GetLocation() (the area effects'
     // source location; switching every reader to the accessor changed no row)

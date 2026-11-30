@@ -36,6 +36,7 @@
 #include "rust/game/game_log.h"
 #include "rust/game/gamecpp.h"
 #include "rust/game/lle.h"
+#include "rust/game/path_host.h"
 #include "rust/game/physics.h"
 #include "rust/game/preload.h"
 #include "rust/game/preload_media.h"

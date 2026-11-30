@@ -458,7 +458,7 @@ fn migration_slot_info(m: P) {
         let slot = prts(world_player(index)).mSlot;
         if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
-            h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::PlName, world_player(index), &[]))]);
+            h(O::StrFormatS, text.0, &[pa(format.0), pa(crate::gamecpp::player_name(world_player(index)))]);
             chat(text.0, 1);
         }
         if !prts(world_player(index)).mObserverMode {
@@ -536,7 +536,7 @@ fn set_diplomatic_stance(m: P) {
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
     let stance = if get::<i32>(m, 2) == 0 { enemy.0 } else { ally.0 };
-    h(O::StrFormatSSS, text.0, &[pa(hp(O::PlName, pl, &[])), pa(is_now.0), pa(stance)]);
+    h(O::StrFormatSSS, text.0, &[pa(crate::gamecpp::player_name(pl)), pa(is_now.0), pa(stance)]);
     h(O::UiAddChatPlayerLine, text.0, &[pa(pl)]);
 }
 
@@ -834,9 +834,9 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             let text = Owned::new(O::StrNew1K, O::StrFree);
             res(&you, if i[1] == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if i[1] == 1 {
-                h(O::StrFormatSS, text.0, &[pa(you.0), pa(hp(O::PlName, b, &[]))]);
+                h(O::StrFormatSS, text.0, &[pa(you.0), pa(crate::gamecpp::player_name(b))]);
             } else {
-                h(O::StrFormatSS, text.0, &[pa(hp(O::PlName, a, &[])), pa(you.0)]);
+                h(O::StrFormatSS, text.0, &[pa(crate::gamecpp::player_name(a)), pa(you.0)]);
             }
             for k in 0..i[2] {
                 let r = ((i[3] >> (8 * k)) & 0xff) as usize;
@@ -857,7 +857,7 @@ pub unsafe extern "C" fn ee_gamecpp_msg_world_act(
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            h(O::StrFormatS, text.0, &[pa(format.0), pa(hp(O::PlName, a, &[]))]);
+            h(O::StrFormatS, text.0, &[pa(format.0), pa(crate::gamecpp::player_name(a))]);
             chat_game_line(text.0);
         }
         EE_NETMSG_WACT_FLUSH => {

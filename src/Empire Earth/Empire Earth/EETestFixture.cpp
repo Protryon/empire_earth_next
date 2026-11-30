@@ -67,6 +67,7 @@
 #include "rust/game/fixture.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
+#include "rust/sim/units.h"
 #include "rust/render/ge.h"
 #include "rust/sim/tech.h"
 #include "lle/UIForm.h"
@@ -109,6 +110,7 @@
 #include "ee/EECivilizationBuilder.h"
 #include "rust/sim/app.h"
 #include "rust/sim/scenario.h"
+#include "rust/sim/ai.h" // ee_ai_out_of_synch_dump
 
 bool EEIsLobbyOpen();                        // EELobbyInterface.cpp: the external (WON) lobby is open
 
@@ -208,8 +210,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
         return 0;
     case EeFixtureOp::FxMapSize: return (long)gWorld.GetMap()->GetSize();
     case EeFixtureOp::FxActiveGroup: return gWorld.GetCurrentPlayer() != NULL ? Handle(gWorld.GetCurrentPlayer()->mActiveGroup) : 0;
-    case EeFixtureOp::FxGroupUnitCount: return As<EEGroup>(c->h)->GetNumUnits();
-    case EeFixtureOp::FxGroupUnit: return Handle(As<EEGroup>(c->h)->GetUnit((unsigned long)i[0]));
+    case EeFixtureOp::FxGroupUnitCount: return ee_units_group_len(As<EEGroup>(c->h));
+    case EeFixtureOp::FxGroupUnit: return Handle(static_cast<EEComplexUnit*>(ee_units_group_unit(As<EEGroup>(c->h), (unsigned long)i[0])));
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
@@ -374,8 +376,12 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmTownHullCount: return ((EETown*)p)->GetHullPointCount();
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
-    case O::DmCpDump: EECPOutOfSynchDump((FILE*)a[0]);
+    case O::DmCpDump: {   // the computer players' parts (ee_ai next_trace.rs)
+        std::string theText;
+        ee_ai_out_of_synch_dump(&theText);
+        fputs(theText.c_str(), (FILE*)a[0]);
         break;
+    }
     case O::DmCxCommand: return CX->mCommand ? (long)CX->mCommand->mType : -1L;
     case O::DmCxWpCount: return CX->mWaypoints.size();
     case O::DmCxFrame: return (unsigned long)CX->mPhysicalModel.GetFrame();
@@ -387,8 +393,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCxContactHead: return P64(CX->mContacts.mHead);
     case O::DmNodeNext: return P64(((UListNode<EEComplexUnit*>*)p)->mNext);
     case O::DmNodeUnitId: return ((UListNode<EEComplexUnit*>*)p)->mData != NULL ? (unsigned long)((UListNode<EEComplexUnit*>*)p)->mData->GetUnitID() : 0UL;
-    case O::DmCxAeCount: return CX->mAreaEffects.mItems.size();
-    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mItems.size();
+    case O::DmCxAeCount: return CX->mAreaEffects.mCount;
+    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mCount;
     case O::DmCxAffectingUnitId: return CX->mAffectingAreaEffects.mItems[a[0]]->mUnit != NULL ? (unsigned long)CX->mAffectingAreaEffects.mItems[a[0]]->mUnit->GetUnitID() : 0UL;
     case O::DmCxSize: return sizeof(EEComplexUnit);
     case O::DmUnitSize: return sizeof(EEUnit);
@@ -632,7 +638,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::OptionsPlayerB36: return gWorld.mGameOptions.mPlayers[a[0]].mB36;
     case O::PlayerResourceCap: return PL->mResourceCaps[a[0]];
     case O::PlayerEnemy: return (long)PL->mEnemies[a[0]];
-    case O::PlayerPurchasedUpgrades: return PL->mCivilization.mPurchasedUpgrades.size();
     // the ghosts
     case O::GhostsChanged: gGhostUnitsChanged = true;
         break;
@@ -774,12 +779,7 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::ListDataEquals: return LBS->GetData((unsigned long)a[0]) == s;
     case O::ProcessEventOn: return ((UIEvent*)p)->ProcessEvent((UIForm*)a[0], (UIControl*)a[1]);
     case O::CivTimer: return EEProcessTimerExpired();
-    case O::CivPurchasedCount: return CV->mPurchasedUpgrades.size();
-    case O::CivPurchasedAt: return (unsigned long)CV->mPurchasedUpgrades[a[0]];
-    case O::CivDeferredCount: return CV->mDeferredUpgrades.size();
-    case O::CivDeferredAt: return (unsigned long)CV->mDeferredUpgrades[a[0]];
     case O::EditorCivilization: return P64(&ED->mC1A0);
-    case O::PlayerCivilization: return P64(&PL->mCivilization);
     case O::CivSave: return CivBuilderSaveCivilization(UString(s), a[0] != 0);
     case O::CivLoad:
         return EELoadCivilization(UString(s), EEGetCivilizationDirectory(true), *(UWideString*)a[0],
@@ -832,7 +832,6 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();
-    case O::CivName: return (sText = (const char*)CV->mName).c_str();
     case O::WideText: return (sText = (const char*)*(UWideString*)p).c_str();
     case O::EditorSaveName:
         return (sText = (const char*)GetSaveTextName(UString("EEQuickSave") + gScenarioExtension, true)).c_str();

@@ -116,8 +116,6 @@ pub const EE_UNITS_PLAYER_EXTRA_POPULATION: i32 = 11;
 pub const EE_UNITS_PLAYER_POPULATION_LIMIT: i32 = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 pub const EE_UNITS_PLAYER_HERO_COUNT: i32 = 13;
-/// `gWorld.mGameOptions.mIsScenarioGame`
-pub const EE_UNITS_PLAYER_SCENARIO: i32 = 14;
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 pub const EE_UNITS_PLAYER_CAN_AFFORD: i32 = 15;
 /// the reason text `i[1]` (1 the maximum built, 2 the hero limit, 3 the population limit, 4 the construction's
@@ -434,7 +432,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             self.reason(reason, REASON_MAXIMUM_BUILT);
                         }
                     }
-                    if allowed && class.hero && self.h.ask(EE_UNITS_PLAYER_SCENARIO, &[]) == 0 && wonder_mode != 0 {
+                    if allowed
+                        && class.hero
+                        && !crate::world::view::world_options(false).mIsScenarioGame
+                        && wonder_mode != 0
+                    {
                         let heroes = |me: &mut Self, a: bool, b: bool| {
                             me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as c_long
                         };

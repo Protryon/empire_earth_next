@@ -179,18 +179,16 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
     case EE_AI_UNITS_HOST_DETACH:
         me->DetachUnitFromAI((EEComplexUnit*)(uintptr_t)a);
         return 0;
-    case EE_AI_UNITS_HOST_TRACE_ON:
-        return gCPTraceOn ? 1 : 0;
     case EE_AI_UNITS_HOST_IS_HUMAN:
         return ((EEPlayer*)(uintptr_t)a)->IsHuman() ? 1 : 0;
     case EE_AI_UNITS_HOST_GATHER_GOAL:
         return (int64_t)(uintptr_t)EEGatherGoalCast(((EEComplexUnit*)(uintptr_t)a)->GetGoalState());
     case EE_AI_UNITS_HOST_GATHER_RESOURCE:
         return (int64_t)(uintptr_t)static_cast<RTSUnit*>(reinterpret_cast<EEUGRust*>((uintptr_t)a)->GetGatherResource());
-    case EE_AI_UNITS_HOST_GROUP_CLEAR: me->mActiveGroup->Clear();
+    case EE_AI_UNITS_HOST_GROUP_CLEAR: ee_units_group_do(me->mActiveGroup, 2, NULL);
         return 0;
     case EE_AI_UNITS_HOST_SELECT_ADD:
-        me->mActiveGroup->Add((EEComplexUnit*)(uintptr_t)a);
+        ee_units_group_do(me->mActiveGroup, 0, (EEComplexUnit*)(uintptr_t)a);
         return 0;
     case EE_AI_UNITS_HOST_EXEC_RUN: EECPUnitsExec((unsigned char)a, *(const EeAiUnitsMessage*)outRecord, (unsigned char)b);
         return 0;
@@ -226,8 +224,6 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return me->CanProduce((long)a, (long)b, 1, c != 0, 3, NULL) ? 1 : 0;
     case EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS:
         return (int64_t)(uintptr_t)gUnitClassTable[(long)a]->mImprovements;
-    case EE_AI_UNITS_HOST_IMPROVE_MAX:
-        return ((EeDataUpgradeFields*)(uintptr_t)a)->mMaxLevel;
     case EE_AI_UNITS_HOST_IMPROVE_FACTOR: *(float*)outRecord = ((EeDataUpgradeFields*)(uintptr_t)a)->mFactors[(long)b].mScale;
         return 0;
     case EE_AI_UNITS_HOST_IMPROVE_LEVEL:
@@ -257,14 +253,6 @@ extern "C" int64_t ee_ai_units_host_cpp(int32_t inOp, void* inPlayer, int64_t a,
         return EEDoesWallGateFitOnUnit((EEComplexUnit*)(uintptr_t)a, (long)b, (long)c, sGateUnits = std::vector<EEUnit*>()) ? 1 : 0;
     case EE_AI_UNITS_HOST_GATE_WALL:
         return ((EEUnit*)(uintptr_t)a)->GetUnitClass()->GetIsWall() && ((EEUnit*)(uintptr_t)a)->GetHitPoints() > 0 && ((EEUnit*)(uintptr_t)a)->mPlayer == me && ((EEUnit*)(uintptr_t)a)->GetComplexUnit() != NULL && ((EEUnit*)(uintptr_t)a)->GetComplexUnit()->GetIsBuilt() ? 1 : 0;
-    case EE_AI_UNITS_HOST_T_DEATHMATCH:
-        return ee_cp_pl_is_deathmatch((uint64_t)(uintptr_t)static_cast<EEPlayer*>(me)) ? 1 : 0;
-    case EE_AI_UNITS_HOST_T_RESOURCES:
-        return gWorld.mGameOptions.mResources;
-    case EE_AI_UNITS_HOST_T_EPOCH_START:
-        return gWorld.mGameOptions.mEpochStart;
-    case EE_AI_UNITS_HOST_T_EPOCH_END:
-        return gWorld.mGameOptions.mEpochEnd;
     case EE_AI_UNITS_HOST_T_SPACE:
         return gWorld.mMap != NULL && gWorld.mMap->mTerrainMesh.GetIsSpaceMap() ? 1 : 0;
     case EE_AI_UNITS_HOST_T_POP_LIMIT:

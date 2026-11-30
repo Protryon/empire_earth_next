@@ -25,7 +25,6 @@ pub const EE_AI_NEXT_HOST_SET_LOCATION: i32 = 65;
 pub const EE_AI_NEXT_HOST_SIM_FIRST_UNIT: i32 = 69;
 pub const EE_AI_NEXT_HOST_SIM_NEXT_UNIT: i32 = 70;
 pub const EE_AI_NEXT_HOST_SIM_CHECKSUM: i32 = 71;
-pub const EE_AI_NEXT_HOST_SIM_TICK: i32 = 72;
 pub const EE_AI_NEXT_HOST_SIM_SEED: i32 = 73;
 pub const EE_AI_NEXT_HOST_SIM_INPUTS: i32 = 74;
 /// player `a`'s `GetNearestArea(EETileCoordinate(b, c), true)` (an `EEAIArea*`)
@@ -103,7 +102,13 @@ pub(super) unsafe fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *
                 count = count.wrapping_add(1);
                 u = cpp(EE_AI_NEXT_HOST_SIM_NEXT_UNIT, me, u, 0, 0, null);
             }
-            *out64 = cpp(EE_AI_NEXT_HOST_SIM_TICK, me, 0, 0, 0, null);
+            // gPhysics->mCurrentTick
+            *out64 = {
+                let t = crate::world::WorldRead::begin();
+                crate::world::WorldView::global(&t)
+                    .and_then(|w| w.physics())
+                    .map_or(0, |r| crate::world_field!(r, mCurrentTick) as i64)
+            };
             *out64.add(1) = count as i64;
             *out64.add(2) = units as i64;
             *out64.add(3) = cpp(EE_AI_NEXT_HOST_SIM_SEED, me, 0, 0, 0, null);
