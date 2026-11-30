@@ -2669,9 +2669,7 @@ unsafe fn dispatch(cx: &Cx, o: *mut c_void, call: EeWonCcCall, a: isize, b: isiz
             }
             C::SetDesiredSize => cfg().set_desired_size(cx),
             C::PostParse => cfg().set_desired_size(cx),
-            C::HandleInstruction | C::HandleInstructionBase => {
-                put(a, cfg().handle_instruction(cx, b, bytes(c, d))?)
-            }
+            C::HandleInstruction | C::HandleInstructionBase => put(a, cfg().handle_instruction(cx, b, bytes(c, d))?),
             C::GetComponentConfig => put(a, cfg().component_config(cx, &text_units(b), c != 0)?),
             C::ChildComponent => put(a, cfg().child_component(cx, txt())),
             C::ReadComponentConfig => put(a, cfg().read_component_config(cx)?),
