@@ -7,7 +7,7 @@
 //! `ee_base::math`'s mirrors). The frame (the drawn position, the save-under records, the pointer slots) was Rust
 //! already (ee_render gfx mouse_frame.rs); the move's arithmetic too (gfx mouse.rs). Every other C++ call (the
 //! screen, the surfaces, the file system, the input devices) is a one-statement shim ([`MouseCpp`]); the surface
-//! reads are `RTSGraphics.cpp`'s (graphics.rs).
+//! reads are `EEGraphics.cpp`'s (graphics.rs).
 
 use core::ffi::{c_char, c_long, c_ulong, c_void};
 use core::ptr::{addr_of, read_volatile};

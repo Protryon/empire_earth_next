@@ -14,7 +14,7 @@
 #include "rust/game/physics.h"
 
 class FSFile;
-class RTSGraphics;
+class EEGraphics;
 class EEGraphics;
 class EEUnit;
 class EEComplexUnit;
@@ -37,7 +37,7 @@ struct EEPUnitSwap {
 class RTSPhysics : public EeRtsPhysicsFields {   // RTSPhysics.cpp, ctor 0x161041 (asserts lines 0x31..0x52)
 public:
     // 0x161041 (EEPhysics passes its graphics and timer, then 1, 0xf; argument names are provisional)
-    RTSPhysics(RTSGraphics* inGraphics, EeTimeTimer* inTimer, long inDefaultTicksPerSecond, long inThreadPriority) : mRandom(1) { ee_rts_physics_construct(this, inGraphics, inTimer, inDefaultTicksPerSecond, inThreadPriority); }
+    RTSPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer, long inDefaultTicksPerSecond, long inThreadPriority) : mRandom(1) { ee_rts_physics_construct(this, inGraphics, inTimer, inDefaultTicksPerSecond, inThreadPriority); }
     // the saved physics state (EEPMultiplayerHelper's Load/Save pass their arguments on)
     // +0x00 0x16130d
     virtual long Load(unsigned long, unsigned long, FSFile& inFile) { return ee_rts_physics_load(this, &inFile); }

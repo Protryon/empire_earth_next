@@ -82,7 +82,7 @@
 #include "ee/EEPGSFormManager.h"
 #include "ee/EECheatCodes.h"
 #include "ee/EEUnit.h"
-#include "ee/EERenderObject.h"
+#include "ee/EEGraphics.h"
 #include "ee/EEFormation.h"
 #include "ee/EEScreensShims.h"
 #include "gx/GX.h"   // GXGameSize
@@ -537,7 +537,6 @@ extern "C" void ee_screenscpp_archive_set(uintptr_t inArchive, uintptr_t inSpec)
 { reinterpret_cast<FSArchive*>(inArchive)->SetArchive(*S(inSpec)); }
 extern "C" void ee_screenscpp_data_add_archive(uintptr_t inArchive)
 { gDataPath->AddArchive(*reinterpret_cast<FSArchive*>(inArchive), true); }
-extern "C" void ee_screenscpp_set_data_paths() { ee_gamecpp_startup_set_data_paths(); }
 extern "C" void ee_screenscpp_archive_delete(uintptr_t inArchive) { delete reinterpret_cast<FSArchive*>(inArchive); }
 extern "C" uintptr_t ee_screenscpp_header_new() { return (uintptr_t)new EEPSaveGameHeader; }
 extern "C" void ee_screenscpp_header_delete(uintptr_t inHeader)
@@ -622,7 +621,6 @@ extern "C" float ee_screenscpp_hot_key_unit_z(uint32_t inIndex)
 extern "C" void ee_screenscpp_set_camera_following(bool inFollowing) { gCameraFollowing = inFollowing; }
 extern "C" void ee_screenscpp_hot_key_delete(uintptr_t inKey) { delete reinterpret_cast<UIHotKey*>(inKey); }
 extern "C" void ee_screenscpp_ghosts_lock_enter() { gWorld.mGhostUnitsLock->Enter(); }
-extern "C" void ee_screenscpp_world_clear_ghosts() { ee_gamecpp_world_clear_ghosts(&gWorld); }
 extern "C" void ee_screenscpp_ghosts_lock_leave() { gWorld.mGhostUnitsLock->Leave(); }
 extern "C" int32_t ee_screenscpp_spec_delete_file(uintptr_t inSpec) { return (int32_t)S(inSpec)->Delete(); }
 extern "C" void ee_screenscpp_spec_create(uintptr_t inSpec) { S(inSpec)->Create(); }
@@ -810,7 +808,6 @@ extern "C" uint32_t ee_screenscpp_gv_rasterizer_count() { return (uint32_t)GERas
 extern "C" bool ee_screenscpp_gv_rasterizer_is_current(uint32_t inIndex)
 { return GERasterizer::GetRasterizer(inIndex) == gRasterizer; }
 extern "C" uint32_t ee_screenscpp_gv_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
-extern "C" bool ee_screenscpp_gv_not_korean() { return ee_gamecpp_prefs_is_not_korean(); }
 extern "C" int32_t ee_screenscpp_gv_pgs_page()
 { return (int32_t)gGamePreferences.GetSettings().mLastOpenPostGameStatsPage; }
 extern "C" bool ee_screenscpp_gv_pgs_screenshots() { return gGamePreferences.GetSettings().mTakeEndGameScreenshots; }
@@ -898,7 +895,6 @@ extern "C" void ee_screenscpp_sc_hk_group_button(uintptr_t inForm, uint32_t inCo
 extern "C" void ee_screenscpp_sc_cl_unpause() { gWorld.UnpauseGame(); }
 extern "C" void ee_screenscpp_sc_mg_set_ui_state(uintptr_t inForm, int32_t inState)
 { MGF(inForm)->SetUIState((long)inState); }
-extern "C" uint32_t ee_screenscpp_sc_mg_show_dialog() { return (uint32_t)ee_physics_post(gPhysics, 0x508); }
 extern "C" void ee_screenscpp_sc_mg_entity_group(uintptr_t inForm, uint32_t inGroup)
 { MGF(inForm)->SetEntityGroup((long)inGroup); }
 extern "C" void ee_screenscpp_sc_mg_set_hidden_mode(uint32_t inMode) { gHiddenUnitsMode = (long)inMode; }
@@ -920,7 +916,6 @@ extern "C" void ee_screenscpp_sc_cam_scroll(float inX, float inY) { gWorld.mCame
 extern "C" void ee_screenscpp_sc_cam_reset_zoom() { gWorld.mCameraControl.ResetZoom(); }
 extern "C" void ee_screenscpp_sc_cam_changed() { ee_app_camera_set_changed(&gWorld.mCameraControl); }
 extern "C" void ee_screenscpp_sc_cam_set_zoom(float inZoom) { gWorld.mCameraControl.SetZoom(inZoom); }
-extern "C" float ee_screenscpp_sc_cam_cos(float inAngle) { return ee_ge_um_cos(inAngle); }
 extern "C" void ee_screenscpp_sc_pgs_set_r(uint32_t inIndex, float inValue) { EEScratch<float[4]>(kScratchPgsRectangle)[inIndex & 3] = inValue; }
 extern "C" void ee_screenscpp_sc_pgs_apply_r(uintptr_t inForm, uint32_t inControl)
 { F(inForm)->GetControl(inControl)->SetRectangle(GERectangle(EEScratch<float[4]>(kScratchPgsRectangle)[0], EEScratch<float[4]>(kScratchPgsRectangle)[1], EEScratch<float[4]>(kScratchPgsRectangle)[2], EEScratch<float[4]>(kScratchPgsRectangle)[3])); }
@@ -950,7 +945,6 @@ extern "C" void ee_screenscpp_sc_dsu_sound10() { EEScratch<EESoundObject*>(kScra
 extern "C" bool ee_screenscpp_sc_dsu_has_sound() { return EEScratch<EESoundObject*>(kScratchDebugSound) != NULL; }
 extern "C" void ee_screenscpp_sc_dsu_volume(float inVolume) { EEScratch<EESoundObject*>(kScratchDebugSound)->SetVolume(inVolume); }
 extern "C" void ee_screenscpp_sc_won_net_clear() { gWonNet = NULL; }
-extern "C" void ee_screenscpp_sc_won_net_delete(uintptr_t inWon) { ee_won_wonnet_free(reinterpret_cast<EeWonNet*>(inWon)); }
 extern "C" void ee_screenscpp_sc_send_player_information(uint32_t inA, uint32_t inB, int32_t inValue)
 { gCommunications->ProcessGuaranteedLocalUserInput(new EEMRecord(kMessagePlayerInformation, {(long)inValue, (long)inA, 0.0f, (long)inB}), kSlotNone); }
 extern "C" void ee_screenscpp_sc_send_game_option(int32_t inOption, int32_t inValue)
@@ -1090,7 +1084,6 @@ extern "C" void ee_screenscpp_rc_music_stop() { gMusicManager->Stop(); }
 extern "C" void ee_screenscpp_rc_mouse_sensitivity(float inValue) { gMouse->SetSensitivity(inValue); }
 extern "C" void ee_screenscpp_rc_apply_port() { EEApplyPortSettings(gGamePreferences.GetSettings()); }
 extern "C" void ee_screenscpp_rc_mip_filter(uint32_t inMode) { ee_ge_texman_update_mip_filter(gTextureManager->mRust, (unsigned long)(inMode)); }
-extern "C" void ee_screenscpp_rc_texture_resolution(int32_t inValue) { ee_gamecpp_prefs_texture_resolution((long)(inValue)); }
 extern "C" void ee_screenscpp_rc_ambient(bool inEnabled) { gAmbientSoundManager.SetEnabled(inEnabled); }
 extern "C" uint32_t ee_screenscpp_rc_display_rasterizers() { return (uint32_t)gDisplayRasterizers.size(); }
 extern "C" uint32_t ee_screenscpp_rc_display_screens(uint32_t inRasterizer)
@@ -1099,7 +1092,6 @@ extern "C" void ee_screenscpp_rc_external_lobby() { EEStartExternalLobby(); }
 extern "C" void ee_screenscpp_rc_start_editor(uintptr_t inManager)
 { static_cast<EEUIManager*>(reinterpret_cast<UIManager*>(inManager))->StartScenarioEditor(); }
 extern "C" void ee_screenscpp_rc_forget_main_form() { gSavedMainGameForm = NULL; }
-extern "C" void ee_screenscpp_rc_show_single_player() { ee_gamecpp_startup_data_paths(); }
 extern "C" void ee_screenscpp_rc_campaign_all_open(bool inOpen)
 { EECampaignFormManager::Get()->mAllScenariosOpen = inOpen; }
 extern "C" void ee_screenscpp_rc_save_send() { ee_screens_save_send(EEScratch<UIForm*>(kScratchSaveObject)); }
@@ -1123,7 +1115,6 @@ extern "C" uint32_t ee_screenscpp_rc_le_rule(uint32_t inWhich, uint32_t inArg)
 { return EEScreensLobbyRule(inWhich, inArg); }
 extern "C" void ee_screenscpp_rc_go_request_pause()
 { gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone); }
-extern "C" void ee_screenscpp_rc_go_exit() { ee_gamecpp_exit_game(); }
 
 // TEST ONLY: the world lock, for the SGVW trace's note of the reading thread's holds (ee_game screens/sgvw.rs)
 extern "C" const void* ee_screenscpp_sgvw_world_lock() { return gWorld.mLock; }

@@ -28,11 +28,11 @@ public:
     // inline: the 3D effects load the parameters as values (provisional name)
     float GetParam2() const { return this->mParam2; }
     // the unit EEGraphicEffect.cpp (0xd6bed..0xd72c1); the ctor copies a database record
-    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
+    EEGraphicEffect(const EeDataGraphicEffectFields& inFields, EEGraphicObject* inGraphicObject) : EEMedia(EE_MEDIA_KIND_EFFECT), EeDataGraphicEffectFields(inFields), mGraphicObject(inGraphicObject) {  }
     // ??_G 0xd6e5d (EEMedia's adjusting thunk 0xd726c), dtor 0xd6e79
     virtual ~EEGraphicEffect() {  }
-    virtual long LoadMedia();               // EEMedia +0x04 0xd72a9
-    virtual long UnloadMedia();             // EEMedia +0x08 0xd72b6
+    long LoadMedia();                       // EEMedia +0x04 0xd72a9
+    long UnloadMedia();                     // EEMedia +0x08 0xd72b6
     static long LoadTable(FSFile* inFile);  // 0xd6e9e (db\dbgfxeffects.dat)
     static void SortMediaByKind();
     void Load(bool inIsOnDemand);           // 0xd7100 (counts a use at +0x80) (provisional name)
