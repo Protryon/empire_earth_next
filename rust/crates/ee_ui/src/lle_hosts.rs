@@ -317,7 +317,7 @@ unsafe fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, 
 /// # Safety
 /// The host contract.
 #[cfg(not(any(test, feature = "no_cpp")))]
-unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
+unsafe fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: *mut f32) -> isize {
     use crate::formobj::EeUiFormCall as F;
     // the form a's non-virtual calls (chains.rs), its virtual RelayoutForm a shim
     let call = match b {
@@ -327,7 +327,13 @@ unsafe fn mgr_form_rect_call(o: *mut c_void, a: isize, b: isize, c: isize, d: is
         3 => {
             // SAFETY: the contract: `a` a live form, `f` its rectangle
             unsafe {
-                crate::formobj::ee_ui_form_virtual(a as *mut c_void, crate::formobj::EeUiFormSlot::RelayoutForm, 0, 0, f)
+                crate::formobj::ee_ui_form_virtual(
+                    a as *mut c_void,
+                    crate::formobj::EeUiFormSlot::RelayoutForm,
+                    0,
+                    0,
+                    f,
+                )
             };
             return 0;
         }

@@ -670,18 +670,25 @@ impl EeUiForm {
     }
 
     /// A once-virtual member by the form's kind: the game's kinds' override (registered), else the base's.
-    pub fn virt(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+    ///
+    /// # Safety
+    /// `f` NULL or four live floats; `a`, `b` as the slot says.
+    pub unsafe fn virt(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
         let kind = self.kind.get();
         if kind != EeUiFormKind::Plain {
             if let Some(v) = FORM_KINDS.get().and_then(|g| g(kind, self.host.obj, slot, a, b, f)) {
                 return v;
             }
         }
-        self.base(slot, a, b, f)
+        // SAFETY: the contract
+        unsafe { self.base(slot, a, b, f) }
     }
 
     /// The base class's (`UIForm::`) once-virtual member.
-    pub fn base(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+    ///
+    /// # Safety
+    /// As [`EeUiForm::virt`].
+    pub unsafe fn base(&self, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
         use EeUiFormCall as C;
         use EeUiFormSlot as S;
         let call = match slot {
@@ -738,7 +745,8 @@ impl EeUiForm {
             #[cfg(not(test))]
             {
                 let mut f = rect_buf(r);
-                self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr());
+                // SAFETY: four live floats
+                unsafe { self.virt(EeUiFormSlot::DrawBackground, 0, 0, f.as_mut_ptr()) };
             }
             i += 1;
         }
@@ -1263,7 +1271,10 @@ impl EeUiForm {
                 #[cfg(test)]
                 self.op(Op::FormVirtHelpLocation, 0, 0);
                 #[cfg(not(test))]
-                self.virt(EeUiFormSlot::SetHelpTextPopupLocation, 0, 0, core::ptr::null_mut());
+                // SAFETY: no floats read
+                unsafe {
+                    self.virt(EeUiFormSlot::SetHelpTextPopupLocation, 0, 0, core::ptr::null_mut())
+                };
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollStop, poll, 0);
                 let label = self.with(|s| s.help_label);
@@ -2061,7 +2072,13 @@ pub unsafe extern "C" fn ee_ui_form_kind(form: *const EeUiForm) -> EeUiFormKind 
 /// # Safety
 /// `cpp` a live form; `f` NULL or four live floats; `a`, `b` as the slot says.
 #[no_mangle]
-pub unsafe extern "C" fn ee_ui_form_virtual(cpp: *mut c_void, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+pub unsafe extern "C" fn ee_ui_form_virtual(
+    cpp: *mut c_void,
+    slot: EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> isize {
     let o = crate::direct::find(crate::direct::Kind::Form, cpp) as *const EeUiForm;
     if o.is_null() {
         return 0;
@@ -2077,7 +2094,13 @@ pub unsafe extern "C" fn ee_ui_form_virtual(cpp: *mut c_void, slot: EeUiFormSlot
 /// # Safety
 /// As [`ee_ui_form_virtual`] (`form` the C++ form's `mRust`).
 #[no_mangle]
-pub unsafe extern "C" fn ee_ui_form_base(form: *const EeUiForm, slot: EeUiFormSlot, a: isize, b: isize, f: *mut f32) -> isize {
+pub unsafe extern "C" fn ee_ui_form_base(
+    form: *const EeUiForm,
+    slot: EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> isize {
     let mut z = [0.0f32; 4];
     let f = if f.is_null() { z.as_mut_ptr() } else { f };
     // SAFETY: the contract
