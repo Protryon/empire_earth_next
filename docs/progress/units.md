@@ -786,7 +786,55 @@ capture-record diff against batch 34's EE-SIM); gates.sh GATES PASS (tour; ai-ga
 alone it passes: 4000 sequences, 0 mismatches). Not run (lane
 check set): effects, calamity, space, app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
 
+## Round 18 (branch `rust-units18`, from round 17's tip 75ad0ff2a with origin/rust ce1ef80f7, then 622ecc854 and 4b8d3fef7, 2026-11-29)
+
+The brief asked for whole classes (no folds). EEComplexDoppelganger.cpp was the first; it went from 413 to 163
+lines but is not deleted. EEGroup, EEGhostUnit/EECombatGoals and EEUnitAI were not reached.
+
+| Commit | What |
+|---|---|
+| c83726655, 5a9d3f7fe, 22e2deed6, f2bc877a8 (A) | EEComplexUnit's containers as Rust-owned arrays in `EeUnitsComplexUnitFields` (ee_sim world unit_arrays.rs: pointer, count, capacity): mCargo, mBuildQueue, mHeldUnits, mUnitVariables, mBoundedPathTiles, mCitizenBuildQueue and mIgnoredTargets (the two deques: push_front an insert at 0, same order); ~EEComplexUnit out of line frees them; the layout entries complex_cargo, build_queue, held_units, unit_variables, bounded_path_tiles gone; every host case on them answered in Rust; other lanes' readers `.mData[i]` / `.mCount` |
+| 5ddcaae03 (A) | fix: the citizen queue's find over the array (it asked for a host case that had gone; the oracle diverged) |
+| 677878efd (A) | ten repair/FinishLoad statements that were one Rust call answered in Rust |
+| 1d6d06a51 (B) | ee_sim world game_hooks.rs (ee_game registers `g_world_unit`, the after-load fixups and the loading-scenario flag in `ee_rust_init`); EEUnitFile and EEUnitSaveOperation in Rust (units unit_file.rs: the math parts through ee_render's codecs, the waypoints, goal queues, path goal, effect handles, turret angles); the loaded contacts and live-state fixups Rust state (dop_contacts.rs); `EEComplexDoppelganger::mTransformation` in its record; the dop host's world-unit, base Load/Save/Initialize/Clear/Repair and transformation cases and the dm host's file cases answered in Rust |
+| 277010a89 (B) | the doppelgangers' foundation and tile cases in Rust |
+| 0c5a49f6f | EEDoppelgangerManager devirtualized (class families: its only virtual was the destructor) |
+| 53224857e | fix: ResetEEComplexUnit's record reset kept the containers (it zeroed them: the unit variables lost their three slots, every campaign scenario's load panicked; the arrays leaked) |
+
+Measures (port_metrics) against origin/rust 4b8d3fef7 (which carries round 17): **cpp_lines -336** (63,555 -> 63,219),
+compiled files 76 -> 76, code -288, shim -222, logic -66, classes -1, extern_c +3, rust_hdrs 0, unsafe +32, layout -34,
+Rust lines +1,442. EEComplexUnit's layout entries 12 -> 7. No test driver deleted (the doppelgangers have none).
+Targets not met: -1,500 C++ lines, EEComplexDoppelganger.cpp and EEGroup.cpp deleted, 6 or fewer layout entries.
+
+Families: EEDoppelgangerManager devirtualized (-10 lines). EEDoppelganger -> EEComplexDoppelganger not reached.
+
+Fork A's 5a9d3f7fe and 22e2deed6 have a save-view bug fixed in f2bc877a8 (an unimported constant made a match arm
+catch every op): don't bisect save/load into them.
+
+Gates on 53224857e (origin/rust 4b8d3fef7 merged): both builds (`--sim`, the test profile) 0/0; headers current (382);
+resurrect_check PASS on each origin/rust merge; oracle seeds 2-7 identical to ref18 (round 17's tip with ce1ef80f7);
+scenario_check 28/28 (0/28 before 53224857e: the record reset's zeroed arrays); won_host_coverage PASS; saveload matrix
+PASS but the oracle game's 1000 s load, which was killed by the lead while clearing a stopped chain's processes, and
+passes alone (identical, 1943 ticks); captures oracle, late, units, groups, placement, transport and missile (combat's
+ignored targets moved) PASS; gates.sh GATES PASS (tour; ai-game units [5, 33, 33], alive_computers [2, 3], classic_lua
+twice; lan-game); `rust_build.py gate` PASS; xbuild wontest PASS. Not run (lane check set): effects, calamity, space,
+app, scenario captures, plain saveload, sim_editor, eedata, the harness tours.
+
 ## What is left (behaviour)
+
+- **Round 18's measure**: EEComplexDoppelganger.cpp 413 -> 163 lines, not deleted. Left in it: the model's data
+  (EEGraphicObject/GEModel: parts, frames, tag points, media index, Load/UnloadMedia), the turret angles' new[] and
+  delete[], EEUnit's RepairPointers/FinishLoad and the goals' virtual RepairPointers, IsLandBuilding, the technology
+  node, the ghost lookup, other lanes' C++ (AddWonder, gDataPreLoading's post-loads, UnloadUnitClassMedia,
+  EEUnitBehavior, the area-effect lists, the mesh height), the manager's UMemoryPools, the FSRestorable push, the tile's
+  doppelganger vector, the minimap, and EEDoppelganger's four bodies. A Rust view of EEGraphicObject and IsLandBuilding
+  in Rust would free most of it. EEComplexUnit's layout entries 12 -> 7 (left: location, goal_queues, waypoints,
+  contacts head and count, scale, frame; mWaypoints and mGoalQueues not moved). Not reached: EEGroup.cpp (its host
+  cases call the formations, the continent manager, the UI, the calamity classes, EEUGRust::NewLoad and other lanes'
+  C++; `game_hooks::world_unit` now answers its WORLD_UNIT case), EEGhostUnit/EECombatGoals, EEUnitAI/EEUGRust, fork
+  B's 18 skipped cases of round 17, the CreateUnitEffect cases (game_hooks.rs is the way in: ee_game registers what
+  ee_sim needs), the has_action/find_action duplicate. Class families: EEDoppelgangerManager devirtualized; the
+  doppelgangers, EEGhostUnit, the calamity classes and the unit functors not reached.
 
 - **Round 17's measure**: no class's C++ went whole: the hosts' remaining cases call other lanes' C++ (effects,
   players, the world, the map, the sounds, the UI, the continent manager's C++ calls, the model's parts), or pass C++
