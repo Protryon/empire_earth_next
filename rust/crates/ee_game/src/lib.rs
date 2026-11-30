@@ -319,6 +319,9 @@ pub unsafe extern "C" fn ee_rust_init(log: unsafe extern "C" fn(line: *const c_c
     // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);
+    // the game's control kinds' overrides (ee_ui controlobj.rs EeUiControlKind: the shells', screens list_kinds.rs)
+    #[cfg(not(test))]
+    ee_ui::controlobj::register_control_kinds(screens::list_kinds::control_virt);
     // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
     ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
         new: tech_tree::objects::player_tree_new,

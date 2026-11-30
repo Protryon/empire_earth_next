@@ -134,6 +134,9 @@ pub(crate) fn form_virt(
     extern "C" {
         fn ee_screenscpp_form_kind(form: *mut c_void, kind: K, slot: S, a: i64, b: i64, f: *mut f32) -> i64;
     }
+    if kind == K::MainGame {
+        return main_game_slot(form, slot);
+    }
     let over = match kind {
         K::MainGame => matches!(
             slot,
@@ -157,4 +160,90 @@ pub(crate) fn form_virt(
     };
     // SAFETY: the live form of the kind's class; f four live floats (ee_ui_form_virtual's)
     over.then(|| unsafe { ee_screenscpp_form_kind(form, kind, slot, a as i64, b as i64, f) } as isize)
+}
+
+/// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,
+/// `UISlider::ChangeRange`, `UIEditBox::ProcessEnterKey` and `UIControl::SetDirty` are plain members that ask the
+/// control's kind, ee_ui controlobj.rs `EeUiControlKind`): the upgrade buttons' `SetDirty`, and a shell's are its
+/// Rust kind's when its override mask has them; whether the override ran (else the toolkit class's body runs).
+#[cfg(not(test))]
+pub(crate) fn control_virt(
+    kind: ee_ui::controlobj::EeUiControlKind,
+    control: *mut c_void,
+    slot: ee_ui::controlobj::EeUiControlSlot,
+    a: isize,
+) -> bool {
+    use crate::screens::shells as sh;
+    use ee_ui::controlobj::EeUiControlKind as K;
+    use ee_ui::controlobj::EeUiControlSlot as S;
+    if slot == S::SetDirty && kind.is_a(K::Upgrade) {
+        crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(control as usize, a != 0);
+        return true;
+    }
+    if !kind.is_shell() {
+        return false;
+    }
+    let v = match slot {
+        S::Check => sh::EE_SCREENS_SV_CHECK,
+        S::UnCheck => sh::EE_SCREENS_SV_UNCHECK,
+        S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
+        S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
+        S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
+        S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
+    };
+    crate::screens::shells_ffi::virt_of(control, v, a as i64, 0).is_some()
+}
+
+/// The main game form's (`EEUIFMainGame`) members by slot, on a fresh call record (`EEUIFMGFormCall(this)`: the form,
+/// the other objects NULL, three empty strings); `None` for the slots it does not override (UIForm's run).
+#[cfg(not(test))]
+fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Option<isize> {
+    use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
+    use crate::screens::main_form as mf;
+    use crate::screens::main_form_ffi::{ee_screens_main_form_copy_data, ee_screens_main_form_member};
+    use core::ffi::c_long;
+    use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
+    use ee_ui::formobj::EeUiFormSlot as S;
+    let which = match slot {
+        S::Activate => mf::EE_SCREENS_MF_DO_ACTIVATE,
+        S::Deactivate => mf::EE_SCREENS_MF_DO_DEACTIVATE,
+        S::UpdateKeyboard => mf::EE_SCREENS_MF_DO_KEYBOARD,
+        S::UpdateMouse => mf::EE_SCREENS_MF_DO_MOUSE,
+        S::Close => mf::EE_SCREENS_MF_DO_CLOSE,
+        S::DrawPolygons => mf::EE_SCREENS_MF_DO_DRAW,
+        S::Open => mf::EE_SCREENS_MF_DO_OPEN,
+        S::CopyData => 0,
+        // the form's destructor body (its actions, groups, poll and unit hack)
+        S::Destroy => {
+            crate::screens::hud_bodies_ffi::ee_screens_mfb_destroy(form as usize);
+            return Some(0);
+        }
+        // (an empty `ret` in the original)
+        S::SetHelpTextPopupLocation => return Some(0),
+        _ => return None,
+    };
+    // the keyboard mode of the form's interface state (`mKeyboardModes[mUIState]`)
+    let a = if slot == S::UpdateKeyboard {
+        // SAFETY: the live main form's record
+        crate::screens::main_form_fields::record(form)
+            .map_or(0, |r| unsafe { (*r).mKeyboardModes.get((*r).mUIState as usize).copied().unwrap_or(0) as i64 })
+    } else {
+        0
+    };
+    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
+    // SAFETY: an all-NULL objects record is the C++ constructor's (only mForm set)
+    let mut objects: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
+    objects.mForm = form;
+    let mut call = FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+    let p = &mut call as *mut FormCallHead as *mut c_void;
+    let r =
+        if slot == S::CopyData { ee_screens_main_form_copy_data(p) } else { ee_screens_main_form_member(p, which, a) };
+    // SAFETY: the three strings were made here and nothing holds them
+    unsafe {
+        call.text.free();
+        call.name.free();
+        call.chat.free();
+    }
+    // (the members' results are `long`s)
+    Some(r as c_long as isize)
 }

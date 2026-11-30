@@ -1450,6 +1450,7 @@ EEUIFMGStatusButton::EEUIFMGStatusButton(UIManager* inManager, const GERectangle
                inTable.GetFormIndex(), 0),
       EeScreensStatusButtonFields(), EeScreensStatusButtonObjects()
 {
+    this->mControlKind = EeUiControlKind::StatusButton;
     ee_screens_status_button_fields(this, static_cast<EeScreensStatusButtonFields*>(this));
     ee_screens_sbt_construct((uintptr_t)this, (uintptr_t)inManager, (uintptr_t)&inRectangle, (uintptr_t)&inTable);   // (status_button_calls.rs)
 }
@@ -1664,21 +1665,7 @@ extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, 
 {
     typedef EeUiFormSlot S;
     const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
-    if (inKind == EeUiFormKind::MainGame) {
-        EEUIFMainGame* m = static_cast<EEUIFMainGame*>(inForm);
-        switch (inSlot) {
-        case S::Activate: m->Activate(); return 0;
-        case S::Deactivate: m->Deactivate(); return 0;
-        case S::UpdateKeyboard: return m->UpdateKeyboard();
-        case S::UpdateMouse: return m->UpdateMouse();
-        case S::Close: m->Close(); return 0;
-        case S::CopyData: return m->CopyData();
-        case S::DrawPolygons: return m->DrawPolygons();
-        case S::Open: m->Open(); return 0;
-        case S::Destroy: m->Destroy(); return 0;
-        default: return 0;   // (SetHelpTextPopupLocation: empty)
-        }
-    }
+    // (the main game form's: Rust's, screens list_kinds.rs main_game_slot)
     if (inKind == EeUiFormKind::ScenarioEditor) {
         EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
         switch (inSlot) {
@@ -2410,8 +2397,6 @@ extern "C" int64_t ee_screenscpp_shell(void* inControl, uint32_t inOp, int64_t a
     case EE_SCREENS_SH_BG_OPACITY: c->SetBgOpacity(f[0]); break;
     case EE_SCREENS_SH_BG_COLOR: c->SetBgColor(GEColor(f[0], f[1], f[2])); break;
     case EE_SCREENS_SH_BG_PLAYER_COLOR: c->SetBgColor(EEGetPlayerColor((unsigned long)a)); break;
-    case EE_SCREENS_SH_SELECTED_COLOR: static_cast<UILBString*>(c)->GetSelectedBackground()->SetColor(GEColor(f[0], f[1], f[2])); break;
-    case EE_SCREENS_SH_SELECTED_OPACITY: static_cast<UILBString*>(c)->GetSelectedBackground()->SetOpacity(f[0]); break;
     case EE_SCREENS_SH_SELECTION_INDEX: return (int64_t)(uint32_t)static_cast<EEUIShellCombo*>(c)->Selection();
     case EE_SCREENS_SH_SET_SELECTION: static_cast<UIComboBox*>(c)->SetCurrentSelection((unsigned long)a); break;
     case EE_SCREENS_SH_FILE_PATH_RELEASE: reinterpret_cast<FSPath*>(a)->Dereference(); break;
