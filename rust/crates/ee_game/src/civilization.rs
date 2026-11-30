@@ -17,7 +17,7 @@ use ee_sim::tech::civilization::{apply_all, reapply, EE_TECH_CIV_DEFERRED_INDEX}
 use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_WONDERS};
 
 use crate::gamecpp::persistent::Pf;
-use crate::gamecpp::{h, hp, pa, Owned, O, P};
+use crate::gamecpp::{h, pa, Owned, O, P};
 
 /// The upgrade's attribute index bits (ee_sim tech civ.rs `LEVEL_MASK`).
 const CIV_LEVEL_MASK: u32 = 0xffff;
@@ -25,17 +25,7 @@ const CIV_LEVEL_MASK: u32 = 0xffff;
 const OK: i64 = 0;
 const CIV_FAILED: c_long = 0xd;
 
-/// `EECivilization`'s plain members, its base (at the object's start: the class has no other base and no virtual).
-#[repr(C)]
-#[allow(non_snake_case)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeGameCivFields {
-    /// the points left to spend (`unsigned long`: they wrap as the C++'s did)
-    pub mAvailablePoints: c_ulong,
-    pub mMaxPoints: c_ulong,
-    pub mNoPointsAdded: bool,
-    pub mUnchanged: bool,
-}
+pub use ee_sim::units::player_civ::EeGameCivFields;
 
 /// The civilization `cv`'s plain members (the callers' live `EECivilization*`).
 pub fn fields<'a>(cv: P) -> &'a mut EeGameCivFields {
@@ -59,30 +49,47 @@ fn unchanged<'a>(cv: P) -> &'a mut bool {
     &mut fields(cv).mUnchanged
 }
 
-/// A C++ `std::vector<EECivUpgrade>`'s upgrades, copied.
-fn upgrades(list: P) -> Vec<u32> {
-    (0..h(O::DvListCount, list, &[])).map(|i| h(O::DvListAt, list, &[i]) as u32).collect()
+/// The civilization's bought upgrades, copied.
+fn purchased(cv: P) -> Vec<u32> {
+    fields(cv).mPurchasedUpgrades.as_slice().to_vec()
 }
 
-fn purchased(cv: P) -> P {
-    hp(O::DvPurchased, cv, &[])
+/// A C++ caller's upgrades (`count` of them at `items`), copied.
+fn upgrades(items: *const u32, count: usize) -> Vec<u32> {
+    if count == 0 {
+        return Vec::new();
+    }
+    // SAFETY: the caller's array of `count` upgrades
+    unsafe { std::slice::from_raw_parts(items, count) }.to_vec()
+}
+
+/// The name handle's record (an `ee_uwstring_*` call's argument).
+fn name(cv: P) -> *mut ee_base::ustring::EeUWideString {
+    fields(cv).mName.ws()
 }
 
 /// `gCivilizationManager.ApplyUpgrade(upgrade, player)`.
 fn apply(upgrade: u32, player: c_long) -> bool {
-    h(O::DvApplyUpgrade, 0, &[upgrade as i64, player as i64]) != 0
+    #[cfg(not(test))]
+    return crate::screens::civ_manager_ffi::ee_screens_civm_apply_upgrade(upgrade, player);
+    #[cfg(test)]
+    {
+        let _ = (upgrade, player);
+        false
+    }
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_init(civilization: *mut c_void) {
     let cv = civilization as P;
-    h(O::DvNameEmpty, cv, &[]);
+    // SAFETY: the live civilization's name (`mName = gEmptyString`)
+    unsafe { ee_base::ustring::ee_uwstring_assign_text(name(cv), c"".as_ptr()) };
     *available(cv) = 0;
     *maximum(cv) = 0;
     *no_points_added(cv) = true;
     *unchanged(cv) = true;
-    h(O::DvDeferredClear, cv, &[]);
+    fields(cv).mDeferredUpgrades.clear();
 }
 
 /// `AddPoints`: to both the available and the maximum points.
@@ -114,7 +121,7 @@ pub extern "C" fn ee_gamecpp_civ_load(
         let mut value: c_ulong = 0;
         r = f.read_ulong(&mut value);
         if r == OK {
-            h(O::DvPurchasedPush, cv, &[value as u32 as i64]);
+            fields(cv).mPurchasedUpgrades.push(value as u32);
         }
         i += 1;
     }
@@ -138,9 +145,16 @@ pub extern "C" fn ee_gamecpp_civ_load(
         if major == 0 && minor < 0xd8 {
             let old = Owned::new(O::UStrNew, O::UStrFree);
             r = h(O::DvUStrLoad, old.0, &[pa(f.0)]);
-            h(O::DvNameNarrow, cv, &[pa(old.0)]);
+            // SAFETY: the live civilization's name, the narrow string's text (`mName = (const char*)old`)
+            unsafe {
+                ee_base::ustring::ee_uwstring_assign_text(
+                    name(cv),
+                    (*(old.0 as *const ee_base::ustring::EeUStringObj)).string(),
+                )
+            };
         } else {
-            r = h(O::DvNameLoad, cv, &[pa(f.0)]);
+            // SAFETY: the live civilization's name, the caller's open file
+            r = unsafe { ee_base::ustring::ee_uwstring_load_file(name(cv), f.0 as *mut c_void) } as i64;
         }
     }
     r as c_long
@@ -150,7 +164,7 @@ pub extern "C" fn ee_gamecpp_civ_load(
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_save(civilization: *mut c_void, file: *mut c_void) -> c_long {
     let (cv, f) = (civilization as P, Pf(file as P));
-    let list = upgrades(purchased(cv));
+    let list = purchased(cv);
     let mut r = f.write_ulong(list.len() as c_ulong);
     if r != OK {
         return r as c_long;
@@ -175,7 +189,8 @@ pub extern "C" fn ee_gamecpp_civ_save(civilization: *mut c_void, file: *mut c_vo
     }
     r = f.write_bool(*unchanged(cv));
     if r == OK {
-        r = h(O::DvNameSave, cv, &[pa(f.0)]);
+        // SAFETY: the live civilization's name, the caller's open file
+        r = unsafe { ee_base::ustring::ee_uwstring_save_file(name(cv), f.0 as *mut c_void) } as i64;
     }
     r as c_long
 }
@@ -193,16 +208,11 @@ fn allow_custom() -> bool {
 }
 
 /// `CanAfford`: whether the upgrade is affordable (always, with custom civilizations off) and its cost into
-/// `out_cost` (when not null), counted against `list` (null: the purchased upgrades): ee_sim tech civilization.rs.
+/// `out_cost` (when not null), counted against the purchased upgrades: ee_sim tech civilization.rs.
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_civ_can_afford(
-    civilization: *mut c_void,
-    upgrade: u32,
-    out_cost: *mut c_ulong,
-    list: *mut c_void,
-) -> bool {
+pub extern "C" fn ee_gamecpp_civ_can_afford(civilization: *mut c_void, upgrade: u32, out_cost: *mut c_ulong) -> bool {
     let cv = civilization as P;
-    let list = upgrades(if list.is_null() { purchased(cv) } else { list as P });
+    let list = purchased(cv);
     // SAFETY: the copied list; the caller's cost or null
     unsafe {
         ee_sim::tech::civilization::ee_tech_civ_can_afford(
@@ -216,11 +226,11 @@ pub extern "C" fn ee_gamecpp_civ_can_afford(
     }
 }
 
-/// `CanAffordAll`: every upgrade of the list affordable in turn.
+/// `CanAffordAll`: every upgrade of the list (`count` at `items`) affordable in turn.
 #[no_mangle]
-pub extern "C" fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, list: *mut c_void) -> bool {
+pub extern "C" fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, items: *const u32, count: usize) -> bool {
     let cv = civilization as P;
-    let (bought, list) = (upgrades(purchased(cv)), upgrades(list as P));
+    let (bought, list) = (purchased(cv), upgrades(items, count));
     // SAFETY: the copied lists
     unsafe {
         ee_sim::tech::civilization::ee_tech_civ_can_afford_all(
@@ -239,39 +249,39 @@ pub extern "C" fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, list:
 pub extern "C" fn ee_gamecpp_civ_buy(civilization: *mut c_void, upgrade: u32, player: c_long, purchase: bool) -> bool {
     let cv = civilization as P;
     let mut cost: c_ulong = 0;
-    if purchase && !ee_gamecpp_civ_can_afford(civilization, upgrade, &mut cost, std::ptr::null_mut()) {
+    if purchase && !ee_gamecpp_civ_can_afford(civilization, upgrade, &mut cost) {
         return false;
     }
     if purchase {
         *available(cv) = available(cv).wrapping_sub(cost);
-        h(O::DvPurchasedPush, cv, &[upgrade as i64]);
+        fields(cv).mPurchasedUpgrades.push(upgrade);
     }
     apply(upgrade, player);
     *unchanged(cv) = false;
     true
 }
 
-/// `AddUpgrades`: a list's upgrades bought in turn for a player, stopping at the first that fails.
+/// `AddUpgrades`: a list's upgrades (`count` at `items`, copied first: the list may be the civilization's own)
+/// bought in turn for a player, stopping at the first that fails.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_add_upgrades(
     civilization: *mut c_void,
-    list: *mut c_void,
+    items: *const u32,
+    count: usize,
     player: c_long,
     purchase: bool,
 ) {
-    let list = list as P;
-    let mut i = 0;
-    let mut ok = true;
-    while ok && i < h(O::DvListCount, list, &[]) {
-        ok = ee_gamecpp_civ_buy(civilization, h(O::DvListAt, list, &[i]) as u32, player, purchase);
-        i += 1;
+    for u in upgrades(items, count) {
+        if !ee_gamecpp_civ_buy(civilization, u, player, purchase) {
+            break;
+        }
     }
 }
 
 /// `ApplyLevel21ToWorld`: the purchased upgrades of the deferred kind applied to player 0.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_apply_level21(civilization: *mut c_void) {
-    for u in upgrades(purchased(civilization as P)) {
+    for u in purchased(civilization as P) {
         if u & CIV_LEVEL_MASK == EE_TECH_CIV_DEFERRED_INDEX {
             apply(u, 0);
         }
@@ -283,9 +293,9 @@ pub extern "C" fn ee_gamecpp_civ_apply_level21(civilization: *mut c_void) {
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_reapply(civilization: *mut c_void, player: *mut c_void) -> c_long {
     let (cv, player) = (civilization as P, player_id(player));
-    let (applied, deferred) = reapply(&upgrades(purchased(cv)), |u| apply(u, player));
+    let (applied, deferred) = reapply(&purchased(cv), |u| apply(u, player));
     for u in deferred {
-        h(O::DvDeferredPush, cv, &[u as i64]);
+        fields(cv).mDeferredUpgrades.push(u);
     }
     if applied {
         0
@@ -298,10 +308,11 @@ pub extern "C" fn ee_gamecpp_civ_reapply(civilization: *mut c_void, player: *mut
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_civ_apply_deferred(civilization: *mut c_void, player: *mut c_void) -> c_long {
     let (cv, player) = (civilization as P, player_id(player));
-    if !apply_all(&upgrades(hp(O::DvDeferred, cv, &[])), |u| apply(u, player)) {
+    let deferred = fields(cv).mDeferredUpgrades.as_slice().to_vec();
+    if !apply_all(&deferred, |u| apply(u, player)) {
         return CIV_FAILED;
     }
-    h(O::DvDeferredClear, cv, &[]);
+    fields(cv).mDeferredUpgrades.clear();
     0
 }
 
@@ -361,7 +372,17 @@ pub extern "C" fn ee_gamecpp_wonder_countdown(team: usize, out: *mut c_ulong) ->
             let pl = crate::gamecpp::records::g_player(id as usize);
             let mut j: c_ulong = 0;
             while j < wonder_count(pl) && j < needed {
-                entries.push((h(O::DwWonderTime, pl, &[j as i64]) as c_long as c_ulong, id));
+                // SAFETY: a live player
+                let time = unsafe {
+                    ee_sim::units::player_rest::game::ee_units_player_rest(
+                        pl as *mut c_void,
+                        ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_WONDER_TIME,
+                        0,
+                        j as i64,
+                        0,
+                    )
+                };
+                entries.push((time as c_long as c_ulong, id));
                 j += 1;
             }
         }

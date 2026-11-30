@@ -237,7 +237,7 @@ records telemetry, all on a GPU-less VM. See `tools/harness/README.md`.
 window, no rendering, no sound, the menus and lobby driven in-process the way the harness drives them, and the
 physics thread sending its own communications ticks back to back instead of waiting for the clock. A seeded 2-AI
 Hard Small game of 45 game minutes takes 13-17 s (4-7 s of it the game itself) instead of the harness's ~170 s,
-and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `src/Empire Earth/Empire Earth/EESim.cpp`):
+and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `rust/crates/ee_game/src/sim_driver`):
 
 ```
 python -I tools/sim.py -- --seed 3 --difficulty Hard --game-seconds 2700 --cheats none --report r.json --ai-trace --trace t.txt
@@ -322,7 +322,7 @@ headless simulation" for what it shares with the game and where it differs.
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`src/Empire Earth/Empire Earth/EESimEditor.cpp`). No tour opens the editor: this is its only automated check.
+`rust/crates/ee_game/src/sim_driver/sed_steps.rs`). No tour opens the editor: this is its only automated check.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)

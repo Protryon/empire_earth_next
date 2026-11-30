@@ -24,7 +24,7 @@ sys.path.insert(0,str(HERE))
 import exe_boot as boot
 
 
-SEED_SYMBOL='?EEStartLoading@@YAXPEAVEEMRecord@@@Z'   # the start's Execute (EEMStartLoading::Execute until messages round 5)
+SEED_SYMBOL='ee_gamecpp_msg_start_loading'   # the start's Execute (Rust, #[inline(never)]: gamecpp message.rs; was EEStartLoading)
 SEED_RVA_ORIGINAL=0xc7cdc   # original/experimental layout (orig 0x4c7cdc)
 PHYSICS_SYMBOL='?gPhysics@@3PEAVEEPhysics@@EA'
 PHYSICS_VA_ORIGINAL=0x9318f0

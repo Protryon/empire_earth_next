@@ -6996,9 +6996,6 @@ constexpr static const int32_t EE_UNITS_PLAYER_POPULATION_LIMIT = 12;
 /// `GetHeroCount(i[0], i[1])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_HERO_COUNT = 13;
 
-/// `gWorld.mGameOptions.mIsScenarioGame`
-constexpr static const int32_t EE_UNITS_PLAYER_SCENARIO = 14;
-
 /// `CanAfford(node i[0], i[1], i[2])` (virtual)
 constexpr static const int32_t EE_UNITS_PLAYER_CAN_AFFORD = 15;
 
@@ -7682,9 +7679,6 @@ constexpr static const int32_t EE_UNITS_EVENTS_X_SOUND_LOAD = 37;
 
 constexpr static const int32_t EE_UNITS_EVENTS_X_SOUND_UNLOAD = 38;
 
-/// The list's alert sounds (under attack, garrison, flare, two more).
-constexpr static const int64_t EE_UNITS_EVENTS_SOUNDS = 5;
-
 /// The lists (`ee_units_lists_*`'s `list`).
 constexpr static const uint32_t EE_UNITS_LISTS_STRANDED = 0;
 
@@ -7739,6 +7733,9 @@ constexpr static const int32_t EE_UNITS_LISTS_HOST_UNIT_BY_ID = 3;
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_REFERENCE = 4;
 
 constexpr static const int32_t EE_UNITS_LISTS_HOST_PG_DEREFERENCE = 5;
+
+/// The number of `EEPlayer::mUnitBuckets`.
+constexpr static const size_t EE_UNITS_PLAYER_UNIT_BUCKETS = 128;
 
 /// `gContinentManager.GetContinentID(b, c)`
 constexpr static const int32_t EE_UNITS_PLAYER_BODY_CONTINENT_ID = 200;
@@ -16661,7 +16658,10 @@ struct EeUnitsGroupIo {
 };
 
 /// The C++ host: `(list, player, op, event) -> the answer`.
-using EeUnitsEventsFn = int32_t(*)(void*, void*, int32_t, const EeUnitsPlayerEvent*);
+using EeUnitsEventsFn = int32_t(*)(EeUnitsPlayerEventList*,
+                                   void*,
+                                   int32_t,
+                                   const EeUnitsPlayerEvent*);
 
 /// The host: `(ctx, op, index, io) -> the operation's result`.
 using EeUnitsPlayerTickFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
@@ -19190,6 +19190,18 @@ int64_t ee_units_player_body(void *player,
 /// `player` a live player; `swaps` `n` (old, new) unit pairs, the data of `vector`.
 void ee_units_player_units_swapped(void *player, void *const (*swaps)[2], size_t n, void *vector);
 
+/// `mList.clear()` (the C++'s clears: the builder's, the editor's).
+///
+/// # Safety
+/// `list` is a live civilization's list.
+void ee_civ_upgrades_clear(EeCivUpgradeList *list);
+
+/// `~EECivilization()`'s: the two lists' buffers freed (the name is the handle's destructor's).
+///
+/// # Safety
+/// `civilization` is a civilization being destroyed.
+void ee_civ_free(EeGameCivFields *civilization);
+
 /// The diplomacy on player `other` (an `EEPlayer*`): `what` 0 `SetDiplomaticStance(other, stance, map)` (`flag`:
 /// a map), 1 `AddSightSharer(other)`, 2 `RemoveSightSharer(other)`, 3 `SetSharedLOS(flag)`.
 ///
@@ -19233,37 +19245,26 @@ int64_t ee_units_player_virtual(const EeUnitsPlayerRefs *refs,
                                 int64_t b,
                                 bool base);
 
-/// The list's alert sounds got and loaded (`load`, the constructor's) or unloaded and the one playing released (the
-/// destructor's) over the C++ host on `list` (player_events_split.rs).
+/// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
+/// loaded.
 ///
 /// # Safety
-/// `list` is a live list and `f` its host.
-void ee_units_events_sounds(void *list,
-                            EeUnitsEventsFn f,
-                            bool load);
+/// `list` is the list being made and `f` its host.
+void ee_units_events_init(EeUnitsPlayerEventList *list,
+                          EeUnitsEventsFn f);
 
-/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released
-/// (`ee_units_events_sounds(list, f, false)`).
+/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
 ///
 /// # Safety
-/// As [`ee_units_events_free`] and [`ee_units_events_sounds`].
-void ee_units_events_destroy(EeUnitsPlayerEvents *events,
-                             void *list,
+/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
+void ee_units_events_destroy(EeUnitsPlayerEventList *list,
                              EeUnitsEventsFn f);
-
-/// A new, empty list.
-EeUnitsPlayerEvents *ee_units_events_new();
-
-/// # Safety
-/// `events` came from [`ee_units_events_new`] (or is null) and is not used after.
-void ee_units_events_free(EeUnitsPlayerEvents *events);
 
 /// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
 ///
 /// # Safety
-/// `events` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
-void ee_units_events_add(EeUnitsPlayerEvents *events,
-                         void *list,
+/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
+void ee_units_events_add(EeUnitsPlayerEventList *list,
                          void *player,
                          EeUnitsEventsFn f,
                          long tile_x,
@@ -19278,8 +19279,7 @@ void ee_units_events_add(EeUnitsPlayerEvents *events,
 ///
 /// # Safety
 /// As [`ee_units_events_add`].
-void ee_units_events_call(EeUnitsPlayerEvents *events,
-                          void *list,
+void ee_units_events_call(EeUnitsPlayerEventList *list,
                           void *player,
                           EeUnitsEventsFn f,
                           uint32_t what,
@@ -19297,8 +19297,8 @@ bool ee_units_events_next(EeUnitsPlayerEvents *events,
 /// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
 ///
 /// # Safety
-/// `events` is live; `f` handles the primitives with `ctx`.
-int32_t ee_units_events_file(EeUnitsPlayerEvents *events,
+/// `list` is live; `f` handles the primitives with `ctx`.
+int32_t ee_units_events_file(const EeUnitsPlayerEventList *list,
                              void *ctx,
                              EeUnitsPlayerSaveFn f,
                              bool save_it);

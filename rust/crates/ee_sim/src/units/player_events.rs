@@ -23,6 +23,13 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::os::raw::{c_long, c_ulong};
 
+use crate::world::unit_class_fields::EeCxxSoundObject;
+use crate::world::unit_fields::EeCxxSoundInstance;
+
+use crate::units::player_events_split::{
+    EE_UNITS_EVENTS_SOUNDS, EE_UNITS_EVENTS_X_CURRENT_SET, EE_UNITS_EVENTS_X_HAS_CURRENT, EE_UNITS_EVENTS_X_HAS_PLAYED,
+    EE_UNITS_EVENTS_X_HAS_SOUND,
+};
 use crate::units::player_save::{
     EeUnitsPlayerSaveFn, EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
     EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
@@ -477,11 +484,70 @@ pub fn save<F: FnMut(i32, &mut EeUnitsPlayerSaveIo) -> i32>(list: &EeUnitsPlayer
 }
 
 // ---- the C ABI
+/// `EEPPlayerEventList`'s members (its C++ names, types and order; the class derives from it, ee/EEPlayer.h): the
+/// events, the alert playing and the one just played (referenced), the five alert sounds (loaded with the list).
+#[repr(C)]
+#[allow(non_snake_case)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EeUnitsPlayerEventList {
+    pub mList: *mut EeUnitsPlayerEvents,
+    pub mSound: *mut EeCxxSoundInstance,
+    pub mPlayed: *mut EeCxxSoundInstance,
+    pub mSounds: [*mut EeCxxSoundObject; EE_UNITS_EVENTS_SOUNDS as usize],
+}
+
+impl Default for EeUnitsPlayerEventList {
+    /// nulls (the test fakes' state; the C++ constructor makes the list)
+    fn default() -> Self {
+        EeUnitsPlayerEventList {
+            mList: std::ptr::null_mut(),
+            mSound: std::ptr::null_mut(),
+            mPlayed: std::ptr::null_mut(),
+            mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
+        }
+    }
+}
+
 /// The C++ host: `(list, player, op, event) -> the answer`.
-pub type EeUnitsEventsFn = unsafe extern "C" fn(*mut c_void, *mut c_void, i32, *const EeUnitsPlayerEvent) -> i32;
+pub type EeUnitsEventsFn =
+    unsafe extern "C" fn(*mut EeUnitsPlayerEventList, *mut c_void, i32, *const EeUnitsPlayerEvent) -> i32;
+
+/// The list's operations on its own members (`None`: the C++ host's).
+///
+/// # Safety
+/// `list` is a live list.
+unsafe fn list_op(list: *mut EeUnitsPlayerEventList, op: i32, e: &EeUnitsPlayerEvent) -> Option<i32> {
+    // SAFETY: the caller's contract
+    let l = unsafe { &mut *list };
+    Some(match op {
+        EE_UNITS_EVENTS_X_HAS_SOUND => i32::from(!l.mSounds[(e.kind - 1) as usize].is_null()),
+        EE_UNITS_EVENTS_X_HAS_CURRENT => i32::from(!l.mSound.is_null()),
+        EE_UNITS_EVENTS_X_CURRENT_SET => {
+            l.mSound = l.mPlayed;
+            0
+        }
+        EE_UNITS_EVENTS_X_HAS_PLAYED => i32::from(!l.mPlayed.is_null()),
+        _ => return None,
+    })
+}
+
+/// One operation: the list's own, else the C++ host's.
+///
+/// # Safety
+/// `list` is a live list and `f` its host.
+unsafe fn list_call(
+    list: *mut EeUnitsPlayerEventList,
+    player: *mut c_void,
+    f: EeUnitsEventsFn,
+    op: i32,
+    e: &EeUnitsPlayerEvent,
+) -> i32 {
+    // SAFETY: the caller's contract
+    unsafe { list_op(list, op, e).unwrap_or_else(|| f(list, player, op, e)) }
+}
 
 struct FnHost {
-    list: *mut c_void,
+    list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
 }
@@ -493,7 +559,7 @@ impl EventHost for FnHost {
     fn op(&mut self, op: i32, event: &EeUnitsPlayerEvent) -> i32 {
         let (list, player, f) = (self.list, self.player, self.f);
         // SAFETY: the C++ callback's contract
-        let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { f(list, player, op, e) };
+        let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { list_call(list, player, f, op, e) };
         // the compound operations as their one-statement ones (player_events_split.rs)
         let mut shared = || shared_sight(player as u64);
         if let Some(r) = crate::units::player_events_split::split(op, event, &mut call, &mut shared) {
@@ -522,10 +588,9 @@ fn shared_sight(player: u64) -> bool {
 ///
 /// # Safety
 /// `list` is a live list and `f` its host.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_sounds(list: *mut c_void, f: EeUnitsEventsFn, load: bool) {
+unsafe fn sounds(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn, load: bool) {
     // SAFETY: the caller's contract
-    let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { f(list, std::ptr::null_mut(), op, e) };
+    let mut call = |op: i32, e: &EeUnitsPlayerEvent| unsafe { list_call(list, std::ptr::null_mut(), f, op, e) };
     if load {
         crate::units::player_events_split::load_sounds(&mut call);
     } else {
@@ -533,21 +598,38 @@ pub unsafe extern "C" fn ee_units_events_sounds(list: *mut c_void, f: EeUnitsEve
     }
 }
 
-/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released
-/// (`ee_units_events_sounds(list, f, false)`).
+/// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
+/// loaded.
 ///
 /// # Safety
-/// As [`ee_units_events_free`] and [`ee_units_events_sounds`].
+/// `list` is the list being made and `f` its host.
 #[no_mangle]
-pub unsafe extern "C" fn ee_units_events_destroy(
-    events: *mut EeUnitsPlayerEvents,
-    list: *mut c_void,
-    f: EeUnitsEventsFn,
-) {
+pub unsafe extern "C" fn ee_units_events_init(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
     // SAFETY: the caller's contract
     unsafe {
-        ee_units_events_free(events);
-        ee_units_events_sounds(list, f, false);
+        list.write(EeUnitsPlayerEventList {
+            mList: Box::into_raw(Box::default()),
+            mSound: std::ptr::null_mut(),
+            mPlayed: std::ptr::null_mut(),
+            mSounds: [std::ptr::null_mut(); EE_UNITS_EVENTS_SOUNDS as usize],
+        });
+        sounds(list, f, true);
+    }
+}
+
+/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
+///
+/// # Safety
+/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
+#[no_mangle]
+pub unsafe extern "C" fn ee_units_events_destroy(list: *mut EeUnitsPlayerEventList, f: EeUnitsEventsFn) {
+    // SAFETY: the caller's contract
+    unsafe {
+        let events = std::mem::replace(&mut (*list).mList, std::ptr::null_mut());
+        if !events.is_null() {
+            drop(Box::from_raw(events));
+        }
+        sounds(list, f, false);
     }
 }
 
@@ -558,30 +640,13 @@ pub const EE_UNITS_EVENTS_HIDE_ALL: u32 = 2;
 pub const EE_UNITS_EVENTS_REPAIR: u32 = 3;
 pub const EE_UNITS_EVENTS_TICK: u32 = 4;
 
-/// A new, empty list.
-#[no_mangle]
-pub extern "C" fn ee_units_events_new() -> *mut EeUnitsPlayerEvents {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// `events` came from [`ee_units_events_new`] (or is null) and is not used after.
-#[no_mangle]
-pub unsafe extern "C" fn ee_units_events_free(events: *mut EeUnitsPlayerEvents) {
-    if !events.is_null() {
-        // SAFETY: the caller's contract
-        drop(unsafe { Box::from_raw(events) });
-    }
-}
-
 /// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
 ///
 /// # Safety
-/// `events` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
+/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_events_add(
-    events: *mut EeUnitsPlayerEvents,
-    list: *mut c_void,
+    list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
     tile_x: c_long,
@@ -593,7 +658,9 @@ pub unsafe extern "C" fn ee_units_events_add(
     force: bool,
 ) {
     // SAFETY: the caller's contract
-    unsafe { (*events).add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force) };
+    unsafe {
+        (*(*list).mList).add(&mut FnHost { list, player, f }, (tile_x, tile_y), (from_x, from_y), kind, text, force)
+    };
 }
 
 /// The list's calls `EE_UNITS_EVENTS_CLEAR` .. `EE_UNITS_EVENTS_TICK` (`elapsed` the tick's).
@@ -602,8 +669,7 @@ pub unsafe extern "C" fn ee_units_events_add(
 /// As [`ee_units_events_add`].
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_events_call(
-    events: *mut EeUnitsPlayerEvents,
-    list: *mut c_void,
+    list: *mut EeUnitsPlayerEventList,
     player: *mut c_void,
     f: EeUnitsEventsFn,
     what: u32,
@@ -611,7 +677,7 @@ pub unsafe extern "C" fn ee_units_events_call(
 ) {
     let mut h = FnHost { list, player, f };
     // SAFETY: the caller's contract
-    let events = unsafe { &mut *events };
+    let events = unsafe { &mut *(*list).mList };
     match what {
         EE_UNITS_EVENTS_CLEAR => events.clear(&mut h),
         EE_UNITS_EVENTS_SHOW_ALL => events.show(&mut h, true),
@@ -643,10 +709,10 @@ pub unsafe extern "C" fn ee_units_events_next(
 /// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
 ///
 /// # Safety
-/// `events` is live; `f` handles the primitives with `ctx`.
+/// `list` is live; `f` handles the primitives with `ctx`.
 #[no_mangle]
 pub unsafe extern "C" fn ee_units_events_file(
-    events: *mut EeUnitsPlayerEvents,
+    list: *const EeUnitsPlayerEventList,
     ctx: *mut c_void,
     f: EeUnitsPlayerSaveFn,
     save_it: bool,
@@ -655,6 +721,7 @@ pub unsafe extern "C" fn ee_units_events_file(
     let prim = move |op, io: &mut EeUnitsPlayerSaveIo| unsafe { f(ctx, op, 0, io) };
     // SAFETY: the caller's contract
     unsafe {
+        let events = (*list).mList;
         if save_it {
             save(&*events, prim)
         } else {

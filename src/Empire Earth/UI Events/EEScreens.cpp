@@ -394,7 +394,7 @@ extern "C" int32_t ee_screenscpp_display_logical_size(int32_t* inWidth, int32_t*
 { return PlatWindowGetDisplayLogicalSize(NULL, inWidth, inHeight); }
 extern "C" void ee_screenscpp_window_set_size(uintptr_t inWindow, int32_t inWidth, int32_t inHeight)
 { PlatWindowSetSize(reinterpret_cast<PlatWindow*>(inWindow), inWidth, inHeight); }
-extern "C" void ee_screenscpp_civ_clear_upgrades() { EEScratch<EECivilization>(kScratchCivilization).mPurchasedUpgrades.clear(); }
+extern "C" void ee_screenscpp_civ_clear_upgrades() { ee_civ_upgrades_clear(&EEScratch<EECivilization>(kScratchCivilization).mPurchasedUpgrades); }
 extern "C" void ee_screenscpp_civ_reset_points() { EEScratch<EECivilization>(kScratchCivilization).mAvailablePoints = EEScratch<EECivilization>(kScratchCivilization).mMaxPoints; }
 extern "C" int32_t ee_screenscpp_civ_builder_points()
 { return (int32_t)gWorldTable.GetLongValue(kWorldCivilizationBuilderPoints); }
@@ -891,7 +891,7 @@ static const unsigned long kScreensAxes[] = {kMouseXAxis, kMouseYAxis, kMouseMid
 extern "C" void ee_screenscpp_sc_hk_update_selection() { ee_units_selection(gWorld.GetCurrentPlayer(), 0, NULL, 0, NULL, 0, true, false); }
 extern "C" void ee_screenscpp_sc_hk_reset_saved() { gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true); }
 extern "C" void ee_screenscpp_sc_hk_group_button(uintptr_t inForm, uint32_t inControl)
-{ EEUIShell::Op(F(inForm)->GetControl(inControl), EE_SCREENS_SKOP_SG_SET_UNIT, (int64_t)gWorld.GetCurrentPlayer()->mSelectedGroup->GetFirstUnit()); }
+{ EEUIShell::Op(F(inForm)->GetControl(inControl), EE_SCREENS_SKOP_SG_SET_UNIT, (int64_t)static_cast<EEComplexUnit*>(ee_units_group_unit(gWorld.GetCurrentPlayer()->mSelectedGroup, 0))); }
 extern "C" void ee_screenscpp_sc_cl_unpause() { gWorld.UnpauseGame(); }
 extern "C" void ee_screenscpp_sc_mg_set_ui_state(uintptr_t inForm, int32_t inState)
 { MGF(inForm)->SetUIState((long)inState); }

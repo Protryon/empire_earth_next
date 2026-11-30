@@ -186,7 +186,7 @@ pub extern "C" fn ee_path_resolve_graph_searches() {
 
 #[cfg(not(test))]
 extern "C" {
-    /// `EEAfterLoadLast(f)` (EEPathManager.cpp's one statement)
+    /// `EEAfterLoadLast(f)` (ee_game path_host.rs)
     fn ee_path_after_load_last(f: extern "C" fn());
 }
 
