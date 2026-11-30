@@ -40,6 +40,7 @@ mod sys {
 
 /// `gGameVersion`'s text.
 pub(crate) fn game_version() -> Vec<u8> {
+    #[cfg_attr(test, allow(unused_mut))]
     let mut out = Vec::new();
     #[cfg(not(test))]
     // SAFETY: the shim appends the text to `out`

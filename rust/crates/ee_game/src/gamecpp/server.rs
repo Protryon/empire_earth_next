@@ -257,41 +257,37 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
     match v[0] {
         // EEIsMultiplayerGame(true)
         EE_NETMSG_SESS_FACT_MULTIPLAYER_GAME => lobby_options().mIsMultiplayer as i64,
-        EE_NETMSG_SESS_FACT_OPTIONS_MULTIPLAYER => return lobby_options().mIsMultiplayer as i64,
-        EE_NETMSG_SESS_FACT_LOAD_TYPE => return lobby_options().mLoadType as i64,
-        EE_NETMSG_SESS_FACT_GAME_STATE => return n(f).sv_get(EeNetSvGet::GameState) as u8 as i64,
-        EE_NETMSG_SESS_FACT_DEFAULT_COLOR => return super::globals::get!(gDefaultPlayerColors)[v[1] as usize] as i64,
-        EE_NETMSG_SESS_FACT_CITIZENS_DEFAULT => return session_objs::citizens_default(),
-        EE_NETMSG_SESS_FACT_VERSION_MATCH => return sd::version_matches(session_objs::frame(f).version) as i64,
-        EE_NETMSG_SESS_FACT_BINARY_CHECKSUM => return super::globals::get!(gBinaryChecksum) as i64,
-        EE_NETMSG_SESS_FACT_CURRENT_CT => return n(f).current_ct() as i64,
-        EE_NETMSG_SESS_FACT_CTS_IN_PHYSICS => return net::global().get(EeNetCommsField::CtsProcessed) as i64,
-        EE_NETMSG_SESS_FACT_HUMANS => return net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as i64,
-        EE_NETMSG_SESS_FACT_MP_SESSION => return (n(f).get(EeNetCommsField::IsMultiplayerSession) != 0) as i64,
-        EE_NETMSG_SESS_FACT_PLAYER_NUMBER => return n(f).get(EeNetCommsField::PlayerNumber) as i64,
-        EE_NETMSG_SESS_FACT_CURRENT_PT => {
-            return ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(f).client) as i64;
-        }
-        EE_NETMSG_SESS_FACT_MY_SEND_TO_SLOT => {
-            return ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(f).client) as i64;
-        }
-        EE_NETMSG_SESS_FACT_NUM_PLAYERS => return n(f).sv_get(EeNetSvGet::NumberOfPlayers) as u8 as i64,
-        EE_NETMSG_SESS_FACT_WORLD_PLAYERS => return super::message::num_players() as i64,
-        EE_NETMSG_SESS_FACT_TIME => return i64::from(ee_base::time::ee_time_get()),
-        EE_NETMSG_SESS_FACT_WON => return super::globals::have!(gWonNet) as i64,
+        EE_NETMSG_SESS_FACT_OPTIONS_MULTIPLAYER => lobby_options().mIsMultiplayer as i64,
+        EE_NETMSG_SESS_FACT_LOAD_TYPE => lobby_options().mLoadType as i64,
+        EE_NETMSG_SESS_FACT_GAME_STATE => n(f).sv_get(EeNetSvGet::GameState) as u8 as i64,
+        EE_NETMSG_SESS_FACT_DEFAULT_COLOR => super::globals::get!(gDefaultPlayerColors)[v[1] as usize] as i64,
+        EE_NETMSG_SESS_FACT_CITIZENS_DEFAULT => session_objs::citizens_default(),
+        EE_NETMSG_SESS_FACT_VERSION_MATCH => sd::version_matches(session_objs::frame(f).version) as i64,
+        EE_NETMSG_SESS_FACT_BINARY_CHECKSUM => super::globals::get!(gBinaryChecksum) as i64,
+        EE_NETMSG_SESS_FACT_CURRENT_CT => n(f).current_ct() as i64,
+        EE_NETMSG_SESS_FACT_CTS_IN_PHYSICS => net::global().get(EeNetCommsField::CtsProcessed) as i64,
+        EE_NETMSG_SESS_FACT_HUMANS => net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as i64,
+        EE_NETMSG_SESS_FACT_MP_SESSION => (n(f).get(EeNetCommsField::IsMultiplayerSession) != 0) as i64,
+        EE_NETMSG_SESS_FACT_PLAYER_NUMBER => n(f).get(EeNetCommsField::PlayerNumber) as i64,
+        EE_NETMSG_SESS_FACT_CURRENT_PT => ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(f).client) as i64,
+        EE_NETMSG_SESS_FACT_MY_SEND_TO_SLOT => ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(f).client) as i64,
+        EE_NETMSG_SESS_FACT_NUM_PLAYERS => n(f).sv_get(EeNetSvGet::NumberOfPlayers) as u8 as i64,
+        EE_NETMSG_SESS_FACT_WORLD_PLAYERS => super::message::num_players() as i64,
+        EE_NETMSG_SESS_FACT_TIME => i64::from(ee_base::time::ee_time_get()),
+        EE_NETMSG_SESS_FACT_WON => super::globals::have!(gWonNet) as i64,
         EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
-            return crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
+            crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
         }
-        EE_NETMSG_SESS_FACT_ENGINE_CHOICES => return crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64,
+        EE_NETMSG_SESS_FACT_ENGINE_CHOICES => crate::cp_engine::ee_cp_engine_choice_count() as c_ulong as i64,
         EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => {
             // the form looked up first (v2 0) or the current form first
-            return if v[2] == 0 {
+            if v[2] == 0 {
                 let form = sd::form_by_id(v[1]);
                 (sd::current_form() == form) as i64
             } else {
                 let current = sd::current_form();
                 (current == sd::form_by_id(v[1])) as i64
-            };
+            }
         }
         EE_NETMSG_SESS_FACT_FORM_VISIBLE => sd::form_visible(v[1]) as i64,
         EE_NETMSG_SESS_FACT_SEND_TO_SLOT => ee_gamecpp_server_send_to_slot(v[1] as u8) as i64,
