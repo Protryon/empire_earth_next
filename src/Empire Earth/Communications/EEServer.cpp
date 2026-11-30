@@ -36,7 +36,6 @@
 #include "ee/EEPhysics.h"
 #include "ee/EEServer.h"
 #include "ee/EEUIFMainGame.h"
-#include "ee/EEHumanPlayer.h"
 #include <list>
 #include <string>
 #include "rust/sim/app.h"
@@ -230,7 +229,7 @@ int64_t EECore11OpC2(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float*
     case O::SsLoadSound: EELoadSound(UString(a[0] != 0 ? "sounds\\OutOfSynch.wav" : "sounds\\Booted.wav"), 0x31, *(unsigned long*)a[1], *(unsigned long*)a[2], 1);
         break;
     // the world (p: an EEPlayer* for the Pl ops)
-    case O::SsPlNameFromMsg: static_cast<EEHumanPlayer*>((EEPlayer*)p)->SetName(((EEMRecord*)a[0])->mString);
+    case O::SsPlNameFromMsg: ((EEPlayer*)p)->mHumanName = ((EEMRecord*)a[0])->mString;
         break;
     case O::SsWorldRemove: gWorld.RemoveDisconnectedPlayer((unsigned long)a[0]);
         break;

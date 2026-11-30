@@ -25,12 +25,12 @@ ee_base::cpp_shims! {
     fn store_remove(unit: usize) = ee_rtsucpp_store_remove;
     fn unregister(unit: usize) = ee_rtsucpp_unregister;
     fn map_tile(map: usize, x: c_long, y: c_long) -> usize = ee_rtsucpp_map_tile;
-    fn sight_on(unit: usize) = ee_rtsucpp_sight_on;
-    fn sight_off(unit: usize) = ee_rtsucpp_sight_off;
-    fn unit_reference(unit: usize) = ee_rtswcpp_unit_reference;
-    fn unit_dereference(unit: usize) = ee_rtswcpp_unit_dereference;
-    fn unit_invalidate(unit: usize) = ee_rtsucpp_unit_invalidate;
-    fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_rtsucpp_unit_repair_pointers;
+    fn sight_on(unit: usize) = ee_sim::units::unit_calls::shims::sight_on_here;
+    fn sight_off(unit: usize) = ee_sim::units::unit_calls::shims::sight_off_here;
+    fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
+    fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
+    fn unit_invalidate(unit: usize) = ee_sim::units::unit_calls::shims::invalidate;
+    fn unit_repair_pointers(unit: usize, first: c_ulong, second: c_ulong) = ee_sim::units::unit_calls::shims::repair_pointers;
     fn register(unit: usize) = ee_rtsucpp_register;
     fn store_insert(unit: usize, id: c_ulong, player: usize) = ee_rtsucpp_store_insert;
     // a player
@@ -330,13 +330,6 @@ pub fn initialize<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize, linked: c
         (*f).mIsNodeFreed = false;
         *node_slot(c, unit) = if linked == 0 { 0 } else { c.link_new() };
     }
-}
-
-/// `RTSUnit::Clear`: reset, not valid.
-pub fn clear<C: UnitsCpp + PlayerRecords>(c: &mut C, unit: usize) {
-    reset(c, unit);
-    // SAFETY: the unit's member
-    unsafe { (*c.unit_fields(unit)).mIsValid = false };
 }
 
 /// `RTSUnit::RemoveFromList`: out of its owner's list.
@@ -757,12 +750,6 @@ pub(crate) mod ffi {
     #[no_mangle]
     pub extern "C" fn ee_rts_unit_reset(unit: *mut c_void) {
         reset(&mut Ffi, unit as usize)
-    }
-
-    /// `RTSUnit::Clear`.
-    #[no_mangle]
-    pub extern "C" fn ee_rts_unit_clear(unit: *mut c_void) {
-        clear(&mut Ffi, unit as usize)
     }
 
     /// `RTSUnit::Link`.

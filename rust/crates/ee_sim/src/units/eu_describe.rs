@@ -67,7 +67,7 @@ pub fn describe_long<H: EumHost + ?Sized>(h: &mut H, unit: u64, text: u64) {
 }
 
 #[cfg(not(test))]
-mod game {
+pub(crate) mod game {
     use super::*;
     use crate::units::eu_more::game::Game;
     use std::os::raw::c_void;

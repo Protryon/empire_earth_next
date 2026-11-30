@@ -442,6 +442,16 @@ enum class EeCalamityOp : int32_t {
   WorldHandle = 83,
 };
 
+/// What kind of player an `EEPlayer` is (`EeUnitsPlayerKind::mKind`).
+enum class EeUnitsPlayerKindTag : uint32_t {
+  /// constructing or destroying (the original's EEPlayer vtable: every override inactive)
+  Plain = 0,
+  /// a human player (was EEHumanPlayer)
+  Human = 1,
+  /// a computer player (an EEComputerPlayer)
+  Computer = 2,
+};
+
 /// The hull's points (opaque to C++).
 struct EeAStarAreaHull;
 
@@ -525,8 +535,8 @@ struct EeUnitsRtsUnitFields {
   /// +0x08 the unit's link in the world's tile chain (0: not a valid target; the unit calamities' Virtual4C)
   struct RTSUnitLink *mTileNode;
   /// +0x0c the owner's next unit (`EEPlayer::mFirstUnit`), +0x10 the previous one
-  class RTSUnit *mNext;
-  class RTSUnit *mPrevious;
+  class EEUnit *mNext;
+  class EEUnit *mPrevious;
   /// +0x14 its tile (0: not selectable by the hot keys)
   class RTSTile *mTile;
   /// +0x18 its owner
@@ -2343,7 +2353,7 @@ struct EeUnitsComplexUnitFields {
   /// store reads it
   class EEUnitGoal *mGoalState;
   /// +0x1f4
-  class RTSUnit *mLastResource;
+  class EEUnit *mLastResource;
   /// +0x1f8 (SetGatheredResource: referenced, its +0x2b tested)
   class EEUnit *mGatheredResource;
   /// +0x1fc (a unit: the mining building tests its +0x2b/+0x40; provisional name)
@@ -2357,7 +2367,7 @@ struct EeUnitsComplexUnitFields {
   /// EEUnitBehavior::sTable[i])
   class EEUnitBehavior *mBehavior;
   /// +0x20c
-  class RTSUnit *mBlockingUnit;
+  class EEUnit *mBlockingUnit;
   /// +0x25c
   class SESMInstanceNode *mSound;
   /// the tile of the last collision (-10000: none; units round 12, with the handles below)
@@ -2808,7 +2818,8 @@ struct EeRtsUnitBucket {
   unsigned long count;
 };
 
-/// `EEGhostUnit`'s plain members (after its vtable; its `mTransformation` follows the record).
+/// `EEGhostUnit`'s plain members (its first base, at offset 0 since units round 19; its `mTransformation` follows the
+/// record).
 struct EeUnitsGhostFields {
   /// the footprint's ground heights (Reset zeroes them)
   float mHeights[144];
@@ -2934,8 +2945,8 @@ struct EeWorldFields {
   /// "The Scenario Manager"
   class EEScenarioManager *mScenarioManager;
   class EEEnvironmentManager *mEnvironmentManager;
-  /// deleted through slot +0x10; its +0xc is the contagion manager
-  class FSPersistent *mCalamityHelper;
+  /// the saved calamities (its +0xc is the contagion manager)
+  class EEPCalamityHelper *mCalamityHelper;
   /// all 1
   long mUB30[10];
   /// 2
@@ -3138,9 +3149,10 @@ struct EeUnitsPlayerObjects {
   EeUnitsPlayerGroups *mGroupLists;
   /// the saved (hot-key) groups, indexed by a byte
   class EEGroup *mGroups[EE_UNITS_PLAYER_HOT_KEY_GROUPS];
-  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (its `EEHumanPlayer`)
+  /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
+  /// EEHumanPlayer is folded into EEPlayer)
   class EEComputerPlayer *mComputerPlayer;
-  class EEHumanPlayer *mHumanPlayer;
+  class EEPlayer *mHumanPlayer;
   /// the selection the messages act on, the selected group
   class EESelectedGroup *mActiveGroup;
   class EESelectedGroup *mSelectedGroup;
@@ -3151,8 +3163,8 @@ struct EeUnitsPlayerObjects {
   /// its tech tree
   class EETechTree *mTechnologies;
   /// the unit the interface views, and the selected one (referenced)
-  class RTSUnit *mViewedUnit;
-  class RTSUnit *mSelectedViewedUnit;
+  class EEUnit *mViewedUnit;
+  class EEUnit *mSelectedViewedUnit;
   /// the player's colour (saved; `SetColor`), and its shade (0.6 of it): `GEColor`s, (1, 1, 1) as constructed
   GEColor mColor;
   GEColor mShadeColor;
@@ -3211,6 +3223,14 @@ struct EeUnitsPlayerNames {
   UWideString mName;
   /// the civilization file it plays (saved)
   UString mCivilizationFile;
+  /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
+  UWideString mHumanName;
+};
+
+/// `EEPlayer`'s first record base (player/tech round 9): its kind, in the 8 bytes the vtable pointer had.
+struct EeUnitsPlayerKind {
+  EeUnitsPlayerKindTag mKind;
+  uint32_t mKindPad;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

@@ -24,13 +24,15 @@ fn unit_stranded(unit: u64) {
     // SAFETY: a read of the live unit and its player
     let t = unsafe { WorldRead::begin() };
     // SAFETY: the manager hands a live complex unit
-    let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).filter(|p| p.has_computer_player());
-    if let Some(p) = player {
-        let player = p.handle();
-        drop(t);
-        // SAFETY: a live computer player and its unit
-        unsafe { ee_sim::cp::player_game::ee_cp_pl_unit_stranded(player, unit) };
-    }
+    let player = unsafe { UnitView::of(&t, unit) }.and_then(|u| u.player()).map_or(0, |p| p.handle());
+    drop(t);
+    // SAFETY: a live player (or none) and its unit
+    unsafe {
+        ee_sim::units::player_kind::ee_units_player_unit_stranded(
+            player as usize as *mut c_void,
+            unit as usize as *mut c_void,
+        )
+    };
 }
 
 /// The Rust manager's host (`EePathHostFn`): one operation of pm.rs's `EE_PATH_*`.
