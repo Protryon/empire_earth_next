@@ -206,6 +206,9 @@ mod tests {
         };
         // the run state is lobbyprv.rs's process-wide state: wait out its tests that make a lobby
         let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
+        // without a lobby, whatever ran before (a lobby another test left, its run mode set by the run loop test,
+        // adds the exit's window ops)
+        crate::lobbyprv::tests::no_lobby();
         let r = call(c, a, &op);
         (r, log.into_inner())
     }
