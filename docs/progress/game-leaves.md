@@ -143,6 +143,12 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 | DvApplyUpgrade, DwWonderTime, DcEndGame, EoDifficultyLevel, EoPrimitive; the unused UnGetClass, PphCopyPlayers, RunSqrtTable | the callers call ee_screens_civm_apply_upgrade, ee_units_player_rest, ee_physics_end_game, ee_units_save_primitive and read the settings record | |
 | the legacy harness's keys (gates.sh --legacy reaches a game again) | tools/harness/hbuild.py: the renderer checkpoints ee_dx7r_activate_screen / ee_dx7r_show_scene, the native-error guard ee_error_record_native, the RNG trace's entries 0 when absent; game_session.py's seed pin ee_gamecpp_msg_start_loading (#[inline(never)]); EEStartLoading gone | |
 
+| **Round 23** (branch `rust-core23`; the class families, two forks one at a time) | | |
+| seven destructor-only classes devirtualized: EEAmbientSoundManager, EEAmbientWorldAnalyzer, EEAmbientSound, EECivilizationManager, EECivPowersManager, EECameraControl, EEDataPreLoading | ambient_io.rs reads the manager's record and the analyzer's counts in place (AmbientHead, asserted), a sound's record at the sound; the five Ambient* cases, EaSoundFields, DbLoadCivPowers/DbLoadCivilization (startup.rs loads through ee_screens_civm_load) gone | EEUIManager (UIManager overrides), EEEffectManager/EEEnvironmentManager (FSRestorable/FSPersistent dispatch) and the four UIFormManager subclasses (a form deletes its manager through the base) are real dispatch: not this round |
+| the server family NESynchronousCommunications -> NESynchronousServer/Client -> EEServer/EEClient without a vtable (fork A) | gamecpp session_objs.rs: ee_gamecpp_server_game_host, ee_gamecpp_server_mm_host, ee_gamecpp_client_game_host replace GameHost<EEServer>, GameMessageManagerHost<EEServer>, EEClient::Host; EEDeleteCommunications deletes by kind; ExecuteRemovePlayer is session_objs::remove_player; EEServerCast/EEClientCast; 30 host cases in Rust (the locks, the engine record's values, the tick, the checksum) | EEServer.cpp 522 -> 287: 65 cases on C++ objects (UWideString registers, the UI posts, EEWonNetGameInfo, FSFileSpec, sounds, actions) |
+| the message family NEMessage -> NEMRecord, EEMessage -> EEMRecord without a vtable (fork B) | nemsg.rs `ee_ne_msg_*` by kind (engine record, game record, a registered stand-in), deletion by registered deleters; EEMRecord's members in place (mrecord.rs FAST_ID_AT, RECORD_AT, STRING_AT, LIST_AT; mList a Rust Vec); 41 Lc/Msg/Str host cases and 7 execute/release shims gone | EEMessage.cpp 563 -> 476: about 120 EEMessageOp cases on C++ objects |
+| EEAction's two slots (run, undo) | screens actions_ffi.rs matches the action's class byte (EEARust's record, the lobby's function, EE-SIM's editor step); the undo was empty everywhere; three action shims and SEAX_GA_FIELDS gone; EEARust's Execute/SelectInRectangle not virtual | UReferenceCounter's destructor slot stays (the family's base: GEBitmap, RTSUnit, ...) |
+| the screens' camera shims; EECameraControl's Revolve, Rotate, Scroll, ResetZoom | scr_rec.rs over gamecpp camera_io.rs | the other camera forwarders' callers are other crates' hosts (ee_sim units, scenario) |
 
 ## Left, and why
 
@@ -233,7 +239,16 @@ one unit's edges. Since batch 6 (agent rules "Lane scopes") the lane owns the di
 
 ## Next
 
-Round 22's "Left" (PORT_LEARNINGS "The game core lane, round 22"): EETestFixture.cpp (842 lines) is now the one TEST
+Round 23's "Left" (PORT_LEARNINGS "The game core lane, round 23"): EEServer.cpp (287 lines) and EEMessage.cpp (476) are
+host cases on C++ objects: the lobby players' UWideString registers and the client's transfer name (EeUWideStringObj
+calls), the UI posts (gUserInterface, gUIManager), the actions' and events' constructions, EEWonNetGameInfo,
+FSFileSpec, gPhysics' members, EEMRecord's UWideString mString (with an EeUWideStringObj mirror EEMRecord becomes a
+cbindgen record). The families left in the lane: EEUIManager (fold into UIManager with LLE/UI), the UIFormManager
+subclasses (a kind byte and a delete by kind), EEEffectManager and EEEnvironmentManager (FSRestorable: the persistence
+lane's dispatch), UReferenceCounter's destructor slot (every subclass at once). EETestFixture.cpp's dynamic_casts are on
+UI controls, which have no C++ kind tag yet (LLE/UI).
+
+Older: Round 22's "Left" (PORT_LEARNINGS "The game core lane, round 22"): EETestFixture.cpp (842 lines) is now the one TEST
 ONLY host: the WON GUI walk (no Rust readers), the dynamic_casts with no Rust kind test, the units', goals' and
 calamities' C++ methods and containers, the EEMRecord/EEAction constructions and the sim/editor residue. Empire
 Earth.cpp (about 2,180 lines) and EEGameLog.cpp, EEGameOps.cpp are host cases on C++ objects (the surfaces, the

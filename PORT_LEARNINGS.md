@@ -44586,3 +44586,69 @@ is left in the lane's units calls C++ objects.
   test build leaves out; the call sits under `#[cfg(not(test))]` with a stub (fork B's fix), as world.rs `direct`.
 - **Behaviour**: none intended. POSIX: the Linux census compiles the C++; linking ee_game_main for Linux is not
   possible here (alsa-sys); the owner checks the macOS build starts.
+
+## The game core lane, round 23: the server, message and action families without vtables, seven destructor-only managers devirtualized (branch rust-core23, 2026-11-29)
+
+The lead and two forks, one at a time: A did the server family, B the message family. port_metrics origin/rust
+(47576781c) -> HEAD: -423 C++ lines and the compiled files unchanged (60,016 / 56 -> 59,593 / 56). The other measures:
+code -303, shim -273, logic -30, extern_c +26, unsafe +86, layout +5, Rust +778. EEServer.cpp went from 522 to 287
+lines, EEMessage.cpp from 563 to 476, EETestFixture.cpp from 836 to 835. The round fell short of the brief's -1,500,
+and neither EEMessage.cpp nor EEServer.cpp was deleted: what is left in both are host cases on C++ objects. The
+families this round took:
+
+| Family | Result | C++ lines that went |
+|---|---|---|
+| EEAmbientSoundManager, EEAmbientWorldAnalyzer, EEAmbientSound, EECivilizationManager, EECivPowersManager, EECameraControl, EEDataPreLoading | devirtualized: 7 destructor-only classes, each record at its object's address | about 25 (the 5 Ambient cases, EaSoundFields, the two db loads, the camera's destructor) |
+| NESynchronousCommunications -> NESynchronousServer/Client -> EEServer/EEClient | devirtualized, the hosts moved to Rust | about 270 (EEServer.cpp -235, NESynchronousServer.h -30, EEServer.h -7) |
+| UReferenceCounter -> NEMessage -> NEMRecord, EEMessage -> EEMRecord | devirtualized: NEMessage no longer derives from UReferenceCounter | about 117 (EEMessage.cpp -87, the headers -16, 7 shims) |
+| EEAction (3 classes under it) | slots folded into a Rust match on a class byte; the UReferenceCounter destructor stays | about 15 |
+
+What the round learned:
+- **A family whose virtuals the engine calls "by name" through a template host loses them all at once.**
+  GameHost<EEServer> called EEServer's members, each a one-line call into Rust. A Rust function with the host's
+  signature (session_objs.rs) answers the ops itself, so the members, their declarations and the template went
+  together. Only the FSFileSpec copy and delete still need C++.
+- **A polymorphic delete without a vtable is a delete by kind.** `delete gCommunications` (5 sites) became
+  EEDeleteCommunications, which checks IsServer and deletes as EEServer or EEClient. The base destructors are
+  protected, so a plain delete no longer compiles. Messages delete through deleters registered by kind: the
+  engine's in kNECppCalls, the game's from EEMessage::RegisterKnownMessages, and a test driver's stand-in
+  registers its own. The ne_message_test golden is unchanged.
+- **A class byte fits in the padding a base leaves.** EEAction's run is matched in Rust on `mClass`, the byte after
+  mIsUndoable: the derived classes' members still start after sizeof(EEAction), so no offset moved. MSVC places a
+  derived class's members after the base's padded size, not its data size. EEAction's mIsUndoable is therefore at
+  sizeof(UReferenceCounter), 16 on every target, not at 12. The first static_assert caught that.
+- **Removing a vtable moves every Rust reader of the object.** In nemsg.rs, COUNT_AT, TYPE_AT and RECORD_FIELDS_AT
+  moved, as did gamecpp net.rs, the fixture's comms mirror and NESynchronousCommunicationsHead. Each was fixed in
+  the same commit as the vtable's removal, with a C++ static_assert on the new place.
+- **EEMRecord's list is a Rust Vec.** Once the record's members are read in place (FAST_ID_AT, RECORD_AT,
+  STRING_AT, LIST_AT; mRecord `alignas(8)`, so the offset is the same on every ABI), the list's eight host cases go.
+  EEMRecord can no longer be copied.
+- **Not every "manager" is destructor-only.**
+  - EEUIManager overrides UIManager's virtuals.
+  - EEEffectManager and EEEnvironmentManager are FSRestorable/FSPersistent, called through the save system.
+  - The four UIFormManager subclasses are deleted through the base by the form that owns them.
+  - These are real dispatch: they need a kind tag, or a fold done with the owning lane.
+- **A test build must not name a module cfg'd out of it**, again: the civilization loaders in startup.rs return 0
+  under cfg(test), as round 22's civilization.rs does (fork A's fix). Also, items placed after `mod tests` fail
+  clippy (items_after_test_module).
+- **Behaviour**: none intended. The oracle is identical, and the LAN game and nettest pass.
+
+Gates on 90df9e2c0, the round merged with origin/rust 47576781c:
+
+| Check | Result |
+|---|---|
+| rust_build.py header | current (385) |
+| build.py --sim, --test-profile windowed-software | 0 unresolved, 0 duplicates |
+| rust_build.py gate | PASS |
+| oracle seeds 2-7 | identical (PASS) |
+| captures oracle, late, app, scenario | PASS (598, 594, 38, 113 digests equal) |
+| saveload matrix | PASS |
+| scenario_check | 28/28 |
+| sim_editor, --civbuilder | PASS, PASS |
+| won_host_coverage | PASS |
+| wontest | won_sockobj_test timed out under load, then passed alone (497 lines, 0 failures) |
+| nettest | 7/7 exit 0, ne_protocol_test and ne_message_test equal to their goldens |
+| harness self test | zoom key-out read back unchanged under load, then ALL PASS alone |
+| tours: editor; random-game --box-select --orders --seed 7 | PASS; BOX SELECT PASS, ORDERS PASS, RESULT PASS |
+| gates.sh | GATES PASS: tour, ai-game time-cap with alive_computers [2, 3] and engines classic_lua x2, lan-game |
+| gates.sh --legacy | STOP `<windowed session complete>` reached; ai time-cap |
