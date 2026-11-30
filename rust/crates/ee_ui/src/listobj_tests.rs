@@ -4,7 +4,10 @@
 //! the lines' insertions and deletions, the copies and draws, the key repeat, the mouse, the scroll bar's creation
 //! and removal, and the virtuals re-entering (`do` lines). UI round 15 (the lines Rust's): the per-`T` copy op (194)
 //! left the golden, the copy being this object's, and the four `ProcessDown`..`ProcessEnd` ops (195 with `a` 0..3)
-//! became one op each (900..903).
+//! became one op each (900..903). LLE/UI round 9 (the template's virtuals a kind's match in Rust): the ops of the
+//! once-virtual members the C++ answered by calling the base back (192 ChangeSelectionIndex, 193 ClearSelection, 900
+//! ProcessDown, 901 ProcessUp, 21 ButtonDown) left with their `do` lines, the base's lines kept in place; 22
+//! (ButtonUp) is the base's FireTriggerEvent(kControlTriggerButtonUp), op 10.
 
 use super::*;
 use crate::obj::replay::Replay;
@@ -57,7 +60,8 @@ fn replay(golden: &str) -> usize {
 #[test]
 fn the_golden_replays() {
     let n = replay(GOLDEN);
-    assert!(n > 3_000, "only {n} lines checked");
+    // (LLE/UI round 9: the once-virtual members' ops and their `do` lines left the golden, ~600 lines)
+    assert!(n > 2_500, "only {n} lines checked");
 }
 
 #[test]
@@ -154,7 +158,7 @@ fn the_lines_are_owned_inserted_found_and_freed() {
     assert_eq!(numbers(&o), [7, 1, 7, 9]);
     let nine = 9u32;
     // SAFETY: numbers
-    assert_eq!(unsafe { o.find(&nine as *const u32 as *const c_void, eq) }, None, "the host's line count is 0");
+    assert_eq!(unsafe { o.find(&nine as *const u32 as *const c_void, eq) }, Some(3), "the object's own lines");
     o.copy_lines(shown + 2, 1, 3);
     assert_eq!(o.line_count(1), shown + 2);
     // SAFETY: boxed numbers

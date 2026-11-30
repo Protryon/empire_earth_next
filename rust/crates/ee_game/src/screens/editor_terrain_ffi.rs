@@ -79,9 +79,16 @@ fn statement(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
         }
         // a terrain's record (p1 the terrain)
         use crate::screens::editor_setnx::{
-            EE_SCREENS_SETNX_T_AMBIENTS, EE_SCREENS_SETNX_T_COLOR_TYPE, EE_SCREENS_SETNX_T_ID,
+            EE_SCREENS_SETNX_C_BASE_COPY, EE_SCREENS_SETNX_C_BASE_DRAW, EE_SCREENS_SETNX_T_AMBIENTS,
+            EE_SCREENS_SETNX_T_BASE_COPY, EE_SCREENS_SETNX_T_BASE_DRAW, EE_SCREENS_SETNX_T_COLOR_TYPE,
+            EE_SCREENS_SETNX_T_ID,
         };
+        use ee_ui::listobj::EeUiListCall as L;
+        // the list boxes' base members (p1 the list): the Rust list's
+        let base = |call: L| ee_ui::direct::list_call(q[1] as *mut c_void, call, 0, 0).unwrap_or(0) as i32;
         match op {
+            EE_SCREENS_SETNX_C_BASE_COPY | EE_SCREENS_SETNX_T_BASE_COPY => return base(L::CopyData),
+            EE_SCREENS_SETNX_C_BASE_DRAW | EE_SCREENS_SETNX_T_BASE_DRAW => return base(L::DrawPolygons),
             EE_SCREENS_SETNX_T_ID => return crate::gamecpp::records::terrain(q[1]).mID as i32,
             EE_SCREENS_SETNX_T_COLOR_TYPE => return crate::gamecpp::records::terrain(q[1]).mColorType as i32,
             EE_SCREENS_SETNX_T_AMBIENTS => return crate::gamecpp::records::terrain(q[1]).mIsAmbientsOnly as i32,

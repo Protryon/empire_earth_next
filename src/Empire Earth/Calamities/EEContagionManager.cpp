@@ -175,8 +175,6 @@ void EECalamityClass::UpdateSound(EECalamity* inCalamity, EESoundObject* inSound
 void EECalamityClass::GetRandomLocation(const GE3DPoint& inCenter, GE3DPoint& outLocation) { ee_gamecpp_calamity_class_random_location(this, (const float(*)[3])&inCenter.mX, (float(*)[3])&outLocation.mX); }
 
 // out of line from ee/EECalamityManager.h (its Rust function headers stay out of it)
-void EECalamityManager::DumpOutOfSynch(FILE* inFile) { ee_gamecpp_calamity_dump_all(this, inFile); }
-long EECalamityManager::GetOutOfSynchChecksum() { return ee_gamecpp_calamity_checksum_all(this); }
 void EECalamityManager::DestroyCalamities() { ee_gamecpp_calamity_destroy_all(this); }
 bool EECalamityManager::CreateGlobalCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 0, inClassEnum, inCasterUnitID, 0, 0, 0, inPlayerNumber); }
 bool EECalamityManager::CreateLocationCalamity(unsigned long inClassEnum, unsigned long inCasterUnitID, long inX, long inY, unsigned long inPlayerNumber) { return ee_gamecpp_calamity_create(this, 1, inClassEnum, inCasterUnitID, 0, inX, inY, inPlayerNumber); }

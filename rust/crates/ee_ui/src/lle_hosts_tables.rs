@@ -338,6 +338,7 @@ tables! {
         StringListTextAt => v ee_uicpp_lbs_text_at,
         StringListTextLine => v ee_uicpp_lbs_text_line,
         StringListDrawClipped => r ee_uicpp_lbs_draw_clipped,
+        StringListCopyText => v ee_uicpp_lbs_copy_text,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,

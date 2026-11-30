@@ -198,9 +198,10 @@ fn the_list_ops_reach_the_list_s_lines() {
     assert_eq!(list_selection(cpp), Some((0, 0)));
     list_select(cpp, 4, true, false);
     list_op(cpp, O::ListAppendText, c"third".as_ptr() as isize, 0, 0);
+    // (the once-virtual members are the Rust list's since LLE/UI round 9: no op reaches the host)
     let seen: Vec<(u32, isize, isize, isize)> = LIST_OPS.with(|l| l.borrow().clone());
-    assert!(seen.contains(&(O::ListChangeSelection as u32, 4, 1, 0)), "{seen:?}");
-    assert!(seen.iter().any(|s| s.0 == O::ListAppendLine as u32), "{seen:?}");
+    assert!(!seen.iter().any(|s| s.0 == O::ListChangeSelection as u32 || s.0 == O::ListAppendLine as u32), "{seen:?}");
+    assert_eq!(direct::list_line(cpp, 2), Some(b"third".to_vec()));
     // not a list: nothing
     assert_eq!(direct::list_line(p(0x6800), 0), None);
     assert_eq!(list_selection(p(0x6800)), None);
