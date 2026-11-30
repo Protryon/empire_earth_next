@@ -302,7 +302,6 @@ extern "C" int64_t ee_screenscpp_seltx(uint32_t inOp, const uintptr_t* p, const 
         return 0;
     case EE_SCREENS_SELTX_TERRAIN_CLASSES: return (int64_t)R(p)->GetNumUnitClasses();
     case EE_SCREENS_SELTX_TERRAIN_CLASS: return (int64_t)R(p)->GetUnitClass((unsigned long)a[0]);
-    case EE_SCREENS_SELTX_CLASS: return H(gUnitClassTable[a[0]]);
     case EE_SCREENS_SELTX_SET_CLASS_MEDIA: P(p)->SetUnitClassMedia((long)a[0], 0x7f);
         return 0;
     case EE_SCREENS_SELTX_LOAD_CLASS_BUTTONS: P(p)->LoadUnitClassButtons((long)a[0]);
@@ -535,9 +534,7 @@ extern "C" int32_t ee_screenscpp_sepx(uint32_t inOp, void* const* p, int32_t* i,
     case EE_SCREENS_SEPX_TT_CLEAR: SepxTechs(i[0])->clear();
         return 0;
     case EE_SCREENS_SEPX_TT_CLASS: return (int32_t)gTechTree.Get(sSepxIDs[(size_t)i[0]])->mData->mUnitClass;
-    case EE_SCREENS_SEPX_TT_CLASS_EXISTS: return gUnitClassTable[i[0]] != NULL;
     case EE_SCREENS_SEPX_TT_LAND_BUILDING: return gUnitClassTable[i[0]]->IsLandBuilding();
-    case EE_SCREENS_SEPX_TT_AI_KIND: return (int32_t)gUnitClassTable[i[0]]->mAIKind;
     case EE_SCREENS_SEPX_TT_PUSH: SepxTechs(i[1])->push_back(sSepxIDs[(size_t)i[0]]);
         return 0;
     case EE_SCREENS_SEPX_FT_COUNT: return (int32_t)SepxTechs(i[0])->size();
@@ -1011,7 +1008,6 @@ int32_t SeetOp(uint32_t inOp, const SeetC& c, void* const* p, int32_t* i, float*
     case EE_SCREENS_SEET_OP_GRAPHIC_COUNT: return (int32_t)EEGraphicEffect::GetCount();
     case EE_SCREENS_SEET_OP_BEHAVIOR_COUNT: return (int32_t)(sizeof(gCPBehaviors) / sizeof(EECPBehavior));
     case EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT: return (int32_t)EEUnitClass::GetUnitTypes().size();
-    case EE_SCREENS_SEET_OP_UNIT_NAME: return (int32_t)gUnitClassTable[i[2]]->mNameStringID;
     case EE_SCREENS_SEET_OP_TECH: return (int32_t)sSeetTechs[(size_t)i[2]];
     case EE_SCREENS_SEET_OP_SET_TEXT_BOX: gUIManager->GetScenarioEditorForm()->GetTriggerBox(true)->SetText(SeetBytes(p[2], i[2])); return 0;
     case EE_SCREENS_SEET_OP_PLAYER_COUNT:
@@ -1111,13 +1107,9 @@ extern "C" int32_t ee_screenscpp_seetx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SEETX_TECHS_ERASE: sSeetTechs.erase(sSeetTechs.begin() + i[0]); return 0;
     case EE_SCREENS_SEETX_TECHS_SORT: std::sort(sSeetTechs.begin(), sSeetTechs.end(), SeetTechNameLess()); return 0;
     case EE_SCREENS_SEETX_TECH_NODE: *theOut = gTechTree.Get(i[0]); return 0;
-    case EE_SCREENS_SEETX_CLASS_EXISTS: return gUnitClassTable[i[0]] != NULL;
-    case EE_SCREENS_SEETX_CLASS_NAME_ID: return (int32_t)gUnitClassTable[i[0]]->mNameStringID;
     case EE_SCREENS_SEETX_TRIGGER_CALL: gUIManager->GetScenarioEditorForm()->TriggerCall((uint32_t)i[0]); return 0;
     case EE_SCREENS_SEETX_TRIGGER_BOX: *theOut = gUIManager->GetScenarioEditorForm()->GetTriggerBox(i[0] != 0); return 0;
     case EE_SCREENS_SEETX_SHELL_OP: return (int32_t)EEUIShell::Op(static_cast<UIControl*>(p[0]), (uint32_t)i[0], (uint32_t)i[1]);
-    case EE_SCREENS_SEETX_CLASS_CATEGORY: return (int32_t)gUnitClassTable[i[0]]->mCategory;
-    case EE_SCREENS_SEETX_CLASS_SELECTABLE_AT: return gUnitClassTable[i[0]]->mIsScenarioSelectable == true;
     case EE_SCREENS_SEETX_CLASS_COUNT: return (int32_t)EEUnitClassCount();
     }
     return 0;
@@ -2146,7 +2138,6 @@ extern "C" int32_t ee_screenscpp_setnx(uint32_t inOp, void* const* p, int32_t* i
     case EE_SCREENS_SETNX_COLORS_SELECTION: return (int32_t)SetnxColors(p[1])->GetCurrentSelection(*static_cast<unsigned long*>(p[2]));
     case EE_SCREENS_SETNX_TYPES_SELECTION: return (int32_t)SetnxTypes(p[1])->GetCurrentSelection(*static_cast<unsigned long*>(p[2]));
     case EE_SCREENS_SETNX_LINE_TEXTURE: EESEOutSlot(p) = SetnxTypes(p[1])->GetData((unsigned long)i[0]).mTexture; return 0;
-    case EE_SCREENS_SETNX_CLASS_EXISTS: return gUnitClassTable[i[0]] != NULL;
     case EE_SCREENS_SETNX_CLASS_BUTTON_TEXTURE: EESEOutSlot(p) = gUnitClassTable[i[0]]->mButton->mTexture; return 0;
     case EE_SCREENS_SETNX_PREVIEW_TEXTURE:
         SetnxPreview(p[1])->GetBitmap()->SetTexture(static_cast<GETexture*>(p[2]), SetnxTypes(p[0])->GetScreenIndex());

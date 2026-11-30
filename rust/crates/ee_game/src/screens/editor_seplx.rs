@@ -637,6 +637,11 @@ pub(crate) fn record(op: u32, i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
                 o().mCheatCodes as i32
             }
             EE_SCREENS_SEPX_CAP => caps()[i[2] as usize] as i32,
+            // the unit class table: class i0's presence and AI kind
+            EE_SCREENS_SEPX_TT_CLASS_EXISTS => (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32,
+            EE_SCREENS_SEPX_TT_AI_KIND => {
+                (*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(i[0] as usize))).mAIKind as i32
+            }
             EE_SCREENS_SEPX_SET_CAP => {
                 caps()[i[2] as usize] = i[3] as core::ffi::c_long;
                 caps()[i[2] as usize] as i32

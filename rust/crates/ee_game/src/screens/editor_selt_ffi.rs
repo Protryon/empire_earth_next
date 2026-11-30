@@ -27,6 +27,8 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
         EE_SCREENS_SELTX_CLASS_NAME_ID => unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mNameStringID as i64 },
         // SAFETY: as above
         EE_SCREENS_SELTX_CLASS_TYPE => unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mUnitType as i64 },
+        // `gUnitClassTable[a0]`
+        EE_SCREENS_SELTX_CLASS => crate::gamecpp::records::uc_at(a[0] as usize) as i64,
         EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
             fp::ee_util_fp_set_precision(FP_PRECISION53);

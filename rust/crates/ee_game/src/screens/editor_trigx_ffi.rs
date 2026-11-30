@@ -220,6 +220,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         let area = || of::<EESMArea>(e);
         let member = |m: u32, k: i64, a: i64, b: i64, c: i64| ee_scenario_trigger_member(e, m, k, a, b, c);
         let manager = scenario_manager;
+        let class = |k: i32| &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(k as usize));
         Some(match op {
             // ee_screenscpp_seetx: the elements and their texts
             EE_SCREENS_SEETX_OBJECT => found(p, scenario_entry(EE_SCENARIO_LIST_OBJECTS, index(i[0]))),
@@ -271,6 +272,11 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 ee_scenario_en_list(manager(), EE_SCENARIO_LS_NEW, i[0] as u32, 0, 0, none);
                 0
             }
+            // the unit class table (`gUnitClassTable[i0]`'s presence and record)
+            EE_SCREENS_SEETX_CLASS_EXISTS => (crate::gamecpp::records::uc_at(i[0] as usize) != 0) as i32,
+            EE_SCREENS_SEETX_CLASS_NAME_ID => class(i[0]).mNameStringID as i32,
+            EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).mCategory as i32,
+            EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).mIsScenarioSelectable as i32,
             // ee_screenscpp_seobx: the object
             EE_SCREENS_SEOBX_SET_PARENT => {
                 ee_scenario_en_object_set_parent(e, i[1] as c_long);
