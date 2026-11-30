@@ -64,6 +64,15 @@ fn count(unit: u64) -> *mut c_ulong {
     unsafe { std::ptr::addr_of_mut!((*(unit as usize as *mut UnitHead)).reference_count) }
 }
 
+/// `mReferenceCount` of a unit.
+///
+/// # Safety
+/// A live unit.
+pub(crate) unsafe fn reference_count(unit: u64) -> c_ulong {
+    // SAFETY: the caller's contract
+    unsafe { *count(unit) }
+}
+
 /// `UReferenceCounter::Reference()` on a unit (its head's counter)
 ///
 /// # Safety
