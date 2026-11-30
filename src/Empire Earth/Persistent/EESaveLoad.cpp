@@ -381,8 +381,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::HdrPlayerNamesSave: return HDR->mPlayerNames.Save(AFILE);
     case O::HdrDateLoad: return HDR->mDate.Load(AFILE);
     case O::HdrDateSave: return HDR->mDate.Save(AFILE);
-    case O::HdrOptionsLoad: return HDR->mGameOptions.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
-    case O::HdrOptionsSave: return HDR->mGameOptions.Save(AFILE);
+    case O::HdrOptionsLoad: return ee_gamecpp_options_load(&HDR->mGameOptions, HDR->mMajorVersion, HDR->mMinorVersion, &AFILE);
+    case O::HdrOptionsSave: return ee_gamecpp_options_save(&HDR->mGameOptions, &AFILE);
     case O::HdrMediaLoad: return HDR->mMediaStrings.Load(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     case O::HdrMediaSave: return HDR->mMediaStrings.Save(HDR->mMajorVersion, HDR->mMinorVersion, AFILE);
     // (EEPChecksumOp) The checksum's C++ calls and members (EEPCalamityHelper.cpp's EEPCalamityOp default; the end of lane C): one
