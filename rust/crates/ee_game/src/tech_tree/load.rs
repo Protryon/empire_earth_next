@@ -297,7 +297,9 @@ pub extern "C" fn ee_gamecpp_tech_node_free(node: *mut c_void, destroy: bool) {
 fn swap_button(player: P, class: c_ulong, old: u64, new: i64) {
     use ee_sim::units::player_body::{game::ee_units_player_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
     // SAFETY: the node's tree's live player and its class's buttons
-    unsafe { ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0) };
+    unsafe {
+        ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0)
+    };
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.

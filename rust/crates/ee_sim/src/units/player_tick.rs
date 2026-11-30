@@ -21,7 +21,6 @@
 // `c_ulong` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::os::raw::c_ulong;
 
@@ -384,7 +383,7 @@ impl PlayerTickHost for FnHost {
                 }
                 EE_UNITS_PLAYER_TICK_HERD_KILL => {
                     let herd = player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index as usize));
-                    let player = self.player as usize as *mut c_void;
+                    let player = self.player as usize as *mut std::ffi::c_void;
                     // SAFETY: the live player and its herd
                     unsafe { ee_units_player_rest(player, EE_UNITS_PLAYER_REST_KILL_HERD_UNITS, herd, 0, 0) };
                     return 0;

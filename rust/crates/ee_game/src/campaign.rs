@@ -922,7 +922,8 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
         let header = crate::gamecpp::hp(crate::gamecpp::O::PsHeaderNew, 0, &[]);
-        let loaded = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
+        let loaded =
+            crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
         if loaded == ERROR_OK {
             let media = h(O::WideListNew, 0, &[]) as P;
             let name = C::new(file);

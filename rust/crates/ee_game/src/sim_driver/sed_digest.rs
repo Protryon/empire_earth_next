@@ -141,7 +141,8 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         h(O::MemFree, memory, &[]);
         gc::h(gc::O::DxDelete, spec, &[]);
     };
-    if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0 {
+    if result != 0 || gc::persist_parts::ee_gamecpp_hdr_load(header as *mut c_void, memory as usize as *mut c_void) != 0
+    {
         done(out, "  unreadable");
         return;
     }

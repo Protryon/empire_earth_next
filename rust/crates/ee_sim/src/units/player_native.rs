@@ -504,11 +504,19 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         match op {
             EE_UNITS_PLAYER_BODY_EVENTS_CLEAR => {
                 let player = if b != 0 { p } else { 0 };
-                crate::units::player_events::player_call(p, player, crate::units::player_events::EE_UNITS_EVENTS_CLEAR, 0.0)?
+                crate::units::player_events::player_call(
+                    p,
+                    player,
+                    crate::units::player_events::EE_UNITS_EVENTS_CLEAR,
+                    0.0,
+                )?
             }
-            EE_UNITS_PLAYER_BODY_EVENTS_REPAIR => {
-                crate::units::player_events::player_call(p, p, crate::units::player_events::EE_UNITS_EVENTS_REPAIR, 0.0)?
-            }
+            EE_UNITS_PLAYER_BODY_EVENTS_REPAIR => crate::units::player_events::player_call(
+                p,
+                p,
+                crate::units::player_events::EE_UNITS_EVENTS_REPAIR,
+                0.0,
+            )?,
             EE_UNITS_PLAYER_BODY_CIV_POINTS => {
                 // `!mCivilization.GetNoPointsAdded() && mCivilization.GetAvailablePoints() != 0`
                 let civ = &*crate::units::player_objects::civilization_of(p);
@@ -698,7 +706,11 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
                 use crate::units::player_events::{player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL};
                 let other = if a0 != 0 { a0 } else { p };
-                let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW { EE_UNITS_EVENTS_SHOW_ALL } else { EE_UNITS_EVENTS_HIDE_ALL };
+                let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW {
+                    EE_UNITS_EVENTS_SHOW_ALL
+                } else {
+                    EE_UNITS_EVENTS_HIDE_ALL
+                };
                 player_call(other, other, what, 0.0)?
             }
             EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
