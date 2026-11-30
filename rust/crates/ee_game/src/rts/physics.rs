@@ -1,11 +1,13 @@
 //! `RTSPhysics`' bodies (LLE round 8, from `src/RTS Engine/Physics/RTSPhysics.cpp`): the simulation thread's
 //! construction and teardown, its main loop, its messages, the saved timing state and the speed.
 //!
-//! The class stays C++ (`ee/EEPhysics.h`: EEPhysics derives from it and overrides its virtuals); its plain timing
-//! members are the record [`EeRtsPhysicsFields`], a base of the class, so the bodies here read and write them in
-//! place. The thread, the events, the timer and the lock are Rust objects (ee_base ts, time) reached through
-//! their slots in the C++ object; every other C++ call (the virtuals, the file's typed reads and writes, the
-//! random generator, the communications) is a one-statement shim of `RTSPhysics.cpp` ([`PhysicsCpp`]).
+//! The class is `EEPhysics` (`ee/EEPhysics.h`: the original's pair EEPhysics > RTSPhysics folded into one class with
+//! no virtuals, scenario/RTS lane round 3); RTSPhysics' plain timing members are the record [`EeRtsPhysicsFields`],
+//! a base of the class, so the bodies here read and write them in place. The thread, the events, the timer and the
+//! lock are Rust objects (ee_base ts, time) reached through their slots in the C++ object. What were the virtuals'
+//! overrides are EEPhysics' Rust bodies (ee_game physics.rs), called directly, as are the world's lock and the
+//! communications (gamecpp net.rs); the rest (the record's place in the class, the random generator, the server
+//! queue, `EEPhysics::Tick`, the debug output) is a one-statement shim of `EEPhysics.cpp` ([`PhysicsCpp`]).
 //!
 //! Volatile: the original's `mTimerRunning`, `mTicksOwed` and `mStopThread` are volatile (other threads write
 //! them); the loop here reads and writes them with volatile accesses.
@@ -74,20 +76,20 @@ ee_base::cpp_shims! {
     fn messages_size(physics: usize) -> usize = ee_rtsphyscpp_messages_size;
     fn messages_front(physics: usize) -> usize = ee_rtsphyscpp_messages_front;
     fn messages_pop_front(physics: usize) = ee_rtsphyscpp_messages_pop_front;
-    fn message_dereference(message: usize) = ee_rtsphyscpp_message_dereference;
-    fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) = ee_rtsphyscpp_handle_message;
-    fn lock(physics: usize) = ee_rtsphyscpp_lock;
-    fn unlock(physics: usize) = ee_rtsphyscpp_unlock;
+    fn message_dereference(message: usize) = rust::message_dereference;
+    fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) = rust::handle_message;
+    fn lock(physics: usize) = rust::lock;
+    fn unlock(physics: usize) = rust::unlock;
     fn tick(physics: usize) = ee_rtsphyscpp_tick;
-    fn idle(physics: usize) = ee_rtsphyscpp_idle;
-    fn update_timing(physics: usize) = ee_rtsphyscpp_update_timing;
-    fn ee_physics(physics: usize) -> usize = ee_rtsphyscpp_ee_physics;
-    fn ticks_to_process(ee_physics: usize) -> c_ulong = ee_rtsphyscpp_ticks_to_process;
-    fn sim_server() -> usize = ee_rtsphyscpp_sim_server;
-    fn sim_communications_tick(server: usize) = ee_rtsphyscpp_sim_communications_tick;
-    fn after_tick_hook() -> Option<unsafe extern "C" fn()> = ee_rtsphyscpp_after_tick_hook;
-    fn cts_processed() -> c_ulong = ee_rtsphyscpp_cts_processed;
-    fn current_ct() -> c_ulong = ee_rtsphyscpp_current_ct;
+    fn idle(physics: usize) = rust::idle;
+    fn update_timing(physics: usize) = rust::update_timing;
+    fn ee_physics(physics: usize) -> usize = rust::ee_physics;
+    fn ticks_to_process(ee_physics: usize) -> c_ulong = rust::ticks_to_process;
+    fn sim_server() -> usize = rust::sim_server;
+    fn sim_communications_tick(server: usize) = rust::sim_communications_tick;
+    fn after_tick_hook() -> Option<unsafe extern "C" fn()> = rust::after_tick_hook;
+    fn cts_processed() -> c_ulong = rust::cts_processed;
+    fn current_ct() -> c_ulong = rust::current_ct;
     fn debug_out(text: *const c_char) = ee_rtsphyscpp_debug_out;
     fn read_ulong(file: usize, out: ShimOut<c_ulong>) -> c_long = rust::read_ulong;
     fn read_bool(file: usize, out: ShimOut<bool>) -> c_long = rust::read_bool;
@@ -99,7 +101,8 @@ ee_base::cpp_shims! {
 
 /// The calls [`PhysicsCpp`] answers in Rust: the record's pointer members (through the one C++ call, `fields`, that
 /// finds the record in the class), the graphics' render event in its record, the saved file through ee_base's
-/// `CppFile` (the `FSFile` overloads the C++ made).
+/// `CppFile` (the `FSFile` overloads the C++ made), EEPhysics' bodies (were its virtuals' overrides; the class is
+/// the only physics, so `ee_physics` is the object itself), the world's write lock, the communications.
 #[cfg(not(test))]
 mod rust {
     use super::*;
@@ -152,6 +155,62 @@ mod rust {
     pub fn timer(physics: usize) -> *mut c_void {
         // SAFETY: as `thread_slot`
         unsafe { (*f(physics)).mTimer.cast() }
+    }
+    pub fn message_dereference(message: usize) {
+        crate::lle::nemsg::release(message)
+    }
+    pub fn handle_message(physics: usize, message: c_ulong, first: usize, second: usize) {
+        crate::physics::ee_physics_handle_message(
+            physics as *mut c_void,
+            message as u32,
+            first as *mut c_void,
+            second as *mut c_void,
+        )
+    }
+    /// `EEPhysics::Lock`, `Unlock`: the world's write lock
+    pub fn lock(_physics: usize) {
+        crate::gamecpp::h(crate::gamecpp::O::WorldWriteLock, 0, &[]);
+    }
+    pub fn unlock(_physics: usize) {
+        crate::gamecpp::h(crate::gamecpp::O::WorldWriteUnlock, 0, &[]);
+    }
+    pub fn idle(physics: usize) {
+        crate::physics::ee_physics_idle(physics as *mut c_void)
+    }
+    pub fn update_timing(physics: usize) {
+        crate::physics::ee_physics_update_timing(physics as *mut c_void)
+    }
+    pub fn ee_physics(physics: usize) -> usize {
+        physics
+    }
+    pub fn ticks_to_process(physics: usize) -> c_ulong {
+        crate::gamecpp::records::physics_saved(physics).mTicksToProcess
+    }
+    /// `dynamic_cast<NESynchronousServer*>(gCommunications)`: the server's Rust object (0 for a client or none)
+    pub fn sim_server() -> usize {
+        if crate::gamecpp::net::present() {
+            crate::gamecpp::net::global().server as usize
+        } else {
+            0
+        }
+    }
+    pub fn sim_communications_tick(server: usize) {
+        ee_net::net::ffi_server::ee_net_sv_sim_communications_tick(server as *const _)
+    }
+    pub fn after_tick_hook() -> Option<unsafe extern "C" fn()> {
+        let hook = crate::gamecpp::globals::get!(gPhysicsAfterTickHook);
+        if hook.is_null() {
+            None
+        } else {
+            // SAFETY: the TEST ONLY hook EE-SIM set, a `void (*)(void)`
+            Some(unsafe { core::mem::transmute::<*mut c_void, unsafe extern "C" fn()>(hook) })
+        }
+    }
+    pub fn cts_processed() -> c_ulong {
+        crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed) as c_ulong
+    }
+    pub fn current_ct() -> c_ulong {
+        crate::gamecpp::net::global().current_ct() as c_ulong
     }
     fn file(file: usize) -> CppFile {
         CppFile(file as *mut c_void)
@@ -654,7 +713,7 @@ impl PhysicsPlat for Plat {
     }
     fn timer_start(&mut self, timer: *mut c_void) -> c_long {
         // SAFETY: as timer_stop
-        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) }
+        unsafe { ee_base::time::ee_time_timer_start(timer.cast()) as c_long }
     }
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: c_ulong) {
         // SAFETY: as timer_stop

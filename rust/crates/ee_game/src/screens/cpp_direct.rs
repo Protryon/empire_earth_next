@@ -62,11 +62,6 @@ pub fn gv_not_korean() -> bool {
     crate::gamecpp::preferences::ee_gamecpp_prefs_is_not_korean()
 }
 
-/// `UMCos(angle)`.
-pub fn sc_cam_cos(angle: f32) -> f32 {
-    ee_base::math::ffi::ee_ge_um_cos(angle)
-}
-
 /// The texture resolution preference set.
 pub fn rc_texture_resolution(value: i32) {
     crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value as c_long);

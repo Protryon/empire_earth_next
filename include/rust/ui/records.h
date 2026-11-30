@@ -917,6 +917,8 @@ enum class EeUiOp : uint32_t {
   StringListTextLine = 906,
   /// `GetForm()->DrawClippedText(rect f, mCopiedText, this)` -> its result.
   StringListDrawClipped = 907,
+  /// The string list's `*mCopiedText = *mText` (`UILBString::CopyData`'s first statement).
+  StringListCopyText = 908,
 };
 
 /// Which edge `offset` moves (`OffsetLeft`, `OffsetRight`, `OffsetTop`, `OffsetBottom`).

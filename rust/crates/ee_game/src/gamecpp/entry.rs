@@ -26,6 +26,10 @@ const NET_EXE: &CStr = c"";
 const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
+/// Stands in for the executable in the lobby checksum. The executable's bytes differ by architecture and by
+/// link, so an arm64 build and an x86_64 build of one source could never join. This value is the same on every
+/// platform. Bump it when networked play changes and the data files summed below would not show it.
+pub const EE_LOBBY_CODE: u32 = 1;
 /// The file name the checksum skips, encrypted (was Empire Earth.cpp's `gU530BE0`, 0x530be0).
 const ENTRY_EXCLUDED: &[u8] = b"B7B226DDB7B226DDBCD9344624C93DE6C4A90DD4B7B20375";
 
@@ -217,9 +221,9 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
     unsafe { ee_gamecpp_entry_file_checksum(file as *mut _, text.0 as *const _, 0) as u32 }
 }
 
-/// EEInitializeNetwork: the network engine started and its message types registered, then the checksum of the exe,
-/// the db tables, the unit AI scripts, the models, the computer players' AIs and the archives' timestamps, its low 13
-/// bits appended to the game version.
+/// EEInitializeNetwork: the network engine started and its message types registered, then the lobby checksum (the
+/// lobby code, the db tables, the unit AI scripts, the models, the computer players' AIs and the archives'
+/// timestamps), its low 13 bits appended to the game version. The executable is not summed.
 #[no_mangle]
 pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     let file = Owned::new(O::FileSpecNew, O::FxFileSpecDelete);
@@ -233,17 +237,10 @@ pub extern "C" fn ee_gamecpp_entry_initialize_network() {
     h(O::Verify, 0, &[(result == ENTRY_OK) as i64, 1586]);
     h(O::FileSpecSetVolumeStartup, file.0, &[]);
     ee_base::time::ee_time_get();
-    // the game's code is all in its exe (the original summed the engine, Dinkum and TCP Protocol DLLs)
-    let mut exe = [0u8; 4096];
-    // SAFETY: the buffer and its size
-    let named = unsafe { ee_base::plat_core::path::PlatPathGetExecutableName(exe.as_mut_ptr().cast(), 260) };
-    let exe_name: &[u8] = if named != 0 {
-        // SAFETY: the platform wrote a terminated name
-        unsafe { CStr::from_ptr(exe.as_ptr() as *const c_char) }.to_bytes()
-    } else {
-        b""
-    };
-    let mut checksum = folder_checksum(file.0, NET_EXE, exe_name);
+    // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
+    // architecture and by link, so that sum cannot be a LAN check between machines. `EE_LOBBY_CODE` is
+    // the same on every platform. The data files below are what still have to match.
+    let mut checksum = EE_LOBBY_CODE;
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.csv"));
     checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.yaml"));
@@ -738,6 +735,12 @@ mod tests {
         assert_eq!(entry_scan_long(b"-12", 7), -12);
         assert_eq!(entry_scan_long(b"abc", 7), 7);
         assert_eq!(entry_scan_long(b"", 9), 9);
+    }
+
+    #[test]
+    fn the_lobby_code_stands_in_for_the_executable() {
+        // A fixed value, not derived from the linked file, so arm64 and x86_64 of this source agree.
+        assert_eq!(EE_LOBBY_CODE, 1);
     }
 
     #[test]

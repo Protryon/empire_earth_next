@@ -94,6 +94,12 @@ fn inputs<'a>(record: usize) -> &'a mut Vec<usize> {
     }
 }
 
+/// `mRecord`, the fixed members' block.
+pub fn record_block(record: usize) -> *mut u8 {
+    // SAFETY: a live record's member
+    unsafe { (*fields(record)).record }
+}
+
 fn string_of(record: usize, ordinal: u32) -> *mut ee_base::ustring::EeUWideString {
     // SAFETY: a live record's string handle
     unsafe { (*fields(record)).strings[ordinal as usize] }

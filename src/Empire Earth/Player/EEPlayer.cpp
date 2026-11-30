@@ -24,7 +24,6 @@
 #include "lle/FSFileSpec.h"
 
 #include "ee/EmpireEarth.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEGameLog.h"

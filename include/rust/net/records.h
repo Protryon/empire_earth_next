@@ -171,8 +171,6 @@ enum class EeNetSvOp : uint32_t {
   ReportLaggers = 34,
   /// a message: ProcessSystemMessage
   ProcessSystemMessage = 35,
-  /// a message, a player -> the virtual ProcessLocalUserInput
-  ProcessLocalUserInput = 36,
   /// a message -> GetOriginatingSlot()
   MsgSlot = 37,
   /// a message, a slot: SetForSpecificSlot

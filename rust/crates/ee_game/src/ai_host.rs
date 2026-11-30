@@ -295,8 +295,8 @@ fn exec(kind: u8, m: &EeAiUnitsMessage, slot: u8) {
     if slot != 0 {
         crate::physics::set_originating_slot(message, slot);
     }
-    h(O::SsMsgExecute, 0, &[message as i64]);
-    h(O::LcMsgDereference, message, &[]);
+    crate::lle::nemsg::execute(message as usize);
+    crate::lle::nemsg::release(message as usize);
 }
 
 /// The host of the per-unit interface: one operation of units_bind.rs's `EE_AI_UNITS_HOST_*` (0 for an unknown one).

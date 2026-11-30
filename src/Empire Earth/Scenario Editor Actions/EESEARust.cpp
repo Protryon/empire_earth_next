@@ -220,7 +220,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_LONG_SET: sSeaxLong[i[0]] = i[1]; return 0;
     case EE_SCREENS_SEAX_LONG_GET: return (int32_t)sSeaxLong[i[0]];
     case EE_SCREENS_SEAX_RAISE: gWorld.mMap->Raise(&sSeaxLong[0], &sSeaxLong[1], &sSeaxLong[2], &sSeaxLong[3], f[0], f[1], f[2], f[3], i[0] != 0); return 0;
-    case EE_SCREENS_SEAX_TILE: return (intptr_t)static_cast<EEMapTile*>(gWorld.mMap->RTSMap::GetTile(i[0], i[1]));
+    case EE_SCREENS_SEAX_TILE: return (intptr_t)static_cast<EEMapTile*>(gWorld.mMap->GetTile(i[0], i[1]));
     case EE_SCREENS_SEAX_TILE_FIRST_NODE: return (intptr_t)static_cast<EEMapTile*>(p)->mUnits;
     case EE_SCREENS_SEAX_NODE_NEXT: return (intptr_t)static_cast<RTSTileUnitNode*>(p)->mNext;
     case EE_SCREENS_SEAX_NODE_UNIT: return (intptr_t)static_cast<EEUnit*>(static_cast<RTSTileUnitNode*>(p)->mUnit);
@@ -235,7 +235,6 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SCREEN_EVENT_NEW: return (intptr_t)EECreateScreenEvent((uint32_t)i[0]);
     case EE_SCREENS_SEAX_EVENT_POST: gUserInterface->PostEvent(static_cast<UIEvent*>(p), NULL); return 0;
     case EE_SCREENS_SEAX_EVENT_DEREFERENCE: static_cast<UIEvent*>(p)->Dereference(); return 0;
-    case EE_SCREENS_SEAX_GA_FIELDS: return (intptr_t) static_cast<EeScreensGaFields*>(static_cast<EEARust*>(static_cast<EEAction*>(p)));
     case EE_SCREENS_SEAX_TECH_FILL: EEUIShell::Op(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]), EE_SCREENS_SKOP_TECH_FILL, i[1], i[2]); return 0;
     case EE_SCREENS_SEAX_PAINT_AREA: gUIManager->GetScenarioEditorForm()->SetPaintArea(GERectangle((long)i[0], (long)i[1], (long)i[2], (long)i[3])); return 0;
     case EE_SCREENS_SEAX_PAUSE_POST: ee_rts_graphics_post_pause(gGraphics); return 0;

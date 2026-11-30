@@ -11,14 +11,16 @@
 class EEAction : public UReferenceCounter {
 public:
     // inline; out-of-line copy 0x1a6695 (count, then +8, then the vptr: an init-list member)
-    EEAction(bool inFlag) : mIsUndoable(inFlag) {}
+    EEAction(bool inFlag) : mIsUndoable(inFlag), mClass(kEEActionRust) {}
     // inline: EEUIEHKPlayerEvent::ProcessEvent (0x1e952b) builds an EEAPlayerEvent with this
     // expanded (and byte [+8], 0 before the vptr store)
-    EEAction() : mIsUndoable(false) {}
+    EEAction() : mIsUndoable(false), mClass(kEEActionRust) {}
     virtual ~EEAction() {}              // +0x00 (??_G 0x1e1b69)
-    virtual void Virtual4() = 0;        // +0x04
-    virtual void Virtual8() = 0;        // +0x08
+    // +0x04 (the run) and +0x08 (the undo, empty in every action): port: no slots; the queue's Rust runs an action by
+    // its class (ee_game screens actions_ffi.rs): an EEARust's record, the lobby's function, the sim editor's step
+    enum : unsigned char { kEEActionRust = 0, kEEActionLobbyCall = 1, kEEActionSimStep = 2 };
     bool mIsUndoable;                   // +0x08
+    unsigned char mClass;               // (port: the class, in the padding after mIsUndoable; actions_ffi.rs ActionHead)
 };
 
 #endif

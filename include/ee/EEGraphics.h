@@ -16,7 +16,7 @@
 class GERasterizer;
 class GESurface;
 class GEViewport;
-class RTSMouse;
+class EEMouse;
 class TSEvent;
 class UIManager;
 
@@ -33,7 +33,7 @@ class EEGraphics : public EeRtsGraphicsFields {   // RTTI EEGraphics > RTSGraphi
 public:
     // 0x10977e (and RTSGraphics' 0x11a1cc): the events, the thread (Main) at inThreadPriority, waited for; the frame
     // lock mode 0 and mMessageQueueDone
-    EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, RTSMouse* inMouse, UIManager* inUIManager,
+    EEGraphics(GERasterizer* inRasterizer, unsigned long inScreen, EEMouse* inMouse, UIManager* inUIManager,
                long inThreadPriority);
     ~EEGraphics();
 

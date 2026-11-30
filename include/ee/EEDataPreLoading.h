@@ -17,8 +17,8 @@ class UIForm;
 class EEDataPreLoading {
 public:
     EEDataPreLoading(long inThreadPriority) { ee_preload_construct(this, inThreadPriority); }
-    // +0x00 0xd4121 (??_G 0xd4105)
-    virtual ~EEDataPreLoading() { ee_preload_destruct(this); }
+    // 0xd4121 (??_G 0xd4105; port: not virtual, no class derives from it: mThread at 0)
+    ~EEDataPreLoading() { ee_preload_destruct(this); }
 
     // 0xd4176 (the thread function)
     static unsigned long Main(void* inThis) { return ee_preload_main(inThis); }
@@ -34,7 +34,7 @@ public:
     // 0xd4723 (0x409)
     void PostUnloadUnitClass(long inPlayer, long inUnitClass) { this->mThread->Post(0x409, reinterpret_cast<void*>(inPlayer), reinterpret_cast<void*>(inUnitClass), true); }
 
-    TSThread* mThread;                                      // +0x04
+    TSThread* mThread;                                      // +0x04 (port: 0)
     TSEvent* mThreadCreated;                                // +0x08
     TSEvent* mThreadDone;                                   // +0x0c
     TSEvent* mMessageQueueDone;                             // +0x10

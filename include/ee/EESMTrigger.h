@@ -26,11 +26,11 @@ public:
     // Reads the trigger's settings, condition entries and effect entries (id -1 becomes 0); returns the first error
     // (ee_scenario save.rs trigger_load)
     // +0x00 0x1c9d56
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_trigger_io(this, &inFile, false); }
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_scenario_en_trigger_io(this, &inFile, false); }
     // Writes the trigger's settings, condition entries and effect entries; returns the first error
     // (ee_scenario save.rs trigger_save)
     // +0x14 0x1ca0b3
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_trigger_io(this, &outFile, true); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_scenario_en_trigger_io(this, &outFile, true); }
     // Copies a trigger: texts, entries, the flags, the condition duration and the id
     void Copy(const EESMTrigger& inTrigger) { ee_scenario_trigger_member(this, EE_SCENARIO_TRM_COPY, 0, (int64_t)(intptr_t)&inTrigger, 0, 0); }
     // Returns condition entry inIndex, or NULL past the end

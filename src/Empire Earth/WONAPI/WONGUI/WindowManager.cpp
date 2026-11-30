@@ -107,7 +107,7 @@ WindowManager::WindowManager() {
     this->mRust = ee_won_plat_wm_new(this, NULL);
     ee_won_wm_bind(this, this->mWmObj.p, this->mRust, WONImageHost); // the windows' Rust parts call it directly (gamewin.rs)
     this->mEventForward = NULL;
-    ee_won_cursor_install_standard(WONCursorHost, &kCursorFns);
+    ee_won_cursor_install_standard(ee_won_cursor_game_host, &kCursorFns);
     // The window set, the events, the timers, the broadcasts and the screen state start empty in the Rust manager
     // (wmloop.rs); the original left the image cache count and the full-screen size unset
 }
@@ -146,20 +146,7 @@ DWORD WindowManager::mThreadId = 0;
 const EeWonPlatLoopFns WindowManager::kLoopFns = {(int32_t (*)(void*, uint32_t))PlatWindowWaitEvent, PlatTimeMilliseconds64,
                                                  PlatSleep};
 
-// R6 WON GUI round 35: the cursors are cursorobj.rs's (the kinds, the standard cursors' table); this is what they ask
-// of the C++: the references a cursor keeps (a CursorRef's cursor, a ComponentCursor's component), another cursor's
-// answers, and the handles
-intptr_t WONAPI::WONCursorHost(EeWonCursorOp op, intptr_t a, intptr_t b, intptr_t c)
-{
-    typedef EeWonCursorOp Op;
-    switch (op) {
-    case Op::Native: return (intptr_t)((Cursor*)a)->GetNative();
-    case Op::Component: return (intptr_t)((Cursor*)a)->GetComponent(*(int*)b, *(int*)c);
-    case Op::Wrap: return (intptr_t)new Cursor((EeWonCursor*)a);
-    case Op::RustOf: return (intptr_t)((Cursor*)a)->mRust;
-    }
-    return 0;
-}
+// (the cursors' host is cursorobj.rs ee_won_cursor_game_host: their handles Rust-made, R6 WON GUI round 49)
 
 // ---- PlatNativeImage.cpp until R6 WON GUI round 39
 // The WONAPI GUI's images on the platform layer (WONLobbyPlatform.h): the images' host, icons, cursors and
@@ -212,8 +199,8 @@ intptr_t WONImageHost(EeWonImageHost op, intptr_t a, intptr_t b, intptr_t c, int
         }
         // (a Graphics' translation, context, plan and image draw, its making and freeing are gfxrun.rs's: R6 WON GUI
         // round 39)
-        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36)
-        case H::NewContext: return Held(new DisplayContext((EeWonSurface*)a, *(const float*)b));
+        // (the surface is the Rust image's own: no SurfaceBase, R6 WON GUI round 36; the context is Rust-made,
+        // gfxrun.rs image_host_op, round 49)
         case H::CreateImage: return Held(NewOffscreen((int)b, (int)c));
         case H::Decode: {
             SmartPtr<NativeImage> theImage = WindowManager::GetDefaultWindowManager()->DecodeImage((const char*)a);
@@ -251,21 +238,8 @@ extern "C" intptr_t ee_won_guicpp_win_call(void* inWin, EeWonGuiOp op, intptr_t 
     }
 }
 
-// R6 WON GUI round 35: the platform window (the port's PlatGUIWindow.cpp, folded into Window)
-namespace WONAPI {
-// The Rust window's calls on its shell (EeWonPlatWinOp), each the original's statement
-static intptr_t PlatWinHost(void* inMe, EeWonPlatWinOp inOp, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    Window* me = (Window*)inMe;
-    typedef EeWonPlatWinOp Op;
-    switch (inOp) {
-    case Op::NewContext: me->mDisplayContext = new DisplayContext(NULL); return 0;
-    // (the offscreen image and its paints are gamewin.rs's: R6 WON GUI round 40; the creation, the cursor and
-    // minimize gamewin.rs plat_win_op's, round 48)
-    default: return 0;
-    }
-}
-}
+// R6 WON GUI round 35: the platform window (the port's PlatGUIWindow.cpp, folded into Window); its calls on the
+// shell are gamewin.rs plat_win_op's (the display context Rust-made: its host went, R6 WON GUI round 49)
 
 // Creates a closed window on the default window manager with a new root container and the title "Sierra App" (the
 // Rust window: closed, hidden, no parent, the mouse outside, sizes 0..64000)
@@ -274,7 +248,7 @@ Window::Window()
 	this->mWinObj.p = ee_won_win_new(this, ee_won_guicpp_win_call);
 	this->mManager = WONAPI::WindowManager::GetDefaultWindowManager();
 	this->mRoot = new RootContainer(this);
-	this->mRust = ee_won_plat_win_new(this, PlatWinHost);
+	this->mRust = ee_won_plat_win_new(this, ee_won_plat_win_game_host);
 	// its Rust parts call each other directly (gamewin.rs; R6 WON GUI round 37)
 	ee_won_win_bind(this, this->mWinObj.p, this->mRust, static_cast<Component*>(this->mRoot.get()), this->mRoot->mRootObj);
 }
@@ -421,7 +395,7 @@ extern "C" intptr_t ee_won_guicpp_grab_call(void* inMe, EeWonGuiOp op, intptr_t 
     case Gb::DebugStyle: t->mDebugWindow->SetStyle(0x40); return 0;
     case Gb::DebugCreateAt: t->mDebugWindow->Create(WONRectangle(0, 0, (int)c, (int)d)); return 0;
     case Gb::DebugRemoveAll: t->mDebugWindow->mRoot.get()->RemoveAllChildren(); return 0;
-    case Gb::DebugAddImage: t->mDebugWindow->AddComponent(new ImageComponent(t->mBGImage.get())); return 0;
+    case Gb::DebugAddImage: t->mDebugWindow->AddComponent((Component*)ee_won_image_comp_new(t->mBGImage.get(), false)); return 0;
     case Gb::ScreenRect: comp->GetRoot()->GetRect(*(WONRectangle*)c, false); return 0;
     case Gb::DebugPos: t->mDebugWindow->SetPosSize((int)c, (int)d, -1, -1); return 0;
     case Gb::DebugInvalidate: t->mDebugWindow->mRoot.get()->Invalidate(); return 0;
@@ -605,18 +579,12 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     switch (inEntry) {
     case E::Dialog: return (intptr_t)NewComponentOf<Dialog>;
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
-    case E::Label: return (intptr_t)NewComponentOf<Label>;
     case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
     case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
-    case E::MultiListHeader: return (intptr_t)NewComponentOf<MultiListHeader>;
     case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
-    case E::Splitter: return (intptr_t)NewComponentOf<Splitter>;
     case E::TextArea: return (intptr_t)NewComponentOf<TextArea>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;
-    case E::RectangleComponent: return (intptr_t)NewComponentOf<RectangleComponent>;
-    case E::RectangleComponent3D: return (intptr_t)NewComponentOf<RectangleComponent3D>;
-    case E::ImageComponent: return (intptr_t)NewComponentOf<ImageComponent>;
     case E::ScreenContainer: return (intptr_t)NewComponentOf<ScreenContainer>;
     case E::WONButtonSkin: return (intptr_t)NewComponentOf<WONButton>;
     default: return 0;
@@ -629,29 +597,8 @@ void WONGUIConfig_Init(ResourceConfigTable*) { ee_won_gui_config_init(RegHost); 
 // The C++ left of WONGUI's component hosts (guihost.rs EeWonGuiOp): what makes C++ objects. Each op is a run of the
 // original's C++ statements with no decision between them.
 
-static TextSegment* Seg(intptr_t a) { return (TextSegment*)a; }
-// a font's descriptor with the underline style (the text area's link font)
-static FontDescriptor Underlined(FontDescriptor inDescriptor)
-{
-    inDescriptor.mStyle |= FontStyle_Underline;
-    return inDescriptor;
-}
-
-extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t /*c*/, intptr_t /*d*/)
-{
-    TextArea* t = (TextArea*)inComp;
-    switch (op) {
-    // (the fields, ScrollTranslate and the segments' references are gamewin.rs list_host_op's in the game)
-    // LinkActivated is guisplit.rs's over these two (R6 WON round 33); a segment's members, a link's state and the
-    // copy's text are gamewin.rs text_host_op's in the game (R6 WON GUI round 40)
-    case Op::SegIsLink: return Seg(a)->IsLink() ? 1 : 0;
-    // the constructor's statements (guictor.rs; the others, the selection colour and the added segments and parts are
-    // gamefwd.rs area_op's in the game: R6 WON GUI round 41)
-    case Op::CtorLinkFontUnderline: t->SetLinkFont(t->GetFont(Underlined(t->mFont->GetDescriptor()))); return 0;
-    case Op::SegNew: return (intptr_t)new TextSegment;
-    default: return 0;
-    }
-}
+// (the text area's host went: a plain segment is Rust-made, a link's IsLink and the underlined link font Rust's,
+// gamewin.rs text_host_op, gamefwd.rs area_op; R6 WON GUI round 49)
 
 // (the input box's and the label's hosts went: their cases are Rust's, R6 WON GUI round 47)
 
@@ -660,64 +607,29 @@ extern "C" intptr_t ee_won_guicpp_text_call(void* inComp, EeWonGuiOp op, intptr_
 
 // ---- the scroll area
 
-extern "C" intptr_t ee_won_guicpp_pane_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t /*d*/)
-{
-    ScrollArea* t = (ScrollArea*)inComp;
-    switch (op) {
-    // (the virtuals, the base paint and ScrollerAsBars are gamehost.rs's: R6 WON GUI rounds 46, 48)
-    case Op::NewScrollbarScroller: return (intptr_t)static_cast<Component*>(new ScrollbarScroller);
-    // the constructor's statements (guictor.rs)
-    case Op::CtorViewportNew: t->mViewport=new ScrollAreaViewport(t); return 0;
-    default: return 0;
-    }
-}
-
+// (the scroll area's host went: its viewport and scroller are Rust-made, gamehost.rs; R6 WON GUI round 49)
 namespace WONAPI {
 // Creates an empty scroll area with its viewport as its child (the Rust area holds the scroll amounts 10 and every
-// other number 0, no scroller)
+// other number 0, no scroller; no host)
 ScrollArea::ScrollArea()
 {
-    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, ee_won_guicpp_pane_call), this,
-                         ee_won_guicpp_pane_call, EeWonGuiCtor::ScrollArea, 0);
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mPane), ee_won_pane_new(this, NULL), this, NULL, EeWonGuiCtor::ScrollArea, 0);
 }
 // Destroys the scroll area: the Rust area goes (the implicit destructor 0x002fa790)
 ScrollArea::~ScrollArea() { ee_won_pane_free(this->mPane); }
 }
 
-// ---- the list
-
-static ListItem* Item(intptr_t a) { return (ListItem*)a; }
-
-namespace WONAPI {
-intptr_t ListAreaHostCall(ListArea* t, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    switch (op) {
-    // (the fields, the scroll pane's and Component's methods, the references and the items' members are gamewin.rs's
-    // in the game: list_host_op, common_op; R6 WON GUI round 38)
-    // (the virtuals and the cursors are gamehost.rs's: R6 WON GUI round 48)
-    // PointerOutside, TipShow, TipHide, QueueSubMenu and QueueMouseUp are guisplit.rs's over these (R6 WON round 33)
-    case Op::TipNew: t->mItemToolTip = new ListAreaToolTip(t); return 0;
-    case Op::TipDo: t->mItemToolTip->DoTip(Item(a)); return 0;
-    case Op::TipExists: return t->mItemToolTip.get() != NULL ? 1 : 0;
-    case Op::TipEndCall: t->mItemToolTip->EndTip(); return 0;
-    // (the items' virtuals, their compare and the sort are itemobj.rs's by the item's kind in the game: R6 WON GUI
-    // round 43)
-    case Op::NewViewport: return (intptr_t)new ScrollAreaViewport(t);
-    // the tree list and its rows (treeobj.rs)
-    case Op::NewTreeItemRaw: return (intptr_t)new TreeItem;
-    // the constructors' statements (guictor.rs: the list area's, the multi-column list's, the menu's)
-    case Op::CtorMenuBackground: static_cast<PopupMenu*>(t)->SetBackground(WONShellNew(EeWonShellKind::MsPopup)); return 0;
-    default: return 0;
-    }
-}
-}
-
-extern "C" intptr_t ee_won_guicpp_list_call(void* inComp, EeWonGuiOp op, intptr_t a, intptr_t b, intptr_t c, intptr_t d)
-{
-    return ListAreaHostCall((ListArea*)inComp, op, a, b, c, d);
-}
+// ---- the list (its host went: the item tip, the column viewports and the tree rows are Rust-made, gamehost.rs; R6
+// WON GUI round 49)
 
 namespace WONAPI {
+// 0x2fd150: the menu font and colours, 4-pixel padding (the Rust menu: no submenu, mouse mode), then its popup
+// background (after the Rust statements since R6 WON GUI round 49: none of them reads it)
+PopupMenu::PopupMenu()
+{
+    ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0);
+    this->SetBackground(WONShellNew(EeWonShellKind::MsPopup));
+}
 
 // Adds a separator line to the popup menu and resizes the menu to fit (at least 100 pixels wide)
 void PopupMenu::AddSeperator()
@@ -744,24 +656,6 @@ MultiListItem* MultiListArea::SetString(int row,int column,const GUIString& text
 
 }
 
-// The image and rectangle components' paints (R6 WON round 37 draw plans; ImageComponent.cpp folded in, round 38)
-namespace WONAPI {
-// Creates a raised or sunken 3D frame of the given thickness in the scheme's highlight and shadow, unfilled
-RectangleComponent3D::RectangleComponent3D(bool up, int theThickness) : mSolidColor(-1),
-    mLightColor(ColorScheme::GetColorRef(StandardColor_3DHilight)), mDarkColor(ColorScheme::GetColorRef(StandardColor_3DShadow)),
-    mThickness(theThickness), mUp(up) {}
-// Draws a raised or sunken 3D frame of the given thickness over an optional solid fill
-void RectangleComponent3D::Paint(Graphics &g)
-{
-    static_assert(COLOR_INVALID==0xffffffff,"guidraw.rs rectangle_3d_paint compares with -1");
-    WONDrawRun(g,WONDrawOps([&](EeWonDrawOp* o, size_t n) { return ee_won_gui_draw_rectangle_3d(this->mUp,this->mThickness,
-        this->mSolidColor,this->mLightColor,this->mDarkColor,this->Width(),this->Height(),o,n); }),WONDrawSlots());
-}
-}
-
-// the hosts behind the game's (guisplit.rs ee_won_gui_text_game ..)
-[[maybe_unused]] static const bool sSplitHosts = (ee_won_gui_split_register(EeWonGuiSplitHost::Text, ee_won_guicpp_text_call),
-    ee_won_gui_split_register(EeWonGuiSplitHost::List, ee_won_guicpp_list_call), true);
 
 // ---- BrowserComponent.cpp until R6 WON GUI round 39
 // The lobby's page view (layout type BrowserComponent): the message of the day, the terms of use and the help and
@@ -811,7 +705,7 @@ static Component* NewBase(EeWonShellBaseNew k)
     case EeWonShellBaseNew::MultiListArea: return new MultiListArea;
     case EeWonShellBaseNew::Button: return new Button;
     case EeWonShellBaseNew::WonButton: return new WONButton;
-    default: return new Label;
+    default: return (Component*)ee_won_label_made_new(); // (Rust-made: compmade.rs, R6 WON GUI round 49)
     }
 }
 
@@ -829,7 +723,6 @@ extern "C" intptr_t WONAPI::ee_won_guicpp_shell_call(void* inShell, EeWonShellHo
     // (an image's size and duplicate, the named fonts, the WONButtons' calls and a label's text are shell.rs's in the
     // game: R6 WON GUI round 41)
     // (DrawImages, a draw with four image slots, is shell.rs's in the game: R6 WON GUI round 44)
-    case SH::NewStretchImage: { ImageComponent* i = new ImageComponent; i->mStretch = true; i->SetImage((Image*)a); return (intptr_t)static_cast<Component*>(i); }
     case SH::NewMsImage: return (intptr_t)WONNewMsImage((unsigned char)a, (unsigned char)b, (int)c, (int)d);
     // MSMessageBox::Msg's making of the box and its window and its kind op (shell_msgbox.rs ee_won_msgbox_run; the
     // window's calls and the focus are gamewin.rs msgbox_op's since R6 WON GUI round 38)

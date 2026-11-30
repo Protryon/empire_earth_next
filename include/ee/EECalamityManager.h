@@ -34,11 +34,9 @@ template<class T> unsigned long DeleteVectorContents(T& ioList)
 class EECalamityManager : public USingleton<EECalamityManager> {
 public:
     EECalamityManager() {  }
-    // +0x00: the implicit virtual destructor (0xadfe9, after the ??_G 0xadfcd)
-    // +0x04 0xae6df
-    virtual void DumpOutOfSynch(FILE* inFile);
-    // +0x08 0xae7eb
-    virtual long GetOutOfSynchChecksum();
+    // (no vtable, LLE/UI round 9: the original's three slots, the destructor 0xadfe9, DumpOutOfSynch 0xae6df and
+    // GetOutOfSynchChecksum 0xae7eb, had no override; the last two are Rust's, ee_gamecpp_calamity_dump_all and
+    // ee_gamecpp_calamity_checksum_all, called directly)
 
     void DestroyCalamities();
     // 0xae526/0xae5ac/0xae66b: a new calamity of class inClassEnum (false if the class or a unit is missing)
@@ -69,8 +67,8 @@ public:
         return outClass != NULL;
     }
 
-    std::vector<EECalamity*> mCalamities;   // +0x04
-    std::vector<EECalamityClass*> mCalamityClasses;   // +0x14 by enum
+    std::vector<EECalamity*> mCalamities;   // +0x04 in the original (+0x00 now)
+    std::vector<EECalamityClass*> mCalamityClasses;   // +0x14 by enum (+0x18 now)
 };
 
 #endif

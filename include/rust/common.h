@@ -184,12 +184,6 @@ void gx_set_brightness(float gamma);
 
 extern float ee_units_pm_host_random();
 
-extern int isspace(int c);
-
-extern int toupper(int c);
-
-extern int tolower(int c);
-
 }  // extern "C"
 
 #endif  // EE_RUST_COMMON_H

@@ -29,16 +29,15 @@ public:
         ee_screens_ga_init(this, inKind);
     }
     virtual ~EEARust() { ee_screens_ga_free(this); }
-    virtual void Virtual4() { ee_screens_ga_run(this); }
-    virtual void Virtual8() {}
+    // (the run: the queue's Rust, by the record after the action's base: actions_ffi.rs RustAction)
     // the mouse click's order for a right click at a world point (the editor's: a deselection at the mouse)
-    virtual void Execute(float inX, float inY, bool inMove, unsigned long inModifiers, bool inIsRotating, float inFacing,
+    void Execute(float inX, float inY, bool inMove, unsigned long inModifiers, bool inIsRotating, float inFacing,
                          bool inForceMove)
     {
         ee_screens_ga_click_execute(this, inX, inY, inMove, (uint32_t)inModifiers, inIsRotating, inFacing, inForceMove);
     }
     // the lasso's: the editor's deselect the selected units inside the rectangle and post the action (inArg2 unused)
-    virtual void SelectInRectangle(const GERectangle& inRectangle, long inArg2)
+    void SelectInRectangle(const GERectangle& inRectangle, long inArg2)
     {
         ee_screens_ga_select_in_rectangle(this, &inRectangle);
     }

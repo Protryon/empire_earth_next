@@ -59,9 +59,9 @@ pub extern "C" fn EETestCommsRefresh() {
         }
         let communications = get!(gCommunications) as *const u8;
         let fields = (!communications.is_null()).then(|| {
-            // SAFETY: NESynchronousCommunications's first member after the vtable pointer, mComms (the Rust fields),
-            // read under the lock that guards the object's replacement
-            let comms = unsafe { *(communications.add(size_of::<usize>()) as *const *const EeNetComms) };
+            // SAFETY: NESynchronousCommunications's first member (no vtable), mComms (the Rust fields), read under
+            // the lock that guards the object's replacement
+            let comms = unsafe { *(communications as *const *const EeNetComms) };
             // SAFETY: as above
             let get = |f| unsafe { ee_net_comms_get(comms, f) };
             [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]

@@ -222,8 +222,8 @@ pub fn naval_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value
     let mut position = [0.0f32; 3];
     s.point(EE_UNITS_UCG_NEXT_WAYPOINT, 0, 0, 0, &mut position);
     position[2] = 0.0;
-    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long == floor(position[0])
-        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long == floor(position[1])
+    if s.s(EE_UNITS_UC_PRODUCER_TILE_X) as c_long == floor(position[0]) as c_long
+        && s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as c_long == floor(position[1]) as c_long
         && (count > 1
             || s.float(EE_UNITS_UCG_COLLISION_RADIUS, 0, 0) >= 2.0
             || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {

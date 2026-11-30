@@ -18,7 +18,6 @@
 #include "lle/UITextLabel.h"
 #include "lle/UResourceFile.h"
 #include "ee/EEUIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPlayer.h"
 #include "ee/EECivilizationBuilder.h"
@@ -224,8 +223,6 @@ extern "C" int64_t ee_campaigncpp(EeCampaignCpp inOp, uintptr_t p, const int64_t
         break;
     case O::PersistentLoad: return EELoadPersistent(UString((const char*)a[0]), 6, *(EEPersistent**)a[1]);
     case O::PersistentManager: return (int64_t)(intptr_t)(((EEPersistent*)p)->mTagID == kPersistentScenario ? static_cast<EEPTPRestorable<EEScenarioManager>*>((EEPersistent*)p)->mObject : NULL);
-    case O::ManagerEffects: return (int64_t)((EEScenarioManager*)p)->mEffects.size();
-    case O::ManagerEffect: return (int64_t)(intptr_t)((EEScenarioManager*)p)->mEffects[(size_t)a[0]];
     case O::EffectIsSound: return ((EESMEffect*)p)->mType == EE_SCENARIO_SM_EFFECT_MEDIA && (((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND || ((EESMEffect*)p)->mMediaAction == EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE);
     case O::EffectFileName: EECampaignText(a[0], (const char*)((EESMEffect*)p)->mFileName);
         break;

@@ -17,7 +17,6 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EEPlayer.h"
 #include "ee/EEUnit.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEFormation.h"
 #include "ee/EEAIContinentManager.h"

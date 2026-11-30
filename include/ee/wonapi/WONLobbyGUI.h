@@ -96,18 +96,17 @@ class Component;
 // R6 WON GUI round 35: one class over cursorobj.rs, which is the cursor by its kind: the plain Cursor, the platform's
 // (MSCursor; the port's PlatCursor over platcursor.rs), CursorRef (holds another cursor and answers with it: what the
 // table of standard cursors holds, 0x326577) and ComponentCursor (WONLobbyWONSkinConfig.h). The table is Rust's too.
-// The host (Cursor.cpp) holds and drops the references a cursor keeps and makes the handles.
-intptr_t WONCursorHost(EeWonCursorOp op, intptr_t a, intptr_t b, intptr_t c);
+// R6 WON GUI round 49: the handles are Rust-made (cursorobj.rs ee_won_cursor_game_host, the host: the references,
+// another handle's answers); the class is their view and ComponentCursor's base.
 class Cursor : public RefCount {
 protected:
     virtual ~Cursor() { ee_won_cursor_free(this->mRust); }
-public:
-    Cursor() : mRust(ee_won_cursor_new()) {}
     explicit Cursor(EeWonCursor* r) : mRust(r) {}
+public:
     Cursor* GetNative() { return (Cursor*)ee_won_cursor_native(this->mRust, (intptr_t)this); } // the platform cursor, or none
     Component* GetComponent(int& x,int& y) { return (Component*)ee_won_cursor_component(this->mRust, &x, &y); } // with its hot spot, or none
     static Cursor* GetStandardCursor(StandardCursor t) { return (Cursor*)ee_won_cursor_standard(t); } // 0x326550: shared (not the caller's)
-    static void SetStandardCursor(StandardCursor t,Cursor* c) { ee_won_cursor_set_standard(WONCursorHost, t, (intptr_t)c); } //326560
+    static void SetStandardCursor(StandardCursor t,Cursor* c) { ee_won_cursor_set_standard(ee_won_cursor_game_host, t, (intptr_t)c); } //326560
     EeWonCursor* mRust; // owned
 };
 
@@ -348,6 +347,9 @@ template<class T> T* WONCompCast(Component* c)
         return NULL;
 }
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
+#define EE_WON_MADE(T, K) class T; template<> struct WONMadeClassOf<T> { static constexpr EeWonMadeClass k = EeWonMadeClass::K; };
+EE_WON_MADE(ImageComponent, Image) EE_WON_MADE(RectangleComponent, Rectangle) EE_WON_MADE(RectangleComponent3D, Rectangle3D) EE_WON_MADE(Label, Label)
+EE_WON_MADE(Splitter, Splitter) EE_WON_MADE(MultiListHeader, MultiListHeader)
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -641,13 +643,10 @@ protected:
 
 // Label (R6 WON round 22): its colour, alignments, padding, fit to text and paint are the Rust Label
 // (rust/crates/ee_won_gui/src/labelobj.rs); the C++ keeps the wrapped text (the fixture and the lobby read it) and the
-// background.
+// background. R6 WON GUI round 49: the view of a Rust-made label (compmade.rs new_label, 0x006f9d80).
 class Label : public Component {
 public:
-    // 0x006f9d80: empty, clipped, the Label font, no wrapping, no background colour (the Rust label: the colour, the
-    // top-left alignment, the zero padding)
-    Label() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_label_new(this, ee_won_gui_label_game), this, ee_won_gui_label_game, EeWonGuiCtor::Label, 0); }
-    ~Label() { ee_won_label_free(this->mRust); }
+    Label() = delete;
     void SetText(const GUIString& t,bool invalidate=true) { this->mWrappedText->SetText(t); this->Call(EeWonLabelCall::TextSet,invalidate); }
     void SetHorzAlign(HorzAlign a) { this->Call(EeWonLabelCall::SetHorzAlign,(intptr_t)a); }
     void SetWrap(bool w) { this->Call(EeWonLabelCall::SetWrap,w); }
@@ -732,15 +731,13 @@ public:
     WONFrame& operator=(const WONFrame& f) { this->Copy(f); return *this; }
     inline void Copy(const WONFrame& f);
 };
-// ImageComponent (0x38 bytes, 45 vtable slots): image at +0x30, tile flag +0x34, stretch flag +0x35.
-// Constructor and destructor are out of line.
+// ImageComponent (0x38 bytes): image at +0x30, tile flag +0x34, stretch flag +0x35. R6 WON GUI round 49: the view of
+// a Rust-made one (compmade.rs new_image_component; its layer gamehost.rs image_layer); its setters no longer virtual.
 class ImageComponent : public Component {
 public:
-    ImageComponent(Image* i = NULL,bool t = false); // 0x306b10 (inline, after Image)
-    // Implicit virtual destructor: releases the image at +0x30, then Component's cleanup
-    // (its GetDesiredSize, 306cf0, and Paint, 306d30, are its Rust layer's: gamehost.rs image_layer, R6 WON GUI round 47)
-    virtual void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
-    virtual void SetImage(Image* i); // 306c10 (inline, after Image)
+    ImageComponent() = delete;
+    void SetImageAndTile(Image* i, bool t); // 306c80 (inline, after Image)
+    void SetImage(Image* i); // 306c10 (inline, after Image)
     void SetTile(bool doTile) { this->mTile = doTile; }
     bool GetTile() { return this->mTile; }
     Image* GetImage() { return this->mImage.get(); }
@@ -752,8 +749,8 @@ class RectangleComponent : public Component {
     int mSolidColor; // offset 0x30
     int mOutlineColor; // offset 0x34
 public:
-    // at 0x00706840: no fill, no outline; its Paint (0x706890) its Rust layer's (gamehost.rs rect_layer)
-    RectangleComponent() : mSolidColor(-1),mOutlineColor(-1) { ee_won_paint_layer_push(this, EeWonPaintLayer::Rectangle); }
+    // 0x00706840: Rust-made (compmade.rs new_rectangle, its layer gamehost.rs rect_layer; R6 WON GUI round 49)
+    RectangleComponent() = delete;
     void SetSolidColor(int c) { this->mSolidColor=c; } // at 0x00706870
     void SetOutlineColor(int c) { this->mOutlineColor=c; } // at 0x00706880
     friend struct WONRectangleAt;
@@ -1162,12 +1159,12 @@ class WindowEventBase;
 // a window's drawing context (RTTI: DisplayContext : RefCount)
 // Only the prefix is used: 0x326c70 stores mGraphics at +0x0c.
 // DisplayContext (0x10 bytes): allocated and filled at 0x3cfab4..0x3cfad4; type descriptor 0x4e0ab0.
+// R6 WON GUI round 49: Rust-made (imgobj.rs new_context: a native image's and a window's); this is its view.
 class DisplayContext : public RefCount {
 public:
     // The port draws into software surfaces (surface.rs; the backend: WONLobbyPlatform.h): a context is the
     // surface an image owns, which carries the clip. The original held the GDI device context (HDC) here.
-    DisplayContext(EeWonSurface* surface=NULL,float scale=1.0f) : mSurface(surface),mGraphics(NULL),mPixelScale(scale) {}
-    virtual ~DisplayContext() {}
+    DisplayContext() = delete;
     // R6 WON GUI round 38: these three are imgobj.rs's EeWonDisplayContextRec, read in place (PlatNativeImage.cpp)
     EeWonSurface* mSurface; // at +0x08, not owned (the owning image's, imgobj.rs); NULL: nothing to draw into
     Graphics* mGraphics; //0c borrowed
@@ -1600,7 +1597,8 @@ inline void WONFrame::Copy(const WONFrame& f)
 }
 // ImageComponent's image setters (the component sized to a non-null image) and its desired size (the image's, or
 // 10 x 10 without one)
-inline ImageComponent::ImageComponent(Image* i,bool t) { ee_won_paint_layer_push(this, EeWonPaintLayer::Image); this->SetImageAndTile(i,t); this->mStretch=false; }
+// a new image component of the image (no reference yet; compmade.rs)
+inline Component* WONNewImageComponent(Image* i) { return (Component*)ee_won_image_comp_new(i, false); }
 inline void ImageComponent::SetImageAndTile(Image* i,bool t) { this->mImage=i; this->mTile=t; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 inline void ImageComponent::SetImage(Image* i) { this->mImage=i; if(i!=NULL) this->SetSize(i->GetWidth(),i->GetHeight()); }
 typedef RawImage RawImage32;
@@ -1708,20 +1706,14 @@ private:
     intptr_t ACall(EeWonPaneCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_pane_call(this->mPane,c,a,b,cc); }
 };
 
-// ListAreaToolTip (0x38 bytes): allocated at 0x2fbbb6, constructor 0x2fb7b0,
-// Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34; 43 vtable slots.
-// R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs) over the host's
-// one-statement ops (WONGUI/ListAreaToolTip.cpp)
+// ListAreaToolTip (0x38 bytes): Component (0x30) plus the ListArea pointer at +0x30 and the owned item at +0x34.
+// R6 WON round 34: the methods are the Rust tip's (rust/crates/ee_won_gui/src/tipobj.rs); R6 WON GUI round 49: the tip is
+// Rust-made (compmade.rs new_tip, its paint layer gamehost.rs tip_layer) and its list calls it there: this is its view
 class ListAreaToolTip : public Component {
 public:
-    // no item; its Paint (0x2fb8d0) the Rust tip's, its layer (gamehost.rs tip_layer)
-    ListAreaToolTip(ListArea* area) : mListArea(area) { ee_won_paint_layer_push(this, EeWonPaintLayer::Tip); }
-    void DoTip(ListItem* i) { this->TCall(EeWonTipCall::DoTip,(intptr_t)i); } //2fb9b0
-    void EndTip() { this->TCall(EeWonTipCall::EndTip); } //2fbab0
+    ListAreaToolTip() = delete;
     ListArea* mListArea; //30 borrowed
     SmartPtr<ListItem> mItem; // at +0x34
-private:
-    void TCall(EeWonTipCall c,intptr_t a=0) { ee_won_tip_call(this,NULL,c,a); }
 };
 // ListArea (0x164 bytes): ScrollArea (0x110) base plus vectors and SmartPtr members.
 // ListArea (R6 WON round 23): its items, top line, flags, batch, paint width, sort type, selection, keyboard and mouse
@@ -1790,8 +1782,7 @@ private:
 class TreeArea;
 class TreeItem : public ListItem {
 public:
-    TreeItem() { this->mKind=EeWonListItemKind::Tree; this->mNode=ee_won_tnode_new(this,NULL); } // 0x3140f0: a closed row at indent 0 (the Rust row)
-    ~TreeItem() { ee_won_tnode_free(this->mNode); } // the Rust row gives its children and wrapped item back
+    TreeItem() = delete; // 0x3140f0: Rust-made (compmade.rs new_tree_item, R6 WON GUI round 49): a closed row at indent 0
     TreeItem* GetChild(int i) { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetChild,i); }
     TreeItem* GetNextNonChild() { return (TreeItem*)this->NCall(NULL,EeWonTNodeCall::GetNextNonChild); }
     void CloseAll() { this->NCall(NULL,EeWonTNodeCall::CloseAll); }
@@ -1833,8 +1824,7 @@ inline intptr_t TreeItem::NCall(ListArea* l,EeWonTNodeCall c,intptr_t a,intptr_t
 // colour, padding) and the item adders, with one-line forwarders.
 class PopupMenu : public ListArea {
 public:
-    // 0x2fd150: the menu font and colours, a popup background, 4-pixel padding (the Rust menu: no submenu, mouse mode)
-    PopupMenu() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mMenu), ee_won_menu_new(this, ee_won_gui_list_game, this->RustList()), this, ee_won_gui_list_game, EeWonGuiCtor::PopupMenu, 0); }
+    PopupMenu(); // 0x2fd150 (WindowManager.cpp)
     ~PopupMenu() { ee_won_menu_free(this->mMenu); }
     // 2fd440 (0x006fd460 added a listener, always NULL): a text item with a menu id
     MenuItem* AddItem(const GUIString& t,int id) { return this->AddItem(t,static_cast<NativeImage*>(NULL),id); }
@@ -1859,14 +1849,12 @@ private:
 };
 
 // ScrollAreaViewport (R6 WON round 26): the scrolled content's container. Its scroll area and the repaint of a child
-// in view through nested viewports are the Rust container's viewport part (ctobj.rs); the class is 0x88 bytes in the
-// original (allocated at 0x304e49). Paint, TimerEvent, SetFocusChild and AddTimerChild were the container's; Reset
-// (0x305c70) had no caller.
+// in view through nested viewports are the Rust container's viewport part (ctobj.rs); its SetCursor, ChildStateChanged
+// and ChildInvalidated its layer's (gamehost.rs viewport_layer). R6 WON GUI round 49: Rust-made (compmade.rs
+// new_viewport); this is its view.
 class ScrollAreaViewport : public Container {
 public:
-    // inline (0x304e70..0x304e83); its SetCursor (0x305de0: the area's), ChildStateChanged (ignored) and
-    // ChildInvalidated (0x305d70) its layer's (gamehost.rs viewport_layer)
-    ScrollAreaViewport(ScrollArea* area) { this->CCall(EeWonCtCall::SetViewportArea,(intptr_t)static_cast<Component*>(area)); ee_won_paint_layer_push(this, EeWonPaintLayer::Viewport); }
+    ScrollAreaViewport() = delete;
     Component* GetScrollArea() { return (Component*)this->CCall(EeWonCtCall::GetField,(intptr_t)EeWonCtField::ViewportArea); }
 };
 
@@ -1918,8 +1906,9 @@ inline MultiListItem* MultiListArea::InsertItem(MultiListItem* r,int pos) { List
 class MultiListHeader : public Container {
 public:
     // a clipped header with sort arrows on, no sort column, attached to a list area (the Rust header: no drag; no
-    // host, R6 WON GUI round 48); its buttons are the container's children
-    MultiListHeader(MultiListArea* area=NULL)
+    // host); its buttons are the container's children. A config's is Rust-made (compmade.rs new_multi_header, R6 WON
+    // GUI round 49); this constructor is the shells' base (WONShellHeader)
+    MultiListHeader(MultiListArea* area)
     { ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, NULL), this, NULL, EeWonGuiCtor::MultiListHeader, (intptr_t)area); }
     ~MultiListHeader() { ee_won_mhead_free(this->mHead); }
     void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
@@ -1974,18 +1963,17 @@ private:
 
 // Splitter (R6 WON round 22; WONLobbySplitterConfig.h until R6 WON GUI round 37): its panes, bars, maximise buttons, split, drag and percentages are the Rust Splitter
 // (rust/crates/ee_won_gui/src/splitobj.rs); this is the type the configs build.
+// R6 WON GUI round 49: Rust-made (compmade.rs new_splitter: 0x00707060, empty, clipping; the Rust splitter 50% / 50%,
+// no minimum pane sizes, its buttons and drag handles given back at the end); this is its view
 class Splitter : public Container {
 public:
-    // 0x00707060: empty, clipping (the Rust splitter: 50% / 50%, no minimum pane sizes)
-    Splitter() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_split_new(this, ee_won_gui_split_game), this, ee_won_gui_split_game, EeWonGuiCtor::Splitter, 0); }
+    Splitter() = delete;
     enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
         Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
     enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
         Splitter_LeftRight_Bottom=0x25,Splitter_UpDown_Left=0x4a,Splitter_UpDown_Right=0x8a,Splitter_Center=0x10f };
     bool CheckMaxButton(ComponentEvent* e) { return this->Call(EeWonSplitCall::CheckMaxButton,(intptr_t)e)!=0; }
     EeWonSplitter* mRust;
-protected:
-    ~Splitter() { ee_won_split_free(this->mRust); } // the Rust splitter gives its buttons and drag handles back
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };
@@ -2014,17 +2002,18 @@ EE_WON_AT(ComboBox, mListBox, EE_WON_COMBO_PARTS_AT + 2 * EE_WON_P) EE_WON_AT(Co
 EE_WON_AT(TextListItem, mText, EE_WON_TEXT_ITEM_TEXT_AT) EE_WON_AT(TextListItem, mFont, EE_WON_TEXT_ITEM_TEXT_AT + EE_WON_P)
 EE_WON_AT(TextListItem, mImage, EE_WON_TEXT_ITEM_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(MenuItem, mSubMenu, EE_WON_MENU_ITEM_SUB_MENU_AT)
 EE_WON_AT(ListArea, mFont, EE_WON_LIST_AREA_FONT_AT) EE_WON_AT(ListArea, mSelColor, EE_WON_LIST_AREA_FONT_AT + EE_WON_P)
-EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
+EE_WON_AT(ListArea, mSortFunc, EE_WON_LIST_AREA_SORT_FUNC_AT) EE_WON_AT(ListArea, mItemToolTip, EE_WON_LIST_AREA_TIP_AT) EE_WON_AT(ScrollArea, mPane, EE_WON_SCROLL_AREA_PANE_AT)
 EE_WON_AT(ScrollArea, mViewport, EE_WON_SCROLL_AREA_VIEWPORT_AT) EE_WON_AT(ScrollArea, mBackground, EE_WON_SCROLL_AREA_VIEWPORT_AT + EE_WON_P)
-EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
+EE_WON_AT(Font, mRust, EE_WON_FONT_RUST_AT) EE_WON_AT(Font, mDescriptor.mStyle, EE_WON_FONT_STYLE_AT) EE_WON_AT(ComponentListItem, mComponent, EE_WON_COMP_ITEM_COMPONENT_AT)
 EE_WON_AT(Background, mImage, EE_WON_BACKGROUND_IMAGE_AT) EE_WON_AT(Background, mComponent, EE_WON_BACKGROUND_IMAGE_AT + EE_WON_P)
 EE_WON_AT(ListAreaToolTip, mListArea, EE_WON_TIP_LIST_AREA_AT) EE_WON_AT(ListAreaToolTip, mItem, EE_WON_TIP_LIST_AREA_AT + EE_WON_P)
 EE_WON_AT(InputBox, mText, EE_WON_INPUT_TEXT_AT) EE_WON_AT(InputBox, mIcon, EE_WON_INPUT_TEXT_AT + EE_WON_P)
 EE_WON_AT(InputBox, mFont, EE_WON_INPUT_TEXT_AT + 2 * EE_WON_P) EE_WON_AT(InputBox, mSelColor, EE_WON_INPUT_TEXT_AT + 3 * EE_WON_P)
 EE_WON_AT(InputBox, mBackground, EE_WON_INPUT_TEXT_AT + 5 * EE_WON_P) EE_WON_AT(InputBox, mDisabledBackground, EE_WON_INPUT_TEXT_AT + 9 * EE_WON_P)
 EE_WON_AT(Label, mWrappedText, EE_WON_LABEL_TEXT_AT) EE_WON_AT(Label, mBackground, EE_WON_LABEL_TEXT_AT + EE_WON_P)
+EE_WON_AT(Label, mRust, EE_WON_LABEL_TEXT_AT + 5 * EE_WON_P)
 EE_WON_AT(MSButtonBase, mText, EE_WON_MS_BUTTON_TEXT_AT) EE_WON_AT(TabCtrl, mContainerLayout, EE_WON_TAB_CONTAINER_LAYOUT_AT)
-EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
+EE_WON_AT(Window, mDisplayContext, EE_WON_WINDOW_CONTEXT_AT) EE_WON_AT(BrowserComponent, mHTMLView, EE_WON_BROWSER_VIEW_AT) EE_WON_AT(BrowserComponent, mRust, EE_WON_BROWSER_VIEW_AT + EE_WON_P) EE_WON_AT(ImageComponent, mImage, EE_WON_COMPONENT_SIZE)
 EE_WON_AT(ImageComponent, mTile, EE_WON_COMPONENT_SIZE + EE_WON_P) EE_WON_AT(ImageComponent, mStretch, EE_WON_COMPONENT_SIZE + EE_WON_P + 1)
 static_assert(WONRectangleAt::kSolid == EE_WON_COMPONENT_SIZE, "gamehost.rs rect_layer reads the colours"); EE_WON_AT(ColorScheme, mColors, EE_WON_SCHEME_COLORS_AT)
 static_assert(sizeof(SmartPtr<Font>) == EE_WON_P && sizeof(SelectionColor) == sizeof(EeWonSelColor) && sizeof(Container) == EE_WON_COMPONENT_SIZE,

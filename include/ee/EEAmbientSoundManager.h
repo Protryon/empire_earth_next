@@ -22,14 +22,16 @@ class EEComplexUnit;
 class EEAmbientWorldAnalyzer : public EeAppAmbientCounts {
 public:
     EEAmbientWorldAnalyzer() { ee_app_ambient_clear(this); this->mForestType = 0; }
-    virtual ~EEAmbientWorldAnalyzer() {}   // inline (its ??_G 0x12735f is an EEAmbientSoundManager.cpp COMDAT)
+    // (??_G 0x12735f, an EEAmbientSoundManager.cpp COMDAT; port: no vtable, the counts at 0)
 };
 // The manager's plain members are EeAppAmbientFields (ee_app ambient.rs: mState 1..4, mFrameCount, mNextUpdateFrame,
 // mUpdateInterval (10), mIsEnabled, mIsPaused), the base; every decision is Rust over EEAmbientSoundManager.cpp's host.
 class EEAmbientSoundManager : public EeAppAmbientFields {
 public:
     EEAmbientSoundManager();                // 0x124ee2 (Empire Earth.cpp's chain; stores EEAmbientWorldAnalyzer's vtable)
-    virtual ~EEAmbientSoundManager();
+    // port: not virtual (no class derives from it): the record at 0, the analyzer's counts next (ee_game gamecpp
+    // ambient_io.rs EeGamecppAmbientHead)
+    ~EEAmbientSoundManager();
     // 0x12572e: stores inEnabled at +0x64 and starts or stops the sounds when it changes (the settings pass the
     // "Ambient Sounds" check box; provisional name)
     void SetEnabled(bool inEnabled);
@@ -45,7 +47,7 @@ public:
     void ClearSounds();
     float Random() { return this->mRandom.Generate(); }   // inline (COMDAT 0x12737c)
 
-    EEAmbientWorldAnalyzer mAnalyzer;       // +0x04 (the ctor stores its vtable)
+    EEAmbientWorldAnalyzer mAnalyzer;       // +0x04 (the ctor stored its vtable)
     URandom mRandom;                        // +0x34 (seed 1)
     std::vector<EEAmbientSound> mSounds;    // +0x44 (0x4c-byte entries)
 };

@@ -18859,20 +18859,6 @@ int32_t ee_units_map_save(void *ctx,
                           EeUnitsRtsMapFields *rts,
                           EeUnitsMapFields *map);
 
-/// `RTSMap::Load` over its record (the virtual slot; `EEMap::Load` runs it inside [`ee_units_map_load`]).
-///
-/// # Safety
-/// As [`ee_units_map_load`] (`map` is not read).
-int32_t ee_units_rts_map_load(void *ctx,
-                              EeUnitsPlayerSaveFn f,
-                              EeUnitsRtsMapFields *rts);
-
-/// `RTSMap::Save` over its record.
-///
-/// # Safety
-/// As [`ee_units_rts_map_load`].
-int32_t ee_units_rts_map_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsMapFields *rts);
-
 /// `EEUnitStepNote(kind, id, words, count)`
 ///
 /// # Safety
@@ -19245,6 +19231,70 @@ int64_t ee_units_player_virtual(const EeUnitsPlayerRefs *refs,
                                 int64_t b,
                                 bool base);
 
+/// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
+/// loaded.
+///
+/// # Safety
+/// `list` is the list being made and `f` its host.
+void ee_units_events_init(EeUnitsPlayerEventList *list,
+                          EeUnitsEventsFn f);
+
+/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
+///
+/// # Safety
+/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
+void ee_units_events_destroy(EeUnitsPlayerEventList *list,
+                             EeUnitsEventsFn f);
+
+/// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
+///
+/// # Safety
+/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
+void ee_units_events_add(EeUnitsPlayerEventList *list,
+                         void *player,
+                         EeUnitsEventsFn f,
+                         long tile_x,
+                         long tile_y,
+                         long from_x,
+                         long from_y,
+                         long kind,
+                         long text,
+                         bool force);
+
+/// The list's calls `EE_UNITS_EVENTS_CLEAR` .. `EE_UNITS_EVENTS_TICK` (`elapsed` the tick's).
+///
+/// # Safety
+/// As [`ee_units_events_add`].
+void ee_units_events_call(EeUnitsPlayerEventList *list,
+                          void *player,
+                          EeUnitsEventsFn f,
+                          uint32_t what,
+                          float elapsed);
+
+/// `GetNextEvent`'s source into `out_x`/`out_y` (0, 0 without one, as the C++ caller's start values were); false
+/// without an event.
+///
+/// # Safety
+/// `events`, `out_x` and `out_y` are live.
+bool ee_units_events_next(EeUnitsPlayerEvents *events,
+                          long *out_x,
+                          long *out_y);
+
+/// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
+///
+/// # Safety
+/// `list` is live; `f` handles the primitives with `ctx`.
+int32_t ee_units_events_file(const EeUnitsPlayerEventList *list,
+                             void *ctx,
+                             EeUnitsPlayerSaveFn f,
+                             bool save_it);
+
+/// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).
+///
+/// # Safety
+/// `events` is live.
+uint64_t ee_units_events_digest(const EeUnitsPlayerEvents *events);
+
 /// `AddResource(index, amount)`.
 ///
 /// # Safety
@@ -19374,70 +19424,6 @@ void ee_units_player_clear(void *player);
 /// # Safety
 /// As [`ee_units_player_add_resource`].
 long ee_units_player_repair_pointers(void *player, unsigned long major, unsigned long minor);
-
-/// `EEPPlayerEventList`'s constructor: a new, empty list of events, no alert playing, the alert sounds got and
-/// loaded.
-///
-/// # Safety
-/// `list` is the list being made and `f` its host.
-void ee_units_events_init(EeUnitsPlayerEventList *list,
-                          EeUnitsEventsFn f);
-
-/// `EEPPlayerEventList`'s destructor: the events freed, then the alert sounds unloaded and the one playing released.
-///
-/// # Safety
-/// `list` was made by [`ee_units_events_init`] with host `f` and is not used after.
-void ee_units_events_destroy(EeUnitsPlayerEventList *list,
-                             EeUnitsEventsFn f);
-
-/// `AddPlayerEvent` (see [`EeUnitsPlayerEvents::add`]) with the C++ host on `list` and `player`.
-///
-/// # Safety
-/// `list` is live; `f` handles every operation with `list` and `player`, never calling back into the events.
-void ee_units_events_add(EeUnitsPlayerEventList *list,
-                         void *player,
-                         EeUnitsEventsFn f,
-                         long tile_x,
-                         long tile_y,
-                         long from_x,
-                         long from_y,
-                         long kind,
-                         long text,
-                         bool force);
-
-/// The list's calls `EE_UNITS_EVENTS_CLEAR` .. `EE_UNITS_EVENTS_TICK` (`elapsed` the tick's).
-///
-/// # Safety
-/// As [`ee_units_events_add`].
-void ee_units_events_call(EeUnitsPlayerEventList *list,
-                          void *player,
-                          EeUnitsEventsFn f,
-                          uint32_t what,
-                          float elapsed);
-
-/// `GetNextEvent`'s source into `out_x`/`out_y` (0, 0 without one, as the C++ caller's start values were); false
-/// without an event.
-///
-/// # Safety
-/// `events`, `out_x` and `out_y` are live.
-bool ee_units_events_next(EeUnitsPlayerEvents *events,
-                          long *out_x,
-                          long *out_y);
-
-/// `Load` (`save` false) or `Save` (true) of the list through the save's primitives `f` on `ctx`.
-///
-/// # Safety
-/// `list` is live; `f` handles the primitives with `ctx`.
-int32_t ee_units_events_file(const EeUnitsPlayerEventList *list,
-                             void *ctx,
-                             EeUnitsPlayerSaveFn f,
-                             bool save_it);
-
-/// TEST ONLY: the capture's digest of the list ([`EeUnitsPlayerEvents::digest`]).
-///
-/// # Safety
-/// `events` is live.
-uint64_t ee_units_events_digest(const EeUnitsPlayerEvents *events);
 
 extern uint64_t ee_units_lists_host(int32_t op, uint64_t value);
 
