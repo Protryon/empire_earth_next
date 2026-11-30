@@ -304,7 +304,10 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         Op::DefaultOptions => defaults() as isize,
         Op::OptionsPlayerAt => gobj::opt_slot(p(a), b as u32) as isize,
         Op::OptionsCopyLobby => {
-            crate::gamecpp::options::ee_gamecpp_options_assign(lobby_options_ptr() as *mut c_void, defaults() as *const c_void);
+            crate::gamecpp::options::ee_gamecpp_options_assign(
+                lobby_options_ptr() as *mut c_void,
+                defaults() as *const c_void,
+            );
             0
         }
         Op::SetLastGameOptions => {
@@ -338,7 +341,11 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         }
         Op::OptGetMapTypeIndex => {
             let mut index = MAP_INDEX.load(Ordering::Relaxed) as c_ulong;
-            crate::gamecpp::h(crate::gamecpp::O::EoFindGenerator, p(a) + gobj::OPT_MAP_TYPE, &[crate::gamecpp::ptr(&mut index)]);
+            crate::gamecpp::h(
+                crate::gamecpp::O::EoFindGenerator,
+                p(a) + gobj::OPT_MAP_TYPE,
+                &[crate::gamecpp::ptr(&mut index)],
+            );
             MAP_INDEX.store(index as usize, Ordering::Relaxed);
             index as c_long as isize
         }
@@ -349,8 +356,10 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
             0
         }
         Op::ServerPublished => {
-            (ee_net::net::ffi_server::ee_net_sv_get(net().server, ee_net::net::ffi_server::EeNetSvGet::GameWasPublished)
-                != 0) as isize
+            (ee_net::net::ffi_server::ee_net_sv_get(
+                net().server,
+                ee_net::net::ffi_server::EeNetSvGet::GameWasPublished,
+            ) != 0) as isize
         }
         Op::ServerAllowNewPlayersOff => {
             ee_net::net::ffi_server::ee_net_sv_allow_new_players(net().server, false);
@@ -394,7 +403,9 @@ fn game_host(op: Op, a: isize, b: isize, out: Out) -> Option<isize> {
         Op::PostQuit => {
             let thread = crate::gamecpp::records::user_interface().mThread;
             // SAFETY: the UI object's live thread
-            unsafe { ee_base::ts::ee_ts_thread_post(thread.cast(), 0x12, std::ptr::null_mut(), std::ptr::null_mut(), false) };
+            unsafe {
+                ee_base::ts::ee_ts_thread_post(thread.cast(), 0x12, std::ptr::null_mut(), std::ptr::null_mut(), false)
+            };
             0
         }
         Op::UiPostAction => {
