@@ -29,7 +29,6 @@
 #include "lle/FSArchive.h"
 #include "ee/EEGameStateLoader.h"
 #include "ee/EEPSaveGameHeader.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEPWorldHelper.h"
 #include "ee/EEUIManager.h"
@@ -46,8 +45,6 @@
 #include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEPPlayerHelper.h"
-#include "ee/EECPEngine.h"
-#include "ee/EECPNextUnits.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EESaveLoad.h"
 #include "lle/UResourceFile.h"
@@ -277,9 +274,6 @@ void EEAfterLoadRust(void (*inRun)(uintptr_t), uintptr_t inData);  // EESaveLoad
 #define POINTS (*(std::vector<U2DPoint<long> >*)p)
 
 #define PPH ((EEPPlayerHelper*)p)
-#define CP ((EEComputerPlayer*)p)
-#define STR (*(std::string*)p)
-#define BYTES std::string((const char*)a[0], (size_t)a[1])
 #define HDR ((EEPSaveGameHeader*)p)
 #define AFILE (*(FSFile*)a[0])
 #define PCH ((EEPCalamityHelper*)p)
@@ -367,8 +361,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphFields: return P64(&PPH->mLocalPlayerIndex);
     case O::PphPush: PPH->mPlayers.push_back((EEPlayer*)a[0]);
         break;
-    case O::PphCopyPlayers: *(std::vector<EEPlayer*>*)a[0] = PPH->mPlayers;
-        break;
     case O::PphPlayerChecksum: PL->GetChecksum(*(ESChecksum*)a[0]);
         break;
     case O::PphChecksumLocal: ((ESChecksum*)p)->AddChecksum("EEPPlayerHelper::mLocalPlayerIndex", (unsigned long)a[0]);
@@ -379,23 +371,6 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PphPlayerLoad: return PL->Load((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphPlayerSave: return PL->Save((unsigned long)a[0], (unsigned long)a[1], *(FSFile*)a[2]);
     case O::PphVerifyPlayerType: ESVERIFY_AT(a[0] != 0, 274);
-        break;
-    case O::PphLogUnknownAi: EECPEngineLog("the saved game's player %lu plays the AI '%s', which Data/ai/ais.json does not list: the game cannot be loaded", PL->mPlayerID, BYTES.c_str());
-        break;
-    case O::PphCpSetAi: EECPNextSetAI(CP, BYTES);
-        break;
-    case O::PphStrNew: return P64(new std::string);
-    case O::PphStrDelete: delete &STR;
-        break;
-    case O::PphStrSize: return (int64_t)STR.size();
-    case O::PphStrData: return P64(STR.data());
-    case O::PphCpEngineAi: *(std::string*)a[0] = EECPEngineAI(CP);
-        break;
-    case O::PphClassicAiId: *(std::string*)a[0] = EECPAIID((const EECPAIEntry*)ee_cp_engine_classic());
-        break;
-    case O::PphCpSaveState: EECPNextSaveState(CP, *(std::string*)a[0]);
-        break;
-    case O::PphCpUnitsSave: EECPUnitsSave(CP, *(std::string*)a[0]);
         break;
     // (EEPHeaderOp) The header's C++ calls and members (EEPPlayerHelper.cpp's EEPHelpersOp default): one statement each
     case O::HdrNameLoad: return HDR->mName.Load(AFILE);
@@ -418,8 +393,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     // (EECore11OpC8) the scenario extension's text (gamecpp persist_text.rs; EETechTree.cpp's EECore11OpC7 default)
     case O::C11ScenarioExtension: return (int64_t)(intptr_t)(const char*)gScenarioExtension;
     // (EEPLoaderOp) The loader's C++ (EEPWorldHelper.cpp's EEPWorldOp default): one statement each
-    case O::PsSetLoadingScenario: sLoadingScenario = ee_gamecpp_is_scenario_file(((FSFile*)p)->GetFile());
-        break;
+    case O::PsSetLoadingScenario: return sLoadingScenario = ee_gamecpp_is_scenario_file(((FSFile*)p)->GetFile());
     case O::PsClearLoadingScenario: sLoadingScenario = false;
         break;
     // (EECore10OpB8) the chunk's constructor's, destructor's, Reset's and copy's C++ (gamecpp persist_more.rs; p the chunk): one
@@ -478,6 +452,8 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
     case O::PfWriteBool: return FILE_.Write(*(const bool*)a[0]);
     case O::PfWriteChars: return FILE_.Write((const char*)a[0], (unsigned long)a[1], *(unsigned long*)a[2]);
     case O::PvAfterLoad: EEAfterLoadRust((void (*)(uintptr_t))a[0], (uintptr_t)a[1]);
+        break;
+    case O::PvAfterLoadLast: EEAfterLoadLast([inRun = (void (*)(uintptr_t))a[0], inData = (uintptr_t)a[1]]() { inRun(inData); });
         break;
     case O::PsPersistentTag: return PERSISTENT->GetTagID();
     case O::PsPersistentDelete: delete PERSISTENT;
@@ -601,7 +577,7 @@ int64_t EEPWorldOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* f
         break;
     case O::PsGameState: return P64(&gGameState);
     case O::PsValidateIntoMessage: return EEValidateSaveGameFile(FILE_, gLoadSaveErrorMessage);
-    case O::PsMapApplyVertexColors: ee_rts_map_apply_vertex_colors(static_cast<RTSMap*>(gWorld.GetMap()));
+    case O::PsMapApplyVertexColors: ee_rts_map_apply_vertex_colors(gWorld.GetMap());
         break;
     case O::PsSetMasterVolume: gSoundManager->SetMasterVolume(f[0]);
         break;
@@ -704,9 +680,6 @@ long EEPPlayerHelper::Save(unsigned long inMajorVersion, unsigned long inMinorVe
 #undef FOREST
 #undef POINTS
 #undef PPH
-#undef CP
-#undef STR
-#undef BYTES
 #undef HDR
 #undef AFILE
 #undef PCH

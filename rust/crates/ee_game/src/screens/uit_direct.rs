@@ -566,21 +566,19 @@ use crate::rts::physics::EeRtsPhysicsFields;
 
 /// cbindgen:ignore
 mod rts_sys {
-    use super::{EeRtsGraphicsFields, EeRtsMouseFields, EeRtsPhysicsFields};
+    use super::{EeRtsMouseFields, EeRtsPhysicsFields};
     extern "C" {
-        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut EeRtsGraphicsFields;
         pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut EeRtsMouseFields;
         pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut EeRtsPhysicsFields;
     }
 }
-use rts_sys::{ee_rtsgcpp_fields, ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
+use rts_sys::{ee_rtsmcpp_fields, ee_rtsphyscpp_fields};
 
 /// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
 fn graphics_paused() -> bool {
     // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
     unsafe {
-        let g = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as usize;
-        let f = ee_rtsgcpp_fields(g);
+        let f = *core::ptr::addr_of!(crate::gamecpp::globals::gGraphics) as *const EeRtsGraphicsFields;
         core::ptr::read_volatile(core::ptr::addr_of!((*f).mIsPaused) as *const u8) != 0
     }
 }

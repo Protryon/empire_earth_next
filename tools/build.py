@@ -21,8 +21,8 @@ staged copies of a few units (TEST_PROFILES, each refusing unless it matches its
 every function the harness hooks at its entry is kept out of line (HARNESS_HOOKS). src/ is never changed.
 
 --sim (TEST ONLY): also links <out>/exe/EE-SIM.exe, the headless simulation: the same objects as a console program
-whose entry is the Rust library's (ee_game sim_driver ffi.rs ee_sim_exe_main; EESim.cpp is its host,
-platform/PlatSim.h). tools/sim.py runs it.
+whose entry is the Rust library's (ee_game sim_driver ffi.rs ee_sim_exe_main; the C++ it still asks is
+EETestFixture.cpp's, platform/PlatSim.h). tools/sim.py runs it.
 
 --sanitize-null (TEST ONLY; out gains -nullsan): with the null-pointer and pointer-overflow
 UBSan checks in recover mode and tools/harness/ubsan_minimal.c's handlers in every image: each distinct site the
@@ -62,16 +62,16 @@ TEST_PROFILES = {
 RUST_FEATURES = {"windowed-software": ["test_profile"]}
 # Functions the harness hooks at their entry with a debugger breakpoint: kept out of line in the test profile, so a
 # call inside their own unit cannot be inlined past the hook. (The Rust ones are #[inline(never)] in every build:
-# EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs.)
+# EECreateInstanceMutex, gamecpp entry.rs; ee_gamecpp_startup_sounds, startup.rs; ee_gamecpp_msg_start_loading,
+# message.rs.)
 HARNESS_HOOKS = [
     ("Empire Earth/Empire Earth/Empire Earth.cpp", "void EEWorld::RemovePlayerFromGame(bool inHasWon, unsigned long inPlayerID)"),
     ("Empire Earth/Player/EEPlayer.cpp", "void EEPlayer::SetGameResult(long inState)"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::ReportStatistics()"),
     ("Empire Earth/Physics Thread/EEPhysics.cpp", "void EEPhysics::Tick()"),
-    ("Empire Earth/Communications/EEMessage.cpp", "void EEStartLoading(EEMRecord* m)"),   # the start (EEMStartLoading::Execute)
     ("Empire Earth/Empire Earth/Empire Earth.cpp",
      "bool EEPointUnitOrTile(const GE2DPoint& inPoint, EETile*& outTile, GE3DPoint& outPoint, bool inFlag)"),
-    ("RTS Engine/Graphics/RTSGraphics.cpp", "unsigned long RTSGraphics::Main(void* inGraphics)"),
+    ("Empire Earth/Graphics Thread/EEGraphics.cpp", "unsigned long EEGraphics::Main(void* inGraphics)"),
 ]
 for _unit, _decl in HARNESS_HOOKS:
     TEST_PROFILES["windowed-software"].setdefault(_unit, []).append(

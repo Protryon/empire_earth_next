@@ -237,6 +237,64 @@ pub extern "C" fn ee_astar_object_size(t: EeAStarCmTable) -> usize {
     }
 }
 
+/// What the C++ classes must be (`ee_astar_objects_check`): class, part, value.
+fn expected_objects() -> Vec<(&'static str, &'static str, usize)> {
+    use EeAStarCmTable as T;
+    let l = LAYOUT;
+    let mut v = vec![
+        ("EEAIArea", "(size)", l.area_tiles + std::mem::size_of::<*mut EeSparseArray>()),
+        ("EEAIArea", "(record)", l.area_record),
+        ("EEAIArea", "(tiles)", l.area_tiles),
+        ("EEAIContinent", "(area)", 0),
+    ];
+    for (class, t, record) in [
+        ("EEAIContinent", T::Continents, l.continent),
+        ("EEAIPathArea", T::PathAreas, l.path_area),
+        ("EEAIForest", T::Forests, l.forest),
+        ("EEAIHill", T::Hills, l.hill),
+        ("EEAIChokePoint", T::ChokePoints, l.choke),
+        ("EEAIRectangleArea", T::RectangleAreas, l.rect),
+        ("EEAIPathSector", T::PathSectors, l.sector),
+        ("EEAIPathSubSector", T::PathSubSectors, l.sub_sector),
+    ] {
+        v.push((class, "(size)", ee_astar_object_size(t)));
+        v.push((class, "(record)", record));
+    }
+    v
+}
+
+/// The C++ classes are views of the objects (EEWorldLayout.cpp at start-up, as this compiler placed them): each
+/// class's size and its record's offset; false (each difference written to stderr, `EE-AI-OBJECTS`) otherwise.
+///
+/// # Safety
+/// `bases` points to `n` entries with NUL-terminated names.
+#[no_mangle]
+pub unsafe extern "C" fn ee_astar_objects_check(bases: *const ee_base::record_head::EeRecordBase, n: usize) -> bool {
+    // SAFETY: the caller's list
+    let cpp: Vec<(String, String, u64)> = unsafe { std::slice::from_raw_parts(bases, n) }
+        .iter()
+        // SAFETY: the entries' NUL-terminated names
+        .map(|b| unsafe {
+            (
+                std::ffi::CStr::from_ptr(b.class).to_string_lossy().into_owned(),
+                std::ffi::CStr::from_ptr(b.record).to_string_lossy().into_owned(),
+                b.offset,
+            )
+        })
+        .collect();
+    let mut ok = true;
+    for (class, part, value) in expected_objects() {
+        match cpp.iter().find(|(c, p, _)| c == class && p == part) {
+            Some((_, _, v)) if *v == value as u64 => {}
+            other => {
+                eprintln!("EE-AI-OBJECTS: {class} {part}: Rust {value}, C++ {:?}", other.map(|(_, _, v)| *v));
+                ok = false;
+            }
+        }
+    }
+    ok
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

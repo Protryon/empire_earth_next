@@ -21,6 +21,12 @@ use std::ffi::{c_char, c_long, c_ulong, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+/// The civilization choice's time limit and its two warnings (300, 270 and 240 s: EEGetCivTimerLimit 0x27ffae,
+/// EEGetCivTimerSecondWarning 0x27ffba, EEGetCivTimerFirstWarning 0x27ffb4)
+const CIV_TIMER_LIMIT: c_ulong = 300_000;
+const CIV_TIMER_SECOND_WARNING: c_ulong = 270_000;
+const CIV_TIMER_FIRST_WARNING: c_ulong = 240_000;
+
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{GeTransformation, GeVector};
 use ee_base::math::um::lrintf;
@@ -39,14 +45,10 @@ pub enum EePhysCpp {
     // ---- the physics (p: the EEPhysics)
     /// `static_cast<EeUnitsPhysicsSaved*>(this)`
     Rec = 1,
-    /// `RTSPhysics::Load(a1, a2, *(FSFile*)a0)`, `RTSPhysics::Save(a1, a2, *(FSFile*)a0)` (the base's part of a save)
-    RtsLoad,
-    RtsSave,
     /// `TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK`
     CreateSaveLock,
     /// `mStartThreadMainLoop->Set()`
     StartMainLoop,
-    SetSpeed,
     /// `mRandom.Generate()` (float)
     Random,
     RandomSeed,
@@ -56,7 +58,6 @@ pub enum EePhysCpp {
     SetLastChecksum,
     /// `mThread != NULL ? mThread->Post(a0, NULL, NULL, true) : 0`
     ThreadPost,
-    RtsHandleMessage,
     UnitStep,
     PlayerUpdate,
     /// `(*(std::function<void()>*)p)()` (a loaded game's fixup: EEAfterLoad, EEAfterLoadLast)
@@ -159,9 +160,6 @@ pub enum EePhysCpp {
     /// `gUserInterface->AddChatLogEntry(*(UWideString*)p, 0)`
     IsMainGameForm,
     OptionsButtonBlink,
-    CivTimerLimit,
-    CivTimerSecondWarning,
-    CivTimerFirstWarning,
     /// `gISKeyboard != NULL ? gISKeyboard->GetEntity(kKeyShift, *(ISEntity**)a0) : -1`
     ShiftKey,
     /// `((ISEntity*)p)->GetValue()`
@@ -190,6 +188,10 @@ mod sys {
         pub fn ee_physcpp(op: EePhysCpp, p: usize, a: *const i64, f: *const f32) -> i64;
         pub fn ee_physcpp_f(op: EePhysCpp, p: usize, a: *const i64, f: *const f32) -> f64;
     }
+    // the engine's part (rts physics.rs: the original's RTSPhysics bodies)
+    pub use crate::rts::physics::{
+        ee_rts_physics_handle_message, ee_rts_physics_load, ee_rts_physics_save, ee_rts_physics_set_speed,
+    };
 }
 
 /// The tests run no C++: a call is a bug of the test.
@@ -202,6 +204,30 @@ mod sys {
     pub unsafe fn ee_physcpp_f(op: EePhysCpp, _: usize, _: *const i64, _: *const f32) -> f64 {
         panic!("no C++ in the tests ({op:?})")
     }
+    pub unsafe fn ee_rts_physics_handle_message(_: *mut core::ffi::c_void, _: core::ffi::c_ulong) {
+        panic!("no engine in the tests")
+    }
+    pub unsafe fn ee_rts_physics_load(_: *mut core::ffi::c_void, _: *mut core::ffi::c_void) -> core::ffi::c_long {
+        panic!("no engine in the tests")
+    }
+    pub unsafe fn ee_rts_physics_save(_: *mut core::ffi::c_void, _: *mut core::ffi::c_void) -> core::ffi::c_long {
+        panic!("no engine in the tests")
+    }
+    pub unsafe fn ee_rts_physics_set_speed(_: *mut core::ffi::c_void, _: f32) {
+        panic!("no engine in the tests")
+    }
+}
+
+/// `RTSPhysics::SetSpeed` (rts physics.rs)
+fn set_speed(p: P, speed: f32) {
+    // SAFETY: the live physics
+    unsafe { sys::ee_rts_physics_set_speed(p as *mut c_void, speed) }
+}
+
+/// `RTSPhysics::HandleMessage` (rts physics.rs): the engine's messages (the timer, the speed, the quit)
+fn rts_handle_message(p: P, message: u32) {
+    // SAFETY: the live physics
+    unsafe { sys::ee_rts_physics_handle_message(p as *mut c_void, message as c_ulong) }
 }
 
 type P = usize;
@@ -219,6 +245,11 @@ fn hf(op: O, p: P, a: &[i64], f: &[f32]) -> i64 {
     fi[..f.len()].copy_from_slice(f);
     // SAFETY: the host's operation over the C++ objects of the physics thread, on that thread
     unsafe { sys::ee_physcpp(op, p, ai.as_ptr(), fi.as_ptr()) }
+}
+
+/// `inMessage->SetOriginatingSlot(slot)` (the per-unit interface's borrowed slot: ai_host.rs)
+pub(crate) fn set_originating_slot(message: P, slot: u8) {
+    h(O::MsgSetOriginatingSlot, message, &[i64::from(slot)]);
 }
 
 fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -448,19 +479,38 @@ const AREA_EFFECT_INTERVAL: f32 = 2000.0;
 const WIND_DRIFT: f32 = 0.005;
 
 // ---- the loaded game's seed (Load sets it, the first tick spends it: "load equals continue", R5a.2)
-/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's): C++ `std::function<void()>*`s, run at its first
-/// tick (R5a.2, "load equals continue").
-static AFTER_LOAD: Mutex<(Vec<P>, Vec<P>)> = Mutex::new((Vec::new(), Vec::new()));
+/// A loaded game's fixup: a C++ `std::function<void()>*` (EEAfterLoad's) or a Rust body's (ee_sim's, through
+/// game_hooks.rs), in one queue so they run in the order they were queued.
+#[cfg_attr(test, allow(dead_code))] // (the tests register no Rust fixup)
+enum Fixup {
+    Cpp(P),
+    Rust(Box<dyn FnOnce() + Send>),
+}
+
+/// The loaded game's fixups (EEAfterLoad's, then EEAfterLoadLast's), run at its first tick (R5a.2, "load equals
+/// continue").
+static AFTER_LOAD: Mutex<(Vec<Fixup>, Vec<Fixup>)> = Mutex::new((Vec::new(), Vec::new()));
+
+fn queue_fixup(last: bool, fixup: Fixup) {
+    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
+    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup);
+}
 
 /// Queues a fixup (`last`: after every EEAfterLoad fixup of that tick).
 #[no_mangle]
 pub extern "C" fn ee_physics_after_load(last: bool, fixup: *mut c_void) {
-    let mut lists = AFTER_LOAD.lock().unwrap_or_else(|e| e.into_inner());
-    if last { &mut lists.1 } else { &mut lists.0 }.push(fixup as P);
+    queue_fixup(last, Fixup::Cpp(fixup as P));
+}
+
+/// Queues a Rust fixup (ee_sim's `game_hooks::after_load`: EEAfterLoad's list).
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn after_load_rust(fixup: Box<dyn FnOnce() + Send>) {
+    queue_fixup(false, Fixup::Rust(fixup));
 }
 
 /// Runs and frees the queued fixups (a fixup may queue more: they run at the next tick); the stepped units reordered
-/// after the first list (R5b.4: as a fixup ordered them).
+/// after the first list (R5b.4: as a fixup ordered them). A C++ fixup is deleted after the list ran, a Rust one when
+/// it ran (its captures freed then: only memory).
 fn run_after_load() {
     for last in [false, true] {
         let fixups = {
@@ -470,14 +520,21 @@ fn run_after_load() {
         if fixups.is_empty() {
             continue;
         }
-        for &fixup in &fixups {
-            h(O::FixupRun, fixup, &[]);
+        let mut cpp = Vec::new();
+        for fixup in fixups {
+            match fixup {
+                Fixup::Cpp(f) => {
+                    h(O::FixupRun, f, &[]);
+                    cpp.push(f);
+                }
+                Fixup::Rust(f) => f(),
+            }
         }
         if !last {
             h0(O::UnitOrderReset);
         }
-        for &fixup in &fixups {
-            h(O::FixupDelete, fixup, &[]);
+        for f in cpp {
+            h(O::FixupDelete, f, &[]);
         }
     }
 }
@@ -530,12 +587,10 @@ pub extern "C" fn ee_physics_construct(p: *mut c_void) {
     h(O::StartMainLoop, this(p), &[]);
 }
 
-/// A save's or load's file and version for [`save_operation`].
+/// A save's or load's physics and file for [`save_operation`].
 struct SaveFile {
     physics: P,
     file: *mut c_void,
-    major: u32,
-    minor: u32,
 }
 
 /// ee_units physics_save.rs' calls: the base's part (RTSPhysics' Load or Save), else the file's primitives.
@@ -547,10 +602,15 @@ unsafe extern "C" fn save_operation(
 ) -> i32 {
     // SAFETY: `load`'s or `save`'s local
     let c = unsafe { &*(context as *const SaveFile) };
-    let a = [c.file as usize as i64, i64::from(c.major), i64::from(c.minor)];
     match op {
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => h(O::RtsLoad, c.physics, &a) as i32,
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => h(O::RtsSave, c.physics, &a) as i32,
+        // SAFETY: the live physics and file
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => unsafe {
+            sys::ee_rts_physics_load(c.physics as *mut c_void, c.file) as i32
+        },
+        // SAFETY: as the load
+        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => unsafe {
+            sys::ee_rts_physics_save(c.physics as *mut c_void, c.file) as i32
+        },
         // SAFETY: the live file; io lives for the call
         _ => unsafe { ee_sim::units::save_prim::game::ee_units_save_primitive(c.file, op, io) },
     }
@@ -564,7 +624,7 @@ unsafe extern "C" fn save_operation(
 #[no_mangle]
 pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
     let p = this(p);
-    let c = SaveFile { physics: p, file, major, minor };
+    let c = SaveFile { physics: p, file };
     // SAFETY: the record is the physics'; `c` outlives the call
     let result = unsafe {
         ee_sim::units::physics_save::ee_units_physics_load(
@@ -586,9 +646,9 @@ pub unsafe extern "C" fn ee_physics_load(p: *mut c_void, file: *mut c_void, majo
 /// # Safety
 /// As [`ee_physics_load`].
 #[no_mangle]
-pub unsafe extern "C" fn ee_physics_save(p: *mut c_void, file: *mut c_void, major: u32, minor: u32) -> c_long {
+pub unsafe extern "C" fn ee_physics_save(p: *mut c_void, file: *mut c_void, _major: u32, _minor: u32) -> c_long {
     let p = this(p);
-    let c = SaveFile { physics: p, file, major, minor };
+    let c = SaveFile { physics: p, file };
     // SAFETY: as `ee_physics_load`
     let result = unsafe {
         ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, rec(p))
@@ -651,7 +711,7 @@ fn init(p: P) {
     h(O::LoadSaveClear, p, &[]);
     h(O::SaveLockLeave, p, &[]);
     h(O::SetInputMessages, p, &[0]);
-    hf(O::SetSpeed, p, &[], &[crate::gamecpp::records::physics_rts(p).mSpeed]);
+    set_speed(p, crate::gamecpp::records::physics_rts(p).mSpeed);
 }
 
 /// `ClearServerMessages`: every queued server message dropped (under the queue's lock).
@@ -992,14 +1052,14 @@ fn unit_swap_kind(p: P, unit: P) -> c_long {
 
 /// `HandleMessage`: start (the tick clock restarts), the time of day's toggle and reset, the scenario dialog, re-init,
 /// autosave, a load/save request (queued with no lock), 0x50c; the rest to the base.
-fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
+fn handle_message(p: P, message: u32, parameter1: usize) {
     let r = rec(p);
     match message {
         0x404 => {
             let now = time() as c_long;
             set!(r, mTickStartTime, now);
             set!(r, mPreviousTickStartTime, now);
-            h(O::RtsHandleMessage, p, &[0x404, parameter1 as i64, parameter2 as i64]);
+            rts_handle_message(p, 0x404);
         }
         0x502 => set!(r, mTimeOfDayRuns, !get!(r, mTimeOfDayRuns)),
         0x503 => {
@@ -1023,7 +1083,7 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
             set!(r, mBE7, true);
         }
         _ => {
-            h(O::RtsHandleMessage, p, &[message as i64, parameter1 as i64, parameter2 as i64]);
+            rts_handle_message(p, message);
         }
     }
 }
@@ -1285,7 +1345,7 @@ fn drain_input(p: P) {
         let ticks = h(O::RecU8, message, &[1]) as c_ulong;
         set!(r, mCurrentTick, get!(r, mCurrentTick).wrapping_add(ticks));
         set!(r, mTicksToProcess, h(O::RecU8, message, &[1]) as c_ulong);
-        hf(O::SetSpeed, p, &[], &[1.0f32 / h(O::RecU8, message, &[4]) as u8 as f32]);
+        set_speed(p, 1.0f32 / h(O::RecU8, message, &[4]) as u8 as f32);
         let mut count = h(O::RecU32, message, &[0]) as u32;
         gc::h(gc::O::LcMsgDereference, message, &[]);
         gc::h(gc::O::CommCTsProcessed, 0, &[]);
@@ -1463,13 +1523,13 @@ fn update_civ_timer(p: P) {
                 h(O::CivBuilderBlink, 0, &[1]);
             }
             let game_time = get!(r, mGameTime) as c_ulong;
-            let message = if game_time > h0(O::CivTimerLimit) as c_ulong {
+            let message = if game_time > CIV_TIMER_LIMIT {
                 set!(r, mCivTimerRuns, false);
                 hp(O::NewCivTimerExpired, 0, &[0])
-            } else if game_time > h0(O::CivTimerSecondWarning) as c_ulong && !get!(r, mCivTimerSecondWarning) {
+            } else if game_time > CIV_TIMER_SECOND_WARNING && !get!(r, mCivTimerSecondWarning) {
                 set!(r, mCivTimerSecondWarning, true);
                 hp(O::NewCivTimerExpired, 0, &[1])
-            } else if game_time > h0(O::CivTimerFirstWarning) as c_ulong && !get!(r, mCivTimerFirstWarning) {
+            } else if game_time > CIV_TIMER_FIRST_WARNING && !get!(r, mCivTimerFirstWarning) {
                 set!(r, mCivTimerFirstWarning, true);
                 hp(O::NewCivTimerExpired, 0, &[1])
             } else {
@@ -1659,9 +1719,9 @@ pub extern "C" fn ee_physics_handle_message(
     p: *mut c_void,
     message: u32,
     parameter1: *mut c_void,
-    parameter2: *mut c_void,
+    _parameter2: *mut c_void,
 ) {
-    handle_message(this(p), message, parameter1 as usize, parameter2 as usize)
+    handle_message(this(p), message, parameter1 as usize)
 }
 
 #[no_mangle]

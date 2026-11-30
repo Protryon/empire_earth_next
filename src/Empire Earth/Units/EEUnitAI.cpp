@@ -18,7 +18,6 @@
 #include "ee/EEPhysics.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEGraphicObject.h"
 #include "ee/EEComputerPlayer.h"
@@ -157,7 +156,7 @@ extern "C" int64_t ee_units_cls_cond_host(int32_t inOp, uint64_t inA, uint64_t i
     case EE_UNITS_UAI_HERD_GROUP_FLEE: return ((EEHerd*)(uintptr_t)inB)->GetAnimal()->mHasGroupFlee;
     case EE_UNITS_UAI_GROUND_POINT: ::gWorld.mMap->GetGroundPoint(GE3DPoint(ioIo->p[0], ioIo->p[1], ioIo->p[2]), sCondPoint); return 0;
     case EE_UNITS_UAI_POINT_Z: ioIo->f = sCondPoint.GetZ(); return 0;
-    case EE_UNITS_UAI_CITIZEN_QUEUE_SIZE: return (int64_t)theUnit->mCitizenBuildQueue.size();
+    case EE_UNITS_UAI_CITIZEN_QUEUE_SIZE: return (int64_t)theUnit->mCitizenBuildQueue.mCount;
     case EE_UNITS_UAI_NEW_BUILD_REPAIR: return EEObj(static_cast<EEUnitGoal*>(EEUGRust::NewBuildRepair(theUnit->GetPlayer(), CondSimple(inB), true)));
     case EE_UNITS_UAI_ATTACK_GOAL: return EEObj(static_cast<EEUnitGoal*>(EEAttackUnitCast(theUnit->GetGoal())));
     case EE_UNITS_UAI_ATTACK_TARGET: return EEObj(static_cast<EEUGRust*>(CondGoal(inB))->GetAttackTarget());
@@ -212,7 +211,7 @@ int64_t EEUpdateRead(void* inContext, int32_t inCode)
     case EE_UNITS_ACT_R_RANDOM: return (int64_t)UFloatBits(gPhysics->GetRandom());
     case EE_UNITS_ACT_R_WORLD_CLEARING: return gWorld.mClearing ? 1 : 0;
     case EE_UNITS_ACT_R_IS_HUMAN: return EEUpdateUnit(inContext)->mPlayer->IsHuman() ? 1 : 0;
-    case EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY: return EEUpdateUnit(inContext)->mCitizenBuildQueue.size() == 0 ? 1 : 0;
+    case EE_UNITS_ACT_R_BUILD_QUEUE_EMPTY: return EEUpdateUnit(inContext)->mCitizenBuildQueue.mCount == 0 ? 1 : 0;
     default: return 0;
     }
 }
@@ -411,7 +410,7 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     case EE_UNITS_GOAL_HOST_X_MAP_L195610: return ::gWorld.mMap->mL195610;
     case EE_UNITS_GOAL_HOST_X_CONTINENT_AT: return Handle(static_cast<EEAIArea*>(gContinentManager.GetContinentAt(ObjectOf<EEComplexUnit>(inA))));
     case EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT: return Handle(static_cast<EEAIArea*>(static_cast<EEAIContinent*>(gContinentManager.GetRandomContinent(kContinentCategoryNone, gPhysics->mRandom))));
-    case EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT: LongPairOut(ioArgs, ObjectOf<EEAIArea>(inA)->GetRandomPoint()); return 0;
+    case EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT: { EeHerdPoint p = ee_cp_area_random_point(ObjectOf<EEAIArea>(inA)); LongPairOut(ioArgs, U2DPoint<long>(p.mX, p.mY)); return 0; }
     case EE_UNITS_GOAL_HOST_X_FIND_NEARBY_TARGET: return Handle(EEFindNearbyTarget(ObjectOf<EEComplexUnit>(inA)));
     case EE_UNITS_GOAL_HOST_X_NOTICE_FOREIGN_UNIT: ObjectOf<EEComplexUnit>(inA)->mPlayer->NoticeForeignUnit(ObjectOf<EEUnit>(inB)); return 0;
     // the unload transport's
@@ -475,8 +474,8 @@ int64_t GoalOp(void* inContext, int32_t inOp, uint64_t inA, uint64_t inB, EeUnit
     // the gather goal's
     case EE_UNITS_GOAL_HOST_X_IS_HUMAN: return ObjectOf<EEComplexUnit>(inA)->mPlayer->IsHuman();
     case EE_UNITS_GOAL_HOST_X_CP_ACTIVE_GROUP: return Handle(ObjectOf<EEComputerPlayer>(inA)->mActiveGroup);
-    case EE_UNITS_GOAL_HOST_X_GROUP_NUM_UNITS: return ObjectOf<EESelectedGroup>(inA)->GetNumUnits();
-    case EE_UNITS_GOAL_HOST_X_GROUP_CLEAR: ObjectOf<EESelectedGroup>(inA)->Clear(); return 0;
+    case EE_UNITS_GOAL_HOST_X_GROUP_NUM_UNITS: return ee_units_group_len(ObjectOf<EESelectedGroup>(inA));
+    case EE_UNITS_GOAL_HOST_X_GROUP_CLEAR: ee_units_group_do(ObjectOf<EESelectedGroup>(inA), 2, NULL); return 0;
     case EE_UNITS_GOAL_HOST_X_CITIZEN_FIND_STORAGE:
         return Handle(EEUnitClassOfKind<EE_CLASS_KIND_BASIC_CITIZEN>(ObjectOf<EEComplexUnit>(inA)->GetUnitClass())->FindStorage(ObjectOf<EEComplexUnit>(inA), ioArgs->i[0] != 0));
     case EE_UNITS_GOAL_HOST_NEXT_TREE: return Handle(EEGatherNextTree(ObjectOf<EEComplexUnit>(inA), ObjectOf<EEUnit>(inB)));

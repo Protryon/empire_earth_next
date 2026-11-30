@@ -22,11 +22,6 @@ extern const unsigned long kSaveGameMinorVersion;
 long EESaveTowns(FSFile& outFile);
 // inAreas: the save has the towns' areas (EESaveHasTownAreas)
 long EELoadTowns(FSFile& inFile, bool inAreas);
-// an area's part of the continent block's format (serial, kind, tiles as they are, hull, bounds) as bytes
-// (EEAIContinentSave.cpp; the towns' block)
-class EEAIArea;
-void EEWriteAreaBytes(const EEAIArea& inArea, std::vector<unsigned char>& outBytes);
-bool EEReadAreaBytes(const std::vector<unsigned char>& inBytes, EEAIArea& outArea);
 // the dead attacker of that id, made from the save as a unit out of the world (EEComplexUnit::RepairPointers); NULL
 // when the save has none of that id. Each one is kept by its references from the loaded game's first tick on
 class EEComplexUnit;

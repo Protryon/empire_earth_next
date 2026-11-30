@@ -2757,7 +2757,7 @@ step 298 form 0 99999
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6d r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6d r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c74 EEUICPortrait id=0x41a ix=74 g=6d r=6,619,36,649 m=0 bg=0,0,0,0 b=0 h=0
   c75 UITextLabel id=0x41b ix=75 g=6d r=40,619,239,633 m=0 bg=0,0,0,0 b=0 h=0 fg=0,0,0 tr=1 fh=14 '' lines=1 'Citizen'
   c76 EEUIFMGStatusBar id=0x41c ix=76 g=6d r=6,656,56,690 m=0 bg=1,0,0,0 b=1 h=0 fg=none
@@ -2908,7 +2908,7 @@ step 298 form 0 99999
   c224 UILBString id=0x9c0 ix=224 g=13d r=601,641,796,731 m=0 bg=0.4,0,0,0 b=2 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' n=0 sel=none
   c225 UITextLabel id=0x960 ix=225 g=13d r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Type Of Effect'
   c226 UIComboBox id=0x961 ix=226 g=13d r=329,527,528,546 m=1 bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Player' n=6 sel=1 'Object'|'Player'|'Trigger'|'Media'|'Game'|'AI' e3=EEScreenEvent
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10d r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10d r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10d r=329,566,403,581 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5582,7 +5582,7 @@ step 348 controls 0x149
 step 352 tab 4
 step 353 trigger 3
 step 354 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10d r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10d r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10d r=329,566,403,581 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5624,7 +5624,7 @@ step 355 object
   object none
 step 356 tscreen new                        # the first object (none yet: the screen's group disabled)
 step 357 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10 r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10 r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10 r=329,566,403,581 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5666,7 +5666,7 @@ step 358 object
   object '<<NONE>>' map=1 units= count=1,1 dynamic=1 owner=7 family=0 class=0 parent=0 checks=0,0,0,0,0,0 area=0 near=0,0 attribute=0,0,0,0 visible=0 state=0 selected=7
 step 359 radio %229                        # object specification: owner, family, class, parent, counts
 step 360 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10 r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10 r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10 r=329,566,403,581 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5795,7 +5795,7 @@ step 397 object
   object '<<NONE>>' map=1 units= count=1,1 dynamic=1 owner=7 family=0 class=0 parent=0 checks=0,0,0,0,0,0 area=0 near=0,0 attribute=0,0,0,0 visible=0 state=0 selected=7
 step 398 tscreen select 0                   # the first one loaded
 step 399 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10 r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10 r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10 r=329,566,403,581 m=1 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5860,7 +5860,7 @@ step 412 object
 step 413 tscreen new                        # the units stored
 step 414 tscreen select 1
 step 415 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10 r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10 r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10 r=329,566,403,581 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -5929,7 +5929,7 @@ step 430 selection
   selection
 step 431 tab 4                              # entered: Activate
 step 432 form 227 263
-  c227 EESEUICTriggerSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c227 EEUICSelectUnits id=0x855 ix=227 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
   c228 UIRadioButton id=0x834 ix=228 g=10 r=329,504,528,523 m=1 bg=0.4,0,0,0 b=0 h=0 k=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Select On Map' btn fg=none e1=EEScreenEvent
   c229 UIRadioButton id=0x835 ix=229 g=10 r=329,524,528,543 m=1 bg=0.4,0,0,0 b=0 h=0 k=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Object Specification' btn fg=none e1=EEScreenEvent
   c230 UITextLabel id=0x839 ix=230 g=10 r=329,566,403,581 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Min'
@@ -6413,7 +6413,7 @@ step 498 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 499 radio %60                       # air units (EEUIFSEBUnitType::Check, then the sort event)
 step 500 fire %60
 step 501 unitlist
@@ -6475,7 +6475,7 @@ step 528 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 529 blank 40 40 3
 step 530 ghost 1 209 42 40 0                # a trojan horse and two citizens boarding it
   ghosts 209@42,40+
@@ -6509,7 +6509,7 @@ step 537 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=1 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 538 clear
 step 539 form 55 73
   c55 UITextLabel id=0x3f3 ix=55 g=6 r=260,613,484,628 m=0 bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 'Cargo'
@@ -6530,7 +6530,7 @@ step 539 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 540 tab 0                              # left
 step 541 controls 0x149
   0x149 mode=0
@@ -6556,7 +6556,7 @@ step 544 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 548 tab 3
 step 549 radio %62
 step 550 fire %62
@@ -6661,7 +6661,7 @@ step 589 form 55 73
   c70 EEUIFSEBRemoveCargo id=0x3f4 ix=70 g=6 r=486,707,585,731 m=0 bg=1,0,0,0 b=2 h=0 fg=1,1,1 tr=1 fh=16 'Remove'
   c71 EEUIFSEBRotation id=0x3f5 ix=71 g=6 r=500,633,549,682 m=1 bg=0,0,0,0 b=0 h=8516 fg=none
   c72 EEUICSelectUnits id=0x3f6 ix=72 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
-  c73 EESEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
+  c73 EEUICCommandUnits id=0x3f7 ix=73 g=0 r=0,25,1,26 m=0 bg=0,0,0,0 b=0 h=0
 step 593 tab 4
 step 594 tscreenstate
   tscreen screen=0 storing=0 list 0: none s0=1- s1=0+ s2=0- s3=0+ s4=0+

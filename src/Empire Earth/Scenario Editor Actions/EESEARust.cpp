@@ -34,7 +34,6 @@
 #include "ee/EEUnitPicker.h"
 #include "ee/EESEARust.h"
 #include "ee/EEUICCommandUnits.h"
-#include "ee/EESEUICCommandUnits.h"
 #include "ee/EEUIShell.h"
 #include "rust/game/gamecpp.h"
 #include "rust/sim/app.h"
@@ -47,27 +46,6 @@ void EESEAChangeLoadText::Post(const UWideString& inText)
 {
     this->mText = inText;
     gUserInterface->PostAction(this);
-}
-
-// The editor's right-drag control (EESEUICCommandUnits.cpp 0x197261..0x197393, its overrides ee_screens
-// command_units.rs's editor path): its rotation action, and the rotation's and the deletion's ops
-EESEUICCommandUnits::EESEUICCommandUnits(UIForm* inForm, unsigned long inId, unsigned long inIndex,
-                                         EEAMouseClick* inListener)
-    : EEUICCommandUnits(inForm, inId, inIndex, inListener)
-{
-    this->mEditor = true;
-    this->mRotateAction = new EESEARust(EE_SCREENS_SEW_ROTATE);
-}
-
-int64_t EESEUICCommandUnits::RustOp(uint32_t inOp, int64_t inA, int64_t inB, float* ioF)
-{
-    switch (inOp) {
-    case EE_SCREENS_CU_ROTATE: ee_screens_sew_rotate(this->mRotateAction->mAction, ioF[0]); return 0;
-    case EE_SCREENS_CU_PICK: return (int64_t)gUnitPicker.PickUnit(gMouse->mPosition, 0);
-    case EE_SCREENS_CU_DELETE: (new EESEARust(EE_SCREENS_SEW_DELETE_UNIT, NULL, reinterpret_cast<EEUnit*>(inA)->mUnitID))->Dereference(); return 0;
-    case EE_SCREENS_CU_UNIT_RELEASE: reinterpret_cast<EEUnit*>(inA)->Dereference(); return 0;
-    }
-    return EEUICCommandUnits::RustOp(inOp, inA, inB, ioF);
 }
 
 // ------------------------------------------------------------------------------------------------ the host
@@ -243,7 +221,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_LONG_SET: sSeaxLong[i[0]] = i[1]; return 0;
     case EE_SCREENS_SEAX_LONG_GET: return (int32_t)sSeaxLong[i[0]];
     case EE_SCREENS_SEAX_RAISE: gWorld.mMap->Raise(&sSeaxLong[0], &sSeaxLong[1], &sSeaxLong[2], &sSeaxLong[3], f[0], f[1], f[2], f[3], i[0] != 0); return 0;
-    case EE_SCREENS_SEAX_TILE: return (intptr_t)static_cast<EEMapTile*>(gWorld.mMap->RTSMap::GetTile(i[0], i[1]));
+    case EE_SCREENS_SEAX_TILE: return (intptr_t)static_cast<EEMapTile*>(gWorld.mMap->GetTile(i[0], i[1]));
     case EE_SCREENS_SEAX_TILE_FIRST_NODE: return (intptr_t)static_cast<EEMapTile*>(p)->mUnits;
     case EE_SCREENS_SEAX_NODE_NEXT: return (intptr_t)static_cast<RTSTileUnitNode*>(p)->mNext;
     case EE_SCREENS_SEAX_NODE_UNIT: return (intptr_t)static_cast<EEUnit*>(static_cast<RTSTileUnitNode*>(p)->mUnit);

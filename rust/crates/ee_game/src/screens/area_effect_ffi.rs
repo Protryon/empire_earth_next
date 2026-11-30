@@ -9,19 +9,99 @@
 use core::ffi::{c_long, c_ulong};
 use std::sync::atomic::AtomicBool;
 
-use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectData, EeAreaEffectFields};
+use ee_sim::tech::area_effect::{
+    is_immunity, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeCxxAreaEffect,
+};
 
+use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
 use crate::screens::game_cpp::{Cpp, Ffi};
 
+// ---- the Rust-owned objects and lists (player/tech round 8: ae_direct.rs; the C++ classes have no members of
+// their own)
+
+/// An effect's `Dereference()` (freed at the last one).
 #[no_mangle]
-pub extern "C" fn ee_screens_ae_construct(effect: usize, template: usize) {
-    obj::construct(&mut Ffi, effect, template)
+pub extern "C" fn ee_screens_ae_dereference(effect: *mut EeCxxAreaEffect) {
+    if !effect.is_null() {
+        ae_direct::effect_dereference(effect as usize)
+    }
 }
 
+/// A list's `Add(effect)` (referenced).
 #[no_mangle]
-pub extern "C" fn ee_screens_ae_destroy(effect: usize) {
-    obj::destroy(&mut Ffi, effect)
+pub extern "C" fn ee_screens_ael_add(list: *mut EeAreaEffectList, effect: *mut EeCxxAreaEffect) {
+    ae_direct::ael_add(list as usize, effect as usize)
+}
+
+/// A list's `Clear()` (every effect dereferenced).
+#[no_mangle]
+pub extern "C" fn ee_screens_ael_clear(list: *mut EeAreaEffectList) {
+    ae_direct::clear(list as usize)
+}
+
+/// A list's `operator=(other)` (a list assigned to itself ends empty).
+#[no_mangle]
+pub extern "C" fn ee_screens_ael_assign(list: *mut EeAreaEffectList, other: *const EeAreaEffectList) {
+    ae_direct::ael_list_assign(list as usize, other as usize)
+}
+
+/// `&gAEManager`'s registration is its storage's (gamecpp global_objects.rs); its destructor: `Clear`, then its
+/// arrays freed.
+#[no_mangle]
+pub extern "C" fn ee_screens_aem_destroy(manager: *mut EeAreaEffectManagerFields) {
+    obj::manager_clear(&mut Ffi, manager as usize);
+    // SAFETY: the live manager
+    unsafe {
+        (*manager).mTemplates.free();
+        (*manager).mEffects.free();
+    }
+}
+
+/// `Checksum()`: the location's bits, the player and the owner's id (0 without one).
+#[no_mangle]
+pub extern "C" fn ee_screens_ae_checksum(effect: *mut EeCxxAreaEffect) -> c_long {
+    crate::screens::civ_direct::aec_checksum(effect as usize) as c_long
+}
+
+/// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
+#[no_mangle]
+pub unsafe extern "C" fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: *mut core::ffi::c_void) {
+    extern "C" {
+        fn fputs(text: *const core::ffi::c_char, file: *mut core::ffi::c_void) -> core::ffi::c_int;
+    }
+    let e = effect as usize;
+    let f = *(Ffi.ae_fields(e) as *const EeAreaEffectFields);
+    let owner = if f.mUnit.is_null() {
+        -1i64 as c_long as c_ulong
+    } else {
+        crate::screens::civ_direct::aes_unit_id(f.mUnit as usize) as c_ulong
+    };
+    for line in [
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}
+",
+            f.mLocation.x as f64
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}
+",
+            f.mLocation.y as f64
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{owner:08x}
+"
+        ),
+        format!(
+            "OUT OF SYNCH DUMP:  Area Effect Player Number {}
+",
+            f.mPlayer
+        ),
+    ] {
+        let text = std::ffi::CString::new(line).unwrap_or_default();
+        // SAFETY: the caller's open C stream and a NUL-terminated line
+        unsafe { fputs(text.as_ptr(), file) };
+    }
 }
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).
@@ -122,16 +202,6 @@ pub extern "C" fn ee_screens_ae_affects_player(effect: usize, player: i64, other
 pub extern "C" fn ee_screens_ae_affects_player_reversed(effect: usize, player: i64, other: u64) -> bool {
     let t = Ffi.ae_template(effect);
     obj::template_affects(&mut Ffi, t, player as i32, other as c_ulong as c_long as i32, true)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_screens_aet_construct(template: usize) {
-    obj::template_construct(&mut Ffi, template)
-}
-
-#[no_mangle]
-pub extern "C" fn ee_screens_aet_destroy(template: usize) {
-    obj::template_destroy(&mut Ffi, template)
 }
 
 /// `Init(data)` of a template (`data` an `EEAreaEffectData*`, the record's layout).

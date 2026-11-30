@@ -58,7 +58,9 @@ CHECKS = [
          # R6 WON GUI round 37: the references are the game's reference function's (gamewin.rs rf)
          rust=[(RS / "ee_won_gui" / "src" / "shell.rs", "host", True),
                # R6 WON GUI round 38: the message box's window calls on a game window (gamewin.rs)
-               (RS / "ee_won_gui" / "src" / "gamewin.rs", "msgbox_op", True)],
+               (RS / "ee_won_gui" / "src" / "gamewin.rs", "msgbox_op", True),
+               # R6 WON GUI round 48: the layouts, Component calls and button copies in the game (shell.rs)
+               (RS / "ee_won_gui" / "src" / "shell.rs", "game_host_op")],
          allowed=dict({v: "a base class's Rust object answers it in the game (shell.rs Sh); a driver's host otherwise"
                        for v in ("Comp", "Btn", "MsBtn", "Call")},
                       # R6 WON GUI round 45: the kind's base call is the layers below the shell's (Sh::base)
@@ -71,7 +73,9 @@ CHECKS = [
                # R6 WON GUI round 39: the Graphics is gfxrun.rs's record, made and run there in the game
                (RS / "ee_won_gui" / "src" / "gfxrun.rs", "image_host_op")], allowed={}),
     # the component configs' calls out (R6 WONLobby round 25: compcfg.rs): every one the configs' host answers
-    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"], rust=[],
+    dict(enum="EeWonCcOp", header="won_gui/compcfg.h", hosts=[ROOT / "include" / "ee" / "wonapi" / "WONCompCfg.inl"],
+         # R6 WON GUI round 48: the one-statement cases in the game (cfggame.rs)
+         rust=[(RS / "ee_won_gui" / "src" / "cfggame.rs", "cc_op")],
          allowed={v: "R6 WON GUI round 41: the game decodes its sounds in compcfg.rs (soundobj.rs); the drivers' world "
                      "answers it (tests/won/drv/won_drv_CompCfg_Sound.inl)"
                   for v in ("SoundDescNew", "SoundDescFlags", "SoundDescPath", "SoundDecode", "SoundDescFree")}),
@@ -281,7 +285,7 @@ CHECKS = [
          rust=[(RS / "ee_won_gui" / "src" / "guisplit.rs", fn)
                for fn in ("text_op", "input_op", "label_op", "split_op", "list_op", "wm_op")] +
               # R6 WON GUI round 37: a game window's and the manager's own Rust parts (gamewin.rs)
-              [(RS / "ee_won_gui" / "src" / "gamewin.rs", fn) for fn in ("win_op", "wm_ref_op")] +
+              [(RS / "ee_won_gui" / "src" / "gamewin.rs", fn) for fn in ("win_op", "wm_ref_op", "wm_game_op")] +
               # R6 WON GUI round 38: the list and text areas' scroll-pane and Component statements, the children's, in the game
               [(RS / "ee_won_gui" / "src" / "gamewin.rs", fn) for fn in ("list_host_op", "child_op")] +
               # R6 WON GUI round 40: the text area's segments, its link and its copy, in the game

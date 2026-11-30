@@ -18,6 +18,7 @@ use crate::world::unit_fields::{
     EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
+use ee_base::ustring::{EeUStringObj, EeUWideStringObj};
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -91,7 +92,65 @@ impl Default for EeUnitsPlayerObjects {
     }
 }
 
-/// The start of an `EEPlayer`: its vtable pointer, then the four record bases (world heads.rs `PlayerHead`, which
+/// `EEPlayer`'s two strings (player/tech round 7; were C++ members after the unit hash and the statistics): the fifth
+/// record base of `class EEPlayer`. records.h declares them as the C++ classes (`UWideString mName`, `UString
+/// mCivilizationFile`: handles over Rust-owned records, xtask split.rs `CPP_VALUES`), whose constructors and
+/// destructors run as the class's base does; Rust reads them as the handles.
+#[repr(C)]
+#[derive(Debug)]
+pub struct EeUnitsPlayerNames {
+    /// the player's name (saved; the chat log compares senders with it)
+    pub mName: EeUWideStringObj,
+    /// the civilization file it plays (saved)
+    pub mCivilizationFile: EeUStringObj,
+}
+
+impl Default for EeUnitsPlayerNames {
+    /// null handles (no text: the test fakes' state; the C++ constructors make the records)
+    fn default() -> Self {
+        EeUnitsPlayerNames {
+            mName: EeUWideStringObj { rec: std::ptr::null_mut() },
+            mCivilizationFile: EeUStringObj { rec: std::ptr::null_mut() },
+        }
+    }
+}
+
+/// `RTSUnitBucket`: the first unit of the bucket's chain and its count (ee_game rts units.rs; player/tech round 8:
+/// here, for [`EePlayerHead`]).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EeRtsUnitBucket {
+    pub first: usize,
+    pub count: std::ffi::c_ulong,
+}
+
+/// `EEPlayer::mUnitBuckets`: the units whose id & 0x7f is the bucket's index (a head's member type: one name).
+pub type EePlayerUnitBuckets = [EeRtsUnitBucket; EE_UNITS_PLAYER_UNIT_BUCKETS];
+
+/// The number of `EEPlayer::mUnitBuckets`.
+pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
+
+/// Player `p`'s unit buckets (`mUnitBuckets`, its head's member: ee_game rts units.rs).
+pub fn buckets_of(p: usize) -> *mut EeRtsUnitBucket {
+    p.wrapping_add(std::mem::offset_of!(EePlayerHead, buckets)) as *mut EeRtsUnitBucket
+}
+
+/// Player `p`'s civilization (`&mCivilization`, an `EECivilization*`: its record is the class).
+pub fn civilization_of(p: u64) -> *mut crate::units::player_civ::EeGameCivFields {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, civilization)) as *mut _
+}
+
+/// Player `p`'s statistics (`&mSavedGroups`, an `EEPlayerStatistics*`: its record is the class).
+pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerStatistics {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, statistics)) as *mut _
+}
+
+/// Player `p`'s strings in place.
+pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
+    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames
+}
+
+/// The start of an `EEPlayer`: its vtable pointer, then the five record bases (world heads.rs `PlayerHead`, which
 /// `EEWorldLayoutRegister` checks at start-up).
 pub use crate::world::heads::PlayerHead as EePlayerHead;
 

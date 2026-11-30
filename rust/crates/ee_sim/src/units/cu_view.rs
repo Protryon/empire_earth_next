@@ -24,6 +24,7 @@ use crate::world::layout::{layout, EeWorldLayout};
 use crate::world::map_fields::EeUnitsRtsMapFields;
 use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
+use crate::world::unit_arrays::RawArray;
 use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLinks};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use std::os::raw::{c_long, c_ulong};
@@ -142,22 +143,13 @@ impl U {
         // SAFETY: the caller's contract
         U(unsafe { (*self.uf()).mComplexUnit } as u64, self.1)
     }
-    /// The `std::vector`'s begin and end at `offset` (its first two words).
-    ///
-    /// # Safety
-    /// A live unit whose vector member is there.
-    unsafe fn vector(self, offset: u64) -> (u64, u64) {
-        // SAFETY: the caller's contract
-        unsafe { (word(self.0, offset), word(self.0, offset + std::mem::size_of::<usize>() as u64)) }
-    }
     /// `mCargo.size()`
     ///
     /// # Safety
     /// A live complex unit.
     unsafe fn cargo_len(self) -> u64 {
         // SAFETY: the caller's contract
-        let (begin, end) = unsafe { self.vector(self.1.complex_cargo) };
-        (end - begin) / std::mem::size_of::<usize>() as u64
+        unsafe { (*self.cx()).mCargo.len() as u64 }
     }
     /// `mCargo[i]`
     ///
@@ -165,7 +157,7 @@ impl U {
     /// A live complex unit; `i` below the size.
     unsafe fn cargo(self, i: u64) -> u64 {
         // SAFETY: the caller's contract
-        unsafe { word(self.vector(self.1.complex_cargo).0, i * std::mem::size_of::<usize>() as u64) }
+        unsafe { (*self.cx()).mCargo.as_slice()[i as usize] as u64 }
     }
     /// `mBuildQueue.size()`
     ///
@@ -173,8 +165,7 @@ impl U {
     /// A live complex unit.
     unsafe fn queue_len(self) -> u64 {
         // SAFETY: the caller's contract
-        let (begin, end) = unsafe { self.vector(self.1.complex_build_queue) };
-        (end - begin) / self.1.build_entry_stride.max(1)
+        unsafe { (*self.cx()).mBuildQueue.len() as u64 }
     }
     /// `&mBuildQueue[i]`
     ///
@@ -182,7 +173,7 @@ impl U {
     /// A live complex unit.
     unsafe fn entry(self, i: u64) -> u64 {
         // SAFETY: the caller's contract
-        unsafe { self.vector(self.1.complex_build_queue).0 + i * self.1.build_entry_stride }
+        unsafe { (*self.cx()).mBuildQueue.mData as u64 + i * self.1.build_entry_stride }
     }
     /// `mCommand ? mCommand->mType : 0`
     ///
@@ -1068,7 +1059,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             EE_UNITS_CU_CLEAR_HOLDER => tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, unit, 0),
             EE_UNITS_CU_HELD_CLEAR_HOLDER => {
-                let held = word(u.vector(l.complex_held_units).0, b as u64 * std::mem::size_of::<usize>() as u64);
+                let held = (*u.cx()).mHeldUnits.as_slice()[b as usize] as u64;
                 tiny(EE_UNITS_CU_T_DO_CLEAR_HOLDER, held, 0)
             }
             EE_UNITS_CU_SET_OWNER => tiny(EE_UNITS_CU_T_DO_SET_OWNER, unit, a),
@@ -1129,21 +1120,135 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 i64::from(crate::units::uc_is::ee_units_uc_is((*u.uf()).mUnitClass as u64, EE_UNITS_UC_IS_AIR_BASE))
             }
             // the held units, the cargo and the contacts (a vector's elements, the contact list's nodes)
-            EE_UNITS_CU_HELD_COUNT => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                ((end - begin) / std::mem::size_of::<usize>() as u64) as i64
-            }
+            EE_UNITS_CU_HELD_COUNT => (*u.cx()).mHeldUnits.len() as i64,
             EE_UNITS_CU_HELD_FIND => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                let w = std::mem::size_of::<usize>() as u64;
-                (0..(end - begin) / w).find(|&i| word(begin, i * w) == a).map_or(-1, |i| i as i64)
+                (*u.cx()).mHeldUnits.as_slice().iter().position(|&h| h as u64 == a).map_or(-1, |i| i as i64)
+            }
+            // units round 18: the held units, unit variables and bounded path tiles are Rust-owned arrays
+            EE_UNITS_CU_S_HELD_PUSH => {
+                (*u.cx()).mHeldUnits.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_HELD_ERASE => {
+                (*u.cx()).mHeldUnits.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_HELD_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mHeldUnits.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_CU_HELD_CLEAR => {
+                (*u.cx()).mHeldUnits.clear();
+                0
+            }
+            EE_UNITS_CU_COPY_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.assign((*o.cx()).mUnitVariables.as_slice());
+                0
+            }
+            EE_UNITS_CU_RESET_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.clear();
+                0
+            }
+            EE_UNITS_CU_RESIZE_UNIT_VARIABLES => {
+                (*u.cx()).mUnitVariables.with(|v| v.resize(3, 0));
+                0
+            }
+            // the citizen's build targets (a Rust-owned array; was a deque)
+            EE_UNITS_CU_BUILD_TARGET_COUNT => (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_CU_CITIZEN_AT => (*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as i64,
+            EE_UNITS_CU_CITIZEN_FRONT => (*u.cx()).mCitizenBuildQueue.as_slice()[0] as i64,
+            EE_UNITS_CU_BUILD_TARGET_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCitizenBuildQueue.as_slice()[0] as u64);
+                0
+            }
+            EE_UNITS_CU_BUILD_TARGETS_CLEAR | EE_UNITS_CU_RESET_CITIZEN_QUEUE => {
+                (*u.cx()).mCitizenBuildQueue.clear();
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_PUSH_FRONT => {
+                (*u.cx()).mCitizenBuildQueue.insert(0, a as usize as _);
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_PUSH_BACK => {
+                (*u.cx()).mCitizenBuildQueue.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_BUILD_QUEUE_ERASE_AT => {
+                (*u.cx()).mCitizenBuildQueue.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_CITIZEN_POP_FRONT => {
+                (*u.cx()).mCitizenBuildQueue.remove(0);
+                0
+            }
+            EE_UNITS_CU_DUMP_QUEUE_SIZE => {
+                let c = &*u.cx();
+                (if b == 0 { c.mBuildQueue.len() } else { c.mCitizenBuildQueue.len() }) as i64
+            }
+            EE_UNITS_CU_IGNORED_CLEAR => {
+                (*u.cx()).mIgnoredTargets.clear();
+                0
+            }
+            EE_UNITS_CU_RESET_BOUNDED_PATH_TILES => {
+                (*u.cx()).mBoundedPathTiles.clear();
+                0
             }
             EE_UNITS_CU_HELD_HOLDER_IS_THIS => {
-                let held = word(u.vector(l.complex_held_units).0, b as u64 * std::mem::size_of::<usize>() as u64);
+                let held = (*u.cx()).mHeldUnits.as_slice()[b as usize] as u64;
                 i64::from((*U(held, l).cx()).mHolder as u64 == unit)
             }
             EE_UNITS_CU_CARGO_SET_AT => {
-                *at::<usize>(u.vector(l.complex_cargo).0, b as u64 * std::mem::size_of::<usize>() as u64) = a as usize;
+                (*u.cx()).mCargo.as_mut_slice()[b as usize] = a as usize as _;
+                0
+            }
+            EE_UNITS_CU_CARGO_PUSH => {
+                (*u.cx()).mCargo.push(a as usize as _);
+                0
+            }
+            EE_UNITS_CU_CARGO_ERASE_AT => {
+                (*u.cx()).mCargo.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
+                crate::units::cu_fwd_view::unit_dereference((*u.cx()).mCargo.as_slice()[b as usize] as u64);
+                0
+            }
+            // the build queue (units round 18: a Rust-owned array); an entry's flag is the C++ bool's 0 or 1
+            EE_UNITS_CU_QUEUE_POP_FRONT => {
+                (*u.cx()).mBuildQueue.remove(0);
+                0
+            }
+            EE_UNITS_CU_QUEUE_POP_BACK => {
+                let n = (*u.cx()).mBuildQueue.len();
+                (*u.cx()).mBuildQueue.remove(n - 1);
+                0
+            }
+            EE_UNITS_CU_QUEUE_CLEAR | EE_UNITS_CU_RESET_BUILD_QUEUE => {
+                (*u.cx()).mBuildQueue.clear();
+                0
+            }
+            EE_UNITS_CU_QUEUE_PUSH_BACK => {
+                (*u.cx()).mBuildQueue.push(production_entry(b, c));
+                0
+            }
+            EE_UNITS_CU_QUEUE_PUSH_FRONT => {
+                (*u.cx()).mBuildQueue.insert(0, production_entry(b, c));
+                0
+            }
+            EE_UNITS_CU_QUEUE_ERASE_AT => {
+                (*u.cx()).mBuildQueue.remove(b as usize);
+                0
+            }
+            EE_UNITS_CU_COPY_BUILD_QUEUE => {
+                (*u.cx()).mBuildQueue.assign((*o.cx()).mBuildQueue.as_slice());
+                0
+            }
+            EE_UNITS_CU_RESET_CARGO => {
+                (*u.cx()).mCargo.clear();
                 0
             }
             EE_UNITS_CU_CONTACTS_HEAD => word(unit, l.complex_contacts_head) as i64,
@@ -1433,7 +1538,7 @@ unsafe fn world_player(index: u64) -> u64 {
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object (the other unit: the unit itself for 0).
-pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Option<i64> {
+pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let l = layout();
@@ -1442,6 +1547,18 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
+            // (player/tech round 8; was EECPNextUnits.cpp's)
+            EE_UNITS_EU_ON_DEALT => {
+                let cp = (*crate::world::player_fields::objects_of(world_player(b as u64))).mComputerPlayer as u64;
+                if cp != 0 {
+                    let state = (*crate::cp::objects::objects_of(cp)).mUnitsState;
+                    if !state.is_null() && unit != 0 {
+                        crate::ai::units_bind::ee_ai_units_on_dealt(state, cp as usize as _, c as c_long, unit);
+                    }
+                }
+                0
+            }
             // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
             EE_UNITS_EU_TILE_DISTANCE_SQUARED => {
                 i64::from(atc::ee_units_atc_tile_distance_squared(p(unit), p(o.0)).to_bits())
@@ -1472,10 +1589,10 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 }
             }
             EE_UNITS_EU_SET_TILE => {
-                *at::<usize>(unit, l.unit_tile()) = map_tile(b, _c) as usize;
+                *at::<usize>(unit, l.unit_tile()) = map_tile(b, c) as usize;
                 0
             }
-            EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, _c) != 0),
+            EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, c) != 0),
             EE_UNITS_EU_TERRAIN_OF => long(*at::<c_long>(word(o.0, l.unit_tile()), l.tile_terrain_type)),
             // units round 14: EEComplexUnit::ApplyMorale (the formula's CBMO record as the C++ made it)
             EE_UNITS_EU_APPLY_MORALE => {
@@ -1494,7 +1611,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
             EE_UNITS_EU_HIT_FORMULA => {
                 let input = crate::combat::EeCombatHitPointsIn {
                     hit_points: b as i32,
-                    damage: _c as i32,
+                    damage: c as i32,
                     max_hit_points: long((*u.stats()).mMaxHitPoints) as i32,
                 };
                 let out = crate::combat::captured::ee_combat_hit_points_captured(&input);
@@ -1906,10 +2023,7 @@ pub(crate) unsafe fn ck_view(op: i32, a: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             },
             EE_UNITS_CK_IS_EDGE => {
                 let map = world_map();
-                let r = at::<EeUnitsRtsMapFields>(
-                    map,
-                    std::mem::offset_of!(crate::world::heads::RtsMapHead, fields) as u64,
-                );
+                let r = at::<EeUnitsRtsMapFields>(map, std::mem::offset_of!(crate::world::heads::MapHead, rts) as u64);
                 let (x, y) = (c as c_long, d as c_long);
                 i64::from(
                     x.wrapping_add(y) == (*r).mL195608
@@ -2046,6 +2160,12 @@ pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
         }
         EE_UNITS_WP_REFRESH_ACTIVE_GOAL => {
             goals::refresh_active_goal(unit);
+            0
+        }
+        // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
+        EE_UNITS_WP_CLEAR_BOUNDED => {
+            // SAFETY: the path bodies' live complex unit
+            unsafe { (*U(unit, layout()).cx()).mBoundedPathTiles.clear() };
             0
         }
         _ => return None,
@@ -2376,6 +2496,27 @@ pub(crate) unsafe fn cond_host_view(
 /// `kUnitCategoryResource`
 const CU_VIEW_CATEGORY_RESOURCE: c_ulong = 1;
 
+thread_local! {
+    /// `RepairPointers`' kept cargo (its local vector)
+    /// `RepairPointers`' kept research (its local vector)
+    static REPAIR_RESEARCH: std::cell::RefCell<Vec<crate::world::unit_fields::EeUnitsProductionEntry>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// the load's build queue entry's second (its scratch value)
+    static LOAD_SECOND: std::cell::Cell<c_ulong> = const { std::cell::Cell::new(0) };
+    /// the load's slot of the next held unit or unit variable (its scratch value)
+    static LOAD_SLOT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REPAIR_CARGO: std::cell::RefCell<Vec<*mut crate::world::unit_fields::EeCxxComplexUnit>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// `EEProductionEntry{technology, flag != 0}` (the host's EECuEntry)
+fn production_entry(technology: i64, flag: i64) -> crate::world::unit_fields::EeUnitsProductionEntry {
+    crate::world::unit_fields::EeUnitsProductionEntry {
+        mTechnology: technology as c_long,
+        mFlag: c_long::from(flag != 0),
+    }
+}
+
 /// `USavedID(p)`: a saved id held in a pointer member (its low 32 bits)
 fn saved_id<T>(p: *mut T) -> i64 {
     i64::from(p as usize as u32)
@@ -2387,6 +2528,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
 ///
 /// # Safety
 /// As the host's: `unit` the body's live complex unit or doppelganger, `a` the statement's object.
+#[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) unsafe fn dop_view(
     op: i32,
     unit: u64,
@@ -2402,7 +2544,8 @@ pub(crate) unsafe fn dop_view(
     let l = layout();
     let u = U(unit, l);
     let o = U(a, l);
-    let held = |i: i64| at::<usize>(u.vector(l.complex_held_units).0, i as u64 * std::mem::size_of::<usize>() as u64);
+    // SAFETY: the host's contract: the live unit's held unit `i`
+    let held = |i: i64| unsafe { (*u.cx()).mHeldUnits.as_mut_slice().as_mut_ptr().add(i as usize) as *mut usize };
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     unsafe {
         Some(match op {
@@ -2420,6 +2563,278 @@ pub(crate) unsafe fn dop_view(
             // the complex unit's
             EE_UNITS_DOP_COMMAND_IS_NULL => i64::from((*u.cx()).mCommand.is_null()),
             EE_UNITS_DOP_HAS_CLASS => i64::from(!(*u.uf()).mUnitClass.is_null()),
+            // the cargo (units round 18: a Rust-owned array; RepairPointers' kept cargo a scratch list)
+            EE_UNITS_DOP_BUILD_QUEUE_CLEAR => {
+                (*u.cx()).mBuildQueue.clear();
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR => {
+                REPAIR_RESEARCH.with_borrow_mut(|v| v.clear());
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH => {
+                REPAIR_RESEARCH.with_borrow_mut(|v| v.push((*u.cx()).mBuildQueue.as_slice()[b as usize]));
+                0
+            }
+            EE_UNITS_DOP_BUILD_QUEUE_ASSIGN => {
+                REPAIR_RESEARCH.with_borrow(|v| (*u.cx()).mBuildQueue.assign(v));
+                0
+            }
+            // units round 18: the repair's statements that were one Rust call
+            EE_UNITS_DOP_HAS_LOADED_ID => i64::from(crate::units::player_lists::ee_units_lists_has(
+                crate::units::player_lists::player_lists(u.player()),
+                crate::units::player_lists::EE_UNITS_LISTS_LOADED_IDS,
+                b as c_ulong as u64,
+            )),
+            EE_UNITS_DOP_ADD_STRANDED => {
+                crate::units::player_lists::ee_units_lists_add(
+                    crate::units::player_lists::player_lists(u.player()),
+                    crate::units::player_lists::EE_UNITS_LISTS_STRANDED,
+                    unit,
+                );
+                0
+            }
+            EE_UNITS_DOP_ADD_REPATROL => {
+                crate::units::player_rest::game::ee_units_player_rest(
+                    p(u.player()),
+                    crate::units::player_rest::EE_UNITS_PLAYER_REST_ADD_TO_REPATROL,
+                    unit,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_DOP_PLAYER_PATROL_GROUP => crate::units::player_body::game::ee_units_player_body(
+                p(u.player()),
+                crate::units::player_body::EE_UNITS_PLAYER_DO_PATROL_GROUP,
+                saved_id((*u.cx()).mPatrolGroup) as u64,
+                0,
+                0,
+                0.0,
+            ),
+            EE_UNITS_DOP_MAKE_AREA_EFFECTS => body(EE_UNITS_CU_DO_MAKE_AREA_EFFECTS, unit, 0, 0, 0),
+            EE_UNITS_DOP_REFERENCE => {
+                crate::units::cu_fwd_view::unit_reference(a);
+                0
+            }
+            EE_UNITS_DOP_CONTACTS_TAKE..=EE_UNITS_DOP_CONTACTS_ADD => {
+                return crate::units::dop_contacts::restore_op(op, a, b, c)
+            }
+            // units round 18 (fork B): the statements that were one Rust call (the doppelganger's base bodies, the
+            // goal queues, the fractions) or a plain store
+            EE_UNITS_DOP_BASE_LOAD => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_LOAD,
+                p(unit),
+                p(a),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_BASE_SAVE => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_SAVE,
+                p(unit),
+                p(a),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_BASE_INITIALIZE => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE,
+                    p(unit),
+                    p(a),
+                    p(b as u64),
+                    p(c as u64),
+                );
+                0
+            }
+            EE_UNITS_DOP_BASE_INITIALIZE_COPY => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_INITIALIZE_COPY,
+                    p(unit),
+                    p(a),
+                    p(b as u64),
+                    p(c as u64),
+                );
+                0
+            }
+            EE_UNITS_DOPX_BASE_CLEAR => {
+                crate::units::dm_dop::game::ee_units_dm_dop(
+                    crate::units::dm_dop::EE_UNITS_DM_DG_DO_CLEAR,
+                    p(unit),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                );
+                0
+            }
+            EE_UNITS_DOPX_BASE_REPAIR => crate::units::dm_dop::game::ee_units_dm_dop(
+                crate::units::dm_dop::EE_UNITS_DM_DG_DO_REPAIR_POINTERS,
+                p(unit),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) as c_long as i64,
+            EE_UNITS_DOP_READ_MODEL_ID => {
+                let at = b as usize as *mut c_long;
+                let mut v = *at as i32;
+                #[allow(unused_imports)]
+                use ee_base::fs::FsFile;
+                let r = ee_base::fs::CppFile(p(a)).read_i32(&mut v);
+                *at = v as c_long;
+                i64::from(r)
+            }
+            EE_UNITS_DOP_GOAL_QUEUE_CLEAR => {
+                crate::units::goals::ee_units_gq_clear(goals::unit_queues(unit)[b as usize]);
+                0
+            }
+            EE_UNITS_DOP_FIRST_QUEUE_POP_BACK => {
+                crate::units::goals::ee_units_gq_goal_op(goals::unit_queues(unit)[0], 3, 0, 0);
+                0
+            }
+            EE_UNITS_DOP_SET_FRAME => {
+                *((unit as usize + l.complex_frame as usize) as *mut c_ulong) = b as c_ulong;
+                0
+            }
+            EE_UNITS_DOPX_FINISH_FRACTIONS => {
+                let (stats, class) = (crate::units::rec::stats(unit), crate::units::rec::class(unit));
+                let input = crate::units::unit_load::EeUnitsFinishLoadIn {
+                    max_hit_points: (*stats).mMaxHitPoints,
+                    flight_time: (*stats).mFlightTime,
+                    garrison_capacity: (*class).mGarrisonCapacity,
+                    power: (*stats).mPower,
+                };
+                crate::units::unit_load::ee_units_unit_finish_fractions(u.cx(), &input);
+                0
+            }
+            // the seen unit's virtual IsFoundation (a complex unit's mIsFoundation)
+            EE_UNITS_DOP_SEEN_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
+            EE_UNITS_DOP_FOUNDATION_OF => {
+                (*fields()).mIsFoundation = crate::units::cu_fwd_view::is_foundation(a) != 0;
+                0
+            }
+            EE_UNITS_DOPX_ADD_TO_TILES => {
+                let seen = (*crate::units::obj_fields::EeUnitsDopFields::of(unit)).mUnit as usize as u64;
+                let airport = (*crate::units::rec::class(seen)).mUnitType == 66; // kUnitTypeAirport
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_ADD_TO_TILES,
+                    p(unit),
+                    (*fields()).mTileX as i64,
+                    (*fields()).mTileY as i64,
+                    i64::from(airport),
+                );
+                0
+            }
+            // units round 18 (fork B): the complex doppelganger's transformation, a record member now
+            EE_UNITS_DOP_LOAD_TRANSFORMATION => {
+                crate::units::unit_file::ee_ge_t_load((&raw mut (*fields()).mTransformation).cast(), p(a));
+                0
+            }
+            EE_UNITS_DOP_SAVE_TRANSFORMATION => {
+                crate::units::unit_file::ee_ge_t_save((&raw const (*fields()).mTransformation).cast(), p(a));
+                0
+            }
+            EE_UNITS_DOP_TRANSFORMATION_OF => {
+                (*fields()).mTransformation =
+                    *((a as usize + l.complex_location as usize) as *const ee_base::math::types::GeTransformation);
+                0
+            }
+            EE_UNITS_DOP_IDENTITY => {
+                (*fields()).mTransformation = ee_base::math::types::GeTransformation::IDENTITY;
+                0
+            }
+            EE_UNITS_DOP_SET_POSITION => {
+                let m = &mut (*fields()).mTransformation.m;
+                m[0][3] = f32::from_bits(b as u32);
+                m[1][3] = f32::from_bits(c as u32);
+                m[2][3] = f32::from_bits(a as i64 as u32);
+                0
+            }
+            EE_UNITS_DOP_COPY_TRANSFORMATION => {
+                (*fields()).mTransformation =
+                    (*crate::units::obj_fields::EeUnitsComplexDopFields::of(a)).mTransformation;
+                0
+            }
+            // units round 18 (fork B): the units of saved ids through the world (game_hooks.rs)
+            EE_UNITS_DOP_CITIZEN_RESOLVE => {
+                let slot = (*u.cx()).mCitizenBuildQueue.as_mut_slice().as_mut_ptr().add(b as usize);
+                *slot = crate::world::game_hooks::world_unit(saved_id(*slot) as u32) as usize as _;
+                0
+            }
+            EE_UNITS_DOP_HELD_RESOLVE => {
+                let slot = held(b);
+                *slot = crate::world::game_hooks::world_complex(saved_id(*slot as *mut u8) as u32) as usize;
+                0
+            }
+            EE_UNITS_DOP_WORLD_COMPLEX => crate::world::game_hooks::world_complex(b as c_ulong as u32) as i64,
+            EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(crate::world::game_hooks::world_unit(b as c_ulong as u32) == unit),
+            EE_UNITS_DOP_GATHERED_LINK => {
+                crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mGatheredResource) as u32) as i64
+            }
+            EE_UNITS_DOP_MINE_LINK => crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mMine) as u32) as i64,
+            EE_UNITS_DOP_LAST_RESOURCE_LINK => {
+                crate::world::game_hooks::world_eeunit(saved_id((*u.cx()).mLastResource) as u32) as i64
+            }
+            EE_UNITS_DOP_HAS_GHOSTS => i64::from(crate::save_versions::EESaveHasGhosts(b as c_ulong, c as c_ulong)),
+            EE_UNITS_DOP_HAS_LIVE_STATE => {
+                i64::from(crate::save_versions::EESaveHasLiveState(b as c_ulong, c as c_ulong))
+            }
+            EE_UNITS_DOP_HAS_RUNNING_STATE => {
+                i64::from(crate::save_versions::EESaveHasRunningState(b as c_ulong, c as c_ulong))
+            }
+            EE_UNITS_DOPX_FREE => {
+                crate::units::dm_body::game::ee_units_dm_body(
+                    crate::units::dm_body::EE_UNITS_DM_DO_FREE,
+                    p(unit),
+                    0,
+                    0,
+                    0,
+                );
+                0
+            }
+            EE_UNITS_DOP_CITIZEN_QUEUE_CLEAR => {
+                (*u.cx()).mCitizenBuildQueue.clear();
+                0
+            }
+            EE_UNITS_DOP_CITIZEN_COUNT => (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_DOP_CITIZEN_REFERENCE => {
+                crate::units::cu_fwd_view::unit_reference((*u.cx()).mCitizenBuildQueue.as_slice()[b as usize] as u64);
+                0
+            }
+            EE_UNITS_DOP_IGNORED_TARGETS_CLEAR => {
+                (*u.cx()).mIgnoredTargets.clear();
+                0
+            }
+            EE_UNITS_DOP_IGNORED_TARGETS_PUSH => {
+                let v = std::slice::from_raw_parts(a as usize as *const i64, 6);
+                (*u.cx()).mIgnoredTargets.push(crate::world::unit_fields::EeUnitsIgnoredTarget {
+                    mTileX: v[0] as c_long,
+                    mTileY: v[1] as c_long,
+                    mFromX: v[2] as c_long,
+                    mFromY: v[3] as c_long,
+                    mUnitID: v[4] as c_ulong,
+                    mTime: v[5] as c_ulong,
+                });
+                0
+            }
+            EE_UNITS_DOP_CARGO_CLEAR => {
+                (*u.cx()).mCargo.clear();
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_CARGO_CLEAR => {
+                REPAIR_CARGO.with_borrow_mut(|v| v.clear());
+                0
+            }
+            EE_UNITS_DOP_SCRATCH_CARGO_PUSH => {
+                REPAIR_CARGO.with_borrow_mut(|v| v.push(a as usize as _));
+                0
+            }
+            EE_UNITS_DOP_CARGO_ASSIGN => {
+                REPAIR_CARGO.with_borrow(|v| (*u.cx()).mCargo.assign(v));
+                0
+            }
+            EE_UNITS_DOP_HAS_CARGO_SELF => i64::from((*o.cx()).mCargo.as_slice().contains(&(unit as usize as _))),
+            EE_UNITS_DOP_HAS_CARGO_ID => {
+                i64::from((*o.cx()).mCargo.as_slice().contains(&((*u.rts()).mUnitID as usize as _)))
+            }
             EE_UNITS_DOP_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, unit, b as c_long as i64, 0, 0),
             EE_UNITS_DOP_SET_PATROL_GROUP => {
                 (*u.cx()).mPatrolGroup = a as usize as *mut _;
@@ -2477,9 +2892,20 @@ pub(crate) unsafe fn dop_view(
                 (*u.cx()).mHerd = a as usize as _;
                 0
             }
-            EE_UNITS_DOP_HELD_COUNT => {
-                let (begin, end) = u.vector(l.complex_held_units);
-                ((end - begin) / std::mem::size_of::<usize>() as u64) as i64
+            EE_UNITS_DOP_HELD_COUNT => (*u.cx()).mHeldUnits.len() as i64,
+            EE_UNITS_DOP_HELD_ERASE => {
+                (*u.cx()).mHeldUnits.remove(b as usize);
+                0
+            }
+            EE_UNITS_DOP_BOUNDED_PATH_TILES_CLEAR => {
+                (*u.cx()).mBoundedPathTiles.clear();
+                0
+            }
+            EE_UNITS_DOP_BOUNDED_PATH_TILES_PUSH => {
+                (*u.cx())
+                    .mBoundedPathTiles
+                    .push(crate::world::unit_fields::EeUnitsTilePoint { mX: b as c_long, mY: c as c_long });
+                0
             }
             EE_UNITS_DOP_SET_HELD => {
                 *held(b) = a as usize;
@@ -2727,6 +3153,13 @@ pub(crate) unsafe fn save_view(
 ) -> Option<i32> {
     use crate::units::dop_load::*;
     use crate::units::dop_save::*;
+    use crate::units::unit_load::EE_UNITS_UNIT_LOAD_SET;
+    if let Some(v) = crate::units::dop_contacts::load_op(unit, op, index, io.i) {
+        if op == EE_UNITS_UNIT_LOAD_GET {
+            io.i = v;
+        }
+        return Some(0);
+    }
     let l = layout();
     let u = U(unit, l);
     // SAFETY: the caller's contract: each statement reads or writes a member of the live unit, as its C++ did
@@ -2735,6 +3168,55 @@ pub(crate) unsafe fn save_view(
             EE_UNITS_DOPS_TURRET_ANGLE => io.f = *(*u.cx()).mTurretAngles.add(index as usize),
             EE_UNITS_DOPS_GOAL_QUEUE_COUNT => io.i = goals::unit_queues(unit).len() as i64,
             EE_UNITS_DOPS_HAS_HERD => io.i = i64::from(!(*u.cx()).mHerd.is_null()),
+            // units round 18: the citizen queue and the ignored targets are Rust-owned arrays
+            EE_UNITS_DOPS_CITIZEN_QUEUE_SIZE => io.i = (*u.cx()).mCitizenBuildQueue.len() as i64,
+            EE_UNITS_DOPS_CITIZEN_VALID => {
+                let target = (*u.cx()).mCitizenBuildQueue.as_slice()[index as usize] as u64;
+                io.i = i64::from((*U(target, l).rts()).mIsValid)
+            }
+            EE_UNITS_DOPS_CITIZEN_ID => {
+                let target = (*u.cx()).mCitizenBuildQueue.as_slice()[index as usize] as u64;
+                io.i = ulong((*U(target, l).rts()).mUnitID)
+            }
+            EE_UNITS_DOPS_IGNORED_COUNT => io.i = (*u.cx()).mIgnoredTargets.len() as i64,
+            EE_UNITS_DOPS_IGNORED_TILE_X => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTileX),
+            EE_UNITS_DOPS_IGNORED_TILE_Y => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTileY),
+            EE_UNITS_DOPS_IGNORED_FROM_X => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mFromX),
+            EE_UNITS_DOPS_IGNORED_FROM_Y => io.i = long((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mFromY),
+            EE_UNITS_DOPS_IGNORED_UNIT_ID => io.i = ulong((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mUnitID),
+            EE_UNITS_DOPS_IGNORED_TIME => io.i = ulong((*u.cx()).mIgnoredTargets.as_slice()[index as usize].mTime),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_CLEAR => {
+                (*u.cx()).mCitizenBuildQueue.clear()
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CITIZEN_QUEUE_PUSH => {
+                (*u.cx()).mCitizenBuildQueue.push(io.i as c_ulong as usize as _)
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => {
+                (*u.cx()).mBuildQueue.clear()
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => {
+                LOAD_SECOND.set(io.i as c_ulong)
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH => {
+                (*u.cx()).mBuildQueue.push(crate::world::unit_fields::EeUnitsProductionEntry {
+                    mTechnology: io.i as c_long,
+                    mFlag: LOAD_SECOND.get() as c_long,
+                })
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE => {
+                (*u.cx()).mHeldUnits.with(|v| v.resize(io.i as c_long as usize, std::ptr::null_mut()))
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_SLOT => LOAD_SLOT.set(io.i as usize),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_UNIT => {
+                (*u.cx()).mHeldUnits.as_mut_slice()[LOAD_SLOT.get()] = io.i as c_ulong as usize as _
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE => {
+                (*u.cx()).mUnitVariables.as_mut_slice()[LOAD_SLOT.get()] = io.i as c_long
+            }
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => (*u.cx()).mCargo.clear(),
+            EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_PUSH => {
+                (*u.cx()).mCargo.push(io.i as c_ulong as usize as _)
+            }
             EE_UNITS_DOPS_HAS_CLASS => io.i = i64::from(!(*u.uf()).mUnitClass.is_null()),
             EE_UNITS_DOPS_CLASS_SCALE => io.f = (*u.class()).mScale,
             EE_UNITS_DOPS_HAS_LAST_ATTACKER => io.i = i64::from(!(*u.cx()).mLastAttacker.is_null()),

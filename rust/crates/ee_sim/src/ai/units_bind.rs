@@ -63,8 +63,6 @@ pub const EE_AI_UNITS_HOST_IS_HUMAN: i32 = 16;
 // (17..20, the teams: ee_sim app teams_ffi.rs, read directly)
 /// The complex unit `a`'s gather goal's resource id, when it has one and it is valid (0: none).
 pub const EE_AI_UNITS_HOST_GATHER_TARGET: i32 = 21;
-/// `gCPTraceOn`.
-pub const EE_AI_UNITS_HOST_TRACE_ON: i32 = 22;
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
 /// base, the terrain it crosses, its stance.
@@ -225,7 +223,7 @@ fn unit_handle(id: c_long) -> u64 {
 }
 
 fn trace(me: *mut c_void, event: &CStr, text: &str) {
-    if host(EE_AI_UNITS_HOST_TRACE_ON, me, 0, 0, 0) == 0 {
+    if !crate::ai::personality::trace_on() {
         return;
     }
     let text = CString::new(text).unwrap_or_default();
@@ -2119,7 +2117,7 @@ fn own_units(g: &Game<'_>, s: &mut UnitsState, inside: bool, test: Test) -> c_lo
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
 fn trace_cmd(g: &Game<'_>, s: &UnitsState, verb: &str, reason: c_long, count: c_long, a: c_long, b: c_long) {
-    if host(EE_AI_UNITS_HOST_TRACE_ON, g.me_ptr, 0, 0, 0) == 0 {
+    if !crate::ai::personality::trace_on() {
         return;
     }
     let mut hash: std::ffi::c_ulong = 2166136261;
@@ -3430,21 +3428,20 @@ pub unsafe extern "C" fn ee_ai_units_open(state: *mut c_void, player: *mut c_voi
 // The save (EECPUnitsSave, EECPUnitsLoad before; lane A, round 3): "EENU" (units_save.rs), saved with the computer
 // player from version 0.254
 
-/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (a C++ `std::string`; nothing without a
+/// `EECPUnitsSave`: the player's per-unit state's bytes appended to `out` (nothing without a
 /// state); TEST ONLY with EE_AI_SAVE_CHECK=1, a `next.savecheck units=` line (the bytes decode into a fresh state
 /// that encodes to the same bytes).
 ///
 /// # Safety
-/// `me` is a live computer player, `units` its per-unit state (or null), `out` a live `std::string`.
-#[no_mangle]
-pub unsafe extern "C" fn ee_ai_units_save(me: *mut c_void, units: *mut c_void, out: *mut c_void) {
+/// `me` is a live computer player, `units` its per-unit state (or null).
+pub unsafe fn units_save(me: *mut c_void, units: *mut c_void, out: &mut Vec<u8>) {
     if units.is_null() {
         return;
     }
     let n = ee_ai_units_state_save(units, std::ptr::null_mut(), 0);
     let mut bytes = vec![0u8; n];
     ee_ai_units_state_save(units, bytes.as_mut_ptr(), n);
-    crate::ai::next_game::string_append(out, &bytes);
+    out.extend_from_slice(&bytes);
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if !*ON.get_or_init(|| std::env::var("EE_AI_SAVE_CHECK").is_ok_and(|v| v.starts_with('1'))) {
         return;
@@ -3481,19 +3478,24 @@ pub unsafe extern "C" fn ee_ai_units_load(me: *mut c_void, data: *const u8, len:
 
 // the rest of the bindings (lane A round 2)
 #[path = "units_more.rs"]
-mod more;
+pub mod more;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 7; were EECPNextUnits.cpp's)
 #[path = "units_host.rs"]
-mod host_ops;
+pub mod host_ops;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 8; were EECPNextUnits.cpp's)
 #[path = "units_world.rs"]
-mod world_ops;
+pub mod world_ops;
 
 // the host's operations whose bodies are Rust (AI Thread cluster round 9; were EECPNextUnits.cpp's)
 #[path = "units_cases.rs"]
-mod case_ops;
+pub mod case_ops;
+
+// the host operations over the game's records (were EECPNextUnits.cpp's; ee_game ai_host.rs asks them first)
+#[cfg(not(test))]
+#[path = "units_native.rs"]
+pub mod native;
 
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]

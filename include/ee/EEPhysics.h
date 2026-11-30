@@ -1,8 +1,8 @@
 // C:\EEX\Empire Earth\Physics Thread\EEPhysics.h (RECONSTRUCTION; file name inferred) and
-// the engine-side base RTSPhysics (C:\EEX\RTS Engine\Physics\RTSPhysics.h). The physics (simulation) thread: RTTI
-// EEPhysics > RTSPhysics (vtables 0x442304 / 0x442988). The game's instance is gPhysics (0x5318f0, 465 readers; new
+// the engine-side base RTSPhysics (C:\EEX\RTS Engine\Physics\RTSPhysics.h), folded into it. The physics
+// (simulation) thread: RTTI EEPhysics > RTSPhysics (vtables 0x442304 / 0x442988). The game's instance is gPhysics (0x5318f0, 465 readers; new
 // 0xfc bytes at 0x14392b). Member names from the ctors' asserts ("this->mThreadCreated" ...); the rest are provisional.
-// Virtual slots named by offset (arguments by `ret N`). Requires lle/LowLevelEngine.h (URandom, TS*), <vector>.
+// Requires lle/LowLevelEngine.h (URandom, TS*), <vector>.
 #ifndef EE_EEPHYSICS_H
 #define EE_EEPHYSICS_H
 
@@ -14,7 +14,7 @@
 #include "rust/game/physics.h"
 
 class FSFile;
-class RTSGraphics;
+class EEGraphics;
 class EEGraphics;
 class EEUnit;
 class EEComplexUnit;
@@ -31,37 +31,34 @@ struct EEPUnitSwap {
     EEComplexUnit* mNew;                    // +0x04
 };
 
-// LLE round 8: the bodies are Rust (ee_game rts physics.rs); the plain members are its record EeRtsPhysicsFields, a
-// base (mL28, mTimerRunning, mSpeed, mTimerInterval, mTicksPerSecond, mTicksRun, mTicksOwed, mDefaultTicksPerSecond,
-// mStopThread, mSlowPlayback; the Rust loop reads the volatile ones with volatile accesses).
-class RTSPhysics : public EeRtsPhysicsFields {   // RTSPhysics.cpp, ctor 0x161041 (asserts lines 0x31..0x52)
+// The physics simulation. The original's pair EEPhysics > RTSPhysics (RTSPhysics.cpp, ctor 0x161041, vtable 0x442988;
+// only EEPhysics was ever created) is one class with no virtuals (scenario/RTS lane round 3): RTSPhysics' bodies are
+// Rust (ee_game rts physics.rs: the construction, the teardown, the thread's loop, the messages, Load, Save,
+// SetSpeed, the integer draw), EEPhysics' too (ee_game physics.rs). Two records are its bases:
+// - EeRtsPhysicsFields (rts physics.rs): RTSPhysics' plain members (mL28, mTimerRunning, mSpeed, mTimerInterval,
+//   mTicksPerSecond, mTicksRun, mTicksOwed, mDefaultTicksPerSecond, mStopThread, mSlowPlayback, the graphics, the
+//   thread, the events, the timer, the server queue's lock; the Rust loop reads the volatile ones with volatile
+//   accesses);
+// - EeUnitsPhysicsSaved (R5b.4, round 28; ee_units physics_save.rs): the plain block +0x080 .. +0x0e8 (the clocks,
+//   tick counters, timing averages and the civ timer's flags; names, types and order kept); Load and Save are Rust
+//   over it.
+class EEPhysics : public EeRtsPhysicsFields, public EeUnitsPhysicsSaved {   // sizeof 0xfc; EEPhysics.cpp (__FILE__ 0x151cb4), ctor 0x151c5a
 public:
-    // 0x161041 (EEPhysics passes its graphics and timer, then 1, 0xf; argument names are provisional)
-    RTSPhysics(RTSGraphics* inGraphics, EeTimeTimer* inTimer, long inDefaultTicksPerSecond, long inThreadPriority) : mRandom(1) { ee_rts_physics_construct(this, inGraphics, inTimer, inDefaultTicksPerSecond, inThreadPriority); }
-    // the saved physics state (EEPMultiplayerHelper's Load/Save pass their arguments on)
-    // +0x00 0x16130d
-    virtual long Load(unsigned long, unsigned long, FSFile& inFile) { return ee_rts_physics_load(this, &inFile); }
-    virtual void QueueServerMessage(NEMessage* inMessage) = 0;  // +0x04 (EEPhysics queues it in mU04)
-    // +0x08 0x1616a4
-    virtual long Save(unsigned long, unsigned long, FSFile& outFile) { return ee_rts_physics_save(this, &outFile); }
-    virtual void UpdateTiming() = 0;        // +0x0c
-    // +0x10 (??_G 0x161204)
-    virtual ~RTSPhysics() { ee_rts_physics_destruct(this); }
-    virtual void Lock() = 0;                // +0x14
-    // the thread's messages (Main passes Receive's three results; both overrides return nothing: `ret 0xc`)
-    // +0x18 0x161609
-    virtual void HandleMessage(unsigned long inMessage, void*, void*) { ee_rts_physics_handle_message(this, inMessage); }
-    virtual void Idle() = 0;                // +0x1c
-    virtual void Tick() = 0;                // +0x20
-    virtual void Unlock() = 0;              // +0x28
+    EEPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer);   // 0x151c5a (new 0xfc at 0x14392b)
+    ~EEPhysics();                           // (??_G 0x151cd4)
+    // the saved physics state (EEPMultiplayerHelper's Load/Save pass their arguments on): 0x152a4d, 0x153950
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_physics_load(this, &inFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_physics_save(this, &outFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
+    // 0x152f35
+    void QueueServerMessage(NEMessage* inMessage) { this->mServerMessages.push_back(inMessage); }
+    // 0x153bd8
+    void UpdateTiming() { ee_physics_update_timing(this); }
+    void Tick();                            // 0x153082 (out of line: the test profile's harness hook)
 
-    // Not inline: every GetRandom() site calls it (0x437ab: `add ecx, 0x18; jmp __imp_Generate`, the ICF representative
-    // of an identical AI-unit function), even the 0x10a-byte earthquake ShakeCamera; the inline-looking draws are
-    // `gPhysics->mRandom.Generate()` written directly (the meteor storm's Update keeps it in a local: exact; Leprosy's
-    // ShowEffects has one of each). Its own body belongs to RTSPhysics.cpp. Names are provisional
+    // Not inline in the original: every GetRandom() site calls it (0x437ab: `add ecx, 0x18; jmp __imp_Generate`);
+    // the inline-looking draws are `gPhysics->mRandom.Generate()` written directly. Names are provisional
     float GetRandom() { return this->mRandom.Generate(); }
-    // 0x1612b9: inMinimum + (inMaximum - inMinimum) * a draw. Not inline: it sits in RTSPhysics.cpp although its first
-    // caller is 0x66ff (an inline COMDAT would follow its first user); the meteor storm calls it
+    // 0x1612b9: inMinimum + (inMaximum - inMinimum) * a draw (the meteor storm)
     float GetRandom(float inMinimum, float inMaximum) { return this->mRandom.Generate() * (inMaximum - inMinimum) + inMinimum; }
     // 0x1612d3: an integer in [inMinimum, inMaximum] from the same draw (the group messages pick a unit)
     long GetRandom(long inMinimum, long inMaximum) { return ee_rts_physics_random_range(this, inMinimum, inMaximum); }
@@ -70,44 +67,14 @@ public:
     // inline: EEMRecordFrames stores +0x69 after it has pushed mF50 from the same `this` (provisional name)
     void SetSlowPlayback(bool inValue) { this->mSlowPlayback = inValue; this->SetSpeed(this->mSpeed); }
 
-    // +0x04 (EEPhysics::QueueServerMessage pushes, ClearServerMessages pops and dereferences; push_back 0xa96fd, pop_back 0xa96d4, back()
-    // through the out-of-line iterator operator* 0x3f7cc with the 1024-element blocks: a deque, whose _Mysize is the
-    // +0x14 the loop tests
-    std::deque<NEMessage*> mServerMessages;
-    URandom mRandom;                        // +0x18 (seed 1; provisional name)
-    // (the original's +0x30 mGraphics, +0x34 mThread, +0x38..+0x44 the events, +0x48 mTimer and +0x4c
-    // mServerMessageQueueLock are the record's: ee_game rts physics.rs)
-};
-
-// New (R5b.4, round 28): the plain block +0x080 .. +0x0e8 (the clocks, tick counters, timing averages and the civ
-// timer's flags; names, types and order kept) is the Rust record EeUnitsPhysicsSaved (ee_units physics_save.rs), the
-// second base; Load and Save are Rust over it.
-class EEPhysics : public RTSPhysics, public EeUnitsPhysicsSaved {       // sizeof 0xfc; EEPhysics.cpp (__FILE__ 0x151cb4), ctor 0x151c5a
-public:
-    EEPhysics(EEGraphics* inGraphics, EeTimeTimer* inTimer);   // 0x151c5a (new 0xfc at 0x14392b)
-    // +0x00 0x152a4d
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_physics_load(this, &inFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-    // +0x04 0x152f35 (mU04.push_back)
-    virtual void QueueServerMessage(NEMessage* inMessage) { this->mServerMessages.push_back(inMessage); }
-    // +0x08 0x153950
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_physics_save(this, &outFile, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-    // +0x0c 0x153bd8
-    virtual void UpdateTiming() { ee_physics_update_timing(this); }
-    virtual ~EEPhysics();                   // +0x10 (??_G 0x151cd4)
-    virtual void Lock();                    // +0x14 0x152f29
-    // +0x18 0x152f45
-    virtual void HandleMessage(unsigned long inMessage, void* inParameter1, void* inParameter2) { ee_physics_handle_message(this, (uint32_t)inMessage, inParameter1, inParameter2); }
-    // +0x1c 0x15305a
-    virtual void Idle() { ee_physics_idle(this); }
-    // +0x20 0x153082
-    virtual void Tick();                    // +0x20 0x153082 (out of line: the test profile's harness hook)
-    virtual void Unlock();                  // +0x28 0x153c4d
-
     // (provisional names)
-    // 0x153836 (Virtual20's; provisional name)
+    // 0x153836 (Tick's; provisional name)
     void ReportStatistics();                // 0x153836 (out of line: the test profile's harness hook)
     UWideString GetTimeString();
 
+    // RTSPhysics +0x04 (QueueServerMessage pushes, the loop pops and dereferences): a deque
+    std::deque<NEMessage*> mServerMessages;
+    URandom mRandom;                        // RTSPhysics +0x18 (seed 1; provisional name)
     std::vector<NEMessage*> mLoadSaveRequests;  // +0x06c (queued under mSaveGameLock, referenced; Init dereferences them)
     TSCriticalSection* mSaveGameLock;       // +0x07c
     // +0x080 mCurrentTick .. +0x0e8 mResourceTimerPending: the record EeUnitsPhysicsSaved (the base above)

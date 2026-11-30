@@ -56,7 +56,6 @@ pub(crate) struct FUnit {
     pub(crate) command: usize,
     goal: usize,
     active_goal: usize,
-    cargo: [usize; 3],
     previous: usize,
     next_part: usize,
     /// the physical model's scale and frame, the turret angles (effect_reads.rs' object layout)
@@ -122,7 +121,7 @@ struct FNode {
 #[repr(C)]
 #[derive(Default)]
 struct FMap {
-    vptr: usize, // RTSMap's (heads.rs RtsMapHead: its record after the vtable pointer)
+    persistent: [usize; 2], // FSPersistent's vtable pointer and tag (heads.rs MapHead: the records after it)
     rts: EeUnitsRtsMapFields,
     fields: EeUnitsMapFields,
     tiles: usize,
@@ -135,7 +134,6 @@ pub(crate) fn register_layout() {
             size: std::mem::size_of::<EeWorldLayout>() as u64,
             unit_class_fields: offset_of!(FClass, fields) as u64,
             stats_fields: offset_of!(FStats, fields) as u64,
-            map_fields: offset_of!(FMap, fields) as u64,
             unit_class: offset_of!(FUnit, class) as u64,
             unit_complex_unit: offset_of!(FUnit, complex_unit) as u64,
             unit_stats: offset_of!(FUnit, stats) as u64,
@@ -143,7 +141,6 @@ pub(crate) fn register_layout() {
             complex_command: offset_of!(FUnit, command) as u64,
             complex_goal_state: offset_of!(FUnit, goal) as u64,
             complex_active_goal: offset_of!(FUnit, active_goal) as u64,
-            complex_cargo: offset_of!(FUnit, cargo) as u64,
             complex_previous_part: offset_of!(FUnit, previous) as u64,
             complex_next_part: offset_of!(FUnit, next_part) as u64,
             action_type: offset_of!(FCommand, kind) as u64,
@@ -609,7 +606,11 @@ fn build(g: &Golden, f: &KFrame) -> World {
             w.cargo_lists.push(list);
             let l = w.cargo_lists.last().unwrap();
             let begin = l.as_ptr() as usize;
-            w.units[i].cargo = [begin, begin + l.len() * std::mem::size_of::<usize>(), 0];
+            w.units[i].complex.mCargo = ee_sim::world::unit_fields::EeUnitsComplexUnitArray {
+                mData: begin as *mut _,
+                mCount: l.len(),
+                mCapacity: 0,
+            };
         }
     }
     for ((x, y), _, ids) in &f.tiles {

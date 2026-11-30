@@ -315,7 +315,7 @@ mod game {
     };
     use crate::scenario::host::{EeScenarioHost, Host};
     use crate::scenario::lists::{self, EeScenarioListHost};
-    use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
+    use crate::scenario::manager::{EeScenarioLists, EeScenarioManagerFields, EeScenarioTimedQueue};
     use crate::scenario::round::EeScenarioRoundHost;
     use crate::scenario::sm_capture::EeScenarioCapVersion;
     use crate::scenario::sm_capture_game as cap;
@@ -407,11 +407,54 @@ mod game {
                     .map_or(0, |r| crate::world_field!(r, mCurrentTick) as i64)
             };
         }
+        // an element's numbers: the EESM* classes have no vtable (scenario/RTS round 3), so each record is its
+        // class's first base, at the object's own address
+        if matches!(
+            op,
+            EE_SCENARIO_EN_EFFECT_FIELDS
+                | EE_SCENARIO_EN_CONDITION_FIELDS
+                | EE_SCENARIO_EN_OBJECT_FIELDS
+                | EE_SCENARIO_EN_TRIGGER_FIELDS
+                | EE_SCENARIO_EN_MESSAGE_FIELDS
+                | EE_SCENARIO_EN_AREA_FIELDS
+        ) {
+            return p as usize as i64;
+        }
+        // the manager's areas and pending effects: its lists are Rust's
+        match op {
+            EE_SCENARIO_EN_AREA_AT => {
+                let m = en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
+                return manager_lists(m).list(lists::EE_SCENARIO_LIST_AREAS).get(a as usize).map_or(0, |&e| e as i64);
+            }
+            EE_SCENARIO_EN_AREA_COUNT => return manager_lists(p).list(lists::EE_SCENARIO_LIST_AREAS).len() as i64,
+            EE_SCENARIO_EN_AREA_INDEX => {
+                return manager_lists(p).list(lists::EE_SCENARIO_LIST_AREAS)[a as usize] as i64
+            }
+            EE_SCENARIO_EN_PENDING_CLEAR => {
+                manager_lists(p).list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
+                return 0;
+            }
+            _ => {}
+        }
         // SAFETY: the statement host's contract: `p` the live object its op names, `a` and `b` as the op names
         unsafe { sys::ee_scenariocpp_entry(op, p, a, b) }
     }
     fn en_ptr(op: u32, p: *mut c_void, a: i64) -> *mut c_void {
         en(op, p, a, 0) as usize as *mut c_void
+    }
+    /// The manager `m`'s element lists (`mLists`, Rust-owned: manager.rs [`EeScenarioLists`]), borrowed until the next
+    /// call back into the C++.
+    pub fn manager_lists<'a>(m: *mut c_void) -> &'a mut EeScenarioLists {
+        // SAFETY: a live manager's record and its lists (made by its constructor, freed by its destructor); the
+        // callers use the borrow before any call back into the C++
+        unsafe { &mut *(*(en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, m, 0) as *mut EeScenarioManagerFields)).mLists }
+    }
+    /// A copy of the manager `m`'s list `list` (`EE_SCENARIO_LIST_*`; a NULL manager's: empty).
+    pub fn manager_list(m: *mut c_void, list: u32) -> Vec<usize> {
+        if m.is_null() {
+            return Vec::new();
+        }
+        manager_lists(m).list(list).clone()
     }
     /// `gWorld.mScenarioManager`'s record (NULL without a manager): the editor's debug-ids flag.
     pub fn manager_fields() -> *mut EeScenarioManagerFields {
@@ -547,6 +590,9 @@ mod game {
         use crate::scenario::cinematic::{EE_SCENARIO_ROUND_MESSAGE_SCROLL, EE_SCENARIO_ROUND_MESSAGE_UNIT};
         use crate::scenario::fields::EeScenarioMessageFields;
         use crate::scenario::round::{EE_SCENARIO_ROUND_MESSAGE_AT, EE_SCENARIO_ROUND_MESSAGE_CINEMATIC};
+        if let Some(v) = round_list_op(ctx, op, a, b, time) {
+            return v;
+        }
         if matches!(
             op,
             EE_SCENARIO_ROUND_MESSAGE_CINEMATIC | EE_SCENARIO_ROUND_MESSAGE_SCROLL | EE_SCENARIO_ROUND_MESSAGE_UNIT
@@ -582,7 +628,7 @@ mod game {
                 let pl = usize::try_from(player).ok().and_then(|i| WorldView::global(&t)?.player(i));
                 let pl = pl.map_or(0, |pl| pl.handle() as usize);
                 let cp = (*crate::world::player_fields::objects_of(pl as u64)).mComputerPlayer as usize;
-                let f = (cp + crate::world::layout::layout().cp_fields as usize) as *mut crate::cp::fields::EeCpFields;
+                let f = crate::cp::fields::fields_of(cp as u64);
                 (*f).mDifficulty = b as c_long as c_ulong;
             }
             return;
@@ -683,10 +729,7 @@ mod game {
     ) -> R {
         let slots: Vec<*mut c_void> = (0..count).map(|k| en_ptr(strings, object, k as i64)).collect();
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
-        let table = EeScenarioStream {
-            ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void,
-            io: sys::ee_scenariocpp_stream_io,
-        };
+        let table = EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io: stream_io };
         f(&table)
     }
 
@@ -697,9 +740,116 @@ mod game {
             ctx: &mut ctx as *mut EeScenarioListContext as *mut c_void,
             manager: en_ptr(EE_SCENARIO_EN_MANAGER_FIELDS, manager, 0) as *mut EeScenarioManagerFields,
             timed: en_ptr(EE_SCENARIO_EN_MANAGER_TIMED, manager, 0) as *mut EeScenarioTimedQueue,
-            op: sys::ee_scenariocpp_list_op,
+            op: list_op,
         };
         f(&host)
+    }
+
+    /// A list operation: an element's numbers are the element itself (no vtable: its record is its first base), the
+    /// rest the C++'s.
+    unsafe extern "C" fn list_op(
+        ctx: *mut c_void,
+        op: u32,
+        list: u32,
+        index: usize,
+        element: *mut c_void,
+        text: *const c_char,
+    ) -> *mut c_void {
+        use crate::scenario::lists::*;
+        if op == EE_SCENARIO_LIST_OP_FIELDS {
+            return element;
+        }
+        if op <= EE_SCENARIO_LIST_OP_PUSH {
+            // SAFETY: the list host's context record (with_lists)
+            let l = manager_lists(unsafe { (*(ctx as *mut EeScenarioListContext)).manager }).list_mut(list);
+            let e = element as usize;
+            match op {
+                EE_SCENARIO_LIST_OP_COUNT => return l.len() as *mut c_void,
+                EE_SCENARIO_LIST_OP_AT => return l.get(index).map_or(std::ptr::null_mut(), |&e| e as *mut c_void),
+                EE_SCENARIO_LIST_OP_SET => l[index] = e,
+                EE_SCENARIO_LIST_OP_INSERT => l.insert(index, e),
+                EE_SCENARIO_LIST_OP_ERASE => drop(l.remove(index)),
+                _ => l.push(e),
+            }
+            return std::ptr::null_mut();
+        }
+        // SAFETY: the list host's contract, passed through
+        unsafe { sys::ee_scenariocpp_list_op(ctx, op, list, index, element, text) }
+    }
+
+    /// A round operation on the manager `m`'s element lists (Rust's), else None.
+    fn round_list_op(m: *mut c_void, op: u32, a: i64, b: i64, time: f32) -> Option<i64> {
+        use crate::scenario::cinematic::{
+            EE_SCENARIO_ROUND_OBJECT_COUNT, EE_SCENARIO_ROUND_OBJECT_REPLACE, EE_SCENARIO_ROUND_PENDING_COUNT,
+            EE_SCENARIO_ROUND_PENDING_EXECUTE, EE_SCENARIO_ROUND_PENDING_EXISTS, EE_SCENARIO_ROUND_TRIGGER_FIELDS,
+        };
+        use crate::scenario::lists::{
+            EE_SCENARIO_LIST_EFFECTS, EE_SCENARIO_LIST_OBJECTS, EE_SCENARIO_LIST_PENDING, EE_SCENARIO_LIST_TRIGGERS,
+        };
+        use crate::scenario::manager_compose::{
+            EE_SCENARIO_ROUND_EFFECTS, EE_SCENARIO_ROUND_EFFECT_AT, EE_SCENARIO_ROUND_PENDING_PUSH,
+        };
+        use crate::scenario::round::{
+            EE_SCENARIO_ROUND_EFFECT_EXISTS, EE_SCENARIO_ROUND_EVALUATE_TRIGGER, EE_SCENARIO_ROUND_EXECUTE,
+            EE_SCENARIO_ROUND_TRIGGER_COUNT,
+        };
+        let at =
+            |list: u32| manager_lists(m).list(list).get(a as usize).map_or(std::ptr::null_mut(), |&e| e as *mut c_void);
+        let len = |list: u32| manager_lists(m).list(list).len() as i64;
+        Some(match op {
+            EE_SCENARIO_ROUND_TRIGGER_COUNT => len(EE_SCENARIO_LIST_TRIGGERS),
+            EE_SCENARIO_ROUND_TRIGGER_FIELDS => at(EE_SCENARIO_LIST_TRIGGERS) as usize as i64,
+            EE_SCENARIO_ROUND_EVALUATE_TRIGGER => {
+                ee_scenario_en_trigger_evaluate(at(EE_SCENARIO_LIST_TRIGGERS), time);
+                0
+            }
+            EE_SCENARIO_ROUND_EFFECTS => len(EE_SCENARIO_LIST_EFFECTS),
+            EE_SCENARIO_ROUND_EFFECT_AT => at(EE_SCENARIO_LIST_EFFECTS) as usize as i64,
+            EE_SCENARIO_ROUND_EFFECT_EXISTS => !at(EE_SCENARIO_LIST_EFFECTS).is_null() as i64,
+            EE_SCENARIO_ROUND_EXECUTE => {
+                ee_scenario_en_effect_execute(at(EE_SCENARIO_LIST_EFFECTS), b != 0);
+                0
+            }
+            EE_SCENARIO_ROUND_PENDING_PUSH => {
+                manager_lists(m).list_mut(EE_SCENARIO_LIST_PENDING).push(a as usize);
+                0
+            }
+            EE_SCENARIO_ROUND_PENDING_COUNT => len(EE_SCENARIO_LIST_PENDING),
+            EE_SCENARIO_ROUND_PENDING_EXISTS => !at(EE_SCENARIO_LIST_PENDING).is_null() as i64,
+            EE_SCENARIO_ROUND_PENDING_EXECUTE => {
+                ee_scenario_en_effect_execute(at(EE_SCENARIO_LIST_PENDING), false);
+                0
+            }
+            EE_SCENARIO_ROUND_OBJECT_COUNT => len(EE_SCENARIO_LIST_OBJECTS),
+            EE_SCENARIO_ROUND_OBJECT_REPLACE => {
+                ee_scenario_en_object_replace_unit(
+                    at(EE_SCENARIO_LIST_OBJECTS),
+                    (b >> 32) as c_long,
+                    b as i32 as c_long,
+                );
+                0
+            }
+            _ => return None,
+        })
+    }
+
+    /// A stream operation: the manager's lists are Rust's (an element kept, a list's count), the rest the C++'s.
+    unsafe extern "C" fn stream_io(ctx: *mut c_void, op: u32, slot: u32, index: c_ulong, value: *mut c_void) -> i32 {
+        use crate::scenario::manager_compose::EE_SCENARIO_IO_ELEMENT_KEEP;
+        use crate::scenario::stream::EE_SCENARIO_IO_ELEMENT_COUNT;
+        if op == EE_SCENARIO_IO_ELEMENT_KEEP || op == EE_SCENARIO_IO_ELEMENT_COUNT {
+            // SAFETY: the stream's context record (with_stream) naming its manager
+            let l = manager_lists(unsafe { (*(ctx as *mut EeScenarioStreamContext)).manager }).list_mut(slot);
+            if op == EE_SCENARIO_IO_ELEMENT_KEEP {
+                l.push(value as usize);
+            } else {
+                // SAFETY: the count's out word
+                unsafe { *(value as *mut c_ulong) = l.len() as c_ulong };
+            }
+            return 0;
+        }
+        // SAFETY: the stream host's contract, passed through
+        unsafe { sys::ee_scenariocpp_stream_io(ctx, op, slot, index, value) }
     }
 
     /// The round host over `manager` (`EESMRoundHost`).

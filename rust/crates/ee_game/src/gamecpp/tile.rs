@@ -134,7 +134,7 @@ pub extern "C" fn ee_gamecpp_tile_set_terrain_type(
     map: *mut c_void,
 ) {
     let t = tile as P;
-    let m = hp(O::TlDynMap, map as P, &[]);
+    let m = map as P;
     let mut kind = kind;
     h(O::TlSetIsSpace, m, &[x as i64, y as i64, (kind == TL_SPACE) as i64]);
     let height = hd(O::TlHeight, t, &[], &[]);

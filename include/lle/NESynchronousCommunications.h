@@ -62,14 +62,14 @@ public:
     void SetLastTickReceived(unsigned long inTick) { this->Set(EeNetCommsField::LastTickReceived, inTick); }
     void SetNumHumanPlayers(unsigned char inNumHumanPlayers) { this->Set(EeNetCommsField::NumHumanPlayers, inNumHumanPlayers); }
     void SetPlayerNumber(unsigned long inPlayerNumber) { this->Set(EeNetCommsField::PlayerNumber, inPlayerNumber); }
-    // the calls out of the lag simulator and the recorder (ee_net's EeNetQOp) that do not reach their owner: the
-    // clock, events, threads, floating-point control, messages and record files (the owner answers Deliver)
-    static ptrdiff_t QueueHostCommon(EeNetQOp inOp, size_t a, size_t b, size_t c, size_t d);
+    // (the calls out of the lag simulator and the recorder that do not reach their owner: ee_game lle nemsg.rs
+    // ee_lle_ne_queue_host, which reads mComms after the vtable pointer for the server's responses)
     // a temporary as the lvalue an out or in-out reference parameter takes (the hosts' calls; it lives to the end of
     // the full expression)
     template <class T> static T& Temp(T&& inValue) { return inValue; }
 
     URust<EeNetComms> mComms;                     // the fields (the subclass hands them to its Rust server or client)
+                                                  // (nemsg.rs reads it after the vtable pointer)
     EeNetServer* mServer = NULL;            // NESynchronousServer's Rust object (ee_net server.rs), else NULL
     EeNetClient* mClient = NULL;            // NESynchronousClient's (ee_net client.rs), else NULL
 

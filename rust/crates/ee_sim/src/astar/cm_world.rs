@@ -67,8 +67,7 @@ pub unsafe extern "C" fn ee_astar_forest_regrow(
 ///
 /// # Safety
 /// `area` a live area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_area_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
+pub(crate) unsafe fn ee_astar_area_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
     let tiles = cm_io::area_tiles(area) as *const ee_base::sparse::EeSparseArray;
     if ee_base::sparse::ee_sparse_size(tiles) <= 0 {
         return crate::astar::hull::EeHullPoint::new(0, 0);
@@ -83,8 +82,7 @@ pub unsafe extern "C" fn ee_astar_area_random_point(area: u64) -> crate::astar::
 ///
 /// # Safety
 /// `area` a live rectangle area.
-#[no_mangle]
-pub unsafe extern "C" fn ee_astar_rect_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
+pub(crate) unsafe fn ee_astar_rect_random_point(area: u64) -> crate::astar::hull::EeHullPoint {
     let result = ee_astar_area_random_point(area);
     let t = crate::world::WorldRead::begin();
     let Some(map) = crate::world::WorldView::global(&t).and_then(|w| w.map()) else { return result };

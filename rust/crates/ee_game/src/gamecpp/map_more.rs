@@ -31,9 +31,9 @@ use super::map::{
     ee_gamecpp_map_save_tile, ee_gamecpp_map_screen_line, ee_gamecpp_map_set_terrain_type, ee_gamecpp_map_sight,
     ee_gamecpp_map_sight_record,
 };
-use super::{cptr, h, hf, hp, pa, ptr, O, P};
+use super::{cptr, h, hp, pa, ptr, O, P};
 
-/// ee/EEAppCapture.h's MAPC kinds (static_assert'd in EEMap.cpp).
+/// The MAPC kinds (tools/sim_capture.py reads them as numbers).
 const MX_MAPC_UPDATE_CLIFFS: u32 = 1;
 const MX_MAPC_REMOVE_FLAT_CLIFFS: u32 = 2;
 const MX_MAPC_PAINT_TERRAIN: u32 = 3;
@@ -61,13 +61,17 @@ fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     unsafe { &mut *super::map::map_fields(m) }
 }
 
-// ---- the MAPC scope (ee/EEAppCapture.h EEAppMapScope: Enter at its start, Leave at its end)
+// ---- the MAPC scope (was ee/EEAppCapture.h's EEAppMapScope: Enter at its start, Leave at its end)
 
 /// An edit between its scope's hooks: the kind, its six arguments and the tile rectangle the hash reads.
 fn scoped(m: P, kind: u32, args: [c_long; 6], rect: [c_long; 4], edit: impl FnOnce()) {
-    let outer = h(O::MxScopeEnter, 0, &[]) != 0;
+    let outer = crate::app::map_capture::ee_app_capture_map_enter();
     edit();
-    h(O::MxScopeLeave, m, &[outer as i64, kind as i64, cptr(&args), cptr(&rect)]);
+    let mesh = if m != 0 { super::rast::mesh_of(m) } else { std::ptr::null() };
+    // SAFETY: a live map's mesh; the arguments live through the call
+    unsafe {
+        crate::app::map_capture::ee_app_capture_map_leave(outer, m as u64, mesh, kind, args.as_ptr(), rect.as_ptr())
+    };
 }
 
 fn edit(m: P, what: u32, a: [c_long; 6]) {
@@ -210,7 +214,28 @@ pub extern "C" fn ee_gamecpp_mx_sight(
 ) {
     let outer = ee_app_sight_enter(); // TSGT (TEST ONLY)
     ee_gamecpp_map_sight(map, player, x, y, radius, shared, add);
-    hf(O::MxCaptureSight, player as P, &[(!add) as i64, shared as i64], &[x, y, radius]); // MAPS (TEST ONLY)
+    let world = super::map::world_map();
+    if ee_sim::app::capture::ee_app_capture_active() && world != 0 {
+        // MAPS (TEST ONLY): the world map's
+        // SAFETY: a live player's record
+        let id = if player.is_null() {
+            0xffff_ffff
+        } else {
+            unsafe { (*super::records::pl_rts(player as P)).mPlayerID as u32 }
+        };
+        // SAFETY: the world map's live mesh
+        unsafe {
+            crate::app::map_capture::ee_app_capture_sight(
+                (!add) as u32,
+                id,
+                x,
+                y,
+                radius,
+                shared,
+                super::rast::mesh_of(world),
+            )
+        };
+    }
     if ee_app_sight_leave(outer) {
         let kind = if add { MX_SIGHT_MAP_ADD } else { MX_SIGHT_MAP_REMOVE };
         let args = [x, y, 0.0, 0.0, radius];
@@ -262,7 +287,7 @@ pub extern "C" fn ee_gamecpp_mx_location_at(
 
 // ---- Load and Save (ee_units map_save.rs over the records and the operations below)
 
-/// ee/EEMap.h's `EEMapSaveContext` (the map is its `RTSMap*`; the default and the last terrain tables).
+/// ee/EEMap.h's `EEMapSaveContext` (the map; the default and the last terrain tables).
 #[repr(C)]
 pub struct EeGamecppMxSaveContext {
     map: P,
@@ -274,7 +299,7 @@ pub struct EeGamecppMxSaveContext {
 }
 
 fn context(map: P, file: P, major: c_ulong, minor: c_ulong) -> EeGamecppMxSaveContext {
-    EeGamecppMxSaveContext { map: hp(O::MxRtsOf, map, &[]), file, major, minor, default: 0, terrain: 0 }
+    EeGamecppMxSaveContext { map, file, major, minor, default: 0, terrain: 0 }
 }
 
 /// EEMap::Load: the map, its base terrain, characteristics and cliff terrain.
@@ -321,7 +346,7 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
     // SAFETY: the function's contract
     let (c, io) = unsafe { (&mut *(ctx as *mut EeGamecppMxSaveContext), &mut *io) };
     let map = c.map;
-    let ee = hp(O::MxEEMapOf, map, &[]);
+    let ee = map;
     let e = ee as *mut c_void;
     let file = c.file as *mut c_void;
     let x = io.i as u32 as c_long;
@@ -330,15 +355,12 @@ pub unsafe extern "C" fn ee_gamecpp_mx_save_op(
         EE_UNITS_MAP_SAVE_CREATE => {
             let r = rts(ee);
             let (w, hgt, n) = (r.mL195614, r.mL195610, r.mU19561C);
-            h(O::MxCreate, map, &[w as i64, hgt as i64, n as i64]);
+            super::map::rts_create(map, w, hgt, n, false);
             0
         }
         EE_UNITS_MAP_SAVE_LOAD_TILE => {
-            let tile = if io.b != 0 {
-                hp(O::MxLoadTile, map, &[c.major as i64, c.minor as i64, pa(c.file), x as i64, y as i64])
-            } else {
-                0
-            };
+            let tile =
+                if io.b != 0 { super::map::ee_gamecpp_map_load_tile(e, c.major, c.minor, file, x, y) as P } else { 0 };
             let at = (rts(ee).mSize as i64).wrapping_mul(y as i64).wrapping_add(x as i64);
             h(O::MxSetRtsTile, map, &[at, pa(tile)]);
             0

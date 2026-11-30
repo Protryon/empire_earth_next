@@ -187,7 +187,7 @@ pub unsafe fn ghost_fields(g: P) -> *mut EeUnitsGhostFields {
 /// # Safety
 /// `c` is a live computer player.
 pub unsafe fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    at(c, |l| l.cp_fields)
+    ee_sim::cp::fields::fields_of(c as u64)
 }
 
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
@@ -294,11 +294,11 @@ pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
     unsafe { &mut *sys::ee_rtsphyscpp_fields(physics) }
 }
 
-/// `gGraphics`' `RTSGraphics` record.
+/// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
 pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields {
-    let graphics = super::globals::get!(gGraphics) as P;
-    // SAFETY: the live graphics' record (RTSGraphics.cpp's cast)
-    unsafe { &mut *sys::ee_rtsgcpp_fields(graphics) }
+    let graphics = super::globals::get!(gGraphics) as *mut crate::rts::graphics::EeRtsGraphicsFields;
+    // SAFETY: the live graphics object
+    unsafe { &mut *graphics }
 }
 
 /// `gMouse`'s `RTSMouse` record.
@@ -382,8 +382,6 @@ mod sys {
         pub fn ee_screenscpp_settings_fields(defaults: bool) -> *mut crate::app::settings::EeAppSettingsFields;
         /// `static_cast<EeRtsPhysicsFields*>(physics)` (RTSPhysics.cpp)
         pub fn ee_rtsphyscpp_fields(physics: usize) -> *mut crate::rts::physics::EeRtsPhysicsFields;
-        /// `static_cast<EeRtsGraphicsFields*>(graphics)` (RTSGraphics.cpp)
-        pub fn ee_rtsgcpp_fields(graphics: usize) -> *mut crate::rts::graphics::EeRtsGraphicsFields;
         /// `static_cast<EeRtsMouseFields*>(mouse)` (RTSMouse.cpp)
         pub fn ee_rtsmcpp_fields(mouse: usize) -> *mut crate::rts::mouse::EeRtsMouseFields;
     }
@@ -446,7 +444,7 @@ mod tests {
 
     #[test]
     fn the_records_are_the_object_plus_the_layouts_offsets() {
-        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, cp_fields: 0x400, ..Default::default() });
+        let _l = with_test_layout(EeWorldLayout { unit_class_fields: 0x18, ..Default::default() });
         let o: P = 0x1000;
         // SAFETY: only the addresses are computed, nothing is read
         unsafe {
@@ -457,7 +455,7 @@ mod tests {
             assert_eq!(uc_fields(o) as P, 0x1018);
             assert_eq!(pl_rts(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, rts));
             assert_eq!(pl_fields(o) as P, 0x1000 + std::mem::offset_of!(player_fields::EePlayerHead, fields));
-            assert_eq!(cp_fields(o) as P, 0x1400);
+            assert_eq!(cp_fields(o) as P, 0x1000 + ee_sim::world::heads::CP_FIELDS);
             assert_eq!(ghost_fields(o) as P, 0x1000 + core::mem::size_of::<usize>());
         }
     }

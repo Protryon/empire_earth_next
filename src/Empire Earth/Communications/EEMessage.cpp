@@ -19,7 +19,6 @@
 #include "lle/UIManager.h"
 #include "lle/NESynchronousClient.h"
 #include "lle/NESynchronousServer.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"
@@ -149,13 +148,8 @@ void EESortFarms(std::vector<EEComplexUnit*>& ioFarms, long inX, long inY, bool 
         std::sort(ioFarms.begin(), ioFarms.end(), EETileDistanceLess(EETileCoordinate(inX, inY)));
 }
 
-// Starts loading the game: seeds the random generator, sets the human player count and multiplayer flag (members:
-// the humans, the seed). Not static: the legacy harness's seed pin breaks here and writes the seed into the record
-// (tools/build.py HARNESS_HOOKS, tools/harness/game_session.py).
-void EEStartLoading(EEMRecord* m)
-{
-    ee_gamecpp_msg_start_loading(m);
-}
+// (EEStartLoading, the start's Execute: gamecpp message.rs ee_gamecpp_msg_start_loading, out of line: the legacy
+// harness's seed pin breaks there)
 
 // New (game messages lane, round 5): the record types' Execute bodies are Rust (ee_netmsg bodies.rs): it reads the
 // members, makes the decisions and asks here for each world call (EE_NETMSG_OP_*: an object, a fact, an action); the
@@ -273,7 +267,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GameLogChat: ee_game_log_chat((unsigned long)a[0], (const char*)MSG->mString);
         break;
     // the players
-    case O::PlName: return P64(&PL->mName);
     case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);
     case O::PlSavedGroupsSet: PL->mSavedGroups.Set((long)a[0], (long)a[1]);
         break;
@@ -302,8 +295,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::PlRemoveQueuedImprovement: ee_units_player_econ(EEPlayerRefs(PL), EE_UNITS_ECON_REMOVE_QUEUED, NULL, (long)a[0], (long)a[1], a[2] != 0, 0, 0, 0.0f, NULL);
         break;
     case O::PlayForLocalSelectionSound: ee_gamecpp_play_for_local(PL, ((EEComplexUnit*)a[0])->mStats->GetSelectionSound(-1));
-        break;
-    case O::CheatApply: ee_gamecpp_cheats_apply(gCheatCodes->mRust, (long)a[0], (long)((unsigned long)a[1]), (long)a[2]);
         break;
     case O::WCanBuyCivilization: return ee_gamecpp_options_can_buy_civilization(&((EEWorld*)p)->mGameOptions);
     case O::WRemovePlayerFromGame: ((EEWorld*)p)->RemovePlayerFromGame(a[0] != 0, (unsigned long)a[1]);
@@ -472,8 +463,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::LcMsgBuildEngine: return P64(NEMessage::BuildNEMessage((unsigned char*)a[0]));
     case O::LcMsgDereference: MCMSG->Dereference();
         break;
-    case O::LcNeInputs: return (int64_t)MCNE->mPlayerInputs.size();
-    case O::LcNeInputAt: return P64(MCNE->mPlayerInputs[a[0]]);
     case O::LcNeString: return P64(&MCNE->GetString((uint32_t)a[0]));
     case O::LcNeRecord: return P64(MCNE->mRecord);
     case O::LcWideLength: return (int64_t)((const UWideString*)p)->GetLength();

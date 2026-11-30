@@ -25,7 +25,10 @@ pub use crate::scenario::fields::{
     EeScenarioTriggerFields,
 };
 pub use crate::scenario::manager::EeScenarioManagerFields;
-pub use crate::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields};
+pub use crate::tech::area_effect::{
+    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
+    EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
+};
 pub use crate::tech::calamity_class::EeCalamityClassFields;
 pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
@@ -34,7 +37,8 @@ pub use crate::units::goal_obj::EeUnitsGoalBase;
 pub use crate::units::group_obj::EeUnitsGroup;
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
-pub use crate::units::player_objects::EeUnitsPlayerObjects;
+pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
+pub use crate::units::player_objects::{EeRtsUnitBucket, EeUnitsPlayerNames, EeUnitsPlayerObjects};
 pub use crate::world::map_fields::{EeUnitsMapFields, EeUnitsRtsMapFields};
 pub use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 pub use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -48,10 +52,10 @@ pub use crate::units::goals::EeUnitsGoalQueue;
 pub use crate::units::group_obj::EeUnitsPlayerGroups;
 pub use crate::units::patrol_group::EeUnitsPatrolGroup;
 pub use crate::units::player::EeUnitsPlayerRefs;
-pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEvents};
+pub use crate::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList, EeUnitsPlayerEvents};
 pub use crate::units::player_lists::{EeUnitsOffMapInfo, EeUnitsPlayerLists};
 pub use crate::units::player_save::EeUnitsPlayerSaveIo;
-pub use crate::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatPoint};
+pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatPoint};
 pub use crate::units::unit_save::EeUnitsUnitSaveIo;
 pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 // the unit kind bits and the class bodies' rows (ee/EEUnitKind.h's templates and their callers read them)
@@ -104,7 +108,7 @@ use crate::world::cxx as x;
 use core::ffi::{c_long, c_ulong};
 use ee_base::math::types as m;
 
-/// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
+/// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {

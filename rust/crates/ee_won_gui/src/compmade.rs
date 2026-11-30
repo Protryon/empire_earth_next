@@ -96,6 +96,15 @@ fn make(class: EeWonMadeClass) -> isize {
     m as isize
 }
 
+/// A new component of the plain class `k` (a config's allocator; no reference yet): a Component for any other.
+pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
+    match k {
+        EeWonMadeClass::LayoutPoint => new_layout_point(),
+        EeWonMadeClass::Container => new_container(),
+        _ => new_component(),
+    }
+}
+
 /// `new Component`.
 pub(crate) fn new_component() -> isize {
     make(EeWonMadeClass::Component)

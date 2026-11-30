@@ -194,10 +194,10 @@ fn exported(r: &mut Record, m: P) {
 /// A communications tick's player inputs: their count, then each (an engine message whole, a game message's export
 /// and members).
 fn inputs(r: &mut Record, m: P) {
-    let n = h(O::LcNeInputs, m, &[]);
+    let n = crate::lle::netrecord::input_count(m as usize) as i64;
     r.u32(n as u32);
     for i in 0..n {
-        let input = hp(O::LcNeInputAt, m, &[i]);
+        let input = crate::lle::netrecord::input_at(m as usize, i as usize) as P;
         let input_type = h(O::LcMsgType, input, &[]);
         if (0x20..=0x3c).contains(&input_type) {
             engine_message(r, input);

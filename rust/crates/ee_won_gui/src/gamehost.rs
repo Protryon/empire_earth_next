@@ -95,12 +95,20 @@ pub(crate) fn comp_op(k: K, b: isize, c: isize, d: isize) -> Option<isize> {
 }
 
 /// cbindgen:ignore
-mod plat {
+pub(crate) mod plat {
     use std::ffi::{c_char, c_void};
     extern "C" {
         pub fn PlatClipboardGetText() -> *mut c_char;
         pub fn PlatClipboardSetText(text: *const c_char) -> i32;
         pub fn free(p: *mut c_void);
+        // the platform window's and the input's (PlatWindow.h, PlatKeys.h, PlatThread.h; WindowManager.cpp's hosts
+        // until R6 WON GUI round 48)
+        pub fn PlatModifiers() -> u32;
+        pub fn PlatWindowGetClientSize(window: *mut c_void, width: *mut i32, height: *mut i32);
+        pub fn PlatWindowMinimize(window: *mut c_void);
+        pub fn PlatWindowWake();
+        pub fn PlatCursorShow(show: i32);
+        pub fn PlatCurrentThreadId() -> u32;
     }
 }
 
@@ -250,8 +258,107 @@ pub(crate) fn gui_op(comp: isize, op: Op, a: isize, b: isize, _c: isize, _d: isi
                 0
             }
         }
+        // ---- the scroll family's virtuals (R6 WON GUI round 48: ScrollArea's, ListArea's and Scroller's, by the
+        // widget's most derived class, its Rust objects)
+        Op::VirtAdjustPosition => z(scroll_virt(comp, ScrollVirt::AdjustPosition, isize::from(a != 0))),
+        Op::AreaAdjustPosition => z(scroll_virt(a, ScrollVirt::AdjustPosition, isize::from(b != 0))),
+        Op::VirtScrollPaint => z(scroll_virt(comp, ScrollVirt::ScrollPaint, a)),
+        Op::VirtNotifyMouseItemGone => z(scroll_virt(comp, ScrollVirt::NotifyMouseItemGone, 0)),
+        Op::VirtListSelChangedHook => z(scroll_virt(comp, ScrollVirt::ListSelChangedHook, 0)),
+        Op::VirtSort => isize::from(scroll_virt(comp, ScrollVirt::Sort, 0) != 0),
+        Op::VirtNotifyScrollChange => z(scroll_virt(comp, ScrollVirt::NotifyScrollChange, isize::from(a != 0))),
+        Op::ScrollerNotify => z(scroll_virt(a, ScrollVirt::NotifyScrollChange, isize::from(b != 0))),
+        // `ScrollSizeChanged()`: empty in ScrollArea, overridden by none
+        Op::VirtScrollSizeChanged => 0,
+        // `Virtual08()`, `a->MouseWheel(b)`, `Container::Paint(*a)` (the scroll area's base)
+        Op::VirtSizeChanged => z(kc(comp, KC::SizeChanged, 0, 0, 0)),
+        Op::AreaMouseWheel => isize::from(kc(a, KC::MouseWheel, b, 0, 0) != 0),
+        // SAFETY: the game's live component
+        Op::ContainerPaint => z(unsafe { crate::compobj::ee_won_comp_base(comp as *mut c_void, KC::Paint, a, 0, 0) }),
+        // `SetCursor(CursorOf(a))`, `SetCursor(GetDefaultCursor())`, `RemoveChild(a)` (the lists' and the header's)
+        Op::SetCursor => z(kc(comp, KC::SetCursor, crate::guihost::ee_won_gui_cursor(a), 0, 0)),
+        Op::SetCursorDefault => z(kc(comp, KC::SetCursor, kc(comp, KC::DefaultCursor, 0, 0, 0), 0, 0)),
+        Op::RemoveChild => z(kc(comp, KC::RemoveChild, a, 0, 0)),
+        // `((Container*)a)->Fn2F6140(b, 3, a, 0, 0, 0, 0, 0)`: the splitter's drag handle laid over its container (a
+        // Rust-made instruction the container keeps, group 0)
+        Op::ChildLayoutDrag => {
+            let init = crate::layoutobj::ee_won_layout_init_child(3, b as _, a as _, 0, 0, 0, 0);
+            // SAFETY: a live record; the container's live Rust container and the new instruction's own
+            unsafe {
+                let l = crate::layoutobj::ee_won_layout_rc(&init) as isize;
+                let ct = crate::compmem::get(a).ct as *const crate::ctobj::EeWonContainer;
+                let call = crate::layoutobj::EeWonLayoutMgrCall::AddChildLayout;
+                crate::ctobj::ee_won_ct_layout_call(ct, call, l, crate::layoutobj::rc_lay(l) as isize, 0)
+            };
+            0
+        }
         _ => return None,
     })
+}
+
+/// The scroll family's virtuals (the C++ ScrollArea's, ListArea's and Scroller's until R6 WON GUI round 48).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScrollVirt {
+    AdjustPosition,
+    ScrollPaint,
+    NotifyMouseItemGone,
+    ListSelChangedHook,
+    Sort,
+    NotifyScrollChange,
+}
+
+/// The virtual `v` on the game's widget `c` (`a` its one argument): the override of its most derived class, the
+/// classes being its Rust objects. ScrollArea: AdjustPosition (its pane's); ListArea (TreeArea, PopupMenu): every
+/// one but NotifyScrollChange; MultiListArea: AdjustPosition, ScrollPaint, NotifyMouseItemGone; TextArea:
+/// AdjustPosition, ScrollPaint; TreeArea: NotifyMouseItemGone, Sort (false); PopupMenu: ListSelChangedHook;
+/// ScrollbarScroller (every scroller): NotifyScrollChange. The others are the bases' empty bodies.
+fn scroll_virt(c: isize, v: ScrollVirt, a: isize) -> isize {
+    use crate::listobj::{EeWonList, EeWonListCall as L};
+    use crate::multiobj::{EeWonMulti, EeWonMultiCall as M};
+    use ScrollVirt as V;
+    if c == 0 {
+        return 0;
+    }
+    let multi = obj::<EeWonMulti>(c, G::Multi);
+    let list = obj::<EeWonList>(c, G::List);
+    match v {
+        V::AdjustPosition | V::ScrollPaint => {
+            let adjust = v == V::AdjustPosition;
+            if let Some(m) = multi {
+                return m.call(if adjust { M::AdjustPosition } else { M::ScrollPaint }, a, 0, 0);
+            }
+            if let Some(t) = obj::<crate::textobj::EeWonText>(c, G::Text) {
+                use crate::textobj::EeWonTextCall as T;
+                return t.call(if adjust { T::AdjustPosition } else { T::ScrollPaint }, a, 0, 0);
+            }
+            if let Some(l) = list {
+                return l.call(if adjust { L::AdjustPosition } else { L::ScrollPaint }, a, 0, 0);
+            }
+            match obj::<crate::paneobj::EeWonScrollPane>(c, G::Pane) {
+                Some(p) if adjust => p.call(crate::paneobj::EeWonPaneCall::AdjustPosition, a, 0, 0),
+                _ => 0,
+            }
+        }
+        V::NotifyMouseItemGone => {
+            if let Some(m) = multi {
+                return m.call(M::NotifyMouseItemGone, 0, 0, 0);
+            }
+            if let Some(t) = obj::<crate::treeobj::EeWonTree>(c, G::Tree) {
+                return t.call(crate::treeobj::EeWonTreeCall::NotifyMouseItemGone, 0, 0, 0);
+            }
+            list.map_or(0, |l| l.call(L::NotifyMouseItemGone, 0, 0, 0))
+        }
+        V::ListSelChangedHook => obj::<crate::menuobj::EeWonMenu>(c, G::Menu)
+            .map_or(0, |m| m.call(crate::menuobj::EeWonMenuCall::ListSelChangedHook, 0, 0, 0)),
+        V::Sort => {
+            if !find(c, G::Tree).is_null() {
+                return 0;
+            }
+            list.map_or(0, |l| l.call(L::Sort, 0, 0, 0))
+        }
+        V::NotifyScrollChange => obj::<crate::scrollerobj::EeWonScroller>(c, G::Scroller)
+            .map_or(0, |s| s.call(crate::scrollerobj::EeWonScrollerCall::NotifyScrollChange, a, 0, 0)),
+    }
 }
 
 /// The game's member offsets handed to the objects that read the C++ members in place (R6 WON GUI round 46: what
@@ -417,7 +524,8 @@ pub(crate) fn skin_op(me: isize, w: isize, b: isize, c: isize, _d: isize) -> Opt
 /// An image's width and height (`Image::GetWidth()`, `GetHeight()`: the Rust image's, as unsigned shorts).
 fn image_size(image: isize) -> (i32, i32) {
     // SAFETY: a live image handle: its Rust image at its offset
-    let r = unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
+    let r =
+        unsafe { *((image as usize + crate::imgobj::EE_WON_IMAGE_RUST_AT) as *const *const crate::imgobj::EeWonImage) };
     // SAFETY: the handle's live Rust image
     match unsafe { r.as_ref() } {
         Some(i) => (i.width() as u16 as i32, i.height() as u16 as i32),
@@ -428,7 +536,9 @@ fn image_size(image: isize) -> (i32, i32) {
 /// Runs a draw plan on the Graphics `g` with `slots`.
 fn draw(g: isize, ops: &[crate::guidraw::EeWonDrawOp], slots: &crate::gfxrun::EeWonDrawSlots) {
     // SAFETY: the paint's live Graphics (a Graphics is gfxrun.rs's record), the plan and its slots
-    unsafe { crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, ops.as_ptr(), ops.len(), slots) };
+    unsafe {
+        crate::gfxrun::ee_won_graphics_draw(g as *mut crate::gfxrun::EeWonGraphics, ops.as_ptr(), ops.len(), slots)
+    };
 }
 
 /// ImageComponent's GetDesiredSize (the image's size, 10 x 10 without one) and Paint (the base's, then the image
@@ -492,7 +602,11 @@ pub(crate) unsafe extern "C" fn rect_layer(
     // SAFETY: the layer's live rectangle component: its two ints after Component's
     let (solid, outline) = unsafe { (*((c as usize + at) as *const i32), *((c as usize + at + 4) as *const i32)) };
     let r = crate::compmem::get(c).bounds;
-    draw(a, &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height), &crate::gfxrun::EeWonDrawSlots::default());
+    draw(
+        a,
+        &crate::guidraw::rectangle_paint(solid, outline, r.width, r.height),
+        &crate::gfxrun::EeWonDrawSlots::default(),
+    );
     0
 }
 
@@ -536,7 +650,8 @@ small_layer!(tip_layer, |me, k, a| {
 small_layer!(viewport_layer, |me, k, a| {
     let ct = crate::compmem::get(me as isize).ct as *const crate::ctobj::EeWonContainer;
     // SAFETY: the viewport's live container
-    let call = |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
+    let call =
+        |c: crate::ctobj::EeWonCtCall, x: isize, y: isize| unsafe { crate::ctobj::ee_won_ct_call(ct, c, x, y, 0) };
     match k {
         KC::SetCursor => {
             let area = call(crate::ctobj::EeWonCtCall::GetField, crate::ctobj::EeWonCtField::ViewportArea as isize, 0);

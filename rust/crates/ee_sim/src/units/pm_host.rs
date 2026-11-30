@@ -741,7 +741,7 @@ impl FlightHost for Game {
 /// `kUnitTypeMeteor` (ee/EEUnitClassIDs.h)
 const UNIT_TYPE_METEOR: u64 = 0x325;
 
-/// `kHeightEpsilon` (EECPEngineHelpers.cpp)
+/// `kHeightEpsilon` (ee/EEGlobalConstants.h)
 const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.

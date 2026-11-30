@@ -59,7 +59,6 @@
 #include "ee/EmpireEarth.h"
 #include "ee/EECommunications.h"
 #include "ee/EEGameOptions.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EERandomMapGenerators.h"
 #include "ee/EEGamePreferences.h"
@@ -81,7 +80,7 @@
 #include "ee/wonapi/WONLobbyResource.h"
 #include "ee/wonapi/WONLobbyGUI.h"
 #include "ee/wonapi/WONLobbyPlatform.h"
-#include "ee/RTSGraphics.h"
+#include "ee/EEGraphics.h"
 #include "platform/PlatWindow.h"
 #include "ee/wonapi/EELobbyGameCode.h"
 #include "ee/wonapi/WONLobbyRoomServer.h"
@@ -316,7 +315,7 @@ static void EELobbyForwardEvent(const PlatInputEvent& inEvent) { EEUserInterface
 // lobby surface (the back buffer's size), so the original's title, icon and owner window are gone
 void EELobbyOpen() { Glue(GL::Open); }
 
-// port: the lobby's frame for RTSGraphics::RenderLobby (RTSGraphics.h). The caller holds EELobbyLock, under which
+// port: the lobby's frame for RTSGraphics::RenderLobby (EEGraphics.h). The caller holds EELobbyLock, under which
 // EELobbyShow and EELobbyHide change gEELobbyShown (and EELobbyClose hides before it lets the manager go), so the
 // manager outlives every locked frame.
 bool EELobbyLockFrame(const uint32_t*& outPixels, int& outWidth, int& outHeight, int& outPitch, int& outLogicalWidth,
