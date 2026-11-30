@@ -7,6 +7,18 @@
 #include <stdint.h>
 #include <stddef.h>
 
+/// `EEGraphicObject` (the media table's).
+constexpr static const size_t EE_MEDIA_KIND_GRAPHIC = 0;
+
+/// `EESoundObject`.
+constexpr static const size_t EE_MEDIA_KIND_SOUND = 1;
+
+/// `EEMusicObject`.
+constexpr static const size_t EE_MEDIA_KIND_MUSIC = 2;
+
+/// `EEGraphicEffect`.
+constexpr static const size_t EE_MEDIA_KIND_EFFECT = 3;
+
 /// The media objects' calls (p: the object a call names).
 enum class EePreloadMediaCpp : uint32_t {
   /// `fprintf(*(FSFileSpec*)p, "%s", a0)`
@@ -149,6 +161,14 @@ enum class EePreloadMediaCpp : uint32_t {
 /// The text sink the C++ fills (`ee_preload_media_text_push`).
 struct EePreloadMediaText;
 
+/// The media kinds' C++ loads (`EEDataPreLoading.cpp` registers them): each `inLoad ? LoadMedia() : UnloadMedia()`
+/// on the object whose `EEMedia` base `media` is (the C++ cast finds the object).
+struct EeMediaCppCalls {
+  long (*graphic)(void *media, bool load);
+  long (*music)(void *media, bool load);
+  long (*effect)(void *media, bool load);
+};
+
 extern "C" {
 
 /// Appends `length` bytes to a sink.
@@ -217,6 +237,20 @@ long ee_preload_music_load_score(void *song);
 /// # Safety
 /// As [`ee_preload_music_load_score`].
 long ee_preload_music_unload_score(void *song);
+
+/// The media kinds' C++ loads, registered once at static initialization.
+///
+/// # Safety
+/// `calls` lives as long as the program.
+void ee_media_register(const EeMediaCppCalls *calls);
+
+/// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
+/// member); a sound's is Rust (its `EEMedia` is its first base: the same address), the others the registered C++.
+///
+/// # Safety
+/// `media` is a live `EEMedia` of a registered kind.
+long ee_media_load(void *media,
+                   bool load);
 
 }  // extern "C"
 

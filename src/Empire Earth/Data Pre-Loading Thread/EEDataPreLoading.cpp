@@ -160,11 +160,11 @@ void EEGraphicEffect::SortMediaByKind()
     ee_gfx_geffect_sort_media(reinterpret_cast<void* const*>(gMediaTable.data()), gMediaTable.size());
 }
 
-// The graphics' loads (their EEMedia virtuals) for geffect_table.rs (an effect's EEGraphicObject is its first base,
-// EEMedia, at the same address)
+// The graphics' loads for geffect_table.rs (an effect's EEGraphicObject is its first base, EEMedia, at the same
+// address)
 static const EeGfxGeffectHost kGeffectHost = {
-    [](void* inMedia) { static_cast<EEMedia*>(inMedia)->LoadMedia(); },
-    [](void* inMedia) { static_cast<EEMedia*>(inMedia)->UnloadMedia(); },
+    [](void* inMedia) { static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia))->LoadMedia(); },
+    [](void* inMedia) { static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia))->UnloadMedia(); },
 };
 
 // Loads the effect's graphic (or every graphic of its kind) and its linked effects; on demand, records it as
@@ -289,6 +289,14 @@ long EEGraphicObject::UnloadMedia()
     return 0;
 }
 
+// EEMedia's kinds' C++ bodies (preload_media.rs ee_media_load matches the kind; a sound's is Rust)
+static const EeMediaCppCalls kMediaCppCalls = {
+    [](void* inMedia, bool inLoad) -> long { EEGraphicObject* theObject = static_cast<EEGraphicObject*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theObject->LoadMedia() : theObject->UnloadMedia(); },
+    [](void* inMedia, bool inLoad) -> long { EEMusicObject* theSong = static_cast<EEMusicObject*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theSong->LoadMedia() : theSong->UnloadMedia(); },
+    [](void* inMedia, bool inLoad) -> long { EEGraphicEffect* theEffect = static_cast<EEGraphicEffect*>(static_cast<EEMedia*>(inMedia)); return inLoad ? theEffect->LoadMedia() : theEffect->UnloadMedia(); },
+};
+static const bool kMediaCppCallsRegistered = (ee_media_register(&kMediaCppCalls), true);
+
 // The tag points' geometry and the scale (ee_gfx tags.rs), over the Rust layouts
 static_assert(sizeof(EETagPoint) == sizeof(EeGfxTagPoint) && sizeof(EETagPointList) == sizeof(EeGfxTagList), "tags.rs");
 static_assert(sizeof(GETransformation) == sizeof(EeGeTransformation) && sizeof(GE3DPoint) == sizeof(EeGe3DPoint), "GE");
@@ -309,7 +317,7 @@ URandomIntegers gMusicRandom;
 
 // Creates an unloaded song from its record (name + ".sgt", reverb, epochs; the space epoch copies nano's flag: the
 // record and its copy are ee_data tables.rs')
-EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EeDataMediaUse()
+EEMusicObject::EEMusicObject(const unsigned char* inRecord) : EEMedia(EE_MEDIA_KIND_MUSIC), EeDataMediaUse()
 {
     UString theName;
     EEDbCopyName(theName, ee_data_music_from_record(inRecord, this));
@@ -379,7 +387,7 @@ extern "C" int64_t ee_preload_mediacpp(EePreloadMediaCpp inOp, uintptr_t p, cons
         break;
     case O::MediaTableLen: return (int64_t)gMediaTable.size();
     case O::MediaTableAt: return (int64_t)(intptr_t)gMediaTable[(size_t)a[0]];
-    case O::MediaTableDelete: delete gMediaTable[(size_t)a[0]];
+    case O::MediaTableDelete: delete static_cast<EEGraphicObject*>(gMediaTable[(size_t)a[0]]);
         break;
     case O::MediaTableClear: gMediaTable.resize(0);
         break;
