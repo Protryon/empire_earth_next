@@ -22,3 +22,11 @@ unsigned long GetTimeout() const { return ee_won_asyncop_timeout(this->mOp); }
 uint32_t GetStartTime() const { return ee_won_asyncop_start_time(this->mOp); }
 // the time before the time-out; 0 for async runs or once it passed (0x29f700)
 unsigned long TimeLeft() { return ee_won_asyncop_time_left(this->mOp); }
+// the virtual hooks the drivers' subclasses override, cut from ee/wonapi/WONRouting.h in R6 WON lobby and network
+// round 45: the game's classes override none, and its tables run them as a Rust match over the classes
+// (ee_won_net virt.rs); the drivers' tables call these (won_drv_Routing_hooks.inl)
+    virtual void RunHook() {}
+    virtual void CleanupHook() {}
+    virtual bool CallbackHook(AsyncOp*,int) { return false; } // a tracked sub-op completed (2accc0: ignored)
+    // (: AsyncOp's own vtable 0x84c834 has these three slots only; SocketOp and RoutingOp each introduce their
+    // +0x0c/+0x10/+0x14: SocketOp's +0x14 returns 0, AcceptOp's a new AcceptOp; RoutingOp's +0x14 is GetType)

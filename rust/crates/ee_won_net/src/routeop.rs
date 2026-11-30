@@ -1252,6 +1252,7 @@ pub extern "C" fn ee_won_routeop_new(ty: i32) -> *mut EeWonRouteOp {
 #[no_mangle]
 pub unsafe extern "C" fn ee_won_routeop_free(op: *mut EeWonRouteOp) {
     if !op.is_null() {
+        crate::objreg::leave(op as *const std::ffi::c_void);
         // SAFETY: the contract
         let op = unsafe { Box::from_raw(op) };
         // a firewall check's listening socket (the member's reference; closed by the clean-up)

@@ -19,6 +19,9 @@ extern "C" {
 /// A new, empty list (shuffling on).
 EeWonServerList *ee_won_ctx_new();
 
+/// [`ee_won_ctx_new`] for the C++ `ServerContext` `cpp` (its `RefCount*`), which the look-up finds it by (objreg.rs).
+EeWonServerList *ee_won_ctx_new_for(void *cpp);
+
 /// # Safety
 /// `c` came from [`ee_won_ctx_new`] (or is NULL) and is not used after.
 void ee_won_ctx_free(EeWonServerList *c);

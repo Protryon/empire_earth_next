@@ -628,7 +628,7 @@ struct RcLayout {
 }
 
 /// The kind of a Rust-made layout instruction (guistrobj.rs's free).
-pub const EE_WON_RC_LAYOUT: u32 = 12;
+pub const EE_WON_RC_LAYOUT: u32 = ee_won_net::rckind::EeWonRcKind::Layout.raw();
 /// Where the C++ `ChildLayoutInstructionBase` keeps its instruction (`mLay`).
 pub const EE_WON_LAYOUT_RC_LAY_AT: usize = 16;
 const _: () = assert!(std::mem::offset_of!(RcLayout, lay) == EE_WON_LAYOUT_RC_LAY_AT);

@@ -7,10 +7,6 @@
 #include <stdint.h>
 #include <stddef.h>
 
-/// The kind of a Rust-made RefCount that is a listener (guistrobj.rs's texts are 0, wmobj.rs's events 1, soundobj.rs's
-/// sounds 2, wrapobj.rs's wrapped texts 3).
-constexpr static const uint32_t EE_WON_RC_LISTENER = 4;
-
 extern "C" {
 
 /// `new ComponentListenerComp(comp)`: a listener that hands the events on to the component (no reference yet).
