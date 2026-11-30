@@ -18,7 +18,12 @@ public:
     // 0x27d187 (UIControlsTable's user-defined control factory passes itself first)
     EECBUIListBox(UIControlsTable& inTable, unsigned long inId, std::vector<UWideString>& inData, GEFont* inFont,
                   const GERectangle& inRectangle, UIForm* inForm, unsigned long inIndex,
-                  unsigned long inBorderThickness, bool inIsTabable);
+                  unsigned long inBorderThickness, bool inIsTabable)
+        : UILBString(inId, inData, inFont, true, inRectangle, inForm, inIndex, inBorderThickness,
+                     EeUiListKind::CivBuilder)
+    {
+        ee_screens_cbb_construct((uintptr_t)&inTable, (uintptr_t)static_cast<UIControl*>(this), inIsTabable);
+    }
     ~EECBUIListBox() { ee_screens_cbb_destroy((uintptr_t)static_cast<UIControl*>(this)); }
 
     // the civilization's own upgrades at their refunds (the predefined civilizations' form's statistics)

@@ -202,7 +202,9 @@ pub fn dump_state(path: &str) {
         o.push(&s);
     }
     dump_players(&mut o);
-    o.cpp(O::DmCpDump, 0); // the "ai" parts per player and the computer players' timers
+    // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
+    // SAFETY: the simulation thread's dump, the world live
+    o.push(&String::from_utf8_lossy(&unsafe { ee_sim::ai::next_game::trace::out_of_synch_dump() }));
     o.cpp(O::DmPathDump, 0); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {

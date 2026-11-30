@@ -1538,7 +1538,7 @@ unsafe fn world_player(index: u64) -> u64 {
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object (the other unit: the unit itself for 0).
-pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Option<i64> {
+pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let l = layout();
@@ -1547,6 +1547,18 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
     // SAFETY: the host's contract: each statement reads or writes a member of live objects, as its C++ did
     let v = unsafe {
         match op {
+            // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
+            // (player/tech round 8; was EECPNextUnits.cpp's)
+            EE_UNITS_EU_ON_DEALT => {
+                let cp = (*crate::world::player_fields::objects_of(world_player(b as u64))).mComputerPlayer as u64;
+                if cp != 0 {
+                    let state = (*crate::cp::objects::objects_of(cp)).mUnitsState;
+                    if !state.is_null() && unit != 0 {
+                        crate::ai::units_bind::ee_ai_units_on_dealt(state, cp as usize as _, c as c_long, unit);
+                    }
+                }
+                0
+            }
             // units round 16 (fork C): the air traffic's tile distance (`theOther`: `a`, else the unit)
             EE_UNITS_EU_TILE_DISTANCE_SQUARED => {
                 i64::from(atc::ee_units_atc_tile_distance_squared(p(unit), p(o.0)).to_bits())
@@ -1577,10 +1589,10 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
                 }
             }
             EE_UNITS_EU_SET_TILE => {
-                *at::<usize>(unit, l.unit_tile()) = map_tile(b, _c) as usize;
+                *at::<usize>(unit, l.unit_tile()) = map_tile(b, c) as usize;
                 0
             }
-            EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, _c) != 0),
+            EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(map_tile(b, c) != 0),
             EE_UNITS_EU_TERRAIN_OF => long(*at::<c_long>(word(o.0, l.unit_tile()), l.tile_terrain_type)),
             // units round 14: EEComplexUnit::ApplyMorale (the formula's CBMO record as the C++ made it)
             EE_UNITS_EU_APPLY_MORALE => {
@@ -1599,7 +1611,7 @@ pub(crate) unsafe fn eu_view(op: i32, unit: u64, a: u64, b: i64, _c: i64) -> Opt
             EE_UNITS_EU_HIT_FORMULA => {
                 let input = crate::combat::EeCombatHitPointsIn {
                     hit_points: b as i32,
-                    damage: _c as i32,
+                    damage: c as i32,
                     max_hit_points: long((*u.stats()).mMaxHitPoints) as i32,
                 };
                 let out = crate::combat::captured::ee_combat_hit_points_captured(&input);

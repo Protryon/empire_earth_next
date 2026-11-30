@@ -9,6 +9,7 @@
 #include <vector>
 #include "rust/game/screens.h"
 #include "rust/sim/tech.h"
+#include "ee/EERules.h"   // the constructor binds the rules
 class FSFile;
 
 #include "ee/EECivUpgrade.h"   // EECivUpgrade: (category << 16) | level
@@ -38,7 +39,8 @@ class EECivilizationManager {
 public:
     // Reads the categories, then appends the civ powers' category (civbuilder.yaml's powers_category)
     long Load(FSFile* inFile) { return ee_screens_civm_load((uintptr_t)inFile, 0); } // original-backed 0x281514; caller1414a3, FSFile IO proof
-    EECivilizationManager();
+    // Creates the civilization manager (the tables are Rust's: it binds the game's rules for them)
+    EECivilizationManager() { ee_tech_civ_bind_rules(EEGetRules().RustRules()); }
     virtual ~EECivilizationManager() {}
     const EECivilizationEntry& GetCivilization(unsigned long inIndex)
     {
@@ -53,7 +55,7 @@ public:
 extern EECivilizationManager gCivilizationManager;
 // EECivilizationManager.cpp's init-chain string, read by the civilization file unit (0x27fdfe..; extern, so the
 // definition has external linkage; the other, kCivKey 0x5654d0 ".civ", is civ_load.rs')
-extern const UString kCivilizationsKey;     // 0x5654c0 "Civilizations"
+inline const UString kCivilizationsKey("Civilizations");     // 0x5654c0
 
 // Civilization Builder helpers (cdecl; provisional names): 0x27ffc0 the civilizations'
 // directory (gStartupDirectory-based when inX); 0x280840 loads civilization inName from inDirectory (FSPath::FindFile

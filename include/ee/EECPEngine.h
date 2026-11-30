@@ -1,6 +1,6 @@
 // The computer player's engine, chosen per computer seat (docs/AI_LUA_PLAN.md §5 S0, "AI manifest"). New in this
 // port (no original address). The manifest, the choices, the resolve, the folder's hash and the log are Rust's
-// (ee_game cp_engine.rs, since the game's leaves round 1); the seats' functions are EECPNext.cpp's.
+// (ee_game cp_engine.rs, since the game's leaves round 1); the seats' functions are Rust (ee_game ai_host.rs).
 //
 // The lobby's choices for a computer slot (EEGameOptionsPlayer::mEngine, an index; the EEMPlayerInformation field
 // kPlayerInfoEngine carries it to every peer): 0 Classic (the manifest's "classic" AI), 1 random, 2 + k the AI
@@ -25,7 +25,6 @@
 #include <string>
 
 #include "rust/game/cp_engine.h"
-#include "ee/EECPNext.h"   // EECPNextAI
 
 class EEComputerPlayer;
 
@@ -38,39 +37,8 @@ class EEComputerPlayer;
 // lobby's Classic plays it)
 typedef EeCpAiEntry EECPAIEntry;
 inline std::string EECPAIText(const uint8_t* inText, size_t inLength) { return std::string((const char*)inText, inLength); }
-inline std::string EECPAIID(const EECPAIEntry* inAI) { return EECPAIText(inAI->id, inAI->id_len); }
 
-inline const EECPAIEntry* EECPAIByID(const std::string& inID)                  // NULL: not in the manifest
-{
-    return ee_cp_engine_by_id((const uint8_t*)inID.data(), inID.size());
-}
-
-// a log line "EE-AI engine <text>" (the debug output, the game log when open, EE-SIM's stderr)
-template <class... A> inline void EECPEngineLog(const char* inFormat, A... inArguments)
-{
-    char theText[900];
-    snprintf(theText, sizeof(theText), inFormat, inArguments...);
-    ee_cp_engine_log(theText);
-}
-
-// the computer player's engine: kEECPEngineClassic or kEECPEngineNext
-long EECPEngine(const EEComputerPlayer* inPlayer);
-// the next engine's AI id of a computer player ("" none)
-inline std::string EECPEngineAI(const EEComputerPlayer* inPlayer)
-{
-    return EECPEngine(inPlayer) != kEECPEngineNext ? std::string() : EECPNextAI(inPlayer);
-}
-// what it plays: its AI's id ("none": a seat without one; the trace and the game log's engine=)
-inline std::string EECPEngineName(const EEComputerPlayer* inPlayer)
-{
-    return EECPEngineAI(inPlayer).empty() ? std::string("none") : EECPEngineAI(inPlayer);
-}
-// whether the seat's AI declares "sees_all" in the manifest (false for the classic and every other seat)
-bool EECPEngineSeesAll(const EEComputerPlayer* inPlayer);
-// whether the seat's AI declares "fills_garrison" in the manifest (false for the classic and every other seat)
-bool EECPEngineFillsGarrison(const EEComputerPlayer* inPlayer);
-// gives a computer player its AI from a resolved choice (classic or 2 + k; none: the seat stands idle)
-void EECPEngineSet(EEComputerPlayer* inPlayer, unsigned long inChoice);
-
+// (the seats' engine, its AI, sees_all, fills_garrison and the AI from a lobby choice: ee_game ai_host.rs and
+// ee_sim next_game.rs; the log line: ee_cp_engine_log)
 
 #endif

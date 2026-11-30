@@ -18140,6 +18140,16 @@ void ee_screens_civc_load(const char *name,
 /// CVAF (`player` the `EEPlayer*`).
 void ee_screens_civc_apply_file(const char *name, size_t player, long result);
 
+/// `civh_variant_factor` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+float ee_screenscpp_civh_variant_factor(int64_t kind);
+
+/// `civl_open` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_open(size_t s);
+
+/// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
+int32_t ee_screenscpp_civl_length(size_t s,
+                                  unsigned long *out);
+
 /// `EECBUIListBox::~EECBUIListBox`: the list's state dropped.
 void ee_screens_cbb_destroy(size_t list);
 
