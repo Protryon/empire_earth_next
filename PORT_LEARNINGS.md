@@ -44651,3 +44651,38 @@ WindowManager.cpp (913 lines): the C++ objects' makers (windows, display context
 - Merging origin/rust: files the lanes edit with mixed CRLF/LF lines conflicted whole-file; a three-way merge of the
   three versions with the CRs stripped (`git merge-file`, then the theirs side's line ending) resolved them. Check
   the result against the side that deleted a section: one merge-file result kept a deleted section's lines.
+
+## R6 WON lobby and network, round 45: the op, socket and routing classes devirtualized in the game, the RefCount kinds one enum, two hosts' Rust-reachable cases in Rust (ee_won_net virt.rs, objreg.rs, rckind.rs; ee_won_lobby ctlgame.rs; ee_game won_glue.rs host; branch rust-wonnet45, forks rust-wonnet45-a, -b, -c, 2026-11-30)
+
+- **A game class's virtual nobody overrides is a Rust match.** The game overrides none of AsyncOp's, SocketOp's,
+  the UDP ops', the sockets' or RoutingConnection's hooks (LobbyLanSocket only `Duplicate`): WonHooks' tables call
+  ee_won_net virt.rs, which matches over the class and runs the Rust body the C++ virtual forwarded to. The drivers
+  subclass these classes heavily, so their virtual methods moved to tests/won/drv (`won_drv_Routing_hooks.inl`,
+  `EE_WON_VIRT`): the drivers' tables still dispatch, the goldens unchanged. A table entry only a driver needs is
+  NULL in the game (`EE_WON_DRV_FN`).
+- **The RTTI look-up is a registry, not a cast.** CoreObjectOf's `dynamic_cast`s (C++ object -> its Rust object of a
+  class) became objreg.rs: each Rust object registers (C++ `RefCount*`, class) in its maker and leaves at its free;
+  two makers gained the C++ pointer (`ee_won_routeop_new_for`, `ee_won_ctx_new_for`). A mutex-guarded map lookup
+  replaces each cast. After this, the classes' remaining vtables are RefCount's destructor, the sockets' `Duplicate`
+  and the completions': the next step is the classes as Rust-made RefCounts.
+- **Rust-made RefCount kinds: one enum.** The GUI's kinds (0-11) and the network's (32) were constants in seven
+  modules of two crates kept apart by one assert (round 44's kind-6 clash). ee_won_net rckind.rs `EeWonRcKind` holds
+  them all, in the lower crate both read: a duplicate number is E0081, and compmade.rs asserts its classes equal
+  their kinds. The constants left the generated headers (no C++ read them).
+- **A process-wide state makes a test order-dependent.** `lobbyrun::exit_suspend_resume_start` failed when
+  `the_run_loop_and_its_status` ran first while lobbyprv.rs's tests had left a lobby: the run loop set the lobby's
+  run mode, and Exit with a run mode logs the window ops too. The helper now clears the lobby under the LOBBY lock.
+- **A host answered in Rust in front of the C++ one.** `ee_app_won_glue_set_game_host` installs won_glue.rs `host`
+  ahead of the C++ GlueHost: the Rust answers first, so the ops gluesplit.rs sends straight to the host are covered
+  too, and each case whose callee has a Rust form (Plat*, the input devices, the UI manager's direct.rs, the game
+  records, lobbyrun.rs with RunHost registered) is deleted from the C++. won_host_coverage.py reads the new functions.
+- **A fold is not a port.** Fork A deleted LobbyNetCtrlHost.cpp by moving its last 658 lines into WONLobbyPrv.cpp:
+  the file count drops, the lines barely (-117 with about 120 cases in Rust). What stays is C++ objects with no Rust
+  form (the saved game, the options' locks, the lobby window objects, gCommunications, the EEAction and UIEvent
+  subclasses, ReadBuffer/WriteBuffer with their exceptions) and classes with virtuals another lane owns.
+- **A one-line edit can turn a whole file's endings.** origin/rust's won_host_coverage.py came back CRLF; the merge
+  conflicted on every line. Resolve on the LF texts (both sides' entries) and keep the newer side's endings.
+- **A merge can break a fork's Rust while the C++ still links an old library.** origin/rust made lobbytext.rs's
+  re-export of `EE_WON_TEXT_ITEM_TEXT_AT` private; fork A's ctlgame.rs used it, so the merged tip's cargo build
+  failed (E0603) while build.py's log only lost its `exe:` lines and the sims ran the previous exe. Check the
+  builds' `exe: ok` lines before reading any run after a merge.
