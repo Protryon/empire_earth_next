@@ -905,8 +905,26 @@ pub extern "C" fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, l
                 for p in 1..num_players(w) {
                     use ee_sim::units::tile_sight_host as ts;
                     let pl = player(w, p) as u64;
-                    ts::ee_units_tile_sight_player(w as u64, ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN, 1, 0, pl, tile as u64, x as i64, y as i64);
-                    ts::ee_units_tile_sight_player(w as u64, ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN, 0, 0, pl, tile as u64, -1, -1);
+                    ts::ee_units_tile_sight_player(
+                        w as u64,
+                        ts::EE_UNITS_SIGHT_PLAYER_ADD_OWN,
+                        1,
+                        0,
+                        pl,
+                        tile as u64,
+                        x as i64,
+                        y as i64,
+                    );
+                    ts::ee_units_tile_sight_player(
+                        w as u64,
+                        ts::EE_UNITS_SIGHT_PLAYER_REMOVE_OWN,
+                        0,
+                        0,
+                        pl,
+                        tile as u64,
+                        -1,
+                        -1,
+                    );
                 }
                 x += 1;
             }

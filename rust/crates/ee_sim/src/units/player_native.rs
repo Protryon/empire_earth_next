@@ -405,7 +405,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     let (x, y) = crate::world::UnitView::of(&t, a)?.tile_xy();
                     let time = crate::world::WorldView::global(&t)?.game_time();
                     drop(t);
-                    crate::units::player_lists::ee_units_off_map((*o).mLists, 0, a, x as c_long, y as c_long, time as c_ulong);
+                    crate::units::player_lists::ee_units_off_map(
+                        (*o).mLists,
+                        0,
+                        a,
+                        x as c_long,
+                        y as c_long,
+                        time as c_ulong,
+                    );
                 }
             }
             _ => return None,
@@ -437,7 +444,12 @@ mod game_calls {
         #[link_name = "ee_rts_player_checksum"]
         pub(super) fn g_rts_player_checksum(player: *mut c_void, checksum: *mut c_void);
         #[link_name = "ee_gamecpp_tech_obj_cost"]
-        pub(super) fn g_gamecpp_tech_obj_cost(node: *mut c_void, resource: c_long, unit_class: c_long, scale: f32) -> c_long;
+        pub(super) fn g_gamecpp_tech_obj_cost(
+            node: *mut c_void,
+            resource: c_long,
+            unit_class: c_long,
+            scale: f32,
+        ) -> c_long;
         #[link_name = "ee_rts_player_add_unit"]
         pub(super) fn g_rts_player_add_unit(player: *mut c_void, unit: *mut c_void, keep_id: bool);
         #[link_name = "ee_gamecpp_world_activate"]
@@ -568,7 +580,13 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             pr::EE_UNITS_PLAYER_BODY_DROP_PATH => crate::units::waypoints::ee_units_waypoints_drop(a),
             pr::EE_UNITS_PLAYER_BODY_START_IDLE => {
                 // (kActionIdle)
-                crate::units::cu_body::game::ee_units_cu_body(crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION, av, 5000, 0, 0);
+                crate::units::cu_body::game::ee_units_cu_body(
+                    crate::units::cu_body::EE_UNITS_CU_DO_START_ACTION,
+                    av,
+                    5000,
+                    0,
+                    0,
+                );
             }
             pr::EE_UNITS_PLAYER_BODY_ACTION_CHANGED => {
                 let class = (*crate::units::rec::unit(a)).mUnitClass as *mut c_void;
@@ -624,7 +642,9 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 };
                 return Some(i64::from(g_screens_civm_has_power(p as usize, id)));
             }
-            EE_UNITS_PLAYER_ADD => crate::units::player_kind::ee_units_player_add_resource(pv, a0 as c_long, a1 as c_long),
+            EE_UNITS_PLAYER_ADD => {
+                crate::units::player_kind::ee_units_player_add_resource(pv, a0 as c_long, a1 as c_long)
+            }
             pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => g_rts_player_add_unit(pv, uv, a1 != 0),
             pu::EE_UNITS_PLAYER_ACTIVATE => g_gamecpp_world_activate(uv),
             pu::EE_UNITS_PLAYER_UNIT_PLACED => crate::units::player_kind::ee_units_player_unit_placed(pv, uv),
@@ -668,9 +688,12 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             EE_UNITS_PLAYER_X_FOREST_REMOVE => {
                 crate::astar::cm_queries::ee_astar_cmq_remove_forest_tile(crate::astar::world_view::cm_ptr(), a0)
             }
-            crate::units::player_areas::EE_UNITS_PLAYER_TOWN_UNIT => return Some(i64::from(g_cp_town_is_town_unit(a0))),
+            crate::units::player_areas::EE_UNITS_PLAYER_TOWN_UNIT => {
+                return Some(i64::from(g_cp_town_is_town_unit(a0)))
+            }
             EE_UNITS_PLAYER_X_CLASS_POPULATION => {
-                let class = (a0 as usize + layout().unit_class_fields as usize) as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
+                let class = (a0 as usize + layout().unit_class_fields as usize)
+                    as *const crate::world::unit_class_fields::EeUnitsUnitClassFields;
                 return Some((*class).mWeight as i64);
             }
             EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => {
@@ -693,7 +716,7 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
             EE_UNITS_PLAYER_X_FIND_AREA_TILE => {
                 // the unit chain's tile (x low, y high) as the host's point (x high, y low)
                 let t = unit_call(vc::EE_UNITS_VC_FIND_AREA_TILE, a0, 1, 1) as u64;
-                return Some(((t << 32) | (t >> 32)) as i64);
+                return Some(t.rotate_left(32) as i64);
             }
             EE_UNITS_PLAYER_X_LAST_FLOOR_X | EE_UNITS_PLAYER_X_LAST_FLOOR_Y => {
                 let at = (*complex(a0)).mLastMapPosition;
@@ -1168,7 +1191,10 @@ pub unsafe fn tick(
                     0
                 } else {
                     let a = io.i as c_ulong as i32 as i64;
-                    i32::from(ee_units_player_econ(&refs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT, null, a, 0, 0, 0, 0, 0.0, null) != 0)
+                    i32::from(
+                        ee_units_player_econ(&refs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT, null, a, 0, 0, 0, 0, 0.0, null)
+                            != 0,
+                    )
                 });
             }
             EE_UNITS_PLAYER_TICK_UNIT_SET_HIT_POINTS => {

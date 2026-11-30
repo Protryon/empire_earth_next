@@ -146,10 +146,13 @@ unsafe fn game_op(me: u64, op: i32, b_: u64, io: &mut EeCpPlaceIo) -> Option<i64
     unsafe {
         Some(match op {
             EE_CP_PLAYER_TEAM_WONDERS => b(g_gamecpp_wonder_enough(v[0] as usize)),
-            EE_CP_PLAYER_NODE_OBSOLETE => b(g_gamecpp_tech_obj_obsolete(g_gamecpp_tech_obj_get(tree(), v[0] as c_long))),
-            EE_CP_PLACE_HAS_PATHFINDING => {
-                b(g_screens_civm_has_power(me as usize, crate::tech_consts::EECivPowerID::kCivPowerPathfinding as c_long))
+            EE_CP_PLAYER_NODE_OBSOLETE => {
+                b(g_gamecpp_tech_obj_obsolete(g_gamecpp_tech_obj_get(tree(), v[0] as c_long)))
             }
+            EE_CP_PLACE_HAS_PATHFINDING => b(g_screens_civm_has_power(
+                me as usize,
+                crate::tech_consts::EECivPowerID::kCivPowerPathfinding as c_long,
+            )),
             EE_CP_PLAYER_RESET_SOL => {
                 let t = tree() as *mut crate::tech::nodes::EeTechTreeFields;
                 (*crate::tech::tree_objects::tree_get(t, (*t).mCurrentEpoch)).mCurrentSOL = 0;
