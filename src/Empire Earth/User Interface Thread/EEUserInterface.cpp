@@ -223,7 +223,7 @@ extern "C" void ee_screenscpp_mb_cell_dereference() { EEScratch<GESurface*>(kScr
 extern "C" bool ee_screenscpp_mb_image() { return EEScratch<GESurface*>(kScratchMBImage) != NULL; }
 extern "C" void ee_screenscpp_mb_image_dereference() { EEScratch<GESurface*>(kScratchMBImage)->Dereference(); }
 extern "C" bool ee_screenscpp_mb_file() { return EEScratch<FSFileSpec*>(kScratchMBFile) != NULL; }
-extern "C" void ee_screenscpp_mb_file_delete() { delete EEScratch<FSFileSpec*>(kScratchMBFile); }
+extern "C" void ee_screenscpp_mb_file_delete() { FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile)); }
 #undef GB
 #undef GBB
 #undef MB
@@ -2002,7 +2002,7 @@ extern "C" uint64_t ee_screenscpp_ug_file_name_length(uintptr_t inFile)
 extern "C" uint64_t ee_screenscpp_ug_file_scenario_at(uintptr_t inFile)
 { return (uint64_t)reinterpret_cast<FSFile*>(inFile)->GetFile().Find(gScenarioExtension, 0); }
 extern "C" void ee_screenscpp_ug_post_load(bool inA, bool inB) { gDataPreLoading->PostLoadGame(inA, inB); }
-extern "C" void ee_screenscpp_ug_delete_file(uintptr_t inFile) { delete reinterpret_cast<FSFile*>(inFile); }
+extern "C" void ee_screenscpp_ug_delete_file(uintptr_t inFile) { FSDeleteFile(reinterpret_cast<FSFile*>(inFile)); }
 extern "C" void ee_screenscpp_ug_update_interface(uintptr_t inUi) { UG_UI(inUi)->UpdateInterface(); }
 extern "C" bool ee_screenscpp_ug_free_camera() { return gFreeCamera; }
 extern "C" bool ee_screenscpp_ug_sim_run() { return gPlatSimRun; }

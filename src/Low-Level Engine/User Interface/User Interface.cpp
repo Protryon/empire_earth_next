@@ -478,7 +478,7 @@ EE_UI_VOID(fl_path_release) { path->Dereference(); }
 extern "C" intptr_t ee_uicpp_fl_find_file(intptr_t inName, intptr_t inPath, FSFileSpec** outFile)
 { return reinterpret_cast<FSPath*>(inPath)->FindFile(UString(reinterpret_cast<const char*>(inName)), *outFile); }
 extern "C" intptr_t ee_uicpp_fl_file_delete(FSFileSpec* inFile) { return inFile->Delete(); }
-extern "C" void ee_uicpp_fl_file_free(FSFileSpec* inFile) { delete inFile; }
+extern "C" void ee_uicpp_fl_file_free(FSFileSpec* inFile) { FSDeleteFile(inFile); }
 #define FILE_LIST static_cast<UIFileListBox*>(inObj)
 #define FILE_COMBO static_cast<UIFileComboBox*>(inObj)
 static UWideString sFileLine;   // the combo box's appended line (its AppendLine takes a reference)
@@ -754,7 +754,7 @@ extern "C" void ee_uicpp_instance_dereference(uintptr_t inInstance)
 { reinterpret_cast<SESMInstanceNode*>(inInstance)->Dereference(); }
 extern "C" long ee_uicpp_db_find(uintptr_t inPath, uintptr_t inDirectory, EeUiShimText inName, uintptr_t* inFile)
 { return EEDbFindFile(reinterpret_cast<FSPath*>(inPath), *reinterpret_cast<const UString*>(inDirectory) + UIShimString(inName), *reinterpret_cast<FSFileSpec**>(inFile)); }
-extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { delete FILE_SPEC(inFile); }
+extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { FSDeleteFile(FILE_SPEC(inFile)); }
 
 // a call with a rectangle (GERectangle is the buffer's order: bottom, left, right, top) or two floats
 #define FORM reinterpret_cast<UIForm*>(a)

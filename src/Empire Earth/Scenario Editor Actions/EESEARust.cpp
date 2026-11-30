@@ -318,7 +318,7 @@ extern "C" intptr_t ee_screenscpp_seax(uint32_t inOp, void* p, void* q, float* t
     case EE_SCREENS_SEAX_SPEC_READ: static_cast<FSFileSpec*>(p)->Read(static_cast<unsigned char*>(q), (unsigned long)(uint32_t)i[0], sSeaxRead); return 0;
     case EE_SCREENS_SEAX_READ_COUNT: return (intptr_t)sSeaxRead;
     case EE_SCREENS_SEAX_SPEC_CLOSE: static_cast<FSFileSpec*>(p)->Close(); return 0;
-    case EE_SCREENS_SEAX_SPEC_DELETE: delete static_cast<FSFileSpec*>(p); return 0;
+    case EE_SCREENS_SEAX_SPEC_DELETE: FSDeleteFile(static_cast<FSFileSpec*>(p)); return 0;
     case EE_SCREENS_SEAX_EDIT_INT: return static_cast<UIEditBox*>(gUIManager->GetScenarioEditorForm()->GetControlById(i[0]))->GetTextAsInt(0);
     case EE_SCREENS_SEAX_CLASS: return (intptr_t)gUnitClassTable[i[0]];
     case EE_SCREENS_SEAX_CLASS_SMALL: return static_cast<EEUnitClass*>(p)->mTileSize <= 1 && !static_cast<EEUnitClass*>(p)->IsLandBuilding();
