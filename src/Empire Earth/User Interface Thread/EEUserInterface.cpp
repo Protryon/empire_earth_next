@@ -1623,23 +1623,40 @@ long EEUIFMGStatusButton::CopyData() { return (long)static_cast<EEUIFMainGame*>(
 // serve); their case ids and classes come from emulating the original dispatch. Unit flags: the exe module set.
 // Creates the game's UI manager: registers the control and form event factories (the game settings one
 // twice), loads the UI database and finds the main game form
-EEUIManager::EEUIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen,
-                         const UString& inUnused)
-    : UIManager(inRasterizer, gSoundManager, inNumberOfSurfaces, gTexturePixelDepth, gResource, inScreen)
+UIManager::UIManager(GERasterizer* inRasterizer, unsigned long inNumberOfSurfaces, unsigned long inScreen,
+                     const UString& inUnused)
+    : mRust(ee_ui_manager_new(this, ee_ui_manager_host, inRasterizer, gSoundManager, inNumberOfSurfaces,
+                              gTexturePixelDepth, gResource, inScreen))
 {
-    // (the original's one factory per form, registered campaign editor, chat log, civilization builder, game settings,
+    // (ee_ui_manager_start: Init's ops read the manager through the forwarders, so it runs after mRust is set; the
+    // original's one factory per form, registered campaign editor, chat log, civilization builder, game settings,
     // save/load, main game, main screen, post-game summary, scenario intro, scenario load, single player load, game
     // settings again, WON server select, debug sound: one Rust table in that order but WON's, whose ids are its own;
     // the port's controls, the forms, the music and the save form's event: ee_screens ui_manager.rs)
+    ee_ui_manager_start(this->mRust);
     ee_screens_ui_manager_new(this, EEUIManagerCall(this).Ptr());
 }
 
-// Destroys the UI manager and its scenario editor form
-EEUIManager::~EEUIManager()
+// Destroys the UI manager: its scenario editor form, its game members, then the Rust manager
+UIManager::~UIManager()
 {
     delete this->GetScenarioEditorForm();
     ee_screens_ui_manager_fields_drop(this);
+    ee_ui_manager_destroy(this->mRust);
 }
+
+// The game's members (once EEUIManager's overrides: CreateUserDefinedBackground 0x274564, CreateUserDefinedControl
+// 0x274647, CreateForm 0x274c94, UpdateKeyboard 0x2750a9, UpdateMouse 0x2751ab; ee_screens ui_manager_calls.rs and
+// ui_manager.rs; the original's keyboard and mouse first stopped a playing movie)
+UIBackground* UIManager::CreateUserDefinedBackground(const UIBackgroundTable& inTable)
+{ return reinterpret_cast<UIBackground*>(ee_screens_um_create_background((uintptr_t)this, (uintptr_t)&inTable)); }
+UIControl* UIManager::CreateUserDefinedControl(UIControlsTable& inTable)
+{ return reinterpret_cast<UIControl*>(ee_screens_um_create_control((uintptr_t)this, (uintptr_t)&inTable)); }
+UIForm* UIManager::CreateForm(const UIDbDataForms& inData)
+{ return reinterpret_cast<UIForm*>(ee_screens_um_create_form((uintptr_t)this, (uintptr_t)&inData)); }
+long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_keyboard(EEUIManagerCall(this).Ptr()); }
+long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
+{ return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
 
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
 // (EECreateGameSettingsEvent, EECreateSaveLoadEvent, EECreateDebugSoundEvent, EECreateCampaignEditorEvent,
@@ -1669,9 +1686,10 @@ extern "C" void ee_screenscpp_um_music(void* inCall)
 { static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->SetMusicVolume(!gGamePreferences.mSettings.mMusicEnabled ? 0.0f : gGamePreferences.mSettings.mMusicVolume); }
 extern "C" int64_t ee_screenscpp_um_citizens() { return gWorldTable.GetLongValue(kWorldStartingCitizensDefault); }
 extern "C" int64_t ee_screenscpp_um_base_keyboard(void* inCall)
-{ return EEUIManager::BaseKeyboard(static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)); }
+{ return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->Call(EeUiManagerCall::UpdateKeyboard); }
 extern "C" int64_t ee_screenscpp_um_base_mouse(void* inCall)
-{ return EEUIManager::BaseMouse(static_cast<EEUIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager), *static_cast<const GE2DPoint*>(static_cast<EEUIManagerCall*>(inCall)->mMouse)); }
+{ const GE2DPoint& m = *static_cast<const GE2DPoint*>(static_cast<EEUIManagerCall*>(inCall)->mMouse);
+  return static_cast<UIManager*>(static_cast<EEUIManagerCall*>(inCall)->mManager)->CallPoint(EeUiManagerCall::UpdateMouse, m.GetX(), m.GetY()); }
 
 // ---- the one-statement shims of ee_screens ui_manager_calls.rs (UI lane round 8): each one call, no logic
 #define UMCALL(x) (*reinterpret_cast<EEUIManagerCall*>(x))
@@ -1747,7 +1765,7 @@ extern "C" void ee_screenscpp_um_new_editor(uintptr_t inManager)
 { UMG(inManager)->mScenarioEditorForm = new EEUIFScenarioEditor(UMG(inManager)); }
 extern "C" void ee_screenscpp_um_delete_editor(uintptr_t inManager) { delete UMG(inManager)->GetScenarioEditorForm(); }
 extern "C" uintptr_t ee_screenscpp_um_base_create_form(uintptr_t inManager, uintptr_t inData)
-{ return (uintptr_t)static_cast<UIForm*>(UMG(inManager)->UIManager::CreateForm(*reinterpret_cast<const UIDbDataForms*>(inData))); }
+{ return (uintptr_t)new UIForm(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData), true); }
 extern "C" uintptr_t ee_screenscpp_um_new_main_game(uintptr_t inManager, uintptr_t inData)
 { return (uintptr_t)static_cast<UIForm*>(new EEUIFMainGame(UMG(inManager), *reinterpret_cast<const UIDbDataForms*>(inData))); }
 extern "C" uint32_t ee_screenscpp_bt_type(uintptr_t inTable) { return (uint32_t)UMBT(inTable).GetBackgroundType(); }
