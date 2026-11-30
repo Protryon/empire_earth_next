@@ -16744,9 +16744,6 @@ using EeUnitsEventsFn = int32_t(*)(EeUnitsPlayerEventList*,
                                    int32_t,
                                    const EeUnitsPlayerEvent*);
 
-/// The host: `(ctx, op, index, io) -> the operation's result`.
-using EeUnitsPlayerTickFn = int32_t(*)(void*, int32_t, uint32_t, EeUnitsPlayerSaveIo*);
-
 /// The host: `op(context, operation, a, b, io)` (`EE_UNITS_GOAL_HOST_*`).
 struct EeUnitsGoalHost {
   void *context;
@@ -19710,11 +19707,8 @@ int32_t ee_units_stats_save(const EeUnitsPlayerStats *s,
 /// `EEPlayer::UpdatePlayer` (see [`update_player`]).
 ///
 /// # Safety
-/// `rec` is the player's record (as [`update_player`]); `f` handles every operation with `ctx`.
-void ee_units_player_update(void *ctx,
-                            EeUnitsPlayerTickFn f,
-                            EeUnitsPlayerSaved *rec,
-                            EeUnitsPlayerFields *fields);
+/// `rec` is the player's record (as [`update_player`]), `fields` the same player's.
+void ee_units_player_update(EeUnitsPlayerSaved *rec, EeUnitsPlayerFields *fields);
 
 /// `EEPlayer::Reset`'s fields of the record (see [`reset`]).
 ///

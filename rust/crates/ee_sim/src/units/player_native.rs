@@ -498,6 +498,13 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     // SAFETY (every arm): the caller's contract: the statement's objects are live, as the C++ had them
     unsafe {
         match op {
+            EE_UNITS_PLAYER_BODY_EVENTS_CLEAR => {
+                let player = if b != 0 { p } else { 0 };
+                crate::units::player_events::player_call(p, player, crate::units::player_events::EE_UNITS_EVENTS_CLEAR, 0.0)?
+            }
+            EE_UNITS_PLAYER_BODY_EVENTS_REPAIR => {
+                crate::units::player_events::player_call(p, p, crate::units::player_events::EE_UNITS_EVENTS_REPAIR, 0.0)?
+            }
             EE_UNITS_PLAYER_BODY_UNIT_REFERENCE => crate::units::cu_fwd_view::unit_reference(a),
             EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(a),
             EE_UNITS_PLAYER_BODY_DOPPELGANGERS => {
@@ -666,6 +673,12 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 let refs = crate::units::player::refs_of(other)?;
                 let what = if op == EE_UNITS_PLAYER_X_SHARER_ADD { 1 } else { 2 };
                 crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
+            }
+            EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
+                use crate::units::player_events::{player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL};
+                let other = if a0 != 0 { a0 } else { p };
+                let what = if op == EE_UNITS_PLAYER_X_EVENTS_SHOW { EE_UNITS_EVENTS_SHOW_ALL } else { EE_UNITS_EVENTS_HIDE_ALL };
+                player_call(other, other, what, 0.0)?
             }
             EE_UNITS_PLAYER_X_COMPLEX_SIGHT_ON => {
                 unit_call(vc::EE_UNITS_VC_SIGHT_ON_HERE, complex_of(a0), 0, 0);
@@ -1177,6 +1190,15 @@ pub unsafe fn tick(
     unsafe {
         match op {
             EE_UNITS_PLAYER_TICK_X_VALIDATE_GROUPS => crate::units::group_host::ee_units_groups_player(pv, 4),
+            EE_UNITS_PLAYER_TICK_X_EVENTS => {
+                // `mEvents.TickEvents(gPhysics->mTickTime)`
+                let elapsed = {
+                    let t = WorldRead::begin();
+                    (*crate::world::WorldView::global(&t)?.physics()?.ptr()).mTickTime
+                };
+                let what = crate::units::player_events::EE_UNITS_EVENTS_TICK;
+                crate::units::player_events::player_call(p, p, what, elapsed)?
+            }
             // the queued improvements' apply and advance, a unit's hit points, whether the viewed units are only the
             // player's (were EEPlayerTickOperation's cases, player/tech round 10)
             EE_UNITS_PLAYER_TICK_QUEUED_APPLY | EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE => {
