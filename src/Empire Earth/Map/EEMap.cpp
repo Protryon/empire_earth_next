@@ -405,13 +405,21 @@ void EETile::ReleaseUnitListPool()
     gTileUnitListPool.Release();
 }
 
-// Releases a unit list node's unit reference and returns the node to the pool
-void EETile::FreeUnitNode(RTSTileUnitNode* inNode)
+// (RTSTUnitList's inline dtor, ??_G 0x121c4f)
+EETUnitList::~EETUnitList()
+{
+    if (this->mUnit)
+        this->mUnit->Dereference();
+}
+
+// EETile::FreeUnitNode 0x12122a (was the virtual +0x1c; ee_game rts tile.rs frees a tile's nodes through it):
+// releases a unit list node's unit reference and returns the node to the pool
+extern "C" void ee_rtstcpp_free_node(EETUnitList* inNode)
 {
     inNode->mUnit->Dereference();
     inNode->mUnit = NULL;
     inNode->mNext = NULL;
-    gTileUnitListPool.Delete((EETUnitList*)inNode);
+    gTileUnitListPool.Delete(inNode);
 }
 
 // Sizes the tile unit list pool (chunk size and chunk limit)
@@ -593,9 +601,8 @@ bool ee_rtsmapcpp_mesh_valid_point(EEMap* inMap, long inX, long inY) { return in
 void ee_rtsmapcpp_mesh_set_color(EEMap* inMap, long inX, long inY, unsigned char inIndex) { inMap->mTerrainMesh.SetColorFromColorTableIndex(inX, inY, inIndex); }
 }
 
-// RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the node's free
-// (a virtual: EETile returns it to its pool) and the unit list's members, out of line from ee/EEMap.h
-extern "C" void ee_rtstcpp_free_node(RTSTile* inTile, RTSTileUnitNode* inNode) { inTile->FreeUnitNode(inNode); }
-void RTSTile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
-void RTSTile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
-bool RTSTile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }
+// RTSTile.cpp's (0x1245bb..0x1248f6, after RTSMiniMap.cpp; its bodies are ee_game rts tile.rs'): the unit list's
+// members, out of line from ee/EEMap.h
+void EETile::RemoveAllUnits() { ee_rts_tile_remove_all_units(this); }
+void EETile::RemoveUnit(EEUnit* inUnit) { ee_rts_tile_remove_unit(this, inUnit); }
+bool EETile::HasUnit(EEUnit* inUnit) { return ee_rts_tile_has_unit(this, inUnit); }

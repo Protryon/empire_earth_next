@@ -528,7 +528,7 @@ struct EeUnitsRtsUnitFields {
   class RTSUnit *mNext;
   class RTSUnit *mPrevious;
   /// +0x14 its tile (0: not selectable by the hot keys)
-  class RTSTile *mTile;
+  class EETile *mTile;
   /// +0x18 its owner
   class EEPlayer *mPlayer;
   /// the unit's tile (-10000: off the map)

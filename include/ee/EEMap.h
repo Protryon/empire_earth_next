@@ -12,7 +12,6 @@
 #include "rust/sim/records.h"
 #include "lle/GETerrainMesh.h"
 
-// One map tile (provisional name and layout)
 class EEDoppelganger;
 class EEPlayer;
 template <class T> class U2DPoint;
@@ -22,50 +21,46 @@ class TSCriticalSection;
 class GE3DPoint;
 class EEMap;
 
-// A map tile: RTTI EETile > RTSTile (vtables 0x441d0c / 0x441dd0). The map allocates them as
-// one array (new EETile[n], 0x28 bytes each, 0x11bb2e); EETile's ctor 0x11e266 runs RTSTile(0.0f) 0x124684 and buys
-// a vector. Was EEMapTile (the typedef keeps that spelling; names.txt 42e2 carries EETile now). Names are provisional.
-// One entry of a tile's unit list (provisional name and layout; EEGhostUnit 0x203d43)
+// A map tile: RTTI EETile > RTSTile (vtables 0x441d0c / 0x441dd0), folded into one class with no virtuals (the
+// scenario/RTS lane round 4: only EETile was ever made, so RTSTile's slots are EETile's bodies, called directly). The
+// map allocates them as one array (new EETile[n], 0x11bb2e); EETile's ctor 0x11e266 ran RTSTile(0.0f) 0x124684 and
+// bought a vector. Was EEMapTile (the typedef keeps that spelling). Names are provisional.
 class EEUnit;
-// RTTI RTSTUnitList (vtable 0x441d88, ??_G 0x121c4f); the nodes are EETUnitLists from EETile.cpp's pool
-// (were RTSTileUnitNode; the typedef keeps that spelling). The ctor stores both members before the vptr
-// (init list); the dtor (inline: EETUnitList's ??_E 0x121b37 expands it) dereferences the unit
-class RTSTUnitList {
-public:
-    RTSTUnitList() : mUnit(NULL), mNext(NULL) {}
-    virtual ~RTSTUnitList();                // +0x00 (inline: defined below where ee/EEUnit.h came first)
-    EEUnit* mUnit;                          // +0x04 (referenced)
-    RTSTUnitList* mNext;                    // +0x08
+// A tile's unit list node: RTTI EETUnitList > RTSTUnitList (vtables 0x441d80 / 0x441d88), folded into one plain
+// struct (sizeof 0xc in the original); EETile's pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0) makes them.
+// Was RTSTileUnitNode (the typedef keeps that spelling). The dtor (EEMap.cpp; the pool's DeleteArray runs it)
+// dereferences the unit
+struct EETUnitList {
+    EETUnitList() : mUnit(NULL), mNext(NULL) {}
+    ~EETUnitList();
+    EEUnit* mUnit;                          // referenced
+    EETUnitList* mNext;
 };
-typedef RTSTUnitList RTSTileUnitNode;
+typedef EETUnitList RTSTileUnitNode;
 
-// RTTI EETUnitList > RTSTUnitList (vtable 0x441d80, ??_E 0x121b37: an implicit dtor); sizeof 0xc (EETile.cpp's
-// UMemoryPool<EETUnitList> 0x5297e0 makes them)
-class EETUnitList : public RTSTUnitList {
-};
-
-class RTSTile {
+class EETile {
 public:
-    // 0x124684: +4/+8 = 0, +0x10 = inHeight, +0x14 = false
-    RTSTile(float inHeight) : mTerrainType(0), mUnits(NULL), mHeight(inHeight), mAIValue(false) {}
-    // +0x00 (??_G 0x1246a1; 0x1246bd only stores the vptr)
-    virtual ~RTSTile() {  }
-    // +0x04 0x124719: mTerrainType plus every player's visibility count (provisional name). The four bodies are
-    // ee_game rts tile.rs', which EETile's overrides call (gamecpp tile.rs): pure here
-    virtual long GetChecksum(unsigned long inPlayerCount) const = 0;
-    // +0x08 0x124756: mHeight, then the visibility words (Read(char*, n, outRead) into mVisibility)
-    virtual long Load(unsigned long, unsigned long, FSFile& inFile, unsigned long inPlayerCount) = 0;
-    // +0x0c 0x124793: fprintf of the visibility counts and the terrain type (provisional name)
-    virtual void Dump(FILE* inFile, unsigned long inPlayerCount) const = 0;
-    // +0x10 0x124895: mHeight, then the visibility words (Write(const char*, n, outWritten))
-    virtual long Save(FSFile& outFile, unsigned long inPlayerCount) = 0;
-    // +0x14 0x1248ec: mTerrainType = inTerrainType (EETile's override also marks the mesh's space tiles)
-    virtual void SetTerrainType(long inValue, const EETileLocation&, EEMap*) { this->mTerrainType = inValue; }
-    // +0x18: inUnit enters the tile: a new node (pool 0x5297e0, inUnit referenced) in front of inNext
+    // inline (out-of-line COMDAT 0x11e266 after its first user, EEMap::ReserveTiles's new[]; RTSTile's 0x124684:
+    // the terrain type and the unit list 0, the height 0.0f, the AI value false)
+    EETile() : mTerrainType(0), mUnits(NULL), mHeight(0.0f), mAIValue(false) {}
+    // (??_G 0x11bba9)
+    ~EETile() { this->RemoveAllUnits(); }
+    // 0x12124e (RTSTile's 0x124719 inside: mTerrainType plus every player's visibility count)
+    long GetChecksum(unsigned long inPlayerCount) const;
+    // 0x12128d (RTSTile's 0x124756 inside: mHeight, then the visibility words)
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, unsigned long inPlayerCount);
+    // 0x1212ec (RTSTile's 0x124793 inside: the visibility counts and the terrain type)
+    void Dump(FILE* inFile, unsigned long inPlayerCount) const;
+    // 0x12139e (RTSTile's 0x124895 inside: mHeight, then the visibility words)
+    long Save(FSFile& outFile, unsigned long inPlayerCount);
+    // 0x1214bf: the mesh's space flag (type 12); a tile under water becomes type 1, or 10 when fewer than 3 of
+    // its corners are above water
+    void SetTerrainType(long inTerrainType, const EETileLocation& inLocation, EEMap* inMap);
+    // (FreeUnitNode 0x12122a is EEMap.cpp's ee_rtstcpp_free_node: the node's unit dereferenced, the node back to
+    // the pool)
+    // 0x1211f4: inUnit enters the tile: a new node (the pool, inUnit referenced) in front of inNext
     // (EEUCResource::AddToTile stores the result in mUnits) (provisional name)
-    virtual RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext) = 0;
-    // +0x1c 0x124708 (deletes it; EETile returns it to its pool)
-    virtual void FreeUnitNode(RTSTileUnitNode* inNode) { delete inNode; }
+    RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext);
     void RemoveAllUnits();
     void RemoveUnit(EEUnit* inUnit);
     bool HasUnit(EEUnit* inUnit);
@@ -73,9 +68,6 @@ public:
     // included, is Rust (ee_units tile_sight.rs; EESightRings.cpp forwards)
     void AddSight(EEPlayer* inPlayer);
     void RemoveSight(EEPlayer* inPlayer);   // 0x1246c4 (EEPlayer::RemoveSharedSight/RemoveOwnSight; provisional name)
-
-    long mTerrainType;                      // +0x04 (calamity effects sit at height 0 on 1 and 10)
-    RTSTileUnitNode* mUnits;                // +0x08 the units on the tile (EEGhostUnit 0x203d43 walks them; = 0 by the ctor)
     // inline (COMDAT 0x2035cf; expanded in EEDoppelgangerManager 0x20266e): player inPlayerID's visibility of the
     // tile, two 16-bit entries per dword (provisional name)
     unsigned long GetVisibility(unsigned long inPlayerID) const
@@ -85,30 +77,6 @@ public:
     // inline accessor (EEAIAStarHillGoal::AcceptTile 0x16db8 loads it before the divisor: an accessor value)
     // (provisional name)
     float GetHeight() const { return this->mHeight; }
-    uint32_t* mVisibility;                  // +0x0c (not set by the ctor; 32-bit words: two players per word, saved)
-    float mHeight;                          // +0x10 (EECalamityManager::CreateLocationCalamity: the calamity's z)
-    signed char mAIValue;                   // +0x14 the AI tile value (GetTileFlag 0x21f5a movsx; RemoveForestTile 0x425325 -= 10 floored at 0)
-};
-
-class EETile : public RTSTile {
-public:
-    // inline (out-of-line COMDAT 0x11e266 after its first user, EEMap::ReserveTiles's new[])
-    EETile() : RTSTile(0.0f) {}
-    // +0x00 (??_G 0x11bba9)
-    virtual ~EETile() { this->RemoveAllUnits(); }
-    // +0x04 0x12124e
-    virtual long GetChecksum(unsigned long inPlayerCount) const;
-    // +0x08 0x12128d
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile, unsigned long inPlayerCount);
-    // +0x0c 0x1212ec
-    virtual void Dump(FILE* inFile, unsigned long inPlayerCount) const;
-    // +0x10 0x12139e
-    virtual long Save(FSFile& outFile, unsigned long inPlayerCount);
-    // +0x14 0x1214bf: the mesh's space flag (type 12); a tile under water becomes type 1, or 10 when fewer than 3 of
-    // its corners are above water
-    virtual void SetTerrainType(long inTerrainType, const EETileLocation& inLocation, EEMap* inMap);
-    virtual RTSTileUnitNode* AddUnit(EEUnit* inUnit, RTSTileUnitNode* inNext);   // +0x18 0x1211f4
-    virtual void FreeUnitNode(RTSTileUnitNode* inNode);  // +0x1c 0x12122a
     // 0x1211e4 (mU18 takes it; EEDoppelganger::RepairPointers)
     void AddDoppelganger(EEDoppelganger* inDoppelganger) { this->mDoppelgangers.push_back(inDoppelganger); }
     // the node pool (EETile.cpp's UMemoryPool<EETUnitList> 0x5297e0): its stats and release (0x121212, the shutdown
@@ -126,6 +94,13 @@ public:
     // COMDAT 0x49b21 (IsVisibleTo's twin: the visibility count above 1, or inPlayer's +0x465 flag); EEEffect3D::
     // Virtual54 calls it; declared out of line here (provisional name)
     bool IsSeenBy(EEPlayer* inPlayer);
+
+    // the original's offsets (RTSTile's vptr at +0x00)
+    long mTerrainType;                      // +0x04 (calamity effects sit at height 0 on 1 and 10)
+    RTSTileUnitNode* mUnits;                // +0x08 the units on the tile (EEGhostUnit 0x203d43 walks them; = 0 by the ctor)
+    uint32_t* mVisibility;                  // +0x0c (not set by the ctor; 32-bit words: two players per word, saved)
+    float mHeight;                          // +0x10 (EECalamityManager::CreateLocationCalamity: the calamity's z)
+    signed char mAIValue;                   // +0x14 the AI tile value (GetTileFlag 0x21f5a movsx; RemoveForestTile 0x425325 -= 10 floored at 0)
     std::vector<EEDoppelganger*> mDoppelgangers;  // +0x18 the doppelgangers seen on the tile (EEDoppelgangerManager 0x202222)
 };
 typedef EETile EEMapTile;
@@ -307,14 +282,6 @@ struct EEMapSaveContext {
     EETerrainTable* mTerrain;               // the last TERRAIN_TYPE's table
 };
 int32_t EEMapSaveOperation(void* inContext, int32_t inOp, uint32_t inIndex, EeUnitsPlayerSaveIo* io);
-
-#ifdef EE_EEUNIT_H
-inline RTSTUnitList::~RTSTUnitList()
-{
-    if (this->mUnit)
-        this->mUnit->Dereference();
-}
-#endif
 
 // The tile terrain types (EETerrainType): Rust's enum (ee_sim game_ids.rs), emitted back as a plain C++ enum with its evidence comments.
 #include "rust/sim/game_ids.h"

@@ -17,7 +17,7 @@ class EEGraphicObject;
 typedef EEGraphicObject EEModel;   // ee/EEGraphicObject.h (as ee/EEUnit.h)
 class EEPlayer;
 class EEUnit;
-class RTSTile;
+class EETile;
 class GETransformation;
 
 class EEDoppelganger : public FSRestorable, public EeUnitsDopFields {
@@ -33,9 +33,9 @@ public:
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_dm_dop(EE_UNITS_DM_DG_DO_SAVE, this, &outFile, NULL, NULL); }
     // (overloaded virtuals take their slots in reverse declaration order)
     // +0x14 0x201e5d: another doppelganger's unit and tile for a new viewing player (the tile argument unused)
-    virtual void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dm_dop(EE_UNITS_DM_DG_DO_INITIALIZE_COPY, this, inOther, inPlayer, inTile); }
+    virtual void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, EETile* inTile) { ee_units_dm_dop(EE_UNITS_DM_DG_DO_INITIALIZE_COPY, this, inOther, inPlayer, inTile); }
     // +0x10 0x201e24: a unit on a tile for a viewing player, referenced (a simple one's media loaded)
-    virtual void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dm_dop(EE_UNITS_DM_DG_DO_INITIALIZE, this, inUnit, inPlayer, inTile); }
+    virtual void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, EETile* inTile) { ee_units_dm_dop(EE_UNITS_DM_DG_DO_INITIALIZE, this, inUnit, inPlayer, inTile); }
     // the trivial slots (ICF-folded into other units' identical bodies): a simple doppelganger has no animation, frame
     // or complex part, counts as built, is neither a foundation nor complex, has no transformation and keeps its tile
     virtual long GetAnimation() { return 0; }   // +0x18
@@ -48,7 +48,7 @@ public:
     virtual void GetTransformation(GETransformation&) {}   // +0x34 (EEComplexDoppelganger's hands out its location)
     virtual float GetScale();               // +0x38 0x201db7: the unit class's +0x130
     virtual long GetHitPoints() { return -1; }   // +0x3c: a doppelganger shows no hit points
-    virtual RTSTile* GetTile() { return this->mTile; }   // +0x40 (ICF-folded)
+    virtual EETile* GetTile() { return this->mTile; }   // +0x40 (ICF-folded)
     virtual long GetTileX() { return -10000; }   // +0x44: off the map
     virtual long GetTileY() { return -10000; }   // +0x48 (folded with +0x44)
     virtual ~EEDoppelganger() { this->Clear(); }   // +0x4c 0x201dce (??_E 0x203433): its unit and model media released

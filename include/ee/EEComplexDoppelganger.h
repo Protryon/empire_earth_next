@@ -15,8 +15,8 @@ public:
     virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_LOAD, this, &inFile, inMajorVersion, inMinorVersion); }   // +0x04 0x1f21a3
     virtual long RepairPointers(unsigned long inFirst, unsigned long inSecond) { return (long)ee_units_dop_more(EE_UNITS_DOPX_DO_REPAIR_POINTERS, this, (int64_t)inFirst, (int64_t)inSecond); }   // +0x08 0x1f230c
     virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return (long)ee_units_dop_body(EE_UNITS_DOP_DO_SAVE, this, &outFile, inMajorVersion, inMinorVersion); }  // +0x0c 0x1f2392
-    virtual void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE_COPY, this, inOther, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x14 0x1f212e
-    virtual void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, RTSTile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE, this, inUnit, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x10 0x1f1fdf
+    virtual void Initialize(EEDoppelganger* inOther, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE_COPY, this, inOther, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x14 0x1f212e
+    virtual void Initialize(EEUnit* inUnit, EEPlayer* inPlayer, EETile* inTile) { ee_units_dop_body(EE_UNITS_DOP_DO_INITIALIZE, this, inUnit, (int64_t)(uintptr_t)inPlayer, (int64_t)(uintptr_t)inTile); }   // +0x10 0x1f1fdf
     virtual long GetAnimation() { return this->mAnimation; }            // +0x18 0x1f1f3f (mL54)
     virtual EEComplexDoppelganger* GetComplexDoppelganger() { return this; }  // +0x1c 0x1f1f43 (this)
     virtual bool IsBuilt() { return (this->mPackedHitPoints & 0x80000000) > 0; }                 // +0x20 0x1f1f46
