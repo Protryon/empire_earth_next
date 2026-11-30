@@ -365,6 +365,27 @@ fn graphic_effect(index: u32) -> u64 {
     crate::world::effects::effects().graphic_effect(index)
 }
 
+/// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
+///
+/// # Safety
+/// A live unit.
+unsafe fn transport_class(unit: u64) -> u64 {
+    // SAFETY: the caller's contract
+    unsafe {
+        let c = class(unit);
+        if c == 0 {
+            return 0;
+        }
+        let category = (*class_fields(unit)).mCategory;
+        let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
+        if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+            c
+        } else {
+            0
+        }
+    }
+}
+
 /// `gWorld.mClearing`
 fn world_clearing() -> i64 {
     // SAFETY: the hosts run inside the C++ call that holds the world
@@ -693,6 +714,37 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             EE_UNITS_CU_AFFECTING_SIZE | EE_UNITS_CU_AFFECTING_COUNT => (*cx(unit)).mAffectingAreaEffects.mCount as i64,
             EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => (*cx(unit)).mAreaEffects.mCount as i64,
             EE_UNITS_CU_WORLD_CLEARING => world_clearing(),
+            EE_UNITS_CU_SCENARIO_GAME => {
+                let t = crate::world::WorldRead::begin();
+                crate::world::view::WorldView::global(&t)
+                    .map_or(0, |w| i64::from(crate::world_field!(w.game_options(), mIsScenarioGame)))
+            }
+            EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
+            // the unit sets (app unit_sets.rs)
+            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::ee_unit_sets_get(b as c_ulong as usize) as usize as i64,
+            EE_UNITS_CU_SET_HAS_TYPE => {
+                i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(unit) as u32))
+            }
+            EE_UNITS_CU_SET99_HAS_TYPE => {
+                let set = crate::app::unit_sets::ee_unit_sets_get(99);
+                i64::from(crate::app::unit_sets::ee_unit_set_contains(set, unit_type(unit) as u32))
+            }
+            EE_UNITS_CU_SET_CONTAINS_UNIT => {
+                i64::from(crate::app::unit_sets::ee_unit_set_contains(a as usize as _, unit_type(b as u64) as u32))
+            }
+            EE_UNITS_CU_INSURANCE_COVERS => {
+                let set = b as c_long as c_ulong as usize;
+                i64::from(crate::app::unit_sets::ee_unit_sets_contains(set, unit_type(unit) as u32))
+            }
+            // the unit's transport class (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>`)
+            EE_UNITS_CU_TRANSPORT_CLASS => transport_class(unit) as i64,
+            EE_UNITS_CU_TRANSPORT_DOMAINS => i64::from((*class_fields(unit)).mDomains),
+            EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE => i64::from((*class_fields(unit)).mUnloadRange.to_bits()),
+            EE_UNITS_CU_TRANSPORT_HAS_ROOM => i64::from(crate::units::ucn_noted::ee_units_ucn_has_room(
+                transport_class(unit),
+                unit,
+                (*uf(a)).mComplexUnit as u64,
+            )),
             // the effects (world effects.rs)
             EE_UNITS_CU_DISBAND_EFFECT => {
                 // kGraphicEffectDisbandUnitEmitter, kept by its unit
