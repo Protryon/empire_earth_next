@@ -458,6 +458,10 @@ mod game_calls {
         pub(super) fn g_game_log_unit_lost(player: u64, unit: u64);
         #[link_name = "ee_cp_town_is_town_unit"]
         pub(super) fn g_cp_town_is_town_unit(unit: u64) -> bool;
+        #[link_name = "ee_physics_unit_swap_kind"]
+        pub(super) fn g_physics_unit_swap_kind(physics: *mut c_void, unit: *mut c_void) -> c_long;
+        #[link_name = "ee_rts_physics_random_range"]
+        pub(super) fn g_rts_physics_random_range(physics: *mut c_void, min: c_long, max: c_long) -> c_long;
     }
 }
 use game_calls::*;
@@ -504,6 +508,11 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             EE_UNITS_PLAYER_BODY_EVENTS_REPAIR => {
                 crate::units::player_events::player_call(p, p, crate::units::player_events::EE_UNITS_EVENTS_REPAIR, 0.0)?
+            }
+            EE_UNITS_PLAYER_BODY_CIV_POINTS => {
+                // `!mCivilization.GetNoPointsAdded() && mCivilization.GetAvailablePoints() != 0`
+                let civ = &*crate::units::player_objects::civilization_of(p);
+                return Some(i64::from(!civ.mNoPointsAdded && civ.mAvailablePoints != 0));
             }
             EE_UNITS_PLAYER_BODY_UNIT_REFERENCE => crate::units::cu_fwd_view::unit_reference(a),
             EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(a),
@@ -611,6 +620,12 @@ unsafe fn body_calls(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(0)
 }
 
+/// `gPhysics`.
+fn physics() -> *mut c_void {
+    // SAFETY: the registered address of the `gPhysics` pointer variable
+    unsafe { crate::units::uc_view::word(layout().physics_pointer, 0) as usize as *mut c_void }
+}
+
 /// Unit `u`'s owner (`mPlayer`).
 ///
 /// # Safety
@@ -674,6 +689,12 @@ unsafe fn player_calls(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPl
                 let what = if op == EE_UNITS_PLAYER_X_SHARER_ADD { 1 } else { 2 };
                 crate::units::player_diplomacy::ee_units_player_diplomacy(&refs, what, pv, 0, false);
             }
+            // `gPhysics`'s: the unit's swap kind, a draw in a[0]..=a[1], a draw into f[0]
+            pu::EE_UNITS_PLAYER_SWAP_KIND => return Some(g_physics_unit_swap_kind(physics(), uv) as i64),
+            crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
+                return Some(g_rts_physics_random_range(physics(), a0 as c_long, a1 as c_long) as i64)
+            }
+            pu::EE_UNITS_PLAYER_GENERATE => io.f[0] = crate::units::uc_view::physics_generate(),
             EE_UNITS_PLAYER_X_EVENTS_SHOW | EE_UNITS_PLAYER_X_EVENTS_HIDE => {
                 use crate::units::player_events::{player_call, EE_UNITS_EVENTS_HIDE_ALL, EE_UNITS_EVENTS_SHOW_ALL};
                 let other = if a0 != 0 { a0 } else { p };

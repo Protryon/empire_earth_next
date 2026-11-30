@@ -1847,7 +1847,6 @@ pub enum EeGameCpp {
     DxRulesHandle,
     DxRulesRefresh,
     TbButtonGet,
-    TbSwapButton,
     PchClearContagion,
     PchNewContagion,
     PchCopyCalamities,
