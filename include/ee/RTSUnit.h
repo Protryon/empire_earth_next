@@ -12,7 +12,7 @@
 class EEPlayer;
 class EEMap;
 class FSFile;
-class RTSTile;
+class EETile;
 class RTSUnit;
 // a unit's Load (inLoad) or Save over its parts' records (inDepth 0: RTSUnit's, 1: with EEUnit's, 2: with
 // EEComplexUnit's): Rust (ee_units unit_file.rs; declared here, not in a function header)

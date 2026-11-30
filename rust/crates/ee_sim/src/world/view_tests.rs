@@ -94,8 +94,6 @@ pub(crate) struct FakeNode {
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct FakeMap {
-    /// FSPersistent's vtable pointer and tag (heads.rs MapHead's `persistent`, padded to two words)
-    pub(crate) persistent: [usize; 2],
     pub(crate) rts: EeUnitsRtsMapFields,
     pub(crate) fields: EeUnitsMapFields,
     pub(crate) tiles: usize,

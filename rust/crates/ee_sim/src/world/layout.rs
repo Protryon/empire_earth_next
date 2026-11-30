@@ -72,7 +72,7 @@ pub struct EeWorldLayout {
     pub map_visibility_words: u64,
     /// the unit utilities lane: `EEMap::mUnitRegions` (the `EeCombatUnitRegions*`)
     pub map_unit_regions: u64,
-    // ---- RTSTile / EETile
+    // ---- EETile (RTSTile folded in)
     /// `sizeof(EETile)` (`EEMap::mTileArray`'s element)
     pub tile_stride: u64,
     /// `mTerrainType` (a `long`), `mUnits` (the first node), `mVisibility` (`uint32_t*`), `mHeight`, `mAIValue` (a
@@ -82,7 +82,7 @@ pub struct EeWorldLayout {
     pub tile_visibility: u64,
     pub tile_height: u64,
     pub tile_ai_value: u64,
-    // ---- RTSTUnitList (a tile's unit node)
+    // ---- EETUnitList (a tile's unit node)
     /// `mUnit` (an `EEUnit*`), `mNext`
     pub unit_node_unit: u64,
     pub unit_node_next: u64,
