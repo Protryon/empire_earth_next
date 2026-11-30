@@ -302,3 +302,7 @@ exclude = ["ee_ai_next_host", "ee_ai_units_host_cpp", "ee_path_after_load", "ee_
 "EeCxxEnvironmentManager" = "class EEEnvironmentManager"
 "EeCxxPersistent" = "class FSPersistent"
 "EeCxxCalamityClass" = "class EECalamityClass"
+
+# the Rust cfgs a header item may carry, as the C++ compilers define them (an LP64 layout differs from Windows')
+[defines]
+"windows" = "_WIN32"

@@ -120,14 +120,6 @@ void ee_won_parser_format_u64(uint64_t value,
 /// As `ee_won_parser_format_i64`.
 void ee_won_parser_format_bool(bool value, EeWonByteSink sink, void *context);
 
-#if !defined(__APPLE__)
-extern int isdigit(int c);
-
-extern int isxdigit(int c);
-
-extern int isalnum(int c);
-#endif
-
 }  // extern "C"
 
 #endif  // EE_RUST_WON_NET_FFI_PARSE_H
