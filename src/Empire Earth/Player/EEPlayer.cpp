@@ -4,62 +4,32 @@
 #include <windows.h>
 #include "rust/game/gamecpp.h"
 #include "platform/PlatSim.h"
-#include <vector>
-#include <algorithm>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/GEColor.h"
 #include "lle/GESurface.h"
-#include "lle/GETextureCoordinate.h"
-#include "lle/GETextureManager.h"
-#include "lle/GETexture.h"
 #include "lle/GEScreen.h"
-#include "lle/GEViewport.h"
-#include "lle/GEVertexArray.h"
-#include "lle/GERasterizer.h"
-#include "lle/GETerrainMesh.h"
-#include "ee/EEUnitKind.h"
-#include "ee/EETileLocation.h"
-#include "lle/FSFile.h"
-#include "lle/FSFileSpec.h"
 
+#include "ee/EEPlayer.h"
 #include "ee/EmpireEarth.h"
 #include "ee/EEWorld.h"
-#include "ee/EEPlayer.h"
-#include "ee/EEGameLog.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
 #include "ee/EEMiniMap.h"
-#include "ee/EEWUnitsOffMapInfo.h"
 #include "ee/EEButtonObject.h"
-#include "ee/EEMedia.h"
 #include "ee/EEGraphicEffect.h"
-#include "ee/EEDoppelgangerManager.h"
-#include "ee/EEPPatrolGroup.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEPhysics.h"
-#include "ee/EEAreaUtilities.h"
-#include "lle/U2DPoint.h"
-#include "lle/U2DSparseArray.h"
-#include "lle/U2DPolygon.h"
 #include "lle/UResourceFile.h"
-#include "ee/EEAIArea.h"
 #include "ee/EETown.h"
 #include "ee/EESaveGameFiles.h"
 #include "ee/EEComputerPlayer.h"
-#include "ee/EEAIContinentManager.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EECivPowersManager.h"
-#include "ee/EEUnitClassImprovement.h"
 #include "lle/NEMessage.h"
-#include "ee/EESavedGroup.h"
 #include "ee/EEAirTrafficControl.h"
 #include "ee/EEHerd.h"
-#include "ee/EEAnimal.h"              // the animal table's reads (ee_cp_animal_host)
 #include "ee/EECPBehavior.h"          // the computer player's host (ee_cp_player_host)
 #include "ee/EEAEManager.h"
-#include "ee/EEAreaEffectTemplate.h"
-#include "ee/EEVectorIO.h"
 #include "ee/EEUnitSetManager.h"
 #include "ee/EEGameVariant.h"           // the wonder powers' hit point factors (EEPlayerHost)
 #include "ee/EEUnitUtilities.h"
@@ -67,27 +37,16 @@
 #include "ee/EEGameSound.h"
 #include "lle/SESoundManager.h"
 #include "ee/EEUGRust.h"                // the towns' patrol goals (EEPlayerHost)
-#include "lle/UIEvent.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEUIManager.h"
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEScreenEvent.h"
-#include "rust/game/screens.h"   // ee_screens_hot_key_unit_selection: the docks' hot keys (ee_screens hot_keys.rs)
-#include "rust/sim/units.h"
 #include "rust/game/tech_tree.h"
-#include "lle/U2DRectangle.h"
-#include "ee/RTSRegionTable.h"
 #include "ee/EEInfluenceTable.h"
 #include "ee/EEAnimal.h"
 #include "ee/EEStringIDs.h"
-#include "rust/base/lle_enums.h"
 
 // TEST ONLY: the player capture (tools/sim_capture.py): PLST, each player's state at every UpdatePlayer (ee_sim app
 // player_capture.rs); PLEC, the economy and improvement decisions (ee_units player_econ.rs)
-#include "ee/EESimCapture.h"
-#include "ee/EEUnitStore.h"
-#include <cstring>
 
 // the decisions' record measures a reason text (ee_units player_econ.rs)
 extern "C" uint32_t ee_units_player_wide_length(const void* inText) { return static_cast<const UWideString*>(inText)->GetLength(); }
@@ -529,7 +488,6 @@ static void EEApplySavedTowns(EEPlayer* inPlayer)
     ee_units_towns_repair(&theContext, &EETownSaveHost, (uint32_t)inPlayer->mPlayerID, true);
 }
 
-#include "lle/FSMemoryFile.h"
 
 // Writes the player's state to a saved game; returns the write status (some writes' errors are ignored).
 // port (R5b.4): the body is Rust (ee_units player_save.rs `save`) over the record this class derives from and
@@ -540,15 +498,6 @@ long EEPlayer::Save(unsigned long inMajorVersion, unsigned long inMinorVersion, 
                                 (uint32_t)inMajorVersion, (uint32_t)inMinorVersion, &outFile);
 }
 
-#include "ee/EEUnitGoal.h"
-#include "ee/EEUnitVectorItem.h"
-#include "rust/game/game_log.h"
-#include "rust/game/physics.h"
-#include "rust/sim/cp.h"
-#include "rust/sim/tech.h"
-#include "rust/game/rts.h"
-#include "rust/base/util.h"
-#include "rust/game/civilization.h"
 
 // The context of UpdatePlayer's operations: the player
 struct EEPlayerTickContext {
@@ -804,9 +753,6 @@ void EEPlayerStatistics::Record(uint32_t inOp, long inSeries, long inValue)
 
 // ---- the tech tree's C++ calls for Rust (were EETechTree.cpp's; ee_game tech_tree host.rs, load.rs)
 #include "ee/EEEvent.h"
-#include "ee/EEAEManager.h"
-#include "rust/game/gamecpp.h"
-#include "rust/sim/scenario.h"
 
 static_assert(kTechEpochPrehistoric == 0 && kTechNone == 100000 && kTechFirstNodeID == 1000 &&
               IDS_PREHISTORIC_AGE == 30145, "ee_game tech_tree load.rs");
@@ -922,7 +868,6 @@ EEPlayerStatistics& EEPlayerStatistics::operator=(const EEPlayerStatistics& inSt
 EEPlayer::EEPlayer() : EeUnitsPlayerObjects()
 { ee_units_player_set_host(&EEPlayerHost); ee_rts_player_reset(this); ee_units_player_body(this, EE_UNITS_PLAYER_DO_CONSTRUCT, 0, 0, 0, 0.0f); }
 
-#include <type_traits>
 static_assert(!std::is_polymorphic<EEPlayer>::value && !std::is_polymorphic<EEComputerPlayer>::value,
               "player/tech round 9: the players have no vtable (the kind is a record)");
 static_assert(offsetof(EEPlayer, mKind) == 0, "ee_sim units player_kind.rs reads the kind at offset 0");

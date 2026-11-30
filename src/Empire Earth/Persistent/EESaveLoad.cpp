@@ -1,28 +1,11 @@
 // The Persistent folder's original units (EEOpenSaveGameFile.cpp stays a leaf) as one unit (game core lane, round 19):
 // each original unit a section under its own comment, in link order, with one include list.
 #include <windows.h>
-#include "rust/game/gamecpp.h"
-#include <stdio.h>
-#include <utility>
-#include <vector>
-#include <string.h>
-#include <deque>
-#include <map>
-#include <algorithm>
-#include <memory>
-#include <time.h>
-#include <functional>
 
 #include "lle/LowLevelEngine.h"
-#include "lle/FSRestorable.h"
-#include "lle/FSPersistent.h"
-#include "lle/USingleton.h"
 #include "ee/EECalamityManager.h"
 #include "ee/EEPCalamityHelper.h"
 #include "ee/EEPChecksum.h"
-#include "lle/GETerrainMesh.h"
-#include "lle/UIForm.h"
-#include "lle/UIManager.h"
 #include "ee/EEMap.h"
 #include "ee/EEGameState.h"
 #include "ee/EEScenarioManager.h"
@@ -34,12 +17,9 @@
 #include "ee/EEUIFMainGame.h"
 #include "ee/EEUnit.h"
 #include "ee/EESaveGameFiles.h"
-#include "lle/U2DSparseArray.h"
-#include "ee/EEAIArea.h"
 #include "ee/EEAIContinentManager.h"
 #include "ee/EEAIForest.h"
 #include "ee/EEAEManager.h"
-#include "ee/EEPlayer.h"
 #include "ee/EEUGRust.h"
 #include "ee/EEPMultiplayerHelper.h"
 #include "ee/EEComputerPlayer.h"
@@ -62,11 +42,6 @@
 // C:\EEX\Empire Earth\Persistent\EEPCalamityHelper.cpp (__FILE__ 0x4c14d4, Save's ESVERIFYs). The saved calamities
 // and contagion manager: 0x1497f4..0x149c3c. Unit flags: the exe module set. Data: the vtable
 // 0x44220c.
-#include "rust/game/cp_engine.h"
-#include "rust/game/rts.h"
-#include "rust/game/screens.h"
-#include "rust/game/tech_tree.h"
-#include "rust/sim/units.h"
 // Copies another chunk's calamity list and contagion manager into fresh copies of its own
 EEPCalamityHelper& EEPCalamityHelper::operator=(const EEPCalamityHelper& inOther)
 {
@@ -541,7 +516,6 @@ UWideString gLoadSaveErrorMessage;
 
 
 #include "ee/EEStringIDs.h"
-#include "ee/EEPMultiplayerHelper.h"
 // Saving and loading a game is ee_game gamecpp persist_save.rs (game core lane, round 9): the save's chunk list and
 // header, the chunks' write, the auto-saves' trim, the sound muted around a save or a load (MuteForSaveLoad
 // 0x14d195, UnmuteAfterSaveLoad 0x14d253, their volumes 0x531cac/0x531ca8), the save file's open, the file's
