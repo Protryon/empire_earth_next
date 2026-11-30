@@ -62,6 +62,30 @@ impl Default for Series {
     }
 }
 
+/// `EEPlayerStatistics`'s members (their C++ names, types and order; the class derives from it, ee/EEPlayer.h:
+/// no vtable, so a statistics object's address is its record's): the 31 series (Rust's), the end time and the name
+/// (saved; a `UWideString` handle, xtask split.rs `CPP_VALUES`, whose constructor and destructor run as the class's
+/// base does: player/tech round 8).
+#[repr(C)]
+#[allow(non_snake_case)]
+#[derive(Debug)]
+pub struct EeUnitsPlayerStatistics {
+    pub mStats: *mut EeUnitsPlayerStats,
+    pub mEndTime: c_ulong,
+    pub mName: ee_base::ustring::EeUWideStringObj,
+}
+
+impl Default for EeUnitsPlayerStatistics {
+    /// no series, a null name handle (the test fakes' state; the C++ constructor makes them)
+    fn default() -> Self {
+        EeUnitsPlayerStatistics {
+            mStats: std::ptr::null_mut(),
+            mEndTime: 0,
+            mName: ee_base::ustring::EeUWideStringObj { rec: std::ptr::null_mut() },
+        }
+    }
+}
+
 /// The 31 series (the C++ `mStats`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EeUnitsPlayerStats {

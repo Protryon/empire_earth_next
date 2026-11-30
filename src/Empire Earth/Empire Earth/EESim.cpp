@@ -196,8 +196,12 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmTownHullX: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetX();
     case O::DmTownHullY: return (long)((EETown*)p)->GetHullPoint((unsigned long)a[0]).GetY();
 
-    case O::DmCpDump: EECPOutOfSynchDump((FILE*)a[0]);
+    case O::DmCpDump: {   // the computer players' parts (ee_ai next_trace.rs)
+        std::string theText;
+        ee_ai_out_of_synch_dump(&theText);
+        fputs(theText.c_str(), (FILE*)a[0]);
         break;
+    }
     case O::DmPathDump: gPathManager.DumpSim((FILE*)a[0]);
         break;
     case O::DmUnitPlayerId: return UN->GetPlayer() ? (long)UN->GetPlayer()->mPlayerID : -1L;
@@ -213,8 +217,8 @@ extern "C" int64_t ee_simcpp_sim(EeSimDriverSim inOp, uintptr_t p, const int64_t
     case O::DmCxContactHead: return P64(CX->mContacts.mHead);
     case O::DmNodeNext: return P64(((UListNode<EEComplexUnit*>*)p)->mNext);
     case O::DmNodeUnitId: return ((UListNode<EEComplexUnit*>*)p)->mData != NULL ? (unsigned long)((UListNode<EEComplexUnit*>*)p)->mData->GetUnitID() : 0UL;
-    case O::DmCxAeCount: return CX->mAreaEffects.mItems.size();
-    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mItems.size();
+    case O::DmCxAeCount: return CX->mAreaEffects.mCount;
+    case O::DmCxAffectingCount: return CX->mAffectingAreaEffects.mCount;
     case O::DmCxAffectingUnitId: return CX->mAffectingAreaEffects.mItems[a[0]]->mUnit != NULL ? (unsigned long)CX->mAffectingAreaEffects.mItems[a[0]]->mUnit->GetUnitID() : 0UL;
     case O::DmCxSize: return sizeof(EEComplexUnit);
     case O::DmUnitSize: return sizeof(EEUnit);

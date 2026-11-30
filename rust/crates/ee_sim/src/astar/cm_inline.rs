@@ -259,6 +259,36 @@ pub unsafe extern "C" fn ee_astar_cm_build_regions_scenario(
     );
 }
 
+/// `EEAIContinentManager::Clear(map)`: with the world's influence region size (0 without the table; was
+/// EEAIContinentSave.cpp's).
+///
+/// # Safety
+/// As `ee_astar_cm_clear`.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_astar_cm_clear_world(r: *mut EeAStarCmRecord, map: u64) {
+    crate::astar::cm_passes::ee_astar_cm_clear(r, map, crate::astar::modifier_obj::influence_region_size() as c_long);
+}
+
+/// `EEAIContinentManager::BuildRegions(map)`: the world's region size; the continent ids are kept but in a small game
+/// (the map's `mL195610` under 0x4b, under 5 players and a population limit under 1000).
+///
+/// # Safety
+/// As `ee_astar_cm_build_regions_scenario`; `map` is the live `EEMap*`.
+#[cfg(not(test))]
+#[no_mangle]
+pub unsafe extern "C" fn ee_astar_cm_build_regions_world(r: *mut EeAStarCmRecord, map: u64) {
+    let small = {
+        // SAFETY: a read of the world and the caller's map
+        let t = unsafe { crate::world::WorldRead::begin() };
+        let side: c_long =
+            unsafe { crate::world::MapView::of(&t, map) }.map_or(0, |m| crate::world_field!(m.rts(), mL195610));
+        crate::world::WorldView::global(&t)
+            .is_some_and(|w| side < 0x4b && w.num_players() < 5 && w.population_limit() < 1000)
+    };
+    ee_astar_cm_build_regions_scenario(r, map, crate::astar::modifier_obj::influence_region_size() as c_long, !small);
+}
+
 /// `EEAIRectangleArea::GetRandomPoint`'s choice when the area's random tile is off the map: the area's tiles
 /// (`points`, BuildPointList's order) that are on the map, walked from the back, shuffled by `EEAIRandomShuffle`
 /// (`random(min, max)` the physics' draws), the first of them; none when no tile is on the map.

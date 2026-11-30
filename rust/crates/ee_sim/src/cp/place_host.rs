@@ -1,6 +1,6 @@
 //! The world the placement searches and resource centres ask ([`PlaceHost`]): one trait for both modules
 //! (`placement`, `resource_center`), served in the game by the C++ host functions `ee_cp_place_host`
-//! (EECPPlacement.cpp) and `ee_cp_center_host` (EECPResourceCenter.cpp) through `place_game`, and by a fake world in
+//! and `ee_cp_center_host` (EEComputerPlayer.cpp) through `place_game`, and by a fake world in
 //! the unit tests.
 //!
 //! What the original asked of C++ calls with a TEST ONLY note (the UUTL record of `EEGetSquareRingTiles` and its

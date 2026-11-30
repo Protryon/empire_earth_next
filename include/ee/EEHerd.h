@@ -30,10 +30,9 @@ public:
     // 0xa19ff (ret 0xc): the player, the animal index (EEAnimal::Get), the herd id
     EEHerd(EEPlayer* inPlayer, long inAnimal, unsigned short inID) { ee_cp_herd_construct(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inPlayer, inAnimal, inID); }
     ~EEHerd();                      // +0x00 0xa1b1e (??_G 0xa19e3)
-    // +0x08 0xa2775 (ret 4): EEAIArea::Create, then (unless a load) the territory widened by a random margin; PickLeader
-    void Create(const std::vector<U2DPoint<long> >& inTiles) { ee_cp_herd_create(static_cast<void*>(this), this, reinterpret_cast<const EeHerdPoint*>(inTiles.data()), inTiles.size()); }
-    // +0x20: EETown's body (ICF-folded into EETown::GetRandomPoint 0xac203): a random hull point on the map
-    U2DPoint<long> GetRandomPoint() { EeHerdPoint p = ee_cp_herd_random_point(this, this); return U2DPoint<long>(p.mX, p.mY); }
+    // +0x08 0xa2775 (EEAIArea::Create, then unless a load the territory widened by a random margin; PickLeader) and
+    // +0x20 (EETown's body, ICF-folded into 0xac203: a random hull point on the map): ee_cp_area_create and
+    // ee_cp_area_random_point dispatch to the herd's (ee_sim::cp town_game.rs)
 
     bool AddUnit(EEComplexUnit* inUnit) { return ee_cp_herd_add_unit(static_cast<void*>(this), this, (uint64_t)(uintptr_t)inUnit); }
     // 0xa1d0f: the unit was attacked: flee or fight back

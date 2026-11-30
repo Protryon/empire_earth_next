@@ -85,16 +85,18 @@ pub(crate) fn construct<C: Cpp + ?Sized>(c: &mut C, effect: usize, template: usi
     area_effect_lists::template_load(c, template, false);
 }
 
-/// `~EEAreaEffect`: the template and the owner dereferenced, the media unloaded (in the original's order).
+/// `~EEAreaEffect`: the template and the owner dereferenced, the media unloaded (in the original's order). The
+/// template's media are read before its dereference: the last one frees it (player/tech round 8: a Rust-owned
+/// object; the original read the freed template's members).
 pub(crate) fn destroy<C: Cpp + ?Sized>(c: &mut C, effect: usize) {
     let template = c.ae_template(effect);
+    let media = area_effect_lists::template_media_of(c, template);
     c.ae_template_dereference(template);
     let owner = c.aeh_owner(effect);
     if owner != 0 {
         c.ae_unit_dereference(owner);
     }
-    let template = c.ae_template(effect);
-    area_effect_lists::template_unload(c, template);
+    area_effect_lists::media_unload(c, media);
 }
 
 /// `AppliedTo(unit)` (`removed`: `RemovedFrom(unit)`).
@@ -435,11 +437,13 @@ mod tests {
         construct(&mut fake, 10, 20);
         assert!(!fake.calls().contains("ae_morale_bonus"));
         let mut fake = Fake::default();
-        fake.answer("ae_template", &[20, 20]).answer("aeh_owner", &[30]);
+        fake.answer("ae_template", &[20]).answer("aeh_owner", &[30]).answer("ael_t_effect", &[40]);
         destroy(&mut fake, 10);
-        assert!(fake.calls().starts_with(
-            "ae_template(10)\nae_template_dereference(20)\naeh_owner(10)\nae_unit_dereference(30)\nae_template(10)\n"
-        ));
+        assert_eq!(
+            fake.calls(),
+            "ae_template(10)\nael_t_effect(20)\nael_t_effect18(20)\nael_t_media(20)\nae_template_dereference(20)\n\
+             aeh_owner(10)\nae_unit_dereference(30)\nael_effect_unload(40)"
+        );
     }
 
     #[test]

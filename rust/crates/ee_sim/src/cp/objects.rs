@@ -55,7 +55,7 @@ const _: () = assert!(size_of::<EeCpFields>().is_multiple_of(align_of::<EeCpObje
 
 /// Computer player `cp`'s pointer members in place (`cp` an `EEComputerPlayer*`, which is its `EEPlayer*`).
 pub fn objects_of(cp: u64) -> *mut EeCpObjects {
-    (super::fields::fields_of(cp) as usize).wrapping_add(size_of::<EeCpFields>()) as *mut EeCpObjects
+    (cp as usize).wrapping_add(crate::world::heads::CP_OBJECTS) as *mut EeCpObjects
 }
 
 #[cfg(test)]

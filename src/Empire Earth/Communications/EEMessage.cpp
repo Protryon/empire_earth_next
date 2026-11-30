@@ -273,7 +273,6 @@ int64_t EEMessageOp(EeGameCpp inOp, uintptr_t p, const int64_t* a, const float* 
     case O::GameLogChat: ee_game_log_chat((unsigned long)a[0], (const char*)MSG->mString);
         break;
     // the players
-    case O::PlName: return P64(&PL->mName);
     case O::PlSavedGroupAt: return P64(PL->mGroups[a[0]]);
     case O::PlSavedGroupsSet: PL->mSavedGroups.Set((long)a[0], (long)a[1]);
         break;

@@ -64,6 +64,7 @@
 #include "rust/game/fixture.h"
 #include "rust/won_lobby/lobbyprv.h"
 #include "ee/EECombatGoals.h"
+#include "rust/sim/units.h"
 #include "rust/render/ge.h"
 #include "rust/sim/tech.h"
 
@@ -182,8 +183,8 @@ int64_t EEFixtureHost(EeFixtureCall* c)
     case EeFixtureOp::FxCommsValue: return i[0] == 0 ? (int64_t)gCommunications->GetNumberOfCTsProcessedInPhysics() : i[0] == 1 ? (int64_t)(long)gCommunications->GetLastTickReceived() : i[0] == 2 ? (gCommunications->GetIsGamePaused() ? 1 : 0) : (gCommunications->GetIsMultiplayerSession() ? 1 : 0);
     case EeFixtureOp::FxMapSize: return (long)gWorld.GetMap()->GetSize();
     case EeFixtureOp::FxActiveGroup: return gWorld.GetCurrentPlayer() != NULL ? Handle(gWorld.GetCurrentPlayer()->mActiveGroup) : 0;
-    case EeFixtureOp::FxGroupUnitCount: return As<EEGroup>(c->h)->GetNumUnits();
-    case EeFixtureOp::FxGroupUnit: return Handle(As<EEGroup>(c->h)->GetUnit((unsigned long)i[0]));
+    case EeFixtureOp::FxGroupUnitCount: return ee_units_group_len(As<EEGroup>(c->h));
+    case EeFixtureOp::FxGroupUnit: return Handle(static_cast<EEComplexUnit*>(ee_units_group_unit(As<EEGroup>(c->h), (unsigned long)i[0])));
     case EeFixtureOp::FxPickUnit: return Handle(gUnitPicker.PickUnitUnreferenced(GE2DPoint(c->f[0], c->f[1]), (long)i[0]));
     case EeFixtureOp::FxPointUnitOrTile: return EEPointUnitOrTile(GE2DPoint(c->f[0], c->f[1]), *(EETile**)&c->h2, *(GE3DPoint*)&c->f[2], true);
     case EeFixtureOp::FxTileSeenByLocal: return As<EETile>(c->h)->IsSeenBy(gWorld.GetCurrentPlayer());
