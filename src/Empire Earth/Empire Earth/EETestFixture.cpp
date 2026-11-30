@@ -39,7 +39,6 @@
 #include "ee/EECommunications.h"
 #include "ee/EEUserInterface.h"
 #include "ee/EEUIManager.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEMap.h"
 #include "ee/EEPlayer.h"

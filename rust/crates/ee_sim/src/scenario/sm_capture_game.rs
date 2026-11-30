@@ -77,7 +77,7 @@ impl CaptureWorld for Game {
             use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
             if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
                 let list = entry::manager_lists(p as usize as *mut c_void).list((op - EE_SCENARIO_CAP_TRIGGERS) / 2);
-                return if (op - EE_SCENARIO_CAP_TRIGGERS) % 2 == 0 {
+                return if (op - EE_SCENARIO_CAP_TRIGGERS).is_multiple_of(2) {
                     list.len() as i64
                 } else {
                     list.get(a as usize).map_or(0, |&e| e as i64)

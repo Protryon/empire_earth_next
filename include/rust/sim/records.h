@@ -2757,7 +2757,7 @@ struct EeAreaEffectTemplateFields {
   float mColorBlue;
 };
 
-/// `RTSWorld`'s plain members, their C++ names and types (ee/RTSWorld.h; was +0x74..+0xd8 of the original).
+/// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
 struct EeRtsWorldFields {
   /// the players by index (`mNumPlayers` used; the rest 0)
   class EEPlayer *mPlayers[17];

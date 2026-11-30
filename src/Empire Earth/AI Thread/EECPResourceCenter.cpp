@@ -22,7 +22,6 @@
 #include "ee/EEComputerPlayer.h"
 #include "ee/EEUnit.h"
 #include "ee/EEMap.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEAEManager.h"
 #include "ee/EEAreaEffectTemplate.h"

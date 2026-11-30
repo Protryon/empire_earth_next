@@ -20,14 +20,28 @@ ee_base::cpp_shims! {
     fn tiles_slot(map: usize) -> *mut *mut usize = ee_rtsmapcpp_tiles_slot;
     fn tiles_new(count: c_long) -> *mut usize = ee_rtsmapcpp_tiles_new;
     fn delete_tiles(map: usize) = ee_rtsmapcpp_delete_tiles;
-    fn reserve_tiles(map: usize, count: c_ulong) = ee_rtsmapcpp_reserve_tiles;
-    fn create_tile(map: usize, height: f32) -> usize = ee_rtsmapcpp_create_tile;
+    fn reserve_tiles(map: usize, count: c_ulong) = rust::reserve_tiles;
+    fn create_tile(map: usize, height: f32) -> usize = rust::create_tile;
     fn create_flat_mesh(map: usize, width: c_long, height: c_long) = ee_rtsmapcpp_create_flat_mesh;
     fn colors_size(map: usize) -> usize = ee_rtsmapcpp_colors_size;
     fn colors_at(map: usize, index: usize) -> *const EeRtsMapVertexColors = ee_rtsmapcpp_colors_at;
     fn colors_clear(map: usize) = ee_rtsmapcpp_colors_clear;
     fn mesh_valid_point(map: usize, x: c_long, y: c_long) -> bool = ee_rtsmapcpp_mesh_valid_point;
     fn mesh_set_color(map: usize, x: c_long, y: c_long, index: u8) = ee_rtsmapcpp_mesh_set_color;
+}
+
+/// The calls [`MapCpp`] answers in Rust: what were the map's pure slots (EEMap's bodies, gamecpp map.rs).
+#[cfg(not(test))]
+mod rust {
+    use core::ffi::{c_ulong, c_void};
+    /// `ReserveTiles` (the slot +0x1c)
+    pub fn reserve_tiles(map: usize, count: c_ulong) {
+        crate::gamecpp::map::ee_gamecpp_map_reserve_tiles(map as *mut c_void, count)
+    }
+    /// `CreateTile` (the slot +0x18)
+    pub fn create_tile(map: usize, height: f32) -> usize {
+        crate::gamecpp::map::ee_gamecpp_map_create_tile(map as *mut c_void, height) as usize
+    }
 }
 
 /// `RTSMapVertexColors`: a rectangle of colour-table indices (x in [left, right), y in [bottom, top), row-major).

@@ -43,7 +43,6 @@
 #include "ee/EEUIManager.h"
 #include "ee/EEScenarioManager.h"
 #include "ee/EECPEngine.h"
-#include "ee/RTSWorld.h"
 #include "ee/EEWorld.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EEPlayer.h"

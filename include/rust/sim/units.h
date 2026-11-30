@@ -18862,20 +18862,6 @@ int32_t ee_units_map_save(void *ctx,
                           EeUnitsRtsMapFields *rts,
                           EeUnitsMapFields *map);
 
-/// `RTSMap::Load` over its record (the virtual slot; `EEMap::Load` runs it inside [`ee_units_map_load`]).
-///
-/// # Safety
-/// As [`ee_units_map_load`] (`map` is not read).
-int32_t ee_units_rts_map_load(void *ctx,
-                              EeUnitsPlayerSaveFn f,
-                              EeUnitsRtsMapFields *rts);
-
-/// `RTSMap::Save` over its record.
-///
-/// # Safety
-/// As [`ee_units_rts_map_load`].
-int32_t ee_units_rts_map_save(void *ctx, EeUnitsPlayerSaveFn f, EeUnitsRtsMapFields *rts);
-
 /// `EEUnitStepNote(kind, id, words, count)`
 ///
 /// # Safety

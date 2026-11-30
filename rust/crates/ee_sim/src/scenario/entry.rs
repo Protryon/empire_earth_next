@@ -427,7 +427,9 @@ mod game {
                 return manager_lists(m).list(lists::EE_SCENARIO_LIST_AREAS).get(a as usize).map_or(0, |&e| e as i64);
             }
             EE_SCENARIO_EN_AREA_COUNT => return manager_lists(p).list(lists::EE_SCENARIO_LIST_AREAS).len() as i64,
-            EE_SCENARIO_EN_AREA_INDEX => return manager_lists(p).list(lists::EE_SCENARIO_LIST_AREAS)[a as usize] as i64,
+            EE_SCENARIO_EN_AREA_INDEX => {
+                return manager_lists(p).list(lists::EE_SCENARIO_LIST_AREAS)[a as usize] as i64
+            }
             EE_SCENARIO_EN_PENDING_CLEAR => {
                 manager_lists(p).list_mut(lists::EE_SCENARIO_LIST_PENDING).clear();
                 return 0;
@@ -727,10 +729,7 @@ mod game {
     ) -> R {
         let slots: Vec<*mut c_void> = (0..count).map(|k| en_ptr(strings, object, k as i64)).collect();
         let mut ctx = EeScenarioStreamContext { file, strings: slots.as_ptr(), list, trigger, manager, major, minor };
-        let table = EeScenarioStream {
-            ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void,
-            io: stream_io,
-        };
+        let table = EeScenarioStream { ctx: &mut ctx as *mut EeScenarioStreamContext as *mut c_void, io: stream_io };
         f(&table)
     }
 
@@ -794,7 +793,8 @@ mod game {
             EE_SCENARIO_ROUND_EFFECT_EXISTS, EE_SCENARIO_ROUND_EVALUATE_TRIGGER, EE_SCENARIO_ROUND_EXECUTE,
             EE_SCENARIO_ROUND_TRIGGER_COUNT,
         };
-        let at = |list: u32| manager_lists(m).list(list).get(a as usize).map_or(std::ptr::null_mut(), |&e| e as *mut c_void);
+        let at =
+            |list: u32| manager_lists(m).list(list).get(a as usize).map_or(std::ptr::null_mut(), |&e| e as *mut c_void);
         let len = |list: u32| manager_lists(m).list(list).len() as i64;
         Some(match op {
             EE_SCENARIO_ROUND_TRIGGER_COUNT => len(EE_SCENARIO_LIST_TRIGGERS),
@@ -822,7 +822,11 @@ mod game {
             }
             EE_SCENARIO_ROUND_OBJECT_COUNT => len(EE_SCENARIO_LIST_OBJECTS),
             EE_SCENARIO_ROUND_OBJECT_REPLACE => {
-                ee_scenario_en_object_replace_unit(at(EE_SCENARIO_LIST_OBJECTS), (b >> 32) as c_long, b as i32 as c_long);
+                ee_scenario_en_object_replace_unit(
+                    at(EE_SCENARIO_LIST_OBJECTS),
+                    (b >> 32) as c_long,
+                    b as i32 as c_long,
+                );
                 0
             }
             _ => return None,
