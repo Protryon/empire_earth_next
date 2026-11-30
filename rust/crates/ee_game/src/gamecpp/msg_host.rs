@@ -9,7 +9,7 @@ use ee_sim::netmsg::bodies::*;
 use ee_sim::netmsg::decisions::ee_netmsg_capture_decision;
 
 use super::message::*;
-use super::{h, hp, pobj, O, P};
+use super::{h, pobj, O, P};
 use crate::app::game_options::EeAppOptionsFields;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassLinks;
 use ee_sim::world::view::{UnitView, WorldRead, WorldView};
@@ -153,7 +153,7 @@ fn world_record_fact(which: i64, message: P) -> Option<i64> {
         EE_NETMSG_WORLD_NUM_PLAYERS => w.num_players() as c_ulong as i64,
         EE_NETMSG_WORLD_CURRENT_INDEX => w.current_player_index(),
         // the message's string's length (`mString.GetLength()`)
-        EE_NETMSG_WORLD_STRING_LENGTH => h(O::StrLength, hp(O::MsgString, message, &[]), &[]),
+        EE_NETMSG_WORLD_STRING_LENGTH => h(O::StrLength, super::mrecord::string(message), &[]),
         _ => return None,
     })
 }
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn ee_gamecpp_netmsg_host(op: u32, c: *mut c_void) -> i64 
     let (m, a, b) = (c.message as *mut c_void, c.a as *mut c_void, c.b as *mut c_void);
     let i = c.i;
     match op {
-        EE_NETMSG_OP_SENDER => player_by_slot(h(O::MsgOrigin, m as P, &[])) as i64,
+        EE_NETMSG_OP_SENDER => player_by_slot(i64::from(crate::lle::nemsg::originating_slot(m as P))) as i64,
         EE_NETMSG_OP_PLAYER => crate::gamecpp::records::g_player(i[0] as usize) as i64,
         EE_NETMSG_OP_CURRENT => h(O::WorldCurrentPlayer, 0, &[]),
         // `static_cast<EEGroup*>(mActiveGroup)`: the group base at offset 0 (EEWorldLayout.cpp checks it)

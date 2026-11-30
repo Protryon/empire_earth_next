@@ -31,7 +31,7 @@ use ee_sim::netmsg::ne_records::{
 };
 
 use super::calamity_capture::Record;
-use super::{h, hp, O, P};
+use super::P;
 
 /// The capture tags (EECaptureTag order: the first letter in the low byte).
 const MC_NMSW: u32 = 0x5753_4d4e;
@@ -58,12 +58,15 @@ fn bytes(r: &mut Record, data: *const u8, count: usize) {
 
 /// A UWideString: its bytes' length, the bytes, its length in characters.
 fn wide(r: &mut Record, string: P) {
-    let text = hp(O::LcWideText, string, &[]);
+    let state = super::mrecord::wide_state(string);
+    // SAFETY: a live string's state
+    let text = unsafe { ee_base::ustring::ee_uwstring_text(state) };
     // SAFETY: the string's C text
     let b = unsafe { CStr::from_ptr(text as *const std::ffi::c_char) }.to_bytes();
     r.u32(b.len() as u32);
     r.bytes(b);
-    r.u32(h(O::LcWideLength, string, &[]) as u32);
+    // SAFETY: as above
+    r.u32(unsafe { ee_base::ustring::ee_uwstring_length(state) } as u32);
 }
 
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
@@ -221,11 +224,11 @@ fn engine_message(r: &mut Record, m: P) {
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);
         if field.kind == EE_NETMSG_NE_FIELD_STRING {
-            wide(r, hp(O::LcNeString, m, &[i as i64]));
+            wide(r, crate::lle::netrecord::string(&mut crate::lle::netrecord::Native, m, i));
         } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
             inputs(r, m);
         } else {
-            let record = hp(O::LcNeRecord, m, &[]) as *const u8;
+            let record = crate::lle::netrecord::record_block(m) as *const u8;
             // SAFETY: the record's member, inside its new[] block
             bytes(r, unsafe { record.add(field.offset as usize) }, field.size as usize);
         }

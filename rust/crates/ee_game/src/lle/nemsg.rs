@@ -213,9 +213,8 @@ pub fn is_available_to_send(m: usize) -> bool {
     if kind(m) != EE_NETMSG_KIND_GAME || game().is_some() {
         return true;
     }
-    // `mCanSendWhenOut` follows `mFastSelectionID` (whose place the ABI decides: the C++ gives it)
-    let fast_id = crate::gamecpp::hp(crate::gamecpp::O::LcMrFastId, m, &[]);
-    !crate::gamecpp::globals::get!(gLocalPlayerOut) || byte(fast_id, 1) != 0
+    // `mCanSendWhenOut` follows `mFastSelectionID`
+    !crate::gamecpp::globals::get!(gLocalPlayerOut) || byte(m, crate::gamecpp::mrecord::FAST_ID_AT + 1) != 0
 }
 
 /// `GetCanSendWhilePaused()`: the type's flag (`NEMRecord`'s, `EEMRecord`'s), else `NEMessage`'s false.

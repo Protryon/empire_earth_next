@@ -58,8 +58,107 @@ fn message_type(m: P) -> u8 {
     crate::lle::nemsg::message_type(m)
 }
 
+// EEMRecord's members in place (ee/EEMessage.h; EEMessage.cpp asserts the places): EEMessage's selection id and
+// send-when-out flag right after NEMessage's four header bytes, the record at the next pointer boundary (its
+// `alignas(8)`), then the string (a `UWideString`, its Rust state's pointer) and the list.
+/// `EEMessage::mFastSelectionID`'s offset (then `mCanSendWhenOut`).
+pub(crate) const FAST_ID_AT: usize = crate::lle::nemsg::TYPE_AT + 4;
+/// `EEMRecord::mRecord`'s offset.
+pub(crate) const RECORD_AT: usize = (FAST_ID_AT + 2 + 7) & !7;
+/// `EEMRecord::mString`'s offset.
+pub(crate) const STRING_AT: usize = RECORD_AT + MR_RECORD_BYTES;
+
 fn record(m: P) -> *mut u8 {
-    hp(O::LcMrRecord, m, &[]) as *mut u8
+    (m + RECORD_AT) as *mut u8
+}
+
+/// `&m->mFastSelectionID`.
+pub(crate) fn fast_id(m: P) -> *mut u8 {
+    (m + FAST_ID_AT) as *mut u8
+}
+
+/// `&m->mString` (a `UWideString`).
+pub(crate) fn string(m: P) -> P {
+    m + STRING_AT
+}
+
+/// `EEMRecord::mList`'s offset: the list's bytes, a Rust `Vec<u8>` (NULL until first used).
+pub(crate) const LIST_AT: usize = STRING_AT + std::mem::size_of::<*const c_void>();
+
+fn list_slot(m: P) -> *mut *mut Vec<u8> {
+    (m + LIST_AT) as *mut *mut Vec<u8>
+}
+
+#[allow(clippy::mut_from_ref)]
+fn list_mut<'a>(m: P) -> &'a mut Vec<u8> {
+    // SAFETY: a live record's list: made on first use, freed by its destructor (ee_gamecpp_mrecord_list_free)
+    unsafe {
+        let slot = list_slot(m);
+        if (*slot).is_null() {
+            *slot = Box::into_raw(Box::default());
+        }
+        &mut **slot
+    }
+}
+
+/// The list's bytes and their count (NULL and 0 when empty: `mList.empty() ? NULL : &mList[0]`).
+pub fn list_bytes(m: P) -> (*mut u8, usize) {
+    // SAFETY: a live record's list
+    let list = unsafe { *list_slot(m) };
+    // SAFETY: a list this module made
+    match unsafe { list.as_mut() } {
+        Some(l) if !l.is_empty() => (l.as_mut_ptr(), l.len()),
+        _ => (std::ptr::null_mut(), 0),
+    }
+}
+
+/// `mList.assign(from, from + count)`.
+pub fn list_assign(m: P, from: *const u8, count: usize) {
+    let l = list_mut(m);
+    l.clear();
+    list_append(m, from, count);
+}
+
+/// `mList.insert(mList.end(), from, from + count)`.
+pub fn list_append(m: P, from: *const u8, count: usize) {
+    if count != 0 {
+        // SAFETY: the caller's `count` bytes
+        list_mut(m).extend_from_slice(unsafe { std::slice::from_raw_parts(from, count) });
+    }
+}
+
+/// `EEMRecord::ListBytes`: the list's bytes and their count.
+///
+/// # Safety
+/// `message` is a live game record; `size` is writable.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_mrecord_list(message: *const c_void, size: *mut usize) -> *const u8 {
+    let (data, n) = list_bytes(message as P);
+    // SAFETY: the caller's out
+    unsafe { *size = n };
+    data
+}
+
+/// `~EEMRecord`: the list freed.
+///
+/// # Safety
+/// `message` is a game record being destroyed.
+#[no_mangle]
+pub unsafe extern "C" fn ee_gamecpp_mrecord_list_free(message: *mut c_void) {
+    let slot = list_slot(message as P);
+    // SAFETY: a list this module made (or NULL)
+    unsafe {
+        if !(*slot).is_null() {
+            drop(Box::from_raw(*slot));
+            *slot = std::ptr::null_mut();
+        }
+    }
+}
+
+/// A `UWideString`'s Rust state (its one member).
+pub(crate) fn wide_state(s: P) -> *mut ee_base::ustring::EeUWideString {
+    // SAFETY: a live UWideString's member
+    unsafe { *(s as *const *mut ee_base::ustring::EeUWideString) }
 }
 
 /// The C text's pointer and length.
@@ -81,9 +180,8 @@ fn codec_slots(m: P, slots: &mut [EeNetMsgSlot; MR_MAX_SLOTS]) -> (u32, usize) {
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1), `ExecuteMessage` (2): the
 /// type's body (ee_netmsg bodies.rs) over the record and its list (was EEMessage.cpp's EENetMsgExecute).
 pub fn execute(m: P, framing: u8) {
-    let fast = hp(O::LcMrFastId, m, &[]) as *const u8;
-    let list = hp(O::LcMrListData, m, &[]) as *const u8;
-    let len = h(O::LcMrListSize, m, &[]) as usize;
+    let fast = fast_id(m);
+    let (list, len) = list_bytes(m);
     // SAFETY: a live game record: its selection id, record and list
     unsafe {
         // (the host takes its call as a pointer: the C++ cast it as EeNetMsgHostFn)
@@ -210,14 +308,15 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_init(message: *mut c_void, values: *
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
                 verify(!v.string.is_null(), 111);
-                h(O::LcMrSetString, m, &[v.string as usize as i64]);
+                // mString = *v.string
+                unsafe { ee_base::ustring::ee_uwstring_assign(wide_state(string(m)), wide_state(v.string as P)) };
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
                 verify(!v.list.is_null() && v.list_element >= f.size as usize, 115);
                 for k in 0..v.list_count {
                     // SAFETY: the sender's list element
                     let element = unsafe { v.list.add(k * v.list_element) };
-                    h(O::LcMrListAppend, m, &[element as usize as i64, f.size as i64]);
+                    list_append(m, element, f.size as usize);
                 }
             }
             _ => {
@@ -381,8 +480,9 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_slots(
         *class = c;
         std::slice::from_raw_parts_mut(slots, MR_MAX_SLOTS)
     };
-    h(O::LcMrHeaderSlots, m, &[slots.as_mut_ptr() as usize as i64]);
-    slots[4] = EeNetMsgSlot { data: hp(O::LcMrFastId, m, &[]) as *mut u8, size: 1, count: 0, offset: 0 };
+    // SAFETY: the message's header bytes; room for the four slots
+    unsafe { ee_sim::netmsg::ne_records::ee_netmsg_header_slots((m + crate::lle::nemsg::TYPE_AT) as *mut u8, slots.as_mut_ptr()) };
+    slots[4] = EeNetMsgSlot { data: fast_id(m), size: 1, count: 0, offset: 0 };
     let rec = record(m);
     let mut n = 5;
     loop {
@@ -393,11 +493,13 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_slots(
         // SAFETY: an offset inside the record
         let mut slot = EeNetMsgSlot { data: unsafe { rec.add(f.offset as usize) }, size: f.size, count: 0, offset: 0 };
         if f.kind == EE_NETMSG_RECORD_FIELD_STRING {
-            let (data, size) = c_text(hp(O::LcMrStringText, m, &[]));
+            // SAFETY: the record's string
+            let (data, size) = c_text(unsafe { ee_base::ustring::ee_uwstring_text(wide_state(string(m))) } as P);
             slot = EeNetMsgSlot { data, size, count: 0, offset: 0 };
         } else if f.kind == EE_NETMSG_RECORD_FIELD_LIST || f.kind == EE_NETMSG_RECORD_FIELD_BLOB {
-            let bytes = h(O::LcMrListSize, m, &[]) as u32;
-            slot.data = hp(O::LcMrListData, m, &[]) as *mut u8;
+            let (data, bytes) = list_bytes(m);
+            let bytes = bytes as u32;
+            slot.data = data;
             slot.size = if f.kind == EE_NETMSG_RECORD_FIELD_LIST { f.size } else { bytes };
             slot.count = if f.kind == EE_NETMSG_RECORD_FIELD_LIST { bytes / f.size } else { 0 };
         }
@@ -420,7 +522,7 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *
         unsafe { std::ptr::write_bytes(record(m), 0, MR_RECORD_BYTES) };
     }
     verify(!data.is_null(), 205);
-    h(O::LcMrListClear, m, &[]);
+    list_mut(m).clear();
     let mut slots = empty_slots();
     let mut class: u32 = 0;
     // SAFETY: room for every slot
@@ -431,16 +533,16 @@ pub unsafe extern "C" fn ee_gamecpp_mrecord_import(message: *mut c_void, data: *
         let f = ee_netmsg_record_field(class, i as u32 - 4);
         // SAFETY: the member's place in the received bytes
         let from = unsafe { data.add(slots[i].offset as usize) };
-        let from_arg = from as usize as i64;
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
-                h(O::LcMrStringImport, m, &[from_arg]);
+                // SAFETY: the string's received bytes
+                unsafe { ee_base::ustring::ee_uwstring_import(wide_state(string(m)), from) };
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
-                h(O::LcMrListAssign, m, &[from_arg, (slots[i].count * f.size) as i64]);
+                list_assign(m, from, (slots[i].count * f.size) as usize);
             }
             EE_NETMSG_RECORD_FIELD_BLOB => {
-                h(O::LcMrListAssign, m, &[from_arg, slots[i].count as i64]);
+                list_assign(m, from, slots[i].count as usize);
             }
             _ => {}
         }

@@ -566,12 +566,8 @@ enum class EeGameCpp : uint32_t {
   MouseGetPosition,
   MouseSetPosition,
   MouseUpdate,
-  MsgField,
   MsgLoadSavedGame,
-  MsgOrigin,
   MsgSaveGame,
-  MsgSetOrigin,
-  MsgString,
   NewChatAction,
   NewLocationGoal2D,
   NewStartGameRecord,
@@ -609,7 +605,6 @@ enum class EeGameCpp : uint32_t {
   StrAppendC,
   StrAppendSpace,
   StrAppendStr,
-  StrAssignMsg,
   StrFormatS,
   StrFormatSS,
   StrFormatSSS,
@@ -1847,25 +1842,10 @@ enum class EeGameCpp : uint32_t {
   DcCount,
   DcAt,
   DcSet,
-  LcWideText,
   LcLongVecNew,
   LcLongVecDelete,
   LcLongVecSize,
   LcLongVecAt,
-  LcNeString,
-  LcNeRecord,
-  LcWideLength,
-  LcMrRecord,
-  LcMrFastId,
-  LcMrHeaderSlots,
-  LcMrSetString,
-  LcMrStringText,
-  LcMrStringImport,
-  LcMrListAppend,
-  LcMrListAssign,
-  LcMrListClear,
-  LcMrListData,
-  LcMrListSize,
   DuPlaySound,
   DuNewChecksum,
   DuWorldChecksum,
@@ -2254,10 +2234,6 @@ enum class EeGameCpp : uint32_t {
   C11UlongsCount,
   C11UlongsAt,
   C11PickUnits,
-  C11MsgListAssign,
-  C11MsgListData,
-  C11MsgListSize,
-  C11MsgSetRectangle,
   C11CalHostNew,
   C11CalHostDelete,
   C11CalRectLoad,
@@ -4125,6 +4101,18 @@ void *ee_gamecpp_pch_assign(void *helper,
 
 /// TSWP (EETechCaptureSweep): per player (1 on) its tree's head record, then one record per node and epoch.
 void ee_gamecpp_tech_capture_sweep();
+
+/// `EEMRecord::ListBytes`: the list's bytes and their count.
+///
+/// # Safety
+/// `message` is a live game record; `size` is writable.
+const uint8_t *ee_gamecpp_mrecord_list(const void *message, size_t *size);
+
+/// `~EEMRecord`: the list freed.
+///
+/// # Safety
+/// `message` is a game record being destroyed.
+void ee_gamecpp_mrecord_list_free(void *message);
 
 /// EEMessage::ExportMessage: the codec's bytes in a new[] block (the caller deletes it), and their size.
 ///

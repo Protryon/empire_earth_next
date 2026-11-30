@@ -9,7 +9,7 @@ use std::ffi::{c_long, c_void};
 use ee_sim::netmsg::ffi::{ee_netmsg_class_of_type, ee_netmsg_compress_units, ee_netmsg_decompress_units};
 use ee_sim::netmsg::records::ee_netmsg_record_class;
 
-use super::{cptr, h, hp, pa, Owned, O, P};
+use super::{h, hp, pa, Owned, O, P};
 
 /// The capacity of a selection's decoded ids (the C++'s `int32_t theIDs[0x100]`).
 const SELECT_IDS: usize = 0x100;
@@ -77,8 +77,16 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
     let values =
         [size as u8 as i64, 0, 0, unit_type as std::ffi::c_long as i64].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind as u8, &values);
-    h(O::C11MsgListAssign, message, &[cptr(&buffer), size as i64]);
-    h(O::C11MsgSetRectangle, message, &[pa(rectangle as P)]);
+    super::mrecord::list_assign(message, buffer.as_ptr(), usize::from(size));
+    // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
+    // SAFETY: the record's member and the caller's rectangle
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            rectangle as *const u8,
+            super::mrecord::ee_gamecpp_mrecord_field(message as *const c_void, 3, 16),
+            16,
+        )
+    };
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         // TEST ONLY: the UI fixture's box selection (the message's list, as EESelectUnitsIDs decodes it)
         let ids: Vec<i64> = select_ids(buffer.as_ptr(), size as usize).into_iter().map(i64::from).collect();
@@ -89,8 +97,8 @@ pub unsafe extern "C" fn ee_gamecpp_msg_select_units(
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.
 pub(super) fn selection_ids(m: P) -> Vec<i32> {
-    let data = hp(O::C11MsgListData, m, &[]) as *const u8;
-    let size = h(O::C11MsgListSize, m, &[]) as u8 as usize;
+    let (data, size) = super::mrecord::list_bytes(m);
+    let size = size as u8 as usize;
     // SAFETY: the record's list holds `size` bytes
     unsafe { select_ids(data, size) }
 }

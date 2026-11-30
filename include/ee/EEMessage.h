@@ -110,17 +110,25 @@ public:
     // the list's records as T (each its record's bytes: sizeof(T) is the record's)
     template <class T> std::vector<T> GetList() const
     {
-        std::vector<T> theList(this->mList.size() / sizeof(T));
+        size_t theSize = 0;
+        const unsigned char* theBytes = this->ListBytes(theSize);
+        std::vector<T> theList(theSize / sizeof(T));
         if (!theList.empty())
-            memcpy((void*)&theList[0], &this->mList[0], theList.size() * sizeof(T));
+            memcpy((void*)&theList[0], theBytes, theList.size() * sizeof(T));
         return theList;
     }
+    // the list's bytes (NULL when empty) and their count (gamecpp mrecord.rs)
+    const unsigned char* ListBytes(size_t& outSize) const;
+    ~EEMRecord();   // the list freed (EEMessage.cpp)
+    EEMRecord(const EEMRecord&) = delete;
+    EEMRecord& operator=(const EEMRecord&) = delete;
     // member inIndex's place in the record (its kind and size verified)
     unsigned char* Field(uint32_t inIndex, size_t inSize) const;
 
-    unsigned char mRecord[64];   // EE_NETMSG_RECORD_BYTES
+    alignas(8) unsigned char mRecord[64];   // EE_NETMSG_RECORD_BYTES (port: at a pointer boundary on every ABI, gamecpp mrecord.rs RECORD_AT)
     UWideString mString;         // the type's string member, if it has one (EE_NETMSG_RECORD_FIELD_STRING)
-    std::vector<unsigned char> mList;   // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB)
+    void* mList = nullptr;       // the type's list's records or blob's bytes (EE_NETMSG_RECORD_FIELD_LIST/BLOB): a Rust
+                                 // byte list (gamecpp mrecord.rs LIST_AT), NULL until used
 };
 
 // round 5: the box selection (0x4e, 0x4f, 0x50; the old EEMSelectUnits constructor): the local player's units of
