@@ -185,8 +185,6 @@ extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64
     case EE_SCENARIO_EN_SAVE_VERSION: return ((int64_t)kSaveGameMajorVersion << 32) | kSaveGameMinorVersion;
     case EE_SCENARIO_EN_UNIT_BY_ID: return ENP(gWorld.GetUnit((unsigned long)a));
     case EE_SCENARIO_EN_AREA_AT: return ENP(gWorld.mScenarioManager->GetArea((unsigned long)a));
-    case EE_SCENARIO_EN_AREA_COUNT: return (int64_t)EN<EEScenarioManager>(p)->mAreas.size();
-    case EE_SCENARIO_EN_AREA_INDEX: return ENP(EN<EEScenarioManager>(p)->mAreas[(size_t)a]);
     case EE_SCENARIO_EN_STRING_TEXT: return ENP((const char*)*EN<UWideString>(p));
     case EE_SCENARIO_EN_STRING_SET_TEXT: *EN<UWideString>(p) = (const char*)(intptr_t)a;
         return 0;
@@ -204,8 +202,6 @@ extern "C" int64_t ee_scenariocpp_entry(uint32_t inOp, void* p, int64_t a, int64
     case EE_SCENARIO_EN_TILES_COPY_TO: *(std::vector<U2DPoint<long> >*)(intptr_t)a = *EN<std::vector<U2DPoint<long> > >(p);
         return 0;
     case EE_SCENARIO_EN_TILES_DATA: return ENP(EN<std::vector<U2DPoint<long> > >(p)->data());
-    case EE_SCENARIO_EN_PENDING_CLEAR: EN<EEScenarioManager>(p)->mPendingEffects.clear();
-        return 0;
     case EE_SCENARIO_EN_CAPTURE_SEED: return ee_scenariocpp_capture(EE_SCENARIO_CAP_SEED, NULL, 0, 0);
     case EE_SCENARIO_EN_DATA_FIND: return gDataPath->FindFile(UWideString((const char*)(intptr_t)a));
     case EE_SCENARIO_EN_CAMPAIGN_PREFIX: return ENP((const char*)gU52A280);

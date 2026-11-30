@@ -70,7 +70,17 @@ EEScenarioManager::EEScenarioManager()
     : FSPersistent(kPersistentScenario), EeScenarioManagerFields()
 {
     this->mTimedEffects = ee_scenario_timed_new();
+    this->mLists = ee_scenario_lists_new();
     this->Reset();
+}
+
+// every element of list inList deleted (as their class), the list emptied
+template<class T> int64_t EESMDeleteAll(EEScenarioManager* inManager, uint32_t inList)
+{
+    for (unsigned long i = 0; i < inManager->GetCount(inList); i++)
+        delete static_cast<T*>(inManager->GetEntry(inList, i));
+    ee_scenario_lists_clear(inManager->mLists, inList);
+    return 0;
 }
 
 static GE3DPoint sRoundStart;   // MoveCameraToStart's point (the original's local; manager_compose.rs)
@@ -84,25 +94,15 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_DIALOG_PAUSED: return gCommunications == NULL || gCommunications->GetIsGamePaused();
     case EE_SCENARIO_ROUND_MESSAGE_AT: return (int64_t)(intptr_t)static_cast<EeScenarioMessageFields*>(&theManager->mMessages[(size_t)inA]);
     case EE_SCENARIO_ROUND_MOVE_CAMERA: ee_scenario_en_round(theManager, EE_SCENARIO_MN_MOVE_CAMERA, NULL, 0, 0); return 0;
-    case EE_SCENARIO_ROUND_TRIGGER_COUNT: return (int64_t)theManager->mTriggers.size();
-    case EE_SCENARIO_ROUND_EVALUATE_TRIGGER: ee_scenario_en_trigger_evaluate(theManager->GetTrigger((unsigned long)inA), inTime); return 0;
-    case EE_SCENARIO_ROUND_EFFECT_EXISTS: return theManager->mEffects[(unsigned long)inA] != NULL;
-    case EE_SCENARIO_ROUND_EXECUTE: ee_scenario_en_effect_execute(theManager->mEffects[(unsigned long)inA], inB != 0); return 0;
     case EE_SCENARIO_ROUND_CLEAR_CHAT: theManager->mLastChatText.Clear(); return 0;
     case EE_SCENARIO_ROUND_CAPTURE_RECORD: ee_scenario_en_cap_update(theManager, inA != 0);   // TEST ONLY (SMUP)
         return 0;
-    case EE_SCENARIO_ROUND_DELETE_TRIGGERS: DeleteVectorContents(theManager->mTriggers);
-        return 0;
-    case EE_SCENARIO_ROUND_DELETE_CONDITIONS: DeleteVectorContents(theManager->mConditions);
-        return 0;
-    case EE_SCENARIO_ROUND_DELETE_EFFECTS: DeleteVectorContents(theManager->mEffects);
-        return 0;
-    case EE_SCENARIO_ROUND_DELETE_OBJECTS: DeleteVectorContents(theManager->mObjects);
-        return 0;
-    case EE_SCENARIO_ROUND_DELETE_AREAS: DeleteVectorContents(theManager->mAreas);
-        return 0;
-    case EE_SCENARIO_ROUND_DELETE_PENDING: DeleteVectorContents(theManager->mPendingEffects);
-        return 0;
+    case EE_SCENARIO_ROUND_DELETE_TRIGGERS: return EESMDeleteAll<EESMTrigger>(theManager, EE_SCENARIO_LIST_TRIGGERS);
+    case EE_SCENARIO_ROUND_DELETE_CONDITIONS: return EESMDeleteAll<EESMCondition>(theManager, EE_SCENARIO_LIST_CONDITIONS);
+    case EE_SCENARIO_ROUND_DELETE_EFFECTS: return EESMDeleteAll<EESMEffect>(theManager, EE_SCENARIO_LIST_EFFECTS);
+    case EE_SCENARIO_ROUND_DELETE_OBJECTS: return EESMDeleteAll<EESMObject>(theManager, EE_SCENARIO_LIST_OBJECTS);
+    case EE_SCENARIO_ROUND_DELETE_AREAS: return EESMDeleteAll<EESMArea>(theManager, EE_SCENARIO_LIST_AREAS);
+    case EE_SCENARIO_ROUND_DELETE_PENDING: return EESMDeleteAll<EESMEffect>(theManager, EE_SCENARIO_LIST_PENDING);
     case EE_SCENARIO_ROUND_TIMED_FREE: ee_scenario_timed_free(theManager->mTimedEffects);
         return 0;
     case EE_SCENARIO_ROUND_TIMED_FORGET: theManager->mTimedEffects = NULL;
@@ -110,10 +110,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_EFFECT_NEW: return (int64_t)(intptr_t) new EESMEffect;
     case EE_SCENARIO_ROUND_EFFECT_COPY: ((EESMEffect*)(intptr_t)inA)->Copy(*(const EESMEffect*)(intptr_t)inB);
         return 0;
-    case EE_SCENARIO_ROUND_PENDING_PUSH: theManager->mPendingEffects.push_back((EESMEffect*)(intptr_t)inA);
-        return 0;
-    case EE_SCENARIO_ROUND_EFFECTS: return (int64_t)theManager->mEffects.size();
-    case EE_SCENARIO_ROUND_EFFECT_AT: return (int64_t)(intptr_t)theManager->mEffects[(size_t)inA];
     case EE_SCENARIO_ROUND_LINE_START: return (int64_t)(intptr_t)&(sRoundStart = gWorld.mLine.GetStart());
     case EE_SCENARIO_ROUND_SIDE_SCROLL_SPEED: return ee_scenario_f32_bits(gSideScrollSpeed);
     case EE_SCENARIO_ROUND_CAMERA_SET_START: gWorld.mCameraControl.SetLocation(sRoundStart, false, true);
@@ -121,7 +117,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
     case EE_SCENARIO_ROUND_LETTERBOX: return ee_scenario_f32_bits(gF4BE374);
     case EE_SCENARIO_ROUND_LATENCY: gSoundManager->SetLatency((long)inA);
         return 0;
-    case EE_SCENARIO_ROUND_TRIGGER_FIELDS: return (int64_t)(uintptr_t)static_cast<EeScenarioTriggerFields*>(theManager->GetTrigger((unsigned long)inA));
     case EE_SCENARIO_ROUND_POST_HIDE: gUserInterface->PostHideMessages();
         return 0;
     case EE_SCENARIO_ROUND_STOP_SOUNDS: gSoundManager->StopAllOneShotSounds();
@@ -181,10 +176,6 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
                                      (float)theManager->mMessages[(size_t)inA].mScrollSpeed, gWorld.GetUnit(theManager->mMessages[(size_t)inA].mUnitID),
                                      GE3DPoint(-10000.0f, 0.0f, 0.0f), false, 0.1f, 3.1415927f, 0.0f);
         return 0;
-    case EE_SCENARIO_ROUND_PENDING_COUNT: return (int64_t)theManager->mPendingEffects.size();
-    case EE_SCENARIO_ROUND_PENDING_EXISTS: return theManager->mPendingEffects[(size_t)inA] != NULL;
-    case EE_SCENARIO_ROUND_PENDING_EXECUTE: ee_scenario_en_effect_execute(theManager->mPendingEffects[(size_t)inA], 0);
-        return 0;
     case EE_SCENARIO_ROUND_MEDIA_COUNT: return (int64_t)theManager->mUnitClassMedia.size();
     case EE_SCENARIO_ROUND_MEDIA_UNLOAD:
         gWorld.GetPlayer(theManager->mUnitClassMedia[(size_t)inA].mPlayer)->GetUpgrade(theManager->mUnitClassMedia[(size_t)inA].mUnitClass)->UnloadMedia(gWorld.GetPlayer(theManager->mUnitClassMedia[(size_t)inA].mPlayer));
@@ -195,28 +186,23 @@ extern "C" int64_t ee_scenariocpp_round_op(EEScenarioManager* theManager, uint32
         return 0;
     case EE_SCENARIO_ROUND_MEDIA_CLEAR: theManager->mUnitClassMedia.clear();
         return 0;
-    case EE_SCENARIO_ROUND_OBJECT_COUNT: return (int64_t)theManager->mObjects.size();
-    case EE_SCENARIO_ROUND_OBJECT_REPLACE: theManager->mObjects[(size_t)inA]->ReplaceUnit((long)(inB >> 32), (long)(int32_t)inB);
-        return 0;
     }
     return 0;
 }
 
 namespace {
 
-template<class T> int32_t EESMListIO(EESMStream* inStream, std::vector<T*>& ioList, uint32_t inOp, uint32_t inKind,
-                                     unsigned long inIndex, void* ioValue)
+// (the list's KEEP and COUNT are the Rust's: entry.rs stream_io)
+template<class T> int32_t EESMListIO(EESMStream* inStream, uint32_t inOp, uint32_t inKind, unsigned long inIndex, void* ioValue)
 {
     switch (inOp) {
     case EE_SCENARIO_IO_ELEMENT_NEW: *static_cast<void**>(ioValue) = new T;
         return 0;
     case EE_SCENARIO_IO_ELEMENT_READ: return (int32_t)static_cast<T*>(ioValue)->Load(inStream->mMajor, inStream->mMinor, *inStream->mFile);
-    case EE_SCENARIO_IO_ELEMENT_KEEP: ioList.push_back(static_cast<T*>(ioValue));
-        return 0;
     case EE_SCENARIO_IO_ELEMENT_FREE: delete static_cast<T*>(ioValue);
         return 0;
-    case EE_SCENARIO_IO_ELEMENT_SAVE: return (int32_t)ioList[inIndex]->Save(inStream->mMajor, inStream->mMinor, *inStream->mFile);
-    case EE_SCENARIO_IO_ELEMENT_COUNT: *static_cast<unsigned long*>(ioValue) = ioList.size(); return 0;
+    case EE_SCENARIO_IO_ELEMENT_SAVE:
+        return (int32_t)static_cast<T*>(inStream->mManager->GetEntry(inKind, inIndex))->Save(inStream->mMajor, inStream->mMinor, *inStream->mFile);
     }
     return 0;
 }
@@ -246,12 +232,12 @@ int32_t EESMManagerIO(EESMStream* inStream, uint32_t inOp, uint32_t inSlot, unsi
     case EE_SCENARIO_IO_MESSAGE_SAVE: return (int32_t)theManager->mMessages[inIndex].Save(inStream->mMajor, inStream->mMinor, theFile);
     }
     switch (inSlot) {
-    case EE_SCENARIO_ELEMENT_TRIGGERS: return EESMListIO(inStream, theManager->mTriggers, inOp, inSlot, inIndex, ioValue);
-    case EE_SCENARIO_ELEMENT_CONDITIONS: return EESMListIO(inStream, theManager->mConditions, inOp, inSlot, inIndex, ioValue);
-    case EE_SCENARIO_ELEMENT_EFFECTS: return EESMListIO(inStream, theManager->mEffects, inOp, inSlot, inIndex, ioValue);
-    case EE_SCENARIO_ELEMENT_OBJECTS: return EESMListIO(inStream, theManager->mObjects, inOp, inSlot, inIndex, ioValue);
-    case EE_SCENARIO_ELEMENT_AREAS: return EESMListIO(inStream, theManager->mAreas, inOp, inSlot, inIndex, ioValue);
-    case EE_SCENARIO_ELEMENT_PENDING: return EESMListIO(inStream, theManager->mPendingEffects, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_TRIGGERS: return EESMListIO<EESMTrigger>(inStream, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_CONDITIONS: return EESMListIO<EESMCondition>(inStream, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_EFFECTS: return EESMListIO<EESMEffect>(inStream, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_OBJECTS: return EESMListIO<EESMObject>(inStream, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_AREAS: return EESMListIO<EESMArea>(inStream, inOp, inSlot, inIndex, ioValue);
+    case EE_SCENARIO_ELEMENT_PENDING: return EESMListIO<EESMEffect>(inStream, inOp, inSlot, inIndex, ioValue);
     }
     return 0;
 }
@@ -270,18 +256,13 @@ void EESMListSetName(EESMObject* inObject, const char* inName) { inObject->SetNa
 template<class T> void EESMListSetName(T* inElement, const char* inName) { inElement->mName = inName; }
 
 // One list's operations (EE_SCENARIO_LIST_OP_*)
-template<class T> void* EESMListEdit(std::vector<T*>& ioList, uint32_t inOp, size_t inIndex, void* inElement, const char* inText)
+// (the list itself is the Rust's: entry.rs list_op)
+template<class T> void* EESMListEdit(EEScenarioManager* inManager, uint32_t inList, uint32_t inOp, size_t inIndex, void* inElement, const char* inText)
 {
     T* theElement = static_cast<T*>(inElement);
     switch (inOp) {
-    case EE_SCENARIO_LIST_OP_COUNT: return (void*)(uintptr_t)ioList.size();
-    case EE_SCENARIO_LIST_OP_AT: return inIndex < ioList.size() ? ioList[inIndex] : NULL;
-    case EE_SCENARIO_LIST_OP_SET: ioList[inIndex] = theElement; break;
-    case EE_SCENARIO_LIST_OP_INSERT: ioList.insert(ioList.begin() + inIndex, theElement); break;
-    case EE_SCENARIO_LIST_OP_ERASE: ioList.erase(ioList.begin() + inIndex); break;
-    case EE_SCENARIO_LIST_OP_PUSH: ioList.push_back(theElement); break;
     case EE_SCENARIO_LIST_OP_CREATE: return new T;
-    case EE_SCENARIO_LIST_OP_COPY: theElement->Copy(*ioList[inIndex]); break;
+    case EE_SCENARIO_LIST_OP_COPY: theElement->Copy(*static_cast<T*>(inManager->GetEntry(inList, (unsigned long)inIndex))); break;
     case EE_SCENARIO_LIST_OP_DESTROY: delete theElement; break;
     case EE_SCENARIO_LIST_OP_NAME: return (void*)(const char*)theElement->mName;
     case EE_SCENARIO_LIST_OP_SET_NAME: EESMListSetName(theElement, inText); break;
@@ -315,12 +296,12 @@ extern "C" void* ee_scenariocpp_list_op(EeScenarioListContext* inContext, uint32
     case EE_SCENARIO_LIST_OP_OUT_NAME: static_cast<std::vector<UWideString>*>(inContext->names)->push_back(UWideString(inText)); return NULL;
     }
     switch (inList) {
-    case EE_SCENARIO_LIST_TRIGGERS: return EESMListEdit(m->mTriggers, inOp, inIndex, inElement, inText);
-    case EE_SCENARIO_LIST_CONDITIONS: return EESMListEdit(m->mConditions, inOp, inIndex, inElement, inText);
-    case EE_SCENARIO_LIST_EFFECTS: return EESMListEdit(m->mEffects, inOp, inIndex, inElement, inText);
-    case EE_SCENARIO_LIST_OBJECTS: return EESMListEdit(m->mObjects, inOp, inIndex, inElement, inText);
-    case EE_SCENARIO_LIST_AREAS: return EESMListEdit(m->mAreas, inOp, inIndex, inElement, inText);
-    case EE_SCENARIO_LIST_PENDING: return EESMListEdit(m->mPendingEffects, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_TRIGGERS: return EESMListEdit<EESMTrigger>(m, inList, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_CONDITIONS: return EESMListEdit<EESMCondition>(m, inList, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_EFFECTS: return EESMListEdit<EESMEffect>(m, inList, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_OBJECTS: return EESMListEdit<EESMObject>(m, inList, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_AREAS: return EESMListEdit<EESMArea>(m, inList, inOp, inIndex, inElement, inText);
+    case EE_SCENARIO_LIST_PENDING: return EESMListEdit<EESMEffect>(m, inList, inOp, inIndex, inElement, inText);
     }
     return NULL;
 }
@@ -1176,4 +1157,3 @@ extern "C" int64_t ee_scenariocpp_trigger(uint32_t inOp, EESMTrigger* t, int64_t
     }
     return 0;
 }
-

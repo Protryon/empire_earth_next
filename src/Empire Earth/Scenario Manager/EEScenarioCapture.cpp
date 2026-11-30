@@ -46,18 +46,6 @@ extern "C" int64_t ee_scenariocpp_capture(uint32_t inOp, const void* inP, int64_
 {
     switch (inOp) {
     case EE_SCENARIO_CAP_SEED: return gPhysics != NULL ? (unsigned int)gPhysics->mRandom.GetSeed() : 0u;
-    case EE_SCENARIO_CAP_TRIGGERS: return (int64_t)SM(inP)->mTriggers.size();
-    case EE_SCENARIO_CAP_TRIGGER_AT: return P(SM(inP)->GetTrigger((unsigned long)inA));
-    case EE_SCENARIO_CAP_CONDITIONS: return (int64_t)SM(inP)->mConditions.size();
-    case EE_SCENARIO_CAP_CONDITION_AT: return P(SM(inP)->GetCondition((unsigned long)inA));
-    case EE_SCENARIO_CAP_EFFECTS: return (int64_t)SM(inP)->mEffects.size();
-    case EE_SCENARIO_CAP_EFFECT_AT: return P(SM(inP)->GetEffect((unsigned long)inA));
-    case EE_SCENARIO_CAP_OBJECTS: return (int64_t)SM(inP)->mObjects.size();
-    case EE_SCENARIO_CAP_OBJECT_AT: return P(SM(inP)->GetScenarioObject((unsigned long)inA));
-    case EE_SCENARIO_CAP_AREAS: return (int64_t)SM(inP)->mAreas.size();
-    case EE_SCENARIO_CAP_AREA_AT: return P(SM(inP)->GetArea((unsigned long)inA));
-    case EE_SCENARIO_CAP_PENDING: return (int64_t)SM(inP)->mPendingEffects.size();
-    case EE_SCENARIO_CAP_PENDING_AT: return P(SM(inP)->mPendingEffects[(size_t)inA]);
     case EE_SCENARIO_CAP_SAVE_TRIGGER: return ST(inP)->Save(Major(inB), Minor(inB), SF(inA));
     case EE_SCENARIO_CAP_SAVE_CONDITION: return SC(inP)->Save(Major(inB), Minor(inB), SF(inA));
     case EE_SCENARIO_CAP_SAVE_EFFECT: return SE(inP)->Save(Major(inB), Minor(inB), SF(inA));

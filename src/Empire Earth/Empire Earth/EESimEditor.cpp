@@ -320,18 +320,6 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
     case O::GhostLocationToTile: GH->mUnitClass->LocationToTile(GE3DPoint(f[0], f[1], f[2]), GH->mTileX, GH->mTileY);
         break;
     // the scenario manager
-    case O::SmTriggerCount: return SM->mTriggers.size();
-    case O::SmTriggerAt: return P64(SM->mTriggers[a[0]]);
-    case O::SmConditionCount: return SM->mConditions.size();
-    case O::SmConditionAt: return P64(SM->mConditions[a[0]]);
-    case O::SmEffectCount: return SM->mEffects.size();
-    case O::SmEffectAt: return P64(SM->mEffects[a[0]]);
-    case O::SmPendingCount: return SM->mPendingEffects.size();
-    case O::SmPendingAt: return P64(SM->mPendingEffects[a[0]]);
-    case O::SmObjectCount: return SM->mObjects.size();
-    case O::SmObjectAt: return P64(SM->mObjects[a[0]]);
-    case O::SmAreaCount: return SM->mAreas.size();
-    case O::SmAreaAt: return P64(SM->mAreas[a[0]]);
     case O::SmTimedCount: return (unsigned long)ee_scenario_timed_count(SM->mTimedEffects);
     case O::SmTimedEffect: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mEffectIndex;
     case O::SmTimedTime: return ee_scenario_timed_at(SM->mTimedEffects, (unsigned long)a[0]).mTime;
