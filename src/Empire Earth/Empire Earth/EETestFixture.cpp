@@ -89,10 +89,7 @@
 #include "lle/GEText.h"
 #include "lle/UIBitmap.h"
 #include "lle/FSChunk.h"
-#include "ee/EESMArea.h"
-#include "ee/EESMCondition.h"
 #include "ee/EESMEffect.h"
-#include "ee/EESMObject.h"
 #include "ee/EESMTrigger.h"
 #include "ee/EEDatabaseTables.h"
 #include "ee/EESaveLoad.h"
@@ -695,17 +692,17 @@ extern "C" int64_t ee_simcpp_sed(EeSimDriverSed inOp, uintptr_t p, const int64_t
         break;
     case O::EffectPushObject: EF->mObjects.push_back((unsigned long)a[0]);
         break;
-    case O::ObjectUnitCount: return ((EESMObject*)p)->GetUnitCount();
-    case O::ObjectUnitAt: return ((EESMObject*)p)->GetUnitAt((unsigned long)a[0]);
-    case O::AreaSelectMode: return AR->GetSelectMode();
-    case O::AreaHasRectangle: return AR->GetHasRectangle();
-    case O::AreaRect: return P64(&AR->GetRect());
-    case O::AreaHasAnchor: return AR->GetHasAnchor();
-    case O::AreaAnchorX: return AR->GetAnchor().GetX();
-    case O::AreaAnchorY: return AR->GetAnchor().GetY();
-    case O::AreaSetRectangle: AR->SetRectangle(GERectangle(f[0], f[1], f[2], f[3]));
+    case O::ObjectUnitCount: return ((EESMObject*)p)->mUnits.mCount;
+    case O::ObjectUnitAt: return ((EESMObject*)p)->mUnits.mData[a[0]];
+    case O::AreaSelectMode: return AR->mFields.mSelectMode;
+    case O::AreaHasRectangle: return AR->mFields.mHasRectangle;
+    case O::AreaRect: return P64(&AR->mFields.mRect);
+    case O::AreaHasAnchor: return AR->mFields.mHasAnchor;
+    case O::AreaAnchorX: return AR->mFields.mAnchor.mX;
+    case O::AreaAnchorY: return AR->mFields.mAnchor.mY;
+    case O::AreaSetRectangle: ee_scenario_en_area_set_rectangle(AR, f[0], f[1], f[2], f[3]);
         break;
-    case O::AreaSetAnchor: AR->SetAnchor(U2DPoint<long>((long)a[0], (long)a[1]));
+    case O::AreaSetAnchor: ee_scenario_en_area_set_anchor(AR, (long)a[0], (long)a[1]);
         break;
     // the files and the save
     case O::SpecNew: return P64(new FSFileSpec());
@@ -801,8 +798,8 @@ extern "C" const char* ee_simcpp_sed_text(EeSimDriverSed inOp, uintptr_t p, int6
     case O::EffectFileName: return (sText = (const char*)EF->mFileName).c_str();
     case O::EffectDescription: return (sText = (const char*)EF->mDescription).c_str();
     case O::ObjectName: return (sText = (const char*)((EESMObject*)p)->mName).c_str();
-    case O::AreaName: return (sText = (const char*)AR->GetName()).c_str();
-    case O::AreaText: return (sText = (const char*)AR->GetText()).c_str();
+    case O::AreaName: return (sText = (const char*)AR->mName).c_str();
+    case O::AreaText: return (sText = (const char*)AR->mText).c_str();
     case O::StartupPath: return (sText = (const char*)(gStartupVolume + gStartupDirectory)).c_str();
     case O::SaveTextName: return (sText = (const char*)GetSaveTextName(UString(s), a != 0)).c_str();
     case O::UiFormTypeName: return (sText = typeid(*UF).name()).c_str();

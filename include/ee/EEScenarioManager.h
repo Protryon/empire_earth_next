@@ -10,15 +10,11 @@
 #include "ee/EECameraKey.h"          // (the layout below needs the complete types)
 #include "ee/EESMMediaStrings.h"
 
-#include "ee/EESMDialogMessage.h"
 #include "rust/sim/records.h"
 #include "rust/sim/scenario.h"
 
-class EESMArea;
 class FSFileSpec;
-class EESMCondition;
 class EESMEffect;
-class EESMObject;
 class EESMTrigger;
 // One element of the +0xd4 vector (8 bytes): a player and a unit class whose media the scenario loaded; the dtor
 // 0x1afe66 and 0x1b28c0 unload each through gWorld.mPlayers[mPlayer]->mUnitClassUpgrades[mUnitClass] (0x23c24f); 0x1b2b43 appends
@@ -52,7 +48,7 @@ public:
     // Destroys the scenario: unloads the unit class media Prepare loaded and deletes every trigger, condition, effect,
     // object, area and pending effect
     // +0x10 (??_G 0x1afb95)
-    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); }
+    virtual ~EEScenarioManager() { ee_scenario_en_round(this, EE_SCENARIO_MN_DESTROY, NULL, 0, 0); ee_scenario_lists_free(this->mLists); ee_scenario_messages_free(&this->mMessages); }
     // Creates a new, default scenario manager (the persistent object factory)
     // +0x14 0x1b0982
     virtual FSPersistent* CreateDefault() const { return new EEScenarioManager; }
@@ -108,7 +104,7 @@ public:
     UWideString mExportFileName;            // +0x0ac
     UWideString mLastChatText;              // +0x0c0
     std::vector<EESMUnitClassMedia> mUnitClassMedia;  // +0x0d4 (_Buy 0x14823b, ICF)
-    std::vector<EESMDialogMessage> mMessages;    // +0x144 (0x40-byte elements by value)
+    EeScenarioMessages mMessages = {};      // +0x144 (0x40-byte elements by value; a Rust array, ee_scenario elements.rs)
     std::vector<UWideString> mImportErrors;  // +0x154 (_Buy 0x6ba94)
     EeScenarioTimedQueue* mTimedEffects;    // +0x164 (the timed effects, sorted by time: owned by the Rust queue)
     EESMMediaStrings mMediaStrings;         // +0x174 (sizeof 0x8c)

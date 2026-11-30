@@ -1456,6 +1456,22 @@ struct EeScenarioMessageFields {
   bool mIsCinematic;
 };
 
+/// One dialog message of the scenario (`EESMDialogMessage`; the original's 0x40-byte element of the manager's
+/// `mMessages`): its numbers (scroll speed, unit type, duration, unit id, cinematic flag), its text and its sound.
+struct EESMDialogMessage {
+  EeScenarioMessageFields mFields;
+  UWideString mText;
+  UWideString mSound;
+};
+
+/// The manager's dialog messages (`std::vector<EESMDialogMessage>` until scenario/RTS round 4), by value: a
+/// Rust-owned array (zeroed by the manager's constructor, freed by [`ee_scenario_messages_free`]).
+struct EeScenarioMessages {
+  EESMDialogMessage *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
 /// `U2DPoint<long>`.
 struct EeScenarioAreaPoint {
   long mX;
@@ -3234,6 +3250,55 @@ struct EeMapObjects {
   class EETile *mTileArray;
   /// the tiles' visibility words, (players + 1) / 2 per tile (ee_sim units tile_sight_host.rs)
   uint32_t *mVisibilityWords;
+};
+
+/// One trigger condition of the scenario (`EESMCondition`; the original's sizeof 0x88): its numbers, its name, text
+/// and chat text (the editor's condition screen, the Chat Contains test).
+struct EESMCondition {
+  EeScenarioConditionFields mFields;
+  /// the condition screen's name edit box
+  UWideString mName;
+  /// the condition screen's text edit box
+  UWideString mText;
+  /// EESETSCTChatMessage's chat text
+  UWideString mChatText;
+};
+
+/// An area's tile cache (`std::vector<U2DPoint<long>>` until scenario/RTS round 4): a Rust-owned array, grown
+/// through a `Vec` made of its parts ([`RawArray`]).
+struct EeScenarioAreaTiles {
+  EeScenarioAreaPoint *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One scenario area (`EESMArea`): its numbers (the anchor, the rectangle, the cached centre tile, the select mode,
+/// the tile time, the id, the two flags), its name and text, and its tile cache.
+struct EESMArea {
+  EeScenarioAreaFields mFields;
+  /// the area screen's name
+  UWideString mName;
+  /// the area screen's text
+  UWideString mText;
+  /// the tile cache (`GetTiles`, rebuilt when empty or unread for 3000 ticks)
+  EeScenarioAreaTiles mTiles;
+};
+
+/// An object's unit ids (`std::vector<unsigned long>` until scenario/RTS round 4): a Rust-owned array.
+struct EeScenarioObjectUnits {
+  unsigned long *mData;
+  size_t mCount;
+  size_t mCapacity;
+};
+
+/// One scenario object (`EESMObject`; the original's sizeof 0x84): its numbers (the filters, the parent, the id
+/// `mL64`), its name and its unit ids.
+struct EESMObject {
+  EeScenarioObjectFields mFields;
+  /// the object's name (the constructor's: the language's "<NONE>")
+  UWideString mName;
+  /// the unit ids (Load reads them as unsigned long)
+  EeScenarioObjectUnits mUnits;
 };
 
 #endif  // EE_RUST_SIM_RECORDS_H

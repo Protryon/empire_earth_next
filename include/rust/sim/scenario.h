@@ -951,15 +951,7 @@ constexpr static const uint32_t EE_SCENARIO_EN_EFFECT_OBJECTS = 2;
 
 constexpr static const uint32_t EE_SCENARIO_EN_CONDITION_FIELDS = 3;
 
-/// The condition's string `a` (name, text, chat text).
-constexpr static const uint32_t EE_SCENARIO_EN_CONDITION_STRING = 4;
-
 constexpr static const uint32_t EE_SCENARIO_EN_OBJECT_FIELDS = 5;
-
-constexpr static const uint32_t EE_SCENARIO_EN_OBJECT_NAME = 6;
-
-/// `&object->mUnits`.
-constexpr static const uint32_t EE_SCENARIO_EN_OBJECT_UNITS = 7;
 
 constexpr static const uint32_t EE_SCENARIO_EN_TRIGGER_FIELDS = 8;
 
@@ -982,16 +974,10 @@ constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_MEDIA = 14;
 
 constexpr static const uint32_t EE_SCENARIO_EN_MESSAGE_FIELDS = 15;
 
-/// The dialog message's string `a` (text, sound).
-constexpr static const uint32_t EE_SCENARIO_EN_MESSAGE_STRING = 16;
+/// `&manager->mMessages` (the dialog messages, a Rust array: elements.rs `EeScenarioMessages`).
+constexpr static const uint32_t EE_SCENARIO_EN_MANAGER_MESSAGES = 16;
 
 constexpr static const uint32_t EE_SCENARIO_EN_AREA_FIELDS = 17;
-
-/// The area's string `a` (name, text).
-constexpr static const uint32_t EE_SCENARIO_EN_AREA_STRING = 18;
-
-/// `&area->mTiles`.
-constexpr static const uint32_t EE_SCENARIO_EN_AREA_TILES = 19;
 
 /// `gWorld.mScenarioManager`.
 constexpr static const uint32_t EE_SCENARIO_EN_MANAGER = 20;
@@ -1026,32 +1012,11 @@ constexpr static const uint32_t EE_SCENARIO_EN_STRING_SET_TEXT = 30;
 /// `*string = *(const UWideString*)a`.
 constexpr static const uint32_t EE_SCENARIO_EN_STRING_ASSIGN = 31;
 
-/// An id list's (`std::vector<unsigned long>`) size.
-constexpr static const uint32_t EE_SCENARIO_EN_UNITS_COUNT = 32;
-
-/// An id list's element `a`.
-constexpr static const uint32_t EE_SCENARIO_EN_UNITS_AT = 33;
-
-/// An id list's element `a` set to `b`.
-constexpr static const uint32_t EE_SCENARIO_EN_UNITS_SET = 34;
-
-/// An id list assigned list `a`.
-constexpr static const uint32_t EE_SCENARIO_EN_UNITS_ASSIGN = 35;
-
 /// `gPhysics->mCurrentTick`.
 constexpr static const uint32_t EE_SCENARIO_EN_PHYSICS_TICK = 36;
 
-/// A tile list's (`std::vector<U2DPoint<long>>`) size.
-constexpr static const uint32_t EE_SCENARIO_EN_TILES_COUNT = 37;
-
-/// A tile list cleared.
-constexpr static const uint32_t EE_SCENARIO_EN_TILES_CLEAR = 38;
-
-/// Tile list `a` assigned the list.
-constexpr static const uint32_t EE_SCENARIO_EN_TILES_COPY_TO = 39;
-
-/// A tile list's data (`(const long*)data()`, x and y of each tile).
-constexpr static const uint32_t EE_SCENARIO_EN_TILES_DATA = 40;
+/// A tile list (`std::vector<U2DPoint<long>>`) assigned the `b` tiles at `a` (x and y of each, as longs).
+constexpr static const uint32_t EE_SCENARIO_EN_TILES_ASSIGN = 37;
 
 /// `manager->mPendingEffects.clear()`.
 constexpr static const uint32_t EE_SCENARIO_EN_PENDING_CLEAR = 41;
@@ -4688,6 +4653,24 @@ void ee_scenario_effect_reset(void *e);
 /// `EESMEffect::Copy`: `src` into `e` (the C++ objects).
 void ee_scenario_effect_copy(void *e, const void *src);
 
+/// `new EESMDialogMessage(*m)` (the UI's posted copy, freed by [`ee_scenario_message_free`]).
+///
+/// # Safety
+/// `m` is a live message.
+EESMDialogMessage *ee_scenario_message_clone(const EESMDialogMessage *m);
+
+/// `delete m` of a message [`ee_scenario_message_clone`] made (NULL: nothing).
+///
+/// # Safety
+/// `m` is NULL or such a message, not used again.
+void ee_scenario_message_free(EESMDialogMessage *m);
+
+/// The manager's destructor's: every message destroyed, the storage freed.
+///
+/// # Safety
+/// `m` is the manager's live array.
+void ee_scenario_messages_free(EeScenarioMessages *m);
+
 /// `EESMDialogMessage::EESMDialogMessage`'s numbers.
 EeScenarioMessageFields ee_scenario_message_defaults();
 
@@ -4714,6 +4697,12 @@ int32_t ee_scenario_en_condition_io(void *c, void *file, bool save);
 
 /// `EESMCondition::Copy`: the name, text and chat text, then every number.
 void ee_scenario_en_condition_copy(void *c, void *from);
+
+/// `object->SetUnits(units)`: the object's unit ids become the `count` ids at `units`.
+///
+/// # Safety
+/// `o` is a live object; `units` points to `count` ids (or `count` is 0).
+void ee_scenario_object_set_units(void *o, const unsigned long *units, size_t count);
 
 /// `EESMObject::Evaluate` (with the SMOB record).
 bool ee_scenario_en_object_evaluate(void *o, bool include_dead);
@@ -4861,11 +4850,8 @@ int64_t ee_scenario_en_list(void *m,
 /// `EESMArea::SetAnchor`.
 void ee_scenario_en_area_set_anchor(void *a, long x, long y);
 
-/// `EESMArea::SetRectangle` (`r` a `GERectangle`: bottom, left, right, top).
-///
-/// # Safety
-/// `r` points to four floats.
-void ee_scenario_en_area_set_rectangle(void *a, const EeScenarioAreaRect *r);
+/// `EESMArea::SetRectangle` (as `GERectangle(left, top, right, bottom)`).
+void ee_scenario_en_area_set_rectangle(void *a, float left, float top, float right, float bottom);
 
 /// `EESMArea::Copy`: the name, the text, the numbers but the tile cache.
 void ee_scenario_en_area_copy(void *a, void *from);
