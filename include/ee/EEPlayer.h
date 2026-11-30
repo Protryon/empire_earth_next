@@ -32,7 +32,6 @@ class EEComplexUnit;
 class EEAIArea;                             // ee/EEAIArea.h (GetNearestArea)
 class EEFormation;
 class GERectangle;
-struct EECPASGFlags;                        // ee/EECPAttackSubGroup.h
 class EEUnitGoal;
 typedef struct EeUnitsPatrolGroup EEPPatrolGroup;
 class SESMInstanceNode;                     // lle/SESMInstanceNode.h (EEPPlayerEventList::mSound)
@@ -94,7 +93,6 @@ public:
     ~EEGroup() = delete;
     EEFormation* GetFormation() const { return static_cast<EEFormation*>(this->mFormation); }
     EEPlayer* GetPlayer() const { return static_cast<EEPlayer*>(this->mPlayer); }
-    EECPASGFlags GetFlags();                // the terrain flags every unit shares (EEGroup.cpp)
     // (GetUnitPath: Rust's, RefreshPath in waypoints.rs)
 };
 
@@ -114,10 +112,6 @@ class EEActiveGroup : public EEGroup {
 public:
     static uint64_t H(const void* inObject) { return (uint64_t)(uintptr_t)inObject; }   // the inline members' handles
     static EEActiveGroup* New(EEPlayer* inPlayer);
-    // the selected group's units for one slot; inSort 0: SortUnits first, 1: sorted slowest first afterwards
-    // a unit's stat, or the group's when it moves together (EEActiveGroup.cpp)
-    float GetMaxVelocity(EEComplexUnit* inUnit);
-    float GetInverseMaxVelocity(EEComplexUnit* inUnit);
 };
 
 // A player's tech tree (RTTI EETechTree > RTSTechTree, vtable 0x446114, sizeof 0x554, ctor 0x1cbcc2: the player's

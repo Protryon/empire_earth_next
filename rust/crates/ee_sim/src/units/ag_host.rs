@@ -13,42 +13,6 @@ use crate::units::group_obj as go;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
-/// One host operation's values.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct EeUnitsAgIo {
-    pub a: i64,
-    pub b: i64,
-    pub c: i64,
-    pub d: i64,
-    pub f: f32,
-    /// a point's x, y, z
-    pub p: [f32; 3],
-    /// a second point
-    pub q: [f32; 3],
-    pub unit: EeUnitsAgUnit,
-    pub group: EeUnitsAgGroup,
-    /// the values the operation reads
-    pub list: *mut c_void,
-}
-
-impl Default for EeUnitsAgIo {
-    fn default() -> Self {
-        EeUnitsAgIo {
-            a: 0,
-            b: 0,
-            c: 0,
-            d: 0,
-            f: 0.0,
-            p: [0.0; 3],
-            q: [0.0; 3],
-            unit: EeUnitsAgUnit::default(),
-            group: EeUnitsAgGroup::default(),
-            list: std::ptr::null_mut(),
-        }
-    }
-}
-
 // ---- the host operations (`ee_units_ag_host`'s `op`; `a`, `b` objects, `c`, `d` values)
 /// group `a`'s state into `io.group`
 pub const EE_UNITS_AG_GROUP: i32 = 1;
@@ -56,26 +20,18 @@ pub const EE_UNITS_AG_GROUP: i32 = 1;
 pub const EE_UNITS_AG_GROUP_UNIT: i32 = 2;
 /// group `a`'s `mMovesTogether = true`
 pub const EE_UNITS_AG_MOVES_TOGETHER: i32 = 5;
-/// `EESendGroupCommand(a, b, a's player id, c, 0)`
-pub const EE_UNITS_AG_SEND: i32 = 8;
 /// `gWorld.GetUnit(c)`'s inner collision sphere into `io.f` (0: no unit)
 pub const EE_UNITS_AG_WORLD_SPHERE: i32 = 15;
 /// `ee_combat_regions_size(gWorld.mMap->mUnitRegions)`
 pub const EE_UNITS_AG_REGIONS_SIZE: i32 = 16;
-/// the world table's group speed cap factor into `io.f`
-pub const EE_UNITS_AG_CAP_FACTOR: i32 = 17;
 /// group `a`'s 17 values `mSpeed .. mCapFactor` from `io.list`
 pub const EE_UNITS_AG_SET_VALUES: i32 = 18;
 /// unit `a` into `io.unit`
 pub const EE_UNITS_AG_UNIT: i32 = 20;
-/// unit `a`'s `GetQueuedGoal(c)`
-pub const EE_UNITS_AG_QUEUED_GOAL: i32 = 21;
 /// unit `a`'s `ClearGoalQueue(c)`
 pub const EE_UNITS_AG_CLEAR_QUEUE: i32 = 22;
 /// unit `a`'s `ClearGoals(c)`
 pub const EE_UNITS_AG_CLEAR_GOALS: i32 = 23;
-/// unit `a`'s `QueueGoal(b, c)`
-pub const EE_UNITS_AG_QUEUE_GOAL: i32 = 24;
 /// unit `a`'s `SetGoal(b, 0, c)`
 pub const EE_UNITS_AG_SET_GOAL: i32 = 25;
 /// unit `a`'s `mGoalQueues[1].AddTime(1)`
@@ -92,10 +48,6 @@ pub const EE_UNITS_AG_CAN_TAKE: i32 = 33;
 pub const EE_UNITS_AG_HAS_TILE: i32 = 35;
 /// `gContinentManager.CanGetTo(a, c, d)`
 pub const EE_UNITS_AG_CAN_GET_TO: i32 = 37;
-/// `EECanConvert(a, b, flag)`, the flag in and out in `io.a`
-pub const EE_UNITS_AG_CAN_CONVERT: i32 = 38;
-/// unit `a`'s `CanAttackClass(b)`
-pub const EE_UNITS_AG_CAN_ATTACK_CLASS: i32 = 39;
 /// class `a`'s `FindAction(c) != NULL`
 pub const EE_UNITS_AG_HAS_ACTION: i32 = 40;
 /// unit `a`'s `GetCommandType()`
@@ -104,12 +56,6 @@ pub const EE_UNITS_AG_COMMAND_TYPE: i32 = 41;
 pub const EE_UNITS_AG_NUM_CARGO: i32 = 42;
 /// the units of tile (c, d) (pushed)
 pub const EE_UNITS_AG_TILE_UNITS: i32 = 45;
-/// unit `a`'s `IsPassableBy(b)`
-pub const EE_UNITS_AG_PASSABLE: i32 = 46;
-/// `EEIsSeenBy(a, player b, true)`
-pub const EE_UNITS_AG_SEEN_BY: i32 = 47;
-/// `EECanPriestConvert(a, b)`
-pub const EE_UNITS_AG_PRIEST_CONVERT: i32 = 48;
 /// goal `a`'s `mKind` (-1: none)
 pub const EE_UNITS_AG_GOAL_KIND: i32 = 60;
 /// gather goal `a`'s `GetGatherStorage()`
@@ -119,8 +65,6 @@ pub const EE_UNITS_AG_GATHER_RESOURCE: i32 = 73;
 /// patrol goal `a`'s `GetPatrolTarget()`, else `GetPatrolGroup()->GetLast()`
 pub const EE_UNITS_AG_PATROL_POINT: i32 = 81;
 // the compound statements as one-statement operations (the groups lane, round 2)
-/// unit `a`'s `mGoalQueues[c].Add(goal b)`
-pub const EE_UNITS_AG_QUEUE_ADD_ONLY: i32 = 90;
 /// unit `a`'s `RefreshGoals()`
 pub const EE_UNITS_AG_REFRESH_GOALS: i32 = 91;
 /// unit `a`'s `RefreshActiveGoal()`
@@ -135,29 +79,18 @@ pub const EE_UNITS_AG_QUEUE_SQUADRON: i32 = 95;
 pub const EE_UNITS_AG_SET_SQUADRON: i32 = 96;
 /// unit `a`'s `GetPower()`
 pub const EE_UNITS_AG_POWER: i32 = 97;
-/// calamity class `a`'s `GetCost()`
-pub const EE_UNITS_AG_CALAMITY_COST: i32 = 98;
 /// tech node `a`'s `Contains(unit b's class's mUnitType)`
 pub const EE_UNITS_AG_NODE_HAS_TYPE: i32 = 99;
-/// `gPhysics->GetRandom(c, d)`
-pub const EE_UNITS_AG_RANDOM: i32 = 100;
-/// the map tile at `UMFloorUnsigned` of `p` is there
-pub const EE_UNITS_AG_TILE_PRESENT: i32 = 101;
-/// that tile's `GetHeight()` into `f`
-pub const EE_UNITS_AG_TILE_HEIGHT: i32 = 102;
-/// that tile's `mTerrainType`
-pub const EE_UNITS_AG_TILE_TERRAIN: i32 = 103;
 
-extern "C" {
-    fn ee_units_ag_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: *mut EeUnitsAgIo) -> i64;
-}
 use crate::combat::cg_query::rust_calls::ee_units_eu_nearest_footprint_tile;
 
 /// The game's world for the active group bodies.
 pub struct AgGame;
 
 impl AgGame {
-    fn io(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsAgIo) -> i64 {
+    /// The statement `op`, answered in Rust (units round 20: the C++ switch, EEGroup.cpp's `ee_units_ag_host`, went;
+    /// 0 for none, as its `default`).
+    fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
         if let Some(v) = crate::units::tech_cases::ag(op, a, b) {
             return v;
         }
@@ -165,15 +98,7 @@ impl AgGame {
             return v;
         }
         // SAFETY: the bodies hand over live objects (grp_fwd_view.rs: the members' Rust bodies)
-        if let Some(v) = unsafe { crate::units::grp_fwd_view::ag_fwd(op, a, c, d) } {
-            return v;
-        }
-        // SAFETY: the C++ switch reads live objects the bodies hand it
-        unsafe { ee_units_ag_host(op, a, b, c, d, io) }
-    }
-    fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-        let mut io = EeUnitsAgIo::default();
-        self.io(op, a, b, c, d, &mut io)
+        unsafe { crate::units::grp_fwd_view::ag_fwd(op, a, c, d) }.unwrap_or(0)
     }
 }
 
@@ -226,7 +151,11 @@ impl AgHost for AgGame {
         unsafe { go::request_paths(&mut GameGroups, g as go::G, units) };
     }
     fn send_command(&mut self, g: u64, target: u64, command: u32) {
-        self.op(EE_UNITS_AG_SEND, g, target, command as i64, 0);
+        // `EESendGroupCommand(group, target, GetPlayer()->GetPlayerID(), command, 0)` (ee_game's, through the hook)
+        // SAFETY: a live group and its player
+        let player = unsafe { (*(g as go::G)).mPlayer } as u64;
+        let id = GameGroups.player_id(player) as u32;
+        crate::world::game_hooks::msg_group_command(g, target, id, command as i32, 0);
     }
     fn arrange(&mut self, g: u64, center: [f32; 3], yaw: Option<f32>) -> Vec<Slot> {
         // the original's statements in order: the centre, with a yaw the heading and the orientation, then Arrange
@@ -273,7 +202,7 @@ impl AgHost for AgGame {
         self.send_command(ng, target, command);
         let n = unsafe { go::len(ng as go::G) } as i64;
         if n > 0 {
-            let i = self.op(EE_UNITS_AG_RANDOM, 0, 0, 0, n - 1);
+            let i = crate::units::uc_view::physics_random_range(0, (n - 1) as std::os::raw::c_long) as i64;
             let unit = unsafe { go::unit_at(ng as go::G, i as std::os::raw::c_long as usize) };
             crate::units::selection::play_acknowledgement(&mut GameGroups, player, unit);
         }
@@ -297,9 +226,10 @@ impl AgHost for AgGame {
         unsafe { crate::combat::regions::ee_combat_regions_size(regions) }
     }
     fn cap_factor(&mut self) -> f32 {
-        let mut io = EeUnitsAgIo::default();
-        self.io(EE_UNITS_AG_CAP_FACTOR, 0, 0, 0, 0, &mut io);
-        io.f
+        ee_data::tables::ee_data_world_entry(
+            ee_data::world_constants::EEWorldConstant::kWorldGroupSpeedCapFactor as u32,
+        )
+        .mFloatValue
     }
     fn set_values(&mut self, g: u64, values: &[f32; 17]) {
         with_group_fields(g, |f| f.set_values(values));
@@ -314,7 +244,7 @@ impl AgHost for AgGame {
         }
     }
     fn queued_goal(&mut self, u: u64, q: u32) -> u64 {
-        self.op(EE_UNITS_AG_QUEUED_GOAL, u, 0, q as i64, 0) as u64
+        crate::units::goals::ee_units_unit_queued_goal(u, q)
     }
     fn clear_goal_queue(&mut self, u: u64, q: u32) {
         self.op(EE_UNITS_AG_CLEAR_QUEUE, u, 0, q as i64, 0);
@@ -323,13 +253,17 @@ impl AgHost for AgGame {
         self.op(EE_UNITS_AG_CLEAR_GOALS, u, 0, q as i64, 0);
     }
     fn queue_goal(&mut self, u: u64, goal: u64, q: u32) {
-        self.op(EE_UNITS_AG_QUEUE_GOAL, u, goal, q as i64, 0);
+        queue_goal(u, goal, q as std::os::raw::c_long);
     }
     fn set_goal(&mut self, u: u64, goal: u64, q: u32) {
         self.op(EE_UNITS_AG_SET_GOAL, u, goal, q as i64, 0);
     }
     fn queue_add(&mut self, u: u64, goal: u64, q: u32) {
-        self.op(EE_UNITS_AG_QUEUE_ADD_ONLY, u, goal, q as i64, 0);
+        // `mGoalQueues[q].Add(goal)` (goals.rs)
+        // SAFETY: the unit's live queue (the C++ indexed it unchecked)
+        unsafe {
+            crate::units::goals::ee_units_gq_goal_op(crate::units::goals::unit_queues(u)[q as usize], 0, 0, goal)
+        };
         self.op(EE_UNITS_AG_REFRESH_GOALS, u, 0, 0, 0);
         self.op(EE_UNITS_AG_REFRESH_ACTIVE_GOAL, u, 0, 0, 0);
     }
@@ -383,24 +317,29 @@ impl AgHost for AgGame {
         WorldView::global(&t).and_then(|w| w.map()).is_some_and(|m| m.tile(i64::from(x), i64::from(y)).is_some())
     }
     fn tile_at(&mut self, p: [f32; 3]) -> Option<(f32, i32)> {
-        let mut io = EeUnitsAgIo { p, ..Default::default() };
-        if self.io(EE_UNITS_AG_TILE_PRESENT, 0, 0, 0, 0, &mut io) == 0 {
-            return None;
-        }
-        self.io(EE_UNITS_AG_TILE_HEIGHT, 0, 0, 0, 0, &mut io);
-        let terrain = self.io(EE_UNITS_AG_TILE_TERRAIN, 0, 0, 0, 0, &mut io);
-        Some((io.f, terrain as i32))
+        // `gWorld.mMap->GetTile(UMFloorUnsigned(p[0]), UMFloorUnsigned(p[1]))`: its `GetHeight()`, `mTerrainType`
+        let (x, y) = (ee_base::math::um::floor_unsigned(p[0]), ee_base::math::um::floor_unsigned(p[1]));
+        // SAFETY: as above
+        let t = unsafe { WorldRead::begin() };
+        let tile = WorldView::global(&t)?.map()?.tile(i64::from(x), i64::from(y))?;
+        Some((tile.height(), tile.terrain_type() as i32))
     }
     fn can_get_to(&mut self, u: u64, x: i32, y: i32) -> bool {
         self.op(EE_UNITS_AG_CAN_GET_TO, u, 0, x as i64, y as i64) != 0
     }
     fn can_convert(&mut self, u: u64, target: u64, flag: &mut bool) -> bool {
         // (the flag in place: `io.list` names the caller's bool)
-        let mut io = EeUnitsAgIo { list: (flag as *mut bool).cast(), ..Default::default() };
-        self.io(EE_UNITS_AG_CAN_CONVERT, u, target, 0, 0, &mut io) != 0
+        // SAFETY: two live complex units; the caller's flag
+        unsafe {
+            crate::units::ucp_people::game::ee_units_ucp_can_convert(
+                u as usize as *mut c_void,
+                target as usize as *mut c_void,
+                flag,
+            )
+        }
     }
     fn can_attack_class(&mut self, u: u64, class: u64) -> bool {
-        self.op(EE_UNITS_AG_CAN_ATTACK_CLASS, u, class, 0, 0) != 0
+        can_attack_class(u, class)
     }
     fn has_action(&mut self, class: u64, action: i32) -> bool {
         self.op(EE_UNITS_AG_HAS_ACTION, class, 0, action as i64, 0) != 0
@@ -432,17 +371,43 @@ impl AgHost for AgGame {
         tile.map_or_else(Vec::new, |tl| tl.units().map(|u| u.map_or(0, |v| v.handle())).collect())
     }
     fn passable_by(&mut self, obj: u64, by: u64) -> bool {
-        self.op(EE_UNITS_AG_PASSABLE, obj, by, 0, 0) != 0
+        // `obj->IsPassableBy(by)` (unit_calls.rs)
+        // SAFETY: two live units
+        unsafe {
+            crate::units::unit_calls::game::ee_units_unit_call(
+                crate::units::unit_calls::EE_UNITS_VC_IS_PASSABLE_BY,
+                obj as usize as *mut c_void,
+                by as i64,
+                0,
+                0,
+                0,
+            ) != 0
+        }
     }
     fn seen_by(&mut self, target: u64, player: u64) -> bool {
-        self.op(EE_UNITS_AG_SEEN_BY, target, player, 0, 0) != 0
+        // `EECombatIsSeenBy(target, player, true)` (cg_query.rs)
+        // SAFETY: a live unit and player
+        unsafe { crate::combat::cg_query::ee_units_cgq_is_seen_by(target, player, true) }
     }
     fn can_priest_convert(&mut self, u: u64, target: u64) -> bool {
-        self.op(EE_UNITS_AG_PRIEST_CONVERT, u, target, 0, 0) != 0
+        // `EECanPriestConvert(u, target)` (uu_body.rs)
+        // SAFETY: two live complex units
+        unsafe {
+            crate::units::uu_body::game::ee_units_ub_body(
+                crate::units::uu_body::EE_UNITS_UB_DO_CAN_PRIEST_CONVERT,
+                u,
+                target,
+                0,
+                0,
+                0,
+            ) != 0
+        }
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {
-        self.op(EE_UNITS_AG_POWER, u, 0, 0, 0) >= self.op(EE_UNITS_AG_CALAMITY_COST, calamity, 0, 0, 0)
-            && self.op(EE_UNITS_AG_NODE_HAS_TYPE, node, u, 0, 0) != 0
+        // the class's `GetCost()`: its record, at its address (no vtable)
+        // SAFETY: a live calamity class
+        let cost = unsafe { (*(calamity as *const crate::tech::calamity_class::EeCalamityClassFields)).mCost } as i64;
+        self.op(EE_UNITS_AG_POWER, u, 0, 0, 0) >= cost && self.op(EE_UNITS_AG_NODE_HAS_TYPE, node, u, 0, 0) != 0
     }
     fn reference(&mut self, u: u64) {
         GameGroups.reference_unit(u)
@@ -789,4 +754,33 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
         o.attack = world_field!(f, mAttack);
     }
     o
+}
+
+/// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
+/// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
+/// EEMessage.cpp, through EEGroup.cpp's hosts).
+pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
+    use crate::units::rec;
+    // SAFETY: a live complex unit with stats and a class, and a live class
+    unsafe {
+        let target = &*((class as usize + layout().unit_class_fields as usize)
+            as *const crate::world::unit_class_fields::EeUnitsUnitClassFields);
+        (*rec::stats(unit)).mAttack > 0.0
+            && crate::world::unit_fields::bool_byte(std::ptr::addr_of!(target.mIsFlare)) == 0
+            && crate::combat::damage_table::ee_combat_damage_factor(
+                target.mFamily as i32,
+                (*rec::class(unit)).mAmmoType as i32,
+            ) > 0.0
+    }
+}
+
+/// `EEComplexUnit::QueueGoal(goal, item)`: the goal appended to queue `item` (the unit its owner), then
+/// `RefreshGoals()` and `RefreshActiveGoal()` (units round 20: was C++, EEComputerPlayer.cpp, through EEGroup.cpp's
+/// hosts).
+pub(crate) fn queue_goal(unit: u64, goal: u64, item: std::os::raw::c_long) {
+    use crate::units::goals;
+    // SAFETY: the unit's live queue (the C++ indexed it unchecked) and a goal the unit takes
+    unsafe { goals::ee_units_gq_goal_op(goals::unit_queues(unit)[item as usize], 0, 0, goal) };
+    goals::ee_units_unit_refresh_goals(unit);
+    goals::ee_units_unit_refresh_active_goal(unit);
 }
