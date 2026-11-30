@@ -44629,3 +44629,22 @@ WindowManager.cpp (913 lines): the C++ objects' makers (windows, display context
   typeid name, so folding a subclass into its base (EESEUICCommandUnits, EESEUICTriggerSelectUnits) changes exactly
   those lines: re-baseline expected.txt after checking that a name swap is the only difference. A globals count
   test (globals.rs symbols_are_msvc_names) likewise counts the exported pointers.
+
+## Player/tech round 9: the player area's class families without a vtable (branch rust-playertech9, fork rust-playertech9-a, 2026-11-30)
+
+- **The vtable census misses `class LLE_API X`.** Its class regex takes `LLE_API` for the name, so FSRestorable,
+  FSPersistent and ESChecksum are not polymorphic to it, and the saved-game helpers that override their virtuals
+  look "never overridden". Dropping `virtual` there would only hide the vtable from the census: the helpers had to
+  leave FSPersistent (a plain `EEPersistent { long mTagID; }` head, the tag the kind, kFSCppCalls a switch on it).
+  A `static_assert(!std::is_polymorphic<...>)` next to the change proves the result, not the census.
+- **A kind tag can take the vtable pointer's place.** EEPlayer's new first record base (EeUnitsPlayerKind: a u32
+  tag and a pad) is 8 bytes, so every other record base kept its offset and only the head's `vptr` became `kind`.
+  The tag has a third value, Plain, for construction and destruction: during the original's EEPlayer constructor and
+  destructor the vtable was EEPlayer's, so every override was off; the subclasses set their kind first in their
+  constructor body and reset it at the end of their destructor.
+- **Overrides that call their base: call the base body directly.** The computer player's Rust bodies reached
+  EEPlayer's own bodies through `EE_CP_PLAYER_BASE_*` host cases (`thePlayer->EEPlayer::X`). Once the match on the
+  kind is Rust, those bodies are Rust functions the computer player's code calls itself, and the host cases go.
+- **A Rust dispatcher that calls a `cfg(not(test))` module must be `cfg(not(test))` too** (ee_sim's game-only
+  exports): the lib test build fails with an unresolved import otherwise, which `build.py` never sees; only
+  `rust_build.py gate` does.
