@@ -48,7 +48,7 @@ exclude = ["ee_ai_next_host", "ee_ai_units_host_cpp", "ee_path_after_load", "ee_
 "EeCxxActiveGroup" = "class EEActiveGroup"
 "EeCxxUnitAction" = "class EEUnitAction"
 "EeCxxUnitGoal" = "class EEUnitGoal"
-"EeCxxRtsUnit" = "class RTSUnit"
+"EeCxxRtsUnit" = "class EEUnit"
 # units round 15: RTSUnit's links, tile and object kind (unit_fields.rs)
 "EeCxxRtsUnitLink" = "struct RTSUnitLink"
 "EeCxxRtsTile" = "class RTSTile"

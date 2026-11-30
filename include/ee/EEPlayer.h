@@ -39,7 +39,8 @@ class EESoundObject;
 class EEComputerPlayer;
 class EEUnit;
 class NEMessage;
-class RTSUnit;
+class EEUnit;
+typedef EEUnit RTSUnit;   // ee/RTSUnit.h
 template <class T> class U2DPoint; typedef U2DPoint<long> EETileCoordinate;
 typedef U2DPoint<long> EETileLocation;   // ee/EETileLocation.h
 class RTSTile;

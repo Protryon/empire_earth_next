@@ -57,7 +57,6 @@
 #include "ee/EEHerd.h"
 #include "ee/EEVectorIO.h"
 #include "ee/EEUnitSetManager.h"
-#include "ee/EEUUUnitFunctor.h"
 #include "ee/EEGameVariant.h"           // the wonder powers' hit point factors (EEPlayerHost)
 #include "ee/EEUnitUtilities.h"
 #include "ee/EESoundObject.h"
@@ -563,19 +562,9 @@ long EEPlayer::SaveUnit(RTSUnit* inUnit, unsigned long inMajorVersion, unsigned 
     return ee_units_player_unit(EEPlayerSaveContext{this, &outFile, inMajorVersion, inMinorVersion, inUnit, NULL}.Self(), &EEPlayerUnitOperation, this, true, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion);
 }
 
-// VirtualBC's functor (RTTI EEPSuggestRecomputeAllAreaEffects; vtable 0x442b08: the shared ??_G 0x16b555, its
-// Virtual04 0x16b543, the base's empty Virtual08): every area effect of each complex unit recomputed
-class EEPSuggestRecomputeAllAreaEffects : public EEUUUnitFunctor {
-public:
-    virtual void Apply(EEComplexUnit* inUnit) { ee_screens_ael_mark_dirty(&inUnit->mAreaEffects); }
-};
-
-// Marks the area effects of every unit of the player for recomputation
-void EEPlayer::SuggestRecomputeAllAreaEffects()
-{
-    EEPSuggestRecomputeAllAreaEffects theFunctor;
-    EEForEachUnitOf(this, &theFunctor, false);
-}
+// Marks the area effects of every unit of the player for recomputation (the original's functor
+// EEPSuggestRecomputeAllAreaEffects over EEForEachUnitOf: ee_units uu_body.rs recompute_area_effects, units round 19)
+void EEPlayer::SuggestRecomputeAllAreaEffects() { ee_units_ub_body(EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS, (uint64_t)(uintptr_t)this, 0, 0, 0, 0); }
 
 #include "ee/EEUnitGoal.h"
 #include "ee/EEUnitVectorItem.h"

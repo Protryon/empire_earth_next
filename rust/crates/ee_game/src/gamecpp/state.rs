@@ -32,13 +32,15 @@ struct Lists {
     restorables: Vec<Restorable>,
 }
 
-/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect, environment
-/// and doppelganger managers' kinds) or the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round
-/// 9: its RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]).
+/// A loaded object whose pointers StartGame repairs: a C++ `FSRestorable*` (its base pointer: the effect and
+/// environment managers' kinds), the saved calamities (`EEPCalamityHelper`, no vtable since player/tech round 9: its
+/// RepairPointers is [`super::persist_parts::ee_gamecpp_pch_repair`]) or a doppelganger (no `FSRestorable` since
+/// units round 19, repaired by its kind: ee_sim units dop_calls.rs).
 #[derive(Clone, Copy)]
 enum Restorable {
     Cpp(P),
     Calamities(P),
+    Doppelganger(P),
 }
 
 static LISTS: std::sync::Mutex<Lists> =
@@ -92,6 +94,12 @@ pub extern "C" fn ee_gamecpp_state_restorable_push(restorable: *mut c_void) {
 /// The loaded calamity helper among the restorables (its place in the load order).
 pub fn restorable_push_calamities(helper: P) {
     lists(|l| l.restorables.push(Restorable::Calamities(helper)));
+}
+
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
+#[no_mangle]
+pub extern "C" fn ee_gamecpp_state_doppelganger_push(doppelganger: *mut c_void) {
+    lists(|l| l.restorables.push(Restorable::Doppelganger(doppelganger as P)));
 }
 
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
@@ -270,6 +278,18 @@ pub extern "C" fn ee_gamecpp_state_repair_restorables(st: *mut c_void) {
             }
             Restorable::Calamities(helper) => {
                 super::persist_parts::ee_gamecpp_pch_repair(helper as *mut c_void);
+            }
+            Restorable::Doppelganger(r) => {
+                // SAFETY: a loaded doppelganger (its RepairPointers by kind)
+                unsafe {
+                    ee_sim::units::dop_calls::ee_units_dop_call(
+                        ee_sim::units::dop_calls::EE_UNITS_DC_REPAIR_POINTERS,
+                        r as *mut c_void,
+                        std::ptr::null_mut(),
+                        major as i64,
+                        minor as i64,
+                    )
+                };
             }
         }
         i += 1;

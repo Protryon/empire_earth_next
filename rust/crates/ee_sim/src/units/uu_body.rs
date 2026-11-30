@@ -331,10 +331,9 @@ pub const EE_UNITS_UB_LOADING_SAVED_GAME: i32 = 157;
 pub const EE_UNITS_UB_FIRST_UNIT: i32 = 158;
 /// unit `a`'s `mNext`
 pub const EE_UNITS_UB_NEXT_UNIT: i32 = 159;
-/// functor `a`'s `ApplyToUnit(unit b)`
-pub const EE_UNITS_UB_APPLY_TO_UNIT: i32 = 160;
-/// functor `a`'s `Apply(complex b)`
-pub const EE_UNITS_UB_APPLY: i32 = 161;
+// (160: the C++ functor's `ApplyToUnit`; units round 19: the functors are gone)
+/// `ee_screens_ael_mark_dirty(&complex a->mAreaEffects)` (was EEPSuggestRecomputeAllAreaEffects' `Apply`)
+pub const EE_UNITS_UB_MARK_AREA_EFFECTS: i32 = 161;
 /// player `a`'s `GetNumPendingUnits()`
 pub const EE_UNITS_UB_NUM_PENDING: i32 = 162;
 /// player `a`'s `GetPendingUnit(c)`
@@ -447,8 +446,7 @@ pub const EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION: i32 = 10;
 pub const EE_UNITS_UB_DO_UPDATE_UNIT_TILE: i32 = 11;
 pub const EE_UNITS_UB_DO_WAITING_GATHERER: i32 = 12;
 pub const EE_UNITS_UB_DO_UPGRADE_HIT_POINTS: i32 = 13;
-pub const EE_UNITS_UB_DO_FOR_EACH_UNIT_OF: i32 = 15;
-pub const EE_UNITS_UB_DO_FOR_EACH_PLAYERS_UNIT: i32 = 16;
+pub const EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS: i32 = 15;
 pub const EE_UNITS_UB_DO_MOVE_PASSENGERS: i32 = 17;
 pub const EE_UNITS_UB_DO_TAKE_OVER_LOAD: i32 = 18;
 pub const EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC: i32 = 19;
@@ -1201,11 +1199,13 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
     }
 }
 
-/// `EEForEachUnitOf(player, functor, pending)`: the functor over the player's units (each unit, then its complex
-/// unit) and, when asked, its pending units.
-pub fn for_each_unit_of<H: UbHost + ?Sized>(h: &mut H, player: u64, functor: u64, pending: bool) {
-    each_unit_of(h, player, pending, &mut |h, unit, complex| {
-        sab(h, if complex { EE_UNITS_UB_APPLY } else { EE_UNITS_UB_APPLY_TO_UNIT }, functor, unit);
+/// `EEPlayer::SuggestRecomputeAllAreaEffects()`'s walk (was `EEForEachUnitOf(player, EEPSuggestRecomputeAllAreaEffects,
+/// false)`; units round 19): every complex unit of the player has its area effects marked for recomputation.
+pub fn recompute_area_effects<H: UbHost + ?Sized>(h: &mut H, player: u64) {
+    each_unit_of(h, player, false, &mut |h, unit, complex| {
+        if complex {
+            sa(h, EE_UNITS_UB_MARK_AREA_EFFECTS, unit);
+        }
     });
 }
 
@@ -1236,16 +1236,6 @@ fn each_unit_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, apply
         if complex != 0 {
             apply(h, complex, true);
         }
-        i += 1;
-    }
-}
-
-/// `EEForEachPlayersUnit(functor)`: the functor over every player's units but nature's.
-pub fn for_each_players_unit<H: UbHost + ?Sized>(h: &mut H, functor: u64) {
-    let mut i = 1u32;
-    while i < s(h, EE_UNITS_UB_NUM_PLAYERS) as u32 {
-        let player = obj_c(h, EE_UNITS_UB_PLAYER_AT, i64::from(i));
-        for_each_unit_of(h, player, functor, false);
         i += 1;
     }
 }
@@ -1428,12 +1418,8 @@ pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
             upgrade_hit_points(h, a, c, flt(d), b);
             0
         }
-        EE_UNITS_UB_DO_FOR_EACH_UNIT_OF => {
-            for_each_unit_of(h, a, b, c_bool(c));
-            0
-        }
-        EE_UNITS_UB_DO_FOR_EACH_PLAYERS_UNIT => {
-            for_each_players_unit(h, a);
+        EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS => {
+            recompute_area_effects(h, a);
             0
         }
         EE_UNITS_UB_DO_MOVE_PASSENGERS => {
@@ -1489,6 +1475,19 @@ pub(crate) mod game {
                     EE_UNITS_UB_MAX_HIT_POINTS => (*rec::stats(a)).mMaxHitPoints as i64,
                     EE_UNITS_UB_HIT_POINTS => (*rec::unit(a)).mHitPoints as i64,
                     EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
+                    // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
+                    EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
+                        crate::units::uu_search::game::find_new_target_screened(
+                            &crate::units::uu_search::TargetScreen::NearOld { target: a, range: 25.0 },
+                            (*rec::complex(b)).mActiveGoal as u64,
+                            b,
+                            c as i32,
+                            d as i32,
+                            e as i32,
+                            1,
+                            0,
+                        ) != 0,
+                    ),
                     // units round 16 (fork B): `EEIsLineToUnitBlocked(a, b, c, d, e)`
                     EE_UNITS_UB_LINE_TO_UNIT_BLOCKED => {
                         let out = |v: i64| v as usize as *mut std::os::raw::c_long;

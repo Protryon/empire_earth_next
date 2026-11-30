@@ -308,7 +308,7 @@ extern "C" int64_t ee_cp_center_host(const EeCpPlaceCtx* inContext, int32_t inOp
     case EE_CP_CENTER_UNIT_DEREFERENCE: EECPRCObject<EEUnit>(inA)->Dereference();
         return 0;
     case EE_CP_CENTER_WORLD_COMPLEX:
-        return (int64_t)EECPRCHandle(static_cast<EEUnit*>(dynamic_cast<EEComplexUnit*>(gWorld.GetUnit((uint32_t)v[0]))));
+        return (int64_t)EECPRCHandle(static_cast<EEUnit*>(EEUnitCast<EEComplexUnit>(gWorld.GetUnit((uint32_t)v[0]))));
     case EE_CP_CENTER_HAS_AREA_EFFECT:
         return gAEManager.HasAreaEffect((long)v[0], (long)v[1], (long)v[2], (long)v[3]) ? 1 : 0;
     case EE_CP_CENTER_TEMPLATE_RADIUS: io->f[0] = gAEManager.mTemplates.mItems[(unsigned long)v[0]]->mRadius;

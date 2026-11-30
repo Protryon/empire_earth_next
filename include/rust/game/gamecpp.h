@@ -2792,6 +2792,9 @@ void ee_gamecpp_startup_delete_database(bool shutdown);
 /// `mRestorables.push_back(r)` (`r` an `FSRestorable*`).
 void ee_gamecpp_state_restorable_push(void *restorable);
 
+/// `mRestorables.push_back(d)` for a loaded doppelganger (`d` an `EEDoppelganger*`).
+void ee_gamecpp_state_doppelganger_push(void *doppelganger);
+
 /// `gGameState.GetPlayer(i)` (CreateMiniMap's local player).
 void *ee_gamecpp_state_player(long i);
 
