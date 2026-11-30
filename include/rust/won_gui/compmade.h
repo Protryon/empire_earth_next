@@ -42,6 +42,10 @@ enum class EeWonMadeClass : uint32_t {
   /// `Label` (round 49): `mWrappedText` (held), `mBackground` (its record, image and component held) and `mRust`
   /// in the tail
   Label = 23,
+  /// `Splitter` (round 49): a container, its Rust splitter in `mRust` (the tail's first word)
+  Splitter = 24,
+  /// `MultiListHeader` (round 49): a container, its Rust header in `mHead` (the tail's first word)
+  MultiListHeader = 25,
 };
 
 extern "C" {

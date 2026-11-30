@@ -349,6 +349,7 @@ template<class T> T* WONCompCast(Component* c)
 template<> struct WONMadeClassOf<Component> { static constexpr EeWonMadeClass k = EeWonMadeClass::Component; };
 #define EE_WON_MADE(T, K) class T; template<> struct WONMadeClassOf<T> { static constexpr EeWonMadeClass k = EeWonMadeClass::K; };
 EE_WON_MADE(ImageComponent, Image) EE_WON_MADE(RectangleComponent, Rectangle) EE_WON_MADE(RectangleComponent3D, Rectangle3D) EE_WON_MADE(Label, Label)
+EE_WON_MADE(Splitter, Splitter) EE_WON_MADE(MultiListHeader, MultiListHeader)
 
 // A C++ class that still overrides Component's or Container's calls (R6 WON GUI round 45, until it is a Rust kind):
 // EE_WON_COMP_HOOKS(Class, cases) at the end of its body makes its layer (compkind.rs), a switch over the calls it
@@ -1905,8 +1906,9 @@ inline MultiListItem* MultiListArea::InsertItem(MultiListItem* r,int pos) { List
 class MultiListHeader : public Container {
 public:
     // a clipped header with sort arrows on, no sort column, attached to a list area (the Rust header: no drag; no
-    // host, R6 WON GUI round 48); its buttons are the container's children
-    MultiListHeader(MultiListArea* area=NULL)
+    // host); its buttons are the container's children. A config's is Rust-made (compmade.rs new_multi_header, R6 WON
+    // GUI round 49); this constructor is the shells' base (WONShellHeader)
+    MultiListHeader(MultiListArea* area)
     { ee_won_gui_construct(reinterpret_cast<void**>(&this->mHead), ee_won_mhead_new(this, NULL), this, NULL, EeWonGuiCtor::MultiListHeader, (intptr_t)area); }
     ~MultiListHeader() { ee_won_mhead_free(this->mHead); }
     void SetColumnItem(int c,Component* i) { this->HCall(EeWonMHeadCall::SetColumnItem,c,(intptr_t)i); }
@@ -1961,18 +1963,17 @@ private:
 
 // Splitter (R6 WON round 22; WONLobbySplitterConfig.h until R6 WON GUI round 37): its panes, bars, maximise buttons, split, drag and percentages are the Rust Splitter
 // (rust/crates/ee_won_gui/src/splitobj.rs); this is the type the configs build.
+// R6 WON GUI round 49: Rust-made (compmade.rs new_splitter: 0x00707060, empty, clipping; the Rust splitter 50% / 50%,
+// no minimum pane sizes, its buttons and drag handles given back at the end); this is its view
 class Splitter : public Container {
 public:
-    // 0x00707060: empty, clipping (the Rust splitter: 50% / 50%, no minimum pane sizes)
-    Splitter() { ee_won_gui_construct(reinterpret_cast<void**>(&this->mRust), ee_won_split_new(this, ee_won_gui_split_game), this, ee_won_gui_split_game, EeWonGuiCtor::Splitter, 0); }
+    Splitter() = delete;
     enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
         Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
     enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
         Splitter_LeftRight_Bottom=0x25,Splitter_UpDown_Left=0x4a,Splitter_UpDown_Right=0x8a,Splitter_Center=0x10f };
     bool CheckMaxButton(ComponentEvent* e) { return this->Call(EeWonSplitCall::CheckMaxButton,(intptr_t)e)!=0; }
     EeWonSplitter* mRust;
-protected:
-    ~Splitter() { ee_won_split_free(this->mRust); } // the Rust splitter gives its buttons and drag handles back
 private:
     intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
 };

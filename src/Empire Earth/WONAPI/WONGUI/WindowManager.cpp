@@ -581,9 +581,7 @@ static intptr_t RegHost(EeWonGuiReg inEntry)
     case E::ImageButton: return (intptr_t)NewComponentOf<ImageButton>;
     case E::ListArea: return (intptr_t)NewComponentOf<ListArea>;
     case E::MultiListArea: return (intptr_t)NewComponentOf<MultiListArea>;
-    case E::MultiListHeader: return (intptr_t)NewComponentOf<MultiListHeader>;
     case E::InputBox: return (intptr_t)NewComponentOf<InputBox>;
-    case E::Splitter: return (intptr_t)NewComponentOf<Splitter>;
     case E::TextArea: return (intptr_t)NewComponentOf<TextArea>;
     case E::TabCtrl: return (intptr_t)NewComponentOf<TabCtrl>;
     case E::TreeArea: return (intptr_t)NewComponentOf<TreeArea>;

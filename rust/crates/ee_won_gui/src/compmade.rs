@@ -39,6 +39,10 @@ pub enum EeWonMadeClass {
     /// `Label` (round 49): `mWrappedText` (held), `mBackground` (its record, image and component held) and `mRust`
     /// in the tail
     Label = 23,
+    /// `Splitter` (round 49): a container, its Rust splitter in `mRust` (the tail's first word)
+    Splitter = 24,
+    /// `MultiListHeader` (round 49): a container, its Rust header in `mHead` (the tail's first word)
+    MultiListHeader = 25,
 }
 
 /// A Rust-made component: the vtable pointer (NULL), the count, the class, Component's members, and its class's
@@ -78,6 +82,8 @@ fn class_of(c: isize) -> EeWonMadeClass {
         M::Rectangle3D,
         M::Image,
         M::Label,
+        M::Splitter,
+        M::MultiListHeader,
     ]
     .into_iter()
     .find(|m| *m as u32 == k)
@@ -88,7 +94,7 @@ fn class_of(c: isize) -> EeWonMadeClass {
 pub(crate) fn is_made(kind: u32) -> bool {
     (EeWonMadeClass::Component as u32..=EeWonMadeClass::TabBar as u32).contains(&kind)
         || (EeWonMadeClass::Viewport as u32..=EeWonMadeClass::Tip as u32).contains(&kind)
-        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::Label as u32).contains(&kind)
+        || (EeWonMadeClass::Rectangle as u32..=EeWonMadeClass::MultiListHeader as u32).contains(&kind)
 }
 
 /// Whether the component `c` is a Rust-made one of class `class` or of a class derived from it (`dynamic_cast` on
@@ -100,7 +106,9 @@ pub extern "C" fn ee_won_comp_made_is(c: *const c_void, class: EeWonMadeClass) -
     match class {
         M::None => false,
         M::Component => k != M::None,
-        M::Container => matches!(k, M::Container | M::TabBar | M::Viewport | M::Scroller),
+        M::Container => {
+            matches!(k, M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader)
+        }
         _ => k == class,
     }
 }
@@ -126,6 +134,8 @@ pub(crate) fn new_of(k: EeWonMadeClass) -> isize {
         EeWonMadeClass::Rectangle3D => new_rectangle_3d(true, 2),
         EeWonMadeClass::Image => new_image_component(0, false),
         EeWonMadeClass::Label => new_label(),
+        EeWonMadeClass::Splitter => new_splitter(),
+        EeWonMadeClass::MultiListHeader => new_multi_header(),
         _ => new_component(),
     }
 }
@@ -325,6 +335,45 @@ pub(crate) fn new_label() -> isize {
     c
 }
 
+/// `new Splitter`: a container with its Rust splitter, then its constructor's statement through its game host
+/// (clipped).
+pub(crate) fn new_splitter() -> isize {
+    let c = make(EeWonMadeClass::Splitter);
+    container(c);
+    let host: crate::guihost::EeWonGuiHostFn = Some(crate::guisplit::ee_won_gui_split_game);
+    let s = crate::splitobj::ee_won_split_new(c as *mut c_void, host);
+    // SAFETY: the new component's `mRust` slot, its Rust splitter and its game host
+    unsafe { made_construct(c, s as *mut c_void, host, crate::guictor::EeWonGuiCtor::Splitter) };
+    c
+}
+
+/// `new MultiListHeader(NULL)`: a container with its Rust header (no host), clipped, with sort arrows, no list area.
+pub(crate) fn new_multi_header() -> isize {
+    let c = make(EeWonMadeClass::MultiListHeader);
+    container(c);
+    let h = crate::multiobj::ee_won_mhead_new(c as *mut c_void, None);
+    // SAFETY: the new component's `mHead` slot and its Rust header
+    unsafe { made_construct(c, h as *mut c_void, None, crate::guictor::EeWonGuiCtor::MultiListHeader) };
+    c
+}
+
+/// The made component `c`'s Rust object `made` into its tail's first word, then the class's statements.
+///
+/// # Safety
+/// `c` a new Rust-made component of the class `kind` constructs.
+unsafe fn made_construct(
+    c: isize,
+    made: *mut c_void,
+    host: crate::guihost::EeWonGuiHostFn,
+    kind: crate::guictor::EeWonGuiCtor,
+) {
+    // SAFETY: the contract: the tail's first word is the class's Rust object
+    unsafe {
+        let slot = std::ptr::addr_of_mut!((*(c as *mut Made)).tail[0]) as *mut *mut c_void;
+        crate::guictor::ee_won_gui_construct(slot, made, c as *mut c_void, host, kind, 0)
+    };
+}
+
 /// `new Label` for the C++ (a shell's base label, the lobby's error label): no reference yet.
 #[no_mangle]
 pub extern "C" fn ee_won_label_made_new() -> *mut c_void {
@@ -368,6 +417,12 @@ pub(crate) unsafe fn free(p: *mut c_void) {
             crate::gamewin::rf(std::mem::take(&mut m.tail[0]), false);
         }
         // ~Label: its Rust label, then the background's component and image, then the wrapped text
+        // SAFETY: its Rust splitter (its buttons and drag handles given back)
+        M::Splitter => unsafe { crate::splitobj::ee_won_split_free(m.tail[0] as *mut crate::splitobj::EeWonSplitter) },
+        // SAFETY: its Rust header
+        M::MultiListHeader => unsafe {
+            crate::multiobj::ee_won_mhead_free(m.tail[0] as *mut crate::multiobj::EeWonMHead)
+        },
         M::Label => {
             // SAFETY: its own Rust label
             unsafe { crate::labelobj::ee_won_label_free(m.tail[5] as *mut crate::labelobj::EeWonLabel) };
@@ -379,7 +434,7 @@ pub(crate) unsafe fn free(p: *mut c_void) {
         }
         _ => {}
     }
-    if matches!(class, M::Container | M::TabBar | M::Viewport | M::Scroller) {
+    if matches!(class, M::Container | M::TabBar | M::Viewport | M::Scroller | M::Splitter | M::MultiListHeader) {
         // SAFETY: its Rust container
         unsafe { crate::ctobj::ee_won_ct_free(m.m.ct as *mut crate::ctobj::EeWonContainer) };
         m.m.ct = 0;
