@@ -549,7 +549,6 @@ EE_UI_VOID(font_release) { theFont->Dereference(); }
 // controls', groups', backgrounds', hot keys' and events' members and virtuals, the manager, the input keys).
 // (the original's unreferenced key string, kUIFormKey, whose init chain 0x10070706 was its only user, is gone)
 
-static GERectangle UIFormRect(const float* inF) { return GERectangle(inF[1], inF[3], inF[2], inF[0]); }
 
 // The form's calls out of more than one call are Rust's (ee_ui lle_form.rs, the host ee_ui_form_host), over the
 // one-statement shims below (and UIManager.cpp's)
@@ -618,8 +617,6 @@ EE_UI_CASE(form_window_width) { return ee_ge_win_size(theForm->GetManager()->Get
 EE_UI_CASE(form_window_height) { return ee_ge_win_size(theForm->GetManager()->GetRasterizer()->GetWindow(theForm->GetManager()->GetScreen())->mRust, true); }
 EE_UI_VOID(form_music_start) { theForm->GetManager()->StartMusic(UWideString((const char*)a)); }
 EE_UI_VOID(form_manager_delete) { delete reinterpret_cast<UIFormManager*>(a); }
-EE_UI_VOID(form_virt_help_location) { theForm->SetHelpTextPopupLocation(); }
-EE_UI_CASE(form_virt_draw_background) { return theForm->DrawBackground(UIFormRect(f)); }
 EE_UI_VOID(form_rhombus_label_color) { theRhombus->SetColor(static_cast<UITextLabel*>(reinterpret_cast<UIControl*>(b))->GetGEText()->GetFgColor()); }
 #undef theForm
 #undef theControl
@@ -688,7 +685,6 @@ EE_UI_CASE(lbs_draw_clipped) { return LBS->GetForm()->DrawClippedText(UIObjHost:
 // The Rust manager's calls out (EeUiOp, obj.rs): a is the form, event, bitmap, texture, lock, sound instance or
 // other object the op names; rectangles and points travel in f. The cases of more than one call are Rust's (ee_ui
 // lle_manager.rs, the host ee_ui_manager_host), over the one-statement shims below.
-static GERectangle UIManagerRect(const float* inF) { return GERectangle(inF[1], inF[3], inF[2], inF[0]); }
 #define MGR(x) reinterpret_cast<UIManager*>(x)
 #define TEX(x) reinterpret_cast<GETexture*>(x)
 #define BMP(x) reinterpret_cast<GEBitmap*>(x)
@@ -764,17 +760,7 @@ extern "C" void ee_uicpp_file_delete(uintptr_t inFile) { delete FILE_SPEC(inFile
 #define INSTANCE reinterpret_cast<SESMInstanceNode*>(a)
 #define SOUNDS static_cast<UIManager*>(inObj)->GetSoundManager()
 // the form calls (lle_hosts.rs mgr_form_call, mgr_form_rect_call, mgr_form_ime: b the call)
-EE_UI_VOID(mgr_form_open) { FORM->Open(); }
-EE_UI_VOID(mgr_form_close) { FORM->Close(); }
-EE_UI_VOID(mgr_form_activate) { FORM->Activate(); }
-EE_UI_VOID(mgr_form_deactivate) { FORM->Deactivate(); }
-EE_UI_CASE(mgr_form_copy) { return FORM->CopyData(); }
-EE_UI_CASE(mgr_form_draw_polygons) { return FORM->DrawPolygons(); }
-EE_UI_CASE(mgr_form_draw_text) { return FORM->DrawTextA(); }
-EE_UI_CASE(mgr_form_update_keyboard) { return FORM->UpdateKeyboard(); }
-EE_UI_CASE(mgr_form_update_mouse) { return FORM->UpdateMouse(); }
 EE_UI_VOID(mgr_form_delete) { delete FORM; }
-EE_UI_VOID(mgr_form_relayout) { FORM->RelayoutForm(UIManagerRect(f)); }
 EE_UI_VOID(mgr_event_process) { reinterpret_cast<UIEvent*>(a)->ProcessEvent(reinterpret_cast<UIForm*>(b), reinterpret_cast<UIEntity*>(c)); }
 EE_UI_CASE(mgr_virt_update_keyboard) { return static_cast<UIManager*>(inObj)->UpdateKeyboard(); }
 EE_UI_CASE(mgr_virt_update_mouse) { return static_cast<UIManager*>(inObj)->UpdateMouse(GE2DPoint(f[0], f[1])); }

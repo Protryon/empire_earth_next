@@ -1657,6 +1657,60 @@ long UIManager::UpdateKeyboard() { return (long)ee_screens_ui_manager_update_key
 long UIManager::UpdateMouse(const GE2DPoint& inMouseLocation)
 { return (long)ee_screens_ui_manager_update_mouse(EEUIManagerCall(this, &inMouseLocation).Ptr()); }
 
+// The game's form kinds' members (UIForm's family has no vtable since LLE/UI round 10: ee_screens list_kinds.rs
+// form_virt picks the slots each kind overrides; ioF a rectangle in UIF4's order)
+extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, EeUiFormSlot inSlot, int64_t inA,
+                                           int64_t inB, float* ioF)
+{
+    typedef EeUiFormSlot S;
+    const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
+    if (inKind == EeUiFormKind::MainGame) {
+        EEUIFMainGame* m = static_cast<EEUIFMainGame*>(inForm);
+        switch (inSlot) {
+        case S::Activate: m->Activate(); return 0;
+        case S::Deactivate: m->Deactivate(); return 0;
+        case S::UpdateKeyboard: return m->UpdateKeyboard();
+        case S::UpdateMouse: return m->UpdateMouse();
+        case S::Close: m->Close(); return 0;
+        case S::CopyData: return m->CopyData();
+        case S::DrawPolygons: return m->DrawPolygons();
+        case S::Open: m->Open(); return 0;
+        case S::Destroy: m->Destroy(); return 0;
+        default: return 0;   // (SetHelpTextPopupLocation: empty)
+        }
+    }
+    if (inKind == EeUiFormKind::ScenarioEditor) {
+        EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
+        switch (inSlot) {
+        case S::UpdateKeyboard: return e->UpdateKeyboard();
+        case S::Open: e->Open(); return 0;
+        case S::DrawBackground: return e->DrawBackground(theRect);
+        case S::Close: e->Close(); return 0;
+        case S::CopyData: return e->CopyData();
+        case S::UpdateMouse: return e->UpdateMouse();
+        default: e->Destroy(); return 0;
+        }
+    }
+    EEUIShellForm* s = static_cast<EEUIShellForm*>(inForm);
+    switch (inSlot) {
+    case S::Activate: s->Activate(); return 0;
+    case S::Deactivate: s->Deactivate(); return 0;
+    case S::DrawBackground: return s->DrawBackground(theRect);
+    case S::RelayoutForm: s->RelayoutForm(theRect); return 0;
+    case S::SetHelpTextPopupLocation: s->SetHelpTextPopupLocation(); return 0;
+    case S::UpdateKeyboard: return s->UpdateKeyboard();
+    case S::UpdateMouse: return s->UpdateMouse();
+    case S::UpdateTranslatedKey: return s->UpdateTranslatedKey(reinterpret_cast<const char*>(inA), (short)inB);
+    case S::Close: s->Close(); return 0;
+    case S::CopyData: return s->CopyData();
+    case S::DrawPolygons: return s->DrawPolygons();
+    case S::DrawText: return s->DrawTextA();
+    case S::Open: s->Open(); return 0;
+    case S::SetRectangle: s->SetRectangle(theRect); return 0;
+    default: s->Free(); return 0;
+    }
+}
+
 // Creates a game form's event for a control id; NULL for an id no factory knows. The original's factories per form
 // (EECreateGameSettingsEvent, EECreateSaveLoadEvent, EECreateDebugSoundEvent, EECreateCampaignEditorEvent,
 // EECreateChatLogEvent, EECreateCivilizationBuilderEvent, EECreateMainGameEvent, EECreateMainScreenEvent with the
@@ -1754,7 +1808,7 @@ extern "C" uintptr_t ee_screenscpp_um_new_cancel(uintptr_t inForm)
 extern "C" uintptr_t ee_screenscpp_um_new_load_unit() { return (uintptr_t)static_cast<UIEvent*>(new EEScreenEvent(EE_SCREENS_EV_LOAD_UNIT)); }
 // the events' bodies (cpp_events.rs)
 extern "C" bool ee_screenscpp_uh_in_game_form()
-{ return dynamic_cast<EEUIFMainGame*>(gUIManager->GetCurrentForm()) != NULL || dynamic_cast<EEUIFScenarioEditor*>(gUIManager->GetCurrentForm()) != NULL; }
+{ return gUIManager->GetCurrentForm() != NULL && (gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::MainGame || gUIManager->GetCurrentForm()->GetKind() == EeUiFormKind::ScenarioEditor); }
 extern "C" long ee_screenscpp_ev_open_form(uintptr_t inForm) { return gUserInterface->OpenForm(reinterpret_cast<UIForm*>(inForm)); }
 extern "C" void ee_screenscpp_ev_load_unit(uintptr_t inForm)
 { static_cast<EEUIFMGUnitHack*>(reinterpret_cast<EEUIFMainGame*>(inForm)->mUnitHack)->LoadUnitData(); }

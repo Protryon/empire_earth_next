@@ -257,8 +257,6 @@ tables! {
         PollStart => x polls::start,
         PollStop => x polls::stop,
         PollSetDelay => x polls::set_delay,
-        FormVirtHelpLocation => v ee_uicpp_form_virt_help_location,
-        FormVirtDrawBackground => r ee_uicpp_form_virt_draw_background,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
         FormRhombusLabelColor => v ee_uicpp_form_rhombus_label_color,

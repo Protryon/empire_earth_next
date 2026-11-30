@@ -109,3 +109,45 @@ pub(crate) fn bg_virt(
         _ => None,
     }
 }
+
+/// The game's form classes' overrides (LLE/UI round 10: `UIForm`'s family has no vtable; ee_ui formobj.rs
+/// `EeUiFormKind`, set by the constructor): the slots each kind overrides run its C++ member
+/// (`ee_screenscpp_form_kind`, EEUserInterface.cpp); `None` runs `UIForm`'s. A shell form's members ask its Rust kind
+/// (its override mask) themselves; the destructor bodies are the `Destroy` slot.
+#[cfg(not(test))]
+pub(crate) fn form_virt(
+    kind: ee_ui::formobj::EeUiFormKind,
+    form: *mut c_void,
+    slot: ee_ui::formobj::EeUiFormSlot,
+    a: isize,
+    b: isize,
+    f: *mut f32,
+) -> Option<isize> {
+    use ee_ui::formobj::{EeUiFormKind as K, EeUiFormSlot as S};
+    extern "C" {
+        fn ee_screenscpp_form_kind(form: *mut c_void, kind: K, slot: S, a: i64, b: i64, f: *mut f32) -> i64;
+    }
+    let over = match kind {
+        K::MainGame => matches!(
+            slot,
+            S::Activate
+                | S::Deactivate
+                | S::SetHelpTextPopupLocation
+                | S::UpdateKeyboard
+                | S::UpdateMouse
+                | S::Close
+                | S::CopyData
+                | S::DrawPolygons
+                | S::Open
+                | S::Destroy
+        ),
+        K::ScenarioEditor => matches!(
+            slot,
+            S::UpdateKeyboard | S::Open | S::DrawBackground | S::Close | S::CopyData | S::UpdateMouse | S::Destroy
+        ),
+        K::Shell => true,
+        K::Plain => false,
+    };
+    // SAFETY: the live form of the kind's class; f four live floats (ee_ui_form_virtual's)
+    over.then(|| unsafe { ee_screenscpp_form_kind(form, kind, slot, a as i64, b as i64, f) } as isize)
+}

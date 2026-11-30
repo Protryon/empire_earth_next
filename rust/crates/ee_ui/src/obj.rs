@@ -545,10 +545,7 @@ pub enum EeUiOp {
     FormMouseEntity = 294,
     /// Mouse entity `a`'s query `b` (`mouse::EntityQuery`).
     FormMouseAsk = 295,
-    /// The virtual `SetHelpTextPopupLocation()`.
-    FormVirtHelpLocation = 296,
-    /// The virtual `DrawBackground(f)` -> its result.
-    FormVirtDrawBackground = 297,
+    // (296, 297: the virtual SetHelpTextPopupLocation, DrawBackground(f), gone in LLE/UI round 10: formobj.rs EeUiForm::virt)
     /// Bitmap `a`'s `SetTextureCoordinates`: top-left `(f[0], f[1])`, top-right `(f[2], f[1])`, bottom-left `(f[0], f[3])`, bottom-right `(f[2], f[3])`.
     FormBitmapSetTexCoords = 298,
     /// The rasterizer's `Draw(bitmap a, the manager's screen)` -> its result.
