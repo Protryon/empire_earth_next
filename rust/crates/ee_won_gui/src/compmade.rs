@@ -401,7 +401,13 @@ pub unsafe extern "C" fn ee_won_label_made_set_text(c: *mut c_void, text: *const
     // SAFETY: the label's own wrapped text and Rust label (the contract)
     unsafe {
         crate::wrapobj::ee_won_wrapt_call(wrap as *mut c_void, crate::guihost::EeWonWbText::SetText, text as isize);
-        crate::labelobj::ee_won_label_call(label, crate::labelobj::EeWonLabelCall::TextSet, isize::from(invalidate), 0, 0);
+        crate::labelobj::ee_won_label_call(
+            label,
+            crate::labelobj::EeWonLabelCall::TextSet,
+            isize::from(invalidate),
+            0,
+            0,
+        );
     }
 }
 

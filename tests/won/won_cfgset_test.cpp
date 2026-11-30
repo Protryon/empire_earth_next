@@ -117,6 +117,16 @@ ptrdiff_t TR_scroller_call(const EeWonScroller* o, EeWonScrollerCall c, ptrdiff_
 }
 
 // ---- the configured component: each class's own storage, its Rust-object members the tracers' markers
+// the views the game header lost (R6 WON GUI round 50: a label and a splitter are Rust-made without one)
+struct Label : Component { EeWonLabel* mRust; intptr_t Call(EeWonLabelCall c,intptr_t a=0,intptr_t b=0) { return ee_won_label_call(this->mRust,c,a,b,0); } };
+struct Splitter : Container {
+    enum QuadrantPosition { Position_Left=1,Position_Top=2,Position_Right=4,Position_Bottom=8,
+        Position_TopLeft=3,Position_TopRight=6,Position_BottomLeft=9,Position_BottomRight=12 };
+    enum SplitterType { Splitter_LeftRight=5,Splitter_UpDown=10,Splitter_LeftRight_Top=0x15,
+        Splitter_LeftRight_Bottom=0x25,Splitter_UpDown_Left=0x4a,Splitter_UpDown_Right=0x8a,Splitter_Center=0x10f };
+    EeWonSplitter* mRust;
+    intptr_t Call(EeWonSplitCall c,intptr_t a=0,intptr_t b=0,intptr_t cc=0) { return ee_won_split_call(this->mRust,c,a,b,cc); }
+};
 static void Mark(Component*) {}
 static void Mark(Button* t) { t->mBtn = (EeWonButton*)Mk(F::Btn); }
 static void Mark(MSButtonBase* t) { t->mMsb = (EeWonMsButton*)Mk(F::MsBtn); }
