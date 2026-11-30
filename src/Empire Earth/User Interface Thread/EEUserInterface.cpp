@@ -1665,21 +1665,7 @@ extern "C" int64_t ee_screenscpp_form_kind(UIForm* inForm, EeUiFormKind inKind, 
 {
     typedef EeUiFormSlot S;
     const GERectangle theRect(ioF[1], ioF[3], ioF[2], ioF[0]);
-    if (inKind == EeUiFormKind::MainGame) {
-        EEUIFMainGame* m = static_cast<EEUIFMainGame*>(inForm);
-        switch (inSlot) {
-        case S::Activate: m->Activate(); return 0;
-        case S::Deactivate: m->Deactivate(); return 0;
-        case S::UpdateKeyboard: return m->UpdateKeyboard();
-        case S::UpdateMouse: return m->UpdateMouse();
-        case S::Close: m->Close(); return 0;
-        case S::CopyData: return m->CopyData();
-        case S::DrawPolygons: return m->DrawPolygons();
-        case S::Open: m->Open(); return 0;
-        case S::Destroy: m->Destroy(); return 0;
-        default: return 0;   // (SetHelpTextPopupLocation: empty)
-        }
-    }
+    // (the main game form's: Rust's, screens list_kinds.rs main_game_slot)
     if (inKind == EeUiFormKind::ScenarioEditor) {
         EEUIFScenarioEditor* e = static_cast<EEUIFScenarioEditor*>(inForm);
         switch (inSlot) {
