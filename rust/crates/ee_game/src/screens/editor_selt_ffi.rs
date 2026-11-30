@@ -71,6 +71,21 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             ee_gamecpp_tech_obj_media(node as *mut c_void, p[1] as *mut c_void, op == EE_SCREENS_SELTX_TECH_LOAD_MEDIA);
             0
         }
+        // the manager's import errors (its Rust record): their count, error a0 into p2's a3 bytes
+        EE_SCREENS_SELTX_ERROR_COUNT | EE_SCREENS_SELTX_ERROR => {
+            use ee_sim::scenario::entry::{data_of, element_record, EE_SCENARIO_EN_MANAGER};
+            let errors = &data_of(element_record(EE_SCENARIO_EN_MANAGER, 0) as usize as *mut c_void).mImportErrors;
+            if op == EE_SCREENS_SELTX_ERROR_COUNT {
+                return errors.mCount as i64;
+            }
+            // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
+            unsafe {
+                let text = (*errors.mData.add(a[0] as usize)).bytes();
+                let n = text.len().min(a[3].max(0) as usize);
+                core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
+                text.len() as i64
+            }
+        }
         EE_SCREENS_SELTX_WRITE_HEADER => cpp(op, [p[0], p[1], p[2]], [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]]),
         _ => cpp(op, p, a),
     }
