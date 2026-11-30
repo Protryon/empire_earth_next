@@ -759,6 +759,7 @@ pub(crate) fn ag_unit_fields(u: &crate::world::UnitView) -> EeUnitsAgUnit {
 /// `EEComplexUnit::CanAttackClass(class)`: its stats' attack is positive, the class can be attacked (`!mIsFlare`) and
 /// the damage table's entry of the class's family against the unit's ammo is positive (units round 20: was C++,
 /// EEMessage.cpp, through EEGroup.cpp's hosts).
+#[allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 pub(crate) fn can_attack_class(unit: u64, class: u64) -> bool {
     use crate::units::rec;
     // SAFETY: a live complex unit with stats and a class, and a live class
