@@ -11,6 +11,7 @@
 
 #include "ee/RTSUnit.h"
 #include "ee/EEMap.h"
+#include "ee/EEWorld.h"
 #include "ee/RTSDummyHeader.h"
 
 #include <stdio.h>
@@ -39,6 +40,9 @@ RTSUnit::~RTSUnit()
     delete this->mTileNode;
 }
 
+// Whether a tile chain's link is the world's dummy head (ee/RTSDummyHeader.h)
+bool RTSIsDummyHead(const void* inLink) { return inLink == static_cast<const void*>(&gWorld.mUnits); }
+
 // The shims units.rs calls (UnitsCpp: the unit's side)
 extern "C" {
 RTSDummyUnit* ee_rtsucpp_dummy_head(RTSUnit* inLink) { return RTSDummyHead(inLink); }
@@ -50,18 +54,20 @@ void ee_rtsucpp_store_remove(RTSUnit* inUnit) { ee_units_store_remove_object((ui
 void ee_rtsucpp_unregister(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, false); }
 void ee_rtsucpp_register(RTSUnit* inUnit) { ee_rts_unit_registry(inUnit, inUnit, true); }
 RTSTile* ee_rtsucpp_map_tile(EEMap* inMap, long inX, long inY) { return inMap->GetTile(inX, inY); }
-void ee_rtsucpp_sight_on(RTSUnit* inUnit) { inUnit->SightOnHere(); }
-void ee_rtsucpp_sight_off(RTSUnit* inUnit) { inUnit->SightOffHere(); }
-void ee_rtsucpp_unit_invalidate(RTSUnit* inUnit) { inUnit->Invalidate(); }
-void ee_rtsucpp_unit_repair_pointers(RTSUnit* inUnit, unsigned long inFirst, unsigned long inSecond) { inUnit->RepairPointers(inFirst, inSecond); }
 }
 
 // out of line from ee/RTSUnit.h (its Rust function headers stay out of it)
-void RTSUnit::Invalidate() { ee_rts_unit_invalidate(this); }
-void RTSUnit::Describe(UWideString& ioString) { ioString += ee_rts_unit_describe(this, false); }
-void RTSUnit::DescribeLong(UWideString& ioString) { ioString += ee_rts_unit_describe(this, true); }
-void RTSUnit::Clear() { ee_rts_unit_clear(this); }
-void RTSUnit::FreeNode() { ee_rts_unit_free_node(this); }
+// the slots by kind (ee_sim units unit_calls.rs; RTSUnit's own bodies are the Rust calls the hosts make)
+void RTSUnit::Invalidate() { ee_units_unit_call(EE_UNITS_VC_INVALIDATE, this, 0, 0, 0, 0); }
+void RTSUnit::CopyFrom(RTSUnit* inUnit) { ee_units_unit_call(EE_UNITS_VC_COPY_FROM, this, (int64_t)(uintptr_t)inUnit, 0, 0, 0); }
+void RTSUnit::SightOnHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_ON_HERE, this, 0, 0, 0, 0); }
+void RTSUnit::SightOffHere() { ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF_HERE, this, 0, 0, 0, 0); }
+void RTSUnit::Describe(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void RTSUnit::DescribeLong(UWideString& ioString) { ee_units_unit_call(EE_UNITS_VC_DESCRIBE_LONG, this, (int64_t)(uintptr_t)&ioString, 0, 0, 0); }
+void RTSUnit::Clear() { ee_units_unit_call(EE_UNITS_VC_CLEAR, this, 0, 0, 0, 0); }
+long RTSUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, this, inMajorVersion, inMinorVersion, 0, 0); }
+void RTSUnit::FreeNode() { ee_units_unit_call(EE_UNITS_VC_FREE_NODE, this, 0, 0, 0, 0); }
+void RTSUnit::LastDereference() { ee_units_unit_call(EE_UNITS_VC_LAST_DEREFERENCE, this, 0, 0, 0, 0); }
 RTSUnit::RTSUnit() { ee_rts_unit_construct(this); }
 void RTSUnit::Initialize(long inLinked) { ee_rts_unit_initialize(this, inLinked); }
 void RTSUnit::Reset() { ee_rts_unit_reset(this); }

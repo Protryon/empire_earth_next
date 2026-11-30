@@ -32,37 +32,42 @@ struct RTSUnitLink {
 // unit_fields.rs), the second base; since units round 15 with the members before them (+0x08 mTileNode, +0x0c mNext,
 // +0x10 mPrevious, +0x14 mTile, +0x18 mPlayer: the owner's list, the tile chain's link, the tile and the owner) and
 // the port's mObjectKind (RTSUnit 0, EEUnit 1, EEComplexUnit 2: EEUnitCast<T>; the C++ RTSUnitObjectKind is the
-// record's EeUnitsObjectKind) and mInUnitStore (its record is in the unit store, ee/EEUnitStore.h). UReferenceCounter
-// stays the first base, so RTSUnit is at offset 0 of every unit. The unit store reads the record directly.
-class RTSUnit : public UReferenceCounter, public EeUnitsRtsUnitFields {
+// record's EeUnitsObjectKind) and mInUnitStore (its record is in the unit store, ee/EEUnitStore.h). The unit store
+// reads the record directly.
+// Units round 19 (class families): the RTSUnit chain has no vtable. The original's UReferenceCounter base is its count
+// (RTSUnitReferenceCount, the first base: offset 0 of every unit, world heads.rs RtsUnitHead), and every virtual is a
+// plain member calling Rust's ee_units_unit_call (ee_sim units unit_calls.rs), which matches mObjectKind and runs the
+// class's body as the vtable chose it; the destructors are not virtual (a unit is deleted as its own class: EEUnit's
+// LastDereference, the complex units' pool).
+struct RTSUnitReferenceCount {
+    RTSUnitReferenceCount() : mReferenceCount(1) {}
+    unsigned long mReferenceCount;
+};
+
+class RTSUnit : public RTSUnitReferenceCount, public EeUnitsRtsUnitFields {
 public:
-    // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 ->
-    // UReferenceCounter::Dereference, else the virtual at +0x34); every caller still calls it out of line
-    void Dereference() { if (this->GetReferenceCount() > 1) UReferenceCounter::Dereference(); else this->LastDereference(); }
+    void Reference() { this->mReferenceCount++; }
+    unsigned long GetReferenceCount() const { return this->mReferenceCount; }
+    // inline (COMDAT 0x1db4 in EEACalamity.cpp's range, after its first user: count above 1 -> the count down, else
+    // the class's LastDereference); every caller still calls it out of line
+    void Dereference() { if (this->mReferenceCount > 1) this->mReferenceCount--; else this->LastDereference(); }
 
-    virtual ~RTSUnit();                     // +0x00 (??_G 0x23d8ed; dtor 0x23d909: asserts !mIsValid)
-    // +0x04 0x23d93f (asserts mIsValid; unlinks; mIsValid = false)
-    virtual void Invalidate();
-    // +0x08 (the shared empty `ret 4` 0x157269): copies from inUnit (EEUnit::CopyFrom 0x228ef5 calls it last with
-    // its argument; provisional name)
-    virtual void CopyFrom(RTSUnit*) {}
-    virtual void SightOnHere() = 0;         // +0x0c
-    virtual void Describe(UWideString& ioString);  // +0x10 0x23d9a8 ("uid %d, at %d,%d:")
-    virtual void DescribeLong(UWideString& ioString);  // +0x14 0x23d9f6 ("UnitID:%d\nTile:(%d,%d)\n")
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 0, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c 0x23db4f
-    // +0x20 0x23dd46 (Reset, mIsValid = false)
-    virtual void Clear();
-    virtual void SightOffHere() = 0;        // +0x24
-    // +0x28
-    virtual long RepairPointers(unsigned long, unsigned long) { return 0; }
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 0, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
-    // +0x30 0x23d977 (asserts !mIsValid; deletes the link)
-    virtual void FreeNode();
-    // +0x34 0x23db49 (RTSUnit::Dereference calls it at the last reference)
-    virtual void LastDereference() { UReferenceCounter::Dereference(); }
+    ~RTSUnit();                             // (dtor 0x23d909: asserts !mIsValid)
+    // the slots (+0x04.. of the original's vtable 0x449b10; the bodies by kind: ee_sim units unit_calls.rs)
+    void Invalidate();                      // +0x04 (RTSUnit's 0x23d93f: asserts mIsValid; unlinks; mIsValid = false)
+    void CopyFrom(RTSUnit* inUnit);         // +0x08 (EEUnit::CopyFrom 0x228ef5 calls RTSUnit's empty one last)
+    void SightOnHere();                     // +0x0c
+    void Describe(UWideString& ioString);   // +0x10 (RTSUnit's 0x23d9a8: "uid %d, at %d,%d:")
+    void DescribeLong(UWideString& ioString);  // +0x14 (RTSUnit's 0x23d9f6: "UnitID:%d\nTile:(%d,%d)\n")
+    long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &inFile); }  // +0x1c (0x23db4f, the kind its depth)
+    void Clear();                           // +0x20 (RTSUnit's 0x23dd46: Reset, mIsValid = false)
+    void SightOffHere();                    // +0x24
+    long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28
+    long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, (int)this->mObjectKind.mValue, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x23dc3a
+    void FreeNode();                        // +0x30 (RTSUnit's 0x23d977: asserts !mIsValid; deletes the link)
+    void LastDereference();                 // +0x34 (RTSUnit::Dereference calls it at the last reference)
 
-    // 0x23d8cc (out of line): the count = 1 (UReferenceCounter's inline ctor), the vptr, Reset(), then +0x2b = 0,
-    // +0x2a = 1
+    // 0x23d8cc (out of line): the count = 1, the vptr, Reset(), then +0x2b = 0, +0x2a = 1
     RTSUnit();
     // 0x23da54: Reset, mIsValid, a new RTSUnitLink unless inLinked == 0
     void Initialize(long inLinked);

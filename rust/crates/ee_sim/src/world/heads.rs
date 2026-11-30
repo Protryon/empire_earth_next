@@ -30,9 +30,10 @@ use crate::world::unit_class_fields::{EeUnitsUnitClassFields, EeUnitsUnitClassLi
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 
 ee_base::record_head! {
-    /// `RTSUnit : UReferenceCounter, EeUnitsRtsUnitFields`.
+    /// `RTSUnit : RTSUnitReferenceCount, EeUnitsRtsUnitFields` (units round 19: no vtable; the count was
+    /// UReferenceCounter's, a C `unsigned long`).
     pub struct RtsUnitHead for "RTSUnit" {
-        head { counter: UReferenceCounterHead }
+        head { reference_count: core::ffi::c_ulong }
         records { fields: EeUnitsRtsUnitFields }
     }
 }
@@ -287,7 +288,7 @@ mod tests {
     fn a_class_without_a_vtable_has_its_first_record_at_zero() {
         assert_eq!(TechNodeHead::BASES[0].offset, 0);
         assert_eq!(TechTreeHead::BASES[0].offset, 0);
-        assert_eq!(RtsUnitHead::BASES[0].offset, 16, "after UReferenceCounter's vtable pointer and count");
+        assert_eq!(RtsUnitHead::BASES[0].offset, 8, "after the reference count (units round 19: no vtable)");
         assert_eq!(PlayerHead::BASES[0].offset, 8);
     }
 }

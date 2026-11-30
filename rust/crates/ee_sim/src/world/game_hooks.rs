@@ -11,6 +11,8 @@ pub struct GameHooks {
     pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
     pub after_load: fn(Box<dyn FnOnce() + Send>),
+    /// `RTSUnit::FreeNode()` on a unit (ee_game rts/units.rs `free_node`; units unit_calls.rs: `EEUnit::FreeNode`)
+    pub rts_free_node: fn(u64),
 }
 
 static HOOKS: OnceLock<GameHooks> = OnceLock::new();
@@ -29,6 +31,13 @@ pub fn world_unit(id: u32) -> u64 {
 pub fn after_load(f: Box<dyn FnOnce() + Send>) {
     if let Some(h) = HOOKS.get() {
         (h.after_load)(f);
+    }
+}
+
+/// `RTSUnit::FreeNode()` on `unit` (unregistered: nothing).
+pub fn rts_free_node(unit: u64) {
+    if let Some(h) = HOOKS.get() {
+        (h.rts_free_node)(unit);
     }
 }
 

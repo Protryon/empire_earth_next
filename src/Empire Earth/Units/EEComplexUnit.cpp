@@ -368,7 +368,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_AFFECTING_SIZE: return (int64_t)theUnit->mAffectingAreaEffects.mCount;
     case EE_UNITS_CU_DUMP_AFFECTING: ee_screens_ae_dump(theUnit->mAffectingAreaEffects.mItems[(size_t)inB], theFile); return 0;
     case EE_UNITS_CU_DUMP_AREA_EFFECT: ee_screens_ae_dump(theUnit->mAreaEffects.mItems[(size_t)inB], theFile); return 0;
-    case EE_UNITS_CU_DESCRIBE_BASE: theUnit->EEUnit::Describe(sCuText = UWideString()); return 0;
+    case EE_UNITS_CU_DESCRIBE_BASE: ee_units_eu_describe(theUnit, &(sCuText = UWideString()), false); return 0;
     case EE_UNITS_CU_DESCRIBE_APPEND: *EECuObject<UWideString>(inA) += sCuText; return 0;
     case EE_UNITS_CU_DESCRIBE_ACTION: sprintf(sCuText, "act %s:", (const char*)ee_units_script_action_name((uint32_t)theUnit->mCommand->mType)); return 0;
     case EE_UNITS_CU_DESCRIBE_COLLISION: sprintf(sCuText, "coll %d", theUnit->mCollisionState); return 0;
@@ -446,7 +446,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_COPY_WAYPOINTS: theUnit->mWaypoints = theOther->mWaypoints; return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: ee_screens_ael_assign(&theOther->mAreaEffects, &theOther->mAreaEffects); return 0;
     case EE_UNITS_CU_SELF_ASSIGN_AFFECTING: ee_screens_ael_assign(&theOther->mAffectingAreaEffects, &theOther->mAffectingAreaEffects); return 0;
-    case EE_UNITS_CU_UNIT_COPY_FROM: theUnit->EEUnit::CopyFrom(EECuObject<RTSUnit>(inA)); return 0;
+    case EE_UNITS_CU_UNIT_COPY_FROM: ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, theUnit, EECuObject<RTSUnit>(inA), 0, 0); return 0;
     // ResetEEComplexUnit's
     case EE_UNITS_CU_RESET_WAYPOINTS: theUnit->mWaypoints.clear(); return 0;
     case EE_UNITS_CU_RESET_GOAL_QUEUES: theUnit->mGoalQueues.clear(); return 0;
@@ -461,7 +461,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_DELETE_ORBITALS: delete[] theUnit->mOrbitals; return 0;
     case EE_UNITS_CU_DELETE_WHEEL: delete theUnit->mWheels[inB]; return 0;
     case EE_UNITS_CU_DELETE_WHEELS: delete[] theUnit->mWheels; return 0;
-    case EE_UNITS_CU_UNIT_FREE_NODE: theUnit->EEUnit::FreeNode(); return 0;
+    case EE_UNITS_CU_UNIT_FREE_NODE: ee_rts_unit_free_node(theUnit); return 0;
     // ClearGoals'
     case EE_UNITS_CU_QUEUE_ABANDON_FRONT: theUnit->mGoalQueues[(size_t)inB].GetFront()->Abandon(theUnit); return 0;
     case EE_UNITS_CU_QUEUE_POP_FRONT_GOAL: (theUnit->mGoalQueues[(size_t)inB]).GoalOp(4, 0, NULL); return 0;
@@ -495,7 +495,7 @@ extern "C" int64_t ee_units_cu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_CU_AFFECTING_CHECKSUM: return ee_screens_ae_checksum(theUnit->mAffectingAreaEffects.mItems[(size_t)inB]);
     case EE_UNITS_CU_AREA_EFFECT_COUNT: return (int64_t)theUnit->mAreaEffects.mCount;
     case EE_UNITS_CU_AREA_EFFECT_CHECKSUM: return ee_screens_ae_checksum(theUnit->mAreaEffects.mItems[(size_t)inB]);
-    case EE_UNITS_CU_UNIT_CHECKSUM: return theUnit->EEUnit::GetChecksum((unsigned long)inB);
+    case EE_UNITS_CU_UNIT_CHECKSUM: return 0;   // EEUnit::GetChecksum
     // Init's
     case EE_UNITS_CU_UNIT_INIT: theUnit->EEUnit::Init(theClass, EECuObject<EEPlayer>((uint64_t)inB)); return 0;
     case EE_UNITS_CU_INIT_COLLIDABLE: theUnit->mIsCollidable = theClass->mIsCollidable && (!(theClass->mDomains & kMovementAir) || theClass->FliesOver()) && !theClass->mIsProjectile && theClass->mUnitType != kUnitTypeWaypoint; return 0;
@@ -650,23 +650,6 @@ void EEComplexUnit::SetBuilt(long inIsBuilt, long inUpdateSight, long inLoadButt
 EETown* EEComplexUnit::FindNearestTown() { return reinterpret_cast<EETown*>(static_cast<uintptr_t>(ee_units_cu_body(EE_UNITS_CU_DO_FIND_NEAREST_TOWN, this, 0, 0, 0))); }
 float EEComplexUnit::DistanceSquaredToTileXY(long inTileX, long inTileY) { return ee_units_cu_distance_squared_to_tile(&this->mPhysicalModel.GetLocation().mMatrix, inTileX, inTileY); }
 void EEComplexUnit::SetDisabled(bool inAway, long inReason) { ee_units_cu_body(EE_UNITS_CU_DO_SET_DISABLED, this, inAway, inReason, 0); }
-void EEComplexUnit::Invalidate() { ee_units_cu_body(EE_UNITS_CU_DO_INVALIDATE, this, 0, 0, 0); }
-void EEComplexUnit::CopyFrom(RTSUnit* inUnit) { ee_units_cu_body(EE_UNITS_CU_DO_COPY_FROM, this, (int64_t)(uintptr_t)EEUnitCast<EEComplexUnit>(inUnit), (int64_t)(uintptr_t)inUnit, 0); }
-void EEComplexUnit::Describe(UWideString& ioString) { ee_units_cu_describe(this, &ioString); }
-void EEComplexUnit::Clear() { ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR, this, NULL, 0); }
-long EEComplexUnit::RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return (long)ee_units_dop_repair_pointers(this, (uint32_t)inMajorVersion, (uint32_t)inMinorVersion); }
-void EEComplexUnit::FreeNode() { ee_units_cu_body(EE_UNITS_CU_DO_FREE_NODE, this, 0, 0, 0); }
-void EEComplexUnit::LastDereference() { ee_units_cu_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, this, NULL, 0); }
-void EEComplexUnit::SightOn(unsigned long inX, unsigned long inY) { ee_units_sight((uint64_t)(uintptr_t)this, (uint32_t)inX, (uint32_t)inY, 1); }
-void EEComplexUnit::OutOfSynchDump(FILE* inFile, unsigned long inFlags) { ee_units_cu_out_of_synch_dump(this, inFile); }
-bool EEComplexUnit::IsPassableBy(EEComplexUnit* inUnit) { return ee_units_cu_body(EE_UNITS_CU_DO_IS_PASSABLE_BY, this, (int64_t)(uintptr_t)inUnit, 0, 0) != 0; }
-long EEComplexUnit::GetChecksum(unsigned long inFlags) { return (long)ee_units_cu_body(EE_UNITS_CU_DO_GET_CHECKSUM, this, inFlags, 0, 0); }
-EETileCoordinate EEComplexUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, this, inFlag, inRange, 0)); }
-void EEComplexUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_cu_body(EE_UNITS_CU_DO_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0); }
-void EEComplexUnit::LoadMedia(bool inIsFoundation) { ee_units_cu_body(EE_UNITS_CU_DO_LOAD_MEDIA, this, inIsFoundation, 0, 0); }
-void EEComplexUnit::SightOff(unsigned long inX, unsigned long inY) { ee_units_sight((uint64_t)(uintptr_t)this, (uint32_t)inX, (uint32_t)inY, 0); }
-long EEComplexUnit::FinishLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_dop_more(EE_UNITS_DOPX_DO_FINISH_LOAD, this, inMajorVersion, inMinorVersion); }
-void EEComplexUnit::SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY) { ee_units_cu_sight_moved(this, (long)inOldX, (long)inOldY, (long)inNewX, (long)inNewY); }
 EEComplexUnit::EEComplexUnit() { this->mAreaEffects = EeAreaEffectList(); this->mAffectingAreaEffects = EeAreaEffectList(); ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT_COMPLEX, static_cast<EEUnit*>(this), NULL, 0, 0); }
 EEComplexUnit::~EEComplexUnit() { this->FreeNode(); ee_screens_ael_clear(&this->mAffectingAreaEffects); ee_screens_ael_clear(&this->mAreaEffects); ee_units_cu_arrays_free(this); }   // the area-effect lists, the containers' storage (Rust arrays)
 
@@ -747,17 +730,23 @@ EEUnit* EEUnit::Create(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPla
     return theUnit;
 }
 
-// Returns the centre of the unit's tile at ground height
-void EEUnit::GetPosition(GE3DPoint& outPosition) { outPosition = GE3DPoint(this->mTileX + 0.5f, this->mTileY + 0.5f, this->mTile->mHeight); }
-
-// Turns the loaded health fraction into hit points (at least 1 if the fraction was not 0; port, R5b.4 round 27:
-// ee_units unit_load.rs finish_hit_points over the record); returns 0
-long EEUnit::FinishLoad(long, long)
+// The unit's position: a complex unit's model's, else the centre of its tile at ground height
+void EEUnit::GetPosition(GE3DPoint& outPosition)
 {
-    if (this->mUnitClass != NULL)
-        ee_units_unit_finish_hit_points(this, this->mStats->mMaxHitPoints);
-    return 0;
+    if (EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this))
+        theComplex->mPhysicalModel.GetLocation().GetPosition(outPosition);
+    else
+        outPosition = GE3DPoint(this->mTileX + 0.5f, this->mTileY + 0.5f, this->mTile->mHeight);
 }
+
+// The unit's model: a complex foundation's is its player's foundation graphic
+EEModel* EEUnit::GetModel()
+{
+    EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this);
+    return theComplex != NULL && theComplex->mIsFoundation ? EEGetPlayerClassGraphic(this->GetPlayer(), this->GetUnitClass()) : this->mStats->mModel;
+}
+
+bool EEUnit::IsFoundation() { EEComplexUnit* theComplex = EEUnitCast<EEComplexUnit>(this); return theComplex != NULL && theComplex->mIsFoundation; }
 
 // Describe's and DescribeLong's text (their theString; TakeHit's and Kill's locals are the Rust bodies')
 static UWideString sEuText;
@@ -822,7 +811,7 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EUM_POST_UNLOAD: gDataPreLoading->PostUnloadUnitClass(theUnit->mPlayer->mPlayerID, theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_UNLOAD_MEDIA: theUnit->mPlayer->UnloadUnitClassMedia(theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_DEACTIVATE: gWorld.DeactivateUnit(theUnit->mComplexUnit); return 0;
-    case EE_UNITS_EUM_RTS_INVALIDATE: theUnit->RTSUnit::Invalidate(); return 0;
+    case EE_UNITS_EUM_RTS_INVALIDATE: ee_rts_unit_invalidate(theUnit); return 0;
     case EE_UNITS_EUM_INITIALIZE: theUnit->Initialize((long)inB); return 0;
     case EE_UNITS_EUM_FOREST: return EEObj(gContinentManager.GetForestAt(theUnit));
     case EE_UNITS_EUM_FOREST_DUE: return EEEuObject<EEAIForest>(inA)->GetNextRenewal() <= gPhysics->mGameTime;
@@ -838,13 +827,13 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     case EE_UNITS_EUM_DELETE: delete theUnit; return 0;
     // eu_describe.rs's (sEuText: the originals' theString)
     case EE_UNITS_EUM_TEXT_NEW: sEuText = UWideString(); return 0;
-    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE: theUnit->RTSUnit::Describe(sEuText); return 0;
+    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE: sEuText += ee_rts_unit_describe(theUnit, false); return 0;
     case EE_UNITS_EUM_TEXT_APPEND: *EEEuObject<UWideString>(inA) += sEuText; return 0;
     case EE_UNITS_EUM_TEXT_RESOURCE: sprintf(sEuText, "res %ld / %ld:", theUnit->mResourceType, theUnit->mResourceAmount); return 0;
     case EE_UNITS_EUM_TEXT_OBJECT: sprintf(sEuText, "obj %ld:", theUnit->mUnitClass->mUnitType); return 0;
     case EE_UNITS_EUM_TEXT_HIT_POINTS: sprintf(sEuText, "hp %ld:", theUnit->mHitPoints); return 0;
     case EE_UNITS_EUM_TEXT_SIMPLE: sprintf(sEuText, "\n======] SIMPLE UNIT [======\n"); return 0;
-    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG: theUnit->RTSUnit::DescribeLong(sEuText); return 0;
+    case EE_UNITS_EUM_TEXT_RTS_DESCRIBE_LONG: sEuText += ee_rts_unit_describe(theUnit, true); return 0;
     case EE_UNITS_EUM_TEXT_CLASS: sprintf(sEuText, "Object Type and Name: %ld, %s\n", theUnit->mUnitClass->mUnitType, (const char*)theUnit->mUnitClass->mName); return 0;
     case EE_UNITS_EUM_TEXT_RESOURCE_LONG: sprintf(sEuText, "Resource Type/Amount:%ld / %ld\n", theUnit->mResourceType, theUnit->mResourceAmount); return 0;
     case EE_UNITS_EUM_TEXT_HEALTH: sprintf(sEuText, "Health: %ld / %ld (%.2f%%)\n", theUnit->mHitPoints, theUnit->mStats->mMaxHitPoints, (float)theUnit->mHitPoints / (float)theUnit->mStats->mMaxHitPoints); return 0;
@@ -852,25 +841,23 @@ extern "C" int64_t ee_units_eu_host(int32_t inOp, void* inUnit, uint64_t inA, in
     }
 }
 
-// Returns whether inUnit may pass the unit: non-blocking units, dead non-resources, and wood for forest-crossing units
-bool EEUnit::IsPassableBy(EEComplexUnit* inUnit)
-{
-    return !this->mUnitClass->mBlocksTile || (this->mHitPoints == 0 && this->mUnitClass->mCategory != kUnitCategoryResource) || (this->mUnitClass->mResourceType == kResourceWood && inUnit != NULL && (bool)((inUnit->mStats->mTerrainMask >> 14) & 1));
-}
 
 // out of line from ee/EEUnit.h (its Rust function headers stay out of it)
 EEUnit::~EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_DESTROY, this, NULL, 0, 0); }
-void EEUnit::CopyFrom(RTSUnit* inUnit) { ee_units_eu_more(EE_UNITS_EUM_DO_COPY_FROM, this, inUnit, 0, 0); }
-void EEUnit::Describe(UWideString& ioString) { ee_units_eu_describe(this, &ioString, false); }
-void EEUnit::DescribeLong(UWideString& ioString) { ee_units_eu_describe(this, &ioString, true); }
-void EEUnit::Clear() { ee_units_eu_more(EE_UNITS_EUM_DO_CLEAR, this, NULL, 0, 0); }
-void EEUnit::LastDereference() { ee_units_eu_more(EE_UNITS_EUM_DO_LAST_DEREFERENCE, this, NULL, 0, 0); }
 void EEUnit::Remove(bool inUnloadInBackground) { ee_units_eu_more(EE_UNITS_EUM_DO_REMOVE, this, NULL, inUnloadInBackground, 0); }
 bool EEUnit::UpdateHidden() { return ee_units_update_hidden((uint64_t)(uintptr_t)this); }
-EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, this, inFlag, inRange, 0)); }
-void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_eu_body(EE_UNITS_EU_DO_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0); }
-void EEUnit::LoadMedia(bool inIsFoundation) { ee_units_eu_more(EE_UNITS_EUM_DO_LOAD_MEDIA, this, NULL, inIsFoundation, 0); }
 void EEUnit::TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode) { ee_units_eu_take_hit(this, inAttacker, inDamage, (uint32_t)inPlayerNumber, inMode); }
+// the slots by kind (ee_sim units unit_calls.rs; RTSUnit's in RTSUnit.cpp)
+void EEUnit::SightOn(unsigned long inX, unsigned long inY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_ON, this, inX, inY, 0, 0); }
+void EEUnit::SightOff(unsigned long inX, unsigned long inY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_OFF, this, inX, inY, 0, 0); }
+void EEUnit::SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY) { ee_units_unit_call(EE_UNITS_VC_SIGHT_MOVED, this, inOldX, inOldY, inNewX, inNewY); }
+void EEUnit::OutOfSynchDump(FILE* inFile, unsigned long inFlags) { ee_units_unit_call(EE_UNITS_VC_OUT_OF_SYNCH_DUMP, this, (int64_t)(uintptr_t)inFile, inFlags, 0, 0); }
+bool EEUnit::IsPassableBy(EEComplexUnit* inUnit) { return ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, this, (int64_t)(uintptr_t)inUnit, 0, 0, 0) != 0; }
+long EEUnit::GetChecksum(unsigned long inFlags) { return (long)ee_units_unit_call(EE_UNITS_VC_GET_CHECKSUM, this, inFlags, 0, 0, 0); }
+EETileCoordinate EEUnit::FindAreaTile(bool inFlag, long inRange) { return EEUnpackTile(ee_units_unit_call(EE_UNITS_VC_FIND_AREA_TILE, this, inFlag, inRange, 0, 0)); }
+void EEUnit::Kill(bool inKilled, bool inKeepResearch, bool inOther) { ee_units_unit_call(EE_UNITS_VC_KILL, this, inKilled | inKeepResearch << 1 | inOther << 2, 0, 0, 0); }
+void EEUnit::LoadMedia(bool inIsFoundation) { ee_units_unit_call(EE_UNITS_VC_LOAD_MEDIA, this, inIsFoundation, 0, 0, 0); }
+long EEUnit::FinishLoad(long inMajorVersion, long inMinorVersion) { return (long)ee_units_unit_call(EE_UNITS_VC_FINISH_LOAD, this, inMajorVersion, inMinorVersion, 0, 0); }
 EEUnit::EEUnit() { ee_units_eu_more(EE_UNITS_EUM_DO_CONSTRUCT, this, NULL, 0, 0); }
 bool EEUnit::CanGather(EEUnit* inUnit, long inX, long inY, bool inIsVisible, bool inIgnoreAmount) { return ee_units_eu_can_gather(this, inUnit, inX, inY, inIsVisible, inIgnoreAmount) != 0; }
 void EEUnit::Init(EEUnitClass* inClass, long inX, long inY, EEPlayer* inPlayer) { ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, this, inClass, (int64_t)(uint32_t)inX | (int64_t)((uint64_t)(uint32_t)inY << 32), (int64_t)(uintptr_t)inPlayer); }

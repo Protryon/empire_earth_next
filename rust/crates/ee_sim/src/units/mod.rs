@@ -226,6 +226,7 @@ pub mod ucx_transports;
 mod ucx_view;
 pub mod uh_body;
 pub mod unit_bulk;
+pub mod unit_calls;
 pub mod unit_class_fields;
 pub mod unit_fields;
 /// (its export is declared in ee/RTSUnit.h; its imports are ee_render's)

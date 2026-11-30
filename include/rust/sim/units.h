@@ -14063,6 +14063,69 @@ constexpr static const int32_t EE_UNITS_UH_IS_TRANSPORT = 101;
 /// `ResetEEComplexUnit`'s heading of no initial contact (0x446db4).
 constexpr static const float EE_UNITS_NO_HEADING = -10000.0;
 
+/// `Invalidate()`
+constexpr static const int32_t EE_UNITS_VC_INVALIDATE = 1;
+
+/// `CopyFrom(a)` (`a` the `RTSUnit*`)
+constexpr static const int32_t EE_UNITS_VC_COPY_FROM = 2;
+
+/// `SightOnHere()`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_ON_HERE = 3;
+
+/// `SightOffHere()`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_OFF_HERE = 4;
+
+/// `Describe(*a)` (`a` the `UWideString*`)
+constexpr static const int32_t EE_UNITS_VC_DESCRIBE = 5;
+
+/// `DescribeLong(*a)`
+constexpr static const int32_t EE_UNITS_VC_DESCRIBE_LONG = 6;
+
+/// `RepairPointers(a, b)`
+constexpr static const int32_t EE_UNITS_VC_REPAIR_POINTERS = 7;
+
+/// `Clear()`
+constexpr static const int32_t EE_UNITS_VC_CLEAR = 8;
+
+/// `FreeNode()`
+constexpr static const int32_t EE_UNITS_VC_FREE_NODE = 9;
+
+/// `LastDereference()`
+constexpr static const int32_t EE_UNITS_VC_LAST_DEREFERENCE = 10;
+
+/// `SightOn(a, b)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_ON = 11;
+
+/// `SightOff(a, b)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_OFF = 12;
+
+/// `SightMoved(a, b, c, d)`
+constexpr static const int32_t EE_UNITS_VC_SIGHT_MOVED = 13;
+
+/// `OutOfSynchDump(a, b)` (`a` the `FILE*`)
+constexpr static const int32_t EE_UNITS_VC_OUT_OF_SYNCH_DUMP = 14;
+
+/// `IsPassableBy(a)` (`a` the `EEComplexUnit*`)
+constexpr static const int32_t EE_UNITS_VC_IS_PASSABLE_BY = 15;
+
+/// `GetChecksum(a)`
+constexpr static const int32_t EE_UNITS_VC_GET_CHECKSUM = 16;
+
+/// `FindAreaTile(a != 0, b)` (the tile packed: x low, y high)
+constexpr static const int32_t EE_UNITS_VC_FIND_AREA_TILE = 17;
+
+/// `Kill(a & 1, a & 2, a & 4)`
+constexpr static const int32_t EE_UNITS_VC_KILL = 18;
+
+/// `LoadMedia(a != 0)`
+constexpr static const int32_t EE_UNITS_VC_LOAD_MEDIA = 19;
+
+/// `FinishLoad(a, b)`
+constexpr static const int32_t EE_UNITS_VC_FINISH_LOAD = 20;
+
+/// with a call: `EEUnit`'s body whatever the object's kind (`EEUnit::X()`)
+constexpr static const int32_t EE_UNITS_VC_AS_UNIT = 256;
+
 /// a section (`index`: `EE_UNITS_UNIT_LOAD_SECTION_*`), the result; io.b = 1 when the held units' loop left for
 /// `LoadLateVersions`; io.i carries the original's `theValue` (the citizen queue, the cargo, the held units) or
 /// `theState` (the unit variables) in and out
@@ -20515,6 +20578,19 @@ void ee_units_complex_dump(uint32_t part,
                            const EeUnitsComplexDumpIn *d,
                            EeUnitsDumpWriteFn write,
                            void *ctx);
+
+/// The call `what` (`EE_UNITS_VC_*`, with `EE_UNITS_VC_AS_UNIT`: `EEUnit`'s body) on `unit` with the arguments
+/// `a`..`d`, by the unit's object kind; its answer (0 for a call without one).
+///
+/// # Safety
+/// `unit` is a live `EEUnit` (or `EEComplexUnit`, its kind set); the arguments are what the call's C++ member
+/// takes.
+int64_t ee_units_unit_call(int32_t what,
+                           void *unit,
+                           int64_t a,
+                           int64_t b,
+                           int64_t c,
+                           int64_t d);
 
 /// `EEUnitClass::EEUnitClass`'s plain stores: `out` (the class's record base) set from the db row `row`
 /// (an `EEUnitClassRecord`, ee_data tables.rs `DbUnitClass`, the layout ee_data's generated record asserts).

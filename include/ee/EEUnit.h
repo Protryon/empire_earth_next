@@ -162,49 +162,37 @@ public:
     // reconstructed yet, so declared out of line here (the logic bomb calls it out of line) (provisional name)
     EETechTreeNode* GetTechTreeNode();
 
-    // the RTSUnit slots EEUnit overrides (EEUnit.cpp)
-    virtual ~EEUnit();                      // +0x00 0x228d36 (calls Virtual30; ??_G 0x228d1a)
-    virtual void Invalidate() { EEUnit::Remove(false); }              // +0x04 0x228cf6: EEUnit::Remove(false)
-    // +0x08 0x228ef5: the stats, hit points (scaled to this unit's maximum) and mL40 of inUnit (an EEUnit)
-    virtual void CopyFrom(RTSUnit* inUnit);
-    virtual void SightOnHere() {}             // +0x0c (ICF-folded empty `ret` 0x1720c6)
-    virtual void Describe(UWideString& ioString);   // +0x10 0x2293d4 ("res %d / %d:", "obj %d:", "hp %d:")
-    virtual void DescribeLong(UWideString& ioString);  // +0x14 0x22946f ("Health: %d / %d (%.2f%%), newline)
-    virtual void SightOffHere() {}            // +0x24 (ICF-folded empty `ret` 0x1720c6)
-    virtual long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion) { return RTSUnit::RepairPointers(inMajorVersion, inMinorVersion); }  // +0x28 0x2299d5: RTSUnit::RepairPointers (folded at 0x27cf38)
-    virtual void Clear();                   // +0x20 0x228d05: ResetEEUnit, Reset, mIsValid = false
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 1, inMajorVersion, inMinorVersion, &inFile); }   // +0x1c 0x2298fb
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 1, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x2299e5
-    virtual void FreeNode() { RTSUnit::FreeNode(); }                // +0x30 0x2292c4 (RTSUnit::FreeNode)
-    virtual void LastDereference();         // +0x34 0x2298e1 (Virtual30, the count = 0, delete this)
+    // EEUnit's slots of the original's vtable 0x447a20 (EEUnit.cpp; RTSUnit's are RTSUnit's members): plain members
+    // since units round 19, the bodies by kind (ee_sim units unit_calls.rs, ee/RTSUnit.h), the C++ ones in
+    // EEComplexUnit.cpp
+    ~EEUnit();                              // +0x00 0x228d36 (??_G 0x228d1a)
     // +0x38 0x228e7f: unloads the class media (now, or through gDataPreLoading when inArg and not shutting down),
     // hit points 0, the complex unit out of gWorld, RTSUnit::Invalidate (provisional name)
-    virtual void Remove(bool inUnloadInBackground);
-    virtual void SightOn(unsigned long, unsigned long) {}      // +0x3c
-    virtual bool UpdateHidden();            // +0x40 (EERenderObject 0x10f44f tests al; both classes' body: ee_units hidden.rs)
-    virtual void OutOfSynchDump(FILE*, unsigned long) {}  // +0x44 (the out-of-synch dump: EEPhysics 0x15234c)
+    void Remove(bool inUnloadInBackground);
+    void SightOn(unsigned long inX, unsigned long inY);    // +0x3c (EEUnit: nothing)
+    bool UpdateHidden();                    // +0x40 (EERenderObject 0x10f44f tests al; both classes' body: ee_units hidden.rs)
+    void OutOfSynchDump(FILE* inFile, unsigned long inFlags);  // +0x44 (the out-of-synch dump: EEPhysics 0x15234c)
     // +0x48 0x2292c9 (`ret 4`, returns bool; reads the argument's mStats +0x160 bit 14): EEMPathTo pushes a unit and
-    // tests al; EEComplexUnit overrides it (0x1f9e81, ret 4). Name is provisional
-    virtual bool IsPassableBy(EEComplexUnit* inUnit);
-    virtual long GetChecksum(unsigned long) { return 0; }  // +0x4c
+    // tests al; EEComplexUnit's 0x1f9e81. Name is provisional
+    bool IsPassableBy(EEComplexUnit* inUnit);
+    long GetChecksum(unsigned long inFlags);  // +0x4c (EEUnit: 0)
     // +0x50 0x229550: the unit's tile, or for a class bigger than one tile not on a continent with mCategory == inFlag,
     // the first tile within inRange of its square that is (inferred types)
-    virtual EETileCoordinate FindAreaTile(bool inFlag, long inRange);
-    // +0x54: mStats's +0x68 (EEComplexUnit 0x1fa473: or a lookup when +0x351 is set; the logic bomb reads its
-    // +0x244 part) (provisional name)
-    virtual EEModel* GetModel() { return this->mStats->mModel; }
-    virtual bool IsFoundation() { return false; }            // +0x58
-    virtual void GetPosition(GE3DPoint& outPosition);         // +0x5c (the calamities read the caster's)
-    virtual void Kill(bool inKilled, bool inKeepResearch, bool inOther);  // +0x60 0x22975a (bytes: cmp byte, or dl) (the teleport calamity: (1, 0, 0) when no place is found)
+    EETileCoordinate FindAreaTile(bool inFlag, long inRange);
+    // +0x54: mStats's +0x68 (EEComplexUnit 0x1fa473: a foundation's is the player's foundation graphic) (provisional name)
+    EEModel* GetModel();
+    bool IsFoundation();                    // +0x58 (EEUnit: false; EEComplexUnit 0x1f5b67: mIsFoundation)
+    void GetPosition(GE3DPoint& outPosition);  // +0x5c (the calamities read the caster's)
+    void Kill(bool inKilled, bool inKeepResearch, bool inOther);  // +0x60 0x22975a (the teleport calamity: (1, 0, 0) when no place is found)
     // +0x64 0x22971e: loads the class media (now, or through gDataPreLoading when inArg) (provisional name)
-    virtual void LoadMedia(bool inIsFoundation);
-    virtual void SightOff(unsigned long, unsigned long) {}     // +0x68
+    void LoadMedia(bool inIsFoundation);
+    void SightOff(unsigned long inX, unsigned long inY);   // +0x68 (EEUnit: nothing)
     // +0x6c 0x229973 (2 arguments: EEPlayer::FinishUnitsLoad 0x1690a5): after Load, the saved hit-point
     // fraction (Load memcpy's the float into mHitPoints) back to hit points; returns 0
-    virtual long FinishLoad(long, long);
+    long FinishLoad(long inMajorVersion, long inMinorVersion);
     // +0x74: damage from inAttacker for player inPlayerNumber (the contagion functors; provisional names)
-    virtual void TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode);
-    virtual void SightMoved(unsigned long, unsigned long, unsigned long, unsigned long) {}  // +0x78
+    void TakeHit(EEUnit* inAttacker, long inDamage, unsigned long inPlayerNumber, long inMode);
+    void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY);  // +0x78 (EEUnit: nothing)
 
     EEUnit();                               // 0x228cd2: RTSUnit(), the vptr, Reset() twice over, then the count = 0
     // 0x228d57: whether this unit can act on inUnit at (inX, inY) (the mining building's mine search) (provisional
@@ -320,8 +308,8 @@ public:
     float DistanceSquaredTo(EEComplexUnit* inUnit);   // u12a_small.rs
     void SetPower(long inValue) { if (this->mPower != inValue) this->mPower = inValue; }  // inline (the cast-calamity goal's cost)
 
-    virtual bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
-    virtual void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
+    bool StepAside(EEPlayer* inPlayer, EEUnitClass* inClass, long inX, long inY, bool inForce);               // +0x80
+    void ReplaceUnit(EEComplexUnit* inOld, EEComplexUnit* inNew);  // +0x88 (ret 8: inNew replaces inOld as cargo/carrier)
 
     // 0x1fe7a8 (EESEARotateUnits passes its copy of +0x130 with a new yaw, then 1) (provisional name)
     void SetTransformation(const GETransformation& inTransformation, bool inUpdateTiles);   // the unit moved, then its model's transformation (u12a_small.rs)
@@ -417,34 +405,9 @@ public:
     bool IsProtected() { return this->mIsDisabled && (this->mDisabledReason == 0x1a || this->mDisabledReason == 0x1c); }
     void Step();                            // inline below EEUnitClass (COMDAT 0x1540dc after its first user EEPhysics::UpdateUnits)
     void SetDisabled(bool inAway, long inReason);  // 0x1fe536 (logic bomb: (0, 0) on Stop, (1, 0x1c) on Update)
-    // the RTSUnit/EEUnit slots EEComplexUnit overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85 unless
-    // noted). Signatures as in the base classes
-    virtual ~EEComplexUnit();               // +0x00 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
-    virtual void Invalidate();              // +0x04 0x1f6acb
-    virtual void CopyFrom(RTSUnit* inUnit);    // +0x08 0x1f713d (cu_life.rs)
-    virtual void SightOnHere() { this->SightOn(this->GetTileX(), this->GetTileY()); }             // +0x0c 0x1f5b5b: Virtual3C(tile)
-    virtual void Describe(UWideString& ioString);   // +0x10 0x1fa269
-    virtual void DescribeLong(UWideString&) {}  // +0x14 (ICF-folded empty `ret 4` 0x157269)
-    virtual long Load(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& inFile) { return ee_units_unit_file(true, this, 2, inMajorVersion, inMinorVersion, &inFile); }   // +0x1c 0x1f2452
-    virtual void Clear();                   // +0x20 0x1f5b6e
-    virtual void SightOffHere() { this->SightOff(this->GetTileX(), this->GetTileY()); }            // +0x24 0x1f5b8e: MarkInvalid(tile)
-    virtual long RepairPointers(unsigned long inMajorVersion, unsigned long inMinorVersion);  // +0x28 0x1f353f
-    virtual long Save(unsigned long inMajorVersion, unsigned long inMinorVersion, FSFile& outFile) { return ee_units_unit_file(false, this, 2, inMajorVersion, inMinorVersion, &outFile); }  // +0x2c 0x1f417e
-    virtual void FreeNode();                // +0x30 0x1f8a43
-    virtual void LastDereference();         // +0x34 0x1fb7fb (Virtual30, the count = 0, back to sMemoryPool)
-    virtual void SightOn(unsigned long inX, unsigned long inY);      // +0x3c 0x1f7ce7
-    virtual void OutOfSynchDump(FILE* inFile, unsigned long inFlags);  // +0x44 0x1f908d
-    virtual bool IsPassableBy(EEComplexUnit* inUnit);  // +0x48 0x1f9e81
-    virtual long GetChecksum(unsigned long inFlags);  // +0x4c 0x1fa07f
-    virtual EETileCoordinate FindAreaTile(bool inFlag, long inRange);  // +0x50 0x1fa385
-    virtual EEModel* GetModel() { return !this->mIsFoundation ? this->GetStats()->mModel : EEGetPlayerClassGraphic(this->GetPlayer(), this->GetUnitClass()); }            // +0x54 0x1fa473 (a foundation: the player's foundation graphic)
-    virtual bool IsFoundation() { return this->mIsFoundation; }            // +0x58 0x1f5b67: mIsFoundation
-    virtual void GetPosition(GE3DPoint& outPosition) { this->mPhysicalModel.GetLocation().GetPosition(outPosition); }         // +0x5c 0x1fa493
-    virtual void Kill(bool inKilled, bool inKeepResearch, bool inOther);        // +0x60 0x1fb383
-    virtual void LoadMedia(bool inIsFoundation);  // +0x64 0x1fb814
-    virtual void SightOff(unsigned long inX, unsigned long inY);     // +0x68 0x1fd336
-    virtual long FinishLoad(long inMajorVersion, long inMinorVersion);    // +0x6c 0x1f3395
-    virtual void SightMoved(unsigned long inOldX, unsigned long inOldY, unsigned long inNewX, unsigned long inNewY);  // +0x78 0x1ff834
+    // EEComplexUnit's overrides (vtable 0x446ddc; EEComplexUnit.cpp 0x1f57d3..0x201d85) are the kind's bodies of
+    // RTSUnit's and EEUnit's members since units round 19 (ee_sim units unit_calls.rs)
+    ~EEComplexUnit();                       // 0x1f5ba7 (??_E 0x201335: the pool's chunks new[] the units)
 
     EEComplexUnit();   // eu_more.rs
     // 0x1fb18f: Init (provisional name; types inferred)
